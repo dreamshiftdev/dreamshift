@@ -92,7 +92,7 @@ function fakeBw(): { bin: string; log: string } {
   fs.writeFileSync(data, JSON.stringify({ items: ITEMS, ...FOLDERS }));
   fs.writeFileSync(
     bin,
-    `#!/usr/bin/env node
+    `#!${process.execPath}
 const fs = require('fs');
 const a = process.argv.slice(2);
 const secrets = [${JSON.stringify(PASSWORD)}, ${JSON.stringify(SECRET)}];
