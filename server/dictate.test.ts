@@ -11,7 +11,7 @@ process.env.HOME = dir;
 process.env.TASKDESK_DATA = path.join(dir, 'data');
 delete process.env.TASKDESK_SECRET_OPENROUTER_KEY;
 process.env.TASKDESK_SECRET_OPENAI_KEY = 'test-key';
-const { speechSeconds, hasSpeech, looksCut, transcribe, guessLanguage, needsCleanup, whisperThreads } = await import('./dictate.ts');
+const { speechSeconds, hasSpeech, looksCut, transcribe, guessLanguage, legacyLanguage, needsCleanup, whisperThreads } = await import('./dictate.ts');
 
 /** A 16 kHz mono 16-bit WAV: `loud` seconds of a 220 Hz tone at about -10 dBFS, then `quiet` seconds of silence. */
 function wav(loud: number, quiet = 0): Buffer {
@@ -178,6 +178,47 @@ test('a server with only an OpenRouter key dictates through it too', async () =>
     process.env.TASKDESK_SECRET_OPENAI_KEY = oa;
     delete process.env.TASKDESK_SECRET_OPENROUTER_KEY;
   }
+});
+
+/** What one transcription sends to its engine: the `language` and `prompt` form fields. */
+async function sent(language: string): Promise<{ language: string | null; prompt: string }> {
+  let form = new FormData();
+  globalThis.fetch = (async (_url: string, init: { body: FormData }) => {
+    form = init.body;
+    return new Response(JSON.stringify({ text: words(40) }), { status: 200 });
+  }) as typeof fetch;
+  await transcribe(wav(12), language);
+  return { language: form.get('language') as string | null, prompt: String(form.get('prompt')) };
+}
+
+test('a fixed language reaches the Automatic engines; only German and English get the mixed-language hint', async () => {
+  const mixed = 'Deutsch und Englisch, oft gemischt.';
+  // Before, only "de" and "en" were sent: Turkish or French was detected, next to a prompt that named German and English.
+  for (const code of ['tr', 'fr']) {
+    const s = await sent(code);
+    assert.equal(s.language, code);
+    assert.ok(!s.prompt.includes(mixed), s.prompt);
+    assert.ok(s.prompt.includes('Taskdesk')); // the vocabulary still goes along
+  }
+  for (const code of ['de', 'en']) {
+    const s = await sent(code);
+    assert.equal(s.language, code);
+    assert.ok(s.prompt.startsWith(mixed));
+  }
+  assert.equal((await sent('pt-BR')).language, 'pt');
+  // A code Whisper does not know is detected, as before.
+  const unknown = await sent('xx');
+  assert.equal(unknown.language, null);
+  assert.ok(unknown.prompt.startsWith(mixed));
+});
+
+test("legacyLanguage: Whisper's two-letter code, else auto", () => {
+  assert.equal(legacyLanguage('tr'), 'tr');
+  assert.equal(legacyLanguage('pt-BR'), 'pt');
+  assert.equal(legacyLanguage('EN'), 'en');
+  assert.equal(legacyLanguage('auto'), 'auto');
+  assert.equal(legacyLanguage('haw'), 'auto'); // three letters: the cloud engines take two
+  assert.equal(legacyLanguage('xx'), 'auto');
 });
 
 test('guessLanguage: German, English, or unsure', () => {

@@ -256,9 +256,11 @@ async function cloudCall(wav: Buffer, language: string, e: Engine, signal?: Abor
   form.append('file', new Blob([new Uint8Array(wav)], { type: 'audio/wav' }), 'audio.wav');
   form.append('model', e.model);
   form.append('response_format', 'json');
-  // The prompt sets style and vocabulary; German and English are often mixed in one sentence.
-  form.append('prompt', `Deutsch und Englisch, oft gemischt. ${VOCAB}`);
-  if (language === 'de' || language === 'en') form.append('language', language);
+  // The prompt sets style and vocabulary; German and English are often mixed in one sentence. Another fixed language
+  // gets the vocabulary only: the German sentence would name the wrong languages for it.
+  const mixed = language === 'auto' || language === 'de' || language === 'en';
+  form.append('prompt', mixed ? `Deutsch und Englisch, oft gemischt. ${VOCAB}` : VOCAB);
+  if (language !== 'auto') form.append('language', language);
   const res = await fetch(e.url, {
     method: 'POST',
     headers: { authorization: `Bearer ${e.key}` },
@@ -428,8 +430,20 @@ export async function transcribe(wav: Buffer, language = 'auto', opts: { person?
   } else if (r.engine === 'cloud' && p.cloud) {
     if (p.filterSilence && !hasSpeech(wav)) return '';
     text = await cloudTranscribe(p.cloud, opts.person, wav, lang, words, { removeFillers: p.removeFillers, filterSilence: p.filterSilence, signal: opts.signal });
-  } else text = await legacyTranscribe(wav, /^(de|en)$/.test(lang) ? lang : 'auto', opts);
+  } else text = await legacyTranscribe(wav, legacyLanguage(lang), opts);
   return finishText(text, p, lang);
+}
+
+// Whisper's two-letter language codes, from the catalog's multilingual Whisper.
+const WHISPER_LANGUAGES = new Set((speechModel('handy-computer/whisper-large-v2-gguf')?.languages ?? ['de', 'en']).filter((l) => l.length === 2));
+
+/** The language for the engines of Automatic without a downloaded model (gpt-transcribe, whisper-1, Voxtral,
+ *  whisper.cpp): one of Whisper's two-letter codes, without a region ("pt-BR" is "pt"). Before, only German and English
+ *  reached them, so a person whose one language is Turkish or French got a detected language instead of their own.
+ *  A code these engines do not know stays "auto": an unknown code fails the request, a missing one is only detected. */
+export function legacyLanguage(lang: string): string {
+  const base = lang.toLowerCase().split('-')[0];
+  return WHISPER_LANGUAGES.has(base) ? base : 'auto';
 }
 
 /** `p`, or the signal's error as soon as it is aborted (an engine that cannot be stopped: its answer is dropped). */
