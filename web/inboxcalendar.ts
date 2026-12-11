@@ -188,14 +188,20 @@ export const onDay = (e: Pick<CalEvent, "start" | "end">, [from, to]: [number, n
 /** Every account's events of one day, merged: all-day first, then by start, then by end, then by title. The same
  *  meeting in two of the person's calendars (an invite to both accounts) shows once, under the first account. */
 export function mergeAgenda(lists: CalEvent[][], range: [number, number]): CalEvent[] {
-  const seen = new Set<string>();
+  const seen = new Map<string, number>();
   const out: CalEvent[] = [];
-  for (const e of lists.flat()) {
-    if (!onDay(e, range)) continue;
-    const key = `${e.allDay ? "d" : "t"}|${e.start}|${e.end}|${e.title.toLowerCase()}|${e.join?.url ?? ""}`;
-    if (e.title && seen.has(key)) continue;
-    seen.add(key);
-    out.push(e);
+  for (const list of lists) {
+    // Keep each account's distinct events; a copy in another account can only hide one occurrence.
+    const counts = new Map<string, number>();
+    for (const e of list) {
+      if (!onDay(e, range)) continue;
+      const key = `${e.allDay ? "d" : "t"}|${e.start}|${e.end}|${e.title.toLowerCase()}|${e.join?.url ?? ""}`;
+      const count = (counts.get(key) ?? 0) + 1;
+      counts.set(key, count);
+      if (e.title && count <= (seen.get(key) ?? 0)) continue;
+      seen.set(key, count);
+      out.push(e);
+    }
   }
   return out.sort((a, b) => Number(b.allDay) - Number(a.allDay) || a.start - b.start || a.end - b.end || a.title.localeCompare(b.title));
 }

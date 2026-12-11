@@ -109,6 +109,19 @@ test('mergeAgenda: the day only, all-day first, then by start; the same meeting 
   assert.equal(onDay(ev('z', day[0], day[0]), day), true);
 });
 
+test('mergeAgenda keeps separate events with the same title and time in one account', () => {
+  const day = dayRange('2026-12-11', 'UTC');
+  const start = day[0] + 9 * H;
+  const end = start + H;
+  const a = ev('s:a', start, end, { title: 'Workshop' });
+  const b = ev('s:b', start, end, { title: 'Workshop' });
+  const mirror = ev('h:a', start, end, { title: 'Workshop', source: 'h', account: 'b' });
+
+  assert.deepEqual(mergeAgenda([[a, b]], day).map((e) => e.id), ['s:a', 's:b']);
+  assert.deepEqual(mergeAgenda([[a, b], [mirror]], day).map((e) => e.id), ['s:a', 's:b']);
+  assert.equal(mergeAgenda([[mirror], [a, b]], day).length, 2);
+});
+
 test('nowIndex: the line above the first timed event that has not ended; -1 on another day', () => {
   const day = dayRange('2026-12-11', 'UTC');
   const at = (h: number) => day[0] + h * H;
