@@ -589,3 +589,43 @@ test('all Claude accounts already limited before a turn starts: falls back to a 
     accounts.accountWorked('test');
   }
 });
+
+test('uploads are copied to the owner for Codex and Antigravity turns too', async () => {
+  fs.writeFileSync(path.join(data, 'providers.json'), JSON.stringify([
+    { id: 'codex-up', kind: 'codex', name: 'OpenAI Codex', key: 'OPENAI_API_KEY', models: [''] },
+    { id: 'agy-up', kind: 'antigravity', name: 'Google Antigravity', models: ['gemini-4-neon'] },
+  ]));
+  const { writeProviderKey } = await import('./tokenstore.ts');
+  const beforeSecrets = process.env.TASKDESK_SECRETS_DIR;
+  process.env.TASKDESK_SECRETS_DIR = path.join(dir, 'secrets');
+  writeProviderKey('sam', 'OPENAI_API_KEY', 'oa-sam-secret');
+  process.env.TASKDESK_CODEX_SYSTEM_CHECK = process.execPath;
+  const up = path.join(data, 'uploads', 'people', 'sam', '2026-12-11');
+  fs.mkdirSync(up, { recursive: true });
+  const cxFile = path.join(up, 'cx1-shot 1.png');
+  const agyFile = path.join(up, 'agy1-shot 2.png');
+  fs.writeFileSync(cxFile, 'codex-img');
+  fs.writeFileSync(agyFile, 'agy-img');
+  const readStdin = path.join(log, 'read-stdin');
+  fs.writeFileSync(readStdin, '');
+  try {
+    const cx = store.createTask({ prompt: 'p', cwd: work, model: '', provider: 'codex-up', owner: 'sam', createdBy: { kind: 'person', person: 'sam' } });
+    await send(cx.id, `see ${cxFile} (image #1)`, 'continue');
+    const cxCopied = path.join(log, 'td-sam', 'tmp', 'taskdesk-uploads', '2026-12-11-cx1-shot_1.png');
+    assert.equal(fs.readFileSync(cxCopied, 'utf8'), 'codex-img');
+    const cxStdin = fs.readFileSync(path.join(log, `${unitForTask(cx.id)}.stdin`), 'utf8');
+    assert.ok(cxStdin.includes(cxCopied), 'Codex receives the copied upload path');
+    assert.ok(!cxStdin.includes(cxFile), 'Codex does not receive the unreadable service upload path');
+
+    const agy = store.createTask({ prompt: 'p', cwd: work, model: 'gemini-4-neon', provider: 'agy-up', owner: 'sam', createdBy: { kind: 'person', person: 'sam' } });
+    await send(agy.id, `see ${agyFile} (image #1)`, 'continue');
+    const agyCopied = path.join(log, 'td-sam', 'tmp', 'taskdesk-uploads', '2026-12-11-agy1-shot_2.png');
+    assert.equal(fs.readFileSync(agyCopied, 'utf8'), 'agy-img');
+  } finally {
+    fs.rmSync(readStdin, { force: true });
+    fs.rmSync(path.join(data, 'providers.json'), { force: true });
+    delete process.env.TASKDESK_CODEX_SYSTEM_CHECK;
+    if (beforeSecrets === undefined) delete process.env.TASKDESK_SECRETS_DIR;
+    else process.env.TASKDESK_SECRETS_DIR = beforeSecrets;
+  }
+});

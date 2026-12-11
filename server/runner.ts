@@ -1512,7 +1512,11 @@ async function runTurn(task0: Task, text: string, mode: Mode, by: UserBy, askId?
     const engine = engineOf(provider);
     // Engines that read new messages only between turns got this one whole: it is no longer queued.
     if (!can(engine, 'liveMessages')) for (const id of evIds) patchEvent(task.id, id, { queued: false });
-    await ENGINE_TURNS[engine](task, run, provider, message, evIds);
+    // Copy uploads to the owner's home (multiplayer) or Mac once for every engine, before the turn starts.
+    const owner = isMultiplayer() ? taskOwner(task) : null;
+    const ready = await uploadsForSession(task, place, owner, message, !!task.incognito);
+    if (run.abort.signal.aborted) throw new Error('aborted');
+    await ENGINE_TURNS[engine](task, run, provider, ready, evIds);
   });
 }
 
@@ -1803,7 +1807,7 @@ async function runClaude(task: Task, run: Run, provider: Provider, message: stri
     // "Ultrathink" (web/modeloptions.ts) goes in front of the turn's first message only, never into the chat's events;
     // not in front of a slash command, which must stay first.
     const first = traitRun.prefix && !message.trimStart().startsWith('/') ? traitRun.prefix + message : message;
-    run.inbox.push(await uploadsForSession(task, place, owner, first, incog), evIds, false);
+    run.inbox.push(first, evIds, false);
     // Messages queued after a "Send now" one stay queued: the agent reads them at its next step, as before.
     for (const p of run.inbox.held.splice(0)) run.inbox.push(p.text, p.evIds);
   }
