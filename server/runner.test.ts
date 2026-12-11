@@ -46,6 +46,12 @@ if [ "$mode" = pty ]; then
 fi
 if [ "$mode" = codex ]; then
   case "$*" in *"login status") echo "Logged in using ChatGPT"; exit 0;; esac
+  # A Codex turn that works until the test lets it go (hang-codex): each start is counted.
+  if [ -e "$L/hang-codex" ]; then
+    echo "$unit" >> "$L/codex-starts"
+    while [ ! -e "$L/release-codex" ]; do sleep 0.05; done
+    exit 1
+  fi
 fi
 printf '%s\\n' "$user" "$mode" "$unit" "$@" > "$L/$unit.args"
 n=0
@@ -216,6 +222,36 @@ test('a shared server: OpenRouter and Codex run as the owner with their own key 
     assert.ok(!cxArgs.some((a) => a.startsWith('developer_instructions')), 'no instructions in argv');
     assert.ok(cxArgs.some((a) => /env_http_headers/.test(a)), 'the token header comes from the env');
   } finally {
+    fs.rmSync(path.join(data, 'providers.json'), { force: true });
+    delete process.env.TASKDESK_CODEX_SYSTEM_CHECK;
+    if (before === undefined) delete process.env.TASKDESK_SECRETS_DIR;
+    else process.env.TASKDESK_SECRETS_DIR = before;
+  }
+});
+
+test('a reply while a Codex turn works waits for the next turn: no second session next to the running one', { timeout: 30_000 }, async () => {
+  fs.writeFileSync(path.join(data, 'providers.json'), JSON.stringify([{ id: 'codex-busy', kind: 'codex', name: 'OpenAI Codex', key: 'OPENAI_API_KEY', models: [''] }]));
+  const { writeProviderKey } = await import('./tokenstore.ts');
+  const before = process.env.TASKDESK_SECRETS_DIR;
+  process.env.TASKDESK_SECRETS_DIR = path.join(dir, 'secrets');
+  writeProviderKey('sam', 'OPENAI_API_KEY', 'oa-sam-secret');
+  process.env.TASKDESK_CODEX_SYSTEM_CHECK = process.execPath;
+  fs.writeFileSync(path.join(log, 'hang-codex'), '');
+  const starts = () => (fs.existsSync(path.join(log, 'codex-starts')) ? fs.readFileSync(path.join(log, 'codex-starts'), 'utf8').trim().split('\n') : []);
+  try {
+    const cx = store.createTask({ prompt: 'p', cwd: work, model: '', provider: 'codex-busy', owner: 'sam', createdBy: { kind: 'person', person: 'sam' } });
+    const first = send(cx.id, 'first', 'continue');
+    for (let i = 0; i < 200 && !starts().length; i++) await new Promise((r) => setTimeout(r, 25));
+    assert.equal(starts().length, 1, 'the first turn runs');
+    await send(cx.id, 'second, while it works', 'continue', 'person', undefined, { person: 'sam' });
+    await new Promise((r) => setTimeout(r, 300));
+    assert.equal(starts().length, 1, 'no second turn while the first one works');
+    assert.ok(!fs.existsSync(path.join(log, 'stop')) || !fs.readFileSync(path.join(log, 'stop'), 'utf8').includes(unitForTask(cx.id)), 'the running turn was not stopped');
+    fs.writeFileSync(path.join(log, 'release-codex'), '');
+    await first;
+  } finally {
+    fs.writeFileSync(path.join(log, 'release-codex'), '');
+    for (const f of ['hang-codex', 'codex-starts']) fs.rmSync(path.join(log, f), { force: true });
     fs.rmSync(path.join(data, 'providers.json'), { force: true });
     delete process.env.TASKDESK_CODEX_SYSTEM_CHECK;
     if (before === undefined) delete process.env.TASKDESK_SECRETS_DIR;

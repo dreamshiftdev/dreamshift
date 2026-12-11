@@ -1203,10 +1203,14 @@ async function deliver(task: Task, ev: ChatEvent, text: string, agentText: strin
       const owner = isMultiplayer() && task.owner ? getPerson(task.owner) : undefined;
       const text2 = await uploadsForSession(task, placeOf(task), owner ?? null, forAgent, incog);
       // The turn ended while the files were copied: the message goes to the turn running now, or starts the next one.
+      // Engines without live messages (Codex, Antigravity, ACP agents) close the inbox when their turn starts: there a
+      // closed inbox is a working turn, and the message waits in it for the next turn (`late`). A second turn next to
+      // it would find its unit busy and stop that turn's process mid-step (a killed agy session then fails with 404).
+      const betweenTurns = !can(engineOf(getProvider(getTask(taskId)?.provider ?? task.provider)), 'liveMessages');
       if (run.inbox.closed || running.get(taskId) !== run) {
         const now = running.get(taskId);
         const full = incog || command ? text2 : text2 + note + (by === 'orchestrator' ? '' : stillOpen(taskId));
-        if (now && !now.parked && !now.inbox.closed) return void now.inbox.push(full, ids);
+        if (now && !now.parked && (!now.inbox.closed || betweenTurns)) return void now.inbox.push(full, ids);
         return void (await runTurn(getTask(taskId) ?? task, incog || command ? text2 : text2 + note, mode, by, askId, false, who, ids));
       }
       run.inbox.push(incog || command ? text2 : text2 + note + (by === 'orchestrator' ? '' : stillOpen(taskId)), ids);
