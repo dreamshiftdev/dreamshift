@@ -1,10 +1,16 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { devScript, devUnit, devUrl, parseLaunch, readLaunch, safeRel, shq } from './devservers.ts';
+import type { Task } from './store.ts';
+
+const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'td-devservers-'));
+process.env.TASKDESK_DATA = path.join(dir, 'data');
+fs.mkdirSync(process.env.TASKDESK_DATA, { recursive: true });
+
+const { devScript, devUnit, devUrl, parseLaunch, readLaunch, safeRel, shq, startDevServer, stopDevServer } = await import('./devservers.ts');
 
 test('parseLaunch reads the configurations', () => {
   const r = parseLaunch(JSON.stringify({
@@ -123,4 +129,47 @@ test('agent texts: the Taskdesk network gets share links, a tailnet server the t
   assert.match(pagesByUrl('Alex', mesh), /taskdesk:\/\/netshare/);
   assert.match(serverPagesNote({}), /tailscale serve/);
   assert.match(pagesByUrl('Alex', {}), /ts\.net/);
+});
+
+test('a start that cannot spawn fails the call and records nothing, never ends the service', async () => {
+  // Restart stops the server from before first; while it stops, its folder goes away (a removed worktree, another
+  // checkout). The new process then cannot start in that folder.
+  const root = fs.mkdtempSync(path.join(dir, 'project-'));
+  fs.mkdirSync(path.join(root, '.claude'));
+  fs.writeFileSync(path.join(root, '.claude', 'launch.json'), JSON.stringify({ configurations: [{ name: 'web', runtimeExecutable: 'sleep', runtimeArgs: ['30'] }] }));
+  const task = { id: 'task-folder-gone', cwd: root, owner: null } as unknown as Task;
+  const old = spawn('/bin/bash', ['-c', 'trap \'rm -rf -- "$0"; exit 0\' TERM; while :; do sleep 0.05; done', root], { detached: true, stdio: 'ignore' });
+  await new Promise((r) => old.once('spawn', r));
+  const registry = path.join(process.env.TASKDESK_DATA!, 'devservers.json');
+  fs.writeFileSync(registry, JSON.stringify([{ taskId: task.id, name: 'web', unit: devUnit(task.id, 'web'), pid: old.pid, url: null, root, startedAt: Date.now() }]));
+  try {
+    const r = await startDevServer(task, 'web', 1000);
+    assert.equal(fs.existsSync(root), false, 'the folder went away while the old server stopped');
+    assert.equal(r.ok, false);
+    assert.equal(r.error, 'The server could not be started.');
+    assert.match(r.log ?? '', /ENOENT/);
+    assert.deepEqual(JSON.parse(fs.readFileSync(registry, 'utf8')), [], 'nothing is recorded as running');
+  } finally {
+    try {
+      process.kill(-old.pid!, 'SIGKILL');
+    } catch {
+      // gone already
+    }
+  }
+});
+
+test('a start runs the server in its folder and records it until it is stopped', async () => {
+  const root = fs.mkdtempSync(path.join(dir, 'project-'));
+  fs.mkdirSync(path.join(root, '.claude'));
+  fs.writeFileSync(path.join(root, '.claude', 'launch.json'), JSON.stringify({ configurations: [{ name: 'web', runtimeExecutable: 'sleep', runtimeArgs: ['30'] }] }));
+  const task = { id: 'task-runs', cwd: root, owner: null } as unknown as Task;
+  const registry = path.join(process.env.TASKDESK_DATA!, 'devservers.json');
+  const r = await startDevServer(task, 'web', 1000);
+  assert.equal(r.ok, true);
+  const [e] = JSON.parse(fs.readFileSync(registry, 'utf8')).filter((x: { taskId: string }) => x.taskId === task.id);
+  assert.ok(e?.pid, 'recorded with its process');
+  assert.doesNotThrow(() => process.kill(e.pid, 0), 'and that process runs');
+  await stopDevServer(task, 'web');
+  assert.deepEqual(JSON.parse(fs.readFileSync(registry, 'utf8')).filter((x: { taskId: string }) => x.taskId === task.id), []);
+  assert.throws(() => process.kill(e.pid, 0), 'stopped');
 });

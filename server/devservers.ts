@@ -424,6 +424,16 @@ export async function startDevServer(task: Task, name: string, waitMs = 45_000):
       delete env.TASKDESK_TASK; // not ended with the task's session (cleanup.ts); Taskdesk stops it with the task
       const child = spawn('/bin/bash', ['-lc', script], { cwd: launch.root, env, detached: true, stdio: ['ignore', fd, fd] });
       fs.closeSync(fd);
+      // A start that fails (the folder went away, no process slot left) comes as an 'error' event on a later tick:
+      // without a listener it would end the service, and every task's session with it.
+      const failed = await new Promise<Error | null>((resolve) => {
+        child.once('spawn', () => resolve(null));
+        child.on('error', (e) => {
+          console.log(`[devservers] start ${unit}: ${e.message}`);
+          resolve(e);
+        });
+      });
+      if (failed) return { ok: false, name, url, port: port ?? null, error: 'The server could not be started.', log: failed.message };
       child.unref();
       entry.pid = child.pid;
     }
