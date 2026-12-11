@@ -148,6 +148,7 @@ export const DE_SETTINGS: Record<string, string> = {
   "Update failed": "Update fehlgeschlagen",
   "Taskdesk is up to date on this server": "Taskdesk ist auf diesem Server aktuell",
   "Taskdesk is up to date on this computer": "Taskdesk ist auf diesem Computer aktuell",
+  "Update started. Working tasks resume after the restart.": "Update gestartet. Laufende Aufgaben machen nach dem Neustart weiter.",
   "The new version loads in a moment": "Die neue Version lädt gleich",
   "{received} of {total}": "{received} von {total}",
   "Updating this server{version}": "Dieser Server wird aktualisiert{version}",

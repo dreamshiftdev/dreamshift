@@ -123,17 +123,42 @@ fun ServerPage(
     var state by remember { mutableStateOf<ServerState?>(null) }
     var busy by remember { mutableStateOf(false) }
     var note by remember { mutableStateOf<Note?>(null) }
+    // The answer to Update now while the page follows it (ServerInfo.updateNowNote): its times tell this run's result.
+    var asked by remember { mutableStateOf<ServerUpdate?>(null) }
     var disconnecting by remember { mutableStateOf(false) }
     var removing by remember { mutableStateOf<ServerChoice.Entry?>(null) }
     var channelOpen by remember { mutableStateOf(false) }
 
     val context = androidx.compose.ui.platform.LocalContext.current
     val uri = androidx.compose.ui.platform.LocalUriHandler.current
-    suspend fun load() { state = loadServer(api, appBuild(context), appVersionName(context)) }
+    suspend fun load() {
+        state = loadServer(api, appBuild(context), appVersionName(context))
+        asked?.let { a ->
+            val l = ServerInfo.updateNowNote(a, state?.update)
+            note = Note(l.tone != "warn", l.text)
+            if (l.tone != "now") asked = null
+        }
+    }
     LaunchedEffect(Unit) { load() }
-    // Follow an update while it runs.
-    val running = state?.update?.let { it.pending == true || it.state == "updating" || it.state == "waiting" } == true
+    // Follow an update while it runs, and an Update now until its result.
+    val running = asked != null || state?.update?.let { it.pending == true || it.state == "updating" || it.state == "waiting" } == true
     LaunchedEffect(running) { while (running) { delay(5000); load() } }
+
+    // Update now: the note follows the run (looking, installing, up to date, installed or failed) instead of saying an
+    // update started when there is nothing new (#1324).
+    fun updateNow() = scope.launch {
+        busy = true
+        runCatching { api.askServerUpdate(mapOf("now" to true)) }
+            .onSuccess { u ->
+                state = (state ?: ServerState()).copy(update = u.copy(version = u.version ?: state?.update?.version))
+                asked = u
+                note = Note(true, ServerInfo.updateNowNote(u, u).text)
+            }
+            .onFailure { note = Note(false, it.message ?: tr("Did not work")) }
+        busy = false
+        delay(1500)
+        load()
+    }
 
     fun ask(body: Map<String, Any?>, done: String) = scope.launch {
         busy = true
@@ -220,7 +245,7 @@ fun ServerPage(
                     if (u.state == "waiting") tr("Update now, tasks resume") else tr("Update now"),
                     value = if (busy) "…" else null, chevron = false,
                     enabled = !busy && !offline && u.pending != true && u.state != "updating",
-                ) { ask(mapOf("now" to true), tr("Update started. Working tasks resume after the restart.")) }
+                ) { updateNow() }
             }
             if (u.admin == true && u.installed) {
                 item {

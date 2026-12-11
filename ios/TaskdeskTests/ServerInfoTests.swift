@@ -6,8 +6,10 @@ import XCTest
 final class ServerInfoTests: XCTestCase {
     struct Facts: Decodable { var installed: Bool?; var state: String?; var pending: Bool?; var auto: Bool? }
     struct Behind: Decodable { var commits: Int?; var stale: Bool? }
+    struct Run: Decodable { var installed: Bool?; var state: String?; var pending: Bool?; var running: String?; var checkedAt: Double?; var updatedAt: Double? }
     struct Cases: Decodable {
         var update: [Update]
+        var updateNow: [UpdateNow]
         var behind: [BehindCase]
         var summary: [Summary]
         var connection: [Connection]
@@ -17,6 +19,7 @@ final class ServerInfoTests: XCTestCase {
         struct AppVersion: Decodable { struct In: Decodable { var version: String?; var build: String? }; var name: String; var `in`: In; var out: String? }
         struct ServerVersion: Decodable { struct In: Decodable { var version: String?; var commit: String? }; var name: String; var `in`: In; var out: String? }
         struct Update: Decodable { var name: String; var `in`: Facts?; var out: ServerInfo.Label? }
+        struct UpdateNow: Decodable { struct In: Decodable { var before: Run?; var now: Run? }; var name: String; var `in`: In; var out: ServerInfo.Label }
         struct BehindCase: Decodable { var name: String; var `in`: Behind?; var out: String? }
         struct Summary: Decodable {
             struct In: Decodable { var offline: Bool?; var update: Facts?; var behind: Behind? }
@@ -37,6 +40,14 @@ final class ServerInfoTests: XCTestCase {
 
     func testUpdateCases() throws {
         for c in try cases().update { XCTAssertEqual(ServerInfo.updateLabel(update(c.in)), c.out, c.name) }
+    }
+
+    private func run(_ r: Run?) -> ServerUpdate? {
+        r.map { ServerUpdate(installed: $0.installed ?? false, running: $0.running, state: $0.state, checkedAt: $0.checkedAt, updatedAt: $0.updatedAt, pending: $0.pending) }
+    }
+
+    func testUpdateNowCases() throws {
+        for c in try cases().updateNow { XCTAssertEqual(ServerInfo.updateNowNote(run(c.in.before), run(c.in.now)), c.out, c.name) }
     }
 
     func testBehindCases() throws {

@@ -11,6 +11,19 @@
     { "name": "failed", "in": { "installed": true, "state": "failed" }, "out": { "text": "Last update failed", "tone": "warn" } },
     { "name": "paused", "in": { "installed": true, "state": "off", "auto": false }, "out": { "text": "Paused", "tone": "warn" } }
   ],
+  "updateNow": [
+    { "name": "asked, not picked up yet", "in": { "before": { "running": "1a2b3c4", "checkedAt": 1765360000000, "updatedAt": 1765000000000 }, "now": { "installed": true, "state": "current", "pending": true, "running": "1a2b3c4", "checkedAt": 1765360000000 } }, "out": { "text": "Looking for the newest version…", "tone": "now" } },
+    { "name": "picked up, still checking", "in": { "before": { "running": "1a2b3c4", "checkedAt": 1765360000000, "updatedAt": 1765000000000 }, "now": { "installed": true, "state": "current", "running": "1a2b3c4", "checkedAt": 1765360000000 } }, "out": { "text": "Looking for the newest version…", "tone": "now" } },
+    { "name": "nothing new: up to date, nothing restarts (#1324)", "in": { "before": { "running": "1a2b3c4", "checkedAt": 1765360000000, "updatedAt": 1765000000000 }, "now": { "installed": true, "state": "current", "running": "1a2b3c4", "checkedAt": 1765360300000, "updatedAt": 1765000000000 } }, "out": { "text": "Taskdesk is up to date on this server", "tone": "ok" } },
+    { "name": "a new version installs", "in": { "before": { "running": "1a2b3c4", "checkedAt": 1765360000000, "updatedAt": 1765000000000 }, "now": { "installed": true, "state": "updating", "running": "1a2b3c4", "checkedAt": 1765360300000 } }, "out": { "text": "Update started. Working tasks resume after the restart.", "tone": "now" } },
+    { "name": "the new version waits for working tasks", "in": { "before": { "running": "1a2b3c4", "checkedAt": 1765360000000, "updatedAt": 1765000000000 }, "now": { "installed": true, "state": "waiting", "running": "1a2b3c4", "checkedAt": 1765360300000 } }, "out": { "text": "Waiting for a moment without a working task…", "tone": "now" } },
+    { "name": "another commit runs: installed", "in": { "before": { "running": "1a2b3c4", "checkedAt": 1765360000000, "updatedAt": 1765000000000 }, "now": { "installed": true, "state": "current", "running": "5d6e7f8", "checkedAt": 1765360300000 } }, "out": { "text": "The new version is installed", "tone": "ok" } },
+    { "name": "the same commit installed again", "in": { "before": { "running": "1a2b3c4", "checkedAt": 1765360000000, "updatedAt": 1765000000000 }, "now": { "installed": true, "state": "updated", "running": "1a2b3c4", "checkedAt": 1765360300000, "updatedAt": 1765360300000 } }, "out": { "text": "The new version is installed", "tone": "ok" } },
+    { "name": "this run failed", "in": { "before": { "running": "1a2b3c4", "checkedAt": 1765360000000, "updatedAt": 1765000000000 }, "now": { "installed": true, "state": "failed", "running": "1a2b3c4", "checkedAt": 1765360300000 } }, "out": { "text": "The last update failed", "tone": "warn" } },
+    { "name": "an earlier failure is not this run's", "in": { "before": { "running": "1a2b3c4", "checkedAt": 1765360000000, "updatedAt": 1765000000000 }, "now": { "installed": true, "state": "failed", "running": "1a2b3c4", "checkedAt": 1765360000000 } }, "out": { "text": "Looking for the newest version…", "tone": "now" } },
+    { "name": "the server is out of reach for a moment", "in": { "before": { "running": "1a2b3c4", "checkedAt": 1765360000000, "updatedAt": 1765000000000 }, "now": null }, "out": { "text": "Looking for the newest version…", "tone": "now" } },
+    { "name": "no times when asked: the first result counts", "in": { "before": null, "now": { "installed": true, "state": "current", "running": "1a2b3c4", "checkedAt": 1765360300000 } }, "out": { "text": "Taskdesk is up to date on this server", "tone": "ok" } }
+  ],
   "behind": [
     { "name": "nothing known", "in": null, "out": null },
     { "name": "not behind", "in": { "commits": 0 }, "out": null },

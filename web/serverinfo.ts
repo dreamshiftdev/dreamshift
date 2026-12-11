@@ -32,6 +32,34 @@ function updateLabelEn(s: UpdateFacts | null | undefined): { text: string; tone:
   }
 }
 
+/** The server's update state with the times of its last run (GET /api/server-update). */
+export type UpdateRun = UpdateFacts & { running?: string; checkedAt?: number; updatedAt?: number };
+
+/**
+ * Where an Update now stands, for the note on the phone apps' Server page: `before` is the answer to the ask (the
+ * server's state then), `s` the state read since. A result counts only when the server's own times moved past
+ * `before` or another commit runs (as web/updateprogress.ts serverFeed). A run with nothing new ends on "up to date"
+ * and restarts nothing (#1324). Tone `now` while it runs: the page keeps reading the state until it is ok or warn.
+ */
+export function updateNowNote(before: UpdateRun | null | undefined, s: UpdateRun | null | undefined): { text: string; tone: Tone } {
+  const u = updateNowNoteEn(before, s);
+  return { ...u, text: tr(u.text) };
+}
+
+function updateNowNoteEn(before: UpdateRun | null | undefined, s: UpdateRun | null | undefined): { text: string; tone: Tone } {
+  const looking = { text: "Looking for the newest version…", tone: "now" as const }; // i18n-ignore (English for the rules; updateNowNote translates)
+  if (!s || s.pending) return looking;
+  const fresh = (t: number | undefined, was: number | undefined) => !!t && t > (was ?? 0);
+  const done = s.state === "current" || s.state === "updated";
+  if (done && before?.running && s.running && s.running !== before.running) return { text: "The new version is installed", tone: "ok" }; // i18n-ignore (English for the rules; updateNowNote translates)
+  if (s.state === "updating") return { text: "Update started. Working tasks resume after the restart.", tone: "now" }; // i18n-ignore (English for the rules; updateNowNote translates)
+  if (s.state === "waiting") return { text: "Waiting for a moment without a working task…", tone: "now" }; // i18n-ignore (English for the rules; updateNowNote translates)
+  if (s.state === "failed" && fresh(s.checkedAt, before?.checkedAt)) return { text: "The last update failed", tone: "warn" }; // i18n-ignore (English for the rules; updateNowNote translates)
+  if (s.state === "updated" && fresh(s.updatedAt, before?.updatedAt)) return { text: "The new version is installed", tone: "ok" }; // i18n-ignore (English for the rules; updateNowNote translates)
+  if (done && fresh(s.checkedAt, before?.checkedAt)) return { text: "Taskdesk is up to date on this server", tone: "ok" }; // i18n-ignore (English for the rules; updateNowNote translates)
+  return looking;
+}
+
 /** How far it is behind the newest Taskdesk of its channel; null when it is not behind (or nobody knows). */
 export function behindLabel(b: { commits?: number } | null | undefined): string | null {
   const n = b?.commits ?? 0;

@@ -28,6 +28,25 @@ object ServerInfo {
         }
     }
 
+    /** Where an Update now stands (web/serverinfo.ts updateNowNote): `before` is the answer to the ask, `s` the state
+     *  read since. A result counts only when the server's own times moved past `before` or another commit runs; a run
+     *  with nothing new ends on "up to date" and restarts nothing (#1324). Tone `now` while it runs. */
+    fun updateNowNote(before: ServerUpdate?, s: ServerUpdate?): Label = updateNowNoteEn(before, s).let { it.copy(text = tr(it.text)) }
+
+    private fun updateNowNoteEn(before: ServerUpdate?, s: ServerUpdate?): Label {
+        val looking = Label("Looking for the newest version…", "now") // i18n-ignore
+        if (s == null || s.pending == true) return looking
+        fun fresh(t: Double?, was: Double?): Boolean = t != null && t > 0 && t > (was ?: 0.0)
+        val done = s.state == "current" || s.state == "updated"
+        if (done && before?.running != null && s.running != null && s.running != before.running) return Label("The new version is installed", "ok") // i18n-ignore
+        if (s.state == "updating") return Label("Update started. Working tasks resume after the restart.", "now") // i18n-ignore
+        if (s.state == "waiting") return Label("Waiting for a moment without a working task…", "now") // i18n-ignore
+        if (s.state == "failed" && fresh(s.checkedAt, before?.checkedAt)) return Label("The last update failed", "warn") // i18n-ignore
+        if (s.state == "updated" && fresh(s.updatedAt, before?.updatedAt)) return Label("The new version is installed", "ok") // i18n-ignore
+        if (done && fresh(s.checkedAt, before?.checkedAt)) return Label("Taskdesk is up to date on this server", "ok") // i18n-ignore
+        return looking
+    }
+
     fun behindLabel(commits: Int?): String? {
         val n = commits ?: 0
         if (n <= 0) return null

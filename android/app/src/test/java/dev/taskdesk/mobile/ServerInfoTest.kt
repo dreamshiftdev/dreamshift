@@ -7,6 +7,7 @@ import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.doubleOrNull
 import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
@@ -30,6 +31,16 @@ class ServerInfoTest {
             auto = it["auto"]?.jsonPrimitive?.booleanOrNull,
         )
     }
+    private fun run(e: JsonElement?): ServerUpdate? = obj(e)?.let {
+        ServerUpdate(
+            installed = it["installed"]?.jsonPrimitive?.booleanOrNull ?: false,
+            running = str(it["running"]),
+            state = str(it["state"]),
+            checkedAt = it["checkedAt"]?.jsonPrimitive?.doubleOrNull,
+            updatedAt = it["updatedAt"]?.jsonPrimitive?.doubleOrNull,
+            pending = it["pending"]?.jsonPrimitive?.booleanOrNull,
+        )
+    }
     private fun behind(e: JsonElement?): VersionInfo.Behind? = obj(e)?.let {
         VersionInfo.Behind(commits = it["commits"]?.jsonPrimitive?.intOrNull ?: 0, stale = it["stale"]?.jsonPrimitive?.booleanOrNull)
     }
@@ -42,6 +53,18 @@ class ServerInfoTest {
             val o = c.jsonObject
             val want = obj(o["out"])?.let { ServerInfo.Label(str(it["text"])!!, str(it["tone"])!!) }
             assertEquals(str(o["name"]), want, ServerInfo.updateLabel(update(o["in"])))
+        }
+    }
+
+    @Test
+    fun updateNowCases() {
+        val list = cases["updateNow"]!!.jsonArray
+        assertTrue(list.size >= 10)
+        for (c in list) {
+            val o = c.jsonObject
+            val i = o["in"]!!.jsonObject
+            val out = o["out"]!!.jsonObject
+            assertEquals(str(o["name"]), ServerInfo.Label(str(out["text"])!!, str(out["tone"])!!), ServerInfo.updateNowNote(run(i["before"]), run(i["now"])))
         }
     }
 

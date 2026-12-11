@@ -13,6 +13,8 @@ struct ServerView: View {
     @Environment(\.openURL) private var openURL
     @State private var busy = false
     @State private var note: (ok: Bool, text: String)?
+    /// The answer to Update now while the page follows it (ServerInfo.updateNowNote): its times tell this run's result.
+    @State private var asked: ServerUpdate?
     @State private var confirmDisconnect = false
     @State private var adding = false
     @State private var removing: SavedServer?
@@ -101,8 +103,8 @@ struct ServerView: View {
         }
         .refreshable { await load() }
         .onReceive(timer) { _ in
-            // Follow an update while it runs; otherwise the page shows what it loaded.
-            if update?.pending == true || update?.state == "updating" || update?.state == "waiting" { Task { await load() } }
+            // Follow an update while it runs, and an Update now until its result; otherwise the page shows what it loaded.
+            if asked != nil || update?.pending == true || update?.state == "updating" || update?.state == "waiting" { Task { await load() } }
         }
     }
 
@@ -167,7 +169,7 @@ struct ServerView: View {
             }
             if u.installed {
                 Button {
-                    Task { await ask(["now": true], done: tr("Update started. Working tasks resume after the restart.")) }
+                    Task { await updateNow() }
                 } label: {
                     HStack {
                         Text(u.state == "waiting" ? tr("Update now, tasks resume") : tr("Update now"))
@@ -233,8 +235,31 @@ struct ServerView: View {
     private func load() async {
         guard let api = store.api, store.pairing?.isDemo != true else { return }
         if Host.isServer { update = try? await api.serverUpdate() }
+        if let a = asked {
+            let l = ServerInfo.updateNowNote(a, update)
+            note = (l.tone != "warn", l.text)
+            if l.tone != "now" { asked = nil }
+        }
         if update?.version == nil { version = try? await api.version() }
         track = try? await api.track()
+    }
+
+    /// Update now: the note follows the run (looking, installing, up to date, installed or failed) instead of saying an
+    /// update started when there is nothing new (#1324).
+    private func updateNow() async {
+        guard let api = store.api else { return }
+        busy = true
+        defer { busy = false }
+        do {
+            let u = try await api.askServerUpdate(["now": true])
+            update = u
+            asked = u
+            note = (true, ServerInfo.updateNowNote(u, u).text)
+            try? await Task.sleep(nanoseconds: 1_500_000_000)
+            await load()
+        } catch {
+            note = (false, error.localizedDescription)
+        }
     }
 
     private func ask(_ body: [String: Any], done: String) async {

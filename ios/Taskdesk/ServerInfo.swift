@@ -87,6 +87,23 @@ enum ServerInfo {
         }
     }
 
+    /// Where an Update now stands (web/serverinfo.ts updateNowNote): `before` is the answer to the ask, `s` the state
+    /// read since. A result counts only when the server's own times moved past `before` or another commit runs; a run
+    /// with nothing new ends on "up to date" and restarts nothing (#1324). Tone `now` while it runs.
+    static func updateNowNote(_ before: ServerUpdate?, _ s: ServerUpdate?) -> Label {
+        let looking = Label(text: tr("Looking for the newest version…"), tone: "now")
+        guard let s, s.pending != true else { return looking }
+        func fresh(_ t: Double?, _ was: Double?) -> Bool { (t ?? 0) > 0 && (t ?? 0) > (was ?? 0) }
+        let done = s.state == "current" || s.state == "updated"
+        if done, let was = before?.running, let now = s.running, now != was { return Label(text: tr("The new version is installed"), tone: "ok") }
+        if s.state == "updating" { return Label(text: tr("Update started. Working tasks resume after the restart."), tone: "now") }
+        if s.state == "waiting" { return Label(text: tr("Waiting for a moment without a working task…"), tone: "now") }
+        if s.state == "failed", fresh(s.checkedAt, before?.checkedAt) { return Label(text: tr("The last update failed"), tone: "warn") }
+        if s.state == "updated", fresh(s.updatedAt, before?.updatedAt) { return Label(text: tr("The new version is installed"), tone: "ok") }
+        if done, fresh(s.checkedAt, before?.checkedAt) { return Label(text: tr("Taskdesk is up to date on this server"), tone: "ok") }
+        return looking
+    }
+
     static func behindLabel(_ commits: Int?) -> String? {
         let n = commits ?? 0
         if n <= 0 { return nil }
