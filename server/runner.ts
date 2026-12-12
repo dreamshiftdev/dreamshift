@@ -74,7 +74,7 @@ import { CALLER, dropEngineServers, handleEngineMcp, registerEngineServers, setT
 import { LoopHttpError, askOnce, runLoop, type ExternalTool, type LoopOptions, type LoopUsage } from './agentloop.ts';
 import { loopFunctionName, loopEndpoint, loopInstructions, loopWindow, LOOP_NOTE, loopIntro } from './loopturn.ts';
 import { loopGuard } from './loophooks.ts';
-import { limitIsAccountWide, noteRateLimit } from './accounts.ts';
+import { limitIsAccountWide, limitStops, noteRateLimit } from './accounts.ts';
 import { MAC, MIRROR, type Place, type PlaceSecrets, agentSocket, fetchFiles, getPlace, isMacPlace, isRemote, prepareFolder, remoteCwd, remoteHome, remoteAgent, remoteSpawner, sshRun, syncMemory, syncMirror } from './places.ts';
 import { MAC_PLACE, macCwd, macPlace, macSpawner, prepareMacFolder, sendUploadsToMac } from './macplace.ts';
 import { busyReason, decide, macRoom, placementDeps, serverNeed, startLoadSampler, waitText, type Decision as PlaceDecision } from './placement.ts';
@@ -3395,7 +3395,8 @@ function handleMessage(taskId: string, m: SDKMessage, run: Run, toolEvents: Map<
   if (m.type === 'rate_limit_event') {
     const info = m.rate_limit_info;
     if (ownAccount) noteRateLimit(info, account);
-    if (info.status === 'rejected') {
+    // Extra usage pays (isUsingOverage): Claude Code goes on, so the turn does too.
+    if (limitStops(info)) {
       const at = typeof info.resetsAt === 'number' ? (info.resetsAt < 1e12 ? info.resetsAt * 1000 : info.resetsAt) : null;
       outcome.limit = { text: outcome.limit?.text ?? 'Usage limit reached.', resetsAt: at, ...(limitIsAccountWide(info.rateLimitType) ? {} : { partial: true }) };
     }

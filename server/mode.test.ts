@@ -189,6 +189,18 @@ test('server mode: an Opus-only or extra-usage limit does not limit the whole ac
   assert.deepEqual(r, { now: 'a', ready: true, wide: [true, false, true] });
 });
 
+test('server mode: a weekly limit that extra usage pays for keeps the account usable (company accounts)', () => {
+  const r = inMode(
+    { TASKDESK_MODE: 'server', TASKDESK_ACCOUNT_A_TOKEN: 't-a', TASKDESK_ACCOUNT_B_TOKEN: 't-b' },
+    `const a = await import('./accounts.ts');
+     a.noteRateLimit({ status: 'rejected', rateLimitType: 'seven_day_overage_included', overageStatus: 'allowed', isUsingOverage: true }, 'a');
+     a.noteRateLimit({ status: 'rejected', rateLimitType: 'seven_day', overageStatus: 'allowed_warning' }, 'a');
+     console.log(JSON.stringify({ now: a.claudeLogin().account, ready: a.serverAccountReady(),
+       stops: [a.limitStops({ status: 'rejected' }), a.limitStops({ status: 'rejected', overageStatus: 'rejected' }), a.limitStops({ status: 'rejected', isUsingOverage: true }), a.limitStops({ status: 'allowed' })] }));`,
+  ) as Record<string, any>;
+  assert.deepEqual(r, { now: 'a', ready: true, stops: [true, true, false, false] });
+});
+
 test('server mode: terminals get the active account so claude works there; on the Mac they do not', () => {
   const code = `const t = await import('./terminal.ts'); const env = t.shellEnv(); console.log(JSON.stringify({ tok: env.CLAUDE_CODE_OAUTH_TOKEN ?? null, leaked: Object.keys(env).filter((k) => k.startsWith('TASKDESK_ACCOUNT_')) }));`;
   const srv = inMode({ TASKDESK_MODE: 'server', TASKDESK_ACCOUNT_A_TOKEN: 't-a', TASKDESK_ACCOUNT_B_TOKEN: 't-b' }, code) as Record<string, any>;
