@@ -2,6 +2,7 @@
 // is. Like reminders (#949), the app sends its time zone (`tz`): the job keeps the one it was made or edited in
 // (WorkflowJob.tz); a job without one (made before, or by an agent) follows the person's current zone (Settings
 // `timeZone`, which the app reports on start); without that the server's own zone, as before.
+import { remindAtOf } from '../web/when.ts';
 import { isMultiplayer } from './people.ts';
 import { getSettings } from './settings.ts';
 import { listTasks, updateTask } from './store.ts';
@@ -121,6 +122,27 @@ export function personZone(owner?: string | null): string | null {
     // Not a person of this server (any more).
     return null;
   }
+}
+
+/** Validate a card and resolve a click without a client time on the same wall clock. */
+export function cardReminderAt(at: string, owner?: string | null, now = Date.now(), tz?: unknown): number | null {
+  const zone = zoneOrNull(tz) ?? personZone(owner);
+  if (!zone) return remindAtOf(at, now);
+  return remindAtOf(at, now, {
+    day(ms) {
+      // The parser uses local date fields for calendar arithmetic. Keep the hour separate so a
+      // daylight saving gap on the server cannot change the hour chosen by the person.
+      const d = new Date(wallOf(ms, zone));
+      return new Date(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate(), 12);
+    },
+    at(day, hour, minute) {
+      const date = Date.UTC(day.getFullYear(), day.getMonth(), day.getDate());
+      if (!Number.isFinite(date) || !Number.isFinite(new Date(date + 2 * DAY).getTime())) return null;
+      // A month count without a clock keeps the time of day.
+      const time = hour === undefined ? wallOf(now, zone) % DAY + now % 1000 : (hour * 60 + (minute ?? 0)) * 60_000;
+      return instantOf(date + time, now, zone);
+    },
+  });
 }
 
 /** The time zone a job of this task runs in: its own (set when it was made or edited in the app), else the person's
