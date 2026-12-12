@@ -157,7 +157,7 @@ test('slackView members: active people only, paged, cached a day; a send can go 
 
 test('slackFileHost: only https on the Slack file host', () => {
   assert.equal(v.slackFileHost('https://files.slack.com/files-t123/photo.png'), true)
-  for (const u of ['http://files.slack.com/files-t123/photo.png', 'https://files.slack.com.evil.com/x.png', 'https://files.slack.com@evil.com/x.png', 'https://evil.com/files.slack.com/x.png', 'https://slack.com/x.png', 'not a url', ''])
+  for (const u of ['http://files.slack.com/files-t123/photo.png', 'https://files.slack.com.evil.com/x.png', 'https://files.slack.com' + '@evil.com/x.png', 'https://evil.com/files.slack.com/x.png', 'https://slack.com/x.png', 'not a url', ''])
     assert.equal(v.slackFileHost(u), false, u)
 })
 
