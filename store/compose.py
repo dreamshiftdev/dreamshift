@@ -131,6 +131,8 @@ def main():
             if target != "iphone":
                 continue
             path = os.path.join(os.environ.get("DUO_RAW", raw), shot["duoSlide"])
+        elif target == "ipad" and shot.get("ipad") is False:  # not in the iPad series
+            continue
         else:
             src = shot.get("raw") if target == "duo" else (target == "ipad" and shot.get("ipad")) or shot.get(key)
             if not src:
