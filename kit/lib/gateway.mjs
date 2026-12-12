@@ -119,39 +119,62 @@ const rpcError = (id, message, code = -32000) => ({ jsonrpc: '2.0', id: id ?? nu
 // ---------- OAuth (logins owned by the gateway) ----------
 
 const meta = new Map()
-/** Token and registration endpoints of the server's authorization server (RFC 9728 → RFC 8414, OpenID fallback). */
+/**
+ * Token and registration endpoints of the server's authorization server (RFC 9728 → RFC 8414, OpenID fallback).
+ * Kept for the life of the process, but only when every lookup got an answer: one that got none (no network, a
+ * timeout, a body cut off, 408, 429, 5xx, a bot check) is asked again next time. While the resource's own lookup got
+ * none (which sign-in server it has is unknown), or nothing was found and a lookup got none, it is an error, never a
+ * guess: a code or refresh token would go to that guess. A server that answers every lookup with a definite no gets
+ * the default paths.
+ */
 export async function authServer(serverUrl, f = fetch) {
   if (meta.has(serverUrl)) return meta.get(serverUrl)
   const u = new URL(serverUrl)
+  let unsure
+  const noAnswer = () => new Error(`no answer from the sign-in server of ${u.origin} (${unsure})`)
+  /** The metadata document at this address; null when there is none (or no answer, noted in `unsure`). */
+  const lookup = async (url) => {
+    let r, text
+    try {
+      r = await f(url, { signal: AbortSignal.timeout(10_000) })
+      if (r.ok) text = await r.text()
+    } catch (e) {
+      unsure ??= e.message
+      return null
+    }
+    if (r.status >= 500 || r.status === 408 || r.status === 429 || botCheck(r)) unsure ??= `a lookup answered ${r.status}`
+    if (!r.ok) return null
+    try {
+      const j = JSON.parse(text)
+      return j && typeof j === 'object' ? j : null
+    } catch {
+      return null
+    }
+  }
   let issuer = u.origin
   let scopes
   // The resource the tokens are for: the one the server names (RFC 9728), else its URL. DigitalOcean names
   // https://mcp.digitalocean.com for https://mcp.digitalocean.com/mcp and refuses tokens asked for the URL.
   let resource
   for (const p of [`/.well-known/oauth-protected-resource${u.pathname.replace(/\/$/, '')}`, '/.well-known/oauth-protected-resource']) {
-    try {
-      const r = await f(new URL(p, u.origin), { signal: AbortSignal.timeout(10_000) })
-      if (!r.ok) continue
-      const j = await r.json()
-      if (j.authorization_servers?.[0]) issuer = j.authorization_servers[0]
-      scopes = j.scopes_supported
-      if (typeof j.resource === 'string' && j.resource) resource = j.resource
-      break
-    } catch {}
+    const j = await lookup(new URL(p, u.origin))
+    if (!j) continue
+    if (j.authorization_servers?.[0]) issuer = j.authorization_servers[0]
+    scopes = j.scopes_supported
+    if (typeof j.resource === 'string' && j.resource) resource = j.resource
+    break
   }
+  if (unsure) throw noAnswer()
   const iu = new URL(issuer)
   const tail = iu.pathname.replace(/\/$/, '')
   for (const p of [`/.well-known/oauth-authorization-server${tail}`, `${tail}/.well-known/oauth-authorization-server`, `/.well-known/openid-configuration${tail}`, `${tail}/.well-known/openid-configuration`]) {
-    try {
-      const r = await f(new URL(p, iu.origin), { signal: AbortSignal.timeout(10_000) })
-      if (!r.ok) continue
-      const j = await r.json()
-      if (!j.token_endpoint) continue
-      const m = { ...j, scopes: scopes ?? j.scopes_supported, resource: resource ?? serverUrl }
-      meta.set(serverUrl, m)
-      return m
-    } catch {}
+    const j = await lookup(new URL(p, iu.origin))
+    if (!j?.token_endpoint) continue
+    const m = { ...j, scopes: scopes ?? j.scopes_supported, resource: resource ?? serverUrl }
+    if (!unsure) meta.set(serverUrl, m)
+    return m
   }
+  if (unsure) throw noAnswer()
   // Last resort (older servers): the default paths on the server's origin.
   const m = { token_endpoint: `${u.origin}/token`, authorization_endpoint: `${u.origin}/authorize`, registration_endpoint: `${u.origin}/register`, resource: resource ?? serverUrl }
   meta.set(serverUrl, m)
@@ -221,7 +244,7 @@ export function accessToken(store, name, c, { force = false, f = fetch } = {}) {
 
 /** The default redirect: a localhost page (the interactive login listens there or takes the pasted address). */
 export const LOCAL_REDIRECT = 'http://localhost:53682/callback'
-/** Logins started with --start and not finished yet (PKCE verifier, client), by state; 600, gone after 15 minutes. */
+/** Logins started with --start and not finished yet (PKCE verifier, client, token endpoint), by state; 600, gone after 15 minutes. */
 export const PENDING = path.join(CONFIG_DIR, 'gateway-pending.json')
 const PENDING_MS = 15 * 60_000
 
@@ -288,7 +311,7 @@ export async function startLogin(name, { redirect = LOCAL_REDIRECT, f = fetch, n
   const u = new URL(m.authorization_endpoint)
   u.search = new URLSearchParams({ response_type: 'code', client_id: clientId, redirect_uri: redirect, code_challenge: crypto.createHash('sha256').update(verifier).digest('base64url'), code_challenge_method: 'S256', state, resource: m.resource, ...(m.scopes?.length ? { scope: m.scopes.join(' ') } : {}) }).toString()
   const pending = Object.fromEntries(Object.entries(readJson(PENDING, {})).filter(([, p]) => p.expiresAt > now && p.connector !== name))
-  pending[state] = { connector: name, serverUrl: c.url, redirectUri: redirect, verifier, clientId, ...(clientSecret ? { clientSecret } : {}), expiresAt: now + PENDING_MS }
+  pending[state] = { connector: name, serverUrl: c.url, redirectUri: redirect, verifier, clientId, ...(clientSecret ? { clientSecret } : {}), tokenEndpoint: m.token_endpoint, resource: m.resource, expiresAt: now + PENDING_MS }
   writeJson(PENDING, pending)
   return { connector: name, url: u.toString(), redirectUri: redirect, state, expiresAt: new Date(now + PENDING_MS).toISOString() }
 }
@@ -314,7 +337,8 @@ export async function finishLogin(callbackUrl, { name, f = fetch, now = Date.now
     throw new Error(`${p.connector}: the service said ${q.get('error')}${q.get('error_description') ? ` (${q.get('error_description')})` : ''}`)
   }
   if (!q.get('code')) throw new Error('No code in the address.')
-  const m = await authServer(p.serverUrl, f)
+  // The code goes to the token endpoint of the server the sign-in started with (older waiting logins: look it up).
+  const m = p.tokenEndpoint ? { token_endpoint: p.tokenEndpoint, resource: p.resource } : await authServer(p.serverUrl, f)
   const t = await tokenRequest(m.token_endpoint, { grant_type: 'authorization_code', code: q.get('code'), redirect_uri: p.redirectUri, code_verifier: p.verifier, resource: m.resource }, p, f)
   saveLogin(p.connector, { serverUrl: p.serverUrl, clientId: p.clientId, ...(p.clientSecret ? { clientSecret: p.clientSecret } : {}), redirectUri: p.redirectUri, accessToken: t.access_token, refreshToken: t.refresh_token, expiresAt: t.expires_in ? Date.now() + t.expires_in * 1000 : undefined, at: Date.now() })
   done()

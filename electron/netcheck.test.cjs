@@ -181,3 +181,11 @@ test('DNS check on Windows and Linux still asks the DNS servers themselves (no O
     assert.equal(await n.checkDns(fail, platform), false);
   }
 });
+
+test('runChecks: a server check that runs out of time on the Taskdesk network never blames Tailscale', async () => {
+  const slow = () => new Promise(() => {});
+  const base = { online: true, server: slow, dnsCheck: async () => true, internetCheck: async () => true, pingCheck: async () => true };
+  const [onMesh, plain] = await Promise.all([n.runChecks({ ...base, mesh: true }), n.runChecks(base)]);
+  assert.equal(onMesh.reason, 'meshroute');
+  assert.equal(plain.reason, 'timeout');
+});

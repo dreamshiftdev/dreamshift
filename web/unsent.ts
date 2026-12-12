@@ -30,12 +30,14 @@ const same = (a: string, b: string) => a.trim() === b.trim();
 
 /** The service's copy of a local message: a new event (not there when it was sent) from the person with the same text. */
 export function isEcho(e: ChatEvent, l: Pick<PendingMsg, "ev" | "seen">): boolean {
-  if (l.seen.has(e.id) || e.kind !== "user") return false;
+  if (l.seen.has(e.id) || e.kind !== "user" || e.by !== "person") return false;
+  // In a team task the service's copy names its author: another person's text or voice message is never the copy
+  // of mine, also not of a dictated message sent as text before its transcript was ready.
+  if (l.ev.person !== undefined && e.person !== l.ev.person) return false;
   // A voice message: the first new voice event (its text changes once the transcript is ready). Dictated text sent
   // before it was ready (`asText`): with Apple Speech the app sends the finished text as a plain message, so the
   // first new message of the person counts too (its text was not known when the bubble showed).
-  if (l.ev.voice) return !!e.voice || (!!l.ev.voice.asText && e.by === "person");
-  if (e.by !== "person") return false;
+  if (l.ev.voice) return !!e.voice || !!l.ev.voice.asText;
   const t = l.ev.text.trim();
   return same(e.text, t) || e.text.startsWith(`${t}\n\nAttached files`) || e.text.startsWith(`${t}\n\nElements picked in the preview`);
 }

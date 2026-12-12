@@ -416,8 +416,10 @@ type Start = { text: string; mode: Mode; by: UserBy; askId?: string; who: string
 const placeStarts = new Map<string, Start>();
 /** Turns that already passed the placement (a wait that ended, Start now): runTurn runs them as they are. */
 const placeOk = new Set<string>();
-/** Turns whose placement is being decided now (it reads git): messages that come meanwhile, which go along. */
-const placing = new Map<string, Start[]>();
+/** Each placement owns its slot until the caller starts the turn or drops it. During a retry,
+ *  later messages still go to holdStart, so only a new turn collects them here. */
+type Placement = { more?: Start[]; reserved?: boolean };
+const placing = new Map<string, Placement>();
 /** A turn of the task waits for its place (being placed now, or waiting for room): it has not started yet. */
 export const isPlacing = (taskId: string): boolean => placing.has(taskId) || placeStarts.has(taskId) || !!getTask(taskId)?.placeWait;
 
@@ -433,9 +435,14 @@ export async function placeDecision(task: Task, text: string): Promise<PlaceDeci
   const busy = busyReason(placementDeps.load());
   if (mode === 'busy' && !busy && !task.placeWait) return { where: 'server', reason: 'the server has room' };
   const st = macStatus(person);
-  const there = listTasks().filter((t) => t.place === MAC_PLACE && (t.owner ?? null) === person && t.status !== 'archived' && (t.busy || running.has(t.id))).length;
+  const there = listTasks().filter((t) => (t.owner ?? null) === person && t.status !== 'archived' &&
+    (placing.get(t.id)?.reserved || (t.place === MAC_PLACE && (t.busy || running.has(t.id))))).length;
   const noRoom = closingNow(person) ? 'you are closing your computer' : macRoom({ paired: true, online: st.online, canSpawn: macCanSpawn(person), memAvailableMb: st.info?.memAvailableMb, memTotalMb: st.info?.memTotalMb, cpuPct: st.info?.cpuPct, load: st.info?.load, cpus: st.info?.cpus, tasks: there, maxTasks: macTasksOf(settings.macTasks) });
+  // Count this turn before the first await: two folder checks can overlap even with just one slot.
+  const attempt = placing.get(task.id);
+  if (attempt && !noRoom) attempt.reserved = true;
   const folder = await placementDeps.folder(person, task.cwd);
+  if (placing.get(task.id) !== attempt) return null;
   const need = serverNeed(task, folder, runsElsewhere(getProvider(task.provider)), text);
   const d = decide(mode, busy, noRoom, need, task.placeWait ? Date.now() - task.placeWait.since : 0);
   if (d.where !== 'mac') return d;
@@ -445,6 +452,7 @@ export async function placeDecision(task: Task, text: string): Promise<PlaceDeci
     () => null,
     (e: unknown) => (e instanceof Error ? e.message : String(e)),
   );
+  if (placing.get(task.id) !== attempt) return null;
   if (!failed) return d;
   addEvent(task.id, { kind: 'status', text: `Your computer could not take this task (${failed}), so it goes on on ${hubName()}.` });
   return { where: 'server', reason: `${mac.name} could not get the folder` };
@@ -478,6 +486,7 @@ const fromPlaceWait = (t: Task): Start | null => (t.placeWait ? { text: t.placeW
 export function startHeld(taskId: string, toMac: string | null = null, note?: string) {
   const t = getTask(taskId);
   if (!t?.placeWait || running.has(taskId)) return false;
+  placing.delete(taskId); // Start now supersedes an in-flight retry.
   const s = placeStarts.get(taskId) ?? fromPlaceWait(t)!;
   placeStarts.delete(taskId);
   updateTask(taskId, { placeWait: null });
@@ -506,7 +515,12 @@ export async function retryPlaceWaits() {
       .filter((t) => t.placeWait && t.status !== 'archived' && !running.has(t.id))
       .sort((a, b) => a.placeWait!.since - b.placeWait!.since);
     for (const t of waiting) {
-      const d = await placeDecision(t, t.placeWait!.text).catch(() => null);
+      if (!t.placeWait) continue;
+      const attempt: Placement = {};
+      placing.set(t.id, attempt);
+      const d = await placeDecision(t, t.placeWait.text).catch(() => null);
+      if (placing.get(t.id) !== attempt) continue;
+      placing.delete(t.id);
       if (!getTask(t.id)?.placeWait) continue;
       if (!d) startHeld(t.id, null, 'Starting on this server: the setting changed or no computer is paired any more.');
       else if (d.where === 'mac') startHeld(t.id, d.reason);
@@ -1385,19 +1399,20 @@ async function runTurn(task0: Task, text: string, mode: Mode, by: UserBy, askId?
   // A message (also a system one like a phone approval) that comes while a turn's placement is being decided goes along
   // with that turn instead of starting a second concurrent turn before `running.set`.
   if (!explain) {
-    const along = placing.get(task0.id);
+    const along = placing.get(task0.id)?.more;
     if (along) return void along.push({ text, mode, by, askId, who, evIds });
   }
   if (by === 'person' && !redelivered && !explain && !placeOk.delete(task0.id)) {
     if (placeStarts.has(task0.id) || task0.placeWait) return holdStart(task0, { text, mode, by, askId, who, evIds });
-    placing.set(task0.id, []);
+    const more: Start[] = [];
+    const attempt = { more };
+    placing.set(task0.id, attempt);
     // The decision can take seconds (a clone on the computer): the task shows at work meanwhile, as the turn will set
     // it, never still as the stop before (a "Done" row right after the person sent something).
     if (mode === 'continue' && task0.status !== 'archived' && !running.has(task0.id)) updateTask(task0.id, { status: 'working', pending: null });
     const d = await placeDecision(task0, text).catch((e) => (console.error(`[${task0.id}] placement: ${String(e)}`), null));
-    const more = placing.get(task0.id);
+    if (placing.get(task0.id) !== attempt) return; // stopped or restarted meanwhile
     placing.delete(task0.id);
-    if (!more) return; // stopped meanwhile (dropHeld)
     if (more.length) {
       text = [text, ...more.map((m) => m.text)].join('\n\n');
       evIds = [...evIds, ...more.flatMap((m) => m.evIds)];
