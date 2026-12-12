@@ -1623,7 +1623,7 @@ private struct ServerSwitchEffects: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            .sheet(isPresented: $addServer) { PairView(onClose: { addServer = false }).environmentObject(store) }
+            .sheet(isPresented: $addServer) { NavigationStack { PairView(onClose: { addServer = false }) }.environmentObject(store) }
             .onChange(of: current) { _, _ in onSwitch() }
     }
 }
