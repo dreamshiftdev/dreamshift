@@ -248,14 +248,56 @@ export function onGrantChange(fn: (g: Grant) => void) {
 function load(): Saved {
   if (saved) return saved;
   try {
-    const v = JSON.parse(fs.readFileSync(FILE, 'utf8')) as Saved;
+    const v = shapeOf(JSON.parse(fs.readFileSync(FILE, 'utf8')));
     const clients = v.clients && typeof v.clients === 'object' ? v.clients : undefined;
     const asks = v.asks && typeof v.asks === 'object' ? v.asks : undefined;
     saved = { accounts: v.accounts ?? {}, grants: Array.isArray(v.grants) ? v.grants : [], ...(clients ? { clients } : {}), ...(asks ? { asks } : {}) };
   } catch {
     saved = { accounts: {}, grants: [] };
   }
-  for (const g of saved.grants) {
+  return saved;
+}
+
+/** vault.json as save() writes it. A file that parses but holds something else (a hand edit, another tool, an older
+ *  version) is read as far as it can be: an entry of the wrong kind is left out, the others stay, and one log line
+ *  says what (never the content). A throw here would leave every later read failing (the check at start in
+ *  taskapprovals.ts, adding an account). */
+function shapeOf(file: unknown): Saved {
+  const isObject = (x: unknown): x is Record<string, unknown> => !!x && typeof x === 'object' && !Array.isArray(x);
+  if (!isObject(file)) {
+    console.error('taskdesk: vault.json: not an object, read as empty');
+    return { accounts: {}, grants: [] };
+  }
+  const skipped = new Map<string, number>();
+  const skip = (what: string, n = 1) => skipped.set(what, (skipped.get(what) ?? 0) + n);
+  const objects = <T>(list: unknown[], what: string): T[] => {
+    const ok = list.filter(isObject);
+    if (ok.length < list.length) skip(what, list.length - ok.length);
+    return ok as unknown as T[];
+  };
+  for (const key of ['accounts', 'clients', 'asks']) if (file[key] !== undefined && !isObject(file[key])) skip(`${key} field`);
+  if (file.grants !== undefined && !Array.isArray(file.grants)) skip('grants field');
+  // fromEntries: a key from the file never sets a prototype.
+  const accounts: [string, Account[]][] = [];
+  for (const [person, list] of Object.entries(isObject(file.accounts) ? file.accounts : {})) {
+    if (Array.isArray(list)) accounts.push([person, objects<Account>(list, 'account')]);
+    else skip('account list');
+  }
+  const clients: [string, string][] = [];
+  for (const [provider, clientId] of Object.entries(isObject(file.clients) ? file.clients : {})) {
+    if (typeof clientId === 'string') clients.push([provider, clientId]);
+    else skip('client ID');
+  }
+  const asks: [string, string[]][] = [];
+  for (const [person, names] of Object.entries(isObject(file.asks) ? file.asks : {})) {
+    if (!Array.isArray(names)) { skip('asks list'); continue; }
+    const ok = names.filter((n): n is string => typeof n === 'string');
+    if (ok.length < names.length) skip('asks name', names.length - ok.length);
+    asks.push([person, ok]);
+  }
+  const grants = objects<Grant>(Array.isArray(file.grants) ? file.grants : [], 'grant');
+  for (const g of grants) if (Array.isArray(g.calls)) g.calls = objects<Call>(g.calls, 'call');
+  for (const g of grants) {
     // Grants from before connectors: read only.
     if (!g.mode) g.mode = 'read';
     if (!Array.isArray(g.calls)) g.calls = [];
@@ -271,7 +313,11 @@ function load(): Saved {
       if (g.linked) restarted.push({ id: g.id, person: g.person, account: g.account });
     }
   }
-  return saved;
+  if (skipped.size) {
+    const what = [...skipped].map(([w, n]) => (w.endsWith(' field') ? `the ${w}` : `${n} ${w}${n === 1 ? '' : 's'}`));
+    console.error(`taskdesk: vault.json: left out what has the wrong form: ${what.join(', ')}`);
+  }
+  return { accounts: Object.fromEntries(accounts), grants, ...(isObject(file.clients) ? { clients: Object.fromEntries(clients) } : {}), ...(isObject(file.asks) ? { asks: Object.fromEntries(asks) } : {}) };
 }
 
 function save() {

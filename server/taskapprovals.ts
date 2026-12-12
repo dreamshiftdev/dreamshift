@@ -44,7 +44,12 @@ export function watchTaskApprovals() {
   if (watching) return;
   watching = true;
   const status = new Map(listTasks().map((t) => [t.id, t.status]));
-  closeAtStart();
+  try {
+    closeAtStart();
+  } catch (e) {
+    // A store that cannot be read never stops the start; its requests close on a later start that reads it.
+    console.log(`[approvals] the check at start was skipped (${(e as Error).name})`);
+  }
   onChange((msg) => {
     const m = msg as { type?: string; task?: Task; id?: string };
     if (m.type === 'task' && m.task) {

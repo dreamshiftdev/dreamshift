@@ -91,6 +91,33 @@ test('doneWindow: 14 days by default, each person their own, unknown values fall
   assert.equal(back.doneWindow, '14d');
 });
 
+// A settings.json that parses but has the wrong shape (a hand edit, another tool, an older version): read as far as it
+// can be, never a throw (every request reads the settings).
+test('settings.json that is null, a list or plain text reads as the defaults', async (t) => {
+  const err = t.mock.method(console, 'error', () => {});
+  const file = path.join(data, 'settings.json');
+  t.after(() => fs.rmSync(file, { force: true }));
+  for (const text of ['null', '[]', '"abc"', '123']) {
+    fs.writeFileSync(file, text);
+    const fresh = await import(`./settings.ts?shape=${Date.now()}-${Math.random()}`);
+    assert.doesNotThrow(() => fresh.getSettings(null), text);
+    assert.equal(fresh.getSettings(null).onboardedAt, null, text);
+    assert.equal(fresh.getSettings(null).language, 'en', text);
+  }
+  assert.ok(err.mock.calls.some((c) => String(c.arguments[0]).startsWith('taskdesk: settings.json: ')));
+});
+
+test('settings.json with a name that is not text: the other settings still read', async (t) => {
+  const file = path.join(data, 'settings.json');
+  t.after(() => fs.rmSync(file, { force: true }));
+  fs.writeFileSync(file, JSON.stringify({ name: 123, onboardedAt: 5 }));
+  const fresh = await import(`./settings.ts?name=${Date.now()}`);
+  const s = fresh.getSettings(null);
+  assert.equal(s.onboardedAt, 5);
+  assert.equal(typeof s.name, 'string');
+  assert.notEqual(s.name, '123');
+});
+
 test('captchaOnComputer: on by default, each person their own', () => {
   assert.equal(settings.getSettings('ana').captchaOnComputer, true);
   settings.saveSettings({ captchaOnComputer: false }, 'ana');

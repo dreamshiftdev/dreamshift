@@ -362,3 +362,84 @@ test('"Asks you" for a kit connector: a restart ends its accesses, open requests
   again.approve('alice', open.id, undefined, undefined);
   assert.equal(again.getGrant(open.id)?.state, 'active');
 });
+
+// A vault.json that parses but has entries of the wrong kind (a hand edit, another tool, an older version): each such
+// entry is left out, the others stay, and nothing throws, also not at start (taskapprovals.ts closeAtStart).
+const grant = (id: string, taskId: string, state: string) => ({ id, person: 'alice', taskId, taskTitle: 'x', account: 'acc_1', mode: 'read', reason: 'r', minutes: 5, createdAt: 1, state, calls: [] });
+const account = { id: 'acc_1', provider: 'google', email: 'alice@example.com', addedAt: 1, connector: 'google-example' };
+async function reloadWith(file: unknown) {
+  fs.writeFileSync(v._file, JSON.stringify(file));
+  return import(`./vault.ts?shape=${Date.now()}-${Math.random()}`);
+}
+
+test('vault.json: grants that are not objects are left out, the others stay; the log names no content', async (t) => {
+  const err = t.mock.method(console, 'error', () => {});
+  const again = await reloadWith({ accounts: {}, grants: [null, 'not-a-grant-marker', grant('grant_ok', 't-ok', 'pending')] });
+  assert.deepEqual(again.openGrantTaskIds(), ['t-ok']);
+  assert.equal(again.getGrant('grant_ok')?.state, 'pending');
+  const lines = err.mock.calls.map((c) => String(c.arguments[0]));
+  assert.ok(lines.some((l) => l.startsWith('taskdesk: vault.json: ') && l.includes('2 grants')), lines.join('\n'));
+  assert.ok(!lines.some((l) => l.includes('not-a-grant-marker')));
+});
+
+test('vault.json: after a grant that is not an object, every later read works too', async (t) => {
+  t.mock.method(console, 'error', () => {});
+  const again = await reloadWith({ accounts: {}, grants: [null, grant('grant_ok', 't-ok', 'pending')] });
+  assert.doesNotThrow(() => again.openGrantTaskIds());
+  assert.deepEqual(again.openGrantTaskIds(), ['t-ok']);
+});
+
+test('vault.json: calls that are not objects are left out, the others come out in the new form', async (t) => {
+  t.mock.method(console, 'error', () => {});
+  const again = await reloadWith({ accounts: {}, grants: [{ ...grant('grant_calls', 't-calls', 'ended'), calls: [null, { at: 2, path: 'x', status: 200 }] }] });
+  assert.doesNotThrow(() => again.openGrantTaskIds());
+  assert.deepEqual(again.getGrant('grant_calls')?.calls, [{ at: 2, tool: 'x', status: 'ok' }]);
+});
+
+test('vault.json: accounts that are not objects are left out; adding one works', async (t) => {
+  t.mock.method(console, 'error', () => {});
+  const again = await reloadWith({ accounts: { alice: [null, account] }, grants: [] });
+  assert.deepEqual(again.accountsOf('alice'), [account]);
+  assert.equal(again._addAccount('alice', 'microsoft', 'alice@example.org').email, 'alice@example.org');
+  assert.equal(again.accountsOf('alice').length, 2);
+});
+
+test('vault.json: accounts saved as a list: a new account is kept across a restart', async (t) => {
+  t.mock.method(console, 'error', () => {});
+  const again = await reloadWith({ accounts: [], grants: [] });
+  const a = again._addAccount('alice', 'google', 'alice@example.com');
+  assert.deepEqual(JSON.parse(fs.readFileSync(v._file, 'utf8')).accounts.alice.map((x: { id: string }) => x.id), [a.id]);
+  const later = await import(`./vault.ts?shape-later=${Date.now()}`);
+  assert.equal(later.accountsOf('alice')[0]?.id, a.id);
+});
+
+test('vault.json: a saved client ID that is not text is left out', async (t) => {
+  t.mock.method(console, 'error', () => {});
+  const noCloud = { TASKDESK_OAUTH_DIR: path.join(os.tmpdir(), 'td-vault-no-cloud'), TASKDESK_APNS_TOPIC: 'com.example.ios' };
+  const again = await reloadWith({ accounts: {}, grants: [], clients: { google: 5, microsoft: '00000000-0000-0000-0000-000000000001' } });
+  assert.deepEqual(again.providers(noCloud).map((p: { id: string; clientId: string }) => [p.id, p.clientId]), [['microsoft', '00000000-0000-0000-0000-000000000001']]);
+});
+
+test('vault.json: an asks list that is not a list, and a name in it that is not text, are left out', async (t) => {
+  t.mock.method(console, 'error', () => {});
+  const again = await reloadWith({ accounts: {}, grants: [], asks: { alice: 'linear', bob: [5, 'notion'] } });
+  assert.deepEqual(again.kitAccountsOf('alice'), []);
+  assert.deepEqual(again.kitAccountsOf('bob').map((a: { connector: string }) => a.connector), ['notion']);
+});
+
+test('vault.json: a file that is not an object starts empty', async (t) => {
+  t.mock.method(console, 'error', () => {});
+  for (const file of [null, [], 'abc', 5]) {
+    const again = await reloadWith(file);
+    assert.deepEqual(again.openGrantTaskIds(), [], JSON.stringify(file));
+    assert.deepEqual(again.accountsOf('alice'), [], JSON.stringify(file));
+  }
+});
+
+test('vault.json: an approved access is over after a restart, an open request stays', async () => {
+  const again = await reloadWith({ accounts: { alice: [account] }, grants: [grant('grant_live', 't-live', 'active'), grant('grant_open', 't-open', 'pending')] });
+  assert.equal(again.getGrant('grant_live')?.state, 'ended');
+  assert.equal(again.getGrant('grant_live')?.endedBy, 'restart');
+  assert.equal(again.getGrant('grant_open')?.state, 'pending');
+  assert.deepEqual(again.openGrantTaskIds(), ['t-open']);
+});

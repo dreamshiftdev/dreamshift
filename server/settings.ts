@@ -174,6 +174,13 @@ export function personDir(person: string): string {
 
 const fileOf = (person: string | null) => (person ? path.join(personDir(person), 'settings.json') : FILE);
 const cache = new Map<string, Settings>();
+/** A settings file that parses but is no object (a hand edit, another tool) reads as the defaults; each field is
+ *  cleaned in getSettings. One log line, never the content. */
+function objectOf(v: unknown, file: string): Record<string, unknown> {
+  if (v && typeof v === 'object' && !Array.isArray(v)) return v as Record<string, unknown>;
+  console.error(`taskdesk: ${path.basename(file)}: not an object, read as the defaults`);
+  return {};
+}
 
 export function getSettings(person: string | null = currentPerson()): Settings {
   const key = person ?? '';
@@ -182,11 +189,11 @@ export function getSettings(person: string | null = currentPerson()): Settings {
   const file = fileOf(person);
   let saved: Partial<Settings> = {};
   try {
-    saved = JSON.parse(fs.readFileSync(file, 'utf8')) as Partial<Settings>;
+    saved = objectOf(JSON.parse(fs.readFileSync(file, 'utf8')), file) as Partial<Settings>;
   } catch {
     // first start
   }
-  const name = (person && getPerson(person)?.name) || saved.name?.trim() || guessName();
+  const name = (person && getPerson(person)?.name) || (typeof saved.name === 'string' ? saved.name.trim() : '') || guessName();
   // The welcome tour's "How will you use Taskdesk?" is the Developer switch. Its step saves the switch here too
   // (routes/setup.ts); a person whose answer is only in onboarding.json (an older server, a move from the computer)
   // gets it from there, and the next save keeps it in this file.
