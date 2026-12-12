@@ -228,6 +228,28 @@ if [ -f "$DATA/people.json" ] || [ -f "$UNITDIR/taskdesk.service.d/multiplayer.c
   fi
 fi
 
+SIGNIN_PORT="$(envval TASKDESK_SIGNIN_PORT)"
+if [ -n "$(envval TASKDESK_MESH_CONTROL)" ]; then
+  echo "Sign-in address (scripts/server/mesh.sh step 5)"
+  SIGNIN_CERT="$(envval TASKDESK_SIGNIN_CERT)"
+  SIGNIN_CERT="${SIGNIN_CERT:-/var/lib/taskdesk-signin/cert.pem}"
+  if [ -z "$SIGNIN_PORT" ]; then warn "not set up: connector sign-ins on a phone need it; run sudo scripts/server/mesh.sh again"
+  elif [ "$SIGNIN_PORT" = off ]; then ok "off (TASKDESK_SIGNIN_PORT=off)"
+  else
+    if [ -r "$SIGNIN_CERT" ] && [ "$(stat -c '%G %a' "$SIGNIN_CERT")" = "$USER_NAME 640" ]; then ok "certificate $SIGNIN_CERT ($USER_NAME 0640)"
+    else bad "no readable certificate (group $USER_NAME, 0640) for the sign-in address at $SIGNIN_CERT: sudo systemctl start taskdesk-signin-cert.service (or run mesh.sh again)"; fi
+    systemctl is-enabled -q taskdesk-signin-cert.path 2>/dev/null && ok "taskdesk-signin-cert.path copies it on every renewal" || bad "taskdesk-signin-cert.path is not enabled: run mesh.sh again"
+    if ss -Htln "sport = :$SIGNIN_PORT" 2>/dev/null | grep -q .; then ok "Taskdesk listens on $SIGNIN_PORT/tcp"
+    else bad "nothing listens on $SIGNIN_PORT/tcp: journalctl -u taskdesk | grep signin-return"; fi
+    # The service notes the first finished TLS handshake from an address that is not this server's (signinreturn.ts).
+    if grep -qs "\"origin\":\"https://[^\"]*:$SIGNIN_PORT\",\"reachedAt\"" "$DATA/signin-return.json"; then ok "reached from outside this server (the firewall in front lets $SIGNIN_PORT/tcp in)"
+    else warn "nothing outside this server has reached $SIGNIN_PORT/tcp yet: if sign-ins end on a page that does not load, open it in the firewall in front of the server"; fi
+    if have ufw && ufw status 2>/dev/null | grep -q '^Status: active'; then
+      ufw status 2>/dev/null | grep -qE "^$SIGNIN_PORT(/tcp)?[[:space:]]+ALLOW" && ok "ufw allows $SIGNIN_PORT/tcp (a cloud firewall in front must too)" || bad "ufw does not allow $SIGNIN_PORT/tcp: run mesh.sh again"
+    fi
+  fi
+fi
+
 echo "Hardening (scripts/server/harden.sh)"
 if have ufw && ufw status 2>/dev/null | grep -q '^Status: active'; then
   ufw status verbose 2>/dev/null | grep -q 'deny (incoming)' && ok "ufw active, deny incoming" || bad "ufw does not deny incoming by default"

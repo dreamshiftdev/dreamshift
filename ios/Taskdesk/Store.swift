@@ -10,6 +10,16 @@ final class Store: ObservableObject {
     private var server: [TaskItem] = []
     /// The ETag of the list the app has (server/tasklist.ts): the 4-second poll sends it and mostly gets a 304.
     private var listEtag: String?
+    /// The same for the to-dos, issues and Bots the poll reads with the list (routes/router.ts jsonCached): an unchanged
+    /// one is a 304, nothing is decoded or set. `issuesEtag` is set by `loadIssues` too (Issues.swift).
+    private var todosEtag: String?
+    var issuesEtag: String?
+    private var botsEtag: String?
+    /// When the saved list was last marked current (`ListCache.touch`, at most every 30 s on a 304).
+    private var touchedAt: Date?
+    /// The badge and the delivered notifications follow the list: set again only when the list changed, or once
+    /// after the app came to the front (a push may have changed them in the background).
+    private var badgeDue = true
     /// The archive comes in pages as the person scrolls (GET /api/tasks/archive); the list leaves it out.
     @Published private(set) var archiveMore = true
     private var archiveCursor: String?
@@ -78,11 +88,23 @@ final class Store: ObservableObject {
         loadSaved()
     }
 
-    /// The list as last loaded (ListCache), so the app opens on it, also after iOS ended it in the background.
+    /// The list as last loaded (ListCache), so the app opens on it, also after iOS ended it in the background. Read
+    /// and decoded off the main thread (a long list took a noticeable moment before the first frame); until it is in,
+    /// the list shows its shadow rows (`fetched` is false), as before the first load.
     private func loadSaved() {
-        guard let p = pairing, !p.isDemo, let saved = ListCache.load(for: p.label) else { return }
+        guard let p = pairing, !p.isDemo else { return }
+        let key = p.label
+        Task.detached(priority: .userInitiated) { [weak self] in
+            let saved = ListCache.load(for: key)
+            await self?.takeSaved(saved, key: key)
+        }
+    }
+
+    /// The saved list, unless a list from the server came in first (it is newer) or the pairing changed meanwhile.
+    private func takeSaved(_ saved: ListCache.Saved?, key: String) {
+        guard let saved, pairing?.label == key, !fetched, listEtag == nil else { return }
         server = saved.tasks
-        listAt = saved.at
+        if listAt == nil { listAt = saved.at }
         fetched = true
         publish()
     }
@@ -280,18 +302,24 @@ final class Store: ObservableObject {
         return me?.admin == true
     }
 
-    func start() {
+    /// The app came to the front (TaskdeskApp: only after the background, never after a mere `.inactive` such as
+    /// Control Center or Face ID). `quick`: it was in the background only a few seconds (`quickReturn`): the
+    /// connections and who the phone is are still good, so only the list poll starts again.
+    func start(quick: Bool = false) {
         reportedTimeZone = nil
+        badgeDue = true
         timer?.invalidate()
         timer = Timer.scheduledTimer(withTimeInterval: 4, repeats: true) { [weak self] _ in
             Task { @MainActor in await self?.refresh() }
         }
-        // Tailscale: connections kept alive from before may be dead now. The Taskdesk network needs no reset (its
-        // connections go to the node on 127.0.0.1); cancelling them only turned requests under way into errors.
-        if pairing?.mesh == nil { API.resetConnections() }
-        // What the app knew before it went away is old: sends wait for the connection (API.perform) instead of being
-        // refused as view only, until a list load that waited and failed says the server is really away.
-        if offline { offline = false }
+        if !quick {
+            // Tailscale: connections kept alive from before may be dead now. The Taskdesk network needs no reset (its
+            // connections go to the node on 127.0.0.1); cancelling them only turned requests under way into errors.
+            if pairing?.mesh == nil { API.resetConnections() }
+            // What the app knew before it went away is old: sends wait for the connection (API.perform) instead of
+            // being refused as view only, until a list load that waited and failed says the server is really away.
+            if offline { offline = false }
+        }
         if network == nil {
             network = NotificationCenter.default.addObserver(forName: MeshNet.changed, object: nil, queue: .main) { [weak self] _ in
                 Task { @MainActor in await self?.afterNetworkChange() }
@@ -303,7 +331,7 @@ final class Store: ObservableObject {
             try? await Task.sleep(for: .seconds(Store.shadowFor))
             if updating { withAnimation(.snappy) { waitedLong = true } }
         }
-        Task { await loadMe() }
+        if !quick || me == nil { Task { await loadMe() } }
         Task { await refreshAfterOpen() }
         #if DEBUG
         if UserDefaults.standard.string(forKey: "demoPair") != nil { return } // walkthroughs: no permission prompt
@@ -316,6 +344,9 @@ final class Store: ObservableObject {
         timer?.invalidate()
         timer = nil
     }
+
+    /// A stay in the background shorter than this counts as a quick look at another app (`start(quick:)`).
+    nonisolated static let quickReturn: TimeInterval = 30
 
     /// A wake-up in the background (a notification, a silent push, iOS's background refresh): the newest list into
     /// the app and its cache, so the app opens on a current list. Ends the Taskdesk network again when the app is
@@ -363,25 +394,30 @@ final class Store: ObservableObject {
             if again { again = false; Task { await refresh() } }
         }
         var ok = false
+        var changed = false
         do {
             let got = try await api.tasks(etag: server.isEmpty ? nil : listEtag)
             listEtag = got.etag
             if let list = got.tasks {
                 server = Store.mergeLoaded(server, list)
-                if let p = pairing, !p.isDemo { ListCache.save(list, for: p.label) }
+                if let p = pairing, !p.isDemo { ListCache.save(list, for: p.label); touchedAt = Date() }
                 withAnimation(.snappy) { if !fetched { fetched = true }; publish() }
                 ChatCache.prefetch(list, api: api)
+                changed = true
+            } else if localExpired() {
+                // A local change older than `keep` goes also while the list stays the same (a 304 publishes nothing).
+                withAnimation(.snappy) { publish() }
+                changed = true
             }
-            if let page = try? await api.todos(), page.todos != ownTodos || page.groups != todoGroups { ownTodos = page.todos; todoGroups = page.groups }
-            await loadIssues()
-            if me?.caps?.bots == true, let b = try? await api.bots(), b != bots { withAnimation(.snappy) { bots = b } }
+            // The list is in: the screen says so at once, before the to-dos, issues and Bots below.
             // Only real changes: a @Published value fires on every set, also the same value, and redraws every screen.
             if error != nil { error = nil }
             if offline { offline = false }
             reportTimeZone(api)
             if updating { withAnimation(.snappy) { updating = false } }
             listAt = Date()
-            if let p = pairing, !p.isDemo { ListCache.touch() }
+            // A 304: the saved list is still current. Marked at most every 30 s (each mark is a write).
+            if got.tasks == nil, let p = pairing, !p.isDemo, Date().timeIntervalSince(touchedAt ?? .distantPast) > 30 { ListCache.touch(); touchedAt = Date() }
             ok = true
         } catch is CancellationError {
             // The load was ended (the app went away): nothing failed.
@@ -398,15 +434,62 @@ final class Store: ObservableObject {
             }
         }
         if !loaded { loaded = true }
+        if ok { await loadAlongside(api) }
         #if DEBUG
         if UserDefaults.standard.string(forKey: "demoPair") != nil { return ok }
         #endif
+        guard changed || badgeDue else { return ok }
+        badgeDue = false
         // The badge counts what waits for me: on a shared server my own tasks only.
         let waiting = tasks.filter { $0.view == .input && !isTeammates($0) }
         try? await UNUserNotificationCenter.current().setBadgeCount(waiting.count)
         // Notifications of tasks that no longer wait (answered on the web or the Mac): out of the list.
         if fetched { await Push.prune(waiting: Set(tasks.filter { $0.view == .input }.map(\.id))) }
         return ok
+    }
+
+    /// A local change (Optimistic.swift) is older than `keep`: the next `publish` drops it.
+    private func localExpired(now: Date = Date()) -> Bool {
+        local.values.contains { now.timeIntervalSince($0.at) >= Self.keep }
+    }
+
+    /// The to-dos, issues and Bots, read with the list: all three at once, each with the ETag of the copy the app has
+    /// (a 304 sets nothing). Failures keep what was there; a server without the tracker (404/403) hides the Issues tab.
+    private func loadAlongside(_ api: API) async {
+        let te = todosEtag, ie = issuesEtag, be = botsEtag, wantsBots = me?.caps?.bots == true
+        async let todosR = Store.attempt { try await api.todos(etag: te) }
+        async let issuesR = Store.attempt { try await api.issues(etag: ie) }
+        async let botsR = Store.botsPoll(api, etag: be, on: wantsBots)
+        let (t, i, b) = await (todosR, issuesR, botsR)
+        if case .success(let r) = t {
+            todosEtag = r.etag
+            if let page = r.value, page.todos != ownTodos || page.groups != todoGroups { ownTodos = page.todos; todoGroups = page.groups }
+        }
+        switch i {
+        case .success(let r):
+            issuesEtag = r.etag
+            if let l = r.value, l != issueList { issueList = l }
+        case .failure(let e):
+            // Offline or slow: keep what was there.
+            if let e = e as? APIError, case .http(let code, _) = e, code == 404 || code == 403 {
+                issuesEtag = nil
+                if issueList != nil { issueList = nil }
+            }
+        }
+        if case .success(let r)? = b {
+            botsEtag = r.etag
+            if let list = r.value, list != bots { withAnimation(.snappy) { bots = list } }
+        }
+    }
+
+    nonisolated private static func attempt<T>(_ f: () async throws -> T) async -> Result<T, Error> {
+        do { return .success(try await f()) } catch { return .failure(error) }
+    }
+
+    /// The Bots (only while Bots are on for the person, `caps.bots`; nil otherwise).
+    nonisolated private static func botsPoll(_ api: API, etag: String?, on: Bool) async -> Result<(value: [BotStats]?, etag: String?), Error>? {
+        guard on else { return nil }
+        return await attempt { try await api.bots(etag: etag) }
     }
 
     /// The list without the archive replaces the one the app has; archived tasks it loaded in pages stay, unless the
@@ -445,6 +528,10 @@ final class Store: ObservableObject {
 
     private func resetList() {
         listEtag = nil
+        todosEtag = nil
+        issuesEtag = nil
+        botsEtag = nil
+        touchedAt = nil
         archiveCursor = nil
         archiveStarted = false
         archiveMore = true
@@ -612,6 +699,9 @@ final class Store: ObservableObject {
             var c = t
             l.patch.apply(&c)
             c.updatedAt = max(c.updatedAt, l.at.timeIntervalSince1970 * 1000)
+            // Into another list (unarchive, resume, a reminder…): newest there at once, as the server will put it
+            // (store.ts sets viewAt when the view changes), so the row does not move a second time when it confirms.
+            if c.view != t.view { c.viewAt = max(c.viewAt ?? 0, l.at.timeIntervalSince1970 * 1000) }
             return c
         }
         // Only a real change publishes (and clears the derived lists): the same list again redraws nothing.
@@ -659,7 +749,9 @@ final class Store: ObservableObject {
             try await mutate(id, patch ?? TaskPatch.of(action, task: task(id), body: body)) {
                 try await api.action(id, action, body: body)
             }
-            await refresh()
+            // Not awaited: the tap returns as soon as the server took the action (the local change shows it already);
+            // the list, to-dos, issues and Bots follow a moment later.
+            Task { await refresh() }
             return true
         } catch let APIError.http(403, msg) {
             notice = msg.isEmpty ? tr("Only the owner can do this.") : msg

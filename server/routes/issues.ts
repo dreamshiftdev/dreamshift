@@ -15,7 +15,7 @@
 //   DELETE /api/issues/:idOrKey
 import type { Router } from './router.ts';
 import { can, isAdmin } from '../authz.ts';
-import { json, readBody, route } from './router.ts';
+import { json, jsonCached, readBody, route } from './router.ts';
 import { addGroup, addIssue, claimIssue, ClaimConflict, findIssue, listIssues, matchesQuery, relatedIssues, removeGroup, removeIssue, removeLabel, restoreIssue, setLabel, updateGroup, updateIssue, type Issue } from '../issues.ts';
 import { getTask } from '../store.ts';
 import { importLinear } from '../issueimport.ts';
@@ -37,7 +37,8 @@ export function register(router: Router) {
           const q = url.searchParams.get('q')?.trim();
           const open = url.searchParams.get('open') === '1';
           if (q || open) list.issues = list.issues.filter((i) => (!open || (i.status !== 'done' && i.status !== 'canceled')) && (!q || matchesQuery(i, q)));
-          return json(res, 200, list);
+          // With an ETag (router.ts jsonCached): the phones read it with every list poll and mostly get a 304.
+          return jsonCached(req, res, list);
         }
         if (method === 'POST') {
           const body = await readBody(req);

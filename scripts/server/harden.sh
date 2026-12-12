@@ -20,7 +20,8 @@
 # - On the Taskdesk network (/etc/taskdesk/network says mesh, docs/mesh.md; no Tailscale SSH to fall back on): sshd
 #   keys only but root keeps its key login (PermitRootLogin prohibit-password) when root has an authorized key (cloud
 #   providers put yours there); with no key at all SSH stays as it is, passwords included, with a warning. ufw lets in
-#   443/tcp and 3478/udp (Headscale and its relay) and 41642/udp (the server's node), plus public SSH (22, fail2ban)
+#   443/tcp and 3478/udp (Headscale and its relay), 41642/udp (the server's node) and the sign-in port mesh.sh chose
+#   (TASKDESK_SIGNIN_PORT, 8444/tcp), plus public SSH (22, fail2ban)
 #   until --lockdown closes it once SSH over the Taskdesk network works.
 #
 # --lockdown checks first that the private network is up and that SSH works over it (Tailscale: Tailscale SSH on, or
@@ -97,6 +98,12 @@ firewall() {
     run ufw allow 3478/udp comment 'Taskdesk network (STUN)' >/dev/null
     run ufw allow 41642/udp comment 'Taskdesk network (direct connections)' >/dev/null
     mesh_network || open="$open, 443/tcp, 3478/udp and 41642/udp (the Taskdesk network)"
+    # The server's own sign-in address (mesh.sh step 5, server/signinreturn.ts), when it has one.
+    signin="$(sed -n 's/^TASKDESK_SIGNIN_PORT=//p' /etc/taskdesk/env 2>/dev/null | tail -1 || true)"
+    if printf '%s' "$signin" | grep -Eq '^[0-9]{4,5}$'; then
+      run ufw allow "$signin/tcp" comment 'Taskdesk sign-ins (connector sign-ins come back here)' >/dev/null
+      open="$open, $signin/tcp (sign-ins)"
+    fi
   fi
   if locked_down; then
     run ufw delete allow 22/tcp >/dev/null 2>&1 || true

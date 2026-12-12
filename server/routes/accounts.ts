@@ -55,6 +55,7 @@ import { asPerson, getSettings, saveSettings } from '../settings.ts';
 import { caps, isServer } from '../mode.ts';
 import { forwardedHost } from '../identity.ts';
 import { exchangeOpenRouterCode, openRouterLogin, takeOpenRouterLogin } from '../openrouterlogin.ts';
+import { signinReturnOrigin, startLink } from '../signinreturn.ts';
 
 const mp = () => isServer() && isMultiplayer();
 /** The provider list is one file for everyone (providers.json): on a shared server only an admin, as a person (not
@@ -168,17 +169,24 @@ export async function openRouterCallback(ctx: Ctx, req: http.IncomingMessage, re
   }
   const flow = takeOpenRouterLogin(ctx.person, host.toLowerCase(), url.searchParams.get('state'));
   if (!flow) return openRouterResult(res, 403, 'This sign-in has expired or belongs to another device or account. Start again in Taskdesk.');
+  const [status, message] = await finishOpenRouter(mp() ? ctx.person : null, flow, code);
+  return openRouterResult(res, status, message);
+}
+
+/** Exchanges the code of a matched OpenRouter flow and stores the key: the person's own (multiplayer), else this
+ *  computer's. Also used by the server's own sign-in address (signinreturn.ts). The status and line for the page. */
+export async function finishOpenRouter(person: string | null, flow: { provider: string; verifier: string }, code: string): Promise<[number, string]> {
   const provider = listProviders().find((p) => p.id === flow.provider);
-  if (!provider?.key || provider.kind !== 'openrouter') return openRouterResult(res, 404, 'OpenRouter is no longer configured in Taskdesk.');
+  if (!provider?.key || provider.kind !== 'openrouter') return [404, 'OpenRouter is no longer configured in Taskdesk.'];
   try {
     const key = await exchangeOpenRouterCode(code, flow.verifier);
-    if (mp() && ctx.person) {
-      forgetGrantsForKey(provider.key, ctx.person);
-      writeProviderKey(ctx.person, provider.key, key);
+    if (mp() && person) {
+      forgetGrantsForKey(provider.key, person);
+      writeProviderKey(person, provider.key, key);
     } else setLocalKey(provider.key, key);
-    return openRouterResult(res, 200, 'OpenRouter is connected. You can close this tab and return to Taskdesk.');
+    return [200, 'OpenRouter is connected. You can close this tab and return to Taskdesk.'];
   } catch {
-    return openRouterResult(res, 400, 'Taskdesk could not connect OpenRouter. Return to Taskdesk to try again or use an API key.');
+    return [400, 'Taskdesk could not connect OpenRouter. Return to Taskdesk to try again or use an API key.'];
   }
 }
 
@@ -381,6 +389,15 @@ export function register(router: Router) {
       if (parts[3] === 'authorize' && parts.length === 4 && p.kind === 'openrouter') {
         if (DEMO || ctx.via || (mp() && ctx.actor.kind !== 'person') || (!mp() && !caps.keychain)) {
           return json(res, 403, { error: 'Browser sign-in is unavailable here. Use an OpenRouter API key.' });
+        }
+        // The server's own sign-in address (signinreturn.ts) works from every device, whatever page asked.
+        // Through its start link, which binds it to the browser that opens it (the callback there knows no person).
+        const own = signinReturnOrigin();
+        if (own) {
+          const authorize = openRouterLogin(ctx.person, p.id, own);
+          const state = new URL(new URL(authorize).searchParams.get('callback_url') ?? own).searchParams.get('state') ?? '';
+          const link = startLink(`or:${state}`, authorize, own);
+          return link ? json(res, 200, { url: link }) : json(res, 503, { error: "The server's own sign-in address stopped just now. Try again." });
         }
         const origin = req.headers.origin;
         const host = forwardedHost(req)?.toLowerCase();

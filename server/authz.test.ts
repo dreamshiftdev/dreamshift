@@ -310,6 +310,14 @@ describe('phone tokens (mobile.ts)', () => {
       // The phone apps read the chat from /api/bots (the Personal Assistant), never in the task list, also its owner.
       const annIds = (await (await fetch(`http://127.0.0.1:${port}/api/tasks`, { headers: { authorization: `Bearer ${mobileTokenFor('ann')}` } })).json()).map((t: { id: string }) => t.id);
       assert.ok(annIds.includes(shared.id) && !annIds.includes(chat.id));
+      // The approval popup's poll of the protected accounts (vault route, phone listener only): a 304 while unchanged.
+      const vault = await fetch(`http://127.0.0.1:${port}/api/vault`, { headers: { authorization: `Bearer ${mobileTokenFor('bob')}` } });
+      assert.equal(vault.status, 200);
+      const vaultTag = vault.headers.get('etag');
+      assert.ok(vaultTag);
+      const vaultAgain = await fetch(`http://127.0.0.1:${port}/api/vault`, { headers: { authorization: `Bearer ${mobileTokenFor('bob')}`, 'if-none-match': vaultTag } });
+      assert.equal(vaultAgain.status, 304);
+      assert.equal(await vaultAgain.text(), '');
       assert.deepEqual(seen, [bob, bob, bob, bob, bob]);
     } finally {
       s.close();
@@ -463,6 +471,24 @@ describe('service: multiplayer', () => {
     const { people: _p, caps: bobCaps, ...bob } = (await as('BOB@example.com', 'GET', '/api/me')).json();
     assert.deepEqual(bob, { person: 'bob', name: 'Bob', admin: false, multiplayer: true, addsAccounts: true, incognito: false, workingChip: false, voice: true, language: 'en' });
     assert.equal(bobCaps.admin, false);
+  });
+
+  test('to-dos, issues and Bots: an ETag, and 304 while unchanged (the phones read them with every list poll)', async () => {
+    for (const p of ['/api/todos', '/api/issues', '/api/bots']) {
+      const first = await as('ann@example.com', 'GET', p);
+      assert.equal(first.status, 200, p);
+      const etag = String(first.headers?.etag ?? '');
+      assert.ok(etag, p);
+      const again = await as('ann@example.com', 'GET', p, undefined, { 'if-none-match': etag });
+      assert.equal(again.status, 304, p);
+      assert.equal(again.body, '', p);
+    }
+    // A change gives a new body (and a new ETag) at once.
+    const before = await as('ann@example.com', 'GET', '/api/todos');
+    assert.equal((await as('ann@example.com', 'POST', '/api/todos', { text: 'Buy milk' })).status, 200);
+    const after = await as('ann@example.com', 'GET', '/api/todos', undefined, { 'if-none-match': String(before.headers?.etag) });
+    assert.equal(after.status, 200);
+    assert.ok(after.json().todos.some((t: { text: string }) => t.text === 'Buy milk'));
   });
 
   test('/api/people: names (and colors) of everyone, no logins or Linux users', async () => {

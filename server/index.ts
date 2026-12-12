@@ -33,6 +33,7 @@ import { DATA_DIR, broadcast, getTask, indexPrs, isHiddenTask, listTasks, onChan
 import { syncOfferCard } from './handover.ts';
 import { attachTerminal } from './terminal.ts';
 import { startMobile } from './mobile.ts';
+import { startSigninReturn } from './signinreturn.ts';
 import { notifyPerson, notifyTodo, startPush } from './push.ts';
 import { startWhatsApp } from './whatsapp.ts';
 import { notifyChat, startChannels } from './channels.ts';
@@ -702,6 +703,8 @@ server.listen(PORT, '127.0.0.1', () => {
     requestRelogin(a, (taskId, text) => sendToTask(taskId, text, 'continue', 'system'), { force, person });
   onAccountRejected((a, person) => relogin(a, person));
   setReloginStarter(relogin);
+  // The server's own sign-in address on its Taskdesk network's public name (signinreturn.ts), when mesh.sh set it up.
+  if (isServer() && !DEMO) startSigninReturn();
   startMobile(api, sendMedia, (req, socket, head, url, ctx) => browserWss.handleUpgrade(req, socket, head, (ws) => handleLiveView(ws, url, ctx)));
   if (!DEMO) startPush();
   // WhatsApp chats (whatsapp.ts): the links saved before connect again. Off with TASKDESK_WHATSAPP=off.
