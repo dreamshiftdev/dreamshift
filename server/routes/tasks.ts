@@ -1048,11 +1048,12 @@ export function register(router: Router) {
           return json(res, 200, { ok: true });
         }
         if (action === 'next') {
-          // A next-step button on the done card: go on here, or archive this task and start a new one in the same folder.
+          // A next-step button on the done card: go on here, or start a new task in the same folder. A new task never
+          // archives this one: the person may still want to go on here; Archive stays its own click.
           const done = [...getEvents(task.id)].reverse().find((e): e is Extract<ChatEvent, { kind: 'done' }> => e.kind === 'done');
           if (Array.isArray(body.indices)) {
             // Several steps at once: the "here" ones go to this task as one message; each "new" one starts its own
-            // task. This task is archived only when every picked step was a new task.
+            // task. This task stays where it is.
             const indices = [...new Set((body.indices as unknown[]).map(Number))].filter((i) => Number.isInteger(i) && done?.nextSteps?.[i] && done.nextSteps[i].kind !== 'remind');
             if (!done || !indices.length) return json(res, 400, { error: 'No such next step.' });
             if (done.chosen !== undefined) return json(res, 409, { error: 'A next step of this card was already chosen.' });
@@ -1085,9 +1086,7 @@ export function register(router: Router) {
               void sendAs(ctx, task.id, text, 'continue');
               return json(res, 200, { ok: true, newTaskIds, archived: false });
             }
-            stop(task.id);
-            updateTask(task.id, { status: 'archived', pending: null, remindAt: null });
-            return json(res, 200, { ok: true, newTaskIds, archived: true });
+            return json(res, 200, { ok: true, newTaskIds, archived: false });
           }
           const index = Number(body.index);
           const step = done?.nextSteps?.[index];
@@ -1118,8 +1117,6 @@ export function register(router: Router) {
           void sendAs(ctx, next.id, prompt, 'continue');
           void summarize(next.id);
           patchEvent(task.id, done.id, { chosen: index, newTaskId: next.id });
-          stop(task.id);
-          updateTask(task.id, { status: 'archived', pending: null, remindAt: null });
           return json(res, 200, { ok: true, newTaskId: next.id });
         }
         if (action === 'todo') {
