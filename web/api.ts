@@ -898,7 +898,7 @@ const rawApi = {
     if (openInBrowser && typeof window !== 'undefined') window.open('https://github.com/login/device', '_blank', 'noopener');
     return call<{ terminalId: string }>('POST', '/api/github/login', { star });
   },
-  /** The GitHub App the sign-in uses: Taskdesk Agents, or the person's own (Settings › GitHub). */
+  /** The GitHub App the sign-in uses: Taskdesk Agents, or the person's own (Settings › Connectors › GitHub). */
   githubApp: () => call<GithubAppState>('GET', '/api/github/app'),
   /** Uses the person's own GitHub App (`null`: back to Taskdesk Agents); another app signs them out (`signedOut`). */
   setGithubApp: (app: { slug: string; clientId: string } | null) => call<GithubAppState>('POST', '/api/github/app', app ?? { reset: true }),

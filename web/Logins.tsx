@@ -30,7 +30,7 @@ const when = (iso?: string) => (iso ? ago(Date.parse(iso)) : '');
 const GROUPS: { id: LoginGroup; title: string; about: string }[] = [
   { id: 'login', title: 'Browser logins', about: 'You signed in once in the browser; the server renews the login by itself. When one breaks: Sign in again.' }, // i18n-ignore: translated at render
   { id: 'key', title: 'API keys', about: 'Sign in with a key you made at the service. When it expires or was revoked: Replace, with a new one from the service.' }, // i18n-ignore: translated at render
-  { id: 'account', title: 'Google and Microsoft accounts', about: "The connector keeps the account's sign-in on the server. When it runs out, an agent signs in again and sends you the link." }, // i18n-ignore: translated at render
+  { id: 'account', title: 'Account sign-in', about: "The connector keeps the account's sign-in on the server. When it runs out, an agent signs in again and sends you the link." }, // i18n-ignore: translated at render
   { id: 'protected', title: 'Sign-in on your phone', about: 'A Google or Microsoft account whose sign-in stays on your phone: every task asks you there first, with your fingerprint or face (phone app: Settings › Protected).' }, // i18n-ignore: translated at render
   { id: 'server', title: 'Without sign-in', about: 'Run on the server and need no login.' }, // i18n-ignore: translated at render
 ];
@@ -50,6 +50,9 @@ const levelsOf = (c: LoginConnector): ConnectorLevel[] => c.levels ?? ['free', '
 const levelNow = (c: LoginConnector): ConnectorLevel => c.level ?? (groupOf(c) === 'protected' ? 'approval' : 'free');
 const groupOf = (c: LoginConnector): LoginGroup => c.group ?? (c.kind === 'login' ? 'login' : c.kind === 'key' ? 'key' : 'server');
 const keyName = (id: string) => id.replace(/^taskdesk\//, '');
+/** The person's one GitHub connector, signed in with the GitHub App (kit/lib/github.mjs `CONNECTOR_NAME`). */
+const GITHUB = 'github';
+const isGithub = (c: Pick<LoginConnector, 'name' | 'kind'>) => c.name === GITHUB && c.kind === 'login';
 /** A row's name: the catalog's title (HubSpot, not hubspot); an account whose sign-in is on the phone by its
  *  provider (Google Workspace, Microsoft 365), like the open Google and Microsoft connectors. */
 const PROVIDER_ENTRY: Record<string, string> = { google: 'google', microsoft: 'ms365' };
@@ -157,6 +160,8 @@ export function Logins({
   onAgent,
   onProtectedGoogleSetup,
   openLevel,
+  onGithub,
+  onGithubSignIn,
 }: {
   onClose: () => void;
   notice?: { ok: boolean; text: string } | null;
@@ -167,6 +172,10 @@ export function Logins({
   onProtectedGoogleSetup?: (bundleId: string) => Promise<void>;
   /** ⌘K "Connector level": open the first row's level form once the list is there. */
   openLevel?: boolean;
+  /** The GitHub row's detail: its sign-in, the GitHub App it goes through and the repositories (web/GithubSettings.tsx). */
+  onGithub?: () => void;
+  /** GitHub's own sign-in (a device code in an app terminal), for the GitHub row and the catalog's GitHub. */
+  onGithubSignIn?: () => void;
 }) {
   const tr = useT();
   const [data, setData] = useState<LoginsPage | null>(null);
@@ -250,6 +259,8 @@ export function Logins({
     onAgent ? () => (setRowNote(null), void run(e.id, () => onAgent(e, failed))) : undefined;
   const connect = (e: CatalogEntry) => {
     setRowNote(null);
+    // GitHub is one sign-in for git, gh and its connector (kit/lib/github.mjs): never a key; the sign-in adds the row.
+    if (e.id === GITHUB && onGithubSignIn) return onGithubSignIn();
     if (onAgent && byAgent(e)) return void run(e.id, () => onAgent(e));
     const popup = e.how === 'login' ? openSignInWindow() : null;
     void run(e.id, async () => {
@@ -532,23 +543,28 @@ export function Logins({
     // Never signed in on the server: "Sign in", not "again" (a Google sign-in that ran out was there before).
     const signInLabel = c.kind === 'open' || (c.state === 'needs-login' && !(c.maxAgeDays && c.expiresAt)) ? tr('Sign in') : tr('Sign in again');
     // The one fix, right in the row, only when it is broken; the menu then leaves it out (no second button).
-    const loginFix = bad && c.canLogin;
+    // GitHub's row: its own sign-in (a device code), and its detail page (the GitHub App, the repositories).
+    const gh = isGithub(c) && !!onGithubSignIn;
+    const loginFix = bad && (c.canLogin || gh);
+    const login = () => (gh ? onGithubSignIn!() : void loginAgain(c.name));
     const items: Item[] = [
       ...(g.id !== 'protected' ? [{ label: tr('Check'), run: () => void checkConnector(c) }] : []),
       ...(g.id === 'key' ? keys.map((k) => ({ label: keyLabel(k), run: () => (setReplacing(k), setValue('')) })) : []),
-      ...(c.canLogin && !loginFix ? [{ label: signInLabel, run: () => void loginAgain(c.name) }] : []),
+      ...(isGithub(c) && onGithub ? [{ label: tr('GitHub App and repositories'), run: onGithub }] : []),
+      ...((c.canLogin || gh) && !loginFix ? [{ label: gh ? tr('Sign in to GitHub') : signInLabel, run: login }] : []),
       { label: tr('Remove'), danger: true, confirm: tr('Click again to remove'), run: () => remove(c.name) },
     ];
     const fix = bad && (loginFix ? (
-      <Button variant="primary" size="sm" busy={busy === `login:${c.name}`} disabled={!!busy} onClick={() => void loginAgain(c.name)} tip={tr("Opens the provider's sign-in; it comes back here")}>
-        {busy === `login:${c.name}` ? tr('Opening…') : signInLabel}
+      <Button variant="primary" size="sm" busy={busy === `login:${c.name}`} disabled={!!busy} onClick={login} tip={gh ? tr('A one-time code in a terminal here, typed on github.com') : tr("Opens the provider's sign-in; it comes back here")}>
+        {busy === `login:${c.name}` ? tr('Opening…') : gh ? tr('Sign in to GitHub') : signInLabel}
       </Button>
     ) : g.id === 'key' && keys[0] ? (
       <Button variant="primary" size="sm" disabled={!!busy} onClick={() => (setReplacing(keys[0]), setValue(''))} tip={tr('A new key from the service; it is checked right away')}>
         {keyLabel(keys[0])}
       </Button>
     ) : null);
-    const sub = connectorSub(c, page.secrets) + (c.errorAt ? ` · ${when(c.errorAt)}` : '');
+    // GitHub not signed in: the badge says it and the button fixes it; no second line about a server login.
+    const sub = gh && c.state === 'needs-login' ? '' : connectorSub(c, page.secrets) + (c.errorAt ? ` · ${when(c.errorAt)}` : '');
     const level = levelNow(c);
     const open = leveling === c.name;
     return (
@@ -569,6 +585,11 @@ export function Logins({
                   </span>
                 );
               })
+            ) : isGithub(c) && onGithub ? (
+              // GitHub's detail: the GitHub App the sign-in goes through and the repositories agents reach.
+              <Button variant="ghost" size="sm" className="secret-link" onClick={onGithub} tip={tr('The GitHub App and the repositories agents may use')}>
+                {tr('Sign-in, repositories')} ›
+              </Button>
             ) : (
               <span className="muted small">{tr(ACCESS[g.id])}</span>
             )}

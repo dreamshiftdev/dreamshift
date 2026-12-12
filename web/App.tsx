@@ -4058,6 +4058,13 @@ export function App() {
         hint: accessNeeds.connectors ? tr("{n} need you", { n: accessNeeds.connectors }) : mp ? undefined : tr("Per folder"),
         run: () => setConnectors(true),
       },
+      {
+        id: "connector-github",
+        label: tr("GitHub: sign-in and repositories…"),
+        group: "Taskdesk",
+        hint: tr("The GitHub row of Connectors: its GitHub App and the repositories agents may use"),
+        run: () => setSettings("connector-github"),
+      },
       ...(mp
         ? [
             {
@@ -5271,9 +5278,13 @@ export function App() {
       })
       .catch((err) => flash((err as Error).message));
   };
+  // GitHub's sign-in (device code in an app terminal): the GitHub row of Connectors, its detail page and the tour.
+  const githubSignIn = () => void startTerm(tr("GitHub: sign in"), () => api.githubLogin(starOnSignIn), true);
   const folderConnectors = (
         <Connectors
           server={server && !mp}
+          onGithub={mp ? undefined : () => setSettings("connector-github")}
+          onGithubSignIn={githubSignIn}
           onConnect={mp ? undefined : (e) => connectByAgent(e)}
           onTerminal={(id, label) => {
             setConnectors(false);
@@ -5321,7 +5332,8 @@ export function App() {
           { id: "folders" as const, label: tr("Per folder"), group: "Access", parent: "logins" as const },
         ]
       : [{ id: "connectors" as const, label: devOn ? tr("Connectors per folder") : tr("Connectors"), group: "Access", keys: "⇧M" }]),
-    { id: "github" as const, label: "GitHub", group: "Access" },
+    // GitHub is a connector row now; its detail (the sign-in, the GitHub App, repositories) is a page inside Connectors.
+    { id: "connector-github" as const, label: "GitHub", group: "Access", parent: mp ? ("logins" as const) : ("connectors" as const) },
     ...(pwEntry ? [{ id: "passwords" as const, label: tr("Passwords"), group: "Access", keys: "G P", ...pwEntry }] : []),
     { id: "secrets" as const, label: tr("Secrets"), group: "Access", keys: "G K", state: accessNeeds.secrets ? tr("{n} need you", { n: accessNeeds.secrets }) : undefined, warn: accessNeeds.secrets > 0 },
     { id: "webhooks" as const, label: tr("Webhooks"), group: "Access" },
@@ -5731,6 +5743,8 @@ export function App() {
             onAgent={(e, failed) => connectByAgent(e, failed)}
             onProtectedGoogleSetup={setupProtectedGoogleByAgent}
             openLevel={loginsLevel}
+            onGithub={() => setSettings("connector-github")}
+            onGithubSignIn={githubSignIn}
             onFolders={() => {
               setConnectorNotice(null);
               setSettings("folders");
@@ -5745,8 +5759,8 @@ export function App() {
         );
       case "folders":
         return folderConnectors;
-      case "github":
-        return <GithubSettings flash={flash} onSignIn={() => void startTerm(tr("GitHub: sign in"), () => api.githubLogin(starOnSignIn), true)} />;
+      case "connector-github":
+        return <GithubSettings flash={flash} onSignIn={githubSignIn} />;
       case "passwords":
         return <PasswordsPage flash={flash} />;
       case "secrets":

@@ -68,7 +68,7 @@ Change Server…, or open the link). The phone app needs a phone code: once the 
 network › Add a phone there (the phone apps answer the computer code with that hint). You are in as the
 server's first person and its admin. The welcome tour connects your model account and walks you through the rest:
 GitHub for your repos, the server browser for sign-ins, passwords, the phone app. GitHub goes through Taskdesk's GitHub
-App by default; for production, register your own app first and set it in Settings › GitHub
+App by default; for production, register your own app first and set it in Settings › Connectors › GitHub
 ([github-app.md](github-app.md)).
 
 A code is good for one device for 30 minutes. Every SSH login shows a fresh one until your first device joined, and
