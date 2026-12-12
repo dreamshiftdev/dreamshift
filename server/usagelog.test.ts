@@ -176,3 +176,36 @@ test('summary category: a deleted task counts as "other", an existing task witho
   assert.equal(u.categoryFor('gone1234'), 'other');
   assert.equal(u.categoryFor('k:orchestrator'), 'other');
 });
+
+// The first append writes `keep(text)` of its data, then the disk is full; later appends are real.
+function failFirstAppend(t: import('node:test').TestContext, keep: (text: string) => string) {
+  const real = fs.appendFileSync;
+  let calls = 0;
+  t.mock.method(fs, 'appendFileSync', (file: fs.PathOrFileDescriptor, data: string) => {
+    if (calls++ > 0) return real(file, data);
+    real(file, keep(data));
+    throw Object.assign(new Error('ENOSPC'), { code: 'ENOSPC' });
+  });
+}
+
+test('rows survive a failed append and are written by the next flush, even after a torn line', (t) => {
+  const mine = () => u.loadRows(Date.now() - 60_000).filter((r) => r.task === 'diskfull1');
+  t.mock.method(console, 'warn', () => {});
+  u.observeUsage({ task: 'diskfull1', kind: 'task' }, msg('d1', 7));
+  // The disk fills up halfway through the line.
+  failFirstAppend(t, (text) => text.slice(0, 10));
+  u.flushUsage();
+  u.observeUsage({ task: 'diskfull1', kind: 'task' }, msg('d2', 9));
+  assert.deepEqual(mine().map((r) => r.o).sort(), [7, 9], 'the failed row is retried and the torn line does not swallow the next one');
+});
+
+test('an append that wrote two of three rows and a fragment leaves each row exactly once after the retry', (t) => {
+  const mine = () => u.loadRows(Date.now() - 60_000).filter((r) => r.task === 'diskfull3');
+  t.mock.method(console, 'warn', () => {});
+  for (const [id, o] of [['e1', 21], ['e2', 22], ['e3', 23]] as const) u.observeUsage({ task: 'diskfull3', kind: 'task' }, msg(id, o));
+  // Two whole lines and ten bytes of the third reach the file, then the disk is full.
+  failFirstAppend(t, (text) => text.split('\n').slice(0, 2).join('\n') + '\n' + text.split('\n')[2].slice(0, 10));
+  u.flushUsage();
+  assert.deepEqual(mine().map((r) => r.o).sort(), [21, 22, 23], 'the retry flush writes every row once');
+  assert.deepEqual(mine().map((r) => r.o).sort(), [21, 22, 23], 'reading again adds nothing');
+});

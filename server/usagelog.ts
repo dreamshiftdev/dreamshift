@@ -197,22 +197,51 @@ export function recordCodexUsage(ctx: UsageCtx, threadId: string, turnId: string
   }
 }
 
-/** Writes the rows whose id was quiet for 20 s (all of them with `all`, e.g. when the service stops). */
+// Day files whose failed append could not be undone: it may have left half a line.
+const tornDays = new Set<string>();
+
+/**
+ * Writes the rows whose id was quiet for 20 s (all of them with `all`, e.g. when the service stops). A failed append
+ * is cut back to the file's earlier size, so no half-written row stays, and the day's rows stay queued for the next
+ * flush.
+ */
 export function flushUsage(all = true): void {
   const now = Date.now();
-  const out = new Map<string, string[]>();
+  const out = new Map<string, { keys: [string | symbol, Pending][]; lines: string[] }>();
   for (const [k, p] of pending) {
     if (!all && now - p.seen < 20_000) continue;
-    pending.delete(k);
     const day = dayOf(p.row.t);
-    out.set(day, [...(out.get(day) ?? []), JSON.stringify(p.row)]);
+    const g = out.get(day) ?? { keys: [], lines: [] };
+    g.keys.push([k, p]);
+    g.lines.push(JSON.stringify(p.row));
+    out.set(day, g);
+    pending.delete(k);
   }
-  if (!out.size) return;
-  try {
-    fs.mkdirSync(usageDir(), { recursive: true });
-    for (const [day, lines] of out) fs.appendFileSync(path.join(usageDir(), `${day}.jsonl`), lines.join('\n') + '\n');
-  } catch (e) {
-    console.warn(`taskdesk: usage ledger: ${(e as Error).message}`);
+  for (const [day, g] of out) {
+    const file = path.join(usageDir(), `${day}.jsonl`);
+    let size = 0;
+    try {
+      fs.mkdirSync(usageDir(), { recursive: true });
+      try {
+        size = fs.statSync(file).size;
+      } catch {
+        /* no file yet */
+      }
+      const text = g.lines.join('\n') + '\n';
+      fs.appendFileSync(file, tornDays.has(day) ? `\n${text}` : text);
+      tornDays.delete(day);
+    } catch (e) {
+      console.warn(`taskdesk: usage ledger: ${(e as Error).message}`);
+      // Cut the file back so rows written before the failure are not written again; if that fails too, the next
+      // append starts on a new line and the reader skips the broken one.
+      try {
+        fs.truncateSync(file, size);
+        tornDays.delete(day);
+      } catch {
+        tornDays.add(day);
+      }
+      for (const [k, p] of g.keys) pending.set(k, p);
+    }
   }
 }
 
