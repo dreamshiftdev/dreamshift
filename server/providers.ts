@@ -21,6 +21,7 @@ import { getPerson, isMultiplayer, listPeople } from './people.ts';
 import { runAs, wrapperHasAgentKeys } from './runas.ts';
 import { AGY_SYSTEM, NOT_SIGNED_IN, agyBin, agyLoginArgs, googleModels, googleUsage, isGoogleModel, parseModels, parseUsage, type UsageWindow } from './antigravity.ts';
 import { readProviderKey } from './tokenstore.ts';
+import { setAside } from './setaside.ts';
 import { deleteSecret, getSecret, setSecret } from '../kit/lib/secrets.mjs';
 import { accountLoginCommand, claudeConfigured } from './accounts.ts';
 import { agentEnvOf, agentKeyNames, agentStoreKey, loginMethodsOf, type LoginMethod, type MethodCommands } from './loginmethods.ts';
@@ -140,8 +141,10 @@ const DEMO = process.env.TASKDESK_DEMO === '1';
 function loadSaved(): Provider[] {
   try {
     const list = JSON.parse(fs.readFileSync(FILE, 'utf8')) as Provider[];
-    return Array.isArray(list) ? list.filter((p) => p.id !== 'claude' && p.kind in KINDS && (p.kind !== 'acp' || !!agentSpec(p.agent))) : [];
-  } catch {
+    if (!Array.isArray(list)) throw new Error('not a list');
+    return list.filter((p) => p.id !== 'claude' && p.kind in KINDS && (p.kind !== 'acp' || !!agentSpec(p.agent)));
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code !== 'ENOENT') setAside(FILE, e);
     return [];
   }
 }

@@ -19,6 +19,7 @@ import path from 'node:path';
 import { randomBytes } from 'node:crypto';
 import { DATA_DIR } from './store.ts';
 import { readableConnectorError } from './vaulterrors.ts';
+import { setAside } from './setaside.ts';
 import { googleClient } from '../kit/lib/googleclient.mjs';
 import { microsoftClient } from '../kit/lib/msclient.mjs';
 
@@ -198,7 +199,8 @@ function load(): Saved {
   try {
     const v = JSON.parse(fs.readFileSync(FILE, 'utf8')) as Saved;
     saved = { accounts: v.accounts ?? {}, grants: Array.isArray(v.grants) ? v.grants : [] };
-  } catch {
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code !== 'ENOENT') setAside(FILE, e);
     saved = { accounts: {}, grants: [] };
   }
   for (const g of saved.grants) {
