@@ -109,6 +109,9 @@ export function register(router: Router) {
         }
         // When new turns go to the person's paired computer (placement.ts) is each person's own too.
         if (typeof body.useMac === 'string' && Object.keys(body).length === 1) {
+          // The person's own click: an agent may move work to the computer only while "without asking" is on, so it
+          // may not turn this on for later turns either.
+          if (ctx.actor.kind === 'agent' || ctx.via) return json(res, 403, { error: 'Only the person decides when their computer is used for tasks.' });
           if (!['off', 'busy', 'prefer'].includes(body.useMac)) return json(res, 400, { error: 'useMac must be off, busy or prefer' });
           return json(res, 200, saveSettings({ useMac: useMacOf(body.useMac) }));
         }
