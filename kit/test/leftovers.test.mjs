@@ -8,7 +8,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
-import { classify, clean, counts, devName, exeOf, gather, mergeConfig, parseCwds, parseDocker, parseEtime, parseListen, parsePrs, parsePs, parseRefs, parseWorktrees, report, scan, stopPid } from '../lib/leftovers.mjs'
+import { classify, clean, counts, devName, exeOf, gather, mergeConfig, parseCwds, parseDocker, parseEtime, parseListen, parsePrs, parsePs, parseRefs, parseWorktrees, report, scan, stopPid, tilde } from '../lib/leftovers.mjs'
 import { decide, REMIND_MIN } from '../hooks/leftovers-reminder.mjs'
 
 const HOOK = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', 'hooks', 'leftovers-reminder.mjs')
@@ -147,6 +147,16 @@ test('devName and exeOf: the tool behind node, python versions, app bundles are 
   assert.equal(devName('/Applications/Google Chrome.app/Contents/MacOS/Google Chrome --headless'), null)
   assert.equal(devName('ssh -L 5433:localhost:5432 host'), null)
   assert.equal(exeOf('/Applications/Google Chrome.app/Contents/MacOS/Google Chrome --headless'), 'google chrome')
+})
+
+test('tilde: home paths shorten, scratchpad sessions are redacted, the rest stays', () => {
+  assert.equal(tilde(path.join(os.homedir(), 'projects', 'app')), '~' + path.sep + path.join('projects', 'app'))
+  assert.equal(tilde('/private/tmp/claude-501/-w/abcdef12-0000-0000-0000-000000000000/scratchpad/run.sh'), '<scratchpad abcdef12>/run.sh')
+  assert.equal(tilde('/etc/passwd'), '/etc/passwd')
+  assert.equal(tilde('relative/path.js'), 'relative/path.js')
+  assert.equal(tilde(''), '')
+  assert.equal(tilde(null), null)
+  assert.equal(tilde(undefined), undefined)
 })
 
 test('config: lists merge, numbers last wins, ~ expands, repos dedupe', () => {
