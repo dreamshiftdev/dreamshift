@@ -3,7 +3,7 @@
 // service and start it themselves when no server is set (localservice.cjs); a server stays the second choice on the
 // start page. Windows has no local service and no AppleScript: the app shows a Taskdesk server (its address on the
 // start page or `--server=…`).
-const { app, autoUpdater, BrowserWindow, Menu, Notification, clipboard, dialog, ipcMain, net, powerMonitor, screen, session, shell, systemPreferences } = require('electron');
+const { app, autoUpdater, BrowserWindow, Menu, Notification, clipboard, dialog, ipcMain, net, powerMonitor, protocol, screen, session, shell, systemPreferences } = require('electron');
 const { execFile, execFileSync, spawn } = require('node:child_process');
 const fs = require('node:fs');
 const os = require('node:os');
@@ -37,6 +37,9 @@ const oauthListen = require('./oauthcallback.cjs');
 const joinhandover = require('./joinhandover.cjs');
 const setupClaim = require('./setupclaim.cjs');
 const setupPageMod = require('./setuppage.cjs');
+const appPage = require('./apppage.cjs');
+// The app's own page (apppage.cjs): the scheme must be known before the app is ready.
+appPage.registerScheme(protocol);
 const setupPrompt = require('./setupprompt.cjs');
 const setupWatch = require('./setupwatch.cjs');
 const cloudCreate = require('./cloudcreate.cjs');
@@ -112,6 +115,11 @@ const BUNDLE = process.env.TASKDESK_LOCAL_SERVICE === '0' ? null : localService.
 // while the app shows a server: it is the private side and the server's link to this Mac (server/macagent.ts).
 // A port below 1024 is no service of ours (a person cannot bind it; the checks use 127.0.0.1:9 for "no server").
 const SELF_SERVICE = !!BUNDLE && (MAC || LINUX) && !MESH && connect.isLocal(URL) && localService.portOf(URL) >= 1024;
+// Without a service of its own (Windows) the first screen is the welcome tour's "Where should your agents live?"
+// (web/where.tsx, shipped in resources/web; apppage.cjs) instead of the plain start page, so setting up or joining a
+// server looks the same as on a Mac or Linux. A dev run (`pnpm app`) uses the repository's dist/ once it is built.
+const WEB_DIR = app.isPackaged ? path.join(process.resourcesPath, 'web') : path.join(__dirname, '..', 'dist');
+const START_PAGE = !MAC && !SELF_SERVICE && fs.existsSync(path.join(WEB_DIR, 'where.html'));
 const verifyLocalOwner = () => !LINUX || !SELF_SERVICE || localService.ownsListener(localService.portOf(URL), process.getuid());
 let local = null;
 // The live network on this computer (mesh.writeLive): the Mac's own service (its computer channel, server/macagent.ts)
@@ -220,6 +228,10 @@ function sameOrigin(url) {
 }
 function fromTaskdesk(e) {
   return !!win && e.sender === win.webContents && !!e.senderFrame && !e.senderFrame.parent && sameOrigin(e.senderFrame.url);
+}
+/** The calls of the tour's "Where" screen: from the server's page, or from the app's own start page (apppage.cjs). */
+function fromTourWhere(e) {
+  return fromTaskdesk(e) || (START_PAGE && !!win && e.sender === win.webContents && !!e.senderFrame && !e.senderFrame.parent && appPage.isAppPage(e.senderFrame.url));
 }
 ipcMain.handle('claude-session:profiles', async (e) => {
   if (!fromTaskdesk(e)) throw new Error('not allowed');
@@ -523,7 +535,7 @@ ipcMain.handle('server:change', (e) => {
 // join code (or a tailnet https address), checked here so the tour can say what is wrong; then the same join as the
 // start page's field. Typed by the person in the Taskdesk window, like the start page, so no extra yes is asked.
 ipcMain.handle('server:join', (e, code) => {
-  if (!fromTaskdesk(e)) throw new Error('not allowed');
+  if (!fromTourWhere(e)) throw new Error('not allowed');
   const value = String(code || '').trim();
   try {
     if (mesh.looksLikeJoin(value)) {
@@ -541,7 +553,7 @@ ipcMain.handle('server:join', (e, code) => {
 });
 // The same tour screen's "Set up a new server": the setup page (File › Set Up a New Server…).
 ipcMain.handle('server:setup', (e) => {
-  if (!fromTaskdesk(e)) throw new Error('not allowed');
+  if (!fromTourWhere(e)) throw new Error('not allowed');
   openSetup(null);
   return true;
 });
@@ -549,7 +561,7 @@ ipcMain.handle('server:setup', (e) => {
 // the tour. Start goes on with the setup being watched (or the saved one), else makes a token; the model comes back
 // and every change after it as 'setup:state'.
 ipcMain.handle('setup:start', async (e) => {
-  if (!fromTaskdesk(e)) throw new Error('not allowed');
+  if (!fromTourWhere(e)) throw new Error('not allowed');
   if (setupModel?.mode === 'watch' && setupModel.token) {
     setupInTour = true;
     return tourSetupModel();
@@ -559,17 +571,17 @@ ipcMain.handle('setup:start', async (e) => {
   openSetup(token, { trusted: saved ? saved.trusted !== false : true, fresh: !saved, tour: true });
   return tourSetupModel();
 });
-ipcMain.handle('setup:state', (e) => (fromTaskdesk(e) ? tourSetupModel() : null));
+ipcMain.handle('setup:state', (e) => (fromTourWhere(e) ? tourSetupModel() : null));
 // The waiting screen's Join (a setup from a link waits for the person's click; the dialog still names the server).
 ipcMain.handle('setup:join', (e) => {
-  if (!fromTaskdesk(e)) throw new Error('not allowed');
+  if (!fromTourWhere(e)) throw new Error('not allowed');
   const code = setupModel?.view?.join?.code;
   if (code) void setupJoin(code);
   return Boolean(code);
 });
 // Start over: forget the setup on this computer (the server, if one was made, goes on; delete it at the provider).
 ipcMain.handle('setup:forget', (e) => {
-  if (!fromTaskdesk(e)) throw new Error('not allowed');
+  if (!fromTourWhere(e)) throw new Error('not allowed');
   forgetSetup();
   setupModel = null;
   setupInTour = false;
@@ -745,6 +757,15 @@ const onOwnPage = () => {
 
 function showOffline(state) {
   if (!win || setupOpen) return;
+  // No server set yet (Windows): the tour's "Where" screen of the app's own (START_PAGE). The plain start page stays for
+  // File › Change Server… (it has Cancel) and for an error to show.
+  if (START_PAGE && state.kind === 'noservice' && !state.cancel && !state.failed) {
+    showingOffline = true;
+    if (win.webContents.getURL() === appPage.WHERE_URL) return;
+    ownPage = appPage.WHERE_URL;
+    win.loadURL(ownPage).catch(() => {});
+    return;
+  }
   state = { ...state, setupLabel: readSetup() ? L('Back to your server setup') : L('Set up a new server') };
   if (showingOffline && win.webContents.getURL().startsWith('data:')) {
     win.webContents.executeJavaScript(`window.tdState && window.tdState(${JSON.stringify(state)})`).catch(() => {});
@@ -973,7 +994,7 @@ async function joinServer(code) {
       return void app.exit(1);
     }
     changingServer = back;
-    showOffline({ ...connect.pageState({ url: URL, reason: { kind: 'noservice' }, mac: MAC, selfService: SELF_SERVICE, ask: true, changing: back }), body: String(err?.message || err), server: value });
+    showOffline({ ...connect.pageState({ url: URL, reason: { kind: 'noservice' }, mac: MAC, selfService: SELF_SERVICE, ask: true, changing: back }), body: String(err?.message || err), server: value, failed: true });
   };
   try {
     j = mesh.parseJoin(code);
@@ -1164,7 +1185,7 @@ function setServer(url) {
     server.write(SERVER_FILE, value);
   } catch (err) {
     const state = connect.pageState({ url: URL, reason: { kind: 'noservice' }, mac: MAC, selfService: SELF_SERVICE, ask: true });
-    showOffline({ ...state, body: String(err?.message || err), server: value });
+    showOffline({ ...state, body: String(err?.message || err), server: value, failed: true });
     return;
   }
   restart({ args: process.argv.slice(1).filter((a) => !a.startsWith('--server=')) });
@@ -2569,6 +2590,7 @@ function startLocalService() {
 }
 
 app.whenReady().then(async () => {
+  if (START_PAGE) appPage.serve(protocol, WEB_DIR);
   // About Taskdesk: "Version 0.3.3 (build 195)", the version every platform shows (docs/RELEASING.md, "Version names").
   app.setAboutPanelOptions(appVersion.aboutOptions(appVersion.readShown(app)));
   void ownChannel.get();
