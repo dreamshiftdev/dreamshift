@@ -1028,6 +1028,12 @@ async function getJson(url: string, headers: Record<string, string> = {}): Promi
 const short = (id: string) => (id.includes('/') ? id.split('/').slice(1).join('/') : id);
 const LABELS: Record<string, string> = { opus: 'Opus 5.5', sonnet: 'Sonnet 5.5', haiku: 'Haiku 5.5', 'claude-fable-5-2': 'Fable 5.2', '': 'Default model' };
 
+/** The models a local server lists (LM Studio: without embedding models, which run no task). Throws when it does not answer. */
+async function localModels(kind: Kind, url: string): Promise<string[]> {
+  if (kind === 'ollama') return (((await getJson(`${url}/api/tags`)) as { models?: { name: string }[] }).models ?? []).map((m) => m.name);
+  return (((await getJson(`${url}/v1/models`)) as { data?: { id: string }[] }).data ?? []).map((m) => m.id).filter((id) => !/embed/i.test(id));
+}
+
 /** The models a provider offers: its favourites first, then what its API lists (local models, OpenRouter's tool models).
  *  An ACP agent's are what `person`'s own sessions reported (acpprobe.ts keeps them per person). */
 export async function providerModels(p: Provider, person?: string | null): Promise<Model[]> {
@@ -1049,12 +1055,8 @@ export async function providerModels(p: Provider, person?: string | null): Promi
         if (shared) agyList = await agyCatalog(p, shared.source);
       }
       if (agyList) ids.splice(0, ids.length, ...agyList.models.map((m) => m.id));
-    } else if (p.kind === 'ollama') {
-      const j = (await getJson(`${p.baseUrl}/api/tags`)) as { models?: { name: string }[] };
-      ids.push(...(j.models ?? []).map((m) => m.name));
-    } else if (p.kind === 'lmstudio') {
-      const j = (await getJson(`${p.baseUrl}/v1/models`)) as { data?: { id: string }[] };
-      ids.push(...(j.data ?? []).map((m) => m.id).filter((id) => !/embed/i.test(id)));
+    } else if (p.kind === 'ollama' || p.kind === 'lmstudio') {
+      ids.push(...(await localModels(p.kind, p.baseUrl ?? '')));
     } else if (p.kind === 'openrouter') {
       const j = (await getJson('https://openrouter.ai/api/v1/models?supported_parameters=tools')) as { data?: { id: string }[] };
       ids.push(...(j.data ?? []).map((m) => m.id));
@@ -1333,19 +1335,16 @@ export async function providerStatus(p: Provider, person?: string | null): Promi
     refreshSignInModels(p, person);
     return { ...base, ready: false, status: NOT_SIGNED_IN.test(r.out) || !r.ok ? 'Not signed in: sign in with your Google account' : r.out.split('\n')[0].slice(0, 160), loginCommand: login };
   }
-  // Local servers and custom endpoints: is the server up?
   const url = p.baseUrl ?? info.baseUrl ?? '';
+  if (p.kind === 'anthropic') return { ...base, ...(keySharedFrom ? { sharedFrom: keySharedFrom } : {}), ready: !p.key || !!key, status: p.key && !key ? `Key missing: ${p.key}` : url };
+  // Local servers: is the server up, and does it have a model? Without one no task can start, so it is not ready.
+  // The picker's list goes with it: a model added or a server started since must show at once, not after 5 minutes.
+  modelCache.delete(p.id);
   try {
-    const models = (await providerModels({ ...p, models: [] })).length;
-    if (p.kind === 'ollama') await getJson(`${url}/api/version`);
-    else if (p.kind === 'lmstudio') await getJson(`${url}/v1/models`);
-    if (p.kind === 'anthropic') return { ...base, ...(keySharedFrom ? { sharedFrom: keySharedFrom } : {}), ready: !p.key || !!key, status: p.key && !key ? `Key missing: ${p.key}` : url };
-    return { ...base, ready: true, status: `Running · ${models} model${models === 1 ? '' : 's'}` };
+    const n = (await localModels(p.kind, url)).length;
+    return n ? { ...base, ready: true, status: `Running · ${n} model${n === 1 ? '' : 's'}` } : { ...base, ready: false, status: `Running, but no model yet: add one in ${info.label}` };
   } catch {
-    return { ...base, ready: false, status: p.kind === 'anthropic' ? url : `Not running at ${url}` };
-  } finally {
-    // The list above was without the favourite models: it must not stay in the cache for the model picker (also on failure).
-    modelCache.delete(p.id);
+    return { ...base, ready: false, status: `Not running at ${url}` };
   }
 }
 

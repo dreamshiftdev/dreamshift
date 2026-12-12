@@ -11,7 +11,7 @@ import { TourSignIn } from './TourSignIn.tsx';
 import { reserveLoginTab, type BrowserProvider } from './tourSignIn.ts';
 import { AddAccount } from './Team.tsx';
 import { InstallList } from './TourInstall.tsx';
-import { useT, useTN } from './i18n.ts';
+import { serverText, useT, useTN } from './i18n.ts';
 import { Button, Card } from './ui.tsx';
 import { buttonClass } from './ui/classes.ts';
 import { Button as UiButton } from './components/ui/button.tsx';
@@ -392,7 +392,7 @@ export function ConnectModel({ server, shared, admin = false, claudeInstalled, o
             <Button disabled={busy} onClick={() => void connectLocal('ollama')}>{tr('Connect Ollama')}</Button>
             <Button disabled={busy} onClick={() => void connectLocal('lmstudio')}>{tr('Connect LM Studio')}</Button>
           </div>
-          {local && <p className="tm-note" role="status">{local.status}</p>}
+          {local && <p className="tm-note" role="status">{serverText(local.status)}</p>}
         </>
       )}
 
