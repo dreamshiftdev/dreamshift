@@ -246,28 +246,43 @@ end differs from the Mac's helper: `electron/devicekey.cjs`, answered by `electr
 shows a server (caps `logins-key`, `logins-share`, `logins-ask`, `guard-pair2`, `guard-unpair`).
 
 - **The key:** a P-256 key the app makes (node:crypto). Its private half is kept by Electron's `safeStorage`, in
-  `device-key.json` in the app's own folder (0600; the channel's file.read/file.write never touch that folder):
-  - Windows: DPAPI (`store: dpapi`), which ties it to the Windows sign-in on this computer.
-  - Linux: the desktop's keyring through the Secret Service, or KWallet (`store: keyring`).
-  - Linux without a keyring: `safeStorage` would only obfuscate with a fixed password there, so the key is kept plainly
-    in that 0600 file (`store: file`), and Settings › Passwords › Your devices says so.
+  `device-key.json` in the app's own folder (the channel's file.read/file.write never touch that folder):
+  - Windows: DPAPI (`store: dpapi`), which ties it to the Windows sign-in on this computer. The file sits in the
+    user's profile, which only that user (and administrators) can read; the 0600 mode means nothing on Windows.
+  - Linux: the desktop's keyring through the Secret Service, or KWallet (`store: keyring`), with mode 0600.
+  - Linux without a keyring (Chromium picks one only on GNOME, KDE and a few others; other desktops, or a session
+    without a running keyring, get its `basic_text` backend): `safeStorage` would only obfuscate with a fixed password
+    there, so the key is kept plainly in that 0600 file (`store: file`), and Settings › Passwords › Your devices says so.
+  - The app checks that the private half it reads fits the public half it gave the server; a keyring that is locked or
+    gone gives an error, not a new key.
 - **The person's yes:** each release and each "give your phone these vaults" asks in the app's own dialog, with the
   Mac's words (what opens, for which task and sites). After a yes:
   - Windows with Windows Hello set up asks Windows Hello too (face, fingerprint or PIN; `presence: hello`), through
     `UserConsentVerifier` in Windows PowerShell 5.1, which projects WinRT (the text goes in the environment, never on
-    the command line).
+    the command line). A key set up with Hello keeps needing it: when Hello is not there later (busy, turned off),
+    nothing opens, never the dialog alone. Only a settled answer of Hello's check (available, not set up, turned off by
+    policy, no device) is kept for the app's run; a busy or failed check is asked again next time. Hello's prompt is
+    started without the app's window as its owner, so it can open behind other windows.
   - Windows without Hello (`presence: dialog`) has the dialog alone.
   - Linux has no Touch ID equivalent: the dialog is the check there (`presence: dialog`).
+  - A no answers the server with a no. A failure (the key cannot be read, Hello failed without the person's no) is
+    logged and sends no answer, so the request stays open on the phone instead of being denied.
+  - Only boxes sealed to this computer's own key are shown (`kid`); a request for another key (a Mac set up before)
+    shows no dialog.
 - **Why not a Windows Hello key:** Hello's own keys (KeyCredentialManager) only sign with RSA; a sealed box needs ECDH
   on P-256. So Hello checks the person, and the key itself stays with DPAPI. That is weaker than the Mac's Secure
   Enclave, where every use of the key needs the finger: on Windows and Linux a program running as the same user can
   ask DPAPI or the keyring for the key without asking the person.
-- **When its approvals count** (`macTrusted`): while its commands need the person's yes there, that is while "Run on my
-  computer without asking" is off. That is the Mac's line too (an unbound Mac key counts only under the Computer
-  guard): an agent allowed to run anything on that computer unasked could read the key as that user. With "without
-  asking" on, the server shows no request on that computer and refuses an approval from it; Your devices says why.
-  Within a task the person allowed to run commands (8 h), its commands could still read the key, as on a Mac under a
-  long guard grant (docs/security-model.md).
+- **Commands there always ask** (`allowedHere` in `computeragent.cjs`): once the app holds a key, it asks the person
+  before every task's first command, file action or Chrome install there, even when the server says "Run on my computer
+  without asking" (`auto`). The server's word alone must not let a command run unasked that could read the key as that
+  user, and only the app can hold that line, so the server counts the approvals of a Windows or Linux computer always
+  (`macTrusted`). Within a task the person allowed there (8 h), its commands could still read the key; Your devices
+  says so.
+- **The dialog is not a hardware check:** a program of that user that can click on the screen (an agent with computer
+  use, `xdotool` on X11, UI Automation on Windows) could press the dialog's button. Taskdesk's own agents reach the
+  screen there only through commands the person allowed; Windows Hello's prompt runs on the secure desktop and cannot
+  be clicked that way, which is why a key set up with Hello keeps needing it.
 - **Linking:** the Mac's pairing (v2): the phone's "Link with your computer", one code on both, confirmed in the
   app's dialog. The app then trusts that phone's key for `trustedLoginsKey` (`device-pairing.json`). There is no
   Computer guard on Windows and Linux: the hello's `guard` says `on: false`, and the web shows no guard row for them.

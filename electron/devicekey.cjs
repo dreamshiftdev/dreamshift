@@ -246,6 +246,12 @@ function createKeyStore({ platform, file, safeStorage }) {
     /** Where the key there is lies (or a new one would go). */
     where: () => read()?.store ?? storeKind(platform, safeStorage),
     publicKey: () => read()?.publicKey ?? null,
+    /** How the key was set up to ask (`hello`: Windows Hello for every release from then on). */
+    presence: () => read()?.presence ?? null,
+    setPresence(presence) {
+      const v = read();
+      if (v && v.presence !== presence) writePrivate(file, JSON.stringify({ ...v, presence }, null, 1));
+    },
     /** The public half of the key, made now if there is none. */
     ensure() {
       const had = read();
@@ -270,6 +276,8 @@ function createKeyStore({ platform, file, safeStorage }) {
       if (ecdh.getPublicKey().toString('base64') !== v.publicKey) throw new Error("This computer's key file does not fit its key.");
       return { priv, publicKey: v.publicKey };
     },
+    /** Whether this computer holds a key (its commands then always ask here, computeragent.cjs). */
+    has: () => !!read(),
     /** Removes the key (the person set this computer up anew). */
     remove: () => fs.rmSync(file, { force: true }),
   };
@@ -323,27 +331,40 @@ function runHello(mode, text, { signal, spawnImpl = spawn } = {}) {
   });
 }
 
+/** Windows Hello's availability words that are settled (the next check would say the same); any other (DeviceBusy, an
+ *  error, a check that ran out of time) is asked again next time. */
+const HELLO_SETTLED = new Set(['Available', 'NotConfiguredForUser', 'DisabledByPolicy', 'DeviceNotPresent']);
+/** Hello's answers that are the person's no (anything else that is not "Verified" is a failure, not an answer). */
+const HELLO_NO = new Set(['Canceled', 'RetriesExhausted']);
+
 /**
  * How this computer asks the person: `hello` (Windows with Windows Hello set up: the dialog, then Windows Hello) or
  * `dialog` (Windows without it, and Linux, which has no Touch ID equivalent: the dialog alone). `dialog({title, info,
  * button, signal})` resolves true only on the person's yes (main.cjs, Electron's message box).
+ * `confirm` resolves 'yes', 'no' (the person's no) or 'error' (Windows Hello could not ask): an error is never sent as
+ * a no, so it does not deny a request the phone may still approve.
  */
 function createPresence({ platform, dialog, hello = runHello }) {
-  let helloCheck = null;
-  const helloOn = () => {
-    if (platform !== 'windows') return Promise.resolve(false);
-    // Asked once per app start (it costs a PowerShell start); a person who sets Hello up later restarts the app.
-    helloCheck ??= hello('check', '').then((r) => r === 'Available').catch(() => false);
-    return helloCheck;
+  let settled = null;
+  const helloState = async () => {
+    if (platform !== 'windows') return 'NotConfiguredForUser';
+    if (settled) return settled;
+    const r = await hello('check', '').catch(() => '');
+    if (HELLO_SETTLED.has(r)) settled = r;
+    return r;
   };
   return {
-    kind: async () => ((await helloOn()) ? 'hello' : 'dialog'),
-    /** The person's yes to `title`/`info`, then Windows Hello where it is set up. */
-    async confirm({ title, info, button, signal }) {
-      if (!(await dialog({ title, info, button, signal }))) return false;
-      if (signal?.aborted) return false;
-      if (!(await helloOn())) return true;
-      return (await hello('ask', title, { signal })) === 'Verified' && !signal?.aborted;
+    kind: async () => ((await helloState()) === 'Available' ? 'hello' : 'dialog'),
+    /** The person's yes to `title`/`info`, then Windows Hello where it is set up. `need`: the key was set up with
+     *  Windows Hello, so it is asked for every release; without it now, nothing opens (never the dialog alone). */
+    async confirm({ title, info, button, signal, need = null }) {
+      if (!(await dialog({ title, info, button, signal }))) return 'no';
+      if (signal?.aborted) return 'no';
+      const state = await helloState();
+      if (state !== 'Available') return need === 'hello' ? 'error' : 'yes';
+      const r = await hello('ask', title, { signal });
+      if (signal?.aborted) return 'no';
+      return r === 'Verified' ? 'yes' : HELLO_NO.has(r) ? 'no' : 'error';
     },
     /** A question without Windows Hello (the pairing code: the person compares it, nothing opens). */
     plain: (o) => dialog(o),
@@ -391,9 +412,11 @@ function createDevice({ platform, host, keyStore, presence, pairFile, now = () =
   async function release(p, answer) {
     if (p.ac.signal.aborted) return;
     const t = askText(p.a);
-    const yes = await presence.confirm({ title: t.title, info: t.info, button: L('Approve'), signal: p.ac.signal }).catch(() => false);
+    const said = await presence.confirm({ title: t.title, info: t.info, button: L('Approve'), signal: p.ac.signal, need: keyStore.presence() }).catch(() => 'error');
     if (p.ac.signal.aborted) return;
-    if (!yes) return answer({ id: p.a.id, rev: p.a.rev, ok: false });
+    if (said === 'no') return answer({ id: p.a.id, rev: p.a.rev, ok: false });
+    // Windows Hello could not ask: no answer (a no would deny the request, which the phone may still approve).
+    if (said !== 'yes') return log(`${p.a.id}: not asked (Windows Hello is not available now)`);
     const tokens = {};
     try {
       const k = keyStore.privateKey();
@@ -405,13 +428,19 @@ function createDevice({ platform, host, keyStore, presence, pairFile, now = () =
         }
       }
     } catch (e) {
-      log(`${p.a.id}: ${e.message}`);
+      // The keyring is locked or gone: no answer, not a no.
+      return log(`${p.a.id}: ${e.message}`);
     }
+    // Nothing opened after a yes (boxes not for this key, or another purpose): that is no approval.
     answer(Object.keys(tokens).length ? { id: p.a.id, rev: p.a.rev, ok: true, tokens } : { id: p.a.id, rev: p.a.rev, ok: false });
   }
+  /** Asks that run out with the server's own wait (the Mac's dialogs give up after 300 s). */
+  const timed = (ms) => AbortSignal.timeout(ms);
 
   const device = {
     platform,
+    /** This computer holds a key for the person's vaults. */
+    hasKey: () => !!keyStore.publicKey(),
     /** For the hello: no Computer guard here (`on` false); `paired` and `phone` tell the phone it is the linked one. */
     guardInfo() {
       const s = readPair();
@@ -421,7 +450,10 @@ function createDevice({ platform, host, keyStore, presence, pairFile, now = () =
     async register() {
       try {
         const publicKey = keyStore.ensure();
-        return { ok: true, publicKey, host: String(host).replace(/\.local$/, ''), store: keyStore.where(), presence: await presence.kind() };
+        const how = await presence.kind();
+        // Set up with Windows Hello: every release asks it from now on (a Hello that is away later opens nothing).
+        keyStore.setPresence(how);
+        return { ok: true, publicKey, host: String(host).replace(/\.local$/, ''), store: keyStore.where(), presence: how };
       } catch (e) {
         return { ok: false, error: L('This computer could not keep a key: {why}', { why: e.message }) };
       }
@@ -456,6 +488,7 @@ function createDevice({ platform, host, keyStore, presence, pairFile, now = () =
           title: L('Taskdesk: link your phone?'),
           info: `${L('Your phone shows a code. Click Link only when it is exactly this one:')}\n\n${code}\n\n${L('Then your phone and this computer share the vaults that ask you, and both approve.')}`,
           button: L('Link'),
+          signal: timed(300_000),
         })
         .catch(() => false);
       if (!yes) return { ok: false, code, error: 'Not confirmed on the computer.' };
@@ -469,7 +502,7 @@ function createDevice({ platform, host, keyStore, presence, pairFile, now = () =
       if (!s.key) return { ok: true };
       const u = readUnpairOf(s.key, s.mac, String(text ?? ''), String(signature ?? ''));
       if (!u) return { ok: false, error: 'Not a valid signature of the paired phone.' };
-      if (u.at < (s.pairedAt ?? 0) - 5 * 60_000) return { ok: false, error: 'This unpair is older than the pairing it would end.' };
+      if (u.at < (s.pairedAt ?? 0) - 2 * 60_000) return { ok: false, error: 'This unpair is older than the pairing it would end.' };
       savePair({ mac: s.mac });
       return { ok: true };
     },
@@ -497,9 +530,11 @@ function createDevice({ platform, host, keyStore, presence, pairFile, now = () =
           title: L('Taskdesk: give your phone these vaults?'),
           info: `${L('Your phone is linked with this computer. These vaults are only on this computer so far:')}\n\n${names}\n\n${L('Your phone then gets its own copy: it shows them, opens them and approves their logins too. Nothing is readable on the server.')}`,
           button: L('Give'),
+          signal: timed(290_000),
+          need: keyStore.presence(),
         })
-        .catch(() => false);
-      if (!yes) return { ok: false, error: 'Not approved on the computer.' };
+        .catch(() => 'error');
+      if (yes !== 'yes') return { ok: false, error: yes === 'no' ? 'Not approved on the computer.' : 'Windows Hello could not ask on the computer.' };
       let k;
       try {
         k = keyStore.privateKey();
@@ -522,6 +557,12 @@ function createDevice({ platform, host, keyStore, presence, pairFile, now = () =
     ask(m, answer) {
       const a = readAsk(m);
       if (!a) return false;
+      // Only boxes sealed to this computer's key: a request for another computer's key (a Mac set up before) is not
+      // shown here, and nothing is answered (a no from here would deny it).
+      const own = keyStore.publicKey();
+      const kid = own ? keyCode(own) : null;
+      for (const slug of Object.keys(a.sealed)) if (!kid || a.sealed[slug].kid !== kid) delete a.sealed[slug];
+      if (!Object.keys(a.sealed).length) return false;
       const same = [...queue, ...(showing ? [showing] : [])].find((q) => q.a.id === a.id);
       if (same && same.a.rev >= a.rev) return true;
       if (same) device.dismiss(a.id);

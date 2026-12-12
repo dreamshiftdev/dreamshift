@@ -108,7 +108,7 @@ function computerFacts(input: { platform?: unknown; store?: unknown; presence?: 
  *  free vaults set up since login_change). Only used to refuse a change the Mac could not make, before anyone is asked. */
 export type MacVaults = { slugs: string[]; at: number };
 /** The last pairing of the Mac guard (v2): the phone's Mac guard key and the logins key the pairing's code covered. */
-export type MacPairing = { phoneKey: string; loginsKey: string | null; host: string; at: number };
+export type MacPairing = { phoneKey: string; loginsKey: string | null; host: string; at: number; platform?: 'windows' | 'linux' };
 /** `paused`: vault slug → until when 1Password limits its reads (a rate limit the iPhone or the Mac hit): no device is
  *  asked to read it before then, the agent is told at once (vaulterrors.ts). */
 /** `removed`: 1Password vault slug → when the person removed it (Settings › Passwords). The computer forgets its token
@@ -351,9 +351,11 @@ export const pairingOf = (person: string): MacPairing | undefined => load().peop
 
 /** The Mac confirmed a pairing (mobile.ts, after the phone's pair call): which logins key its code covered. A Mac key
  *  the new pairing does not name goes with its sealed copies (it is not bound to this pairing). */
-export function notePairing(person: string, p: { phoneKey: string; loginsKey: string | null; host: string }, now = Date.now()) {
+export function notePairing(person: string, p: { phoneKey: string; loginsKey: string | null; host: string; platform?: unknown }, now = Date.now()) {
   const c = cfgOf(person);
-  c.paired = { phoneKey: p.phoneKey, loginsKey: p.loginsKey, host: String(p.host || 'Mac').slice(0, 80), at: now };
+  // A Windows PC or a Linux desktop (the computer's hello says it): its key, added by the phone without the computer's
+  // own setup, still counts as that platform's (macTrusted, Your devices).
+  c.paired = { phoneKey: p.phoneKey, loginsKey: p.loginsKey, host: String(p.host || 'Mac').slice(0, 80), at: now, ...computerFacts({ platform: p.platform }) };
   if (c.mac && c.mac.publicKey !== p.loginsKey) {
     delete c.mac;
     for (const v of c.vaults) delete v.sealedMac;
@@ -386,7 +388,7 @@ export function setMacKey(person: string, input: { publicKey: unknown; text: unk
   for (const [v, s] of next) if (s) v.sealedMac = s;
   else delete v.sealedMac;
   const same = c.mac?.publicKey === p.loginsKey ? c.mac : undefined;
-  c.mac = { publicKey: p.loginsKey, host: p.host, requestedAt: p.at, at: now, text: input.text, signature: input.signature, ...(same?.by ? { by: same.by } : {}), ...(same?.bound ? { bound: true as const } : {}), ...(same ? computerFacts(same) : {}) };
+  c.mac = { publicKey: p.loginsKey, host: p.host, requestedAt: p.at, at: now, text: input.text, signature: input.signature, ...(same?.by ? { by: same.by } : {}), ...(same?.bound ? { bound: true as const } : {}), ...(same ? computerFacts(same) : computerFacts({ platform: p.platform })) };
   save();
   return c.mac;
 }

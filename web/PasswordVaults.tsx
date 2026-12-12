@@ -164,8 +164,8 @@ function computerSub(tr: Tr, page: Extract<PwPage, { available: true }>, c: PwCo
   if (platform === "windows" || platform === "linux") {
     const store = c.store === "dpapi" ? tr("Key kept by Windows' data protection") : c.store === "keyring" ? tr("Key kept in your keyring") : tr("Key in a file only you can read (no keyring found)");
     const how = c.presence === "hello" ? tr("approves with Windows Hello") : platform === "windows" ? tr("approves with a confirmation (Windows Hello is not set up)") : tr("approves with a confirmation (Linux has no Touch ID)");
-    const trust = c.trusted === false ? tr("Its approvals count only while “Run on my computer without asking” is off (⇧D)") : null;
-    return [link, `${store}; ${how}`, ...(trust ? [trust] : [])].join(" · ");
+    // The app there keeps the line itself: while it holds the key, every task's commands ask there first.
+    return [link, `${store}; ${how}`, tr("Commands there ask you once per task, also with “Run on my computer without asking” on")].join(" · ");
   }
   return [
     link,
@@ -237,8 +237,7 @@ function Devices({ page, flash, reload }: { page: Extract<PwPage, { available: t
           </Button>
         )}
         {c ? (
-          // A Windows or Linux computer whose commands run without asking: set up, but its approvals do not count.
-          c.trusted === false && c.platform !== "mac" ? <Badge tone="outline">{tr("Approvals paused")}</Badge> : <Badge>{tr("Ready")}</Badge>
+          <Badge>{tr("Ready")}</Badge>
         ) : (
           <Button variant="primary" size="sm" kbd="C" disabled={busy || !page.computerCan} onClick={setUp} tip={setUpTip(tr, page.computerPlatform ?? "mac")}>
             {tr("Set up")}

@@ -12,7 +12,7 @@
 // key with its Mac guard key and seals each on-request token to it on the phone itself (phone listener, `setMacKey`).
 // So a key the server swapped in would show another code, and a Mac is never added without the iPhone.
 import { type LoginGrant, approveLogin, denyLogin, getLoginGrant, loginGrantsOf, macAskOf, macKeyOf, onLoginGrantChange, openLoginGrants } from './sitelogins.ts';
-import { guardNotify, macAuto, macGuardOf, onMacReady, setLoginsEvent } from './macchannel.ts';
+import { guardNotify, macGuardOf, onMacReady, setLoginsEvent } from './macchannel.ts';
 import { runOp, type OpRunner } from './onepass.ts';
 
 /** The Mac channel names the single user null, the logins the single user "". */
@@ -22,17 +22,14 @@ let run: OpRunner = runOp;
 /** Whether the person's Mac has the Mac guard on (its hello says so). Tests replace it. */
 let guardOn = (person: string | null) => !!macGuardOf(person)?.on;
 export const _setGuardOn = (fn: typeof guardOn) => void (guardOn = fn);
-/** Whether "Run on my computer without asking" is on for the person (macchannel.ts macAuto). Tests replace it. */
-let autoOn = (person: string | null) => macAuto(person).on;
-export const _setAutoOn = (fn: typeof autoOn) => void (autoOn = fn);
 /** Whether the computer's approvals count. A Mac (Touch ID): with the Computer guard on (no agent can swap the helper
  *  there), or with a key bound to Taskdesk's signed helper (no other program can use the key; docs/logins.md "Bound to
- *  the signed helper"). A Windows PC or a Linux desktop (the desktop app's key, electron/devicekey.cjs): while its
- *  commands need the person's yes there, i.e. "Run on my computer without asking" is off. That is the same line as the
- *  Mac's guard: an agent that may run anything there unasked could read the key as that user (docs/security-model.md). */
+ *  the signed helper"). A Windows PC or a Linux desktop (the desktop app's key, electron/devicekey.cjs): always, since
+ *  the app there enforces the same line itself: while it holds the key it runs no command of the server unasked, also
+ *  when the server marks a job "without asking" (computeragent.cjs allowedHere; docs/logins.md "Windows and Linux"). */
 export const macTrusted = (person: string) => {
   const m = macKeyOf(person);
-  if (m?.platform === 'windows' || m?.platform === 'linux') return !autoOn(macPerson(person));
+  if (m?.platform === 'windows' || m?.platform === 'linux') return true;
   return guardOn(macPerson(person)) || m?.bound === true;
 };
 export const _setRun = (fn: OpRunner) => void (run = fn);

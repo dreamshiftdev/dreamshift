@@ -40,7 +40,7 @@ import { dismissAllOnMac } from './loginsonmac.ts';
 import { shareToPhone } from './computerkey.ts';
 import { approveSms, denySms, smsView } from './smscode.ts';
 import { approveOnPhone, forgetOnMac } from './itemsonmac.ts';
-import { macGuardShown, macHasCap, macStatus } from './macchannel.ts';
+import { computerPlatform, macGuardShown, macHasCap, macStatus } from './macchannel.ts';
 import { approveMacGrant, denyMacGrant, endMacGrant, macGrantsOf, pairBegin, pairMac, unpairMac, unpairQueued } from './macguard.ts';
 
 type Handler = (req: http.IncomingMessage, res: http.ServerResponse, url: URL, ctx: Ctx) => unknown;
@@ -490,7 +490,7 @@ export async function vaultRoute(ctx: Ctx, req: http.IncomingMessage, res: http.
         const r = await pairMac(ctx.person, body.publicKey, body.nonce);
         // Which logins key the Mac's code covered (the phone adds it next, with its signature): only for a v2 pairing.
         if (r.ok && isServer()) {
-          notePairing(person, { phoneKey: body.publicKey as string, loginsKey: typeof r.loginsKey === 'string' ? r.loginsKey : null, host: macStatus(ctx.person).host ?? 'Mac' });
+          notePairing(person, { phoneKey: body.publicKey as string, loginsKey: typeof r.loginsKey === 'string' ? r.loginsKey : null, host: macStatus(ctx.person).host ?? 'Mac', platform: computerPlatform(ctx.person) });
           dismissAllOnMac(person);
         }
         return json(res, 200, r);

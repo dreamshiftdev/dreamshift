@@ -135,28 +135,34 @@ test('a Linux desktop: the keyring when there is one, else a file only its user 
   if (process.platform !== 'win32') assert.equal(fs.statSync(path.join(f.dir, 'device-key.json')).mode & 0o777, 0o600);
 });
 
-test('approvals of a Windows or Linux computer count while its commands ask the person; a bound flag is the Mac\'s alone', () => {
+test('approvals of a Windows or Linux computer count (the app there asks for every command); bound is the Mac\'s alone', () => {
   const P = 'wim';
   const k = key();
   sl.registerComputerKey(P, { publicKey: k.pub, host: 'wims-pc', bound: true, platform: 'windows', store: 'dpapi', presence: 'dialog' });
   assert.equal(sl.macKeyOf(P)!.bound, undefined);
-  let auto = false;
-  lom._setAutoOn(() => auto);
   lom._setGuardOn(() => false);
   assert.equal(lom.macTrusted(P), true);
-  auto = true;
-  assert.equal(lom.macTrusted(P), false);
-  // A Mac's key still follows the Computer guard or the signed helper, not this setting.
+  // A Mac's key still follows the Computer guard or the signed helper.
   const M = 'mia';
   sl.registerComputerKey(M, { publicKey: key().pub, host: 'mias-mac' });
-  auto = false;
   assert.equal(lom.macTrusted(M), false);
   lom._setGuardOn(() => true);
   assert.equal(lom.macTrusted(M), true);
-  lom._setAutoOn(() => false);
   // Unknown words from a computer are not kept.
   sl.registerComputerKey('odd', { publicKey: key().pub, host: 'x', platform: 'beos', store: 'cloud', presence: 'none' });
   assert.deepEqual([sl.macKeyOf('odd')!.platform, sl.macKeyOf('odd')!.store], [undefined, undefined]);
+});
+
+test('a PC whose key came only through the phone\'s pairing (no Set up there) is still a PC', () => {
+  const P = 'paula';
+  const k = key();
+  const guard = guardKey();
+  sl.notePairing(P, { phoneKey: guard.pub, loginsKey: k.pub, host: 'PAULA-PC', platform: 'windows' });
+  const text = sl.macKeyText(k.pub);
+  sl.setMacKey(P, { publicKey: k.pub, text, signature: guard.sign(text), sealed: {} });
+  assert.equal(sl.macKeyOf(P)!.platform, 'windows');
+  lom._setGuardOn(() => false);
+  assert.equal(lom.macTrusted(P), true);
 });
 
 test('linking a PC with the phone: one code on both, the phone\'s vaults go to the PC and the PC\'s to the phone', async () => {

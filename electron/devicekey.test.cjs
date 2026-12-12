@@ -131,12 +131,26 @@ test('the person\'s yes: the dialog, then Windows Hello where it is set up; Linu
   calls.length = 0;
   assert.equal(await dk.createPresence({ platform: 'linux', dialog: yes, hello: hello('Available') }).kind(), 'dialog');
   assert.deepEqual(calls, [], 'Linux never asks Windows Hello');
-  assert.equal(await dk.createPresence({ platform: 'windows', dialog: yes, hello: hello('Available') }).confirm({ title: 't' }), true);
-  assert.equal(await dk.createPresence({ platform: 'windows', dialog: yes, hello: hello('Available', 'Canceled') }).confirm({ title: 't' }), false);
+  assert.equal(await dk.createPresence({ platform: 'windows', dialog: yes, hello: hello('Available') }).confirm({ title: 't' }), 'yes');
+  assert.equal(await dk.createPresence({ platform: 'windows', dialog: yes, hello: hello('Available', 'Canceled') }).confirm({ title: 't' }), 'no');
+  // Hello failed without the person's no (busy, an error): not a no, so the request is not denied.
+  assert.equal(await dk.createPresence({ platform: 'windows', dialog: yes, hello: hello('Available', 'DeviceBusy') }).confirm({ title: 't' }), 'error');
   calls.length = 0;
-  assert.equal(await dk.createPresence({ platform: 'windows', dialog: no, hello: hello('Available') }).confirm({ title: 't' }), false);
+  assert.equal(await dk.createPresence({ platform: 'windows', dialog: no, hello: hello('Available') }).confirm({ title: 't' }), 'no');
   assert.deepEqual(calls, [], 'a no in the dialog asks nothing more');
-  assert.equal(await dk.createPresence({ platform: 'windows', dialog: yes, hello: hello('DeviceNotPresent') }).confirm({ title: 't' }), true);
+  assert.equal(await dk.createPresence({ platform: 'windows', dialog: yes, hello: hello('DeviceNotPresent') }).confirm({ title: 't' }), 'yes');
+  // A key set up with Windows Hello: without Hello now, nothing opens (never the dialog alone).
+  assert.equal(await dk.createPresence({ platform: 'windows', dialog: yes, hello: hello('DeviceBusy') }).confirm({ title: 't', need: 'hello' }), 'error');
+  // Only settled availability is kept: a busy first check is asked again.
+  let state = 'DeviceBusy';
+  calls.length = 0;
+  const pr = dk.createPresence({ platform: 'windows', dialog: yes, hello: async (mode) => (calls.push(mode), mode === 'check' ? state : 'Verified') });
+  assert.equal(await pr.kind(), 'dialog');
+  state = 'Available';
+  assert.equal(await pr.kind(), 'hello');
+  state = 'DeviceBusy';
+  assert.equal(await pr.kind(), 'hello', 'Available is kept');
+  assert.deepEqual(calls, ['check', 'check']);
   // Windows Hello's script takes the text from the environment (no text of the server becomes code) and runs in
   // Windows PowerShell's WinRT projection.
   const ask = dk.helloScript('ask');
@@ -221,6 +235,7 @@ test('the computer channel: a computer with a device key says so and answers the
     }
     close() {
       this.readyState = 3;
+      this.emit('close');
     }
     emit(t, data) {
       for (const fn of this.l[t] ?? []) fn(data === undefined ? {} : { data: JSON.stringify(data) });
@@ -265,4 +280,79 @@ test('the computer channel: a computer with a device key says so and answers the
   const plain = computerAgent.helloOf({ platform: 'linux', agent: 'a' });
   assert.equal(plain.caps.some((c) => dk.DEVICE_CAPS.includes(c)), false);
   assert.equal(plain.guard, undefined);
+});
+
+test('only boxes for this computer\'s key are shown; a locked keyring or an absent Hello answers nothing', async () => {
+  const { d, asked } = device('windows', { answers: [true, true] });
+  await d.register();
+  const other = key();
+  // A request for another computer's key (a Mac set up before): no dialog, no answer.
+  assert.equal(d.ask(askMsg(other.pub, 'alice', 'bank'), () => assert.fail('answered')), false);
+  assert.equal(asked.length, 0);
+  // The key cannot be read now (the keyring is locked): no answer, not a no.
+  const dir = tmp();
+  const broken = { ...fakeSafeStorage(), decryptString: () => { throw new Error('keyring locked'); } };
+  const answers = [];
+  const d2 = dk.createDevice({ platform: 'linux', host: 'h', keyStore: dk.createKeyStore({ platform: 'linux', file: path.join(dir, 'k.json'), safeStorage: broken }), presence: dk.createPresence({ platform: 'linux', dialog: async () => true }), pairFile: path.join(dir, 'p.json') });
+  const r = await d2.register();
+  assert.ok(d2.ask(askMsg(r.publicKey, 'alice', 'bank'), (a) => answers.push(a)));
+  await until('the dialog is done', () => d2._state().showing === null);
+  assert.deepEqual(answers, []);
+  // Set up with Windows Hello, Hello away now: no answer.
+  const dir3 = tmp();
+  let hello = 'Available';
+  const answers3 = [];
+  const d3 = dk.createDevice({ platform: 'windows', host: 'h', keyStore: dk.createKeyStore({ platform: 'windows', file: path.join(dir3, 'k.json'), safeStorage: fakeSafeStorage() }), presence: dk.createPresence({ platform: 'windows', dialog: async () => true, hello: async (mode) => (mode === 'check' ? hello : 'Verified') }), pairFile: path.join(dir3, 'p.json') });
+  const r3 = await d3.register();
+  assert.equal(r3.presence, 'hello');
+  hello = 'DeviceBusy';
+  const d3b = dk.createDevice({ platform: 'windows', host: 'h', keyStore: dk.createKeyStore({ platform: 'windows', file: path.join(dir3, 'k.json'), safeStorage: fakeSafeStorage() }), presence: dk.createPresence({ platform: 'windows', dialog: async () => true, hello: async (mode) => (mode === 'check' ? hello : 'Verified') }), pairFile: path.join(dir3, 'p.json') });
+  assert.ok(d3b.ask(askMsg(r3.publicKey, 'alice', 'bank'), (a) => answers3.push(a)));
+  await until('the dialog is done', () => d3b._state().showing === null);
+  assert.deepEqual(answers3, []);
+});
+
+test('a computer that holds a key asks for every task, also when the server says "without asking"', async () => {
+  class FakeWs {
+    static last = null;
+    constructor() {
+      this.readyState = 1;
+      this.sent = [];
+      this.l = {};
+      FakeWs.last = this;
+    }
+    addEventListener(t, fn) {
+      (this.l[t] ??= []).push(fn);
+    }
+    send(s) {
+      this.sent.push(JSON.parse(s));
+    }
+    close() {
+      this.readyState = 3;
+      this.emit('close');
+    }
+    emit(t, data) {
+      for (const fn of this.l[t] ?? []) fn(data === undefined ? {} : { data: JSON.stringify(data) });
+    }
+  }
+  const { d } = device('linux');
+  const asked = [];
+  const agent = computerAgent.createAgent({ server: 'http://127.0.0.1:9', platform: 'linux', WebSocketImpl: FakeWs, device: d, confirm: async (q) => (asked.push(q.task.id), false) });
+  agent.start();
+  const ws = FakeWs.last;
+  ws.emit('open');
+  ws.emit('message', { t: 'ready' });
+  // No key yet: the server's "without asking" holds.
+  ws.emit('message', { t: 'run', id: 'j1', command: 'echo before', task: { id: 't1', title: 'x' }, auto: true });
+  const before = await until('the first result', () => ws.sent.find((m) => m.t === 'result' && m.id === 'j1'));
+  assert.equal(before.exitCode, 0);
+  assert.deepEqual(asked, []);
+  // With a key: the person is asked, whatever the server says.
+  await d.register();
+  ws.emit('message', { t: 'run', id: 'j2', command: 'echo after', task: { id: 't2', title: 'y' }, auto: true });
+  const after = await until('the second result', () => ws.sent.find((m) => m.t === 'result' && m.id === 'j2'));
+  assert.deepEqual(asked, ['t2']);
+  assert.equal(after.exitCode, null);
+  assert.match(after.error, /did not allow/);
+  agent.stop();
 });

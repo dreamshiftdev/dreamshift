@@ -17,7 +17,8 @@
 // Safety (no Touch ID here): the first job of a task asks on this computer itself, a dialog that names the task and
 // the exact command (`confirm`, main.cjs). Allowed, that task's jobs run for GRANT_MS; refused or unanswered, the job
 // fails and the agent hears why. Only when the person switched on "Run on my computer without asking" does the server
-// mark its jobs `auto`, and then nothing asks here (the server-side card is skipped too: the person's own choice).
+// mark its jobs `auto`, and then nothing asks here (the server-side card is skipped too: the person's own choice),
+// except on a computer that holds a key for the person's vaults (devicekey.cjs): it asks for every task regardless.
 // Plain Node (global WebSocket, Node 22+ / Electron), no dependencies: the app ships only electron/. Pure parts are
 // exported for electron/computeragent.test.cjs.
 'use strict';
@@ -233,7 +234,10 @@ function createAgent({ server, platform = platformName(), host = os.hostname(), 
   async function allowedHere(m) {
     // chrome-install too goes through the person's OK here: this app has no own copy of the extension, and its code
     // drives every tab of the person's Chrome, so the server must not write it unasked.
-    if (m.auto === true && m.t !== 'chrome-install') return { ok: true };
+    // A computer that holds a key for the person's vaults (devicekey.cjs) asks here for every task whatever the server
+    // says: `auto` is the server's word only, and a command that runs unasked could read that key as this user. So the
+    // rule that makes its approvals count is kept here, not on the server (docs/logins.md "Windows and Linux").
+    if (m.auto === true && m.t !== 'chrome-install' && !device?.hasKey?.()) return { ok: true };
     const task = taskOf(m);
     const key = task.id || '?';
     if (task.id && (grants.get(key) ?? 0) > Date.now()) return { ok: true };
