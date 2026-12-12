@@ -23,6 +23,7 @@ import { PREVIEW_PREFIX, servePreview } from './preview.ts';
 import { isServer } from './mode.ts';
 import { meshConfig } from './mesh.ts';
 import { jsonCached, jsonCachedBy, requestUrl } from './routes/router.ts';
+import { toWire } from './publictask.ts';
 import { idempotent, IDEMPOTENT_SERVER_HEADER, tapBody } from './idempotency.ts';
 import { forgetPhoneSeen, notePhoneSeen, notifyTest, previewOf, registerPhone, removeDevice } from './push.ts';
 import { quietAway, viewOf } from '../web/view.ts';
@@ -220,7 +221,7 @@ function isLocal(ip: string): boolean {
 
 function json(res: http.ServerResponse, status: number, body: unknown) {
   res.writeHead(status, { 'content-type': 'application/json' });
-  res.end(JSON.stringify(body));
+  res.end(toWire(body));
 }
 
 /** Chat events for the phone: tool calls without their (large) input and output. The step list's tools keep theirs

@@ -7,6 +7,7 @@ What changed for the person who uses Taskdesk. Versions follow [semantic version
 ## 0.4.1 (2026-12-12)
 
 - Shared servers: folder checks (new task, terminal, webhook, folder picker) follow symlinks to where a folder really is, so a link in your home that points out of it counts as outside. The WhatsApp chat reads its threads.md only from inside your home. Reported by @PowerTonic.
+- Security: a task's internal session state, including the token its agent uses to reach Taskdesk, is no longer part of any answer or live update the service sends; on a server with several people, others who could read a task could see it before. Reported by Mohamed Elwan.
 
 ## 0.4.0 (2026-12-11)
 

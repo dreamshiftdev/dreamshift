@@ -12,6 +12,7 @@
 // First: on a Mac without Apple's Command Line Tools, no module may reach /usr/bin/git (its install dialog).
 import './cltshim.ts';
 import { startOpenModelRefresh } from './openmodels.ts';
+import { toWire } from './publictask.ts';
 import { handleMacUpgrade } from './macchannel.ts';
 import { handleChromeBridgePair, handleChromeBridgeUpgrade } from './chromebridge.ts';
 import { startMacAgent } from './macagent.ts';
@@ -377,7 +378,7 @@ onChange((msg) => {
   const hidden = getTask(m.taskId ?? m.task?.id ?? m.id ?? '');
   const privateTo = isHiddenTask(hidden) ? (hidden?.owner ?? null) : undefined;
   if (!clients.size) return;
-  const data = JSON.stringify(liveTask(msg));
+  const data = toWire(liveTask(msg));
   for (const [c, ctx] of clients) if (visibleTo(ctx, msg, ownerOf) && (privateTo === undefined || privateTo === null || ctx.person === null || ctx.person === privateTo)) sendLive(c, data);
 });
 
