@@ -421,3 +421,12 @@ test('claim before work: closeness of words, the related issues with who works o
   const bobCtx = { person: 'bob', actor: { kind: 'person' as const, person: 'bob' } };
   assert.equal((await callApi(bobCtx as never, 'POST', `/api/issues/${free.key}/claim?task=${annTask.id}`)).status, 404);
 });
+
+test('claim before work is off by default: no rule in the prompt unless TASKDESK_CLAIM_WORK is on', async () => {
+  const { agentAppend } = await import('./prompts.ts');
+  delete process.env.TASKDESK_CLAIM_WORK;
+  assert.doesNotMatch(agentAppend('Ann'), /issues\/related/);
+  process.env.TASKDESK_CLAIM_WORK = 'on';
+  assert.match(agentAppend('Ann'), /GET \/api\/issues\/related\?task=self/);
+  delete process.env.TASKDESK_CLAIM_WORK;
+});

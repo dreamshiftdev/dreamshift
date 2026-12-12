@@ -1108,7 +1108,7 @@ export type LoginGroup = 'login' | 'key' | 'account' | 'protected' | 'server';
 export type LoginSecret = { service: string; name: string; updatedAt?: string; checkable?: boolean; check?: { ok: boolean | null; at: string; detail?: string } };
 export type VaultClientInfo = { configured: boolean; source: 'env' | 'saved' | 'cloud' | 'off' | null; clientId?: string; bundleId: string };
 export type VaultClients = { canEdit: boolean; google: VaultClientInfo; microsoft: VaultClientInfo };
-export type LoginsPage = { available: boolean; connectors: LoginConnector[]; secrets: LoginSecret[]; broken: { kind: 'connector' | 'secret'; id: string; name: string; reason: string }[]; at?: string; vaultClients?: VaultClients };
+export type LoginsPage = { available: boolean; connectors: LoginConnector[]; secrets: LoginSecret[]; broken: { kind: 'connector' | 'secret'; id: string; name: string; reason: string }[]; at?: string; vaultClients?: VaultClients; signinAddress?: { url: string | null; reachedAt: number | null; problem: string | null } };
 export type UsageShare = { id: string; label: string; cost: number; share: number; calls: number };
 /** Update channels (server/serverupdate.ts `Channel`): releases, betas and releases, every merge. */
 export type UpdateChannel = 'stable' | 'beta' | 'edge';

@@ -165,7 +165,7 @@ While the client is not verified by Google, the login shows a warning once: clic
 
 ### Own OAuth app
 
-Some vendors (Asana, Box, Zoom, MongoDB, PagerDuty, DocuSign) only accept OAuth apps registered with them. Create an app in their developer console with the redirect URL of your sign-in (on a Taskdesk server: `https://<server>/oauth/cb/<your person id>/<connector name>`; on your own computer: `http://localhost:8765/callback`), keep its client secret in the key store, then add the connector with the app's id:
+Some vendors (Asana, Box, Zoom, MongoDB, PagerDuty, DocuSign) only accept OAuth apps registered with them. Create an app in their developer console with the redirect URL of your sign-in (on a Taskdesk server: the one its Connectors page shows, `GET /api/logins/redirect?name=<connector>`; with the Taskdesk network that is the server's own sign-in address `https://<network name>:8444/oauth/cb/<your person id>/<connector name>`, else `https://<server>/oauth/cb/<your person id>/<connector name>`; on your own computer: `http://localhost:8765/callback`), keep its client secret in the key store, then add the connector with the app's id:
 
 ```bash
 taskdesk secret set ZOOM_OAUTH_CLIENT_SECRET
@@ -173,6 +173,8 @@ taskdesk add https://mcp.zoom.us/mcp/meeting/streamable --name zoom --client-id 
 ```
 
 The gateway then signs in with that app instead of registering one. In Taskdesk, Connect on such a service starts a task that does all of this for you.
+
+The redirect changes once when a server gets its own sign-in address (the Taskdesk network's public name on port 8444, docs/mesh.md "Sign-ins", replaces the public name it used before): add the new address to the app (keep the old one: the desktop app still uses the public name, or its own loopback listener, when it offers one), or the provider refuses the next sign-in from a phone or browser with a redirect mismatch. A client the gateway registered by itself needs nothing: it keeps one client per redirect and registers a new one for the new address.
 
 ### Client metadata document
 
@@ -182,14 +184,14 @@ Some services (ElevenLabs) let no app register and have no developer console, bu
 {
   "client_id": "https://you.github.io/taskdesk-oauth/elevenlabs.json",
   "client_name": "Taskdesk",
-  "redirect_uris": ["https://<server>/oauth/cb/<your person id>/elevenlabs", "http://localhost:53682/callback"],
+  "redirect_uris": ["https://<network name>:8444/oauth/cb/<your person id>/elevenlabs", "http://localhost:53682/callback"],
   "grant_types": ["authorization_code", "refresh_token"],
   "response_types": ["code"],
   "token_endpoint_auth_method": "none"
 }
 ```
 
-`client_id` is the file's own address; the redirects are the server's sign-in (it may be a tailnet name: only the browser goes there) and `taskdesk gateway login` on your own computer. Then add the connector with that address as its client id (no secret):
+`client_id` is the file's own address; the redirects are the server's sign-in (the one the Connectors page shows: on a server with the Taskdesk network its own sign-in address on port 8444, else its public name, which may be a tailnet name: only the browser goes there; when the server's address changes, list the new one too) and `taskdesk gateway login` on your own computer. Then add the connector with that address as its client id (no secret):
 
 ```bash
 taskdesk add https://api.us.elevenlabs.io/v1/mcp --name elevenlabs --client-id https://you.github.io/taskdesk-oauth/elevenlabs.json

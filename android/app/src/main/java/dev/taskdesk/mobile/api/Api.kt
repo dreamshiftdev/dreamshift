@@ -49,6 +49,8 @@ class Api(private val pairing: Pairing) {
         const val NET_ERROR_HEADER = "X-Taskdesk-Net-Error"
         /** The phone listener dedups sends with an Idempotency-Key (server/idempotency.ts). */
         const val IDEMPOTENT_HEADER = "X-Taskdesk-Idempotent"
+        /** The shares this app made of a server's ports (`sharePort`), by "<host>:<port>". */
+        private val portShares = java.util.concurrent.ConcurrentHashMap<String, String>()
     }
 
     /**
@@ -80,6 +82,38 @@ class Api(private val pairing: Pairing) {
         val b = Request.Builder().url(kotlinx.coroutines.runBlocking { base() } + path).authorized()
         for ((k, v) in headers) b.header(k, v)
         return previewClient.newCall(b.build()).execute()
+    }
+
+    /** Where links of this pairing open (NetLinks.kt): over the Taskdesk network or not, and the server's names. */
+    val netCtx: dev.taskdesk.mobile.NetLinks.Ctx get() = dev.taskdesk.mobile.NetLinks.ctxOf(pairing)
+
+    /**
+     * One request of a shared page (`/s/<id>/…`, server/meshshare.ts), for the WebView's own requests on the share's
+     * origin (ui/PreviewScreen.kt): the phone listener proxies it to the shared page's root, with the bearer token as
+     * every call and on the Taskdesk network the node's secret. Only GET and HEAD: `shouldInterceptRequest` gives no
+     * request body. Redirects come back as they are. Blocking; the caller closes the response.
+     */
+    fun shareFile(path: String, method: String, headers: Map<String, String>): okhttp3.Response {
+        require(path.startsWith("/s/") && (method == "GET" || method == "HEAD"))
+        val b = Request.Builder().url(kotlinx.coroutines.runBlocking { base() } + path).authorized().method(method, null)
+        for ((k, v) in headers) b.header(k, v)
+        return previewClient.newCall(b.build()).execute()
+    }
+
+    /**
+     * Shares a port of the server with this phone (`POST /api/mesh/shares` {port, label}, Taskdesk network only) and
+     * gives the share's id. One share per server and port while the app runs.
+     */
+    suspend fun sharePort(port: Int): String {
+        val key = "${pairing.host}:$port"
+        portShares[key]?.let { return it }
+        val text = call("/api/mesh/shares", "POST", mapOf("port" to port, "label" to "Port $port")) // i18n-ignore
+        val o = json.parseToJsonElement(text).jsonObject
+        val id = o["share"]?.jsonObject?.get("id")?.jsonPrimitive?.content
+            ?: (dev.taskdesk.mobile.NetLinks.routeLink(o["link"]?.jsonPrimitive?.content, dev.taskdesk.mobile.NetLinks.NO_CTX) as? dev.taskdesk.mobile.NetLinks.Link.Share)?.id
+        if (id == null || !dev.taskdesk.mobile.NetLinks.SHARE_ID.matches(id)) throw ApiException(0, tr("The server did not share this page."))
+        portShares[key] = id
+        return id
     }
 
     /**

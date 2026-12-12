@@ -316,8 +316,17 @@ export function Logins({
       if (local) void app?.oauthCallbackCancel?.().catch(() => {});
       throw e;
     }
-    // The server took its public name (or a Google account's own page): no answer comes to the listener, the old way.
-    if (local && !r.loopback) void app?.oauthCallbackCancel?.().catch(() => {});
+    // The server took its own sign-in address or its public name (or a Google account's own page): no answer comes to
+    // the listener. The sign-in ends in the browser; this page reads the connectors again when the window gets focus.
+    if (local && !r.loopback) {
+      void app?.oauthCallbackCancel?.().catch(() => {});
+      popup?.close();
+      const text = tr('Sign in in your browser, then come back here: the list updates by itself.');
+      if (entry) setRowNote({ entry, ok: true, text });
+      else setNote({ ok: true, text: `${name}: ${text}` });
+      window.open(r.url, '_blank', 'noopener');
+      return;
+    }
     if (local && r.loopback) {
       await app?.oauthCallbackExpect?.(r.url);
       popup?.close();
@@ -377,6 +386,12 @@ export function Logins({
       ch?.close();
       off?.();
     };
+  }, [load]); // eslint-disable-line react-hooks/exhaustive-deps
+  // A sign-in that ended in another browser (the server's own sign-in address): the new state shows on coming back.
+  useEffect(() => {
+    const again = () => load();
+    window.addEventListener('focus', again);
+    return () => window.removeEventListener('focus', again);
   }, [load]); // eslint-disable-line react-hooks/exhaustive-deps
   // A real check, not only "the connector answers": the gateway's MCP handshake (for a browser login it reaches the
   // service with the token), then one request to the service with each key the connector uses, where a check is known.
@@ -590,6 +605,11 @@ export function Logins({
       )}
       {note && <Notice inline tone={note.ok ? 'neutral' : 'danger'}>{note.text}</Notice>}
       {error && <Notice tone="danger" inline>{error}</Notice>}
+      {data?.signinAddress?.url && !data.signinAddress.reachedAt && (
+        <Notice inline tone="neutral">
+          {tr('Sign-ins come back to {url}, and nothing outside the server has reached it yet. If a sign-in ends on a page that does not load, open its port in the firewall in front of the server.', { url: data.signinAddress.url })}
+        </Notice>
+      )}
       {busy === 'search' && <div className="mrow muted">{tr('Searching all connectors…')}</div>}
       {data?.available && (needsRows.length > 0 || brokenKeys.length > 0) && (
         <div className="mgroup logins-needs" aria-label={tr('Needs you')}>

@@ -21,6 +21,9 @@ import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import type { Ctx } from './ctx.ts';
+import { routeLink, shareLink } from '../web/netlinks.ts';
+import { publicHosts } from './mode.ts';
+import { meshName } from './routes/router.ts';
 import { isMultiplayer, getPerson } from './people.ts';
 import { DATA_DIR, getEvents, getTask, listTasks, onChange, type ChatEvent, type Task } from './store.ts';
 import { joinVoice, saveVoice, voiceResult } from './voice.ts';
@@ -296,9 +299,34 @@ export function cardAsk(ev: AskEv, buttons = false): string {
   if (ev.commands?.length) lines.push('_Commands run from the Taskdesk app._');
   if (ev.approval) lines.push('', `🔑 ${ev.approval.label ?? 'A passkey approval'} waits in the Taskdesk app.`);
   if (ev.browser) lines.push('', `🔐 A sign-in waits in the Taskdesk live view: ${ev.browser}`);
-  for (const l of ev.links ?? []) lines.push(`🔗 ${l.label}: ${l.url}`);
+  for (const l of ev.links ?? []) lines.push(linkLine(l));
   return lines.join('\n');
 }
+
+/**
+ * A card's link as a messenger may send it (docs/mesh.md, "Pages and links"): a share link becomes the app's deep link
+ * (`taskdesk://netshare/<id>`, it opens in the phone app); a page of the server itself, its tailnet or Taskdesk
+ * network name, or localhost is left out (no phone opens it from a messenger); public links stay.
+ */
+export function messengerLink(url: string, hosts: string[] = [...publicHosts(), meshName() ?? '']): string | null {
+  const r = routeLink(url, { mesh: true, hosts: hosts.filter(Boolean) });
+  if (r.kind === 'share') return shareLink(r.id);
+  if (r.kind !== 'web') return null;
+  let u: URL;
+  try {
+    u = new URL(url.trim());
+  } catch {
+    return null;
+  }
+  if (u.protocol !== 'https:' && u.protocol !== 'http:' && u.protocol !== 'mailto:') return null;
+  if (/(^|\.)localhost$|^127\.|^\[::1\]$/i.test(u.hostname)) return null;
+  return u.href;
+}
+
+const linkLine = (l: { label: string; url: string }) => {
+  const url = messengerLink(l.url);
+  return url ? `🔗 ${l.label}: ${url}` : `🔗 ${l.label} (open it in the Taskdesk app)`;
+};
 
 /** A done card as one message (markdown). */
 export function cardDone(ev: DoneEv, buttons = false): string {
@@ -309,7 +337,7 @@ export function cardDone(ev: DoneEv, buttons = false): string {
     steps.forEach((s, i) => lines.push(`${i + 1}. ${s.label}${s.description ? ` – ${s.description}` : ''}`));
     lines.push('', buttons ? '_Tap a step to go on._' : '_Reply with a number (or several) to go on._');
   }
-  for (const l of ev.links ?? []) lines.push(`🔗 ${l.label}: ${l.url}`);
+  for (const l of ev.links ?? []) lines.push(linkLine(l));
   return lines.join('\n');
 }
 

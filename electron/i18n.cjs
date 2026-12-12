@@ -310,7 +310,7 @@ const DE = {
   'Pick a password, or your SSH key if you have one, then create the server. You never need to sign in to it.': 'Wähl ein Passwort oder deinen SSH-Schlüssel, falls du einen hast, und erstell dann den Server. Anmelden musst du dich dort nie.',
   'Its firewall must let in {ports}: {name}’s fix shows here if the check finds them closed.': 'Seine Firewall muss {ports} durchlassen. Findet die Prüfung sie zu, zeigt sich hier der Fix für {name}.',
   'A firewall in front of it must let in {ports} from anywhere.': 'Eine Firewall davor muss {ports} von überall durchlassen.',
-  '443/tcp, 3478/udp and 41642/udp': '443/tcp, 3478/udp und 41642/udp',
+  '443/tcp, 8444/tcp, 3478/udp and 41642/udp': '443/tcp, 8444/tcp, 3478/udp und 41642/udp',
   'Other provider': 'Anderer Anbieter',
   'North America, Europe, Asia and Australia': 'Nordamerika, Europa, Asien und Australien',
   'Data centers worldwide': 'Rechenzentren weltweit',
