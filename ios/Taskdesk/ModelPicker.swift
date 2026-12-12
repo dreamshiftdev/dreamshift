@@ -246,7 +246,7 @@ struct ProviderLogo: View {
             .resizable()
             .scaledToFit()
             .frame(width: size, height: size)
-            .foregroundStyle(tint ?? Logos.tints[name].map { Color(uiColor: UIColor(hex: $0)) } ?? Palette.ink)
+            .foregroundStyle(tint ?? Logos.tints[name].map { Color(uiColor: UIColor(hex: $0)) } ?? Palette.ink)  // design-lint: allow the brands' own logo colours (web/styles.css .logo-*)
             .accessibilityHidden(true)
     }
 }

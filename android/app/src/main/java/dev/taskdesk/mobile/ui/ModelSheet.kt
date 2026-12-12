@@ -242,7 +242,7 @@ private fun ModelLine(
         if (sel) Icon(Icons.Filled.Check, null, tint = p.info, modifier = Modifier.size(20.dp))
         if (!isAuto && r.typed != true) IconButton(onClick = { onToggleFavorite(ModelRows.Pick(r.provider, r.id)) }) {
             Icon(if (fav) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder, if (fav) tr("Remove from favorites") else tr("Add to favorites"),
-                tint = if (fav) Color(0xFFFF375F) else p.inkFaint, modifier = Modifier.size(20.dp))
+                tint = if (fav) p.danger else p.inkFaint, modifier = Modifier.size(20.dp))
         } else Spacer(Modifier.width(8.dp))
     }
 }
