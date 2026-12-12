@@ -32,7 +32,7 @@ level ("Key LINEAR_API_KEY ›"), each AI-models provider card with a key names 
 check (OpenRouter) is kept as the key's check (`noteSecretCheck`), so both pages say the same.
 
 Connectors (`web/Logins.tsx`) lists by state: Needs you (with the one fix in the row, "Add key" for a missing key),
-Connected, then the catalog to add one. Each row shows the connector's own level (kit/docs/connectors.md "Levels"); a
+Connected, then the catalog to add one. Each row shows the connector's own level (kit/docs/connectors.md "Levels"; L opens it, 1 2 3 pick one); a
 key connector's key names its level only when it is not "Fills at once" ("Key: Asks you"). A failed key no connector uses needs the person on Secrets, not
 there.
 

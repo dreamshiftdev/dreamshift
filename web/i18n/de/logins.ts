@@ -624,7 +624,7 @@ export const DE_LOGINS: Record<string, string> = {
   "For now only a connector whose sign-in is on your phone can ask you. Its key has a level of its own, on Settings › Secrets.": "Fragen kann dich vorerst nur ein Connector, dessen Anmeldung auf deinem Handy ist. Sein Schlüssel hat eine eigene Stufe, unter Einstellungen › Secrets.",
   "{name} is turned off for agents. Tasks get it again once you set another level.": "{name} ist für Agenten aus. Aufgaben bekommen ihn wieder, sobald du eine andere Stufe wählst.",
   "{name}: {level}. Tasks get it from their next turn.": "{name}: {level}. Aufgaben bekommen ihn ab ihrem nächsten Schritt.",
-  "Level: who may use it, as for passwords and secrets": "Stufe: wer ihn nutzen darf, wie bei Passwörtern und Secrets",
+  "Level: who may use it, as for passwords and secrets · L": "Stufe: wer ihn nutzen darf, wie bei Passwörtern und Secrets · L",
   "Key: {level}": "Schlüssel: {level}",
   "An admin's setting for everyone on this server": "Eine Admin-Einstellung für alle auf diesem Server",
   "Server setup": "Server-Einrichtung",

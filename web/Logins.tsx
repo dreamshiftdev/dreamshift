@@ -156,6 +156,7 @@ export function Logins({
   onFolders,
   onAgent,
   onProtectedGoogleSetup,
+  openLevel,
 }: {
   onClose: () => void;
   notice?: { ok: boolean; text: string } | null;
@@ -164,6 +165,8 @@ export function Logins({
   onAgent?: (e: CatalogEntry, failed?: string) => Promise<void>;
   /** Starts a Taskdesk task that creates the server's own Google iOS OAuth client for Protected Google. */
   onProtectedGoogleSetup?: (bundleId: string) => Promise<void>;
+  /** ⌘K "Connector level": open the first row's level form once the list is there. */
+  openLevel?: boolean;
 }) {
   const tr = useT();
   const [data, setData] = useState<LoginsPage | null>(null);
@@ -184,12 +187,21 @@ export function Logins({
   const [copiedBundle, setCopiedBundle] = useState(false);
   // The connector whose level form is open (one at a time, under its row).
   const [leveling, setLeveling] = useState<string | null>(null);
+  // The row under the pointer or with the focus: L opens its level form (else the first row's).
+  const pointed = useRef<string | null>(null);
+  const firstRow = () => document.querySelector<HTMLElement>('.logins-dialog .mrow[data-connector]')?.dataset.connector ?? null;
 
   const load = useCallback(() => {
     setError('');
     api.logins().then(setData).catch((e) => setError((e as Error).message));
   }, []);
   useEffect(load, [load]);
+  const openedLevel = useRef(false);
+  useEffect(() => {
+    if (!openLevel || !data || openedLevel.current) return;
+    openedLevel.current = true;
+    requestAnimationFrame(() => setLeveling(firstRow()));
+  }, [openLevel, data]);
 
   const run = async (id: string, p: () => Promise<void>) => {
     setBusy(id);
@@ -469,10 +481,17 @@ export function Logins({
       if (e.key === 'r') key(load);
       else if (e.key === '/') key(() => searchRef.current?.focus());
       else if (e.key === 'f' && onFolders) key(onFolders);
+      else if (e.key === 'l') key(() => setLeveling(leveling ? null : (pointed.current ?? firstRow())));
+      else if (leveling && data && (e.key === '1' || e.key === '2' || e.key === '3')) {
+        // 1 2 3 in an open level form: Fills at once, Asks you, Never for agents (a level it cannot have does nothing).
+        const c = data.connectors.find((x) => x.name === leveling);
+        const l = LEVELS[Number(e.key) - 1].value;
+        if (c && levelsOf(c).includes(l)) key(() => setLevel(c, l));
+      }
     };
     window.addEventListener('keydown', on, true);
     return () => window.removeEventListener('keydown', on, true);
-  }, [replacing, leveling, removing, googleGuide, onClose, load, onFolders]);
+  }, [replacing, leveling, removing, googleGuide, onClose, load, onFolders, data]);
 
   // What the sidebar's "A connector needs you" counts (the server's broken list): on top, out of its own group.
   const brokenSecrets = new Set((data?.broken ?? []).filter((b) => b.kind === 'secret').map((b) => b.id.slice('secret:'.length)));
@@ -533,7 +552,7 @@ export function Logins({
     const level = levelNow(c);
     const open = leveling === c.name;
     return (
-      <div className="mrow" key={c.name}>
+      <div className="mrow" key={c.name} data-connector={c.name} onMouseEnter={() => (pointed.current = c.name)} onMouseLeave={() => pointed.current === c.name && (pointed.current = null)} onFocus={() => (pointed.current = c.name)}>
         <div className="mrow-main">
           <Dot tone={level === 'never' ? 'muted' : g.id === 'protected' ? 'ok' : bad ? 'bad' : 'ok'} />
           <span className="mrow-name" title={c.name}>{titleOf(c)}</span>
@@ -557,7 +576,7 @@ export function Logins({
           <span className={`mrow-usage logins-desc ${bad ? 'bad' : ''}`} title={c.error ?? sub}>
             {busy === `check:${c.name}` ? <span className="td-shimmer-text">{tr('Checking…')}</span> : sub}
           </span>
-          <Button variant="ghost" size="sm" className={`logins-level ${level === 'never' ? 'off' : ''}`} aria-expanded={open} onClick={() => setLeveling(open ? null : c.name)} tip={tr('Level: who may use it, as for passwords and secrets')}>
+          <Button variant="ghost" size="sm" className={`logins-level ${level === 'never' ? 'off' : ''}`} aria-expanded={open} onClick={() => setLeveling(open ? null : c.name)} tip={tr('Level: who may use it, as for passwords and secrets · L')}>
             {tr(LEVEL_TEXT[level])} <I.chevronDown />
           </Button>
           {!formFor && fix}
@@ -569,7 +588,7 @@ export function Logins({
               label={tr('Level')}
               value={level}
               onChange={(l) => setLevel(c, l)}
-              options={LEVELS.map((l) => ({ value: l.value, label: tr(l.label), tip: levelsOf(c).includes(l.value) ? tr(l.tip) : tr(levelOff(c, l.value)), disabled: !levelsOf(c).includes(l.value) || busy === `level:${c.name}` }))}
+              options={LEVELS.map((l, i) => ({ value: l.value, label: tr(l.label), tip: levelsOf(c).includes(l.value) ? `${tr(l.tip)} · ${i + 1}` : tr(levelOff(c, l.value)), disabled: !levelsOf(c).includes(l.value) || busy === `level:${c.name}` }))}
             />
             <span className="muted small logins-levelwhy">{tr(levelOff(c, LEVELS.map((l) => l.value).find((l) => !levelsOf(c).includes(l)) ?? 'never'))}</span>
           </div>
