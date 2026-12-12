@@ -902,3 +902,20 @@ test('a stdio connector that does not start or exits at once: the call fails fas
     await missing.g.close()
   }
 })
+
+test('validPort: only integer ports in the user range', () => {
+  for (const p of [1024, 7391, 65535]) assert.equal(gw.validPort(p), true, String(p))
+  for (const p of [1023, 65536, 7391.5, '7391', NaN]) assert.equal(gw.validPort(p), false, String(p))
+})
+
+test('noteError: keeps the last failure on the login, truncated', () => {
+  const saved = {}
+  const store = { logins: () => ({ oa: { accessToken: 'tok', refreshToken: 'rt' } }), saveLogin: (n, e) => { saved[n] = e } }
+  gw.noteError(store, 'oa', 'x'.repeat(400), 12345)
+  assert.equal(saved.oa.error.length, 300)
+  assert.equal(saved.oa.errorAt, 12345)
+  assert.equal(saved.oa.accessToken, 'tok')
+  assert.equal(saved.oa.refreshToken, 'rt')
+  gw.noteError(store, 'missing', 'boom', 1)
+  assert.equal(saved.missing, undefined)
+})
