@@ -21,6 +21,7 @@ object Logos {
         "muse-code" to R.drawable.logo_muse_code,
         "goose" to R.drawable.logo_goose,
         "qwen-code" to R.drawable.logo_qwen_code,
+        "grok-build" to R.drawable.logo_grok_build,
         "anthropic" to R.drawable.logo_anthropic,
     )
     val tints: Map<String, Long> = mapOf("claude" to 0xFFD97757, "openrouter" to 0xFF8B8EF5, "antigravity" to 0xFF4285F4)
