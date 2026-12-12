@@ -310,6 +310,8 @@ export function allowed(method: string, parts: string[]): boolean {
   if (parts[1] === 'tasks' && parts.length === 2) return method === 'POST';
   // The phone can write specific personal settings through their dedicated routes.
   if (parts[1] === 'settings' && parts.length === 3 && (parts[2] === 'working-chip' || parts[2] === 'voice' || parts[2] === 'bug-offers' || parts[2] === 'language' || parts[2] === 'time-zone')) return method === 'POST';
+  // The favourite models of the model picker (the same list on every device): read and save the whole list.
+  if (parts[1] === 'settings' && parts.length === 3 && parts[2] === 'favorites') return method === 'GET' || method === 'POST';
   // Settings › Care (routes/care.ts, docs/care.md): the status and the person's own care settings.
   if (parts[1] === 'care') return (parts.length === 2 && method === 'GET') || (parts.length === 3 && parts[2] === 'settings' && method === 'POST');
   // Bug reports to the Taskdesk team (routes/reports.ts): the list, a preview, sending, an offered report.

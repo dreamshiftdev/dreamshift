@@ -11,8 +11,6 @@ import dev.taskdesk.mobile.PreviewTap
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.material3.RadioButton
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.IntrinsicSize
@@ -155,8 +153,11 @@ fun ChatScreen(
     offline: Boolean,
     voiceOn: Boolean,
     models: List<Model>,
-    providerNames: Map<String, String>,
     onBack: () -> Unit,
+    /** The providers (their logos and names in the model picker) and the favourite models (♥ in the picker). */
+    providers: List<dev.taskdesk.mobile.api.ProviderUsage> = emptyList(),
+    favorites: List<dev.taskdesk.mobile.ModelRows.Pick> = emptyList(),
+    onToggleFavorite: (dev.taskdesk.mobile.ModelRows.Pick) -> Unit = {},
     approvals: (@Composable () -> Unit)? = null,
     /** The server browser's live view (only when the server has one). */
     openBrowser: (() -> Unit)? = null,
@@ -567,7 +568,7 @@ fun ChatScreen(
     if (working && task != null) botSheet?.invoke { working = false }
     if (remindAt && task != null) RemindAtDialog(onPick = { at -> remindAt = false; actions.later(at) }, onDismiss = { remindAt = false })
     if (picking && task != null) {
-        ModelDialog(task, models, providerNames, onDismiss = { picking = false }) { prov, m -> picking = false; actions.model(prov, m) }
+        ModelSheet(task, models, providers, favorites, onToggleFavorite, onDismiss = { picking = false }) { prov, m -> picking = false; actions.model(prov, m) }
     }
     if (renaming && task != null) {
         var title by rememberSaveable(task.id) { mutableStateOf(task.title) }
@@ -676,43 +677,6 @@ private fun EventRow(e: ChatEvent, author: String? = null, onQuote: (Quote) -> U
         }
     }
 }
-
-/** Which model the task runs on: Automatic, or one model of a provider (GET /api/models), grouped by provider. */
-@Composable
-fun ModelDialog(task: TaskItem, models: List<Model>, names: Map<String, String>, onDismiss: () -> Unit, onPick: (provider: String, model: String?) -> Unit) {
-    val p = LocalPalette.current
-    val auto = task.route != null
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(tr("Model")) },
-        text = {
-            LazyColumn(Modifier.heightIn(max = 420.dp)) {
-                item { ModelRow(tr("Automatic"), tr("Taskdesk picks per turn"), auto) { onPick("auto", null) } }
-                models.groupBy { it.provider }.forEach { (prov, list) ->
-                    item { Text(names[prov] ?: prov, style = MaterialTheme.typography.labelSmall, color = p.inkFaint, modifier = Modifier.padding(top = 12.dp, bottom = 4.dp)) }
-                    items(list, key = { prov + "/" + it.id }) { m ->
-                        ModelRow(m.label.ifBlank { m.id }, null, !auto && (task.provider ?: "claude") == prov && task.model == m.id) { onPick(prov, m.id) }
-                    }
-                }
-                if (models.isEmpty()) item { Text(tr("Loading…"), color = p.inkFaint, modifier = Modifier.padding(top = 12.dp)) }
-            }
-        },
-        confirmButton = { TextButton(onClick = onDismiss) { Text(tr("Close")) } },
-    )
-}
-
-@Composable
-private fun ModelRow(label: String, sub: String?, selected: Boolean, onClick: () -> Unit) {
-    val p = LocalPalette.current
-    Row(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-        RadioButton(selected = selected, onClick = onClick)
-        Column {
-            Text(label, color = p.ink)
-            if (sub != null) Text(sub, style = MaterialTheme.typography.labelSmall, color = p.inkFaint)
-        }
-    }
-}
-
 
 /** The name above a quote block in the app's language: "Agent" and "You" translated, a person's name as it is. */
 private fun quoteLabel(q: Quote): String = when (q.who) {

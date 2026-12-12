@@ -612,11 +612,13 @@ struct TaskDetailView: View {
         #if DEBUG
         // Simulator shots: `-demoBotSheet 1` opens the Bot's page.
         .task { if UserDefaults.standard.bool(forKey: "demoBotSheet") { try? await Task.sleep(for: .seconds(1)); showBot = true } }
+        // `-demoModels 1` opens the model picker (`-demoModelTab <provider>` on that provider's tab).
+        .task { if UserDefaults.standard.bool(forKey: "demoModels") { try? await Task.sleep(for: .seconds(1.5)); showModels = true } }
         #endif
         .sheet(item: $bugReport, onDismiss: { Task { await load() } }) { r in BugReportSheet(request: r).environmentObject(store) }
         .sheet(isPresented: $showModels) {
             if let t = task, let api = store.api {
-                ModelPicker(task: t, api: api) { provider, model in
+                ModelPicker(task: t, api: api, startTab: UserDefaults.standard.string(forKey: "demoModelTab")) { provider, model in
                     showModels = false
                     setModel(provider, model)
                 }
@@ -2683,75 +2685,5 @@ struct BotTiles: View {
 private struct NoBarTitle: ViewModifier {
     func body(content: Content) -> some View {
         if #available(iOS 18, *) { content.toolbar(removing: .title) } else { content }
-    }
-}
-
-/// Which model the task runs on: Automatic, or one model of a provider (GET /api/models), grouped by provider; the
-/// current one ticked. The same picker as Android's ModelDialog; a pick posts the task action `model`.
-struct ModelPicker: View {
-    let task: TaskItem
-    let api: API
-    let onPick: (_ provider: String, _ model: String?) -> Void
-    @Environment(\.dismiss) private var dismiss
-    @State private var models: [ModelItem]?
-    @State private var names: [String: String] = [:]
-    @State private var failed: String?
-
-    var body: some View {
-        NavigationStack {
-            List {
-                Section {
-                    row(tr("Automatic"), sub: tr("Taskdesk picks per turn"), on: task.route != nil) { onPick("auto", nil) }
-                }
-                if let models {
-                    ForEach(groups(models), id: \.0) { prov, list in
-                        Section(names[prov] ?? prov) {
-                            ForEach(list, id: \.key) { m in
-                                row(m.name, sub: nil, on: task.route == nil && (task.provider ?? "claude") == prov && task.model == m.id) { onPick(prov, m.id) }
-                            }
-                        }
-                    }
-                } else if let failed {
-                    Text(failed).foregroundStyle(.secondary)
-                } else {
-                    HStack { ProgressView(); Text(tr("Loading…")).foregroundStyle(.secondary) }
-                }
-            }
-            .navigationTitle(tr("Model"))
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .cancellationAction) { Button(tr("Close")) { dismiss() } } }
-        }
-        .presentationDetents([.medium, .large])
-        .task {
-            do { models = try await api.models() } catch { failed = tr("Could not load the models: {error}", ["error": error.localizedDescription]) }
-            // The providers' names for the headings ("OpenRouter", "Google Antigravity"); the ids when they do not load.
-            if let p = try? await api.providers() { names = Dictionary(p.map { ($0.id, $0.name) }, uniquingKeysWith: { a, _ in a }) }
-        }
-    }
-
-    /// The models by provider, in the order the server lists them.
-    private func groups(_ list: [ModelItem]) -> [(String, [ModelItem])] {
-        var order: [String] = []
-        var by: [String: [ModelItem]] = [:]
-        for m in list {
-            if by[m.provider] == nil { order.append(m.provider) }
-            by[m.provider, default: []].append(m)
-        }
-        return order.map { ($0, by[$0]!) }
-    }
-
-    private func row(_ label: String, sub: String?, on: Bool, _ pick: @escaping () -> Void) -> some View {
-        Button(action: pick) {
-            HStack {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(label).foregroundStyle(Palette.ink)
-                    if let sub { Text(sub).font(.caption).foregroundStyle(.secondary) }
-                }
-                Spacer()
-                if on { Image(systemName: "checkmark").foregroundStyle(Palette.ink) }
-            }
-            .contentShape(Rectangle())
-        }
-        .accessibilityAddTraits(on ? .isSelected : [])
     }
 }

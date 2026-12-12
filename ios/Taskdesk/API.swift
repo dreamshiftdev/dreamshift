@@ -9,6 +9,8 @@ struct ModelItem: Codable, Identifiable, Equatable {
     var provider: String
     var id: String
     var label: String?
+    /// The provider's recommended model (the model picker shows it as "Recommended").
+    var isDefault: Bool?
     var key: String { provider + "/" + id }
     var name: String { (label?.isEmpty == false ? label! : id) }
 }
@@ -1056,6 +1058,14 @@ struct API {
     }
     /// The models of every provider (ids and labels only): the model picker of a task (ModelPicker in TaskDetailView.swift).
     func models() async throws -> [ModelItem] { try JSONDecoder().decode([ModelItem].self, from: await send("/api/models", timeout: 20)) }
+    /// The favourite models of the model picker (the same list on every device) and saving the whole list.
+    func favorites() async throws -> [ModelRows.Pick] {
+        struct Resp: Codable { var favorites: [ModelRows.Pick] }
+        return try JSONDecoder().decode(Resp.self, from: await send("/api/settings/favorites", timeout: 15)).favorites
+    }
+    func setFavorites(_ list: [ModelRows.Pick]) async throws {
+        _ = try await send("/api/settings/favorites", method: "POST", body: ["favorites": list.map { ["provider": $0.provider, "model": $0.model] }], timeout: 15)
+    }
     /// Other providers (Google Antigravity, OpenAI Codex, OpenRouter, …) and their usage limits (read only).
     func providers() async throws -> [ProviderUsage] {
         struct Resp: Codable { var providers: [ProviderUsage] }
