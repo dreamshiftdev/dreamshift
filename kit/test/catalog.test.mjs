@@ -1,7 +1,7 @@
 // Connector names and trust labels from the official MCP registry (lib/catalog.mjs: registryId, trustOf). Run: node --test test/*.test.mjs
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { registryId, trustOf } from '../lib/catalog.mjs'
+import { dirTrust, registryId, trustOf } from '../lib/catalog.mjs'
 
 test('registryId: the title without mcp/server words', () => {
   assert.equal(registryId('com.figma.mcp/mcp', 'figma-mcp-server'), 'figma')
@@ -41,4 +41,15 @@ test('trustOf: a GitHub org entry is vendor only on a host that contains the org
 
 test('trustOf: an unparseable URL stays community', () => {
   assert.deepEqual(trustOf('com.notion/mcp', 'Notion', 'not a url'), { trust: 'community', vendor: null })
+})
+
+test('dirTrust: a vendor entry stays vendor', () => {
+  assert.equal(dirTrust({ registryName: 'com.notion/mcp', title: 'Notion', url: 'https://mcp.notion.com/mcp' }), 'vendor')
+  assert.equal(dirTrust({ registryName: 'io.github.zoom/zoom-meetings', title: 'Zoom Meetings', url: 'https://zoom.us/mcp' }), 'vendor')
+})
+
+test('dirTrust: everything else in the directory reads anthropic', () => {
+  assert.equal(dirTrust({ registryName: 'ai.smithery/notion', title: 'Notion', url: 'https://mcp.notion.com/mcp' }), 'anthropic')
+  assert.equal(dirTrust({ registryName: 'io.github.acme/widgets', title: 'Widgets', url: 'https://example.com/mcp' }), 'anthropic')
+  assert.equal(dirTrust({ registryName: 'com.notion/mcp', title: 'Notion', url: 'https://notion.example.com/mcp' }), 'anthropic')
 })
