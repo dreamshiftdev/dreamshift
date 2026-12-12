@@ -50,6 +50,17 @@ test('only what the person wrote, not the quoted mail or the signature', () => {
   assert.equal(ownText('Best regards is a good closing?\nYes or no.'), 'Best regards is a good closing?\nYes or no.', 'the phrase inside a sentence stays');
 });
 
+test('a P.S. below the sign-off reaches the agent: the sign-off and the name above it are cut, the P.S. stays', () => {
+  assert.equal(ownText('Can you move the review to next week?\n\nThanks!\nSam\n\nP.S. Friday works, Thursday does not.'), 'Can you move the review to next week?\n\nP.S. Friday works, Thursday does not.');
+  assert.equal(ownText('Kannst du den Termin verschieben?\n\nViele Grüße\nJan\n\nPS: Freitag geht, Donnerstag nicht.'), 'Kannst du den Termin verschieben?\n\nPS: Freitag geht, Donnerstag nicht.');
+  assert.equal(ownText('Please send me the report.\n\nBest,\nAnna\nPS use the March numbers\n\nSent from my iPhone'), 'Please send me the report.\n\nPS use the March numbers');
+  assert.equal(ownText('Ok.\n\nCheers,\nAda\n\nP. S. one more thing\n\nP.P.S. and another'), 'Ok.\n\nP. S. one more thing\n\nP.P.S. and another');
+  assert.equal(ownText('Sure.\n\nThanks\nAda\n\np.s. the slides are attached'), 'Sure.\n\np.s. the slides are attached');
+  assert.equal(ownText('Book it.\n\nP.S. the window seat.\n\nBest regards,\nAda Lovelace'), 'Book it.\n\nP.S. the window seat.', 'a P.S. above the sign-off, as before');
+  assert.equal(ownText('Here are the numbers.\nPS: the March ones come tomorrow.'), 'Here are the numbers.\nPS: the March ones come tomorrow.', 'nothing to cut: the text as it came');
+  assert.equal(ownText('Can you check the server?\nps aux shows two node processes.\n\nThanks,\nAda'), 'Can you check the server?\nps aux shows two node processes.', 'a line starting with the ps command is no P.S.');
+});
+
 test('auto-replies, lists and bounces are never answered', () => {
   assert.equal(isAutomatic(headers({ 'auto-submitted': 'auto-replied' }), 'ada@example.com'), true);
   assert.equal(isAutomatic(headers({ 'auto-submitted': 'no' }), 'ada@example.com'), false);

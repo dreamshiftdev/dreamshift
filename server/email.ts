@@ -119,14 +119,24 @@ export function ownText(text: string): string {
 const SIGNOFF = /^((with |many |warm |kind |best |warmest |kindest )?(regards|wishes)|best|cheers|thanks( again| a lot)?|thank you|many thanks|all the best|sincerely( yours)?|yours( sincerely| truly)?|take care|(mit )?(freundlichen|besten|herzlichen|lieben|vielen|sonnigen) gr(ü|ue)(ß|ss)en|(viele|beste|liebe|herzliche|schöne) gr(ü|ue)(ß|ss)e|gr(ü|ue)(ß|ss)e|gruß|lg|vg|mfg|bg|danke( dir| euch| schön)?|vielen dank|beste|bis (bald|dann|später))[\s,.!]*$/i;
 /** "Sent from my iPhone" and the like, that mail apps add at the end. */
 const SENT_FROM = /^(sent from (my )?|von meinem |gesendet von |get outlook for )/i;
+/** The first line of a postscript: "P.S.", "P. S.", "PS:", "PS." or "PS " (capitals, not the `ps` command). A P.P.S. follows one. */
+const postscript = (line: string) => /^(p\.\s?s\b|ps[.:])/i.test(line) || /^PS\s/.test(line);
 
 /**
  * The text without a sign-off that has no "-- " line: a sign-off line in the last lines, with at most four short
  * lines (name, role, company, phone) after it. Text before it must stay; a mail that is only "Thanks" keeps it.
+ * A P.S. is part of what the person says, also below the sign-off and the name: it stays, cut on its own.
  */
 export function cutSignoff(text: string): string {
   let lines = text.split('\n');
   while (lines.length > 1 && SENT_FROM.test(lines[lines.length - 1].trim())) lines = lines.slice(0, -1);
+  const ps = lines.findIndex((l) => postscript(l.trim()));
+  if (ps > 0) {
+    const [head, tail] = [lines.slice(0, ps).join('\n').trim(), lines.slice(ps).join('\n').trim()];
+    const [h, t] = [cutSignoff(head), cutSignoff(tail)];
+    // Nothing to cut on either side: the text as it came, line breaks included.
+    return h === head && t === tail ? lines.join('\n').trim() : [h, t].filter(Boolean).join('\n\n');
+  }
   for (let i = Math.max(1, lines.length - 5); i < lines.length; i++) {
     if (!SIGNOFF.test(lines[i].trim())) continue;
     const after = lines.slice(i + 1).filter((x) => x.trim());

@@ -145,7 +145,7 @@ Now write to the agent's mailbox, or answer its mails.
 
 ### What works
 
-- Your mail goes to the agent; quotes of earlier mails and signatures are cut off. The agent answers in the same thread (`In-Reply-To`, `References`), as plain text.
+- Your mail goes to the agent; quotes of earlier mails and signatures are cut off, a P.S. stays. The agent answers in the same thread (`In-Reply-To`, `References`), as plain text.
 - Questions come as a numbered list: answer with the number, or in your own words. Done reports list the next steps the same way.
 - Attachments reach the agent as files (voice messages are written down), and the agent can send pictures and files back as attachments.
 - Commands: a mail that only says `new` starts a fresh chat, `stop` stops the agent, `help` lists them.
