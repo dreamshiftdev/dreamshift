@@ -312,6 +312,11 @@ struct TaskChat: View {
                         case let .tools(list): ToolGroup(tools: list)
                         }
                     }
+                    // The agent's text while it writes (the push stream's `delta`): where its message will be. Only the
+                    // bubble observes it; it follows the text to the end while the person is at the newest part.
+                    StreamingBubble(live: model.live) {
+                        if layout.atNewest(card: !dockIds.isEmpty) { scrollToNewest(proxy) }
+                    }
                     if isWorking { workingLine }
                     if let t = task, t.pending == "limit", t.status == "input" { limitRow(login: t.limitLogin == true, noModel: t.limitNoModel == true) }
                     if let t = task, !t.busy, t.status == "input", t.pending == "error" || t.pending == "stopped" { resumeLine(error: t.pending == "error") }

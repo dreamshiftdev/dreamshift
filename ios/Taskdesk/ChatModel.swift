@@ -96,6 +96,9 @@ final class ChatModel: ObservableObject {
     /// The recording and dictation of the reply box (held by the screen, observed only by the composer's parts).
     let dictation: Dictation
     let voice: VoiceNote
+    /// The agent's text while it writes (the push stream's `delta`, AgentText.swift): observed by the StreamingBubble
+    /// only. It goes in the same update in which a load brings its message (`live.settle`).
+    let live: AgentText
 
     /// The ETag of the chat the model has (the poll mostly gets a 304 with it).
     private var etag: String?
@@ -142,7 +145,11 @@ final class ChatModel: ObservableObject {
         let box = LinkBox()
         links = box
         linkAction = OpenURLAction { url in box.handler?(url) ?? .systemAction }
+        live = AgentText.of(taskId)
         quote = QuoteDrafts.get(taskId)
+        #if DEBUG
+        if let t = UserDefaults.standard.string(forKey: "demoStreaming"), !t.isEmpty { AgentText.demo(taskId, t) }
+        #endif
         seen = snapshot()
         deriveKey = key()
         d = compute()
@@ -157,6 +164,11 @@ final class ChatModel: ObservableObject {
             if let id = n.object as? String, id != self.taskId { return }
             self.pushed()
         }.store(in: &subs)
+        // The text's end can come after the load that brought its message: it goes at once then.
+        live.onEnd = { [weak self] in
+            guard let self else { return }
+            self.live.settle(self.events)
+        }
     }
 
     /// The chat's link handling (OpenURLAction), the same object on every build.
@@ -237,6 +249,8 @@ final class ChatModel: ObservableObject {
     /// is replaced, so there is never more than one (#1322).
     func startPoll() {
         draftBox.live = true
+        // The push stream brings this chat's agent text as it writes it.
+        store.watchChat(taskId)
         pollTask?.cancel()
         pollTask = Task { [weak self] in
             while !Task.isCancelled {
@@ -280,6 +294,7 @@ final class ChatModel: ObservableObject {
         let gen = generation
         inFlight += 1
         loadedAt = Date()
+        let started = loadedAt
         defer {
             inFlight -= 1
             if inFlight == 0, pushedAgain {
@@ -297,6 +312,7 @@ final class ChatModel: ObservableObject {
                 // Unchanged (304): nothing to decode or build again. A reply or voice message sent meanwhile may already be in it.
                 settleOutbox()
                 VoiceOutbox.shared.settle(taskId: taskId, events: events)
+                live.settle(events, loadStarted: started)
                 if error != nil { error = nil }
                 if loadError != nil { loadError = nil }
                 return
@@ -313,6 +329,8 @@ final class ChatModel: ObservableObject {
                 if !loaded { loaded = true }
                 settleOutbox()
                 if changed { derive() }
+                // The text on its way gives its place to its message in this same update (no flash, no jump).
+                live.settle(list, loadStarted: started)
             }
             VoiceOutbox.shared.settle(taskId: taskId, events: list)
             ChatCache.set(taskId, list, updatedAt: store.task(taskId)?.updatedAt)
