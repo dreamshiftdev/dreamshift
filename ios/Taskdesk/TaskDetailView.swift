@@ -493,8 +493,9 @@ struct TaskDetailView: View {
         .safeAreaInset(edge: .bottom) {
             VStack(spacing: 6) {
                 if store.offline { OfflineNote().padding(.horizontal, 12).padding(.top, 6) }
-                // The agent's newest page, until it is opened here (#1413).
-                if let p = unseenPreview {
+                // The agent's newest page, until it is opened here (#1413). Not while the keyboard is up: with it, the
+                // step list and a card the row could push the reply box behind the keyboard; it comes back after.
+                if let p = unseenPreview, !focused {
                     PreviewPending(preview: p) { openPreview(p.url) }
                         .padding(.horizontal, 12).padding(.top, 6)
                         .transition(.move(edge: .bottom).combined(with: .opacity))
@@ -504,7 +505,10 @@ struct TaskDetailView: View {
                     dockArea
                     // The agent's steps (Claude Code's own list), from two on, while one is open.
                     // Only while the agent works, like the web (web/Chat.tsx): an idle task has no step in progress to show.
-                    if isWorking, let s = steps, Plan.shows(s) { StepStrip(plan: s).padding(.horizontal, 12) }
+                    // With the keyboard up only its one line (the open list could push the reply box behind the keyboard).
+                    if isWorking, let s = steps, Plan.shows(s) {
+                        StepStrip(plan: s, compact: focused, expand: { focused = false }).padding(.horizontal, 12)
+                    }
                     composer
                 }
                 .disabled(store.offline)
@@ -514,6 +518,7 @@ struct TaskDetailView: View {
             .frame(maxWidth: Readable.width).frame(maxWidth: .infinity)
             .onGeometryChange(for: CGFloat.self, of: { $0.size.height }) { insetHeight = $0 }
             .animation(.snappy, value: cardInSight)
+            .animation(.snappy, value: focused)
             // Solid from the top of the dock down past the home indicator: no chat text shows between the cards,
             // the reply box and the screen's edge while the chat scrolls behind them.
             .background {
