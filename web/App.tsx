@@ -5,7 +5,7 @@ import { StarPrompt, StarTick } from "./StarPrompt.tsx";
 import { noteSent } from "./star.ts";
 import { KeyHint } from "./KeyHint.tsx";
 import { OFF_KEY as KEY_HINTS_OFF } from "./keyhints.ts";
-import { cloneElement, Fragment, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
+import { cloneElement, Fragment, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { runNextNow, runJobNow, toggleAllJobs, toggleJob } from "./jobs.tsx";
 import {
   api,
@@ -49,7 +49,7 @@ import { ROW_WORD_TEXT, rowKind, rowMark, rowMarkLabel, rowWord } from "./rowsta
 import { BotFace } from "./BotFace.tsx";
 import { ago, duration, folderName } from "./md.tsx";
 import { splitIssueKey } from "./issuekey.ts";
-import { cronText, Panel, schedTitle } from "./Panel.tsx";
+import { cronText, JobsPanel, Panel, schedTitle } from "./Panel.tsx";
 import { Connectors } from "./Connectors.tsx";
 import { PlacesDialog } from "./Places.tsx";
 import { MacBrowserDialog, ServerBrowser } from "./Browser.tsx";
@@ -66,8 +66,10 @@ import { remindAtOf } from "./when.ts";
 import { archiveKey, botAway, needsYou, quietAway, viewOf, type View } from "./view.ts";
 import { LinkPicker, taskLinks } from "./LinkPicker.tsx";
 import { TerminalPane, type TermSpec } from "./Terminal.tsx";
-import { SidePane as FilesPane } from "./SidePane.tsx";
-import { openTab, toggleTab, type Pane } from "./sidepane.ts";
+import { ChangesView, FileView, FilesView, setDir } from "./SidePane.tsx";
+import { baseName } from "./sidepane.ts";
+import { RightPanel, useChangeCounts, type LauncherItem, type PanelTab } from "./RightPanel.tsx";
+import { CLOSED, activeTab, closeTab, keepOnly, filePath, fileTab, hidePanel, isNarrow, openTab, panelMode, readAll, restore, setOne, showPanel, toggleTab, visibleTabs, writeAll, type PanelTabs, type TabId, type Tool } from "./paneltabs.ts";
 import { providerCan, refreshModels, useModels } from "./Models.tsx";
 import { triggerDetail } from "./modeloptions.ts";
 import { OPEN_MODEL_EFFORT, OPEN_MODEL_PICKER, optionsOf } from "./ModelPicker.tsx";
@@ -295,6 +297,17 @@ function rowStatus(t: Task, v: View, run: number | null | undefined): string {
   return word ? tr(ROW_WORD_TEXT[word]) : "";
 }
 /** Whether a media query matches, following changes (window size, a mouse attached). */
+/** The right panel's tools: icon and name (RightPanel.tsx; the name goes through tr() where shown). */
+const TOOL_LOOK: Record<Tool, { label: string; icon: ReactNode }> = {
+  preview: { label: "Preview", icon: <I.artifact /> }, // i18n-ignore: translated where shown
+  browser: { label: "Browser", icon: <I.globe /> }, // i18n-ignore: translated where shown
+  changes: { label: "Changes", icon: <I.branch /> }, // i18n-ignore: translated where shown
+  files: { label: "Files", icon: <I.folder /> }, // i18n-ignore: translated where shown
+  terminal: { label: "Terminal", icon: <I.terminal /> }, // i18n-ignore: translated where shown
+  jobs: { label: "Background jobs", icon: <I.orchestrator /> }, // i18n-ignore: translated where shown
+  details: { label: "Details", icon: <I.panel /> }, // i18n-ignore: translated where shown
+};
+
 function useMedia(q: string) {
   const [on, setOn] = useState(() => matchMedia(q).matches);
   useEffect(() => {
@@ -964,16 +977,6 @@ export function App() {
   // To-dos beside the task (web/side.ts): ⇧J, kept on this device across tasks and reloads.
   const [side, setSide] = useState(() => readSide(store.get("side")));
   useEffect(() => store.set("side", side ? "todos" : ""), [side]);
-  // The details panel and the side share the right: ⌘\\ (and the header's button) while the side shows hides the side
-  // and shows the panel; else it toggles the panel.
-  const sideRef = useRef(side);
-  sideRef.current = side;
-  const togglePanel = useCallback(() => {
-    if (sideRef.current) {
-      setSide(false);
-      setPanel(true);
-    } else setPanel((p) => !p);
-  }, []);
   const [sideShare, setSideShare] = useState(() => clampShare(Number(store.get("sideWidth"))));
   useEffect(() => store.set("sideWidth", String(sideShare)), [sideShare]);
   // My open to-dos (the done cards' ones are issues too): the side's head and the phone's To-dos tab count them, as
@@ -986,8 +989,15 @@ export function App() {
   // and kept over a reload. Other tasks' panes stay mounted (hidden), so scroll and page state survive.
   // Closing one keeps its address (`closed`), so V, ⌘K "Artifact preview" or the header's Preview chip opens it again;
   // only the agent's next open_artifact replaces it.
-  // The side pane (SidePane.tsx) per task: Changes, Files and opened files. It shares the column right of the chat.
-  const [sidePanes, setSidePanes] = useState<Record<string, Pane>>({});
+  // The right panel's tabs per task (RightPanel.tsx, paneltabs.ts): which tools are open and which one shows. Kept over
+  // a reload. A task without its own entry shows what it had before the tabs (`panelDefault`): its open preview, and
+  // the details panel when the person keeps it on (`panel`, per device).
+  const [panelTabs, setPanelTabs] = useState<Record<string, PanelTabs>>(() => readAll(store.get("panelTabs")));
+  useEffect(() => store.set("panelTabs", writeAll(panelTabs)), [panelTabs]);
+  // The launcher ("+" at the end of the tab strip, the + key).
+  const [launcher, setLauncher] = useState(false);
+  // A task's shell (T): a Terminal tab of its own, kept while other tabs show. The sign-in terminals stay `term`.
+  const [shells, setShells] = useState<Record<string, TermSpec>>({});
   const [previews, setPreviews] = useState<Record<string, Link & { closed?: boolean }>>(() => {
     try {
       return JSON.parse(store.get("previews") ?? "{}") as Record<string, Link & { closed?: boolean }>;
@@ -1000,6 +1010,24 @@ export function App() {
   }, [previews]);
   // Tasks whose open preview did not load: closing it forgets it (a chip to a dead page helps nobody).
   const deadPreviews = useRef(new Set<string>());
+  const previewsRef = useRef(previews);
+  previewsRef.current = previews;
+  const panelRef = useRef(panel);
+  panelRef.current = panel;
+  /** A task's panel before it has an entry of its own: what it had open before the tabs (paneltabs.ts `restore`). */
+  const panelDefault = useCallback((taskId: string): PanelTabs => {
+    const p = previewsRef.current[taskId];
+    return restore({ preview: !!p && !p.closed, details: panelRef.current });
+  }, []);
+  const changePanel = useCallback((taskId: string, fn: (s: PanelTabs) => PanelTabs) => {
+    setPanelTabs((all) => {
+      const was = all[taskId] ?? panelDefault(taskId);
+      const next = fn(was);
+      return next === was && all[taskId] ? all : setOne(all, taskId, next);
+    });
+  }, [panelDefault]);
+  // The task open now (the right panel's tools act on it). Set further down, where the open task is known.
+  const openTaskRef = useRef<string | null>(null);
   const setPreviewFor = useCallback((taskId: string, link: Link | null) => {
     const dead = !link && deadPreviews.current.has(taskId);
     deadPreviews.current.delete(taskId);
@@ -1010,7 +1038,12 @@ export function App() {
       else if (n[taskId]) n[taskId] = { ...n[taskId], closed: true };
       return n;
     });
-  }, []);
+    // The preview is a tab: a new page opens or focuses it (also the agent's open_artifact), closing it closes the tab.
+    const here = taskId === openTaskRef.current;
+    changePanel(taskId, (s) => (link ? openTab(s, "preview") : here ? keepOnly(closeTab(s, "preview"), toolThereRef.current) : closeTab(s, "preview")));
+    // The To-dos beside the task share the column: the one opened last shows.
+    if (link && taskId === openTaskRef.current) setSide(false);
+  }, [changePanel]);
   const [query, setQuery] = useState("");
   const composerRef = useRef<HTMLTextAreaElement>(null);
   const searchRef = useRef<HTMLInputElement>(null);
@@ -1973,7 +2006,7 @@ export function App() {
   }, [panel]);
   // A Bot's work list (WorkList.tsx): open the panel, then its tab (after the panel has drawn).
   const openWork = (tab: WorkTab, add = false) => {
-    setPanel(true);
+    uiPanelRef.current(true);
     setTimeout(() => window.dispatchEvent(new CustomEvent<WorkEvent>(WORK_EVENT, { detail: { tab, add } })), 30);
   };
 
@@ -2329,12 +2362,11 @@ export function App() {
             }
           }
           else if (msg.action === "open_artifact" && msg.taskId && msg.url) {
-            // The preview shows: the docked server browser would hide it.
+            // The preview's tab opens or gets the focus (other tabs, the docked browser too, stay open behind it).
             // A preview for another task waits there: the open task stays open (web/stayput.ts).
             setPreviewFor(msg.taskId, { label: msg.label ?? "", url: msg.url });
             const show = agentTarget(String(msg.taskId), selectedRef.current);
             if (show) {
-              setBrowserOpen(null);
               setSelected(show);
             } else flashRef.current(tr("A preview waits in “{title}”", { title: tasksRef.current.find((t) => t.id === msg.taskId)?.title ?? tr("another task") }), { open: String(msg.taskId) });
           } else if (msg.action === "close_artifact" && msg.taskId) setPreviewFor(msg.taskId, null);
@@ -2350,7 +2382,7 @@ export function App() {
             setBrowserOpen({ url: typeof msg.url === "string" && msg.url ? msg.url : undefined });
           } else if (msg.action === "close_browser") setBrowserOpen(null);
           else if (msg.action === "set_view" && msg.view) switchTabRef.current(msg.view);
-          else if (msg.action === "panel") setPanel(msg.show !== false);
+          else if (msg.action === "panel") uiPanelRef.current(msg.show !== false);
         }
       };
     };
@@ -2620,7 +2652,6 @@ export function App() {
       })
       .catch((e: Error) => flash(tr("Could not start the setup session: {error}", { error: e.message })));
   };
-  const panelOn = panel || setupTaskOpen;
   useEffect(() => {
     if (navMoving.current) {
       navMoving.current = false;
@@ -2961,12 +2992,44 @@ export function App() {
     },
     [flash],
   );
+  // T: the task's shell in a Terminal tab of the right panel. Open already: its tab gets the focus. It starts at once
+  // ("Starting…") and connects when the service has started it; a failure closes the tab with a note.
+  const shellsRef = useRef(shells);
+  shellsRef.current = shells;
+  // A deleted (or archived) task's shell ends with it.
+  useEffect(() => {
+    if (!tasksAll.length) return; // not loaded (yet, or again)
+    const gone = Object.keys(shellsRef.current).filter((id) => !tasksAll.some((t) => t.id === id));
+    if (gone.length) setShells((all) => Object.fromEntries(Object.entries(all).filter(([id]) => !gone.includes(id))));
+  }, [tasksAll]);
+  const closeShell = useCallback((taskId: string) => {
+    setShells((all) => {
+      const next = { ...all };
+      delete next[taskId];
+      return next;
+    });
+    const here = taskId === openTaskRef.current;
+    changePanel(taskId, (s) => (here ? keepOnly(closeTab(s, "terminal"), toolThereRef.current) : closeTab(s, "terminal")));
+  }, [changePanel]);
   const openShell = useCallback(() => {
     if (!task || denied(task, "terminal")) return;
     // An incognito task has no folder on the server.
     if (task.incognito) return flash(tr("An incognito task has no terminal: it runs in its own box."));
-    void startTerm(tr("Terminal · {folder}", { folder: folderName(task.cwd) }), () => api.terminal(task.id));
-  }, [task, denied, startTerm]);
+    const id = task.id;
+    setSide(false);
+    changePanel(id, (s) => openTab(s, "terminal"));
+    if (shellsRef.current[id]) return;
+    const label = tr("Terminal · {folder}", { folder: folderName(task.cwd) });
+    const token = `starting-${Date.now()}-${Math.random()}`;
+    setShells((all) => ({ ...all, [id]: { id: "", label, token } }));
+    api.terminal(id).then(
+      ({ terminalId }) => setShells((all) => (all[id]?.token === token ? { ...all, [id]: { id: terminalId, label } } : all)),
+      (e: Error) => {
+        if (shellsRef.current[id]?.token === token) closeShell(id);
+        flash(e.message);
+      },
+    );
+  }, [task, denied, changePanel, closeShell, flash]);
   // Undo (Z): one history for the whole app (undo.ts). An archive / reminder change keeps the task's state from before
   // it; Z puts that back and opens the task where it then is.
   // `what` is one key with {title} (the task's quoted title goes in), e.g. "Archived {title}".
@@ -3329,10 +3392,9 @@ export function App() {
   const kept = task ? previews[task.id] : undefined;
   const preview = kept && !kept.closed ? kept : undefined;
   const closedPreview = kept?.closed ? kept : undefined;
-  // Docked mode (wide screen with a mouse): the pane stays right of the chat on every task and on New task, also
-  // where the task has no tab of its own (then it shows the active tab). Full screen (phone, Expand) handles the keys itself.
+  // Docked mode (wide screen with a mouse): the browser is a tab of the right panel on every task and on New task,
+  // also where the task has no tab of its own (then it shows the active tab). Full screen (phone, Expand) handles the keys itself.
   const browserDockMode = !!browserOpen && server && browserDock && dockable;
-  const browserDocked = browserDockMode;
   // A task that waits on the person in the server browser (an open question card with a sign-in page) opens it by
   // itself when the person comes to the task, or when such a card arrives while they look at it. Closing it keeps it
   // closed until they come back to the task or the next card.
@@ -3341,44 +3403,65 @@ export function App() {
   useEffect(() => {
     if (!askBrowser) return;
     setBrowserOpen((b) => b ?? { url: askBrowser.url });
+    if (task) changePanel(task.id, (s) => openTab(s, "browser"));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [task?.id, askBrowserKey]);
-  // An explicit open (⇧B, a card, ⌘K) is for the task open now.
+  // An explicit open (⇧B, a card, ⌘K) is for the task open now; there the browser's tab opens or gets the focus.
   useEffect(() => {
     if (browserOpen) setBrowserManual(task?.id ?? null);
     else setBrowserDock(true);
+    if (browserOpen && task && !creating) changePanel(task.id, (s) => openTab(s, "browser"));
+    if (browserOpen && server && browserDock && dockable) setSide(false);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [browserOpen]);
-  // The docked browser and an artifact preview share the column right of the chat; the browser wins while open.
-  const besideSettings = !!settings && settingsBeside && !!task && !creating && !phone && !browserDocked;
-  // Settings opened beside the chat takes the column from the docked browser (the one opened last shows).
-  useEffect(() => {
-    if (settings && settingsBeside && task && !creating && !phone && browserDocked) setBrowserOpen(null);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [!!settings, settingsBeside]);
-  const showPreview = !!(preview && task && !creating) && !browserDocked && !besideSettings;
-  const sidePane = task && !creating && !task.incognito ? sidePanes[task.id] ?? null : null;
-  // The To-dos beside the task (⇧J) and this pane share the column: the one opened last shows.
-  const showSidePane = !!sidePane && !showPreview && !browserDocked && !side && !besideSettings;
-  // Settings beside the chat shares the right column with the preview, the side pane, the docked browser and the
-  // details panel: the one opened last shows, so opening one of those (a key, a button, the agent) closes Settings.
-  // New task closes it too (it would take the whole window over New task).
+  }, [browserOpen, browserDock]);
+  // Settings beside the chat takes the right column while it is open (the panel's tabs wait behind it).
+  const besideSettings = !!settings && settingsBeside && !!task && !creating && !phone;
+  // The right panel (RightPanel.tsx): the open task's tabs, only the tools that are there now. Details needs the
+  // room of a wide window (it was hidden below 980 px before); the setup session has its checklist instead.
+  const wideDetails = useMedia("(min-width: 981px)");
+  const toolThere = (id: TabId): boolean => {
+    if (!task) return id === "browser" && browserDockMode;
+    if (id === "preview") return !!preview;
+    if (id === "browser") return browserDockMode;
+    if (id === "terminal") return !!shells[task.id];
+    if (id === "details") return wideDetails && !setupTaskOpen && !phone;
+    if (id === "jobs") return true;
+    return !task.incognito; // changes, files and opened files
+  };
+  const toolThereRef = useRef(toolThere);
+  toolThereRef.current = toolThere;
+  const panelState = task && !creating ? panelTabs[task.id] ?? panelDefault(task.id) : CLOSED;
+  const panelVisible = visibleTabs(panelState, toolThere, browserDockMode ? ["browser"] : []);
+  // The To-dos beside the task (⇧J) share the column: the one opened last shows (opening a tab hides the To-dos).
+  const todosShown = !!side && !phone && !creating && !setupTaskOpen && !taskThread;
+  const panelOpen = (!!task || creating) && !taskThread && !besideSettings && !todosShown ? panelMode(panelState, panelVisible) : null;
+  const panelActive = panelOpen === "tabs" ? activeTab(panelState, panelVisible) : null;
+  const showPreview = panelActive === "preview";
+  const browserDocked = browserDockMode && panelActive === "browser";
+  const detailsShown = panelActive === "details";
+  // Details and background jobs need little room: the details panel's own width (and divider), where there is room.
+  const panelNarrow = isNarrow(panelActive) && wideDetails;
+  const panelActiveRef = useRef(panelActive);
+  panelActiveRef.current = panelActive;
+  // Changes in the launcher with its +N −M: read while the launcher shows.
+  const changeCounts = useChangeCounts(task && !creating && devOn && !task.incognito ? task.id : null, launcher || panelOpen === "empty");
+  openTaskRef.current = task && !creating ? task.id : null;
+  // Settings beside the chat shares the right column with the panel: the one opened last shows, so opening a tab (a
+  // key, a button, the agent) closes Settings. New task closes it too (it would take the whole window over New task).
   const besideOn = useRef(false);
   besideOn.current = settingsBeside && route.page === "settings";
-  // What the column held at the last render: only a change to "open" counts (not the first render, and for the
-  // task's own panes not a switch to another task that has one open).
-  const rightWas = useRef({ task: task?.id, creating, browserDocked, preview, sidePane, panel });
+  // What the column held at the last render: only a change counts (not the first render, and not a switch to another
+  // task that has its panel open).
+  const ownPanel = task ? panelTabs[task.id] : undefined;
+  const rightWas = useRef({ task: task?.id, creating, browserOpen, ownPanel, panel });
   useEffect(() => {
     const was = rightWas.current;
-    rightWas.current = { task: task?.id, creating, browserDocked, preview, sidePane, panel };
+    rightWas.current = { task: task?.id, creating, browserOpen, ownPanel, panel };
     if (!besideOn.current) return;
     const sameTask = was.task === task?.id;
-    const opened =
-      (creating && !was.creating) ||
-      (browserDocked && !was.browserDocked) ||
-      (sameTask && ((preview && preview !== was.preview) || (sidePane && sidePane !== was.sidePane) || (panel && !was.panel)));
+    const opened = (creating && !was.creating) || (!!browserOpen && browserOpen !== was.browserOpen) || (sameTask && ((!!ownPanel?.open && ownPanel !== was.ownPanel) || (panel && !was.panel)));
     if (opened) setSettings(null);
-  }, [task?.id, creating, browserDocked, preview, sidePane, panel, setSettings]);
+  }, [task?.id, creating, browserOpen, ownPanel, panel, setSettings]);
   // ⇧⌘,: Settings beside the chat, or back to full screen; closed, it opens beside the chat.
   const toggleSettingsBeside = useCallback(() => {
     if (routeRef.current.page !== "settings") {
@@ -3386,33 +3469,98 @@ export function App() {
       setSettings("behavior");
     } else setSettingsBeside(!settingsBeside);
   }, [settingsBeside, setSettingsBeside, setSettings]);
-  const setSidePane = useCallback((id: string, p: Pane | null) => setSidePanes((all) => {
-    const next = { ...all };
-    if (p) next[id] = p;
-    else delete next[id];
-    return next;
-  }), []);
-  // D / F: open the side pane on Changes or Files (the preview and the docked browser make room), or close it.
+  /** Open a tool's tab on the open task, or give it the focus (the launcher, ⌘K, a button). */
+  const openTool = useCallback((id: TabId) => {
+    const t = openTaskRef.current;
+    if (!t) return;
+    setSide(false);
+    changePanel(t, (s) => openTab(s, id));
+  }, [changePanel]);
+  /** A tool's key: closes its tab when it shows, else opens it or gives it the focus. */
+  const toggleTool = useCallback((id: TabId) => {
+    const t = openTaskRef.current;
+    if (!t) return;
+    const shown = panelActiveRef.current;
+    if (shown !== id) setSide(false);
+    changePanel(t, (s) => toggleTab(s, id, shown));
+  }, [changePanel]);
+  // D / F: the Changes or Files tab (opens it, or closes it when it shows).
   const toggleSidePane = useCallback((kind: "changes" | "files") => {
     if (!task || task.incognito) return;
     if (denied(task, "terminal")) return;
-    if (showPreview) setPreviewFor(task.id, null);
-    if (browserDocked) setBrowserOpen(null);
-    setSide(false);
-    setSidePane(task.id, showSidePane ? toggleTab(sidePane, { kind }) : openTab(sidePane, { kind }));
-  }, [task, denied, showPreview, browserDocked, showSidePane, sidePane, setPreviewFor, setSidePane]);
+    toggleTool(kind);
+  }, [task, denied, toggleTool]);
+  // ⌘\\ (and the header's button): the Details tab. While the To-dos show beside the task it hides them and shows
+  // Details. The choice is also the default for tasks without a panel of their own (`panel`, kept per device).
+  const togglePanel = useCallback(() => {
+    if (!openTaskRef.current) return setPanel((p) => !p);
+    const on = panelActiveRef.current !== "details";
+    toggleTool("details");
+    setPanel(on);
+  }, [toggleTool]);
+  // The agent's `ui` panel action: the open task's Details tab on or off.
+  const uiPanelRef = useRef((show: boolean) => void show);
+  uiPanelRef.current = (show: boolean) => {
+    setPanel(show);
+    const t = openTaskRef.current;
+    if (!t) return;
+    if (show) setSide(false);
+    changePanel(t, (s) => (show ? openTab(s, "details") : closeTab(s, "details")));
+  };
   const showPreviewRef = useRef(showPreview);
   showPreviewRef.current = showPreview;
+  // V: the Preview tab. Shows the page again when it is open behind another tab; a closed page opens again.
   const togglePreview = useCallback(() => {
-    if (browserDocked) setBrowserOpen(null);
-    if (showPreview && task) return setPreviewFor(task.id, null);
-    if (browserDocked && preview) return;
     if (!task) return;
+    if (showPreview) return setPreviewFor(task.id, null);
+    if (preview) return openTool("preview");
     if (closedPreview) return setPreviewFor(task.id, closedPreview);
     const a = taskLinks(events[task.id] ?? []).find((l) => isArtifact(l.url));
     if (a) viewArtifact(a);
     else flash(tr("This task has no artifact."));
-  }, [showPreview, browserDocked, preview, closedPreview, task, events, flash, setPreviewFor]);
+  }, [showPreview, preview, closedPreview, task, events, flash, setPreviewFor, openTool]);
+  /** A tab's ×, or − for the tab on screen. The preview keeps its page for V, the terminal's session ends, and the
+   *  browser closes on every task (it is one browser), as ⇧B does. */
+  const closeToolTab = useCallback((id: TabId) => {
+    const t = openTaskRef.current;
+    if (id === "browser") {
+      setBrowserOpen(null);
+      if (t) changePanel(t, (s) => keepOnly(closeTab(s, "browser"), (x: TabId) => x !== "browser" && toolThereRef.current(x)));
+      return;
+    }
+    if (!t) return;
+    if (id === "preview") setPreviewFor(t, null);
+    else if (id === "terminal") closeShell(t);
+    else {
+      if (id === "details") setPanel(false);
+      changePanel(t, (s) => keepOnly(closeTab(s, id), toolThereRef.current));
+    }
+  }, [changePanel, setPreviewFor, closeShell]);
+  const closeActiveTab = useCallback(() => {
+    if (panelActiveRef.current) closeToolTab(panelActiveRef.current);
+  }, [closeToolTab]);
+  const panelOpenRef = useRef(panelOpen);
+  panelOpenRef.current = panelOpen;
+  /** The panel's × at the right: the column goes, its tabs come back with the next open (+, a tool's key). */
+  const hideTaskPanel = useCallback(() => {
+    const t = openTaskRef.current;
+    if (t) changePanel(t, hidePanel);
+    setLauncher(false);
+  }, [changePanel]);
+  /** + (and ⌘K): the launcher. A closed panel opens first, with its tabs or, without any, the launcher in its middle. */
+  const openLauncher = useCallback(() => {
+    const t = openTaskRef.current;
+    if (!t) return;
+    if (panelOpenRef.current === "tabs") return setLauncher((v) => !v);
+    setSide(false);
+    changePanel(t, (s) => showPanel(keepOnly(s, toolThereRef.current)));
+    // After the panel has drawn: focus the first tool of the launcher in its middle, else open the "+" menu.
+    setTimeout(() => {
+      const first = document.querySelector<HTMLButtonElement>(".rp-empty .rp-launch");
+      if (first) first.focus();
+      else setLauncher(true);
+    }, 30);
+  }, [changePanel]);
 
   const commands = useMemo(() => {
     // The open task's window: its own (⇧K), else the person's Compact at.
@@ -3964,10 +4112,43 @@ export function App() {
           ]),
       {
         id: "panel",
-        label: panel ? tr("Hide details") : tr("Show details"),
+        label: detailsShown ? tr("Hide details") : tr("Show details"),
         group: "View",
         keys: "⌘ \\",
         run: togglePanel,
+      },
+      {
+        id: "panel-launcher",
+        label: tr("Open a tool in the side panel…"),
+        group: "View",
+        keys: "+",
+        hint: tr("Preview, browser, changes, files, terminal, background jobs, details"),
+        when: !!task && !creating,
+        run: openLauncher,
+      },
+      {
+        id: "jobs",
+        label: tr("Background jobs"),
+        group: "This task",
+        hint: tr("The subagents this task runs"),
+        when: !!task && !creating,
+        run: () => openTool("jobs"),
+      },
+      {
+        id: "panel-close-tab",
+        label: tr("Close the side panel's tab"),
+        group: "View",
+        keys: "−",
+        when: !!panelActive,
+        run: closeActiveTab,
+      },
+      {
+        id: "panel-hide",
+        label: tr("Close the side panel"),
+        group: "View",
+        hint: tr("Its tabs come back with the next tool you open"),
+        when: !!panelOpen && !!task && !creating,
+        run: hideTaskPanel,
       },
       ...TABS.filter((t) => t.id !== "working" || workingTab).map((t) => ({
         id: `tab-${t.id}`,
@@ -4734,6 +4915,13 @@ export function App() {
     return c.filter((x) => x.when !== false).map((x) => ({ ...x, group: tr(x.group) }));
   }, [
     servers,
+    detailsShown,
+    openLauncher,
+    openTool,
+    panelActive,
+    panelOpen,
+    closeActiveTab,
+    hideTaskPanel,
     besideSettings,
     toggleSettingsBeside,
     devOn,
@@ -4940,6 +5128,7 @@ export function App() {
       if (e.key === "`" && e.ctrlKey && devOn) {
         e.preventDefault();
         if (term) setTerm(null);
+        else if (panelActiveRef.current === "terminal" && openTaskRef.current) closeShell(openTaskRef.current);
         else void openShell();
         return;
       }
@@ -5154,7 +5343,8 @@ export function App() {
       else if (sk === "C" && task) act(() => void compactTask(task));
       else if (sk === "F" && task?.workflow?.jobs.length && isMine(task)) act(() => runNextNow(task));
       else if (sk === "Z" && task?.workflow?.jobs.length && isMine(task)) act(() => toggleAllJobs(task));
-      // ⇧B closes the browser when open, else opens it.
+      // ⇧B closes the browser when it shows, gives its tab the focus when it is open behind another tab, else opens it.
+      else if (sk === "B" && browserOpen && browserDockMode && !browserDocked && task && !creating) act(() => openTool("browser"));
       else if (sk === "B" && browserOpen) act(() => setBrowserOpen(null));
       else if (sk === "B" && has("browser", caps)) act(() => setBrowserOpen({ url: task && isMine(task) ? openBrowserAsk(task, events) : undefined }));
       // Any other ⇧+letter has no action: it must not fall through to the plain letter (⇧E archiving, ⇧X stopping).
@@ -5190,6 +5380,9 @@ export function App() {
       else if (k === "d" && devOn && task && !creating && !pageView) act(() => toggleSidePane("changes"));
       else if (k === "f" && task && !creating && !pageView) act(() => toggleSidePane("files"));
       else if (k === "p" && task && !creating) act(() => (showPreviewRef.current ? window.dispatchEvent(new Event(ELEMENT_PICK)) : flash(tr("Open a page in the preview first (V), then pick an element in it."))));
+      // The right panel: + the launcher (every tool and its key), − closes the tab on screen.
+      else if (e.key === "+" && task && !creating) act(openLauncher);
+      else if (e.key === "-" && panelActiveRef.current) act(closeActiveTab);
       else if (e.key === "?") act(() => setHelp(true));
       else if (/^[1-9]$/.test(e.key) && task) act(() => window.dispatchEvent(new CustomEvent(DOCK_KEY, { detail: Number(e.key) }))); // the open card (Dock.tsx)
     };
@@ -5198,6 +5391,9 @@ export function App() {
   }, [
     servers,
     serverPick,
+    openLauncher,
+    closeActiveTab,
+    closeShell,
     devOn,
     toggleSide,
     navGo,
@@ -5927,7 +6123,7 @@ export function App() {
       onRetryLoad={() => loadEvents(task.id, true, true)}
       stream={streams.current[task.id] ?? ""}
       info={info[task.id] ?? null}
-      panelOpen={panel}
+      panelOpen={detailsShown}
       composerRef={composerRef}
       composing={composing || phone}
       onOpenComposer={openComposer}
@@ -5961,7 +6157,7 @@ export function App() {
       }
       onShell={openShell}
       onTogglePanel={togglePanel}
-      closedPreview={closedPreview && !browserDocked ? closedPreview : undefined}
+      closedPreview={closedPreview}
       onReopenPreview={togglePreview}
       onServerBrowser={server ? () => setBrowserOpen({ url: task && isMine(task) ? openBrowserAsk(task, events) : undefined }) : undefined}
       next={
@@ -5990,8 +6186,8 @@ export function App() {
               </span>
             </div>
             <div className="sched-strip-acts">
-              {!panel && (
-                <Button size="sm" variant="outline" onClick={() => setPanel(true)}>
+              {!detailsShown && (
+                <Button size="sm" variant="outline" onClick={() => openTool("details")}>
                   {tr("Details")}
                 </Button>
               )}
@@ -6083,8 +6279,37 @@ export function App() {
   ) : designPage ? (
     <DesignGallery onBack={() => closePage("design")} />
   ) : null;
-  const sideHere = !!side && !phone && !creating && !pageView && !showPreview && !browserDocked && !setupTaskOpen && !taskThread;
+  const sideHere = todosShown && !pageView;
   const sideSplit = sideHere;
+  // The right panel: not beside a page (Later, Scheduled, a Bot's settings, …), which takes the chat's place.
+  // On a phone only with the chat on screen (not over the task list).
+  const panelHere = pageView || (phone && !phoneChat && !creating) ? null : panelOpen;
+  // The setup session's checklist takes the right column while the panel shows nothing.
+  const railHere = !panelHere && !besideSettings && setupTaskOpen && !creating && !pageView;
+  const columns = panelHere ? (panelNarrow ? "with-panel" : `with-preview${browserDocked ? " with-browser" : ""}`) : besideSettings ? "with-preview" : railHere ? "with-panel" : "";
+  const tabOf = (id: TabId): PanelTab => {
+    const path = filePath(id);
+    if (path !== null) return { id, label: baseName(path), icon: <I.code />, title: path };
+    const tool = TOOL_LOOK[id as Tool];
+    return { id, label: tr(tool.label), icon: tool.icon, title: id === "preview" && preview?.label ? preview.label : undefined };
+  };
+  const running = (task?.subagents ?? []).filter((a) => a.status === "running").length;
+  const counts = changeCounts && changeCounts.files ? (
+    <>
+      <span className="diff-add">+{changeCounts.adds}</span> <span className="diff-del">−{changeCounts.dels}</span>
+    </>
+  ) : null;
+  const launcherItems: LauncherItem[] = !task || creating
+    ? []
+    : ([
+        { id: "preview", keys: "V", run: () => (preview ? openTool("preview") : togglePreview()) },
+        ...(server && has("browser", caps) ? [{ id: "browser" as const, keys: "⇧B", run: () => (browserDockMode ? openTool("browser") : setBrowserOpen({ url: isMine(task) ? openBrowserAsk(task, events) : undefined })) }] : []),
+        ...(devOn && !task.incognito ? [{ id: "changes" as const, keys: "D", extra: counts, run: () => !denied(task, "terminal") && openTool("changes") }] : []),
+        ...(!task.incognito ? [{ id: "files" as const, keys: "F", run: () => !denied(task, "terminal") && openTool("files") }] : []),
+        ...(devOn && !task.incognito ? [{ id: "terminal" as const, keys: "T", run: () => void openShell() }] : []),
+        { id: "jobs", extra: running ? <Badge size="sm" tone="ok">{running}</Badge> : null, run: () => openTool("jobs") },
+        ...(wideDetails && !setupTaskOpen ? [{ id: "details" as const, keys: "⌘\\", run: () => openTool("details") }] : []),
+      ] as Omit<LauncherItem, "label" | "icon">[]).map((it) => ({ ...it, label: tr(TOOL_LOOK[it.id].label), icon: TOOL_LOOK[it.id].icon }));
   const searchCtx = { server, mp, electron: inElectron };
   // ⌘K finds settings rows too (web/settingssearch.ts): typed only, below the commands.
   const settingRows = settingsRows(settingsSections, searchCtx, catalogEntries(mp));
@@ -6176,7 +6401,7 @@ export function App() {
   return (
     <TaskActions.Provider value={taskActions}>
     <div
-      className={`${sideOff && !phone ? "side-off " : ""}${phone ? `phone ${phoneChat || creating || pageView ? "phone-chat" : `phone-list phone-${phoneTab}`} ` : ""}app ${browserDocked ? `with-preview with-browser${panelOn && task && !creating && !pageView && !taskThread ? " with-panel" : ""}` : showPreview || besideSettings || (showSidePane && !pageView) ? "with-preview" : panelOn && task && !creating && !pageView && !sideSplit && !taskThread ? "with-panel" : ""}${sideSplit ? " with-split" : ""}`}
+      className={`${sideOff && !phone ? "side-off " : ""}${phone ? `phone ${phoneChat || creating || pageView ? "phone-chat" : `phone-list phone-${phoneTab}`} ` : ""}app ${columns}${sideSplit ? " with-split" : ""}`}
       style={sideSplit ? ({ "--chat-col": `${1 - sideShare}fr`, "--side-col": `${sideShare}fr` } as CSSProperties) : undefined}
     >
       <aside className="side">
@@ -6780,53 +7005,85 @@ export function App() {
         )}
       </main>
 
-      {Object.entries(previews).filter(([, link]) => !link.closed).map(([id, link]) => (
-        <ArtifactPane
-          key={id}
-          taskId={id}
-          hidden={!(showPreview && task?.id === id)}
-          preview={link}
-          onClose={() => setPreviewFor(id, null)}
-          onFail={(failed) => {
-            if (failed) deadPreviews.current.add(id);
-            else deadPreviews.current.delete(id);
-          }}
-        />
-      ))}
       {besideSettings && settingsScreen}
-      {/* Server mode: mounted from the start (connected, hidden: parked), so ⇧B shows it at once; closing parks it. */}
-      {server && (
-        <ServerBrowser
-          parked={!browserOpen}
-          url={browserOpen?.url}
-          openSeq={browserOpen?.seq}
-          docked={browserDockMode}
-          onDock={dockable ? setBrowserDock : undefined}
-          onClose={() => setBrowserOpen(null)}
-          taskId={creating ? null : task?.id ?? null}
-          manual={!!browserOpen && !!task && !creating && browserManual === task.id}
-          taskTitle={(id) => tasks.find((t) => t.id === id)?.title}
-        />
-      )}
-      {/* The details panel also next to the docked browser (chat · panel · browser). */}
-      {showSidePane && !pageView && task && sidePane && (
-        <FilesPane
-          taskId={task.id}
-          folder={folderName(task.cwd)}
-          pane={sidePane}
-          setPane={(p) => setSidePane(task.id, p)}
-          onPreview={() => {
-            setSidePane(task.id, null);
-            togglePreview();
-          }}
-          onBrowser={server && has("browser", caps) ? () => {
-            setSidePane(task.id, null);
-            setBrowserOpen({ url: isMine(task) ? openBrowserAsk(task, events) : undefined });
-          } : undefined}
-          onTerminal={devOn ? () => void openShell() : undefined}
-        />
-      )}
-      {!showPreview && !besideSettings && !(showSidePane && !pageView) && setupTaskOpen && !creating && !pageView && <SetupRail
+      {/* The right panel: one tab per open tool (RightPanel.tsx). Always mounted: while it shows nothing it takes no
+          column (CSS display: contents), so the previews, the browser (parked, or full screen) and the shells live on. */}
+      <RightPanel
+        off={!panelHere}
+        tabs={panelHere === "tabs" ? panelVisible.map(tabOf) : []}
+        active={panelHere ? panelActive : null}
+        narrow={panelNarrow}
+        items={launcherItems}
+        launcher={launcher && panelHere === "tabs"}
+        setLauncher={setLauncher}
+        onPick={openTool}
+        onClose={closeToolTab}
+        onHide={task && !creating ? hideTaskPanel : undefined}
+      >
+        {Object.entries(previews).filter(([, link]) => !link.closed).map(([id, link]) => (
+          <ArtifactPane
+            key={id}
+            taskId={id}
+            hidden={!(panelHere && showPreview && task?.id === id)}
+            preview={link}
+            onClose={() => setPreviewFor(id, null)}
+            onFail={(failed) => {
+              if (failed) deadPreviews.current.add(id);
+              else deadPreviews.current.delete(id);
+            }}
+          />
+        ))}
+        {/* Server mode: mounted from the start (connected, hidden: parked), so ⇧B shows it at once; closing parks it,
+            and so does another tab on screen. */}
+        {server && (
+          <ServerBrowser
+            parked={!browserOpen || (browserDockMode && !(panelHere && browserDocked))}
+            url={browserOpen?.url}
+            openSeq={browserOpen?.seq}
+            docked={browserDockMode}
+            onDock={dockable ? setBrowserDock : undefined}
+            onClose={() => setBrowserOpen(null)}
+            taskId={creating ? null : task?.id ?? null}
+            manual={!!browserOpen && !!task && !creating && browserManual === task.id}
+            taskTitle={(id) => tasks.find((t) => t.id === id)?.title}
+          />
+        )}
+        {Object.entries(shells).map(([id, spec]) => (
+          <TerminalPane key={id} spec={spec} docked hidden={!(panelHere && panelActive === "terminal" && task?.id === id)} onClose={() => closeShell(id)} />
+        ))}
+        {panelHere && task && !creating && panelVisible.filter((id) => !["preview", "browser", "terminal"].includes(id)).map((id) => {
+          const path = filePath(id);
+          return (
+            <div key={id} className="rp-pane" hidden={id !== panelActive} role="tabpanel">
+              {id === "changes" && <ChangesView taskId={task.id} onOpen={(f) => openTool(fileTab(f))} />}
+              {id === "files" && <FilesView taskId={task.id} folder={folderName(task.cwd)} onOpen={(f) => openTool(fileTab(f))} />}
+              {path !== null && (
+                <FileView
+                  taskId={task.id}
+                  folder={folderName(task.cwd)}
+                  path={path}
+                  onFolder={(dir) => {
+                    setDir(task.id, dir);
+                    openTool("files");
+                  }}
+                />
+              )}
+              {id === "jobs" && <JobsPanel task={task} />}
+              {id === "details" && (
+                <Panel
+                  task={task}
+                  events={events[task.id]}
+                  fullContext={fullContext}
+                  info={info[task.id] ?? null}
+                  onConnectors={() => setConnectors(true)}
+                  onPreview={(l) => setPreviewFor(task.id, l)}
+                />
+              )}
+            </div>
+          );
+        })}
+      </RightPanel>
+      {railHere && <SetupRail
           flash={flash}
           onTerminal={(what, star) => {
             if (what === "github") void startTerm(tr("GitHub: sign in"), () => api.githubLogin(star), true);
@@ -6845,19 +7102,6 @@ export function App() {
             return true;
           }}
         />}
-      {!showPreview && !besideSettings && !(showSidePane && !pageView) && panel && task && !setupTaskOpen && !creating && !pageView && !sideSplit && !taskThread && (
-        <Panel
-          task={task}
-          events={events[task.id]}
-          fullContext={fullContext}
-          info={info[task.id] ?? null}
-          onConnectors={() => setConnectors(true)}
-          onPreview={(l) => {
-            setBrowserOpen(null);
-            setPreviewFor(task.id, l);
-          }}
-        />
-      )}
 
       {sideSplit && (
         <SidePane count={sideCount} onPage={showTodos} onClose={() => setSide(false)} onShare={setSideShare}>

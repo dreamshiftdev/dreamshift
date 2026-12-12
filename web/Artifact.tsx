@@ -709,9 +709,12 @@ export function ArtifactPane({ preview: given, onClose, hidden, onFail, taskId }
         >
           {full ? <I.shrink /> : <I.expand />}
         </IconButton>
-        <IconButton onClick={onClose} tip={tr("Close preview · V")} label={tr("Close preview")}>
-          <I.close />
-        </IconButton>
+        {/* Beside the chat the panel's tab has the ×; full screen has no tab strip, so it keeps its own. */}
+        {full && (
+          <IconButton onClick={onClose} tip={tr("Close preview · V")} label={tr("Close preview")}>
+            <I.close />
+          </IconButton>
+        )}
       </div>
       {picking && (
         <div className="preview-note pick-note">
