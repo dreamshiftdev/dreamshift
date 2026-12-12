@@ -90,6 +90,7 @@ if (args.includes('--fingerprint')) {
     // The Windows download's starter around Squirrel's setup.
     'scripts/windows-setup.mjs',
     'scripts/windows-setup/TaskdeskSetup.cs',
+    'assets/windows-install.gif',
     // The Taskdesk network's helper (Go), built into the app.
     ...meshSources(),
     // The service the macOS and Linux apps carry.
@@ -401,6 +402,8 @@ if (args.includes('--installer')) {
     description: 'Taskdesk: background Claude Code agents',
     setupExe: 'TaskdeskSetup.exe',
     setupIcon: path.join(root, 'assets', 'Taskdesk.ico'),
+    // The window while Squirrel installs: our pulsing dot instead of Squirrel's own animation (scripts/windows-setup/install-gif.py).
+    loadingGif: path.join(root, 'assets', 'windows-install.gif'),
     // Apps & features shows this icon; Squirrel fetches it at install time (an https address, no file).
     iconUrl: 'https://raw.githubusercontent.com/taskdeskdev/taskdesk/master/assets/Taskdesk.ico',
     noMsi: true,
