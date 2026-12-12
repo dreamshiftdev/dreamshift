@@ -34,6 +34,21 @@ test('offline page is a data URL with a Retry button that goes to the retry addr
   assert.match(page, /window\.tdState/);
 });
 
+// Electron keeps the start page's drag region after the window loads the app until the app's page reports its own
+// (reproduced on Electron 45: after a page that is one drag region, a page without one gets no clicks at all). So the
+// start page drags by its top strip only: whatever stays of it can never cover the app's buttons (#1438).
+test('the start page moves the window by its top strip only, never by the whole page', () => {
+  for (const kind of ['connecting', 'starting', 'offline', 'noservice']) {
+    const page = decodeURIComponent(c.offlinePage(c.pageState({ url: 'http://127.0.0.1:5270', reason: { kind }, mac: true })).split(',')[1]);
+    const css = /<style>([\s\S]*?)<\/style>/.exec(page)[1].replace(/\/\*[\s\S]*?\*\//g, '');
+    const drags = [...css.matchAll(/([^{}]+)\{([^}]*-webkit-app-region:\s*drag[^}]*)\}/g)].map((m) => [m[1].trim(), m[2]]);
+    assert.deepEqual(drags.map((d) => d[0]), ['.drag'], `${kind}: one drag rule, on the strip`);
+    assert.match(drags[0][1], /position:\s*fixed/);
+    assert.match(drags[0][1], /height:\s*44px/);
+    assert.ok(page.includes('<div class="drag"></div>'));
+  }
+});
+
 test('offline page state cannot break out of the script', () => {
   const page = decodeURIComponent(c.offlinePage({ kind: 'x', title: '</script><b>', body: '', host: '', local: false, nextAt: null, attempt: 0 }).split(',')[1]);
   assert.ok(!page.includes('</script><b>'));
@@ -45,7 +60,7 @@ test('outside the Mac: no local service to wait for, the page asks for the serve
   assert.equal(s.ask, true);
   assert.match(s.title, /server/);
   // The join link the server's setup gave is the way in (docs/deploy.md); no tailnet address as the example.
-  assert.match(s.body, /join link/);
+  assert.match(s.body, /join code/);
   assert.doesNotMatch(s.body, /ts\.net|Tailscale|https:\/\//);
   const page = decodeURIComponent(c.offlinePage(s).split(',')[1]);
   assert.ok(page.includes(JSON.stringify(c.SERVER_URL)));

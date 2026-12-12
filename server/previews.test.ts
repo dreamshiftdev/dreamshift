@@ -15,7 +15,7 @@ process.env.TASKDESK_CLAUDE = path.join(dir, 'no-claude');
 
 const store = await import('./store.ts');
 const { taskdeskTools } = await import('./tools.ts');
-const { previewName, previewAgo } = await import('../web/previews.ts');
+const { previewName, previewAgo, previewFailure, restartAsk, previewAddress } = await import('../web/previews.ts');
 
 test('addPreview: newest first, one per address, keeps the old label, at most 8', () => {
   let l = store.addPreview(undefined, 'https://a.example.com/', 'A', 1);
@@ -69,4 +69,25 @@ test('previewName and previewAgo', () => {
   assert.equal(previewAgo(now - 5 * 60_000, now), '5 min');
   assert.equal(previewAgo(now - 2 * 3_600_000, now), '2 h');
   assert.equal(previewAgo(now - 3 * 86_400_000, now), '3 d');
+});
+
+test('previewFailure: a page whose server is gone says so; restartAsk names the page', () => {
+  assert.equal(previewFailure('https://host.tailXXXX.ts.net:5774/#/x', 'ERR_CONNECTION_REFUSED'), 'stopped');
+  assert.equal(previewFailure('https://host.tailXXXX.ts.net:5774/#/x', 'HTTP_502'), 'stopped');
+  assert.equal(previewFailure('https://host.tailXXXX.ts.net:5774/#/x', 'HTTP_503'), 'stopped');
+  assert.equal(previewFailure('https://host.tailXXXX.ts.net:5774/#/x', 'HTTP_504'), 'stopped');
+  assert.equal(previewFailure('http://localhost:5173/', 'ERR_CONNECTION_REFUSED'), 'local');
+  assert.equal(previewFailure('https://host.tailXXXX.ts.net:5774/', 'ERR_NAME_NOT_RESOLVED'), 'other');
+  const ask = restartAsk({ url: 'https://host.tailXXXX.ts.net:5774/', label: 'AI models demo' });
+  assert.match(ask, /"AI models demo" \(https:\/\/host\.tailXXXX\.ts\.net:5774\/\)/);
+  assert.match(ask, /start its server again/);
+});
+
+test('previewAddress: host and port for web pages, empty for task files', () => {
+  assert.equal(previewAddress('https://host.tailXXXX.ts.net:5774/#/models'), 'host.tailxxxx.ts.net:5774');
+  assert.equal(previewAddress('http://localhost:5173/app'), 'localhost:5173');
+  assert.equal(previewAddress('https://example.com/docs'), 'example.com');
+  assert.equal(previewAddress('https://host.tailXXXX.ts.net/preview/abc/index.html'), '');
+  assert.equal(previewAddress('/preview/abc/index.html'), '');
+  assert.equal(previewAddress('not a url'), '');
 });
