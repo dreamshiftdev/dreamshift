@@ -1451,6 +1451,35 @@ export async function adoptMovedAccount(personId: string, a: { email: string; pl
   return 'added';
 }
 
+/**
+ * "Use Claude from <computer>" (claudefromcomputer.ts): the long-lived setup-token token the person's computer made for
+ * this server becomes their own account here, as a moved one does (`adoptMovedAccount`). Their own account that is here
+ * already gets the new token (signed in again). An account of someone else or of the company stays as it is: then
+ * this fails with why. Returns the account's email; never the token.
+ */
+export async function adoptComputerAccount(personId: string, a: { email: string | null; token: string }): Promise<string> {
+  if (!mp() || !getPerson(personId)) throw new Error('This works on a shared server only.');
+  const token = String(a.token ?? '').trim();
+  if (!isClaudeToken(token)) throw new Error('That is not a Claude key.');
+  const email = String(a.email ?? '').trim().toLowerCase() || (await tokenEmail(token)) || '';
+  if (!EMAIL.test(email)) throw new Error('Could not tell which Claude account this is. Sign in with Claude here instead.');
+  const id = accountIdOf(email);
+  const had = registry().accounts.find((x) => x.id === id || x.email.toLowerCase() === email);
+  if (had) {
+    if (had.owner !== personId) throw new Error(`${email} is on this server already as someone else's or the company's account. Ask an admin to share it with you.`);
+    writeToken(had.id, token);
+    had.rejected = null;
+    had.problem = null;
+    had.limited = null;
+    regSave();
+    return email;
+  }
+  const r = await adoptMovedAccount(personId, { email, token });
+  if (r === 'mismatch') throw new Error(`The key is for another Claude account than ${email}. Authorize with ${email} in the browser on your computer.`);
+  if (r !== 'added' && r !== 'known') throw new Error('This server could not keep the key.');
+  return email;
+}
+
 function myFlow(ctx: Ctx, id: string): SetupView {
   const p = me(ctx);
   const f = getSetupFlow(id);

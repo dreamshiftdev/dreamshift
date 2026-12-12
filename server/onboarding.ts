@@ -8,14 +8,15 @@ import path from 'node:path';
 import { DATA_DIR } from './store.ts';
 
 export type StepId = 'hello' | 'use' | 'install' | 'model' | 'github' | 'computer' | 'access' | 'intro';
-/** Every step the tour knows, in its order. The first start begins with the person's name and how they use Taskdesk
+/** Every step the tour knows, in the setup wizard's order (web/setupflow.ts, docs/setup-flow.md): on a computer's own
+ *  service the install comes first (L1, the wizard's first phase), then the person's name and how they use Taskdesk
  *  (one screen in the app: hello + use; the setup session picks its items by that), then the AI setup. (The shortcut
  *  practice is gone; a tour file that still names it reads without it, `loadTour`.) */
-export const ALL_STEPS: StepId[] = ['hello', 'use', 'install', 'model', 'github', 'computer', 'access', 'intro'];
-/** The first start on a computer (agents run on it): the same order as on a server (SERVER_STEPS), plus the install
- *  step (a server's admin installs what it needs): name and use, install, the model, GitHub, computer use (Mac), the
- *  three short cards. Only install (here) and the computer's import (the app's screen on a server) differ. */
-export const TOUR_STEPS: StepId[] = ['hello', 'use', 'install', 'model', 'github', 'computer', 'access', 'intro'];
+export const ALL_STEPS: StepId[] = ['install', 'hello', 'use', 'model', 'github', 'computer', 'access', 'intro'];
+/** The first start on a computer (agents run on it): the install step (a server's admin installs what it needs), then
+ *  the same order as on a server (SERVER_STEPS): name and use, the model, GitHub, computer use (Mac), the three things
+ *  to know. Only install (here) and the computer's import (the app's screen on a server) differ. */
+export const TOUR_STEPS: StepId[] = ['install', 'hello', 'use', 'model', 'github', 'computer', 'access', 'intro'];
 /** The first start on a server (after the desktop app joined it): name and use, the model (required), GitHub (skippable), computer
  *  use on the person's Mac, then the short tour of three cards (tasks; cards and Needs you; the phone). No install:
  *  the server's admin installs what it needs. */
@@ -58,11 +59,11 @@ export const TITLES: Record<StepId, string> = {
   hello: 'Your name',
   use: 'How you use Taskdesk',
   install: 'Install what Taskdesk needs (Claude Code, GitHub CLI, on a Mac Cua Driver)',
-  model: 'Agent connection (a model account)',
+  model: 'Connect your AI account (Claude, ChatGPT, Google Gemini, OpenRouter or a local model)',
   github: 'GitHub (optional)',
   computer: 'Computer use on this computer (optional)',
   access: 'Computer use permissions (macOS)',
-  intro: 'How Taskdesk works (three short cards)',
+  intro: 'Three things to know (how Taskdesk works)',
 };
 
 /** For agents: which calls do a step (besides `POST /api/onboarding`). */

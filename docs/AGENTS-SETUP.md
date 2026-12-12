@@ -85,25 +85,26 @@ Start-Process $f
 ```
 
 The Windows app does not run Taskdesk on the computer yet: it connects to a Taskdesk server. Tell the person, then
-follow "Install on a server instead" below; the app's start page takes the join code.
+follow "Install on a server instead" below; the app's start page takes the invite link.
 
 ## 3. Open the welcome tour
 
 The app opens on its welcome tour, the AI setup only. Tell the person what comes, one screen at a time:
 
-1. **Do you already have a Taskdesk server?** No, set one up for me (preselected), Yes, I have a join code (paste it
-   right there; a pasted `taskdesk://join` link anywhere jumps there) or Taskdesk Cloud (coming soon, only a link).
-   No shows the providers: first the ones the app creates the server at with an API key (Hetzner, DigitalOcean,
-   Vultr, Akamai: Create it for me opens Create my server for that provider), then the ones with steps (it opens the
-   provider's create page and puts the user data on the clipboard), and one line to copy a prompt for a coding agent;
-   then the install live and the join by itself.
-   Only this computer is the small grey link below, behind a warning ("Use this computer anyway"). Pick it only when
+1. **Where should your agents work?** Rent a new server (recommended), I already have a server (VPS), or Taskdesk is
+   already on my server (paste its invite link; a pasted `taskdesk://join` link anywhere jumps there). Renting asks
+   for the hosting company (Hetzner, DigitalOcean, Vultr, Akamai), an API key from its website and a size, then
+   Taskdesk rents and sets up the server; "Another hosting company" shows a few steps with a setup text to paste, or a
+   prompt for a coding agent. A server the person already has gets one command to run as root. Then the install runs
+   live and **Connect to my server** connects to it. The steps of the whole flow: `docs/setup-flow.md`.
+   Only this computer is the small link below, behind a warning ("Use this computer anyway"). Pick it only when
    the person wants no server now: the setup session offers one later.
-2. **Install what Taskdesk needs.** The app installs it by itself, without admin rights or Homebrew: Claude Code, the
+2. **Install what Taskdesk needs** (only when Taskdesk runs on this computer; on a server the name and "How will you
+   use Taskdesk?" come next instead). The app installs it by itself, without admin rights or Homebrew: Claude Code, the
    GitHub CLI and, on a Mac, Cua Driver (`server/installer.ts`). It ticks what is already there.
-3. **The model.** Claude is recommended; Codex, Antigravity, OpenRouter and local models work too. Pick a provider,
-   select **Next**, then its sign-in button. Taskdesk opens the provider's sign-in page and checks the connection
-   when sign-in finishes. Use **Copy link** if the tab does not open; for Claude and Antigravity, **Use a sign-in code
+3. **Connect your AI account.** Claude is recommended; ChatGPT, Google Gemini, OpenRouter and a model on this
+   computer work too. Pick one; its sign-in button (↵) starts the sign-in. Taskdesk opens the provider's sign-in page and checks the
+   connection when sign-in finishes. Use **Copy link** if the tab does not open; for Claude and Google Gemini, **Use a sign-in code
    instead** only if automatic sign-in does not complete. For a local model, start Ollama or LM Studio and load a
    model first. The model can also be connected later.
 4. **On a Mac: computer use.** Whether agents may use apps on this computer (yes is recommended); a yes then asks for
@@ -137,7 +138,7 @@ td -d '{"action":"finish","then":"agent"}'    # ends the tour; with a ready mode
 ```
 
 The tour is the AI setup only. On a computer: install, model, and on a Mac computer use. On a server (after the
-desktop app joined it): model, GitHub (skippable), computer use on the person's Mac, and `intro`, three short cards.
+desktop app connected to it): model, GitHub (skippable), computer use on the person's Mac, and `intro`, three short cards.
 The name, how the person uses Taskdesk, connectors and the phone are the setup agent's, after the tour. The older steps
 (`hello`, `use`) still take a do or skip from older apps, but no new tour shows them. There is no shortcut practice
 any more.
@@ -175,7 +176,7 @@ machine (4 vCPU and 8 GB RAM is a good start), reached through its own private n
 ssh -t root@<server> 'curl -fsSL https://taskdesk.dev/install.sh | bash'
 ```
 
-It takes 10 to 15 minutes and prints a join code (`taskdesk://join?…`) at the end: the person pastes it into the
+It takes 10 to 15 minutes and prints an invite link (`taskdesk://join?…`) at the end: the person pastes it into the
 desktop app's start page (File › Server › Add Server… later). No server yet: the desktop app makes one (File › Set Up a New
 Server…), or [deploy.md](deploy.md) per cloud provider, with the user data to paste. Then steps 3 to 5 as above, in
 the app that shows the server.

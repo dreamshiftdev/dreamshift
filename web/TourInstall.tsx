@@ -14,8 +14,9 @@ import { serverText, t, useT } from './i18n.ts';
 
 /** `only`: just these items (the model step installs Claude Code alone). `onStatus`: every status, for the tour.
  *  `onReady`: once, when the items shown turn ready (never again on every poll).
- *  `enterStarts`: Enter installs too (the install step, where Install is the screen's main action). */
-export function InstallList({ only, onStatus, onReady, autoStart = false, enterStarts = false }: { only?: InstallItem['id'][]; onStatus?: (s: InstallStatus) => void; onReady?: () => void; autoStart?: boolean; enterStarts?: boolean }) {
+ *  `enterStarts`: Enter installs too. `quiet`: the setup wizard's install step, whose footer has the screen's one main
+ *  button: Install and Retry here are plain buttons (I, R). */
+export function InstallList({ only, onStatus, onReady, autoStart = false, enterStarts = false, quiet = false }: { only?: InstallItem['id'][]; onStatus?: (s: InstallStatus) => void; onReady?: () => void; autoStart?: boolean; enterStarts?: boolean; quiet?: boolean }) {
   const tr = useT();
   const [st, setSt] = useState<InstallStatus | null>(null);
   const [err, setErr] = useState<string | null>(null);
@@ -121,7 +122,7 @@ export function InstallList({ only, onStatus, onReady, autoStart = false, enterS
       </div>
       {!ready && !shown.running && (
         <div className="tm-actions">
-          <Button variant="primary" kbd={enterStarts ? '↵' : failed ? 'R' : 'I'} onClick={start} tip={failed ? tr('Try again (R)') : tr('Install what is missing (I)')}>
+          <Button variant={quiet ? 'outline' : 'primary'} kbd={quiet ? undefined : enterStarts ? '↵' : failed ? 'R' : 'I'} onClick={start} tip={failed ? tr('Try again (R)') : tr('Install what is missing (I)')}>
             {failed ? tr('Retry') : missing === needed.length ? tr('Install') : tr('Install the rest')}
           </Button>
         </div>

@@ -107,7 +107,7 @@ fun DevicesScreen(api: Api, me: Me? = null, onBack: () -> Unit) {
                     if (j.kind == "phone") {
                         val qr = remember(j.code) { qrBitmap(j.code) }
                         Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                            Image(qr.asImageBitmap(), tr("Join code for the Taskdesk network"), Modifier.size(240.dp), filterQuality = FilterQuality.None)
+                            Image(qr.asImageBitmap(), tr("Invite link for the Taskdesk network"), Modifier.size(240.dp), filterQuality = FilterQuality.None)
                         }
                     } else {
                         Text(j.code, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall, maxLines = 4)

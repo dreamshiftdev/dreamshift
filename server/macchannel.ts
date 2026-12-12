@@ -36,6 +36,7 @@ import { type MacAction, actionLabel } from './macactions.ts';
 import type { RelayRequest } from './passkey.ts';
 import { type GuardScope, scopeOf } from './macguardsig.ts';
 import { type CuaConnector, cuaConnector, spawnAllowed } from './computercua.ts';
+import { type ClaudeThere, claudeThereOf } from './claudethere.ts';
 import { getSettings, saveSettings, userName } from './settings.ts';
 import { computerUseOn } from '../web/features.ts';
 import { accountsForMac, loginForMac, macAccountReport } from './accounts.ts';
@@ -371,7 +372,8 @@ export function setAwayMs(ms: number) {
 const BEAT_MS = 25_000;
 const SILENT_MS = 75_000;
 /** What the Mac told about itself (hello, then every minute): what it can do, its home folder, memory and load. */
-export type MacInfo = { caps: string[]; home: string | null; /** Its service's port and Node (an agent's tool bridges there, cap mcp-relay). */ port?: number; node?: string; guard?: { on: boolean; paired: boolean; phone?: string; mac: string; grants?: string[] }; memTotalMb?: number; memAvailableMb?: number; cpus?: number; load?: number; cpuPct?: number; diskFree?: number; diskTotal?: number };
+export type MacInfo = { caps: string[]; home: string | null; /** Its service's port and Node (an agent's tool bridges there, cap mcp-relay). */ port?: number; node?: string; guard?: { on: boolean; paired: boolean; phone?: string; mac: string; grants?: string[] }; memTotalMb?: number; memAvailableMb?: number; cpus?: number; load?: number; cpuPct?: number; diskFree?: number; diskTotal?: number; /** Claude Code there (claudefromcomputer.ts `claudeOfConfig`): installed, signed in
+ *  with a Claude account (its config names one; no secret is read), and that account's email. Sent with hello and stats. */ claude?: ClaudeThere };
 type Conn = { ws: WebSocket; person: string | null; node: MacNode; host: string; version: string; agent: string | null; ready: boolean; procs: Map<string, MacProc>; since: number; info: MacInfo };
 /** Live connections per person (person key → mac node id → Conn). */
 const conns = new Map<string, Map<string, Conn>>();
@@ -1296,7 +1298,7 @@ export function askMacCard(taskId: string, why: string, cmd: Command, offline: b
 
 /** What Taskdesk's own step is for, so the computer's question names it in plain words instead of only the script
  *  (electron/computeragent.cjs `confirmText`: a fixed list, the server sends no free text). */
-export type MacPurpose = 'import-scan' | 'import-copy';
+export type MacPurpose = 'import-scan' | 'import-copy' | 'claude-key';
 export type MacCommand = { command: string; cwd?: string; action?: MacAction; secret?: boolean; timeoutMs?: number; mac?: string; purpose?: MacPurpose };
 
 /** Runs one command (or action) on the person's Mac (a specific one via `cmd.mac`, else the default Mac) and logs it. Never throws: errors come back in the result. */
@@ -1608,8 +1610,16 @@ function macInfo(m: Partial<Record<keyof MacInfo, unknown>>): Partial<MacInfo> {
   if (Number.isInteger(m.port) && (m.port as number) > 0 && (m.port as number) < 65536) out.port = m.port as number;
   if (typeof m.node === 'string' && /^(\/|[A-Za-z]:\\)/.test(m.node) && m.node.length < 300 && !/[\n\r]/.test(m.node)) out.node = m.node;
   for (const k of ['memTotalMb', 'memAvailableMb', 'cpus', 'load', 'cpuPct', 'diskFree', 'diskTotal'] as const) if (num(m[k]) !== undefined) out[k] = num(m[k]);
+  const cl = claudeThereOf(m.claude);
+  if (cl) out.claude = cl;
   return out;
 }
+
+/** What Claude Code is on a connected computer (its hello and stats), or null: offline, or an app too old to say. */
+export const computerClaude = (person: string | null, macId: string): ClaudeThere | null => {
+  const c = connFor(person, macId, false);
+  return c?.ready ? (c.info.claude ?? null) : null;
+};
 
 /** Can the person's Mac (a specific one, or any paired Mac) run processes for a task (connected)? */
 /** What the connected default computer is ('mac', 'windows', 'linux'), null while none is connected. */

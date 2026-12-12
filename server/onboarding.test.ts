@@ -22,16 +22,19 @@ const { getSettings } = await import('./settings.ts');
 const { loadStored } = await import('./setupitems.ts');
 // CI runs the suite in server mode too (TASKDESK_MODE=server): there the tour has no install step.
 const server = (await import('./mode.ts')).isServer();
-const firstStep = 'hello';
+// On a computer the install comes first (the wizard's L1), on a server the name.
+const firstStep = server ? 'hello' : 'install';
 
 type View = { steps: { id: string; state: string; by?: string; value?: unknown; how: string }[]; current: string | null; finished: boolean; note?: string; then?: string };
 const agent: import('./ctx.ts').Ctx = { ...LOCAL_CTX, via: 'task-1' };
 const post = async (body: Record<string, unknown>, ctx = agent) => callApi(ctx, 'POST', '/api/onboarding', body);
 const get = async () => (await callApi(LOCAL_CTX, 'GET', '/api/onboarding')).body as View;
 
-test('the step list: name and use, then the AI setup, computer use only on a Mac, no install on a server, an app list cleaned', () => {
-  assert.deepEqual(ob.defaultSteps(false), ['hello', 'use', 'install', 'model', 'github', 'intro']);
-  assert.deepEqual(ob.defaultSteps(true), ['hello', 'use', 'install', 'model', 'github', 'computer', 'access', 'intro']);
+test('the step list: install first on a computer (the wizard order), name and use, the AI setup, computer use only on a Mac, no install on a server, an app list cleaned', () => {
+  assert.deepEqual(ob.defaultSteps(false), ['install', 'hello', 'use', 'model', 'github', 'intro']);
+  assert.deepEqual(ob.defaultSteps(true), ['install', 'hello', 'use', 'model', 'github', 'computer', 'access', 'intro']);
+  // An app that registers its screens in any order gets the wizard's order back.
+  assert.deepEqual(ob.cleanSteps(['hello', 'use', 'install', 'model'], false), ['install', 'hello', 'use', 'model']);
   assert.deepEqual(ob.defaultSteps(false, true), ['hello', 'use', 'model', 'github', 'intro']);
   assert.deepEqual(ob.defaultSteps(true, true), ['hello', 'use', 'model', 'github', 'computer', 'access', 'intro']);
   assert.deepEqual(ob.cleanSteps(['intro', 'hello', 'intro', 'nope'], true), ['hello', 'intro']);
@@ -49,7 +52,7 @@ test('the step list: name and use, then the AI setup, computer use only on a Mac
 test('marks: the current step is the first open one; computer off skips the permissions', () => {
   let t: import('./onboarding.ts').Tour = { marks: {} };
   const steps = ob.ALL_STEPS;
-  assert.equal(ob.currentStep(t, steps), 'hello');
+  assert.equal(ob.currentStep(t, steps), 'install');
   t = ob.mark(t, 'hello', 'done', 'person', 'Alex', 1);
   t = ob.mark(t, 'use', 'skip', 'agent', undefined, 2);
   assert.equal(ob.currentStep(t, steps), 'install');
@@ -70,7 +73,7 @@ test('marks: the current step is the first open one; computer off skips the perm
 test('an agent skips every step and finishes the tour through the API alone', async () => {
   const first = await get();
   assert.equal(first.current, firstStep);
-  assert.deepEqual(first.steps.map((s) => s.id), server ? ['hello', 'use', 'model', 'github', 'intro'] : ['hello', 'use', 'install', 'model', 'github', 'intro']);
+  assert.deepEqual(first.steps.map((s) => s.id), server ? ['hello', 'use', 'model', 'github', 'intro'] : ['install', 'hello', 'use', 'model', 'github', 'intro']);
   assert.equal(first.finished, false);
   if (!server) {
     // Install is done only when everything is there (Claude Code is missing here).
@@ -102,7 +105,7 @@ test('done runs the effect, and is refused while it is not true', async () => {
   // An app (or agent) that registers the older steps too: they still work.
   await post({ action: 'steps', steps: ob.ALL_STEPS }, LOCAL_CTX);
   for (const s of (await get()).steps) await post({ step: s.id, action: 'reopen' });
-  assert.equal((await get()).current, 'hello');
+  assert.equal((await get()).current, firstStep);
 
   assert.equal((await post({ step: 'hello', action: 'done', value: 'Alex' })).status, 200);
   assert.equal(getSettings(null).name, 'Alex');

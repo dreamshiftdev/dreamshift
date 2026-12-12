@@ -97,7 +97,7 @@ data class Pairing(val host: String, val port: Int, val token: String, val mesh:
 
         /** Full error text for a `taskdesk://join` link that could not be used (#1358). */
         @Suppress("UNUSED_PARAMETER")
-        fun joinLinkError(link: String): String = tr("Not a Taskdesk network join code.")
+        fun joinLinkError(link: String): String = tr("Not a Taskdesk network invite link.")
 
         private fun query(raw: String): Map<String, String> = raw.split('&').mapNotNull {
             val i = it.indexOf('=')
@@ -121,7 +121,7 @@ data class Pairing(val host: String, val port: Int, val token: String, val mesh:
 /** The Taskdesk network of a pairing: the server's control URL and its name and phone port on the network. */
 data class MeshLink(val control: String, val target: String)
 
-/** A scanned join code: the pairing and the one-time key for this phone's first start. */
+/** A scanned invite link: the pairing and the one-time key for this phone's first start. */
 data class Join(val pairing: Pairing, val key: String) {
     /** A computer's code: the node joins the web UI (port 80) and asks the server for this phone's token first. */
     val needsToken: Boolean get() = pairing.token.isEmpty()

@@ -870,8 +870,8 @@ export function App() {
       .settings()
       .then((s) => {
         if (first) {
-          if (!s.onboardedAt) setTour(true);
           firstStart.current = !s.onboardedAt;
+          if (!s.onboardedAt) setTour(true);
         }
         setKeepAwake(s.keepAwake);
         setAwakeFor({ awakeServer: s.awakeServer !== false, awakeComputerUse: s.awakeComputerUse !== false });
@@ -7416,7 +7416,7 @@ function ReconnectBanner({ state, onRetry }: { state: { since: number; nextAt: n
       </Button>
       {/* The desktop app, after a couple of failed tries: another server is one click away (File › Server › Add Server…). */}
       {state.attempt > 1 && addServerApp() && (
-        <Button variant="ghost" size="sm" className="netbar-btn" onClick={addServer} data-tip={tr("Connect to another server, or join one with a code")}>
+        <Button variant="ghost" size="sm" className="netbar-btn" onClick={addServer} data-tip={tr("Connect to another server with its invite link or address")}>
           {tr("Change server")}
         </Button>
       )}

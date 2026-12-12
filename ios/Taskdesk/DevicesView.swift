@@ -171,7 +171,7 @@ struct DevicesView: View {
         }
     }
 
-    /// Under the join code: how long it holds, keep it private, and where it goes on a computer.
+    /// Under the invite link: how long it holds, keep it private, and where it goes on a computer.
     private func joinFooter(_ j: (kind: String, code: String, expires: Date?)) -> String {
         var parts: [String] = []
         if let e = j.expires {

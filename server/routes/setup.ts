@@ -485,8 +485,9 @@ export function register(router: Router) {
     }
     return false;
   });
-  // "Create my server" (electron/createpage.cjs) in the person's desktop app: the window gets `create-server` and asks
-  // the app (preload openCreateServer). The provider token is still pasted there by the person, never through here.
+  // "Create my server" in the person's desktop app: the window gets `create-server` and asks the app (preload
+  // openCreateServer), which opens the setup wizard at its hosting companies (web/ServerWizard.tsx). The provider's API
+  // key is still pasted there by the person, never through here.
   router.add(async (ctx, req, res, url) => {
     const { parts, method } = route(req, url);
     if (parts[0] !== 'api' || parts[1] !== 'setup' || parts[2] !== 'create-server' || parts.length !== 3 || method !== 'POST') return false;

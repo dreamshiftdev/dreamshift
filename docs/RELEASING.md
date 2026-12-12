@@ -279,7 +279,7 @@ Releases are verified in five layers so promoting a beta does not depend on one 
 
 **Manual — fresh start / onboarding**
 - [ ] Taskdesk Cloud path in the tour ("Create my server")
-- [ ] Desktop app first start on a clean Mac (disk image, Install window, macOS permissions, joining a server)
+- [ ] Desktop app first start on a clean Mac (disk image, Install window, macOS permissions, connecting to a server)
 - [ ] iPhone: fresh install from TestFlight Public Beta, "Try the demo", pairing by QR, push, notification tap, reopen while loading, Wi-Fi ↔ mobile switch
 - [ ] Android: fresh install from Play open testing, same flow
 

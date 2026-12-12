@@ -559,7 +559,7 @@ export const DE_APP: Record<string, string> = {
   'connecting…': 'verbindet…',
   'Try to connect now': 'Jetzt verbinden',
   'Reconnect': 'Neu verbinden',
-  'Connect to another server, or join one with a code': 'Mit einem anderen Server verbinden oder einem per Code beitreten',
+  'Connect to another server with its invite link or address': 'Mit einem anderen Server verbinden, per Einladungslink oder Adresse',
   'Change server': 'Server wechseln',
   'Hide until the next time the connection drops': 'Ausblenden bis zum nächsten Verbindungsabbruch',
   'Taskdesk hit an error': 'Taskdesk ist auf einen Fehler gestoßen',

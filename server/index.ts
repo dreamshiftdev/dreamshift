@@ -264,7 +264,7 @@ const onRequest: http.RequestListener = (req, res) => {
       return;
     }
     // Multiplayer: not over the socket of `tailscale serve`, or a login that is not in people.json.
-    // On the Taskdesk network the way in is a join code, not a Tailscale login (notAPersonText).
+    // On the Taskdesk network the way in is an invite link, not a Tailscale login (notAPersonText).
     if (url.pathname.startsWith('/api/')) json(res, 403, { error: notAPersonText(true, !!meshConfig()) });
     else {
       res.writeHead(403, { 'content-type': 'text/plain; charset=utf-8' });
