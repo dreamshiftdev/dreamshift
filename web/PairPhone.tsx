@@ -1,7 +1,8 @@
 // ⇧I: pair the Taskdesk phone app (iPhone and Android) with this Taskdesk, without a Mac or SSH. A QR code of my own
 // pairing link (taskdesk://pair from GET /api/mobile/pair: this machine's Tailscale address and my token) to scan on the
 // app's pairing screen (on the iPhone the Camera app opens it too), and "Open in the app" for when this page is open in
-// the phone's own browser. The token text never shows.
+// the phone's own browser. The token text never shows. Beside it the app's download (TestFlight) as a QR code too
+// (GetPhoneApp.tsx), so nothing has to be copied to the phone.
 // On a computer that is connected to a server, the phone belongs to the server: this page says so first, and this
 // computer's own code (its private side only) stays folded behind a button.
 import { useEffect, useState } from 'react';
@@ -9,7 +10,10 @@ import QRCode from 'qrcode';
 import { api } from './api.ts';
 import { here } from './mode.ts';
 import { CloseButton, Surface, keyAway } from './surface.tsx';
-import { Notice } from "./ui.tsx";
+import { Button, Notice } from "./ui.tsx";
+import { Button as UiButton } from "./components/ui/button.tsx";
+import { buttonClass } from "./ui/classes.ts";
+import { GetAppTile, QrTile } from './GetPhoneApp.tsx';
 import { useT, useTN } from './i18n.ts';
 
 // The server's pairing section. The old address on purpose: a server that is not updated yet knows only this one, a
@@ -54,9 +58,11 @@ export function PairPhone({ onClose, serverHost }: { onClose: () => void; server
   }, [onClose]);
 
   const openInApp = showLocal && link && (
-    <a className="btn sm primary" href={link.url} data-tip={tr("On the phone itself: opens the connection in the Taskdesk app")}>
-      {tr("Open in the app")}
-    </a>
+    <UiButton asChild variant="default" size="sm" className={buttonClass("primary", "sm")}>
+      <a href={link.url} data-tip={tr("On the phone itself: opens the connection in the Taskdesk app")}>
+        {tr("Open in the app")}
+      </a>
+    </UiButton>
   );
   return (
     <Surface onClose={onClose} className="pair-dialog">
@@ -64,13 +70,22 @@ export function PairPhone({ onClose, serverHost }: { onClose: () => void; server
         <h2>{tr("Phone app")}</h2>
         <span className="mrow-fill" />
         {serverHost ? (
-          <a className="btn sm primary" href={`${serverHost.startsWith('http') ? serverHost : `https://${serverHost}`}/${SERVER_PAIRING}`} target="_blank" rel="noreferrer" data-tip={tr("Your phone connects to the server, where your tasks run")}>
-            {tr("Open the server's code")}
-          </a>
+          <UiButton asChild variant="default" size="sm" className={buttonClass("primary", "sm")}>
+            <a href={`${serverHost.startsWith('http') ? serverHost : `https://${serverHost}`}/${SERVER_PAIRING}`} target="_blank" rel="noreferrer" data-tip={tr("Your phone connects to the server, where your tasks run")}>
+              {tr("Open the server's code")}
+            </a>
+          </UiButton>
         ) : (
           openInApp
         )}
       </div>
+      {serverHost && !showLocal && (
+        <div className="mgroup">
+          <div className="mrow qr-tiles">
+            <GetAppTile />
+          </div>
+        </div>
+      )}
       {serverHost && (
         <div className="mgroup">
           <div className="mrow set-row">
@@ -78,9 +93,9 @@ export function PairPhone({ onClose, serverHost }: { onClose: () => void; server
               {tn("Connects to {host}", { host: <span className="mono">{serverHost.replace(/^https?:\/\//, '')}</span> })}
             </span>
             {!showLocal && (
-              <button type="button" className="btn sm ghost" onClick={() => setShowLocal(true)} data-tip={tr("Connects the phone to this computer's private side only (private sessions)")}>
+              <Button variant="ghost" size="sm" onClick={() => setShowLocal(true)} tip={tr("Connects the phone to this computer's private side only (private sessions)")}>
                 {tr("Show this computer's code")}
-              </button>
+              </Button>
             )}
             {showLocal && openInApp}
           </div>
@@ -95,7 +110,10 @@ export function PairPhone({ onClose, serverHost }: { onClose: () => void; server
           {error ? (
             <Notice tone="danger" inline className="mrow">{error}</Notice>
           ) : (
-            <div className="mrow pair-qr">{qr ? <img src={qr} width={220} height={220} alt={tr("Connection code for the Taskdesk phone app")} /> : <span className="skel-line w40" />}</div>
+            <div className="mrow qr-tiles">
+              <GetAppTile step={tr("1. Get the phone app")} />
+              <QrTile step={tr("2. Scan this in the app")} img={qr} alt={tr("Connection code for the Taskdesk phone app")} />
+            </div>
           )}
           {!error && <p className="mgroup-note pair-warn">{tr("Keep this code private: whoever scans it controls your tasks.")}</p>}
         </div>

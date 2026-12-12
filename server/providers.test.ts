@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { defaultKeyName, inferProvider, nearAddress, needsKey, parseCodexRateLimits, parseOpenRouterUsage, withCustomKey, type Provider } from './providers.ts';
+import { accountOf, defaultKeyName, inferProvider, nearAddress, needsKey, parseCodexRateLimits, parseOpenRouterUsage, withCustomKey, type Provider } from './providers.ts';
 
 const claude: Provider = { id: 'claude', kind: 'claude', name: 'Claude', models: ['opus', 'sonnet'] };
 const openrouter: Provider = { id: 'openrouter', kind: 'openrouter', name: 'OpenRouter', models: ['moonshotai/kimi-k3.1-pro', 'shared/model'] };
@@ -28,11 +28,14 @@ test('a model offered by several providers keeps the default provider', () => {
   assert.equal(inferProvider('shared/model', 'claude', providers), 'claude');
 });
 
-test('Antigravity runs only here, like Codex, and keeps an empty "default model" entry', async () => {
-  const { elsewhereProblem, KINDS, engineOf } = await import('./providers.ts');
+test('Antigravity runs on other places only when moved there (not Codex), and keeps an empty "default model" entry', async () => {
+  const { elsewhereProblem, runsElsewhere, KINDS, engineOf } = await import('./providers.ts');
   const agy: Provider = { id: 'antigravity', kind: 'antigravity', name: 'Google Antigravity', models: [''] };
+  const codex: Provider = { id: 'codex', kind: 'codex', name: 'OpenAI Codex', models: [''] };
   assert.equal(engineOf(agy), 'antigravity');
-  assert.match(elsewhereProblem(agy, 'Build box', 'This Mac') ?? '', /runs only on This Mac/);
+  assert.equal(elsewhereProblem(agy, 'Build box', 'This Mac', true), null);
+  assert.equal(runsElsewhere(agy), false);
+  assert.match(elsewhereProblem(codex, 'Build box', 'This Mac', true) ?? '', /runs only on This Mac/);
   assert.deepEqual(KINDS.antigravity.models, ['']);
   assert.equal(KINDS.antigravity.keyOptional, true);
 });
@@ -149,4 +152,14 @@ test('keyHelperCommand: the key store each platform has, quoted for the shell Cl
   assert.equal(win, '"C:\\Program Files\\nodejs\\node.exe" "C:\\Users\\Ann Lee\\.taskdesk\\app\\kit\\bin\\taskdesk" secret get OPENROUTER_API_KEY');
   assert.doesNotMatch(win, /'/);
   assert.throws(() => keyHelperCommand({ ...base, key: 'bad; rm -rf /', platform: 'linux', keychain: true, node: 'n', kit: 'k' }));
+});
+
+test('accountOf: every Codex or Antigravity provider but the first is an account of its own', () => {
+  assert.equal(accountOf({ id: 'codex', kind: 'codex' }), undefined);
+  assert.equal(accountOf({ id: 'codex-2', kind: 'codex' }), 'codex-2');
+  assert.equal(accountOf({ id: 'antigravity', kind: 'antigravity' }), undefined);
+  assert.equal(accountOf({ id: 'antigravity-3', kind: 'antigravity' }), 'antigravity-3');
+  assert.equal(accountOf({ id: 'openrouter-2', kind: 'openrouter' }), undefined);
+  assert.equal(accountOf({ id: 'kiro-2', kind: 'acp' }), undefined);
+  assert.equal(accountOf({ id: 'codex-fb', kind: 'codex' }), undefined, 'an id the add call does not make keeps the own sign-in');
 });

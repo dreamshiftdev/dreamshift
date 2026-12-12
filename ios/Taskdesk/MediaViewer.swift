@@ -9,7 +9,19 @@ enum MediaCache {
 
     static func image(_ path: String, api: API) async -> UIImage? {
         if let img = images[path] { return img }
-        guard let r = api.mediaRequest(path), let data = try? await api.data(r), let img = UIImage(data: data) else { return nil }
+        guard let r = api.mediaRequest(path), let data = try? await api.data(r), let raw = UIImage(data: data) else { return nil }
+        // Decoded here, off the main thread: a UIImage from data decodes when it is first drawn, on the main thread, and
+        // a full-size screenshot then cost a hitch right while the chat scrolled to it.
+        let img = await raw.byPreparingForDisplay() ?? raw
+        images[path] = img
+        return img
+    }
+
+    /// A person's profile picture (`/avatar/<id>?v=…`, server/avatars.ts): the address changes with the picture, so a
+    /// kept one never goes stale.
+    static func avatar(_ path: String, api: API) async -> UIImage? {
+        if let img = images[path] { return img }
+        guard path.hasPrefix("/avatar/"), let r = api.request(path), let data = try? await api.data(r), let img = UIImage(data: data) else { return nil }
         images[path] = img
         return img
     }
@@ -187,6 +199,8 @@ private struct VideoPage: View {
     let active: Bool
     @EnvironmentObject var store: Store
     @State private var player: AVPlayer?
+    /// Plays the video's sound also with the silent switch on, while it plays (MediaAudio).
+    @State private var sound: VideoSound?
 
     var body: some View {
         Group {
@@ -196,6 +210,7 @@ private struct VideoPage: View {
         .task(id: path) {
             guard player == nil, let api = store.api, let asset = MediaCache.asset(path, api: api) else { return }
             let p = AVPlayer(playerItem: AVPlayerItem(asset: asset))
+            sound = VideoSound(p)
             player = p
             if active { p.play() }
         }

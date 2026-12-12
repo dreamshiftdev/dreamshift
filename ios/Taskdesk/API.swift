@@ -34,9 +34,10 @@ struct TaskItem: Codable, Identifiable, Equatable {
         guard let m = model, !m.isEmpty else { return nil }
         let names = ["opus": "Opus 5.5", "sonnet": "Sonnet 5.5", "haiku": "Haiku 5.5", "claude-fable-5-2": "Fable 5.2", "auto": "Automatic"]
         let name = names[m] ?? String(m.split(separator: "/").last ?? Substring(m))
-        if let p = provider, p != "claude" { return "\(name) · \(p == "openrouter" ? "OpenRouter" : p)" }
-        if let r = route { return r.pick == "pending" ? "Automatic · picking…" : "\(name) · Auto" }
-        return name
+        let provNames = ["openrouter": "OpenRouter", "codex": "Codex", "antigravity": "Antigravity"]
+        let base = (provider != nil && provider != "claude") ? "\(name) · \(provNames[provider!] ?? provider!)" : name
+        if let r = route { return r.pick == "pending" ? "Automatic · picking…" : "\(base) · Auto" }
+        return base
     }
     var status: String // working | input | archived
     var busy: Bool
@@ -58,6 +59,9 @@ struct TaskItem: Codable, Identifiable, Equatable {
     var place: String? // nil: the default place
     var owner: String? // multiplayer: the person the task belongs to (nil in single-user Taskdesk)
     var bot: BotRef? // a Bot task: its team and who it asks (web/view.ts PeopleTask)
+    /// Shared server: the Bot is offered to someone on its team (server handover.ts); it is theirs once they take it over.
+    var ownerOffer: OwnerOffer?
+    struct OwnerOffer: Codable, Equatable { var to: String; var from: String?; var at: Double? }
     var followers: [String]? // a task a Bot started: the Bot's manager and team follow it (web/view.ts follows)
     var asking: Bool? // a card waits for the person, also while the agent still works
     var approval: String? // the label of the open approval card (a passkey OK): the list shows "Passkey"
@@ -284,6 +288,8 @@ struct ChatEvent: Codable, Identifiable, Equatable {
     var options: [Option]?
     var links: [LinkItem]?
     var commands: [CommandItem]?
+    /// A small form in the card (ask_user `fields`): values only the person has.
+    var fields: [CardFieldItem]?
     /// Server mode: the sign-in page the agent wants signed in to, in the server browser (ask_user `browser`).
     var browser: String?
     /// A passkey OK on a page of another site (ask_user `approval`, server/approval.ts): opens in a Safari sheet.
@@ -332,7 +338,26 @@ struct ChatEvent: Codable, Identifiable, Equatable {
     var result: String?
     struct TaskRef: Codable, Equatable { var id: String; var title: String }
     /// `report`: a bug report offer's report id (kind "bug", server bugreport.ts offerReport).
-    struct Proposal: Codable, Equatable { var kind: String; var report: String? }
+    /// `to`, `from`: a Bot takeover offer (kind "takeover", server handover.ts): the person it is offered to and the
+    /// owner who offers it (Takeover.shown: only `to` sees the card). Other kinds use `from` for other things (a budget
+    /// card's old budget is a number), so it is read only when it is a text.
+    struct Proposal: Codable, Equatable {
+        var kind: String
+        var report: String?
+        var to: String?
+        var from: String?
+        enum CodingKeys: String, CodingKey { case kind, report, to, from }
+        init(kind: String, report: String? = nil, to: String? = nil, from: String? = nil) {
+            self.kind = kind; self.report = report; self.to = to; self.from = from
+        }
+        init(from decoder: Decoder) throws {
+            let c = try decoder.container(keyedBy: CodingKeys.self)
+            kind = try c.decode(String.self, forKey: .kind)
+            report = try? c.decodeIfPresent(String.self, forKey: .report)
+            to = try? c.decodeIfPresent(String.self, forKey: .to)
+            from = try? c.decodeIfPresent(String.self, forKey: .from)
+        }
+    }
     /// A voice message (server voice.ts): sent at once, Taskdesk transcribes it afterwards. While `state` is "pending"
     /// `text` is only the typed part; when "done" it is the typed part plus the transcript (`voice.text`).
     var voice: VoiceInfo?
@@ -343,11 +368,15 @@ struct ChatEvent: Codable, Identifiable, Equatable {
         var state: String
         var text: String?
         var error: String?
+        /// Dictated text sent before it was ready: a plain message, no audio (server voice.ts `asText`).
+        var asText: Bool?
     }
     /// An open question: the agent wants a written answer (ask_user `input`), with an optional placeholder.
     var input: AskInputSpec?
     /// The person may tick several options and send them together (else one choice).
     var multi: Bool?
+    /// More questions on the same card (ask_user `more`): one page each, answered together (MultiAsk.swift).
+    var more: [AskPage]?
     /// ask_user: the orchestrator still decides whether it answers in the person's place; not shown as waiting yet.
     var deciding: Bool?
     /// Tool events use `input` for a string (the tool's input): that decodes as an empty spec instead of failing the whole chat.
@@ -460,7 +489,9 @@ struct Me: Codable, Equatable {
     var caps: MeCaps? // what the server has set up (server/caps.ts); nil from an older server
     /// The mic shows: voice input is on and speech to text works on the server (caps.dictation). nil fields (an older
     /// server) count as yes, as before.
-    var micShown: Bool { voice != false && caps?.dictation != false }
+    /// The mic: voice input on, and speech to text somewhere: on this phone (Apple's, the default where it has it) or
+    /// on the server.
+    var micShown: Bool { voice != false && (caps?.dictation != false || SpeechToText.onDevice) }
 }
 
 /// What the server has set up (server/caps.ts). A missing field means an older server: show as before.
@@ -490,6 +521,13 @@ struct BotStats: Codable, Identifiable, Equatable {
         var metric: Metric?
         /// The company it works for (`bot.company`); the Bots list groups by it like the web.
         var company: String?
+        /// Its team in the org (`bot.unit`, "Engineering / Platform").
+        var unit: String?
+        /// Shared server: the other people on its team, who it asks (`manager`, nil = the owner) and whether it asks
+        /// only the manager or everyone (`notify`: "manager" | "team").
+        var team: [String]?
+        var manager: String?
+        var notify: String?
         struct Metric: Codable, Equatable { var text: String; var at: Double }
     }
     struct Stuck: Codable, Equatable { var why: String; var since: Double }
@@ -541,6 +579,8 @@ struct PersonItem: Codable, Hashable, Identifiable {
     let id: String
     var name: String
     var color: String?
+    /// The address of the person's profile picture (server/avatars.ts), when they have one; else the initial shows.
+    var avatar: String?
     var initial: String { String(name.prefix(1)).uppercased() }
 }
 
@@ -636,6 +676,21 @@ struct Pairing: Equatable {
         }
         guard let host = get("host"), isTailnet(host) else { return nil }
         return Pairing(host: host, port: Int(get("port") ?? "") ?? 5272, token: token)
+    }
+
+    /// A computer's join code (a new server's setup, `sudo taskdesk-join`, Add a computer): control, target and key but
+    /// no token. The phone cannot join with it (no phone-listener token); the pairing screen says to make a phone code
+    /// instead (issue #1075).
+    static func isComputerJoin(_ url: URL) -> Bool {
+        guard url.scheme == "taskdesk", url.host == "join",
+              let items = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems else { return false }
+        let has = { (k: String) in !(items.first { $0.name == k }?.value ?? "").isEmpty }
+        return has("control") && has("target") && has("key") && !has("token")
+    }
+
+    /// What the app says to a computer's join code (`isComputerJoin`) instead of "not a connection link".
+    static var computerCodeHint: String {
+        tr("This code is for a computer. On a computer that is in already, open Settings › Taskdesk network › Add a phone and scan that code.")
     }
 
     /// Only Tailscale addresses (100.64.0.0/10) or MagicDNS names: a pairing link cannot point the app at another server.
@@ -939,6 +994,13 @@ struct API {
         return try JSONDecoder().decode(ArchivePage.self, from: await send(path, timeout: 15))
     }
     func events(_ id: String) async throws -> [ChatEvent] { try JSONDecoder().decode([ChatEvent].self, from: await send("/api/tasks/\(id)/events")) }
+    /// The chat's poll: `etag` is the chat the view has; nil `events` means it did not change (a 304 without a body, the
+    /// usual answer while nothing happens), so the phone neither downloads nor decodes the whole chat every 2.5 s.
+    func events(_ id: String, etag: String?) async throws -> (events: [ChatEvent]?, etag: String?) {
+        let r = try await exchange("/api/tasks/\(id)/events", ifNoneMatch: etag)
+        if r.notModified { return (nil, r.etag ?? etag) }
+        return (try JSONDecoder().decode([ChatEvent].self, from: r.data), r.etag)
+    }
     func folders() async throws -> [Folder] { try JSONDecoder().decode([Folder].self, from: await send("/api/folders")) }
     func me() async throws -> Me { try JSONDecoder().decode(Me.self, from: await send("/api/me", timeout: 6)) }
     func bots() async throws -> [BotStats] { try JSONDecoder().decode([BotStats].self, from: await send("/api/bots", timeout: 6)) }
@@ -1078,6 +1140,10 @@ struct API {
     func setLanguage(_ lang: String) async throws {
         _ = try await send("/api/settings/language", method: "POST", body: ["language": lang], timeout: 15)
     }
+
+    func setTimeZone(_ timeZone: String) async throws {
+        _ = try await send("/api/settings/time-zone", method: "POST", body: ["timeZone": timeZone], timeout: 6)
+    }
     func places(fresh: Bool = false) async throws -> [PlaceItem] { try JSONDecoder().decode([PlaceItem].self, from: await send(fresh ? "/api/places?fresh=1" : "/api/places", timeout: 20)) }
     /// Add an SSH place (an admin; the server checks it at once and answers with its status).
     func addPlace(name: String, ssh: String) async throws -> PlaceItem {
@@ -1094,11 +1160,13 @@ struct API {
 
     /// `note`: "option + note", the person's own text along with a picked option (server asks.ts withNote).
     /// `voice`: the id of a recording from `voice(wav:)`; `text` is then only the typed part (may be empty).
-    func reply(_ id: String, text: String, mode: String = "continue", askId: String? = nil, note: String? = nil, voice: String? = nil) async throws {
+    /// `voiceText`: the recording is dictated text sent before it was ready (a plain message, no audio).
+    func reply(_ id: String, text: String, mode: String = "continue", askId: String? = nil, note: String? = nil, voice: String? = nil, voiceText: Bool = false) async throws {
         var body: [String: Any] = ["text": text, "mode": mode]
         if let askId { body["askId"] = askId }
         if let note, !note.isEmpty { body["note"] = note }
         if let voice { body["voice"] = voice }
+        if voice != nil, voiceText { body["voiceText"] = true }
         _ = try await send("/api/tasks/\(id)/reply", method: "POST", body: body)
     }
 
@@ -1109,9 +1177,10 @@ struct API {
     /// `voice`: a recording as the task (`prompt` may be empty then; the title says "Voice message" until the transcript is in).
     /// `id`: picked by the app; it is also the send's Idempotency-Key (`newTaskKey`), so the same new task sent again (a
     /// try whose answer was lost, Open New task after "Not started", the voice outbox) never starts a second task.
-    func newTask(prompt: String, cwd: String, place: String? = nil, id: String? = nil, incognito: Bool = false, voice: String? = nil) async throws -> TaskItem {
+    func newTask(prompt: String, cwd: String, place: String? = nil, id: String? = nil, incognito: Bool = false, voice: String? = nil, voiceText: Bool = false) async throws -> TaskItem {
         var body: [String: Any] = ["prompt": prompt, "cwd": cwd]
         if let voice { body["voice"] = voice }
+        if voice != nil, voiceText { body["voiceText"] = true }
         if incognito { body["incognito"] = true }
         if let place, !incognito { body["place"] = place }
         if let id { body["id"] = id }
@@ -1136,6 +1205,15 @@ struct API {
         }
     }
 
+    /// The person's speech languages (Settings › Voice, GET /api/dictate), for Apple's speech to text on this phone.
+    /// Nil when Taskdesk cannot be reached (then the last known list counts).
+    func dictateLanguages() async -> [String]? {
+        guard let data = try? await send("/api/dictate", timeout: 4),
+              let o = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let list = o["languages"] as? [String] else { return nil }
+        return list
+    }
+
     /// Speech to text in Taskdesk (whisper.cpp). Empty when nothing was said.
     func dictate(wav: Data) async throws -> String {
         let (data, resp) = try await perform({
@@ -1156,10 +1234,15 @@ struct API {
     /// A voice message's recording (16 kHz mono WAV): saved in Taskdesk, which starts transcribing it at once. The id
     /// then goes with a reply or a new task; the phone never waits for the text. `key`: the recording's own
     /// Idempotency-Key (VoiceOutbox keeps one per recording), so a recording sent again is saved once.
-    func voice(wav: Data, key: String? = nil) async throws -> VoiceUpload {
+    /// `before`: dictation into a box: the box's text before the new text, for the clean-up.
+    func voice(wav: Data, key: String? = nil, before: String = "") async throws -> VoiceUpload {
         if API.viewOnly { throw APIError.viewOnly }
+        var q = URLComponents()
+        q.path = "/api/voice"
+        q.queryItems = [URLQueryItem(name: "lang", value: "auto")] + (before.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? [] : [URLQueryItem(name: "before", value: String(before.suffix(1500)))])
+        let path = q.string ?? "/api/voice?lang=auto"
         let (data, resp) = try await perform({
-            guard var r = request("/api/voice?lang=auto", method: "POST") else { return nil }
+            guard var r = request(path, method: "POST") else { return nil }
             r.setValue("audio/wav", forHTTPHeaderField: "content-type")
             r.timeoutInterval = 120
             return r
@@ -1172,10 +1255,19 @@ struct API {
         return try JSONDecoder().decode(VoiceUpload.self, from: data)
     }
 
+    /// A recording's text for the reply box (dictation, DictationJobs): Taskdesk waits up to 50 s for it, then says
+    /// "pending" and the app asks again. state: pending, done, empty or failed.
+    func voiceText(_ id: String) async throws -> (state: String, text: String, error: String?) {
+        let data = try await send("/api/voice/\(API.pathPart(id))/text", timeout: 70)
+        let o = (try? JSONSerialization.jsonObject(with: data) as? [String: Any]) ?? [:]
+        return (o["state"] as? String ?? "failed", (o["text"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines), o["error"] as? String)
+    }
+
     /// The AI clean-up in Taskdesk (filler words, self-corrections, punctuation). `finish`: the text was made on this
     /// device (Apple's speech to text), so Taskdesk first gives it the person's dictionary and filler words.
-    func cleanup(_ text: String, finish: Bool = false) async throws -> String {
-        let body: [String: Any] = finish ? ["text": text, "finish": true] : ["text": text]
+    func cleanup(_ text: String, finish: Bool = false, before: String = "") async throws -> String {
+        var body: [String: Any] = finish ? ["text": text, "finish": true] : ["text": text]
+        if !before.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { body["before"] = String(before.suffix(1500)) }
         let data = try await perform({
             guard var r = request("/api/dictate/cleanup", method: "POST", body: body) else { return nil }
             r.timeoutInterval = 10
@@ -1214,4 +1306,12 @@ final class NoRedirects: NSObject, URLSessionTaskDelegate {
                     newRequest request: URLRequest, completionHandler: @escaping (URLRequest?) -> Void) {
         completionHandler(nil)
     }
+}
+
+/// One field of a card's form (ask_user `fields`; kind "long" several lines, "code" a code from a device).
+struct CardFieldItem: Codable, Hashable {
+    var label: String
+    var placeholder: String?
+    var value: String?
+    var kind: String?
 }

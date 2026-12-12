@@ -20,9 +20,11 @@ import { can } from './authz.ts';
 import { LOCAL_CTX, type Ctx } from './ctx.ts';
 import { getPerson, isMultiplayer, listPeople, personByLogin } from './people.ts';
 import { PREVIEW_PREFIX, servePreview } from './preview.ts';
+import { AVATAR_PATH, serveAvatar } from './avatars.ts';
 import { isServer } from './mode.ts';
 import { meshConfig } from './mesh.ts';
 import { jsonCached, jsonCachedBy, requestUrl } from './routes/router.ts';
+import { toWire } from './publictask.ts';
 import { idempotent, IDEMPOTENT_SERVER_HEADER, tapBody } from './idempotency.ts';
 import { forgetPhoneSeen, notePhoneSeen, notifyTest, previewOf, registerPhone, removeDevice } from './push.ts';
 import { quietAway, viewOf } from '../web/view.ts';
@@ -220,7 +222,7 @@ function isLocal(ip: string): boolean {
 
 function json(res: http.ServerResponse, status: number, body: unknown) {
   res.writeHead(status, { 'content-type': 'application/json' });
-  res.end(JSON.stringify(body));
+  res.end(toWire(body));
 }
 
 /** Chat events for the phone: tool calls without their (large) input and output. The step list's tools keep theirs
@@ -238,6 +240,9 @@ export function slimEvents(list: ChatEvent[]) {
 const TASK_ACTIONS = new Set(['reply', 'react', 'send-now', 'cancel-queued', 'explain', 'next', 'todo', 'archive', 'unarchive', 'stop', 'resume', 'start-now', 'compact', 'clear', 'remind', 'unremind', 'place', 'card-command',
   // A Bot from the phone (docs/bots.md): its settings and End Bot, a rename, and its routines (pause, resume, run now).
   'bot', 'rename', 'pause-job', 'resume-job', 'run-job',
+  // Take a Bot over that its owner offered to the person, or say no (handover.ts checks it is their own click; the
+  // phone's bearer token is the person's, never an agent's).
+  'take-bot',
   // The model of a task (the Android app's model picker; the route checks the provider, as on the web).
   'model',
   // Priority on or off (pinned at the top, a pop-up and a time-sensitive push for its cards).
@@ -245,7 +250,9 @@ const TASK_ACTIONS = new Set(['reply', 'react', 'send-now', 'cancel-queued', 'ex
   // Pinned on or off (a Pinned group on top of the lists).
   'pin',
   // Mark a task read or unread (bold title in the list).
-  'seen']);
+  'seen',
+  // A voice bubble: Cancel while it transcribes, Transcribe again once it failed or heard nothing (#1254, as on the web).
+  'voice-cancel', 'voice-retry']);
 
 /** Which API calls the phone may make. Everything else (terminals, commands, sharing or removing accounts, editing providers, settings, place setup) stays on the computer. */
 export function allowed(method: string, parts: string[]): boolean {
@@ -284,12 +291,13 @@ export function allowed(method: string, parts: string[]): boolean {
   // its env file, so there the call stays off the phone.
   if (parts[1] === 'providers' && parts.length === 4 && parts[3] === 'key') return method === 'POST' && (!isServer() || isMultiplayer());
   // Dictation: the same whisper.cpp transcription and AI clean-up as on the Mac.
-  // Voice messages: the recording, transcribed after it was sent (voice.ts).
-  if (parts[1] === 'voice') return method === 'POST' && parts.length === 2;
-  if (parts[1] === 'dictate') return method === 'POST' && (parts.length === 2 || (parts.length === 3 && parts[2] === 'cleanup'));
+  // Voice messages: the recording, transcribed after it was sent (voice.ts); its text for the reply box (dictation).
+  if (parts[1] === 'voice') return (method === 'POST' && parts.length === 2) || (method === 'GET' && parts.length === 4 && parts[3] === 'text');
+  // GET: the person's dictation status with their languages (Apple Speech on the phone needs one).
+  if (parts[1] === 'dictate') return (method === 'POST' || (method === 'GET' && parts.length === 2)) && (parts.length === 2 || (parts.length === 3 && parts[2] === 'cleanup'));
   if (parts[1] === 'tasks' && parts.length === 2) return method === 'POST';
-  // The person's own "Working as its own chip"; every other setting stays on the Mac.
-  if (parts[1] === 'settings' && parts.length === 3 && (parts[2] === 'working-chip' || parts[2] === 'voice' || parts[2] === 'bug-offers' || parts[2] === 'language')) return method === 'POST';
+  // The phone can write specific personal settings through their dedicated routes.
+  if (parts[1] === 'settings' && parts.length === 3 && (parts[2] === 'working-chip' || parts[2] === 'voice' || parts[2] === 'bug-offers' || parts[2] === 'language' || parts[2] === 'time-zone')) return method === 'POST';
   // Settings › Care (routes/care.ts, docs/care.md): the status and the person's own care settings.
   if (parts[1] === 'care') return (parts.length === 2 && method === 'GET') || (parts.length === 3 && parts[2] === 'settings' && method === 'POST');
   // Bug reports to the Taskdesk team (routes/reports.ts): the list, a preview, sending, an offered report.
@@ -581,6 +589,11 @@ export function mobileHandler(api: ApiHandler, media: Handler, whois: Whois = ta
         const method = req.method ?? 'GET';
         const parts = url.pathname.split('/').filter(Boolean);
         if (url.pathname === '/media' && method === 'GET') return void media(req, res, url, ctx);
+        // A person's profile picture (avatars.ts): with the phone's bearer token, for the people of a shared server.
+        if (url.pathname.startsWith(AVATAR_PATH) && method === 'GET') {
+          if (!isMultiplayer()) return json(res, 404, { error: 'Not found' });
+          return void serveAvatar(res, url.pathname);
+        }
         // The list (tasklist.ts): slim, gzipped, with an ETag (an unchanged list is a 304 without a body);
         // `?archived=none` without the archive, which comes in pages from /api/tasks/archive.
         const listed = (t: Task) => { const s = slimTask(t); const preview = previewOf(t); return preview ? { ...s, preview } : s; };
@@ -601,7 +614,8 @@ export function mobileHandler(api: ApiHandler, media: Handler, whois: Whois = ta
           const task = getTask(parts[2]);
           // Same rule as the web's events route: the WhatsApp chat is its owner's alone (authz.ts `can`).
           if (!task || !can(ctx, task, 'read')) return json(res, 404, { error: 'No such task' });
-          return json(res, 200, slimEvents(getEvents(task.id)));
+          // gzipped with an ETag: the open chat polls every 2.5 s and mostly gets a 304 without a body.
+          return void jsonCached(req, res, slimEvents(getEvents(task.id)));
         }
         // A send the app repeats after it lost the answer (same Idempotency-Key) gets the first answer again instead of
         // running twice (idempotency.ts; docs/mesh.md "Requests and the connection").
