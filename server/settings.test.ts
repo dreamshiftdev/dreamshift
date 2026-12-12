@@ -1,5 +1,6 @@
 // A person's settings file is shared with serveraccounts.ts (accountOrder): saving a setting must keep it.
 // Also requestUrl (routes/router.ts): a request line that is no valid URL must not throw.
+// Also serveraccounts.ts: an accounts.json or settings.json that does not read is kept, not saved over (#1639).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -62,4 +63,23 @@ test('fullContext: off by default, each person their own', () => {
   assert.equal(settings.getSettings('ana').fullContext, true);
   settings.saveSettings({ fullContext: false }, 'ana');
   assert.equal(settings.getSettings('ana').fullContext, false);
+});
+
+test('loadRegistry: a missing accounts.json starts empty, a cut-off one throws and stays as it is', () => {
+  const file = path.join(data, 'accounts.json');
+  assert.deepEqual(accounts.loadRegistry(), { accounts: [] });
+  const cut = '{"accounts":[{"id":"acme","label":"ACME","owner":"company","sharedWith":["*"]},{"id":"side","owner":"ana"';
+  fs.writeFileSync(file, cut);
+  assert.throws(() => accounts.loadRegistry(), /^Error: The account registry \(accounts\.json\) does not read: /);
+  assert.equal(fs.readFileSync(file, 'utf8'), cut);
+  fs.rmSync(file);
+});
+
+test('writePersonOrder: a cut-off settings.json is kept and the order is not saved', () => {
+  const file = path.join(data, 'people', 'bob', 'settings.json');
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  const cut = '{"name":"Bob","onboardedAt":123,"accountOrder":["work"';
+  fs.writeFileSync(file, cut);
+  assert.throws(() => accounts.writePersonOrder('bob', ['private']), /^Error: Your settings file does not read, so the order was not saved: /);
+  assert.equal(fs.readFileSync(file, 'utf8'), cut);
 });

@@ -828,12 +828,22 @@ const mp = () => isServer() && isMultiplayer();
 export class Forbidden extends Error {}
 
 let reg: Registry | null = null;
+/** Why accounts.json does not read, when it does not: the registry is then only in memory and regSave writes nothing. */
+let regUnreadable: string | null = null;
 
 const envAccounts = () => parseServerAccounts(process.env);
 
 function registry(): Registry {
   if (reg) return regTidy(reg);
-  const r = loadRegistry();
+  let r: Registry;
+  try {
+    r = loadRegistry();
+  } catch (e) {
+    // The file stays as it is for an admin to repair. Tasks go on with the env accounts until then.
+    regUnreadable = (e as Error).message;
+    console.error(`taskdesk: ${regUnreadable}. Using the accounts of the environment and saving nothing to the file until it is fixed and the service restarts.`);
+    r = { accounts: [] };
+  }
   const { changed, imports } = syncFromEnv(r, envAccounts(), listPeople(), (id) => readToken(id) !== null);
   let dirty = changed;
   for (const i of imports) {
@@ -854,6 +864,10 @@ function registry(): Registry {
 
 function regSave() {
   if (!reg) return;
+  if (regUnreadable) {
+    console.error(`taskdesk: did not save the account registry, because ${regUnreadable}`);
+    return;
+  }
   try {
     saveRegistry(reg);
   } catch (e) {
@@ -873,7 +887,13 @@ function tokenOf(a: RegAccount): string | null {
  *  Claude Code's current login while it is valid. Stays in the service; never logged or returned. */
 export function planTokenOf(id: string): string | null {
   if (isMultiplayer()) {
-    const a = loadRegistry().accounts.find((x) => x.id === id);
+    let a: RegAccount | undefined;
+    try {
+      a = loadRegistry().accounts.find((x) => x.id === id);
+    } catch {
+      // accounts.json does not read: no account, so no plan.
+      return null;
+    }
     return a ? tokenOf(a) : null;
   }
   const c = readItem(LIVE, user())?.claudeAiOauth as Creds | undefined;

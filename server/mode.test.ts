@@ -459,6 +459,31 @@ test('multiplayer: tokens move into the store, owners from the env, loginFor per
   assert.equal(r.leak, 0);
 });
 
+test('multiplayer: a cut-off accounts.json is kept as it is, tasks still get the env account (#1639)', () => {
+  const secrets = fs.mkdtempSync(path.join(os.tmpdir(), 'td-mp-secrets-'));
+  const code = `
+const fs = await import('node:fs');
+const path = await import('node:path');
+const D = process.env.TASKDESK_DATA;
+fs.writeFileSync(path.join(D, 'people.json'), process.env.PEOPLE_JSON);
+const cut = '{"accounts":[{"id":"acme","label":"ACME","owner":"company","sharedWith":["*"]},{"id":"side","label":"SIDE","owner":"walt","sharedWith":["alice"]';
+fs.writeFileSync(path.join(D, 'accounts.json'), cut);
+const a = await import('./accounts.ts');
+const login = await a.loginFor('alice');
+// A turn's rate-limit event saves the registry: it must not write over the file.
+a.noteRateLimit({ status: 'allowed', rateLimitType: 'five_hour', utilization: 0.4 }, 'acme');
+console.log(JSON.stringify({ login, kept: fs.readFileSync(path.join(D, 'accounts.json'), 'utf8') === cut, files: fs.readdirSync(D).filter((f) => f.startsWith('accounts')) }));
+`;
+  const r = inMode(
+    { TASKDESK_MODE: 'server', TASKDESK_SECRETS_DIR: secrets, PEOPLE_JSON, TASKDESK_CLAUDE: '/usr/bin/false', TASKDESK_ACCOUNT_ACME_TOKEN: T('im'), TASKDESK_ACCOUNT_ACME_OWNER: 'company' },
+    code,
+  ) as Record<string, any>;
+  fs.rmSync(secrets, { recursive: true, force: true });
+  assert.deepEqual(r.login, { accountId: 'acme', secrets: { CLAUDE_CODE_OAUTH_TOKEN: T('im') } });
+  assert.equal(r.kept, true);
+  assert.deepEqual(r.files, ['accounts.json']);
+});
+
 test('loginFor without people.json is the login of today: the Mac has none, a single-user server the active account', () => {
   const code = `const a = await import('./accounts.ts'); console.log(JSON.stringify({ l: await a.loginFor(null), p: await a.loginFor('walt', { accountPin: 'b' }), s: a.sharedLogin() }));`;
   assert.deepEqual(inMode({}, code), { l: { accountId: '', secrets: {} }, p: { accountId: '', secrets: {} }, s: { accountId: '', secrets: {} } });
