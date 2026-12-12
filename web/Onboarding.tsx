@@ -24,6 +24,7 @@ import { ImportSessions } from './ImportSessions.tsx';
 import { tourButton } from './importcomputer.ts';
 import { isTyping } from './typing.ts';
 import { Mascot } from './Mascot.tsx';
+import { TourLogo } from './Logo.tsx';
 import { WhereFlow, setupApp } from './TourWhere.tsx';
 import { TourChoice } from './TourChoice.tsx';
 import { ConnectGithub } from './TourGithub.tsx';
@@ -465,7 +466,7 @@ export function Onboarding({
       <div className="drag-strip" />
       <div className="tour-top">
         <span className="tour-brand">
-          <svg className="tour-logo" viewBox="0 0 48 48" aria-hidden="true"><circle cx="24" cy="24" r="14" fill="none" stroke="currentColor" strokeWidth="5" strokeLinecap="round" strokeDasharray="60.9 27.0" transform="rotate(-112 24 24)" /><circle cx="11.1" cy="18.5" r="4.5" fill="var(--live)" /></svg> Taskdesk
+          <TourLogo /> Taskdesk
         </span>
         <span className="tour-dots" aria-label={tr('Step {n} of {total}', { n: SCREENS.indexOf(screen) + 1, total: SCREENS.length })}>
           {SCREENS.map((s) => (

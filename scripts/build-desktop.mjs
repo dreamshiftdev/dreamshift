@@ -283,6 +283,19 @@ if (WITH_SERVICE) {
   }
 }
 
+// 2a3. Windows: the web UI for the app's own first screen, the welcome tour's "Where should your agents live?"
+// (web/where.tsx, electron/apppage.cjs), since this app has no service to serve it.
+if (platform === 'win32') {
+  const web = path.join(out, 'resources', 'web');
+  // Vite's own bin with this Node: no pnpm.cmd, which Node runs only through a shell on Windows.
+  const vite = path.join(root, 'node_modules', 'vite', 'bin', 'vite.js');
+  const r = spawnSync(process.execPath, [vite, 'build', '--logLevel', 'warn', '--outDir', web, '--emptyOutDir'], { cwd: root, stdio: 'inherit' });
+  if (r.status !== 0 || !fs.existsSync(path.join(web, 'where.html'))) {
+    console.error('Could not build the web UI for the first screen (vite build).');
+    process.exit(1);
+  }
+}
+
 // 2b. Windows: our icon and name in the executable (Explorer, the taskbar, Task Manager), instead of Electron's.
 if (platform === 'win32') {
   const { rcedit } = await import('rcedit');
