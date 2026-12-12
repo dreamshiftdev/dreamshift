@@ -27,6 +27,7 @@ import { markResearching, readInbox, threadOfTask } from './inbox.ts';
 import { isManagerTask, managerTurnEnded } from './inboxmanager.ts';
 import { combinePicks, earlyCheckDue, earlyPrompt, earlySystem, judgeModel, parseEarly, parsePickIn, pickText, routeCalls, routeModeOf, routePrompt, routeSystemFor, runModelOf, sessionOptions, upgradeReason, upText } from './modelroute.ts';
 import { logRoute } from './routelog.ts';
+import { streamedLine, type Streamed } from './streamed.ts';
 import { afterRun, doneBackToWorkflows, gateDecision, gateFailure, isFailedEnd, isQuietEnd, jobConnectors, quietLineToHide, limitServers, quietNote, runGate, statePath, legacyStatePath, workflowEnd } from './schedgate.ts';
 import { jobLast } from './worklist.ts';
 import { downloadProfile, uploadCopyName, uploadPaths } from './uploadpaths.ts';
@@ -793,6 +794,11 @@ type Run = {
   tools: Set<string>;
   /** The service stops (drain): the session was ended at a safe point and goes on after the restart (no afterTurn). */
   parked?: boolean;
+  /** This run attached again to a session that outlived a restart of the service (reattach). */
+  reattached?: boolean;
+  /** This turn's streamed output (stream_event): all events, and the main thread's text pieces sent on as `delta`.
+   *  Logged at the end of each turn, so a session whose text does not stream shows where it stops. */
+  streamed?: Streamed;
   /** Claude Code under the relay (multiplayer): the session outlives a restart of the service (detach, reattach). An
    *  Antigravity turn under the relay, and a Codex turn after a reattach, have one too. */
   relay?: RelayChild;
@@ -2034,6 +2040,7 @@ async function readSession(task: Task, run: Run, provider: Provider, q: ReturnTy
       if (!run.fresh && getTask(task.id)?.resumeAt) updateTask(task.id, { resumeAt: null, lastUuid: m.uuid });
     } else if ((m.type === 'assistant' || m.type === 'user') && !m.parent_tool_use_id && m.uuid) run.lastUuid = m.uuid;
     if (m.type === 'result') saveSession(task.id, { lastUuid: run.lastUuid });
+    if (m.type === 'result' && provider.kind === 'claude') logStreamed(task.id, run);
     if (m.type === 'system' && (m as { subtype?: string }).subtype === 'commands_changed' && !run.fresh) {
       const c = (m as unknown as { commands?: SessionCommand[] }).commands;
       if (Array.isArray(c)) updateTask(task.id, { commands: shownCommands(c) });
@@ -3411,6 +3418,11 @@ function endSubagents(taskId: string) {
   updateTask(taskId, { subagents: list.map((a) => (a.status === 'running' ? { ...a, status: 'stopped', endedAt: Date.now() } : a)) });
 }
 
+function logStreamed(taskId: string, run: Run) {
+  console.log(streamedLine(taskId, run));
+  run.streamed = undefined;
+}
+
 function handleMessage(taskId: string, m: SDKMessage, run: Run, toolEvents: Map<string, string>, ownAccount = true, account: string | null = null) {
   const outcome = run.outcome;
   if (m.type === 'system' && m.subtype === 'init') {
@@ -3437,9 +3449,16 @@ function handleMessage(taskId: string, m: SDKMessage, run: Run, toolEvents: Map<
     }
     return;
   }
-  if (m.type === 'stream_event' && !m.parent_tool_use_id) {
+  if (m.type === 'stream_event') {
+    const seen = (run.streamed ??= { events: 0, pieces: 0, chars: 0 });
+    seen.events++;
+    if (m.parent_tool_use_id) return;
     const ev = m.event as { type: string; delta?: { type: string; text?: string } };
-    if (ev.type === 'content_block_delta' && ev.delta?.type === 'text_delta' && ev.delta.text) broadcast({ type: 'delta', taskId, text: ev.delta.text });
+    if (ev.type === 'content_block_delta' && ev.delta?.type === 'text_delta' && ev.delta.text) {
+      seen.pieces++;
+      seen.chars += ev.delta.text.length;
+      broadcast({ type: 'delta', taskId, text: ev.delta.text });
+    }
     return;
   }
   if (m.type === 'assistant' && !m.parent_tool_use_id) {
@@ -5318,6 +5337,7 @@ function resumeAfterRestart(t: Task, queued: string[], asked: boolean) {
  */
 async function reattach(t: Task, snap: RelaySnap, queued: string[], asked: boolean) {
   const run = runFromSnap(t.id, snap.run);
+  run.reattached = true;
   if (snap.run.scheduled) scheduledRuns.add(t.id);
   running.set(t.id, run);
   updateTask(t.id, { busy: true });
