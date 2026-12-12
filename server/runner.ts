@@ -29,7 +29,7 @@ import { combinePicks, earlyCheckDue, earlyPrompt, earlySystem, judgeModel, pars
 import { logRoute } from './routelog.ts';
 import { afterRun, doneBackToWorkflows, gateDecision, gateFailure, isFailedEnd, isQuietEnd, jobConnectors, quietLineToHide, limitServers, quietNote, runGate, statePath, legacyStatePath, workflowEnd } from './schedgate.ts';
 import { jobLast } from './worklist.ts';
-import { uploadCopyName, uploadPaths } from './uploadpaths.ts';
+import { downloadProfile, uploadCopyName, uploadPaths } from './uploadpaths.ts';
 import { isAgentCommand, shownCommands, type SessionCommand } from '../web/slash.ts';
 import { type AskEv, answerNote, cardBeforeAnswer, closedNote, asksQuestion, leftNote, stateBefore } from './asks.ts';
 import { asPerson, currentPerson, getSettings, macTasksOf, useMacOf, userName } from './settings.ts';
@@ -39,7 +39,8 @@ import { viewOf } from '../web/view.ts';
 import { isPriority } from '../web/priority.ts';
 import { getPerson, isMultiplayer, type Person } from './people.ts';
 import { CONFIG_DIR, chainParent, placeConfigDir, sessionGrepScript, uuidNeedle } from './sessionfile.ts';
-import { claudeSpawnerFor, engineRelay, freeUnit, wrapperHasAcpRelay, runAs, stopRunAs, tmpKeyForTask, unitForTask, withRefusal, wrapperExit, wrapperHasEngineRelay, wrapperHasRelay, wrapperRefusal, type RelayStart } from './runas.ts';
+import { BARE_EXIT, stderrTail, withStderrTail, type StderrTail } from './stderrtail.ts';
+import { claudeSpawnerFor, engineRelay, freeUnit, wrapperHasAcpRelay, runAs, stopRunAs, tmpKeyForTask, unitForTask, withRefusal, wrapperHasEngineRelay, wrapperHasRelay, wrapperRefusal, type RelayStart } from './runas.ts';
 import type { RelayChild } from './relaychild.ts';
 import { ownerName, taskdeskTools } from './tools.ts';
 import { toolCallsOf } from './toolcalls.ts';
@@ -52,7 +53,7 @@ import { cuaPermissions } from './macperms.ts';
 import { computerUseOn } from '../web/features.ts';
 import { claudeRun, reasoningOf } from '../web/modeloptions.ts';
 import { CLOSE_WAIT_MS, clearClosing, closingNote, closingNow, continueNote, markClosing, parseWips, touchedOf, wipAllScript, wipLines, type WipAt } from './closing.ts';
-import { browserExpected, browserFor, browserReady, macOnline, onHandBack, profileFor, sensitiveAfterTurn, setCallingTask, taskTab } from './browser.ts';
+import { BROWSER_DIR, browserExpected, browserFor, browserReady, macOnline, onHandBack, profileFor, sensitiveAfterTurn, setCallingTask, taskTab } from './browser.ts';
 import { checkWatches, COMMAND_TIMEOUT_MS, WATCH_POLL_MS, type WatchDeps } from './cardwatch.ts';
 import { MCP_TOKEN_HEADER, issuedMcpToken, mcpTokenFor, personHome, restoreMcpToken } from './authz.ts';
 import { openMcpForward } from './mcpforward.ts';
@@ -245,7 +246,9 @@ export function crashRetryDelay(error: string | undefined, tries: number, max = 
   if (!error || tries > max) return null;
   const e = error.trim();
   if (SESSION_LOST.test(e)) return tries === 1 ? 2 : 30 * tries;
-  if (/^Claude Code process (exited with code \d+|terminated by signal \w+)\.?$/.test(e) || TRANSIENT_ERROR.test(e)) return 30 * tries;
+  if (BARE_EXIT.test(e) || TRANSIENT_ERROR.test(e)) return 30 * tries;
+  // systemd-run found the unit's name still taken (ownerSpawner stops that unit): the next try starts in a free one.
+  if (/^Claude Code process exited with code \d+\. stderr: /.test(e) && UNIT_BUSY.test(e)) return 30 * tries;
   return null;
 }
 const crashTries = new Map<string, number>();
@@ -283,7 +286,8 @@ export { macGraceMs };
 export function macWentAway(error: string | null | undefined, connected: boolean): boolean {
   if (!error) return false;
   if (/The (Mac|computer) is not connected|Could not reach the Mac|The Mac went offline/i.test(error)) return true;
-  return !connected && /^Claude Code process (exited with code \d+|terminated by signal \w+)\.?$/.test(error.trim());
+  // The channel's own last words may come in as stderr (stderrtail.ts): still the Mac going away.
+  return !connected && /^Claude Code process (exited with code \d+|terminated by signal \w+)(\.?$|\. stderr: )/.test(error.trim());
 }
 /**
  * May a task on the person's Mac move to the server by itself when the Mac is gone? Only on a Taskdesk server (the
@@ -754,6 +758,8 @@ type Run = {
    *  stderr ended (the SDK may report the exit before the last stderr line came in). */
   refusal?: string | null;
   stderrEnd?: () => Promise<void>;
+  /** The session's stderr when Taskdesk spawned Claude Code itself (stderrtail.ts): the reason of a bare exit. */
+  stderrTail?: StderrTail;
   /** The task's state before the person's message that started this turn: a turn that only answered questions
    *  goes back to it. */
   before?: { status: Task['status']; pending: Task['pending'] };
@@ -985,7 +991,7 @@ export function sessionOn(p: Provider, model: string, owner: Pick<Person, 'id'> 
 /** A provider that is gone never falls back to Claude quietly. */
 function providerOf(task: Task): Provider {
   const p = getProvider(task.provider);
-  if (task.provider && p.id !== task.provider) throw new Error(`The provider "${task.provider}" of this task was removed. Pick another model: ⌘K → Change the model of this task.`);
+  if (task.provider && p.id !== task.provider) throw new Error(`The provider "${task.provider}" of this task was removed. Pick another model: ⌘⇧M (⌘K → Model…).`);
   return p;
 }
 
@@ -1608,9 +1614,10 @@ async function driveTurn(task: Task, run: Run, provider: Provider, go: () => Pro
     if (run.abort.signal.aborted) run.outcome.aborted = !run.sendNow;
     else {
       const error = err instanceof Error ? err.message : String(err);
-      // A refusal of the run-as wrapper (exit 2): its reason, so the error names the cause and is not retried.
-      if (run.stderrEnd && !run.refusal && wrapperExit(error)) await Promise.race([run.stderrEnd(), new Promise((r) => setTimeout(r, 1000).unref())]);
-      run.outcome.error = withRefusal(error, run.refusal ?? null);
+      // A refusal of the run-as wrapper (exit 2): its reason, so the error names the cause and is not retried. Any
+      // other bare exit gets the last stderr (the SDK adds it only to processes it spawned itself), so it names its cause.
+      if (run.stderrEnd && !run.refusal && BARE_EXIT.test(error.trim())) await Promise.race([run.stderrEnd(), new Promise((r) => setTimeout(r, 1000).unref())]);
+      run.outcome.error = withStderrTail(withRefusal(error, run.refusal ?? null), run.stderrTail?.text());
     }
   } finally {
     // Also after a stop or an error (no result came): the next message's parent is the session's last entry.
@@ -1717,14 +1724,24 @@ function uploadsForSession(task: Task, place: Place, owner: Person | null, messa
 
 /**
  * Multiplayer: files dropped into a message live in the service's uploads folder (voice recordings in its voice
- * folder), which the owner's user cannot read. Copies each one the message names into the owner's
- * ~/tmp/taskdesk-uploads (through the wrapper, as them) and points the message there. A file that cannot be copied keeps its path (the agent then says it cannot read it).
+ * folder, server-browser downloads in its browser folder), which the owner's user cannot read. Copies each one the
+ * message names into the owner's ~/tmp/taskdesk-uploads (through the wrapper, as them) and points the message there.
+ * A file that cannot be copied keeps its path (the agent then says it cannot read it).
  */
 async function shareUploads(owner: Person, cwd: string, taskId: string, message: string, incognito: boolean, writers: readonly (string | null | undefined)[]): Promise<string> {
   const root = path.join(DATA_DIR, 'uploads') + path.sep;
   const isFile = (p: string) => { const real = path.resolve(p); return real.startsWith(root) && !!fs.statSync(real, { throwIfNoEntry: false })?.isFile() && uploadMayGo(real, writers); };
+  // Files the server browser downloaded (the downloads chip's "Send to agent"): one folder per profile, the person's
+  // id in multiplayer, so only a download of the owner's or a writer's own profile goes.
+  const dlRoot = path.join(BROWSER_DIR, 'downloads') + path.sep;
+  const dlReal = fs.existsSync(dlRoot) ? fs.realpathSync(dlRoot) + path.sep : dlRoot;
+  const isDownload = (p: string) => {
+    const real = fs.realpathSync(p);
+    const profile = downloadProfile(real, dlReal);
+    return !!profile && writers.includes(profile) && fs.statSync(real).isFile();
+  };
   let out = message;
-  for (const from of [...uploadPaths(message, root, isFile), ...taskVoiceFiles(message, taskId)]) {
+  for (const from of [...uploadPaths(message, root, isFile), ...uploadPaths(message, dlRoot, isDownload), ...taskVoiceFiles(message, taskId)]) {
     const real = path.resolve(from);
     const name = uploadCopyName(real);
     // runAs throws on a bad person or folder: then the file keeps its path, as for a failed copy.
@@ -1914,7 +1931,10 @@ async function runClaude(task: Task, run: Run, provider: Provider, message: stri
   if (onMac) cwd = await prepareMacFolder(owner?.id ?? null, task.id, task.cwd, log);
   if (run.abort.signal.aborted) throw new Error('aborted');
   if (incog) cwd = INCOGNITO_HOME;
+  const tail = stderrTail();
+  run.stderrTail = tail;
   const spawner = owner && !onMac ? await ownerSpawner(owner, task.id, incog ? INCOGNITO_HOME : task.cwd, login.env, (d) => {
+    tail.add(d);
     run.refusal = wrapperRefusal(d) ?? run.refusal;
     if (/error|taskdesk-as:/i.test(d)) console.error(`[${task.id}@${owner.id}] ${d.trim()}`);
   }, undefined, incog ? boxFor(task.id) : undefined, relayStart(run, incog, attach)) : null;
@@ -1960,9 +1980,9 @@ async function runClaude(task: Task, run: Run, provider: Provider, message: stri
       // Server mode has no Chrome next to it: no --chrome (agents use headless Playwright there).
       extraArgs: !onMac && (remote || !caps.chromeLocal) ? { 'replay-user-messages': null } : { chrome: null, 'replay-user-messages': null },
       abortController: run.abort,
-      ...(remote ? { spawnClaudeCodeProcess: remoteSpawner(place, cwd, secrets, (d) => /error/i.test(d) && console.error(`[${task.id}@${place.id}] ${d.trim()}`)) } : {}),
+      ...(remote ? { spawnClaudeCodeProcess: remoteSpawner(place, cwd, secrets, (d) => (tail.add(d), /error/i.test(d) && console.error(`[${task.id}@${place.id}] ${d.trim()}`))) } : {}),
       ...(spawner ? { spawnClaudeCodeProcess: spawner.spawn } : {}),
-      ...(onMac ? { spawnClaudeCodeProcess: macSpawner(owner?.id ?? null, task.id, cwd, provider.kind === 'claude' ? (login.env.CLAUDE_CODE_OAUTH_TOKEN ?? null) : null, login.env.ANTHROPIC_API_KEY ?? null) } : {}),
+      ...(onMac ? { spawnClaudeCodeProcess: macSpawner(owner?.id ?? null, task.id, cwd, provider.kind === 'claude' ? (login.env.CLAUDE_CODE_OAUTH_TOKEN ?? null) : null, login.env.ANTHROPIC_API_KEY ?? null, tail.add) } : {}),
       includePartialMessages: true,
       agentProgressSummaries: true,
       ...(sessionHooks(task, !!run.fresh, !remote && !onMac && !incog) ? { hooks: sessionHooks(task, !!run.fresh, !remote && !onMac && !incog) } : {}),
@@ -2509,7 +2529,7 @@ function loopTarget(task: Task, provider: Provider, model = task.model || provid
   const ep = loopEndpoint(provider, readKeyFor(provider.key, isMultiplayer() ? task.owner ?? null : null));
   if (!ep.baseUrl) throw new Error(`${provider.name} has no address. Set it in Settings › Models.`);
   if (provider.key && !ep.apiKey && needsKey(provider)) throw new Error(`${provider.name}: the key ${provider.key} is missing. Add it in Settings › Models.`);
-  if (!model) throw new Error(`${provider.name} has no model for this task. Pick one: ⌘K → Change the model of this task.`);
+  if (!model) throw new Error(`${provider.name} has no model for this task. Pick one: ⌘⇧M (⌘K → Model…).`);
   // OpenRouter: the cost of each call in its usage. Only there: other servers may refuse a field they do not know.
   return { ...ep, model, ...(provider.kind === 'openrouter' ? { extraBody: { usage: { include: true } } } : {}) };
 }
@@ -3096,7 +3116,7 @@ async function acpTurn(task: Task, run: Run, provider: Provider, message: string
           addEvent(task.id, { kind: 'status', text: `${provider.name} offered no ${task.model} for this account. Using ${replacement}.` });
         }
       } catch (e) {
-        throw new Error(`${provider.name} has no model "${task.model}"${spec ? '' : ' for this Google account'} (${(e as Error).message}). Pick another one: ⌘K → Change the model of this task.`);
+        throw new Error(`${provider.name} has no model "${task.model}"${spec ? '' : ' for this Google account'} (${(e as Error).message}). Pick another one: ⌘⇧M (⌘K → Model…).`);
       }
     }
     // The person's picks of the model's options: only values this live session lists.
