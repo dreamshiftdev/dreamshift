@@ -117,6 +117,11 @@ final class AgentText: ObservableObject {
         for id in boxes.keys { end(id) }
     }
 
+    /// Another pairing (another server or person): no text of the old one stays.
+    static func resetAll() {
+        for b in boxes.values { b.clear() }
+    }
+
     /// After a load of the chat: the text goes once the chat shows its message (in the same update, so it takes the
     /// bubble's place without a flash), or once a load that started after the end came in.
     func settle(_ events: [ChatEvent], loadStarted: Date = .distantPast) {

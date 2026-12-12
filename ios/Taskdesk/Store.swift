@@ -310,6 +310,7 @@ final class Store: ObservableObject {
         if !places.isEmpty { places = [] }
         if brokenLogins != 0 { brokenLogins = 0 }
         if serverBrowser { serverBrowser = false }
+        AgentText.resetAll()  // the agent texts streamed from the server before
         loaded = false
         fetched = false
     }

@@ -114,7 +114,10 @@ function listen() {
       let p = partials.get(m.taskId);
       if (!p) partials.set(m.taskId, (p = { text: '', gen: ++gens }));
       if (p.text.length >= MAX_PARTIAL) return;
-      p.text += text.slice(0, MAX_PARTIAL - p.text.length);
+      let add = text.slice(0, MAX_PARTIAL - p.text.length);
+      // Cut at the cap: never in the middle of a surrogate pair.
+      if (add.length < text.length && /[\ud800-\udbff]$/.test(add)) add = add.slice(0, -1);
+      p.text += add;
       for (const s of streams) if (s.watch === m.taskId) markText(s);
     } else if (m.type === 'delta-clear' && m.taskId) {
       const p = partials.get(m.taskId);
