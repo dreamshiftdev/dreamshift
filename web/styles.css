@@ -1714,6 +1714,10 @@ label.set-row { cursor: pointer; }
   .settings-item-label { flex: none; overflow: visible; }
   .settings-item-keys, .settings-item-state { display: none; }
   .settings-pane-inner { padding: 16px; }
+  /* While searching, the box and the hits fill the strip's width; the hits scroll in a capped height so the open section stays in view below. */
+  .settings-nav:has(.settings-hits) { flex-wrap: wrap; overflow-y: auto; max-height: 45%; scrollbar-width: auto; }
+  .settings-nav:has(.settings-hits) .settings-search { flex: 1 0 100%; margin: 0 0 4px; }
+  .settings-nav:has(.settings-hits) .settings-hits { flex: 1 0 100%; }
 }
 /* Phone reading size: chat text one step above the desktop's, like the list titles; no key hints on buttons. */
 @media (max-width: 700px) {
