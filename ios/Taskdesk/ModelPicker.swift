@@ -81,7 +81,7 @@ struct ModelPicker: View {
             }
         }
         .padding(.horizontal, 10).padding(.vertical, 9)
-        .background(Palette.surfaceHover, in: RoundedRectangle(cornerRadius: 10))
+        .background(Color(uiColor: .tertiarySystemFill), in: RoundedRectangle(cornerRadius: 10))
         .padding(.horizontal, 16).padding(.top, 8).padding(.bottom, 8)
     }
 
@@ -118,7 +118,7 @@ struct ModelPicker: View {
         } label: {
             logo(on)
                 .frame(width: 44, height: 44)
-                .background(on ? Palette.ink : Palette.surfaceHover, in: RoundedRectangle(cornerRadius: 12))
+                .background(on ? Palette.ink : Color(uiColor: .tertiarySystemFill), in: RoundedRectangle(cornerRadius: 12))
                 .opacity(dim && !on ? 0.5 : 1)
         }
         .buttonStyle(.plain)
