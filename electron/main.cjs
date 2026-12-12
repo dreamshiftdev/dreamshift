@@ -844,7 +844,7 @@ function netReport(force = false) {
   netRun ??= netcheck
     .runChecks({
       online: () => net.isOnline(),
-      server: () => netcheck.probeServer({ url: URL, headers: meshHeaders(), mesh: !!MESH, ensureMesh }),
+      server: () => netcheck.probeServer({ url: URL, headers: meshHeaders(), mesh: !!MESH, control: MESH?.control, ensureMesh }),
       mesh: !!MESH,
     })
     .then((r) => (netLast = r))
