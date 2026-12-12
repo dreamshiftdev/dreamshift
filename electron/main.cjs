@@ -1613,21 +1613,28 @@ function computerLabel() {
   const word = s === 'connected' ? L('connected') : s === 'waiting-for-ok' ? L('waiting for your OK in Settings › Your computer') : s === 'connecting' ? L('connecting…') : L('offline');
   return L('This computer: {state}', { state: word });
 }
-/** The local OK (no Touch ID here): a dialog naming the task and the exact command; unanswered = not allowed. */
-async function confirmOnComputer({ task, command, kind, timeoutMs }) {
-  const { message, detail } = computerAgent.confirmText({ task, command, kind });
+/** The local OK (no Touch ID here): a short dialog, what it is for, the task and the start of the command; "Show the
+ *  command" shows all of it and asks again; unanswered = not allowed. */
+async function confirmOnComputer({ task, command, kind, purpose, timeoutMs }) {
+  const { message, detail, full } = computerAgent.confirmText({ task, command, kind, purpose });
   const ac = new AbortController();
   const t = setTimeout(() => ac.abort(), timeoutMs);
   const parent = win && !win.isDestroyed() ? win : null;
+  const box = (opts) => (parent ? dialog.showMessageBox(parent, { ...opts, signal: ac.signal }) : dialog.showMessageBox({ ...opts, signal: ac.signal }));
   try {
     if (parent) {
       if (parent.isMinimized()) parent.restore();
       parent.flashFrame(true);
     }
     if (Notification.isSupported()) new Notification({ title: L('Taskdesk asks'), body: message }).show();
-    const opts = { type: 'question', title: L('Run on this computer?'), message, detail, buttons: [L('Allow for this task'), L('Don’t allow')], defaultId: 1, cancelId: 1, noLink: true, signal: ac.signal };
-    const r = parent ? await dialog.showMessageBox(parent, opts) : await dialog.showMessageBox(opts);
-    return r.response === 0 && !ac.signal.aborted;
+    const buttons = [L('Allow for this task'), L('Don’t allow'), ...(full ? [L('Show the command')] : [])];
+    for (;;) {
+      const r = await box({ type: 'question', title: L('Run on this computer?'), message, detail, buttons, defaultId: 1, cancelId: 1, noLink: true });
+      if (ac.signal.aborted) return false;
+      if (r.response !== 2) return r.response === 0;
+      await box({ type: 'info', title: L('The command'), message, detail: full, buttons: [L('Back')], defaultId: 0, cancelId: 0, noLink: true });
+      if (ac.signal.aborted) return false;
+    }
   } catch (err) {
     console.log('[computer]', err?.message || err);
     return false;

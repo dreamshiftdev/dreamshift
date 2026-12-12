@@ -357,9 +357,10 @@ export function Onboarding({
       return SCREENS[Math.max(0, to)];
     });
   }, [SCREENS, cu, cuaHere]);
-  const importBtn = tourButton({ ticked: importCtl?.ticked ?? 0, busy: importCtl?.busy ?? false, results: importCtl?.results ?? null });
+  const importBtn = tourButton({ ticked: importCtl?.ticked ?? 0, busy: importCtl?.busy ?? false, reading: importCtl?.reading, unread: importCtl?.unread, results: importCtl?.results ?? null });
   const importPrimary = useCallback(() => {
     if (importBtn.action === 'import') importCtl?.run();
+    else if (importBtn.action === 'scan') importCtl?.scan();
     else if (importBtn.action === 'next') next();
   }, [importBtn.action, importCtl, next]);
 
@@ -622,6 +623,10 @@ export function Onboarding({
             <div className="tour-foot">
               <Button variant="ghost" onClick={back} kbd="←">
                 {tr('Back')}</Button>
+              {importBtn.action === 'scan' && (
+                <Button variant="ghost" onClick={next}>
+                  {tr('Not now')}</Button>
+              )}
               <Button variant="primary" disabled={importBtn.action === 'wait'} onClick={importPrimary}>
                 {importBtn.label} {importBtn.keys && <Kbd>{importBtn.keys}</Kbd>}
               </Button>
