@@ -45,15 +45,13 @@ import dev.taskdesk.mobile.Store
 import dev.taskdesk.mobile.api.Folder
 import dev.taskdesk.mobile.api.Model
 import dev.taskdesk.mobile.api.Place
-import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.style.TextOverflow
 import dev.taskdesk.mobile.ModelOptions
 import dev.taskdesk.mobile.ModelRows
 import dev.taskdesk.mobile.api.ProviderUsage
@@ -194,24 +192,24 @@ private fun ModelField(model: String, traits: Map<String, JsonPrimitive>, models
     val provider = providers.firstOrNull { it.id == pick.provider }
     val detail = ModelOptions.detail(optionsOf(models, pick), traits).split(" · ").filter { it.isNotEmpty() }.joinToString(" · ") { tr(it) }
     val name = when (model) { "" -> tr("Default"); "auto" -> tr("Automatic"); else -> m?.label?.ifBlank { null } ?: pick.model }
-    Column {
-        Text(tr("Model"), style = MaterialTheme.typography.labelMedium, color = p.inkFaint, modifier = Modifier.padding(start = 4.dp, bottom = 4.dp))
-        Row(
-            Modifier.fillMaxWidth().heightIn(min = 56.dp).border(1.dp, p.line, androidx.compose.foundation.shape.RoundedCornerShape(8.dp))
-                .clickable(onClick = onClick).semantics(mergeDescendants = true) { contentDescription = listOf(tr("Model"), name, detail).filter { it.isNotEmpty() }.joinToString(", ") }
-                .padding(horizontal = 16.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            when {
-                model == "auto" -> Icon(Icons.Filled.Refresh, null, tint = p.ink, modifier = Modifier.size(20.dp))
-                provider != null -> ProviderLogo(ModelRows.logoKey(ModelRows.Provider(provider.id, provider.name, provider.kind, provider.ready, provider.agent)), 20)
-            }
-            Text(name, color = p.ink, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
-            if (detail.isNotEmpty()) Text(detail, color = p.inkFaint, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium)
-            Spacer(Modifier.weight(1f))
-            Icon(Icons.Filled.ArrowDropDown, null, tint = p.inkFaint)
-        }
+    // The same outlined field as Folder and Runs on; a layer on top takes the tap (a read-only field keeps its own).
+    Box(Modifier.fillMaxWidth()) {
+        OutlinedTextField(
+            value = if (detail.isEmpty()) name else "$name · $detail",
+            onValueChange = {},
+            readOnly = true,
+            singleLine = true,
+            label = { Text(tr("Model")) },
+            leadingIcon = when {
+                model == "auto" -> ({ Icon(Icons.Filled.Refresh, null, tint = p.ink, modifier = Modifier.size(20.dp)) })
+                provider != null -> ({ ProviderLogo(ModelRows.logoKey(ModelRows.Provider(provider.id, provider.name, provider.kind, provider.ready, provider.agent)), 20) })
+                else -> null
+            },
+            trailingIcon = { Icon(Icons.Filled.ArrowDropDown, null) },
+            modifier = Modifier.fillMaxWidth(),
+        )
+        Box(Modifier.matchParentSize().padding(top = 8.dp).clickable(onClick = onClick)
+            .semantics { contentDescription = listOf(tr("Model"), name, detail).filter { it.isNotEmpty() }.joinToString(", ") })
     }
 }
 
