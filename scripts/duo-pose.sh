@@ -5,7 +5,7 @@
 # Used by scripts/duo-poses.sh and the iPhone Duo lane of .github/workflows/store-shots.yml.
 set -uo pipefail
 POSE="${1:?Open, Closed or Partially Open}"
-for _ in 1 2 3 4 5 6; do
+for _ in $(seq 1 12); do  # Device Hub can take a minute to show its window after it starts
   ERR="$(osascript - "$POSE" 2>&1 >/dev/null <<'AS'
 on press(l, want)
 repeat with x in l
