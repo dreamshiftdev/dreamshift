@@ -21,6 +21,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -113,10 +114,16 @@ fun PairScreen(onPair: (String) -> Boolean, onBack: (() -> Unit)? = null, joinin
             tr("Scan any Taskdesk code: your server's setup code, a computer code or a phone code from Settings › Places › Taskdesk network. Server in your tailnet instead? Press ⇧I on your computer and scan that code with Tailscale on."),
             color = p.inkMuted,
         )
-        if (joining) Text(tr("Joining the Taskdesk network…"), color = p.ink, style = MaterialTheme.typography.titleMedium)
         if (joinError != null) Text(joinError, color = MaterialTheme.colorScheme.error)
         val frame = Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(16.dp))
-        when (cam) {
+        // Once a code is read and the phone joins, the camera gives way to a loading view of the same size.
+        if (joining) Box(frame.background(p.inkMuted.copy(alpha = 0.08f)), contentAlignment = Alignment.Center) {
+            Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                CircularProgressIndicator(color = p.ink)
+                Text(tr("Joining your server…"), color = p.ink, style = MaterialTheme.typography.titleMedium)
+                Text(tr("This can take up to a minute."), color = p.inkMuted, style = MaterialTheme.typography.bodySmall)
+            }
+        } else when (cam) {
             Cam.Granted -> Box(frame) {
                 QrScanner(
                     onCode = { code ->

@@ -3,7 +3,7 @@
 // service and start it themselves when no server is set (localservice.cjs); a server stays the second choice on the
 // start page. Windows has no local service and no AppleScript: the app shows a Taskdesk server (its address on the
 // start page or `--server=…`).
-const { app, autoUpdater, BrowserWindow, Menu, Notification, clipboard, dialog, ipcMain, net, powerMonitor, protocol, screen, session, shell, systemPreferences } = require('electron');
+const { app, autoUpdater, BrowserWindow, Menu, Notification, clipboard, dialog, ipcMain, nativeTheme, net, powerMonitor, protocol, screen, session, shell, systemPreferences } = require('electron');
 const { execFile, execFileSync, spawn } = require('node:child_process');
 const fs = require('node:fs');
 const os = require('node:os');
@@ -14,7 +14,7 @@ const netcheck = require('./netcheck.cjs');
 const dictation = require('./dictation.cjs');
 const lifecycle = require('./lifecycle.cjs');
 const server = require('./server.cjs');
-const { mainWindowOptions } = require('./window.cjs');
+const { mainWindowOptions, windowBackground } = require('./window.cjs');
 const approval = require('./approval.cjs');
 const launchd = require('./launchd.cjs');
 const perms = require('./permissions.cjs');
@@ -1216,7 +1216,7 @@ function keepDockIcon() {
 let mainOpened = false; // the main window was opened in this run (lifecycle.afterAllClosed)
 function createWindow() {
   mainOpened = true;
-  win = new BrowserWindow(mainWindowOptions(startBounds(), path.join(__dirname, 'preload.cjs')));
+  win = new BrowserWindow(mainWindowOptions(startBounds(), path.join(__dirname, 'preload.cjs'), undefined, undefined, nativeTheme.shouldUseDarkColors));
   taskbarDetails(win);
   win.once('ready-to-show', () => {
     win.setBounds(startBounds());
@@ -1417,7 +1417,7 @@ function openPrivate() {
     return;
   }
   const b = halves().left;
-  privateWin = new BrowserWindow({ ...mainWindowOptions({ ...b, x: b.x + 40, y: b.y + 40 }, path.join(__dirname, 'activate-preload.cjs')), title: L('Taskdesk · Private') });
+  privateWin = new BrowserWindow({ ...mainWindowOptions({ ...b, x: b.x + 40, y: b.y + 40 }, path.join(__dirname, 'activate-preload.cjs'), undefined, undefined, nativeTheme.shouldUseDarkColors), title: L('Taskdesk · Private') });
   taskbarDetails(privateWin);
   privateWin.once('ready-to-show', () => privateWin?.show());
   privateWin.webContents.setWindowOpenHandler(({ url }) => {
@@ -2497,7 +2497,7 @@ function offerInstall() {
       titleBarStyle: 'hiddenInset',
       title: L('Install Taskdesk'),
       show: false,
-      backgroundColor: '#fafaf8',
+      backgroundColor: windowBackground(nativeTheme.shouldUseDarkColors),
       webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false },
     });
     // Closing the window quits (nothing else is open yet): the person did not want Taskdesk now.

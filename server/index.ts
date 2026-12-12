@@ -201,7 +201,8 @@ const MIME: Record<string, string> = {
 // While `vite build` rewrites dist/ (pnpm watch, install.sh), index.html is gone for a moment: a short page that
 // tries again, never a blank window.
 const BUILDING_PAGE = `<!doctype html><meta charset="utf-8"><meta http-equiv="refresh" content="1"><title>Taskdesk</title>
-<body style="font:14px -apple-system,sans-serif;background:#fafaf8;color:#645d57;display:grid;place-items:center;height:100vh;margin:0">Loading the new version…</body>`;
+<meta name="color-scheme" content="light dark"><style>body{background:#ffffff;color:#52525b}@media (prefers-color-scheme:dark){body{background:#09090b;color:#a1a1aa}}</style>
+<body style="font:14px -apple-system,sans-serif;display:grid;place-items:center;height:100vh;margin:0">Loading the new version…</body>`;
 
 function serveStatic(res: http.ServerResponse, pathname: string) {
   let file = path.join(DIST, pathname);

@@ -178,9 +178,6 @@ struct PairView: View {
                     .font(.callout)
                 scanner
                     .listRowInsets(EdgeInsets())
-                if joining {
-                    HStack(spacing: 8) { ProgressView().controlSize(.small); Text(tr("Joining your server…")).font(.footnote).foregroundStyle(Palette.inkMuted) }
-                }
                 if let joinError {
                     Text(tr("Cannot join: {error}", ["error": joinError])).font(.footnote).foregroundStyle(Palette.danger)
                 }
@@ -211,7 +208,17 @@ struct PairView: View {
         .onChange(of: phase) { _, p in if p == .active { camera = CameraAccess.current } }
     }
 
+    /// Once a code is read and the phone joins, the camera gives way to a loading view of the same size (the camera
+    /// kept showing the code, as if nothing happened).
     @ViewBuilder private var scanner: some View {
+        if joining {
+            JoiningView()
+        } else {
+            cameraView
+        }
+    }
+
+    @ViewBuilder private var cameraView: some View {
         switch camera {
         case .granted:
             QRScanner { code in scanned(code) }
@@ -277,6 +284,21 @@ struct PairView: View {
             do { try await store.join(p) } catch { joinError = error.localizedDescription }
             joining = false
         }
+    }
+}
+
+/// Where the camera was while a scanned code joins: a spinner and what happens, in the camera's square.
+struct JoiningView: View {
+    var body: some View {
+        VStack(spacing: 14) {
+            ProgressView().controlSize(.large)
+            Text(tr("Joining your server…")).font(.headline).foregroundStyle(Palette.ink)
+            Text(tr("This can take up to a minute.")).font(.footnote).foregroundStyle(Palette.inkMuted)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .aspectRatio(1, contentMode: .fit)
+        .background(Palette.inkMuted.opacity(0.08))
+        .accessibilityElement(children: .combine)
     }
 }
 
