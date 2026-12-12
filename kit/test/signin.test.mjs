@@ -14,7 +14,7 @@ process.env.HOME = root
 process.env.TASKDESK_KIT_HOME = path.join(root, 'kit')
 const dir = process.env.TASKDESK_KIT_HOME
 fs.mkdirSync(path.join(dir, 'google'), { recursive: true })
-const { googleAccount, loadSignins, recordSignin, setMaxAge, signinState, tokenFile } = await import('../lib/signin.mjs')
+const { emailOf, googleAccount, loadSignins, recordSignin, setMaxAge, signinState, tokenFile } = await import('../lib/signin.mjs')
 
 const google = (email, extra = {}) => ({ recipe: 'google', type: 'stdio', command: 'uvx', email, env: { USER_GOOGLE_EMAIL: email, WORKSPACE_MCP_CREDENTIALS_DIR: '${TASKDESK_KIT_HOME}/google' }, ...extra })
 const DAY = 24 * 3600e3
@@ -26,6 +26,18 @@ test('only Google accounts with a token file here count, never a protected one',
   assert.equal(googleAccount({ type: 'http', url: 'https://x' }), false)
   assert.equal(tokenFile(google('a@example.com')), path.join(dir, 'google', 'a@example.com.json'))
   assert.equal(tokenFile(google('../evil')), null)
+})
+
+test('emailOf: the email field wins, then the env var, else nothing', () => {
+  assert.equal(emailOf({ email: 'a@example.com' }), 'a@example.com')
+  assert.equal(emailOf({ email: 'a@example.com', env: { USER_GOOGLE_EMAIL: 'env@example.com' } }), 'a@example.com')
+  assert.equal(emailOf({ env: { USER_GOOGLE_EMAIL: 'env@example.com' } }), 'env@example.com')
+  assert.equal(emailOf({ email: null, env: { USER_GOOGLE_EMAIL: 'env@example.com' } }), 'env@example.com')
+  assert.equal(emailOf({ email: '', env: { USER_GOOGLE_EMAIL: 'env@example.com' } }), '')
+  assert.equal(emailOf({}), undefined)
+  assert.equal(emailOf({ env: {} }), undefined)
+  assert.equal(emailOf(null), undefined)
+  assert.equal(emailOf(undefined), undefined)
 })
 
 test('signed in while the token file is there; no maximum age: no end', () => {
