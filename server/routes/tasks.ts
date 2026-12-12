@@ -18,7 +18,7 @@ import { modelFor } from './accounts.ts';
 import { listAccounts } from '../accounts.ts';
 import { folders, gitInfoAs } from './system.ts';
 import { FileError, changesOf, readPath, writePath } from '../taskfiles.ts';
-import { jobZone, timeLabel, zoneOrNull } from '../cronzone.ts';
+import { cardReminderAt, jobZone, personZone, timeLabel, zoneOrNull } from '../cronzone.ts';
 import { askSmall, nextCron, stateFileOf, cancelQueued, runJobNow, sendNow, forkAt, handoverNote, laterTitle, renameForLater, rewind, rewindPreview, retryVoiceMessage, cancelVoiceMessage, send, startHeld, stop, isRunning, summarize } from '../runner.ts';
 import { ownerName } from '../tools.ts';
 import { engineOf, getProvider, runsElsewhere, inferProvider, listProviders, providerModels, providerStatus, label as modelLabel } from '../providers.ts';
@@ -90,12 +90,16 @@ export function resolveRemind(task: Task, body: Record<string, unknown>, now = D
     askId = ask.id;
   }
   // Words ("tomorrow 9:00", "mon 9am") are a wall-clock time of the person who clicks: the app reads them in its own
-  // time zone and sends that `until`, so keep it; the server's zone is only the fallback for a click without one.
+  // time zone and sends that `until`, so keep it. Without it, use the app's zone or the owner's saved zone.
   // Relative and ISO times mean the same everywhere and count from the click, so the server reads those itself.
   // The iPhone sends `until: 0` for words it cannot read itself (RemindTime.of): that is a click without one too.
-  const clicked = Number(body.until);
-  const words = typeof at === 'string' && !/^\d+$/.test(at.trim()) && !/^\+|^\d{4}-\d{2}-\d{2}T/.test(at.trim());
-  const until = words && Number.isFinite(clicked) && clicked > 0 ? clicked : typeof at === 'string' && !/^\d+$/.test(at.trim()) ? remindAtOf(at, now) : Number(at);
+  let until: number | null;
+  if (typeof at !== 'string' || /^\d+$/.test(at.trim())) until = Number(at);
+  else if ((body.step === undefined && !askId) || /^\+|^\d{4}-\d{2}-\d{2}T/.test(at.trim())) until = remindAtOf(at, now);
+  else {
+    const clicked = Number(body.until);
+    until = Number.isFinite(clicked) && clicked > 0 ? clicked : cardReminderAt(at, task.owner, now, body.tz);
+  }
   if (until === null || !Number.isFinite(until) || until <= now) return { error: 'Pick a time in the future.' };
   return { until, then: reply ? { reply, ...(askId ? { askId } : {}) } : null, ...(title ? { title: title.slice(0, 90) } : {}) };
 }
@@ -1113,7 +1117,7 @@ export function register(router: Router) {
             if (!can(ctx, task, 'remind')) return json(res, 403, { error: deniedMessage(task, 'remind') });
             const r = resolveRemind(task, { step: index });
             if ('error' in r) return json(res, 400, { error: r.error });
-            const done2 = await remindTask(ctx, task, r.until, r.then, r.title);
+            const done2 = await remindTask(ctx, task, r.until, r.then, r.title, personZone(task.owner));
             if (done2.error) return json(res, 400, { error: done2.error });
             return json(res, 200, { ok: true, until: r.until, ...(done2.newTaskId ? { newTaskId: done2.newTaskId } : {}) });
           }
@@ -1332,7 +1336,8 @@ export function register(router: Router) {
         if (action === 'remind') {
           const r = resolveRemind(task, body);
           if ('error' in r) return json(res, 400, { error: r.error });
-          const done2 = await remindTask(ctx, task, r.until, r.then, r.title, body.tz);
+          const tz = zoneOrNull(body.tz) ?? (body.step !== undefined || body.askId !== undefined ? personZone(task.owner) : null);
+          const done2 = await remindTask(ctx, task, r.until, r.then, r.title, tz);
           if (done2.error) return json(res, 400, { error: done2.error });
           return json(res, 200, { ok: true, until: r.until, ...(done2.newTaskId ? { newTaskId: done2.newTaskId } : {}) });
         }

@@ -119,11 +119,23 @@ function dateRest(now: Date, month: number, date: number, rest: string[], year?:
   return { day, rest: rest.join(' '), calendar: true, year: y !== undefined };
 }
 
+// A server reading a card for someone elsewhere supplies their calendar day and resolves the chosen
+// hour there. Durations still count from the real instant of the click.
+type ReminderClock = {
+  day: (ms: number) => Date;
+  at: (day: Date, hour?: number, minute?: number) => number | null;
+};
+
 /** When the person means, as ms; null when it is not a time or it lies in the past. */
-export function parseWhen(text: string, nowMs = Date.now()): number | null {
+export function parseWhen(text: string, nowMs = Date.now(), clock?: ReminderClock): number | null {
   const s = text.trim().toLowerCase().replace(/[,]/g, ' ').replace(/\s+/g, ' ').replace(/^(in|on|am|at|um) /, '');
   if (!s) return null;
-  const now = new Date(nowMs);
+  const now = clock ? clock.day(nowMs) : new Date(nowMs);
+  const onDay = (day: Date, h: number, m: number) => {
+    if (clock) return clock.at(day, h, m);
+    const ms = at(day, h, m).getTime();
+    return ms > nowMs ? ms : null;
+  };
 
   // Relative: "2h", "30 min", "2 days", "a week", "3 months", "2 days 9am" (that day at 9).
   const rel = s.match(/^(?:in )?(\d+(?:\.\d+)?|a|an|one|two|three|four|five|six|seven|eight|nine|ten|couple|few)(?: of)? ?(m|mins?|minutes?|minuten?|h|hrs?|hours?|stunden?|std|d|days?|tage?n?|w|wks?|weeks?|wochen?|mo|mos|months?|monate?n?)(?: (.+))?$/);
@@ -144,8 +156,13 @@ export function parseWhen(text: string, nowMs = Date.now()): number | null {
       // That calendar day, as with "tomorrow 9am". Not n × 24 hours on: across a night the clocks change, that can
       // end on the day after, or still on today. A fraction of a day keeps the elapsed time.
       if (unit !== 'mo' && Number.isInteger(n)) d = addDays(now, n * (unit === 'w' ? 7 : 1));
-      d = at(d, ...t);
+      else if (clock && unit !== 'mo') {
+        if (!Number.isFinite(d.getTime())) return null;
+        d = clock.day(d.getTime());
+      }
+      return onDay(d, ...t);
     }
+    if (clock && unit === 'mo') return clock.at(d);
     return d.getTime() > nowMs ? d.getTime() : null;
   }
 
@@ -153,20 +170,17 @@ export function parseWhen(text: string, nowMs = Date.now()): number | null {
   if (day) {
     const t = day.rest ? parseTime(day.rest) : (day.time ?? [9, 0]);
     if (!t) return null;
-    let d = at(day.day, ...t);
+    const ms = onDay(day.day, ...t);
     // A date without a year that has passed means next year ("24.12." in January is fine either way).
-    if (d.getTime() <= nowMs && day.calendar && !day.year) {
-      d = new Date(d);
-      d.setFullYear(d.getFullYear() + 1);
-    }
-    return d.getTime() > nowMs ? d.getTime() : null;
+    if (ms !== null || !day.calendar || day.year) return ms;
+    day.day.setFullYear(day.day.getFullYear() + 1);
+    return onDay(day.day, ...t);
   }
 
   // Only a time: today, or tomorrow when it has passed ("14:00", "3pm", "morning").
   const t = parseTime(s);
   if (t) {
-    const d = at(now, ...t).getTime();
-    return d > nowMs ? d : tomorrowAt(now, ...t).getTime();
+    return onDay(now, ...t) ?? onDay(addDays(now, 1), ...t);
   }
   return null;
 }
@@ -301,7 +315,7 @@ function labelFor(s: string, at: number, now: Date) {
 // ISO 8601 time ("2026-11-24T09:00:00+01:00"), or anything parseWhen reads ("tomorrow 9:00", "mon 9am"). Relative
 // values count from `nowMs` (the click), so a card that waited a day still means "2 hours from now". Shared by the
 // server (resolves the time when the person picks it) and the app (shows it). Null when it is not a future time.
-export function remindAtOf(at: string, nowMs = Date.now()): number | null {
+export function remindAtOf(at: string, nowMs = Date.now(), clock?: ReminderClock): number | null {
   const s = at.trim();
   const rel = s.match(/^\+\s*(\d+(?:\.\d+)?)\s*(m|min|h|d|w)$/i);
   if (rel) {
@@ -322,7 +336,7 @@ export function remindAtOf(at: string, nowMs = Date.now()): number | null {
     const t = Date.parse(s);
     return Number.isFinite(t) && t > nowMs ? t : null;
   }
-  return parseWhen(s, nowMs);
+  return parseWhen(s, nowMs, clock);
 }
 
 /** Four quick reminder picks (in 1 h, in 3 h, tomorrow 9:00, Monday 9:00), as the remind route accepts them. */

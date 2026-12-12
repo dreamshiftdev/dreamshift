@@ -182,6 +182,49 @@ test("an option in words keeps the time the app read in the person's zone; relat
   assert.match(row.text, /Mon 2 Mar, 09:00/);
 });
 
+test("agent cards read today in the person's zone at creation and on a click without a time (#1631)", async (ctx) => {
+  const { getSettings, saveSettings } = await import('./settings.ts');
+  const saved = getSettings().timeZone;
+  const tz = process.env.TZ;
+  ctx.after(() => {
+    saveSettings({ timeZone: saved });
+    if (tz === undefined) delete process.env.TZ;
+    else process.env.TZ = tz;
+  });
+  process.env.TZ = 'Europe/Berlin';
+  saveSettings({ timeZone: 'America/Los_Angeles' });
+  ctx.mock.method(Date, 'now', () => Date.parse('2026-12-11T21:30:00Z')); // 22:30 in Berlin, 13:30 in Los Angeles
+  const expected = Date.parse('2026-12-12T04:00:00Z');
+  const option = { label: 'Tonight', kind: 'remind', at: 'today 20:00' };
+  const q = newTask();
+  const ask = await tools(q.id)('ask_user').handler({ question: 'When?', options: [option] });
+  assert.notEqual(ask.isError, true);
+  const askId = store.getEvents(q.id).find((e) => e.kind === 'ask')!.id;
+  assert.equal((await callApi(LOCAL_CTX, 'POST', `/api/tasks/${q.id}/remind`, { askId, option: 0 })).status, 200);
+  assert.equal(store.getTask(q.id)!.remindAt, expected);
+
+  const t = newTask();
+  const done = await tools(t.id)('report_done').handler({ summary: 'Ready', next_steps: [{ ...option, description: 'Check again' }] });
+  assert.notEqual(done.isError, true);
+  assert.deepEqual(resolveRemind(t, { step: 0 }), { until: expected, then: null });
+  assert.deepEqual(resolveRemind(t, { step: 0, until: expected + H }), { until: expected + H, then: null });
+  assert.deepEqual(resolveRemind(t, { step: 0, until: 0, tz: 'America/New_York' }), { until: expected - 3 * H, then: null });
+  assert.ok('error' in resolveRemind(t, { step: 0 }, expected));
+  assert.equal((await callApi(LOCAL_CTX, 'POST', `/api/tasks/${t.id}/remind`, { step: 0, until: 0 })).status, 200);
+  assert.equal(store.getTask(t.id)!.remindAt, expected);
+  const row = store.getEvents(t.id).find((e) => e.kind === 'activity' && e.act === 'remind') as { text: string };
+  assert.match(row.text, /20:00/);
+});
+
+test('card words follow the person across a clock change while durations count elapsed time', async () => {
+  const { cardReminderAt } = await import('./cronzone.ts');
+  const now = Date.parse('2027-03-14T07:30:00Z'); // Saturday 23:30 in Los Angeles, already Sunday in Berlin
+  const read = (at: string) => cardReminderAt(at, null, now, 'America/Los_Angeles');
+  assert.equal(read('tomorrow 9:00'), Date.parse('2027-03-14T16:00:00Z'));
+  assert.equal(read('1 day 9am'), read('tomorrow 9:00'));
+  assert.equal(read('1 day'), now + 24 * H);
+});
+
 test('a reminder in words picked on the iPhone is set: its until 0 counts as a click without a time', async () => {
   // ios/Taskdesk/TaskDetailView.swift remindFrom sends `until: RemindTime.of(at) ?? 0`, and RemindTime.of reads only
   // relative and ISO times, so a step or option in words comes with `until: 0`.
