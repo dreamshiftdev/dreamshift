@@ -165,7 +165,6 @@ export const DE_SETTINGS: Record<string, string> = {
   "in {n} days": "in {n} Tagen",
   "Waits for {keys}": "Wartet auf {keys}",
   "a key": "einen Schlüssel",
-  "Protected · sign-in on your phone": "Geschützt · Anmeldung auf deinem Handy",
   "Not signed in": "Nicht angemeldet",
   "Sign-in expired": "Anmeldung abgelaufen",
   "Signed in · ends {until}": "Angemeldet · endet {until}",

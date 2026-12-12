@@ -74,6 +74,24 @@ After setting a key, `apply` connects everything that was waiting for it. Your c
 - Local servers are started by `taskdesk run <name>` with the keys in their environment.
 - On a Taskdesk server, `taskdesk headers <name> --gateway` prints the person's gateway key instead, for any kind of connector: the server uses it when it points a session at the gateway itself (a folder limit, a fresh scheduled run).
 
+## Levels
+
+A connector has a level, the same three words as passwords and secrets (docs/passwords.md):
+
+| Level | What it means | Which connectors |
+| --- | --- | --- |
+| Fills at once | Agents use it without asking you (the default). | Every connector whose sign-in or key is on the server or this computer. |
+| Asks you | Each task asks you on your phone first (Face ID or fingerprint), read only or with writing; the approval holds for that task only. | Google and Microsoft accounts whose sign-in lives on your phone (added in the phone app under Settings › Protected; code name `protected`). They cannot fill at once: nothing on the server can sign them in. |
+| Never for agents | Turned off for agents: no session gets it, the gateway refuses its calls. | Every connector. |
+
+```bash
+taskdesk level slack never   # off for agents
+taskdesk level slack free    # back on
+taskdesk level slack         # prints its level
+```
+
+`level never` is kept in `connectors.json` (`"level": "never"`): the connector leaves Claude Code's `~/.claude.json`, `taskdesk list` shows it as off, and the gateway leaves it out of its list and answers every call with an error. In Taskdesk, Settings › Connectors sets it per row (the level next to the access); a connector whose sign-in is on the phone keeps its level with its account on the server, so its `level` is set there, not with the kit. Only the person sets a level in Taskdesk, never an agent. "Asks you" for the other connectors (a key or a browser sign-in on the server) needs an approval step of its own and comes later.
+
 ## Recipes
 
 | Recipe | Key | Where to get it |

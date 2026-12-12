@@ -244,20 +244,20 @@ export const SETUP_ITEMS: SetupItem[] = [
   {
     id: 'mail',
     title: 'Mail and calendar',
-    about: 'Gmail and Google Calendar or Microsoft 365 for the agents. On a server the protected kind: the sign-in lives only on your phone, and each task asks you there once.',
+    about: 'Gmail and Google Calendar or Microsoft 365 for the agents. On a server at the level “Asks you”: the sign-in lives only on your phone, and each task asks you there once.',
     optional: true,
     manual: {
       open: 'connectors',
       label: 'Open connectors',
       steps: [
-        'Server with protected sign-in set up (the phone app then shows Add Google and Add Microsoft): phone app › Settings › Protected › Protected accounts › Add Google (or Add Microsoft). Pick read only or with writing.',
+        'Server with the phone sign-in set up (the phone app then shows Add Google and Add Microsoft): phone app › Settings › Protected › Connectors that ask you › Add Google (or Add Microsoft). Pick read only or with writing.',
         'Or an open connector: taskdesk search google (or ms365), then taskdesk add <name>, and sign in.',
       ],
     },
     agent: {
-      how: 'Ask which mail and calendar the person uses (Google or Microsoft, which addresses). Protected connectors when `GET /api/me` says `caps.vault: true` (this server has a Google or Microsoft sign-in set up for them) and the phone is paired: then recommend them (the sign-in stays in the phone Keychain, each task asks once with fingerprint or face, read only or with writing): the person adds the account in the phone app under Settings › Protected › Protected accounts › Add Google (or Add Microsoft); nothing to install here. When `caps.vault` is false (or `GET /api/logins` shows `vaultClients.google.configured` is false on a self-hosted server) and the phone is paired: if an admin wants Protected Google, guide them through creating their own Google iOS OAuth client (for `vaultClients.google.bundleId`) in Google Cloud Console and save it with `POST /api/logins/vault-client` (no restart needed), then add the account on the phone under Settings › Protected; otherwise the phone app shows no Add button there, so do not tell them to add a protected account yet. Else (a Mac, no phone, or they want it always on): an open connector through the kit (`taskdesk search google` / `ms365`, `taskdesk add <name> --account <a>`), sign-in in the browser.',
-      you: 'Sign in to the mail account (in the phone app for the protected kind)',
-      check: '`GET /api/setup-items`: mail done (a Google or Microsoft connector, or a protected account); one read-only call (list the calendars) works',
+      how: 'Ask which mail and calendar the person uses (Google or Microsoft, which addresses). Connectors at the level "Asks you" (code name protected) when `GET /api/me` says `caps.vault: true` (this server has a Google or Microsoft sign-in set up for them) and the phone is paired: then recommend them (the sign-in stays in the phone Keychain, each task asks once with fingerprint or face, read only or with writing): the person adds the account in the phone app under Settings › Protected › Connectors that ask you › Add Google (or Add Microsoft); it then shows in Connectors as a Google or Microsoft connector at "Asks you"; nothing to install here. When `caps.vault` is false (or `GET /api/logins` shows `vaultClients.google.configured` is false on a self-hosted server) and the phone is paired: if an admin wants Google accounts that ask you, guide them through creating their own Google iOS OAuth client (for `vaultClients.google.bundleId`) in Google Cloud Console and save it with `POST /api/logins/vault-client` (no restart needed), then add the account on the phone under Settings › Protected; otherwise the phone app shows no Add button there, so do not tell them to add such an account yet. Else (a Mac, no phone, or they want it always on): an open connector through the kit (`taskdesk search google` / `ms365`, `taskdesk add <name> --account <a>`), sign-in in the browser.',
+      you: 'Sign in to the mail account (in the phone app for one that asks you)',
+      check: '`GET /api/setup-items`: mail done (a Google or Microsoft connector, also one that asks you); one read-only call (list the calendars) works',
     },
   },
   {
