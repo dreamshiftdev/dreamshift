@@ -3,9 +3,9 @@
 // PDF, and none of them shows Office files).
 //
 // - PDF: a viewer page with pdf.js (pdfjs-dist), served from Taskdesk itself under the preview's own token
-//   (`/preview/<token>/_taskdesk/pdfjs/…`), so it loads through every client's own connection. The page runs in the
+//   (`/preview/<token>/_taskdesk/pdfjs/…`, `LIBS`), so it loads through every client's own connection. The page runs in the
 //   preview's sandbox (an opaque origin): the worker starts from a blob, and the file is fetched with `?raw=1`.
-// - Word (.docx): mammoth turns it into HTML here.
+// - Word (.docx): docx-preview lays it out in the page as Word pages (served the same way as pdf.js).
 // - Excel (.xlsx, .xlsm): read here (officezip.ts): every sheet as a table, tabs for the sheets, number and date
 //   formats, bold, fills, merged cells and column widths.
 // - PowerPoint (.pptx): read here: each slide as a scaled box with its text, pictures and tables where the slide
@@ -19,7 +19,7 @@ import { createRequire } from 'node:module';
 import path from 'node:path';
 import { child, find, findAll, kids, parseXml, rels, Zip, type XmlNode } from './officezip.ts';
 
-export const LIB_SEGMENT = '_taskdesk/pdfjs/';
+export const LIB_SEGMENT = '_taskdesk/';
 
 export const DOC_KINDS: Record<string, 'pdf' | 'docx' | 'xlsx' | 'pptx' | 'csv' | 'tsv' | 'legacy'> = {
   '.pdf': 'pdf',
@@ -53,24 +53,47 @@ function bar(name: string, extra = ''): string {
   return `<div class="bar"><span class="name" title="${esc(name)}">${esc(name)}</span>${extra}<a href="?raw=1" download="${esc(name)}" title="Download the file">Download</a></div>`;
 }
 
-/** Where pdf.js is installed (null when it is not). */
-let pdfjsRoot: string | null | undefined;
-export function pdfjsDir(): string | null {
-  if (pdfjsRoot !== undefined) return pdfjsRoot;
-  try {
-    pdfjsRoot = path.dirname(createRequire(import.meta.url).resolve('pdfjs-dist/package.json'));
-  } catch {
-    pdfjsRoot = null;
+/** The viewers' own browser libraries, served under the preview's token (`/preview/<token>/_taskdesk/<lib>/<file>`):
+ *  only these packages and, in each, only the files a viewer page loads. */
+const LIBS: Record<string, { pkg: string; files: RegExp }> = {
+  pdfjs: { pkg: 'pdfjs-dist', files: /^(build\/pdf(\.worker)?\.min\.mjs|web\/pdf_viewer\.css|web\/images\/[\w.-]+\.(svg|png|gif)|wasm\/[\w.-]+\.(wasm|js)|standard_fonts\/[\w.-]+\.(pfb|ttf)|cmaps\/[\w.-]+\.bcmap)$/ },
+  docx: { pkg: 'docx-preview', files: /^dist\/docx-preview\.min\.js$/ },
+  jszip: { pkg: 'jszip', files: /^dist\/jszip\.min\.js$/ },
+};
+const libRoots = new Map<string, string | null>();
+function libDir(pkg: string): string | null {
+  if (!libRoots.has(pkg)) {
+    const req = createRequire(import.meta.url);
+    let dir: string | null = null;
+    try {
+      dir = path.dirname(req.resolve(`${pkg}/package.json`));
+    } catch {
+      // A package whose exports hide package.json: from its entry up to its own folder.
+      try {
+        for (let d = path.dirname(req.resolve(pkg)); d !== path.dirname(d); d = path.dirname(d)) {
+          if (path.basename(d) === pkg.split('/').pop() && fs.existsSync(path.join(d, 'package.json'))) {
+            dir = d;
+            break;
+          }
+        }
+      } catch {
+        dir = null;
+      }
+    }
+    libRoots.set(pkg, dir);
   }
-  return pdfjsRoot;
+  return libRoots.get(pkg) ?? null;
 }
 
-/** The pdf.js files a viewer page may load; nothing else of the package. */
+/** The file of a viewer library a page may load (`pdfjs/build/pdf.min.mjs`), or null for anything else. */
 export function libFile(rel: string): string | null {
-  if (!/^(build\/pdf(\.worker)?\.min\.mjs|web\/pdf_viewer\.css|web\/images\/[\w.-]+\.(svg|png|gif)|wasm\/[\w.-]+\.(wasm|js)|standard_fonts\/[\w.-]+\.(pfb|ttf)|cmaps\/[\w.-]+\.bcmap)$/.test(rel)) return null;
-  const dir = pdfjsDir();
+  const i = rel.indexOf('/');
+  const lib = i > 0 ? LIBS[rel.slice(0, i)] : undefined;
+  const inner = rel.slice(i + 1);
+  if (!lib || !lib.files.test(inner)) return null;
+  const dir = libDir(lib.pkg);
   if (!dir) return null;
-  const file = path.join(dir, rel);
+  const file = path.join(dir, inner);
   try {
     return fs.statSync(file).isFile() ? file : null;
   } catch {
@@ -85,11 +108,11 @@ const PDF_CSS = `body{background:#e9e9ee}.pages{padding:12px 0 40px;display:flex
 .bar .num{font-variant-numeric:tabular-nums;white-space:nowrap}#err{display:none}
 @media (prefers-color-scheme:dark){body{background:#111113}}`;
 
-/** The pdf.js viewer page for a PDF. `lib` is the absolute address of the pdf.js files (with the preview's token). */
+/** The pdf.js viewer page for a PDF. `lib` is the absolute address of the viewer libraries (with the preview's token). */
 export function pdfPage(name: string, lib: string, shim: string): string {
   const tools = `<span class="num" id="num">…</span><button id="out" title="Zoom out (−)">−</button><button id="fit" title="Fit to width (0)">Fit</button><button id="in" title="Zoom in (+)">+</button>`;
   const script = `<script type="module">
-const LIB=${JSON.stringify(lib)};const base=new URL(LIB,location.href).href;
+const LIB=${JSON.stringify(lib)};const base=new URL(LIB+"pdfjs/",location.href).href;
 const $=(id)=>document.getElementById(id);
 function fail(e){const n=$("err");n.style.display="block";n.textContent="This PDF could not be shown: "+(e&&e.message||e);$("num").textContent="";}
 try{
@@ -128,7 +151,7 @@ addEventListener("scroll",tick,{passive:true});tick();
     `${bar(name, tools)}<div class="note" id="err"></div><div class="pages" id="pages"></div>${script}`,
     shim,
     PDF_CSS,
-    `<link rel="stylesheet" href="${esc(lib)}web/pdf_viewer.css">`,
+    `<link rel="stylesheet" href="${esc(lib)}pdfjs/web/pdf_viewer.css">`,
   );
 }
 
@@ -487,21 +510,43 @@ function sheetHtml(t: XmlNode, shared: string[], styles: XfStyle[], date1904: bo
 
 // ---------- Word ----------
 
-const DOC_CSS = `.doc{max-width:820px;margin:0 auto;padding:28px 32px 60px;font:15px/1.6 Calibri,Carlito,"Segoe UI",-apple-system,sans-serif}
-.doc img{max-width:100%;height:auto}.doc table{border-collapse:collapse;margin:10px 0;max-width:100%;display:block;overflow-x:auto}.doc td,.doc th{border:1px solid #ccc;padding:4px 8px;vertical-align:top}
-.doc h1,.doc h2,.doc h3{line-height:1.25}.doc h1.title{font-size:2.1em;font-weight:500}.doc .subtitle{color:#666;font-size:1.15em}.doc td p{margin:0}.doc a{color:#2f6feb}.doc p{margin:0 0 .7em}
-@media (prefers-color-scheme:dark){.doc td,.doc th{border-color:#444}}`;
+const DOCX_CSS = `body{background:#e9e9ee}#doc{transform-origin:0 0}#doc .docx-wrapper{background:transparent;padding:12px 0 40px}
+#doc .docx-wrapper>section.docx{margin-bottom:12px;box-shadow:0 1px 4px rgba(0,0,0,.18)}#err{display:none}
+@media (prefers-color-scheme:dark){body{background:#111113}}`;
 
 /** Only links that leave nothing to run: http(s), mail, phone and anchors in the page. Pure. */
 export function safeLinks(html: string): string {
   return html.replace(/\shref="([^"]*)"/gi, (m, href: string) => (/^(https?:|mailto:|tel:|#)/i.test(href.replace(/&amp;/g, '&').trim()) ? m : ''));
 }
 
-export async function docxPage(name: string, buf: Buffer, shim: string): Promise<string> {
-  const { default: mammoth } = await import('mammoth');
-  const out = await mammoth.convertToHtml({ buffer: buf }, { styleMap: ["p[style-name='Title'] => h1.title:fresh", "p[style-name='Subtitle'] => p.subtitle:fresh"] });
-  const html = safeLinks(out.value.replace(/<script\b[\s\S]*?<\/script>/gi, ''));
-  return shell(name, `${bar(name)}<article class="doc">${html || '<div class="empty">This document is empty.</div>'}</article>`, shim, DOC_CSS);
+/** The Word viewer page: docx-preview lays the document out in the page as Word pages (its styles, fonts, colours,
+ *  headers and footers), scaled to the pane. `lib` as for `pdfPage`. */
+export function docxPage(name: string, lib: string, shim: string): string {
+  const tools = `<button id="out" title="Zoom out (−)">−</button><button id="fit" title="Fit to width (0)">Fit</button><button id="in" title="Zoom in (+)">+</button>`;
+  const script = `<script src="${esc(lib)}jszip/dist/jszip.min.js"></script><script src="${esc(lib)}docx/dist/docx-preview.min.js"></script><script>
+(async function(){
+const $=(id)=>document.getElementById(id);
+try{
+const raw=new URL(location.href);raw.search="?raw=1";raw.hash="";
+const blob=await fetch(raw.href).then(r=>{if(!r.ok)throw new Error("HTTP "+r.status);return r.blob()});
+const doc=$("doc");
+await window.docx.renderAsync(blob,doc,undefined,{className:"docx",inWrapper:true,breakPages:true,useBase64URL:true,renderComments:false,experimental:false});
+for(const a of doc.querySelectorAll("a[href]")){if(!/^(https?:|mailto:|tel:|#)/i.test(a.getAttribute("href").trim()))a.removeAttribute("href");else if(!/^#/.test(a.getAttribute("href")))a.target="_blank";}
+for(const s of doc.querySelectorAll("script,iframe,object,embed"))s.remove();
+// Word writes bullets as Symbol/Wingdings private-use characters; without those fonts they show as nothing.
+const PUA={"\uf0b7":"\u2022","\uf0a7":"\u25aa","\uf076":"\u2756","\uf0d8":"\u27a2","\uf0fc":"\u2713","\uf06e":"\u25a0","\uf0a8":"\u25cb"};
+for(const st of document.querySelectorAll("style"))if(/[\uf000-\uf0ff]/.test(st.textContent))st.textContent=st.textContent.replace(/[\uf000-\uf0ff]/g,(c)=>PUA[c]||"\u2022");
+let scale=1,fit=true;const width=()=>Math.max(...[...doc.querySelectorAll("section.docx")].map(s=>s.offsetWidth),1);
+function zoom(z,f){fit=!!f;scale=Math.max(.2,Math.min(4,z));doc.style.zoom=scale;}
+const fitScale=()=>Math.min(1.5,(document.documentElement.clientWidth-16)/width());
+zoom(fitScale(),true);
+$("in").onclick=()=>zoom(scale*1.2);$("out").onclick=()=>zoom(scale/1.2);$("fit").onclick=()=>zoom(fitScale(),true);
+addEventListener("resize",()=>{if(fit)zoom(fitScale(),true)});
+addEventListener("keydown",(e)=>{if(e.metaKey||e.ctrlKey||e.altKey)return;if(e.key==="+"||e.key==="=")zoom(scale*1.2);else if(e.key==="-")zoom(scale/1.2);else if(e.key==="0")zoom(fitScale(),true);});
+}catch(e){const n=$("err");n.style.display="block";n.textContent="This document could not be shown: "+(e&&e.message||e);}
+})();
+</script>`;
+  return shell(name, `${bar(name, tools)}<div class="note" id="err"></div><div id="doc"></div>${script}`, shim, DOCX_CSS);
 }
 
 // ---------- PowerPoint ----------
@@ -518,7 +563,7 @@ const IMG_TYPES: Record<string, string> = { '.png': 'image/png', '.jpg': 'image/
 
 type Rels = ReturnType<typeof rels>;
 type Box = { x: number; y: number; w: number; h: number };
-type Ph = { box?: Box; size?: number; anchor?: string; algn?: string };
+type Ph = { box?: Box; size?: number; anchor?: string; algn?: string; color?: string };
 
 function xfrmOf(n: XmlNode | undefined): Box | undefined {
   const x = n && (n.name === 'xfrm' ? n : child(child(n, 'spPr') ?? child(n, 'grpSpPr') ?? n, 'xfrm'));
@@ -558,6 +603,46 @@ export function pptxPage(name: string, buf: Buffer, shim: string): string {
   return shell(name, `${bar(name)}<div class="slides">${out}</div>`, shim, SLIDE_CSS);
 }
 
+/** A theme font as a CSS stack, with metric-compatible free fonts after the Office ones. Pure. */
+export function fontStack(face: string): string {
+  const alt: Record<string, string> = { calibri: 'Carlito', 'calibri light': 'Carlito', cambria: 'Caladea', arial: 'Liberation Sans', 'times new roman': 'Liberation Serif', 'courier new': 'Liberation Mono' };
+  const extra = alt[face.toLowerCase()];
+  return [face, extra, '-apple-system', '"Segoe UI"', 'Helvetica', 'Arial', 'sans-serif'].filter(Boolean).map((f) => (/^[\w-]+$/.test(f!) || f!.startsWith('"') ? f : `"${f!.replace(/["\\<>;]/g, '')}"`)).join(',');
+}
+
+/** A colour with its DrawingML modifiers (lumMod, lumOff, tint, shade, alpha is ignored). Pure. */
+export function withMods(hex: string, n: XmlNode): string {
+  let [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255) as [number, number, number];
+  if (![r, g, b].every(Number.isFinite)) return hex;
+  const v = (name: string) => {
+    const m = child(n, name)?.attrs.val;
+    return m === undefined ? undefined : Number(m) / 100000;
+  };
+  const tint = v('tint');
+  const shade = v('shade');
+  if (tint !== undefined) [r, g, b] = [r, g, b].map((c) => c * tint + (1 - tint)) as [number, number, number];
+  if (shade !== undefined) [r, g, b] = [r, g, b].map((c) => c * shade) as [number, number, number];
+  const mod = v('lumMod');
+  const off = v('lumOff');
+  if (mod !== undefined || off !== undefined) {
+    const max = Math.max(r, g, b);
+    const min = Math.min(r, g, b);
+    let l = (max + min) / 2;
+    const d = max - min;
+    const sat = d === 0 ? 0 : d / (1 - Math.abs(2 * l - 1));
+    let h = 0;
+    if (d) h = max === r ? ((g - b) / d) % 6 : max === g ? (b - r) / d + 2 : (r - g) / d + 4;
+    if (h < 0) h += 6;
+    l = Math.min(1, Math.max(0, l * (mod ?? 1) + (off ?? 0)));
+    const c = (1 - Math.abs(2 * l - 1)) * sat;
+    const x = c * (1 - Math.abs((h % 2) - 1));
+    const m = l - c / 2;
+    const [r1, g1, b1] = h < 1 ? [c, x, 0] : h < 2 ? [x, c, 0] : h < 3 ? [0, c, x] : h < 4 ? [0, x, c] : h < 5 ? [x, 0, c] : [c, 0, x];
+    [r, g, b] = [r1 + m, g1 + m, b1 + m];
+  }
+  return `#${[r, g, b].map((c) => Math.round(Math.min(1, Math.max(0, c)) * 255).toString(16).padStart(2, '0')).join('')}`.toUpperCase();
+}
+
 function slideHtml(zip: Zip, part: string, load: (p: string) => { tree: XmlNode; rels: Rels }, cx: number, cy: number): string {
   const slide = load(part);
   const layoutPart = [...slide.rels.values()].find((r) => r.type.endsWith('/slideLayout'))?.target;
@@ -575,11 +660,16 @@ function slideHtml(zip: Zip, part: string, load: (p: string) => { tree: XmlNode;
     const f = n && (n.name === 'solidFill' ? n : child(n, 'solidFill'));
     if (!f) return undefined;
     const s = child(f, 'srgbClr');
-    if (s?.attrs.val) return `#${s.attrs.val}`;
+    if (s?.attrs.val) return withMods(`#${s.attrs.val}`, s);
     const sc = child(f, 'schemeClr');
-    if (sc?.attrs.val) return scheme[sc.attrs.val] || undefined;
+    if (sc?.attrs.val && scheme[sc.attrs.val]) return withMods(scheme[sc.attrs.val]!, sc);
     return undefined;
   };
+  // The theme's fonts: headings (major) and body (minor).
+  const themeTree = themePart ? parseXml(zip.text(themePart) ?? '') : undefined;
+  const major = child(find(themeTree, 'majorFont'), 'latin')?.attrs.typeface;
+  const minor = child(find(themeTree, 'minorFont'), 'latin')?.attrs.typeface;
+  const family = (f: string | undefined) => (f ? `font-family:${fontStack(f)}` : '');
   // Placeholders of the layout and master: their place and default text size, by idx and by type.
   const masterStyles = find(master?.tree, 'txStyles');
   const defSize = (kind: string, lvl: number): number | undefined => {
@@ -587,6 +677,8 @@ function slideHtml(zip: Zip, part: string, load: (p: string) => { tree: XmlNode;
     const v = child(child(st, `lvl${lvl + 1}pPr`), 'defRPr')?.attrs.sz;
     return v ? Number(v) : undefined;
   };
+  const defColor = (kind: string): string | undefined =>
+    color(child(child(child(masterStyles, kind === 'title' ? 'titleStyle' : 'bodyStyle'), 'lvl1pPr'), 'defRPr'));
   const defAlgn = (kind: string, lvl: number): string | undefined =>
     child(child(masterStyles, kind === 'title' ? 'titleStyle' : kind === 'other' ? 'otherStyle' : 'bodyStyle'), `lvl${lvl + 1}pPr`)?.attrs.algn;
   const phs = (tree: XmlNode | undefined) => {
@@ -600,6 +692,8 @@ function slideHtml(zip: Zip, part: string, load: (p: string) => { tree: XmlNode;
       if (s) info.size = Number(s);
       const al = find(find(child(sp, 'txBody'), 'lstStyle'), 'lvl1pPr')?.attrs.algn;
       if (al) info.algn = al;
+      const c = color(find(find(child(sp, 'txBody'), 'lstStyle'), 'defRPr'));
+      if (c) info.color = c;
       if (ph.attrs.idx) byIdx.set(ph.attrs.idx, info);
       byType.set(ph.attrs.type ?? 'body', info);
     }
@@ -610,9 +704,9 @@ function slideHtml(zip: Zip, part: string, load: (p: string) => { tree: XmlNode;
   const lookup = (ph: XmlNode): Ph => {
     const type = ph.attrs.type ?? 'body';
     const alt = type === 'ctrTitle' ? 'title' : type === 'subTitle' ? 'body' : type;
-    const pick = (k: 'box' | 'size' | 'anchor' | 'algn') =>
+    const pick = (k: 'box' | 'size' | 'anchor' | 'algn' | 'color') =>
       (ph.attrs.idx ? lay.byIdx.get(ph.attrs.idx)?.[k] : undefined) ?? lay.byType.get(type)?.[k] ?? lay.byType.get(alt)?.[k] ?? mas.byType.get(type)?.[k] ?? mas.byType.get(alt)?.[k];
-    return { box: pick('box') as Box | undefined, size: pick('size') as number | undefined, anchor: pick('anchor') as string | undefined, algn: pick('algn') as string | undefined };
+    return { box: pick('box') as Box | undefined, size: pick('size') as number | undefined, anchor: pick('anchor') as string | undefined, algn: pick('algn') as string | undefined, color: pick('color') as string | undefined };
   };
   const fs = (hundredths: number) => `${((hundredths / 100) * 12700 * 100) / cx}cqw`;
   const pct = (b: Box) => `left:${(b.x / cx) * 100}%;top:${(b.y / cy) * 100}%;width:${(b.w / cx) * 100}%;height:${(b.h / cy) * 100}%`;
@@ -673,9 +767,9 @@ function slideHtml(zip: Zip, part: string, load: (p: string) => { tree: XmlNode;
         const text = paras(body, kind, info.size, !!ph && kind === 'body' && ph.attrs.type !== 'subTitle' && ph.attrs.type !== 'ctrTitle', info.algn);
         // A shape's own text colour from its style (e.g. white on a filled shape).
         const fontRef = child(child(n, 'style'), 'fontRef');
-        const fontColor = fontRef ? color({ name: 'solidFill', attrs: {}, text: '', children: fontRef.children }) : undefined;
+        const fontColor = (fontRef ? color({ name: 'solidFill', attrs: {}, text: '', children: fontRef.children }) : undefined) ?? info.color ?? (ph ? defColor(kind) : undefined);
         if (!text.replace(/<[^>]+>|&#8203;/g, '').trim() && !fill) continue;
-        h += `<div class="sh${anchor === 'ctr' ? ' ctr' : anchor === 'b' ? ' b' : ''}" style="${pct(map(box))}${fill ? `;background:${fill}` : ''}${fontColor ? `;color:${fontColor}` : ''};padding:${(91440 / cx) * 100}cqw ${(91440 / cx) * 100 * 1.4}cqw">${text}</div>`;
+        h += `<div class="sh${anchor === 'ctr' ? ' ctr' : anchor === 'b' ? ' b' : ''}" style="${pct(map(box))}${fill ? `;background:${fill}` : ''}${fontColor ? `;color:${fontColor}` : ''};${family(kind === 'title' ? major : minor)};padding:${(91440 / cx) * 100}cqw ${(91440 / cx) * 100 * 1.4}cqw">${text}</div>`;
       } else if (n.name === 'pic') {
         const box = xfrmOf(n);
         const id = find(child(n, 'blipFill'), 'blip')?.attrs.embed;
@@ -725,7 +819,7 @@ function slideHtml(zip: Zip, part: string, load: (p: string) => { tree: XmlNode;
   if (showMaster && master) body += walk(find(master.tree, 'spTree'), master.rels, id, false);
   if (showMaster && layout) body += walk(find(layout.tree, 'spTree'), layout.rels, id, false);
   body += walk(find(slide.tree, 'spTree'), slide.rels, id, true);
-  return `<div class="slide" style="aspect-ratio:${cx}/${cy}${bg ? `;background:${bg}` : ''}">${body}</div>`;
+  return `<div class="slide" style="aspect-ratio:${cx}/${cy}${bg ? `;background:${bg}` : ''};${family(minor)}">${body}</div>`;
 }
 
 // ---------- the rest ----------
@@ -744,7 +838,6 @@ export function failedPage(name: string, why: string, shim: string): string {
 /** The page for an Office or CSV file's bytes (PDF has its own, `pdfPage`). Never throws: a broken file gets a page that says so. */
 export async function documentPage(kind: string, name: string, buf: Buffer, shim: string): Promise<string> {
   try {
-    if (kind === 'docx') return await docxPage(name, buf, shim);
     if (kind === 'xlsx') return xlsxPage(name, buf, shim);
     if (kind === 'pptx') return pptxPage(name, buf, shim);
     if (kind === 'csv' || kind === 'tsv') return delimitedPage(name, buf.toString('utf8'), kind === 'tsv' ? '\t' : guessSep(buf.toString('utf8', 0, 4096)), shim);

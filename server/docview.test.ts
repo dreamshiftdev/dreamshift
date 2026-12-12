@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import zlib from 'node:zlib';
 import { test } from 'node:test';
-import { colIndex, colName, delimitedPage, docxPage, documentPage, formatNumber, guessSep, libFile, parseDelimited, pptxPage, safeLinks, xlsxPage } from './docview.ts';
+import { colIndex, colName, delimitedPage, docxPage, documentPage, fontStack, formatNumber, guessSep, libFile, parseDelimited, pptxPage, safeLinks, withMods, xlsxPage } from './docview.ts';
 import { parseXml, resolvePart, Zip } from './officezip.ts';
 
 /** A zip of these parts (deflated), enough for the readers. */
@@ -98,12 +98,25 @@ test('columns, CSV and links', () => {
   assert.ok(!page.includes('<b>,'));
 });
 
-test('pdf.js files: only the viewer’s own', () => {
-  assert.ok(libFile('build/pdf.min.mjs'));
-  assert.ok(libFile('web/pdf_viewer.css'));
-  assert.equal(libFile('package.json'), null);
-  assert.equal(libFile('build/../package.json'), null);
-  assert.equal(libFile('build/pdf.mjs'), null);
+test('viewer libraries: only the files the viewer pages load', () => {
+  assert.ok(libFile('pdfjs/build/pdf.min.mjs'));
+  assert.ok(libFile('pdfjs/web/pdf_viewer.css'));
+  assert.ok(libFile('docx/dist/docx-preview.min.js'));
+  assert.ok(libFile('jszip/dist/jszip.min.js'));
+  assert.equal(libFile('pdfjs/package.json'), null);
+  assert.equal(libFile('pdfjs/build/../package.json'), null);
+  assert.equal(libFile('pdfjs/build/pdf.mjs'), null);
+  assert.equal(libFile('mammoth/lib/index.js'), null);
+  assert.equal(libFile('build/pdf.min.mjs'), null);
+});
+
+test('colours with modifiers and theme fonts', () => {
+  const mods = (xml: string) => parseXml(xml).children[0]!;
+  assert.equal(withMods('#000000', mods('<c><tint val="75000"/></c>')), '#404040');
+  assert.equal(withMods('#FFFFFF', mods('<c><lumMod val="50000"/></c>')), '#808080');
+  assert.equal(withMods('#4472C4', mods('<c/>')), '#4472C4');
+  assert.match(fontStack('Calibri Light'), /^"Calibri Light",Carlito,/);
+  assert.ok(!fontStack('x"};body{color:red').includes('"};'));
 });
 
 test('xlsx: sheets as tabs, shared strings, styles, merges; hidden sheets left out', () => {
@@ -157,15 +170,11 @@ test('pptx: slides in order, placeholders placed by the layout, text sizes, pict
   assert.ok(html.includes('1 / 2') && html.includes('2 / 2'));
 });
 
-test('docx: a page of the document, nothing that runs', async () => {
-  const buf = zip({
-    '[Content_Types].xml': '<?xml version="1.0"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>',
-    '_rels/.rels': `<?xml version="1.0"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="${R}/officeDocument" Target="word/document.xml"/></Relationships>`,
-    'word/document.xml': '<?xml version="1.0"?><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p><w:r><w:rPr><w:b/></w:rPr><w:t>Hello &lt;script&gt;</w:t></w:r></w:p></w:body></w:document>',
-  });
-  const html = await docxPage('r.docx', buf, '');
-  assert.ok(html.includes('<strong>Hello &lt;script&gt;</strong>'));
-  assert.ok(!/<script/i.test(html));
+test('docx: a viewer page that lays the document out in the page, from the libraries under the token', () => {
+  const html = docxPage('r<x>.docx', '/preview/T/_taskdesk/', '');
+  assert.ok(html.includes('src="/preview/T/_taskdesk/docx/dist/docx-preview.min.js"'));
+  assert.ok(html.includes('src="/preview/T/_taskdesk/jszip/dist/jszip.min.js"'));
+  assert.ok(html.includes('r&lt;x&gt;.docx') && !html.includes('r<x>.docx'));
 });
 
 test('a broken or legacy file gets a page that says so', async () => {

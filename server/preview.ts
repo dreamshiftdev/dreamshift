@@ -23,7 +23,7 @@ import path from 'node:path';
 import { pipeline } from 'node:stream';
 import { Marked } from 'marked';
 import { pickInPage } from '../web/picker.ts';
-import { DOC_KINDS, LIB_SEGMENT, MAX_DOC, documentPage, libFile, pdfPage } from './docview.ts';
+import { DOC_KINDS, LIB_SEGMENT, MAX_DOC, docxPage, documentPage, libFile, pdfPage } from './docview.ts';
 import { personHome } from './authz.ts';
 import { getPerson, isMultiplayer } from './people.ts';
 import { DATA_DIR } from './store.ts';
@@ -324,8 +324,8 @@ export function servePreview(req: http.IncomingMessage, res: http.ServerResponse
     return;
   }
   const notFound = () => res.writeHead(404, { 'content-type': 'text/plain; charset=utf-8', 'x-content-type-options': 'nosniff' }).end('Not found');
-  // The PDF viewer's own files (pdf.js), under the preview's token so every client loads them its own way.
-  const lib = /^\/preview\/([\w-]{16,40})\/_taskdesk\/pdfjs\/(.+)$/.exec(url.pathname);
+  // The document viewers' own files (pdf.js, docx-preview), under the preview's token so every client loads them its own way.
+  const lib = /^\/preview\/([\w-]{16,40})\/_taskdesk\/(.+)$/.exec(url.pathname);
   if (lib) {
     const root = load().find((x) => x.token === lib[1]);
     const file = root && allow(root) ? libFile(lib[2]!) : null;
@@ -378,9 +378,10 @@ export function servePreview(req: http.IncomingMessage, res: http.ServerResponse
   if (doc && url.searchParams.get('raw') !== '1' && (!dest || dest === 'iframe' || dest === 'document')) {
     const name = path.basename(r.file);
     const token = r.root.token;
-    if (doc === 'pdf') {
+    if (doc === 'pdf' || doc === 'docx') {
       fs.closeSync(r.fd);
-      return send('text/html', pdfPage(name, `${PREVIEW_PREFIX}${token}/${LIB_SEGMENT}`, shim));
+      const lib = `${PREVIEW_PREFIX}${token}/${LIB_SEGMENT}`;
+      return send('text/html', doc === 'pdf' ? pdfPage(name, lib, shim) : docxPage(name, lib, shim));
     }
     if (r.size > MAX_DOC) {
       fs.closeSync(r.fd);
