@@ -21,7 +21,7 @@ $env:TASKDESK_URL = 'http://127.0.0.1:9'
 $root = Join-Path $env:LOCALAPPDATA 'taskdesk'
 if ($Clean -and (Test-Path $root)) {
   Get-Process Taskdesk -ErrorAction SilentlyContinue | Stop-Process -Force
-  if (Test-Path (Join-Path $root 'Update.exe')) { Start-Process -FilePath (Join-Path $root 'Update.exe') -ArgumentList '--uninstall' -Wait }
+  if (Test-Path (Join-Path $root 'Update.exe')) { Start-Process -FilePath (Join-Path $root 'Update.exe') -ArgumentList '--uninstall', '-s' -Wait }
   Start-Sleep -Seconds 3
   Remove-Item -Recurse -Force $root -ErrorAction SilentlyContinue
   Write-Host 'ok: earlier install removed'
@@ -77,11 +77,11 @@ if ($Starter) {
   Remove-Item $mark
   Write-Host 'ok: setup over the installed version changes nothing'
 
-  # 1c. Uninstalled through Windows (Settings > Apps runs Update.exe --uninstall), with files left behind: the setup
+  # 1c. Uninstalled (silent, -s, as winget does: no question about the settings, they stay), with files left behind: the setup
   # installs anew instead of starting a Taskdesk that is no longer there (it ended without a word, #1848).
   $entry = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\taskdesk'
   if (-not (Test-Path $entry)) { throw 'No uninstall entry after the install' }
-  Start-Process -FilePath (Join-Path $root 'Update.exe') -ArgumentList '--uninstall' -Wait
+  Start-Process -FilePath (Join-Path $root 'Update.exe') -ArgumentList '--uninstall', '-s' -Wait
   Wait-For 'uninstall entry gone' { -not (Test-Path $entry) }
   # The uninstall removes the whole install folder once Update.exe has ended (uninstallCleanup in electron/updater.cjs);
   # the settings in %APPDATA%\Taskdesk stay.

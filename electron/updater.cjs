@@ -341,25 +341,69 @@ function windowsIdentity(execPath = process.execPath, exists = fs.existsSync) {
 }
 
 /**
- * After an uninstall through Windows, the install folder goes completely. Squirrel's Update.exe cannot delete itself
- * (it runs the uninstall) and leaves it, sometimes an app folder and a .dead mark behind; a later TaskdeskSetup.exe
- * then found "Taskdesk" there. A hidden PowerShell waits until that Update.exe has ended (at most 2 min) and removes
- * the folder. Only Squirrel's own folder `%LOCALAPPDATA%\taskdesk` with its Update.exe, never anything else. The
- * person's settings (`%APPDATA%\Taskdesk`, Electron's userData) stay, as with other Windows apps: a new install
- * finds its server again. Null when the folder is not that.
+ * An uninstall through Windows, done as Windows apps do it (Firefox, Inno Setup and NSIS uninstallers): the program
+ * goes completely, and the person decides about their data, kept by default.
+ *
+ * - The install folder `%LOCALAPPDATA%\taskdesk` goes completely. Squirrel's Update.exe cannot delete itself (it runs
+ *   the uninstall) and left it, sometimes with an app folder and a .dead mark, behind; a later TaskdeskSetup.exe then
+ *   found "Taskdesk" there. Only that folder with its Update.exe, never anything else.
+ * - One question: delete the settings too (the server connection and sign-ins in `settings`, Electron's userData
+ *   `%APPDATA%\Taskdesk`, and the app's own files in `%USERPROFILE%\.taskdesk`, `homeFiles`)? No is the default:
+ *   a new install is set up again at once. A silent uninstall (`-s`/`--silent`, winget) asks nothing and keeps them.
+ *
+ * Squirrel ends an uninstall hook after a few seconds, so a hidden PowerShell of its own asks and cleans up: it waits
+ * for that Update.exe (`parentPid`, at most 2 min) before it deletes anything. Null when the folder is not Squirrel's.
  */
-function uninstallCleanup(execPath = process.execPath, exists = fs.existsSync) {
+function uninstallCleanup({ execPath = process.execPath, exists = fs.existsSync, settings = null, homeFiles = [], homeDir = null, parentPid = process.ppid } = {}) {
   const update = updateExe(execPath);
   const root = path.dirname(update);
   if (path.basename(root).toLowerCase() !== 'taskdesk' || !exists(update)) return null;
   const q = (x) => `'${String(x).replace(/'/g, "''")}'`;
-  const script = [
-    `$u = ${q(update)}; $r = ${q(root)}`,
+  const de = 'Taskdesk wird deinstalliert. Sollen auch deine Einstellungen gelöscht werden?\n\nDazu gehören die Verbindung zu deinem Server und deine Anmeldungen. Behältst du sie, ist Taskdesk nach einer neuen Installation gleich wieder eingerichtet.';
+  const en = 'Taskdesk is being uninstalled. Delete your settings too?\n\nThey hold the connection to your server and your sign-ins. Keep them, and Taskdesk is set up again right after a new install.';
+  const lines = [
+    `$u = ${q(update)}; $r = ${q(root)}; $p = ${Number(parentPid) || 0}`,
+    // A silent uninstall (winget, scripts) asks nothing and keeps the settings.
+    '$silent = $false',
+    'try { $cl = (Get-CimInstance Win32_Process -Filter "ProcessId=$p").CommandLine; if ($cl -match \'(^|\\s)(-s|--silent)(\\s|$)\') { $silent = $true } } catch {}',
+    '$wipe = $false',
+  ];
+  if (settings) {
+    lines.push(
+      'if (-not $silent) {',
+      '  Add-Type -AssemblyName System.Windows.Forms',
+      // The person's language; a hidden topmost window as the owner, so the question is not behind other windows.
+      `  $t = if ((Get-UICulture).TwoLetterISOLanguageName -eq 'de') { ${q(de)} } else { ${q(en)} }`,
+      '  $o = New-Object System.Windows.Forms.Form -Property @{ TopMost = $true; ShowInTaskbar = $false }',
+      "  $a = [System.Windows.Forms.MessageBox]::Show($o, $t, 'Taskdesk', 'YesNo', 'Question', 'Button2')",
+      "  $wipe = ($a -eq 'Yes')",
+      '}',
+    );
+  }
+  lines.push(
     'for ($i = 0; $i -lt 120; $i++) { if (-not (Get-Process -Name Update -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $u })) { break }; Start-Sleep -Seconds 1 }',
     'Start-Sleep -Seconds 2',
     'Remove-Item -LiteralPath $r -Recurse -Force -ErrorAction SilentlyContinue',
-  ].join('; ');
-  return { file: 'powershell.exe', args: ['-NoProfile', '-NonInteractive', '-WindowStyle', 'Hidden', '-Command', script], root };
+  );
+  if (settings) {
+    lines.push(
+      'if ($wipe) {',
+      `  Remove-Item -LiteralPath ${q(settings)} -Recurse -Force -ErrorAction SilentlyContinue`,
+      ...homeFiles.map((f) => `  Remove-Item -LiteralPath ${q(f)} -Recurse -Force -ErrorAction SilentlyContinue`),
+      ...(homeDir ? [`  if ((Test-Path -LiteralPath ${q(homeDir)}) -and -not (Get-ChildItem -LiteralPath ${q(homeDir)} -Force)) { Remove-Item -LiteralPath ${q(homeDir)} -Force -ErrorAction SilentlyContinue }`] : []),
+      '}',
+    );
+  }
+  const script = lines.join('\n');
+  // -EncodedCommand: no quoting of the script through the Windows command line.
+  const encoded = Buffer.from(script, 'utf16le').toString('base64');
+  return { file: 'powershell.exe', args: ['-NoProfile', '-NonInteractive', '-WindowStyle', 'Hidden', '-EncodedCommand', encoded], root, script };
+}
+
+/** The app's own files in `%USERPROFILE%\.taskdesk` on Windows (no service runs there), for "delete my settings". */
+function windowsHomeFiles(home = require('node:os').homedir()) {
+  const dir = path.join(home, '.taskdesk');
+  return { dir, files: ['update-channel', 'dictation.json', 'chrome-extension'].map((f) => path.join(dir, f)) };
 }
 
 /**
@@ -384,9 +428,10 @@ function handleSquirrelEvent(app, argv = process.argv) {
       app.setLoginItemSettings({ openAtLogin: false, path: updateExe(), args: ['--processStart', `"${exe}"`] });
     } catch {}
     run([`--removeShortcut=${exe}`, '--shortcut-locations=StartMenu,Desktop']);
-    // Then the whole install folder goes, once Squirrel's uninstall has ended (uninstallCleanup).
+    // Then the whole install folder goes, and the settings too when the person says so (uninstallCleanup).
     try {
-      const c = uninstallCleanup();
+      const h = windowsHomeFiles();
+      const c = uninstallCleanup({ settings: app.getPath('userData'), homeFiles: h.files, homeDir: h.dir });
       if (c) spawn(c.file, c.args, { detached: true, stdio: 'ignore', windowsHide: true }).unref();
     } catch {}
   } else app.quit(); // obsolete: an older version after an update
@@ -726,4 +771,4 @@ function setupLinux({ app, net, shell, kind, appImage = process.env.APPIMAGE, re
   };
 }
 
-module.exports = { uninstallCleanup, wantsUpdateNow, shownOf, channelOf, channelFile, updateChannel, setUpdateChannel, startChannel, firstChannel, ownChannel, pointerTag, isHotfixRelease, releaseSource, squirrelEvent, pickRelease, pickMacRelease, macAssets, MAC_ZIP, MAC_FEED, newer, downloadedBytes, updateExe, windowsIdentity, handleSquirrelEvent, setup, linuxAsset, pickLinuxRelease, parseSums, swapAppImage, setupLinux, REPO, SQUIRREL_ID };
+module.exports = { uninstallCleanup, windowsHomeFiles, wantsUpdateNow, shownOf, channelOf, channelFile, updateChannel, setUpdateChannel, startChannel, firstChannel, ownChannel, pointerTag, isHotfixRelease, releaseSource, squirrelEvent, pickRelease, pickMacRelease, macAssets, MAC_ZIP, MAC_FEED, newer, downloadedBytes, updateExe, windowsIdentity, handleSquirrelEvent, setup, linuxAsset, pickLinuxRelease, parseSums, swapAppImage, setupLinux, REPO, SQUIRREL_ID };
