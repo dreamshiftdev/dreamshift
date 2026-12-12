@@ -182,8 +182,11 @@ struct NewTaskView: View {
                 if UserDefaults.standard.bool(forKey: "demoNewModels") {
                     Task { try? await Task.sleep(for: .seconds(2)); pickingModel = true }
                 }
-                #endif
+                // The Model row's shots: no keyboard over it.
+                focused = UserDefaults.standard.string(forKey: "demoNewModel") == nil
+                #else
                 focused = true
+                #endif
                 guard let api = store.api else { return }
                 // For the Model field's name, logo and options; the picker loads its own.
                 async let m = try? api.models()

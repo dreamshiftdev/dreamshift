@@ -497,8 +497,8 @@ model_shots() { # the model picker (ModelPicker.swift): ♥, then the Claude tab
   shot 85-model-picker 16 -demoOpen demo-ask -demoModels 1 -demoModelTab fav
   shot 86-model-picker-claude 16 -demoOpen demo-ask -demoModels 1 -demoModelTab claude
   # New task (NewTaskView.swift): the Model row with a model and its options, then its picker.
-  shot 87-new-task-model 8 -demoNew 1 -demoNewModel claude/claude-opus-5-5
-  shot 88-new-task-model-picker 12 -demoNew 1 -demoNewModel claude/claude-opus-5-5 -demoNewModels 1 -demoModelTab claude
+  shot 87-new-task-model 8 -demoNew 1 -demoNewModel claude/opus
+  shot 88-new-task-model-picker 12 -demoNew 1 -demoNewModel claude/opus -demoNewModels 1 -demoModelTab claude
 }
 if [ "${SHOTS_ONLY:-}" = models ]; then model_shots; kill %1 2>/dev/null || true; exit 0; fi
 if [ "${SHOTS_ONLY:-}" = remind ]; then
