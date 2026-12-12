@@ -392,7 +392,7 @@ class Api(private val pairing: Pairing) {
      *  `id`: picked by the app, so the task shows before Taskdesk answers (the same id again is the same request).
      *  `incognito`: the agent runs in a box of its own (no folder, place or model). `id` is also the send's
      *  Idempotency-Key, so a try whose answer was lost never starts a second task (#984). */
-    suspend fun newTask(prompt: String, cwd: String, place: String?, provider: String? = null, model: String? = null, voice: String? = null, id: String? = null, incognito: Boolean = false): TaskItem =
+    suspend fun newTask(prompt: String, cwd: String, place: String?, provider: String? = null, model: String? = null, voice: String? = null, id: String? = null, incognito: Boolean = false, traits: Map<String, JsonPrimitive>? = null): TaskItem =
         json.decodeFromString(TaskItem.serializer(), send("/api/tasks", "POST", buildMap {
             put("prompt", prompt); put("cwd", if (incognito) "" else cwd)
             if (id != null) put("id", id)
@@ -401,6 +401,7 @@ class Api(private val pairing: Pairing) {
             if (provider != null) put("provider", provider)
             if (model != null) put("model", model)
             if (voice != null) put("voice", voice)
+            if (!traits.isNullOrEmpty() && !incognito) put("traits", traits)
         }, key = id?.let(::newTaskKey)))
 
     /** A new task's Idempotency-Key: from its id, the same on every try (the iPhone's API.newTaskKey). */

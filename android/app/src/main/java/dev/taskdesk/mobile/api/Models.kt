@@ -32,6 +32,8 @@ data class TaskItem(
     val provider: String? = null,
     val model: String? = null,
     val route: Route? = null,
+    /** The picks of the model's options (reasoning, speed, …; ModelOptions), set with the task action `traits`. */
+    val traits: Map<String, kotlinx.serialization.json.JsonPrimitive>? = null,
     /** The open to-dos of the newest done card (server Task.openTodos): the To-dos page lists them too. */
     val openTodos: List<OpenTodo>? = null,
     /** The done card's ticked to-dos (server Task.doneTodos): To-dos › Done, where a tap brings one back. */
@@ -260,7 +262,11 @@ data class ChatEvent(
 
 /** One model of a provider (GET /api/models). */
 /** `isDefault`: the provider's recommended model (the model picker shows it as "Recommended"). */
-@Serializable data class Model(val provider: String = "", val id: String = "", val label: String = "", val isDefault: Boolean? = null)
+@Serializable data class Model(
+    val provider: String = "", val id: String = "", val label: String = "", val isDefault: Boolean? = null,
+    /** What the model lets the person set besides itself: Reasoning, Speed, Ultracode, … (ModelOptions). */
+    val options: List<dev.taskdesk.mobile.ModelOptions.Descriptor>? = null,
+)
 
 /** A provider with its state and usage limits (GET /api/providers, read only). */
 @Serializable data class ProviderUsage(

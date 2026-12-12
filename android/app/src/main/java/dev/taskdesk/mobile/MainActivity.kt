@@ -285,7 +285,6 @@ class MainActivity : ComponentActivity() {
                 val taskList: @Composable () -> Unit = { taskListFor(null) }
                 val media = remember(pairing) { MediaLoader(pairing?.let { Api(it) }, cacheDir) }
                 val voiceOn = me?.micShown != false
-                val names = providers.associate { it.id to it.name.ifBlank { it.id } }
                 // Every link of a message follows Settings › Behavior › Open links (LinkOpening), like the iPhone's root openURL.
                 val links = remember { object : androidx.compose.ui.platform.UriHandler { override fun openUri(uri: String) = LinkOpening.open(this@MainActivity, uri) } }
                 CompositionLocalProvider(LocalMedia provides media, androidx.compose.ui.platform.LocalUriHandler provides links) {
@@ -384,11 +383,11 @@ class MainActivity : ComponentActivity() {
                             val close = { newTask = false; store.shared.value = null }
                             BackHandler { close() }
                             NewTaskScreen(
-                                folders, places, models, names, sending, error, offline, voiceOn, shared,
+                                folders, places, models, providers, favorites, store::toggleFavorite, sending, error, offline, voiceOn, shared,
                                 incognitoOn = me?.incognito == true,
                                 onBack = close,
                                 onDictate = store::dictate,
-                                onStart = { n -> store.newTask(n.prompt, n.cwd, n.place, n.provider, n.modelId, n.files, n.voice, n.incognito) { newTask = false } },
+                                onStart = { n -> store.newTask(n.prompt, n.cwd, n.place, n.provider, n.modelId, n.files, n.voice, n.incognito, n.traits) { newTask = false } },
                                 onOpenTask = { tid -> close(); store.refresh(); store.open(tid) },
                             )
                         }
@@ -430,6 +429,7 @@ class MainActivity : ComponentActivity() {
                                         resume = { store.resume(id) },
                                         rename = { store.rename(id, it) },
                                         model = { prov, m -> store.setModel(id, prov, m) },
+                                        traits = { t -> store.setTraits(id, t) },
                                         loadModels = store::loadModels,
                                         reportBug = { store.askBugReport(id) },
                                         priority = { on, minutes -> store.setPriority(id, on, minutes) },

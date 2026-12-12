@@ -11,6 +11,8 @@ struct ModelItem: Codable, Identifiable, Equatable {
     var label: String?
     /// The provider's recommended model (the model picker shows it as "Recommended").
     var isDefault: Bool?
+    /// What the model lets the person set besides itself: Reasoning, Speed, Ultracode, … (ModelOptions).
+    var options: [ModelOptions.Descriptor]?
     var key: String { provider + "/" + id }
     var name: String { (label?.isEmpty == false ? label! : id) }
 }
@@ -30,6 +32,8 @@ struct TaskItem: Codable, Identifiable, Equatable {
     var model: String?
     var provider: String? // nil: Claude
     var route: Route? // Automatic model routing (server modelroute.ts): on while set
+    /// The picks of the model's options (reasoning, speed, …; ModelOptions), set with the task action `traits`.
+    var traits: ModelOptions.Traits?
     struct Route: Codable, Equatable { var pick: String }
     /// What the session runs on now, always: "Sonnet 5.5 · Auto", "Opus 5.5", "glm-5.4 · OpenRouter".
     var modelText: String? {
