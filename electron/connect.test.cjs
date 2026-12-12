@@ -226,6 +226,7 @@ test('the start page recovers after a service swap, even after a manual retry (#
         process: { platform: 'darwin' }, AbortSignal, net: { isOnline: () => true },
         win: { loadURL: async (address) => pages.push(address) }, showOffline: (page) => pages.push(page.title),
         ensureMesh: async () => {}, verifyLocalOwner: () => true, meshHeaders: () => ({}),
+        takeOpen: () => null, watch: { withTask: (address) => address },
         fetch: async () => {
           requests++;
           if (!up) throw new Error('service is down');
