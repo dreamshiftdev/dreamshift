@@ -445,7 +445,19 @@ export function App() {
     };
     pump();
   }, []);
-  const [streams, setStreams] = useState<Record<string, string>>({});
+  // The agents' streamed text, per task. Kept in a ref: each delta of any working task re-rendered the whole app (the
+  // sidebar and the open chat), many times a second while agents wrote, and the desktop app stuttered. Only the open
+  // task's chat shows it, so only its deltas draw, at most once a frame (`showStream`).
+  const streams = useRef<Record<string, string>>({});
+  const [, setStreamFrame] = useState(0);
+  const streamFrame = useRef(0);
+  const showStream = useCallback((taskId: string) => {
+    if (taskId !== selectedRef.current || streamFrame.current) return;
+    streamFrame.current = requestAnimationFrame(() => {
+      streamFrame.current = 0;
+      setStreamFrame((n) => n + 1);
+    });
+  }, []);
   const [info, setInfo] = useState<Record<string, GitInfo>>({});
   const [creating, setCreating] = useState(false);
   // A new task whose create failed in the background: the composer opens again with the draft and this error.
@@ -2230,12 +2242,13 @@ export function App() {
         } else if (msg.type === "system") {
           setSys(msg.system);
         } else if (msg.type === "delta") {
-          setStreams((s) => ({
-            ...s,
-            [msg.taskId]: (s[msg.taskId] ?? "") + msg.text,
-          }));
+          streams.current = { ...streams.current, [msg.taskId]: (streams.current[msg.taskId] ?? "") + msg.text };
+          showStream(msg.taskId);
         } else if (msg.type === "delta-clear") {
-          setStreams((s) => (s[msg.taskId] ? { ...s, [msg.taskId]: "" } : s));
+          if (streams.current[msg.taskId]) {
+            streams.current = { ...streams.current, [msg.taskId]: "" };
+            showStream(msg.taskId);
+          }
         } else if (msg.type === "ui") {
           // The agent drives the window like the person (server tool "ui"), but only the agent of the open task:
           // another task's agent never takes the person to its task (that felt like a jump to a random task).
@@ -5777,7 +5790,7 @@ export function App() {
       events={events[task.id]}
       loadError={evErrors[task.id]}
       onRetryLoad={() => loadEvents(task.id, true, true)}
-      stream={streams[task.id] ?? ""}
+      stream={streams.current[task.id] ?? ""}
       info={info[task.id] ?? null}
       panelOpen={panel}
       composerRef={composerRef}

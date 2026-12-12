@@ -994,6 +994,13 @@ struct API {
         return try JSONDecoder().decode(ArchivePage.self, from: await send(path, timeout: 15))
     }
     func events(_ id: String) async throws -> [ChatEvent] { try JSONDecoder().decode([ChatEvent].self, from: await send("/api/tasks/\(id)/events")) }
+    /// The chat's poll: `etag` is the chat the view has; nil `events` means it did not change (a 304 without a body, the
+    /// usual answer while nothing happens), so the phone neither downloads nor decodes the whole chat every 2.5 s.
+    func events(_ id: String, etag: String?) async throws -> (events: [ChatEvent]?, etag: String?) {
+        let r = try await exchange("/api/tasks/\(id)/events", ifNoneMatch: etag)
+        if r.notModified { return (nil, r.etag ?? etag) }
+        return (try JSONDecoder().decode([ChatEvent].self, from: r.data), r.etag)
+    }
     func folders() async throws -> [Folder] { try JSONDecoder().decode([Folder].self, from: await send("/api/folders")) }
     func me() async throws -> Me { try JSONDecoder().decode(Me.self, from: await send("/api/me", timeout: 6)) }
     func bots() async throws -> [BotStats] { try JSONDecoder().decode([BotStats].self, from: await send("/api/bots", timeout: 6)) }

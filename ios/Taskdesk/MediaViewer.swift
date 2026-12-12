@@ -9,7 +9,10 @@ enum MediaCache {
 
     static func image(_ path: String, api: API) async -> UIImage? {
         if let img = images[path] { return img }
-        guard let r = api.mediaRequest(path), let data = try? await api.data(r), let img = UIImage(data: data) else { return nil }
+        guard let r = api.mediaRequest(path), let data = try? await api.data(r), let raw = UIImage(data: data) else { return nil }
+        // Decoded here, off the main thread: a UIImage from data decodes when it is first drawn, on the main thread, and
+        // a full-size screenshot then cost a hitch right while the chat scrolled to it.
+        let img = await raw.byPreparingForDisplay() ?? raw
         images[path] = img
         return img
     }
