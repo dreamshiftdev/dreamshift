@@ -426,7 +426,11 @@ function load(): Task[] {
       }
     }
   }
-  return fromDisk(list as (Task & { commandsRef?: string })[], commands);
+  const out = fromDisk(list as (Task & { commandsRef?: string })[], commands);
+  // freshCards was a single FreshRun before #1812; a tasks.json from before that still has one as an object. Read
+  // as a one-item list so its card still resolves instead of silently never matching again.
+  for (const t of out) if (t.freshCards && !Array.isArray(t.freshCards)) t.freshCards = [t.freshCards as unknown as FreshRun];
+  return out;
 }
 
 // A failed write (disk full, ENOSPC) must never stop the service: a crash ends every running session and the
