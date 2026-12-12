@@ -214,6 +214,19 @@ export const IDPS: { id: 'google' | 'microsoft' | 'apple'; name: string; hosts: 
   { id: 'apple', name: 'Apple', hosts: ['appleid.apple.com', 'idmsa.apple.com', 'account.apple.com'], domains: ['apple.com', 'icloud.com', 'me.com'] },
 ];
 
+/** Sign-in widgets a site embeds in a frame of another host: the frame's exact host and the exact tab hosts it may get
+ *  that site's login on (loginfill.ts `frameHosts`: only as a child frame, only under a top page on that tab host).
+ *  Fixed and reviewed, never from a page or an agent: App Store Connect's sign-in is Apple's idmsa widget. */
+export const FRAME_LOGINS: { frame: string; tabs: string[] }[] = [
+  { frame: 'idmsa.apple.com', tabs: ['appstoreconnect.apple.com', 'developer.apple.com'] },
+];
+
+/** The frame hosts a login may be filled into on a tab of this host (FRAME_LOGINS). */
+export function frameHostsFor(tabHost: string): string[] {
+  const t = tabHost.toLowerCase().replace(/\.$/, '');
+  return FRAME_LOGINS.filter((f) => f.tabs.includes(t)).map((f) => f.frame);
+}
+
 /** The identity provider whose sign-in page this host is, or null. */
 export const idpOf = (host: string) => {
   const h = host.toLowerCase().replace(/\.$/, '');

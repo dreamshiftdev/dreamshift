@@ -54,6 +54,13 @@ Everything outside these vaults cannot be reached (service accounts cannot read 
    (the button's `formaction`, else the form's `action`: the tab's host, the item's hosts or the same registrable
    domain); else the fields stay filled, nothing is sent and the agent is told where the form would go (`notSent`).
    It returns only which kinds of fields it filled.
+   Frames: the tab's child frames (and its out-of-process iframes) take part too, each checking its own address, so
+   a frame of another host gets nothing. The one exception is a short fixed list in the code (`FRAME_LOGINS` in
+   `server/sitelogins.ts`) of sign-in widgets a site embeds from another host, e.g. Apple's `idmsa.apple.com` in
+   App Store Connect and the Apple Developer site: such a frame fills only as a child frame whose top page
+   (`location.ancestorOrigins`) is still https on the exact host the server checked; agents cannot add to the list.
+   When no frame fills but a refused frame has login fields, the agent hears which host that frame is on instead of
+   "open the sign-in form".
 5. Each fill is logged (site, item title, tier, task; never a value): an activity row in the task, the grant's list
    on the iPhone, a line in the service log.
 

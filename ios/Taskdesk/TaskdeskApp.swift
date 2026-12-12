@@ -104,6 +104,10 @@ struct TaskdeskApp: App {
                         if !quick { Task { await Push.shared.checkVault() } }
                         ApprovalCenter.shared.start()
                     }
+                    #if DEBUG
+                    // Simulator shots on the in-app demo (`-demoInApp 1 -demoApproval …`, SHOTS_ONLY=store): the sample request.
+                    if store.pairing?.isDemo != false, UserDefaults.standard.string(forKey: "demoApproval") != nil { ApprovalCenter.shared.start() }
+                    #endif
                     LiveText.removeOldModel()
                     #if DEBUG
                     Dictation.runDemoIfRequested()

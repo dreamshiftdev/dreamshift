@@ -242,13 +242,13 @@ enum Demo {
             case "/api/tasks": return encode(s.tasks)
             case "/api/tasks/archive": return encode(["tasks": s.tasks.filter { $0["status"] as? String == "archived" }, "next": NSNull()] as [String: Any])
             case "/api/me": return encode(s.me)
-            case "/api/models": return encode([["provider": "claude", "id": "claude-opus-5-5", "label": "Opus 5.5", "isDefault": true], ["provider": "claude", "id": "claude-sonnet-5-5", "label": "Sonnet 5.5"]])
+            case "/api/models": return encode([["provider": "claude", "id": "claude-opus-5-5", "label": "Opus 5.5", "isDefault": true, "options": Self.opusOptions], ["provider": "claude", "id": "claude-sonnet-5-5", "label": "Sonnet 5.5"]])
             case "/api/todos": return encode(["todos": s.todos, "groups": s.groups])
             case "/api/issues": return encode(["issues": s.issues, "groups": s.issueGroups, "labels": s.issueLabels, "people": [["id": "demo", "name": "Alice"]], "me": "demo"])
             case "/api/bots": return encode(s.me["multiplayer"] as? Bool == true ? s.bots : [Any]())
             case "/api/people": return encode(s.people)
-            // No server browser in the demo: its live view needs a real server.
-            case "/api/browser": return encode(["enabled": false, "profiles": [Any]()])
+            // The demo's server browser: sample pages in the live view (DemoLive.swift), as on Android.
+            case "/api/browser": return encode(["enabled": true, "profiles": [["name": "demo", "state": "running"]]])
             case "/api/bug-reports": return encode(["sending": false, "offers": s.bugOffers, "reports": s.reports, "repo": "taskdeskdev/taskdesk"])
             case "/api/accounts": return encode([["id": "a1", "email": "alice@example.com", "plan": "Max", "active": true,
                                                   "usage": ["fiveHour": ["pct": 42, "resetsAt": now + 2 * 3_600_000], "sevenDay": ["pct": 71, "resetsAt": now + 3 * 86_400_000]]]])
@@ -401,6 +401,7 @@ enum Demo {
             if b["on"] as? Bool == true { pins[""] = pins[""] ?? now } else { pins[""] = nil }
             s.tasks[ti]["pins"] = pins
         case "model": s.tasks[ti]["provider"] = b["provider"]; s.tasks[ti]["model"] = b["model"]
+        case "traits": s.tasks[ti]["traits"] = (b["traits"] as? [String: Any]).flatMap { $0.isEmpty ? nil : $0 } ?? NSNull()
         case "stop":
             s.tasks[ti].merge(["busy": false, "status": "input", "pending": "stopped", "now": NSNull()]) { _, x in x }
             s.workUntil[id] = nil
@@ -518,4 +519,18 @@ final class DemoURLProtocol: URLProtocol {
         while stream.hasBytesAvailable { let n = stream.read(&buf, maxLength: buf.count); if n <= 0 { break }; out.append(buf, count: n) }
         return out
     }
+}
+
+extension Demo {
+    /// Opus's options as the server sends them (web/modeloptions.ts claudeOptions): Reasoning, Fast Mode, Ultracode.
+    static let opusOptions: [[String: Any]] = [
+        ["id": "effort", "label": "Reasoning", "type": "select", "native": "medium", "promptInjectedValues": ["ultrathink"],  // i18n-ignore: the server's words
+         "options": ["low", "medium", "high", "xhigh", "max", "ultrathink"].map { id -> [String: Any] in
+             var o: [String: Any] = ["id": id, "label": ["low": "Low", "medium": "Medium", "high": "High", "xhigh": "Extra High", "max": "Max", "ultrathink": "Ultrathink"][id]!]  // i18n-ignore: the server's words
+             if id == "medium" { o["isDefault"] = true }
+             return o
+         }],
+        ["id": "fastMode", "label": "Fast Mode", "type": "boolean", "description": "Faster output, uses more of your limits"],  // i18n-ignore: the server's words
+        ["id": "ultracode", "label": "Ultracode", "type": "boolean", "description": "Extra high effort plus multi-agent workflows"],  // i18n-ignore: the server's words
+    ]
 }

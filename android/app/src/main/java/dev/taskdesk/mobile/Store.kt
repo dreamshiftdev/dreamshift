@@ -506,6 +506,11 @@ class Store(app: Application) : AndroidViewModel(app) {
         action(id, "model", body) { toast.value = Toast(tr("Model changed")) }
     }
 
+    /** The model's options of a task (reasoning, speed, …): the whole set of picks, {} = the model's defaults. */
+    fun setTraits(id: String, traits: Map<String, kotlinx.serialization.json.JsonPrimitive>) {
+        action(id, "traits", mapOf("traits" to traits))
+    }
+
     fun loadModels() {
         val p = pairing.value ?: return
         viewModelScope.launch {
@@ -1108,7 +1113,7 @@ class Store(app: Application) : AndroidViewModel(app) {
      * text and files back to New task and says "Not started". A voice task goes through the voice outbox
      * (`newVoiceTask`). `provider`/`model`: the picked model ("auto": Automatic; null: the default).
      */
-    fun newTask(prompt: String, cwd: String, place: String?, provider: String? = null, model: String? = null, files: List<Uri> = emptyList(), voice: ByteArray? = null, incognito: Boolean = false, done: () -> Unit) {
+    fun newTask(prompt: String, cwd: String, place: String?, provider: String? = null, model: String? = null, files: List<Uri> = emptyList(), voice: ByteArray? = null, incognito: Boolean = false, traits: Map<String, kotlinx.serialization.json.JsonPrimitive>? = null, done: () -> Unit) {
         val p = pairing.value ?: return
         if ((prompt.isBlank() && voice == null && files.isEmpty()) || (cwd.isBlank() && !incognito)) return
         if (voice != null) { newVoiceTask(prompt, cwd, place, provider, model, files, voice, done); return }
@@ -1129,7 +1134,7 @@ class Store(app: Application) : AndroidViewModel(app) {
             try {
                 val api = Api(p)
                 val paths = files.map { upload(api, it) }
-                api.newTask(Attachments.compose(text, paths), cwd, place, provider = provider, model = model, id = id, incognito = incognito)
+                api.newTask(Attachments.compose(text, paths), cwd, place, provider = provider, model = model, id = id, incognito = incognito, traits = traits)
                 starting.remove(id)
                 refreshNow()
             } catch (e: Exception) {

@@ -194,6 +194,9 @@ extension ApprovalCenter {
         case "card":
             let g: LoginGrantItem = decode(#"{"id":"d1","taskTitle":"Book the train to Munich","reason":"Pay the ICE ticket Berlin to Munich on 12 Dec, seat 42","sites":["bahn.de"],"items":[{"vault":"private","id":"x","title":"Visa •••• 4242","host":"bahn.de"}],"vaults":["private"],"vaultNames":{"private":"Private"},"minutes":10,"state":"pending","fills":[],"kind":"card","amount":"€89.90","submit":false}"#)
             return [.login(g, logins)]
+        case "store-card": // the App Store screenshots (SHOTS_ONLY=store): the same payment as Android's demo
+            let g: LoginGrantItem = decode(#"{"id":"d6","taskTitle":"Renew the domain","reason":"Renew the company domain for one year","sites":["registrar.example"],"items":[{"vault":"private","id":"x","title":"Company Visa •••• 4242","host":"registrar.example"}],"vaults":["private"],"vaultNames":{"private":"Private"},"minutes":10,"state":"pending","fills":[],"kind":"card","amount":"$12.00","submit":true}"#)
+            return [.login(g, logins)]
         case "mac":
             let g: MacGrantItem = decode(#"{"id":"d2","taskId":"t","taskTitle":"Build the iOS app","mac":"m","scopes":["shell"],"minutes":120,"reason":"xcodebuild -scheme Taskdesk test","state":"pending"}"#)
             return [.mac(g)]

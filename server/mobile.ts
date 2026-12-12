@@ -273,8 +273,9 @@ const TASK_ACTIONS = new Set(['reply', 'react', 'send-now', 'cancel-queued', 'ex
   // Take a Bot over that its owner offered to the person, or say no (handover.ts checks it is their own click; the
   // phone's bearer token is the person's, never an agent's).
   'take-bot',
-  // The model of a task (the Android app's model picker; the route checks the provider, as on the web).
-  'model',
+  // The model of a task (the phone apps' model picker; the route checks the provider, as on the web), and its options
+  // (reasoning, speed, …; the route checks them with parseTraits).
+  'model', 'traits',
   // Priority on or off (pinned at the top, a pop-up and a time-sensitive push for its cards).
   'priority',
   // Pinned on or off (a Pinned group on top of the lists).
