@@ -45,6 +45,11 @@ export function Logo({ kind, size = 16 }: { kind: string; size?: number }) {
   );
 }
 
+/** The Taskdesk mark (the arc and the green live dot) in the welcome tour's top bar and the desktop app's start page. */
+export function TourLogo() {
+  return <svg className="tour-logo" viewBox="0 0 48 48" aria-hidden="true"><circle cx="24" cy="24" r="14" fill="none" stroke="currentColor" strokeWidth="5" strokeLinecap="round" strokeDasharray="60.9 27.0" transform="rotate(-112 24 24)" /><circle cx="11.1" cy="18.5" r="4.5" fill="var(--live)" /></svg>;
+}
+
 /**
  * The mascot: the ring-head Bot of the website's launch film (taskdeskdev/website, film/bots-data.js, set "a-ring"),
  * without the tool it holds there: a round face, the Taskdesk arc as its ring and the green live dot. The ring takes

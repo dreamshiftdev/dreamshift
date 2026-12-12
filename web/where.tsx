@@ -17,6 +17,7 @@ import './featurestyles.ts';
 import { localizeKeys } from './keys.ts';
 import { startTooltips } from './tooltip.ts';
 import { WhereFlow } from './TourWhere.tsx';
+import { TourLogo } from './Logo.tsx';
 
 document.documentElement.classList.add('electron');
 localizeKeys(document.body);
@@ -28,7 +29,7 @@ function Where() {
     <div className="tour">
       <div className="tour-top">
         <span className="tour-brand">
-          <svg className="tour-logo" viewBox="0 0 48 48" aria-hidden="true"><circle cx="24" cy="24" r="14" fill="none" stroke="currentColor" strokeWidth="5" strokeLinecap="round" strokeDasharray="60.9 27.0" transform="rotate(-112 24 24)" /><circle cx="11.1" cy="18.5" r="4.5" fill="var(--live)" /></svg> Taskdesk
+          <TourLogo /> Taskdesk
         </span>
       </div>
       <div className="tour-body">
