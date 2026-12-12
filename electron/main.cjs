@@ -124,7 +124,7 @@ try {
 } catch (err) {
   console.log('[servers]', err.message);
 }
-// Without a service of its own (Windows) the first screen is the welcome tour's "Where should your agents work?"
+// Without a service of its own (Windows) the first screen is the welcome tour's "Your agents need a computer that never sleeps"
 // (web/where.tsx, shipped in resources/web; apppage.cjs) instead of the plain start page, so setting up or joining a
 // server looks the same as on a Mac or Linux. A dev run (`pnpm app`) uses the repository's dist/ once it is built.
 // The same page is the one wizard for a new server on every computer (File › Set Up a New Server…, the setup agent's

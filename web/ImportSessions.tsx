@@ -46,7 +46,7 @@ export function ImportSessions({ tour = false, onDone, onSkip, onBack, bindKeys,
   const groups = useMemo(() => grouped(rows), [rows]);
   const errors = (sources ?? []).filter((s) => s.error);
   const computers = (sources ?? []).filter((s) => s.computer);
-  const choices: Choice[] = tour ? ['all', 'pick', 'none'] : ['all', 'pick'];
+  const choices: Choice[] = ['all', 'pick'];
 
   const toggle = useCallback((key: string) => setPicked((p) => {
     const n = new Set(p);
@@ -113,7 +113,6 @@ export function ImportSessions({ tour = false, onDone, onSkip, onBack, bindKeys,
     else if (k === 'ArrowUp' || k === 'k') setChoice(choices[Math.max(i - 1, 0)]);
     else if (k === 'a') setChoice('all');
     else if (k === 'p') go('pick');
-    else if (k === 'n' && tour) setChoice('none');
     else if (k === 'Enter') go();
     else return false;
     return true;
@@ -202,8 +201,11 @@ export function ImportSessions({ tour = false, onDone, onSkip, onBack, bindKeys,
         <div className="tour-uses stack imp-choices" role="radiogroup" aria-label={tr('Which sessions to bring in')}>
           <TourChoice on={choice === 'all'} k="A" title={many} onPick={() => setChoice('all')} />
           <TourChoice on={choice === 'pick'} k="P" title={tr('Pick which sessions to bring in')} onPick={() => go('pick')} />
-          {tour && <TourChoice on={choice === 'none'} k="N" title={tr('Skip for now, bring them in later from Settings')} onPick={() => setChoice('none')} />}
         </div>
+      )}
+      {/* The tour's Skip already says "not now"; a third choice for the same would only add a button to wonder about. */}
+      {!!rows.length && !picking && tour && (
+        <p className="tour-note">{tr('You can also bring them in later from Settings.')}</p>
       )}
 
       {!!rows.length && picking && (

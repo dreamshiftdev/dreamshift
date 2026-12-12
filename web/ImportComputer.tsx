@@ -199,9 +199,13 @@ export function ImportComputer({
         title={tr("On {name}", { name: computer.name })}
         note={scan && !compact ? tr("Read {when}: names and counts only. Keys go only into this server's key store.", { when: ago(scan.at) }) : undefined}
         actions={
-          <Button busy={busy === "scan"} size="sm" disabled={!!busy} tip={tr("Read your computer again · S")} onClick={() => doScan()}>
-            {busy === "scan" ? tr("Reading…") : scan ? tr("Scan again") : tr("Scan")} <Kbd>S</Kbd>
-          </Button>
+          // In the tour the primary button reads the computer the first time; a second button for the same thing
+          // would only make people wonder which one to press. It shows once a scan is there, to read again.
+          compact && !scan ? undefined : (
+            <Button busy={busy === "scan"} size="sm" disabled={!!busy} tip={scan ? tr("Read your computer again · S") : tr("Read your computer · S")} onClick={() => doScan()}>
+              {busy === "scan" ? tr("Reading…") : scan ? tr("Read it again") : tr("Read my computer")} <Kbd>S</Kbd>
+            </Button>
+          )
         }
       >
         {busy === "scan" && (!scan || compact) && <div className="mrow muted" role="status">{tr("Reading what is on {name}…", { name: computer.name })}</div>}

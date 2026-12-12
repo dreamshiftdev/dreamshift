@@ -39,7 +39,7 @@ import { starRepo } from '../githubstar.ts';
 import { modelFor } from './accounts.ts';
 import { claudeConfigured } from '../accounts.ts';
 import { broadcast, createTask, getTask, type Task } from '../store.ts';
-import { STEP_ACTIONS, cleanSteps, computerEffect, computerOn, defaultSteps, isStepId, loadTour, mark, saveTour, usesOf, view, type Action as StepAction, type StepId, type Tour, type Who } from '../onboarding.ts';
+import { STEP_ACTIONS, cleanSteps, computerEffect, computerOn, defaultSteps, isRetiredStep, isStepId, loadTour, retiredNote, mark, saveTour, usesOf, view, type Action as StepAction, type StepId, type Tour, type Who } from '../onboarding.ts';
 import { invalidateClaudeLogin, modelsReady } from '../modelready.ts';
 import { INSTALL_IDS, demoStatus, installStatus, startInstall, type InstallId } from '../installer.ts';
 import { claudeBin } from '../runner.ts';
@@ -275,13 +275,6 @@ async function stepEffect(ctx: Ctx, step: StepId, action: StepAction, value: unk
       saveSettings({ features: featuresOf({ ...getSettings(ctx.person ?? null).features, developer: u.dev }) }, ctx.person ?? null);
       return u;
     }
-    case 'install': {
-      if (action !== 'done') return value;
-      if (DEMO) return value;
-      const st = installStatus();
-      if (!st.ready) throw new Refused(`Not everything is installed yet (${st.items.filter((i) => i.state !== 'present' && i.state !== 'done').map((i) => i.title).join(', ')}): POST /api/install, then GET /api/install until ready. Or skip this step.`);
-      return st.items.map((i) => i.id);
-    }
     case 'model': {
       if (action === 'skip') {
         item('model', 'skip');
@@ -349,6 +342,8 @@ async function onboardingRoute(ctx: Ctx, body: Record<string, unknown>) {
     return { ...tourView(person), ...(note ? { note } : {}) };
   }
   const step = body.step;
+  // A step the tour no longer has ('install'): an older agent's call goes through unchanged, with a note.
+  if (isRetiredStep(step)) return { ...tourView(person), note: retiredNote(step) };
   if (!isStepId(step)) throw new Refused(`step: one of ${stepsOf(t).join(', ')}`, 400);
   if (!stepsOf(t).includes(step)) throw new Refused(`The step "${step}" is not part of the tour here (${stepsOf(t).join(', ')}).`, 404);
   const action = String(body.action ?? 'done') as StepAction;

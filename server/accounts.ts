@@ -569,7 +569,7 @@ export function accountLoginCommand(email: string, method: unknown = 'subscripti
   const hint = e ? ` --email ${shellQuote(e)}` : '';
   // Every sign-in runs Claude Code: without it, it could only end in "Login did not finish" (a fresh computer).
   const cli = claudeForSetup();
-  if (!cli || !claudeInstalled()) throw new Error('Claude Code is not installed on this computer yet. Install it first (the welcome tour’s “Install what Taskdesk needs”), then sign in.');
+  if (!cli || !claudeInstalled()) throw new Error('Claude Code is not installed on this computer yet. Install it first (the welcome tour’s AI account step installs it when you pick Claude), then sign in.');
   // The kit's sign-in runs this same Claude Code (TASKDESK_CLAUDE, `claudeCli` in kit/lib/accounts.mjs): also one
   // from nvm, volta, bun or mise that only the PATH lookup found.
   if (method === 'subscription') return `TASKDESK_CLAUDE=${shellQuote(cli)} ${shellQuote(KIT)} account add${hint}`;

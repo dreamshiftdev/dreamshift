@@ -27,8 +27,11 @@ test('an older app kept only the screen; a screen this wizard does not have is n
   assert.deepEqual(savedFlow(s), { at: 'model', history: [], answers: {} });
   s.m.set(TOUR_SCREEN_KEY, 'sessions');
   assert.equal(savedFlow(s), null);
-  s.m.set(TOUR_SCREEN_KEY, JSON.stringify({ at: 'hello', history: ['nope', 'install'], answers: {} }));
-  assert.deepEqual(savedFlow(s)?.history, ['install']);
+  // The gone install screen (L1) is dropped like any unknown one: in the history, and as the screen shown.
+  s.m.set(TOUR_SCREEN_KEY, JSON.stringify({ at: 'hello', history: ['nope', 'install', 'where'], answers: {} }));
+  assert.deepEqual(savedFlow(s)?.history, ['where']);
+  s.m.set(TOUR_SCREEN_KEY, JSON.stringify({ at: 'install', history: ['where'], answers: {} }));
+  assert.equal(savedFlow(s), null);
 });
 
 test('the end of the tour forgets it', () => {

@@ -301,8 +301,10 @@ export function ConnectModel({ server, shared, admin = false, claudeInstalled, o
         <>
           {needsInstall === 'claude' ? (
             <>
-              <p className="tm-note">{tr('Claude Code is not on this computer yet. Install it first; the sign-in opens once it is there.')}</p>
-              <InstallList only={['claude']} onReady={onConnected} />
+              {/* Claude needs Claude Code on this computer: picking Claude installs it right here (nothing is installed
+                  up front any more), and the sign-in opens once it is there. Other engines link to their own installer. */}
+              <p className="tm-note">{tr('Claude needs Claude Code on this computer. Taskdesk installs it for you.')}</p>
+              <InstallList only={['claude']} onReady={onConnected} autoStart quiet />
             </>
           ) : (
             <>

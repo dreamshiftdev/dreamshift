@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { DE } from './i18n/de.ts';
-import { END, PHASES, SCREENS, allContexts, back, begin, canBack, company, decode, encode, flowMarkdown, forward, isShown, jump, phaseStates, walk, type Ctx, type ScreenId } from './setupflow.ts';
+import { END, PHASES, SCREENS, allContexts, back, begin, canBack, company, decode, encode, flowMarkdown, forward, isShown, jump, phaseStates, recommendedHost, walk, type Ctx, type ScreenId } from './setupflow.ts';
 
 const desktopMac: Ctx = { app: true, onServer: false, canLocal: true, computer: true, mac: true, bring: true };
 const windowsStart: Ctx = { app: true, onServer: false, canLocal: false, computer: false, mac: false, bring: false };
@@ -61,9 +61,8 @@ test('skipped screens are skipped both ways: GitHub only for code, the permissio
   let f = begin(c);
   assert.equal(f.at, 'where');
   f = forward(f, c, { where: 'local' }).flow;
-  assert.equal(f.at, 'install');
-  f = forward(f, c).flow;
-  assert.equal(f.at, 'hello');
+  assert.equal(f.at, 'hello', '“Use this computer anyway” goes straight to P1: nothing is installed before the AI account');
+  assert.equal(back(f).at, 'where', 'Back on P1 returns to S1');
   f = forward(f, c, { dev: false }).flow;
   assert.equal(f.at, 'model');
   f = forward(f, c).flow;
@@ -123,11 +122,14 @@ test('another hosting company: its steps, Hostinger’s API key, the coding agen
   assert.equal(company(stale), 'hostinger');
 });
 
-test('where it starts: a server at P1, the desktop app at S1, a browser on a computer at L1, a screen asked for', () => {
+test('where it starts: a server at P1, the desktop app at S1, a browser on a computer at P1, a screen asked for', () => {
   assert.equal(begin(browserServer).at, 'hello');
   assert.equal(begin({ ...desktopMac, onServer: true }).at, 'hello');
   assert.equal(begin(desktopMac).at, 'where');
-  assert.equal(begin({ ...browserServer, onServer: false }).at, 'install');
+  const browserHere = { ...browserServer, onServer: false };
+  assert.equal(begin(browserHere).at, 'hello');
+  assert.equal(canBack(begin(browserHere)), false, 'no Back on P1 in a browser');
+  assert.equal(decode(JSON.stringify({ at: 'install', history: ['where'], answers: {} })), null, 'a saved flow on the gone install screen starts over');
   const host = begin(windowsStart, 'host', {}, ['where']);
   assert.equal(host.at, 'host');
   assert.equal(back(host).at, 'where');
@@ -142,7 +144,8 @@ test('the phase bar: Server ticked on a server, no server phase in a browser, "T
   assert.deepEqual(st.map((p) => `${p.label}:${p.state}`), ['Server:done', 'You:now', 'AI account:todo', 'Extras:todo', 'Start:todo']);
   assert.deepEqual(phaseStates(begin(browserServer), browserServer).map((p) => p.id), ['you', 'ai', 'extras', 'start']);
   const here = forward(begin(desktopMac), desktopMac, { where: 'local' }).flow;
-  assert.equal(phaseStates(here, desktopMac)[0].label, 'This computer');
+  assert.deepEqual(phaseStates(here, desktopMac).slice(0, 2).map((p) => `${p.label}:${p.state}`), ['This computer:done', 'You:now']);
+  assert.deepEqual(phaseStates(begin({ ...browserServer, onServer: false }), { ...browserServer, onServer: false }).map((p) => p.id), ['you', 'ai', 'extras', 'start']);
   // No Extras screen applies: no Extras phase.
   const bare = { ...browserServer, bring: false };
   assert.deepEqual(phaseStates(begin(bare), bare).map((p) => p.id), ['you', 'ai', 'start']);
@@ -176,3 +179,12 @@ test('docs/setup-flow.md is made from this data (node scripts/setup-flow-doc.mjs
 // Unused import guard: every screen id is a ScreenId.
 const _ids: ScreenId[] = SCREENS.map((s) => s.id);
 void _ids;
+
+test('S2 recommends Hetzner in Europe and DigitalOcean elsewhere', () => {
+  assert.equal(recommendedHost('Europe/Berlin'), 'hetzner');
+  assert.equal(recommendedHost('Atlantic/Canary'), 'hetzner');
+  assert.equal(recommendedHost('America/New_York'), 'digitalocean');
+  assert.equal(recommendedHost('Asia/Singapore'), 'digitalocean');
+  assert.equal(recommendedHost(''), 'digitalocean');
+  assert.equal(recommendedHost(undefined), 'digitalocean');
+});

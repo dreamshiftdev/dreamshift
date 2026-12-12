@@ -346,7 +346,7 @@ export const DE_SERVER: Record<string, string> = {
   // What the install step installs (server/installer.ts)
   "The agent that does the work in each task. Anthropic’s own installer.": "Der Agent, der in jeder Aufgabe die Arbeit macht. Anthropics eigener Installer.",
   "Lets agents clone, push and open pull requests once you sign in to GitHub.": "Damit klonen und pushen Agenten und öffnen Pull Requests, sobald du bei GitHub angemeldet bist.",
-  "Optional: git for agents that work on code; tasks run without it. Apple’s own installer opens in a window of its own (a download of about 1 GB, 5 to 15 minutes).": "Optional: git für Agenten, die an Code arbeiten. Aufgaben laufen auch ohne. Apples eigener Installer öffnet sich in einem eigenen Fenster (ca. 1 GB Download, 5 bis 15 Minuten).",
+  "Optional. Agents need git to work with code; other tasks run without it. Apple’s own installer opens in its own window (about 1 GB, 5 to 15 minutes).": "Optional. Agenten brauchen git, um mit Code zu arbeiten; andere Aufgaben laufen auch ohne. Apples eigener Installer öffnet sich in einem eigenen Fenster (ca. 1 GB, 5 bis 15 Minuten).",
   "Apple’s installer was closed before the tools were installed. Start it again when you want git for agents.": "Apples Installer wurde geschlossen, bevor die Tools installiert waren. Starte ihn nochmal, wenn du git für Agenten willst.",
   "Apple’s installer has not finished yet. Check its window, then try again.": "Apples Installer ist noch nicht fertig. Schau in sein Fenster und versuch es dann nochmal.",
   "Apple’s installer could not be started.": "Apples Installer konnte nicht gestartet werden.",

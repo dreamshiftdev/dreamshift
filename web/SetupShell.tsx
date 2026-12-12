@@ -36,7 +36,7 @@ export function SetupFrame({ phases, later, children }: { phases: Phase[]; later
             {phases.map((p, i) => (
               <li key={p.id} className={`wz-phase is-${p.state}`} aria-current={p.state === 'now' ? 'step' : undefined}>
                 <span className="wz-phase-mark" aria-hidden>
-                  {p.state === 'done' ? <I.check /> : i + 1}
+                  {p.state === 'done' ? <I.check /> : <span>{i + 1}</span>}
                 </span>
                 <span className="wz-phase-label">{tr(p.label)}</span>
                 {p.state === 'done' && <span className="sr-only">{tr('done')}</span>}

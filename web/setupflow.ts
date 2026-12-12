@@ -9,7 +9,8 @@
 //   Behind it the history starts empty.
 // - An edge with `connect` leaves this page: the desktop app opens the server, and its own page goes on at P1 with the
 //   server phase ticked (`onServer`).
-// The screen ids are readable names; the concept's codes (S1…S9, J1, L1, P1…P7) are in `code`.
+// The screen ids are readable names; the concept's codes (S1…S9, J1, P1…P7) are in `code`. (L1, "Install what Taskdesk
+// needs", is gone: Claude Code installs on P2 when the person picks Claude, the GitHub CLI on P3.)
 
 export type ScreenId =
   | 'where'
@@ -22,7 +23,6 @@ export type ScreenId =
   | 'command'
   | 'agent'
   | 'invite'
-  | 'install'
   | 'hello'
   | 'model'
   | 'github'
@@ -71,6 +71,16 @@ export type Answers = {
 
 /** The hosting companies Taskdesk rents a server at with the person's API key (electron/cloudcreate.cjs), S2's list. */
 export const RENT = ['hetzner', 'digitalocean', 'vultr', 'linode'] as const;
+/** S2's recommended hosting company for a time zone. Hetzner is the cheapest in Europe, but its servers outside
+ *  Europe cost several times more since its June 2026 prices (4 CPUs / 8 GB: about €8.49 in Germany, €62.49 in the US),
+ *  so everywhere else DigitalOcean: about the same price as the others, and the simplest key to make. */
+export function recommendedHost(tz: string | null | undefined): (typeof RENT)[number] {
+  return inEurope(tz) ? 'hetzner' : 'digitalocean';
+}
+/** A time zone in Europe (Europe/*, and the Atlantic islands that belong to European countries). */
+export function inEurope(tz: string | null | undefined): boolean {
+  return /^Europe\//.test(tz ?? '') || /^Atlantic\/(Canary|Madeira|Azores|Faroe|Reykjavik)$/.test(tz ?? '');
+}
 /** Hostinger: Taskdesk sets up a VPS bought there with its API key (its API sells none): a link on its S7. */
 export const KEY_SETUP = ['hostinger'] as const;
 
@@ -88,7 +98,7 @@ type Edge = {
 
 export type ScreenDef = {
   id: ScreenId;
-  /** The concept's code (S1…S9, J1, L1, P1…P7). */
+  /** The concept's code (S1…S9, J1, P1…P7). */
   code: string;
   phase: PhaseId;
   /** The title the screen shows (English; `{company}` is the hosting company's name). */
@@ -104,22 +114,20 @@ export type ScreenDef = {
   choices?: (c: Ctx, f: Flow) => Answers[];
 };
 
-const local = (c: Ctx, a: Answers) => !c.onServer && (a.where === 'local' || !c.app);
-
 // i18n: the titles and labels below are translated where they show (web/i18n/de/onboarding.ts has them; the test checks).
 export const SCREENS: readonly ScreenDef[] = [
   {
     id: 'where',
     code: 'S1',
     phase: 'server',
-    title: 'Where should your agents work?', // i18n-ignore
+    title: 'Your agents need a computer that never sleeps', // i18n-ignore
     primary: 'Continue',
     shown: (c) => c.app && !c.onServer,
     next: [
-      { to: 'host', when: (_, a) => (a.where ?? 'rent') === 'rent', via: 'Rent a new server (recommended)' },
-      { to: 'command', when: (_, a) => a.where === 'own', via: 'I already have a server (VPS)' },
-      { to: 'invite', when: (_, a) => a.where === 'invite', via: 'Taskdesk is already on my server' },
-      { to: 'install', when: (c, a) => a.where === 'local' && c.canLocal, via: 'Only on this computer', dialog: 'W1 Only on this computer? (Use this computer anyway)' },
+      { to: 'host', when: (_, a) => (a.where ?? 'rent') === 'rent', via: 'Set up a server for me (recommended)' },
+      { to: 'command', when: (_, a) => a.where === 'own', via: 'I already have a server › Taskdesk is not on it yet' },
+      { to: 'invite', when: (_, a) => a.where === 'invite', via: 'I already have a server › Taskdesk is already on it' },
+      { to: 'hello', when: (c, a) => a.where === 'local' && c.canLocal, via: 'Only on this computer', dialog: 'W1 Only on this computer? (Use this computer anyway)' },
     ],
     choices: (c) => [{ where: 'rent' }, { where: 'own' }, { where: 'invite' }, ...(c.canLocal ? [{ where: 'local' as const }] : [])],
   },
@@ -220,16 +228,6 @@ export const SCREENS: readonly ScreenDef[] = [
     primary: 'Connect',
     shown: (c) => c.app && !c.onServer,
     next: [{ to: 'hello', via: 'Connect', commit: true, connect: true, dialog: 'D1 the desktop app asks once: Connect to taskdesk-…?' }],
-  },
-  {
-    id: 'install',
-    code: 'L1',
-    phase: 'server',
-    title: 'Install what Taskdesk needs', // i18n-ignore
-    primary: 'Continue',
-    optional: true,
-    shown: local,
-    next: [{ to: 'hello', via: 'Continue (or Skip)' }],
   },
   {
     id: 'hello',
@@ -334,13 +332,13 @@ export function edgeOf(id: ScreenId, c: Ctx, a: Answers): Edge | null {
 
 /**
  * The wizard's start. `at`: a screen asked for (the desktop app's File › Set Up a New Server… opens 'host', a setup
- * that already runs 'progress'), used when it is shown here. Else on a server P1, in the desktop app S1, in a browser on
- * a computer's own service L1. `seed`: the screens behind it (S1 behind S2 when the wizard opens there and has no
+ * that already runs 'progress'), used when it is shown here. Else in the desktop app S1, everywhere else P1 (a server,
+ * or a browser on a computer's own service). `seed`: the screens behind it (S1 behind S2 when the wizard opens there and has no
  * other way back).
  */
 export function begin(c: Ctx, at?: string | null, answers: Answers = {}, seed: ScreenId[] = []): Flow {
   if (isScreen(at) && isShown(at, c, answers)) return { at, history: seed.filter((s) => isShown(s, c, answers)), answers };
-  const first: ScreenId = c.onServer ? 'hello' : c.app ? 'where' : 'install';
+  const first: ScreenId = !c.onServer && c.app ? 'where' : 'hello';
   return { at: firstShown(first, c, answers), history: [], answers };
 }
 
@@ -399,12 +397,12 @@ export function company(f: Flow): string | undefined {
   return f.answers.host;
 }
 
-/** The phases the bar shows, in order: the server phase in the desktop app and on a computer's own service (L1, named
- *  "This computer" there), Extras only when one of its screens applies. */
+/** The phases the bar shows, in order: the server phase in the desktop app (named "This computer" after "Only on this
+ *  computer", ticked from P1 on), Extras only when one of its screens applies. A browser has no server phase. */
 export function phasesOf(c: Ctx, a: Answers): { id: PhaseId; label: string }[] {
-  const onlyHere = !c.onServer && (a.where === 'local' || !c.app);
+  const onlyHere = !c.onServer && a.where === 'local';
   return PHASES.filter((p) => {
-    if (p.id === 'server') return c.app || onlyHere;
+    if (p.id === 'server') return c.app;
     if (p.id === 'extras') return SCREENS.some((s) => s.phase === 'extras' && isShown(s.id, c, { ...a, computerUse: a.computerUse ?? true }));
     return true;
   }).map((p) => (p.id === 'server' && onlyHere ? { ...p, label: 'This computer' } : p)); // i18n-ignore
@@ -499,7 +497,7 @@ export function flowMarkdown(): string {
     }
     lines.push('');
   }
-  lines.push('## Where it starts', '', '- On a server (the desktop app after Connect, or a browser): P1. The browser has no server phase.', '- In the desktop app without a server: S1 (File › Set Up a New Server… opens S2 or, while a setup runs, S5; Back on the first screen then returns to the server the app was on).', '- In a browser on a computer’s own service: L1.', '');
+  lines.push('## Where it starts', '', '- On a server (the desktop app after Connect, or a browser): P1. The browser has no server phase.', '- In the desktop app without a server: S1 (File › Set Up a New Server… opens S2 or, while a setup runs, S5; Back on the first screen then returns to the server the app was on).', '- In a browser on a computer’s own service: P1 (no server phase).', '- “Only on this computer” (W1’s “Use this computer anyway”) goes on at P1; Back there returns to S1. Nothing is installed before the AI account: P2 installs Claude Code when Claude is picked, P3 the GitHub CLI (and on a Mac, optionally, Apple’s Command Line Tools).', '');
   return lines.join('\n');
 }
 
@@ -531,7 +529,6 @@ const SHOWN_DOC: Partial<Record<ScreenId, string>> = {
   agent: 'in the desktop app before it has a server',
   progress: 'in the desktop app before it has a server',
   invite: 'in the desktop app before it has a server',
-  install: 'on a computer’s own service: after “Only on this computer”, or in a browser there',
   github: 'when the person also uses Taskdesk for code (P1)',
   bring: 'when there is something to bring: sessions of Claude Code, Codex or Antigravity, or on a server this computer’s setup',
   computer: 'in the desktop app (a Mac on its own service, or any desktop app on a server)',

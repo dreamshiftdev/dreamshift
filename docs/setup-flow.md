@@ -7,7 +7,7 @@ Rules: Back always returns to exactly the screen shown before, with the answers 
 
 ## Phases
 
-- **Server**: S1 Where should your agents work? · S2 Which hosting company should run your server? · S3 Connect your {company} account · S4 Choose your server · S6 Which hosting company? · S7 Create your server at {company} · S8 Run one command on your server · S9 Let your coding agent set it up · S5 Setting up your server · J1 Connect to your server · L1 Install what Taskdesk needs
+- **Server**: S1 Your agents need a computer that never sleeps · S2 Which hosting company should run your server? · S3 Connect your {company} account · S4 Choose your server · S6 Which hosting company? · S7 Create your server at {company} · S8 Run one command on your server · S9 Let your coding agent set it up · S5 Setting up your server · J1 Connect to your server
 - **You**: P1 What should your agents call you?
 - **AI account**: P2 Connect your AI account
 - **Extras**: P3 Connect GitHub · P4 Bring your work from this computer · P5 Let agents use apps on this computer? · P6 Allow two macOS permissions
@@ -15,8 +15,8 @@ Rules: Back always returns to exactly the screen shown before, with the answers 
 
 ## Tree
 
-- **S1** Where should your agents work?
-  - Rent a new server (recommended) → **S2** Which hosting company should run your server?
+- **S1** Your agents need a computer that never sleeps
+  - Set up a server for me (recommended) → **S2** Which hosting company should run your server?
     - Hetzner, DigitalOcean, Vultr or Akamai → **S3** Connect your {company} account
       - Continue (checks the API key) → **S4** Choose your server
         - Rent server (cannot be undone) → **S5** Setting up your server ⛔
@@ -35,23 +35,22 @@ Rules: Back always returns to exactly the screen shown before, with the answers 
       - AWS Lightsail, Hostinger, OVHcloud, Google Cloud, … → **S7** Create your server at {company} (see above)
       - Let my coding agent do it → **S9** Let your coding agent set it up
         - I started my agent → **S5** Setting up your server (see above)
-  - I already have a server (VPS) → **S8** Run one command on your server
+  - I already have a server › Taskdesk is not on it yet → **S8** Run one command on your server
     - I ran the command → **S5** Setting up your server (see above)
-  - Taskdesk is already on my server → **J1** Connect to your server
+  - I already have a server › Taskdesk is already on it → **J1** Connect to your server
     - Connect → **P1** What should your agents call you? ⛔ ↗ (see above)
-  - Only on this computer → **L1** Install what Taskdesk needs (optional)
-    - Continue (or Skip) → **P1** What should your agents call you? (see above)
+  - Only on this computer → **P1** What should your agents call you? (see above)
 
 ## Screens
 
-### S1 `where`: Where should your agents work?
+### S1 `where`: Your agents need a computer that never sleeps
 
 - Phase: Server. Main button: “Continue”.
 - Shown only: in the desktop app before it has a server.
-- Rent a new server (recommended) → S2 `host`
-- I already have a server (VPS) → S8 `command`
-- Taskdesk is already on my server → J1 `invite`
-- Only on this computer → L1 `install` (dialog: W1 Only on this computer? (Use this computer anyway))
+- Set up a server for me (recommended) → S2 `host`
+- I already have a server › Taskdesk is not on it yet → S8 `command`
+- I already have a server › Taskdesk is already on it → J1 `invite`
+- Only on this computer → P1 `hello` (dialog: W1 Only on this computer? (Use this computer anyway))
 
 ### S2 `host`: Which hosting company should run your server?
 
@@ -111,12 +110,6 @@ Rules: Back always returns to exactly the screen shown before, with the answers 
 - Shown only: in the desktop app before it has a server.
 - Connect → P1 `hello` (dialog: D1 the desktop app asks once: Connect to taskdesk-…?) ⛔ ↗
 
-### L1 `install`: Install what Taskdesk needs
-
-- Phase: Server. Main button: “Continue”, with Skip.
-- Shown only: on a computer’s own service: after “Only on this computer”, or in a browser there.
-- Continue (or Skip) → P1 `hello`
-
 ### P1 `hello`: What should your agents call you?
 
 - Phase: You. Main button: “Continue”.
@@ -160,4 +153,5 @@ Rules: Back always returns to exactly the screen shown before, with the answers 
 
 - On a server (the desktop app after Connect, or a browser): P1. The browser has no server phase.
 - In the desktop app without a server: S1 (File › Set Up a New Server… opens S2 or, while a setup runs, S5; Back on the first screen then returns to the server the app was on).
-- In a browser on a computer’s own service: L1.
+- In a browser on a computer’s own service: P1 (no server phase).
+- “Only on this computer” (W1’s “Use this computer anyway”) goes on at P1; Back there returns to S1. Nothing is installed before the AI account: P2 installs Claude Code when Claude is picked, P3 the GitHub CLI (and on a Mac, optionally, Apple’s Command Line Tools).

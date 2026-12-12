@@ -55,7 +55,7 @@ The `[push] no Apple push key` and `[push] no Firebase key` lines are normal her
 
 ## 5. What you can skip
 
-- **The welcome tour.** Its "Install what Taskdesk needs" step installs Claude Code and the GitHub CLI, which only agents need. Press S to skip the step, or Esc to skip the whole tour. The UI, settings and most pages work without them.
+- **The welcome tour.** It installs Claude Code only when you pick Claude on "Connect your AI account", and the GitHub CLI only on "Connect GitHub"; only agents need them. Pick another AI account or Connect later (S), or press Esc to skip the whole tour. The UI, settings and most pages work without them.
 - **The Windows desktop app.** For now it connects to a Taskdesk server and asks for its join link. To develop, the browser is enough.
 
 ## 6. Try a change

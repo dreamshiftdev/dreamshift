@@ -1,7 +1,8 @@
 // The welcome tour: the setup wizard of web/setupflow.ts in one shell (web/SetupShell.tsx: phase bar, the same footer on
 // every screen). In the desktop app before it has a server the server phase comes first (web/ServerWizard.tsx: rent a
 // server, the steps at another hosting company, one command for a server the person has, a coding agent's prompt, an
-// invite link; behind a warning only this computer, then "Install what Taskdesk needs"). Then for everyone, on a server
+// invite link; behind a warning only this computer). Nothing is installed up front: the AI account step installs Claude
+// Code when Claude is picked, the GitHub step the GitHub CLI. Then for everyone, on a server
 // too (where the server phase shows ticked): the name and use, the AI account, the extras (GitHub for code, bringing
 // sessions and this computer's setup along, computer use and its macOS permissions), "Three things to know", then the
 // setup chat: an agent sets up the rest with the person, its checklist on the right (SetupRail).
@@ -11,11 +12,10 @@ import { Button } from './ui/parts.tsx';
 import { Kbd, Shimmer } from './ui.tsx';
 import { Input } from './components/ui/input.tsx';
 import { Label } from './components/ui/label.tsx';
-import { api, type InstallItem, type InstallStatus, type OnboardingState, type SetupInfo } from './api.ts';
+import { api, type OnboardingState, type SetupInfo } from './api.ts';
 import { I } from './icons.tsx';
 import { isMultiplayer } from './team.ts';
 import { ConnectModel, type ModelFoot } from './TourModel.tsx';
-import { InstallList } from './TourInstall.tsx';
 import { AllowMac, canAllowMac } from './AllowMac.tsx';
 import { forgetFlow, keepFlow, savedFlow } from './tourresume.ts';
 import { ImportComputer, type ImportControls } from './ImportComputer.tsx';
@@ -34,8 +34,6 @@ import { END, back as flowBack, begin, forward, isScreen, isShown, jump as flowJ
 
 const inElectron = navigator.userAgent.includes('Electron');
 const onMac = /Mac/.test(navigator.platform || navigator.userAgent);
-/** The tour's install step: Cua Driver comes only with the yes to computer use, never before it. */
-const TOUR_INSTALL: InstallItem['id'][] = ['claude', 'gh', 'clt'];
 /** The answers of "Let agents use apps on this computer?": yes first, recommended and preselected. */
 const COMPUTER: { on: boolean; key: string; title: string; about: string; rec?: boolean }[] = [
   // i18n-ignore (English keys, translated where they show)
@@ -63,7 +61,7 @@ const USES: { id: 'everyday' | 'dev'; key: string; title: string; about: string 
   { id: 'dev', key: '2', title: 'Also for code', about: 'Agents work in your GitHub repositories. Turns on the developer view; Settings › Features can change it.' },
 ];
 /** The steps of the server's tour (server/onboarding.ts) each screen answers; 'hello' answers 'use' too. */
-const STEP_OF: Partial<Record<ScreenId, string[]>> = { install: ['install'], hello: ['hello', 'use'], model: ['model'], github: ['github'], computer: ['computer'], access: ['access'], intro: ['intro'] };
+const STEP_OF: Partial<Record<ScreenId, string[]>> = { hello: ['hello', 'use'], model: ['model'], github: ['github'], computer: ['computer'], access: ['access'], intro: ['intro'] };
 /** The macOS desktop app: the tour's "About you" step adds the login item (start at login), and macOS shows a notice. */
 const desktop = () => (window as Window & { taskdeskApp?: { startAtLogin?: () => Promise<boolean> } }).taskdeskApp;
 /** What comes after the tour: the setup task (first start), a new task, or the app as it is. */
@@ -113,7 +111,7 @@ export function Onboarding({
   }, [firstRun, flow]);
   const at = flow?.at ?? null;
   const answers = flow?.answers ?? {};
-  const serverPhase = !!at && at !== END && screenDef(at).phase === 'server' && at !== 'install';
+  const serverPhase = !!at && at !== END && screenDef(at).phase === 'server';
 
   // "About you": the name and how Taskdesk is used.
   const [who, setWho] = useState<string | null>(null);
@@ -144,8 +142,6 @@ export function Onboarding({
   const [ghLogin, setGhLogin] = useState<string | null>(null);
   const [ghKeys, setGhKeys] = useState(false);
   const [connecting, setConnecting] = useState(false);
-  const [inst, setInst] = useState<InstallStatus | null>(null);
-  const installReady = !!inst?.ready;
   const admin = setup?.caps?.admin !== false;
 
   // The tour's state on the server (server/onboarding.ts, first start only): an outside agent can do or skip a step
@@ -251,7 +247,7 @@ export function Onboarding({
       if (!f || !ctx) return f;
       if (f.at === 'where') return forward(f, ctx, { where: 'local' }).flow;
       const answers = { ...f.answers, where: 'local' as const };
-      return { at: 'install', history: [...f.history, f.at as ScreenId], answers };
+      return { at: 'hello', history: [...f.history, f.at as ScreenId], answers };
     });
   }, [ctx]);
   const backFn = flow && flow.history.length ? goBack : undefined;
@@ -267,12 +263,11 @@ export function Onboarding({
       void desktop()?.startAtLogin?.().catch(() => {});
       return go({ dev: uses.dev });
     }
-    if (at === 'install') record('install', installReady ? 'done' : 'skip');
-    else if (at === 'model') record('model', ready ? 'done' : 'skip');
+    if (at === 'model') record('model', ready ? 'done' : 'skip');
     else if (at === 'github') record('github', ghLogin ? 'done' : 'skip');
     else if (at === 'access' || at === 'intro') record(at, 'done');
     go();
-  }, [at, who, setup?.name, uses, record, go, installReady, ready, ghLogin]);
+  }, [at, who, setup?.name, uses, record, go, ready, ghLogin]);
   // Skip on an optional screen: nothing of it is saved; the server marks it skipped (model: Later on the checklist).
   const skip = useCallback(() => {
     if (!at || at === END) return;
@@ -308,7 +303,6 @@ export function Onboarding({
   const registered = useMemo(() => {
     if (!ctx || !firstRun) return null;
     const steps = ['hello', 'use', 'model', 'github'];
-    if (!server) steps.unshift('install');
     if (ctx.computer) steps.push('computer');
     if (ctx.mac && !server) steps.push('access');
     steps.push('intro');
@@ -327,7 +321,7 @@ export function Onboarding({
       }
       const f = flowRef.current;
       const cur = f?.at;
-      if (!f || !cur || cur === END || screenDef(cur).phase === 'server' && cur !== 'install') return;
+      if (!f || !cur || cur === END || screenDef(cur).phase === 'server') return;
       const target = screenOf(st.current);
       const own = st.steps.find((x) => x.id === cur);
       if (start) {
@@ -380,8 +374,7 @@ export function Onboarding({
   // ---- the footer of the screen shown
   const first = nameGuess(setup?.name);
   let foot: Foot = {};
-  if (at === 'install') foot = { back: backFn, skip: installReady ? undefined : { onClick: skip, tip: tr('Skip: install later; the AI account step offers Claude Code alone (S)') }, primary: { label: tr('Continue'), onClick: next, disabled: !installReady } };
-  else if (at === 'hello') foot = { back: backFn, primary: { label: tr('Continue'), onClick: next } };
+  if (at === 'hello') foot = { back: backFn, primary: { label: tr('Continue'), onClick: next } };
   else if (at === 'model') {
     const later2 = server ? undefined : { label: tr('Connect later'), onClick: skip, tip: tr('Connect later: it stays on the setup checklist (S)') };
     if (ready) foot = { back: backFn, primary: { label: tr('Continue'), onClick: next } };
@@ -407,7 +400,7 @@ export function Onboarding({
       if (!cur) return;
       if (cur === 'model' && connecting && !ready) return;
       e.stopPropagation();
-      const own = cur !== END && screenDef(cur).phase === 'server' && cur !== 'install';
+      const own = cur !== END && screenDef(cur).phase === 'server';
       if (e.key === 'Escape' && !isTyping(e) && !warn) {
         if (lt) {
           e.preventDefault();
@@ -468,15 +461,9 @@ export function Onboarding({
     );
   }
 
-  const say = sayFor(at, { installReady, ready, first, server, app: inElectron, afterLocal: answers.where === 'local' });
+  const say = sayFor(at, { ready, first, server, app: inElectron, afterLocal: answers.where === 'local' });
   return (
     <SetupFrame phases={phases} later={laterProp}>
-      {at === 'install' && (
-        <WizardScreen id={at} mascot={say} title={installReady ? tr('Everything Taskdesk needs is here') : tr('Install what Taskdesk needs')} lede={installReady ? tr('Next you connect the AI account your agents think with.') : tr('Agents need a few free tools on this computer. Taskdesk installs them for you, one after the other. Nothing else on this computer changes.')} foot={foot}>
-          {/* Cua Driver is not here: only the yes to computer use installs it. */}
-          <InstallList only={TOUR_INSTALL} onStatus={setInst} autoStart quiet />
-        </WizardScreen>
-      )}
 
       {at === 'hello' && (
         <WizardScreen id={at} mascot={say} title={tr('What should your agents call you?')} foot={foot}>
@@ -521,7 +508,7 @@ export function Onboarding({
 
       {at === 'github' && (
         <WizardScreen id={at} mascot={say} title={ghLogin ? tr('GitHub is connected') : tr('Connect GitHub')} lede={tr('Agents report bugs as issues for you, and code only in the repositories you pick. You can do it later too: it stays on the setup checklist.')} foot={foot}>
-          <ConnectGithub onKeys={setGhKeys} onLogin={setGhLogin} />
+          <ConnectGithub onKeys={setGhKeys} onLogin={setGhLogin} here={!server} />
         </WizardScreen>
       )}
 
@@ -609,12 +596,10 @@ export function Onboarding({
 }
 
 /** The mascot's line on each screen: a short friendly comment, never an instruction. */
-function sayFor(screen: ScreenId | typeof END, s: { installReady: boolean; ready: boolean; first: string; server: boolean; app: boolean; afterLocal: boolean }): string {
+function sayFor(screen: ScreenId | typeof END, s: { ready: boolean; first: string; server: boolean; app: boolean; afterLocal: boolean }): string {
   switch (screen) {
-    case 'install':
-      return s.installReady ? t('All here. On we go!') : t('I fetch the tools for you. Sit back, it takes a minute.');
     case 'hello':
-      // After the server phase the greeting has been said already (on a server in the desktop app, or after L1).
+      // After the server phase the greeting has been said already (on a server in the desktop app, or after W1).
       return s.server && s.app ? t('Your server is ready. Now a bit about you.') : s.afterLocal ? t('Now a bit about you.') : t('Hi! First, a little about you.');
     case 'model':
       return s.ready ? t('Your agents can think now. Nice!') : t('Now the brain your agents think with.');

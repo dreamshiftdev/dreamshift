@@ -16,20 +16,31 @@ import { pastedJoin } from './joinpaste.ts';
 import { ProviderLogo } from './providerlogos.tsx';
 import { helpPrompt } from './setupprompt.ts';
 import { isTyping } from './typing.ts';
-import { RENT, KEY_SETUP, company, type Answers, type Ctx, type Flow, type ScreenId } from './setupflow.ts';
+import { RENT, KEY_SETUP, company, recommendedHost, inEurope, type Answers, type Ctx, type Flow, type ScreenId } from './setupflow.ts';
 import { setupApp, type CreateView, type SetupModel, type SetupProvider } from './setupapp.ts';
 
 /** S2: the hosting companies Taskdesk rents a server at (electron/cloudcreate.cjs), with one line each. */
 const HOSTS: { id: string; name: string; note: string }[] = [
   // i18n-ignore (names; the notes are translated where they show)
-  { id: 'hetzner', name: 'Hetzner', note: 'Lowest price. Data centers in the US, Europe and Singapore.' },
+  { id: 'hetzner', name: 'Hetzner', note: 'Lowest price in Europe. Data centers in Germany and Finland, the US and Singapore.' },
   // i18n-ignore
-  { id: 'digitalocean', name: 'DigitalOcean', note: 'North America, Europe, Asia and Australia.' },
+  { id: 'digitalocean', name: 'DigitalOcean', note: 'Simple key setup. Data centers in North America, Europe, Asia and Australia.' },
   // i18n-ignore
   { id: 'vultr', name: 'Vultr', note: 'Data centers worldwide.' },
   // i18n-ignore
   { id: 'linode', name: 'Akamai (Linode)', note: 'Data centers worldwide.' },
 ];
+/** The tour's time zone (S2 recommends a company by it, like the server's location is picked by it). */
+const TZ = (() => {
+  try {
+    return Intl.DateTimeFormat().resolvedOptions().timeZone;
+  } catch {
+    return '';
+  }
+})();
+/** S2: the recommended company first, the others after it in their order. */
+const REC_HOST = recommendedHost(TZ);
+const HOSTS_SHOWN = [...HOSTS.filter((h) => h.id === REC_HOST), ...HOSTS.filter((h) => h.id !== REC_HOST)];
 /** S3: where the API key is made, per hosting company (the company's own menu words, quoted). */
 const KEY_STEPS: Record<string, string[]> = {
   hetzner: ['Open a project (or create one), then go to Security › API tokens.', 'Click “Generate API token”, pick “Read & Write”, and copy it.'],
@@ -63,7 +74,7 @@ export type ServerWizardProps = {
   /** The "Only on this computer?" dialog (S1's small link, and Finish later in the server phase). */
   warn: boolean;
   setWarn: (on: boolean) => void;
-  /** "Use this computer anyway": on to L1 (from S1, or from any server screen through Finish later). */
+  /** "Use this computer anyway": on to P1 (from S1, or from any server screen through Finish later). */
   onLocal: () => void;
   /** A preset from the desktop app (where.html ?provider=&size=). */
   preset?: { provider?: string; size?: string };
@@ -80,7 +91,9 @@ export function ServerWizard({ flow, ctx, go, jump, back, leave, warn, setWarn, 
   const [cv, setCv] = useState<CreateView | null>(null);
   // S1's marked answer (kept in the flow's answers once the person goes on).
   const [where, setWhere] = useState<NonNullable<Answers['where']>>(a.where && a.where !== 'local' ? a.where : 'rent');
-  const [host, setHost] = useState<string>(a.host ?? preset?.provider ?? (canRent ? 'hetzner' : 'other'));
+  // "I already have a server" on the first screen: open when the person came back from one of its two ways.
+  const [ownOpen, setOwnOpen] = useState(a.where === 'own' || a.where === 'invite');
+  const [host, setHost] = useState<string>(a.host ?? preset?.provider ?? (canRent ? REC_HOST : 'other'));
   const [other, setOther] = useState<string>(a.other ?? 'lightsail');
   const [code, setCode] = useState('');
   const [joinErr, setJoinErr] = useState('');
@@ -280,25 +293,42 @@ export function ServerWizard({ flow, ctx, go, jump, back, leave, warn, setWarn, 
   };
 
   if (at === 'where') {
-    const opts: { id: NonNullable<Answers['where']>; title: string; about: string; icon?: React.ReactNode }[] = [
-      { id: 'rent', title: tr('Rent a new server (recommended)'), about: tr('A small computer you rent online, about $5 to $15 a month, paid to the hosting company. Taskdesk sets it up for you. Agents keep working when this computer is off, and you can answer them from your phone.'), icon: <I.server /> },
-      { id: 'own', title: tr('I already have a server (VPS)'), about: tr('An Ubuntu server you rent somewhere. You run one command on it, Taskdesk does the rest.'), icon: <I.terminal /> },
-      { id: 'invite', title: tr('Taskdesk is already on my server'), about: tr('You set it up before and have an invite link.'), icon: <I.globe /> },
+    // One clear recommendation (rent a server, Taskdesk sets it up) with its own primary button; a server the person
+    // already has (Taskdesk not on it yet, or already on it) sits behind "I already have a server" (E), and each of
+    // those two goes straight on, so nobody has to understand VPS or invite links to get started.
+    const own: { id: 'own' | 'invite'; title: string; about: string; icon: React.ReactNode }[] = [
+      { id: 'own', title: tr('Taskdesk is not on it yet'), about: tr('A server you rent with Ubuntu on it (a VPS). You run one command on it, Taskdesk does the rest.'), icon: <I.terminal /> },
+      { id: 'invite', title: tr('Taskdesk is already on it'), about: tr('You set it up before and have an invite link from it.'), icon: <I.globe /> },
     ];
+    const rentOk = !!app?.serverSetupStart || canRent;
     screen = {
-      mascot: tr('Hi! Let’s get your agents a place to work.'),
-      title: tr('Where should your agents work?'),
-      lede: tr('Your agents need a computer that is always on. That’s why Taskdesk runs best on a server.'),
-      foot: { back: leave, primary: { label: tr('Continue'), onClick: () => go({ where }), disabled: where === 'rent' && !app?.serverSetupStart && !canRent } },
+      mascot: tr('Hi! First, a home for your agents.'),
+      title: tr('Your agents need a computer that never sleeps'),
+      lede: tr('Taskdesk rents a small server for you at a hosting company. It costs about $10 to $50 a month, depending on the company and size, and you pay them directly. Your agents keep working while this computer is off, and you can answer them from your phone.'),
+      foot: { back: leave, primary: { label: tr('Set up a server for me'), onClick: () => go({ where: 'rent' }), disabled: !rentOk } },
       body: (
         <>
-          <div className="tour-uses stack" role="radiogroup" aria-label={tr('Where should your agents work?')}>
-            {opts.map((o, i) => (
-              <TourChoice key={o.id} on={where === o.id} k={String(i + 1)} title={o.title} icon={o.icon} onPick={() => setWhere(o.id)}>
-                {o.about}
-              </TourChoice>
-            ))}
+          <div className="wz-rec">
+            <p className="wz-rec-head">
+              <I.server />
+              <b>{tr('Set up a server for me')}</b>
+              <span className="wz-rec-badge">{tr('Recommended')}</span>
+            </p>
+            <ol className="wz-rec-steps">
+              <li>{tr('You pick a hosting company.')}</li>
+              <li>{tr('You copy a key from your account there and paste it here.')}</li>
+              <li>{tr('Taskdesk creates the server and sets it up. You only watch.')}</li>
+            </ol>
           </div>
+          <TourMore summary={tr('I already have a server')} open={ownOpen} onOpenChange={setOwnOpen} className="wz-own">
+            <div className="tour-uses stack">
+              {own.map((o, i) => (
+                <TourChoice key={o.id} on={false} k={ownOpen ? String(i + 1) : undefined} title={o.title} icon={o.icon} onPick={() => go({ where: o.id })}>
+                  {o.about}
+                </TourChoice>
+              ))}
+            </div>
+          </TourMore>
           {ctx.canLocal && (
             <Button variant="ghost" size="sm" className="tw-local" onClick={() => setWarn(true)} tip={tr('Agents run only while this computer is on (H)')}>
               {tr('Only on this computer (not recommended)')}
@@ -307,8 +337,19 @@ export function ServerWizard({ flow, ctx, go, jump, back, leave, warn, setWarn, 
         </>
       ),
       keys: (e) => {
-        if (pickKeys(e, opts.map((o) => o.id), where, setWhere)) return true;
-        if (ctx.canLocal && plain(e) && !isTyping(e) && e.key.toLowerCase() === 'h') {
+        if (!plain(e) || isTyping(e)) return false;
+        const k = e.key.toLowerCase();
+        if (k === 'e') {
+          e.preventDefault();
+          setOwnOpen((x) => !x);
+          return true;
+        }
+        if (ownOpen && (e.key === '1' || e.key === '2')) {
+          e.preventDefault();
+          go({ where: own[Number(e.key) - 1].id });
+          return true;
+        }
+        if (ctx.canLocal && k === 'h') {
           e.preventDefault();
           setWarn(true);
           return true;
@@ -317,10 +358,10 @@ export function ServerWizard({ flow, ctx, go, jump, back, leave, warn, setWarn, 
       },
     };
   } else if (at === 'host') {
-    const list = [...(canRent ? HOSTS.map((h) => h.id) : []), 'other'];
+    const list = [...(canRent ? HOSTS_SHOWN.map((h) => h.id) : []), 'other'];
     const pick = list.includes(host) ? host : list[0];
     screen = {
-      mascot: tr('Any of these works well.'),
+      mascot: tr('Any of these works. The first one fits you best.'),
       title: tr('Which hosting company should run your server?'),
       lede: tr('You rent the server there and pay them directly. Taskdesk does the setup.'),
       foot: {
@@ -336,9 +377,9 @@ export function ServerWizard({ flow, ctx, go, jump, back, leave, warn, setWarn, 
       body: (
         <div className="tour-uses stack wz-hosts" role="radiogroup" aria-label={tr('Hosting company')}>
           {canRent &&
-            HOSTS.map((h, i) => (
-              <TourChoice key={h.id} on={pick === h.id} k={String(i + 1)} title={h.name} icon={<ProviderLogo id={h.id} />} className="tw-prov-item" onPick={() => setHost(h.id)}>
-                {tr(h.note)}
+            HOSTS_SHOWN.map((h, i) => (
+              <TourChoice key={h.id} on={pick === h.id} k={String(i + 1)} title={h.name} icon={<ProviderLogo id={h.id} />} badge={h.id === REC_HOST ? <span className="wz-rec-badge">{tr('Recommended')}</span> : undefined} className="tw-prov-item" onPick={() => setHost(h.id)}>
+                {h.id === 'hetzner' && !inEurope(TZ) ? tr('Lowest price in Europe, but much more expensive outside Europe.') : tr(h.note)}
               </TourChoice>
             ))}
           <TourChoice on={pick === 'other'} k={String(list.length)} title={tr('Another hosting company')} icon={<ProviderLogo id="other" />} className="tw-prov-item" onPick={() => setHost('other')}>
