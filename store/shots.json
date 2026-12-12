@@ -57,7 +57,8 @@
    "id": "bots",
    "ios": "store-08-bots.png",
    "title": "Give a Bot the whole job",
-   "sub": "It wakes up on its own and tells you only what's new."
+   "sub": "It wakes up on its own and tells you only what's new.",
+   "ipad": "store-09-bot.png"
   },
   {
    "id": "private",
