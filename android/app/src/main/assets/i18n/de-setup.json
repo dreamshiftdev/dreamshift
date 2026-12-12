@@ -40,6 +40,7 @@
   "Other providers": "Andere Anbieter",
   "Settings › Accounts on any device": "Einstellungen › Konten auf jedem Gerät",
   "Account added.": "Konto hinzugefügt.",
+  "Taskdesk stops supporting Tailscale with the next release. Join this server's Taskdesk network now: on a device that is in already, make a code in Settings › Places › Taskdesk network.": "Taskdesk unterstützt Tailscale ab dem nächsten Release nicht mehr. Tritt jetzt dem Taskdesk-Netzwerk dieses Servers bei: Erstelle auf einem Gerät, das schon drin ist, einen Code unter Einstellungen › Orte › Taskdesk-Netzwerk.",
   "The sign-in did not finish. Try again.": "Die Anmeldung wurde nicht fertig. Versuch es nochmal.",
   "Sign in to GitHub": "Bei GitHub anmelden",
   "For bug reports, and agents code in the repositories you pick.": "Für Fehlerberichte, und Agenten programmieren in den Repositories, die du wählst.",
@@ -74,5 +75,11 @@
   "Coming soon": "Kommt bald",
   "Scan any Taskdesk code: your server's setup code, a computer code or a phone code from Settings › Places › Taskdesk network. Server in your tailnet instead? Press ⇧I on your computer and scan that code with Tailscale on.": "Scanne einen beliebigen Taskdesk-Code: den Einrichtungscode deines Servers, einen Computer-Code oder einen Telefon-Code aus Einstellungen › Orte › Taskdesk-Netzwerk. Server stattdessen in deinem Tailnet? Drück ⇧I auf deinem Computer und scanne diesen Code mit eingeschaltetem Tailscale.",
   "Joining your server…": "Tritt deinem Server bei…",
-  "This can take up to a minute.": "Das kann bis zu einer Minute dauern."
+  "This can take up to a minute.": "Das kann bis zu einer Minute dauern.",
+  "Scan any Taskdesk code: your server's setup code, a computer code or a phone code from Settings › Places › Taskdesk network.": "Scanne einen beliebigen Taskdesk-Code: den Einrichtungscode deines Servers, einen Computer-Code oder einen Handy-Code aus Einstellungen › Orte › Taskdesk-Netzwerk.",
+  "Paste the code instead": "Code stattdessen einfügen",
+  "Taskdesk may not use the camera, so it cannot scan the code. Allow it, or paste the code below.": "Taskdesk darf die Kamera nicht nutzen und kann den Code nicht scannen. Erlaube es oder füge den Code unten ein.",
+  "This phone has no camera to scan with. Paste the code below.": "Dieses Handy hat keine Kamera zum Scannen. Füge den Code unten ein.",
+  "Or paste the connection link or join code": "Oder füge den Verbindungslink oder Beitrittscode ein",
+  "Not a Taskdesk code.": "Kein Taskdesk-Code."
 }

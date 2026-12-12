@@ -160,8 +160,8 @@ const DE = {
   'Only join a server you set up yourself, with a code you made in Settings › Taskdesk network or a setup you started.':
     'Tritt nur einem Server bei, den du selbst eingerichtet hast, mit einem Code aus Einstellungen › Taskdesk-Netzwerk oder einer Einrichtung, die du gestartet hast.',
   'Join {host}': '{host} beitreten',
-  'Paste the join code of your Taskdesk server (taskdesk://join?…): the one its setup gave you, or a new one from Settings › Taskdesk network. Taskdesk starts again on it. On a tailnet, the server’s https address works too.':
-    'Füge den Beitrittscode deines Taskdesk-Servers ein (taskdesk://join?…): den aus seiner Einrichtung oder einen neuen aus Einstellungen › Taskdesk-Netzwerk. Taskdesk startet dann neu darauf. In einem Tailnet geht auch die https-Adresse des Servers.',
+  'Paste the join code of your Taskdesk server (taskdesk://join?…): the one its setup gave you, or a new one from Settings › Taskdesk network. Taskdesk starts again on it.':
+    'Füge den Beitrittscode deines Taskdesk-Servers ein (taskdesk://join?…): den aus seiner Einrichtung oder einen neuen aus Einstellungen › Taskdesk-Netzwerk. Taskdesk startet dann neu darauf.',
   // Install Taskdesk (install.cjs)
   'Install Taskdesk': 'Taskdesk installieren',
   'Taskdesk goes into your Applications folder, starts at login and updates itself.':
@@ -216,8 +216,8 @@ const DE = {
   'Tasks on this Mac don’t need the server.': 'Aufgaben auf diesem Mac brauchen den Server nicht.',
   'Use this Mac': 'Diesen Mac nutzen',
   'Join code of your Taskdesk server': 'Beitrittscode deines Taskdesk-Servers',
-  'The join code from your server’s setup. On a tailnet, the server’s https address works too.':
-    'Der Beitrittscode aus der Einrichtung deines Servers. In einem Tailnet geht auch die https-Adresse des Servers.',
+  'The join code from your server’s setup.':
+    'Der Beitrittscode aus der Einrichtung deines Servers.',
   Connect: 'Verbinden',
   'No server yet? One with any cloud provider sets itself up, no SSH needed.': 'Noch kein Server? Einer bei einem beliebigen Cloud-Anbieter richtet sich selbst ein, ganz ohne SSH.',
   'Set up a new server': 'Neuen Server einrichten',

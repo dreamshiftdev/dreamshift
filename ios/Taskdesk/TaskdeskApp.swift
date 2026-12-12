@@ -153,7 +153,8 @@ enum RootLinks {
 
 /// "Yes, I have a code" (WelcomeView): pair with Taskdesk (a computer or a shared server). Every Taskdesk code works:
 /// a server's setup code or a computer's join code (Store.join asks for the phone's token), a phone code, ⇧I's
-/// taskdesk://pair?… link; this screen scans it with the camera right away. Typing the values in is the fallback below
+/// taskdesk://pair?… link (a Tailscale pairing, until the Tailscale code goes, TAS-298; the screen no longer offers
+/// typing one in); this screen scans it with the camera right away. Pasting the code is the fallback below
 /// (opened by itself when the camera is off or denied). Pushed in WelcomeView's NavigationStack.
 struct PairView: View {
     @EnvironmentObject var store: Store
@@ -166,15 +167,12 @@ struct PairView: View {
     @State private var joining = false
     /// The join with a computer's code failed.
     @State private var joinError: String?
-    @State private var host = ""
-    @State private var port = "5272"
-    @State private var token = ""
 
     var body: some View {
         Form {
             Section {
                 // LocalizedStringKey keeps the **bold** of the key cap.
-                Text(LocalizedStringKey(tr("Scan any Taskdesk code: your server's setup code, a computer code or a phone code from Settings › Places › Taskdesk network. Server in your tailnet instead? Press **⇧I** on your computer and scan that code with Tailscale on.")))
+                Text(LocalizedStringKey(tr("Scan any Taskdesk code: your server's setup code, a computer code or a phone code from Settings › Places › Taskdesk network.")))
                     .font(.callout)
                 scanner
                     .listRowInsets(EdgeInsets())
@@ -183,17 +181,10 @@ struct PairView: View {
                 }
             }
             Section {
-                DisclosureGroup(tr("Enter the details instead"), isExpanded: $manual) {
-                    TextField(tr("Address, e.g. 100.64.0.1"), text: $host).keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
-                    TextField(tr("Port"), text: $port).keyboardType(.numberPad)
-                    SecureField("Token", text: $token).textInputAutocapitalization(.never).autocorrectionDisabled()
-                    Button(tr("Connect")) {
-                        store.pair(Pairing(host: host.trimmingCharacters(in: .whitespaces), port: Int(port) ?? 5272, token: token.trimmingCharacters(in: .whitespaces)))
-                    }
-                    .disabled(!Pairing.isTailnet(host.trimmingCharacters(in: .whitespaces)) || token.count < 32)
+                DisclosureGroup(tr("Paste the code instead"), isExpanded: $manual) {
                     Button(tr("Paste the link")) { pasteLink() }
                     if badLink {
-                        Text(tr("The clipboard holds no connection link of a Taskdesk on your tailnet or a Taskdesk network."))
+                        Text(tr("The clipboard holds no Taskdesk code."))
                             .font(.footnote).foregroundStyle(Palette.danger)
                     }
                 }
@@ -237,7 +228,7 @@ struct PairView: View {
             Color.black.aspectRatio(1, contentMode: .fit)
         case .denied:
             VStack(alignment: .leading, spacing: 8) {
-                Text(tr("Taskdesk may not use the camera, so it cannot scan the code. Allow it in Settings, or enter the details below."))
+                Text(tr("Taskdesk may not use the camera, so it cannot scan the code. Allow it in Settings, or paste the code below."))
                     .font(.callout).foregroundStyle(Palette.inkMuted)
                 Button(tr("Open Settings")) {
                     if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) }
@@ -245,7 +236,7 @@ struct PairView: View {
             }
             .padding()
         case .unavailable:
-            Text(tr("This {device} has no camera to scan with. Enter the details below.", ["device": Device.name]))
+            Text(tr("This {device} has no camera to scan with. Paste the code below.", ["device": Device.name]))
                 .font(.callout).foregroundStyle(Palette.inkMuted)
                 .padding()
         }

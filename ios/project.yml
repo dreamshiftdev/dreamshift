@@ -63,7 +63,7 @@ targets:
         INFOPLIST_KEY_UILaunchScreen_Generation: YES
         INFOPLIST_KEY_UISupportedInterfaceOrientations: "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight"  # iPhone: portrait, landscape only in the media viewer (Orientation in MediaViewer.swift)
         INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad: "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight"
-        INFOPLIST_KEY_NSLocalNetworkUsageDescription: The app connects to Taskdesk over Tailscale or the Taskdesk network.
+        INFOPLIST_KEY_NSLocalNetworkUsageDescription: The app connects to your Taskdesk server over the Taskdesk network.
         INFOPLIST_KEY_NSFaceIDUsageDescription: Face ID unlocks a protected account or a website login when you approve an agent's request.
         INFOPLIST_KEY_NSCameraUsageDescription: Scan the pairing QR code from Taskdesk, and take photos to attach to a task.
         INFOPLIST_KEY_NSMicrophoneUsageDescription: Dictation records your voice and turns it into text, on this device or in Taskdesk.

@@ -40,6 +40,7 @@
   "Server: {name}": "Server: {name}",
   "Check its console, then forget it here.": "Prüfe die Konsole und vergiss sie dann hier.",
   "Open the console": "Konsole öffnen",
+  "Taskdesk stops supporting Tailscale with the next release. Join this server's Taskdesk network now: on a device that is in already, make a code in Settings › Places › Taskdesk network.": "Taskdesk unterstützt Tailscale ab dem nächsten Release nicht mehr. Tritt jetzt dem Taskdesk-Netzwerk dieses Servers bei: Erstelle auf einem Gerät, das schon drin ist, einen Code unter Einstellungen › Orte › Taskdesk-Netzwerk.",
   "Forget it for good": "Endgültig vergessen",
   "Keep it": "Behalten",
   "Forget it": "Vergessen",
@@ -76,5 +77,10 @@
   "This phone: approvals, sign-ins and a push when a task needs you.": "Dieses Handy: Freigaben, Anmeldungen und eine Push-Nachricht, wenn eine Aufgabe dich braucht.",
   "Start setup": "Einrichtung starten",
   "The sign-in did not finish. Try again.": "Die Anmeldung wurde nicht abgeschlossen. Versuch es noch einmal.",
-  "This can take up to a minute.": "Das kann bis zu einer Minute dauern."
+  "This can take up to a minute.": "Das kann bis zu einer Minute dauern.",
+  "Scan any Taskdesk code: your server's setup code, a computer code or a phone code from Settings › Places › Taskdesk network.": "Scanne einen beliebigen Taskdesk-Code: den Einrichtungscode deines Servers, einen Computer-Code oder einen Handy-Code aus Einstellungen › Orte › Taskdesk-Netzwerk.",
+  "Paste the code instead": "Code stattdessen einfügen",
+  "The clipboard holds no Taskdesk code.": "Die Zwischenablage enthält keinen Taskdesk-Code.",
+  "Taskdesk may not use the camera, so it cannot scan the code. Allow it in Settings, or paste the code below.": "Taskdesk darf die Kamera nicht nutzen und kann den Code nicht scannen. Erlaube es in den Einstellungen oder füge den Code unten ein.",
+  "This {device} has no camera to scan with. Paste the code below.": "Dieses {device} hat keine Kamera zum Scannen. Füge den Code unten ein."
 }

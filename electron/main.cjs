@@ -532,7 +532,7 @@ ipcMain.handle('server:change', (e) => {
   return true;
 });
 // The welcome tour's first screen (web/Onboarding.tsx, "Where should your agents run?"): the person's own paste of a
-// join code (or a tailnet https address), checked here so the tour can say what is wrong; then the same join as the
+// join code, checked here so the tour can say what is wrong; then the same join as the
 // start page's field. Typed by the person in the Taskdesk window, like the start page, so no extra yes is asked.
 ipcMain.handle('server:join', (e, code) => {
   if (!fromTourWhere(e)) throw new Error('not allowed');
@@ -2031,7 +2031,7 @@ function keepServiceLoaded() {
 }
 
 // File › Change Server… (every computer, also Settings › General and the welcome tour's "Join your server"): the start
-// page with the join-link field (a tailnet address works too), the current address filled in, and a Cancel back to it.
+// page with the join-link field, the current address filled in, and a Cancel back to it.
 function changeServer() {
   if (!win) return;
   clearTimeout(retryTimer);
@@ -2041,7 +2041,7 @@ function changeServer() {
   showingOffline = false;
   showOffline({
     ...connect.pageState({ url: URL, reason: { kind: 'starting' }, mac: MAC, selfService: SELF_SERVICE, changing: true }),
-    body: L('Paste the join code of your Taskdesk server (taskdesk://join?…): the one its setup gave you, or a new one from Settings › Taskdesk network. Taskdesk starts again on it. On a tailnet, the server’s https address works too.'),
+    body: L('Paste the join code of your Taskdesk server (taskdesk://join?…): the one its setup gave you, or a new one from Settings › Taskdesk network. Taskdesk starts again on it.'),
   });
 }
 

@@ -199,7 +199,7 @@ const srvBeforeOf = (): ServerBefore | undefined => {
 };
 import { dockOf, withNote } from "./dock.ts";
 import { DOCK_KEY } from "./Dock.tsx";
-import { appVersionLabel, behindLabel, serverVersionLabel, updateLabel } from "./serverinfo.ts";
+import { appVersionLabel, behindLabel, serverVersionLabel, tailscaleNotice, updateLabel } from "./serverinfo.ts";
 import { desktopReporter, deviceId, deviceRows, type SeenDevice } from "./devices.ts";
 import { clientOs, computerName } from "./device.ts";
 import { isTyping, inOverlay } from "./typing.ts";
@@ -2020,6 +2020,9 @@ export function App() {
   // (#1180); Settings › General › Version keeps showing it.
   const [appUpdate, setAppUpdate] = useState<AppUpdate | null>(null);
   const [appUpdateClosed, setAppUpdateClosed] = useState<string | null>(() => sessionStorage.getItem(APP_UPDATE_CLOSED_KEY));
+  // The banner of the release before Tailscale goes (TAS-298, serverinfo.ts tailscaleNotice): closed for this session.
+  // Remove with the Tailscale code.
+  const [tsNoticeClosed, setTsNoticeClosed] = useState(() => sessionStorage.getItem("td-ts-notice-closed") === "1");
   useEffect(() => {
     const d = desktopUpdater();
     if (!d?.onAppUpdate) return;
@@ -4508,7 +4511,7 @@ export function App() {
         group: "Taskdesk",
         keys: undefined,
         when: !!caps.mesh,
-        hint: tr("This server's own network: your computers and iPhones reach it without Tailscale (Settings › Places › Taskdesk network, C or P there)"),
+        hint: tr("This server's own network: your computers and phones join it with a code (Settings › Places › Taskdesk network, C or P there)"),
         run: () => setSettings("network"),
       },
       {
@@ -6970,6 +6973,23 @@ export function App() {
           <CloseX label={tr("Not now")} tip={tr("Not now · it is applied at the next start")} onClick={closeAppUpdate} />
         </div>
       )}
+      {me?.tailscale && !tsNoticeClosed && !updateReady && !appUpdate && (
+        <div className="update-banner app-update" role="status">
+          <Dot tone="warn" />
+          <span className="update-text">
+            <strong>{tr("Tailscale support ends")}</strong>
+            <span>{tailscaleNotice(true)}</span>
+          </span>
+          <CloseX
+            label={tr("Not now")}
+            tip={tr("Not now · it shows again at the next start")}
+            onClick={() => {
+              sessionStorage.setItem("td-ts-notice-closed", "1");
+              setTsNoticeClosed(true);
+            }}
+          />
+        </div>
+      )}
       {/* Last in the DOM on purpose: Electron applies drag regions in DOM order, not by z-index, so the
          sidebar's and the heads' drag strips (later in the page) would swallow these buttons' clicks. */}
       {!phone && (
@@ -7303,7 +7323,7 @@ function ReconnectBanner({ state, onRetry }: { state: { since: number; nextAt: n
         : typeof serverAnswer === "number"
           ? { verdict: "ok", title: tr("Live connection lost"), hint: tr("The server answers; the live connection comes back by itself."), at: now, checks: [] }
           : serverAnswer === "none"
-            ? { verdict: "server", title: tr("No connection to the server"), hint: tr("Your internet or the way to the server (the Taskdesk network, Tailscale or a VPN) is down. The desktop app tells which."), at: now, checks: [] }
+            ? { verdict: "server", title: tr("No connection to the server"), hint: tr("Your internet or the way to the server (the Taskdesk network or a VPN) is down. The desktop app tells which."), at: now, checks: [] }
             : null;
   // Always the exact cause: the desktop app's check names it (no internet, DNS, Tailscale off, refused, HTTP …);
   // a browser has only its online flag and the server's own answer (browserNet).

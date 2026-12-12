@@ -629,6 +629,9 @@ struct Pairing: Equatable {
     var label: String { mesh.map { "\($0.controlHost) (Taskdesk network)" } ?? "\(host):\(port)" }
     /// The demo ("Try the demo"): `DemoURLProtocol` answers every call from Demo.swift, nothing leaves the phone.
     var isDemo: Bool { host == Demo.host }
+    /// Paired over Tailscale (not the Taskdesk network, not the demo): the transition banner shows
+    /// (ServerInfo.tailscaleNotice, TailscaleNote). Remove with the Tailscale code (TAS-298).
+    var overTailscale: Bool { mesh == nil && !isDemo }
 
     private static let service = "dev.taskdesk.mobile"
 

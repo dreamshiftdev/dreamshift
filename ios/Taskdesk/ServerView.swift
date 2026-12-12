@@ -18,6 +18,12 @@ struct ServerView: View {
 
     var body: some View {
         Form {
+            // Transition banner while the pairing is over Tailscale; remove with the Tailscale code (TAS-298).
+            if let text = ServerInfo.tailscaleNotice(tailscale: store.pairing?.overTailscale == true) {
+                Section { TailscaleNote(text: text) }
+                    .listRowInsets(EdgeInsets())
+                    .listRowBackground(Color.clear)
+            }
             if let note {
                 Section { Label(note.text, systemImage: note.ok ? "checkmark.circle.fill" : "exclamationmark.triangle.fill").foregroundStyle(note.ok ? Color.green : Color.red).font(.subheadline) }
             }

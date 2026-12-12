@@ -183,6 +183,9 @@ fun TaskListScreen(
     /** "Share to…" (SharePickerScreen.kt): the list picks where a share goes. A row or a Bot is the pick (`onOpen`),
      *  New task sits on top, a search filters the rows; no swipes, no menus. */
     pick: ListPick? = null,
+    /** Transition banner (ServerInfo.tailscaleNotice): the pairing is over Tailscale; null: none. Remove with the
+     *  Tailscale code (TAS-298). */
+    tailscaleNotice: String? = null,
 ) {
     val p = LocalPalette.current
     val segments = Segment.shown(workingChip)
@@ -259,6 +262,7 @@ fun TaskListScreen(
                     }
                 }
             }
+            if (pick == null && tailscaleNotice != null) TailscaleNote(tailscaleNotice)
             // The first read after coming to the front (the iPhone's "Updating…"), else offline or the last error.
             if (updating && !offline && tasks.isNotEmpty()) Row(Modifier.padding(horizontal = 16.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                 androidx.compose.material3.CircularProgressIndicator(Modifier.size(12.dp), color = p.inkMuted, strokeWidth = 1.5.dp)
@@ -328,6 +332,14 @@ fun TaskListScreen(
             }
         }
     }
+}
+
+/** Transition banner: this phone reaches the server over Tailscale, which the next release drops; says to join the
+ *  Taskdesk network (ServerInfo.tailscaleNotice). A line like the list's offline and error lines, above the task list
+ *  and at the top of Settings › Server. Remove with the Tailscale code (TAS-298). */
+@Composable
+internal fun TailscaleNote(text: String) {
+    Text(text, color = LocalPalette.current.inkMuted, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
 }
 
 /** The task list as "Share to…" (SharePickerScreen.kt): what was shared on top, New task (`onNew`), Close. */

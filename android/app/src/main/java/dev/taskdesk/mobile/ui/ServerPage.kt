@@ -110,6 +110,8 @@ fun ServerPage(api: Api, pairing: Pairing, me: Me?, offline: Boolean, onDisconne
     val s = state
     val isServer = s?.isServer ?: (me?.multiplayer == true)
     Page(if (isServer) tr("Server") else "Taskdesk", onBack) {
+        // Transition banner while the pairing is over Tailscale; remove with the Tailscale code (TAS-298).
+        ServerInfo.tailscaleNotice(pairing.overTailscale)?.let { t -> item { TailscaleNote(t) } }
         note?.let { n -> item { NoteRow(n) } }
 
         // SERVER = DESKTOP = MOBILE: this app is not on the server's channel.

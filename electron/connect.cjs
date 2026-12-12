@@ -55,7 +55,7 @@ const TEXT = {
   connecting: { title: 'Connecting to Taskdesk…', body: '' },
   starting: { title: 'Starting Taskdesk…', body: 'The Taskdesk service on this computer is not up yet. This is normal right after you log in or on the first start.' },
   // No service of its own on this computer (Windows, or an app without one): it runs on a server or a Mac; the app needs
-  // the join link the server's setup ended with (docs/deploy.md). A tailnet address still works, as the second way.
+  // the join link the server's setup ended with (docs/deploy.md). (A tailnet address still works until the Tailscale code goes, TAS-298.)
   noservice: {
     title: 'Connect to your Taskdesk server',
     body: 'Paste the join code your server’s setup gave you (taskdesk://join?…). A new one: Settings › Taskdesk network on a device that is in already, or sudo taskdesk-join on the server. No server yet? Set one up below.',
@@ -117,7 +117,7 @@ function pageState({ url, reason, nextAt = null, attempt = 0, mac = true, privat
     host,
     local: isLocal(url) && !mesh,
     mac,
-    // The field for the join link (or, on a tailnet, the server's address): always outside the Mac (to change it later
+    // The field for the join link: always outside the Mac (to change it later
     // too), unless the app runs its own service (Linux with no server set); on the Mac when the person chose File ›
     // Change Server… or the welcome tour's "Join your server" (both call changeServer), or opened a join link.
     // Otherwise the app shows its own local service.
@@ -207,7 +207,7 @@ function offlinePage(state) {
   <div class="next" id="n"></div>
   <button id="r" type="button">${h('Retry now')}<kbd>↵</kbd></button>
   <div id="m" hidden><p class="alt">${h('Tasks on this Mac don’t need the server.')}</p><button id="mb" type="button" class="alt-btn">${h('Use this Mac')}<kbd>M</kbd></button></div>
-  <form id="f" hidden><input id="u" type="text" placeholder="taskdesk://join?…" spellcheck="false" autocomplete="off" aria-label="${h('Join code of your Taskdesk server')}" title="${h('The join code from your server’s setup. On a tailnet, the server’s https address works too.')}"><button type="submit">${h('Connect')}</button></form>
+  <form id="f" hidden><input id="u" type="text" placeholder="taskdesk://join?…" spellcheck="false" autocomplete="off" aria-label="${h('Join code of your Taskdesk server')}" title="${h('The join code from your server’s setup.')}"><button type="submit">${h('Connect')}</button></form>
   <div id="su" hidden><p class="alt">${h('No server yet? One with any cloud provider sets itself up, no SSH needed.')}</p><button id="sub" type="button" class="alt-btn">${h('Set up a new server')}<kbd>N</kbd></button></div>
   <button id="c" type="button" class="alt-btn" hidden>${h('Cancel')}<kbd>Esc</kbd></button>
   <div id="cs" hidden><button id="csb" type="button" class="alt-btn" title="${h('Connect to another server, or join one with a code')}">${h('Change server')}<kbd>S</kbd></button></div>

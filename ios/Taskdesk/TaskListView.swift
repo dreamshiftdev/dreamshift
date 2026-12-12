@@ -497,6 +497,13 @@ struct TaskListView: View {
     }
 
     @ViewBuilder private var rows: some View {
+        // Transition banner while the pairing is over Tailscale; remove with the Tailscale code (TAS-298).
+        if let text = ServerInfo.tailscaleNotice(tailscale: store.pairing?.overTailscale == true) {
+            TailscaleNote(text: text)
+                .listRowInsets(EdgeInsets(top: 0, leading: 0, bottom: 6, trailing: 0))
+                .listRowBackground(Color.clear)
+                .listRowSeparator(.hidden)
+        }
         picker
         if store.multiplayer { whoseFilter }
         if store.shadowing {

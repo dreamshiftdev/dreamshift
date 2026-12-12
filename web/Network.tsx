@@ -139,7 +139,7 @@ export function NetworkPage({ flash }: { flash: (text: string) => void }) {
       {join && (
         <SetGroup
           title={join.kind === "phone" ? tr("Add a phone") : tr("Paste it into the desktop app on the other computer")}
-          tip={tr("The device joins this server's own network with it; no Tailscale or other account")}
+          tip={tr("The device joins this server's own network with it; no account needed")}
           note={tr("Valid once, until {time}. Keep it private: whoever uses it acts as you.", { time: new Date(join.expires).toLocaleTimeString(uiLocale(), { hour: "2-digit", minute: "2-digit" }) })}
         >
           {join.qr ? (

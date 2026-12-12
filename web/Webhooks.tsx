@@ -104,7 +104,7 @@ export function WebhooksPane({ onFlash }: { onFlash: (msg: string) => void }) {
     <>
       <SetTitle
         title={tr("Webhooks")}
-        sub={tr("Start a task from CI, Sentry, or a form. A webhook runs with your full agent rights and is as powerful as you are: payloads from public sources (issue titles, alert text) can carry instructions. Off by default; reachable only where you expose Taskdesk (a reverse proxy with a public name, or Tailscale Funnel).")}
+        sub={tr("Start a task from CI, Sentry, or a form. A webhook runs with your full agent rights and is as powerful as you are: payloads from public sources (issue titles, alert text) can carry instructions. Off by default; reachable only where you expose Taskdesk (a reverse proxy with a public name).")}
       />
 
       {privateBase && (

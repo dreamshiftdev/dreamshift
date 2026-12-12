@@ -21,6 +21,9 @@ import javax.crypto.spec.GCMParameterSpec
 data class Pairing(val host: String, val port: Int, val token: String, val mesh: MeshLink? = null) {
     /** The demo ("Try the demo"): `Api` answers from `Demo`, nothing leaves the phone. */
     val isDemo: Boolean get() = host == Demo.HOST
+    /** Paired over Tailscale (not the Taskdesk network, not the demo): the transition banner shows
+     *  (ServerInfo.tailscaleNotice, ui `TailscaleNote`). Remove with the Tailscale code (TAS-298). */
+    val overTailscale: Boolean get() = mesh == null && !isDemo
     /** The phone listener's address on the tailnet. On the Taskdesk network the requests go to the local proxy instead
      *  (`MeshNode.base`); this is then only the server's name, for Settings. */
     val baseUrl: String get() = if (mesh != null) tr("Taskdesk network · {host}", "host" to host) else "http://${if (host.contains(':')) "[$host]" else host}:$port"

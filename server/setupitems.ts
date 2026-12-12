@@ -155,7 +155,7 @@ export const SETUP_ITEMS: SetupItem[] = [
       ],
     },
     agent: {
-      how: `Give the person the download for their computer (${DESKTOP_DOWNLOADS}); ask which computer only when you cannot tell. The desktop app carries Taskdesk itself: never offer git clone, ./scripts/install.sh or another terminal command as the way to get it (a developer checkout is only SETUP.md's developer path). With a server, on the first start it takes a join link (taskdesk://join?…) the person makes in Settings › Places › Taskdesk network (C; only they can, never an agent); only on a server in a tailnet (no Taskdesk network): this server's https address with Tailscale on. Joining from the app also connects that computer to this server by itself (its own Taskdesk is the computer's end). Never ask for root@, SSH logins or a hostname. Taskdesk records the first request from the app.`,
+      how: `Give the person the download for their computer (${DESKTOP_DOWNLOADS}); ask which computer only when you cannot tell. The desktop app carries Taskdesk itself: never offer git clone, ./scripts/install.sh or another terminal command as the way to get it (a developer checkout is only SETUP.md's developer path). With a server, on the first start it takes a join link (taskdesk://join?…) the person makes in Settings › Places › Taskdesk network (C; only they can, never an agent). Joining from the app also connects that computer to this server by itself (its own Taskdesk is the computer's end). Never ask for root@, SSH logins or a hostname. Taskdesk records the first request from the app.`,
       you: 'Download and open the app, and paste the join link',
       check: '`GET /api/setup-items`: desktop is done (Taskdesk saw a request from the desktop app)',
     },
@@ -324,12 +324,12 @@ export const SETUP_ITEMS: SetupItem[] = [
       label: 'Open Your computer',
       steps: [
         `Install the desktop app on the computer: ${DESKTOP_DOWNLOADS}.`,
-        'Make a join link here (Settings › Places › Taskdesk network › C) and paste it on the app\'s first page (on a Mac the welcome tour\'s first screen, Self-hosted › "I already have a Taskdesk server", or File › Change Server…). Only when this server uses your tailnet instead: Tailscale on and this server\'s address.',
+        'Make a join link here (Settings › Places › Taskdesk network › C) and paste it on the app\'s first page (on a Mac the welcome tour\'s first screen, Self-hosted › "I already have a Taskdesk server", or File › Change Server…).',
         'That join is your OK: the app connects the computer as yours while it is open, Settings › Your computer (⇧D) shows it. On Windows and Linux the app also asks once per task before an agent runs something there.',
       ],
     },
     agent: {
-      how: 'First read `GET /api/mac`, before any card about the computer. A computer paired there (`macs` not empty) means this item is done: tick it and say nothing more about it. One waiting there (`pending`) is the person\'s computer that joined another way: tell them in one line to press Allow on the notice in the sidebar (or in Your computer, ⇧D; only they can, never an agent) and offer no install. Only when neither: the person installs the desktop app on the computer (' + DESKTOP_DOWNLOADS + ') and joins this server with a join link they make in Settings › Places › Taskdesk network (C; only they can, never an agent), or, only on a server in a tailnet, with this server\'s https address and Tailscale signed in. The desktop app carries Taskdesk itself and connects the computer by itself once it joined, as the person\'s own (no extra OK): never offer git clone, ./scripts/install.sh or another terminal command to connect a computer (that is only SETUP.md\'s developer path). Never ask for root@, an SSH login or a hostname. Then wait for the computer in `GET /api/mac`.',
+      how: 'First read `GET /api/mac`, before any card about the computer. A computer paired there (`macs` not empty) means this item is done: tick it and say nothing more about it. One waiting there (`pending`) is the person\'s computer that joined another way: tell them in one line to press Allow on the notice in the sidebar (or in Your computer, ⇧D; only they can, never an agent) and offer no install. Only when neither: the person installs the desktop app on the computer (' + DESKTOP_DOWNLOADS + ') and joins this server with a join link they make in Settings › Places › Taskdesk network (C; only they can, never an agent). The desktop app carries Taskdesk itself and connects the computer by itself once it joined, as the person\'s own (no extra OK): never offer git clone, ./scripts/install.sh or another terminal command to connect a computer (that is only SETUP.md\'s developer path). Never ask for root@, an SSH login or a hostname. Then wait for the computer in `GET /api/mac`.',
       you: 'Install the desktop app and paste a join link; nothing else',
       check: '`GET /api/mac`: online; one harmless `run_on_mac` works (Mac: kit.doctor; Windows, Linux: a file.read of a file in the home folder)',
     },
@@ -345,7 +345,7 @@ export const SETUP_ITEMS: SetupItem[] = [
       steps: [
         'iPhone: the public beta on TestFlight (testflight.apple.com/join/5MjGPRa6), or build it on a Mac with Xcode (SETUP.md, "iPhone and iPad app"): iPhone on the cable, then pnpm mobile:install in ~/Source/taskdesk.',
         'Android: Google Play is coming soon; until then the Taskdesk team adds testers to its internal test on Google Play (ask in an issue on github.com/taskdeskdev/taskdesk), or build it yourself (docs/android.md).',
-        'On a server with the Taskdesk network: Settings › Places › Taskdesk network › P shows a phone join code; one scan joins and pairs, no Tailscale on the phone. Otherwise Tailscale on the phone, in the same tailnet.',
+        'On a server with the Taskdesk network: Settings › Places › Taskdesk network › P shows a phone join code; one scan joins and pairs. Otherwise Tailscale on the phone, in the same tailnet.',
         'Settings › Phone app (⇧I) shows the pairing QR code: scan it on the app\'s pairing screen, then confirm in the app. On the iPhone the Camera app opens it too; on Android scan it in the app, not with the camera app.',
       ],
     },

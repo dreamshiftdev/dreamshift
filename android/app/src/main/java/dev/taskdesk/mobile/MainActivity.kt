@@ -280,6 +280,7 @@ class MainActivity : ComponentActivity() {
                         onRefresh = store::pullRefresh, onRowAction = store::listAction, onPin = store::setPin, onSeen = store::markSeen,
                         archiveMore = archiveMore, onArchiveMore = store::loadArchive,
                         pick = pick,
+                        tailscaleNotice = ServerInfo.tailscaleNotice(pairing?.overTailscale == true),
                     )
                 }
                 val taskList: @Composable () -> Unit = { taskListFor(null) }
@@ -648,7 +649,7 @@ class MainActivity : ComponentActivity() {
         val data = intent?.dataString
         if (data != null && data.startsWith("taskdesk://pair")) {
             val ok = store.pair(data)
-            Toast.makeText(this, if (ok) tr("Connected.") else tr("Not a connection link of a Taskdesk on your tailnet."), Toast.LENGTH_LONG).show()
+            Toast.makeText(this, if (ok) tr("Connected.") else tr("Not a Taskdesk connection link."), Toast.LENGTH_LONG).show()
         }
         // A Taskdesk network join code (Settings › Places › Taskdesk network › Add a phone): the pairing screen shows the progress.
         // Show the error in the pairing screen (or in-app ToastBar when already paired) instead of a system Toast,

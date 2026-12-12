@@ -335,7 +335,7 @@ export function WhereFlow({ onHere, warn, setWarn }: { onHere?: () => void; warn
                 />
               </div>
               {joinErr && <p className="tm-note err">{joinErr}</p>}
-              <p className="tour-note">{tn('The server’s setup showed it at the end (also in the SSH login message). Lost it? Run {cmd} on the server, or make one in its Settings › Taskdesk network. On a tailnet its https address works too.', { cmd: <code>sudo taskdesk-join</code> })}</p>
+              <p className="tour-note">{tn('The server’s setup showed it at the end (also in the SSH login message). Lost it? Run {cmd} on the server, or make one in its Settings › Taskdesk network.', { cmd: <code>sudo taskdesk-join</code> })}</p>
             </form>
           )}
           {opt === 'new' && !canSetUp && <p className="tour-note">{tr('This version of the desktop app sets servers up on its own page: File › Set Up a New Server….')}</p>}

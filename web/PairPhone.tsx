@@ -121,7 +121,7 @@ export function PairPhone({ onClose, serverHost }: { onClose: () => void; server
       )}
       {showLocal && (
         <div className="mgroup">
-          <div className="mgroup-head" data-tip={mesh ? tr("The device joins this server's own network with it; no Tailscale or other account") : link ? tr('The phone must be on the same Tailscale network as {where}; the app connects to {host}:{port}', { where: tr(here()), host: link.host, port: link.port }) : tr('The phone must be on the same Tailscale network as {where}', { where: tr(here()) })}>
+          <div className="mgroup-head" data-tip={mesh ? tr("The device joins this server's own network with it; no account needed") : link ? tr('The phone must be on the same Tailscale network as {where}; the app connects to {host}:{port}', { where: tr(here()), host: link.host, port: link.port }) : tr('The phone must be on the same Tailscale network as {where}', { where: tr(here()) })}>
             {serverHost ? tr("This computer's private side: scan it on the phone app's start screen, then confirm in the app") : tr("Scan it on the phone app's start screen, then confirm in the app")}
           </div>
           <p className="mgroup-note">{tr("iPhone: the Camera app opens the code too. Android: scan it on the app's own start screen, not with the camera app.")}</p>
@@ -135,7 +135,7 @@ export function PairPhone({ onClose, serverHost }: { onClose: () => void; server
           )}
           {!error && <p className="mgroup-note pair-warn">{tr("Keep this code private: whoever scans it controls your tasks.")}</p>}
           {!error && mesh && (
-            <p className="mgroup-note">{tr("Valid once, until {time}. No Tailscale needed on the phone.", { time: new Date(mesh.expires).toLocaleTimeString(uiLocale(), { hour: "2-digit", minute: "2-digit" }) })}</p>
+            <p className="mgroup-note">{tr("Valid once, until {time}.", { time: new Date(mesh.expires).toLocaleTimeString(uiLocale(), { hour: "2-digit", minute: "2-digit" }) })}</p>
           )}
           {(mesh?.tailscale || useTailscale) && (
             <div className="mrow">
