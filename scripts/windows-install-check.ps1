@@ -85,7 +85,7 @@ if ($Starter) {
   Wait-For 'uninstall entry gone' { -not (Test-Path $entry) }
   # The uninstall removes the whole install folder once Update.exe has ended (uninstallCleanup in electron/updater.cjs);
   # the settings in %APPDATA%\Taskdesk stay.
-  # Not yet a failure (it did not work on the release runner, #1892): wait, then show what stayed and both logs.
+  # Not yet a failure (the detached start never ran, fixed by the launcher): wait, then show what stayed and both logs.
   $gone = $false
   for ($i = 0; $i -lt 45; $i++) { if (-not (Test-Path $root)) { $gone = $true; break }; Start-Sleep -Seconds 2 }
   if ($gone) { Write-Host 'ok: install folder gone after the uninstall' }

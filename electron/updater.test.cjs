@@ -507,8 +507,13 @@ test('uninstallCleanup: the install folder goes after Update.exe ended; settings
   assert.equal(c.root, path.dirname(updateExe(exe)));
   assert.equal(path.basename(c.root), 'taskdesk');
   assert.equal(c.file, 'powershell.exe');
-  // the script goes encoded, so the command line cannot break it
-  assert.equal(Buffer.from(c.args.at(-1), 'base64').toString('utf16le'), c.script);
+  // a launcher (encoded, so the command line cannot break it) starts the script file through Start-Process
+  const launcher = Buffer.from(c.args.at(-1), 'base64').toString('utf16le');
+  assert.equal(launcher, c.launcher);
+  assert.match(launcher, /^Start-Process -FilePath powershell\.exe -WindowStyle Hidden/);
+  const inner = Buffer.from(/'-EncodedCommand','([^']+)'/.exec(launcher)[1], 'base64').toString('utf16le');
+  assert.equal(inner, `& ([scriptblock]::Create([IO.File]::ReadAllText('${c.scriptPath}')))`);
+  assert.equal(path.basename(c.scriptPath), 'taskdesk-uninstall.ps1');
   const s = c.script;
   assert.ok(s.includes(`$r = '${c.root}'`));
   assert.match(s, /Get-Process -Name Update/);
