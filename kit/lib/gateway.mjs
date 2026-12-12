@@ -241,7 +241,7 @@ export function accessToken(store, name, c, { force = false, f = fetch } = {}) {
 
 /** The default redirect: a localhost page (the interactive login listens there or takes the pasted address). */
 export const LOCAL_REDIRECT = 'http://localhost:53682/callback'
-/** Logins started with --start and not finished yet (PKCE verifier, client), by state; 600, gone after 15 minutes. */
+/** Logins started with --start and not finished yet (PKCE verifier, client, token endpoint), by state; 600, gone after 15 minutes. */
 export const PENDING = path.join(CONFIG_DIR, 'gateway-pending.json')
 const PENDING_MS = 15 * 60_000
 
@@ -308,7 +308,7 @@ export async function startLogin(name, { redirect = LOCAL_REDIRECT, f = fetch, n
   const u = new URL(m.authorization_endpoint)
   u.search = new URLSearchParams({ response_type: 'code', client_id: clientId, redirect_uri: redirect, code_challenge: crypto.createHash('sha256').update(verifier).digest('base64url'), code_challenge_method: 'S256', state, resource: m.resource, ...(m.scopes?.length ? { scope: m.scopes.join(' ') } : {}) }).toString()
   const pending = Object.fromEntries(Object.entries(readJson(PENDING, {})).filter(([, p]) => p.expiresAt > now && p.connector !== name))
-  pending[state] = { connector: name, serverUrl: c.url, redirectUri: redirect, verifier, clientId, ...(clientSecret ? { clientSecret } : {}), expiresAt: now + PENDING_MS }
+  pending[state] = { connector: name, serverUrl: c.url, redirectUri: redirect, verifier, clientId, ...(clientSecret ? { clientSecret } : {}), tokenEndpoint: m.token_endpoint, resource: m.resource, expiresAt: now + PENDING_MS }
   writeJson(PENDING, pending)
   return { connector: name, url: u.toString(), redirectUri: redirect, state, expiresAt: new Date(now + PENDING_MS).toISOString() }
 }
@@ -334,7 +334,8 @@ export async function finishLogin(callbackUrl, { name, f = fetch, now = Date.now
     throw new Error(`${p.connector}: the service said ${q.get('error')}${q.get('error_description') ? ` (${q.get('error_description')})` : ''}`)
   }
   if (!q.get('code')) throw new Error('No code in the address.')
-  const m = await authServer(p.serverUrl, f)
+  // The code goes to the token endpoint of the server the sign-in started with (older waiting logins: look it up).
+  const m = p.tokenEndpoint ? { token_endpoint: p.tokenEndpoint, resource: p.resource } : await authServer(p.serverUrl, f)
   const t = await tokenRequest(m.token_endpoint, { grant_type: 'authorization_code', code: q.get('code'), redirect_uri: p.redirectUri, code_verifier: p.verifier, resource: m.resource }, p, f)
   saveLogin(p.connector, { serverUrl: p.serverUrl, clientId: p.clientId, ...(p.clientSecret ? { clientSecret: p.clientSecret } : {}), redirectUri: p.redirectUri, accessToken: t.access_token, refreshToken: t.refresh_token, expiresAt: t.expires_in ? Date.now() + t.expires_in * 1000 : undefined, at: Date.now() })
   done()

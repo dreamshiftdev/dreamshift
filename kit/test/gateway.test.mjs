@@ -571,6 +571,55 @@ test('gateway login --start / --finish: no terminal needed, a redirect of our ch
   }
 })
 
+test('gateway login --finish: the token endpoint the sign-in started with, also while discovery gets no answer', async () => {
+  // A service without metadata (the default paths). By the time the browser comes back, its discovery answers 503.
+  const s = { down: false, paths: [] }
+  const srv = http.createServer((req, res) => {
+    const json = (st, b) => res.writeHead(st, { 'content-type': 'application/json' }).end(JSON.stringify(b))
+    let body = ''
+    req.on('data', d => (body += d))
+    req.on('end', () => {
+      s.paths.push(req.url)
+      if (req.url.startsWith('/.well-known/')) return json(s.down ? 503 : 404, {})
+      if (req.url === '/register') return json(201, { client_id: 'cid-1' })
+      const p = new URLSearchParams(body)
+      if (req.url === '/token') return p.get('code') === 'code-1' && p.get('client_id') === 'cid-1' ? json(200, { access_token: 'AT-1', refresh_token: 'RT-1', expires_in: 3600 }) : json(400, { error: 'invalid_grant' })
+      json(404, {})
+    })
+  })
+  srv.listen(0, '127.0.0.1')
+  await listening(srv)
+  const url = `http://127.0.0.1:${srv.address().port}/mcp`
+  const home = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'cklogin-')))
+  const cdir = path.join(home, '.config', 'taskdesk')
+  fs.mkdirSync(cdir, { recursive: true })
+  fs.writeFileSync(path.join(cdir, 'connectors.json'), JSON.stringify({ connectors: { old: { type: 'http', url } } }))
+  const env = { ...process.env, HOME: home, TASKDESK_KIT_SECRETS: 'file' }
+  delete env.TASKDESK_KIT_HOME
+  const kit = args => new Promise(resolve => {
+    const p = require_spawn(process.execPath, [BIN, ...args], { env })
+    let out = ''
+    p.stdout.on('data', d => (out += d))
+    p.on('exit', status => resolve({ status, out }))
+  })
+  try {
+    const redirect = 'https://taskdesk.example.com/oauth/cb/alice/old'
+    const st = await kit(['gateway', 'login', 'old', '--start', '--redirect', redirect])
+    assert.equal(st.status, 0, st.out)
+    const back = new URL(redirect)
+    back.searchParams.set('code', 'code-1')
+    back.searchParams.set('state', JSON.parse(st.out).state)
+    s.down = true
+    s.paths = []
+    const fin = await kit(['gateway', 'login', 'old', '--finish', back.toString()])
+    assert.equal(fin.status, 0, fin.out)
+    assert.deepEqual(s.paths, ['/token'], 'straight to the token endpoint of the start, no new lookup')
+    assert.equal(JSON.parse(fs.readFileSync(path.join(cdir, 'gateway-logins.json'), 'utf8')).old.accessToken, 'AT-1')
+  } finally {
+    await new Promise(r => srv.close(r))
+  }
+})
+
 test('gateway login, interactive: the pasted address still works (default localhost redirect)', async () => {
   const s = await loginService()
   fs.mkdirSync(process.env.TASKDESK_KIT_HOME, { recursive: true })
