@@ -1399,9 +1399,10 @@ body.has-netbar .app { height: calc(100% - var(--netbar-h)); }
 .netbar { position: fixed; left: 0; right: 0; bottom: 0; z-index: 95; height: var(--netbar-h); box-sizing: border-box; display: flex; align-items: center; justify-content: center; gap: 10px; padding: 0 8px 0 14px; background: var(--surface); border-top: 1px solid var(--line); font-size: var(--fs-xs); color: var(--ink-muted); white-space: nowrap; overflow: hidden; animation: netbar-in 0.25s ease-out; }
 @keyframes netbar-in { from { transform: translateY(100%); } to { transform: none; } }
 .netbar strong { font-weight: 600; color: var(--ink); }
-.netbar-dot { position: relative; flex: none; width: 7px; height: 7px; border-radius: 50%; background: #d97757; }
+/* The dot follows the state, never a brand color: ink while it reconnects, faint when offline (green means live only). */
+.netbar-dot { position: relative; flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--ink); }
 .netbar.off .netbar-dot { background: var(--ink-faint); }
-.netbar-dot::after { content: ""; position: absolute; inset: -3px; border-radius: 50%; border: 1.5px solid currentColor; color: #d97757; opacity: 0; animation: netbar-ring 2s cubic-bezier(0.2, 0.6, 0.3, 1) infinite; }
+.netbar-dot::after { content: ""; position: absolute; inset: -3px; border-radius: 50%; border: 1.5px solid currentColor; color: var(--ink); opacity: 0; animation: netbar-ring 2s cubic-bezier(0.2, 0.6, 0.3, 1) infinite; }
 .netbar.off .netbar-dot::after { color: var(--ink-faint); animation-duration: 3s; }
 @keyframes netbar-ring { 0% { transform: scale(0.6); opacity: 0.6; } 100% { transform: scale(1.6); opacity: 0; } }
 .netbar-hint { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
