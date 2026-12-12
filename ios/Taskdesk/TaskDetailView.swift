@@ -612,13 +612,13 @@ struct TaskDetailView: View {
         #if DEBUG
         // Simulator shots: `-demoBotSheet 1` opens the Bot's page.
         .task { if UserDefaults.standard.bool(forKey: "demoBotSheet") { try? await Task.sleep(for: .seconds(1)); showBot = true } }
-        // `-demoModels 1` opens the model picker (`-demoModelTab <provider>` on that provider's tab).
-        .task { if UserDefaults.standard.bool(forKey: "demoModels") { try? await Task.sleep(for: .seconds(1.5)); showModels = true } }
+        // `-demoModels 1` opens the model picker (`-demoModelTab <provider>` on that provider's tab, `fav` on ♥).
+        .task { if UserDefaults.standard.bool(forKey: "demoModels") { try? await Task.sleep(for: .seconds(3)); showModels = true } }
         #endif
         .sheet(item: $bugReport, onDismiss: { Task { await load() } }) { r in BugReportSheet(request: r).environmentObject(store) }
         .sheet(isPresented: $showModels) {
             if let t = task, let api = store.api {
-                ModelPicker(task: t, api: api, startTab: UserDefaults.standard.string(forKey: "demoModelTab")) { provider, model in
+                ModelPicker(task: t, api: api, startTab: UserDefaults.standard.string(forKey: "demoModelTab").map { $0 == "fav" ? ModelRows.fav : $0 }) { provider, model in
                     showModels = false
                     setModel(provider, model)
                 }
