@@ -53,6 +53,14 @@ jobs:
           TASKDESK_TEAM="" TASKDESK_ENTITLEMENTS="" TASKDESK_BUNDLE_ID=dev.taskdesk.mobile xcodegen generate --quiet
           xcodebuild -project Taskdesk.xcodeproj -scheme Taskdesk -configuration Debug -destination 'generic/platform=iOS Simulator' \
             -derivedDataPath build CODE_SIGN_IDENTITY=- CODE_SIGN_STYLE=Manual DEVELOPMENT_TEAM= build-for-testing -quiet
+      # The simulator app of the Duo lane, for shots on a Mac with a screen: the cloud Mac cannot open the Duo (Device
+      # Hub needs a window, the runner has no display), scripts/duo-poses.sh and the store lane can there.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: matrix.device == 'iPhone Duo'
+        with:
+          name: duo-simulator-app
+          path: ios/build/Build/Products/Debug-iphonesimulator/Taskdesk.app
+          retention-days: 7
       - name: iPhone Duo simulator
         if: matrix.device == 'iPhone Duo'
         run: |
