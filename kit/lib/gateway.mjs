@@ -119,39 +119,53 @@ const rpcError = (id, message, code = -32000) => ({ jsonrpc: '2.0', id: id ?? nu
 // ---------- OAuth (logins owned by the gateway) ----------
 
 const meta = new Map()
-/** Token and registration endpoints of the server's authorization server (RFC 9728 → RFC 8414, OpenID fallback). */
+/**
+ * Token and registration endpoints of the server's authorization server (RFC 9728 → RFC 8414, OpenID fallback).
+ * Kept for the life of the process, but only when every lookup got an answer: one that got none (no network, a
+ * timeout, 408, 429, 5xx) is asked again next time, and with nothing found it is an error, not the default paths.
+ */
 export async function authServer(serverUrl, f = fetch) {
   if (meta.has(serverUrl)) return meta.get(serverUrl)
   const u = new URL(serverUrl)
+  let unsure
+  /** The metadata document at this address; null when there is none (or no answer, noted in `unsure`). */
+  const lookup = async (url) => {
+    let r
+    try {
+      r = await f(url, { signal: AbortSignal.timeout(10_000) })
+    } catch (e) {
+      unsure ??= e.message
+      return null
+    }
+    if (r.status >= 500 || r.status === 408 || r.status === 429) unsure ??= `${url.pathname} answered ${r.status}`
+    if (!r.ok) return null
+    const j = await r.json().catch(() => null)
+    return j && typeof j === 'object' ? j : null
+  }
   let issuer = u.origin
   let scopes
   // The resource the tokens are for: the one the server names (RFC 9728), else its URL. DigitalOcean names
   // https://mcp.digitalocean.com for https://mcp.digitalocean.com/mcp and refuses tokens asked for the URL.
   let resource
   for (const p of [`/.well-known/oauth-protected-resource${u.pathname.replace(/\/$/, '')}`, '/.well-known/oauth-protected-resource']) {
-    try {
-      const r = await f(new URL(p, u.origin), { signal: AbortSignal.timeout(10_000) })
-      if (!r.ok) continue
-      const j = await r.json()
-      if (j.authorization_servers?.[0]) issuer = j.authorization_servers[0]
-      scopes = j.scopes_supported
-      if (typeof j.resource === 'string' && j.resource) resource = j.resource
-      break
-    } catch {}
+    const j = await lookup(new URL(p, u.origin))
+    if (!j) continue
+    if (j.authorization_servers?.[0]) issuer = j.authorization_servers[0]
+    scopes = j.scopes_supported
+    if (typeof j.resource === 'string' && j.resource) resource = j.resource
+    break
   }
   const iu = new URL(issuer)
   const tail = iu.pathname.replace(/\/$/, '')
   for (const p of [`/.well-known/oauth-authorization-server${tail}`, `${tail}/.well-known/oauth-authorization-server`, `/.well-known/openid-configuration${tail}`, `${tail}/.well-known/openid-configuration`]) {
-    try {
-      const r = await f(new URL(p, iu.origin), { signal: AbortSignal.timeout(10_000) })
-      if (!r.ok) continue
-      const j = await r.json()
-      if (!j.token_endpoint) continue
-      const m = { ...j, scopes: scopes ?? j.scopes_supported, resource: resource ?? serverUrl }
-      meta.set(serverUrl, m)
-      return m
-    } catch {}
+    const j = await lookup(new URL(p, iu.origin))
+    if (!j?.token_endpoint) continue
+    const m = { ...j, scopes: scopes ?? j.scopes_supported, resource: resource ?? serverUrl }
+    if (!unsure) meta.set(serverUrl, m)
+    return m
   }
+  // No answer: the default paths below could be the wrong server, and the refresh token would go there.
+  if (unsure) throw new Error(`no answer from the sign-in server of ${u.origin} (${unsure})`)
   // Last resort (older servers): the default paths on the server's origin.
   const m = { token_endpoint: `${u.origin}/token`, authorization_endpoint: `${u.origin}/authorize`, registration_endpoint: `${u.origin}/register`, resource: resource ?? serverUrl }
   meta.set(serverUrl, m)
