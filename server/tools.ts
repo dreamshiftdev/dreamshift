@@ -1306,6 +1306,8 @@ onGrantChange((g) => {
   const how = g.mode === 'write' ? 'read and write' : 'read only';
   if (g.state === 'pending') {
     activity(g.taskId, 'access', `Asked for access to ${whose}${what}, ${how}, ${g.minutes} min: ${g.reason}`);
+    // A sealed connector (connseal.ts): its key request is pushed (to every device that opens it), not this one.
+    if (g.linked) return;
     void notifyVault(isMultiplayer() ? g.person || (task.owner ?? null) : null, `${g.mode === 'write' ? 'Write access' : 'Access'} to ${acc?.connector ?? 'a connector that asks you'}?`, `${g.taskTitle}: ${g.reason} · ${how}, ${g.minutes} min`, g.id).then((n) => console.log(`[vault] ${g.id}: request pushed to ${n} phone(s)`));
     return;
   }
@@ -1394,7 +1396,7 @@ onLoginGrantChange((g, change) => {
         const now = getLoginGrant(g.id);
         if (now?.state !== 'pending') return;
         const items = now.items.map((i) => (i.id ? i.title : i.host)).join(', ');
-        void notifyVault(isMultiplayer() ? (task.owner ?? null) : null, now.kind === 'change' ? `Change in 1Password?` : now.kind === 'card' ? `Pay on ${sitesText(now)}${now.amount ? ` (${now.amount})` : ''}?` : `Login for ${sitesText(now)}?`, `${task.title}: ${now.kind === 'change' ? (now.lines?.[0] ?? items) : items} · ${now.reason}`.slice(0, 220), now.id).then((k) => console.log(`[logins] ${now.id}: request pushed to ${k} phone(s)`));
+        void notifyVault(isMultiplayer() ? (task.owner ?? null) : null, now.kind === 'change' ? `Change in 1Password?` : now.kind === 'card' ? `Pay on ${sitesText(now)}${now.amount ? ` (${now.amount})` : ''}?` : now.kind === 'secret' ? `Use ${sitesText(now)}?` : `Login for ${sitesText(now)}?`, `${task.title}: ${now.kind === 'change' ? (now.lines?.[0] ?? items) : items} · ${now.reason}`.slice(0, 220), now.id).then((k) => console.log(`[logins] ${now.id}: request pushed to ${k} phone(s)`));
       }, 2_500);
       t.unref?.();
       loginPush.set(g.id, t);

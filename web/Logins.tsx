@@ -19,7 +19,7 @@ import { isTyping, inOverlay } from './typing.ts';
 import { Notice, Dot, Badge, Button, IconButton, Kbd, Segmented, SkeletonRows } from "./ui.tsx";
 import { Input } from "./components/ui/input.tsx";
 import { t, uiLocale, useT } from './i18n.ts';
-import { SecretLink } from './secretlink.tsx';
+import { SecretLink, openPasswords } from './secretlink.tsx';
 
 const STATE_TEXT: Record<LoginConnector['state'], string> = { ok: 'OK', error: 'Sign-in broken', expired: 'Sign-in expired', 'needs-login': 'Not signed in' };
 const label = (s: Pick<LoginSecret, 'service' | 'name'>) => (s.service === 'taskdesk' ? s.name : `${s.service} / ${s.name}`);
@@ -45,7 +45,7 @@ const LEVELS: { value: ConnectorLevel; label: string; tip: string }[] = [
 ];
 /** Why a level is not open to a connector today (one line in its level form). */
 const levelOff = (c: LoginConnector, l: ConnectorLevel): string =>
-  l === 'free' ? 'Its sign-in stays on your phone, so a task always asks you there first.' : l === 'approval' ? '“Asks you” needs Taskdesk on a shared server: the approval goes to your phone.' : '';
+  l === 'free' ? 'Its sign-in stays on your phone, so a task always asks you there first.' : l === 'approval' ? (c.levelWhy ?? '“Asks you” needs Taskdesk on a shared server: the approval goes to your phone.') : '';
 const levelsOf = (c: LoginConnector): ConnectorLevel[] => c.levels ?? ['free', 'never'];
 const levelNow = (c: LoginConnector): ConnectorLevel => c.level ?? (groupOf(c) === 'protected' ? 'approval' : 'free');
 const groupOf = (c: LoginConnector): LoginGroup => c.group ?? (c.kind === 'login' ? 'login' : c.kind === 'key' ? 'key' : 'server');
@@ -64,6 +64,12 @@ const missingSecret = (id: string): LoginSecret => {
 };
 
 function connectorSub(c: LoginConnector, secrets: LoginSecret[]): string {
+  const base = subOf(c, secrets);
+  // At “Asks you” its sign-in is sealed to your devices (server/connseal.ts): the server cannot read it alone.
+  return c.sealed && c.state === 'ok' && !c.unsealing ? `${base} · ${t('sealed to your devices')}` : base;
+}
+
+function subOf(c: LoginConnector, secrets: LoginSecret[]): string {
   if (c.state === 'error') return c.error ? c.error.replace(/^[^:]*: /, '') : t('The last renewal failed');
   if (c.state === 'expired') return t('The token ran out and cannot renew itself');
   // A Google account signed in for at most N days (kit max-age): the server forgot the sign-in.
@@ -74,7 +80,10 @@ function connectorSub(c: LoginConnector, secrets: LoginSecret[]): string {
     const works = until ? t('works on your phone until {date}', { date: new Date(until).toLocaleDateString(uiLocale(), { day: 'numeric', month: 'short', year: 'numeric' }) }) : '';
     return [c.email, works].filter(Boolean).join(' · ') || t('sign-in on your phone');
   }
+  // Sealed to devices of which none is linked now (server/connseal.ts): only a new sign-in helps.
+  if (c.state === 'needs-login' && c.error?.startsWith('Sign in again: its sign-in was sealed')) return t('Sealed to devices that are no longer linked: sign in again');
   if (c.state === 'needs-login') return t('No login on the server yet');
+  if (c.unsealing) return t('Back to “Fills at once” once you approve on your phone or computer');
   switch (groupOf(c)) {
     case 'login':
       return c.refreshedAt ? t('Renews itself · renewed {when}', { when: when(c.refreshedAt) }) : t('Logged in · renews itself');
@@ -308,9 +317,12 @@ export function Logins({
   const setLevel = (c: LoginConnector, level: ConnectorLevel) => {
     if (level === levelNow(c)) return;
     void run(`level:${c.name}`, async () => {
-      setData(await api.setConnectorLevel(c.name, level));
+      const r = await api.setConnectorLevel(c.name, level);
+      setData(r);
       setLeveling(null);
       const name = titleOf(c);
+      // Sealed: back to “Fills at once” waits for the approval on a device (server/connseal.ts).
+      if (r.pending) return setNote({ ok: true, text: tr('Approve on your phone or computer: {name} goes back to “Fills at once” then.', { name }) });
       setNote({ ok: true, text: level === 'never' ? tr('{name} is turned off for agents. Tasks get it again once you set another level.', { name }) : tr('{name}: {level}. Tasks get it from their next turn.', { name, level: tr(LEVEL_TEXT[level]) }) });
     });
   };
@@ -605,7 +617,16 @@ export function Logins({
               onChange={(l) => setLevel(c, l)}
               options={LEVELS.map((l, i) => ({ value: l.value, label: tr(l.label), tip: levelsOf(c).includes(l.value) ? `${tr(l.tip)} · ${i + 1}` : tr(levelOff(c, l.value)), disabled: !levelsOf(c).includes(l.value) || busy === `level:${c.name}` }))}
             />
-            <span className="muted small logins-levelwhy">{tr(levelOff(c, LEVELS.map((l) => l.value).find((l) => !levelsOf(c).includes(l)) ?? 'never'))}</span>
+            <span className="muted small logins-levelwhy">
+              {tr(levelOff(c, LEVELS.map((l) => l.value).find((l) => !levelsOf(c).includes(l)) ?? 'never'))}
+              {/* No device for “Asks you” (server/connseal.ts): set one up on Settings › Passwords. */}
+              {c.levelWhy && (
+                <Button variant="ghost" size="sm" className="secret-link" onClick={openPasswords} tip={tr('Settings › Passwords › Your devices')}>
+                  {tr('Set up a device')} ›
+                </Button>
+              )}
+              {c.sealed && !c.levelWhy && tr('Its sign-in is sealed to your devices; back to “Fills at once” asks you there once.')}
+            </span>
           </div>
         )}
         {rowError?.name === c.name && <Notice tone="danger" inline>{rowError.text.charAt(0).toUpperCase() + rowError.text.slice(1)}</Notice>}

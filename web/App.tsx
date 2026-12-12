@@ -107,7 +107,7 @@ import { MessengerPage } from "./Messenger.tsx";
 import { SetupRail, useSetupChecklist } from "./SetupChecklist.tsx";
 import { PasswordsPage } from "./Passwords.tsx";
 import { SecretsPage } from "./Secrets.tsx";
-import { OPEN_SECRET } from "./secretlink.tsx";
+import { OPEN_PASSWORDS, OPEN_SECRET } from "./secretlink.tsx";
 import { GithubSettings } from "./GithubSettings.tsx";
 import { ImportComputer } from "./ImportComputer.tsx";
 import { vaultAction } from "./PasswordVaults.tsx";
@@ -846,6 +846,12 @@ export function App() {
     const on = () => setSettings("secrets");
     window.addEventListener(OPEN_SECRET, on);
     return () => window.removeEventListener(OPEN_SECRET, on);
+  }, []);
+  // Connectors' “Set up a device” (no device for “Asks you”) opens Settings › Passwords.
+  useEffect(() => {
+    const on = () => setSettings("passwords");
+    window.addEventListener(OPEN_PASSWORDS, on);
+    return () => window.removeEventListener(OPEN_PASSWORDS, on);
   }, []);
   // The person's settings, read at start and again whenever the service says they changed (`settings` over the WebSocket).
   const loadSettings = useCallback((first: boolean) => {

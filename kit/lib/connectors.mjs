@@ -328,8 +328,11 @@ export function setLevel(name, level, { load = loadConnectors, store = save, reg
   const c = all[name]
   if (!c) throw new Error(`No connector ${name}`)
   if (c.protected) throw new Error(`${name} keeps its sign-in on your phone: its level is set in Taskdesk › Connectors`)
-  if (level === 'free') delete c.level
-  else c.level = level
+  if (level === 'free') {
+    delete c.level
+    // At "Fills at once" nothing is sealed (lib/credseal.mjs): its sign-in is here in the clear, or it needs a new one.
+    delete c.sealed
+  } else c.level = level
   store(all)
   if (level !== 'free') unreg(name)
   else if (!blockers(c).length) reg(name, c)
@@ -471,16 +474,23 @@ export function runServer(name) {
   signinState(name, c)
   // A protected connector runs only inside an approval: the gateway passes that approval's access in
   // TASKDESK_KIT_GRANT_ENV (lib/protected.mjs), it needs no key from the store.
-  const lookup = n => getSecret(n) ?? (c.protected ? '' : fail(`taskdesk: key ${n} missing (taskdesk secret set ${n})`, 3))
+  // A sealed connector's approval (lib/credseal.mjs, the gateway's sealedCall) brings its keys along: they are at
+  // "Asks you" in the vaults, which open only with that approval.
+  let grantKeys = {}
+  try {
+    grantKeys = c.sealed ? JSON.parse(process.env.TASKDESK_KIT_GRANT_KEYS || '{}') : {}
+  } catch {}
+  const lookup = n => (typeof grantKeys[n] === 'string' ? grantKeys[n] : null) ?? getSecret(n) ?? (c.protected ? '' : fail(`taskdesk: key ${n} missing (taskdesk secret set ${n})`, 3))
   const env = { ...process.env }
   delete env.TASKDESK_KIT_GRANT_ENV
+  delete env.TASKDESK_KIT_GRANT_KEYS
   // The desktop app may start this without the shell's PATH; make Homebrew, ~/.local/bin and node findable.
   env.PATH = [path.dirname(NODE), '/opt/homebrew/bin', '/usr/local/bin', path.join(process.env.HOME ?? '', '.local', 'bin'), env.PATH].filter(Boolean).join(':')
   for (const [k, v] of Object.entries(c.env ?? {})) env[k] = fill(v, lookup)
   // An open Microsoft connector not signed in yet signs in through Taskdesk's own Entra app (lib/msclient.mjs).
   const ms = ms365Pin(c, env)
   if (ms) env.MS365_MCP_CLIENT_ID = pinMs365Client(name, ms)
-  if (c.protected) {
+  if (c.protected || c.sealed) {
     let grant = {}
     try {
       grant = JSON.parse(process.env.TASKDESK_KIT_GRANT_ENV || '{}')

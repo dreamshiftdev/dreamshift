@@ -151,6 +151,14 @@ export type GatewayStatus = {
     /** When it was last signed in through the browser, and for how many days at most (kit/lib/signin.mjs). */
     signedInAt?: string;
     maxAgeDays?: number;
+    /** Its sign-in is sealed to the person's devices (connseal.ts), none in the clear here. */
+    sealed?: boolean;
+    /** A sign-in in the clear at "Asks you": Taskdesk seals it next (connseal.ts sealWaiting). */
+    clear?: boolean;
+    /** Set by Taskdesk (logins.ts withSeal): sealed to devices of which none is linked now. */
+    locked?: boolean;
+    /** Set by Taskdesk (logins.ts withSeal): its unseal to "Fills at once" waits for an approval on a device. */
+    unsealing?: boolean;
   }[];
 };
 /** A stored key (never its value): its service (Keychain style; `taskdesk` for connector keys), when it was stored, its last check. */

@@ -17,6 +17,8 @@ import { DATA_DIR, broadcast } from './store.ts';
 import { isMultiplayer, listPeople } from './people.ts';
 import { publicHosts } from './mode.ts';
 import { PHONE_ACCOUNTS_UNTIL, accountsOf, settleMoved, syncKitAsks, type Account } from './vault.ts';
+import { LOCKED, NO_DEVICE, sealOf, sealWaiting, unsealing } from './connseal.ts';
+import { hasDevice } from './pwstore.ts';
 
 export type ConnectorRow = {
   name: string;
@@ -47,6 +49,12 @@ export type ConnectorRow = {
   level: ConnectorLevel;
   /** The levels it can be set to today (levelOf). */
   levels: ConnectorLevel[];
+  /** Why a level is not offered (no device for “Asks you”), when that is the reason. */
+  levelWhy?: string;
+  /** Its sign-in is sealed to the person's devices (connseal.ts). */
+  sealed?: true;
+  /** Its unseal to “Fills at once” waits for the person's approval on a device. */
+  unsealing?: true;
 };
 export type ConnectorGroup = 'login' | 'key' | 'account' | 'protected' | 'server';
 export type ConnectorLevel = 'free' | 'approval' | 'never';
@@ -60,12 +68,14 @@ export type ConnectorLevel = 'free' | 'approval' | 'never';
  * runs on a shared server only (runner.ts vaultServers): elsewhere "Asks you" is offered only to keep a connector
  * already set to it changeable.
  */
-export function levelOf(c: { name?: string; protected?: string; level?: string }, shared = isMultiplayer()): { level: ConnectorLevel; levels: ConnectorLevel[] } {
+export function levelOf(c: { name?: string; protected?: string; level?: string }, shared = isMultiplayer(), device = true): { level: ConnectorLevel; levels: ConnectorLevel[]; levelWhy?: string } {
   const off = c.level === 'never';
   if (c.protected) return { level: off ? 'never' : 'approval', levels: ['approval', 'never'] };
   const level: ConnectorLevel = off ? 'never' : c.level === 'approval' ? 'approval' : 'free';
   // The approval path names a connector as vault.ts does (lowercase, digits, dashes, 2 to 40): another name cannot ask.
   const asks = shared && (c.name === undefined || /^[a-z0-9][a-z0-9-]{1,39}$/.test(c.name));
+  // "Asks you" seals the sign-in to the person's devices (connseal.ts): without one it is not offered.
+  if (asks && !device && level !== 'approval') return { level, levels: ['free', 'never'], levelWhy: NO_DEVICE };
   return { level, levels: asks || level === 'approval' ? ['free', 'approval', 'never'] : ['free', 'never'] };
 }
 export type SecretRow = SecretItem;
@@ -84,7 +94,7 @@ export function groupOf(c: { kind: string; keys?: string[]; email?: string; prot
 }
 
 /** The page's rows from the kit's status and keys (pure, tested). */
-export function summarize(status: GatewayStatus, secrets: SecretItem[], now = new Date()): Logins {
+export function summarize(status: GatewayStatus, secrets: SecretItem[], now = new Date(), device = true): Logins {
   const connectors: ConnectorRow[] = status.connectors
     .map((c) => {
       const login = c.kind === 'login';
@@ -95,23 +105,27 @@ export function summarize(status: GatewayStatus, secrets: SecretItem[], now = ne
       // again on the server (`protect move` keeps its name and "Asks you"). Google's way works from every device, so
       // "Sign in again" is offered everywhere; Microsoft's (a code in a terminal) in the computer's app.
       const phone = !!c.protected;
-      const state: LoginState = phone ? 'needs-login' : login ? (c.state ?? (c.signedIn ? 'ok' : 'needs-login')) : account && c.signedIn === false ? 'needs-login' : 'ok';
+      // Sealed to devices of which none is linked now (connseal.ts): nothing opens it, a new sign-in is the way.
+      const locked = !!c.locked;
+      const state: LoginState = phone || locked ? 'needs-login' : login ? (c.state ?? (c.signedIn ? 'ok' : 'needs-login')) : account && c.signedIn === false ? 'needs-login' : 'ok';
       return {
         name: c.name,
         kind: c.kind,
         state,
-        ...(phone ? { error: PHONE_HELD } : c.error ? { error: c.error } : {}),
+        ...(phone ? { error: PHONE_HELD } : locked ? { error: LOCKED } : c.error ? { error: c.error } : {}),
         ...(c.errorAt && !phone ? { errorAt: c.errorAt } : {}),
         ...(c.expiresAt ? { expiresAt: c.expiresAt } : {}),
         ...(c.refreshedAt ? { refreshedAt: c.refreshedAt } : {}),
         ...(account && c.maxAgeDays ? { maxAgeDays: c.maxAgeDays } : {}),
         // An open server (no sign-in needed) can still be signed in, e.g. for a higher rate limit: optional, never broken.
-        canLogin: login || account || c.kind === 'open' || (phone && c.protected === 'google'),
+        canLogin: login || account || c.kind === 'open' || locked || (phone && c.protected === 'google'),
         group: groupOf(c),
         ...(c.keys?.length ? { keys: c.keys.map((k) => `${KIT_SERVICE}/${k}`) } : {}),
         ...(c.email ? { email: c.email } : {}),
         ...(c.protected && c.protected !== 'yes' ? { provider: c.protected } : {}),
-        ...levelOf(c),
+        ...(c.sealed && !locked ? { sealed: true as const } : {}),
+        ...(c.unsealing ? { unsealing: true as const } : {}),
+        ...levelOf(c, isMultiplayer(), device),
       };
     })
     .sort((a, b) => Number(a.state === 'ok') - Number(b.state === 'ok') || a.name.localeCompare(b.name));
@@ -134,7 +148,7 @@ export function reasonOf(c: Pick<ConnectorRow, 'state' | 'error' | 'expiresAt' |
   if (c.state === 'needs-login' && c.maxAgeDays && c.expiresAt && Date.parse(c.expiresAt) <= now) return `Sign-in ended (${c.maxAgeDays} days)`;
   if (c.state === 'error') return c.error ? `Sign-in broken: ${c.error.replace(/^[^:]*: /, '')}` : 'Sign-in broken';
   if (c.state === 'expired') return 'Sign-in expired';
-  if (c.state === 'needs-login') return c.error === PHONE_HELD ? 'Sign in again on the server' : 'Not signed in';
+  if (c.state === 'needs-login') return c.error === PHONE_HELD ? 'Sign in again on the server' : c.error === LOCKED ? 'Sign in again: no linked device opens its sign-in' : 'Not signed in';
   return 'OK';
 }
 
@@ -185,13 +199,28 @@ export const lastLogins = (person: string) => last.get(person);
 
 type Reader = (p: KitPerson) => Promise<Logins>;
 const readKit: Reader = async (p) => {
-  const [status, secrets] = await Promise.all([gatewayStatus(p), secretItems(p).catch(() => [] as SecretItem[])]);
+  let [status, secrets] = await Promise.all([gatewayStatus(p), secretItems(p).catch(() => [] as SecretItem[])]);
   // The connectors at "Asks you" whose key or sign-in the kit keeps: Taskdesk hands them to tasks (vault.ts kitAsks),
   // also when the level was set in a terminal (`taskdesk level <name> approval`).
   settleMoved(p.id, status.connectors);
   syncKitAsks(p.id, status.connectors.filter((c) => !c.protected && c.level === 'approval').map((c) => c.name));
-  return summarize(withVaultLevels(status, accountsOf(p.id)), secrets);
+  // A sign-in in the clear at "Asks you" (new, or from before sealing) is sealed to the person's devices now.
+  if (await sealWaiting(p, status.connectors)) [status, secrets] = await Promise.all([gatewayStatus(p), secretItems(p).catch(() => secrets)]);
+  return summarize(withSeal(withVaultLevels(status, accountsOf(p.id)), p.id), secrets, new Date(), hasDevice(p.id));
 };
+
+/** Taskdesk's own side of the seal (connseal.ts): sealed to no linked device (locked), an unseal waiting. */
+export function withSeal(status: GatewayStatus, person: string): GatewayStatus {
+  return {
+    ...status,
+    connectors: status.connectors.map((c) => {
+      if (c.protected) return c;
+      const seal = sealOf(person, c.name);
+      const locked = seal !== 'sealed' && !!c.sealed;
+      return { ...c, ...(locked ? { locked: true } : {}), ...(unsealing(person, c.name) ? { unsealing: true } : {}) };
+    }),
+  };
+}
 
 /** A connector whose sign-in is on the phone keeps its level with its account (vault.ts `off`), not in the kit. */
 export function withVaultLevels(status: GatewayStatus, accounts: Pick<Account, 'connector' | 'off'>[]): GatewayStatus {

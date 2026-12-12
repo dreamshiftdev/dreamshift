@@ -21,9 +21,13 @@
 // phone's approve carries no token and the server makes the grant's own random one, only the key of that task's calls
 // to the gateway. Here the approval itself is what counts, so it rests on the phone listener's own sign-in (the
 // paired phone's key), as every approval does.
+//
+// Their sign-in is sealed to the person's devices (connseal.ts): such a request is linked to a key request
+// (sitelogins.ts) and approved only when one of the person's devices (phone, computer) opened the credential for it
+// with Face ID / Touch ID; the credential then lives in this approval's memory (`tokens`) until it ends.
 import fs from 'node:fs';
 import path from 'node:path';
-import { randomBytes } from 'node:crypto';
+import { randomBytes, timingSafeEqual } from 'node:crypto';
 import { DATA_DIR } from './store.ts';
 import { readableConnectorError } from './vaulterrors.ts';
 import { googleClient } from '../kit/lib/googleclient.mjs';
@@ -205,6 +209,9 @@ export type Grant = {
   error?: string;
   /** The failed request this one asks again for (the person's "Try again" on the phone). */
   retryOf?: string;
+  /** A sealed connector (connseal.ts): the key request (sitelogins.ts, kind `secret`) whose approval on one of the
+   *  person's devices opens its credential; this grant follows it and is never approved on its own. */
+  linked?: string;
   calls: Call[];
 };
 
@@ -213,7 +220,20 @@ const FILE = path.join(DATA_DIR, 'vault.json');
 type Saved = { accounts: Record<string, Account[]>; grants: Grant[]; clients?: Partial<Record<ProviderId, string>>; asks?: Record<string, string[]> };
 let saved: Saved | null = null;
 /** The access of active grants: memory only. */
-const tokens = new Map<string, { token: string; scope?: string }>();
+const tokens = new Map<string, { token: string; scope?: string; cred?: Cred }>();
+/** A sealed connector's credential for one approval (connseal.ts): the bundle the kit exported (kit/lib/credseal.mjs)
+ *  and the values of its keys at "Asks you". Memory only, like the tokens. */
+export type Cred = { v: number; logins?: unknown; files?: unknown[]; keys?: Record<string, string>; /** what the connector was when sealed (kit/lib/credseal.mjs defOf) */ def?: string };
+/** connseal.ts: links a new request of a sealed connector to a key request on the person's devices (its id), or null
+ *  for a connector whose credential the kit keeps. */
+let linker: ((g: Grant) => string | null) | null = null;
+export const setLinker = (fn: typeof linker) => (linker = fn);
+/** The tokens of approvals that just ended, for two minutes: a sealed connector's server that stops with its approval
+ *  may still hand back a renewed sign-in (connseal.ts resealFromKit). Memory only. */
+const endedTokens = new Map<string, { token: string; at: number }>();
+const ENDED_MS = 2 * 60_000;
+/** Kit approvals a restart ended (load): the gateway still holds their credential until told (vaultmcp.ts). */
+const restarted: { id: string; person: string; account: string }[] = [];
 const waiters = new Map<string, Set<() => void>>();
 const listeners = new Set<(g: Grant) => void>();
 const listener = (g: Grant) => {
@@ -246,7 +266,10 @@ function load(): Saved {
       return { at: c.at, tool: c.tool ?? old.path ?? '?', status, ...(c.detail ? { detail: c.detail } : {}) } as Call;
     });
     // A restart forgets every token: what was approved is over. An open request holds none: it stays for the person.
-    if (g.state === 'active') Object.assign(g, { state: 'ended', endedBy: 'restart' });
+    if (g.state === 'active') {
+      Object.assign(g, { state: 'ended', endedBy: 'restart' });
+      if (g.linked) restarted.push({ id: g.id, person: g.person, account: g.account });
+    }
   }
   return saved;
 }
@@ -463,6 +486,11 @@ export function request(input: { person: string; taskId: string; taskTitle: stri
     state: 'pending',
     calls: [],
   };
+  // A sealed connector: its key request first (it may refuse: too many requests of the task).
+  if (input.account.kind === 'connector' && linker) {
+    const to = linker(g);
+    if (to) g.linked = to;
+  }
   load().grants.push(g);
   save();
   listener(g);
@@ -481,6 +509,9 @@ function finish(g: Grant, state: Grant['state'], by?: Grant['endedBy']) {
   g.state = state;
   if (by) g.endedBy = by;
   if (!g.decidedAt) g.decidedAt = Date.now();
+  const t = tokens.get(g.id);
+  if (t?.cred) endedTokens.set(g.id, { token: t.token, at: Date.now() });
+  for (const [id, e] of endedTokens) if (Date.now() - e.at > ENDED_MS) endedTokens.delete(id);
   tokens.delete(g.id);
   wake(g.id);
   listener(g);
@@ -501,10 +532,12 @@ export function sweep(now = Date.now()) {
 /** The phone approved (after Face ID) and sends the access token it minted. A kit connector's approval (`kind:
  *  'connector'`) carries none: its key or sign-in stays in the kit, and the approval's own random token is only the
  *  key of this grant's calls to the gateway. */
-export function approve(person: string, grantId: string, accessToken: unknown, expiresIn: unknown, scope?: unknown): Grant {
+export function approve(person: string, grantId: string, accessToken: unknown, expiresIn: unknown, scope?: unknown, cred?: Cred): Grant {
   const g = getGrant(grantId);
   if (!g || g.person !== person) throw new Error('No such request.');
   if (g.state !== 'pending') throw new Error(`This request is ${g.state} already.`);
+  // A sealed connector opens only with its key request on one of the person's devices (connseal.ts), never here.
+  if (g.linked && !cred) throw new Error('This connector is sealed to your devices: approve its request with Face ID or Touch ID (Passwords › Requests).');
   if (g.account.startsWith('kit_')) {
     if (!kitAccountsOf(person).some((a) => a.id === g.account)) throw new Error('This connector no longer asks you: its level changed.');
     accessToken = randomBytes(24).toString('hex');
@@ -518,7 +551,7 @@ export function approve(person: string, grantId: string, accessToken: unknown, e
   g.decidedAt = now;
   // A minute of margin before the provider's own end.
   g.until = now + Math.min(g.minutes * 60_000, life - 60_000);
-  tokens.set(g.id, { token: accessToken, ...(typeof scope === 'string' && scope.length < 4000 ? { scope } : {}) });
+  tokens.set(g.id, { token: accessToken, ...(typeof scope === 'string' && scope.length < 4000 ? { scope } : {}), ...(cred ? { cred } : {}) });
   save();
   wake(g.id);
   listener(g);
@@ -611,11 +644,33 @@ export function waitFor(grantId: string, ms: number): Promise<Grant | undefined>
 }
 
 /** The access of an active grant, for the gateway call (never logged, never returned to anyone else). */
-export function accessOf(grantId: string): { token: string; scope?: string; until: number } | null {
+export function accessOf(grantId: string): { token: string; scope?: string; cred?: Cred; until: number } | null {
   const g = getGrant(grantId);
   const t = tokens.get(grantId);
   if (!g || g.state !== 'active' || !t) return null;
   return { ...t, until: g.until ?? Date.now() };
+}
+
+/** Whether this is the approval's own token: while it runs, or for two minutes after it ended. */
+export function tokenOk(grantId: string, token: string): boolean {
+  const t = tokens.get(grantId)?.token ?? (Date.now() - (endedTokens.get(grantId)?.at ?? 0) <= ENDED_MS ? endedTokens.get(grantId)?.token : undefined);
+  return !!t && t.length === token.length && timingSafeEqual(Buffer.from(t), Buffer.from(token));
+}
+
+/** Sealed connectors' approvals a restart ended, once (their gateway drops what it still holds, vaultmcp.ts). */
+export const takeRestarted = () => {
+  load();
+  return restarted.splice(0);
+};
+
+/** A sealed connector renewed its sign-in during an approval (connseal.ts reseal): the approval goes on with the new
+ *  one. Only with the approval's own token, which only the gateway has. */
+export function renewCred(grantId: string, token: string, cred: Cred): boolean {
+  const g = getGrant(grantId);
+  const t = tokens.get(grantId);
+  if (!g || g.state !== 'active' || !t?.cred || !tokenOk(grantId, token)) return false;
+  t.cred = cred;
+  return true;
 }
 
 /** Logs one tool call of a grant for the phone. */
@@ -649,6 +704,7 @@ export function revokeGrant(grantId: string) {
 export function _reset() {
   saved = { accounts: {}, grants: [] };
   tokens.clear();
+  endedTokens.clear();
   waiters.clear();
 }
 export const _file = FILE;

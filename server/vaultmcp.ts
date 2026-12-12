@@ -6,12 +6,16 @@
 // writing. Without one, Taskdesk asks the person (vault.ts request: a push, the sheet when the app opens) and waits
 // up to 45 s; then the call goes to the gateway with the approval's access token, and is logged for the phone.
 // A kit connector at "Asks you" (vault.ts `kitAccountsOf`) is served the same way; its approval's token is Taskdesk's
-// own, and the gateway runs the call with the key or sign-in the kit keeps.
+// own, and the gateway runs the call with the key or sign-in the kit keeps. Its sign-in sealed to the person's devices
+// (connseal.ts): the approval opened it on one of them, and Taskdesk hands it to the gateway once per approval
+// (POST /u/<person>/grant, loopback, never in a header or a file); a gateway that restarted since asks for it again.
 import { getPerson, isMultiplayer } from './people.ts';
 import { getTask } from './store.ts';
 import type { Task } from './store.ts';
 import { kitText } from './kit.ts';
-import { type Account, type Grant, type Mode, accessOf, accountLabel, accountOfConnector, allAccountsOf, activeGrant, endForTask, logCall, pendingGrant, request, revokeGrant, waitFor } from './vault.ts';
+// Sealed connectors link their requests to a key request on the person's devices (its hooks register on import).
+import './connseal.ts';
+import { type Account, type Cred, type Grant, type Mode, accessOf, accountLabel, accountOfConnector, allAccountsOf, activeGrant, endForTask, logCall, onGrantChange, pendingGrant, request, revokeGrant, takeRestarted, waitFor } from './vault.ts';
 
 type Msg = { jsonrpc?: string; id?: string | number | null; method?: string; params?: Record<string, unknown> };
 type Tool = { name: string; annotations?: { readOnlyHint?: boolean } };
@@ -96,9 +100,62 @@ async function gatewayKey(personId: string, connector: string): Promise<string> 
   return auth;
 }
 
-async function toGateway(personId: string, connector: string, msg: Msg, grant?: { id: string; token: string; mode: Mode; until: number; scope?: string }): Promise<Msg & { result?: unknown; error?: unknown }> {
+/** The approvals whose credential the gateway has (by gateway port and grant): handed over once. */
+const handed = new Set<string>();
+/** The gateway's answer to a call of a sealed connector whose credential it has not got (kit/lib/gateway.mjs). */
+const CRED_MISSING = -32050;
+
+async function handCred(personId: string, port: number, connector: string, grant: { id: string; token: string; until: number; cred: Cred }) {
+  const r = await fetch(`http://127.0.0.1:${port}/u/${encodeURIComponent(personId)}/grant`, { method: 'POST', headers: { 'content-type': 'application/json', authorization: await gatewayKey(personId, connector) }, body: JSON.stringify({ id: grant.id, token: grant.token, name: connector, cred: grant.cred, until: grant.until }), signal: AbortSignal.timeout(15_000) });
+  if (!r.ok) throw new Error(`The gateway did not take the sign-in (${r.status}).`);
+  handed.add(`${port}/${grant.id}`);
+}
+
+/** The gateway drops an approval's credential and the approval's own server now, not at its planned end. */
+function dropAt(person: string, port: number, account: string, grantId: string) {
+  void gatewayKey(person, account.replace(/^kit_/, ''))
+    .then((authorization) => fetch(`http://127.0.0.1:${port}/u/${encodeURIComponent(person)}/grant`, { method: 'POST', headers: { 'content-type': 'application/json', authorization }, body: JSON.stringify({ id: grantId, drop: true }), signal: AbortSignal.timeout(10_000) }))
+    .catch(() => {});
+}
+onGrantChange((g) => {
+  if (g.state === 'active' || g.state === 'pending') return;
+  for (const k of handed) {
+    if (!k.endsWith(`/${g.id}`)) continue;
+    handed.delete(k);
+    dropAt(g.person, Number(k.slice(0, k.indexOf('/'))), g.account, g.id);
+  }
+});
+// After a restart: the approvals that ended with it may still be held by the gateway.
+setTimeout(() => {
+  for (const g of takeRestarted()) {
+    const port = getPerson(g.person)?.gateway.port;
+    if (port) dropAt(g.person, port, g.account, g.id);
+  }
+}, 20_000).unref();
+
+/** Primes the gateway's kept answers of a connector before its sign-in is sealed (connseal.ts): initialize and the tool
+ *  list, while it can still answer them itself. */
+export async function primeTools(personId: string, connector: string): Promise<void> {
+  await toGateway(personId, connector, { jsonrpc: '2.0', id: 'prime-init', method: 'initialize', params: { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'taskdesk', version: '1' } } });
+  const r = await toGateway(personId, connector, { jsonrpc: '2.0', id: 'prime-list', method: 'tools/list' });
+  const tools = (r.result as { tools?: Tool[] } | undefined)?.tools;
+  if (tools) toolLists.set(`${personId}/${connector}`, tools);
+}
+
+async function toGateway(personId: string, connector: string, msg: Msg, grant?: { id: string; token: string; mode: Mode; until: number; scope?: string; cred?: Cred }): Promise<Msg & { result?: unknown; error?: unknown }> {
   const person = getPerson(personId);
   if (!person) throw new Error('No such person.');
+  if (grant?.cred && !handed.has(`${person.gateway.port}/${grant.id}`)) await handCred(personId, person.gateway.port, connector, grant as typeof grant & { cred: Cred });
+  const first = await gatewayCall(personId, person.gateway.port, connector, msg, grant);
+  // The gateway restarted since the hand-over: once more with the credential.
+  if (grant?.cred && (first.error as { code?: number } | undefined)?.code === CRED_MISSING) {
+    await handCred(personId, person.gateway.port, connector, grant as typeof grant & { cred: Cred });
+    return gatewayCall(personId, person.gateway.port, connector, msg, grant);
+  }
+  return first;
+}
+
+async function gatewayCall(personId: string, port: number, connector: string, msg: Msg, grant?: { id: string; token: string; mode: Mode; until: number; scope?: string }): Promise<Msg & { result?: unknown; error?: unknown }> {
   const headers: Record<string, string> = { 'content-type': 'application/json', accept: 'application/json, text/event-stream', authorization: await gatewayKey(personId, connector) };
   if (grant) {
     headers['x-taskdesk-grant'] = grant.id;
@@ -107,7 +164,7 @@ async function toGateway(personId: string, connector: string, msg: Msg, grant?: 
     headers['x-taskdesk-grant-expires'] = String(grant.until);
     if (grant.scope) headers['x-taskdesk-grant-scopes'] = grant.scope;
   }
-  const r = await fetch(`http://127.0.0.1:${person.gateway.port}/u/${encodeURIComponent(personId)}/mcp/${encodeURIComponent(connector)}`, { method: 'POST', headers, body: JSON.stringify(msg), signal: AbortSignal.timeout(15 * 60_000) });
+  const r = await fetch(`http://127.0.0.1:${port}/u/${encodeURIComponent(personId)}/mcp/${encodeURIComponent(connector)}`, { method: 'POST', headers, body: JSON.stringify(msg), signal: AbortSignal.timeout(15 * 60_000) });
   if (r.status === 403) keys.delete(personId);
   const text = await r.text();
   try {
@@ -199,7 +256,7 @@ export async function handleVaultMcp(taskId: string, connector: string, msg: Msg
     }
     const access = accessOf(g.id);
     if (!access) return toolError(msg.id, `The access to ${connector} is over. Call the tool again to ask anew.`);
-    const r = await toGateway(personId, connector, msg, { id: g.id, token: access.token, mode: g.mode, until: access.until, scope: access.scope });
+    const r = await toGateway(personId, connector, msg, { id: g.id, token: access.token, mode: g.mode, until: access.until, scope: access.scope, cred: access.cred });
     const result = r.result as { isError?: boolean; content?: { text?: string }[] } | undefined;
     const err = r.error as { message?: string } | undefined;
     const text = err?.message ?? (result?.isError ? (result.content?.[0]?.text ?? '') : '');

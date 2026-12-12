@@ -841,10 +841,12 @@ export const keySite = (name: string) => `${name} (key)`;
 
 /** Asks for a key of an "Asks you" vault for one task (`taskdesk secret get` in that task): the same approval as a
  *  login (Face ID / Touch ID opens the vault's release copy), bundled with the task's open request for the same key. */
-export function requestSecret(input: { person: string; taskId: string; taskTitle: string; reason: string; item: { vault: string; id: string; name: string } }, now = Date.now()): LoginGrant {
+export function requestSecret(input: { person: string; taskId: string; taskTitle: string; reason: string; item: { vault: string; id: string; name: string }; more?: { vault: string; id: string; name: string }[]; site?: string; minutes?: number }, now = Date.now()): LoginGrant {
   sweep(now);
   const reason = input.reason.trim().slice(0, 300) || `uses ${input.item.name}`;
-  const site = keySite(input.item.name);
+  // A sealed connector (connseal.ts) asks for its credential and its keys at once, under its own label.
+  const site = input.site ?? keySite(input.item.name);
+  const all = [input.item, ...(input.more ?? [])];
   const open = load().grants.find((g) => g.kind === 'secret' && g.person === input.person && g.taskId === input.taskId && (g.state === 'pending' || g.state === 'approving') && g.sites.includes(site));
   if (open) return open;
   const recent = load().grants.filter((g) => g.taskId === input.taskId && now - g.createdAt < 10 * 60_000).length;
@@ -857,9 +859,9 @@ export function requestSecret(input: { person: string; taskId: string; taskTitle
     taskTitle: input.taskTitle.slice(0, 90),
     reason,
     sites: [site],
-    items: [{ vault: input.item.vault, id: input.item.id, title: input.item.name, host: '' }],
-    vaults: [input.item.vault],
-    minutes: minutesOf(input.person),
+    items: all.map((i) => ({ vault: i.vault, id: i.id, title: i.name, host: '' })),
+    vaults: [...new Set(all.map((i) => i.vault))],
+    minutes: input.minutes ?? minutesOf(input.person),
     createdAt: now,
     state: 'pending',
     rev: 1,
@@ -870,6 +872,18 @@ export function requestSecret(input: { person: string; taskId: string; taskTitle
   save();
   tell(g, 'requested');
   return g;
+}
+
+/** A sealed connector's approval took its values (connseal.ts): they leave this approval, which is over (`used`), so
+ *  no `taskdesk secret get` of the task reads them. */
+export function takeSecretValues(grantId: string): Map<string, { name: string; value: string }> | null {
+  const g = getLoginGrant(grantId);
+  const vals = keyValues.get(grantId);
+  if (!g || g.kind !== 'secret' || g.state !== 'active' || !vals) return null;
+  const out = new Map(vals);
+  finish(g, 'ended', 'used');
+  save();
+  return out;
 }
 
 /** The task's approved value of this key (vault/item), while its approval lasts. */

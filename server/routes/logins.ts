@@ -32,6 +32,8 @@ import { noSigninHost, noteWebReturn, openAddress, publicHost, signinRedirect } 
 import { signinReturnOrigin, signinReturnStatus, startLink } from '../signinreturn.ts';
 import { googleTicket } from '../googlesignin.ts';
 import { accountsOf, movedToServer, setAccountLevel, setKitAsk } from '../vault.ts';
+import { NO_DEVICE, dropSeal, sealConnector, sealOf, unsealConnector } from '../connseal.ts';
+import { hasDevice } from '../pwstore.ts';
 import { openTerminal } from '../terminal.ts';
 
 function me(ctx: Ctx): Person | null {
@@ -166,13 +168,24 @@ export function register(router: Router) {
         const level = String(body.level ?? '');
         const row = (await refreshLogins(p, { notify: false })).connectors.find((c) => c.name === name);
         if (!row) return json(res, 404, { error: 'No such connector.' });
+        // "Asks you" seals the sign-in to the person's devices (connseal.ts): not without one.
+        if (level === 'approval' && row.group !== 'protected' && row.level !== 'approval' && !hasDevice(p.id)) return json(res, 400, { error: NO_DEVICE, devices: true });
         if (!(row.levels as string[]).includes(level)) return json(res, 400, { error: row.group === 'protected' ? 'Its sign-in stays on your phone: “Asks you” or “Never for agents”.' : level === 'approval' ? '“Asks you” needs Taskdesk on a shared server and a connector name of lowercase letters, digits and dashes (2 to 40).' : 'A level is free, approval or never.' });
         if (row.group === 'protected') setAccountLevel(p.id, name, level as 'approval' | 'never');
-        else {
+        else if (level === 'free' && sealOf(p.id, name) === 'sealed') {
+          // Its sign-in is sealed to the person's devices: only one of them opens it again (Face ID / Touch ID); the
+          // level changes once they approved (connseal.ts finishUnseal).
+          unsealConnector(p, name);
+          return json(res, 202, { ok: true, pending: true, ...(await page(p, ctx)) });
+        } else {
           await kitText(p, ['level', name, level]);
           // "Asks you": tasks get it through Taskdesk's approval endpoint from their next turn (vaultmcp.ts); another
           // level ends its open requests and accesses now.
           setKitAsk(p.id, name, level === 'approval');
+          // Sealed to no linked device and back to "Fills at once": that seal is gone for good (Sign in again).
+          if (level === 'free') dropSeal(p.id, name);
+          // "Asks you": its sign-in is sealed to the person's devices now (the page's read would do it too).
+          if (level === 'approval') await sealConnector(p, name).catch((e) => console.log(`[connseal] ${p.id}: ${name} not sealed: ${(e as Error).message}`));
         }
         forgetPersonServers(p.id);
         return json(res, 200, { ok: true, ...(await page(p, ctx)) });

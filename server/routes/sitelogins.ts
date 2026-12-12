@@ -44,7 +44,8 @@ const openRequests = (p: string) =>
  *  (protected_access, vault.ts) and SMS codes (sms_code, smscode.ts). */
 const phoneOnly = (p: string) => [
   ...vaultGrantsOf(p)
-    .filter((g) => g.state === 'pending')
+    // A sealed connector's request is approved as its key request (connseal.ts), on any device: listed there.
+    .filter((g) => g.state === 'pending' && !g.linked)
     .map((g) => {
       const a = allAccountsOf(p).find((x) => x.id === g.account);
       // kind connector: a kit connector at "Asks you" (its key or sign-in on the server; the phone only approves).

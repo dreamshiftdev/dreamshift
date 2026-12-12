@@ -650,4 +650,12 @@ export const DE_LOGINS: Record<string, string> = {
   'Sign-in, repositories': 'Anmeldung, Repositories',
   'A one-time code in a terminal here, typed on github.com': 'Ein Einmalcode in einem Terminal hier, den du auf github.com eingibst',
   'GitHub App and repositories': 'GitHub-App und Repositories',
+  'Sealed to devices that are no longer linked: sign in again': 'An Geräte versiegelt, die nicht mehr verknüpft sind: melde dich erneut an',
+  'Back to “Fills at once” once you approve on your phone or computer': 'Zurück auf „Füllt sofort aus“, sobald du es am Handy oder Computer freigibst',
+  'Settings › Passwords › Your devices': 'Einstellungen › Passwörter › Deine Geräte',
+  'Set up a device': 'Gerät einrichten',
+  'Its sign-in is sealed to your devices; back to “Fills at once” asks you there once.': 'Seine Anmeldung ist an deine Geräte versiegelt; zurück auf „Füllt sofort aus“ fragt dich dort einmal.',
+  'Approve on your phone or computer: {name} goes back to “Fills at once” then.': 'Gib es am Handy oder Computer frei: Dann geht {name} zurück auf „Füllt sofort aus“.',
+  'sealed to your devices': 'an deine Geräte versiegelt',
+  '“Asks you” keeps the sign-in sealed to your devices: set up the phone app or this computer first (Settings › Passwords › Your devices).': '„Fragt dich“ hält die Anmeldung an deine Geräte versiegelt: richte zuerst die Handy-App oder diesen Computer ein (Einstellungen › Passwörter › Deine Geräte).',
 };
