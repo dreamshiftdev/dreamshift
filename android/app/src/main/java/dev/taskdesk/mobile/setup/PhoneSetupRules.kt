@@ -28,6 +28,17 @@ object PhoneSetupRules {
         return steps.count { (it as? JsonObject)?.str("status") == "done" }.toFloat() / steps.size
     }
 
+    /**
+     * An engine text (createflow.cjs `busy`, `error`, a VPS's `spec`) as `tr` reads it: its key (English with {marks})
+     * and values from `<field>Key` / `<field>Vars`, else (an older engine) the English as sent, without values.
+     */
+    fun engineKey(m: JsonObject, field: String): Pair<String, Array<Pair<String, Any?>>> {
+        val key = m.str(field + "Key")
+        if (key.isEmpty()) return m.str(field) to emptyArray()
+        val vars = m.obj(field + "Vars").orEmpty().map { (k, v) -> k to ((v as? JsonPrimitive)?.takeIf { it !is JsonNull }?.content ?: "") }
+        return key to vars.toTypedArray()
+    }
+
     /** "Copy for my agent" shows when the setup failed or a firewall fix is there. */
     fun offersCopy(view: JsonObject): Boolean = view.str("phase") == "failed" || view.obj("fix") != null
 

@@ -279,7 +279,7 @@ struct CreateServerView: View {
                 }
                 ForEach(m.vps) { v in
                     choiceRow(selected: m.vpsId == v.id, title: v.hostname.isEmpty ? v.id : v.hostname,
-                              subtitle: [v.plan, v.spec, v.ip].filter { !$0.isEmpty }.joined(separator: " · ")) { engine.act("vps", ["id": v.id]) }
+                              subtitle: [v.plan, v.specShown, v.ip].filter { !$0.isEmpty }.joined(separator: " · ")) { engine.act("vps", ["id": v.id]) }
                 }
                 Button(tr("Load again")) { engine.act("reload") }.font(.footnote.weight(.semibold))
                 if let u = URL(string: m.buyUrl), PhoneSetupRules.allowed(u) {
@@ -364,12 +364,12 @@ struct CreateServerView: View {
 
     @ViewBuilder private func busyLine(_ m: CreateModel) -> some View {
         if !m.busy.isEmpty {
-            HStack(spacing: 10) { ProgressView(); Text(tr(m.busy)).font(.footnote).foregroundStyle(Palette.inkMuted) }
+            HStack(spacing: 10) { ProgressView(); Text(m.busyShown).font(.footnote).foregroundStyle(Palette.inkMuted) }
         }
     }
 
     @ViewBuilder private func errorLine(_ m: CreateModel) -> some View {
-        if !m.error.isEmpty { Text(m.error).font(.footnote).foregroundStyle(Palette.danger).textSelection(.enabled) }
+        if !m.error.isEmpty { Text(m.errorShown).font(.footnote).foregroundStyle(Palette.danger).textSelection(.enabled) }
     }
 
     private func choiceRow(selected: Bool, title: String, subtitle: String, trailing: String = "", action: @escaping () -> Void) -> some View {
