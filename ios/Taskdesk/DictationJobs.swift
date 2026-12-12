@@ -40,6 +40,14 @@ final class DictationJobs: ObservableObject {
 
     func working(_ box: String) -> Bool { jobs.contains { $0.box == box && !$0.taken } }
 
+    /// Combined live preview text of jobs still being transcribed for `box` (shown in grey until the final text replaces it).
+    func preview(_ box: String) -> String {
+        jobs.filter { $0.box == box && !$0.taken }
+            .map { $0.heard.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty }
+            .joined(separator: " ")
+    }
+
     /// Starts writing down a finished recording for a box. `keep`: where the text goes when no screen shows the box.
     func start(box: String, file: URL, heard: String, before: String = "", api: API?, keep: @escaping @MainActor (String) -> Void) {
         errors[box] = nil
@@ -87,8 +95,7 @@ final class DictationJobs: ObservableObject {
     /// Apple's speech to text on this phone, then Taskdesk's clean-up (the raw text when that fails).
     static func deviceText(file: URL, heard: String, before: String = "", api: API?) async throws -> String {
         await LiveText.shared.refreshLanguages(api)
-        let locale = AppleSpeech.locale(chosen: LiveText.shared.locale, heard: heard, languages: LiveText.shared.speechLanguages)
-        let raw = try await AppleSpeech.transcribe(file: file, locale: locale) { _ in }
+        let raw = try await AppleSpeech.transcribeAuto(file: file, chosen: LiveText.shared.locale, heard: heard, languages: LiveText.shared.speechLanguages) { _ in }
         guard !raw.isEmpty else { return "" }
         return ((try? await api?.cleanup(raw, finish: true, before: before)) ?? raw).ifEmpty(raw)
     }

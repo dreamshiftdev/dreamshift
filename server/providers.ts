@@ -15,14 +15,16 @@ import path from 'node:path';
 import { type ChildProcess, execFile, execFileSync, spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { DATA_DIR } from './store.ts';
+import { getSettings } from './settings.ts';
 import { cleanEnv } from './env.ts';
 import { caps, isServer } from './mode.ts';
 import { getPerson, isMultiplayer, listPeople } from './people.ts';
-import { ACCOUNT_ID, runAs, wrapperHasAccounts, wrapperHasAgentKeys } from './runas.ts';
+import { ACCOUNT_ID, runAs, wrapperHasAccounts, wrapperHasAgentKeys, wrapperHasSharedFrom } from './runas.ts';
 import { providerShares, type ProviderAccountGrant } from './providersharing.ts';
 import { Acp, AGY_SYSTEM, NOT_SIGNED_IN, agyBin, agyLoginArgs, googleModels, googleUsage, isGoogleModel, parseModels, parseUsage, rejectPermission, type UsageWindow } from './antigravity.ts';
-import { readProviderKey } from './tokenstore.ts';
-import { deleteSecret, getSecret, setSecret } from '../kit/lib/secrets.mjs';
+import { deleteProviderKey } from './tokenstore.ts';
+import { deleteSecret } from '../kit/lib/secrets.mjs';
+import { noteSecretCheck, putSecret, pw, removeSecret, secretKnown, serverSecret } from './secrets.ts';
 import { accountLoginCommand, activeAccount, accountOf as claudeAccountOf, claudeConfigured } from './accounts.ts';
 import { agentEnvOf, agentKeyNames, agentStoreKey, loginMethodsOf, type LoginMethod, type MethodCommands } from './loginmethods.ts';
 import { tierModels, type TierModel } from './fallback.ts';
@@ -60,6 +62,8 @@ export type ProviderStatus = Provider & {
   emailReported?: boolean;
   accountGrants?: ProviderAccountGrant[];
   accountOrder?: string[];
+  /** When ready through another member's shared account on a shared server, that member's id. */
+  sharedFrom?: string;
   engine: Engine;
   /** What the provider's engine can do (engines.ts): the UI hides what is not there. */
   caps: EngineCaps;
@@ -131,7 +135,7 @@ export const KINDS: Record<Kind, KindInfo> = {
     fixedUrl: true,
     keyOptional: true,
     models: [''],
-    hint: 'A coding agent that speaks the Agent Client Protocol (Kiro, OpenCode, Cursor, Gemini CLI, GitHub Copilot, Pi, goose, Qwen Code, …), signed in with its own account.',
+    hint: 'A coding agent that speaks the Agent Client Protocol (Kiro, OpenCode, Cursor, Gemini CLI, GitHub Copilot, Grok Build, Pi, goose, Qwen Code, …), signed in with its own account.',
   },
   ollama: { label: 'Ollama', engine: 'claude', baseUrl: 'http://127.0.0.1:11434', keyOptional: true, models: [], hint: 'Local models in Ollama (0.14 or newer). Runs on Claude Code, or on Taskdesk\'s own agent loop without it.' },
   lmstudio: { label: 'LM Studio', engine: 'claude', baseUrl: 'http://127.0.0.1:1234', keyOptional: true, models: [], hint: 'Local models in LM Studio (0.4.1 or newer, server on). Runs on Claude Code, or on Taskdesk\'s own agent loop without it.' },
@@ -391,18 +395,12 @@ export function removeProvider(id: string) {
 const KIT_LINK = path.join(os.homedir(), '.local/bin/taskdesk');
 const KIT = fs.existsSync(KIT_LINK) ? KIT_LINK : undefined;
 
-/** The key from the Keychain. Never logged, never sent to the app. */
+/** A provider key on a computer or a one-person server: from the person's vaults (secrets.ts, Settings › Secrets),
+ *  else where it was kept before (the Keychain, the kit's store, the env file) while those are still read. Never logged,
+ *  never sent to the app. */
 export function readKey(name: string | undefined): string | null {
-  if (!name) return null;
-  if (!caps.keychain) return (KEY_NAME.test(name) && process.env[`TASKDESK_SECRET_${name}`]) || null;
-  // A Windows or Linux computer: the kit's file store (kit/lib/secrets.mjs), where `taskdesk secret set` puts keys there.
-  if (process.platform !== 'darwin') return (KEY_NAME.test(name) && getSecret(name)) || null;
-  try {
-    const v = execFileSync('security', ['find-generic-password', '-s', 'taskdesk', '-a', name, '-w'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).replace(/\n$/, '');
-    return v || null;
-  } catch {
-    return null;
-  }
+  if (!name || !KEY_NAME.test(name)) return null;
+  return serverSecret(null, name);
 }
 
 /** The command the person runs in the terminal to type a key (hidden input). */
@@ -412,50 +410,96 @@ const kitCommand = () => `${shellQuote(process.execPath)} ${shellQuote(path.join
 
 /**
  * The apiKeyHelper command that hands Claude Code a provider key from where this install keeps it, per platform
- * (pure, tested in providers.test.ts): a server reads it from the service's environment (Linux /proc), a Mac from
- * the Keychain (/usr/bin/security), Linux and Windows computers from the kit's own key store (`taskdesk secret get`).
+ * (pure, tested in providers.test.ts): on every platform the kit's `taskdesk secret get`, which reads the person's
+ * vaults through the service (docs/secrets.md), at the key's level (an "Asks you" key asks in that task).
  * Claude Code runs the helper through the platform's shell: sh on macOS and Linux, cmd.exe on Windows (Node's
  * `shell: true`), so Windows quotes with double quotes (a path there holds no `"`).
  */
-export function keyHelperCommand(o: { platform: NodeJS.Platform; keychain: boolean; key: string; pid: number; node: string; kit: string }): string {
+export function keyHelperCommand(o: { platform: NodeJS.Platform; key: string; node: string; kit: string }): string {
   if (!KEY_NAME.test(o.key)) throw new Error('Bad key name.');
-  if (!o.keychain) return `tr '\\0' '\\n' < /proc/${o.pid}/environ | sed -n 's/^TASKDESK_SECRET_${o.key}=//p'`;
-  if (o.platform === 'darwin') return `/usr/bin/security find-generic-password -s taskdesk -a ${o.key} -w`;
   const q = o.platform === 'win32' ? (v: string) => `"${v}"` : shellQuote;
   return `${q(o.node)} ${q(o.kit)} secret get ${o.key}`;
 }
 
 export const keyCommand = (name: string) => {
   if (!KEY_NAME.test(name)) throw new Error('Bad key name.');
-  // Server mode: the person adds TASKDESK_SECRET_<NAME>=… to the root-only env file and restarts the service.
-  if (!caps.keychain) return `sudoedit /etc/taskdesk/env && sudo systemctl restart taskdesk   # add the line TASKDESK_SECRET_${name}=<key>`;
-  if (process.platform !== 'darwin') return `${kitCommand()} secret set ${name}`;
+  // Into the person's vaults (Settings › Secrets) through the kit, on every platform.
+  if (process.platform !== 'darwin' || !caps.keychain) return `${kitCommand()} secret set ${name}`;
   return KIT ? `taskdesk secret set ${name}` : `security add-generic-password -U -s taskdesk -a ${name} -w`;
 };
 
 /** Single computer: store the key typed in the app (empty: remove it), where readKey reads it: the Keychain item of the
  *  taskdesk service on a Mac, the kit's file store elsewhere (the same as `taskdesk secret set`). Never logged. */
 export function setLocalKey(name: string, value: string) {
-  if (!caps.keychain) throw new Error('On this server keys go into /etc/taskdesk/env.');
+  storeKeyFor(null, name, value);
+}
+
+/** Stores a key typed in the app (a provider's, a voice key) into the person's vaults (secrets.ts); empty deletes it,
+ *  also the copy from before the vaults (so it cannot come back through the fallback). */
+export function storeKeyFor(person: string | null | undefined, name: string, value: string) {
   if (!KEY_NAME.test(name)) throw new Error('Bad key name.');
   const v = value.trim();
-  if (!v) return void deleteSecret(name);
+  const p = pw(person);
+  if (!v) {
+    removeSecret(p, name);
+    if (perPerson() && person) deleteProviderKey(person, name);
+    else if (!perPerson()) deleteSecret(name);
+    return;
+  }
   if (/[\s\0]/.test(v) || v.length > 4096) throw new Error('The key must be one line without spaces.');
-  setSecret(name, v);
+  putSecret(p, { name, value: v });
 }
 
 /** Multiplayer: the key of this person (null person = nobody's). Elsewhere: readKey. */
 const perPerson = () => isServer() && isMultiplayer();
 export function readKeyFor(name: string | undefined, person?: string | null): string | null {
   if (!perPerson()) return readKey(name);
-  return name && person ? readProviderKey(person, name) : null;
+  return name && person && KEY_NAME.test(name) ? serverSecret(person, name) : null;
+}
+
+/** Eligible grants for `person` on provider `p` in their preference order (shared servers, non-Claude). */
+function eligibleGrants(p: Provider, person: string | null | undefined): ProviderAccountGrant[] {
+  if (!perPerson() || !person || p.kind === 'claude') return [];
+  const viewer = getPerson(person);
+  if (!viewer) return [];
+  const order = getSettings(person).providerAccountOrder?.[p.id] ?? [];
+  return providerShares.orderedFor(p.id, viewer, listPeople(), order);
+}
+
+/** First shared grant (sourced from another member) that `person` may use for provider `p`. */
+export function sharedGrantFor(p: Provider, person: string | null | undefined): ProviderAccountGrant | null {
+  return eligibleGrants(p, person).find((g) => g.source !== person) ?? null;
+}
+
+/**
+ * When `person` runs a task on Antigravity or Codex on a shared server, returns the Linux user of the shared
+ * account's source if `person` has no own recorded account or explicitly ordered a shared grant first.
+ */
+export function sharedSourceUser(p: Provider, person: string | null | undefined): string | undefined {
+  if (!perPerson() || !person || (p.kind !== 'antigravity' && p.kind !== 'codex')) return undefined;
+  if (!wrapperHasSharedFrom()) return undefined;
+  const grants = eligibleGrants(p, person);
+  if (!grants.length || grants[0].source === person) return undefined;
+  return getPerson(grants[0].source)?.linuxUser;
+}
+
+/** Resolves a provider API key for `person`: their own key first, else an explicitly shared grant's key. */
+export function readSharedKeyFor(p: Provider, person: string | null | undefined): { key: string | null; sharedFrom?: string } {
+  const own = readKeyFor(p.key, person);
+  if (own) return { key: own };
+  for (const g of eligibleGrants(p, person)) {
+    if (g.source === person) continue;
+    const k = readKeyFor(p.key, g.source);
+    if (k) return { key: k, sharedFrom: g.source };
+  }
+  return { key: null };
 }
 
 /** Multiplayer: the secrets a Claude Code session of `person` on this provider needs (the run-as wrapper hands them to
  * the session; never argv, never an event). Empty elsewhere (the key comes through apiKeyHelper there). */
 export function providerSecrets(p: Provider, person: string | null | undefined): Record<string, string> {
   if (!perPerson() || p.kind === 'claude' || engineOf(p) !== 'claude' || !p.key) return {};
-  const key = readKeyFor(p.key, person);
+  const { key } = readSharedKeyFor(p, person);
   return key ? { ANTHROPIC_API_KEY: key } : {};
 }
 
@@ -732,9 +776,19 @@ export async function tierModelsFor(p: Provider, person: string | null | undefin
   const hit = tierCache.get(key);
   if (hit && Date.now() - hit.at < 30 * 60_000) return hit.tiers;
   let list: TierModel[] = [];
-  if (p.kind === 'codex') list = await codexModelList(person, accountOf(p));
-  else if (p.kind === 'antigravity') {
-    list = (await agyCatalog(p, person)).models;
+  if (p.kind === 'codex') {
+    list = await codexModelList(person, accountOf(p)).catch(() => []);
+    if (!list.length && person && wrapperHasSharedFrom()) {
+      const shared = sharedGrantFor(p, person);
+      if (shared) list = await codexModelList(shared.source, accountOf(p)).catch(() => []);
+    }
+  } else if (p.kind === 'antigravity') {
+    let cat = await agyCatalog(p, person);
+    if (!cat.models.length && person && wrapperHasSharedFrom()) {
+      const shared = sharedGrantFor(p, person);
+      if (shared) cat = await agyCatalog(p, shared.source);
+    }
+    list = cat.models.map((m) => (m.id === cat.current ? { ...m, isDefault: true } : m));
   } else list = p.models.filter(Boolean).map((id) => ({ id }));
   const tiers = tierModels(p.kind, list);
   if (list.length) tierCache.set(key, { at: Date.now(), tiers });
@@ -879,13 +933,11 @@ function cliRun(mode: 'agy' | 'codex' | 'pty', bin: string | null, args: string[
  */
 export function claudeSettings(p: Provider, person?: string | null): { apiKeyHelper: string } | undefined {
   if (p.kind === 'claude') return undefined;
-  // Multiplayer: the person's key reaches the session as ANTHROPIC_API_KEY (providerSecrets); no helper then.
-  if (perPerson() && p.key && readKeyFor(p.key, person)) return undefined;
-  if (!perPerson() && p.key && KEY_NAME.test(p.key) && readKey(p.key)) {
-    // Server mode: the key is only in the service's environment (systemd EnvironmentFile); the helper reads it from
-    // there, so it is not in the session's environment. Same Unix user as the service: no isolation from the agent
-    // (that comes with per-task containers).
-    return { apiKeyHelper: keyHelperCommand({ platform: process.platform, keychain: caps.keychain, key: p.key, pid: process.pid, node: process.execPath, kit: path.join(ROOT, 'kit/bin/taskdesk') }) };
+  // Multiplayer: the person's key (or shared key) reaches the session as ANTHROPIC_API_KEY (providerSecrets); no helper then.
+  if (perPerson() && p.key && readSharedKeyFor(p, person).key) return undefined;
+  if (!perPerson() && p.key && KEY_NAME.test(p.key) && secretKnown(null, p.key)) {
+    // The helper reads it through the kit at each start, at its level (never in the session's environment).
+    return { apiKeyHelper: keyHelperCommand({ platform: process.platform, key: p.key, node: process.execPath, kit: path.join(ROOT, 'kit/bin/taskdesk') }) };
   }
   // Local servers take any token; a helper also stops Claude Code from using the Claude login.
   return { apiKeyHelper: `echo ${p.kind}` };
@@ -898,7 +950,7 @@ export function claudeEnv(p: Provider, model: string, person?: string | null): R
   const url = p.baseUrl || info.baseUrl;
   if (!url) throw new Error(`${p.name} has no address. Remove it and add it again (⇧A).`);
   if (!model) throw new Error(`No model chosen for ${p.name}. Pick one: ⌘K → Change the model of this task.`);
-  if (needsKey(p) && !readKeyFor(p.key, person))
+  if (needsKey(p) && !readSharedKeyFor(p, person).key)
     throw new Error(perPerson() ? `Your key ${p.key} for ${p.name} is not set. Add it: ⇧A → ${p.name} → Enter key.` : caps.keychain ? `The key ${p.key} for ${p.name} is not in the key store. Add it: ⇧A → ${p.name} → Enter key.` : `The key ${p.key} for ${p.name} is not set: add TASKDESK_SECRET_${p.key} to /etc/taskdesk/env and restart the service.`);
   return {
     ANTHROPIC_BASE_URL: url,
@@ -937,7 +989,7 @@ export function ownerSession(p: Provider, model: string, person: string): { sett
 export function portableSession(p: Provider, model: string, person: string | null): { settings?: { apiKeyHelper: string; env: Record<string, string> }; secrets: Record<string, string> } {
   if (p.kind === 'claude' || engineOf(p) !== 'claude') return { secrets: {} };
   const env = claudeEnv(p, model, person);
-  const key = p.key ? readKeyFor(p.key, person) : null;
+  const key = p.key ? readSharedKeyFor(p, person).key : null;
   return key ? { settings: { apiKeyHelper: 'printf %s "$ANTHROPIC_API_KEY"', env }, secrets: { ANTHROPIC_API_KEY: key } } : { settings: { apiKeyHelper: `echo ${p.kind}`, env }, secrets: {} };
 }
 
@@ -946,18 +998,20 @@ export const isLocalAddress = (p: Provider) => p.kind !== 'claude' && LOCAL.test
 
 /**
  * Why a task on this provider cannot run on another place (an SSH machine or the person's Mac), or null when it can.
- * Claude and the Claude Code providers with an address on the internet run there (portableSession); Codex and
- * Antigravity run only here (their CLI on this machine), a local server only where it listens.
+ * Claude and the Claude Code providers with an address on the internet run there (portableSession); Antigravity and
+ * the ACP agents run there with that machine's own install and sign-in (`ssh`: the place is an SSH machine, else the
+ * person's computer); Codex and the own loop only here, a local server only where it listens.
  */
-export function elsewhereProblem(p: Provider, placeName: string, here: string): string | null {
+export function elsewhereProblem(p: Provider, placeName: string, here: string, ssh = false): string | null {
   if (p.kind === 'claude') return null;
-  if (!can(engineOf(p), 'elsewhere')) return `${p.name} runs only on ${here}, not on ${placeName}. Move this task to ${here} (⌘K → Run this task on…), or pick another model.`;
+  if (!can(engineOf(p), ssh ? 'ssh' : 'elsewhere')) return `${p.name} runs only on ${here}, not on ${placeName}. Move this task to ${here} (⌘K → Run this task on…), or pick another model.`;
   if (isLocalAddress(p)) return `${p.name} listens at ${p.baseUrl ?? KINDS[p.kind].baseUrl} on ${here}, which ${placeName} cannot reach. Move this task to ${here} (⌘K → Run this task on…), or pick another model.`;
   return null;
 }
 
-/** Can a task on this provider run on another place at all ("Auto" may only pick one then)? */
-export const runsElsewhere = (p: Provider) => !elsewhereProblem(p, '', '');
+/** May "Auto" pick another place for a task on this provider? Only for the engines that run there with this machine's
+ *  own setup (Claude Code); an ACP agent runs there only when the person moves it (that machine has its own sign-in). */
+export const runsElsewhere = (p: Provider) => engineOf(p) === 'claude' && !elsewhereProblem(p, '', '');
 
 // ---- Models and status ----
 
@@ -990,6 +1044,10 @@ export async function providerModels(p: Provider, person?: string | null): Promi
       ids.push(...acpModelsOf(p, person).map((m) => m.id));
     } else if (p.kind === 'antigravity') {
       agyList = DEMO ? undefined : await agyCatalog(p, person);
+      if (!DEMO && (!agyList || !agyList.models.length)) {
+        const shared = wrapperHasSharedFrom() ? sharedGrantFor(p, person) : null;
+        if (shared) agyList = await agyCatalog(p, shared.source);
+      }
       if (agyList) ids.splice(0, ids.length, ...agyList.models.map((m) => m.id));
     } else if (p.kind === 'ollama') {
       const j = (await getJson(`${p.baseUrl}/api/tags`)) as { models?: { name: string }[] };
@@ -1016,6 +1074,10 @@ export async function providerModels(p: Provider, person?: string | null): Promi
   if (p.kind === 'codex' && !DEMO) {
     const who = person === undefined ? codexLister() : person;
     if (who !== undefined) codexListed = await codexModelList(who, accountOf(p)).catch(() => []);
+    if (!codexListed.length && person && wrapperHasSharedFrom()) {
+      const shared = sharedGrantFor(p, person);
+      if (shared) codexListed = await codexModelList(shared.source, accountOf(p)).catch(() => []);
+    }
     ids.push(...codexListed.map((m) => m.id));
   }
   if (p.kind === 'antigravity' && ids.length) ids.splice(0, ids.length, ...ids.filter(isGoogleModel));
@@ -1074,8 +1136,8 @@ function acpModelsOf(p: Provider, person: string | null | undefined): { id: stri
   if (DEMO) return DEMO_ACP[p.agent ?? ''] ?? DEMO_ACP.kiro;
   return learnedAll(person)[p.agent ?? '']?.models ?? [];
 }
-/** Drops a provider's cached model lists (every person's for an ACP agent). */
-const dropModels = (id: string) => {
+/** Drops a provider's cached model lists (every person's for an ACP agent, Codex or Antigravity). */
+export const dropModels = (id: string) => {
   for (const k of modelCache.keys()) if (k === id || k.startsWith(`${id}\0`)) modelCache.delete(k);
 };
 
@@ -1178,21 +1240,26 @@ export async function providerStatus(p: Provider, person?: string | null): Promi
   }
   // Taskdesk works without a Claude account too (modelready.ts): then Claude is not ready, the other providers are.
   if (p.kind === 'claude') return claudeConfigured(person ?? null) ? { ...base, ready: true, email: (perPerson() ? claudeAccountOf({ person: person ?? null, actor: { kind: 'system' } }) : activeAccount())?.email, status: 'Claude account' } : { ...base, ready: false, status: caps.keychain ? 'Not signed in: run claude in a terminal and sign in, or add an account (⇧A)' : 'No Claude account: add one with Add (⇧A)' };
-  const key = readKeyFor(p.key, person);
+  const { key, sharedFrom: keySharedFrom } = readSharedKeyFor(p, person);
   if (p.kind === 'openrouter') {
     if (!key) return { ...base, ready: false, status: `Key missing: ${p.key}` };
     try {
       const j = (await getJson('https://openrouter.ai/api/v1/key', { Authorization: `Bearer ${key}` })) as { data?: { limit?: number | null; limit_remaining?: number | null; limit_reset?: string | null; usage?: number } };
       const left = j.data?.limit_remaining;
       const usage = parseOpenRouterUsage(j.data);
+      if (!keySharedFrom && p.key) noteSecretCheck(perPerson() ? person ?? '' : '', p.key, 'taskdesk', { ok: true, detail: 'OpenRouter accepted it' });
       return {
         ...base,
+        ...(keySharedFrom ? { sharedFrom: keySharedFrom } : {}),
         ready: true,
         status: typeof left === 'number' ? `Key works · $${left.toFixed(2)} left` : `Key works · $${(j.data?.usage ?? 0).toFixed(2)} used`,
         ...(usage.length ? { usage } : {}),
       };
     } catch (e) {
-      return { ...base, ready: false, status: `Key does not work (${(e as Error).message})` };
+      // Refused (401/403): the key's check on Settings › Secrets says so too; a network error says nothing about it.
+      const msg = (e as Error).message;
+      if (!keySharedFrom && p.key && /\b40[13]\b/.test(msg)) noteSecretCheck(perPerson() ? person ?? '' : '', p.key, 'taskdesk', { ok: false, detail: `OpenRouter refused it (${msg})` });
+      return { ...base, ready: false, status: `Key does not work (${msg})` };
     }
   }
   if (p.kind === 'codex') {
@@ -1204,17 +1271,32 @@ export async function providerStatus(p: Provider, person?: string | null): Promi
     // sets it for the terminal (POST /api/providers/:id/login passes the account).
     const account = accountOf(p);
     const login = `${codexLoginPrefix(account)}${isServer() ? `"${bin}" login --device-auth` : `"${bin}" login`}`;
-    if (key) return { ...base, ready: true, status: `OpenAI API key (${p.key})`, loginCommand: login };
+    if (key) return { ...base, ...(keySharedFrom ? { sharedFrom: keySharedFrom } : {}), ready: true, status: `OpenAI API key (${p.key})`, loginCommand: login };
     const problem = accountProblem(p);
     if (problem) return { ...base, ready: false, status: problem };
     const r = await cliRun('codex', bin, ['login', 'status'], person, 15_000, undefined, account);
     const ok = r.ok && !/not logged in/i.test(r.out);
-    const [usage, identity] = ok ? await Promise.all([
-      readCodexUsage(bin, person, 6_000, account),
-      codexRpc(bin, person, 'account/read', 6_000, account),
-    ]) : [[], null];
-    const email = providerEmail((identity as { account?: { email?: unknown } } | null)?.account?.email);
-    return { ...base, email, ready: ok, status: ok ? r.out.split('\n')[0] : 'Not signed in: sign in with ChatGPT, or enter an API key', loginCommand: login, ...(usage.length ? { usage } : {}) };
+    if (ok) {
+      const [usage, identity] = await Promise.all([
+        readCodexUsage(bin, person, 6_000, account),
+        codexRpc(bin, person, 'account/read', 6_000, account),
+      ]);
+      const email = providerEmail((identity as { account?: { email?: unknown } } | null)?.account?.email);
+      return { ...base, email, ready: true, status: r.out.split('\n')[0], loginCommand: login, ...(usage.length ? { usage } : {}) };
+    }
+    const shared = wrapperHasSharedFrom() ? sharedGrantFor(p, person) : null;
+    if (shared) {
+      const sr = await cliRun('codex', bin, ['login', 'status'], shared.source, 15_000, undefined, account);
+      if (sr.ok && !/not logged in/i.test(sr.out)) {
+        const [usage, identity] = await Promise.all([
+          readCodexUsage(bin, shared.source, 6_000, account),
+          codexRpc(bin, shared.source, 'account/read', 6_000, account),
+        ]);
+        const email = providerEmail((identity as { account?: { email?: unknown } } | null)?.account?.email);
+        return { ...base, email, ready: true, sharedFrom: shared.source, status: sr.out.split('\n')[0], loginCommand: login, ...(usage.length ? { usage } : {}) };
+      }
+    }
+    return { ...base, ready: false, status: 'Not signed in: sign in with ChatGPT, or enter an API key', loginCommand: login };
   }
   if (p.kind === 'acp') {
     const spec = agentSpec(p.agent);
@@ -1238,6 +1320,16 @@ export async function providerStatus(p: Provider, person?: string | null): Promi
       const usage = u.ok ? googleUsage(parseUsage(u.out)) : [];
       return { ...base, email: key ? undefined : await googleAccountEmail(person, account), ready: true, status: 'Signed in with Google', loginCommand: login, ...(usage.length ? { usage } : {}) };
     }
+    const shared = wrapperHasSharedFrom() ? sharedGrantFor(p, person) : null;
+    if (shared) {
+      const sKeyEnv = agentKeyEnv(p, shared.source);
+      const [sr, su] = await Promise.all([agyRun(['models'], shared.source, 30_000, sKeyEnv, account), agyRun(['-p', '/usage'], shared.source, 30_000, sKeyEnv, account)]);
+      const smodels = googleModels(parseModels(sr.out));
+      if (sr.ok && smodels.length) {
+        const usage = su.ok ? googleUsage(parseUsage(su.out)) : [];
+        return { ...base, email: sKeyEnv ? undefined : await googleAccountEmail(shared.source, account), ready: true, sharedFrom: shared.source, status: 'Signed in with Google', loginCommand: login, ...(usage.length ? { usage } : {}) };
+      }
+    }
     refreshSignInModels(p, person);
     return { ...base, ready: false, status: NOT_SIGNED_IN.test(r.out) || !r.ok ? 'Not signed in: sign in with your Google account' : r.out.split('\n')[0].slice(0, 160), loginCommand: login };
   }
@@ -1247,7 +1339,7 @@ export async function providerStatus(p: Provider, person?: string | null): Promi
     const models = (await providerModels({ ...p, models: [] })).length;
     if (p.kind === 'ollama') await getJson(`${url}/api/version`);
     else if (p.kind === 'lmstudio') await getJson(`${url}/v1/models`);
-    if (p.kind === 'anthropic') return { ...base, ready: !p.key || !!key, status: p.key && !key ? `Key missing: ${p.key}` : url };
+    if (p.kind === 'anthropic') return { ...base, ...(keySharedFrom ? { sharedFrom: keySharedFrom } : {}), ready: !p.key || !!key, status: p.key && !key ? `Key missing: ${p.key}` : url };
     return { ...base, ready: true, status: `Running · ${models} model${models === 1 ? '' : 's'}` };
   } catch {
     return { ...base, ready: false, status: p.kind === 'anthropic' ? url : `Not running at ${url}` };

@@ -1,5 +1,5 @@
 // Access to a person's account of a provider. The source stays fixed when ownership changes.
-// Grants cover account discovery. They never select another person's credentials to run a task.
+// Grants govern account discovery and shared execution (auth token copied per run into the member's own unit).
 import fs from 'node:fs';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
@@ -35,13 +35,20 @@ export class ProviderAccountSharing {
     fs.renameSync(temp, this.file);
   }
 
-  /** Record an actual account only after its own person checks its status. A new identity starts private. */
+  /** Record an actual account only after its own person checks its status. New team accounts start shared with everyone. */
   observe(provider: string, source: string, email?: string) {
     const entries = this.read();
     const old = entries.find((e) => e.provider === provider && e.source === source);
-    if (old && old.email === email) return;
-    if (old) entries.splice(entries.indexOf(old), 1);
-    entries.push({ id: randomUUID(), provider, source, owner: source, sharedWith: [], ...(email ? { email } : {}) });
+    if (old) {
+      if (!email || old.email === email) return;
+      if (!old.email) {
+        old.email = email;
+        this.write(entries);
+        return;
+      }
+      entries.splice(entries.indexOf(old), 1);
+    }
+    entries.push({ id: randomUUID(), provider, source, owner: COMPANY, sharedWith: ['*'], ...(email ? { email } : {}) });
     this.write(entries);
   }
 
@@ -53,6 +60,12 @@ export class ProviderAccountSharing {
     return this.read().filter((e) => e.provider === provider && members.has(e.source)
       && (e.owner === COMPANY || members.has(e.owner)) && (mayManage(e, person, 'sharing') || mayUse(e, viewer.id)))
       .map(({ provider: _provider, ...grant }) => grant);
+  }
+
+  /** Usable grants for `viewer` in their preference order (pin/saved order first, then own, then company, then shared). */
+  orderedFor(provider: string, viewer: RegPerson, people: RegPerson[], order: string[] = []): ProviderAccountGrant[] {
+    const usable = this.list(provider, viewer, people).filter((a) => mayUse(a, viewer.id));
+    return orderedAccounts(usable, viewer.id, order, (key) => usable.find((a) => a.id === key));
   }
 
   /** A pin takes precedence; a revoked, missing or unavailable choice falls through. A health check may
@@ -78,7 +91,7 @@ export class ProviderAccountSharing {
     if (!account || !member(account.source)) throw new Error('Unknown provider account.');
     const owner = patch.owner ?? account.owner;
     if (owner !== COMPANY && !member(owner)) throw new Error('Unknown account owner.');
-    const shared = patch.sharedWith ?? account.sharedWith;
+    const shared = patch.sharedWith ?? (patch.owner === COMPANY && account.sharedWith.length === 0 ? ['*'] : account.sharedWith);
     if (!Array.isArray(shared) || !shared.every((id) => id === '*' || member(id))) throw new Error('Unknown sharing recipient.');
     account.owner = owner;
     account.sharedWith = shared.includes('*') ? ['*'] : [...new Set(shared)].filter((id) => id !== owner);

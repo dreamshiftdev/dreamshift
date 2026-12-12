@@ -222,8 +222,7 @@ final class Dictation: ObservableObject {
             lt = nil // the live analyzer is finished and released before the next one starts
             do {
                 await LiveText.shared.refreshLanguages(api)
-                let locale = AppleSpeech.locale(chosen: LiveText.shared.locale, heard: heard, languages: LiveText.shared.speechLanguages)
-                raw = try await AppleSpeech.transcribe(file: file, locale: locale) { [weak self] on in self?.downloadingModel = on }
+                raw = try await AppleSpeech.transcribeAuto(file: file, chosen: LiveText.shared.locale, heard: heard, languages: LiveText.shared.speechLanguages) { [weak self] on in self?.downloadingModel = on }
             } catch {
                 lastError = error
                 log.error("Apple transcription failed: \(error.localizedDescription, privacy: .public)")
@@ -511,20 +510,23 @@ final class DualLive: LiveTranscriber, @unchecked Sendable {
     /// Call with the lock held.
     private func choose() -> String {
         let d = texts["de"] ?? "", e = texts["en"] ?? ""
-        // Too little text to tell: keep what shows.
-        guard max(d.split(separator: " ").count, e.split(separator: " ").count) >= 3 else { return shown }
+        let dw = d.split(separator: " ").count, ew = e.split(separator: " ").count
+        // Too little text to tell: keep what shows. Also wait briefly before letting Apple's server English recognizer
+        // steal the lead while on-device German is still warming up on the first words.
+        guard max(dw, ew) >= 2 else { return shown }
+        if d.isEmpty, shown == "de", ew < 5 { return "de" }
         let ds = Self.score(d, .german), es = Self.score(e, .english)
         let bias = shown == "de" ? 0.15 : -0.15 // German first, and no flicker between the two
         return es > ds + bias ? "en" : "de"
     }
 
-    /// How much the text reads like the language (0...1).
+    /// How much the text reads like the language (0...1), unconstrained so gibberish from a wrong-language recognizer
+    /// is not forced to sum to 1.0 across only German and English.
     static func score(_ text: String, _ lang: NLLanguage) -> Double {
         guard !text.isEmpty else { return 0 }
         let r = NLLanguageRecognizer()
-        r.languageConstraints = [.german, .english]
         r.processString(text)
-        return r.languageHypotheses(withMaximum: 2)[lang] ?? 0
+        return r.languageHypotheses(withMaximum: 5)[lang] ?? 0
     }
 
     func append(_ buffer: AVAudioPCMBuffer) {
@@ -627,7 +629,7 @@ final class AnalyzerLive: LiveTranscriber, @unchecked Sendable {
 
     static func make(locale: Locale, onText: @escaping @Sendable (String) -> Void) async -> AnalyzerLive? {
         guard SpeechTranscriber.isAvailable, let loc = await SpeechTranscriber.supportedLocale(equivalentTo: locale) else { return nil }
-        let transcriber = SpeechTranscriber(locale: loc, transcriptionOptions: [], reportingOptions: [.volatileResults], attributeOptions: [])
+        let transcriber = SpeechTranscriber(locale: loc, transcriptionOptions: [], reportingOptions: [.volatileResults, .fastResults], attributeOptions: [])
         do {
             // One-time download of the language model (the capture keeps the audio meanwhile).
             if let request = try await AssetInventory.assetInstallationRequest(supporting: [transcriber]) {

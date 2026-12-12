@@ -29,32 +29,51 @@ struct NewTaskView: View {
             Form {
                 if store.offline { Section { OfflineNote() }.listRowBackground(Color.clear).listRowInsets(EdgeInsets()) }
                 Section(tr("Task")) {
-                    TextField(tr("What should the agent do?"), text: $prompt, axis: .vertical)
-                        .lineLimit(4 ... 12).focused($focused)
-                        .pastesFiles(into: files, api: store.api, focused: focused)
-                    // As in the reply box: tap the mic to speak the task, ■ puts the text into the box to edit, and ↑
-                    // (or Start while "Transcribing…") starts the task with the text once it is written down.
+                    // As in the reply box: tap the mic to speak the task, live grey text shows while recording and
+                    // transcribing, ✓ puts the cleaned text into the box to edit, and Start sends it once ready.
                     VoiceObserving(voice: voice, dictation: dictation) {
-                    VStack(alignment: .leading, spacing: 6) {
-                        HStack(alignment: .center, spacing: 8) {
-                            if voice.phase == .idle {
-                                AttachButton(files: files, api: store.api).composerSlot()
-                                DictationStatus(dictation: dictation, quietWhileRecording: true)
-                                Spacer()
-                            } else {
-                                VoiceRecordingBar(voice: voice, dictation: dictation, done: stopToBox)
+                        let livePreview = [dictationJobs.preview(DictationJobs.newTask), voice.phase != .idle ? dictation.live : ""]
+                            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+                            .filter { !$0.isEmpty }
+                            .joined(separator: " ")
+                        VStack(alignment: .leading, spacing: 4) {
+                            ZStack(alignment: .topLeading) {
+                                if prompt.isEmpty, !livePreview.isEmpty {
+                                    Text(livePreview)
+                                        .font(.body).foregroundStyle(Palette.inkFaint)
+                                        .frame(maxWidth: .infinity, alignment: .leading)
+                                        .allowsHitTesting(false)
+                                }
+                                TextField(livePreview.isEmpty ? tr("What should the agent do?") : "", text: $prompt, axis: .vertical)
+                                    .lineLimit(4 ... 12).focused($focused)
+                                    .pastesFiles(into: files, api: store.api, focused: focused)
                             }
-                            if dictation.busy && voice.phase == .idle {
-                                ProgressView().frame(width: 34, height: 34)
-                            } else if store.me?.micShown != false && voice.phase == .idle {
-                                VoiceMicButton(voice: voice, dictation: dictation, prepare: { focused = false; dictation.prefix = prompt },
-                                               stop: stopToBox)
-                                .composerSlot()
+                            if !prompt.isEmpty, !livePreview.isEmpty {
+                                Text(livePreview)
+                                    .font(.body).foregroundStyle(Palette.inkFaint)
+                                    .frame(maxWidth: .infinity, alignment: .leading)
                             }
                         }
-                        .animation(.easeOut(duration: 0.18), value: voice.phase)
-                        DictationJobStatus(box: DictationJobs.newTask)
-                    }
+                        VStack(alignment: .leading, spacing: 6) {
+                            HStack(alignment: .center, spacing: 8) {
+                                if voice.phase == .idle {
+                                    AttachButton(files: files, api: store.api).composerSlot()
+                                    DictationStatus(dictation: dictation, quietWhileRecording: true)
+                                    Spacer()
+                                } else {
+                                    VoiceRecordingBar(voice: voice, dictation: dictation, done: stopToBox)
+                                }
+                                if dictation.busy && voice.phase == .idle {
+                                    ProgressView().frame(width: 34, height: 34)
+                                } else if store.me?.micShown != false && voice.phase == .idle {
+                                    VoiceMicButton(voice: voice, dictation: dictation, prepare: { focused = false; dictation.prefix = prompt },
+                                                   stop: stopToBox)
+                                    .composerSlot()
+                                }
+                            }
+                            .animation(.easeOut(duration: 0.18), value: voice.phase)
+                            DictationJobStatus(box: DictationJobs.newTask)
+                        }
                     }
                     if !files.isEmpty { AttachmentChips(files: files) }
                 }
@@ -215,7 +234,10 @@ struct NewTaskView: View {
     /// The task as the list shows it until Taskdesk has it.
     private func pendingTask(id: String, text: String, voice: Bool, cwd: String, place: String, incognito: Bool) -> TaskItem {
         let now = Date().timeIntervalSince1970 * 1000
-        let first = text.split(separator: "\n", maxSplits: 1).first.map(String.init) ?? ""
+        let cleaned = text.replacing(#/\[image[ \u{00A0}]#\d+\]/#, with: " ")
+        let first = cleaned.split(separator: "\n", omittingEmptySubsequences: true)
+            .map { $0.replacing(#/[ \t]+/#, with: " ").trimmingCharacters(in: .whitespaces) }
+            .first(where: { !$0.isEmpty }) ?? ""
         // The server's title for a voice task until its transcript is in (routes/tasks.ts VOICE_TITLE).
         let title = first.count > 80 ? String(first.prefix(77)) + "…" : (first.isEmpty ? (voice ? "Voice message" : "New task") : first)
         return TaskItem(id: id, title: title, prompt: text, cwd: cwd == "auto" || incognito ? "~" : cwd, status: "working", busy: true, pending: nil, updatedAt: now, createdAt: now, place: place.isEmpty || incognito ? nil : place, owner: store.me?.person, incognito: incognito ? true : nil)

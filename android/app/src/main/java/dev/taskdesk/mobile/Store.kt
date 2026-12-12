@@ -22,6 +22,7 @@ import dev.taskdesk.mobile.api.ProviderUsage
 import dev.taskdesk.mobile.api.TaskItem
 import dev.taskdesk.mobile.api.TodosPage
 import dev.taskdesk.mobile.push.Push
+import java.util.TimeZone
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -96,6 +97,8 @@ class Store(app: Application) : AndroidViewModel(app) {
     /** A connector's sign-in page sent the browser back (taskdesk://logins): the Connectors page shows how it went. */
     val loginReturn = MutableStateFlow<LoginReturn?>(null)
     val providers = MutableStateFlow<List<ProviderUsage>>(emptyList())
+    /** The model picker's favourites (GET /api/settings/favorites, the same list on every device). */
+    val favorites = MutableStateFlow<List<ModelRows.Pick>>(emptyList())
     /** What New task opens with: a share sent to New task ("Share to…"), or a new task that did not start. */
     val shared = MutableStateFlow<Shared?>(null)
     /** What another app shared to Taskdesk (the share sheet), while "Share to…" (ui/SharePickerScreen.kt) asks where it goes. */
@@ -206,7 +209,7 @@ class Store(app: Application) : AndroidViewModel(app) {
             } catch (e: Exception) {
                 failedKey = j.key
                 MeshNode.forget(link)
-                joinError.value = tr("{error} Join codes work once and for 30 minutes: make a new one in Settings › Taskdesk network › Add a phone.",
+                joinError.value = tr("{error} Join codes work once and for 30 minutes: make a new one in Settings › Places › Taskdesk network › Add a phone.",
                     "error" to (e.message ?: tr("Could not join")).trimEnd().let { if (it.endsWith('.')) it else "$it." })
             } finally {
                 joining.value = false
@@ -289,6 +292,7 @@ class Store(app: Application) : AndroidViewModel(app) {
         // The demo answers /api/vault itself (its card payment asks for an approval).
         vault.start()
         if (poller?.isActive == true) return
+        reportedTimeZone = null
         // What the app knew before it went away is old: sends wait for the connection (Api.sendRaw) instead of being
         // refused as view only, until a list load that waited and failed says the server is really away.
         offline.value = false
@@ -316,12 +320,30 @@ class Store(app: Application) : AndroidViewModel(app) {
 
     fun refresh() { viewModelScope.launch { refreshNow() } }
 
+    private var reportedTimeZone: Pair<Pairing, String>? = null
+    private var timeZoneReport: Job? = null
+
+    /** The foreground list poll reports once per connection and zone, and tries again if a send fails. */
+    private fun reportTimeZone(p: Pairing, api: Api) {
+        if (poller?.isActive != true || pairing.value != p || p.isDemo || timeZoneReport?.isActive == true) return
+        val id = TimeZone.getDefault().id
+        val report = p to id
+        if (reportedTimeZone == report) return
+        reportedTimeZone = report
+        timeZoneReport = viewModelScope.launch {
+            val failure = runCatching { api.setTimeZone(id) }.exceptionOrNull()
+            // Older servers do not have the route. Retry only other errors.
+            if (failure != null && (failure as? ApiException)?.code != 404 && reportedTimeZone == report) reportedTimeZone = null
+        }
+    }
+
     private suspend fun refreshNow() {
         val p = pairing.value ?: return
         val gen = chatLoadGen
         val api = Api(p)
         try {
             val (got, etag) = api.tasks(listEtag)
+            reportTimeZone(p, api)
             listEtag = etag
             if (got != null) {
                 // Archived tasks stay only when this run loaded them in pages (an old saved list may have stale ones).
@@ -460,9 +482,20 @@ class Store(app: Application) : AndroidViewModel(app) {
         val p = pairing.value ?: return
         viewModelScope.launch {
             runCatching { models.value = Api(p).models() }
-            // Their names for the picker's headings.
+            // Their names and logos for the picker's tabs.
             if (providers.value.isEmpty()) runCatching { providers.value = Api(p).providers() }
         }
+        // An older server has no favourites route: the picker works without them.
+        viewModelScope.launch { runCatching { favorites.value = Api(p).favorites() } }
+    }
+
+    /** ♥ on a model row: add or remove it, the whole list saved; back as it was when the save fails. */
+    fun toggleFavorite(f: ModelRows.Pick) {
+        val p = pairing.value ?: return
+        val was = favorites.value
+        val next = if (f in was) was - f else was + f
+        favorites.value = next
+        viewModelScope.launch { runCatching { Api(p).setFavorites(next) }.onFailure { favorites.value = was } }
     }
 
     /** Shared server: the people and the broken logins (read with /api/me and when Settings opens). */
@@ -723,8 +756,11 @@ class Store(app: Application) : AndroidViewModel(app) {
      *  worked. The Bots are read again after it, so the sheet shows the change. */
     fun botAction(id: String, name: String, body: Map<String, Any?>, done: (Boolean) -> Unit = {}) {
         viewModelScope.launch {
-            val ok = call { it.action(id, name, body) }
+            var answer: String? = null
+            val ok = call { answer = it.action(id, name, body) }
             if (ok) readBots()
+            // A higher budget an agent asked for is only a card (server routes/tasks.ts `budgetAsked`): say so.
+            if (ok) BotRules.budgetAsked(answer)?.let { toast.value = Toast(it) }
             done(ok)
         }
     }
@@ -744,6 +780,13 @@ class Store(app: Application) : AndroidViewModel(app) {
         if (leave && openTask.value == id) open(null)
     }
 
+    /** A card's form sent, or all answers of a card with several questions (`more`, MultiAsk.text): one answer to that card. */
+    fun answer(card: ChatEvent, text: String) {
+        val id = openTask.value ?: return
+        if (text.isBlank()) return
+        viewModelScope.launch { if (call { it.reply(id, text, askId = card.id) }) decided(id, tr("Sent")) }
+    }
+
     /** One option (or several of a `multi` card): their replies as one answer to the card. */
     fun pick(card: ChatEvent, indices: List<Int>) {
         val id = openTask.value ?: return
@@ -752,7 +795,7 @@ class Store(app: Application) : AndroidViewModel(app) {
         if (replies.isEmpty()) return
         if (card.proposal?.kind == "bug") { pickBug(id, card, replies.first()); return }
         viewModelScope.launch {
-            if (call { it.reply(id, Cards.combine(replies), askId = card.id) }) decided(id, tr("Sent"))
+            if (call { it.reply(id, Cards.combine(replies), askId = card.id) }) decided(id, Cards.proposalResult(card.proposal, replies.first()))
         }
     }
 
@@ -1119,13 +1162,21 @@ class Store(app: Application) : AndroidViewModel(app) {
         act(t.id, "pin", mapOf("on" to on)) { ok -> if (ok) toast.value = Toast(if (on) tr("Pinned") else tr("Unpinned")) else refresh() }
     }
 
+    /** The news time each task was last marked read for (markSeen). */
+    private val seenSent = java.util.concurrent.ConcurrentHashMap<String, Double>()
+
     /** Mark a task read (looked at) or unread for me (POST /api/tasks/<id>/seen {unread}); the title turns bold or plain at once. */
     fun markSeen(t: TaskItem, unread: Boolean) {
         val who = viewer.person ?: ""
         if (Unread.isUnread(t, who) == unread) return
+        // The open chat is marked read with every list load: once per news time, so a server that does not keep the mark
+        // (an older one, the demo before) cannot start a loop of list load, mark read, list load.
+        val news = (t.viewAt ?: t.updatedAt)
+        if (!unread && seenSent[t.id] == news) return
+        if (unread) seenSent.remove(t.id) else seenSent[t.id] = news
         val seen = (t.seen ?: emptyMap()) + (who to if (unread) -1.0 else System.currentTimeMillis().toDouble())
         tasks.value = tasks.value.map { if (it.id == t.id) it.copy(seen = seen) else it }
-        act(t.id, "seen", mapOf("unread" to unread)) { ok -> if (!ok) refresh() }
+        act(t.id, "seen", mapOf("unread" to unread)) { ok -> if (!ok) { seenSent.remove(t.id); refresh() } }
     }
 
     /** One call of the chat (compact, place, send-now, cancel-queued, unremind, …); `done` says whether it went through. */

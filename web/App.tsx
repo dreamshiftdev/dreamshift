@@ -48,17 +48,18 @@ import { ROW_WORD_TEXT, rowKind, rowMark, rowMarkLabel, rowWord } from "./rowsta
 import { BotFace } from "./BotFace.tsx";
 import { ago, duration, folderName } from "./md.tsx";
 import { splitIssueKey } from "./issuekey.ts";
-import { Panel } from "./Panel.tsx";
+import { cronText, Panel, schedTitle } from "./Panel.tsx";
 import { Connectors } from "./Connectors.tsx";
 import { PlacesDialog } from "./Places.tsx";
 import { MacBrowserDialog, ServerBrowser } from "./Browser.tsx";
 import { LINK_EVENT, PREVIEW_LINK, linkChoice, linksInServerBrowser, localhostIsMac, openLinkAs, previewable, serverBrowserUrl, forgetLinkChoice } from "./links.ts";
 import { LinkChoicePopup } from "./LinkChoice.tsx";
-import { ArtifactPane, ELEMENT_PICK, PREVIEW_FULL, isArtifact, viewArtifact } from "./Artifact.tsx";
+import { ArtifactPane, DEV_RESTART, ELEMENT_PICK, PREVIEW_FULL, isArtifact, viewArtifact } from "./Artifact.tsx";
 import { isFilePreview } from "./framehost.ts";
+import { routeLink, shareLink } from "./netlinks.ts";
 import { Dividers, resetWidths } from "./Dividers.tsx";
 import { SLASH_RUN, type SlashRunDetail } from "./SlashMenu.tsx";
-import type { BotStats, ChatSummary, Link, MacPage, Place, RemindFrom, Sidebar, SystemStatus, WhatsAppSummary } from "./api.ts";
+import type { BotStats, ChatSummary, Link, MacPage, Place, RemindFrom, SecretsNeeds, Sidebar, SystemStatus, WhatsAppSummary } from "./api.ts";
 import { nowLine, setViewOnly } from "./api.ts";
 import { remindAtOf } from "./when.ts";
 import { archiveKey, botAway, needsYou, quietAway, viewOf, type View } from "./view.ts";
@@ -87,9 +88,10 @@ import { ProviderWizard } from "./ProviderWizard.tsx";
 import { UsagePage } from "./Usage.tsx";
 import { LoadPage } from "./Load.tsx";
 import { Logins, SIGNIN_CHANNEL, SIGNIN_POPUP, popupFor } from "./Logins.tsx";
-import { CHROME_BRIDGE_EVENT, MAC_EVENT, MacDialog, PendingComputerNotice, SITE_LOGINS_EVENT, closingText, openMacLog, SiteLoginRequests, USE_MAC, refreshMac, useMac } from "./Mac.tsx";
+import { CHROME_BRIDGE_EVENT, MAC_EVENT, MacDialog, PendingComputerNotice, SITE_LOGINS_EVENT, closingText, openMacLog, SiteLoginRequests, MAC_TASKS, USE_MAC, refreshMac, useMac } from "./Mac.tsx";
 import { PairPhone } from "./PairPhone.tsx";
 import { NetworkPage } from "./Network.tsx";
+import { PeoplePage } from "./People.tsx";
 import { BugReport, type ReportOpen } from "./BugReport.tsx";
 import { clientInfo, statusText, takeScreenshot } from "./bugreport.ts";
 import type { BugReportRow, ServerUpdate, UpdateChannel, VersionInfo } from "./api.ts";
@@ -104,19 +106,22 @@ import { WhatsAppPage, waStateText } from "./WhatsApp.tsx";
 import { MessengerPage } from "./Messenger.tsx";
 import { SetupRail, useSetupChecklist } from "./SetupChecklist.tsx";
 import { PasswordsPage } from "./Passwords.tsx";
+import { SecretsPage } from "./Secrets.tsx";
+import { OPEN_SECRET } from "./secretlink.tsx";
 import { GithubSettings } from "./GithubSettings.tsx";
 import { ImportComputer } from "./ImportComputer.tsx";
 import { vaultAction } from "./PasswordVaults.tsx";
 import { SETUP_ITEMS_EVENT, progress, setupBoxShown, showSetup } from "./setupItems.ts";
-import { connectPrompt, type CatalogEntry } from "./connectorCatalog.ts";
+import { connectPrompt, protectedGoogleSetupPrompt, type CatalogEntry } from "./connectorCatalog.ts";
 import { NEW_TODO, TODOS_EVENT, YourTodos } from "./Todos.tsx";
-import { GROUPINGS, ORDER_FIELDS, WHO } from "./issues.ts";
+import { DONE_WINDOWS, GROUPINGS, ORDER_FIELDS, WHO } from "./issues.ts";
 import { FolderPick, SideSort } from "./SideSort.tsx";
 import { SessionMenu } from "./SessionMenu.tsx";
+import { ImportSessions } from "./ImportSessions.tsx";
 import { boldRow, isUnread } from "./unread.ts";
 import { DEFAULT_SIDEBAR, NO_FOLDER, addFolder, moveToFolder, sectionize } from "./sidesort.ts";
 import { IssuesPage, TODOS_DISPLAY, TODOS_GROUP, TODOS_ORDER, TODOS_WHO } from "./Issues.tsx";
-import { Badge as InboxBadge, INBOX_EVENT, InboxList, InboxNoSession, InboxThreadPane, useInbox } from "./InboxPage.tsx";
+import { Badge as InboxBadge, INBOX_EVENT, InboxList, InboxNoSession, InboxThreadPane, inboxOpensChannels, useInbox } from "./InboxPage.tsx";
 import { SendingToast, UndoSendRow } from "./SendTiming.tsx";
 import { needsCount as inboxNeeds } from "./inbox-rules.ts";
 import { INBOX_ACT, inboxCommands, inboxSel, keptInboxSource } from "./inboxcommands.ts";
@@ -130,18 +135,21 @@ import { WORK_EVENT, type WorkEvent, type WorkTab } from "./WorkList.tsx";
 import { BotSettings, BotsBoard, BotsSide, BotTiles, companiesOf, unitsOf, TEMPLATES, type BotTemplate } from "./Bots.tsx";
 import { archivedBots, botsBehind } from "./botlist.ts";
 import { HireBot, type BuildExtra } from "./HireBot.tsx";
-import { Badge, Button, CloseX, Dot, Empty, IconButton, Segmented } from "./ui.tsx";
+import { Badge, Button, CloseX, Dot, Empty, IconButton, Segmented, SkeletonRows, Kbd } from "./ui.tsx";
+import { Input } from "./components/ui/input.tsx";
 import { builderPrompt } from "./botdir.ts";
 import { emptyNav, visit as navVisit, step as navStep, canBack as navCanBack, canForward as navCanForward, type NavStack } from "./navstack.ts";
 import { parseRoute, routeHash, sameRoute, type Route } from "./route.ts";
 import { catalogEntries, hitWhere, searchSettings, settingsRows } from "./settingssearch.ts";
-import { BrowserNotify, WebPushRow, LinkWhere, NameField, Settings, SetGroup, SetRow, SetSwitch, SetTitle, type SettingsId, type SettingsSection } from "./Settings.tsx";
+import { BrowserNotify, WebPushRow, LinkWhere, NameField, ProfilePictureField, Settings, SetGroup, SetRow, SetSwitch, SetTitle, type SettingsId, type SettingsSection } from "./Settings.tsx";
+import { WebhooksPane } from "./Webhooks.tsx";
+import { watchDictationEdits } from "./dictlearn.ts";
 import { MemoryPage } from "./Memory.tsx";
 import { history as undoHistory, isMuted, quote, record, recordCant, undoLast } from "./undo.ts";
 import { SideHide } from "./SideHide.tsx";
 import { readHidden, setHidden, SIDE_HIDDEN_KEY, SIDE_ROW_NAME, SIDE_ROWS, type SideRow } from "./sidehide.ts";
 import { canResume, KeptUnsent, patches, TaskActions, useOptimisticEvents, useOptimisticTasks } from "./optimistic.ts";
-import { stepFromLeft, upNext } from "./inbox.ts";
+import { doneInInbox, stepFromLeft, upNext } from "./inbox.ts";
 
 /**
  * The desktop app's Update Now (electron/main.cjs `update:now`). Mac: brings the Mac's Taskdesk copy to the newest
@@ -194,7 +202,7 @@ import { DOCK_KEY } from "./Dock.tsx";
 import { appVersionLabel, behindLabel, serverVersionLabel, updateLabel } from "./serverinfo.ts";
 import { desktopReporter, deviceId, deviceRows, type SeenDevice } from "./devices.ts";
 import { clientOs, computerName } from "./device.ts";
-import { isTyping } from "./typing.ts";
+import { isTyping, inOverlay } from "./typing.ts";
 import { badgeClass } from "./ui/classes.ts";
 
 /** The service says my settings changed (a `settings` message over the WebSocket): read them again. */
@@ -440,7 +448,19 @@ export function App() {
     };
     pump();
   }, []);
-  const [streams, setStreams] = useState<Record<string, string>>({});
+  // The agents' streamed text, per task. Kept in a ref: each delta of any working task re-rendered the whole app (the
+  // sidebar and the open chat), many times a second while agents wrote, and the desktop app stuttered. Only the open
+  // task's chat shows it, so only its deltas draw, at most once a frame (`showStream`).
+  const streams = useRef<Record<string, string>>({});
+  const [, setStreamFrame] = useState(0);
+  const streamFrame = useRef(0);
+  const showStream = useCallback((taskId: string) => {
+    if (taskId !== selectedRef.current || streamFrame.current) return;
+    streamFrame.current = requestAnimationFrame(() => {
+      streamFrame.current = 0;
+      setStreamFrame((n) => n + 1);
+    });
+  }, []);
   const [info, setInfo] = useState<Record<string, GitInfo>>({});
   const [creating, setCreating] = useState(false);
   // A new task whose create failed in the background: the composer opens again with the draft and this error.
@@ -684,6 +704,8 @@ export function App() {
   const inboxOn = featOn("inbox");
   // Undo of a held send opens its conversation again (SendTiming.tsx).
   const openInboxThread = useCallback((id: string) => go({ page: "inbox", thread: id }), [go]);
+  // The Inbox manager's gear (Bots): Inbox › Channels and style, where it is turned on and off.
+  const openInboxChannels = useCallback(() => (inboxOpensChannels(), go({ page: "inbox" })), [go]);
   const assistantOn = featOn("assistant");
   const passwordsOn = server && featOn("passwords");
   // Developer (features.ts): folders, branches, the terminal, changes, places and model details. Off for everyday use.
@@ -764,8 +786,10 @@ export function App() {
   // ⇧M in multiplayer shows the person's connectors; "Per folder" opens the folder rules.
   const folderRules = settings === "folders";
   const setFolderRules = useMemo(() => opener("folders"), []); // eslint-disable-line react-hooks/exhaustive-deps
-  // ⇧L Logins (multiplayer): my connector logins and keys; brokenLogins for the sidebar warning.
+  // ⇧L Logins (multiplayer): my connector logins and keys; brokenLogins (the server's broken list) reloads the shared count (accessNeeds), which the sidebar shows.
   const loginsOpen = settings === "logins";
+  // ⌘K "Connector level…": Connectors opens with the first row's level form.
+  const [loginsLevel, setLoginsLevel] = useState(false);
   const setLoginsOpen = useMemo(() => opener("logins"), []); // eslint-disable-line react-hooks/exhaustive-deps
   // ⇧D (server mode): my Mac: pair it, what ran there.
   const macOpen = settings === "mac";
@@ -810,6 +834,19 @@ export function App() {
       .then((r) => setBrokenLogins(r.broken))
       .catch(() => {});
   }, [mp]);
+  // The one "needs you" count of Passwords, Secrets and Connectors (server/routes/secrets.ts needsOf: each thing once),
+  // read again when keys or logins change.
+  const [accessNeeds, setAccessNeeds] = useState<SecretsNeeds>({ secrets: 0, connectors: 0, total: 0 });
+  const loadNeeds = useCallback(() => void api.secretsNeeds().then(setAccessNeeds).catch(() => {}), []);
+  const loadNeedsRef = useRef(loadNeeds);
+  loadNeedsRef.current = loadNeeds;
+  useEffect(() => loadNeeds(), [brokenLogins, loadNeeds]);
+  // A key's name elsewhere (Connectors, AI models) opens it on Settings › Secrets (secretlink.tsx).
+  useEffect(() => {
+    const on = () => setSettings("secrets");
+    window.addEventListener(OPEN_SECRET, on);
+    return () => window.removeEventListener(OPEN_SECRET, on);
+  }, []);
   // The person's settings, read at start and again whenever the service says they changed (`settings` over the WebSocket).
   const loadSettings = useCallback((first: boolean) => {
     api
@@ -1062,6 +1099,7 @@ export function App() {
     };
     // What happened, for the Mac app: it logs this and copies the text when no box took it.
     const report = (state: string) => ((window as unknown as { __dictation?: string }).__dictation = state);
+    let stopLearn: (() => void) | null = null;
     const done = (l: Live) => {
       if (live === l) live = null;
       for (const [k, v] of byId) if (v === l) byId.delete(k);
@@ -1092,6 +1130,10 @@ export function App() {
       } else if (phase === "final" || phase === "cancel") {
         put(l, phase === "final" ? l.sep + text : "");
         mark(l.el, null);
+        if (phase === "final" && !l.off && l.el && text.trim()) {
+          stopLearn?.();
+          stopLearn = watchDictationEdits(l.el, l.start + l.sep.length, text, (words) => void api.speechLearn(words).catch(() => {}));
+        }
         done(l);
         report(phase === "final" ? (l.off ? "edited" : "inserted") : "cancel");
       }
@@ -1121,7 +1163,10 @@ export function App() {
       setTimeout(wait, 0);
     };
     window.addEventListener("taskdesk:dictation-live", onLive);
-    return () => window.removeEventListener("taskdesk:dictation-live", onLive);
+    return () => {
+      stopLearn?.();
+      window.removeEventListener("taskdesk:dictation-live", onLive);
+    };
   }, [selected, openComposer]);
   const composingRef = useRef(false);
   composingRef.current = composing;
@@ -2166,6 +2211,9 @@ export function App() {
             else next[i] = msg.event;
             return { ...all, [msg.taskId]: next };
           });
+        } else if (msg.type === "secrets") {
+          // My secrets changed (server/routes/secrets.ts): the shared needs-you count.
+          loadNeedsRef.current();
         } else if (msg.type === "logins") {
           // My logins changed (server/logins.ts): the sidebar warning, and a notice when something newly broke.
           setBrokenLogins(Number(msg.broken) || 0);
@@ -2215,12 +2263,13 @@ export function App() {
         } else if (msg.type === "system") {
           setSys(msg.system);
         } else if (msg.type === "delta") {
-          setStreams((s) => ({
-            ...s,
-            [msg.taskId]: (s[msg.taskId] ?? "") + msg.text,
-          }));
+          streams.current = { ...streams.current, [msg.taskId]: (streams.current[msg.taskId] ?? "") + msg.text };
+          showStream(msg.taskId);
         } else if (msg.type === "delta-clear") {
-          setStreams((s) => (s[msg.taskId] ? { ...s, [msg.taskId]: "" } : s));
+          if (streams.current[msg.taskId]) {
+            streams.current = { ...streams.current, [msg.taskId]: "" };
+            showStream(msg.taskId);
+          }
         } else if (msg.type === "ui") {
           // The agent drives the window like the person (server tool "ui"), but only the agent of the open task:
           // another task's agent never takes the person to its task (that felt like a jump to a random task).
@@ -2954,6 +3003,8 @@ export function App() {
   // Only a task that is put away (`away`: Archive, a merge, a reminder) moves on to that task at once, with autoNext on.
   const listRef = useRef(list);
   listRef.current = list;
+  const inboxRef = useRef(inbox);
+  inboxRef.current = inbox;
   const decided = useCallback((from: Task, what: string, undoable: boolean, away = false, keepBox = false) => {
     // The task is decided: the reply box lets go, so the keys are shortcuts again (→ Next task, Z Undo) without esc.
     // Not after a typed reply (`keepBox`): the cursor stays in the box for the next message, like a chat app.
@@ -2964,7 +3015,9 @@ export function App() {
     setLeftId(from.id);
     leftAt.current = listRef.current.findIndex((t) => t.id === from.id);
     const now = Date.now();
-    const next = upNext(filterTasks(tasksRef.current, whoRef.current).filter((t) => viewOf(t, now) === "input"), from.id);
+    // A conversation's session whose conversation is done in the Inbox is skipped unless a card of it waits (#1597).
+    const done = doneInInbox(inboxRef.current?.threads, now);
+    const next = upNext(filterTasks(tasksRef.current, whoRef.current).filter((t) => viewOf(t, now) === "input" && (t.asking || !done.has(t.id))), from.id);
     if (next && away && autoNextRef.current) {
       // Straight on to the next task; Undo (Z) brings the decided one back.
       setTab("input");
@@ -3156,7 +3209,7 @@ export function App() {
         const merge = card.proposal.kind === "merge" && text === "merge";
         recordCant(merge ? tr("Merged {title}", { title: quote(task.title) }) : tr("Answered “{question}”", { question: card.question.slice(0, 40) }), merge ? tr("The state went to the other task; unarchive this one with Archive's Undo there.") : tr("Taskdesk already acted on it."));
         await mutate(task.id, merge ? patches.archive() : {}, () => api.reply(task.id, text, mode, askId))
-          .then(() => ((t: string) => decided(task, t.replace(/\.$/, ""), false, merge))(merge ? tr("Merged. This task is archived.") : text === "split" ? tr("Split off into a new task.") : text === "move" ? tr("It goes on on your computer.") : text === "move-always" ? tr("It goes on on your computer. From now on your computer runs without asking (⇧D).") : text === "mac-run" ? tr("Runs on your computer.") : text === "mac-always" ? tr("Runs on your computer. From now on without asking (⇧D to switch off).") : text === "mac-no" ? tr("Not run. The agent goes on without it.") : text === "stay" ? tr("It stays here.") : tr("Got it. Taskdesk won’t ask again.")))
+          .then(() => ((t: string) => decided(task, t.replace(/\.$/, ""), false, merge))(merge ? tr("Merged. This task is archived.") : text === "split" ? tr("Split off into a new task.") : text === "move" ? tr("It goes on on your computer.") : text === "move-always" ? tr("It goes on on your computer. From now on your computer runs without asking (⇧D).") : text === "mac-run" ? tr("Runs on your computer.") : text === "mac-always" ? tr("Runs on your computer. From now on without asking (⇧D to switch off).") : text === "mac-no" ? tr("Not run. The agent goes on without it.") : text === "stay" ? tr("It stays here.") : text === "takeover-yes" ? tr("Taken over. The Bot is yours now.") : text === "takeover-no" ? tr("Said no. It stays with its owner.") : tr("Got it. Taskdesk won’t ask again.")))
           .catch((e) => flash((e as Error).message));
         return;
       }
@@ -3177,6 +3230,15 @@ export function App() {
     },
     [task, events, flash, mutate, sendNow, decided, openReport, openGithubTask],
   );
+  // A preview's "Ask the agent to start it" sends its message at once (no stop in the reply box).
+  useEffect(() => {
+    const on = (e: Event) => {
+      const d = (e as CustomEvent).detail as { taskId: string; text: string };
+      if (d?.taskId === task?.id && d.text) void reply(d.text, "continue");
+    };
+    window.addEventListener("taskdesk:send", on);
+    return () => window.removeEventListener("taskdesk:send", on);
+  }, [task?.id, reply]);
   // Send while dictated text is still being written down (voicetext.ts): the message shows at once ("Transcribing…").
   // With Taskdesk transcribing, the service gets the recording's id and waits for the text itself (leaving the task or
   // closing the app loses nothing); with Apple Speech on this Mac the app waits for the text and sends it then.
@@ -3414,6 +3476,16 @@ export function App() {
           if (store.get("issues:view") === "board" && g.id !== "none") store.set("issues:boardBy", g.id);
           else (store.set("issues:listBy", g.id), store.set("issues:view", "list"));
           window.dispatchEvent(new CustomEvent(TODOS_GROUP, { detail: g.id }));
+          showTodos();
+        },
+      })),
+      ...DONE_WINDOWS.map((w) => ({
+        id: `todos-done-${w.id}`,
+        label: tr("To-dos: show done ones: {name}", { name: tr(w.hint) }),
+        group: "Tasks",
+        // The person's own setting (`doneWindow`); the To-dos page reads it again when the service says it changed.
+        run: () => {
+          api.saveSettings({ doneWindow: w.id }).catch((e: Error) => flash(e.message));
           showTodos();
         },
       })),
@@ -3764,8 +3836,17 @@ export function App() {
         label: tr("Pick an element in the preview"),
         group: "This task",
         keys: "P",
-        when: !!task && showPreview && (inElectron || !!(preview && isFilePreview(preview.url))),
+        when: !!task && showPreview && (inElectron || !!(preview && (isFilePreview(preview.url) || routeLink(preview.url, { mesh: false, hosts: [location.hostname] }).kind === "share"))),
         run: () => window.dispatchEvent(new Event(ELEMENT_PICK)),
+      },
+      {
+        id: "dev-restart",
+        label: tr("Restart the preview's dev server"),
+        group: "This task",
+        keys: "⌥⇧R",
+        hint: tr("The project dev server this preview page belongs to"),
+        when: !!task && showPreview && !task.incognito,
+        run: () => window.dispatchEvent(new Event(DEV_RESTART)),
       },
       {
         id: "terminal",
@@ -3891,6 +3972,7 @@ export function App() {
               id: "passwords",
               label: tr("Passwords: your vaults, import, logins for agents…"),
               group: "Taskdesk",
+              keys: "G P",
               run: () => setSettings("passwords"),
             },
             {
@@ -3916,6 +3998,20 @@ export function App() {
             },
           ]
         : []),
+      {
+        id: "secrets",
+        label: tr("Secrets: keys and tokens for agents, connectors and models…"),
+        group: "Taskdesk",
+        keys: "G K",
+        run: () => setSettings("secrets"),
+      },
+      {
+        id: "secret-new",
+        label: tr("New secret"),
+        group: "Taskdesk",
+        hint: tr("An API key or token your agents use (Settings › Secrets, N there)"),
+        run: () => (setSettings("secrets"), window.setTimeout(() => window.dispatchEvent(new KeyboardEvent("keydown", { key: "n" })), 150)),
+      },
       {
         id: "memory",
         label: tr("Memory: what agents remember about you…"),
@@ -3959,9 +4055,31 @@ export function App() {
         label: tr("Connectors…"),
         group: "Taskdesk",
         keys: "⇧ M",
-        hint: brokenLogins ? tr("{n} need you", { n: brokenLogins }) : mp ? undefined : tr("Per folder"),
+        hint: accessNeeds.connectors ? tr("{n} need you", { n: accessNeeds.connectors }) : mp ? undefined : tr("Per folder"),
         run: () => setConnectors(true),
       },
+      {
+        id: "connector-github",
+        label: tr("GitHub: sign-in and repositories…"),
+        group: "Taskdesk",
+        hint: tr("The GitHub row of Connectors: its GitHub App and the repositories agents may use"),
+        run: () => setSettings("connector-github"),
+      },
+      ...(mp
+        ? [
+            {
+              id: "connector-level",
+              label: tr("Connector level…"),
+              group: "Taskdesk",
+              keys: "⇧ M, L",
+              hint: tr("Fills at once, Asks you or Never for agents"),
+              run: () => {
+                setLoginsLevel(true);
+                setSettings("logins");
+              },
+            },
+          ]
+        : []),
       ...(server
         ? [
             {
@@ -4161,6 +4279,40 @@ export function App() {
                 .catch((e) => flash((e as Error).message)),
           }))
         : []),
+      ...(server && macPage?.side === "server" && (macPage.macs?.length || macPage.paired)
+        ? [
+            ...([
+              ["more", 1, "Tasks on my computer at once: more", "Its CPU and memory are checked too"],
+              ["fewer", -1, "Tasks on my computer at once: fewer", "At least 1"],
+            ] as const).map(([id, by, label, hint]) => ({
+              id: `mac-tasks-${id}`,
+              label: tr(label),
+              group: "Taskdesk",
+              keys: by > 0 ? "⇧ D, +" : "⇧ D, −",
+              hint: tr(hint),
+              run: () =>
+                api
+                  .settings()
+                  .then((v) => {
+                    const n = v.macTasks === null ? MAC_TASKS.default : Math.min(MAC_TASKS.max, Math.max(MAC_TASKS.min, (v.macTasks ?? MAC_TASKS.default) + by));
+                    return api.saveSettings({ macTasks: n }).then(() => flash(tr("Tasks on my computer at once: {n}.", { n })));
+                  })
+                  .catch((e) => flash((e as Error).message)),
+            })),
+            {
+              id: "mac-no-task-limit",
+              label: tr("Tasks on my computer at once: no limit"),
+              group: "Taskdesk",
+              keys: "⇧ D, 0",
+              hint: tr("No task-count limit; its CPU and memory are still checked"),
+              run: () =>
+                api
+                  .saveSettings({ macTasks: null })
+                  .then(() => flash(tr("Tasks on my computer at once: no limit.")))
+                  .catch((e) => flash((e as Error).message)),
+            },
+          ]
+        : []),
       {
         id: "smart-order",
         label: smartOrder ? tr("Smart order of Needs you: off") : tr("Smart order of Needs you: on"),
@@ -4334,6 +4486,15 @@ export function App() {
         when: has("iphone", caps),
         hint: undefined,
         run: () => setPairOpen(true),
+      },
+      {
+        id: "add-person",
+        label: tr("Add a person to this server…"),
+        group: "Taskdesk",
+        keys: undefined,
+        when: mp && !!me?.admin,
+        hint: tr("Settings › People: a new person gets their own tasks, keys and connectors"),
+        run: () => setSettings("people"),
       },
       {
         id: "mesh",
@@ -4528,6 +4689,13 @@ export function App() {
         run: () => go({ page: "design" }),
       },
       {
+        id: "import-sessions",
+        label: tr("Bring in sessions"),
+        group: "Taskdesk",
+        hint: undefined,
+        run: () => setSettings("general"),
+      },
+      {
         id: "tour",
         label: tr("Welcome tour"),
         group: "Taskdesk",
@@ -4599,6 +4767,7 @@ export function App() {
     who,
     macPage,
     brokenLogins,
+    accessNeeds,
     waOn, wa, tg,
     notifyOn,
     stopTask,
@@ -4643,6 +4812,14 @@ export function App() {
       u = new URL(href, location.origin);
     } catch {
       return false;
+    }
+    // A share link of the server (taskdesk://netshare/<id>, /s/<id>/, <id>.share.localhost): the preview in every
+    // client, kept in its deep-link form; the pane opens it at this client's own address (web/netlinks.ts).
+    const shared = routeLink(href, { mesh: false, hosts: [location.hostname] });
+    if (shared.kind === "share") {
+      setBrowserOpen(null);
+      setPreviewFor(task.id, { label, url: `${shareLink(shared.id)}${shared.path === "/" ? "" : shared.path}` });
+      return true;
     }
     if (u.origin === location.origin && isFilePreview(u.pathname)) {
       setBrowserOpen(null);
@@ -4730,6 +4907,8 @@ export function App() {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (tourRef.current) return;
+      // An open dropdown, menu or popover (a Radix part in a portal) owns its keys, Esc included (typing.ts).
+      if (inOverlay(e)) return;
       if (e.key === "`" && e.ctrlKey && devOn) {
         e.preventDefault();
         if (term) setTerm(null);
@@ -4879,6 +5058,16 @@ export function App() {
         if (k === "l") {
           e.preventDefault();
           setSettings("load");
+          return;
+        }
+        if (k === "p" && server) {
+          e.preventDefault();
+          setSettings("passwords");
+          return;
+        }
+        if (k === "k") {
+          e.preventDefault();
+          setSettings("secrets");
           return;
         }
         if (k === "m") {
@@ -5078,9 +5267,24 @@ export function App() {
       })
       .catch((err) => flash((err as Error).message));
   };
+  const setupProtectedGoogleByAgent = (bundleId: string) => {
+    return api
+      .create({ prompt: protectedGoogleSetupPrompt(bundleId), cwd: "~", model: "" })
+      .then((t) => {
+        setSettings(null);
+        setTasks((l) => (l.some((x) => x.id === t.id) ? l : [t, ...l]));
+        setTab("working");
+        setSelected(t.id);
+      })
+      .catch((err) => flash((err as Error).message));
+  };
+  // GitHub's sign-in (device code in an app terminal): the GitHub row of Connectors, its detail page and the tour.
+  const githubSignIn = () => void startTerm(tr("GitHub: sign in"), () => api.githubLogin(starOnSignIn), true);
   const folderConnectors = (
         <Connectors
           server={server && !mp}
+          onGithub={mp ? undefined : () => setSettings("connector-github")}
+          onGithubSignIn={githubSignIn}
           onConnect={mp ? undefined : (e) => connectByAgent(e)}
           onTerminal={(id, label) => {
             setConnectors(false);
@@ -5110,6 +5314,7 @@ export function App() {
     { id: "general", label: tr("General"), group: "App" },
     { id: "behavior", label: tr("Behavior"), group: "App" },
     { id: "care", label: tr("Care"), group: "App" },
+    ...(mp && me?.admin ? [{ id: "people" as const, label: tr("People"), group: "App" }] : []),
     { id: "features", label: tr("Features"), group: "App" },
     { id: "accounts", label: mp || !devOn ? tr("AI models") : tr("AI models and providers"), group: "AI", keys: "⇧A" },
     { id: "usage", label: tr("Usage"), group: "AI", keys: "⇧Y" },
@@ -5123,12 +5328,15 @@ export function App() {
       : []),
     ...(mp
       ? [
-          { id: "logins" as const, label: tr("Connectors"), group: "Access", keys: "⇧M", state: brokenLogins ? tr("{n} need you", { n: brokenLogins }) : undefined, warn: brokenLogins > 0 },
+          { id: "logins" as const, label: tr("Connectors"), group: "Access", keys: "⇧M", state: accessNeeds.connectors ? tr("{n} need you", { n: accessNeeds.connectors }) : undefined, warn: accessNeeds.connectors > 0 },
           { id: "folders" as const, label: tr("Per folder"), group: "Access", parent: "logins" as const },
         ]
       : [{ id: "connectors" as const, label: devOn ? tr("Connectors per folder") : tr("Connectors"), group: "Access", keys: "⇧M" }]),
-    { id: "github" as const, label: "GitHub", group: "Access" },
-    ...(pwEntry ? [{ id: "passwords" as const, label: tr("Passwords"), group: "Access", ...pwEntry }] : []),
+    // GitHub is a connector row now; its detail (the sign-in, the GitHub App, repositories) is a page inside Connectors.
+    { id: "connector-github" as const, label: "GitHub", group: "Access", parent: mp ? ("logins" as const) : ("connectors" as const) },
+    ...(pwEntry ? [{ id: "passwords" as const, label: tr("Passwords"), group: "Access", keys: "G P", ...pwEntry }] : []),
+    { id: "secrets" as const, label: tr("Secrets"), group: "Access", keys: "G K", state: accessNeeds.secrets ? tr("{n} need you", { n: accessNeeds.secrets }) : undefined, warn: accessNeeds.secrets > 0 },
+    { id: "webhooks" as const, label: tr("Webhooks"), group: "Access" },
     ...(has("browser", caps) ? [{ id: "browser" as const, label: server ? tr("Server browser") : tr("Taskdesk Chrome"), group: "Access", keys: "⇧B" }] : []),
     ...(server ? [{ id: "mac" as const, label: tr("Your computer"), group: "Devices", keys: "⇧D", state: macPage?.side === "server" && macPage.pending ? "Wants to connect" : macState, warn: macPage?.side === "server" && !!macPage.pending }] : []),
     ...(server ? [{ id: "import" as const, label: tr("Import from your computer"), group: "Devices", parent: "mac" as const, keys: "⇧D, I" }] : []),
@@ -5156,6 +5364,7 @@ export function App() {
             <SetTitle title={tr("General")} />
             <SetGroup>
               {(mp || amAdmin()) && <NameField onSaved={flash} />}
+              {mp && <ProfilePictureField onSaved={flash} />}
               {mp && me && (
                 <SetRow label={tr("Signed in as")}>
                   <Avatar person={me.person} size={16} /> {me.name}
@@ -5191,7 +5400,7 @@ export function App() {
                 {updateReady ? <Badge tone="now">{tr("New version ready")}</Badge> : updBusy ? <Badge tone="now">{tr("Updating…")}</Badge> : appUpdate ? <Badge tone="now">{tr("Update ready")}</Badge> : <Badge tone="ok">{tr("Up to date")}</Badge>}
                 {(updateReady || appUpdate || (macUpdater() && !(server && srvUpdate))) && (
                   <Button size="sm" variant={updateReady || (appUpdate && !updBusy) ? "primary" : "outline"} onClick={updateNow} tip={updBusy ? tr("Show the update's progress · ⇧U") : appUpdate && !updateReady ? tr("Restart the desktop app into the new version · ⇧U") : tr("Update now · ⇧U")}>
-                    {updateReady ? tr("Load it now") : updBusy ? tr("Show progress") : appUpdate ? tr("Restart to update") : tr("Update now")} <kbd>⇧U</kbd>
+                    {updateReady ? tr("Load it now") : updBusy ? tr("Show progress") : appUpdate ? tr("Restart to update") : tr("Update now")} <Kbd>⇧U</Kbd>
                   </Button>
                 )}
               </SetRow>
@@ -5254,6 +5463,9 @@ export function App() {
                 )}
               </SetGroup>
             )}
+            <SetGroup title={tr("Bring in sessions")} note={tr("Your Claude Code, Codex and Antigravity sessions from outside Taskdesk, on {here} and your paired computer. Each one becomes a task with its conversation.", { here: tr(here()) })}>
+              <ImportSessions />
+            </SetGroup>
             <SetGroup title={tr("Help")}>
               <SetRow label={tr("Keyboard shortcuts")}>
                 <Button size="sm" onClick={() => setHelp(true)} tip={tr("Show · ?")} kbd="?">
@@ -5314,6 +5526,8 @@ export function App() {
             </SetGroup>
           </>
         );
+      case "people":
+        return <PeoplePage flash={flash} />;
       case "voice":
         return <VoicePage flash={(t) => flash(t)} server={server} />;
       case "care": {
@@ -5328,7 +5542,7 @@ export function App() {
                 </Button>
               </SetTitle>
               <SetGroup>
-                {bugRows === null && <SetRow label={tr("Loading…")} />}
+                {bugRows === null && <SkeletonRows rows={3} label={tr("Loading…")} className="set-skel" />}
                 {bugRows?.length === 0 && <SetRow label={tr("None yet")} />}
                 {bugRows?.map((r) => (
                   <SetRow key={r.id} label={`${r.kind === "idea" ? tr("Idea") : "Bug"} · ${new Date(r.at).toLocaleString(uiLocale())}`} tip={r.text || r.summary || undefined}>
@@ -5348,8 +5562,8 @@ export function App() {
           <>
             <SetTitle title={tr("Care")} />
             {care === null && (
-              <SetGroup>
-                <SetRow label={tr("Loading…")} />
+              <SetGroup title={tr("Keeps itself healthy")}>
+                <SkeletonRows rows={3} label={tr("Loading…")} className="set-skel" />
               </SetGroup>
             )}
             {care && (
@@ -5527,12 +5741,17 @@ export function App() {
           <Logins
             notice={connectorNotice}
             onAgent={(e, failed) => connectByAgent(e, failed)}
+            onProtectedGoogleSetup={setupProtectedGoogleByAgent}
+            openLevel={loginsLevel}
+            onGithub={() => setSettings("connector-github")}
+            onGithubSignIn={githubSignIn}
             onFolders={() => {
               setConnectorNotice(null);
               setSettings("folders");
             }}
             onClose={() => {
               closeSettings();
+              setLoginsLevel(false);
               setConnectorNotice(null);
               api.loginsSummary().then((r) => setBrokenLogins(r.broken)).catch(() => {});
             }}
@@ -5540,10 +5759,12 @@ export function App() {
         );
       case "folders":
         return folderConnectors;
-      case "github":
-        return <GithubSettings flash={flash} onSignIn={() => void startTerm(tr("GitHub: sign in"), () => api.githubLogin(starOnSignIn), true)} />;
+      case "connector-github":
+        return <GithubSettings flash={flash} onSignIn={githubSignIn} />;
       case "passwords":
         return <PasswordsPage flash={flash} />;
+      case "secrets":
+        return <SecretsPage flash={flash} onSection={(id) => setSettings(id)} />;
       case "mac":
         return <MacDialog onClose={closeSettings} onImport={() => setSettings("import")} />;
       case "import":
@@ -5592,6 +5813,8 @@ export function App() {
         return <MessengerPage id="discord" onChanged={loadChat} flash={flash} />;
       case "email":
         return <MessengerPage id="email" onChanged={loadChat} flash={flash} />;
+      case "webhooks":
+        return <WebhooksPane onFlash={flash} />;
       case "browser":
         return server ? (
           <>
@@ -5656,7 +5879,7 @@ export function App() {
       events={events[task.id]}
       loadError={evErrors[task.id]}
       onRetryLoad={() => loadEvents(task.id, true, true)}
-      stream={streams[task.id] ?? ""}
+      stream={streams.current[task.id] ?? ""}
       info={info[task.id] ?? null}
       panelOpen={panel}
       composerRef={composerRef}
@@ -5707,6 +5930,44 @@ export function App() {
       onSwitchAccount={() => setAccounts(true)}
       top={(() => {
         const b = task.bot || task.channel ? bots.find((x) => x.id === task.id) : undefined;
+        const activeSched = !task.bot && !task.channel ? (task.workflow?.jobs ?? []).filter((j) => !j.paused) : [];
+        const firstJob = activeSched[0];
+        const firstJobName = firstJob ? firstJob.title || schedTitle(firstJob.prompt) : "";
+        const schedStrip = firstJob ? (
+          <div className="sched-strip" role="status">
+            <div className="sched-strip-main">
+              <I.repeat />
+              <span className="sched-strip-text">
+                {activeSched.length === 1
+                  ? tr("Running on a schedule: {job} ({when}) · keeps running even if archived", { job: firstJobName, when: cronText(firstJob.cron) })
+                  : tr("{n} active scheduled jobs ({job} +{more}) · keep running even if archived", { n: activeSched.length, job: firstJobName, more: activeSched.length - 1 })}
+              </span>
+            </div>
+            <div className="sched-strip-acts">
+              {!panel && (
+                <Button size="sm" variant="outline" onClick={() => setPanel(true)}>
+                  {tr("Details")}
+                </Button>
+              )}
+              <Button
+                size="sm"
+                variant="outline"
+                className="sched-strip-stop"
+                disabled={!isMine(task)}
+                tip={tr("Stop all scheduled runs on this task")}
+                onClick={() =>
+                  !denied(task, "schedule") &&
+                  void mutate(task.id, patches.unschedule(), () => api.action(task.id, "unschedule")).then(
+                    () => flash(tr("Workflow ended.")),
+                    (e) => flash((e as Error).message),
+                  )
+                }
+              >
+                {tr("Stop schedule")}
+              </Button>
+            </div>
+          </div>
+        ) : null;
         const tabs = mainTask && sideTabs.length > 0 && (
           <SideTabs
             main={mainTask}
@@ -5717,9 +5978,10 @@ export function App() {
             onClose={(t) => (t.id === task.id ? void archive() : void mutate(t.id, patches.archive(), () => api.action(t.id, "archive")).catch((e) => flash((e as Error).message)))}
           />
         );
-        return b || tabs ? (
+        return b || schedStrip || tabs ? (
           <>
-            {b && <BotTiles b={b} now={now} onSettings={() => (b.channel ? setSettings(assistantSection()) : setBotEdit(task.id))} />}
+            {b && <BotTiles b={b} now={now} onSettings={() => (b.channel === "inbox" ? openInboxChannels() : b.channel ? setSettings(assistantSection()) : setBotEdit(task.id))} />}
+            {schedStrip}
             {tabs}
           </>
         ) : undefined;
@@ -5896,15 +6158,24 @@ export function App() {
           </div>
         )}
         {phone && phoneTab === "tasks" && (
-          <nav className="phone-seg" aria-label={tr("Views")}>
-            {TABS.filter((t) => (t.id !== "workflows" || byTab.workflows.length > 0 || tab === "workflows") && (t.id !== "working" || workingTab)).map((t) => (
-              <button type="button" key={t.id} className={tab === t.id ? "on" : ""} onClick={() => switchTab(t.id)}>
-                {TAB_ICON[t.id] && (() => { const Ic = I[TAB_ICON[t.id]!]; return <Ic />; })()}
-                {tr(tabName(t.id))}
-                {t.id !== "archived" && byTab[t.id].length > 0 && <span className="n">{byTab[t.id].length}</span>}
-              </button>
-            ))}
-          </nav>
+          <Segmented
+            tabs
+            as="nav"
+            className="phone-seg"
+            label={tr("Views")}
+            value={tab}
+            onChange={switchTab}
+            options={TABS.filter((t) => (t.id !== "workflows" || byTab.workflows.length > 0 || tab === "workflows") && (t.id !== "working" || workingTab)).map((t) => ({
+              value: t.id,
+              label: (
+                <>
+                  {TAB_ICON[t.id] && (() => { const Ic = I[TAB_ICON[t.id]!]; return <Ic />; })()}
+                  {tr(tabName(t.id))}
+                  {t.id !== "archived" && byTab[t.id].length > 0 && <span className="n">{byTab[t.id].length}</span>}
+                </>
+              ),
+            }))}
+          />
         )}
         <div className={`side-actions${phone ? "" : " compact"}`}>
           <button
@@ -5917,35 +6188,37 @@ export function App() {
           >
             <I.plus />
             <span>{tr("New task")}</span>
-            <kbd>C</kbd>
+            <Kbd>C</Kbd>
           </button>
-          <label className={`side-item search ${query ? "on" : ""}`}>
+          {/* A click anywhere on the row (the icon, the key) puts the cursor in the field, as the old <label> did. */}
+          <div className={`side-item search ${query ? "on" : ""}`} onMouseDown={(e) => e.target === e.currentTarget || !(e.target as Element).closest("button, input") ? (e.preventDefault(), searchRef.current?.focus()) : undefined}>
             <I.search />
-            <input
+            <Input
+              bare
               ref={searchRef}
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               placeholder={tr("Search")}
+              aria-label={tr("Search tasks")}
               spellCheck={false}
             />
             {query ? (
-              <button
-                type="button"
+              <IconButton
+                size="xs"
                 className="search-clear"
-                aria-label={tr("Clear search")}
-                data-tip={tr("Clear search · esc")}
-                onClick={(e) => {
-                  e.preventDefault();
+                label={tr("Clear search")}
+                tip={tr("Clear search · esc")}
+                onClick={() => {
                   setQuery("");
                   searchRef.current?.focus();
                 }}
               >
                 <I.close />
-              </button>
+              </IconButton>
             ) : (
-              <kbd>/</kbd>
+              <Kbd>/</Kbd>
             )}
-          </label>
+          </div>
           {TABS.map((t, i) => {
             // Later and Workflows show only when they hold a task (or are open); G R / G F reach them always.
             const rows = !phone && t.id === "workflows" ? flowTasks : byTab[t.id];
@@ -6013,16 +6286,17 @@ export function App() {
           />
         )}
         <div className="seg-row">
-        <nav className="seg" aria-label={tr("Views")}>
-          {TABS.map((t, i) =>
-            t.icon || (t.id === "working" && !workingTab) ? null : (
-              <button
-                type="button"
-                key={t.id}
-                className={tab === t.id ? "on" : ""}
-                onClick={() => switchTab(t.id)}
-                data-tip={`G ${t.key} · ⌘${i + 1}`}
-              >
+        <Segmented
+          tabs
+          as="nav"
+          label={tr("Views")}
+          value={tab}
+          onChange={switchTab}
+          options={TABS.filter((t) => !(t.icon || (t.id === "working" && !workingTab))).map((t) => ({
+            value: t.id,
+            tip: `G ${t.key} · ⌘${TABS.indexOf(t) + 1}`,
+            label: (
+              <>
                 {TAB_ICON[t.id] && (() => { const Ic = I[TAB_ICON[t.id]!]; return <Ic />; })()}
                 {tr(tabName(t.id))}
                 {t.id !== "archived" && byTab[t.id].length > 0 && (
@@ -6035,10 +6309,10 @@ export function App() {
                     {byTab.workflows.filter(needsYou).length}
                   </span>
                 )}
-              </button>
+              </>
             ),
-          )}
-        </nav>
+          }))}
+        />
           {!phone && <SideSort sidebar={sidebarSort} onChange={saveSidebar} who={who} onWho={setWho} showWho={mp && !onlyMine} groups={issueGroups.names.length} />}
         </div>
         {TABS.find((t) => t.id === tab)?.icon && (
@@ -6167,6 +6441,12 @@ export function App() {
                       );
                     })()}
                   </span>
+                  {/* Everyone's tasks: whose task each row is, as their profile picture (else their initial). */}
+                  {mp && who === "all" && t.owner && !t.bot && (
+                    <span className="srow-col srow-own">
+                      <Avatar person={t.owner} size={18} title={theirs ? personName(t.owner) : tr("You")} />
+                    </span>
+                  )}
                   {((t.bot && anyTimerRow) || (t.busy && t.turnStartedAt && !t.placeWait)) && <span className="srow-col srow-tm">{t.busy && t.turnStartedAt && !t.placeWait && <RowTimer since={t.turnStartedAt} />}</span>}
                   {t.bot && <span className="srow-col srow-bt" title={t.bot.name || tr("Bot")}><BotFace face={face || "🤖"} size={14} /></span>}
                   {t.channel === "inbox" && inboxSourceOf.get(t.id) && (
@@ -6250,19 +6530,18 @@ export function App() {
             <span className="disk-warn-title">{behind.title}</span>
             <span className="disk-warn-meta">{behind.meta}</span>
             {behind.action === "update" && (
-              <button type="button" className="disk-warn-fix" onClick={updateServerNow} data-tip={tr("Update now · ⇧U")}>
+              <Button variant="ghost" size="sm" className="disk-warn-fix" onClick={updateServerNow} data-tip={tr("Update now · ⇧U")}>
                 {tr("Update")}
-              </button>
+              </Button>
             )}
             {behind.action === "copy" && (
-              <button
-                type="button"
+              <Button variant="ghost" size="sm"
                 className="disk-warn-fix"
                 onClick={() => void navigator.clipboard.writeText(UPDATE_COMMAND).then(() => flash(tr("Copied: run it once as root on the server")))}
                 data-tip={tr("Copy “{command}”", { command: UPDATE_COMMAND })}
               >
                 {tr("Copy")}
-              </button>
+              </Button>
             )}
           </div>
         )}
@@ -6287,13 +6566,20 @@ export function App() {
         )}
         {server && <SiteLoginRequests />}
         {server && <PendingComputerNotice onOpen={() => setMacOpen(true)} />}
-        {mp && brokenLogins > 0 && (
-          <button type="button" className="logins-warn" onClick={() => setLoginsOpen(true)} data-tip={tr("Connectors · ⇧L")}>
-            <span className="team-state" />
-            {brokenLogins === 1 ? tr("A connector needs you") : tr("{n} connectors need you", { n: brokenLogins })}
-            <kbd>⇧L</kbd>
-          </button>
-        )}
+        {(() => {
+          // The one count of Passwords, Secrets and Connectors (each thing once); connectors first, they stop agents.
+          const conn = accessNeeds.connectors;
+          const keys = Math.max(0, accessNeeds.total - accessNeeds.connectors);
+          if (!conn && !keys) return null;
+          const text = !keys ? (conn === 1 ? tr("A connector needs you") : tr("{n} connectors need you", { n: conn })) : !conn ? (keys === 1 ? tr("A key needs you") : tr("{n} keys need you", { n: keys })) : conn === 1 && keys === 1 ? tr("A key and a connector need you") : tr("{n} keys and connectors need you", { n: conn + keys });
+          return (
+            <button type="button" className="logins-warn" onClick={() => (conn ? setLoginsOpen(true) : setSettings("secrets"))} data-tip={conn ? tr("Connectors · ⇧L") : tr("Secrets · G K")}>
+              <span className="team-state" />
+              {text}
+              <Kbd>{conn ? "⇧L" : "G K"}</Kbd>
+            </button>
+          );
+        })()}
         {/* Only the account row stays. In developer mode the machine list (one short line per machine) shows while the
             pointer is on it or it has focus; a red notice shows for everyone when something is near its limit (`sysProblem`). */}
         <div className="side-bottom">
@@ -6347,7 +6633,7 @@ export function App() {
             <button type="button" onClick={() => setSettings("general")}>
               <span className="pt-icon">
                 <I.gear />
-                {mp && brokenLogins > 0 && <span className="pt-dot" />}
+                {accessNeeds.total > 0 && <span className="pt-dot" />}
               </span>
               {tr("Settings")}
             </button>
@@ -6362,10 +6648,10 @@ export function App() {
           <>
           {phone && (
             <header className="phone-new-head">
-              <button type="button" className="phone-back" onClick={() => { setCreating(false); setCreateError(null); }} aria-label={tr("Back to the tasks")}>
+              <Button variant="ghost" size="sm" className="phone-back" onClick={() => { setCreating(false); setCreateError(null); }} aria-label={tr("Back to the tasks")}>
                 <I.back />
                 <span>{tr("Tasks")}</span>
-              </button>
+              </Button>
               <span className="phone-new-title">{tr("New task")}</span>
             </header>
           )}
@@ -6388,7 +6674,7 @@ export function App() {
           />
           </>
         ) : botsBoard && botsShown ? (
-          <BotsBoard bots={myBots} archived={archivedBots(tasks, bots, mp ? myBot : undefined)} now={now} onOpen={openBot} onHire={(t) => setHire({ start: t })} onSettings={(id) => setBotEdit(id)} onAssistant={() => setSettings(assistantSection())} />
+          <BotsBoard bots={myBots} archived={archivedBots(tasks, bots, mp ? myBot : undefined)} now={now} onOpen={openBot} onHire={(t) => setHire({ start: t })} onSettings={(id) => setBotEdit(id)} onAssistant={() => setSettings(assistantSection())} onManager={openInboxChannels} />
         ) : inboxThread && inbox && !task ? (
           <div className={`ib-split ${inbox.threads.some((t) => t.id === inboxThread) ? "" : "solo"}`}>
             <InboxThreadPane id={inboxThread} data={inbox} now={now} flash={flash} onBack={() => go({ page: "inbox" }, true)} onOpen={(id) => go({ page: "inbox", thread: id }, true)} />
@@ -6414,10 +6700,10 @@ export function App() {
                 bar the page has no way back to the list. */}
             {phone && (
               <header className="phone-new-head phone-empty-head">
-                <button type="button" className="phone-back" onClick={() => setPhoneChat(false)} aria-label={tr("Back to the tasks")}>
+                <Button variant="ghost" size="sm" className="phone-back" onClick={() => setPhoneChat(false)} aria-label={tr("Back to the tasks")}>
                   <I.back />
                   <span>{tr("Tasks")}</span>
-                </button>
+                </Button>
               </header>
             )}
             <h2>{tr(EMPTY[tab][0])}</h2>
@@ -6657,7 +6943,7 @@ export function App() {
         />
       )}
       {updateReady && (
-        <button type="button" className="update-banner" role="status" onClick={() => location.reload()} data-tip={tr("Load the new version now · ⇧U")}>
+        <Button variant="primary" size="sm" className="update-banner" role="status" onClick={() => location.reload()} data-tip={tr("Load the new version now · ⇧U")}>
           <Dot tone="info" />
           <span className="update-text">
             <strong>{tr("New version ready")}</strong>
@@ -6666,11 +6952,11 @@ export function App() {
           <span className="update-now">
             {tr("Update now")}
             <span className="update-keys" aria-label={tr("Shift U")}>
-              <kbd>⇧</kbd>
-              <kbd>U</kbd>
+              <Kbd>⇧</Kbd>
+              <Kbd>U</Kbd>
             </span>
           </span>
-        </button>
+        </Button>
       )}
       {appUpdate && !updateReady && !(updFeed && !updHidden) && appUpdateClosed !== (appUpdate.version ?? "") && (
         <div className="update-banner app-update" role="status">
@@ -6679,13 +6965,13 @@ export function App() {
             <strong>{tr("Update ready")}</strong>
             <span>{appUpdate.version ? tr("Taskdesk {version} is applied when the app restarts", { version: appUpdate.version }) : tr("It is applied when the app restarts")}</span>
           </span>
-          <button type="button" /* design-lint: allow the banner's key button, the same look as the "New version ready" banner's */ className="update-now" onClick={updateNow} data-tip={tr("Restart the desktop app into the new version · ⇧U")}>
+          <Button variant="primary" size="sm" className="update-now" onClick={updateNow} data-tip={tr("Restart the desktop app into the new version · ⇧U")}>
             {tr("Restart now")}
             <span className="update-keys" aria-label={tr("Shift U")}>
-              <kbd>⇧</kbd>
-              <kbd>U</kbd>
+              <Kbd>⇧</Kbd>
+              <Kbd>U</Kbd>
             </span>
-          </button>
+          </Button>
           <CloseX label={tr("Not now")} tip={tr("Not now · it is applied at the next start")} onClick={closeAppUpdate} />
         </div>
       )}
@@ -6842,7 +7128,7 @@ function ServerUpdates({ s, onAsk, onNow, busy, desktop, onMatch }: { s: ServerU
         tip={s.state === "waiting" ? tr("Updates at once instead of waiting: working tasks stop for a moment and resume after the restart") : tr("Looks for a new version at once and installs it; working tasks resume after a restart")}
       >
         <Button size="sm" variant={s.state === "waiting" ? "primary" : "outline"} onClick={onNow} tip={busy ? tr("Show the update's progress · ⇧U") : tr("Update now · ⇧U")}>
-          {busy ? tr("Show progress") : s.state === "waiting" ? tr("Update now, tasks resume") : tr("Update now")} <kbd>⇧U</kbd>
+          {busy ? tr("Show progress") : s.state === "waiting" ? tr("Update now, tasks resume") : tr("Update now")} <Kbd>⇧U</Kbd>
         </Button>
       </SetRow>
       {s.version?.behind && s.version.behind.commits > 0 && (
@@ -6921,13 +7207,13 @@ function SystemLine({ sys, hosts, fixing, onFix, server = false, fixTask, quiet 
               .join(" · ")}
           </span>
           {fixTask ? (
-            <button type="button" className="disk-warn-fix" onClick={onFix} disabled={fixing} data-tip={tr("Open the task “{title}”", { title: fixTask.title })}>
+            <Button variant="ghost" size="sm" className="disk-warn-fix" onClick={onFix} disabled={fixing} data-tip={tr("Open the task “{title}”", { title: fixTask.title })}>
               {tr("Open")}
-            </button>
+            </Button>
           ) : (
-            <button type="button" className="disk-warn-fix" onClick={onFix} disabled={fixing} data-tip={tr("Let an agent find the cause and fix it")}>
+            <Button busy={fixing} variant="ghost" size="sm" className="disk-warn-fix" onClick={onFix} disabled={fixing} data-tip={tr("Let an agent find the cause and fix it")}>
               {fixing ? tr("Starting…") : tr("Fix it")}
-            </button>
+            </Button>
           )}
         </div>
       )}
@@ -7019,7 +7305,7 @@ function ReconnectBanner({ state, onRetry }: { state: { since: number; nextAt: n
         : typeof serverAnswer === "number"
           ? { verdict: "ok", title: tr("Live connection lost"), hint: tr("The server answers; the live connection comes back by itself."), at: now, checks: [] }
           : serverAnswer === "none"
-            ? { verdict: "server", title: tr("No connection to the server"), hint: tr("Your internet or the server's network (Tailscale, VPN) is down. The desktop app tells which."), at: now, checks: [] }
+            ? { verdict: "server", title: tr("No connection to the server"), hint: tr("Your internet or the way to the server (the Taskdesk network, Tailscale or a VPN) is down. The desktop app tells which."), at: now, checks: [] }
             : null;
   // Always the exact cause: the desktop app's check names it (no internet, DNS, Tailscale off, refused, HTTP …);
   // a browser has only its online flag and the server's own answer (browserNet).
@@ -7047,14 +7333,14 @@ function ReconnectBanner({ state, onRetry }: { state: { since: number; nextAt: n
         {tr("View only")} · {left > 0 ? tr("trying again in {n} s", { n: left }) : tr("connecting…")}
 
       </span>
-      <button type="button" className="netbar-btn" onClick={onRetry} data-tip={tr("Try to connect now")}>
+      <Button variant="ghost" size="sm" className="netbar-btn" onClick={onRetry} data-tip={tr("Try to connect now")}>
         {tr("Reconnect")}
-      </button>
+      </Button>
       {/* The desktop app, after a couple of failed tries: another server is one click away (File › Change Server…). */}
       {state.attempt > 1 && changeServerApp() && (
-        <button type="button" className="netbar-btn" onClick={changeServer} data-tip={tr("Connect to another server, or join one with a code")}>
+        <Button variant="ghost" size="sm" className="netbar-btn" onClick={changeServer} data-tip={tr("Connect to another server, or join one with a code")}>
           {tr("Change server")}
-        </button>
+        </Button>
       )}
       <CloseX className="netbar-x" onClick={() => setHidden(true)} label={tr("Hide")} tip={tr("Hide until the next time the connection drops")} />
     </div>
@@ -7076,7 +7362,7 @@ function ArchiveMore({ onMore }: { onMore: () => void }) {
   }, []);
   return (
     <button ref={ref} type="button" className="side-more" onClick={() => more.current()}>
-      {tr("Loading more…")}
+      <span className="td-shimmer-text">{tr("Loading more…")}</span>
     </button>
   );
 }

@@ -149,16 +149,20 @@ if [ "$ROOT" != "$APP" ] && git -c safe.directory="$ROOT" -C "$ROOT" rev-parse -
   g() { git -c safe.directory="$ROOT" -c safe.directory="$ROOT/.git" -C "$ROOT" "$@"; }
   DEPLOY_HEAD="$(g rev-parse HEAD)"
   if [ "${DEPLOY_BRANCH:-0}" != 1 ]; then
+    # shellcheck source=scripts/update-channel.sh
+    . "$ROOT/scripts/update-channel.sh"
     TRUNK="$(g symbolic-ref --quiet --short refs/remotes/origin/HEAD 2>/dev/null | sed 's#^origin/##' || true)"
     [ -n "$TRUNK" ] || TRUNK=master
     why=""
     if [ -n "$(g status --porcelain --untracked-files=no 2>/dev/null)" ]; then
       why="the checkout $ROOT has uncommitted changes"
-    elif [ "${TASKDESK_DEPLOY_TRUNK:-0}" != 1 ] && ! g merge-base --is-ancestor HEAD "refs/remotes/origin/$TRUNK" 2>/dev/null; then
-      why="$(g rev-parse --short HEAD) in $ROOT is not on origin/$TRUNK (an unmerged branch, or fetch first)"
+    elif [ "${TASKDESK_DEPLOY_TRUNK:-0}" != 1 ] \
+      && ! g merge-base --is-ancestor HEAD "refs/remotes/origin/$TRUNK" 2>/dev/null \
+      && ! td_on_release_branch g HEAD; then
+      why="$(g rev-parse --short HEAD) in $ROOT is not on origin/$TRUNK or origin/release/X.Y (an unmerged branch, or fetch first)"
     elif [ -f "$DEPLOYED_FILE" ]; then
       live="$(cat "$DEPLOYED_FILE")"
-      if g cat-file -e "$live^{commit}" 2>/dev/null && ! g merge-base --is-ancestor "$live" HEAD; then
+      if g cat-file -e "$live^{commit}" 2>/dev/null && ! td_update_is_forward g "$live" HEAD; then
         why="$(g rev-parse --short HEAD) is older than the live $(g rev-parse --short "$live") (pull first)"
       fi
     fi
@@ -806,6 +810,24 @@ else
       && ok "automatic updates every 5 minutes from $UPD_DIR (channel $(cat "$ETC/update-channel" 2>/dev/null || echo stable)); Update now in the app (⇧U)" \
       || warn "could not start taskdesk-update.timer: systemctl status taskdesk-update.timer"
   fi
+fi
+
+step "Adding people from the app"
+# Settings › People (server/addperson.ts) leaves a request in $DATA/people/request.json; the path unit starts
+# scripts/server/people-request.sh as root from the root-owned deploy checkout (like the updates above), which runs
+# add-person.sh and this script again, and writes /var/lib/taskdesk-people/status.json. Several people only.
+if ! systemd_up; then
+  info "no systemd: add people by hand with scripts/add-person.sh"
+elif [ -n "${UPD_DIR:-}" ] && { [ "${TASKDESK_MULTIPLAYER:-}" = 1 ] || [ -f "$DROPIN" ]; }; then
+  install -d -m 0750 -o root -g taskdesk /var/lib/taskdesk-people
+  user_dir 0750 "$DATA/people"
+  sed -e "s#@CHECKOUT@#$UPD_DIR#g" -e "s#@DATA@#$DATA#g" "$APP/deploy/taskdesk-people.service" >/etc/systemd/system/taskdesk-people.service
+  sed "s#@DATA@#$DATA#g" "$APP/deploy/taskdesk-people.path" >/etc/systemd/system/taskdesk-people.path
+  chmod 0644 /etc/systemd/system/taskdesk-people.service /etc/systemd/system/taskdesk-people.path
+  systemctl daemon-reload
+  systemctl enable --now taskdesk-people.path >/dev/null 2>&1 \
+    && ok "an admin can add people from the app (Settings › People)" \
+    || warn "could not start taskdesk-people.path: systemctl status taskdesk-people.path"
 fi
 
 step "Security hardening from the app"

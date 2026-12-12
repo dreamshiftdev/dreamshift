@@ -8,7 +8,9 @@ import { api, type SpeechCloudId, type SpeechPrefs, type SpeechStatus, type Spee
 import { micErrorHere, Recorder } from "./voice.ts";
 import { langLocale, useLang, useT } from "./i18n.ts";
 import { SetGroup, SetRow, SetSwitch, SetTitle } from "./Settings.tsx";
-import { Badge, Button, Dialog, IconButton, Notice, Select, Spinner, type SelectOption } from "./ui.tsx";
+import { Button as UiButton } from "./components/ui/button.tsx";
+import { Badge, Button, Dialog, IconButton, Notice, Select, SkeletonRows, Switch, type SelectOption } from "./ui.tsx";
+import { Input } from "./components/ui/input.tsx";
 import { Embedded } from "./surface.tsx";
 import { I } from "./icons.tsx";
 import { Logo } from "./Logo.tsx";
@@ -24,6 +26,9 @@ const GrokMark = () => (
     <path d="M9.27 15.29l7.978-5.897c.391-.29.95-.177 1.137.272.98 2.369.542 5.215-1.41 7.169-1.951 1.954-4.667 2.382-7.149 1.406l-2.711 1.257c3.889 2.661 8.611 2.003 11.562-.953 2.341-2.344 3.066-5.539 2.388-8.42l.006.007c-.983-4.232.242-5.924 2.75-9.383.06-.082.12-.164.179-.248l-3.301 3.305v-.01L9.267 15.292M7.623 16.723c-2.792-2.67-2.31-6.801.071-9.184 1.761-1.763 4.647-2.483 7.166-1.425l2.705-1.25a7.808 7.808 0 00-1.829-1A8.975 8.975 0 005.984 5.83c-2.533 2.536-3.33 6.436-1.962 9.764 1.022 2.487-.653 4.246-2.34 6.022-.599.63-1.199 1.259-1.682 1.925l7.62-6.815" />
   </svg>
 );
+/** The cloud service Settings › Voice recommends: its free tier needs no card (Google AI Studio key). */
+const RECOMMENDED_CLOUD: SpeechCloudId = "gemini";
+
 const CLOUD_ICON: Record<SpeechCloudId, () => React.ReactNode> = {
   openai: () => <Logo kind="codex" />,
   openrouter: () => <Logo kind="openrouter" />,
@@ -111,7 +116,15 @@ export function VoicePage({ flash, server }: { flash: (text: string) => void; se
   };
 
   if (error && !s) return <Notice tone="danger">{error}</Notice>;
-  if (!s) return <Spinner label={tr("Loading")} />;
+  if (!s)
+    return (
+      <>
+        <SetTitle title={tr("Voice##settings section")} />
+        <SetGroup>
+          <SkeletonRows rows={4} label={tr("Loading")} className="set-skel" />
+        </SetGroup>
+      </>
+    );
   const p = s.prefs;
   const here = server ? tr("On this server") : tr("On this computer");
   // The local models worth offering: the catalog's three picks for your languages, the downloaded ones and the one in use.
@@ -184,8 +197,20 @@ export function VoicePage({ flash, server }: { flash: (text: string) => void; se
           })),
         ]
       : []),
-    { value: "h:cloud", label: tr("Cloud"), heading: true, disabled: true },
-    ...s.cloud.map((c) => ({ value: `cloud:${c.id}`, label: c.id === "xai" ? "Grok Voice Transcribe" : c.label, icon: CLOUD_ICON[c.id]() })), // i18n-ignore (a product name)
+    { value: "h:cloud", label: tr("Cloud · most accurate"), heading: true, disabled: true },
+    ...s.cloud.map((c) => {
+      const name = c.id === "xai" ? "Grok Voice Transcribe" : c.label; // i18n-ignore (a product name)
+      // Gemini is the recommended cloud service: a personal Google account's key transcribes free, without a card.
+      const label = c.id === RECOMMENDED_CLOUD ? (
+        <span className="speech-opt">
+          {name}
+          <span className="speech-opt-sub">{tr("Recommended · free to start")}</span>
+        </span>
+      ) : (
+        name
+      );
+      return { value: `cloud:${c.id}`, label, short: name, icon: CLOUD_ICON[c.id]() };
+    }),
   ];
   const setOnMac = async (on: boolean) => {
     const was = !!mac?.on;
@@ -228,10 +253,24 @@ export function VoicePage({ flash, server }: { flash: (text: string) => void; se
           ? tr("Local speech to text is too slow on this server. Add a cloud key, or pick a faster model.")
           : tr("Local speech to text is too slow on this computer. Add a cloud key, or pick a faster model.")
         : tr("Where your speech is turned into text.");
+  // The recommender: while no cloud service transcribes, the row says the cloud is more accurate and offers Gemini,
+  // whose free tier needs no card (a Google AI Studio key of a personal Google account).
+  const recommend = !mac?.on && s.route.engine !== "cloud" && s.cloud.some((c) => c.id === RECOMMENDED_CLOUD);
+  const subShown = recommend ? (
+    <>
+      {sub}{" "}
+      {tr("For the best transcripts, use a paid cloud service. Recommended: Gemini, free to start without a card.")}{" "}
+      <UiButton type="button" variant="link" size="sm" className="link-btn speech-recommend" onClick={() => pick(`cloud:${RECOMMENDED_CLOUD}`)}>
+        {tr("Use Gemini")}
+      </UiButton>
+    </>
+  ) : (
+    sub
+  );
 
   const transcribe = (
     <>
-      <SetRow label={tr("Transcribe with")} sub={sub}>
+      <SetRow label={tr("Transcribe with")} sub={subShown}>
         <Select ariaLabel={tr("Transcribe with")} className="speech-engine" value={value} placeholder={tr("Not set")} options={options} onChange={pick} withIcon />
       </SetRow>
       {cloud && !mac?.on && <CloudRows s={s} p={p} cloud={cloud} save={save} reload={load} flash={flash} />}
@@ -279,6 +318,8 @@ export function VoicePage({ flash, server }: { flash: (text: string) => void; se
       <Microphones />
       <h2 className="speech-section">{tr("Dictionary")}</h2>
       <Dictionary p={p} save={save} />
+      <h2 className="speech-section">{tr("Snippets")}</h2>
+      <Snippets p={p} save={save} />
     </div>
   );
 }
@@ -447,7 +488,7 @@ function Microphones() {
 
 /** A switch on the right of a row with a description (SetSwitch has no description line). */
 function Toggle({ on, label, onChange }: { on: boolean; label: string; onChange: (on: boolean) => void }) {
-  return <input type="checkbox" role="switch" className="switch" aria-label={label} checked={on} onChange={(e) => onChange(e.target.checked)} />;
+  return <Switch aria-label={label} checked={on} onCheckedChange={onChange} />;
 }
 
 function CloudRows({ s, p, cloud, save, reload, flash }: { s: SpeechStatus; p: SpeechPrefs; cloud: SpeechStatus["cloud"][number]; save: (patch: Partial<SpeechPrefs>) => Promise<void>; reload: () => Promise<unknown>; flash: (t: string) => void }) {
@@ -459,7 +500,7 @@ function CloudRows({ s, p, cloud, save, reload, flash }: { s: SpeechStatus; p: S
     <>
       {cloud.id === "custom" && (
         <SetRow label={tr("Address")} sub={tr("An OpenAI-compatible speech-to-text server, e.g. http://localhost:8000/v1")}>
-          <input className="set-input" value={url} placeholder="http://localhost:8000/v1" onChange={(e) => setUrl(e.target.value)} onBlur={() => url !== (p.cloud?.url ?? "") && void save({ cloud: { provider: cloud.id, url } })} aria-label={tr("Address")} />
+          <Input className="set-input" value={url} placeholder="http://localhost:8000/v1" onChange={(e) => setUrl(e.target.value)} onBlur={() => url !== (p.cloud?.url ?? "") && void save({ cloud: { provider: cloud.id, url } })} aria-label={tr("Address")} />
         </SetRow>
       )}
       {cloud.id === "gemini" && (
@@ -559,7 +600,7 @@ function KeyDialog({ cloud, url, picking = false, onClose, onDone }: { cloud: Sp
         <h2>{cloud.hasKey ? tr("Change {name} key", { name: cloud.label }) : tr("Add {name} key", { name: cloud.label })}</h2>
         <p className="dialog-lede">{picking ? tr("{name} needs your API key. Taskdesk tries it with one second of quiet audio and switches to {name} only when {name} takes it.", { name: cloud.label }) : tr("Taskdesk tries the key with one second of quiet audio and saves it only when {name} takes it.", { name: cloud.label })}</p>
         <KeyPageLink id={cloud.id} name={cloud.label} />
-        <input
+        <Input
           className="set-input speech-key-input"
           type="password"
           autoComplete="off"
@@ -578,7 +619,7 @@ function KeyDialog({ cloud, url, picking = false, onClose, onDone }: { cloud: Sp
         )}
         <div className="dialog-bar">
           {cloud.hasKey && (
-            <Button variant="ghost" size="sm" disabled={!!busy} onClick={() => void run("")}>
+            <Button busy={busy === "remove"} variant="ghost" size="sm" disabled={!!busy} onClick={() => void run("")}>
               {busy === "remove" ? tr("Removing…") : tr("Remove key")}
             </Button>
           )}
@@ -586,14 +627,8 @@ function KeyDialog({ cloud, url, picking = false, onClose, onDone }: { cloud: Sp
           <Button size="sm" variant="ghost" disabled={!!busy} onClick={onClose} kbd="esc">
             {tr("Cancel")}
           </Button>
-          <Button type="submit" size="sm" variant="primary" disabled={!key.trim() || !!busy} kbd="↵">
-            {busy === "check" ? (
-              <>
-                <Spinner size="sm" label={tr("Checking…")} /> {tr("Checking…")}
-              </>
-            ) : (
-              picking ? tr("Check and use") : tr("Check and save")
-            )}
+          <Button type="submit" size="sm" variant="primary" disabled={!key.trim() || (!!busy && busy !== "check")} busy={busy === "check"} kbd="↵">
+            {busy === "check" ? tr("Checking…") : picking ? tr("Check and use") : tr("Check and save")}
           </Button>
         </div>
       </form>
@@ -673,8 +708,7 @@ function TestRow({ onMac, cleanup }: { onMac: boolean; cleanup: boolean }) {
             </Button>
           </span>
         ) : (
-          <Button size="sm" disabled={state === "working"} onClick={() => void start()}>
-            {state === "working" ? <Spinner /> : <I.mic />}
+          <Button size="sm" busy={state === "working"} icon={<I.mic />} onClick={() => void start()}>
             {state === "working" ? tr("Transcribing…") : tr("Record")}
           </Button>
         )}
@@ -828,16 +862,19 @@ function Dictionary({ p, save }: { p: SpeechPrefs; save: (patch: Partial<SpeechP
   const [term, setTerm] = useState("");
   const add = () => {
     const t = term.trim();
-    if (!t || p.words.some((w) => w.term.toLowerCase() === t.toLowerCase())) return setTerm("");
+    if (!t) return setTerm("");
+    const existing = p.words.find((w) => w.term.toLowerCase() === t.toLowerCase());
+    if (existing && !existing.learned && existing.term === t) return setTerm("");
     setTerm("");
-    void save({ words: [...p.words, { term: t, aliases: [] }] });
+    const rest = p.words.filter((w) => w.term.toLowerCase() !== t.toLowerCase());
+    void save({ words: [...rest, { term: t, aliases: existing?.aliases ?? [] }] });
   };
   return (
     <SetGroup>
       <div className="speech-dict-head">
         <span className="set-label set-label-2">
           <span>{tr("Your dictionary")}</span>
-          <span className="set-sub">{tr("Names and terms to spell your way.")}</span>
+          <span className="set-sub">{tr("Names and terms to spell your way; words you correct after dictating are added automatically.")}</span>
         </span>
       </div>
       <form
@@ -847,7 +884,7 @@ function Dictionary({ p, save }: { p: SpeechPrefs; save: (patch: Partial<SpeechP
           add();
         }}
       >
-        <input className="set-input" value={term} placeholder={tr("Add a word or name")} aria-label={tr("Add a word or name")} onChange={(e) => setTerm(e.target.value)} />
+        <Input className="set-input" value={term} placeholder={tr("Add a word or name")} aria-label={tr("Add a word or name")} onChange={(e) => setTerm(e.target.value)} />
         <Button type="submit" size="sm" disabled={!term.trim()}>
           {tr("Add")}
         </Button>
@@ -855,8 +892,9 @@ function Dictionary({ p, save }: { p: SpeechPrefs; save: (patch: Partial<SpeechP
       {p.words.length > 0 && (
         <div className="speech-words">
           {p.words.map((w) => (
-            <span className="speech-word" key={w.term}>
+            <span className="speech-word" key={w.term} data-tip={w.learned ? tr("Learned from a correction") : undefined}>
               {w.term}
+              {w.learned && <span className="speech-word-learned" aria-label={tr("Learned from a correction")}>·</span>}
               <IconButton size="xs" className="speech-word-x" label={tr("Remove {name}", { name: w.term })} onClick={() => void save({ words: p.words.filter((x) => x.term !== w.term) })}>
                 <I.close />
               </IconButton>
@@ -864,6 +902,52 @@ function Dictionary({ p, save }: { p: SpeechPrefs; save: (patch: Partial<SpeechP
           ))}
         </div>
       )}
+    </SetGroup>
+  );
+}
+
+function Snippets({ p, save }: { p: SpeechPrefs; save: (patch: Partial<SpeechPrefs>) => Promise<void> }) {
+  const tr = useT();
+  const [cue, setCue] = useState("");
+  const [text, setText] = useState("");
+  const snippets = p.snippets ?? [];
+  const add = () => {
+    const c = cue.replace(/\s+/g, " ").trim();
+    const t = text.trim();
+    if (c.length < 2 || !t) return;
+    setCue("");
+    setText("");
+    const next = [...snippets.filter((s) => s.cue.toLowerCase() !== c.toLowerCase()), { cue: c, text: t }].sort((a, b) => a.cue.localeCompare(b.cue));
+    void save({ snippets: next });
+  };
+  return (
+    <SetGroup>
+      <div className="speech-dict-head">
+        <span className="set-label set-label-2">
+          <span>{tr("Your snippets")}</span>
+          <span className="set-sub">{tr("Say the cue while dictating and its text goes in instead; a dictation of only the cue becomes the whole text.")}</span>
+        </span>
+      </div>
+      {snippets.map((s) => (
+        <SetRow key={s.cue} label={s.cue} sub={s.text.length > 80 ? `${s.text.slice(0, 80)}…` : s.text}>
+          <IconButton size="xs" className="speech-word-x" label={tr("Remove {name}", { name: s.cue })} onClick={() => void save({ snippets: snippets.filter((x) => x.cue !== s.cue) })}>
+            <I.close />
+          </IconButton>
+        </SetRow>
+      ))}
+      <form
+        className="speech-snippet-add"
+        onSubmit={(e) => {
+          e.preventDefault();
+          add();
+        }}
+      >
+        <Input className="set-input speech-snippet-cue" value={cue} placeholder={tr("Cue, e.g. my calendar link")} aria-label={tr("Cue")} onChange={(e) => setCue(e.target.value)} />
+        <Input className="set-input speech-snippet-text" value={text} placeholder={tr("Text")} aria-label={tr("Text")} onChange={(e) => setText(e.target.value)} />
+        <Button type="submit" size="sm" disabled={cue.trim().length < 2 || !text.trim()}>
+          {tr("Add")}
+        </Button>
+      </form>
     </SetGroup>
   );
 }
