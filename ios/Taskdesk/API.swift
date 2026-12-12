@@ -761,6 +761,12 @@ struct API {
         let c = URLSessionConfiguration.default
         c.timeoutIntervalForRequest = 12
         c.waitsForConnectivity = false
+        // No URLSession cache: the app keeps its own copies (the list, chats, pictures in memory), the polls send their
+        // ETags themselves, and the default cache wrote every poll's answer to disk.
+        c.urlCache = nil
+        c.requestCachePolicy = .reloadIgnoringLocalCacheData
+        // The list poll, its to-dos, issues and Bots, the open chat and pictures go out together.
+        c.httpMaximumConnectionsPerHost = 8
         c.protocolClasses = [DemoURLProtocol.self] + (c.protocolClasses ?? [])
         return URLSession(configuration: c)
     }
@@ -963,6 +969,8 @@ struct API {
 
     // The to-do list (server/todos.ts): own to-dos and groups; a done card's to-do changes through the `todo` action.
     func todos() async throws -> TodosPage { try JSONDecoder().decode(TodosPage.self, from: await send("/api/todos", timeout: 6)) }
+    /// The list poll's read (`etag`: the copy the Store has): nil `value` when it did not change (a 304 without a body).
+    func todos(etag: String?) async throws -> (value: TodosPage?, etag: String?) { try await polled("/api/todos", TodosPage.self, etag: etag) }
     func addTodo(_ body: [String: Any]) async throws { _ = try await send("/api/todos", method: "POST", body: body) }
     func editTodo(_ id: String, _ body: [String: Any]) async throws { _ = try await send("/api/todos/\(id)", method: "POST", body: body) }
     func deleteTodo(_ id: String) async throws { _ = try await send("/api/todos/\(id)", method: "DELETE") }
@@ -975,6 +983,7 @@ struct API {
     }
     // Issues (routes/issues.ts): the list with groups, labels and people; a new issue; changes by id (or key).
     func issues() async throws -> IssueList { try JSONDecoder().decode(IssueList.self, from: await send("/api/issues", timeout: 6)) }
+    func issues(etag: String?) async throws -> (value: IssueList?, etag: String?) { try await polled("/api/issues", IssueList.self, etag: etag) }
     func addIssue(_ body: [String: Any]) async throws -> Issue { try JSONDecoder().decode(Issue.self, from: await send("/api/issues", method: "POST", body: body)) }
     func editIssue(_ ref: String, _ body: [String: Any]) async throws { _ = try await send("/api/issues/\(ref.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? ref)", method: "POST", body: body) }
     func addTodoGroup(_ name: String) async throws -> TodoGroup { try JSONDecoder().decode(TodoGroup.self, from: await send("/api/todos/groups", method: "POST", body: ["name": name])) }
@@ -1004,6 +1013,14 @@ struct API {
     func folders() async throws -> [Folder] { try JSONDecoder().decode([Folder].self, from: await send("/api/folders")) }
     func me() async throws -> Me { try JSONDecoder().decode(Me.self, from: await send("/api/me", timeout: 6)) }
     func bots() async throws -> [BotStats] { try JSONDecoder().decode([BotStats].self, from: await send("/api/bots", timeout: 6)) }
+    func bots(etag: String?) async throws -> (value: [BotStats]?, etag: String?) { try await polled("/api/bots", [BotStats].self, etag: etag) }
+    /// A read the app polls with the ETag of its copy (server routes/router.ts jsonCached): nil `value` when the server
+    /// answered 304, so nothing is downloaded or decoded and the Store sets nothing.
+    func polled<T: Decodable>(_ path: String, _ type: T.Type, etag: String?, timeout: TimeInterval = 6) async throws -> (value: T?, etag: String?) {
+        let r = try await exchange(path, timeout: timeout, ifNoneMatch: etag)
+        if r.notModified { return (nil, r.etag ?? etag) }
+        return (try JSONDecoder().decode(T.self, from: r.data), r.etag)
+    }
     func people() async throws -> [PersonItem] { try JSONDecoder().decode([PersonItem].self, from: await send("/api/people", timeout: 6)) }
     /// The Claude accounts and their usage; `refresh` checks every account now (slower).
     func accounts(refresh: Bool = false) async throws -> [AccountUsage] {

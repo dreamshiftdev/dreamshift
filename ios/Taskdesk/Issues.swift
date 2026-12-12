@@ -265,12 +265,16 @@ enum IssueRules {
 
 extension Store {
     /// Loads the issue list; a server without the tracker (404, or a phone listener that refuses it) hides the tab.
+    /// Always the whole list (no ETag sent): after an edit the list on screen may hold a local change the server did
+    /// not take. Its ETag goes to the list poll (Store.loadAlongside).
     func loadIssues() async {
         guard let api else { return }
         do {
-            let l = try await api.issues()
-            if l != issueList { issueList = l }
+            let r = try await api.issues(etag: nil)
+            issuesEtag = r.etag
+            if let l = r.value, l != issueList { issueList = l }
         } catch APIError.http(let code, _) where code == 404 || code == 403 {
+            issuesEtag = nil
             if issueList != nil { issueList = nil }
         } catch {
             // Offline or slow: keep what was there.

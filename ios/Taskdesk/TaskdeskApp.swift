@@ -16,6 +16,10 @@ struct TaskdeskApp: App {
     /// A computer's join code opened from the Camera app: a short note instead of nothing.
     @State private var computerLink = false
     @State private var code: CodeLink?
+    /// The Store polls (started on `.active` after the background, stopped only in the background).
+    @State private var running = false
+    /// When the app went into the background (nil: it was not, since the last start).
+    @State private var leftAt: Date?
 
     init() {
         KeychainNames.migrate()  // before anything reads a key: older builds named the items differently
@@ -68,29 +72,40 @@ struct TaskdeskApp: App {
                 Text(tr("Taskdesk at {address}. Connect only to your own Taskdesk or your team's server.", ["address": p.label]))
             }
             .onChange(of: phase, initial: true) { _, p in
-                if p == .active {
-                    WarmNetwork.back()
-                    MeshNet.cameToFront()
-                    store.start()
+                switch p {
+                case .active:
                     // A share the extension could not open the app for: it waits in the App Group.
                     store.takeShared()
+                    // Back from `.inactive` only (Control Center, Face ID, the app switcher): nothing was stopped, so
+                    // nothing starts again.
+                    if running { return }
+                    running = true
+                    // A short look at another app: the connections and who the phone is are still good (Store.start).
+                    let quick = leftAt.map { Date().timeIntervalSince($0) < Store.quickReturn } ?? false
+                    leftAt = nil
+                    WarmNetwork.back()
+                    MeshNet.cameToFront()
+                    store.start(quick: quick)
                     if let p = store.pairing, !p.isDemo {
-                        Task { await Push.shared.checkVault() }
+                        // The approval poll reads the open requests at once; the Mac's logins key check after a real stay away.
+                        if !quick { Task { await Push.shared.checkVault() } }
                         ApprovalCenter.shared.start()
                     }
                     LiveText.removeOldModel()
                     #if DEBUG
                     Dictation.runDemoIfRequested()
                     #endif
-                } else {
+                case .background:
+                    running = false
+                    leftAt = Date()
                     store.stop()
                     ApprovalCenter.shared.stop()
                     // The Taskdesk network's node ends in the background (the next request starts it again), after
                     // a short while: a quick look at another app comes back to a running node and a current list.
-                    if p == .background {
-                        WarmNetwork.leave()
-                        BackgroundRefresh.schedule()
-                    }
+                    WarmNetwork.leave()
+                    BackgroundRefresh.schedule()
+                default:
+                    break // `.inactive`: the app is still on screen (a sheet of iOS over it); the polls go on
                 }
             }
         }
