@@ -10,6 +10,8 @@ import { Lightbox } from "./Lightbox.tsx";
 import { fileSize } from "./mailview.ts";
 import { emojiChar, onlyEmoji, parseMrkdwn, placeOf, type Block, type Inline } from "./slackview.ts";
 import { IconButton } from "./ui.tsx";
+import { Toggle } from "./components/ui/toggle.tsx";
+import { SlackReactPicker } from "./SlackReact.tsx";
 
 // Slack's standard emoji (about 45 KB), loaded once when the first Slack conversation opens.
 let emojiMap: Record<string, string> | null = null;
@@ -33,7 +35,7 @@ type Ctx = { view: SlackView; emoji: Record<string, string> | null; big?: boolea
 /** A person's name in this workspace (their display name, as Slack shows it). */
 export const slackName = (view: SlackView, id: string) => view.people?.[id]?.name ?? id;
 
-function Emoji({ name, skin, ctx }: { name: string; skin?: number; ctx: Ctx }) {
+function Emoji({ name, skin, text = `:${name}:`, ctx }: { name: string; skin?: number; text?: string; ctx: Ctx }) {
   const ch = emojiChar(ctx.emoji, name, skin);
   if (ch)
     return (
@@ -42,14 +44,15 @@ function Emoji({ name, skin, ctx }: { name: string; skin?: number; ctx: Ctx }) {
       </span>
     );
   const custom = ctx.view.emoji?.[name];
-  if (custom) return <CustomEmoji name={name} src={custom} />;
-  return <>{`:${name}:`}</>;
+  if (custom) return <CustomEmoji name={name} src={custom} text={text} />;
+  // Not an emoji ("Foo::Bar::Baz", "Config:Prod:EU"): the text as written, case and all.
+  return <>{text}</>;
 }
 
-/** A workspace's own emoji; its name as text when the picture does not load. */
-function CustomEmoji({ name, src }: { name: string; src: string }) {
+/** A workspace's own emoji; the text as written when the picture does not load. */
+function CustomEmoji({ name, src, text }: { name: string; src: string; text: string }) {
   const [broken, setBroken] = useState(false);
-  if (broken) return <>{`:${name}:`}</>;
+  if (broken) return <>{text}</>;
   return <img className="sl-emoji-img" src={src} alt={`:${name}:`} title={`:${name}:`} loading="lazy" onError={() => setBroken(true)} />;
 }
 
@@ -107,7 +110,7 @@ function Inlines({ kids, ctx }: { kids: Inline[]; ctx: Ctx }): ReactNode {
           </span>
         );
       case "emoji":
-        return <Emoji key={i} name={x.name} skin={x.skin} ctx={ctx} />;
+        return <Emoji key={i} name={x.name} skin={x.skin} text={x.text} ctx={ctx} />;
     }
   });
 }
@@ -176,7 +179,7 @@ function Avatar({ view, m }: { view: SlackView; m: SlackViewMessage }) {
 }
 
 /** One message as Slack shows it. `fallback` is the Inbox's own avatar (initials) when Slack has no picture. */
-export function SlackMessage(props: { m: SlackViewMessage; view: SlackView; emoji: Record<string, string> | null; className: string; time: string; title: string; fallback: ReactNode; youLabel?: boolean }) {
+export function SlackMessage(props: { m: SlackViewMessage; view: SlackView; emoji: Record<string, string> | null; className: string; time: string; title: string; fallback: ReactNode; youLabel?: boolean; /** the person's own reaction, added (on) or taken away; none: reactions only show */ onReact?: (name: string, on: boolean) => void }) {
   const { m, view, emoji } = props;
   const tr = useT();
   const [lightbox, setLightbox] = useState<number | null>(null);
@@ -196,6 +199,7 @@ export function SlackMessage(props: { m: SlackViewMessage; view: SlackView; emoj
           {m.url ? (
             <>
               <span className="ib-macts">
+                {props.onReact && <SlackReactPicker map={emoji} custom={view.emoji ?? {}} onPick={(n) => props.onReact!(n, !m.reactions.some((r) => r.name === n && r.mine))} />}
                 <IconButton size="sm" label={tr("Open in Slack")} tip={tr("Open in Slack")} onClick={() => window.open(m.url, "_blank", "noopener,noreferrer")}>
                   <I.external />
                 </IconButton>
@@ -250,13 +254,21 @@ export function SlackMessage(props: { m: SlackViewMessage; view: SlackView; emoj
         {m.reactions.length > 0 && (
           <div className="react-chips sl-reactions">
             {m.reactions.map((r) => (
-              <span key={r.name} className={`react-chip${r.mine ? " mine" : ""}`} data-tip={tr("{who} reacted with {emoji}", { who: r.users.map((u) => (u === view.me ? tr("You") : slackName(view, u))).join(", "), emoji: `:${r.name}:` })}>
+              <Toggle
+                key={r.name}
+                className={`react-chip${r.mine ? " mine" : ""}`}
+                disabled={!props.onReact}
+                pressed={r.mine}
+                data-tip={tr("{who} reacted with {emoji}", { who: r.users.map((u) => (u === view.me ? tr("You") : slackName(view, u))).join(", "), emoji: `:${r.name}:` })}
+                onPressedChange={(on) => props.onReact?.(r.name, on)}
+              >
                 <span className="react-emoji">
                   <Emoji name={r.name.split("::")[0]} skin={Number(/::skin-tone-([2-6])/.exec(r.name)?.[1]) || undefined} ctx={{ view, emoji }} />
                 </span>
                 <span className="react-n">{r.count}</span>
-              </span>
+              </Toggle>
             ))}
+            {props.onReact && <SlackReactPicker small map={emoji} custom={view.emoji ?? {}} onPick={(n) => props.onReact!(n, !m.reactions.some((r) => r.name === n && r.mine))} />}
           </div>
         )}
         {m.replies && !m.reply ? <div className="sl-small muted sl-replies">{m.replies === 1 ? tr("1 reply") : tr("{n} replies", { n: m.replies })}</div> : null}

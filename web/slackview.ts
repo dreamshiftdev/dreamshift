@@ -11,7 +11,7 @@ export type Inline =
   | { k: "user"; id: string; label?: string }
   | { k: "channel"; id: string; name?: string }
   | { k: "special"; label: string }
-  | { k: "emoji"; name: string; skin?: number };
+  | { k: "emoji"; name: string; skin?: number; /** as written, shown when no emoji has the name */ text: string };
 export type Block = { k: "p"; kids: Inline[] } | { k: "pre"; text: string } | { k: "quote"; kids: Block[] };
 
 const unescape = (s: string) => s.replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&");
@@ -20,7 +20,8 @@ const SAFE_LINK = /^(https?:|mailto:)/i;
 /** One <…> entity of Slack's format. */
 export function entity(body: string): Inline {
   const [head, ...rest] = body.split("|");
-  const label = rest.length ? unescape(rest.join("|")) : undefined;
+  const rawLabel = rest.length ? rest.join("|") : undefined;
+  const label = rawLabel !== undefined ? unescape(rawLabel) : undefined;
   if (head.startsWith("@")) return { k: "user", id: head.slice(1), ...(label ? { label: label.replace(/^@/, "") } : {}) };
   if (head.startsWith("#")) return { k: "channel", id: head.slice(1), ...(label ? { name: label } : {}) };
   if (head.startsWith("!")) {
@@ -31,7 +32,7 @@ export function entity(body: string): Inline {
     return { k: "text", text: label ?? `@${what}` };
   }
   const href = unescape(head);
-  if (SAFE_LINK.test(href)) return { k: "link", href, kids: label ? inline(label, true) : [{ k: "text", text: href.replace(/^mailto:/i, "") }] };
+  if (SAFE_LINK.test(href)) return { k: "link", href, kids: rawLabel ? inline(rawLabel, true) : [{ k: "text", text: href.replace(/^mailto:/i, "") }] };
   return { k: "text", text: label ?? href };
 }
 
@@ -49,12 +50,14 @@ const TOKENS: [Inline["k"] | "ent", RegExp][] = [
 /** Inline text → nodes. `escaped`: the text is still in Slack's escaped form (it always is, except link labels). */
 export function inline(text: string, escaped = true): Inline[] {
   const out: Inline[] = [];
-  const push = (t: string) => {
-    if (!t) return;
-    const s = escaped ? unescape(t) : t;
+  const pushRaw = (s: string) => {
+    if (!s) return;
     const last = out.at(-1);
     if (last?.k === "text") last.text += s;
     else out.push({ k: "text", text: s });
+  };
+  const push = (t: string) => {
+    if (t) pushRaw(escaped ? unescape(t) : t);
   };
   let rest = text;
   for (let guard = 0; rest && guard < 5000; guard++) {
@@ -68,10 +71,10 @@ export function inline(text: string, escaped = true): Inline[] {
     push(rest.slice(0, m.index));
     if (k === "ent") {
       const e = entity(m[1]);
-      if (e.k === "text") push(e.text);
+      if (e.k === "text") pushRaw(e.text);
       else out.push(e);
     } else if (k === "code") out.push({ k: "code", text: codeText(m[1]) });
-    else if (k === "emoji") out.push({ k: "emoji", name: m[1].toLowerCase(), ...(m[2] ? { skin: Number(m[2]) } : {}) });
+    else if (k === "emoji") out.push({ k: "emoji", name: m[1].toLowerCase(), ...(m[2] ? { skin: Number(m[2]) } : {}), text: m[0] });
     else out.push({ k: k as "b" | "i" | "s", kids: inline(m[1], escaped) });
     rest = rest.slice(m.index + m[0].length);
   }
@@ -165,3 +168,100 @@ export function emojify(text: string, map: Record<string, string> | null): strin
   if (!map) return text;
   return text.replace(/:([a-z0-9_+'-]{1,100}):(?::skin-tone-([2-6]):)?/gi, (all, n: string, skin?: string) => emojiChar(map, n.toLowerCase(), skin ? Number(skin) : undefined) ?? all);
 }
+
+/** The person's reactions after a click (pure, for the instant update): adds `me` to the reaction or takes it away. */
+export function toggleReaction<R extends { name: string; count: number; users: string[]; mine: boolean }>(list: R[], name: string, me: string, on: boolean): R[] {
+  const have = list.find((r) => r.name === name);
+  if (on) {
+    if (have?.mine) return list;
+    if (have) return list.map((r) => (r === have ? { ...r, count: r.count + 1, users: [...r.users, me], mine: true } : r));
+    return [...list, { name, count: 1, users: [me], mine: true } as R];
+  }
+  if (!have?.mine) return list;
+  if (have.count <= 1) return list.filter((r) => r !== have);
+  return list.map((r) => (r === have ? { ...r, count: r.count - 1, users: r.users.filter((u) => u !== me), mine: false } : r));
+}
+
+/** Slack's quick reactions, like its own hover bar. */
+export const QUICK_REACTIONS = ["white_check_mark", "eyes", "raised_hands", "+1", "heart", "joy", "tada", "pray"];
+
+/** Emoji whose name matches what the person typed: name starts first, then words inside, then anywhere; the
+ *  workspace's own emoji among them. At most `limit`. */
+export function searchEmoji(map: Record<string, string> | null, custom: Record<string, string>, q: string, limit = 40): string[] {
+  const s = q.trim().toLowerCase().replace(/^:|:$/g, "");
+  const names = [...Object.keys(custom), ...Object.keys(map ?? {})].filter((n) => !n.startsWith("skin-tone-"));
+  if (!s) return QUICK_REACTIONS.slice(0, limit);
+  const seen = new Set<string>();
+  const out: string[] = [];
+  const take = (ok: (n: string) => boolean) => {
+    for (const n of names) {
+      if (out.length >= limit) return;
+      if (!seen.has(n) && ok(n)) seen.add(n), out.push(n);
+    }
+  };
+  take((n) => n.startsWith(s));
+  take((n) => n.split(/[_-]/).some((w) => w.startsWith(s)));
+  take((n) => n.includes(s));
+  return out;
+}
+
+// ---- Compose (the reply box of a Slack conversation, SlackCompose.tsx) ----
+
+export type Member = { id: string; name: string; full?: string; avatar?: string };
+
+/** The @word the caret is in: where its @ starts and what is typed after it; null when the caret is not in one. */
+export function mentionQuery(text: string, caret: number): { start: number; q: string } | null {
+  const before = text.slice(0, caret);
+  const m = /(^|[\s(\[{"'>])@([\p{L}\p{N}._-]{0,40})$/u.exec(before);
+  return m ? { start: caret - m[2].length - 1, q: m[2] } : null;
+}
+
+/** Members whose display name, full name or a word of them starts with the query, the first ones first. */
+export function matchMembers(members: Member[], q: string, limit = 8): Member[] {
+  const s = q.toLowerCase();
+  const words = (m: Member) => [m.name, m.full ?? ""].flatMap((x) => x.toLowerCase().split(/[\s._-]+/)).filter(Boolean);
+  const head = members.filter((m) => m.name.toLowerCase().startsWith(s) || (m.full ?? "").toLowerCase().startsWith(s));
+  const rest = members.filter((m) => !head.includes(m) && words(m).some((w) => w.startsWith(s)));
+  return [...head, ...rest].slice(0, limit);
+}
+
+/** Puts "@Name " in place of the typed @word; the new text and where the caret goes. */
+export function insertMention(text: string, start: number, caret: number, name: string): { text: string; caret: number } {
+  const ins = `@${name} `;
+  const after = text.slice(caret).replace(/^[\p{L}\p{N}._-]*/u, "").replace(/^ /, "");
+  return { text: text.slice(0, start) + ins + after, caret: start + ins.length };
+}
+
+/** The reply as Slack takes it: "@Name" of a known person becomes a real mention (<@ID>), the longest names first, only
+ *  at a word end; &, < and > are escaped as Slack wants (a mention or a link already in Slack's own form stays). */
+export function toSlackText(text: string, people: Member[]): string {
+  const names = new Map<string, string>();
+  for (const p of people) for (const n of [p.name, p.full]) if (n && !names.has(n.toLowerCase())) names.set(n.toLowerCase(), p.id);
+  const sorted = [...names.keys()].sort((a, b) => b.length - a.length);
+  const keep: string[] = [];
+  // Slack's own <…> forms stay as they are; everything else is escaped.
+  let out = text.replace(/<(@[UW][A-Z0-9]+|#[CG][A-Z0-9]+(\|[^<>]*)?|!(here|channel|everyone)|https?:[^<>\s]+)>/g, (all) => `\u0000${keep.push(all) - 1}\u0000`);
+  out = out.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+  // The lookbehind reads the text itself, so "@Ana and @Bo" finds both.
+  out = out.replace(/(?<![\p{L}\p{N}_@.])@([\p{L}\p{N}][^\n@]{0,80})/gu, (all, rest: string) => {
+    const low = rest.toLowerCase();
+    const hit = sorted.find((n) => low.startsWith(n) && !/[\p{L}\p{N}_]/u.test(rest.charAt(n.length)));
+    if (hit) return `<@${names.get(hit)}>${rest.slice(hit.length)}`;
+    const special = /^(here|channel|everyone)(?![\p{L}\p{N}_])/u.exec(low);
+    if (special) return `<!${special[1]}>${rest.slice(special[1].length)}`;
+    return all;
+  });
+  // "> " at a line start stays a quote.
+  out = out.replace(/(^|\n)&gt; /g, "$1> ");
+  return out.replace(/\u0000(\d+)\u0000/g, (_, i: string) => keep[Number(i)]);
+}
+
+/** ⌘B, ⌘I, ⌘⇧X: the selection wrapped in Slack's marker (or the marker taken off again). */
+export function wrapSelection(text: string, s: number, e: number, mark: string): { text: string; s: number; e: number } {
+  const inner = text.slice(s, e);
+  if (text.slice(s - mark.length, s) === mark && text.slice(e, e + mark.length) === mark) return { text: text.slice(0, s - mark.length) + inner + text.slice(e + mark.length), s: s - mark.length, e: e - mark.length };
+  return { text: text.slice(0, s) + mark + inner + mark + text.slice(e), s: s + mark.length, e: e + mark.length };
+}
+
+/** Whether the reply has anything Slack formats (then a preview shows how it will look). */
+export const hasMarkup = (text: string) => /[*_~`>]|:[a-z0-9_+'-]+:|@\S|^[•-] /im.test(text);

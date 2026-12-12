@@ -1,12 +1,16 @@
 // The setup checklist (server/setupitems.ts, web/SetupChecklist.tsx).
 //   GET  /api/setup-items              { platform, items: [definition + state], open } for the person
-//   POST /api/setup-items/<id>         { action: done|undone|skip|decline|unskip, note? } (decline: "no, not needed"; unskip clears skip and decline): `by` is "agent" when a task's agent
+//   POST /api/setup-items/<id>         { action: done|undone|skip|decline|unskip|start, note? } (decline: "no, not needed"; unskip clears skip and decline; start: running in background): `by` is "agent" when a task's agent
 //                                      calls it (the `api` tool), else "person"
 //   POST /api/setup-items/agent        { ids? }: starts the "Set up Taskdesk" task with the open, not skipped items
 //                                      (or only `ids`); a second click while it works opens it again
 //   GET  /api/mac-permissions          (Mac) { installed, accessibility, screenRecording }: Cua Driver's own permissions (read-only)
 //   POST /api/mac-permissions/cua      (Mac) opens Cua Driver's guide that walks through both switches
 //   POST /api/github/login             { star? }: the GitHub sign-in in a terminal; star: true stars Taskdesk after it worked
+//   GET  /api/github/login/<id>        { code, url, done, ok }: that sign-in's one-time code (the phone apps, no terminal view)
+//   GET  /api/github/app               the GitHub App the sign-in uses { slug, clientId, own, installUrl, signedIn }
+//   POST /api/github/app               { slug, clientId } the person's own app | { reset: true } Taskdesk Agents (the
+//                                      person only; another app drops the old sign-in: { signedOut: true })
 //   POST /api/setup/create-server      { provider?, size? }: opens "Create my server" in the person's open desktop app
 //                                      (also for the setup agent); 409 with the docs/deploy.md way when none is open
 import fs from 'node:fs';
@@ -15,7 +19,8 @@ import path from 'node:path';
 import type { Router } from './router.ts';
 import { DEMO, json, readBody, route } from './router.ts';
 import type { Ctx } from '../ctx.ts';
-import { ctxPerson, personHome, trackTerminal } from '../authz.ts';
+import { canAttachTerminal, ctxPerson, personHome, trackTerminal } from '../authz.ts';
+import { githubDeviceOf } from '../ghdevice.ts';
 import { MODE, isServer } from '../mode.ts';
 import { getProvider, listProviders } from '../providers.ts';
 import { defaultProvider } from '../modelready.ts';
@@ -34,7 +39,7 @@ import { starRepo } from '../githubstar.ts';
 import { modelFor } from './accounts.ts';
 import { claudeConfigured } from '../accounts.ts';
 import { broadcast, createTask, getTask, type Task } from '../store.ts';
-import { STEP_ACTIONS, cleanSteps, computerOn, defaultSteps, isStepId, loadTour, mark, saveTour, usesOf, view, type Action as StepAction, type StepId, type Tour, type Who } from '../onboarding.ts';
+import { STEP_ACTIONS, cleanSteps, computerEffect, computerOn, defaultSteps, isStepId, loadTour, mark, saveTour, usesOf, view, type Action as StepAction, type StepId, type Tour, type Who } from '../onboarding.ts';
 import { invalidateClaudeLogin, modelsReady } from '../modelready.ts';
 import { INSTALL_IDS, demoStatus, installStatus, startInstall, type InstallId } from '../installer.ts';
 import { claudeBin } from '../runner.ts';
@@ -46,9 +51,9 @@ import { send } from '../runner.ts';
 import { capsFor, setupBase } from './system.ts';
 import { dictationStatus } from '../dictate.ts';
 import { cuaPermissions, startCuaGrant } from '../macperms.ts';
-import { GH_LOGIN_CARD, forgetGithubLogin, ghLoginCommand, githubLoginSettled } from '../github.ts';
-import { openTerminal } from '../terminal.ts';
-import { ACTIONS, applyAction, isItemId, isMailConnector, itemsFor, loadStored, loginsState, openItems, phoneItemFor, phoneState, resolve, saveStored, type Action, type Detected, type ItemId, type Platform } from '../setupitems.ts';
+import { GH_LOGIN_CARD, forgetGithubLogin, ghLoginCommand, githubApp, githubAppProblem, githubLoginSettled, setGithubApp } from '../github.ts';
+import { openTerminal, terminalOutput } from '../terminal.ts';
+import { ACTIONS, applyAction, isItemId, sessionItems, isMailConnector, itemsFor, loadStored, loginsState, openItems, phoneItemFor, phoneState, resolve, saveStored, serverCuaState, type Action, type Detected, type ItemId, type Platform } from '../setupitems.ts';
 import { createServerPreset, desktopOpen } from '../desktopwindows.ts';
 
 /** WhatsApp: the cheap summary of `GET /api/whatsapp` (available, linked, state, masked number, allowed count). */
@@ -112,16 +117,20 @@ async function detect(ctx: Ctx): Promise<Partial<Record<ItemId, Detected>>> {
   // The GitHub CLI's login (as the person): known within a minute of a sign-in; the app asks again by itself.
   const gh = await githubLoginSettled(isMultiplayer() ? ctxPerson(ctx) : undefined);
   out.github = gh ? { ok: true, detail: gh } : { ok: false };
+  out.dictation = dictationStatus(person).installed ? { ok: true, detail: 'Installed' } : { ok: false, detail: 'Not set up (Settings › Voice)' };
   if (platform === 'server') {
     out.logins = loginsState(vaultsOf(isMultiplayer() ? (person ?? '') : ''));
     const sec = serverSecurity();
     out.security = !sec.installed ? { ok: false, na: 'Comes with the next server update' } : securityDone(sec) ? { ok: true, detail: `Firewall on, SSH ${sec.ssh === 'private' ? 'only over the private network' : sec.ssh === 'public' ? 'public with keys only' : 'off'}` } : { ok: false };
     const mac = macStatus(person);
     out.mac = mac.online ? { ok: true, detail: 'Online' } : mac.macs.length || macGuardShown(person) ? { ok: true, detail: 'Paired, offline now' } : mac.pending ? { ok: false, detail: `${mac.pending.hostName ?? mac.pending.name} waits for your OK (⇧D)` } : { ok: false };
+    // Computer use on the person's computer (a yes in the tour comes back here as an open item the agent installs).
+    out.cua = serverCuaState({ allowed: getSettings(ctx.person ?? null).features.computerUse === true, computer: mac.macs.length > 0, cua: mac.macs.some((m) => m.online && !!m.info?.caps.includes('cua')) });
   } else {
     out.chrome = s.chrome ? (s.connections.some((c) => /chrome-devtools/i.test(c)) ? { ok: true, detail: 'Chrome and its connector' } : { ok: false, detail: 'Connector not added (taskdesk add chrome-devtools)' }) : { ok: false, detail: 'Google Chrome is not installed' };
-    out.dictation = dictationStatus().installed ? { ok: true, detail: 'Installed' } : { ok: false, detail: 'Not installed (the setup session installs it)' };
-    out.cua = await cuaState(s.connections.some((c) => /cua/i.test(c)));
+    // Cua Driver is not touched before the person's yes to computer use: running it (even its read-only status) makes
+    // macOS attribute app access to Taskdesk, and its notice came in the middle of the first-start tour.
+    out.cua = getSettings(ctx.person ?? null).features.computerUse === true ? await cuaState(s.connections.some((c) => /cua/i.test(c))) : { ok: false, detail: 'Waiting for your yes to computer use' };
     out.awake = getSettings().keepAwake ? { ok: true, detail: 'On' } : { ok: false };
   }
   return out;
@@ -133,8 +142,8 @@ async function checklist(ctx: Ctx) {
   const states = resolve(items, await detect(ctx), loadStored(ctx.person));
   return {
     platform,
-    items: items.map((i, n) => ({ title: i.title, about: i.about, optional: !!i.optional, ...(i.recommended ? { recommended: true } : {}), manual: i.manual, you: i.agent.you, ...states[n] })),
-    open: states.filter((s) => s.state === 'todo').length,
+    items: items.map((i, n) => ({ title: i.title, about: i.about, optional: !!i.optional, ...(i.recommended ? { recommended: true } : {}), manual: i.manual, ...(i.phone ? { phone: i.phone } : {}), you: i.agent.you, ...states[n] })),
+    open: states.filter((s) => s.state === 'todo' || s.state === 'running').length,
     agentTask: setupTaskOf(ctx.person)?.status === 'working' ? setupTaskOf(ctx.person)!.id : null,
     // The setup task while it is not archived (working or waiting for the person): the app shows the checklist next to it.
     setupTask: setupTaskOf(ctx.person)?.id ?? null,
@@ -167,8 +176,10 @@ async function startSetupAgent(ctx: Ctx, want: string[] | null): Promise<{ task:
   if (open && open.status === 'working') return { task: open };
   const items = itemsFor(platform);
   const states = resolve(items, await detect(ctx), loadStored(ctx.person));
-  const todo = want ? items.filter((i) => want.includes(i.id) && states.find((s) => s.id === i.id)?.state !== 'na') : openItems(items, states);
-  if (!todo.length) return { error: 'Nothing open on the checklist.' };
+  const left = want ? items.filter((i) => want.includes(i.id) && states.find((s) => s.id === i.id)?.state !== 'na') : openItems(items, states);
+  if (!left.length) return { error: 'Nothing open on the checklist.' };
+  // The whole setup: only what the session asks, in its order; the rest goes into "Set up the rest later" at its end.
+  const { ask: todo, later } = want ? { ask: left, later: [] } : sessionItems(left, { platform, developer: getSettings(ctx.person ?? null).features.developer });
   // The person's default model (⇧A), else Claude when signed in, else the first provider that is ready.
   const use = defaultProvider(ctx.person);
   const provider = use.provider;
@@ -176,7 +187,7 @@ async function startSetupAgent(ctx: Ctx, want: string[] | null): Promise<{ task:
   if (model === null) return { error: `Pick a model for ${getProvider(provider).name} first.` };
   const name = ctxPerson(ctx)?.name ?? userName();
   const task = createTask({
-    prompt: setupAgentPrompt({ platform, items: todo, name, only: !!want }),
+    prompt: setupAgentPrompt({ platform, items: todo, later, name, only: !!want }),
     cwd: homeOf(ctx), provider, model, place: 'mac',
     title: todo.length === 1 ? `Set up ${todo[0].title.toLowerCase()}` : 'Set up Taskdesk',
     ...origin(ctx),
@@ -196,12 +207,12 @@ async function startSetupAgent(ctx: Ctx, want: string[] | null): Promise<{ task:
 export async function startMovedSetup(ctx: Ctx, o: { title: string; lead: string; copy: (taskId: string) => void }): Promise<Task> {
   const items = itemsFor(platform);
   const states = resolve(items, await detect(ctx), loadStored(ctx.person));
-  const todo = openItems(items, states);
+  const { ask: todo, later } = sessionItems(openItems(items, states), { platform, developer: getSettings(ctx.person ?? null).features.developer });
   const use = defaultProvider(ctx.person);
   const model = (await modelFor(getProvider(use.provider), use.model)) ?? '';
   const name = ctxPerson(ctx)?.name ?? userName();
   const task = createTask({
-    prompt: setupAgentPrompt({ platform, items: todo, name }),
+    prompt: setupAgentPrompt({ platform, items: todo, later, name }),
     cwd: homeOf(ctx), provider: use.provider, model, place: 'mac',
     title: o.title,
     ...origin(ctx),
@@ -261,7 +272,7 @@ async function stepEffect(ctx: Ctx, step: StepId, action: StepAction, value: unk
       if (action !== 'done' || value === undefined) return value;
       const u = usesOf(value);
       if (!u) throw new Refused('value: {everyday: boolean, dev: boolean} with at least one true (or "everyday", "dev", "both").', 400);
-      saveSettings({ features: featuresOf({ ...getSettings().features, developer: u.dev }) });
+      saveSettings({ features: featuresOf({ ...getSettings(ctx.person ?? null).features, developer: u.dev }) }, ctx.person ?? null);
       return u;
     }
     case 'install': {
@@ -289,13 +300,18 @@ async function stepEffect(ctx: Ctx, step: StepId, action: StepAction, value: unk
       if (!gh) throw new Refused(`GitHub is not signed in yet: the person signs in (\`${GH_LOGIN_CARD}\`, or the tour's Sign in). Or skip this step.`);
       return gh;
     }
-    case 'computer': {
-      // Skip is the tour's "Not now": computer use off, its checklist item declined, no permissions asked.
-      const on = action === 'done' ? computerOn(value) : false;
-      if (on === null) throw new Refused('value: "on" or "off".', 400);
-      saveSettings({ features: featuresOf({ ...getSettings().features, computerUse: on }) });
-      item('cua', on ? 'unskip' : 'decline');
-      return action === 'done' ? (on ? 'on' : 'off') : undefined;
+    case 'computer':
+    case 'access': {
+      // 'computer' Skip is the tour's "Not now": computer use off, its checklist item declined, no permissions asked.
+      // Where the permissions screen follows (a Mac's own service), only that screen turns computer use on: its Skip
+      // installs nothing and starts nothing (#1373, computerEffect in onboarding.ts).
+      const permissions = !isServer() && stepsOf(loadTour(ctx.person)).includes('access');
+      const fx = computerEffect(step, action, { value, permissions, current: getSettings().features.computerUse });
+      if (!fx) throw new Refused('value: "on" or "off".', 400);
+      if (fx.computerUse !== undefined) saveSettings({ features: featuresOf({ ...getSettings().features, computerUse: fx.computerUse }) });
+      if (fx.item) item('cua', fx.item);
+      if (step === 'access') return value;
+      return action === 'done' ? (computerOn(value) ? 'on' : 'off') : undefined;
     }
     default:
       return value;
@@ -387,6 +403,18 @@ export function register(router: Router) {
     }
     return false;
   });
+  // The GitHub sign-in for an app without a terminal view (the phone apps' tour and checklist): the one-time code and
+  // GitHub's device page, read from the sign-in's terminal (ghdevice.ts); only the person it runs for.
+  //   GET /api/github/login/<terminalId>   { code, url, done, ok }
+  router.add(async (ctx, req, res, url) => {
+    const { parts, method } = route(req, url);
+    if (parts[0] !== 'api' || parts[1] !== 'github' || parts[2] !== 'login' || parts.length !== 4 || method !== 'GET') return false;
+    if (ctx.actor.kind === 'agent' || ctx.via) return json(res, 403, { error: 'The GitHub sign-in is the person\'s own.' });
+    const out = canAttachTerminal(ctx, parts[3]) ? terminalOutput(parts[3]) : null;
+    if (!out) return json(res, 404, { error: 'No such sign-in.' });
+    res.setHeader('cache-control', 'no-store');
+    return json(res, 200, githubDeviceOf(out.output, out.exitCode));
+  });
   // The GitHub sign-in in a terminal of the app (the setup checklist's GitHub item): as the person, a device code.
   router.add(async (ctx, req, res, url) => {
     const { parts, method } = route(req, url);
@@ -407,6 +435,29 @@ export function register(router: Router) {
     } });
     trackTerminal(id, ctx.person);
     return json(res, 200, { terminalId: id });
+  });
+  // Which GitHub App the sign-in uses (Settings › Connectors › GitHub): Taskdesk Agents, or the person's own (self-hosting). A change
+  // is the person's own click (it signs them out when the token belongs to the other app), never an agent's.
+  router.add(async (ctx, req, res, url) => {
+    const { parts, method } = route(req, url);
+    if (parts[0] !== 'api' || parts[1] !== 'github' || parts[2] !== 'app' || parts.length !== 3) return false;
+    const me = ctxPerson(ctx);
+    if (isMultiplayer() && !me) return json(res, 403, { error: 'You are not a person of this server.' });
+    const who = isMultiplayer() ? (me ?? undefined) : undefined;
+    try {
+      if (method === 'GET') return json(res, 200, await githubApp(who));
+      if (method !== 'POST') return false;
+      if (ctx.actor.kind === 'agent' || ctx.via) return json(res, 403, { error: 'Only the person changes the GitHub App, in Settings › Connectors › GitHub (it signs them out of GitHub).' });
+      const body = await readBody(req);
+      const app = body.reset === true ? null : { slug: String(body.slug ?? '').trim(), clientId: String(body.clientId ?? '').trim() };
+      const bad = app && githubAppProblem(app);
+      if (bad) return json(res, 400, { error: bad });
+      const r = await setGithubApp(who, app);
+      broadcast({ type: 'setup-items', ...(ctx.person ? { person: ctx.person } : {}) });
+      return json(res, 200, r);
+    } catch (e) {
+      return json(res, 500, { error: (e as Error).message });
+    }
   });
   router.add(async (ctx, req, res, url) => {
     const { parts, method } = route(req, url);

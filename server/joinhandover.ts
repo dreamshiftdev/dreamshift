@@ -24,6 +24,7 @@
 // starts both sign-ins itself right after the move and puts ONE card with the links into the moved session
 // (movedsignin.ts): Claude is one Authorize click and a pasted code, GitHub one Authorize click with a shown code. This file is the pure part (tested in
 // joinhandover.test.ts); routes/joinhandover.ts reads and applies.
+import { nameGuess } from '../web/tourname.ts';
 import type { ChatEvent } from './store.ts';
 import { isStepId, type StepId, type Tour } from './onboarding.ts';
 import { isItemId, type ItemId, type Stored } from './setupitems.ts';
@@ -32,7 +33,7 @@ export const BUNDLE_V = 1;
 
 /** The settings that are the person's own and mean the same on a server. Not: keep awake, the default model (the
  *  server's providers differ), Mac-only switches, the sidebar's own folders (task ids differ). */
-export const MOVED_SETTINGS = ['language', 'namesInAppLanguage', 'features', 'routeMode', 'voice', 'fullContext', 'quietFyi', 'sameTask', 'smartOrder', 'workingChip', 'onlyMine', 'bots', 'bugOffers', 'careRepair', 'careReports', 'fallback'] as const;
+export const MOVED_SETTINGS = ['language', 'namesInAppLanguage', 'features', 'routeMode', 'voice', 'fullContext', 'quietFyi', 'sameTask', 'smartOrder', 'workingChip', 'onlyMine', 'bots', 'bugOffers', 'careRepair', 'careReports', 'fallback', 'doneWindow'] as const;
 export type MovedSetting = (typeof MOVED_SETTINGS)[number];
 
 /** One message of the setup session as it moves: what the person and the agent said, and the cards (answered). */
@@ -99,17 +100,24 @@ export function movedSettings(s: Record<string, unknown>): Bundle['settings'] {
   return out;
 }
 
-/** The tour on the server after the move: the computer's marks where the server has none, finished. Pure. */
+/** The tour on the server after the move: the computer's marks where the server has none. Finished only when it was
+ *  finished on either side: a person who joined from the desktop app's first screen (before its tour ran) gets the
+ *  server's own tour (name, how they use Taskdesk, the model). Pure. */
 export function mergedTour(here: Tour, there: Bundle['tour'], now = Date.now()): Tour {
   const marks: Tour['marks'] = { ...here.marks };
   for (const [k, m] of Object.entries(there?.marks ?? {})) {
     if (!isStepId(k) || marks[k as StepId] || !m || (m.state !== 'done' && m.state !== 'skipped')) continue;
     marks[k as StepId] = { state: m.state, by: m.by === 'agent' ? 'agent' : 'person', at: typeof m.at === 'number' ? m.at : now, ...(m.value !== undefined ? { value: m.value } : {}), note: 'on your computer' };
   }
-  const t: Tour = { ...here, marks, finishedAt: here.finishedAt ?? there?.finishedAt ?? now, finishedBy: here.finishedBy ?? (there?.finishedBy === 'agent' ? 'agent' : 'person') };
+  const finishedAt = here.finishedAt ?? there?.finishedAt;
+  if (!finishedAt) return { ...here, marks };
+  const t: Tour = { ...here, marks, finishedAt, finishedBy: here.finishedBy ?? (there?.finishedBy === 'agent' ? 'agent' : 'person') };
   if (!t.then) t.then = 'agent';
   return t;
 }
+
+/** Whether the computer's welcome tour ran to its end before the join (then the server's does not start again). Pure. */
+export const tourDoneThere = (b: Pick<Bundle, 'tour' | 'onboardedAt'>) => b.onboardedAt !== null || !!b.tour?.finishedAt;
 
 /** The checklist marks after the move: the server's own marks stay, the computer's fill the rest. The `place` item is
  *  the server itself; `desktop` is seen by itself. Pure. */
@@ -198,7 +206,7 @@ export type MoveResult = {
 /** The first message of the moved setup session (before the server's setup brief): where it is, what came over and
  *  what the agent does first. The first line is what the chat shows. Pure. */
 export function movedNote(o: { name: string; from: string; result: Omit<MoveResult, 'task'>; claudeReady: boolean; githubReady: boolean; security: boolean; signInCard?: boolean }): string {
-  const who = o.name.trim().split(/\s+/)[0] || 'the person';
+  const who = nameGuess(o.name) || 'the person';
   const lines = [
     `Moved from ${o.from} to this server: the setup session goes on here where it stopped.`,
     '',
@@ -216,7 +224,7 @@ export function movedNote(o: { name: string; from: string; result: Omit<MoveResu
   else if (sign.length) lines.push(`Sign in again on this server, say it to ${who} in one line each, no more: ${sign.join(' ')}`);
   if (o.security)
     lines.push(
-      `First, before the open items: offer the security hardening of this server (setup item \`security\`), one \`ask_user\` card, "Harden the server (Recommended)" first. In two lines: a firewall that lets in only what Taskdesk needs, every other way in only over ${who}'s private network, automatic security updates, a check of the open ports afterwards. Do it with \`POST /api/server-security {action: "apply"}\` (on a tailnet server, SSH only over the tailnet is ${who}'s own click: \`{action: "apply", closeSsh: true}\` from you only puts Taskdesk's card for it up; on the Taskdesk network SSH stays public with keys only and fail2ban, say so), wait for \`GET /api/server-security\` to say done, and report the open ports it lists in one short line each. It keeps a way back by itself (\`{action: "undo"}\`, again ${who}'s click).`,
+      `First, before the open items: offer the security hardening of this server (setup item \`security\`), one \`ask_user\` card, "Harden the server (Recommended)" first. In two lines: a firewall that lets in only what Taskdesk needs, every other way in only over ${who}'s private network, automatic security updates, a check of the open ports afterwards. Do it with \`POST /api/server-security {action: "apply"}\` (closing public SSH is ${who}'s own click: \`{action: "apply", closeSsh: true}\` from you only puts Taskdesk's card for it up; on the Taskdesk network, suggest closing public SSH once ${who} has tested the SSH command in Settings › Places › Taskdesk network), wait for \`GET /api/server-security\` to say done, and report the open ports it lists in one short line each. It keeps a way back by itself (\`{action: "undo"}\`, again ${who}'s click).`,
     );
   lines.push(`Then go on with the open items below, starting with a short "We're on your server now" in ${who}'s language.]`);
   return lines.join('\n');

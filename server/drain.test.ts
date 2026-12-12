@@ -4,6 +4,7 @@
 // that speaks the SDK's stream-json (no root, no systemd, no Claude).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { until } from './testuntil.ts';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -91,10 +92,6 @@ const { unitForTask } = await import('./runas.ts');
 process.on('exit', () => fs.rmSync(dir, { recursive: true, force: true }));
 
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
-const until = async (what: string, ok: () => boolean, ms = 10_000) => {
-  for (const end = Date.now() + ms; Date.now() < end; await wait(50)) if (ok()) return;
-  assert.fail(`timed out: ${what}`);
-};
 const events = (unit: string) => (fs.existsSync(path.join(log, `${unit}.events`)) ? fs.readFileSync(path.join(log, `${unit}.events`), 'utf8').trim().split('\n') : []);
 const stops = () => (fs.existsSync(path.join(log, 'stop')) ? fs.readFileSync(path.join(log, 'stop'), 'utf8').trim().split('\n') : []);
 const newTask = () => store.createTask({ prompt: 'p', cwd: work, model: 'opus', owner: 'sam', createdBy: { kind: 'person', person: 'sam' } });
@@ -164,8 +161,21 @@ test('drain: ends sessions after their tool call, cuts off one past the limit, k
 
   // After the start: a unit left over is stopped before the task goes on (here the queue only fills again, the drain
   // flag of this process is still set).
+  // Cut off between two turns (the orchestrator was deciding, or the placement of the person's next message ran):
+  // no turn and no state in memory. The stop waits for the person; an unread message of theirs goes to the agent.
+  const judged = newTask();
+  store.updateTask(judged.id, { sessionId: 's-judged', status: 'working', busy: false, pending: null });
+  store.addEvent(judged.id, { kind: 'assistant', text: 'All done.' });
+  const placed = newTask();
+  store.updateTask(placed.id, { sessionId: 's-placed', status: 'working', busy: false, pending: null });
+  store.addEvent(placed.id, { kind: 'assistant', text: 'Done.' });
+  store.addEvent(placed.id, { kind: 'user', text: 'one more thing', by: 'person', mode: 'continue' });
+
   const before = stops().length;
   recover();
+  assert.equal(store.getTask(judged.id)!.status, 'input', 'a stop the orchestrator never decided waits for the person');
+  assert.equal(store.getTask(judged.id)!.pending, 'reply');
+  await until('the unread message goes to the agent', () => store.getTask(placed.id)!.queue.some((q) => q.text.includes('one more thing')));
   await until('stale units stopped', () => stops().slice(before).filter((u) => [ua, ub, unitForTask(idle.id), unitForTask(asked.id)].includes(u)).length === 4);
   await until('resumed (queued again)', () => store.getTask(idle.id)!.queue.some((q) => q.text.includes('later please')));
   await until('answered task resumed', () => store.getTask(asked.id)!.queue.some((q) => q.text.includes('Yes')));

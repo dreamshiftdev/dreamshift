@@ -1,7 +1,7 @@
 name: Android
 
 # Builds the Android app (android/, docs/android.md) and runs its unit tests (with the shared cases web/view.cases.json
-# and web/quote.cases.json) when it or what it shares with the server changes. The debug APK is the run's artifact: it
+# web/quote.cases.json and the others) when it or what it shares with the server changes. The debug APK is the run's artifact: it
 # installs on a phone without the Play Store, and runs without push unless the build had the Firebase values.
 on:
   # Only after the merge (and by hand): PR merges wait only for the core checks (ci.yml).
@@ -18,10 +18,19 @@ on:
       - 'server/pwstore.ts'
       - 'scripts/onepassword-sdk-*.sh'
       - 'web/view.cases.json'
+      - 'web/connection.cases.json'
+      - 'web/issues.cases.json'
       - 'web/plan.cases.json'
       - 'web/quote.cases.json'
+      - 'web/modelpicker.cases.json'
+      - 'web/Logo.tsx'
+      - 'web/multiask.cases.json'
+      - 'web/voicebubble.cases.json'
       - 'web/serverinfo.cases.json'
       - 'web/care.cases.json'
+      - 'web/sharetargets.cases.json'
+      - 'web/takeover.cases.json'
+      - 'web/netlinks.cases.json'
       - 'server/vaultops.cjs'
       - 'server/pwstore.cases.json'
       - '.github/workflows/android.yml'

@@ -3,6 +3,7 @@ package dev.taskdesk.mobile
 import dev.taskdesk.mobile.api.ChatEvent
 import dev.taskdesk.mobile.api.NextStep
 import dev.taskdesk.mobile.api.Option
+import dev.taskdesk.mobile.api.Proposal
 
 /**
  * The open cards and how past cards were answered: the rules of web/dock.ts (docs/cards.md), the same as the web and the
@@ -48,14 +49,33 @@ object Cards {
         return (0 until maxOf(last, 0)).map { events[it] }.filter { askIsOpen(it) && it.proposal == null }.map { it.id }.toSet()
     }
 
-    /** The open cards. `live`: the task is not archived (an archived task has none). */
-    fun dockOf(events: List<ChatEvent>, live: Boolean): Dock {
+    /** The replies of a Bot takeover card's two buttons (server routes/tasks.ts answerProposal, web/takeover.ts). */
+    const val TAKEOVER_YES = "takeover-yes"
+    const val TAKEOVER_NO = "takeover-no"
+
+    /**
+     * Whether a card with this proposal shows to `me` (web/takeover.ts `proposalShown`, the cases of
+     * web/takeover.cases.json): a Bot takeover offer only for the person it is offered to (`me` null: single-user, no
+     * person, never); every other proposal and a plain question for everyone.
+     */
+    fun proposalShown(p: Proposal?, me: String?): Boolean = p?.kind != "takeover" || (me != null && p.to == me)
+
+    /** The open cards. `live`: the task is not archived (an archived task has none). `me`: the viewer's person id
+     *  (null on a single-user Taskdesk): a takeover offer for someone else is never this person's card. */
+    fun dockOf(events: List<ChatEvent>, live: Boolean, me: String? = null): Dock {
         if (!live) return Dock()
         val byVoice = voiceAnswered(events)
         val open = events.filter { askIsOpen(it) && it.id !in byVoice }
         open.lastOrNull { it.proposal == null }?.let { return Dock(ask = it) }
-        open.lastOrNull { it.proposal != null }?.let { return Dock(proposal = it) }
+        open.lastOrNull { it.proposal != null && proposalShown(it.proposal, me) }?.let { return Dock(proposal = it) }
         return Dock(done = openDoneOf(events))
+    }
+
+    /** What the toast says after a proposal's option (`reply`: the option's reply): a takeover's yes or no, else "Sent". */
+    fun proposalResult(p: Proposal?, reply: String): String = when {
+        p?.kind == "takeover" && reply == TAKEOVER_YES -> tr("Taken over")
+        p?.kind == "takeover" && reply == TAKEOVER_NO -> tr("Said no")
+        else -> tr("Sent")
     }
 
     /** A question card that wants a written answer: it has `input`, or nothing to click. */
@@ -108,6 +128,8 @@ object Cards {
     fun sideQuestion(card: ChatEvent, text: String): Boolean {
         if (card.proposal != null || wantsText(card) || !asksSomething(text)) return false
         val t = text.trim()
+        // The answers of a card with several questions repeat the questions (and their "?"): an answer.
+        if (MultiAsk.isPagedAnswer(card, t)) return false
         // A pick (also "option + note" with a "?" in the note) is an answer.
         val replies = card.options.orEmpty().filter { !it.isRemind }.map { it.replyText.trim() }.filter { it.isNotEmpty() }
         if (replies.any { t == it || t.startsWith("$it\n") }) return false
@@ -171,13 +193,12 @@ object Cards {
     }
 
     /** Where the small Archive goes under the agent's last text (replyArchiveOf in web/dock.ts), or null. */
-    fun replyArchive(events: List<ChatEvent>, dock: Dock, busy: Boolean, status: String, pending: String?): String? {
-        if (busy || status != "input" || pending !in setOf("reply", "done", "ask")) return null
+    fun replyArchive(events: List<ChatEvent>, dock: Dock, busy: Boolean, status: String): String? {
+        // Whenever the agent is idle and no card is open, whatever the turn ended with (also a question or an error).
+        if (busy || status != "input") return null
         if (dock.card != null || events.any { it.kind == "ask" && it.answered != true && it.closed == null && it.hidden == null }) return null
         val last = events.lastOrNull { it.hidden == null && it.kind in setOf("user", "ask", "done", "assistant") }
-        if (last?.kind != "assistant") return null
-        // A reply that asks the person something is not an end: no Archive yet.
-        return if (pending == "reply" && asksSomething(last.text ?: "")) null else last.id
+        return if (last?.kind == "assistant") last.id else null
     }
 
     /**

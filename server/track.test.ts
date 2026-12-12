@@ -9,6 +9,9 @@ test('the builds a release names', () => {
   assert.deepEqual(buildsOfNotes(NOTES), { ios: 2116, android: 182 });
   assert.deepEqual(buildsOfNotes('Beta of 0.3.3. iPhone build: -. Android: -. Desktop app: -.'), {});
   assert.deepEqual(buildsOfNotes(null), {});
+  // Since #1008 the versionName is package.json's ("Android: 0.3.4 (201)", release-lib buildsLine); "(build 201)" reads too.
+  assert.deepEqual(buildsOfNotes('Beta of 0.3.4. iPhone build: 2140. Android: 0.3.4 (201). Desktop app: desktop-v0.3.120.'), { ios: 2140, android: 201 });
+  assert.deepEqual(buildsOfNotes('Beta of 0.3.4. iPhone build: 2140. Android: 0.3.4 (build 201). Desktop app: desktop-v0.3.120.'), { ios: 2140, android: 201 });
 });
 
 test('channel builds: stable is the newest release, beta the newest beta or release', () => {
@@ -66,4 +69,15 @@ test('edge means asking the team, stable the store', () => {
   assert.match((joinActions('android', 'edge')[0] as { url: string }).url, /discussions$/);
   assert.match((joinActions('android', 'stable')[0] as { url: string }).url, /play\.google\.com/);
   assert.match((joinActions('ios', 'stable')[0] as { url: string }).url, /^https:/);
+});
+
+test('desktop stable keeps the public phone beta above its stable builds', () => {
+  const b = channelBuilds([
+    { tag_name: 'v0.5.0', body: 'iPhone build: 2163. Android: 0.4.0 (223).\nPlatforms: server,desktop' },
+    { tag_name: 'v0.5.0-beta.3', body: 'iPhone build: 2200. Android: 0.4.0 (223).\nPlatforms: server,desktop' },
+    { tag_name: 'v0.5.0-beta.2', body: 'iPhone build: 2200. Android: 0.4.0 (223).\nPlatforms: server,desktop,ios' },
+  ]);
+  assert.deepEqual(b, { stable: { ios: 2163, android: 223 }, beta: { ios: 2200, android: 223 } });
+  assert.equal(trackReport('beta', 'ios', 2200, b, 'testflight').state, 'ok');
+  assert.equal(trackReport('stable', 'android', 223, b).state, 'ok');
 });

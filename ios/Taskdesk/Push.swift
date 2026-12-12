@@ -145,7 +145,8 @@ final class Push: NSObject, ObservableObject {
     /// asks for Face ID once (MacView.swift addMacLogins).
     func checkVault() async {
         await ApprovalCenter.shared.refresh(force: true)
-        guard ApprovalCenter.shared.shown.isEmpty, let pairing = Pairing.load(), let data = try? await API(pairing: pairing).send("/api/vault", timeout: 10),
+        // The answer that read just got (one request, not a second one here).
+        guard ApprovalCenter.shared.shown.isEmpty, let data = ApprovalCenter.shared.vault,
               let o = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return }
         let logins = o["logins"] as? [String: Any]
         if logins?["macToAdd"] is [String: Any] && MacGuardKey.pairedLoginsKey != nil { openMac = true }
@@ -317,6 +318,7 @@ extension Push: UNUserNotificationCenterDelegate {
 final class AppDelegate: NSObject, UIApplicationDelegate {
     func application(_ application: UIApplication, didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
         UNUserNotificationCenter.current().delegate = Push.shared
+        BackgroundRefresh.register()
         return true
     }
 
@@ -324,13 +326,17 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
         Task { @MainActor in Push.shared.didRegister(deviceToken) }
     }
 
-    /// A silent push (server push.ts retractTask): a task no longer waits, so its notification goes and the badge is set.
+    /// A push that wakes the app (server push.ts): a silent one (retractTask: a task no longer waits, so its
+    /// notification goes and the badge is set) or a notification with content-available. Either way the app loads
+    /// the newest list in the background (Store.backgroundRefresh), so it opens on a current list.
     func application(_ application: UIApplication, didReceiveRemoteNotification sealedInfo: [AnyHashable: Any]) async -> UIBackgroundFetchResult {
         let userInfo = PushSeal.opened(sealedInfo) // through the push relay: sealed (PushSeal.swift)
-        guard let ids = userInfo["clear"] as? [String] else { return .noData }
-        await Push.clear(ids)
-        if let badge = userInfo["badge"] as? Int { try? await UNUserNotificationCenter.current().setBadgeCount(badge) }
-        return .newData
+        if let ids = userInfo["clear"] as? [String] {
+            await Push.clear(ids)
+            if let badge = userInfo["badge"] as? Int { try? await UNUserNotificationCenter.current().setBadgeCount(badge) }
+        }
+        let loaded = await Task { @MainActor in await (Store.live ?? Store()).backgroundRefresh() }.value
+        return loaded ? .newData : (userInfo["clear"] != nil ? .newData : .noData)
     }
 
     func application(_ application: UIApplication, didFailToRegisterForRemoteNotificationsWithError error: Error) {

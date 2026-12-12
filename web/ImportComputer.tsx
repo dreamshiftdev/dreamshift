@@ -1,7 +1,9 @@
 // Import from your computer (server only; server/computerimport.ts is the design): what the paired computer has
 // (Claude, connectors and keys, memory, CLAUDE.md, git, GitHub, a password export file), a tick box each, then one
 // import. The same list in the welcome tour (a screen after the agent connection) and in Settings › Import from your
-// computer. Keys: S scans again, 1–9 tick a part, ⌘↵ imports. The person's own click only (the server refuses agents).
+// computer. Keys: S scans again, L looks for a password export (on a Mac only then: macOS asks for Downloads, Desktop
+// and Documents, and the row says so before), 1–9 tick a part, ⌘↵ imports. The person's own click only (the server
+// refuses agents).
 import { keyAway } from "./surface.tsx";
 import { Button } from "./ui/parts.tsx";
 import { Fragment, useCallback, useEffect, useRef, useState } from "react";
@@ -10,14 +12,17 @@ import { SetGroup, SetRow } from "./Settings.tsx";
 import { CopyBtn } from "./Chat.tsx";
 import { ago } from "./md.tsx";
 import { firstTicks, partKeys } from "./importcomputer.ts";
-import { Notice, Badge } from "./ui.tsx";
+import { Notice, Badge, Select, Kbd, SkeletonRows } from "./ui.tsx";
+import { Checkbox } from "./components/ui/checkbox.tsx";
+import { Label } from "./components/ui/label.tsx";
 import { useT } from "./i18n.ts";
+import { inOverlay } from "./typing.ts";
 
 export type ImportOpen = "accounts" | "github" | "passwords" | "mac";
-export type ImportControls = { ticked: number; busy: boolean; results: ImportResult[] | null; run: () => void };
+export type ImportControls = { ticked: number; busy: boolean; reading: boolean; unread: boolean; results: ImportResult[] | null; run: () => void; scan: () => void };
 
 const stateWord = { done: "Done", skipped: "Skipped", failed: "Failed" } as const;
-const stateBadge = { done: "ok", skipped: "", failed: "bad" } as const;
+const stateBadge = { done: "ok", skipped: "neutral", failed: "bad" } as const;
 
 export function ImportComputer({
   onOpen,
@@ -51,12 +56,15 @@ export function ImportComputer({
     setPw({ path: p?.files?.[0]?.path ?? "", vault: p?.vaults?.[0]?.slug ?? "" });
   }, []);
 
-  const doScan = useCallback(() => {
+  const [looking, setLooking] = useState(false);
+  /** `passwords`: also look for a password export in Downloads, Desktop and Documents (on a Mac macOS asks for each). */
+  const doScan = useCallback((passwords = false) => {
     setBusy("scan");
+    setLooking(passwords);
     setError(null);
     setResults(null);
     api
-      .importComputerScan(state?.computer?.id)
+      .importComputerScan(state?.computer?.id, passwords)
       .then(take)
       .catch((e) => setError((e as Error).message))
       .finally(() => setBusy(null));
@@ -69,16 +77,9 @@ export function ImportComputer({
       .then((s) => {
         if (!live) return;
         setState(s);
+        // No read at once: the computer asks before it runs the scan, and that question must come after the
+        // person has read what this is for and pressed Read (S), never over the explanation.
         if (s.scan) take(s.scan);
-        else if (s.computer?.online) {
-          // A connected computer: read it at once (names and counts only).
-          setBusy("scan");
-          api
-            .importComputerScan(s.computer.id)
-            .then((r) => live && take(r))
-            .catch((e) => live && setError((e as Error).message))
-            .finally(() => live && setBusy(null));
-        }
       })
       .catch((e) => live && setError((e as Error).message));
     return () => {
@@ -98,9 +99,11 @@ export function ImportComputer({
       .finally(() => setBusy(null));
   }, [scan, ticks, pw, busy]);
   const ready = !!state?.computer?.online && !!scan;
+  const unread = !!state?.computer?.online && !scan;
+  const scanNow = useCallback(() => doScan(), [doScan]);
   useEffect(() => {
-    onControls?.({ ticked: ready ? ticks.size : 0, busy: !!busy, results, run });
-  }, [onControls, ready, ticks, busy, results, run]);
+    onControls?.({ ticked: ready ? ticks.size : 0, busy: !!busy, reading: busy === "scan", unread, results, run, scan: scanNow });
+  }, [onControls, ready, unread, ticks, busy, results, run, scanNow]);
   const compact = !!onControls;
 
   const toggle = useCallback((id: ImportPartId) => setTicks((t) => {
@@ -111,10 +114,11 @@ export function ImportComputer({
   }), []);
 
   const keys = scan ? partKeys(scan.parts) : {};
+  const lookPart = scan?.parts.find((p) => p.look);
   // The keys, as one function: the tour calls it, else a window listener does.
   const onKey = useRef<(e: KeyboardEvent) => boolean>(() => false);
   onKey.current = (e: KeyboardEvent) => {
-    if (e.target instanceof Element && e.target.closest("input, textarea, select")) return false;
+    if ((e.target instanceof Element && e.target.closest("input, textarea, select")) || inOverlay(e)) return false;
     if ((e.metaKey || e.ctrlKey) && e.key === "Enter" && !onControls) {
       run();
       return true;
@@ -122,6 +126,10 @@ export function ImportComputer({
     if (e.metaKey || e.ctrlKey || e.altKey || e.shiftKey) return false;
     if (e.key.toLowerCase() === "s" && state?.computer?.online && !busy) {
       doScan();
+      return true;
+    }
+    if (e.key.toLowerCase() === "l" && lookPart && state?.computer?.online && !busy && !results) {
+      doScan(true);
       return true;
     }
     const id = (Object.keys(keys) as ImportPartId[]).find((k) => keys[k] === e.key);
@@ -148,7 +156,7 @@ export function ImportComputer({
   const computer = state?.computer ?? null;
   const fallback = `taskdesk export-to ${serverHost}`;
 
-  if (!state && !error) return <p className="muted">{tr("Checking…")}</p>;
+  if (!state && !error) return <SkeletonRows rows={3} label={tr("Checking…")} />;
 
   if (!computer || !computer.online) {
     return (
@@ -181,26 +189,35 @@ export function ImportComputer({
         title={tr("On {name}", { name: computer.name })}
         note={scan && !compact ? tr("Read {when}: names and counts only. Keys go only into this server's key store.", { when: ago(scan.at) }) : undefined}
         actions={
-          <Button size="sm" disabled={!!busy} tip={tr("Read your computer again · S")} onClick={doScan}>
-            {busy === "scan" ? tr("Reading…") : scan ? tr("Scan again") : tr("Scan")} <kbd>S</kbd>
+          <Button busy={busy === "scan"} size="sm" disabled={!!busy} tip={tr("Read your computer again · S")} onClick={() => doScan()}>
+            {busy === "scan" ? tr("Reading…") : scan ? tr("Scan again") : tr("Scan")} <Kbd>S</Kbd>
           </Button>
         }
       >
         {!scan && busy === "scan" && <div className="mrow muted">{tr("Reading what is on {name}…", { name: computer.name })}</div>}
+        {!scan && busy !== "scan" && (
+          <div className="mrow muted">{tr("Read shows what {name} has: only names and counts. {name} asks you once to allow it. Nothing is copied until you tick parts and import.", { name: computer.name })}</div>
+        )}
         {scan?.parts.map((p) => {
           const r = resultOf(p.id);
           return (
             <Fragment key={p.id}>
             <SetRow label={tr(p.title)} sub={r ? tr(r.detail) : p.why ? `${tr(p.detail)} · ${tr(p.why)}` : tr(p.detail)} tip={compact ? (r ? tr(r.detail) : tr(p.detail)) : undefined}>
               {r ? (
-                <span className={`badge ${stateBadge[r.state]}`}>{tr(stateWord[r.state])}</span>
+                <Badge tone={stateBadge[r.state]}>{tr(stateWord[r.state])}</Badge>
               ) : results && p.importable ? (
                 <Badge>{tr("Not ticked")}</Badge>
               ) : p.importable ? (
-                <label className="import-tick" data-tip={tr("Import it · {key}", { key: keys[p.id] ?? "" })}>
-                  <kbd>{keys[p.id]}</kbd>
-                  <input type="checkbox" checked={ticks.has(p.id)} disabled={!!busy} onChange={() => toggle(p.id)} aria-label={tr("Import {name}", { name: tr(p.title) })} />
-                </label>
+                <span className="import-tick" data-tip={tr("Import it · {key}", { key: keys[p.id] ?? "" })}>
+                  <Label htmlFor={`import-${p.id}`} className="import-tick-key">
+                    <Kbd>{keys[p.id]}</Kbd>
+                  </Label>
+                  <Checkbox id={`import-${p.id}`} checked={ticks.has(p.id)} disabled={!!busy} onCheckedChange={() => toggle(p.id)} aria-label={tr("Import {name}", { name: tr(p.title) })} />
+                </span>
+              ) : p.look && !results ? (
+                <Button busy={busy === "scan" && looking} size="sm" disabled={!!busy} tip={tr("Look in Downloads, Desktop and Documents · L")} onClick={() => doScan(true)}>
+                  {busy === "scan" && looking ? tr("Looking…") : p.look === "again" ? tr("Look again") : tr("Look for an export file")} <Kbd>L</Kbd>
+                </Button>
               ) : p.here ? (
                 <Badge tone="ok">{tr("Ready here")}</Badge>
               ) : p.guide && onOpen ? (
@@ -226,28 +243,16 @@ export function ImportComputer({
         })}
         {pwPart?.importable && ticks.has("passwords") && !results && (
           <SetRow label={tr("Which file, into which vault")}>
-            <select value={pw.path} onChange={(e) => setPw((v) => ({ ...v, path: e.target.value }))} aria-label={tr("Export file")}>
-              {pwPart.files?.map((f) => (
-                <option key={f.path} value={f.path}>
-                  {f.name}
-                </option>
-              ))}
-            </select>
-            <select value={pw.vault} onChange={(e) => setPw((v) => ({ ...v, vault: e.target.value }))} aria-label={tr("Vault")}>
-              {pwPart.vaults?.map((v) => (
-                <option key={v.slug} value={v.slug}>
-                  {v.name}
-                </option>
-              ))}
-            </select>
+            <Select value={pw.path} onChange={(path) => setPw((v) => ({ ...v, path }))} ariaLabel={tr("Export file")} options={(pwPart.files ?? []).map((f) => ({ value: f.path, label: f.name }))} />
+            <Select value={pw.vault} onChange={(vault) => setPw((v) => ({ ...v, vault }))} ariaLabel={tr("Vault")} options={(pwPart.vaults ?? []).map((v) => ({ value: v.slug, label: v.name }))} />
           </SetRow>
         )}
       </SetGroup>
       {scan && !results && !compact && (
         <div className="import-bar">
           <span className="muted">{ticked.length ? tr("{n} ticked", { n: ticked.length }) : tr("Tick what to import")}</span>
-          <Button variant="primary" disabled={!ticked.length || !!busy} tip={tr("Import the ticked parts · ⌘↵")} onClick={run}>
-            {busy === "run" ? tr("Importing…") : tr("Import")} <kbd>⌘↵</kbd>
+          <Button busy={busy === "run"} variant="primary" disabled={!ticked.length || !!busy} tip={tr("Import the ticked parts · ⌘↵")} onClick={run}>
+            {busy === "run" ? tr("Importing…") : tr("Import")} <Kbd>⌘↵</Kbd>
           </Button>
         </div>
       )}

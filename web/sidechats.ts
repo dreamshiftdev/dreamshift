@@ -23,7 +23,9 @@ export function sideChatsOf<T extends SideTask>(main: T, all: readonly T[]): T[]
 export function rollUp<T extends SideTask>(main: T, sides: readonly T[]): T {
   if (main.status === 'archived' || !sides.length) return main;
   if (!main.asking && sides.some(needsYou)) return { ...main, asking: true };
-  if (!needsYou(main) && !main.busy && sides.some((s) => s.busy)) return { ...main, busy: true };
+  // At work also between a side chat's own turns (status working: before its first turn, the orchestrator deciding).
+  const works = (s: T) => s.busy || (s.status === 'working' && !needsYou(s));
+  if (!needsYou(main) && !works(main) && sides.some(works)) return { ...main, busy: true };
   return main;
 }
 
@@ -41,4 +43,15 @@ export function stepChat<T extends SideTask>(current: T, all: readonly T[], delt
   const tabs = [main, ...sideChatsOf(main, all)];
   const i = Math.max(0, tabs.findIndex((x) => x.id === current.id));
   return tabs[(((i + delta) % tabs.length) + tabs.length) % tabs.length];
+}
+
+/** What a link to a task opens (a "Side chat opened" row, a parent link): the task itself, a side chat too (as a tab
+ *  of its main task), and the list row that stands for it, its main task's. `listed` is what the lists show
+ *  (`forLists`): it leaves side chats out, so a link looked up there alone found no side chat and did nothing. */
+export function linkTarget<T extends SideTask>(id: string, all: readonly T[], listed: readonly T[]): { open: T; row: T } | null {
+  const open = all.find((x) => x.id === id);
+  if (!open) return null;
+  const main = mainOf(open, all);
+  const row = listed.find((x) => x.id === main.id);
+  return row ? { open, row } : null;
 }

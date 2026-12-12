@@ -3,6 +3,7 @@
 // the exact System Settings pane with the desktop app's drag helper beside it (electron/allowpanel.cjs); Microphone shows
 // macOS' own prompt.
 // Nothing blocks: the person may continue with some off; the setup checklist asks again for what is still open.
+// Cua Driver is installed only by this screen's Install (or the tour's Next on it), never by the yes before it (#1373).
 import { useCallback, useEffect, useState } from 'react';
 import { api, type CuaPermissions } from './api.ts';
 import { I } from './icons.tsx';
@@ -53,10 +54,12 @@ export function AllowMac({ only }: { only?: 'computer' } = {}) {
   const [notify, setNotify] = useState(typeof Notification === 'undefined' ? null : Notification.permission);
 
   const load = useCallback(() => {
-    void app()?.permissions?.().then((o) => setOwn(o)).catch(() => {});
+    // Taskdesk's own switches only where they show: reading Accessibility (AXIsProcessTrusted) alone puts Taskdesk into
+    // that list, switched off (#1426). Computer use needs only Cua Driver's two.
+    if (only !== 'computer') void app()?.permissions?.().then((o) => setOwn(o)).catch(() => {});
     cuaState().then(setCua).catch(() => setCua('none')); // a desktop app on a server: no Cua Driver here
     if (typeof Notification !== 'undefined') setNotify(Notification.permission);
-  }, []);
+  }, [only]);
   useEffect(() => {
     load();
     const t = setInterval(load, 3000);
@@ -65,7 +68,7 @@ export function AllowMac({ only }: { only?: 'computer' } = {}) {
 
   const ask = (kind: string) => void app()?.askPermission?.(kind).then(load);
   const rows: Row[] = [
-    { key: 'ax', label: tr('Accessibility'), why: tr('Taskdesk pastes dictated text into other apps and puts Chrome next to its window.'), on: own?.accessibility ?? null, act: () => ask('accessibility') },
+    { key: 'ax', label: tr('Accessibility'), why: tr('Taskdesk pastes dictated text into other apps.'), on: own?.accessibility ?? null, act: () => ask('accessibility') },
     { key: 'im', label: tr('Input Monitoring'), why: tr('Taskdesk sees the fn key, so you can hold it and speak.'), on: own?.inputMonitoring ?? null, act: () => ask('inputMonitoring') },
     { key: 'mic', label: tr('Microphone'), why: tr('Dictation: your voice becomes text on this computer.'), on: own?.microphone ?? null, act: () => ask('microphone') },
     {
@@ -85,7 +88,13 @@ export function AllowMac({ only }: { only?: 'computer' } = {}) {
       label: tr('Computer use (Cua Driver)'),
       why: tr('Agents click and type in apps in the background, never with your mouse. Cua Driver needs Accessibility (press buttons, type) and Screen Recording (see the app).'),
       on: !cua.installed ? false : both,
-      act: cua.installed ? () => void cuaAllow().then(setCua).catch(() => {}) : () => void api.install(['cua']).catch(() => {}),
+      act: () => {
+        // Install and Allow… are the person's own yes to computer use (the tour's yes alone installs nothing, #1373):
+        // computer use on, then the install (the desktop app's, server/installer.ts) or the permission window.
+        if (!preview) void api.saveSettings({ features: { computerUse: true } }).catch(() => {});
+        if (cua.installed) void cuaAllow().then(setCua).catch(() => {});
+        else if (!preview) void api.install(['cua']).catch(() => {});
+      },
       actLabel: cua.installed ? tr('Allow…') : tr('Install'),
       note: !cua.installed ? tr('Not on this computer yet: Install puts Cua Driver here (about a minute), then Allow… asks for its two switches.') : both ? undefined : !cua.accessibility && !cua.screenRecording ? tr('Still off: Accessibility and Screen Recording. The Allow window shows each switch.') : tr('Still off: {what}. The Allow window shows each switch.', { what: cua.accessibility ? tr('Screen Recording') : tr('Accessibility') }),
     });

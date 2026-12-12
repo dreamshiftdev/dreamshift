@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { forLists, mainOf, rollUp, sideChatsOf, stepChat, type SideTask } from './sidechats.ts';
+import { forLists, linkTarget, mainOf, rollUp, sideChatsOf, stepChat, type SideTask } from './sidechats.ts';
 
 const t = (id: string, more: Partial<SideTask> = {}): SideTask => ({ id, createdAt: 0, status: 'input', busy: false, pending: null, ...more });
 
@@ -23,6 +23,11 @@ test('a working side chat shows its idle main task as working, but never hides t
   assert.equal(rollUp(t('m', { pending: 'done' }), [t('s', { busy: true })]).busy, false);
 });
 
+test('a side chat between its own turns (before its first turn, the orchestrator deciding) counts as working', () => {
+  assert.equal(rollUp(t('m'), [t('s', { status: 'working' })]).busy, true);
+  assert.equal(rollUp(t('m'), [t('s', { status: 'working', asking: true })]).asking, true);
+});
+
 test('archived side chats roll nothing up and are no tabs of an open main task', () => {
   const all = [t('m'), t('s1', { sideOf: 'm', status: 'archived', pending: 'done' })];
   assert.equal(forLists(all)[0].asking, undefined);
@@ -41,4 +46,16 @@ test('tabs go oldest first; ⇧← / ⇧→ wrap around through the main chat', 
   assert.equal(stepChat(all[1], all, 1).id, 'm');
   assert.equal(stepChat(all[0], all, -1).id, 's2');
   assert.equal(mainOf(all[1], all).id, 'm');
+});
+
+test('a link to a side chat opens that chat, with its main task as the list row (#1559)', () => {
+  const all = [t('m'), t('s1', { sideOf: 'm' }), t('x')];
+  const listed = forLists(all);
+  const hit = linkTarget('s1', all, listed);
+  assert.equal(hit?.open.id, 's1');
+  assert.equal(hit?.row.id, 'm');
+  assert.deepEqual([linkTarget('x', all, listed)?.open.id, linkTarget('x', all, listed)?.row.id], ['x', 'x']);
+  assert.equal(linkTarget('gone', all, listed), null);
+  // A task the lists do not show (a WhatsApp chat) still opens nothing.
+  assert.equal(linkTarget('w', [...all, t('w')], listed), null);
 });

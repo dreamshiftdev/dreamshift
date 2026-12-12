@@ -4,10 +4,12 @@ name: Android release
 # (docs/maintainers/android.md, "Release (Google Play)"). Every upload goes to internal testing: the edge channel (docs/RELEASING.md,
 # "Channels and promotion"; .github/workflows/promote.yml moves a build on to `beta` or `production`). Runs on every
 # push to master that changes android/ or mesh/, every night as a fallback when android/ or mesh/ changed since the
-# last release (tag `android-v*`), by hand (Actions › Android release › Run workflow, track `internal` by default) or
-# on a tag `android-v<version>` (the tag's version becomes versionName). Version: versionCode = 100 + the run number,
-# versionName = android/VERSION (major.minor, raised by hand) + "." + versionCode; every upload is tagged
-# `android-v<versionName>` and its "What's new" lists the android/ commits since the last tag. Secrets live in the
+# last release (tag `android-b*`, `android-v*` before #1008), or by hand (Actions › Android release › Run workflow,
+# track `internal` by default). Version (docs/RELEASING.md, "Version names"): versionName = package.json's version,
+# the same on every platform (android/VERSION is its copy, so a version change starts a build); versionCode = 100 +
+# the run number, the counter (many builds per version). Every upload is tagged `android-b<versionCode>`, its Play
+# release is named "<versionName> (build <versionCode>)" and its "What's new" lists the android/ commits since the
+# last tag. Secrets live in the
 # environment `play`. The upload signs in to Google without a key: Workload Identity Federation lets this repo's
 # `play` environment act as the Play service account (environment variables PLAY_WIF_PROVIDER and
 # PLAY_SERVICE_ACCOUNT). Without them it still builds the signed AAB as the run's artifact.
@@ -23,8 +25,7 @@ on:
         default: completed
         required: true
   push:
-    branches: [master]
-    tags: ['android-v*'] # path filters do not apply to tag pushes
+    branches: [master, 'release/*']
     paths:
       - 'android/**'
       - 'mesh/**'
@@ -35,7 +36,7 @@ on:
     - cron: '17 2 * * *' # every night; skipped when android/ has no change since the last release
 
 permissions:
-  contents: write # the release tag android-v<versionName>
+  contents: write # the build tag android-b<versionCode>
   id-token: write # the GitHub OIDC token Google exchanges for the Play service account
 
 concurrency:
@@ -70,13 +71,27 @@ jobs:
           EVENT: ${{ github.event_name }}
           REF_NAME: ${{ github.ref_name }}
           REF_TYPE: ${{ github.ref_type }}
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          TAG_MARK: 'android-release: tag of an uploaded build'
         run: |
-          last=$(git describe --tags --abbrev=0 --match 'android-v*' HEAD 2>/dev/null || true)
+          # A tag "Tag the build" made with the release token starts this run too: its build is on Play already. Read the tag
+          # from the API (the checkout may turn an annotated tag into a plain one).
+          if [ "$REF_TYPE" = tag ]; then
+            obj="$(gh api "repos/$REPO/git/ref/tags/$REF_NAME" --jq '.object.type + " " + .object.sha')"
+            if [ "${obj%% *}" = tag ] && gh api "repos/$REPO/git/tags/${obj#* }" --jq .message | grep -qF "$TAG_MARK"; then
+              echo "::notice::$REF_NAME tags a build this workflow uploaded already: nothing to do."; echo "go=false" >> "$GITHUB_OUTPUT"; exit 0
+            fi
+          fi
+          last=$(git describe --tags --abbrev=0 --match 'android-b*' --match 'android-v*' HEAD 2>/dev/null || true)
           if [ "$EVENT" = schedule ] && [ -n "$last" ] && git diff --quiet "$last" HEAD -- android/ mesh/; then
             echo "::notice::No change in android/ or mesh/ since $last: no release tonight."; echo "go=false" >> "$GITHUB_OUTPUT"; exit 0
           fi
           echo "go=true" >> "$GITHUB_OUTPUT"
-          if [ "$REF_TYPE" = tag ]; then name="${REF_NAME#android-v}"; else name="$(tr -d ' \n' < android/VERSION).$VERSION_CODE"; fi
+          # versionName: package.json's version (android/VERSION is its copy and must agree, release-lib.test.mjs).
+          name="$(node -p "require('./package.json').version")"
+          [[ "$name" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::package.json's version is not X.Y.Z: $name"; exit 1; }
+          [ "$(tr -d ' \n' < android/VERSION)" = "$name" ] || echo "::warning::android/VERSION is not package.json's $name; the build uses $name."
           echo "VERSION_NAME=$name" >> "$GITHUB_ENV"
           # Play's "What's new" (at most 500 characters): the android/ commits since the last release.
           mkdir -p "$RUNNER_TEMP/whatsnew"
@@ -163,15 +178,65 @@ jobs:
           packageName: dev.taskdesk.mobile
           releaseFiles: android/app/build/outputs/bundle/release/app-release.aab
           mappingFile: android/app/build/outputs/mapping/release/mapping.txt
-          track: ${{ inputs.track || 'internal' }}
+          track: ${{ inputs.track || (startsWith(github.ref_name, 'release/') && 'alpha' || 'internal') }}
           status: ${{ inputs.status || 'completed' }}
-          releaseName: ${{ env.VERSION_NAME }}
+          # Internal track needs no Play review; false fails or risks interfering when a production review is open.
+          changesNotSentForReview: ${{ (inputs.track || (startsWith(github.ref_name, 'release/') && 'alpha' || 'internal')) == 'internal' }}
+          releaseName: ${{ env.VERSION_NAME }} (build ${{ env.VERSION_CODE }})
           whatsNewDirectory: ${{ runner.temp }}/whatsnew
-      - name: Tag the release
-        # Only after a real upload, and not for a run that started from a tag. A tag pushed with GITHUB_TOKEN starts no
-        # new workflow run.
+      - name: Release app token
+        # The GitHub App "Taskdesk Release" (docs/RELEASING.md, "Release token"), once the variable
+        # RELEASE_APP_CLIENT_ID is set: a token for this repository only, valid for an hour. If it fails, the step
+        # below still tags with RELEASE_TOKEN, and "Release app token failed" turns the run red.
+        id: app-token
+        if: vars.RELEASE_APP_CLIENT_ID != '' && steps.play.outputs.upload == 'true' && github.ref_type != 'tag' && (inputs.status || 'completed') == 'completed'
+        continue-on-error: true
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ vars.RELEASE_APP_CLIENT_ID }}
+          private-key: ${{ secrets.RELEASE_APP_KEY }}
+          owner: ${{ github.repository_owner }}
+          repositories: ${{ github.event.repository.name }}
+      - name: Tag the build
+        # Only after a real upload, and not for a run that started from a tag. android-b<versionCode>: one tag per build
+        # (the versionName is the same for many builds; scripts/release-gh.mjs reads it from package.json at the tag).
+        # First with GITHUB_TOKEN: a tag it makes starts no workflow run. GitHub refuses that when master got a workflow
+        # change during the build ("refusing to allow a GitHub App to create or update workflow", android-v1.0.202);
+        # then the release app's token (Contents + Workflows write) makes it, or RELEASE_TOKEN until the app is set, like
+        # promote.yml (#524) and testflight.yml (#1034). Unlike GITHUB_TOKEN, both start workflow runs: that tag is
+        # annotated with TAG_MARK, so a run started from it stops at "Anything new".
         if: steps.play.outputs.upload == 'true' && github.ref_type != 'tag' && (inputs.status || 'completed') == 'completed'
         working-directory: .
+        env:
+          # Empty when neither is set (no fallback to GITHUB_TOKEN: the push above already tried it).
+          RELEASE_TOKEN: ${{ steps.app-token.outputs.token || secrets.RELEASE_TOKEN }}
+          REPO: ${{ github.repository }}
+          TAG_MARK: 'android-release: tag of an uploaded build'
         run: |
-          git tag "android-v$VERSION_NAME" "$GITHUB_SHA"
-          git push origin "android-v$VERSION_NAME"
+          TAG="android-b$VERSION_CODE"
+          git tag "$TAG" "$GITHUB_SHA"
+          if git push origin "$TAG" 2> "$RUNNER_TEMP/push.err"; then
+            echo "Tagged $TAG ($VERSION_NAME) on ${GITHUB_SHA:0:8} (edge: Play internal testing)." >> "$GITHUB_STEP_SUMMARY"; exit 0
+          fi
+          cat "$RUNNER_TEMP/push.err"
+          hand="git tag -a $TAG -m \"$TAG_MARK (run $GITHUB_RUN_ID)\" $GITHUB_SHA && git push origin $TAG"
+          if [ -z "$RELEASE_TOKEN" ]; then
+            echo "::error::Could not tag $TAG, and neither the release app (variable RELEASE_APP_CLIENT_ID) nor RELEASE_TOKEN is set. The build is uploaded; tag it by hand (annotated, so the run the tag starts uploads nothing): $hand"
+            exit 1
+          fi
+          if obj="$(GH_TOKEN="$RELEASE_TOKEN" gh api "repos/$REPO/git/tags" -f tag="$TAG" -f message="$TAG_MARK (run $GITHUB_RUN_ID)" \
+                -f object="$GITHUB_SHA" -f type=commit --jq .sha)" \
+             && GH_TOKEN="$RELEASE_TOKEN" gh api "repos/$REPO/git/refs" -f ref="refs/tags/$TAG" -f sha="$obj" --silent; then :; else
+            echo "::error::Could not tag $TAG with the release token either. The build is uploaded; tag it by hand (annotated, so the run the tag starts uploads nothing): $hand"
+            exit 1
+          fi
+          echo "Tagged $TAG ($VERSION_NAME) on ${GITHUB_SHA:0:8} with the release token (master's workflows changed during the build; edge: Play internal testing)." >> "$GITHUB_STEP_SUMMARY"
+      - name: Release app token failed
+        # RELEASE_APP_CLIENT_ID is set, but no app token could be made (a wrong ID or key, the app not installed on
+        # this repository, GitHub down). The tag above went on with the fallback; this makes the broken setup visible
+        # instead of quietly using RELEASE_TOKEN or GITHUB_TOKEN for good.
+        if: ${{ !cancelled() && steps.app-token.outcome == 'failure' }}
+        working-directory: .
+        run: |
+          echo "::error::The release app's token could not be made (step \"Release app token\"): check the variable RELEASE_APP_CLIENT_ID, the secret RELEASE_APP_KEY and the app's installation (docs/RELEASING.md, \"Release token\")."
+          exit 1

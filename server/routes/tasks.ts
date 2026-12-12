@@ -1,4 +1,5 @@
 // Tasks: the list, a new task, and everything done to one task (reply, cards, model, place, archive, terminals, …).
+import path from 'node:path';
 import { claudeOptions, parseTraits, triggerDetail, type OptionDescriptor, type Traits } from '../../web/modeloptions.ts';
 import { pinsAfter } from '../../web/pins.ts';
 import { promptTitle } from '../firsttitle.ts';
@@ -11,15 +12,16 @@ import fs from 'node:fs';
 import { answerOffer, buildReport, getStored, mask, previewOf, reportRepo, saveStored, type BuildInput, type ClientInfo, type Report } from '../bugreport.ts';
 import { githubReportPrompt } from '../prompts.ts';
 import type { Router } from './router.ts';
-import { expandHome, json, jsonCached, jsonCachedBy, jsonGz, readBody, route } from './router.ts';
+import { expandHome, json, jsonCached, jsonCachedBy, readBody, route } from './router.ts';
 import { archivePage, archiveQuery, listOf, slimTask } from '../tasklist.ts';
 import { modelFor } from './accounts.ts';
 import { listAccounts } from '../accounts.ts';
 import { folders, gitInfoAs } from './system.ts';
 import { FileError, changesOf, readPath, writePath } from '../taskfiles.ts';
-import { askSmall, nextCron, stateFileOf, cancelQueued, runJobNow, sendNow, forkAt, handoverNote, laterTitle, renameForLater, rewind, rewindPreview, retryVoiceMessage, send, startHeld, stop, isRunning, summarize } from '../runner.ts';
+import { jobZone, timeLabel, zoneOrNull } from '../cronzone.ts';
+import { askSmall, nextCron, stateFileOf, cancelQueued, runJobNow, sendNow, forkAt, handoverNote, laterTitle, renameForLater, rewind, rewindPreview, retryVoiceMessage, cancelVoiceMessage, send, startHeld, stop, isRunning, summarize } from '../runner.ts';
 import { ownerName } from '../tools.ts';
-import { engineOf, getProvider, runsElsewhere, inferProvider, listProviders, providerModels, label as modelLabel } from '../providers.ts';
+import { engineOf, getProvider, runsElsewhere, inferProvider, listProviders, providerModels, providerStatus, label as modelLabel } from '../providers.ts';
 import { unsupported } from '../engines.ts';
 import { autoStart, defaultProvider, subscriptionOf } from '../modelready.ts';
 import { afterCardCommand, explainText, withNote } from '../asks.ts';
@@ -34,8 +36,8 @@ import { AUTO, choosePlace } from '../auto.ts';
 import type { Ctx } from '../ctx.ts';
 import { actorPerson, can, ctxPerson, deniedMessage, dropMcpToken, insideHome, isAdmin, personHome, trackTerminal, type Action } from '../authz.ts';
 import { getPerson, isMultiplayer, type Person } from '../people.ts';
-import { purgeBox, runAs, stopRunAs, unitForTask } from '../runas.ts';
-import { boxFor, incognitoAvailable, INCOGNITO_ONLY_HERE } from '../incognito.ts';
+import { purgeBox, purgeTaskTmp, runAs, stopRunAs, tmpKeyForTask, unitForTask, wrapperHasTaskTmp } from '../runas.ts';
+import { boxFor, incognitoAvailable, incognitoEngineProblem, INCOGNITO_ONLY_HERE } from '../incognito.ts';
 import { keepSeparate, keepTogether, mergeMessage, proposeMacMove } from '../streams.ts';
 import { MAC_PLACE } from '../macplace.ts';
 import { AUTO_FOLDER, aboutFolder, facts, makeRepo, projectsRoot, readChoice, rules, within, type Candidate, type FolderChoice } from '../folderpick.ts';
@@ -48,15 +50,16 @@ import { activity, byOf, refOf } from '../activity.ts';
 import { addJob, checkCron } from '../addjob.ts';
 import { botFrom, botTitle, LEVELS, raisesBudget } from '../bots.ts';
 import { applyWork, sortWork } from '../worklist.ts';
-import { declineHandover, handoverOffer, takeHandover } from '../handover.ts';
+import { answerTakeover, declineHandover, handoverOffer, syncOfferCard, takeHandover } from '../handover.ts';
 import { remindAtOf } from '../../web/when.ts';
 import { priorityFor, priorityLeft } from '../../web/priority.ts';
-import { claimVoice, joinVoice, voiceOf, voiceResult, voiceTask } from '../voice.ts';
+import { claimVoice, joinVoice, voiceOf, voiceResult, voiceTask, type VoiceRef } from '../voice.ts';
 import { claudeCodeReply } from '../movedsignin.ts';
 
 /** What a request to /api/tasks/<id>/<action> does, for authz.ts. */
-/** A reminder time for an activity row: "Mon 21 Nov, 09:00" (the server's time zone). */
-const remindLabel = (at: number) => new Date(at).toLocaleString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+/** A reminder time for an activity row: "Mon 21 Nov, 09:00", in the time zone of the app that set it (`tz`), else
+ *  the server's. */
+export const remindLabel = (at: number, tz?: unknown): string => timeLabel(at, tz);
 
 /**
  * When a reminder fires and what it does then, from a request: `until` (ms), or `at` (text, remindAtOf), with an
@@ -86,7 +89,13 @@ export function resolveRemind(task: Task, body: Record<string, unknown>, now = D
     title = opt.title?.trim() ?? '';
     askId = ask.id;
   }
-  const until = typeof at === 'string' && !/^\d+$/.test(at.trim()) ? remindAtOf(at, now) : Number(at);
+  // Words ("tomorrow 9:00", "mon 9am") are a wall-clock time of the person who clicks: the app reads them in its own
+  // time zone and sends that `until`, so keep it; the server's zone is only the fallback for a click without one.
+  // Relative and ISO times mean the same everywhere and count from the click, so the server reads those itself.
+  // The iPhone sends `until: 0` for words it cannot read itself (RemindTime.of): that is a click without one too.
+  const clicked = Number(body.until);
+  const words = typeof at === 'string' && !/^\d+$/.test(at.trim()) && !/^\+|^\d{4}-\d{2}-\d{2}T/.test(at.trim());
+  const until = words && Number.isFinite(clicked) && clicked > 0 ? clicked : typeof at === 'string' && !/^\d+$/.test(at.trim()) ? remindAtOf(at, now) : Number(at);
   if (until === null || !Number.isFinite(until) || until <= now) return { error: 'Pick a time in the future.' };
   return { until, then: reply ? { reply, ...(askId ? { askId } : {}) } : null, ...(title ? { title: title.slice(0, 90) } : {}) };
 }
@@ -96,10 +105,10 @@ export function resolveRemind(task: Task, body: Record<string, unknown>, now = D
  * becomes why the task waits (the reminder's `title`, else laterTitle writes one), so Later reads as a list of reasons.
  * A workflow task stays clean: a reminder with follow-up work goes into a task of its own (splitReminder).
  */
-async function remindTask(ctx: Ctx, task: Task, until: number, then: Task['remindThen'], title?: string): Promise<{ newTaskId?: string; error?: string }> {
-  if (task.workflow?.jobs?.length && then?.reply) return splitReminder(ctx, task, until, then, title);
+async function remindTask(ctx: Ctx, task: Task, until: number, then: Task['remindThen'], title?: string, tz?: unknown): Promise<{ newTaskId?: string; error?: string }> {
+  if (task.workflow?.jobs?.length && then?.reply) return splitReminder(ctx, task, until, then, title, tz);
   updateTask(task.id, { remindAt: until, remindThen: then ?? null, status: task.status === 'archived' ? 'input' : task.status });
-  activity(task.id, 'remind', `Reminder set for ${remindLabel(until)}${then ? ', then the agent goes on' : ''}`, { by: byOf(ctx, task.id) });
+  activity(task.id, 'remind', `Reminder set for ${remindLabel(until, tz)}${then ? ', then the agent goes on' : ''}`, { by: byOf(ctx, task.id) });
   if (title) renameForLater(task.id, title);
   else void laterTitle(task.id, then?.reply);
   return {};
@@ -163,7 +172,7 @@ export function reminderPrompt(from: Pick<Task, 'id' | 'title' | 'brief'>, reply
  * same person, that waits in Later until `until` and then starts with the follow-up as its first message. The
  * workflow task goes on with its runs and is not hidden; a remind option of one of its cards counts as answered.
  */
-async function splitReminder(ctx: Ctx, task: Task, until: number, then: NonNullable<Task['remindThen']>, title?: string): Promise<{ newTaskId?: string; error?: string }> {
+async function splitReminder(ctx: Ctx, task: Task, until: number, then: NonNullable<Task['remindThen']>, title?: string, tz?: unknown): Promise<{ newTaskId?: string; error?: string }> {
   if (!fs.existsSync(task.cwd)) return { error: 'The folder of this task does not exist any more.' };
   const m = await sameModel(task);
   if ('error' in m) return m;
@@ -173,8 +182,8 @@ async function splitReminder(ctx: Ctx, task: Task, until: number, then: NonNulla
   // No turn now: it waits in Later, and when it is due its first message starts the session (fireReminders).
   updateTask(next.id, { status: 'input', pending: null, remindAt: until, remindThen: { reply: prompt } });
   if (then.askId) patchEvent(task.id, then.askId, { answered: true });
-  activity(next.id, 'remind', `Reminder set for ${remindLabel(until)}, then the agent starts`, { by: byOf(ctx, task.id) });
-  activity(task.id, 'split', `Reminder for ${remindLabel(until)} split off`, { ref: refOf(next.id) });
+  activity(next.id, 'remind', `Reminder set for ${remindLabel(until, tz)}, then the agent starts`, { by: byOf(ctx, task.id) });
+  activity(task.id, 'split', `Reminder for ${remindLabel(until, tz)} split off`, { ref: refOf(next.id) });
   activity(next.id, 'split', 'Split off from', { ref: refOf(task.id) });
   if (!title) void laterTitle(next.id, then.reply);
   return { newTaskId: next.id };
@@ -209,6 +218,19 @@ async function slashData(task: Task, name: SlashOutName): Promise<SlashData> {
       const list = await listAccounts().catch(() => []);
       const a = list.find((x) => task.account && (x.email === task.account || String(x.n) === task.account)) ?? list.find((x) => x.active) ?? null;
       d.limits = a ? { email: a.email, plan: a.plan || undefined, fiveHour: a.usage?.fiveHour ?? null, sevenDay: a.usage?.sevenDay ?? null, noFiveHour: a.usage?.noFiveHour } : null;
+    } else {
+      const st = await providerStatus(provided, task.owner ?? currentPerson()).catch(() => null);
+      if (st?.usage?.length) {
+        const w5 = st.usage.find((u) => u.window === '5h') ?? st.usage.find((u) => u.window === 'day') ?? null;
+        const w7 = st.usage.find((u) => u.window === 'week') ?? st.usage.find((u) => u.window === 'month') ?? null;
+        d.limits = {
+          email: st.email || provided.name,
+          plan: provided.name,
+          fiveHour: w5 ? { pct: w5.pct, resetsAt: w5.resetsAt } : null,
+          sevenDay: w7 ? { pct: w7.pct, resetsAt: w7.resetsAt } : null,
+          noFiveHour: !w5,
+        };
+      }
     }
     flushUsage(false);
     const mine = loadRows(task.createdAt).filter((r) => r.task === task.id);
@@ -224,6 +246,8 @@ function actionOf(method: string, action: string | undefined, body: Record<strin
   if (action === 'slash') return 'reply';
   // "Transcribe again" on a failed voice message: like a reply (the agent gets its text).
   if (action === 'voice-retry' && method === 'POST') return 'reply';
+  // Cancel on a voice message still transcribing: like a reply too (the agent gets the audio's path).
+  if (action === 'voice-cancel' && method === 'POST') return 'reply';
   // The folder's files and changes (side pane): they live in the owner's home, so the owner's alone, like the terminal.
   if (action === 'files' || action === 'changes' || action === 'file') return 'terminal';
   if (method === 'GET') return action === 'events' || action === 'info' || action === 'bot' || action === 'work' ? 'read' : action === 'linear' ? 'linear' : null;
@@ -299,9 +323,13 @@ function actionOf(method: string, action: string | undefined, body: Record<strin
  * A person's message to a task. Multiplayer: the event records who wrote it (`by: 'person'`, `person`), so the chat
  * can say "answered by …"; a message from an agent or the system counts as the task owner's, as before.
  */
-export function sendAs(ctx: Ctx, taskId: string, text: string, mode: 'wait' | 'continue', askId?: string, explain?: string, voice?: { id: string; seconds: number }, hold?: Promise<unknown>) {
+export function sendAs(ctx: Ctx, taskId: string, text: string, mode: 'wait' | 'continue', askId?: string, explain?: string, voice?: VoiceRef, hold?: Promise<unknown>) {
   return send(taskId, text, mode, 'person', askId, { person: actorPerson(ctx) ?? null, explain, ...(voice ? { voice } : {}), ...(hold ? { hold } : {}) });
 }
+
+/** `voiceText`: dictated text sent before it was ready (the reply box's Send while transcribing); shown as a plain
+ *  message, no audio. */
+const asText = (v: VoiceRef | null, on: boolean): VoiceRef | null => (v && on ? { ...v, asText: true } : v);
 
 const found0 = (taskId: string, askId: string) => getEvents(taskId).find((e): e is AskEv => e.id === askId && e.kind === 'ask');
 
@@ -497,6 +525,8 @@ export async function answerDraft(ctx: Ctx, task: Task, card: AskEv, post: boole
 
 async function answerProposal(ctx: Ctx, task: Task, card: AskEv, choice: string, reportNote = '', client?: unknown): Promise<{ status: number; body: unknown }> {
   const p = card.proposal!;
+  // A Bot offered to the person (handover.ts): their own click takes it over or says no; the card closes with the offer.
+  if (p.kind === 'takeover') return answerTakeover(ctx, task, card.id, choice);
   const owner = task.owner ?? null;
   const notOwner = isMultiplayer() && owner !== ctx.person;
   if (p.kind === 'bug') {
@@ -523,14 +553,16 @@ async function answerProposal(ctx: Ctx, task: Task, card: AskEv, choice: string,
   if (p.kind === 'security') {
     // Closing or opening SSH on the server: only the person (an admin), never an agent.
     if (ctx.actor.kind === 'agent' || ctx.via || !isAdmin(ctx)) return { status: 403, body: { error: 'Only an admin of this server decides this, by their own click.' } };
-    patchEvent(task.id, card.id, { answered: true });
     if (choice !== 'security-yes') {
+      patchEvent(task.id, card.id, { answered: true });
       void send(task.id, `${userName()} said not now to: ${card.question} Do not ask again unless they bring it up.`, 'continue', 'system');
       return { status: 200, body: { ok: true } };
     }
     const { requestSecurity, serverSecurity } = await import('../serversecurity.ts');
+    // Without the root side nothing would run: the card stays open (409), so the admin can say yes after the update.
     if (!serverSecurity().installed) return { status: 409, body: { error: 'The security hardening is not set up on this server yet.' } };
     requestSecurity(p.action);
+    patchEvent(task.id, card.id, { answered: true });
     void send(task.id, `${userName()} approved: ${card.question} It runs now (\`${p.action}\`); wait for \`GET /api/server-security\` to say done and report it in one line.`, 'continue', 'system');
     return { status: 200, body: { ok: true } };
   }
@@ -748,7 +780,7 @@ export function register(router: Router) {
         const autoFolder = String(body.cwd ?? '').trim() === AUTO_FOLDER;
         const cwd = autoFolder ? (me ? personHome(me) : os.homedir()) : expandHome(String(body.cwd ?? '').trim(), me ? personHome(me) : undefined);
         // A voice message as the task (voice.ts): the task starts now, its text comes with the transcript.
-        const voice = body.voice === undefined ? null : voiceOf(body.voice, ctx.person);
+        const voice = body.voice === undefined ? null : asText(voiceOf(body.voice, ctx.person), body.voiceText === true);
         if (body.voice !== undefined && !voice) return json(res, 400, { error: 'This recording is not here (record it again).' });
         if (voice) {
           const sent = voiceTask(voice.id);
@@ -764,9 +796,30 @@ export function register(router: Router) {
         const repeat = body.repeat === undefined || body.repeat === null ? null : repeatOf(body.repeat);
         if (repeat && 'error' in repeat) return json(res, 400, { error: repeat.error });
         if (repeat && (voice || body.incognito === true || body.channel || fromTodo)) return json(res, 400, { error: 'Repeat needs a written task (no voice message, incognito task or to-do).' });
-        // Incognito (incognito.ts): no folder, place or provider to pick. The agent runs in a box of its own.
+        // Incognito (incognito.ts): no folder or place to pick. The agent runs in a box of its own: Claude Code, or a
+        // provider whose engine has an incognito box (engines.ts) when the server's wrapper has it.
         if (body.incognito === true) {
           if (!me || !incognitoAvailable()) return json(res, 400, { error: 'Incognito tasks need a shared Taskdesk server with the incognito box.' });
+          const other = typeof body.provider === 'string' && body.provider && body.provider !== 'claude' && body.provider !== 'auto' && !isAuto(body) ? body.provider : null;
+          if (other) {
+            if (!listProviders().some((x) => x.id === other)) return json(res, 400, { error: `No provider "${other}".` });
+            const p = getProvider(other);
+            const no = unsupported(engineOf(p), 'incognito', p.name) ?? incognitoEngineProblem(engineOf(p), p.name);
+            if (no) return json(res, 400, { error: no });
+            const model = await modelFor(p, typeof body.model === 'string' ? body.model : undefined);
+            if (model === null) return json(res, 400, { error: `Pick a model for ${p.name} first.` });
+            const asked = typeof body.id === 'string' ? body.id : undefined;
+            const again = asked ? getTask(asked) : undefined;
+            if (again) return again.prompt === prompt && again.owner === origin(ctx).owner ? json(res, 200, again) : json(res, 409, { error: 'This task id is taken.' });
+            const task = createTask({ id: asked, prompt, cwd: personHome(me), provider: p.id, model, traits, incognito: true, ...(voice && !prompt ? { title: VOICE_TITLE } : {}), ...origin(ctx) });
+            // Antigravity signs in with the person's Google account: the box gets a copy of that sign-in (incognito.ts).
+            const google = engineOf(p) === 'antigravity' ? ` Only your Google sign-in for ${p.name} goes in with it, so it can work.` : '';
+            addEvent(task.id, { kind: 'status', text: `Incognito: the agent runs in an empty box. It knows nothing of you, your files or this server.${google}` });
+            if (voice) claimVoice(voice.id, task.id);
+            void sendAs(ctx, task.id, prompt, 'continue', undefined, undefined, voice ?? undefined);
+            void (voice ? voicePrompt(task.id, prompt, voice.id) : Promise.resolve()).then(() => summarize(task.id));
+            return json(res, 200, task);
+          }
           const claude = getProvider('claude');
           const autoIncognito = isAuto(body) || (!body.model && !getSettings().use);
           const model = autoIncognito ? ROUTE_START : await modelFor(claude, typeof body.model === 'string' && body.model && inferProvider(body.model, 'claude') === 'claude' ? body.model : getSettings().use?.provider === 'claude' ? getSettings().use?.model : undefined);
@@ -824,8 +877,9 @@ export function register(router: Router) {
           }
         }
         if (repeat) {
-          addJob(task.id, { cron: repeat.cron, prompt, fresh: true, connectors: null, about: repeat.about, by: byOf(ctx, task.id) });
-          updateTask(task.id, { notes: [`[Taskdesk: ${userName(task.owner ?? currentPerson())} set this task to repeat (cron "${repeat.cron}", local time). This first run is now; later runs start by themselves as fresh sessions with the same message. Do not call schedule for it again.]`] });
+          // The app sends its time zone (`tz`), like a reminder (#949): "Every day 9:00" is 9:00 where the person is (#1170).
+          const { tz } = addJob(task.id, { cron: repeat.cron, prompt, fresh: true, connectors: null, about: repeat.about, by: byOf(ctx, task.id), tz: body.tz, ranNow: true });
+          updateTask(task.id, { notes: [`[Taskdesk: ${userName(task.owner ?? currentPerson())} set this task to repeat (cron "${repeat.cron}", ${tz ? `time zone ${tz}` : 'the server\'s time zone'}). This first run is now; later runs start by themselves as fresh sessions with the same message. Do not call schedule for it again.]`] });
         }
         if (voice) claimVoice(voice.id, task.id);
         // With a voice message the summary, the folder and the place wait for its transcript (the task's text).
@@ -883,7 +937,7 @@ export function register(router: Router) {
       if (task.incognito && method !== 'GET' && ['place', 'fork', 'command', 'terminal', 'open-claude'].includes(action)) return json(res, 400, { error: action === 'place' ? INCOGNITO_ONLY_HERE : 'Not for an incognito task: it has no folder on this server.' });
       // The whole task (the list leaves out its session details, tasklist.ts): the open task's chat and panel.
       if (method === 'GET' && action === undefined && parts.length === 3) return can(ctx, task, 'read') ? json(res, 200, task) : json(res, 404, { error: 'No such task' });
-      if (method === 'GET' && action === 'events') return jsonGz(req, res, 200, getEvents(task.id));
+      if (method === 'GET' && action === 'events') return jsonCached(req, res, getEvents(task.id)); // ETag: a poll of an unchanged chat gets a 304
       if (method === 'GET' && action === 'info') {
         const g = await gitInfoAs(task.owner ? getPerson(task.owner) : undefined, task.cwd);
         // A task in a git folder turns Developer on for its owner (web/features.ts).
@@ -920,13 +974,19 @@ export function register(router: Router) {
           const err = retryVoiceMessage(task.id, String(body.event ?? ''));
           return err ? json(res, 409, { error: err }) : json(res, 200, { ok: true });
         }
+        // Cancel on a voice message that is still transcribing (runner.ts cancelVoiceMessage): the same people.
+        if (action === 'voice-cancel') {
+          if (byOf(ctx, task.id).foreign) return json(res, 403, { error: 'Only the person or this task\'s agent cancels its voice messages.' });
+          const err = cancelVoiceMessage(task.id, String(body.event ?? ''));
+          return err ? json(res, 409, { error: err }) : json(res, 200, { ok: true });
+        }
         if (action === 'reply') {
           const picked = String(body.text ?? '').trim();
           const mode = body.mode === 'wait' ? 'wait' : 'continue';
           // "Option + note": an option picked with the person's own text along ("EU, but keep the backups in the US").
           const note = typeof body.note === 'string' ? body.note.trim() : '';
           // A voice message (voice.ts): sent now, the agent reads it with its transcript.
-          const voice = body.voice === undefined ? null : voiceOf(body.voice, ctx.person);
+          const voice = body.voice === undefined ? null : asText(voiceOf(body.voice, ctx.person), body.voiceText === true);
           if (body.voice !== undefined && !voice) return json(res, 400, { error: 'This recording is not here (record it again).' });
           if (voice) {
             if (byOf(ctx, task.id).foreign) return json(res, 400, { error: 'Only the person sends voice messages.' });
@@ -1105,7 +1165,8 @@ export function register(router: Router) {
           const want = body.provider ? String(body.provider) : inferProvider(body.model, current);
           if (!listProviders().some((x) => x.id === want)) return json(res, 400, { error: `No provider "${want}".` });
           const p = getProvider(want);
-          if (task.incognito && p.kind !== 'claude') return json(res, 400, { error: INCOGNITO_ONLY_HERE });
+          const noIncog = task.incognito ? (unsupported(engineOf(p), 'incognito', p.name) ?? incognitoEngineProblem(engineOf(p), p.name)) : null;
+          if (noIncog) return json(res, 400, { error: noIncog });
           const model = await modelFor(p, body.model);
           if (model === null) return json(res, 400, { error: `Pick a model for ${p.name} first.` });
           // A move off Claude (or off a flat-rate fallback of Claude) at a usage limit is for the limit only: the task comes back when an account has room.
@@ -1116,7 +1177,7 @@ export function register(router: Router) {
           // A task that waits for a usage limit goes on at once on the new model.
           if (task.pending === 'limit' && !isRunning(task.id)) {
             updateTask(task.id, { limitResetsAt: null });
-            void send(task.id, `${userName()} moved this task to ${modelLabel(p, model)} after the usage limit. Continue where you stopped.`, 'continue', 'system');
+            void send(task.id, `${userName()} moved this task to ${modelLabel(p, model)}${task.limitNoModel ? '' : ' after the usage limit'}. Continue where you stopped.`, 'continue', 'system');
           }
           return json(res, 200, { ok: true });
         }
@@ -1259,7 +1320,7 @@ export function register(router: Router) {
         if (action === 'remind') {
           const r = resolveRemind(task, body);
           if ('error' in r) return json(res, 400, { error: r.error });
-          const done2 = await remindTask(ctx, task, r.until, r.then, r.title);
+          const done2 = await remindTask(ctx, task, r.until, r.then, r.title, body.tz);
           if (done2.error) return json(res, 400, { error: done2.error });
           return json(res, 200, { ok: true, until: r.until, ...(done2.newTaskId ? { newTaskId: done2.newTaskId } : {}) });
         }
@@ -1310,6 +1371,7 @@ export function register(router: Router) {
           if (body.off === true) {
             if (task.bot) activity(task.id, 'schedule', `No longer a Bot (was ${task.bot.name})`, { by: byOf(ctx, task.id) });
             updateTask(task.id, { bot: null, ownerOffer: null });
+            syncOfferCard(task.id);
             dropStaleGrants({ ...task, bot: null });
             return json(res, 200, { ok: true, bot: null });
           }
@@ -1355,7 +1417,10 @@ export function register(router: Router) {
           if (!was) makeBotDir(task, bot.dir);
           // An offer that no longer fits (its person left the team) ends; a new one goes out after the save worked.
           const offered = getTask(task.id)?.ownerOffer;
-          if (offered && !offered.taken && !bot.team?.includes(offered.to)) updateTask(task.id, { ownerOffer: null });
+          if (offered && (!offered.taken || offered.bot) && !bot.team?.includes(offered.to)) {
+            updateTask(task.id, { ownerOffer: null });
+            syncOfferCard(task.id);
+          }
           if (wantOwner) {
             const offer = handoverOffer(ctx, getTask(task.id)!, wantOwner);
             if ('error' in offer) return json(res, offer.status, { error: `Saved, but not handed over: ${offer.error}` });
@@ -1396,7 +1461,8 @@ export function register(router: Router) {
           // Its state file (statePath) moves with it, so the routine goes on where it was.
           // Multiplayer: the file is in the owner's home, so the move runs as the owner (this service may not write there).
           const from = stateFileOf(task, job.id);
-          const to = stateFileOf(into, job.id);
+          // Same folder as now (the old ~/.claude one or ~/.taskdesk), so the folder exists and stateFileOf finds it.
+          const to = path.join(path.dirname(from), path.basename(stateFileOf(into, job.id)));
           const owner = isMultiplayer() && task.owner ? getPerson(task.owner) : null;
           try {
             if (owner) {
@@ -1431,12 +1497,15 @@ export function register(router: Router) {
           }
           if (body.cron !== undefined) {
             // A new time for the job: the same checks as the schedule tool (valid, recurring, a gate when more than hourly).
-            const c = checkCron(typeof body.cron === 'string' ? body.cron : '', patch.gate ?? job.gate);
+            // A new time is read on the wall clock of the app that sets it (`tz`), else the job's own or the person's zone.
+            const tz = zoneOrNull(body.tz) ?? jobZone(task, job);
+            const c = checkCron(typeof body.cron === 'string' ? body.cron : '', patch.gate ?? job.gate, tz);
             if (!c.ok && c.why === 'often') return json(res, 400, { error: 'This cron runs more than once an hour: give the job a gate first.' });
             if (!c.ok) return json(res, 400, { error: c.why === 'one-date' ? 'This cron fires on one date only: a job repeats.' : 'Invalid cron. Use 5 fields: minute hour day-of-month month day-of-week.' });
             if (jobs.some((j) => j.id !== job.id && j.cron === c.cron)) return json(res, 409, { error: `This task already has a job at ${c.cron}.` });
             patch.cron = c.cron;
             patch.nextRunAt = c.next;
+            if (tz) patch.tz = tz;
           }
           updateTask(task.id, { workflow: { jobs: jobs.map((j) => (j.id === job.id ? { ...j, ...patch } : j)) } });
           if (patch.cron) activity(task.id, 'schedule', `New time for ${job.title ?? job.cron}: ${patch.cron}`, { by: byOf(ctx, task.id) });
@@ -1455,7 +1524,7 @@ export function register(router: Router) {
           const job = jobs.find((j) => j.id === body.jobId);
           if (!job) return json(res, 404, { error: 'No such scheduled run.' });
           // A time that passed while it was paused is not made up: the next run is the next time of its cron.
-          const nextRunAt = job.nextRunAt > Date.now() ? job.nextRunAt : (nextCron(job.cron, Date.now()) ?? job.nextRunAt);
+          const nextRunAt = job.nextRunAt > Date.now() ? job.nextRunAt : (nextCron(job.cron, Date.now(), jobZone(task, job)) ?? job.nextRunAt);
           updateTask(task.id, { workflow: { jobs: jobs.map((j) => (j.id === job.id ? { ...j, paused: null, failures: 0, nextRunAt } : j)) } });
           activity(task.id, 'schedule', `Resumed the job ${job.cron}`, { by: byOf(ctx, task.id) });
           return json(res, 200, { ok: true });
@@ -1547,6 +1616,12 @@ export function register(router: Router) {
             const unit = unitForTask(task.id);
             void Promise.allSettled([stopRunAs(unit), stopRunAs(`${unit}-ctl`)]).then(() => purgeBox(boxFor(task.id))).catch((e) => console.error(String(e)));
           }
+          // Shared server: the task's own /tmp goes too (runas.ts --tmp), once its units have ended.
+          const tmpOwner = !task.incognito && isMultiplayer() && task.owner ? getPerson(task.owner) : undefined;
+          if (tmpOwner && wrapperHasTaskTmp()) {
+            const unit = unitForTask(task.id);
+            void Promise.allSettled([stopRunAs(unit), stopRunAs(`${unit}-ctl`)]).then(() => purgeTaskTmp(tmpOwner, tmpKeyForTask(task.id))).catch((e) => console.error(String(e)));
+          }
           return json(res, 200, { ok: true });
         }
         if (action === 'card-command') {
@@ -1599,10 +1674,15 @@ export function register(router: Router) {
           return json(res, 200, { terminalId: track(ctx, openTerminal({ cwd: task.cwd, taskId: task.id })) });
         }
         if (action === 'open-claude') {
-          // A real terminal with the same session, for when the person wants the full Claude Code TUI.
+          // A real terminal with the same session, for when the person wants the provider's interactive CLI.
           if (!task.sessionId) return json(res, 400, { error: 'The session has not started yet.' });
+          const p = getProvider(task.provider);
+          const eng = engineOf(p);
+          const sid = `'${task.sessionId.replace(/'/g, "'\\''")}'`;
+          const command = eng === 'claude' ? `claude --resume ${sid}` : eng === 'codex' ? `codex resume ${sid}` : eng === 'antigravity' ? `agy --conversation ${sid}` : null;
+          if (!command) return json(res, 400, { error: `${p.name} has no interactive CLI to resume this session in. Open a regular terminal (T) instead.` });
           stop(task.id);
-          const id = openTerminal({ cwd: task.cwd, taskId: task.id, command: `claude --resume ${task.sessionId}` });
+          const id = openTerminal({ cwd: task.cwd, taskId: task.id, command });
           return json(res, 200, { terminalId: track(ctx, id) });
         }
       }
@@ -1639,6 +1719,72 @@ export async function startGithubReport(ctx: Ctx, report: Report, from?: Task | 
 
 /** The report of a manual "Take it to GitHub" from the report dialog. */
 export const githubReportOf = (input: BuildInput) => buildReport({ ...input, include: { ...input.include, screenshot: false }, screenshot: null });
+
+/** Starts a new task from a verified incoming webhook (server/routes/webhooks.ts). */
+export async function startTaskFromWebhook(
+  ctx: Ctx,
+  opts: { title?: string; prompt: string; cwd?: string; note: string; webhookName: string },
+): Promise<{ status: number; body: Record<string, unknown> }> {
+  const me = ctxPerson(ctx);
+  if (ctx.person !== null && !me) return { status: 403, body: { error: 'Webhook owner is not a person of this server.' } };
+  const home = me ? personHome(me) : os.homedir();
+  const cwd = opts.cwd ? expandHome(opts.cwd, home) : home;
+  if (me && !insideHome(me, cwd)) return { status: 400, body: { error: 'Folder must be inside the person\'s home folder.' } };
+  let isDir = false;
+  try {
+    isDir = fs.statSync(cwd).isDirectory();
+  } catch {
+    isDir = false;
+  }
+  if (!isDir) return { status: 400, body: { error: 'This folder does not exist.' } };
+
+  const use = getSettings().use;
+  const def = defaultProvider(currentPerson());
+  const start = autoStart(currentPerson());
+  const auto = !!start && !use;
+  const provider = auto ? start!.provider : (use?.provider || def.provider);
+  if (!listProviders().some((p) => p.id === provider)) {
+    return { status: 400, body: { error: `No provider "${provider}" is configured.` } };
+  }
+  const model = auto ? start!.model : await modelFor(getProvider(provider), provider === use?.provider ? use.model : undefined);
+  if (model === null) return { status: 400, body: { error: `Pick a model for ${getProvider(provider).name} first.` } };
+
+  const rawPlace = me ? 'mac' : String(getSettings().place || 'mac');
+  const place = rawPlace !== AUTO && listPlaces().some((x) => x.id === rawPlace) ? rawPlace : 'mac';
+  const task = createTask({
+    prompt: opts.prompt,
+    cwd,
+    provider,
+    model,
+    ...(opts.title ? { title: opts.title.slice(0, 90) } : {}),
+    ...(auto ? { route: { pick: 'pending' } as const } : {}),
+    ...(place !== 'mac' ? { place } : {}),
+    ...origin(ctx),
+  });
+  updateTask(task.id, { notes: [opts.note] });
+  addEvent(task.id, { kind: 'status', text: `Started by incoming webhook “${opts.webhookName}”.` });
+  void sendAs(ctx, task.id, opts.prompt, 'continue');
+  if (!opts.title) void summarize(task.id);
+  return { status: 201, body: { ok: true, taskId: task.id, created: true } };
+}
+
+/** Sends a message from a verified incoming webhook to an existing task (server/routes/webhooks.ts). */
+export function replyTaskFromWebhook(
+  ctx: Ctx,
+  taskId: string,
+  opts: { prompt: string; webhookName: string },
+): { status: number; body: Record<string, unknown> } {
+  const task = getTask(taskId);
+  if (!task) return { status: 404, body: { error: 'No such task.' } };
+  if (!can(ctx, task, 'reply')) return { status: 403, body: { error: deniedMessage(task, 'reply') } };
+  if (task.incognito) return { status: 400, body: { error: 'Incoming webhooks cannot send messages to an incognito task.' } };
+  if (task.status === 'archived' || task.remindAt) {
+    updateTask(task.id, { status: task.status === 'archived' ? 'input' : task.status, remindAt: null });
+  }
+  activity(task.id, 'reply', `Incoming webhook “${opts.webhookName}”`);
+  void sendAs(ctx, task.id, opts.prompt, 'continue');
+  return { status: 200, body: { ok: true, taskId: task.id, created: false } };
+}
 
 /** Why a message that starts with a command ("/compact", a skill) may not go into this task's session, or ''. Claude
  *  Code runs such a message as the command, so only who may change the task (its owner) sends one. A teammate's

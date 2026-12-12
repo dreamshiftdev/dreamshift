@@ -25,7 +25,9 @@ export type RowTask = {
 };
 
 export function rowKind(t: RowTask, view: string, needsYou: boolean): RowKind {
-  if (t.busy) return 'work';
+  // At work also between the agent's own turns (status working: a new task before its first turn, the orchestrator
+  // deciding after a stop) and while its turn waits for room: never a "Done" check before the task really stopped.
+  if (t.busy || t.placeWait || (t.status === 'working' && !needsYou)) return 'work';
   if (view === 'reminders') return 'later';
   if (view === 'workflows' && !needsYou) return 'flow';
   if (t.status === 'input' && t.pending === 'error') return 'bad';
@@ -33,7 +35,7 @@ export function rowKind(t: RowTask, view: string, needsYou: boolean): RowKind {
   if (t.status === 'input' && t.pending === 'done') return 'done';
   if (needsYou) return 'need';
   // A reply to read sits in Needs input until the person sends it back: their turn too.
-  if (view === 'input' && t.pending === 'reply' && !t.placeWait) return 'need';
+  if (view === 'input' && t.pending === 'reply') return 'need';
   return 'idle';
 }
 
@@ -61,6 +63,13 @@ export function rowMark(t: RowTask, view: string, needsYou: boolean): RowMark {
   if (t.approval) return 'passkey';
   if (kind === 'idle') return view === 'archived' || t.status === 'archived' ? 'archived' : 'done';
   return ({ need: 'question', bad: 'error', limit: 'limit', done: 'done', later: 'later', flow: 'workflow' } as const)[kind];
+}
+
+/** The spoken label of a limit mark when the wait is no usage limit (#1361): no model connected, or a login that
+ * expired; null keeps the mark's own label ("Limit"). The gauge itself stays, the same in the phone apps. */
+export function rowMarkLabel(t: RowTask, mark: RowMark): string | null {
+  if (mark !== 'limit') return null;
+  return t.limitNoModel ? ROW_WORD_TEXT.noModel : t.limitLogin ? ROW_WORD_TEXT.loginExpired : null;
 }
 
 /** The plain English text of a word without a time ("Your turn", "Error", …); `now`, `back`, `nextRun` need theirs. */

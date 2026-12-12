@@ -198,7 +198,29 @@ export type RegWindow = { pct: number; resetsAt: number | null };
  * `noFiveHour`: Claude reports no 5-hour window for the account, only the weekly one: its rate-limit headers carry a weekly
  * window and nothing about a 5-hour one, also right after real use (seen on a Pro/Max-priced personal account, so not only
  * Ultra), or its plan says so (TASKDESK_ACCOUNT_<LABEL>_PLAN=Ultra). Absent on older data and when it is not known. */
-export type RegUsage = { fiveHour: RegWindow | null; sevenDay: RegWindow | null; at: number; from?: UsageFrom; noFiveHour?: boolean };
+export type RegUsage = {
+  fiveHour: RegWindow | null;
+  sevenDay: RegWindow | null;
+  at: number;
+  from?: UsageFrom;
+  noFiveHour?: boolean;
+  /** Weekly limits of one model (e.g. "Fable"); only the usage endpoint reports them (never setup-token accounts). */
+  scoped?: ScopedWindow[];
+  /** Extra usage (pay past the plan's limits), as far as known: the usage endpoint says all, a probe only on or off. */
+  extra?: ExtraUsage;
+};
+/** `capPct`: this model may use at most this share of the weekly limit. */
+export type ScopedWindow = { label: string; pct: number; resetsAt: number | null; capPct?: number };
+/** Money in minor units (cents). Null fields are not known. */
+export type ExtraUsage = {
+  enabled: boolean;
+  reason: string | null;
+  usedMinor: number | null;
+  limitMinor: number | null;
+  currency: string | null;
+  canBuy: boolean | null;
+  canToggle: boolean | null;
+};
 export type UsageFrom = 'usage' | 'probe' | 'turn';
 export type RegAccount = {
   id: string;
@@ -252,20 +274,19 @@ export function defaultOwnership(label: string, people: RegPerson[], env: NodeJS
     ? [...new Set(sharedRaw.split(/[\s,]+/).map((s) => s.trim().toLowerCase()).filter((s) => s === '*' || ids.has(s)))]
     : null;
   const ownerRaw = get('OWNER').toLowerCase();
-  const firstAdmin = people.find((p) => p.admin)?.id ?? people[0]?.id ?? COMPANY;
   let owner: string;
   if (ownerRaw === COMPANY) owner = COMPANY;
   else if (ownerRaw && ids.has(ownerRaw)) owner = ownerRaw;
   else if (!ownerRaw && ids.has(label.toLowerCase())) owner = label.toLowerCase();
-  else owner = firstAdmin;
+  else owner = COMPANY;
   const sharedWith = (shared ?? (owner === COMPANY ? ['*'] : [])).filter((s) => s !== owner);
   return { owner, sharedWith };
 }
 
 /** May this person's tasks use the account? */
-export const mayUse = (a: RegAccount, person: string) => a.owner === person || a.sharedWith.includes('*') || a.sharedWith.includes(person);
+export const mayUse = (a: Pick<RegAccount, 'owner' | 'sharedWith'>, person: string) => a.owner === person || a.sharedWith.includes('*') || a.sharedWith.includes(person);
 /** May this person change its owner or sharing (admins), or remove it / sign it in again (also its owner)? */
-export const mayManage = (a: RegAccount, person: RegPerson, what: 'sharing' | 'token') => person.admin || (what === 'token' && a.owner === person.id);
+export const mayManage = (a: Pick<RegAccount, 'owner'>, person: RegPerson, what: 'sharing' | 'token') => person.admin || (what === 'token' && a.owner === person.id);
 
 /** The name the app shows for an account: its email address once one is known, else its label. */
 export const accountName = (a: { label: string; email: string }) => (a.email.includes('@') ? a.email : a.label);
@@ -317,13 +338,20 @@ export function findAccount(reg: Registry, key: string): RegAccount | undefined 
  * two limited accounts gave "no Claude account Taskdesk can use" while two more had room, and the ⇧A dialog showed
  * them as 3 and 4.) */
 export function orderFor(reg: Registry, person: string, order: string[]): RegAccount[] {
-  const out: RegAccount[] = [];
-  for (const name of order) {
-    const a = findAccount(reg, name);
+  return orderedAccounts(reg.accounts, person, order, (key) => findAccount(reg, key));
+}
+
+/** Explicit preferences first, then other eligible accounts owned or sourced by this person, then shared accounts. */
+export function orderedAccounts<T extends Pick<RegAccount, 'owner' | 'sharedWith'> & { source?: string }>(accounts: T[], person: string,
+  order: string[], find: (key: string) => T | undefined): T[] {
+  const out: T[] = [];
+  for (const key of order) {
+    const a = find(key);
     if (a && mayUse(a, person) && !out.includes(a)) out.push(a);
   }
-  const rest = reg.accounts.filter((a) => mayUse(a, person) && !out.includes(a));
-  return [...out, ...rest.filter((a) => a.owner === person), ...rest.filter((a) => a.owner !== person)];
+  const rest = accounts.filter((a) => mayUse(a, person) && !out.includes(a));
+  const isOwn = (a: T) => a.owner === person || a.source === person;
+  return [...out, ...rest.filter(isOwn), ...rest.filter((a) => !isOwn(a))];
 }
 
 /** The account for a new turn of this person's task: the pin when usable, else the first usable one in the order. */
@@ -391,8 +419,81 @@ export function parseUnified(get: (name: string) => string | null, now = Date.no
   // for it (an earlier version showed 0 %); a refusal (the weekly limit hit) says nothing about it.
   const any = (k: '5h' | '7d') => ['utilization', 'reset', 'status'].some((f) => h(`${k}-${f}`) !== null);
   const noFiveHour = !any('5h') && any('7d') && status !== 'rejected';
-  const usage: RegUsage | null = fiveHour || sevenDay || status ? { fiveHour, sevenDay, at: now, from: 'probe', ...(noFiveHour ? { noFiveHour } : {}) } : null;
+  // Extra usage: only whether it is on (and why not); the amounts come from the usage endpoint.
+  const overage = h('overage-status');
+  const extra: ExtraUsage | null = overage
+    ? { enabled: /^allowed/.test(overage), reason: h('overage-disabled-reason'), usedMinor: null, limitMinor: null, currency: null, canBuy: null, canToggle: null }
+    : null;
+  const usage: RegUsage | null =
+    fiveHour || sevenDay || status ? { fiveHour, sevenDay, at: now, from: 'probe', ...(noFiveHour ? { noFiveHour } : {}), ...(extra ? { extra } : {}) } : null;
   return { usage, status, resetsAt: reset(h('reset')) };
+}
+
+const msOf = (v: unknown): number | null => {
+  if (typeof v === 'number' && Number.isFinite(v)) return v < 1e12 ? v * 1000 : v;
+  if (typeof v === 'string' && v.trim()) {
+    const n = Number(v);
+    if (Number.isFinite(n)) return n < 1e12 ? n * 1000 : n;
+    const t = Date.parse(v);
+    return Number.isNaN(t) ? null : t;
+  }
+  return null;
+};
+const numOf = (v: unknown): number | null => (typeof v === 'number' && Number.isFinite(v) ? v : typeof v === 'string' && v.trim() && Number.isFinite(Number(v)) ? Number(v) : null);
+const strOf = (v: unknown): string | null => (typeof v === 'string' && v.trim() ? v.trim() : null);
+type Obj = Record<string, unknown>;
+const objOf = (v: unknown): Obj | null => (v && typeof v === 'object' && !Array.isArray(v) ? (v as Obj) : null);
+/** A row's scope as one key, to match a limit with its share: kind + model id or name. */
+const scopeKey = (row: Obj) => {
+  const model = objOf(objOf(row.scope)?.model);
+  return `${strOf(row.kind) ?? ''}|${strOf(model?.id) ?? strOf(model?.name) ?? strOf(model?.display_name) ?? ''}`;
+};
+
+/** The usage endpoint's answer (GET /api/oauth/usage) as usage: the 5-hour and weekly windows, the weekly limits of one
+ * model (`limits[]` of kind weekly_scoped, e.g. Fable, with the cap from `weekly_scoped_shares[]` of the same kind and
+ * scope) and extra usage (`extra_usage`, `spend`). Null when it has no window at all. */
+export function parseOAuthUsage(j: unknown, now = Date.now()): RegUsage | null {
+  const o = objOf(j);
+  if (!o) return null;
+  const win = (w: unknown): RegWindow | null => {
+    const x = objOf(w);
+    const pct = numOf(x?.utilization);
+    return x && pct !== null ? { pct, resetsAt: msOf(x.resets_at) } : null;
+  };
+  const shares = new Map<string, number>();
+  for (const r of Array.isArray(o.weekly_scoped_shares) ? o.weekly_scoped_shares : []) {
+    const row = objOf(r);
+    const cap = numOf(row?.allowance_percent_of_weekly);
+    if (row && cap !== null) shares.set(scopeKey({ kind: row.kind ?? 'weekly_scoped', scope: row.scope }), cap);
+  }
+  const scoped: ScopedWindow[] = [];
+  for (const r of Array.isArray(o.limits) ? o.limits : []) {
+    const row = objOf(r);
+    if (!row || row.kind !== 'weekly_scoped') continue;
+    const model = objOf(objOf(row.scope)?.model);
+    const label = strOf(model?.display_name) ?? strOf(model?.name);
+    const pct = numOf(row.percent_precise) ?? numOf(row.percent) ?? numOf(row.utilization);
+    if (!label || pct === null) continue;
+    const cap = shares.get(scopeKey(row));
+    scoped.push({ label, pct: Math.round(pct * 10) / 10, resetsAt: msOf(row.resets_at), ...(cap !== undefined ? { capPct: cap } : {}) });
+  }
+  const ex = objOf(o.extra_usage);
+  const spend = objOf(o.spend);
+  const extra: ExtraUsage | undefined = ex
+    ? {
+        enabled: ex.is_enabled === true,
+        reason: strOf(ex.disabled_reason),
+        usedMinor: numOf(ex.used_credits),
+        limitMinor: numOf(ex.monthly_limit),
+        currency: strOf(ex.currency) ?? strOf(spend?.currency),
+        canBuy: typeof spend?.can_purchase_credits === 'boolean' ? spend.can_purchase_credits : null,
+        canToggle: typeof spend?.can_toggle === 'boolean' ? spend.can_toggle : null,
+      }
+    : undefined;
+  const fiveHour = win(o.five_hour);
+  const sevenDay = win(o.seven_day);
+  if (!fiveHour && !sevenDay && !scoped.length) return null;
+  return { fiveHour, sevenDay, at: now, from: 'usage', ...(scoped.length ? { scoped } : {}), ...(extra ? { extra } : {}) };
 }
 
 /** What a check of an account found. */
@@ -414,7 +515,9 @@ export function checkResult(status: number, get: (name: string) => string | null
     // not JSON
   }
   message = message.replace(/\s+/g, ' ').trim().slice(0, 200);
-  if (status >= 200 && status < 300) return u.status === 'rejected' ? { kind: 'limited', usage: u.usage, resetsAt: u.resetsAt } : { kind: 'ok', usage: u.usage };
+  // A refused limit that extra usage pays for (overage allowed) is no limit: Claude Code goes on with it.
+  const extraPays = /^allowed/.test(get('anthropic-ratelimit-unified-overage-status') ?? '');
+  if (status >= 200 && status < 300) return u.status === 'rejected' && !extraPays ? { kind: 'limited', usage: u.usage, resetsAt: u.resetsAt } : { kind: 'ok', usage: u.usage };
   if (status === 429) return u.status === 'rejected' ? { kind: 'limited', usage: u.usage, resetsAt: u.resetsAt } : { kind: 'unknown' };
   if (status === 401) return { kind: 'problem', reason: message || 'Claude rejected the token (401).', auth: true };
   if (status === 403) return { kind: 'problem', reason: message || 'Claude refused this account (403).', auth: /oauth|token/i.test(message) && !/organi[sz]ation/i.test(message) };
@@ -449,6 +552,18 @@ export function mergeUsage(prev: RegUsage | null | undefined, next: RegUsage, no
   const noFiveHour = !next.fiveHour && !!(next.noFiveHour ?? prev?.noFiveHour);
   const { noFiveHour: _, ...rest } = next;
   const out: RegUsage = { ...rest, fiveHour: noFiveHour ? null : (next.fiveHour ?? keep(prev?.fiveHour)), sevenDay: next.sevenDay ?? keep(prev?.sevenDay) };
+  // Model limits only come from the usage endpoint: a probe keeps the last ones until their reset.
+  const scoped = next.scoped ?? prev?.scoped?.filter((w) => keep(w));
+  if (scoped?.length) out.scoped = scoped;
+  else delete out.scoped;
+  // A probe knows only on/off: the amounts stay from the last usage answer.
+  if (next.extra || prev?.extra) {
+    const p = prev?.extra;
+    const n = next.extra;
+    out.extra = n
+      ? { ...n, usedMinor: n.usedMinor ?? p?.usedMinor ?? null, limitMinor: n.limitMinor ?? p?.limitMinor ?? null, currency: n.currency ?? p?.currency ?? null, canBuy: n.canBuy ?? p?.canBuy ?? null, canToggle: n.canToggle ?? p?.canToggle ?? null }
+      : p;
+  }
   return noFiveHour ? { ...out, noFiveHour } : out;
 }
 

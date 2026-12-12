@@ -27,6 +27,18 @@ export function compareVersions(a, b) {
 
 export const formatVersion = (v) => `${v.major}.${v.minor}.${v.patch}${v.beta === null ? '' : `-beta.${v.beta}`}`
 export const nextPatch = (version) => { const v = parseVersion(version); if (!v) throw new Error(`Not a version: ${version}`); return `${v.major}.${v.minor}.${v.patch + 1}` }
+/**
+ * The version master moves to after a stable (docs/RELEASING.md, "Versions"): every regular stable raises the middle
+ * number (0.4.0, 0.5.0, …), so after X.Y.Z master is X.(Y+1).0. A hotfix raises the last number (0.4.1) on a release
+ * branch and never touches master's version, which is already on the next minor.
+ */
+export const nextMinor = (version) => { const v = parseVersion(version); if (!v) throw new Error(`Not a version: ${version}`); return `${v.major}.${v.minor + 1}.0` }
+
+/** "release/0.4" → { major: 0, minor: 4, prefix: "0.4" }; null for any other branch name. */
+export function parseReleaseBranch(branch) {
+  const m = /^release\/(0|[1-9]\d*)\.(0|[1-9]\d*)$/.exec(String(branch ?? '').trim())
+  return m ? { major: +m[1], minor: +m[2], prefix: `${m[1]}.${m[2]}` } : null
+}
 
 /** The release tags among `tags` (names), newest first: { tag, version, beta }. */
 export function releaseTags(tags) {
@@ -37,14 +49,53 @@ export const newestStable = (tags) => releaseTags(tags).find((t) => t.beta === n
 export const newestBeta = (tags) => releaseTags(tags).find((t) => t.beta !== null) ?? null
 
 /**
- * The version a new beta gets: package.json's, or the next patch after the newest stable release when package.json
- * is not newer than it (a beta must sort after the stable version the installs already have).
+ * The release tags of the trunk whose package.json says `version`: a beta or stable of an older minor (0.4.1-beta.1
+ * once master is on 0.5.0) was made on its release/X.Y hotfix branch and is not on the trunk, so it is never the
+ * trunk's last beta (planBeta's "older than the last beta" check, planNightly's start). Other tags pass unchanged.
  */
-export function betaVersion(pkgVersion, tags) {
+export function trunkTags(tags, version) {
+  const cur = parseVersion(version)
+  if (!cur) return tags
+  return tags.filter((t) => {
+    const v = /^v/.test(t) ? parseVersion(t) : null
+    return !v || v.major > cur.major || (v.major === cur.major && v.minor >= cur.minor)
+  })
+}
+
+/**
+ * Why package.json's version may not get a beta, or null when it may: it must be newer than the newest stable release
+ * (a beta sorts after the stable the installs have, and every build of the commit shows package.json's version, so the
+ * tag can never name another one). After a stable vX.Y.Z, package.json moves on only with the version bump pull request
+ * (promote.mjs changelog, branch changelog-vX.Y.Z); until it is merged no beta can be made.
+ */
+export function versionGap(pkgVersion, tags, { releaseBranch } = {}) {
+  const v = parseVersion(pkgVersion ?? '')
+  if (!v || v.beta !== null) return `package.json has no plain version: ${pkgVersion}.`
+  const rb = releaseBranch ? parseReleaseBranch(releaseBranch) : null
+  if (releaseBranch && !rb) return `Not a release branch: ${releaseBranch} (expected release/X.Y).`
+  if (rb && (v.major !== rb.major || v.minor !== rb.minor)) {
+    return `package.json is ${pkgVersion}, which does not match ${releaseBranch} (expected ${rb.prefix}.Z).`
+  }
   const stable = newestStable(tags)
-  if (!parseVersion(pkgVersion)) throw new Error(`package.json has no plain version: ${pkgVersion}`)
-  if (!stable || compareVersions(pkgVersion, stable.version) > 0) return formatVersion({ ...parseVersion(pkgVersion), beta: null })
-  return nextPatch(stable.version)
+  if (!stable || compareVersions(pkgVersion, stable.version) > 0) return null
+  if (rb) {
+    const sv = parseVersion(stable.version)
+    if (sv.major === rb.major && sv.minor === rb.minor) {
+      return `package.json is ${pkgVersion}, which is already released as the stable ${stable.tag}: raise package.json, ios/project.yml and android/VERSION on ${releaseBranch} to ${nextPatch(stable.version)}, then make the beta.`
+    }
+    return `package.json is ${pkgVersion}, which is not newer than the stable ${stable.tag}: ${releaseBranch} is older than the current stable release.`
+  }
+  return `package.json is ${pkgVersion}, which is already released as the stable ${stable.tag}: merge the version bump first (the pull request of the branch changelog-${stable.tag}, which raises package.json, ios/project.yml and android/VERSION to ${nextMinor(stable.version)}), then make the beta.`
+}
+
+/**
+ * The version a new beta gets: always package.json's at the beta's commit, the version every build of that commit
+ * shows. Throws (versionGap) when that version is already released as a stable.
+ */
+export function betaVersion(pkgVersion, tags, opts) {
+  const gap = versionGap(pkgVersion, tags, opts)
+  if (gap) throw Object.assign(new Error(gap), { versionGap: true })
+  return formatVersion({ ...parseVersion(pkgVersion), beta: null })
 }
 
 /** N of the next `v<version>-beta.N`: one more than the highest so far for that version, else 1. */
@@ -61,10 +112,15 @@ export function nextBetaNumber(tags, version) {
 export const iosBuildOf = (tag) => { const m = /^ios-b(\d+)$/.exec(tag); return m ? +m[1] : null }
 
 /**
- * "android-v1.0.149" → { versionName: "1.0.149", versionCode: 149 }: android-release.yml names a build
- * android/VERSION + "." + versionCode. null for other tags.
+ * An Android build's tag → { versionName, versionCode }; null for other tags. android-release.yml tags every upload
+ * `android-b<versionCode>` (versionName is package.json's version at that commit, the same for many builds, so it
+ * is not in the tag: versionName null, release-gh.mjs reads it from the commit). Builds before it were tagged
+ * `android-v<versionName>` with versionName android/VERSION (major.minor) + "." + versionCode ("android-v1.0.149"):
+ * still read, for the history.
  */
 export function androidBuildOf(tag) {
+  const b = /^android-b(\d+)$/.exec(tag)
+  if (b) return { versionName: null, versionCode: +b[1] }
   const m = /^android-v((?:\d+\.)*(\d+))$/.exec(tag)
   return m ? { versionName: m[1], versionCode: +m[2] } : null
 }
@@ -140,10 +196,10 @@ export function ciState(own, pr = null, required = REQUIRED_CHECKS) {
 }
 export const isGreen = (state) => state === 'green' || state === 'green-pr'
 
-/** The entries ("- " lines and their continuation lines) of the "## Unreleased" section of a CHANGELOG. */
-export function unreleasedEntries(md) {
+/** The entries ("- " lines and their continuation lines) of a CHANGELOG section matching `heading`. */
+function sectionEntries(md, heading) {
   const lines = md.split('\n')
-  const start = lines.findIndex((l) => /^## Unreleased\s*$/.test(l))
+  const start = lines.findIndex((l) => heading.test(l))
   if (start < 0) return []
   const entries = []
   for (let i = start + 1; i < lines.length && !/^## /.test(lines[i]); i++) {
@@ -151,6 +207,15 @@ export function unreleasedEntries(md) {
     else if (/^\s+\S/.test(lines[i]) && entries.length) entries[entries.length - 1] += `\n${lines[i]}`
   }
   return entries
+}
+
+/** The entries ("- " lines and their continuation lines) of the "## Unreleased" section of a CHANGELOG. */
+export const unreleasedEntries = (md) => sectionEntries(md, /^## Unreleased\s*$/)
+
+/** The entries of a release's own "## X.Y.Z (...)" section (e.g. written on a release/X.Y hotfix branch). */
+export function changelogSection(md, version) {
+  const v = String(version ?? '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+  return sectionEntries(md, new RegExp(`^## ${v}(?:\\s|$)`))
 }
 
 /**
@@ -171,14 +236,88 @@ export function releaseChangelog(md, released, version, date) {
   return out.join('\n').replace(/\n{3,}/g, '\n\n')
 }
 
+/**
+ * How every app shows its version to a person: the Taskdesk version (package.json, the same on the server, the
+ * desktop app, the iPhone and Android) and the build that counts up per platform: "0.3.3 (build 195)". Without a
+ * build only the version. The phone apps word it the same way (tr "{version} (build {build})").
+ */
+export const versionLabel = (version, build) => (build === null || build === undefined || build === '' ? String(version) : `${version} (build ${build})`)
+
+/**
+ * The copies of package.json's version the phone builds start from (docs/RELEASING.md, "Version names"): ios/project.yml
+ * MARKETING_VERSION and android/VERSION. They must say the same as package.json (release-lib.test.mjs checks it); a
+ * version change touches ios/ and android/, so it starts a new iPhone and Android build of that version.
+ */
+export function setMarketingVersion(yml, version) {
+  if (!/^(\s*)MARKETING_VERSION:\s*"[^"]*"/m.test(yml)) throw new Error('ios/project.yml has no MARKETING_VERSION.')
+  return yml.replace(/^(\s*)MARKETING_VERSION:\s*"[^"]*"/m, `$1MARKETING_VERSION: "${version}"`)
+}
+export const marketingVersionOf = (yml) => /^\s*MARKETING_VERSION:\s*"([^"]*)"/m.exec(yml)?.[1] ?? null
+
 /** package.json's text with another "version", nothing else touched. */
 export function setPackageVersion(text, version) {
   if (!/"version":\s*"[^"]*"/.test(text)) throw new Error('package.json has no "version".')
   return text.replace(/"version":\s*"[^"]*"/, `"version": "${version}"`)
 }
 
+const PLATFORM_CHOICES = {
+  'server,desktop': [],
+  ios: ['ios'],
+  android: ['android'],
+  all: ['ios', 'android'],
+}
+
+export function mobilePlatforms(choice = 'server,desktop') {
+  if (!Object.hasOwn(PLATFORM_CHOICES, choice)) throw new Error(`Unknown platform selection: ${choice}.`)
+  return PLATFORM_CHOICES[choice]
+}
+
+/** Older releases have build notes but no record of an explicit mobile opt-in. */
+export function platformLine(choice) {
+  return `Platforms: ${['server', 'desktop', ...mobilePlatforms(choice)].join(',')}`
+}
+
+export function releasePlatformChoice(notes = '') {
+  const line = [...notes.matchAll(/^Platforms: [^\r\n]+\r?$/gm)].at(-1)?.[0].trim()
+  return Object.keys(PLATFORM_CHOICES).find((choice) => platformLine(choice) === line) ?? 'server,desktop'
+}
+
+export function phoneBuildsFromNotes(notes = '') {
+  const match = [...notes.matchAll(/iPhone build: (\d+|-)\. Android: (?:(\d+\.\d+\.\d+) \((\d+)\)|-)\./g)].at(-1)
+  if (!match) return {}
+  const [, ios, androidVersion, androidCode] = match
+  const build = Number(ios)
+  return {
+    ios: build ? { build } : null,
+    android: androidCode ? { versionName: androidVersion, versionCode: Number(androidCode) } : null,
+  }
+}
+
+export function releaseBuildLine(plan) {
+  return buildsLine({ ...(plan.channelPhones ?? plan), desktop: plan.desktop })
+}
+
+/**
+ * The line at the end of a release's notes that names its phone and desktop builds. server/track.ts reads the phone
+ * builds back out of it on every server, also on servers older than this code, whose rule is
+ * /Android:\s*[\d.]+\s*\((\d+)\)/: so the machine-read part stays exactly "iPhone build: <n>" and
+ * "Android: <X.Y.Z> (<versionCode>)" (release-lib.test.mjs checks it with that old rule). The versionName must be known
+ * (package.json at the build's commit); the "(build N)" wording for people is in the plan, not here.
+ */
+export function buildsLine(b) {
+  if (b.android && !parseVersion(b.android.versionName ?? '')) throw new Error(`The Android build ${b.android.tag ?? b.android.versionCode} has no known version (package.json at its commit).`)
+  return `iPhone build: ${b.ios?.build ?? '-'}. Android: ${b.android ? `${b.android.versionName} (${b.android.versionCode})` : '-'}. Desktop app: ${b.desktop?.tag ?? '-'}.`
+}
+
 /** Release notes from commit subjects: "- subject" lines, the PR number kept as a link GitHub renders. */
 export const notesFromCommits = (subjects) => subjects.length ? subjects.map((s) => `- ${s}`).join('\n') : '- No changes since the last beta.'
+/** The closing lines of release notes: thanks to everyone whose commits are in the release (GitHub logins of the
+ *  squash-merged PRs' authors, bots left out, each once, A-Z) and the star sentence. Nothing that rewards a star. */
+export const thanksLines = (logins) => {
+  const people = [...new Set(logins.filter((l) => l && !/\[bot\]$|-bot$/i.test(l)))].sort((a, b) => a.localeCompare(b))
+  const thanks = people.length ? `Thanks to everyone who contributed to this release: ${people.map((l) => `@${l}`).join(', ')}.` : ''
+  return [thanks, 'If Taskdesk is useful to you, a star helps other people find it.'].filter(Boolean).join('\n\n')
+}
 
 export const hoursSince = (iso, now = Date.now()) => iso ? Math.round((now - Date.parse(iso)) / 36e5) : null
 
@@ -188,7 +327,7 @@ export function statusText(s) {
   const ch = (name, c) => {
     if (!c) { out.push(`${name}: none yet`); return }
     const ios = c.ios ? `iPhone ${c.ios.build}` : 'iPhone -'
-    const android = c.android ? `Android ${c.android.versionName} (${c.android.versionCode})` : 'Android -'
+    const android = c.android ? `Android ${versionLabel(c.android.versionName ?? '?', c.android.versionCode)}` : 'Android -'
     const desktop = c.desktop ? `desktop ${c.desktop.version}` : 'desktop -'
     out.push(`${name}: ${c.tag ?? c.sha.slice(0, 8)} ${c.sha.slice(0, 8)} ${c.date?.slice(0, 16).replace('T', ' ') ?? ''}${c.hours !== null && c.hours !== undefined ? ` (${c.hours} h ago)` : ''} · ${ios} · ${android} · ${desktop}`)
   }
@@ -207,6 +346,7 @@ export function statusText(s) {
   if (s.stableCandidate) out.push(s.stableCandidate.tag ? `stable candidate: ${s.stableCandidate.tag} (${s.stableCandidate.hours} h on beta)` : `stable candidate: none (${s.stableCandidate.reason})`)
   out.push(`open bugs since the last beta: ${s.bugs?.length ?? 0}`)
   for (const b of s.bugs ?? []) out.push(`  - #${b.number} ${b.title}`)
+  if (s.versionBump) out.push(`version bump missing: ${s.versionBump.reason}${s.versionBump.pr ? ` Open pull request: #${s.versionBump.pr.number} ${s.versionBump.pr.url}` : ' No pull request is open for it yet.'}`)
   out.push(`open regressions (block the train): ${s.regressions?.length ?? 0}`)
   for (const b of s.regressions ?? []) out.push(`  - #${b.number} ${b.title}`)
   return out.join('\n')
@@ -318,15 +458,20 @@ export function pickStableBeta({ betas, stable = null, regressions = [], now = D
 
 /**
  * After a stable vX.Y.Z made from an older beta of the same version (betas X.Y.Z-beta.N+1… came later, every night),
- * the beta channel would install the stable, older code (a release sorts after all its betas). So the promotion tags
- * the newest beta's commit again as the first beta of the next patch, X.Y.(Z+1)-beta.1, right after the stable: beta
- * installs keep the newest code, with no change to the installs' own update rules. `betas` are releaseTags with
- * their sha, newest first; `names` every tag name. → { tag, sha, from } or null when the stable is the newest beta.
+ * the beta channel would install the stable, older code (a release sorts after all its betas). The promotion may tag
+ * the newest beta's commit again as the first beta of the next minor, X.(Y+1).0-beta.1, right after the stable, but
+ * only when that commit's package.json says X.(Y+1).0: a tag never names another version than the builds of its commit
+ * show. A beta of X.Y.Z sits on a commit whose package.json is X.Y.Z, so in practice there is no retag: `blocked` says
+ * why, and the beta channel gets the newest code again with the next beta after the version bump is merged.
+ * `betas` are releaseTags with their sha, newest first; `names` every tag name; `versionAt(sha)` package.json's version
+ * at a commit. → { tag, sha, from }, { blocked, from } or null when the stable is the newest beta.
  */
-export function retagAfterStable({ betas, version, sha, names }) {
+export function retagAfterStable({ betas, version, sha, names, versionAt = () => null }) {
   const newest = (betas ?? []).find((b) => b.beta !== null)
   if (!newest || newest.sha === sha || compareVersions(newest.version, version) !== 0) return null
-  const next = nextPatch(version)
+  const next = nextMinor(version)
+  const at = versionAt(newest.sha)
+  if (at !== next) return { blocked: `${newest.tag}'s commit ${newest.sha.slice(0, 8)} carries version ${at ?? 'unknown'}, not ${next}, so it is not tagged again as a beta of ${next}: until the version bump is merged and the next beta is made, beta installs get the stable ${version}.`, from: newest.tag }
   return { tag: `v${next}-beta.${nextBetaNumber(names, next)}`, sha: newest.sha, from: newest.tag }
 }
 
@@ -349,4 +494,60 @@ export function betaDownloadNotes(repo, site = 'https://taskdesk.dev') {
     `- Stable: ${site}/download.html; iPhone: the App Store; Android: Google Play.`,
     '- Edge (every merge): no download; switch an install in Settings › Care › Channel.',
   ].join('\n')
+}
+
+/**
+ * The Chrome extension (chrome-extension/extension, docs/RELEASING.md "The Chrome extension") rides on the release
+ * train by itself: a promotion takes it along when the commit's manifest version is newer than the last one sent to
+ * the Chrome Web Store (the tag chrome-v<version> on the commit it came from). Its version counts on its own
+ * (1.2.0, …), not with package.json.
+ */
+export const chromeTagOf = (name) => /^chrome-v(\d+\.\d+\.\d+)$/.exec(name)?.[1] ?? null
+
+/** The newest chrome-v<version> tag among `tags` ({ name, sha }), or null. */
+export function newestChromeTag(tags) {
+  return tags.map((t) => ({ ...t, version: chromeTagOf(t.name) })).filter((t) => t.version)
+    .sort((a, b) => compareVersions(b.version, a.version))[0] ?? null
+}
+
+/**
+ * Whether a promotion takes the extension: { version } to send, or null. `changed` says whether files of the
+ * extension changed since the last sent version's commit. A change without a new manifest version cannot go to the
+ * store (it refuses the same version twice): a beta warns, a stable refuses, so the change is never lost quietly.
+ */
+export function chromeChoice({ manifestVersion, last, changed, to, warnings = [] }) {
+  if (!parseVersion(manifestVersion ?? '')) throw new Error(`The Chrome extension's manifest.json has no version like 1.2.0 (found ${manifestVersion ?? 'none'}).`)
+  if (!last) return { version: manifestVersion }
+  const order = compareVersions(manifestVersion, last.version)
+  if (order > 0) return { version: manifestVersion }
+  if (order < 0) throw new Error(`The Chrome extension's manifest.json says ${manifestVersion}, older than ${last.name}, which went to the Chrome Web Store already.`)
+  if (changed) {
+    const line = `The Chrome extension changed since ${last.name} but chrome-extension/extension/manifest.json still says ${manifestVersion}: raise its version (the Chrome Web Store takes each version once).`
+    if (to === 'stable') throw new Error(`${line} Then make a new beta.`)
+    warnings.push(`${line} It stays out of this beta.`)
+  }
+  return null
+}
+
+/**
+ * What the Chrome Web Store job does (scripts/chrome-store.mjs), from the store's state (fetchStatus):
+ *   beta    upload and submit for review as STAGED_PUBLISH: approved early, it waits there until the stable.
+ *           Skipped when this very package is already submitted (same version, same file), so nightly betas do not
+ *           restart a running review.
+ *   stable  publish: the staged version goes live at once; a version still in review is resubmitted to go live on
+ *           approval; else upload and submit (goes live on approval).
+ * `status`: { published: version|null, submitted: { version, state }|null }. `samePackage`: the package of this
+ * version that was submitted is this one (its sha256 matches the previous beta's file).
+ */
+export function chromeStoreSteps({ channel, version, status, samePackage }) {
+  const sub = status.submitted
+  const subActive = sub && ['PENDING_REVIEW', 'STAGED'].includes(sub.state)
+  if (status.published === version) return { steps: [], note: `${version} is live in the Chrome Web Store already.` }
+  if (sub?.version === version && sub.state === 'REJECTED') throw new Error(`The Chrome Web Store rejected ${version}: see the item's Status in the developer dashboard, fix it, raise the version and make a new beta.`)
+  if (channel === 'beta') {
+    if (sub?.version === version && subActive && samePackage) return { steps: [], note: `${version} is ${sub.state === 'STAGED' ? 'approved and staged' : 'in review'} already with this package.` }
+    return { steps: [...(subActive ? ['cancel'] : []), 'upload', 'publish:STAGED_PUBLISH'], note: `${version} goes to review; once approved it waits (staged) for the stable.` }
+  }
+  if (sub?.version === version && sub.state === 'STAGED') return { steps: ['publish:DEFAULT_PUBLISH'], note: `${version} was approved: it goes live now.` }
+  return { steps: [...(subActive ? ['cancel'] : []), 'upload', 'publish:DEFAULT_PUBLISH'], note: `${version} goes to review and goes live once approved.` }
 }

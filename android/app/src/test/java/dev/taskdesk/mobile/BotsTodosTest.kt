@@ -55,7 +55,7 @@ class BotsTodosTest {
         assertFalse(same.changed(info))
         val e = same.copy(name = "Finder", budget = "")
         assertTrue(e.changed(info))
-        assertEquals(mapOf("face" to "🔭", "name" to "Finder", "job" to "Finds customers", "budget" to 0.0, "level" to 1), e.body())
+        assertEquals(mapOf("face" to "🔭", "name" to "Finder", "job" to "Finds customers", "budget" to 0.0, "level" to 1, "company" to "", "unit" to ""), e.body())
         assertEquals("🔭 Finder", e.title("🔭 Scout", info))
         assertNull("a title the person changed stays", e.title("Lead finder", info))
         // A drawn glyph face has no text form: the title is just the name, and its color comes from the face.
@@ -71,7 +71,30 @@ class BotsTodosTest {
         repeat(50) { assertTrue(NewTaskRules.newId().matches(Regex("^[0-9a-f]{8}$"))) }
         assertEquals("New task", NewTaskRules.title("  \n"))
         assertEquals("Fix the login", NewTaskRules.title("Fix the login\nand the tests"))
+        assertEquals("Fix the login", NewTaskRules.title("[image #1] [image #2] Fix the login"))
+        assertEquals("Fix the login", NewTaskRules.title("[image #1]\n\nFix the login"))
+        assertEquals("New task", NewTaskRules.title("[image #1]"))
         assertEquals("x".repeat(77) + "…", NewTaskRules.title("x".repeat(100)))
+    }
+
+    /** #1106: the chat of a new task reads before its create reached the server; that 404 is no error line. */
+    @Test fun newTaskNotYetThere() {
+        val started = mapOf("a1b2c3d4" to 1_000L)
+        assertTrue(NewTaskRules.notYet(404, "a1b2c3d4", started, 1_500L))
+        assertTrue(NewTaskRules.notYet(404, "a1b2c3d4", started, 1_000L + NewTaskRules.STARTING_GRACE_MS - 1))
+        // Long after the start, another code, another task or no task: a real error.
+        assertFalse(NewTaskRules.notYet(404, "a1b2c3d4", started, 1_000L + NewTaskRules.STARTING_GRACE_MS))
+        assertFalse(NewTaskRules.notYet(500, "a1b2c3d4", started, 1_500L))
+        assertFalse(NewTaskRules.notYet(404, "ffffffff", started, 1_500L))
+        assertFalse(NewTaskRules.notYet(404, null, started, 1_500L))
+    }
+
+    /** #1106: an error line a read left goes with the next read that works; an action's error stays. */
+    @Test fun errorLineAfterGoodRead() {
+        assertNull(NewTaskRules.afterGoodRead("No such task", "No such task"))
+        assertEquals("Only the owner can do this.", NewTaskRules.afterGoodRead("Only the owner can do this.", null))
+        assertEquals("Not sent", NewTaskRules.afterGoodRead("Not sent", "No such task"))
+        assertNull(NewTaskRules.afterGoodRead(null, null))
     }
 
     @Test fun doneTodos() {

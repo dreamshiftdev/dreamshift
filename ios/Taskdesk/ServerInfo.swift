@@ -1,4 +1,5 @@
 import Foundation
+import UIKit
 
 /// GET /api/server-update (server/serverupdate.ts `ServerUpdate`, with `admin`, `admins` and `version`).
 struct ServerUpdate: Codable, Equatable {
@@ -28,6 +29,8 @@ struct VersionInfo: Codable, Equatable {
     }
     var mode: String?
     var channel: String?
+    /// The Taskdesk version (package.json), the same name on every platform (docs/RELEASING.md, "Version names").
+    var version: String?
     var commit: String?
     var at: Double?
     var behind: Behind?
@@ -56,6 +59,14 @@ enum TrackSource {
         Bundle.main.appStoreReceiptURL?.lastPathComponent == "sandboxReceipt" ? "testflight" : "unknown"
     }
     static var build: Int { Int(Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "") ?? 0 }
+    /// What the server's Versions list (Settings › General on the web, server/devices.ts) shows for this phone: its
+    /// version, a stable id per install and the device's kind ("iPhone", "iPad").
+    static var deviceQuery: String {
+        let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? ""
+        let id = UIDevice.current.identifierForVendor?.uuidString.lowercased() ?? "ios"
+        let enc = { (s: String) in s.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed.subtracting(CharacterSet(charactersIn: "&=+"))) ?? "" }
+        return "&version=\(enc(version))&device=\(enc(id))&name=\(enc(UIDevice.current.model))"
+    }
 }
 
 /// The server's state in a few words: web/serverinfo.ts, the same cases (web/serverinfo.cases.json) run by
@@ -92,11 +103,46 @@ enum ServerInfo {
 
     static func connectionWord(mesh: Bool) -> String { mesh ? tr("Taskdesk network") : "Tailscale" }
 
+    /// An app's version as every app shows it (web/serverinfo.ts appVersionLabel): the Taskdesk version, the same on
+    /// every platform, and the build that counts up: "0.3.3 (build 2120)".
+    static func appVersion(_ version: String?, build: String?) -> String? {
+        guard let version, !version.isEmpty else { return nil }
+        guard let build, !build.isEmpty else { return version }
+        return tr("{version} (build {build})", ["version": version, "build": build])
+    }
+
+    /// The server's version (web/serverinfo.ts serverVersionLabel): the Taskdesk version and the commit it runs.
+    static func serverVersion(_ version: String?, commit: String?) -> String? {
+        let c = commit.map { String($0.prefix(7)) } ?? ""
+        guard let version, !version.isEmpty else { return c.isEmpty ? nil : c }
+        return c.isEmpty ? version : "\(version) · \(c)"
+    }
+
+    /// This app's own: CFBundleShortVersionString (package.json's version, testflight.yml) and CFBundleVersion.
+    static var thisApp: String? {
+        let info = Bundle.main.infoDictionary
+        return appVersion(info?["CFBundleShortVersionString"] as? String, build: info?["CFBundleVersion"] as? String)
+    }
+
+    /// Canonical channel id (`stable` | `beta` | `edge`); `trunk` is edge's old name.
+    static func channelId(_ c: String?) -> String {
+        switch c {
+        case "beta": return "beta"
+        case "edge", "trunk": return "edge"
+        default: return "stable"
+        }
+    }
+
+    /// Whether the signed-in person can switch this server's update channel from the app.
+    static func canSwitchChannel(_ u: ServerUpdate?) -> Bool {
+        u?.admin == true && u?.installed == true
+    }
+
     /// The channel's name, as the web's channelName (web/care.ts); `trunk` is edge's old name.
     static func channelName(_ c: String?) -> String {
-        switch c {
+        switch channelId(c) {
         case "beta": return "Beta"
-        case "edge", "trunk": return "Edge"
+        case "edge": return "Edge"
         default: return "Stable"
         }
     }

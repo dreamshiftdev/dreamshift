@@ -1,6 +1,7 @@
 // The commands on a question card: which ran, which are left, and what the agent hears about them.
 // Pure functions over a task's events, so the state survives a service restart.
 import type { ChatEvent, Command } from './store.ts';
+import { asksSomething as asksSomethingShared } from '../web/dock.ts';
 
 type Ev<K extends ChatEvent['kind']> = Extract<ChatEvent, { kind: K }>;
 export type AskEv = Ev<'ask'>;
@@ -68,7 +69,10 @@ export function closedNote(ask: Pick<AskEv, 'question' | 'options'>, text: strin
   const t = text.trim();
   const picked = ask.options.some((o) => o.kind !== 'remind' && [o.reply, o.label].some((r) => r && (t === r.trim() || t.startsWith(`${r.trim()}\n`))));
   if (picked) return `\n\n[Taskdesk: ${who} answered your card "${ask.question}" with this pick; that card is closed now.]`;
-  return `\n\n[Taskdesk: ${who} wrote this while your card "${ask.question}" was open. The card is closed now and off the screen; nothing is open for ${who} to click. Decide yourself: when this message settles the card, act on it; when it is a side question or about something else, answer it first in plain chat text, in full (not in a card's context), and only if you still need the card's answer, put the card up again with ask_user (updated by what ${who} wrote). Never write that the card is still open.]`;
+  const q = asksQuestion(t)
+    ? ` This message asks you something: answer exactly that first, in plain chat text, in full (a "why" gets the reason, a "where is it" gets the thing itself, e.g. the command in a \`\`\`bash block). Do not only fix it silently or point to a card.`
+    : '';
+  return `\n\n[Taskdesk: ${who} wrote this while your card "${ask.question}" was open. The card is closed now and off the screen; nothing is open for ${who} to click.${q} Decide yourself: when this message settles the card, act on it; when it is a side question or about something else, answer it first in plain chat text, in full (not in a card's context), and only if you still need the card's answer, put the card up again with ask_user (updated by what ${who} wrote). Never write that the card is still open.]`;
 }
 
 /** Added to an answer to a card whose commands did not all run: the agent learns what ran and what did not. */
@@ -134,12 +138,39 @@ export function cardBeforeAnswer(events: ChatEvent[], askedIds: string[]): boole
   return true;
 }
 
+/**
+ * A card the agent replaces with a newer one in the same turn, before the person wrote anything after it: a draft of
+ * the same question (seen 2026-12-10: three mail cards in 15 s, one with stray options, one with none). It leaves the
+ * chat instead of staying as a folded "Replaced by a newer card", so the person sees the question once. A card the
+ * person already had a message after (they looked, then the agent asked anew) stays folded as before.
+ */
+export function replacedUnseen(events: ChatEvent[], ask: { id: string }): boolean {
+  const from = events.findIndex((e) => e.id === ask.id);
+  if (from < 0) return false;
+  return !events.slice(from + 1).some((e) => e.kind === 'user' && !e.hidden && e.by !== 'system' && e.by !== 'orchestrator');
+}
+
 /** ask_user's answer when `cardBeforeAnswer` holds (once per turn). */
 export const answerFirst = (who: string) =>
-  `No card was shown. ${who} asked a question in their last message and has no answer in the chat yet. Answer it first in plain chat text, in full (the card's context holds only the choice, not the answer). Then, only if you still need ${who}'s decision, call ask_user again.`;
+  `No card was shown. ${who} asked a question in their last message and has no answer in the chat yet. Answer it first in plain chat text, in full (the chat is the full record; the card then sums it up). Then, only if you still need ${who}'s decision, call ask_user again.`;
 
 /** A question mark outside code and links: the message asks something. Shared with the clients (web/dock.ts). */
 export { asksSomething } from '../web/dock.ts';
+
+// A question word at the start of a sentence or as the last word ("I don't see the command, why"): people often skip
+// the "?". English and German, the languages of the app.
+const QUESTION_WORD = String.raw`(?:why|how|what|where|when|which|who|can you|could you|is it|are you|do you|does it|did you|warum|wieso|weshalb|wie|was|wo|wann|welche[rsmn]?|wer|kannst du|könntest du|gibt es|ist das|hast du|geht das)`;
+const STARTS = new RegExp(String.raw`(?:^|[.!\n]\s*)${QUESTION_WORD}\b`, 'i');
+const ENDS = new RegExp(String.raw`[\s,]${QUESTION_WORD}\s*[.!]*\s*$`, 'i');
+
+/** The server's reading of "this message asks something": a "?" (asksSomething, shared with the phone apps) or a
+ *  question word without one. Seen 2026-12-10: "Ich sehe den Befehl nicht, warum" closed a card as an answer and the
+ *  agent skipped the "why". */
+export function asksQuestion(text: string): boolean {
+  if (asksSomethingShared(text)) return true;
+  const t = text.replace(/```[\s\S]*?```|`[^`]*`|https?:\/\/\S+/g, '').trim();
+  return STARTS.test(t) || ENDS.test(t);
+}
 
 /**
  * "Explain this option": the person wants more on one option of a question card or one next step of a done card
@@ -166,4 +197,58 @@ export function explainText(events: ChatEvent[], cardId: string, index: number, 
 export function withNote(reply: string, note: string): string {
   const n = note.trim();
   return n ? `${reply.trim()}\n\n${n}` : reply.trim();
+}
+
+// ---- A card that asks the person to run a command it never shows ----
+
+const RUN_WORDS = /\b(?:command|commands|terminal|run (?:this|it|the)|paste (?:this|it)|befehl|befehle|ausf[üu]hren|ausgef[üu]hrt|f[üu]hr\w* (?:\w+ ){0,4}aus|einf[üu]gen)\b/i;
+const SHOWS_CODE = /```|`[^`\n]+`/;
+
+/**
+ * ask_user: the card asks the person to run a command (question or context name one), but has no `commands` and shows
+ * none: no `code` on the card, and no code block in the agent's chat text since the person's last message. Tool calls
+ * and their output are folded in the chat, so "the command above" there is invisible. Seen 2026-12-10: "Hast du den
+ * Befehl am Mac ausgeführt?" with nothing to run; the person asked "I don't see the command, why". Null when fine.
+ */
+export function commandNotShown(events: ChatEvent[], card: { question: string; context?: string; commands?: unknown[] }, who: string): string | null {
+  if (card.commands?.length) return null;
+  const words = `${card.question}\n${card.context ?? ''}`;
+  if (!RUN_WORDS.test(words) || SHOWS_CODE.test(words)) return null;
+  for (let i = events.length - 1; i >= 0; i--) {
+    const e = events[i];
+    if (e.hidden) continue;
+    if (e.kind === 'user' && e.by !== 'system' && e.by !== 'orchestrator') break;
+    if (e.kind === 'assistant' && SHOWS_CODE.test(e.text)) return null;
+  }
+  return `No card was shown. It asks ${who} to run a command, but shows none: ${who} sees no tool calls or their output, so a command "above" is invisible to them. Put each command ${who} must run into \`commands\` (it gets Copy and Run buttons), or write it in a \`\`\`bash block in your chat text first. Then call ask_user again. When the card runs no command, word it so it does not sound like one.`;
+}
+
+const URLS = /https?:\/\/[^\s<>`()[\]"']+[^\s<>`()[\]"'.,;:!?]/g;
+// An inline code span that looks like a value to copy or check (a pairing code, an ID, a key): no spaces, slashes or
+// dots (not a file path or a command), and a digit or a dash between capitals.
+const CODES = /`([A-Za-z0-9][A-Za-z0-9_-]{3,79})`/g;
+const looksLikeCode = (c: string) => /\d/.test(c) ? /[A-Za-z]/.test(c) || c.length >= 6 : /[A-Z]{2,}-[A-Z0-9]/.test(c);
+
+/**
+ * The links and codes the agent's chat text in this turn names that its new card leaves out. The person reads the card
+ * (Needs you, the phone, a push), so a link or code only in the chat above it is easy to miss. Seen 2026-12-10: "check
+ * that it shows code `TNRK-RPHG`" in the chat, a card with only "Open the link". Empty when the card has them all.
+ */
+export function leftOutOfCard(events: ChatEvent[], card: { question: string; context?: string; links?: { url: string }[]; commands?: { command: string }[]; approval?: unknown; browser?: string }): string[] {
+  const inCard = [card.question, card.context ?? '', ...(card.links ?? []).map((l) => l.url), ...(card.commands ?? []).map((c) => c.command), JSON.stringify(card.approval ?? ''), card.browser ?? ''].join('\n');
+  const said: string[] = [];
+  for (let i = events.length - 1; i >= 0; i--) {
+    const e = events[i];
+    if (e.hidden) continue;
+    if (e.kind === 'user' && e.by !== 'system' && e.by !== 'orchestrator') break;
+    if (e.kind !== 'assistant') continue;
+    for (const m of e.text.matchAll(URLS)) said.push(m[0]);
+    for (const m of e.text.matchAll(CODES)) if (looksLikeCode(m[1])) said.push(m[1]);
+  }
+  return [...new Set(said)].filter((x) => !inCard.includes(x)).slice(0, 6);
+}
+
+/** The refusal for a card that leaves out what the chat above it names (leftOutOfCard). */
+export function leftOutText(missing: string[], who: string): string {
+  return `No card was shown. Your message above names ${missing.map((m) => `"${m}"`).join(', ')}, but this card does not, and ${who} reads the card. Put what ${who} needs into the card: a link alone on its own line (it gets an Open button), a code as \`code\` alone on its own line (it gets Copy), steps as a numbered list. Then call ask_user again. If the card does not need them, call ask_user again unchanged.`;
 }

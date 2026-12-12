@@ -10,7 +10,7 @@
 // (macbrowser.ts starts it on the Mac). Agents reach it as `browser_mac` through the same loopback endpoint.
 // Nothing here logs typed text, pasted keys, cookie values or storage values.
 import { macFocusFilter } from './macfocus.ts';
-import { attachBridgeClient, bridgeTaskSig, chromeBridgeOnline, verifyBridgeTaskSig } from './chromebridge.ts';
+import { attachBridgeClient, bridgeFill, bridgeTaskSig, bridgeTaskTab, chromeBridgeOnline, onChromeBridgeChange, verifyBridgeTaskSig } from './chromebridge.ts';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import http from 'node:http';
@@ -27,8 +27,9 @@ import type { Ctx } from './ctx.ts';
 import { LiveVideo, NotCapturable, liveVideoArgs } from './livevideo.ts';
 import { ChallengeWatcher, isCloudflareCookie } from './cfsolve.ts';
 import { blankTab, tabForUrl } from '../web/tabpick.ts';
-import { keepTabs, openerTask, TabActivity, TAB_SWEEP_MS, watchTabs } from './browsertabs.ts';
-import { getTask, onChange } from './store.ts';
+import { keepTabs, maxTabs, openerTask, TabActivity, TAB_SWEEP_MS, type TabTaskKind, taskKindOf, watchTabs } from './browsertabs.ts';
+import { getTask, onChange, openSignInCards } from './store.ts';
+import { openApprovalTaskIds } from './taskapprovals.ts';
 import { startDisplay, xvfbBin } from './xdisplay.ts';
 import { hostSocket } from './browserhost.ts';
 import { RealInput } from './realinput.ts';
@@ -36,12 +37,13 @@ import { applyWebRtcPolicy, browserExits, browserNetworkArgs, browserTimeZone, c
 import { SiteProxy } from './browserproxy.ts';
 import { Pacer, pacedMethod } from './careful.ts';
 import { type Download, SEND_MAX, watchDownloads } from './browserdownloads.ts';
+import { freezeIdleMs, TabFreezer } from './tabfreeze.ts';
 import { PasskeyRelay } from './passkeyrelay.ts';
 import { UaPersona } from './uapersona.ts';
 import { macConnected, macPasskeys, passkeyOnMac } from './macchannel.ts';
-import { type FillRequest, type FillResult, fillTab } from './loginfill.ts';
+import { type FillRequest, type FillResult, fillTab, pickTab } from './loginfill.ts';
 import { type CardRequest, type CardResult, fillCardTab } from './cardfill.ts';
-import { droppedSites, loadSensitive, planWipe, saveSensitive, sensitiveSiteOfUrl, storageHostsOnDisk, STORAGE_TYPES, wipeLog, wipeOffline, type WipeReason } from './sensitive.ts';
+import { CARD_COOLDOWN_MS, CARD_HOLD_MS, cardHolds, droppedSites, loadSensitive, planWipe, SiteTrail, saveSensitive, sensitiveSiteOfUrl, storageHostsOnDisk, STORAGE_TYPES, wipeLog, wipeOffline, type WipeReason } from './sensitive.ts';
 
 const ROOT = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const DATA_DIR = process.env.TASKDESK_DATA ?? path.join(os.homedir(), '.taskdesk');
@@ -49,7 +51,11 @@ const DATA_DIR = process.env.TASKDESK_DATA ?? path.join(os.homedir(), '.taskdesk
 // ---------------------------------------------------------------------------------------------------------------
 // Chrome
 
-/** Google Chrome stable first, then Chromium, then Playwright's Chromium (arm64 has no Google Chrome for Linux). */
+/**
+ * Google Chrome stable first, then Chromium, then Playwright's Chromium (arm64 has no Google Chrome for Linux).
+ * Chrome on purpose: the server browser is driven over the Chrome DevTools Protocol (cdpmux.ts), which only
+ * Chromium-based browsers speak. It is the agents' browser, never what opens a link for the person.
+ */
 export function findChrome(home = os.homedir()): string | null {
   const env = process.env.TASKDESK_BROWSER_BIN;
   if (env) return fs.existsSync(env) ? env : null;
@@ -492,7 +498,18 @@ function attachAgent(ws: WebSocket, getMux: () => CdpMux | null) {
 }
 
 /** Pipes a WebSocket to the Mac's Chrome over the tunnel's Unix socket (a real DevTools endpoint: one connection each). */
-async function attachMac(ws: WebSocket, sock: string) {
+/** Agents' plain DevTools pipes to the shared Taskdesk Chrome profile (the tunnel), and whose they are. Nothing on them
+ *  is scrubbed, so they end when that person's Chrome extension connects: login fills go through the extension then
+ *  (chromebridge.ts), and an older pipe must not see the values. */
+const tunnelAgents = new Map<WebSocket, string>();
+onChromeBridgeChange((person) => {
+  if (!chromeBridgeOnline(person).online) return;
+  for (const [ws, who] of tunnelAgents) if (who === (person ?? '')) ws.close(1012, 'Chrome connected with the extension: connect again');
+});
+
+async function attachMac(ws: WebSocket, sock: string, person: PersonId | null = null) {
+  tunnelAgents.set(ws, person ?? '');
+  ws.on('close', () => tunnelAgents.delete(ws));
   // Listen before the first await: a client sends right after connecting, and a message without a listener is lost.
   let up: WebSocket | null = null;
   const early: string[] = [];
@@ -580,7 +597,7 @@ export async function startEndpoint(name: string, getMux: () => CdpMux | null, d
         if (person !== undefined && chromeBridgeOnline(person).online) {
           attachBridgeClient(person, ws, { taskId, label });
         } else if (macSock) {
-          void attachMac(ws, macSock);
+          void attachMac(ws, macSock, person ?? null);
         } else {
           ws.close(1013, 'Mac browser offline');
         }
@@ -1199,8 +1216,8 @@ export class LiveView {
     const f = this.fitOf();
     let w = 0, h = 0;
     if (f) {
-      w = f.w * f.dpr;
-      h = f.h * f.dpr;
+      w = f.w;
+      h = f.h;
     } else {
       const r = await this.cdp.call<{ result?: { value?: [number, number] } }>('Runtime.evaluate', { expression: '[innerWidth * devicePixelRatio, innerHeight * devicePixelRatio]', returnByValue: true }, s, INPUT_MS).catch(() => null);
       [w, h] = r?.result?.value ?? [1280, 800];
@@ -1255,8 +1272,11 @@ export class LiveView {
     // A phone's layout is a touch screen too: pages offer their touch controls (swipe, drag) to its touches.
     await this.cdp.call('Emulation.setTouchEmulationEnabled', { enabled: !!f?.mobile, maxTouchPoints: 5 }, s).catch(() => {});
     if (this.video.active) setTimeout(() => void this.updateVideo(), 300);
-    const metrics = f ? `${f.w}x${f.h}@${f.dpr}${f.mobile ? 'm' : ''}` : '';
-    if (f) await this.cdp.call('Emulation.setDeviceMetricsOverride', { width: f.w, height: f.h, deviceScaleFactor: f.dpr, mobile: f.mobile }, s).catch(() => {});
+    const metrics = f ? `${f.w}x${f.h}${f.mobile ? 'm' : ''}` : '';
+    // Keep Chrome's deviceScaleFactor at 1: overriding DPR > 1 on a DPR-1 display causes Chromium to clip
+    // cross-origin OOPIFs (e.g. reCAPTCHA, Stripe Elements) to 1/dpr width & height in screencasts and screenshots.
+    // Sharp Retina stills are still captured via Page.captureScreenshot's clip.scale in sendStill().
+    if (f) await this.cdp.call('Emulation.setDeviceMetricsOverride', { width: f.w, height: f.h, deviceScaleFactor: 1, mobile: f.mobile }, s).catch(() => {});
     else await this.cdp.call('Emulation.clearDeviceMetricsOverride', {}, s).catch(() => {});
     // A new pixel ratio stops Chrome's screencast frames: start it again at the new size.
     if (metrics !== this.metricsKey) {
@@ -1449,9 +1469,8 @@ export class LiveView {
     try {
       const m = await this.cdp.call<{ cssVisualViewport: { pageX: number; pageY: number; clientWidth: number; clientHeight: number } }>('Page.getLayoutMetrics', {}, s, INPUT_MS);
       const vv = m.cssVisualViewport;
-      const dpr = this.fitOf()?.dpr ?? 1;
-      // The capture renders css × scale × device pixel ratio pixels.
-      const scale = Math.min(4, want / (Math.max(vv.clientWidth, vv.clientHeight) * dpr));
+      // Emulation.setDeviceMetricsOverride keeps DPR at 1 (see applyFit), so clip.scale renders directly at want pixels.
+      const scale = Math.min(4, want / Math.max(vv.clientWidth, vv.clientHeight));
       if (!(scale > 0) || gen !== this.stillGen || this.session !== s) return;
       const shot = await this.cdp.call<{ data: string }>('Page.captureScreenshot', { format: 'jpeg', quality: STILL_QUALITY, clip: { x: vv.pageX, y: vv.pageY, width: vv.clientWidth, height: vv.clientHeight, scale } }, s, 6_000);
       // Something moved meanwhile (a frame that is not the capture's own repaint): this picture is already old.
@@ -2375,6 +2394,13 @@ export function claimTab(profile: string, targetId: string, task: string | null)
   profiles.get(profile)?.view.tabsChanged();
 }
 
+/** The tab belongs to no task any more (a done task's kept tab that went blank, browsertabs.ts tabsToBlank). */
+function releaseTab(profile: string, targetId: string) {
+  if (!tabTasks.get(profile)?.delete(targetId)) return;
+  saveTabTasks();
+  profiles.get(profile)?.view.tabsChanged();
+}
+
 /** The tab the running agent call used last (its step's picture), per profile. */
 const lastTouched = new Map<string, string>();
 /** Tools that change a page (a step in the replay strip); reading tools are left out. */
@@ -2416,10 +2442,18 @@ function tabActivity(profile: string): TabActivity {
 }
 /** Closes the tabs nobody needs any more, per profile (set while its Chrome runs). */
 const sweepers = new Map<string, () => Promise<number>>();
-/** A task's tabs close when it is archived or deleted; a tab of no task when nobody used it for a day. */
+/** A task's tabs close when it is archived or deleted (the idle times are in browsertabs.ts). */
 const taskDone = (task: string) => {
   const t = getTask(task);
   return !t || t.status === 'archived';
+};
+/** The tasks with an open approval, read at most every 10 s (one sweep asks for every tab). */
+let approvals = { at: 0, ids: new Set<string>() };
+/** What a tab's task does (browsertabs.ts): busy (working, an open card or approval: 24 h, never by the cap), scheduled
+ *  (a Bot, a running workflow, a reminder: 6 h), else idle (finished or nothing open: 1 h, and the cap). */
+const taskKind = (task: string): TabTaskKind => {
+  if (Date.now() - approvals.at > 10_000) approvals = { at: Date.now(), ids: openApprovalTaskIds() };
+  return taskKindOf(getTask(task), approvals.ids.has(task));
 };
 let sweepSoon: NodeJS.Timeout | null = null;
 function sweepAllSoon(ms = 3_000) {
@@ -2429,6 +2463,18 @@ function sweepAllSoon(ms = 3_000) {
     for (const [name, sweep] of sweepers) void sweep().catch((e) => console.error(`[browser ${name}] closing tabs: ${(e as Error).message}`));
   }, ms);
   sweepSoon.unref();
+}
+
+/** Frames (a tab's main frame id is the tab's id) with a download running, per profile: their tabs are never frozen. */
+const downloading = new Map<string, string[]>();
+/** The idle-tab freezer per profile (tabfreeze.ts). */
+const freezers = new Map<string, TabFreezer>();
+/** Tabs never to freeze now: the one someone watches, the one a running agent call uses, a download's tab. */
+function freezeKeep(profile: string, view: LiveView): string[] {
+  const keep = [...view.inUse(), ...(downloading.get(profile) ?? [])];
+  const touched = lastTouched.get(profile);
+  if (callingTask.get(profile) && touched) keep.push(touched);
+  return keep;
 }
 
 type Profile = { name: string; browser: ServerBrowser; view: LiveView; endpoint: Endpoint | null };
@@ -2605,8 +2651,10 @@ export async function startBrowsers() {
           }),
         )
         .catch((e) => console.error(`[browser ${name}] keeping tabs: ${(e as Error).message}`));
-      // Tabs nobody needs any more close by themselves (browsertabs.ts): a done task's at once, any unused one after a day.
+      // Tabs nobody needs any more close by themselves (browsertabs.ts): a done task's at once, unused ones after 1 to 24 h by what their task does, the oldest idle ones over the cap.
       sweepers.delete(name);
+      // A new Chrome: the tabs of the one before are gone without a close event, so their trail goes too.
+      trails.set(name, new SiteTrail());
       void m
         .caller()
         .then(({ cdp }) =>
@@ -2621,8 +2669,17 @@ export async function startBrowsers() {
               const task = opener ? openerTask(id, (x) => (x === id ? opener : undefined), (x) => tabTask(name, x).task) : (callingTask.get(name) ?? undefined);
               if (task) claimTab(name, id, task);
             },
+            onUrl: (id, url) => siteTrail(name).visit(id, url, sensitiveSites()),
+            onClosed: (id) => siteTrail(name).close(id),
+            onBlanked: (id) => releaseTab(name, id),
             taskDone,
-            keep: () => p.view.inUse(),
+            taskKind,
+            max: maxTabs(),
+            // The watched tab, and the tab a running agent call uses.
+            keep: () => {
+              const touched = callingTask.get(name) ? lastTouched.get(name) : undefined;
+              return touched ? [...p.view.inUse(), touched] : p.view.inUse();
+            },
             onLog: (l) => console.log(`[browser ${name}] ${l}`),
           }),
         )
@@ -2639,10 +2696,22 @@ export async function startBrowsers() {
             cdp,
             dir: path.join(BROWSER_DIR, 'downloads', name),
             taskOf: (id) => tabTask(name, id).task ?? callingTask.get(name) ?? undefined,
-            onChange: (list) => p.view.setDownloads(list),
+            onChange: (list) => {
+              downloading.set(name, list.filter((d) => d.state === 'progress' && d.tab).map((d) => d.tab!));
+              p.view.setDownloads(list);
+            },
           }),
         )
         .catch((e) => console.error(`[browser ${name}] downloads: ${(e as Error).message}`));
+      // Idle tabs are frozen (tabfreeze.ts): no CPU for pages nobody uses; any message for one makes it active first.
+      freezers.get(name)?.stop();
+      freezers.delete(name);
+      const idle = freezeIdleMs();
+      if (idle > 0) {
+        const freezer = new TabFreezer({ mux: m, idleMs: idle, keep: () => freezeKeep(name, p.view), busyFrames: () => downloading.get(name) ?? [], onLog: (l) => console.log(`[browser ${name}] ${l}`) });
+        freezers.set(name, freezer);
+        void freezer.start().catch((e) => console.error(`[browser ${name}] freezing idle tabs: ${(e as Error).message}`));
+      }
       // Sensitive sites (sensitive.ts): wiped once after Chrome is up, after its tabs came back (browsertabs.ts).
       setTimeout(() => {
         if (browser.mux === m) void wipeSensitive(name, 'start');
@@ -3042,6 +3111,25 @@ const SENSITIVE_TICK_MS = 5 * 60_000;
 const noTabSince = new Map<string, Map<string, number>>();
 /** One wipe at a time per profile. */
 const wipes = new Map<string, Promise<void>>();
+/** The list for the tab events (every navigation), read from disk at most every 10 s. */
+let sitesCache: { at: number; sites: string[] } | null = null;
+function sensitiveSites(): string[] {
+  if (!sitesCache || Date.now() - sitesCache.at > 10_000) sitesCache = { at: Date.now(), sites: loadSensitive().sites };
+  return sitesCache.sites;
+}
+/** Per profile: the sensitive site each tab was on last, so a sign-in that visits its identity provider keeps it. */
+const trails = new Map<string, SiteTrail>();
+function siteTrail(name: string): SiteTrail {
+  let t = trails.get(name);
+  if (!t) trails.set(name, (t = new SiteTrail()));
+  return t;
+}
+/** The sites a sign-in in progress holds in one profile: a tab that just left the site (SiteTrail) or the person's open
+ *  sign-in card (ask_user `browser`). They are left alone like a site with an open tab. */
+function heldSites(name: string, sites: string[]): string[] {
+  const person = isMultiplayer() ? name : null;
+  return [...new Set([...siteTrail(name).held(), ...cardHolds(openSignInCards(person, CARD_HOLD_MS + CARD_COOLDOWN_MS), sites)])];
+}
 
 /** Wipes the sensitive sites of one profile that have no open tab (serialized per profile; never throws). */
 export function wipeSensitive(name: string, reason: WipeReason): Promise<void> {
@@ -3083,7 +3171,7 @@ async function wipeNow(name: string, reason: WipeReason) {
     if (!since) noTabSince.set(name, (since = new Map()));
     // Storage found on disk counts at startup; turns and the timer go by cookies (a sign-in).
     const hosts = reason === 'start' ? storageHostsOnDisk(dir) : [];
-    const plan = planWipe({ cookies, tabs: pages.map((t) => t.url), hosts, sites: conf.sites, reason, now: Date.now(), noTabSince: since });
+    const plan = planWipe({ cookies, tabs: pages.map((t) => t.url), held: heldSites(name, conf.sites), hosts, sites: conf.sites, reason, now: Date.now(), noTabSince: since });
     if (reason === 'start') {
       if (plan.open.length) console.log(`[browser ${name}] sensitive sites left alone, a tab is open: ${plan.open.join(', ')} (${reason})`);
       if (!plan.wipe.length) console.log(`[browser ${name}] sensitive sites: nothing to wipe (${reason})`);
@@ -3097,8 +3185,8 @@ async function wipeNow(name: string, reason: WipeReason) {
     const { sessionId } = await cdp.call<{ sessionId: string }>('Target.attachToTarget', { targetId, flatten: true });
     try {
       for (const w of plan.wipe) {
-        // A tab on the site may have opened since: then leave it (the person may be signing in right now).
-        const open = (await pageUrls(cdp)).some((t) => sensitiveSiteOfUrl(t.url, conf.sites) === w.site);
+        // A tab on the site may have opened since, or a sign-in started: then leave it (the person may be signing in right now).
+        const open = (await pageUrls(cdp)).some((t) => sensitiveSiteOfUrl(t.url, conf.sites) === w.site) || heldSites(name, conf.sites).includes(w.site);
         if (open) {
           console.log(`[browser ${name}] sensitive site ${w.site} left alone, a tab just opened (${reason})`);
           continue;
@@ -3146,7 +3234,10 @@ export function setSensitive(ctx: Ctx | undefined, change: { sites?: unknown }) 
 // ---------------------------------------------------------------------------------------------------------------
 // Website logins (sitelogins.ts): the agent's own tab, and Taskdesk typing a login into it (loginfill.ts).
 
-export type TaskTab = { profile: string; targetId: string; url: string; title: string };
+/** `where`: the server browser (default) or the person's own Chrome on their computer (the extension bridge; then
+ *  `profile` is the bridge's person and `taskId` the task whose browser_mac connection holds the tab). `at`: when the
+ *  task's agent last used it. */
+export type TaskTab = { profile: string; targetId: string; url: string; title: string; where?: 'server' | 'computer'; taskId?: string; at?: number };
 
 /** The task's tab: the one its agent used last in the person's profile, or the newest of its tabs whose address
  *  contains `hint`. Null when the task has no open tab there. */
@@ -3162,9 +3253,9 @@ export async function taskTab(person: PersonId | null, taskId: string, hint?: st
     const { targetInfos } = await cdp.call<{ targetInfos: { targetId: string; type: string; url: string; title: string; openerId?: string }[] }>('Target.getTargets');
     const pages = new Map(targetInfos.filter((t) => t.type === 'page').map((t) => [t.targetId, t]));
     const h = hint?.trim().toLowerCase();
-    for (const [id] of mine) {
+    for (const [id, tt] of mine) {
       const t = pages.get(id);
-      if (t && (!h || t.url.toLowerCase().includes(h))) return { profile: name, targetId: id, url: t.url, title: t.title };
+      if (t && (!h || t.url.toLowerCase().includes(h))) return { profile: name, targetId: id, url: t.url, title: t.title, where: 'server', at: tt.at };
     }
     // A tab one of its pages opened and nobody claimed yet (a popup from before a restart of the service): the task's
     // too, through the opener chain. It becomes the task's from now on.
@@ -3173,7 +3264,7 @@ export async function taskTab(person: PersonId | null, taskId: string, hint?: st
       if (openerTask(t.targetId, (x) => pages.get(x)?.openerId, (x) => tabTask(name, x).task) !== taskId) continue;
       if (h && !t.url.toLowerCase().includes(h)) continue;
       claimTab(name, t.targetId, taskId);
-      return { profile: name, targetId: t.targetId, url: t.url, title: t.title };
+      return { profile: name, targetId: t.targetId, url: t.url, title: t.title, where: 'server', at: Date.now() };
     }
     return null;
   } finally {
@@ -3200,6 +3291,39 @@ export async function fillCardIn(profile: string, targetId: string, req: CardReq
   } finally {
     client.close();
   }
+}
+
+/** Why Taskdesk does not fill into the Taskdesk Chrome profile shared over the SSH tunnel (macbrowser.ts): an agent's
+ *  browser_mac there is a plain DevTools connection to that Chrome, with no scrub and no tabs per task. */
+export const TUNNEL_NO_FILL =
+  "Taskdesk fills logins on the computer only in Chrome connected with the Taskdesk extension (Settings › Your computer). The Chrome profile shared over the tunnel cannot keep the password from agents, so nothing is filled there. Connect Chrome with the extension, or sign in in the server browser.";
+
+/**
+ * The task's tab for login_fill / login_otp / card_fill: `where` "server" (the server browser), "computer" (the
+ * person's own Chrome through the extension bridge: only a tab of this task's browser_mac connection), or neither:
+ * the tab the agent used last of the two. Throws with the reason when the computer was asked for and cannot be used.
+ */
+export async function loginTab(person: PersonId | null, taskId: string, hint?: string, where?: 'server' | 'computer'): Promise<TaskTab | null> {
+  const server = where === 'computer' ? null : await taskTab(person, taskId, hint);
+  if (where === 'server') return server;
+  const key = isMultiplayer() ? person : null;
+  let computer: TaskTab | null = null;
+  if (chromeBridgeOnline(key).online) {
+    const t = await bridgeTaskTab(key, taskId, hint).catch(() => null);
+    if (t) computer = { profile: key ?? '', targetId: t.targetId, url: t.url, title: t.title, where: 'computer', taskId, at: t.at };
+  } else if (where === 'computer' || !server) {
+    // The shared Taskdesk profile: refused (TUNNEL_NO_FILL). Asked for the computer with nothing connected: say so.
+    if ((await macOnline(key)).online) throw new Error(TUNNEL_NO_FILL);
+    if (where === 'computer') throw new Error('Chrome on the computer is not connected (Settings › Your computer).');
+  }
+  return pickTab(server, computer, where);
+}
+
+/** Fills a login into the tab `loginTab` gave: the server browser's, or the person's own Chrome (chromebridge.ts). */
+export async function loginFillIn(profile: string, targetId: string, req: FillRequest, tab?: TaskTab): Promise<FillResult> {
+  if (tab?.where !== 'computer') return fillIn(profile, targetId, req);
+  if (!tab.taskId) throw new Error('No task for this tab.');
+  return bridgeFill(isMultiplayer() ? profile || null : null, tab.taskId, targetId, req);
 }
 
 /** Fills a login into a tab (the page checks its own address again). */

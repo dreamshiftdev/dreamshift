@@ -40,25 +40,17 @@ function channelFile(env = process.env, home = require('node:os').homedir()) {
 }
 
 /**
- * The channel the app updates on: TASKDESK_UPDATE_CHANNEL, else the channel file, else stable. With `write`, a missing
- * file is made with stable, so the channel shows and switches in Settings › Care.
+ * The channel the app updates on: TASKDESK_UPDATE_CHANNEL, else the channel file, else stable. It never writes: a
+ * stable file written before the first update check (firstChannel) would keep a new Beta install on stable (#1203).
  */
-function updateChannel({ env = process.env, file = channelFile(env), fsx = fs, write = false } = {}) {
+function updateChannel({ env = process.env, file = channelFile(env), fsx = fs } = {}) {
   const fromEnv = channelOf(env.TASKDESK_UPDATE_CHANNEL);
   if (fromEnv) return fromEnv;
   let text = null;
   try {
     text = fsx.readFileSync(file, 'utf8');
   } catch {}
-  const c = channelOf(text);
-  if (c) return c;
-  if (text === null && write) {
-    try {
-      fsx.mkdirSync(path.dirname(file), { recursive: true });
-      fsx.writeFileSync(file, 'stable\n');
-    } catch {}
-  }
-  return 'stable';
+  return channelOf(text) || 'stable';
 }
 
 /**
@@ -118,10 +110,51 @@ async function firstChannel({ env = process.env, file = channelFile(env), fsx = 
   return c;
 }
 
+/**
+ * The channel this app hands on to a server it sets up (#1104): the env or the channel file when they name one, else
+ * the build's own channel (startChannel, as firstChannel), so a new install knows it before its first update check
+ * writes the file. Nothing is written here. `get()` asks the pointers when needed (at most `wait` ms, then what is
+ * known); `now()` is the same without waiting (stable until the pointers answered).
+ */
+function ownChannel({ env = process.env, file = channelFile(env), fsx = fs, pointer, current, wait = 5000 }) {
+  let guess = null;
+  let asking = null;
+  const known = () => {
+    const fromEnv = channelOf(env.TASKDESK_UPDATE_CHANNEL);
+    if (fromEnv) return fromEnv;
+    let text = null;
+    try {
+      text = fsx.readFileSync(file, 'utf8');
+    } catch {}
+    return text !== null ? channelOf(text) || 'stable' : null;
+  };
+  const ask = () =>
+    (asking ??= (async () => {
+      const [stable, beta] = await Promise.all([pointer('stable'), pointer('beta')]);
+      guess = startChannel(current, versionOfTag(stable), versionOfTag(beta));
+    })()
+      .catch(() => {})
+      .finally(() => (asking = null)));
+  const now = () => known() || guess || 'stable';
+  async function get() {
+    if (known() || guess) return now();
+    let timer;
+    await Promise.race([ask(), new Promise((r) => (timer = setTimeout(r, wait)))]);
+    clearTimeout(timer);
+    return now();
+  }
+  return { now, get };
+}
+
 /** The build a pointer release (desktop-beta, desktop-stable) names: the tag in its body, else null. */
 function pointerTag(release) {
   const m = /<!--\s*desktop:\s*(desktop-v\d+\.\d+\.\d+)\s*-->/.exec(String(release?.body || ''));
   return m ? m[1] : null;
+}
+
+/** Whether a desktop release was built from a hotfix release/X.Y branch (not for the edge channel). */
+function isHotfixRelease(release) {
+  return /<!--\s*release-branch:\s*release\/\d+\.\d+\s*-->/.test(String(release?.body || ''));
 }
 
 const versionOfTag = (tag) => (TAG.exec(String(tag || '')) || []).slice(1).join('.');
@@ -144,7 +177,7 @@ function releaseSource({ fetch, repo = REPO, list = `https://api.github.com/repo
     return data;
   };
   const source = async (channel) => {
-    if (channel === 'edge') return (await get(list)) || [];
+    if (channel === 'edge') return ((await get(list)) || []).filter((r) => !isHotfixRelease(r));
     const tags = [];
     for (const name of channel === 'beta' ? ['beta', 'stable'] : ['stable']) {
       const t = pointerTag(await get(`https://api.github.com/repos/${repo}/releases/tags/desktop-${name}`));
@@ -181,7 +214,17 @@ function newer(a, b) {
 }
 
 /**
- * The newest desktop release of GitHub's release list that is newer than `current`, as {version, feed}, else null.
+ * The name a person reads for a release: its title says "Taskdesk desktop 0.3.3 (build 195)" (desktop-release.yml;
+ * docs/RELEASING.md, "Version names"), so "0.3.3 (build 195)"; a release from before names only its technical
+ * version, which then shows. The technical `version` stays what the updaters compare.
+ */
+function shownOf(release, version) {
+  const m = /^Taskdesk desktop (\d+\.\d+\.\d+(?: \(build \d+\))?)$/.exec(String(release?.name || '').trim());
+  return m ? m[1] : version;
+}
+
+/**
+ * The newest desktop release of GitHub's release list that is newer than `current`, as {version, shown, feed, size}, else null.
  * Only published releases tagged desktop-vX.Y.Z that carry a RELEASES file count (a release still uploading does not).
  */
 function pickRelease(releases, current, repo = REPO) {
@@ -194,7 +237,7 @@ function pickRelease(releases, current, repo = REPO) {
     if (!newer(version, current)) continue;
     // The full package Squirrel downloads: its size is the download's 100 % (Update Now's progress bar).
     const full = (r.assets || []).find((a) => /-full\.nupkg$/i.test(String(a?.name || '')));
-    if (!best || newer(version, best.version)) best = { version, feed: `https://github.com/${repo}/releases/download/${r.tag_name}`, size: Number(full?.size) || 0 };
+    if (!best || newer(version, best.version)) best = { version, shown: shownOf(r, version), feed: `https://github.com/${repo}/releases/download/${r.tag_name}`, size: Number(full?.size) || 0 };
   }
   return best;
 }
@@ -206,7 +249,7 @@ function pickRelease(releases, current, repo = REPO) {
 // signed by the same Developer ID and swaps the app at the next start (or at once with Update Now). The service the app
 // carries (electron/localservice.cjs) updates with it. An unsigned app (a local build) cannot update: 'error'.
 // The earlier releases were one universal app (Taskdesk-darwin-universal.zip, RELEASES.json) and the apps installed from
-// them look for exactly these two names: the release keeps publishing them until 2027-03-09 (LEGACY_UNIVERSAL_UNTIL in
+// them look for exactly these two names: the release keeps publishing them until 2026-12-20 (LEGACY_UNIVERSAL_UNTIL in
 // scripts/mac-sign.mjs); the app inside already updates into its own architecture's zip.
 const MAC_ZIP = 'Taskdesk-darwin-universal.zip';
 const MAC_FEED = 'RELEASES.json';
@@ -217,7 +260,7 @@ function macAssets(arch = process.arch) {
   return { zip: `Taskdesk-darwin-${a}.zip`, feed: `RELEASES-darwin-${a}.json` };
 }
 
-/** The newest desktop release newer than `current` that carries this architecture's Mac zip and feed: {version, feed, size}. */
+/** The newest desktop release newer than `current` that carries this architecture's Mac zip and feed: {version, shown, feed, size}. */
 function pickMacRelease(releases, current, repo = REPO, arch = process.arch) {
   let best = null;
   const names = macAssets(arch);
@@ -228,7 +271,7 @@ function pickMacRelease(releases, current, repo = REPO, arch = process.arch) {
     if (!zip || !(r.assets || []).some((a) => a?.name === names.feed)) continue;
     const version = `${m[1]}.${m[2]}.${m[3]}`;
     if (!newer(version, current)) continue;
-    if (!best || newer(version, best.version)) best = { version, feed: `https://github.com/${repo}/releases/download/${r.tag_name}/${names.feed}`, size: Number(zip.size) || 0 };
+    if (!best || newer(version, best.version)) best = { version, shown: shownOf(r, version), feed: `https://github.com/${repo}/releases/download/${r.tag_name}/${names.feed}`, size: Number(zip.size) || 0 };
   }
   return best;
 }
@@ -245,6 +288,11 @@ function downloadedBytes(entries, version) {
     most = Math.max(most, Number(e.size) || 0);
   }
   return most;
+}
+
+/** Started with --update-now (TaskdeskSetup.exe run over an installed Taskdesk): Update Now at once. */
+function wantsUpdateNow(argv) {
+  return (argv || []).some((a) => String(a) === '--update-now');
 }
 
 /** Update.exe of a Squirrel install: one folder above the running app-<version>\ folder. */
@@ -293,6 +341,72 @@ function windowsIdentity(execPath = process.execPath, exists = fs.existsSync) {
 }
 
 /**
+ * An uninstall through Windows, done as Windows apps do it (Firefox, Inno Setup and NSIS uninstallers): the program
+ * goes completely, and the person decides about their data, kept by default.
+ *
+ * - The install folder `%LOCALAPPDATA%\taskdesk` goes completely. Squirrel's Update.exe cannot delete itself (it runs
+ *   the uninstall) and left it, sometimes with an app folder and a .dead mark, behind; a later TaskdeskSetup.exe then
+ *   found "Taskdesk" there. Only that folder with its Update.exe, never anything else.
+ * - One question: delete the settings too (the server connection and sign-ins in `settings`, Electron's userData
+ *   `%APPDATA%\Taskdesk`, and the app's own files in `%USERPROFILE%\.taskdesk`, `homeFiles`)? No is the default:
+ *   a new install is set up again at once. A silent uninstall (`-s`/`--silent`, winget) asks nothing and keeps them.
+ *
+ * Squirrel ends an uninstall hook after a few seconds, so a hidden PowerShell of its own asks and cleans up: it waits
+ * for that Update.exe (`parentPid`, at most 2 min) before it deletes anything. Null when the folder is not Squirrel's.
+ */
+function uninstallCleanup({ execPath = process.execPath, exists = fs.existsSync, settings = null, homeFiles = [], homeDir = null, parentPid = process.ppid } = {}) {
+  const update = updateExe(execPath);
+  const root = path.dirname(update);
+  if (path.basename(root).toLowerCase() !== 'taskdesk' || !exists(update)) return null;
+  const q = (x) => `'${String(x).replace(/'/g, "''")}'`;
+  const de = 'Taskdesk wird deinstalliert. Sollen auch deine Einstellungen gelöscht werden?\n\nDazu gehören die Verbindung zu deinem Server und deine Anmeldungen. Behältst du sie, ist Taskdesk nach einer neuen Installation gleich wieder eingerichtet.';
+  const en = 'Taskdesk is being uninstalled. Delete your settings too?\n\nThey hold the connection to your server and your sign-ins. Keep them, and Taskdesk is set up again right after a new install.';
+  const lines = [
+    `$u = ${q(update)}; $r = ${q(root)}; $p = ${Number(parentPid) || 0}`,
+    // A silent uninstall (winget, scripts) asks nothing and keeps the settings.
+    '$silent = $false',
+    'try { $cl = (Get-CimInstance Win32_Process -Filter "ProcessId=$p").CommandLine; if ($cl -match \'(^|\\s)(-s|--silent)(\\s|$)\') { $silent = $true } } catch {}',
+    '$wipe = $false',
+  ];
+  if (settings) {
+    lines.push(
+      'if (-not $silent) {',
+      '  Add-Type -AssemblyName System.Windows.Forms',
+      // The person's language; a hidden topmost window as the owner, so the question is not behind other windows.
+      `  $t = if ((Get-UICulture).TwoLetterISOLanguageName -eq 'de') { ${q(de)} } else { ${q(en)} }`,
+      '  $o = New-Object System.Windows.Forms.Form -Property @{ TopMost = $true; ShowInTaskbar = $false }',
+      "  $a = [System.Windows.Forms.MessageBox]::Show($o, $t, 'Taskdesk', 'YesNo', 'Question', 'Button2')",
+      "  $wipe = ($a -eq 'Yes')",
+      '}',
+    );
+  }
+  lines.push(
+    'for ($i = 0; $i -lt 120; $i++) { if (-not (Get-Process -Name Update -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $u })) { break }; Start-Sleep -Seconds 1 }',
+    'Start-Sleep -Seconds 2',
+    'Remove-Item -LiteralPath $r -Recurse -Force -ErrorAction SilentlyContinue',
+  );
+  if (settings) {
+    lines.push(
+      'if ($wipe) {',
+      `  Remove-Item -LiteralPath ${q(settings)} -Recurse -Force -ErrorAction SilentlyContinue`,
+      ...homeFiles.map((f) => `  Remove-Item -LiteralPath ${q(f)} -Recurse -Force -ErrorAction SilentlyContinue`),
+      ...(homeDir ? [`  if ((Test-Path -LiteralPath ${q(homeDir)}) -and -not (Get-ChildItem -LiteralPath ${q(homeDir)} -Force)) { Remove-Item -LiteralPath ${q(homeDir)} -Force -ErrorAction SilentlyContinue }`] : []),
+      '}',
+    );
+  }
+  const script = lines.join('\n');
+  // -EncodedCommand: no quoting of the script through the Windows command line.
+  const encoded = Buffer.from(script, 'utf16le').toString('base64');
+  return { file: 'powershell.exe', args: ['-NoProfile', '-NonInteractive', '-WindowStyle', 'Hidden', '-EncodedCommand', encoded], root, script };
+}
+
+/** The app's own files in `%USERPROFILE%\.taskdesk` on Windows (no service runs there), for "delete my settings". */
+function windowsHomeFiles(home = require('node:os').homedir()) {
+  const dir = path.join(home, '.taskdesk');
+  return { dir, files: ['update-channel', 'dictation.json', 'chrome-extension'].map((f) => path.join(dir, f)) };
+}
+
+/**
  * A Squirrel event start: make or remove the shortcuts (Start menu, desktop) and quit. True when the app must not go
  * on (the caller returns at once).
  */
@@ -314,6 +428,12 @@ function handleSquirrelEvent(app, argv = process.argv) {
       app.setLoginItemSettings({ openAtLogin: false, path: updateExe(), args: ['--processStart', `"${exe}"`] });
     } catch {}
     run([`--removeShortcut=${exe}`, '--shortcut-locations=StartMenu,Desktop']);
+    // Then the whole install folder goes, and the settings too when the person says so (uninstallCleanup).
+    try {
+      const h = windowsHomeFiles();
+      const c = uninstallCleanup({ settings: app.getPath('userData'), homeFiles: h.files, homeDir: h.dir });
+      if (c) spawn(c.file, c.args, { detached: true, stdio: 'ignore', windowsHide: true }).unref();
+    } catch {}
   } else app.quit(); // obsolete: an older version after an update
   return true;
 }
@@ -338,7 +458,8 @@ function setup({ app, autoUpdater, net, log = () => {}, onChange = () => {}, onP
   // `isInstalled`: the tests'.
   const installed = isInstalled ?? (mac ? process.platform === 'darwin' && app.isPackaged : process.platform === 'win32' && app.isPackaged && fs.existsSync(updateExe()));
   let state = installed ? 'idle' : 'off';
-  let version = null;
+  let version = null; // the technical version (Squirrel's package names, the comparisons)
+  let shown = null; // what a person reads: "0.3.3 (build 195)" (shownOf)
   let installWhenReady = false;
   let busy = false;
   const releases = releaseSource({ fetch: (u, o) => net.fetch(u, o), repo });
@@ -367,9 +488,9 @@ function setup({ app, autoUpdater, net, log = () => {}, onChange = () => {}, onP
     if (v) version = v;
     if (s === 'downloading' && !mac) startWatch(); // Squirrel.Mac writes no packages folder to watch
     else stopWatch();
-    onChange(state, version);
+    onChange(state, shown || version);
   };
-  if (!installed) return { state: () => state, version: () => version, now: async () => 'off' };
+  if (!installed) return { state: () => state, version: () => version, shown: () => shown || version, now: async () => 'off' };
 
   autoUpdater.on('error', (err) => {
     busy = false;
@@ -407,6 +528,7 @@ function setup({ app, autoUpdater, net, log = () => {}, onChange = () => {}, onP
       }
       log('new version', pick.version, 'from', pick.feed);
       version = pick.version;
+      shown = pick.shown || pick.version;
       size = pick.size || 0;
       autoUpdater.setFeedURL(mac ? { url: pick.feed, serverType: 'json' } : { url: pick.feed });
       autoUpdater.checkForUpdates(); // Squirrel downloads it; 'update-downloaded' follows
@@ -425,6 +547,7 @@ function setup({ app, autoUpdater, net, log = () => {}, onChange = () => {}, onP
   return {
     state: () => state,
     version: () => version,
+    shown: () => shown || version,
     // Update Now: a downloaded version starts at once; else check, and restart when the download is done.
     // Answers 'restarting', 'downloading', 'latest' or 'error'.
     now: async () => {
@@ -460,7 +583,7 @@ function linuxAsset(kind, arch = process.arch) {
 
 /**
  * The newest desktop release newer than `current` that carries `asset` and SHA256SUMS, as
- * {version, tag, url, sums, digest, page}, else null. `digest` is GitHub's "sha256:<hex>" of the asset, when known.
+ * {version, shown, tag, url, sums, digest, page}, else null. `digest` is GitHub's "sha256:<hex>" of the asset, when known.
  */
 function pickLinuxRelease(releases, current, asset, repo = REPO) {
   let best = null;
@@ -476,7 +599,7 @@ function pickLinuxRelease(releases, current, asset, repo = REPO) {
     if (best && !newer(version, best.version)) continue;
     const dl = `https://github.com/${repo}/releases/download/${r.tag_name}`;
     const digest = /^sha256:([0-9a-f]{64})$/.exec(String(file.digest || ''))?.[1] || null;
-    best = { version, tag: r.tag_name, url: file.browser_download_url || `${dl}/${asset}`, sums: sums.browser_download_url || `${dl}/SHA256SUMS`, digest, page: r.html_url || `https://github.com/${repo}/releases/tag/${r.tag_name}` };
+    best = { version, shown: shownOf(r, version), tag: r.tag_name, url: file.browser_download_url || `${dl}/${asset}`, sums: sums.browser_download_url || `${dl}/SHA256SUMS`, digest, page: r.html_url || `https://github.com/${repo}/releases/tag/${r.tag_name}` };
   }
   return best;
 }
@@ -550,11 +673,12 @@ async function swapAppImage({ fetch, url, want, digest, appImage, fsx = fs, onPr
  * 'restarting', 'downloading', 'notice' (a .deb/.rpm: the download page opened), 'latest', 'error' or 'off'.
  * `api`: the releases list (GitHub's by default; the install check of CI points it at a local one).
  */
-function setupLinux({ app, net, shell, kind, appImage = process.env.APPIMAGE, log = () => {}, onChange = () => {}, onProgress = () => {}, notify = () => {}, repo = REPO, api = `https://api.github.com/repos/${repo}/releases?per_page=30`, every = EVERY, firstAfter = 60_000, channel = null }) {
+function setupLinux({ app, net, shell, kind, appImage = process.env.APPIMAGE, restart: restartApp = null, log = () => {}, onChange = () => {}, onProgress = () => {}, notify = () => {}, repo = REPO, api = `https://api.github.com/repos/${repo}/releases?per_page=30`, every = EVERY, firstAfter = 60_000, channel = null }) {
   const asset = linuxAsset(kind);
   const on = !!asset && (kind !== 'appimage' || (!!appImage && fs.existsSync(appImage)));
   let state = on ? 'idle' : 'off';
   let version = null;
+  let shown = null; // what a person reads (shownOf)
   let page = null;
   let busy = null;
   const releases = releaseSource({ fetch: (u, o) => net.fetch(u, o), repo, list: api });
@@ -562,11 +686,13 @@ function setupLinux({ app, net, shell, kind, appImage = process.env.APPIMAGE, lo
   let told = null;
   const set = (s) => {
     state = s;
-    onChange(state, version);
+    onChange(state, shown || version);
   };
   const fetch = (u, o) => net.fetch(u, o);
   const restart = () => {
-    // The AppImage's own path (the mounted copy goes away with this process), with the same arguments.
+    // main.cjs passes the app's one restart (linux.cjs restartApp: a waiter starts the AppImage's file once this
+    // process is gone, #1110). Without it: the AppImage's own path (the mounted copy goes away with this process).
+    if (restartApp) return void restartApp();
     app.relaunch({ execPath: appImage, args: process.argv.slice(1) });
     app.exit(0);
   };
@@ -583,12 +709,13 @@ function setupLinux({ app, net, shell, kind, appImage = process.env.APPIMAGE, lo
           return false;
         }
         version = pick.version;
+        shown = pick.shown || pick.version;
         page = pick.page;
         if (kind !== 'appimage') {
           set('available');
           if (told !== version) {
             told = version;
-            notify(version, page);
+            notify(shown, page);
           }
           return true;
         }
@@ -619,6 +746,7 @@ function setupLinux({ app, net, shell, kind, appImage = process.env.APPIMAGE, lo
   return {
     state: () => state,
     version: () => version,
+    shown: () => shown || version,
     page: () => page,
     check,
     restart,
@@ -643,4 +771,4 @@ function setupLinux({ app, net, shell, kind, appImage = process.env.APPIMAGE, lo
   };
 }
 
-module.exports = { channelOf, channelFile, updateChannel, setUpdateChannel, startChannel, firstChannel, pointerTag, releaseSource, squirrelEvent, pickRelease, pickMacRelease, macAssets, MAC_ZIP, MAC_FEED, newer, downloadedBytes, updateExe, windowsIdentity, handleSquirrelEvent, setup, linuxAsset, pickLinuxRelease, parseSums, swapAppImage, setupLinux, REPO, SQUIRREL_ID };
+module.exports = { uninstallCleanup, windowsHomeFiles, wantsUpdateNow, shownOf, channelOf, channelFile, updateChannel, setUpdateChannel, startChannel, firstChannel, ownChannel, pointerTag, isHotfixRelease, releaseSource, squirrelEvent, pickRelease, pickMacRelease, macAssets, MAC_ZIP, MAC_FEED, newer, downloadedBytes, updateExe, windowsIdentity, handleSquirrelEvent, setup, linuxAsset, pickLinuxRelease, parseSums, swapAppImage, setupLinux, REPO, SQUIRREL_ID };
