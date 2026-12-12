@@ -260,7 +260,7 @@ struct PairView: View {
             return
         }
         notPairing = false
-        UINotificationFeedbackGenerator().notificationOccurred(.success)
+        Haptics.success()
         connect(p)
     }
 

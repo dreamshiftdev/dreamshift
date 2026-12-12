@@ -204,6 +204,7 @@ struct VaultView: View {
         busy = g.id
         defer { busy = nil }
         guard let n = await ApproveActions.connector(api: api, g, page) else { return }
+        Haptics.decided(ok: n.ok)
         note = n
         await load()
     }
