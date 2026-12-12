@@ -13,8 +13,8 @@ import { ago } from './md.tsx';
 import { I } from './icons.tsx';
 import { CloseButton, Surface, keyAway } from './surface.tsx';
 import { RowMenu, rowMenuOpen, type Item } from './RowMenu.tsx';
-import { ConnectorCatalog, type KeyAsk, type RowNote } from './ConnectorCatalog.tsx';
-import { CATALOG, byAgent, connectedAs, newName as addedName, type CatalogEntry } from './connectorCatalog.ts';
+import { ConnectorCatalog, ConnectorLogo, type KeyAsk, type RowNote } from './ConnectorCatalog.tsx';
+import { CATALOG, byAgent, connectedAs, entryOf, newName as addedName, type CatalogEntry } from './connectorCatalog.ts';
 import { isTyping, inOverlay } from './typing.ts';
 import { Notice, Dot, Badge, Button, IconButton, Kbd, Segmented, SkeletonRows } from "./ui.tsx";
 import { Input } from "./components/ui/input.tsx";
@@ -56,6 +56,7 @@ const isGithub = (c: Pick<LoginConnector, 'name' | 'kind'>) => c.name === GITHUB
 /** A row's name: the catalog's title (HubSpot, not hubspot); an account whose sign-in is on the phone by its
  *  provider (Google Workspace, Microsoft 365), like the open Google and Microsoft connectors. */
 const PROVIDER_ENTRY: Record<string, string> = { google: 'google', microsoft: 'ms365' };
+const entryFor = (c: Pick<LoginConnector, 'name' | 'provider'>) => CATALOG.find((e) => e.id === (c.provider ? PROVIDER_ENTRY[c.provider] : c.name)) ?? entryOf(c.name);
 const titleOf = (c: Pick<LoginConnector, 'name' | 'provider'>) => CATALOG.find((e) => e.id === (c.provider ? PROVIDER_ENTRY[c.provider] : c.name))?.title ?? c.name;
 /** A key a connector needs that is not stored yet: Replace stores it under that name. */
 const missingSecret = (id: string): LoginSecret => {
@@ -577,6 +578,7 @@ export function Logins({
       <div className="mrow" key={c.name} data-connector={c.name} onMouseEnter={() => (pointed.current = c.name)} onMouseLeave={() => pointed.current === c.name && (pointed.current = null)} onFocus={() => (pointed.current = c.name)}>
         <div className="mrow-main">
           <Dot tone={level === 'never' ? 'muted' : bad ? 'bad' : 'ok'} />
+          <ConnectorLogo name={c.name} entry={entryFor(c)} />
           <span className="mrow-name" title={c.name}>{titleOf(c)}</span>
           {c.state !== 'ok' && <Badge tone="bad">{phone ? tr('Phone sign-in ends') : tr(STATE_TEXT[c.state])}</Badge>}
           <span className="logins-access" data-tip={tr(GROUPS.find((x) => x.id === g.id)?.about ?? '')}>
