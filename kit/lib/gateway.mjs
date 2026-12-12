@@ -122,13 +122,15 @@ const meta = new Map()
 /**
  * Token and registration endpoints of the server's authorization server (RFC 9728 → RFC 8414, OpenID fallback).
  * Kept for the life of the process, but only when every lookup got an answer: one that got none (no network, a
- * timeout, a body cut off, 408, 429, 5xx, a bot check) is asked again next time, and with nothing found it is an
- * error, not the default paths.
+ * timeout, a body cut off, 408, 429, 5xx, a bot check) is asked again next time. While the resource's own lookup got
+ * none (which sign-in server it has is unknown), or nothing was found, it is an error, never a guess: a code or
+ * refresh token would go to that guess.
  */
 export async function authServer(serverUrl, f = fetch) {
   if (meta.has(serverUrl)) return meta.get(serverUrl)
   const u = new URL(serverUrl)
   let unsure
+  const noAnswer = () => new Error(`no answer from the sign-in server of ${u.origin} (${unsure})`)
   /** The metadata document at this address; null when there is none (or no answer, noted in `unsure`). */
   const lookup = async (url) => {
     let r, text
@@ -161,6 +163,7 @@ export async function authServer(serverUrl, f = fetch) {
     if (typeof j.resource === 'string' && j.resource) resource = j.resource
     break
   }
+  if (unsure) throw noAnswer()
   const iu = new URL(issuer)
   const tail = iu.pathname.replace(/\/$/, '')
   for (const p of [`/.well-known/oauth-authorization-server${tail}`, `${tail}/.well-known/oauth-authorization-server`, `/.well-known/openid-configuration${tail}`, `${tail}/.well-known/openid-configuration`]) {
@@ -170,8 +173,7 @@ export async function authServer(serverUrl, f = fetch) {
     if (!unsure) meta.set(serverUrl, m)
     return m
   }
-  // No answer: the default paths below could be the wrong server, and the refresh token would go there.
-  if (unsure) throw new Error(`no answer from the sign-in server of ${u.origin} (${unsure})`)
+  if (unsure) throw noAnswer()
   // Last resort (older servers): the default paths on the server's origin.
   const m = { token_endpoint: `${u.origin}/token`, authorization_endpoint: `${u.origin}/authorize`, registration_endpoint: `${u.origin}/register`, resource: resource ?? serverUrl }
   meta.set(serverUrl, m)

@@ -425,23 +425,32 @@ test('authServer: a lookup that got no answer is not kept; a server without meta
   await back('https://busy.example.com/mcp', async () => new Response('', { status: 503 }))
   await back('https://edge.example.com/mcp', async () => new Response('<html>', { status: 403, headers: { 'cf-mitigated': 'challenge' } }))
 
-  // Only the resource metadata got no answer; the connector's own host has metadata too: used, but not kept.
-  let first = true
-  const half = async u => {
-    if (first) return (first = false), new Response('', { status: 503 })
-    if (new URL(u).pathname === '/.well-known/oauth-authorization-server' && new URL(u).host === 'half.example.com') return Response.json({ token_endpoint: 'https://half.example.com/token' })
-    return found(u)
-  }
-  const guess = await gw.authServer('https://half.example.com/mcp', half)
-  assert.deepEqual([guess.token_endpoint, guess.resource], ['https://half.example.com/token', 'https://half.example.com/mcp'])
-  const named = await gw.authServer('https://half.example.com/mcp', half)
-  assert.deepEqual([named.token_endpoint, named.resource], ['https://auth.example.com/token', 'https://half.example.com'], 'asked again')
+  // The resource's own lookup got no answer while the host's root names another sign-in server: no pick between them.
+  await back('https://half.example.com/mcp', async u => {
+    const { host, pathname: p } = new URL(u)
+    if (host === 'half.example.com' && p === '/.well-known/oauth-protected-resource/mcp') return new Response('', { status: 503 })
+    if (host === 'half.example.com' && p === '/.well-known/oauth-protected-resource') return Response.json({ resource: 'https://half.example.com', authorization_servers: ['https://other.example.com'] })
+    if (host === 'other.example.com') return Response.json({ token_endpoint: 'https://other.example.com/token' })
+    return new Response('', { status: 404 })
+  })
+
+  // The sign-in server is known; one of its lookups got no answer, the next one did: used, not kept, then kept.
+  let calls = 0
+  let busy = true
+  const once = async u => (calls++, busy && new URL(u).host === 'auth.example.com' ? ((busy = false), new Response('', { status: 503 })) : found(u))
+  assert.equal((await gw.authServer('https://once.example.com/mcp', once)).token_endpoint, 'https://auth.example.com/token')
+  let asked = calls
+  assert.equal((await gw.authServer('https://once.example.com/mcp', once)).token_endpoint, 'https://auth.example.com/token')
+  assert.ok(calls > asked, 'asked again')
+  asked = calls
+  await gw.authServer('https://once.example.com/mcp', once)
+  assert.equal(calls, asked, 'kept once every lookup answered')
 
   // A server that answers every lookup with a definite no (404, or a page that is not JSON): default paths, asked once.
-  let calls = 0
+  calls = 0
   const none = async u => (calls++, new URL(u).pathname.endsWith('openid-configuration') ? new Response('<html>', { status: 200 }) : new Response('', { status: 404 }))
   assert.equal((await gw.authServer('https://old.example.com/mcp', none)).token_endpoint, 'https://old.example.com/token')
-  const asked = calls
+  asked = calls
   assert.equal((await gw.authServer('https://old.example.com/mcp', none)).token_endpoint, 'https://old.example.com/token')
   assert.equal(calls, asked, 'kept: no second lookup')
 })
@@ -617,6 +626,7 @@ test('gateway login --finish: the token endpoint the sign-in started with, also 
     assert.equal(JSON.parse(fs.readFileSync(path.join(cdir, 'gateway-logins.json'), 'utf8')).old.accessToken, 'AT-1')
   } finally {
     await new Promise(r => srv.close(r))
+    fs.rmSync(home, { recursive: true, force: true })
   }
 })
 
