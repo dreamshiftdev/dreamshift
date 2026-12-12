@@ -239,8 +239,10 @@ export function _dropChannel() {
 
 export function stopMacAgent() {
   stopped = true;
+  endProcs();
   if (timer) clearTimeout(timer);
-  ws?.close();
+  // 4001 (macchannel.ts STOPPED_CLOSE): on purpose, the server need not wait for the processes it ran here.
+  ws?.close(4001, 'stopped');
   ws = null;
   status.state = 'off';
 }
@@ -268,9 +270,10 @@ function connect(server: string) {
     beat.unref();
     retry = 2_000;
     status.error = null;
-    // caps "spawn": this Mac runs whole task sessions for the server (procs below). "logins-bind": the logins helper
+    // caps "spawn": this Mac runs whole task sessions for the server (procs below); "reattach": they outlive a short
+    // drop of the channel (holdProcs). "logins-bind": the logins helper
     // here is the signed bundle (asked first, at most 3 s).
-    void Promise.race([refreshBind().catch(() => false), new Promise((r) => setTimeout(r, 3_000))]).then(() => send({ t: 'hello', host: process.env.TASKDESK_MAC_NAME || os.hostname().replace(/\.local$/, ''), version: process.env.npm_package_version || pkgVersion() || '', commit: running()?.commit.slice(0, 7), channel: computerChannel() ?? 'edge', agent: AGENT, platform: process.platform, caps: ['spawn', 'resume', 'mcp-relay', 'passkey', 'guard', 'guard-ask', 'guard-pair2', 'logins-ask', 'items', ...(hasHelper() ? ['guard-set'] : []), ...(hasLoginsHelper() ? ['logins-key', 'logins-share'] : []), ...(canBindHere() ? ['logins-bind'] : [])], guard: guardInfo(), home: os.homedir(), port: Number(process.env.TASKDESK_PORT ?? 5270), node: process.execPath, ...machine() }));
+    void Promise.race([refreshBind().catch(() => false), new Promise((r) => setTimeout(r, 3_000))]).then(() => send({ t: 'hello', host: process.env.TASKDESK_MAC_NAME || os.hostname().replace(/\.local$/, ''), version: process.env.npm_package_version || pkgVersion() || '', commit: running()?.commit.slice(0, 7), channel: computerChannel() ?? 'edge', agent: AGENT, platform: process.platform, caps: ['spawn', 'reattach', 'resume', 'mcp-relay', 'passkey', 'guard', 'guard-ask', 'guard-pair2', 'logins-ask', 'items', ...(hasHelper() ? ['guard-set'] : []), ...(hasLoginsHelper() ? ['logins-key', 'logins-share'] : []), ...(canBindHere() ? ['logins-bind'] : [])], guard: guardInfo(), home: os.homedir(), port: Number(process.env.TASKDESK_PORT ?? 5270), node: process.execPath, ...machine() }));
     stats = setInterval(() => send({ t: 'stats', ...machine() }), 60_000);
     stats.unref();
   });
@@ -292,6 +295,8 @@ function connect(server: string) {
       // Results that finished while the channel was down (the server acknowledges each).
       pruneJobs();
       for (const [id, j] of jobs) if (j.state === 'done') send({ t: 'result', id, ...j.result });
+      // Sessions that lived on through a drop: the server says which of them it still has (`reattach`).
+      send({ t: 'procs', ids: [...held.keys()] });
       // Item vaults (macitemlogins.ts): the phone key from the server, then the sync.
       startItems(sendNow);
     } else if ((m.t === 'run' || m.t === 'action' || m.t === 'passkey' || m.t === 'chrome-install') && typeof m.id === 'string') onJob(m as Parameters<typeof onJob>[0]);
@@ -355,12 +360,13 @@ function connect(server: string) {
       const v = (m as Record<string, unknown>).vault;
       if (typeof v === 'string' && v.length <= 80) void syncNow(sendNow, v);
     }
+    else if (m.t === 'reattach') reattachProcs(Array.isArray((m as { ids?: unknown }).ids) ? ((m as { ids: unknown[] }).ids.filter((x) => typeof x === 'string') as string[]) : []);
     else if (m.t === 'answer' && typeof m.id === 'string') waiting.get(m.id)?.(m as Record<string, unknown>);
     else if (m.t === 'ack' && typeof m.id === 'string') {
       if (jobs.get(m.id)?.state === 'done') jobs.delete(m.id);
       // Restart once every command ended and the server has all results (the restart would lose the others).
       if (restart && jobs.size === 0) restartNow('result delivered');
-    } else if (status.state === 'connected' && typeof m.id === 'string') onProc(m.id, m, send);
+    } else if (status.state === 'connected' && typeof m.id === 'string') onProc(m.id, m, sendNow);
   });
   sock.on('unexpected-response', (_req, res) => {
     status.error = `The server refused the channel (HTTP ${res.statusCode}).`;
@@ -368,12 +374,18 @@ function connect(server: string) {
   sock.on('error', (e) => {
     status.error ??= e.message;
   });
-  sock.on('close', (code) => {
+  sock.on('close', (code, reason) => {
     if (stats) clearInterval(stats);
     if (beat) clearInterval(beat);
-    // Nothing runs on without the server: every process it started ends (the session can be resumed later).
-    endProcs();
+    // Why it closed, for the log: 1006 = dropped without a close frame (network, a dead peer, the heartbeat above),
+    // 4000 = replaced by a newer connection, 4403 = not allowed.
+    console.log(`[mac channel] closed: ${code} ${String(reason ?? '').slice(0, 200) || '(no reason)'}${stopped ? ' (stopped)' : ws !== sock ? ' (an older connection)' : ''}`);
     if (ws !== sock) return;
+    // The processes it started (whole task sessions) live on for PROC_GRACE_MS: a short drop (a network change, the
+    // app's proxy restarting) must not end a session. Their output waits here; the same agent instance reconnecting
+    // gets them back (`procs` → the server's `reattach`). Not back in time, or the agent stops: they end.
+    if (stopped) endProcs();
+    else holdProcs();
     // Questions to the server get no answer on this socket any more.
     for (const done of [...waiting.values()]) done(null);
     ws = null;
@@ -640,10 +652,79 @@ function killGroup(p: ChildProcess, signal: NodeJS.Signals) {
   }
 }
 
+function endProc(p: ChildProcess) {
+  killGroup(p, 'SIGTERM');
+  setTimeout(() => killGroup(p, 'SIGKILL'), 5_000).unref();
+}
+
+/** Ends every process the server started, and forgets what waited for a reattach. */
 function endProcs() {
-  for (const p of procs.values()) {
-    killGroup(p, 'SIGTERM');
-    setTimeout(() => killGroup(p, 'SIGKILL'), 5_000).unref();
+  if (graceTimer) clearTimeout(graceTimer);
+  graceTimer = null;
+  held.clear();
+  for (const p of procs.values()) endProc(p);
+}
+
+/**
+ * Processes whose channel dropped: what they print waits here (id → messages) until the server takes them back.
+ * PROC_GRACE_MS long (TASKDESK_MAC_PROC_GRACE_MS; the server holds its end a little longer, macchannel.ts), at most
+ * HELD_MAX bytes each: a process that prints more in the meantime ends (its stream would have a hole).
+ */
+const held = new Map<string, { msgs: unknown[]; bytes: number; over?: boolean }>();
+let graceTimer: NodeJS.Timeout | null = null;
+let PROC_GRACE_MS = Number(process.env.TASKDESK_MAC_PROC_GRACE_MS) || 90_000;
+/** Tests: a shorter grace. */
+export const _setProcGraceMs = (ms: number) => void (PROC_GRACE_MS = ms);
+const HELD_MAX = 16 * 2 ** 20;
+
+function holdProcs() {
+  if (!procs.size) return;
+  for (const id of procs.keys()) if (!held.has(id)) held.set(id, { msgs: [], bytes: 0 });
+  console.log(`[mac channel] ${procs.size} process(es) wait ${Math.round(PROC_GRACE_MS / 1000)} s for the channel`);
+  if (graceTimer) clearTimeout(graceTimer);
+  graceTimer = setTimeout(() => {
+    graceTimer = null;
+    const ids = [...held.keys()];
+    held.clear();
+    let n = 0;
+    for (const id of ids) {
+      const p = procs.get(id);
+      if (p) (endProc(p), n++);
+    }
+    if (n) console.log(`[mac channel] not back within ${Math.round(PROC_GRACE_MS / 1000)} s: ${n} process(es) end`);
+  }, PROC_GRACE_MS);
+  graceTimer.unref();
+}
+
+/** The server's answer to `procs`: these ids it still has (their output goes out now); the others end. */
+function reattachProcs(ids: string[]) {
+  const keep = new Set(ids);
+  for (const [id, h] of [...held]) {
+    held.delete(id);
+    if (keep.has(id)) for (const m of h.msgs) sendNow(m);
+    else {
+      const p = procs.get(id);
+      if (p) endProc(p);
+    }
+  }
+  if (!held.size && graceTimer) (clearTimeout(graceTimer), (graceTimer = null));
+  if (keep.size) console.log(`[mac channel] ${keep.size} process(es) attached again`);
+}
+
+/** Out to the server, or kept while the process waits for a reattach. */
+function emit(id: string, m: { d?: string }, send: (m: unknown) => void) {
+  const h = held.get(id);
+  if (!h) return void send(m);
+  h.msgs.push(m);
+  h.bytes += m.d?.length ?? 64;
+  if (h.bytes > HELD_MAX) {
+    const p = procs.get(id);
+    h.msgs = h.msgs.filter((x) => (x as { t?: string }).t === 'exit');
+    if (p && !h.over) {
+      h.over = true;
+      h.msgs.push({ t: 'err', id, d: Buffer.from('\n[Taskdesk] The channel to the server was away and the output did not fit meanwhile: the process ended.\n').toString('base64') });
+      endProc(p);
+    }
   }
 }
 
@@ -678,9 +759,9 @@ export function onProc(id: string, m: { t?: string; kind?: unknown; argv?: unkno
     busyChanged();
     p.stdout!.on('data', (d: Buffer) => {
       if ((p as Proc).tool) used(id);
-      send({ t: 'out', id, d: d.toString('base64') });
+      emit(id, { t: 'out', id, d: d.toString('base64') } as never, send);
     });
-    p.stderr!.on('data', (d: Buffer) => send({ t: 'err', id, d: d.toString('base64') }));
+    p.stderr!.on('data', (d: Buffer) => emit(id, { t: 'err', id, d: d.toString('base64') } as never, send));
     p.stdin!.on('error', () => {});
     let failed: string | null = null;
     p.on('error', (e) => (failed = e.message));
@@ -688,7 +769,7 @@ export function onProc(id: string, m: { t?: string; kind?: unknown; argv?: unkno
       procs.delete(id);
       leases.drop(id);
       busyChanged();
-      send({ t: 'exit', id, code, signal, ...(failed ? { error: failed } : {}) });
+      emit(id, { t: 'exit', id, code, signal, ...(failed ? { error: failed } : {}) } as never, send);
     });
     return;
   }
@@ -703,3 +784,4 @@ export function onProc(id: string, m: { t?: string; kind?: unknown; argv?: unkno
 }
 
 export const _procs = procs;
+export const _held = held;

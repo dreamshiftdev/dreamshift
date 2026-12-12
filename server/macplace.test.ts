@@ -149,6 +149,48 @@ test('the Mac going offline ends its sessions on both ends; offline it cannot st
   await until('back', () => mc.macCanSpawn('ann'));
 });
 
+test('a short drop of the channel: the session lives on, stdin waits, its output arrives after the reconnect', async () => {
+  await until('connected', () => mc.macCanSpawn('ann'));
+  const p = mc.spawnOnMac('ann', { argv: [], script: 'echo first; read l; echo "got:$l"; echo last', cwd: '~', taskId: 't-drop', label: 'drop' });
+  const out = read(p.stdout);
+  const done = exited(p);
+  await until('first output', () => out().includes('first'));
+  agent._dropChannel();
+  await until('dropped', () => !mc.macConnected('ann'));
+  assert.equal(agent._procs.size, 1, 'still running on the Mac');
+  assert.equal(mc._test.detached.size, 1, 'held on the server');
+  p.stdin.write('while away\n'); // waits on the server until the reattach
+  const [code] = await done;
+  assert.equal(code, 0, out());
+  assert.match(out(), /^got:while away$/m);
+  assert.match(out(), /^last$/m);
+  assert.equal(mc._test.detached.size, 0);
+  assert.equal(agent._held.size, 0);
+});
+
+test('a drop longer than the grace: the session ends on both ends', async () => {
+  await until('connected', () => mc.macCanSpawn('ann'));
+  agent._setProcGraceMs(100);
+  mc._test.setDetachMs(300);
+  try {
+    const p = mc.spawnOnMac('ann', { argv: [], script: 'sleep 30', cwd: '~', taskId: 't-drop2', label: 'drop' });
+    const errs: Error[] = [];
+    p.on('error', (e) => errs.push(e));
+    const done = exited(p);
+    await until('running', () => agent._procs.size === 1);
+    agent._dropChannel();
+    const [code] = await done;
+    assert.equal(code, 1);
+    assert.match(errs[0]?.message ?? '', /went offline/);
+    await until('ended on the Mac', () => agent._procs.size === 0);
+    await until('back', () => mc.macCanSpawn('ann'));
+    assert.equal(agent._held.size, 0);
+  } finally {
+    agent._setProcGraceMs(90_000);
+    mc._test.setDetachMs(120_000);
+  }
+});
+
 test('the folder: the same path below home on the Mac, made when it is missing', async () => {
   const serverCwd = path.join(dir, 'homes', 'td-ann', 'Source', 'proj');
   assert.equal(mp.macCwd('ann', serverCwd), path.join(dir, 'Source', 'proj'));
