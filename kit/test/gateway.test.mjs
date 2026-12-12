@@ -138,10 +138,13 @@ test('a local connector: one shared process; every client gets its own initializ
 
 /** A service with OAuth (RFC 9728 + 8414 metadata) whose refresh tokens rotate. */
 async function service() {
-  const s = { valid: 'at-1', refresh: 'rt-1', refreshes: 0, seen: [] }
+  const s = { valid: 'at-1', refresh: 'rt-1', refreshes: 0, seen: [], paths: [], down: false }
   const srv = http.createServer((req, res) => {
     const json = (st, b, h = {}) => res.writeHead(st, { 'content-type': 'application/json', ...h }).end(JSON.stringify(b))
     const origin = `http://127.0.0.1:${srv.address().port}`
+    s.paths.push(req.url)
+    // `down`: its metadata is out for a moment (a restart, a proxy in front of it).
+    if (s.down && req.url.startsWith('/.well-known/')) return json(503, { error: 'unavailable' })
     if (req.url === '/.well-known/oauth-protected-resource/mcp') return json(200, { resource: `${origin}/mcp`, authorization_servers: [`${origin}/auth`] })
     if (req.url === '/.well-known/oauth-authorization-server/auth') return json(200, { issuer: `${origin}/auth`, token_endpoint: `${origin}/auth/token` })
     let body = ''
@@ -194,6 +197,28 @@ test("an OAuth connector: the server's login, renewed only by the gateway (rotat
     const bad = await post(`${base}/mcp/oa`, { jsonrpc: '2.0', id: 3, method: 'ping' })
     assert.equal(bad.status, 502)
     assert.match((await bad.json()).error.message, /taskdesk gateway login oa --person alice/)
+  } finally {
+    await g.close()
+    await s.close()
+  }
+})
+
+test('an OAuth connector: a renewal while the service is out for a moment works again once it is back, without a guessed address', async () => {
+  const s = await service()
+  const { g, u: base, store } = await start({ oa: { type: 'http', url: s.url } })
+  store.saveLogin('oa', { serverUrl: s.url, clientId: 'cid', accessToken: 'at-old', refreshToken: 'rt-1', expiresAt: Date.now() + 3600e3 })
+  try {
+    s.down = true
+    const out = await post(`${base}/mcp/oa`, { jsonrpc: '2.0', id: 1, method: 'ping' })
+    assert.equal(out.status, 502, 'no renewal while the service is out')
+    assert.match((await out.json()).error.message, /could not be renewed/)
+    s.down = false
+    const back = await post(`${base}/mcp/oa`, { jsonrpc: '2.0', id: 2, method: 'ping' })
+    assert.equal(back.status, 200, 'renewed once the service is back, without restarting the gateway')
+    assert.equal(s.refreshes, 1)
+    assert.equal(store.logins().oa.accessToken, 'at-2')
+    assert.equal(store.logins().oa.error, undefined, 'the login no longer shows as broken')
+    assert.ok(!s.paths.includes('/token'), 'the refresh token never went to a guessed endpoint')
   } finally {
     await g.close()
     await s.close()
@@ -374,6 +399,37 @@ test('authServer: the resource the server names wins over its URL; else the URL'
   }
   assert.equal((await gw.authServer('https://named.example.com/mcp', meta('https://named.example.com'))).resource, 'https://named.example.com')
   assert.equal((await gw.authServer('https://plain.example.com/mcp', meta())).resource, 'https://plain.example.com/mcp')
+})
+
+test('authServer: a lookup that got no answer is not kept; a server without metadata gets the default paths, kept', async () => {
+  const found = async u => {
+    const p = new URL(u).pathname
+    if (p === '/.well-known/oauth-protected-resource/mcp') return Response.json({ resource: new URL(u).origin, authorization_servers: ['https://auth.example.com'] })
+    if (p === '/.well-known/oauth-authorization-server') return Response.json({ token_endpoint: 'https://auth.example.com/token' })
+    return new Response('', { status: 404 })
+  }
+  // No network for a moment (a gateway that starts before the network is up).
+  let fail = () => Promise.reject(new TypeError('fetch failed'))
+  const f = u => fail(u)
+  await assert.rejects(gw.authServer('https://flaky.example.com/mcp', f), /fetch failed/)
+  fail = found
+  const m = await gw.authServer('https://flaky.example.com/mcp', f)
+  assert.equal(m.token_endpoint, 'https://auth.example.com/token')
+  assert.equal(m.resource, 'https://flaky.example.com')
+
+  // Only the resource metadata failed: what was found is used, but not kept (its resource and issuer are guesses).
+  let calls = 0
+  const half = async u => (calls++ === 0 ? new Response('', { status: 503 }) : found(u))
+  assert.equal((await gw.authServer('https://half.example.com/mcp', half)).resource, 'https://half.example.com/mcp')
+  assert.equal((await gw.authServer('https://half.example.com/mcp', half)).resource, 'https://half.example.com', 'asked again')
+
+  // A server that answers every lookup with a definite no (404, or a page that is not JSON): default paths, asked once.
+  calls = 0
+  const none = async u => (calls++, new URL(u).pathname.endsWith('openid-configuration') ? new Response('<html>', { status: 200 }) : new Response('', { status: 404 }))
+  assert.equal((await gw.authServer('https://old.example.com/mcp', none)).token_endpoint, 'https://old.example.com/token')
+  const asked = calls
+  assert.equal((await gw.authServer('https://old.example.com/mcp', none)).token_endpoint, 'https://old.example.com/token')
+  assert.equal(calls, asked, 'kept: no second lookup')
 })
 
 /** A service with OAuth discovery, client registration and the authorization-code grant (PKCE checked). */
