@@ -144,7 +144,7 @@ type TurnOutcome = {
 
 const LIMIT_TEXT = /you['’]ve hit your .*limit|usage limit reached/i;
 /** Errors of other providers that mean "no more credits or quota": the task waits like at a usage limit. */
-const LIMIT_ERROR = /\b402\b|insufficient (credits|balance|quota)|quota exceeded|rate.?limit|too many requests|\b429\b|credit balance/i;
+const LIMIT_ERROR = /\b402\b|insufficient (credits|balance|quota)|quota exceeded|rate.?limit|too many requests|\b429\b|credit balance|credit.?limit/i;
 /** A short-lived "no credits" error: OpenRouter holds credits for requests still running ("Retry after in-flight requests
  * settle"). The task stays on its provider and tries again by itself instead of waiting for the person. */
 export const TRANSIENT_LIMIT = /in-flight requests|retry after in-flight/i;
