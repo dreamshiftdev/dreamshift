@@ -1,5 +1,5 @@
 // The sidebar's bottom row, like Claude Code's desktop app: the person's avatar, name and role in one line, a
-// chevron at the right. A click opens a menu above it: Settings (⌘,), Usage (⇧A), Shortcuts (?), Language (English /
+// chevron at the right. A click opens a menu above it: Settings (⌘,), Shortcuts (?), Language (English /
 // Deutsch), Help (a side menu: docs, welcome tour, report a bug) and, in the desktop app connected to a server, Sign out.
 import { useState, type ReactNode } from 'react';
 import { Kbd } from './ui.tsx';
@@ -11,7 +11,7 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuRadioG
 
 export const DOCS_URL = 'https://taskdesk.dev/docs/';
 
-export function AccountRow({ person, name, admin, connected, lang, onLanguage, onSettings, onUsage, onShortcuts, onTour, onReport, onSignOut }: {
+export function AccountRow({ person, name, admin, connected, lang, onLanguage, onSettings, onShortcuts, onTour, onReport, onSignOut }: {
   /** The person's id on a shared server; null for a single person (then the avatar shows the name's initial). */
   person: string | null;
   name: string;
@@ -20,7 +20,6 @@ export function AccountRow({ person, name, admin, connected, lang, onLanguage, o
   lang: Lang;
   onLanguage: (lang: Lang) => void;
   onSettings: () => void;
-  onUsage: () => void;
   onShortcuts: () => void;
   onTour: () => void;
   onReport: () => void;
@@ -45,7 +44,7 @@ export function AccountRow({ person, name, admin, connected, lang, onLanguage, o
           <button
             type="button"
             className={`side-acct-row ${open ? 'on' : ''}`}
-            data-tip={open ? undefined : `${connected ? '' : t('Service offline · ')}${t('Settings, usage, shortcuts, language and help')}`}
+            data-tip={open ? undefined : `${connected ? '' : t('Service offline · ')}${t('Settings, shortcuts, language and help')}`}
           >
             <span className="acct-row-avatar">
               {person ? (
@@ -64,7 +63,6 @@ export function AccountRow({ person, name, admin, connected, lang, onLanguage, o
         </DropdownMenuTrigger>
         <DropdownMenuContent side="top" align="start" className="acct-menu" aria-label={t('Account menu')}>
           {item(<I.gear />, t('Settings'), onSettings, '⌘,')}
-          {item(<I.gauge />, t('Usage'), onUsage, '⇧A')}
           <DropdownMenuItem onSelect={onShortcuts} data-hint="help">
             <span className="acct-menu-icon">
               <I.keyboard />
