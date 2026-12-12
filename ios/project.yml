@@ -212,6 +212,8 @@ targets:
       - path: ../web/plan.cases.json  # the step list's cases (web/plan.test.ts)
       - path: ../web/quote.cases.json  # reply quotes, the same cases as web/quote.test.ts
         buildPhase: resources
+      - path: ../web/modelpicker.cases.json  # the model picker's rows, the same cases as web/modelpicker.test.ts
+        buildPhase: resources
       - path: ../web/voicebubble.cases.json  # a voice bubble's line and Cancel / Transcribe again, the same cases as web/voice.test.ts
         buildPhase: resources
       - path: ../web/copyline.cases.json  # copy lines in markdown, the same cases as web/copyline.test.ts
