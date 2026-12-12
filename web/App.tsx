@@ -75,7 +75,7 @@ import { isPriority, priorityFirst, rankFirst, priorityLeft, PRIORITY_CHOICES } 
 import { isPinned, pinsAfter, pinSections, PINNED_HEAD, REST_HEAD, withPins } from "./pins.ts";
 // Whose pins the sidebar shows (web/pins.ts): mine; '' in single-user mode.
 const pinWho = () => myId() ?? "";
-import { forLists, mainOf, sideChatsOf, stepChat } from "./sidechats.ts";
+import { forLists, linkTarget, mainOf, sideChatsOf, stepChat } from "./sidechats.ts";
 import { SideTabs } from "./SideTabs.tsx";
 import { Peek } from "./Peek.tsx";
 import { RESYNC_MS, loadRetryMs, mergeLoaded, mergeSome } from "./tasksync.ts";
@@ -788,6 +788,8 @@ export function App() {
   const setFolderRules = useMemo(() => opener("folders"), []); // eslint-disable-line react-hooks/exhaustive-deps
   // ⇧L Logins (multiplayer): my connector logins and keys; brokenLogins (the server's broken list) reloads the shared count (accessNeeds), which the sidebar shows.
   const loginsOpen = settings === "logins";
+  // ⌘K "Connector level…": Connectors opens with the first row's level form.
+  const [loginsLevel, setLoginsLevel] = useState(false);
   const setLoginsOpen = useMemo(() => opener("logins"), []); // eslint-disable-line react-hooks/exhaustive-deps
   // ⇧D (server mode): my Mac: pair it, what ran there.
   const macOpen = settings === "mac";
@@ -4056,6 +4058,28 @@ export function App() {
         hint: accessNeeds.connectors ? tr("{n} need you", { n: accessNeeds.connectors }) : mp ? undefined : tr("Per folder"),
         run: () => setConnectors(true),
       },
+      {
+        id: "connector-github",
+        label: tr("GitHub: sign-in and repositories…"),
+        group: "Taskdesk",
+        hint: tr("The GitHub row of Connectors: its GitHub App and the repositories agents may use"),
+        run: () => setSettings("connector-github"),
+      },
+      ...(mp
+        ? [
+            {
+              id: "connector-level",
+              label: tr("Connector level…"),
+              group: "Taskdesk",
+              keys: "⇧ M, L",
+              hint: tr("Fills at once, Asks you or Never for agents"),
+              run: () => {
+                setLoginsLevel(true);
+                setSettings("logins");
+              },
+            },
+          ]
+        : []),
       ...(server
         ? [
             {
@@ -5254,9 +5278,13 @@ export function App() {
       })
       .catch((err) => flash((err as Error).message));
   };
+  // GitHub's sign-in (device code in an app terminal): the GitHub row of Connectors, its detail page and the tour.
+  const githubSignIn = () => void startTerm(tr("GitHub: sign in"), () => api.githubLogin(starOnSignIn), true);
   const folderConnectors = (
         <Connectors
           server={server && !mp}
+          onGithub={mp ? undefined : () => setSettings("connector-github")}
+          onGithubSignIn={githubSignIn}
           onConnect={mp ? undefined : (e) => connectByAgent(e)}
           onTerminal={(id, label) => {
             setConnectors(false);
@@ -5304,7 +5332,8 @@ export function App() {
           { id: "folders" as const, label: tr("Per folder"), group: "Access", parent: "logins" as const },
         ]
       : [{ id: "connectors" as const, label: devOn ? tr("Connectors per folder") : tr("Connectors"), group: "Access", keys: "⇧M" }]),
-    { id: "github" as const, label: "GitHub", group: "Access" },
+    // GitHub is a connector row now; its detail (the sign-in, the GitHub App, repositories) is a page inside Connectors.
+    { id: "connector-github" as const, label: "GitHub", group: "Access", parent: mp ? ("logins" as const) : ("connectors" as const) },
     ...(pwEntry ? [{ id: "passwords" as const, label: tr("Passwords"), group: "Access", keys: "G P", ...pwEntry }] : []),
     { id: "secrets" as const, label: tr("Secrets"), group: "Access", keys: "G K", state: accessNeeds.secrets ? tr("{n} need you", { n: accessNeeds.secrets }) : undefined, warn: accessNeeds.secrets > 0 },
     { id: "webhooks" as const, label: tr("Webhooks"), group: "Access" },
@@ -5713,12 +5742,16 @@ export function App() {
             notice={connectorNotice}
             onAgent={(e, failed) => connectByAgent(e, failed)}
             onProtectedGoogleSetup={setupProtectedGoogleByAgent}
+            openLevel={loginsLevel}
+            onGithub={() => setSettings("connector-github")}
+            onGithubSignIn={githubSignIn}
             onFolders={() => {
               setConnectorNotice(null);
               setSettings("folders");
             }}
             onClose={() => {
               closeSettings();
+              setLoginsLevel(false);
               setConnectorNotice(null);
               api.loginsSummary().then((r) => setBrokenLogins(r.broken)).catch(() => {});
             }}
@@ -5726,8 +5759,8 @@ export function App() {
         );
       case "folders":
         return folderConnectors;
-      case "github":
-        return <GithubSettings flash={flash} onSignIn={() => void startTerm(tr("GitHub: sign in"), () => api.githubLogin(starOnSignIn), true)} />;
+      case "connector-github":
+        return <GithubSettings flash={flash} onSignIn={githubSignIn} />;
       case "passwords":
         return <PasswordsPage flash={flash} />;
       case "secrets":
@@ -5956,18 +5989,19 @@ export function App() {
       parent={(() => {
         const by = task.createdBy;
         const id = by && by.kind !== "person" ? by.taskId : null;
-        const p = id ? tasks.find((x) => x.id === id) : undefined;
+        const p = id ? linkTarget(id, tasksAll, tasks)?.open : undefined;
         return p ? { id: p.id, title: p.title } : undefined;
       })()}
       onOpenTask={(id) => {
-        const p = tasks.find((x) => x.id === id);
-        if (!p) return false;
-        if (!filterTasks([p], who).length) {
+        // A side chat is no row of the lists: its main task's row stands for it, and it opens as that task's tab.
+        const hit = linkTarget(id, tasksAll, tasks);
+        if (!hit) return false;
+        if (!filterTasks([hit.row], who).length) {
           if (onlyMine) return false;
           setWho("all");
         }
-        setTab(viewOf(p, Date.now()));
-        setSelected(id);
+        setTab(viewOf(hit.row, Date.now()));
+        setSelected(hit.open.id);
         setPhoneChat(true);
         return true;
       }}
