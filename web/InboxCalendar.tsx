@@ -3,7 +3,7 @@
 // account; ← / → (and the arrow buttons) step a day, T goes back to today. Read only. Below a narrow width the pane
 // leaves the row and opens over the list instead (InboxPage.tsx decides; css/inbox-calendar.css). The rules are in
 // inboxcalendar.ts.
-import { useEffect, useState, type CSSProperties } from "react";
+import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { api } from "./api.ts";
 import { I } from "./icons.tsx";
 import { Button, CloseX, IconButton, Shimmer, SkeletonRows } from "./ui.tsx";
@@ -33,21 +33,31 @@ export function CalendarPane({ day, setDay, now, full, onClose, onChannels }: { 
   const [data, setData] = useState<Agenda | null>(() => kept.get(key)?.v ?? null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const load = (fresh = false) => {
+  const request = useRef(0);
+  const load = async (fresh = false) => {
+    const id = ++request.current;
     setBusy(true);
     setError(null);
-    api.inboxCalendar(day, tz, fresh).then(
-      (v) => {
-        kept.set(`${v.tz}|${v.day}`, { at: Date.now(), v });
-        if (v.day === day) setData(v);
-      },
-      (e) => setError((e as Error).message),
-    ).finally(() => setBusy(false));
+    try {
+      const v = await api.inboxCalendar(day, tz, fresh);
+      if (id !== request.current) return;
+      kept.set(`${v.tz}|${v.day}`, { at: Date.now(), v });
+      if (v.day === day && v.tz === tz) setData(v);
+    } catch (e) {
+      if (id === request.current) setError((e as Error).message);
+    } finally {
+      if (id === request.current) setBusy(false);
+    }
   };
   useEffect(() => {
     const k = kept.get(key);
     setData(k?.v ?? null);
-    if (!k || Date.now() - k.at > KEEP_MS) load();
+    if (!k || Date.now() - k.at > KEEP_MS) void load();
+    else {
+      setBusy(false);
+      setError(null);
+    }
+    return () => { request.current++; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key]);
 

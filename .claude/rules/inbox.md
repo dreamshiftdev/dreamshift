@@ -1,6 +1,7 @@
 ---
 paths:
   - "web/InboxPage.tsx"
+  - "web/InboxCalendar.tsx"
   - "web/mailcompose.ts"
   - "web/mailview.ts"
   - "web/public/channels/**"
@@ -23,6 +24,8 @@ The Inbox (docs/inbox.md): every message other people send the person, in one li
 New mail uses the same recipient separators for address parsing, contact suggestions and validation (`splitAddressList` in `web/mailview.ts`). A comma inside a quoted display name stays part of that recipient, including while the name is still being typed.
 
 Slack follow-ups: `slackHits` accepts replies from either side in a thread already in this source's `known` keys. The other person's reply can reopen an answered thread without another mention. Match the whole thread key, never the channel alone (`server/inbox.test.ts`).
+
+The calendar pane (`web/InboxCalendar.tsx`) applies only its latest request. Changing day or time zone, refreshing or closing the pane invalidates earlier reads, including their loading and error states. After `pnpm build`, `node scripts/check-inbox-calendar.mjs` checks out-of-order replies with the built UI in headless Chromium.
 
 See also (notes that name the same files; read them before you change shared rules): `cards-web`.
 
