@@ -381,7 +381,7 @@ export function servePreview(req: http.IncomingMessage, res: http.ServerResponse
     if (doc === 'pdf' || doc === 'docx') {
       fs.closeSync(r.fd);
       const lib = `${PREVIEW_PREFIX}${token}/${LIB_SEGMENT}`;
-      return send('text/html', doc === 'pdf' ? pdfPage(name, lib, shim) : docxPage(name, lib, shim));
+      return send('text/html', doc === 'pdf' ? pdfPage(name, lib, shim, r.size) : docxPage(name, lib, shim, r.size));
     }
     if (r.size > MAX_DOC) {
       fs.closeSync(r.fd);

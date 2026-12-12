@@ -4,7 +4,7 @@
 //
 // - PDF: a viewer page with pdf.js (pdfjs-dist), served from Taskdesk itself under the preview's own token
 //   (`/preview/<token>/_taskdesk/pdfjs/…`, `LIBS`), so it loads through every client's own connection. The page runs in the
-//   preview's sandbox (an opaque origin): the worker starts from a blob, and the file is fetched with `?raw=1`.
+//   preview's sandbox (an opaque origin): the worker starts from a `data:` module, and the file is fetched with `?raw=1`.
 // - Word (.docx): docx-preview lays it out in the page as Word pages (served the same way as pdf.js).
 // - Excel (.xlsx, .xlsm): read here (officezip.ts): every sheet as a table, tabs for the sheets, number and date
 //   formats, bold, fills, merged cells and column widths.
@@ -31,8 +31,8 @@ export const DOC_KINDS: Record<string, 'pdf' | 'docx' | 'xlsx' | 'pptx' | 'csv' 
   '.odt': 'legacy', '.ods': 'legacy', '.odp': 'legacy', '.pages': 'legacy', '.numbers': 'legacy', '.key': 'legacy',
 };
 
-/** Office files bigger than this get the Download page instead of a preview. */
-export const MAX_DOC = 60 * 1024 * 1024;
+/** Office and CSV files the service reads itself (Excel, PowerPoint, CSV) above this get the Download page: their parse runs on the service's main thread. */
+export const MAX_DOC = 25 * 1024 * 1024;
 
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
 
@@ -40,18 +40,45 @@ const BASE_CSS = `*{box-sizing:border-box}body{margin:0;font:14px/1.5 -apple-sys
 .bar{position:sticky;top:0;z-index:5;display:flex;align-items:center;gap:8px;overflow-x:auto;padding:6px 10px;background:#f6f6f8;border-bottom:1px solid #e3e3e8;font-size:12.5px;color:#555;min-height:36px}
 .bar .name{font-weight:600;color:#1d1d1f;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0;flex:1}
 .bar a,.bar button{font:inherit;color:#1d1d1f;background:#fff;border:1px solid #d6d6dc;border-radius:6px;padding:2px 9px;text-decoration:none;cursor:pointer;white-space:nowrap}
-.bar button:disabled{opacity:.45;cursor:default}
+.bar button:disabled{opacity:.45;cursor:default}.bar .meta{font-weight:400;color:#888}
+.bar select{font:inherit;color:#1d1d1f;background:#fff;border:1px solid #d6d6dc;border-radius:6px;padding:2px 4px;cursor:pointer}
 .note{margin:12px;padding:8px 12px;border-radius:8px;background:#fff6e0;color:#6b4e00;font-size:13px}
 .empty{padding:48px 24px;text-align:center;color:#666}
-@media (prefers-color-scheme:dark){body{background:#1c1c1e;color:#eee}.bar{background:#242426;border-color:#38383c;color:#aaa}.bar .name{color:#eee}.bar a,.bar button{background:#2c2c2e;color:#eee;border-color:#444}.note{background:#3a3220;color:#f3d48a}.empty{color:#999}}`;
+@media (prefers-color-scheme:dark){body{background:#1c1c1e;color:#eee}.bar{background:#242426;border-color:#38383c;color:#aaa}.bar .name{color:#eee}.bar a,.bar button,.bar select{background:#2c2c2e;color:#eee;border-color:#444}.note{background:#3a3220;color:#f3d48a}.empty{color:#999}}`;
 
 function shell(title: string, body: string, shim: string, css = '', head = ''): string {
   return `<!doctype html><html><head><meta charset="utf-8">${shim}<meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(title)}</title><style>${BASE_CSS}${css}</style>${head}</head><body>${body}</body></html>`;
 }
 
 function bar(name: string, extra = ''): string {
-  return `<div class="bar"><span class="name" title="${esc(name)}">${esc(name)}</span>${extra}<a href="?raw=1" download="${esc(name)}" title="Download the file">Download</a></div>`;
+  return `<div class="bar"><span class="name" title="${esc(name)}">${esc(name)}<span class="meta" id="meta"></span></span>${extra}<a href="?raw=1" download="${esc(name)}" title="Download the file">Download</a></div>`;
 }
+
+/** "PDF · 3.2 KB": the file's kind and size, as the bar shows it after the name. Pure. */
+export function metaLine(name: string, size?: number): string {
+  const kind = path.extname(name).slice(1).toUpperCase();
+  const parts = [kind];
+  if (size !== undefined && size >= 0) parts.push(size < 1024 ? `${size} B` : size < 1024 * 1024 ? `${(size / 1024).toFixed(1)} KB` : `${(size / 1024 / 1024).toFixed(1)} MB`);
+  return parts.filter(Boolean).join(' · ');
+}
+
+/** A page with the kind and size of its file in the bar. */
+function withMeta(html: string, name: string, size?: number): string {
+  return html.replace('<span class="meta" id="meta"></span>', `<span class="meta" id="meta"> · ${esc(metaLine(name, size))}</span>`);
+}
+
+/** The zoom menu of the PDF, Word and PowerPoint viewers: the current size, Fit width and the usual steps. */
+const ZOOM_UI = `<select id="zoom" title="Zoom (−, +, 0 fits; ⌘ or Ctrl + scroll)" aria-label="Zoom"><option value="cur" id="zcur">100%</option><option value="fit">Fit width</option>${[50, 75, 100, 125, 150, 200, 300].map((z) => `<option value="${z / 100}">${z}%</option>`).join('')}</select>`;
+
+/** `wireZoom(apply, fitScale)`: the menu, the keys − + 0, and ⌘/Ctrl + scroll (a trackpad pinch) call `apply(scale)`;
+ *  fit mode follows the pane's width. Returns the current scale. */
+const ZOOM_JS = `function wireZoom(apply,fitScale){let scale=1,fit=true;const sel=document.getElementById("zoom"),cur=document.getElementById("zcur");
+function zoom(s,f){fit=!!f;scale=Math.max(.2,Math.min(6,s));apply(scale);cur.textContent=Math.round(scale*100)+"%";sel.value="cur";}
+sel.onchange=()=>{const v=sel.value;if(v==="fit")zoom(fitScale(),true);else if(v!=="cur")zoom(+v);sel.blur();};
+addEventListener("resize",()=>{if(fit)zoom(fitScale(),true)});
+addEventListener("keydown",(e)=>{if(e.metaKey||e.ctrlKey||e.altKey||/^(SELECT|INPUT|TEXTAREA)$/.test(e.target.tagName))return;if(e.key==="+"||e.key==="=")zoom(scale*1.2);else if(e.key==="-")zoom(scale/1.2);else if(e.key==="0")zoom(fitScale(),true);});
+addEventListener("wheel",(e)=>{if(!e.ctrlKey&&!e.metaKey)return;e.preventDefault();zoom(scale*Math.exp(-e.deltaY/300));},{passive:false});
+zoom(fitScale(),true);return ()=>scale;}`;
 
 /** The viewers' own browser libraries, served under the preview's token (`/preview/<token>/_taskdesk/<lib>/<file>`):
  *  only these packages and, in each, only the files a viewer page loads. */
@@ -109,9 +136,10 @@ const PDF_CSS = `body{background:#e9e9ee}.pages{padding:12px 0 40px;display:flex
 @media (prefers-color-scheme:dark){body{background:#111113}}`;
 
 /** The pdf.js viewer page for a PDF. `lib` is the absolute address of the viewer libraries (with the preview's token). */
-export function pdfPage(name: string, lib: string, shim: string): string {
-  const tools = `<span class="num" id="num">…</span><button id="out" title="Zoom out (−)">−</button><button id="fit" title="Fit to width (0)">Fit</button><button id="in" title="Zoom in (+)">+</button>`;
+export function pdfPage(name: string, lib: string, shim: string, size?: number): string {
+  const tools = `<span class="num" id="num">…</span>${ZOOM_UI}`;
   const script = `<script type="module">
+${ZOOM_JS}
 const LIB=${JSON.stringify(lib)};const base=new URL(LIB+"pdfjs/",location.href).href;
 const $=(id)=>document.getElementById(id);
 function fail(e){const n=$("err");n.style.display="block";n.textContent="This PDF could not be shown: "+(e&&e.message||e);$("num").textContent="";}
@@ -125,7 +153,7 @@ const t=setTimeout(()=>{w.terminate();done(null)},8000);w.addEventListener("mess
 if(port)pdfjs.GlobalWorkerOptions.workerPort=port;else{globalThis.pdfjsWorker=await import(workerUrl);pdfjs.GlobalWorkerOptions.workerSrc=workerUrl;}
 const raw=new URL(location.href);raw.search="?raw=1";raw.hash="";
 const doc=await pdfjs.getDocument({url:raw.href,disableRange:true,useWorkerFetch:false,isEvalSupported:false,wasmUrl:base+"wasm/",standardFontDataUrl:base+"standard_fonts/",cMapUrl:base+"cmaps/",cMapPacked:true}).promise;
-const wrap=$("pages");const views=[];let scale=0,fitMode=true;
+const wrap=$("pages");const views=[];let scale=0;
 for(let i=1;i<=doc.numPages;i++){const p=await doc.getPage(i);const v=p.getViewport({scale:1});const d=document.createElement("div");d.className="page";d.dataset.n=i;wrap.appendChild(d);views.push({p,v,d,s:0});}
 const fitScale=()=>Math.max(.2,Math.min(4,(wrap.clientWidth-24)/Math.max(...views.map(x=>x.v.width))));
 async function draw(x){if(x.s===scale||x.busy)return;x.busy=true;const s=scale;const vp=x.p.getViewport({scale:s});const dpr=Math.min(window.devicePixelRatio||1,3);
@@ -137,38 +165,40 @@ x.d.replaceChildren(c,t);x.s=s;x.busy=false;if(scale!==s)draw(x);}
 const seen=new Set();
 const io=new IntersectionObserver((es)=>{for(const e of es){const x=views[e.target.dataset.n-1];if(e.isIntersecting){seen.add(x);draw(x);}else seen.delete(x);}},{rootMargin:"600px 0px"});
 function layout(){for(const x of views){x.d.style.width=Math.floor(x.v.width*scale)+"px";x.d.style.height=Math.floor(x.v.height*scale)+"px";x.d.style.setProperty("--scale-factor",scale);x.d.style.setProperty("--total-scale-factor",scale);}for(const x of seen)draw(x);}
-function zoom(s,fit){fitMode=!!fit;const top=scrollY/document.body.scrollHeight;scale=Math.max(.2,Math.min(6,s));layout();scrollTo(0,top*document.body.scrollHeight);}
-zoom(fitScale(),true);views.forEach(x=>io.observe(x.d));
-$("in").onclick=()=>zoom(scale*1.2);$("out").onclick=()=>zoom(scale/1.2);$("fit").onclick=()=>zoom(fitScale(),true);
-addEventListener("resize",()=>{if(fitMode)zoom(fitScale(),true)});
-addEventListener("keydown",(e)=>{if(e.metaKey||e.ctrlKey||e.altKey)return;if(e.key==="+"||e.key==="=")zoom(scale*1.2);else if(e.key==="-")zoom(scale/1.2);else if(e.key==="0")zoom(fitScale(),true);});
+wireZoom((s)=>{const top=scrollY/Math.max(1,document.body.scrollHeight);scale=s;layout();scrollTo(0,top*document.body.scrollHeight);},fitScale);views.forEach(x=>io.observe(x.d));
+const meta=$("meta");meta.textContent+=" · "+doc.numPages+(doc.numPages===1?" page":" pages");
 const num=$("num");const tick=()=>{let cur=1;for(const x of views){if(x.d.offsetTop-60<=scrollY)cur=+x.d.dataset.n;}num.textContent=cur+" / "+doc.numPages;};
 addEventListener("scroll",tick,{passive:true});tick();
 }catch(e){fail(e)}
 </script>`;
-  return shell(
+  return withMeta(shell(
     name,
     `${bar(name, tools)}<div class="note" id="err"></div><div class="pages" id="pages"></div>${script}`,
     shim,
     PDF_CSS,
     `<link rel="stylesheet" href="${esc(lib)}pdfjs/web/pdf_viewer.css">`,
-  );
+  ), name, size);
 }
 
 // ---------- tables (Excel, CSV) ----------
 
-const TABLE_CSS = `.tabs{display:flex;gap:2px;overflow-x:auto;padding:6px 8px 0;background:#f6f6f8;border-bottom:1px solid #e3e3e8;position:sticky;top:36px;z-index:4}
-.tabs label{padding:4px 12px;border-radius:6px 6px 0 0;cursor:pointer;white-space:nowrap;font-size:12.5px;color:#555;border:1px solid transparent;border-bottom:none}
-input.tab{position:absolute;opacity:0;pointer-events:none}.sheet{display:none}
-.grid{overflow:auto;max-width:100%}table.cells{border-collapse:collapse;font-size:12.5px;table-layout:auto}
+const TABLE_CSS = `html,body{height:100%}body{display:flex;flex-direction:column}.bar{flex:none}
+.fx{flex:none;display:flex;align-items:center;gap:8px;padding:3px 10px;border-bottom:1px solid #e3e3e8;font-size:12.5px;min-height:28px;background:#fff}
+.fx .ref{color:#777;min-width:44px;font-variant-numeric:tabular-nums}.fx .fn{color:#999;font-style:italic;font-family:Georgia,serif}.fx .val{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.panes{flex:1;min-height:0;display:flex;flex-direction:column}.panes>.note{flex:none}
+.tabs{flex:none;display:flex;gap:2px;overflow-x:auto;padding:0 8px 6px;background:#f6f6f8;border-top:1px solid #e3e3e8}
+.tabs label{padding:4px 12px;border-radius:0 0 6px 6px;cursor:pointer;white-space:nowrap;font-size:12.5px;color:#555;border:1px solid transparent;border-top:none}
+input.tab{position:absolute;opacity:0;pointer-events:none}.sheet{display:none;flex:1;min-height:0;flex-direction:column}.sheet.only{display:flex}
+.grid{flex:1;min-height:0;overflow:auto}table.cells{border-collapse:collapse;font-size:12.5px;table-layout:auto}
+.cells td{cursor:cell}.cells td.sel{outline:2px solid #1a73e8;outline-offset:-2px}
 .cells td,.cells th{border:1px solid #e1e1e6;padding:2px 6px;white-space:pre;vertical-align:bottom;min-width:48px}
 .cells thead th{position:sticky;top:0;background:#f2f2f5;color:#777;font-weight:500;z-index:2}
 .cells tbody th{position:sticky;left:0;background:#f2f2f5;color:#777;font-weight:500;text-align:right;z-index:1}
 .cells td.n{text-align:right;font-variant-numeric:tabular-nums}.cells td.c{text-align:center}.cells td.r{text-align:right}.cells td.l{text-align:left}
 .cells td.w{white-space:pre-wrap}
-@media (prefers-color-scheme:dark){.tabs{background:#242426;border-color:#38383c}.tabs label{color:#aaa}.cells td,.cells th{border-color:#3a3a3e}.cells thead th,.cells tbody th{background:#2a2a2d;color:#999}}`;
+@media (prefers-color-scheme:dark){.fx{background:#1c1c1e;border-color:#38383c}.tabs{background:#242426;border-color:#38383c}.tabs label{color:#aaa}.cells td,.cells th{border-color:#3a3a3e}.cells thead th,.cells tbody th{background:#2a2a2d;color:#999}}`;
 
-type Cell = { v: string; num?: boolean; style?: string; cls?: string; rs?: number; cs?: number; skip?: boolean };
+type Cell = { v: string; num?: boolean; style?: string; cls?: string; rs?: number; cs?: number; skip?: boolean; f?: string; loc?: boolean };
 
 const MAX_ROWS = 3000;
 const MAX_COLS = 200;
@@ -189,8 +219,9 @@ function ref(r: string): { row: number; col: number } | null {
 }
 
 function tableHtml(rows: Map<number, Map<number, Cell>>, widths: Map<number, number>, nRows: number, nCols: number): string {
-  const cols = Math.min(nCols, MAX_COLS);
-  const shownRows = Math.min(nRows, MAX_ROWS);
+  // A few empty rows and columns after the data, like a spreadsheet; the cut-off note counts only the data.
+  const cols = Math.min(Math.max(nCols + 2, 26), MAX_COLS);
+  const shownRows = Math.min(Math.max(nRows + 10, 60), MAX_ROWS);
   let h = '<div class="grid"><table class="cells"><colgroup><col>';
   for (let c = 0; c < cols; c++) h += widths.has(c) ? `<col style="width:${widths.get(c)}px;min-width:${widths.get(c)}px">` : '<col>';
   h += '</colgroup><thead><tr><th></th>';
@@ -199,26 +230,50 @@ function tableHtml(rows: Map<number, Map<number, Cell>>, widths: Map<number, num
   for (let r = 0; r < shownRows; r++) {
     const row = rows.get(r);
     h += `<tr><th>${r + 1}</th>`;
+    // After a merged cell the place in the row no longer gives the column: such cells name it (data-c).
+    let shifted = false;
     for (let c = 0; c < cols; c++) {
       const cell = row?.get(c);
-      if (cell?.skip) continue;
-      if (!cell) {
-        h += '<td></td>';
+      if (cell?.skip) {
+        shifted = true;
         continue;
       }
-      const cls = [cell.num ? 'n' : '', cell.cls ?? ''].filter(Boolean).join(' ');
-      h += `<td${cls ? ` class="${cls}"` : ''}${cell.rs && cell.rs > 1 ? ` rowspan="${cell.rs}"` : ''}${cell.cs && cell.cs > 1 ? ` colspan="${Math.min(cell.cs, cols - c)}"` : ''}${cell.style ? ` style="${cell.style}"` : ''}>${esc(cell.v)}</td>`;
+      const at = shifted ? ` data-c="${c}"` : '';
+      if (!cell) {
+        h += `<td${at}></td>`;
+        continue;
+      }
+      const cls = [cell.num ? 'n' : '', cell.loc ? 'loc' : '', cell.cls ?? ''].filter(Boolean).join(' ');
+      h += `<td${at}${cls ? ` class="${cls}"` : ''}${cell.rs && cell.rs > 1 ? ` rowspan="${cell.rs}"` : ''}${cell.cs && cell.cs > 1 ? ` colspan="${Math.min(cell.cs, cols - c)}"` : ''}${cell.style ? ` style="${esc(cell.style)}"` : ''}${cell.f ? ` data-f="${esc(cell.f)}"` : ''}>${esc(cell.v)}</td>`;
+      if (cell.cs && cell.cs > 1) shifted = true;
     }
     h += '</tr>';
   }
   h += '</tbody></table></div>';
-  if (nRows > MAX_ROWS || nCols > MAX_COLS) h += `<div class="note">Showing the first ${Math.min(nRows, MAX_ROWS)} rows and ${cols} columns of ${nRows} × ${nCols}. Download the file for all of it.</div>`;
+  if (nRows > MAX_ROWS || nCols > MAX_COLS) h = `<div class="note">Showing the first ${Math.min(nRows, MAX_ROWS)} rows and ${cols} columns of ${nRows} × ${nCols}. Download the file for all of it.</div>` + h;
   return h;
 }
 
+/** The sheet page's script: click a cell (or move with the arrow keys) to see its place and value or formula in the
+ *  bar above the grid; numbers use the viewer's decimal comma where the browser's language has one. */
+const SHEET_JS = `<script>(function(){
+if((1.5).toLocaleString().charAt(1)===",")for(const td of document.querySelectorAll("td.loc"))td.textContent=td.textContent.replace(/[.,]/g,(c)=>c==="."?",":".");
+const ref=document.getElementById("ref"),val=document.getElementById("val"),fn=document.getElementById("fn");let sel=null;
+function col(td){if(td.dataset.c)return +td.dataset.c;let c=0;for(let x=td.previousElementSibling;x&&x.tagName==="TD";x=x.previousElementSibling){if(x.dataset.c)return +x.dataset.c+(x.colSpan||1)+c;c+=x.colSpan||1;}return c;}
+function name(c){let s="";for(let n=c+1;n>0;n=Math.floor((n-1)/26))s=String.fromCharCode(65+((n-1)%26))+s;return s;}
+function pick(td){if(!td)return;if(sel)sel.classList.remove("sel");sel=td;td.classList.add("sel");ref.textContent=name(col(td))+td.parentElement.firstElementChild.textContent;const f=td.dataset.f;val.textContent=f?"="+f:td.textContent;val.title=val.textContent;td.scrollIntoView({block:"nearest",inline:"nearest"});}
+document.addEventListener("click",(e)=>{const td=e.target.closest&&e.target.closest("td");if(td&&td.closest(".cells"))pick(td);});
+addEventListener("keydown",(e)=>{if(!sel||e.metaKey||e.ctrlKey||e.altKey)return;const tr=sel.parentElement;let n=null;
+if(e.key==="ArrowRight")n=sel.nextElementSibling;else if(e.key==="ArrowLeft")n=sel.previousElementSibling&&sel.previousElementSibling.tagName==="TD"?sel.previousElementSibling:null;
+else if(e.key==="ArrowDown"||e.key==="ArrowUp"){const row=e.key==="ArrowDown"?tr.nextElementSibling:tr.previousElementSibling;if(row){const c=col(sel);n=[...row.querySelectorAll("td")].find((x)=>col(x)+(x.colSpan||1)>c)||null;}}
+if(n){e.preventDefault();pick(n);}});
+for(const i of document.querySelectorAll("input.tab"))i.addEventListener("change",()=>{if(sel)sel.classList.remove("sel");sel=null;ref.textContent="";val.textContent="";});
+})();</script>`;
+const FX = '<div class="fx"><span class="ref" id="ref"></span><span class="fn" id="fn">fx</span><span class="val" id="val"></span></div>';
+
 function tabbed(name: string, sheets: { name: string; html: string }[], shim: string): string {
   if (sheets.length === 0) return shell(name, `${bar(name)}<div class="empty">This file has no sheets.</div>`, shim, TABLE_CSS);
-  if (sheets.length === 1) return shell(name, bar(name) + sheets[0]!.html, shim, TABLE_CSS);
+  if (sheets.length === 1) return shell(name, `${bar(name)}${FX}<div class="panes"><section class="sheet only">${sheets[0]!.html}</section></div>${SHEET_JS}`, shim, TABLE_CSS);
   let css = TABLE_CSS;
   let inputs = '';
   let labels = '';
@@ -227,10 +282,10 @@ function tabbed(name: string, sheets: { name: string; html: string }[], shim: st
     inputs += `<input class="tab" type="radio" name="t" id="t${i}"${i === 0 ? ' checked' : ''}>`;
     labels += `<label for="t${i}">${esc(s.name)}</label>`;
     panes += `<section class="sheet" id="s${i}">${s.html}</section>`;
-    css += `#t${i}:checked~.tabs label[for=t${i}]{background:#fff;color:#1d1d1f;border-color:#e3e3e8;font-weight:600}#t${i}:checked~.panes #s${i}{display:block}`;
+    css += `#t${i}:checked~.tabs label[for=t${i}]{background:#fff;color:#1d1d1f;border-color:#e3e3e8;font-weight:600}#t${i}:checked~.panes #s${i}{display:flex}`;
     css += `@media (prefers-color-scheme:dark){#t${i}:checked~.tabs label[for=t${i}]{background:#1c1c1e;color:#eee;border-color:#38383c}}`;
   });
-  return shell(name, `${bar(name)}${inputs}<nav class="tabs">${labels}</nav><div class="panes">${panes}</div>`, shim, css);
+  return shell(name, `${bar(name)}${FX}${inputs}<div class="panes">${panes}</div><nav class="tabs">${labels}</nav>${SHEET_JS}`, shim, css);
 }
 
 /** CSV or TSV as a table (quotes and line breaks in quotes as in RFC 4180). */
@@ -280,7 +335,8 @@ export function delimitedPage(name: string, text: string, sep: string, shim: str
     });
     rows.set(i, m);
   });
-  const total = text.split(/\r?\n/).length;
+  let total = 1;
+  for (let i = text.indexOf('\n'); i >= 0; i = text.indexOf('\n', i + 1)) total++;
   return tabbed(name, [{ name, html: tableHtml(rows, new Map(), Math.max(data.length, data.length > MAX_ROWS ? total : 0), nCols) }], shim);
 }
 
@@ -339,12 +395,17 @@ export function formatNumber(v: number, code: string | undefined, date1904 = fal
 
 type XfStyle = { fmt?: string; css: string; date?: boolean; align?: string; wrap?: boolean };
 
+/** A colour from a file only as `#rrggbb`: anything else is dropped, so nothing of the file reaches the CSS but hex digits. */
+export function hex6(c: string | undefined): string | undefined {
+  return c && /^#[0-9a-f]{6}$/i.test(c) ? c : undefined;
+}
+
 function rgbOf(n: XmlNode | undefined, theme: string[] = []): string | undefined {
   if (!n) return undefined;
   const rgb = n.attrs.rgb;
   if (rgb && /^[0-9a-f]{8}$/i.test(rgb)) return rgb.slice(0, 2).toUpperCase() === '00' && rgb.slice(2) === '000000' ? undefined : `#${rgb.slice(2)}`;
   if (rgb && /^[0-9a-f]{6}$/i.test(rgb)) return `#${rgb}`;
-  if (n.attrs.theme !== undefined) return theme[Number(n.attrs.theme)];
+  if (n.attrs.theme !== undefined) return hex6(theme[Number(n.attrs.theme)]);
   return undefined;
 }
 
@@ -356,7 +417,7 @@ function themeColors(zip: Zip, part: string | undefined): string[] {
   return order.map((k) => {
     const n = child(scheme, k);
     const c = child(n, 'srgbClr')?.attrs.val ?? child(n, 'sysClr')?.attrs.lastClr;
-    return c ? `#${c}` : '';
+    return hex6(c ? `#${c}` : undefined) ?? '';
   });
 }
 
@@ -455,6 +516,7 @@ function sheetHtml(t: XmlNode, shared: string[], styles: XfStyle[], date1904: bo
       colIdx = at ? at.col : colIdx + 1;
       const type = c.attrs.t ?? 'n';
       const v = child(c, 'v')?.text ?? '';
+      const formula = child(c, 'f')?.text || undefined;
       const style = styles[Number(c.attrs.s ?? 0)];
       let text = '';
       let num = false;
@@ -470,7 +532,9 @@ function sheetHtml(t: XmlNode, shared: string[], styles: XfStyle[], date1904: bo
       }
       if (!text && !style?.css) continue;
       const cls = style?.align === 'center' || style?.align === 'centerContinuous' ? 'c' : style?.align === 'right' ? 'r' : style?.align === 'left' ? 'l' : '';
-      m.set(colIdx, { v: text, num: num && !cls, style: style?.css || undefined, cls: [cls, style?.wrap ? 'w' : ''].filter(Boolean).join(' ') || undefined });
+      const fmt = style?.fmt ?? '';
+      const isDate = !!style?.date || (/[dmyhs]/i.test(fmt.replace(/"[^"]*"|\[[^\]]*\]/g, '')) && !/^[#0.,%\sE+-]*$/.test(fmt));
+      m.set(colIdx, { v: text, num: num && !cls, loc: num && !isDate, f: formula, style: style?.css || undefined, cls: [cls, style?.wrap ? 'w' : ''].filter(Boolean).join(' ') || undefined });
       if (text) nCols = Math.max(nCols, colIdx + 1);
     }
     if (m.size) {
@@ -482,7 +546,9 @@ function sheetHtml(t: XmlNode, shared: string[], styles: XfStyle[], date1904: bo
     const [a, b] = (mc.attrs.ref ?? '').split(':');
     const s = a ? ref(a) : null;
     const e = b ? ref(b) : null;
-    if (!s || !e || s.row >= MAX_ROWS) continue;
+    if (!s || !e || s.row >= MAX_ROWS || s.col >= MAX_COLS || s.row < 0 || s.col < 0) continue;
+    e.row = Math.min(Math.max(e.row, s.row), MAX_ROWS - 1);
+    e.col = Math.min(Math.max(e.col, s.col), MAX_COLS - 1);
     let row = rows.get(s.row);
     if (!row) rows.set(s.row, (row = new Map()));
     const first = row.get(s.col) ?? { v: '' };
@@ -502,7 +568,8 @@ function sheetHtml(t: XmlNode, shared: string[], styles: XfStyle[], date1904: bo
     const w = Number(col.attrs.width);
     if (!Number.isFinite(w) || col.attrs.customWidth === '0') continue;
     const hidden = col.attrs.hidden === '1' || col.attrs.hidden === 'true';
-    for (let c = Number(col.attrs.min) - 1; c < Math.min(Number(col.attrs.max), MAX_COLS); c++) widths.set(c, hidden ? 0 : Math.round(w * 7 + 5));
+    const from = Math.max(0, Math.floor(Number(col.attrs.min)) - 1 || 0);
+    for (let c = from; c < Math.min(Math.floor(Number(col.attrs.max)) || 0, MAX_COLS); c++) widths.set(c, hidden ? 0 : Math.round(w * 7 + 5));
   }
   if (!nRows || !nCols) return '<div class="empty">This sheet is empty.</div>';
   return tableHtml(rows, widths, nRows, nCols);
@@ -521,42 +588,39 @@ export function safeLinks(html: string): string {
 
 /** The Word viewer page: docx-preview lays the document out in the page as Word pages (its styles, fonts, colours,
  *  headers and footers), scaled to the pane. `lib` as for `pdfPage`. */
-export function docxPage(name: string, lib: string, shim: string): string {
-  const tools = `<button id="out" title="Zoom out (−)">−</button><button id="fit" title="Fit to width (0)">Fit</button><button id="in" title="Zoom in (+)">+</button>`;
+export function docxPage(name: string, lib: string, shim: string, size?: number): string {
+  const tools = ZOOM_UI;
   const script = `<script src="${esc(lib)}jszip/dist/jszip.min.js"></script><script src="${esc(lib)}docx/dist/docx-preview.min.js"></script><script>
+${ZOOM_JS}
 (async function(){
 const $=(id)=>document.getElementById(id);
 try{
 const raw=new URL(location.href);raw.search="?raw=1";raw.hash="";
 const blob=await fetch(raw.href).then(r=>{if(!r.ok)throw new Error("HTTP "+r.status);return r.blob()});
 const doc=$("doc");
-await window.docx.renderAsync(blob,doc,undefined,{className:"docx",inWrapper:true,breakPages:true,useBase64URL:true,renderComments:false,experimental:false});
+await window.docx.renderAsync(blob,doc,undefined,{className:"docx",inWrapper:true,breakPages:true,useBase64URL:true,renderComments:false,renderAltChunks:false,experimental:false});
 for(const a of doc.querySelectorAll("a[href]")){if(!/^(https?:|mailto:|tel:|#)/i.test(a.getAttribute("href").trim()))a.removeAttribute("href");else if(!/^#/.test(a.getAttribute("href")))a.target="_blank";}
 for(const s of doc.querySelectorAll("script,iframe,object,embed"))s.remove();
 // Word writes bullets as Symbol/Wingdings private-use characters; without those fonts they show as nothing.
 const PUA={"\uf0b7":"\u2022","\uf0a7":"\u25aa","\uf076":"\u2756","\uf0d8":"\u27a2","\uf0fc":"\u2713","\uf06e":"\u25a0","\uf0a8":"\u25cb"};
 for(const st of document.querySelectorAll("style"))if(/[\uf000-\uf0ff]/.test(st.textContent))st.textContent=st.textContent.replace(/[\uf000-\uf0ff]/g,(c)=>PUA[c]||"\u2022");
-let scale=1,fit=true;const width=()=>Math.max(...[...doc.querySelectorAll("section.docx")].map(s=>s.offsetWidth),1);
-function zoom(z,f){fit=!!f;scale=Math.max(.2,Math.min(4,z));doc.style.zoom=scale;}
-const fitScale=()=>Math.min(1.5,(document.documentElement.clientWidth-16)/width());
-zoom(fitScale(),true);
-$("in").onclick=()=>zoom(scale*1.2);$("out").onclick=()=>zoom(scale/1.2);$("fit").onclick=()=>zoom(fitScale(),true);
-addEventListener("resize",()=>{if(fit)zoom(fitScale(),true)});
-addEventListener("keydown",(e)=>{if(e.metaKey||e.ctrlKey||e.altKey)return;if(e.key==="+"||e.key==="=")zoom(scale*1.2);else if(e.key==="-")zoom(scale/1.2);else if(e.key==="0")zoom(fitScale(),true);});
+const width=()=>Math.max(...[...doc.querySelectorAll("section.docx")].map(s=>s.offsetWidth),1);
+wireZoom((s)=>{doc.style.zoom=s;},()=>Math.min(1.5,(document.documentElement.clientWidth-16)/width()));
 }catch(e){const n=$("err");n.style.display="block";n.textContent="This document could not be shown: "+(e&&e.message||e);}
 })();
 </script>`;
-  return shell(name, `${bar(name, tools)}<div class="note" id="err"></div><div id="doc"></div>${script}`, shim, DOCX_CSS);
+  return withMeta(shell(name, `${bar(name, tools)}<div class="note" id="err"></div><div id="doc"></div>${script}`, shim, DOCX_CSS), name, size);
 }
 
 // ---------- PowerPoint ----------
 
 const SLIDE_CSS = `body{background:#e9e9ee}.slides{padding:14px;display:flex;flex-direction:column;align-items:center;gap:14px}
-.slide{position:relative;width:100%;max-width:1100px;background:#fff;color:#000;box-shadow:0 1px 4px rgba(0,0,0,.18);overflow:hidden;container-type:inline-size}
+.sw{position:relative;width:var(--sw,100%);flex:none}.slides{overflow-x:auto}
+.slide{position:relative;width:100%;background:#fff;color:#000;box-shadow:0 1px 4px rgba(0,0,0,.18);overflow:hidden;container-type:inline-size}
 .slide .sh{position:absolute;display:flex;flex-direction:column;overflow:hidden}.slide .sh.ctr{justify-content:center}.slide .sh.b{justify-content:flex-end}
-.slide p{margin:0;line-height:1.15;white-space:pre-wrap;overflow-wrap:break-word}.slide img{position:absolute;object-fit:fill}
+.slide p{margin:0;line-height:1.15;white-space:pre-wrap;overflow-wrap:break-word}.slide .pic{position:absolute;background-size:100% 100%;background-repeat:no-repeat}
 .slide table{border-collapse:collapse;width:100%;height:100%}.slide td{border:1px solid #bbb;padding:.3cqw .6cqw;vertical-align:top}
-.num{font-size:11px;color:#888;align-self:flex-start;max-width:1100px;width:100%;margin:-8px 0 0}
+.sw .num{position:absolute;right:8px;bottom:8px;font-size:11px;line-height:1;color:#fff;background:rgba(40,40,44,.78);border-radius:4px;padding:4px 7px;pointer-events:none}
 @media (prefers-color-scheme:dark){body{background:#111113}}`;
 
 const IMG_TYPES: Record<string, string> = { '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.gif': 'image/gif', '.svg': 'image/svg+xml', '.bmp': 'image/bmp', '.webp': 'image/webp' };
@@ -591,29 +655,40 @@ export function pptxPage(name: string, buf: Buffer, shim: string): string {
     return hit;
   };
   let out = '';
+  const pics = Object.assign(new Map(), { bytes: 0 }) as Pics;
   slideParts.forEach((part, i) => {
+    out += '<div class="sw">';
     try {
-      out += slideHtml(zip, part, load, cx, cy);
+      out += slideHtml(zip, part, load, cx, cy, pics);
     } catch (e) {
       out += `<div class="slide" style="aspect-ratio:${cx}/${cy}"><div class="empty">This slide could not be read (${esc((e as Error).message)}).</div></div>`;
     }
-    out += `<div class="num">${i + 1} / ${slideParts.length}</div>`;
+    out += `<div class="num">${i + 1} / ${slideParts.length}</div></div>`;
   });
-  if (!slideParts.length) out = '<div class="empty">This presentation has no slides.</div>';
-  return shell(name, `${bar(name)}<div class="slides">${out}</div>`, shim, SLIDE_CSS);
+  if (!slideParts.length) return shell(name, `${bar(name)}<div class="empty">This presentation has no slides.</div>`, shim, SLIDE_CSS);
+  // 100 % is the slide at 96 dpi (a 16:9 slide: 1280 px wide); text sizes follow the slide's width (cqw).
+  const natural = Math.round(cx / 9525);
+  const script = `<script>${ZOOM_JS}
+(function(){const w=document.getElementById("slides");
+wireZoom((s)=>{w.style.setProperty("--sw",Math.round(${natural}*s)+"px")},()=>Math.min(1.5,(document.documentElement.clientWidth-28)/${natural}));})();
+</script>`;
+  return shell(name, `${bar(name, ZOOM_UI)}<div class="slides" id="slides">${out}</div>${script}`, shim, SLIDE_CSS + [...pics.values()].map((x) => x.css).join(''));
 }
 
 /** A theme font as a CSS stack, with metric-compatible free fonts after the Office ones. Pure. */
 export function fontStack(face: string): string {
   const alt: Record<string, string> = { calibri: 'Carlito', 'calibri light': 'Carlito', cambria: 'Caladea', arial: 'Liberation Sans', 'times new roman': 'Liberation Serif', 'courier new': 'Liberation Mono' };
   const extra = alt[face.toLowerCase()];
-  return [face, extra, '-apple-system', '"Segoe UI"', 'Helvetica', 'Arial', 'sans-serif'].filter(Boolean).map((f) => (/^[\w-]+$/.test(f!) || f!.startsWith('"') ? f : `"${f!.replace(/["\\<>;]/g, '')}"`)).join(',');
+  // Font names only of letters, digits, spaces, dots and dashes, in single quotes: nothing else of the file gets into the CSS.
+  const clean = face.replace(/[^\p{L}\p{N} .-]/gu, '').trim().slice(0, 64);
+  return [clean, extra, '-apple-system', 'Segoe UI', 'Helvetica', 'Arial', 'sans-serif'].filter(Boolean).map((f) => (/^[\w-]+$/.test(f!) ? f : `'${f}'`)).join(',');
 }
 
 /** A colour with its DrawingML modifiers (lumMod, lumOff, tint, shade, alpha is ignored). Pure. */
 export function withMods(hex: string, n: XmlNode): string {
+  if (!hex6(hex)) return '';
   let [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255) as [number, number, number];
-  if (![r, g, b].every(Number.isFinite)) return hex;
+  if (![r, g, b].every(Number.isFinite)) return '';
   const v = (name: string) => {
     const m = child(n, name)?.attrs.val;
     return m === undefined ? undefined : Number(m) / 100000;
@@ -643,7 +718,11 @@ export function withMods(hex: string, n: XmlNode): string {
   return `#${[r, g, b].map((c) => Math.round(Math.min(1, Math.max(0, c)) * 255).toString(16).padStart(2, '0')).join('')}`.toUpperCase();
 }
 
-function slideHtml(zip: Zip, part: string, load: (p: string) => { tree: XmlNode; rels: Rels }, cx: number, cy: number): string {
+/** Pictures of a deck: each once, as a CSS class with its data, with a cap on their bytes for the whole page. */
+type Pics = Map<string, { cls: string; css: string }> & { bytes: number };
+const MAX_PIC_BYTES = 40 * 1024 * 1024;
+
+function slideHtml(zip: Zip, part: string, load: (p: string) => { tree: XmlNode; rels: Rels }, cx: number, cy: number, pics: Pics): string {
   const slide = load(part);
   const layoutPart = [...slide.rels.values()].find((r) => r.type.endsWith('/slideLayout'))?.target;
   const layout = layoutPart ? load(layoutPart) : undefined;
@@ -660,9 +739,9 @@ function slideHtml(zip: Zip, part: string, load: (p: string) => { tree: XmlNode;
     const f = n && (n.name === 'solidFill' ? n : child(n, 'solidFill'));
     if (!f) return undefined;
     const s = child(f, 'srgbClr');
-    if (s?.attrs.val) return withMods(`#${s.attrs.val}`, s);
+    if (s?.attrs.val) return withMods(`#${s.attrs.val}`, s) || undefined;
     const sc = child(f, 'schemeClr');
-    if (sc?.attrs.val && scheme[sc.attrs.val]) return withMods(scheme[sc.attrs.val]!, sc);
+    if (sc?.attrs.val && scheme[sc.attrs.val]) return withMods(scheme[sc.attrs.val]!, sc) || undefined;
     return undefined;
   };
   // The theme's fonts: headings (major) and body (minor).
@@ -739,13 +818,13 @@ function slideHtml(zip: Zip, part: string, load: (p: string) => { tree: XmlNode;
         const c = color(rPr);
         if (c) css.push(`color:${c}`);
         const text = esc(child(r, 't')?.text ?? '');
-        inner += css.length ? `<span style="${css.join(';')}">${text}</span>` : text;
+        inner += css.length ? `<span style="${esc(css.join(';'))}">${text}</span>` : text;
       }
       const hasBullet = bullets && inner.trim() && !child(pPr, 'buNone') && kind !== 'title';
       const bu = child(pPr, 'buChar')?.attrs.char;
       const end = child(p, 'endParaRPr')?.attrs.sz;
       const style = [`font-size:${fs(first ?? (end ? Number(end) : base))}`, algn === 'ctr' ? 'text-align:center' : algn === 'r' ? 'text-align:right' : algn === 'just' ? 'text-align:justify' : '', lvl || hasBullet ? `padding-left:${lvl * 3 + (hasBullet ? 2 : 0)}cqw;text-indent:${hasBullet ? -1.6 : 0}cqw` : ''].filter(Boolean).join(';');
-      h += `<p style="${style}">${hasBullet ? `${esc(bu ?? '•')} ` : ''}${inner || '&#8203;'}</p>`;
+      h += `<p style="${esc(style)}">${hasBullet ? `${esc(bu ?? '•')} ` : ''}${inner || '&#8203;'}</p>`;
     }
     return h;
   };
@@ -769,7 +848,7 @@ function slideHtml(zip: Zip, part: string, load: (p: string) => { tree: XmlNode;
         const fontRef = child(child(n, 'style'), 'fontRef');
         const fontColor = (fontRef ? color({ name: 'solidFill', attrs: {}, text: '', children: fontRef.children }) : undefined) ?? info.color ?? (ph ? defColor(kind) : undefined);
         if (!text.replace(/<[^>]+>|&#8203;/g, '').trim() && !fill) continue;
-        h += `<div class="sh${anchor === 'ctr' ? ' ctr' : anchor === 'b' ? ' b' : ''}" style="${pct(map(box))}${fill ? `;background:${fill}` : ''}${fontColor ? `;color:${fontColor}` : ''};${family(kind === 'title' ? major : minor)};padding:${(91440 / cx) * 100}cqw ${(91440 / cx) * 100 * 1.4}cqw">${text}</div>`;
+        h += `<div class="sh${anchor === 'ctr' ? ' ctr' : anchor === 'b' ? ' b' : ''}" style="${esc(`${pct(map(box))}${fill ? `;background:${fill}` : ''}${fontColor ? `;color:${fontColor}` : ''};${family(kind === 'title' ? major : minor)};padding:${(91440 / cx) * 100}cqw ${(91440 / cx) * 100 * 1.4}cqw`)}">${text}</div>`;
       } else if (n.name === 'pic') {
         const box = xfrmOf(n);
         const id = find(child(n, 'blipFill'), 'blip')?.attrs.embed;
@@ -778,7 +857,14 @@ function slideHtml(zip: Zip, part: string, load: (p: string) => { tree: XmlNode;
         const type = IMG_TYPES[path.extname(target.target).toLowerCase()];
         const data = type ? zip.get(target.target) : undefined;
         if (!data || data.length > 15 * 1024 * 1024) continue;
-        h += `<img alt="" src="data:${type};base64,${data.toString('base64')}" style="${pct(map(box))}">`;
+        // Each picture goes into the page once (a class), however many slides show it (a logo on the master).
+        let pic = pics.get(target.target);
+        if (!pic) {
+          if (pics.bytes + data.length > MAX_PIC_BYTES) continue;
+          pics.bytes += data.length;
+          pics.set(target.target, (pic = { cls: `im${pics.size}`, css: `.${`im${pics.size}`}{background-image:url(data:${type};base64,${data.toString('base64')})}` }));
+        }
+        h += `<div class="pic ${pic.cls}" style="${esc(pct(map(box)))}"></div>`;
       } else if (n.name === 'graphicFrame') {
         const box = xfrmOf(child(n, 'xfrm'));
         const tbl = find(n, 'tbl');
@@ -788,13 +874,14 @@ function slideHtml(zip: Zip, part: string, load: (p: string) => { tree: XmlNode;
           t += '<tr>';
           for (const tc of kids(tr, 'tc')) {
             if (tc.attrs.hMerge === '1' || tc.attrs.vMerge === '1') continue;
-            const span = `${tc.attrs.gridSpan ? ` colspan="${tc.attrs.gridSpan}"` : ''}${tc.attrs.rowSpan ? ` rowspan="${tc.attrs.rowSpan}"` : ''}`;
+            const n = (v: string | undefined) => Math.min(100, Math.max(1, Math.floor(Number(v)) || 1));
+            const span = `${tc.attrs.gridSpan ? ` colspan="${n(tc.attrs.gridSpan)}"` : ''}${tc.attrs.rowSpan ? ` rowspan="${n(tc.attrs.rowSpan)}"` : ''}`;
             const bg = color(child(tc, 'tcPr'));
-            t += `<td${span}${bg ? ` style="background:${bg}"` : ''}>${paras(child(tc, 'txBody'), 'other', 1400, false)}</td>`;
+            t += `<td${span}${bg ? ` style="background:${esc(bg)}"` : ''}>${paras(child(tc, 'txBody'), 'other', 1400, false)}</td>`;
           }
           t += '</tr>';
         }
-        h += `<div class="sh" style="${pct(map(box))}">${t}</table></div>`;
+        h += `<div class="sh" style="${esc(pct(map(box)))}">${t}</table></div>`;
       } else if (n.name === 'grpSp') {
         const x = child(child(n, 'grpSpPr'), 'xfrm');
         const off = child(x, 'off');
@@ -819,7 +906,7 @@ function slideHtml(zip: Zip, part: string, load: (p: string) => { tree: XmlNode;
   if (showMaster && master) body += walk(find(master.tree, 'spTree'), master.rels, id, false);
   if (showMaster && layout) body += walk(find(layout.tree, 'spTree'), layout.rels, id, false);
   body += walk(find(slide.tree, 'spTree'), slide.rels, id, true);
-  return `<div class="slide" style="aspect-ratio:${cx}/${cy}${bg ? `;background:${bg}` : ''};${family(minor)}">${body}</div>`;
+  return `<div class="slide" style="${esc(`aspect-ratio:${cx}/${cy}${bg ? `;background:${bg}` : ''};${family(minor)}`)}">${body}</div>`;
 }
 
 // ---------- the rest ----------
@@ -837,14 +924,16 @@ export function failedPage(name: string, why: string, shim: string): string {
 
 /** The page for an Office or CSV file's bytes (PDF has its own, `pdfPage`). Never throws: a broken file gets a page that says so. */
 export async function documentPage(kind: string, name: string, buf: Buffer, shim: string): Promise<string> {
+  let html: string;
   try {
-    if (kind === 'xlsx') return xlsxPage(name, buf, shim);
-    if (kind === 'pptx') return pptxPage(name, buf, shim);
-    if (kind === 'csv' || kind === 'tsv') return delimitedPage(name, buf.toString('utf8'), kind === 'tsv' ? '\t' : guessSep(buf.toString('utf8', 0, 4096)), shim);
-    return legacyPage(name, shim);
+    if (kind === 'xlsx') html = xlsxPage(name, buf, shim);
+    else if (kind === 'pptx') html = pptxPage(name, buf, shim);
+    else if (kind === 'csv' || kind === 'tsv') html = delimitedPage(name, buf.toString('utf8'), kind === 'tsv' ? '\t' : guessSep(buf.toString('utf8', 0, 4096)), shim);
+    else html = legacyPage(name, shim);
   } catch (e) {
-    return failedPage(name, (e as Error).message || String(e), shim);
+    html = failedPage(name, (e as Error).message || String(e), shim);
   }
+  return withMeta(html, name, buf.length);
 }
 
 /** A CSV's separator: comma, or semicolon (Excel in many countries), or tab, whichever the first lines use most. */
