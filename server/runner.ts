@@ -174,7 +174,8 @@ const orElse = <T,>(p: Promise<T>, ms: number, fallback: T): Promise<T> =>
 /**
  * May Taskdesk put this task on `p` by itself (a limit fallback, the return after one)? On this machine any provider;
  * on another place (an SSH machine, the person's computer) only one that runs there with this machine's own setup
- * (`runsElsewhere`: Claude Code); another agent may not be installed or signed in there. The place is read for the
+ * (`runsElsewhere`: Claude Code); another agent may not be installed or signed in there. This is the rule for
+ * automatic moves only: a person may still move a task to an agent that runs there (`elsewhereProblem`). The place is read for the
  * task's owner, as the timer runs with no person in scope; a place that is gone does not fit (#1682).
  */
 export function fitsPlace(p: Provider, task: Pick<Task, 'place' | 'owner'>): boolean {
