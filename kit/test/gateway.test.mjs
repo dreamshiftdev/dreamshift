@@ -74,6 +74,13 @@ test('only loopback and Tailscale (100.64/10) addresses are listened on', () => 
   assert.deepEqual(gw.tailnetAddresses(ifaces), ['100.64.0.34'])
 })
 
+test('validPerson: a lowercase name of up to 40 characters', () => {
+  for (const p of ['alice', 'a', 'a1', 'a-b', 'a'.repeat(40)])
+    assert.equal(gw.validPerson(p), true, String(p))
+  for (const p of ['Alice', '-alice', 'a_b', 'a.b', 'a b', '..', '', 'a'.repeat(41), 42, null])
+    assert.equal(gw.validPerson(p), false, String(p))
+})
+
 test('the bearer key is required; health says nothing else', async () => {
   const { g, base, u } = await start({ a: { type: 'stdio' } })
   try {
