@@ -6,6 +6,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { clearShellKeys } from './testenv.ts';
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'td-joinhandover-'));
 const data = path.join(dir, 'data');
@@ -22,6 +23,7 @@ process.env.TASKDESK_SECURITY_STATUS = path.join(dir, 'no-security.json');
 process.env.TASKDESK_SIGNIN_WAIT_MS = '300';
 process.env.TASKDESK_SECRETS_DIR = path.join(dir, 'secrets');
 process.env.TASKDESK_SETUP_TMP = fs.mkdtempSync(path.join(dir, 'shm-'));
+clearShellKeys();
 const person = (id: string, name: string, admin: boolean) => ({ id, name, logins: [`${id}@taskdesk.invalid`], linuxUser: `td-${id}`, admin, git: { name, email: `${id}@example.com` }, gateway: { port: 7400 }, accountOrder: [], allowAgentWake: 'no' });
 const PEOPLE = path.join(data, 'people.json');
 fs.writeFileSync(PEOPLE, JSON.stringify({ people: [person('admin', 'Admin', true), person('kim', 'Kim', false)] }));

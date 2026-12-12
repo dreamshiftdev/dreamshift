@@ -8,6 +8,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import { clearShellKeys } from './testenv.ts';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 
@@ -15,7 +16,8 @@ function run(env: Record<string, string>, providers: unknown[], code: string): R
   const data = fs.mkdtempSync(path.join(os.tmpdir(), 'td-models-'));
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'td-models-home-'));
   fs.writeFileSync(path.join(data, 'providers.json'), JSON.stringify(providers));
-  const clean = Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^(TASKDESK_|CLAUDE_CODE_OAUTH_TOKEN|ANTHROPIC_)/.test(k)));
+  const clean: NodeJS.ProcessEnv = Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^(TASKDESK_|ANTHROPIC_)/.test(k)));
+  clearShellKeys(clean);
   const r = spawnSync(process.execPath, ['--no-warnings', '--input-type=module', '-e', code], {
     cwd: here,
     // BIN is the Claude Code binary of the case: the engine choice (ownLoop) sees the same one, not this machine's.

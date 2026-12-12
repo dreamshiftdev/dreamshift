@@ -8,6 +8,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import { until } from './testuntil.ts';
+import { clearShellKeys } from './testenv.ts';
 import path from 'node:path';
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'td-runner-'));
@@ -19,6 +20,7 @@ process.env.TASKDESK_DATA = data;
 process.env.HOME = dir; // the service user's ~/.claude (old sessions)
 process.env.TASKDESK_PEOPLE_HOME = log;
 process.env.TASKDESK_MODE = 'server';
+clearShellKeys();
 process.env.TASKDESK_CRASH_RETRIES = '0'; // the fake Claude Code exits with a bare code 1: show the error at once
 process.env.TASKDESK_ACCOUNT_USAGE = 'off'; // no checks against Claude with the fake tokens
 process.env.TASKDESK_ACCOUNT_TEST_TOKEN = 'tok-test-123';

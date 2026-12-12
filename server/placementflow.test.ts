@@ -5,6 +5,7 @@
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { until } from './testuntil.ts';
+import { clearShellKeys } from './testenv.ts';
 import fs from 'node:fs';
 import http from 'node:http';
 import os from 'node:os';
@@ -21,6 +22,7 @@ process.env.TASKDESK_CLAUDE = path.join(dir, 'no-claude');
 process.env.TASKDESK_PEOPLE_HOME = path.join(dir, 'homes');
 process.env.TASKDESK_MAC_FAILOVER = '0';
 process.env.SHELL = '/bin/sh';
+clearShellKeys();
 fs.writeFileSync(
   path.join(data, 'people.json'),
   JSON.stringify({ people: [{ id: 'ann', name: 'Ann', logins: ['ann@example.com'], linuxUser: 'td-ann', admin: true, git: { name: 'ann', email: 'ann@example.com' }, gateway: { port: 7400 }, accountOrder: [], allowAgentWake: 'no' }] }),
