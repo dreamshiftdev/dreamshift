@@ -230,3 +230,53 @@ test('an admin has the owner’s rights on every Bot’s settings and routines; 
   assert.equal((await set(ctx('cid'), { off: true })).status, 200);
   assert.equal(store.getTask(t.id)!.bot, null);
 });
+
+// The offer as a card in the Bot's chat (proposal kind "takeover"): only the person it is offered to sees and answers it.
+const cards = (id: string) => store.getEvents(id).filter((e) => e.kind === 'ask' && e.proposal?.kind === 'takeover') as Extract<ReturnType<typeof store.getEvents>[number], { kind: 'ask' }>[];
+const openCards = (id: string) => cards(id).filter((e) => !e.answered && !e.closed);
+const pick = (c: Parameters<typeof callApi>[0], id: string, askId: string, text: string) => callApi(c, 'POST', `/api/tasks/${id}/reply`, { text, mode: 'continue', askId });
+
+test('takeover card: opens with the offer, Take it over on it moves the Bot, the card closes', async () => {
+  const t = bot();
+  assert.equal((await offer(ctx('ann'), t.id, 'bob')).status, 200);
+  const open = openCards(t.id);
+  assert.equal(open.length, 1);
+  assert.deepEqual(open[0].proposal, { kind: 'takeover', to: 'bob', from: 'ann' });
+  assert.deepEqual(open[0].options.map((o) => o.reply), ['takeover-yes', 'takeover-no']);
+  assert.equal(store.getTask(t.id)!.asking ?? false, false, 'not in anyone’s Needs you: only bob sees it');
+  assert.equal((await offer(ctx('ann'), t.id, 'bob')).status, 200);
+  assert.equal(openCards(t.id).length, 1, 'the same offer again: still one card');
+  assert.equal((await pick(agentOf('bob', 'bobs-task'), t.id, open[0].id, 'takeover-yes')).status, 403, 'an agent of bob');
+  assert.equal((await pick(ctx('ann'), t.id, open[0].id, 'takeover-yes')).status, 403, 'the owner');
+  assert.equal(store.getTask(t.id)!.owner, 'ann');
+  const r = await pick(ctx('bob'), t.id, open[0].id, 'takeover-yes');
+  assert.equal(r.status, 200, JSON.stringify(r.body));
+  assert.equal(store.getTask(t.id)!.owner, 'bob');
+  assert.equal(openCards(t.id).length, 0);
+  assert.equal(cards(t.id)[0].answered, true);
+  assert.equal(cards(t.id)[0].closed, undefined, 'answered by its button, not "no longer needed"');
+});
+
+test('takeover card: No says no; taking the offer back, leaving the team or ending the Bot closes it', async () => {
+  const t = bot();
+  assert.equal((await offer(ctx('ann'), t.id, 'bob')).status, 200);
+  assert.equal((await pick(ctx('bob'), t.id, openCards(t.id)[0].id, 'takeover-no')).status, 200);
+  assert.equal(store.getTask(t.id)!.ownerOffer, null);
+  assert.equal(store.getTask(t.id)!.owner, 'ann');
+  assert.equal(openCards(t.id).length, 0);
+
+  assert.equal((await offer(ctx('ann'), t.id, 'bob')).status, 200);
+  assert.equal(openCards(t.id).length, 1);
+  assert.equal((await offer(ctx('ann'), t.id, 'ann')).status, 200, 'taken back');
+  assert.equal(openCards(t.id).length, 0);
+
+  assert.equal((await offer(ctx('ann'), t.id, 'bob')).status, 200);
+  assert.equal((await callApi(ctx('ann'), 'POST', `/api/tasks/${t.id}/bot`, { team: [], manager: null })).status, 200, 'bob leaves the team');
+  assert.equal(store.getTask(t.id)!.ownerOffer ?? null, null);
+  assert.equal(openCards(t.id).length, 0);
+
+  assert.equal((await callApi(ctx('ann'), 'POST', `/api/tasks/${t.id}/bot`, { team: ['bob'] })).status, 200);
+  assert.equal((await offer(ctx('ann'), t.id, 'bob')).status, 200);
+  assert.equal((await callApi(ctx('ann'), 'POST', `/api/tasks/${t.id}/bot`, { off: true })).status, 200, 'End Bot');
+  assert.equal(openCards(t.id).length, 0);
+});

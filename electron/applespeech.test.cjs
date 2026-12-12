@@ -81,22 +81,26 @@ test('transcribe: clear errors', async () => {
   await assert.rejects(create({ platform: 'darwin', release: '24.0.0', env: {} }).transcribe(Buffer.alloc(8), ['de']), /needs macOS 26/);
 });
 
-test('startLive: streams live text lines when helper supports stream and stops cleanly', async () => {
+test('startLive: streams live text lines with all detect locales and stops cleanly', async () => {
+  const argsLog = path.join(dir, 'stream-args.log');
   const o = fake(`case "$1" in
   available) echo '{"value":"de-DE,en-US"}' ;;
   prepare) echo "{\\"value\\":\\"$2\\"}" ;;
   stream)
+    shift
+    echo "$@" > ${argsLog}
     echo '{"live":"Hallo"}'
     cat >/dev/null
     ;;
 esac`);
   const a = create(o);
   const seen = [];
-  const live = await a.startLive(['de', 'en'], ['de', 'en'], (t) => seen.push(t));
+  const live = await a.startLive(['en', 'de'], ['en', 'de'], (t) => seen.push(t));
   assert.ok(live);
   live.push(Buffer.alloc(3200));
   for (let i = 0; i < 40 && !seen.length; i++) await new Promise((r) => setTimeout(r, 25));
   assert.deepEqual(seen, ['Hallo']);
+  assert.equal(fs.readFileSync(argsLog, 'utf8').trim(), 'en-US de-DE');
   await live.stop();
 });
 

@@ -358,6 +358,8 @@ export const DE_PAGES: Record<string, string> = {
   'list price · everyone': 'Listenpreis · alle',
   'list price · your tasks': 'Listenpreis · deine Aufgaben',
   'model calls': 'Modellaufrufe',
+  'Antigravity tokens': 'Antigravity-Tokens',
+  'Antigravity reports token totals per turn. Its model-call count and cost are unavailable.': 'Antigravity meldet die Tokenanzahl pro Durchgang. Die Anzahl der Modellaufrufe und deren Kosten sind nicht verfügbar.',
   'next subscription': 'nächstes Abo',
   'not checked yet': 'noch nicht geprüft',
   'not ready': 'nicht bereit',
@@ -516,12 +518,11 @@ export const DE_PAGES: Record<string, string> = {
   "Waiting is a shimmer, never a spinner: <Skeleton> and <SkeletonRows> while content loads, <Shimmer> for a line that waits, <Button busy> while a click is answered. Things come in with one short fade and rise.": "Warten ist ein Schimmer, nie ein Spinner: <Skeleton> und <SkeletonRows>, solange Inhalt lädt, <Shimmer> für eine Zeile, die wartet, <Button busy>, solange ein Klick beantwortet wird. Neues erscheint mit einem kurzen Einblenden und Anheben.",
   // Dev servers (web/devservers.ts)
   "Restart the preview's dev server": "Dev-Server der Vorschau neu starten",
-  "The server of .claude/launch.json the page in the preview belongs to": "Der Server aus .claude/launch.json, zu dem die Seite in der Vorschau gehört",
+  "The project dev server this preview page belongs to": "Der Projekt-Dev-Server, zu dem diese Vorschauseite gehört",
   "The server did not start.": "Der Server ist nicht gestartet.",
   "Restart server “{name}” · ⌥⇧R": "Server „{name}“ neu starten · ⌥⇧R",
   "Restart server": "Server neu starten",
   "Start server": "Server starten",
   "Ask the agent to fix it": "Den Agenten bitten, es zu beheben",
-  "It is the dev server “{name}” of this task's .claude/launch.json. Taskdesk can start it for you.": "Es ist der Dev-Server „{name}“ aus der .claude/launch.json dieser Aufgabe. Taskdesk kann ihn für dich starten.",
-  "Preview: restart its dev server (.claude/launch.json)": "Vorschau: ihren Dev-Server neu starten (.claude/launch.json)",
+  "Preview: restart its dev server": "Vorschau: ihren Dev-Server neu starten",
 };

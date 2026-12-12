@@ -8,7 +8,7 @@ import { CloseButton, Surface } from './surface.tsx';
 import { tabForUrl } from './tabpick.ts';
 import { isTyping } from './typing.ts';
 import { recordCant } from './undo.ts';
-import { Button, CloseX, Dot, IconButton, Notice } from "./ui.tsx";
+import { Button, CloseX, Dot, IconButton, Notice, Skeleton } from "./ui.tsx";
 import { Input } from "./components/ui/input.tsx";
 import { Label } from "./components/ui/label.tsx";
 import { Textarea } from "./components/ui/textarea.tsx";
@@ -1370,15 +1370,15 @@ export function MacBrowserDialog({ onClose, onDone }: { onClose: () => void; onD
         </p>
         <div className="fields">
           <div className="field">
-            <Label htmlFor="mb-server">{tr('Server (Taskdesk over Tailscale)')}</Label>
-            <Input id="mb-server" value={server} placeholder="https://myserver.tail0000.ts.net" onChange={(e) => setServer(e.target.value)} onBlur={() => server !== st?.server && quiet(() => api.macBrowserSettings({ server }))} />
+            <Label htmlFor="mb-server">{tr('Server')}</Label>
+            <Input id="mb-server" value={server} placeholder={st?.appServer ? tr('The server the desktop app shows') : 'https://myserver.example.com'} onChange={(e) => setServer(e.target.value)} onBlur={() => server !== st?.server && quiet(() => api.macBrowserSettings({ server }))} />
           </div>
         </div>
         <div className="row">
-          <Button size="sm" disabled={busy} onClick={() => void run(async () => (await api.macBrowserOpen(), await load()))}>
+          <Button size="sm" disabled={busy || !st} onClick={() => void run(async () => (await api.macBrowserOpen(), await load()))}>
             {tr(st?.running ? 'Show the Taskdesk Chrome' : 'Open the Taskdesk Chrome')}
           </Button>
-          <span className="hint">{tr(st?.running ? 'Running' : 'Not running')}</span>
+          {st ? <span className="hint">{tr(st.running ? 'Running' : 'Not running')}</span> : <Skeleton className="set-skel-val" />}
         </div>
         {st?.running && (
           <>

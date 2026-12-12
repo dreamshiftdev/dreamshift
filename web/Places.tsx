@@ -8,7 +8,7 @@ import { amAdmin } from './team.ts';
 import { here, hubLabel, isServerMode, theHub } from './mode.ts';
 import { CloseButton, Surface } from './surface.tsx';
 import { RowMenu, type Item } from './RowMenu.tsx';
-import { Notice, Badge, Button, Kbd, Shimmer } from "./ui.tsx";
+import { Notice, Badge, Button, Kbd, SkeletonRows } from "./ui.tsx";
 import { Input } from "./components/ui/input.tsx";
 import { Label } from "./components/ui/label.tsx";
 import { inOverlay } from "./typing.ts";
@@ -214,7 +214,7 @@ export function PlacesDialog({ task, onClose, onDone }: { task?: Task | null; on
             <I.refresh /> {tr("Refresh")}
           </Button>
           {admin && !adding && (
-            <Button variant="primary" size="sm" onClick={() => setAdding(true)} tip={tr("A machine you reach with SSH (key login), with Claude Code installed and signed in · A")}>
+            <Button variant="primary" size="sm" onClick={() => setAdding(true)} tip={tr("A machine you reach with SSH (key login), with an AI CLI installed and signed in · A")}>
               <I.plus /> {tr("Add")}
             </Button>
           )}
@@ -225,11 +225,7 @@ export function PlacesDialog({ task, onClose, onDone }: { task?: Task | null; on
               {tr("A move starts a new session with a handover of the chat")}
             </div>
           )}
-          {places === null && (
-            <div className="mrow muted">
-              <Shimmer>{tr("Checking the places…")}</Shimmer>
-            </div>
-          )}
+          {places === null && <SkeletonRows rows={2} label={tr("Checking the places…")} className="set-skel" />}
           {list.map((p, i) => {
             const items: Item[] = [
               ...(task && !p.default && !p.mac && admin ? [{ label: tr('Default for new tasks'), keys: 'D', run: () => void makeDefault(p) }] : []),

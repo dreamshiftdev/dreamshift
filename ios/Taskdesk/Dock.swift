@@ -371,7 +371,23 @@ struct DockDoneCard: View {
     }
 }
 
-/// "Taskdesk suggests": a merge, split, move or Mac card as one slim bar with small buttons.
+/// A Bot takeover offer as a card in the Bot's chat (server handover.ts, proposal kind "takeover"): only the person it
+/// is offered to sees it and answers it (Take it over / No); the owner and the rest of the team only see the activity
+/// row. The same rule as web/takeover.ts `proposalShown`; both run web/takeover.cases.json (TakeoverTests).
+enum Takeover {
+    /// The replies of the card's two buttons (server routes/tasks.ts answerProposal).
+    static let yes = "takeover-yes"
+    static let no = "takeover-no"
+
+    /// Whether a card with this proposal shows to `me` (nil: single-user, no person).
+    static func shown(_ p: ChatEvent.Proposal?, me: String?) -> Bool {
+        guard p?.kind == "takeover" else { return true }
+        guard let me, !me.isEmpty else { return false }
+        return p?.to == me
+    }
+}
+
+/// "Taskdesk suggests": a merge, split, move, Mac or Bot takeover card as one slim bar with small buttons.
 struct SuggestBar: View {
     let event: ChatEvent
     let pick: (Int) -> Void
@@ -382,6 +398,7 @@ struct SuggestBar: View {
         case "split": return "arrow.triangle.branch"
         case "move": return "arrow.right.square"
         case "bug": return "ladybug"
+        case "takeover": return "person.crop.circle.badge.checkmark"
         default: return "desktopcomputer"
         }
     }
@@ -397,6 +414,10 @@ struct SuggestBar: View {
                 }
                 Spacer(minLength: 4)
                 DockFoldButton()
+            }
+            // A Bot takeover changes whose Bot it is: what that means stays on the card.
+            if event.proposal?.kind == "takeover", let c = event.context, !c.isEmpty {
+                Text(c).font(.caption).foregroundStyle(Palette.inkMuted).fixedSize(horizontal: false, vertical: true)
             }
             // Wraps onto a second row when the buttons do not fit (a bug report offer has four).
             FlowLayout(spacing: 6) {
@@ -426,6 +447,9 @@ struct SuggestBar: View {
             default: return tr("Not now")
             }
         }
+        if event.proposal?.kind == "takeover" {
+            return event.options?[safe: i]?.reply == Takeover.no ? tr("Said no") : tr("Taken over")
+        }
         guard i == 0 else { return tr("Sent: {label}", ["label": event.options?[safe: i]?.label ?? ""]) }
         switch event.proposal?.kind {
         case "split": return tr("Split into its own task")
@@ -450,6 +474,14 @@ enum ArchiveWord {
 
 extension Array {
     subscript(safe i: Int) -> Element? { indices.contains(i) ? self[i] : nil }
+}
+
+/// Redraws only when what it shows changed (`.equatable()` in the chat; see EventView's `==`): `toggle` is a new
+/// closure on every redraw of the chat but always does the same.
+extension FoldedCard: Equatable {
+    static func == (a: FoldedCard, b: FoldedCard) -> Bool {
+        a.event == b.event && a.answer == b.answer && a.open == b.open && a.owner == b.owner && a.answeredBy == b.answeredBy
+    }
 }
 
 /// An answered or closed card (or an older done card) in the chat: one quiet line; a tap unfolds it.

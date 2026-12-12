@@ -6,7 +6,7 @@ import { api, type WhatsAppStatus } from "./api.ts";
 import { SetGroup, SetRow, SetTitle } from "./Settings.tsx";
 import { AssistantNote } from "./Messenger.tsx";
 import { getMe } from "./team.ts";
-import { Badge, Button, Notice, Segmented, Select } from "./ui.tsx";
+import { Badge, Button, Notice, Segmented, Select, Skeleton, SkeletonRows } from "./ui.tsx";
 import { Input } from "./components/ui/input.tsx";
 import { uiLocale, t, useT, useTN } from "./i18n.ts";
 
@@ -28,41 +28,52 @@ export function WhatsAppPage({ onChanged, flash }: { onChanged: () => void; flas
   const [byCode, setByCode] = useState(false);
   const [add, setAdd] = useState("");
   const live = useRef(true);
+  const reqSeq = useRef(0);
+  const inFlight = useRef(false);
 
   const load = useCallback(
-    () =>
-      api
+    (force = true) => {
+      if (!force && inFlight.current) return;
+      const seq = ++reqSeq.current;
+      inFlight.current = true;
+      return api
         .whatsappStatus()
         .then((s) => {
-          if (!live.current) return;
+          if (!live.current || seq !== reqSeq.current) return;
           setSt((old) => {
             if (old && old.state !== "connected" && s.state === "connected") onChanged();
             return s;
           });
         })
-        .catch((e) => live.current && setError((e as Error).message)),
+        .catch((e) => live.current && seq === reqSeq.current && setError((e as Error).message))
+        .finally(() => {
+          if (seq === reqSeq.current) inFlight.current = false;
+        });
+    },
     [onChanged],
   );
   useEffect(() => {
     live.current = true;
-    void load();
+    void load(true);
     return () => {
       live.current = false;
     };
   }, [load]);
   // While a link waits for the scan (or reconnects), look again every 2 s.
+  const polling = st?.state === "linking" || st?.state === "connecting";
   useEffect(() => {
-    if (!st || (st.state !== "linking" && st.state !== "connecting")) return;
-    const t = setInterval(() => void load(), 2000);
+    if (!polling) return;
+    const t = setInterval(() => void load(false), 2000);
     return () => clearInterval(t);
-  }, [st, load]);
+  }, [polling, load]);
 
   const run = (p: Promise<WhatsAppStatus>, done?: string) => {
     setBusy(true);
     setError("");
+    const seq = ++reqSeq.current;
     return p
       .then((s) => {
-        setSt(s);
+        if (seq === reqSeq.current) setSt(s);
         onChanged();
         if (done) flash(done);
         return true;
@@ -84,7 +95,13 @@ export function WhatsAppPage({ onChanged, flash }: { onChanged: () => void; flas
     return (
       <>
         <SetTitle title="WhatsApp" />
-        {error ? <Notice tone="danger" inline as="p" className="mrow">{error}</Notice> : <span className="skel-line w40" />}
+        {error ? (
+          <Notice tone="danger" inline as="p" className="mrow">{error}</Notice>
+        ) : (
+          <SetGroup>
+            <SkeletonRows rows={3} label={tr("Loading…")} className="set-skel" />
+          </SetGroup>
+        )}
       </>
     );
   }
@@ -180,7 +197,7 @@ export function WhatsAppPage({ onChanged, flash }: { onChanged: () => void; flas
                 </div>
               ) : (
                 <div className="mrow wa-qr-box">
-                  <div className="pair-qr">{st.qr ? <img src={st.qr} width={220} height={220} alt={tr("WhatsApp link QR code")} /> : <span className="skel-line w40" />}</div>
+                  <div className="pair-qr">{st.qr ? <img src={st.qr} width={220} height={220} alt={tr("WhatsApp link QR code")} /> : <Skeleton shape="block" className="pair-qr-skel-lg" />}</div>
                   <ol className="wa-steps">
                     <li>{tr("On the phone with the number Taskdesk uses, open WhatsApp.")}</li>
                     <li>{tr("Settings › Linked devices › Link a device.")}</li>

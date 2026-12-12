@@ -35,13 +35,20 @@ export class ProviderAccountSharing {
     fs.renameSync(temp, this.file);
   }
 
-  /** Record an actual account only after its own person checks its status. A new identity starts private. */
+  /** Record an actual account only after its own person checks its status. New team accounts start shared with everyone. */
   observe(provider: string, source: string, email?: string) {
     const entries = this.read();
     const old = entries.find((e) => e.provider === provider && e.source === source);
-    if (old && old.email === email) return;
-    if (old) entries.splice(entries.indexOf(old), 1);
-    entries.push({ id: randomUUID(), provider, source, owner: source, sharedWith: [], ...(email ? { email } : {}) });
+    if (old) {
+      if (!email || old.email === email) return;
+      if (!old.email) {
+        old.email = email;
+        this.write(entries);
+        return;
+      }
+      entries.splice(entries.indexOf(old), 1);
+    }
+    entries.push({ id: randomUUID(), provider, source, owner: COMPANY, sharedWith: ['*'], ...(email ? { email } : {}) });
     this.write(entries);
   }
 
@@ -84,7 +91,7 @@ export class ProviderAccountSharing {
     if (!account || !member(account.source)) throw new Error('Unknown provider account.');
     const owner = patch.owner ?? account.owner;
     if (owner !== COMPANY && !member(owner)) throw new Error('Unknown account owner.');
-    const shared = patch.sharedWith ?? account.sharedWith;
+    const shared = patch.sharedWith ?? (patch.owner === COMPANY && account.sharedWith.length === 0 ? ['*'] : account.sharedWith);
     if (!Array.isArray(shared) || !shared.every((id) => id === '*' || member(id))) throw new Error('Unknown sharing recipient.');
     account.owner = owner;
     account.sharedWith = shared.includes('*') ? ['*'] : [...new Set(shared)].filter((id) => id !== owner);

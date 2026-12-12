@@ -202,10 +202,15 @@ function create(o = {}) {
     const bin = helper(o);
     if (!bin) return null;
     const avail = await available();
-    const locale = pickLocale(avail, wanted);
-    if (!locale) return null;
-    const ready = await prepare(bin, locale).catch(() => null);
-    if (!ready) return null;
+    const options = [...new Set(detect.map((d) => pickLocale(avail, [d])).filter(Boolean))].slice(0, MAX_DETECT);
+    const localesToRun = options.length > 1 ? options : [pickLocale(avail, wanted)].filter(Boolean);
+    if (!localesToRun.length) return null;
+    const readyList = [];
+    for (const l of localesToRun) {
+      const r = await prepare(bin, l).catch(() => null);
+      if (r) readyList.push(r);
+    }
+    if (!readyList.length) return null;
 
     let stopped = false;
     let streamOk = false;
@@ -218,7 +223,7 @@ function create(o = {}) {
     let fallbackInFlight = null;
     let stopPromise = null;
 
-    const child = spawn(bin, ['stream', ready], { stdio: ['pipe', 'pipe', 'pipe'] });
+    const child = spawn(bin, ['stream', ...readyList], { stdio: ['pipe', 'pipe', 'pipe'] });
     child.stdin.on('error', () => {});
     let outBuf = '';
     const exited = new Promise((resolve) => child.once('close', (code) => resolve(code)));

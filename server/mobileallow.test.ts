@@ -40,14 +40,26 @@ test('the rest of the accounts API stays off the phone', () => {
   ] as const) assert.equal(ok(m, p), false, `${m} ${p}`);
 });
 
-test('the phone may set its own Working chip, no other setting', () => {
+test('the phone may set its own Working chip and language', () => {
   assert.equal(ok('POST', '/api/settings/lean'), false, 'Lean mode is gone: it is the only mode');
   assert.equal(ok('POST', '/api/settings/working-chip'), true);
   assert.equal(ok('GET', '/api/settings/working-chip'), false);
   assert.equal(ok('POST', '/api/settings/language'), true);
   assert.equal(ok('POST', '/api/settings'), false);
-  assert.equal(ok('POST', '/api/settings'), false);
   assert.equal(ok('POST', '/api/settings/other'), false);
+});
+
+test('the phone may read and save the favourite models, not the other settings', () => {
+  assert.equal(ok('GET', '/api/settings/favorites'), true);
+  assert.equal(ok('POST', '/api/settings/favorites'), true);
+  assert.equal(ok('DELETE', '/api/settings/favorites'), false);
+  assert.equal(ok('GET', '/api/settings'), false);
+});
+
+test('the phone reports its time zone through the dedicated write route', () => {
+  assert.equal(ok('POST', '/api/settings/time-zone'), true);
+  assert.equal(ok('GET', '/api/settings/time-zone'), false);
+  assert.equal(ok('POST', '/api/settings/time-zone/other'), false);
 });
 
 test('the phone reads the Bots list, nothing more of the Bots API', () => {

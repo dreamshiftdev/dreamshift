@@ -101,15 +101,35 @@ export function ConnectModel({ server, shared, admin = false, claudeInstalled, o
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pick, sel]);
 
+  const localPollSeq = useRef(0);
+  const localPollInFlight = useRef(false);
   useEffect(() => {
-    if (pick !== 'local' || !local) return;
-    const t = setInterval(() => {
+    const localId = local?.id;
+    if (pick !== 'local' || !localId || local?.ready) return;
+    const poll = () => {
+      if (localPollInFlight.current) return;
+      const seq = ++localPollSeq.current;
+      localPollInFlight.current = true;
       api.providers()
-        .then(({ providers }) => setLocal(providers.find((p) => p.id === local.id) ?? local))
-        .catch(() => {});
-    }, 3000);
-    return () => clearInterval(t);
-  }, [pick, local]);
+        .then(({ providers }) => {
+          if (seq !== localPollSeq.current) return;
+          const next = providers.find((p) => p.id === localId);
+          if (!next) return;
+          setLocal(next);
+          if (next.ready) onConnected();
+        })
+        .catch(() => {})
+        .finally(() => {
+          if (seq === localPollSeq.current) localPollInFlight.current = false;
+        });
+    };
+    const t = setInterval(poll, 3000);
+    return () => {
+      clearInterval(t);
+      localPollSeq.current++;
+      localPollInFlight.current = false;
+    };
+  }, [pick, local?.id, local?.ready, onConnected]);
 
   const begin = async (
     provider: Exclude<BrowserProvider, 'github'>,
@@ -170,6 +190,7 @@ export function ConnectModel({ server, shared, admin = false, claudeInstalled, o
       const p = await ensure(kind);
       const st = await api.setProviderKey(p.id, key.trim());
       setNote(st.ready ? tr('Key saved. Checking your connection…') : st.status);
+      if (st.ready) onConnected();
     } catch (e) {
       setNote((e as Error).message);
     } finally {

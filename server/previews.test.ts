@@ -73,6 +73,9 @@ test('previewName and previewAgo', () => {
 
 test('previewFailure: a page whose server is gone says so; restartAsk names the page', () => {
   assert.equal(previewFailure('https://host.tailXXXX.ts.net:5774/#/x', 'ERR_CONNECTION_REFUSED'), 'stopped');
+  assert.equal(previewFailure('https://host.tailXXXX.ts.net:5774/#/x', 'HTTP_502'), 'stopped');
+  assert.equal(previewFailure('https://host.tailXXXX.ts.net:5774/#/x', 'HTTP_503'), 'stopped');
+  assert.equal(previewFailure('https://host.tailXXXX.ts.net:5774/#/x', 'HTTP_504'), 'stopped');
   assert.equal(previewFailure('http://localhost:5173/', 'ERR_CONNECTION_REFUSED'), 'local');
   assert.equal(previewFailure('https://host.tailXXXX.ts.net:5774/', 'ERR_NAME_NOT_RESOLVED'), 'other');
   const ask = restartAsk({ url: 'https://host.tailXXXX.ts.net:5774/', label: 'AI models demo' });

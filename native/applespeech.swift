@@ -8,13 +8,15 @@
 //   transcribe <locale> <wav>    {"value":"<text>"}         the text of a WAV file
 //   score <locale> <wav>         {"value":"<0…1>\t<text>"}  the text and Apple's mean confidence in it: with several
 //                                                           languages the app runs each and keeps the most confident
-//   stream <locale>              {"live":"<text>"}          reads 16 kHz mono 16-bit PCM from stdin and prints live text
-//                                                           lines as the person speaks (volatile + final results)
+//   stream <locale> [locale…]    {"live":"<text>"}          reads 16 kHz mono 16-bit PCM from stdin and prints live text
+//                                                           lines as the person speaks (volatile + final results; with
+//                                                           several locales, picks the one whose text best fits its language)
 //
 // Exit codes: 0 ok, 2 the locale is not supported, 3 unavailable (older macOS, or no on-device model on this Mac),
 // anything else failed (the reason on stderr).
 import AVFoundation
 import Foundation
+import NaturalLanguage
 import Speech
 
 #if !compiler(>=6.2)
@@ -54,6 +56,71 @@ enum HelperError: Error {
     case unsupported
     case unavailable
     case failed(String)
+}
+
+/// Picks the best live transcript when streaming several locales in parallel, using NLLanguageRecognizer.
+final class LivePicker: @unchecked Sendable {
+    private let lock = NSLock()
+    private let languages: [NLLanguage]
+    private var texts: [String]
+    private var shown = 0
+    private var lastEmitted = ""
+
+    init(locales: [Locale]) {
+        self.languages = locales.map {
+            // The helper also runs on macOS 12 (the -12 build in ios.yml): Locale.language is macOS 13 and newer.
+            let modern: String? = if #available(macOS 13, *) { $0.language.languageCode?.identifier } else { nil }
+            let code = modern ?? $0.identifier.split(whereSeparator: { $0 == "-" || $0 == "_" }).first.map(String.init) ?? "en"
+            return NLLanguage(rawValue: code.lowercased())
+        }
+        self.texts = Array(repeating: "", count: locales.count)
+    }
+
+    func update(index: Int, text: String) {
+        let out: String? = lock.withLock {
+            texts[index] = text
+            let pick = choose()
+            shown = pick
+            let candidate = texts[pick]
+            guard candidate != lastEmitted else { return nil }
+            lastEmitted = candidate
+            return candidate
+        }
+        if let out { emitLive(out) }
+    }
+
+    /// Call with lock held. Uses unconstrained NLLanguageRecognizer so gibberish from a wrong-language recognizer
+    /// (which would otherwise be forced to sum to 1.0 across only the active languages) scores low against real speech.
+    /// No hysteresis on the first 4 words so the true spoken language wins immediately even when another locale is first.
+    private func choose() -> Int {
+        if texts.count <= 1 { return 0 }
+        let maxWords = texts.map { $0.split(whereSeparator: \.isWhitespace).count }.max() ?? 0
+        if maxWords < 2 {
+            if !texts[shown].isEmpty { return shown }
+            return texts.firstIndex(where: { !$0.isEmpty }) ?? shown
+        }
+        var scores = Array(repeating: 0.0, count: texts.count)
+        for i in 0..<texts.count {
+            let t = texts[i]
+            if t.isEmpty { continue }
+            let r = NLLanguageRecognizer()
+            r.processString(t)
+            scores[i] = r.languageHypotheses(withMaximum: 5)[languages[i]] ?? 0
+        }
+        let bias = maxWords >= 5 ? 0.06 : 0.0
+        var best = shown
+        let cur = scores[shown]
+        let curEmpty = texts[shown].isEmpty
+        for i in 0..<texts.count where i != shown {
+            if texts[i].isEmpty { continue }
+            if curEmpty || scores[i] > cur + bias {
+                if best == shown || scores[i] > scores[best] {
+                    best = i
+                }
+            }
+        }
+        return best
+    }
 }
 
 @available(macOS 26, *)
@@ -132,53 +199,82 @@ enum AppleSpeechEngine {
         return (texts.joined(separator: " "), total > 0 ? weighted / total : 0)
     }
 
-    /// Streams raw 16 kHz mono 16-bit PCM from stdin into SpeechAnalyzer and prints {"live":"…"} lines as words arrive.
-    static func stream(_ id: String) async throws -> Never {
-        let locale = try await resolve(id)
-        let transcriber = SpeechTranscriber(
-            locale: locale,
-            transcriptionOptions: [],
-            reportingOptions: [.volatileResults, .fastResults], // fastResults: words show as they are spoken, not in groups
-            attributeOptions: []
-        )
-        switch await AssetInventory.status(forModules: [transcriber]) {
-        case .installed:
-            break
-        case .supported, .downloading:
-            if let request = try await AssetInventory.assetInstallationRequest(supporting: [transcriber]) {
-                try await request.downloadAndInstall()
+    /// Streams raw 16 kHz mono 16-bit PCM from stdin into one or more SpeechAnalyzers (up to 3 locales) and prints
+    /// {"live":"…"} lines as words arrive. With several locales, NLLanguageRecognizer picks the best-fitting language.
+    static func stream(_ ids: [String]) async throws -> Never {
+        var locales: [Locale] = []
+        var seenIds = Set<String>()
+        for id in ids.prefix(3) {
+            if let loc = try? await resolve(id) {
+                let bcp = loc.identifier(.bcp47)
+                if seenIds.insert(bcp).inserted { locales.append(loc) }
             }
-        case .unsupported:
-            throw HelperError.unsupported
-        @unknown default:
-            throw HelperError.failed("Unknown state of Apple's speech model.")
         }
-        guard let targetFormat = await SpeechAnalyzer.bestAvailableAudioFormat(compatibleWith: [transcriber]) else {
+        guard !locales.isEmpty else { throw HelperError.unsupported }
+
+        var transcribers: [SpeechTranscriber] = []
+        var activeLocales: [Locale] = []
+        for locale in locales {
+            let t = SpeechTranscriber(
+                locale: locale,
+                transcriptionOptions: [],
+                reportingOptions: [.volatileResults, .fastResults], // fastResults: words show as they are spoken, not in groups
+                attributeOptions: []
+            )
+            switch await AssetInventory.status(forModules: [t]) {
+            case .installed:
+                break
+            case .supported, .downloading:
+                if let request = try await AssetInventory.assetInstallationRequest(supporting: [t]) {
+                    try await request.downloadAndInstall()
+                }
+            case .unsupported:
+                continue
+            @unknown default:
+                continue
+            }
+            transcribers.append(t)
+            activeLocales.append(locale)
+        }
+        guard !transcribers.isEmpty else { throw HelperError.unsupported }
+        guard let targetFormat = await SpeechAnalyzer.bestAvailableAudioFormat(compatibleWith: [transcribers[0]]) else {
             throw HelperError.unavailable
         }
-        let (audioStream, continuation) = AsyncStream.makeStream(of: AnalyzerInput.self)
-        let analyzer = SpeechAnalyzer(modules: [transcriber])
-        try await analyzer.start(inputSequence: audioStream)
 
-        let reader = Task {
-            var finalized = ""
-            var volatile = ""
-            do {
-                for try await r in transcriber.results {
-                    let s = String(r.text.characters)
-                    if r.isFinal {
-                        finalized = joinText(finalized, s)
-                        volatile = ""
-                    } else {
-                        volatile = s
+        let picker = LivePicker(locales: activeLocales)
+        var continuations: [AsyncStream<AnalyzerInput>.Continuation] = []
+        var analyzers: [SpeechAnalyzer] = []
+        var readers: [Task<Void, Never>] = []
+
+        for (idx, transcriber) in transcribers.enumerated() {
+            let (audioStream, continuation) = AsyncStream.makeStream(of: AnalyzerInput.self)
+            let analyzer = SpeechAnalyzer(modules: [transcriber])
+            try await analyzer.start(inputSequence: audioStream)
+            continuations.append(continuation)
+            analyzers.append(analyzer)
+
+            let reader = Task {
+                var finalized = ""
+                var volatile = ""
+                do {
+                    for try await r in transcriber.results {
+                        let s = String(r.text.characters)
+                        if r.isFinal {
+                            finalized = joinText(finalized, s)
+                            volatile = ""
+                        } else {
+                            volatile = s
+                        }
+                        let text = joinText(finalized, volatile).trimmingCharacters(in: .whitespacesAndNewlines)
+                        picker.update(index: idx, text: text)
                     }
-                    let text = joinText(finalized, volatile).trimmingCharacters(in: .whitespacesAndNewlines)
-                    emitLive(text)
-                }
-            } catch {}
+                } catch {}
+            }
+            readers.append(reader)
         }
 
-        nonisolated(unsafe) let target = targetFormat
+        let target = targetFormat
+        let feeds = continuations
         await withCheckedContinuation { (done: CheckedContinuation<Void, Never>) in
             DispatchQueue.global(qos: .userInitiated).async {
                 guard let inputFormat = AVAudioFormat(commonFormat: .pcmFormatInt16, sampleRate: 16000, channels: 1, interleaved: true) else {
@@ -217,19 +313,25 @@ enum AppleSpeechEngine {
                                 return pcm
                             }
                             if st != .error, err == nil, out.frameLength > 0 {
-                                continuation.yield(AnalyzerInput(buffer: out))
+                                for (i, c) in feeds.enumerated() {
+                                    let buf = i == 0 ? out : ((out.copy() as? AVAudioPCMBuffer) ?? out)
+                                    c.yield(AnalyzerInput(buffer: buf))
+                                }
                             }
                         }
                     } else {
-                        continuation.yield(AnalyzerInput(buffer: pcm))
+                        for (i, c) in feeds.enumerated() {
+                            let buf = i == 0 ? pcm : ((pcm.copy() as? AVAudioPCMBuffer) ?? pcm)
+                            c.yield(AnalyzerInput(buffer: buf))
+                        }
                     }
                 }
                 done.resume()
             }
         }
-        continuation.finish()
-        await analyzer.cancelAndFinishNow()
-        reader.cancel()
+        for c in continuations { c.finish() }
+        for a in analyzers { await a.cancelAndFinishNow() }
+        for r in readers { r.cancel() }
         exit(0)
     }
 
@@ -246,10 +348,10 @@ enum AppleSpeechEngine {
             case ("score", 3):
                 let r = try await scored(args[1], file: URL(fileURLWithPath: args[2]))
                 emit(String(format: "%.4f", r.confidence) + "\t" + r.text)
-            case ("stream", 2):
-                try await stream(args[1])
+            case ("stream", let n) where n >= 2:
+                try await stream(Array(args.dropFirst()))
             default:
-                fail(1, "usage: taskdesk-applespeech available | prepare <locale> | transcribe <locale> <wav> | score <locale> <wav> | stream <locale>")
+                fail(1, "usage: taskdesk-applespeech available | prepare <locale> | transcribe <locale> <wav> | score <locale> <wav> | stream <locale> [locale…]")
             }
         } catch HelperError.unsupported {
             fail(2, "Apple's speech to text does not support this language.")

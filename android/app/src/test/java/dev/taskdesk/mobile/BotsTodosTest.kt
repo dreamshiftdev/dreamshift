@@ -55,7 +55,7 @@ class BotsTodosTest {
         assertFalse(same.changed(info))
         val e = same.copy(name = "Finder", budget = "")
         assertTrue(e.changed(info))
-        assertEquals(mapOf("face" to "🔭", "name" to "Finder", "job" to "Finds customers", "budget" to 0.0, "level" to 1), e.body())
+        assertEquals(mapOf("face" to "🔭", "name" to "Finder", "job" to "Finds customers", "budget" to 0.0, "level" to 1, "company" to "", "unit" to ""), e.body())
         assertEquals("🔭 Finder", e.title("🔭 Scout", info))
         assertNull("a title the person changed stays", e.title("Lead finder", info))
         // A drawn glyph face has no text form: the title is just the name, and its color comes from the face.

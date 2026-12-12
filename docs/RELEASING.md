@@ -73,8 +73,8 @@ Every install updates itself (Mac: the launchd job `dev.taskdesk.update` every 5
 
 | Channel | Installs | For |
 | --- | --- | --- |
-| `stable` | the newest release tag `vX.Y.Z` that is on `master` | everyone; the default for new installs from the public repository |
-| `beta` | the newest tag `vX.Y.Z-beta.N` on `master`, or the newest `vX.Y.Z` when that is newer: people on beta get every release too | a small group that tries builds a few days before stable, and anyone who opts in |
+| `stable` | the newest release tag `vX.Y.Z` on `master` or its hotfix branch `release/X.Y` | everyone; the default for new installs from the public repository |
+| `beta` | the newest tag `vX.Y.Z-beta.N` on `master` (or `release/X.Y`), or the newest `vX.Y.Z` when that is newer: people on beta get every release too | a small group that tries builds a few days before stable, and anyone who opts in |
 | `edge` | the newest commit of `master`: every merge within minutes | the people who build Taskdesk (their channel file says `edge`; a local, untracked `scripts/update-channel.default` with `edge` does the same for a new install) and every install made before channels existed |
 
 `trunk` is the old name of `edge` and stays accepted everywhere (channel files, `TASKDESK_UPDATE_CHANNEL`, `update-channel.default`, the server's status and the app's requests; keep it until at least 2027-06-30). A file Taskdesk writes says `edge`. Versions compare as versions: `v0.10.0` is newer than `v0.9.0`, `v0.4.0-beta.10` newer than `v0.4.0-beta.2`, and a release `vX.Y.Z` newer than all of its `vX.Y.Z-beta.N`. Other pre-release tags (`-rc1`) are left out. The beta and release tags are made by the promotion workflow.
@@ -150,14 +150,14 @@ So a change usually reaches `beta` the night after its merge and `stable` 3 to 7
 
 - **Versions.** Every regular stable raises the middle number: `0.4.0`, `0.5.0`, `0.6.0`, …; the betas before it count up (`0.5.0-beta.1`, `-beta.2`), and right after the stable `master` moves to the next minor (the bump above). A regular minor stable follows the train under the standing OK. Only a release with a change that breaks setup or data (changed setup steps, a data migration that cannot go back, a removed feature people rely on) needs the owner's OK on a card and a full week on `beta`; its CHANGELOG entry says what breaks and what to do. A hotfix raises the last number (`0.4.1`, `0.4.2`) and never touches `master`'s version. No four-part versions: Apple allows only three numbers.
 - **A skipped train.** A failed gate skips only that train. The agent says why in its report and fixes forward: it opens or chases the fix, and the next train carries it. When `stable` would skip a second train in a row, it asks the owner on a card.
-- **Hotfix.** A fix for a regression on `stable` (or a security fix) goes out the same day: merged, then beta at once (by hand, not waiting for the night), then stable after at least 2 hours on beta without a new error, each with the owner's OK on a card. It is the next patch of the stable it fixes, made on a short release branch, so it carries only the fix and not what `master` has since:
+- **Hotfix.** Regular work moves forward on `master` toward the next minor (`0.5.0`): fixes for a `beta` just merge to `master` and ship as the next beta (`0.5.0-beta.N+1`). A hotfix is only for a regression or security fix on the **current `stable` version** (`0.4.0 → 0.4.1`) that must ship the same day without pulling unready `master` (`0.5.0`) work or touching `edge`. It goes out via a short `release/X.Y` branch, beta at once, then stable after at least 2 hours on beta without a new error, each with the owner's OK on a card:
   1. Fix it on `master` first (a normal pull request, `queue:hotfix`), so the next minor has it too.
   2. Branch `release/X.Y` off the stable's tag (`git switch -c release/0.4 v0.4.0`; a later hotfix of the same stable reuses it), cherry-pick the fix, and raise `package.json`, `ios/project.yml` and `android/VERSION` to the next patch (`0.4.1`) with its CHANGELOG section, in a pull request into `release/0.4`.
-  3. Builds of the branch's head for the iPhone, Android and the desktop app (see below: not automated yet).
-  4. Tag `v0.4.1-beta.1` on the branch's head, then `v0.4.1` after the 2 hours. Include a phone only with separate approval for that platform.
-  5. `master` stays on its next minor (`0.5.0`); only its CHANGELOG gets the `0.4.1` section (a small pull request).
-
-  Not automated yet (follow-up of #1008): `promote.yml` plans only from `master` (`release-gh.mjs`: the commit must be on `RELEASE_BRANCH`, and the beta must be newer than the last beta, which a branch off an older stable is not); the build workflows run on `master` (by hand on another ref, `desktop-release.yml` would make the newest `desktop-v*` build and so move the desktop app's edge channel back to the hotfix's older code); and the services' stable and beta channels take only release tags on `master` (`scripts/update-channel.sh`, `merge-base --is-ancestor`). Until these know release branches, a hotfix ships the regular way: from `master` as the next minor's beta by hand, then its stable after the 2 hours.
+  3. Builds of the branch's head run on push to `release/X.Y` (`ci.yml`, `desktop-release.yml`, `testflight.yml`, `android-release.yml`) without touching `edge`: `desktop-release.yml` marks the release with `<!-- release-branch: release/X.Y -->` so desktop apps on `edge` skip it (`electron/updater.cjs`) while `desktop-beta` / `desktop-stable` still take it; `android-release.yml` uploads to the Play `alpha` track instead of `internal`; `testflight.yml` builds with the patch version (`0.4.1`), which stays below `master`'s minor (`0.5.0`) in TestFlight. (The GitHub environments `desktop-release`, `testflight` and `play` allow `release/*` alongside `master`.)
+  4. Promote from the release branch (server and desktop by default; include a phone only with `-f platforms=ios|android|all` after separate approval for that platform, and stable inherits that exact selection):
+     - `gh workflow run promote.yml -f to=beta -f branch=release/0.4` (or add `-f platforms=ios|android|all`) — tags `v0.4.1-beta.1` on the branch's head, ignoring newer-minor betas on `master` and pre-stable `0.4.0` betas.
+     - After at least 2 hours on beta without a new error: `gh workflow run promote.yml -f to=stable -f branch=release/0.4` — tags `v0.4.1` and promotes the same platforms selected on its source beta.
+  5. `master` stays on its next minor (`0.5.0`); `promote.yml`'s `changelog` job pushes `changelog-v0.4.1` with only the `0.4.1` section added to `master`'s CHANGELOG (without changing `package.json`, `ios/project.yml` or `android/VERSION`). Services on `stable` and `beta` accept tags on `origin/release/X.Y` (`scripts/update-channel.sh`) and move forward from `v0.4.1` to `v0.5.0` when the next minor ships, while installs on `edge` or a newer minor beta never go back to a hotfix.
 - **Regressions.** Anyone on `beta` or `edge` who finds something that worked before opens an issue with the label `regression` (or tells the agent, who does). It blocks the train until it is fixed or the owner says it may ship.
 
 **How to promote:** `.github/workflows/promote.yml` (Actions › Promote, or `gh`):
@@ -168,15 +168,53 @@ gh workflow run promote.yml -f to=beta -f dry_run=true     # only the plan, in t
 gh workflow run promote.yml -f to=beta                     # newest master commit with green checks and its own desktop build
 gh workflow run promote.yml -f to=beta -f commit=<sha>     # a commit of your choice
 gh workflow run promote.yml -f to=beta -f platforms=ios -f commit=<sha> # after approval for iPhone
-gh workflow run promote.yml -f to=stable                   # the newest beta that is 72 h old becomes vX.Y.Z
-gh workflow run promote.yml -f to=stable -f commit=<sha>   # the beta on that commit
+gh workflow run promote.yml -f to=beta -f branch=release/0.4           # hotfix beta from release/0.4 (server + desktop)
+gh workflow run promote.yml -f to=stable                               # the newest beta that is 72 h old becomes vX.Y.Z
+gh workflow run promote.yml -f to=stable -f branch=release/0.4         # hotfix stable from release/0.4 (2 h on beta)
+gh workflow run promote.yml -f to=stable -f commit=<sha>               # the beta on that commit
 ```
 
 - `beta`: tags `v<version>-beta.<N>` (version: `package.json`'s at the commit; refused while that version is already released, above; N counts up per version) with a GitHub pre-release whose notes are the commits since the last beta, then where the Beta and Stable downloads are and that Edge is the switch in Settings › Care › Channel; with `platforms=ios` or `all`, puts the newest iPhone build whose `ios-b*` tag is on or before the commit into "Public Beta" and submits it to Apple's beta review (`scripts/testflight-public.mjs <build>`); with `platforms=android` or `all`, makes the newest Android build on or before it the Play `beta` track's release (`scripts/play-promote.mjs`, Play Developer API edits, the same keyless sign-in as `android-release.yml`). Play keeps a build only while a track holds it: when a newer upload replaced that build on internal, the job fails and asks for a candidate with a build Play still holds. The desktop build of that commit (`desktop-v*`) goes on the desktop's beta channel (`desktop-channel.yml`, below); the plan refuses a desktop build older than the commit (the app carries the service, so an older build is an older app: v0.3.1 went out with the app from before its last fixes, tagged while its own build still ran) and one without its macOS files (a cancelled macOS job). `-f older_desktop=true` allows an older build when nothing after it changed the app.
 - `stable`: only a commit that was a beta. Tags `vX.Y.Z` on the beta's commit with a GitHub release (Latest) whose notes are the CHANGELOG entries that were under "Unreleased" at that commit. If the source beta selected iPhone: the App Store (`scripts/appstore-release.mjs`), which says "not on the App Store yet" and skips until the first App Store release was made by hand. Desktop app: its build goes on the stable channel, and the download links and the apt/dnf repositories get it (`desktop-channel.yml`, below). If the source beta selected Android: Play production; the Play service account may only release to testing tracks unless it was given "Release to production", and the step then says which right is missing. Last, the job pushes a branch `changelog-v<version>` that moves those entries into `## X.Y.Z (date)` and sets `package.json`, `ios/project.yml` and `android/VERSION` to the next minor (never back: after a hotfix `master` is already past it); the agent opens its pull request with `queue:hotfix` (one opened by the workflow would get no CI) and gets it merged right away (no beta can be made until it is in, "Version names").
 - The tag: the workflow's `GITHUB_TOKEN` may not make a tag on a commit whose `.github/workflows` differ from `master`'s (a commit behind `master` after a workflow change). A release token ("Release token" below: the release app's, else the secret `RELEASE_TOKEN`) is used instead (the nightly beta needs one, since it often takes a commit a few merges behind `master`; without one the night skips such a commit); without one the step fails and prints the command that makes the tag with your own `gh` login (`node scripts/promote.mjs release --plan <the run's plan artifact>`). The step skips a tag that exists already, so a re-run is safe.
 - The build tags (`ios-b<build>` from `testflight.yml`, `android-b<versionCode>` from `android-release.yml`; `android-v<versionName>` before #1008) hit the same rule when `master` gets a workflow change during the build. Both then make the tag with the release token. Android tries `GITHUB_TOKEN` first: unlike `GITHUB_TOKEN`, a release token (the app's as well as `RELEASE_TOKEN`) starts workflow runs, and a run of `android-release.yml` started from its tag must not upload again, so that tag is annotated with the marker "android-release: tag of an uploaded build" and the run it starts stops at "Anything new" instead of uploading the build again. A hand-made build tag needs the same marker (the step prints the command); a plain `android-v*` tag still builds and uploads that version.
-- Each platform is a job of its own (service, iPhone in the environment `testflight`, Android in `play`): one failing does not stop the others, but the run ends red. Every job reports in the run's summary. Logic: `scripts/promote.mjs`, `scripts/release-gh.mjs`, the pure rules in `scripts/release-lib.mjs` (tested in `release-lib.test.mjs`).
+- Each platform is a job of its own (service, iPhone in the environment `testflight`, Android in `play`, the Chrome extension in `chrome-web-store`): one failing does not stop the others, but the run ends red. Every job reports in the run's summary. Logic: `scripts/promote.mjs`, `scripts/release-gh.mjs`, the pure rules in `scripts/release-lib.mjs` (tested in `release-lib.test.mjs`).
+
+### The Chrome extension
+
+The Taskdesk extension (`chrome-extension/extension`, the Chrome Web Store item `CHROME_STORE_ID` in
+`server/chromebridge.ts`) rides on the same promotions, with a version line of its own: `version` in its
+`manifest.json` (`1.2.0`, …), not `package.json`'s. A promotion takes it along by itself when the commit's manifest
+version is newer than the last version sent to the store, the newest tag `chrome-v<version>` (`chromeChoice` in
+`release-lib.mjs`); otherwise the store keeps its version and the plan says so. Raise the version in the same pull
+request as the change: when the extension's files changed since that tag and the version did not, a beta warns and
+leaves the extension out, and a stable refuses, so a change never stays behind quietly.
+
+| Channel | Chrome extension |
+| --- | --- |
+| `edge` | none: maintainers load `chrome-extension/extension` unpacked or use Settings › Your Chrome's developer install |
+| `beta` | the package is submitted to the store's review as staged (`STAGED_PUBLISH`): once approved it waits, not live; the file `chrome-extension-<version>.zip` is on the beta's GitHub release for a developer install |
+| `stable` | the approved version goes live at once; one still in review is submitted again to go live once approved; the commit gets the tag `chrome-v<version>` and the file is on the release |
+
+The job (`chrome-store.yml`, called by `promote.yml`; `scripts/chrome-store.mjs`, its rules in `chromeStoreSteps`)
+leaves a running review alone when a later beta carries the same package (same version, same sha256 as a file on an
+earlier release), so nightly betas do not restart it; a changed package of the same unreleased version is sent again.
+A rejected version fails the job with the dashboard to look at. `node scripts/chrome-store.mjs status` (with the same
+environment) prints what is live and what is in review.
+
+Stores review: submit the extension with the beta it should ship with, and before a stable check in the developer
+dashboard that the version is "Staged" (approved). If it was still in review at the stable, it goes live on its own once
+approved; `gh workflow run chrome-store.yml -f channel=stable -f sha=<the stable's commit> -f version=<X.Y.Z>` runs
+the step again by hand. Extensions update in people's Chrome within hours of going live, so keep the extension
+compatible with the server versions still on `beta` and `stable` (it checks what the server offers, as the phone apps
+do).
+
+Sign-in, set once, no key: the GitHub environment `chrome-web-store` with the variables `CWS_WIF_PROVIDER` (a
+Workload Identity provider that trusts this repository's OIDC tokens, the same kind as `PLAY_WIF_PROVIDER`),
+`CWS_SERVICE_ACCOUNT` (a Google service account; the Chrome Web Store API enabled in its project) and
+`CWS_PUBLISHER_ID` (developer dashboard › Publisher › Settings). The service account's email is added in the
+developer dashboard under Account (one service account per publisher). Without these variables a beta still puts the
+file on its release and warns; a stable fails.
 
 ### Release token
 
@@ -212,6 +250,66 @@ tests to stable (roles, phases, lessons): [release-round.md](release-round.md). 
 2. Squash-merge it, then tag the merge commit on `master`: `git tag vX.Y.Z && git push origin vX.Y.Z`.
 3. Create the GitHub release from the tag with the CHANGELOG section as its notes.
 
+## Release test strategy
+
+Releases are verified in five layers so promoting a beta does not depend on one long manual pass:
+
+1. **Fast (every PR):** `pnpm test` and `pnpm typecheck` (`ci.yml`). Flaky tests are fixed or quarantined within a day; a red `master` blocks the merge queue.
+2. **Server smoke on every beta (automated):** fresh install of the service on a clean Ubuntu environment (install script, setup session, first start, API health, version name matches across platforms), and an upgrade from the last stable release keeping tasks, cards, to-dos, bots, and passwords.
+3. **Desktop smoke on three OS (automated, `.github/workflows/desktop-smoke.yml`, `scripts/desktop-smoke.mjs`):** runs on macOS, Windows, and Linux runners after a promotion (`Promote` / `Desktop channel`) or by hand. Starts a real local Taskdesk server, launches the packaged app against it (`TASKDESK_SMOKE=1 TASKDESK_SMOKE_SERVICE=1`), checks that it reaches the server (service page, not the start page) and reports the expected version, and tests auto-update from the previous published build on all three platforms.
+4. **Phone connection tests (automated where possible):** iOS UI tests (`ios/TaskdeskUITests`) and Android instrumented tests covering pairing, new task, reopen while a request runs, network switch, and notification tap.
+5. **Manual release checklist (short, below):** only what cannot be automated — fresh Mac first start with macOS permissions, TestFlight and Google Play installs, store review notes, and screen recording.
+
+**Rules:**
+- Every bug found in a beta gets a test before or with the fix; open issues with the `regression` label block promotion to stable.
+- A beta is promoted to stable only when layers 1 to 4 are green and the manual checklist below is ticked.
+- Copy the checklist below into the release issue for each release.
+
+### Release test checklist (template)
+
+```markdown
+## Test matrix (on the X.Y.Z beta builds)
+
+**Automated layers (must be green)**
+- [ ] Layer 1: `ci.yml` green on the beta commit (`pnpm test`, `pnpm typecheck`)
+- [ ] Layer 2: server fresh-install and upgrade-from-stable smoke green
+- [ ] Layer 3: `Desktop smoke (Mac, Windows, Linux)` (`desktop-smoke.yml`) green on `desktop-beta`
+- [ ] Layer 4: iOS and Android connection tests green
+
+**Manual — fresh start / onboarding**
+- [ ] Taskdesk Cloud path in the tour ("Create my server")
+- [ ] Desktop app first start on a clean Mac (disk image, Install window, macOS permissions, joining a server)
+- [ ] iPhone: fresh install from TestFlight Public Beta, "Try the demo", pairing by QR, push, notification tap, reopen while loading, Wi-Fi ↔ mobile switch
+- [ ] Android: fresh install from Play open testing, same flow
+
+**Manual — daily use (existing installs updating to X.Y.Z)**
+- [ ] Phone apps on an updated server: Settings › Server shows the same version X.Y.Z
+- [ ] Task with a card, reply, done report, archive; to-dos; inbox; dictation
+
+**Store readiness**
+- [ ] App Store: version X.Y.Z with the X.Y.Z build, review notes, screen recording on a physical iPhone in demo mode, reply in Resolution Center if needed
+- [ ] Google Play: X.Y.Z to production + open testing in one submission, then hold changes until approved
+```
+
+### Server upgrade smoke test
+
+Use a disposable Ubuntu 24.04 VM with systemd for the upgrade check in the release checklist. Install the previous stable service in single-user mode, with automatic updates off so the baseline stays pinned during the test. Use no real Taskdesk data or provider credentials.
+
+```sh
+sudo git clone https://github.com/taskdeskdev/taskdesk.git /opt/taskdesk-deploy
+sudo git -C /opt/taskdesk-deploy checkout --detach v0.3.2
+sudo env TASKDESK_AUTO_UPDATE=0 SKIP_DOCKER=1 SKIP_TAILSCALE=1 WITH_DICTATION=0 \
+  /opt/taskdesk-deploy/scripts/install-server.sh
+```
+
+From a separate checkout containing the smoke test, pass the installed tag and the candidate tag or commit. If the candidate has just been published, fetch it into `/opt/taskdesk-deploy` first. For subsequent releases, use the previous stable tag in place of `v0.3.2`.
+
+```sh
+candidate_ref=origin/master # Or use a specific candidate tag or commit.
+sudo node scripts/smoke-server-upgrade.mjs --disposable-vm v0.3.2 "$candidate_ref"
+```
+
+The test seeds a task and done card, a to-do, a Bot, and a free vault with a synthetic password. It checks the records over the running service's API before updating. After `update-server.sh` deploys the candidate, it checks the version and reads the same records again, including decrypting the synthetic password. The command exits nonzero if the update or a verification fails. The records stay on the VM for diagnosis.
 ## The desktop app (Mac, Windows, Linux)
 
 The desktop app for macOS, Windows and Linux is built by CI without a person and moves through the same channels as

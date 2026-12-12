@@ -1,10 +1,13 @@
 // Dev servers (docs/devservers.md): Taskdesk itself starts, stops and restarts the dev servers a project names in
-// `.claude/launch.json` (the same file and format other coding tools read), so the preview pane's Start server
+// `.taskdesk/launch.json` (falling back to `.claude/launch.json` when present), so the preview pane's Start server
 // and Restart work in one click, without an agent turn, and the server does not end with the agent's work.
 // On a shared server each one runs as the task's owner in a unit of its own (the wrapper's mode dev, td-dev-*), which
 // outlives a restart of the service; on a computer or a single-person server it is a detached process group with a log
 // file. They stop when their task is archived or deleted. Tasks on another place (SSH, the person's computer through
 // the channel) are not supported yet: the call says so and the agent starts the server itself as before.
+// On a server with the Taskdesk network (docs/mesh.md) a dev server shows through a network-only share link
+// (meshshare.ts, `taskdesk://netshare/<id>`), which every app opens; with Tailscale too, the share also keeps the page's
+// tailnet address, so a device on Tailscale opens that (index.ts `/s/`). Without the Taskdesk network: the tailnet.
 import { execFile, spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
@@ -16,7 +19,9 @@ import { isServer } from './mode.ts';
 import { cleanEnv } from './env.ts';
 import { devLogs, runAs, stopRunAs, tmpKeyForTask, unitActive, wrapperHasDev } from './runas.ts';
 import { getPlace, isMacPlace, isRemote } from './places.ts';
-import { previewCommand } from './prompts.ts';
+import { previewCommand, previewStopCommand } from './prompts.ts';
+import { meshConfig } from './mesh.ts';
+import { createShare, deleteShare, listShares, shareDeepLink } from './meshshare.ts';
 
 export type DevConfig = {
   name: string;
@@ -125,6 +130,21 @@ export function devUrl(c: DevConfig, port: number | undefined, host: string | nu
   return host ? `https://${host}:${port}` : `http://localhost:${port}`;
 }
 
+/** Taskdesk network: the share link of a task's dev server on `port` (made once, the same id across restarts, so the
+ *  preview keeps its page), with its tailnet address when the server has one; null without the network. */
+export function devShare(task: Pick<Task, 'id' | 'owner'>, name: string, port: number | undefined, host: string | null, opts: { create?: boolean; env?: NodeJS.ProcessEnv } = {}): string | null {
+  if (!port || !meshConfig(opts.env ?? process.env)) return null;
+  const owner = task.owner ?? '';
+  const multi = isMultiplayer();
+  if (!opts.create) {
+    const s = listShares(owner, multi).find((x) => x.owner === owner && x.port === port && x.task === task.id);
+    return s ? shareDeepLink(s.id) : null;
+  }
+  const blocked = [Number(process.env.TASKDESK_PORT || 5270), Number(process.env.TASKDESK_MOBILE_PORT || 5272)].filter((p) => Number.isInteger(p) && p > 0);
+  const share = createShare({ port, label: name, owner, task: task.id, blockedPorts: blocked, multi, ...(host ? { tailnet: `https://${host}:${port}` } : {}) });
+  return shareDeepLink(share.id);
+}
+
 // ---- the registry ----------------------------------------------------------------------------------------------------
 
 export type DevEntry = { taskId: string; name: string; unit: string; pid?: number; port?: number; url: string | null; root: string; startedAt: number };
@@ -195,9 +215,9 @@ async function serverHost(): Promise<string | null> {
 }
 
 const READ_MARK = '@@taskdesk-launch-root ';
-const READ_SCRIPT = `for d in "$PWD" "$(git rev-parse --show-toplevel 2>/dev/null)"; do if [ -n "$d" ] && [ -f "$d/.claude/launch.json" ]; then printf '\\n${READ_MARK}%s\\n' "$d"; cat -- "$d/.claude/launch.json"; exit 0; fi; done; exit 3`;
+const READ_SCRIPT = `for d in "$PWD" "$(git rev-parse --show-toplevel 2>/dev/null)"; do for f in .taskdesk/launch.json .claude/launch.json; do if [ -n "$d" ] && [ -f "$d/$f" ]; then printf '\\n${READ_MARK}%s\\n' "$d"; cat -- "$d/$f"; exit 0; fi; done; done; exit 3`;
 
-/** The task's `.claude/launch.json` (its folder, else the git top level) and the folder it is in; null when there is none. */
+/** The task's `.taskdesk/launch.json` (or `.claude/launch.json`, in its folder else git top level); null when there is none. */
 export async function readLaunch(task: Task): Promise<{ root: string; configs: DevConfig[]; errors: string[] } | null> {
   checkPlace(task);
   const owner = ownerOf(task);
@@ -219,7 +239,7 @@ export async function readLaunch(task: Task): Promise<{ root: string; configs: D
       child.stderr?.resume();
       const timer = setTimeout(() => child.kill(), 15_000);
       child.once('error', (e) => (clearTimeout(timer), reject(e)));
-      child.once('exit', () => (clearTimeout(timer), capped ? reject(new DevError(413, '.claude/launch.json is too large.')) : resolve(buf)));
+      child.once('exit', () => (clearTimeout(timer), capped ? reject(new DevError(413, 'launch.json is too large.')) : resolve(buf)));
     });
   } else {
     out = await new Promise<string>((resolve) => {
@@ -282,6 +302,19 @@ async function stopEntry(e: DevEntry) {
     await stopRunAs(e.unit).catch((err) => console.log(`[devservers] stop ${e.unit}: ${(err as Error).message}`));
   }
   drop(e.unit);
+  const unexpose = isServer() && e.port ? previewStopCommand() : null;
+  if (unexpose && e.port && !load().some((x) => x.port === e.port)) {
+    const cmd = `( ${unexpose.replaceAll('<port>', String(e.port))} ) >/dev/null 2>&1 </dev/null || true`;
+    const task = getTask(e.taskId);
+    const owner = isMultiplayer() && task?.owner ? getPerson(task.owner) : null;
+    if (owner) {
+      const child = runAs(owner, 'pty', ['-c', cmd], { cwd: e.root, unit: `td-devoff-${createHash('sha256').update(e.unit + Date.now()).digest('hex').slice(0, 12)}`, tmp: null });
+      child.stdout?.resume();
+      child.stderr?.resume();
+    } else if (!isMultiplayer()) {
+      execFile('/bin/bash', ['-c', cmd], { timeout: 10_000 }, () => {});
+    }
+  }
 }
 
 async function logsOf(e: DevEntry, lines = 200): Promise<string> {
@@ -314,9 +347,10 @@ export async function listDevServers(task: Task): Promise<{ root: string | null;
   const servers: DevServerView[] = [];
   for (const c of launch?.configs ?? []) {
     const e = mine.find((x) => x.name === c.name);
-    const on = e ? await running(e) : false;
+    const on = (e ? await running(e) : false) || (c.port ? await portAnswers(c.port, 200) : false);
     const port = (on && e?.port) || c.port || null;
-    servers.push({ name: c.name, port, url: on && e ? e.url : devUrl(c, port ?? undefined, host), running: on, startedAt: on && e ? e.startedAt : null, configured: true });
+    const url = on && e ? e.url : (c.url ? null : devShare(task, c.name, port ?? undefined, host)) ?? devUrl(c, port ?? undefined, host);
+    servers.push({ name: c.name, port, url, running: on, startedAt: on && e ? e.startedAt : null, configured: true });
   }
   for (const e of mine) if (!servers.some((s) => s.name === e.name)) servers.push({ name: e.name, port: e.port ?? null, url: e.url, running: await running(e), startedAt: e.startedAt, configured: false });
   return { root: launch?.root ?? null, servers, errors: launch?.errors ?? [] };
@@ -336,9 +370,9 @@ function withUnitLock<T>(unit: string, fn: () => Promise<T>): Promise<T> {
 /** Starts (or restarts) one dev server; waits until its port answers (up to `waitMs`). */
 export async function startDevServer(task: Task, name: string, waitMs = 45_000): Promise<{ ok: boolean; name: string; url: string | null; port: number | null; error?: string; log?: string }> {
   const launch = await readLaunch(task);
-  if (!launch) throw new DevError(404, 'This task\'s folder has no .claude/launch.json.');
+  if (!launch) throw new DevError(404, 'This task\'s folder has no .taskdesk/launch.json.');
   const c = launch.configs.find((x) => x.name === name);
-  if (!c) throw new DevError(404, `No dev server "${name}" in ${launch.root}/.claude/launch.json${launch.errors.length ? ` (${launch.errors.join('; ')})` : ''}.`);
+  if (!c) throw new DevError(404, `No dev server "${name}" in ${launch.root}/.taskdesk/launch.json${launch.errors.length ? ` (${launch.errors.join('; ')})` : ''}.`);
   const owner = ownerOf(task);
   const unit = devUnit(task.id, name);
   return withUnitLock(unit, async () => {
@@ -357,8 +391,17 @@ export async function startDevServer(task: Task, name: string, waitMs = 45_000):
       port = p;
     }
     const host = await serverHost();
-    const url = devUrl(c, port, host);
-    const script = devScript(c, port, { expose: isServer() && port ? previewCommand() : undefined });
+    let shared: string | null = null;
+    try {
+      shared = c.url ? null : devShare(task, name, port, host, { create: true });
+    } catch (e) {
+      return { ok: false, name, url: null, port: port ?? null, error: (e as Error).message };
+    }
+    const url = shared ?? devUrl(c, port, host);
+    // The tailnet step only where the tailnet is (or the server names its own command): a server with only the
+    // Taskdesk network has no `tailscale serve` to run.
+    const expose = isServer() && port && (!shared || host || process.env.TASKDESK_PREVIEW_COMMAND?.trim()) ? previewCommand() : undefined;
+    const script = devScript(c, port, { expose });
     const entry: DevEntry = { taskId: task.id, name, unit, port, url, root: launch.root, startedAt: Date.now() };
     if (owner) {
       const code = await new Promise<number | null>((resolve) => {
@@ -377,6 +420,7 @@ export async function startDevServer(task: Task, name: string, waitMs = 45_000):
       fs.mkdirSync(LOGS(), { recursive: true });
       const fd = fs.openSync(path.join(LOGS(), `${unit}.log`), 'w');
       const env = cleanEnv();
+      delete env.TASKDESK_TASK_KEY;
       delete env.TASKDESK_TASK; // not ended with the task's session (cleanup.ts); Taskdesk stops it with the task
       const child = spawn('/bin/bash', ['-lc', script], { cwd: launch.root, env, detached: true, stdio: ['ignore', fd, fd] });
       fs.closeSync(fd);
@@ -414,6 +458,8 @@ export async function devServerLogs(task: Task, name: string, lines = 200): Prom
 export async function stopTaskDevServers(taskId: string): Promise<number> {
   const list = load().filter((e) => e.taskId === taskId);
   for (const e of list) await stopEntry(e);
+  // Their share links end with them (a restart keeps the link: only archive and delete come here).
+  for (const sh of listShares(null, false).filter((x) => x.task === taskId && list.some((e) => e.port === x.port))) deleteShare(sh.id, null, false, true);
   return list.length;
 }
 

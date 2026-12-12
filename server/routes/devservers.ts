@@ -22,7 +22,7 @@ export function register(router: Router) {
     }
     const action = parts[5];
     try {
-      // GET /api/tasks/<id>/devservers: the configured servers of its .claude/launch.json and their state.
+      // GET /api/tasks/<id>/devservers: the configured servers of its .taskdesk/launch.json and their state.
       if (parts.length === 4 && method === 'GET') return json(res, 200, await listDevServers(task));
       if (name && parts.length === 6) {
         // POST …/<name>/start | restart: start it (a running one is stopped first); waits until its port answers.

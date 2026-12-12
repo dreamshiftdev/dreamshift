@@ -7,7 +7,7 @@ import { api, type MemoryMode, type MemoryNote, type MemoryNoteMeta, type Memory
 import { SetGroup, SetRow, SetTitle } from "./Settings.tsx";
 import { isTyping } from "./typing.ts";
 import { uiLocale, useT } from "./i18n.ts";
-import { Empty, Segmented, Badge, Button } from "./ui.tsx";
+import { Empty, Segmented, Badge, Button, SkeletonRows } from "./ui.tsx";
 import { Input } from "./components/ui/input.tsx";
 import { Textarea } from "./components/ui/textarea.tsx";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "./components/ui/collapsible.tsx";
@@ -104,7 +104,18 @@ export function MemoryPage({ flash }: { flash: (text: string) => void }) {
       .catch((e) => flash((e as Error).message));
 
   if (error) return <SetTitle title={tr("Memory")}><Badge tone="bad">{error}</Badge></SetTitle>;
-  if (!state) return <SetTitle title={tr("Memory")} />;
+  if (!state)
+    return (
+      <>
+        <SetTitle title={tr("Memory")} />
+        <SetGroup title={tr("How agents remember")}>
+          <SkeletonRows rows={2} label={tr("Loading…")} className="set-skel" />
+        </SetGroup>
+        <SetGroup title={tr("Notes")}>
+          <SkeletonRows rows={4} label={tr("Loading…")} className="set-skel" />
+        </SetGroup>
+      </>
+    );
   const l = state.lint;
   const issues = [
     l.duplicates.length && (l.duplicates.length === 1 ? tr("{n} pair that look like duplicates", { n: 1 }) : tr("{n} pairs that look like duplicates", { n: l.duplicates.length })),

@@ -4,7 +4,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api, type ChannelId, type ChannelStatus } from "./api.ts";
 import { SetGroup, SetRow, SetTitle } from "./Settings.tsx";
-import { Notice, Button, Badge } from "./ui.tsx";
+import { Notice, Button, Badge, SkeletonRows } from "./ui.tsx";
 import { Input } from "./components/ui/input.tsx";
 import { t, tNodes, useT, useTN } from "./i18n.ts";
 
@@ -218,13 +218,18 @@ export function MessengerPage({ id, onChanged, flash }: { id: ChannelId; onChang
   const filled = spec.keys.every((k) => k.optional || keys[k.name]?.trim());
   const [add, setAdd] = useState("");
   const live = useRef(true);
+  const reqSeq = useRef(0);
+  const inFlight = useRef(false);
 
   const load = useCallback(
-    () =>
-      api
+    (force = true) => {
+      if (!force && inFlight.current) return;
+      const seq = ++reqSeq.current;
+      inFlight.current = true;
+      return api
         .channel(id)
         .then((s) => {
-          if (!live.current) return;
+          if (!live.current || seq !== reqSeq.current) return;
           setSt((old) => {
             // The code was used: the account is linked now.
             if (old?.code && s.allow.length > old.allow.length) {
@@ -236,30 +241,36 @@ export function MessengerPage({ id, onChanged, flash }: { id: ChannelId; onChang
             return old?.code && (old.until ?? 0) > Date.now() ? { ...s, code: old.code, link: old.link, until: old.until } : s;
           });
         })
-        .catch((e) => live.current && setError((e as Error).message)),
+        .catch((e) => live.current && seq === reqSeq.current && setError((e as Error).message))
+        .finally(() => {
+          if (seq === reqSeq.current) inFlight.current = false;
+        });
+    },
     [id, onChanged, flash, spec.label],
   );
   useEffect(() => {
     live.current = true;
     setSt(null);
-    void load();
+    void load(true);
     return () => {
       live.current = false;
     };
   }, [load]);
   // While a link code waits (or the bot connects), look again every 2 s.
+  const polling = Boolean(st && (st.code || (st.bot && st.state === "connecting")));
   useEffect(() => {
-    if (!st || !(st.code || (st.bot && st.state === "connecting"))) return;
-    const t = setInterval(() => void load(), 2000);
+    if (!polling) return;
+    const t = setInterval(() => void load(false), 2000);
     return () => clearInterval(t);
-  }, [st, load]);
+  }, [polling, load]);
 
   const run = (p: Promise<ChannelStatus>, done?: string) => {
     setBusy(true);
     setError("");
+    const seq = ++reqSeq.current;
     return p
       .then((s) => {
-        setSt(s);
+        if (seq === reqSeq.current) setSt(s);
         onChanged();
         if (done) flash(done);
         return true;
@@ -284,7 +295,13 @@ export function MessengerPage({ id, onChanged, flash }: { id: ChannelId; onChang
     return (
       <>
         <SetTitle title={name} />
-        {error ? <Notice tone="danger" inline as="p" className="mrow">{error}</Notice> : <span className="skel-line w40" />}
+        {error ? (
+          <Notice tone="danger" inline as="p" className="mrow">{error}</Notice>
+        ) : (
+          <SetGroup>
+            <SkeletonRows rows={3} label={tr("Loading…")} className="set-skel" />
+          </SetGroup>
+        )}
       </>
     );
   }

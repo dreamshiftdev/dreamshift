@@ -248,6 +248,25 @@ function AssistantCard({ b, now, onOpen, onSettings }: { b: BotStats; now: numbe
   );
 }
 
+/** The Inbox manager on All Bots (server/inboxmanager.ts): a click opens its chat (its rounds' reasoning), the gear
+ *  Inbox › Channels and style, where it is turned on and off. */
+function ManagerCard({ b, now, onOpen, onSettings }: { b: BotStats; now: number; onOpen: () => void; onSettings: () => void }) {
+  const tr = useT();
+  const ib = b.ib;
+  return (
+    <BotLine
+      b={b}
+      sub={tr("In your Inbox · {n} waiting", { n: ib?.waiting ?? 0 })}
+      pill={b.stuck ? <Badge tone="bad" className="bot-pill">{tr("Stuck")}</Badge> : b.working ? <Badge tone="ok" className="bot-pill">{tr("Working")}</Badge> : null}
+      when={ib?.lastAt ? tr("last {when}", { when: agoText(ib.lastAt, now) }) : tr("nothing sorted yet")}
+      money={<span title={tr("Claude use this week")}>{tr("{money} this week", { money: money(b.aiCost) })}</span>}
+      gear={tr("Inbox › Channels and style")}
+      onOpen={onOpen}
+      onSettings={onSettings}
+    />
+  );
+}
+
 /** One row of All Bots (shadcn-like list): face, name and level, its status line, a pill, spend, gear. */
 function BotLine({ b, sub, pill, when, money: spend, gear, onOpen, onSettings }: { b: BotStats; sub: string; pill: ReactNode; when: string; money: ReactNode; gear: string; onOpen: () => void; onSettings: () => void }) {
   return (
@@ -286,10 +305,19 @@ function BotLine({ b, sub, pill, when, money: spend, gear, onOpen, onSettings }:
 }
 
 /** All Bots: one card per Bot; with none yet, the templates to start from. */
-export function BotsBoard({ bots: all, archived = [], now, onOpen, onHire, onSettings, onAssistant }: { bots: BotStats[]; archived?: Task[]; now: number; onOpen: (id: string) => void; onHire: (t?: BotTemplate) => void; onSettings: (id: string) => void; onAssistant: () => void }) {
+export function BotsBoard({ bots: all, archived = [], now, onOpen, onHire, onSettings, onAssistant, onManager }: { bots: BotStats[]; archived?: Task[]; now: number; onOpen: (id: string) => void; onHire: (t?: BotTemplate) => void; onSettings: (id: string) => void; onAssistant: () => void; onManager?: () => void }) {
   const tr = useT();
   const bots = all.filter((b) => !b.channel);
   const pa = all.find((b) => b.channel === "whatsapp");
+  const im = all.find((b) => b.channel === "inbox");
+  // Taskdesk's fixed Bots (the assistant, the Inbox manager) lead the Personal group.
+  const fixed = (pa || im) && (
+    <>
+      {pa && <AssistantCard b={pa} now={now} onOpen={() => onOpen(pa.id)} onSettings={onAssistant} />}
+      {im && <ManagerCard b={im} now={now} onOpen={() => onOpen(im.id)} onSettings={() => onManager?.()} />}
+    </>
+  );
+  const fixedCount = (pa ? 1 : 0) + (im ? 1 : 0);
   const spent = bots.reduce((n, b) => n + b.spent, 0);
   const budget = bots.reduce((n, b) => n + b.budget, 0);
   const shipped = bots.reduce((n, b) => n + b.shipped, 0);
@@ -310,13 +338,13 @@ export function BotsBoard({ bots: all, archived = [], now, onOpen, onHire, onSet
   // Grouped by company (bot.company) when any Bot has one: companies A-Z, then the rest; the assistant in "Personal".
   const companies = companiesOf(bots);
   const personal = bots.filter((b) => isPersonal(b.bot.company));
-  const groups: { name: string; bots: BotStats[]; pa?: BotStats }[] = companies.length || personal.length
+  const groups: { name: string; bots: BotStats[]; pa?: boolean }[] = companies.length || personal.length
     ? [
-        ...(pa || personal.length ? [{ name: "Personal", bots: personal, pa }] : []), // i18n-ignore: an id, shown with groupName()
+        ...(fixed || personal.length ? [{ name: "Personal", bots: personal, pa: !!fixed }] : []), // i18n-ignore: an id, shown with groupName()
         ...companies.map((c) => ({ name: c, bots: bots.filter((b) => b.bot.company?.trim() === c) })),
         ...(bots.some((b) => !b.bot.company?.trim()) ? [{ name: "Other", bots: bots.filter((b) => !b.bot.company?.trim()) }] : []), // i18n-ignore: an id, shown with groupName()
       ]
-    : [{ name: "", bots, pa }];
+    : [{ name: "", bots, pa: !!fixed }];
   return (
     <section className="bots-board" data-testid="bots-board">
       <header className="bots-board-head">
@@ -331,7 +359,7 @@ export function BotsBoard({ bots: all, archived = [], now, onOpen, onHire, onSet
       </header>
       {bots.length === 0 ? (
         <>
-          {pa && <div className="bots-list"><AssistantCard b={pa} now={now} onOpen={() => onOpen(pa.id)} onSettings={onAssistant} /></div>}
+          {fixed && <div className="bots-list">{fixed}</div>}
           <p className="bots-intro">
             {tr("A teammate with a standing job. Popular ones to start with:")}
             <InfoTip>
@@ -364,11 +392,11 @@ export function BotsBoard({ bots: all, archived = [], now, onOpen, onHire, onSet
                     <span className={`chev${groupShut(g.name) ? "" : " down"}`}>
                       <I.chevron />
                     </span>
-                    {groupName(g.name)} <span>{g.bots.length + (g.pa ? 1 : 0)}</span>
+                    {groupName(g.name)} <span>{g.bots.length + (g.pa ? fixedCount : 0)}</span>
                   </button>
                 </h2>
               )}
-              {!(groups.length > 1 && groupShut(g.name)) && <Org group={g.name} bots={g.bots} card={card} lead={g.pa && <AssistantCard b={g.pa} now={now} onOpen={() => onOpen(g.pa!.id)} onSettings={onAssistant} />} />}
+              {!(groups.length > 1 && groupShut(g.name)) && <Org group={g.name} bots={g.bots} card={card} lead={g.pa && fixed} />}
             </div>
           ))}
         </>
@@ -500,6 +528,20 @@ export function BotTiles({ b, now, onSettings }: { b: BotStats; now: number; onS
       {extra}
     </div>
   );
+  const ib = b.ib;
+  if (b.channel === "inbox" && ib) {
+    return (
+      <div className="bot-tiles" data-testid="bot-tiles">
+        {tile(tr("Inbox manager"), <span className={b.stuck ? "bad" : ""}>{!ib.on ? tr("Off") : b.working ? tr("Working now") : tr("On")}</span>, ib.waiting ? tr("{n} conversations wait for its next round", { n: ib.waiting }) : tr("nothing waits; it looks again after every sync"))}
+        {tile(tr("Looked at · 7 days"), `${ib.looked}`, tr("{n} archived by your rules", { n: ib.archived }) + (ib.lastAt ? ` · ${tr("last {when}", { when: agoText(ib.lastAt, now) })}` : ""))}
+        {tile(tr("Drafts ready"), `${ib.drafts}`, tr("{n} need you", { n: ib.needs }))}
+        {tile(tr("Claude use · this week"), money(b.aiCost), tr("information only"))}
+        <IconButton size="sm" className="bot-tiles-gear" onClick={onSettings} label={tr("Inbox › Channels and style")} tip={tr("Inbox › Channels and style")}>
+          <I.gear />
+        </IconButton>
+      </div>
+    );
+  }
   const wa = b.wa;
   if (b.channel === "whatsapp" && wa) {
     // Older servers send no `via`: the chat was WhatsApp only then.

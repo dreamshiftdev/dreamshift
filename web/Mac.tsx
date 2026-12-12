@@ -12,10 +12,11 @@ import { CloseButton, Surface, keyAway } from './surface.tsx';
 import { RowMenu, rowMenuOpen } from './RowMenu.tsx';
 import { clientOs, computerName } from "./device.ts";
 import { isTyping } from './typing.ts';
-import { Badge, Dot, Notice, Segmented, Switch, Kbd, Shimmer } from "./ui.tsx";
+import { Badge, Dot, Notice, Segmented, Skeleton, Switch, Kbd, Shimmer } from "./ui.tsx";
 import { getLang, t, useT, useTN } from './i18n.ts';
 import { buttonClass } from './ui/classes.ts';
 import { Button as UiButton } from "./components/ui/button.tsx";
+import { Input } from "./components/ui/input.tsx";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "./components/ui/collapsible.tsx";
 import { Label } from "./components/ui/label.tsx";
 
@@ -82,7 +83,7 @@ export function SiteLoginRequests({ taskId }: { taskId?: string } = {}) {
       {p.requests.map((r) => (
         <div className="login-request" key={r.id}>
           <span className="login-request-main">
-            {head(r.id, r.kind === "change" ? tr("Change in 1Password?") : r.kind === "card" ? (r.amount ? tr("Pay on {sites} ({amount})?", { sites: r.sites.join(", "), amount: r.amount }) : tr("Pay on {sites}?", { sites: r.sites.join(", ") })) : tr("Login for {sites}?", { sites: r.sites.join(", ") }))}
+            {head(r.id, r.kind === "change" ? tr("Change in 1Password?") : r.kind === "card" ? (r.amount ? tr("Pay on {sites} ({amount})?", { sites: r.sites.join(", "), amount: r.amount }) : tr("Pay on {sites}?", { sites: r.sites.join(", ") })) : r.kind === "secret" ? tr("Use {sites}?", { sites: r.sites.join(", ") }) : tr("Login for {sites}?", { sites: r.sites.join(", ") }))}
             {detail(r.id, `${r.taskTitle} · ${r.items.join(", ")} · ${r.reason}`)}
           </span>
           <span className="login-request-actions">
@@ -650,7 +651,7 @@ export function MacDialog({ onClose, onImport }: { onClose: () => void; onImport
   const refused = real ? (real.refused ?? []).filter((p) => p.id !== over.refusedGone) : [];
   const s = real && { ...real, paired: rows[0] ?? null, online: rows.some((m) => m.online) };
   // Every desktop pairs the same way: the Taskdesk app (Mac: its local service; Windows, Linux: the desktop app).
-  const pairHint = tr(clientOs() === "mac" ? "Open Taskdesk on this Mac with this server set: it asks here once." : clientOs() === "windows" || clientOs() === "linux" ? "Keep the Taskdesk desktop app open on this computer with this server set (Tailscale on): it asks here once." : "Open the Taskdesk app on your computer (Mac, Windows or Linux) with this server set: it asks here once.");
+  const pairHint = tr(clientOs() === "mac" ? "Open Taskdesk on this Mac with this server set: it asks here once." : clientOs() === "windows" || clientOs() === "linux" ? "Keep the Taskdesk desktop app open on this computer with this server set: it asks here once." : "Open the Taskdesk app on your computer (Mac, Windows or Linux) with this server set: it asks here once.");
   // The paired computer by its platform ("Run on my Mac"), "computer" while none is paired.
   const cw = computerName(rows.length ? (rows.find((m) => m.primary) ?? rows[0]).platform ?? "mac" : null);
   // The computer's word in the shown language ("Mac", "PC", "Computer").
@@ -760,6 +761,7 @@ export function MacDialog({ onClose, onImport }: { onClose: () => void; onImport
                 <Switch id="mac-auto" checked={auto.on} onCheckedChange={setAuto} />
               </div>
               {rows.some((m) => (m.platform ?? "mac") !== "windows") && <UseMacRow cw={cw} />}
+              <CaptchaOnComputerRow cw={cw} />
               {rows.some((m) => m.online) && <ClosingRow cw={cw} />}
               {onImport && rows.length > 0 && (
                 <div className="mrow set-row" data-tip={tr("Connectors and their keys, memory, your rules and git from your {cw} · I", { cw: cwT })}>
@@ -863,7 +865,7 @@ function ClosingRow({ cw }: { cw: string }) {
 export const USE_MAC: [UseMac, string, string][] = [
   ["off", "Off", "New tasks always start on this server"], // i18n-ignore: translated at render
   // i18n-ignore: translated at render
-  ["busy", "When the server is busy", "A new task or a message to an idle task goes to your computer while the server is busy (CPU over 80 % for 5 min, under 20 % of its memory free) and your computer has room (its CPU and memory under 80 %, fewer than 3 tasks there)"],
+  ["busy", "When the server is busy", "A new task or a message to an idle task goes to your computer while the server is busy (CPU over 80 % for 5 min, under 20 % of its memory free) and your computer has room (its CPU and memory under 80 %, fewer tasks there than your limit)"],
   // i18n-ignore: translated at render
   ["prefer", "Prefer my computer", "New tasks and messages to idle tasks go to your computer whenever it has room"],
 ];
@@ -872,8 +874,22 @@ export const USE_MAC: [UseMac, string, string][] = [
 function UseMacRow({ cw }: { cw: string }) {
   const tr = useT();
   const [mode, setMode] = useState<UseMac | null>(null);
+  const [max, setMax] = useState<number | null>(MAC_TASKS.default);
+  const [draft, setDraft] = useState(String(MAC_TASKS.default));
+  const lastMaxRef = useRef(MAC_TASKS.default);
   useEffect(() => {
-    void api.settings().then((v) => setMode(v.useMac ?? "off")).catch(() => setMode("off"));
+    void api
+      .settings()
+      .then((v) => {
+        setMode(v.useMac ?? "off");
+        const next = v.macTasks === undefined ? MAC_TASKS.default : v.macTasks;
+        setMax(next);
+        if (next !== null) {
+          lastMaxRef.current = next;
+          setDraft(String(next));
+        }
+      })
+      .catch(() => setMode("off"));
   }, []);
   const modeRef = useRef(mode);
   modeRef.current = mode;
@@ -897,14 +913,179 @@ function UseMacRow({ cw }: { cw: string }) {
     window.addEventListener("keydown", on);
     return () => window.removeEventListener("keydown", on);
   }, [mode, pick]);
+  const maxRef = useRef<number | null>(max);
+  maxRef.current = max;
+  const saveMax = useCallback((next: number | null) => {
+    const was = maxRef.current;
+    if (next === was) return;
+    const label = next === null ? t("Tasks on my computer at once: no limit") : t("Tasks on my computer at once: {n}", { n: next });
+    record(label, () => {
+      setMax(was);
+      if (was !== null) {
+        lastMaxRef.current = was;
+        setDraft(String(was));
+      }
+      return api.saveSettings({ macTasks: was });
+    });
+    setMax(next);
+    if (next !== null) {
+      lastMaxRef.current = next;
+      setDraft(String(next));
+    }
+    void api.saveSettings({ macTasks: next }).catch(() => {});
+  }, []);
+  const step = useCallback((by: number) => {
+    const was = maxRef.current;
+    if (was === null) {
+      saveMax(lastMaxRef.current);
+      return;
+    }
+    const n = Math.min(MAC_TASKS.max, Math.max(MAC_TASKS.min, was + by));
+    saveMax(n);
+  }, [saveMax]);
+  const setLimitMode = useCallback((kind: "limit" | "none") => {
+    if (kind === "none") saveMax(null);
+    else if (maxRef.current === null) saveMax(lastMaxRef.current);
+  }, [saveMax]);
+  const commitDraft = useCallback(() => {
+    const was = maxRef.current;
+    const trimmed = draft.trim();
+    if (!trimmed) {
+      if (was !== null) setDraft(String(was));
+      return;
+    }
+    const parsed = Number.parseInt(trimmed, 10);
+    if (!Number.isFinite(parsed)) {
+      if (was !== null) setDraft(String(was));
+      return;
+    }
+    if (parsed === 0) {
+      saveMax(null);
+      return;
+    }
+    const n = Math.min(MAC_TASKS.max, Math.max(MAC_TASKS.min, parsed));
+    setDraft(String(n));
+    saveMax(n);
+  }, [draft, saveMax]);
+  useEffect(() => {
+    const on = (e: KeyboardEvent) => {
+      if (keyAway() || e.metaKey || e.ctrlKey || e.altKey || isTyping(e) || !mode || mode === "off") return;
+      if (e.key === "0") {
+        e.preventDefault();
+        saveMax(maxRef.current === null ? lastMaxRef.current : null);
+        return;
+      }
+      const by = e.key === "-" ? -1 : e.key === "+" || e.key === "=" ? 1 : 0;
+      if (!by) return;
+      e.preventDefault();
+      step(by);
+    };
+    window.addEventListener("keydown", on);
+    return () => window.removeEventListener("keydown", on);
+  }, [mode, saveMax, step]);
   const hint = USE_MAC.find(([m]) => m === mode)?.[2];
   const tip = hint ? tr(hint) : "";
   return (
-    <div className="mrow set-row" data-tip={tr("{tip}. Bots, workflows, browser work and folders with work that is not pushed stay on this server · U", { tip })}>
-      <span className="set-label">
-        {tr("Use my {cw} for tasks", { cw: tr(cw) })} <Kbd>U</Kbd>
-      </span>
-      <Segmented as="span" label={tr("Use my {cw} for tasks", { cw: tr(cw) })} value={mode ?? "off"} options={USE_MAC.map(([m, label]) => ({ value: m, label: tr(label) }))} onChange={pick} />
+    <>
+      <div className="mrow set-row" data-tip={tr("{tip}. Bots, workflows, browser work and folders with work that is not pushed stay on this server · U", { tip })}>
+        <span className="set-label">
+          {tr("Use my {cw} for tasks", { cw: tr(cw) })} <Kbd>U</Kbd>
+        </span>
+        {mode === null ? (
+          <Skeleton shape="block" className="mtop-skel-seg" />
+        ) : (
+          <Segmented as="span" label={tr("Use my {cw} for tasks", { cw: tr(cw) })} value={mode} options={USE_MAC.map(([m, label]) => ({ value: m, label: tr(label) }))} onChange={pick} />
+        )}
+      </div>
+      {mode && mode !== "off" && (
+        <div
+          className="mrow set-row"
+          data-tip={
+            max === null
+              ? tr("No task-count limit on your {cw}; its CPU and memory are still checked · − + 0", { cw: tr(cw) })
+              : tr("When this many of your tasks work on your {cw}, new ones stay on this server or wait for room. Its CPU and memory are checked too · − + 0", { cw: tr(cw) })
+          }
+        >
+          <span className="set-label">
+            {tr("Tasks on my {cw} at once", { cw: tr(cw) })} <Kbd>−</Kbd> <Kbd>+</Kbd> <Kbd>0</Kbd>
+          </span>
+          <span className="mac-tasks-step">
+            {max !== null && (
+              <>
+                <IconButton label={tr("Fewer")} tip={tr("Fewer · −")} onClick={() => step(-1)} disabled={max <= MAC_TASKS.min}>
+                  −
+                </IconButton>
+                <Input
+                  bare
+                  className="mac-tasks-num"
+                  type="text"
+                  inputMode="numeric"
+                  aria-label={tr("Tasks on my {cw} at once", { cw: tr(cw) })}
+                  value={draft}
+                  onChange={(e) => setDraft(e.target.value.replace(/\D+/g, "").slice(0, 3))}
+                  onBlur={commitDraft}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") e.currentTarget.blur();
+                    else if (e.key === "Escape") {
+                      setDraft(String(max));
+                      e.currentTarget.blur();
+                    } else if (e.key === "ArrowUp") {
+                      e.preventDefault();
+                      step(1);
+                    } else if (e.key === "ArrowDown") {
+                      e.preventDefault();
+                      step(-1);
+                    }
+                  }}
+                />
+                <IconButton label={tr("More")} tip={tr("More · +")} onClick={() => step(1)} disabled={max >= MAC_TASKS.max}>
+                  +
+                </IconButton>
+              </>
+            )}
+            <Segmented
+              as="span"
+              label={tr("Task limit on my {cw}", { cw: tr(cw) })}
+              value={max === null ? "none" : "limit"}
+              options={[
+                { value: "limit", label: tr("Limit") },
+                { value: "none", label: tr("No limit") },
+              ]}
+              onChange={setLimitMode}
+            />
+          </span>
+        </div>
+      )}
+    </>
+  );
+}
+
+/** How many of a person's tasks may work on their computer at once (server/settings.ts `MAC_TASKS`). */
+export const MAC_TASKS = { default: 3, min: 1, max: 999 };
+
+/** "Retry failed browser steps on my computer" (server/prompts.ts): when the server browser hits a captcha,
+ *  anti-bot check, or anything else that fails there, retry it on the paired computer first while it is online. On by default. */
+function CaptchaOnComputerRow({ cw }: { cw: string }) {
+  const tr = useT();
+  const [on, setOn] = useState(true);
+  useEffect(() => {
+    void api.settings().then((v) => setOn(v.captchaOnComputer !== false)).catch(() => {});
+  }, []);
+  const toggle = useCallback((next: boolean) => {
+    const was = on;
+    record(t(next ? "Retry failed browser steps on my {cw}: on" : "Retry failed browser steps on my {cw}: off", { cw: t(cw) }), () => {
+      setOn(was);
+      return api.saveSettings({ captchaOnComputer: was });
+    });
+    setOn(next);
+    void api.saveSettings({ captchaOnComputer: next }).catch(() => {});
+  }, [on, cw]);
+  return (
+    <div className="mrow set-row" data-tip={tr("On (default): when the server browser hits a captcha, bot check, or anything else that fails there and your {cw} is online, agents retry it on your {cw} before asking you", { cw: tr(cw) })}>
+      <Label htmlFor="captcha-on-computer" className="set-label">
+        {tr("Retry failed browser steps on my {cw}", { cw: tr(cw) })}
+      </Label>
+      <Switch id="captcha-on-computer" checked={on} onCheckedChange={toggle} />
     </div>
   );
 }

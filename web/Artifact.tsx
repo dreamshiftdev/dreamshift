@@ -3,7 +3,7 @@
 // or copies the claude.ai sign-in of a Chrome profile into it (desktop app, through window.taskdeskApp;
 // only the Mac's Chrome profiles can be read: Chrome on Windows binds its cookies to Chrome itself).
 // claude.ai blocks iframes (CSP frame-ancestors), so outside the desktop app "View" opens a new browser tab.
-import { createElement, useEffect, useRef, useState } from "react";
+import { createElement, useEffect, useMemo, useRef, useState } from "react";
 import { api, type Link } from "./api.ts";
 import { I } from "./icons.tsx";
 import { Button, Dot, Empty, IconButton, Select, Kbd } from "./ui.tsx";
@@ -11,6 +11,7 @@ import { Button as UiButton } from "./components/ui/button.tsx";
 import { Textarea } from "./components/ui/textarea.tsx";
 import { linkTarget } from "./mode.ts";
 import { openLink, PREVIEW_OK, previewNavKey } from "./links.ts";
+import { previewUrlHere } from "./netlinks.ts";
 import { FrameHost, framePlace, frameShot, frameSrc, isFilePreview } from "./framehost.ts";
 import { pickScript, type Picked } from "./picker.ts";
 import { isTyping } from "./typing.ts";
@@ -99,7 +100,10 @@ export const isArtifact = (url: string) => ARTIFACT_RE.test(url);
  *  this device's, and an https page cannot frame http). */
 const TAILNET = /^https:\/\/[\w-]+\.[\w-]+\.ts\.net(:\d+)?(\/|$)/;
 /** In an <iframe> (not the desktop app's webview): a task's files everywhere, tailnet pages in a browser. */
-const inFrame = (url: string) => isFilePreview(url) || (!inElectron && TAILNET.test(url));
+/** A share link of the server (server/meshshare.ts) on this page's own origin: `/s/<id>/`, which the server sends on to
+ *  the share's tailnet address or serves in a sandbox (a browser; the desktop app shows it in its webview). */
+const sharePage = (url: string) => !inElectron && typeof location !== "undefined" && /^\/s\/[a-f0-9]{12,32}(\/|$)/.test(url.startsWith(location.origin) ? url.slice(location.origin.length) : url);
+const inFrame = (url: string) => isFilePreview(url) || sharePage(url) || (!inElectron && TAILNET.test(url));
 /** A task's files (/preview/…) show in every client, tailnet pages in a browser too; the rest only in the desktop
  *  app's webview (links.ts `PREVIEW_OK`). */
 export const canPreview = (url: string) => inFrame(url) || (inElectron && PREVIEW_OK.test(url));
@@ -125,7 +129,7 @@ export type Preview = Link;
 
 /** Opens the preview pane (App listens). Outside the desktop app the artifact opens in a new browser tab. */
 export function viewArtifact(l: Link) {
-  if (!inElectron && !inFrame(l.url)) {
+  if (!inElectron && !inFrame(previewUrlHere(l.url, location.origin))) {
     openLink(l.url);
     return;
   }
@@ -215,7 +219,9 @@ async function shotOf(wv: WebviewEl, p: Picked, n: number): Promise<File | null>
 
 
 /** `onFail`: whether the page failed to load (App forgets such a preview on close, so no chip points to a dead page). */
-export function ArtifactPane({ preview, onClose, hidden, onFail, taskId }: { preview: Preview; onClose: () => void; hidden?: boolean; onFail?: (failed: boolean) => void; taskId: string }) {
+export function ArtifactPane({ preview: given, onClose, hidden, onFail, taskId }: { preview: Preview; onClose: () => void; hidden?: boolean; onFail?: (failed: boolean) => void; taskId: string }) {
+  // A share link (taskdesk://netshare/<id>, web/netlinks.ts) shows at this client's own address for it.
+  const preview = useMemo(() => ({ ...given, url: previewUrlHere(given.url, location.origin) }), [given]);
   const tr = useT();
   const tn = useTN();
   const ref = useRef<WebviewEl | null>(null);
@@ -261,9 +267,6 @@ export function ArtifactPane({ preview, onClose, hidden, onFail, taskId }: { pre
       pending.current = true;
     }
   };
-  useEffect(() => {
-    onFail?.(!!failed);
-  }, [failed, onFail]);
 
   // The element picker (picker.ts): P or the pointer button; a click in the page puts the element into the reply box.
   // Each run has its number: a page that navigates away mid-pick never answers, and a late answer of an old run is dropped.
@@ -467,16 +470,24 @@ export function ArtifactPane({ preview, onClose, hidden, onFail, taskId }: { pre
       if (f.isMainFrame === false || f.errorCode === -3) return;
       setFailed(f.errorDescription || "the page did not load");
     };
+    // tailscale serve returns HTTP 502 with an empty body when the local dev server is not running: Electron does not
+    // emit did-fail-load for HTTP errors, only did-navigate with httpResponseCode. Show the dead-server state instead
+    // of a blank white pane.
+    const onNavigate = (e: Event) => {
+      const code = (e as Event & { httpResponseCode?: number }).httpResponseCode;
+      if (code === 502 || code === 503 || code === 504) setFailed(`HTTP_${code}`);
+      sync();
+    };
     wv.addEventListener("dom-ready", onReady);
     wv.addEventListener("page-title-updated", onTitle);
     wv.addEventListener("did-start-loading", onStart);
     wv.addEventListener("did-stop-loading", onStop);
     wv.addEventListener("did-fail-load", onFail);
-    wv.addEventListener("did-navigate", sync);
+    wv.addEventListener("did-navigate", onNavigate);
     wv.addEventListener("did-navigate-in-page", sync);
     return () => {
       wv.removeEventListener("dom-ready", onReady);
-      wv.removeEventListener("did-navigate", sync);
+      wv.removeEventListener("did-navigate", onNavigate);
       wv.removeEventListener("did-navigate-in-page", sync);
       wv.removeEventListener("page-title-updated", onTitle);
       wv.removeEventListener("did-start-loading", onStart);
@@ -503,8 +514,10 @@ export function ArtifactPane({ preview, onClose, hidden, onFail, taskId }: { pre
   const goRef = useRef(go);
   goRef.current = go;
 
-  // The dev server this page belongs to (the task's .claude/launch.json, server/devservers.ts): Taskdesk starts and
-  // restarts it in one click. Looked up again when the page fails, so a launch.json written since counts.
+  const reloadRef = useRef(reload);
+  reloadRef.current = reload;
+  // The dev server this page belongs to (the task's .taskdesk/launch.json, server/devservers.ts): Taskdesk starts and
+  // restarts it in one click. Looked up again when the page fails or when entering the chat, so a running server counts.
   const [dev, setDev] = useState<DevServer | null>(null);
   const [devBusy, setDevBusy] = useState<"" | "start" | "restart">("");
   const [devErr, setDevErr] = useState<{ error: string; log: string } | null>(null);
@@ -516,7 +529,7 @@ export function ArtifactPane({ preview, onClose, hidden, onFail, taskId }: { pre
     return () => {
       gone = true;
     };
-  }, [taskId, preview.url, framed, shown, failed !== ""]);
+  }, [taskId, preview.url, framed, shown, failed !== "", !!hidden]);
   const runDev = async (kind: "start" | "restart") => {
     if (!dev || devBusy) return;
     setDevBusy(kind);
@@ -525,6 +538,7 @@ export function ArtifactPane({ preview, onClose, hidden, onFail, taskId }: { pre
       const r = kind === "start" ? await api.devServerStart(taskId, dev.name) : await api.devServerRestart(taskId, dev.name);
       if (r.ok) {
         setFailed("");
+        setDev((d) => (d ? { ...d, running: true, url: r.url ?? d.url, port: r.port ?? d.port } : d));
         let moved = false;
         if (r.url && r.url !== preview.url && PREVIEW_OK.test(r.url)) {
           try {
@@ -542,6 +556,23 @@ export function ArtifactPane({ preview, onClose, hidden, onFail, taskId }: { pre
       setDevBusy("");
     }
   };
+  const dead = Boolean(failed || (dev && !dev.running));
+  useEffect(() => {
+    onFail?.(dead);
+  }, [dead, onFail]);
+  // Returning to a chat whose preview failed to load (e.g. brief offline/reconnect): try reloading once automatically.
+  const wasHidden = useRef(!!hidden);
+  useEffect(() => {
+    const entered = wasHidden.current && !hidden;
+    wasHidden.current = !!hidden;
+    if (entered && shown && dead) reloadRef.current();
+  }, [hidden, shown, dead]);
+  useEffect(() => {
+    if (hidden || !shown || !dead) return;
+    const onOnline = () => reloadRef.current();
+    window.addEventListener("online", onOnline);
+    return () => window.removeEventListener("online", onOnline);
+  }, [hidden, shown, dead]);
   const runDevRef = useRef(runDev);
   runDevRef.current = runDev;
   useEffect(() => {
@@ -718,9 +749,9 @@ export function ArtifactPane({ preview, onClose, hidden, onFail, taskId }: { pre
           {tr("Signed in with Chrome profile “{name}”.", { name: done })}
         </div>
       )}
-      {shown && failed && (() => {
-        // The page did not load: an empty state in the pane's place (the webview stays mounted, hidden, so Try again works).
-        const why = previewFailure(preview.url, failed);
+      {shown && dead && (() => {
+        // The page did not load (or its configured dev server is stopped): an empty state in the pane's place.
+        const why = failed ? previewFailure(preview.url, failed) : "stopped";
         const where = previewAddress(preview.url);
         return (
           <Empty
@@ -746,18 +777,15 @@ export function ArtifactPane({ preview, onClose, hidden, onFail, taskId }: { pre
                         {tr("Ask the agent to fix it")}
                       </Button>
                     ) : (
-                      <Button size="sm" icon={<I.reload />} onClick={() => reload()}>
-                        {tr("Try again")}
+                      <Button size="sm" icon={<I.sparkle />} onClick={() => window.dispatchEvent(new CustomEvent("taskdesk:send", { detail: { taskId, text: restartAsk({ url: preview.url, label: preview.label ?? "" }) } }))}>
+                        {tr("Ask the agent to start it")}
                       </Button>
                     )}
                   </div>
                 ) : (
                   <div className="preview-dead-row">
-                    <Button variant="primary" size="sm" icon={<I.sparkle />} onClick={() => window.dispatchEvent(new CustomEvent("taskdesk:draft", { detail: { taskId, text: restartAsk({ url: preview.url, label: preview.label ?? "" }) } }))}>
+                    <Button variant="primary" size="sm" icon={<I.sparkle />} onClick={() => window.dispatchEvent(new CustomEvent("taskdesk:send", { detail: { taskId, text: restartAsk({ url: preview.url, label: preview.label ?? "" }) } }))}>
                       {tr("Ask the agent to start it")}
-                    </Button>
-                    <Button size="sm" icon={<I.reload />} onClick={() => reload()}>
-                      {tr("Try again")}
                     </Button>
                   </div>
                 )}
@@ -767,12 +795,12 @@ export function ArtifactPane({ preview, onClose, hidden, onFail, taskId }: { pre
               </>
             }
           >
-            {dev
-              ? tr("It is the dev server “{name}” of this task's .claude/launch.json. Taskdesk can start it for you.", { name: dev.name })
-              : <>
-                  {why === "stopped" && tr("Nothing answers at its address any more. The task that started it may have stopped it when it was done.")}
-                  {why === "local" && tr("Is its server still running?")}
-                </>}
+            {!dev && (
+              <>
+                {why === "stopped" && tr("Nothing answers at its address any more. The task that started it may have stopped it when it was done.")}
+                {why === "local" && tr("Is its server still running?")}
+              </>
+            )}
             {where && (
               <span className="preview-dead-addr" title={preview.url}>
                 <Dot tone="warn" size="sm" />
@@ -814,7 +842,7 @@ export function ArtifactPane({ preview, onClose, hidden, onFail, taskId }: { pre
         src: preview.url,
         partition: "persist:claude",
         allowpopups: "true",
-        className: failed ? "preview-view is-dead" : "preview-view",
+        className: dead ? "preview-view is-dead" : "preview-view",
       })}
     </aside>
   );

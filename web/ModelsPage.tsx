@@ -11,11 +11,13 @@ import { useAntigravitySignIn } from './AntigravitySignIn.tsx';
 import { I } from './icons.tsx';
 import { type KeyboardEvent, useCallback, useEffect, useId, useRef, useState } from 'react';
 import { record } from './undo.ts';
-import { api, logoKey, signsIn, urlEditable, type Model, type ProviderKind, type ProviderStatus, type ProviderAccountGrant, type RouteMode, type TeamAccount, type Use } from './api.ts';
+import { api, logoKey, signsIn, urlEditable, type Fallback, type Model, type ProviderKind, type ProviderStatus, type ProviderStub, type ProviderAccountGrant, type RouteMode, type TeamAccount, type Use } from './api.ts';
+import { Skeleton } from './components/ui/skeleton.tsx';
 import { OrderChoice, TopLabel, useSubscriptionOrder } from './SubscriptionOrder.tsx';
 import { SubChips } from './SubChips.tsx';
 import { roomOf } from './suborder.ts';
 import { KIND_INFO, OneBar, claudeWins, resetText } from './dialogs.tsx';
+import { SecretLink } from './secretlink.tsx';
 import { ProviderCard } from './ProviderCard.tsx';
 import { ProviderWizard } from './ProviderWizard.tsx';
 import { mergeProvider } from './providerwizard.ts';
@@ -119,20 +121,67 @@ function providerState(p: ProviderStatus, limit: { resetsAt: number | null } | n
   return { text: t('Ready'), tone: 'ok' };
 }
 
+/** Shimmer placeholder matching a ProviderCard inside `.mcards` while its subsection loads. */
+function ProviderCardSkeleton({ count = 1, bar = true }: { count?: number; bar?: boolean }) {
+  return (
+    <>
+      {Array.from({ length: count }, (_, i) => (
+        <div key={i} className="pcard pcard-skel" aria-hidden="true">
+          <span className="pcard-pick static">
+            <span className="acct-head">
+              <Skeleton shape="circle" className="pcard-skel-logo" />
+              <Skeleton className={i % 2 ? 'pcard-skel-name short' : 'pcard-skel-name'} />
+              <Skeleton className="pcard-skel-badge" />
+            </span>
+            <Skeleton className={i % 2 ? 'pcard-skel-sub wide' : 'pcard-skel-sub'} />
+            {bar && <Skeleton className="pcard-skel-bar" />}
+          </span>
+        </div>
+      ))}
+    </>
+  );
+}
+
+/** Shimmer placeholder for a whole vendor section before `/api/providers?fast=1` returns. */
+function VendorSectionSkeleton({ rows = 2 }: { rows?: number }) {
+  return (
+    <div className="pcards pcards-skel" aria-hidden="true">
+      <div className="acct-section pcards-vendor">
+        <span className="pcards-chev">
+          <I.chevronDown />
+        </span>
+        <Skeleton shape="circle" className="pcards-skel-logo" />
+        <Skeleton className="pcards-skel-title" />
+      </div>
+      <div className="mcards">
+        <ProviderCardSkeleton count={rows} />
+      </div>
+    </div>
+  );
+}
+
 /** `onSignIn`: opens a provider's own sign-in (Codex: ChatGPT, Antigravity: Google) in the app's terminal; it runs as
  * the person on a shared server. */
 export function ModelsPage({ onClose, onSaved, onSignIn }: { onClose: () => void; onSaved: (message: string) => void; onSignIn?: (label: string, call: () => Promise<{ terminalId: string }>) => void }) {
   const tr = useT();
   const cached = useModels();
   const [accounts, setAccounts] = useState<TeamAccount[] | null>(null);
+  const [stubs, setStubs] = useState<ProviderStub[] | null>(() =>
+    cached.loaded ? cached.providers.map((p) => ({ id: p.id, kind: p.kind, name: p.name, ...(p.agent ? { agent: p.agent } : {}) })) : null,
+  );
   const [providers, setProviders] = useState<ProviderStatus[]>(() => cached.providers);
+  const [loadedIds, setLoadedIds] = useState<Set<string>>(() => new Set(cached.providers.map((p) => p.id)));
+  const [fastSubs, setFastSubs] = useState<string[] | undefined>(undefined);
+  const [fastFallback, setFastFallback] = useState<Fallback | undefined>(undefined);
+  const [metaLoaded, setMetaLoaded] = useState(false);
   const [models, setModels] = useState<Model[]>(() => cached.models);
   const [use, setUse] = useState<Use>(() => cached.use);
   const [error, setError] = useState('');
-  const [loading, setLoading] = useState(true);
+  const [accountsLoading, setAccountsLoading] = useState(true);
   const [providersLoading, setProvidersLoading] = useState(true);
+  const loading = accountsLoading || providersLoading;
   const [checkingIds, setCheckingIds] = useState<string[]>([]);
-  const providersReq = useRef(0);
+  const loadSeq = useRef(0);
   const providersRef = useRef(providers);
   providersRef.current = providers;
   const modelsRef = useRef(models);
@@ -168,53 +217,120 @@ export function ModelsPage({ onClose, onSaved, onSignIn }: { onClose: () => void
   const me = myId();
 
   const loadProviders = useCallback(() => {
+    const seq = ++loadSeq.current;
     const rev = modelsUseRev();
-    const req = ++providersReq.current;
     setProvidersLoading(true);
+    const modelsReq = api.models().catch(() => null);
     api
-      .providers()
-      .then((r) => {
-        if (req !== providersReq.current) return;
-        providersRef.current = r.providers;
-        setProviders(r.providers);
+      .providersFast()
+      .then(async (fast) => {
+        if (seq !== loadSeq.current) return;
+        setStubs(fast.providers);
+        setFastSubs(fast.subscriptions ?? []);
+        setFastFallback(fast.fallback);
+        if (fast.routeMode) setMode(fast.routeMode);
+        if (rev === modelsUseRev()) setUse(fast.use);
+        setMetaLoaded(true);
+
+        const validIds = new Set(fast.providers.map((p) => p.id));
+        setProviders((prev) => prev.filter((p) => validIds.has(p.id)));
+
+        // Load each vendor's providers together so every subsection transitions from skeleton to real cards as one unit.
+        const claudeStub = fast.providers.find((p) => p.id === 'claude');
+        const vendorGroups = byVendor(fast.providers.filter((p) => p.id !== 'claude'));
+        const collected = new Map<string, ProviderStatus>();
+
+        const claudeTask = claudeStub
+          ? api
+              .providerStatus(claudeStub.id)
+              .then((st) => {
+                if (seq !== loadSeq.current) return;
+                collected.set(st.id, st);
+                setProviders((prev) => [...prev.filter((x) => x.id !== st.id), st]);
+                setLoadedIds((prev) => new Set(prev).add(st.id));
+              })
+              .catch(() => {})
+          : Promise.resolve();
+
+        const vendorTasks = vendorGroups.map(({ providers: groupStubs }) =>
+          Promise.all(groupStubs.map((p) => api.providerStatus(p.id)))
+            .then((statuses) => {
+              if (seq !== loadSeq.current) return;
+              const ids = new Set(statuses.map((s) => s.id));
+              for (const s of statuses) collected.set(s.id, s);
+              setProviders((prev) => [...prev.filter((x) => !ids.has(x.id)), ...statuses]);
+              setLoadedIds((prev) => {
+                const next = new Set(prev);
+                for (const s of statuses) next.add(s.id);
+                return next;
+              });
+              setCheckingIds((prev) => prev.filter((id) => !ids.has(id)));
+            })
+            .catch((e) => {
+              if (seq !== loadSeq.current) return;
+              setError((e as Error).message);
+            }),
+        );
+
+        await Promise.all([claudeTask, ...vendorTasks]);
+        if (seq !== loadSeq.current) return;
+
+        const orderedProviders = fast.providers.map((p) => collected.get(p.id)).filter((p): p is ProviderStatus => !!p);
+        providersRef.current = orderedProviders;
         setCheckingIds([]);
-        if (rev === modelsUseRev()) setUse(r.use);
-        seedModels(modelsRef.current, r.providers, r.use, rev);
+        let fetchedModels = await modelsReq;
+        if (seq !== loadSeq.current) return;
+        const needAgyModels = orderedProviders.some((p) => p.kind === 'antigravity' && p.ready && !(fetchedModels ?? []).some((m) => m.provider === p.id && m.id));
+        if (needAgyModels) {
+          fetchedModels = await api.models().catch(() => fetchedModels);
+          if (seq !== loadSeq.current) return;
+        }
+        if (fetchedModels) {
+          modelsRef.current = fetchedModels;
+          setModels(fetchedModels);
+        }
+        seedModels(fetchedModels ?? modelsRef.current, orderedProviders, fast.use, rev);
       })
-      .catch((e) => {
-        if (req !== providersReq.current) return;
-        setCheckingIds([]);
-        setError((e as Error).message);
+      .catch(() => {
+        return Promise.all([api.providers(), api.models()])
+          .then(([r, m]) => {
+            if (seq !== loadSeq.current) return;
+            setStubs(r.providers.map((p) => ({ id: p.id, kind: p.kind, name: p.name, ...(p.agent ? { agent: p.agent } : {}) })));
+            providersRef.current = r.providers;
+            setProviders(r.providers);
+            setLoadedIds(new Set(r.providers.map((p) => p.id)));
+            setCheckingIds([]);
+            setFastSubs(r.subscriptions ?? []);
+            setFastFallback(r.fallback);
+            modelsRef.current = m;
+            setModels(m);
+            if (rev === modelsUseRev()) setUse(r.use);
+            setMetaLoaded(true);
+            seedModels(m, r.providers, r.use, rev);
+          })
+          .catch((e) => {
+            if (seq !== loadSeq.current) return;
+            setCheckingIds([]);
+            setError((e as Error).message);
+          });
       })
       .finally(() => {
-        if (req === providersReq.current) setProvidersLoading(false);
+        if (seq === loadSeq.current) setProvidersLoading(false);
       });
-    api
-      .models()
-      .then((m) => {
-        if (req !== providersReq.current) return;
-        modelsRef.current = m;
-        setModels(m);
-        seedModels(m, providersRef.current, undefined, rev);
-      })
-      .catch(() => {});
   }, []);
   const load = useCallback(
     (refresh?: unknown) => {
-      setLoading(true);
+      setAccountsLoading(true);
       api
         .teamAccounts(refresh === true)
         .then((a) => (setAccounts(a), setError('')))
         .catch((e) => setError((e as Error).message))
-        .finally(() => setLoading(false));
+        .finally(() => setAccountsLoading(false));
       loadProviders();
     },
     [loadProviders],
   );
   useEffect(load, [load]);
-  useEffect(() => {
-    api.settings().then((s) => setMode(s.routeMode ?? 'balanced'), () => {});
-  }, []);
   const pickMode = (m: RouteMode) => {
     if (m === mode) return;
     const was = mode;
@@ -227,23 +343,34 @@ export function ModelsPage({ onClose, onSaved, onSignIn }: { onClose: () => void
   };
   const usable = sortByRank((accounts ?? []).filter((a) => a.mayUse));
   const notShared = (accounts ?? []).filter((a) => !a.mayUse);
-  const others = providers.filter((p) => p.id !== 'claude');
+  const otherStubs = (stubs ?? providers).filter((p) => p.id !== 'claude');
+  const providerById = new Map(providers.map((p) => [p.id, p]));
   // Room left on the account new tasks use (the one in use, else the first with room), for "Most room left".
   const inUse = usable.find((a) => a.active) ?? usable.find((a) => !a.limitedUntil && !a.problem) ?? null;
   const claudeRoom = inUse?.usage ? roomOf([inUse.usage.fiveHour, inUse.usage.sevenDay].filter((w): w is NonNullable<typeof w> => !!w)) : null;
-  // Claude first among the vendors Automatic does not rank (vendors.ts); the Claude accounts only once there is one.
-  type Shown = Section & { list: ProviderStatus[] };
+  // Claude first among the vendors Automatic does not rank (vendors.ts); the Claude accounts only once there is one (or while loading).
+  type Shown = Section & { list: ProviderStatus[]; stubs: ProviderStub[]; loading: boolean };
+  const claudeLoading = accounts === null;
   const unordered: Shown[] = vendorOrder([
-    ...((accounts ?? []).length ? [{ id: 'claude' as const, label: 'Claude', ready: usable.length > 0, list: [] }] : []),
-    ...byVendor(others).map(({ vendor, providers: list }) => ({ id: vendor.id, label: tr(vendor.label), ready: list.some((p) => p.ready), list })),
+    ...(claudeLoading || (accounts ?? []).length > 0
+      ? [{ id: 'claude' as const, label: 'Claude', ready: claudeLoading || usable.length > 0, list: [], stubs: [], loading: claudeLoading }]
+      : []),
+    ...byVendor(otherStubs).map(({ vendor, providers: vStubs }) => {
+      const secLoading = vStubs.some((s) => !loadedIds.has(s.id));
+      const list = vStubs.map((s) => providerById.get(s.id)).filter((p): p is ProviderStatus => !!p);
+      return { id: vendor.id, label: tr(vendor.label), ready: secLoading ? true : list.some((p) => p.ready), list, stubs: vStubs, loading: secLoading };
+    }),
   ]);
   const fail = (e: unknown) => setError((e as Error).message);
   // The vendors with a ready subscription first, in the order Automatic tries them (the chips on top), then the rest,
   // which run only when picked.
-  const order = useSubscriptionOrder({ providers, claudeReady: usable.length > 0, rev: providers, claudeRoom, onSaved, onError: fail });
-  const vendorOfSub = (id: string) => (id === 'claude' ? 'claude' : (() => { const p = providers.find((x) => x.id === id); return p ? vendorOf(p.kind, p.agent) : null; })());
-  const ordered = order.ready.length > 1;
-  const ranked: string[] = ordered ? [...new Set(order.shown.map(vendorOfSub))].filter((v): v is NonNullable<typeof v> => !!v && unordered.some((x) => x.id === v)) : [];
+  const order = useSubscriptionOrder({ providers, claudeReady: usable.length > 0, rev: providers, claudeRoom, initialSubs: fastSubs, initialFallback: fastFallback, onSaved, onError: fail });
+  const vendorOfSub = (id: string) => (id === 'claude' ? 'claude' : (() => { const p = (stubs ?? providers).find((x) => x.id === id); return p ? vendorOf(p.kind, p.agent) : null; })());
+  const subsPending = !metaLoaded || claudeLoading || (fastSubs ?? []).some((id) => id !== 'claude' && !loadedIds.has(id));
+  const ordered = !subsPending && order.ready.length > 1;
+  const showOrderSkeleton = subsPending && (fastSubs?.length ?? 0) > 1;
+  const orderIds = subsPending ? (fastSubs ?? []) : order.shown;
+  const ranked: string[] = ordered || showOrderSkeleton ? [...new Set(orderIds.map(vendorOfSub))].filter((v): v is NonNullable<typeof v> => !!v && unordered.some((x) => x.id === v)) : [];
   const sections: Shown[] = [...ranked.map((v) => unordered.find((x) => x.id === v)!), ...unordered.filter((x) => !ranked.includes(x.id))];
   const current = use ?? cached.use;
   const providersChanged = () => (loadProviders(), void refreshModels());
@@ -266,6 +393,7 @@ export function ModelsPage({ onClose, onSaved, onSignIn }: { onClose: () => void
   };
   const removeProvider = (p: ProviderStatus) => {
     setProviders((l) => l.filter((x) => x.id !== p.id));
+    setStubs((l) => l?.filter((x) => x.id !== p.id) ?? l);
     api.removeProvider(p.id).then(() => onSaved(tr('{name} removed.', { name: p.name })), fail).finally(providersChanged);
   };
   const pickDefault = (p: { provider: string; model: string }) => {
@@ -364,7 +492,7 @@ export function ModelsPage({ onClose, onSaved, onSignIn }: { onClose: () => void
         items={items}
       >
         {capFor === a.id && <CapForm a={a} onCancel={() => setCapFor(null)} onSave={(cap) => saveCap(a, cap)} />}
-        {admin && sharing === a.id && <Sharing a={a} onSaved={() => load()} onError={setError} onChange={(c) => setAccounts((l) => l?.map((x) => (x.id === a.id ? { ...x, ...c } : x)) ?? l)} />}
+        {admin && sharing === a.id && <Sharing a={a} onClose={() => setSharing(null)} onSaved={() => load()} onError={setError} onChange={(c) => setAccounts((l) => l?.map((x) => (x.id === a.id ? { ...x, ...c } : x)) ?? l)} />}
       </ProviderCard>
     );
   };
@@ -393,8 +521,6 @@ export function ModelsPage({ onClose, onSaved, onSignIn }: { onClose: () => void
       ...(p.key ? [{ label: p.ready ? tr('Replace key') : tr('Enter key'), run: () => (setKeyFor(p.id), setKeyValue('')) }] : []),
       ...(admin ? [{ label: tr('Remove'), danger: true, confirm: tr('Click again to remove'), run: () => removeProvider(p) }] : []),
     ];
-    const count = models.filter((m) => m.provider === p.id).length;
-    const statusLine = [p.status, count && !/\bmodels?\b/i.test(p.status) ? (count === 1 ? tr('1 model') : tr('{n} models', { n: count })) : ''].filter(Boolean).join(' · ');
     const checking = !p.ready && checkingIds.includes(p.id);
     return (
       <ProviderCard
@@ -413,25 +539,39 @@ export function ModelsPage({ onClose, onSaved, onSignIn }: { onClose: () => void
           )
         }
         sub={[p.email, p.name !== kindLabel && kindLabel ? tr(kindLabel) : ''].filter(Boolean).join(' · ')}
-        note={checking ? <Shimmer>{tr('Sign-in complete. Checking your connection…')}</Shimmer> : statusLine}
+        note={checking ? <Shimmer>{tr('Sign-in complete. Checking your connection…')}</Shimmer> : !p.ready ? p.status : undefined}
         noteBad={!p.ready && !checking}
         bars={p.ready ? <OneBar wins={providerWins(p.usage)} /> : undefined}
         items={items}
       >
-        {p.accountGrants?.filter((g) => g.source !== me || sharing === p.id || (p.accountGrants?.length ?? 0) > 1).map((g) => (
-          <div className="mrow-form" key={g.id}>
-            <span>{g.email || personName(g.source)} · {g.owner === 'company' ? tr('Company') : personName(g.owner)}</span>
-            {g.source !== me && <span className="muted"> · {eligible(g) ? tr('Shared account') : tr('Private account')}</span>}
-            {p.accountGrants && p.accountGrants.length > 1 && eligible(g) &&
-              <Button size="sm" variant="ghost" disabled={p.accountOrder?.[0] === g.id} onClick={() => preferAccount(p, g)}>
-                {p.accountOrder?.[0] === g.id ? tr('First choice') : tr('Use first')}
-              </Button>}
-            {admin && sharing === p.id && <Sharing a={{ ...g, id: p.id }} onSaved={loadProviders} onError={setError}
-              onChange={(change) => setProviders((list) => list.map((item) => item.id === p.id
-                ? { ...item, accountGrants: item.accountGrants?.map((grant) => grant.id === g.id ? { ...grant, ...change } : grant) } : item))}
-              saveGrant={(change) => api.providerAccountSharing(p.id, g.id, change)} />}
+        {p.key && p.kind !== 'claude' && (
+          <div className="pcard-secret">
+            <SecretLink name={p.key} />
           </div>
-        ))}
+        )}
+        {p.accountGrants?.filter((g) => g.source !== me || sharing === p.id || (p.accountGrants?.length ?? 0) > 1).map((g) => {
+          const showMeta = g.source !== me || (p.accountGrants?.length ?? 0) > 1;
+          return (
+            <div className="team-grant" key={g.id}>
+              {showMeta && (
+                <div className="team-grant-head">
+                  <span className="team-grant-label">
+                    {g.email || personName(g.source)} · {g.owner === 'company' ? tr('Company') : personName(g.owner)}
+                    {g.source !== me && <span className="muted"> · {eligible(g) ? tr('Shared account') : tr('Private account')}</span>}
+                  </span>
+                  {p.accountGrants && p.accountGrants.length > 1 && eligible(g) &&
+                    <Button size="sm" variant="ghost" disabled={p.accountOrder?.[0] === g.id} onClick={() => preferAccount(p, g)}>
+                      {p.accountOrder?.[0] === g.id ? tr('First choice') : tr('Use first')}
+                    </Button>}
+                </div>
+              )}
+              {admin && sharing === p.id && <Sharing a={{ ...g, id: p.id }} onClose={() => setSharing(null)} onSaved={loadProviders} onError={setError}
+                onChange={(change) => setProviders((list) => list.map((item) => item.id === p.id
+                  ? { ...item, accountGrants: item.accountGrants?.map((grant) => grant.id === g.id ? { ...grant, ...change } : grant) } : item))}
+                saveGrant={(change) => api.providerAccountSharing(p.id, g.id, change)} />}
+            </div>
+          );
+        })}
         {emailFor === p.id && <ProviderEmailForm provider={p} onClose={() => setEmailFor(null)} onSaved={providersChanged} />}
         {keyFor === p.id && (
           <div className="mrow-form team-keyform">
@@ -519,71 +659,96 @@ export function ModelsPage({ onClose, onSaved, onSignIn }: { onClose: () => void
         <div className="mtop-line">
           <TopLabel label={tr('Preferred AI model')} info={tr('The model new tasks start on. Automatic picks one for each task by how hard it looks. A model you pick in a task wins there.')} />
           <span className="mtop-ctl">
-            <Popover open={picker} onOpenChange={setPicker}>
-              <PopoverTrigger asChild>
-              <Button variant="ghost" size="sm" className="models-select" tip={tr('Change the preferred model · M')}>
-                {current && (() => {
-                  const prov = providers.find((p) => p.id === current.provider);
-                  const kind = prov ? logoKey(prov) : cached.providerKind(current.provider);
-                  return kind ? <Logo kind={kind} size={14} /> : null;
-                })()}
-                {current ? (models.length || providers.length ? modelName(models, providers, current) : cached.label(current)) : tr('Model')} <span className="muted">▾</span>
-              </Button>
-              </PopoverTrigger>
-              <PopoverContent className="mpicker" collisionPadding={8}>
-                <ModelPicker className="pick" auto models={models} providers={providers.filter((p) => p.ready || p.id === 'claude')} current={current ?? AUTO_PICK} onClose={() => setPicker(false)} onPick={pickDefault} />
-              </PopoverContent>
-            </Popover>
+            {!metaLoaded && !current ? (
+              <Skeleton shape="block" className="mtop-skel-ctl" />
+            ) : (
+              <Popover open={picker} onOpenChange={setPicker}>
+                <PopoverTrigger asChild>
+                <Button variant="ghost" size="sm" className="models-select" tip={tr('Change the preferred model · M')}>
+                  {current && (() => {
+                    const prov = providers.find((p) => p.id === current.provider);
+                    const kind = prov ? logoKey(prov) : cached.providerKind(current.provider);
+                    return kind ? <Logo kind={kind} size={14} /> : null;
+                  })()}
+                  {current ? (models.length || providers.length ? modelName(models, providers, current) : cached.label(current)) : tr('Model')} <span className="muted">▾</span>
+                </Button>
+                </PopoverTrigger>
+                <PopoverContent className="mpicker" collisionPadding={8}>
+                  <ModelPicker className="pick" auto models={models} providers={providers.filter((p) => p.ready || p.id === 'claude')} current={current ?? AUTO_PICK} onClose={() => setPicker(false)} onPick={pickDefault} />
+                </PopoverContent>
+              </Popover>
+            )}
           </span>
         </div>
         {isAutoPick(current) && (
           <div className="mtop-line">
             <TopLabel label={tr('Automatic leans to')} info={tr('How often Automatic takes the strong model. Economy saves usage, Quality runs every task on the strong model.')} />
             <span className="mtop-ctl">
-              <Segmented as="span" label={tr('Automatic leans to')} value={mode} onChange={pickMode} options={(Object.keys(ROUTE_MODE_INFO) as RouteMode[]).map((m) => ({ value: m, label: tr(ROUTE_MODE_INFO[m].label), tip: tr(ROUTE_MODE_INFO[m].tip) }))} />
+              {!metaLoaded ? (
+                <Skeleton shape="block" className="mtop-skel-seg" />
+              ) : (
+                <Segmented as="span" label={tr('Automatic leans to')} value={mode} onChange={pickMode} options={(Object.keys(ROUTE_MODE_INFO) as RouteMode[]).map((m) => ({ value: m, label: tr(ROUTE_MODE_INFO[m].label), tip: tr(ROUTE_MODE_INFO[m].tip) }))} />
+              )}
             </span>
           </div>
         )}
-        {ordered && (
+        {(ordered || showOrderSkeleton) && (
           <div className="mtop-line">
             <TopLabel label={tr('Priority of usage of subscriptions')} info={order.auto ? tr('Automatic picks among these, and when one runs out the next takes over: the one with the most usage left (your order breaks ties). Pay-per-use providers and local models only run when you pick them.') : tr('Automatic picks among these, and when one runs out the next takes over: the first one in this order with room. Pay-per-use providers and local models only run when you pick them.')} />
-            <span className="mtop-ctl mtop-stack">
-              <OrderChoice value={order.fb.by} onChange={order.pick} />
-              <SubChips ids={order.shown} auto={order.auto} providers={providers} room={order.roomFor} onOrder={order.reorder} />
-            </span>
+            {showOrderSkeleton ? (
+              <span className="mtop-ctl mtop-stack" role="status" aria-busy="true" aria-label={tr('Loading')}>
+                <Skeleton shape="block" className="mtop-skel-order" />
+                <div className="msubs-skel" aria-hidden="true">
+                  {(fastSubs ?? []).map((id) => (
+                    <Skeleton key={id} shape="block" className="mtop-skel-chip" />
+                  ))}
+                </div>
+              </span>
+            ) : (
+              <span className="mtop-ctl mtop-stack td-enter">
+                <OrderChoice value={order.fb.by} onChange={order.pick} />
+                <SubChips ids={order.shown} auto={order.auto} providers={providers} room={order.roomFor} onOrder={order.reorder} />
+              </span>
+            )}
           </div>
         )}
       </div>
 
       {error && <Notice tone="danger" inline>{error}</Notice>}
 
-      {!accounts && !error && (
-        <div className="mgroup">
-          <div className="mrow skel"><span className="skel-line w40" /></div>
+      {!metaLoaded && accounts === null && !providers.length && !error && (
+        <div className="mlist" role="status" aria-busy="true" aria-label={tr('Loading')}>
+          <VendorSectionSkeleton rows={3} />
+          <VendorSectionSkeleton rows={1} />
         </div>
       )}
-      {sections.length > 0 && (
+      {sections.length > 0 && (metaLoaded || accounts !== null || providers.length > 0) && (
         <div className="mlist">
           {sections.map((sec) => {
             const claude = sec.id === 'claude';
             const shut = folded.includes(sec.id);
-            const count = claude ? (accounts ?? []).length : sec.list.length;
+            const count = claude ? (accounts ?? []).length : sec.stubs.length || sec.list.length;
+            const logoKind = claude ? 'claude' : logoKey(sec.list[0] ?? sec.stubs[0]);
             return (
               <div key={sec.id} className={`pcards ${shut ? 'folded' : ''}`}>
                 <button /* design-lint: allow a section title that folds its section, like the To-dos lanes */ type="button" className="acct-section pcards-vendor" aria-expanded={!shut} aria-controls={`mcards-${sec.id}`} onClick={() => fold(sec.id)} data-tip={tr('Fold')}>
                   <span className="pcards-chev">
                     <I.chevronDown />
                   </span>
-                  <Logo kind={claude ? 'claude' : logoKey(sec.list[0])} size={18} />
+                  <Logo kind={logoKind} size={18} />
                   <span>
                     {sec.label}
                     {claude && !shut ? <span className="muted"> · {tr('tasks use the first account with room')}</span> : null}
-                    {shut ? <span className="muted"> · {count}</span> : null}
+                    {shut && !sec.loading ? <span className="muted"> · {count}</span> : null}
                   </span>
                 </button>
                 {!shut && (
-                  <>
-                    <div className="mcards" id={`mcards-${sec.id}`}>
+                  sec.loading ? (
+                    <div className="mcards" id={`mcards-${sec.id}`} role="status" aria-busy="true" aria-label={tr('Loading')}>
+                      <ProviderCardSkeleton count={claude ? 3 : Math.max(1, sec.stubs.length)} />
+                    </div>
+                  ) : (
+                    <div className="mcards td-enter" id={`mcards-${sec.id}`}>
                       {claude ? (
                         <>
                           {usable.map((a, i) => accountRow(a, i))}
@@ -593,14 +758,14 @@ export function ModelsPage({ onClose, onSaved, onSignIn }: { onClose: () => void
                         sec.list.map(providerRow)
                       )}
                     </div>
-                  </>
+                  )
                 )}
               </div>
             );
           })}
         </div>
       )}
-      {accounts && !sections.length && (
+      {accounts && metaLoaded && !sections.length && (
         <div className="pcard pcard-empty">
           <span className="acct-note">{tr(NO_PROVIDER)}</span>
           <Button variant="primary" size="sm" icon={<I.plus />} kbd="A" onClick={() => setAddKind('any')}>

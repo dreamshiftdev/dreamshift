@@ -16,14 +16,14 @@
 //   POST   /api/inbox/sync                     read every channel now
 //   POST   /api/inbox/rules                    { rules } the person's sorting rules, given to every conversation's agent (the person or their agents)
 //   POST   /api/inbox/splits                   { splits } the person's split inbox tabs (web/inboxsplits.ts; null: the defaults; person only)
-//   POST   /api/inbox/auto                     { on?, provider?, model? } drafts on their own and their model (person only)
-//   POST   /api/inbox/sources                  { channel, account, label?, connector?, level? } → a new channel; a session studies the style
+//   POST   /api/inbox/auto                     { on?, provider?, model? } the Inbox manager on/off and its model (person only)
+//   POST   /api/inbox/sources                  { channel, account, label?, connector?, level? } → a new channel; the Inbox manager studies the style
 //   POST   /api/inbox/sources/:id              { label?, level?, style? } (style: the person's own edit of the profile)
 //   DELETE /api/inbox/sources/:id              the channel and its threads
 //   POST   /api/inbox/sources/:id/study        study the writing style again
 //   POST   /api/inbox/sources/:id/style        { style, samples } | { error } (the study's result)
 //   POST   /api/inbox/threads                  { source, ext, subject?, url?, people?, summary?, state?, draft?, messages? } → upsert;
-//                                              a new message from someone else starts the thread's session (research + draft)
+//                                              a new message from someone else goes to the Inbox manager's next round (when on)
 //   GET    /api/inbox/threads/:id              the whole thread
 //   POST   /api/inbox/threads/:id              { state?, draft?, waits?, researching?, unread?, snoozeUntil?, summary? }
 //   POST   /api/inbox/threads/:id/gmail        { op: star|unstar|trash|untrash|labels, add?, remove? } the person's own, in Gmail
@@ -35,18 +35,19 @@
 //   POST   /api/inbox/threads/:id/send         { text?, mode?, msg?, to?, cc?, files? } → Gmail and Slack: Taskdesk sends it (inboxsync.ts); others: the thread's session
 //   POST   /api/inbox/threads/:id/sent         { messageId?, url? } | { error } (the session's report); without a draft
 //                                              { text, messageId?, url?, state? }: a message the agent sent itself, shown at once
-//   POST   /api/inbox/threads/:id/research     research and draft now
+//   POST   /api/inbox/threads/:id/research     research and draft now (its own chat when it has one, else the Inbox manager)
 //   POST   /api/inbox/threads/:id/session      the thread's session (made when missing) → { task }
 //   DELETE /api/inbox/threads/:id
 import type { Router } from './router.ts';
 import { json, readBody, route } from './router.ts';
 import { composeInCode, composeTooLong, fetchInCode, gmailInCode, gmailLabels, searchInCode, type GmailOp, mirrorActions, mirrorInCode, type MirrorState, readableConnectors, readMailInCode, readSlackInCode, sendInCode, slackMembersInCode, slackReactInCode, sendInput, type SendHow, sendsInCode, startInboxSync, syncPerson, syncSoon } from '../inboxsync.ts';
 import { threadOfTask, addSource, autoOf, rulesOf, setRules, setSplits, findThread, linkThreadTask, markResearching, markSent, markStudying, readInbox, recordSent, setAuto, removeSource, removeThread, requestSend, setStyle, updateSource, updateThread, upsertThread, wakeSnoozed, type InboxSource, type InboxThread } from '../inbox.ts';
-import { channelName, cheapModelOf, slackReplyTarget, styleStudyPrompt, type AutoDraft } from '../../web/inbox-rules.ts';
+import { channelName, slackReplyTarget, styleStudyPrompt } from '../../web/inbox-rules.ts';
 import { gmailQuery, parseSearch, searchThreads, slackQuery } from '../../web/inboxsearch.ts';
 import { contactsOf } from '../../web/mailcompose.ts';
 import { isAutoAddress } from '../../kit/lib/inboxsync.mjs';
 import { send, stop } from '../runner.ts';
+import { askManager, draftModel, homeFor, managerRound, stopManager, toManager } from '../inboxmanager.ts';
 import { imageLinks, imagePath } from '../mailimg.ts';
 import { slackForView } from '../slackview.ts';
 import { userName } from '../settings.ts';
@@ -55,10 +56,6 @@ import os from 'node:os';
 import fs from 'node:fs';
 import path from 'node:path';
 import { createTask, getTask, listTasks, onChange, updateTask, type Task } from '../store.ts';
-import { getProvider, listProviders, providerModels } from '../providers.ts';
-import { defaultProvider } from '../modelready.ts';
-import { openModel } from '../openmodels.ts';
-import { personHome } from '../authz.ts';
 import { settleFollowUps, startOutbox, type OutItem, type SendResult as OutSendResult } from '../inboxsend.ts';
 import { agendaFor } from '../inboxcalendar.ts';
 import { dayOf, parseDay, zoneOf } from '../../web/inboxcalendar.ts';
@@ -66,33 +63,16 @@ import { dayOf, parseDay, zoneOf } from '../../web/inboxcalendar.ts';
 /** The list leaves out all but the newest message of each thread (a thread opens with GET /api/inbox/threads/:id). */
 const brief = (t: InboxThread) => ({ ...t, messages: t.messages.slice(-1), count: t.messages.length });
 
-// ---- Sessions: one per conversation, one per style study ----
+// ---- Sessions: a conversation's own chat (only when the person opens one); everything else is the Inbox manager's ----
 
-/** The provider and the cheaper model drafts run on: the person's choice, else their default provider's cheaper model
- *  (Sonnet on Claude). */
-export async function draftModel(person: string | null, auto: AutoDraft = autoOf(person)): Promise<{ provider: string; model: string }> {
-  const providers = listProviders();
-  const id = auto.provider && providers.some((p) => p.id === auto.provider) ? auto.provider : defaultProvider(person, providers).provider;
-  const p = getProvider(id);
-  if (auto.model && (!auto.provider || auto.provider === id)) return { provider: p.id, model: auto.model };
-  const listed = p.models.length ? p.models : await providerModels(p, person).then((m) => m.map((x) => x.id), () => [] as string[]);
-  return { provider: p.id, model: cheapModelOf(p.kind, listed, p.kind === 'openrouter' ? openModel('cheap') : undefined) ?? 'sonnet' };
-}
-
-/** Where the Inbox's sessions run: the person's ~/Source when there, else their home. */
-function homeFor(person: string | null): string {
-  const p = person ? getPerson(person) : undefined;
-  const home = p ? personHome(p) : os.homedir();
-  const src = path.join(home, 'Source');
-  return fs.existsSync(src) ? src : home;
-}
+export { draftModel };
 
 const live = (id: string | undefined): Task | undefined => {
   const t = id ? getTask(id) : undefined;
   return t && t.status !== 'archived' ? t : undefined;
 };
 
-/** A new session of the Inbox (a task that stays out of the task lists; Inbox only), started with `text`. */
+/** A conversation's own chat (a task that stays out of the task lists until the person writes in it), started with `text`. */
 async function startSession(person: string | null, title: string, text: string): Promise<Task> {
   const m = await draftModel(person);
   const task = createTask({ prompt: text, cwd: homeFor(person), provider: m.provider, model: m.model, channel: 'inbox', title: title.slice(0, 90), ...(person ? { owner: person } : {}) });
@@ -100,7 +80,8 @@ async function startSession(person: string | null, title: string, text: string):
   return task;
 }
 
-/** Message the thread's own session, or start it. */
+/** Message the thread's own session, or start it. Only for the person's own Open a chat (and what goes to that chat
+ *  once it is there): new messages, drafts and style studies go to the Inbox manager (inboxmanager.ts). */
 async function toThread(person: string | null, t: InboxThread, text: string): Promise<string> {
   // A session put away with its conversation (Done) comes back with it: same chat, same history.
   const put = t.task ? getTask(t.task) : undefined;
@@ -115,11 +96,8 @@ async function toThread(person: string | null, t: InboxThread, text: string): Pr
   return task.id;
 }
 
-const researchText = (t: InboxThread, s: InboxSource | undefined) =>
-  `[Taskdesk Inbox: new message in thread ${t.id}${t.subject ? ` "${t.subject}"` : ''} (${s ? `${channelName(s.channel)} · ${s.account}` : 'channel'}).] Research it and write the reply draft, or say what you need (your instructions say how). End with your reasoning.`;
-
-const triageText = (t: InboxThread, s: InboxSource | undefined) =>
-  `[Taskdesk Inbox: new automatic message in thread ${t.id}${t.subject ? ` "${t.subject}"` : ''} (${s ? `${channelName(s.channel)} · ${s.account}` : 'channel'}).] Sort it by the sorting rules in your instructions: usually FYI or done (archived). Research or draft only when it really needs an answer. End with one line why.`;
+const researchText = (t: InboxThread, s: InboxSource | undefined, name: string) =>
+  `[Taskdesk Inbox: ${name} asks for a draft in thread ${t.id}${t.subject ? ` "${t.subject}"` : ''} (${s ? `${channelName(s.channel)} · ${s.account}` : 'channel'}).] Read it, research what the answer needs and write the reply draft, or say with "waits" what you need (your instructions say how). Then one line here.`;
 
 /** What the person (or an agent) did in the Inbox, done in the real mailbox too (inboxsync.ts mirrorActions). */
 export async function mirror(person: string | null, before: MirrorState | undefined, t: InboxThread) {
@@ -138,22 +116,25 @@ export function archiveSession(t: Pick<InboxThread, 'task'>): boolean {
   return true;
 }
 
-/** A new message from someone else: its session researches it and drafts (when drafts on their own are on). Automatic
- *  mail (`triage`) only gets sorted by the person's rules. */
-export async function research(person: string | null, threadId: string, force = false, triage = false): Promise<string | null> {
-  if (!force && !autoOf(person).on) return null;
+/** "Draft it for me" (the person's click): the conversation's own chat when it has one, else the Inbox manager, now
+ *  (also while the manager is off). */
+export async function research(person: string | null, threadId: string): Promise<string | null> {
   const t = findThread(person, threadId);
   if (!t) return null;
   const s = readInbox(person).sources.find((x) => x.id === t.source);
-  if (!force && s && s.level === 0) return null; // read only: no drafts
-  markResearching(person, t.id, true);
-  return toThread(person, t, triage ? triageText(t, s) : researchText(t, s));
+  const text = researchText(t, s, userName(person) || 'the person');
+  // Its own chat (also one put away with it: it comes back, toThread).
+  if (t.task && getTask(t.task)) {
+    markResearching(person, t.id, true);
+    return toThread(person, t, text);
+  }
+  return toManager(person, t, text);
 }
 
-/** Study the person's writing style in one channel, in a session of its own. */
+/** Study the person's writing style in one channel: the Inbox manager does it. */
 async function study(person: string | null, s: InboxSource): Promise<boolean> {
   markStudying(person, s.id);
-  await startSession(person, `Writing style · ${s.label || `${channelName(s.channel)} ${s.account}`}`, styleStudyPrompt(s, userName(person) || 'the person'));
+  await askManager(person, styleStudyPrompt(s, userName(person) || 'the person'));
   return true;
 }
 
@@ -293,7 +274,10 @@ export async function sendNow(person: string | null, id: string, body: Record<st
     await mirror(person, was, after);
     return { status: 200, body: after as unknown as Record<string, unknown> };
   }
-  await toThread(person, thread, sendNote(thread, source, userName(person) || 'the person'));
+  // Another channel: its own chat sends it when it has one, else the Inbox manager.
+  const note = sendNote(thread, source, userName(person) || 'the person');
+  if (thread.task && getTask(thread.task)) await toThread(person, thread, note);
+  else await toManager(person, thread, note, false);
   return { status: 200, body: (findThread(person, id) ?? thread) as unknown as Record<string, unknown> };
 }
 
@@ -331,6 +315,11 @@ export async function sendHeld(person: string | null, item: OutItem): Promise<Ou
     r.status !== 200 ? { ok: false, error: b.error ?? 'Could not send' } : b.draft?.state === 'failed' ? { ok: false, error: b.draft.error ?? 'Could not send', unsure: /^Not sure it went out/.test(b.draft.error ?? '') } : null;
   putBack();
   if (failed) return failed;
+  // An undo-window reply put the conversation in Done locally at Send without touching Gmail yet; mirror it now that it sent.
+  if (!forward && item.undo && item.before) {
+    const after = findThread(person, t.id);
+    if (after) void mirror(person, { state: item.before.state as InboxThread['state'], unread: item.before.unread, snoozeUntil: item.before.snoozeUntil ?? undefined }, after).catch(() => {});
+  }
   const mine = b.messages?.filter((m) => m.fromMe).at(-1);
   return { ok: true, messageId: mine?.id, url: mine?.url };
 }
@@ -348,7 +337,11 @@ export function register(router: Router) {
       }
       if (parts[2] === 'auto' && parts.length === 3 && method === 'POST') {
         if (by === 'agent') return json(res, 403, { error: 'Only the person changes how drafts are made.' });
+        const was = autoOf(person).on;
         const a = setAuto(person, await readBody(req));
+        // On: the Inbox manager (made now) starts its first round. Off: a round that runs stops.
+        if (a.on && !was) void managerRound(person).catch((e: Error) => console.error(`[inbox-manager] ${e.message}`));
+        if (!a.on && was) stopManager(person);
         return json(res, 200, { ...a, resolved: await draftModel(person, a).catch(() => null) });
       }
       if (parts[2] === 'splits' && parts.length === 3 && method === 'POST') {
@@ -390,7 +383,7 @@ export function register(router: Router) {
       }
       if (parts[2] === 'sync' && parts.length === 3 && method === 'POST') {
         if (by === 'agent') return json(res, 403, { error: 'Only the person starts a sync; Taskdesk reads every 2 minutes by itself.' });
-        await syncPerson(person, research);
+        await syncPerson(person);
         return json(res, 200, { sources: readInbox(person).sources.map((s) => ({ id: s.id, sync: s.sync })) });
       }
       if (parts[2] === 'sources') {
@@ -398,7 +391,7 @@ export function register(router: Router) {
           const { source, created } = addSource(person, await readBody(req));
           const studying = created && autoOf(person).on && (await study(person, source));
           // Its first messages come in at once when the person added it (an agent's channel waits for the next run).
-          if (created && by !== 'agent') void syncPerson(person, research);
+          if (created && by !== 'agent') void syncPerson(person);
           return json(res, 200, { source: readInbox(person).sources.find((s) => s.id === source.id) ?? source, created, studying });
         }
         const id = parts[3];
@@ -421,7 +414,8 @@ export function register(router: Router) {
           const prev = stateOf(typeof body.source === 'string' && typeof body.ext === 'string' ? readInbox(person).threads.find((x) => x.source === body.source && x.ext === body.ext) : undefined);
           const { incoming, ...t } = upsertThread(person, body);
           await mirror(person, prev, t as InboxThread);
-          if (incoming) await research(person, t.id).catch((e: Error) => console.error(`[inbox] research ${t.id}: ${e.message}`));
+          // A new message from someone else: the Inbox manager's next round (when it is on and idle).
+          if (incoming) void managerRound(person).catch((e: Error) => console.error(`[inbox-manager] ${e.message}`));
           // A reply from someone else ends a "remind me if no reply" (server/inboxsend.ts).
           if (incoming) await settleFollowUps(person).catch(() => 0);
           return json(res, 200, brief(findThread(person, t.id) ?? t));
@@ -483,7 +477,8 @@ export function register(router: Router) {
           const body = await readBody(req);
           const was = stateOf(findThread(person, id));
           const t = updateThread(person, id, body, by);
-          await mirror(person, was, t);
+          // Mirror to Gmail/Slack in the background so Archive, Later and Read/Unread return at once.
+          void mirror(person, was, t).catch(() => {});
           // Also when the thread was Done already (the sync puts a conversation the person answered last there): the click counts.
           if (by === 'person' && body.state === 'done') archiveSession(t);
           // Back from Done (or its undo): the session comes back too.
@@ -494,7 +489,7 @@ export function register(router: Router) {
           // Snooze and its session's reminder are one: the session hides until the same time, or comes back with it.
           if (by === 'person' && body.snoozeUntil !== undefined) snoozeSession(t);
           // An agent that sorts a conversation has often just written in it: its message shows without waiting 2 minutes.
-          if (by === 'agent') syncSoon(person, research);
+          if (by === 'agent') syncSoon(person);
           return json(res, 200, t);
         }
         if (parts.length === 4 && method === 'DELETE') {
@@ -510,16 +505,16 @@ export function register(router: Router) {
           const was = stateOf(findThread(person, id));
           const t = markSent(person, id, await readBody(req));
           await mirror(person, was, t);
-          syncSoon(person, research); // the channel's own copy (its id and link) replaces the one recorded here
+          syncSoon(person); // the channel's own copy (its id and link) replaces the one recorded here
           return json(res, 200, t);
         }
-        // "Draft it for me", or research again: the thread's session works on it now (also when drafts on their own are off).
+        // "Draft it for me", or research again: its own chat or the Inbox manager works on it now (also while the manager is off).
         if (parts[4] === 'research' && method === 'POST') {
           if (!findThread(person, id)) return json(res, 404, { error: 'No such thread' });
-          const task = await research(person, id, true);
+          const task = await research(person, id);
           return json(res, 200, { task, thread: findThread(person, id) });
         }
-        // Open the thread's session (to ask about it) without researching: it is made when missing.
+        // Open the thread's own chat (to ask about it): the only way a conversation gets a session of its own.
         if (parts[4] === 'session' && method === 'POST') {
           const t = findThread(person, id);
           if (!t) return json(res, 404, { error: 'No such thread' });
@@ -608,5 +603,5 @@ export function startInboxTimer() {
   pairSessions();
   // Undo send, Send later, "Remind me if no reply": held on the service, sent through sendNow and compose.
   startOutbox({ send: sendHeld, mirror });
-  startInboxSync(research);
+  startInboxSync();
 }

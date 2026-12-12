@@ -67,6 +67,56 @@ enum AppleSpeech {
         return Locale.preferredLanguages.first?.hasPrefix("en") == true ? en : de
     }
 
+    /// Candidate locales in priority order for automatic language detection: the predicted locale first, followed by
+    /// the remaining configured languages (or German + English by default, up to 3 total).
+    static func candidateLocales(chosen: Locale?, heard: String, languages: [String] = []) -> [Locale] {
+        if let chosen { return [chosen] }
+        let de = Locale(identifier: "de-DE"), en = Locale(identifier: "en-US")
+        let first = locale(chosen: nil, heard: heard, languages: languages)
+        let mine = languages.map { $0.lowercased() }
+        let all: [Locale] = mine.count > 1
+            ? mine.prefix(3).map { $0 == "de" ? de : $0 == "en" ? en : Locale(identifier: $0) }
+            : [de, en]
+        var out: [Locale] = [first]
+        for loc in all where !out.contains(where: { $0.identifier.lowercased() == loc.identifier.lowercased() }) {
+            out.append(loc)
+        }
+        return Array(out.prefix(3))
+    }
+
+    /// Transcribes a recorded WAV file on this device, automatically verifying the language when multiple languages
+    /// are active: tries the predicted locale first and only runs the remaining candidate(s) sequentially if confidence
+    /// is low (< 0.82) or empty, so iOS never runs two SpeechAnalyzers concurrently.
+    static func transcribeAuto(file: URL, chosen: Locale?, heard: String, languages: [String] = [], downloading: @escaping @MainActor @Sendable (Bool) -> Void) async throws -> String {
+        let candidates = candidateLocales(chosen: chosen, heard: heard, languages: languages)
+        guard candidates.count > 1 else {
+            return try await transcribe(file: file, locale: candidates[0], downloading: downloading)
+        }
+        #if compiler(>=6.2)
+        if #available(iOS 26, *), SpeechTranscriber.isAvailable {
+            var best: (text: String, confidence: Double)?
+            var lastError: Error?
+            for (index, wanted) in candidates.enumerated() {
+                do {
+                    let resolved = try await AppleSpeechEngine.prepare(wanted, downloading: downloading)
+                    let r = try await AppleSpeechEngine.scored(resolved, file: file)
+                    if best == nil || (!r.text.isEmpty && r.confidence > best!.confidence) {
+                        best = r
+                    }
+                    if index == 0, !r.text.isEmpty, r.confidence >= 0.82 {
+                        return r.text
+                    }
+                } catch {
+                    lastError = error
+                }
+            }
+            if let best { return best.text }
+            throw lastError ?? Failure.unavailable
+        }
+        #endif
+        throw Failure.unavailable
+    }
+
     /// The text of a recorded WAV file, made on this device. `downloading(true)` while Apple's model for the language
     /// downloads (once per language).
     static func transcribe(file: URL, locale: Locale, downloading: @escaping @MainActor @Sendable (Bool) -> Void) async throws -> String {
@@ -90,7 +140,7 @@ enum AppleSpeechEngine {
             locale: locale,
             transcriptionOptions: preset.transcriptionOptions,
             reportingOptions: preset.reportingOptions.subtracting([.alternativeTranscriptions]),
-            attributeOptions: preset.attributeOptions
+            attributeOptions: preset.attributeOptions.union([.transcriptionConfidence])
         )
     }
 
@@ -121,23 +171,36 @@ enum AppleSpeechEngine {
     }
 
     static func transcribe(_ locale: Locale, file: URL) async throws -> String {
+        try await scored(locale, file: file).text
+    }
+
+    static func scored(_ locale: Locale, file: URL) async throws -> (text: String, confidence: Double) {
         let audioFile = try AVAudioFile(forReading: file)
         let transcriber = makeTranscriber(for: locale)
         let analyzer = SpeechAnalyzer(modules: [transcriber])
-        let collector = Task { () throws -> [String] in
+        let collector = Task { () throws -> ([String], Double, Double) in
             var texts: [String] = []
+            var weighted = 0.0
+            var total = 0.0
             for try await result in transcriber.results where result.isFinal {
                 let text = String(result.text.characters).trimmingCharacters(in: .whitespacesAndNewlines)
                 if !text.isEmpty { texts.append(text) }
+                for run in result.text.runs {
+                    guard let c = run.transcriptionConfidence else { continue }
+                    let n = Double(result.text[run.range].characters.count)
+                    weighted += c * n
+                    total += n
+                }
             }
-            return texts
+            return (texts, weighted, total)
         }
         if let last = try await analyzer.analyzeSequence(from: audioFile) {
             try await analyzer.finalizeAndFinish(through: last)
         } else {
             await analyzer.cancelAndFinishNow()
         }
-        return try await collector.value.joined(separator: " ")
+        let (texts, weighted, total) = try await collector.value
+        return (texts.joined(separator: " "), total > 0 ? weighted / total : 0)
     }
 }
 #endif

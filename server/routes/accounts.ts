@@ -47,14 +47,14 @@ import { providerLimit } from '../../web/vendors.ts';
 import { mayUse } from '../serveraccounts.ts';
 import { providerShares } from '../providersharing.ts';
 import { getPerson, isMultiplayer, listPeople } from '../people.ts';
-import { deleteProviderKey, writeProviderKey } from '../tokenstore.ts';
-import { dropModels, setLocalKey } from '../providers.ts';
+import { dropModels, setLocalKey, storeKeyFor } from '../providers.ts';
 import { openTerminal } from '../terminal.ts';
 import { autoStart, invalidateClaudeLogin, subscriptionsFor } from '../modelready.ts';
 import { asPerson, getSettings, saveSettings } from '../settings.ts';
 import { caps, isServer } from '../mode.ts';
 import { forwardedHost } from '../identity.ts';
 import { exchangeOpenRouterCode, openRouterLogin, takeOpenRouterLogin } from '../openrouterlogin.ts';
+import { signinReturnOrigin, startLink } from '../signinreturn.ts';
 
 const mp = () => isServer() && isMultiplayer();
 /** The provider list is one file for everyone (providers.json): on a shared server only an admin, as a person (not
@@ -168,17 +168,24 @@ export async function openRouterCallback(ctx: Ctx, req: http.IncomingMessage, re
   }
   const flow = takeOpenRouterLogin(ctx.person, host.toLowerCase(), url.searchParams.get('state'));
   if (!flow) return openRouterResult(res, 403, 'This sign-in has expired or belongs to another device or account. Start again in Taskdesk.');
+  const [status, message] = await finishOpenRouter(mp() ? ctx.person : null, flow, code);
+  return openRouterResult(res, status, message);
+}
+
+/** Exchanges the code of a matched OpenRouter flow and stores the key: the person's own (multiplayer), else this
+ *  computer's. Also used by the server's own sign-in address (signinreturn.ts). The status and line for the page. */
+export async function finishOpenRouter(person: string | null, flow: { provider: string; verifier: string }, code: string): Promise<[number, string]> {
   const provider = listProviders().find((p) => p.id === flow.provider);
-  if (!provider?.key || provider.kind !== 'openrouter') return openRouterResult(res, 404, 'OpenRouter is no longer configured in Taskdesk.');
+  if (!provider?.key || provider.kind !== 'openrouter') return [404, 'OpenRouter is no longer configured in Taskdesk.'];
   try {
     const key = await exchangeOpenRouterCode(code, flow.verifier);
-    if (mp() && ctx.person) {
-      forgetGrantsForKey(provider.key, ctx.person);
-      writeProviderKey(ctx.person, provider.key, key);
+    if (mp() && person) {
+      forgetGrantsForKey(provider.key, person);
+      storeKeyFor(person, provider.key, key);
     } else setLocalKey(provider.key, key);
-    return openRouterResult(res, 200, 'OpenRouter is connected. You can close this tab and return to Taskdesk.');
+    return [200, 'OpenRouter is connected. You can close this tab and return to Taskdesk.'];
   } catch {
-    return openRouterResult(res, 400, 'Taskdesk could not connect OpenRouter. Return to Taskdesk to try again or use an API key.');
+    return [400, 'Taskdesk could not connect OpenRouter. Return to Taskdesk to try again or use an API key.'];
   }
 }
 
@@ -263,13 +270,29 @@ export function register(router: Router) {
     if (parts[1] === 'providers' && parts.length === 2) {
       // `subscriptions`: the person's subscriptions in their order (Automatic and the fallback at a limit, fallback.ts);
       // `fallback`: their order and whether the one with the most room left goes first.
-      if (method === 'GET')
+      if (method === 'GET') {
+        // ?fast=1 returns the configured provider list and settings synchronously (no live CLI/network checks), so the
+        // Models page can lay out every section with skeleton cards at once and fill each vendor in as its status lands.
+        if (url.searchParams.get('fast') === '1')
+          return json(res, 200, {
+            providers: listProviders().map((p) => ({
+              id: p.id,
+              kind: p.kind,
+              name: p.name,
+              ...(p.agent ? { agent: p.agent } : {}),
+            })),
+            use: shownUse(getSettings().use),
+            routeMode: getSettings().routeMode ?? 'balanced',
+            subscriptions: subscriptionsFor(ctx.person).map((p) => p.id),
+            fallback: getSettings(ctx.person).fallback,
+          });
         return json(res, 200, {
           providers: await Promise.all(listProviders().map((p) => providerStatus(p, ctx.person).then((st) => withLimit(st, ctx.person)))),
           use: shownUse(getSettings().use),
           subscriptions: subscriptionsFor(ctx.person).map((p) => p.id),
           fallback: getSettings(ctx.person).fallback,
         });
+      }
       if (method === 'POST') {
         const body = await readBody(req);
         if (!editsProviders(ctx) && !addsDefault(body)) return json(res, 403, { error: PROVIDERS_ADMIN });
@@ -296,6 +319,11 @@ export function register(router: Router) {
       return json(res, 200, await refreshOpenModels());
     }
     if (parts[1] === 'providers' && parts[3] === 'open-models' && method === 'GET') return json(res, 200, openState());
+    if (parts[1] === 'providers' && parts[3] === 'status' && parts.length === 4 && method === 'GET') {
+      const p = listProviders().find((x) => x.id === parts[2]);
+      if (!p) return json(res, 404, { error: 'No such provider' });
+      return json(res, 200, withLimit(await providerStatus(p, ctx.person), ctx.person));
+    }
     // The add-provider wizard's list: every kind and ACP agent, whether its CLI is here, and for an admin the exact
     // install command (the pinned scripts; the app never installs as root itself). `canEdit`: may add any provider.
     if (parts[1] === 'providers' && parts[2] === 'catalog' && parts.length === 3 && method === 'GET') {
@@ -361,6 +389,15 @@ export function register(router: Router) {
         if (DEMO || ctx.via || (mp() && ctx.actor.kind !== 'person') || (!mp() && !caps.keychain)) {
           return json(res, 403, { error: 'Browser sign-in is unavailable here. Use an OpenRouter API key.' });
         }
+        // The server's own sign-in address (signinreturn.ts) works from every device, whatever page asked.
+        // Through its start link, which binds it to the browser that opens it (the callback there knows no person).
+        const own = signinReturnOrigin();
+        if (own) {
+          const authorize = openRouterLogin(ctx.person, p.id, own);
+          const state = new URL(new URL(authorize).searchParams.get('callback_url') ?? own).searchParams.get('state') ?? '';
+          const link = startLink(`or:${state}`, authorize, own);
+          return link ? json(res, 200, { url: link }) : json(res, 503, { error: "The server's own sign-in address stopped just now. Try again." });
+        }
         const origin = req.headers.origin;
         const host = forwardedHost(req)?.toLowerCase();
         if (!origin || !host || !allowedOrigin(origin) || new URL(origin).host !== host
@@ -378,8 +415,7 @@ export function register(router: Router) {
         try {
           // A replacement may belong to a different account. Its access must be granted again.
           forgetGrantsForKey(p.key, ctx.person);
-          if (value.trim()) writeProviderKey(ctx.person, p.key, value);
-          else deleteProviderKey(ctx.person, p.key);
+          storeKeyFor(ctx.person, p.key, value);
           if (p.kind === 'acp' && p.agent) forgetProbe(p.agent);
           if (p.kind === 'antigravity' || p.kind === 'codex') refreshSignInModels(p, ctx.person);
         } catch (e) {

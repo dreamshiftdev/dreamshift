@@ -88,14 +88,19 @@ fun FoldedOpenCard(text: String, onOpen: () -> Unit) {
 
 /** The raised card of the Mac app (Theme.swift raisedCard) with its head. */
 @Composable
-fun RaisedCard(title: String, strong: Boolean, modifier: Modifier = Modifier, content: @Composable () -> Unit) {
+fun RaisedCard(title: String, strong: Boolean, modifier: Modifier = Modifier, icon: androidx.compose.ui.graphics.vector.ImageVector? = null, content: @Composable () -> Unit) {
     val p = LocalPalette.current
     Column(
         modifier.fillMaxWidth().background(p.surface, RoundedCornerShape(12.dp))
             .border(0.5.dp, p.line, RoundedCornerShape(12.dp)).padding(14.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Text(title, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold, color = if (strong) p.ink else p.inkMuted)
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (icon != null) Box(Modifier.size(22.dp).background(p.bubble, androidx.compose.foundation.shape.CircleShape), contentAlignment = Alignment.Center) {
+                Icon(icon, null, tint = p.inkMuted, modifier = Modifier.size(14.dp))
+            }
+            Text(title, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold, color = if (strong) p.ink else p.inkMuted)
+        }
         content()
     }
 }
@@ -111,7 +116,7 @@ fun OpenAskCard(card: ChatEvent, a: CardActions) {
     var ticked by rememberSaveable(card.id) { mutableStateOf(listOf<Int>()) }
     val opts = card.options.orEmpty()
     val paged = MultiAsk.paged(card)
-    RaisedCard(if (proposal) tr("Taskdesk suggests") else tr("Needs you"), strong = true) {
+    RaisedCard(if (proposal) tr("Taskdesk suggests") else tr("Needs you"), strong = true, icon = proposalIcon(card.proposal?.kind)) {
         if (!paged) Markdown(card.question.orEmpty(), card = true)
         card.context?.takeIf { it.isNotBlank() }?.let { Markdown(it, muted = true, card = true) }
         if (paged) PagedQuestions(card) { a.answer(card, it) }
@@ -249,6 +254,12 @@ private fun PagedQuestions(card: ChatEvent, send: (String) -> Unit) {
             Text(if (sent) tr("Sent") else if (last) tr("Submit") else tr("Next##step"))
         }
     }
+}
+
+/** The icon in a "Taskdesk suggests" card's head: a Bot takeover shows the Bot; the other kinds none yet. */
+private fun proposalIcon(kind: String?): androidx.compose.ui.graphics.vector.ImageVector? = when (kind) {
+    "takeover" -> Glyphs.SmartToy
+    else -> null
 }
 
 /** A card's link chips: a tap opens the link the set way (Settings › Behavior › Open links), holding it the other way once. */

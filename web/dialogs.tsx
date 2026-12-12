@@ -6,8 +6,8 @@ import { Logo } from './Logo.tsx';
 import { ProviderWizard } from './ProviderWizard.tsx';
 import { mergeProvider } from './providerwizard.ts';
 import { I } from './icons.tsx';
-import { Badge, Button, Empty, InfoTip, Notice, Progress, Shimmer, Kbd } from './ui.tsx';
-import { api, logoKey, signsIn, type Account, type Model, type ProviderKind, type ProviderStatus, type ServerAccount, type Task, type Use, type UsageWindow } from './api.ts';
+import { Badge, Button, Empty, InfoTip, Notice, Progress, Shimmer, Skeleton, Kbd } from './ui.tsx';
+import { api, logoKey, signsIn, type Account, type Fallback, type Model, type ProviderKind, type ProviderStatus, type ProviderStub, type ServerAccount, type Task, type Use, type UsageWindow } from './api.ts';
 import { record, recordCant } from './undo.ts';
 import { ModelPicker } from './ModelPicker.tsx';
 import { AUTO_PICK, modelName, refreshModels, setCachedUse, useModels } from './Models.tsx';
@@ -22,6 +22,7 @@ import { Label } from './components/ui/label.tsx';
 import { has, helpRowShown, serverCaps, type Caps } from './caps.ts';
 import { NO_PROVIDER, VENDORS, byVendor, providerLimit, providerWins, vendorOf, vendorOrder, type Win } from './vendors.ts';
 import { rowMenuOpen, type Item } from './RowMenu.tsx';
+import { SecretLink } from './secretlink.tsx';
 import { ProviderCard, type KeyHint } from './ProviderCard.tsx';
 import { SetTitle } from './Settings.tsx';
 import { SubscriptionOrder, type OrderHandle } from './SubscriptionOrder.tsx';
@@ -64,6 +65,8 @@ export function Help({ onClose, server = false, caps: given, whatsapp = false }:
     ['G F   or   ⌘5', 'Scheduled: tasks that repeat'],
     ['G D', 'Design system: tokens and shared parts'],
     ['G L', 'Load: is this machine big enough?'],
+    ['G P', 'Passwords: website logins of your vaults'],
+    ['G K', 'Secrets: keys and tokens for agents, connectors and models'],
     ['⇧⌘E', 'New scheduled task (on New task: Repeat)'],
     ['J / K   or   ↓ / ↑', 'Next / previous task'],
     ['#Inbox', ''],
@@ -109,6 +112,16 @@ export function Help({ onClose, server = false, caps: given, whatsapp = false }:
     ['G / O / R / 0  (in Display)', 'Next grouping / ordering, reverse the order, back to the defaults'],
     ['⌫, then Z', 'Delete, undo'],
     ['V', 'List or board'],
+    ...(isMultiplayer()
+      ? ([
+          ['#Connectors', ''],
+          ['R', 'Read again'],
+          ['/', 'Search the catalog'],
+          ['F', 'Per folder'],
+          ['L', 'Level of the row under the pointer (else the first): Fills at once, Asks you, Never for agents'],
+          ['1 / 2 / 3  (level open)', 'Fills at once / Asks you / Never for agents'],
+        ] as [string, string][])
+      : []),
     ...(caps.bots ? ([['#Bots', ''], ['G B', 'All Bots'], ['⇧N', 'Hire a Bot'], ['⇧G  (on a Bot)', 'Bot settings: name, job, budget, level'], ['⇧E  (on a Bot)', 'Add work to its work list']] as [string, string][]) : []),
     ['#New task', ''],
     ['↵', 'Start##verb'],
@@ -167,7 +180,7 @@ export function Help({ onClose, server = false, caps: given, whatsapp = false }:
     ['⇧V', 'Preview: full screen (Esc goes back)'],
     ['Drag a divider', 'Column width; double-click resets; ← → when focused'],
     ['P', 'Pick an element in the preview (desktop app)'],
-    ['⌥⇧R', 'Preview: restart its dev server (.claude/launch.json)'],
+    ['⌥⇧R', 'Preview: restart its dev server'],
     ['⌘[ / ⌘]   or   ⌘← / ⌘→', 'Preview: back / forward'],
     ['⌘↑', 'Preview: back to the page the agent opened'],
     ['Click an image', 'Full size: ← / → move, + / − / 0 zoom'],
@@ -199,6 +212,7 @@ export function Help({ onClose, server = false, caps: given, whatsapp = false }:
     ['⇧D, C', "I'm closing my computer: its tasks push their work and go on on this server"],
     ['⇧D, A', 'Run on my computer without asking (or ask again)'],
     ['⇧D, U', 'Use my computer for tasks: Off, When the server is busy, Prefer my computer'],
+    ['⇧D, − + 0', 'Tasks on my computer at once: fewer, more, or no limit'],
     ['⇧D, W', 'Show or hide what ran on my computer'],
     ...(server ? ([['⇧D, I', 'Import from your computer: connectors, keys, memory and rules']] as [string, string][]) : []),
     ['⇧I', 'Connect phone'],
@@ -420,7 +434,13 @@ export function AccountSwitch({
   const tr = useT();
   const [accounts, setAccounts] = useState<Account[] | null>(null);
   const [fromServer, setFromServer] = useState<{ on: boolean; reachable: boolean; accounts: ServerAccount[] } | null>(null);
+  const [stubs, setStubs] = useState<ProviderStub[] | null>(null);
   const [providers, setProviders] = useState<ProviderStatus[]>([]);
+  const [loadedIds, setLoadedIds] = useState<Set<string>>(() => new Set());
+  const [fastSubs, setFastSubs] = useState<string[] | undefined>(undefined);
+  const [fastFallback, setFastFallback] = useState<Fallback | undefined>(undefined);
+  const [providersLoading, setProvidersLoading] = useState(true);
+  const loadSeq = useRef(0);
   const [use, setUse] = useState<Use>(null);
   const [models, setModels] = useState<Model[]>([]);
   const [error, setError] = useState<string | null>(null);
@@ -431,7 +451,8 @@ export function AccountSwitch({
   const [choose, setChoose] = useState<ProviderStatus | null>(null);
   const [adding, setAdding] = useState(false);
   const [removing, setRemoving] = useState<string | null>(null);
-  const [loading, setLoading] = useState(true);
+  const [accountsLoading, setAccountsLoading] = useState(true);
+  const loading = accountsLoading || providersLoading;
   // Shared server: each person types their own provider key here (no terminal, no env file).
   const [emailFor, setEmailFor] = useState<string | null>(null);
   const [keyFor, setKeyFor] = useState<ProviderStatus | null>(null);
@@ -441,7 +462,16 @@ export function AccountSwitch({
 
   // In vendor sections (Google, OpenAI, open source), the order the keys and the numbers follow too.
   // Vendors in the one order of vendors.ts: Claude first (its own block), then ready ones, then by name.
-  const others = vendorOrder(byVendor(providers.filter((p) => p.id !== 'claude')).map((s) => ({ id: s.vendor.id, label: s.vendor.label, ready: s.providers.some((p) => p.ready), list: s.providers }))).flatMap((s) => s.list);
+  const otherStubs = (stubs ?? providers).filter((p) => p.id !== 'claude');
+  const providerById = new Map(providers.map((p) => [p.id, p]));
+  const vendorSections = vendorOrder(
+    byVendor(otherStubs).map(({ vendor, providers: vStubs }) => {
+      const secLoading = vStubs.some((s) => !loadedIds.has(s.id));
+      const list = vStubs.map((s) => providerById.get(s.id)).filter((p): p is ProviderStatus => !!p);
+      return { id: vendor.id, label: vendor.label, ready: secLoading ? true : list.some((p) => p.ready), list, stubs: vStubs, loading: secLoading };
+    }),
+  );
+  const others = vendorSections.flatMap((s) => (s.loading ? [] : s.list));
   const shownAccounts = providersOnly ? [] : (accounts ?? []);
   const claudeRows: Row[] = shownAccounts.map((a) => ({ type: 'acct' as const, a }));
   const provRows: Row[] = others.map((p) => ({ type: 'prov' as const, p }));
@@ -453,35 +483,80 @@ export function AccountSwitch({
   const providersReq = useRef(0);
   const [checkingIds, setCheckingIds] = useState<string[]>([]);
   const loadProviders = useCallback(() => {
-    const req = ++providersReq.current;
+    const seq = ++loadSeq.current;
+    setProvidersLoading(true);
+    api.models().then((m) => seq === loadSeq.current && setModels(m)).catch(() => undefined);
     api
-      .providers()
-      .then((r) => {
-        if (req !== providersReq.current) return;
-        setProviders(r.providers);
-        setCheckingIds([]);
-        setUse(r.use);
+      .providersFast()
+      .then(async (fast) => {
+        if (seq !== loadSeq.current) return;
+        setStubs(fast.providers);
+        setUse(fast.use);
+        setFastSubs(fast.subscriptions ?? []);
+        setFastFallback(fast.fallback);
+        const validIds = new Set(fast.providers.map((p) => p.id));
+        setProviders((prev) => prev.filter((p) => validIds.has(p.id)));
+        const claudeStub = fast.providers.find((p) => p.id === 'claude');
+        const vendorGroups = byVendor(fast.providers.filter((p) => p.id !== 'claude'));
+        const claudeTask = claudeStub
+          ? api
+              .providerStatus(claudeStub.id)
+              .then((st) => {
+                if (seq !== loadSeq.current) return;
+                setProviders((prev) => [...prev.filter((x) => x.id !== st.id), st]);
+                setLoadedIds((prev) => new Set(prev).add(st.id));
+              })
+              .catch(() => {})
+          : Promise.resolve();
+        const vendorTasks = vendorGroups.map(({ providers: groupStubs }) =>
+          Promise.all(groupStubs.map((p) => api.providerStatus(p.id)))
+            .then((statuses) => {
+              if (seq !== loadSeq.current) return;
+              const ids = new Set(statuses.map((s) => s.id));
+              setProviders((prev) => [...prev.filter((x) => !ids.has(x.id)), ...statuses]);
+              setLoadedIds((prev) => {
+                const next = new Set(prev);
+                for (const s of statuses) next.add(s.id);
+                return next;
+              });
+              setCheckingIds((prev) => prev.filter((id) => !ids.has(id)));
+            })
+            .catch((e) => seq === loadSeq.current && setError((e as Error).message)),
+        );
+        await Promise.all([claudeTask, ...vendorTasks]);
+        if (seq === loadSeq.current) setCheckingIds([]);
       })
-      .catch((e) => {
-        if (req !== providersReq.current) return;
-        setCheckingIds([]);
-        setError((e as Error).message);
+      .catch(() =>
+        api
+          .providers()
+          .then((r) => {
+            if (seq !== loadSeq.current) return;
+            setStubs(r.providers.map((p) => ({ id: p.id, kind: p.kind, name: p.name, ...(p.agent ? { agent: p.agent } : {}) })));
+            setProviders(r.providers);
+            setLoadedIds(new Set(r.providers.map((p) => p.id)));
+            setCheckingIds([]);
+            setFastSubs(r.subscriptions ?? []);
+            setFastFallback(r.fallback);
+            setUse(r.use);
+          })
+          .catch((e) => {
+            if (seq !== loadSeq.current) return;
+            setCheckingIds([]);
+            setError((e as Error).message);
+          }),
+      )
+      .finally(() => {
+        if (seq === loadSeq.current) setProvidersLoading(false);
       });
-    api
-      .models()
-      .then((m) => {
-        if (req === providersReq.current) setModels(m);
-      })
-      .catch(() => undefined);
   }, []);
   const load = useCallback(() => {
     setError(null);
-    setLoading(true);
+    setAccountsLoading(true);
     loadProviders();
     if (privateSide) api.serverAccounts().then(setFromServer).catch(() => setFromServer(null));
     api
       .accounts()
-      .finally(() => setLoading(false))
+      .finally(() => setAccountsLoading(false))
       .then((a) => {
         setAccounts(a);
         // Start on the usable account with the most 5-hour room (weekly room for an account without a 5-hour limit).
@@ -811,63 +886,85 @@ export function AccountSwitch({
   );
   const providerBlock = () => (
     <>
-      {accounts &&
-        others.map((p, j) => {
-          const i = num() - 1;
-          const isUse = use?.provider === p.id;
-          const section = j === 0 || vendorOf(others[j - 1].kind, others[j - 1].agent) !== vendorOf(p.kind, p.agent) ? VENDORS.find((v) => v.id === vendorOf(p.kind, p.agent))!.label : null;
-          const wins = p.ready ? providerWins(p.usage) : [];
-          const limit = p.ready ? providerLimit(p) : null;
-          const kindLabel = KIND_INFO.find((k) => k.kind === p.kind)?.label;
-          // The model count, unless the status line says it already ("Signed in · 3 models").
-          const count = models.filter((m) => m.provider === p.id).length;
-          const sub = p.name !== kindLabel && kindLabel ? tr(kindLabel) : '';
-          const statusLine = [serverText(p.status), count && !/\bmodels?\b/i.test(p.status) ? (count === 1 ? tr('1 model') : tr('{n} models', { n: count })) : ''].filter(Boolean).join(' · ');
-          const keyLabel = p.ready && !/sign|ChatGPT/i.test(p.status) ? tr('new key') : tr('enter key');
-          const loginLabel = p.signIn ? tr('sign in with {how}', { how: p.signIn }) : tr('sign in');
-          const items: Item[] = [
-            ...(!p.emailReported ? [{ label: tr('Account email'), run: () => setEmailFor(p.id) }] : []),
-            ...(p.ready ? [{ label: tr('Choose a model'), keys: '↵', run: () => pickProvider(p) }] : []),
-            ...(p.loginCommand ? [{ label: p.signIn ? tr('Sign in with {with}', { with: p.signIn }) : tr('Sign in'), keys: 'S', run: () => terminal(p, 'login') }] : []),
-            ...(p.key ? [{ label: p.ready && !/sign|ChatGPT/i.test(p.status) ? tr('Replace key') : tr('Enter key'), keys: 'Y', run: () => terminal(p, 'key') }] : []),
-            ...(admin ? [{ label: tr('Remove'), keys: '⌫', danger: true, confirm: tr('Click again to remove'), run: () => removeProviderNow(p) }] : []),
-          ];
-          return (
-            <Fragment key={p.id}>
-              {section && <div className="acct-section pcards-vendor">{tr(section)}</div>}
-              <ProviderCard
-                num={i}
-                on={i === active}
-                current={isUse}
-                disabled={!!busy}
-                onHover={() => setActive(i)}
-                onPick={() => pickProvider(p)}
-                logo={<Logo kind={logoKey(p)} />}
-                name={p.name}
-                badges={
-                  <>
-                    {!p.ready && checkingIds.includes(p.id) ? <Badge>{tr('Checking…')}</Badge> : !p.ready ? <Badge tone="bad">{tr('Not ready')}</Badge> : limit ? <Badge tone="bad">{tr('Limited')}{limit.resetsAt ? ` · ${resetText(limit.resetsAt)}` : ''}</Badge> : <Badge tone="ok">{tr('Ready')}</Badge>}
-                    {isUse && <Badge tone="now">{tr('New tasks')} · {modelName(models, providers, use!).split(' · ')[0]}</Badge>}
-                    {busy === p.id && <Badge>{tr('Switching…')}</Badge>}
-                  </>
-                }
-                sub={[p.email, sub].filter(Boolean).join(' · ')}
-                note={removing === p.id ? tr('Press ⌫ again to remove this provider (the key stays in {where}).', { where: isServerMode() ? '/etc/taskdesk/env' : tr('the Keychain') }) : !p.ready && checkingIds.includes(p.id) ? <Shimmer>{tr('Sign-in complete. Checking your connection…')}</Shimmer> : statusLine}
-                noteBad={!p.ready && !checkingIds.includes(p.id)}
-                bars={removing !== p.id && <WinBars wins={wins} />}
-                keys={[
-                  ...(p.ready ? [['↵', tr('choose a model')] as KeyHint] : []),
-                  ...(p.loginCommand ? [['S', loginLabel] as KeyHint] : []),
-                  ...(p.key ? [['Y', keyLabel] as KeyHint] : []),
-                  ...(admin ? [['⌫', tr('remove')] as KeyHint] : []),
-                ]}
-                items={items}
-              >
-                {emailFor === p.id && <ProviderEmailForm provider={p} onClose={() => setEmailFor(null)} onSaved={loadProviders} />}
-              </ProviderCard>
-            </Fragment>
-          );
-        })}
+      {vendorSections.map((sec) => (
+        <Fragment key={sec.id}>
+          <div className="acct-section pcards-vendor">{tr(sec.label)}</div>
+          {sec.loading ? (
+            <div role="status" aria-busy="true" aria-label={tr('Loading…')}>
+              {sec.stubs.map((s, k) => (
+                <div key={s.id} className="pcard pcard-skel" aria-hidden="true">
+                  <span className="pcard-pick static">
+                    <span className="acct-head">
+                      <Skeleton shape="circle" className="pcard-skel-logo" />
+                      <Skeleton className={k % 2 ? 'pcard-skel-name short' : 'pcard-skel-name'} />
+                      <Skeleton className="pcard-skel-badge" />
+                    </span>
+                    <Skeleton className={k % 2 ? 'pcard-skel-sub wide' : 'pcard-skel-sub'} />
+                    <Skeleton className="pcard-skel-bar" />
+                  </span>
+                </div>
+              ))}
+            </div>
+          ) : (
+            sec.list.map((p) => {
+              const i = num() - 1;
+              const isUse = use?.provider === p.id;
+              const wins = p.ready ? providerWins(p.usage) : [];
+              const limit = p.ready ? providerLimit(p) : null;
+              const kindLabel = KIND_INFO.find((k) => k.kind === p.kind)?.label;
+              const sub = p.name !== kindLabel && kindLabel ? tr(kindLabel) : '';
+              const keyLabel = p.ready && !/sign|ChatGPT/i.test(p.status) ? tr('new key') : tr('enter key');
+              const loginLabel = p.signIn ? tr('sign in with {how}', { how: p.signIn }) : tr('sign in');
+              const items: Item[] = [
+                ...(!p.emailReported ? [{ label: tr('Account email'), run: () => setEmailFor(p.id) }] : []),
+                ...(p.ready ? [{ label: tr('Choose a model'), keys: '↵', run: () => pickProvider(p) }] : []),
+                ...(p.loginCommand ? [{ label: p.signIn ? tr('Sign in with {with}', { with: p.signIn }) : tr('Sign in'), keys: 'S', run: () => terminal(p, 'login') }] : []),
+                ...(p.key ? [{ label: p.ready && !/sign|ChatGPT/i.test(p.status) ? tr('Replace key') : tr('Enter key'), keys: 'Y', run: () => terminal(p, 'key') }] : []),
+                ...(admin ? [{ label: tr('Remove'), keys: '⌫', danger: true, confirm: tr('Click again to remove'), run: () => removeProviderNow(p) }] : []),
+              ];
+              return (
+                <ProviderCard
+                  key={p.id}
+                  className="td-enter"
+                  num={i}
+                  on={i === active}
+                  current={isUse}
+                  disabled={!!busy}
+                  onHover={() => setActive(i)}
+                  onPick={() => pickProvider(p)}
+                  logo={<Logo kind={logoKey(p)} />}
+                  name={p.name}
+                  badges={
+                    <>
+                      {!p.ready && checkingIds.includes(p.id) ? <Badge>{tr('Checking…')}</Badge> : !p.ready ? <Badge tone="bad">{tr('Not ready')}</Badge> : limit ? <Badge tone="bad">{tr('Limited')}{limit.resetsAt ? ` · ${resetText(limit.resetsAt)}` : ''}</Badge> : <Badge tone="ok">{tr('Ready')}</Badge>}
+                      {isUse && <Badge tone="now">{tr('New tasks')} · {modelName(models, providers, use!).split(' · ')[0]}</Badge>}
+                      {busy === p.id && <Badge>{tr('Switching…')}</Badge>}
+                    </>
+                  }
+                  sub={[p.email, sub].filter(Boolean).join(' · ')}
+                  note={removing === p.id ? tr('Press ⌫ again to remove this provider (its key stays on Settings › Secrets).') : !p.ready && checkingIds.includes(p.id) ? <Shimmer>{tr('Sign-in complete. Checking your connection…')}</Shimmer> : !p.ready ? serverText(p.status) : undefined}
+                  noteBad={!p.ready && !checkingIds.includes(p.id)}
+                  bars={removing !== p.id && <WinBars wins={wins} />}
+                  keys={[
+                    ...(p.ready ? [['↵', tr('choose a model')] as KeyHint] : []),
+                    ...(p.loginCommand ? [['S', loginLabel] as KeyHint] : []),
+                    ...(p.key ? [['Y', keyLabel] as KeyHint] : []),
+                    ...(admin ? [['⌫', tr('remove')] as KeyHint] : []),
+                  ]}
+                  items={items}
+                >
+                  {p.key && p.kind !== 'claude' && (
+                    <div className="pcard-secret">
+                      <SecretLink name={p.key} />
+                    </div>
+                  )}
+                  {emailFor === p.id && <ProviderEmailForm provider={p} onClose={() => setEmailFor(null)} onSaved={loadProviders} />}
+                </ProviderCard>
+              );
+            })
+          )}
+        </Fragment>
+      ))}
     </>
   );
   return (
@@ -906,22 +1003,21 @@ export function AccountSwitch({
       <div className="pcards-title">{tr('Providers')}</div>
       <div className={`pick-list pcards ${loading && accounts ? 'refreshing' : ''}`}>
         {!accounts && !error && !providersOnly && (
-          <>
+          <div role="status" aria-busy="true" aria-label={tr('Loading…')}>
             {[0, 1].map((k) => (
-              <div key={k} className="pcard skel" aria-hidden>
-                <span className="pcard-pick">
-                  <span className="kbd-space" />
+              <div key={k} className="pcard pcard-skel" aria-hidden="true">
+                <span className="pcard-pick static">
                   <span className="acct-head">
-                    <span className="skel-line w40" />
+                    <Skeleton shape="circle" className="pcard-skel-logo" />
+                    <Skeleton className={k % 2 ? 'pcard-skel-name short' : 'pcard-skel-name'} />
+                    <Skeleton className="pcard-skel-badge" />
                   </span>
-                  <span className="acct-bars">
-                    <span className="skel-bar" />
-                    <span className="skel-bar" />
-                  </span>
+                  <Skeleton className={k % 2 ? 'pcard-skel-sub wide' : 'pcard-skel-sub'} />
+                  <Skeleton className="pcard-skel-bar" />
                 </span>
               </div>
             ))}
-          </>
+          </div>
         )}
         {privateSide && fromServer?.on && !providersOnly && (
           <>
@@ -953,7 +1049,7 @@ export function AccountSwitch({
         )}
         {claudeBlock()}
         {providerBlock()}
-        {accounts && !rows.length && newEmail === null && (
+        {accounts && !providersLoading && !rows.length && !vendorSections.length && newEmail === null && (
           <div className="pcard pcard-empty">
             <span className="acct-note">{tr(NO_PROVIDER)}</span>
             <Button variant="primary" size="sm" icon={<I.plus />} kbd="A" onClick={() => setAdding(true)}>
@@ -997,7 +1093,7 @@ export function AccountSwitch({
         </div>
       )}
       {!providersOnly && !privateSide && (
-        <SubscriptionOrder section ref={orderRef} providers={providers} claudeReady={!!accounts?.some((a) => !a.expired)} rev={providers} onSaved={onSwitched} onError={(e) => setError((e as Error).message)} />
+        <SubscriptionOrder section ref={orderRef} providers={providers} claudeReady={!!accounts?.some((a) => !a.expired)} rev={providers} initialSubs={fastSubs} initialFallback={fastFallback} onSaved={onSwitched} onError={(e) => setError((e as Error).message)} />
       )}
       <div className="dialog-bar">
         <span className="composer-hint">
@@ -1035,13 +1131,13 @@ export function TaskModel({ task, onClose, onDone }: { task: Task; onClose: () =
   return (
     <Surface className="acct-dialog" onClose={onClose}>
         <h2>{tr('Model of this task')}</h2>
-        <p className="dialog-lede">{tr('Now: {model}.', { model: task.route && !task.provider ? (task.route.pick === 'pending' ? tr('Automatic') : tr('Automatic ({model})', { model: modelName(models, providers, { provider: 'claude', model: task.model }) })) : modelName(models, providers, { provider: task.provider ?? 'claude', model: task.model }) })} {task.incognito ? tr('An incognito task runs on Claude models only.') : tr('Another provider starts a new session with a handover of the chat.')}</p>
+        <p className="dialog-lede">{tr('Now: {model}.', { model: task.route && !task.provider ? (task.route.pick === 'pending' ? tr('Automatic') : tr('Automatic ({model})', { model: modelName(models, providers, { provider: 'claude', model: task.model }) })) : modelName(models, providers, { provider: task.provider ?? 'claude', model: task.model }) })} {task.incognito ? tr('An incognito task stays in its box: only agents that have one are listed.') : tr('Another provider starts a new session with a handover of the chat.')}</p>
         <div className="acct-models static">
           <ModelPicker
             className="pick"
             models={models}
             providers={providers}
-            only={task.incognito ? 'claude' : undefined}
+            incognito={task.incognito}
             auto
             current={task.route && !task.provider ? AUTO_PICK : { provider: task.provider ?? 'claude', model: task.model }}
             onClose={onClose}

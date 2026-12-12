@@ -118,6 +118,20 @@ On the iPhone, the one place in a task that needs the person: pinned between the
   recap (`context`, muted), the question, the action as the primary button (⌘↵, 1) and "Not now" (2, and the ×),
   which Taskdesk adds and which tells the agent no. The orchestrator never answers it. Phones show it as a normal card.
 
+### Cards that close by themselves (sign-ins)
+
+A card that waits for a step Taskdesk can check answers itself once the step worked, so the person does not have to
+come back and click "Signed in" or "Done" (`server/cardwatch.ts`). The card's own button stays as the fallback.
+
+- `watch` (ask_user): a shell command that exits 0 once the step worked (`gh auth status`, a curl with the new key, a
+  token file). Taskdesk runs it as the person in the task's folder every 10 s for 3 h while the card is open (20 s per
+  run; only for tasks on this machine, other places are refused at the call).
+- `browser` (ask_user, server): Taskdesk watches the task's server-browser tab. Once it showed the card's page or a
+  sign-in page (identity providers, login, consent and 2FA pages) and then stays off them for two checks in a row (a
+  callback or "success" page counts as off), the sign-in is through.
+- Either way the card is answered and the agent gets a message that says what Taskdesk saw; it checks the result and
+  goes on, or puts the card up again.
+
 ### Approval cards (passkey)
 
 A card with `approval` ({url, label, check, expires | minutes}, ask_user; `server/approval.ts`) waits for the person's passkey on a page of
@@ -172,6 +186,11 @@ A compact card in the dock: icon, "Taskdesk suggests", the question (up to 3 lin
 its context (2 lines), then the buttons: the first option as the main button, the last one (Not now, Keep separate,
 Stay here) quiet on the right, options marked `more` in a ⋯ menu (`proposalButtons` in `web/dock.ts`). Every option keeps
 its key 1–9 on the web, also the ones in the menu. No Explain, no note. After a choice the client shows what happened ("Split into its own task", "Merged").
+
+A Bot takeover offer (proposal kind `takeover`, `server/handover.ts` `syncOfferCard`) is such a card in the Bot's chat
+with **Take it over** / **No**, shown only to the person the Bot is offered to (`proposalShown` in `web/takeover.ts`,
+cases `web/takeover.cases.json`, run by the web, iPhone and Android): for everyone else it is not in the chat at all, and
+it puts the Bot in nobody's Needs you. It closes by itself when the offer ends.
 
 ## 2. Questions
 

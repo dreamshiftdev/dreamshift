@@ -88,6 +88,16 @@ test('whereToWork: a Mac gets the browser connection and Cua Driver steps', () =
   assert.match(w, /Where to work, in this order: 1\) on this server/);
   assert.match(w, /on Ann's Mac\. 3\) There, work in the browser through the browser connection \(`browser_mac`/);
   assert.match(w, /4\) Only when the browser connection does not work.*`cua_mac`/);
+  assert.match(w, /hits a captcha, anti-bot check, or anything else that fails there.*browser_mac.*before asking Ann/);
+});
+
+test('whereToWork: captchaOnComputer false omits the computer browser fallback', () => {
+  const w = whereToWork('Ann', { computer: 'mac', captchaOnComputer: false });
+  assert.doesNotMatch(w, /hits a captcha, anti-bot check, or anything else that fails there/);
+  const pcOn = whereToWork('Ann', { computer: 'windows', cua: 'cua_pc', captchaOnComputer: true });
+  assert.match(pcOn, /hits a captcha, anti-bot check, or anything else that fails there.*cua_pc.*before asking Ann/);
+  const pcOff = whereToWork('Ann', { computer: 'windows', cua: 'cua_pc', captchaOnComputer: false });
+  assert.doesNotMatch(pcOff, /hits a captcha, anti-bot check, or anything else that fails there/);
 });
 
 test('whereToWork: a PC or a Linux computer stops after the computer, with no Mac tools', () => {

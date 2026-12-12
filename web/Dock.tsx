@@ -36,7 +36,7 @@ import { I } from "./icons.tsx";
 import { MacCmd } from "./Mac.tsx";
 import { Md } from "./md.tsx";
 import { extraLinks, fieldsReply } from "./cardparts.ts";
-import { canDo, onlyText, type OwnerAction } from "./team.ts";
+import { canDo, onlyText, personName, type OwnerAction } from "./team.ts";
 import { remindAtOf } from "./when.ts";
 import { useT, useTN, whenAt } from "./i18n.ts";
 
@@ -619,7 +619,7 @@ function RemindChips({ task, items, onRemind }: { task: Task; items: { at: strin
   );
 }
 
-const PROPOSAL_ICON: Partial<Record<NonNullable<AskEv["proposal"]>["kind"], typeof I.merge>> = { merge: I.merge, split: I.split, move: I.server, mac: I.server, bug: I.bug };
+const PROPOSAL_ICON: Partial<Record<NonNullable<AskEv["proposal"]>["kind"], typeof I.merge>> = { merge: I.merge, split: I.split, move: I.server, mac: I.server, bug: I.bug, takeover: I.user };
 
 /** "Taskdesk suggests": the icon, the question and its first line of context, then the main choice, the others as
  *  plain buttons, the last one (Not now, Keep separate, …) quiet on the right and rare ones (`more`) in a ⋯ menu.
@@ -635,7 +635,8 @@ function DockProposal({ p, ask }: { p: DockProps; ask: AskEv }) {
     if (o) pick(o);
   });
   const b = proposalButtons(opts);
-  const why = ask.proposal?.kind === "bug" && ask.context ? ask.context.split("\n\n")[0] : "";
+  // A bug offer and a Bot takeover say what it means in their first line of context.
+  const why = (ask.proposal?.kind === "bug" || ask.proposal?.kind === "takeover") && ask.context ? ask.context.split("\n\n")[0] : "";
   const btn = (x: { o: (typeof opts)[number]; key: number }, cls: "primary" | "outline" | "ghost") => (
     <Button key={x.o.label} size="sm" variant={cls} onClick={() => pick(x.o)} tip={x.o.description} kbd={x.key <= 9 ? String(x.key) : undefined}>
       {x.o.label}
@@ -648,13 +649,13 @@ function DockProposal({ p, ask }: { p: DockProps; ask: AskEv }) {
           <Icon />
         </span>
         <span className="dock-suggest-text">
-          <span className="dock-suggest-k">{tr("Taskdesk suggests")}</span>
+          <span className="dock-suggest-k">{ask.proposal?.kind === "takeover" ? tr("Handover from {name}", { name: personName(ask.proposal.from) }) : tr("Taskdesk suggests")}</span>
           <span className="dock-suggest-q" title={ask.question}>
             {ask.question.replace(/\s+/g, " ")}
           </span>
         </span>
       </div>
-      {why && <p className="dock-suggest-why" title={why}>{why}</p>}
+      {why && <p className={`dock-suggest-why${ask.proposal?.kind === "takeover" ? " full" : ""}`} title={why}>{why}</p>}
       {ask.commands.length > 0 && (
         <div className="dock-suggest-cmd">
           {ask.commands.map((c, i) => (

@@ -19,13 +19,19 @@
 [data-slot=button][aria-busy=true]:disabled { opacity: 1; }
 [data-slot=button][aria-busy=true] > .btn-label { -webkit-text-fill-color: transparent; background: linear-gradient(90deg, currentColor 0%, currentColor 35%, color-mix(in srgb, currentColor 35%, transparent) 50%, currentColor 65%, currentColor 100%); background-size: 250% 100%; -webkit-background-clip: text; background-clip: text; animation: td-shimmer 1.6s linear infinite; }
 @media (prefers-reduced-motion: reduce) {
-  .td-shimmer, .td-shimmer-text, [data-slot=button][aria-busy=true] > .btn-label, .td-enter, .td-pop { animation: none; }
+  .td-shimmer, .td-shimmer-text, [data-slot=button][aria-busy=true] > .btn-label, .td-enter, .td-pop, .skeleton-rows div, .skeleton-lines div { animation: none; }
   .td-shimmer-text, [data-slot=button][aria-busy=true] > .btn-label { -webkit-text-fill-color: currentColor; background: none; }
 }
+/* Settings group and QR placeholders while async data loads. */
+.set-skel { padding: 12px 14px; }
+.set-skel-val { width: 132px; height: 14px; border-radius: var(--radius-2xs); }
+.pair-qr-skel { width: 180px; height: 180px; border-radius: var(--radius-sm); }
+.pair-qr-skel-lg { width: 220px; height: 220px; border-radius: var(--radius-sm); }
 /* Small shimmer marks inside a row (an install step that runs). */
 .tour-check-mark [data-slot=skeleton] { width: 14px; height: 14px; }
 .subagent-mark [data-slot=skeleton] { width: 12px; height: 12px; }
 .tour-check-mark [data-slot=skeleton] { width: 12px; height: 12px; }
+.sc-sm [data-slot=skeleton] { width: 12px; height: 12px; }
 /* The preview pane's title bar while its page loads: a short shimmering bar in the spinner's old place. */
 .art-loading { display: inline-block; width: 28px; height: 6px; flex: none; border-radius: 999px; }
 [data-slot=button][aria-busy=true] > .btn-label kbd { -webkit-text-fill-color: currentColor; }

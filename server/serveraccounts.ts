@@ -274,12 +274,11 @@ export function defaultOwnership(label: string, people: RegPerson[], env: NodeJS
     ? [...new Set(sharedRaw.split(/[\s,]+/).map((s) => s.trim().toLowerCase()).filter((s) => s === '*' || ids.has(s)))]
     : null;
   const ownerRaw = get('OWNER').toLowerCase();
-  const firstAdmin = people.find((p) => p.admin)?.id ?? people[0]?.id ?? COMPANY;
   let owner: string;
   if (ownerRaw === COMPANY) owner = COMPANY;
   else if (ownerRaw && ids.has(ownerRaw)) owner = ownerRaw;
   else if (!ownerRaw && ids.has(label.toLowerCase())) owner = label.toLowerCase();
-  else owner = firstAdmin;
+  else owner = COMPANY;
   const sharedWith = (shared ?? (owner === COMPANY ? ['*'] : [])).filter((s) => s !== owner);
   return { owner, sharedWith };
 }
@@ -342,8 +341,8 @@ export function orderFor(reg: Registry, person: string, order: string[]): RegAcc
   return orderedAccounts(reg.accounts, person, order, (key) => findAccount(reg, key));
 }
 
-/** Explicit preferences first, then other eligible accounts owned by this person, then shared accounts. */
-export function orderedAccounts<T extends Pick<RegAccount, 'owner' | 'sharedWith'>>(accounts: T[], person: string,
+/** Explicit preferences first, then other eligible accounts owned or sourced by this person, then shared accounts. */
+export function orderedAccounts<T extends Pick<RegAccount, 'owner' | 'sharedWith'> & { source?: string }>(accounts: T[], person: string,
   order: string[], find: (key: string) => T | undefined): T[] {
   const out: T[] = [];
   for (const key of order) {
@@ -351,7 +350,8 @@ export function orderedAccounts<T extends Pick<RegAccount, 'owner' | 'sharedWith
     if (a && mayUse(a, person) && !out.includes(a)) out.push(a);
   }
   const rest = accounts.filter((a) => mayUse(a, person) && !out.includes(a));
-  return [...out, ...rest.filter((a) => a.owner === person), ...rest.filter((a) => a.owner !== person)];
+  const isOwn = (a: T) => a.owner === person || a.source === person;
+  return [...out, ...rest.filter(isOwn), ...rest.filter((a) => !isOwn(a))];
 }
 
 /** The account for a new turn of this person's task: the pin when usable, else the first usable one in the order. */
@@ -515,7 +515,9 @@ export function checkResult(status: number, get: (name: string) => string | null
     // not JSON
   }
   message = message.replace(/\s+/g, ' ').trim().slice(0, 200);
-  if (status >= 200 && status < 300) return u.status === 'rejected' ? { kind: 'limited', usage: u.usage, resetsAt: u.resetsAt } : { kind: 'ok', usage: u.usage };
+  // A refused limit that extra usage pays for (overage allowed) is no limit: Claude Code goes on with it.
+  const extraPays = /^allowed/.test(get('anthropic-ratelimit-unified-overage-status') ?? '');
+  if (status >= 200 && status < 300) return u.status === 'rejected' && !extraPays ? { kind: 'limited', usage: u.usage, resetsAt: u.resetsAt } : { kind: 'ok', usage: u.usage };
   if (status === 429) return u.status === 'rejected' ? { kind: 'limited', usage: u.usage, resetsAt: u.resetsAt } : { kind: 'unknown' };
   if (status === 401) return { kind: 'problem', reason: message || 'Claude rejected the token (401).', auth: true };
   if (status === 403) return { kind: 'problem', reason: message || 'Claude refused this account (403).', auth: /oauth|token/i.test(message) && !/organi[sz]ation/i.test(message) };

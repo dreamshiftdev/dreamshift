@@ -83,7 +83,7 @@ button > svg, .icon-btn svg, .rowact svg { display: block; flex: none; }
 .svc.bad::before { background: var(--danger); }
 .svc.auto::before { background: var(--info); }
 .skeleton-rows { display: flex; flex-direction: column; gap: 6px; padding: 6px 2px; }
-.skeleton-rows div { height: 34px; border-radius: var(--radius-sm); background: var(--skeleton); animation: pulse 1.4s ease-in-out infinite; }
+.skeleton-rows div { height: 34px; border-radius: var(--radius-sm); background: linear-gradient(90deg, var(--surface-strong) 0%, var(--surface-hover) 50%, var(--surface-strong) 100%); background-size: 200% 100%; animation: td-shimmer 1.4s linear infinite; }
 @keyframes pulse { 50% { opacity: 0.5; } }
 
 /* Center */
@@ -280,7 +280,7 @@ button > svg, .icon-btn svg, .rowact svg { display: block; flex: none; }
 .working { display: flex; align-items: center; gap: 8px; font-size: var(--fs-sm); color: var(--ink-muted); padding: 2px 0; }
 .working .link-btn { margin-left: 6px; }
 .skeleton-lines { display: flex; flex-direction: column; gap: 12px; }
-.skeleton-lines div { height: 14px; border-radius: var(--radius-2xs); background: var(--skeleton); animation: pulse 1.4s ease-in-out infinite; }
+.skeleton-lines div { height: 14px; border-radius: var(--radius-2xs); background: linear-gradient(90deg, var(--surface-strong) 0%, var(--surface-hover) 50%, var(--surface-strong) 100%); background-size: 200% 100%; animation: td-shimmer 1.4s linear infinite; }
 .skeleton-lines div:nth-child(2) { width: 80%; }
 .skeleton-lines div:nth-child(3) { width: 60%; }
 
@@ -289,8 +289,8 @@ button > svg, .icon-btn svg, .rowact svg { display: block; flex: none; }
 .step-strip, .composer, .composer-hint { max-width: 704px; margin-left: auto; margin-right: auto; }
 .composer textarea { width: 100%; display: block; resize: none; field-sizing: content; min-height: 30px; border: 0; background: none; padding: 2px 0 6px; font: inherit; font-size: var(--fs-md); line-height: 22px; color: var(--ink); outline: none; max-height: 260px; }
 .composer textarea::placeholder { color: var(--ink-faint); }
-.composer-bar { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
-.composer-btns { display: inline-flex; align-items: center; gap: 6px; }
+.composer-bar { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-width: 0; }
+.composer-btns { display: inline-flex; align-items: center; gap: 6px; min-width: 0; flex: 0 1 auto; }
 .send { width: 30px; height: 30px; padding: 0; border-radius: 50%; border: 0; display: grid; place-items: center; background: var(--action); color: var(--on-action); }
 .send:disabled { opacity: 0.25; }
 .send.stop { background: var(--surface-strong); color: var(--ink); }
@@ -526,7 +526,7 @@ button.pill:hover, button.pill.on { background: var(--surface-hover); color: var
 textarea.dictating, input.dictating { caret-color: var(--danger); }
 textarea.polishing, input.polishing { color: var(--ink-faint); transition: color 0.18s ease; }
 .composer:has(textarea.polishing) { box-shadow: var(--shadow-card), 0 0 0 2px var(--surface-strong); }
-.composer-meta { font-size: var(--fs-xs); color: var(--ink-faint); display: inline-flex; align-items: center; gap: 4px; }
+.composer-meta { font-size: var(--fs-xs); color: var(--ink-faint); display: inline-flex; align-items: center; gap: 4px; min-width: 0; flex: 0 1 auto; }
 .attach-row { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 8px -4px; }
 .chat-foot .composer .attach-row { margin: 8px 0 8px -4px; }
 .attach { display: inline-flex; align-items: center; gap: 8px; max-width: 260px; padding: 4px 4px 4px 4px; border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--surface); }
@@ -1120,11 +1120,6 @@ div.out-row { cursor: default; }
 .team-owner .link-btn { font-size: var(--fs-xs); text-decoration: underline; text-decoration-color: var(--line-soft); text-underline-offset: 3px; }
 .team-acct .acct-bars { grid-column: 2; }
 .team-acct .acct-problem { grid-column: 2; font-size: var(--fs-xs); }
-.team-sharing { grid-column: 2; display: flex; flex-direction: column; gap: 8px; margin-top: 6px; padding: 10px; border-radius: var(--radius-sm); background: var(--surface-hover); }
-.team-sharing-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: var(--fs-xs); }
-.team-sharing-row > .muted { width: 76px; }
-.team-sharing .chip-btn { gap: 6px; padding-left: 4px; color: var(--ink-muted); }
-.team-sharing .chip-btn:disabled { cursor: default; }
 .team-add { display: flex; flex-direction: column; gap: 10px; padding: 14px; border-radius: var(--radius-sm); box-shadow: 0 0 0 1px var(--line); background: var(--surface); }
 .team-add-head { display: flex; align-items: center; justify-content: space-between; font-size: var(--fs-sm); font-weight: 600; }
 .team-steps { display: inline-flex; gap: 4px; }
@@ -1719,6 +1714,10 @@ label.set-row { cursor: pointer; }
   .settings-item-label { flex: none; overflow: visible; }
   .settings-item-keys, .settings-item-state { display: none; }
   .settings-pane-inner { padding: 16px; }
+  /* While searching, the box and the hits fill the strip's width; the hits scroll in a capped height so the open section stays in view below. */
+  .settings-nav:has(.settings-hits) { flex-wrap: wrap; overflow-y: auto; max-height: 45%; scrollbar-width: auto; }
+  .settings-nav:has(.settings-hits) .settings-search { flex: 1 0 100%; margin: 0 0 4px; }
+  .settings-nav:has(.settings-hits) .settings-hits { flex: 1 0 100%; }
 }
 /* Phone reading size: chat text one step above the desktop's, like the list titles; no key hints on buttons. */
 @media (max-width: 700px) {
@@ -2308,7 +2307,7 @@ button.mrow.team-more { border-top: 1px solid var(--line); }
 .page-back:hover { background: var(--surface-hover); color: var(--ink); }
 .page-back svg { width: 16px; height: 16px; }
 /* Settings: a page inside another section (a messenger in Chat apps) links back to it above its title. */
-.page-back.set-parent { margin: 0 0 -4px -6px; }
+.page-back.set-parent { margin: 0 0 -4px -6px; align-self: flex-start; }
 .page-back:has(> svg:only-child) { width: 28px; padding: 0; justify-content: center; }
 .page-scroll { flex: 1; min-height: 0; overflow-y: auto; }
 .page-col { width: min(720px, 100%); margin: 0 auto; padding: 4px 24px 48px; display: flex; flex-direction: column; gap: 16px; }
@@ -3310,4 +3309,3 @@ button.sound-chip { padding: 0 11px; }
 .sound-chip .sound-x { width: auto; padding: 0 9px 0 2px; opacity: 0.7; }
 .sound-chip .sound-x:hover { opacity: 1; }
 .sound-add { box-shadow: inset 0 0 0 1px var(--line); background: none; }
-
