@@ -125,6 +125,8 @@ export type Task = {
   limitLogin?: boolean | null;
   /** The wait is for a model: none was ever connected (server/loginfail.ts). */
   limitNoModel?: boolean | null;
+  /** The wait is for another provider's sign-in: signed out, not out of quota. */
+  limitSignedOut?: boolean | null;
   /** Hidden until this time, then back in Needs you. */
   remindAt?: number | null;
   /** When the reminder is due the agent goes on with this reply (a "remind" step or option of a card). */

@@ -2921,6 +2921,8 @@ export function Chat(props: {
                   ? tr("The Claude login expired. Sign in again (or switch the account), then reply to go on.")
                   : creditOffers.length > 0
                     ? tr("Usage limit reached on all resetting providers. Continue with a credit-based provider or switch account.")
+                    : task.limitSignedOut && task.provider && task.provider !== "claude"
+                      ? tr("{provider} is not signed in here. Sign in (⇧A → {provider}) or switch the provider, then reply to go on.", { provider: currentProviderName })
                     : task.provider && task.provider !== "claude"
                       ? tr("{provider} hit its usage limit. Switch the account or provider and the task goes on.", { provider: currentProviderName })
                       : tr("The Claude account hit its usage limit. Switch the account and the task goes on.")}
