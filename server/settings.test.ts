@@ -1,6 +1,7 @@
 // A person's settings file is shared with serveraccounts.ts (accountOrder): saving a setting must keep it.
 // Also requestUrl (routes/router.ts): a request line that is no valid URL must not throw.
-// Also serveraccounts.ts: an accounts.json or settings.json that does not read is kept, not saved over (#1639).
+// Also serveraccounts.ts: an accounts.json or settings.json that does not read is kept, not saved over (#1639), and the
+// Usage page (routes/usage.ts) still loads meanwhile.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -125,6 +126,25 @@ test('loadRegistry: a missing accounts.json starts empty, a cut-off one throws a
   assert.throws(() => accounts.loadRegistry(), /^Error: The account registry \(accounts\.json\) does not read: /);
   assert.equal(fs.readFileSync(file, 'utf8'), cut);
   fs.rmSync(file);
+});
+
+test('the Usage page loads while accounts.json does not read: no Claude subscription counts, the file stays', async () => {
+  const { callApi } = await import('./tools.ts');
+  const { planTokenOf } = await import('./accounts.ts');
+  const file = path.join(data, 'accounts.json');
+  const cut = '{"accounts":[{"id":"acme","label":"ACME","owner":"company","sharedWith":["*"]}';
+  fs.writeFileSync(file, cut);
+  try {
+    const ana = { person: 'ana', actor: { kind: 'person', person: 'ana' } } as const;
+    const usage = await callApi(ana, 'GET', '/api/usage?days=7');
+    assert.equal(usage.status, 200);
+    assert.deepEqual((usage.body as { fees: { vendor: string }[] }).fees.filter((f) => f.vendor === 'claude'), []);
+    assert.deepEqual(await callApi(ana, 'POST', '/api/usage/plan', { account: 'acme', plan: 'max_5x' }), { status: 400, body: { error: 'No account "acme".' } });
+    assert.equal(planTokenOf('acme'), null);
+    assert.equal(fs.readFileSync(file, 'utf8'), cut);
+  } finally {
+    fs.rmSync(file, { force: true });
+  }
 });
 
 test('writePersonOrder: a cut-off settings.json is kept and the order is not saved', () => {
