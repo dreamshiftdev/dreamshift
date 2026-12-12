@@ -280,8 +280,12 @@ fun ChatScreen(
     // A tapped link in the chat or on a card: a path on the server opens the task's preview of it, or a short note
     // says it is on the server (#1413); anything else as before (the root's LocalUriHandler, LinkOpening.kt).
     val outerLinks = androidx.compose.ui.platform.LocalUriHandler.current
+    // A link of the server (a share link `/s/<id>/…` or `taskdesk://netshare/<id>`, a task's files, on the Taskdesk
+    // network a page of the server) opens in the app's preview, also before a path on the server says "on the server".
     fun openLink(url: String) {
-        when (val r = PreviewTap.of(url, task?.previews.orEmpty())) {
+        val r = PreviewTap.of(url, task?.previews.orEmpty())
+        if (r !is PreviewTap.Result.Open && dev.taskdesk.mobile.LinkOpening.openInApp(url)) return
+        when (r) {
             is PreviewTap.Result.Open -> if (openPreview != null) showPreview(r.preview) else runCatching { outerLinks.openUri(url) }
             PreviewTap.Result.ServerFile -> android.widget.Toast.makeText(ctx, tr("This file is on the server; ask the agent to open it in the preview."), android.widget.Toast.LENGTH_LONG).show()
             PreviewTap.Result.Other -> runCatching { outerLinks.openUri(url) }

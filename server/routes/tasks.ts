@@ -6,13 +6,13 @@ import { promptTitle } from '../firsttitle.ts';
 import { isAuto, ROUTE_START } from '../modelroute.ts';
 import { dropStaleGrants } from '../vaultmcp.ts';
 import { cardTodoFields, getTodo } from '../todos.ts';
-import { issueForTask, issueOfCard, startedByAgent } from '../issues.ts';
-import { todoTaskPrompt } from '../prompts.ts';
+import { issueForTask, issueOfCard, relatedIssues, startedByAgent } from '../issues.ts';
+import { busyIssuesNote, claimWorkOn, todoTaskPrompt } from '../prompts.ts';
 import fs from 'node:fs';
 import { answerOffer, buildReport, getStored, mask, previewOf, reportRepo, saveStored, type BuildInput, type ClientInfo, type Report } from '../bugreport.ts';
 import { githubReportPrompt } from '../prompts.ts';
 import type { Router } from './router.ts';
-import { expandHome, json, jsonCached, jsonCachedBy, jsonGz, readBody, route } from './router.ts';
+import { expandHome, json, jsonCached, jsonCachedBy, readBody, route } from './router.ts';
 import { archivePage, archiveQuery, listOf, slimTask } from '../tasklist.ts';
 import { modelFor } from './accounts.ts';
 import { listAccounts } from '../accounts.ts';
@@ -745,6 +745,9 @@ async function taskOptions(task: Task): Promise<OptionDescriptor[]> {
   return (await providerModels(p, task.owner).catch(() => [])).find((m) => m.id === task.model)?.options ?? [];
 }
 
+/** How close (issues.ts `closeness`) an issue someone works on must be to a new task's words for the first turn to hear of it. */
+const BUSY_SCORE = 0.5;
+
 export function register(router: Router) {
   // What the agent hears when a Mac command of a card finished (as for a terminal command).
   setMacNotify((taskId, text, mode, askId) => void send(taskId, text, mode, 'system', askId));
@@ -869,6 +872,9 @@ export function register(router: Router) {
         else if (body.channel !== 'whatsapp' && ctx.actor.kind !== 'agent' && !ctx.via) {
           try {
             issueForTask(ctx.person, task);
+            // Claim before work (docs/todos.md): a close open issue someone works on in another task is told at once.
+            const busy = prompt && claimWorkOn() ? relatedIssues(ctx.person, task.id).related.filter((r) => r.busy && r.score >= BUSY_SCORE) : [];
+            if (busy.length) updateTask(task.id, { notes: [...(getTask(task.id)?.notes ?? []), busyIssuesNote(userName(task.owner ?? currentPerson()), busy.slice(0, 3))] });
           } catch (e) {
             console.error(`[issues] ${(e as Error).message}`);
           }
@@ -876,7 +882,7 @@ export function register(router: Router) {
         if (repeat) {
           // The app sends its time zone (`tz`), like a reminder (#949): "Every day 9:00" is 9:00 where the person is (#1170).
           const { tz } = addJob(task.id, { cron: repeat.cron, prompt, fresh: true, connectors: null, about: repeat.about, by: byOf(ctx, task.id), tz: body.tz, ranNow: true });
-          updateTask(task.id, { notes: [`[Taskdesk: ${userName(task.owner ?? currentPerson())} set this task to repeat (cron "${repeat.cron}", ${tz ? `time zone ${tz}` : 'the server\'s time zone'}). This first run is now; later runs start by themselves as fresh sessions with the same message. Do not call schedule for it again.]`] });
+          updateTask(task.id, { notes: [...(getTask(task.id)?.notes ?? []), `[Taskdesk: ${userName(task.owner ?? currentPerson())} set this task to repeat (cron "${repeat.cron}", ${tz ? `time zone ${tz}` : 'the server\'s time zone'}). This first run is now; later runs start by themselves as fresh sessions with the same message. Do not call schedule for it again.]`] });
         }
         if (voice) claimVoice(voice.id, task.id);
         // With a voice message the summary, the folder and the place wait for its transcript (the task's text).
@@ -934,7 +940,7 @@ export function register(router: Router) {
       if (task.incognito && method !== 'GET' && ['place', 'fork', 'command', 'terminal', 'open-claude'].includes(action)) return json(res, 400, { error: action === 'place' ? INCOGNITO_ONLY_HERE : 'Not for an incognito task: it has no folder on this server.' });
       // The whole task (the list leaves out its session details, tasklist.ts): the open task's chat and panel.
       if (method === 'GET' && action === undefined && parts.length === 3) return can(ctx, task, 'read') ? json(res, 200, task) : json(res, 404, { error: 'No such task' });
-      if (method === 'GET' && action === 'events') return jsonGz(req, res, 200, getEvents(task.id));
+      if (method === 'GET' && action === 'events') return jsonCached(req, res, getEvents(task.id)); // ETag: a poll of an unchanged chat gets a 304
       if (method === 'GET' && action === 'info') {
         const g = await gitInfoAs(task.owner ? getPerson(task.owner) : undefined, task.cwd);
         // A task in a git folder turns Developer on for its owner (web/features.ts).

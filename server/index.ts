@@ -13,6 +13,7 @@
 import { AVATAR_PATH, serveAvatar } from './avatars.ts';
 import './cltshim.ts';
 import { startOpenModelRefresh } from './openmodels.ts';
+import { toWire } from './publictask.ts';
 import { handleMacUpgrade } from './macchannel.ts';
 import { setMcpDispatch } from './mcpdispatch.ts';
 import { handleChromeBridgePair, handleChromeBridgeUpgrade } from './chromebridge.ts';
@@ -32,6 +33,7 @@ import { DATA_DIR, broadcast, getTask, indexPrs, isHiddenTask, listTasks, onChan
 import { syncOfferCard } from './handover.ts';
 import { attachTerminal } from './terminal.ts';
 import { startMobile } from './mobile.ts';
+import { startSigninReturn } from './signinreturn.ts';
 import { notifyPerson, notifyTodo, startPush } from './push.ts';
 import { startWhatsApp } from './whatsapp.ts';
 import { notifyChat, startChannels } from './channels.ts';
@@ -47,7 +49,7 @@ import { getPerson, isMultiplayer, listPeople, personByLogin } from './people.ts
 import { asPerson } from './settings.ts';
 import { MCP_TOKEN_HEADER, can, canAttachTerminal, isAdmin, mcpAllowed, visibleTo } from './authz.ts';
 import { PREVIEW_PREFIX, servePreview } from './preview.ts';
-import { SHARE_PREFIX, canAccessShare, getShare, parseShareHost, parseSharePath, proxyShare, proxyShareUpgrade, shareOriginUrl } from './meshshare.ts';
+import { SHARE_PREFIX, canAccessShare, getShare, parseShareHost, parseSharePath, proxyShare, proxyShareUpgrade, shareOriginUrl, shareTailnetRedirect } from './meshshare.ts';
 import { DEMO, DIST, Router, allowedHost, allowedOrigin, json, markSocketConn, meshName, readBody, requestHost, requestUrl, viaSocket } from './routes/router.ts';
 import { serveMedia, sendMedia } from './routes/media.ts';
 import { MAIL_IMG, serveMailImage } from './mailimg.ts';
@@ -324,6 +326,13 @@ const onRequest: http.RequestListener = (req, res) => {
       res.writeHead(302, { location: `${isolated}${parsed.rest}${url.search}`, 'cache-control': 'no-store' }).end();
       return;
     }
+    // A device on Tailscale (a *.ts.net host has no per-share origins): the page's own tailnet address, when the
+    // server put it there too (a dev server, devservers.ts), so pages that load from `/` work; else the sandbox below.
+    const tailnetTo = shareTailnetRedirect(share, forwardedHost(req), parsed.rest, url.search);
+    if (tailnetTo) {
+      res.writeHead(302, { location: tailnetTo, 'cache-control': 'no-store' }).end();
+      return;
+    }
     proxyShare(req, res, share, parsed.rest, url.search, { prefix: true, sandbox: true, multi: isMultiplayer() });
     return;
   }
@@ -496,7 +505,7 @@ onChange((msg) => {
   const hidden = getTask(m.taskId ?? m.task?.id ?? m.id ?? '');
   const privateTo = isHiddenTask(hidden) ? (hidden?.owner ?? null) : undefined;
   if (!clients.size) return;
-  const data = JSON.stringify(liveTask(msg));
+  const data = toWire(liveTask(msg));
   for (const [c, ctx] of clients) if (visibleTo(ctx, msg, ownerOf) && (privateTo === undefined || privateTo === null || ctx.person === null || ctx.person === privateTo)) sendLive(c, data);
 });
 
@@ -696,6 +705,8 @@ server.listen(PORT, '127.0.0.1', () => {
     requestRelogin(a, (taskId, text) => sendToTask(taskId, text, 'continue', 'system'), { force, person });
   onAccountRejected((a, person) => relogin(a, person));
   setReloginStarter(relogin);
+  // The server's own sign-in address on its Taskdesk network's public name (signinreturn.ts), when mesh.sh set it up.
+  if (isServer() && !DEMO) startSigninReturn();
   startMobile(api, sendMedia, (req, socket, head, url, ctx) => browserWss.handleUpgrade(req, socket, head, (ws) => handleLiveView(ws, url, ctx)));
   if (!DEMO) startPush();
   // WhatsApp chats (whatsapp.ts): the links saved before connect again. Off with TASKDESK_WHATSAPP=off.

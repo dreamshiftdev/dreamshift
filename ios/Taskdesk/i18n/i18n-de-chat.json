@@ -261,5 +261,7 @@
  "Skip": "Überspringen",
  "Submit": "Absenden",
  "Said no": "Abgelehnt",
- "Taken over": "Übernommen"
+ "Taken over": "Übernommen",
+ "This page runs on the server. Open it in the desktop app, or in a browser on the server's network.": "Diese Seite läuft auf dem Server. Öffne sie in der Desktop-App oder in einem Browser im Netzwerk des Servers.",
+ "Shared page": "Geteilte Seite"
 }

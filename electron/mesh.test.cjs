@@ -227,3 +227,19 @@ test('shareOrigin, parseShareUrl and per-share withSecret scoping (#1240)', () =
   assert.equal(m.withSecret({}, 'http://127.0.0.1:23456/api/tasks', shareUrl, secret)[m.HEADER], undefined);
   assert.equal(m.withSecret({}, 'ws://127.0.0.1:23456/ws', shareUrl, secret)[m.HEADER], undefined);
 });
+
+test('the deep link taskdesk://netshare/<id>; the preview session sends the secret only to share origins on the proxy', () => {
+  const id = '0123456789abcdef';
+  const base = 'http://127.0.0.1:23456';
+  assert.equal(m.parseShareUrl(`taskdesk://netshare/${id}`, base), id);
+  assert.equal(m.parseShareUrl('taskdesk://share?id=7D9F3A2E-1C4B-4E8A-9F00-123456789ABC', base), null);
+  const secret = 's'.repeat(64);
+  const h = { Accept: '*/*' };
+  assert.equal(m.withShareSecret(h, `http://${id}.share.localhost:23456/app`, base, secret)[m.HEADER], secret);
+  assert.equal(m.withShareSecret(h, `ws://${id}.share.localhost:23456/hmr`, base, secret)[m.HEADER], secret);
+  assert.equal(m.withShareSecret(h, `${base}/api/tasks`, base, secret)[m.HEADER], undefined, 'never Taskdesk itself');
+  assert.equal(m.withShareSecret(h, `http://${id}.share.localhost:9999/`, base, secret)[m.HEADER], undefined, 'another port');
+  assert.equal(m.withShareSecret(h, 'https://claude.ai/', base, secret)[m.HEADER], undefined);
+  assert.equal(m.withShareSecret(h, `http://${id}.share.localhost:23456/`, 'https://box.tailxxxx.ts.net', secret)[m.HEADER], undefined, 'not on the proxy');
+  assert.equal(m.withShareSecret(h, `http://${id}.share.localhost:23456/`, base, undefined), h);
+});

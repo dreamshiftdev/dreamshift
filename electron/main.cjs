@@ -191,11 +191,12 @@ function openInBrowser(url) {
 }
 
 // Artifact preview: the page shows claude.ai artifacts in a <webview> with its own persistent session.
-// Only claude.ai pages, pages on this Mac (localhost, 127.0.0.1) and on the tailnet (*.ts.net) may load there,
-// without Node and without a preload. Keep in step with PREVIEW_OK in web/Artifact.tsx.
+// Only claude.ai pages, pages on this computer (localhost, 127.0.0.1), on the tailnet (*.ts.net) and the Taskdesk
+// network's share links on the app's own proxy (`http://<id>.share.localhost:<port>`) may load there, without Node and
+// without a preload. The same rule as PREVIEW_OK in web/links.ts (web/netlinks.test.ts checks it).
 const ARTIFACT_PARTITION = 'persist:claude';
 const WEBVIEW_OK =
-  /^(https:\/\/((?:[\w-]+\.)*claude\.ai|(?:[\w-]+\.)*claude\.site|[\w-]+\.[\w-]+\.ts\.net)(:\d+)?|https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?)(\/|$)/;
+  /^(https:\/\/((?:[\w-]+\.)*claude\.ai|(?:[\w-]+\.)*claude\.site|[\w-]+\.[\w-]+\.ts\.net)(:\d+)?|https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?|http:\/\/[a-f0-9]{12,32}\.share\.localhost(:\d+)?)(\/|$)/;
 // Sign-in pages may open as a popup inside the preview session; all other links go to the default browser.
 const AUTH_OK = /^https:\/\/((?:[\w-]+\.)*claude\.ai|accounts\.google\.com|appleid\.apple\.com|(?:[\w-]+\.)*anthropic\.com)(\/|$)/;
 
@@ -870,6 +871,11 @@ function ensureMesh() {
         meshHooked = true;
         session.defaultSession.webRequest.onBeforeSendHeaders({ urls: ['http://127.0.0.1/*', 'ws://127.0.0.1/*'] }, (d, cb) =>
           cb({ requestHeaders: mesh.withSecret(d.requestHeaders, d.url, ORIGIN, meshNode?.secret) }),
+        );
+        // The preview's webview shows share links at their own origin on the proxy (`<id>.share.localhost:<port>`): the
+        // secret goes only to those, never to Taskdesk's own origin, so a shared page cannot reach the API.
+        session.fromPartition(ARTIFACT_PARTITION).webRequest.onBeforeSendHeaders((d, cb) =>
+          cb({ requestHeaders: mesh.withShareSecret(d.requestHeaders, d.url, URL, meshNode?.secret) }),
         );
       }
       computer?.retryNow();
@@ -1850,8 +1856,10 @@ async function openProtocol(url) {
       return void openSetup(null, { error: String(err?.message || err) });
     }
   }
-  // taskdesk://share/<id>: open a network-only share link in its own isolated origin and session partition (#1240).
-  const shareMatch = /^taskdesk:\/\/share\/([a-f0-9]{12,32})\/?$/i.exec(url.trim());
+  // A network-only share link: open it in its own isolated origin and session partition (#1240).
+  // taskdesk://netshare/<id> (the older taskdesk://share/<id> too; the iPhone share extension's taskdesk://share?id=…
+  // has no id in its path and never matches).
+  const shareMatch = /^taskdesk:\/\/(?:netshare|share)\/([a-f0-9]{12,32})\/?$/i.exec(url.trim());
   if (shareMatch && URL) {
     openShareWindow(shareMatch[1].toLowerCase());
     return;

@@ -349,10 +349,27 @@ function shareOrigin(baseUrl, shareId) {
   }
 }
 
-/** Extracts a share id from `taskdesk://share/<id>`, `<id>.share.localhost:<port>/...`, or `<baseUrl>/s/<id>/...`. */
+/** For the preview's session: the secret only on requests to a share's own origin on this app's proxy
+ *  (`http://<id>.share.localhost:<port of baseUrl>`, also its WebSocket), nothing else. */
+function withShareSecret(requestHeaders, reqUrl, baseUrl, secret) {
+  if (!secret) return requestHeaders;
+  try {
+    const u = new URL(reqUrl);
+    const base = new URL(baseUrl);
+    if (u.protocol !== 'http:' && u.protocol !== 'ws:') return requestHeaders;
+    if (!/^[a-f0-9]{12,32}\.share\.localhost$/i.test(u.hostname) || !base.port || u.port !== base.port) return requestHeaders;
+    if (!['127.0.0.1', 'localhost'].includes(base.hostname)) return requestHeaders;
+  } catch {
+    return requestHeaders;
+  }
+  return { ...requestHeaders, [HEADER]: secret };
+}
+
+/** Extracts a share id from `taskdesk://netshare/<id>` (or the older `taskdesk://share/<id>`),
+ *  `<id>.share.localhost:<port>/...`, or `<baseUrl>/s/<id>/...`. */
 function parseShareUrl(rawUrl, baseUrl) {
   const s = String(rawUrl || '').trim();
-  const deep = /^taskdesk:\/\/share\/([a-f0-9]{12,32})\/?$/i.exec(s);
+  const deep = /^taskdesk:\/\/(?:netshare|share)\/([a-f0-9]{12,32})\/?$/i.exec(s);
   if (deep) return deep[1].toLowerCase();
   try {
     const u = new URL(s);
@@ -402,4 +419,5 @@ module.exports = {
   withSecret,
   shareOrigin,
   parseShareUrl,
+  withShareSecret,
 };

@@ -811,6 +811,9 @@ const rawApi = {
   issues: () => call<IssueList>('GET', '/api/issues'),
   addIssue: (fields: IssueFields & { title: string }) => call<Issue>('POST', '/api/issues', fields),
   editIssue: (ref: string, fields: IssueFields) => call<Issue>('POST', `/api/issues/${encodeURIComponent(ref)}`, fields),
+  /** Claim before work (docs/todos.md): the open issues closest to a task, with who works on each; and taking one over for the task. */
+  relatedIssues: (taskId: string) => call<{ own: string | null; related: { key: string; title: string; status: IssueStatus; score: number; busy: boolean; who: string | null; task: { id: string; title: string; status: string; updatedAt?: number } | null }[] }>('GET', `/api/issues/related?task=${encodeURIComponent(taskId)}`),
+  claimIssue: (ref: string, taskId: string) => call<Issue>('POST', `/api/issues/${encodeURIComponent(ref)}/claim?task=${encodeURIComponent(taskId)}`),
   deleteIssue: (ref: string) => call<{ ok: boolean }>('DELETE', `/api/issues/${encodeURIComponent(ref)}`),
   /** Undo of a delete: the issue as it was. */
   restoreIssue: (issue: Issue) => call<Issue>('POST', '/api/issues/restore', { issue }),
@@ -1106,7 +1109,7 @@ export type LoginGroup = 'login' | 'key' | 'account' | 'protected' | 'server';
 export type LoginSecret = { service: string; name: string; updatedAt?: string; checkable?: boolean; check?: { ok: boolean | null; at: string; detail?: string } };
 export type VaultClientInfo = { configured: boolean; source: 'env' | 'saved' | 'cloud' | 'off' | null; clientId?: string; bundleId: string };
 export type VaultClients = { canEdit: boolean; google: VaultClientInfo; microsoft: VaultClientInfo };
-export type LoginsPage = { available: boolean; connectors: LoginConnector[]; secrets: LoginSecret[]; broken: { kind: 'connector' | 'secret'; id: string; name: string; reason: string }[]; at?: string; vaultClients?: VaultClients };
+export type LoginsPage = { available: boolean; connectors: LoginConnector[]; secrets: LoginSecret[]; broken: { kind: 'connector' | 'secret'; id: string; name: string; reason: string }[]; at?: string; vaultClients?: VaultClients; signinAddress?: { url: string | null; reachedAt: number | null; problem: string | null } };
 export type UsageShare = { id: string; label: string; cost: number; share: number; calls: number };
 /** Update channels (server/serverupdate.ts `Channel`): releases, betas and releases, every merge. */
 export type UpdateChannel = 'stable' | 'beta' | 'edge';
