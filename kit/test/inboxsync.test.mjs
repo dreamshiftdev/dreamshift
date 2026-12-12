@@ -853,3 +853,23 @@ test('readAgenda: one day of the primary calendar, trimmed (no description, only
   // Through the command's entry, like the service calls it.
   assert.equal((await s.runSync({ agenda: { connector: 'google-work', from: '2026-12-10T23:00:00Z', to: '2026-12-11T23:00:00Z' } }, { fetcher, dir })).ok, true)
 })
+
+test('forwardBlock: headers, Cc only when present, then the body', () => {
+  const headers = [['From', 'Jane <jane@example.com>'], ['Date', 'Fri, 12 Dec 2026 10:00:00 +0100'], ['Subject', 'Pilot price'], ['To', 'me@example.com']]
+  const plain = (extra = []) => ({ payload: { mimeType: 'text/plain', headers: [...headers, ...extra].map(([name, value]) => ({ name, value })), body: { data: enc('See attached plan.') } } })
+  assert.equal(
+    s.forwardBlock(plain([['Cc', 'team@example.com']])),
+    '---------- Forwarded message ---------\nFrom: Jane <jane@example.com>\nDate: Fri, 12 Dec 2026 10:00:00 +0100\nSubject: Pilot price\nTo: me@example.com\nCc: team@example.com\n\nSee attached plan.',
+  )
+  assert.equal(
+    s.forwardBlock(plain()),
+    '---------- Forwarded message ---------\nFrom: Jane <jane@example.com>\nDate: Fri, 12 Dec 2026 10:00:00 +0100\nSubject: Pilot price\nTo: me@example.com\n\nSee attached plan.',
+  )
+})
+
+test('forwardBlock: html body as text, snippet when there is no body', () => {
+  const htmlOnly = { payload: { mimeType: 'text/html', headers: [{ name: 'From', value: 'Jane <jane@example.com>' }, { name: 'Subject', value: 'Hi\r\nthere' }], body: { data: enc('<p>Hi &amp; bye</p>') } } }
+  assert.equal(s.forwardBlock(htmlOnly), '---------- Forwarded message ---------\nFrom: Jane <jane@example.com>\nDate: \nSubject: Hi there\nTo: \n\nHi & bye')
+  const snippetOnly = { payload: { headers: [{ name: 'From', value: 'Jane <jane@example.com>' }] }, snippet: 'Quick &amp; short' }
+  assert.equal(s.forwardBlock(snippetOnly), '---------- Forwarded message ---------\nFrom: Jane <jane@example.com>\nDate: \nSubject: \nTo: \n\nQuick & short')
+})
