@@ -122,7 +122,8 @@ const meta = new Map()
 /**
  * Token and registration endpoints of the server's authorization server (RFC 9728 → RFC 8414, OpenID fallback).
  * Kept for the life of the process, but only when every lookup got an answer: one that got none (no network, a
- * timeout, 408, 429, 5xx) is asked again next time, and with nothing found it is an error, not the default paths.
+ * timeout, a body cut off, 408, 429, 5xx, a bot check) is asked again next time, and with nothing found it is an
+ * error, not the default paths.
  */
 export async function authServer(serverUrl, f = fetch) {
   if (meta.has(serverUrl)) return meta.get(serverUrl)
@@ -130,17 +131,22 @@ export async function authServer(serverUrl, f = fetch) {
   let unsure
   /** The metadata document at this address; null when there is none (or no answer, noted in `unsure`). */
   const lookup = async (url) => {
-    let r
+    let r, text
     try {
       r = await f(url, { signal: AbortSignal.timeout(10_000) })
+      if (r.ok) text = await r.text()
     } catch (e) {
       unsure ??= e.message
       return null
     }
-    if (r.status >= 500 || r.status === 408 || r.status === 429) unsure ??= `${url.pathname} answered ${r.status}`
+    if (r.status >= 500 || r.status === 408 || r.status === 429 || botCheck(r)) unsure ??= `a lookup answered ${r.status}`
     if (!r.ok) return null
-    const j = await r.json().catch(() => null)
-    return j && typeof j === 'object' ? j : null
+    try {
+      const j = JSON.parse(text)
+      return j && typeof j === 'object' ? j : null
+    } catch {
+      return null
+    }
   }
   let issuer = u.origin
   let scopes

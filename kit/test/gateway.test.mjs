@@ -402,29 +402,43 @@ test('authServer: the resource the server names wins over its URL; else the URL'
 })
 
 test('authServer: a lookup that got no answer is not kept; a server without metadata gets the default paths, kept', async () => {
+  // A connector whose sign-in server is another host (RFC 9728), and that host's metadata (RFC 8414).
   const found = async u => {
-    const p = new URL(u).pathname
-    if (p === '/.well-known/oauth-protected-resource/mcp') return Response.json({ resource: new URL(u).origin, authorization_servers: ['https://auth.example.com'] })
-    if (p === '/.well-known/oauth-authorization-server') return Response.json({ token_endpoint: 'https://auth.example.com/token' })
+    const { host, pathname: p } = new URL(u)
+    if (host !== 'auth.example.com' && p === '/.well-known/oauth-protected-resource/mcp') return Response.json({ resource: `https://${host}`, authorization_servers: ['https://auth.example.com'] })
+    if (host === 'auth.example.com' && p === '/.well-known/oauth-authorization-server') return Response.json({ token_endpoint: 'https://auth.example.com/token' })
     return new Response('', { status: 404 })
   }
-  // No network for a moment (a gateway that starts before the network is up).
-  let fail = () => Promise.reject(new TypeError('fetch failed'))
-  const f = u => fail(u)
-  await assert.rejects(gw.authServer('https://flaky.example.com/mcp', f), /fetch failed/)
-  fail = found
-  const m = await gw.authServer('https://flaky.example.com/mcp', f)
-  assert.equal(m.token_endpoint, 'https://auth.example.com/token')
-  assert.equal(m.resource, 'https://flaky.example.com')
+  const back = async (url, flaky) => {
+    let fail = flaky
+    const f = u => (fail ? fail(u) : found(u))
+    await assert.rejects(gw.authServer(url, f), /no answer from the sign-in server/)
+    fail = null
+    const m = await gw.authServer(url, f)
+    assert.equal(m.token_endpoint, 'https://auth.example.com/token', 'asked again once it answers')
+    assert.equal(m.resource, new URL(url).origin)
+  }
+  // No network (a gateway that starts before the network is up), a body cut off, a 503, a bot check in front of it.
+  await back('https://net.example.com/mcp', () => Promise.reject(new TypeError('fetch failed')))
+  const cut = () => new Response(new ReadableStream({ start: c => c.error(new TypeError('terminated')) }), { status: 200 })
+  await back('https://cut.example.com/mcp', async u => (new URL(u).pathname.endsWith('/mcp') ? cut() : new Response('', { status: 404 })))
+  await back('https://busy.example.com/mcp', async () => new Response('', { status: 503 }))
+  await back('https://edge.example.com/mcp', async () => new Response('<html>', { status: 403, headers: { 'cf-mitigated': 'challenge' } }))
 
-  // Only the resource metadata failed: what was found is used, but not kept (its resource and issuer are guesses).
-  let calls = 0
-  const half = async u => (calls++ === 0 ? new Response('', { status: 503 }) : found(u))
-  assert.equal((await gw.authServer('https://half.example.com/mcp', half)).resource, 'https://half.example.com/mcp')
-  assert.equal((await gw.authServer('https://half.example.com/mcp', half)).resource, 'https://half.example.com', 'asked again')
+  // Only the resource metadata got no answer; the connector's own host has metadata too: used, but not kept.
+  let first = true
+  const half = async u => {
+    if (first) return (first = false), new Response('', { status: 503 })
+    if (new URL(u).pathname === '/.well-known/oauth-authorization-server' && new URL(u).host === 'half.example.com') return Response.json({ token_endpoint: 'https://half.example.com/token' })
+    return found(u)
+  }
+  const guess = await gw.authServer('https://half.example.com/mcp', half)
+  assert.deepEqual([guess.token_endpoint, guess.resource], ['https://half.example.com/token', 'https://half.example.com/mcp'])
+  const named = await gw.authServer('https://half.example.com/mcp', half)
+  assert.deepEqual([named.token_endpoint, named.resource], ['https://auth.example.com/token', 'https://half.example.com'], 'asked again')
 
   // A server that answers every lookup with a definite no (404, or a page that is not JSON): default paths, asked once.
-  calls = 0
+  let calls = 0
   const none = async u => (calls++, new URL(u).pathname.endsWith('openid-configuration') ? new Response('<html>', { status: 200 }) : new Response('', { status: 404 }))
   assert.equal((await gw.authServer('https://old.example.com/mcp', none)).token_endpoint, 'https://old.example.com/token')
   const asked = calls
