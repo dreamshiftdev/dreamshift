@@ -7414,7 +7414,7 @@ function ReconnectBanner({ state, onRetry }: { state: { since: number; nextAt: n
       <Button variant="ghost" size="sm" className="netbar-btn" onClick={onRetry} data-tip={tr("Try to connect now")}>
         {tr("Reconnect")}
       </Button>
-      {/* The desktop app, after a couple of failed tries: another server is one click away (File › Change Server…). */}
+      {/* The desktop app, after a couple of failed tries: another server is one click away (File › Server › Add Server…). */}
       {state.attempt > 1 && addServerApp() && (
         <Button variant="ghost" size="sm" className="netbar-btn" onClick={addServer} data-tip={tr("Connect to another server, or join one with a code")}>
           {tr("Change server")}

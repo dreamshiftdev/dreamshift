@@ -76,7 +76,7 @@ test('outside the Mac: no local service to wait for, the page asks for the serve
   assert.equal(c.pageState({ url: 'http://127.0.0.1:5270', reason: { kind: 'starting' } }).ask, false);
 });
 
-test('Change Server…: every computer, the Mac too, gets the address field and a Cancel', () => {
+test('Add Server…: every computer, the Mac too, gets the address field and a Cancel', () => {
   for (const mac of [true, false]) {
     const s = c.pageState({ url: 'https://taskdesk.example.com', reason: { kind: 'starting' }, mac, changing: true });
     assert.equal(s.kind, 'noservice');
@@ -117,7 +117,7 @@ test('a server on the Taskdesk network: never "starting", names the server, not 
   assert.equal(s.host, 'taskdesk.mesh.internal');
   assert.equal(s.local, false);
   assert.equal(s.mesh, true);
-  // The Mac shows the field only when asked (Change Server…, a join link).
+  // The Mac shows the field only when asked (Add Server…, a join link).
   assert.equal(c.pageState({ url, reason: { kind: 'starting' }, mac: true }).ask, false);
   assert.equal(c.pageState({ url, reason: { kind: 'starting' }, mac: true, ask: true }).ask, true);
   assert.match(c.offlinePage(s), /join%20code|taskdesk%3A%2F%2Fjoin/);
@@ -153,7 +153,7 @@ test('the network check turns a Wi-Fi without internet into offline, and names t
   assert.equal(c.pageState({ url: 'https://x.example.com', reason: { kind: 'offline', net: up } }).kind, 'unreachable');
 });
 
-test('Change Server…: Cancel loads the server again although no retry waits', () => {
+test('Add Server…: Cancel loads the server again although no retry waits', () => {
   assert.equal(c.mayRetry({ loading: false, waiting: false, changing: true }), true);
   assert.equal(c.mayRetry({ loading: false, waiting: true, changing: false }), true);
   assert.equal(c.mayRetry({ loading: false, waiting: false, changing: false }), false);
@@ -170,7 +170,7 @@ test('the app’s own service: Linux waits for it and offers a server as the sec
   assert.equal(client.kind, 'noservice');
   assert.equal(client.ask, true);
   assert.equal(client.server2, false);
-  // Change Server… still asks, with its Cancel.
+  // Add Server… still asks, with its Cancel.
   const changing = c.pageState({ url: 'http://127.0.0.1:5270', reason: { kind: 'starting' }, mac: true, selfService: true, changing: true });
   assert.equal(changing.kind, 'noservice');
   assert.equal(changing.server2, false);
@@ -186,7 +186,7 @@ test('the app\'s own service starting: a calm start screen first, help and the s
   assert.equal(late.calm, false);
   assert.equal(late.server2, true);
   assert.match(late.body, /not up yet/);
-  // Change Server… and a Mac's install.sh service (no selfService) keep the old page.
+  // Add Server… and a Mac's install.sh service (no selfService) keep the old page.
   assert.equal(c.pageState({ url: 'http://127.0.0.1:5270', reason: { kind: 'starting' }, selfService: true, changing: true, attempt: 1 }).calm, false);
   assert.equal(c.pageState({ url: 'http://127.0.0.1:5270', reason: { kind: 'starting' }, attempt: 1 }).calm, false);
   const page = decodeURIComponent(c.offlinePage(early).split(',')[1]);

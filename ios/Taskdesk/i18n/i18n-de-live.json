@@ -193,7 +193,7 @@
  "Offline: view only. Nothing is sent until the server is reachable again.": "Offline: nur ansehen. Nichts wird gesendet, bis der Server wieder erreichbar ist.",
  "OK": "OK",
  "On (default): when a task ends in an error of Taskdesk itself, a card asks whether to send a report to the Taskdesk team. Nothing leaves without your tap. Your own setting, on all your devices.": "An (Standard): Endet eine Aufgabe mit einem Fehler von Taskdesk selbst, fragt eine Karte, ob ein Bericht an das Taskdesk-Team gehen soll. Nichts geht ohne dein Tippen raus. Deine eigene Einstellung, auf all deinen Geräten.",
- "On the computer: the desktop app's start page, or its menu File › Change Server…": "Auf dem Computer: die Startseite der Desktop-App oder ihr Menü Ablage › Server wechseln…",
+ "On the computer: the desktop app's start page, or its menu File › Server › Add Server…": "Auf dem Computer: die Startseite der Desktop-App oder ihr Menü Ablage › Server › Server hinzufügen…",
  "on the server": "auf dem Server",
  "Online": "Online",
  "Open Claude's sign-in page and allow access with the account you want to add.": "Öffne die Anmeldeseite von Claude und erlaube den Zugriff mit dem Konto, das du hinzufügen willst.",

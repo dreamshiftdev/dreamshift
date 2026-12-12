@@ -152,7 +152,7 @@ export function NetworkPage({ flash }: { flash: (text: string) => void }) {
           ) : (
             <div className="mrow join-code">
               <code className="mono">{join.code}</code>
-              <Button size="sm" onClick={() => void copy()} tip={tr("Paste it on the desktop app's start page, or in its menu: File › Change Server…")}>
+              <Button size="sm" onClick={() => void copy()} tip={tr("Paste it on the desktop app's start page, or in its menu: File › Server › Add Server…")}>
                 {tr("Copy")}
               </Button>
             </div>

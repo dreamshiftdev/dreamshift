@@ -333,7 +333,7 @@ export const DE_SETTINGS: Record<string, string> = {
   "The device joins this server's own network with it; no account needed": "Damit tritt das Gerät dem eigenen Netzwerk dieses Servers bei; kein Konto nötig",
   "Valid once, until {time}. Keep it private: whoever uses it acts as you.": "Einmal gültig, bis {time}. Halte ihn privat: Wer ihn nutzt, handelt als du.",
   "Join code for the Taskdesk network": "Beitrittscode für das Taskdesk-Netzwerk",
-  "Paste it on the desktop app's start page, or in its menu: File › Change Server…": "Füge ihn auf der Startseite der Desktop-App ein oder in ihrem Menü: Ablage › Server wechseln…",
+  "Paste it on the desktop app's start page, or in its menu: File › Server › Add Server…": "Füge ihn auf der Startseite der Desktop-App ein oder in ihrem Menü: Ablage › Server › Server hinzufügen…",
   "My devices": "Meine Geräte",
   "Shared links": "Geteilte Links",
   "Local ports shared only on this server's network. They do not work outside the network.": "Lokale Ports, die nur im Netzwerk dieses Servers geteilt werden. Außerhalb des Netzwerks funktionieren sie nicht.",
@@ -389,7 +389,7 @@ export const DE_SETTINGS: Record<string, string> = {
   "{n} tasks": "{n} Aufgaben",
   "Name": "Name",
   "Agent host": "Agent-Host", // private-scan: allow generic placeholder name of a place, also in web/Places.tsx
-  "A place is one more machine for agents. A Taskdesk server is not added here: join it with the link its setup gave you (File › Change Server…).": "Ein Ort ist ein weiterer Rechner für Agenten. Ein Taskdesk-Server wird hier nicht hinzugefügt: Tritt ihm mit dem Link bei, den dir seine Einrichtung gegeben hat (Ablage › Server wechseln…).",
+  "A place is one more machine for agents. A Taskdesk server is not added here: join it with the link its setup gave you (File › Server › Add Server…).": "Ein Ort ist ein weiterer Rechner für Agenten. Ein Taskdesk-Server wird hier nicht hinzugefügt: Tritt ihm mit dem Link bei, den dir seine Einrichtung gegeben hat (Ablage › Server › Server hinzufügen…).",
   "SSH host (alias from ~/.ssh/config or user@host)": "SSH-Host (Alias aus ~/.ssh/config oder user@host)",
   "Add and check": "Hinzufügen und prüfen",
   "move": "umziehen",

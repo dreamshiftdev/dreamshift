@@ -156,6 +156,6 @@ else
   JOIN_REF="join link above"
 fi
 echo "SSH: $SSH_NOTE"
-echo "The $JOIN_REF is for a computer: install the desktop app (Mac, Windows, Linux: https://github.com/taskdeskdev/taskdesk/releases/tag/desktop) and paste it there (on a Mac also File › Change Server…). The join also connects that computer as yours."
+echo "The $JOIN_REF is for a computer: install the desktop app (Mac, Windows, Linux: https://github.com/taskdeskdev/taskdesk/releases/tag/desktop) and paste it there (on a Mac also File › Server › Add Server…). The join also connects that computer as yours."
 echo "Your phone: after that, open Settings › Taskdesk network › Add a phone on the computer and scan that code with the phone app."
 echo "The code works once, for 30 minutes. A new one: sudo taskdesk-join"

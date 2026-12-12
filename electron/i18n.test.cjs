@@ -34,9 +34,9 @@ test('German keeps every placeholder of its English key', () => {
 });
 
 test('tr: German, English fallback, placeholders filled', () => {
-  assert.equal(i18n.tr('de', 'Change Server…'), 'Server wechseln …');
-  assert.equal(i18n.tr('en', 'Change Server…'), 'Change Server…');
-  assert.equal(i18n.tr('fr', 'Change Server…'), 'Change Server…');
+  assert.equal(i18n.tr('de', 'Add Server…'), 'Server hinzufügen …');
+  assert.equal(i18n.tr('en', 'Add Server…'), 'Add Server…');
+  assert.equal(i18n.tr('fr', 'Add Server…'), 'Add Server…');
   assert.equal(i18n.tr('de', 'Not a known key {x}', { x: 1 }), 'Not a known key 1');
   assert.equal(i18n.tr('de', 'Join {host}', { host: 'example.com' }), 'example.com beitreten');
   assert.equal(i18n.tr('en', 'Join {host}', {}), 'Join {host}');

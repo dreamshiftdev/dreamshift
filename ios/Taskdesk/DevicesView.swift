@@ -181,7 +181,7 @@ struct DevicesView: View {
             parts.append(tr("Valid once."))
         }
         parts.append(tr("Keep it private: whoever uses it acts as you."))
-        if j.kind != "phone" { parts.append(tr("On the computer: the desktop app's start page, or its menu File › Change Server…")) }
+        if j.kind != "phone" { parts.append(tr("On the computer: the desktop app's start page, or its menu File › Server › Add Server…")) }
         return parts.joined(separator: " ")
     }
 

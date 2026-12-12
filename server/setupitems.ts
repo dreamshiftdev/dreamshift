@@ -111,7 +111,7 @@ export const SETUP_ITEMS: SetupItem[] = [
         'Rent a new Ubuntu 24.04 machine (4 vCPU, 8 GB RAM), e.g. Hetzner CX33 (about €8.49 a month) or Hostinger KVM 2 (about $9 a month on a 2-year plan, $15 after).',
         'Desktop app: File › Set Up a New Server… › Make a setup token (in a browser: taskdesk.dev/setup/), and paste the user data it shows into the new machine; docs/deploy.md says where for each provider.',
         'The setup page shows the install step by step (10 to 15 minutes). At the end the desktop app asks to join the server: confirm it.',
-        'A server you already have: over SSH run curl -fsSL https://taskdesk.dev/install.sh | sudo bash, then paste the join code it prints (File › Change Server…).',
+        'A server you already have: over SSH run curl -fsSL https://taskdesk.dev/install.sh | sudo bash, then paste the join code it prints (File › Server › Add Server…).',
       ],
     },
     agent: {
@@ -122,7 +122,7 @@ export const SETUP_ITEMS: SetupItem[] = [
         '3. The install takes 10 to 15 minutes: the setup page shows each step, checks 443/tcp and 3478/udp from this computer and says which ports to open in the provider\'s firewall (docs/deploy.md, the firewall table). Go on with the next checklist items meanwhile and come back to this one when the page shows the join code.',
         '4. Before the join, say plainly what moves over: the desktop app moves the setup to the server by itself at the join (server/joinhandover.ts): the name and settings, the welcome tour (done there, not asked again), the checklist, connectors with their keys, memory and CLAUDE.md, and this setup session itself, which goes on there with this chat. Claude and GitHub sign in once more on the server (their logins belong to this computer). Other tasks so far stay on this computer (the desktop app keeps them as private sessions, this computer only); new tasks run on the server.',
         '5. The join: the desktop app asks "Join <host>?" with the server\'s address; the person confirms. Tick this item right before (note: the provider and the server\'s address), then stop here without report_done: this session goes on on the server. If the app could not move it (an older server), the server\'s Import from your computer brings the rest over.',
-        '"I already have a server": Ubuntu 24.04 with root SSH. With SSH access you were given, run `curl -fsSL https://taskdesk.dev/install.sh | sudo bash` there yourself; it prints a join code at the end (`sudo taskdesk-join` makes a new one): the person pastes it into File › Change Server…, then steps 4 and 5. Or keep agents here and add the machine as a place to run tasks on over SSH (`POST /api/places`).',
+        '"I already have a server": Ubuntu 24.04 with root SSH. With SSH access you were given, run `curl -fsSL https://taskdesk.dev/install.sh | sudo bash` there yourself; it prints a join code at the end (`sudo taskdesk-join` makes a new one): the person pastes it into File › Server › Add Server…, then steps 4 and 5. Or keep agents here and add the machine as a place to run tasks on over SSH (`POST /api/places`).',
       ].join('\n     '),
       you: 'Choose; for a server: rent the machine at the cloud provider and paste the user data, then confirm the join',
       check: '`GET /api/setup-items`: place done (the desktop app has a server, or a place is online); on the server, its welcome tour opens',
@@ -150,7 +150,7 @@ export const SETUP_ITEMS: SetupItem[] = [
       label: 'Show steps',
       steps: [
         `Download the desktop app for your computer: ${DESKTOP_DOWNLOADS}. It updates itself.`,
-        'With a server: on the first start paste your server\'s join link (taskdesk://join?…; a new one: Settings › Places › Taskdesk network, C; on a Mac the welcome tour\'s first screen, Self-hosted › "I already have a Taskdesk server", or File › Change Server…).',
+        'With a server: on the first start paste your server\'s join link (taskdesk://join?…; a new one: Settings › Places › Taskdesk network, C; on a Mac the welcome tour\'s first screen, Self-hosted › "I already have a Taskdesk server", or File › Server › Add Server…).',
         'The item ticks itself the first time the app opens Taskdesk.',
       ],
     },
@@ -324,7 +324,7 @@ export const SETUP_ITEMS: SetupItem[] = [
       label: 'Open Your computer',
       steps: [
         `Install the desktop app on the computer: ${DESKTOP_DOWNLOADS}.`,
-        'Make a join link here (Settings › Places › Taskdesk network › C) and paste it on the app\'s first page (on a Mac the welcome tour\'s first screen, Self-hosted › "I already have a Taskdesk server", or File › Change Server…).',
+        'Make a join link here (Settings › Places › Taskdesk network › C) and paste it on the app\'s first page (on a Mac the welcome tour\'s first screen, Self-hosted › "I already have a Taskdesk server", or File › Server › Add Server…).',
         'That join is your OK: the app connects the computer as yours while it is open, Settings › Your computer (⇧D) shows it. On Windows and Linux the app also asks once per task before an agent runs something there.',
       ],
     },

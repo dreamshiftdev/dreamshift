@@ -4,7 +4,7 @@
 #   1. joins with a join code (TASKDESK_JOIN, as a pasted code or a taskdesk://join link does),
 #   2. starts again from its saved state and opens the server's page over the network, as the person who joined,
 #   3. refuses the same code a second time with a sentence the person understands,
-#   4. joins again with another person's code (File › Change Server…, #1112): the old node logs out, the new one comes up
+#   4. joins again with another person's code (File › Server › Add Server…, #1112): the old node logs out, the new one comes up
 #      in a fresh folder, and after a start again the server sees the second person,
 #   5. refuses that used code again while connected, and keeps the connection it had (#1112).
 #
@@ -52,7 +52,7 @@ run "$WORK/b" TASKDESK_JOIN="$CODE"
 [ "$STATUS" != 0 ] && grep -q '^\[smoke\] join failed: The join code is used up or expired' "$WORK/out" || fail "a used code"
 [ -e "$WORK/b/.config/Taskdesk/server.json" ] && fail "a failed join saved a server"
 
-echo "4. Join again as another person (Change Server)"
+echo "4. Join again as another person (File › Server › Add Server…)"
 run "$WORK/a" TASKDESK_JOIN="$BOB"
 [ "$STATUS" = 0 ] && grep -q '^\[smoke\] joined taskdesk.mesh.internal' "$WORK/out" || fail "the join as bob"
 grep -q '^\[mesh\] old node logged out' "$WORK/out" || fail "alice's node was not logged out"

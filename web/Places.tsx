@@ -266,7 +266,7 @@ export function PlacesDialog({ task, onClose, onDone }: { task?: Task | null; on
                   <Input id={`${uid}-name`} autoFocus value={name} onChange={(e) => setName(e.target.value)} placeholder={tr("Agent host")} spellCheck={false} />
                 </Label>
                 {!isServerMode() && (
-                  <p className="muted">{tr("A place is one more machine for agents. A Taskdesk server is not added here: join it with the link its setup gave you (File › Change Server…).")}</p>
+                  <p className="muted">{tr("A place is one more machine for agents. A Taskdesk server is not added here: join it with the link its setup gave you (File › Server › Add Server…).")}</p>
                 )}
                 <Label htmlFor={`${uid}-ssh`}>
                   {tr("SSH host (alias from ~/.ssh/config or user@host)")}

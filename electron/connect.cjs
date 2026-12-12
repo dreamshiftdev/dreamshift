@@ -119,10 +119,10 @@ function pageState({ url, reason, nextAt = null, attempt = 0, mac = true, privat
     mac,
     // The field for the join link: always outside the Mac (to change it later
     // too), unless the app runs its own service (Linux with no server set); on the Mac when the person chose File ›
-    // Change Server… or the welcome tour's "Join your server" (both call changeServer), or opened a join link.
+    // Add Server… or the welcome tour's "Join your server" (both call changeServer), or opened a join link.
     // Otherwise the app shows its own local service.
     ask: ask ?? ((!mac && !selfService) || changing),
-    // Change Server… can be left again: Cancel goes back to the server this app showed.
+    // Add Server… can be left again: Cancel goes back to the server this app showed.
     cancel: Boolean(changing),
     server: url,
     // The server is down or unreachable: the Mac's own Taskdesk still runs its local tasks, so offer it.
@@ -264,7 +264,7 @@ function offlinePage(state) {
   return `data:text/html;charset=utf-8,${encodeURIComponent(html)}`;
 }
 
-/** Whether the start page's Retry (and Change Server…'s Cancel, Esc) loads the server now: while a retry waits, or
+/** Whether the start page's Retry (and Add Server…'s Cancel, Esc) loads the server now: while a retry waits, or
  *  while the person changes the server (that page clears the retry timer, so Cancel needs its own way back). */
 function mayRetry({ loading, waiting, changing }) {
   return !loading && (waiting || changing);

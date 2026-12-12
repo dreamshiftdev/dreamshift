@@ -22,7 +22,6 @@ const DE = {
   'Connectors…': 'Konnektoren …',
   'Your Computer…': 'Dein Computer …',
   "I'm Closing My Computer…": 'Ich klappe meinen Computer zu …',
-  'Change Server…': 'Server wechseln …',
   // File › Server (main.cjs serverMenu): the saved servers, add one, remove the current one.
   Server: 'Server',
   'Add Server…': 'Server hinzufügen …',

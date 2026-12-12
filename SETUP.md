@@ -65,7 +65,7 @@ It checks the tools above, builds the UI, starts the background service (launchd
 
 Check: `curl -s -H 'x-taskdesk: 1' http://127.0.0.1:5270/api/setup` returns JSON. `claude`, `chrome` and `walkthrough` are `true` and `login` is not `null`.
 
-**With a Taskdesk server** (recommended; set one up with File › Set Up a New Server… in the app, [docs/deploy.md](docs/deploy.md)): the Mac joins it with the server's join link (`taskdesk://join?…`, the end of its setup, Settings › Taskdesk network or `sudo taskdesk-join` on the server). For a person who only uses Taskdesk this whole section is not needed: the downloaded desktop app (README, the Mac's .dmg) carries Taskdesk, joins with the link on its first page or File › Change Server…, and that join connects the Mac to the server as theirs (no OK on top). With this checkout: run the install with it, `TASKDESK_JOIN='taskdesk://join?…' ./scripts/install.sh` (the app opens the link and asks once, naming the server), or paste it later: the welcome tour's first screen (Self-hosted › "I already have a Taskdesk server", or paste the link anywhere in the tour) or File › Change Server…. No SSH login, host name or Tailscale address is needed. The local service stays for private sessions.
+**With a Taskdesk server** (recommended; set one up with File › Set Up a New Server… in the app, [docs/deploy.md](docs/deploy.md)): the Mac joins it with the server's join link (`taskdesk://join?…`, the end of its setup, Settings › Taskdesk network or `sudo taskdesk-join` on the server). For a person who only uses Taskdesk this whole section is not needed: the downloaded desktop app (README, the Mac's .dmg) carries Taskdesk, joins with the link on its first page or File › Server › Add Server…, and that join connects the Mac to the server as theirs (no OK on top). With this checkout: run the install with it, `TASKDESK_JOIN='taskdesk://join?…' ./scripts/install.sh` (the app opens the link and asks once, naming the server), or paste it later: the welcome tour's first screen (Self-hosted › "I already have a Taskdesk server", or paste the link anywhere in the tour) or File › Server › Add Server…. No SSH login, host name or Tailscale address is needed. The local service stays for private sessions.
 
 ## 3. taskdesk: accounts and connectors (recommended)
 
@@ -185,7 +185,7 @@ and run it. It installs Taskdesk for you alone (no admin) into `%LOCALAPPDATA%\t
 desktop shortcut; Apps & features uninstalls it. It is code-signed; while the certificate is still new to
 SmartScreen, it may ask once: More info › Run anyway. The first page asks for your server's join link (`taskdesk://join?…`, the one its setup gave you; a new one from
 Settings › Taskdesk network or `sudo taskdesk-join`). A server in your tailnet instead: its https address in the same
-field, or start the app once with `--server=https://…`. File › Change Server… changes it later.
+field, or start the app once with `--server=https://…`. File › Server › Add Server… changes it later.
 
 **Updates:** the installed app checks GitHub Releases a minute after it starts and every 5 minutes (like the Mac's update job), downloads a new
 version in the background and starts it the next time the app starts (it starts at sign-in). File › Update Now (⇧U, or
@@ -275,7 +275,7 @@ release `desktop-v<version>` and, under fixed names, on the release `desktop`:
 
 The packages install to `/opt/Taskdesk` with the menu entry, the icon, the `taskdesk://` handler and the launcher
 `taskdesk-desktop` (not `taskdesk`: that is the command line of section 3). A server's address: the start page's
-"Connect to a server instead", `--server=https://…` once, or later File › Change Server…, Settings › General ›
+"Connect to a server instead", `--server=https://…` once, or later File › Server › Add Server…, Settings › General ›
 Connection or ⌘K (on every computer, the Mac too). The app's own service runs only while no server is set;
 `TASKDESK_LOCAL_SERVICE=0` turns it off.
 
@@ -327,7 +327,7 @@ It carries the service and its own Node.js: on the first start it sets up the la
 `~/.taskdesk/service.log`) and opens the welcome tour, which asks where agents run and installs what Taskdesk needs when it is missing: Claude Code,
 the GitHub CLI and Cua Driver (`server/installer.ts`, no admin rights or Homebrew). Dictation is not part of it
 (whisper.cpp, llama.cpp and their models; the setup session sets it up, or a checkout's `install.sh`). It never touches
-a service `install.sh` set up: that one stays and the app shows it. With a server set (File › Change Server…), the
+a service `install.sh` set up: that one stays and the app shows it. With a server set (File › Server › Add Server…), the
 app still starts this service at every start, in the background and without a window: it is the Mac's link to the
 server ("Connect your computer", `server/macagent.ts`) and the private side (⌥⌘P only opens its window). The app also
 keeps Cua Driver on the Mac (`electron/cuadriver.cjs`, with or without a server). It installs a missing one only after
@@ -396,7 +396,7 @@ What is different in server mode:
 - **Restart without lost work:** a stop or restart of `taskdesk.service` lets each working agent finish its current tool call first (a build or a test it started ends and its result is saved in the session), then ends the session; after the start the task goes on by itself. The wait is at most `TASKDESK_DRAIN_SECONDS` (30, in `/etc/taskdesk/env`); a tool call still running then is cut off as before. The web UI keeps answering meanwhile; messages sent then wait for the start. Multiplayer task units are not bound to the service (`taskdesk-as` starts them without `BindsTo=`): the service ends them itself, and one left from a crash on its next start.
 - What works where, feature by feature: [docs/server-parity.md](docs/server-parity.md).
 - **Network:** the service listens on `127.0.0.1:5270` and on the unix sockets `/run/taskdesk/http.sock` (for `tailscale serve`) and `/run/taskdesk/admin.sock` (for scripts on the server), both 0600 and owned by `taskdesk`. `tailscale serve` puts the first one on the tailnet over HTTPS; its name goes into `TASKDESK_PUBLIC_HOSTS` (comma list) so the Host, media and WebSocket checks accept it. Any other Host gets 403.
-- **Desktop app on the server:** the desktop app (the downloads in the README, Mac, Windows and Linux) joins with the server's join link on its first screen, the welcome tour's "Where should your agents live?" (Self-hosted › "I already have a Taskdesk server"; Windows shows the same screen before any server is set), or File › Change Server… ( a Mac checkout: `TASKDESK_JOIN='taskdesk://join?…' ./scripts/install.sh`). A join with the person's own link (also the first one, from the setup page or `sudo taskdesk-join`) pairs that computer's channel at once, no OK in Your computer. Only for a server in your tailnet (no Taskdesk network): run `TASKDESK_URL=https://<machine>.<tailnet>.ts.net ./scripts/install.sh` on the Mac. The app then opens that server instead of the local service and remembers the address in `~/Library/Application Support/Taskdesk/server.json` across updates. Use `TASKDESK_URL=http://127.0.0.1:5270 ./scripts/install.sh` to switch back. `TASKDESK_URL=… pnpm app` overrides the saved address for one development run.
+- **Desktop app on the server:** the desktop app (the downloads in the README, Mac, Windows and Linux) joins with the server's join link on its first screen, the welcome tour's "Where should your agents live?" (Self-hosted › "I already have a Taskdesk server"; Windows shows the same screen before any server is set), or File › Server › Add Server… ( a Mac checkout: `TASKDESK_JOIN='taskdesk://join?…' ./scripts/install.sh`). A join with the person's own link (also the first one, from the setup page or `sudo taskdesk-join`) pairs that computer's channel at once, no OK in Your computer. Only for a server in your tailnet (no Taskdesk network): run `TASKDESK_URL=https://<machine>.<tailnet>.ts.net ./scripts/install.sh` on the Mac. The app then opens that server instead of the local service and remembers the address in `~/Library/Application Support/Taskdesk/server.json` across updates. Use `TASKDESK_URL=http://127.0.0.1:5270 ./scripts/install.sh` to switch back. `TASKDESK_URL=… pnpm app` overrides the saved address for one development run.
 
 ### What the server needs
 

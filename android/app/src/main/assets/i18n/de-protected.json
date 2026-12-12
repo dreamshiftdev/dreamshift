@@ -256,7 +256,7 @@
   "Send it to the computer": "An den Computer senden",
   "Valid once, until {time}. Keep it private: whoever uses it acts as you.": "Einmal gültig, bis {time}. Halte ihn privat: Wer ihn nutzt, handelt als du.",
   "Valid once. Keep it private: whoever uses it acts as you.": "Einmal gültig. Halte ihn geheim: Wer ihn nutzt, handelt als du.",
-  "On the computer: the desktop app's start page, or its menu File › Change Server…": "Auf dem Computer: die Startseite der Desktop-App oder ihr Menü Ablage › Server wechseln…",
+  "On the computer: the desktop app's start page, or its menu File › Server › Add Server…": "Auf dem Computer: die Startseite der Desktop-App oder ihr Menü Ablage › Server › Server hinzufügen…",
   "New tasks": "Neue Aufgaben",
   "Taskdesk picks per task": "Taskdesk wählt pro Aufgabe",
   "1 task": "1 Aufgabe",
