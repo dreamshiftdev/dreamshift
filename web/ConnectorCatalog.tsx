@@ -37,7 +37,7 @@ export function ConnectorLogo({ name, entry }: { name: string; entry?: CatalogEn
   const e = entry === undefined ? entryOf(name) : entry;
   if (e) return <Logo e={e} />;
   return (
-    <span className="cc-logo" style={{ background: "#6b7280" }} aria-hidden="true">
+    <span className="cc-logo plain" aria-hidden="true">
       {name.replace(/^[^A-Za-z]*/, "").charAt(0).toUpperCase() || "?"}
     </span>
   );
