@@ -366,10 +366,10 @@ function uninstallCleanup({ execPath = process.execPath, exists = fs.existsSync,
     // script) started in app-<version>\. A log of the run in %TEMP% for when something stays behind.
     'Set-Location -LiteralPath $env:TEMP',
     "Start-Transcript -Path (Join-Path $env:TEMP 'taskdesk-uninstall.log') -Force | Out-Null",
-    `$u = ${q(update)}; $r = ${q(root)}; $p = ${Number(parentPid) || 0}`,
-    // A silent uninstall (winget, scripts) asks nothing and keeps the settings.
-    '$silent = $false',
-    'try { $cl = (Get-CimInstance Win32_Process -Filter "ProcessId=$p").CommandLine; if ($cl -match \'(^|\\s)(-s|--silent)(\\s|$)\') { $silent = $true } } catch {}',
+    `$u = ${q(update)}; $r = ${q(root)}`,
+    // A silent uninstall (winget, scripts) asks nothing and keeps the settings. The launcher found that out while
+    // Update.exe still ran (by now it may have ended, and an unanswered question would wait forever).
+    "$silent = ($env:TASKDESK_UNINSTALL_SILENT -ne '0')",
     '$wipe = $false',
   ];
   if (settings) {
@@ -409,7 +409,11 @@ function uninstallCleanup({ execPath = process.execPath, exists = fs.existsSync,
   // execution policy and no quoting through two command lines.
   const enc = (text) => Buffer.from(text, 'utf16le').toString('base64');
   const inner = enc(`& ([scriptblock]::Create([IO.File]::ReadAllText(${q(scriptPath)})))`);
-  const launcher = `Start-Process -FilePath powershell.exe -WindowStyle Hidden -WorkingDirectory $env:TEMP -ArgumentList '-NoProfile','-NonInteractive','-WindowStyle','Hidden','-EncodedCommand','${inner}'`;
+  // The launcher runs while the hook (so Update.exe, `parentPid`) waits for it: it reads Update.exe's command line
+  // (-s/--silent: ask nothing) and hands the answer on in the environment. Unreadable counts as silent: better keep
+  // the settings than a question nobody answers.
+  const silentCheck = `$env:TASKDESK_UNINSTALL_SILENT = '1'; try { $cl = (Get-CimInstance Win32_Process -Filter 'ProcessId=${Number(parentPid) || 0}').CommandLine; if ($cl -and $cl -notmatch '(^|\\s)(-s|--silent)(\\s|$)') { $env:TASKDESK_UNINSTALL_SILENT = '0' } } catch {}`;
+  const launcher = `${silentCheck}; Start-Process -FilePath powershell.exe -WindowStyle Hidden -WorkingDirectory $env:TEMP -ArgumentList '-NoProfile','-NonInteractive','-WindowStyle','Hidden','-EncodedCommand','${inner}'`;
   return { file: 'powershell.exe', args: ['-NoProfile', '-NonInteractive', '-WindowStyle', 'Hidden', '-EncodedCommand', enc(launcher)], root, script, scriptPath, launcher };
 }
 

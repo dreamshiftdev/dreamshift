@@ -510,7 +510,11 @@ test('uninstallCleanup: the install folder goes after Update.exe ended; settings
   // a launcher (encoded, so the command line cannot break it) starts the script file through Start-Process
   const launcher = Buffer.from(c.args.at(-1), 'base64').toString('utf16le');
   assert.equal(launcher, c.launcher);
-  assert.match(launcher, /^Start-Process -FilePath powershell\.exe -WindowStyle Hidden/);
+  assert.match(launcher, /Start-Process -FilePath powershell\.exe -WindowStyle Hidden/);
+  // the launcher reads Update.exe's command line while it still runs; the script only reads the answer
+  assert.match(launcher, /ProcessId=42/);
+  assert.match(launcher, /TASKDESK_UNINSTALL_SILENT = '0'/);
+  assert.ok(launcher.indexOf('Get-CimInstance') < launcher.indexOf('Start-Process'));
   const inner = Buffer.from(/'-EncodedCommand','([^']+)'/.exec(launcher)[1], 'base64').toString('utf16le');
   assert.equal(inner, `& ([scriptblock]::Create([IO.File]::ReadAllText('${c.scriptPath}')))`);
   assert.equal(path.basename(c.scriptPath), 'taskdesk-uninstall.ps1');
@@ -521,8 +525,8 @@ test('uninstallCleanup: the install folder goes after Update.exe ended; settings
   assert.ok(s.startsWith('Set-Location -LiteralPath $env:TEMP'));
   // the question: keep is the default button; a silent uninstall (-s, winget) asks nothing
   assert.match(s, /'YesNo', 'Question', 'Button2'/);
-  assert.match(s, /ProcessId=\$p/);
-  assert.match(s, /\$p = 42/);
+  assert.match(s, /\$silent = \(\$env:TASKDESK_UNINSTALL_SILENT -ne '0'\)/);
+  assert.doesNotMatch(s, /Get-CimInstance/);
   assert.match(s, /if \(-not \$silent\)/);
   assert.match(s, /Sollen auch deine Einstellungen gelöscht werden\?/);
   // the settings only inside if ($wipe), the install folder always
