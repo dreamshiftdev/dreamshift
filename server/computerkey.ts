@@ -1,7 +1,9 @@
 // This computer as a device of its own for the person's vaults (docs/logins.md "Devices"), the server's half.
 //
-// A device holds the keys of the person's vaults: the phone (Secure Enclave, Face ID) and the computer (Secure
-// Enclave, Touch ID; native/loginskey.swift). Each works alone; linking them (the pairing, whose one code covers both
+// A device holds the keys of the person's vaults: the phone (Secure Enclave, Face ID) and the computer (a Mac: Secure
+// Enclave, Touch ID, native/loginskey.swift; a Windows PC or a Linux desktop: the desktop app's key with the system's
+// protected store, Windows Hello or the app's own dialog, electron/devicekey.cjs). One path here for all of them; each
+// works alone; linking them (the pairing, whose one code covers both
 // keys) gives each the other's vaults:
 // - `setUpComputer`: the person's click (Settings › Passwords › This computer; never an agent): the computer's helper
 //   makes its logins key, the server records it (sitelogins.ts registerComputerKey). New vaults that need an approval
@@ -9,8 +11,9 @@
 // - the phone's half of linking: right after the pairing it seals its own copies to the computer key itself
 //   (setMacKey with `keep`, mobile.ts).
 // - the computer's half (`shareToPhone`): the vaults only the computer holds go to the phone. The computer seals them to
-//   the phone key it trusts (the pairing), after the person's Touch ID there; the server only stores the boxes.
-import { guardCall, macHasCap, onMacReady } from './macchannel.ts';
+//   the phone key it trusts (the pairing), after the person's yes there (Touch ID, Windows Hello or the dialog); the
+//   server only stores the boxes.
+import { computerPlatform, guardCall, macHasCap, onMacReady } from './macchannel.ts';
 import { macShareNeeds, setKeepPhone } from './pwstore.ts';
 import { macKeyOf, phoneKeyOf, registerComputerKey } from './sitelogins.ts';
 
@@ -20,16 +23,20 @@ const macPerson = (person: string) => person || null;
 type Call = typeof guardCall;
 let call: Call = guardCall;
 let hasCap = macHasCap;
-export const _setCall = (fn: Call, cap: typeof macHasCap) => ((call = fn), (hasCap = cap));
+let platformOf = (person: string) => computerPlatform(macPerson(person));
+export const _setCall = (fn: Call, cap: typeof macHasCap, platform?: typeof platformOf) => ((call = fn), (hasCap = cap), platform && (platformOf = platform));
 
 /** Sets up the person's computer (its logins key) for their vaults. `replace`: another key than the one set up before
  *  (its copies go). */
 export async function setUpComputer(person: string, replace = false) {
-  if (!hasCap(macPerson(person), 'logins-key')) throw new Error('Your computer is not connected, or Taskdesk there is too old for this: update it, then try again.');
+  if (!hasCap(macPerson(person), 'logins-key')) throw new Error('Your computer is not connected, or Taskdesk there is too old for this: update it (the desktop app on Windows and Linux), then try again.');
   // `rebind`: with "Set up again" a signed helper swaps a key of before for one bound to it (an older computer ignores it).
   const r = await call(macPerson(person), { t: 'logins-key', rebind: replace }, 30_000, 'logins-key');
   if (!r.ok || !r.publicKey) throw new Error(r.error || 'The computer made no key.');
-  const mac = registerComputerKey(person, { publicKey: r.publicKey, host: r.host, bound: r.bound }, replace);
+  // A Windows PC or a Linux desktop (the desktop app's key, electron/devicekey.cjs) says where it keeps the key and how
+  // it asks; the platform comes from the computer's hello (macchannel.ts), as for its other texts.
+  const platform = platformOf(person);
+  const mac = registerComputerKey(person, { publicKey: r.publicKey, host: r.host, bound: r.bound, platform, store: r.store, presence: r.presence }, replace);
   // A phone that is linked already gets this computer's vaults at once (none yet on a new key; it costs nothing).
   void shareToPhone(person);
   return mac;

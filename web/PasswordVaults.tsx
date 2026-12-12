@@ -6,7 +6,7 @@
 // / search the open vault, Esc closes the open item.
 import { keyAway } from "./surface.tsx";
 import { useCallback, useEffect, useId, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
-import { api, type PwItem, type PwLevel, type PwPage, type PwPreview, type PwSecrets, type PwSplitSuggestion } from "./api.ts";
+import { api, type PwComputer, type PwItem, type PwLevel, type PwPage, type PwPreview, type PwSecrets, type PwSplitSuggestion } from "./api.ts";
 import { SetGroup, SetRow } from "./Settings.tsx";
 import { Select, Notice, Segmented, Badge, Button, Kbd, SkeletonRows } from "./ui.tsx";
 import { Input } from "./components/ui/input.tsx";
@@ -148,6 +148,39 @@ export function OwnVaults({ flash }: { flash: (text: string) => void }) {
   );
 }
 
+type Tr = ReturnType<typeof useT>;
+/** How the computer keeps its key and asks, in its own words: a Mac (Secure Enclave, Touch ID), Windows (Windows'
+ *  data protection, Windows Hello or the app's dialog) or Linux (the keyring or a file only that user reads, the app's
+ *  dialog: Linux has no Touch ID equivalent). electron/devicekey.cjs, docs/passwords.md "Devices". */
+function computerSub(tr: Tr, page: Extract<PwPage, { available: true }>, c: PwComputer | null): string {
+  const platform = c?.platform ?? page.computerPlatform ?? "mac";
+  if (!c) {
+    if (!page.computerCan) return tr("Connect this computer to Taskdesk first (⇧D), with Taskdesk up to date there");
+    if (platform === "windows") return tr("Keeps the key with Windows' data protection; approves with Windows Hello, or a confirmation where Hello is not set up");
+    if (platform === "linux") return tr("Keeps the key in your keyring (or a file only you can read); approves with a confirmation, as Linux has no Touch ID");
+    return tr("Keeps the key in its Secure Enclave; approves with Touch ID");
+  }
+  const link = c.linked ? tr("{host}, linked with your phone", { host: c.host }) : tr("{host}, on its own (link it on the phone: Settings › Your computer › Pair)", { host: c.host });
+  if (platform === "windows" || platform === "linux") {
+    const store = c.store === "dpapi" ? tr("Key kept by Windows' data protection") : c.store === "keyring" ? tr("Key kept in your keyring") : tr("Key in a file only you can read (no keyring found)");
+    const how = c.presence === "hello" ? tr("approves with Windows Hello") : platform === "windows" ? tr("approves with a confirmation (Windows Hello is not set up)") : tr("approves with a confirmation (Linux has no Touch ID)");
+    const trust = c.trusted === false ? tr("Its approvals count only while “Run on my computer without asking” is off (⇧D)") : null;
+    return [link, `${store}; ${how}`, ...(trust ? [trust] : [])].join(" · ");
+  }
+  return [
+    link,
+    c.bound
+      ? tr("Key bound to Taskdesk's signed helper: its Touch ID approvals count on their own")
+      : page.computerCanBind
+        ? c.onlyHere
+          ? tr("Give your phone the vaults only this computer holds first, then bind the key")
+          : tr("Bind the key to Taskdesk's signed helper, so its Touch ID approvals count on their own")
+        : tr("Its Touch ID approvals count only with the Computer guard on (update Taskdesk there for the signed helper)"),
+  ].join(" · ");
+}
+const setUpTip = (tr: Tr, platform: "mac" | "windows" | "linux") =>
+  platform === "windows" ? tr("Make this computer's key for your vaults (kept by Windows) · C") : platform === "linux" ? tr("Make this computer's key for your vaults (kept in your keyring) · C") : tr("Make this computer's key for your vaults (Secure Enclave) · C");
+
 /** Your devices: the phone and this computer each hold the keys of the vaults that ask you, and each works alone.
  *  Linked (the pairing, Settings › Your computer on the phone), both show the same vaults and both approve. */
 function Devices({ page, flash, reload }: { page: Extract<PwPage, { available: true }>; flash: (t: string) => void; reload: () => void }) {
@@ -191,29 +224,10 @@ function Devices({ page, flash, reload }: { page: Extract<PwPage, { available: t
       <SetRow label={tr("Phone")} sub={page.phone ? tr("Set up: opens your vaults with Face ID and approves") : tr("Not set up: phone app › Settings › Protected › Website logins")}>
         <Badge tone={page.phone ? "neutral" : "outline"}>{tr(page.phone ? "Ready" : "Not set up")}</Badge>
       </SetRow>
-      <SetRow
-        label={tr("This computer")}
-        sub={
-          c
-            ? [
-                c.linked
-                  ? tr("{host}, linked with your phone", { host: c.host })
-                  : tr("{host}, on its own (link it on the phone: Settings › Your computer › Pair)", { host: c.host }),
-                c.bound
-                  ? tr("Key bound to Taskdesk's signed helper: its Touch ID approvals count on their own")
-                  : page.computerCanBind
-                    ? c.onlyHere
-                      ? tr("Give your phone the vaults only this computer holds first, then bind the key")
-                      : tr("Bind the key to Taskdesk's signed helper, so its Touch ID approvals count on their own")
-                    : tr("Its Touch ID approvals count only with the Computer guard on (update Taskdesk there for the signed helper)"),
-              ].join(" · ")
-            : page.computerCan
-              ? tr("Keeps the key in its Secure Enclave; approves with Touch ID")
-              : tr("Connect this computer to Taskdesk first (⇧D), with Taskdesk up to date there")
-        }
+      <SetRow label={tr("This computer")} sub={computerSub(tr, page, c)}
       >
         {c && c.linked && c.toShare > 0 && (
-          <Button size="sm" kbd="C" disabled={busy} onClick={share} tip={tr("Give your phone the vaults only this computer holds (Touch ID there) · C")}>
+          <Button size="sm" kbd="C" disabled={busy} onClick={share} tip={tr("Give your phone the vaults only this computer holds (you approve there) · C")}>
             {tr("Give phone {n} vaults", { n: c.toShare })}
           </Button>
         )}
@@ -223,9 +237,10 @@ function Devices({ page, flash, reload }: { page: Extract<PwPage, { available: t
           </Button>
         )}
         {c ? (
-          <Badge>{tr("Ready")}</Badge>
+          // A Windows or Linux computer whose commands run without asking: set up, but its approvals do not count.
+          c.trusted === false && c.platform !== "mac" ? <Badge tone="outline">{tr("Approvals paused")}</Badge> : <Badge>{tr("Ready")}</Badge>
         ) : (
-          <Button variant="primary" size="sm" kbd="C" disabled={busy || !page.computerCan} onClick={setUp} tip={tr("Make this computer's key for your vaults (Secure Enclave) · C")}>
+          <Button variant="primary" size="sm" kbd="C" disabled={busy || !page.computerCan} onClick={setUp} tip={setUpTip(tr, page.computerPlatform ?? "mac")}>
             {tr("Set up")}
           </Button>
         )}

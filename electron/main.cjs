@@ -3,7 +3,7 @@
 // service and start it themselves when no server is set (localservice.cjs); a server stays the second choice on the
 // start page. Windows has no local service and no AppleScript: the app shows a Taskdesk server (its address on the
 // start page or `--server=…`).
-const { app, autoUpdater, BrowserWindow, Menu, Notification, clipboard, dialog, ipcMain, nativeTheme, net, powerMonitor, protocol, screen, session, shell, systemPreferences } = require('electron');
+const { app, autoUpdater, BrowserWindow, Menu, Notification, clipboard, dialog, ipcMain, nativeTheme, net, powerMonitor, protocol, safeStorage, screen, session, shell, systemPreferences } = require('electron');
 const { execFile, execFileSync, spawn } = require('node:child_process');
 const fs = require('node:fs');
 const os = require('node:os');
@@ -28,6 +28,7 @@ const updater = require('./updater.cjs');
 const ownChannel = updater.ownChannel({ pointer: updater.releaseSource({ fetch: (u, o) => net.fetch(u, o) }).pointer, current: app.getVersion() });
 const { createQuitGuard } = require('./quitguard.cjs');
 const computerAgent = require('./computeragent.cjs');
+const deviceKey = require('./devicekey.cjs');
 const cuaDriver = require('./cuadriver.cjs');
 const serverVersion = require('./serverversion.cjs');
 const linux = require('./linux.cjs');
@@ -1690,6 +1691,41 @@ async function confirmOnComputer({ task, command, kind, purpose, timeoutMs }) {
     if (parent && !parent.isDestroyed()) parent.flashFrame(false);
   }
 }
+/** The device key's question (devicekey.cjs): what opens, Approve or Deny; `signal` closes it (answered on the phone,
+ *  denied, ran out). On Windows with Windows Hello, devicekey.cjs asks Hello after a yes here. */
+async function confirmDevice({ title, info, button, signal }) {
+  const parent = win && !win.isDestroyed() ? win : null;
+  try {
+    if (parent) {
+      if (parent.isMinimized()) parent.restore();
+      parent.flashFrame(true);
+    }
+    if (Notification.isSupported()) new Notification({ title: L('Taskdesk asks'), body: title }).show();
+    const opts = { type: 'question', title: L('Taskdesk asks'), message: title, detail: info, buttons: [button, L('Deny')], defaultId: 1, cancelId: 1, noLink: true, signal };
+    const r = await (parent ? dialog.showMessageBox(parent, opts) : dialog.showMessageBox(opts));
+    return !signal?.aborted && r.response === 0;
+  } catch (err) {
+    console.log('[device]', err?.message || err);
+    return false;
+  } finally {
+    if (parent && !parent.isDestroyed()) parent.flashFrame(false);
+  }
+}
+let device = null;
+/** This computer's key for the person's vaults (devicekey.cjs), on Windows and Linux; the Mac's service has its own. */
+function deviceOf(where) {
+  if (device || (where !== 'windows' && where !== 'linux')) return device;
+  const dir = app.getPath('userData');
+  device = deviceKey.createDevice({
+    platform: where,
+    host: os.hostname(),
+    keyStore: deviceKey.createKeyStore({ platform: where, file: path.join(dir, 'device-key.json'), safeStorage }),
+    presence: deviceKey.createPresence({ platform: where, dialog: confirmDevice }),
+    pairFile: path.join(dir, 'device-pairing.json'),
+    log: (...a) => console.log('[device]', ...a),
+  });
+  return device;
+}
 // Cua Driver for the agents' computer use on this PC (cuadriver.cjs): on Windows installed after the person's yes to
 // computer use and kept current, found on Linux when the person installed it. Quiet; its steps go to the app's log.
 let cua = null;
@@ -1753,7 +1789,8 @@ function startComputer() {
     server: URL,
     version: app.getVersion(),
     confirm: confirmOnComputer,
-    // The app's own files (its server address, its window state) are not for agents.
+    device: deviceOf(where),
+    // The app's own files (its server address, its window state, the device key and its pairing) are not for agents.
     refused: [app.getPath('userData')],
     headers: meshHeaders,
     log: (...a) => console.log('[computer]', ...a),

@@ -1,0 +1,268 @@
+// This computer as a device on Windows and Linux (devicekey.cjs): the same boxes, codes and texts as the server and the
+// Mac (checked against server/sealed.ts, macguardsig.ts and loginsmac.ts, so the two ends cannot drift), the key stores
+// (Electron's safeStorage mocked: DPAPI on Windows, the keyring or a 0600 file on Linux), the person's yes (the dialog,
+// then Windows Hello where it is set up), and the computer channel's messages (computeragent.cjs). Fake keys only.
+const test = require('node:test');
+const assert = require('node:assert');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const { createECDH, generateKeyPairSync, randomBytes, sign } = require('node:crypto');
+const dk = require('./devicekey.cjs');
+const computerAgent = require('./computeragent.cjs');
+const { until } = require('../server/testuntil.ts');
+
+const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'td-devicekey-'));
+const fakeSafeStorage = ({ available = true, backend = 'gnome_libsecret' } = {}) => ({
+  isEncryptionAvailable: () => available,
+  getSelectedStorageBackend: () => backend,
+  encryptString: (s) => Buffer.from(`enc:${Buffer.from(s).toString('hex')}`),
+  decryptString: (b) => Buffer.from(b.toString().slice(4), 'hex').toString(),
+});
+const key = () => {
+  const e = createECDH('prime256v1');
+  e.generateKeys();
+  return { pub: e.getPublicKey().toString('base64'), priv: e.getPrivateKey() };
+};
+const guardKey = () => {
+  const { publicKey, privateKey } = generateKeyPairSync('ec', { namedCurve: 'prime256v1' });
+  const j = publicKey.export({ format: 'jwk' });
+  const pub = Buffer.concat([Buffer.from([4]), Buffer.from(j.x, 'base64url'), Buffer.from(j.y, 'base64url')]).toString('base64');
+  return { pub, sign: (text) => sign('sha256', Buffer.from(text, 'utf8'), { key: privateKey, dsaEncoding: 'der' }).toString('base64') };
+};
+function device(platform, { hello = false, answers = [], backend } = {}) {
+  const dir = tmp();
+  const asked = [];
+  const helloCalls = [];
+  const d = dk.createDevice({
+    platform,
+    host: 'box.local',
+    keyStore: dk.createKeyStore({ platform, file: path.join(dir, 'device-key.json'), safeStorage: fakeSafeStorage({ backend }) }),
+    presence: dk.createPresence({
+      platform,
+      dialog: async (o) => {
+        asked.push(o);
+        if (o.signal) await new Promise((r) => (o.signal.aborted ? r() : answers.length ? r() : o.signal.addEventListener('abort', r)));
+        return answers.length ? answers.shift() : false;
+      },
+      hello: async (mode) => (helloCalls.push(mode), mode === 'check' ? (hello ? 'Available' : 'NotConfiguredForUser') : 'Verified'),
+    }),
+    pairFile: path.join(dir, 'device-pairing.json'),
+  });
+  return { d, dir, asked, helloCalls };
+}
+const askMsg = (pub, person, slug, purpose = 'release', id = 'login_aaaaaaaaaaaa', rev = 1) => ({ id, rev, person, taskTitle: 'Task', reason: 'Why', sites: ['bank.example.com'], items: [{ title: 'Bank', host: 'bank.example.com', vault: 'Bank' }], minutes: 60, sealed: { [slug]: dk.seal(pub, 'tok', dk.aadFor(purpose, person, slug)) }, vaultNames: { [slug]: 'Bank' } });
+
+test('the same boxes, codes and checks as the server and the Mac', async () => {
+  const sealed = await import('../server/sealed.ts');
+  const sig = await import('../server/macguardsig.ts');
+  const k = key();
+  const aad = sealed.aadFor('release', 'alice', 'bank');
+  assert.deepEqual(dk.aadFor('release', 'alice', 'bank'), aad);
+  assert.equal(dk.keyCode(k.pub), sealed.keyCode(k.pub));
+  // Sealed on the server, opened here; sealed here, opened on the server.
+  assert.equal(dk.open(k.priv, k.pub, sealed.seal(k.pub, 'tok', aad), aad), 'tok');
+  assert.equal(sealed.open(k.priv, k.pub, dk.seal(k.pub, 'tok2', aad), aad), 'tok2');
+  assert.ok(sealed.isSealed(dk.seal(k.pub, 'x', aad), k.pub));
+  // Another purpose does not open (a keep box is never released).
+  assert.throws(() => dk.open(k.priv, k.pub, sealed.seal(k.pub, 'tok', sealed.aadFor('keep', 'alice', 'bank')), aad));
+  const g = guardKey();
+  const nonce = randomBytes(16).toString('base64');
+  const macNonce = randomBytes(16).toString('base64');
+  assert.equal(dk.pairCommit(g.pub, nonce), sig.pairCommit(g.pub, nonce));
+  assert.equal(dk.pairCode(g.pub, k.pub, nonce, macNonce), sig.pairCode(g.pub, k.pub, nonce, macNonce));
+  assert.equal(dk.isPairCommit(sig.pairCommit(g.pub, nonce)), true);
+  assert.equal(dk.isPairNonce(nonce), true);
+  const text = JSON.stringify({ v: 1, kind: 'unpair', mac: 'abc', at: 5 });
+  assert.deepEqual(dk.readUnpairOf(g.pub, 'abc', text, g.sign(text)), sig.readUnpairOf(g.pub, 'abc', text, g.sign(text)));
+  assert.equal(dk.readUnpairOf(g.pub, 'other', text, g.sign(text)), null);
+});
+
+test('the request and its words: the Mac\'s own checks and texts', async () => {
+  const mac = await import('../server/loginsmac.ts');
+  const k = key();
+  const m = { ...askMsg(k.pub, 'alice', 'taxes'), vaultNames: { taxes: 'Holiday photos' } };
+  assert.deepEqual(dk.readAsk(m), mac.readAsk(m));
+  assert.deepEqual(dk.askText(dk.readAsk(m)), mac.askText(mac.readAsk(m)));
+  const card = { ...m, kind: 'card', amount: '12 EUR', submit: true };
+  assert.deepEqual(dk.askText(dk.readAsk(card)), mac.askText(mac.readAsk(card)));
+  for (const bad of [{ ...m, id: 'nope' }, { ...m, sealed: {} }, { ...m, vaultNames: {} }, { ...m, sealed: { 'Bad Slug': m.sealed.taxes } }]) assert.equal(dk.readAsk(bad), null);
+  const share = { person: 'x', vaults: [{ slug: 'taxes', name: 'Holiday photos', level: 'approval', keepMac: m.sealed.taxes }] };
+  assert.deepEqual(dk.readShare(share), mac.readShare(share));
+  assert.equal(dk.readShare({ person: 'x', vaults: [{ slug: 'ok', name: 'a', level: 'root', keepMac: m.sealed.taxes }] }), null);
+});
+
+test('where the key goes: DPAPI on Windows, the keyring on Linux, else a file only this user reads', () => {
+  assert.equal(dk.storeKind('windows', fakeSafeStorage()), 'dpapi');
+  for (const b of ['gnome_libsecret', 'kwallet', 'kwallet5', 'kwallet6']) assert.equal(dk.storeKind('linux', fakeSafeStorage({ backend: b })), 'keyring');
+  assert.equal(dk.storeKind('linux', fakeSafeStorage({ backend: 'basic_text' })), 'file');
+  assert.equal(dk.storeKind('linux', fakeSafeStorage({ available: false })), 'file');
+  assert.equal(dk.storeKind('windows', null), 'file');
+  for (const [platform, backend, kind] of [['windows', undefined, 'dpapi'], ['linux', 'kwallet5', 'keyring'], ['linux', 'basic_text', 'file']]) {
+    const file = path.join(tmp(), 'device-key.json');
+    const s = dk.createKeyStore({ platform, file, safeStorage: fakeSafeStorage({ backend }) });
+    const pub = s.ensure();
+    assert.equal(s.ensure(), pub, 'the same key again');
+    const saved = JSON.parse(fs.readFileSync(file, 'utf8'));
+    assert.equal(saved.store, kind);
+    const { priv, publicKey } = s.privateKey();
+    assert.equal(publicKey, pub);
+    // The private half on disk: encrypted by the store, plain only in the 0600 file.
+    assert.equal(saved.secret === priv.toString('base64'), kind === 'file');
+    if (process.platform !== 'win32') assert.equal(fs.statSync(file).mode & 0o777, 0o600);
+  }
+  // A key file whose private half is not its public half's opens nothing.
+  const file = path.join(tmp(), 'device-key.json');
+  const s = dk.createKeyStore({ platform: 'linux', file, safeStorage: fakeSafeStorage({ backend: 'basic_text' }) });
+  s.ensure();
+  const saved = JSON.parse(fs.readFileSync(file, 'utf8'));
+  fs.writeFileSync(file, JSON.stringify({ ...saved, secret: key().priv.toString('base64') }));
+  assert.throws(() => s.privateKey(), /does not fit/);
+  assert.throws(() => dk.createKeyStore({ platform: 'linux', file: path.join(tmp(), 'none.json'), safeStorage: null }).privateKey(), /no key yet/);
+});
+
+test('the person\'s yes: the dialog, then Windows Hello where it is set up; Linux has the dialog alone', async () => {
+  const calls = [];
+  const hello = (state, answer = 'Verified') => async (mode) => (calls.push(mode), mode === 'check' ? state : answer);
+  const yes = async () => true;
+  const no = async () => false;
+  assert.equal(await dk.createPresence({ platform: 'windows', dialog: yes, hello: hello('Available') }).kind(), 'hello');
+  assert.equal(await dk.createPresence({ platform: 'windows', dialog: yes, hello: hello('NotConfiguredForUser') }).kind(), 'dialog');
+  calls.length = 0;
+  assert.equal(await dk.createPresence({ platform: 'linux', dialog: yes, hello: hello('Available') }).kind(), 'dialog');
+  assert.deepEqual(calls, [], 'Linux never asks Windows Hello');
+  assert.equal(await dk.createPresence({ platform: 'windows', dialog: yes, hello: hello('Available') }).confirm({ title: 't' }), true);
+  assert.equal(await dk.createPresence({ platform: 'windows', dialog: yes, hello: hello('Available', 'Canceled') }).confirm({ title: 't' }), false);
+  calls.length = 0;
+  assert.equal(await dk.createPresence({ platform: 'windows', dialog: no, hello: hello('Available') }).confirm({ title: 't' }), false);
+  assert.deepEqual(calls, [], 'a no in the dialog asks nothing more');
+  assert.equal(await dk.createPresence({ platform: 'windows', dialog: yes, hello: hello('DeviceNotPresent') }).confirm({ title: 't' }), true);
+  // Windows Hello's script takes the text from the environment (no text of the server becomes code) and runs in
+  // Windows PowerShell's WinRT projection.
+  const ask = dk.helloScript('ask');
+  assert.match(ask, /\$env:TASKDESK_HELLO_TEXT/);
+  assert.match(ask, /RequestVerificationAsync/);
+  assert.match(dk.helloScript('check'), /CheckAvailabilityAsync/);
+  assert.equal(Buffer.from(dk.encodePs('Write-Output 1'), 'base64').toString('utf16le'), 'Write-Output 1');
+  // runHello: the first word of the output; the text goes into the environment, never the command line.
+  let seen;
+  const fake = (bin, args, opts) => {
+    seen = { bin, args, env: opts.env };
+    const { EventEmitter } = require('node:events');
+    const p = new EventEmitter();
+    p.stdout = new EventEmitter();
+    p.kill = () => {};
+    setImmediate(() => (p.stdout.emit('data', Buffer.from('Verified\r\n')), p.emit('close', 0)));
+    return p;
+  };
+  assert.equal(await dk.runHello('ask', 'Taskdesk: login for "; rm -rf /', { spawnImpl: fake }), 'Verified');
+  assert.match(seen.bin, /WindowsPowerShell.v1\.0.powershell\.exe$/);
+  assert.equal(seen.env.TASKDESK_HELLO_TEXT, 'Taskdesk: login for "; rm -rf /');
+  assert.ok(!seen.args.join(' ').includes('rm -rf'));
+});
+
+test('a release: the dialog says what opens, a yes opens the box, a no and another purpose open nothing', async () => {
+  for (const platform of ['windows', 'linux']) {
+    const { d, asked, helloCalls } = device(platform, { hello: platform === 'windows', answers: [true, false, true] });
+    const r = await d.register();
+    assert.equal(r.ok, true);
+    assert.equal(r.host, 'box');
+    assert.equal(r.store, platform === 'windows' ? 'dpapi' : 'keyring');
+    assert.equal(r.presence, platform === 'windows' ? 'hello' : 'dialog');
+    const answer = (m) => new Promise((resolve) => assert.ok(d.ask(m, resolve)));
+    assert.deepEqual(await answer(askMsg(r.publicKey, 'alice', 'bank')), { id: 'login_aaaaaaaaaaaa', rev: 1, ok: true, tokens: { bank: 'tok' } });
+    assert.match(asked[0].title, /login for bank\.example\.com/);
+    assert.match(asked[0].info, /Opens: Bank/);
+    assert.equal((await answer(askMsg(r.publicKey, 'alice', 'bank', 'release', 'login_bbbbbbbbbbbb'))).ok, false);
+    // A keep box handed in as a release opens nothing, even after a yes.
+    assert.equal((await answer(askMsg(r.publicKey, 'alice', 'bank', 'keep', 'login_cccccccccccc'))).ok, false);
+    assert.deepEqual(helloCalls, platform === 'windows' ? ['check', 'ask', 'ask'] : []);
+  }
+});
+
+test('one dialog at a time; a dismiss closes it, a newer revision replaces it', async () => {
+  const { d, asked } = device('linux');
+  const { publicKey } = await d.register();
+  const answers = [];
+  d.ask(askMsg(publicKey, 'alice', 'bank', 'release', 'login_aaaaaaaaaaaa'), (a) => answers.push(a));
+  d.ask(askMsg(publicKey, 'alice', 'bank', 'release', 'login_bbbbbbbbbbbb'), (a) => answers.push(a));
+  await until('the first dialog', () => asked.length === 1);
+  assert.deepEqual(d._state(), { queue: ['login_bbbbbbbbbbbb'], showing: 'login_aaaaaaaaaaaa' });
+  // The same revision again: nothing new.
+  d.ask(askMsg(publicKey, 'alice', 'bank', 'release', 'login_aaaaaaaaaaaa'), (a) => answers.push(a));
+  d.dismiss('login_aaaaaaaaaaaa');
+  await until('the second dialog', () => asked.length === 2);
+  assert.ok(asked[0].signal.aborted);
+  // A newer revision of the one shown replaces it.
+  d.ask(askMsg(publicKey, 'alice', 'bank', 'release', 'login_bbbbbbbbbbbb', 2), (a) => answers.push(a));
+  await until('the newer revision', () => asked.length === 3);
+  assert.ok(asked[1].signal.aborted);
+  d.dismiss('login_bbbbbbbbbbbb');
+  await until('all closed', () => d._state().showing === null);
+  // Dismissed requests send no answer (the server closed them).
+  assert.deepEqual(answers, []);
+});
+
+test('the computer channel: a computer with a device key says so and answers the Mac\'s messages', async () => {
+  class FakeWs {
+    static last = null;
+    constructor(url) {
+      this.url = url;
+      this.readyState = 1;
+      this.sent = [];
+      this.l = {};
+      FakeWs.last = this;
+    }
+    addEventListener(t, fn) {
+      (this.l[t] ??= []).push(fn);
+    }
+    send(s) {
+      this.sent.push(JSON.parse(s));
+    }
+    close() {
+      this.readyState = 3;
+    }
+    emit(t, data) {
+      for (const fn of this.l[t] ?? []) fn(data === undefined ? {} : { data: JSON.stringify(data) });
+    }
+  }
+  const { d } = device('windows', { answers: [true, true] });
+  const agent = computerAgent.createAgent({ server: 'http://127.0.0.1:9', platform: 'windows', WebSocketImpl: FakeWs, device: d });
+  agent.start();
+  const ws = FakeWs.last;
+  ws.emit('open');
+  const hello = ws.sent[0];
+  for (const c of dk.DEVICE_CAPS) assert.ok(hello.caps.includes(c), c);
+  assert.deepEqual(hello.guard, { on: false, paired: false, mac: d.guardInfo().mac, grants: [] });
+  // Before the server's OK nothing of the device answers.
+  ws.emit('message', { t: 'logins-key', id: 'k0' });
+  assert.equal(ws.sent.length, 1);
+  ws.emit('message', { t: 'ready' });
+  ws.emit('message', { t: 'logins-key', id: 'k1' });
+  const reg = await until('the key', () => ws.sent.find((m) => m.id === 'k1'));
+  assert.equal(reg.t, 'guard-result');
+  assert.equal(reg.ok, true);
+  // Pairing: the phone's commitment, then its key and nonce; the code is confirmed here and the hello's guard says it.
+  const g = guardKey();
+  const nonce = randomBytes(16).toString('base64');
+  ws.emit('message', { t: 'guard-pair-begin', id: 'p1', commit: dk.pairCommit(g.pub, nonce) });
+  const begin = ws.sent.find((m) => m.id === 'p1');
+  assert.equal(begin.loginsKey, reg.publicKey);
+  ws.emit('message', { t: 'guard-pair', id: 'p2', publicKey: g.pub, nonce });
+  const paired = await until('paired', () => ws.sent.find((m) => m.id === 'p2'));
+  assert.equal(paired.code, dk.pairCode(g.pub, reg.publicKey, nonce, begin.macNonce));
+  assert.equal(paired.guard.paired, true);
+  // A release goes back as logins-local.
+  ws.emit('message', { t: 'logins-ask', ...askMsg(reg.publicKey, 'alice', 'bank') });
+  const local = await until('the approval', () => ws.sent.find((m) => m.t === 'logins-local'), 3000, { detail: () => JSON.stringify(ws.sent.map((m) => [m.t, m.id, m.ok, m.error])) });
+  assert.deepEqual(local.tokens, { bank: 'tok' });
+  // The phone's signed unpair.
+  const text = JSON.stringify({ v: 1, kind: 'unpair', mac: d.guardInfo().mac, at: Date.now() });
+  ws.emit('message', { t: 'guard-unpair', id: 'u1', text, signature: g.sign(text) });
+  assert.equal(ws.sent.find((m) => m.id === 'u1').guard.paired, false);
+  agent.stop();
+  // Without a device key: none of these caps, no guard.
+  const plain = computerAgent.helloOf({ platform: 'linux', agent: 'a' });
+  assert.equal(plain.caps.some((c) => dk.DEVICE_CAPS.includes(c)), false);
+  assert.equal(plain.guard, undefined);
+});

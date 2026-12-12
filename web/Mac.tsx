@@ -773,7 +773,8 @@ export function MacDialog({ onClose, onImport }: { onClose: () => void; onImport
                   </Button>
                 </div>
               )}
-              <MacGuard guard={s.guard ?? null} online={s.online} />
+              {/* The Computer guard is the Mac's (Touch ID decides there); a Windows or Linux computer has none. */}
+              {rows.some((m) => (m.platform ?? "mac") === "mac") && <MacGuard guard={s.guard ?? null} online={s.online} />}
               <ChromeBridgeRow online={s.online} />
               <MacLogins />
             </div>

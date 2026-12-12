@@ -86,7 +86,24 @@ export type MacKey = {
    *  the signed helper"): no other program on the computer can use it, so its Touch ID approvals count without the
    *  Computer guard (loginsonmac.ts). Missing: a key in the key file (a helper built on the computer). */
   bound?: true;
+  /** A Windows PC or a Linux desktop (the desktop app's key, electron/devicekey.cjs); missing: a Mac. Its approvals count
+   *  while its commands need the person's yes there (loginsonmac.ts macTrusted). */
+  platform?: 'windows' | 'linux';
+  /** Windows and Linux: where the private half is kept (`dpapi` Windows' data protection, `keyring` the desktop's
+   *  keyring through the Secret Service, `file` a file only that user can read) and how the person says yes (`hello`
+   *  the app's dialog, then Windows Hello; `dialog` the app's dialog alone). */
+  store?: ComputerStore;
+  presence?: ComputerPresence;
 };
+export type ComputerStore = 'dpapi' | 'keyring' | 'file';
+export type ComputerPresence = 'hello' | 'dialog';
+/** What a Windows or Linux computer says of its key, kept only when it is one of the known words. */
+function computerFacts(input: { platform?: unknown; store?: unknown; presence?: unknown }): Pick<MacKey, 'platform' | 'store' | 'presence'> {
+  if (input.platform !== 'windows' && input.platform !== 'linux') return {};
+  const store = (['dpapi', 'keyring', 'file'] as const).find((x) => x === input.store);
+  const presence = (['hello', 'dialog'] as const).find((x) => x === input.presence);
+  return { platform: input.platform, ...(store ? { store } : {}), ...(presence ? { presence } : {}) };
+}
 /** The vaults the person's Mac holds a read+write token for (macitemlogins.ts reports them by slug: item vaults and
  *  free vaults set up since login_change). Only used to refuse a change the Mac could not make, before anyone is asked. */
 export type MacVaults = { slugs: string[]; at: number };
@@ -369,7 +386,7 @@ export function setMacKey(person: string, input: { publicKey: unknown; text: unk
   for (const [v, s] of next) if (s) v.sealedMac = s;
   else delete v.sealedMac;
   const same = c.mac?.publicKey === p.loginsKey ? c.mac : undefined;
-  c.mac = { publicKey: p.loginsKey, host: p.host, requestedAt: p.at, at: now, text: input.text, signature: input.signature, ...(same?.by ? { by: same.by } : {}), ...(same?.bound ? { bound: true as const } : {}) };
+  c.mac = { publicKey: p.loginsKey, host: p.host, requestedAt: p.at, at: now, text: input.text, signature: input.signature, ...(same?.by ? { by: same.by } : {}), ...(same?.bound ? { bound: true as const } : {}), ...(same ? computerFacts(same) : {}) };
   save();
   return c.mac;
 }
@@ -381,7 +398,7 @@ export function setMacKey(person: string, input: { publicKey: unknown; text: unk
  * same key's signature and its own vaults later (`setMacKey`). Another key than the one set up only with `replace`
  * (its copies go: they open only with the old key).
  */
-export function registerComputerKey(person: string, input: { publicKey: unknown; host: unknown; bound?: unknown }, replace = false, now = Date.now()): MacKey {
+export function registerComputerKey(person: string, input: { publicKey: unknown; host: unknown; bound?: unknown; platform?: unknown; store?: unknown; presence?: unknown }, replace = false, now = Date.now()): MacKey {
   const publicKey = input.publicKey;
   if (typeof publicKey !== 'string') throw new Error('No key.');
   const raw = Buffer.from(publicKey, 'base64');
@@ -389,18 +406,21 @@ export function registerComputerKey(person: string, input: { publicKey: unknown;
   keyCode(publicKey);
   const c = cfgOf(person);
   const host = String(input.host ?? '').replace(/[\r\n]+/g, ' ').trim().slice(0, 80) || 'Computer';
-  const bound = input.bound === true ? { bound: true as const } : {};
+  // Bound to the signed helper is the Mac's alone (its keychain group); a Windows or Linux key never says so.
+  const isMac = !computerFacts(input).platform;
+  const bound = input.bound === true && isMac ? { bound: true as const } : {};
   if (c.mac?.publicKey === publicKey) {
     if (!c.mac.at) c.mac.at = now;
     c.mac.host = host;
     // The helper says it again on each setup: a key is bound or not for its whole life (the same public key).
-    if (input.bound === true) c.mac.bound = true;
+    if (input.bound === true && isMac) c.mac.bound = true;
+    Object.assign(c.mac, computerFacts(input));
     save();
     return c.mac;
   }
   if (c.mac && !replace) throw new Error(`${c.mac.host} is set up for passwords already with another key. Remove it first (Settings › Passwords), then set up this computer.`);
   if (c.mac) for (const v of c.vaults) delete v.sealedMac;
-  c.mac = { publicKey, host, requestedAt: now, at: now, by: 'computer', ...bound };
+  c.mac = { publicKey, host, requestedAt: now, at: now, by: 'computer', ...bound, ...computerFacts(input) };
   save();
   return c.mac;
 }

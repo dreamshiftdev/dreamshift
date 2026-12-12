@@ -488,7 +488,7 @@ function rememberGuard(key: string, conn: Conn) {
   d.lastGuard = { ...d.lastGuard, [gk]: next, ...(isPrimary ? { [key]: next } : {}) };
   save(d);
 }
-type GuardAnswer = { ok: boolean; error?: string; code?: string; publicKey?: string; host?: string; bound?: boolean; loginsKey?: string | null; macNonce?: string; boxes?: Record<string, unknown> };
+type GuardAnswer = { ok: boolean; error?: string; code?: string; publicKey?: string; host?: string; bound?: boolean; store?: string; presence?: string; loginsKey?: string | null; macNonce?: string; boxes?: Record<string, unknown> };
 const guardWaits = new Map<string, (r: GuardAnswer) => void>();
 /** Sends a guard message (pair, grant, revoke) to the Mac and waits for its answer. */
 export function guardCall(person: string | null, msg: Record<string, unknown>, timeoutMs = 30_000, cap = 'guard', macId?: string | null): Promise<GuardAnswer> {
@@ -848,6 +848,11 @@ function attach(ws: WebSocket, person: string | null, node: MacNode) {
         rememberGuard(key, conn);
       }
       w?.({ ok: r.ok === true, ...(typeof r.error === 'string' ? { error: r.error.slice(0, 300) } : {}), ...(typeof r.code === 'string' ? { code: r.code.slice(0, 20) } : {}), ...(typeof r.publicKey === 'string' && r.publicKey.length < 200 ? { publicKey: r.publicKey, host: conn.host } : {}),
+        // The computer's key (loginsmac.ts registerHere, devicekey.cjs register): bound to the Mac's signed helper, and on
+        // Windows and Linux where it is kept and how the person says yes there.
+        ...((m as { bound?: unknown }).bound === true ? { bound: true } : {}),
+        ...(typeof (m as { store?: unknown }).store === 'string' ? { store: String((m as { store: string }).store).slice(0, 20) } : {}),
+        ...(typeof (m as { presence?: unknown }).presence === 'string' ? { presence: String((m as { presence: string }).presence).slice(0, 20) } : {}),
         // Pairing (v2): the Mac's logins key and its nonce (macguardmac.ts pairBegin); without them the pairing cannot start.
         ...(typeof r.loginsKey === 'string' && r.loginsKey.length < 200 ? { loginsKey: r.loginsKey } : r.loginsKey === null ? { loginsKey: null } : {}),
         ...(typeof r.macNonce === 'string' && r.macNonce.length < 100 ? { macNonce: r.macNonce } : {}),

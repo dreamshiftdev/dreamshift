@@ -32,6 +32,7 @@ import { broadcast } from '../store.ts';
 import { computerPlatform, execOnMac, macAutoRuns, resolveMac } from '../macchannel.ts';
 import { macKeyOf, macLinked, phoneKeyOf, vaultsOf } from '../sitelogins.ts';
 import { macHasCap } from '../macchannel.ts';
+import { macTrusted } from '../loginsonmac.ts';
 import { FORMATS, type ImportFormat, parseImport } from '../pwimport.ts';
 import { checkMoveItems, copyConnected, createVault, deleteItem, deleteVault, generatePassword, importItems, itemsOf, moveItem, moveItems, overviewOf, putItem, renameVault, restoreItem, revealItem, itemCode, setLevel, splitSuggestionsOf, stopSync, storedVaults, syncDue, macShareNeeds } from '../pwstore.ts';
 
@@ -126,9 +127,13 @@ export function register(router: Router) {
             const m = macKeyOf(p);
             if (!m?.at) return null;
             const onlyHere = overviewOf(p).filter((v) => v.onComputer && !v.onPhone).length;
-            return { host: m.host, linked: macLinked(p), toShare: macShareNeeds(p).length, bound: m.bound === true, onlyHere };
+            // `platform`, `store`, `presence`: a Windows PC or a Linux desktop (electron/devicekey.cjs), where its key is
+            // kept and how it asks; `trusted`: its approvals count now (loginsonmac.ts macTrusted).
+            return { host: m.host, linked: macLinked(p), toShare: macShareNeeds(p).length, bound: m.bound === true, onlyHere, platform: m.platform ?? 'mac', store: m.store ?? null, presence: m.presence ?? null, trusted: macTrusted(p) };
           })(),
           computerCan: isServer() && macHasCap(p || null, 'logins-key'),
+          // Which computer "Set up" would set up (its words before it is set up: Touch ID, Windows Hello, the dialog).
+          computerPlatform: isServer() ? computerPlatform(p || null) : null,
           // The computer runs the signed helper now: "Bind" can swap a key of before for a bound one.
           computerCanBind: isServer() && macHasCap(p || null, 'logins-bind'),
           connected: vaultsOf(p)

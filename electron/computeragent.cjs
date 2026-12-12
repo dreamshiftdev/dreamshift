@@ -1,7 +1,8 @@
 // "Run on your computer" for a Windows PC or a Linux desktop: the desktop app's end of the server's computer channel
 // (server/macchannel.ts), started by main.cjs while the app shows a Taskdesk server. A Mac does not use this file: its
-// local Taskdesk service runs server/macagent.ts, which has the Mac-only extras (Mac guard with Touch ID, website
-// logins, passkeys, the kit). The protocol is the same as the Mac's:
+// local Taskdesk service runs server/macagent.ts, which has the Mac-only extras (Computer guard with Touch ID,
+// passkeys, the kit). This computer's device key for the person's vaults is here too (devicekey.cjs, `onDevice`: the
+// Mac's logins messages and the phone pairing). The protocol is the same as the Mac's:
 //
 //   - the app opens a WebSocket to <server>/macchannel (through `tailscale serve`; the server checks the device with
 //     `tailscale whois`) and says hello: platform, host name, home folder, what it can do (caps), memory and disk;
@@ -27,6 +28,7 @@ const path = require('node:path');
 const { spawn, execFile } = require('node:child_process');
 const { randomUUID } = require('node:crypto');
 const { t: L } = require('./i18n.cjs');
+const { DEVICE_CAPS } = require('./devicekey.cjs');
 
 const OUTPUT_MAX = 20_000;
 const FILE_MAX = 200_000;
@@ -125,11 +127,13 @@ function machine(home = os.homedir()) {
  *  POSIX scripts run as they are: Linux. Windows runs commands and file actions. `cua`: Cua Driver is here
  *  (cuadriver.cjs), so the server may start its MCP server (`cua-driver mcp`, and on Windows only that) for computer use. */
 // "chrome-extra": chrome-install writes the extension's extra files too (popup, confirm page, icons; server checks it).
-const capsFor = (platform, cua = false) => [...(platform === 'windows' ? ['resume'] : ['spawn', 'resume']), 'chrome-extra', ...(cua ? ['cua'] : [])];
+// `device`: this computer holds a key for the person's vaults (devicekey.cjs): it answers what the Mac's logins helper
+// answers (set up, link with the phone, give it vaults, approve a release).
+const capsFor = (platform, cua = false, device = false) => [...(platform === 'windows' ? ['resume'] : ['spawn', 'resume']), 'chrome-extra', ...(cua ? ['cua'] : []), ...(device ? DEVICE_CAPS : [])];
 
 /** The hello: who this computer is and what it can do. */
-function helloOf({ platform = platformName(), host = os.hostname(), version = '', agent, home = os.homedir(), cua = false } = {}) {
-  return { t: 'hello', platform, host: String(host).replace(/\.local$/, ''), version, agent, caps: capsFor(platform, cua), home, ...machine(home) };
+function helloOf({ platform = platformName(), host = os.hostname(), version = '', agent, home = os.homedir(), cua = false, device = null } = {}) {
+  return { t: 'hello', platform, host: String(host).replace(/\.local$/, ''), version, agent, caps: capsFor(platform, cua, !!device), home, ...(device ? { guard: device.guardInfo() } : {}), ...machine(home) };
 }
 
 /** The one process a computer without `spawn` (Windows) starts for the server: Cua Driver's MCP server, by the full
@@ -200,7 +204,7 @@ function killTree(p, signal = 'SIGTERM') {
  * The agent. `confirm({task, command, kind})` asks the person on this computer and resolves true (allowed for the
  * task) or false; `refused` are files file.read/file.write never touch (the app's own data).
  */
-function createAgent({ server, platform = platformName(), host = os.hostname(), version = '', home = os.homedir(), confirm = async () => false, refused = [], log = () => {}, WebSocketImpl = globalThis.WebSocket, onStatus = () => {}, headers = () => ({}), cua = () => null } = {}) {
+function createAgent({ server, platform = platformName(), host = os.hostname(), version = '', home = os.homedir(), confirm = async () => false, refused = [], log = () => {}, WebSocketImpl = globalThis.WebSocket, onStatus = () => {}, headers = () => ({}), cua = () => null, device = null } = {}) {
   const AGENT = randomUUID();
   const status = { state: 'off', server: server || null, error: null, since: null, runs: 0 };
   const jobs = new Map();
@@ -454,6 +458,27 @@ function createAgent({ server, platform = platformName(), host = os.hostname(), 
     }
   }
 
+  const statsOf = () => ({ t: 'stats', caps: capsFor(platform, !!cua(), !!device), ...(device ? { guard: device.guardInfo() } : {}), ...machine(home) });
+
+  /**
+   * This computer as a device for the person's vaults (devicekey.cjs): the Mac's messages (server/macagent.ts), the
+   * same answers. true when the message was one of them.
+   */
+  function onDevice(m, send) {
+    const id = typeof m.id === 'string' ? m.id : null;
+    const result = (r) => send({ t: 'guard-result', id, ...r });
+    const later = (p) => void Promise.resolve(p).then(result, (e) => result({ ok: false, error: String(e?.message || e) }));
+    if (m.t === 'logins-key' && id) return (later(device.register()), true);
+    if (m.t === 'logins-share' && id) return (later(device.share(m)), true);
+    if (m.t === 'guard-pair-begin' && id) return (result(device.pairBegin(m.commit)), true);
+    if (m.t === 'guard-pair' && id) return (later(device.pair(m.publicKey, m.nonce).then((r) => ({ ...r, guard: device.guardInfo() }))), true);
+    if (m.t === 'guard-unpair' && id) return (result({ ...device.unpair(m.text, m.signature), guard: device.guardInfo() }), true);
+    // The answer goes at once and nowhere else (no log): the opened tokens of an approval.
+    if (m.t === 'logins-ask') return (device.ask(m, (a) => sendNow({ t: 'logins-local', ...a })), true);
+    if (m.t === 'logins-dismiss') return (device.dismiss(m.id), true);
+    return false;
+  }
+
   function connect() {
     if (!WebSocketImpl) {
       status.error = 'This app has no WebSocket: update the desktop app.';
@@ -478,9 +503,9 @@ function createAgent({ server, platform = platformName(), host = os.hostname(), 
     sock.addEventListener('open', () => {
       retry = 2_000;
       status.error = null;
-      send(helloOf({ platform, host, version, agent: AGENT, home, cua: !!cua() }));
+      send(helloOf({ platform, host, version, agent: AGENT, home, cua: !!cua(), device }));
       // The caps go along: Cua Driver may come (or go) while the app runs.
-      stats = setInterval(() => send({ t: 'stats', caps: capsFor(platform, !!cua()), ...machine(home) }), 60_000);
+      stats = setInterval(() => send(statsOf()), 60_000);
       beat = setInterval(() => {
         if (Date.now() - heard > 60_000) sock.close();
       }, 30_000);
@@ -509,7 +534,8 @@ function createAgent({ server, platform = platformName(), host = os.hostname(), 
         if (jobs.get(m.id)?.state === 'done') jobs.delete(m.id);
         return;
       }
-      // The Mac's extras (guard, logins, passkeys, items) are not asked of a computer without those caps.
+      if (status.state === 'connected' && device && onDevice(m, send)) return;
+      // The Mac's other extras (Computer guard, passkeys, items) are not asked of a computer without those caps.
       if (status.state === 'connected' && typeof m.id === 'string' && ['spawn', 'stdin', 'stdin-end', 'kill'].includes(m.t)) onProc(m.id, m, send);
     });
     sock.addEventListener('error', (e) => {
@@ -563,7 +589,7 @@ function createAgent({ server, platform = platformName(), host = os.hostname(), 
     status: () => ({ ...status }),
     /** Tell the server now what this computer can do (after Cua Driver was installed). */
     refresh() {
-      if (status.state === 'connected') sendNow({ t: 'stats', caps: capsFor(platform, !!cua()), ...machine(home) });
+      if (status.state === 'connected') sendNow(statsOf());
     },
     /** The local OKs that are live (task id → until), for the menu. */
     grants: () => new Map([...grants].filter(([, until]) => until > Date.now())),

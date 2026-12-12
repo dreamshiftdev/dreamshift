@@ -209,8 +209,9 @@ every end: `server/sealed.ts` (server, Mac setup, the Mac's companion share), `i
 
 ## Devices: the phone, the computer, or both
 
-A device holds the keys of the person's vaults: the phone (its Secure Enclave key, Face ID) and the computer (its
-Secure Enclave key, Touch ID; `native/loginskey.swift`). Each works alone, and linking them gives each the other's
+A device holds the keys of the person's vaults: the phone (its Secure Enclave key, Face ID) and the computer (a Mac:
+its Secure Enclave key, Touch ID, `native/loginskey.swift`; a Windows PC or a Linux desktop: the desktop app's key,
+below "Windows and Linux"). Each works alone, and linking them gives each the other's
 vaults, so there is one set of vaults however many devices hold them (`server/computerkey.ts`, the server's half).
 
 - **The computer alone:** Settings › Passwords › Your devices › This computer › Set up (C, ⌘K; the person's own click,
@@ -234,6 +235,48 @@ vaults, so there is one set of vaults however many devices hold them (`server/co
 - Approvals with Touch ID count without the Computer guard only with a key bound to Taskdesk's signed helper (next
   section); a key in the key file still needs the guard (an agent that runs commands on the computer could swap that
   helper).
+
+## Windows and Linux
+
+A Windows PC or a Linux desktop is a device exactly like the Mac: the same server path (`computerkey.ts`,
+`registerComputerKey`, `keepMac`/`sealedMac`, `macShareNeeds`, `loginsonmac.ts`, `removeMacKey`), the same messages
+over the computer channel (`logins-key`, `logins-share`, `logins-ask`/`logins-local`, `logins-dismiss`, the pairing's
+`guard-pair-begin`/`guard-pair`, and `guard-unpair`), the same boxes and the same dialog text. Only the desktop app's
+end differs from the Mac's helper: `electron/devicekey.cjs`, answered by `electron/computeragent.cjs` while the app
+shows a server (caps `logins-key`, `logins-share`, `logins-ask`, `guard-pair2`, `guard-unpair`).
+
+- **The key:** a P-256 key the app makes (node:crypto). Its private half is kept by Electron's `safeStorage`, in
+  `device-key.json` in the app's own folder (0600; the channel's file.read/file.write never touch that folder):
+  - Windows: DPAPI (`store: dpapi`), which ties it to the Windows sign-in on this computer.
+  - Linux: the desktop's keyring through the Secret Service, or KWallet (`store: keyring`).
+  - Linux without a keyring: `safeStorage` would only obfuscate with a fixed password there, so the key is kept plainly
+    in that 0600 file (`store: file`), and Settings › Passwords › Your devices says so.
+- **The person's yes:** each release and each "give your phone these vaults" asks in the app's own dialog, with the
+  Mac's words (what opens, for which task and sites). After a yes:
+  - Windows with Windows Hello set up asks Windows Hello too (face, fingerprint or PIN; `presence: hello`), through
+    `UserConsentVerifier` in Windows PowerShell 5.1, which projects WinRT (the text goes in the environment, never on
+    the command line).
+  - Windows without Hello (`presence: dialog`) has the dialog alone.
+  - Linux has no Touch ID equivalent: the dialog is the check there (`presence: dialog`).
+- **Why not a Windows Hello key:** Hello's own keys (KeyCredentialManager) only sign with RSA; a sealed box needs ECDH
+  on P-256. So Hello checks the person, and the key itself stays with DPAPI. That is weaker than the Mac's Secure
+  Enclave, where every use of the key needs the finger: on Windows and Linux a program running as the same user can
+  ask DPAPI or the keyring for the key without asking the person.
+- **When its approvals count** (`macTrusted`): while its commands need the person's yes there, that is while "Run on my
+  computer without asking" is off. That is the Mac's line too (an unbound Mac key counts only under the Computer
+  guard): an agent allowed to run anything on that computer unasked could read the key as that user. With "without
+  asking" on, the server shows no request on that computer and refuses an approval from it; Your devices says why.
+  Within a task the person allowed to run commands (8 h), its commands could still read the key, as on a Mac under a
+  long guard grant (docs/security-model.md).
+- **Linking:** the Mac's pairing (v2): the phone's "Link with your computer", one code on both, confirmed in the
+  app's dialog. The app then trusts that phone's key for `trustedLoginsKey` (`device-pairing.json`). There is no
+  Computer guard on Windows and Linux: the hello's `guard` says `on: false`, and the web shows no guard row for them.
+  "Stop approvals on this phone" sends the signed unpair (`guard-unpair`).
+- The server keeps `platform`, `store` and `presence` with the computer key (`registerComputerKey`; the phone's
+  signature keeps them, `setMacKey`) for Your devices. `bound` is the Mac's alone and is never kept for them.
+- Tests: `electron/devicekey.test.cjs` (the stores and dialogs mocked, the boxes, codes and texts checked against the
+  server's own `sealed.ts`, `macguardsig.ts`, `loginsmac.ts`, the channel's messages), `server/computerdevice.test.ts`
+  (the server's path against the app's real end: set up, release, linking both ways, unpair, trust, removal).
 
 ## Bound to the signed helper
 
