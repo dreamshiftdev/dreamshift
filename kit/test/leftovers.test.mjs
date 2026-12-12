@@ -8,7 +8,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
-import { classify, clean, counts, devName, exeOf, gather, mergeConfig, parseCwds, parseDocker, parseEtime, parseListen, parsePrs, parsePs, parseRefs, parseWorktrees, report, scan, stopPid } from '../lib/leftovers.mjs'
+import { classify, clean, counts, devName, exeOf, fmtAge, gather, mergeConfig, parseCwds, parseDocker, parseEtime, parseListen, parsePrs, parsePs, parseRefs, parseWorktrees, pathsIn, report, scan, stopPid } from '../lib/leftovers.mjs'
 import { decide, REMIND_MIN } from '../hooks/leftovers-reminder.mjs'
 
 const HOOK = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', 'hooks', 'leftovers-reminder.mjs')
@@ -345,4 +345,23 @@ test('hook: not a coordinator session, bad input or stop_hook_active → silent,
     assert.equal(r.stdout + r.stderr, '')
   }
   fs.rmSync(dir, { recursive: true, force: true })
+})
+
+test('pathsIn: absolute paths, also file:// and --opt=/path', () => {
+  assert.deepEqual(pathsIn('node /srv/app/server.js --port=3000'), ['/srv/app/server.js'])
+  assert.deepEqual(pathsIn('vite --config=/etc/app/vite.config.js'), ['/etc/app/vite.config.js'])
+  assert.deepEqual(pathsIn('cat file:///tmp/notes.txt'), ['/tmp/notes.txt'])
+  assert.deepEqual(pathsIn('node server.js relative/path.js'), [])
+  assert.deepEqual(pathsIn(''), [])
+})
+
+test('fmtAge: minutes, then hours, then days', () => {
+  assert.equal(fmtAge(0), '1 min')
+  assert.equal(fmtAge(90), '1 min')
+  assert.equal(fmtAge(3599), '59 min')
+  assert.equal(fmtAge(3600), '1 h 0 min')
+  assert.equal(fmtAge(5400), '1 h 30 min')
+  assert.equal(fmtAge(86399), '23 h 59 min')
+  assert.equal(fmtAge(86400), '1 d 0 h')
+  assert.equal(fmtAge(90000), '1 d 1 h')
 })
