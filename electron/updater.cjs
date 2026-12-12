@@ -362,6 +362,10 @@ function uninstallCleanup({ execPath = process.execPath, exists = fs.existsSync,
   const de = 'Taskdesk wird deinstalliert. Sollen auch deine Einstellungen gelöscht werden?\n\nDazu gehören die Verbindung zu deinem Server und deine Anmeldungen. Behältst du sie, ist Taskdesk nach einer neuen Installation gleich wieder eingerichtet.';
   const en = 'Taskdesk is being uninstalled. Delete your settings too?\n\nThey hold the connection to your server and your sign-ins. Keep them, and Taskdesk is set up again right after a new install.';
   const lines = [
+    // Out of the install folder first: Windows never deletes a folder a process works in, and the app (so this
+    // script) started in app-<version>\. A log of the run in %TEMP% for when something stays behind.
+    'Set-Location -LiteralPath $env:TEMP',
+    "Start-Transcript -Path (Join-Path $env:TEMP 'taskdesk-uninstall.log') -Force | Out-Null",
     `$u = ${q(update)}; $r = ${q(root)}; $p = ${Number(parentPid) || 0}`,
     // A silent uninstall (winget, scripts) asks nothing and keeps the settings.
     '$silent = $false',
@@ -432,7 +436,7 @@ function handleSquirrelEvent(app, argv = process.argv) {
     try {
       const h = windowsHomeFiles();
       const c = uninstallCleanup({ settings: app.getPath('userData'), homeFiles: h.files, homeDir: h.dir });
-      if (c) spawn(c.file, c.args, { detached: true, stdio: 'ignore', windowsHide: true }).unref();
+      if (c) spawn(c.file, c.args, { cwd: require('node:os').tmpdir(), detached: true, stdio: 'ignore', windowsHide: true }).unref();
     } catch {}
   } else app.quit(); // obsolete: an older version after an update
   return true;

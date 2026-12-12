@@ -512,6 +512,8 @@ test('uninstallCleanup: the install folder goes after Update.exe ended; settings
   const s = c.script;
   assert.ok(s.includes(`$r = '${c.root}'`));
   assert.match(s, /Get-Process -Name Update/);
+  // it leaves the install folder before anything else (Windows keeps a process's working folder)
+  assert.ok(s.startsWith('Set-Location -LiteralPath $env:TEMP'));
   // the question: keep is the default button; a silent uninstall (-s, winget) asks nothing
   assert.match(s, /'YesNo', 'Question', 'Button2'/);
   assert.match(s, /ProcessId=\$p/);

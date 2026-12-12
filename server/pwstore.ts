@@ -422,7 +422,9 @@ function applyItem(person: string, v: StoredVault, input: ItemInput & { id?: unk
   }
   if (input.value !== undefined && input.value !== null) {
     if (typeof input.value !== 'string') throw new Error('value must be text.');
-    if (input.value.length > 64 * 1024 || input.value.includes('\0')) throw new Error('That is not a key.');
+    // A connector's sign-in (secrets.ts CRED_SERVICE: a token cache) may be larger than a key.
+    const max = ((input.secret as { service?: unknown } | null | undefined) ?? it.secret)?.service === 'taskdesk-connector' ? 256 : 64;
+    if (input.value.length > max * 1024 || input.value.includes('\0')) throw new Error('That is not a key.');
     if (input.value === '') delete it.fields.value;
     else it.fields.value = sealField(person, v, it.id, 'value', input.value);
   }
