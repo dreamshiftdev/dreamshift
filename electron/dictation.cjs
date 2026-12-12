@@ -11,6 +11,8 @@ const { execFile } = require('node:child_process');
 const { PASTE_SCRIPT, powershellArgs } = require('./platform.cjs');
 const { t: L } = require('./i18n.cjs');
 const { quietLevel, peakIn, findCut, wantPartial, joinText } = require('./dictsegments.cjs');
+const { micProblem } = require('./micpick.cjs');
+const { wantsFnHelper } = require('./permissions.cjs');
 const { spawn } = require('node:child_process');
 const fs = require('node:fs');
 const os = require('node:os');
@@ -23,6 +25,18 @@ const TICK_MS = 100; // how often a finished piece or a pause is looked for (dic
 const SHOW_AFTER_MS = 200;
 const END_WAIT_MS = 250; // after release: wait at most this long for the last audio chunk // the bar shows after this; a shortcut (⌥ + L, fn + ←) cancels before it appears
 const CONFIG = path.join(os.homedir(), '.taskdesk', 'dictation.json');
+
+/** The dictation bar's sentence when the microphone does not start (the overlay's getUserMedia error name): what to do,
+ *  never the browser's own text ("Requested device not found"). The page's voice messages say the same (web/voice.ts). */
+function micText(name, platform = process.platform) {
+  const p = micProblem(name);
+  if (p === 'none') return L('No microphone found. Connect one and try again.');
+  if (p === 'busy') return L('The microphone is in use or not working. Close other apps that use it and try again.');
+  if (p === 'other') return L('The microphone did not start. Check that it is connected and try again.');
+  if (platform === 'win32') return L('The microphone is blocked. Turn it on in Windows Settings › Privacy & security › Microphone.');
+  if (platform === 'darwin') return L('The microphone is blocked. Allow Taskdesk in System Settings › Privacy & Security › Microphone.');
+  return L("The microphone is blocked. Check your system's privacy and sound settings.");
+}
 
 // Keys that can start dictation. fn works on keyboards that report it (on by default, off in View › Dictation);
 // the extra key is for keyboards whose fn never reaches macOS (Logitech MX Keys and most other non-Apple keyboards).
@@ -73,7 +87,13 @@ function setup({ serviceUrl, serviceHeaders = () => ({}), getMainWindow, helperP
   // The person's dictation languages (GET /api/dictate): Apple Speech needs one.
   let languages = [];
   // Apple Speech on this Mac (Settings › Voice, `config.speech`): the audio stays here, only the text goes to Taskdesk.
-  const onMac = () => config.speech === 'apple';
+  // The default where this Mac has it (macOS 26): no model to download and nothing on the service's CPU. `service`:
+  // the person turned it off, Taskdesk transcribes.
+  let appleHere = false;
+  Promise.resolve(apple.status?.())
+    .then((st) => (appleHere = !!st?.available))
+    .catch(() => {});
+  const onMac = () => config.speech === 'apple' || (config.speech == null && appleHere);
   function saveConfig(patch) {
     config = { ...config, ...patch };
     try {
@@ -87,9 +107,11 @@ function setup({ serviceUrl, serviceHeaders = () => ({}), getMainWindow, helperP
   // The person's voice input switch (Settings › Behavior, `voice`): off, the keys are let go (another tool such as
   // another dictation tool can have fn) and nothing starts. Read from GET /api/dictate (`off`); an unreachable service keeps the last.
   let voiceOff = false;
-  async function readVoice() {
+  // Also read right before Apple Speech writes something down (`fresh`), so a language just added in Settings › Voice
+  // counts at once and not only after the next 15 s read.
+  async function readVoice(ms = 5000) {
     try {
-      const res = await fetch(`${serviceUrl}/api/dictate`, { headers: { 'x-taskdesk': '1', ...serviceHeaders() }, signal: AbortSignal.timeout(5000) });
+      const res = await fetch(`${serviceUrl}/api/dictate`, { headers: { 'x-taskdesk': '1', ...serviceHeaders() }, signal: AbortSignal.timeout(ms) });
       if (!res.ok) return;
       const body = await res.json();
       if (Array.isArray(body.languages)) languages = body.languages.map(String);
@@ -99,6 +121,7 @@ function setup({ serviceUrl, serviceHeaders = () => ({}), getMainWindow, helperP
       log(`voice input ${off ? 'off' : 'on'}`);
       if (off && rec) cancel();
       sendKeys();
+      syncHelper();
       onChange();
     } catch {
       // keep the last state
@@ -311,6 +334,7 @@ function setup({ serviceUrl, serviceHeaders = () => ({}), getMainWindow, helperP
 
   async function start(mode, forceTarget) {
     if (rec || starting || voiceOff) return;
+    if (onMac()) void readVoice(1500); // the languages, fresh before the first piece is written down
     if (!overlay) makeOverlay();
     if (askMic && process.platform === 'darwin' && systemPreferences.getMediaAccessStatus('microphone') !== 'granted') {
       starting = true;
@@ -391,6 +415,19 @@ function setup({ serviceUrl, serviceHeaders = () => ({}), getMainWindow, helperP
     if (Date.now() - r.downAt < SHOW_AFTER_MS) return void overlay?.hide();
     send('dict:state', { state: 'cancelled' });
     setTimeout(() => !rec && overlay?.hide(), 500);
+  }
+
+  // The microphone did not start: end the recording like Esc, but the bar says why for a moment instead of "Cancelled".
+  function failMic(message) {
+    if (!rec) return;
+    const r = rec;
+    finish(r);
+    pageState('idle');
+    if (r.target === 'taskdesk') pageLive('cancel', '', r.id);
+    send('dict:stop');
+    send('dict:state', { state: 'error', message });
+    overlay?.showInactive();
+    setTimeout(() => !rec && overlay?.hide(), 4500);
   }
 
   async function stop() {
@@ -582,10 +619,10 @@ function setup({ serviceUrl, serviceHeaders = () => ({}), getMainWindow, helperP
     mics = next;
     onChange();
   });
-  ipcMain.on('dict:mic-error', (e, message) => {
+  ipcMain.on('dict:mic-error', (e, name) => {
     if (overlay && e.sender === overlay.webContents) {
-      log('mic error', message);
-      cancel();
+      log('mic error', name);
+      failMic(micText(name));
     }
   });
 
@@ -640,16 +677,29 @@ function setup({ serviceUrl, serviceHeaders = () => ({}), getMainWindow, helperP
     }
   }
 
+  // The fn helper runs only while the person's voice input is on (permissions.cjs `wantsFnHelper`): it never asks macOS
+  // for anything by itself, and with voice input off it does not even look (#1426).
+  let quitting = false;
+  function syncHelper() {
+    const want = wantsFnHelper({ platform: process.platform, voiceOff, quitting });
+    if (want && !helper && helperState !== 'missing') startHelper();
+    else if (!want && helper) {
+      helper.kill();
+      helper = null;
+      helperState = 'starting';
+    }
+  }
   function startHelper() {
     if (!fs.existsSync(helperPath)) {
       helperState = 'missing';
       log('fn helper missing', helperPath);
       return;
     }
-    helper = spawn(helperPath, [], { stdio: ['pipe', 'pipe', 'ignore'] });
+    const me = spawn(helperPath, [], { stdio: ['pipe', 'pipe', 'ignore'] });
+    helper = me;
     sendKeys();
     let buf = '';
-    helper.stdout.on('data', (d) => {
+    me.stdout.on('data', (d) => {
       buf += d;
       let i;
       while ((i = buf.indexOf('\n')) >= 0) {
@@ -657,9 +707,10 @@ function setup({ serviceUrl, serviceHeaders = () => ({}), getMainWindow, helperP
         buf = buf.slice(i + 1);
       }
     });
-    helper.on('exit', () => {
+    me.on('exit', () => {
+      if (helper !== me) return; // stopped on purpose (voice input off)
       helper = null;
-      setTimeout(startHelper, 3000);
+      setTimeout(syncHelper, 3000);
     });
   }
 
@@ -697,8 +748,7 @@ function setup({ serviceUrl, serviceHeaders = () => ({}), getMainWindow, helperP
     ...micMenu(),
   ];
 
-  if (process.platform === 'darwin') startHelper();
-  else helperState = 'missing';
+  if (process.platform !== 'darwin') helperState = 'missing';
   // Windows and Linux have no fn helper: Ctrl+Alt+D starts and stops dictation everywhere, also in another app (the
   // text goes into the app in front), not only while Taskdesk has the focus.
   if (process.platform !== 'darwin') {
@@ -709,18 +759,56 @@ function setup({ serviceUrl, serviceHeaders = () => ({}), getMainWindow, helperP
     }
   }
   makeOverlay();
-  void readVoice();
+  // The helper starts once the voice input switch is known (an unreachable service: on, as before).
+  void readVoice().finally(syncHelper);
   setInterval(() => void readVoice(), 15_000).unref?.();
+  let liveApple = null;
+  let liveSeq = 0;
+  const stopLiveApple = async (id) => {
+    if (!liveApple || (id != null && liveApple.id !== id)) return;
+    const s = liveApple.session;
+    liveApple = null;
+    await s.stop().catch(() => {});
+  };
+
   return {
     status: () => ({ helper: helperState }),
     /** The Input Monitoring prompt, only on the person's request (the helper never asks by itself). */
-    askListen: () => helper?.stdin.write('ask\n'),
+    askListen: () => {
+      if (!helper && process.platform === 'darwin') startHelper();
+      helper?.stdin.write('ask\n');
+    },
     toggle: (target) => (rec ? stop() : start('free', target)),
     /** Settings › Voice: Apple Speech on this Mac ({available, why, locales, on}) and turning it on or off. */
     appleSpeech: async () => ({ ...(await apple.status()), on: onMac() }),
-    setAppleSpeech: (on) => saveConfig({ speech: on ? 'apple' : null }),
+    setAppleSpeech: (on) => saveConfig({ speech: on ? 'apple' : 'service' }),
+    /** Live on-device Apple Speech preview while recording in a composer box. */
+    appleLiveStart: async (onText) => {
+      if (!apple.startLive) return null;
+      await stopLiveApple();
+      await readVoice(1500);
+      const id = ++liveSeq;
+      const system = typeof app?.getPreferredSystemLanguages === 'function' ? app.getPreferredSystemLanguages() : [];
+      const session = await apple.startLive([...languages, ...system, 'en'], languages, (text) => {
+        if (liveApple?.id === id) onText(id, text);
+      });
+      if (!session) return null;
+      // Another start or stop may have happened while `startLive` prepared the locale.
+      if (id !== liveSeq) {
+        await session.stop().catch(() => {});
+        return null;
+      }
+      liveApple = { id, session };
+      return { id };
+    },
+    appleLiveChunk: (id, pcm) => {
+      if (liveApple && liveApple.id === id) liveApple.session.push(pcm);
+    },
+    appleLiveStop: (id) => stopLiveApple(id),
     /** Settings › Voice › Test: a WAV through Apple Speech and the clean-up, the way a dictation goes. */
     appleTest: async (audio) => {
+      await stopLiveApple();
+      await readVoice(1500);
       const system = typeof app?.getPreferredSystemLanguages === 'function' ? app.getPreferredSystemLanguages() : [];
       let t = Date.now();
       const { text: raw, locale } = await apple.transcribe(audio, [...languages, ...system, 'en'], languages);
@@ -752,6 +840,7 @@ function setup({ serviceUrl, serviceHeaders = () => ({}), getMainWindow, helperP
       ...(process.platform !== 'darwin' ? [...micMenu()] : macKeys()),
     ],
     quit: () => {
+      quitting = true;
       helper?.kill();
       if (process.platform !== 'darwin') globalShortcut.unregister('Control+Alt+D');
     },

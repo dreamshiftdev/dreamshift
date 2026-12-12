@@ -63,6 +63,12 @@ class Api(private val pairing: Pairing) {
         Request.Builder().url(base().toHttpUrl().newBuilder().addPathSegment("media").addQueryParameter(query, value).build())
             .authorized().build()
 
+    /** A person's profile picture (`/avatar/<id>?v=…`, server/avatars.ts) with the phone's token. */
+    suspend fun avatarRequest(path: String): Request {
+        require(path.startsWith("/avatar/"))
+        return Request.Builder().url(base() + path).authorized().build()
+    }
+
     /**
      * One file of a task's preview (`/preview/<token>/…`, server/preview.ts), for the WebView's own requests
      * (ui/PreviewScreen.kt): with the bearer token (the server checks that the person may read the task) and on the
@@ -230,7 +236,13 @@ class Api(private val pairing: Pairing) {
     suspend fun version(): VersionInfo = json.decodeFromString(VersionInfo.serializer(), send("/api/version"))
     suspend fun serverUpdate(): ServerUpdate = json.decodeFromString(ServerUpdate.serializer(), send("/api/server-update"))
     /** One track: does this app's build (versionCode) belong on the server's channel (server/track.ts)? */
-    suspend fun track(build: Long): TrackReport = json.decodeFromString(TrackReport.serializer(), send("/api/track?platform=android&build=$build"))
+    suspend fun track(build: Long, version: String? = null): TrackReport {
+        // The server's Versions list (Settings › General on the web, server/devices.ts): this phone's version and model.
+        val enc = { s: String -> java.net.URLEncoder.encode(s, "UTF-8") }
+        val model = listOf(android.os.Build.MANUFACTURER, android.os.Build.MODEL).filter { !it.isNullOrBlank() }.distinct().joinToString(" ").ifBlank { "Android phone" }
+        val more = (if (version.isNullOrBlank()) "" else "&version=${enc(version)}") + "&device=${enc("android-" + model.lowercase())}&name=${enc(model)}"
+        return json.decodeFromString(TrackReport.serializer(), send("/api/track?platform=android&build=$build$more"))
+    }
     /** Update now (`now`), or an admin's channel or automatic updates. */
     suspend fun askServerUpdate(body: Map<String, Any?>): ServerUpdate = json.decodeFromString(ServerUpdate.serializer(), send("/api/server-update", "POST", body))
 
@@ -301,6 +313,8 @@ class Api(private val pairing: Pairing) {
     /** The UI language, the person's own setting on the server (settings.ts), the same one the web uses. */
     suspend fun setLanguage(code: String) { send("/api/settings/language", "POST", mapOf("language" to code)) }
 
+    suspend fun setTimeZone(timeZone: String) { send("/api/settings/time-zone", "POST", mapOf("timeZone" to timeZone)) }
+
     /** Bug reports to the Taskdesk team (docs/bug-reports.md). */
     suspend fun bugReports(): BugReportsPage = json.decodeFromString(BugReportsPage.serializer(), send("/api/bug-reports"))
     /** The report exactly as it would leave, as JSON text (`report` of the answer). */
@@ -333,10 +347,9 @@ class Api(private val pairing: Pairing) {
     }
 
     /** A task action of the phone listener's allowlist (server/mobile.ts TASK_ACTIONS): next, todo, explain, archive,
-     *  unarchive, remind, unremind, stop, resume, rename, priority, card-command. */
-    suspend fun action(id: String, name: String, body: Map<String, Any?> = emptyMap()) {
+     *  unarchive, remind, unremind, stop, resume, rename, priority, card-command, bot, take-bot. The answer's JSON text. */
+    suspend fun action(id: String, name: String, body: Map<String, Any?> = emptyMap()): String =
         send("/api/tasks/$id/$name", "POST", body)
-    }
 
     /** `model`: a model of `provider`, or "auto" (Automatic); null: the person's default. `voice`: a recording as the task.
      *  `id`: picked by the app, so the task shows before Taskdesk answers (the same id again is the same request).

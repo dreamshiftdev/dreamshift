@@ -1,14 +1,20 @@
 import BackgroundTasks
+import Combine
 import SwiftUI
 
 @main
 struct TaskdeskApp: App {
     @UIApplicationDelegateAdaptor(AppDelegate.self) private var delegate
-    @StateObject private var store = Store()
+    /// The app's Store. Held, not observed: the root (`RootView`) reads only whether the app is paired, so a change of
+    /// the list never runs this body again (its sheets, alerts and the link action). Made in `init`, after the keys
+    /// are migrated.
+    @State private var store: Store
     // The app's language (I18n.swift): a change draws every view again in the new language.
     @ObservedObject private var l10n = L10n.shared
     @Environment(\.scenePhase) private var phase
     @State private var offer: Pairing?
+    /// A computer's join code opened from the Camera app: a short note instead of nothing.
+    @State private var computerLink = false
     @State private var code: CodeLink?
 
     init() {
@@ -20,19 +26,18 @@ struct TaskdeskApp: App {
         // `-demoApp 1`: the built-in demo ("Try the demo"), so screenshots need no Taskdesk of their own.
         if UserDefaults.standard.bool(forKey: "demoApp") { Demo.reset(); Demo.pairing.save() }
         #endif
+        _store = State(initialValue: Store())
     }
 
     var body: some Scene {
         WindowGroup {
-            Group {
-                if store.pairing == nil { PairView() } else { TaskListView() }
-            }
+            RootView(store: store)
             .environmentObject(store)
             .id(l10n.lang)
             .environment(\.locale, l10n.locale)
             .tint(Palette.ink)
             // Every link (cards, messages): Safari, or Safari's in-app view when Settings › Behavior says so.
-            .environment(\.openURL, OpenURLAction { LinkOpening.handle($0) })
+            .environment(\.openURL, RootLinks.open)
             .onOpenURL { url in
                 // otpauth://: a verification code to keep (a site's QR code, iOS's "Set Up Verification Codes Using").
                 if url.scheme?.lowercased() == "otpauth" {
@@ -45,10 +50,16 @@ struct TaskdeskApp: App {
                     return
                 }
                 offer = Pairing.from(url: url)
+                computerLink = offer == nil && Pairing.isComputerJoin(url)
             }
             .sheet(item: $code) { c in
                 if let link = PwOtpLink(c.url) { AddCodeSheet(link: link).environmentObject(store) }
                 else { BadCodeLink() }
+            }
+            .alert(tr("Not a phone code"), isPresented: $computerLink) {
+                Button("OK", role: .cancel) {}
+            } message: {
+                Text(Pairing.computerCodeHint)
             }
             .alert(tr("Connect to this Taskdesk?"), isPresented: Binding(get: { offer != nil }, set: { if !$0 { offer = nil } }), presenting: offer) { p in
                 Button(tr("Connect")) { store.pair(p) }
@@ -86,6 +97,30 @@ struct TaskdeskApp: App {
     }
 }
 
+/// Pairing or the task list: it follows only whether the app is paired, not every change of the Store.
+struct RootView: View {
+    let store: Store
+    @State private var paired: Bool
+
+    @MainActor init(store: Store) {
+        self.store = store
+        _paired = State(initialValue: store.pairing != nil)
+    }
+
+    var body: some View {
+        Group {
+            if paired { TaskListView() } else { PairView() }
+        }
+        .onReceive(store.$pairing.map { $0 != nil }.removeDuplicates()) { p in if p != paired { paired = p } }
+    }
+}
+
+/// The root's one link action (made once, not on every redraw).
+@MainActor
+enum RootLinks {
+    static let open = OpenURLAction { LinkOpening.handle($0) }
+}
+
 /// First start: pair with Taskdesk (a computer or a shared server). ⇧I in Taskdesk there shows a QR code of a
 /// taskdesk://pair?… link; this screen scans it with the camera right away. Typing the values in is the fallback below
 /// (opened by itself when the camera is off or denied).
@@ -96,6 +131,8 @@ struct PairView: View {
     @State private var manual = false
     @State private var notPairing = false
     @State private var badLink = false
+    /// The last code scanned or pasted was a computer's join code (Pairing.isComputerJoin): say how to get a phone code.
+    @State private var computerCode = false
     @State private var host = ""
     @State private var port = "5272"
     @State private var token = ""
@@ -105,10 +142,13 @@ struct PairView: View {
             Form {
                 Section {
                     // LocalizedStringKey keeps the **bold** of the key cap.
-                    Text(LocalizedStringKey(tr("Scan the QR code your server's setup showed you (the join link). A new one: Settings › Taskdesk network › Add a phone, on a computer that is in already. No Tailscale needed. Server in your tailnet instead? Press **⇧I** on your computer and scan that code, with Tailscale on, on this {device} too.", ["device": Device.name])))
+                    Text(LocalizedStringKey(tr("Scan the phone code from Settings › Taskdesk network › Add a phone, on a computer that is in already. The join link of your server's setup is for a computer: join with the desktop app there first. No Tailscale needed. Server in your tailnet instead? Press **⇧I** on your computer and scan that code, with Tailscale on, on this {device} too.", ["device": Device.name])))
                         .font(.callout)
                     scanner
                         .listRowInsets(EdgeInsets())
+                    if computerCode && camera == .granted {
+                        Text(Pairing.computerCodeHint).font(.footnote).foregroundStyle(Palette.danger)
+                    }
                 }
                 Section {
                     DisclosureGroup(tr("Enter the details instead"), isExpanded: $manual) {
@@ -121,7 +161,7 @@ struct PairView: View {
                         .disabled(!Pairing.isTailnet(host.trimmingCharacters(in: .whitespaces)) || token.count < 32)
                         Button(tr("Paste the link")) { pasteLink() }
                         if badLink {
-                            Text(tr("The clipboard holds no connection link of a Taskdesk on your tailnet or a Taskdesk network."))
+                            Text(computerCode ? Pairing.computerCodeHint : tr("The clipboard holds no connection link of a Taskdesk on your tailnet or a Taskdesk network."))
                                 .font(.footnote).foregroundStyle(Palette.danger)
                         }
                     }
@@ -148,7 +188,7 @@ struct PairView: View {
             QRScanner { code in scanned(code) }
                 .aspectRatio(1, contentMode: .fit)
                 .overlay(alignment: .bottom) {
-                    if notPairing {
+                    if notPairing && !computerCode {
                         Text(tr("Not a Taskdesk connection code"))
                             .font(.footnote.weight(.semibold))
                             .padding(.horizontal, 12).padding(.vertical, 6)
@@ -178,21 +218,27 @@ struct PairView: View {
     /// A code in the picture: a pairing link pairs at once (scanning it here is the person's own choice, unlike a link
     /// opened from elsewhere, which asks first in `TaskdeskApp`); anything else shows a short note and scanning goes on.
     private func scanned(_ code: String) {
-        guard let url = URL(string: code.trimmingCharacters(in: .whitespacesAndNewlines)), let p = Pairing.from(url: url) else {
+        let link = URL(string: code.trimmingCharacters(in: .whitespacesAndNewlines))
+        guard let url = link, let p = Pairing.from(url: url) else {
             notPairing = true
+            computerCode = link.map(Pairing.isComputerJoin) ?? false
             return
         }
         notPairing = false
+        computerCode = false
         UINotificationFeedbackGenerator().notificationOccurred(.success)
         store.pair(p)
     }
 
     private func pasteLink() {
-        if let s = UIPasteboard.general.string, let url = URL(string: s.trimmingCharacters(in: .whitespacesAndNewlines)), let p = Pairing.from(url: url) {
+        let link = UIPasteboard.general.string.flatMap { URL(string: $0.trimmingCharacters(in: .whitespacesAndNewlines)) }
+        if let link, let p = Pairing.from(url: link) {
             badLink = false
+            computerCode = false
             store.pair(p)
         } else {
             badLink = true
+            computerCode = link.map(Pairing.isComputerJoin) ?? false
         }
     }
 }

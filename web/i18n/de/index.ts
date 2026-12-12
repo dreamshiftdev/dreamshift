@@ -12,6 +12,11 @@ import { DE_SERVER } from './server.ts';
 import { DE_LOAD } from './load.ts';
 import { DE_SLACK } from './slack.ts';
 import { DE_VOICE } from './voice.ts';
+import { DE_INBOXSPLIT } from './inboxsplit.ts';
+import { DE_SNIPPETS } from './snippets.ts';
+import { DE_SENDTIME } from './sendtime.ts';
+import { DE_INBOXCAL } from './inboxcal.ts';
+import { DE_PEOPLE } from './people.ts';
 
 export const PARTS: Record<string, Record<string, string>> = {
   app: DE_APP,
@@ -27,4 +32,9 @@ export const PARTS: Record<string, Record<string, string>> = {
   load: DE_LOAD,
   slack: DE_SLACK,
   voice: DE_VOICE,
+  inboxsplit: DE_INBOXSPLIT,
+  snippets: DE_SNIPPETS,
+  sendtime: DE_SENDTIME,
+  inboxcal: DE_INBOXCAL,
+  people: DE_PEOPLE,
 };

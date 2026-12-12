@@ -192,7 +192,11 @@ test('appProblem: client IDs Iv1./Iv23…, slugs lowercase with single dashes', 
   assert.match(appProblem({ slug: '', clientId: OWN.clientId }), /slug is missing/)
   for (const slug of ['Acme', 'acme_agents', '-acme', 'acme-', 'acme--agents', 'a'.repeat(35), 'acme agents']) assert.match(appProblem({ slug, clientId: OWN.clientId }), /lowercase/, slug)
   assert.match(appProblem({ slug: 'acme', clientId: '' }), /client ID is missing/)
-  for (const clientId of ['123456', 'Iv1.0123', 'Iv23liAbCdEfGhIjKlM', 'Ov23liAbCdEfGhIjKlMn', 'Iv1.0123456789ABCDEF', 'Iv23li AbCdEfGhIjKlM']) assert.match(appProblem({ slug: 'acme', clientId }), /not a GitHub App client ID/, clientId)
+  for (const clientId of ['123456', 'Ov23liAbCdEfGhIjKlMn', 'iv23liAbCdEfGhIjKlMn']) assert.match(appProblem({ slug: 'acme', clientId }), /not a GitHub App client ID/, clientId)
+  // The right start: the message names what is wrong (#1185), not the start it already has.
+  for (const clientId of ['Iv1.0123', 'Iv23liAbCdEfGhIjKlM', 'Iv23li']) assert.match(appProblem({ slug: 'acme', clientId }), /too short/, clientId)
+  for (const clientId of ['Iv23liAbCdEfGhIjKlMnO', 'Iv1.0123456789abcdef0']) assert.match(appProblem({ slug: 'acme', clientId }), /too long/, clientId)
+  for (const clientId of ['Iv1.0123456789ABCDEF', 'Iv23li AbCdEfGhIjKlM', 'Iv23liAbCdEfGhIjKl-n']) assert.match(appProblem({ slug: 'acme', clientId }), /a character/, clientId)
 })
 
 test('appFor: Taskdesk Agents by default; the own app once set; a broken file means the default', () => {

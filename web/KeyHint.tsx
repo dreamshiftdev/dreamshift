@@ -1,10 +1,10 @@
 // The shortcut hint pill (rules in keyhints.ts): a click with the mouse on a button with `data-hint` may show
 // "Next time: E to archive" for a moment, in the toast's place (below the toast when one shows).
 import { useEffect, useState } from "react";
+import { Kbd } from './ui.tsx';
 import { HINTS, LIMITS, isHintId, onKey, onMouse, type HintId } from "./keyhints.ts";
 import { inField as isField, isTyping } from "./typing.ts";
 import { useT, useTN } from "./i18n.ts";
-import { Kbd } from "./ui.tsx";
 
 const storage = () => {
   try {

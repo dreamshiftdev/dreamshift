@@ -15,6 +15,8 @@ import type { Readable, Writable } from 'node:stream';
 /** What Acp needs of the agent's process: a ChildProcess, or a RelayChild (relaychild.ts) when agy runs under the relay. */
 export type AcpChild = EventEmitter & { stdin: Writable | null; stdout: Readable | null; stderr?: Readable | null };
 
+export type AcpPromptResult = { stopReason?: string; usage?: { totalTokens?: unknown } };
+
 /** Where install-agy.sh puts the pinned CLI: root-owned, so agy's own updater cannot replace it. */
 export const AGY_SYSTEM = '/usr/local/bin/agy';
 
@@ -76,16 +78,18 @@ export const NOT_SIGNED_IN = /sign in|authentication required|not (logged|signed
  * never a reset connection, which the old service may have read already. node:http, not fetch: fetch gives up on a response after 5 minutes, and a tool (run_on_mac,
  * a login approval) may take longer.
  */
-export const BRIDGE = `const http=require('node:http');const u=new URL(process.argv[1]);const t=process.env.TASKDESK_MCP_TOKEN||'';let b='',n=0,end=false;
+export const BRIDGE = `const http=require('node:http');const u=new URL(process.argv[1]);const t=process.env.TASKDESK_MCP_TOKEN||'';const k=process.env.TASKDESK_MCP_SOCKET;let b='',n=0,end=false;
 const out=(o)=>process.stdout.write((typeof o==='string'?o:JSON.stringify(o)).replace(/\\n/g,' ')+'\\n');
 const done=()=>{if(end&&!n)process.exit(0)};
-function post(s){n++;const t0=Date.now();const again=(f)=>{if(Date.now()-t0>=60000)return false;setTimeout(f,1000);return true};const go=()=>{const r=http.request(u,{method:'POST',headers:{'content-type':'application/json',accept:'application/json','x-taskdesk':'1',...(t?{'x-taskdesk-token':t}:{})}},(res)=>{let d='';res.setEncoding('utf8');res.on('data',(c)=>{d+=c});res.on('end',()=>{const x=d.trim();if([404,502,503].includes(res.statusCode)&&again(go))return;n--;if(x&&res.statusCode===200)out(x);else if(res.statusCode!==202)fail(s,'HTTP '+res.statusCode+' '+x.slice(0,200));done()})});r.on('error',(e)=>{if(e.code==='ECONNREFUSED'&&again(go))return;n--;fail(s,e.message);done()});r.end(s)};go()}
+function post(s){n++;const t0=Date.now();const again=(f)=>{if(Date.now()-t0>=60000)return false;setTimeout(f,1000);return true};const go=()=>{const r=http.request(u,{method:'POST',...(k?{socketPath:k}:{}),headers:{'content-type':'application/json',accept:'application/json','x-taskdesk':'1',...(t?{'x-taskdesk-token':t}:{})}},(res)=>{let d='';res.setEncoding('utf8');res.on('data',(c)=>{d+=c});res.on('end',()=>{const x=d.trim();if([404,502,503].includes(res.statusCode)&&again(go))return;n--;if(x&&res.statusCode===200)out(x);else if(res.statusCode!==202)fail(s,'HTTP '+res.statusCode+' '+x.slice(0,200));done()})});r.on('error',(e)=>{if(e.code==='ECONNREFUSED'&&again(go))return;n--;fail(s,e.message);done()});r.end(s)};go()}
 function fail(s,m){try{const j=JSON.parse(s);if(j.id!==undefined&&j.id!==null)out({jsonrpc:'2.0',id:j.id,error:{code:-32000,message:'Taskdesk: '+m}})}catch{}}
 process.stdin.setEncoding('utf8');process.stdin.on('data',(c)=>{b+=c;let i;while((i=b.indexOf('\\n'))>=0){const l=b.slice(0,i).trim();b=b.slice(i+1);if(l)post(l)}});process.stdin.on('end',()=>{end=true;done()});`;
 
-/** A Taskdesk MCP endpoint of one task (its tools, or one of its connectors), as ACP describes a stdio server. */
-export function bridgeServer(node: string, url: string, token: string | null, name = 'taskdesk') {
-  return { name, command: node, args: ['-e', BRIDGE, url], env: token ? [{ name: 'TASKDESK_MCP_TOKEN', value: token }] : [] };
+/** A Taskdesk MCP endpoint of one task (its tools, or one of its connectors), as ACP describes a stdio server.
+ *  `socket`: on another place the service is a unix socket there (SSH's reverse forward, places.ts remoteAgent). */
+export function bridgeServer(node: string, url: string, token: string | null, name = 'taskdesk', socket?: string) {
+  const env = [...(token ? [{ name: 'TASKDESK_MCP_TOKEN', value: token }] : []), ...(socket ? [{ name: 'TASKDESK_MCP_SOCKET', value: socket }] : [])];
+  return { name, command: node, args: ['-e', BRIDGE, url], env };
 }
 
 import { splitMcpTool } from './enginemcp.ts';
@@ -235,6 +239,8 @@ export type Sink = {
   tool: (callId: string, ev: ToolEv, done: boolean) => void;
   context: (used: number, capacity: number) => void;
   title?: (title: string) => void;
+  commands?: (cmds: { name: string; description: string; argumentHint?: string }[]) => void;
+  subagent?: (id: string, info: { description: string; type?: string; status: 'running' | 'completed' | 'failed' }) => void;
 };
 
 const str = (v: unknown) => (typeof v === 'string' ? v : '');
@@ -328,6 +334,15 @@ export class Updates {
       }
       case 'tool_call':
       case 'tool_call_update': {
+        const name = str(u.name);
+        if (name === 'invoke_subagent' && this.sink.subagent) {
+          const input = ((u.rawInput ?? u.args ?? {}) as Record<string, unknown>) || {};
+          const status = str(u.status);
+          const state = status === 'failed' ? 'failed' : status === 'completed' ? 'completed' : 'running';
+          const desc = oneLine(str(input.Role) || str(input.Prompt) || str(u.title) || 'Subagent');
+          const type = str(input.TypeName) || undefined;
+          this.sink.subagent(str(u.toolCallId) || `sub-${Date.now()}`, { description: desc, type, status: state });
+        }
         const ev = toolEvent(u, this.servers);
         if (!ev) return;
         this.flush();
@@ -349,6 +364,19 @@ export class Updates {
           this.sink.context(u.used, u.size);
         }
         return;
+      case 'available_commands_update': {
+        if (!this.sink.commands) return;
+        const raw = (Array.isArray(u.availableCommands) ? u.availableCommands : []) as { name?: unknown; description?: unknown; input?: { hint?: unknown } }[];
+        const cmds = raw
+          .map((c) => ({
+            name: str(c.name).replace(/^\//, ''),
+            description: str(c.description),
+            ...(str(c.input?.hint) ? { argumentHint: str(c.input?.hint) } : {}),
+          }))
+          .filter((c) => !!c.name);
+        if (cmds.length) this.sink.commands(cmds);
+        return;
+      }
       case 'session_info_update':
         if (typeof u.title === 'string' && u.title) this.sink.title?.(u.title);
         return;

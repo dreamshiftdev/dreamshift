@@ -70,10 +70,89 @@ function parseJoin(text) {
 /** The server's name as the person reads it (the target without the port 80). */
 const serverName = (target) => String(target || '').replace(/:80$/, '');
 
+/** The server's SSH target on the mesh (its host on port 22). */
+const sshTarget = (target) => `${String(target || '').replace(/:\d+$/, '')}:22`;
+
+/** A ready-to-copy ssh command for the local TCP forward (127.0.0.1:<port>). */
+function sshCommand(addr, user = 'root') {
+  const m = /^127\.0\.0\.1:(\d+)$/.exec(String(addr || ''));
+  if (!m) return '';
+  return `ssh -p ${m[1]} ${user}@127.0.0.1`;
+}
+
 /** One state folder per server (its control host): the node's keys stay when the person switches servers and back. */
 function stateDir(userData, control) {
   const host = new URL(control).host.toLowerCase().replace(/[^a-z0-9.-]/g, '_');
   return path.join(userData, 'mesh', host);
+}
+
+/**
+ * Where a join code's new node comes up: a fresh folder next to the server's own, never the old node's keys. tsnet
+ * ignores a join key while its folder holds a node, so a join as another person (File › Change Server…) kept the old
+ * node and Headscale got two nodes of one machine key, the new one never online (#1112). Only a join that worked
+ * replaces the server's folder (replaceState); a failed one leaves the old node as it was.
+ */
+const joinDir = (state) => `${state}.join`;
+
+/** Whether a state folder holds a node (tsnet's state file): only then there is something to log out. */
+function hasNode(state, { exists = fs.existsSync } = {}) {
+  return exists(path.join(state, 'tailscaled.state'));
+}
+
+/** Remove a folder, also on Windows where a helper that just ended may hold its files a moment longer. */
+function removeDir(dir) {
+  fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+}
+
+/** An empty folder for a new join (a cut-off join of before is thrown away). */
+function freshJoinDir(state) {
+  const dir = joinDir(state);
+  removeDir(dir);
+  fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+  return dir;
+}
+
+/** After a join that worked: its folder becomes the server's folder, the old node's keys are gone. */
+function replaceState(state) {
+  removeDir(state);
+  fs.renameSync(joinDir(state), state);
+}
+
+/** The helper's arguments to take the node in `state` off the network. */
+const logoutArgs = ({ control, state, hostname }) => ['--control', control, '--state', state, '--hostname', hostname, '--logout'];
+
+/**
+ * The node kept in `state` leaves the server's network (taskdesk-net --logout: Headscale expires it), before a new
+ * join replaces it. Best effort: resolves {ok, why}, never rejects; a computer without network still joins anew (the
+ * server then lists the old node until someone removes it).
+ */
+function logout({ bin, control, state, hostname = deviceName(), timeoutMs = 25_000, spawnImpl = spawn }) {
+  return new Promise((resolve) => {
+    if (!bin) return resolve({ ok: false, why: 'no helper' });
+    let err = '';
+    let done = false;
+    let child;
+    const finish = (r) => {
+      if (done) return;
+      done = true;
+      clearTimeout(timer);
+      resolve(r);
+    };
+    const timer = setTimeout(() => {
+      finish({ ok: false, why: 'timed out' });
+      try {
+        child?.kill();
+      } catch {}
+    }, timeoutMs);
+    try {
+      child = spawnImpl(bin, logoutArgs({ control, state, hostname }), { stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
+    } catch (e) {
+      return finish({ ok: false, why: e.message });
+    }
+    child.on('error', (e) => finish({ ok: false, why: e.message }));
+    child.stderr?.on('data', (d) => (err = (err + d).slice(-2000)));
+    child.on('exit', (code) => finish(code === 0 ? { ok: true, why: '' } : { ok: false, why: errorText(err, code) }));
+  });
 }
 
 /** This computer's name on the network: its host name, lower case, letters, digits and dashes. */
@@ -136,18 +215,24 @@ async function freePort(preferred, { random = Math.random, isFree = portFree } =
 }
 
 /** The helper's arguments (the key never: it goes on stdin, `ps` shows the command line). */
-function helperArgs({ control, target, state, hostname, port, key }) {
+function helperArgs({ control, target, state, hostname, port, sshListen, sshTarget: sshT, key }) {
   const a = ['--control', control, '--state', state, '--target', target, '--hostname', hostname, '--listen', `127.0.0.1:${port}`];
+  if (sshListen) {
+    a.push('--ssh-listen', sshListen);
+    if (sshT) a.push('--ssh-target', sshT);
+  }
   if (key) a.push('--authkey-stdin');
   return a;
 }
 
-/** The helper's first line: {listen, secret, ip}, checked; null when it is not that. */
+/** The helper's first line: {listen, secret, ip, ssh?}, checked; null when it is not that. */
 function parseReady(line) {
   try {
     const j = JSON.parse(String(line).trim());
     if (!/^127\.0\.0\.1:\d+$/.test(j.listen) || !/^[0-9a-f]{32,128}$/i.test(j.secret)) return null;
-    return { listen: j.listen, secret: j.secret, ip: typeof j.ip === 'string' ? j.ip : '' };
+    const out = { listen: j.listen, secret: j.secret, ip: typeof j.ip === 'string' ? j.ip : '' };
+    if (typeof j.ssh === 'string' && /^127\.0\.0\.1:\d+$/.test(j.ssh)) out.ssh = j.ssh;
+    return out;
   } catch {
     return null;
   }
@@ -170,11 +255,11 @@ function errorText(stderr, code) {
  * when it exits or says nothing for `timeoutMs` (the first join can take a while on a slow network).
  * The key (first start only) goes as the first line of stdin; stdin stays open: closing it ends the helper.
  */
-function start({ bin, control, target, state, hostname = deviceName(), port, key = '', timeoutMs = 90_000, spawnImpl = spawn, log = () => {} }) {
+function start({ bin, control, target, state, hostname = deviceName(), port, sshListen = '', sshTarget: sshT = '', key = '', timeoutMs = 90_000, spawnImpl = spawn, log = () => {} }) {
   return new Promise((resolve, reject) => {
     if (!bin) return reject(new Error('This build of the app has no Taskdesk network helper. Install the newest Taskdesk app.'));
     fs.mkdirSync(state, { recursive: true, mode: 0o700 });
-    const child = spawnImpl(bin, helperArgs({ control, target, state, hostname, port, key }), { stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true });
+    const child = spawnImpl(bin, helperArgs({ control, target, state, hostname, port, sshListen, sshTarget: sshT, key }), { stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true });
     let out = '';
     let err = '';
     let done = false;
@@ -251,6 +336,37 @@ function withSecret(requestHeaders, reqUrl, origin, secret) {
   return { ...requestHeaders, [HEADER]: secret };
 }
 
+/** Per-share isolated origin (`http://<id>.share.localhost:<port>`) when the server is reached over loopback/proxy. */
+function shareOrigin(baseUrl, shareId) {
+  if (!/^[a-f0-9]{12,32}$/i.test(String(shareId || ''))) return null;
+  try {
+    const u = new URL(baseUrl);
+    if (u.protocol !== 'http:') return null;
+    if (!['127.0.0.1', 'localhost', 'taskdesk.localhost'].includes(u.hostname.toLowerCase())) return null;
+    return `http://${shareId.toLowerCase()}.share.localhost${u.port ? `:${u.port}` : ''}`;
+  } catch {
+    return null;
+  }
+}
+
+/** Extracts a share id from `taskdesk://share/<id>`, `<id>.share.localhost:<port>/...`, or `<baseUrl>/s/<id>/...`. */
+function parseShareUrl(rawUrl, baseUrl) {
+  const s = String(rawUrl || '').trim();
+  const deep = /^taskdesk:\/\/share\/([a-f0-9]{12,32})\/?$/i.exec(s);
+  if (deep) return deep[1].toLowerCase();
+  try {
+    const u = new URL(s);
+    const base = new URL(baseUrl);
+    const m = /^([a-f0-9]{12,32})\.share\.localhost$/i.exec(u.hostname);
+    if (m && u.protocol === 'http:' && u.port === base.port) return m[1].toLowerCase();
+    if (u.origin === base.origin) {
+      const pm = /^\/s\/([a-f0-9]{12,32})(?:\/|$)/i.exec(u.pathname);
+      if (pm) return pm[1].toLowerCase();
+    }
+  } catch {}
+  return null;
+}
+
 module.exports = {
   HEADER,
   portPlan,
@@ -261,7 +377,16 @@ module.exports = {
   looksLikeJoin,
   parseJoin,
   serverName,
+  sshTarget,
+  sshCommand,
   stateDir,
+  joinDir,
+  hasNode,
+  freshJoinDir,
+  replaceState,
+  removeDir,
+  logoutArgs,
+  logout,
   deviceName,
   randomPort,
   portFree,
@@ -275,4 +400,6 @@ module.exports = {
   removeLive,
   firstPage,
   withSecret,
+  shareOrigin,
+  parseShareUrl,
 };

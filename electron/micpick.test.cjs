@@ -72,3 +72,13 @@ for (const c of JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'web', 'mi
     assert.equal(firstMic(c.order, c.devices.map(([deviceId, label]) => ({ deviceId, label, kind: 'audioinput' }))), c.want);
   });
 }
+
+test('micProblem sorts the microphone errors like web/voice.ts (#1180)', () => {
+  const { micProblem } = require('./micpick.cjs');
+  assert.equal(micProblem('NotFoundError'), 'none');
+  assert.equal(micProblem('OverconstrainedError'), 'none');
+  assert.equal(micProblem('NotAllowedError'), 'blocked');
+  assert.equal(micProblem('NotReadableError'), 'busy');
+  assert.equal(micProblem('Requested device not found'), 'other');
+  assert.equal(micProblem(undefined), 'other');
+});

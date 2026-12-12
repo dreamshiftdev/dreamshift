@@ -124,7 +124,7 @@ It runs with the full tool set (`--tool-tier complete`), so Claude can do what y
 **Make your own client (once, by an admin; today the way for everyone):**
 
 1. Go to console.cloud.google.com and create a project, e.g. "Taskdesk".
-2. Enable these APIs: Gmail, Google Calendar, Google Drive, Google Docs, Google Sheets, Google Slides.
+2. Enable these APIs: Gmail, Google Calendar, Google Drive, Google Docs, Google Sheets, Google Slides, Apps Script (without it every Apps Script tool gets a 403).
 3. Under Google Auth Platform:
    - **Branding:** app name, support email, home page and privacy policy link; the privacy link's domain goes under Authorized domains. Don't upload a logo: an external app with a logo needs Google's verification first.
    - **Audience:** External, then **Publish app**. While it says "Testing", Google expires every login after 7 days.

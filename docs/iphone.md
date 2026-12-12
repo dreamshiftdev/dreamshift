@@ -1,6 +1,6 @@
 # The iPhone and iPad app: build it with your own Apple team
 
-The app is in a public beta on TestFlight: install TestFlight on the iPhone and open https://testflight.apple.com/join/5MjGPRa6. Its first
+Get the app from the [App Store](https://apps.apple.com/app/id6838464799) (Taskdesk: AI Agents), or try the newest builds in the [beta on TestFlight](https://testflight.apple.com/join/5MjGPRa6). Its first
 screen has Try the demo (sample tasks, nothing leaves the phone) next to the pairing. Paired with your own Taskdesk, it
 gets push notifications through the Taskdesk push relay. They are end-to-end encrypted: the relay and Apple only see
 "A task needs you", and the app decrypts the real text on the phone ([push-relay/README.md](../push-relay/README.md);
@@ -97,9 +97,11 @@ The web UI and the Mac app can notify you too (⌘K → "Notifications in this b
 - **Website logins from 1Password** with Face ID approvals: docs/logins.md.
 - **SMS codes** an agent may fill: a Shortcuts automation on the iPhone, docs/logins.md "SMS codes".
 - **Share to Taskdesk:** the share sheet of any app (Safari, Photos, Files, Mail) has Taskdesk; it opens "Share to…",
-  like WhatsApp's chat picker: New task, or one of your tasks (with a search). New task opens with the shared text,
-  links and files attached; a task opens its chat with the files attached and the text in the reply box, so you write
-  your message there. The Android app's share target does the same (the list rule is `web/sharetargets.ts`). The share extension
+  like WhatsApp's chat picker: New task right on top, then the task list itself, so any session can take it: the same
+  views (Active with the Bots, Later, Archive, Flows), Mine or Everyone on a shared server, and a search. New task opens
+  with the shared text, links and files attached; a session opens its chat with the files attached and the text in the
+  reply box, so you write your message there (an archived or reminded task comes back when you send). The Android app's
+  share target does the same (the search rule is `web/sharetargets.ts`). The share extension
   (`ios/TaskdeskShare`) hands them to the app through an App Group (`group.<bundle id>`, `ios/Taskdesk/ShareInbox.swift`),
   which the signed builds (TestFlight, `pnpm mobile:install` with push) register by themselves; a build without
   entitlements has no share target.

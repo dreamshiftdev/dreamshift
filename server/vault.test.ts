@@ -106,6 +106,11 @@ test('providers: sign-in scopes per mode, personal Microsoft accounts on the con
   assert.ok(ms.signIn.write.includes('Mail.Send'));
   assert.equal(g.redirectUri, 'com.googleusercontent.apps.123-abc:/oauthredirect');
   assert.ok(g.access.read.includes('drive.readonly') && !g.access.read.includes('auth/drive '));
+  // Apps Script and Gmail settings only with writing (the phones check read-only tokens against their own read list).
+  for (const s of ['script.projects', 'script.scriptapp', 'gmail.settings.basic']) {
+    assert.ok(g.access.write.includes(`auth/${s}`) && g.signIn.write.includes(`auth/${s}`), s);
+    assert.ok(!g.access.read.includes('auth/script') && !g.signIn.read.includes(`auth/${s}`), s);
+  }
   assert.deepEqual(v.providers({ TASKDESK_CLOUD_CLIENTS: 'off' }), []);
 });
 
@@ -236,4 +241,59 @@ test('a failed approval on the phone ends the request with why (not denied); Try
   // A request that was denied cannot be "tried again" from the phone.
   v.deny('', id);
   assert.equal((await phonePost(['api', 'vault', 'grants', id, 'retry'], {})).status, 400);
+});
+
+test('toolMode: Apps Script and Gmail filter tools of Google need writing, also the read-only ones', async () => {
+  const { toolMode } = await import('./vaultmcp.ts');
+  const g = { provider: 'google' as const };
+  assert.equal(toolMode(g, 'search_gmail_messages', true), 'read');
+  assert.equal(toolMode(g, 'get_script_project', true), 'write');
+  assert.equal(toolMode(g, 'list_script_deployments', true), 'write');
+  assert.equal(toolMode(g, 'list_gmail_filters', true), 'write');
+  assert.equal(toolMode(g, 'send_gmail_message', false), 'write');
+  assert.equal(toolMode({ provider: 'microsoft' }, 'list-mail-rules', true), 'read');
+});
+
+test('setVaultClient: admin-saved Google/Microsoft client IDs persist, validate, and follow env > saved > cloud', async () => {
+  v._reset();
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'gclient-saved-'));
+  const cloudId = '100-cloud.apps.googleusercontent.com';
+  const savedId = '200-saved.apps.googleusercontent.com';
+  const envId = '300-env.apps.googleusercontent.com';
+  fs.writeFileSync(path.join(dir, 'google.json'), JSON.stringify({ phone: cloudId }));
+  const noCloud = { TASKDESK_OAUTH_DIR: path.join(dir, 'nope'), TASKDESK_APNS_TOPIC: 'com.example.ios' };
+  const withCloud = { TASKDESK_OAUTH_DIR: dir, TASKDESK_APNS_TOPIC: 'com.example.ios' };
+
+  assert.equal(v.vaultClientsState(noCloud).google.configured, false);
+  assert.equal(v.vaultClientsState(noCloud).google.source, null);
+  assert.equal(v.vaultClientsState(noCloud).google.bundleId, 'com.example.ios');
+  assert.equal(v.vaultClientsState(withCloud).google.source, 'cloud');
+
+  // Validation rejects secrets and garbage.
+  assert.throws(() => v.setVaultClient('google', 'GOCSPX-not-a-client-id', noCloud), /\.apps\.googleusercontent\.com/);
+  assert.throws(() => v.setVaultClient('microsoft', 'not a uuid!', noCloud), /Microsoft application/);
+  assert.throws(() => v.setVaultClient('dropbox', 'abc', noCloud), /Unknown provider/);
+
+  // Saving works immediately and beats the Cloud client, while env still wins and off disables.
+  const st = v.setVaultClient('google', `  ${savedId}  `, noCloud);
+  assert.equal(st.google.configured, true);
+  assert.equal(st.google.source, 'saved');
+  assert.equal(st.google.clientId, savedId);
+  assert.equal(v.providers(noCloud)[0]?.clientId, savedId);
+  assert.equal(v.providers(withCloud)[0]?.clientId, savedId);
+  assert.equal(v.providers({ ...withCloud, TASKDESK_VAULT_GOOGLE_CLIENT_ID: envId })[0]?.clientId, envId);
+  assert.equal(v.vaultClientsState({ ...withCloud, TASKDESK_VAULT_GOOGLE_CLIENT_ID: envId }).google.source, 'env');
+  assert.deepEqual(v.providers({ ...noCloud, TASKDESK_VAULT_GOOGLE_CLIENT_ID: 'off' }), []);
+  assert.equal(v.vaultClientsState({ ...noCloud, TASKDESK_VAULT_GOOGLE_CLIENT_ID: 'off' }).google.source, 'off');
+
+  // Persists on disk across a reload.
+  const again = await import(`./vault.ts?clients=${Date.now()}`);
+  assert.equal(again.vaultClientsState(noCloud).google.clientId, savedId);
+  assert.equal(again.providers(noCloud)[0]?.clientId, savedId);
+
+  // Clearing removes it cleanly.
+  const cleared = v.setVaultClient('google', '', noCloud);
+  assert.equal(cleared.google.configured, false);
+  assert.equal(cleared.google.source, null);
+  assert.deepEqual(v.providers(noCloud), []);
 });

@@ -3,9 +3,8 @@
 // happens right now and how long it has been running. It stays until the update ends; a failure stays until closed.
 import { useEffect, useState } from "react";
 import { updateView, type UpdateFeed } from "./updateprogress.ts";
-import { CloseX, Dot, Progress, Kbd } from "./ui.tsx";
+import { Button, CloseX, Dot, Progress, Kbd } from "./ui.tsx";
 import { useT } from "./i18n.ts";
-import { ariaKeys } from "./keys.ts";
 
 function clock(ms: number) {
   const s = Math.max(0, Math.floor(ms / 1000));
@@ -42,9 +41,9 @@ export function UpdatePanel({ feed, startedAt, onClose, onRetry }: { feed: Updat
         {v.detail && <span className="up-detail">{v.detail}</span>}
       </div>
       {v.tone === "failed" && onRetry && (
-        <button type="button" className="btn sm" onClick={onRetry} data-tip={tr("Try again · ⇧U")} aria-keyshortcuts={ariaKeys("⇧U")}>
-          {tr("Try again")} <Kbd hint>⇧U</Kbd>
-        </button>
+        <Button size="sm" onClick={onRetry} data-tip={tr("Try again · ⇧U")} kbd="⇧U">
+          {tr("Try again")}
+        </Button>
       )}
     </div>
   );

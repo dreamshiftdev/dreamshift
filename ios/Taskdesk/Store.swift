@@ -6,7 +6,7 @@ import UserNotifications
 final class Store: ObservableObject {
     @Published var pairing: Pairing? = Pairing.load()
     /// The Mac's list with the local changes on top (instant UI, Optimistic.swift).
-    @Published private(set) var tasks: [TaskItem] = []
+    @Published private(set) var tasks: [TaskItem] = [] { didSet { lists = nil } }
     private var server: [TaskItem] = []
     /// The ETag of the list the app has (server/tasklist.ts): the 4-second poll sends it and mostly gets a 304.
     private var listEtag: String?
@@ -33,8 +33,10 @@ final class Store: ObservableObject {
     /// True from opening the app until the list from the Mac is in: the list on screen may be old.
     @Published var updating = false
     /// When the last list came in from the server (nil before the first): while no new one comes in, the list
-    /// says how old it is (`staleSince`), so an old copy never looks current.
-    @Published private(set) var listAt: Date?
+    /// says how old it is (`staleSince`), so an old copy never looks current. Not @Published: it changes on every
+    /// 4-second poll, and each publish redraws every open screen (a chat with all its messages) for nothing. What
+    /// the views show from it changes only with `updating` or `offline`, which publish.
+    private(set) var listAt: Date?
 
     /// The time of the list on screen when it is old: no new list since the app opened (or the server is away) and the
     /// one shown is older than `staleAfter`. nil: the list is current, or there is none yet.
@@ -86,21 +88,21 @@ final class Store: ObservableObject {
     }
 
     /// Who the phone acts as (from /api/me); nil until known.
-    @Published var me: Me?
+    @Published var me: Me? { didSet { lists = nil } }
     /// The person's Bots with their stats (only while Bots are on for them, `caps.bots`).
     @Published var bots: [BotStats] = []
     func bot(_ id: String) -> BotStats? { bots.first { $0.id == id } }
     /// Multiplayer: everyone on the server by id (names and colors for owners and authors).
-    @Published var people: [String: PersonItem] = [:]
+    @Published var people: [String: PersonItem] = [:] { didSet { lists = nil } }
     /// Multiplayer: the list shows only mine or everyone's tasks. Every app start opens on mine.
     /// Mine or Everyone; the same filter as web/team.ts `filterTasks`.
     enum Who: String, CaseIterable { case mine = "Mine", all = "Everyone" }
-    @Published var who: Who = .mine
+    @Published var who: Who = .mine { didSet { lists = nil } }
     var onlyMine: Bool { who != .all }
     /// The refusal of an action (e.g. "Only Alice can archive this task."), shown once as an alert.
     @Published var notice: String?
     /// The to-do list's own to-dos and groups (server/todos.ts), loaded with the task list.
-    @Published var ownTodos: [OwnTodo] = []
+    @Published var ownTodos: [OwnTodo] = [] { didSet { lists = nil } }
     @Published var todoGroups: [TodoGroup] = []
     /// The issue tracker (server/issues.ts), loaded with the task list; nil while the server has none (an older
     /// server answers 404 or the phone listener refuses): then the Issues tab hides.
@@ -163,8 +165,26 @@ final class Store: ObservableObject {
 
     private var timer: Timer?
     private var network: NSObjectProtocol?
+    private var reportedTimeZone: (pairing: Pairing, id: String)?
+    private var reportingTimeZone = false
 
     var api: API? { pairing.map { API(pairing: $0) } }
+
+    /// The foreground list poll reports once per connection and zone, and tries again if a send fails.
+    private func reportTimeZone(_ api: API) {
+        let p = api.pairing
+        guard timer != nil, pairing == p, !p.isDemo, !reportingTimeZone else { return }
+        let id = TimeZone.autoupdatingCurrent.identifier
+        if reportedTimeZone?.pairing == p && reportedTimeZone?.id == id { return }
+        reportedTimeZone = (p, id)
+        reportingTimeZone = true
+        Task {
+            defer { reportingTimeZone = false }
+            do { try await api.setTimeZone(id) }
+            catch APIError.http(404, _) { /* Older servers do not have the route. */ }
+            catch { if reportedTimeZone?.pairing == p && reportedTimeZone?.id == id { reportedTimeZone = nil } }
+        }
+    }
 
     func loadPlaces() async {
         guard let api, let p = try? await api.places() else { return }
@@ -212,7 +232,7 @@ final class Store: ObservableObject {
     /// The badge: how many logins or keys are broken (the server's last state).
     func loadLogins() async {
         guard let api, multiplayer, let n = try? await api.loginsBroken() else { return }
-        brokenLogins = n
+        if brokenLogins != n { brokenLogins = n }
     }
 
     /// Who the phone acts as, and the people on a shared server.
@@ -241,6 +261,14 @@ final class Store: ObservableObject {
         return people[o] ?? PersonItem(id: o, name: personName(o) ?? o)
     }
 
+    /// Whose badge a task row shows: every owner's while Everyone is picked (Bots have their own glyph), else a
+    /// teammate's task only (as before). The web's rule: App.tsx, the row's `srow-own`.
+    func rowOwner(_ t: TaskItem) -> PersonItem? {
+        guard multiplayer, let o = t.owner else { return nil }
+        if who == .all, t.bot == nil { return people[o] ?? PersonItem(id: o, name: personName(o) ?? o) }
+        return teammate(t)
+    }
+
     /// The task belongs to someone else (multiplayer only).
     func isTeammates(_ t: TaskItem) -> Bool { multiplayer && t.owner != nil && t.owner != me?.person }
 
@@ -253,6 +281,7 @@ final class Store: ObservableObject {
     }
 
     func start() {
+        reportedTimeZone = nil
         timer?.invalidate()
         timer = Timer.scheduledTimer(withTimeInterval: 4, repeats: true) { [weak self] _ in
             Task { @MainActor in await self?.refresh() }
@@ -340,15 +369,17 @@ final class Store: ObservableObject {
             if let list = got.tasks {
                 server = Store.mergeLoaded(server, list)
                 if let p = pairing, !p.isDemo { ListCache.save(list, for: p.label) }
-                withAnimation(.snappy) { fetched = true; publish() }
+                withAnimation(.snappy) { if !fetched { fetched = true }; publish() }
                 ChatCache.prefetch(list, api: api)
             }
             if let page = try? await api.todos(), page.todos != ownTodos || page.groups != todoGroups { ownTodos = page.todos; todoGroups = page.groups }
             await loadIssues()
             if me?.caps?.bots == true, let b = try? await api.bots(), b != bots { withAnimation(.snappy) { bots = b } }
-            error = nil
+            // Only real changes: a @Published value fires on every set, also the same value, and redraws every screen.
+            if error != nil { error = nil }
             if offline { offline = false }
-            withAnimation(.snappy) { updating = false }
+            reportTimeZone(api)
+            if updating { withAnimation(.snappy) { updating = false } }
             listAt = Date()
             if let p = pairing, !p.isDemo { ListCache.touch() }
             ok = true
@@ -359,13 +390,14 @@ final class Store: ObservableObject {
             // Away after the request's whole wait (API.perform): the offline line says it once, calmly; no second
             // red line under it.
             if case APIError.offline = error {
-                self.error = nil
+                if self.error != nil { self.error = nil }
                 if !offline { offline = true }
             } else {
-                self.error = error.localizedDescription
+                let message = error.localizedDescription
+                if self.error != message { self.error = message }
             }
         }
-        loaded = true
+        if !loaded { loaded = true }
         #if DEBUG
         if UserDefaults.standard.string(forKey: "demoPair") != nil { return ok }
         #endif
@@ -418,15 +450,58 @@ final class Store: ObservableObject {
         archiveMore = true
     }
 
-    var needsInput: [TaskItem] { Store.pinned(inView(.input).sorted { $0.listTime > $1.listTime }) }
-    var working: [TaskItem] { Store.pinned(inView(.working).sorted { $0.listTime > $1.listTime }) }
+    /// The lists the views read, worked out once per change instead of on every read (a list redraw read them about
+    /// five times, each a filter and sort over every task). Cleared when `tasks`, `me`, `who`, `people` or `ownTodos`
+    /// change; each list is made on its first read after that. Parts of them depend on the clock (a priority's end in
+    /// `pinned`, a Bot's next wake-up in `workflows`), so a cache older than `listsFresh` is made again on its next read:
+    /// such a change shows at most that much later, and the views redraw on every change of the list anyway.
+    private struct Lists {
+        var at = Date()
+        var byId: [String: TaskItem]?
+        var needsInput: [TaskItem]?
+        var working: [TaskItem]?
+        var workflows: [TaskItem]?
+        var reminders: [TaskItem]?
+        var archived: [TaskItem]?
+        var pinnedTasks: [TaskItem]?
+        var todos: [TodoRow]?
+        var doneTodos: [TodoRow]?
+        var todoEntries: [TodoEntry]?
+        var listed: [Section4: [TaskItem]] = [:]
+    }
+    private var lists: Lists?
+    nonisolated static let listsFresh: TimeInterval = 30
+
+    /// The cache as it may be used now (a new, empty one when there is none or it is too old).
+    private func freshLists() -> Lists {
+        if let l = lists, Date().timeIntervalSince(l.at) < Self.listsFresh { return l }
+        let l = Lists()
+        lists = l
+        return l
+    }
+
+    /// One list from the cache, made with `make` when it is not there yet.
+    private func memo<T>(_ key: WritableKeyPath<Lists, T?>, _ make: () -> T) -> T {
+        if let v = freshLists()[keyPath: key] { return v }
+        let v = make()
+        if lists == nil { lists = Lists() }
+        lists?[keyPath: key] = v
+        return v
+    }
+
+    var needsInput: [TaskItem] { memo(\.needsInput) { Store.pinned(inView(.input).sorted { $0.listTime > $1.listTime }) } }
+    var working: [TaskItem] { memo(\.working) { Store.pinned(inView(.working).sorted { $0.listTime > $1.listTime }) } }
     /// Without the Bots between their runs: they are in the Bots section (web/view.ts botAway; the iPhone has no search).
     var workflows: [TaskItem] {
-        let now = Date().timeIntervalSince1970 * 1000, botsOn = me?.caps?.bots == true
-        return Store.pinned(inView(.workflows).filter { !$0.botAway(now: now, botsOn: botsOn) }.sorted { $0.listTime > $1.listTime })
+        memo(\.workflows) {
+            let now = Date().timeIntervalSince1970 * 1000, botsOn = me?.caps?.bots == true
+            return Store.pinned(inView(.workflows).filter { !$0.botAway(now: now, botsOn: botsOn) }.sorted { $0.listTime > $1.listTime })
+        }
     }
-    var reminders: [TaskItem] { Store.pinned(inView(.reminders).sorted { ($0.remindAt ?? 0) < ($1.remindAt ?? 0) }) }
-    var archived: [TaskItem] { Store.pinned(inView(.archived).sorted { $0.archivedTime > $1.archivedTime }) }
+    var reminders: [TaskItem] { memo(\.reminders) { Store.pinned(inView(.reminders).sorted { ($0.remindAt ?? 0) < ($1.remindAt ?? 0) }) } }
+    var archived: [TaskItem] { memo(\.archived) { Store.pinned(inView(.archived).sorted { $0.archivedTime > $1.archivedTime }) } }
+    /// My open to-dos, own and from done cards (Todos.swift `makeTodoEntries`).
+    var todoEntries: [TodoEntry] { memo(\.todoEntries) { makeTodoEntries() } }
 
     /// Priority tasks first, each part in the order it had (a stable split, not a sort).
     nonisolated static func pinned(_ list: [TaskItem], now: Double = Date().timeIntervalSince1970 * 1000) -> [TaskItem] {
@@ -437,7 +512,7 @@ final class Store: ObservableObject {
     /// Whose pins the list shows: the person ("" in single-user mode, as the server keys them).
     var pinWho: String { me?.person ?? "" }
     /// The viewer's Pinned group (web/pins.ts): on top of every view but Archive, out of the lists below it.
-    var pinnedTasks: [TaskItem] { Pins.group(tasks.filter { shown($0) }, pinWho) }
+    var pinnedTasks: [TaskItem] { memo(\.pinnedTasks) { Pins.group(tasks.filter { shown($0) }, pinWho) } }
     func isPinned(_ t: TaskItem) -> Bool { Pins.isPinned(t, pinWho) }
     /// Pin or unpin a task for me (anyone who can read it may; it changes only my own pin).
     func setPin(_ t: TaskItem, _ on: Bool) async {
@@ -476,16 +551,16 @@ final class Store: ObservableObject {
     struct TodoRow: Identifiable, Equatable { let task: TaskItem; let i: Int; let text: String; var id: String { "\(task.id)#\(i)" } }
     /// Your to-dos (docs/cards.md §5): the open to-dos of my own tasks, archived ones too, newest task first.
     var todos: [TodoRow] {
-        tasks.filter { !isTeammates($0) && !($0.openTodos ?? []).isEmpty }
+        memo(\.todos) { tasks.filter { !isTeammates($0) && !($0.openTodos ?? []).isEmpty }
             .sorted { $0.updatedAt > $1.updatedAt }
-            .flatMap { t in (t.openTodos ?? []).map { TodoRow(task: t, i: $0.i, text: $0.text) } }
+            .flatMap { t in (t.openTodos ?? []).map { TodoRow(task: t, i: $0.i, text: $0.text) } } }
     }
     /// The ticked ones, newest tick first: To-dos › Done, where one tap brings a to-do back.
     var doneTodos: [TodoRow] {
-        tasks.filter { !isTeammates($0) && !($0.doneTodos ?? []).isEmpty }
+        memo(\.doneTodos) { tasks.filter { !isTeammates($0) && !($0.doneTodos ?? []).isEmpty }
             .flatMap { t in (t.doneTodos ?? []).map { (TodoRow(task: t, i: $0.i, text: $0.text), $0.at) } }
             .sorted { $0.1 > $1.1 }
-            .map(\.0)
+            .map(\.0) }
     }
 
     /// The task that opens after a decision (docs/cards.md §3): the one in Needs you that waits longest (oldest change),
@@ -500,7 +575,21 @@ final class Store: ObservableObject {
         needsInput.filter { $0.id != id && canOwn($0) }.min { $0.updatedAt < $1.updatedAt }
     }
 
-    func task(_ id: String) -> TaskItem? { tasks.first { $0.id == id } }
+    func task(_ id: String) -> TaskItem? {
+        memo(\.byId) { Dictionary(tasks.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a }) }[id]
+    }
+
+    /// What a view lists, as the task list shows it: my Pinned group on top (not in Archive), then the view's tasks
+    /// without the pinned ones; Active is Needs you, then Working (unless Working is its own chip). Also "Share to…".
+    func listed(_ v: Section4) -> [TaskItem] {
+        if let l = freshLists().listed[v] { return l }
+        let pins = v == .archived || v == .todos ? [] : pinnedTasks
+        let rest = v == .input && me?.workingChip != true ? needsInput + working : list(v)
+        let l = pins + (pins.isEmpty ? rest : rest.filter { !isPinned($0) })
+        if lists == nil { lists = Lists() }
+        lists?.listed[v] = l
+        return l
+    }
 
     func list(_ v: Section4) -> [TaskItem] {
         switch v {
@@ -517,7 +606,7 @@ final class Store: ObservableObject {
     private func publish() {
         let now = Date()
         local = local.filter { id, l in now.timeIntervalSince(l.at) < Self.keep && !l.patch.shown(in: server.first { $0.id == id }) }
-        tasks = server.compactMap { t in
+        let next: [TaskItem] = server.compactMap { t in
             guard let l = local[t.id] else { return t }
             if l.patch.deleted { return nil }
             var c = t
@@ -525,6 +614,8 @@ final class Store: ObservableObject {
             c.updatedAt = max(c.updatedAt, l.at.timeIntervalSince1970 * 1000)
             return c
         }
+        // Only a real change publishes (and clears the derived lists): the same list again redraws nothing.
+        if next != tasks { tasks = next }
     }
 
     /// A task the Mac just created: in the list at once, before the next poll.
