@@ -5,7 +5,7 @@ import { useEffect, useRef, useState } from 'react';
 import { history, quiet, record, undoable, type UndoStep } from './undo.ts';
 import { api, type Task, type WorkflowJob } from './api.ts';
 import { I } from './icons.tsx';
-import { ago } from './md.tsx';
+import { sinceText } from './ago.ts';
 import { cronText, nextRunText, schedTitle } from './Panel.tsx';
 import { pausedTip, runJobNow, toggleJob } from './jobs.tsx';
 import { isMine } from './team.ts';
@@ -19,8 +19,6 @@ export type WorkTab = 'doing' | 'backlog' | 'jobs' | 'done';
 export const WORK_EVENT = 'taskdesk:work';
 export type WorkEvent = { tab: WorkTab; add?: boolean };
 
-/** "5m ago", or "just now" (md.tsx ago says "now" under a minute). */
-const since = (at: number) => (ago(at) === t('now') ? t('just now') : t('{t} ago', { t: ago(at) }));
 /** The date locale: German in German, else the browser's own (as before). */
 const loc = () => (getLang() === 'en' ? undefined : langLocale());
 const flash = (m: string) => window.dispatchEvent(new CustomEvent('taskdesk:flash', { detail: m }));
@@ -37,7 +35,7 @@ export function firstTab(task: Pick<Task, 'work' | 'workflow'>): WorkTab {
 function ItemRow({ task, w, onRemove }: { task: Task; w: WorkItem; onRemove: (w: WorkItem) => void }) {
   const tr = useT();
   const next: WorkStatus = w.status === 'backlog' ? 'doing' : w.status === 'doing' ? 'done' : 'backlog';
-  const facts = [w.from && tr('from {who}', { who: w.from }), w.status === 'done' && w.doneAt ? tr('done {when}', { when: since(w.doneAt) }) : since(w.createdAt)].filter(Boolean).join(' · ');
+  const facts = [w.from && tr('from {who}', { who: w.from }), w.status === 'done' && w.doneAt ? tr('done {when}', { when: sinceText(w.doneAt, Date.now()) }) : sinceText(w.createdAt, Date.now())].filter(Boolean).join(' · ');
   return (
     <div className={`work-item ${w.status}`} data-testid="work-item">
       <IconButton size="xs" className={`work-dot ${w.status}`} label={tr('Move to {status}', { status: tr(STATUS_LABEL[next]) })} tip={tr('{now} · click: {next}', { now: tr(STATUS_LABEL[w.status]), next: tr(STATUS_LABEL[next]) })} onClick={() => (record(tr('Moved “{title}” to {status}', { title: w.title.slice(0, 40), status: tr(STATUS_LABEL[next]) }), () => api.setWork(task.id, { id: w.id, status: w.status })), set(task, { id: w.id, status: next }))}>
@@ -66,7 +64,7 @@ function ItemRow({ task, w, onRemove }: { task: Task; w: WorkItem; onRemove: (w:
 /** How the last run ended, as a dot's tone: quiet (nothing to say) green, a report blue, failed red, none grey. */
 const endTone = (end: string | undefined) => (end === "quiet" ? "ok" : end === "report" ? "info" : end === "failed" ? "bad" : "muted");
 const lastText = (j: WorkflowJob) =>
-  !j.last ? (j.lastRunAt ? t('Last run {when}', { when: since(j.lastRunAt) }) : t('Not run yet')) : `${since(j.last.at)}: ${j.last.text || (j.last.end === 'quiet' ? t('nothing new') : j.last.end === 'failed' ? t('failed') : t('reported'))}`;
+  !j.last ? (j.lastRunAt ? t('Last run {when}', { when: sinceText(j.lastRunAt, Date.now()) }) : t('Not run yet')) : `${sinceText(j.last.at, Date.now())}: ${j.last.text || (j.last.end === 'quiet' ? t('nothing new') : j.last.end === 'failed' ? t('failed') : t('reported'))}`;
 
 /** One routine (a scheduled job): folded to its bold title, the last run's dot and two icon buttons; a click on the
  *  title opens what it does, when it runs, how the last run ended, and Delete. */

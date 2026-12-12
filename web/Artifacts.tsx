@@ -6,7 +6,7 @@ import { useMemo, useState, type ReactElement } from 'react';
 import type { ChatEvent, Task } from './api.ts';
 import { I } from './icons.tsx';
 import { Lightbox, mediaSrc } from './Lightbox.tsx';
-import { ago } from './md.tsx';
+import { sinceText } from './ago.ts';
 import { FullView, WidgetThumb } from './Widget.tsx';
 import { t, useT } from './i18n.ts';
 import { Button } from './ui.tsx';
@@ -64,7 +64,7 @@ export function ArtifactsPanel({ task, events, onPreview }: { task: Task; events
               </span>
               <span className="art-title">{it.title}</span>
               <span className="art-meta">
-                {artifactMeta(it)} · {ago(it.at) === tr('now') ? tr('just now') : tr('{t} ago', { t: ago(it.at) })}
+                {artifactMeta(it)} · {sinceText(it.at, Date.now())}
               </span>
             </button>
           ))}

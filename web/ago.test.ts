@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { agoText } from "./ago.ts";
+import { agoShort, agoText, sinceText } from "./ago.ts";
 
 const SEC = 1000;
 const MIN = 60_000;
@@ -71,4 +71,25 @@ test("agoText follows the UI language", async () => {
   } finally {
     setLang("en");
   }
+});
+
+test("agoShort: now, floored minutes, hours and days, future clamped", () => {
+  assert.equal(agoShort(NOW, NOW), "now");
+  assert.equal(agoShort(NOW - 59 * SEC, NOW), "now");
+  assert.equal(agoShort(NOW + 5 * MIN, NOW), "now");
+  assert.equal(agoShort(NOW - MIN, NOW), "1m");
+  assert.equal(agoShort(NOW - (59 * MIN + 59 * SEC), NOW), "59m");
+  assert.equal(agoShort(NOW - HOUR, NOW), "1h");
+  assert.equal(agoShort(NOW - (23 * HOUR + 59 * MIN), NOW), "23h");
+  assert.equal(agoShort(NOW - DAY, NOW), "1d");
+  assert.equal(agoShort(NOW - 10 * DAY, NOW), "10d");
+});
+
+test("sinceText: just now under a minute, else the short form with ago", () => {
+  assert.equal(sinceText(NOW, NOW), "just now");
+  assert.equal(sinceText(NOW - 59 * SEC, NOW), "just now");
+  assert.equal(sinceText(NOW + HOUR, NOW), "just now");
+  assert.equal(sinceText(NOW - 5 * MIN, NOW), "5m ago");
+  assert.equal(sinceText(NOW - 3 * HOUR, NOW), "3h ago");
+  assert.equal(sinceText(NOW - 2 * DAY, NOW), "2d ago");
 });

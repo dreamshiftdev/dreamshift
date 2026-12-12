@@ -7,7 +7,7 @@ import { api, type Task, type WorkflowJob } from "./api.ts";
 import { Page } from "./Page.tsx";
 import { I, RowMark } from "./icons.tsx";
 import { serverText, useT, whenAt } from "./i18n.ts";
-import { ago } from "./md.tsx";
+import { sinceText } from "./ago.ts";
 import { PickPopover, RepeatPicker } from "./Repeat.tsx";
 import { cronWords, fromCron, toCron, type Tr } from "./repeat.ts";
 import { rowMark, rowMarkLabel } from "./rowstatus.ts";
@@ -92,13 +92,12 @@ type JobRow = { t: Task; j: WorkflowJob };
 
 /** How the last run ended, in a few words. */
 const lastWords = (j: WorkflowJob, tr: Tr) => {
-  const since = (ms: number) => (ago(ms) === tr("now") ? tr("just now") : tr("{t} ago", { t: ago(ms) }));
   if (j.last) {
     const how = j.last.end === "failed" ? tr("failed") : j.last.end === "quiet" ? tr("nothing new") : tr("reported");
     const text = j.last.text?.trim();
-    return `${since(j.last.at)} · ${text ? (text.length > 90 ? `${text.slice(0, 87)}…` : text) : how}`;
+    return `${sinceText(j.last.at, Date.now())} · ${text ? (text.length > 90 ? `${text.slice(0, 87)}…` : text) : how}`;
   }
-  return j.lastRunAt ? since(j.lastRunAt) : tr("not run yet");
+  return j.lastRunAt ? sinceText(j.lastRunAt, Date.now()) : tr("not run yet");
 };
 
 /**

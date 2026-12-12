@@ -6,6 +6,7 @@ import { copyLine } from './copyline.ts';
 import { calloutOf, linkLine, linkPlace, siteOf } from './cardparts.ts';
 import { t as tr, useLang } from './i18n.ts';
 import { appPage } from './links.ts';
+import { agoShort } from './ago.ts';
 import { SHARE_HREF } from './netlinks.ts';
 
 marked.setOptions({ gfm: true, breaks: true });
@@ -242,12 +243,9 @@ export function Md({ text, className, onRun, card }: { text: string; className?:
   return <div className={`md ${className ?? ''}`} onClick={(e) => onCodeCopy(e, onRun)} dangerouslySetInnerHTML={{ __html: html }} />;
 }
 
+/** "now", "5m", "2h", "3d" since `ts`; see agoShort in ago.ts. */
 export function ago(ts: number) {
-  const s = Math.max(0, (Date.now() - ts) / 1000);
-  if (s < 60) return tr('now');
-  if (s < 3600) return tr('{n}m', { n: Math.floor(s / 60) });
-  if (s < 86400) return tr('{n}h', { n: Math.floor(s / 3600) });
-  return tr('{n}d', { n: Math.floor(s / 86400) });
+  return agoShort(ts, Date.now());
 }
 
 export function duration(ms: number) {
