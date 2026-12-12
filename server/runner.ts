@@ -39,7 +39,8 @@ import { viewOf } from '../web/view.ts';
 import { isPriority } from '../web/priority.ts';
 import { getPerson, isMultiplayer, type Person } from './people.ts';
 import { CONFIG_DIR, chainParent, placeConfigDir, sessionGrepScript, uuidNeedle } from './sessionfile.ts';
-import { claudeSpawnerFor, engineRelay, freeUnit, wrapperHasAcpRelay, runAs, stopRunAs, tmpKeyForTask, unitForTask, withRefusal, wrapperExit, wrapperHasEngineRelay, wrapperHasRelay, wrapperRefusal, type RelayStart } from './runas.ts';
+import { BARE_EXIT, stderrTail, withStderrTail, type StderrTail } from './stderrtail.ts';
+import { claudeSpawnerFor, engineRelay, freeUnit, wrapperHasAcpRelay, runAs, stopRunAs, tmpKeyForTask, unitForTask, withRefusal, wrapperHasEngineRelay, wrapperHasRelay, wrapperRefusal, type RelayStart } from './runas.ts';
 import type { RelayChild } from './relaychild.ts';
 import { ownerName, taskdeskTools } from './tools.ts';
 import { toolCallsOf } from './toolcalls.ts';
@@ -245,7 +246,9 @@ export function crashRetryDelay(error: string | undefined, tries: number, max = 
   if (!error || tries > max) return null;
   const e = error.trim();
   if (SESSION_LOST.test(e)) return tries === 1 ? 2 : 30 * tries;
-  if (/^Claude Code process (exited with code \d+|terminated by signal \w+)\.?$/.test(e) || TRANSIENT_ERROR.test(e)) return 30 * tries;
+  if (BARE_EXIT.test(e) || TRANSIENT_ERROR.test(e)) return 30 * tries;
+  // systemd-run found the unit's name still taken (ownerSpawner stops that unit): the next try starts in a free one.
+  if (/^Claude Code process exited with code \d+\. stderr: /.test(e) && UNIT_BUSY.test(e)) return 30 * tries;
   return null;
 }
 const crashTries = new Map<string, number>();
@@ -283,7 +286,8 @@ export { macGraceMs };
 export function macWentAway(error: string | null | undefined, connected: boolean): boolean {
   if (!error) return false;
   if (/The (Mac|computer) is not connected|Could not reach the Mac|The Mac went offline/i.test(error)) return true;
-  return !connected && /^Claude Code process (exited with code \d+|terminated by signal \w+)\.?$/.test(error.trim());
+  // The channel's own last words may come in as stderr (stderrtail.ts): still the Mac going away.
+  return !connected && /^Claude Code process (exited with code \d+|terminated by signal \w+)(\.?$|\. stderr: )/.test(error.trim());
 }
 /**
  * May a task on the person's Mac move to the server by itself when the Mac is gone? Only on a Taskdesk server (the
@@ -412,8 +416,10 @@ type Start = { text: string; mode: Mode; by: UserBy; askId?: string; who: string
 const placeStarts = new Map<string, Start>();
 /** Turns that already passed the placement (a wait that ended, Start now): runTurn runs them as they are. */
 const placeOk = new Set<string>();
-/** Turns whose placement is being decided now (it reads git): messages that come meanwhile, which go along. */
-const placing = new Map<string, Start[]>();
+/** Each placement owns its slot until the caller starts the turn or drops it. During a retry,
+ *  later messages still go to holdStart, so only a new turn collects them here. */
+type Placement = { more?: Start[]; reserved?: boolean };
+const placing = new Map<string, Placement>();
 /** A turn of the task waits for its place (being placed now, or waiting for room): it has not started yet. */
 export const isPlacing = (taskId: string): boolean => placing.has(taskId) || placeStarts.has(taskId) || !!getTask(taskId)?.placeWait;
 
@@ -429,9 +435,14 @@ export async function placeDecision(task: Task, text: string): Promise<PlaceDeci
   const busy = busyReason(placementDeps.load());
   if (mode === 'busy' && !busy && !task.placeWait) return { where: 'server', reason: 'the server has room' };
   const st = macStatus(person);
-  const there = listTasks().filter((t) => t.place === MAC_PLACE && (t.owner ?? null) === person && t.status !== 'archived' && (t.busy || running.has(t.id))).length;
+  const there = listTasks().filter((t) => (t.owner ?? null) === person && t.status !== 'archived' &&
+    (placing.get(t.id)?.reserved || (t.place === MAC_PLACE && (t.busy || running.has(t.id))))).length;
   const noRoom = closingNow(person) ? 'you are closing your computer' : macRoom({ paired: true, online: st.online, canSpawn: macCanSpawn(person), memAvailableMb: st.info?.memAvailableMb, memTotalMb: st.info?.memTotalMb, cpuPct: st.info?.cpuPct, load: st.info?.load, cpus: st.info?.cpus, tasks: there, maxTasks: macTasksOf(settings.macTasks) });
+  // Count this turn before the first await: two folder checks can overlap even with just one slot.
+  const attempt = placing.get(task.id);
+  if (attempt && !noRoom) attempt.reserved = true;
   const folder = await placementDeps.folder(person, task.cwd);
+  if (placing.get(task.id) !== attempt) return null;
   const need = serverNeed(task, folder, runsElsewhere(getProvider(task.provider)), text);
   const d = decide(mode, busy, noRoom, need, task.placeWait ? Date.now() - task.placeWait.since : 0);
   if (d.where !== 'mac') return d;
@@ -441,6 +452,7 @@ export async function placeDecision(task: Task, text: string): Promise<PlaceDeci
     () => null,
     (e: unknown) => (e instanceof Error ? e.message : String(e)),
   );
+  if (placing.get(task.id) !== attempt) return null;
   if (!failed) return d;
   addEvent(task.id, { kind: 'status', text: `Your computer could not take this task (${failed}), so it goes on on ${hubName()}.` });
   return { where: 'server', reason: `${mac.name} could not get the folder` };
@@ -474,6 +486,7 @@ const fromPlaceWait = (t: Task): Start | null => (t.placeWait ? { text: t.placeW
 export function startHeld(taskId: string, toMac: string | null = null, note?: string) {
   const t = getTask(taskId);
   if (!t?.placeWait || running.has(taskId)) return false;
+  placing.delete(taskId); // Start now supersedes an in-flight retry.
   const s = placeStarts.get(taskId) ?? fromPlaceWait(t)!;
   placeStarts.delete(taskId);
   updateTask(taskId, { placeWait: null });
@@ -502,7 +515,12 @@ export async function retryPlaceWaits() {
       .filter((t) => t.placeWait && t.status !== 'archived' && !running.has(t.id))
       .sort((a, b) => a.placeWait!.since - b.placeWait!.since);
     for (const t of waiting) {
-      const d = await placeDecision(t, t.placeWait!.text).catch(() => null);
+      if (!t.placeWait) continue;
+      const attempt: Placement = {};
+      placing.set(t.id, attempt);
+      const d = await placeDecision(t, t.placeWait.text).catch(() => null);
+      if (placing.get(t.id) !== attempt) continue;
+      placing.delete(t.id);
       if (!getTask(t.id)?.placeWait) continue;
       if (!d) startHeld(t.id, null, 'Starting on this server: the setting changed or no computer is paired any more.');
       else if (d.where === 'mac') startHeld(t.id, d.reason);
@@ -754,6 +772,8 @@ type Run = {
    *  stderr ended (the SDK may report the exit before the last stderr line came in). */
   refusal?: string | null;
   stderrEnd?: () => Promise<void>;
+  /** The session's stderr when Taskdesk spawned Claude Code itself (stderrtail.ts): the reason of a bare exit. */
+  stderrTail?: StderrTail;
   /** The task's state before the person's message that started this turn: a turn that only answered questions
    *  goes back to it. */
   before?: { status: Task['status']; pending: Task['pending'] };
@@ -985,7 +1005,7 @@ export function sessionOn(p: Provider, model: string, owner: Pick<Person, 'id'> 
 /** A provider that is gone never falls back to Claude quietly. */
 function providerOf(task: Task): Provider {
   const p = getProvider(task.provider);
-  if (task.provider && p.id !== task.provider) throw new Error(`The provider "${task.provider}" of this task was removed. Pick another model: ⌘K → Change the model of this task.`);
+  if (task.provider && p.id !== task.provider) throw new Error(`The provider "${task.provider}" of this task was removed. Pick another model: ⌘⇧M (⌘K → Model…).`);
   return p;
 }
 
@@ -1379,19 +1399,20 @@ async function runTurn(task0: Task, text: string, mode: Mode, by: UserBy, askId?
   // A message (also a system one like a phone approval) that comes while a turn's placement is being decided goes along
   // with that turn instead of starting a second concurrent turn before `running.set`.
   if (!explain) {
-    const along = placing.get(task0.id);
+    const along = placing.get(task0.id)?.more;
     if (along) return void along.push({ text, mode, by, askId, who, evIds });
   }
   if (by === 'person' && !redelivered && !explain && !placeOk.delete(task0.id)) {
     if (placeStarts.has(task0.id) || task0.placeWait) return holdStart(task0, { text, mode, by, askId, who, evIds });
-    placing.set(task0.id, []);
+    const more: Start[] = [];
+    const attempt = { more };
+    placing.set(task0.id, attempt);
     // The decision can take seconds (a clone on the computer): the task shows at work meanwhile, as the turn will set
     // it, never still as the stop before (a "Done" row right after the person sent something).
     if (mode === 'continue' && task0.status !== 'archived' && !running.has(task0.id)) updateTask(task0.id, { status: 'working', pending: null });
     const d = await placeDecision(task0, text).catch((e) => (console.error(`[${task0.id}] placement: ${String(e)}`), null));
-    const more = placing.get(task0.id);
+    if (placing.get(task0.id) !== attempt) return; // stopped or restarted meanwhile
     placing.delete(task0.id);
-    if (!more) return; // stopped meanwhile (dropHeld)
     if (more.length) {
       text = [text, ...more.map((m) => m.text)].join('\n\n');
       evIds = [...evIds, ...more.flatMap((m) => m.evIds)];
@@ -1608,9 +1629,10 @@ async function driveTurn(task: Task, run: Run, provider: Provider, go: () => Pro
     if (run.abort.signal.aborted) run.outcome.aborted = !run.sendNow;
     else {
       const error = err instanceof Error ? err.message : String(err);
-      // A refusal of the run-as wrapper (exit 2): its reason, so the error names the cause and is not retried.
-      if (run.stderrEnd && !run.refusal && wrapperExit(error)) await Promise.race([run.stderrEnd(), new Promise((r) => setTimeout(r, 1000).unref())]);
-      run.outcome.error = withRefusal(error, run.refusal ?? null);
+      // A refusal of the run-as wrapper (exit 2): its reason, so the error names the cause and is not retried. Any
+      // other bare exit gets the last stderr (the SDK adds it only to processes it spawned itself), so it names its cause.
+      if (run.stderrEnd && !run.refusal && BARE_EXIT.test(error.trim())) await Promise.race([run.stderrEnd(), new Promise((r) => setTimeout(r, 1000).unref())]);
+      run.outcome.error = withStderrTail(withRefusal(error, run.refusal ?? null), run.stderrTail?.text());
     }
   } finally {
     // Also after a stop or an error (no result came): the next message's parent is the session's last entry.
@@ -1924,7 +1946,10 @@ async function runClaude(task: Task, run: Run, provider: Provider, message: stri
   if (onMac) cwd = await prepareMacFolder(owner?.id ?? null, task.id, task.cwd, log);
   if (run.abort.signal.aborted) throw new Error('aborted');
   if (incog) cwd = INCOGNITO_HOME;
+  const tail = stderrTail();
+  run.stderrTail = tail;
   const spawner = owner && !onMac ? await ownerSpawner(owner, task.id, incog ? INCOGNITO_HOME : task.cwd, login.env, (d) => {
+    tail.add(d);
     run.refusal = wrapperRefusal(d) ?? run.refusal;
     if (/error|taskdesk-as:/i.test(d)) console.error(`[${task.id}@${owner.id}] ${d.trim()}`);
   }, undefined, incog ? boxFor(task.id) : undefined, relayStart(run, incog, attach)) : null;
@@ -1970,9 +1995,9 @@ async function runClaude(task: Task, run: Run, provider: Provider, message: stri
       // Server mode has no Chrome next to it: no --chrome (agents use headless Playwright there).
       extraArgs: !onMac && (remote || !caps.chromeLocal) ? { 'replay-user-messages': null } : { chrome: null, 'replay-user-messages': null },
       abortController: run.abort,
-      ...(remote ? { spawnClaudeCodeProcess: remoteSpawner(place, cwd, secrets, (d) => /error/i.test(d) && console.error(`[${task.id}@${place.id}] ${d.trim()}`)) } : {}),
+      ...(remote ? { spawnClaudeCodeProcess: remoteSpawner(place, cwd, secrets, (d) => (tail.add(d), /error/i.test(d) && console.error(`[${task.id}@${place.id}] ${d.trim()}`))) } : {}),
       ...(spawner ? { spawnClaudeCodeProcess: spawner.spawn } : {}),
-      ...(onMac ? { spawnClaudeCodeProcess: macSpawner(owner?.id ?? null, task.id, cwd, provider.kind === 'claude' ? (login.env.CLAUDE_CODE_OAUTH_TOKEN ?? null) : null, login.env.ANTHROPIC_API_KEY ?? null) } : {}),
+      ...(onMac ? { spawnClaudeCodeProcess: macSpawner(owner?.id ?? null, task.id, cwd, provider.kind === 'claude' ? (login.env.CLAUDE_CODE_OAUTH_TOKEN ?? null) : null, login.env.ANTHROPIC_API_KEY ?? null, tail.add) } : {}),
       includePartialMessages: true,
       agentProgressSummaries: true,
       ...(sessionHooks(task, !!run.fresh, !remote && !onMac && !incog) ? { hooks: sessionHooks(task, !!run.fresh, !remote && !onMac && !incog) } : {}),
@@ -2519,7 +2544,7 @@ function loopTarget(task: Task, provider: Provider, model = task.model || provid
   const ep = loopEndpoint(provider, readKeyFor(provider.key, isMultiplayer() ? task.owner ?? null : null));
   if (!ep.baseUrl) throw new Error(`${provider.name} has no address. Set it in Settings › Models.`);
   if (provider.key && !ep.apiKey && needsKey(provider)) throw new Error(`${provider.name}: the key ${provider.key} is missing. Add it in Settings › Models.`);
-  if (!model) throw new Error(`${provider.name} has no model for this task. Pick one: ⌘K → Change the model of this task.`);
+  if (!model) throw new Error(`${provider.name} has no model for this task. Pick one: ⌘⇧M (⌘K → Model…).`);
   // OpenRouter: the cost of each call in its usage. Only there: other servers may refuse a field they do not know.
   return { ...ep, model, ...(provider.kind === 'openrouter' ? { extraBody: { usage: { include: true } } } : {}) };
 }
@@ -3106,7 +3131,7 @@ async function acpTurn(task: Task, run: Run, provider: Provider, message: string
           addEvent(task.id, { kind: 'status', text: `${provider.name} offered no ${task.model} for this account. Using ${replacement}.` });
         }
       } catch (e) {
-        throw new Error(`${provider.name} has no model "${task.model}"${spec ? '' : ' for this Google account'} (${(e as Error).message}). Pick another one: ⌘K → Change the model of this task.`);
+        throw new Error(`${provider.name} has no model "${task.model}"${spec ? '' : ' for this Google account'} (${(e as Error).message}). Pick another one: ⌘⇧M (⌘K → Model…).`);
       }
     }
     // The person's picks of the model's options: only values this live session lists.

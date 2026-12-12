@@ -59,3 +59,16 @@ test('dictated text sent before it was ready: a plain message with the finished 
   const voiceNote: PendingMsg = { ...m, ev: { ...m.ev, voice: { id: 'local', seconds: 0, state: 'pending' } } };
   assert.ok(!isEcho(user('b', 'typed'), voiceNote), 'a real voice message still waits for its voice event');
 });
+
+test("in a team task another person's message is not the echo of mine", () => {
+  const mine: PendingMsg = { ...local('', 'sending', 0, ['a']), ev: { ...local('', 'sending', 0).ev, person: 'me', voice: { id: 'local', seconds: 2, state: 'pending' } } };
+  assert.ok(isEcho(user('b', '', { person: 'me', voice: { id: 'mine', seconds: 2, state: 'done' } }), mine));
+  assert.ok(!isEcho(user('b', '', { person: 'bob', voice: { id: 'bobs', seconds: 4, state: 'done' } }), mine), "a teammate's voice message is not mine");
+  const text: PendingMsg = { ...local('hello', 'sending', 0, ['a']), ev: { ...local('hello', 'sending', 0).ev, person: 'me' } };
+  assert.ok(isEcho(user('b', 'hello', { person: 'me' }), text));
+  assert.ok(!isEcho(user('b', 'hello', { person: 'bob' }), text), "a teammate's identical text is not mine");
+  const dictated: PendingMsg = { ...mine, ev: { ...mine.ev, voice: { id: 'local', seconds: 0, state: 'pending', asText: true } } };
+  assert.ok(isEcho(user('b', 'finished text', { person: 'me' }), dictated));
+  assert.ok(!isEcho(user('b', 'finished text', { person: 'bob' }), dictated), "a teammate's text is not my dictated message");
+  assert.ok(!isEcho(user('b', '', { person: 'bob', voice: { id: 'bobs', seconds: 4, state: 'done' } }), dictated), "a teammate's voice message is not my dictated message");
+});

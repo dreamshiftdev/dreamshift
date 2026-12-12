@@ -1,6 +1,6 @@
 // The iPhone app's door into Taskdesk: a second listener on this Mac's Tailscale address only (never 0.0.0.0),
 // with a bearer token from ~/.taskdesk/mobile-token. It opens a small part of the API: read tasks and chats,
-// reply, answer questions, pick a next step or tick a to-do of a done card, start, stop, resume, archive and remind tasks, dictation, and the media files of the chat,
+// a push stream of what changed (/api/stream, mobilestream.ts), reply, answer questions, pick a next step or tick a to-do of a done card, start, stop, resume, archive and remind tasks, dictation, and the media files of the chat,
 // who the phone acts as (/api/me), the people on a shared server (/api/people), its push token (/api/push, push.ts)
 // and the server browser's status and live view (a ticket from /api/browser/ticket, then the WebSocket /browser/<profile>, mobileUpgrade).
 // Multiplayer (people.json): one token per person (<DATA_DIR>/mobile-tokens/<person>), so a request acts as that
@@ -26,10 +26,11 @@ import { meshConfig } from './mesh.ts';
 import { SHARE_PREFIX, servePhoneShare } from './meshshare.ts';
 import { jsonCached, jsonCachedBy, requestUrl } from './routes/router.ts';
 import { toWire } from './publictask.ts';
+import { openStream } from './mobilestream.ts';
 import { idempotent, IDEMPOTENT_SERVER_HEADER, tapBody } from './idempotency.ts';
 import { forgetPhoneSeen, notePhoneSeen, notifyTest, previewOf, registerPhone, removeDevice } from './push.ts';
 import { quietAway, viewOf } from '../web/view.ts';
-import { accountsOf, addAccount, approve, deny, end, fail as failGrant, grantsOf, providers, removeAccount, retry as retryGrant } from './vault.ts';
+import { allAccountsOf, addAccount, approve, deny, end, fail as failGrant, grantsOf, providers, removeAccount, retry as retryGrant } from './vault.ts';
 import { readableConnectorError } from './vaulterrors.ts';
 import { kitJson, kitText } from './kit.ts';
 import { isSealed } from './sealed.ts';
@@ -192,20 +193,38 @@ export function tailscaleIp(): string | null {
   return null;
 }
 
+/** The person's own phone-listener token for a web UI request: their own (multiplayer) or the shared one (single-user).
+ *  Refused in multiplayer for anything that is not the person; a task's call (`via`) never. Never logged. */
+export function phoneToken(ctx: Ctx): { ok: true; token: string } | { ok: false; status: number; error: string } {
+  if (process.env.TASKDESK_MOBILE === '0') return { ok: false, status: 409, error: 'The phone listener is off on this server (TASKDESK_MOBILE=0).' };
+  if (isMultiplayer()) {
+    if (!ctx.person || ctx.actor.kind !== 'person' || ctx.actor.person !== ctx.person || !getPerson(ctx.person)) return { ok: false, status: 403, error: 'Forbidden' };
+    return { ok: true, token: mobileTokenFor(ctx.person) };
+  }
+  if (ctx.person !== null || ctx.via) return { ok: false, status: 403, error: 'Forbidden' };
+  return { ok: true, token: mobileToken() };
+}
+
+/** A phone that joined the Taskdesk network with a computer's join code (a new server's setup code, Add a computer)
+ *  reaches the web UI as the person (identity.ts, the network's login) but has no phone-listener token yet: it asks for
+ *  it here (POST /api/mobile/token, routes/mobile.ts) and then talks to `target`, the phone listener on the network
+ *  (issue TAS-291: the phone sets up a new server on its own). Pure but for the token; tests mobiletoken.test.ts. */
+export function phoneTokenReply(ctx: Ctx, mobileTarget: string | null): { status: number; body: Record<string, unknown> } {
+  if (ctx.actor.kind === 'agent' || ctx.via) return { status: 403, body: { error: 'Only the person\'s own phone asks for its token.' } };
+  const r = phoneToken(ctx);
+  if (!r.ok) return { status: r.status, body: { error: r.error } };
+  if (!mobileTarget) return { status: 409, body: { error: 'This server is not on the Taskdesk network: pair with the QR code of Settings › Phone app (⇧I) instead.' } };
+  return { status: 200, body: { token: r.token, target: mobileTarget } };
+}
+
 /** The pairing link for the person of a web UI request (GET /api/mobile/pair, routes/mobile.ts): their own token
  *  (multiplayer) or the shared one (single-user), with this machine's Tailscale address. Refused for a request that
  *  is not a person in multiplayer (an agent, nobody). Never logs the token. */
 export type PairResult = { ok: true; url: string; host: string; port: number } | { ok: false; status: number; error: string };
 export function pairLink(ctx: Ctx, host: string | null = tailscaleIp()): PairResult {
-  if (process.env.TASKDESK_MOBILE === '0') return { ok: false, status: 409, error: 'The phone listener is off on this server (TASKDESK_MOBILE=0).' };
-  let token: string;
-  if (isMultiplayer()) {
-    if (!ctx.person || ctx.actor.kind !== 'person' || ctx.actor.person !== ctx.person || !getPerson(ctx.person)) return { ok: false, status: 403, error: 'Forbidden' };
-    token = mobileTokenFor(ctx.person);
-  } else {
-    if (ctx.person !== null || ctx.via) return { ok: false, status: 403, error: 'Forbidden' };
-    token = mobileToken();
-  }
+  const own = phoneToken(ctx);
+  if (!own.ok) return own;
+  const token = own.token;
   if (!host || !TAILSCALE_V4.test(host)) return { ok: false, status: 503, error: 'Tailscale is not running on this machine, so the phone cannot reach it.' };
   return { ok: true, url: `taskdesk://pair?host=${host}&port=${MOBILE_PORT}&token=${token}`, host, port: MOBILE_PORT };
 }
@@ -335,6 +354,14 @@ export function allowed(method: string, parts: string[]): boolean {
   // only an admin change those two; routes/update.ts).
   if ((parts[1] === 'version' || parts[1] === 'track') && parts.length === 2) return method === 'GET';
   if (parts[1] === 'server-update' && parts.length === 2) return method === 'GET' || method === 'POST';
+  // The setup from the phone, equal to the computer (TAS-291): the welcome tour (its steps, register the phone's
+  // screens, finish), the setup checklist (read, an item's mark, start the setup session) and the GitHub sign-in by
+  // device code (start it, read its code; the route refuses agents). What only a computer can do stays there: the
+  // checklist marks those items `phone: companion` (setupitems.ts) and the phone offers the desktop app's join code.
+  if (parts[1] === 'onboarding' && parts.length === 2) return method === 'GET' || method === 'POST';
+  if (parts[1] === 'setup-items') return (parts.length === 2 && method === 'GET') || (parts.length === 3 && method === 'POST');
+  if (parts[1] === 'github' && parts[2] === 'login') return (parts.length === 3 && method === 'POST') || (parts.length === 4 && method === 'GET');
+  if (parts[1] === 'github' && parts[2] === 'app' && parts.length === 3) return method === 'GET';
   // The server browser: its status (is there one, which profiles) and a live view ticket. The route itself allows only
   // the person's own profile (ownedProfile), like on the web.
   if (parts[1] === 'browser') return (parts.length === 2 && method === 'GET') || (parts.length === 3 && parts[2] === 'ticket' && method === 'POST');
@@ -398,7 +425,7 @@ export async function vaultRoute(ctx: Ctx, req: http.IncomingMessage, res: http.
       const queued = unpairQueued(ctx.person);
       const platform = new URL(req.url ?? '/', 'http://x').searchParams.get('platform') === 'android' ? 'android' : 'ios';
       // With an ETag (router.ts jsonCached): the approval popup polls it while the app is open, mostly unchanged (a 304).
-      return jsonCached(req, res, { providers: providers(process.env, platform), accounts: accountsOf(person), grants: grantsOf(person), logins: isServer() ? { ...phoneView(person), macKeep: macKeepNeeds(person) } : null, sms: isServer() ? smsView(person) : [], mac: { connected: macStatus(ctx.person).online, paired: (g?.paired ?? false) && !(queued && !g?.live), on: g?.on ?? false, phone: g?.phone ?? null, unpairQueued: queued, setOnMac: macHasCap(ctx.person, 'guard-set'), id: g?.mac ?? null, grants: macGrantsOf(ctx.person), pair2: macHasCap(ctx.person, 'guard-pair2'), loginsMac: isServer() ? macSignedKey(person) : null } });
+      return jsonCached(req, res, { providers: providers(process.env, platform), accounts: allAccountsOf(person), grants: grantsOf(person), logins: isServer() ? { ...phoneView(person), macKeep: macKeepNeeds(person) } : null, sms: isServer() ? smsView(person) : [], mac: { connected: macStatus(ctx.person).online, paired: (g?.paired ?? false) && !(queued && !g?.live), on: g?.on ?? false, phone: g?.phone ?? null, unpairQueued: queued, setOnMac: macHasCap(ctx.person, 'guard-set'), id: g?.mac ?? null, grants: macGrantsOf(ctx.person), pair2: macHasCap(ctx.person, 'guard-pair2'), loginsMac: isServer() ? macSignedKey(person) : null } });
     }
     // Taskdesk's own vaults (pwstore.ts): the phone reads them itself (its keep copy of each vault's key, Face ID).
     if (parts.length === 3 && parts[2] === 'passwords' && method === 'GET') return json(res, 200, { person, vaults: phoneVaultsOf(person) });
@@ -530,6 +557,8 @@ export async function vaultRoute(ctx: Ctx, req: http.IncomingMessage, res: http.
       return json(res, 200, { account });
     }
     if (parts.length === 4 && parts[2] === 'accounts' && parts[3] === 'remove') {
+      // A kit connector at "Asks you" is not the phone's to remove: its level is set in Taskdesk › Connectors.
+      if (typeof body.id === 'string' && body.id.startsWith('kit_')) return json(res, 400, { error: 'This connector is not on this phone: change its level in Taskdesk › Connectors.' });
       const a = removeAccount(person, body.id);
       const p = getPerson(person);
       if (a?.connector && p) await kitText(p, ['remove', a.connector]).catch(() => '');
@@ -634,6 +663,12 @@ export function mobileHandler(api: ApiHandler, media: Handler, whois: Whois = ta
           if (!task || !can(ctx, task, 'read')) return json(res, 404, { error: 'No such task' });
           // gzipped with an ETag: the open chat polls every 2.5 s and mostly gets a 304 without a body.
           return void jsonCached(req, res, slimEvents(getEvents(task.id)));
+        }
+        // The push stream (mobilestream.ts): Server-Sent Events that say when the list or a chat changed, so the app
+        // loads them then instead of polling; only about tasks this person may read.
+        if (url.pathname === '/api/stream' && method === 'GET') {
+          // At every heartbeat the token is checked again like a new request: a revoked one or a removed person ends it.
+          return void openStream(ctx, req, res, url, async () => (await mobileCtxFor(req, whois))?.person === ctx.person);
         }
         // A send the app repeats after it lost the answer (same Idempotency-Key) gets the first answer again instead of
         // running twice (idempotency.ts; docs/mesh.md "Requests and the connection").
