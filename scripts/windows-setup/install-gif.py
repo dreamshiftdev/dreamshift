@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Draws assets/windows-install.gif: the window Squirrel's setup shows while it installs Taskdesk on Windows
 (electron-winstaller's loadingGif, scripts/build-desktop.mjs). The same pulsing dot as the app's start page
-(electron/connect.cjs: .orb, three rings every 0.8 s, 2.4 s each) on the app's background, with the app's font Geist.
+(electron/connect.cjs: .orb, three rings every 0.8 s, 2.4 s each) on the app's background, with the app's font Geist. Colors are the light tokens of design/tokens.json
+(bg, ink, ink-muted, line); the dot is ink while it installs, never a brand color (docs/design-system.md, rule 6).
 Run it after a change of the look: python3 scripts/windows-setup/install-gif.py (Pillow)."""
 import math
 import os
@@ -15,11 +16,11 @@ OUT = os.path.join(ROOT, 'assets', 'windows-install.gif')
 
 W, H = 420, 260
 S = 4  # drawn 4x, scaled down: smooth edges
-BG = (250, 250, 248)
-INK = (43, 39, 36)
-MUTED = (133, 125, 118)
-LINE = (231, 227, 222)
-ACCENT = (217, 119, 87)
+BG = (255, 255, 255)  # bg #ffffff
+INK = (9, 9, 11)  # ink #09090b
+MUTED = (82, 82, 91)  # ink-muted #52525b
+LINE = (228, 228, 231)  # line #e4e4e7
+ACCENT = INK  # the dot: ink while it works
 FPS = 25
 LOOP = 2.4  # seconds, as the start page's rings
 FRAMES = int(FPS * LOOP)
