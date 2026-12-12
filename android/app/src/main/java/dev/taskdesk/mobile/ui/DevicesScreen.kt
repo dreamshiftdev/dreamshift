@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
@@ -89,6 +90,10 @@ fun DevicesScreen(api: Api, me: Me? = null, onBack: () -> Unit) {
     }
     // A new device shows up here once it joined.
     LaunchedEffect(join) { while (join != null) { delay(4000); loadMesh() } }
+    // The code (or an error) shows at the top of the page, while its buttons sit below Places: scroll up to it, or
+    // the tap looks like it did nothing.
+    val list = rememberLazyListState()
+    LaunchedEffect(join, error) { if (join != null || error != null) list.animateScrollToItem(0) }
 
     fun add(kind: String) = scope.launch {
         busy = true
@@ -98,7 +103,7 @@ fun DevicesScreen(api: Api, me: Me? = null, onBack: () -> Unit) {
         busy = false
     }
 
-    Page(tr("Places"), onBack) {
+    Page(tr("Places"), onBack, list) {
         error?.let { e -> item { Text(e, color = p.danger, modifier = Modifier.padding(16.dp)) } }
         join?.let { j ->
             item { Head(if (j.kind == "phone") tr("Scan it with the other phone's Taskdesk app") else tr("Paste it into the desktop app on the computer")) }
