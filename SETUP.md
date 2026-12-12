@@ -368,7 +368,7 @@ Warning: with the lid closed the Mac keeps running, also in a bag. Turn it off w
 open ~/Applications/Taskdesk.app
 ```
 
-The welcome tour starts on the first open: it asks for the person's name (agents use it), how they use Taskdesk (everyday work or software development; this sets the Developer switch in Settings › Features), connects a model account (the one step that cannot be skipped), asks for the Mac permissions ("Allow Taskdesk on this computer"). Then the app opens the setup task with its checklist (⇧S). **Person:** go through it (about 3 minutes). 
+The welcome tour starts on the first open, the same on every computer: in the desktop app first "Where should your agents live?" (set up a server or join one with its join code; Windows shows this before any server is set). Then it asks for the person's name (agents use it) and how they use Taskdesk (everyday work or software development; this sets the Developer switch in Settings › Features), installs what Taskdesk needs (on a computer, not on a server), connects a model account (required on a server; on a computer "Connect later" leaves it on the checklist), asks whether agents may use apps on this computer (computer use: on a Mac, and in the desktop app on Windows or Linux once it is on a server; a Mac then shows its two permissions, Windows installs Cua Driver only after a yes) and ends with three short cards (tasks, cards and Needs you, the phone). Then the app opens the setup task with its checklist (⇧S). **Person:** go through it (about 3 minutes). 
 
 Check: the tour's agent connection screen says "Your agents can think." Then start one small task (for example "Tell me which git repos are in ~/Source") and see that it ends with a done card.
 

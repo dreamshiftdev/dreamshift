@@ -38,14 +38,18 @@ type Screen = 'where' | 'hello' | 'install' | 'model' | 'sessions' | 'github' | 
 // the model, and computer use where the Mac app can show its permissions (Mac, Electron): first the question whether
 // agents may use apps on this computer ('computer', yes recommended); only a yes shows the permissions ('access').
 const MAC: Screen[] = canAllowMac() ? ['computer', 'access'] : [];
+/** On a server the desktop app on Windows or Linux asks the same question, without a permissions screen (none there):
+ *  a yes turns computer use on, and the Windows app then installs Cua Driver (electron/main.cjs startComputer). */
+const SERVER_COMPUTER: Screen[] = MAC.length ? MAC : inElectron ? ['computer'] : [];
 /** The tour's install step: Cua Driver comes only with the yes to computer use, never before it. */
 const TOUR_INSTALL: InstallItem['id'][] = ['claude', 'gh', 'clt'];
 // 'sessions' (Bring in sessions, web/ImportSessions.tsx) is this app's own screen too, not a step of the server's tour.
-const FIRST_RUN: Screen[] = ['hello', 'install', 'model', 'sessions', ...MAC];
+// The three short cards close it as on a server (tasks; cards and Needs you; the phone): every first start ends the same.
+const FIRST_RUN: Screen[] = ['hello', 'install', 'model', 'sessions', ...MAC, 'intro'];
 /** On a server (server/onboarding.ts SERVER_STEPS): no install step (its admin installs what it needs); the model,
  *  GitHub, what the person's computer has to bring along (connectors, keys, memory, rules; this app's own screen),
  *  computer use on the person's Mac, and the three short cards. */
-const SERVER_RUN: Screen[] = ['hello', 'model', 'sessions', 'github', 'import', ...MAC, 'intro'];
+const SERVER_RUN: Screen[] = ['hello', 'model', 'sessions', 'github', 'import', ...SERVER_COMPUTER, 'intro'];
 /** Every screen a first start may show, to resume on after a restart (whether it is a server is known only later). */
 const ANY_FIRST: Screen[] = [...FIRST_RUN, ...SERVER_RUN.filter((x) => !FIRST_RUN.includes(x))];
 /** The answers of the "Let agents use apps on this computer?" screen: yes first, recommended and preselected. */
