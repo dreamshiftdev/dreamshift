@@ -9,7 +9,7 @@ import { spawn, spawnSync } from 'node:child_process';
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'td-heavy-'));
 process.env.TASKDESK_HEAVY_DIR = path.join(dir, 'slots');
-const { HEAVY_TIMEOUT_MS, heavyInput, heavyMarks, heavySlots, heavyText, heavyWaits, isHeavy, wrapHeavy } = await import('./heavy.ts');
+const { HEAVY_TIMEOUT_MS, heavyGitHook, heavyInput, heavyMarks, heavySlots, heavyText, heavyWaits, isHeavy, wrapHeavy } = await import('./heavy.ts');
 const SCRIPT = path.join(import.meta.dirname, '..', 'kit', 'bin', 'heavy-slot');
 const hasFlock = spawnSync('sh', ['-c', 'command -v flock']).status === 0;
 
@@ -32,6 +32,8 @@ test('heavy commands: type checks, linters, test runners, builds, browser tests'
     'yarn test',
     'pnpm --filter web build',
     'pnpm run test:unit',
+    'pnpm typecheck:app',
+    'pnpm run lint:fix',
     'bun run build',
     'git pull && pnpm build',
     'scripts/check.sh; pnpm lint',
@@ -82,6 +84,42 @@ test('the hook wraps a heavy command, keeps the rest of the input and lifts the 
   assert.match(String(bg.command), / 2 1800 /);
   assert.equal(bg.timeout, undefined);
   assert.equal(heavyInput({ command: 'tsc', timeout: 900_000 }, 2, '/s')!.timeout, 900_000);
+});
+
+test('git commit / push count as heavy when their hook runs a heavy command (plain hooks and husky)', () => {
+  const repo = fs.mkdtempSync(path.join(dir, 'repo-'));
+  const git = (...a: string[]) => spawnSync('git', ['-C', repo, ...a], { encoding: 'utf8' });
+  git('init', '-q');
+  // No hooks: light.
+  assert.equal(heavyGitHook('git commit -m "run the tests"', repo), false);
+  assert.equal(heavyGitHook('git push', repo), false);
+  // husky: core.hooksPath .husky/_, whose hook hands over to .husky/<hook>.
+  fs.mkdirSync(path.join(repo, '.husky', '_'), { recursive: true });
+  for (const h of ['pre-commit', 'pre-push']) fs.writeFileSync(path.join(repo, '.husky', '_', h), '#!/usr/bin/env sh\n. "$(dirname "$0")/h"\n');
+  git('config', 'core.hooksPath', '.husky/_');
+  fs.writeFileSync(path.join(repo, '.husky', 'pre-commit'), '# pnpm test would be slow\nnpx lint-staged\n');
+  fs.writeFileSync(path.join(repo, '.husky', 'pre-push'), 'pnpm typecheck:app || exit 1\npnpm exec vitest run --changed "$base"\n');
+  assert.equal(heavyGitHook('git commit -m "x"', repo), false, 'a commented-out test does not count');
+  assert.equal(heavyGitHook('git push -u origin topic', repo), true);
+  assert.equal(heavyGitHook('git add -A && git push', repo), true);
+  assert.equal(heavyGitHook('timeout 5400 git push -u origin topic', repo), true);
+  assert.equal(heavyGitHook('git push --no-verify', repo), false);
+  assert.equal(heavyGitHook('git push', undefined), false);
+  // The folder of the command's own `cd` and `git -C`.
+  const sub = path.join(repo, 'sub');
+  fs.mkdirSync(sub);
+  assert.equal(heavyGitHook(`cd ${repo} && git push`, os.tmpdir()), true);
+  assert.equal(heavyGitHook(`git -C ${sub} push`, os.tmpdir()), true);
+  assert.equal(heavyGitHook('git push', os.tmpdir()), false);
+  // A plain .git/hooks pre-commit with a type check.
+  git('config', '--unset', 'core.hooksPath');
+  fs.writeFileSync(path.join(repo, '.git', 'hooks', 'pre-commit'), '#!/bin/sh\nnpx tsc --noEmit\n');
+  assert.equal(heavyGitHook('git commit -am "fix"', repo), true);
+  assert.equal(heavyGitHook('git commit -n -m "fix"', repo), false);
+  assert.equal(heavyGitHook('git commit --no-verify -m "fix"', repo), false);
+  // The hook wraps it like any heavy command.
+  assert.match(String(heavyInput({ command: 'git commit -m "fix"' }, 2, '/s', repo)?.command), /^\. '\/s' 2 120 /);
+  assert.equal(heavyInput({ command: 'git commit -m "fix"' }, 2, '/s'), null);
 });
 
 const sh = (cmd: string, env: Record<string, string> = {}) =>

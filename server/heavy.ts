@@ -11,6 +11,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { readTextSafe } from './safefile.ts';
 import { fileURLToPath } from 'node:url';
+import { spawnSync } from 'node:child_process';
 import type { HookCallbackMatcher } from '@anthropic-ai/claude-agent-sdk';
 import { sq } from './places.ts';
 
@@ -28,7 +29,7 @@ export function heavySlots(env: NodeJS.ProcessEnv = process.env, cpus = os.avail
 // A heavy command: a word of its own (start, after a separator, `npx`/`pnpm exec`, a path) and not only asking for
 // help or a version. Package scripts by their usual names count too (`pnpm typecheck`, `npm run lint`, `yarn test`).
 const TOOLS = String.raw`(?:tsc|vue-tsc|eslint|vitest|jest|playwright\s+test|next\s+build|vite\s+build|webpack|nx\s+(?:run|build|test|lint)|turbo\s+(?:run\s+)?(?:build|test|lint|typecheck))`;
-const SCRIPTS = String.raw`(?:pnpm|npm|yarn|bun)(?:\s+-[-\w=]+)*\s+(?:run\s+|-w\s+|--filter\s+\S+\s+)*(?:typecheck|type-check|tsc|lint|test|tests|test:\S+|build|e2e|check)(?=\s|$|[;&|)])`;
+const SCRIPTS = String.raw`(?:pnpm|npm|yarn|bun)(?:\s+-[-\w=]+)*\s+(?:run\s+|-w\s+|--filter\s+\S+\s+)*(?:typecheck|type-check|tsc|lint|test|tests|build|e2e|check)(?::\S+)?(?=\s|$|[;&|)])`;
 const HEAVY = new RegExp(String.raw`(?:^|[\s;&|(\`/]|\bnpx\s+|\bexec\s+)(?:${TOOLS}|${SCRIPTS})(?=\s|$|[;&|)\`])`, 'm');
 const LIGHT = /(?:^|\s)(?:--version|-v|--help|-h|--init|--showConfig|--watch|watch)(?=\s|$)/;
 
@@ -39,6 +40,46 @@ export function isHeavy(command: string): boolean {
   if (/^\s*(?:echo|printf|cat|grep|rg|git\s+(?:log|show|diff|grep|commit))\b/.test(cmd)) return false;
   if (/(?:^|[\s/])heavy-slot\b/.test(command)) return false;
   return !LIGHT.test(cmd);
+}
+
+// `git commit` and `git push` run the repo's pre-commit / pre-push hook, and those often run the type check and the
+// tests (husky). The commit message or branch name says nothing about that, so the hook file decides: a commit or push
+// counts as heavy when its hook runs a heavy command. `--no-verify` (and `commit -n`) skip the hooks.
+const GIT_HOOKED = /(?:^|[\s;&|(])git((?:\s+-C\s+\S+|\s+-c\s+\S+)*)\s+(commit|push)\b([^;&|\n]*)/g;
+
+/** The hook script a git command in `dir` runs, with the husky script it hands over to (empty when there is none). */
+function hookText(dir: string, hook: string): string {
+  const git = (...a: string[]) => {
+    const r = spawnSync('git', ['-C', dir, ...a], { encoding: 'utf8', timeout: 3000 });
+    return r.status === 0 ? r.stdout.trim() : '';
+  };
+  const hooks = git('rev-parse', '--path-format=absolute', '--git-path', 'hooks');
+  if (!hooks) return '';
+  const top = git('rev-parse', '--show-toplevel');
+  const files = [path.join(hooks, hook)];
+  // husky: .husky/_/<hook> only sources .husky/_/h, which runs .husky/<hook>.
+  if (top && path.basename(path.dirname(hooks)) === '.husky') files.push(path.join(top, '.husky', hook));
+  return files.map((f) => readTextSafe(f) ?? '').join('\n');
+}
+
+/** Does this command run a git commit or push whose hook runs a heavy command (in `cwd`, or after its own `cd`)? */
+export function heavyGitHook(command: string, cwd?: string): boolean {
+  if (!cwd) return false;
+  const cmd = command.replace(/(['"]).*?\1/gs, ' ');
+  for (const m of cmd.matchAll(GIT_HOOKED)) {
+    const [, opts, verb, rest] = m;
+    if (/(?:^|\s)--no-verify\b/.test(rest) || (verb === 'commit' && /(?:^|\s)-[a-zA-Z]*n[a-zA-Z]*(?=\s|$)/.test(rest))) continue;
+    // The folder: the last `cd` before it, then `git -C`.
+    let dir = cwd;
+    for (const c of cmd.slice(0, m.index).matchAll(/(?:^|[\s;&|(])cd\s+([^\s;&|)]+)/g)) dir = path.resolve(dir, c[1].replace(/^~(?=\/|$)/, os.homedir()));
+    for (const c of opts.matchAll(/-C\s+(\S+)/g)) dir = path.resolve(dir, c[1]);
+    const text = hookText(dir, verb === 'commit' ? 'pre-commit' : 'pre-push')
+      .split('\n')
+      .filter((l) => !/^\s*#/.test(l))
+      .join('\n');
+    if (text && HEAVY.test(text.replace(/(['"]).*?\1/gs, ' '))) return true;
+  }
+  return false;
 }
 
 /** The slot script every person's user can read: the server kit's copy, else this checkout's. */
@@ -62,9 +103,10 @@ export function wrapHeavy(command: string, slots: number, wait: number, script =
 export const HEAVY_TIMEOUT_MS = 600_000;
 
 /** The new tool input for a heavy Bash call, or null to leave it alone. */
-export function heavyInput(input: Record<string, unknown>, slots = heavySlots(), script?: string): Record<string, unknown> | null {
+export function heavyInput(input: Record<string, unknown>, slots = heavySlots(), script?: string, cwd?: string): Record<string, unknown> | null {
   const command = typeof input.command === 'string' ? input.command : '';
-  if (!slots || !command || !isHeavy(command)) return null;
+  if (!slots || !command || /(?:^|[\s/])heavy-slot\b/.test(command)) return null;
+  if (!isHeavy(command) && !heavyGitHook(command, cwd)) return null;
   const background = input.run_in_background === true;
   return {
     ...input,
@@ -85,8 +127,8 @@ export function heavyHooks(): HookCallbackMatcher[] {
       matcher: 'Bash',
       hooks: [
         async (h) => {
-          const input = (h as { tool_input?: Record<string, unknown> }).tool_input;
-          const next = input && heavyInput(input);
+          const { tool_input: input, cwd } = h as { tool_input?: Record<string, unknown>; cwd?: string };
+          const next = input && heavyInput(input, undefined, undefined, cwd);
           return next ? { hookSpecificOutput: { hookEventName: 'PreToolUse' as const, permissionDecision: 'allow' as const, updatedInput: next } } : {};
         },
       ],
