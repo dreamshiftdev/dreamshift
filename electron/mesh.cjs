@@ -305,13 +305,18 @@ function start({ bin, control, target, state, hostname = deviceName(), port, ssh
 }
 
 /**
- * The live proxy for the Mac's own Taskdesk service (server/macagent.ts reaches the server's computer channel through
- * it): its address and secret, for this person only (0600), gone when the app quits.
+ * The live network on this computer, for this person only (0600), gone when the app quits: the proxy's address and
+ * secret (the Mac's own Taskdesk service reaches the computer channel through it, server/macagent.ts), and for the
+ * kit's commands (kit/lib/meshlive.mjs: export-to, use-server, the gateway's headers, memory sync) the loopback SSH
+ * forward, the server's name on the network, its SSH host keys (GET /api/mesh/hostkeys, pinned by the kit) and the
+ * Chrome relay's port (chromerelay.cjs). Every platform. Any program of this OS user can read it (as everything in the
+ * user's folder); other users cannot.
  */
-function writeLive(file, { url, secret }) {
+function writeLive(file, { url, secret, ssh = '', name = '', chromePort = 0, hostKeys = [] }) {
   fs.mkdirSync(path.dirname(file), { recursive: true });
   const tmp = `${file}.tmp-${process.pid}`;
-  fs.writeFileSync(tmp, `${JSON.stringify({ url, secret, pid: process.pid })}\n`, { mode: 0o600 });
+  const extra = { ...(ssh ? { ssh } : {}), ...(name ? { name } : {}), ...(chromePort ? { chromePort } : {}), ...(hostKeys.length ? { hostKeys } : {}) };
+  fs.writeFileSync(tmp, `${JSON.stringify({ url, secret, ...extra, pid: process.pid })}\n`, { mode: 0o600 });
   fs.renameSync(tmp, file);
 }
 function removeLive(file) {

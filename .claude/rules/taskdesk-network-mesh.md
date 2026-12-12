@@ -27,6 +27,12 @@ paths:
   - "mesh/meshclient/e2e_test.go"
   - "mesh/cmd/taskdesk-net/build-tags"
   - ".github/workflows/mesh.yml"
+  - "electron/chromerelay.cjs"
+  - "electron/chromerelay.test.cjs"
+  - "server/gatewayroute.ts"
+  - "server/gatewayroute.test.ts"
+  - "kit/lib/meshlive.mjs"
+  - "kit/test/meshlive.test.mjs"
   - "deploy/taskdesk-signin-cert.service"
 ---
 
@@ -34,4 +40,6 @@ The Taskdesk network (docs/mesh.md is the spec): a server's own network instead 
 
 Pages and links (docs/mesh.md "Pages and links"): share links (`meshshare.ts`, `share_port`, Settings) are `taskdesk://netshare/<id>` (`parseShareDeepLink` still reads `taskdesk://share/<id>`; the iPhone share extension's `taskdesk://share?id=` never matches); a share may keep its `tailnet` address (dev servers), and `/s/<id>/` on a `*.ts.net` host redirects there (`shareTailnetRedirect`). The phone listener serves `/s/<id>/…` to bearer-token requests at the page's root (`servePhoneShare`) and allows `POST /api/mesh/shares`. One link rule for web, iOS and Android: `web/netlinks.ts` `routeLink` (share, preview, port, server, web), cases `web/netlinks.cases.json` (iOS `NetLinks.swift` + `NetLinksTests`, Android `NetLinks.kt` + `NetLinksTest`: change them together). Web: `previewUrlHere` in the pane (`<id>.share.localhost:<port>` in the desktop app on the network, else `/s/<id>/` in an iframe), `PREVIEW_OK` = electron `WEBVIEW_OK` (test in `netlinks.test.ts`), the preview session's secret only for share origins (`withShareSecret`), md.tsx keeps `taskdesk://netshare` hrefs (`SHARE_HREF`). Phones: iOS `ShareScheme` (`taskdesk-share://<id>/…`, `API.shareFile`), Android `https://<id>.share.taskdesk.invalid` in `shouldInterceptRequest`; no Open in browser/Share for such pages.
 
-See also (notes that name the same files; read them before you change shared rules): `http-server-routes`, `server-mode-install`, `multiplayer`.
+The computer's other ways in without Tailscale (docs/mesh.md "Your Chrome and the other ways in"): the app writes `mesh-live.json` on every platform (`writeLive`: url, secret, ssh forward, server name, `chromePort`, `hostKeys` from `GET /api/mesh/hostkeys` (`sshHostKeys`), `pid`; readable by every program of the same OS user, say so in docs), read by `kit/lib/meshlive.mjs` only while that pid runs (`readLive`; ssh through the forward for a host that is the server's network name and that the person's `ssh -G` config does not send elsewhere, `-o HostName/Port` overrides, `HostKeyAlias`, host keys pinned in the kit's `mesh-known-hosts` with `StrictHostKeyChecking=yes`, never accept-new; the gateway over Tailscale when this computer reaches the server there, else `<proxy>/gateway` with `proxyHeaders`, the key only while the app owns that port, `mayCall`); the Chrome extension through the app's relay (`electron/chromerelay.cjs`: only the exact targets `GET /chromebridge/v2` (upgrade) and `POST /chromebridge/v2/pair` from a `chrome-extension://` Origin, forwarded with the secret and `X-Taskdesk-Chrome-Relay-Port` (its own port) to `/chromebridge?v=2` and `/chromebridge/pair`; v2 is challenge-response, `bridgeProof` = HMAC over nonce and `127.0.0.1:<port>`, in `server/chromebridge.ts` and the extension's `shared.js` (keep them equal, the test checks), never a token to the relay; relay pair codes bound to the port; extension 1.2.0, v1 token path unchanged for Tailscale; port kept as `chromePort` in `server.json`; the app names it in `X-Taskdesk-Chrome-Relay` on its `/api/chromebridge` calls, `bridgeUrlFor`, 409 without it); the person's gateway through `/gateway/u/<person>/…` on the web port (`server/gatewayroute.ts` `handleGateway`: allowed Host, only the caller's own, else 404). Tests `electron/chromerelay.test.cjs`, `server/chromebridge.test.ts`, `server/gatewayroute.test.ts`, `kit/test/meshlive.test.mjs` (also checks the app's `writeLive` against the kit's `readLive`). Live video (WebRTC/TURN) is not over the network yet.
+
+See also (notes that name the same files; read them before you change shared rules): `http-server-routes`, `server-mode-install`, `multiplayer`, `connectors-mcp`, `memory`, `desktop-app`.

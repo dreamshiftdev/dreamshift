@@ -161,8 +161,28 @@ else
   check "$(dirname "$DATA")/run is $USER_NAME 0700 (Mac browser tunnel)" "[ \"\$(stat -c '%U %a' $(dirname "$DATA")/run)\" = '$USER_NAME 700' ]" "run install-server.sh again"
 fi
 
+# The Taskdesk network (docs/mesh.md): the server's own private network. With it, Tailscale is optional.
+MESH_CONTROL="$(envval TASKDESK_MESH_CONTROL)"
+MESH_SOCK=/run/taskdesk-mesh/tailscaled.sock
+if [ -n "$MESH_CONTROL" ]; then
+  echo "Taskdesk network"
+  for unit in taskdesk-headscale taskdesk-mesh; do
+    if systemctl is-active -q "$unit" 2>/dev/null; then ok "$unit is running"; else bad "$unit is not running: sudo systemctl restart $unit (or sudo scripts/server/mesh.sh)"; fi
+  done
+  if have tailscale && [ -S "$MESH_SOCK" ] && MESH_IP="$(tailscale --socket="$MESH_SOCK" ip -4 2>/dev/null | head -1)" && [ -n "$MESH_IP" ]; then
+    ok "the server's node is up ($MESH_IP)"
+    SERVE="$(tailscale --socket="$MESH_SOCK" serve status --json 2>/dev/null || true)"
+    if printf '%s' "$SERVE" | jq -e '.TCP["22"].TCPForward // empty' >/dev/null 2>&1; then ok "SSH is served on the Taskdesk network (private way in)"
+    else warn "SSH is not served on the Taskdesk network: sudo scripts/server/mesh.sh"; fi
+  else
+    bad "the server's node on the Taskdesk network is not up: sudo scripts/server/mesh.sh"
+  fi
+fi
+
 echo "Tailscale"
-if ! have tailscale; then
+if [ -n "$MESH_CONTROL" ] && ! { have tailscale && tailscale ip -4 >/dev/null 2>&1; }; then
+  ok "not used: devices reach this server over the Taskdesk network"
+elif ! have tailscale; then
   warn "Tailscale is not installed"
 elif ! tailscale status >/dev/null 2>&1; then
   warn "Tailscale is not up: sudo tailscale up --ssh"

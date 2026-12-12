@@ -24,6 +24,7 @@ struct TaskdeskApp: App {
     init() {
         KeychainNames.migrate()  // before anything reads a key: older builds named the items differently
         URLProtocol.registerClass(DemoURLProtocol.self) // the demo's calls through URLSession.shared too (push, vault)
+        PerfMetrics.start() // MetricKit's daily numbers and hang stacks, kept for a bug report (Perf.swift)
         #if DEBUG
         // Simulator walkthroughs: `-demoPair taskdesk://pair?…` pairs without the alert (debug builds only).
         if let s = UserDefaults.standard.string(forKey: "demoPair"), let url = URL(string: s), let p = Pairing.from(url: url) { p.save() }
@@ -163,7 +164,7 @@ struct PairView: View {
             Form {
                 Section {
                     // LocalizedStringKey keeps the **bold** of the key cap.
-                    Text(LocalizedStringKey(tr("Scan the phone code from Settings › Taskdesk network › Add a phone, on a computer that is in already. The join link of your server's setup is for a computer: join with the desktop app there first. No Tailscale needed. Server in your tailnet instead? Press **⇧I** on your computer and scan that code, with Tailscale on, on this {device} too.", ["device": Device.name])))
+                    Text(LocalizedStringKey(tr("Scan the phone code from Settings › Places › Taskdesk network › Add a phone, on a computer that is in already. The join link of your server's setup is for a computer: join with the desktop app there first. No Tailscale needed. Server in your tailnet instead? Press **⇧I** on your computer and scan that code, with Tailscale on, on this {device} too.", ["device": Device.name])))
                         .font(.callout)
                     scanner
                         .listRowInsets(EdgeInsets())

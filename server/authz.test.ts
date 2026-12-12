@@ -502,7 +502,7 @@ describe('service: multiplayer', () => {
     const tokenOf = (id: string) => fs.readFileSync(path.join(svc.td, 'mobile-tokens', id), 'utf8').trim();
     const ann = await as('ann@example.com', 'GET', '/api/mobile/pair');
     assert.equal(ann.status, 200);
-    assert.deepEqual(ann.json(), { url: `taskdesk://pair?host=100.64.0.79&port=5999&token=${tokenOf('ann')}`, host: '100.64.0.79', port: 5999 });
+    assert.deepEqual(ann.json(), { url: `taskdesk://pair?host=100.64.0.79&port=5999&token=${tokenOf('ann')}`, host: '100.64.0.79', port: 5999, mesh: false });
     assert.equal(new URL((await as('bob@example.com', 'GET', '/api/mobile/pair')).json().url).searchParams.get('token'), tokenOf('bob'));
     assert.equal((await as(null, 'GET', '/api/mobile/pair')).status, 403);
     assert.equal((await as('eve@example.com', 'GET', '/api/mobile/pair')).status, 403);

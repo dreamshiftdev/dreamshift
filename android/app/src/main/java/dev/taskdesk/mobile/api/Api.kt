@@ -299,6 +299,9 @@ class Api(private val pairing: Pairing) {
         })
 
     suspend fun models(): List<Model> = json.decodeFromString(ListSerializer(Model.serializer()), send("/api/models"))
+    /** The favourite models of the model picker (the same list on every device) and saving the whole list. */
+    suspend fun favorites(): List<dev.taskdesk.mobile.ModelRows.Pick> = json.decodeFromString(FavoritesPage.serializer(), send("/api/settings/favorites")).favorites
+    suspend fun setFavorites(list: List<dev.taskdesk.mobile.ModelRows.Pick>) { send("/api/settings/favorites", "POST", mapOf("favorites" to list.map { mapOf("provider" to it.provider, "model" to it.model) })) }
     /** Slow client: the server may ask each provider for its limits first (the iPhone waits 35 s too). */
     suspend fun providers(): List<ProviderUsage> = json.decodeFromString(ProvidersPage.serializer(), sendRaw("/api/providers", "GET", null, slow = true)).providers
     /** `refresh`: the server asks Claude for every account's numbers now instead of showing the last ones (Refresh). */
@@ -464,3 +467,5 @@ internal fun encode(v: Any?): JsonElement = when (v) {
     is JsonElement -> v
     else -> JsonPrimitive(v.toString())
 }
+
+@kotlinx.serialization.Serializable internal data class FavoritesPage(val favorites: List<dev.taskdesk.mobile.ModelRows.Pick> = emptyList())

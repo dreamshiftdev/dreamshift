@@ -136,6 +136,14 @@ test('the live file for the Mac\'s own service: this person only, gone at quit',
   const f = path.join(dir, 'mesh-live.json');
   m.writeLive(f, { url: 'http://127.0.0.1:31000', secret: 'ab' });
   assert.equal(JSON.parse(fs.readFileSync(f, 'utf8')).secret, 'ab');
+  // For the kit (kit/lib/meshlive.mjs): the SSH forward, the server's name and the Chrome relay, when there.
+  m.writeLive(f, { url: 'http://127.0.0.1:31000', secret: 'ab', ssh: '127.0.0.1:31022', name: 'taskdesk.mesh.internal', chromePort: 41000, hostKeys: ['ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIExample'] });
+  const j = JSON.parse(fs.readFileSync(f, 'utf8'));
+  assert.equal(j.ssh, '127.0.0.1:31022');
+  assert.equal(j.name, 'taskdesk.mesh.internal');
+  assert.equal(j.chromePort, 41000);
+  assert.deepEqual(j.hostKeys, ['ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIExample']);
+  assert.equal(j.pid, process.pid, 'the kit checks the app still runs');
   if (process.platform !== 'win32') assert.equal(fs.statSync(f).mode & 0o777, 0o600);
   m.removeLive(f);
   assert.equal(fs.existsSync(f), false);

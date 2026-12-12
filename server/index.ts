@@ -17,6 +17,7 @@ import { toWire } from './publictask.ts';
 import { handleMacUpgrade } from './macchannel.ts';
 import { setMcpDispatch } from './mcpdispatch.ts';
 import { handleChromeBridgePair, handleChromeBridgeUpgrade } from './chromebridge.ts';
+import { handleGateway, singleGatewayPort } from './gatewayroute.ts';
 import { serverMcp, startMacAgent } from './macagent.ts';
 import fs from 'node:fs';
 import http from 'node:http';
@@ -58,6 +59,9 @@ import * as accounts from './routes/accounts.ts';
 import * as connectors from './routes/connectors.ts';
 import * as logins from './routes/logins.ts';
 import { setLoginsIo, startLogins } from './logins.ts';
+import { handleKitApi } from './kitlink.ts';
+import * as secretRoutes from './routes/secrets.ts';
+import { startSecretMoves } from './secretmigrate.ts';
 import { startComputerKeys } from './computerkey.ts';
 import * as places from './routes/places.ts';
 import * as browser from './routes/browser.ts';
@@ -93,6 +97,7 @@ import * as botRoutes from './routes/bots.ts';
 import * as setupRoutes from './routes/setup.ts';
 import * as updateRoutes from './routes/update.ts';
 import * as meshRoutes from './routes/mesh.ts';
+import { meshConfig, notAPersonText } from './mesh.ts';
 import * as publishRoutes from './routes/publish.ts';
 import * as memoryRoutes from './routes/memory.ts';
 import * as careRoutes from './routes/care.ts';
@@ -137,7 +142,7 @@ if (SOCKET && (await probeSocket(SOCKET)) === 'live') {
 }
 
 const router = new Router();
-for (const m of [publishRoutes, devServerRoutes, tasks, system, speechRoutes, media, accounts, places, settings, mac, connectors, logins, browser, agents, notify, mobilePair, siteLogins, passwordRoutes, todosRoutes, soundRoutes, inboxSendRoutes, inboxRoutes, snippetRoutes, issuesRoutes, whatsappRoutes, channelRoutes, usageRoutes, botRoutes, setupRoutes, updateRoutes, errorRoutes, peopleAdminRoutes, reportRoutes, meshRoutes, memoryRoutes, careRoutes, computerImportRoutes, joinHandoverRoutes, webhookRoutes, sessionImportRoutes]) m.register(router);
+for (const m of [publishRoutes, devServerRoutes, tasks, system, speechRoutes, media, accounts, places, settings, mac, connectors, logins, browser, agents, notify, mobilePair, siteLogins, passwordRoutes, todosRoutes, soundRoutes, inboxSendRoutes, inboxRoutes, snippetRoutes, issuesRoutes, whatsappRoutes, channelRoutes, usageRoutes, botRoutes, setupRoutes, updateRoutes, errorRoutes, peopleAdminRoutes, reportRoutes, meshRoutes, memoryRoutes, careRoutes, computerImportRoutes, joinHandoverRoutes, webhookRoutes, sessionImportRoutes, secretRoutes]) m.register(router);
 
 /** Server-wide changes that are the admin's in multiplayer (in route modules that do not check it themselves). */
 const adminOnly = (method: string, parts: string[]) => parts[1] === 'places' && method !== 'GET';
@@ -229,6 +234,11 @@ const onRequest: http.RequestListener = (req, res) => {
   if (url.pathname.startsWith('/mcp/')) return handleMcpRequest(req, res, url);
   if (url.pathname.startsWith('/vaultmcp/')) return handleMcpRequest(req, res, url, true);
   if (url.pathname.startsWith('/servermcp/')) return handleServerMcpRequest(req, res, url);
+  // The kit's reads and writes of the person's secrets (kitlink.ts): loopback only, the person's kit key.
+  if (url.pathname.startsWith('/kitapi/')) {
+    void handleKitApi(req, res, url).catch(() => res.headersSent || json(res, 500, { error: 'Kit call failed.' }));
+    return;
+  }
   // Incoming webhooks (routes/webhooks.ts): authenticated by per-person secret token so external tools can trigger
   // tasks over Tailscale Funnel or a reverse proxy where Tailscale-User-Login is absent. Off by default.
   if (url.pathname === '/webhook' || url.pathname.startsWith(WEBHOOK_PREFIX)) {
@@ -253,10 +263,11 @@ const onRequest: http.RequestListener = (req, res) => {
       return;
     }
     // Multiplayer: not over the socket of `tailscale serve`, or a login that is not in people.json.
-    if (url.pathname.startsWith('/api/')) json(res, 403, { error: 'Forbidden: sign in with a Tailscale login of this server.' });
+    // On the Taskdesk network the way in is a join code, not a Tailscale login (notAPersonText).
+    if (url.pathname.startsWith('/api/')) json(res, 403, { error: notAPersonText(true, !!meshConfig()) });
     else {
       res.writeHead(403, { 'content-type': 'text/plain; charset=utf-8' });
-      res.end('Forbidden: open Taskdesk through its Tailscale name with a login of this server.');
+      res.end(notAPersonText(false, !!meshConfig()));
     }
     return;
   }
@@ -368,6 +379,13 @@ const onRequest: http.RequestListener = (req, res) => {
       return;
     }
     void handleChromeBridgePair(req, res, ctx).catch(() => res.headersSent || res.writeHead(500).end());
+    return;
+  }
+  // The person's own connector gateway for their computer (gatewayroute.ts): over the Taskdesk network the desktop
+  // app's proxy reaches only this port. Bearer key, no x-taskdesk header (Claude Code calls it); the Host check stops
+  // DNS rebinding, and only the caller's own gateway.
+  if (url.pathname.startsWith('/gateway/') && isServer()) {
+    handleGateway(req, res, url, ctx.person, { allowed: allowedHost, multi: isMultiplayer(), portOf: (id) => getPerson(id)?.gateway?.port, singlePort: singleGatewayPort() });
     return;
   }
   if (url.pathname.startsWith('/api/')) {
@@ -732,6 +750,7 @@ server.listen(PORT, '127.0.0.1', () => {
   if (!DEMO) {
     setLoginsIo({ push: notifyPerson, chat: notifyChat });
     startLogins();
+    startSecretMoves(PORT);
     // The person's computer as a device of its own for their vaults: once linked, its vaults go to the phone too.
     if (isServer()) startComputerKeys();
   }

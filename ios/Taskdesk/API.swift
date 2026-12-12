@@ -9,6 +9,8 @@ struct ModelItem: Codable, Identifiable, Equatable {
     var provider: String
     var id: String
     var label: String?
+    /// The provider's recommended model (the model picker shows it as "Recommended").
+    var isDefault: Bool?
     var key: String { provider + "/" + id }
     var name: String { (label?.isEmpty == false ? label! : id) }
 }
@@ -692,7 +694,7 @@ struct Pairing: Equatable {
 
     /// What the app says to a computer's join code (`isComputerJoin`) instead of "not a connection link".
     static var computerCodeHint: String {
-        tr("This code is for a computer. On a computer that is in already, open Settings › Taskdesk network › Add a phone and scan that code.")
+        tr("This code is for a computer. On a computer that is in already, open Settings › Places › Taskdesk network › Add a phone and scan that code.")
     }
 
     /// Only Tailscale addresses (100.64.0.0/10) or MagicDNS names: a pairing link cannot point the app at another server.
@@ -1022,7 +1024,7 @@ struct API {
     func tasks(etag: String? = nil) async throws -> (tasks: [TaskItem]?, etag: String?) {
         let r = try await exchange("/api/tasks?archived=none", timeout: 10, ifNoneMatch: etag)
         if r.notModified { return (nil, r.etag ?? etag) }
-        return (try JSONDecoder().decode([TaskItem].self, from: r.data), r.etag)
+        return (try Perf.interval("list decode") { try JSONDecoder().decode([TaskItem].self, from: r.data) }, r.etag)
     }
     /// One page of the archive, newest first (`before`: the last page's `next`; nil `next`: no more).
     func archive(before: String? = nil) async throws -> ArchivePage {
@@ -1036,7 +1038,7 @@ struct API {
     func events(_ id: String, etag: String?) async throws -> (events: [ChatEvent]?, etag: String?) {
         let r = try await exchange("/api/tasks/\(id)/events", ifNoneMatch: etag)
         if r.notModified { return (nil, r.etag ?? etag) }
-        return (try JSONDecoder().decode([ChatEvent].self, from: r.data), r.etag)
+        return (try Perf.interval("chat decode") { try JSONDecoder().decode([ChatEvent].self, from: r.data) }, r.etag)
     }
     func folders() async throws -> [Folder] { try JSONDecoder().decode([Folder].self, from: await send("/api/folders")) }
     func me() async throws -> Me { try JSONDecoder().decode(Me.self, from: await send("/api/me", timeout: 6)) }
@@ -1056,6 +1058,14 @@ struct API {
     }
     /// The models of every provider (ids and labels only): the model picker of a task (ModelPicker in TaskDetailView.swift).
     func models() async throws -> [ModelItem] { try JSONDecoder().decode([ModelItem].self, from: await send("/api/models", timeout: 20)) }
+    /// The favourite models of the model picker (the same list on every device) and saving the whole list.
+    func favorites() async throws -> [ModelRows.Pick] {
+        struct Resp: Codable { var favorites: [ModelRows.Pick] }
+        return try JSONDecoder().decode(Resp.self, from: await send("/api/settings/favorites", timeout: 15)).favorites
+    }
+    func setFavorites(_ list: [ModelRows.Pick]) async throws {
+        _ = try await send("/api/settings/favorites", method: "POST", body: ["favorites": list.map { ["provider": $0.provider, "model": $0.model] }], timeout: 15)
+    }
     /// Other providers (Google Antigravity, OpenAI Codex, OpenRouter, …) and their usage limits (read only).
     func providers() async throws -> [ProviderUsage] {
         struct Resp: Codable { var providers: [ProviderUsage] }
