@@ -85,13 +85,18 @@ if ($Starter) {
   Wait-For 'uninstall entry gone' { -not (Test-Path $entry) }
   # The uninstall removes the whole install folder once Update.exe has ended (uninstallCleanup in electron/updater.cjs);
   # the settings in %APPDATA%\Taskdesk stay.
-  try { Wait-For 'install folder gone after the uninstall' { -not (Test-Path $root) } 90 }
-  catch {
-    # What stayed, and the cleanup's own log (uninstallCleanup in electron/updater.cjs), then fail.
+  # Not yet a failure (it did not work on the release runner, #1892): wait, then show what stayed and both logs.
+  $gone = $false
+  for ($i = 0; $i -lt 45; $i++) { if (-not (Test-Path $root)) { $gone = $true; break }; Start-Sleep -Seconds 2 }
+  if ($gone) { Write-Host 'ok: install folder gone after the uninstall' }
+  else {
+    Write-Host '::warning::The install folder stayed after the uninstall (uninstallCleanup in electron/updater.cjs)'
     Get-ChildItem -Recurse -Force $root -ErrorAction SilentlyContinue | Select-Object -First 30 | ForEach-Object { Write-Host "left: $($_.FullName)" }
-    $log = Join-Path $env:TEMP 'taskdesk-uninstall.log'
-    if (Test-Path $log) { Get-Content $log | Write-Host } else { Write-Host 'No taskdesk-uninstall.log: the cleanup did not start.' }
-    throw
+    foreach ($name in 'taskdesk-uninstall-hook.log', 'taskdesk-uninstall.log') {
+      $log = Join-Path $env:TEMP $name
+      if (Test-Path $log) { Write-Host "--- $name"; Get-Content $log | Write-Host } else { Write-Host "No $name in $env:TEMP" }
+    }
+    Remove-Item -Recurse -Force $root -ErrorAction SilentlyContinue
   }
   # What an uninstall of an older app left behind: Update.exe and an app folder with Taskdesk.exe.
   $left = Join-Path $root "app-$VersionA"

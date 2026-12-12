@@ -432,12 +432,28 @@ function handleSquirrelEvent(app, argv = process.argv) {
       app.setLoginItemSettings({ openAtLogin: false, path: updateExe(), args: ['--processStart', `"${exe}"`] });
     } catch {}
     run([`--removeShortcut=${exe}`, '--shortcut-locations=StartMenu,Desktop']);
-    // Then the whole install folder goes, and the settings too when the person says so (uninstallCleanup).
+    // Then the whole install folder goes, and the settings too when the person says so (uninstallCleanup). Each step
+    // goes into %TEMP%\taskdesk-uninstall-hook.log: an uninstall leaves nothing else to look at afterwards.
+    const os = require('node:os');
+    const note = (line) => {
+      try {
+        fs.appendFileSync(path.join(os.tmpdir(), 'taskdesk-uninstall-hook.log'), `${new Date().toISOString()} ${line}\n`);
+      } catch {}
+    };
+    note(`uninstall hook ${process.execPath} parent ${process.ppid}`);
     try {
       const h = windowsHomeFiles();
       const c = uninstallCleanup({ settings: app.getPath('userData'), homeFiles: h.files, homeDir: h.dir });
-      if (c) spawn(c.file, c.args, { cwd: require('node:os').tmpdir(), detached: true, stdio: 'ignore', windowsHide: true }).unref();
-    } catch {}
+      if (!c) note(`no cleanup: ${updateExe()} is not Squirrel's taskdesk folder or missing`);
+      else {
+        const child = spawn(c.file, c.args, { cwd: os.tmpdir(), detached: true, stdio: 'ignore', windowsHide: true });
+        child.on('error', (err) => note(`cleanup did not start: ${err.message}`));
+        note(`cleanup started, pid ${child.pid}`);
+        child.unref();
+      }
+    } catch (err) {
+      note(`cleanup failed: ${err && err.message}`);
+    }
   } else app.quit(); // obsolete: an older version after an update
   return true;
 }
