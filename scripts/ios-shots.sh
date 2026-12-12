@@ -17,6 +17,8 @@ OUT="$ROOT/ios-shots"; DATA="$(mktemp -d)"; IP="${SHOTS_IP:-100.64.0.11}"; PORT=
 # SHOTS_ONLY=imagerefs for a sent message whose "[image #n]" labels show as chips with thumbnails.
 # SHOTS_ONLY=preview for the pages an agent opened in the preview, and elements picked in it (Previews.swift).
 # SHOTS_ONLY=quote for a reply that quotes an earlier message, and a quote above the reply box.
+# SHOTS_ONLY=store for the raw App Store screenshots: the in-app demo (Demo.swift, DemoLive.swift), the same story as
+# Android's. Named store-*; store/compose.py frames them.
 # SHOTS_ONLY=german for the app in German (the person's setting `language`), shots named de-*.
 mkdir -p "$OUT" "$DATA/events"
 [ "${SHOTS_ONLY:-}" = workingchip ] && echo '{"workingChip":true}' > "$DATA/settings.json"
@@ -286,6 +288,7 @@ shot() { # name, wait seconds, launch args…
   local name="$1" wait="$2"; shift 2
   xcrun simctl terminate "$DEV" dev.taskdesk.mobile 2>/dev/null || true
   xcrun simctl launch "$DEV" dev.taskdesk.mobile ${LANG_ARGS[@]+"${LANG_ARGS[@]}"} -demoPair "$PAIR" "$@"
+  [ -z "${BAR:-}" ] || xcrun simctl status_bar "$DEV" override --time "9:41" --dataNetwork wifi --wifiMode active --wifiBars 3 --cellularMode notSupported --batteryState discharging --batteryLevel 100 || true
   sleep "$wait"
   xcrun simctl io "$DEV" screenshot ${SHOTS_DISPLAY:+--display="$SHOTS_DISPLAY" --mask=black} "$OUT/$name.png"
 }
@@ -422,6 +425,29 @@ if [ "${SHOTS_ONLY:-}" = bots ]; then bot_shots; bot_team_shots; kill %1 2>/dev/
 if [ "${SHOTS_ONLY:-}" = addbutton ]; then
   shot 90-add-bar-tasks 8
   shot 91-add-bar-todos 8 -demoSection todos
+  kill %1 2>/dev/null || true; exit 0
+fi
+if [ "${SHOTS_ONLY:-}" = store ]; then
+  # Apple's 9:41 and a full status bar; set again before every shot (a relaunch can drop it), the time as plain text
+  # (an ISO date was ignored: the shots showed the runner's clock).
+  BAR=1
+  shot store-00-warmup 20 -demoInApp 1  # the first start after the install is slow; this one is not used
+  shot store-03-list 8 -demoInApp 1  # before the demo's two working tasks finish (Demo.swift workUntil, 20 s)
+  shot store-01-ask 12 -demoInApp 1 -demoOpen t1
+  shot store-02-pay 10 -demoInApp 1 -demoApproval store-card
+  shot store-04-done 10 -demoInApp 1 -demoOpen t2
+  shot store-05-multi 10 -demoInApp 1 -demoOpen t3
+  shot store-06-working 10 -demoInApp 1 -demoOpen t4
+  shot store-07-live 12 -demoInApp 1 -demoBrowser "https://stats.example.com"
+  shot store-08-bots 12 -demoInApp 1 -demoTeam 1 -demoScrollBots 1
+  shot store-09-bot 12 -demoInApp 1 -demoTeam 1 -demoOpen b1
+  shot store-10-todos 10 -demoInApp 1 -demoSection todos
+  shot store-11-login 10 -demoInApp 1 -demoApproval login
+  xcrun simctl ui "$DEV" appearance dark
+  shot store-21-dark-ask 10 -demoInApp 1 -demoOpen t1
+  shot store-22-dark-list 10 -demoInApp 1
+  shot store-23-dark-pay 10 -demoInApp 1 -demoApproval store-card
+  xcrun simctl ui "$DEV" appearance light
   kill %1 2>/dev/null || true; exit 0
 fi
 if [ "${SHOTS_ONLY:-}" = german ]; then

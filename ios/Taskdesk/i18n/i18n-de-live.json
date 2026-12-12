@@ -19,6 +19,8 @@
  "Accounts and keys": "Konten und Schlüssel",
  "actually paid": "tatsächlich bezahlt",
  "actually paid · plan prices unavailable": "tatsächlich bezahlt · Tarifpreise nicht verfügbar",
+ "actually paid · plan prices from {date}": "tatsächlich bezahlt · Tarifpreise vom {date}",
+ "Prices from {date}, the pricing page could not be read ({source}). {vendor} subscriptions count at the last known prices.": "Preise vom {date}, die Preisseite ({source}) ließ sich nicht lesen. {vendor}-Abos zählen mit den zuletzt bekannten Preisen.",
  "actually paid · some plans unknown": "tatsächlich bezahlt · einige Tarife unbekannt",
  "Add a Claude account": "Claude-Konto hinzufügen",
  "Add a computer": "Computer hinzufügen",

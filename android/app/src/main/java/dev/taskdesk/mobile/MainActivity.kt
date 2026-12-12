@@ -186,8 +186,9 @@ class MainActivity : ComponentActivity() {
                 val smsOpen = vaultPage?.sms?.any { it.state == "pending" } == true
                 LaunchedEffect(smsOpen) { if (smsOpen) dev.taskdesk.mobile.vault.SmsConsent.listen(this@MainActivity, smsConsent) }
                 LaunchedEffect(sub) { store.vault.openPage(sub != null) }
-                // Codes, requests and keys stay out of screenshots and the recent-apps view.
-                val secret = sub != null || store.vault.pending(vaultPage).isNotEmpty()
+                // Codes, requests and keys stay out of screenshots and the recent-apps view. The demo's sample requests
+                // hold nothing secret, so its approval sheet can be shown (the store screenshots).
+                val secret = pairing?.isDemo != true && (sub != null || store.vault.pending(vaultPage).isNotEmpty())
                 LaunchedEffect(secret) {
                     if (secret) window.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
                     else window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)

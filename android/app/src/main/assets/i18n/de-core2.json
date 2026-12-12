@@ -211,6 +211,8 @@
  "{n} days": "{n} Tage",
  "{n} hours": "{n} Stunden",
  "actually paid · plan prices unavailable": "tatsächlich bezahlt · Tarifpreise nicht verfügbar",
+ "actually paid · plan prices from {date}": "tatsächlich bezahlt · Tarifpreise vom {date}",
+ "Prices from {date}, the pricing page could not be read ({source}). {vendor} subscriptions count at the last known prices.": "Preise vom {date}, die Preisseite ({source}) ließ sich nicht lesen. {vendor}-Abos zählen mit den zuletzt bekannten Preisen.",
  "actually paid · some plans unknown": "tatsächlich bezahlt · einige Tarife unbekannt",
  "actually paid": "tatsächlich bezahlt",
  "Plan prices can't be read from {source} right now ({error}). {vendor} subscriptions don't count until an update fixes it.": "Tarifpreise lassen sich gerade nicht von {source} lesen ({error}). {vendor}-Abos zählen nicht, bis ein Update das behebt.",

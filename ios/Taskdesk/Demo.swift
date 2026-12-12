@@ -247,8 +247,8 @@ enum Demo {
             case "/api/issues": return encode(["issues": s.issues, "groups": s.issueGroups, "labels": s.issueLabels, "people": [["id": "demo", "name": "Alice"]], "me": "demo"])
             case "/api/bots": return encode(s.me["multiplayer"] as? Bool == true ? s.bots : [Any]())
             case "/api/people": return encode(s.people)
-            // No server browser in the demo: its live view needs a real server.
-            case "/api/browser": return encode(["enabled": false, "profiles": [Any]()])
+            // The demo's server browser: sample pages in the live view (DemoLive.swift), as on Android.
+            case "/api/browser": return encode(["enabled": true, "profiles": [["name": "demo", "state": "running"]]])
             case "/api/bug-reports": return encode(["sending": false, "offers": s.bugOffers, "reports": s.reports, "repo": "taskdeskdev/taskdesk"])
             case "/api/accounts": return encode([["id": "a1", "email": "alice@example.com", "plan": "Max", "active": true,
                                                   "usage": ["fiveHour": ["pct": 42, "resetsAt": now + 2 * 3_600_000], "sevenDay": ["pct": 71, "resetsAt": now + 3 * 86_400_000]]]])
