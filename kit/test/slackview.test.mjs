@@ -154,3 +154,16 @@ test('slackView members: active people only, paged, cached a day; a send can go 
   assert.equal(posted[0].text, 'hi <@U1>')
   assert.equal(posted[1].reply_broadcast, undefined)
 })
+
+test('slackFileHost: only https on the Slack file host', () => {
+  assert.equal(v.slackFileHost('https://files.slack.com/files-t123/photo.png'), true)
+  for (const u of ['http://files.slack.com/files-t123/photo.png', 'https://files.slack.com.evil.com/x.png', 'https://files.slack.com@evil.com/x.png', 'https://evil.com/files.slack.com/x.png', 'https://slack.com/x.png', 'not a url', ''])
+    assert.equal(v.slackFileHost(u), false, u)
+})
+
+test('userIds: author, mentions, reactions and attachments, once each', () => {
+  const m = { user: 'U111', text: 'hi <@U222> and <@W333> again <@U222>', reactions: [{ users: ['U444', 'U111'] }], attachments: [{ text: 'cc <@U555>' }] }
+  assert.deepEqual([...v.userIds(m)].sort(), ['U111', 'U222', 'U444', 'U555', 'W333'])
+  assert.deepEqual([...v.userIds({})], [])
+  assert.deepEqual([...v.userIds({ user: 'U999', text: 'plain' })], ['U999'])
+})
