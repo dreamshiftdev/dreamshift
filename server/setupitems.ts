@@ -25,6 +25,8 @@ export type SetupItem = {
   recommended?: boolean;
   /** Only where its prerequisites can exist. Elsewhere the item is not shown at all. */
   only?: Platform;
+  /** Only on macOS itself ('mac' is also the own service of the Linux desktop app): what needs pmset and the like. */
+  macosOnly?: boolean;
   /** The manual path: the Settings section that does it (web `SettingsId`), and short steps. */
   manual: { open?: string; label: string; steps: string[]; terminal?: 'github' };
   /** For the setup agent: what it does, what the person still does, how it checks, and optional slow work that can run in the background while asking simpler questions (#1234). */
@@ -362,6 +364,8 @@ export const SETUP_ITEMS: SetupItem[] = [
     title: 'Keep awake',
     about: 'This computer does not sleep while a task works, also with the lid closed.',
     only: 'mac',
+    // pmset: the Linux desktop app's own service is 'mac' too, but has no such switch.
+    macosOnly: true,
     optional: true,
     manual: { open: 'general', label: 'Open settings', steps: ['Settings › General: turn on Keep the computer awake (⇧W).'] },
     agent: {
@@ -388,8 +392,8 @@ export const SETUP_ITEMS: SetupItem[] = [
  *  the rest in the list's order. */
 export const SERVER_FIRST: ItemId[] = ['model', 'github', 'security', 'logins', 'iphone'];
 
-export const itemsFor = (platform: Platform, list: SetupItem[] = SETUP_ITEMS) => {
-  const here = list.filter((i) => !i.only || i.only === platform).map(({ server, ...i }): SetupItem => (server && platform === 'server' ? { ...i, ...server } : i));
+export const itemsFor = (platform: Platform, list: SetupItem[] = SETUP_ITEMS, os: string = process.platform) => {
+  const here = list.filter((i) => (!i.only || i.only === platform) && (!i.macosOnly || os === 'darwin')).map(({ server, ...i }): SetupItem => (server && platform === 'server' ? { ...i, ...server } : i));
   // A computer's list follows the setup session's order too (the model from the tour first), so the checklist beside
   // the session ticks from the top down.
   const ordered = orderBy(here, platform === 'server' ? SERVER_FIRST : ['model', ...COMPUTER_FIRST]);

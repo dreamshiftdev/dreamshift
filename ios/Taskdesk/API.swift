@@ -694,7 +694,7 @@ struct Pairing: Equatable {
 
     /// What the app says to a computer's join code (`isComputerJoin`) instead of "not a connection link".
     static var computerCodeHint: String {
-        tr("This code is for a computer. On a computer that is in already, open Settings › Taskdesk network › Add a phone and scan that code.")
+        tr("This code is for a computer. On a computer that is in already, open Settings › Places › Taskdesk network › Add a phone and scan that code.")
     }
 
     /// Only Tailscale addresses (100.64.0.0/10) or MagicDNS names: a pairing link cannot point the app at another server.

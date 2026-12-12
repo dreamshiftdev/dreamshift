@@ -96,10 +96,12 @@ class MainActivity : ComponentActivity() {
         LinkOpening.net = netHook
         handle(intent)
         Push.register(this)
-        askForNotifications()
         setContent {
             TaskdeskTheme {
                 val pairing by store.pairing.collectAsState()
+                // Notifications are asked once the phone is paired with a real Taskdesk, never before it or in the demo
+                // (it sends none): the same moment as on the iPhone (Store.swift start).
+                LaunchedEffect(pairing) { if (pairing?.isDemo == false) askForNotifications() }
                 val tasks by store.tasks.collectAsState()
                 val archiveMore by store.archiveMore.collectAsState()
                 val loaded by store.loaded.collectAsState()
@@ -605,7 +607,7 @@ class MainActivity : ComponentActivity() {
             val ok = store.pair(data)
             Toast.makeText(this, if (ok) tr("Connected.") else tr("Not a connection link of a Taskdesk on your tailnet."), Toast.LENGTH_LONG).show()
         }
-        // A Taskdesk network join code (Settings › Taskdesk network › Add a phone): the pairing screen shows the progress.
+        // A Taskdesk network join code (Settings › Places › Taskdesk network › Add a phone): the pairing screen shows the progress.
         // Show the error in the pairing screen (or in-app ToastBar when already paired) instead of a system Toast,
         // which Android truncates after two lines (#1358).
         if (data != null && data.startsWith("taskdesk://join")) {
