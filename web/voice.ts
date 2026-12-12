@@ -1,11 +1,12 @@
 // Voice messages on the web and in the Mac app: record in the page, send at once, Taskdesk transcribes afterwards
 // (server/voice.ts). The recording becomes a 16 kHz mono 16-bit WAV, the format the speech to text takes.
 import { firstMic, loadOrder } from './mics.ts';
+import { clientOs } from './device.ts';
 
-export type Recording = { wav: Blob; seconds: number; heard: boolean };
+export type Recording = { wav: Blob; seconds: number; heard: boolean; /** live on-device preview heard while recording */ live?: string };
 
-/** Float samples (any rate) to a 16 kHz mono 16-bit WAV. */
-export function encodeWav(samples: Float32Array, rate: number): Blob {
+/** Float samples (any rate) downsampled to 16 kHz mono 16-bit PCM. */
+export function downsamplePcm16(samples: Float32Array, rate: number): Int16Array {
   const out = Math.floor((samples.length * 16000) / rate);
   const pcm = new Int16Array(out);
   const step = rate / 16000;
@@ -18,6 +19,12 @@ export function encodeWav(samples: Float32Array, rate: number): Blob {
     const v = Math.max(-1, Math.min(1, sum / (b - a)));
     pcm[i] = v < 0 ? v * 0x8000 : v * 0x7fff;
   }
+  return pcm;
+}
+
+/** Float samples (any rate) to a 16 kHz mono 16-bit WAV. */
+export function encodeWav(samples: Float32Array, rate: number): Blob {
+  const pcm = downsamplePcm16(samples, rate);
   const buf = new ArrayBuffer(44 + pcm.byteLength);
   const d = new DataView(buf);
   const str = (o: number, s: string) => [...s].forEach((c, i) => d.setUint8(o + i, c.charCodeAt(0)));
@@ -51,13 +58,17 @@ export class Recorder {
   private stream: MediaStream | null = null;
   private node: ScriptProcessorNode | null = null;
   private chunks: Float32Array[] = [];
+  private pcmPending: Float32Array[] = [];
+  private pcmSamples = 0;
   private loud = 0;
   private lastLevel = 0;
   started = 0;
   private onLevel: (l: number) => void;
+  private onPcm?: (pcm: ArrayBuffer) => void;
 
-  constructor(onLevel: (l: number) => void) {
+  constructor(onLevel: (l: number) => void, onPcm?: (pcm: ArrayBuffer) => void) {
     this.onLevel = onLevel;
+    this.onPcm = onPcm;
   }
 
   static supported(): boolean {
@@ -76,8 +87,25 @@ export class Recorder {
     this.node.onaudioprocess = (e) => {
       const block = new Float32Array(e.inputBuffer.getChannelData(0));
       this.chunks.push(block);
+      const rate = this.ctx?.sampleRate ?? 48000;
+      if (this.onPcm) {
+        this.pcmPending.push(block);
+        this.pcmSamples += block.length;
+        if (this.pcmSamples >= rate * 0.2) {
+          const all = new Float32Array(this.pcmSamples);
+          let o = 0;
+          for (const c of this.pcmPending) {
+            all.set(c, o);
+            o += c.length;
+          }
+          this.pcmPending = [];
+          this.pcmSamples = 0;
+          const pcm = downsamplePcm16(all, rate);
+          this.onPcm(pcm.buffer as ArrayBuffer);
+        }
+      }
       const db = dbfs(block);
-      if (db > -42) this.loud += block.length / (this.ctx?.sampleRate ?? 48000);
+      if (db > -42) this.loud += block.length / rate;
       const now = performance.now();
       if (now - this.lastLevel > 80) {
         this.lastLevel = now;
@@ -108,6 +136,8 @@ export class Recorder {
   cancel() {
     this.close();
     this.chunks = [];
+    this.pcmPending = [];
+    this.pcmSamples = 0;
   }
 
   private close() {
@@ -140,3 +170,53 @@ export function retryableVoice<E extends { id: string; kind: string; voice?: { i
   }
   return undefined;
 }
+
+/** The voice message the chat's Cancel (⌃⌥X) means: the newest one still transcribing (#1238). Events are oldest
+ *  first; one still uploading (no id yet) has nothing to stop on the service. */
+export function cancelableVoice<E extends { id: string; kind: string; voice?: { id: string; state: string } }>(events: readonly E[]): E | undefined {
+  for (let i = events.length - 1; i >= 0; i--) {
+    const v = events[i].kind === 'user' ? events[i].voice : undefined;
+    if (v && v.id !== 'local' && v.state === 'pending') return events[i];
+  }
+  return undefined;
+}
+
+/** A voice bubble's line and its button, on the web, the iPhone and Android alike (voicebubble.cases.json): Cancel while
+ *  it transcribes, Transcribe again once it failed, was cancelled or heard nothing (#1238, #1254). A message still on its
+ *  way (no id yet, `local`) is not on the service: nothing to stop or transcribe again. */
+export type VoiceBubbleNote = 'transcribing' | 'empty' | 'cancelled' | 'stopped' | 'failed' | 'text';
+export function voiceBubble(v: { id: string; state: string; error?: string }): { note: VoiceBubbleNote; action: 'cancel' | 'retry' | null } {
+  const note: VoiceBubbleNote = v.state === 'pending' ? 'transcribing' : v.state === 'empty' ? 'empty' : v.state === 'failed' ? (v.error === 'Cancelled' ? 'cancelled' : v.error === 'Stopped' ? 'stopped' : 'failed') : 'text';
+  const onService = !!v.id && v.id !== 'local';
+  const action = !onService ? null : note === 'transcribing' ? 'cancel' : note === 'text' ? null : 'retry';
+  return { note, action };
+}
+
+/** What went wrong when the microphone did not start, from the browser's error name (getUserMedia). The desktop app's
+ *  dictation bar sorts it the same way (micProblem in electron/micpick.cjs). */
+export type MicProblem = 'none' | 'blocked' | 'busy' | 'other';
+export function micProblem(err: unknown): MicProblem {
+  const name = String((err as { name?: unknown } | null)?.name ?? '');
+  if (['NotFoundError', 'DevicesNotFoundError', 'OverconstrainedError'].includes(name)) return 'none';
+  if (['NotAllowedError', 'PermissionDeniedError', 'SecurityError'].includes(name)) return 'blocked';
+  if (['NotReadableError', 'TrackStartError', 'AbortError'].includes(name)) return 'busy';
+  return 'other';
+}
+
+/** The sentence a person reads when the microphone did not start: never the browser's own text ("Requested device not
+ *  found"), but what to do. `os` is this device's (web/device.ts clientOs), `app` true in the desktop app, where a block
+ *  comes from the system's privacy settings, not the browser's site settings. */
+export function micErrorText(err: unknown, t: (s: string) => string, os: string, app: boolean): string {
+  const p = micProblem(err);
+  if (p === 'none') return t('No microphone found. Connect one and try again.');
+  if (p === 'busy') return t('The microphone is in use or not working. Close other apps that use it and try again.');
+  if (p === 'other') return t('The microphone did not start. Check that it is connected and try again.');
+  if (!app) return t("The microphone is blocked. Allow it for this page in your browser's site settings.");
+  if (os === 'windows') return t('The microphone is blocked. Turn it on in Windows Settings › Privacy & security › Microphone.');
+  if (os === 'mac') return t('The microphone is blocked. Allow Taskdesk in System Settings › Privacy & Security › Microphone.');
+  return t("The microphone is blocked. Check your system's privacy and sound settings.");
+}
+
+/** micErrorText for this device. */
+export const micErrorHere = (err: unknown, t: (s: string) => string) =>
+  micErrorText(err, t, clientOs(), typeof navigator !== 'undefined' && navigator.userAgent.includes('Electron'));

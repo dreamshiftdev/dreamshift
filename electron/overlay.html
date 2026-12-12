@@ -17,6 +17,8 @@
   .text.hint { color: #a8a29b; }
   .mode { flex: none; font-size: 11px; color: #a8a29b; border: 1px solid rgba(255,255,255,.18); border-radius: 6px; padding: 0 5px; }
   .pill.err .bars i { background: #e5484d; }
+  /* An error is a sentence to read (no microphone, blocked): it wraps instead of losing its start. */
+  .pill.err .text { white-space: normal; direction: ltr; }
   .pill.done .bars i { background: #30a46c; }
   .pill.polish .bars i { animation: pulse 0.9s ease-in-out infinite; }
   .pill.polish .bars i:nth-child(odd) { animation-delay: .3s; }
@@ -149,7 +151,8 @@ async function startMic(deviceId, tried = []) {
   } catch (err) {
     myStream && myStream.getTracks().forEach((t) => t.stop());
     myCtx && myCtx.state !== 'closed' && myCtx.close();
-    if (!stale()) dict.micError(err && err.message || err);
+    // The error's name (NotFoundError, NotAllowedError, …): the app says it in plain words (dictation.cjs micText).
+    if (!stale()) dict.micError(err && (err.name || err.message) || err);
   }
 }
 
@@ -193,7 +196,7 @@ dict.on('dict:state', ({ state, message }) => {
   if (state === 'learned') { pill.className = 'pill on done'; setText('Dictation key: ' + message, false); }
   if (state === 'learn-failed') { pill.className = 'pill on err'; setText('That key sends nothing to the Mac. Pick Right Option in View › Dictation.', true); }
   if (['learned', 'learn-failed'].includes(state)) return;
-  if (['empty', 'cancelled', 'done', 'error'].includes(state)) setTimeout(() => { if (!running) pill.className = pill.className.replace(' on', ''); }, state === 'error' ? 2200 : 600);
+  if (['empty', 'cancelled', 'done', 'error'].includes(state)) setTimeout(() => { if (!running) pill.className = pill.className.replace(' on', ''); }, state === 'error' ? 4000 : 600);
 });
 </script>
 </body>

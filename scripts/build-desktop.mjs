@@ -38,6 +38,7 @@ import path from 'node:path';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import { createSigner, peFiles } from './windows-sign.mjs';
+import { buildSetup } from './windows-setup.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const require = createRequire(path.join(root, 'package.json'));
@@ -86,6 +87,9 @@ if (args.includes('--fingerprint')) {
     // What the .deb/.rpm carry of our package repository.
     ...fs.readdirSync(path.join(root, 'deploy', 'linux')).sort().map((f) => `deploy/linux/${f}`),
     'scripts/windows-sign.mjs',
+    // The Windows download's starter around Squirrel's setup.
+    'scripts/windows-setup.mjs',
+    'scripts/windows-setup/TaskdeskSetup.cs',
     // The Taskdesk network's helper (Go), built into the app.
     ...meshSources(),
     // The service the macOS and Linux apps carry.
@@ -96,21 +100,25 @@ if (args.includes('--fingerprint')) {
   console.log(h.digest('hex').slice(0, 16));
   process.exit(0);
 }
-/** The Go files the helper is built from (its module, the client package and the command), sorted. */
+/** The Go files the helper is built from (its module, the client package and the command, its build tags), sorted. */
 function meshSources() {
-  const out = ['mesh/go.mod', 'mesh/go.sum'];
+  const out = ['mesh/go.mod', 'mesh/go.sum', 'mesh/cmd/taskdesk-net/build-tags'];
   for (const d of ['mesh/meshclient', 'mesh/cmd/taskdesk-net']) {
     for (const f of fs.readdirSync(path.join(root, d)).sort()) if (f.endsWith('.go') && !f.endsWith('_test.go')) out.push(`${d}/${f}`);
   }
   return out;
 }
 
-/** Build taskdesk-net for this platform and `arch` into `dir` (Go from PATH or GO); false when there is no Go. */
+/**
+ * Build taskdesk-net for this platform and `arch` into `dir` (Go from PATH or GO); false when there is no Go. With the
+ * tags of mesh/cmd/taskdesk-net/build-tags: no socket beyond loopback, so Windows' firewall never asks about it (#1165).
+ */
 function buildNet(dir, arch = process.arch) {
   const go = process.env.GO || 'go';
   if (spawnSync(go, ['version'], { stdio: 'ignore' }).status !== 0) return false;
   const bin = path.join(dir, platform === 'win32' ? 'taskdesk-net.exe' : 'taskdesk-net');
-  const r = spawnSync(go, ['build', '-trimpath', '-ldflags=-s -w', '-o', bin, './cmd/taskdesk-net'], {
+  const tags = fs.readFileSync(path.join(root, 'mesh', 'cmd', 'taskdesk-net', 'build-tags'), 'utf8').trim();
+  const r = spawnSync(go, ['build', '-trimpath', '-tags', tags, '-ldflags=-s -w', '-o', bin, './cmd/taskdesk-net'], {
     cwd: path.join(root, 'mesh'),
     stdio: 'inherit',
     env: { ...process.env, CGO_ENABLED: '0', GOOS: platform === 'win32' ? 'windows' : platform, GOARCH: arch === 'x64' ? 'amd64' : arch },
@@ -275,6 +283,19 @@ if (WITH_SERVICE) {
   }
 }
 
+// 2a3. Windows: the web UI for the app's own first screen, the welcome tour's "Where should your agents live?"
+// (web/where.tsx, electron/apppage.cjs), since this app has no service to serve it.
+if (platform === 'win32') {
+  const web = path.join(out, 'resources', 'web');
+  // Vite's own bin with this Node: no pnpm.cmd, which Node runs only through a shell on Windows.
+  const vite = path.join(root, 'node_modules', 'vite', 'bin', 'vite.js');
+  const r = spawnSync(process.execPath, [vite, 'build', '--logLevel', 'warn', '--outDir', web, '--emptyOutDir'], { cwd: root, stdio: 'inherit' });
+  if (r.status !== 0 || !fs.existsSync(path.join(web, 'where.html'))) {
+    console.error('Could not build the web UI for the first screen (vite build).');
+    process.exit(1);
+  }
+}
+
 // 2b. Windows: our icon and name in the executable (Explorer, the taskbar, Task Manager), instead of Electron's.
 if (platform === 'win32') {
   const { rcedit } = await import('rcedit');
@@ -291,6 +312,29 @@ if (platform === 'win32') {
       InternalFilename: 'Taskdesk',
     },
   });
+  // The network helper too: a Go binary has no version info, and Windows then shows it as "taskdesk-net" by
+  // "Publisher: Unknown" (Task Manager, a firewall question), whatever its signature says (#1165).
+  const netExe = path.join(app, 'electron', 'taskdesk-net.exe');
+  if (fs.existsSync(netExe)) {
+    await rcedit(netExe, {
+      'file-version': version,
+      'product-version': version,
+      'version-string': {
+        ProductName: 'Taskdesk',
+        FileDescription: 'Taskdesk network',
+        CompanyName: 'Taskdesk',
+        LegalCopyright: `MIT License, Taskdesk contributors`,
+        OriginalFilename: 'taskdesk-net.exe',
+        InternalFilename: 'taskdesk-net',
+      },
+    });
+    // Still a working program after the edit: without its arguments it names what it needs and ends with 1.
+    const r = spawnSync(netExe, [], { encoding: 'utf8', timeout: 20000 });
+    if (r.status !== 1 || !/required/.test(r.stderr || '')) {
+      console.error(`The network helper does not run after its version info was set (exit ${r.status}): ${r.stderr || r.error}`);
+      process.exit(1);
+    }
+  }
 }
 console.log(`Built ${path.relative(root, out)} ${version}, shown as ${shown.version}${build !== null ? ` (build ${build})` : ''} (Electron ${electronVersion})`);
 
@@ -362,6 +406,19 @@ if (args.includes('--installer')) {
     noMsi: true,
     noDelta: true, // every update is the full package: simpler, and no older package needed at build time
   });
+  // The download is our starter around Squirrel's setup (scripts/windows-setup.mjs): a second run while one installs
+  // says so, and a run over an installed Taskdesk starts it with --update-now instead of installing it again.
+  const squirrelSetup = path.join(outRoot, 'SquirrelSetup.exe');
+  fs.renameSync(path.join(installer, 'TaskdeskSetup.exe'), squirrelSetup);
+  try {
+    buildSetup({ out: path.join(installer, 'TaskdeskSetup.exe'), squirrelSetup, version, icon: path.join(root, 'assets', 'Taskdesk.ico') });
+    if (signer) signer.sign([path.join(installer, 'TaskdeskSetup.exe')]);
+  } catch (err) {
+    console.error(`The setup starter failed: ${err.message}`);
+    process.exit(1);
+  } finally {
+    fs.rmSync(squirrelSetup, { force: true });
+  }
   for (const f of fs.readdirSync(installer)) console.log(`Installer: ${path.relative(root, path.join(installer, f))}`);
   if (!signer) console.log('Not signed (no AZURE_SIGNING_* or WINDOWS_CERT_FILE): SmartScreen warns on the first start.');
 }

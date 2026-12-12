@@ -60,5 +60,14 @@
     }
     return null;
   }
-  return { nextDevice, preferredDevice, wireless, inputLabels, chosenDevice, firstMic };
+  /** What went wrong when the microphone did not start, from the browser's error name: 'none' (no microphone),
+   *  'blocked' (not allowed), 'busy' (in use or broken) or 'other'. The same sorting as micProblem in web/voice.ts. */
+  function micProblem(name) {
+    const n = String(name || '');
+    if (['NotFoundError', 'DevicesNotFoundError', 'OverconstrainedError'].includes(n)) return 'none';
+    if (['NotAllowedError', 'PermissionDeniedError', 'SecurityError'].includes(n)) return 'blocked';
+    if (['NotReadableError', 'TrackStartError', 'AbortError'].includes(n)) return 'busy';
+    return 'other';
+  }
+  return { nextDevice, preferredDevice, wireless, inputLabels, chosenDevice, firstMic, micProblem };
 });

@@ -4,7 +4,7 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { APP, APP_CONFIG, APP_TOKEN_KEY, DEFAULT_APP, INSTALL_URL, appFor, appProblem, appTokenAt, installUrl, isGithubMcp, login, needsRenewal, onlyAppLogin, record, refresh, setApp, tokenClientId } from '../lib/github.mjs'
+import { APP, APP_CONFIG, APP_TOKEN_KEY, DEFAULT_APP, INSTALL_URL, appFor, appProblem, appTokenAt, ghAccounts, installUrl, isGithubMcp, login, needsRenewal, onlyAppLogin, record, refresh, setApp, tokenClientId } from '../lib/github.mjs'
 
 const tmp = () => path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'td-gh-')), 'github-app.json')
 const json = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } })
@@ -103,6 +103,28 @@ test('refresh: nothing to do without a file or with a fresh token; a revoked one
   assert.equal(await refresh({ file, now, force: true, fetchImpl, gh: () => assert.fail('no gh') }), 'expired')
 })
 
+test('gh auth status: every account on github.com by its whole login, a managed user\'s short code included', () => {
+  const status = [
+    'github.com',
+    '  ✓ Logged in to github.com account alex_acme (keyring)',
+    '  - Active account: true',
+    '  ✓ Logged in to github.com account octo-cat (keyring)',
+    '  - Active account: false',
+  ].join('\n')
+  assert.deepEqual(ghAccounts(status), ['alex_acme', 'octo-cat'])
+  assert.deepEqual(ghAccounts(`${status}\n${status}`), ['alex_acme', 'octo-cat'])
+  assert.deepEqual(ghAccounts('You are not logged into any GitHub hosts.'), [])
+})
+
+test('one way only: a managed user signed in through the app keeps the login', () => {
+  const file = tmp()
+  fs.writeFileSync(file, JSON.stringify(record({ access_token: 'ghu_app', expires_in: 28800 }, Date.now(), 'alex_acme')))
+  const out = []
+  const cli = { token: () => 'ghu_app', accounts: () => ghAccounts('  ✓ Logged in to github.com account alex_acme (keyring)'), logout: (u) => out.push(u) }
+  assert.equal(onlyAppLogin({ file, cli, gh: () => assert.fail('the token is already there') }), 'ok')
+  assert.deepEqual(out, [])
+})
+
 /** A fake GitHub CLI: its active token, its accounts and what was signed out. */
 function fakeCli(token, accounts) {
   const out = []
@@ -192,7 +214,11 @@ test('appProblem: client IDs Iv1./Iv23…, slugs lowercase with single dashes', 
   assert.match(appProblem({ slug: '', clientId: OWN.clientId }), /slug is missing/)
   for (const slug of ['Acme', 'acme_agents', '-acme', 'acme-', 'acme--agents', 'a'.repeat(35), 'acme agents']) assert.match(appProblem({ slug, clientId: OWN.clientId }), /lowercase/, slug)
   assert.match(appProblem({ slug: 'acme', clientId: '' }), /client ID is missing/)
-  for (const clientId of ['123456', 'Iv1.0123', 'Iv23liAbCdEfGhIjKlM', 'Ov23liAbCdEfGhIjKlMn', 'Iv1.0123456789ABCDEF', 'Iv23li AbCdEfGhIjKlM']) assert.match(appProblem({ slug: 'acme', clientId }), /not a GitHub App client ID/, clientId)
+  for (const clientId of ['123456', 'Ov23liAbCdEfGhIjKlMn', 'iv23liAbCdEfGhIjKlMn']) assert.match(appProblem({ slug: 'acme', clientId }), /not a GitHub App client ID/, clientId)
+  // The right start: the message names what is wrong (#1185), not the start it already has.
+  for (const clientId of ['Iv1.0123', 'Iv23liAbCdEfGhIjKlM', 'Iv23li']) assert.match(appProblem({ slug: 'acme', clientId }), /too short/, clientId)
+  for (const clientId of ['Iv23liAbCdEfGhIjKlMnO', 'Iv1.0123456789abcdef0']) assert.match(appProblem({ slug: 'acme', clientId }), /too long/, clientId)
+  for (const clientId of ['Iv1.0123456789ABCDEF', 'Iv23li AbCdEfGhIjKlM', 'Iv23liAbCdEfGhIjKl-n']) assert.match(appProblem({ slug: 'acme', clientId }), /a character/, clientId)
 })
 
 test('appFor: Taskdesk Agents by default; the own app once set; a broken file means the default', () => {

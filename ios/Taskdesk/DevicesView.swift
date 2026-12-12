@@ -130,7 +130,7 @@ struct DevicesView: View {
                     TextField(tr("Name"), text: $placeName, prompt: Text(tr("Build server"))).textInputAutocapitalization(.never).autocorrectionDisabled()
                     TextField(tr("SSH host"), text: $placeSSH, prompt: Text(tr("my-server or user@host"))).textInputAutocapitalization(.never).autocorrectionDisabled().keyboardType(.URL)
                 } footer: {
-                    Text(tr("A machine the server reaches with SSH (key login, an alias from its ~/.ssh/config or user@host), with Claude Code installed and signed in. Taskdesk checks it right away."))
+                    Text(tr("A machine the server reaches with SSH (key login, an alias from its ~/.ssh/config or user@host), with an AI CLI installed and signed in. Taskdesk checks it right away."))
                 }
                 if let error { Section { Text(error).foregroundStyle(.red).font(.subheadline) } }
             }
@@ -193,13 +193,7 @@ struct DevicesView: View {
         return tr("Offline")
     }
 
-    private func qr(_ text: String) -> UIImage? {
-        let f = CIFilter.qrCodeGenerator()
-        f.message = Data(text.utf8)
-        f.correctionLevel = "M"
-        guard let out = f.outputImage?.transformed(by: CGAffineTransform(scaleX: 8, y: 8)), let cg = CIContext().createCGImage(out, from: out.extent) else { return nil }
-        return UIImage(cgImage: cg)
-    }
+    private func qr(_ text: String) -> UIImage? { QRImage.make(text) }
 
     private func load() async {
         async let a: Void = loadMesh()
@@ -277,5 +271,17 @@ struct DevicesView: View {
             await loadMesh()
         } catch { self.error = error.localizedDescription }
         removing = nil
+    }
+}
+
+/// A QR code of a text (a join code), sharp at any size (draw it with `.interpolation(.none)`). Also the setup
+/// checklist's computer code (OnboardingChecklist.swift).
+enum QRImage {
+    static func make(_ text: String) -> UIImage? {
+        let f = CIFilter.qrCodeGenerator()
+        f.message = Data(text.utf8)
+        f.correctionLevel = "M"
+        guard let out = f.outputImage?.transformed(by: CGAffineTransform(scaleX: 8, y: 8)), let cg = CIContext().createCGImage(out, from: out.extent) else { return nil }
+        return UIImage(cgImage: cg)
     }
 }

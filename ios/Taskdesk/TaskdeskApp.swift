@@ -1,42 +1,58 @@
 import BackgroundTasks
+import Combine
 import SwiftUI
 
 @main
 struct TaskdeskApp: App {
     @UIApplicationDelegateAdaptor(AppDelegate.self) private var delegate
-    @StateObject private var store = Store()
+    /// The app's Store. Held, not observed: the root (`RootView`) reads only whether the app is paired, so a change of
+    /// the list never runs this body again (its sheets, alerts and the link action). Made in `init`, after the keys
+    /// are migrated.
+    @State private var store: Store
     // The app's language (I18n.swift): a change draws every view again in the new language.
     @ObservedObject private var l10n = L10n.shared
     @Environment(\.scenePhase) private var phase
     @State private var offer: Pairing?
+    /// A join with a computer's code (opened from the Camera app) that failed: its error.
+    @State private var joinError: String?
     @State private var code: CodeLink?
+    /// The Store polls (started on `.active` after the background, stopped only in the background).
+    @State private var running = false
+    /// When the app went into the background (nil: it was not, since the last start).
+    @State private var leftAt: Date?
 
     init() {
         KeychainNames.migrate()  // before anything reads a key: older builds named the items differently
         URLProtocol.registerClass(DemoURLProtocol.self) // the demo's calls through URLSession.shared too (push, vault)
+        PerfMetrics.start() // MetricKit's daily numbers and hang stacks, kept for a bug report (Perf.swift)
         #if DEBUG
         // Simulator walkthroughs: `-demoPair taskdesk://pair?…` pairs without the alert (debug builds only).
         if let s = UserDefaults.standard.string(forKey: "demoPair"), let url = URL(string: s), let p = Pairing.from(url: url) { p.save() }
         // `-demoApp 1`: the built-in demo ("Try the demo"), so screenshots need no Taskdesk of their own.
         if UserDefaults.standard.bool(forKey: "demoApp") { Demo.reset(); Demo.pairing.save() }
         #endif
+        _store = State(initialValue: Store())
     }
 
     var body: some Scene {
         WindowGroup {
-            Group {
-                if store.pairing == nil { PairView() } else { TaskListView() }
-            }
+            RootView(store: store)
             .environmentObject(store)
             .id(l10n.lang)
             .environment(\.locale, l10n.locale)
             .tint(Palette.ink)
             // Every link (cards, messages): Safari, or Safari's in-app view when Settings › Behavior says so.
-            .environment(\.openURL, OpenURLAction { LinkOpening.handle($0) })
+            .environment(\.openURL, RootLinks.open)
             .onOpenURL { url in
                 // otpauth://: a verification code to keep (a site's QR code, iOS's "Set Up Verification Codes Using").
                 if url.scheme?.lowercased() == "otpauth" {
                     if store.pairing != nil { code = CodeLink(url: url.absoluteString) }
+                    return
+                }
+                // A share link (`taskdesk://netshare/<id>`, the older `taskdesk://share/<id>`; NetLinks): the shared
+                // page in the preview. The share extension's `taskdesk://share?id=…` has no id in its path: below.
+                if url.scheme?.lowercased() == "taskdesk", case .share = NetLinks.route(url.absoluteString, .none) {
+                    if store.pairing != nil { NetOpen.open(url.absoluteString) }
                     return
                 }
                 // The share sheet's Taskdesk (TaskdeskShare): New task with what was shared.
@@ -44,51 +60,101 @@ struct TaskdeskApp: App {
                     store.takeShared(id: URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first { $0.name == "id" }?.value)
                     return
                 }
+                // Every Taskdesk code: a phone code, a computer's join code (Store.join asks for the token).
                 offer = Pairing.from(url: url)
             }
             .sheet(item: $code) { c in
                 if let link = PwOtpLink(c.url) { AddCodeSheet(link: link).environmentObject(store) }
                 else { BadCodeLink() }
             }
+            .alert(tr("Cannot join"), isPresented: Binding(get: { joinError != nil }, set: { if !$0 { joinError = nil } })) {
+                Button("OK", role: .cancel) {}
+            } message: {
+                Text(joinError ?? "")
+            }
             .alert(tr("Connect to this Taskdesk?"), isPresented: Binding(get: { offer != nil }, set: { if !$0 { offer = nil } }), presenting: offer) { p in
-                Button(tr("Connect")) { store.pair(p) }
+                Button(tr("Connect")) {
+                    if p.needsToken {
+                        Task { do { try await store.join(p) } catch { joinError = error.localizedDescription } }
+                    } else {
+                        store.pair(p)
+                    }
+                }
                 Button(tr("Cancel"), role: .cancel) {}
             } message: { p in
                 Text(tr("Taskdesk at {address}. Connect only to your own Taskdesk or your team's server.", ["address": p.label]))
             }
             .onChange(of: phase, initial: true) { _, p in
-                if p == .active {
-                    WarmNetwork.back()
-                    MeshNet.cameToFront()
-                    store.start()
+                switch p {
+                case .active:
                     // A share the extension could not open the app for: it waits in the App Group.
                     store.takeShared()
+                    // Back from `.inactive` only (Control Center, Face ID, the app switcher): nothing was stopped, so
+                    // nothing starts again.
+                    if running { return }
+                    running = true
+                    // A short look at another app: the connections and who the phone is are still good (Store.start).
+                    let quick = leftAt.map { Date().timeIntervalSince($0) < Store.quickReturn } ?? false
+                    leftAt = nil
+                    WarmNetwork.back()
+                    MeshNet.cameToFront()
+                    store.start(quick: quick)
                     if let p = store.pairing, !p.isDemo {
-                        Task { await Push.shared.checkVault() }
+                        // The approval poll reads the open requests at once; the Mac's logins key check after a real stay away.
+                        if !quick { Task { await Push.shared.checkVault() } }
                         ApprovalCenter.shared.start()
                     }
                     LiveText.removeOldModel()
                     #if DEBUG
                     Dictation.runDemoIfRequested()
                     #endif
-                } else {
+                case .background:
+                    running = false
+                    leftAt = Date()
                     store.stop()
                     ApprovalCenter.shared.stop()
                     // The Taskdesk network's node ends in the background (the next request starts it again), after
                     // a short while: a quick look at another app comes back to a running node and a current list.
-                    if p == .background {
-                        WarmNetwork.leave()
-                        BackgroundRefresh.schedule()
-                    }
+                    WarmNetwork.leave()
+                    BackgroundRefresh.schedule()
+                default:
+                    break // `.inactive`: the app is still on screen (a sheet of iOS over it); the polls go on
                 }
             }
         }
     }
 }
 
-/// First start: pair with Taskdesk (a computer or a shared server). ⇧I in Taskdesk there shows a QR code of a
+/// The welcome screen or the task list: it follows only whether the app is paired, not every change of the Store.
+struct RootView: View {
+    let store: Store
+    @State private var paired: Bool
+
+    @MainActor init(store: Store) {
+        self.store = store
+        _paired = State(initialValue: store.pairing != nil)
+    }
+
+    var body: some View {
+        Group {
+            if paired { TaskListView().modifier(OnboardingGate(store: store)) } else { WelcomeView() }
+        }
+        .onReceive(store.$pairing.map { $0 != nil }.removeDuplicates()) { p in if p != paired { paired = p } }
+        // A new server's setup that was being watched goes on (Create my server, CreateServer.swift).
+        .task { PhoneSetupEngine.resumeIfWatching() }
+    }
+}
+
+/// The root's one link action (made once, not on every redraw).
+@MainActor
+enum RootLinks {
+    static let open = OpenURLAction { LinkOpening.handle($0) }
+}
+
+/// "Yes, I have a code" (WelcomeView): pair with Taskdesk (a computer or a shared server). Every Taskdesk code works:
+/// a server's setup code or a computer's join code (Store.join asks for the phone's token), a phone code, ⇧I's
 /// taskdesk://pair?… link; this screen scans it with the camera right away. Typing the values in is the fallback below
-/// (opened by itself when the camera is off or denied).
+/// (opened by itself when the camera is off or denied). Pushed in WelcomeView's NavigationStack.
 struct PairView: View {
     @EnvironmentObject var store: Store
     @Environment(\.scenePhase) private var phase
@@ -96,50 +162,53 @@ struct PairView: View {
     @State private var manual = false
     @State private var notPairing = false
     @State private var badLink = false
+    /// A computer's join code is joining (Store.join): scanning waits.
+    @State private var joining = false
+    /// The join with a computer's code failed.
+    @State private var joinError: String?
     @State private var host = ""
     @State private var port = "5272"
     @State private var token = ""
 
     var body: some View {
-        NavigationStack {
-            Form {
-                Section {
-                    // LocalizedStringKey keeps the **bold** of the key cap.
-                    Text(LocalizedStringKey(tr("Scan the QR code your server's setup showed you (the join link). A new one: Settings › Taskdesk network › Add a phone, on a computer that is in already. No Tailscale needed. Server in your tailnet instead? Press **⇧I** on your computer and scan that code, with Tailscale on, on this {device} too.", ["device": Device.name])))
-                        .font(.callout)
-                    scanner
-                        .listRowInsets(EdgeInsets())
+        Form {
+            Section {
+                // LocalizedStringKey keeps the **bold** of the key cap.
+                Text(LocalizedStringKey(tr("Scan any Taskdesk code: your server's setup code, a computer code or a phone code from Settings › Places › Taskdesk network. Server in your tailnet instead? Press **⇧I** on your computer and scan that code with Tailscale on.")))
+                    .font(.callout)
+                scanner
+                    .listRowInsets(EdgeInsets())
+                if joining {
+                    HStack(spacing: 8) { ProgressView().controlSize(.small); Text(tr("Joining your server…")).font(.footnote).foregroundStyle(Palette.inkMuted) }
                 }
-                Section {
-                    DisclosureGroup(tr("Enter the details instead"), isExpanded: $manual) {
-                        TextField(tr("Address, e.g. 100.64.0.1"), text: $host).keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
-                        TextField(tr("Port"), text: $port).keyboardType(.numberPad)
-                        SecureField("Token", text: $token).textInputAutocapitalization(.never).autocorrectionDisabled()
-                        Button(tr("Connect")) {
-                            store.pair(Pairing(host: host.trimmingCharacters(in: .whitespaces), port: Int(port) ?? 5272, token: token.trimmingCharacters(in: .whitespaces)))
-                        }
-                        .disabled(!Pairing.isTailnet(host.trimmingCharacters(in: .whitespaces)) || token.count < 32)
-                        Button(tr("Paste the link")) { pasteLink() }
-                        if badLink {
-                            Text(tr("The clipboard holds no connection link of a Taskdesk on your tailnet or a Taskdesk network."))
-                                .font(.footnote).foregroundStyle(Palette.danger)
-                        }
+                if let joinError {
+                    Text(tr("Cannot join: {error}", ["error": joinError])).font(.footnote).foregroundStyle(Palette.danger)
+                }
+            }
+            Section {
+                DisclosureGroup(tr("Enter the details instead"), isExpanded: $manual) {
+                    TextField(tr("Address, e.g. 100.64.0.1"), text: $host).keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
+                    TextField(tr("Port"), text: $port).keyboardType(.numberPad)
+                    SecureField("Token", text: $token).textInputAutocapitalization(.never).autocorrectionDisabled()
+                    Button(tr("Connect")) {
+                        store.pair(Pairing(host: host.trimmingCharacters(in: .whitespaces), port: Int(port) ?? 5272, token: token.trimmingCharacters(in: .whitespaces)))
+                    }
+                    .disabled(!Pairing.isTailnet(host.trimmingCharacters(in: .whitespaces)) || token.count < 32)
+                    Button(tr("Paste the link")) { pasteLink() }
+                    if badLink {
+                        Text(tr("The clipboard holds no connection link of a Taskdesk on your tailnet or a Taskdesk network."))
+                            .font(.footnote).foregroundStyle(Palette.danger)
                     }
                 }
-                Section {
-                    Button(tr("Try the demo")) { store.startDemo() }
-                } footer: {
-                    Text(tr("No Taskdesk yet? The demo shows the app with sample tasks. Nothing runs and nothing leaves this {device}; leave it in Settings.", ["device": Device.name]))
-                }
             }
-            .navigationTitle(tr("Connect to Taskdesk"))
-            .task {
-                camera = await CameraAccess.request()
-                if camera != .granted { manual = true }
-            }
-            // Back from Settings with the camera allowed: scan at once.
-            .onChange(of: phase) { _, p in if p == .active { camera = CameraAccess.current } }
         }
+        .navigationTitle(tr("Connect to Taskdesk"))
+        .task {
+            camera = await CameraAccess.request()
+            if camera != .granted { manual = true }
+        }
+        // Back from Settings with the camera allowed: scan at once.
+        .onChange(of: phase) { _, p in if p == .active { camera = CameraAccess.current } }
     }
 
     @ViewBuilder private var scanner: some View {
@@ -178,21 +247,35 @@ struct PairView: View {
     /// A code in the picture: a pairing link pairs at once (scanning it here is the person's own choice, unlike a link
     /// opened from elsewhere, which asks first in `TaskdeskApp`); anything else shows a short note and scanning goes on.
     private func scanned(_ code: String) {
+        guard !joining else { return }
         guard let url = URL(string: code.trimmingCharacters(in: .whitespacesAndNewlines)), let p = Pairing.from(url: url) else {
             notPairing = true
             return
         }
         notPairing = false
         UINotificationFeedbackGenerator().notificationOccurred(.success)
-        store.pair(p)
+        connect(p)
     }
 
     private func pasteLink() {
-        if let s = UIPasteboard.general.string, let url = URL(string: s.trimmingCharacters(in: .whitespacesAndNewlines)), let p = Pairing.from(url: url) {
+        guard !joining else { return }
+        let link = UIPasteboard.general.string.flatMap { URL(string: $0.trimmingCharacters(in: .whitespacesAndNewlines)) }
+        if let link, let p = Pairing.from(url: link) {
             badLink = false
-            store.pair(p)
+            connect(p)
         } else {
             badLink = true
+        }
+    }
+
+    /// A phone code pairs at once; a computer's join code joins first (Store.join), its error shows here.
+    private func connect(_ p: Pairing) {
+        joinError = nil
+        guard p.needsToken else { return store.pair(p) }
+        joining = true
+        Task {
+            do { try await store.join(p) } catch { joinError = error.localizedDescription }
+            joining = false
         }
     }
 }

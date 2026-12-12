@@ -1,5 +1,5 @@
 // Which GitHub App the GitHub sign-in uses (lib/github.mjs): Taskdesk Agents by default, or a person's own app (slug +
-// client ID, device flow on, no secret). Pure, no imports: the kit, the service and the web's Settings › GitHub check
+// client ID, device flow on, no secret). Pure, no imports: the kit, the service and the web's Settings › Connectors › GitHub check
 // a slug and a client ID with the same rule.
 
 /** Taskdesk's own GitHub App, the default. */
@@ -20,6 +20,14 @@ export function appProblem(app) {
   if (!slug) return 'The app\'s slug is missing (the last part of github.com/apps/<slug>).'
   if (!SLUG.test(slug)) return 'The slug has only lowercase letters, digits and single dashes, like my-taskdesk-agents (the last part of github.com/apps/<slug>).'
   if (!clientId) return 'The client ID is missing (the app\'s settings page on GitHub shows it).'
-  if (!CLIENT_ID.test(clientId)) return 'That is not a GitHub App client ID: it starts with Iv1. or Iv23 (the app\'s settings page on GitHub shows it; not the app ID number).'
+  if (!CLIENT_ID.test(clientId)) {
+    // The right start but not the rest: say what is wrong with it (a cut-off copy, a stray character).
+    if (/^(?:Iv1\.|Iv23)/.test(clientId)) {
+      if (clientId.length < 20) return 'That client ID is too short: a GitHub App\'s has 20 characters. Copy it again from the app\'s settings page on GitHub.'
+      if (clientId.length > 20) return 'That client ID is too long: a GitHub App\'s has 20 characters. Copy it again from the app\'s settings page on GitHub.'
+      return 'That client ID has a character a GitHub App\'s does not have. Copy it again from the app\'s settings page on GitHub.'
+    }
+    return 'That is not a GitHub App client ID: it starts with Iv1. or Iv23 (the app\'s settings page on GitHub shows it; not the app ID number).'
+  }
   return null
 }

@@ -24,10 +24,11 @@ const toolLists = new Map<string, Tool[]>();
 /** The person a task's protected connectors belong to ('' single-user). */
 export const vaultPersonOf = (taskId: string) => (isMultiplayer() ? (getTask(taskId)?.owner ?? '') : '');
 
-/** The protected connectors a task's session gets (the person's accounts that have one). */
+/** The protected connectors a task's session gets (the person's accounts that have one and are not at "Never for
+ *  agents"). */
 export function protectedConnectors(person: string): { name: string; account: Account }[] {
   return accountsOf(person)
-    .filter((a) => a.connector)
+    .filter((a) => a.connector && !a.off)
     .map((a) => ({ name: a.connector!, account: a }));
 }
 
@@ -114,6 +115,16 @@ async function toGateway(personId: string, connector: string, msg: Msg, grant?: 
 
 const toolError = (id: Msg['id'], text: string) => ({ jsonrpc: '2.0', id: id ?? null, result: { content: [{ type: 'text', text }], isError: true } });
 
+/** Google tools whose scopes only an approval with writing carries (Apps Script, Gmail settings: SCOPES in vault.ts),
+ *  also when the tool itself only reads: a read approval's token never has them. */
+const GOOGLE_WRITE_SCOPED = /script|gmail_filter/;
+
+/** The approval a tool call needs: read for read-only tools, except those whose scopes come only with writing. */
+export function toolMode(account: Pick<Account, 'provider'>, tool: string, readOnly: boolean): Mode {
+  if (!readOnly) return 'write';
+  return account.provider === 'google' && GOOGLE_WRITE_SCOPED.test(tool) ? 'write' : 'read';
+}
+
 /** A short, readable line of a tool call for the person's phone: its name and its first arguments. */
 export function callSummary(tool: string, args: unknown): string {
   const parts = Object.entries((args && typeof args === 'object' ? args : {}) as Record<string, unknown>)
@@ -130,7 +141,7 @@ export async function handleVaultMcp(taskId: string, connector: string, msg: Msg
   if (!task) return { jsonrpc: '2.0', id: msg.id, error: { code: -32602, message: 'Unknown task' } };
   const v = taskVaults(task).find((x) => x.name === connector);
   const account = v && accountOfConnector(v.person, v.connector);
-  if (!v || !account) return { jsonrpc: '2.0', id: msg.id, error: { code: -32602, message: `${connector} is not a protected connector of this task` } };
+  if (!v || !account) return { jsonrpc: '2.0', id: msg.id, error: { code: -32602, message: `${connector} is not a connector of this task that asks you` } };
   const personId = v.person;
   connector = v.connector;
   const listKey = `${personId}/${connector}`;
@@ -148,7 +159,7 @@ export async function handleVaultMcp(taskId: string, connector: string, msg: Msg
       list = (r.result as { tools?: Tool[] } | undefined)?.tools ?? [];
       toolLists.set(listKey, list);
     }
-    const mode: Mode = list.find((t) => t.name === tool)?.annotations?.readOnlyHint === true ? 'read' : 'write';
+    const mode = toolMode(account, tool, list.find((t) => t.name === tool)?.annotations?.readOnlyHint === true);
     if (mode === 'write' && !account.write) {
       return toolError(msg.id, `${tool} changes data in ${account.email}, which may only be read (writing was not allowed when it was added on the phone). Use read-only tools, or ask the person to add the account again on the phone with writing on.`);
     }
@@ -159,7 +170,7 @@ export async function handleVaultMcp(taskId: string, connector: string, msg: Msg
       const after = await waitFor(open.id, WAIT_MS);
       if (after?.state === 'denied') return toolError(msg.id, `The person denied access to ${connector} on the phone. Accept it; do not try another way to reach ${account.email}.`);
       if (after?.state === 'ended' && after.endedBy === 'error') return toolError(msg.id, `The person approved, but the phone could not make the access to ${connector}: ${after.error ?? 'unknown error'} This is not a denial: call the tool again to ask again.`);
-      if (after?.state !== 'active') return toolError(msg.id, `${connector} is protected: waiting for the person's approval on the phone (${mode === 'write' ? 'read and write' : 'read only'}). End your turn now with one short line saying so; Taskdesk sends you a message when they decide, then call the tool again.`);
+      if (after?.state !== 'active') return toolError(msg.id, `${connector} asks the person first: waiting for their approval on the phone (${mode === 'write' ? 'read and write' : 'read only'}). End your turn now with one short line saying so; Taskdesk sends you a message when they decide, then call the tool again.`);
       g = after;
     }
     const access = accessOf(g.id);
@@ -182,7 +193,7 @@ export function askAhead(taskId: string, connectorOrEmail: string, reason: strin
   const task = getTask(taskId);
   if (!task) throw new Error('No such task.');
   const v = findTaskVault(task, connectorOrEmail);
-  if (!v) throw new Error(`"${connectorOrEmail}" is not a protected connector of this task. Protected: ${taskVaults(task).map((c) => `${c.name} (${c.account.email})`).join(', ') || 'none'}.`);
+  if (!v) throw new Error(`"${connectorOrEmail}" is not a connector of this task that asks you. Those that ask you: ${taskVaults(task).map((c) => `${c.name} (${c.account.email})`).join(', ') || 'none'}.`);
   const { account, person: personId } = v;
   const mode: Mode = opts.write ? 'write' : 'read';
   const have = activeGrant(taskId, account.id, mode);

@@ -1,6 +1,8 @@
 // Import from your computer (server/computerimport.ts is the design and the pure part). Server only.
 //   GET  /api/import-computer         { available, computer: { id, name, platform, online } | null, scan, result }
-//   POST /api/import-computer/scan    { mac? }: reads what the paired computer has (names and counts) → { computer, at, parts }
+//   POST /api/import-computer/scan    { mac?, passwords? }: reads what the paired computer has (names and counts) → { computer, at, parts };
+//                                     `passwords: true` also looks for a password export in Downloads, Desktop and Documents
+//                                     (on a Mac only then: macOS asks for each folder; the list says so before the click)
 //   POST /api/import-computer/run     { parts, passwords?: { path, vault }, mac? }: imports the ticked parts → { results, summary }
 //   POST /api/import-computer/open    opens the list (Settings › Import from your computer) in the person's open windows;
 //                                     agents may call this one (the setup agent's `import` item), it imports nothing
@@ -14,7 +16,7 @@ import { isServer } from '../mode.ts';
 import { isMultiplayer } from '../people.ts';
 import { actingPerson } from '../authz.ts';
 import { broadcast } from '../store.ts';
-import { computerPlatform, resolveMac, runOnMac, spawnOnMac } from '../macchannel.ts';
+import { computerPlatform, resolveMac, runOnMac, spawnOnMac, type MacPurpose } from '../macchannel.ts';
 import { claudeBin } from '../runner.ts';
 import { modelsReady } from '../modelready.ts';
 import { githubLoginSettled } from '../github.ts';
@@ -23,7 +25,7 @@ import { overviewOf, importItems } from '../pwstore.ts';
 import { parseImport } from '../pwimport.ts';
 import { readMacFile } from './passwords.ts';
 import { applyAction, loadStored, saveStored } from '../setupitems.ts';
-import { IMPORTABLE, SCAN_PS, SCAN_SH, collectScript, isPartId, kitInput, parseCollect, parseScan, partsOf, resultsOf, runKitAs, summaryOf, type FoundPart, type HereState, type PartId, type PartResult, type RawScan } from '../computerimport.ts';
+import { IMPORTABLE, SCAN_PS, collectScript, isPartId, kitInput, looksForPasswords, parseCollect, parseScan, partsOf, scanSh, resultsOf, runKitAs, summaryOf, type FoundPart, type HereState, type PartId, type PartResult, type RawScan } from '../computerimport.ts';
 import type { ComputerPlatform } from '../../web/device.ts';
 
 /** The task id the computer's log and the Mac guard see for these reads (no task: the person's own click). */
@@ -52,9 +54,9 @@ function computerOf(person: string | null, mac?: unknown): Computer | null {
 }
 
 /** A POSIX script on a Mac or Linux computer: `/bin/sh -s` with the script on stdin, so any login shell starts it. */
-function shOnComputer(person: string | null, mac: string, script: string, label: string, timeoutMs: number, maxBytes = 64 << 20): Promise<{ code: number | null; out: string; err: string }> {
+function shOnComputer(person: string | null, mac: string, script: string, label: string, timeoutMs: number, maxBytes = 64 << 20, purpose: MacPurpose = 'import-copy'): Promise<{ code: number | null; out: string; err: string }> {
   return new Promise((resolve) => {
-    const p = spawnOnMac(person, { argv: [], script: '/bin/sh -s', cwd: '~', taskId: TASK, label, mac });
+    const p = spawnOnMac(person, { argv: [], script: '/bin/sh -s', cwd: '~', taskId: TASK, label, mac, purpose });
     const out: Buffer[] = [];
     let size = 0;
     let err = '';
@@ -87,17 +89,20 @@ async function hereState(ctx: Ctx, person: string | null, platform: ComputerPlat
   return { platform, model, github, vaults, memory: memoryMode(person) !== 'off' };
 }
 
-async function scan(ctx: Ctx, person: string | null, mac?: unknown): Promise<Scanned> {
+async function scan(ctx: Ctx, person: string | null, mac?: unknown, passwords = false): Promise<Scanned> {
   const computer = computerOf(person, mac);
   if (!computer) throw new Error('No computer is paired yet. Open the desktop app on it (Mac, Windows or Linux), then trust it in Settings › Your computer (⇧D).');
   if (!computer.online) throw new Error(`${computer.name} is not connected: open the desktop app on it.`);
+  // A Mac's Downloads, Desktop and Documents: only after the person's "Look for an export file" (or a look before).
+  const before = scans.get(keyOf(person));
+  const lookPw = looksForPasswords(computer.platform, passwords || (before?.computer.id === computer.id && before.raw.pwLooked));
   let out: string;
   if (computer.platform === 'windows') {
-    const r = await runOnMac(person, TASK, { command: SCAN_PS, timeoutMs: 120_000, mac: computer.id }, BY);
+    const r = await runOnMac(person, TASK, { command: SCAN_PS, timeoutMs: 120_000, mac: computer.id, purpose: 'import-scan' }, BY);
     if (r.exitCode === null && !r.output) throw new Error(`Could not read ${computer.name}: ${reason(r)}`);
     out = r.output;
   } else {
-    const r = await shOnComputer(person, computer.id, SCAN_SH, 'Import from your computer: what is there (names only)', 180_000, 4 << 20);
+    const r = await shOnComputer(person, computer.id, scanSh(lookPw), lookPw ? 'Import from your computer: what is there, and a password export in Downloads, Desktop, Documents (names only)' : 'Import from your computer: what is there (names only)', 180_000, 4 << 20, 'import-scan');
     if (r.code !== 0) throw new Error(`Could not read ${computer.name}: ${reason(r)}`);
     out = r.out;
   }
@@ -127,7 +132,7 @@ async function run(ctx: Ctx, person: string | null, body: Record<string, unknown
   let claudeMd: string | null = null;
   if (s.computer.platform === 'windows') {
     if (parts.includes('claudeMd')) {
-      const r = await runOnMac(person, TASK, { command: '', action: { name: 'file.read', args: { path: '~/.claude/CLAUDE.md' } }, mac: s.computer.id }, BY);
+      const r = await runOnMac(person, TASK, { command: '', action: { name: 'file.read', args: { path: '~/.claude/CLAUDE.md' } }, mac: s.computer.id, purpose: 'import-copy' }, BY);
       if (r.exitCode === 0) claudeMd = r.output;
       else missing.claudeMd = `Could not read it: ${reason(r)}`;
     }
@@ -201,7 +206,7 @@ export function register(router: Router) {
       }
       if (parts.length === 3 && parts[2] === 'scan' && method === 'POST') {
         const body = await readBody(req);
-        return json(res, 200, view(await scan(ctx, person, body.mac)));
+        return json(res, 200, view(await scan(ctx, person, body.mac, body.passwords === true)));
       }
       if (parts.length === 3 && parts[2] === 'run' && method === 'POST') {
         const body = await readBody(req);

@@ -9,7 +9,8 @@
 // - HTTP connectors with a key (Linear, GitHub) are passed through with their headers filled in here.
 // - HTTP connectors with an OAuth login are passed through with this server's login (gateway-logins.json, 600).
 //   Only the gateway refreshes those tokens, so no other machine ever holds a refresh token that could go stale.
-// It listens on 127.0.0.1 and the Tailscale address only, never on a public interface. Zero dependencies.
+// It listens on 127.0.0.1 and the Tailscale address only, never on a public interface (on the Taskdesk network the
+// computer reaches it through Taskdesk, server/gatewayroute.ts). Zero dependencies.
 import { spawn } from 'node:child_process'
 import crypto from 'node:crypto'
 import fs from 'node:fs'
@@ -18,7 +19,7 @@ import os from 'node:os'
 import path from 'node:path'
 import readline from 'node:readline'
 import { Readable } from 'node:stream'
-import { GATEWAY_TOKEN, secretsOf } from './connectors.mjs'
+import { GATEWAY_TOKEN, offForAgents, secretsOf } from './connectors.mjs'
 import { BIN, CONFIG_DIR, NODE, fill, readJson, writeJson } from './util.mjs'
 import { dropGrantFiles, grantDir, grantEnv, grantOf, readCache, readOnlyTool, writeCache } from './protected.mjs'
 import { signinState } from './signin.mjs'
@@ -118,39 +119,62 @@ const rpcError = (id, message, code = -32000) => ({ jsonrpc: '2.0', id: id ?? nu
 // ---------- OAuth (logins owned by the gateway) ----------
 
 const meta = new Map()
-/** Token and registration endpoints of the server's authorization server (RFC 9728 → RFC 8414, OpenID fallback). */
+/**
+ * Token and registration endpoints of the server's authorization server (RFC 9728 → RFC 8414, OpenID fallback).
+ * Kept for the life of the process, but only when every lookup got an answer: one that got none (no network, a
+ * timeout, a body cut off, 408, 429, 5xx, a bot check) is asked again next time. While the resource's own lookup got
+ * none (which sign-in server it has is unknown), or nothing was found and a lookup got none, it is an error, never a
+ * guess: a code or refresh token would go to that guess. A server that answers every lookup with a definite no gets
+ * the default paths.
+ */
 export async function authServer(serverUrl, f = fetch) {
   if (meta.has(serverUrl)) return meta.get(serverUrl)
   const u = new URL(serverUrl)
+  let unsure
+  const noAnswer = () => new Error(`no answer from the sign-in server of ${u.origin} (${unsure})`)
+  /** The metadata document at this address; null when there is none (or no answer, noted in `unsure`). */
+  const lookup = async (url) => {
+    let r, text
+    try {
+      r = await f(url, { signal: AbortSignal.timeout(10_000) })
+      if (r.ok) text = await r.text()
+    } catch (e) {
+      unsure ??= e.message
+      return null
+    }
+    if (r.status >= 500 || r.status === 408 || r.status === 429 || botCheck(r)) unsure ??= `a lookup answered ${r.status}`
+    if (!r.ok) return null
+    try {
+      const j = JSON.parse(text)
+      return j && typeof j === 'object' ? j : null
+    } catch {
+      return null
+    }
+  }
   let issuer = u.origin
   let scopes
   // The resource the tokens are for: the one the server names (RFC 9728), else its URL. DigitalOcean names
   // https://mcp.digitalocean.com for https://mcp.digitalocean.com/mcp and refuses tokens asked for the URL.
   let resource
   for (const p of [`/.well-known/oauth-protected-resource${u.pathname.replace(/\/$/, '')}`, '/.well-known/oauth-protected-resource']) {
-    try {
-      const r = await f(new URL(p, u.origin), { signal: AbortSignal.timeout(10_000) })
-      if (!r.ok) continue
-      const j = await r.json()
-      if (j.authorization_servers?.[0]) issuer = j.authorization_servers[0]
-      scopes = j.scopes_supported
-      if (typeof j.resource === 'string' && j.resource) resource = j.resource
-      break
-    } catch {}
+    const j = await lookup(new URL(p, u.origin))
+    if (!j) continue
+    if (j.authorization_servers?.[0]) issuer = j.authorization_servers[0]
+    scopes = j.scopes_supported
+    if (typeof j.resource === 'string' && j.resource) resource = j.resource
+    break
   }
+  if (unsure) throw noAnswer()
   const iu = new URL(issuer)
   const tail = iu.pathname.replace(/\/$/, '')
   for (const p of [`/.well-known/oauth-authorization-server${tail}`, `${tail}/.well-known/oauth-authorization-server`, `/.well-known/openid-configuration${tail}`, `${tail}/.well-known/openid-configuration`]) {
-    try {
-      const r = await f(new URL(p, iu.origin), { signal: AbortSignal.timeout(10_000) })
-      if (!r.ok) continue
-      const j = await r.json()
-      if (!j.token_endpoint) continue
-      const m = { ...j, scopes: scopes ?? j.scopes_supported, resource: resource ?? serverUrl }
-      meta.set(serverUrl, m)
-      return m
-    } catch {}
+    const j = await lookup(new URL(p, iu.origin))
+    if (!j?.token_endpoint) continue
+    const m = { ...j, scopes: scopes ?? j.scopes_supported, resource: resource ?? serverUrl }
+    if (!unsure) meta.set(serverUrl, m)
+    return m
   }
+  if (unsure) throw noAnswer()
   // Last resort (older servers): the default paths on the server's origin.
   const m = { token_endpoint: `${u.origin}/token`, authorization_endpoint: `${u.origin}/authorize`, registration_endpoint: `${u.origin}/register`, resource: resource ?? serverUrl }
   meta.set(serverUrl, m)
@@ -220,7 +244,7 @@ export function accessToken(store, name, c, { force = false, f = fetch } = {}) {
 
 /** The default redirect: a localhost page (the interactive login listens there or takes the pasted address). */
 export const LOCAL_REDIRECT = 'http://localhost:53682/callback'
-/** Logins started with --start and not finished yet (PKCE verifier, client), by state; 600, gone after 15 minutes. */
+/** Logins started with --start and not finished yet (PKCE verifier, client, token endpoint), by state; 600, gone after 15 minutes. */
 export const PENDING = path.join(CONFIG_DIR, 'gateway-pending.json')
 const PENDING_MS = 15 * 60_000
 
@@ -275,7 +299,10 @@ export async function startLogin(name, { redirect = LOCAL_REDIRECT, f = fetch, n
     })
     if (botCheck(r)) throw new Error(`${name}: the service's bot protection blocks this server's address (${r.status}), so no sign-in from here`)
     const j = await r.json().catch(() => ({}))
-    if (!r.ok || !j.client_id) throw new Error(`${name}: client registration failed (${r.status})`)
+    // Say the service's own reason (Dropbox: only pre-registered partners; Vercel, Intercom, Square: this return
+    // address is not on their list), not just the status.
+    const why = typeof j.error_description === 'string' ? j.error_description.slice(0, 200) : typeof j.error === 'string' ? j.error : ''
+    if (!r.ok || !j.client_id) throw new Error(`${name}: client registration failed (${r.status}${why ? `: ${why}` : ''})`)
     clientId = j.client_id
     clientSecret = j.client_secret
   }
@@ -284,7 +311,7 @@ export async function startLogin(name, { redirect = LOCAL_REDIRECT, f = fetch, n
   const u = new URL(m.authorization_endpoint)
   u.search = new URLSearchParams({ response_type: 'code', client_id: clientId, redirect_uri: redirect, code_challenge: crypto.createHash('sha256').update(verifier).digest('base64url'), code_challenge_method: 'S256', state, resource: m.resource, ...(m.scopes?.length ? { scope: m.scopes.join(' ') } : {}) }).toString()
   const pending = Object.fromEntries(Object.entries(readJson(PENDING, {})).filter(([, p]) => p.expiresAt > now && p.connector !== name))
-  pending[state] = { connector: name, serverUrl: c.url, redirectUri: redirect, verifier, clientId, ...(clientSecret ? { clientSecret } : {}), expiresAt: now + PENDING_MS }
+  pending[state] = { connector: name, serverUrl: c.url, redirectUri: redirect, verifier, clientId, ...(clientSecret ? { clientSecret } : {}), tokenEndpoint: m.token_endpoint, resource: m.resource, expiresAt: now + PENDING_MS }
   writeJson(PENDING, pending)
   return { connector: name, url: u.toString(), redirectUri: redirect, state, expiresAt: new Date(now + PENDING_MS).toISOString() }
 }
@@ -310,7 +337,8 @@ export async function finishLogin(callbackUrl, { name, f = fetch, now = Date.now
     throw new Error(`${p.connector}: the service said ${q.get('error')}${q.get('error_description') ? ` (${q.get('error_description')})` : ''}`)
   }
   if (!q.get('code')) throw new Error('No code in the address.')
-  const m = await authServer(p.serverUrl, f)
+  // The code goes to the token endpoint of the server the sign-in started with (older waiting logins: look it up).
+  const m = p.tokenEndpoint ? { token_endpoint: p.tokenEndpoint, resource: p.resource } : await authServer(p.serverUrl, f)
   const t = await tokenRequest(m.token_endpoint, { grant_type: 'authorization_code', code: q.get('code'), redirect_uri: p.redirectUri, code_verifier: p.verifier, resource: m.resource }, p, f)
   saveLogin(p.connector, { serverUrl: p.serverUrl, clientId: p.clientId, ...(p.clientSecret ? { clientSecret: p.clientSecret } : {}), redirectUri: p.redirectUri, accessToken: t.access_token, refreshToken: t.refresh_token, expiresAt: t.expires_in ? Date.now() + t.expires_in * 1000 : undefined, at: Date.now() })
   done()
@@ -425,12 +453,16 @@ class Local {
     const p = spawn(cmd, args, { stdio: ['pipe', 'pipe', 'ignore'], cwd: os.homedir(), env: this.env })
     this.proc = p
     readline.createInterface({ input: p.stdout }).on('line', line => this.onLine(line))
-    p.on('exit', () => {
-      for (const { reject } of this.pending.values()) reject(new Error(`${this.name} stopped`))
+    const ended = err => {
+      for (const { reject } of this.pending.values()) reject(err)
       this.pending.clear()
       if (this.proc === p) (this.proc = null), (this.ready = null)
-    })
-    p.on('error', () => {})
+    }
+    p.on('exit', () => ended(new Error(`${this.name} stopped`)))
+    // A command that does not start (ENOENT, EACCES) emits 'error' and never 'exit': fail its calls at once.
+    p.on('error', err => ended(new Error(`${this.name} did not start: ${err.message}`)))
+    // A server that exits before it reads its input: the next write gets EPIPE. Unhandled, that ends the gateway.
+    p.stdin.on('error', () => {})
     this.ready = (async () => {
       const init = await this.call('initialize', { protocolVersion: PROTOCOL, capabilities: { roots: { listChanged: false } }, clientInfo: { name: 'taskdesk-gateway', version: '1' } }, 120_000)
       this.write({ jsonrpc: '2.0', method: 'notifications/initialized' })
@@ -451,7 +483,8 @@ class Local {
     this.timer.unref?.()
   }
   write(m) {
-    this.proc?.stdin.write(`${JSON.stringify(m)}\n`)
+    const stdin = this.proc?.stdin
+    if (stdin && !stdin.destroyed && stdin.writable) stdin.write(`${JSON.stringify(m)}\n`)
   }
   call(method, params, ms = CALL_MS) {
     const id = `g${++this.seq}`
@@ -542,7 +575,7 @@ async function protectedCall(store, name, c, req, res, body, { locals, runComman
   const answer = async m => {
     if (m.id === undefined) return null
     if (!grant) {
-      if (!FREE.has(m.method)) return rpcError(m.id, `${name} is protected: it runs only after its owner approves it on their iPhone (Taskdesk asks when a task calls it).`)
+      if (!FREE.has(m.method)) return rpcError(m.id, `${name} asks you first (level "Asks you"): it runs only after its owner approves it on their phone (Taskdesk asks when a task calls it).`)
       if (m.method === 'ping') return { jsonrpc: '2.0', id: m.id, result: {} }
       if (cache?.[m.method === 'initialize' ? 'init' : 'tools']) {
         if (m.method === 'initialize') return { jsonrpc: '2.0', id: m.id, result: { ...cache.init, protocolVersion: m.params?.protocolVersion ?? cache.init.protocolVersion ?? PROTOCOL } }
@@ -600,10 +633,12 @@ export function serve({ hosts, port = gatewayPort(), single, runCommand = () => 
     // One answer for a wrong key, an unknown person and a wrong path: nothing tells who is on this server.
     const want = store?.secret(TOKEN_NAME)
     if (!sameKey(req.headers.authorization, want)) return send(res, 403, { error: 'forbidden' })
-    if (m[2] === 'connectors') return send(res, 200, { connectors: Object.keys(store.connectors()).sort() })
+    // A connector at "Never for agents" (connectors.mjs offForAgents) is not listed and refuses every call.
+    if (m[2] === 'connectors') return send(res, 200, { connectors: Object.entries(store.connectors()).filter(([, c]) => !offForAgents(c)).map(([n]) => n).sort() })
     const name = m[3]
     const c = store.connectors()[name]
     if (!c) return send(res, 404, rpcError(null, `no connector ${name} on the server`))
+    if (offForAgents(c)) return send(res, 200, rpcError(null, `${name} is turned off for agents (level "Never for agents"). Only the person can change that, in Taskdesk › Connectors.`))
     const chunks = []
     for await (const ch of req) chunks.push(ch)
     const body = Buffer.concat(chunks)
@@ -645,11 +680,20 @@ export function serve({ hosts, port = gatewayPort(), single, runCommand = () => 
   }
 }
 
-/** For the systemd unit: waits for the Tailscale address (tailscaled may come up later), then serves. */
-export async function serveWhenReady({ port = gatewayPort() } = {}) {
-  if (!tailnetAddresses().length) console.error('gateway: waiting up to 5 minutes for a Tailscale address')
-  for (let i = 0; !tailnetAddresses().length && i < 60; i++) await new Promise(r => setTimeout(r, 5000))
-  if (!tailnetAddresses().length) console.error('gateway: no Tailscale address; serving on 127.0.0.1 only')
+/** Whether this machine has Tailscale at all (its command in a system folder). A server only on the Taskdesk network
+ * has none: its people reach the gateway through Taskdesk (server/gatewayroute.ts), on loopback. */
+export function hasTailscale(exists = fs.existsSync) {
+  return ['/usr/bin/tailscale', '/usr/sbin/tailscale', '/usr/local/bin/tailscale'].some(f => exists(f))
+}
+
+/** For the systemd unit: waits for the Tailscale address (tailscaled may come up later), then serves. Without Tailscale
+ * (a server only on the Taskdesk network) at once on loopback. */
+export async function serveWhenReady({ port = gatewayPort(), tailscale = hasTailscale() } = {}) {
+  if (tailscale) {
+    if (!tailnetAddresses().length) console.error('gateway: waiting up to 5 minutes for a Tailscale address')
+    for (let i = 0; !tailnetAddresses().length && i < 60; i++) await new Promise(r => setTimeout(r, 5000))
+    if (!tailnetAddresses().length) console.error('gateway: no Tailscale address; serving on 127.0.0.1 only')
+  }
   const me = ownPerson()
   if (!me) throw new Error(`gateway: no person in ${GATEWAY_FILE} (export-to --user td-<person> writes it)`)
   const g = serve({ port, single: { name: me, dir: CONFIG_DIR } })
