@@ -651,7 +651,7 @@ export function MacDialog({ onClose, onImport }: { onClose: () => void; onImport
   const refused = real ? (real.refused ?? []).filter((p) => p.id !== over.refusedGone) : [];
   const s = real && { ...real, paired: rows[0] ?? null, online: rows.some((m) => m.online) };
   // Every desktop pairs the same way: the Taskdesk app (Mac: its local service; Windows, Linux: the desktop app).
-  const pairHint = tr(clientOs() === "mac" ? "Open Taskdesk on this Mac with this server set: it asks here once." : clientOs() === "windows" || clientOs() === "linux" ? "Keep the Taskdesk desktop app open on this computer with this server set (Tailscale on): it asks here once." : "Open the Taskdesk app on your computer (Mac, Windows or Linux) with this server set: it asks here once.");
+  const pairHint = tr(clientOs() === "mac" ? "Open Taskdesk on this Mac with this server set: it asks here once." : clientOs() === "windows" || clientOs() === "linux" ? "Keep the Taskdesk desktop app open on this computer with this server set: it asks here once." : "Open the Taskdesk app on your computer (Mac, Windows or Linux) with this server set: it asks here once.");
   // The paired computer by its platform ("Run on my Mac"), "computer" while none is paired.
   const cw = computerName(rows.length ? (rows.find((m) => m.primary) ?? rows[0]).platform ?? "mac" : null);
   // The computer's word in the shown language ("Mac", "PC", "Computer").

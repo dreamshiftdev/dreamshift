@@ -9,7 +9,7 @@ import path from 'node:path';
 const data = fs.mkdtempSync(path.join(os.tmpdir(), 'td-mesh-'));
 after(() => fs.rmSync(data, { recursive: true, force: true }));
 process.env.TASKDESK_DATA = data;
-const { joinCode, joinedWithOwnCode, meshConfig, meshDevices, removeDevice, personOfMeshLogin, setHeadscaleForTest, meshLogin } = await import('./mesh.ts');
+const { joinCode, joinedWithOwnCode, meshConfig, meshDevices, removeDevice, personOfMeshLogin, setHeadscaleForTest, meshLogin, notAPersonText } = await import('./mesh.ts');
 const { reloadPeople, personByLogin } = await import('./people.ts');
 
 const person = (id: string, logins: string[], port: number) => ({
@@ -239,4 +239,14 @@ test('sshHostKeys: the server\'s public host keys (type + key, no comment), noth
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test('notAPersonText: on the Taskdesk network the way in is a join code, Tailscale only as the other way', () => {
+  for (const api of [true, false]) {
+    assert.match(notAPersonText(api, true), /Taskdesk network/);
+    assert.match(notAPersonText(api, true), /^Forbidden: /);
+    assert.doesNotMatch(notAPersonText(api, false), /Taskdesk network/);
+  }
+  assert.equal(notAPersonText(true, false), 'Forbidden: sign in with a Tailscale login of this server.');
+  assert.equal(notAPersonText(false, false), 'Forbidden: open Taskdesk through its Tailscale name with a login of this server.');
 });

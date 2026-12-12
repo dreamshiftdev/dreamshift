@@ -94,6 +94,7 @@ import * as botRoutes from './routes/bots.ts';
 import * as setupRoutes from './routes/setup.ts';
 import * as updateRoutes from './routes/update.ts';
 import * as meshRoutes from './routes/mesh.ts';
+import { meshConfig, notAPersonText } from './mesh.ts';
 import * as publishRoutes from './routes/publish.ts';
 import * as memoryRoutes from './routes/memory.ts';
 import * as careRoutes from './routes/care.ts';
@@ -254,10 +255,11 @@ const onRequest: http.RequestListener = (req, res) => {
       return;
     }
     // Multiplayer: not over the socket of `tailscale serve`, or a login that is not in people.json.
-    if (url.pathname.startsWith('/api/')) json(res, 403, { error: 'Forbidden: sign in with a Tailscale login of this server.' });
+    // On the Taskdesk network the way in is a join code, not a Tailscale login (notAPersonText).
+    if (url.pathname.startsWith('/api/')) json(res, 403, { error: notAPersonText(true, !!meshConfig()) });
     else {
       res.writeHead(403, { 'content-type': 'text/plain; charset=utf-8' });
-      res.end('Forbidden: open Taskdesk through its Tailscale name with a login of this server.');
+      res.end(notAPersonText(false, !!meshConfig()));
     }
     return;
   }

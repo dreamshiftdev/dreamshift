@@ -29,6 +29,16 @@ export function meshConfig(env = process.env): { control: string; target: string
   return { control, target: `${name}:80`, mobileTarget: `${name}:${Number(env.TASKDESK_MOBILE_PORT ?? 5272)}` };
 }
 
+/** Why a request that names no person of this server is refused (index.ts): on a server with the Taskdesk network the
+ *  way in is a join code, not a Tailscale login (`api`: the JSON error, else the page's text). Pure. */
+export function notAPersonText(api: boolean, mesh: boolean): string {
+  if (mesh)
+    return api
+      ? 'Forbidden: this device is not on this server\'s Taskdesk network as one of its people. Join it with a code from Settings › Places › Taskdesk network on a device that is in already (or sign in with a Tailscale login of this server).'
+      : 'Forbidden: open Taskdesk in the desktop app or the phone app after joining this server\'s Taskdesk network with a code from Settings › Places › Taskdesk network on a device that is in already (or through its Tailscale name with a login of this server).';
+  return api ? 'Forbidden: sign in with a Tailscale login of this server.' : 'Forbidden: open Taskdesk through its Tailscale name with a login of this server.';
+}
+
 /** The login the mesh node names for a person's devices. */
 export const meshLogin = (personId: string) => `${personId}@${MESH_DOMAIN}`;
 

@@ -239,7 +239,10 @@ const DE = {
   'The internet answers, but names do not resolve. Try another network or DNS server.': 'Das Internet antwortet, aber Namen werden nicht aufgelöst. Versuch ein anderes Netzwerk oder einen anderen DNS-Server.',
   'Open a web page in your browser to sign in to this network.': 'Öffne eine Webseite in deinem Browser, um dich bei diesem Netzwerk anzumelden.',
   'Tailscale is off on this computer': 'Tailscale ist auf diesem Computer aus',
-  'The server is on your tailnet. Turn Tailscale on (menu bar) and Taskdesk connects by itself.': 'Der Server ist in deinem Tailnet. Schalte Tailscale ein (Menüleiste), dann verbindet sich Taskdesk von selbst.',
+  'The server is on your tailnet. Turn Tailscale on and Taskdesk connects by itself.': 'Der Server ist in deinem Tailnet. Schalte Tailscale ein, dann verbindet sich Taskdesk von selbst.',
+  'The server does not answer over the Taskdesk network': 'Der Server antwortet nicht über das Taskdesk-Netzwerk',
+  'The app’s network helper runs, but finds no way to the server. The server may be down, or its port 443 blocked from outside.':
+    'Der Netzwerk-Helfer der App läuft, findet aber keinen Weg zum Server. Der Server ist vielleicht aus, oder sein Port 443 ist von außen gesperrt.',
   'The server’s name does not resolve': 'Der Name des Servers wird nicht aufgelöst',
   'Check the server address, or that Tailscale (or your VPN) is connected.': 'Prüfe die Server-Adresse oder ob Tailscale (oder dein VPN) verbunden ist.',
   'The server does not answer': 'Der Server antwortet nicht',

@@ -210,6 +210,16 @@ export function pairLink(ctx: Ctx, host: string | null = tailscaleIp()): PairRes
   return { ok: true, url: `taskdesk://pair?host=${host}&port=${MOBILE_PORT}&token=${token}`, host, port: MOBILE_PORT };
 }
 
+/** What GET /api/mobile/pair answers (pure). A server on the Taskdesk network (docs/mesh.md) pairs a phone with the
+ *  phone join code instead (⇧I makes it with POST /api/mesh/join, the person's own click), so a missing Tailscale is
+ *  no error there: `mesh: true`, plus the Tailscale link when Tailscale runs too (offered as the other way). Refusals
+ *  (an agent, another person, the listener off) stay refusals. */
+export function pairReply(r: PairResult, mesh: boolean): { status: number; body: Record<string, unknown> } {
+  if (r.ok) return { status: 200, body: { url: r.url, host: r.host, port: r.port, mesh } };
+  if (mesh && r.status === 503) return { status: 200, body: { mesh: true } };
+  return { status: r.status, body: { error: r.error } };
+}
+
 /** Only Tailscale peers (and this Mac) may talk to the listener, also if a packet for the address arrives on another interface. */
 function fromTailnet(req: http.IncomingMessage): boolean {
   const a = (req.socket.remoteAddress ?? '').replace(/^::ffff:/, '');

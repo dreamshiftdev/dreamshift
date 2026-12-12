@@ -487,8 +487,8 @@ export const DE_LOGINS: Record<string, string> = {
   'Confirm on your computer (fingerprint, face or password)…': 'Bestätige an deinem Computer (Fingerabdruck, Gesicht oder Passwort)…',
   'Update Taskdesk on your computer to switch the guard there.': 'Aktualisiere Taskdesk auf deinem Computer, um den Schutz dort umzuschalten.',
   'Open Taskdesk on this Mac with this server set: it asks here once.': 'Öffne Taskdesk auf diesem Mac mit diesem Server: Er fragt hier einmal.',
-  'Keep the Taskdesk desktop app open on this computer with this server set (Tailscale on): it asks here once.':
-    'Lass die Taskdesk-Desktop-App auf diesem Computer mit diesem Server offen (Tailscale an): Sie fragt hier einmal.',
+  'Keep the Taskdesk desktop app open on this computer with this server set: it asks here once.':
+    'Lass die Taskdesk-Desktop-App auf diesem Computer mit diesem Server offen: Sie fragt hier einmal.',
   'Open the Taskdesk app on your computer (Mac, Windows or Linux) with this server set: it asks here once.':
     'Öffne die Taskdesk-App auf deinem Computer (Mac, Windows oder Linux) mit diesem Server: Sie fragt hier einmal.',
   'Trust it and see the log in Taskdesk on the server': 'Vertraue ihm und sieh das Protokoll in Taskdesk auf dem Server',
