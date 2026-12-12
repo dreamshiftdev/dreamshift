@@ -37,7 +37,7 @@ type ClockTime = [number, number];
 type Day =
   | { kind: 'offset'; days: number }
   | { kind: 'weekday'; weekday: number }
-  | { kind: 'weekend' }
+  | { kind: 'weekend'; next?: boolean }
   | { kind: 'month'; months: number; first?: boolean }
   | { kind: 'date'; month: number; date: number; year?: number }
   | { kind: 'after'; milliseconds: number };
@@ -86,7 +86,7 @@ function parseDay(s: string): NamedDay | null {
   const used = isNext ? 2 : 1;
   if (word === 'week' || word === 'woche') return isNext ? { day: { kind: 'weekday', weekday: 1 }, rest: take(used) } : null;
   if (word === 'weekend' || word === 'wochenende' || (word === 'the' && w1 === 'weekend'))
-    return { day: { kind: 'weekend' }, rest: take(word === 'the' ? 2 : used) };
+    return { day: { kind: 'weekend', ...(w0 === 'next' || w0 === 'nächste' || w0 === 'nächsten' ? { next: true } : {}) }, rest: take(word === 'the' ? 2 : used) };
   if (word === 'month' || word === 'monat') {
     if (!isNext) return null;
     return { day: { kind: 'month', months: 1, first: true }, rest: take(used) };
@@ -269,10 +269,11 @@ export function resolveReminder(intent: Reminder | null, nowMs: number, context:
   if (day?.kind === 'weekend') {
     // The weekend the person is in when its time is still ahead ("this weekend" on a Saturday or Sunday, #1783):
     // its Saturday, else its Sunday; weekdays mean the coming Saturday; a weekend fully behind, the one after.
+    // "Next weekend" on a Saturday or Sunday skips the one under way.
     const sat = new Date(today);
     const g = today.getUTCDay();
     sat.setUTCDate(sat.getUTCDate() + (g === 0 ? -1 : 6 - g));
-    for (const add of [0, 1, 7]) {
+    for (const add of day.next && (g === 6 || g === 0) ? [7] : [0, 1, 7]) {
       const d = new Date(sat);
       d.setUTCDate(sat.getUTCDate() + add);
       d.setUTCHours(...(time ?? [9, 0]), 0, 0);

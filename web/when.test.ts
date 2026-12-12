@@ -215,6 +215,21 @@ test('a yearless February 29 reminder uses the next leap day', () => {
   assert.equal(parseWhen('Feb 30', NOW), null);
 });
 
+test('the weekend on a Saturday or Sunday is the one already under way, not next week\'s', () => {
+  // Saturday 21 Nov 2026 and Sunday 22 Nov 2026; the next weekend starts Saturday 28 Nov.
+  for (const s of ['weekend', 'this weekend', 'the weekend']) {
+    assert.equal(parseWhen(s, d(2026, 11, 21, 8)), d(2026, 11, 21), `${s} on Saturday morning`);
+    assert.equal(parseWhen(s, d(2026, 11, 21, 10)), d(2026, 11, 22), `${s} on Saturday after 9`);
+    assert.equal(parseWhen(s, d(2026, 11, 22, 8)), d(2026, 11, 22), `${s} on Sunday morning`);
+    assert.equal(parseWhen(s, d(2026, 11, 22, 10)), d(2026, 11, 28), `${s} on Sunday after 9`);
+  }
+  assert.equal(parseWhen('weekend 3pm', d(2026, 11, 21, 10)), d(2026, 11, 21, 15));
+  assert.equal(parseWhen('wochenende', d(2026, 11, 21, 8)), d(2026, 11, 21));
+  // "Next weekend" on a weekend still means the one after it.
+  assert.equal(parseWhen('next weekend', d(2026, 11, 21, 8)), d(2026, 11, 28));
+  assert.deepEqual(suggestWhen('this weekend', d(2026, 11, 21, 10)), [{ label: 'This weekend', at: d(2026, 11, 22) }]);
+});
+
 test('times and dates', () => {
   assert.equal(parseWhen('14:00', NOW), d(2026, 11, 20, 14));
   assert.equal(parseWhen('3pm', NOW), d(2026, 11, 20, 15));
