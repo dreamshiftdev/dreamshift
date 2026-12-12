@@ -250,12 +250,16 @@ const DE = {
   'Tailscale is off on this computer': 'Tailscale ist auf diesem Computer aus',
   'The server is on your tailnet. Turn Tailscale on and Taskdesk connects by itself.': 'Der Server ist in deinem Tailnet. Schalte Tailscale ein, dann verbindet sich Taskdesk von selbst.',
   'The server does not answer over the Taskdesk network': 'Der Server antwortet nicht über das Taskdesk-Netzwerk',
-  'The app’s network helper runs, but finds no way to the server. The server may be down, or its port 443 blocked from outside.':
-    'Der Netzwerk-Helfer der App läuft, findet aber keinen Weg zum Server. Der Server ist vielleicht aus, oder sein Port 443 ist von außen gesperrt.',
+  'The app’s network helper runs, but finds no way to the server. This network may block it (a company firewall: turn on your VPN or try a hotspot), or the server is down.':
+    'Der Netzwerk-Helfer der App läuft, findet aber keinen Weg zum Server. Dieses Netzwerk sperrt ihn vielleicht (eine Firmen-Firewall: schalte dein VPN ein oder nimm einen Hotspot), oder der Server ist aus.',
+  'This network blocks the server': 'Dieses Netzwerk sperrt den Server',
+  'A firewall on this network ({vendor}) stands between you and the server. The server itself is probably fine: turn on your VPN or use another network (a hotspot).':
+    'Eine Firewall in diesem Netzwerk ({vendor}) steht zwischen dir und dem Server. Der Server selbst läuft wahrscheinlich: schalte dein VPN ein oder nimm ein anderes Netzwerk (einen Hotspot).',
   'The server’s name does not resolve': 'Der Name des Servers wird nicht aufgelöst',
   'Check the server address, or that Tailscale (or your VPN) is connected.': 'Prüfe die Server-Adresse oder ob Tailscale (oder dein VPN) verbunden ist.',
   'The server does not answer': 'Der Server antwortet nicht',
-  'There is no route to it: Tailscale or the VPN is not connected, or the server is down.': 'Es gibt keinen Weg zu ihm: Tailscale oder das VPN ist nicht verbunden, oder der Server ist aus.',
+  'There is no route to it: this network may block it (a company firewall: turn on your VPN or try a hotspot), Tailscale or the VPN is not connected, or the server is down.':
+    'Es gibt keinen Weg zu ihm: dieses Netzwerk sperrt ihn vielleicht (eine Firmen-Firewall: schalte dein VPN ein oder nimm einen Hotspot), Tailscale oder das VPN ist nicht verbunden, oder der Server ist aus.',
   'The server refuses the connection': 'Der Server lehnt die Verbindung ab',
   'The machine is up, but Taskdesk is not running on it.': 'Die Maschine läuft, aber Taskdesk läuft nicht darauf.',
   'Secure connection to the server failed': 'Sichere Verbindung zum Server fehlgeschlagen',
