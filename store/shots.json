@@ -1,5 +1,5 @@
 {
- "about": "Order and captions of the store screenshots (store/compose.py). ios/android: the raw shot's file name (ipad: the iPad's own, false: not on the iPad); the raw shot's file name; iosText/androidText: a caption only for that store; duoSlide: the open iPhone Duo in the iPhone series. duo: the iPhone Duo series (raw: the Duo lane's shot of the inner screen).",
+ "about": "Order and captions of the store screenshots (store/compose.py). ios/android: the raw shot's file name (ipad: the iPad's own, false: not on the iPad); iosText/androidText: a caption only for that store; duoSlide: the open iPhone Duo in the iPhone series. duo: the iPhone Duo series (raw: the Duo lane's shot of the inner screen).",
  "shots": [
   {
    "id": "answer",
