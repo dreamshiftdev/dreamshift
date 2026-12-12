@@ -725,7 +725,7 @@ async function main() {
       return statusline()
     case 'codex-usage': {
       const { codexUsageRows } = await import('../lib/codexusage.mjs')
-      console.log(JSON.stringify(await codexUsageRows(...rest.slice(0, 3))))
+      console.log(JSON.stringify(await codexUsageRows(...rest.slice(0, 3), opt('--account'))))
       return
     }
     case 'usage': {

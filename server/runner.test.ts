@@ -345,9 +345,9 @@ test('Codex exit 1 preserves the turn failure and routes workspace credit exhaus
   }
 });
 
-test('Codex records each model response for the task owner, including on resume', async (t) => {
+for (const id of ['codex-usage', 'codex-2']) test(`Codex records each model response for the task owner, including on resume (${id})`, async (t) => {
   const { loadRows } = await import('./usagelog.ts');
-  const provider = { id: 'codex-usage', kind: 'codex', name: 'Codex', models: [''] };
+  const provider = { id, kind: 'codex', name: 'Codex', models: [''] };
   const providersFile = path.join(data, 'providers.json');
   const previousProviders = fs.existsSync(providersFile) ? fs.readFileSync(providersFile) : undefined;
   fs.writeFileSync(providersFile, JSON.stringify([provider]));
@@ -371,7 +371,8 @@ test('Codex records each model response for the task owner, including on resume'
   const task = store.createTask({ prompt: 'p', cwd: work, model: '', provider: provider.id, owner: 'sam' });
   const threadId = randomUUID();
   const home = path.join(log, 'td-sam');
-  const sessionDir = path.join(home, '.codex', 'sessions', '2026', '01', '01');
+  const codexHome = id === 'codex-2' ? path.join(home, '.codex-accounts', id) : path.join(home, '.codex');
+  const sessionDir = path.join(codexHome, 'sessions', '2026', '01', '01');
   fs.mkdirSync(sessionDir, { recursive: true });
   const file = path.join(sessionDir, `rollout-2026-01-01T10-00-00-${threadId}.jsonl`);
   const started = Date.now();
@@ -418,6 +419,10 @@ test('Codex records each model response for the task owner, including on resume'
     ['sam', 'task', 'codex', 'gpt-small', 20, 0, 0, 2],
     ['sam', 'task', 'codex', 'gpt-test', 40, 20, 0, 4],
   ]);
+  for (const op of ['', 'boundary-', 'context-', 'completed-']) {
+    const args = fs.readFileSync(path.join(log, `${unitForTask(op + task.id)}.args`), 'utf8');
+    assert.equal(args.includes(`--account\n${id}\n`), id === 'codex-2', op || 'exec');
+  }
 });
 
 test('Send now works on non-Claude engines: stops the running step and delivers the queued message at once', { timeout: 30_000 }, async () => {
