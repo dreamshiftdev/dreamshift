@@ -196,7 +196,7 @@ export function ImportComputer({
       >
         {!scan && busy === "scan" && <div className="mrow muted">{tr("Reading what is on {name}…", { name: computer.name })}</div>}
         {!scan && busy !== "scan" && (
-          <SetRow label={tr("Nothing read yet")} sub={tr("Read shows what {name} has: only names and counts. {name} asks you once to allow it. Nothing is copied until you tick parts and import.", { name: computer.name })} />
+          <div className="mrow muted">{tr("Read shows what {name} has: only names and counts. {name} asks you once to allow it. Nothing is copied until you tick parts and import.", { name: computer.name })}</div>
         )}
         {scan?.parts.map((p) => {
           const r = resultOf(p.id);
