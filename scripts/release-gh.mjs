@@ -379,11 +379,13 @@ export async function planStable({ commit, branch, olderDesktop = false } = {}) 
     const stable = newestStable(names)
     const head = rb ? commitOf(ref) : null
     if (rb && !head) throw new Error(`No branch ${ref}.`)
+    // From master: a hotfix's beta (release/X.Y, an older minor) is not on master and never its stable.
+    const trunk = rb ? null : new Set(trunkTags(names, pkgVersionAt(commitOf(ref).sha)))
     const betas = releaseTags(names)
       .filter((t) => {
         if (t.beta === null) return false
         if (stable && compareVersions(t.version, stable.version) <= 0) return false
-        if (!rb) return true
+        if (!rb) return trunk.has(t.tag)
         const v = parseVersion(t.version)
         if (v.major !== rb.major || v.minor !== rb.minor) return false
         return contains(tags.find((x) => x.name === t.tag).sha, head.sha)
