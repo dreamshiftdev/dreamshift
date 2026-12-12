@@ -25,7 +25,7 @@ export type MailFile = { name: string; size: number; mime: string };
 export type MailMessage = { id: string; html?: string; text?: string; from: string; to?: string; cc?: string; files: MailFile[] };
 export type MailInput = { channel: string; connector?: string; account?: string; ext: string };
 export function readMail(a: MailInput, opts?: { fetcher?: typeof fetch; dir?: string }): Promise<{ ok: boolean; messages?: MailMessage[]; labels?: string[]; error?: string; unsupported?: boolean }>;
-export function mailParts(payload: unknown): { html: string | null; text: string | null; files: (MailFile & { id?: string })[]; inline: (MailFile & { id?: string; cid: string })[] };
+export function mailParts(payload: unknown): { html: string | null; text: string | null; files: (MailFile & { id?: string; data?: string })[]; inline: (MailFile & { id?: string; cid: string })[] };
 export function splitAddresses(v: string): string[];
 export type MirrorAction = 'archive' | 'inbox' | 'read' | 'unread';
 export type MirrorInput = { channel: string; connector?: string; account?: string; ext: string; action: MirrorAction; ts?: string };
