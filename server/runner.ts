@@ -5780,11 +5780,14 @@ export const watchDeps: WatchDeps = {
     const r = await runGate(cmd, t.cwd, owner, t.id, COMMAND_TIMEOUT_MS);
     return { code: r.timedOut ? null : r.code, out: r.out };
   },
-  tab: async (taskId) => {
+  tab: async (taskId, host) => {
     if (!isServer()) return null;
-    const tab = await taskTab(getTask(taskId)?.owner ?? null, taskId).catch(() => null);
+    const owner = getTask(taskId)?.owner ?? null;
+    // The tab on the sign-in's site first; after a redirect to another site, the tab the agent used last.
+    const tab = (await taskTab(owner, taskId, host).catch(() => null)) ?? (await taskTab(owner, taskId).catch(() => null));
     return tab ? { url: tab.url, title: tab.title } : null;
   },
+  owner: (taskId) => getTask(taskId)?.owner ?? null,
   through: (taskId, ask, note) => {
     patchEvent(taskId, ask.id, { watch: { ...ask.watch, done: Date.now() } });
     void send(taskId, note, 'continue', 'system', ask.id);

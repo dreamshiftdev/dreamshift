@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { ChatEvent } from './store.ts';
-import { browserStep, checkWatches, parseWatch, resetWatchState, signInPage, WATCH_MS, watchedCards, type CardWatch, type WatchDeps } from './cardwatch.ts';
+import { browserStep, checkEvery, checkWatches, parseWatch, resetWatchState, signInPage, WATCH_MS, watchedCards, type CardWatch, type WatchDeps } from './cardwatch.ts';
 
 const SIGNIN = 'https://app.example.com/login';
 
@@ -33,6 +33,13 @@ test('watchedCards: open cards with a command or a browser watch, not done, not 
   assert.equal(watchedCards([ask({ deciding: true })], 2_000).length, 0);
   assert.equal(watchedCards([ask({ watch: { command: 'true', done: 5 } })], 2_000).length, 0);
   assert.equal(watchedCards([ask()], 1_000 + WATCH_MS + 1).length, 0);
+  assert.equal(watchedCards([{ ...ask(), hidden: 'rewound' } as ChatEvent], 2_000).length, 0);
+});
+
+test('checkEvery: 10 s at first, then less often', () => {
+  assert.equal(checkEvery(0), 10_000);
+  assert.equal(checkEvery(20 * 60_000), 30_000);
+  assert.equal(checkEvery(2 * 3_600_000), 60_000);
 });
 
 test('signInPage: identity providers, login and consent pages; callbacks and app pages are not', () => {
@@ -46,6 +53,8 @@ test('signInPage: identity providers, login and consent pages; callbacks and app
     'https://app.example.com/sign-in',
     'https://app.example.com/users/sign_in',
     'https://dash.example.com/?redirect_uri=https%3A%2F%2Fx',
+    'https://api-1234.duosecurity.com/frame/v4/auth',
+    'https://app.example.com/signup/complete-profile?next=/x',
   ])
     assert.equal(signInPage(u), true, u);
   for (const u of [
@@ -63,6 +72,8 @@ test('signInPage: identity providers, login and consent pages; callbacks and app
 
 test('browserStep: armed on a sign-in page, through after it stayed off them twice', () => {
   let s = { armed: false, hits: 0 };
+  // The card's own page counts only when it is a sign-in page: a settings page shows no redirect to tell it.
+  assert.equal(browserStep(s, 'https://app.example.com/settings/keys', 'https://app.example.com/settings/keys').state.armed, false);
   // A tab that never was on a sign-in page proves nothing.
   let r = browserStep(s, SIGNIN, 'https://app.example.com/home');
   assert.deepEqual(r, { state: s, through: false });
@@ -99,6 +110,7 @@ function deps(evs: ChatEvent[], over: Partial<WatchDeps> = {}) {
       (a as { answered?: boolean }).answered = true;
     },
     who: () => 'Alex',
+    owner: () => null,
     ...over,
   };
   return { d, done };
@@ -113,12 +125,15 @@ test('checkWatches: a command that exits 0 answers the card once', async () => {
   await checkWatches(d, 2_000);
   assert.equal(done.length, 0);
   code = 0;
-  await checkWatches(d, 3_000);
+  // Not again before 10 s.
+  await checkWatches(d, 5_000);
+  assert.equal(done.length, 0);
+  await checkWatches(d, 12_000);
   assert.equal(done.length, 1);
   assert.match(done[0].note, /gh auth status/);
   assert.match(done[0].note, /Logged in to github\.com as alex/);
   assert.match(done[0].note, /Alex did the step/);
-  await checkWatches(d, 4_000);
+  await checkWatches(d, 30_000);
   assert.equal(done.length, 1);
   assert.deepEqual(runs, ['gh auth status', 'gh auth status']);
 });
@@ -129,9 +144,9 @@ test('checkWatches: a server-browser sign-in answers the card once the tab left 
   const urls = [SIGNIN, 'https://accounts.google.com/o/oauth2/auth?x=1', 'https://app.example.com/projects', 'https://app.example.com/projects'];
   let i = 0;
   const { d, done } = deps(evs, { tab: async () => ({ url: urls[Math.min(i++, urls.length - 1)], title: 'Projects' }) });
-  for (let k = 0; k < 3; k++) await checkWatches(d, 2_000 + k);
+  for (let k = 0; k < 3; k++) await checkWatches(d, 2_000 + k * 10_000);
   assert.equal(done.length, 0);
-  await checkWatches(d, 3_000);
+  await checkWatches(d, 40_000);
   assert.equal(done.length, 1);
   assert.match(done[0].note, /app\.example\.com\/projects/);
   assert.match(done[0].note, /"Projects"/);
@@ -157,4 +172,19 @@ test('checkWatches: a card the person answered while the check ran stays as it i
   });
   await checkWatches(d, 2_000);
   assert.equal(done.length, 0);
+});
+
+test('checkWatches: after a handover the command never runs as the new owner', async () => {
+  resetWatchState();
+  let runs = 0;
+  const evs = [ask({ watch: { command: 'true', owner: 'alice' } })];
+  const { d, done } = deps(evs, { run: async () => (runs++, { code: 0, out: '' }), owner: () => 'bob' });
+  await checkWatches(d, 2_000);
+  assert.equal(runs, 0);
+  assert.equal(done.length, 0);
+  const ok = deps(evs, { run: async () => (runs++, { code: 0, out: '' }), owner: () => 'alice' });
+  resetWatchState();
+  await checkWatches(ok.d, 2_000);
+  assert.equal(runs, 1);
+  assert.equal(ok.done.length, 1);
 });

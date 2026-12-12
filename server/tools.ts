@@ -420,7 +420,7 @@ function taskdeskToolDefs(taskId: string, outcome: () => ToolOutcome): ToolDef[]
         if (watchCmd && typeof watchCmd === 'object') return text(`${watchCmd.error} Call ask_user again.`, true);
         // The command runs on this machine: a task on another place (SSH, the person's computer) would check the wrong one.
         if (watchCmd && getTask(taskId)?.place) return text(`watch runs only for tasks on this ${isServer() ? 'server' : 'computer'}; this task runs elsewhere. Leave watch out (check the state yourself later and close the card with close_question) and call ask_user again.`, true);
-        const cardWatch: CardWatch | null = watchCmd || login ? { ...(watchCmd ? { command: watchCmd } : {}), ...(login ? { browser: true } : {}) } : null;
+        const cardWatch: CardWatch | null = watchCmd || login ? { ...(watchCmd ? { command: watchCmd, owner: getTask(taskId)?.owner ?? null } : {}), ...(login ? { browser: true } : {}) } : null;
         const ev = addEvent(taskId, {
           kind: 'ask',
           question: args.question,
