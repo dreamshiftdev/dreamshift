@@ -219,13 +219,13 @@ struct TaskListView: View {
             }
         }
         .sheet(isPresented: $showSettings) { SettingsView() }
-        .sheet(isPresented: $addServer) { PairView(onClose: { addServer = false }).environmentObject(store) }
-        // Another server became current (the switcher, Settings › Server): the open task and the page beside it were the
-        // old server's.
-        .onChange(of: store.pairing?.id) { _, _ in
+        // Add server… (the pairing screen as a sheet), and another server becoming current (the switcher, Settings ›
+        // Server): the open task and the page beside it were the old server's. One modifier, so this long chain stays
+        // quick for the type checker.
+        .modifier(ServerSwitchEffects(store: store, current: store.pairing?.id, addServer: $addServer) {
             if selected != nil { selected = nil }
             if beside != nil { beside = nil }
-        }
+        })
         .fullScreenCover(isPresented: $showQuickLink) { if let u = QuickLink.url(quickLink) { SafariView(url: u).ignoresSafeArea() } }
         .fullScreenCover(isPresented: $showBrowser) { if let api = store.api { LiveBrowserView(api: api, url: browserURL) } }
         .sheet(isPresented: $showLogins) { NavigationStack { LoginsView().toolbar { ToolbarItem(placement: .confirmationAction) { Button(tr("Done")) { showLogins = false } } } } }
@@ -1611,5 +1611,19 @@ struct WhoFilter: View {
         .listRowInsets(EdgeInsets(top: 0, leading: 0, bottom: 4, trailing: 0))
         .listRowBackground(Color.clear)
         .listRowSeparator(.hidden)
+    }
+}
+
+/// TaskListView's server switch effects: the Add server… sheet and the reset when another server became current.
+private struct ServerSwitchEffects: ViewModifier {
+    let store: Store
+    let current: String?
+    @Binding var addServer: Bool
+    let onSwitch: () -> Void
+
+    func body(content: Content) -> some View {
+        content
+            .sheet(isPresented: $addServer) { PairView(onClose: { addServer = false }).environmentObject(store) }
+            .onChange(of: current) { _, _ in onSwitch() }
     }
 }
