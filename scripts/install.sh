@@ -124,6 +124,18 @@ elif [ "${XPC_SERVICE_NAME:-}" = "$LABEL" ]; then
   RESTART_AT_END=1
   ok "Service: restarts when this script is done"
 else
+  # An automatic update (update-mac.sh --auto): a session that started during this install would end with the
+  # restart. Wait for a moment without one, until the update's deadline (scripts/agent-sessions.sh).
+  if [ -n "${TASKDESK_RESTART_WAIT_UNTIL:-}" ] && [ -f "$ROOT/scripts/agent-sessions.sh" ]; then
+    # shellcheck source=scripts/agent-sessions.sh
+    . "$ROOT/scripts/agent-sessions.sh"
+    if td_sessions_running; then
+      echo "$(date '+%F %T') the service restart waits: an agent session is running"
+      td_wait_sessions "$TASKDESK_RESTART_WAIT_UNTIL" \
+        && echo "$(date '+%F %T') no agent session runs any more: restarting the service" \
+        || echo "$(date '+%F %T') an agent session still runs at the update's deadline: restarting anyway (the sessions resume)"
+    fi
+  fi
   progress restarting
   "$ROOT/scripts/restart-service.sh"
 fi

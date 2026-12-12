@@ -624,7 +624,14 @@ function markReady(conn: Conn) {
   const key = keyOf(person);
   const map = connsOf(key);
   const old = map.get(node.id);
-  if (old && old !== conn) old.ws.close(4000, 'replaced');
+  if (old && old !== conn) {
+    // Its sessions wait for this connection (the same agent instance takes them back with `procs`).
+    detachProcs(old);
+    old.ws.close(4000, 'replaced');
+  }
+  // Sessions held for an earlier instance of the computer's service: that one is gone, and they with it.
+  const held = detached.get(jobKey(key, node.id));
+  if (held && held.agent !== conn.agent) dropDetached(jobKey(key, node.id), 'The Taskdesk service on the computer restarted while it ran.');
   conn.ready = true;
   map.set(node.id, conn);
   const d = load();
@@ -682,6 +689,10 @@ function attach(ws: WebSocket, person: string | null, node: MacNode) {
       if (m.t === 'stats') rememberGuard(key, conn);
     }
     if (m.t === 'stats' || m.t === 'pong') return;
+    if (m.t === 'procs') {
+      if (conn.ready) reattachProcs(conn, Array.isArray((m as { ids?: unknown }).ids) ? ((m as { ids: unknown[] }).ids.filter((x) => typeof x === 'string') as string[]) : []);
+      return;
+    }
     if (m.t === 'out' || m.t === 'err' || m.t === 'exit') {
       const p = typeof m.id === 'string' ? conn.procs.get(m.id) : undefined;
       if (!p) return;
@@ -861,11 +872,11 @@ function attach(ws: WebSocket, person: string | null, node: MacNode) {
       job.resolve({ exitCode: typeof m.exitCode === 'number' ? m.exitCode : null, output: String(m.output ?? '').slice(-OUTPUT_MAX), ms: Number(m.ms) || 0, mac: conn.host, ...(m.error ? { error: String(m.error).slice(0, 500) } : {}) });
     }
   });
-  ws.on('close', () => {
+  ws.on('close', (code) => {
     clearInterval(ping);
     if (conn.ready) macAway(key, conn);
-    for (const p of conn.procs.values()) p.finish(null, null, 'The computer went offline while it ran.');
-    conn.procs.clear();
+    // 4001: the computer's channel was turned off on purpose (macagent.ts stopMacAgent): its processes ended there.
+    detachProcs(conn, code === STOPPED_CLOSE);
     const map = conns.get(key);
     if (map?.get(node.id) === conn) {
       map.delete(node.id);
@@ -884,6 +895,74 @@ function attach(ws: WebSocket, person: string | null, node: MacNode) {
     }
   });
   ws.on('error', () => {});
+}
+
+/**
+ * Sessions of a computer whose channel dropped (jobKey → the agent instance that runs them, and them). A computer that
+ * can reattach (cap "reattach", macagent.ts holdProcs) keeps them running for its grace; here they wait a little
+ * longer, their stdin and kill queued, until the same agent instance is back and names them (`procs`). Otherwise, or
+ * when it is not back in time, they end as before: "went offline".
+ */
+const detached = new Map<string, { agent: string; procs: Map<string, MacProc>; timer: NodeJS.Timeout }>();
+let detachMs = Number(process.env.TASKDESK_MAC_DETACH_MS) || 120_000;
+const WENT_OFFLINE = 'The computer went offline while it ran.';
+
+/** The close code of a computer that turned its channel off on purpose (macagent.ts stopMacAgent). */
+export const STOPPED_CLOSE = 4001;
+
+function detachProcs(conn: Conn, stopped = false) {
+  if (!conn.procs.size) return;
+  const procs = [...conn.procs.values()];
+  conn.procs.clear();
+  if (stopped || !conn.agent || !conn.info.caps.includes('reattach')) {
+    for (const p of procs) p.finish(null, null, WENT_OFFLINE);
+    return;
+  }
+  const jk = jobKey(keyOf(conn.person), conn.node.id);
+  let d = detached.get(jk);
+  if (d && d.agent !== conn.agent) (dropDetached(jk, WENT_OFFLINE), (d = undefined));
+  if (d) clearTimeout(d.timer);
+  const entry = d ?? { agent: conn.agent, procs: new Map<string, MacProc>(), timer: null as unknown as NodeJS.Timeout };
+  for (const p of procs) {
+    p.hold();
+    entry.procs.set(p.id, p);
+  }
+  entry.timer = setTimeout(() => dropDetached(jk, WENT_OFFLINE), detachMs);
+  entry.timer.unref?.();
+  detached.set(jk, entry);
+  console.log(`[mac] ${conn.host}: ${entry.procs.size} session(s) wait ${Math.round(detachMs / 1000)} s for the computer to come back`);
+}
+
+function dropDetached(jk: string, why: string) {
+  const d = detached.get(jk);
+  if (!d) return;
+  detached.delete(jk);
+  clearTimeout(d.timer);
+  for (const p of d.procs.values()) p.finish(null, null, why);
+}
+
+/** The computer is back and names the processes it kept: those it and this side both have go on; the rest end. */
+function reattachProcs(conn: Conn, ids: string[]) {
+  const jk = jobKey(keyOf(conn.person), conn.node.id);
+  const d = detached.get(jk);
+  const back: MacProc[] = [];
+  if (d && d.agent === conn.agent) {
+    detached.delete(jk);
+    clearTimeout(d.timer);
+    for (const id of ids) {
+      const p = d.procs.get(id);
+      if (!p) continue;
+      d.procs.delete(id);
+      p.rebind(conn.ws);
+      conn.procs.set(id, p);
+      back.push(p);
+    }
+    for (const p of d.procs.values()) p.finish(null, null, WENT_OFFLINE);
+  }
+  // First the answer (the computer sends what they printed meanwhile), then what waited here for them.
+  conn.ws.send(JSON.stringify({ t: 'reattach', ids: back.map((p) => p.id) }));
+  for (const p of back) p.release();
+  if (back.length) console.log(`[mac] ${conn.host}: ${back.length} session(s) attached again`);
 }
 
 const offline = (j: Job, error: string): MacResult => ({ exitCode: null, output: '', ms: Date.now() - j.started, error });
@@ -1623,7 +1702,7 @@ export class MacProc extends EventEmitter {
   killed = false;
   private done = false;
   readonly id: string;
-  private readonly ws: WebSocket | null;
+  private ws: WebSocket | null;
   constructor(id: string, ws: WebSocket | null) {
     super();
     this.id = id;
@@ -1649,6 +1728,10 @@ export class MacProc extends EventEmitter {
     const q = this.queue ?? [];
     this.queue = null;
     for (const [m, cb] of q) this.send(m, cb);
+  }
+  /** The computer's channel came back (reattachProcs): stdin and kill go out on the new one. */
+  rebind(ws: WebSocket) {
+    this.ws = ws;
   }
   private send(m: unknown, cb?: () => void) {
     if (this.queue) return void this.queue.push([m, cb]);
@@ -1765,6 +1848,8 @@ export function execOnMac(person: string | null, o: Omit<MacSpawn, 'argv'> & { s
 
 export const _test = {
   conns,
+  detached,
+  setDetachMs: (ms: number) => void (detachMs = ms),
   pendingConns,
   load,
   pendingAway,

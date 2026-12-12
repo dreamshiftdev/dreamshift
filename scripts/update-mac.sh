@@ -201,8 +201,10 @@ if [ "$AUTO" = 1 ] && [ "$SERVES_HERE" = 1 ]; then
   WAIT_FILE="$HOME/.taskdesk/update-waiting"
   WAIT_MAX="${TASKDESK_UPDATE_WAIT:-600}"
   if ! g diff --quiet "$BEFORE" "$NEW" -- server electron/server.cjs package.json pnpm-lock.yaml; then
-    SVC_PID="$(launchctl list 2>/dev/null | awk -v l="$LABEL" '$3 == l { print $1 }')"
-    if [ -n "$SVC_PID" ] && [ "$SVC_PID" != - ] && pgrep -a -P "$SVC_PID" -f '(^|/)claude ' >/dev/null 2>&1; then
+    # shellcheck source=scripts/agent-sessions.sh
+    . "$HERE/scripts/agent-sessions.sh"
+    SINCE="$(date +%s)"
+    if td_sessions_running; then
       SINCE="$(cat "$WAIT_FILE" 2>/dev/null || true)"
       case "$SINCE" in '' | *[!0-9]*) SINCE="$(date +%s)"; printf '%s\n' "$SINCE" > "$WAIT_FILE" ;; esac
       if [ $(( $(date +%s) - SINCE )) -lt "$WAIT_MAX" ]; then
@@ -211,6 +213,9 @@ if [ "$AUTO" = 1 ] && [ "$SERVES_HERE" = 1 ]; then
       fi
       say "update to $(g rev-parse --short "$NEW") waited $(( WAIT_MAX / 60 )) min: restarting now (the sessions resume)"
     fi
+    # The install takes minutes and a session may start meanwhile: install.sh checks again right before the restart
+    # and waits for it, until the same deadline.
+    export TASKDESK_RESTART_WAIT_UNTIL=$(( SINCE + WAIT_MAX ))
   fi
   rm -f "$WAIT_FILE"
 fi
