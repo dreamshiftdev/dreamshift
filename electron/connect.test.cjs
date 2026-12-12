@@ -62,8 +62,8 @@ test('outside the Mac: no local service to wait for, the page asks for the serve
   assert.equal(s.kind, 'noservice');
   assert.equal(s.ask, true);
   assert.match(s.title, /server/);
-  // The join link the server's setup gave is the way in (docs/deploy.md); no tailnet address as the example.
-  assert.match(s.body, /join code/);
+  // The invite link the server's setup gave is the way in (docs/deploy.md); no tailnet address as the example.
+  assert.match(s.body, /invite link/);
   assert.doesNotMatch(s.body, /ts\.net|Tailscale|https:\/\//);
   const page = decodeURIComponent(c.offlinePage(s).split(',')[1]);
   assert.ok(page.includes(JSON.stringify(c.SERVER_URL)));
@@ -117,7 +117,7 @@ test('a server on the Taskdesk network: never "starting", names the server, not 
   assert.equal(s.host, 'taskdesk.mesh.internal');
   assert.equal(s.local, false);
   assert.equal(s.mesh, true);
-  // The Mac shows the field only when asked (Add Server…, a join link).
+  // The Mac shows the field only when asked (Add Server…, an invite link).
   assert.equal(c.pageState({ url, reason: { kind: 'starting' }, mac: true }).ask, false);
   assert.equal(c.pageState({ url, reason: { kind: 'starting' }, mac: true, ask: true }).ask, true);
   assert.match(c.offlinePage(s), /join%20code|taskdesk%3A%2F%2Fjoin/);
@@ -306,7 +306,7 @@ test('a 502 of the Taskdesk network proxy with no internet says offline, not "th
 test('a join does not warn about a macOS local network alert: nothing in the join asks for it any more (#1307)', () => {
   for (const mac of [true, false]) {
     const s = c.pageState({ url: 'http://127.0.0.1:5270', reason: { kind: 'joining' }, mac });
-    assert.match(s.body, /^This computer is joining/);
+    assert.match(s.body, /^This computer is connecting/);
     assert.ok(!s.body.includes('local network'));
   }
   assert.equal(c.LAN_NOTE, undefined);

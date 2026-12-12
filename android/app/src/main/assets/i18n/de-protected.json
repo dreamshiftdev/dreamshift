@@ -250,7 +250,6 @@
   "Places": "Orte",
   "Scan it with the other phone's Taskdesk app": "Scanne ihn mit der Taskdesk-App des anderen Handys",
   "Paste it into the desktop app on the computer": "Füge ihn in die Desktop-App auf dem Computer ein",
-  "Join code for the Taskdesk network": "Beitrittscode für das Taskdesk-Netzwerk",
   "Copied": "Kopiert",
   "Copy the code": "Code kopieren",
   "Send it to the computer": "An den Computer senden",
@@ -396,7 +395,6 @@
   "Connect to Taskdesk": "Mit Taskdesk verbinden",
   "Scan the phone code from Settings › Places › Taskdesk network › Add a phone, on a computer that is in already. The join link of your server's setup is for a computer: join with the desktop app there first.": "Scanne den Handy-Code aus Einstellungen › Orte › Taskdesk-Netzwerk › Handy hinzufügen, auf einem Computer, der schon drin ist. Der Beitrittslink aus der Einrichtung deines Servers ist für einen Computer: Tritt dort zuerst mit der Desktop-App bei.",
   "This code is for a computer. On a computer that is in already, open Settings › Places › Taskdesk network › Add a phone and scan that code.": "Dieser Code ist für einen Computer. Öffne auf einem Computer, der schon drin ist, Einstellungen › Orte › Taskdesk-Netzwerk › Handy hinzufügen und scanne diesen Code.",
-  "Joining the Taskdesk network…": "Tritt dem Taskdesk-Netzwerk bei…",
   "Not a Taskdesk connection code": "Kein Taskdesk-Verbindungscode",
   "Taskdesk may not use the camera, so it cannot scan the code. Allow it, or paste the link below.": "Taskdesk darf die Kamera nicht nutzen und kann den Code daher nicht scannen. Erlaube es oder füge den Link unten ein.",
   "Allow the camera": "Kamera erlauben",
@@ -684,5 +682,12 @@
   "Website logins on request can now be approved on your computer too, with {check}.": "Website-Logins auf Anfrage lassen sich jetzt auch auf deinem Computer freigeben, mit {check}.",
   "This phone no longer approves. Requests now ask on the computer, with {check}.": "Dieses Handy gibt nicht mehr frei. Anfragen fragen jetzt auf dem Computer, mit {check}.",
   "Stopped here, but your computer did not take it ({error}). Linking this phone again replaces it.": "Hier beendet, aber dein Computer hat es nicht übernommen ({error}). Dieses Handy erneut zu verknüpfen ersetzt es.",
-  "Your computer: Run on my computer without asking, linking it with this phone, and on a Mac the Computer guard. Places: where agents run, and your computers and phones on the Taskdesk network.": "Dein Computer: „Ohne Nachfrage auf meinem Computer ausführen“, die Verknüpfung mit diesem Handy und auf einem Mac der Computerschutz. Orte: wo Agenten laufen, und deine Computer und Handys im Taskdesk-Netzwerk."
+  "Your computer: Run on my computer without asking, linking it with this phone, and on a Mac the Computer guard. Places: where agents run, and your computers and phones on the Taskdesk network.": "Dein Computer: „Ohne Nachfrage auf meinem Computer ausführen“, die Verknüpfung mit diesem Handy und auf einem Mac der Computerschutz. Orte: wo Agenten laufen, und deine Computer und Handys im Taskdesk-Netzwerk.",
+  "Invite link for the Taskdesk network": "Einladungslink für das Taskdesk-Netzwerk",
+  "This phone forgets the server. To switch to another server, disconnect and connect to it: press ⇧I in Taskdesk on your computer and scan the code, or open an invite link of the Taskdesk network.": "Dieses Handy vergisst den Server. Um zu einem anderen Server zu wechseln, trenne die Verbindung und verbinde dich mit ihm: Drück ⇧I in Taskdesk auf deinem Computer und scanne den Code, oder öffne einen Einladungslink des Taskdesk-Netzwerks.",
+  "This phone forgets Taskdesk. To switch to another server, disconnect and connect to it: press ⇧I in Taskdesk on your computer and scan the code, or open an invite link of the Taskdesk network.": "Dieses Handy vergisst Taskdesk. Um zu einem anderen Server zu wechseln, trenne die Verbindung und verbinde dich mit ihm: Drück ⇧I in Taskdesk auf deinem Computer und scanne den Code, oder öffne einen Einladungslink des Taskdesk-Netzwerks.",
+  "Scan the phone code from Settings › Places › Taskdesk network › Add a phone, on a computer that is in already. The invite link of your server's setup is for a computer: connect with the desktop app there first. No Tailscale needed.": "Scanne den Handy-Code aus Einstellungen › Orte › Taskdesk-Netzwerk › Handy hinzufügen, auf einem Computer, der schon drin ist. Der Einladungslink aus der Einrichtung deines Servers ist für einen Computer: Verbinde dich dort zuerst mit der Desktop-App. Kein Tailscale nötig.",
+  "Connecting to the Taskdesk network…": "Verbinde mit dem Taskdesk-Netzwerk…",
+  "Or paste the connection link or invite link": "Oder füge den Verbindungslink oder Einladungslink ein",
+  "Not a connection link of a Taskdesk on your tailnet, or a Taskdesk network invite link.": "Kein Verbindungslink eines Taskdesk in deinem Tailnet und kein Einladungslink des Taskdesk-Netzwerks."
 }

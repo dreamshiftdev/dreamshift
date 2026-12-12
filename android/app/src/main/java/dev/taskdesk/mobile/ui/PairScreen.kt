@@ -116,7 +116,7 @@ fun PairScreen(onPair: (String) -> Boolean, onBack: (() -> Unit)? = null, joinin
         if (joining) Box(frame.background(p.inkMuted.copy(alpha = 0.08f)), contentAlignment = Alignment.Center) {
             Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(14.dp)) {
                 CircularProgressIndicator(color = p.ink)
-                Text(tr("Joining your server…"), color = p.ink, style = MaterialTheme.typography.titleMedium)
+                Text(tr("Connecting to your server…"), color = p.ink, style = MaterialTheme.typography.titleMedium)
                 Text(tr("This can take up to a minute."), color = p.inkMuted, style = MaterialTheme.typography.bodySmall)
             }
         } else when (cam) {
@@ -166,7 +166,7 @@ fun PairScreen(onPair: (String) -> Boolean, onBack: (() -> Unit)? = null, joinin
             OutlinedTextField(
                 value = link,
                 onValueChange = { link = it; badLink = false },
-                label = { Text(tr("Or paste the connection link or join code")) },
+                label = { Text(tr("Or paste the connection link or invite link")) },
                 isError = badLink,
                 supportingText = {
                     if (badLink) Text(tr("Not a Taskdesk code."))

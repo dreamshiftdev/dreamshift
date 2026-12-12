@@ -271,7 +271,7 @@ export function pairLink(ctx: Ctx, host: string | null = tailscaleIp()): PairRes
 }
 
 /** What GET /api/mobile/pair answers (pure). A server on the Taskdesk network (docs/mesh.md) pairs a phone with the
- *  phone join code instead (⇧I makes it with POST /api/mesh/join, the person's own click), so a missing Tailscale is
+ *  phone invite link instead (⇧I makes it with POST /api/mesh/join, the person's own click), so a missing Tailscale is
  *  no error there: `mesh: true`, plus the Tailscale link when Tailscale runs too (offered as the other way). Refusals
  *  (an agent, another person, the listener off) stay refusals. */
 export function pairReply(r: PairResult, mesh: boolean): { status: number; body: Record<string, unknown> } {
@@ -337,7 +337,7 @@ export function allowed(method: string, parts: string[]): boolean {
   // Places: the list (for the new task, a move and Settings › Devices and places), and as on the web adding an SSH
   // place, removing one and the default (routes/places.ts lets only an admin change them).
   if (parts[1] === 'places') return parts.length === 2 ? method === 'GET' || method === 'POST' : method === 'POST' && ((parts.length === 3 && parts[2] === 'default') || (parts.length === 4 && parts[3] === 'remove'));
-  // The Taskdesk network (routes/mesh.ts): the person's devices, a one-time join code for a new one, and removing one.
+  // The Taskdesk network (routes/mesh.ts): the person's devices, a one-time invite link for a new one, and removing one.
   // The phone is the person's own (its bearer token), never an agent: mesh.ts refuses agents for both.
   // Shares: a link to the server's own page on another port opens by sharing that port first (web/netlinks.ts `port`).
   if (parts[1] === 'mesh') return (parts.length === 2 && method === 'GET') || (parts.length === 3 && (parts[2] === 'join' || parts[2] === 'shares') && method === 'POST') || (parts.length === 4 && parts[2] === 'devices' && method === 'DELETE');
@@ -762,7 +762,7 @@ export function mobileUpgrade(liveView: LiveViewUpgrade, whois: Whois = tailscal
 /** The Tailscale address the iPhone listener is bound to now (null: off, no Tailscale, or failed). */
 let bound: string | null = null;
 /** The Tailscale listener is up: the pairing QR code (`pairLink`) needs its address, so the UI shows Pair phone (⇧I) only
- *  then (caps.ts). A server only on the Taskdesk network pairs phones with the network's phone join code instead
+ *  then (caps.ts). A server only on the Taskdesk network pairs phones with the network's phone invite link instead
  *  (Settings › Places; the setup checklist's phone item points there, `phoneItemFor`). */
 export const mobileListening = () => bound !== null;
 

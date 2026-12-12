@@ -623,7 +623,7 @@ struct Pairing: Equatable {
     /// A server on the Taskdesk network (a `taskdesk://join` code): requests go through the app's own node
     /// (MeshNet), host and port are only its name there. nil: Tailscale, straight to host:port.
     var mesh: MeshServer? = nil
-    /// The join code's one-time key, only between the scan and `save()` (then the Keychain until the first start).
+    /// The invite link's one-time key, only between the scan and `save()` (then the Keychain until the first start).
     var joinKey: String? = nil
 
     /// Tailscale: the server itself. The Taskdesk network: the node's proxy on 127.0.0.1 (nil while it is stopped;
@@ -689,11 +689,11 @@ struct Pairing: Equatable {
         return Pairing(host: host, port: Int(get("port") ?? "") ?? 5272, token: token)
     }
 
-    /// A computer's join code (`from` made it without a token): the phone joins the network with it and then asks the
+    /// A computer's invite link (`from` made it without a token): the phone joins the network with it and then asks the
     /// server for its own phone-listener token (`POST /api/mobile/token`, Store.join).
     var needsToken: Bool { mesh != nil && token.isEmpty }
 
-    /// A computer's join code (a new server's setup, `sudo taskdesk-join`, Add a computer): control, target and key but
+    /// A computer's invite link (a new server's setup, `sudo taskdesk-join`, Add a computer): control, target and key but
     /// no token. It pairs the phone too now (`needsToken`).
     static func isComputerJoin(_ url: URL) -> Bool {
         guard url.scheme == "taskdesk", url.host == "join",
@@ -758,7 +758,7 @@ enum APIError: LocalizedError {
                 return Host.isServer ? tr("The server is not reachable right now. Check your phone's connection.") : tr("Taskdesk is not reachable right now. Check your phone's connection.")
             }
             return Host.isServer ? tr("The server is not reachable right now. Is Tailscale on?") : tr("Taskdesk is not reachable right now. Is Tailscale on?")
-        case let .mesh(msg): return tr("Cannot join the Taskdesk network: {error}", ["error": msg])
+        case let .mesh(msg): return tr("Cannot connect to the Taskdesk network: {error}", ["error": msg])
         case .viewOnly: return Host.isServer ? tr("Offline: view only. Nothing is sent until the server is reachable again.") : tr("Offline: view only. Nothing is sent until Taskdesk is reachable again.")
         }
     }

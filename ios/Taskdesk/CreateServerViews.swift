@@ -73,7 +73,7 @@ struct WelcomeView: View {
         } message: { offer in
             Text(tr("Taskdesk at {control} ({ip}). Connect only to your own server.", ["control": offer.control, "ip": offer.ip]))
         }
-        .alert(tr("Cannot join"), isPresented: Binding(get: { joinError != nil }, set: { if !$0 { joinError = nil } })) {
+        .alert(tr("Cannot connect"), isPresented: Binding(get: { joinError != nil }, set: { if !$0 { joinError = nil } })) {
             Button("OK", role: .cancel) {}
         } message: { Text(joinError ?? "") }
     }

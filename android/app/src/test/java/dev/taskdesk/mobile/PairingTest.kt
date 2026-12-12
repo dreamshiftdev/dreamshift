@@ -41,7 +41,7 @@ class PairingTest {
         assertEquals("Taskdesk network · taskdesk", j.pairing.baseUrl)
         // The key never shows in a log line.
         assertFalse(j.toString().contains("abc123def456"))
-        // Not a pairing link, and a pairing link is no join code.
+        // Not a pairing link, and a pairing link is no invite link.
         assertNull(Pairing.parse(link))
         assertNull(Pairing.parseJoin("taskdesk://pair?host=100.64.0.7&token=$token"))
     }
@@ -82,7 +82,7 @@ class PairingTest {
         assertNull(Pairing.parseJoin("$computer&token=short"))
         assertNull(Pairing.parseJoin("taskdesk://join?control=https%3A%2F%2Fmesh.example.com&target=taskdesk%3A80"))
         assertNull(Pairing.parseJoin("https://join?control=https%3A%2F%2Fmesh.example.com&target=taskdesk%3A80&key=k"))
-        assertEquals("Not a Taskdesk network join code.", Pairing.joinLinkError("taskdesk://join?control=https%3A%2F%2Fmesh.example.com"))
+        assertEquals("Not a Taskdesk network invite link.", Pairing.joinLinkError("taskdesk://join?control=https%3A%2F%2Fmesh.example.com"))
     }
 
     @Test

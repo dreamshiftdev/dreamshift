@@ -1,7 +1,5 @@
 {
   "The server sent no phone token.": "Der Server hat kein Telefon-Token geschickt.",
-  "Cannot join: {error}": "Beitreten geht nicht: {error}",
-  "Join codes work once and for 30 minutes.": "Beitrittscodes gelten einmal und 30 Minuten lang.",
   "Starting": "Startet",
   "Create my server": "Meinen Server erstellen",
   "Connect to your new server?": "Mit deinem neuen Server verbinden?",
@@ -69,7 +67,6 @@
   "Taskdesk Cloud": "Taskdesk Cloud",
   "Coming soon": "Kommt bald",
   "Scan any Taskdesk code: your server's setup code, a computer code or a phone code from Settings › Places › Taskdesk network. Server in your tailnet instead? Press ⇧I on your computer and scan that code with Tailscale on.": "Scanne einen beliebigen Taskdesk-Code: den Einrichtungscode deines Servers, einen Computer-Code oder einen Telefon-Code aus Einstellungen › Orte › Taskdesk-Netzwerk. Server stattdessen in deinem Tailnet? Drück ⇧I auf deinem Computer und scanne diesen Code mit eingeschaltetem Tailscale.",
-  "Joining your server…": "Tritt deinem Server bei…",
   "This can take up to a minute.": "Das kann bis zu einer Minute dauern.",
   "Scan any Taskdesk code: your server's setup code, a computer code or a phone code from Settings › Places › Taskdesk network.": "Scanne einen beliebigen Taskdesk-Code: den Einrichtungscode deines Servers, einen Computer-Code oder einen Handy-Code aus Einstellungen › Orte › Taskdesk-Netzwerk.",
   "Paste the code instead": "Code stattdessen einfügen",
@@ -239,5 +236,9 @@
   "{provider} did not answer the last create in time, and it does not list a server from it yet. Wait a few minutes and press Create again: Taskdesk checks again first.": "{provider} hat auf die letzte Erstellung nicht rechtzeitig geantwortet und zeigt noch keinen Server davon an. Warte ein paar Minuten und tippe dann noch einmal auf Erstellen: Taskdesk prüft vorher erneut.",
   "This DigitalOcean token may not create tags. Make a new one with tag:create too (or Full access): Taskdesk marks the new droplet with a tag so it never makes a second one.": "Dieser DigitalOcean-Token darf keine Tags anlegen. Erstelle einen neuen, auch mit tag:create (oder Full access): Taskdesk markiert das neue Droplet mit einem Tag, damit es nie ein zweites anlegt.",
   "Vultr does not list Ubuntu 24.04 right now. Try again later or pick another provider.": "Vultr bietet Ubuntu 24.04 gerade nicht an. Versuch es später noch einmal oder wähle einen anderen Anbieter.",
-  "Hostinger does not offer plain Ubuntu 24.04 for this VPS right now. Set it up in hPanel instead, with the user data from the setup page.": "Hostinger bietet für diesen VPS gerade kein reines Ubuntu 24.04 an. Richte ihn stattdessen in hPanel ein, mit den Nutzerdaten von der Einrichtungsseite."
+  "Hostinger does not offer plain Ubuntu 24.04 for this VPS right now. Set it up in hPanel instead, with the user data from the setup page.": "Hostinger bietet für diesen VPS gerade kein reines Ubuntu 24.04 an. Richte ihn stattdessen in hPanel ein, mit den Nutzerdaten von der Einrichtungsseite.",
+  "Cannot connect: {error}": "Verbinden nicht möglich: {error}",
+  "Invite links work once and for 30 minutes.": "Einladungslinks gelten einmal und 30 Minuten lang.",
+  "Connecting to your server…": "Verbinde mit deinem Server …",
+  "Pick the hosting company again, then paste the key.": "Wähle den Hosting-Anbieter noch einmal und füge dann den Schlüssel ein."
 }

@@ -10,7 +10,7 @@ const SERVER_URL = 'taskdesk-server://set';
 const LOCAL_URL = 'taskdesk-local://open';
 /** The address the offline page navigates to when the person clicks "Change server"; main.cjs shows the address field. */
 const CHANGE_URL = 'taskdesk-change://open';
-/** The address the start page navigates to for "Set up a new server" (setuppage.cjs, docs/deploy.md "Without SSH"). */
+/** The address the start page navigates to for "Set up a new server" (the tour's setup wizard, web/ServerWizard.tsx; docs/deploy.md "Without SSH"). */
 const SETUP_URL = 'taskdesk-setup://open';
 
 /** Wait before try number `attempt` (0 = first retry): 1 s, 2 s, 4 s … up to 15 s, with ±20 % jitter. */
@@ -55,17 +55,17 @@ const TEXT = {
   connecting: { title: 'Connecting to Taskdesk…', body: '' },
   starting: { title: 'Starting Taskdesk…', body: 'The Taskdesk service on this computer is not up yet. This is normal right after you log in or on the first start.' },
   // No service of its own on this computer (Windows, or an app without one): it runs on a server or a Mac; the app needs
-  // the join link the server's setup ended with (docs/deploy.md). (A tailnet address still works until the Tailscale code goes, TAS-298.)
+  // the invite link the server's setup ended with (docs/deploy.md). (A tailnet address still works until the Tailscale code goes, TAS-298.)
   noservice: {
     title: 'Connect to your Taskdesk server',
-    body: 'Paste the join code your server’s setup gave you (taskdesk://join?…). A new one: Settings › Taskdesk network on a device that is in already, or sudo taskdesk-join on the server. No server yet? Set one up below.',
+    body: 'Paste the invite link your server’s setup gave you (taskdesk://join?…). A new one: Settings › Taskdesk network on a device that is in already, or sudo taskdesk-join on the server. No server yet? Set one up below.',
   },
   // A server on the Taskdesk network (docs/mesh.md): no Tailscale, the app's own helper connects.
   meshdown: {
     title: 'Can’t reach the Taskdesk server',
     body: 'Your network is on, but the server does not answer over the Taskdesk network. Your tasks keep running on the server.',
   },
-  joining: { title: 'Joining the Taskdesk network…', body: 'This computer is joining your server’s network. This takes a few seconds.' },
+  joining: { title: 'Connecting to the Taskdesk network…', body: 'This computer is connecting to your server’s network. This takes a few seconds.' },
   offline: { title: 'You are offline', body: 'Taskdesk connects again by itself when your network is back. Your tasks keep running on the server.' },
   unreachable: {
     title: 'Can’t reach the Taskdesk server',
@@ -117,9 +117,9 @@ function pageState({ url, reason, nextAt = null, attempt = 0, mac = true, privat
     host,
     local: isLocal(url) && !mesh,
     mac,
-    // The field for the join link: always outside the Mac (to change it later
+    // The field for the invite link: always outside the Mac (to change it later
     // too), unless the app runs its own service (Linux with no server set); on the Mac when the person chose File ›
-    // Add Server… or the welcome tour's "Join your server" (both call changeServer), or opened a join link.
+    // Server › Add Server… (or the welcome tour's "Taskdesk is already on it", both call changeServer), or opened an invite link.
     // Otherwise the app shows its own local service.
     ask: ask ?? ((!mac && !selfService) || changing),
     // Add Server… can be left again: Cancel goes back to the server this app showed.
@@ -207,11 +207,11 @@ function offlinePage(state) {
   <div class="next" id="n"></div>
   <button id="r" type="button">${h('Retry now')}<kbd>↵</kbd></button>
   <div id="m" hidden><p class="alt">${h('Tasks on this Mac don’t need the server.')}</p><button id="mb" type="button" class="alt-btn">${h('Use this Mac')}<kbd>M</kbd></button></div>
-  <form id="f" hidden><input id="u" type="text" placeholder="taskdesk://join?…" spellcheck="false" autocomplete="off" aria-label="${h('Join code of your Taskdesk server')}" title="${h('The join code from your server’s setup.')}"><button type="submit">${h('Connect')}</button></form>
+  <form id="f" hidden><input id="u" type="text" placeholder="taskdesk://join?…" spellcheck="false" autocomplete="off" aria-label="${h('Invite link of your Taskdesk server')}" title="${h('The invite link from your server’s setup.')}"><button type="submit">${h('Connect')}</button></form>
   <div id="su" hidden><p class="alt">${h('No server yet? One with any cloud provider sets itself up, no SSH needed.')}</p><button id="sub" type="button" class="alt-btn">${h('Set up a new server')}<kbd>N</kbd></button></div>
   <button id="c" type="button" class="alt-btn" hidden>${h('Cancel')}<kbd>Esc</kbd></button>
-  <div id="cs" hidden><button id="csb" type="button" class="alt-btn" title="${h('Connect to another server, or join one with a code')}">${h('Change server')}<kbd>S</kbd></button></div>
-  <div id="s2" hidden><p class="alt">${h('Taskdesk runs on a server already? Connect to it with its address or a join code.')}</p><button id="s2b" type="button" class="alt-btn">${h('Connect to a server instead')}<kbd>S</kbd></button></div>
+  <div id="cs" hidden><button id="csb" type="button" class="alt-btn" title="${h('Connect to another server with its invite link or address')}">${h('Change server')}<kbd>S</kbd></button></div>
+  <div id="s2" hidden><p class="alt">${h('Taskdesk runs on a server already? Connect to it with its address or an invite link.')}</p><button id="s2b" type="button" class="alt-btn">${h('Connect to a server instead')}<kbd>S</kbd></button></div>
   <div class="host" id="h"></div>
   <details id="d" hidden><summary>${h('Still stuck?')}</summary>${h('Restart the service in Terminal:')}<code>launchctl kickstart -k gui/$(id -u)/dev.taskdesk.service</code></details>
 </div>
