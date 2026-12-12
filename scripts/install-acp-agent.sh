@@ -96,11 +96,13 @@ if [ -n "${PIN[archive]:-}" ]; then
   if [ -n "${PIN[brotli]:-}" ]; then
     br=${PIN[brotli]}
     [[ $br =~ ^[A-Za-z0-9._/-]{1,120}$ && $br != *..* && $br != /* ]] || { echo "$id: bad brotli path in the pin file" >&2; exit 1; }
-    [ -f "$new/$br" ] && [ ! -L "$new/$br" ] || { echo "$id: $br is not in the archive" >&2; exit 1; }
+    # Its real path (no folder of it a link out of the install) before anything reads or deletes it.
+    brr=$(readlink -f -- "$new/$br") && [[ $brr == "$(readlink -f -- "$new")"/* ]] || { echo "$id: $br points out of the install" >&2; exit 1; }
+    [ -f "$brr" ] && [ ! -L "$new/$br" ] || { echo "$id: $br is not in the archive" >&2; exit 1; }
     [ ! -e "$new/$cmd" ] || { echo "$id: $cmd is in the archive already" >&2; exit 1; }
-    node -e 'const z=require("node:zlib"),f=require("node:fs");f.writeFileSync(process.argv[2],z.brotliDecompressSync(f.readFileSync(process.argv[1])),{mode:0o755,flag:"wx"})' "$new/$br" "$new/$cmd"
+    node -e 'const z=require("node:zlib"),f=require("node:fs");f.writeFileSync(process.argv[2],z.brotliDecompressSync(f.readFileSync(process.argv[1])),{mode:0o755,flag:"wx"})' "$brr" "$new/$cmd"
     chmod 0755 "$new/$cmd"
-    rm -f -- "$new/$br"
+    rm -f -- "$brr"
   fi
 elif [ "${#NPM[@]}" -gt 0 ]; then
   command -v npm >/dev/null || { echo "npm is missing" >&2; exit 1; }
