@@ -142,7 +142,7 @@ struct SetupChecklistSheet: View {
                 .overlay(Capsule().strokeBorder(primary ? Color.clear : Palette.line, lineWidth: 1))
                 .foregroundStyle(primary ? Palette.onInk : Palette.ink)
         }
-        .buttonStyle(PressStyle())
+        .buttonStyle(PressableStyle())
         .disabled(busy != nil)
     }
 

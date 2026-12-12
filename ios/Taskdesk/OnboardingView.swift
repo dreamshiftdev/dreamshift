@@ -176,7 +176,7 @@ struct OnboardingView: View {
             Button { accountAdded = false; showAccounts = true } label: {
                 row(title: "Claude", subtitle: tr("Pro or Max, sign in in the browser"), icon: "chevron.right")
             }
-            .buttonStyle(PressStyle())
+            .buttonStyle(PressableStyle())
             row(title: tr("Other providers"), subtitle: tr("Settings › Accounts on any device"), icon: nil)
             primary(tr("Continue")) { await done("model") }
         }
@@ -258,7 +258,7 @@ struct OnboardingView: View {
                 .background(Palette.ink, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
                 .foregroundStyle(Palette.onInk)
         }
-        .buttonStyle(PressStyle())
+        .buttonStyle(PressableStyle())
         .disabled(disabled || busy)
         .opacity(disabled || busy ? 0.5 : 1)
     }
