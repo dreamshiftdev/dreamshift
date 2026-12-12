@@ -212,15 +212,19 @@ function checkPing(execFile = require('node:child_process').execFile, platform =
   );
 }
 
-/** Run every check at once (about 3 s at most). `server`: a function that resolves true when the server answers. */
-async function runChecks({ online, server, dnsCheck = checkDns, internetCheck = checkInternet, pingCheck = checkPing } = {}) {
+/**
+ * Run every check at once (about 3 s at most). `server`: a function that resolves true when the server answers.
+ * `mesh`: the server is on the Taskdesk network. A server check that runs out of time (on that network the helper's
+ * start counts too) is then `meshroute`, never `timeout`, whose text blames Tailscale or a VPN.
+ */
+async function runChecks({ online, server, mesh = false, dnsCheck = checkDns, internetCheck = checkInternet, pingCheck = checkPing } = {}) {
   const network = typeof online === 'function' ? online() : online;
   if (network === false) return reportOf({ network: false, dns: null, internet: null, ping: null, server: false });
   const [dns, internet, ping, srv] = await Promise.all([
     dnsCheck(),
     internetCheck(),
     pingCheck(),
-    server ? timeout(Promise.resolve().then(server).catch(() => false), TIMEOUT_MS + 500, { ok: false, reason: 'timeout' }) : null,
+    server ? timeout(Promise.resolve().then(server).catch(() => false), TIMEOUT_MS + 500, { ok: false, reason: mesh ? 'meshroute' : 'timeout' }) : null,
   ]);
   return reportOf({ network: true, dns, internet, ping, server: srv });
 }
