@@ -163,7 +163,7 @@ struct PairView: View {
             Form {
                 Section {
                     // LocalizedStringKey keeps the **bold** of the key cap.
-                    Text(LocalizedStringKey(tr("Scan the phone code from Settings › Taskdesk network › Add a phone, on a computer that is in already. The join link of your server's setup is for a computer: join with the desktop app there first. No Tailscale needed. Server in your tailnet instead? Press **⇧I** on your computer and scan that code, with Tailscale on, on this {device} too.", ["device": Device.name])))
+                    Text(LocalizedStringKey(tr("Scan the phone code from Settings › Places › Taskdesk network › Add a phone, on a computer that is in already. The join link of your server's setup is for a computer: join with the desktop app there first. No Tailscale needed. Server in your tailnet instead? Press **⇧I** on your computer and scan that code, with Tailscale on, on this {device} too.", ["device": Device.name])))
                         .font(.callout)
                     scanner
                         .listRowInsets(EdgeInsets())

@@ -151,8 +151,8 @@ const DE = {
   'Only join a server you set up yourself, with a code you made in Settings › Taskdesk network or a setup you started.':
     'Tritt nur einem Server bei, den du selbst eingerichtet hast, mit einem Code aus Einstellungen › Taskdesk-Netzwerk oder einer Einrichtung, die du gestartet hast.',
   'Join {host}': '{host} beitreten',
-  'Paste the join link of your Taskdesk server (taskdesk://join?…): the one its setup gave you, or a new one from Settings › Taskdesk network. Taskdesk starts again on it. On a tailnet, the server’s https address works too.':
-    'Füge den Beitrittslink deines Taskdesk-Servers ein (taskdesk://join?…): den aus seiner Einrichtung oder einen neuen aus Einstellungen › Taskdesk-Netzwerk. Taskdesk startet dann neu darauf. In einem Tailnet geht auch die https-Adresse des Servers.',
+  'Paste the join code of your Taskdesk server (taskdesk://join?…): the one its setup gave you, or a new one from Settings › Taskdesk network. Taskdesk starts again on it. On a tailnet, the server’s https address works too.':
+    'Füge den Beitrittscode deines Taskdesk-Servers ein (taskdesk://join?…): den aus seiner Einrichtung oder einen neuen aus Einstellungen › Taskdesk-Netzwerk. Taskdesk startet dann neu darauf. In einem Tailnet geht auch die https-Adresse des Servers.',
   // Install Taskdesk (install.cjs)
   'Install Taskdesk': 'Taskdesk installieren',
   'Taskdesk goes into your Applications folder, starts at login and updates itself.':
@@ -187,8 +187,8 @@ const DE = {
   'The Taskdesk service on this computer is not up yet. This is normal right after you log in or on the first start.':
     'Der Taskdesk-Dienst auf diesem Computer läuft noch nicht. Das ist direkt nach der Anmeldung oder beim ersten Start normal.',
   'Connect to your Taskdesk server': 'Mit deinem Taskdesk-Server verbinden',
-  'Paste the join link your server’s setup gave you (taskdesk://join?…). A new one: Settings › Taskdesk network on a device that is in already, or sudo taskdesk-join on the server. No server yet? Set one up below.':
-    'Füge den Beitrittslink aus der Einrichtung deines Servers ein (taskdesk://join?…). Einen neuen gibt es unter Einstellungen › Taskdesk-Netzwerk auf einem Gerät, das schon drin ist, oder mit sudo taskdesk-join auf dem Server. Noch kein Server? Richte unten einen ein.',
+  'Paste the join code your server’s setup gave you (taskdesk://join?…). A new one: Settings › Taskdesk network on a device that is in already, or sudo taskdesk-join on the server. No server yet? Set one up below.':
+    'Füge den Beitrittscode aus der Einrichtung deines Servers ein (taskdesk://join?…). Einen neuen gibt es unter Einstellungen › Taskdesk-Netzwerk auf einem Gerät, das schon drin ist, oder mit sudo taskdesk-join auf dem Server. Noch kein Server? Richte unten einen ein.',
   'Can’t reach the Taskdesk server': 'Taskdesk-Server nicht erreichbar',
   'Your network is on, but the server does not answer over the Taskdesk network. Your tasks keep running on the server.':
     'Dein Netzwerk ist an, aber der Server antwortet nicht über das Taskdesk-Netzwerk. Deine Aufgaben laufen auf dem Server weiter.',
@@ -206,9 +206,9 @@ const DE = {
   'Retry now': 'Jetzt erneut versuchen',
   'Tasks on this Mac don’t need the server.': 'Aufgaben auf diesem Mac brauchen den Server nicht.',
   'Use this Mac': 'Diesen Mac nutzen',
-  'Join link of your Taskdesk server': 'Beitrittslink deines Taskdesk-Servers',
-  'The join link from your server’s setup. On a tailnet, the server’s https address works too.':
-    'Der Beitrittslink aus der Einrichtung deines Servers. In einem Tailnet geht auch die https-Adresse des Servers.',
+  'Join code of your Taskdesk server': 'Beitrittscode deines Taskdesk-Servers',
+  'The join code from your server’s setup. On a tailnet, the server’s https address works too.':
+    'Der Beitrittscode aus der Einrichtung deines Servers. In einem Tailnet geht auch die https-Adresse des Servers.',
   Connect: 'Verbinden',
   'No server yet? One with any cloud provider sets itself up, no SSH needed.': 'Noch kein Server? Einer bei einem beliebigen Cloud-Anbieter richtet sich selbst ein, ganz ohne SSH.',
   'Set up a new server': 'Neuen Server einrichten',

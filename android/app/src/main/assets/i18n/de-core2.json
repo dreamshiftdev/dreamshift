@@ -163,7 +163,7 @@
  "Day": "Tag",
  "Week": "Woche",
  "Month": "Monat",
- "{error} Join codes work once and for 30 minutes: make a new one in Settings › Taskdesk network › Add a phone.": "{error} Beitrittscodes gelten einmal und 30 Minuten lang: Erstelle einen neuen unter Einstellungen › Taskdesk-Netzwerk › Handy hinzufügen.",
+ "{error} Join codes work once and for 30 minutes: make a new one in Settings › Places › Taskdesk network › Add a phone.": "{error} Beitrittscodes gelten einmal und 30 Minuten lang: Erstelle einen neuen unter Einstellungen › Orte › Taskdesk-Netzwerk › Handy hinzufügen.",
  "Could not join": "Beitritt nicht möglich",
  "Could not read {name}.": "{name} konnte nicht gelesen werden.",
  "{name} is larger than 50 MB.": "{name} ist größer als 50 MB.",
