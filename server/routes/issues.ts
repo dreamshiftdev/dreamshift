@@ -1,5 +1,7 @@
 // Issues (server/issues.ts, docs/todos.md): the issue tracker, shared with the team.
-//   GET    /api/issues[?task=<id|self>]       { issues, groups, labels, people, me }
+//   GET    /api/issues[?task=<id|self>][&q=<words>][&open=1]   { issues, groups, labels, people, me }
+//   GET    /api/issues/related?task=<id|self> { own, related: [{ key, title, status, score, busy, who, task }] } (claim before work)
+//   POST   /api/issues/:idOrKey/claim?task=<id|self>   the task's agent takes it over; 409 while another task works on it
 //   POST   /api/issues                        { title, notes?, status?, priority?, labels?, group?, assignee?, due?, remind? } → the issue
 //   POST   /api/issues/restore                { issue } puts a removed one back (Undo)
 //   POST   /api/issues/groups                 { name, color?, shared?, key? } → the group
@@ -12,9 +14,10 @@
 //   POST   /api/issues/:idOrKey               the fields to change
 //   DELETE /api/issues/:idOrKey
 import type { Router } from './router.ts';
-import { isAdmin } from '../authz.ts';
+import { can, isAdmin } from '../authz.ts';
 import { json, readBody, route } from './router.ts';
-import { addGroup, addIssue, findIssue, listIssues, removeGroup, removeIssue, removeLabel, restoreIssue, setLabel, updateGroup, updateIssue, type Issue } from '../issues.ts';
+import { addGroup, addIssue, claimIssue, ClaimConflict, findIssue, listIssues, matchesQuery, relatedIssues, removeGroup, removeIssue, removeLabel, restoreIssue, setLabel, updateGroup, updateIssue, type Issue } from '../issues.ts';
+import { getTask } from '../store.ts';
 import { importLinear } from '../issueimport.ts';
 import { tidyLater } from '../issuetidy.ts';
 
@@ -30,16 +33,38 @@ export function register(router: Router) {
       if (parts.length === 2) {
         if (method === 'GET') {
           const task = url.searchParams.get('task');
-          return json(res, 200, listIssues(person, task ? { task } : {}));
+          const list = listIssues(person, task ? { task } : {});
+          const q = url.searchParams.get('q')?.trim();
+          const open = url.searchParams.get('open') === '1';
+          if (q || open) list.issues = list.issues.filter((i) => (!open || (i.status !== 'done' && i.status !== 'canceled')) && (!q || matchesQuery(i, q)));
+          return json(res, 200, list);
         }
         if (method === 'POST') {
           const body = await readBody(req);
           const tidy = body.tidy === true && !agent;
           delete body.tidy;
+          // An agent's own task by name (`agentTask: "self"`): a task another agent started has no issue yet (claim before work).
+          if ((body.agentTask === 'self' || body.agentTask === 'this') && ctx.via) body.agentTask = ctx.via;
           const i = addIssue(actor, body);
           // Quick add: a small model names, files and labels it in the background (issuetidy.ts).
           if (tidy) tidyLater(person, i);
           return json(res, 200, i);
+        }
+      }
+      if (parts[2] === 'related' && parts.length === 3 && method === 'GET') {
+        const t = getTask(url.searchParams.get('task') || ctx.via || '');
+        if (!t || !can(ctx, t, 'read')) return json(res, 404, { error: 'Name the task: ?task=self (or its id).' });
+        return json(res, 200, relatedIssues(person, t.id));
+      }
+      if (parts.length === 4 && parts[3] === 'claim' && method === 'POST') {
+        const t = getTask(url.searchParams.get('task') || ctx.via || '');
+        // Only the task's own person (or its agent) links work to it.
+        if (!t || (person !== null && t.owner && t.owner !== person)) return json(res, 404, { error: 'Name your task: ?task=self.' });
+        try {
+          return json(res, 200, claimIssue(actor, parts[2], t.id));
+        } catch (e) {
+          if (e instanceof ClaimConflict) return json(res, 409, { error: e.message });
+          throw e;
         }
       }
       if (parts[2] === 'restore' && parts.length === 3 && method === 'POST') {
