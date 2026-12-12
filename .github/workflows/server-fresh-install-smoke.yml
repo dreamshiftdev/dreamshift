@@ -1,0 +1,62 @@
+name: Server fresh-install smoke
+
+# Fresh server install check for #1058. Each run starts on a disposable VM.
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Service release tag, for example v0.4.0-beta.5'
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  smoke:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - name: Check out the requested Taskdesk release
+        id: release
+        shell: bash
+        env:
+          TAG: ${{ inputs.tag }}
+        run: |
+          if [[ ! "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-beta\.[0-9]+)?$ ]]; then
+            echo "Expected a stable or beta service release tag" >&2
+            exit 1
+          fi
+          sudo git clone --quiet --filter=blob:none --no-checkout https://github.com/taskdeskdev/taskdesk.git /opt/taskdesk-deploy
+          commit=$(sudo git -C /opt/taskdesk-deploy rev-parse --verify "refs/tags/$TAG^{commit}")
+          sudo git -C /opt/taskdesk-deploy checkout --detach "$commit"
+          echo "commit=$commit" >> "$GITHUB_OUTPUT"
+
+      - name: Install the server
+        shell: bash
+        run: |
+          # The installer finds Node on PATH, while the systemd unit uses /usr/bin/node.
+          if [[ ! -e /usr/bin/node ]]; then
+            sudo ln -s "$(command -v node)" /usr/bin/node
+          fi
+          sudo env TASKDESK_AUTO_UPDATE=0 TASKDESK_MULTIPLAYER=0 SKIP_DOCKER=1 SKIP_TAILSCALE=1 WITH_DICTATION=0 \
+            /opt/taskdesk-deploy/scripts/install-server.sh
+
+      - name: Check the installed service and setup API
+        shell: bash
+        env:
+          COMMIT: ${{ steps.release.outputs.commit }}
+        run: |
+          url=http://127.0.0.1:5270
+          curl --fail --silent --show-error --max-time 5 --retry 20 --retry-connrefused --retry-max-time 60 \
+            -H 'x-taskdesk: 1' "$url/api/setup" | jq --exit-status '.mode == "server"'
+          systemctl is-active --quiet taskdesk.service
+          curl --fail --silent --show-error --max-time 5 -H 'x-taskdesk: 1' "$url/api/version" |
+            jq --exit-status --arg expected "$COMMIT" '
+              .commit as $actual |
+              ($actual | strings | test("^[a-f0-9]{7,40}$")) and ($expected | startswith($actual))
+            '
+
+      - name: Show service status on failure
+        if: failure()
+        run: sudo systemctl show taskdesk.service -p ActiveState -p SubState -p Result -p ExecMainStatus
