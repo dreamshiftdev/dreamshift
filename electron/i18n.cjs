@@ -141,8 +141,17 @@ const DE = {
   'A Taskdesk agent wants to run a command on this computer.': 'Ein Taskdesk-Agent möchte auf diesem Computer einen Befehl ausführen.',
   'Task: {title}': 'Aufgabe: {title}',
   unknown: 'unbekannt',
-  'Allow lets this task\'s agent use this computer for the next {hours} hours. "Run on my computer without asking" in Settings › Your computer turns these questions off.':
-    'Mit „Erlauben“ darf der Agent dieser Aufgabe diesen Computer für die nächsten {hours} Stunden nutzen. „Ohne Nachfrage auf meinem Computer ausführen“ unter Einstellungen › Dein Computer schaltet diese Fragen ab.',
+  'A yes counts for this task for {hours} hours.': 'Ein Ja gilt für diese Aufgabe {hours} Stunden lang.',
+  'You started this in Taskdesk.': 'Das hast du in Taskdesk gestartet.',
+  '(1 more line)': '(1 weitere Zeile)',
+  '({n} more lines)': '({n} weitere Zeilen)',
+  'Show the command': 'Befehl zeigen',
+  'The command': 'Der Befehl',
+  Back: 'Zurück',
+  'Taskdesk wants to see what is on this computer for “Import from your computer”: only names and counts, nothing is copied yet.':
+    'Taskdesk möchte für „Von deinem Computer importieren“ nachsehen, was auf diesem Computer ist: nur Namen und Anzahlen, noch wird nichts kopiert.',
+  'Taskdesk wants to copy what you ticked in “Import from your computer” to your server.':
+    'Taskdesk möchte das, was du in „Von deinem Computer importieren“ angehakt hast, auf deinen Server kopieren.',
   'Join the Taskdesk server at {host}?': 'Dem Taskdesk-Server unter {host} beitreten?',
   "This computer joins that server's Taskdesk network, and Taskdesk opens on it instead of {current}.":
     'Dieser Computer tritt dem Taskdesk-Netzwerk dieses Servers bei, und Taskdesk öffnet sich dort statt auf {current}.',
