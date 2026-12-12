@@ -434,13 +434,22 @@ test('authServer: a lookup that got no answer is not kept; a server without meta
     return new Response('', { status: 404 })
   })
 
-  // The sign-in server is known; one of its lookups got no answer, the next one did: used, not kept, then kept.
+  // The sign-in server is known (with a path); its first lookup got no answer, another of its addresses did: used, not
+  // kept. Next time the first one says no and the other answers: kept.
   let calls = 0
   let busy = true
-  const once = async u => (calls++, busy && new URL(u).host === 'auth.example.com' ? ((busy = false), new Response('', { status: 503 })) : found(u))
-  assert.equal((await gw.authServer('https://once.example.com/mcp', once)).token_endpoint, 'https://auth.example.com/token')
+  const once = async u => {
+    calls++
+    const { host, pathname: p } = new URL(u)
+    if (host === 'once.example.com' && p === '/.well-known/oauth-protected-resource/mcp') return Response.json({ resource: 'https://once.example.com', authorization_servers: ['https://auth.example.com/tenant'] })
+    if (host === 'auth.example.com' && p === '/.well-known/oauth-authorization-server/tenant') return new Response('', { status: busy ? 503 : 404 })
+    if (host === 'auth.example.com' && p === '/tenant/.well-known/oauth-authorization-server') return Response.json({ token_endpoint: 'https://auth.example.com/tenant/token' })
+    return new Response('', { status: 404 })
+  }
+  assert.equal((await gw.authServer('https://once.example.com/mcp', once)).token_endpoint, 'https://auth.example.com/tenant/token')
+  busy = false
   let asked = calls
-  assert.equal((await gw.authServer('https://once.example.com/mcp', once)).token_endpoint, 'https://auth.example.com/token')
+  assert.equal((await gw.authServer('https://once.example.com/mcp', once)).token_endpoint, 'https://auth.example.com/tenant/token')
   assert.ok(calls > asked, 'asked again')
   asked = calls
   await gw.authServer('https://once.example.com/mcp', once)

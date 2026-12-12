@@ -123,8 +123,9 @@ const meta = new Map()
  * Token and registration endpoints of the server's authorization server (RFC 9728 → RFC 8414, OpenID fallback).
  * Kept for the life of the process, but only when every lookup got an answer: one that got none (no network, a
  * timeout, a body cut off, 408, 429, 5xx, a bot check) is asked again next time. While the resource's own lookup got
- * none (which sign-in server it has is unknown), or nothing was found, it is an error, never a guess: a code or
- * refresh token would go to that guess.
+ * none (which sign-in server it has is unknown), or nothing was found and a lookup got none, it is an error, never a
+ * guess: a code or refresh token would go to that guess. A server that answers every lookup with a definite no gets
+ * the default paths.
  */
 export async function authServer(serverUrl, f = fetch) {
   if (meta.has(serverUrl)) return meta.get(serverUrl)
