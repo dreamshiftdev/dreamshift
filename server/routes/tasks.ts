@@ -6,8 +6,8 @@ import { promptTitle } from '../firsttitle.ts';
 import { isAuto, ROUTE_START } from '../modelroute.ts';
 import { dropStaleGrants } from '../vaultmcp.ts';
 import { cardTodoFields, getTodo } from '../todos.ts';
-import { issueForTask, issueOfCard, relatedIssues, startedByAgent } from '../issues.ts';
-import { busyIssuesNote, claimWorkOn, todoTaskPrompt } from '../prompts.ts';
+import { issueForTask, issueOfCard, startedByAgent } from '../issues.ts';
+import { todoTaskPrompt } from '../prompts.ts';
 import fs from 'node:fs';
 import { answerOffer, buildReport, getStored, mask, previewOf, reportRepo, saveStored, type BuildInput, type ClientInfo, type Report } from '../bugreport.ts';
 import { githubReportPrompt } from '../prompts.ts';
@@ -745,9 +745,6 @@ async function taskOptions(task: Task): Promise<OptionDescriptor[]> {
   return (await providerModels(p, task.owner).catch(() => [])).find((m) => m.id === task.model)?.options ?? [];
 }
 
-/** How close (issues.ts `closeness`) an issue someone works on must be to a new task's words for the first turn to hear of it. */
-const BUSY_SCORE = 0.5;
-
 export function register(router: Router) {
   // What the agent hears when a Mac command of a card finished (as for a terminal command).
   setMacNotify((taskId, text, mode, askId) => void send(taskId, text, mode, 'system', askId));
@@ -872,9 +869,6 @@ export function register(router: Router) {
         else if (body.channel !== 'whatsapp' && ctx.actor.kind !== 'agent' && !ctx.via) {
           try {
             issueForTask(ctx.person, task);
-            // Claim before work (docs/todos.md): a close open issue someone works on in another task is told at once.
-            const busy = prompt && claimWorkOn() ? relatedIssues(ctx.person, task.id).related.filter((r) => r.busy && r.score >= BUSY_SCORE) : [];
-            if (busy.length) updateTask(task.id, { notes: [...(getTask(task.id)?.notes ?? []), busyIssuesNote(userName(task.owner ?? currentPerson()), busy.slice(0, 3))] });
           } catch (e) {
             console.error(`[issues] ${(e as Error).message}`);
           }
@@ -882,7 +876,7 @@ export function register(router: Router) {
         if (repeat) {
           // The app sends its time zone (`tz`), like a reminder (#949): "Every day 9:00" is 9:00 where the person is (#1170).
           const { tz } = addJob(task.id, { cron: repeat.cron, prompt, fresh: true, connectors: null, about: repeat.about, by: byOf(ctx, task.id), tz: body.tz, ranNow: true });
-          updateTask(task.id, { notes: [...(getTask(task.id)?.notes ?? []), `[Taskdesk: ${userName(task.owner ?? currentPerson())} set this task to repeat (cron "${repeat.cron}", ${tz ? `time zone ${tz}` : 'the server\'s time zone'}). This first run is now; later runs start by themselves as fresh sessions with the same message. Do not call schedule for it again.]`] });
+          updateTask(task.id, { notes: [`[Taskdesk: ${userName(task.owner ?? currentPerson())} set this task to repeat (cron "${repeat.cron}", ${tz ? `time zone ${tz}` : 'the server\'s time zone'}). This first run is now; later runs start by themselves as fresh sessions with the same message. Do not call schedule for it again.]`] });
         }
         if (voice) claimVoice(voice.id, task.id);
         // With a voice message the summary, the folder and the place wait for its transcript (the task's text).

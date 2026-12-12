@@ -811,9 +811,6 @@ const rawApi = {
   issues: () => call<IssueList>('GET', '/api/issues'),
   addIssue: (fields: IssueFields & { title: string }) => call<Issue>('POST', '/api/issues', fields),
   editIssue: (ref: string, fields: IssueFields) => call<Issue>('POST', `/api/issues/${encodeURIComponent(ref)}`, fields),
-  /** Claim before work (docs/todos.md): the open issues closest to a task, with who works on each; and taking one over for the task. */
-  relatedIssues: (taskId: string) => call<{ own: string | null; related: { key: string; title: string; status: IssueStatus; score: number; busy: boolean; who: string | null; task: { id: string; title: string; status: string; updatedAt?: number } | null }[] }>('GET', `/api/issues/related?task=${encodeURIComponent(taskId)}`),
-  claimIssue: (ref: string, taskId: string) => call<Issue>('POST', `/api/issues/${encodeURIComponent(ref)}/claim?task=${encodeURIComponent(taskId)}`),
   deleteIssue: (ref: string) => call<{ ok: boolean }>('DELETE', `/api/issues/${encodeURIComponent(ref)}`),
   /** Undo of a delete: the issue as it was. */
   restoreIssue: (issue: Issue) => call<Issue>('POST', '/api/issues/restore', { issue }),
