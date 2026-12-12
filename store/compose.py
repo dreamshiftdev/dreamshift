@@ -28,16 +28,12 @@ p{margin-top:calc(var(--h)*.36);font-size:var(--s);line-height:1.3;color:var(--s
 .dev{position:absolute;left:50%%;transform:translateX(-50%%);top:var(--dtop);width:var(--dw);padding:var(--bz);background:var(--frame);
   border-radius:var(--r);box-shadow:0 0 0 calc(var(--bz)*.12) var(--edge) inset,0 calc(var(--h)*.5) calc(var(--h)*1.2) rgba(28,25,23,.16)}
 .dev img{display:block;width:100%%;border-radius:calc(var(--r) - var(--bz))}
-/* The open iPhone Duo: the fold down the middle of the screen, a hairline with a soft shade on each side. */
-.fold{position:absolute;top:var(--bz);bottom:var(--bz);left:50%%;width:calc(var(--bz)*1.6);transform:translateX(-50%%);pointer-events:none;
-  background:linear-gradient(90deg,rgba(0,0,0,0),rgba(0,0,0,.05) 42%%,rgba(0,0,0,.12) 50%%,rgba(0,0,0,.05) 58%%,rgba(0,0,0,0))}
 """
 
 def page(target, shot, raw, dark):
     w, h = SIZES[target]
-    fold = target == "duo" or shot.get("duoSlide")
     if target == "duo":
-        v = dict(pad=170, top=150, h=118, s=52, dtop=500, dw=2380, bz=30, r=110)
+        v = dict(pad=170, top=150, h=118, s=52, dtop=470, dw=1940, bz=28, r=96)  # the whole device: on the Duo the reply box and the buttons sit at the bottom
     elif shot.get("duoSlide"):  # the open Duo, whole, caption and device centred in the portrait iPhone frame
         v = dict(pad=112, top=680, h=112, s=50, dtop=1240, dw=1200, bz=22, r=64)
     elif target == "iphone":
@@ -51,7 +47,7 @@ def page(target, shot, raw, dark):
     sub = f"<p>{html.escape(shot['sub'])}</p>" if shot.get("sub") else ""
     return (f"<!doctype html><meta charset=utf-8><style>{css}</style><body class='{'dark' if dark else 'light'}' style='{style}'>"
             f"<div class=cap><h1>{html.escape(shot['title'])}</h1>{sub}</div>"
-            f"<div class=dev><img src='{pathlib.Path(raw).resolve().as_uri()}'>{'<div class=fold></div>' if fold else ''}</div></body>")
+            f"<div class=dev><img src='{pathlib.Path(raw).resolve().as_uri()}'></div></body>")
 
 def collapse(path, keep=0.03, hidden=0.085):
     """The iPhone's chat sits at the bottom of the screen: a short chat leaves a tall empty band under the title. Cut
