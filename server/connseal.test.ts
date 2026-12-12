@@ -101,7 +101,7 @@ const macPub = mac.getPublicKey().toString('base64');
 /** What a device does after Face ID / Touch ID: opens its release copy of the vault and hands over the token. */
 function release(who: string, slug: string, device: 'phone' | 'computer', key = device === 'phone' ? phone : mac) {
   const cfg = sl.vaultsOf(who).find((x) => x.slug === slug)!;
-  const box = device === 'phone' ? cfg.sealed! : cfg.sealedMac!;
+  const box = device === 'phone' ? cfg.sealed! : cfg.sealedComputers![0];
   return sealed.open(key.getPrivateKey(), key.getPublicKey().toString('base64'), box, sealed.aadFor('release', who, slug));
 }
 const onDisk = (dir: string) =>

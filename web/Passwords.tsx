@@ -220,12 +220,6 @@ export function PasswordsPage({ flash }: { flash: (text: string) => void }) {
         {error && <Notice tone="danger" inline>{error}</Notice>}
       </SetGroup>
       )}
-
-      <SetGroup title={tr("More")}>
-        <SetRow label={tr("Vaults that ask you each time, and cards")} tip={tr("Their tokens stay sealed to your phone (and your computer once paired): the server cannot open them alone")}>
-          {tr("Phone app › Settings › Protected › Website logins")}
-        </SetRow>
-      </SetGroup>
     </>
   );
 }

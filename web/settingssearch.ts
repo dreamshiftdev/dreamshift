@@ -191,7 +191,7 @@ export const SETTINGS_INDEX: SettingsEntry[] = [
   { section: "connector-github", label: "Back to Taskdesk Agents", group: "Use your own GitHub App", words: "default reset github app" }, // i18n-ignore
   // Passwords (server)
   { section: "passwords", label: "Your devices", group: "Passwords", words: "devices phone computer mac key link linked set up this computer approve", find: "Your devices", only: ["server"] }, // i18n-ignore
-  { section: "passwords", label: "This computer", group: "Your devices", words: "computer mac set up passwords vaults key secure enclave device", only: ["server"] }, // i18n-ignore
+  { section: "passwords", label: "Computers", group: "Your devices", find: "Your devices", words: "computer computers mac windows pc linux set up remove passwords vaults key secure enclave windows hello device", only: ["server"] }, // i18n-ignore
   { section: "passwords", label: "Phone", group: "Your devices", words: "phone iphone android face id passwords vaults key", only: ["server"] }, // i18n-ignore
   { section: "passwords", label: "Your vaults", group: "Passwords", words: "vault new vault level free approval never", find: "Passwords", only: ["server"] }, // i18n-ignore
   { section: "passwords", label: "Import passwords", group: "Passwords", words: "import export file csv 1password bitwarden chrome firefox apple lastpass dashlane keepass proton nordpass keeper enpass roboform", find: "Where each app exports", only: ["server"] }, // i18n-ignore
@@ -200,7 +200,6 @@ export const SETTINGS_INDEX: SettingsEntry[] = [
   { section: "passwords", label: "Connected password managers", group: "Passwords", words: "1password bitwarden keepassxc connected vaults", only: ["server"] }, // i18n-ignore
   { section: "passwords", label: "More", group: "Passwords", words: "more options", only: ["server"] }, // i18n-ignore
   { section: "passwords", label: "Keys for agents and programs", group: "Your vaults", words: "keys api tokens secrets vault", only: ["server"] }, // i18n-ignore
-  { section: "passwords", label: "Vaults that ask you each time, and cards", group: "More", words: "on request approval credit card payment", only: ["server"] }, // i18n-ignore
   { section: "passwords", label: "Sites with “Sign in with Google”", group: "More", words: "google sign in sso microsoft apple", only: ["server"] }, // i18n-ignore
   // Secrets (every mode)
   { section: "secrets", label: "New secret", words: "add key token api key store save new", find: "New secret" }, // i18n-ignore

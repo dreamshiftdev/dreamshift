@@ -258,6 +258,9 @@ struct MacPage: Decodable {
         var label: String { hostName ?? name ?? "A computer" } }
     var pendingList: [Asking]?
     var refused: [Asking]?
+    /// Every paired computer with its `platform` (mac, windows, linux; missing: a Mac): the Computer guard is a Mac's alone.
+    struct Paired: Decodable { var id: String; var platform: String? }
+    var macs: [Paired]?
 }
 
 /// `where == "mac"`: runs on the person's Mac over the server's Mac channel: a run_on_mac card's buttons, or a click in the web UI or the Mac app.

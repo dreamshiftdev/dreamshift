@@ -207,18 +207,33 @@ every end: `server/sealed.ts` (server, Mac setup, the Mac's companion share), `i
   back to the phone by themselves (companion share, `phoneNeeds`); on-request vaults and vaults added on the phone
   alone need their setup again.
 
-## Devices: the phone, the computer, or both
+## Devices: the phone and any number of computers
 
-A device holds the keys of the person's vaults: the phone (its Secure Enclave key, Face ID) and the computer (a Mac:
+A device holds the keys of the person's vaults: the phone (its Secure Enclave key, Face ID) and each computer (a Mac:
 its Secure Enclave key, Touch ID, `native/loginskey.swift`; a Windows PC or a Linux desktop: the desktop app's key,
-below "Windows and Linux"). Each works alone, and linking them gives each the other's
-vaults, so there is one set of vaults however many devices hold them (`server/computerkey.ts`, the server's half).
+below "Windows and Linux"). A person can set up any number of computers, Mac, Windows and Linux mixed. Each works
+alone, and linking gives each the other's vaults, so there is one set of vaults however many devices hold them
+(`server/computerkey.ts`, the server's half).
 
-- **The computer alone:** Settings › Passwords › Your devices › This computer › Set up (C, ⌘K; the person's own click,
-  `POST /api/site-logins/computer`, never an agent): the helper makes the computer's logins key (`logins-key` over the
-  Mac channel, `registerComputerKey` in `sitelogins.ts`). From then on every vault that asks or never fills is sealed
-  to it as well (`keepMac` for the computer's own reading, `sealedMac` for an approval's `release`), also without a
-  phone. Setting up again with another key needs `replace` and drops the old key's copies.
+- **A computer alone:** Settings › Passwords › Your devices lists each connected computer that is not set up yet with
+  its own Set up (C for the first; ⌘K; the person's own click, `POST /api/site-logins/computer` with that computer's
+  channel id `mac`, never an agent): its helper or desktop app makes its logins key (`logins-key` over the computer
+  channel to that computer, `registerComputerKey` in `sitelogins.ts`, kept in `computers` with its `node`). From then
+  on every vault that asks or never fills is sealed to every computer set up (`keepComputers` for each computer's own
+  reading, `sealedComputers` for an approval's `release`: one box per computer, its `kid` names the key), also without a
+  phone. The same computer with another key needs `replace` and drops only that key's copies.
+- **Several computers:** each is a row of its own under Your devices (its name, Mac, Windows PC or Linux computer, how it
+  keeps its key and asks, Remove). A request goes to every computer whose approvals count, each with the boxes sealed to
+  its own key (`askOnMac`, `macAskOf(g, key)`), and to the phone; any one decides, the other dialogs close. An answer
+  counts only from a computer that is set up (`computerByNode`, the channel id of the answering connection).
+- **Removing one computer** (its row's Remove, the phone, or unpairing it): only its boxes and keep copies go
+  (`removeMacKey` with its key or channel id, `onComputerRemoved`); the phone and the other computers keep theirs and
+  keep approving, and its open dialogs close.
+- **Files from before several computers:** the one computer (`mac`, each vault's `sealedMac`, each stored vault's
+  `keepMac`) moves into the lists the first time the file is read (`migrateComputers`, `migrateKeep`; nothing is added
+  twice). The old field names are read until `COMPUTERS_COMPAT_UNTIL` (30.06.2027); a key of before has no channel id
+  and stands for the default computer until it is set up again. `/api/site-logins` keeps `mac` (the computer of the
+  phone's last pairing) next to `computers` for phone apps of before, until the same day.
 - **The phone alone:** as before (On-request vaults, docs/passwords.md "On the phone").
 - **Linked:** the pairing's one code covers the phone's key and the computer's logins key (below). Linking (the
   phone's "Link with your computer") does not turn the Computer guard on: the guard is a switch of its own on the
@@ -229,7 +244,9 @@ vaults, so there is one set of vaults however many devices hold them (`server/co
   only when the phone it trusts signed that key (`trustedLoginsKey`), after Touch ID there (`logins-share`, the
   helper's `open` with purpose `keep`); the server only stores the boxes (`setKeepPhone`). It runs when the computer
   connects and after either half; at most one dialog an hour for the same list, and the person's "Give phone n vaults"
-  asks at once. A vault made while both keys are known is sealed to both at once.
+  asks at once. A vault made while both keys are known is sealed to both at once. With several computers the phone links
+  with each through its own pairing (the phone pairs with the default computer, ⇧D); `macKeep` lists what the computer
+  of the last pairing lacks, and each computer gives the phone its own vaults on its own (`shareToPhone` per computer).
 - A `keep` box never opens as a `release` box (the AAD names the purpose), so an approval cannot hand the server a
   device's own reading copy.
 - Approvals with Touch ID count without the Computer guard only with a key bound to Taskdesk's signed helper (next

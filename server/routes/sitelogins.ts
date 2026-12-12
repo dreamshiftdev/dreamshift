@@ -23,7 +23,7 @@ import { json, readBody, route } from './router.ts';
 import type { Ctx } from '../ctx.ts';
 import { isMultiplayer } from '../people.ts';
 import { isServer } from '../mode.ts';
-import { checkFreeToken, denyLogin, getLoginGrant, macAskOf, setIndex, setPhoneToken, loginGrantsOf, onLoginGrantChange, overview, putVault, removeMacKey, removeVault } from '../sitelogins.ts';
+import { checkFreeToken, computerByKey, denyLogin, getLoginGrant, macAskOf, setIndex, setPhoneToken, loginGrantsOf, onLoginGrantChange, overview, putVault, removeMacKey, removeVault } from '../sitelogins.ts';
 import { isOwnVault } from '../pwstore.ts';
 import { slugOf } from '../sitelogins.ts';
 import { askOnMac, dismissAllOnMac, macTrusted } from '../loginsonmac.ts';
@@ -141,22 +141,25 @@ export function register(router: Router) {
       // This computer as a device of its own (computerkey.ts): its logins key, made there in the Secure Enclave.
       if (what === 'computer' && parts.length === 3) {
         if (!isServer()) return json(res, 400, { error: 'This computer is the server here: its vaults need the phone app for now.' });
-        const mac = await setUpComputer(p, body.replace === true);
+        // `mac`: which computer (its channel id; Your devices lists each); none: the default computer.
+        const mac = await setUpComputer(p, body.replace === true, typeof body.mac === 'string' ? body.mac : null);
         console.log(`[logins] ${p || 'single'}: ${mac.host} set up for passwords`);
         changed(p);
         return json(res, 200, { ok: true, host: mac.host });
       }
       // Linking: give the linked phone this computer's vaults now (one Touch ID there).
       if (what === 'computer' && parts[3] === 'share') {
-        const r = await shareToPhone(p, true);
+        const r = await shareToPhone(p, true, typeof body.mac === 'string' ? body.mac : undefined);
         changed(p);
         return json(res, r.error ? 400 : 200, { ok: !r.error, ...r });
       }
       if (what === 'mac' && parts[3] === 'remove') {
-        const ok = removeMacKey(p);
-        dismissAllOnMac(p);
+        // `publicKey`: which computer (each is removed on its own; the others keep their copies and keep approving).
+        const m = typeof body.publicKey === 'string' ? computerByKey(p, body.publicKey) : undefined;
+        const gone = removeMacKey(p, typeof body.publicKey === 'string' ? { publicKey: body.publicKey } : {});
+        dismissAllOnMac(p, m?.node ?? null, gone);
         changed(p);
-        return json(res, 200, { ok });
+        return json(res, 200, { ok: !!gone });
       }
       if (what === 'ask-mac') {
         const g = typeof body.id === 'string' ? getLoginGrant(body.id) : undefined;

@@ -184,7 +184,7 @@ export type SiteLoginRequest = { id: string; taskId: string; taskTitle: string; 
 export type PhoneOnlyRequest = { id: string; kind: 'protected' | 'connector' | 'sms'; taskId: string; taskTitle: string; reason: string; what: string; createdAt: number };
 export type SiteLoginsPage =
   | { available: false }
-  | { available: true; minutes: number; key: { code: string } | null; mac: { code: string; host: string; at: number | null } | null; macToAdd: { host: string } | null; vaults: { slug: string; name: string; tier: 'free' | 'request'; items: number | null; sealedMac: boolean; manager?: 'onepassword' | 'bitwarden' | 'keepassxc' | 'taskdesk' }[]; requests: SiteLoginRequest[]; phoneOnly?: PhoneOnlyRequest[] };
+  | { available: true; minutes: number; key: { code: string } | null; mac: { code: string; host: string; at: number | null; publicKey?: string } | null; macToAdd: { host: string } | null; vaults: { slug: string; name: string; tier: 'free' | 'request'; items: number | null; sealedMac: boolean; manager?: 'onepassword' | 'bitwarden' | 'keepassxc' | 'taskdesk' }[]; requests: SiteLoginRequest[]; phoneOnly?: PhoneOnlyRequest[] };
 /** Taskdesk's own password manager (server/routes/passwords.ts). */
 export type PwLevel = 'free' | 'approval' | 'never';
 export type PwVault = { slug: string; name: string; level: PwLevel; logins: number; cards: number; notes: number; passkeys?: number; secrets?: number; archived: number; onPhone: boolean; onComputer?: boolean; from: { vault: string; sync: boolean; at?: number; error?: string; count?: number } | null; createdAt: number };
@@ -195,8 +195,12 @@ export type PwSecrets = { username?: string; password?: string; otp?: string; no
  *  and how many of its vaults the phone has no copy of yet. */
 /** The computer's device key: a Mac (Secure Enclave, Touch ID) or a Windows PC / Linux desktop (the desktop app's key:
  *  `store` where it is kept, `presence` how it asks; electron/devicekey.cjs). `trusted`: its approvals count now. */
-export type PwComputer = { host: string; linked: boolean; toShare: number; bound?: boolean; onlyHere?: number; platform?: "mac" | "windows" | "linux"; store?: "dpapi" | "keyring" | "file" | null; presence?: "hello" | "dialog" | null; trusted?: boolean };
-export type PwPage = { available: false } | { available: true; vaults: PwVault[]; formats: { id: string; label: string; how: string }[]; phone: boolean; computer?: PwComputer | null; computerCan?: boolean; computerCanBind?: boolean; computerPlatform?: "mac" | "windows" | "linux" | null; connected: { slug: string; name: string; manager: string; tier: string; items: number | null }[] };
+/** One of the person's computers set up for their vaults (any number; server/routes/passwords.ts). `mac`: its computer
+ *  channel id (null for a key the server cannot place). */
+export type PwComputer = { publicKey: string; host: string; mac: string | null; online: boolean; linked: boolean; toShare: number; bound?: boolean; onlyHere?: number; platform?: "mac" | "windows" | "linux"; store?: "dpapi" | "keyring" | "file" | null; presence?: "hello" | "dialog" | null; trusted?: boolean; canBind?: boolean };
+/** A connected computer that can be set up now. */
+export type PwToSetUp = { mac: string; name: string; platform: "mac" | "windows" | "linux" };
+export type PwPage = { available: false } | { available: true; vaults: PwVault[]; formats: { id: string; label: string; how: string }[]; phone: boolean; computers?: PwComputer[]; toSetUp?: PwToSetUp[]; anyComputer?: boolean; connected: { slug: string; name: string; manager: string; tier: string; items: number | null }[] };
 export type PwPreview = { format: string; label: string; logins: number; cards: number; notes: number; skipped: number; warnings: string[]; folders: string[] };
 /** `where: 'mac'`: runs on the person's Mac over the Mac channel after their click (server mode). */
 export type Command = { label: string; command: string; cwd?: string; secret?: boolean; where?: 'mac'; action?: { name: string; args?: Record<string, string> } };
@@ -904,11 +908,12 @@ const rawApi = {
   githubApp: () => call<GithubAppState>('GET', '/api/github/app'),
   /** Uses the person's own GitHub App (`null`: back to Taskdesk Agents); another app signs them out (`signedOut`). */
   setGithubApp: (app: { slug: string; clientId: string } | null) => call<GithubAppState>('POST', '/api/github/app', app ?? { reset: true }),
-  siteLoginsRemoveMac: () => call<{ ok: boolean }>('POST', '/api/site-logins/mac/remove', {}),
-  /** Sets up this computer for the vaults (its Secure Enclave key); the person's own click. */
-  computerSetUp: (replace = false) => call<{ ok: boolean; host: string }>('POST', '/api/site-logins/computer', { replace }),
-  /** Gives the linked phone this computer's vaults now (Touch ID on the computer). */
-  computerShare: () => call<{ ok: boolean; shared: number; error?: string }>('POST', '/api/site-logins/computer/share', {}),
+  /** Removes one computer (its key; none: the one of the phone's pairing): its copies go, the other devices keep theirs. */
+  siteLoginsRemoveMac: (publicKey?: string) => call<{ ok: boolean }>('POST', '/api/site-logins/mac/remove', publicKey ? { publicKey } : {}),
+  /** Sets up a computer for the vaults (`mac`: which one; its own key); the person's own click. */
+  computerSetUp: (replace = false, mac?: string | null) => call<{ ok: boolean; host: string }>('POST', '/api/site-logins/computer', { replace, ...(mac ? { mac } : {}) }),
+  /** Gives the linked phone a computer's vaults now (the person says yes on that computer). */
+  computerShare: (mac?: string | null) => call<{ ok: boolean; shared: number; error?: string }>('POST', '/api/site-logins/computer/share', mac ? { mac } : {}),
   /** Shows an open login request in the Mac's Touch ID dialog again. */
   siteLoginsAskMac: (id: string) => call<{ ok: boolean }>('POST', '/api/site-logins/ask-mac', { id }),
   /** Asks the Mac to read its item vaults' lists now (a login added in 1Password since its last sync). */

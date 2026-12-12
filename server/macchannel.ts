@@ -1050,6 +1050,19 @@ export type PairedMacStatus = PairedMac & {
   info: MacInfo | null;
 };
 
+/** Every paired computer of `person` with what Settings › Passwords › Your devices needs: its name, platform, whether it
+ *  is connected and its caps (which can make a logins key, which can bind it). */
+export function pairedComputers(person: string | null): { id: string; name: string; platform: ComputerPlatform; online: boolean; primary: boolean; caps: string[] }[] {
+  const d = load();
+  const key = keyOf(person);
+  const pid = primaryIdOf(d, key);
+  return pairedList(d, key).map((m) => {
+    const c = conns.get(key)?.get(m.id);
+    const online = !!c?.ready;
+    return { id: m.id, name: (online ? c?.host : null) ?? m.name, platform: m.platform ?? 'mac', online, primary: m.id === pid, caps: online ? [...c!.info.caps] : [] };
+  });
+}
+
 /** Status for one specific paired Mac (default: the person's primary Mac). */
 export function macStatusOf(person: string | null, macId?: string | null) {
   const d = load();

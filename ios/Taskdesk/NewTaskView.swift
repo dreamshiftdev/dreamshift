@@ -398,7 +398,7 @@ struct SettingsView: View {
                     }
                     NavigationLink { DevicesView() } label: { Label(tr("Places"), systemImage: "desktopcomputer.and.iphone") }
                 } header: { Text(tr("Devices")) } footer: {
-                    Text(tr("Your computer: Run on my computer without asking and the Computer guard. Places: where agents run, and your computers and phones on the Taskdesk network."))
+                    Text(tr("Your computer: Run on my computer without asking, linking it with this phone, and on a Mac the Computer guard. Places: where agents run, and your computers and phones on the Taskdesk network."))
                 }
                 if store.pairing?.isDemo == true {
                     Section {

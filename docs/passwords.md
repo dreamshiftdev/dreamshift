@@ -40,10 +40,11 @@ other's vaults (docs/logins.md "Devices").
 Every computer counts as a device, the same way as the phones: a Mac (its Secure Enclave, Touch ID), a Windows PC and a
 Linux desktop (the desktop app's key: Windows keeps it with its data protection and asks Windows Hello where it is set
 up, else a confirmation; Linux keeps it in the keyring, or a file only that user can read, and asks with a
-confirmation, since Linux has no Touch ID equivalent). Each is set up under Settings › Passwords › Your devices (C),
-links with the phone through the same pairing, keeps its own `keep` copies, approves releases of vaults and of
-"Asks you" connectors, and when removed its copies go (the phone keeps its own). docs/logins.md "Windows and Linux"
-has the details and where Windows and Linux are weaker than the Mac.
+confirmation, since Linux has no Touch ID equivalent). A person can set up any number of computers, mixed. Each is set
+up under Settings › Passwords › Your devices (its own row, C), links with the phone through the same pairing, keeps its
+own `keep` copies, approves releases of vaults and of "Asks you" connectors (a request goes to every device, any one
+decides), and is removed on its own: only its copies go, the phone and the other computers keep theirs. docs/logins.md
+"Devices" and "Windows and Linux" have the details and where Windows and Linux are weaker than the Mac.
 
 Free and approval vaults are website-login vaults of `sitelogins.ts` with manager `taskdesk` (`pwmanagers.ts`).
 Because the token is just a token there, `login_fill`, `login_otp`, `login_list`, `card_fill` and the approvals (Face

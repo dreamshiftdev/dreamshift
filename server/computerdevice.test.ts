@@ -96,19 +96,19 @@ test('a Windows PC sets itself up: its key with Windows data protection, Windows
   const v = pw.createVault(P, { name: 'Bank', level: 'approval' });
   const it = pw.putItem(P, v.slug, { title: 'Bank', urls: ['bank.example.com'], username: 'wanda', password: PASSWORD });
   const lv = sl.vaultsOf(P).find((x) => x.slug === v.slug)!;
-  assert.ok(sealed.isSealed(lv.sealedMac, m.publicKey));
+  assert.ok(sealed.isSealed(lv.sealedComputers?.[0], m.publicKey));
   // The release: the dialog, then Windows Hello, then the token that reads the vault.
-  const r = await release(w.device, P, v.slug, lv.sealedMac);
+  const r = await release(w.device, P, v.slug, lv.sealedComputers?.[0]);
   assert.equal(r.ok, true);
   assert.deepEqual(w.helloCalls, ['check', 'ask']);
   assert.match(w.asked.at(-1)!, /login for bank\.example\.com/);
   assert.equal(pw.revealItem(P, v.slug, it.id, r.tokens![v.slug]).password, PASSWORD);
   // The computer's own keep copy never opens as a release (an approval cannot hand it out).
-  const keep = pw.storedVaults(P).find((x) => x.slug === v.slug)!.keepMac;
+  const keep = pw.storedVaults(P).find((x) => x.slug === v.slug)!.keepComputers?.[0];
   assert.equal((await release(w.device, P, v.slug, keep)).ok, false);
   // "Set up" again: the same key, nothing lost.
   assert.equal((await ck.setUpComputer(P)).publicKey, m.publicKey);
-  assert.ok(sl.vaultsOf(P).find((x) => x.slug === v.slug)!.sealedMac);
+  assert.ok(sl.vaultsOf(P).find((x) => x.slug === v.slug)!.sealedComputers?.[0]);
 });
 
 test('a Linux desktop: the keyring when there is one, else a file only its user reads; a dialog for each release', async () => {
@@ -118,7 +118,7 @@ test('a Linux desktop: the keyring when there is one, else a file only its user 
   const m = await ck.setUpComputer(P);
   assert.deepEqual([m.platform, m.store, m.presence], ['linux', 'keyring', 'dialog']);
   const v = pw.createVault(P, { name: 'Bank', level: 'approval' });
-  const box = sl.vaultsOf(P).find((x) => x.slug === v.slug)!.sealedMac;
+  const box = sl.vaultsOf(P).find((x) => x.slug === v.slug)!.sealedComputers?.[0];
   // No: nothing opens. Yes: it opens. Linux never asks Windows Hello.
   const no = await release(l.device, P, v.slug, box);
   assert.equal(no.ok, false);
@@ -199,7 +199,7 @@ test('linking a PC with the phone: one code on both, the phone\'s vaults go to t
   // The PC keeps its platform words through the phone's signature.
   assert.deepEqual([sl.macKeyOf(P)!.platform, sl.macKeyOf(P)!.store], ['windows', 'dpapi']);
   // The PC opens the phone's vault now.
-  const r = await release(w.device, P, phoneVault.slug, sl.vaultsOf(P).find((x) => x.slug === phoneVault.slug)!.sealedMac);
+  const r = await release(w.device, P, phoneVault.slug, sl.vaultsOf(P).find((x) => x.slug === phoneVault.slug)!.sealedComputers?.[0]);
   assert.equal(r.tokens?.[phoneVault.slug], rel);
 
   // The PC's half: a vault only the PC holds (made before the phone was there; one person with the same PC and phone)
@@ -248,12 +248,12 @@ test('removing the PC: its copies go, its approvals stop, and an "Asks you" conn
   route(w.device, 'windows');
   const phone = key();
   sl.setPhoneKey(P, phone.pub, undefined);
-  await ck.setUpComputer(P);
+  const m = await ck.setUpComputer(P);
   const v = pw.createVault(P, { name: 'Keys', level: 'approval' });
   assert.deepEqual(connseal.opensOn(P, v.slug), ['phone', 'computer']);
-  const box = sl.vaultsOf(P).find((x) => x.slug === v.slug)!.sealedMac;
-  assert.equal(sl.removeMacKey(P), true);
-  assert.equal(sl.vaultsOf(P).find((x) => x.slug === v.slug)!.sealedMac, undefined);
+  const box = sl.vaultsOf(P).find((x) => x.slug === v.slug)!.sealedComputers?.[0];
+  assert.equal(sl.removeMacKey(P), m.publicKey);
+  assert.equal(sl.vaultsOf(P).find((x) => x.slug === v.slug)!.sealedComputers?.[0], undefined);
   assert.deepEqual(connseal.opensOn(P, v.slug), ['phone']);
   assert.equal(pw.overviewOf(P).find((x) => x.slug === v.slug)!.onComputer, false);
   // The PC's old release box does not come back with a new setup: it was for that key, and the server dropped it.
@@ -262,4 +262,114 @@ test('removing the PC: its copies go, its approvals stop, and an "Asks you" conn
   await ck.setUpComputer(P);
   const v2 = pw.createVault(P, { name: 'Keys 2', level: 'approval' });
   assert.deepEqual(connseal.opensOn(P, v2.slug), ['phone', 'computer']);
+});
+
+/** The server's channel to several computers, by their channel ids: each answers as its own desktop app does. */
+function routeMany(devices: Record<string, { device: ReturnType<typeof pc>['device']; platform: 'windows' | 'linux' } | { mac: ReturnType<typeof key> }>) {
+  ck._setCall(
+    (async (_person: string | null, msg: Record<string, unknown>, _ms: number, _cap: string, node?: string | null) => {
+      const d = devices[node ?? ''];
+      if (!d) return { ok: false, error: 'not connected' };
+      if ('mac' in d) return msg.t === 'logins-key' ? { ok: true, publicKey: d.mac.pub, host: `${node}-host`, bound: true } : { ok: false };
+      if (msg.t === 'logins-key') return d.device.register();
+      if (msg.t === 'logins-share') return d.device.share(msg);
+      return { ok: false };
+    }) as never,
+    () => true,
+    (_person: string, node?: string | null) => {
+      const d = devices[node ?? ''];
+      return d && !('mac' in d) ? d.platform : 'mac';
+    },
+    (_person: string, macId?: string | null) => (macId && devices[macId] ? macId : null),
+  );
+}
+
+test('several computers per person: a Mac and a Windows PC each with their own key and copies; either approves; one is removed on its own', async () => {
+  const P = 'theo';
+  const macKey = key();
+  const w = pc('windows', { answers: [true, true] });
+  routeMany({ 'node-mac': { mac: macKey }, 'node-pc': { device: w.device, platform: 'windows' } });
+  const mac = await ck.setUpComputer(P, false, 'node-mac');
+  const win = await ck.setUpComputer(P, false, 'node-pc');
+  assert.deepEqual(sl.computersOf(P).map((m) => [m.host, m.platform ?? 'mac', m.node]), [['node-mac-host', 'mac', 'node-mac'], ['windows-box', 'windows', 'node-pc']]);
+  // Setting one up again keeps the other.
+  assert.equal((await ck.setUpComputer(P, false, 'node-mac')).publicKey, mac.publicKey);
+  assert.equal(sl.computersOf(P).length, 2);
+  // A vault that asks: one release box and one keep copy per computer.
+  const v = pw.createVault(P, { name: 'Bank', level: 'approval' });
+  const it = pw.putItem(P, v.slug, { title: 'Bank', urls: ['bank.example.com'], username: 'theo', password: PASSWORD });
+  const lv = sl.vaultsOf(P).find((x) => x.slug === v.slug)!;
+  assert.equal(lv.sealedComputers!.length, 2);
+  assert.ok(sl.boxFor(lv.sealedComputers, mac.publicKey) && sl.boxFor(lv.sealedComputers, win.publicKey));
+  assert.equal(pw.storedVaults(P).find((x) => x.slug === v.slug)!.keepComputers!.length, 2);
+  // Each computer is asked with the box for its own key, and either one approves.
+  lom._setGuardOn(() => false);
+  assert.equal(lom.computerTrusted(P, sl.computerByKey(P, mac.publicKey)), true, 'the Mac key is bound');
+  const ask = () => sl.requestLogin({ person: P, taskId: `t-${randomBytes(3).toString('hex')}`, taskTitle: 'Pay', reason: 'Log in', site: 'bank.example.com', host: 'bank.example.com', vaults: [v.slug], item: { vault: v.slug, id: it.id, title: 'Bank' } }).grant;
+  const g1 = ask();
+  const forPc = sl.macAskOf(g1, win.publicKey)!;
+  const forMac = sl.macAskOf(g1, mac.publicKey)!;
+  assert.notEqual(forPc.sealed[v.slug].kid, forMac.sealed[v.slug].kid);
+  // The PC opens its own box (the Mac's box shows no dialog there) and its answer approves.
+  assert.equal(w.device.ask({ ...forMac, id: 'login_other' }, () => assert.fail('answered')), false);
+  const pcAnswer = await new Promise<{ ok: boolean; tokens?: Record<string, string> }>((resolve) => assert.ok(w.device.ask(forPc, resolve)));
+  await lom.onMacLoginsEvent(P, { t: 'logins-local', id: g1.id, rev: g1.rev, ok: true, tokens: pcAnswer.tokens }, 'node-pc');
+  assert.equal(sl.getLoginGrant(g1.id)!.state, 'active');
+  // The Mac approves another request with its own box (Touch ID there, its own key).
+  const g2 = ask();
+  const box = sl.macAskOf(g2, mac.publicKey)!.sealed[v.slug];
+  const token = sealed.open(macKey.priv, macKey.pub, box, sealed.aadFor('release', P, v.slug));
+  await lom.onMacLoginsEvent(P, { t: 'logins-local', id: g2.id, rev: g2.rev, ok: true, tokens: { [v.slug]: token } }, 'node-mac');
+  assert.equal(sl.getLoginGrant(g2.id)!.state, 'active');
+  // A computer that is not set up approves nothing.
+  const g3 = ask();
+  await lom.onMacLoginsEvent(P, { t: 'logins-local', id: g3.id, rev: g3.rev, ok: true, tokens: { [v.slug]: token } }, 'node-other');
+  assert.equal(sl.getLoginGrant(g3.id)!.state, 'pending');
+  // Removing the PC: its boxes and copies go; the Mac keeps its own and keeps approving.
+  assert.equal(sl.removeMacKey(P, { publicKey: win.publicKey }), win.publicKey);
+  assert.deepEqual(sl.computersOf(P).map((m) => m.publicKey), [mac.publicKey]);
+  const after = sl.vaultsOf(P).find((x) => x.slug === v.slug)!;
+  assert.equal(after.sealedComputers!.length, 1);
+  assert.ok(sl.boxFor(after.sealedComputers, mac.publicKey));
+  assert.deepEqual(pw.storedVaults(P).find((x) => x.slug === v.slug)!.keepComputers!.map((b) => b.kid), [sealed.keyCode(mac.publicKey)]);
+  assert.equal(sl.macAskOf(g3, win.publicKey), null);
+  await lom.onMacLoginsEvent(P, { t: 'logins-local', id: g3.id, rev: g3.rev, ok: true, tokens: { [v.slug]: token } }, 'node-pc');
+  assert.equal(sl.getLoginGrant(g3.id)!.state, 'pending', 'the removed PC approves nothing');
+  await lom.onMacLoginsEvent(P, { t: 'logins-local', id: g3.id, rev: g3.rev, ok: true, tokens: { [v.slug]: token } }, 'node-mac');
+  assert.equal(sl.getLoginGrant(g3.id)!.state, 'active');
+  // A vault made now is sealed to the Mac alone.
+  const v2 = pw.createVault(P, { name: 'Shop', level: 'approval' });
+  assert.deepEqual(sl.vaultsOf(P).find((x) => x.slug === v2.slug)!.sealedComputers!.map((b) => b.kid), [sealed.keyCode(mac.publicKey)]);
+  // The overview names each computer with its platform and check (the phone apps read it).
+  assert.deepEqual(sl.overview(P).computers.map((c) => [c.platform, c.presence]), [['mac', 'touchid']]);
+});
+
+test('the one computer of before several computers moves into the list once, and old fields are read until the removal date', () => {
+  const k = key();
+  const box = sealed.seal(k.pub, 'tok', sealed.aadFor('release', 'old', 'bank'));
+  const cfg = { mac: { publicKey: k.pub, host: 'olds-mac', requestedAt: 1, at: 2 }, vaults: [{ slug: 'bank', name: 'Bank', account: 'x', tier: 'request' as const, addedAt: 1, sealedMac: box }] };
+  assert.equal(sl.migrateComputers(cfg as never), true);
+  assert.deepEqual((cfg as { computers?: { publicKey: string }[] }).computers!.map((m) => m.publicKey), [k.pub]);
+  assert.equal((cfg as { mac?: unknown }).mac, undefined);
+  assert.deepEqual((cfg.vaults[0] as { sealedComputers?: unknown[] }).sealedComputers, [box]);
+  assert.equal((cfg.vaults[0] as { sealedMac?: unknown }).sealedMac, undefined);
+  // Again: nothing changes, nothing is added twice.
+  assert.equal(sl.migrateComputers(cfg as never), false);
+  assert.equal((cfg as { computers?: unknown[] }).computers!.length, 1);
+  // Both old fields at once with the new ones (a file written by an older and a newer service): no duplicates.
+  const both = { mac: { publicKey: k.pub, host: 'x', requestedAt: 1, at: 2 }, computers: [{ publicKey: k.pub, host: 'x', requestedAt: 1, at: 2 }], vaults: [{ slug: 'bank', name: 'Bank', account: 'x', tier: 'request' as const, addedAt: 1, sealedMac: box, sealedComputers: [box] }] };
+  sl.migrateComputers(both as never);
+  assert.equal(both.computers.length, 1);
+  assert.equal(both.vaults[0].sealedComputers.length, 1);
+  // The keep copies of Taskdesk's own vaults the same way.
+  const stored = { keepMac: box } as { keepMac?: unknown; keepComputers?: unknown[] };
+  assert.equal(pw.migrateKeep(stored as never), true);
+  assert.deepEqual(stored.keepComputers, [box]);
+  assert.equal(pw.migrateKeep(stored as never), false);
+  // The removal date is in the code; after it the old fields are dropped, not read.
+  assert.equal(new Date(sl.COMPUTERS_COMPAT_UNTIL).toISOString().slice(0, 10), '2027-06-30');
+  const late = { mac: { publicKey: k.pub, host: 'x', requestedAt: 1, at: 2 }, vaults: [] };
+  sl.migrateComputers(late as never, sl.COMPUTERS_COMPAT_UNTIL + 1);
+  assert.equal((late as { computers?: unknown }).computers, undefined);
+  assert.equal((late as { mac?: unknown }).mac, undefined);
 });
