@@ -52,7 +52,8 @@ import { cuaPermissions } from './macperms.ts';
 import { computerUseOn } from '../web/features.ts';
 import { claudeRun, reasoningOf } from '../web/modeloptions.ts';
 import { CLOSE_WAIT_MS, clearClosing, closingNote, closingNow, continueNote, markClosing, parseWips, touchedOf, wipAllScript, wipLines, type WipAt } from './closing.ts';
-import { browserExpected, browserFor, browserReady, macOnline, onHandBack, profileFor, sensitiveAfterTurn, setCallingTask } from './browser.ts';
+import { browserExpected, browserFor, browserReady, macOnline, onHandBack, profileFor, sensitiveAfterTurn, setCallingTask, taskTab } from './browser.ts';
+import { checkWatches, COMMAND_TIMEOUT_MS, WATCH_POLL_MS, type WatchDeps } from './cardwatch.ts';
 import { MCP_TOKEN_HEADER, issuedMcpToken, mcpTokenFor, personHome, restoreMcpToken } from './authz.ts';
 import { openMcpForward } from './mcpforward.ts';
 import { afterTurnHandover } from './handover.ts';
@@ -5719,6 +5720,8 @@ export function startTimers() {
   tick();
   timer = setInterval(tick, 30_000);
   setInterval(() => void checkApprovals(approvalDeps), POLL_MS).unref();
+  // Cards that close by themselves once the sign-in or step they wait for worked (cardwatch.ts).
+  setInterval(() => void checkWatches(watchDeps), WATCH_POLL_MS).unref();
   // Server first, then the person's computer (placement.ts): the server's load, and turns that wait for room.
   if (isServer()) {
     startLoadSampler();
@@ -5765,6 +5768,33 @@ async function rankTick() {
 }
 
 /** Approval cards (approval.ts): Taskdesk asks each open card's `check`; a yes answers the card and the agent goes on. */
+export const watchDeps: WatchDeps = {
+  tasks: listTasks,
+  events: getEvents,
+  run: async (taskId, cmd) => {
+    const t = getTask(taskId);
+    // Only for tasks on this machine (the tool refuses the rest); a person who is gone gets no run as someone else.
+    if (!t || t.place) return { code: null, out: '' };
+    const owner = isMultiplayer() && t.owner ? (getPerson(t.owner) ?? null) : null;
+    if (isMultiplayer() && !owner) return { code: null, out: '' };
+    const r = await runGate(cmd, t.cwd, owner, t.id, COMMAND_TIMEOUT_MS);
+    return { code: r.timedOut ? null : r.code, out: r.out };
+  },
+  tab: async (taskId, host) => {
+    if (!isServer()) return null;
+    const owner = getTask(taskId)?.owner ?? null;
+    // The tab on the sign-in's site first; after a redirect to another site, the tab the agent used last.
+    const tab = (await taskTab(owner, taskId, host).catch(() => null)) ?? (await taskTab(owner, taskId).catch(() => null));
+    return tab ? { url: tab.url, title: tab.title } : null;
+  },
+  owner: (taskId) => getTask(taskId)?.owner ?? null,
+  through: (taskId, ask, note) => {
+    patchEvent(taskId, ask.id, { watch: { ...ask.watch, done: Date.now() } });
+    void send(taskId, note, 'continue', 'system', ask.id);
+  },
+  who: (taskId) => ownerName(getTask(taskId)),
+};
+
 export const approvalDeps: ApprovalDeps = {
   tasks: listTasks,
   events: getEvents,
