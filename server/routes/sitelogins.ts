@@ -28,8 +28,8 @@ import { isOwnVault } from '../pwstore.ts';
 import { slugOf } from '../sitelogins.ts';
 import { askOnMac, dismissAllOnMac, macTrusted } from '../loginsonmac.ts';
 import { setUpComputer, shareToPhone } from '../computerkey.ts';
-import { askItemsOnMac, macCanAnswer, macNoteOf, onMacNote, syncItemVaultsNow } from '../itemsonmac.ts';
-import { accountsOf, deny as denyVault, getGrant as getVaultGrant, grantsOf as vaultGrantsOf, onGrantChange as onVaultGrantChange } from '../vault.ts';
+import { askItemsOnMac, forgetOnMac, macCanAnswer, macNoteOf, onMacNote, syncItemVaultsNow } from '../itemsonmac.ts';
+import { accountLabel, allAccountsOf, deny as denyVault, getGrant as getVaultGrant, grantsOf as vaultGrantsOf, onGrantChange as onVaultGrantChange } from '../vault.ts';
 import { denySms, getSms, onSmsChange, smsView } from '../smscode.ts';
 import { notifyVault } from '../push.ts';
 import { broadcast } from '../store.ts';
@@ -45,7 +45,12 @@ const openRequests = (p: string) =>
 const phoneOnly = (p: string) => [
   ...vaultGrantsOf(p)
     .filter((g) => g.state === 'pending')
-    .map((g) => ({ id: g.id, kind: 'protected' as const, taskId: g.taskId, taskTitle: g.taskTitle, reason: g.reason, what: `${accountsOf(p).find((a) => a.id === g.account)?.email ?? 'Protected account'} (${g.mode === 'write' ? 'read and write' : 'read only'})`, createdAt: g.createdAt })),
+    .map((g) => {
+      const a = allAccountsOf(p).find((x) => x.id === g.account);
+      // kind connector: a kit connector at "Asks you" (its key or sign-in on the server; the phone only approves).
+      const kind = a?.kind === 'connector' ? ('connector' as const) : ('protected' as const);
+      return { id: g.id, kind, taskId: g.taskId, taskTitle: g.taskTitle, reason: g.reason, what: `${a ? accountLabel(a) : 'A connector that asks you'} (${g.mode === 'write' ? 'read and write' : 'read only'})`, createdAt: g.createdAt };
+    }),
   ...smsView(p)
     .filter((r) => r.state === 'pending')
     .map((r) => ({ id: r.id, kind: 'sms' as const, taskId: r.taskId, taskTitle: r.taskTitle, reason: r.reason, what: `SMS code for ${r.site}`, createdAt: r.createdAt })),
@@ -71,7 +76,7 @@ function personOf(ctx: Ctx, _own?: boolean): string | null {
 export function register(router: Router) {
   router.add(async (ctx, req, res, url) => {
     const { parts, method } = route(req, url);
-    if (parts[0] !== 'api' || parts[1] !== 'site-logins' || parts.length > 4 || (parts.length === 4 && parts[2] !== 'mac')) return false;
+    if (parts[0] !== 'api' || parts[1] !== 'site-logins' || parts.length > 4 || (parts.length === 4 && parts[2] !== 'mac' && parts[2] !== 'computer')) return false;
     if (!isServer()) return json(res, 200, { available: false });
     const what = parts[2];
     if (!what && method === 'GET') {
@@ -115,7 +120,12 @@ export function register(router: Router) {
         console.log(`[logins] ${p || 'single'}: vault "${v.name}" set up (${v.tier}, ${v.index?.length ?? '?'} logins)`);
         return json(res, 200, { vault: { slug: v.slug, name: v.name, tier: v.tier, items: v.index?.length ?? null } });
       }
-      if (what === 'remove') return json(res, 200, { ok: removeVault(p, body.slug) });
+      if (what === 'remove') {
+        const ok = removeVault(p, body.slug, { keepOnComputer: body.keepOnComputer === true });
+        // The computer forgets its token for it now (or when it connects next).
+        if (ok && typeof body.slug === 'string') forgetOnMac(p, [body.slug]);
+        return json(res, 200, { ok });
+      }
       // An item vault's token for the iPhone (the setup on the Mac): sealed to the phone's key, never in the clear.
       if (what === 'phone-token') {
         const v = setPhoneToken(p, { name: body.name, account: body.account, sealed: body.sealed });
@@ -171,7 +181,7 @@ export function register(router: Router) {
         const r = g || v ? undefined : getSms(id);
         const it = g ?? v ?? r;
         if (!it || it.person !== p || it.state !== 'pending') return json(res, 404, { error: 'No such open request.' });
-        const title = g ? (g.kind === 'change' ? 'Change in 1Password?' : g.kind === 'card' ? `Pay on ${g.sites.join(', ')}?` : `Login for ${g.sites.join(', ')}?`) : v ? 'Protected account access?' : 'SMS code?';
+        const title = g ? (g.kind === 'change' ? 'Change in 1Password?' : g.kind === 'card' ? `Pay on ${g.sites.join(', ')}?` : `Login for ${g.sites.join(', ')}?`) : v ? 'Connector access?' : 'SMS code?';
         const sent = await notifyVault(isMultiplayer() ? p : null, title, `${it.taskTitle}: ${it.reason}`.slice(0, 220), it.id);
         return json(res, 200, { ok: sent > 0, sent });
       }

@@ -37,7 +37,8 @@ adb install app/build/outputs/apk/debug/app-debug.apk
 ```
 
 Or take the `taskdesk-android-debug` artifact of the "Android" workflow run of a pull request. On the computer press
-⇧I in Taskdesk and scan the QR code on the app's pairing screen (Tailscale on the phone). With
+⇧I in Taskdesk and scan the QR code on the app's pairing screen (Tailscale on the phone; on a server with the
+Taskdesk network ⇧I shows the phone join code instead, below). With
 push: set the four `taskdesk.fcm.*` values (android/gradle.properties says where) and the server's
 `TASKDESK_SECRET_FCM_KEY`.
 
@@ -59,8 +60,11 @@ as a link). The app then needs neither the Tailscale app nor a VPN.
   before; the join key is used for the first start only and never stored. Pairing counts only once the node is up
   and `/api/me` answers; a code that failed is not tried again by the scanner (codes work once, for 30 minutes).
 - `MeshNode.kt`: one state folder per server (hash of the control URL) in the no-backup files; the node starts when
-  the app comes to the front and stops in the background (`ProcessLifecycleOwner` in `TaskdeskApp`). A call from the
-  background (a notification's action, the push token) starts it and it stops again after 30 s without a call.
+  the app comes to the front and stops in the background (`ProcessLifecycleOwner` in `TaskdeskApp`), once the requests
+  on their way are done (`began`/`ended`). Every request that waits for it waits for one shared start (`ensure`). A
+  call from the background (a notification's action, the push token) starts it and it stops again after 30 s without
+  a call. Requests wait, go out again and carry an Idempotency-Key by the rule of docs/mesh.md "Requests and the
+  connection" (`api/ConnectionRules.kt`, `SendKeys`, `Api.sendRaw`).
   Disconnect (or connecting to another server) stops it and deletes its keys; the device stays listed under Settings ›
   Places › Taskdesk network until the person removes it there (on the web or in the phone apps).
 - `Api` sends every call, `/media` and the live view's WebSocket to the node's proxy `http://127.0.0.1:<port>` with
@@ -68,22 +72,18 @@ as a link). The app then needs neither the Tailscale app nor a VPN.
   listener on the server, which checks the token as always. The network security config names 127.0.0.1 for
   cleartext (the base config still allows the tailnet's IPs, which cannot be listed).
 - Tests: `PairingTest` (join codes), `MeshNodeTest` (a fake node: start once, no key on later starts, another server,
-  forget, only a loopback answer, host names).
+  forget, only a loopback answer, host names, one shared start, a bounded wait, the background stop after a send),
+  `ConnectionRulesTest` (every case of `web/connection.cases.json`, the send keys).
 
-## Protected accounts (server setup)
+## Connectors that ask you
 
-Protected accounts (Gmail, Calendar or Microsoft 365 whose sign-in lives only on the phone) sign in with OAuth and PKCE
-in the default browser. Android has fixed redirect schemes, so `GET /api/vault?platform=android` gives the app its own:
-
-- Microsoft: `msauth.<package>://auth` (`TASKDESK_ANDROID_PACKAGE`, default `dev.taskdesk.mobile`, or
-  `TASKDESK_VAULT_MICROSOFT_ANDROID_REDIRECT`); add it to the Entra app as a mobile redirect.
-- Google: the reversed id of an iOS-type client (`TASKDESK_VAULT_GOOGLE_ANDROID_CLIENT_ID`, default the iPhone's
-  client; Google's Android client type has no custom-scheme redirect), built into the app with the Gradle property
-  `taskdesk.vault.googleClientId`. Each server and build names its own (Taskdesk Cloud and the Play build use the
-  Cloud's client, which is not in the repository: Google's API terms allow no client in open source projects). A build
-  whose client differs from the server's says so instead of signing in.
-
-The refresh token never leaves the phone; each approval mints one access token for that mode, as on the iPhone.
+Settings › Protected › Connectors that ask you lists the person's connectors at the level "Asks you" and approves their
+requests with the fingerprint or face. Nothing is added there: every connector, Google and Microsoft too, is added in
+Taskdesk › Connectors, and its sign-in stays on the server. A Google or Microsoft account added on the phone earlier
+(its refresh token in the Android Keystore) keeps working until 2027-06-30 (`PHONE_ACCOUNTS_UNTIL`, server/vault.ts):
+each approval still mints one access token for that mode (`vault/OAuth.kt` `token`, `GET /api/vault?platform=android`
+gives the app its client). Its row says "sign in again on the server: Taskdesk › Connectors"; there "Sign in again on
+the server" moves it to the server under the same name, at "Asks you".
 
 ## The demo, push and privacy
 

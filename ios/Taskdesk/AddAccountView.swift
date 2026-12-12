@@ -56,7 +56,7 @@ struct AddAccountsView: View {
         }
     }
 
-    /// All rows in name order, as equals (web/vendors.ts: no provider comes first by itself).
+    /// All rows in name order, as equals (an add list; the sections of Usage put Claude first, web/vendors.ts).
     private var rows: [AddRow] {
         let all: [AddRow] = [.claude] + keyed.map { .key($0) } + missingKinds.map { .missing(kind: $0.kind, name: $0.name) }
         return all.enumerated().sorted { a, b in
@@ -292,6 +292,7 @@ private struct KeyCard: View {
             HStack(alignment: .firstTextBaseline) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(provider.name).font(.subheadline.weight(.semibold)).foregroundStyle(Palette.ink)
+                    if let email = provider.email { Text(email).font(.caption).textSelection(.enabled) }
                     Text(provider.ready ? tr("Key set") : provider.status).font(.caption).foregroundStyle(provider.ready ? Palette.inkFaint : Palette.danger)
                 }
                 Spacer()

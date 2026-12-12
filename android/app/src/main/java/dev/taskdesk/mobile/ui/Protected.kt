@@ -153,7 +153,6 @@ fun ProtectedScreen(vm: VaultModel, onBack: () -> Unit) {
     val error by vm.error.collectAsState()
     val busy by vm.busy.collectAsState()
     val now = Ticker()
-    var adding by remember { mutableStateOf<VaultProvider?>(null) }
     var removing by remember { mutableStateOf<VaultAccount?>(null) }
     var vault by remember { mutableStateOf<String?>(null) }
     val passwords by Passwords.list.collectAsState()
@@ -191,35 +190,27 @@ fun ProtectedScreen(vm: VaultModel, onBack: () -> Unit) {
         smsSection(vm, pg.sms, busy)
         pg.logins?.let { l -> loginsSection(vm, l, busy, now) }
         passwordsSection(passwords) { vault = it }
-        item { Head(tr("Protected accounts")) }
+        item { Head(tr("Connectors that ask you")) }
         if (pg.accounts.isEmpty()) item { Text(tr("None yet"), color = p.inkFaint, modifier = Modifier.padding(horizontal = 16.dp)) }
         pg.accounts.forEach { a ->
             item(key = "acc-" + a.id) {
-                val has = vm.hasSignIn(a) && a.connector != null
+                val has = a.isServerConnector || (vm.hasSignIn(a) && a.connector != null)
                 Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
                         Text(a.connector ?: a.email, color = if (has) p.ink else p.danger)
                         Text(when {
-                            a.connector == null -> tr("{email} · from before connectors: add it again", "email" to a.email)
-                            !vm.hasSignIn(a) -> tr("{email} · sign-in not on this phone: add it again", "email" to a.email)
-                            else -> "${a.email} · ${if (a.write == true) tr("read and write") else tr("read only")}"
+                            a.isServerConnector -> tr("Key or sign-in on the server · asks you here")
+                            // Its sign-in on this phone works until 2027-06-30 (server/vault.ts PHONE_ACCOUNTS_UNTIL).
+                            // One without a connector (from before connector names) has no row in Connectors to move it from.
+                            a.connector == null -> a.email
+                            else -> tr("{email} · sign in again on the server: Taskdesk › Connectors", "email" to a.email)
                         }, style = MaterialTheme.typography.bodySmall, color = p.inkFaint)
                     }
-                    TextButton(onClick = { removing = a }) { Text(tr("Remove"), color = p.danger) }
+                    if (!a.isServerConnector) TextButton(onClick = { removing = a }) { Text(tr("Remove"), color = p.danger) }
                 }
             }
         }
-        pg.providers.forEach { pr ->
-            item(key = "add-" + pr.id) {
-                TextButton(onClick = { adding = pr }, enabled = busy == null, modifier = Modifier.padding(horizontal = 4.dp)) {
-                    if (busy == pr.id) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp) else Text(tr("Add {name}", "name" to pr.name))
-                }
-            }
-        }
-        item {
-            Foot(if (pg.providers.isEmpty()) tr("Taskdesk on the server has no sign-in set up for protected accounts yet.")
-            else tr("Each one is a connector like the others, with all its tools. The sign-in stays on this phone, behind your fingerprint or face; every task needs your approval here first."))
-        }
+        item { Foot(tr("Connectors at the level “Asks you”: every task needs your approval here first (fingerprint or face). Add Google, Microsoft and the others in Taskdesk › Connectors; their sign-in stays on the server.")) }
         val past = pg.grants.filter { it.state != "pending" && it.state != "active" }.take(10)
         if (past.isNotEmpty()) {
             item { Head(tr("Earlier")) }
@@ -233,7 +224,6 @@ fun ProtectedScreen(vm: VaultModel, onBack: () -> Unit) {
             }
         }
     }
-    adding?.let { pr -> AddAccountDialog(pr, onDismiss = { adding = null }) { write, label -> adding = null; vm.addAccount(pr, write, label) } }
     removing?.let { a ->
         AlertDialog(
             onDismissRequest = { removing = null },
@@ -271,27 +261,6 @@ private fun Calls(calls: List<VaultCall>) {
     }
 }
 
-@Composable
-private fun AddAccountDialog(pr: VaultProvider, onDismiss: () -> Unit, onSignIn: (Boolean, String) -> Unit) {
-    var write by remember { mutableStateOf(false) }
-    var label by remember { mutableStateOf("") }
-    val ok = OAuth.handles(pr.redirectUri)
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(tr("Add {name}", "name" to pr.name)) },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically) { Text(tr("Allow writing"), Modifier.weight(1f)); Switch(write, { write = it }, colors = tdSwitchColors()) }
-                Text(if (write) tr("Tasks can then ask to send mail, edit files or calendars, too. You still approve each task, and you see read and write apart.") else tr("Tasks can only read. You can add it again later with writing."), style = MaterialTheme.typography.bodySmall)
-                OutlinedTextField(label, { label = it }, singleLine = true, label = { Text(tr("Name (optional)")) }, placeholder = { Text(tr("e.g. private")) })
-                Text(tr("The connector's name is {id}-<name>; empty: from the address.", "id" to pr.id), style = MaterialTheme.typography.bodySmall)
-                if (!ok) Text(tr("This app build cannot take {name}'s sign-in back. Taskdesk on the server needs its Android setup (docs/android.md, Protected).", "name" to pr.name), color = LocalPalette.current.danger, style = MaterialTheme.typography.bodySmall)
-            }
-        },
-        confirmButton = { TextButton(onClick = { onSignIn(write, label) }, enabled = ok) { Text(tr("Sign in")) } },
-        dismissButton = { TextButton(onClick = onDismiss) { Text(tr("Cancel")) } },
-    )
-}
 
 private fun LazyListScope.smsSection(vm: VaultModel, requests: List<SmsRequest>, busy: String?) {
     val open = requests.filter { it.state == "pending" }
@@ -619,7 +588,7 @@ fun ComputerScreen(vm: VaultModel, onBack: () -> Unit) {
                         if (on) OutlinedButton(onClick = { vm.unpair(g, keep = false) }, enabled = busy == null && g.connected) { Text(tr("Turn Computer guard off"), color = p.danger) }
                     } else {
                         Button(onClick = vm::pair, enabled = busy == null && g.connected, modifier = Modifier.fillMaxWidth()) {
-                            if (busy == "pair") CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp) else Text(if (g.paired) tr("Approve on this phone instead") else if (on) tr("Approve on this phone too") else tr("Turn on Computer guard"))
+                            if (busy == "pair") CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp) else Text(if (g.paired) tr("Approve on this phone instead") else if (on) tr("Approve on this phone too") else tr("Link with your computer"))
                         }
                         if (!g.connected) Text(tr("Your computer must be online for this."), style = MaterialTheme.typography.bodySmall, color = p.inkFaint)
                     }
@@ -656,8 +625,8 @@ private fun guardFooter(g: VaultMac, here: Boolean, on: Boolean, window: Int): S
     if (on && here) return if (window == 0) tr("Your computer runs nothing for the server (commands, sessions, Cua) without your approval: on the computer, or here with your fingerprint or face, one for every step. The computer checks it itself, so a hacked server cannot get past it.") + " " + set
     else tr("Your computer runs nothing for the server (commands, sessions, Cua) without your approval: on the computer, or here with your fingerprint or face. One approval opens it for all tasks for {time}; then it asks again. The computer checks the signature and the time itself.", "time" to Signed.windowText(window)) + " " + set
     if (on) return tr("On: your computer runs nothing for the server without your approval there. With “Approve on this phone too” you approve here as well, and website logins on request on the computer.") + " " + set
-    if (here) return tr("Off: the server may use your computer without asking. This phone approves again once the guard is on.") + " " + set
-    return (if (g.connected) tr("Off: the server may use your computer without asking. Turn it on to approve your computer's requests here, and website logins on request on the computer.") else tr("Your computer is not connected to Taskdesk right now.")) + " " + set
+    if (here) return tr("Off: the server may use your computer without asking. Linked: you share your vaults, and once the guard is on this phone approves the computer's requests too.") + " " + set
+    return (if (g.connected) tr("Off: the server may use your computer without asking. The guard is a switch on your computer. Link this phone to share your vaults with the computer and, with the guard on, to approve its requests here.") else tr("Your computer is not connected to Taskdesk right now.")) + " " + set
 }
 
 @Composable

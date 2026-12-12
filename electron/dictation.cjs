@@ -1,27 +1,41 @@
-// Dictation like Wispr Flow: hold fn and speak, release and the text is typed where the cursor is.
+// Dictation by holding a key: hold fn and speak, release and the text is typed where the cursor is.
 // Fast after the release: each piece up to a pause is transcribed while the person still speaks (dictsegments.cjs),
 // so the release only waits for the short tail, or for nothing when the live text already heard it.
 // A short tap on fn does nothing (hold to talk); the toggle key (⌃⌥D) starts hands-free mode and ends it. Esc cancels.
 // fn comes from a small Swift helper (taskdesk-fn); speech is turned into text by the Taskdesk service
 // (whisper.cpp on this Mac). In Taskdesk the live text streams straight into the text box at the cursor; for other
 // apps a small overlay at the bottom of the screen shows it, and the text is pasted at the end.
-const { BrowserWindow, clipboard, globalShortcut, ipcMain, screen, shell, systemPreferences } = require('electron');
+const appleSpeech = require('./applespeech.cjs');
 const { execFile } = require('node:child_process');
 const { PASTE_SCRIPT, powershellArgs } = require('./platform.cjs');
 const { t: L } = require('./i18n.cjs');
 const { quietLevel, peakIn, findCut, wantPartial, joinText } = require('./dictsegments.cjs');
+const { micProblem } = require('./micpick.cjs');
+const { wantsFnHelper } = require('./permissions.cjs');
 const { spawn } = require('node:child_process');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 
 const RATE = 16000;
-const TAP_MS = 300; // a shorter fn press is a tap: nothing (hold to talk, like Wispr Flow; hands-free is the toggle key)
+const TAP_MS = 300; // a shorter fn press is a tap: nothing (hold to talk, by holding a key; hands-free is the toggle key)
 const PARTIAL_MS = 650; // how often the live text updates while the person speaks
 const TICK_MS = 100; // how often a finished piece or a pause is looked for (dictsegments.cjs)
-const SHOW_AFTER_MS = 200;
-const END_WAIT_MS = 250; // after release: wait at most this long for the last audio chunk // the bar shows after this; a shortcut (⌥ + L, fn + ←) cancels before it appears
+const SHOW_AFTER_MS = 200; // the bar shows after this; a shortcut (⌥ + L, fn + ←) cancels before it appears
+const END_WAIT_MS = 250; // after release: wait at most this long for the last audio chunk
 const CONFIG = path.join(os.homedir(), '.taskdesk', 'dictation.json');
+
+/** The dictation bar's sentence when the microphone does not start (the overlay's getUserMedia error name): what to do,
+ *  never the browser's own text ("Requested device not found"). The page's voice messages say the same (web/voice.ts). */
+function micText(name, platform = process.platform) {
+  const p = micProblem(name);
+  if (p === 'none') return L('No microphone found. Connect one and try again.');
+  if (p === 'busy') return L('The microphone is in use or not working. Close other apps that use it and try again.');
+  if (p === 'other') return L('The microphone did not start. Check that it is connected and try again.');
+  if (platform === 'win32') return L('The microphone is blocked. Turn it on in Windows Settings › Privacy & security › Microphone.');
+  if (platform === 'darwin') return L('The microphone is blocked. Allow Taskdesk in System Settings › Privacy & Security › Microphone.');
+  return L("The microphone is blocked. Check your system's privacy and sound settings.");
+}
 
 // Keys that can start dictation. fn works on keyboards that report it (on by default, off in View › Dictation);
 // the extra key is for keyboards whose fn never reaches macOS (Logitech MX Keys and most other non-Apple keyboards).
@@ -42,9 +56,9 @@ function keyLabel(spec) {
 }
 function loadConfig() {
   try {
-    return { key: 'fn', fn: true, cleanup: true, ...JSON.parse(fs.readFileSync(CONFIG, 'utf8')) };
+    return { key: 'fn', fn: true, builtIn: true, ...JSON.parse(fs.readFileSync(CONFIG, 'utf8')) };
   } catch {
-    return { key: 'fn', fn: true, cleanup: true };
+    return { key: 'fn', fn: true, builtIn: true };
   }
 }
 
@@ -67,8 +81,19 @@ function wav(samples) {
 }
 
 // `deliver` and `askMic` are for tests only.
-function setup({ serviceUrl, serviceHeaders = () => ({}), getMainWindow, helperPath, log = () => {}, deliver, askMic = true, onChange = () => {} }) {
+function setup({ serviceUrl, serviceHeaders = () => ({}), getMainWindow, helperPath, log = () => {}, deliver, askMic = true, onChange = () => {}, apple = appleSpeech.create() }) {
+  const { BrowserWindow, app, clipboard, globalShortcut, ipcMain, screen, shell, systemPreferences } = require('electron');
   let config = loadConfig();
+  // The person's dictation languages (GET /api/dictate): Apple Speech needs one.
+  let languages = [];
+  // Apple Speech on this Mac (Settings › Voice, `config.speech`): the audio stays here, only the text goes to Taskdesk.
+  // The default where this Mac has it (macOS 26): no model to download and nothing on the service's CPU. `service`:
+  // the person turned it off, Taskdesk transcribes.
+  let appleHere = false;
+  Promise.resolve(apple.status?.())
+    .then((st) => (appleHere = !!st?.available))
+    .catch(() => {});
+  const onMac = () => config.speech === 'apple' || (config.speech == null && appleHere);
   function saveConfig(patch) {
     config = { ...config, ...patch };
     try {
@@ -80,18 +105,23 @@ function setup({ serviceUrl, serviceHeaders = () => ({}), getMainWindow, helperP
     onChange();
   }
   // The person's voice input switch (Settings › Behavior, `voice`): off, the keys are let go (another tool such as
-  // Wispr Flow can have fn) and nothing starts. Read from GET /api/dictate (`off`); an unreachable service keeps the last.
+  // another dictation tool can have fn) and nothing starts. Read from GET /api/dictate (`off`); an unreachable service keeps the last.
   let voiceOff = false;
-  async function readVoice() {
+  // Also read right before Apple Speech writes something down (`fresh`), so a language just added in Settings › Voice
+  // counts at once and not only after the next 15 s read.
+  async function readVoice(ms = 5000) {
     try {
-      const res = await fetch(`${serviceUrl}/api/dictate`, { headers: { 'x-taskdesk': '1', ...serviceHeaders() }, signal: AbortSignal.timeout(5000) });
+      const res = await fetch(`${serviceUrl}/api/dictate`, { headers: { 'x-taskdesk': '1', ...serviceHeaders() }, signal: AbortSignal.timeout(ms) });
       if (!res.ok) return;
-      const off = (await res.json()).off === true;
+      const body = await res.json();
+      if (Array.isArray(body.languages)) languages = body.languages.map(String);
+      const off = body.off === true;
       if (off === voiceOff) return;
       voiceOff = off;
       log(`voice input ${off ? 'off' : 'on'}`);
       if (off && rec) cancel();
       sendKeys();
+      syncHelper();
       onChange();
     } catch {
       // keep the last state
@@ -108,7 +138,8 @@ function setup({ serviceUrl, serviceHeaders = () => ({}), getMainWindow, helperP
   let starting = false;
   let helperState = 'starting'; // starting | ready | noperm | missing
   // One dictation at a time.
-  let rec = null; // { mode, downAt, chunks, peaks, samples, peak, target, busy, sentChunks, pieces, cutChunk, done, timer, text, ended }
+  let recNo = 0;
+  let rec = null; // { id, mode, downAt, chunks, peaks, samples, peak, target, busy, sentChunks, pieces, cutChunk, done, timer, text, ended }
 
   function send(ch, ...args) {
     if (overlay && !overlay.isDestroyed()) overlay.webContents.send(ch, ...args);
@@ -204,6 +235,13 @@ function setup({ serviceUrl, serviceHeaders = () => ({}), getMainWindow, helperP
   // `r.lang`: the language the first live text was in (the service guesses it). Sent from then on, so whisper skips its
   // language detection, about 0.8 s of every request.
   async function post(samples, r) {
+    if (onMac()) {
+      const system = typeof app?.getPreferredSystemLanguages === 'function' ? app.getPreferredSystemLanguages() : [];
+      // The language is open until the first piece set it: then each of the person's languages is tried.
+      const { text, locale } = await apple.transcribe(wav(samples), [r?.lang, ...languages, ...system, 'en'], r?.lang ? [] : languages);
+      if (r && !r.lang) r.lang = locale.split(/[-_]/)[0].toLowerCase();
+      return text;
+    }
     const res = await fetch(`${serviceUrl}/api/dictate?lang=${r?.lang || 'auto'}`, {
       method: 'POST',
       headers: { 'x-taskdesk': '1', ...serviceHeaders(), 'content-type': 'audio/wav' },
@@ -241,7 +279,7 @@ function setup({ serviceUrl, serviceHeaders = () => ({}), getMainWindow, helperP
     if (r.ended || !text || (!tail && text.length < r.text.length)) return;
     r.text = text;
     send('dict:text', { text, cut: false });
-    if (r.target === 'taskdesk') pageLive('text', text);
+    if (r.target === 'taskdesk') pageLive('text', text, r.id);
   }
 
   // Every TICK_MS while recording: one request at a time (whisper runs them one after the other anyway). A piece
@@ -296,6 +334,7 @@ function setup({ serviceUrl, serviceHeaders = () => ({}), getMainWindow, helperP
 
   async function start(mode, forceTarget) {
     if (rec || starting || voiceOff) return;
+    if (onMac()) void readVoice(1500); // the languages, fresh before the first piece is written down
     if (!overlay) makeOverlay();
     if (askMic && process.platform === 'darwin' && systemPreferences.getMediaAccessStatus('microphone') !== 'granted') {
       starting = true;
@@ -305,14 +344,14 @@ function setup({ serviceUrl, serviceHeaders = () => ({}), getMainWindow, helperP
     const main = getMainWindow();
     // Where the text goes: the Taskdesk page when it has focus, else the app in front (paste).
     const target = forceTarget || (main && !main.isDestroyed() && main.isFocused() ? 'taskdesk' : 'front');
-    rec = { mode, downAt: mode === 'hold' && key.held ? key.downAt : Date.now(), chunks: [], peaks: [], samples: 0, peak: 0, target, busy: false, sentChunks: 0, sentAt: 0, pieces: [], cutChunk: 0, text: '', ended: false };
+    rec = { id: `${Date.now()}-${++recNo}`, mode, downAt: mode === 'hold' && key.held ? key.downAt : Date.now(), chunks: [], peaks: [], samples: 0, peak: 0, target, busy: false, sentChunks: 0, sentAt: 0, pieces: [], cutChunk: 0, text: '', ended: false };
     rec.timer = setInterval(() => rec && tick(rec), TICK_MS);
     place();
-    send('dict:start', { mode });
+    send('dict:start', { mode, mic: micChoice(), mics: Array.isArray(config.mics) ? config.mics : [] });
     const r = rec;
     // In Taskdesk the text box itself shows the live text; the bar is for other apps.
     if (target === 'taskdesk')
-      pageLive('start').then((res) => {
+      pageLive('start', '', r.id).then((res) => {
         log('page start', res);
         // Where the box comes a moment later, ask again.
         if (res === 'opening') setTimeout(() => readPage().then((s) => log('page attach', s)), 600);
@@ -341,12 +380,12 @@ function setup({ serviceUrl, serviceHeaders = () => ({}), getMainWindow, helperP
 
   // Live text in the Taskdesk text box: start | text | polish | final | cancel.
   // Returns what the page did (window.__dictation), or null when the page could not be reached.
-  function pageLive(phase, text = '') {
+  function pageLive(phase, text = '', id = '') {
     const main = getMainWindow();
     if (!main || main.isDestroyed()) return Promise.resolve(null);
     return main.webContents
       .executeJavaScript(
-        `window.__dictation=null;window.dispatchEvent(new CustomEvent('taskdesk:dictation-live',{detail:${JSON.stringify({ phase, text })}}));window.__dictation`,
+        `window.__dictation=null;window.dispatchEvent(new CustomEvent('taskdesk:dictation-live',{detail:${JSON.stringify({ phase, text, id })}}));window.__dictation`,
       )
       .catch(() => null);
   }
@@ -370,12 +409,25 @@ function setup({ serviceUrl, serviceHeaders = () => ({}), getMainWindow, helperP
     const r = rec;
     finish(r);
     pageState('idle');
-    if (r.target === 'taskdesk') pageLive('cancel');
+    if (r.target === 'taskdesk') pageLive('cancel', '', r.id);
     send('dict:stop');
     // Cancelled before the bar showed (a shortcut like ⌥ + L): nothing to say.
     if (Date.now() - r.downAt < SHOW_AFTER_MS) return void overlay?.hide();
     send('dict:state', { state: 'cancelled' });
     setTimeout(() => !rec && overlay?.hide(), 500);
+  }
+
+  // The microphone did not start: end the recording like Esc, but the bar says why for a moment instead of "Cancelled".
+  function failMic(message) {
+    if (!rec) return;
+    const r = rec;
+    finish(r);
+    pageState('idle');
+    if (r.target === 'taskdesk') pageLive('cancel', '', r.id);
+    send('dict:stop');
+    send('dict:state', { state: 'error', message });
+    overlay?.showInactive();
+    setTimeout(() => !rec && overlay?.hide(), 4500);
   }
 
   async function stop() {
@@ -424,7 +476,7 @@ function setup({ serviceUrl, serviceHeaders = () => ({}), getMainWindow, helperP
           tail = await post(audio(r, r.cutChunk), r);
         } catch (err) {
           log('dictation error', String(err.message || err));
-          if (inTaskdesk) pageLive('cancel');
+          if (inTaskdesk) pageLive('cancel', '', r.id);
           say('dict:state', { state: 'error', message: String(err.message || err) });
           if (!rec) overlay?.showInactive();
           setTimeout(() => !rec && overlay?.hide(), 2500);
@@ -436,19 +488,21 @@ function setup({ serviceUrl, serviceHeaders = () => ({}), getMainWindow, helperP
     const tText = Date.now();
     log('dictation heard', `audio ${(r.samples / RATE).toFixed(1)} s`, `peak ${r.peak.toFixed(3)}`, text ? `${text.length} chars` : 'nothing');
     if (!text) {
-      if (inTaskdesk) pageLive('cancel');
+      if (inTaskdesk) pageLive('cancel', '', r.id);
       say('dict:state', { state: 'empty' });
       setTimeout(() => !rec && overlay?.hide(), 700);
       return;
     }
-    if (config.cleanup) {
+    // The clean-up (Settings › Voice › Clean up transcripts, the person's one switch): Taskdesk answers with the text
+    // as it is when it is off. Apple Speech's text also gets the person's dictionary and filler words there (`finish`).
+    {
       say('dict:text', { text });
       say('dict:state', { state: 'polishing' });
-      if (inTaskdesk) pageLive('polish', text);
-      text = await polish(text);
+      if (inTaskdesk) pageLive('polish', text, r.id);
+      text = await polish(text, r.lang);
     }
     say('dict:text', { text, final: true });
-    (deliver || insert)(text, r.target);
+    (deliver || insert)(text, r.target, r.id);
     log(`dictation timing: text ${tText - t0} ms${reused ? ' (partial reused)' : ''}, ${r.pieces.length} pieces before, tail ${((r.samples - sampleAt(r, r.cutChunk)) / RATE).toFixed(1)} s, total ${Date.now() - t0} ms, audio ${(r.samples / RATE).toFixed(1)} s`);
     say('dict:state', { state: 'done' });
     setTimeout(() => {
@@ -458,16 +512,17 @@ function setup({ serviceUrl, serviceHeaders = () => ({}), getMainWindow, helperP
   }
 
   // AI clean-up on this Mac (filler words, self-corrections, punctuation). The raw text wins when it fails.
-  async function polish(text) {
+  async function polish(text, lang) {
     try {
       const res = await fetch(`${serviceUrl}/api/dictate/cleanup`, {
         method: 'POST',
         headers: { 'x-taskdesk': '1', ...serviceHeaders(), 'content-type': 'application/json' },
-        body: JSON.stringify({ text }),
+        body: JSON.stringify(onMac() ? { text, finish: true, language: lang } : { text }),
         signal: AbortSignal.timeout(6000),
       });
       const body = await res.json().catch(() => ({}));
-      return (res.ok && body.text) || text;
+      // A failed clean-up still sends the text back (with the dictionary and filler words of `finish`).
+      return (typeof body.text === 'string' && body.text) || text;
     } catch {
       return text;
     }
@@ -492,10 +547,10 @@ function setup({ serviceUrl, serviceHeaders = () => ({}), getMainWindow, helperP
     }, spec ? 1800 : 4000);
   }
 
-  function insert(text, target) {
+  function insert(text, target, id = '') {
     const main = getMainWindow();
     if (target === 'taskdesk' && main && !main.isDestroyed()) {
-      pageLive('final', text).then((res) => {
+      pageLive('final', text, id).then((res) => {
         log('page final', res);
         // No box took the text (no task open, box gone): keep it on the clipboard so nothing is lost.
         if (res !== 'inserted' && res !== 'edited') showPopup(text);
@@ -555,10 +610,19 @@ function setup({ serviceUrl, serviceHeaders = () => ({}), getMainWindow, helperP
       for (const r of [rec]) r?.onEnded?.();
     }
   });
-  ipcMain.on('dict:mic-error', (e, message) => {
+  // The inputs the overlay sees, for View › Dictation › Microphone.
+  let mics = [];
+  ipcMain.on('dict:devices', (e, labels) => {
+    if (!overlay || e.sender !== overlay.webContents || !Array.isArray(labels)) return;
+    const next = labels.filter((l) => typeof l === 'string' && l).slice(0, 20);
+    if (next.join('\n') === mics.join('\n')) return;
+    mics = next;
+    onChange();
+  });
+  ipcMain.on('dict:mic-error', (e, name) => {
     if (overlay && e.sender === overlay.webContents) {
-      log('mic error', message);
-      cancel();
+      log('mic error', name);
+      failMic(micText(name));
     }
   });
 
@@ -613,16 +677,29 @@ function setup({ serviceUrl, serviceHeaders = () => ({}), getMainWindow, helperP
     }
   }
 
+  // The fn helper runs only while the person's voice input is on (permissions.cjs `wantsFnHelper`): it never asks macOS
+  // for anything by itself, and with voice input off it does not even look (#1426).
+  let quitting = false;
+  function syncHelper() {
+    const want = wantsFnHelper({ platform: process.platform, voiceOff, quitting });
+    if (want && !helper && helperState !== 'missing') startHelper();
+    else if (!want && helper) {
+      helper.kill();
+      helper = null;
+      helperState = 'starting';
+    }
+  }
   function startHelper() {
     if (!fs.existsSync(helperPath)) {
       helperState = 'missing';
       log('fn helper missing', helperPath);
       return;
     }
-    helper = spawn(helperPath, [], { stdio: ['pipe', 'pipe', 'ignore'] });
+    const me = spawn(helperPath, [], { stdio: ['pipe', 'pipe', 'ignore'] });
+    helper = me;
     sendKeys();
     let buf = '';
-    helper.stdout.on('data', (d) => {
+    me.stdout.on('data', (d) => {
       buf += d;
       let i;
       while ((i = buf.indexOf('\n')) >= 0) {
@@ -630,11 +707,29 @@ function setup({ serviceUrl, serviceHeaders = () => ({}), getMainWindow, helperP
         buf = buf.slice(i + 1);
       }
     });
-    helper.on('exit', () => {
+    me.on('exit', () => {
+      if (helper !== me) return; // stopped on purpose (voice input off)
       helper = null;
-      setTimeout(startHelper, 3000);
+      setTimeout(syncHelper, 3000);
     });
   }
+
+  /** Which input dictation records from: 'auto', 'system' or an input's name. `builtIn: false` is the switch of
+   *  the first version (Prefer Built-in Microphone off), the same as 'system'. */
+  const micChoice = () => (typeof config.mic === 'string' && config.mic ? config.mic : config.builtIn === false ? 'system' : 'auto');
+  /** View › Dictation › Microphone: automatic, the system's default, or one input by name. */
+  const micMenu = () => {
+    const now = micChoice();
+    const named = now !== 'auto' && now !== 'system' && !mics.includes(now) ? [{ label: `${now} ${L('(not connected)')}`, type: 'radio', checked: true, click: () => saveConfig({ mic: now }) }] : [];
+    return [
+      { type: 'separator' },
+      { label: L('Microphone'), enabled: false },
+      { label: L('Automatic (built-in, not AirPods)'), type: 'radio', checked: now === 'auto', click: () => saveConfig({ mic: 'auto', builtIn: true }) },
+      { label: L('System Default'), type: 'radio', checked: now === 'system', click: () => saveConfig({ mic: 'system' }) },
+      ...mics.map((m) => ({ label: m, type: 'radio', checked: now === m, click: () => saveConfig({ mic: m }) })),
+      ...named,
+    ];
+  };
 
   /** View › Dictation on the Mac: fn, the extra key and AI clean-up. */
   const macKeys = () => [
@@ -650,12 +745,10 @@ function setup({ serviceUrl, serviceHeaders = () => ({}), getMainWindow, helperP
     })),
     ...(KEYS.some((k) => k.spec === config.key) ? [] : [{ label: L(keyLabel(config.key)), type: 'radio', checked: true }]),
     { label: L('Set Key… (press it)'), click: learn },
-    { type: 'separator' },
-    { label: L('AI Clean-up'), type: 'checkbox', checked: !!config.cleanup, click: (item) => saveConfig({ cleanup: item.checked }) },
+    ...micMenu(),
   ];
 
-  if (process.platform === 'darwin') startHelper();
-  else helperState = 'missing';
+  if (process.platform !== 'darwin') helperState = 'missing';
   // Windows and Linux have no fn helper: Ctrl+Alt+D starts and stops dictation everywhere, also in another app (the
   // text goes into the app in front), not only while Taskdesk has the focus.
   if (process.platform !== 'darwin') {
@@ -666,13 +759,66 @@ function setup({ serviceUrl, serviceHeaders = () => ({}), getMainWindow, helperP
     }
   }
   makeOverlay();
-  void readVoice();
+  // The helper starts once the voice input switch is known (an unreachable service: on, as before).
+  void readVoice().finally(syncHelper);
   setInterval(() => void readVoice(), 15_000).unref?.();
+  let liveApple = null;
+  let liveSeq = 0;
+  const stopLiveApple = async (id) => {
+    if (!liveApple || (id != null && liveApple.id !== id)) return;
+    const s = liveApple.session;
+    liveApple = null;
+    await s.stop().catch(() => {});
+  };
+
   return {
     status: () => ({ helper: helperState }),
     /** The Input Monitoring prompt, only on the person's request (the helper never asks by itself). */
-    askListen: () => helper?.stdin.write('ask\n'),
+    askListen: () => {
+      if (!helper && process.platform === 'darwin') startHelper();
+      helper?.stdin.write('ask\n');
+    },
     toggle: (target) => (rec ? stop() : start('free', target)),
+    /** Settings › Voice: Apple Speech on this Mac ({available, why, locales, on}) and turning it on or off. */
+    appleSpeech: async () => ({ ...(await apple.status()), on: onMac() }),
+    setAppleSpeech: (on) => saveConfig({ speech: on ? 'apple' : 'service' }),
+    /** Live on-device Apple Speech preview while recording in a composer box. */
+    appleLiveStart: async (onText) => {
+      if (!apple.startLive) return null;
+      await stopLiveApple();
+      await readVoice(1500);
+      const id = ++liveSeq;
+      const system = typeof app?.getPreferredSystemLanguages === 'function' ? app.getPreferredSystemLanguages() : [];
+      const session = await apple.startLive([...languages, ...system, 'en'], languages, (text) => {
+        if (liveApple?.id === id) onText(id, text);
+      });
+      if (!session) return null;
+      // Another start or stop may have happened while `startLive` prepared the locale.
+      if (id !== liveSeq) {
+        await session.stop().catch(() => {});
+        return null;
+      }
+      liveApple = { id, session };
+      return { id };
+    },
+    appleLiveChunk: (id, pcm) => {
+      if (liveApple && liveApple.id === id) liveApple.session.push(pcm);
+    },
+    appleLiveStop: (id) => stopLiveApple(id),
+    /** Settings › Voice › Test: a WAV through Apple Speech and the clean-up, the way a dictation goes. */
+    appleTest: async (audio) => {
+      await stopLiveApple();
+      await readVoice(1500);
+      const system = typeof app?.getPreferredSystemLanguages === 'function' ? app.getPreferredSystemLanguages() : [];
+      let t = Date.now();
+      const { text: raw, locale } = await apple.transcribe(audio, [...languages, ...system, 'en'], languages);
+      const ms = Date.now() - t;
+      t = Date.now();
+      const text = raw ? await polish(raw, locale.split(/[-_]/)[0].toLowerCase()) : '';
+      return { raw, text, ms, cleanupMs: raw ? Date.now() - t : 0, engine: 'Apple Speech', language: locale };
+    },
+    /** Settings › Voice › Microphone: this computer's order (labels, "default" for the system's). */
+    setMics: (order) => saveConfig({ mics: Array.isArray(order) ? order.filter((x) => typeof x === 'string').slice(0, 50) : [] }),
     /** Menu items for View › Dictation. */
     menu: () => [
       ...(voiceOff ? [{ label: L('Voice input is off (Settings › Behavior)'), enabled: false }, { type: 'separator' }] : []),
@@ -691,9 +837,10 @@ function setup({ serviceUrl, serviceHeaders = () => ({}), getMainWindow, helperP
       { label: L('Start / Stop Dictation'), accelerator: 'Ctrl+Alt+D', click: () => (rec ? stop() : start('free')) },
       // fn and the extra key come from the Mac's helper (taskdesk-fn); elsewhere the shortcut above works in every app
       // (Windows pastes the text there, Linux leaves it on the clipboard).
-      ...(process.platform !== 'darwin' ? [{ type: 'separator' }, { label: L('AI Clean-up'), type: 'checkbox', checked: !!config.cleanup, click: (item) => saveConfig({ cleanup: item.checked }) }] : macKeys()),
+      ...(process.platform !== 'darwin' ? [...micMenu()] : macKeys()),
     ],
     quit: () => {
+      quitting = true;
       helper?.kill();
       if (process.platform !== 'darwin') globalShortcut.unregister('Control+Alt+D');
     },
@@ -702,4 +849,4 @@ function setup({ serviceUrl, serviceHeaders = () => ({}), getMainWindow, helperP
   };
 }
 
-module.exports = { setup };
+module.exports = { setup, keyLabel, micText };

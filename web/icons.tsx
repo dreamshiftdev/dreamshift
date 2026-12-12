@@ -12,10 +12,110 @@ function Svg({ children, size = 16 }: { children: ReactNode; size?: number }) {
 }
 
 export const I = {
+  // Keycap glyphs (<Kbd>, web/ui/parts.tsx): the Mac's modifier and named keys, drawn to sit next to a letter.
+  keyShift: () => (
+    <Svg size={12}>
+      <path d="M9 19v-6H5l7-8 7 8h-4v6z" />
+    </Svg>
+  ),
+  keyCmd: () => (
+    <Svg size={12}>
+      <path d="M15 6v12a3 3 0 1 0 3-3H6a3 3 0 1 0 3 3V6a3 3 0 1 0-3 3h12a3 3 0 1 0-3-3" />
+    </Svg>
+  ),
+  keyOpt: () => (
+    <Svg size={12}>
+      <path d="M3 5h5l8 14h5M14 5h7" />
+    </Svg>
+  ),
+  keyCtrl: () => (
+    <Svg size={12}>
+      <path d="m6 14 6-6 6 6" />
+    </Svg>
+  ),
+  keyReturn: () => (
+    <Svg size={12}>
+      <path d="M20 5v6a4 4 0 0 1-4 4H5M9 10l-5 5 5 5" />
+    </Svg>
+  ),
+  keyBack: () => (
+    <Svg size={12}>
+      <path d="M10 5h10a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H10l-7-7zM12 9l6 6M18 9l-6 6" />
+    </Svg>
+  ),
+  keyUp: () => (
+    <Svg size={12}>
+      <path d="M12 19V5M5 12l7-7 7 7" />
+    </Svg>
+  ),
+  keyDown: () => (
+    <Svg size={12}>
+      <path d="M12 5v14M5 12l7 7 7-7" />
+    </Svg>
+  ),
+  keyLeft: () => (
+    <Svg size={12}>
+      <path d="M19 12H5M12 5l-7 7 7 7" />
+    </Svg>
+  ),
+  keyRight: () => (
+    <Svg size={12}>
+      <path d="M5 12h14M12 5l7 7-7 7" />
+    </Svg>
+  ),
+  keyTab: () => (
+    <Svg size={12}>
+      <path d="M4 12h14M13 7l5 5-5 5M20 6v12" />
+    </Svg>
+  ),
   // The sidebar's filter (web/SideSort.tsx): three lines, shorter each.
   filter: () => (
     <Svg size={15}>
       <path d="M3 6h18M6 12h12M10 18h4" />
+    </Svg>
+  ),
+  // A drag handle (the subscription chips on the Models page): two columns of three dots.
+  grip: () => (
+    <svg width={12} height={12} viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+      <circle cx="9" cy="6" r="1.8" />
+      <circle cx="15" cy="6" r="1.8" />
+      <circle cx="9" cy="12" r="1.8" />
+      <circle cx="15" cy="12" r="1.8" />
+      <circle cx="9" cy="18" r="1.8" />
+      <circle cx="15" cy="18" r="1.8" />
+    </svg>
+  ),
+  // The To-dos page's Display options (web/Issues.tsx, like Linear's): its button, the layout's List and Board, the
+  // ordering's direction and the Title ordering.
+  sliders: () => (
+    <Svg size={15}>
+      <path d="M4 7h10M18 7h2M4 17h4M12 17h8" />
+      <circle cx="16" cy="7" r="2" />
+      <circle cx="10" cy="17" r="2" />
+    </Svg>
+  ),
+  listView: () => (
+    <Svg>
+      <path d="M8 6h12M8 12h12M8 18h12" />
+      <path d="M4 6h.01M4 12h.01M4 18h.01" />
+    </Svg>
+  ),
+  boardView: () => (
+    <Svg>
+      <rect x="3" y="4" width="5" height="16" rx="1.5" />
+      <rect x="10" y="4" width="5" height="11" rx="1.5" />
+      <rect x="17" y="4" width="4" height="7" rx="1.5" />
+    </Svg>
+  ),
+  sortDir: () => (
+    <Svg size={14}>
+      <path d="M4 6h9M4 12h6M4 18h3" />
+      <path d="M17 5v14M14 16l3 3 3-3" />
+    </Svg>
+  ),
+  textT: () => (
+    <Svg size={14}>
+      <path d="M5 6V5h14v1M12 5v14M9 19h6" />
     </Svg>
   ),
   // The ⋯ of row and header menus: drawn, so it sits in the middle of its button (a text glyph sits on the baseline).
@@ -164,6 +264,18 @@ export const I = {
       <path d="M4 11l8-7 8 7M6 9.5V20h4v-5h4v5h4V9.5" />
     </Svg>
   ),
+  // A page whose server stopped (the preview's empty state): a plug, struck through.
+  unplugged: () => (
+    <Svg>
+      <path d="M9 2v5M15 2v5M6 7h12v4a6 6 0 0 1-12 0V7zM12 17v5M3 3l18 18" />
+    </Svg>
+  ),
+  // Ask the agent to do it (the preview's empty state).
+  sparkle: () => (
+    <Svg size={14}>
+      <path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z" />
+    </Svg>
+  ),
   reload: () => (
     <Svg size={15}>
       <path d="M20 12a8 8 0 1 1-2.34-5.66M20 4v5h-5" />
@@ -199,6 +311,12 @@ export const I = {
   clip: () => (
     <Svg>
       <path d="m21 11-8.6 8.6a5 5 0 0 1-7-7l8.5-8.6a3.3 3.3 0 0 1 4.7 4.7l-8.6 8.6a1.7 1.7 0 0 1-2.4-2.4l8-8" />
+    </Svg>
+  ),
+  micOff: () => (
+    <Svg>
+      <path d="M9 9v3a3 3 0 0 0 5.1 2.1M15 9.3V5a3 3 0 0 0-5.9-.7" />
+      <path d="M19 10v2a7 7 0 0 1-.9 3.4M5 10v2a7 7 0 0 0 11.6 5.3M12 19v3M3 3l18 18" />
     </Svg>
   ),
   mic: () => (
@@ -538,7 +656,8 @@ function syncWaves() {
     if ((a as CSSAnimation).animationName === 'rmwave' && a.startTime !== 0) a.startTime = 0;
   }
 }
-export function RowMark({ mark }: { mark: RowMarkKind }) {
+/** `label`: English text instead of the mark's own (rowMarkLabel), translated here. */
+export function RowMark({ mark, label: own }: { mark: RowMarkKind; label?: string | null }) {
   // Every wave starts at the document timeline's origin (startTime 0), so all rows are in the same phase whenever they
   // mount, re-render or scroll into view. (A per-row negative delay drifted: rows mounted late or hidden started late.)
   const ref = useRef<HTMLSpanElement>(null);
@@ -556,7 +675,7 @@ export function RowMark({ mark }: { mark: RowMarkKind }) {
     };
   }, [mark]);
   const tr = useT();
-  const label = tr(ROW_MARK_LABEL[mark]);
+  const label = tr(own || ROW_MARK_LABEL[mark]);
   const inner =
     mark === 'working' ? null
     : mark === 'question' ? '?'

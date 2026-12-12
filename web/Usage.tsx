@@ -7,9 +7,10 @@
 // the days shown (server/fees.ts: prices from claude.com/pricing, plans from Anthropic or picked in Subscriptions).
 import { keyAway } from "./surface.tsx";
 import { useEffect, useState } from "react";
-import { api, type UsagePlanList, type UsageShare, type UsageSummary, type UsageVendor } from "./api.ts";
+import { api, type Account, type UsagePlanList, type UsageShare, type UsageSummary, type UsageVendor } from "./api.ts";
 import { SetGroup, SetTitle } from "./Settings.tsx";
-import { Progress, Select, Segmented, Badge, Card } from "./ui.tsx";
+import { Progress, Select, Segmented, Badge, Button, Card, IconButton, SkeletonRows } from "./ui.tsx";
+import { UsageBars } from "./dialogs.tsx";
 import { personColor, personName } from "./team.ts";
 import { isTyping } from "./typing.ts";
 import { getLang, langLocale, t, uiLocale, useT } from "./i18n.ts";
@@ -23,6 +24,10 @@ const kTok = (x: number) => `${Math.round(x / 1000)}k`;
 const ago = (at: number) => {
   const h = (Date.now() - at) / 3_600_000;
   return h < 1 ? t("less than an hour ago") : h < 48 ? t("{n} h ago", { n: Math.round(h) }) : t("{n} days ago", { n: Math.round(h / 24) });
+};
+const staleDate = (s: UsageSummary) => {
+  const at = s.fees.map((f) => s.plans[f.vendor ?? "claude"]).filter((p) => p?.stale && p.fetched).map((p) => p.fetched!);
+  return at.length ? Math.min(...at) : null;
 };
 const priceNote = (s: UsageSummary) => (s.prices.fetched ? t("Prices from OpenRouter's model list, updated {ago} (every 12 h).", { ago: ago(s.prices.fetched) }) : t("Built-in Claude prices: the price list was not fetched yet."));
 
@@ -101,14 +106,47 @@ function Daily({ s, rows = s.daily, dense }: { s: UsageSummary; rows?: UsageSumm
  *  of date). The prices come from claude.com/pricing (server/fees.ts). */
 const VENDOR_NAME: Record<UsageVendor, string> = { claude: "Anthropic", openai: "OpenAI", google: "Google" };
 
+/** When each Claude account's limits reset, always, not only at the limit. Claude has no daily limit: a 5-hour window
+ *  (starts with the first message) and a weekly one. A window nobody started has no reset time yet. */
+function Limits() {
+  const tr = useT();
+  const [accounts, setAccounts] = useState<Account[]>([]);
+  useEffect(() => {
+    let live = true;
+    const load = () => api.accounts().then((a) => live && setAccounts(a.filter((x) => x.usage && !x.expired))).catch(() => {});
+    void load();
+    const timer = setInterval(load, 60_000);
+    return () => {
+      live = false;
+      clearInterval(timer);
+    };
+  }, []);
+  if (!accounts.length) return null;
+  return (
+    <SetGroup
+      title={tr("Limits")}
+      tip={tr("Claude has no daily limit: a 5-hour window that starts with your first message, and a weekly one. Until the time shown you can use all of it; then it starts again.")}
+    >
+      {accounts.map((a) => (
+        <div key={a.email} className="mrow ulimit-row">
+          <span className="ulimit-label">{a.email}</span>
+          {a.usage && <UsageBars usage={a.usage} />}
+        </div>
+      ))}
+    </SetGroup>
+  );
+}
+
 function Subscriptions({ s, onChange }: { s: UsageSummary; onChange: () => void }) {
   const tr = useT();
   const total = s.fees.reduce((x, f) => x + (f.monthly ?? 0), 0);
   const used = [...new Set(s.fees.map((f) => f.vendor ?? "claude"))];
   const broken = used.filter((v) => s.plans[v]?.error);
+  const stale = used.filter((v) => s.plans[v]?.stale && s.plans[v].fetched);
   const unknown = s.fees.some((f) => (f.vendor ?? "claude") === "claude" && !f.plan && !s.plans.claude?.error);
   const notes = [
     ...broken.map((v) => tr("Plan prices can't be read from {source} right now ({error}). {vendor} subscriptions don't count until an update fixes it.", { source: s.plans[v].source, error: s.plans[v].error ?? "", vendor: VENDOR_NAME[v] })),
+    ...stale.map((v) => tr("Prices from {date}, the pricing page could not be read ({source}). {vendor} subscriptions count at the last known prices.", { date: new Date(s.plans[v].fetched!).toLocaleDateString(uiLocale()), source: s.plans[v].source, vendor: VENDOR_NAME[v] })),
     unknown
       ? s.feesEditable
         ? tr("Anthropic doesn't tell Taskdesk the plan of some Claude accounts. Pick it for each, so the page knows what you pay.")
@@ -246,22 +284,22 @@ export function UsagePage({ onOpenTask }: { onOpenTask?: (id: string) => void })
       </SetTitle>
       {month && (
         <div className="umonth">
-          <button className="icon-btn" aria-label={tr("Previous month")} data-tip={tr("Previous month · ←")} onClick={() => setMonth(shiftMonth(month, -1))}>
+          <IconButton label={tr("Previous month")} tip={tr("Previous month · ←")} onClick={() => setMonth(shiftMonth(month, -1))}>
             ‹
-          </button>
+          </IconButton>
           <b>{monthName(month)}</b>
-          <button className="icon-btn" aria-label={tr("Next month")} data-tip={tr("Next month · →")} disabled={month >= thisMonth} onClick={() => setMonth(shiftMonth(month, 1))}>
+          <IconButton label={tr("Next month")} tip={tr("Next month · →")} disabled={month >= thisMonth} onClick={() => setMonth(shiftMonth(month, 1))}>
             ›
-          </button>
+          </IconButton>
           {month !== thisMonth && (
-            <button className="link-btn" onClick={() => setMonth(thisMonth)} data-tip={tr("Back to this month · T")}>
+            <Button variant="ghost" size="sm" onClick={() => setMonth(thisMonth)} tip={tr("Back to this month · T")}>
               {tr("This month")}
-            </button>
+            </Button>
           )}
         </div>
       )}
       {error && <p className="muted">{error}</p>}
-      {!s && !error && <p className="muted">{tr("Loading…")}</p>}
+      {!s && !error && <SkeletonRows rows={4} label={tr("Loading…")} />}
       {s && (
         <>
           <div className="usum">
@@ -271,7 +309,7 @@ export function UsagePage({ onOpenTask }: { onOpenTask?: (id: string) => void })
             </Card>
             <Card size="sm" data-tip={`${tr("Money really spent in these {n} days: the subscriptions (Claude accounts, and the ChatGPT and Google AI plans behind Codex and Antigravity: each plan's list price, spread over the days; discounts not included) {subs} + calls paid per use (OpenRouter, an API key, a custom endpoint) {perUse}. Local models are free.", { n: s.days, subs: money(s.total.subscriptions), perUse: money(s.total.perUse) })} ${priceNote(s)}`}>
               <b>{money(s.total.paid)}</b>
-              <span className="muted">{tr("actually paid")}{s.fees.some((f) => s.plans[f.vendor ?? "claude"]?.error) ? ` · ${tr("plan prices unavailable")}` : s.fees.some((f) => !f.plan) ? ` · ${tr("some plans not set")}` : ""}</span>
+              <span className="muted">{tr("actually paid")}{s.fees.some((f) => s.plans[f.vendor ?? "claude"]?.error) ? ` · ${tr("plan prices unavailable")}` : staleDate(s) ? ` · ${tr("plan prices from {date}", { date: new Date(staleDate(s)!).toLocaleDateString(uiLocale()) })}` : s.fees.some((f) => !f.plan) ? ` · ${tr("some plans not set")}` : ""}</span>
             </Card>
             {month && (
               <Card size="sm">
@@ -283,6 +321,12 @@ export function UsagePage({ onOpenTask }: { onOpenTask?: (id: string) => void })
               <b>{s.total.calls.toLocaleString(loc())}</b>
               <span className="muted">{tr("model calls")}</span>
             </Card>
+            {!!s.antigravity?.turns && (
+              <Card size="sm" data-tip={tr("Antigravity reports token totals per turn. Its model-call count and cost are unavailable.")}>
+                <b>{s.antigravity.tokens.toLocaleString(loc())}</b>
+                <span className="muted">{tr("Antigravity tokens")}</span>
+              </Card>
+            )}
             {s.change && s.change.afterHours >= 6 && (
               <Card size="sm" data-tip={tr("Compaction at 400k, cache-stable workflow runs and the Opus/Sonnet router went live on 3 Dec.")}>
                 <b>
@@ -292,6 +336,7 @@ export function UsagePage({ onOpenTask }: { onOpenTask?: (id: string) => void })
               </Card>
             )}
           </div>
+          <Limits />
           <SetGroup title={month ? monthName(month) : tr("Per day")}>
             {month ? <Daily s={s} rows={fillMonth(s, month)} dense /> : <Daily s={s} />}
           </SetGroup>

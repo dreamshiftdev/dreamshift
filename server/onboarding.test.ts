@@ -22,23 +22,27 @@ const { getSettings } = await import('./settings.ts');
 const { loadStored } = await import('./setupitems.ts');
 // CI runs the suite in server mode too (TASKDESK_MODE=server): there the tour has no install step.
 const server = (await import('./mode.ts')).isServer();
-const firstStep = server ? 'model' : 'install';
+const firstStep = 'hello';
 
 type View = { steps: { id: string; state: string; by?: string; value?: unknown; how: string }[]; current: string | null; finished: boolean; note?: string; then?: string };
 const agent: import('./ctx.ts').Ctx = { ...LOCAL_CTX, via: 'task-1' };
 const post = async (body: Record<string, unknown>, ctx = agent) => callApi(ctx, 'POST', '/api/onboarding', body);
 const get = async () => (await callApi(LOCAL_CTX, 'GET', '/api/onboarding')).body as View;
 
-test('the step list: the AI setup only, computer use only on a Mac, no install on a server, an app list cleaned', () => {
-  assert.deepEqual(ob.defaultSteps(false), ['install', 'model']);
-  assert.deepEqual(ob.defaultSteps(true), ['install', 'model', 'computer', 'access']);
-  assert.deepEqual(ob.defaultSteps(false, true), ['model', 'github', 'intro']);
-  assert.deepEqual(ob.defaultSteps(true, true), ['model', 'github', 'computer', 'access', 'intro']);
+test('the step list: name and use, then the AI setup, computer use only on a Mac, no install on a server, an app list cleaned', () => {
+  assert.deepEqual(ob.defaultSteps(false), ['hello', 'use', 'install', 'model', 'github', 'intro']);
+  assert.deepEqual(ob.defaultSteps(true), ['hello', 'use', 'install', 'model', 'github', 'computer', 'access', 'intro']);
+  assert.deepEqual(ob.defaultSteps(false, true), ['hello', 'use', 'model', 'github', 'intro']);
+  assert.deepEqual(ob.defaultSteps(true, true), ['hello', 'use', 'model', 'github', 'computer', 'access', 'intro']);
   assert.deepEqual(ob.cleanSteps(['intro', 'hello', 'intro', 'nope'], true), ['hello', 'intro']);
   assert.deepEqual(ob.cleanSteps(['install', 'model'], false, true), ['model']);
   // The permissions screen only together with its question, and never off a Mac.
   assert.deepEqual(ob.cleanSteps(['hello', 'access'], true), ['hello']);
   assert.deepEqual(ob.cleanSteps(['hello', 'computer', 'access'], false), ['hello']);
+  // On a server the question is about the person's computer: Windows and Linux ask it alone, a Mac with its permissions.
+  assert.deepEqual(ob.cleanSteps(['hello', 'model', 'computer', 'intro'], false, true), ['hello', 'model', 'computer', 'intro']);
+  assert.deepEqual(ob.cleanSteps(['hello', 'computer', 'access'], false, true), ['hello', 'computer', 'access']);
+  assert.deepEqual(ob.cleanSteps(['hello', 'access'], false, true), ['hello']);
   assert.equal(ob.cleanSteps('x', true), null);
 });
 
@@ -66,7 +70,7 @@ test('marks: the current step is the first open one; computer off skips the perm
 test('an agent skips every step and finishes the tour through the API alone', async () => {
   const first = await get();
   assert.equal(first.current, firstStep);
-  assert.deepEqual(first.steps.map((s) => s.id), server ? ['model', 'github', 'intro'] : ['install', 'model']);
+  assert.deepEqual(first.steps.map((s) => s.id), server ? ['hello', 'use', 'model', 'github', 'intro'] : ['hello', 'use', 'install', 'model', 'github', 'intro']);
   assert.equal(first.finished, false);
   if (!server) {
     // Install is done only when everything is there (Claude Code is missing here).
@@ -120,7 +124,8 @@ test('done runs the effect, and is refused while it is not true', async () => {
   // The person's own clicks are marked as the person's.
   const p = (await post({ step: 'intro', action: 'done' }, LOCAL_CTX)).body as View;
   assert.equal(p.steps.find((s) => s.id === 'intro')?.by, 'person');
-  assert.equal(p.current, firstStep);
+  // Name and use are done above: the first open step is the AI setup's first.
+  assert.equal(p.current, server ? 'model' : 'install');
   // An outside agent over plain HTTP says who it is.
   const o = (await post({ step: 'intro', action: 'skip', by: 'agent' }, LOCAL_CTX)).body as View;
   assert.equal(o.steps.find((s) => s.id === 'intro')?.by, 'agent');
@@ -139,4 +144,25 @@ test('the Passwords setup step: an agent turns the Passwords feature on before s
   const r = await callApi(agent, 'POST', '/api/settings', { features: { passwords: true } });
   assert.equal(r.status, 200);
   assert.equal(getSettings(null).features.passwords, true);
+});
+
+test('computer use (#1373): with the permissions screen next, only that screen turns it on; its Skip installs nothing', () => {
+  const fx = ob.computerEffect;
+  // A Mac's own service: the yes only answers the question (nothing saved, so the desktop app installs nothing yet).
+  assert.deepEqual(fx('computer', 'done', { value: 'on', permissions: true }), { item: 'unskip' });
+  // The permissions screen's Next (or its Install/Allow) is the yes that turns it on.
+  assert.deepEqual(fx('access', 'done', { permissions: true }), { computerUse: true, item: 'unskip' });
+  // Its Skip: not now. Computer use off (no install, no daemon, no macOS prompt), the checklist item Later.
+  assert.deepEqual(fx('access', 'skip', { permissions: true }), { computerUse: false, item: 'skip' });
+  assert.deepEqual(fx('access', 'skip', { permissions: true, current: false }), { computerUse: false, item: 'skip' });
+  // Already on (the tour again from ⌘K, Cua Driver set up before): Skip leaves it on.
+  assert.deepEqual(fx('access', 'skip', { permissions: true, current: true }), { item: 'skip' });
+  // A no, or Not now, on the question: off and declined, wherever.
+  assert.deepEqual(fx('computer', 'done', { value: 'off', permissions: true }), { computerUse: false, item: 'decline' });
+  assert.deepEqual(fx('computer', 'skip', { permissions: true }), { computerUse: false, item: 'decline' });
+  assert.equal(fx('computer', 'done', { value: 'maybe', permissions: true }), null);
+  // A server (no permissions screen for the person's computer): the yes turns it on at once, as before; 'access' does nothing.
+  assert.deepEqual(fx('computer', 'done', { value: 'on', permissions: false }), { computerUse: true, item: 'unskip' });
+  assert.deepEqual(fx('access', 'skip', { permissions: false }), {});
+  assert.deepEqual(fx('access', 'done', { permissions: false }), {});
 });

@@ -1,8 +1,9 @@
-// Protected connectors: the same connectors as every other one (kit/lib/protected.mjs), but their sign-in (refresh
-// token) lives only in the person's iPhone Keychain, behind Face ID (ios/Taskdesk/VaultView.swift). Nothing on the
-// server can make an access token for them.
+// Connectors at "Asks you": every task needs the person's approval on the phone before it may call one. Every
+// connector's sign-in lives on the server (the kit); protection is only the level. The phone-held kind (a Google or
+// Microsoft account whose refresh token is in the person's phone, code name protected) is on its way out: nothing adds
+// new ones, existing ones keep working until PHONE_ACCOUNTS_UNTIL and move to the server with `movedToServer`.
 //
-// A task's session gets a protected connector through Taskdesk's own endpoint (/vaultmcp/<task>/<connector>,
+// A task's session gets a phone-held connector through Taskdesk's own endpoint (/vaultmcp/<task>/<connector>,
 // vaultmcp.ts). Its tools list freely; the first tool call (or `protected_access`, to ask ahead with a reason) asks
 // the person: a push, and the approval sheet as soon as the app opens. Approve on the phone (Face ID) mints a
 // short-lived access token at the provider, read only or read and write, and posts it to the phone listener. The
@@ -14,6 +15,12 @@
 // Approve, deny and end exist only on the phone listener (mobile.ts, `vaultRoute`), not in the app's API router, so
 // neither the web app nor an agent's `api` tool can reach them. Without the phone's refresh token an approval is
 // worth nothing anyway.
+//
+// Kit connectors at "Asks you" (the kit's `level: approval`: every connector the kit signs in) go the same way as
+// synthetic accounts (`kind: 'connector'`, id `kit_<name>`, `Saved.asks`): their credential stays in the kit, so the
+// phone's approve carries no token and the server makes the grant's own random one, only the key of that task's calls
+// to the gateway. Here the approval itself is what counts, so it rests on the phone listener's own sign-in (the
+// paired phone's key), as every approval does.
 import fs from 'node:fs';
 import path from 'node:path';
 import { randomBytes } from 'node:crypto';
@@ -49,6 +56,16 @@ export const SCOPES: Record<ProviderId, Record<Mode, string[]>> = {
       'https://www.googleapis.com/auth/presentations',
       'https://www.googleapis.com/auth/contacts',
       'https://www.googleapis.com/auth/tasks',
+      // Apps Script (read, change and run a project through the API) and Gmail settings (workspace-mcp: filters).
+      // Only with writing: the phone apps check a read-only token against their own read list, so new read scopes
+      // there would need an app update first.
+      'https://www.googleapis.com/auth/script.projects',
+      'https://www.googleapis.com/auth/script.deployments',
+      'https://www.googleapis.com/auth/script.processes',
+      'https://www.googleapis.com/auth/script.metrics',
+      'https://www.googleapis.com/auth/script.external_request',
+      'https://www.googleapis.com/auth/script.scriptapp',
+      'https://www.googleapis.com/auth/gmail.settings.basic',
     ],
   },
   microsoft: {
@@ -76,7 +93,25 @@ export type ProviderConfig = {
   authorizeExtra: Record<string, string>;
 };
 
-/** The providers this server is set up for (their client IDs in the environment). */
+/** An OAuth client ID an admin saved before (vault.json `clients`): still read for the phone-held accounts until
+ *  PHONE_ACCOUNTS_UNTIL (their refresh tokens belong to it); nothing saves a new one. */
+function savedClient(provider: ProviderId): string {
+  return load().clients?.[provider]?.trim() || '';
+}
+
+/**
+ * The phone-held kind (a Google or Microsoft account whose sign-in an older Taskdesk kept on the phone) goes after
+ * this day (CLAUDE.md "Renames keep the old name working"; tested in vaultmove.test.ts): nothing adds one any more,
+ * Google and Microsoft sign in on the server (Taskdesk › Connectors) with all three levels. Until then an existing
+ * one still works (approve mints its access on the phone with `providers`, TASKDESK_VAULT_GOOGLE_CLIENT_ID /
+ * TASKDESK_VAULT_MICROSOFT_CLIENT_ID or the saved client), and its row says "Sign in again on the server", which moves
+ * it to the server's own connector at "Asks you" (`movedToServer`). Then remove: `providers`, SCOPES' phone use,
+ * `savedClient`, the phones' minting (ApproveActions.connector, vault/Approve.kt), kit/lib/protected.mjs.
+ */
+export const PHONE_ACCOUNTS_UNTIL = '2027-06-30';
+
+/** The providers the phones mint a phone-held account's access with, until PHONE_ACCOUNTS_UNTIL (env var, a client
+ *  an admin saved before, or Taskdesk Cloud's file). */
 /** `platform`: the phone that signs in. The Android app has its own redirects (docs/android.md, "Protected"):
  *  Microsoft msauth.<Android package>://auth, Google the reversed id of an iOS-type client (its own, else the iPhone's). */
 export function providers(env: NodeJS.ProcessEnv = process.env, platform: 'ios' | 'android' = 'ios'): ProviderConfig[] {
@@ -90,9 +125,9 @@ export function providers(env: NodeJS.ProcessEnv = process.env, platform: 'ios' 
   });
   // Without an app of its own a Taskdesk Cloud server uses the Cloud's (the operator's
   // /etc/taskdesk/oauth/microsoft.json `phone`, docs/cloud-clients.md; never in the repository); a self-hosted server
-  // has none. `off` (or TASKDESK_MICROSOFT_CLIENT=off) turns Microsoft off here.
+  // has none unless an admin sets one. `off` (or TASKDESK_MICROSOFT_CLIENT=off) turns Microsoft off here.
   const ownMs = env.TASKDESK_VAULT_MICROSOFT_CLIENT_ID?.trim();
-  const ms = ownMs?.toLowerCase() === 'off' ? '' : ownMs || microsoftClient(env)?.phone || '';
+  const ms = ownMs?.toLowerCase() === 'off' ? '' : ownMs || savedClient('microsoft') || microsoftClient(env)?.phone || '';
   if (ms)
     list.push({
       id: 'microsoft',
@@ -110,9 +145,9 @@ export function providers(env: NodeJS.ProcessEnv = process.env, platform: 'ios' 
     });
   // Without a client of its own a Taskdesk Cloud server uses the Cloud's (the operator's
   // /etc/taskdesk/oauth/google.json `phone`, docs/cloud-clients.md; never in the repository, Google's terms);
-  // a self-hosted server has none. `off` (or TASKDESK_GOOGLE_CLIENT=off) turns Google off here.
+  // a self-hosted server has none unless an admin sets one. `off` (or TASKDESK_GOOGLE_CLIENT=off) turns Google off here.
   const own = (android && env.TASKDESK_VAULT_GOOGLE_ANDROID_CLIENT_ID?.trim()) || env.TASKDESK_VAULT_GOOGLE_CLIENT_ID?.trim();
-  const g = own?.toLowerCase() === 'off' ? '' : own || googleClient(env)?.phone || '';
+  const g = own?.toLowerCase() === 'off' ? '' : own || savedClient('google') || googleClient(env)?.phone || '';
   if (g) {
     // An iOS client: its redirect is the reversed client ID.
     const rev = g.replace(/\.apps\.googleusercontent\.com$/, '');
@@ -130,16 +165,22 @@ export function providers(env: NodeJS.ProcessEnv = process.env, platform: 'ios' 
   return list;
 }
 
-/** A protected account = one protected connector of the person (its name in their kit). */
+/** A protected account = one protected connector of the person (its name in their kit). A connector at "Asks you"
+ *  whose key or sign-in the kit keeps is one too, made on the fly (`kind: 'connector'`, kitAccountsOf): the same
+ *  requests, approvals and grants, but an approval mints nothing. */
 export type Account = {
   id: string;
-  provider: ProviderId;
+  provider: ProviderId | 'connector';
+  /** connector: a kit connector at "Asks you" (its credential stays in the kit; nothing on the phone). */
+  kind?: 'connector';
   email: string;
   addedAt: number;
   /** The kit connector (e.g. google-private); missing for accounts added before connectors. */
   connector?: string;
   /** Writing was allowed at the sign-in on the phone. */
   write?: boolean;
+  /** Level "Never for agents" (Taskdesk › Connectors): no task gets the connector; else it is "Asks you". */
+  off?: boolean;
 };
 export type Call = { at: number; tool: string; status: 'ok' | 'error' | 'refused'; detail?: string };
 export type Grant = {
@@ -158,7 +199,7 @@ export type Grant = {
   /** End of the access (the shorter of the requested minutes and the token's lifetime). */
   until?: number;
   /** task: the task was archived, deleted or handed to another person; replaced: too many open requests of the task. */
-  endedBy?: 'phone' | 'time' | 'restart' | 'error' | 'team' | 'task' | 'replaced';
+  endedBy?: 'phone' | 'time' | 'restart' | 'error' | 'team' | 'task' | 'replaced' | 'off' | 'level' | 'moved';
   /** The phone could not make the access after Face ID (the provider refused the sign-in, no network): ended, not
    *  denied; the agent may ask again. */
   error?: string;
@@ -168,7 +209,8 @@ export type Grant = {
 };
 
 const FILE = path.join(DATA_DIR, 'vault.json');
-type Saved = { accounts: Record<string, Account[]>; grants: Grant[] };
+/** asks: per person, their kit connectors at "Asks you" (names only; logins.ts keeps it in step with the kit). */
+type Saved = { accounts: Record<string, Account[]>; grants: Grant[]; clients?: Partial<Record<ProviderId, string>>; asks?: Record<string, string[]> };
 let saved: Saved | null = null;
 /** The access of active grants: memory only. */
 const tokens = new Map<string, { token: string; scope?: string }>();
@@ -187,7 +229,9 @@ function load(): Saved {
   if (saved) return saved;
   try {
     const v = JSON.parse(fs.readFileSync(FILE, 'utf8')) as Saved;
-    saved = { accounts: v.accounts ?? {}, grants: Array.isArray(v.grants) ? v.grants : [] };
+    const clients = v.clients && typeof v.clients === 'object' ? v.clients : undefined;
+    const asks = v.asks && typeof v.asks === 'object' ? v.asks : undefined;
+    saved = { accounts: v.accounts ?? {}, grants: Array.isArray(v.grants) ? v.grants : [], ...(clients ? { clients } : {}), ...(asks ? { asks } : {}) };
   } catch {
     saved = { accounts: {}, grants: [] };
   }
@@ -223,12 +267,53 @@ const id = (p: string) => `${p}_${randomBytes(6).toString('hex')}`;
 const EMAIL = /^[^\s@]{1,64}@[^\s@]{1,190}$/;
 const CONNECTOR = /^[a-z0-9][a-z0-9-]{1,39}$/;
 
+/** The person's protected accounts (their sign-in on the phone). */
 export function accountsOf(person: string): Account[] {
   return load().accounts[person] ?? [];
 }
 
+/** The id of a kit connector's account: stable, so its grants survive a restart and a level change back. */
+export const kitAccountId = (connector: string) => `kit_${connector}`;
+const kitAccount = (connector: string): Account => ({ id: kitAccountId(connector), provider: 'connector', kind: 'connector', email: '', addedAt: 0, connector, write: true });
+
+/** The person's kit connectors at "Asks you", as accounts (`kind: 'connector'`). */
+export function kitAccountsOf(person: string): Account[] {
+  return (load().asks?.[person] ?? []).filter((n) => CONNECTOR.test(n)).map(kitAccount);
+}
+
+/** Every connector of the person that asks first: the protected accounts, then the kit connectors at "Asks you". */
+export function allAccountsOf(person: string): Account[] {
+  const own = accountsOf(person);
+  return [...own, ...kitAccountsOf(person).filter((k) => !own.some((a) => a.connector === k.connector))];
+}
+
+/** A connector as the person reads it: its name, and the address for a protected account. */
+export const accountLabel = (a: Pick<Account, 'connector' | 'email' | 'kind'>) => (a.kind === 'connector' ? (a.connector ?? '') : a.connector ? `${a.connector} (${a.email})` : a.email);
+
+/** A kit connector goes to "Asks you" (on) or leaves it (off: its open requests and accesses end now, `level`). */
+export function setKitAsk(person: string, connector: string, on: boolean) {
+  const have = load().asks?.[person] ?? [];
+  syncKitAsks(person, on ? [...new Set([...have, connector])] : have.filter((n) => n !== connector));
+}
+
+/** The kit connectors at "Asks you" are exactly these now (the kit's own list, logins.ts). */
+export function syncKitAsks(person: string, names: string[]) {
+  const s = load();
+  const want = [...new Set(names.filter((n) => CONNECTOR.test(n)))].sort();
+  const have = s.asks?.[person] ?? [];
+  if (want.join() === [...have].sort().join()) return;
+  for (const gone of have.filter((n) => !want.includes(n))) {
+    const id = kitAccountId(gone);
+    for (const g of s.grants) if (g.person === person && g.account === id && (g.state === 'active' || g.state === 'pending')) finish(g, g.state === 'active' ? 'ended' : 'expired', 'level');
+  }
+  s.asks ??= {};
+  if (want.length) s.asks[person] = want;
+  else delete s.asks[person];
+  save();
+}
+
 /** The connector name for a new protected account: provider + a short word from the address (google-private …). */
-export function connectorName(provider: ProviderId, email: string, label?: unknown, taken: string[] = []): string {
+function connectorName(provider: ProviderId, email: string, label?: unknown, taken: string[] = []): string {
   const clean = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 24);
   const fromLabel = typeof label === 'string' ? clean(label) : '';
   const [local, domain = ''] = email.split('@');
@@ -239,9 +324,9 @@ export function connectorName(provider: ProviderId, email: string, label?: unkno
   return name;
 }
 
-/** Adds an account after the sign-in on the phone (provider, address, whether writing was allowed). The caller
- *  makes its connector in the person's kit with `connector`. `taken`: connector names the person has already. */
-export function addAccount(person: string, provider: unknown, email: unknown, opts: { write?: unknown; label?: unknown; taken?: string[] } = {}): Account {
+/** Tests only: a phone-held account as an older Taskdesk added it after the sign-in on the phone (nothing adds one
+ *  any more; PHONE_ACCOUNTS_UNTIL). `taken`: connector names the person has already. */
+export function _addAccount(person: string, provider: unknown, email: unknown, opts: { write?: unknown; label?: unknown; taken?: string[] } = {}): Account {
   if (provider !== 'microsoft' && provider !== 'google') throw new Error('Unknown provider.');
   const mail = String(email ?? '').trim().toLowerCase();
   if (!EMAIL.test(mail)) throw new Error('No valid email address.');
@@ -274,6 +359,53 @@ export function removeAccount(person: string, accountId: unknown): Account | und
   return a;
 }
 
+/**
+ * "Sign in again on the server": the phone-held account `connector` is now the kit's own account connector under the
+ * same name, at "Asks you" (kit `protect move`; one at "Never for agents" stays there, `--never`). Its phone account
+ * goes (open requests and accesses end, `moved`), and the connector asks through the kit's way from now on
+ * (`setKitAsk`), so the person keeps the protection they had.
+ */
+export function movedToServer(person: string, connector: string): Account | undefined {
+  const s = load();
+  const list = s.accounts[person] ?? [];
+  const a = list.find((x) => x.connector === connector);
+  if (a) {
+    s.accounts[person] = list.filter((x) => x !== a);
+    for (const g of s.grants) if (g.person === person && g.account === a.id && (g.state === 'active' || g.state === 'pending')) finish(g, g.state === 'active' ? 'ended' : 'expired', 'moved');
+    save();
+  }
+  setKitAsk(person, connector, a?.off !== true);
+  return a;
+}
+
+/** The kit's connectors now (`gateway status`): a phone-held account whose kit connector is no longer phone-held (the
+ *  move went through in the kit, but Taskdesk stopped before it noted it) is moved here too, so it never shadows the
+ *  server's own connector. */
+export function settleMoved(person: string, kit: { name: string; protected?: unknown }[]): number {
+  let n = 0;
+  for (const a of accountsOf(person)) {
+    const k = a.connector ? kit.find((c) => c.name === a.connector) : undefined;
+    if (k && !k.protected && movedToServer(person, a.connector!)) n++;
+  }
+  return n;
+}
+
+/**
+ * A protected connector's level: "Asks you" (each task asks on the phone) or "Never for agents" (`off`: no task gets
+ * it, and its open requests and accesses end now). "Fills at once" cannot be: its sign-in lives only on the phone.
+ */
+export function setAccountLevel(person: string, connector: string, level: 'approval' | 'never'): Account {
+  const a = accountOfConnector(person, connector);
+  if (!a) throw new Error('No such connector.');
+  if (level !== 'approval' && level !== 'never') throw new Error('Its sign-in stays on your phone: "Asks you" or "Never for agents".');
+  if (level === 'never') {
+    a.off = true;
+    for (const g of load().grants) if (g.person === person && g.account === a.id && (g.state === 'active' || g.state === 'pending')) finish(g, g.state === 'active' ? 'ended' : 'expired', 'off');
+  } else delete a.off;
+  save();
+  return a;
+}
+
 /** The person's grants for the phone: the last 20, newest first; never a token. */
 export function grantsOf(person: string): Grant[] {
   sweep();
@@ -290,11 +422,11 @@ export function getGrant(grantId: string): Grant | undefined {
 /** Resolves an account by id, connector name or email for a person. */
 export function findAccount(person: string, ref: string): Account | undefined {
   const r = ref.trim().toLowerCase();
-  return accountsOf(person).find((a) => a.id === ref || a.email === r || a.connector === r);
+  return allAccountsOf(person).find((a) => a.id === ref || (a.email && a.email === r) || a.connector === r);
 }
 
 export function accountOfConnector(person: string, connector: string): Account | undefined {
-  return CONNECTOR.test(connector) ? accountsOf(person).find((a) => a.connector === connector) : undefined;
+  return CONNECTOR.test(connector) ? allAccountsOf(person).find((a) => a.connector === connector) : undefined;
 }
 
 /** The task's active grant for this account that covers the mode (write covers read). */
@@ -313,7 +445,7 @@ export function request(input: { person: string; taskId: string; taskTitle: stri
   const reason = input.reason.trim().slice(0, 300);
   if (reason.length < 3) throw new Error('Say what you need the access for (reason).');
   const mode: Mode = input.mode === 'write' ? 'write' : 'read';
-  if (mode === 'write' && !input.account.write) throw new Error(`${input.account.email} may only be read: writing was not allowed when it was added on the phone. The person can add it again on the phone with writing on.`);
+  if (mode === 'write' && !input.account.write) throw new Error(`${accountLabel(input.account)} may only be read: writing was not allowed when it was added on the phone. The person can add it again on the phone with writing on.`);
   const minutes = Math.max(5, Math.min(60, Math.round(input.minutes ?? 30)));
   // Open requests never run out: at most MAX_OPEN_PER_TASK per task, a new one closes the oldest.
   const open = load().grants.filter((x) => x.taskId === input.taskId && x.state === 'pending');
@@ -366,11 +498,19 @@ export function sweep(now = Date.now()) {
   if (changed) save();
 }
 
-/** The phone approved (after Face ID) and sends the access token it minted. */
+/** The phone approved (after Face ID) and sends the access token it minted. A kit connector's approval (`kind:
+ *  'connector'`) carries none: its key or sign-in stays in the kit, and the approval's own random token is only the
+ *  key of this grant's calls to the gateway. */
 export function approve(person: string, grantId: string, accessToken: unknown, expiresIn: unknown, scope?: unknown): Grant {
   const g = getGrant(grantId);
   if (!g || g.person !== person) throw new Error('No such request.');
   if (g.state !== 'pending') throw new Error(`This request is ${g.state} already.`);
+  if (g.account.startsWith('kit_')) {
+    if (!kitAccountsOf(person).some((a) => a.id === g.account)) throw new Error('This connector no longer asks you: its level changed.');
+    accessToken = randomBytes(24).toString('hex');
+    expiresIn = 24 * 3600;
+    scope = undefined;
+  }
   if (typeof accessToken !== 'string' || accessToken.length < 20 || accessToken.length > 16_000) throw new Error('No access token.');
   const life = Math.max(60, Math.min(Number(expiresIn) || 3600, 24 * 3600)) * 1000;
   const now = Date.now();
@@ -440,7 +580,7 @@ export function retry(person: string, grantId: string, now = Date.now()): Grant 
   if (g.state !== 'ended' || g.endedBy !== 'error' || now - (g.decidedAt ?? g.createdAt) > RETRY_MS) throw new Error('This request cannot be tried again: the agent asks again if it still needs it.');
   const open = load().grants.find((x) => x.retryOf === g.id && x.state === 'pending');
   if (open) return open;
-  const account = accountsOf(person).find((a) => a.id === g.account);
+  const account = allAccountsOf(person).find((a) => a.id === g.account);
   if (!account) throw new Error('This account is no longer set up.');
   const copy = request({ person, taskId: g.taskId, taskTitle: g.taskTitle, account, mode: g.mode, reason: g.reason, minutes: g.minutes });
   copy.retryOf = g.id;

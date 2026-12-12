@@ -29,7 +29,7 @@ happened. There is no pinned dock and no Questions column: the open card is the 
 - **Past cards** stay where they were in the chat. An older done card folds to the summary's first sentence and the
   picked step(s) with the note; a click shows it whole (`DoneCard` in `web/Chat.tsx`, `doneAnswers` in `web/dock.ts`). The
   message that picked the step is not shown again as a bubble. A past question card (so the person sees how they interacted with the cards) folds to the
-  question and how it was answered: the picked option(s) with the note, "Answered in your message below" for a
+  question and how it was answered: the picked option(s) with the note, "You replied below" for a
   written answer, or "No longer needed · reason". A click shows the whole card with its options, the pick ticked, the
   note below (`AskCard`; `cardAnswers`/`readAnswer` in `web/dock.ts`). A message that only picked an option is not
   shown again as a bubble; a written answer stays a message. The iPhone does the same (`FoldedCard`, `PastAnswer`).
@@ -91,7 +91,7 @@ On the iPhone, the one place in a task that needs the person: pinned between the
   newest, then the next after an answer.
 - **iPhone: the dock sits between the chat and the reply box** (`ios/Taskdesk/Dock.swift`). It is as tall as its card, up to right below the navigation bar, and scrolls inside when the card is longer. The ↓ in the card's head folds the dock to one line ("Needs you · <question>", "Done · <summary>"); the ↑ on that line opens it again. A new card comes in open. The question's context and the Done summary always show whole.
 - Answered and closed cards leave the dock. In the chat they stay where they were, folded to the question and the
-  pick with the note (or "Answered in your message below", or "No longer needed · reason"); a tap unfolds them.
+  pick with the note (or "You replied below", or "No longer needed · reason"); a tap unfolds them.
 - **The reply box answers the open card** (send its `askId`), also with a side question (see "One open card").
 
 ### Question card in the dock
@@ -109,13 +109,28 @@ On the iPhone, the one place in a task that needs the person: pinned between the
 - Remind options: one row of small bell chips under the options ("🔔 Fri 9:35"), not big buttons.
 - Commands, the server-browser button, links and media stay on the card, compact. Commands run from both clients
   (`card-command`); secret commands only on the web (they need the terminal).
-- **Several questions** (`more` on ask_user, web/multiask.ts; web for now): one page per question with "‹ 1 of 3 ›"
+- **Several questions** (`more` on ask_user, web/multiask.ts; iPhone `MultiAsk.swift`, Android `MultiAsk.kt`, the same cases in web/multiask.cases.json): one page per question with "‹ 1 of 3 ›"
   in a grey head, radio buttons (or tick boxes with `multi`), Other with a text field, Skip, and Next / Submit (⌘↵).
   Number keys pick on the shown page. Nothing goes out before Submit; then one message lists each question with its
-  answer ("(skipped)" for a skipped one). The orchestrator never answers such a card. The phone apps show page 1 only.
+  answer ("(skipped)" for a skipped one). The orchestrator never answers such a card. The phone apps show the same pages (Other with its text field, Skip,
+  Next / Submit), without the keys.
 - **Next-step box** (`offer` on ask_user; web for now): one optional follow-up as a small box like Claude's: the
   recap (`context`, muted), the question, the action as the primary button (⌘↵, 1) and "Not now" (2, and the ×),
   which Taskdesk adds and which tells the agent no. The orchestrator never answers it. Phones show it as a normal card.
+
+### Cards that close by themselves (sign-ins)
+
+A card that waits for a step Taskdesk can check answers itself once the step worked, so the person does not have to
+come back and click "Signed in" or "Done" (`server/cardwatch.ts`). The card's own button stays as the fallback.
+
+- `watch` (ask_user): a shell command that exits 0 once the step worked (`gh auth status`, a curl with the new key, a
+  token file). Taskdesk runs it as the person in the task's folder every 10 s for 3 h while the card is open (20 s per
+  run; only for tasks on this machine, other places are refused at the call).
+- `browser` (ask_user, server): Taskdesk watches the task's server-browser tab. Once it showed the card's page or a
+  sign-in page (identity providers, login, consent and 2FA pages) and then stays off them for two checks in a row (a
+  callback or "success" page counts as off), the sign-in is through.
+- Either way the card is answered and the agent gets a message that says what Taskdesk saw; it checks the result and
+  goes on, or puts the card up again.
 
 ### Approval cards (passkey)
 
@@ -172,6 +187,11 @@ its context (2 lines), then the buttons: the first option as the main button, th
 Stay here) quiet on the right, options marked `more` in a ⋯ menu (`proposalButtons` in `web/dock.ts`). Every option keeps
 its key 1–9 on the web, also the ones in the menu. No Explain, no note. After a choice the client shows what happened ("Split into its own task", "Merged").
 
+A Bot takeover offer (proposal kind `takeover`, `server/handover.ts` `syncOfferCard`) is such a card in the Bot's chat
+with **Take it over** / **No**, shown only to the person the Bot is offered to (`proposalShown` in `web/takeover.ts`,
+cases `web/takeover.cases.json`, run by the web, iPhone and Android): for everyone else it is not in the chat at all, and
+it puts the Bot in nobody's Needs you. It closes by itself when the offer ends.
+
 ## 2. Questions
 
 Questions and answers stay in the chat on every client (web, desktop app, iPhone); there is no Questions sheet or column.
@@ -188,11 +208,12 @@ Answer cards are gone):
   own: the text waits as a reply;
 - Q on the web opens the reply box as a question field that sends `wait` (the agent only answers, the task stays where
   it was); the reply box sends `continue`;
-- a turn that ends with plain text and shows no card (no question, done card or proposal on the screen; the task waits
-  as a reply, or for a card that is not shown) gets a small Archive under that text (web `replyArchiveOf` in `dock.ts`,
-  iPhone `replyArchive`): such chats often just end there, and a task under Needs you is never a dead end. E archives too.
-  A reply whose text asks the person something (a "?" outside code and links: "Should I merge it?") gets none: the
-  chat does not end there.
+- whenever the agent is idle (the task waits for the person, whatever its last turn was: a reply, also one that asks
+  something like "Which demo do you mean?", a stop, an error, a card that is not shown) and no card is open, the agent's
+  last text gets a small Archive under it (web `replyArchiveOf` in `dock.ts`, iPhone `replyArchive`, Android
+  `Cards.replyArchive`): such chats often just end there, and the person can always end a task in one click. An open
+  question card keeps the place to itself. E archives too, and the header's Archive is always there (web: in the quick
+  actions, or as its own icon with Later when the header is narrow or on a phone, `head-compact`).
 - a question in the reply box (`continue`, with a "?") that the agent only answers: the task goes back to its done card
   and the service stamps the message `asks`, so every client keeps the done card open under the answer (like Explain).
 

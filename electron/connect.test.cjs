@@ -1,5 +1,8 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const { runInNewContext } = require('node:vm');
 const c = require('./connect.cjs');
 
 test('backoff doubles from 1 s and stops at 15 s', () => {
@@ -34,6 +37,21 @@ test('offline page is a data URL with a Retry button that goes to the retry addr
   assert.match(page, /window\.tdState/);
 });
 
+// Electron keeps the start page's drag region after the window loads the app until the app's page reports its own
+// (reproduced on Electron 45: after a page that is one drag region, a page without one gets no clicks at all). So the
+// start page drags by its top strip only: whatever stays of it can never cover the app's buttons (#1438).
+test('the start page moves the window by its top strip only, never by the whole page', () => {
+  for (const kind of ['connecting', 'starting', 'offline', 'noservice']) {
+    const page = decodeURIComponent(c.offlinePage(c.pageState({ url: 'http://127.0.0.1:5270', reason: { kind }, mac: true })).split(',')[1]);
+    const css = /<style>([\s\S]*?)<\/style>/.exec(page)[1].replace(/\/\*[\s\S]*?\*\//g, '');
+    const drags = [...css.matchAll(/([^{}]+)\{([^}]*-webkit-app-region:\s*drag[^}]*)\}/g)].map((m) => [m[1].trim(), m[2]]);
+    assert.deepEqual(drags.map((d) => d[0]), ['.drag'], `${kind}: one drag rule, on the strip`);
+    assert.match(drags[0][1], /position:\s*fixed/);
+    assert.match(drags[0][1], /height:\s*44px/);
+    assert.ok(page.includes('<div class="drag"></div>'));
+  }
+});
+
 test('offline page state cannot break out of the script', () => {
   const page = decodeURIComponent(c.offlinePage({ kind: 'x', title: '</script><b>', body: '', host: '', local: false, nextAt: null, attempt: 0 }).split(',')[1]);
   assert.ok(!page.includes('</script><b>'));
@@ -45,7 +63,7 @@ test('outside the Mac: no local service to wait for, the page asks for the serve
   assert.equal(s.ask, true);
   assert.match(s.title, /server/);
   // The join link the server's setup gave is the way in (docs/deploy.md); no tailnet address as the example.
-  assert.match(s.body, /join link/);
+  assert.match(s.body, /join code/);
   assert.doesNotMatch(s.body, /ts\.net|Tailscale|https:\/\//);
   const page = decodeURIComponent(c.offlinePage(s).split(',')[1]);
   assert.ok(page.includes(JSON.stringify(c.SERVER_URL)));
@@ -163,7 +181,7 @@ test('the app\'s own service starting: a calm start screen first, help and the s
   const early = c.pageState({ url: 'http://127.0.0.1:5270', reason: { kind: 'starting' }, selfService: true, attempt: 1 });
   assert.equal(early.calm, true);
   assert.equal(early.server2, false);
-  assert.equal(early.body, 'This takes a few seconds.');
+  assert.equal(early.body, 'The Taskdesk service on this computer is starting. The first start can take up to a minute.');
   const late = c.pageState({ url: 'http://127.0.0.1:5270', reason: { kind: 'starting' }, selfService: true, attempt: 5 });
   assert.equal(late.calm, false);
   assert.equal(late.server2, true);
@@ -173,4 +191,144 @@ test('the app\'s own service starting: a calm start screen first, help and the s
   assert.equal(c.pageState({ url: 'http://127.0.0.1:5270', reason: { kind: 'starting' }, attempt: 1 }).calm, false);
   const page = decodeURIComponent(c.offlinePage(early).split(',')[1]);
   assert.match(page, /Starting…/);
+});
+
+test('a load that hangs gives the start page back after 10 s, later tries wait longer, at most 30 s', () => {
+  assert.deepEqual([0, 1, 2, 3, 5, 9].map(c.loadTimeout), [10_000, 10_000, 15_000, 20_000, 30_000, 30_000]);
+  assert.equal(c.MESH_WAIT_MS, 10_000);
+});
+
+test('the start page recovers after a service swap, even after a manual retry (#1423)', async (t) => {
+  // Exercise the main-process retry loop without launching Electron or touching launchd.
+  const main = fs.readFileSync(path.join(__dirname, 'main.cjs'), 'utf8');
+  const retryLoop = ['scheduleRetry', 'stopWatchStart', 'withTimeout', 'load', 'retryNow'].map((name) => {
+    const fn = main.match(new RegExp(`^(?:async )?function ${name}\\([\\s\\S]*?^}`, 'm'));
+    assert.ok(fn, `main.cjs defines ${name}`);
+    return fn[0];
+  }).join('\n');
+
+  for (const manual of [false, true]) {
+    await t.test(manual ? 'manual retry while the service is down' : 'automatic recovery', async () => {
+      const url = 'http://127.0.0.1:5270';
+      const pages = [];
+      const timers = new Set();
+      const watchers = new Set();
+      let up = false;
+      let requests = 0;
+      const loop = runInNewContext(`
+        let attempt = 0, retryTimer = null, startWatch = null, lastKickstart = 0;
+        let loading = false, changingServer = false, showingOffline = false;
+        ${retryLoop}
+        ({ load, retryNow, waiting: () => Boolean(retryTimer) })
+      `, {
+        connect: c, URL: url, MAC: true, SELF_SERVICE: true, PRIVATE_URL: null, MESH: null,
+        PROBE_MS: 6000, setupOpen: false, joining: false, meshNode: null, local: null,
+        process: { platform: 'darwin' }, AbortSignal, net: { isOnline: () => true },
+        win: { loadURL: async (address) => pages.push(address) }, showOffline: (page) => pages.push(page.title),
+        ensureMesh: async () => {}, verifyLocalOwner: () => true, meshHeaders: () => ({}),
+        fetch: async () => {
+          requests++;
+          if (!up) throw new Error('service is down');
+          return { ok: true };
+        },
+        checkServiceVersion: async () => {},
+        setTimeout: (fn) => (timers.add(fn), fn), clearTimeout: (fn) => timers.delete(fn),
+        setInterval: (fn) => (watchers.add(fn), fn), clearInterval: (fn) => watchers.delete(fn),
+      });
+      const settle = () => new Promise((resolve) => setImmediate(resolve));
+      await loop.load();
+      assert.deepEqual(pages, ['Starting Taskdesk…']);
+      assert.equal(watchers.size, 1);
+      await [...watchers][0]();
+      assert.deepEqual(pages, ['Starting Taskdesk…'], 'a failed background probe keeps the start page');
+      if (manual) {
+        const before = requests;
+        loop.retryNow();
+        await settle();
+        assert.equal(requests, before + 1);
+        assert.deepEqual(pages, ['Starting Taskdesk…', 'Starting Taskdesk…']);
+        assert.equal(watchers.size, 1, 'manual retry re-arms the background probe');
+      }
+      up = true;
+      await [...watchers][0]();
+      await settle();
+      assert.equal(pages.at(-1), url, 'the background probe opens the service page');
+      assert.equal(watchers.size, 0);
+      assert.equal(timers.size, 0);
+      assert.equal(loop.waiting(), false);
+    });
+  }
+});
+
+test('after the page loaded: blank → load again, never reached the server → start page, live → done', () => {
+  // Still starting: wait.
+  assert.equal(c.afterLoad({ drawn: 0, live: false, elapsed: 2000 }), 'wait');
+  assert.equal(c.afterLoad({ drawn: 1, live: false, elapsed: 5000 }), 'wait');
+  // Drew nothing for 10 s (a script that failed to load): load again.
+  assert.equal(c.afterLoad({ drawn: 0, live: false, elapsed: c.DRAW_MS }), 'reload');
+  // Drew its frame but the live connection never opened (no internet at start): the start page full screen.
+  assert.equal(c.afterLoad({ drawn: 1, live: false, elapsed: c.LIVE_MS }), 'offline');
+  // Reached the server once: a later outage is the bottom bar's, never the full-screen page.
+  assert.equal(c.afterLoad({ drawn: 1, live: true, elapsed: 30_000 }), 'done');
+  assert.equal(c.afterLoad({ drawn: 0, live: true, elapsed: 30_000 }), 'done');
+  // The watch ends after a minute.
+  assert.equal(c.afterLoad({ drawn: 1, live: false, elapsed: c.WATCH_MS }), 'done');
+  // The page did not answer at all (executeJavaScript failed): treat as not drawn.
+  assert.equal(c.afterLoad({ elapsed: c.DRAW_MS }), 'reload');
+});
+
+test('the network check runs for a server elsewhere, and for the Taskdesk network proxy’s gateway errors', () => {
+  assert.equal(c.wantsNetCheck({ kind: 'offline' }), true);
+  assert.equal(c.wantsNetCheck({ kind: 'unreachable' }), true);
+  assert.equal(c.wantsNetCheck({ kind: 'starting' }), false);
+  assert.equal(c.wantsNetCheck({ kind: 'error', status: 502 }), false);
+  assert.equal(c.wantsNetCheck({ kind: 'error', status: 502 }, true), true);
+  assert.equal(c.wantsNetCheck({ kind: 'error', status: 500 }, true), false);
+});
+
+test('a 502 of the Taskdesk network proxy with no internet says offline, not "the server has a problem"', () => {
+  const mesh = { target: 'taskdesk.mesh.internal:80' };
+  const url = 'http://127.0.0.1:41234';
+  const offline = { verdict: 'nointernet', title: 'No internet', hint: 'You are on a network, but it does not reach the internet.', checks: [] };
+  const s = c.pageState({ url, reason: { kind: 'error', status: 502, net: offline }, mesh });
+  assert.equal(s.kind, 'offline');
+  assert.equal(s.title, 'No internet');
+  assert.match(s.body, /connects again by itself/);
+  const server = { verdict: 'server', title: 'The server does not answer', hint: 'There is no route to it.', checks: [] };
+  const down = c.pageState({ url, reason: { kind: 'error', status: 502, net: server }, mesh });
+  assert.equal(down.kind, 'meshdown');
+  assert.equal(down.title, 'The server does not answer');
+  // A real server error (not the proxy's gateway error) stays one.
+  assert.equal(c.pageState({ url: 'https://myserver.tailxxxx.ts.net', reason: { kind: 'error', status: 500 } }).kind, 'error');
+});
+
+test('a join does not warn about a macOS local network alert: nothing in the join asks for it any more (#1307)', () => {
+  for (const mac of [true, false]) {
+    const s = c.pageState({ url: 'http://127.0.0.1:5270', reason: { kind: 'joining' }, mac });
+    assert.match(s.body, /^This computer is joining/);
+    assert.ok(!s.body.includes('local network'));
+  }
+  assert.equal(c.LAN_NOTE, undefined);
+});
+
+test('the start page and the install page draw their text in the first frame (the window shows on it, #1284)', () => {
+  const pages = [
+    decodeURIComponent(c.offlinePage(c.pageState({ url: 'http://127.0.0.1:5270', reason: { kind: 'starting' }, selfService: true })).split(',')[1]),
+    decodeURIComponent(require('./install.cjs').installPage(require('./install.cjs').installState()).split(',')[1]),
+  ];
+  for (const page of pages) {
+    const card = /\.card \{([^}]*)\}/.exec(page)[1];
+    assert.doesNotMatch(card, /opacity:\s*0/);
+    const kf = /@keyframes in \{(.*)\}\s*\}/.exec(page)?.[1] || '';
+    assert.doesNotMatch(kf, /opacity/);
+  }
+});
+
+test('the app\'s own starting service is looked at every second, a server never (#1284)', () => {
+  assert.equal(c.START_WATCH_MS, 1000);
+  assert.equal(c.watchesStart(c.reasonOf({ url: 'http://127.0.0.1:5270', online: true })), true);
+  assert.equal(c.watchesStart(c.reasonOf({ url: 'http://127.0.0.1:41234', online: true, mesh: true })), false);
+  assert.equal(c.watchesStart(c.reasonOf({ url: 'https://taskdesk.example.com', online: true })), false);
+  assert.equal(c.watchesStart({ kind: 'error', status: 502 }), false);
+  assert.equal(c.watchesStart(null), false);
 });

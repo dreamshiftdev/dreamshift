@@ -4,10 +4,10 @@
 // it; the commits between edge → beta and beta → stable; the beta candidate and its CI state; the stable candidate (the
 // newest beta 72 h old while no regression is open); open bugs since the
 // last beta. Reads GitHub only (gh with GH_TOKEN or the person's own login), no Apple or Google key: the builds come
-// from the ios-b* and android-v* tags.
+// from the ios-b* and android-b* tags (android-v* before).
 // Usage: node scripts/release-status.mjs [--json] [--text]   (default: the JSON, then the text)
-import { allTags, branchCommits, buildsOn, ciOf, commitOf, commitsBetween, findCandidate, openIssues, releaseDate, REPO, BRANCH } from './release-gh.mjs'
-import { buildTags, compareVersions, hoursSince, newestBeta, newestStable, pickStableBeta, releaseTags, statusText } from './release-lib.mjs'
+import { allTags, androidInfo, branchCommits, buildsOn, ciOf, commitOf, commitsBetween, findCandidate, openIssues, releaseDate, releaseNotes, versionBumpState, REPO, BRANCH } from './release-gh.mjs'
+import { buildTags, compareVersions, hoursSince, newestBeta, newestStable, phoneBuildsFromNotes, pickStableBeta, releasePlatformChoice, releaseTags, statusText } from './release-lib.mjs'
 
 const args = new Set(process.argv.slice(2))
 const wantJson = args.has('--json') || !args.has('--text')
@@ -19,7 +19,7 @@ const shaOf = (tag) => tags.find((t) => t.name === tag)?.sha ?? null
 
 async function channel(tag, sha, date) {
   if (!sha) return null
-  return { tag, sha, date, hours: hoursSince(date), ...(await buildsOn(sha, tags)) }
+  return { tag, sha, date, hours: hoursSince(date), ...(await buildsOn(sha, tags, [])), ...phoneBuildsFromNotes(releaseNotes(tag)) }
 }
 
 const head = commitOf(BRANCH)
@@ -27,7 +27,7 @@ const { ios, android, desktop } = buildTags(tags)
 const edge = {
   tag: null, sha: head.sha, date: head.date, hours: hoursSince(head.date),
   ios: ios[0] ? { build: ios[0].build, tag: ios[0].name, sha: ios[0].sha } : null,
-  android: android[0] ? { versionName: android[0].versionName, versionCode: android[0].versionCode, tag: android[0].name, sha: android[0].sha } : null,
+  android: androidInfo(android[0]),
   desktop: desktop[0] ? { version: desktop[0].version, tag: desktop[0].name, sha: desktop[0].sha } : null,
 }
 const b = newestBeta(names)
@@ -56,7 +56,7 @@ const betasSinceStable = releaseTags(names).filter((t) => t.beta !== null && (!s
   .map((t) => ({ ...t, date: releaseDate(t.tag, shaOf(t.tag)) }))
 const stablePick = pickStableBeta({ betas: betasSinceStable, stable: s, regressions })
 const stableCandidate = stablePick.beta
-  ? { tag: stablePick.beta.tag, sha: shaOf(stablePick.beta.tag), date: stablePick.beta.date, hours: hoursSince(stablePick.beta.date) }
+  ? { tag: stablePick.beta.tag, sha: shaOf(stablePick.beta.tag), date: stablePick.beta.date, hours: hoursSince(stablePick.beta.date), platforms: releasePlatformChoice(releaseNotes(stablePick.beta.tag)) }
   : { tag: null, reason: stablePick.reason }
 
 const status = {
@@ -66,6 +66,9 @@ const status = {
   betaToStable: beta ? commitsBetween(stable?.sha, beta.sha) : [],
   candidate,
   stableCandidate,
+  // After a stable: package.json on the branch still at the released version (the version bump pull request is not
+  // merged), so no beta can be made (docs/RELEASING.md, "Version names").
+  versionBump: versionBumpState(tags),
   hoursSinceBeta: beta?.hours ?? null,
   hoursSinceStable: stable?.hours ?? null,
   bugs,

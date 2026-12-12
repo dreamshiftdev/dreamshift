@@ -22,6 +22,13 @@ function backoff(attempt, random = Math.random) {
   return Math.round(base * (0.8 + 0.4 * random()));
 }
 
+/** How often the window looks whether the app's own starting service answers yet (main.cjs scheduleRetry). */
+const START_WATCH_MS = 1000;
+/** Whether to look that often: only for the service on this computer (a loopback call), never for a server. Pure. */
+function watchesStart(reason) {
+  return reason?.kind === 'starting';
+}
+
 function isLocal(url) {
   try {
     const host = new URL(url).hostname;
@@ -43,6 +50,7 @@ function reasonOf({ url, online, status = null, mesh = false }) {
   return { kind: online ? 'unreachable' : 'offline' };
 }
 
+
 const TEXT = {
   connecting: { title: 'Connecting to Taskdesk…', body: '' },
   starting: { title: 'Starting Taskdesk…', body: 'The Taskdesk service on this computer is not up yet. This is normal right after you log in or on the first start.' },
@@ -50,7 +58,7 @@ const TEXT = {
   // the join link the server's setup ended with (docs/deploy.md). A tailnet address still works, as the second way.
   noservice: {
     title: 'Connect to your Taskdesk server',
-    body: 'Paste the join link your server’s setup gave you (taskdesk://join?…). A new one: Settings › Taskdesk network on a device that is in already, or sudo taskdesk-join on the server. No server yet? Set one up below.',
+    body: 'Paste the join code your server’s setup gave you (taskdesk://join?…). A new one: Settings › Taskdesk network on a device that is in already, or sudo taskdesk-join on the server. No server yet? Set one up below.',
   },
   // A server on the Taskdesk network (docs/mesh.md): no Tailscale, the app's own helper connects.
   meshdown: {
@@ -83,13 +91,14 @@ function pageState({ url, reason, nextAt = null, attempt = 0, mac = true, privat
   // The network check (netcheck.cjs) knows better than the interface flag: a Wi-Fi without internet is offline.
   const net = reason.net || null;
   if (net && ['offline', 'nointernet', 'dns', 'portal'].includes(net.verdict)) reason = { kind: 'offline' };
-  else if (net && net.verdict === 'server' && reason.kind === 'offline') reason = { kind: 'unreachable' };
+  else if (net && net.verdict === 'server' && (reason.kind === 'offline' || wantsNetCheck(reason, !!mesh))) reason = { kind: 'unreachable' };
   if (mesh && reason.kind === 'unreachable') reason = { kind: 'meshdown' };
   let { title, body } = textOf(reason);
   // The app's own service on its first half minute (the first start, or right after login): a calm start screen, no
   // error words, no Retry and no server offer yet; only when it takes longer the help and the second choice show.
   const calm = Boolean(selfService && reason.kind === 'starting' && !changing && attempt < CALM_ATTEMPTS);
-  if (calm) body = L('This takes a few seconds.');
+  // It says what runs: on a new computer the first start of the service takes longer (#1284).
+  if (calm) body = L('The Taskdesk service on this computer is starting. The first start can take up to a minute.');
   // The check names the exact cause (no internet, DNS, Tailscale off, refused, …): it wins over the general text.
   if (net && net.verdict !== 'ok' && reason.kind !== 'error') {
     title = net.title;
@@ -141,15 +150,22 @@ function offlinePage(state) {
     again: L('Trying again in {n} s'), attempt: L('attempt {n}'),
   }).replace(/</g, '\\u003c');
   const html = `<!doctype html><html lang="${getLang()}"><head><meta charset="utf-8"><title>Taskdesk</title><style>
-  :root { --bg:#fafaf8; --ink:#2b2724; --muted:#857d76; --line:#e7e3de; --accent:#d97757; --ok:#5b9a6b; --bad:#c2554a; --btn:#2b2724; --btnink:#fafaf8; }
-  @media (prefers-color-scheme: dark) { :root { --bg:#1d1b1a; --ink:#ece8e3; --muted:#9a928b; --line:#36322f; --btn:#ece8e3; --btnink:#1d1b1a; } }
+  :root { --bg:#ffffff; --ink:#09090b; --muted:#52525b; --line:#e4e4e7; --accent:var(--ink); --ok:#16a34a; --bad:#b42318; --btn:#18181b; --btnink:#fafafa; }
+  @media (prefers-color-scheme: dark) { :root { --bg:#09090b; --ink:#fafafa; --muted:#a1a1aa; --line:#27272a; --ok:#4ade80; --bad:#f07a6e; --btn:#fafafa; --btnink:#18181b; } }
   * { box-sizing:border-box }
   [hidden] { display:none !important }
   html,body { height:100%; margin:0 }
   body { font:14px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI","Helvetica Neue",sans-serif; background:var(--bg); color:var(--ink);
-    display:grid; place-items:center; -webkit-app-region:drag; user-select:none }
-  .card { width:min(420px,86vw); text-align:center; opacity:0; animation:in .35s ease-out .25s forwards }
-  @keyframes in { from { opacity:0; transform:translateY(6px) } to { opacity:1; transform:none } }
+    display:grid; place-items:center; user-select:none }
+  /* The window moves by its top strip only, never by the whole page (#1438): Electron keeps a page's drag region after
+     the window navigates on until the next page reports its own, and on the Mac (hidden title bar) a click into a drag
+     region moves the window instead of reaching the page. The whole start page as one drag region left the app's first
+     clicks dead while its page already showed. */
+  .drag { position:fixed; inset:0 0 auto 0; height:44px; -webkit-app-region:drag }
+  /* Drawn in the first frame: the window shows on that frame (ready-to-show), so a card that faded in from opacity 0
+     left an empty window whenever the next frames came late (#1284). It only settles into place. */
+  .card { width:min(420px,86vw); text-align:center; animation:in .35s ease-out }
+  @keyframes in { from { transform:translateY(6px) } to { transform:none } }
   .orb { position:relative; width:84px; height:84px; margin:0 auto 22px; color:var(--accent) }
   .orb .dot { position:absolute; inset:30px; border-radius:50%; background:currentColor; transition:background .3s }
   .orb .ring { position:absolute; inset:30px; border-radius:50%; border:2px solid currentColor; opacity:0; animation:ring 2.4s cubic-bezier(.2,.6,.3,1) infinite }
@@ -183,6 +199,7 @@ function offlinePage(state) {
   body[data-kind=connecting] button, body[data-kind=connecting] .host, body[data-kind=connecting] details { visibility:hidden }
   @media (prefers-reduced-motion: reduce) { .ring, .spin { animation:none !important } }
 </style></head><body>
+<div class="drag"></div>
 <div class="card" role="status" aria-live="polite">
   <div class="orb" aria-hidden="true"><div class="ring"></div><div class="ring"></div><div class="ring"></div><div class="dot"></div></div>
   <h1 id="t"></h1><p id="b"></p>
@@ -190,7 +207,7 @@ function offlinePage(state) {
   <div class="next" id="n"></div>
   <button id="r" type="button">${h('Retry now')}<kbd>↵</kbd></button>
   <div id="m" hidden><p class="alt">${h('Tasks on this Mac don’t need the server.')}</p><button id="mb" type="button" class="alt-btn">${h('Use this Mac')}<kbd>M</kbd></button></div>
-  <form id="f" hidden><input id="u" type="text" placeholder="taskdesk://join?…" spellcheck="false" autocomplete="off" aria-label="${h('Join link of your Taskdesk server')}" title="${h('The join link from your server’s setup. On a tailnet, the server’s https address works too.')}"><button type="submit">${h('Connect')}</button></form>
+  <form id="f" hidden><input id="u" type="text" placeholder="taskdesk://join?…" spellcheck="false" autocomplete="off" aria-label="${h('Join code of your Taskdesk server')}" title="${h('The join code from your server’s setup. On a tailnet, the server’s https address works too.')}"><button type="submit">${h('Connect')}</button></form>
   <div id="su" hidden><p class="alt">${h('No server yet? One with any cloud provider sets itself up, no SSH needed.')}</p><button id="sub" type="button" class="alt-btn">${h('Set up a new server')}<kbd>N</kbd></button></div>
   <button id="c" type="button" class="alt-btn" hidden>${h('Cancel')}<kbd>Esc</kbd></button>
   <div id="cs" hidden><button id="csb" type="button" class="alt-btn" title="${h('Connect to another server, or join one with a code')}">${h('Change server')}<kbd>S</kbd></button></div>
@@ -253,4 +270,40 @@ function mayRetry({ loading, waiting, changing }) {
   return !loading && (waiting || changing);
 }
 
-module.exports = { mayRetry, RETRY_URL, SERVER_URL, LOCAL_URL, CHANGE_URL, SETUP_URL, backoff, isLocal, reasonOf, pageState, offlinePage };
+// A blank window at start (no internet yet, a network that is still coming up): three ways the window could stay an
+// empty page instead of saying what is wrong. Each one now ends on the start page above, which retries by itself.
+/** The Taskdesk network's helper waits up to a minute for its control server; the window waits this long for it. */
+const MESH_WAIT_MS = 10_000;
+/** How long one load of the server's page may take before the start page shows again: 10 s at first (a hang must
+ *  not leave an empty window), longer on later tries so a slow but working line still gets the whole page in. */
+function loadTimeout(attempt) {
+  return Math.min(30_000, 10_000 + 5000 * Math.max(0, attempt - 1));
+}
+/** After the page loaded: no drawing within this long counts as a blank window, no connection as a failed start. */
+const DRAW_MS = 10_000;
+const LIVE_MS = 10_000;
+/** After this long the page is on its own: a later outage is the bottom bar's (web/App.tsx ReconnectBanner). */
+const WATCH_MS = 60_000;
+
+/**
+ * What the app does a while after the server's page loaded, from what the page shows (main.cjs asks it every second):
+ * done (it reached the server once, or the watch is over), wait, reload (it drew nothing: load it again, which shows
+ * the start page when the server is gone), or offline (it drew its frame but its live connection never opened: show
+ * the start page full screen instead of an empty app; main.cjs first checks that the server really does not answer,
+ * so a slow connection or an older server's page without the mark stays as it is). Pure.
+ */
+function afterLoad({ drawn = 0, live = false, elapsed = 0 } = {}) {
+  if (live) return 'done';
+  if (elapsed >= WATCH_MS) return 'done';
+  if (!drawn) return elapsed >= DRAW_MS ? 'reload' : 'wait';
+  return elapsed >= LIVE_MS ? 'offline' : 'wait';
+}
+
+/** Whether a failed load runs the network check (netcheck.cjs) so the page can say which side is down. A gateway
+ *  error of the Taskdesk network's own proxy (502–504) means the server did not answer through it, not that it broke. */
+function wantsNetCheck(reason, mesh = false) {
+  if (reason.kind === 'unreachable' || reason.kind === 'offline') return true;
+  return Boolean(mesh && reason.kind === 'error' && [502, 503, 504].includes(reason.status));
+}
+
+module.exports = { START_WATCH_MS, watchesStart, MESH_WAIT_MS, DRAW_MS, LIVE_MS, WATCH_MS, loadTimeout, afterLoad, wantsNetCheck, mayRetry, RETRY_URL, SERVER_URL, LOCAL_URL, CHANGE_URL, SETUP_URL, backoff, isLocal, reasonOf, pageState, offlinePage };

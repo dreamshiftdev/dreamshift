@@ -35,6 +35,35 @@ final class MeshNetTests: XCTestCase {
         XCTAssertNil(Pairing.from(url: URL(string: "https://join?control=https://mesh.example.com&\(ok)")!))
     }
 
+    func testComputerCode() throws {
+        // As scripts/server/mesh.sh --join prints it (a new server's setup, sudo taskdesk-join): no token. It pairs the
+        // phone too (TAS-291): the join, then the token from POST /api/mobile/token (Store.join).
+        let computer = "taskdesk://join?control=https%3A%2F%2F192-0-2-10.sslip.io&target=taskdesk%3A80&key=\(key)"
+        let p = try XCTUnwrap(Pairing.from(url: URL(string: computer)!))
+        XCTAssertTrue(p.needsToken)
+        XCTAssertEqual(p.token, "")
+        XCTAssertEqual(p.mesh, MeshServer(control: "https://192-0-2-10.sslip.io", target: "taskdesk:80"))
+        XCTAssertEqual(p.port, 80)
+        XCTAssertEqual(p.joinKey, key)
+        XCTAssertEqual(p.label, "192-0-2-10.sslip.io (Taskdesk network)")
+        XCTAssertTrue(try XCTUnwrap(Pairing.from(url: URL(string: computer + "&token=")!)).needsToken, "an empty token is no token")
+        XCTAssertNil(Pairing.from(url: URL(string: computer + "&token=short")!), "a short token is refused")
+        XCTAssertNil(Pairing.from(url: URL(string: "taskdesk://join?control=https://mesh.example.com&target=taskdesk:80")!), "no key")
+        // A phone code still pairs at once, with its own token.
+        let phone = try XCTUnwrap(Pairing.from(url: URL(string: computer + "&token=\(token)")!))
+        XCTAssertFalse(phone.needsToken)
+        XCTAssertEqual(phone.token, token)
+        // A Tailscale link never needs one (and still needs its token).
+        XCTAssertFalse(try XCTUnwrap(Pairing.from(url: URL(string: "taskdesk://pair?host=100.64.0.1&token=\(token)")!)).needsToken)
+        XCTAssertNil(Pairing.from(url: URL(string: "taskdesk://pair?host=100.64.0.1")!))
+        XCTAssertTrue(Pairing.isComputerJoin(URL(string: computer)!))
+        XCTAssertTrue(Pairing.isComputerJoin(URL(string: computer + "&token=")!))
+        XCTAssertFalse(Pairing.isComputerJoin(URL(string: computer + "&token=\(token)")!), "a phone code")
+        XCTAssertFalse(Pairing.isComputerJoin(URL(string: "taskdesk://pair?host=100.64.0.1&token=\(token)")!))
+        XCTAssertFalse(Pairing.isComputerJoin(URL(string: "taskdesk://join?control=https://mesh.example.com&target=taskdesk:80")!), "no key")
+        XCTAssertFalse(Pairing.isComputerJoin(URL(string: "https://join?control=https://mesh.example.com&target=taskdesk:80&key=\(key)")!))
+    }
+
     func testTailscaleLinkUnchanged() throws {
         let p = try XCTUnwrap(Pairing.from(url: URL(string: "taskdesk://pair?host=100.64.0.1&port=5272&token=\(token)")!))
         XCTAssertNil(p.mesh)
@@ -185,5 +214,47 @@ final class MeshNetTests: XCTestCase {
         XCTAssertFalse(MeshNet.settling, "stuck: no more waiting for a quiet network")
         MeshNet.restart(server, reason: "test")
         XCTAssertNil(MeshNet.current)
+    }
+
+    /// The app goes to the background while a send is on its way: the node ends only once that send is done
+    /// (docs/mesh.md "Requests and the connection"); back in front before that, it keeps running.
+    func testBackgroundStopWaitsForSendsUnderWay() {
+        MeshNet.resetWatchForTests(front: true)
+        let keep = MeshNet.tell
+        MeshNet.tell = { _ in }
+        defer { MeshNet.tell = keep }
+        let server = MeshServer(control: "https://mesh.example.com", target: "taskdesk:5272")
+        let node = MeshNet.Endpoint(listen: "127.0.0.1:50123", secret: String(repeating: "cd", count: 32), ip: "")
+        MeshNet.setCurrentForTests(node, server: server)
+        XCTAssertEqual(MeshNet.state, .ready)
+        MeshNet.began()
+        MeshNet.stop()
+        XCTAssertEqual(MeshNet.current, node, "a send is on its way")
+        XCTAssertFalse(MeshNet.isInFront)
+        MeshNet.ended()
+        XCTAssertNil(MeshNet.current, "the last send is done: the node ends")
+        XCTAssertEqual(MeshNet.state, .stopped)
+
+        MeshNet.setCurrentForTests(node, server: server)
+        MeshNet.began()
+        MeshNet.stop()
+        MeshNet.cameToFront()
+        MeshNet.ended()
+        XCTAssertEqual(MeshNet.current, node, "back in front: the node stays")
+        XCTAssertTrue(MeshNet.isInFront)
+
+        MeshNet.stop()
+        XCTAssertNil(MeshNet.current, "nothing on its way: it ends at once")
+    }
+
+    /// Requests that failed a moment ago (or a network change) make the state "recovering"; an answer makes it ready.
+    func testStateFollowsAnswers() {
+        MeshNet.resetWatchForTests(front: true)
+        let server = MeshServer(control: "https://mesh.example.com", target: "taskdesk:5272")
+        MeshNet.setCurrentForTests(MeshNet.Endpoint(listen: "127.0.0.1:50123", secret: String(repeating: "cd", count: 32), ip: ""), server: server)
+        MeshNet.noAnswer()
+        XCTAssertEqual(MeshNet.state, .recovering)
+        MeshNet.answered()
+        XCTAssertEqual(MeshNet.state, .ready)
     }
 }

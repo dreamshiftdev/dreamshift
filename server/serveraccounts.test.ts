@@ -131,7 +131,7 @@ test('AUTH_ERROR matches what Claude Code says for a bad token, not ordinary tex
 });
 
 // ---- Multiplayer registry ----
-import { defaultOwnership, mayUse, normalizeCap, overCap, orderFor, pickForPerson, applyCheck, checkResult, mergeUsage, parseUnified, planHasNoFiveHour, shownUsage, regClearProblem, regMarkLimited, regMarkProblem, regTidy, syncFromEnv, cleanRegistry, accountIdOf, accountName, type Registry } from './serveraccounts.ts';
+import { defaultOwnership, mayUse, normalizeCap, overCap, orderFor, pickForPerson, applyCheck, checkResult, mergeUsage, parseOAuthUsage, parseUnified, planHasNoFiveHour, shownUsage, regClearProblem, regMarkLimited, regMarkProblem, regTidy, syncFromEnv, cleanRegistry, accountIdOf, accountName, type Registry } from './serveraccounts.ts';
 
 const PEOPLE = [
   { id: 'alice', admin: true },
@@ -139,15 +139,15 @@ const PEOPLE = [
 ];
 const MAP_ENV = { TASKDESK_ACCOUNT_ACME_OWNER: 'company', TASKDESK_ACCOUNT_personal_OWNER: 'alice' };
 
-test('default owners: _OWNER from the env, else the person named like the label, else the first admin', () => {
+test('default owners: _OWNER from the env, else the person named like the label, else company (shared)', () => {
   assert.deepEqual(defaultOwnership('ACME', PEOPLE, MAP_ENV), { owner: 'company', sharedWith: ['*'] });
   assert.deepEqual(defaultOwnership('PERSONAL', PEOPLE, MAP_ENV), { owner: 'alice', sharedWith: [] });
   assert.deepEqual(defaultOwnership('BOB', PEOPLE, MAP_ENV), { owner: 'bob', sharedWith: [] });
-  assert.deepEqual(defaultOwnership('SIDE', PEOPLE, MAP_ENV), { owner: 'alice', sharedWith: [] });
+  assert.deepEqual(defaultOwnership('SIDE', PEOPLE, MAP_ENV), { owner: 'company', sharedWith: ['*'] });
   assert.deepEqual(defaultOwnership('X', PEOPLE, { TASKDESK_ACCOUNT_X_OWNER: 'bob', TASKDESK_ACCOUNT_X_SHARED: 'alice, nobody' }), { owner: 'bob', sharedWith: ['alice'] });
   assert.deepEqual(defaultOwnership('X', PEOPLE, { TASKDESK_ACCOUNT_X_OWNER: 'company', TASKDESK_ACCOUNT_X_SHARED: 'bob' }), { owner: 'company', sharedWith: ['bob'] });
-  // An owner that is not a person falls back to the first admin.
-  assert.deepEqual(defaultOwnership('X', PEOPLE, { TASKDESK_ACCOUNT_X_OWNER: 'ghost' }), { owner: 'alice', sharedWith: [] });
+  // An owner that is not a person falls back to company (shared with everyone).
+  assert.deepEqual(defaultOwnership('X', PEOPLE, { TASKDESK_ACCOUNT_X_OWNER: 'ghost' }), { owner: 'company', sharedWith: ['*'] });
 });
 
 const regOf = (): Registry =>
@@ -301,6 +301,10 @@ test('checks: the unified rate-limit headers and what a refusal means for the ac
   assert.equal((checkResult(401, hdr({}), '{"error":{"message":"OAuth token has been revoked"}}', NOW) as { auth: boolean }).auth, true);
   assert.equal(checkResult(400, hdr({}), '{"error":{"message":"Your credit balance is too low"}}', NOW).kind, 'problem');
   assert.equal(checkResult(500, hdr({}), 'oops', NOW).kind, 'unknown');
+  // A refused weekly claim that extra usage pays for (company accounts): the account works.
+  const paid = { 'anthropic-ratelimit-unified-status': 'rejected', 'anthropic-ratelimit-unified-7d-utilization': '0.01', 'anthropic-ratelimit-unified-overage-status': 'allowed' };
+  assert.equal(checkResult(200, hdr(paid), '{}', NOW).kind, 'ok');
+  assert.equal(checkResult(200, hdr({ ...paid, 'anthropic-ratelimit-unified-overage-status': 'rejected' }), '{}', NOW).kind, 'limited');
   assert.equal(checkResult(529, hdr({}), '{"error":{"message":"Overloaded"}}', NOW).kind, 'unknown');
   assert.equal(checkResult(429, hdr({}), '', NOW).kind, 'unknown', 'a plain 429 (too many requests) says nothing about the account');
   const lim = checkResult(429, hdr({ 'anthropic-ratelimit-unified-status': 'rejected', 'anthropic-ratelimit-unified-reset': String(T) }), '', NOW);
@@ -429,4 +433,43 @@ test('usage cap: past it the account is skipped until that window resets; with e
   acme.cap = { sevenDay: 60 };
   acme.usage = { fiveHour: null, sevenDay: w(61, null), at: NOW };
   assert.equal(pickForPerson(r, 'bob', ['bob', 'acme'], null, all, NOW), null);
+});
+
+test('usage endpoint: model limits (Fable) with their cap, extra usage, and what a probe keeps', () => {
+  const NOW2 = Date.parse('2026-12-10T12:00:00Z');
+  const R = '2026-12-14T09:00:00Z';
+  const body = {
+    five_hour: { utilization: 12, resets_at: R },
+    seven_day: { utilization: 40, resets_at: R },
+    limits: [
+      { kind: 'weekly', percent_precise: 40 },
+      { kind: 'weekly_scoped', scope: { model: { id: 'fable', display_name: 'Fable' } }, percent_precise: 30.04, resets_at: R },
+      { kind: 'weekly_scoped', scope: { model: { id: 'other' } }, percent_precise: 5 },
+    ],
+    weekly_scoped_shares: [
+      { kind: 'weekly_scoped', scope: { model: { id: 'other', display_name: 'Other' } }, allowance_percent_of_weekly: 20 },
+      { kind: 'weekly_scoped', scope: { model: { id: 'fable', display_name: 'Fable' } }, allowance_percent_of_weekly: 50 },
+    ],
+    extra_usage: { is_enabled: true, disabled_reason: null, used_credits: 1250, monthly_limit: 5000 },
+    spend: { can_purchase_credits: true, can_toggle: false },
+  };
+  const u = parseOAuthUsage(body, NOW2)!;
+  assert.deepEqual(u.scoped, [{ label: 'Fable', pct: 30, resetsAt: Date.parse(R), capPct: 50 }], 'the cap is matched by scope, not by position; a row without a name is skipped');
+  assert.deepEqual(u.extra, { enabled: true, reason: null, usedMinor: 1250, limitMinor: 5000, currency: null, canBuy: true, canToggle: false });
+  assert.equal(u.fiveHour?.pct, 12);
+  assert.equal(parseOAuthUsage({}, NOW2), null);
+  assert.equal(parseOAuthUsage({ five_hour: { utilization: 1 } }, NOW2)?.scoped, undefined, 'no model limits: no field, never a made-up 0 %');
+
+  // A setup-token account: the headers say only whether extra usage is on.
+  const hdr = (o: Record<string, string>) => (k: string) => o[k.replace('anthropic-ratelimit-unified-', '')] ?? null;
+  const p = parseUnified(hdr({ status: 'allowed', '7d-utilization': '0.5', 'overage-status': 'rejected', 'overage-disabled-reason': 'org_level_disabled' }), NOW2).usage!;
+  assert.deepEqual(p.extra, { enabled: false, reason: 'org_level_disabled', usedMinor: null, limitMinor: null, currency: null, canBuy: null, canToggle: null });
+  assert.equal(p.scoped, undefined);
+
+  // A probe after a usage answer keeps the model limits until their reset and the amounts of extra usage.
+  const m = mergeUsage(u, { ...p, extra: { ...p.extra!, enabled: true } }, NOW2);
+  assert.deepEqual(m.scoped, u.scoped);
+  assert.equal(m.extra?.usedMinor, 1250);
+  assert.equal(m.extra?.enabled, true);
+  assert.equal(mergeUsage(u, p, Date.parse(R) + 1).scoped, undefined, 'gone after its reset');
 });

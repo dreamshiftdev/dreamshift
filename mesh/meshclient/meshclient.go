@@ -17,11 +17,14 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"net/http/httputil"
 	"net/url"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"time"
 
 	"tailscale.com/envknob"
@@ -39,6 +42,16 @@ func init() {
 // Header and cookie that carry the per-start secret.
 const SecretName = "X-Taskdesk-Net"
 
+// ErrorHeader is on the proxy's own 502 answers: "unreachable" when it could not reach the server at all (no path to
+// it yet: nothing of the request left the phone, so the app may send it again, a change too), "broken" when the
+// connection to the server broke after the request went out (the server may have done it). docs/mesh.md, "Requests and
+// the connection".
+const ErrorHeader = "X-Taskdesk-Net-Error"
+
+// DialTimeout bounds how long the proxy looks for a path to the server before it answers 502 "unreachable". Shorter
+// than the apps' own timeout per try (10 s and more), so they learn that nothing went out and can try again at once.
+const DialTimeout = 8 * time.Second
+
 // Config of one node.
 type Config struct {
 	ControlURL string // https://<server's public mesh host> (the Headscale it runs)
@@ -47,16 +60,20 @@ type Config struct {
 	Hostname   string // the device's name on the mesh, e.g. "janiks-macbook"
 	Target     string // the server on the mesh, "taskdesk.mesh.internal:80"
 	Listen     string // the local proxy, default "127.0.0.1:0"
+	SSHListen  string // optional local loopback TCP forward for SSH (e.g. "127.0.0.1:0"); empty = off
+	SSHTarget  string // the server's SSH address on the mesh (default: Target's host on port 22)
 	Logf       func(format string, args ...any)
 }
 
 // Node is a running mesh node with its local proxy.
 type Node struct {
-	ts     *tsnet.Server
-	ln     net.Listener
-	http   *http.Server
-	Addr   string // "127.0.0.1:<port>"
-	Secret string // must come with every proxied request
+	ts      *tsnet.Server
+	closed  atomic.Bool
+	http    *http.Server
+	sshLn   net.Listener
+	Addr    string // "127.0.0.1:<port>"
+	SSHAddr string // "127.0.0.1:<port>" when SSHListen is set, else ""
+	Secret  string // must come with every proxied request
 }
 
 // Start brings the node up (registers it with AuthKey the first time) and opens the local proxy.
@@ -70,6 +87,26 @@ func Start(ctx context.Context, cfg Config) (*Node, error) {
 	}
 	if _, _, err := net.SplitHostPort(cfg.Target); err != nil {
 		return nil, fmt.Errorf("meshclient: target %q: %w", cfg.Target, err)
+	}
+	listen := cfg.Listen
+	if listen == "" {
+		listen = "127.0.0.1:0"
+	}
+	if h, _, err := net.SplitHostPort(listen); err != nil || !net.ParseIP(h).IsLoopback() {
+		return nil, fmt.Errorf("meshclient: the proxy listens on loopback only, not %q", listen)
+	}
+	sshTarget := cfg.SSHTarget
+	if cfg.SSHListen != "" {
+		if h, _, err := net.SplitHostPort(cfg.SSHListen); err != nil || !net.ParseIP(h).IsLoopback() {
+			return nil, fmt.Errorf("meshclient: the SSH forward listens on loopback only, not %q", cfg.SSHListen)
+		}
+		if sshTarget == "" {
+			host, _, _ := net.SplitHostPort(cfg.Target)
+			sshTarget = net.JoinHostPort(host, "22")
+		}
+		if _, _, err := net.SplitHostPort(sshTarget); err != nil {
+			return nil, fmt.Errorf("meshclient: SSH target %q: %w", sshTarget, err)
+		}
 	}
 	logf := cfg.Logf
 	if logf == nil {
@@ -89,23 +126,180 @@ func Start(ctx context.Context, cfg Config) (*Node, error) {
 		ts.Close()
 		return nil, fmt.Errorf("meshclient: joining the mesh: %w", err)
 	}
-	listen := cfg.Listen
-	if listen == "" {
-		listen = "127.0.0.1:0"
-	}
-	if h, _, err := net.SplitHostPort(listen); err != nil || !net.ParseIP(h).IsLoopback() {
-		ts.Close()
-		return nil, fmt.Errorf("meshclient: the proxy listens on loopback only, not %q", listen)
-	}
 	ln, err := net.Listen("tcp", listen)
 	if err != nil {
 		ts.Close()
 		return nil, err
 	}
-	n := &Node{ts: ts, ln: ln, Addr: ln.Addr().String(), Secret: newSecret()}
+	var sshLn net.Listener
+	if cfg.SSHListen != "" {
+		sshLn, err = net.Listen("tcp", cfg.SSHListen)
+		if err != nil {
+			ln.Close()
+			ts.Close()
+			return nil, err
+		}
+	}
+	n := &Node{ts: ts, sshLn: sshLn, Addr: ln.Addr().String(), Secret: newSecret()}
 	n.http = &http.Server{Handler: n.handler(cfg.Target), ReadHeaderTimeout: 30 * time.Second}
-	go n.http.Serve(ln)
+	go serve(n.http, ln, n.closed.Load, logf)
+	if sshLn != nil {
+		n.SSHAddr = sshLn.Addr().String()
+		go serveTCP(sshLn, func(dctx context.Context) (net.Conn, error) { return n.dial(dctx, "tcp", sshTarget) }, n.closed.Load, logf)
+	}
 	return n, nil
+}
+
+// Logout takes the node kept in cfg.StateDir off the network: it tells the coordination server that its key is no
+// longer good (Headscale expires the node) and forgets the key in the folder. A new join (another person, or the same
+// one again) must never start on an old node's keys: tsnet ignores a join key while it has a key of its own, and
+// Headscale then ends up with two nodes of the same machine key, the new one never online (#1112). Nothing to do when
+// the folder holds no node. Best effort for the caller: an error means the server may still list the old node.
+func Logout(ctx context.Context, cfg Config) error {
+	if cfg.ControlURL == "" || cfg.StateDir == "" {
+		return errors.New("meshclient: ControlURL and StateDir are required")
+	}
+	if u, err := url.Parse(cfg.ControlURL); err != nil || (u.Scheme != "https" && !loopbackHTTP(u)) {
+		return fmt.Errorf("meshclient: the control URL must be https: %q", cfg.ControlURL)
+	}
+	logf := cfg.Logf
+	if logf == nil {
+		logf = func(string, ...any) {}
+	}
+	ts := &tsnet.Server{Dir: cfg.StateDir, Hostname: cfg.Hostname, ControlURL: cfg.ControlURL, Logf: logf, UserLogf: logf}
+	defer ts.Close()
+	lc, err := ts.LocalClient() // starts the node on its saved keys, without a join key
+	if err != nil {
+		return fmt.Errorf("meshclient: starting the old node: %w", err)
+	}
+	if err := lc.Logout(ctx); err != nil {
+		return fmt.Errorf("meshclient: logging the old node out: %w", err)
+	}
+	return nil
+}
+
+// Pipe brings up a mesh node (without a local HTTP proxy) and connects r/w to cfg.Target over TCP.
+// Used by `taskdesk-net nc` as an SSH ProxyCommand.
+func Pipe(ctx context.Context, cfg Config, r io.Reader, w io.Writer) error {
+	if cfg.ControlURL == "" || cfg.StateDir == "" || cfg.Target == "" {
+		return errors.New("meshclient: ControlURL, StateDir and Target are required")
+	}
+	if u, err := url.Parse(cfg.ControlURL); err != nil || (u.Scheme != "https" && !loopbackHTTP(u)) {
+		return fmt.Errorf("meshclient: the control URL must be https: %q", cfg.ControlURL)
+	}
+	if _, _, err := net.SplitHostPort(cfg.Target); err != nil {
+		return fmt.Errorf("meshclient: target %q: %w", cfg.Target, err)
+	}
+	logf := cfg.Logf
+	if logf == nil {
+		logf = func(string, ...any) {}
+	}
+	ts := &tsnet.Server{
+		Dir:        cfg.StateDir,
+		Hostname:   cfg.Hostname,
+		ControlURL: cfg.ControlURL,
+		AuthKey:    cfg.AuthKey,
+		Logf:       logf,
+		UserLogf:   logf,
+	}
+	defer ts.Close()
+	upCtx, cancel := context.WithTimeout(ctx, 60*time.Second)
+	defer cancel()
+	if _, err := ts.Up(upCtx); err != nil {
+		return fmt.Errorf("meshclient: joining the mesh: %w", err)
+	}
+	n := &Node{ts: ts}
+	remote, err := n.dial(ctx, "tcp", cfg.Target)
+	if err != nil {
+		return err
+	}
+	defer remote.Close()
+	go func() {
+		<-ctx.Done()
+		_ = remote.Close()
+	}()
+	go func() {
+		_, _ = io.Copy(remote, r)
+		closeWrite(remote)
+	}()
+	_, err = io.Copy(w, remote)
+	_ = remote.Close()
+	if ctx.Err() != nil {
+		return nil
+	}
+	return err
+}
+
+// serveTCP accepts local loopback connections and forwards each one over the mesh (e.g. SSH to port 22).
+// Unlike the HTTP proxy, the server's sshd authenticates with the person's SSH key rather than the mesh identity.
+func serveTCP(ln net.Listener, dial func(context.Context) (net.Conn, error), done func() bool, logf func(string, ...any)) {
+	for {
+		local, err := ln.Accept()
+		if err != nil {
+			if done() || errors.Is(err, net.ErrClosed) {
+				return
+			}
+			logf("meshclient: tcp accept: %v", err)
+			time.Sleep(50 * time.Millisecond)
+			continue
+		}
+		go pipeTCP(local, dial, logf)
+	}
+}
+
+func pipeTCP(local net.Conn, dial func(context.Context) (net.Conn, error), logf func(string, ...any)) {
+	defer local.Close()
+	remote, err := dial(context.Background())
+	if err != nil {
+		logf("meshclient: tcp dial: %v", err)
+		return
+	}
+	defer remote.Close()
+	var wg sync.WaitGroup
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		_, _ = io.Copy(remote, local)
+		closeWrite(remote)
+	}()
+	_, _ = io.Copy(local, remote)
+	closeWrite(local)
+	wg.Wait()
+}
+
+func closeWrite(c net.Conn) {
+	if cw, ok := c.(interface{ CloseWrite() error }); ok {
+		_ = cw.CloseWrite()
+	}
+}
+
+// serve runs the local proxy and keeps it on the same address: a phone may take a sleeping app's sockets (iOS does),
+// and the listener then fails while the node itself still runs. It listens again on the same port, so the app's
+// address and secret stay good and its next request goes through, instead of the whole node starting again (seconds).
+// Ends when the node is closed (`done`).
+func serve(srv *http.Server, ln net.Listener, done func() bool, logf func(string, ...any)) {
+	addr := ln.Addr().String()
+	for {
+		err := srv.Serve(ln)
+		if done() || errors.Is(err, http.ErrServerClosed) {
+			return
+		}
+		logf("meshclient: the local proxy stopped (%v); listening again on %s", err, addr)
+		wait := 50 * time.Millisecond
+		for {
+			time.Sleep(wait)
+			if done() {
+				return
+			}
+			if l, lerr := net.Listen("tcp", addr); lerr == nil {
+				ln = l
+				break
+			}
+			if wait < time.Second {
+				wait *= 2
+			}
+		}
+	}
 }
 
 func loopbackHTTP(u *url.URL) bool {
@@ -123,7 +317,13 @@ func newSecret() string {
 
 // Close ends the proxy and the node.
 func (n *Node) Close() error {
-	n.http.Close()
+	n.closed.Store(true)
+	if n.sshLn != nil {
+		_ = n.sshLn.Close()
+	}
+	if n.http != nil {
+		_ = n.http.Close()
+	}
 	return n.ts.Close()
 }
 
@@ -158,25 +358,64 @@ func (n *Node) IP() string {
 	return ""
 }
 
+// parseShareLocalHost checks whether reqHost is `<id>.share.localhost:<localPort>` for a valid 12..32 hex share id.
+func parseShareLocalHost(reqHost, localPort string) (string, bool) {
+	suffix := ".share.localhost:" + localPort
+	h := strings.ToLower(reqHost)
+	if !strings.HasSuffix(h, suffix) {
+		return "", false
+	}
+	id := strings.TrimSuffix(h, suffix)
+	if len(id) < 12 || len(id) > 32 {
+		return "", false
+	}
+	for i := 0; i < len(id); i++ {
+		c := id[i]
+		if !((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f')) {
+			return "", false
+		}
+	}
+	return id, true
+}
+
 func (n *Node) handler(target string) http.Handler {
 	host, port, _ := net.SplitHostPort(target)
+	_, localPort, _ := net.SplitHostPort(n.Addr)
 	origin := "http://" + host
 	if port != "80" {
 		origin = "http://" + target
 	}
 	self := "http://" + n.Addr
+	targetHost := strings.TrimSuffix(target, ":80")
 	rp := &httputil.ReverseProxy{
 		Rewrite: func(r *httputil.ProxyRequest) {
 			r.Out.URL.Scheme = "http"
 			r.Out.URL.Host = target
-			r.Out.Host = strings.TrimSuffix(target, ":80")
-			// The server checks Origin against its own name: a request of the app's own page is the server's page.
-			// Any other Origin (a foreign site) goes on unchanged and the server refuses it.
-			if r.In.Header.Get("Origin") == self {
-				r.Out.Header.Set("Origin", origin)
-			}
-			if ref := r.In.Header.Get("Referer"); strings.HasPrefix(ref, self+"/") || ref == self {
-				r.Out.Header.Set("Referer", origin+strings.TrimPrefix(ref, self))
+			if shareID, isShare := parseShareLocalHost(r.In.Host, localPort); isShare {
+				// Per-share origin (#1240): forward under `<id>.share.<targetHost>` so the server routes it
+				// exclusively to the shared port and never to Taskdesk's `/api` or `/ws`.
+				r.Out.Host = shareID + ".share." + targetHost
+				shareSelf := "http://" + strings.ToLower(r.In.Host)
+				shareOrigin := "http://" + shareID + ".share." + host
+				if port != "80" {
+					shareOrigin += ":" + port
+				}
+				if strings.EqualFold(r.In.Header.Get("Origin"), shareSelf) {
+					r.Out.Header.Set("Origin", shareOrigin)
+				}
+				if ref := r.In.Header.Get("Referer"); strings.HasPrefix(strings.ToLower(ref), shareSelf+"/") || strings.EqualFold(ref, shareSelf) {
+					r.Out.Header.Set("Referer", shareOrigin+ref[len(shareSelf):])
+				}
+			} else {
+				r.Out.Host = targetHost
+				// The server checks Origin against its own name: a request of the app's own page is the server's page.
+				// Any other Origin (a foreign site) goes on unchanged and the server refuses it.
+				if r.In.Header.Get("Origin") == self {
+					r.Out.Header.Set("Origin", origin)
+				}
+				if ref := r.In.Header.Get("Referer"); strings.HasPrefix(ref, self+"/") || ref == self {
+					r.Out.Header.Set("Referer", origin+strings.TrimPrefix(ref, self))
+				}
 			}
 			r.Out.Header.Del(SecretName)
 			dropSecretCookie(r.Out)
@@ -195,16 +434,30 @@ func (n *Node) handler(target string) http.Handler {
 			ResponseHeaderTimeout: 0,
 		},
 		FlushInterval: -1, // stream (server-sent events, long polls)
+		// The proxy's own answer when the server could not be reached: whether anything went out (ErrorHeader).
+		ErrorHandler: proxyError,
 		ModifyResponse: func(res *http.Response) error {
-			// Redirects to the server's own name stay on the proxy.
-			if loc := res.Header.Get("Location"); strings.HasPrefix(loc, origin) {
-				res.Header.Set("Location", self+strings.TrimPrefix(loc, origin))
+			// Redirects to the server's own name (or a per-share origin) stay on the proxy.
+			if loc := res.Header.Get("Location"); loc != "" {
+				if strings.HasPrefix(loc, origin) {
+					res.Header.Set("Location", self+strings.TrimPrefix(loc, origin))
+				} else if u, err := url.Parse(loc); err == nil && u.Scheme == "http" {
+					shareSuffix := ".share." + strings.ToLower(host)
+					if h := strings.ToLower(u.Hostname()); strings.HasSuffix(h, shareSuffix) {
+						id := strings.TrimSuffix(h, shareSuffix)
+						if _, ok := parseShareLocalHost(id+".share.localhost:"+localPort, localPort); ok {
+							u.Host = id + ".share.localhost:" + localPort
+							res.Header.Set("Location", u.String())
+						}
+					}
+				}
 			}
 			return nil
 		},
 	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Host != n.Addr {
+		_, isShare := parseShareLocalHost(r.Host, localPort)
+		if r.Host != n.Addr && !isShare {
 			http.Error(w, "wrong host", http.StatusMisdirectedRequest)
 			return
 		}
@@ -234,8 +487,36 @@ func (n *Node) handler(target string) http.Handler {
 	})
 }
 
-// dial reaches a mesh name through the node's own peer list (the Go resolver does not know MagicDNS names).
+// proxyError answers 502 with ErrorHeader: "unreachable" when the dial failed (nothing went out), else "broken".
+func proxyError(w http.ResponseWriter, r *http.Request, err error) {
+	kind := "broken"
+	var d dialError
+	if errors.As(err, &d) {
+		kind = "unreachable"
+	}
+	w.Header().Set(ErrorHeader, kind)
+	w.WriteHeader(http.StatusBadGateway)
+}
+
+// dialError: the proxy found no way to the server; nothing of the request went out.
+type dialError struct{ err error }
+
+func (d dialError) Error() string { return "meshclient: no connection to the server: " + d.err.Error() }
+func (d dialError) Unwrap() error { return d.err }
+
+// dial reaches a mesh name through the node's own peer list (the Go resolver does not know MagicDNS names), within
+// DialTimeout. Its errors are dialErrors (ErrorHeader "unreachable").
 func (n *Node) dial(ctx context.Context, network, addr string) (net.Conn, error) {
+	ctx, cancel := context.WithTimeout(ctx, DialTimeout)
+	defer cancel()
+	c, err := n.dialMesh(ctx, network, addr)
+	if err != nil {
+		return nil, dialError{err}
+	}
+	return c, nil
+}
+
+func (n *Node) dialMesh(ctx context.Context, network, addr string) (net.Conn, error) {
 	host, port, err := net.SplitHostPort(addr)
 	if err != nil {
 		return nil, err

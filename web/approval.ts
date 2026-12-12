@@ -1,9 +1,10 @@
 // Approval cards (server/approval.ts): a passkey OK on a page of another site. The passkey belongs to that page's
-// origin, so the page opens in a window of its own on this device: in the Mac app a small Chrome app window
-// (electron/approval.cjs), in a browser a popup. When the card is answered (Taskdesk saw the approval, or the person
+// origin, so the page opens in a window of its own on this device: in the desktop app a small Chrome app window when
+// Chrome is there, else the default browser (electron/approval.cjs), in a browser a popup. When the card is answered (Taskdesk saw the approval, or the person
 // tapped Approved), the window closes again.
 import { useEffect, useState } from "react";
 import type { ChatEvent } from "./api.ts";
+import { uiLocale } from "./i18n.ts";
 
 type Approval = { url: string; label?: string; check?: string; done?: number; expires?: number; expired?: number };
 type DesktopApp = { openApproval?: (url: string) => Promise<boolean>; closeApproval?: (url: string) => Promise<boolean> };
@@ -17,7 +18,7 @@ export const approvalOf = (ev: ChatEvent): Approval | undefined => (ev.kind === 
 export const approvalGone = (a: Approval, now: number) => !a.done && (!!a.expired || (!!a.expires && a.expires <= now));
 
 /** A time of day on this device, e.g. "09:00". */
-export const clock = (ms: number) => new Date(ms).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+export const clock = (ms: number) => new Date(ms).toLocaleTimeString(uiLocale() ?? [], { hour: "2-digit", minute: "2-digit" });
 
 /** Draws the card again every minute while `on`, so a request that runs out shows as expired without a server round. */
 export function useMinuteTick(on: boolean) {

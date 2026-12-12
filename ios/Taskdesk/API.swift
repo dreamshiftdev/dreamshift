@@ -9,6 +9,8 @@ struct ModelItem: Codable, Identifiable, Equatable {
     var provider: String
     var id: String
     var label: String?
+    /// The provider's recommended model (the model picker shows it as "Recommended").
+    var isDefault: Bool?
     var key: String { provider + "/" + id }
     var name: String { (label?.isEmpty == false ? label! : id) }
 }
@@ -34,9 +36,10 @@ struct TaskItem: Codable, Identifiable, Equatable {
         guard let m = model, !m.isEmpty else { return nil }
         let names = ["opus": "Opus 5.5", "sonnet": "Sonnet 5.5", "haiku": "Haiku 5.5", "claude-fable-5-2": "Fable 5.2", "auto": "Automatic"]
         let name = names[m] ?? String(m.split(separator: "/").last ?? Substring(m))
-        if let p = provider, p != "claude" { return "\(name) · \(p == "openrouter" ? "OpenRouter" : p)" }
-        if let r = route { return r.pick == "pending" ? "Automatic · picking…" : "\(name) · Auto" }
-        return name
+        let provNames = ["openrouter": "OpenRouter", "codex": "Codex", "antigravity": "Antigravity"]
+        let base = (provider != nil && provider != "claude") ? "\(name) · \(provNames[provider!] ?? provider!)" : name
+        if let r = route { return r.pick == "pending" ? "Automatic · picking…" : "\(base) · Auto" }
+        return base
     }
     var status: String // working | input | archived
     var busy: Bool
@@ -58,6 +61,9 @@ struct TaskItem: Codable, Identifiable, Equatable {
     var place: String? // nil: the default place
     var owner: String? // multiplayer: the person the task belongs to (nil in single-user Taskdesk)
     var bot: BotRef? // a Bot task: its team and who it asks (web/view.ts PeopleTask)
+    /// Shared server: the Bot is offered to someone on its team (server handover.ts); it is theirs once they take it over.
+    var ownerOffer: OwnerOffer?
+    struct OwnerOffer: Codable, Equatable { var to: String; var from: String?; var at: Double? }
     var followers: [String]? // a task a Bot started: the Bot's manager and team follow it (web/view.ts follows)
     var asking: Bool? // a card waits for the person, also while the agent still works
     var approval: String? // the label of the open approval card (a passkey OK): the list shows "Passkey"
@@ -284,6 +290,8 @@ struct ChatEvent: Codable, Identifiable, Equatable {
     var options: [Option]?
     var links: [LinkItem]?
     var commands: [CommandItem]?
+    /// A small form in the card (ask_user `fields`): values only the person has.
+    var fields: [CardFieldItem]?
     /// Server mode: the sign-in page the agent wants signed in to, in the server browser (ask_user `browser`).
     var browser: String?
     /// A passkey OK on a page of another site (ask_user `approval`, server/approval.ts): opens in a Safari sheet.
@@ -332,7 +340,26 @@ struct ChatEvent: Codable, Identifiable, Equatable {
     var result: String?
     struct TaskRef: Codable, Equatable { var id: String; var title: String }
     /// `report`: a bug report offer's report id (kind "bug", server bugreport.ts offerReport).
-    struct Proposal: Codable, Equatable { var kind: String; var report: String? }
+    /// `to`, `from`: a Bot takeover offer (kind "takeover", server handover.ts): the person it is offered to and the
+    /// owner who offers it (Takeover.shown: only `to` sees the card). Other kinds use `from` for other things (a budget
+    /// card's old budget is a number), so it is read only when it is a text.
+    struct Proposal: Codable, Equatable {
+        var kind: String
+        var report: String?
+        var to: String?
+        var from: String?
+        enum CodingKeys: String, CodingKey { case kind, report, to, from }
+        init(kind: String, report: String? = nil, to: String? = nil, from: String? = nil) {
+            self.kind = kind; self.report = report; self.to = to; self.from = from
+        }
+        init(from decoder: Decoder) throws {
+            let c = try decoder.container(keyedBy: CodingKeys.self)
+            kind = try c.decode(String.self, forKey: .kind)
+            report = try? c.decodeIfPresent(String.self, forKey: .report)
+            to = try? c.decodeIfPresent(String.self, forKey: .to)
+            from = try? c.decodeIfPresent(String.self, forKey: .from)
+        }
+    }
     /// A voice message (server voice.ts): sent at once, Taskdesk transcribes it afterwards. While `state` is "pending"
     /// `text` is only the typed part; when "done" it is the typed part plus the transcript (`voice.text`).
     var voice: VoiceInfo?
@@ -343,11 +370,15 @@ struct ChatEvent: Codable, Identifiable, Equatable {
         var state: String
         var text: String?
         var error: String?
+        /// Dictated text sent before it was ready: a plain message, no audio (server voice.ts `asText`).
+        var asText: Bool?
     }
     /// An open question: the agent wants a written answer (ask_user `input`), with an optional placeholder.
     var input: AskInputSpec?
     /// The person may tick several options and send them together (else one choice).
     var multi: Bool?
+    /// More questions on the same card (ask_user `more`): one page each, answered together (MultiAsk.swift).
+    var more: [AskPage]?
     /// ask_user: the orchestrator still decides whether it answers in the person's place; not shown as waiting yet.
     var deciding: Bool?
     /// Tool events use `input` for a string (the tool's input): that decodes as an empty spec instead of failing the whole chat.
@@ -374,6 +405,8 @@ struct MeshDevice: Decodable, Identifiable, Hashable {
     var online: Bool
     var lastSeen: String?
 }
+/// POST /api/mesh/shares: the share made for a port of the server (only its id is needed here).
+struct MeshShareMade: Decodable { var share: Share; struct Share: Decodable { var id: String } }
 /// POST /api/mesh/join: the one-time code (valid once, until `expires`).
 struct MeshJoin: Decodable { var code: String; var expires: String }
 
@@ -460,7 +493,9 @@ struct Me: Codable, Equatable {
     var caps: MeCaps? // what the server has set up (server/caps.ts); nil from an older server
     /// The mic shows: voice input is on and speech to text works on the server (caps.dictation). nil fields (an older
     /// server) count as yes, as before.
-    var micShown: Bool { voice != false && caps?.dictation != false }
+    /// The mic: voice input on, and speech to text somewhere: on this phone (Apple's, the default where it has it) or
+    /// on the server.
+    var micShown: Bool { voice != false && (caps?.dictation != false || SpeechToText.onDevice) }
 }
 
 /// What the server has set up (server/caps.ts). A missing field means an older server: show as before.
@@ -490,6 +525,13 @@ struct BotStats: Codable, Identifiable, Equatable {
         var metric: Metric?
         /// The company it works for (`bot.company`); the Bots list groups by it like the web.
         var company: String?
+        /// Its team in the org (`bot.unit`, "Engineering / Platform").
+        var unit: String?
+        /// Shared server: the other people on its team, who it asks (`manager`, nil = the owner) and whether it asks
+        /// only the manager or everyone (`notify`: "manager" | "team").
+        var team: [String]?
+        var manager: String?
+        var notify: String?
         struct Metric: Codable, Equatable { var text: String; var at: Double }
     }
     struct Stuck: Codable, Equatable { var why: String; var since: Double }
@@ -541,6 +583,8 @@ struct PersonItem: Codable, Hashable, Identifiable {
     let id: String
     var name: String
     var color: String?
+    /// The address of the person's profile picture (server/avatars.ts), when they have one; else the initial shows.
+    var avatar: String?
     var initial: String { String(name.prefix(1)).uppercased() }
 }
 
@@ -622,20 +666,36 @@ struct Pairing: Equatable {
 
     /// taskdesk://pair?host=100.x.y.z&port=5272&token=… (Tailscale), or
     /// taskdesk://join?control=https://…&target=<name>:5272&key=…&token=… (the Taskdesk network: Settings ›
-    /// Taskdesk network › Add a phone; server/routes/mesh.ts).
+    /// Taskdesk network › Add a phone; server/routes/mesh.ts), or a computer's join code without `token` (a new
+    /// server's setup code, Add a computer): `needsToken`, the phone asks for its token after the join (Store.join,
+    /// docs/phone-setup.md "The join with a computer's code").
     static func from(url: URL) -> Pairing? {
         guard url.scheme == "taskdesk", url.host == "pair" || url.host == "join",
               let items = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems else { return nil }
         let get = { (k: String) in items.first { $0.name == k }?.value }
-        guard let token = get("token"), token.count >= 32 else { return nil }
+        let token = get("token") ?? ""
         if url.host == "join" {
             guard let control = get("control"), MeshServer.validControl(control), let target = get("target"), MeshServer.validTarget(target),
                   let key = get("key"), key.count >= 16 else { return nil }
+            guard token.isEmpty || token.count >= 32 else { return nil }
             let m = MeshServer(control: control, target: target)
             return Pairing(host: m.targetHost, port: m.targetPort, token: token, mesh: m, joinKey: key)
         }
-        guard let host = get("host"), isTailnet(host) else { return nil }
+        guard token.count >= 32, let host = get("host"), isTailnet(host) else { return nil }
         return Pairing(host: host, port: Int(get("port") ?? "") ?? 5272, token: token)
+    }
+
+    /// A computer's join code (`from` made it without a token): the phone joins the network with it and then asks the
+    /// server for its own phone-listener token (`POST /api/mobile/token`, Store.join).
+    var needsToken: Bool { mesh != nil && token.isEmpty }
+
+    /// A computer's join code (a new server's setup, `sudo taskdesk-join`, Add a computer): control, target and key but
+    /// no token. It pairs the phone too now (`needsToken`).
+    static func isComputerJoin(_ url: URL) -> Bool {
+        guard url.scheme == "taskdesk", url.host == "join",
+              let items = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems else { return false }
+        let has = { (k: String) in !(items.first { $0.name == k }?.value ?? "").isEmpty }
+        return has("control") && has("target") && has("key") && !has("token")
     }
 
     /// Only Tailscale addresses (100.64.0.0/10) or MagicDNS names: a pairing link cannot point the app at another server.
@@ -671,11 +731,13 @@ enum APIError: LocalizedError {
         switch self {
         case .notPaired: return tr("Not connected yet.")
         case let .http(code, msg): return code == 401 ? tr("The connection token is wrong. Connect again.") : msg.isEmpty ? tr("Error {code}", ["code": code]) : msg
-        case let .offline(msg):
+        case .offline:
+            // Only after the request waited and tried again for a while (API.perform); the technical detail is in the
+            // error log (Settings › Bug reports), not in front of the person.
             if Pairing.load()?.mesh != nil {
-                return Host.isServer ? tr("Cannot reach the server over the Taskdesk network. ({error})", ["error": msg]) : tr("Cannot reach Taskdesk over the Taskdesk network. ({error})", ["error": msg])
+                return Host.isServer ? tr("The server is not reachable right now. Check your phone's connection.") : tr("Taskdesk is not reachable right now. Check your phone's connection.")
             }
-            return Host.isServer ? tr("Cannot reach the server. Is Tailscale on? ({error})", ["error": msg]) : tr("Cannot reach Taskdesk. Is Tailscale on? ({error})", ["error": msg])
+            return Host.isServer ? tr("The server is not reachable right now. Is Tailscale on?") : tr("Taskdesk is not reachable right now. Is Tailscale on?")
         case let .mesh(msg): return tr("Cannot join the Taskdesk network: {error}", ["error": msg])
         case .viewOnly: return Host.isServer ? tr("Offline: view only. Nothing is sent until the server is reachable again.") : tr("Offline: view only. Nothing is sent until Taskdesk is reachable again.")
         }
@@ -698,21 +760,36 @@ struct API {
     /// so blocking them here made the first Approve fail with "Offline: view only" and only the second one work.
     static func decidesHere(_ path: String) -> Bool { path.hasPrefix("/api/vault/") }
 
-    private static var session = makeSession()
+    nonisolated(unsafe) private static var session = makeSession()
 
     private static func makeSession() -> URLSession {
         let c = URLSessionConfiguration.default
         c.timeoutIntervalForRequest = 12
         c.waitsForConnectivity = false
+        // No URLSession cache: the app keeps its own copies (the list, chats, pictures in memory), the polls send their
+        // ETags themselves, and the default cache wrote every poll's answer to disk.
+        c.urlCache = nil
+        c.requestCachePolicy = .reloadIgnoringLocalCacheData
+        // The list poll, its to-dos, issues and Bots, the open chat and pictures go out together.
+        c.httpMaximumConnectionsPerHost = 8
         c.protocolClasses = [DemoURLProtocol.self] + (c.protocolClasses ?? [])
         return URLSession(configuration: c)
     }
 
-    /// Drops the open connections. Call it each time the app opens: after the background, or after Tailscale
-    /// reconnected, a kept-alive connection can be dead, and requests on it hang until the timeout.
+    /// Drops the open connections. Call it each time the app opens on a Tailscale pairing: after the background, or
+    /// after Tailscale reconnected, a kept-alive connection can be dead, and requests on it hang until the timeout.
+    /// (The Taskdesk network needs none: its connections go to the node on 127.0.0.1, which never goes stale.)
+    ///
+    /// The old session is not invalidated at once: a request off the main thread may have read `session` just before
+    /// the swap and still makes its task on it, and a task on an invalidated session throws an Objective-C exception
+    /// that ends the app (a TestFlight crash in `API.send` from `Store.refresh`). Its running requests are cancelled
+    /// (they go out once more on the new session, ConnectionRules), and it is invalidated a minute later, when nothing
+    /// can still use it.
     @MainActor static func resetConnections() {
-        session.invalidateAndCancel()
+        let old = session
         session = makeSession()
+        old.getAllTasks { tasks in tasks.forEach { $0.cancel() } }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 60) { old.finishTasksAndInvalidate() }
     }
 
     func request(_ path: String, method: String = "GET", body: [String: Any]? = nil) -> URLRequest? {
@@ -731,40 +808,14 @@ struct API {
         return r
     }
 
-    /// The Taskdesk network: starts the app's node when it is stopped (the app came back, a notification button).
-    /// Tailscale: nothing to do.
-    func ready() async throws {
+    /// The Taskdesk network: starts the app's node when it is stopped (the app came back, a notification button), or
+    /// waits for the start under way (one start for every request). `within`: wait at most so long. Tailscale: nothing.
+    func ready(within: TimeInterval? = nil) async throws {
         guard let m = pairing.mesh else { return }
-        do { _ = try await MeshNet.ensure(m) } catch {
+        do { _ = try await MeshNet.ensure(m, within: within) } catch {
             ErrorLog.add("Taskdesk network: \(error.localizedDescription)")
             throw error
         }
-    }
-
-    /// The Taskdesk network: a request got no answer through the node, which may hang on a network the phone has left
-    /// (MeshNet.restart). Right after a network change the node is finding its new path: a read waits a moment and
-    /// goes out once more over the same node. Otherwise the node starts again and a read goes out once more over the
-    /// new one. A change never goes out twice (it may have reached the server). nil: no second try.
-    /// `refused`: the node's own proxy on 127.0.0.1 took no connection (it is gone, e.g. after iOS took the app's
-    /// sockets while it slept). Nothing reached the server, so the node starts again at once and any request, a change
-    /// too, goes out once more.
-    private func overNewNode(_ r: URLRequest, method: String, refused: Bool = false) async -> (Data, URLResponse)? {
-        guard let m = pairing.mesh else { return nil }
-        MeshNet.noAnswer()
-        if refused {
-            MeshNet.restart(m, reason: "its proxy took no connection", force: true) // i18n-ignore: log line
-            do { try await ready() } catch { return nil }
-            return try? await API.session.data(for: fresh(r))
-        }
-        if MeshNet.settling {
-            guard method == "GET" else { return nil }
-            try? await Task.sleep(for: .seconds(1.5))
-        } else {
-            MeshNet.restart(m, reason: "a request got no answer") // i18n-ignore: log line
-        }
-        guard method == "GET" else { return nil }
-        do { try await ready() } catch { return nil }
-        return try? await API.session.data(for: fresh(r))
     }
 
     /// A request built earlier (a picture's, before the node restarted) against the node's current port and secret.
@@ -779,48 +830,121 @@ struct API {
         return out
     }
 
-    func send(_ path: String, method: String = "GET", body: [String: Any]? = nil, timeout: TimeInterval? = nil) async throws -> Data {
-        try await exchange(path, method: method, body: body, timeout: timeout).data
+    /// Every request of the app goes out here (docs/mesh.md, "Requests and the connection"): it waits for a ready
+    /// connection (the node's one start), and a try that got no answer goes out again by `ConnectionRules` (after the
+    /// node started again, or after the phone's new network settled) until it has an answer or its budget is spent: a
+    /// read 20 s, a send 30 s. Only then it fails, with `APIError.offline`. A send carries an Idempotency-Key
+    /// (`key`, else one from `SendKeys`), so the server never does it twice; a send to a server that does not dedup
+    /// goes out again only when nothing of it left the phone. An answer of the server (any status) is returned as it is.
+    /// `send`: the try itself (URLSession's data or upload), given the request against the node's current address.
+    /// `timeout`: the request's own wait per try (dictation, an upload); nil: 12 s for a read, 30 s for a send (a send
+    /// that is slow to answer must not count as lost: against a server that does not dedup it would not go out again).
+    func perform(_ build: () -> URLRequest?, key: String? = nil, keyedAlways: Bool = false, timeout: TimeInterval? = nil,
+                 send: (URLRequest) async throws -> (Data, URLResponse)) async throws -> (Data, HTTPURLResponse) {
+        guard var first = build() else { throw APIError.notPaired }
+        let method = first.httpMethod ?? "GET"
+        let path = first.url.map { API.logPath($0.path) } ?? "?"
+        let read = ConnectionRules.isRead(method)
+        let sendKey = read ? nil : key ?? SendKeys.key(method, first.url?.path ?? "", first.httpBody)
+        if let sendKey { first.setValue(sendKey, forHTTPHeaderField: "Idempotency-Key") }
+        let mesh = pairing.mesh
+        // A request's own longer timeout (a slow call) stretches its budget.
+        let own = timeout ?? (read ? 12 : 30)
+        let budget = max(ConnectionRules.budget(method), Int(own * 1000))
+        // A send keeps running when the person leaves the app right after it (iOS gives it the time it needs), and the
+        // node stays for it (MeshNet.stop waits for it).
+        let background = read ? nil : await API.beginBackground(path)
+        if mesh != nil, !read { MeshNet.began() }
+        defer {
+            if mesh != nil, !read { MeshNet.ended() }
+            if let background { Task { await API.endBackground(background) } }
+        }
+        let started = Date()
+        var attempt = 0
+        var last = ""
+        while true {
+            attempt += 1
+            let elapsed = Int(Date().timeIntervalSince(started) * 1000)
+            let left = Double(budget - elapsed) / 1000
+            let failure: ConnectionRules.Failure
+            do {
+                try await ready(within: max(left, 1))
+                var r = fresh(first)
+                r.timeoutInterval = min(own, max(left, 5))
+                let (data, resp) = try await send(r)
+                guard let http = resp as? HTTPURLResponse else { throw URLError(.badServerResponse) }
+                if http.statusCode == 502, mesh != nil {
+                    // The node's own proxy: no path to the server, or the connection to it broke.
+                    let kind = http.value(forHTTPHeaderField: "X-Taskdesk-Net-Error")
+                    failure = ConnectionRules.failure(ofProxyAnswer: kind)
+                    last = "502 \(kind ?? "")"
+                } else {
+                    if mesh != nil { MeshNet.answered() }
+                    if http.value(forHTTPHeaderField: "X-Taskdesk-Idempotent") == "1" { SendKeys.serverDedups = true }
+                    if !read { SendKeys.answered(method, first.url?.path ?? "", first.httpBody) }
+                    return (data, http)
+                }
+            } catch {
+                // The caller went away (a view's task ended): no more tries.
+                if Task.isCancelled { throw CancellationError() }
+                guard let f = ConnectionRules.failure(of: error) else { throw error }
+                failure = f
+                last = (error as? APIError).flatMap(\.errorDescription) ?? error.localizedDescription
+            }
+            if mesh != nil, failure == .noAnswer || failure == .unreachable { MeshNet.noAnswer() }
+            var plan = ConnectionRules.plan(method: method, keyed: sendKey != nil && (keyedAlways || SendKeys.serverDedups), failure: failure,
+                                            attempt: attempt, elapsed: Int(Date().timeIntervalSince(started) * 1000),
+                                            settling: mesh != nil && MeshNet.settling, budget: budget)
+            // A read while the app is in the background (a list refresh that was under way) does not start the node
+            // again and again there: the next open loads it anyway.
+            if read, mesh != nil, !MeshNet.isInFront { plan.retry = false }
+            ErrorLog.add("\(method) \(path): no answer (\(failure.rawValue): \(last)), try \(attempt)\(plan.retry ? ", again in \(plan.wait) ms" : ", giving up")") // i18n-ignore: log line
+            if let m = mesh {
+                switch plan.restart {
+                case .now: MeshNet.restart(m, reason: "its proxy took no connection", force: true) // i18n-ignore: log line
+                case .ifDue: MeshNet.restart(m, reason: "a request got no answer") // i18n-ignore: log line
+                case .no: break
+                }
+            }
+            guard plan.retry else { throw APIError.offline(last) }
+            if plan.wait > 0 { try? await Task.sleep(nanoseconds: UInt64(plan.wait) * 1_000_000) }
+        }
+    }
+
+    /// A send's background time (`perform`), so it finishes when the person leaves the app right after it.
+    @MainActor private static func beginBackground(_ name: String) -> UIBackgroundTaskIdentifier {
+        var id = UIBackgroundTaskIdentifier.invalid
+        id = UIApplication.shared.beginBackgroundTask(withName: "Taskdesk send \(name)") {
+            UIApplication.shared.endBackgroundTask(id)
+            id = .invalid
+        }
+        return id
+    }
+    @MainActor private static func endBackground(_ id: UIBackgroundTaskIdentifier) {
+        if id != .invalid { UIApplication.shared.endBackgroundTask(id) }
+    }
+
+    func send(_ path: String, method: String = "GET", body: [String: Any]? = nil, timeout: TimeInterval? = nil, key: String? = nil) async throws -> Data {
+        try await exchange(path, method: method, body: body, timeout: timeout, key: key).data
     }
 
     /// `send` with the answer's headers. `ifNoneMatch`: the ETag of the copy the app has; the server then answers
-    /// `304 Not Modified` without a body when nothing changed (`notModified`).
-    func exchange(_ path: String, method: String = "GET", body: [String: Any]? = nil, timeout: TimeInterval? = nil, ifNoneMatch: String? = nil) async throws -> (data: Data, etag: String?, notModified: Bool) {
-        try await ready()
-        guard var r = request(path, method: method, body: body) else { throw APIError.notPaired }
+    /// `304 Not Modified` without a body when nothing changed (`notModified`). `key`: the send's own Idempotency-Key
+    /// (a new task's is its id), else `perform` picks one.
+    func exchange(_ path: String, method: String = "GET", body: [String: Any]? = nil, timeout: TimeInterval? = nil, ifNoneMatch: String? = nil, key: String? = nil) async throws -> (data: Data, etag: String?, notModified: Bool) {
         if method != "GET", API.viewOnly, !direct, !API.decidesHere(path) { throw APIError.viewOnly }
-        if let timeout { r.timeoutInterval = timeout }
-        if let ifNoneMatch {
-            // The app keeps the copy itself: URLSession's own cache must neither answer nor hide the 304.
-            r.cachePolicy = .reloadIgnoringLocalCacheData
-            r.setValue(ifNoneMatch, forHTTPHeaderField: "If-None-Match")
-        }
-        var data: Data, resp: URLResponse
-        do {
-            (data, resp) = try await API.session.data(for: r)
-        } catch let e as URLError where e.code == .cancelled && method == "GET" {
-            // The app opened again and `resetConnections()` cancelled this read: run it once on the new connections.
-            do { (data, resp) = try await API.session.data(for: r) } catch {
-                ErrorLog.add("\(method) \(API.logPath(path)): \(error.localizedDescription)")
-                throw APIError.offline(error.localizedDescription)
+        let (data, http) = try await perform({
+            guard var r = request(path, method: method, body: body) else { return nil }
+            if let timeout { r.timeoutInterval = timeout }
+            if let ifNoneMatch {
+                // The app keeps the copy itself: URLSession's own cache must neither answer nor hide the 304.
+                r.cachePolicy = .reloadIgnoringLocalCacheData
+                r.setValue(ifNoneMatch, forHTTPHeaderField: "If-None-Match")
             }
-        } catch {
-            ErrorLog.add("\(method) \(API.logPath(path)): \(error.localizedDescription)")
-            let refused = (error as? URLError)?.code == .cannotConnectToHost
-            guard let again = await overNewNode(r, method: method, refused: refused) else { throw APIError.offline(error.localizedDescription) }
-            (data, resp) = again
-        }
-        var code = (resp as? HTTPURLResponse)?.statusCode ?? 0
-        // 502: the node's proxy did not reach the server (MeshNet.restart).
-        if code == 502, pairing.mesh != nil {
-            ErrorLog.add("\(method) \(API.logPath(path)): 502 from the Taskdesk network")
-            if let again = await overNewNode(r, method: method) {
-                (data, resp) = again
-                code = (resp as? HTTPURLResponse)?.statusCode ?? 0
-            }
-        }
-        if pairing.mesh != nil, code != 0, code != 502 { MeshNet.answered() }
-        let etag = (resp as? HTTPURLResponse)?.value(forHTTPHeaderField: "ETag")
+            return r
+        }, key: key, keyedAlways: key != nil, timeout: timeout) { try await API.session.data(for: $0) }
+        let code = http.statusCode
+        let etag = http.value(forHTTPHeaderField: "ETag")
         if code == 304, ifNoneMatch != nil { return (Data(), etag, true) }
         guard (200 ..< 300).contains(code) else {
             let msg = (try? JSONSerialization.jsonObject(with: data) as? [String: Any])?["error"] as? String ?? ""
@@ -829,6 +953,7 @@ struct API {
         }
         return (data, etag, false)
     }
+
 
     /// A file of a task's preview (`/preview/…`, server/preview.ts) for the preview's web view (PreviewScheme): through
     /// the app's own connection (the bearer token; on the Taskdesk network the node's proxy and secret). The answer as
@@ -844,11 +969,39 @@ struct API {
         return (data, http)
     }
 
+    /// A request of a shared page (`/s/<id>/…`, server/meshshare.ts) for the preview's web view (ShareScheme): through
+    /// the app's own connection like `previewFile`, with the page's method and body. Only `/s/…` paths; the phone's own
+    /// cookie store stays out of it (ShareScheme keeps each share's cookies itself), redirects are not followed.
+    func shareFile(_ path: String, method: String, body: Data?, headers: [String: String]) async throws -> (Data, HTTPURLResponse) {
+        guard path.hasPrefix("/s/") else { throw URLError(.unsupportedURL) }
+        if method != "GET", method != "HEAD", API.viewOnly, !direct { throw APIError.viewOnly }
+        try await ready()
+        guard var r = request(path, method: method) else { throw APIError.notPaired }
+        r = fresh(r)
+        r.timeoutInterval = 30
+        r.httpShouldHandleCookies = false
+        r.cachePolicy = .reloadIgnoringLocalCacheData
+        for (k, v) in headers { r.setValue(v, forHTTPHeaderField: k) }
+        r.httpBody = body
+        let (data, resp) = try await API.session.data(for: r, delegate: NoRedirects.shared)
+        guard let http = resp as? HTTPURLResponse else { throw URLError(.badServerResponse) }
+        return (data, http)
+    }
+
+    /// Taskdesk network: shares a port of the server for the phone (`POST /api/mesh/shares`, server/meshshare.ts);
+    /// the share's id.
+    func shareMeshPort(_ port: Int) async throws -> String {
+        let data = try await send("/api/mesh/shares", method: "POST", body: ["port": port, "label": "Port \(port)"]) // i18n-ignore: the share's name on the server
+        return try JSONDecoder().decode(MeshShareMade.self, from: data).share.id
+    }
+
     /// A request's path for the error log (ErrorLog, bug reports): without its query.
     static func logPath(_ path: String) -> String { String(path.split(separator: "?", maxSplits: 1).first ?? Substring(path)) }
 
     // The to-do list (server/todos.ts): own to-dos and groups; a done card's to-do changes through the `todo` action.
     func todos() async throws -> TodosPage { try JSONDecoder().decode(TodosPage.self, from: await send("/api/todos", timeout: 6)) }
+    /// The list poll's read (`etag`: the copy the Store has): nil `value` when it did not change (a 304 without a body).
+    func todos(etag: String?) async throws -> (value: TodosPage?, etag: String?) { try await polled("/api/todos", TodosPage.self, etag: etag) }
     func addTodo(_ body: [String: Any]) async throws { _ = try await send("/api/todos", method: "POST", body: body) }
     func editTodo(_ id: String, _ body: [String: Any]) async throws { _ = try await send("/api/todos/\(id)", method: "POST", body: body) }
     func deleteTodo(_ id: String) async throws { _ = try await send("/api/todos/\(id)", method: "DELETE") }
@@ -861,6 +1014,7 @@ struct API {
     }
     // Issues (routes/issues.ts): the list with groups, labels and people; a new issue; changes by id (or key).
     func issues() async throws -> IssueList { try JSONDecoder().decode(IssueList.self, from: await send("/api/issues", timeout: 6)) }
+    func issues(etag: String?) async throws -> (value: IssueList?, etag: String?) { try await polled("/api/issues", IssueList.self, etag: etag) }
     func addIssue(_ body: [String: Any]) async throws -> Issue { try JSONDecoder().decode(Issue.self, from: await send("/api/issues", method: "POST", body: body)) }
     func editIssue(_ ref: String, _ body: [String: Any]) async throws { _ = try await send("/api/issues/\(ref.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? ref)", method: "POST", body: body) }
     func addTodoGroup(_ name: String) async throws -> TodoGroup { try JSONDecoder().decode(TodoGroup.self, from: await send("/api/todos/groups", method: "POST", body: ["name": name])) }
@@ -871,7 +1025,7 @@ struct API {
     func tasks(etag: String? = nil) async throws -> (tasks: [TaskItem]?, etag: String?) {
         let r = try await exchange("/api/tasks?archived=none", timeout: 10, ifNoneMatch: etag)
         if r.notModified { return (nil, r.etag ?? etag) }
-        return (try JSONDecoder().decode([TaskItem].self, from: r.data), r.etag)
+        return (try Perf.interval("list decode") { try JSONDecoder().decode([TaskItem].self, from: r.data) }, r.etag)
     }
     /// One page of the archive, newest first (`before`: the last page's `next`; nil `next`: no more).
     func archive(before: String? = nil) async throws -> ArchivePage {
@@ -880,9 +1034,24 @@ struct API {
         return try JSONDecoder().decode(ArchivePage.self, from: await send(path, timeout: 15))
     }
     func events(_ id: String) async throws -> [ChatEvent] { try JSONDecoder().decode([ChatEvent].self, from: await send("/api/tasks/\(id)/events")) }
+    /// The chat's poll: `etag` is the chat the view has; nil `events` means it did not change (a 304 without a body, the
+    /// usual answer while nothing happens), so the phone neither downloads nor decodes the whole chat every 2.5 s.
+    func events(_ id: String, etag: String?) async throws -> (events: [ChatEvent]?, etag: String?) {
+        let r = try await exchange("/api/tasks/\(id)/events", ifNoneMatch: etag)
+        if r.notModified { return (nil, r.etag ?? etag) }
+        return (try Perf.interval("chat decode") { try JSONDecoder().decode([ChatEvent].self, from: r.data) }, r.etag)
+    }
     func folders() async throws -> [Folder] { try JSONDecoder().decode([Folder].self, from: await send("/api/folders")) }
     func me() async throws -> Me { try JSONDecoder().decode(Me.self, from: await send("/api/me", timeout: 6)) }
     func bots() async throws -> [BotStats] { try JSONDecoder().decode([BotStats].self, from: await send("/api/bots", timeout: 6)) }
+    func bots(etag: String?) async throws -> (value: [BotStats]?, etag: String?) { try await polled("/api/bots", [BotStats].self, etag: etag) }
+    /// A read the app polls with the ETag of its copy (server routes/router.ts jsonCached): nil `value` when the server
+    /// answered 304, so nothing is downloaded or decoded and the Store sets nothing.
+    func polled<T: Decodable>(_ path: String, _ type: T.Type, etag: String?, timeout: TimeInterval = 6) async throws -> (value: T?, etag: String?) {
+        let r = try await exchange(path, timeout: timeout, ifNoneMatch: etag)
+        if r.notModified { return (nil, r.etag ?? etag) }
+        return (try JSONDecoder().decode(T.self, from: r.data), r.etag)
+    }
     func people() async throws -> [PersonItem] { try JSONDecoder().decode([PersonItem].self, from: await send("/api/people", timeout: 6)) }
     /// The Claude accounts and their usage; `refresh` checks every account now (slower).
     func accounts(refresh: Bool = false) async throws -> [AccountUsage] {
@@ -890,6 +1059,14 @@ struct API {
     }
     /// The models of every provider (ids and labels only): the model picker of a task (ModelPicker in TaskDetailView.swift).
     func models() async throws -> [ModelItem] { try JSONDecoder().decode([ModelItem].self, from: await send("/api/models", timeout: 20)) }
+    /// The favourite models of the model picker (the same list on every device) and saving the whole list.
+    func favorites() async throws -> [ModelRows.Pick] {
+        struct Resp: Codable { var favorites: [ModelRows.Pick] }
+        return try JSONDecoder().decode(Resp.self, from: await send("/api/settings/favorites", timeout: 15)).favorites
+    }
+    func setFavorites(_ list: [ModelRows.Pick]) async throws {
+        _ = try await send("/api/settings/favorites", method: "POST", body: ["favorites": list.map { ["provider": $0.provider, "model": $0.model] }], timeout: 15)
+    }
     /// Other providers (Google Antigravity, OpenAI Codex, OpenRouter, …) and their usage limits (read only).
     func providers() async throws -> [ProviderUsage] {
         struct Resp: Codable { var providers: [ProviderUsage] }
@@ -956,17 +1133,14 @@ struct API {
 
     func upload(_ data: Data, name: String) async throws -> Upload {
         let q = name.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed.subtracting(CharacterSet(charactersIn: "&=+?#"))) ?? "file"
-        try await ready()
-        guard var r = request("/api/upload?name=\(q)", method: "POST") else { throw APIError.notPaired }
         if API.viewOnly { throw APIError.viewOnly }
-        r.timeoutInterval = 300
-        r.setValue("application/octet-stream", forHTTPHeaderField: "content-type")
-        let data2: Data, resp: URLResponse
-        do { (data2, resp) = try await API.session.upload(for: r, from: data) } catch {
-            ErrorLog.add("POST /api/upload: \(error.localizedDescription)")
-            throw APIError.offline(error.localizedDescription)
-        }
-        let code = (resp as? HTTPURLResponse)?.statusCode ?? 0
+        let (data2, resp) = try await perform({
+            guard var r = request("/api/upload?name=\(q)", method: "POST") else { return nil }
+            r.timeoutInterval = 300
+            r.setValue("application/octet-stream", forHTTPHeaderField: "content-type")
+            return r
+        }, key: API.newKey(), keyedAlways: true, timeout: 300) { try await API.session.upload(for: $0, from: data) }
+        let code = resp.statusCode
         guard (200 ..< 300).contains(code) else {
             let msg = (try? JSONSerialization.jsonObject(with: data2) as? [String: Any])?["error"] as? String ?? ""
             ErrorLog.add("POST /api/upload: \(code) \(msg)")
@@ -979,7 +1153,7 @@ struct API {
     func serverUpdate() async throws -> ServerUpdate { try JSONDecoder().decode(ServerUpdate.self, from: await send("/api/server-update", timeout: 10)) }
     /// One track: does this app's build belong on the server's channel (routes/update.ts, server/track.ts)?
     func track() async throws -> TrackReport {
-        try JSONDecoder().decode(TrackReport.self, from: await send("/api/track?platform=ios&build=\(TrackSource.build)&source=\(TrackSource.current)", timeout: 10))
+        try JSONDecoder().decode(TrackReport.self, from: await send("/api/track?platform=ios&build=\(TrackSource.build)&source=\(TrackSource.current)\(TrackSource.deviceQuery)", timeout: 10))
     }
     /// Update now (`now`), or an admin's channel or automatic updates.
     func askServerUpdate(_ body: [String: Any]) async throws -> ServerUpdate {
@@ -1022,6 +1196,10 @@ struct API {
     func setLanguage(_ lang: String) async throws {
         _ = try await send("/api/settings/language", method: "POST", body: ["language": lang], timeout: 15)
     }
+
+    func setTimeZone(_ timeZone: String) async throws {
+        _ = try await send("/api/settings/time-zone", method: "POST", body: ["timeZone": timeZone], timeout: 6)
+    }
     func places(fresh: Bool = false) async throws -> [PlaceItem] { try JSONDecoder().decode([PlaceItem].self, from: await send(fresh ? "/api/places?fresh=1" : "/api/places", timeout: 20)) }
     /// Add an SSH place (an admin; the server checks it at once and answers with its status).
     func addPlace(name: String, ssh: String) async throws -> PlaceItem {
@@ -1038,11 +1216,13 @@ struct API {
 
     /// `note`: "option + note", the person's own text along with a picked option (server asks.ts withNote).
     /// `voice`: the id of a recording from `voice(wav:)`; `text` is then only the typed part (may be empty).
-    func reply(_ id: String, text: String, mode: String = "continue", askId: String? = nil, note: String? = nil, voice: String? = nil) async throws {
+    /// `voiceText`: the recording is dictated text sent before it was ready (a plain message, no audio).
+    func reply(_ id: String, text: String, mode: String = "continue", askId: String? = nil, note: String? = nil, voice: String? = nil, voiceText: Bool = false) async throws {
         var body: [String: Any] = ["text": text, "mode": mode]
         if let askId { body["askId"] = askId }
         if let note, !note.isEmpty { body["note"] = note }
         if let voice { body["voice"] = voice }
+        if voice != nil, voiceText { body["voiceText"] = true }
         _ = try await send("/api/tasks/\(id)/reply", method: "POST", body: body)
     }
 
@@ -1051,24 +1231,55 @@ struct API {
     }
 
     /// `voice`: a recording as the task (`prompt` may be empty then; the title says "Voice message" until the transcript is in).
-    func newTask(prompt: String, cwd: String, place: String? = nil, id: String? = nil, incognito: Bool = false, voice: String? = nil) async throws -> TaskItem {
+    /// `id`: picked by the app; it is also the send's Idempotency-Key (`newTaskKey`), so the same new task sent again (a
+    /// try whose answer was lost, Open New task after "Not started", the voice outbox) never starts a second task.
+    func newTask(prompt: String, cwd: String, place: String? = nil, id: String? = nil, incognito: Bool = false, voice: String? = nil, voiceText: Bool = false) async throws -> TaskItem {
         var body: [String: Any] = ["prompt": prompt, "cwd": cwd]
         if let voice { body["voice"] = voice }
+        if voice != nil, voiceText { body["voiceText"] = true }
         if incognito { body["incognito"] = true }
         if let place, !incognito { body["place"] = place }
         if let id { body["id"] = id }
-        return try JSONDecoder().decode(TaskItem.self, from: await send("/api/tasks", method: "POST", body: body))
+        return try JSONDecoder().decode(TaskItem.self, from: await send("/api/tasks", method: "POST", body: body, key: id.map(API.newTaskKey)))
+    }
+
+    /// A new task's Idempotency-Key: from its id, the same on every try and after the app started again.
+    static func newTaskKey(_ id: String) -> String { "new-task:\(id)" }
+    /// A fresh Idempotency-Key for one send.
+    static func newKey() -> String { "ios-" + UUID().uuidString.lowercased() }
+
+    /// Whether a new task the app sent has started after all (its answer was lost): the server knows its id.
+    /// nil: that cannot be told now either.
+    func taskExists(_ id: String) async -> Bool? {
+        do {
+            _ = try await send("/api/tasks/\(API.pathPart(id))", timeout: 8)
+            return true
+        } catch let APIError.http(code, _) where code == 404 {
+            return false
+        } catch {
+            return nil
+        }
+    }
+
+    /// The person's speech languages (Settings › Voice, GET /api/dictate), for Apple's speech to text on this phone.
+    /// Nil when Taskdesk cannot be reached (then the last known list counts).
+    func dictateLanguages() async -> [String]? {
+        guard let data = try? await send("/api/dictate", timeout: 4),
+              let o = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let list = o["languages"] as? [String] else { return nil }
+        return list
     }
 
     /// Speech to text in Taskdesk (whisper.cpp). Empty when nothing was said.
     func dictate(wav: Data) async throws -> String {
-        guard var r = request("/api/dictate?lang=auto", method: "POST") else { throw APIError.notPaired }
-        r.setValue("audio/wav", forHTTPHeaderField: "content-type")
-        r.timeoutInterval = 60
-        let data: Data, resp: URLResponse
-        do { (data, resp) = try await API.session.upload(for: r, from: wav) } catch { throw APIError.offline(error.localizedDescription) }
+        let (data, resp) = try await perform({
+            guard var r = request("/api/dictate?lang=auto", method: "POST") else { return nil }
+            r.setValue("audio/wav", forHTTPHeaderField: "content-type")
+            r.timeoutInterval = 60
+            return r
+        }, key: API.newKey(), keyedAlways: true, timeout: 60) { try await API.session.upload(for: $0, from: wav) }
         let body = (try? JSONSerialization.jsonObject(with: data) as? [String: Any]) ?? [:]
-        let code = (resp as? HTTPURLResponse)?.statusCode ?? 0
+        let code = resp.statusCode
         guard (200 ..< 300).contains(code) else {
             let msg = body["error"] as? String ?? ""
             throw APIError.http(code, msg == "dictation-not-installed" ? (Host.isServer ? tr("Dictation is not set up on the server (SETUP.md §5).") : tr("Dictation is not set up in Taskdesk (SETUP.md §5).")) : msg)
@@ -1077,15 +1288,22 @@ struct API {
     }
 
     /// A voice message's recording (16 kHz mono WAV): saved in Taskdesk, which starts transcribing it at once. The id
-    /// then goes with a reply or a new task; the phone never waits for the text.
-    func voice(wav: Data) async throws -> VoiceUpload {
-        guard var r = request("/api/voice?lang=auto", method: "POST") else { throw APIError.notPaired }
+    /// then goes with a reply or a new task; the phone never waits for the text. `key`: the recording's own
+    /// Idempotency-Key (VoiceOutbox keeps one per recording), so a recording sent again is saved once.
+    /// `before`: dictation into a box: the box's text before the new text, for the clean-up.
+    func voice(wav: Data, key: String? = nil, before: String = "") async throws -> VoiceUpload {
         if API.viewOnly { throw APIError.viewOnly }
-        r.setValue("audio/wav", forHTTPHeaderField: "content-type")
-        r.timeoutInterval = 120
-        let data: Data, resp: URLResponse
-        do { (data, resp) = try await API.session.upload(for: r, from: wav) } catch { throw APIError.offline(error.localizedDescription) }
-        let code = (resp as? HTTPURLResponse)?.statusCode ?? 0
+        var q = URLComponents()
+        q.path = "/api/voice"
+        q.queryItems = [URLQueryItem(name: "lang", value: "auto")] + (before.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? [] : [URLQueryItem(name: "before", value: String(before.suffix(1500)))])
+        let path = q.string ?? "/api/voice?lang=auto"
+        let (data, resp) = try await perform({
+            guard var r = request(path, method: "POST") else { return nil }
+            r.setValue("audio/wav", forHTTPHeaderField: "content-type")
+            r.timeoutInterval = 120
+            return r
+        }, key: key ?? API.newKey(), keyedAlways: true, timeout: 120) { try await API.session.upload(for: $0, from: wav) }
+        let code = resp.statusCode
         guard (200 ..< 300).contains(code) else {
             let msg = (try? JSONSerialization.jsonObject(with: data) as? [String: Any])?["error"] as? String ?? ""
             throw APIError.http(code, msg)
@@ -1093,12 +1311,24 @@ struct API {
         return try JSONDecoder().decode(VoiceUpload.self, from: data)
     }
 
-    /// The AI clean-up in Taskdesk (filler words, self-corrections, punctuation).
-    func cleanup(_ text: String) async throws -> String {
-        try await ready()
-        guard var r = request("/api/dictate/cleanup", method: "POST", body: ["text": text]) else { throw APIError.notPaired }
-        r.timeoutInterval = 10
-        let data = try await API.session.data(for: r).0
+    /// A recording's text for the reply box (dictation, DictationJobs): Taskdesk waits up to 50 s for it, then says
+    /// "pending" and the app asks again. state: pending, done, empty or failed.
+    func voiceText(_ id: String) async throws -> (state: String, text: String, error: String?) {
+        let data = try await send("/api/voice/\(API.pathPart(id))/text", timeout: 70)
+        let o = (try? JSONSerialization.jsonObject(with: data) as? [String: Any]) ?? [:]
+        return (o["state"] as? String ?? "failed", (o["text"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines), o["error"] as? String)
+    }
+
+    /// The AI clean-up in Taskdesk (filler words, self-corrections, punctuation). `finish`: the text was made on this
+    /// device (Apple's speech to text), so Taskdesk first gives it the person's dictionary and filler words.
+    func cleanup(_ text: String, finish: Bool = false, before: String = "") async throws -> String {
+        var body: [String: Any] = finish ? ["text": text, "finish": true] : ["text": text]
+        if !before.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { body["before"] = String(before.suffix(1500)) }
+        let data = try await perform({
+            guard var r = request("/api/dictate/cleanup", method: "POST", body: body) else { return nil }
+            r.timeoutInterval = 10
+            return r
+        }, key: API.newKey(), keyedAlways: true, timeout: 10) { try await API.session.data(for: $0) }.0
         return ((try? JSONSerialization.jsonObject(with: data) as? [String: Any])?["text"] as? String ?? text).trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
@@ -1114,16 +1344,14 @@ struct API {
         var c = URLComponents()
         c.path = "/media"
         c.queryItems = [URLQueryItem(name: "voice", value: id)]
-        try await ready()
-        guard let r = c.string.flatMap({ request($0) }) else { throw APIError.notPaired }
-        let (data, res) = try await API.session.data(for: r)
-        guard (res as? HTTPURLResponse)?.statusCode == 200 else { throw URLError(.fileDoesNotExist) }
+        let (data, res) = try await perform({ c.string.flatMap { request($0) } }) { try await API.session.data(for: $0) }
+        guard res.statusCode == 200 else { throw URLError(.fileDoesNotExist) }
         return data
     }
 
+    /// A picture or file (`mediaRequest`), through the same connection rules as every request.
     func data(_ r: URLRequest) async throws -> Data {
-        try await ready()
-        return try await API.session.data(for: fresh(r)).0
+        try await perform({ r }) { try await API.session.data(for: $0) }.0
     }
 }
 
@@ -1134,4 +1362,12 @@ final class NoRedirects: NSObject, URLSessionTaskDelegate {
                     newRequest request: URLRequest, completionHandler: @escaping (URLRequest?) -> Void) {
         completionHandler(nil)
     }
+}
+
+/// One field of a card's form (ask_user `fields`; kind "long" several lines, "code" a code from a device).
+struct CardFieldItem: Codable, Hashable {
+    var label: String
+    var placeholder: String?
+    var value: String?
+    var kind: String?
 }

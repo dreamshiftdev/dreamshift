@@ -2,7 +2,7 @@ const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
-const { squirrelEvent, pickRelease, newer, downloadedBytes, updateExe, windowsIdentity, SQUIRREL_ID } = require('./updater.cjs');
+const { uninstallCleanup, windowsHomeFiles, wantsUpdateNow, squirrelEvent, pickRelease, newer, downloadedBytes, updateExe, windowsIdentity, SQUIRREL_ID } = require('./updater.cjs');
 
 test('squirrelEvent reads the installer’s start arguments', () => {
   assert.equal(squirrelEvent(['Taskdesk.exe', '--squirrel-install', '0.1.5']), 'install');
@@ -34,7 +34,7 @@ test('pickRelease takes the newest desktop release with a RELEASES file', () => 
     rel('desktop-v0.1.16', { prerelease: true }),
     rel('desktop-v0.1.13', { assets: [{ name: 'RELEASES' }, { name: 'taskdesk-0.1.13-full.nupkg', size: 104857600 }] }),
   ];
-  assert.deepEqual(pickRelease(list, '0.1.10', 'o/r'), { version: '0.1.13', feed: 'https://github.com/o/r/releases/download/desktop-v0.1.13', size: 104857600 });
+  assert.deepEqual(pickRelease(list, '0.1.10', 'o/r'), { version: '0.1.13', shown: '0.1.13', feed: 'https://github.com/o/r/releases/download/desktop-v0.1.13', size: 104857600 });
   assert.equal(pickRelease([rel('desktop-v0.1.12')], '0.1.10', 'o/r').size, 0); // no package listed: size unknown
   assert.equal(pickRelease(list, '0.1.13', 'o/r'), null);
   assert.equal(pickRelease(null, '0.1.0'), null);
@@ -126,7 +126,7 @@ test('pickLinuxRelease: newest release with the file and SHA256SUMS', () => {
     lrel('desktop-v0.2.7'),
   ];
   const p = pickLinuxRelease(list, '0.2.5', 'Taskdesk-x86_64.AppImage', 'o/r');
-  assert.deepEqual(p, { version: '0.2.8', tag: 'desktop-v0.2.8', url: 'https://example.com/desktop-v0.2.8/Taskdesk-x86_64.AppImage', sums: 'https://example.com/desktop-v0.2.8/SHA256SUMS', digest: 'a'.repeat(64), page: 'https://example.com/desktop-v0.2.8' });
+  assert.deepEqual(p, { version: '0.2.8', shown: '0.2.8', tag: 'desktop-v0.2.8', url: 'https://example.com/desktop-v0.2.8/Taskdesk-x86_64.AppImage', sums: 'https://example.com/desktop-v0.2.8/SHA256SUMS', digest: 'a'.repeat(64), page: 'https://example.com/desktop-v0.2.8' });
   assert.equal(pickLinuxRelease(list, '0.2.8', 'Taskdesk-x86_64.AppImage'), null);
   assert.equal(pickLinuxRelease(list, '0.2.0', 'taskdesk_amd64.deb'), null);
 });
@@ -185,6 +185,13 @@ test('setupLinux: the AppImage downloads and is ready; a .deb only hears of it',
   assert.equal(fs.readFileSync(app, 'utf8'), 'v2');
   assert.equal(relaunched[0].execPath, app);
   assert.equal(relaunched[1], 'exit');
+  // The app's own restart (main.cjs: linux.cjs restartApp) wins over Electron's relaunch.
+  fs.writeFileSync(app, 'old');
+  const restarted = [];
+  const own = setupLinux({ app: fakeApp, net, shell: {}, kind: 'appimage', appImage: app, api: 'api', every: 0, channel: () => 'edge', restart: () => restarted.push('restart') });
+  assert.equal(await own.now(), 'restarting');
+  assert.deepEqual(restarted, ['restart']);
+  assert.equal(relaunched.length, 2, 'no relaunch + exit of its own');
 
   const opened = [];
   const told = [];
@@ -214,14 +221,14 @@ test('pickMacRelease: the newest release with this architecture\'s Mac zip and f
   ];
   assert.deepEqual(macAssets('arm64'), { zip: 'Taskdesk-darwin-arm64.zip', feed: 'RELEASES-darwin-arm64.json' });
   assert.deepEqual(macAssets('x64'), { zip: 'Taskdesk-darwin-x64.zip', feed: 'RELEASES-darwin-x64.json' });
-  assert.deepEqual(pickMacRelease(releases, '0.3.0', 'acme/td', 'arm64'), { version: '0.3.2', feed: 'https://github.com/acme/td/releases/download/desktop-v0.3.2/RELEASES-darwin-arm64.json', size: 7 });
-  assert.deepEqual(pickMacRelease(releases, '0.3.0', 'acme/td', 'x64'), { version: '0.3.3', feed: 'https://github.com/acme/td/releases/download/desktop-v0.3.3/RELEASES-darwin-x64.json', size: 7 });
+  assert.deepEqual(pickMacRelease(releases, '0.3.0', 'acme/td', 'arm64'), { version: '0.3.2', shown: '0.3.2', feed: 'https://github.com/acme/td/releases/download/desktop-v0.3.2/RELEASES-darwin-arm64.json', size: 7 });
+  assert.deepEqual(pickMacRelease(releases, '0.3.0', 'acme/td', 'x64'), { version: '0.3.3', shown: '0.3.3', feed: 'https://github.com/acme/td/releases/download/desktop-v0.3.3/RELEASES-darwin-x64.json', size: 7 });
   assert.equal(pickMacRelease(releases, '0.3.3', undefined, 'x64'), null);
   assert.equal(pickMacRelease(releases, '0.3.2', undefined, 'arm64'), null);
   assert.equal(pickMacRelease(null, '0.0.1'), null);
 });
 
-test('the universal bridge: the names apps of the earlier universal releases look for stay in the signing script until 2027-03-09', () => {
+test('the universal bridge: the names apps of the earlier universal releases look for stay in the signing script until 2026-12-20', () => {
   const { MAC_ZIP, MAC_FEED } = require('./updater.cjs');
   assert.equal(MAC_ZIP, 'Taskdesk-darwin-universal.zip');
   assert.equal(MAC_FEED, 'RELEASES.json');
@@ -238,23 +245,20 @@ test('channelOf reads the service channel words, trunk is edge', () => {
   assert.equal(channelOf(undefined), null);
 });
 
-test('updateChannel: env first, then the file, else stable (and a missing file is written with stable)', () => {
+test('updateChannel: env first, then the file, else stable, and it never writes the file', () => {
   const files = new Map();
   const fsx = {
     readFileSync: (f) => { if (!files.has(f)) throw new Error('ENOENT'); return files.get(f); },
-    writeFileSync: (f, t) => files.set(f, t),
+    writeFileSync: () => assert.fail('updateChannel writes nothing (#1203)'),
     mkdirSync: () => {},
   };
   assert.equal(updateChannel({ env: { TASKDESK_UPDATE_CHANNEL: 'beta' }, file: '/c', fsx }), 'beta');
   assert.equal(updateChannel({ env: {}, file: '/c', fsx }), 'stable');
-  assert.equal(files.has('/c'), false, 'only with write');
-  assert.equal(updateChannel({ env: {}, file: '/c', fsx, write: true }), 'stable');
-  assert.equal(files.get('/c'), 'stable\n');
+  assert.equal(files.has('/c'), false);
   files.set('/c', 'edge\n');
-  assert.equal(updateChannel({ env: {}, file: '/c', fsx, write: true }), 'edge');
+  assert.equal(updateChannel({ env: {}, file: '/c', fsx }), 'edge');
   files.set('/c', 'garbage\n');
-  assert.equal(updateChannel({ env: {}, file: '/c', fsx, write: true }), 'stable');
-  assert.equal(files.get('/c'), 'garbage\n', 'an existing file is never overwritten');
+  assert.equal(updateChannel({ env: {}, file: '/c', fsx }), 'stable');
 });
 
 test('setUpdateChannel writes the channel file, only a real channel, and says what the app follows', () => {
@@ -362,9 +366,169 @@ test('firstChannel: env and an existing file win; a missing file gets the build 
   assert.equal(files.get('/c'), 'garbage\n');
 });
 
+test('ownChannel: a new beta install hands on beta before its first update check, writes nothing (#1104)', async () => {
+  const { ownChannel } = require('./updater.cjs');
+  const files = new Map();
+  const fsx = {
+    readFileSync: (f) => { if (!files.has(f)) throw new Error('ENOENT'); return files.get(f); },
+    writeFileSync: () => assert.fail('nothing written'),
+    mkdirSync: () => {},
+  };
+  let asked = 0;
+  const pointer = async (n) => (asked++, n === 'stable' ? 'desktop-v0.3.60' : 'desktop-v0.3.64');
+  const own = ownChannel({ env: {}, file: '/c', fsx, pointer, current: '0.3.64' });
+  assert.equal(own.now(), 'stable', 'not asked yet');
+  assert.equal(await own.get(), 'beta', 'the Beta download, no channel file');
+  assert.equal(own.now(), 'beta');
+  assert.equal(await own.get(), 'beta');
+  assert.equal(asked, 2, 'the pointers once');
+  files.set('/c', 'edge\n');
+  assert.equal(own.now(), 'edge', 'the file (Settings › Care, the update check) wins');
+  assert.equal(ownChannel({ env: { TASKDESK_UPDATE_CHANNEL: 'stable' }, file: '/c', fsx, pointer, current: '0.3.64' }).now(), 'stable');
+  // Offline: stable for now, asked again next time.
+  let up = false;
+  const flaky = async (n) => { if (!up) throw new Error('offline'); return pointer(n); };
+  const later = ownChannel({ env: {}, file: '/none', fsx, pointer: flaky, current: '0.3.64' });
+  assert.equal(await later.get(), 'stable');
+  up = true;
+  assert.equal(await later.get(), 'beta');
+  // A pointer that never answers: get() gives up after `wait`.
+  const hung = ownChannel({ env: {}, file: '/none', fsx, pointer: () => new Promise(() => {}), current: '0.3.64', wait: 20 });
+  assert.equal(await hung.get(), 'stable');
+});
+
 test('releaseSource.pointer names the build of a pointer release', async () => {
   const api = 'https://api.github.com/repos/o/r';
   const src = releaseSource({ fetch: fakeGitHub({ [`${api}/releases/tags/desktop-beta`]: { body: '<!-- desktop: desktop-v0.3.64 -->' } }).fetch, repo: 'o/r' });
   assert.equal(await src.pointer('beta'), 'desktop-v0.3.64');
   assert.equal(await src.pointer('stable'), null);
+});
+
+test('a release shows the name a person reads: the Taskdesk version and the build, not the updaters\' number', () => {
+  const { shownOf, pickRelease } = require('./updater.cjs');
+  assert.equal(shownOf({ name: 'Taskdesk desktop 0.3.3 (build 195)' }, '0.3.195'), '0.3.3 (build 195)');
+  assert.equal(shownOf({ name: 'Taskdesk desktop 0.3.94' }, '0.3.94'), '0.3.94'); // a release from before #1008
+  assert.equal(shownOf({ name: 'something else' }, '0.3.95'), '0.3.95');
+  assert.equal(shownOf(null, '0.3.95'), '0.3.95');
+  // The order stays the technical version's: desktop-v0.3.195 (shown 0.3.3) is newer than an install at 0.3.94.
+  const list = [rel('desktop-v0.3.195', { name: 'Taskdesk desktop 0.3.3 (build 195)' }), rel('desktop-v0.3.94', { name: 'Taskdesk desktop 0.3.94' })];
+  const p = pickRelease(list, '0.3.94', 'o/r');
+  assert.equal(p.version, '0.3.195');
+  assert.equal(p.shown, '0.3.3 (build 195)');
+});
+
+test('reading the channel at start writes nothing, so a new Beta install still starts on beta (#1099)', async () => {
+  const { ownChannel, firstChannel } = require('./updater.cjs');
+  const mem = () => {
+    const files = new Map();
+    return {
+      files,
+      readFileSync: (f) => { if (!files.has(f)) throw new Error('ENOENT'); return files.get(f); },
+      writeFileSync: (f, t) => void files.set(f, t),
+      mkdirSync: () => {},
+    };
+  };
+  const pointer = async (n) => (n === 'stable' ? 'desktop-v0.3.60' : 'desktop-v0.3.64');
+  const fresh = { env: {}, file: '/c', pointer, current: '0.3.64' };
+  // What the app does now: the start-up read (ownChannel) and then the first update check.
+  const fsx = mem();
+  assert.equal(await ownChannel({ ...fresh, fsx }).get(), 'beta');
+  assert.equal(fsx.files.has('/c'), false, 'the read writes no file');
+  assert.equal(await firstChannel({ ...fresh, fsx }), 'beta');
+  assert.equal(fsx.files.get('/c'), 'beta\n');
+  // Why it must not write: a stable file before the first check keeps the Beta install on stable for good.
+  const before = mem();
+  before.writeFileSync('/c', 'stable\n'); // what the start-up read did before (updateChannel with write)
+  assert.equal(await firstChannel({ ...fresh, fsx: before }), 'stable');
+});
+
+test("main.cjs answers ipc 'update:channel' with ownChannel, which writes nothing", () => {
+  const src = require('node:fs').readFileSync(require('node:path').join(__dirname, 'main.cjs'), 'utf8');
+  const line = src.split('\n').find((l) => l.includes("ipcMain.handle('update:channel'"));
+  assert.ok(line, "no ipc 'update:channel' handler");
+  assert.match(line, /ownChannel\.get\(\)/);
+  assert.doesNotMatch(line, /write: true/);
+});
+
+test('ownChannel.get() reflects an external edit to the channel file without restarting (#1347)', async () => {
+  const { ownChannel } = require('./updater.cjs');
+  const files = new Map([['/c', 'beta\n']]);
+  const fsx = {
+    readFileSync: (f) => { if (!files.has(f)) throw new Error('ENOENT'); return files.get(f); },
+    writeFileSync: () => assert.fail('nothing written'),
+    mkdirSync: () => {},
+  };
+  const own = ownChannel({ env: {}, file: '/c', fsx, pointer: async () => assert.fail('no network needed'), current: '0.4.124' });
+  assert.equal(await own.get(), 'beta');
+  files.set('/c', '\uFEFFedge\r\n');
+  assert.equal(await own.get(), 'edge');
+});
+
+test('hotfix desktop builds: edge skips release/X.Y builds, beta and stable take them via pointer', async () => {
+  const { isHotfixRelease, pickRelease } = require('./updater.cjs');
+  const api = 'https://api.github.com/repos/o/r';
+  const masterRel = rel('desktop-v0.4.200', { body: 'Built from master.' });
+  const hotfixRel = rel('desktop-v0.4.215', { body: 'Branch: release/0.4\n<!-- release-branch: release/0.4 -->' });
+  assert.equal(isHotfixRelease(masterRel), false);
+  assert.equal(isHotfixRelease(hotfixRel), true);
+
+  const src = releaseSource({
+    fetch: fakeGitHub({
+      [`${api}/releases?per_page=30`]: [hotfixRel, masterRel],
+      [`${api}/releases/tags/desktop-beta`]: { body: '<!-- desktop: desktop-v0.4.215 -->' },
+      [`${api}/releases/tags/desktop-stable`]: { body: '<!-- desktop: desktop-v0.4.215 -->' },
+      [`${api}/releases/tags/desktop-v0.4.215`]: hotfixRel,
+    }).fetch,
+    repo: 'o/r',
+  });
+
+  // Edge never sees the release/0.4 hotfix build even when its build number is higher.
+  const edgeList = await src('edge');
+  assert.deepEqual(edgeList.map((r) => r.tag_name), ['desktop-v0.4.200']);
+  assert.equal(pickRelease(edgeList, '0.4.200', 'o/r'), null);
+
+  // Beta and stable resolve the hotfix build through their channel pointers.
+  assert.deepEqual((await src('beta')).map((r) => r.tag_name), ['desktop-v0.4.215']);
+  assert.deepEqual((await src('stable')).map((r) => r.tag_name), ['desktop-v0.4.215']);
+  assert.equal(pickRelease(await src('stable'), '0.4.200', 'o/r').version, '0.4.215');
+});
+
+test('wantsUpdateNow: TaskdeskSetup.exe over an installed app passes --update-now', () => {
+  assert.equal(wantsUpdateNow(['Taskdesk.exe', '--update-now']), true);
+  assert.equal(wantsUpdateNow(['Taskdesk.exe', '--squirrel-install', '1.0.0']), false);
+  assert.equal(wantsUpdateNow(undefined), false);
+});
+
+test('uninstallCleanup: the install folder goes after Update.exe ended; settings only when the person says so', () => {
+  const exe = path.join('C:', 'Users', 'a', 'AppData', 'Local', 'taskdesk', 'app-1.0.0', 'Taskdesk.exe');
+  const settings = path.join('C:', 'Users', 'a', 'AppData', 'Roaming', 'Taskdesk');
+  const h = windowsHomeFiles(path.join('C:', 'Users', 'a'));
+  const c = uninstallCleanup({ execPath: exe, exists: () => true, settings, homeFiles: h.files, homeDir: h.dir, parentPid: 42 });
+  assert.equal(c.root, path.dirname(updateExe(exe)));
+  assert.equal(path.basename(c.root), 'taskdesk');
+  assert.equal(c.file, 'powershell.exe');
+  // the script goes encoded, so the command line cannot break it
+  assert.equal(Buffer.from(c.args.at(-1), 'base64').toString('utf16le'), c.script);
+  const s = c.script;
+  assert.ok(s.includes(`$r = '${c.root}'`));
+  assert.match(s, /Get-Process -Name Update/);
+  // the question: keep is the default button; a silent uninstall (-s, winget) asks nothing
+  assert.match(s, /'YesNo', 'Question', 'Button2'/);
+  assert.match(s, /ProcessId=\$p/);
+  assert.match(s, /\$p = 42/);
+  assert.match(s, /if \(-not \$silent\)/);
+  assert.match(s, /Sollen auch deine Einstellungen gelöscht werden\?/);
+  // the settings only inside if ($wipe), the install folder always
+  const wipe = s.slice(s.indexOf('if ($wipe)'));
+  assert.ok(wipe.includes(settings) && !s.slice(0, s.indexOf('if ($wipe)')).includes(settings));
+  for (const f of h.files) assert.ok(wipe.includes(f));
+  assert.ok(s.slice(0, s.indexOf('if ($wipe)')).includes('Remove-Item -LiteralPath $r'));
+  // without a settings folder: no question at all
+  assert.doesNotMatch(uninstallCleanup({ execPath: exe, exists: () => true }).script, /MessageBox|\$wipe = \(/);
+  // not Squirrel's folder, or no Update.exe there: nothing
+  assert.equal(uninstallCleanup({ execPath: path.join('C:', 'Program Files', 'Other', 'app-1.0.0', 'Taskdesk.exe'), exists: () => true }), null);
+  assert.equal(uninstallCleanup({ execPath: exe, exists: () => false }), null);
+  // a quote in a path cannot end the PowerShell string
+  const odd = path.join('C:', "O'Neil", 'taskdesk', 'app-1.0.0', 'Taskdesk.exe');
+  assert.ok(uninstallCleanup({ execPath: odd, exists: () => true }).script.includes("O''Neil"));
 });

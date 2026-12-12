@@ -1,40 +1,46 @@
 // Multiplayer screens (a shared server with people.json): the person's own connectors and keys (their taskdesk on
 // the server), and the Claude accounts with their owners, sharing and the person's own order. Single-user Taskdesk
 // never shows these; it keeps Connectors.tsx and the ⇧A dialog in dialogs.tsx. The Models page (⇧A) is ModelsPage.tsx.
-import { keyAway } from './surface.tsx';
+import { Embedded, Surface, keyAway } from './surface.tsx';
 import { CopySignInLink } from './CopySignInLink.tsx';
 import { reserveLoginTab } from './tourSignIn.ts';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { api, type AddFlow, type TeamAccount } from './api.ts';
 import { I } from './icons.tsx';
-import { getMe, initial, myId, personColor, personName } from './team.ts';
-import { isTyping } from './typing.ts';
-import { Notice, Chip } from "./ui.tsx";
+import { getMe, initial, myId, personAvatar, personColor, personName } from './team.ts';
+import { isTyping, inOverlay } from './typing.ts';
+import { Notice, Chip, Button, Kbd, Shimmer } from "./ui.tsx";
+import { Input } from "./components/ui/input.tsx";
+import { Button as UiButton } from "./components/ui/button.tsx";
+import { buttonClass } from "./ui/classes.ts";
 import { useT } from './i18n.ts';
 
-/** A small round badge with the person's initial in their colour. */
+/** A small round badge: the person's profile picture, else their initial in their colour. */
 export function Avatar({ person, size = 18, title }: { person: string | null | undefined; size?: number; title?: string }) {
   const tr = useT();
   const company = person === 'company';
+  const pic = company ? undefined : personAvatar(person);
+  // A picture that does not load (gone, offline) falls back to the initial.
+  const [broken, setBroken] = useState<string | null>(null);
+  const showPic = !!pic && broken !== pic;
   return (
     <span
-      className={`avatar ${company ? 'company' : ''}`}
+      className={`avatar ${company ? 'company' : ''} ${showPic ? 'pic' : ''}`}
       style={{ width: size, height: size, fontSize: Math.round(size * 0.55), ...(company ? {} : { background: personColor(person) }) }}
       title={title ?? (company ? tr('Company') : personName(person))}
       aria-hidden={!title}
     >
-      {company ? <I.server /> : initial(person)}
+      {company ? <I.server /> : showPic ? <img src={pic} alt="" width={size} height={size} draggable={false} onError={() => setBroken(pic!)} /> : initial(person)}
     </span>
   );
 }
-
 
 export function useKeys(handler: (e: KeyboardEvent) => boolean) {
   const ref = useRef(handler);
   ref.current = handler;
   useEffect(() => {
     const on = (e: KeyboardEvent) => {
-      if (e.metaKey || e.ctrlKey || e.altKey || keyAway()) return;
+      if (e.metaKey || e.ctrlKey || e.altKey || keyAway() || inOverlay(e)) return;
       if (ref.current(e)) {
         e.preventDefault();
         e.stopImmediatePropagation();
@@ -52,46 +58,82 @@ export const typing = () => isTyping();
 
 // --- Claude accounts ------------------------------------------------------------------------------------------------
 
-export function Sharing({ a, onSaved, onError, onChange }: { a: TeamAccount; onSaved: () => void; onError: (m: string) => void; onChange: (change: { owner?: string; sharedWith?: string[] }) => void }) {
+type SharingChange = { owner?: string; sharedWith?: string[] };
+export function Sharing({ a, onSaved, onError, onChange, saveGrant, onClose }: { a: Pick<TeamAccount, 'id' | 'owner' | 'sharedWith'>; onSaved: () => void; onError: (m: string) => void; onChange: (change: SharingChange) => void; saveGrant?: (change: SharingChange) => Promise<unknown>; onClose?: () => void }) {
   const tr = useT();
   const people = getMe().people ?? [];
   const everyone = a.sharedWith.includes('*');
+  const others = people.filter((p) => p.id !== a.owner);
+  const named = others.filter((p) => a.sharedWith.includes(p.id));
+  const none = !everyone && named.length === 0;
   // Instant: the chips change at once (onChange); a failure reloads the real state and shows the error.
   const save = (change: { owner?: string; sharedWith?: string[] }) => {
     onChange(change);
-    api.accountSharing(a.id, change).then(onSaved, (e) => (onError((e as Error).message), onSaved()));
+    (saveGrant ? saveGrant(change) : api.accountSharing(a.id, change)).then(onSaved, (e) => (onError((e as Error).message), onSaved()));
   };
-  const toggle = (id: string) => save({ sharedWith: a.sharedWith.includes(id) ? a.sharedWith.filter((x) => x !== id) : [...a.sharedWith.filter((x) => x !== '*'), id] });
+  const toggle = (id: string) => {
+    // Clicking a person while "Everyone" is active switches straight to sharing with just that person.
+    if (everyone) return save({ sharedWith: [id] });
+    save({ sharedWith: a.sharedWith.includes(id) ? a.sharedWith.filter((x) => x !== id) : [...a.sharedWith, id] });
+  };
+  const pickOwner = (o: string) => {
+    if (a.owner === o) return;
+    if (o === 'company' && !a.sharedWith.length) return save({ owner: o, sharedWith: ['*'] });
+    const nextShared = a.sharedWith.filter((id) => id !== o);
+    save(nextShared.length !== a.sharedWith.length ? { owner: o, sharedWith: nextShared } : { owner: o });
+  };
+  const summary = everyone
+    ? tr('Everyone')
+    : a.owner === 'company'
+      ? (named.length ? named.map((p) => personName(p.id)).join(', ') : tr('Private'))
+      : (named.length ? [personName(a.owner), ...named.map((p) => personName(p.id))].join(', ') : personName(a.owner));
   return (
     <div className="team-sharing" onClick={(e) => e.stopPropagation()}>
+      <div className="team-sharing-head">
+        <span className="team-sharing-title">
+          {tr('Sharing')} <span className="muted">· {summary}</span>
+        </span>
+        {onClose && (
+          <Button size="sm" variant="ghost" onClick={onClose}>
+            {tr('Done')}
+          </Button>
+        )}
+      </div>
       <div className="team-sharing-row">
         <span className="muted">{tr("Owner")}</span>
-        {['company', ...people.map((p) => p.id)].map((o) => (
-          <Chip on={a.owner === o} key={o} onClick={() => a.owner !== o && save({ owner: o })}>
-            <Avatar person={o} size={14} /> {o === 'company' ? tr('Company') : personName(o)}
-          </Chip>
-        ))}
+        <div className="team-sharing-chips">
+          {['company', ...people.map((p) => p.id)].map((o) => (
+            <Chip on={a.owner === o} key={o} onClick={() => pickOwner(o)}>
+              <Avatar person={o} size={14} /> {o === 'company' ? tr('Company') : personName(o)}
+            </Chip>
+          ))}
+        </div>
       </div>
       <div className="team-sharing-row">
         <span className="muted">{tr("Shared with")}</span>
-        <Chip on={everyone} onClick={() => save({ sharedWith: everyone ? [] : ['*'] })}>
-          {tr('Everyone')}
-        </Chip>
-        {people
-          .filter((p) => p.id !== a.owner)
-          .map((p) => (
-            <Chip on={!everyone && a.sharedWith.includes(p.id)} key={p.id} disabled={everyone}
-              data-tip={everyone ? tr('Everyone may use it already') : undefined} onClick={() => toggle(p.id)}>
+        <div className="team-sharing-chips">
+          <Chip on={everyone} onClick={() => save({ sharedWith: everyone ? [] : ['*'] })}>
+            {tr('Everyone')}
+          </Chip>
+          {a.owner !== 'company' && (
+            <Chip on={none} onClick={() => !none && save({ sharedWith: [] })}>
+              {tr('Private')}
+            </Chip>
+          )}
+          {others.map((p) => (
+            <Chip on={!everyone && a.sharedWith.includes(p.id)} key={p.id} onClick={() => toggle(p.id)}>
               <Avatar person={p.id} size={14} /> {personName(p.id)}
             </Chip>
           ))}
+        </div>
       </div>
     </div>
   );
 }
 
 /** Add a Claude account (or sign one in again): its email address, then Claude's sign-in page, then the code it shows. No name: accounts show as their email. */
-export function AddAccount({ again, openBrowser = false, onDone, onCancel }: { again?: TeamAccount; openBrowser?: boolean; onDone: (message: string) => void; onCancel: () => void }) {
+/** `dialog`: its own window over the page (the AI models page); Esc or a click outside cancels. */
+export function AddAccount({ again, openBrowser = false, dialog = false, onDone, onCancel }: { again?: TeamAccount; openBrowser?: boolean; dialog?: boolean; onDone: (message: string) => void; onCancel: () => void }) {
   const tr = useT();
   const [email, setEmail] = useState('');
   const loginTab = useRef<Window | null>(null);
@@ -171,8 +213,16 @@ export function AddAccount({ again, openBrowser = false, onDone, onCancel }: { a
       .finally(() => setBusy(false));
   };
   const step = !flow ? 1 : state === 'url' ? 2 : 3;
-  return (
-    <div className="team-add" onMouseDown={(e) => e.stopPropagation()}>
+  const cancelRef = useRef(cancel);
+  cancelRef.current = cancel;
+  useEffect(() => {
+    if (!dialog) return;
+    const esc = (e: KeyboardEvent) => e.key === 'Escape' && (e.preventDefault(), e.stopImmediatePropagation(), cancelRef.current());
+    window.addEventListener('keydown', esc, true);
+    return () => window.removeEventListener('keydown', esc, true);
+  }, [dialog]);
+  const body = (
+    <div className={`team-add ${dialog ? 'in-dialog' : ''}`} onMouseDown={(e) => e.stopPropagation()}>
       <div className="team-add-head">
         {again ? tr('Sign {name} in again', { name: again.name }) : tr('Add a Claude account')}
         <span className="team-steps">
@@ -183,7 +233,7 @@ export function AddAccount({ again, openBrowser = false, onDone, onCancel }: { a
       </div>
       {!flow && !again && (
         <div className="team-keyform">
-          <input
+          <Input
             ref={emailRef}
             autoFocus
             type="email"
@@ -199,14 +249,14 @@ export function AddAccount({ again, openBrowser = false, onDone, onCancel }: { a
             autoComplete="off"
             aria-label={tr("Email of the Claude account")}
           />
-          <button type="button" className="btn sm primary" disabled={busy} onClick={startWithEmail} aria-label={tr("Continue to Claude's sign-in page")}>
-            {busy ? tr('Starting…') : tr('Next##step')} <kbd>↵</kbd>
-          </button>
+          <Button busy={busy} variant="primary" size="sm" disabled={busy} onClick={startWithEmail} aria-label={tr("Continue to Claude's sign-in page")}>
+            {busy ? tr('Starting…') : tr('Next##step')} <Kbd>↵</Kbd>
+          </Button>
         </div>
       )}
       {flow && (state === 'starting' || (state === 'url' && !flow.url)) && (
         <div className="muted small">
-          <span className="spin sm" /> {tr("Getting the sign-in link from Claude…")}
+          <Shimmer>{tr("Getting the sign-in link from Claude…")}</Shimmer>
         </div>
       )}
       {flow && state === 'url' && flow.url && (
@@ -215,9 +265,11 @@ export function AddAccount({ again, openBrowser = false, onDone, onCancel }: { a
             <span className="team-step-n">1</span>
             <span>{tr("Open Claude’s sign-in page and allow access with the account you want to add.")}</span>
             {/* data-here: always this device's browser, never the server browser (claude.ai shows a captcha there, and the person signs in themselves). */}
-            <a className="btn sm primary" href={flow.url} target="_blank" rel="noreferrer" data-here="">
-              {tr("Open sign-in page")} <I.external />
-            </a>
+            <UiButton asChild variant="default" size="sm" className={buttonClass("primary", "sm")}>
+              <a href={flow.url} target="_blank" rel="noreferrer" data-here="">
+                {tr("Open sign-in page")} <I.external />
+              </a>
+            </UiButton>
             <CopySignInLink key={flow.url} url={flow.url} />
           </div>
           <div className="team-add-step">
@@ -225,7 +277,7 @@ export function AddAccount({ again, openBrowser = false, onDone, onCancel }: { a
             <span>{tr("Paste the code it shows:")}</span>
           </div>
           <div className="team-keyform">
-            <input
+            <Input
               ref={codeRef}
               autoFocus
               value={code}
@@ -236,29 +288,38 @@ export function AddAccount({ again, openBrowser = false, onDone, onCancel }: { a
               autoComplete="off"
               aria-label={tr("Code")}
             />
-            <button type="button" className="btn sm primary" disabled={busy} onClick={sendCode} aria-label={tr("Finish adding the account")}>
-              {busy ? tr('Checking…') : tr('Finish')} <kbd>↵</kbd>
-            </button>
+            <Button busy={busy} variant="primary" size="sm" disabled={busy} onClick={sendCode} aria-label={tr("Finish adding the account")}>
+              {busy ? tr('Checking…') : tr('Finish')} <Kbd>↵</Kbd>
+            </Button>
           </div>
         </>
       )}
       {flow && state === 'code-sent' && (
         <div className="muted small">
-          <span className="spin sm" /> {tr("Checking the code…")}
+          <Shimmer>{tr("Checking the code…")}</Shimmer>
         </div>
       )}
       {flow && (state === 'failed' || state === 'cancelled') && <Notice tone="danger" inline>{flow.message || tr('The sign-in did not finish.')}</Notice>}
       {error && <Notice tone="danger" inline>{error}</Notice>}
       <div className="dialog-bar">
         {flow && state === 'failed' && (
-          <button type="button" className="btn sm" onClick={() => (setFlow(null), again && start({ account: again.id }))}>
+          <Button size="sm" onClick={() => (setFlow(null), again && start({ account: again.id }))}>
             {tr('Try again')}
-          </button>
+          </Button>
         )}
-        <button type="button" className="btn sm ghost" onClick={cancel}>
+        <Button variant="ghost" size="sm" onClick={cancel}>
           {tr('Cancel')}
-        </button>
+        </Button>
       </div>
     </div>
+  );
+  if (!dialog) return body;
+  // Its own dialog over the page, also inside Settings (Embedded would draw it in place).
+  return (
+    <Embedded.Provider value={false}>
+      <Surface onClose={() => cancelRef.current()} className="acct-dialog add-claude" aria-label={again ? tr('Sign {name} in again', { name: again.name }) : tr('Add a Claude account')}>
+        {body}
+      </Surface>
+    </Embedded.Provider>
   );
 }

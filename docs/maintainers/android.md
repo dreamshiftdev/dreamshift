@@ -102,8 +102,10 @@ then the app installs as an APK from the GitHub Actions run and works without pu
   The mic shows only while the person's Voice input is on. RECORD_AUDIO is asked on the first tap.
 - Attachments: the system photo picker (no storage permission), the camera through a FileProvider in the cache folder,
   or any file; each is uploaded (`/api/upload`, 50 MB, the listener's limit) and named in the message with the same
-  "Attached files" text as the web (`Attachments` in `Media.kt`, tested). The share sheet (text, links, files) opens New
-  task with them.
+  "Attached files" text as the web (`Attachments` in `Media.kt`, tested). The share sheet (text, links, files) opens
+  "Share to…" (`ui/SharePickerScreen.kt`: the task list, `TaskListScreen` with a `pick`, so its views, the Bots and Mine
+  or Everyone; the search rule `ShareTargets.kt` with web/sharetargets.cases.json): New task on top with them, or any
+  session, whose chat opens with them in the reply box.
 - Media: a card's `media` and file links to images and videos show in the chat, read through `/media` with the phone's
   token (`MediaLoader`, no image library); a tap opens them full screen (swipe, pinch and double-tap zoom, videos in a
   VideoView). Voice messages play from `/media?voice=`.
@@ -164,15 +166,11 @@ The pages an agent opens with `ui` open_artifact (`Task.previews`) show like on 
   AAD). Crypto vectors from node in `CryptoTest` (also every box of `server/sealed.cases.json`, each opened for its own
   purpose only: `SealPurpose.RELEASE` for on-request tokens, `KEEP` for the phone's own; docs/logins.md "Sealed
   tokens").
-- Protected accounts: OAuth with PKCE in the default browser (`vault/OAuth.kt`), back to `OAuthRedirect`. Android has
-  fixed redirect schemes, so `GET /api/vault?platform=android` gives the app its own: Microsoft
-  `msauth.<package>://auth` (`TASKDESK_ANDROID_PACKAGE`, default `dev.taskdesk.mobile`, or
-  `TASKDESK_VAULT_MICROSOFT_ANDROID_REDIRECT`; add it to the Entra app as a mobile redirect), Google the reversed id of
-  an iOS-type client (`TASKDESK_VAULT_GOOGLE_ANDROID_CLIENT_ID`, default the iPhone's client; Google's Android client
-  type has no custom-scheme redirect), built in with the Gradle property `taskdesk.vault.googleClientId`. A build
-  without it says so instead of signing in; the release workflow passes it from the `play` environment's variable
-  `VAULT_GOOGLE_CLIENT_ID`. The refresh token never leaves the phone; each approval mints one access token for that
-  mode, as on the iPhone, so a connector's requests show only on the phone that holds its sign-in.
+- Phone-held accounts (until 2027-06-30, `PHONE_ACCOUNTS_UNTIL` in `server/vault.ts`): nothing adds new ones; the
+  sign-in of one added earlier stays in the Keystore, and each approval mints one access token for that mode with
+  `vault/OAuth.kt` `token` (`GET /api/vault?platform=android` gives the app its client). Their row points to Taskdesk ›
+  Connectors, where "Sign in again on the server" moves them to the server. Its requests show only on the phone that
+  holds its sign-in.
 - Computer guard (each signature its own prompt, see the review below): the same commit-then-reveal pairing (one code covers the guard key, the computer's logins key and
   both nonces), the same "One approval lasts" choice (this phone's own setting), unpair (keep) and Turn off signed here.
   Its requests show only on the paired phone (any other phone's signature would be refused anyway).
@@ -267,16 +265,18 @@ scopes. (The sealed box's AAD names its purpose since 06.12.2026, docs/logins.md
 - `.github/workflows/android-release.yml` releases to internal testing (the `edge` channel, docs/RELEASING.md
   "Channels and promotion") on every merge to `master` that changes `android/` or `mesh/`, every night (02:17 UTC) as
   a fallback when something in `android/` or `mesh/` changed since the last release tag, by hand (track, default `internal`; status `completed`, or `draft` while the
-  app itself is still a draft in Play), or on a tag `android-v<version>` (versionName from the tag). versionCode =
-  100 + the run number (1 was the first bundle, uploaded by hand); versionName = `android/VERSION` (major.minor) +
-  `.` + the versionCode, e.g. `1.0.143`. Raise `android/VERSION` for a bigger step. Builds `bundleRelease` (R8 on), keeps the AAB and `mapping.txt` as the run's artifact and uploads both to
+  app itself is still a draft in Play). versionCode = 100 + the run number (1 was the first bundle, uploaded by hand),
+  the counter; versionName = `package.json`'s version, the same on every platform (docs/RELEASING.md, "Version
+  names"; `android/VERSION` is its copy, so a version change starts a build; up to versionCode 182 it was
+  `1.0.<versionCode>`). Builds `bundleRelease` (R8 on), keeps the AAB and `mapping.txt` as the run's artifact and uploads both to
   Play (`r0adkll/upload-google-play`) with "What's new": the subjects of the `android/` commits since the last tag
-  (at most 500 characters). Every completed upload is tagged `android-v<versionName>` on its commit, so the next run
-  knows what is new.
+  (at most 500 characters). Every completed upload is tagged `android-b<versionCode>` on its commit (its Play release is
+  named "<versionName> (build <versionCode>)"), so the next run knows what is new; the older `android-v<versionName>`
+  tags count too.
 - Channels: internal testing is `edge` (the maintainers), open testing (track `beta`, opt in at
   https://play.google.com/apps/testing/dev.taskdesk.mobile) is `beta`, production is `stable`. A build moves on only
   through `.github/workflows/promote.yml` (`gh workflow run promote.yml -f to=beta` / `-f to=stable`), which makes the
-  newest `android-v*` build on or before the promoted commit that track's release (`scripts/play-promote.mjs`, Play
+  newest `android-b*` (or older `android-v*`) build on or before the promoted commit that track's release (`scripts/play-promote.mjs`, Play
   Developer API edits, status completed, the release notes it had on internal). The service account may only
   release to testing tracks: production gets a 403 until it also has "Release to production, exclude devices, and use
   Play App Signing" (Play Console › Users and permissions); the step then says so and the other platforms go on. By

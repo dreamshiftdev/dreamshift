@@ -61,9 +61,9 @@ const NOTES = {
   hostinger: 'Sets up a VPS you already bought. Buying stays in hPanel.',
 };
 
-/** Shown on the picker but not pickable yet. TODO: Taskdesk hosting (a server Taskdesk runs for you, a future plan):
+/** Shown on the picker but not pickable yet. TODO: Taskdesk Cloud (a server Taskdesk runs for you, a future plan):
  *  once it exists it becomes a provider of its own in cloudcreate.cjs and leaves this list. */
-const SOON = [{ id: 'taskdesk', name: 'Taskdesk hosting', note: 'Coming soon: a server Taskdesk runs for you, no cloud account needed.' }];
+const SOON = [{ id: 'taskdesk', name: 'Taskdesk Cloud', note: 'Coming soon: a server Taskdesk runs for you, no cloud account needed.' }];
 
 /** A preset from the app (`openCreateServer`, POST /api/setup/create-server): a known provider and a size tier
  *  ('small' | 'rec' | 'team'), else nothing. Anything else is dropped, never shown. */
@@ -234,7 +234,7 @@ function createFlow(deps) {
         size: v.size,
         vps,
         // Hostinger runs a post-install script (a shell script); the others take cloud-config.
-        userData: deps.userData(rec.claim, kind),
+        userData: await deps.userData(rec.claim, kind),
         key,
         requestId: rec.id,
         retry,
@@ -243,7 +243,7 @@ function createFlow(deps) {
         // The lookup missed: the next server gets a new setup token (the old one may sit in a server we never see).
         onMiss: async () => {
           store.write((rec = { ...rec, ...(await fresh()), sent: false }));
-          return deps.userData(rec.claim, kind);
+          return await deps.userData(rec.claim, kind);
         },
         onSent: () => store.write((rec = { ...rec, sent: true, sentAt: now() })),
         onMade: (made) => {

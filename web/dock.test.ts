@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { ChatEvent } from './api.ts';
 import fs from 'node:fs';
-import { proposalButtons, withNote, cardAnswers, cardFolded, foldLineText, NO_FOLD, sentAfterCard, doneAnswers, dockOf, doneSteps, openDoneOf, readAnswer, replyArchiveOf, sideQuestion, answeredBelow, wantsText, withNoteLabel } from './dock.ts';
+import { proposalButtons, withNote, cardAnswers, cardFolded, foldLineText, NO_FOLD, sentAfterCard, doneAnswers, dockOf, doneSteps, openDoneOf, readAnswer, replyArchiveOf, sideQuestion, answeredBelow, wantsText, withNoteLabel, letGoOfBox, openCardOf } from './dock.ts';
 
 let n = 0;
 const ev = (e: Record<string, unknown>): ChatEvent => ({ id: `e${++n}`, at: n, ...e }) as ChatEvent;
@@ -47,7 +47,7 @@ test('the done card stays through side questions and Explain, and folds on a nor
   assert.equal(openDoneOf([user('a'), d, user('Why X?', { asks: true }), ev({ kind: 'assistant', text: 'Because.' })])?.id, d.id);
 });
 
-test('Archive under the last text: after a reply, and whenever the task waits but no card shows', () => {
+test('Archive under the last text whenever the agent is idle and no card shows', () => {
   const d = done();
   const said = ev({ kind: 'assistant', text: 'Because.' });
   const events = [user('a'), d, user('Why X?'), said];
@@ -58,20 +58,44 @@ test('Archive under the last text: after a reply, and whenever the task waits bu
   // The task waits for its done card but none shows (old data, before `asks`): Archive instead of a dead end.
   assert.equal(replyArchiveOf(events, dock, t('done'), 0), said.id);
   assert.equal(replyArchiveOf(events, dock, t('ask'), 0), said.id);
-  // A card shows, the agent works, an error or a stop: no Archive under the text.
+  // A card shows, the agent works, or the last word is the person's: no Archive under the text.
   const stamped = [user('a'), d, user('Why X?', { asks: true }), said];
   assert.equal(replyArchiveOf(stamped, dockOf(stamped, true), t('done'), 0), null);
   assert.equal(replyArchiveOf(events, dock, t('reply', true), 0), null);
-  assert.equal(replyArchiveOf(events, dock, t('error'), 0), null);
+  assert.equal(replyArchiveOf(events, dock, t('error'), 0), said.id, 'stopped on an error: the person may just end it');
+  assert.equal(replyArchiveOf(events, dock, { status: 'working', pending: null }, 0), null);
   assert.equal(replyArchiveOf(events, dock, t('ask'), 1), null);
   assert.equal(replyArchiveOf([...events, user('more')], dock, t('reply'), 0), null, 'the last word is the person\'s');
-  // A reply that asks the person something is not an end: no Archive (a question mark in code or a link does not count).
-  const asking = [user('a'), ev({ kind: 'assistant', text: 'PR #12 is open. Should I merge it?' })];
-  assert.equal(replyArchiveOf(asking, dockOf(asking, true), t('reply'), 0), null);
-  const inCode = [user('a'), ev({ kind: 'assistant', text: 'Fixed `a ? b : c` in https://example.com/x?y=1.' })];
-  assert.equal(replyArchiveOf(inCode, dockOf(inCode, true), t('reply'), 0), inCode[1].id);
-  // The task waits for a card that does not show: Archive stays, so it is never a dead end.
+  // A reply that asks the person something ("Which demo do you mean?") still gets Archive: the person may just end it.
+  const asking = [user('Try the demo'), ev({ kind: 'assistant', text: 'Which demo do you mean?' })];
+  assert.equal(replyArchiveOf(asking, dockOf(asking, true), t('reply'), 0), asking[1].id);
   assert.equal(replyArchiveOf(asking, dockOf(asking, true), t('done'), 0), asking[1].id);
+});
+
+test('a new card lets go of the empty reply box, also after a send kept it open (#1140)', () => {
+  const open = (events: ReturnType<typeof ev>[]) => openCardOf(dockOf(events as never, true));
+  // Two text cards in a row: the first is answered by a typed reply (↵), the box stays open and focused after the send.
+  const first = ask('First line?', { options: [], input: {} });
+  const answer = user('Line one', { askId: first.id });
+  const second = ask('Third line?', { options: [], input: { placeholder: 'Text der dritten Zeile' } });
+  const sent = [first, answer];
+  const next = [first, answer, second];
+  assert.equal(letGoOfBox(open(sent), open(next), ''), true, 'the next card must not find the cursor in the box');
+  assert.equal(letGoOfBox(open([first]), open(next), ''), true, 'a card that replaces the open one');
+  // Text the person typed while the agent worked stays where it is.
+  assert.equal(letGoOfBox(open(sent), open(next), 'half a sentence'), false);
+  assert.equal(letGoOfBox(open(sent), open(next), '  \n'), true, 'blank text is no text');
+  // The same card staying open (an Explain, a question with Q) or a card going away: nothing to do.
+  assert.equal(letGoOfBox(open(next), open(next), ''), false);
+  assert.equal(letGoOfBox(open(next), open(sent), ''), false);
+  assert.equal(letGoOfBox(null, null, ''), false);
+  // A choice card that opens after a send lets go too (1–9 pick, not text).
+  assert.equal(letGoOfBox(open(sent), open([...sent, ask('EU or US?')]), ''), true);
+  // A done card or a proposal only offers actions: the box stays focused, so a first "E" typed as it arrives is text,
+  // never Archive.
+  assert.equal(letGoOfBox(open(sent), open([...sent, done()]), ''), false, 'a done card after a send keeps the box');
+  assert.equal(letGoOfBox(null, open([user('go'), done()]), ''), false);
+  assert.equal(letGoOfBox(open(sent), open([...sent, ask('Merge into X?', { proposal: { kind: 'merge' } })]), ''), false, 'a proposal keeps the box');
 });
 
 test('a card wants text when it has input or nothing to click', () => {
@@ -93,6 +117,9 @@ test('done steps: first plain step on the main row, the rest under More steps, r
   assert.deepEqual(s.remind, [0]);
   assert.deepEqual(s.keys, [1, 2, 3]);
   assert.equal(doneSteps([]).primary, null);
+  assert.equal(s.main, 'step');
+  assert.equal(doneSteps([{ label: 'Later', kind: 'remind', at: '+1w' }]).main, 'remind');
+  assert.equal(doneSteps([]).main, 'archive');
 });
 
 test('labels', () => {
