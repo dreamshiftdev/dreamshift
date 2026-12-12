@@ -14,6 +14,8 @@ struct TaskDetailView: View {
     @State private var events: [ChatEvent]
     /// The chat from the Mac is in (until then the saved copy or the loading look shows).
     @State private var loaded = false
+    /// The ETag of the chat the view has (the 2.5-second poll mostly gets a 304 with it).
+    @State private var eventsEtag: String?
     /// The topic bar shows the whole title (else two lines).
     // `-demoTopicOpen 1` (debug builds): the topic bar opens whole, for the screenshots.
     @State private var topicOpen = Self.demoTopicOpen
@@ -35,7 +37,13 @@ struct TaskDetailView: View {
     @Environment(\.browserBeside) private var browserBeside
     /// Sent replies that the chat from the Mac does not show yet: they show at once, marked "Sending…".
     @State private var outbox: [Outgoing] = []
-    @State private var draft: String
+    /// The reply box's text lives in a class the chat does not observe; only the reply box does (DraftObserving). As
+    /// plain state every keystroke built the whole chat again, and typing lagged.
+    @State private var draftBox: DraftBox
+    private var draft: String {
+        get { draftBox.text }
+        nonmutating set { draftBox.text = newValue }
+    }
     /// Reply to one earlier message (Quote.swift, like WhatsApp): the quote above the reply box until it is sent or
     /// removed, kept per task next to the draft.
     @State private var quote: QuoteDrafts.Saved?
@@ -106,7 +114,7 @@ struct TaskDetailView: View {
         self.next = next
         self.openTask = openTask
         _events = State(initialValue: ChatCache.get(taskId) ?? [])
-        _draft = State(initialValue: Drafts.get(taskId))
+        _draftBox = State(initialValue: DraftBox(taskId: taskId))
         _quote = State(initialValue: QuoteDrafts.get(taskId))
     }
 
@@ -736,7 +744,6 @@ struct TaskDetailView: View {
                 }
             }
         }
-        .onChange(of: draft) { _, t in Drafts.set(taskId, t) }
         .onChange(of: quote) { _, q in QuoteDrafts.set(taskId, q) }
         // Shared into this task ("Share to…", SharePicker.swift): the files attached, the text in the box, ready for my message.
         .onChange(of: store.sharedInto, initial: true) { _, s in takeShared(s) }
@@ -1107,7 +1114,7 @@ struct TaskDetailView: View {
     #endif
 
     private var composer: some View {
-        VoiceObserving(voice: voice, dictation: dictation) { composerContent }
+        VoiceObserving(voice: voice, dictation: dictation) { DraftObserving(box: draftBox) { composerContent } }
     }
 
     private var composerContent: some View {
@@ -1166,7 +1173,7 @@ struct TaskDetailView: View {
                                         .frame(maxWidth: .infinity, alignment: .leading)
                                         .allowsHitTesting(false)
                                 }
-                                TextField(livePreview.isEmpty ? placeholder : "", text: $draft, axis: .vertical)
+                                TextField(livePreview.isEmpty ? placeholder : "", text: Binding(get: { draftBox.text }, set: { draftBox.text = $0 }), axis: .vertical)
                                     .lineLimit(1 ... 4)
                                     // Up to 4 lines always show before the box scrolls: the full card above gives way, not the box.
                                     .fixedSize(horizontal: false, vertical: true)
@@ -1490,7 +1497,8 @@ struct TaskDetailView: View {
     /// Send now / Cancel on a queued reply. Cancel hides it at once; a failed call shows the error and the next load brings it back.
     private func queuedAction(_ name: String, _ e: ChatEvent) {
         UIImpactFeedbackGenerator(style: .medium).impactOccurred()
-        if name == "cancel-queued" { withAnimation { events.removeAll { $0.id == e.id } } }
+        // Hidden here at once: the next load must bring the server's whole chat (not a 304), so a failed Cancel shows it again.
+        if name == "cancel-queued" { eventsEtag = nil; withAnimation { events.removeAll { $0.id == e.id } } }
         else { withAnimation { _ = sendingNow.insert(e.id) } }
         Task {
             do { try await store.api?.action(taskId, name, body: ["eventId": e.id]) } catch {
@@ -1523,7 +1531,17 @@ struct TaskDetailView: View {
     private func load() async {
         guard let api = store.api else { return }
         do {
-            var list = try await api.events(taskId)
+            // Only once the view has the server's chat: an etag of its own (a copy from the cache has none).
+            let got = try await api.events(taskId, etag: loaded && !events.isEmpty ? eventsEtag : nil)
+            if eventsEtag != got.etag { eventsEtag = got.etag }
+            guard var list = got.events else {
+                // Unchanged (304): nothing to decode or draw again. A reply or voice message sent meanwhile may already be in it.
+                settleOutbox()
+                voiceOutbox.settle(taskId: taskId, events: events)
+                if error != nil { error = nil }
+                if loadError != nil { loadError = nil }
+                return
+            }
             #if DEBUG
             // `-demoVoiceBubbles 1`: the voice bubble's states at the end of the chat (screenshots).
             if UserDefaults.standard.bool(forKey: "demoVoiceBubbles") { list += VoiceBubble.demoEvents }
@@ -2474,6 +2492,25 @@ extension View {
 }
 
 /// The text in the reply box, saved per task, so it stays when you leave the task or the app (also after the app was closed).
+/// The text in a task's reply box, saved as it is typed (Drafts). Observed only by the reply box (DraftObserving).
+@MainActor final class DraftBox: ObservableObject {
+    let taskId: String
+    @Published var text: String {
+        didSet { if text != oldValue { Drafts.set(taskId, text) } }
+    }
+    init(taskId: String) {
+        self.taskId = taskId
+        text = Drafts.get(taskId)
+    }
+}
+
+/// Builds its content again when the reply box's text changes, and only that part of the screen.
+struct DraftObserving<Content: View>: View {
+    @ObservedObject var box: DraftBox
+    @ViewBuilder var content: () -> Content
+    var body: some View { content() }
+}
+
 enum Drafts {
     private static func key(_ taskId: String) -> String { "draft.\(taskId)" }
     static func get(_ taskId: String) -> String { UserDefaults.standard.string(forKey: key(taskId)) ?? "" }

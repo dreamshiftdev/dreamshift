@@ -1,10 +1,14 @@
 import BackgroundTasks
+import Combine
 import SwiftUI
 
 @main
 struct TaskdeskApp: App {
     @UIApplicationDelegateAdaptor(AppDelegate.self) private var delegate
-    @StateObject private var store = Store()
+    /// The app's Store. Held, not observed: the root (`RootView`) reads only whether the app is paired, so a change of
+    /// the list never runs this body again (its sheets, alerts and the link action). Made in `init`, after the keys
+    /// are migrated.
+    @State private var store: Store
     // The app's language (I18n.swift): a change draws every view again in the new language.
     @ObservedObject private var l10n = L10n.shared
     @Environment(\.scenePhase) private var phase
@@ -22,19 +26,18 @@ struct TaskdeskApp: App {
         // `-demoApp 1`: the built-in demo ("Try the demo"), so screenshots need no Taskdesk of their own.
         if UserDefaults.standard.bool(forKey: "demoApp") { Demo.reset(); Demo.pairing.save() }
         #endif
+        _store = State(initialValue: Store())
     }
 
     var body: some Scene {
         WindowGroup {
-            Group {
-                if store.pairing == nil { PairView() } else { TaskListView() }
-            }
+            RootView(store: store)
             .environmentObject(store)
             .id(l10n.lang)
             .environment(\.locale, l10n.locale)
             .tint(Palette.ink)
             // Every link (cards, messages): Safari, or Safari's in-app view when Settings › Behavior says so.
-            .environment(\.openURL, OpenURLAction { LinkOpening.handle($0) })
+            .environment(\.openURL, RootLinks.open)
             .onOpenURL { url in
                 // otpauth://: a verification code to keep (a site's QR code, iOS's "Set Up Verification Codes Using").
                 if url.scheme?.lowercased() == "otpauth" {
@@ -92,6 +95,30 @@ struct TaskdeskApp: App {
             }
         }
     }
+}
+
+/// Pairing or the task list: it follows only whether the app is paired, not every change of the Store.
+struct RootView: View {
+    let store: Store
+    @State private var paired: Bool
+
+    @MainActor init(store: Store) {
+        self.store = store
+        _paired = State(initialValue: store.pairing != nil)
+    }
+
+    var body: some View {
+        Group {
+            if paired { TaskListView() } else { PairView() }
+        }
+        .onReceive(store.$pairing.map { $0 != nil }.removeDuplicates()) { p in if p != paired { paired = p } }
+    }
+}
+
+/// The root's one link action (made once, not on every redraw).
+@MainActor
+enum RootLinks {
+    static let open = OpenURLAction { LinkOpening.handle($0) }
 }
 
 /// First start: pair with Taskdesk (a computer or a shared server). ⇧I in Taskdesk there shows a QR code of a

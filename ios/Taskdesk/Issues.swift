@@ -670,7 +670,7 @@ struct IssuesView: View {
     private func row(_ i: Issue) -> some View {
         // A card with room to the screen's edges (16 pt, like the group chips above it).
         Button { editing = i } label: {
-            IssueRow(issue: i)
+            IssueRow(issue: i, store: store).equatable()
                 .padding(.horizontal, 12)
                 .padding(.vertical, 10)
                 .background(Color.clear.raisedCard())
@@ -704,9 +704,32 @@ struct IssuesView: View {
 }
 
 /// One issue in the list: priority, key, title; below its labels, who does it (an agent's live state) and the due date.
-struct IssueRow: View {
-    @EnvironmentObject var store: Store
+/// It gets what it shows from the Store when it is made and does not observe the Store itself, and it is Equatable on
+/// that (`.equatable()` in the list): a change elsewhere redraws no issue row.
+struct IssueRow: View, Equatable {
+    struct LabelDot: Equatable { let name: String; let color: Color }
     let issue: Issue
+    /// The task of the agent that does it (an agent's issue whose task is in the list).
+    let agent: TaskItem?
+    /// Who does it, when the row names them (nil: not shown).
+    let assignee: String?
+    let labels: [LabelDot]
+    let groupName: String?
+    let due: (text: String, tone: TodoRules.Tone)?
+
+    @MainActor init(issue: Issue, store: Store) {
+        self.issue = issue
+        agent = issue.assignee == "agent" ? issue.agentTask.flatMap { store.task($0) } : nil
+        assignee = (issue.assignee != nil || (store.issueList?.people.count ?? 0) > 1) ? store.assigneeName(issue.assignee) : nil
+        labels = issue.labels.prefix(3).map { LabelDot(name: $0, color: store.labelColor($0)) }
+        groupName = store.issueGroup(issue.group)?.name
+        due = issue.due.map { TodoRules.label($0) }
+    }
+
+    static func == (a: IssueRow, b: IssueRow) -> Bool {
+        a.issue == b.issue && a.agent == b.agent && a.assignee == b.assignee && a.labels == b.labels && a.groupName == b.groupName
+            && a.due?.text == b.due?.text && a.due?.tone == b.due?.tone
+    }
 
     var body: some View {
         let closed = IssueRules.closed(issue)
@@ -720,7 +743,6 @@ struct IssueRow: View {
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
                     Text(issue.text).font(.body).foregroundStyle(closed ? Palette.inkFaint : Palette.ink).strikethrough(issue.status == "canceled").multilineTextAlignment(.leading)
                 }
-                let agent = issue.assignee == "agent" ? issue.agentTask.flatMap { store.task($0) } : nil
                 HStack(spacing: 8) {
                     // Linear's rows lead with the key.
                     Text(issue.key).monospacedDigit().foregroundStyle(Palette.inkFaint)
@@ -732,30 +754,28 @@ struct IssueRow: View {
                         }
                         .fontWeight(.medium)
                         .foregroundStyle(st.color)
-                    } else if issue.assignee != nil || store.issueList?.people.count ?? 0 > 1 {
-                        Label(store.assigneeName(issue.assignee), systemImage: issue.assignee == "agent" ? "sparkle" : "person")
+                    } else if let assignee {
+                        Label(assignee, systemImage: issue.assignee == "agent" ? "sparkle" : "person")
                             .labelStyle(.titleAndIcon).foregroundStyle(Palette.inkMuted)
                     }
-                    if let due = issue.due, !closed {
-                        let d = TodoRules.label(due)
+                    if let d = due, !closed {
                         Text(d.text).fontWeight(.medium).foregroundStyle(TodoRules.color(d.tone))
                     }
-                    ForEach(issue.labels.prefix(3), id: \.self) { l in
+                    ForEach(labels, id: \.name) { l in
                         HStack(spacing: 3) {
-                            Circle().fill(store.labelColor(l)).frame(width: 6, height: 6)
-                            Text(l)
+                            Circle().fill(l.color).frame(width: 6, height: 6)
+                            Text(l.name)
                         }
                         .foregroundStyle(Palette.inkFaint)
                     }
-                    if let g = store.issueGroup(issue.group) {
-                        Text(g.name).foregroundStyle(Palette.inkFaint).lineLimit(1)
+                    if let g = groupName {
+                        Text(g).foregroundStyle(Palette.inkFaint).lineLimit(1)
                     }
                 }
                 .font(.caption)
                 .lineLimit(1)
                 // A working agent's Now line (web: the card's `is-now`).
-                if !closed, let agent = issue.assignee == "agent" ? issue.agentTask.flatMap({ store.task($0) }) : nil,
-                   agent.busy || agent.status == "working", let now = agent.now?.text, !now.isEmpty {
+                if !closed, let agent, agent.busy || agent.status == "working", let now = agent.now?.text, !now.isEmpty {
                     Text(now).font(.caption).foregroundStyle(Palette.inkFaint).lineLimit(1)
                 }
             }
