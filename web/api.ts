@@ -179,15 +179,15 @@ export type Changes = { repo: boolean; files: { path: string; status: string }[]
 
 export type GitInfo = { branch: string | null; changed: number; ahead: number };
 export type Link = { label: string; url: string };
-export type SiteLoginRequest = { id: string; taskId: string; taskTitle: string; reason: string; sites: string[]; items: string[]; createdAt: number; kind?: 'card' | 'change'; amount?: string; onMac?: boolean; /** Why the computer could not show its Touch ID dialog (a 1Password rate limit, most often). */ macError?: string };
+export type SiteLoginRequest = { id: string; taskId: string; taskTitle: string; reason: string; sites: string[]; items: string[]; createdAt: number; kind?: 'card' | 'change' | 'secret'; amount?: string; onMac?: boolean; /** Why the computer could not show its Touch ID dialog (a 1Password rate limit, most often). */ macError?: string };
 /** An open approval only the iPhone can give (a protected account, an SMS code). */
-export type PhoneOnlyRequest = { id: string; kind: 'protected' | 'sms'; taskId: string; taskTitle: string; reason: string; what: string; createdAt: number };
+export type PhoneOnlyRequest = { id: string; kind: 'protected' | 'connector' | 'sms'; taskId: string; taskTitle: string; reason: string; what: string; createdAt: number };
 export type SiteLoginsPage =
   | { available: false }
   | { available: true; minutes: number; key: { code: string } | null; mac: { code: string; host: string; at: number | null } | null; macToAdd: { host: string } | null; vaults: { slug: string; name: string; tier: 'free' | 'request'; items: number | null; sealedMac: boolean; manager?: 'onepassword' | 'bitwarden' | 'keepassxc' | 'taskdesk' }[]; requests: SiteLoginRequest[]; phoneOnly?: PhoneOnlyRequest[] };
 /** Taskdesk's own password manager (server/routes/passwords.ts). */
 export type PwLevel = 'free' | 'approval' | 'never';
-export type PwVault = { slug: string; name: string; level: PwLevel; logins: number; cards: number; notes: number; passkeys?: number; archived: number; onPhone: boolean; onComputer?: boolean; from: { vault: string; sync: boolean; at?: number; error?: string; count?: number } | null; createdAt: number };
+export type PwVault = { slug: string; name: string; level: PwLevel; logins: number; cards: number; notes: number; passkeys?: number; secrets?: number; archived: number; onPhone: boolean; onComputer?: boolean; from: { vault: string; sync: boolean; at?: number; error?: string; count?: number } | null; createdAt: number };
 export type PwSplitSuggestion = { id: string; title: string; host?: string; category: 'card' | 'banking' | 'shopping' };
 export type PwItem = { id: string; archived: boolean; versions: number; kind: 'login' | 'card' | 'note' | 'passkey'; title: string; urls: string[]; hosts: string[]; folder: string | null; last4: string | null; exp: string | null; has: string[]; updatedAt: number; user?: string };
 export type PwSecrets = { username?: string; password?: string; otp?: string; notes?: string; card?: { name?: string; number: string; expMonth?: string; expYear?: string; cvc?: string; zip?: string } };
@@ -811,9 +811,6 @@ const rawApi = {
   issues: () => call<IssueList>('GET', '/api/issues'),
   addIssue: (fields: IssueFields & { title: string }) => call<Issue>('POST', '/api/issues', fields),
   editIssue: (ref: string, fields: IssueFields) => call<Issue>('POST', `/api/issues/${encodeURIComponent(ref)}`, fields),
-  /** Claim before work (docs/todos.md): the open issues closest to a task, with who works on each; and taking one over for the task. */
-  relatedIssues: (taskId: string) => call<{ own: string | null; related: { key: string; title: string; status: IssueStatus; score: number; busy: boolean; who: string | null; task: { id: string; title: string; status: string; updatedAt?: number } | null }[] }>('GET', `/api/issues/related?task=${encodeURIComponent(taskId)}`),
-  claimIssue: (ref: string, taskId: string) => call<Issue>('POST', `/api/issues/${encodeURIComponent(ref)}/claim?task=${encodeURIComponent(taskId)}`),
   deleteIssue: (ref: string) => call<{ ok: boolean }>('DELETE', `/api/issues/${encodeURIComponent(ref)}`),
   /** Undo of a delete: the issue as it was. */
   restoreIssue: (issue: Issue) => call<Issue>('POST', '/api/issues/restore', { issue }),
@@ -854,6 +851,15 @@ const rawApi = {
   siteLoginsRemove: (slug: string) => call<{ ok: boolean }>('POST', '/api/site-logins/remove', { slug }),
   /** Taskdesk's own vaults (Settings › Passwords). */
   passwords: () => call<PwPage>('GET', '/api/passwords'),
+  // Settings › Secrets (server/routes/secrets.ts, docs/secrets.md): never a value but from reveal.
+  secrets: () => call<SecretsPage>('GET', '/api/secrets'),
+  secretsNeeds: () => call<SecretsNeeds>('GET', '/api/secrets/needs'),
+  secretSet: (name: string, value: string, opts: { service?: string; title?: string; level?: SecretLevel } = {}) => call<{ ok: true; created: boolean; vault: string; level: SecretLevel }>('POST', '/api/secrets/set', { name, value, ...opts }),
+  secretDelete: (name: string, service?: string) => call<{ ok: true }>('POST', '/api/secrets/delete', { name, service }),
+  secretLevel: (name: string, level: SecretLevel, service?: string) => call<{ ok: true; vault: string; level: SecretLevel }>('POST', '/api/secrets/level', { name, service, level }),
+  secretReveal: (name: string, service?: string) => call<{ value: string }>('POST', '/api/secrets/reveal', { name, service }),
+  secretCheck: (name: string, service?: string) => call<{ ok: boolean | null; detail?: string }>('POST', '/api/secrets/check', { name, service }),
+  secretTitle: (name: string, title: string, service?: string) => call<{ ok: true }>('POST', '/api/secrets/title', { name, service, title }),
   passwordItems: (slug: string) => call<{ items: PwItem[]; suggestions?: PwSplitSuggestion[] }>('GET', `/api/passwords/${encodeURIComponent(slug)}/items`),
   passwordVault: (name: string, level: PwLevel) => call<{ vault: { slug: string; name: string; level: PwLevel } }>('POST', '/api/passwords/vault', { name, level }),
   passwordLevel: (slug: string, level: PwLevel) => call<{ vault: { slug: string; level: PwLevel } }>('POST', '/api/passwords/level', { slug, level }),
@@ -892,7 +898,7 @@ const rawApi = {
     if (openInBrowser && typeof window !== 'undefined') window.open('https://github.com/login/device', '_blank', 'noopener');
     return call<{ terminalId: string }>('POST', '/api/github/login', { star });
   },
-  /** The GitHub App the sign-in uses: Taskdesk Agents, or the person's own (Settings › GitHub). */
+  /** The GitHub App the sign-in uses: Taskdesk Agents, or the person's own (Settings › Connectors › GitHub). */
   githubApp: () => call<GithubAppState>('GET', '/api/github/app'),
   /** Uses the person's own GitHub App (`null`: back to Taskdesk Agents); another app signs them out (`signedOut`). */
   setGithubApp: (app: { slug: string; clientId: string } | null) => call<GithubAppState>('POST', '/api/github/app', app ?? { reset: true }),
@@ -1061,6 +1067,7 @@ const rawApi = {
   checkLogin: (target: { connector: string } | { service: string; name: string }) => call<LoginsPage & { result: { ok: boolean | null; error?: string; detail?: string } }>('POST', '/api/logins/check', target),
   replaceSecret: (service: string, name: string, value: string) => call<LoginsPage & { ok: boolean; result?: { ok: boolean | null; detail: string } }>('POST', '/api/logins/secret', { service, name, value }),
   setVaultClient: (provider: 'google' | 'microsoft', clientId: string | null) => call<LoginsPage & { ok: boolean }>('POST', '/api/logins/vault-client', { provider, clientId }),
+  setConnectorLevel: (name: string, level: ConnectorLevel) => call<LoginsPage & { ok: boolean }>('POST', '/api/logins/level', { name, level }),
   // Multiplayer: Claude accounts with owners and sharing.
   teamAccounts: (refresh = false) => list<TeamAccount>(refresh ? '/api/accounts?refresh=1' : '/api/accounts', 'account list'),
   accountOrder: (order: string[]) => call<{ ok: boolean; order: string[] }>('POST', '/api/accounts/order', { order }),
@@ -1095,6 +1102,10 @@ export type KitConnector = {
   describe?: string;
   email?: string;
   protected?: boolean;
+  /** Level "Never for agents" (server/kit.ts). */
+  off?: boolean;
+  /** Level "Asks you": tasks get it only after the person approves on the phone (server/kit.ts). */
+  asks?: boolean;
   signedIn?: boolean;
   expiresAt?: string;
   renews?: boolean;
@@ -1103,10 +1114,39 @@ export type KitConnector = {
 export type KitSearchHit = { id: string; trust: string; how: string; title: string; description: string };
 export type KitKeys = { backend: string; names: string[] };
 export type LoginState = 'ok' | 'error' | 'expired' | 'needs-login';
-export type LoginConnector = { name: string; kind: string; state: LoginState; error?: string; errorAt?: string; expiresAt?: string; refreshedAt?: string; canLogin: boolean; group?: LoginGroup; keys?: string[]; email?: string; maxAgeDays?: number };
+export type LoginConnector = { name: string; kind: string; state: LoginState; error?: string; errorAt?: string; expiresAt?: string; refreshedAt?: string; canLogin: boolean; group?: LoginGroup; keys?: string[]; email?: string; maxAgeDays?: number; provider?: string; level?: ConnectorLevel; levels?: ConnectorLevel[] };
+/** A connector's level, the same three as passwords and secrets (server/logins.ts `levelOf`). */
+export type ConnectorLevel = 'free' | 'approval' | 'never';
 /** How a connector signs in (server/logins.ts `groupOf`). */
 export type LoginGroup = 'login' | 'key' | 'account' | 'protected' | 'server';
-export type LoginSecret = { service: string; name: string; updatedAt?: string; checkable?: boolean; check?: { ok: boolean | null; at: string; detail?: string } };
+export type SecretLevel = 'free' | 'approval' | 'never';
+/** What uses a secret (server/secretusage.ts): `to` is the Settings section that uses it. */
+export type SecretUse = { kind: 'connector' | 'provider' | 'voice' | 'messenger' | 'agent'; label: string; to: string; id?: string };
+/** One secret of Settings › Secrets (server/routes/secrets.ts SecretRow); `missing`: a connector waits for it. */
+export type SecretRow = {
+  id: string;
+  name: string;
+  service: string;
+  title: string;
+  level: SecretLevel | null;
+  vault: string | null;
+  vaultName: string | null;
+  missing?: true;
+  updatedAt?: number;
+  createdAt?: number;
+  check?: { ok: boolean | null; at: number; detail?: string };
+  lastUse?: { at: number; by: string; task?: string; taskTitle?: string };
+  usedBy: SecretUse[];
+  checkable: boolean;
+  /** The move found another value for it in an older store (`from`): the person picks one; a new value settles it. */
+  conflict?: { at: number; from: string };
+  serverCannot?: true;
+  from?: string;
+};
+export type SecretsPage = { secrets: SecretRow[]; vaults: { slug: string; name: string; level: SecretLevel }[]; devices: boolean; move: { at: number; done: boolean; added: number; kept: number; failed: { name: string; error: string }[]; error?: string } | null };
+/** `secrets`: the Secrets page's own "Needs you"; `total`: the shared count, a connector's missing key once. */
+export type SecretsNeeds = { secrets: number; connectors: number; total: number };
+export type LoginSecret = { service: string; name: string; level?: SecretLevel; updatedAt?: string; checkable?: boolean; check?: { ok: boolean | null; at: string; detail?: string } };
 export type VaultClientInfo = { configured: boolean; source: 'env' | 'saved' | 'cloud' | 'off' | null; clientId?: string; bundleId: string };
 export type VaultClients = { canEdit: boolean; google: VaultClientInfo; microsoft: VaultClientInfo };
 export type LoginsPage = { available: boolean; connectors: LoginConnector[]; secrets: LoginSecret[]; broken: { kind: 'connector' | 'secret'; id: string; name: string; reason: string }[]; at?: string; vaultClients?: VaultClients; signinAddress?: { url: string | null; reachedAt: number | null; problem: string | null } };

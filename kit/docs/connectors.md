@@ -31,8 +31,8 @@ When you add a remote server, taskdesk reads its public OAuth metadata and tells
 
 - **browser login:** run `/mcp` in Claude Code, pick the server, Authenticate. The login is stored on this Mac, not in the claude.ai account.
 - **needs an OAuth app of your own:** the service doesn't let apps register themselves (Slack, HubSpot, GitHub, DocuSign). Use the recipe if there is one, or see [Own OAuth app](#own-oauth-app) (or [Client metadata document](#client-metadata-document) when the service takes one).
-  GitHub is one login for everything: `taskdesk github login` signs in through Taskdesk's GitHub App, limited to the repositories you pick, for git, `gh` and the connector alike. The login adds the connector `github` (GitHub's own MCP server, `Authorization: Bearer ${GITHUB_APP_TOKEN}`): `GITHUB_APP_TOKEN` is not a stored key but the app's current token, read from `github-app.json` at every call and renewed by Taskdesk every 30 minutes. One per person, across all your organizations: it removes any other connector to GitHub's MCP server and the keys only those used (a personal access token reaches every repository). Your own GitHub App instead of Taskdesk's: `taskdesk github app set --slug <slug> --client-id <Iv23…>` (or Settings › GitHub; changing it signs you out, then sign in again), [docs/github-app.md](../../docs/github-app.md).
-- **key:** `add` asks for it with hidden input and stores it in the Keychain.
+  GitHub is one login for everything: `taskdesk github login` signs in through Taskdesk's GitHub App, limited to the repositories you pick, for git, `gh` and the connector alike. The login adds the connector `github` (GitHub's own MCP server, `Authorization: Bearer ${GITHUB_APP_TOKEN}`): `GITHUB_APP_TOKEN` is not a stored key but the app's current token, read from `github-app.json` at every call and renewed by Taskdesk every 30 minutes. One per person, across all your organizations: it removes any other connector to GitHub's MCP server and the keys only those used (a personal access token reaches every repository). Your own GitHub App instead of Taskdesk's: `taskdesk github app set --slug <slug> --client-id <Iv23…>` (or Settings › Connectors › GitHub; changing it signs you out, then sign in again), [docs/github-app.md](../../docs/github-app.md).
+- **key:** `add` asks for it with hidden input and stores it in your vaults (Settings › Secrets, [docs/secrets.md](../../docs/secrets.md)); without Taskdesk running, in the kit's own store (the Keychain on a Mac).
 
 Local packages from the registry declare the keys they need; `add` asks for exactly those.
 
@@ -73,6 +73,30 @@ After setting a key, `apply` connects everything that was waiting for it. Your c
 - HTTP servers get them through Claude Code's `headersHelper` (`taskdesk headers <name>`) each time they connect.
 - Local servers are started by `taskdesk run <name>` with the keys in their environment.
 - On a Taskdesk server, `taskdesk headers <name> --gateway` prints the person's gateway key instead, for any kind of connector: the server uses it when it points a session at the gateway itself (a folder limit, a fresh scheduled run).
+
+## Levels
+
+A connector has a level, the same three words as passwords and secrets (docs/passwords.md):
+
+| Level | What it means | Which connectors |
+| --- | --- | --- |
+| Fills at once | Agents use it without asking you (the default). | Every connector whose sign-in or key is on the server or this computer. |
+| Asks you | Each task asks you on your phone first (Face ID or fingerprint), read only or with writing; the approval holds for that task only. | Every connector, on a shared Taskdesk server. Google and Microsoft accounts whose sign-in lives on your phone (added in the phone app under Settings › Protected; code name `protected`) are always at this level or "Never": nothing on the server can sign them in, so they cannot fill at once. |
+| Never for agents | Turned off for agents: no session gets it, the gateway refuses its calls. | Every connector. |
+
+```bash
+taskdesk level slack never     # off for agents
+taskdesk level slack approval  # asks you first, per task
+taskdesk level slack free      # back on (the default)
+taskdesk level slack         # prints its level
+```
+
+`level never` is kept in `connectors.json` (`"level": "never"`): the connector leaves Claude Code's `~/.claude.json`, `taskdesk list` shows it as off, and the gateway leaves it out of its list and answers every call with an error. In Taskdesk, Settings › Connectors sets it per row (the level next to the access); a connector whose sign-in is on the phone keeps its level with its account on the server, so its `level` is set there, not with the kit. Only the person sets a level in Taskdesk, never an agent.
+
+`level approval` ("Asks you") is kept the same way (`"level": "approval"`) for a key connector, a browser sign-in, a Google account the kit signs in, or GitHub. The connector leaves `~/.claude.json` too, and the gateway leaves it out of its `/connectors` list. Without an approval it answers only `initialize`, `ping` and `tools/list` (the tool names, no data) and refuses every other call with the reason. Taskdesk gives each task the connector through its own approval endpoint (`/vaultmcp/<task>/<connector>`, the same path as a connector whose sign-in is on the phone): the tool list is free, and each call needs that task's approval on the phone, read only for tools marked `readOnlyHint`, with writing for the others. The call waits 45 s; the agent can also ask ahead (`protected_access`). An approval holds for that task for the approved minutes (30 by default, 5 to 60), ends with the task, and is gone on a restart or when the level changes. Its calls then reach the gateway with the approval's headers and run with the key or sign-in the kit keeps: nothing is minted at the provider, the credential never leaves the server. A Bot reaches the connectors at "Asks you" of its manager and team the same way (a connector at "Fills at once" stays its owner's own), and each approval goes to the phone of the person whose connector it is.
+
+Limits: "Asks you" needs a shared server (the approval path runs there; on a computer for one person, and for a task on the Mac or an SSH place, the connector is simply not there). Like "Never", it keeps the connector out of a session, not out of a shell running as the same person: the kit's store and the gateway key are that person's, and the gateway checks only that approval headers are there (Taskdesk's `/gateway/` route drops them from outside clients). GitHub's level covers the GitHub connector only: `gh` and git on the server keep using the same GitHub App sign-in. The name must be 2 to 40 lowercase letters, digits or dashes.
+
 
 ## Recipes
 

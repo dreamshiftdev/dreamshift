@@ -13,15 +13,15 @@ const readTokenScript = `(() => { const el = document.getElementById('tok'); con
 function createPage(model) {
   const json = JSON.stringify(model).replace(/</g, '\\u003c');
   const html = `<!doctype html><html><head><meta charset="utf-8"><title>Taskdesk · Create my server</title><style>
-  :root { --bg:#fafaf8; --ink:#2b2724; --muted:#857d76; --line:#e7e3de; --soft:#f1eeea; --accent:#d97757; --ok:#5b9a6b; --bad:#c2554a; --btn:#2b2724; --btnink:#fafaf8; }
-  @media (prefers-color-scheme: dark) { :root { --bg:#1d1b1a; --ink:#ece8e3; --muted:#9a928b; --line:#36322f; --soft:#262321; --btn:#ece8e3; --btnink:#1d1b1a; } }
+  :root { --bg:#ffffff; --ink:#09090b; --muted:#52525b; --line:#e4e4e7; --soft:#f4f4f5; --accent:var(--ink); --ok:#16a34a; --bad:#b42318; --btn:#18181b; --btnink:#fafafa; }
+  @media (prefers-color-scheme: dark) { :root { --bg:#09090b; --ink:#fafafa; --muted:#a1a1aa; --line:#27272a; --soft:#18181b; --ok:#4ade80; --bad:#f07a6e; --btn:#fafafa; --btnink:#18181b; } }
   * { box-sizing:border-box } [hidden] { display:none !important }
   html,body { margin:0; min-height:100% }
   body { font:14px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI","Helvetica Neue",Ubuntu,sans-serif; background:var(--bg); color:var(--ink); }
   .drag { position:fixed; inset:0 0 auto 0; height:28px; -webkit-app-region:drag }
   main { width:min(600px,90vw); margin:44px auto 40px }
   h1 { font-size:18px; font-weight:600; margin:0 0 6px } p { margin:0 0 10px; color:var(--muted) }
-  a { color:var(--accent); cursor:pointer }
+  a { color:var(--accent); text-decoration:underline; text-underline-offset:2px; cursor:pointer }
   button { font:inherit; font-weight:550; padding:7px 16px; border-radius:8px; border:0; background:var(--btn); color:var(--btnink); cursor:pointer }
   button.alt { background:transparent; color:var(--ink); border:1px solid var(--line) }
   button:disabled { opacity:.45; cursor:default }

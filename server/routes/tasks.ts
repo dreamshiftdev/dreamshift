@@ -6,8 +6,8 @@ import { promptTitle } from '../firsttitle.ts';
 import { isAuto, ROUTE_START } from '../modelroute.ts';
 import { dropStaleGrants } from '../vaultmcp.ts';
 import { cardTodoFields, getTodo } from '../todos.ts';
-import { issueForTask, issueOfCard, relatedIssues, startedByAgent } from '../issues.ts';
-import { busyIssuesNote, claimWorkOn, todoTaskPrompt } from '../prompts.ts';
+import { issueForTask, issueOfCard, startedByAgent } from '../issues.ts';
+import { todoTaskPrompt } from '../prompts.ts';
 import fs from 'node:fs';
 import { answerOffer, buildReport, getStored, mask, previewOf, reportRepo, saveStored, type BuildInput, type ClientInfo, type Report } from '../bugreport.ts';
 import { githubReportPrompt } from '../prompts.ts';
@@ -92,9 +92,10 @@ export function resolveRemind(task: Task, body: Record<string, unknown>, now = D
   // Words ("tomorrow 9:00", "mon 9am") are a wall-clock time of the person who clicks: the app reads them in its own
   // time zone and sends that `until`, so keep it; the server's zone is only the fallback for a click without one.
   // Relative and ISO times mean the same everywhere and count from the click, so the server reads those itself.
+  // The iPhone sends `until: 0` for words it cannot read itself (RemindTime.of): that is a click without one too.
   const clicked = Number(body.until);
   const words = typeof at === 'string' && !/^\d+$/.test(at.trim()) && !/^\+|^\d{4}-\d{2}-\d{2}T/.test(at.trim());
-  const until = words && body.until !== undefined && Number.isFinite(clicked) ? clicked : typeof at === 'string' && !/^\d+$/.test(at.trim()) ? remindAtOf(at, now) : Number(at);
+  const until = words && Number.isFinite(clicked) && clicked > 0 ? clicked : typeof at === 'string' && !/^\d+$/.test(at.trim()) ? remindAtOf(at, now) : Number(at);
   if (until === null || !Number.isFinite(until) || until <= now) return { error: 'Pick a time in the future.' };
   return { until, then: reply ? { reply, ...(askId ? { askId } : {}) } : null, ...(title ? { title: title.slice(0, 90) } : {}) };
 }
@@ -552,14 +553,16 @@ async function answerProposal(ctx: Ctx, task: Task, card: AskEv, choice: string,
   if (p.kind === 'security') {
     // Closing or opening SSH on the server: only the person (an admin), never an agent.
     if (ctx.actor.kind === 'agent' || ctx.via || !isAdmin(ctx)) return { status: 403, body: { error: 'Only an admin of this server decides this, by their own click.' } };
-    patchEvent(task.id, card.id, { answered: true });
     if (choice !== 'security-yes') {
+      patchEvent(task.id, card.id, { answered: true });
       void send(task.id, `${userName()} said not now to: ${card.question} Do not ask again unless they bring it up.`, 'continue', 'system');
       return { status: 200, body: { ok: true } };
     }
     const { requestSecurity, serverSecurity } = await import('../serversecurity.ts');
+    // Without the root side nothing would run: the card stays open (409), so the admin can say yes after the update.
     if (!serverSecurity().installed) return { status: 409, body: { error: 'The security hardening is not set up on this server yet.' } };
     requestSecurity(p.action);
+    patchEvent(task.id, card.id, { answered: true });
     void send(task.id, `${userName()} approved: ${card.question} It runs now (\`${p.action}\`); wait for \`GET /api/server-security\` to say done and report it in one line.`, 'continue', 'system');
     return { status: 200, body: { ok: true } };
   }
@@ -745,9 +748,6 @@ async function taskOptions(task: Task): Promise<OptionDescriptor[]> {
   return (await providerModels(p, task.owner).catch(() => [])).find((m) => m.id === task.model)?.options ?? [];
 }
 
-/** How close (issues.ts `closeness`) an issue someone works on must be to a new task's words for the first turn to hear of it. */
-const BUSY_SCORE = 0.5;
-
 export function register(router: Router) {
   // What the agent hears when a Mac command of a card finished (as for a terminal command).
   setMacNotify((taskId, text, mode, askId) => void send(taskId, text, mode, 'system', askId));
@@ -872,9 +872,6 @@ export function register(router: Router) {
         else if (body.channel !== 'whatsapp' && ctx.actor.kind !== 'agent' && !ctx.via) {
           try {
             issueForTask(ctx.person, task);
-            // Claim before work (docs/todos.md): a close open issue someone works on in another task is told at once.
-            const busy = prompt && claimWorkOn() ? relatedIssues(ctx.person, task.id).related.filter((r) => r.busy && r.score >= BUSY_SCORE) : [];
-            if (busy.length) updateTask(task.id, { notes: [...(getTask(task.id)?.notes ?? []), busyIssuesNote(userName(task.owner ?? currentPerson()), busy.slice(0, 3))] });
           } catch (e) {
             console.error(`[issues] ${(e as Error).message}`);
           }
@@ -882,7 +879,7 @@ export function register(router: Router) {
         if (repeat) {
           // The app sends its time zone (`tz`), like a reminder (#949): "Every day 9:00" is 9:00 where the person is (#1170).
           const { tz } = addJob(task.id, { cron: repeat.cron, prompt, fresh: true, connectors: null, about: repeat.about, by: byOf(ctx, task.id), tz: body.tz, ranNow: true });
-          updateTask(task.id, { notes: [...(getTask(task.id)?.notes ?? []), `[Taskdesk: ${userName(task.owner ?? currentPerson())} set this task to repeat (cron "${repeat.cron}", ${tz ? `time zone ${tz}` : 'the server\'s time zone'}). This first run is now; later runs start by themselves as fresh sessions with the same message. Do not call schedule for it again.]`] });
+          updateTask(task.id, { notes: [`[Taskdesk: ${userName(task.owner ?? currentPerson())} set this task to repeat (cron "${repeat.cron}", ${tz ? `time zone ${tz}` : 'the server\'s time zone'}). This first run is now; later runs start by themselves as fresh sessions with the same message. Do not call schedule for it again.]`] });
         }
         if (voice) claimVoice(voice.id, task.id);
         // With a voice message the summary, the folder and the place wait for its transcript (the task's text).

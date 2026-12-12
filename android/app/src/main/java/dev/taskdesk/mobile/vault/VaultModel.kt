@@ -42,7 +42,7 @@ sealed class Pending(val id: String, val taskId: String?) {
     }
     val title: String get() = when (this) {
         is Mac -> tr("Your computer?")
-        is Login -> when (g.kind) { "change" -> tr("Change in 1Password?"); "card" -> tr("Pay on {sites}?", "sites" to g.sites.joinToString(", ")); else -> tr("Login for {sites}?", "sites" to g.sites.joinToString(", ")) }
+        is Login -> when (g.kind) { "change" -> tr("Change in 1Password?"); "card" -> tr("Pay on {sites}?", "sites" to g.sites.joinToString(", ")); "secret" -> tr("Use {sites}?", "sites" to g.sites.joinToString(", ")); else -> tr("Login for {sites}?", "sites" to g.sites.joinToString(", ")) }
         is Connector -> tr("Protected account?")
         is Sms -> tr("SMS code for {site}?", "site" to r.site)
     }
@@ -137,8 +137,9 @@ class VaultModel(private val app: Application, private val scope: CoroutineScope
             // Only the paired phone can sign a grant the computer takes: others would only see it fail.
             p.mac?.takeIf(::pairedHere)?.grants.orEmpty().filter { it.state == "pending" }.forEach { add(Pending.Mac(it)) }
             p.logins?.let { l -> l.grants.filter { it.state == "pending" }.forEach { add(Pending.Login(it, l)) } }
-            // A connector's sign-in lives on the phone that added it: another phone of the person could only fail.
-            p.grants.filter { g -> g.state == "pending" && p.accounts.any { it.id == g.account && hasSignIn(it) } }
+            // A connector's sign-in lives on the phone that added it: another phone of the person could only fail. One
+            // whose key or sign-in is on the server (level "Asks you") any of the person's phones approves.
+            p.grants.filter { g -> g.state == "pending" && p.accounts.any { it.id == g.account && (it.isServerConnector || hasSignIn(it)) } }
                 .forEach { add(Pending.Connector(it, p)) }
             p.sms.filter { it.state == "pending" }.forEach { add(Pending.Sms(it)) }
         }

@@ -19,7 +19,7 @@ import os from 'node:os'
 import path from 'node:path'
 import readline from 'node:readline'
 import { Readable } from 'node:stream'
-import { GATEWAY_TOKEN, secretsOf } from './connectors.mjs'
+import { GATEWAY_TOKEN, asksFirst, offForAgents, secretsOf } from './connectors.mjs'
 import { BIN, CONFIG_DIR, NODE, fill, readJson, writeJson } from './util.mjs'
 import { dropGrantFiles, grantDir, grantEnv, grantOf, readCache, readOnlyTool, writeCache } from './protected.mjs'
 import { signinState } from './signin.mjs'
@@ -119,39 +119,62 @@ const rpcError = (id, message, code = -32000) => ({ jsonrpc: '2.0', id: id ?? nu
 // ---------- OAuth (logins owned by the gateway) ----------
 
 const meta = new Map()
-/** Token and registration endpoints of the server's authorization server (RFC 9728 → RFC 8414, OpenID fallback). */
+/**
+ * Token and registration endpoints of the server's authorization server (RFC 9728 → RFC 8414, OpenID fallback).
+ * Kept for the life of the process, but only when every lookup got an answer: one that got none (no network, a
+ * timeout, a body cut off, 408, 429, 5xx, a bot check) is asked again next time. While the resource's own lookup got
+ * none (which sign-in server it has is unknown), or nothing was found and a lookup got none, it is an error, never a
+ * guess: a code or refresh token would go to that guess. A server that answers every lookup with a definite no gets
+ * the default paths.
+ */
 export async function authServer(serverUrl, f = fetch) {
   if (meta.has(serverUrl)) return meta.get(serverUrl)
   const u = new URL(serverUrl)
+  let unsure
+  const noAnswer = () => new Error(`no answer from the sign-in server of ${u.origin} (${unsure})`)
+  /** The metadata document at this address; null when there is none (or no answer, noted in `unsure`). */
+  const lookup = async (url) => {
+    let r, text
+    try {
+      r = await f(url, { signal: AbortSignal.timeout(10_000) })
+      if (r.ok) text = await r.text()
+    } catch (e) {
+      unsure ??= e.message
+      return null
+    }
+    if (r.status >= 500 || r.status === 408 || r.status === 429 || botCheck(r)) unsure ??= `a lookup answered ${r.status}`
+    if (!r.ok) return null
+    try {
+      const j = JSON.parse(text)
+      return j && typeof j === 'object' ? j : null
+    } catch {
+      return null
+    }
+  }
   let issuer = u.origin
   let scopes
   // The resource the tokens are for: the one the server names (RFC 9728), else its URL. DigitalOcean names
   // https://mcp.digitalocean.com for https://mcp.digitalocean.com/mcp and refuses tokens asked for the URL.
   let resource
   for (const p of [`/.well-known/oauth-protected-resource${u.pathname.replace(/\/$/, '')}`, '/.well-known/oauth-protected-resource']) {
-    try {
-      const r = await f(new URL(p, u.origin), { signal: AbortSignal.timeout(10_000) })
-      if (!r.ok) continue
-      const j = await r.json()
-      if (j.authorization_servers?.[0]) issuer = j.authorization_servers[0]
-      scopes = j.scopes_supported
-      if (typeof j.resource === 'string' && j.resource) resource = j.resource
-      break
-    } catch {}
+    const j = await lookup(new URL(p, u.origin))
+    if (!j) continue
+    if (j.authorization_servers?.[0]) issuer = j.authorization_servers[0]
+    scopes = j.scopes_supported
+    if (typeof j.resource === 'string' && j.resource) resource = j.resource
+    break
   }
+  if (unsure) throw noAnswer()
   const iu = new URL(issuer)
   const tail = iu.pathname.replace(/\/$/, '')
   for (const p of [`/.well-known/oauth-authorization-server${tail}`, `${tail}/.well-known/oauth-authorization-server`, `/.well-known/openid-configuration${tail}`, `${tail}/.well-known/openid-configuration`]) {
-    try {
-      const r = await f(new URL(p, iu.origin), { signal: AbortSignal.timeout(10_000) })
-      if (!r.ok) continue
-      const j = await r.json()
-      if (!j.token_endpoint) continue
-      const m = { ...j, scopes: scopes ?? j.scopes_supported, resource: resource ?? serverUrl }
-      meta.set(serverUrl, m)
-      return m
-    } catch {}
+    const j = await lookup(new URL(p, iu.origin))
+    if (!j?.token_endpoint) continue
+    const m = { ...j, scopes: scopes ?? j.scopes_supported, resource: resource ?? serverUrl }
+    if (!unsure) meta.set(serverUrl, m)
+    return m
   }
+  if (unsure) throw noAnswer()
   // Last resort (older servers): the default paths on the server's origin.
   const m = { token_endpoint: `${u.origin}/token`, authorization_endpoint: `${u.origin}/authorize`, registration_endpoint: `${u.origin}/register`, resource: resource ?? serverUrl }
   meta.set(serverUrl, m)
@@ -221,7 +244,7 @@ export function accessToken(store, name, c, { force = false, f = fetch } = {}) {
 
 /** The default redirect: a localhost page (the interactive login listens there or takes the pasted address). */
 export const LOCAL_REDIRECT = 'http://localhost:53682/callback'
-/** Logins started with --start and not finished yet (PKCE verifier, client), by state; 600, gone after 15 minutes. */
+/** Logins started with --start and not finished yet (PKCE verifier, client, token endpoint), by state; 600, gone after 15 minutes. */
 export const PENDING = path.join(CONFIG_DIR, 'gateway-pending.json')
 const PENDING_MS = 15 * 60_000
 
@@ -288,7 +311,7 @@ export async function startLogin(name, { redirect = LOCAL_REDIRECT, f = fetch, n
   const u = new URL(m.authorization_endpoint)
   u.search = new URLSearchParams({ response_type: 'code', client_id: clientId, redirect_uri: redirect, code_challenge: crypto.createHash('sha256').update(verifier).digest('base64url'), code_challenge_method: 'S256', state, resource: m.resource, ...(m.scopes?.length ? { scope: m.scopes.join(' ') } : {}) }).toString()
   const pending = Object.fromEntries(Object.entries(readJson(PENDING, {})).filter(([, p]) => p.expiresAt > now && p.connector !== name))
-  pending[state] = { connector: name, serverUrl: c.url, redirectUri: redirect, verifier, clientId, ...(clientSecret ? { clientSecret } : {}), expiresAt: now + PENDING_MS }
+  pending[state] = { connector: name, serverUrl: c.url, redirectUri: redirect, verifier, clientId, ...(clientSecret ? { clientSecret } : {}), tokenEndpoint: m.token_endpoint, resource: m.resource, expiresAt: now + PENDING_MS }
   writeJson(PENDING, pending)
   return { connector: name, url: u.toString(), redirectUri: redirect, state, expiresAt: new Date(now + PENDING_MS).toISOString() }
 }
@@ -314,7 +337,8 @@ export async function finishLogin(callbackUrl, { name, f = fetch, now = Date.now
     throw new Error(`${p.connector}: the service said ${q.get('error')}${q.get('error_description') ? ` (${q.get('error_description')})` : ''}`)
   }
   if (!q.get('code')) throw new Error('No code in the address.')
-  const m = await authServer(p.serverUrl, f)
+  // The code goes to the token endpoint of the server the sign-in started with (older waiting logins: look it up).
+  const m = p.tokenEndpoint ? { token_endpoint: p.tokenEndpoint, resource: p.resource } : await authServer(p.serverUrl, f)
   const t = await tokenRequest(m.token_endpoint, { grant_type: 'authorization_code', code: q.get('code'), redirect_uri: p.redirectUri, code_verifier: p.verifier, resource: m.resource }, p, f)
   saveLogin(p.connector, { serverUrl: p.serverUrl, clientId: p.clientId, ...(p.clientSecret ? { clientSecret: p.clientSecret } : {}), redirectUri: p.redirectUri, accessToken: t.access_token, refreshToken: t.refresh_token, expiresAt: t.expires_in ? Date.now() + t.expires_in * 1000 : undefined, at: Date.now() })
   done()
@@ -429,12 +453,16 @@ class Local {
     const p = spawn(cmd, args, { stdio: ['pipe', 'pipe', 'ignore'], cwd: os.homedir(), env: this.env })
     this.proc = p
     readline.createInterface({ input: p.stdout }).on('line', line => this.onLine(line))
-    p.on('exit', () => {
-      for (const { reject } of this.pending.values()) reject(new Error(`${this.name} stopped`))
+    const ended = err => {
+      for (const { reject } of this.pending.values()) reject(err)
       this.pending.clear()
       if (this.proc === p) (this.proc = null), (this.ready = null)
-    })
-    p.on('error', () => {})
+    }
+    p.on('exit', () => ended(new Error(`${this.name} stopped`)))
+    // A command that does not start (ENOENT, EACCES) emits 'error' and never 'exit': fail its calls at once.
+    p.on('error', err => ended(new Error(`${this.name} did not start: ${err.message}`)))
+    // A server that exits before it reads its input: the next write gets EPIPE. Unhandled, that ends the gateway.
+    p.stdin.on('error', () => {})
     this.ready = (async () => {
       const init = await this.call('initialize', { protocolVersion: PROTOCOL, capabilities: { roots: { listChanged: false } }, clientInfo: { name: 'taskdesk-gateway', version: '1' } }, 120_000)
       this.write({ jsonrpc: '2.0', method: 'notifications/initialized' })
@@ -455,7 +483,8 @@ class Local {
     this.timer.unref?.()
   }
   write(m) {
-    this.proc?.stdin.write(`${JSON.stringify(m)}\n`)
+    const stdin = this.proc?.stdin
+    if (stdin && !stdin.destroyed && stdin.writable) stdin.write(`${JSON.stringify(m)}\n`)
   }
   call(method, params, ms = CALL_MS) {
     const id = `g${++this.seq}`
@@ -546,7 +575,7 @@ async function protectedCall(store, name, c, req, res, body, { locals, runComman
   const answer = async m => {
     if (m.id === undefined) return null
     if (!grant) {
-      if (!FREE.has(m.method)) return rpcError(m.id, `${name} is protected: it runs only after its owner approves it on their iPhone (Taskdesk asks when a task calls it).`)
+      if (!FREE.has(m.method)) return rpcError(m.id, `${name} asks you first (level "Asks you"): it runs only after its owner approves it on their phone (Taskdesk asks when a task calls it).`)
       if (m.method === 'ping') return { jsonrpc: '2.0', id: m.id, result: {} }
       if (cache?.[m.method === 'initialize' ? 'init' : 'tools']) {
         if (m.method === 'initialize') return { jsonrpc: '2.0', id: m.id, result: { ...cache.init, protocolVersion: m.params?.protocolVersion ?? cache.init.protocolVersion ?? PROTOCOL } }
@@ -586,6 +615,23 @@ async function protectedCall(store, name, c, req, res, body, { locals, runComman
   send(res, 200, Array.isArray(j) ? answers : answers[0])
 }
 
+/** For a connector at "Asks you" without an approval: the refusal of every message that is not initialize, ping,
+ *  tools/list or a notification, or null when all of them may pass. */
+export function asksRefusal(name, body) {
+  let j
+  const text = `${name} asks you first (level "Asks you"): it runs only after its owner approves it on their phone (Taskdesk asks when a task calls it).`
+  try {
+    j = JSON.parse(body.toString())
+  } catch {
+    // No JSON-RPC message (a GET for a stream, a DELETE, a broken body): nothing passes without an approval.
+    return rpcError(null, text)
+  }
+  const list = Array.isArray(j) ? j : [j]
+  if (list.every(m => m?.id === undefined || FREE.has(m?.method))) return null
+  const answers = list.filter(m => m?.id !== undefined).map(m => rpcError(m.id, text))
+  return Array.isArray(j) ? answers : answers[0]
+}
+
 // ---------- Server ----------
 
 /**
@@ -604,14 +650,23 @@ export function serve({ hosts, port = gatewayPort(), single, runCommand = () => 
     // One answer for a wrong key, an unknown person and a wrong path: nothing tells who is on this server.
     const want = store?.secret(TOKEN_NAME)
     if (!sameKey(req.headers.authorization, want)) return send(res, 403, { error: 'forbidden' })
-    if (m[2] === 'connectors') return send(res, 200, { connectors: Object.keys(store.connectors()).sort() })
+    // A connector at "Never for agents" (connectors.mjs offForAgents) is not listed and refuses every call; one at "Asks
+    // you" (asksFirst) is not listed either: Taskdesk hands it to a task through its approval endpoint.
+    if (m[2] === 'connectors') return send(res, 200, { connectors: Object.entries(store.connectors()).filter(([, c]) => !offForAgents(c) && !asksFirst(c)).map(([n]) => n).sort() })
     const name = m[3]
     const c = store.connectors()[name]
     if (!c) return send(res, 404, rpcError(null, `no connector ${name} on the server`))
+    if (offForAgents(c)) return send(res, 200, rpcError(null, `${name} is turned off for agents (level "Never for agents"). Only the person can change that, in Taskdesk › Connectors.`))
     const chunks = []
     for await (const ch of req) chunks.push(ch)
     const body = Buffer.concat(chunks)
     if (c.protected) return protectedCall(store, name, c, req, res, body, { locals, runCommand })
+    // "Asks you" (asksFirst): without an approval's headers only initialize, ping and tools/list (the tool names, no
+    // data); with them the call runs as usual, with the key or sign-in the kit keeps (nothing is minted).
+    if (asksFirst(c) && !grantOf(req)) {
+      const refused = asksRefusal(name, body)
+      if (refused) return send(res, 200, refused)
+    }
     if (c.type === 'stdio') {
       const id = `${store.name}/${name}`
       // A Google account past its maximum age (signin.mjs): its token file goes now, and the running server with

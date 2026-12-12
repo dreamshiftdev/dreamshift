@@ -9,6 +9,10 @@
 //   POST /api/logins/check      { connector } | { service, name } → the check, and the page again
 //   POST /api/logins/secret       { service, name, value } → stores it (value on the kit's stdin), checks it
 //   POST /api/logins/vault-client { provider, clientId? } → admin sets or clears the server's protected-account OAuth client
+//   POST /api/logins/level        { name, level } → a connector's level (free, approval, never; levelOf in logins.ts says
+//                               which it can have: every connector all three, one whose sign-in is on the phone not
+//                               free); the person only, never an agent: an agent must not turn a connector back on or
+//                               lower its level
 // Single-user Taskdesk has no per-person kit: { available: false }.
 import { actingPerson, isAdmin } from '../authz.ts';
 import type http from 'node:http';
@@ -16,14 +20,14 @@ import type { Router } from './router.ts';
 import { json, readBody, route } from './router.ts';
 import type { Ctx } from '../ctx.ts';
 import { getPerson, isMultiplayer, type Person } from '../people.ts';
-import { KitError, checkConnector, checkSecretItem, loginFinish, loginStart, setSecretItem } from '../kit.ts';
+import { KitError, checkConnector, checkSecretItem, kitText, loginFinish, loginStart, setSecretItem } from '../kit.ts';
 import { loopbackCallback, takeSignin } from '../oauthcallback.ts';
 import { lastLogins, markAppLogin, refreshLogins } from '../logins.ts';
 import { forgetPersonServers } from '../mcp.ts';
 import { noSigninHost, noteWebReturn, openAddress, publicHost, signinRedirect } from './connectors.ts';
 import { signinReturnOrigin, signinReturnStatus, startLink } from '../signinreturn.ts';
 import { googleTicket } from '../googlesignin.ts';
-import { setVaultClient, vaultClientsState } from '../vault.ts';
+import { setAccountLevel, setKitAsk, setVaultClient, vaultClientsState } from '../vault.ts';
 
 function me(ctx: Ctx): Person | null {
   if (!isMultiplayer()) return null;
@@ -118,6 +122,24 @@ export function register(router: Router) {
         // A check right away when one is known (no value in the answer either way).
         const r = await checkSecretItem(p, service, name).catch(() => null);
         return json(res, 200, { ok: true, ...(r ? { result: r } : {}), ...(await page(p, ctx)) });
+      }
+      if (what === 'level' && method === 'POST') {
+        if (ctx.actor.kind === 'agent' || ctx.via) return json(res, 403, { error: "Only the person sets a connector's level, in Taskdesk › Connectors." });
+        const body = await readBody(req);
+        const name = String(body.name ?? '');
+        const level = String(body.level ?? '');
+        const row = (await refreshLogins(p, { notify: false })).connectors.find((c) => c.name === name);
+        if (!row) return json(res, 404, { error: 'No such connector.' });
+        if (!(row.levels as string[]).includes(level)) return json(res, 400, { error: row.group === 'protected' ? 'Its sign-in stays on your phone: “Asks you” or “Never for agents”.' : level === 'approval' ? '“Asks you” needs Taskdesk on a shared server and a connector name of lowercase letters, digits and dashes (2 to 40).' : 'A level is free, approval or never.' });
+        if (row.group === 'protected') setAccountLevel(p.id, name, level as 'approval' | 'never');
+        else {
+          await kitText(p, ['level', name, level]);
+          // "Asks you": tasks get it through Taskdesk's approval endpoint from their next turn (vaultmcp.ts); another
+          // level ends its open requests and accesses now.
+          setKitAsk(p.id, name, level === 'approval');
+        }
+        forgetPersonServers(p.id);
+        return json(res, 200, { ok: true, ...(await page(p, ctx)) });
       }
       if (what === 'vault-client' && method === 'POST') {
         if (!isAdmin(ctx)) return json(res, 403, { error: 'Only an admin can change the server OAuth client.' });

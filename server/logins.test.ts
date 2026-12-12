@@ -130,6 +130,38 @@ test('summarize: groups by how a connector signs in, its keys as secret ids, a m
   assert.deepEqual(s.broken.map((b) => [b.id, b.reason]), [['connector:chat', 'Key missing: CHAT_TOKEN']]);
 });
 
+test('levels: a phone sign-in asks you (or is off), every other connector fills at once (or is off); off needs nobody', () => {
+  // Every connector fills at once by default and can be set to any level on a shared server.
+  assert.deepEqual(L.levelOf({}, true), { level: 'free', levels: ['free', 'approval', 'never'] });
+  assert.deepEqual(L.levelOf({ level: 'never' }, true), { level: 'never', levels: ['free', 'approval', 'never'] });
+  assert.deepEqual(L.levelOf({ level: 'approval' }, true), { level: 'approval', levels: ['free', 'approval', 'never'] });
+  // Without a shared server there is no approval path: "Asks you" only to change a connector already at it.
+  assert.deepEqual(L.levelOf({}, false), { level: 'free', levels: ['free', 'never'] });
+  assert.deepEqual(L.levelOf({ level: 'approval' }, false), { level: 'approval', levels: ['free', 'approval', 'never'] });
+  assert.deepEqual(L.levelOf({ name: 'My.Server_1' }, true), { level: 'free', levels: ['free', 'never'] });
+  assert.deepEqual(L.levelOf({ name: 'linear' }, true), { level: 'free', levels: ['free', 'approval', 'never'] });
+  assert.deepEqual(L.levelOf({ protected: 'google' }), { level: 'approval', levels: ['approval', 'never'] });
+  assert.deepEqual(L.levelOf({ protected: 'google', level: 'never' }), { level: 'never', levels: ['approval', 'never'] });
+  const st = L.withVaultLevels(
+    {
+      person: 'alice',
+      port: 7391,
+      connectors: [
+        { name: 'google-home', kind: 'local', email: 'me@home.example', protected: 'google' },
+        { name: 'microsoft-home', kind: 'local', email: 'me@home.example', protected: 'microsoft', level: 'never' as const },
+        { name: 'bank', kind: 'login', signedIn: true, state: 'error' as const, level: 'never' as const },
+        { name: 'code', kind: 'key', keys: ['CODE_TOKEN'], level: 'never' as const },
+      ],
+    },
+    // The phone's accounts hold the level of their connectors; the kit's word for them does not count.
+    [{ connector: 'google-home', off: true }, { connector: 'microsoft-home' }],
+  );
+  const s = L.summarize(st, []);
+  const by = Object.fromEntries(s.connectors.map((c) => [c.name, c.level]));
+  assert.deepEqual(by, { 'google-home': 'never', 'microsoft-home': 'approval', bank: 'never', code: 'never' });
+  assert.deepEqual(s.broken, []);
+});
+
 test('summarize: a Google account the kit keeps is broken when signed out, with "Sign in again" and its end', () => {
   const g = {
     person: 'alice',
