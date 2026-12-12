@@ -573,7 +573,7 @@ struct BehaviorView: View {
             Section {
                 Toggle(tr("Haptics"), isOn: $haptics)
                     .tint(Palette.live)
-            } footer: {
+            } header: { Text(tr("Touch")) } footer: {
                 Text(tr("On (default): a light tap when you send, a firmer one when you answer a card, and one when the open task needs you or is done. Off: no taps from Taskdesk. The system's own haptics setting still applies. This device only."))
             }
             if store.me != nil {
