@@ -6,7 +6,6 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { clearShellKeys } from './testenv.ts';
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'td-noaccount-'));
 const data = path.join(dir, 'data');
@@ -21,7 +20,7 @@ process.env.TASKDESK_CRASH_RETRIES = '0';
 process.env.TASKDESK_ACCOUNT_USAGE = 'off';
 process.env.TASKDESK_SECRETS_DIR = path.join(dir, 'secrets');
 for (const k of Object.keys(process.env)) if (k.startsWith('TASKDESK_ACCOUNT_') && k !== 'TASKDESK_ACCOUNT_USAGE') delete process.env[k];
-clearShellKeys();
+for (const k of ['GH_TOKEN', 'ANTHROPIC_API_KEY', 'CODEX_API_KEY', 'CLAUDE_CODE_OAUTH_TOKEN', 'OPENAI_API_KEY']) delete process.env[k]; // the shell's own keys would count here (#1313)
 // Nothing may start: with no account no session runs (the wrapper would record it).
 fs.writeFileSync(path.join(dir, 'sudo'), `#!/bin/bash\n[ "$1" = -n ] || exit 1\nshift\nexec "$@"\n`, { mode: 0o755 });
 fs.writeFileSync(path.join(dir, 'taskdesk-as'), `#!/bin/bash\necho "$*" >> '${log}/started'\nexit 1\n`, { mode: 0o755 });
