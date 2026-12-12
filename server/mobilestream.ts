@@ -14,7 +14,8 @@
 // No server-wide counter goes out (it would tell of other people's work).
 // Changes are batched per stream: `task` at most once per GAP_MS, `tasks` at most once per LIST_GAP_MS. At every
 // heartbeat each stream's token is checked again (`still`, mobile.ts: the same check as a request): a revoked token or
-// a removed person ends it. At most MAX_PER_PERSON streams per person (single-user: all phones share one cap): a new
+// a removed person ends it. mobile.ts also watches the token files and asks for that check at once on a change
+// (`recheckStreams`, `closeStreamsFor`). At most MAX_PER_PERSON streams per person (single-user: all phones share one cap): a new
 // one ends the oldest, which first gets `replaced` (a live phone then polls for a while instead of coming straight
 // back and pushing out another one; a phone that changed networks left its old one dead, and that one just goes).
 // `?task=<id>` names the open chat (a readable task only, checked again before every write): the agent's text of that
@@ -224,15 +225,33 @@ function close(s: Stream, last?: string) {
 }
 
 let beating = false;
+let again = false;
 async function heartbeat() {
-  // A slow check (whois) never runs twice at once.
-  if (beating) return;
+  // A slow check (whois) never runs twice at once; one asked for meanwhile runs right after it.
+  if (beating) {
+    again = true;
+    return;
+  }
   beating = true;
   try {
-    await beatAll();
+    do {
+      again = false;
+      await beatAll();
+    } while (again);
   } finally {
     beating = false;
   }
+}
+
+/** The phone tokens changed (mobile.ts watches their files): every stream's token is checked again now, not only at
+ *  the next heartbeat, so a revoked or rotated token ends its streams at once. */
+export function recheckStreams() {
+  if (streams.size) void heartbeat();
+}
+
+/** Ends every open stream of this person (null: the single-user one), e.g. when their token is gone. */
+export function closeStreamsFor(person: string | null) {
+  for (const s of [...streams]) if (s.ctx.person === person) close(s);
 }
 async function beatAll() {
   for (const s of [...streams]) {

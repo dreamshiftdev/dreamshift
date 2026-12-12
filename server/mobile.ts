@@ -26,7 +26,7 @@ import { meshConfig } from './mesh.ts';
 import { SHARE_PREFIX, servePhoneShare } from './meshshare.ts';
 import { jsonCached, jsonCachedBy, requestUrl } from './routes/router.ts';
 import { toWire } from './publictask.ts';
-import { openStream } from './mobilestream.ts';
+import { closeStreamsFor, openStream, recheckStreams } from './mobilestream.ts';
 import { idempotent, IDEMPOTENT_SERVER_HEADER, tapBody } from './idempotency.ts';
 import { forgetPhoneSeen, notePhoneSeen, notifyTest, previewOf, registerPhone, removeDevice } from './push.ts';
 import { quietAway, viewOf } from '../web/view.ts';
@@ -106,6 +106,42 @@ export function ensureMobileTokens(): void {
     if (fs.existsSync(TOKENS_DIR)) fs.chmodSync(TOKENS_DIR, 0o700);
   } catch {
     // not ours to change
+  }
+}
+
+/** Watches the phone tokens' files while push streams are open (mobilestream.ts): a token deleted, rotated or
+ *  rewritten ends the streams it no longer lets in at once (the heartbeat's own check stays as the backstop). The
+ *  pairing script and an admin change these files on disk; no route here does. */
+let tokenWatch = false;
+function watchTokens() {
+  if (tokenWatch) return;
+  tokenWatch = true;
+  let due: NodeJS.Timeout | null = null;
+  const changed = (person?: string) => {
+    // A person's token file is gone: their streams end now (no check needed).
+    if (person && !readToken(path.join(TOKENS_DIR, person))) closeStreamsFor(person);
+    if (due) return;
+    due = setTimeout(() => {
+      due = null;
+      recheckStreams();
+    }, 50);
+    due.unref();
+  };
+  const watch = (dir: string, pick: (f: string | null) => void) => {
+    try {
+      fs.watch(dir, { persistent: false }, (_e, f) => pick(f == null ? null : String(f))).on('error', () => {});
+    } catch {
+      // The folder cannot be watched: the heartbeat still checks.
+    }
+  };
+  if (isMultiplayer()) {
+    fs.mkdirSync(TOKENS_DIR, { recursive: true, mode: 0o700 });
+    watch(TOKENS_DIR, (f) => changed(f !== null && PERSON_ID.test(f) ? f : undefined));
+  } else {
+    // Single-user: the one token file in the data folder (only its name counts; the folder changes all the time).
+    watch(DATA_DIR, (f) => {
+      if (f === null || f === path.basename(TOKEN_FILE)) changed();
+    });
   }
 }
 
@@ -663,6 +699,7 @@ export function mobileHandler(api: ApiHandler, media: Handler, whois: Whois = ta
         // loads them then instead of polling; only about tasks this person may read.
         if (url.pathname === '/api/stream' && method === 'GET') {
           // At every heartbeat the token is checked again like a new request: a revoked one or a removed person ends it.
+          watchTokens();
           return void openStream(ctx, req, res, url, async () => (await mobileCtxFor(req, whois))?.person === ctx.person);
         }
         // A send the app repeats after it lost the answer (same Idempotency-Key) gets the first answer again instead of
