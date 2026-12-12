@@ -96,7 +96,7 @@ fun CreateServerScreen(watchOnly: Boolean, onBack: () -> Unit, onConnect: (Strin
         when {
             e != null -> EndView(e) { PhoneSetup.forget(joined = e.str("why") == "joined"); onBack() }
             showWatch -> WatchView(watch)
-            m == null -> Busy(tr("Starting"))
+            m == null -> Busy(tr("One moment…"))
             step == "provider" -> ProviderStep(m)
             step == "token" -> TokenStep(m)
             step == "plan" -> PlanStep(m)
@@ -170,7 +170,7 @@ private fun TokenStep(m: JsonObject) {
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, autoCorrectEnabled = false),
             enabled = busy.isEmpty(),
         )
-        OutlinedButton(onClick = { token = clip.getText()?.text?.trim().orEmpty() }, enabled = busy.isEmpty()) { Text(tr("Paste")) }
+        OutlinedButton(onClick = { token = clip.getText()?.text?.trim().orEmpty() }, enabled = busy.isEmpty()) { Text(tr("Paste token")) }
     }
     if (busy.isNotEmpty()) Busy(tr(busy))
     ErrorText(m)
@@ -190,14 +190,13 @@ private fun PlanStep(m: JsonObject) {
     Pending(m)
     if (m.str("kind") == "setup") {
         val vps = m.objs("vps")
-        if (vps.isEmpty()) {
-            Text(tr("No VPS waits for its setup at {provider}.", "provider" to name), color = p.inkMuted)
-            m.str("buyUrl").takeIf { it.isNotEmpty() }?.let { url -> OutlinedButton(onClick = { openUrl(ctx, url) }) { Text(tr("Buy a VPS at {provider}", "provider" to name)) } }
-        }
+        if (vps.isEmpty()) Text(tr("No VPS waits for its setup at {provider}.", "provider" to name), color = p.inkMuted)
+        else Text(tr("Pick the VPS to set up"), style = MaterialTheme.typography.labelLarge, color = p.inkMuted)
         Column(Modifier.selectableGroup(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             vps.forEach { v -> Row1(v.str("id") == m.str("vpsId"), v.str("hostname").ifEmpty { v.str("ip") }, listOf(v.str("plan"), v.str("spec"), v.str("ip")).filter { it.isNotEmpty() }.joinToString(" · ")) { PhoneSetup.act("vps", mapOf("id" to v.str("id"))) } }
         }
-        TextButton(onClick = { PhoneSetup.act("reload") }) { Text(tr("Reload")) }
+        TextButton(onClick = { PhoneSetup.act("reload") }) { Text(tr("Load again")) }
+        m.str("buyUrl").takeIf { it.isNotEmpty() }?.let { url -> TextButton(onClick = { openUrl(ctx, url) }) { Text(tr("Buy a VPS at {provider}", "provider" to name)) } }
     } else {
         val regions = m.objs("regions")
         if (regions.isNotEmpty()) {
@@ -225,7 +224,7 @@ private fun PlanStep(m: JsonObject) {
         onClick = { PhoneSetup.act("create") },
         enabled = busy.isEmpty() && !m.bool("creating") && (m.str("kind") == "setup" && m.str("vpsId").isNotEmpty() || m.str("size").isNotEmpty()),
         modifier = Modifier.fillMaxWidth(),
-    ) { Text(if (price.isNotEmpty()) tr("Create server · {price}", "price" to price) else tr("Set up this server")) }
+    ) { Text(if (m.str("kind") == "setup") tr("Set up this server") else if (price.isNotEmpty()) tr("Create server · {price}", "price" to price) else tr("Create server")) }
     Text(tr("{provider} bills you directly. One server per tap.", "provider" to name), color = p.inkFaint, style = MaterialTheme.typography.bodySmall)
 }
 
@@ -237,15 +236,17 @@ private fun Pending(m: JsonObject) {
     val ctx = LocalContext.current
     val name = pd.str("providerName")
     WarnBox {
+        Text(tr("A server creation at {provider} did not finish.", "provider" to name), color = p.ink)
+        pd.obj("server")?.let { s -> s.str("name").ifEmpty { s.str("id") } }?.takeIf { it.isNotEmpty() }?.let { Text(tr("Server: {name}", "name" to it), color = p.ink) }
         Text(
-            if (pd.str("blocked").isNotEmpty()) tr("{provider} does not show the server of the try before. Check its console, then choose Forget it.", "provider" to name)
-            else tr("A server creation at {provider} did not finish. Create finds its server instead of making a second one.", "provider" to name),
+            if (pd.str("blocked").isNotEmpty() || !pd.bool("same")) tr("Check its console, then forget it here.")
+            else tr("Create finds its server instead of making a second one."),
             color = p.ink,
         )
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             pd.str("consoleUrl").takeIf { it.isNotEmpty() }?.let { url -> TextButton(onClick = { openUrl(ctx, url) }) { Text(tr("Open the console")) } }
             if (m.bool("confirmForget")) {
-                TextButton(onClick = { PhoneSetup.act("forget", mapOf("sure" to "1")) }) { Text(tr("Forget it"), color = p.danger) }
+                TextButton(onClick = { PhoneSetup.act("forget", mapOf("sure" to "1")) }) { Text(tr("Forget it for good"), color = p.danger) }
                 TextButton(onClick = { PhoneSetup.act("unforget") }) { Text(tr("Keep it")) }
             } else TextButton(onClick = { PhoneSetup.act("forget") }) { Text(tr("Forget it")) }
         }

@@ -69,7 +69,7 @@ struct WelcomeView: View {
         // The new server's join code (the setup watch): join it only on the person's yes, like a link from elsewhere.
         .alert(tr("Connect to your new server?"), isPresented: Binding(get: { engine.join != nil && !joining && joinError == nil }, set: { if !$0 && !joining { engine.join = nil } }), presenting: engine.join) { offer in
             Button(tr("Connect")) { connect(offer) }
-            Button(tr("Cancel"), role: .cancel) {}
+            Button(tr("Not now"), role: .cancel) {}
         } message: { offer in
             Text(tr("Taskdesk at {control} ({ip}). Connect only to your own server.", ["control": offer.control, "ip": offer.ip]))
         }
@@ -221,7 +221,7 @@ struct CreateServerView: View {
                             .font(.title3).foregroundStyle(m.provider == p.id ? Palette.ink : Palette.inkFaint)
                         VStack(alignment: .leading, spacing: 2) {
                             Text(p.name).font(.subheadline.weight(.semibold)).foregroundStyle(Palette.ink)
-                            if !p.note.isEmpty { Text(p.note).font(.footnote).foregroundStyle(Palette.inkMuted) }
+                            if !p.note.isEmpty { Text(tr(p.note)).font(.footnote).foregroundStyle(Palette.inkMuted) }
                         }
                         Spacer(minLength: 0)
                     }
@@ -250,7 +250,7 @@ struct CreateServerView: View {
                 }
                 .buttonStyle(PressableStyle())
             }
-            if !m.tokenHelp.isEmpty { Text(m.tokenHelp).font(.footnote).foregroundStyle(Palette.inkMuted) }
+            if !m.tokenHelp.isEmpty { Text(tr(m.tokenHelp)).font(.footnote).foregroundStyle(Palette.inkMuted) }
             HStack(spacing: 8) {
                 SecureField(m.tokenMasked.isEmpty ? tr("API token") : m.tokenMasked, text: $token)
                     .textInputAutocapitalization(.never).autocorrectionDisabled()
@@ -272,14 +272,18 @@ struct CreateServerView: View {
     private func planStep(_ m: CreateModel) -> some View {
         VStack(alignment: .leading, spacing: 14) {
             if m.kind == "setup" {
-                Text(tr("Pick the VPS to set up")).font(.footnote.weight(.semibold)).foregroundStyle(Palette.inkMuted)
+                if m.vps.isEmpty {
+                    Text(tr("No VPS waits for its setup at {provider}.", ["provider": m.providerName])).font(.footnote).foregroundStyle(Palette.inkMuted)
+                } else {
+                    Text(tr("Pick the VPS to set up")).font(.footnote.weight(.semibold)).foregroundStyle(Palette.inkMuted)
+                }
                 ForEach(m.vps) { v in
                     choiceRow(selected: m.vpsId == v.id, title: v.hostname.isEmpty ? v.id : v.hostname,
                               subtitle: [v.plan, v.spec, v.ip].filter { !$0.isEmpty }.joined(separator: " · ")) { engine.act("vps", ["id": v.id]) }
                 }
                 Button(tr("Load again")) { engine.act("reload") }.font(.footnote.weight(.semibold))
                 if let u = URL(string: m.buyUrl), PhoneSetupRules.allowed(u) {
-                    Button(tr("Buy a VPS")) { UIApplication.shared.open(u) }.font(.footnote.weight(.semibold))
+                    Button(tr("Buy a VPS at {provider}", ["provider": m.providerName])) { UIApplication.shared.open(u) }.font(.footnote.weight(.semibold))
                 }
             } else {
                 if !m.regions.isEmpty {
@@ -291,7 +295,7 @@ struct CreateServerView: View {
                 }
                 Text(tr("Size")).font(.footnote.weight(.semibold)).foregroundStyle(Palette.inkMuted)
                 ForEach(m.tiers) { t in
-                    choiceRow(selected: m.tier == t.id, title: t.label, subtitle: t.note, trailing: t.available ? t.price : tr("Not offered here")) {
+                    choiceRow(selected: m.tier == t.id, title: t.label, subtitle: t.note.isEmpty ? "" : tr(t.note), trailing: t.available ? t.price : tr("Not sold in this region")) {
                         engine.act("tier", ["id": t.id])
                     }
                     .disabled(!t.available)
@@ -301,7 +305,7 @@ struct CreateServerView: View {
             pendingBlock(m)
             busyLine(m)
             errorLine(m)
-            primary(m.price.isEmpty ? tr("Create server") : tr("Create server · {price}", ["price": m.price]), disabled: m.creating || !m.busy.isEmpty) {
+            primary(m.kind == "setup" ? tr("Set up this server") : m.price.isEmpty ? tr("Create server") : tr("Create server · {price}", ["price": m.price]), disabled: m.creating || !m.busy.isEmpty) {
                 engine.act("create")
             }
             Text(tr("{provider} bills you directly. One server per tap.", ["provider": m.providerName]))
@@ -321,8 +325,8 @@ struct CreateServerView: View {
 
     private func endView(_ w: WatchState) -> some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text(w.title).font(.title3.weight(.semibold)).foregroundStyle(Palette.ink)
-            if !w.body.isEmpty { Text(w.body).font(.callout).foregroundStyle(Palette.inkMuted).textSelection(.enabled) }
+            Text(tr(w.title.isEmpty ? "The setup ended" : w.title)).font(.title3.weight(.semibold)).foregroundStyle(Palette.ink)
+            if !w.body.isEmpty { Text(tr(w.body)).font(.callout).foregroundStyle(Palette.inkMuted).textSelection(.enabled) }
             primary(tr("Back")) { back() }
         }
     }
@@ -336,7 +340,7 @@ struct CreateServerView: View {
                     VStack(alignment: .leading, spacing: 4) {
                         Text(tr("A server creation at {provider} did not finish.", ["provider": p.providerName]))
                         if !p.serverName.isEmpty { Text(tr("Server: {name}", ["name": p.serverName])) }
-                        if !p.blocked.isEmpty || !p.same { Text(tr("Check its console, then forget it here.")) }
+                        Text(!p.blocked.isEmpty || !p.same ? tr("Check its console, then forget it here.") : tr("Create finds its server instead of making a second one."))
                     }
                 }
                 HStack(spacing: 14) {
@@ -351,13 +355,16 @@ struct CreateServerView: View {
                     }
                 }
                 .font(.footnote.weight(.semibold))
+                if m.confirmForget {
+                    Text(tr("Only when no server was made, or you deleted it: Taskdesk then no longer looks for it.")).font(.caption).foregroundStyle(Palette.inkMuted)
+                }
             }
         }
     }
 
     @ViewBuilder private func busyLine(_ m: CreateModel) -> some View {
         if !m.busy.isEmpty {
-            HStack(spacing: 10) { ProgressView(); Text(m.busy).font(.footnote).foregroundStyle(Palette.inkMuted) }
+            HStack(spacing: 10) { ProgressView(); Text(tr(m.busy)).font(.footnote).foregroundStyle(Palette.inkMuted) }
         }
     }
 
@@ -417,14 +424,14 @@ struct WatchView: View {
             if !watch.steps.isEmpty {
                 ProgressView(value: Double(watch.doneSteps), total: Double(max(watch.steps.count, 1))).tint(Palette.ink)
             }
-            Text(watch.title).font(.title3.weight(.semibold)).foregroundStyle(Palette.ink)
-            if !watch.body.isEmpty { Text(watch.body).font(.callout).foregroundStyle(Palette.inkMuted).textSelection(.enabled) }
+            Text(tr(watch.title)).font(.title3.weight(.semibold)).foregroundStyle(Palette.ink)
+            if !watch.body.isEmpty { Text(tr(watch.body)).font(.callout).foregroundStyle(Palette.inkMuted).textSelection(.enabled) }
             VStack(alignment: .leading, spacing: 10) {
                 ForEach(watch.steps) { s in
                     HStack(alignment: .top, spacing: 10) {
                         icon(s.status).frame(width: 20, height: 20)
                         VStack(alignment: .leading, spacing: 2) {
-                            Text(s.label).font(.subheadline).foregroundStyle(s.status == "pending" ? Palette.inkMuted : Palette.ink)
+                            Text(tr(s.label)).font(.subheadline).foregroundStyle(s.status == "pending" ? Palette.inkMuted : Palette.ink)
                             if !s.text.isEmpty { Text(s.text).font(.caption).foregroundStyle(s.status == "failed" ? Palette.danger : Palette.inkMuted) }
                         }
                     }
@@ -434,8 +441,8 @@ struct WatchView: View {
             if let fix = watch.fix {
                 Notice(tone: .warn) {
                     VStack(alignment: .leading, spacing: 4) {
-                        Text(fix.text)
-                        if !fix.ports.isEmpty { Text(tr("Ports: {ports}", ["ports": fix.ports])).font(.caption) }
+                        Text(tr("Open these ports in {name}'s firewall: {ports}", ["name": fix.name, "ports": fix.ports])).fontWeight(.semibold)
+                        Text(tr(fix.text)).font(.caption)
                     }
                 }
             }

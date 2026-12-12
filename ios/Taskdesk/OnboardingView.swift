@@ -218,9 +218,9 @@ struct OnboardingView: View {
     private var intro: some View {
         VStack(alignment: .leading, spacing: 14) {
             heading(tr("How Taskdesk works"))
-            card("checklist", tr("Tasks: each task is an agent that works until it is done or needs you."))
-            card("bell.badge", tr("Cards and Needs you: when an agent needs you, a card lands in Needs you. Answer it right there."))
-            card("iphone", tr("This phone: approvals, sign-ins and a push when a task needs you."))
+            card("checklist", tr("Tasks"), tr("Each task is an agent that works until it is done or needs you."))
+            card("bell.badge", tr("Cards and Needs you"), tr("When an agent needs you, a card lands in Needs you. Answer it right there."))
+            card("iphone", tr("This phone"), tr("Approvals, sign-ins and a push when a task needs you."))
             primary(tr("Start setup")) { await finish(then: "agent") }
         }
     }
@@ -243,10 +243,13 @@ struct OnboardingView: View {
         .padding(14).raisedCard()
     }
 
-    private func card(_ symbol: String, _ text: String) -> some View {
+    private func card(_ symbol: String, _ title: String, _ text: String) -> some View {
         HStack(alignment: .top, spacing: 12) {
             Image(systemName: symbol).font(.title3).foregroundStyle(Palette.ink).frame(width: 28)
-            Text(text).font(.callout).foregroundStyle(Palette.ink).fixedSize(horizontal: false, vertical: true)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title).font(.subheadline.weight(.semibold)).foregroundStyle(Palette.ink)
+                Text(text).font(.callout).foregroundStyle(Palette.inkMuted).fixedSize(horizontal: false, vertical: true)
+            }
             Spacer(minLength: 0)
         }
         .padding(14).raisedCard()

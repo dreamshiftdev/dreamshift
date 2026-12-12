@@ -86,9 +86,9 @@ struct SetupChecklistSheet: View {
             HStack(alignment: .top, spacing: 10) {
                 icon(item.state).frame(width: 22, height: 22)
                 VStack(alignment: .leading, spacing: 3) {
-                    Text(item.title).font(.subheadline.weight(.semibold))
+                    Text(tr(item.title)).font(.subheadline.weight(.semibold))
                         .foregroundStyle(item.state == "skipped" || item.state == "declined" ? Palette.inkFaint : Palette.ink)
-                    if let about = item.about, !about.isEmpty { Text(about).font(.footnote).foregroundStyle(Palette.inkMuted) }
+                    if let about = item.about, !about.isEmpty { Text(tr(about)).font(.footnote).foregroundStyle(Palette.inkMuted) }
                     if let d = item.detail, !d.isEmpty, item.state != "todo" { Text(d).font(.caption).foregroundStyle(Palette.inkFaint) }
                 }
                 Spacer(minLength: 0)
@@ -96,7 +96,7 @@ struct SetupChecklistSheet: View {
             if item.isOpen, let why = item.phone, !why.isEmpty {
                 Notice(tone: .warn) {
                     VStack(alignment: .leading, spacing: 8) {
-                        Text(why)
+                        Text(tr(why))
                         if codeFor == item.id, let code {
                             computerCode(code)
                         } else {

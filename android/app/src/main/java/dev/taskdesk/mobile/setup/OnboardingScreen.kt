@@ -137,7 +137,7 @@ private fun Buttons(busy: Boolean, primary: String, enabled: Boolean = true, onP
 private fun HelloStep(busy: Boolean, onDone: (String) -> Unit, onSkip: () -> Unit) {
     var name by remember { mutableStateOf("") }
     Title(tr("What should Taskdesk call you?"))
-    OutlinedTextField(value = name, onValueChange = { name = it }, singleLine = true, label = { Text(tr("Your name")) }, modifier = Modifier.fillMaxWidth())
+    OutlinedTextField(value = name, onValueChange = { name = it }, singleLine = true, label = { Text(tr("Your first name")) }, modifier = Modifier.fillMaxWidth())
     Buttons(busy, tr("Continue"), onPrimary = { onDone(name) }, onSkip = onSkip)
 }
 
@@ -197,7 +197,7 @@ private fun GithubStep(api: Api, busy: Boolean, onDone: () -> Unit, onSkip: () -
     }
 
     Title(tr("Sign in to GitHub"))
-    Text(tr("For bug reports, and agents code in the repositories you pick."), color = p.inkMuted)
+    Text(tr("Taskdesk sends bug reports through GitHub, and your agents code in the repositories you pick."), color = p.inkMuted)
     when {
         signedIn -> {
             Text(tr("Signed in to GitHub."), color = p.live)
@@ -205,13 +205,18 @@ private fun GithubStep(api: Api, busy: Boolean, onDone: () -> Unit, onSkip: () -
             Buttons(busy, tr("Continue"), onPrimary = onDone, onSkip = onSkip)
         }
         terminal != null -> {
-            if (code.isEmpty()) CircularProgressIndicator(Modifier.size(24.dp))
+            if (code.isEmpty()) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+                Text(tr("Starting…"), color = p.inkMuted)
+            }
             else {
+                Text(tr("Type this code on GitHub:"), color = p.inkMuted)
                 Text(code, style = MaterialTheme.typography.headlineMedium.copy(fontFamily = FontFamily.Monospace, fontSize = 32.sp), color = p.ink)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedButton(onClick = { clip.setText(AnnotatedString(code)) }) { Text(tr("Copy")) }
                     Button(onClick = { openUrl(ctx, url.ifEmpty { "https://github.com/login/device" }) }) { Text(tr("Open github.com/login/device")) }
                 }
+                Text(tr("Waiting for GitHub…"), color = p.inkMuted, style = MaterialTheme.typography.bodySmall)
             }
             TextButton(onClick = onSkip, enabled = !busy, modifier = Modifier.fillMaxWidth()) { Text(tr("Skip")) }
         }
