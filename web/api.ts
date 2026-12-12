@@ -971,7 +971,7 @@ const rawApi = {
   awake: () => call<AwakeStatus>('GET', '/api/awake'),
   system: () => call<SystemStatus>('GET', '/api/system'),
   fixSystem: () => call<Task>('POST', '/api/system/fix'),
-  loadHistory: (days: number) => call<LoadHistory>('GET', `/api/system/history?days=${days}`),
+  loadHistory: (days: number, machine: 'server' | 'computer' = 'server') => call<LoadHistory>('GET', `/api/system/history?days=${days}${machine === 'computer' ? '&machine=computer' : ''}`),
   /** Working as its own tab (each person's own, every device; off = one Active tab). Returns the new state. */
   /** The person's favorite models (the model picker's stars), the whole list in order. `was`: the list before, only for
    *  Undo (undoapi.ts). */
@@ -1331,6 +1331,8 @@ export type LoadHistory = {
   days: number; bucketMin: number; buckets: LoadBucket[];
   stats: { minutes: number; cpuBusyShare: number; memTightShare: number; cpuP95: number; loadP95: number; memP95: number; tasksP95: number; tasksMax: number; disk: number; cores: number; memGb: number };
   advice: { verdict: 'collecting' | 'ok' | 'watch' | 'upgrade'; reasons: { kind: 'cpu' | 'memory' | 'disk'; level: 'watch' | 'upgrade'; share?: number; pct?: number }[]; suggest: { cores?: number; memGb?: number; disk?: boolean } };
+  /** Server mode: the person's paired computer (its history with `machine=computer`), null without one. */
+  computer?: { name: string } | null;
 };
 export type AwakeStatus = { on: boolean; working: number; holding: boolean; ready: boolean; command: string | null };
 export type CuaPermissions = { installed: boolean; accessibility: boolean; screenRecording: boolean };

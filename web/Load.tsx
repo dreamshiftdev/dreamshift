@@ -1,7 +1,9 @@
 // Settings › Load (⇧V): is this server (or computer) big enough? The service keeps one sample a minute for 35 days
 // (server/loadhistory.ts); this page shows the last 1, 7 or 30 days as a chart of CPU and memory, how often each was
 // at its limit, and a verdict: big enough, watch it, or upgrade (with a size that covers the busy hours).
-import { useEffect, useState } from "react";
+// On a server with a paired computer, a switch shows that computer's history too (the numbers it sends every minute),
+// so a person sees how busy the computer is that tasks move to (Use my computer, ⇧D).
+import { useEffect, useRef, useState } from "react";
 import { api, type LoadHistory } from "./api.ts";
 import { SetGroup, SetTitle } from "./Settings.tsx";
 import { Badge, Segmented, SkeletonRows } from "./ui.tsx";
@@ -57,10 +59,10 @@ function Chart({ h }: { h: LoadHistory }) {
   );
 }
 
-function Verdict({ h, server }: { h: LoadHistory; server: boolean }) {
+function Verdict({ h, server, computer }: { h: LoadHistory; server: boolean; computer: boolean }) {
   const tr = useT();
   const { advice: a, stats: s } = h;
-  const machine = server ? tr("this server") : tr("this computer");
+  const machine = computer ? tr("your computer") : server ? tr("this server") : tr("this computer");
   if (a.verdict === "collecting")
     return (
       <div className="lverdict">
@@ -96,43 +98,81 @@ function Verdict({ h, server }: { h: LoadHistory; server: boolean }) {
 export function LoadPage({ server }: { server: boolean }) {
   const tr = useT();
   const [days, setDays] = useState(7);
+  const [machine, setMachine] = useState<"server" | "computer">("server");
   const [h, setH] = useState<LoadHistory | null>(null);
+  // The paired computer's name (server mode), from the server's answer; null: no switch.
+  const [computer, setComputer] = useState<string | null>(null);
   const [error, setError] = useState("");
   useEffect(() => {
     let live = true;
     const load = () =>
       api
-        .loadHistory(days)
-        .then((r) => live && (setH(r), setError("")))
-        .catch((e: Error) => live && setError(e.message));
+        .loadHistory(days, machine)
+        .then((r) => {
+          if (!live) return;
+          setH(r);
+          setError("");
+          setComputer(r.computer?.name ?? null);
+          if (!r.computer && machine === "computer") setMachine("server");
+        })
+        .catch((e: Error) => {
+          if (!live) return;
+          // The computer was unpaired meanwhile: back to the server.
+          if (machine === "computer") setMachine("server");
+          else setError(e.message);
+        });
+    setH(null);
     void load();
     const timer = setInterval(load, 60_000);
     return () => {
       live = false;
       clearInterval(timer);
     };
-  }, [days]);
-  // D steps through 1 / 7 / 30 days, like on Usage.
+  }, [days, machine]);
+  const hasComputer = useRef(false);
+  hasComputer.current = !!computer;
+  // D steps through 1 / 7 / 30 days, like on Usage; M between this server and your computer.
   useEffect(() => {
     const on = (e: KeyboardEvent) => {
-      if (e.metaKey || e.ctrlKey || e.altKey || e.shiftKey || isTyping(e) || e.key.toLowerCase() !== "d") return;
-      e.preventDefault();
-      setDays((d) => DAYS[(DAYS.indexOf(d) + 1) % DAYS.length]);
+      if (e.metaKey || e.ctrlKey || e.altKey || e.shiftKey || isTyping(e)) return;
+      const k = e.key.toLowerCase();
+      if (k === "d") {
+        e.preventDefault();
+        setDays((d) => DAYS[(DAYS.indexOf(d) + 1) % DAYS.length]);
+      } else if (k === "m" && hasComputer.current) {
+        // M switches between this server and your computer.
+        e.preventDefault();
+        setMachine((m) => (m === "server" ? "computer" : "server"));
+      }
     };
     window.addEventListener("keydown", on);
     return () => window.removeEventListener("keydown", on);
   }, []);
   const s = h?.stats;
+  const onComputer = machine === "computer" && !!computer;
   return (
     <>
-      <SetTitle title={tr("Load")} sub={server ? tr("Is this server big enough for its agents?") : tr("Is this computer big enough for its agents?")}>
+      <SetTitle title={tr("Load")} sub={onComputer ? tr("Is your computer big enough for the tasks that move there?") : server ? tr("Is this server big enough for its agents?") : tr("Is this computer big enough for its agents?")}>
         <Segmented label={tr("Days")} value={String(days)} onChange={(v) => setDays(Number(v) as typeof days)} options={DAYS.map((d) => ({ value: String(d), label: d === 1 ? tr("1 day") : tr("{n} days", { n: d }), tip: tr("The last {n} days · D", { n: d }) }))} />
       </SetTitle>
+      {computer && (
+        <div className="lmachine">
+          <Segmented
+            label={tr("Machine")}
+            value={machine}
+            onChange={(v) => setMachine(v as typeof machine)}
+            options={[
+              { value: "server", label: tr("This server"), tip: tr("This server · M") },
+              { value: "computer", label: computer, tip: tr("Your computer, while it is online · M") },
+            ]}
+          />
+        </div>
+      )}
       {error && <p className="muted">{error}</p>}
       {!h && !error && <SkeletonRows rows={4} label={tr("Loading…")} />}
       {h && s && (
         <>
-          <Verdict h={h} server={server} />
+          <Verdict h={h} server={server} computer={onComputer} />
           <div className="usum">
             <div data-tip={tr("Minutes in which the CPU was 90 % busy or more, or twice as many processes wanted a core as there are cores.")}>
               <b>{pct(s.cpuBusyShare)}</b>
@@ -142,13 +182,20 @@ export function LoadPage({ server }: { server: boolean }) {
               <b>{pct(s.memTightShare)}</b>
               <span className="muted">{tr("memory nearly full · {n} GB", { n: s.memGb })}</span>
             </div>
-            <div data-tip={tr("The number of runnable processes in the busiest 5 % of the minutes (load average). Above the number of cores, work waits.")}>
-              <b>{s.loadP95.toLocaleString(loc())}</b>
-              <span className="muted">{tr("load at busy times")}</span>
-            </div>
+            {onComputer ? (
+              <div data-tip={tr("CPU busy in the busiest 5 % of the minutes. Above 80 %, Taskdesk sends no new tasks there.")}>
+                <b>{s.cpuP95} %</b>
+                <span className="muted">{tr("CPU at busy times")}</span>
+              </div>
+            ) : (
+              <div data-tip={tr("The number of runnable processes in the busiest 5 % of the minutes (load average). Above the number of cores, work waits.")}>
+                <b>{s.loadP95.toLocaleString(loc())}</b>
+                <span className="muted">{tr("load at busy times")}</span>
+              </div>
+            )}
             <div>
               <b>{s.tasksMax}</b>
-              <span className="muted">{tr("tasks working at once (most)")}</span>
+              <span className="muted">{onComputer ? tr("tasks working there at once (most)") : tr("tasks working at once (most)")}</span>
             </div>
             <div>
               <b>{s.disk} %</b>
