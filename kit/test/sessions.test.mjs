@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { listSessions, ownAgy, readClaude, readCodex, showSession, splitSteps } from '../lib/sessions.mjs'
+import { listSessions, ownAgy, readClaude, readCodex, showSession, splitSteps, textOf } from '../lib/sessions.mjs'
 
 const j = (o) => JSON.stringify(o)
 
@@ -89,4 +89,17 @@ test('list and show across all three stores', async () => {
   const cx = await showSession('codex', 'cccccccc-3333', { home })
   assert.deepEqual(cx.messages.map((m) => m.text), ['Add rate limits', 'Added.'])
   assert.equal(await showSession('claude', '../etc/passwd', { home }), null)
+})
+
+test('textOf: a string passes through, text blocks join', () => {
+  assert.equal(textOf('plain text'), 'plain text')
+  assert.equal(textOf([{ type: 'text', text: 'hello' }, { type: 'tool_use', name: 'x' }, { type: 'input_text', text: 'world' }, { type: 'output_text', text: 'again' }]), 'hello\nworld\nagain')
+})
+
+test('textOf: non-text content is nothing', () => {
+  assert.equal(textOf([{ type: 'text', text: 42 }, null, { type: 'tool_use' }]), '')
+  assert.equal(textOf([]), '')
+  assert.equal(textOf(null), '')
+  assert.equal(textOf(42), '')
+  assert.equal(textOf(undefined), '')
 })
