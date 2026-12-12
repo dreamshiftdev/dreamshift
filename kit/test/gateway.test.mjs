@@ -74,6 +74,13 @@ test('only loopback and Tailscale (100.64/10) addresses are listened on', () => 
   assert.deepEqual(gw.tailnetAddresses(ifaces), ['100.64.0.34'])
 })
 
+test('validPerson: a lowercase name of up to 40 characters', () => {
+  for (const p of ['alice', 'a', 'a1', 'a-b', 'a'.repeat(40)])
+    assert.equal(gw.validPerson(p), true, String(p))
+  for (const p of ['Alice', '-alice', 'a_b', 'a.b', 'a b', '..', '', 'a'.repeat(41), 42, null])
+    assert.equal(gw.validPerson(p), false, String(p))
+})
+
 test('the bearer key is required; health says nothing else', async () => {
   const { g, base, u } = await start({ a: { type: 'stdio' } })
   try {
@@ -462,6 +469,26 @@ test('authServer: a lookup that got no answer is not kept; a server without meta
   asked = calls
   assert.equal((await gw.authServer('https://old.example.com/mcp', none)).token_endpoint, 'https://old.example.com/token')
   assert.equal(calls, asked, 'kept: no second lookup')
+})
+
+test('checkConnector: a healthy answer is ok, as JSON or as an SSE data line', async () => {
+  const opts = { person: 'alice', token: 'tok', port: 7399 }
+  const json = async () => ({ ok: true, status: 200, text: async () => '{"jsonrpc":"2.0","id":1,"result":{}}' })
+  const sse = async () => ({ ok: true, status: 200, text: async () => 'data: {"jsonrpc":"2.0","id":1,"result":{}}' })
+  assert.deepEqual(await gw.checkConnector('oa', { ...opts, f: json }), { name: 'oa', ok: true })
+  assert.deepEqual(await gw.checkConnector('oa', { ...opts, f: sse }), { name: 'oa', ok: true })
+})
+
+test('checkConnector: an error answer, an unreachable gateway and missing setup say why', async () => {
+  const opts = { person: 'alice', token: 'tok', port: 7399 }
+  const sseError = async () => ({ ok: true, status: 200, text: async () => 'data: {"jsonrpc":"2.0","id":1,"error":{"message":"boom: taskdesk gateway login oa --person alice"}}' })
+  assert.deepEqual(await gw.checkConnector('oa', { ...opts, f: sseError }), { name: 'oa', ok: false, error: 'boom' })
+  const plain = async () => ({ ok: false, status: 503, text: async () => 'nope' })
+  assert.deepEqual(await gw.checkConnector('oa', { ...opts, f: plain }), { name: 'oa', ok: false, error: 'the gateway answered 503' })
+  const down = async () => { throw new Error('ECONNREFUSED') }
+  assert.deepEqual(await gw.checkConnector('oa', { ...opts, f: down }), { name: 'oa', ok: false, error: 'gateway not reachable (ECONNREFUSED)' })
+  await assert.rejects(gw.checkConnector('oa', { ...opts, person: '', f: down }), /runs as a person/)
+  await assert.rejects(gw.checkConnector('oa', { ...opts, token: '', f: down }), /no TASKDESK_KIT_GATEWAY_TOKEN here/)
 })
 
 /** A service with OAuth discovery, client registration and the authorization-code grant (PKCE checked). */

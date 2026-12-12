@@ -18,7 +18,7 @@ import {
 } from "./api.ts";
 import { Chat, EXPLAIN, PICK_SEND, PICK_TOGGLE, type CardRef } from "./Chat.tsx";
 import { DROP_QUOTE, QUOTE_MSG, QUOTE_SELECTION } from "./quote.ts";
-import { chatLoadError, reloadOnReconnect } from "./chatload.ts";
+import { chatLoadError, openChatToLoad, reloadOnReconnect } from "./chatload.ts";
 import { reportError } from "./errors.ts";
 import { OPEN_FIND } from "./find.ts";
 import { hasPr, prQuery } from "./prs.ts";
@@ -422,6 +422,9 @@ export function App() {
               const extra = (all[next] ?? []).filter((e) => !have.has(e.id) && !before.has(e.id));
               return { ...all, [next]: extra.length ? [...evs, ...extra] : evs };
             });
+            // A first load counts as loaded at once, not only from the next render: a load asked for before that render
+            // (the open task's, when the list then has the task in full) does not fetch the chat a second time.
+            if (!eventsRef.current[next]) eventsRef.current = { ...eventsRef.current, [next]: evs };
             // The chat as the service has it now: my messages still marked "Sending" settle against it (unsent.ts).
             chatLoadedRef.current(next);
             q.tries.delete(next);
@@ -2183,8 +2186,10 @@ export function App() {
         api.system().then(setSys).catch(() => {});
         loadTasks();
         // Events may have come while offline: load the chats again, but keep showing the old ones meanwhile.
-        // Also the open chat and chats whose load failed, which have no events yet (#1322).
-        for (const id of reloadOnReconnect(Object.keys(eventsRef.current), selectedRef.current, Object.keys(evErrorsRef.current))) loadEvents(id, id === selectedRef.current, true);
+        // Also the open chat and chats whose load failed, which have no events yet (#1322). The open chat only while the
+        // task list has it: the first connect comes before the list, whose arrival then loads it (chatload.ts).
+        const open = openChatToLoad(selectedRef.current, (id) => tasksRef.current.some((t) => t.id === id));
+        for (const id of reloadOnReconnect(Object.keys(eventsRef.current), open, Object.keys(evErrorsRef.current))) loadEvents(id, id === selectedRef.current, true);
       };
       ws.onclose = lost;
       ws.onmessage = (e) => {
@@ -2819,7 +2824,9 @@ export function App() {
   useEffect(() => {
     if (!connected || !loaded) return;
     const want: string[] = [];
-    if (selected) want.push(selected);
+    // The open task only while the list has it: the one saved at the last start can be gone by now (chatload.ts).
+    const open = openChatToLoad(selected, (id) => tasksAll.some((t) => t.id === id));
+    if (open) want.push(open);
     // The open Inbox thread's own session (its chat shows beside the thread).
     if (task && task.id !== selected) want.unshift(task.id);
     for (const t of filterTasks(tasks, who)) if (viewOf(t, now) === "input") want.push(t.id);

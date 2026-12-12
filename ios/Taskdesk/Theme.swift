@@ -169,6 +169,9 @@ enum Motion {
     static let tap = Animation.spring(duration: 0.25, bounce: 0)
 }
 
+/// The name before the feel pack. Branches made before it still write `PressStyle()`; this keeps them building.
+typealias PressStyle = PressableStyle
+
 /// The pressed look of every tappable card, card button, dock chip and tile: a touch smaller and a little dimmer
 /// while the finger is down, springing back on release. Reduce Motion: only the dim, no size change.
 struct PressableStyle: ButtonStyle {

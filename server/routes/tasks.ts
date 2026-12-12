@@ -644,6 +644,15 @@ async function answerProposal(ctx: Ctx, task: Task, card: AskEv, choice: string,
       return { status: 200, body: { ok: true } };
     }
     if (!can(ctx, task, 'archive') || !can(ctx, into, 'reply')) return { status: 403, body: { error: deniedMessage(task, 'archive') } };
+    // updateTask mutates the source in place. Keep its jobs before archiving it, including the
+    // original state file for a routine that has already been through a merge.
+    const jobs = task.workflow?.jobs ?? [];
+    const existing = into.workflow?.jobs ?? [];
+    if (jobs.length && !can(ctx, into, 'schedule')) return { status: 403, body: { error: deniedMessage(into, 'schedule') } };
+    for (const job of jobs) {
+      if (existing.some((j) => j.id === job.id)) return { status: 409, body: { error: 'These tasks have a scheduled job with the same ID. Keep them separate.' } };
+      if (existing.some((j) => j.cron === job.cron)) return { status: 409, body: { error: `Both tasks have a job at ${job.cron}. Change one of the times first.` } };
+    }
     patchEvent(task.id, card.id, { answered: true });
     // This task hands over and is archived with its chat; the other one goes on with both.
     const message = mergeMessage(task, into);
@@ -652,7 +661,10 @@ async function answerProposal(ctx: Ctx, task: Task, card: AskEv, choice: string,
     updateTask(task.id, { status: 'archived', pending: null, remindAt: null, workflow: null });
     activity(into.id, 'merge', 'Merged in', { ref: refOf(task.id) });
     // Archive no longer stops a workflow: its schedule goes with the chat into the other task.
-    if (task.workflow?.jobs?.length) updateTask(into.id, { workflow: { jobs: [...(into.workflow?.jobs ?? []), ...task.workflow.jobs] } });
+    if (jobs.length) {
+      const moved = jobs.map((j) => ({ ...j, stateTaskId: j.stateTaskId ?? task.id }));
+      updateTask(into.id, { workflow: { jobs: [...existing, ...moved] } });
+    }
     if (into.remindAt) updateTask(into.id, { remindAt: null });
     // The person's act, like a message of theirs: the agent works on (never 'wait', a question only), and the done card
     // the other task showed closes (`handover`, web/dock.ts movesOn); a new one comes when the agent is done again.
@@ -1460,7 +1472,7 @@ export function register(router: Router) {
           if (there.some((j) => j.cron === job.cron)) return json(res, 409, { error: `${into.bot?.name ?? into.title} already has a job at ${job.cron}. Change one of the times first.` });
           // Its state file (statePath) moves with it, so the routine goes on where it was.
           // Multiplayer: the file is in the owner's home, so the move runs as the owner (this service may not write there).
-          const from = stateFileOf(task, job.id);
+          const from = stateFileOf(task, job.id, job.stateTaskId);
           // Same folder as now (the old ~/.claude one or ~/.taskdesk), so the folder exists and stateFileOf finds it.
           const to = path.join(path.dirname(from), path.basename(stateFileOf(into, job.id)));
           const owner = isMultiplayer() && task.owner ? getPerson(task.owner) : null;
@@ -1472,7 +1484,7 @@ export function register(router: Router) {
           } catch (e) {
             console.error(`[move-job] state file: ${(e as Error).message}`);
           }
-          updateTask(into.id, { workflow: { jobs: [...there, { ...job, paused: null, failures: 0 }] } });
+          updateTask(into.id, { workflow: { jobs: [...there, { ...job, stateTaskId: undefined, paused: null, failures: 0 }] } });
           const left = jobs.filter((j) => j.id !== job.id);
           updateTask(task.id, { workflow: left.length ? { jobs: left } : null });
           const name = job.title || job.cron;

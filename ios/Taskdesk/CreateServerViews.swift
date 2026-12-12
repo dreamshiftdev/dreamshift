@@ -35,7 +35,7 @@ struct WelcomeView: View {
                             }
                             .padding(14).raisedCard()
                         }
-                        .buttonStyle(PressStyle())
+                        .buttonStyle(PressableStyle())
                     }
 
                     Text(tr("Do you already have a Taskdesk server?")).font(.headline).foregroundStyle(Palette.ink)
@@ -50,7 +50,7 @@ struct WelcomeView: View {
                             .background(Palette.ink, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
                             .foregroundStyle(Palette.onInk)
                     }
-                    .buttonStyle(PressStyle())
+                    .buttonStyle(PressableStyle())
 
                     Button(tr("Try the demo")) { store.startDemo() }
                         .font(.footnote.weight(.semibold)).foregroundStyle(Palette.inkMuted)
@@ -94,7 +94,7 @@ struct WelcomeView: View {
             .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(choice == c ? Palette.ink : Color.clear, lineWidth: 1.5))
             .opacity(disabled ? 0.5 : 1)
         }
-        .buttonStyle(PressStyle())
+        .buttonStyle(PressableStyle())
         .disabled(disabled)
         .accessibilityAddTraits(choice == c ? .isSelected : [])
     }
@@ -227,7 +227,7 @@ struct CreateServerView: View {
                     }
                     .padding(14).raisedCard()
                 }
-                .buttonStyle(PressStyle())
+                .buttonStyle(PressableStyle())
             }
         }
     }
@@ -248,7 +248,7 @@ struct CreateServerView: View {
                     }
                     .padding(14).raisedCard()
                 }
-                .buttonStyle(PressStyle())
+                .buttonStyle(PressableStyle())
             }
             if !m.tokenHelp.isEmpty { Text(m.tokenHelp).font(.footnote).foregroundStyle(Palette.inkMuted) }
             HStack(spacing: 8) {
@@ -379,7 +379,7 @@ struct CreateServerView: View {
             }
             .padding(14).raisedCard()
         }
-        .buttonStyle(PressStyle())
+        .buttonStyle(PressableStyle())
     }
 
     private func primary(_ title: String, disabled: Bool = false, action: @escaping () -> Void) -> some View {
@@ -388,7 +388,7 @@ struct CreateServerView: View {
                 .background(Palette.ink, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
                 .foregroundStyle(Palette.onInk)
         }
-        .buttonStyle(PressStyle())
+        .buttonStyle(PressableStyle())
         .disabled(disabled)
         .opacity(disabled ? 0.5 : 1)
     }

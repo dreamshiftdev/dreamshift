@@ -5732,8 +5732,9 @@ function startRun(taskId: string, job: WorkflowJob, gateNote: string) {
     const connectors = t.bot ? null : jobConnectors(job.connectors);
     const input = [gateNote.trim(), t.bot ? budgetLine(t.bot) : ''].filter(Boolean).join('\n\n');
     updateTask(taskId, { freshRun: { jobId: job.id, sessionId: null, lastUuid: null, ...(model ? { model } : {}), startedAt: Date.now(), ...(input ? { input } : {}), ...(connectors ? { connectors } : {}) }, freshSince: t.freshSince ?? Date.now() });
-    const kept = t.bot && fs.existsSync(stateFileOf(t, job.id)) ? `This routine also has its own state file from before it joined you: ${statePathOf(t, job.id)}. Read it first and keep it current.\n\n` : '';
-    prompt = (t.bot ? botNote({ id: t.id, title: t.title, bot: t.bot }, ownerName(t), connectors, botNames(t), botPeers(t)) + kept : freshRunNote(t.title, statePathOf(t, job.id), ownerName(t), connectors)) + job.prompt + quietNote(ownerName(t), getSettings(t.owner ?? null).quietFyi) + care;
+    const state = statePathOf(t, job.id, job.stateTaskId);
+    const kept = t.bot && fs.existsSync(stateFileOf(t, job.id, job.stateTaskId)) ? `This routine also has its own state file from before it joined you: ${state}. Read it first and keep it current.\n\n` : '';
+    prompt = (t.bot ? botNote({ id: t.id, title: t.title, bot: t.bot }, ownerName(t), connectors, botNames(t), botPeers(t)) + kept : freshRunNote(t.title, state, ownerName(t), connectors)) + job.prompt + quietNote(ownerName(t), getSettings(t.owner ?? null).quietFyi) + care;
   } else if (runModelOf(job, !!t.route)) runModels.set(taskId, runModelOf(job, !!t.route)!);
   void send(taskId, prompt, 'continue', 'system');
 }
@@ -5851,17 +5852,17 @@ const JOB_TITLE_SYSTEM = 'You name scheduled jobs. Answer with only a short name
 /** A short title for each scheduled job that has none (shown in the app instead of the prompt). One small-model
  *  call per job; a job that fails keeps no title and the app shows the prompt's start. */
 /** The absolute path of a job's state file (statePath) in the task owner's home. */
-export function stateFileOf(t: Pick<Task, 'id' | 'owner'>, jobId: string): string {
+export function stateFileOf(t: Pick<Task, 'id' | 'owner'>, jobId: string, stateTaskId = t.id): string {
   const p = t.owner ? getPerson(t.owner) : null;
-  return statePathOf(t, jobId).replace(/^~/, p ? personHome(p) : os.homedir());
+  return statePathOf(t, jobId, stateTaskId).replace(/^~/, p ? personHome(p) : os.homedir());
 }
 
 /** A job's state file as the agent sees it ("~/..."): the old `~/.claude/workflow-state` file while only that one
  *  exists, else the provider-agnostic `~/.taskdesk/workflow-state` one. */
-export function statePathOf(t: Pick<Task, 'id' | 'owner'>, jobId: string): string {
+export function statePathOf(t: Pick<Task, 'id' | 'owner'>, jobId: string, stateTaskId = t.id): string {
   const p = t.owner ? getPerson(t.owner) : null;
   const home = p ? personHome(p) : os.homedir();
-  const now = statePath(t.id, jobId), old = legacyStatePath(t.id, jobId);
+  const now = statePath(stateTaskId, jobId), old = legacyStatePath(stateTaskId, jobId);
   return !fs.existsSync(now.replace(/^~/, home)) && fs.existsSync(old.replace(/^~/, home)) ? old : now;
 }
 
