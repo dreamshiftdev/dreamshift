@@ -83,13 +83,14 @@ if ($Starter) {
   if (-not (Test-Path $entry)) { throw 'No uninstall entry after the install' }
   Start-Process -FilePath (Join-Path $root 'Update.exe') -ArgumentList '--uninstall' -Wait
   Wait-For 'uninstall entry gone' { -not (Test-Path $entry) }
-  # What an uninstall can leave behind: Update.exe and an app folder with Taskdesk.exe.
+  # The uninstall removes the whole install folder once Update.exe has ended (uninstallCleanup in electron/updater.cjs);
+  # the settings in %APPDATA%\Taskdesk stay.
+  Wait-For 'install folder gone after the uninstall' { -not (Test-Path $root) } 60
+  # What an uninstall of an older app left behind: Update.exe and an app folder with Taskdesk.exe.
   $left = Join-Path $root "app-$VersionA"
-  if (-not (Test-Path (Join-Path $left 'Taskdesk.exe'))) {
-    New-Item -ItemType Directory -Force -Path $left | Out-Null
-    Set-Content -Path (Join-Path $left 'Taskdesk.exe') -Value 'left over'
-  }
-  if (-not (Test-Path (Join-Path $root 'Update.exe'))) { Set-Content -Path (Join-Path $root 'Update.exe') -Value 'left over' }
+  New-Item -ItemType Directory -Force -Path $left | Out-Null
+  Set-Content -Path (Join-Path $left 'Taskdesk.exe') -Value 'left over'
+  Set-Content -Path (Join-Path $root 'Update.exe') -Value 'left over'
   $re = Start-Process -FilePath $setupA -ArgumentList '--silent' -PassThru -Wait
   if ($re.ExitCode -ne 0) { throw "The setup after an uninstall ended with $($re.ExitCode)" }
   Wait-For 'installed again after an uninstall' { (Test-Path $entry) -and ((Get-Item (Join-Path $left 'Taskdesk.exe')).Length -gt 1MB) }
