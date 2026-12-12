@@ -220,7 +220,7 @@ const GMAIL = 'https://gmail.googleapis.com/gmail/v1/users/me'
 // raised, so a first sync used to hit 403 "Quota exceeded" and start over every run. The sync now paces its requests
 // below GMAIL_UNITS_PER_MIN, spends at most RUN_UNITS per run (runs every 2 minutes, more after a send), waits and
 // retries on 403 quota / 429 (Retry-After, else backoff), and when it is still limited it stops the run and keeps what
-// it read: the cursor moves on and the threads not read yet wait in `pending` for the next run.
+// it read. The next run reads `pending` first and retries history from the old cursor.
 export const GMAIL_COST = { profile: 1, history: 2, list: 10, thread: 10, modify: 10 }
 export const GMAIL_UNITS_PER_MIN = 4000
 /** Units one run may spend; the pacer lets this many go at once before it spaces requests out. */
@@ -319,6 +319,26 @@ const pendingOf = v => {
   return out.slice(0, PENDING_MAX)
 }
 
+// Gmail returns history records oldest first. Only advance past threads this run can read or save.
+// If even one record spans batches, resume inside it by thread id (the order within a record can vary).
+function historyBatch(records, waiting, [start, partial, resume], snapshot) {
+  let through = start
+  const ids = new Set(waiting.map(x => x.id))
+  for (const record of records) {
+    const threads = (record.messagesAdded ?? []).map(a => a.message?.threadId).filter(Boolean).sort()
+    for (const id of threads) {
+      if (partial && record.id === partial && id < resume) continue
+      if (ids.has(id)) continue
+      if (ids.size === MAX_THREADS + PENDING_MAX) {
+        return { ids, cursor: id === threads[0] ? through : `${through}:${record.id}:${id}` }
+      }
+      ids.add(id)
+    }
+    through = record.id
+  }
+  return { ids, cursor: snapshot }
+}
+
 export async function syncGmail(src, c, { fetcher = fetch, dir = CONFIG_DIR, now = Date.now(), clock = Date.now, sleep, deadline, budget, perMinute } = {}) {
   const token = await googleToken(c, fetcher, dir)
   const pacer = gmailPacer({ clock, sleep, budget, perMinute, deadline: deadline ?? clock() + RUN_MS })
@@ -336,30 +356,30 @@ export async function syncGmail(src, c, { fetcher = fetch, dir = CONFIG_DIR, now
   const me = String(profile.emailAddress ?? src.account ?? '').toLowerCase()
   let ids = null
   // The mailbox's history id before reading: what is added while this run reads comes in the next run.
-  const cursor = String(profile.historyId ?? '')
+  let cursor = String(profile.historyId ?? '')
   if (src.cursor) {
     try {
-      ids = new Set()
+      const records = []
+      const position = String(src.cursor).split(':') // only the first part is Gmail's startHistoryId
       let page = ''
-      let done = false
       for (let i = 0; i < 5; i++) {
-        const h = await get(`/history?startHistoryId=${encodeURIComponent(src.cursor)}&historyTypes=messageAdded&labelId=INBOX&maxResults=500${page ? `&pageToken=${page}` : ''}`, GMAIL_COST.history)
-        for (const e of h.history ?? []) for (const a of e.messagesAdded ?? []) if (a.message?.threadId) ids.add(a.message.threadId)
+        const h = await get(`/history?startHistoryId=${encodeURIComponent(position[0])}&historyTypes=messageAdded&labelId=INBOX&maxResults=500${page ? `&pageToken=${page}` : ''}`, GMAIL_COST.history)
+        records.push(...(h.history ?? []))
         if (!h.nextPageToken) {
-          done = true
+          const batch = historyBatch(records, waiting, position, cursor)
+          ids = batch.ids
+          cursor = batch.cursor
           break
         }
         page = h.nextPageToken
       }
-      // More than one run can read (a long outage, a mail burst): a catch-up of the newest threads instead.
-      if (!done || ids.size > MAX_THREADS) ids = null
     } catch (e) {
       if (e.limited) return nothingYet(e)
       if (e.status !== 404) throw e
       ids = null // the cursor is too old: read the recent inbox again
     }
   }
-  // First run, an expired cursor or a catch-up: the recent inbox, as history (no sessions start for it).
+  // First run, an expired cursor or an incomplete history listing: the recent inbox, as history (no sessions start for it).
   const catchup = !ids
   if (!ids) {
     const days = Math.max(1, Math.ceil((now - (src.since ?? now - FIRST_DAYS * DAY)) / DAY))
@@ -392,7 +412,7 @@ export async function syncGmail(src, c, { fetcher = fetch, dir = CONFIG_DIR, now
       if (e.status !== 404) throw e
     }
   }
-  const pending = queue.slice(i).slice(0, PENDING_MAX)
+  const pending = queue.slice(i, i + PENDING_MAX)
   // A catch-up's own threads are history; one read from an earlier run's new mail is not, so the result says catch-up
   // only when every thread it read is history (applyResults starts no session for `catchup` or `history`).
   const isCatchup = catchup && threads.every(t => t.history)
