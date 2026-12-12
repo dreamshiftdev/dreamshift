@@ -191,6 +191,7 @@ test('the bar names the kind and size of the file', async () => {
   assert.equal(metaLine('c.pptx', 5 * 1024 * 1024), 'PPTX · 5.0 MB');
   assert.ok(pdfPage('a.pdf', '/L/', '', 3277).includes('<span class="meta" id="meta"> · PDF · 3.2 KB</span>'));
   assert.ok((await documentPage('csv', 'l.csv', Buffer.from('a,b\n1,2\n'), '')).includes(' · CSV · 8 B</span>'));
+  assert.ok(!(await documentPage('legacy', "x.$'", Buffer.from(''), '')).includes('<script'), 'replace patterns in a name do nothing');
 });
 
 test('a broken or legacy file gets a page that says so', async () => {
@@ -211,7 +212,7 @@ test('a crafted file cannot break out of the markup or hang the service', () => 
     'xl/theme/theme1.xml': `<a:theme xmlns:a="a"><a:themeElements><a:clrScheme><a:lt1><a:srgbClr val="${bad}"/></a:lt1></a:clrScheme></a:themeElements></a:theme>`,
     'xl/styles.xml': '<styleSheet><fonts><font/><font><color theme="0"/></font></fonts><fills><fill/></fills><cellXfs><xf/><xf fontId="1"/></cellXfs></styleSheet>',
     // A merge over every column of a huge range, and a column range from far below zero: both must stay cheap.
-    'xl/worksheets/sheet1.xml': '<worksheet><cols><col min="-1000000000000" max="1" width="9" customWidth="1"/></cols><sheetData><row r="1"><c r="A1" t="inlineStr" s="1"><is><t>hi</t></is></c></row></sheetData><mergeCells><mergeCell ref="A1:XFD1048576"/><mergeCell ref="B2:ZZZZZZZZ3"/></mergeCells></worksheet>',
+    'xl/worksheets/sheet1.xml': '<worksheet><cols><col min="-1000000000000" max="1" width="9" customWidth="1"/></cols><sheetData><row r="1"><c r="A1" t="inlineStr" s="1"><is><t>hi</t></is></c></row></sheetData><mergeCells><mergeCell ref="A1:XFD1048576"/><mergeCell ref="B2:ZZZZZZZZ3"/>' + '<mergeCell ref="A5:GR3000"/>'.repeat(300) + '</mergeCells></worksheet>',
   });
   const t0 = Date.now();
   const html = xlsxPage('x.xlsx', xlsx, '');

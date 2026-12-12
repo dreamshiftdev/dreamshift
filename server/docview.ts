@@ -64,7 +64,7 @@ export function metaLine(name: string, size?: number): string {
 
 /** A page with the kind and size of its file in the bar. */
 function withMeta(html: string, name: string, size?: number): string {
-  return html.replace('<span class="meta" id="meta"></span>', `<span class="meta" id="meta"> · ${esc(metaLine(name, size))}</span>`);
+  return html.replace('<span class="meta" id="meta"></span>', () => `<span class="meta" id="meta"> · ${esc(metaLine(name, size))}</span>`);
 }
 
 /** The zoom menu of the PDF, Word and PowerPoint viewers: the current size, Fit width and the usual steps. */
@@ -542,6 +542,8 @@ function sheetHtml(t: XmlNode, shared: string[], styles: XfStyle[], date1904: bo
       if ([...m.values()].some((x) => x.v)) nRows = Math.max(nRows, rowIdx + 1);
     }
   }
+  // One budget of cell writes for all merges and column widths together: repeated or overlapping ranges cannot add up.
+  let budget = MAX_ROWS * MAX_COLS;
   for (const mc of findAll(find(t, 'mergeCells'), 'mergeCell')) {
     const [a, b] = (mc.attrs.ref ?? '').split(':');
     const s = a ? ref(a) : null;
@@ -549,6 +551,9 @@ function sheetHtml(t: XmlNode, shared: string[], styles: XfStyle[], date1904: bo
     if (!s || !e || s.row >= MAX_ROWS || s.col >= MAX_COLS || s.row < 0 || s.col < 0) continue;
     e.row = Math.min(Math.max(e.row, s.row), MAX_ROWS - 1);
     e.col = Math.min(Math.max(e.col, s.col), MAX_COLS - 1);
+    const area = (e.row - s.row + 1) * (e.col - s.col + 1);
+    if (area > budget || rows.get(s.row)?.get(s.col)?.skip) continue;
+    budget -= area;
     let row = rows.get(s.row);
     if (!row) rows.set(s.row, (row = new Map()));
     const first = row.get(s.col) ?? { v: '' };
@@ -569,6 +574,8 @@ function sheetHtml(t: XmlNode, shared: string[], styles: XfStyle[], date1904: bo
     if (!Number.isFinite(w) || col.attrs.customWidth === '0') continue;
     const hidden = col.attrs.hidden === '1' || col.attrs.hidden === 'true';
     const from = Math.max(0, Math.floor(Number(col.attrs.min)) - 1 || 0);
+    if (budget <= 0) break;
+    budget -= Math.max(0, Math.min(Math.floor(Number(col.attrs.max)) || 0, MAX_COLS) - from);
     for (let c = from; c < Math.min(Math.floor(Number(col.attrs.max)) || 0, MAX_COLS); c++) widths.set(c, hidden ? 0 : Math.round(w * 7 + 5));
   }
   if (!nRows || !nCols) return '<div class="empty">This sheet is empty.</div>';
