@@ -429,9 +429,10 @@ export async function runBuiltin(name: string, a: Record<string, unknown>, o: { 
     }
     case 'Glob': {
       const base = a.path ? abs(a.path) : o.cwd;
+      // An absolute pattern comes back as absolute paths: resolve, not join, keeps them as they are.
       const found = fs.globSync(str(a.pattern), { cwd: base, exclude: (p: string) => /(^|\/)(node_modules|\.git)(\/|$)/.test(p) }) as string[];
       const list = found.filter((f) => !/(^|\/)(node_modules|\.git)\//.test(f)).slice(0, 500);
-      return { text: list.length ? list.map((f) => path.join(base, f)).join('\n') + (found.length > 500 ? `\n[${found.length - 500} more]` : '') : 'No files found.' };
+      return { text: list.length ? list.map((f) => path.resolve(base, f)).join('\n') + (found.length > 500 ? `\n[${found.length - 500} more]` : '') : 'No files found.' };
     }
     case 'Grep': {
       const where = a.path ? abs(a.path) : o.cwd;

@@ -431,3 +431,13 @@ test('a cancelled Grep is not an empty successful search', async () => {
   assert.equal(r.isError, true);
   assert.match(r.text, /cancelled/);
 });
+
+test('Glob: an absolute pattern lists the files where they are, not under the folder a second time', async () => {
+  const base = fs.realpathSync(fs.mkdtempSync(path.join(dir, 'glob-')));
+  fs.mkdirSync(path.join(base, 'src'));
+  fs.writeFileSync(path.join(base, 'src', 'a.ts'), '');
+  const want = path.join(base, 'src', 'a.ts');
+  assert.equal((await runBuiltin('Glob', { pattern: 'src/*.ts' }, { cwd: base })).text, want);
+  assert.equal((await runBuiltin('Glob', { pattern: path.join(base, 'src', '*.ts') }, { cwd: base })).text, want);
+  assert.equal((await runBuiltin('Glob', { pattern: path.join(base, 'src', '*.ts'), path: os.tmpdir() }, { cwd: base })).text, want);
+});
