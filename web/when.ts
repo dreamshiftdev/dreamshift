@@ -14,6 +14,15 @@ export const at = (base: Date, h: number, m = 0) => {
 const addDays = (base: Date, n: number) => new Date(base.getFullYear(), base.getMonth(), base.getDate() + n);
 /** The start of the next such weekday (0 = Sunday), never today; callers set the time. */
 export const nextWeekday = (now: Date, wd: number) => addDays(now, ((wd - now.getDay() + 7) % 7) || 7);
+/** The Saturday or Sunday of the weekend the person is in, when its h:m is still ahead; weekdays mean the coming
+ * Saturday; a weekend fully behind (Sunday after its time) means the one after that. */
+const nextWeekend = (now: Date, h: number, m: number) => {
+  const g = now.getDay();
+  const sat = addDays(now, g === 0 ? -1 : 6 - g);
+  const sunday = addDays(sat, 1);
+  for (const d of [sat, sunday]) if (at(d, h, m).getTime() > now.getTime()) return d;
+  return addDays(sat, 7);
+};
 /** Tomorrow at h:m. */
 export const tomorrowAt = (now: Date, h: number, m = 0) => at(addDays(now, 1), h, m);
 /** `n` months on at the same time; a day the month lacks is its last day (Jan 31 + 1 month = Feb 28, not Mar 3). */
@@ -83,8 +92,13 @@ function parseDay(s: string, now: Date): { day: Date; rest: string; time?: [numb
   const word = isNext ? w1 : w0;
   const used = isNext ? 2 : 1;
   if (word === 'week' || word === 'woche') return isNext ? { day: nextWeekday(now, 1), rest: take(used) } : null;
-  if (word === 'weekend' || word === 'wochenende' || (word === 'the' && w1 === 'weekend'))
-    return { day: nextWeekday(now, 6), rest: take(word === 'the' ? 2 : used) };
+  if (word === 'weekend' || word === 'wochenende' || (word === 'the' && w1 === 'weekend')) {
+    // "this weekend" on a Saturday or Sunday is the weekend that is under way, not next week's: the first of its
+    // two days whose time still lies ahead (issue #1783).
+    const rest = take(word === 'the' ? 2 : used);
+    const [h, m] = parseTime(rest) ?? [9, 0];
+    return { day: nextWeekend(now, h, m), rest };
+  }
   if (word === 'month' || word === 'monat') {
     if (!isNext) return null;
     return { day: new Date(now.getFullYear(), now.getMonth() + 1, 1), rest: take(used) };
