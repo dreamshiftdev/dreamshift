@@ -31,7 +31,7 @@ import { startGithubRefresh } from './github.ts';
 import { handleVaultMcp } from './vaultmcp.ts';
 import { handleEngineMcp } from './enginemcp.ts';
 import { runMigrations } from './migrate.ts';
-import { DATA_DIR, broadcast, getTask, indexPrs, isHiddenTask, listTasks, onChange } from './store.ts';
+import { DATA_DIR, broadcast, getTask, indexPrs, listTasks, onChange, ownerOnlyTask } from './store.ts';
 import { syncOfferCard } from './handover.ts';
 import { attachTerminal, isPersonTerminal, personTerminalPids } from './terminal.ts';
 import { startMobile } from './mobile.ts';
@@ -540,10 +540,10 @@ function liveTask(msg: unknown): unknown {
   return now ? msg : { ...m, task: { ...m.task, commands: [] } };
 }
 onChange((msg) => {
-  // The WhatsApp chat's task and events reach only its owner's app (it opens from Bots there).
+  // The WhatsApp chat's and an Inbox conversation's task and events reach only its owner's app.
   const m = msg as { taskId?: string; task?: { id?: string }; id?: string };
   const hidden = getTask(m.taskId ?? m.task?.id ?? m.id ?? '');
-  const privateTo = isHiddenTask(hidden) ? (hidden?.owner ?? null) : undefined;
+  const privateTo = ownerOnlyTask(hidden) ? (hidden?.owner ?? null) : undefined;
   if (!clients.size) return;
   const data = toWire(liveTask(msg));
   for (const [c, ctx] of clients) if (visibleTo(ctx, msg, ownerOf) && (privateTo === undefined || privateTo === null || ctx.person === null || ctx.person === privateTo)) sendLive(c, data);

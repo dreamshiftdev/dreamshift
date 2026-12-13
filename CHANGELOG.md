@@ -4,6 +4,7 @@ What changed for the person who uses Taskdesk. Versions follow [semantic version
 
 ## Unreleased
 
+- Security: on a server with several people, an Inbox conversation stays its owner's alone also once they wrote in it: it no longer shows in teammates' task lists or live updates. Reported by Iyinoluwa Akinpelumi.
 - Security: an Excel or PowerPoint file shown in a file preview is read in time in step with its size, so a crafted file can no longer keep the service busy. Reported by @digvijay2003.
 - Backups: restoring a server's backup on a new server gives each person's home and the service's folders the user ids they have there, so a home can no longer end up owned by another person when people were added in another order. A home whose person is not on the new server yet stays locked until they are added. Reported by Deepanshu Udhwani (@deepanshu1422).
 - A task whose session was lost just before a restart picks up where it was, instead of sending its first message again.
