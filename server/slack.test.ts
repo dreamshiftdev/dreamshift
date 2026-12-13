@@ -115,6 +115,19 @@ test('buttons carry their card; Slack gets form fields, blocks as JSON', async (
   );
 });
 
+test('a section cut at 3000 keeps a whole emoji, never half of one', async () => {
+  calls.length = 0;
+  // 2999 characters, then an emoji right where the section's 3000 limit falls, then the rest of a long part.
+  const part = `${'a'.repeat(2999)}😀${'b'.repeat(500)}`;
+  await sl.slackChannel.send(null, { parts: [part], media: [], choices: [{ label: 'Tea' }] } as never);
+  const blocks = JSON.parse(posted().at(-1)!.body.blocks) as { type: string; text: { text: string } }[];
+  assert.equal(blocks[0].type, 'section');
+  const shown = blocks[0].text.text;
+  assert.ok(shown.length <= 3000, "the section stays inside Slack's 3000");
+  assert.ok(!/[\ud800-\udbff]$/.test(shown), 'no section ends in half a pair');
+  assert.ok(shown.endsWith('a'), 'the cut moved back rather than splitting the emoji');
+});
+
 test('a slash command from another direct message answers in the direct message with the app', async () => {
   calls.length = 0;
   sock!.send(JSON.stringify({ type: 'slash_commands', envelope_id: 'sc1', payload: { user_id: 'UADA00001', channel_id: 'D0000009', text: 'help' } }));
