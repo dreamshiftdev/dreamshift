@@ -1601,6 +1601,9 @@ export function Chat(props: {
   onShell: () => void;
   onOpenClaude: () => void;
   onTogglePanel: () => void;
+  /** The tabbed side panel (RightPanel.tsx) is open: it and Details take turns in the right column. */
+  sidePanelOpen?: boolean;
+  onToggleSidePanel?: () => void;
   /** Server mode: a button for the server browser's live view (⇧B), like on the iPhone; the globe (Chrome next to Taskdesk) stays. */
   onServerBrowser?: () => void;
   next?: { keys: string; left: number; run: () => void };
@@ -2798,6 +2801,9 @@ export function Chat(props: {
                 <I.server />
               </IconButton>
             )}
+          </div>
+          {/* Details and the side panel take turns in the right column: both buttons always show (also in a narrow header). */}
+          <div className="panel-toggles">
             <IconButton
               on={!!props.panelOpen}
               onClick={props.onTogglePanel}
@@ -2806,6 +2812,16 @@ export function Chat(props: {
             >
               <I.panel />
             </IconButton>
+            {props.onToggleSidePanel && (
+              <IconButton
+                on={!!props.sidePanelOpen}
+                onClick={props.onToggleSidePanel}
+                tip={tr("Side panel · ⇧⌘\\")}
+                label={tr("Side panel")}
+              >
+                <I.sidePanel />
+              </IconButton>
+            )}
           </div>
           <HeadMenu
             items={[
@@ -2819,6 +2835,7 @@ export function Chat(props: {
                 off: !canDo(task, task.status === "archived" ? "unarchive" : "archive"),
               },
               { icon: I.panel, label: props.panelOpen ? tr("Hide details") : tr("Details: folder, model, files"), keys: "⌘\\", run: props.onTogglePanel },
+              ...(props.onToggleSidePanel ? [{ icon: I.sidePanel, label: props.sidePanelOpen ? tr("Hide the side panel") : tr("Side panel: preview, changes, files, terminal"), keys: "⇧⌘\\", run: props.onToggleSidePanel }] : []),
               // An incognito task has no folder on the server: no terminal, no CLI TUI (server/incognito.ts).
               ...(!task.incognito
                 ? [
