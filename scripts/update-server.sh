@@ -222,7 +222,7 @@ fetch() {  # fetch <refspec>...
     return
   fi
   local token=""
-  if [ "$SRC" = origin ] && [ -n "$CALLER" ] && git_root remote get-url origin 2>/dev/null | grep -q '^https://github.com/'; then
+  if [ "$SRC" = origin ] && [ -n "$CALLER" ] && git_root remote get-url origin 2>/dev/null | grep '^https://github.com/' >/dev/null; then
     token="$(sudo -u "$CALLER" -H gh auth token 2>/dev/null || true)"
     [ -n "$token" ] && echo "Fetching from GitHub with $CALLER's gh login (not stored)."
   fi

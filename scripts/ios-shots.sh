@@ -35,7 +35,7 @@ EXTRA='{}'
 [ "${SHOTS_ONLY:-}" = models ] && EXTRA='{"favorites":[{"provider":"claude","model":"haiku"}]}'
 node -e 'require("fs").writeFileSync(process.argv[1], JSON.stringify({ name: "Sam", onboardedAt: Date.now(), ...JSON.parse(process.argv[2]) }))' "$DATA/settings.json" "$EXTRA"
 # The phone listener binds to a Tailscale address only: give the loopback one.
-ifconfig | grep -q "inet $IP " || sudo ifconfig lo0 alias "$IP" up
+ifconfig | grep "inet $IP " >/dev/null || sudo ifconfig lo0 alias "$IP" up
 NOW=$(($(date +%s) * 1000))
 cat > "$DATA/tasks.json" <<JSON
 [{"id":"demo-ask","title":"Forward Claude account mails","cwd":"$HOME/Source/taskdesk","model":"opus","status":"input","busy":false,"pending":"ask","sessionId":null,"autoTurns":0,"costUsd":0,"createdAt":$NOW,"updatedAt":$NOW,"queue":[],"lastMode":"wait"},

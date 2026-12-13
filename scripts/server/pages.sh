@@ -51,7 +51,7 @@ MESH_HOST="$(sed -n 's/^tls_letsencrypt_hostname: *//p' /etc/headscale/config.ya
 [ -n "$MESH_HOST" ] || die "no Taskdesk network here: run scripts/server/mesh.sh first (published pages use its public name and certificate)"
 CERT=/var/lib/headscale/cache/$MESH_HOST
 PORT="$(keep_setting "$SETTINGS" TASKDESK_PAGES_PORT 8443)"
-{ printf '%s' "$PORT" | grep -Eq '^[0-9]{2,5}$' && [ "$PORT" != 443 ]; } || die "TASKDESK_PAGES_PORT must be a port other than 443 (Headscale has 443)"
+{ printf '%s' "$PORT" | grep -E '^[0-9]{2,5}$' >/dev/null && [ "$PORT" != 443 ]; } || die "TASKDESK_PAGES_PORT must be a port other than 443 (Headscale has 443)"
 write_file "$SETTINGS" 0644 <<<"TASKDESK_PAGES_PORT=$PORT"
 # Headscale's own listen address (the public IPv4), else every address.
 IP="$(sed -n 's/^listen_addr: *\(.*\):443$/\1/p' /etc/headscale/config.yaml 2>/dev/null | tail -1)"
@@ -80,7 +80,7 @@ if systemd_up; then
 fi
 
 step "3. Firewall"
-if have ufw && ufw status 2>/dev/null | grep -q "Status: active"; then
+if have ufw && ufw status 2>/dev/null | grep "Status: active" >/dev/null; then
   run ufw allow "$PORT/tcp" comment 'Taskdesk published pages' >/dev/null && ok "$PORT/tcp open"
 else
   info "ufw is not active: make sure $PORT/tcp reaches this server"

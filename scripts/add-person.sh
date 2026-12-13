@@ -166,7 +166,7 @@ else
 fi
 if id "$U" >/dev/null 2>&1; then
   [ "$(getent passwd "$U" | cut -d: -f6)" = "$H" ] || die "$U has another home than $H"
-  if id -nG "$U" | tr ' ' '\n' | grep -Eqx 'sudo|adm|docker'; then
+  if id -nG "$U" | tr ' ' '\n' | grep -Ex 'sudo|adm|docker' >/dev/null; then
     die "$U is in the sudo, adm or docker group: remove it (gpasswd -d $U <group>); use --sudo for general sudo"
   fi
 fi

@@ -28,7 +28,7 @@ envvali() { grep -Ei "^$1=" "$ENV_FILE" 2>/dev/null | tail -1 | cut -d= -f2- | s
 probe() {
   local out
   out="$(CLAUDE_CODE_OAUTH_TOKEN="$1" HOME="$HOME_DIR" timeout 120 runuser -u "$USER_NAME" -- "$HOME_DIR/.local/bin/claude" -p 'Reply with the single word OK.' --model haiku --max-turns 1 --output-format text </dev/null 2>&1)"
-  if printf '%s\n' "$out" | grep -Eq '^[[:space:]]*OK\.?[[:space:]]*$'; then return 0; fi
+  if printf '%s\n' "$out" | grep -E '^[[:space:]]*OK\.?[[:space:]]*$' >/dev/null; then return 0; fi
   PROBE_ERR="$(printf '%s' "$out" | grep -v '^[[:space:]]*$' | tail -1 | cut -c1-140)"
   return 1
 }
@@ -118,7 +118,7 @@ code() { curl -s -o /dev/null -w '%{http_code}' "$@"; }
 [ "$(code -H 'x-taskdesk: 1' -H 'Host: evil.example' "$URL/api/setup")" = 403 ] && ok "the API refuses an unknown Host" || bad "the API answers to an unknown Host"
 [ "$(code -H 'Host: evil.example' "$URL/")" = 403 ] && ok "the web UI refuses an unknown Host" || bad "the web UI answers to an unknown Host"
 if have ss; then
-  if ss -Hltn "sport = :$PORT" | awk '{print $4}' | grep -qv '^127\.0\.0\.1:'; then bad "port $PORT listens beyond 127.0.0.1"; else ok "port $PORT listens on 127.0.0.1 only"; fi
+  if ss -Hltn "sport = :$PORT" | awk '{print $4}' | grep -v '^127\.0\.0\.1:' >/dev/null; then bad "port $PORT listens beyond 127.0.0.1"; else ok "port $PORT listens on 127.0.0.1 only"; fi
 fi
 
 echo "Server browser"
@@ -197,15 +197,15 @@ else
   ok "Tailscale is up ($(tailscale ip -4 2>/dev/null | head -1))"
   SOCK="$(envval TASKDESK_SOCKET)"
   if [ -n "$SOCK" ]; then
-    if tailscale serve status 2>/dev/null | grep -qF "unix:$SOCK"; then ok "tailscale serve forwards to unix:$SOCK"
-    elif tailscale serve status 2>/dev/null | grep -qE "127\.0\.0\.1:$PORT"; then warn "tailscale serve forwards to $URL, not to the socket: sudo tailscale serve --bg --https=443 unix:$SOCK"
+    if tailscale serve status 2>/dev/null | grep -F "unix:$SOCK" >/dev/null; then ok "tailscale serve forwards to unix:$SOCK"
+    elif tailscale serve status 2>/dev/null | grep -E "127\.0\.0\.1:$PORT" >/dev/null; then warn "tailscale serve forwards to $URL, not to the socket: sudo tailscale serve --bg --https=443 unix:$SOCK"
     else warn "tailscale serve is not set: sudo tailscale serve --bg --https=443 unix:$SOCK"; fi
-  elif tailscale serve status 2>/dev/null | grep -qE "127\.0\.0\.1:$PORT|unix:"; then ok "tailscale serve forwards to Taskdesk"
+  elif tailscale serve status 2>/dev/null | grep -E "127\.0\.0\.1:$PORT|unix:" >/dev/null; then ok "tailscale serve forwards to Taskdesk"
   else warn "tailscale serve is not set: sudo tailscale serve --bg --https=443 $URL"; fi
 fi
 # The release before Tailscale goes (TAS-298): a server Taskdesk still reaches over Tailscale is told to move. Remove
 # with the Tailscale code; Tailscale itself (SSH, other services) may stay on the machine.
-if have tailscale && tailscale serve status 2>/dev/null | grep -qE "unix:.*taskdesk|127\.0\.0\.1:$PORT"; then
+if have tailscale && tailscale serve status 2>/dev/null | grep -E "unix:.*taskdesk|127\.0\.0\.1:$PORT" >/dev/null; then
   warn "Taskdesk stops supporting Tailscale with the next release: let every device join the Taskdesk network (sudo taskdesk-join, or Settings › Environments › Taskdesk network)$([ -z "$MESH_CONTROL" ] && echo ", set it up first: sudo scripts/server/mesh.sh")"
 fi
 
@@ -249,7 +249,7 @@ if [ -f "$DATA/people.json" ] || [ -f "$UNITDIR/taskdesk.service.d/multiplayer.c
       id "$u" >/dev/null 2>&1 || problems="no such user"
       [ -z "$problems" ] && ! grep -qxF "$u" /etc/taskdesk/people.allow 2>/dev/null && problems="not in /etc/taskdesk/people.allow"
       [ -z "$problems" ] && [ ! -x "/home/$u/.local/bin/claude" ] && [ ! -x /usr/local/bin/claude ] && problems="no Claude Code (scripts/install-claude.sh)"
-      [ -z "$problems" ] && ! cat "$UNITDIR/taskdesk.service.d/multiplayer.conf" "$UNITDIR/taskdesk.service.d/person-$u.conf" 2>/dev/null | grep -Eq -- "-/home/$u( |$)" && problems="home not writable for the service (run install-server.sh again)"
+      [ -z "$problems" ] && ! cat "$UNITDIR/taskdesk.service.d/multiplayer.conf" "$UNITDIR/taskdesk.service.d/person-$u.conf" 2>/dev/null | grep -E -- "-/home/$u( |$)" >/dev/null && problems="home not writable for the service (run install-server.sh again)"
       if [ -z "$problems" ]; then ok "$u"; else bad "$u: $problems (scripts/add-person.sh)"; fi
       if [ -f "/home/$u/.config/taskdesk/gateway.json" ]; then
         systemctl is-active -q "taskdesk-gateway@$u" && ok "taskdesk-gateway@$u runs" || bad "taskdesk-gateway@$u is not running: journalctl -u taskdesk-gateway@$u -n 30"
@@ -271,24 +271,24 @@ if [ -n "$(envval TASKDESK_MESH_CONTROL)" ]; then
     if [ -r "$SIGNIN_CERT" ] && [ "$(stat -c '%G %a' "$SIGNIN_CERT")" = "$USER_NAME 640" ]; then ok "certificate $SIGNIN_CERT ($USER_NAME 0640)"
     else bad "no readable certificate (group $USER_NAME, 0640) for the sign-in address at $SIGNIN_CERT: sudo systemctl start taskdesk-signin-cert.service (or run mesh.sh again)"; fi
     systemctl is-enabled -q taskdesk-signin-cert.path 2>/dev/null && ok "taskdesk-signin-cert.path copies it on every renewal" || bad "taskdesk-signin-cert.path is not enabled: run mesh.sh again"
-    if ss -Htln "sport = :$SIGNIN_PORT" 2>/dev/null | grep -q .; then ok "Taskdesk listens on $SIGNIN_PORT/tcp"
+    if ss -Htln "sport = :$SIGNIN_PORT" 2>/dev/null | grep . >/dev/null; then ok "Taskdesk listens on $SIGNIN_PORT/tcp"
     else bad "nothing listens on $SIGNIN_PORT/tcp: journalctl -u taskdesk | grep signin-return"; fi
     # The service notes the first finished TLS handshake from an address that is not this server's (signinreturn.ts).
     if grep -qs "\"origin\":\"https://[^\"]*:$SIGNIN_PORT\",\"reachedAt\"" "$DATA/signin-return.json"; then ok "reached from outside this server (the firewall in front lets $SIGNIN_PORT/tcp in)"
     else warn "nothing outside this server has reached $SIGNIN_PORT/tcp yet: if sign-ins end on a page that does not load, open it in the firewall in front of the server"; fi
-    if have ufw && ufw status 2>/dev/null | grep -q '^Status: active'; then
-      ufw status 2>/dev/null | grep -qE "^$SIGNIN_PORT(/tcp)?[[:space:]]+ALLOW" && ok "ufw allows $SIGNIN_PORT/tcp (a cloud firewall in front must too)" || bad "ufw does not allow $SIGNIN_PORT/tcp: run mesh.sh again"
+    if have ufw && ufw status 2>/dev/null | grep '^Status: active' >/dev/null; then
+      ufw status 2>/dev/null | grep -E "^$SIGNIN_PORT(/tcp)?[[:space:]]+ALLOW" >/dev/null && ok "ufw allows $SIGNIN_PORT/tcp (a cloud firewall in front must too)" || bad "ufw does not allow $SIGNIN_PORT/tcp: run mesh.sh again"
     fi
   fi
 fi
 
 echo "Hardening (scripts/server/harden.sh)"
-if have ufw && ufw status 2>/dev/null | grep -q '^Status: active'; then
-  ufw status verbose 2>/dev/null | grep -q 'deny (incoming)' && ok "ufw active, deny incoming" || bad "ufw does not deny incoming by default"
+if have ufw && ufw status 2>/dev/null | grep '^Status: active' >/dev/null; then
+  ufw status verbose 2>/dev/null | grep 'deny (incoming)' >/dev/null && ok "ufw active, deny incoming" || bad "ufw does not deny incoming by default"
   # Public = a rule from Anywhere. A rule limited to some addresses (an admin's fixed IP) is not public.
   SSH_RULES="$(ufw status 2>/dev/null | grep -E '^22(/tcp)?( \(v6\))?[[:space:]]+ALLOW')"
   SSH_FROM="$(echo "$SSH_RULES" | grep -v 'Anywhere' | sed 's/[[:space:]]*#.*//' | awk '{print $NF}' | sort -u | tr '\n' ' ')"
-  if echo "$SSH_RULES" | grep -q 'Anywhere'; then warn "public SSH (22) is open: harden.sh --lockdown once SSH over Tailscale works"
+  if echo "$SSH_RULES" | grep 'Anywhere' >/dev/null; then warn "public SSH (22) is open: harden.sh --lockdown once SSH over Tailscale works"
   elif [ -n "${SSH_FROM// /}" ]; then ok "no public SSH rule (22 only from ${SSH_FROM% })"
   else ok "no public SSH rule"; fi
 else

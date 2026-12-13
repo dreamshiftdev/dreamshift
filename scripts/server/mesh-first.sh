@@ -40,7 +40,7 @@ DEPLOY_DIR="${TASKDESK_DEPLOY_DIR:-$ROOT}"
 SETTINGS=$ETC/mesh.conf
 OWNER_ID="$(keep_setting "$SETTINGS" TASKDESK_OWNER_ID admin)"
 OWNER_NAME="${TASKDESK_OWNER_NAME:-Admin}"
-printf '%s' "$OWNER_ID" | grep -Eq '^[a-z][a-z0-9-]{0,23}$' || die "TASKDESK_OWNER_ID must be lower-case letters, digits and -, starting with a letter: $OWNER_ID"
+printf '%s' "$OWNER_ID" | grep -E '^[a-z][a-z0-9-]{0,23}$' >/dev/null || die "TASKDESK_OWNER_ID must be lower-case letters, digits and -, starting with a letter: $OWNER_ID"
 
 motd() {  # motd <line>...: what an SSH login shows (update-motd.d/90-taskdesk prints the file).
   if dry; then printf '    would write %s: %s\n' "$MOTD" "$*"; return 0; fi

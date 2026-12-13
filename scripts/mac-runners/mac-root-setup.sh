@@ -20,7 +20,7 @@ echo "== 1/3 Xcode: $xcode"
 xcode-select -s "$xcode/Contents/Developer"
 xcodebuild -license accept
 xcodebuild -runFirstLaunch
-xcrun simctl list runtimes | grep -q '^iOS' || xcodebuild -downloadPlatform iOS
+xcrun simctl list runtimes | grep '^iOS' >/dev/null || xcodebuild -downloadPlatform iOS
 
 echo "== 2/3 user tdci"
 if ! id tdci >/dev/null 2>&1; then

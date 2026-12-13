@@ -203,10 +203,10 @@ if [ "${TASKDESK_SIGNED_LOGINS:-1}" != 0 ] && [ "$(cat "$LOGINS_APP.build" 2>/de
     LTMP="$(mktemp -d)"
     if curl -fsSL --max-time 120 "$LURL" -o "$LTMP/h.zip" && ditto -x -k "$LTMP/h.zip" "$LTMP/x" \
       && codesign --verify --strict "$LTMP/x/TaskdeskLogins.app" 2>/dev/null \
-      && codesign -dv "$LTMP/x/TaskdeskLogins.app" 2>&1 | grep -q '^Identifier=dev.taskdesk.app.logins$' \
-      && codesign -dvv "$LTMP/x/TaskdeskLogins.app" 2>&1 | grep -q '^Authority=Developer ID Application:' \
-      && codesign -d --entitlements - --xml "$LTMP/x/TaskdeskLogins.app" 2>/dev/null | grep -q 'dev.taskdesk.logins' \
-      && spctl -a -t exec -vv "$LTMP/x/TaskdeskLogins.app" 2>&1 | grep -q 'source=Notarized Developer ID'; then
+      && codesign -dv "$LTMP/x/TaskdeskLogins.app" 2>&1 | grep '^Identifier=dev.taskdesk.app.logins$' >/dev/null \
+      && codesign -dvv "$LTMP/x/TaskdeskLogins.app" 2>&1 | grep '^Authority=Developer ID Application:' >/dev/null \
+      && codesign -d --entitlements - --xml "$LTMP/x/TaskdeskLogins.app" 2>/dev/null | grep 'dev.taskdesk.logins' >/dev/null \
+      && spctl -a -t exec -vv "$LTMP/x/TaskdeskLogins.app" 2>&1 | grep 'source=Notarized Developer ID' >/dev/null; then
       rm -rf "$LOGINS_APP.new" && mv "$LTMP/x/TaskdeskLogins.app" "$LOGINS_APP.new" && rm -rf "$LOGINS_APP" && mv "$LOGINS_APP.new" "$LOGINS_APP"
       printf '%s\n' "$LOGINS_SHORT" > "$LOGINS_APP.build"
       ok "Website logins: Taskdesk's signed helper (its key stays with it)"
@@ -448,7 +448,7 @@ fi
 "$ROOT/scripts/cua-maintain.sh" || true
 # Its connector, for every agent session (only when not there yet; the kit may be missing on a Mac that is not moved to it yet).
 if [ -d /Applications/CuaDriver.app ] && [ -L "$TD_LINK" ] && [ "$(readlink "$TD_LINK")" = "$ROOT/kit/bin/taskdesk" ]; then
-  if node "$ROOT/kit/bin/taskdesk" list 2>/dev/null | grep -Eq '^cua-driver +registered'; then ok "Cua Driver: connector there"
+  if node "$ROOT/kit/bin/taskdesk" list 2>/dev/null | grep -E '^cua-driver +registered' >/dev/null; then ok "Cua Driver: connector there"
   else node "$ROOT/kit/bin/taskdesk" add cua-driver >"$HOME/.taskdesk/cua-connector.log" 2>&1 && ok "Cua Driver: connector added" || warn "Cua Driver: connector not added, see ~/.taskdesk/cua-connector.log"
   fi
 fi

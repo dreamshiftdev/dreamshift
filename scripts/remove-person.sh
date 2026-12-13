@@ -78,7 +78,7 @@ drop_line "$ETC/people.allow" "$U"
 drop_line "$ETC/kit.people" "$U"
 drop_line "$ETC/people.sudo" "$U"
 if [ -f "/etc/sudoers.d/$U" ]; then
-  if head -n 1 "/etc/sudoers.d/$U" | grep -q "^# Written by Taskdesk"; then
+  if head -n 1 "/etc/sudoers.d/$U" | grep "^# Written by Taskdesk" >/dev/null; then
     run rm -f "/etc/sudoers.d/$U"
     ok "/etc/sudoers.d/$U deleted"
   else
@@ -86,7 +86,7 @@ if [ -f "/etc/sudoers.d/$U" ]; then
   fi
 fi
 PERSON_DROPIN="${TASKDESK_DROPIN_DIR:-/etc/systemd/system/taskdesk.service.d}/person-$U.conf"
-if [ -f "$PERSON_DROPIN" ] && head -n 1 "$PERSON_DROPIN" | grep -q "^# Written by Taskdesk"; then
+if [ -f "$PERSON_DROPIN" ] && head -n 1 "$PERSON_DROPIN" | grep "^# Written by Taskdesk" >/dev/null; then
   run rm -f "$PERSON_DROPIN"
   systemd_up && run systemctl daemon-reload
   ok "$PERSON_DROPIN deleted"

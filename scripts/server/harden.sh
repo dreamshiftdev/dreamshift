@@ -60,7 +60,7 @@ MESH_SOCK=/run/taskdesk-mesh/tailscaled.sock
 tailscale_ip4() { have tailscale && tailscale ip -4 2>/dev/null | head -1; }
 mesh_node_ip4() { have tailscale && [ -S "$MESH_SOCK" ] && tailscale --socket="$MESH_SOCK" ip -4 2>/dev/null | head -1; }
 mesh_ssh_served() { have tailscale && [ -S "$MESH_SOCK" ] && [ -n "$(tailscale --socket="$MESH_SOCK" serve status --json 2>/dev/null | jq -r '.TCP["22"].TCPForward // empty' 2>/dev/null)" ]; }
-sshd_listening() { have ss && ss -Hltn 'sport = :22' 2>/dev/null | awk '{print $4}' | grep -Eq '^(0\.0\.0\.0|\*|\[::\]|127\.0\.0\.1|\[::1\]):22$'; }
+sshd_listening() { have ss && ss -Hltn 'sport = :22' 2>/dev/null | awk '{print $4}' | grep -E '^(0\.0\.0\.0|\*|\[::\]|127\.0\.0\.1|\[::1\]):22$' >/dev/null; }
 has_ssh_keys() {
   local uid home shell
   while IFS=: read -r _ _ uid _ _ home shell; do
@@ -103,7 +103,7 @@ firewall() {
     mesh_network || open="$open, 443/tcp, 3478/udp and 41642/udp (the Taskdesk network)"
     # The server's own sign-in address (mesh.sh step 5, server/signinreturn.ts), when it has one.
     signin="$(sed -n 's/^TASKDESK_SIGNIN_PORT=//p' /etc/taskdesk/env 2>/dev/null | tail -1 || true)"
-    if printf '%s' "$signin" | grep -Eq '^[0-9]{4,5}$'; then
+    if printf '%s' "$signin" | grep -E '^[0-9]{4,5}$' >/dev/null; then
       run ufw allow "$signin/tcp" comment 'Taskdesk sign-ins (connector sign-ins come back here)' >/dev/null
       open="$open, $signin/tcp (sign-ins)"
     fi
@@ -184,7 +184,7 @@ if [ "$MODE" = lockdown ]; then
   tssh="$(tailscale debug prefs 2>/dev/null | jq -r '.RunSSH // false' 2>/dev/null || echo false)"
   # sshd on all addresses also answers on the tailnet address.
   sshd_all=false
-  if have ss && ss -Hltn 'sport = :22' 2>/dev/null | awk '{print $4}' | grep -Eq '^(0\.0\.0\.0|\*|\[::\]):22$'; then sshd_all=true; fi
+  if have ss && ss -Hltn 'sport = :22' 2>/dev/null | awk '{print $4}' | grep -E '^(0\.0\.0\.0|\*|\[::\]):22$' >/dev/null; then sshd_all=true; fi
   if [ "$tssh" != true ] && [ "$sshd_all" != true ]; then
     die "neither Tailscale SSH (tailscale up --ssh) nor sshd on all addresses: you would have no way in"
   fi

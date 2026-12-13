@@ -24,5 +24,5 @@ test('doctor-server.sh: a server Taskdesk still reaches over Tailscale is told t
   const ts = sh.indexOf('echo "Tailscale"');
   const part = sh.slice(ts, sh.indexOf('echo "Sockets"'));
   assert.match(part, /Taskdesk stops supporting Tailscale with the next release/);
-  assert.ok(part.includes('grep -qE "unix:.*taskdesk|127\\.0\\.0\\.1:$PORT"'), 'it looks for serve forwarding to Taskdesk');
+  assert.ok(part.includes('grep -E "unix:.*taskdesk|127\\.0\\.0\\.1:$PORT" >/dev/null'), 'it looks for serve forwarding to Taskdesk');
 });

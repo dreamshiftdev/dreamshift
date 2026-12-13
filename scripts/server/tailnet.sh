@@ -117,7 +117,7 @@ else
 fi
 
 step "3. The web UI on the tailnet (HTTPS, tailnet only)"
-if tailscale serve status --json 2>/dev/null | grep -qF "unix:$SOCK"; then
+if tailscale serve status --json 2>/dev/null | grep -F "unix:$SOCK" >/dev/null; then
   ok "tailscale serve already passes https://$NAME/ to $SOCK"
 else
   run tailscale serve --bg --https=443 "unix:$SOCK"

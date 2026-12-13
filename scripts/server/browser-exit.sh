@@ -63,7 +63,7 @@ install_wireproxy() {
   arch="$(dpkg --print-architecture 2>/dev/null || uname -m)"
   case "$arch" in x86_64) arch=amd64 ;; aarch64) arch=arm64 ;; esac
   [ -n "${WIREPROXY_SUM[$arch]:-}" ] || die "no pinned wireproxy for $arch"
-  if [ -x /usr/local/bin/wireproxy ] && /usr/local/bin/wireproxy --version 2>/dev/null | grep -q "${WIREPROXY_VERSION#v}"; then
+  if [ -x /usr/local/bin/wireproxy ] && /usr/local/bin/wireproxy --version 2>/dev/null | grep "${WIREPROXY_VERSION#v}" >/dev/null; then
     ok "wireproxy ${WIREPROXY_VERSION#v}"
     return 0
   fi

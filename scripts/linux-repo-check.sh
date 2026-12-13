@@ -100,7 +100,7 @@ if [ "$MODE" = local ]; then
     node "$HERE/scripts/linux-repo.mjs" apt --key "$KEY" --tag "desktop-v$1" --out "$srv/download/desktop" "$srv/download/desktop-v$1/taskdesk_$DEBARCH.deb" >/dev/null
     node "$HERE/scripts/linux-repo.mjs" rpm --key "$KEY" --baseurl "$base/download/desktop-v$1/" --out "$WORK/rpm-$1" "$srv/download/desktop-v$1/taskdesk-$RPMARCH.rpm" >/dev/null
     rm -rf "$srv/rpm/repodata"
-    cp -r "$WORK/rpm-$1/repodata" "$srv/rpm/repodata"
+    cp -R "$WORK/rpm-$1/repodata" "$srv/rpm/repodata"
     chmod -R a+rX "$srv"
   }
   publish "$VA"

@@ -69,7 +69,7 @@ network() {
 }
 locked() { [ -f /etc/taskdesk/harden/locked-down ]; }
 ssh_state() {
-  if ! have ss || ! ss -Hltn 'sport = :22' 2>/dev/null | grep -q .; then
+  if ! have ss || ! ss -Hltn 'sport = :22' 2>/dev/null | grep . >/dev/null; then
     if have tailscale && [ "$(tailscale debug prefs 2>/dev/null | jq -r '.RunSSH // false' 2>/dev/null)" = true ]; then echo private; else echo none; fi
   elif locked; then echo private
   else echo public; fi
@@ -123,10 +123,10 @@ tailnet_login() {
   [ -n "$since" ] && have journalctl || return 1
   if [ "$(network)" = mesh ]; then
     journalctl -q -o cat --since "@$since" -u ssh -u sshd 2>/dev/null \
-      | grep -Eq 'Accepted [a-z/-]+ for [^ ]+ from (127\.0\.0\.1|::1) '
+      | grep -E 'Accepted [a-z/-]+ for [^ ]+ from (127\.0\.0\.1|::1) ' >/dev/null
   else
     journalctl -q -o cat --since "@$since" -u ssh -u sshd 2>/dev/null \
-      | grep -Eq 'Accepted [a-z/-]+ for [^ ]+ from 100\.(6[4-9]|[7-9][0-9]|1[01][0-9]|12[0-7])\.[0-9]+\.[0-9]+ '
+      | grep -E 'Accepted [a-z/-]+ for [^ ]+ from 100\.(6[4-9]|[7-9][0-9]|1[01][0-9]|12[0-7])\.[0-9]+\.[0-9]+ ' >/dev/null
   fi
 }
 # Back to before closing: public SSH open, the firewall rules from the backup taken right before.
@@ -149,12 +149,12 @@ private_way_in() {
   if [ "$(network)" = mesh ]; then
     have tailscale && [ -S "$MESH_SOCK" ] && tailscale --socket="$MESH_SOCK" ip -4 >/dev/null 2>&1 || return 1
     [ -n "$(tailscale --socket="$MESH_SOCK" serve status --json 2>/dev/null | jq -r '.TCP["22"].TCPForward // empty' 2>/dev/null)" ] || return 1
-    ss -Hltn 'sport = :22' 2>/dev/null | awk '{print $4}' | grep -Eq '^(0\.0\.0\.0|\*|\[::\]|127\.0\.0\.1|\[::1\]):22$'
+    ss -Hltn 'sport = :22' 2>/dev/null | awk '{print $4}' | grep -E '^(0\.0\.0\.0|\*|\[::\]|127\.0\.0\.1|\[::1\]):22$' >/dev/null
     return
   fi
   have tailscale && tailscale ip -4 >/dev/null 2>&1 || return 1
   [ "$(tailscale debug prefs 2>/dev/null | jq -r '.RunSSH // false' 2>/dev/null)" = true ] && return 0
-  ss -Hltn 'sport = :22' 2>/dev/null | awk '{print $4}' | grep -Eq '^(0\.0\.0\.0|\*|\[::\]):22$'
+  ss -Hltn 'sport = :22' 2>/dev/null | awk '{print $4}' | grep -E '^(0\.0\.0\.0|\*|\[::\]):22$' >/dev/null
 }
 
 case "$ACTION" in

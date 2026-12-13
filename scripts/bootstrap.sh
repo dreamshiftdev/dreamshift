@@ -55,7 +55,7 @@ echo "=== Taskdesk bootstrap $(date -u +%FT%TZ)"
 # ended here (claim-used, written by taskdesk-claim) is refused: a used claim never yields another invite link.
 CLAIM=/etc/taskdesk/claim
 if [ -n "${TASKDESK_CLAIM:-}" ]; then
-  if printf '%s' "$TASKDESK_CLAIM" | grep -Eqx 'tdc1_[A-Za-z0-9_-]{22}_[A-Za-z0-9_-]{43}'; then
+  if printf '%s' "$TASKDESK_CLAIM" | grep -Ex 'tdc1_[A-Za-z0-9_-]{22}_[A-Za-z0-9_-]{43}' >/dev/null; then
     install -d -m 0700 /etc/taskdesk
     claim_id="$(printf '%s' "$TASKDESK_CLAIM" | cut -c6-27)"
     if grep -qxF "$claim_id" /etc/taskdesk/claim-used 2>/dev/null; then
@@ -73,7 +73,7 @@ if [ -n "${TASKDESK_CLAIM:-}" ]; then
       (umask 077 && : >/etc/taskdesk/claim.env)
       case "${TASKDESK_SETUP_RELAY:-}" in
         '') ;;
-        off | https://*) if printf '%s' "$TASKDESK_SETUP_RELAY" | grep -Eqx 'off|https://[A-Za-z0-9.:/_~%-]+'; then
+        off | https://*) if printf '%s' "$TASKDESK_SETUP_RELAY" | grep -Ex 'off|https://[A-Za-z0-9.:/_~%-]+' >/dev/null; then
             (umask 077 && printf 'TASKDESK_SETUP_RELAY=%s\n' "$TASKDESK_SETUP_RELAY" >/etc/taskdesk/claim.env)
           else echo "  TASKDESK_SETUP_RELAY is not off or a plain https address: ignored"; unset TASKDESK_SETUP_RELAY; fi ;;
         *) echo "  TASKDESK_SETUP_RELAY must be off or an https address: ignored"; unset TASKDESK_SETUP_RELAY ;;

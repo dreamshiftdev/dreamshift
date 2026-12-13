@@ -82,14 +82,14 @@ DEFAULT_HOST=""
 [ -n "$PUBLIC_IP" ] && DEFAULT_HOST="${PUBLIC_IP//./-}.sslip.io"
 MESH_HOST="$(keep_setting "$SETTINGS" TASKDESK_MESH_HOST "$DEFAULT_HOST")"
 [ -n "$MESH_HOST" ] || die "no public IPv4 address found (neither on an interface nor from cloud metadata): behind NAT, set TASKDESK_MESH_HOST=<a name that points at this server> with 443/tcp and 3478/udp forwarded to it"
-printf '%s' "$MESH_HOST" | grep -Eq '^[a-z0-9]([a-z0-9.-]*[a-z0-9])?$' || die "TASKDESK_MESH_HOST must be a plain host name, not $MESH_HOST"
+printf '%s' "$MESH_HOST" | grep -E '^[a-z0-9]([a-z0-9.-]*[a-z0-9])?$' >/dev/null || die "TASKDESK_MESH_HOST must be a plain host name, not $MESH_HOST"
 CONTROL="https://$MESH_HOST"
 # The sign-in address's port (step 5): kept in mesh.conf; off leaves the address out. Never 443 (Headscale) nor the
 # published pages' port (pages.sh, 8443 by default).
 SIGNIN_PORT="$(keep_setting "$SETTINGS" TASKDESK_SIGNIN_PORT 8444)"
 PAGES_PORT="$(sed -n 's/^TASKDESK_PAGES_PORT=//p' "$ETC/pages.conf" 2>/dev/null | tail -1 || true)"
 if [ "$SIGNIN_PORT" != off ]; then
-  { printf '%s' "$SIGNIN_PORT" | grep -Eq '^[0-9]{4,5}$' && [ "$SIGNIN_PORT" -le 65535 ] && [ "$SIGNIN_PORT" != "${PAGES_PORT:-8443}" ] && [ "$SIGNIN_PORT" != "$MOBILE_PORT" ] && [ "$SIGNIN_PORT" != 5270 ]; } ||
+  { printf '%s' "$SIGNIN_PORT" | grep -E '^[0-9]{4,5}$' >/dev/null && [ "$SIGNIN_PORT" -le 65535 ] && [ "$SIGNIN_PORT" != "${PAGES_PORT:-8443}" ] && [ "$SIGNIN_PORT" != "$MOBILE_PORT" ] && [ "$SIGNIN_PORT" != 5270 ]; } ||
     die "TASKDESK_SIGNIN_PORT must be a free port from 1024 to 65535 (not 443, ${PAGES_PORT:-8443} of published pages, 5270 or $MOBILE_PORT), or off"
 fi
 SIGNIN_DIR=/var/lib/taskdesk-signin
@@ -100,7 +100,7 @@ hs() { headscale -c "$HS_ETC/config.yaml" "$@"; }
 # (mesh-join-keys.json, the format of mesh-keys.json; 30 days, far past a code's 30 minutes). Never the key itself.
 note_join_key() {
   local kid="$1" user="$2" data="${TASKDESK_DATA:-/srv/taskdesk/data}" file tmp now
-  printf '%s' "$kid" | grep -Eq '^[0-9]+$' || return 1
+  printf '%s' "$kid" | grep -E '^[0-9]+$' >/dev/null || return 1
   [ -d "$data" ] || return 1
   file="$data/mesh-join-keys.json"
   tmp="$file.tmp-$$"
@@ -115,7 +115,7 @@ note_join_key() {
 
 # --join: a one-time code for a person's first device (the app's Settings › Environments › Taskdesk network makes the next ones).
 if [ -n "$JOIN" ]; then
-  printf '%s' "$JOIN" | grep -Eq '^[a-z0-9][a-z0-9-]{0,62}$' || die "not a person id: $JOIN"
+  printf '%s' "$JOIN" | grep -E '^[a-z0-9][a-z0-9-]{0,62}$' >/dev/null || die "not a person id: $JOIN"
   user="$JOIN@taskdesk.invalid"
   id="$(hs users list -o json | jq -r --arg u "$user" '.[]? | select(.name == $u) | .id')"
   [ -n "$id" ] || id="$(hs users create "$user" -o json | jq -r .id)"
@@ -135,7 +135,7 @@ if [ -n "$JOIN" ]; then
 fi
 
 step "1. Firewall (before Headscale asks Let's Encrypt for its certificate)"
-if have ufw && ufw status 2>/dev/null | grep -q "Status: active"; then
+if have ufw && ufw status 2>/dev/null | grep "Status: active" >/dev/null; then
   # Only ufw on this server: a firewall in front of it (the provider's cloud firewall, a security group) is not visible
   # from here, so the lines say "ufw allows", never "open"; Let's Encrypt's answer in step 3 shows whether 443/tcp gets
   # through from outside (#1198).

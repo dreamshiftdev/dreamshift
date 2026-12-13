@@ -55,7 +55,7 @@ chmod +x "$APP"
 smoke() { # <AppImage> <version>
   local out
   out="$(TASKDESK_SMOKE=1 timeout 120 "$1" 2>&1)" || { echo "$out" >&2; fail "$1 did not start"; }
-  echo "$out" | grep -q "\[smoke\] ok: linux, $2," || { echo "$out" >&2; fail "$1 is not version $2"; }
+  echo "$out" | grep "\[smoke\] ok: linux, $2," >/dev/null || { echo "$out" >&2; fail "$1 is not version $2"; }
 }
 
 # 1. Starts, version A.

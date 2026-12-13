@@ -83,7 +83,7 @@ if [ -n "${PIN[archive]:-}" ]; then
   echo "$sum  $tmp/download" | sha256sum -c --quiet -
   # No member may leave the folder (absolute paths or ..).
   list() { case "$url" in *.zip) unzip -Z1 "$tmp/download" ;; *.tar.gz|*.tgz) tar -tzf "$tmp/download" ;; *.tar.bz2) tar -tjf "$tmp/download" ;; *.tar.xz) tar -tJf "$tmp/download" ;; *) echo plain ;; esac; }
-  if list | grep -qE '(^/|(^|/)\.\.(/|$))'; then echo "$id: the archive has paths outside its folder" >&2; exit 1; fi
+  if list | grep -E '(^/|(^|/)\.\.(/|$))' >/dev/null; then echo "$id: the archive has paths outside its folder" >&2; exit 1; fi
   case "$url" in
     *.zip) unzip -q "$tmp/download" -d "$new" ;;
     *.tar.gz|*.tgz) tar -xzf "$tmp/download" -C "$new" --no-same-owner --no-same-permissions ;;

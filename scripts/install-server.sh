@@ -96,7 +96,7 @@ user_dir() {
 APT_LOCK_WAIT="${APT_LOCK_WAIT:-900}"
 # Busy = one of apt's lock files is held (lslocks, util-linux). Process names would mislead: Ubuntu's
 # unattended-upgrade-shutdown runs all the time under the same short name as unattended-upgrade.
-apt_busy() { lslocks -n -o PATH 2>/dev/null | grep -qxE '/var/lib/dpkg/lock(-frontend)?|/var/lib/apt/lists/lock|/var/cache/apt/archives/lock'; }
+apt_busy() { lslocks -n -o PATH 2>/dev/null | grep -xE '/var/lib/dpkg/lock(-frontend)?|/var/lib/apt/lists/lock|/var/cache/apt/archives/lock' >/dev/null; }
 wait_apt() {
   local waited=0
   while apt_busy && [ "$waited" -lt "$APT_LOCK_WAIT" ]; do

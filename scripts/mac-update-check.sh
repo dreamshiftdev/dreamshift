@@ -248,7 +248,7 @@ grep -q 'source=Notarized Developer ID' "$WORK/spctl" || fail "Gatekeeper does n
 ok "the bundle is sealed and notarized"
 n=0
 while IFS= read -r -d '' f; do
-  head -c 4 "$f" | xxd -p | grep -qE '^(feedfacf|cffaedfe|cafebabe|bebafeca|feedface|cefaedfe)$' || continue
+  head -c 4 "$f" | xxd -p | grep -E '^(feedfacf|cffaedfe|cafebabe|bebafeca|feedface|cefaedfe)$' >/dev/null || continue
   n=$((n + 1))
   codesign --verify --strict "$f" 2>/dev/null || fail "invalid signature: ${f#$APP/}"
   info=$(codesign -dvv "$f" 2>&1)
