@@ -45,6 +45,16 @@ test("the kit's own services and bad names are refused", () => {
   assert.notEqual(kit(['secret', 'set', 'x', '--service', 'example']).status, 0, 'another service needs --stdin')
 })
 
+test("the link to Taskdesk and the gateway's key are not handed out by secret get", () => {
+  sec.setSecrets({ TASKDESK_KIT_VAULT: 'LINK-VALUE-not-json', TASKDESK_KIT_GATEWAY_TOKEN: 'GATEWAY-KEY-VALUE' })
+  for (const name of ['TASKDESK_KIT_VAULT', 'TASKDESK_KIT_GATEWAY_TOKEN']) {
+    const r = kit(['secret', 'get', name])
+    assert.notEqual(r.status, 0, name)
+    assert.equal(r.stdout, '', `${name} was printed`)
+    assert.match(r.stderr, /kit's own key/)
+  }
+})
+
 test('checks: by prefix or by secret-checks.json; result recorded without the value', async () => {
   sec.setItem('example-pay', 'secret', 'sk_test_abc')
   sec.setItem('example-cdn', 'token', 'plain-token')
