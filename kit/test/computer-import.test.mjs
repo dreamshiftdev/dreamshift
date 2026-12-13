@@ -88,6 +88,16 @@ test('the scan reads names only; the bundle carries keys but no login, no gatewa
   assert.deepEqual(JSON.parse(c.kit(['_export-bundle', '--names', '--json', '--parts', 'claudeMd']).stdout), { v: 1, claudeMd: s.claudeMd })
 })
 
+test("the scan and the bundle carry a Claude Code project's own HTTP servers too", () => {
+  const c = computer()
+  c.write('.claude.json', JSON.stringify({ projects: { '/Users/alex/app': { mcpServers: { docs: { type: 'http', url: 'https://docs.example.com/mcp' }, tool: { command: 'foo' } } } } }))
+  const s = JSON.parse(c.kit(['_export-bundle', '--names', '--json']).stdout)
+  assert.deepEqual(s.connectors.names, ['docs', 'linear', 'notion-x', 'slack-x'])
+  assert.deepEqual(s.connectors.signIn, ['docs', 'notion-x'])
+  const full = JSON.parse(c.kit(['_export-bundle', '--json']).stdout)
+  assert.deepEqual(full.connectors.connectors.docs, { source: 'url', type: 'http', url: 'https://docs.example.com/mcp', login: 'login' })
+})
+
 test('_import-from-computer: new connectors and keys, the server keeps its own; memory and CLAUDE.md merged; git only where unset', () => {
   const c = computer()
   const bundle = JSON.parse(c.kit(['_export-bundle', '--json']).stdout)
