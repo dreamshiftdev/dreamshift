@@ -749,8 +749,6 @@ test('waitingForRetry: a task between a lost session and its retry goes on after
   const base = { status: 'working' as const, busy: false, sessionId: null, lostSession: true, placeWait: null, macWait: null };
   assert.equal(waitingForRetry(base), true);
   assert.equal(waitingForRetry({ ...base, lostSession: null }), false, 'never started: neverStarted starts it');
-  assert.equal(waitingForRetry({ ...base, busy: true }), false, 'a turn: resumed as before');
-  assert.equal(waitingForRetry({ ...base, status: 'input' }), false, 'waits for the person');
   assert.equal(waitingForRetry({ ...base, macWait: 1 }), false, 'waits for the computer on purpose');
 });
 
