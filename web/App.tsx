@@ -7117,7 +7117,7 @@ export function App() {
             lang={lang}
             onLanguage={changeLanguage}
             onSettings={() => setSettings("general")}
-            onUsage={() => setAccounts(true)}
+            onModels={() => setAccounts(true)}
             onShortcuts={() => setHelp(true)}
             onTour={() => setTour(true)}
             onReport={() => void openReport({ task: task?.id ?? null })}

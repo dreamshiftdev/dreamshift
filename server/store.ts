@@ -172,8 +172,10 @@ export type Task = {
   work?: WorkItem[];
   /** A fresh scheduled run in progress (its own session), see FreshRun. */
   freshRun?: FreshRun | null;
-  /** The last fresh run that ended with a card still open: an answer to that card goes on in its session. */
-  freshCards?: FreshRun | null;
+  /** Fresh runs that ended with a card still open, one per run (#1812: two overlapping fresh runs can each leave
+   *  a card; a single slot would let the second overwrite the first's): an answer to one of those cards goes on
+   *  in its own run's session. */
+  freshCards?: FreshRun[] | null;
   /** Fresh runs happened since the task's own session last ran: its next turn gets what they did (since this time). */
   freshSince?: number | null;
   /** A card waits for the person (a question, a Mac command): the task shows in Needs input, also while its agent still
@@ -426,7 +428,11 @@ function load(): Task[] {
       }
     }
   }
-  return fromDisk(list as (Task & { commandsRef?: string })[], commands);
+  const out = fromDisk(list as (Task & { commandsRef?: string })[], commands);
+  // freshCards was a single FreshRun before #1812; a tasks.json from before that still has one as an object. Read
+  // as a one-item list so its card still resolves instead of silently never matching again.
+  for (const t of out) if (t.freshCards && !Array.isArray(t.freshCards)) t.freshCards = [t.freshCards as unknown as FreshRun];
+  return out;
 }
 
 // A failed write (disk full, ENOSPC) must never stop the service: a crash ends every running session and the

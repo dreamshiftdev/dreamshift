@@ -108,6 +108,15 @@ test('Telegram HTML: formatting kept, everything else escaped', () => {
   assert.equal(tg.toTelegram('```js\nif (a < b) {}\n```'), '<pre>if (a &lt; b) {}</pre>');
 });
 
+test('Telegram HTML: a command keeps its first word, on a card and in a one-line ``` span', () => {
+  for (const command of ['sudo systemctl restart nginx', 'reboot', 'cd app\nnpm test']) {
+    const card = ch.cardAsk({ id: 'a', at: 1, kind: 'ask', question: 'Run it?', options: [], links: [], commands: [{ label: 'Run', command }] } as never);
+    assert.ok(tg.toTelegram(card).includes(`<pre>${command}</pre>`), command);
+  }
+  assert.equal(tg.toTelegram('```npm run build```'), '<pre>npm run build</pre>');
+  assert.equal(tg.toTelegram('```c++\nint x;\n```'), '<pre>int x;</pre>');
+});
+
 test('chunks: a code block cut in two stays a code block in both parts', () => {
   const nums = Array.from({ length: 1300 }, (_, i) => i + 1).join(' ');
   const parts = ch.chunks(`Here:\n\`\`\`sh\n${nums}\n\`\`\`\nDone.`, 3800);

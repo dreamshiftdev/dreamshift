@@ -92,6 +92,7 @@ import { LimitBook, byRoom, quotaText, resetsIn, roomOf, sameKindFirst, signedOu
 import { looksReady, smallAskProvider, subscriptionOf, subscriptionsFor } from './modelready.ts';
 import {
   type ChatEvent,
+  type FreshRun,
   type SessionRef,
   type Task,
   type UserBy,
@@ -937,6 +938,21 @@ function sessionHooks(task: Task, fresh: boolean, here: boolean): Options['hooks
   return { ...(chat ?? {}), ...(steps ? { UserPromptSubmit: steps } : {}), ...(heavy ? { PreToolUse: heavy } : {}) };
 }
 
+/** The fresh run (of possibly several ended ones with an open card, #1812) whose own card `freshSession` names, or
+ *  null when it names none of them (also when there are none to search). */
+export function freshCardFor(cards: FreshRun[] | null | undefined, freshSession: string | undefined): FreshRun | null {
+  if (!cards?.length || !freshSession) return null;
+  return cards.find((c) => c.sessionId === freshSession) ?? null;
+}
+
+/** `cards` with `used` taken out (by identity): the other fresh runs' open cards (#1812) stay, so their own answer
+ *  still finds them later. `null`, not an empty array, once none are left. */
+export function withoutFreshCard(cards: FreshRun[] | null | undefined, used: FreshRun | null): FreshRun[] | null {
+  if (!cards?.length) return null;
+  const rest = used ? cards.filter((c) => c !== used) : cards;
+  return rest.length ? rest : null;
+}
+
 function saveSession(taskId: string, patch: { sessionId?: string; lastUuid?: string | null }) {
   if (!running.get(taskId)?.fresh) return updateTask(taskId, patch);
   const fr = getTask(taskId)?.freshRun;
@@ -1511,10 +1527,12 @@ async function runTurn(task0: Task, text: string, mode: Mode, by: UserBy, askId?
     if (routed) task = { ...task, provider: routed.provider, model: routed.model, route: routed.route ?? null };
   }
   // An answer to a card a fresh scheduled run put up goes on in that run's session (it knows the card; the task's
-  // own session may be long and cold). Read before markAnswered closes the card.
+  // own session may be long and cold). Read before markAnswered closes the card. Several fresh runs can each have
+  // left their own open card (#1812), so freshCards is a list: pick the one this answer's card belongs to.
   const cards = getTask(task.id)?.freshCards ?? null;
-  const target = cards && (by === 'person' || askId) ? (askId ? openAsks(task.id).find((a) => a.id === askId) : openAsks(task.id).at(-1)) : undefined;
-  const resumeCard = !!cards && !!target?.freshSession && target.freshSession === cards.sessionId;
+  const target = cards?.length && (by === 'person' || askId) ? (askId ? openAsks(task.id).find((a) => a.id === askId) : openAsks(task.id).at(-1)) : undefined;
+  const matchedCard = freshCardFor(cards, target?.freshSession);
+  const resumeCard = !!matchedCard;
   // An answer: from the person, or the last command of a card (a system message with the card's id).
   // A slash command of the session (web/slash.ts) goes alone: no card answered, no notes after it (kept ones wait).
   const command = !task.incognito && fromPerson && !explain && isAgentCommand(text, task.commands);
@@ -1535,8 +1553,9 @@ async function runTurn(task0: Task, text: string, mode: Mode, by: UserBy, askId?
   const provider = getProvider(task.provider);
   const removed = !!task.provider && provider.id !== task.provider;
   // Fresh scheduled runs (WorkflowJob.fresh): the run and its own follow-ups go on in the run's session. The person
-  // (or an answer to a card) goes to the task's own session, which first hears what the fresh runs did.
-  if (resumeCard) updateTask(task.id, { freshRun: cards, freshCards: null });
+  // (or an answer to a card) goes to the task's own session, which first hears what the fresh runs did. Other fresh
+  // runs' open cards (#1812) stay in freshCards untouched: their own answer still finds them later.
+  if (resumeCard) updateTask(task.id, { freshRun: matchedCard, freshCards: withoutFreshCard(cards, matchedCard) });
   const fr = getTask(task.id)?.freshRun ?? null;
   const fresh = !!fr && ((by !== 'person' && !askId) || resumeCard);
   if (fr && !fresh) updateTask(task.id, { freshRun: null });
@@ -3652,9 +3671,11 @@ async function afterTurn(taskId: string, run: Run) {
   // A fresh run that ended (quiet, with a card, done, an error): the task's next turn is its own session again.
   const fr = getTask(taskId)?.freshRun;
   if (run.fresh && !run.keepFresh && !running.has(taskId) && fr) {
-    // Its card still waits: the answer goes on in this session.
+    // Its card still waits: the answer goes on in this session. Added onto freshCards, not overwriting it (#1812):
+    // another fresh run's card from earlier may still be open and waiting for its own answer.
     const card = fr.sessionId && openAsks(taskId).some((a) => a.freshSession === fr.sessionId);
-    updateTask(taskId, { freshRun: null, ...(card ? { freshCards: fr } : {}) });
+    const prior = (getTask(taskId)?.freshCards ?? []).filter((c) => c.sessionId !== fr.sessionId);
+    updateTask(taskId, { freshRun: null, freshCards: card ? [...prior, fr] : prior.length ? prior : null });
   }  // Taken over with its Bot while it worked (handover.ts): it moves to the new owner now.
   afterTurnHandover(taskId);
 }
