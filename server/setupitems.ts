@@ -358,12 +358,12 @@ export const SETUP_ITEMS: SetupItem[] = [
   {
     id: 'whatsapp',
     title: 'WhatsApp agent',
-    about: 'Talk to an agent on WhatsApp, on a number of your own.',
+    about: 'Talk to an agent on WhatsApp, through a second WhatsApp with a number of its own.',
     optional: true,
-    manual: { open: 'whatsapp', label: 'Open WhatsApp', steps: ['Link a number of your own as a WhatsApp linked device (QR code).', 'Add your own number to the allowlist.'] },
+    manual: { open: 'whatsapp', label: 'Open WhatsApp', steps: ['Type your own WhatsApp number, the one you write from.', 'Set up a second WhatsApp (e.g. WhatsApp Business) with a second number.', 'Link that second WhatsApp as a linked device (QR code), never your own.'] },
     agent: {
-      how: 'Start the link (`POST /api/whatsapp/link`; the QR code also in `GET /api/whatsapp/status`) and show the QR code on a card (the `qrFile` as media). The allowlist is the person\'s own step in the app: tell them where (never set it yourself).',
-      you: 'Scan the QR code in WhatsApp; add your own number to the allowlist',
+      how: 'First the person types their own WhatsApp number in the app (the allowlist, their own step: tell them where, never set it yourself). Then make sure they have a second WhatsApp account with another number (e.g. WhatsApp Business as a second app with a second SIM, eSIM or prepaid number): their own WhatsApp can never be the linked one (a WhatsApp account cannot chat with itself; Taskdesk refuses it). Only then start the link (`POST /api/whatsapp/link`; the QR code also in `GET /api/whatsapp/status`) and show the QR code on a card (the `qrFile` as media), to scan with the second WhatsApp.',
+      you: 'Add your own number; set up WhatsApp Business with a second number; scan the QR code with that second WhatsApp',
       check: '`GET /api/whatsapp`: linked, state connected, allowed ≥ 1',
     },
   },
@@ -420,7 +420,7 @@ const orderBy = (here: SetupItem[], first: ItemId[]) => {
   const rank = (i: SetupItem) => (first.includes(i.id) ? first.indexOf(i.id) : first.length);
   return here.map((i, n) => ({ i, n })).sort((a, b) => rank(a.i) - rank(b.i) || a.n - b.n).map((x) => x.i);
 };
-/** Not asked in the setup session (they stay on the checklist and in its "Set up the rest later" step): a notification
+/** Not asked in the setup session (they stay on the checklist and in its "Set up the rest" step): a notification
  *  asks the person's own click when it is first needed. */
 export const LATER_ONLY: ItemId[] = ['notify'];
 /** The setup session's order on a computer: the own server first (we recommend one, also after a start on this computer

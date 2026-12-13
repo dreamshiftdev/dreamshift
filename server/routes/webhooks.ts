@@ -14,6 +14,7 @@ import {
   WebhookStoreError,
   checkWebhookRateLimit,
   createWebhook,
+  deliveryLinks,
   extractWebhookToken,
   formatWebhookPrompt,
   hasAnyWebhooks,
@@ -21,6 +22,7 @@ import {
   parseWebhookPayload,
   recordWebhookUse,
   revokeWebhook,
+  taskForLinks,
   updateWebhook,
   verifyWebhookToken,
   webhookEvent,
@@ -192,6 +194,10 @@ export async function handleIncomingWebhook(
     const replyTask = deps.replyTask ?? replyTaskFromWebhook;
 
     const result = await asPerson(rec.person, async () => {
+      // With replies allowed, a delivery that names a link one of the person's open tasks produced (its PR, issue,
+      // deploy) goes into that task instead of starting one.
+      const hit = !payload.taskId && rec.allowReply ? taskForLinks(rec.person, deliveryLinks(payload.text)) : null;
+      if (hit) return replyTask(ctx, hit.taskId, { prompt: formatWebhookPrompt(rec.name, payload, hit.link), webhookName: rec.name });
       if (payload.taskId) {
         if (!rec.allowReply) {
           return { status: 403, body: { error: 'This webhook is not allowed to reply to existing tasks.' } };

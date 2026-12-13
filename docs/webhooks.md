@@ -8,7 +8,7 @@ Incoming webhooks are **off by default**: no tokens exist until you create one i
 
 - **Full agent rights:** a webhook starts a task that runs with your full agent rights — it is as powerful as you are. Treat every webhook URL like a password and revoke it immediately if it leaks.
 - **Untrusted payloads:** payloads from public or external sources (issue titles, alert text, form submissions) can carry instructions aimed at the agent. Taskdesk frames incoming text as untrusted external input and attaches a task note naming the webhook, so the agent knows where the text came from, but only wire up sources you are comfortable letting trigger work.
-- **Replying to existing tasks is off by default:** each webhook has a **May reply to existing tasks** switch (`allowReply`), off by default, so a webhook cannot inject messages into unrelated active sessions unless you turn it on for that webhook.
+- **Replying to existing tasks is off by default:** each webhook has a **May reply to existing tasks** switch (`allowReply`), off by default, so a webhook cannot inject messages into unrelated active sessions unless you turn it on for that webhook. With it on, a delivery that names a link one of your open tasks produced goes into that task (below). Replies go in as Taskdesk, never as you, so they cannot answer a card.
 - **Secret handling:** tokens (`tdwh_…`, 256 bits of entropy) are shown once on creation, stored only as SHA-256 hashes in `<DATA_DIR>/webhooks.json` (mode `0600`), and verified in constant time. Only the person can create, change, or revoke webhooks — agents cannot.
 
 ## Create a webhook
@@ -50,6 +50,15 @@ curl -X POST 'https://your-host.example/webhook/tdwh_...' \
   -H 'Content-Type: application/json' \
   -d '{"taskId": "task-id-here", "text": "Follow-up logs from retry #2"}'
 ```
+
+### Deliveries about a task's own work go to that task
+
+With **May reply to existing tasks** on, a delivery without `taskId` that names a link one of your open tasks produced goes into that task as a message instead of starting a new one. "Produced" means the task's agent printed the link: in a command's output (`gh pr create`, a deploy), its own text or its done card. So a review or a comment on the pull request a task opened, or an alert about the deploy it made, reaches the agent that knows the change.
+
+- Taskdesk reads the `https://` links of the delivery's text (at most 50) and compares them exactly, without `#fragment` and letter case: `/pull/12` never matches `/pull/123`. A link that another link of the delivery extends (the repository of a pull request) does not count.
+- Several tasks produced it: the most specific link first, then your newest open task. A side chat counts for its main task. Only your own tasks; archived and incognito tasks never.
+- The message goes in as Taskdesk, not as you, framed as untrusted input like any webhook text, with the link it matched. It answers no card you have open.
+- No task produced any of the links: a new task starts as before. A webhook without **May reply to existing tasks** works as before.
 
 ## From GitHub, Sentry or Linear
 

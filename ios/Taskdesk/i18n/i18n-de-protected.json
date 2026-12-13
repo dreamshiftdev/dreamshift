@@ -83,6 +83,7 @@
   "None yet": "Noch keine",
   "Add {name}": "{name} hinzufügen",
   "Earlier": "Früher",
+  "Earlier accesses": "Frühere Zugriffe",
   "Protected": "Geschützt",
   "The sign-in is deleted from this phone and agents can no longer ask for it. To revoke it at the provider too, remove Taskdesk in the account's app permissions.": "Die Anmeldung wird von diesem Handy gelöscht und Agenten können nicht mehr danach fragen. Um sie auch beim Anbieter zu widerrufen, entferne Taskdesk in den App-Berechtigungen des Kontos.",
   "Allow writing": "Schreiben erlauben",

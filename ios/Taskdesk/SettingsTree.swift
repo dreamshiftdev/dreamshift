@@ -24,15 +24,15 @@ enum SettingsTree {
         let rows: [String]
     }
 
-    static let groups = ["You", "AI", "Access", "Devices", "Taskdesk"] // i18n-ignore
+    static let groups = ["Preferences", "AI", "Access", "Devices", "Taskdesk"] // i18n-ignore
 
     static let profileId = "profile"
     static let profileLabel = "Profile" // i18n-ignore
     static let profileSub = "Profile and notifications" // i18n-ignore
 
     static let sections: [Entry] = [
-        Entry(id: "behavior", label: "Tasks and replies", group: "You", icon: "slider.horizontal.3"), // i18n-ignore
-        Entry(id: "voice", label: "Dictation", group: "You", icon: "mic"), // i18n-ignore
+        Entry(id: "behavior", label: "Tasks and replies", group: "Preferences", icon: "slider.horizontal.3"), // i18n-ignore
+        Entry(id: "voice", label: "Dictation", group: "Preferences", icon: "mic"), // i18n-ignore
         Entry(id: "accounts", label: "AI models", group: "AI", icon: "cpu"), // i18n-ignore
         Entry(id: "connectors", label: "Connectors", group: "Access", icon: "point.3.connected.trianglepath.dotted"), // i18n-ignore
         Entry(id: "passwords", label: "Passwords and keys", group: "Access", icon: "lock.shield"), // i18n-ignore
@@ -100,6 +100,7 @@ enum SettingsTree {
         static let report = "Report a bug or share an idea" // i18n-ignore
         static let showReports = "Show all reported bugs" // i18n-ignore
         static let failures = "Failures, last 7 days" // i18n-ignore
+        static let showFailures = "Show all failures" // i18n-ignore
         static let advanced = "Advanced" // i18n-ignore
         static let repair = "Repair failures at once" // i18n-ignore
         static let reportProblems = "Send problems to the Taskdesk team" // i18n-ignore
@@ -108,7 +109,7 @@ enum SettingsTree {
         static let groups = [
             Group(title: healthy, rows: [updates, nightly, lastNightly]),
             Group(title: bugReports, rows: [report, showReports]),
-            Group(title: failures, rows: []),
+            Group(title: failures, rows: [showFailures]),
             Group(title: advanced, rows: [repair, reportProblems, github, offerReport]),
         ]
     }

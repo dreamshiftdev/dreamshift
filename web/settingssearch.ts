@@ -142,6 +142,7 @@ export const SETTINGS_INDEX: SettingsEntry[] = [
   { section: "care", label: "Show all reported bugs", group: "Bug reports", words: "your sent reports history status list" }, // i18n-ignore
   { section: "care", label: "Reported bugs", words: "your sent reports history status list" }, // i18n-ignore
   { section: "care", label: "Failures, last 7 days", words: "failed runs gates paused jobs stuck bots errors open fixed" }, // i18n-ignore
+  { section: "care", label: "Show all failures", group: "Failures, last 7 days", words: "failed runs gates paused jobs stuck bots errors open fixed list" }, // i18n-ignore
   { section: "care", label: "Repair failures at once", group: "Advanced", words: "repair fix failed run gate paused stuck bot" }, // i18n-ignore
   { section: "care", label: "Send problems to the Taskdesk team", group: "Advanced", words: "report problems in taskdesk report upstream github issue pull request pr bug automatic" }, // i18n-ignore
   { section: "care", label: "GitHub", group: "Advanced", words: "github sign in login star gh" }, // i18n-ignore
@@ -161,7 +162,7 @@ export const SETTINGS_INDEX: SettingsEntry[] = [
   { section: "accounts", label: "Ollama and LM Studio", group: "Providers", words: "ollama lm studio local models offline llama", find: "Open source" }, // i18n-ignore
   { section: "accounts", label: "Custom endpoint", group: "Providers", words: "custom anthropic compatible endpoint base url proxy", find: "Add" }, // i18n-ignore
   // Places
-  { section: "places", label: "Where agents run", words: "places servers ssh machine host add a place default" }, // i18n-ignore
+  { section: "places", label: "Where agents run", words: "places server my devices ssh machine host add a place default remove device network" }, // i18n-ignore
   // Memory
   { section: "memory", label: "Memory", words: "remember notes facts what agents know about me" }, // i18n-ignore
   { section: "memory", label: "How agents remember", words: "mode taskdesk memory native own off claude code codex antigravity" }, // i18n-ignore
@@ -246,7 +247,6 @@ export const SETTINGS_INDEX: SettingsEntry[] = [
   { section: "people", label: "People on this server", words: "users members team admins list", only: ["mp"] }, // i18n-ignore
   // Taskdesk network
   { section: "places", label: "Add a device", group: "Taskdesk network", words: "invite link join code connect add computer add phone", find: "Taskdesk network" }, // i18n-ignore
-  { section: "places", label: "Devices on the network", words: "my devices devices network remove" }, // i18n-ignore
   { section: "places", label: "SSH over the Taskdesk network", words: "ssh port 22 lockdown mesh terminal" }, // i18n-ignore
   { section: "places", label: "Shared links", words: "share links port preview network" }, // i18n-ignore
   // Telegram (Messenger.tsx)
@@ -286,12 +286,15 @@ export const SETTINGS_INDEX: SettingsEntry[] = [
   // Personal assistant
   { section: "chats", label: "Chat apps", words: "personal assistant messengers whatsapp telegram slack discord email" }, // i18n-ignore
   // WhatsApp
-  { section: "whatsapp", label: "Link a number", words: "link whatsapp qr code pairing code number", find: "Link a number" }, // i18n-ignore
+  { section: "whatsapp", label: "Step 1: Your own WhatsApp number", words: "own personal number my whatsapp", find: "Step 1: Your own WhatsApp number" }, // i18n-ignore
+  { section: "whatsapp", label: "Your WhatsApp number", group: "Step 1: Your own WhatsApp number", words: "own personal phone number" }, // i18n-ignore
+  { section: "whatsapp", label: "Step 2: A second WhatsApp for Taskdesk", words: "second number whatsapp business esim sim prepaid", find: "Step 2: A second WhatsApp for Taskdesk" }, // i18n-ignore
+  { section: "whatsapp", label: "Step 3: Link the second WhatsApp", words: "link a number whatsapp qr code pairing code", find: "Step 3: Link the second WhatsApp" }, // i18n-ignore
   { section: "whatsapp", label: "Privacy", group: "WhatsApp", words: "data privacy log stored off" }, // i18n-ignore
   { section: "whatsapp", label: "Your chat", words: "chat assistant" }, // i18n-ignore
   { section: "whatsapp", label: "Runs on the number of", group: "Your chat", words: "shared number guest invite" }, // i18n-ignore
   { section: "whatsapp", label: "Linked number", words: "linked device number unlink" }, // i18n-ignore
-  { section: "whatsapp", label: "The number Taskdesk uses", group: "Linked number", words: "phone number" }, // i18n-ignore
+  { section: "whatsapp", label: "The second number", group: "Step 3: Link the second WhatsApp", words: "phone number" }, // i18n-ignore
   { section: "whatsapp", label: "Agent's folder for this chat", group: "Linked number", words: "notes folder threads" }, // i18n-ignore
   { section: "whatsapp", label: "Who may write to the assistant", words: "allowlist allow numbers contacts invite" }, // i18n-ignore
   { section: "whatsapp", label: "Add a number", group: "Who may write to the assistant", words: "allow number contact" }, // i18n-ignore
@@ -312,7 +315,7 @@ export const SETTINGS_INDEX: SettingsEntry[] = [
   { section: "webhooks", label: "Create webhook", group: "Active webhooks", words: "add new incoming webhook token form", find: "Active webhooks" }, // i18n-ignore
   { section: "webhooks", label: "Name", group: "Create webhook", words: "webhook label title", find: "Active webhooks" }, // i18n-ignore
   { section: "webhooks", label: "Default folder", group: "Create webhook", words: "cwd directory path repo", find: "Active webhooks" }, // i18n-ignore
-  { section: "webhooks", label: "May reply to existing tasks", group: "Create webhook", words: "reply taskId existing task allowReply", find: "Active webhooks" }, // i18n-ignore
+  { section: "webhooks", label: "May reply to existing tasks", group: "Create webhook", words: "reply taskId existing task allowReply link pull request deploy route same task", find: "Active webhooks" }, // i18n-ignore
   { section: "webhooks", label: "Secret token", group: "Create webhook", words: "generate create token key", find: "Active webhooks" }, // i18n-ignore
   { section: "webhooks", label: "Active webhooks", group: "Webhooks", words: "list revoke active tokens" }, // i18n-ignore
   { section: "webhooks", label: "No incoming webhooks yet", group: "Active webhooks", words: "empty off" }, // i18n-ignore

@@ -755,6 +755,7 @@ export function deleteTask(id: string) {
   // Its chat goes too, also an incognito one; lines still waiting for a write retry must not bring it back.
   unwritten.delete(id);
   broken.delete(id);
+  produced.delete(id);
   try {
     fs.rmSync(eventsFile(id), { force: true });
   } catch (e) {
@@ -953,6 +954,7 @@ export function addEvent(taskId: string, input: EventInput): ChatEvent {
   if (ev.kind === 'done' || ev.kind === 'user') plans.delete(taskId);
   if (ev.kind === 'tool') syncNow(taskId, ev);
   syncPrs(taskId, JSON.stringify(input));
+  if (AGENT_KINDS.has(ev.kind)) syncLinks(taskId, JSON.stringify(input));
   return ev;
 }
 
@@ -984,6 +986,48 @@ function syncPrs(taskId: string, text: string) {
   task.prs = next;
   save(taskId);
   emit({ type: 'task', task });
+}
+
+/** The events whose links the task's agent produced: its text, its tools' input and output, its done card. */
+const AGENT_KINDS = new Set<ChatEvent['kind']>(['assistant', 'tool', 'done']);
+const LINK = /https:\/\/[^\s"'`<>()[\]{}\\|^]+/gi;
+const LINKS_MAX = 1000;
+/** Per task, the https links its agent produced (linksIn): incoming webhooks send a delivery that names one into that
+ *  task (taskForLinks in webhooks.ts). Memory only: built from the events on the first ask, kept in step after that. */
+const produced = new Map<string, Set<string>>();
+
+/** The https links in a text, each once: lower case, without the #fragment, trailing punctuation or slash. */
+export function linksIn(text: string): string[] {
+  if (!text.includes('https://')) return [];
+  const out = new Set<string>();
+  for (const m of text.matchAll(LINK)) {
+    const u = m[0].replace(/#.*$/, '').replace(/[.,;:!?*_'"]+$/, '').replace(/\/+$/, '').toLowerCase();
+    if (u.length > 12) out.add(u);
+  }
+  return [...out];
+}
+
+function syncLinks(taskId: string, text: string) {
+  const set = produced.get(taskId);
+  if (!set) return; // not asked for yet: built from the events when it is
+  for (const u of linksIn(text)) {
+    set.delete(u);
+    set.add(u);
+  }
+  for (const u of set) {
+    if (set.size <= LINKS_MAX) break;
+    set.delete(u);
+  }
+}
+
+/** The links the task's agent produced (see `produced`). */
+export function producedLinks(taskId: string): ReadonlySet<string> {
+  let set = produced.get(taskId);
+  if (!set) {
+    produced.set(taskId, (set = new Set()));
+    for (const ev of storedEvents(taskId)) if (!ev.hidden && AGENT_KINDS.has(ev.kind)) syncLinks(taskId, JSON.stringify(ev));
+  }
+  return set;
 }
 
 /** Tasks from before Task.prs: their PRs from their events, once (`prs-indexed` in the data folder), in the background
@@ -1034,6 +1078,7 @@ export function patchEvent(taskId: string, eventId: string, fields: Record<strin
   for (const k of unset) delete (ev as unknown as Record<string, unknown>)[k];
   appendEventLine(taskId, `${JSON.stringify(unset.length ? { patch: eventId, fields, unset } : { patch: eventId, fields })}\n`);
   syncPrs(taskId, JSON.stringify(fields));
+  if (AGENT_KINDS.has(ev.kind)) syncLinks(taskId, JSON.stringify(fields));
   // `patch`: an update of an event already sent (a card answered or closed), not a new one (channels.ts sends only new ones).
   emit({ type: 'event', taskId, event: ev, patch: true });
   if (ev.kind === 'ask' || ev.kind === 'stack') syncAsking(taskId);

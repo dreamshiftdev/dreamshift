@@ -85,6 +85,7 @@ fun ConnectorsScreen(
     val vaultBusy = vault?.busy?.collectAsState()?.value
     val now = Ticker()
     var removingAccount by remember { mutableStateOf<dev.taskdesk.mobile.vault.VaultAccount?>(null) }
+    var earlier by remember { mutableStateOf(false) }
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     var page by remember { mutableStateOf<LoginsPage?>(null) }
@@ -129,6 +130,11 @@ fun ConnectorsScreen(
         is Action.Key -> replacing = a.secret to a.add
     }
 
+    if (earlier && vaultPage != null) {
+        androidx.activity.compose.BackHandler { earlier = false }
+        EarlierAccessScreen(vaultPage) { earlier = false }
+        return
+    }
     Page(tr("Connectors"), onBack) {
         note?.let { n -> item { NoteRow(n) } }
         error?.let { e -> item { Text(e, color = p.danger, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(16.dp)) } }
@@ -209,7 +215,7 @@ fun ConnectorsScreen(
                 }
             }
         }
-        if (vault != null && vaultPage != null) asksYouSection(vault, vaultPage, vaultBusy, now) { removingAccount = it }
+        if (vault != null && vaultPage != null) asksYouSection(vault, vaultPage, vaultBusy, now, onEarlier = { earlier = true }) { removingAccount = it }
     }
     removingAccount?.let { a -> if (vault != null) AsksYouRemoveDialog(vault, a) { removingAccount = null } }
 

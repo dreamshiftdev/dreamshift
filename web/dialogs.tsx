@@ -182,7 +182,7 @@ export function Help({ onClose, server = false, caps: given, whatsapp = false }:
     ['⇧C', 'Compact the session: the agent summarizes and goes on from the summary'],
     ['⇧F', 'Workflow: run the next scheduled run now (without its gate)'],
     ['⇧Z', 'Workflow: pause or resume the scheduled runs'],
-    ['+', 'Side panel: open a tool (preview, browser, changes, files, terminal, background jobs)'],
+    ['+', 'Side panel: open a tool (preview, browser, changes, files, terminal)'],
     ['−', 'Side panel: close the tab on screen'],
     ['← / →  (a tab focused)', 'Side panel: the tab before or after'],
     ['D', 'Side panel: Changes (the folder\'s uncommitted diff)'],

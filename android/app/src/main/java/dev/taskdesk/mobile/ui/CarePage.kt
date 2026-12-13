@@ -27,6 +27,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.taskdesk.mobile.BugReports
 import dev.taskdesk.mobile.CareRules
+import androidx.activity.compose.BackHandler
 import dev.taskdesk.mobile.SettingsTree
 import dev.taskdesk.mobile.api.BugReportsPage
 import dev.taskdesk.mobile.api.CareFailure
@@ -39,7 +40,7 @@ import java.util.Date
 /**
  * Settings › Maintenance (docs/care.md), the web's Care section on the phone and the iPhone's CareView, in the groups of
  * web/settings.cases.json (SettingsTree.Care): Automatic repairs (updates, the nightly care run), Bug reports, the
- * failures of the last 7 days (a tap opens the task), and Advanced (repairs at once, reports of problems in Taskdesk
+ * failures of the last 7 days (on their own page behind Show all failures; a tap opens the task), and Advanced (repairs at once, reports of problems in Taskdesk
  * itself, GitHub, the offer of a report on an error). Words from CareRules. `load` null: the demo, only Bug reports.
  */
 @Composable
@@ -64,6 +65,7 @@ fun CarePage(
     var note by remember { mutableStateOf<Note?>(null) }
     var reportsOpen by remember { mutableStateOf(false) }
     var advanced by remember { mutableStateOf(false) }
+    var failuresOpen by remember { mutableStateOf(false) }
     val t = SettingsTree.Care
 
     LaunchedEffect(Unit) {
@@ -75,6 +77,19 @@ fun CarePage(
         busy = true
         runCatching { s(body) }.onSuccess { care = it; note = Note(true, done) }.onFailure { note = Note(false, it.message ?: tr("Did not work")) }
         busy = false
+    }
+
+    // Show all failures: the failures of the last 7 days on their own page, like the reported bugs.
+    val shown = care
+    if (failuresOpen && shown != null) {
+        BackHandler { failuresOpen = false }
+        Page(tr(t.FAILURES), { failuresOpen = false }) {
+            if (shown.summary.total > 0) item { Head(tr("{open} open, {fixed} fixed", "open" to shown.summary.open, "fixed" to shown.summary.fixed)) }
+            if (shown.failures.isEmpty()) item { Plain(tr("None")) }
+            shown.failures.forEach { f -> item(key = "f-" + f.id) { FailureRow(f, openTask, openUrl) } }
+            item { SetFoot(tr("Failed scheduled runs, gates that failed or were too slow, jobs Taskdesk paused, stuck Bots and errors. Tap one to open its task.")) }
+        }
+        return
     }
 
     Page(tr(SettingsTree.section("care").key), onBack) {
@@ -118,9 +133,13 @@ fun CarePage(
         item { SetFoot(tr("Best taken to GitHub, where an agent opens the issue and, when it can, the fix. You see what leaves before it does.")) }
 
         if (c != null) {
-            item { Head(tr(t.FAILURES) + if (c.summary.total > 0) " · " + tr("{open} open, {fixed} fixed", "open" to c.summary.open, "fixed" to c.summary.fixed) else "") }
-            if (c.failures.isEmpty()) item { Plain(tr("None")) }
-            c.failures.take(20).forEach { f -> item(key = "f-" + f.id) { FailureRow(f, openTask, openUrl) } }
+            item { Head(tr(t.FAILURES)) }
+            item {
+                SettingsRow(
+                    tr(t.SHOW_FAILURES),
+                    value = if (c.summary.total > 0) tr("{open} open, {fixed} fixed", "open" to c.summary.open, "fixed" to c.summary.fixed) else tr("None"),
+                ) { failuresOpen = true }
+            }
         }
 
         // Advanced: folded, like the web's.

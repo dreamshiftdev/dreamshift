@@ -229,7 +229,7 @@ export function WebhooksPane({ onFlash }: { onFlash: (msg: string) => void }) {
         </SetRow>
         <SetSwitch
           label={tr("May reply to existing tasks")}
-          tip={tr("Off by default so an external payload cannot inject messages into unrelated active tasks.")}
+          tip={tr("Off by default. When on, a delivery that names a link one of your open tasks made (its pull request, its deploy) goes into that task instead of starting one.")}
           on={allowReply}
           onChange={setAllowReply}
         />

@@ -66,13 +66,11 @@ import dev.taskdesk.mobile.ui.LocalPalette
 import dev.taskdesk.mobile.ui.NewTaskScreen
 import dev.taskdesk.mobile.ui.TaskActions
 import dev.taskdesk.mobile.ui.PairScreen
-import dev.taskdesk.mobile.setup.CreateServerScreen
 import dev.taskdesk.mobile.setup.Onboarding
 import dev.taskdesk.mobile.setup.OnboardingScreen
 import dev.taskdesk.mobile.setup.PhoneSetup
 import dev.taskdesk.mobile.setup.SetupChecklistButton
-import dev.taskdesk.mobile.setup.WelcomeScreen
-import dev.taskdesk.mobile.setup.WelcomeStep
+import dev.taskdesk.mobile.setup.ServerWizard
 import dev.taskdesk.mobile.ui.TaskListScreen
 import dev.taskdesk.mobile.ui.TaskdeskTheme
 
@@ -146,9 +144,6 @@ class MainActivity : ComponentActivity() {
                 val todos by store.todos.collectAsState()
                 val handingTodo by store.handingTodo.collectAsState()
                 val issues by store.issues.collectAsState()
-                /** Not paired: the welcome screen and where it leads (setup/WelcomeScreen.kt). */
-                var welcome by rememberSaveable { mutableStateOf(WelcomeStep.WELCOME) }
-                LaunchedEffect(pairing) { if (pairing == null) welcome = WelcomeStep.WELCOME }
                 /** The server's welcome tour: asked once per launch and server after the pairing (GET /api/onboarding). */
                 var tour by rememberSaveable { mutableStateOf(false) }
                 var tourChecked by rememberSaveable { mutableStateOf<String?>(null) }
@@ -330,22 +325,14 @@ class MainActivity : ComponentActivity() {
                                 // (no demo); a pairing adds the server and switches to it.
                                 PairScreen(onPair = { store.pair(it) }, onBack = { store.addingServer.value = false; store.joinError.value = null }, joining = joining, joinError = joinError, adding = true)
                             } else {
-                                val watching by PhoneSetup.watching.collectAsState()
-                                val setupJoin by PhoneSetup.join.collectAsState()
-                                // A join code from the camera app or a link goes to the code screen; the new server's join
-                                // code (Create my server) to its install screen, where the dialog asks.
-                                LaunchedEffect(joining, joinError) { if ((joining || joinError != null) && welcome == WelcomeStep.WELCOME) welcome = WelcomeStep.CODE }
-                                LaunchedEffect(setupJoin) { if (setupJoin != null && welcome == WelcomeStep.WELCOME) welcome = WelcomeStep.WATCH }
-                                when (welcome) {
-                                    WelcomeStep.WELCOME -> WelcomeScreen(watching, onNext = { welcome = it }, onDemo = store::tryDemo)
-                                    WelcomeStep.CODE -> PairScreen(onPair = { store.pair(it) }, onBack = { welcome = WelcomeStep.WELCOME; store.joinError.value = null }, joining = joining, joinError = joinError)
-                                    WelcomeStep.CREATE, WelcomeStep.WATCH -> CreateServerScreen(
-                                        watchOnly = welcome == WelcomeStep.WATCH,
-                                        onBack = { welcome = WelcomeStep.WELCOME },
-                                        onConnect = { code, done -> if (!store.pair(code, done)) done(false) },
-                                        joinError = joinError,
-                                    )
-                                }
+                                // Not paired: the setup wizard's server phase (setup/ServerWizard.kt); a code from the camera
+                                // app or a link opens its invite screen, the new server's join code its progress.
+                                ServerWizard(
+                                    joining = joining, joinError = joinError,
+                                    onPair = { store.pair(it) },
+                                    onConnect = { code, done -> if (!store.pair(code, done)) done(false) },
+                                    onDemo = store::tryDemo,
+                                )
                             }
                         }
                         // The server's welcome tour after the pairing (once per launch while it is not finished).
@@ -390,7 +377,7 @@ class MainActivity : ComponentActivity() {
                         sub != null -> {
                             BackHandler { subpage.value = null }
                             if (sub == "mac") dev.taskdesk.mobile.ui.ComputerScreen(store.vault) { subpage.value = null }
-                            else if (sub == "devices") dev.taskdesk.mobile.ui.DevicesScreen(Api(pairing!!), me) { subpage.value = null }
+                            else if (sub == "devices") dev.taskdesk.mobile.ui.DevicesScreen(Api(pairing!!), me, EnvMap.routeLabel(pairing!!.mesh != null, pairing!!.host)) { subpage.value = null }
                             else if (sub == "server") dev.taskdesk.mobile.ui.ServerPage(
                                 Api(pairing!!), pairing!!, me, offline, onDisconnect = { if (servers.size <= 1) subpage.value = null; store.unpair() },
                                 servers = dev.taskdesk.mobile.ui.ServerChoice.of(servers, serverKey, onSwitch = { store.switchServer(it) }, onAdd = { store.addingServer.value = true }),
@@ -712,6 +699,8 @@ class MainActivity : ComponentActivity() {
                 else store.toast.value = Store.Toast(msg)
             }
         }
+        // `am start … --ez demo true --es open devices` (CI screenshots): the in-app demo, straight to Settings › Environments.
+        if (intent?.getBooleanExtra("demo", false) == true && store.pairing.value == null) store.tryDemo()
         // A connector's sign-in page is done (server googlesignin.ts / oauthcallback: taskdesk://logins?connectorLogin=…&ok=1
         // or &error=…): bringing the app back closed the in-app tab; the Connectors page says how it went.
         // A share link (`taskdesk://netshare/<id>`, the older `taskdesk://share/<id>`): the page in the preview.
@@ -748,6 +737,8 @@ class MainActivity : ComponentActivity() {
             "todos" -> store.openTodos()
             // Settings › Connectors (with Connect a service), e.g. for screenshots: `am start … --es open connectors`.
             "connectors" -> { store.setTab(Store.Tab.SETTINGS); subpage.value = "connectors" }
+            // Settings › Environments (the map), for screenshots.
+            "devices" -> { store.setTab(Store.Tab.SETTINGS); subpage.value = "devices" }
         }
     }
 

@@ -4,9 +4,8 @@ import { withFace } from "./botface.ts";
 import { BotFace, parseFace } from "./BotFace.tsx";
 import { deferSend, keptKey, RefChips, useAttachments } from "./Attach.tsx";
 import { dropRef, goneRefs, imageRef, insertRef, parseFileLine, refParts } from "./imagerefs.ts";
-import { DictationState, useDictation, useVoice, VoiceBar, VoiceError, VoiceHead, VoiceLive, VoiceMic, VOICE_CANCEL, VOICE_RETRY, isVoiceCancelKey, isVoiceKey, isVoiceRetryKey } from "./Voice.tsx";
-import { around, dictate, insertAt, showBox, takeWorking, type Dictated } from "./voicetext.ts";
-import { watchDictationEdits } from "./dictlearn.ts";
+import { DictationState, useDictationBox, useVoice, VoiceBar, VoiceError, VoiceHead, VoiceLive, VoiceMic, VOICE_CANCEL, VOICE_RETRY, isVoiceCancelKey, isVoiceKey, isVoiceRetryKey } from "./Voice.tsx";
+import { around, dictate, takeWorking, type Dictated } from "./voicetext.ts";
 import { cancelableVoice, retryableVoice, type Recording } from "./voice.ts";
 import { Fragment, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { newMarkIndex, readSeen, saveSeen, seenNow } from "./newmark.ts";
@@ -27,8 +26,8 @@ import {
 } from "./api.ts";
 import { remindAtOf } from "./when.ts";
 import { pickName, splitPicks, type PickedShown } from "./picker.ts";
-import { ArtifactCards, artifactsIn, isArtifact, PICKED_EVENT, type PickedDetail } from "./Artifact.tsx";
-import { SHOT_EVENT, type ShotDetail } from "./ShotToast.tsx";
+import { ArtifactCards, artifactsIn, isArtifact, PICK_NOTE_EVENT, PICKED_EVENT, type PickedDetail, type PickNoteDetail } from "./Artifact.tsx";
+import { SHOT_EVENT, type ShotDetail } from "./shot.ts";
 import { I } from "./icons.tsx";
 import { Badge, Button, Chip, Dialog, IconButton, Kbd } from "./ui.tsx";
 import { Button as UiButton } from "./components/ui/button.tsx";
@@ -2070,6 +2069,30 @@ export function Chat(props: {
     window.addEventListener(PICKED_EVENT, on);
     return () => window.removeEventListener(PICKED_EVENT, on);
   }, [task.id, addFiles, addPick]);
+  // A comment typed on an element already in the reply box (the preview's comment field): right after its image label,
+  // or with the element itself when it has no picture.
+  const itemsRef = useRef(files.items);
+  itemsRef.current = files.items;
+  const commentPick = files.commentPick;
+  useEffect(() => {
+    const on = (e: Event) => {
+      const d = (e as CustomEvent<PickNoteDetail>).detail;
+      if (d?.taskId !== task.id || !d.note.trim()) return;
+      const note = d.note.trim();
+      const n = itemsRef.current.filter((it) => it.preview).findIndex((it) => it.pick === d.pick) + 1;
+      if (n <= 0) return void commentPick(d.pick, note);
+      const label = imageRef(n);
+      setDraft((cur) => {
+        const at = cur.indexOf(label);
+        if (at < 0) return cur.trim() ? `${cur.trimEnd()}\n${label} ${note}\n` : `${label} ${note}\n`;
+        const end = at + label.length;
+        return `${cur.slice(0, end).replace(/ $/, "")} ${note}\n${cur.slice(end).replace(/^[ \n]/, "")}`;
+      });
+      onOpenComposer();
+    };
+    window.addEventListener(PICK_NOTE_EVENT, on);
+    return () => window.removeEventListener(PICK_NOTE_EVENT, on);
+  }, [task.id, commentPick, onOpenComposer]); // eslint-disable-line react-hooks/exhaustive-deps
   // A screenshot from the preview or the server browser ("Attach to chat"): an image chip like a pasted one.
   useEffect(() => {
     const on = (e: Event) => {
@@ -2130,36 +2153,8 @@ export function Chat(props: {
     if (rec) dictate(task.id, rec, around(el, document.activeElement === el));
   };
   const voice = useVoice(toBox);
-  const dictation = useDictation(task.id);
+  const dictation = useDictationBox(task.id, composerRef, setDraft);
   const liveText = [dictation.preview, voice.live].map((s) => s.trim()).filter(Boolean).join(" ");
-  // A text that is ready goes in where the cursor is (else at the end); with the box closed or another task open it
-  // goes into this task's saved draft (voicetext.ts).
-  useEffect(() => {
-    let stopLearn: (() => void) | null = null;
-    const off = showBox(task.id, (said) => {
-      const el = composerRef.current;
-      const trimmed = said.trim();
-      setDraft((cur) => {
-        const at = el && document.activeElement === el ? el.selectionStart : cur.length;
-        const r = insertAt(cur, at, said);
-        const spanStart = r.caret - trimmed.length;
-        requestAnimationFrame(() => {
-          const box = composerRef.current;
-          if (!box) return;
-          if (document.activeElement === box) box.setSelectionRange(r.caret, r.caret);
-          if (trimmed && spanStart >= 0 && box.value.slice(spanStart, r.caret) === trimmed) {
-            stopLearn?.();
-            stopLearn = watchDictationEdits(box, spanStart, trimmed, (words) => void api.speechLearn(words).catch(() => {}));
-          }
-        });
-        return r.text;
-      });
-    });
-    return () => {
-      stopLearn?.();
-      off();
-    };
-  }, [task.id]);
   const sendDictated = (take: Dictated) => {
     const typed = withQuote(draft.trim(), quote);
     // The reply box stays open for the next message (esc leaves it), unless the reply decided a waiting task (App's `decided` closes it).

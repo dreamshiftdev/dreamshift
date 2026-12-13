@@ -604,10 +604,11 @@ const pushPairing = (person: string | null, node: MacNode) => {
 let pairingAsked = pushPairing;
 export const setPairingAskedForTest = (fn: typeof pairingAsked | null) => void (pairingAsked = fn ?? pushPairing);
 
-/** One computer under two names: the same host name, apart from case, ".local" and the "-2" a network adds to a
- *  second device of the same name (a computer that moved from Tailscale to the Taskdesk network). */
+/** One computer under two names: the same host name, apart from case, ".local", the "-2" a network adds to a
+ *  second device of the same name (a computer that moved from Tailscale to the Taskdesk network) and dots versus
+ *  dashes (the network's name for "host.example.box" is "host-example-box"). */
 export function sameComputer(a: { name: string; hostName?: string }, b: { name: string; hostName?: string }): boolean {
-  const norm = (s: string) => s.toLowerCase().replace(/\.local$/, '').replace(/-\d+$/, '');
+  const norm = (s: string) => s.toLowerCase().replace(/\.local$/, '').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').replace(/-\d+$/, '');
   const na = new Set([a.name, a.hostName].filter((x): x is string => !!x).map(norm));
   return [b.name, b.hostName].filter((x): x is string => !!x).some((x) => na.has(norm(x)));
 }

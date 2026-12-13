@@ -1,11 +1,11 @@
 {
   "about": "One Settings for every Taskdesk app. The desktop/web Settings is the basis: the same groups, sections, order and labels on web, iPhone and Android. Each app keeps its own list in code (web/settingstree.ts, ios/Taskdesk/SettingsTree.swift, android/.../SettingsTree.kt) and a test in each app checks it against this file, so a change here fails every app until all of them follow. `on` lists the apps that show a section or row; one that is left out says why in `why` (`later`: not built there yet, see `.claude/rules/settings-parity.md`). Runtime conditions (shared server, admin, a feature switch, the demo) are not part of this file: an app may hide an entry at runtime, never move or rename it. Labels are the English source texts (tr keys).",
-  "groups": ["You", "AI", "Access", "Devices", "Taskdesk"],
+  "groups": ["Preferences", "AI", "Access", "Devices", "Taskdesk"],
   "profile": { "id": "profile", "label": "Profile", "sub": "Profile and notifications", "on": ["web", "ios", "android"] },
   "sections": [
-    { "id": "behavior", "label": "Tasks and replies", "group": "You", "on": ["web", "ios", "android"] },
-    { "id": "voice", "label": "Dictation", "group": "You", "on": ["web", "ios", "android"] },
-    { "id": "features", "label": "Optional features", "group": "You", "on": ["web"], "why": "later" },
+    { "id": "behavior", "label": "Tasks and replies", "group": "Preferences", "on": ["web", "ios", "android"] },
+    { "id": "voice", "label": "Dictation", "group": "Preferences", "on": ["web", "ios", "android"] },
+    { "id": "features", "label": "Optional features", "group": "Preferences", "on": ["web"], "why": "later" },
     { "id": "accounts", "label": "AI models", "group": "AI", "on": ["web", "ios", "android"] },
     { "id": "memory", "label": "Memory", "group": "AI", "on": ["web"], "why": "later" },
     { "id": "chats", "label": "Chat apps", "group": "AI", "on": ["web"], "why": "later" },
@@ -89,7 +89,9 @@
         { "label": "Report a bug or share an idea", "on": ["web", "ios", "android"] },
         { "label": "Show all reported bugs", "on": ["web", "ios", "android"] }
       ] },
-      { "title": "Failures, last 7 days", "rows": [] },
+      { "title": "Failures, last 7 days", "rows": [
+        { "label": "Show all failures", "on": ["web", "ios", "android"] }
+      ] },
       { "title": "Advanced", "rows": [
         { "label": "Repair failures at once", "on": ["web", "ios", "android"] },
         { "label": "Send problems to the Taskdesk team", "on": ["web", "ios", "android"] },

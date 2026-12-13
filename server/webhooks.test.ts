@@ -527,3 +527,34 @@ test('webhook base: a tailnet or Taskdesk network name is never offered as publi
   assert.deepEqual(pick({ server: false, publicHosts: [], requestHost: null, rawHost: '127.0.0.1:5270' }), { url: 'http://127.0.0.1:5270', public: false });
   assert.equal(pick({ server: true, publicHosts: [], requestHost: 'taskdesk.example.com', rawHost: null }).public, true);
 });
+
+test('a delivery goes to the open task whose agent produced one of its links', async () => {
+  const store = await import('./store.ts');
+  const mk = (title: string, extra: Record<string, unknown> = {}) => store.createTask({ prompt: title, cwd: tmpDir, model: 'sonnet', title, ...extra }).id;
+  const tool = (id: string, result: string) => store.addEvent(id, { kind: 'tool', name: 'Bash', summary: 'gh pr create', input: 'gh pr create --fill', result });
+  const pr = 'https://github.com/acme/app/pull/12';
+  // A GitHub review: the PR (with a #fragment), its repository and the reviewer's profile.
+  const delivery = JSON.stringify({ review: { html_url: `${pr}#pullrequestreview-1` }, pull_request: { html_url: pr }, repository: { html_url: 'https://github.com/acme/app' }, sender: { html_url: 'https://github.com/rev' } });
+  const links = webhooks.deliveryLinks(delivery);
+  assert.deepEqual(links, [pr, 'https://github.com/rev'], 'the repository is context, not the subject');
+
+  tool(mk('other PR'), 'https://github.com/acme/app/pull/123');
+  const repoOnly = mk('named the repo');
+  store.addEvent(repoOnly, { kind: 'assistant', text: 'Cloned https://github.com/acme/app.' });
+  store.addEvent(mk('person pasted it'), { kind: 'user', text: `look at ${pr}`, by: 'person', mode: 'wait' });
+  const archived = mk('archived');
+  tool(archived, pr);
+  store.updateTask(archived, { status: 'archived' });
+  assert.equal(webhooks.taskForLinks(null, links), null, 'only links the agent produced in an open task, exact');
+
+  const opened = mk('opened it');
+  tool(opened, `Creating pull request\n\n${pr.replace('acme', 'ACME')}\n`);
+  assert.deepEqual(webhooks.taskForLinks(null, links), { taskId: opened, link: pr });
+  assert.equal(webhooks.taskForLinks('bob', links), null, "never another person's task");
+
+  const main = mk('main');
+  const side = mk('side', { sideOf: main });
+  store.addEvent(side, { kind: 'done', summary: 'Opened the PR.', links: [{ label: 'PR', url: pr }] } as never);
+  assert.deepEqual(webhooks.taskForLinks(null, links), { taskId: main, link: pr }, 'the newest wins; a side chat counts for its main task');
+  store.flushTasks(); // before after() removes the data folder
+});
