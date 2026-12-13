@@ -771,6 +771,8 @@ async function taskOptions(task: Task): Promise<OptionDescriptor[]> {
   return (await providerModels(p, task.owner).catch(() => [])).find((m) => m.id === task.model)?.options ?? [];
 }
 
+const nextInFlight = new Set<string>();
+
 export function register(router: Router) {
   // What the agent hears when a Mac command of a card finished (as for a terminal command).
   setMacNotify((taskId, text, mode, askId) => void send(taskId, text, mode, 'system', askId));
@@ -1106,27 +1108,32 @@ export function register(router: Router) {
             // task. This task is archived only when every picked step was a new task.
             const indices = [...new Set((body.indices as unknown[]).map(Number))].filter((i) => Number.isInteger(i) && done?.nextSteps?.[i] && done.nextSteps[i].kind !== 'remind');
             if (!done || !indices.length) return json(res, 400, { error: 'No such next step.' });
-            if (done.chosen !== undefined) return json(res, 409, { error: 'A next step of this card was already chosen.' });
+            if (done.chosen !== undefined || nextInFlight.has(done.id)) return json(res, 409, { error: 'A next step of this card was already chosen.' });
             const steps = indices.map((i) => done.nextSteps![i]);
             const here = steps.filter((st) => st.kind === 'here');
             const fresh = steps.filter((st) => st.kind === 'new');
             if (fresh.length && !fs.existsSync(task.cwd)) return json(res, 400, { error: 'The folder of this task does not exist any more.' });
             const newTaskIds: string[] = [];
-            if (fresh.length) {
-              const want = listProviders().some((x) => x.id === (task.provider ?? 'claude')) ? (task.provider ?? 'claude') : defaultProvider(task.owner ?? currentPerson()).provider;
-              const model = await modelFor(getProvider(want), want === (task.provider ?? 'claude') ? task.model : undefined);
-              if (model === null) return json(res, 400, { error: `Pick a model for ${getProvider(want).name} first.` });
-              // Only new tasks picked: the person's note goes to each of them (with a "here" step it goes to this task).
-              const freshNote = !here.length && typeof body.note === 'string' ? body.note.trim() : '';
-              for (const st of fresh) {
-                const prompt = `${withNote(st.prompt ?? '', freshNote)}\n\n(Follow-up from the Taskdesk task "${task.title}".)`;
-                const next = createTask({ prompt, cwd: task.cwd, provider: want, model, title: st.label, place: task.place, ...origin(ctx, task.owner) });
-                void sendAs(ctx, next.id, prompt, 'continue');
-                void summarize(next.id);
-                newTaskIds.push(next.id);
+            nextInFlight.add(done.id);
+            try {
+              if (fresh.length) {
+                const want = listProviders().some((x) => x.id === (task.provider ?? 'claude')) ? (task.provider ?? 'claude') : defaultProvider(task.owner ?? currentPerson()).provider;
+                const model = await modelFor(getProvider(want), want === (task.provider ?? 'claude') ? task.model : undefined);
+                if (model === null) return json(res, 400, { error: `Pick a model for ${getProvider(want).name} first.` });
+                // Only new tasks picked: the person's note goes to each of them (with a "here" step it goes to this task).
+                const freshNote = !here.length && typeof body.note === 'string' ? body.note.trim() : '';
+                for (const st of fresh) {
+                  const prompt = `${withNote(st.prompt ?? '', freshNote)}\n\n(Follow-up from the Taskdesk task "${task.title}".)`;
+                  const next = createTask({ prompt, cwd: task.cwd, provider: want, model, title: st.label, place: task.place, ...origin(ctx, task.owner) });
+                  void sendAs(ctx, next.id, prompt, 'continue');
+                  void summarize(next.id);
+                  newTaskIds.push(next.id);
+                }
               }
+              patchEvent(task.id, done.id, { chosen: indices[0], chosenMany: indices, ...(newTaskIds.length ? { newTaskIds, newTaskId: newTaskIds[0] } : {}) });
+            } finally {
+              nextInFlight.delete(done.id);
             }
-            patchEvent(task.id, done.id, { chosen: indices[0], chosenMany: indices, ...(newTaskIds.length ? { newTaskIds, newTaskId: newTaskIds[0] } : {}) });
             if (here.length) {
               if (task.status === 'archived' || task.remindAt) updateTask(task.id, { status: 'input', remindAt: null });
               const replies = here.map((st) => st.reply?.trim() || st.label);
@@ -1143,7 +1150,7 @@ export function register(router: Router) {
           const index = Number(body.index);
           const step = done?.nextSteps?.[index];
           if (!done || !step) return json(res, 400, { error: 'No such next step.' });
-          if (done.chosen !== undefined) return json(res, 409, { error: 'A next step of this card was already chosen.' });
+          if (done.chosen !== undefined || nextInFlight.has(done.id)) return json(res, 409, { error: 'A next step of this card was already chosen.' });
           if (step.kind === 'remind') {
             // Not a choice that ends the card: the task hides until then and comes back with the card still open.
             if (!can(ctx, task, 'remind')) return json(res, 403, { error: deniedMessage(task, 'remind') });
@@ -1163,18 +1170,25 @@ export function register(router: Router) {
             return json(res, 200, { ok: true });
           }
           if (!fs.existsSync(task.cwd)) return json(res, 400, { error: 'The folder of this task does not exist any more.' });
-          const want = listProviders().some((x) => x.id === (task.provider ?? 'claude')) ? (task.provider ?? 'claude') : defaultProvider(task.owner ?? currentPerson()).provider;
-          const model = await modelFor(getProvider(want), want === (task.provider ?? 'claude') ? task.model : undefined);
-          if (model === null) return json(res, 400, { error: `Pick a model for ${getProvider(want).name} first.` });
-          const prompt = `${withNote(step.prompt ?? '', typeof body.note === 'string' ? body.note.trim() : '')}\n\n(Follow-up from the Taskdesk task "${task.title}".)`;
-          // The follow-up runs in the same folder, so it belongs to the same person (whoever picked the step).
-          const next = createTask({ prompt, cwd: task.cwd, provider: want, model, title: step.label, place: task.place, ...origin(ctx, task.owner) });
-          void sendAs(ctx, next.id, prompt, 'continue');
-          void summarize(next.id);
-          patchEvent(task.id, done.id, { chosen: index, newTaskId: next.id });
+          nextInFlight.add(done.id);
+          let nextId: string;
+          try {
+            const want = listProviders().some((x) => x.id === (task.provider ?? 'claude')) ? (task.provider ?? 'claude') : defaultProvider(task.owner ?? currentPerson()).provider;
+            const model = await modelFor(getProvider(want), want === (task.provider ?? 'claude') ? task.model : undefined);
+            if (model === null) return json(res, 400, { error: `Pick a model for ${getProvider(want).name} first.` });
+            const prompt = `${withNote(step.prompt ?? '', typeof body.note === 'string' ? body.note.trim() : '')}\n\n(Follow-up from the Taskdesk task "${task.title}".)`;
+            // The follow-up runs in the same folder, so it belongs to the same person (whoever picked the step).
+            const next = createTask({ prompt, cwd: task.cwd, provider: want, model, title: step.label, place: task.place, ...origin(ctx, task.owner) });
+            void sendAs(ctx, next.id, prompt, 'continue');
+            void summarize(next.id);
+            patchEvent(task.id, done.id, { chosen: index, newTaskId: next.id });
+            nextId = next.id;
+          } finally {
+            nextInFlight.delete(done.id);
+          }
           stop(task.id);
           updateTask(task.id, { status: 'archived', pending: null, remindAt: null });
-          return json(res, 200, { ok: true, newTaskId: next.id });
+          return json(res, 200, { ok: true, newTaskId: nextId });
         }
         if (action === 'todo') {
           // Ticks or unticks a to-do of the latest done card. The card offers Archive only when none is open.
