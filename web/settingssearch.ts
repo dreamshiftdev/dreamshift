@@ -140,7 +140,7 @@ export const SETTINGS_INDEX: SettingsEntry[] = [
   { section: "accounts", label: "AI models", words: "models providers accounts page", find: "AI models" }, // i18n-ignore
   { section: "accounts", label: "Preferred AI model", words: "new tasks use default model opus sonnet haiku fable choose model" }, // i18n-ignore
   { section: "accounts", label: "Automatic leans to", words: "automatic auto routing cheaper faster quality" }, // i18n-ignore
-  { section: "accounts", label: "Your subscriptions", words: "subscriptions order next one most room left usage fallback limit runs out claude chatgpt codex google antigravity" }, // i18n-ignore
+  { section: "accounts", label: "Your subscriptions", words: "subscriptions order next one most room left usage fallback limit runs out claude chatgpt codex google antigravity grok supergrok xai" }, // i18n-ignore
   { section: "accounts", label: "Claude accounts", words: "claude anthropic account login subscription max pro plan usage limit switch", find: "Claude" }, // i18n-ignore
   { section: "accounts", label: "Add a provider", words: "add provider model api key agent acp coding agent sign in login wizard", find: "Add provider" }, // i18n-ignore
   { section: "accounts", label: "Add a Claude account", words: "add claude account new email sign in browser second another", find: "Add a Claude account" }, // i18n-ignore
@@ -229,10 +229,10 @@ export const SETTINGS_INDEX: SettingsEntry[] = [
   { section: "people", label: "People", words: "people team members users list", only: ["mp"] }, // i18n-ignore
   { section: "people", label: "Tailscale login", words: "login email sign in new person", only: ["mp"] }, // i18n-ignore
   { section: "people", label: "Admin", words: "admin new person may manage people accounts", only: ["mp"] }, // i18n-ignore
-  { section: "people", label: "Add a person", words: "invite new user teammate colleague member join code login tailscale", only: ["mp"] }, // i18n-ignore
+  { section: "people", label: "Add a person", words: "invite new user teammate colleague member invite link join code login tailscale", only: ["mp"] }, // i18n-ignore
   { section: "people", label: "People on this server", words: "users members team admins list", only: ["mp"] }, // i18n-ignore
   // Taskdesk network
-  { section: "places", label: "Add a device", group: "Taskdesk network", words: "join code add computer add phone", find: "Taskdesk network" }, // i18n-ignore
+  { section: "places", label: "Add a device", group: "Taskdesk network", words: "invite link join code connect add computer add phone", find: "Taskdesk network" }, // i18n-ignore
   { section: "places", label: "My devices", words: "devices network remove" }, // i18n-ignore
   { section: "places", label: "SSH over the Taskdesk network", words: "ssh port 22 lockdown mesh terminal" }, // i18n-ignore
   { section: "places", label: "Shared links", words: "share links port preview network" }, // i18n-ignore

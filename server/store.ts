@@ -150,6 +150,8 @@ export type Task = {
   limitLogin?: boolean | null;
   /** The wait is for a model: no Claude login (or other provider) was ever connected (pending 'limit', loginfail.ts). */
   limitNoModel?: boolean | null;
+  /** The wait is for another provider's sign-in (Codex, Antigravity, an ACP agent): signed out, not out of quota. */
+  limitSignedOut?: boolean | null;
   /** On the person's Mac: since when the task waits for the Mac to connect again (runner.ts `waitForMac`). */
   macWait?: number | null;
   /** Server first, then the person's computer (placement.ts): the turn a person's message started waits for room on

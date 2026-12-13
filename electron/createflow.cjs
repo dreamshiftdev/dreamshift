@@ -1,5 +1,5 @@
-// "Create my server": the flow behind the page (createpage.cjs), no Electron. main.cjs gives it the page's actions and
-// draws every model it emits; this file keeps the provider token in memory only (never in the model, a file or a log),
+// "Create my server": the flow behind the welcome tour's server wizard (web/ServerWizard.tsx), no Electron. main.cjs hands
+// it the page's actions over IPC (create:*) and sends every model it emits to the page (create:state); this file keeps the provider token in memory only (never in the model, a file or a log),
 // asks the provider (cloudcreate.cjs) and, once the machine exists, hands over to the setup watcher (onCreated).
 // Tested in createflow.test.cjs with a fake provider.
 'use strict';
@@ -69,7 +69,7 @@ const NOTES = {
  *  once it exists it becomes a provider of its own in cloudcreate.cjs and leaves this list. */
 const SOON = [{ id: 'taskdesk', name: 'Taskdesk Cloud', note: 'Coming soon: a server Taskdesk runs for you, no cloud account needed.' }];
 
-/** A preset from the app (`openCreateServer`, POST /api/setup/create-server): a known provider and a size tier
+/** A preset from the app (`createServerStart`, `openCreateServer`, POST /api/setup/create-server): a known provider and a size tier
  *  ('small' | 'rec' | 'team'), else nothing. Anything else is dropped, never shown. */
 function presetOf(raw) {
   const r = raw && typeof raw === 'object' ? raw : {};
@@ -344,6 +344,9 @@ function createFlow(deps) {
       }
       if (action === 'next' && m.step === 'provider') return set({ step: 'token', error: '', tokenMasked: '' });
       if (action === 'token' && m.step === 'token') return useToken(await readToken());
+      // The wizard's key screen waits for a view with step 'plan' or an error: a key that comes while the flow is not
+      // at its token step (started over, the hosting list again) never ends silently. A key on the plan step keeps it.
+      if (action === 'token' && !running && m.step !== 'plan' && m.step !== 'creating') return set({ error: 'Pick the hosting company again, then paste the key.', busy: '' });
       if (action === 'region' && m.step === 'plan' && catalog && catalog.regions.some((r) => r.id === params.get('id'))) return set({ region: params.get('id'), error: '' });
       if (action === 'tier' && m.step === 'plan' && cc.TIERS.some((t) => t.id === params.get('id'))) return set({ tier: params.get('id'), error: '' });
       if (action === 'vps' && m.step === 'plan' && (m.vps || []).some((v) => v.id === params.get('id'))) return set({ vpsId: params.get('id'), error: '' });

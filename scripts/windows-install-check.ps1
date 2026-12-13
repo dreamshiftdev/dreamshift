@@ -21,7 +21,7 @@ $env:TASKDESK_URL = 'http://127.0.0.1:9'
 $root = Join-Path $env:LOCALAPPDATA 'taskdesk'
 if ($Clean -and (Test-Path $root)) {
   Get-Process Taskdesk -ErrorAction SilentlyContinue | Stop-Process -Force
-  if (Test-Path (Join-Path $root 'Update.exe')) { Start-Process -FilePath (Join-Path $root 'Update.exe') -ArgumentList '--uninstall', '-s' -Wait }
+  if (Test-Path (Join-Path $root 'Update.exe')) { $un = Start-Process -FilePath (Join-Path $root 'Update.exe') -ArgumentList '--uninstall', '-s' -PassThru; [void]$un.WaitForExit(180000) }
   Start-Sleep -Seconds 3
   Remove-Item -Recurse -Force $root -ErrorAction SilentlyContinue
   Write-Host 'ok: earlier install removed'
@@ -81,7 +81,9 @@ if ($Starter) {
   # installs anew instead of starting a Taskdesk that is no longer there (it ended without a word, #1848).
   $entry = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\taskdesk'
   if (-not (Test-Path $entry)) { throw 'No uninstall entry after the install' }
-  Start-Process -FilePath (Join-Path $root 'Update.exe') -ArgumentList '--uninstall', '-s' -Wait
+  # Not -Wait: that waits for every descendant too, so the cleanup's own PowerShell; a question it showed would hang here.
+  $un = Start-Process -FilePath (Join-Path $root 'Update.exe') -ArgumentList '--uninstall', '-s' -PassThru
+  if (-not $un.WaitForExit(180000)) { throw 'Update.exe --uninstall -s still runs after 3 min' }
   Wait-For 'uninstall entry gone' { -not (Test-Path $entry) }
   # The uninstall removes the whole install folder once Update.exe has ended (uninstallCleanup in electron/updater.cjs);
   # the settings in %APPDATA%\Taskdesk stay.
@@ -96,6 +98,7 @@ if ($Starter) {
       $log = Join-Path $env:TEMP $name
       if (Test-Path $log) { Write-Host "--- $name"; Get-Content $log | Write-Host } else { Write-Host "No $name in $env:TEMP" }
     }
+    Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" | ForEach-Object { Write-Host "powershell $($_.ProcessId): $($_.CommandLine)" }
     Remove-Item -Recurse -Force $root -ErrorAction SilentlyContinue
   }
   # What an uninstall of an older app left behind: Update.exe and an app folder with Taskdesk.exe.

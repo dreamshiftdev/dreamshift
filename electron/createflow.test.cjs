@@ -622,3 +622,55 @@ test('Hostinger: the script with the setup token goes at the first report or aft
   assert.equal(flow.holdsScriptToken(), false);
   assert.equal(list.read()[0].scriptDropped, true);
 });
+
+// The tour drives the flow over IPC (main.cjs create:*): Create is not awaited there, so `creating` must be true in the
+// view right after the call; the soon list and an unknown action change nothing (moved here when the separate create page was removed).
+test('IPC caller: creating is true at once after Create, Taskdesk Cloud stays coming soon, no token in a view', async () => {
+  const { flow, models, last } = setup();
+  flow.start({ provider: 'digitalocean' });
+  assert.equal(last().step, 'token');
+  assert.deepEqual(flow.view().soon.map((s) => s.id), ['taskdesk']);
+  assert.ok(!flow.view().providers.some((p) => p.id === 'taskdesk'));
+  await flow.act('token', q(''), async () => TOKEN);
+  assert.equal(last().step, 'plan');
+  const run = flow.act('create');
+  assert.equal(flow.view().creating, true);
+  assert.equal(flow.creating(), true);
+  // A second Create and a new start while it runs change nothing.
+  await flow.act('create');
+  flow.start({ provider: 'hetzner' });
+  assert.equal(flow.view().provider, 'digitalocean');
+  await run;
+  assert.equal(last().step, 'done');
+  assert.equal(await flow.act('nonsense'), undefined);
+  assert.ok(!JSON.stringify([...models, flow.view()]).includes('SECRET'));
+});
+
+// The wizard's key screen (web/ServerWizard.tsx S3) waits for the view main.cjs's create:token returns (act, then
+// view()) or emits: a good key must end at step 'plan', a bad one or a key out of turn with an error, never silence.
+test('create:token contract: a good key ends at plan, a bad or out-of-turn key ends with an error', async () => {
+  const token = async (flow, t) => {
+    await flow.act('token', q(''), async () => t);
+    return flow.view();
+  };
+  const good = setup();
+  good.flow.start({ provider: 'digitalocean' });
+  const ok = await token(good.flow, TOKEN);
+  assert.equal(ok.step, 'plan');
+  assert.equal(ok.error, '');
+  assert.equal(good.last().step, 'plan', 'emitted too');
+
+  const short = setup();
+  short.flow.start({ provider: 'digitalocean' });
+  const bad = await token(short.flow, 'x');
+  assert.notEqual(bad.step, 'plan');
+  assert.ok(bad.error);
+
+  const off = setup();
+  off.flow.start();
+  assert.equal(off.last().step, 'provider');
+  const early = await token(off.flow, TOKEN);
+  assert.notEqual(early.step, 'plan');
+  assert.match(early.error, /hosting company again/);
+  assert.deepEqual(off.tokens, [], 'the key is not used out of turn');
+});

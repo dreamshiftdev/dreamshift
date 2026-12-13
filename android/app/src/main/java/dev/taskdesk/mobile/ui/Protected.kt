@@ -11,6 +11,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
@@ -129,7 +131,7 @@ private fun ApproveRow(busy: Boolean, enabled: Boolean = true, label: String = t
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun Page(title: String, onBack: () -> Unit, content: LazyListScope.() -> Unit) {
+internal fun Page(title: String, onBack: () -> Unit, state: LazyListState = rememberLazyListState(), content: LazyListScope.() -> Unit) {
     val p = LocalPalette.current
     Scaffold(
         containerColor = p.bg,
@@ -140,7 +142,7 @@ internal fun Page(title: String, onBack: () -> Unit, content: LazyListScope.() -
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = p.bg),
             )
         },
-    ) { pad -> LazyColumn(Modifier.padding(pad).fillMaxSize(), contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = 32.dp), content = content) }
+    ) { pad -> LazyColumn(Modifier.padding(pad).fillMaxSize(), state = state, contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = 32.dp), content = content) }
 }
 
 /**

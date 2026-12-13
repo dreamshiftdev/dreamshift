@@ -287,6 +287,11 @@ export function toolEvent(u: Record<string, unknown>, servers: string[] = []): T
     const ev: ToolEv = { kind: 'tool', name: 'ToolSearch', summary: oneLine(str(input.query)), input: json({ query: str(input.query) }) };
     return done ? { ...ev, result: found.join('\n') || 'No tools found', isError: failed } : ev;
   }
+  if (grok && name === 'read_file') {
+    const file = str(input.target_file) || str(input.file_path) || str(input.path);
+    return finish({ kind: 'tool', name: 'Read', summary: file, input: json(input), ...(file ? { file } : {}) });
+  }
+  if (grok && name === 'grep') return finish({ kind: 'tool', name: 'Grep', summary: oneLine(str(input.pattern)), input: json(input) });
   if (grok && name === 'use_tool') {
     const tool = str(input.tool_name);
     if (!tool || tool.startsWith('taskdesk__')) return null;

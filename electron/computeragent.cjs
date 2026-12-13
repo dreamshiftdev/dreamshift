@@ -132,9 +132,57 @@ function machine(home = os.homedir()) {
 // answers (set up, link with the phone, give it vaults, approve a release).
 const capsFor = (platform, cua = false, device = false) => [...(platform === 'windows' ? ['resume'] : ['spawn', 'resume']), 'chrome-extra', ...(cua ? ['cua'] : []), ...(device ? DEVICE_CAPS : [])];
 
+/** Claude Code's config text → signed in (it names an account) and its email; no secret is read. The same rule as
+ *  server/claudethere.ts `claudeOfConfig` (the Mac's service), tested with the same cases. */
+function claudeOfConfig(text, cli) {
+  let signedIn = false;
+  let email = null;
+  if (text) {
+    try {
+      const a = JSON.parse(text)?.oauthAccount;
+      if (a && typeof a === 'object' && (typeof a.accountUuid === 'string' || typeof a.emailAddress === 'string')) {
+        signedIn = true;
+        email = typeof a.emailAddress === 'string' && /^[^\s@]{1,64}@[^\s@]{1,190}$/.test(a.emailAddress) ? a.emailAddress : null;
+      }
+    } catch {
+      // being written: not signed in as far as we know
+    }
+  }
+  return { cli, signedIn: cli && signedIn, email: cli && signedIn ? email : null };
+}
+
+let claudeCache = null;
+/** Claude Code on this computer for the hello and stats: installed (on the PATH or its own folder ~/.local/bin, where
+ *  its installer puts it on every platform) and signed in. The server offers "Use Claude from <computer>" only then. */
+function claudeHere(home = os.homedir(), env = process.env, platform = process.platform) {
+  const win = platform === 'win32';
+  const local = path.join(home, '.local', 'bin', win ? 'claude.exe' : 'claude');
+  const dirs = String(env.PATH || env.Path || '').split(win ? ';' : ':').filter(Boolean);
+  const names = win ? ['claude.exe', 'claude.cmd'] : ['claude'];
+  const cli = fs.existsSync(local) || dirs.some((d) => names.some((n) => fs.existsSync((win ? path.win32 : path.posix).join(d, n))));
+  const file = env.CLAUDE_CONFIG_DIR ? path.join(env.CLAUDE_CONFIG_DIR, '.claude.json') : path.join(home, '.claude.json');
+  let key = String(cli);
+  try {
+    const st = fs.statSync(file);
+    key += `:${st.mtimeMs}:${st.size}`;
+  } catch {
+    return { cli, signedIn: false, email: null };
+  }
+  if (claudeCache?.key === key) return claudeCache.v;
+  let text = null;
+  try {
+    text = fs.readFileSync(file, 'utf8');
+  } catch {
+    text = null;
+  }
+  const v = claudeOfConfig(text, cli);
+  claudeCache = { key, v };
+  return v;
+}
+
 /** The hello: who this computer is and what it can do. */
-function helloOf({ platform = platformName(), host = os.hostname(), version = '', agent, home = os.homedir(), cua = false, device = null } = {}) {
-  return { t: 'hello', platform, host: String(host).replace(/\.local$/, ''), version, agent, caps: capsFor(platform, cua, !!device), home, ...(device ? { guard: device.guardInfo() } : {}), ...machine(home) };
+function helloOf({ platform = platformName(), host = os.hostname(), version = '', agent, home = os.homedir(), cua = false, device = null, claude } = {}) {
+  return { t: 'hello', platform, host: String(host).replace(/\.local$/, ''), version, agent, caps: capsFor(platform, cua, !!device), home, ...(device ? { guard: device.guardInfo() } : {}), ...machine(home), ...(claude ? { claude } : {}) };
 }
 
 /** The one process a computer without `spawn` (Windows) starts for the server: Cua Driver's MCP server, by the full
@@ -462,7 +510,7 @@ function createAgent({ server, platform = platformName(), host = os.hostname(), 
     }
   }
 
-  const statsOf = () => ({ t: 'stats', caps: capsFor(platform, !!cua(), !!device), ...(device ? { guard: device.guardInfo() } : {}), ...machine(home) });
+  const statsOf = () => ({ t: 'stats', caps: capsFor(platform, !!cua(), !!device), ...(device ? { guard: device.guardInfo() } : {}), ...machine(home), claude: claudeHere(home) });
 
   /**
    * This computer as a device for the person's vaults (devicekey.cjs): the Mac's messages (server/macagent.ts), the
@@ -507,7 +555,7 @@ function createAgent({ server, platform = platformName(), host = os.hostname(), 
     sock.addEventListener('open', () => {
       retry = 2_000;
       status.error = null;
-      send(helloOf({ platform, host, version, agent: AGENT, home, cua: !!cua(), device }));
+      send(helloOf({ platform, host, version, agent: AGENT, home, cua: !!cua(), device, claude: claudeHere(home) }));
       // The caps go along: Cua Driver may come (or go) while the app runs.
       stats = setInterval(() => send(statsOf()), 60_000);
       beat = setInterval(() => {
@@ -626,6 +674,7 @@ function shouldRun({ platform = process.platform, url, env = process.env, mesh =
 const PURPOSES = {
   'import-scan': 'Taskdesk wants to see what is on this computer for “Import from your computer”: only names and counts, nothing is copied yet.',
   'import-copy': 'Taskdesk wants to copy what you ticked in “Import from your computer” to your server.',
+  'claude-key': 'Taskdesk wants to make a key for your server with Claude Code here (claude setup-token). Your browser opens Claude’s page: click Authorize there. Claude Code stays signed in here.',
 };
 const PREVIEW_CHARS = 140;
 
@@ -654,4 +703,4 @@ function confirmText({ task, command, kind, purpose }) {
   };
 }
 
-module.exports = { commandPreview, PURPOSES, platformName, channelUrl, onPath, shellFor, expandPath, samePath, insideAny, machine, capsFor, helloOf, toolSpawn, checkFileAction, jobText, taskOf, createAgent, shouldRun, confirmText, GRANT_MS, ASK_MS };
+module.exports = { claudeOfConfig, claudeHere, commandPreview, PURPOSES, platformName, channelUrl, onPath, shellFor, expandPath, samePath, insideAny, machine, capsFor, helloOf, toolSpawn, checkFileAction, jobText, taskOf, createAgent, shouldRun, confirmText, GRANT_MS, ASK_MS };

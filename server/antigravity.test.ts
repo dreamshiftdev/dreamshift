@@ -69,6 +69,10 @@ test('toolEvent: Grok Build todo_write is left to the plan, search_tool is short
   const use = toolEvent({ ...meta('use_tool'), status: 'in_progress', rawInput: { variant: 'UseTool', tool_name: 'linear__list_issues', tool_input: { query: 'grok' } } });
   assert.equal(use?.name, 'mcp__linear__list_issues');
   assert.match(String(use?.input), /"query": "grok"/);
+  const read = toolEvent({ ...meta('read_file'), status: 'completed', rawInput: { variant: 'ReadFile', target_file: '/w/a.txt' }, content: [{ type: 'content', content: { type: 'text', text: '1→hello' } }] });
+  assert.equal(read?.name, 'Read');
+  assert.equal(read?.file, '/w/a.txt');
+  assert.equal(toolEvent({ ...meta('grep'), status: 'in_progress', rawInput: { variant: 'Grep', pattern: 'bye', path: '/w' } })?.summary, 'bye');
   // Without Grok's namespace the names keep their old meaning.
   assert.equal(toolEvent({ name: 'todo_write', status: 'completed', rawInput: {} })?.name, 'todo_write');
 });
