@@ -16,4 +16,6 @@ The relay also exists in Go (`native/go/cmd/taskdesk-relay`): the same frames an
 
 For a scheduled run, `snapshotRun` saves the job id in `Task.relay.run.jobId`. `reattach` restores it in `runJobs` so the original job gets the last result, quiet count and failure streak when the run ends. Older snapshots and Care repair turns can have `scheduled: true` without a job id. Never guess one from the task's schedule. Tests in `server/acpreattach.test.ts`.
 
+The Go relay sends the exit code only after the rest of stderr (at most 1 s, a process left behind may keep it open).
+
 See also (notes that name the same files; read them before you change shared rules): `providers-engines`.
