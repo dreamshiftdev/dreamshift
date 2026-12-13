@@ -6393,9 +6393,8 @@ export function App() {
       onRemind={(until, from) => void setReminder(until, from)}
       onRemindCustom={() => !denied(task, "remind") && setRemind(true)}
       onNextMany={(idx, note) => void pickNextMany(idx, note)}
-      onExplain={(cardId, index) => {
-        flash(tr("Asked the agent to explain it. The card waits folded below the answer."));
-        void api.explain(task.id, cardId, index).catch((e: Error) => flash(tr("Not sent: {error}", { error: e.message })));
+      onExplain={(cardId, index, text) => {
+        void api.explain(task.id, cardId, index, text).catch((e: Error) => flash(tr("Not sent: {error}", { error: e.message })));
       }}
       onTodo={(i, done) => {
         // The tick shows at once on the last done card (the one the service changes); the call runs behind.

@@ -108,7 +108,8 @@ export const letGoOfBox = (before: AskEv | DoneEv | null, now: AskEv | DoneEv | 
 export function sentAfterCard(events: ChatEvent[], cardId: string): number {
   const at = events.findIndex((e) => e.id === cardId);
   if (at < 0) return 0;
-  return events.slice(at + 1).filter((e) => e.kind === 'user' && !e.hidden && (e.by === 'person' || e.by === 'coordinator') && e.voice?.state !== 'empty').length;
+  // A question on a card (`cardQ`, CardQA.tsx) shows inside the card with its answer: it folds nothing.
+  return events.slice(at + 1).filter((e) => e.kind === 'user' && !e.hidden && (e.by === 'person' || e.by === 'coordinator') && e.voice?.state !== 'empty' && !e.cardQ).length;
 }
 
 /** The folds of the open card on this device: `fold` a card folded at once by a click (an Explain, before the service

@@ -1,18 +1,21 @@
 // The decision stack on the web (docs/cards.md "Decision stack"): the card that waits now, with its prepared plain
-// words and risks, the keys (1–9 pick, W plain words, S or → skip, ← back, B overview, Z undo), and the overview of
+// words and risks, its media (before and after), the person's questions and the agent's answers (CardQA.tsx), the keys
+// (1–9 pick, ⌥1–9 or "?" a question on an option, Q a question on the card, W plain words, S or → skip, ← back,
+// B overview, Z undo), and the overview of
 // every card with its state. The rules (which card, which order) are web/stack.ts; the server checks every pick.
-import { useEffect, useRef, useState } from "react";
+import { Fragment, useEffect, useRef, useState } from "react";
 import { api, type StackCard, type Task } from "./api.ts";
 import { Badge, Button, Kbd } from "./ui.tsx";
 import { Md } from "./md.tsx";
 import { Checkbox } from "./components/ui/checkbox.tsx";
 import { Textarea } from "./components/ui/textarea.tsx";
-import { LinkChips } from "./Chat.tsx";
+import { ExplainBtn, LinkChips, MediaList, useExplainKey } from "./Chat.tsx";
+import { AskField, QuestionThread } from "./CardQA.tsx";
 import { useT } from "./i18n.ts";
 import { record } from "./undo.ts";
 import { isTyping } from "./typing.ts";
 import { ariaKeys } from "./keys.ts";
-import { countsOf, currentOf, nextAfter, positionOf, previousOf, shownCards, stackLine, STATE_WORD, undoKind, waitingCard, waitsFor, type StackEv } from "./stack.ts";
+import { askingCard, countsOf, currentOf, nextAfter, positionOf, previousOf, shownCards, stackLine, STATE_WORD, undoKind, waitingCard, waitsFor, type StackEv } from "./stack.ts";
 
 /** A number key (1–9) for the open card (App.tsx sends it; Dock.tsx exports the same name). */
 const DOCK_KEY = "taskdesk:dock-key";
@@ -48,9 +51,18 @@ export function StackDock({ task, stack }: { task: Task; stack: StackEv }) {
   const [leftOut, setLeftOut] = useState<number[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [sending, setSending] = useState<string | null>(null);
+  // The card on screen stays there while the stack changes under it (an answer brings another card back to its place).
+  const [pin, setPin] = useState<string | null>(null);
+  // The question field: an option's index, "card" for the whole card, null closed.
+  const [asking, setAsking] = useState<number | "card" | null>(null);
+  const [info, setInfo] = useState<{ card: string; text: string } | null>(null);
   // Who may decide is the server's rule (stack-pick checks it, like a card's options); a refusal shows as the error.
   const can = true;
-  const card = currentOf(stack, skipped, at);
+  const pinned = pin && stack.cards.some((c) => c.id === pin && waitingCard(c)) ? pin : null;
+  const card = currentOf(stack, skipped, at ?? pinned);
+  useEffect(() => {
+    if (card && waitingCard(card) && card.id !== pin) setPin(card.id);
+  }, [card, pin]);
   const counts = countsOf(stack);
   const pos = card ? positionOf(stack, card.id) : null;
   const blocked = card ? waitsFor(stack, card) : [];
@@ -64,11 +76,29 @@ export function StackDock({ task, stack }: { task: Task; stack: StackEv }) {
     if (noteOpen) setNoteOpen(false);
     if (leftOut.length) setLeftOut([]);
     if (plain) setPlain(false);
+    if (asking !== null) setAsking(null);
   }
 
   const go = (id: string | null) => {
     setError(null);
     setAt(id);
+    if (id === null) setPin(null);
+  };
+  /** A question on the card or one of its options: it goes to the agent, and the person goes on with the next card;
+   *  this one comes back with the answer (web/stack.ts queueOf). */
+  const ask = async (text: string, index?: number) => {
+    if (!card) return;
+    setError(null);
+    try {
+      await api.stackAsk(task.id, stack.id, card.id, text, index);
+      const next = waitingCard(card) ? nextAfter(stack, skipped, card.id) : null;
+      if (next && next !== card.id) {
+        setInfo({ card: card.id, text: tr("Asked about {card}. It comes back with the answer.", { card: card.id }) });
+        go(next);
+      } else setInfo(null);
+    } catch (e) {
+      setError((e as Error).message);
+    }
   };
   const skip = () => {
     if (!card) return;
@@ -107,8 +137,10 @@ export function StackDock({ task, stack }: { task: Task; stack: StackEv }) {
   };
 
   // The number keys come from App.tsx; the stack's own letters are caught here first (capture), while nothing is typed.
-  const keys = useRef({ pick, skip, back, plain: () => setPlain((v) => !v), overview: () => setOverview((v) => !v) });
-  keys.current = { pick, skip, back, plain: () => setPlain((v) => !v), overview: () => setOverview((v) => !v) };
+  const askCard = () => setAsking((a) => (a === "card" ? null : "card"));
+  const keys = useRef({ pick, skip, back, askCard, plain: () => setPlain((v) => !v), overview: () => setOverview((v) => !v) });
+  keys.current = { pick, skip, back, askCard, plain: () => setPlain((v) => !v), overview: () => setOverview((v) => !v) };
+  useExplainKey(!overview && !!card, (k) => card && k < card.options.length && setAsking(k));
   useEffect(() => {
     const num = (e: Event) => {
       if (!overview) void keys.current.pick((e as CustomEvent<number>).detail - 1);
@@ -116,7 +148,7 @@ export function StackDock({ task, stack }: { task: Task; stack: StackEv }) {
     const letters = (e: KeyboardEvent) => {
       if (e.metaKey || e.ctrlKey || e.altKey || e.shiftKey || isTyping(e) || document.querySelector("[role=dialog]")) return;
       const k = e.key.toLowerCase();
-      const f = k === "w" ? keys.current.plain : k === "s" || e.key === "ArrowRight" ? keys.current.skip : e.key === "ArrowLeft" ? keys.current.back : k === "b" ? keys.current.overview : null;
+      const f = k === "w" ? keys.current.plain : k === "q" ? keys.current.askCard : k === "s" || e.key === "ArrowRight" ? keys.current.skip : e.key === "ArrowLeft" ? keys.current.back : k === "b" ? keys.current.overview : null;
       if (!f) return;
       e.preventDefault();
       e.stopImmediatePropagation();
@@ -156,6 +188,8 @@ export function StackDock({ task, stack }: { task: Task; stack: StackEv }) {
           {card.state === "back" && card.note && <div className="stack-banner back">↩ {tr("Came back")}: {card.note}</div>}
           {card.changed && waitingCard(card) && <div className="stack-banner changed">↻ {tr("Changed by the agent")}{card.changed.why ? `: ${card.changed.why}` : ""}</div>}
           {blocked.length > 0 && <div className="stack-banner wait">⏸ {tr("Waits for {ids}. You can still decide it now.", { ids: blocked.join(", ") })}</div>}
+          {askingCard(card) && <div className="stack-banner asking">? {tr("Your question is with the agent. The answer shows here; decide the other cards meanwhile.")}</div>}
+          {info && card.id !== info.card && <div className="stack-banner info">{info.text}</div>}
           {error && <div className="stack-banner error">{error}</div>}
           <Md text={card.question} className="dock-q" card />
           {card.context && (
@@ -163,7 +197,10 @@ export function StackDock({ task, stack }: { task: Task; stack: StackEv }) {
               <Md text={card.context} />
             </div>
           )}
+          {!!card.media?.length && <MediaList paths={card.media} captions={card.captions} />}
           <LinkChips links={card.links} />
+          <QuestionThread qa={card.qa} option={null} />
+          {asking === "card" && <AskField emptyOk={false} placeholder={tr("Your question on this card. ↵ sends")} onSend={(text) => void ask(text)} onClose={() => setAsking(null)} />}
           {!!card.items?.length && (
             <div className="stack-items">
               {card.items.map((it, i) => (
@@ -219,7 +256,8 @@ export function StackDock({ task, stack }: { task: Task; stack: StackEv }) {
           ) : (
             <div className="dock-opts">
               {card.options.map((o, k) => (
-                <div className="dock-opt-wrap" key={o.label + k}>
+                <Fragment key={o.label + k}>
+                <div className="dock-opt-wrap">
                   {/* design-lint: allow the same option button as the question card's (Dock.tsx), shared look in dock-opt */}
                   <button
                     type="button"
@@ -235,7 +273,11 @@ export function StackDock({ task, stack }: { task: Task; stack: StackEv }) {
                     </span>
                     {k === 0 && !/recommend/i.test(o.label) && <span className="dock-rec">{tr("Recommended")}</span>}
                   </button>
+                  <ExplainBtn n={k + 1} keys what="option" asked={!!card.qa?.some((q) => q.option === k)} onExplain={() => setAsking((a) => (a === k ? null : k))} />
                 </div>
+                {asking === k && <AskField onSend={(text) => void ask(text, k)} onClose={() => setAsking(null)} />}
+                <QuestionThread qa={card.qa} option={k} />
+                </Fragment>
               ))}
             </div>
           )}
@@ -248,6 +290,9 @@ export function StackDock({ task, stack }: { task: Task; stack: StackEv }) {
         <div className="stack-foot">
           <Button size="sm" variant="ghost" onClick={() => setPlain((v) => !v)} kbd="W" tip={tr("What it means, in plain words, and the risks")}>
             {plain ? tr("Hide plain words") : tr("Plain words")}
+          </Button>
+          <Button size="sm" variant="ghost" onClick={askCard} kbd="Q" tip={tr("Ask the agent about this card; the answer shows in it, and you go on with the next card")}>
+            {tr("Ask")}
           </Button>
           <Button size="sm" variant="ghost" onClick={skip} kbd="S" tip={tr("Decide it later; it comes again at the end")}>
             {tr("Skip")}
@@ -274,7 +319,7 @@ function Dots({ stack, current, onGo }: { stack: StackEv; current: string | null
     <div className="stack-dots" role="list" aria-label={tr("Cards")}>
       {shownCards(stack).map((c) => (
         // design-lint: allow a tiny square per card, a whole-row button would not fit 50 of them
-        <button key={c.id} type="button" role="listitem" className={`stack-dot ${c.state}${c.id === current ? " cur" : ""}`} onClick={() => onGo(c.id)} data-tip={`${c.id} · ${tr(STATE_WORD[c.state])}`} aria-label={`${c.id}: ${tr(STATE_WORD[c.state])}`} />
+        <button key={c.id} type="button" role="listitem" className={`stack-dot ${c.state}${askingCard(c) ? " asking" : ""}${c.id === current ? " cur" : ""}`} onClick={() => onGo(c.id)} data-tip={`${c.id} · ${tr(STATE_WORD[c.state])}`} aria-label={`${c.id}: ${tr(STATE_WORD[c.state])}`} />
       ))}
     </div>
   );

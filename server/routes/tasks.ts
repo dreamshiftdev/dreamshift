@@ -28,6 +28,7 @@ import { hubName } from '../mode.ts';
 import { unsupported } from '../engines.ts';
 import { autoStart, defaultProvider, subscriptionOf } from '../modelready.ts';
 import { afterCardCommand, explainText, withNote } from '../asks.ts';
+import { askOnCard } from '../cardqaflow.ts';
 import { approveCardCommand, autoBy, log as logMac, macAuto, setMacAuto, setMacNotify } from '../macchannel.ts';
 import { addEvent, copyEvents, createTask, getEvents, getTask, listTasks, tasksFor, tasksVersion, patchEvent, updateTask, deleteTask, type ChatEvent, type Command, type CreatedBy, type Task } from '../store.ts';
 import { isEmoji, toggleReaction, reactTarget } from '../../web/reactions.ts';
@@ -317,6 +318,7 @@ function actionOf(method: string, action: string | undefined, body: Record<strin
     case 'cancel-queued':
     case 'send-now':
     case 'explain':
+    case 'stack-ask': // a question on a stack card (cardqa.ts): like a question on a card's option
       return 'reply';
     case 'stack-pick': // a decision on a card of a decision stack (stackflow.ts): like answering a card
     case 'stack-undo':
@@ -1129,15 +1131,28 @@ export function register(router: Router) {
           if (r.ok && (task.status === 'archived' || task.remindAt)) updateTask(task.id, { status: task.status === 'archived' ? 'input' : task.status, remindAt: null });
           return r.ok ? json(res, 200, r) : json(res, r.status, r);
         }
-        if (action === 'explain') {
-          // "Explain" under an option or a next step: the agent explains it in the chat; nothing is picked and
-          // every card keeps its buttons (send with `explain`, asks.ts explainText).
-          const who = userName(actorPerson(ctx) ?? task.owner ?? currentPerson());
-          const ex = explainText(getEvents(task.id), String(body.cardId ?? ''), Number(body.index), who);
-          if (!ex) return json(res, 400, { error: 'No such option.' });
+        if (action === 'explain' || action === 'stack-ask') {
+          // A question on a card (cardqa.ts; docs/cards.md "Questions on a card"): "?" under an option or a next step
+          // (no text: the default "Explain …"), or the person's own question on an option or the whole card. It is
+          // stored on the card, the agent answers into it (card_answer); nothing is picked and every card keeps its
+          // buttons (send with `explain`).
+          const person = actorPerson(ctx) ?? task.owner ?? undefined;
+          const who = userName(person ?? currentPerson());
+          const index = body.index === undefined || body.index === null || body.index === '' ? undefined : Number(body.index);
+          const text = typeof body.text === 'string' ? body.text.slice(0, 2000) : undefined;
+          const target = action === 'stack-ask' ? { stack: String(body.stack ?? ''), card: String(body.card ?? ''), index } : { cardId: String(body.cardId ?? ''), index };
+          const asked = task.incognito ? null : askOnCard(task.id, target, text, who, person);
+          if (!asked) {
+            // Incognito (no taskdesk tools) and old cards: the plain Explain message, answered in the chat.
+            const ex = action === 'explain' && index !== undefined ? explainText(getEvents(task.id), String(body.cardId ?? ''), index, who) : null;
+            if (!ex) return json(res, 400, { error: 'No such card or option.' });
+            if (task.status === 'archived' || task.remindAt) updateTask(task.id, { status: task.status === 'archived' ? 'input' : task.status, remindAt: null });
+            void sendAs(ctx, task.id, ex.text, 'wait', undefined, ex.note);
+            return json(res, 200, { ok: true });
+          }
           if (task.status === 'archived' || task.remindAt) updateTask(task.id, { status: task.status === 'archived' ? 'input' : task.status, remindAt: null });
-          void sendAs(ctx, task.id, ex.text, 'wait', undefined, ex.note);
-          return json(res, 200, { ok: true });
+          void send(task.id, asked.chat, 'wait', 'person', undefined, { person: actorPerson(ctx) ?? null, explain: asked.note, cardQ: asked.ref });
+          return json(res, 200, { ok: true, question: asked.question });
         }
         if (action === 'next') {
           // A next-step button on the done card: go on here, or start a new task in the same folder. A new task never

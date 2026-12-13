@@ -19,12 +19,18 @@ export function openStackOf(events: ChatEvent[]): StackEv | null {
   return null;
 }
 
-/** The waiting cards in the order the person goes through them: the stack's order, the skipped ones at the end (in the
- *  order they were skipped). */
+/** A card with a question of the person the agent has not answered yet (server/cardqa.ts): it waits at the end of the
+ *  queue and comes back with the answer. */
+export const askingCard = (c: Pick<StackCard, 'qa'>) => !!c.qa?.some((q) => !q.a);
+
+/** The waiting cards in the order the person goes through them: the stack's order, the skipped ones after them (in the
+ *  order they were skipped), and last the ones with an open question (in the stack's order). */
 export function queueOf(s: StackData, skipped: string[] = []): string[] {
-  const wait = s.cards.filter(waitingCard).map((c) => c.id);
+  const waitCards = s.cards.filter(waitingCard);
+  const asking = waitCards.filter(askingCard).map((c) => c.id);
+  const wait = waitCards.map((c) => c.id).filter((id) => !asking.includes(id));
   const later = skipped.filter((id) => wait.includes(id));
-  return [...wait.filter((id) => !later.includes(id)), ...later];
+  return [...wait.filter((id) => !later.includes(id)), ...later, ...asking];
 }
 
 /** The card on screen: `at` when the person moved to it (also a decided one, to see or change it), else the first that

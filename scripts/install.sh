@@ -189,7 +189,10 @@ LOGINS_SHORT="$(printf %s "$LOGINS_STAMP" | cut -c1-12)"
 if [ "${TASKDESK_SIGNED_LOGINS:-1}" != 0 ] && [ "$(cat "$LOGINS_APP.build" 2>/dev/null)" != "$LOGINS_SHORT" ]; then
   LARCH="$(uname -m)"; [ "$LARCH" = x86_64 ] && LARCH=x64
   LNAME="TaskdeskLogins-$LOGINS_SHORT-darwin-$LARCH.zip"
-  LURL="$(curl -fsSL --max-time 20 "https://api.github.com/repos/${TASKDESK_RELEASES_REPO:-taskdeskdev/taskdesk}/releases?per_page=30" 2>/dev/null \
+  # The rolling edge release first (every master build's files, docs/RELEASING.md "The desktop app"), then the newest
+  # releases (a beta or stable, and the desktop-v… releases from before).
+  LAPI="https://api.github.com/repos/${TASKDESK_RELEASES_REPO:-taskdeskdev/taskdesk}/releases"
+  LURL="$( { curl -fsSL --max-time 20 "$LAPI/tags/desktop-edge"; curl -fsSL --max-time 20 "$LAPI?per_page=30"; } 2>/dev/null \
     | grep -o "\"browser_download_url\": *\"https://[^\"]*/$LNAME\"" | head -1 | sed 's/.*"\(https:[^"]*\)"$/\1/')"
   if [ -n "$LURL" ]; then
     LTMP="$(mktemp -d)"
