@@ -4,6 +4,7 @@ What changed for the person who uses Taskdesk. Versions follow [semantic version
 
 ## Unreleased
 
+- Backups: restoring a server's backup on a new server gives each person's home and the service's folders the user ids they have there, so a home can no longer end up owned by another person when people were added in another order. A home whose person is not on the new server yet stays locked until they are added. Reported by Deepanshu Udhwani (@deepanshu1422).
 - A task whose session was lost just before a restart picks up where it was, instead of sending its first message again.
 - A scheduled run or Run now no longer starts while the task's own turn waits for room on a computer.
 - The phone app sets Taskdesk up on its own, like the desktop app: a fresh app asks whether you have a server, creates one at Hetzner, DigitalOcean, Vultr or Akamai with your API token, shows the install live and joins it. Any Taskdesk code pairs the phone now, also the setup code of a new server. Then the welcome tour (name, model, GitHub by device code) and the setup session with its checklist run on the phone; what only a computer can do says so and shows a join code for the desktop app.
