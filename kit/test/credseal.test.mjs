@@ -78,6 +78,19 @@ test('materialize puts the files into the approval folder; collect sees a renewa
   assert.equal(cs.collect(b, m.files).files[0].content, 'C2')
 })
 
+test('materialize keeps every file inside the approval folder: a name with a folder in it is skipped', () => {
+  const grant = fs.mkdtempSync(path.join(root, 'grant-'))
+  const env = 'WORKSPACE_MCP_CREDENTIALS_DIR'
+  const bad = ['../escaped.json', '../../escaped.json', 'sub/inner.json', '..', '.', '']
+  const b = { v: 1, files: [...bad.map(name => ({ env, name, content: 'X' })), { env, name: 'me@example.com.json', content: 'G1' }] }
+  const m = cs.materialize({ ...google }, b, grant)
+  assert.deepEqual(m.files.map(f => f.name), ['me@example.com.json'])
+  assert.ok(!fs.existsSync(path.join(grant, 'escaped.json')))
+  assert.ok(!fs.existsSync(path.join(path.dirname(grant), 'escaped.json')))
+  assert.ok(!fs.existsSync(path.join(grant, 'workspace_mcp_credentials_dir', 'sub')))
+  assert.equal(fs.readFileSync(path.join(m.env[env], 'me@example.com.json'), 'utf8'), 'G1')
+})
+
 // A local connector whose server reads its token file and renews it on every call.
 const fake = path.join(root, 'fake-sealed.mjs')
 fs.writeFileSync(
