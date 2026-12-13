@@ -125,6 +125,8 @@ class TaskActions(
     val loadModels: () -> Unit,
     /** Report a bug about this task (its steps can go along). */
     val reportBug: () -> Unit = {},
+    /** Export as Markdown: the chat as a .md file in the share sheet. */
+    val exportMarkdown: () -> Unit = {},
     /** Priority on (`minutes`: null or 0 until turned off) or off (Priority.kt). */
     val priority: (on: Boolean, minutes: Int?) -> Unit = { _, _ -> },
     /** A task that waits for room starts on the server now (POST /api/tasks/:id/start-now). */
@@ -406,6 +408,7 @@ fun ChatScreen(
                                     HorizontalDivider()
                                 }
                                 if (!archived && task.incognito != true) DropdownMenuItem(text = { Text(tr("Model…")) }, onClick = { menu = false; actions.loadModels(); picking = true })
+                                DropdownMenuItem(text = { Text(tr("Export as Markdown")) }, onClick = { menu = false; actions.exportMarkdown() })
                                 DropdownMenuItem(text = { Text(tr("Report a bug")) }, onClick = { menu = false; actions.reportBug() })
                             }
                         }

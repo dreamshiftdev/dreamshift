@@ -450,6 +450,7 @@ class MainActivity : ComponentActivity() {
                                         traits = { t -> store.setTraits(id, t) },
                                         loadModels = store::loadModels,
                                         reportBug = { store.askBugReport(id) },
+                                        exportMarkdown = { store.exportMarkdown(id) },
                                         priority = { on, minutes -> store.setPriority(id, on, minutes) },
                                         startNow = { store.startNow(id) },
                                         act = { name, body, done -> store.act(id, name, body, done) },

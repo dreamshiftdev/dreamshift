@@ -215,6 +215,9 @@ export function readReminder(text: string): Reminder | null {
   if (leadingBareHour && (day || relative) && !part) return null;
   const time: ClockTime | undefined = clock ? [clock.hour, clock.minute] : part;
   if (time && clock?.inferHalfDay && part && part[0] > 12 && time[0] < 12) time[0] += 12;
+  // Midnight after an evening ends that evening: "tonight at 12", "tonight 12am" and "tomorrow night 0:30" are the 0:00
+  // or 0:30 that follows, not noon or the small hours before. Hour 24 is 0:00 of the next day, as in ISO times.
+  if (time && clock && part && part[0] >= 18 && (time[0] === 0 || (time[0] === 12 && clock.inferHalfDay))) time[0] = 24;
   const intent: Reminder | null = relative ? relativeReminder(relative, time) : { kind: 'wall', day, time: time ?? [9, 0] };
   if (intent?.kind === 'wall') {
     if (anchoredToday && intent.day?.kind === 'offset' && intent.day.days !== 0) return null;

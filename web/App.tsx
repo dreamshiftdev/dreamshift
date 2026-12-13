@@ -1646,6 +1646,18 @@ export function App() {
     },
     [events, flash, addNow, loadEvents],
   );
+  // Export as Markdown (M, the ⋯ menu, ⌘K): the server renders the chat (GET /api/tasks/:id/export.md), as for the phone apps.
+  const exportMarkdown = useCallback(
+    async (t: Task) => {
+      try {
+        await api.exportMarkdown(t.id);
+        flash(tr("Exported as Markdown."));
+      } catch (e) {
+        flash(tr("Could not export: {error}", { error: (e as Error).message }));
+      }
+    },
+    [flash],
+  );
   const toggleAwake = useCallback(() => {
     const on = !keepAwake;
     record(tr(on ? "{name} on" : "{name} off", { name: tr("Keep awake") }), () => togglesRef.current.toggleAwake());
@@ -4217,6 +4229,15 @@ export function App() {
           !denied(task, "rename") &&
           document.querySelector<HTMLButtonElement>(".title-btn")?.click(),
       },
+      {
+        id: "export-markdown",
+        label: tr("Export as Markdown"),
+        group: "This task",
+        keys: "M",
+        hint: tr("Title, folder, messages, cards and done summaries"),
+        when: !!task,
+        run: () => task && void exportMarkdown(task),
+      },
       // The Mac app showing a server: private sessions run only on this Mac, never on or through the server.
       ...(inMacApp && server
         ? [
@@ -5111,6 +5132,7 @@ export function App() {
     panel,
     account,
     archive,
+    exportMarkdown,
     undo,
     openShell,
     openComposer,
@@ -5565,6 +5587,7 @@ export function App() {
       else if (k === "v" && task && !creating) act(togglePreview);
       else if (k === "d" && devOn && task && !creating && !pageView) act(() => toggleSidePane("changes"));
       else if (k === "f" && task && !creating && !pageView) act(() => toggleSidePane("files"));
+      else if (k === "m" && task && !creating && !LIST_PAGES.has(routeRef.current.page)) act(() => void exportMarkdown(task));
       else if (k === "p" && task && !creating) act(() => (showPreviewRef.current ? window.dispatchEvent(new Event(ELEMENT_PICK)) : flash(tr("Open a page in the preview first (V), then pick an element in it."))));
       // The right panel: + the launcher (every tool and its key), − closes the tab on screen.
       else if (e.key === "+" && task && !creating) act(openLauncher);
@@ -5620,6 +5643,7 @@ export function App() {
     switchTab,
     archive,
     undo,
+    exportMarkdown,
     openShell,
     reply,
     runCommand,
@@ -6419,6 +6443,7 @@ export function App() {
       }
       }
       onShell={openShell}
+      onExport={() => void exportMarkdown(task)}
       onTogglePanel={togglePanel}
       sidePanelOpen={!!panelOpen}
       onToggleSidePanel={toggleSidePanel}

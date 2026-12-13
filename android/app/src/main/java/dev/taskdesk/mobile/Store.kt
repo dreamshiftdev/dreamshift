@@ -1195,6 +1195,24 @@ class Store(app: Application) : AndroidViewModel(app) {
     fun resume(id: String) = action(id, "resume")
     /** A task that waits for room (Task.placeWait, server/placement.ts) starts on the server now, as the web's Start now. */
     fun startNow(id: String) = action(id, "start-now") { toast.value = Toast(tr("Started on the server.")) }
+    /** Export as Markdown: the server renders the chat, the file goes to the share sheet (ACTION_SEND) through the FileProvider. */
+    fun exportMarkdown(id: String) {
+        val p = pairing.value ?: return
+        val title = tasks.value.firstOrNull { it.id == id }?.title.orEmpty()
+        viewModelScope.launch {
+            runCatching {
+                val md = Api(p).exportMarkdown(id)
+                val dir = java.io.File(ctx.cacheDir, "export").apply { mkdirs() }
+                val f = java.io.File(dir, ExportName.of(title)).apply { writeText(md) }
+                val uri = androidx.core.content.FileProvider.getUriForFile(ctx, ctx.packageName + ".files", f)
+                val send = android.content.Intent(android.content.Intent.ACTION_SEND).setType("text/markdown")
+                    .putExtra(android.content.Intent.EXTRA_STREAM, uri).putExtra(android.content.Intent.EXTRA_SUBJECT, title)
+                    .addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                ctx.startActivity(android.content.Intent.createChooser(send, null).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
+            }.onFailure { error.value = it.message }
+        }
+    }
+
     fun rename(id: String, title: String) { if (title.isNotBlank()) action(id, "rename", mapOf("title" to title.trim())) }
 
     /** The folders, places and models for a new task. */
@@ -1415,5 +1433,14 @@ class Store(app: Application) : AndroidViewModel(app) {
         /** The phone listener's limit for one upload (server/mobile.ts UPLOAD_LIMIT). */
         const val MAX_UPLOAD = 50 * 1024 * 1024
         private val PRETTY = kotlinx.serialization.json.Json { prettyPrint = true }
+    }
+}
+
+/** The exported chat's file name, the same as the server's (web/exportmd.ts exportFileName). Pure. */
+object ExportName {
+    fun of(title: String): String {
+        val plain = java.text.Normalizer.normalize(title.lowercase(), java.text.Normalizer.Form.NFKD).replace(Regex("\\p{M}+"), "")
+        val slug = plain.replace(Regex("[^a-z0-9]+"), "-").trim('-').take(60)
+        return "${slug.ifEmpty { "task" }}.md"
     }
 }

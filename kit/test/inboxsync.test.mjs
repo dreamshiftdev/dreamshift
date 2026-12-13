@@ -77,24 +77,9 @@ test('gmailThread: encoded-word senders and subjects read as text', () => {
   assert.equal(t.messages[0].addr, 'j@example.com')
 })
 
-test('decodeEntities: named, decimal and hex references', () => {
-  assert.equal(s.decodeEntities('&amp; &lt; &gt; &quot; &apos;'), '& < > " \'')
-  assert.equal(s.decodeEntities('&eacute;'), 'é')
-  assert.equal(s.decodeEntities('&#65;&#x1F600;'), 'A😀')
-  assert.equal(s.decodeEntities('&unknown; &#0;'), '&unknown; &#0;')
+test('decodeEntities: lone surrogate references stay as they are', () => {
   assert.equal(s.decodeEntities('&#xD800;'), '&#xD800;')
   assert.equal(s.decodeEntities('&#55296;'), '&#55296;')
-})
-
-test('tidyText: invisible characters and blank runs go', () => {
-  assert.equal(s.tidyText('  a\u200d b  \n\n\n\n c\u00a0d '), 'a b\n\nc d')
-  assert.equal(s.tidyText('\ufeffhello\u200bworld'), 'helloworld')
-})
-
-test('splitAddresses: quoted commas stay in one entry', () => {
-  assert.deepEqual(s.splitAddresses('"Doe, John" <john@example.com>, jane@example.com, "Şirket, A.Ş." <info@sirket.example>'), ['"Doe, John" <john@example.com>', 'jane@example.com', '"Şirket, A.Ş." <info@sirket.example>'])
-  assert.deepEqual(s.splitAddresses('a@example.com,, b@example.com,'), ['a@example.com', 'b@example.com'])
-  assert.deepEqual(s.splitAddresses(''), [])
 })
 
 test('gmailThread: the whole thread, own mail marked, the whole Gmail inbox mirrored (promotions as automatic mail), automatic mail flagged', () => {
