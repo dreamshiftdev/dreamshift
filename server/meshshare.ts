@@ -14,6 +14,7 @@ import path from 'node:path';
 import { personHome } from './authz.ts';
 import { getPerson } from './people.ts';
 import { DATA_DIR } from './store.ts';
+import { setAside } from './setaside.ts';
 
 export const SHARE_PREFIX = '/s/';
 const SHARE_ID_RE = /^[a-f0-9]{12,32}$/;
@@ -58,16 +59,23 @@ export function resetShareCache() {
 
 function load(): MeshShare[] {
   if (cache) return cache;
+  // Only a missing file is a first start. One that does not read, or is not a list, is kept as
+  // `mesh-shares.json.broken-<time>` (setaside.ts): the next share would otherwise write over every other person's links.
+  const file = FILE();
+  let raw: unknown;
   try {
-    const raw = JSON.parse(fs.readFileSync(FILE(), 'utf8')) as unknown;
-    cache = Array.isArray(raw)
-      ? (raw as MeshShare[]).filter(
-          (s) => s && typeof s.id === 'string' && Number.isInteger(s.port) && typeof s.owner === 'string' && Array.isArray(s.people),
-        )
-      : [];
-  } catch {
-    cache = [];
+    raw = JSON.parse(fs.readFileSync(file, 'utf8'));
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code !== 'ENOENT') setAside(file, e);
+    return (cache = []);
   }
+  if (!Array.isArray(raw)) {
+    setAside(file, new Error('not a list'));
+    return (cache = []);
+  }
+  cache = (raw as MeshShare[]).filter(
+    (s) => s && typeof s.id === 'string' && Number.isInteger(s.port) && typeof s.owner === 'string' && Array.isArray(s.people),
+  );
   return cache;
 }
 
