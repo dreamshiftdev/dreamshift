@@ -57,6 +57,10 @@ export function PreviewList({ task, current, onOpen, onBack }: { task: Task; cur
   };
   const servers = dev?.servers.filter((s) => s.configured || s.running) ?? [];
   const shown = pages.slice(0, count);
+  const name = (p: { url: string; label: string }) => {
+    const n = previewName(p);
+    return !p.label.trim() && n.startsWith("Shared page") ? tr("Shared page") + n.slice("Shared page".length) : n;
+  };
   const detail = (url: string) => {
     const d = previewDetail(url);
     return d === "Shared page" ? tr("Shared page") : d === "Files of this task" ? tr("Files of this task") : d;
@@ -87,10 +91,10 @@ export function PreviewList({ task, current, onOpen, onBack }: { task: Task; cur
             {shown.map((p) => {
               const kind = previewKind(p.url);
               return (
-                <Button variant="ghost" size="sm" key={p.url} className={`pl-row${p.url === current ? " on" : ""}`} onClick={() => onOpen({ url: p.url, label: previewName(p) })} tip={`${tr("Open in the preview")}: ${p.url}`}>
+                <Button variant="ghost" size="sm" key={p.url} className={`pl-row${p.url === current ? " on" : ""}`} onClick={() => onOpen({ url: p.url, label: name(p) })} tip={`${tr("Open in the preview")}: ${p.url}`}>
                   <span className="pl-ic">{kind === "file" ? <I.artifact /> : <I.globe />}</span>
-                  <span className="pl-name">{previewName(p)}</span>
-                  <span className="pl-sub">{detail(p.url)}</span>
+                  <span className="pl-name">{name(p)}</span>
+                  <span className="pl-sub">{!p.label.trim() && previewKind(p.url) === "share" ? "" : detail(p.url)}</span>
                   <span className="pl-when">{ago(p.at)}</span>
                 </Button>
               );

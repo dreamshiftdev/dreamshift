@@ -111,3 +111,11 @@ test('previewKind and previewDetail: file name, shared page, host and path', asy
   assert.equal(previewDetail('http://localhost:5173/app'), 'localhost:5173/app');
   assert.equal(previewDetail('https://example.com/'), 'example.com');
 });
+
+test('previewName: a share link without a label reads as a shared page, not its id', async () => {
+  const { previewName } = await import('../web/previews.ts');
+  assert.equal(previewName({ url: 'taskdesk://netshare/b4e860989cde174b/', label: '' }), 'Shared page');
+  assert.equal(previewName({ url: 'taskdesk://netshare/b4e860989cde174b/?sched=alert', label: '' }), 'Shared page ?sched=alert');
+  assert.equal(previewName({ url: 'taskdesk://netshare/b4e860989cde174b/app/x', label: '' }), 'Shared page /app/x');
+  assert.equal(previewName({ url: 'taskdesk://netshare/b4e860989cde174b/', label: 'Alerts' }), 'Alerts');
+});

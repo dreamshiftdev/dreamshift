@@ -4,6 +4,12 @@
  *  (host.tailXXXX.ts.net: host); an IP address stays whole, or 127.0.0.1 would show as "127". */
 export function previewName(p: { url: string; label: string }): string {
   if (p.label.trim()) return p.label.trim();
+  // A share link the agent opened without a label: say what it is, not "netshare/<id>/".
+  const share = /^taskdesk:\/\/(?:net)?share\/[a-f0-9]{12,32}(\/[^?#]*)?([?#].*)?$/i.exec(p.url);
+  if (share) {
+    const rest = `${share[1] && share[1] !== '/' ? share[1] : ''}${share[2] ?? ''}`;
+    return rest ? `Shared page ${rest}` : 'Shared page';
+  }
   try {
     const u = new URL(p.url);
     const ip = /^\d{1,3}(\.\d{1,3}){3}$/.test(u.hostname) || u.hostname.startsWith('[');
