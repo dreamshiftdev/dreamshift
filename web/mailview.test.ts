@@ -49,6 +49,14 @@ test("linkify: Outlook mailto mentions become names, URLs and addresses links", 
   assert.deepEqual(linkify("Click here<https://example.com>").map((x) => x.text), ["Click ", "here"]);
 });
 
+test("linkify: parentheses in a URL stay, sentence brackets do not", () => {
+  const linked = (t: string) => linkify(t).filter((x) => x.href).map((x) => x.href);
+  assert.deepEqual(linked("see https://example.com/a_(b) end"), ["https://example.com/a_(b)"]);
+  assert.deepEqual(linked("see (https://example.com/a_(b)) now"), ["https://example.com/a_(b)"]);
+  assert.deepEqual(linked("see (https://example.com/x) now"), ["https://example.com/x"]);
+  assert.deepEqual(linked("go https://example.com/x."), ["https://example.com/x"]);
+});
+
 test("replyRecipients: Reply goes to the sender, Reply all adds the others, never me", () => {
   const r = replyRecipients("Jane <jane@example.com>", "me@example.com, Max <max@example.com>", "team@example.com", ["me@example.com"], true);
   assert.deepEqual(r, { to: "Jane <jane@example.com>", cc: "Max <max@example.com>, team@example.com" });

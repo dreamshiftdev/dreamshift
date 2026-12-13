@@ -132,13 +132,26 @@ export function linkify(text: string): Seg[] {
   const out: Seg[] = [];
   const plain = (t: string) => {
     if (!t) return;
-    const re = /(https?:\/\/[^\s<>()]+[^\s<>().,;:!?'"’”])|([\w.+-]+@[\w-]+(?:\.[\w-]+)+)/g;
+    // A URL keeps its balanced parentheses (Wikipedia links); sentence punctuation and a closing
+    // bracket that belongs to the sentence around it are not part of it.
+    const urlOf = (raw: string) => {
+      let u = raw;
+      for (;;) {
+        const lastCh = u.at(-1);
+        if (lastCh && /[.,;:!?'"’”]/.test(lastCh)) u = u.slice(0, -1);
+        else if (lastCh === ")" && u.split(")").length - 1 > u.split("(").length - 1) u = u.slice(0, -1);
+        else return u;
+      }
+    };
+    const re = /(https?:\/\/[^\s<>]+)|([\w.+-]+@[\w-]+(?:\.[\w-]+)+)/g;
     let last = 0;
     for (const m of t.matchAll(re)) {
       const i = m.index ?? 0;
+      const url = m[1] ? urlOf(m[1]) : "";
+      if (m[1] && !/^https?:\/\/[^\s<>]+$/.test(url)) continue;
       if (i > last) out.push({ text: t.slice(last, i) });
-      out.push(m[1] ? { text: m[1], href: m[1] } : { text: m[2], href: `mailto:${m[2]}` });
-      last = i + m[0].length;
+      out.push(m[1] ? { text: url, href: url } : { text: m[2], href: `mailto:${m[2]}` });
+      last = i + (m[1] ? url.length : m[0].length);
     }
     if (last < t.length) out.push({ text: t.slice(last) });
   };
