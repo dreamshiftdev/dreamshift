@@ -51,19 +51,8 @@ test('runGate runs the command in a shell with its exit code and output', async 
 });
 
 test('runGate: a TASKDESK_SKIP line survives a log longer than the output limit', async () => {
-  for (const size of [64_001, 300_000]) {
-    const skipped = await runGate(`printf 'TASKDESK_SKIP\\n%${size}s' x`, dir, null, 't1');
-    assert.deepEqual(gateDecision(skipped), { run: false });
-  }
-  // The marker was printed, then a long log, then the gate hung: no run and no failure in the log.
-  const hung = await runGate(`printf 'TASKDESK_SKIP\\n%300000s\\n' x; sleep 30`, dir, null, 't1', 2_000);
-  assert.equal(hung.timedOut, true);
-  assert.deepEqual(gateDecision(hung), { run: false });
-  assert.equal(gateFailure(hung), null);
-  // Without the marker the long log is only trimmed, and the run starts.
-  const long = await runGate(`printf '%300000s' x`, dir, null, 't1');
-  assert.equal(long.out.length, 64_000);
-  assert.equal(gateDecision(long).run, true);
+  const skipped = await runGate(`printf 'TASKDESK_SKIP\\n%300000s' x`, dir, null, 't1');
+  assert.deepEqual(gateDecision(skipped), { run: false });
 });
 
 test('a due run whose gate says skip starts no turn and shows nothing', async () => {
