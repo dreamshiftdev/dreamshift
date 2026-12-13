@@ -605,7 +605,9 @@ async function answerProposal(ctx: Ctx, task: Task, card: AskEv, choice: string,
     return { status: 200, body: { ok: true } };
   }
   if (p.kind === 'mac') {
-    // A run_on_mac that asks first (macchannel.ts): only the owner approves what runs on their Mac.
+    // A run_on_mac that asks first (macchannel.ts): only the owner approves what runs on their Mac, by their own click,
+    // never an agent (its own `api` call would approve its own command, and Always would let the next ones run unasked).
+    if (ctx.actor.kind === 'agent' || ctx.via) return { status: 403, body: { error: 'Only the owner of the task approves commands for their computer, by their own click.' } };
     if (notOwner) return { status: 403, body: { error: 'Only the owner of the task approves commands for their computer.' } };
     if (choice === 'mac-no') {
       patchEvent(task.id, card.id, { answered: true });
@@ -623,7 +625,9 @@ async function answerProposal(ctx: Ctx, task: Task, card: AskEv, choice: string,
     }
   }
   if (p.kind === 'move') {
-    // Only the owner puts a task on their Mac (it runs code there as them).
+    // Only the owner puts a task on their Mac (it runs code there as them), by their own click: never an agent
+    // (it asked for the move; Always would also let it run on the Mac without asking).
+    if (ctx.actor.kind === 'agent' || ctx.via) return { status: 403, body: { error: 'Only the owner of this task can move it to their computer, by their own click.' } };
     if (notOwner) return { status: 403, body: { error: 'Only the owner of this task can move it to their computer.' } };
     patchEvent(task.id, card.id, { answered: true });
     if (choice === 'move-always') setMacAuto(owner, true);

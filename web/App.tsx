@@ -2626,6 +2626,9 @@ export function App() {
   // it starts it again. ⇧S and ⌘K do the same.
   const openSetupTask = () => {
     const show = (id: string) => {
+      setCreating(false);
+      setBotsBoard(false);
+      leaveListPage();
       const p = tasks.find((x) => x.id === id);
       if (p) setTab(viewOf(p, Date.now()));
       else setTab("working");
