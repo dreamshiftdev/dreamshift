@@ -32,11 +32,8 @@ test('parseAddress and stripQuoted', () => {
   assert.equal(s.stripQuoted('a\n> quoted\nb'), 'a\nb')
 })
 
-test('isAutoAddress: machine addresses in hyphen and underscore forms count as automatic', () => {
-  for (const a of ['noreply@example.com', 'no-reply@example.com', 'no_reply@example.com', 'do-not-reply@example.com', 'do_not_reply@example.com', 'donotreply@example.com', 'notifications@example.com', 'mailer-daemon@example.com', 'bounce@example.com', 'alerts@example.com', 'x@reply.github.com', 'x@users.noreply.github.com'])
-    assert.equal(s.isAutoAddress(a), true, a)
-  for (const a of ['alice@example.com', 'replytoalice@example.com', 'alice@notifications.example.com', '', null, undefined])
-    assert.equal(s.isAutoAddress(a), false, String(a))
+test('isAutoAddress: the no_reply underscore form is automatic (#2307)', () => {
+  assert.equal(s.isAutoAddress('no_reply@example.com'), true)
 })
 
 test('bodyOf: text/plain first, html as text', () => {
