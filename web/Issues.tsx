@@ -1328,6 +1328,7 @@ function QuickAdd({ inputRef, onAdd, groupName }: { inputRef: React.RefObject<HT
         aria-label={tr("New to-do")}
         aria-keyshortcuts={ariaKeys("C")}
         onKeyDown={(e) => {
+          if (e.nativeEvent.isComposing) return;
           if (e.key === "Enter") {
             e.preventDefault();
             go(e.metaKey || e.ctrlKey ? "agent" : e.shiftKey ? "me" : "backlog");
