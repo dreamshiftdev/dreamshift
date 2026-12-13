@@ -87,19 +87,19 @@ if ($Starter) {
   Wait-For 'uninstall entry gone' { -not (Test-Path $entry) }
   # The uninstall removes the whole install folder once Update.exe has ended (uninstallCleanup in electron/updater.cjs);
   # the settings in %APPDATA%\Taskdesk stay.
-  # Not yet a failure (the detached start never ran, fixed by the launcher): wait, then show what stayed and both logs.
+  # Wait for it; when the folder stays, show what stayed, both logs and the running PowerShells, then fail.
   $gone = $false
   for ($i = 0; $i -lt 45; $i++) { if (-not (Test-Path $root)) { $gone = $true; break }; Start-Sleep -Seconds 2 }
   if ($gone) { Write-Host 'ok: install folder gone after the uninstall' }
   else {
-    Write-Host '::warning::The install folder stayed after the uninstall (uninstallCleanup in electron/updater.cjs)'
+    Write-Host 'The install folder stayed after the uninstall (uninstallCleanup in electron/updater.cjs)'
     Get-ChildItem -Recurse -Force $root -ErrorAction SilentlyContinue | Select-Object -First 30 | ForEach-Object { Write-Host "left: $($_.FullName)" }
     foreach ($name in 'taskdesk-uninstall-hook.log', 'taskdesk-uninstall.log') {
       $log = Join-Path $env:TEMP $name
       if (Test-Path $log) { Write-Host "--- $name"; Get-Content $log | Write-Host } else { Write-Host "No $name in $env:TEMP" }
     }
     Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" | ForEach-Object { Write-Host "powershell $($_.ProcessId): $($_.CommandLine)" }
-    Remove-Item -Recurse -Force $root -ErrorAction SilentlyContinue
+    throw 'The install folder stayed after the uninstall'
   }
   # What an uninstall of an older app left behind: Update.exe and an app folder with Taskdesk.exe.
   $left = Join-Path $root "app-$VersionA"
