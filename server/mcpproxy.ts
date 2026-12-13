@@ -41,13 +41,26 @@ let cache: Record<string, Cached> | null = null;
 function loadCache(): Record<string, Cached> {
   if (!cache) {
     try {
-      cache = JSON.parse(fs.readFileSync(CACHE_FILE, 'utf8')) as Record<string, Cached>;
+      const raw: unknown = JSON.parse(fs.readFileSync(CACHE_FILE, 'utf8'));
+      cache = raw && typeof raw === 'object' && !Array.isArray(raw) ? (raw as Record<string, Cached>) : {};
+      for (const [key, entry] of Object.entries(cache)) {
+        if (!Number.isFinite(entry?.at) || !entry.lists || typeof entry.lists !== 'object' || Array.isArray(entry.lists)) delete cache[key];
+      }
     } catch {
       cache = {};
     }
   }
   return cache;
 }
+const fresh = (c: Cached | undefined) => !!c && Date.now() - c.at < CACHE_TTL;
+
+/** Reconnecting refreshes the handshake, not the age of the lists. Discard expired lists together. */
+function currentEntry(key: string): Cached {
+  const entries = loadCache();
+  if (!fresh(entries[key])) entries[key] = { at: Date.now(), lists: {} };
+  return entries[key];
+}
+
 let saveTimer: NodeJS.Timeout | null = null;
 /** Entries unused this long go when the file is written: a stale entry is fetched again at its next use anyway, and
  *  without this the file only grew (one server: 48 MB, 185 of 191 entries past CACHE_TTL), rewritten whole each time. */
@@ -177,26 +190,36 @@ export class MacStdioTransport implements Transport {
   async start() {
     const p = spawnOnMac(this.o.person, { argv: this.o.argv, cwd: '~', taskId: 'mcp', label: this.o.label, kind: 'tool' });
     this.proc = p;
-    p.stdout.on('data', (d: Buffer) => {
-      this.buf.append(d);
-      for (;;) {
-        let m: JSONRPCMessage | null;
-        try {
-          m = this.buf.readMessage();
-        } catch (e) {
-          this.onerror?.(e as Error);
-          continue;
-        }
-        if (!m) break;
-        this.onmessage?.(m);
-      }
-    });
+    p.stdout.on('data', (d: Buffer) => this.onData(d));
     p.stderr.on('data', () => {});
     p.on('error', (e: Error) => this.onerror?.(e));
     p.once('exit', () => {
       this.proc = null;
       this.onclose?.();
     });
+  }
+  /** One chunk of the computer process's output: every complete message to `onmessage`. Over the read buffer's limit
+   *  (10 MiB unread, such as one huge tool result) `append` throws; the error goes to `onerror` and this process ends,
+   *  as the SDK's own stdio transport does, so one connector fails and the service keeps running (#1864). */
+  onData(d: Buffer) {
+    try {
+      this.buf.append(d);
+    } catch (e) {
+      this.onerror?.(e as Error);
+      this.close().catch(() => {});
+      return;
+    }
+    for (;;) {
+      let m: JSONRPCMessage | null;
+      try {
+        m = this.buf.readMessage();
+      } catch (e) {
+        this.onerror?.(e as Error);
+        continue;
+      }
+      if (!m) break;
+      this.onmessage?.(m);
+    }
   }
   async send(m: JSONRPCMessage) {
     const p = this.proc;
@@ -273,9 +296,8 @@ function upstream(key: string, cacheKey: string, name: string, cfg: Cfg, cwd: st
           ups.delete(key);
         }
       };
-      const entry = (loadCache()[cacheKey] ??= { at: Date.now(), lists: {} });
+      const entry = currentEntry(cacheKey);
       entry.init = { capabilities: c.getServerCapabilities() ?? {}, serverInfo: c.getServerVersion() ?? { name, version: '0' }, instructions: c.getInstructions() };
-      entry.at = Date.now();
       saveCache();
       return c;
     })();
@@ -300,7 +322,6 @@ const macOs = (cfg: Cfg) => (cfg.type as string | undefined) === 'mac' && (!cfg.
 type Req = { jsonrpc: '2.0'; id: string | number; method: string; params?: Record<string, unknown> };
 
 async function answer(key: string, cacheKey: string, name: string, cfg: Cfg, cwd: string, m: Req): Promise<{ result?: unknown; error?: { code: number; message: string; data?: unknown } }> {
-  const fresh = (c: Cached | undefined) => !!c && Date.now() - c.at < CACHE_TTL;
   const cached = loadCache()[cacheKey];
   if (m.method === 'ping') return { result: {} };
   if (m.method === 'initialize') {
@@ -308,10 +329,9 @@ async function answer(key: string, cacheKey: string, name: string, cfg: Cfg, cwd
       const c = await upstream(key, cacheKey, name, cfg, cwd);
       // A connector already running (its upstream kept) does not run upstream's first-start code again: renew the
       // entry here, also when pruneCache took it while the connector ran.
-      const entry = (loadCache()[cacheKey] ??= { at: Date.now(), lists: {} });
-      if (!fresh(entry) || !entry.init) {
+      const entry = currentEntry(cacheKey);
+      if (!entry.init) {
         entry.init = { capabilities: c.getServerCapabilities() ?? {}, serverInfo: c.getServerVersion() ?? { name, version: '0' }, instructions: c.getInstructions() };
-        entry.at = Date.now();
         saveCache();
       }
     }
@@ -325,7 +345,7 @@ async function answer(key: string, cacheKey: string, name: string, cfg: Cfg, cwd
   const client = await upstream(key, cacheKey, name, cfg, cwd);
   const result = await client.request({ method: m.method, params: m.params } as never, ResultSchema, { timeout: CALL_TIMEOUT, resetTimeoutOnProgress: true });
   if (isList) {
-    const entry = (loadCache()[cacheKey] ??= { at: Date.now(), lists: {} });
+    const entry = currentEntry(cacheKey);
     // The same list again (the common case) changes nothing on disk: no rewrite of the whole file.
     if (JSON.stringify(entry.lists[m.method]) !== JSON.stringify(result)) {
       entry.lists[m.method] = result;

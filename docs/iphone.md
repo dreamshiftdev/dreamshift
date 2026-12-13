@@ -63,7 +63,7 @@ when the iPhone is unlocked and on the same Wi-Fi as the Mac.
 - **Taskdesk on a server:** install with `TASKDESK_PAIR=skip`, then open the web UI, press `⇧I` (or ⌘K → "Connect phone",
   Settings › Phone app) and scan the QR code on the app's first screen, or tap "Open in the app" in Safari on the iPhone. "Enter the
   details instead" there takes address, port and token (or the pasted link) by hand.
-  On a server with the Taskdesk network, `⇧I` shows the phone join code instead (the same as Settings › Places ›
+  On a server with the Taskdesk network, `⇧I` shows the phone invite link instead (the same as Settings › Places ›
   Taskdesk network › Add a phone): one scan joins the network and pairs, no Tailscale on the iPhone. When the server
   runs Tailscale too, "Use Tailscale instead" there shows the Tailscale code.
 
@@ -90,14 +90,14 @@ builds the app uses their own key.
 
 Without push the app still works fully: Settings › Notifications says why there is none ("Not in this build", or
 "Taskdesk cannot reach this phone"), and every question, approval and done card waits in the app until you open it.
-The web UI and the Mac app can notify you too (⌘K → "Notifications in this browser").
+The web UI and the Mac app can notify you too (⌘K → "Browser notifications: on").
 
 ## Optional parts
 
-- **Connectors that ask you** (Settings › Protected › Connectors that ask you: Gmail, Calendar or Microsoft 365 whose
-  sign-in lives only on the iPhone; on the web they are Google and Microsoft connectors at the level "Asks you"): they
-  need OAuth client ids of your own, made for your bundle id (SETUP.md, "Protected connectors"). Without them the app
-  offers no such accounts; everything else works.
+- **Connectors that ask you** (Settings › Protected › Connectors that ask you): approve each task's use of a connector
+  at the level "Asks you" with Face ID. They are added in Taskdesk › Connectors; every sign-in stays on the server. A
+  Google or Microsoft account added on the iPhone earlier keeps working until 2027-06-30 and asks to be signed in
+  again on the server.
 - **Website logins from 1Password** with Face ID approvals: docs/logins.md.
 - **SMS codes** an agent may fill: a Shortcuts automation on the iPhone, docs/logins.md "SMS codes".
 - **Share to Taskdesk:** the share sheet of any app (Safari, Photos, Files, Mail) has Taskdesk; it opens "Share to…",
@@ -117,7 +117,7 @@ The web UI and the Mac app can notify you too (⌘K → "Notifications in this b
   open Xcode › Window › Devices once.
 - **The app says "Offline":** on Tailscale, it is off on the iPhone or on the Taskdesk machine, or they are in
   different tailnets. On the Taskdesk network: the server's relay (443/tcp) is not reachable from the phone's network,
-  or the phone was removed in Settings › Places › Taskdesk network; join again with a new phone code (⇧I on the server).
+  or the phone was removed in Settings › Places › Taskdesk network; connect again with a new phone code (⇧I on the server).
 - **The app stopped opening after a week:** a free Apple ID signs for 7 days. Run `pnpm mobile:install` again.
 - **Two Taskdesk apps on the iPhone:** you installed under two bundle ids. Keep one `TASKDESK_BUNDLE_ID` and delete
   the other app.

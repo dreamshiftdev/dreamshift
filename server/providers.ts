@@ -949,7 +949,7 @@ export function claudeEnv(p: Provider, model: string, person?: string | null): R
   const info = KINDS[p.kind];
   const url = p.baseUrl || info.baseUrl;
   if (!url) throw new Error(`${p.name} has no address. Remove it and add it again (⇧A).`);
-  if (!model) throw new Error(`No model chosen for ${p.name}. Pick one: ⌘K → Change the model of this task.`);
+  if (!model) throw new Error(`No model chosen for ${p.name}. Pick one: ⌘⇧M (⌘K → Model…).`);
   if (needsKey(p) && !readSharedKeyFor(p, person).key)
     throw new Error(perPerson() ? `Your key ${p.key} for ${p.name} is not set. Add it: ⇧A → ${p.name} → Enter key.` : caps.keychain ? `The key ${p.key} for ${p.name} is not in the key store. Add it: ⇧A → ${p.name} → Enter key.` : `The key ${p.key} for ${p.name} is not set: add TASKDESK_SECRET_${p.key} to /etc/taskdesk/env and restart the service.`);
   return {
@@ -1157,7 +1157,11 @@ async function acpStatus(p: Provider, spec: AcpAgentSpec, base: Omit<ProviderSta
   if (!mayProbe(spec, person)) return { ...base, loginMethods, ready: false, status: `Not checked yet: sign in to ${spec.label} first`, ...(loginCommand ? { loginCommand } : {}) };
   const r = await probe(spec, person, undefined, agentKeyEnv(p, person));
   dropModels(p.id);
-  if (r.ok) return { ...base, loginMethods, ready: true, status: r.models.length ? `Signed in · ${r.models.length} model${r.models.length === 1 ? '' : 's'}` : 'Signed in', ...(loginCommand ? { loginCommand } : {}) };
+  if (r.ok) {
+    const models = r.models.length ? ` · ${r.models.length} model${r.models.length === 1 ? '' : 's'}` : '';
+    const usage = r.plan?.usage ?? [];
+    return { ...base, loginMethods, ready: true, status: `Signed in${r.plan?.tier ? ` · ${r.plan.tier}` : ''}${models}`, ...(loginCommand ? { loginCommand } : {}), ...(usage.length ? { usage } : {}) };
+  }
   return { ...base, loginMethods, ready: false, status: r.signedOut ? `Not signed in: ${spec.hint}` : `${spec.label} does not start: ${r.error ?? 'no answer'}`, ...(loginCommand ? { loginCommand } : {}) };
 }
 
@@ -1381,6 +1385,12 @@ function pinnedAgents(): Set<string> {
     return new Set();
   }
 }
+export type CatalogExisting = Pick<Provider, 'id' | 'kind' | 'name' | 'agent'>;
+
+/** The providers already added, without endpoints, keys or key names and without any status check: GET /api/providers/catalog's `existing` and GET /api/providers?fast=1. */
+export const catalogExisting = (providers: Provider[] = listProviders()): CatalogExisting[] =>
+  providers.map((p) => ({ id: p.id, kind: p.kind, name: p.name, ...(p.agent ? { agent: p.agent } : {}) }));
+
 /** Every kind and every known ACP agent, with what the wizard needs to offer it. Admin-only parts: `install`. */
 export function providerCatalog(): CatalogEntry[] {
   const server = isServer();
