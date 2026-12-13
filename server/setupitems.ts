@@ -74,7 +74,7 @@ export const SETUP_ITEMS: SetupItem[] = [
     agent: {
       how: [
         'Offer it on one `ask_user` card, "Harden the server (Recommended)" first, then Later and No. In two short lines: a firewall that lets in only what Taskdesk needs (on the Taskdesk network: its relay 443/tcp, 3478/udp, 41642/udp; on Tailscale: nothing but Tailscale), every other way in only over the private network, automatic security updates, fail2ban while SSH stays public, and a check of the open ports afterwards. It never locks anyone out: it closes public SSH only when SSH over the private network works, and puts it back by itself if the check after that fails.',
-        '`GET /api/server-security` first: `network` says which network the server uses. On Tailscale or the Taskdesk network: closing public SSH (SSH only over the private network) is only for the person to click: `POST /api/server-security {action: "apply", closeSsh: true}` from you only puts the card of Taskdesk for it up (202), so do not make a card of your own for it; the run checks first that SSH over the private network works and else leaves public SSH open (keys only, fail2ban) and says why, and public SSH opens again by itself after 10 minutes unless the person logs in over it or confirms (`{action: "confirm"}`, again a card). On the Taskdesk network, suggest closing public SSH once a computer has joined and the person has tested the SSH command in Settings › Places › Taskdesk network.',
+        '`GET /api/server-security` first: `network` says which network the server uses. On Tailscale or the Taskdesk network: closing public SSH (SSH only over the private network) is only for the person to click: `POST /api/server-security {action: "apply", closeSsh: true}` from you only puts the card of Taskdesk for it up (202), so do not make a card of your own for it; the run checks first that SSH over the private network works and else leaves public SSH open (keys only, fail2ban) and says why, and public SSH opens again by itself after 10 minutes unless the person logs in over it or confirms (`{action: "confirm"}`, again a card). On the Taskdesk network, suggest closing public SSH once a computer has joined and the person has tested the SSH command in Settings › Environments › Taskdesk network.',
         'Do it: `POST /api/server-security {action: "apply"}` (an admin\'s session; it runs as root through the server\'s own job, no sudo needed). Mark `security` running (`POST /api/setup-items/security` `{"action": "start", "note": "Hardening server in the background"}`). Tell the person in one plain line that hardening has started in the background (a few minutes) and move on to the simpler items instead of waiting. Check `GET /api/server-security` between items and before Step 3 until `state` is done or failed without writing internal notes or tool names to the chat. When done, report in a few short lines: what it set up, how SSH is reached now, and each port in `ports` with `exposure: open` (what listens there). Failed: say why from `message` in one line and offer to try again or Later. Undo on request: `{action: "undo"}`.',
       ].join('\n     '),
       you: 'Choose; nothing else',
@@ -132,7 +132,7 @@ export const SETUP_ITEMS: SetupItem[] = [
       title: 'Where agents run',
       recommended: false,
       about: 'A server (recommended: the full experience, keeps working while this computer sleeps), or this computer.',
-      manual: { open: 'places', label: 'Open places', steps: ['Settings › Places (⇧P)', 'Keep this computer, or add a server over SSH. For a server of its own, see docs/deploy.md.'] },
+      manual: { open: 'places', label: 'Open places', steps: ['Settings › Environments (⇧P)', 'Keep this computer, or add a server over SSH. For a server of its own, see docs/deploy.md.'] },
       agent: {
         how: 'Server: nothing to do (agents already run on this server).',
         you: 'Nothing',
@@ -150,12 +150,12 @@ export const SETUP_ITEMS: SetupItem[] = [
       label: 'Show steps',
       steps: [
         `Download the desktop app for your computer: ${DESKTOP_DOWNLOADS}. It updates itself.`,
-        'With a server: on the first start paste your server\'s invite link (taskdesk://join?…; a new one: Settings › Places › Taskdesk network, C; on a Mac the welcome tour\'s first screen, "I already have a server › Taskdesk is already on it", or File › Server › Add Server…).',
+        'With a server: on the first start paste your server\'s invite link (taskdesk://join?…; a new one: Settings › Environments › Taskdesk network, C; on a Mac the welcome tour\'s first screen, "I already have a server › Taskdesk is already on it", or File › Server › Add Server…).',
         'The item ticks itself the first time the app opens Taskdesk.',
       ],
     },
     agent: {
-      how: `Give the person the download for their computer (${DESKTOP_DOWNLOADS}); ask which computer only when you cannot tell. The desktop app carries Taskdesk itself: never offer git clone, ./scripts/install.sh or another terminal command as the way to get it (a developer checkout is only SETUP.md's developer path). With a server, on the first start it takes an invite link (taskdesk://join?…) the person makes in Settings › Places › Taskdesk network (C; only they can, never an agent). Joining from the app also connects that computer to this server by itself (its own Taskdesk is the computer's end). Never ask for root@, SSH logins or a hostname. Taskdesk records the first request from the app.`,
+      how: `Give the person the download for their computer (${DESKTOP_DOWNLOADS}); ask which computer only when you cannot tell. The desktop app carries Taskdesk itself: never offer git clone, ./scripts/install.sh or another terminal command as the way to get it (a developer checkout is only SETUP.md's developer path). With a server, on the first start it takes an invite link (taskdesk://join?…) the person makes in Settings › Environments › Taskdesk network (C; only they can, never an agent). Joining from the app also connects that computer to this server by itself (its own Taskdesk is the computer's end). Never ask for root@, SSH logins or a hostname. Taskdesk records the first request from the app.`,
       you: 'Download and open the app, and paste the invite link',
       check: '`GET /api/setup-items`: desktop is done (Taskdesk saw a request from the desktop app)',
     },
@@ -234,9 +234,9 @@ export const SETUP_ITEMS: SetupItem[] = [
       open: 'passwords',
       label: 'Open passwords',
       steps: [
-        'Settings › Passwords is always listed on a server: opening it (or Settings › Features › Passwords) turns Passwords on, also before the first vault.',
-        'Quickest: Settings › Passwords › a Taskdesk vault. Import the export file of your password manager, or add logins one by one, and pick its level: fills at once, asks you, or never for agents. Keep payment cards in a vault that asks you.',
-        'Or connect your password manager: in it, a vault (Bitwarden: a folder or collection, KeePassXC: a group) with the logins agents may use. Then Settings › Passwords: pick 1Password, Bitwarden or KeePassXC and add the vault with its read-only credential (1Password: a service-account token, Bitwarden: an API key and the master password, KeePassXC: the .kdbx path and password). It fills at once (free).',
+        'Settings › Passwords and keys is always listed on a server: opening it (or Settings › Optional features › Passwords) turns Passwords on, also before the first vault.',
+        'Quickest: Settings › Passwords and keys › a Taskdesk vault. Import the export file of your password manager, or add logins one by one, and pick its level: fills at once, asks you, or never for agents. Keep payment cards in a vault that asks you.',
+        'Or connect your password manager: in it, a vault (Bitwarden: a folder or collection, KeePassXC: a group) with the logins agents may use. Then Settings › Passwords and keys: pick 1Password, Bitwarden or KeePassXC and add the vault with its read-only credential (1Password: a service-account token, Bitwarden: an API key and the master password, KeePassXC: the .kdbx path and password). It fills at once (free).',
         'Vaults that should ask you each time (and your cards): phone app › Settings › Protected › Website logins. You approve each one with your fingerprint or face.',
         'Sites with "Sign in with Google" (or Microsoft, Apple): keep that account\'s login in a vault too, or sign in to it once in the server browser (⇧B).',
       ],
@@ -271,11 +271,11 @@ export const SETUP_ITEMS: SetupItem[] = [
     phone: 'Agents use apps on your computer: the desktop app there installs it.',
     title: 'Computer use (Cua Driver)',
     optional: true,
-    about: 'Only if you want it: agents use apps on this computer in the background, without taking your mouse. Off in Settings › Features › Computer use. After your yes, the desktop app installs it and keeps it up to date.',
+    about: 'Only if you want it: agents use apps on this computer in the background, without taking your mouse. Off in Settings › Optional features › Computer use. After your yes, the desktop app installs it and keeps it up to date.',
     // On a Mac's own service it is about this Mac; on a server about the person's computer (the desktop app that joined
     // it). Not only on a Mac: a server left it out, so a yes in the welcome tour (whose permissions screen a server
     // cannot show) never came back as something the setup session offers to install.
-    manual: { label: 'Show steps', steps: ['After your yes to computer use (the welcome tour\'s permissions screen, or Settings › Features › Computer use: on), the desktop app installs Cua Driver and its connector and keeps it up to date. On a Mac that needs an admin account (the first account of every Mac). If it is still missing, open the welcome tour again (⌘K › Welcome tour) and let it install what is missing.', 'In a terminal: cua-driver permissions grant. It walks you through Accessibility and Screen Recording for Cua Driver in System Settings › Privacy & Security.', 'Then: taskdesk add cua-driver.'] },
+    manual: { label: 'Show steps', steps: ['After your yes to computer use (the welcome tour\'s permissions screen, or Settings › Optional features › Computer use: on), the desktop app installs Cua Driver and its connector and keeps it up to date. On a Mac that needs an admin account (the first account of every Mac). If it is still missing, open the welcome tour again (⌘K › Welcome tour) and let it install what is missing.', 'In a terminal: cua-driver permissions grant. It walks you through Accessibility and Screen Recording for Cua Driver in System Settings › Privacy & Security.', 'Then: taskdesk add cua-driver.'] },
     agent: {
       how: 'Never install Cua Driver, turn computer use on or ask for its permissions without the person\'s explicit yes in this chat (a card answer): a yes in the welcome tour followed by Skip on its permissions screen is "not now" (computer use stays off, this item is Later), so only offer it. Ask first, in one card, whether agents should use apps on this computer at all (for apps without a website; most tasks need none). A no: turn computer use off (`POST /api/settings` with `{features: {computerUse: false}}`), decline this item and ask for no permission. A yes: before each macOS prompt, say in one sentence what it is for (Accessibility: Cua Driver presses buttons and types; Screen Recording: it sees the app). A yes also turns computer use on (`POST /api/settings` with `{features: {computerUse: true}}`): only then does the desktop app install Cua Driver (electron/cuadriver.cjs: Cua AI\'s signed release into /Applications/CuaDriver.app with ~/.local/bin/cua-driver, plus its connector, within about a minute; it keeps an installed one up to date without asking; a standard macOS account cannot write /Applications, then the app\'s log says so and nothing is installed). To install it now, start the welcome tour\'s install: `POST /api/install` with `{only: ["cua"]}`, then `GET /api/install` until it is ready (an item that failed shows its error); on the desktop app\'s own service that install is the app\'s (it must be open), never a second installer. Without its connector, add it (`taskdesk add cua-driver`). Read the two permissions with `cua-driver permissions status --json`; when one is off, run `cua-driver permissions grant` (opens a guide window).',
       you: 'Switch on Accessibility and Screen Recording for Cua Driver once in System Settings',
@@ -283,12 +283,12 @@ export const SETUP_ITEMS: SetupItem[] = [
     },
     server: {
       title: 'Computer use on your computer (Cua Driver)',
-      about: 'Only if you want it: agents use apps on your computer in the background, without taking your mouse. Off in Settings › Features › Computer use. After your yes, the desktop app on your computer installs it and keeps it up to date.',
+      about: 'Only if you want it: agents use apps on your computer in the background, without taking your mouse. Off in Settings › Optional features › Computer use. After your yes, the desktop app on your computer installs it and keeps it up to date.',
       manual: {
         open: 'features',
         label: 'Open Features',
         steps: [
-          'Settings › Features › Computer use: on. The desktop app on your computer then installs Cua Driver within about a minute (on a Mac it needs an admin account, the first account of every Mac).',
+          'Settings › Optional features › Computer use: on. The desktop app on your computer then installs Cua Driver within about a minute (on a Mac it needs an admin account, the first account of every Mac).',
           'Mac: in a terminal there, cua-driver permissions grant. It walks you through Accessibility and Screen Recording for Cua Driver in System Settings › Privacy & Security.',
           'Windows: nothing more to do. Linux: install Cua Driver yourself (github.com/trycua/cua); the desktop app finds it.',
         ],
@@ -305,9 +305,9 @@ export const SETUP_ITEMS: SetupItem[] = [
     title: 'Speech to text',
     about: 'Speak instead of typing: the mic in every app, and in the desktop app on a Mac hold fn to dictate into any app. On a Mac (macOS 26) and an iPhone (iOS 26) Apple\'s speech to text works on the device by itself; elsewhere a cloud service with your key, or a local model that fits this computer.',
     optional: true,
-    manual: { open: 'voice', label: 'Open Voice', steps: ['On a Mac or an iPhone: nothing to do, Apple\'s speech to text on the device is the default (Settings › Voice shows it).', 'Elsewhere: Settings › Voice, pick a cloud service (OpenAI, OpenRouter, Gemini, xAI, ElevenLabs or your own server) and paste its key. A Gemini key of a personal Google account is free to start.', 'Or a model on this computer: Settings › Voice lists only the models that are fast enough here.', 'On a Mac, for hold fn: System Settings › Keyboard › "Press 🌐 key to" → Do Nothing, and allow Accessibility, Input Monitoring and Microphone for Taskdesk (the welcome tour has a screen for it).'] },
+    manual: { open: 'voice', label: 'Open Voice', steps: ['On a Mac or an iPhone: nothing to do, Apple\'s speech to text on the device is the default (Settings › Dictation shows it).', 'Elsewhere: Settings › Dictation, pick a cloud service (OpenAI, OpenRouter, Gemini, xAI, ElevenLabs or your own server) and paste its key. A Gemini key of a personal Google account is free to start.', 'Or a model on this computer: Settings › Dictation lists only the models that are fast enough here.', 'On a Mac, for hold fn: System Settings › Keyboard › "Press 🌐 key to" → Do Nothing, and allow Accessibility, Input Monitoring and Microphone for Taskdesk (the welcome tour has a screen for it).'] },
     agent: {
-      how: 'Never download a speech model without the person\'s pick: a model that is too big fills the CPU and voice messages break off. Read `GET /api/speech`: `status.installed` says whether speech to text works here; `models[]` lists only the local models that fit this machine, each with its `role`. On a Mac with the desktop app or an iPhone, Apple\'s speech to text on the device is the default and needs nothing. Otherwise ask once in one card: a cloud service with their key (Gemini is free to start with a personal Google account; OpenAI or Mistral-class models are cheap and best for German), or a local model from `models[]` (say its size and that it runs on this computer). Cloud: `POST /api/speech/prefs {engine: "cloud", cloud: {provider}}`; the key is the person\'s to type in Settings › Voice, never yours. Local: `POST /api/speech/models/<id>/use` with the picked model\'s id (url-encoded); poll `GET /api/speech` until its `state` is `installed`. On a shared server only admins download models. On a Mac, for hold fn, tell the person to set System Settings › Keyboard › "Press 🌐 key to" to Do Nothing; the permissions are the welcome tour\'s screen.',
+      how: 'Never download a speech model without the person\'s pick: a model that is too big fills the CPU and voice messages break off. Read `GET /api/speech`: `status.installed` says whether speech to text works here; `models[]` lists only the local models that fit this machine, each with its `role`. On a Mac with the desktop app or an iPhone, Apple\'s speech to text on the device is the default and needs nothing. Otherwise ask once in one card: a cloud service with their key (Gemini is free to start with a personal Google account; OpenAI or Mistral-class models are cheap and best for German), or a local model from `models[]` (say its size and that it runs on this computer). Cloud: `POST /api/speech/prefs {engine: "cloud", cloud: {provider}}`; the key is the person\'s to type in Settings › Dictation, never yours. Local: `POST /api/speech/models/<id>/use` with the picked model\'s id (url-encoded); poll `GET /api/speech` until its `state` is `installed`. On a shared server only admins download models. On a Mac, for hold fn, tell the person to set System Settings › Keyboard › "Press 🌐 key to" to Do Nothing; the permissions are the welcome tour\'s screen.',
       you: 'Pick a cloud service or a model that fits; then say a sentence into the mic',
       check: '`GET /api/speech`: status.installed true (or Apple\'s speech on the device); `POST /api/speech/test` with a short WAV gives text',
     },
@@ -324,12 +324,12 @@ export const SETUP_ITEMS: SetupItem[] = [
       label: 'Open Your computer',
       steps: [
         `Install the desktop app on the computer: ${DESKTOP_DOWNLOADS}.`,
-        'Make an invite link here (Settings › Places › Taskdesk network › C) and paste it on the app\'s first page (on a Mac the welcome tour\'s first screen, "I already have a server › Taskdesk is already on it", or File › Server › Add Server…).',
+        'Make an invite link here (Settings › Environments › Taskdesk network › C) and paste it on the app\'s first page (on a Mac the welcome tour\'s first screen, "I already have a server › Taskdesk is already on it", or File › Server › Add Server…).',
         'Connecting is your OK: the app connects the computer as yours while it is open, Settings › Your computer (⇧D) shows it. On Windows and Linux the app also asks once per task before an agent runs something there.',
       ],
     },
     agent: {
-      how: 'First read `GET /api/mac`, before any card about the computer. A computer paired there (`macs` not empty) means this item is done: tick it and say nothing more about it. One waiting there (`pending`) is the person\'s computer that connected another way: tell them in one line to press Allow on the notice in the sidebar (or in Your computer, ⇧D; only they can, never an agent) and offer no install. Only when neither: the person installs the desktop app on the computer (' + DESKTOP_DOWNLOADS + ') and connects it to this server with an invite link they make in Settings › Places › Taskdesk network (C; only they can, never an agent). The desktop app carries Taskdesk itself and connects the computer by itself once it is connected, as the person\'s own (no extra OK): never offer git clone, ./scripts/install.sh or another terminal command to connect a computer (that is only SETUP.md\'s developer path). Never ask for root@, an SSH login or a hostname. Then wait for the computer in `GET /api/mac`.',
+      how: 'First read `GET /api/mac`, before any card about the computer. A computer paired there (`macs` not empty) means this item is done: tick it and say nothing more about it. One waiting there (`pending`) is the person\'s computer that connected another way: tell them in one line to press Allow on the notice in the sidebar (or in Your computer, ⇧D; only they can, never an agent) and offer no install. Only when neither: the person installs the desktop app on the computer (' + DESKTOP_DOWNLOADS + ') and connects it to this server with an invite link they make in Settings › Environments › Taskdesk network (C; only they can, never an agent). The desktop app carries Taskdesk itself and connects the computer by itself once it is connected, as the person\'s own (no extra OK): never offer git clone, ./scripts/install.sh or another terminal command to connect a computer (that is only SETUP.md\'s developer path). Never ask for root@, an SSH login or a hostname. Then wait for the computer in `GET /api/mac`.',
       you: 'Install the desktop app and paste an invite link; nothing else',
       check: '`GET /api/mac`: online; one harmless `run_on_mac` works (Mac: kit.doctor; Windows, Linux: a file.read of a file in the home folder)',
     },
@@ -345,12 +345,12 @@ export const SETUP_ITEMS: SetupItem[] = [
       steps: [
         'iPhone: the public beta on TestFlight (testflight.apple.com/join/5MjGPRa6), or build it on a Mac with Xcode (SETUP.md, "iPhone and iPad app"): iPhone on the cable, then pnpm mobile:install in ~/Source/taskdesk.',
         'Android: Google Play is coming soon; until then the Taskdesk team adds testers to its internal test on Google Play (ask in an issue on github.com/taskdeskdev/taskdesk), or build it yourself (docs/android.md).',
-        'On a server with the Taskdesk network: Settings › Places › Taskdesk network › P shows a phone invite link; one scan connects and pairs. Otherwise Tailscale on the phone, in the same tailnet.',
+        'On a server with the Taskdesk network: Settings › Environments › Taskdesk network › P shows a phone invite link; one scan connects and pairs. Otherwise Tailscale on the phone, in the same tailnet.',
         'Settings › Phone app (⇧I) shows the pairing QR code: scan it on the app\'s pairing screen, then confirm in the app. On the iPhone the Camera app opens it too; on Android scan it in the app, not with the camera app.',
       ],
     },
     agent: {
-      how: 'Android: Google Play is not live yet; the Taskdesk team adds testers to its internal test on Google Play (the person asks in an issue on github.com/taskdeskdev/taskdesk), or it is built from android/ (docs/android.md). iPhone: the public TestFlight beta (testflight.apple.com/join/5MjGPRa6), else: Check that the Mac has Xcode with the iOS platform and xcodegen (`brew install xcodegen`); install what is missing (through `run_on_mac` on a server). The person plugs the phone in, unlocked, with Developer Mode on; then run `pnpm mobile:install` in their Taskdesk checkout on the Mac (`TASKDESK_TEAM=<their Apple team id>` and `TASKDESK_BUNDLE_ID=<a bundle id of theirs>` when the default one is taken; on a server add `TASKDESK_PAIR=skip`). Then the person opens the pairing QR code with ⇧I, or on a server with the Taskdesk network the phone invite link (Settings › Places › Taskdesk network, P), which joins and pairs in one scan (both carry the phone key, so agents never fetch them). Push needs their own APNs key (`scripts/push-key.sh`, they type it).',
+      how: 'Android: Google Play is not live yet; the Taskdesk team adds testers to its internal test on Google Play (the person asks in an issue on github.com/taskdeskdev/taskdesk), or it is built from android/ (docs/android.md). iPhone: the public TestFlight beta (testflight.apple.com/join/5MjGPRa6), else: Check that the Mac has Xcode with the iOS platform and xcodegen (`brew install xcodegen`); install what is missing (through `run_on_mac` on a server). The person plugs the phone in, unlocked, with Developer Mode on; then run `pnpm mobile:install` in their Taskdesk checkout on the Mac (`TASKDESK_TEAM=<their Apple team id>` and `TASKDESK_BUNDLE_ID=<a bundle id of theirs>` when the default one is taken; on a server add `TASKDESK_PAIR=skip`). Then the person opens the pairing QR code with ⇧I, or on a server with the Taskdesk network the phone invite link (Settings › Environments › Taskdesk network, P), which joins and pairs in one scan (both carry the phone key, so agents never fetch them). Push needs their own APNs key (`scripts/push-key.sh`, they type it).',
       you: 'Android: join the internal test on Google Play (ask the Taskdesk team). iPhone: TestFlight, or sign in to Xcode with your Apple ID, plug in the iPhone and allow Developer Mode. Then scan the QR code on the app\'s pairing screen',
       check: 'The phone shows up (`GET /api/setup-items`: iphone done) and a test push arrives',
     },
@@ -376,7 +376,7 @@ export const SETUP_ITEMS: SetupItem[] = [
     // pmset: the Linux desktop app's own service is 'mac' too, but has no such switch.
     macosOnly: true,
     optional: true,
-    manual: { open: 'general', label: 'Open settings', steps: ['Settings › General: turn on Keep the computer awake (⇧W).'] },
+    manual: { open: 'general', label: 'Open settings', steps: ['Settings › Updates and system: turn on Keep the computer awake (⇧W).'] },
     agent: {
       how: 'Turn on keep awake (`POST /api/settings` with keepAwake: true); if the sudoers rule is missing, put its one command on a card for the person (it needs their password).',
       you: 'Type your computer password once',
@@ -482,7 +482,7 @@ export function phoneState(p: { listener: boolean; mesh: boolean; phones: string
 }
 
 /** The phone item on a server that phones reach only through the Taskdesk network (no Tailscale address, so no phone
- *  listener and no QR code, which needs one): its manual path opens Settings › Places, where the Taskdesk network's
+ *  listener and no QR code, which needs one): its manual path opens Settings › Environments, where the Taskdesk network's
  *  phone invite link joins and pairs in one scan. Otherwise the items stay as they are. */
 export function phoneItemFor(items: SetupItem[], p: { listener: boolean; mesh: boolean }): SetupItem[] {
   if (p.listener || !p.mesh) return items;
@@ -492,7 +492,7 @@ export function phoneItemFor(items: SetupItem[], p: { listener: boolean; mesh: b
 }
 
 /**
- * Computer use on a server: about the person's computer, not the server. Waits for the yes (Settings › Features ›
+ * Computer use on a server: about the person's computer, not the server. Waits for the yes (Settings › Optional features ›
  * Computer use, or the welcome tour), then for a computer; done once that computer says it has Cua Driver (cap `cua`,
  * a Windows PC or a Linux desktop) or the setup agent checked it there and marked it (a Mac's permissions are only
  * known on the Mac). Fixed texts only: the web translates the detail as a whole.

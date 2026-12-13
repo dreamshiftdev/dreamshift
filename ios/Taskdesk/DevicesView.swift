@@ -1,7 +1,7 @@
 import CoreImage.CIFilterBuiltins
 import SwiftUI
 
-/// Settings › Places, as the web's Settings › Places: the places where tasks run (an admin adds an SSH place, removes
+/// Settings › Environments, as the web's Settings › Environments: the places where tasks run (an admin adds an SSH place, removes
 /// one and picks the default, as on the web), and the person's devices on the server's own Taskdesk network
 /// (server/mesh.ts, docs/mesh.md): a one-time code to add one, removing one. Android's DevicesScreen is the same page.
 /// Like the web's Settings › Taskdesk network: a computer's code is text to paste into the desktop app, a phone's is a
@@ -36,7 +36,7 @@ struct DevicesView: View {
             .onChange(of: join?.code) { _, code in if code != nil { withAnimation { proxy.scrollTo("top-join", anchor: .top) } } }
             .onChange(of: error) { _, e in if e != nil { withAnimation { proxy.scrollTo("top-error", anchor: .top) } } }
         }
-        .navigationTitle(tr("Places"))
+        .navigationTitle(tr("Environments"))
         .navigationBarTitleDisplayMode(.inline)
         .task { await load() }
         .refreshable { await load() }
@@ -119,7 +119,7 @@ struct DevicesView: View {
             } else {
                 ProgressView()
             }
-        } header: { Text(tr("Places")) } footer: {
+        } header: { Text(tr("Where agents run")) } footer: {
             Text(tr("Where agents run.") + " " + (admin
                 ? tr("Swipe left on a place to make it the default for new tasks, or to remove a machine no task runs on.")
                 : tr("An admin of the server adds machines and picks the default.")))

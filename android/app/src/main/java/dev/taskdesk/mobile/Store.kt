@@ -115,7 +115,7 @@ class Store(app: Application) : AndroidViewModel(app) {
     val sharePick = MutableStateFlow<Shared?>(null)
     /** A share sent into one of my tasks: that task's chat puts it into its reply box (ChatScreen `sharedIn`). */
     val sharedInto = MutableStateFlow<Pair<String, Shared>?>(null)
-    /** Settings › Behavior: open the next task in Needs you after Archive or a reminder (this device, off by default). */
+    /** Settings › Tasks and replies: open the next task in Needs you after Archive or a reminder (this device, off by default). */
     val autoNext = MutableStateFlow(prefs.getBoolean("autoNext", false))
     /** Settings › Bug reports: the sent reports and whether Taskdesk offers reports on errors. */
     val bugReports = MutableStateFlow<BugReportsPage?>(null)
@@ -933,10 +933,29 @@ class Store(app: Application) : AndroidViewModel(app) {
 
     private fun decided(id: String, text: String, undo: (() -> Unit)? = null, leave: Boolean = false) {
         val next = nextNeedsYou(id)
-        // Settings › Behavior: the next task opens at once after Archive or a reminder.
+        // Settings › Tasks and replies: the next task opens at once after Archive or a reminder.
         if (leave && autoNext.value && next != null) { toast.value = Toast(text, undo); open(next); return }
         toast.value = Toast(text, undo, next)
         if (leave && openTask.value == id) open(null)
+    }
+
+    /** A card of the decision stack (docs/cards.md "Decision stack"): the server checks the card's version and who
+     *  decided first; a refusal shows as the error and brings the card back (`failed`). Undo in the toast takes it back. */
+    fun stackPick(id: String, stack: ChatEvent, card: dev.taskdesk.mobile.api.StackCard, option: Int, note: String?, skip: List<Int>, failed: () -> Unit) {
+        val body = buildMap<String, Any?> {
+            put("stack", stack.id); put("card", card.id); put("option", option); put("rev", card.rev)
+            if (note != null) put("note", note)
+            if (skip.isNotEmpty()) put("skip", skip)
+        }
+        viewModelScope.launch {
+            if (call { it.action(id, "stack-pick", body) }) {
+                toast.value = Toast(tr("Decided {card}: {label}", "card" to card.id, "label" to (card.options.getOrNull(option)?.label ?: "")), { stackUndo(id, stack, card) })
+            } else failed()
+        }
+    }
+
+    fun stackUndo(id: String, stack: ChatEvent, card: dev.taskdesk.mobile.api.StackCard) {
+        viewModelScope.launch { call { it.action(id, "stack-undo", mapOf("stack" to stack.id, "card" to card.id)) } }
     }
 
     /** A card's form sent, or all answers of a card with several questions (`more`, MultiAsk.text): one answer to that card. */

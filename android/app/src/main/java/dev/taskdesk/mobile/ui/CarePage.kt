@@ -36,7 +36,7 @@ import java.text.DateFormat
 import java.util.Date
 
 /**
- * Settings › Care (docs/care.md), the web's Care section on the phone and the iPhone's CareView: how Taskdesk keeps
+ * Settings › Maintenance (docs/care.md), the web's Care section on the phone and the iPhone's CareView: how Taskdesk keeps
  * itself healthy. Updates (the Server page has Update now), repairs at once, the nightly care run, reports of problems in
  * Taskdesk itself, bug reports and the failures of the last 7 days (a tap opens the task). Words from CareRules.
  */
@@ -71,7 +71,7 @@ fun CarePage(
         busy = false
     }
 
-    Page(tr("Care"), onBack) {
+    Page(tr("Maintenance"), onBack) {
         note?.let { n -> item { NoteRow(n) } }
         val c = care
         if (c == null) {

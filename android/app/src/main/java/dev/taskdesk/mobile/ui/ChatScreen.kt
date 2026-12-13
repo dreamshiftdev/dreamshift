@@ -308,7 +308,7 @@ fun ChatScreen(
     val folded = dock.card?.let { Cards.cardFolded(it.id, sent = sentAfter, fold = cardFold, opened = cardOpened, openedAt = cardOpenedAt) } ?: false
     val openCards = remember(cards, chatLinks) {
         // An Explain folds the card at once, before the service has the click.
-        CardActions(cards.pick, { id, i -> cardFold = id; cards.explain(id, i) }, cards.remindOption, cards.remindStep, cards.run, cards.next, cards.todo, cards.archive, { url -> if (PreviewTap.of(url, task?.previews.orEmpty()) == PreviewTap.Result.Other) cards.openUrl(url) else chatLinks.openUri(url) }, cards.openBrowser, cards.answer)
+        CardActions(cards.pick, { id, i -> cardFold = id; cards.explain(id, i) }, cards.remindOption, cards.remindStep, cards.run, cards.next, cards.todo, cards.archive, { url -> if (PreviewTap.of(url, task?.previews.orEmpty()) == PreviewTap.Result.Other) cards.openUrl(url) else chatLinks.openUri(url) }, cards.openBrowser, cards.answer, cards.stackPick, cards.stackUndo)
     }
     val total = rows.size + (if (dock.card != null) 1 else 0)
     // New rows scroll to the end; a fold, an unfold or a turn of the screen (the same rows) keeps where the chat was.
@@ -479,6 +479,7 @@ fun ChatScreen(
                 when (e.kind) {
                     "ask" -> Column(verticalArrangement = Arrangement.spacedBy(8.dp)) { PastAskCard(e, answers[e.id]); MediaList(Media.of(e)) }
                     "done" -> Column(verticalArrangement = Arrangement.spacedBy(8.dp)) { PastDoneCard(e, doneAnswers[e.id]); MediaList(Media.of(e)) }
+                    "stack" -> StackRow(e)
                     else -> EventRow(
                         e,
                         // Shared server: the name above a message someone else typed.
@@ -562,7 +563,11 @@ fun ChatScreen(
                     if (folded) FoldedOpenCard(Cards.foldLineText(c)) { cardFold = null; cardOpened = c.id; cardOpenedAt = sentAfter }
                     else Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         MediaList(Media.of(c))
-                        if (c.kind == "done") OpenDoneCard(c, openCards) else OpenAskCard(c, openCards)
+                        when (c.kind) {
+                            "done" -> OpenDoneCard(c, openCards)
+                            "stack" -> StackDockCard(c, StackActions(openCards.stackPick, openCards.stackUndo, openCards.openUrl))
+                            else -> OpenAskCard(c, openCards)
+                        }
                     }
                 }
             }

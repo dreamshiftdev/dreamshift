@@ -133,6 +133,22 @@ export function parseShareHost(rawHost: string, mesh: string | null = null): str
   return null;
 }
 
+/** The header the desktop app's network proxy names a share's own origin with (mesh/meshclient `ShareHeader`). */
+export const SHARE_HEADER = 'x-taskdesk-share';
+
+/**
+ * The share a request of a per-share origin is for: its Host (`<id>.share.localhost`, `<id>.share.<meshName>`), or
+ * SHARE_HEADER from the desktop app's network proxy. The server's network node answers only its own names
+ * (`tailscale serve` has no wildcard), so the proxy sends such a request to the server's own name with the header;
+ * it is routed exactly like the Host form, and the share's access check is the same.
+ */
+export function shareIdOf(rawHost: string, header: string | string[] | undefined, mesh: string | null = null): string | null {
+  const byHost = parseShareHost(rawHost, mesh);
+  if (byHost) return byHost;
+  const id = typeof header === 'string' ? header.trim().toLowerCase() : '';
+  return SHARE_ID_RE.test(id) ? id : null;
+}
+
 /**
  * Builds the isolated per-share origin URL (`http://<id>.share.localhost:<port>` or `http://<id>.share.<mesh>`)
  * for a request arriving on `rawHost`, or null when the host does not support share subdomains (e.g. `*.ts.net`).

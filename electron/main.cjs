@@ -94,6 +94,8 @@ function taskbarDetails(w) {
 }
 
 app.setName('Taskdesk');
+// Keep Chromium's network service off raw LAN DNS on macOS so every lookup goes through mDNSResponder (#1370).
+netcheck.disableAsyncDns(app.commandLine);
 const SERVER_FILE = path.join(app.getPath('userData'), 'server.json');
 // `Taskdesk.exe --server=https://…` (Windows, Linux): save the address once, like install.sh does on the Mac.
 const SERVER_ARG = platform.serverArg(process.argv);
@@ -274,7 +276,7 @@ ipcMain.on('window:clicked', (e) => {
   w.focus();
 });
 
-// A task newly needs the person (web/App.tsx, Settings › Behavior › "Bring Taskdesk to the front", on by default):
+// A task newly needs the person (web/App.tsx, Settings › Tasks and replies › "Bring Taskdesk to the front", on by default):
 // the window that asked comes to the front. Only the top frame of the main or the private window may ask, and
 // nothing happens while Taskdesk is already the active app (no jumping while the person works in it). Answers true
 // when it brought the window forward: the page then opens the task that needs the person, and only then.
@@ -540,7 +542,7 @@ ipcMain.handle('permissions:ask', async (e, kind) => {
   return true;
 });
 
-// Settings › General › Server › Add server… (also File › Server › Add Server…): the start page with Cancel; a server
+// Settings › Updates and system › Server › Add server… (also File › Server › Add Server…): the start page with Cancel; a server
 // it connects to joins the saved ones and becomes the current one.
 ipcMain.handle('server:change', (e) => {
   if (!fromTaskdesk(e)) throw new Error('not allowed');
@@ -737,7 +739,7 @@ ipcMain.handle('dictation:toggle', (e) => {
   return true;
 });
 
-// Settings › Voice › "On this Mac: Apple Speech" (applespeech.cjs): this Mac makes the text of a dictation, also when
+// Settings › Dictation › "On this Mac: Apple Speech" (applespeech.cjs): this Mac makes the text of a dictation, also when
 // the app shows a server.
 ipcMain.handle('speech:apple', async (e) => {
   if (!fromTaskdesk(e)) throw new Error('not allowed');
@@ -1802,7 +1804,7 @@ function deviceOf(where) {
 let cua = null;
 // The Mac app from the download (it carries the service, BUNDLE) keeps Cua Driver too, with or without a server: the
 // Mac's own tasks and the server's `cua_mac` both use it. It installs a missing one only after the person's yes to
-// computer use (the welcome tour, Settings › Features: this Mac's service or the server says `computerUse: true`),
+// computer use (the welcome tour, Settings › Optional features: this Mac's service or the server says `computerUse: true`),
 // keeps an installed one current, and serves the welcome tour's install (server/installer.ts asks through a file). A
 // Mac whose service is not the app's (install.sh's checkout, a service run by hand) keeps it with
 // scripts/cua-maintain.sh instead; the smoke test installs nothing.
@@ -1850,7 +1852,7 @@ function startComputer() {
     stateFile: path.join(app.getPath('userData'), 'cua-driver.json'),
     log: (...a) => console.log('[cua]', ...a),
     // Like the Mac: a missing Cua Driver is installed only after the person's yes to computer use (the server's tour,
-    // Settings › Features), never unasked; an installed one is kept current.
+    // Settings › Optional features), never unasked; an installed one is kept current.
     consent: async () => cuaDriver.consented(await settingsAt(URL, meshHeaders())),
     onChange: () => computer?.refresh(),
   });
@@ -2110,7 +2112,7 @@ async function openProtocol(url) {
     try {
       token = setupClaim.parseToken(url).token;
     } catch (err) {
-      void dialog.showMessageBox(win, { type: 'error', message: 'This setup link does not work', detail: String(err?.message || err) });
+      void dialog.showMessageBox(win, { type: 'error', message: L('This setup link does not work'), detail: String(err?.message || err) });
       return void openNewServer();
     }
     openSetup(token, { trusted: false });
@@ -2145,9 +2147,10 @@ async function confirmJoin(code, { expect = '' } = {}) {
   const current = MESH ? new globalThis.URL(MESH.control || 'https://x').host : server.read(SERVER_FILE) ? new globalThis.URL(URL).host : '';
   const { response } = await dialog.showMessageBox(win, {
     type: 'question',
-    message: L('Connect to the Taskdesk server at {host}?', { host }),
-    detail: `${expect ? `${expect}\n\n` : ''}${current && current !== host ? L("This computer connects to that server's Taskdesk network, and Taskdesk opens on it instead of {current}.", { current }) : L("This computer connects to that server's Taskdesk network, and Taskdesk opens on it.")} ${L('Only connect to a server you set up yourself, with an invite link you made in Settings › Taskdesk network or a setup you started.')}`,
-    buttons: [L('Connect to {host}', { host }), L('Cancel')],
+    // A short question and button; the server's address stays in the detail, so a strange invite link still shows.
+    message: L('Join your Taskdesk network?'),
+    detail: `${L('Server: {host}', { host })}\n\n${expect ? `${expect}\n\n` : ''}${current && current !== host ? L("This computer connects to that server's Taskdesk network, and Taskdesk opens on it instead of {current}.", { current }) : L("This computer connects to that server's Taskdesk network, and Taskdesk opens on it.")} ${L('Only connect to a server you set up yourself, with an invite link you made in Settings › Taskdesk network or a setup you started.')}`,
+    buttons: [L('Join Taskdesk Network'), L('Cancel')],
     defaultId: 0,
     cancelId: 1,
     noLink: true,
@@ -2197,7 +2200,7 @@ function keepServiceLoaded() {
   });
 }
 
-// File › Server › Add Server… (every computer, also Settings › General and the welcome tour's "Join your server"): the start
+// File › Server › Add Server… (every computer, also Settings › Updates and system and the welcome tour's "Join your server"): the start
 // page with the invite link field, the current address filled in, and a Cancel back to it.
 function changeServer() {
   if (!win) return;
@@ -2214,7 +2217,7 @@ function changeServer() {
 
 // File › Server (every computer, one code path): one item per saved server (⌘⌥1 to ⌘⌥9, Ctrl+Alt elsewhere; the
 // checked one is current), Add Server… (the start page with Cancel) and Remove This Server…. The page has the same
-// list (Settings › General › Server, ⌘K, the sidebar's switcher; web/serverswitch.ts).
+// list (Settings › Updates and system › Server, ⌘K, the sidebar's switcher; web/serverswitch.ts).
 function serverMenu() {
   let saved = { list: [], current: null };
   try {
@@ -2551,7 +2554,7 @@ function openSetup(token, { trusted = true, fresh = false, server: made = null, 
       console.log('[setup] the invite link is there');
       // The install takes a while: someone who went to another window hears that the server is ready.
       if (win && !win.isFocused() && Notification.isSupported()) {
-        const n = new Notification({ title: 'Your Taskdesk server is ready', body: trusted ? 'Taskdesk asks once, then connects to it.' : 'Open Taskdesk to connect to it.' });
+        const n = new Notification({ title: L('Your Taskdesk server is ready'), body: trusted ? L('Taskdesk asks once, then connects to it.') : L('Open Taskdesk to connect to it.') });
         n.on('click', () => win?.show());
         n.show();
       }
@@ -2575,9 +2578,10 @@ async function setupJoin(code) {
   renderSetup();
   const srv = v.server || {};
   const made = setupModel.made;
+  const reported = [srv.ip, srv.meshHost].filter(Boolean).join(' · ');
   const expect = made
-    ? `You created this server at ${made.providerName}${made.ip ? ` (${made.ip})` : ''}, and it reported ${[srv.ip, srv.meshHost].filter(Boolean).join(' · ')}.`
-    : `Your setup reported this server: ${[srv.ip, srv.meshHost].filter(Boolean).join(' · ')}.`;
+    ? L('You created this server at {provider}, and it reported {reported}.', { provider: made.ip ? `${made.providerName} (${made.ip})` : made.providerName, reported })
+    : L('Your setup reported this server: {reported}.', { reported });
   if (!(await confirmJoin(code, { expect }))) {
     if (setupModel) setupModel = { ...setupModel, joining: false };
     return renderSetup();
@@ -2715,18 +2719,18 @@ function openCreate(preset = {}) {
 /** A server this app created and this computer did not join: open its console, or the person says it is deleted. */
 async function askCreated(e) {
   const name = cloudCreate.PROVIDERS[e.provider]?.name || e.provider;
-  const script = e.scriptId && !e.scriptDropped ? ` Its setup script “Taskdesk setup …” (it holds a setup token) may still be in your Hostinger account: delete it under VPS › Settings › Post-install scripts.` : '';
+  const script = e.scriptId && !e.scriptDropped ? ` ${L('Its setup script “Taskdesk setup …” (it holds a setup token) may still be in your Hostinger account: delete it under VPS › Settings › Post-install scripts.')}` : '';
   const r = await dialog.showMessageBox(win, {
     type: 'warning',
-    buttons: [`Open ${name}`, 'I deleted it', 'Cancel'],
+    buttons: [L('Open {provider}', { provider: name }), L('I deleted it'), L('Cancel')],
     defaultId: 0,
     cancelId: 2,
-    message: `A server Taskdesk created at ${name} is not connected yet: ${e.name || e.id}`,
-    detail: `Created ${new Date(e.at || Date.now()).toLocaleString()}, id ${e.id}. ${name} bills it until you delete it. Connect to it from File › Set Up a New Server…, or delete it in ${name}’s console.${script}`,
+    message: L('A server Taskdesk created at {provider} is not connected yet: {server}', { provider: name, server: e.name || e.id }),
+    detail: L('Created {time}, id {id}. {provider} bills it until you delete it. Connect to it from File › Set Up a New Server…, or delete it in {provider}’s console.', { time: new Date(e.at || Date.now()).toLocaleString(), id: e.id, provider: name }) + script,
   });
   if (r.response === 0 && e.consoleUrl) void shell.openExternal(e.consoleUrl);
   if (r.response === 1) {
-    const sure = await dialog.showMessageBox(win, { type: 'question', buttons: ['Yes, it is deleted', 'Cancel'], defaultId: 1, cancelId: 1, message: `Forget the server ${e.name || e.id} at ${name}?`, detail: 'Only when you deleted it in the console: Taskdesk then stops reminding you of it.' });
+    const sure = await dialog.showMessageBox(win, { type: 'question', buttons: [L('Yes, it is deleted'), L('Cancel')], defaultId: 1, cancelId: 1, message: L('Forget the server {server} at {provider}?', { server: e.name || e.id, provider: name }), detail: L('Only when you deleted it in the console: Taskdesk then stops reminding you of it.') });
     if (sure.response === 0) createdServers.remove(e.provider, e.id);
   }
 }
@@ -2741,35 +2745,35 @@ function createdNotice() {
   void dialog
     .showMessageBox(win, {
       type: 'warning',
-      buttons: ['Open Create my server', 'Later'],
+      buttons: [L('Open Create my server'), L('Later')],
       defaultId: 0,
       cancelId: 1,
-      message: `A server creation at ${name} did not finish`,
-      detail: `It may have made a server that ${name} bills. Create my server checks for it first with a ${name} token and never makes a second one; or check ${name}’s console.`,
+      message: L('A server creation at {provider} did not finish', { provider: name }),
+      detail: L('It may have made a server that {provider} bills. Create my server checks for it first with a {provider} token and never makes a second one; or check {provider}’s console.', { provider: name }),
     })
     .then((r) => r.response === 0 && openCreate({ provider: pending.provider }));
 }
 
 /** File › Delete This Server at <provider>…: a server this app created; opens the provider's console (no API delete). */
 function cloudItems() {
-  const waiting = createdServers.read().map((e) => ({ label: `Server at ${cloudCreate.PROVIDERS[e.provider]?.name || e.provider} Not Joined (${e.name || e.id})…`, click: () => void askCreated(e) }));
+  const waiting = createdServers.read().map((e) => ({ label: L('Server at {provider} Not Joined ({server})…', { provider: cloudCreate.PROVIDERS[e.provider]?.name || e.provider, server: e.name || e.id }), click: () => void askCreated(e) }));
   const pending = createFlowMod.fileStore(CREATE_PENDING_FILE).read();
-  if (pending && !createFlow?.creating()) waiting.push({ label: `Unfinished Server Creation at ${cloudCreate.PROVIDERS[pending.provider].name}…`, click: () => openCreate({ provider: pending.provider }) });
+  if (pending && !createFlow?.creating()) waiting.push({ label: L('Unfinished Server Creation at {provider}…', { provider: cloudCreate.PROVIDERS[pending.provider].name }), click: () => openCreate({ provider: pending.provider }) });
   const c = server.readCloud(SERVER_FILE);
   if (!c || !cloudCreate.PROVIDERS[c.provider]) return waiting;
   const name = cloudCreate.PROVIDERS[c.provider].name;
   return [
     ...waiting,
     {
-      label: `Delete This Server at ${name}…`,
+      label: L('Delete This Server at {provider}…', { provider: name }),
       click: async () => {
         const r = await dialog.showMessageBox(win, {
           type: 'warning',
-          buttons: [`Open ${name}`, 'Cancel'],
+          buttons: [L('Open {provider}', { provider: name }), L('Cancel')],
           defaultId: 1,
           cancelId: 1,
-          message: `Delete this server at ${name}?`,
-          detail: `Taskdesk does not delete it for you. This opens the server “${c.name || c.id}” in ${name}’s console, where you delete it. Everything on it (tasks, files, sign-ins) goes with it, and ${name} stops billing it.`,
+          message: L('Delete this server at {provider}?', { provider: name }),
+          detail: L('Taskdesk does not delete it for you. This opens the server “{server}” in {provider}’s console, where you delete it. Everything on it (tasks, files, sign-ins) goes with it, and {provider} stops billing it.', { server: c.name || c.id, provider: name }),
         });
         if (r.response === 0) void shell.openExternal(cloudCreate.PROVIDERS[c.provider].consoleUrl(c.id));
       },

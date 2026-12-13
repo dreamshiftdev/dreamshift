@@ -1,6 +1,6 @@
 // Places: where an agent runs. This computer, another machine over SSH (same account, connectors and logins), or Auto (⇧P).
 // A Taskdesk server is not a place: a computer joins it with its invite link (electron/connect.cjs, docs/deploy.md).
-import { useEffect, useId, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { ariaKeys } from "./keys.ts";
 import { record } from './undo.ts';
 import { api, type Place, type Task } from './api.ts';
@@ -101,13 +101,13 @@ export function PlacePicker({ places, current, onPick, onClose }: { places: Plac
  * ⇧P: where this task runs (with a task), or the places and the default for new tasks (without one).
  * Also adds and removes places.
  */
-export function PlacesDialog({ task, onClose, onDone }: { task?: Task | null; onClose: () => void; onDone: (message: string) => void }) {
+export function PlacesDialog({ task, onClose, onDone, title, startAdding = false }: { task?: Task | null; onClose: () => void; onDone: (message: string) => void; /** the heading on Settings › Environments (its Map/List switch) */ title?: ReactNode; /** open with the form to add one (Add environment on the map) */ startAdding?: boolean }) {
   const tr = useT();
   const { places: all, reload, setPlaces } = usePlaces();
   // A task runs on one place; Auto is for new tasks only.
   const places = task && all ? all.filter((p) => p.id !== AUTO) : all;
   const [active, setActive] = useState(0);
-  const [adding, setAdding] = useState(false);
+  const [adding, setAdding] = useState(startAdding);
   const [name, setName] = useState('');
   const [ssh, setSsh] = useState('');
   const [error, setError] = useState<string | null>(null);
@@ -209,7 +209,7 @@ export function PlacesDialog({ task, onClose, onDone }: { task?: Task | null; on
         }}
       >
         <div className="mpage-head">
-          <h2>{task ? tr('Where this task runs') : tr('Places')}</h2>
+          <h2>{task ? tr('Where this task runs') : (title ?? tr('Where agents run'))}</h2>
           <span className="mrow-fill" />
           <Button variant="ghost" size="sm" onClick={() => void reload(true)} tip={tr("Check the places again · R")}>
             <I.refresh /> {tr("Refresh")}
