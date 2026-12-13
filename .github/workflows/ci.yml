@@ -113,7 +113,10 @@ jobs:
       - run: pnpm test
       - run: pnpm build
       - name: Shell scripts
-        run: for f in scripts/*.sh; do bash -n "$f"; done && shellcheck -S warning scripts/*.sh
+        run: |
+          files=(scripts/*.sh scripts/server/*.sh kit/hooks/*.sh kit/install.sh .githooks/*.sh deploy/marketplace/digitalocean/files/*.sh)
+          for f in "${files[@]}"; do bash -n "$f"; done
+          shellcheck -S warning "${files[@]}"
       - name: Start the service in server mode and check its guards
         run: ./scripts/smoke-server.sh
 
