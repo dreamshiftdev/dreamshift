@@ -36,7 +36,7 @@ import { afterRun, doneBackToWorkflows, gateDecision, gateFailure, isFailedEnd, 
 import { jobLast } from './worklist.ts';
 import { downloadProfile, uploadCopyName, uploadPaths } from './uploadpaths.ts';
 import { isAgentCommand, shownCommands, type SessionCommand } from '../web/slash.ts';
-import { type AskEv, answerNote, cardBeforeAnswer, closedNote, asksQuestion, leftNote, stateBefore } from './asks.ts';
+import { type AskEv, answerNote, cardBeforeAnswer, cardWithoutText, closedNote, asksQuestion, leftNote, stateBefore } from './asks.ts';
 import { asPerson, currentPerson, getSettings, macTasksOf, useMacOf, userName } from './settings.ts';
 import { projectInstructions } from './projectcontext.ts';
 import { jobZone, nextCron, personZone } from './cronzone.ts';
@@ -5161,6 +5161,16 @@ export function askBeforeAnswer(taskId: string): boolean {
   if (!cardBeforeAnswer(getEvents(taskId), run.askedIds)) return false;
   run.answerFirst = true;
   return true;
+}
+
+/** ask_user / report_done: nothing the agent wrote reached the person in this turn (asks.ts cardWithoutText), so the
+ *  tool's answer asks for a closing text that holds it. Not for scheduled runs or the messenger chat: their text rules
+ *  differ. */
+export function cardNeedsText(taskId: string): boolean {
+  const run = running.get(taskId);
+  const task = getTask(taskId);
+  if (!run || !task || run.fresh || task.freshRun || isChat(task)) return false;
+  return cardWithoutText(getEvents(taskId));
 }
 
 /** report_done in a question-only turn ("question only", mode wait) on a task whose done card stands (#1181): the

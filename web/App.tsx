@@ -6540,38 +6540,33 @@ export function App() {
         const activeSched = !task.bot && !task.channel ? (task.workflow?.jobs ?? []).filter((j) => !j.paused) : [];
         const firstJob = activeSched[0];
         const firstJobName = firstJob ? firstJob.title || schedTitle(firstJob.prompt) : "";
+        const stopBtn = firstJob ? (
+          <Button
+            size="sm"
+            variant="outline"
+            className="sched-strip-stop"
+            disabled={!isMine(task)}
+            tip={tr("Stop all scheduled runs on this task")}
+            onClick={() =>
+              !denied(task, "schedule") &&
+              void mutate(task.id, patches.unschedule(), () => api.action(task.id, "unschedule")).then(
+                () => flash(tr("Workflow ended.")),
+                (e) => flash((e as Error).message),
+              )
+            }
+          >
+            {tr("Stop schedule")}
+          </Button>
+        ) : null;
         const schedStrip = firstJob ? (
           <div className="sched-strip" role="status">
-            <div className="sched-strip-main">
-              <I.repeat />
+            <div className="sched-pill">
+              <span className="sched-dot" aria-hidden />
               <span className="sched-strip-text">
-                {activeSched.length === 1
-                  ? tr("Running on a schedule: {job} ({when}) · keeps running even if archived", { job: firstJobName, when: cronText(firstJob.cron) })
-                  : tr("{n} active scheduled jobs ({job} +{more}) · keep running even if archived", { n: activeSched.length, job: firstJobName, more: activeSched.length - 1 })}
+                {activeSched.length === 1 ? cronText(firstJob.cron, true) : tr("{n} scheduled jobs", { n: activeSched.length })}
+                <span className="sched-pill-note"> · {tr("keeps running even if archived")}</span>
               </span>
-            </div>
-            <div className="sched-strip-acts">
-              {!detailsShown && (
-                <Button size="sm" variant="outline" onClick={() => uiPanelRef.current(true)}>
-                  {tr("Details")}
-                </Button>
-              )}
-              <Button
-                size="sm"
-                variant="outline"
-                className="sched-strip-stop"
-                disabled={!isMine(task)}
-                tip={tr("Stop all scheduled runs on this task")}
-                onClick={() =>
-                  !denied(task, "schedule") &&
-                  void mutate(task.id, patches.unschedule(), () => api.action(task.id, "unschedule")).then(
-                    () => flash(tr("Workflow ended.")),
-                    (e) => flash((e as Error).message),
-                  )
-                }
-              >
-                {tr("Stop schedule")}
-              </Button>
+              {stopBtn}
             </div>
           </div>
         ) : null;

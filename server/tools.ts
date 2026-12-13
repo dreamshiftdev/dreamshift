@@ -30,12 +30,12 @@ import { asPerson, getSettings, userName } from './settings.ts';
 import { personZone, timeLabel } from './cronzone.ts';
 import { isServer, sudoBlocked } from './mode.ts';
 import { Router } from './routes/router.ts';
-import { type AskEv, answerFirst, commandNotShown, leftOutOfCard, leftOutText, replacedUnseen, sudoCardError } from './asks.ts';
+import { type AskEv, answerFirst, commandNotShown, writeTextNow, leftOutOfCard, leftOutText, replacedUnseen, sudoCardError } from './asks.ts';
 import { type ChatEvent, type Command, type Link, type NextStep, type Option, type Task, type Todo, addEvent, addPreview, broadcast, getEvents, getTask, listTasks, patchEvent, updateTask } from './store.ts';
 import { isEmoji, reactTarget, toggleReaction } from '../web/reactions.ts';
 import { approvedOption, parseApproval, renewOption } from './approval.ts';
 import { parseWatch, type CardWatch } from './cardwatch.ts';
-import { askBeforeAnswer, closableAsks, questionOnlyDone, closeAsk, openAsks, orchestrate, placeMedia, send } from './runner.ts';
+import { askBeforeAnswer, cardNeedsText, closableAsks, questionOnlyDone, closeAsk, openAsks, orchestrate, placeMedia, send } from './runner.ts';
 import { jobConnectors } from './schedgate.ts';
 import { addJob, checkCron, normalizeCron } from './addjob.ts';
 import { workText } from './worklist.ts';
@@ -512,7 +512,9 @@ function taskdeskToolDefs(taskId: string, outcome: () => ToolOutcome): ToolDef[]
           : '';
         const curTask = getTask(taskId);
         const schedNote = !curTask?.freshRun ? askScheduleReminder(activeNonBotJobs(curTask)) : '';
-        return text(`Shown to ${n}. End your turn now. Their answer comes as the next message.${watch}${life}${replaced}${schedNote}`);
+        // Nothing the agent wrote reached the person in this turn (it may have worked the answer out only in its thinking).
+        const unseen = cardNeedsText(taskId) ? writeTextNow(n) : '';
+        return text(`Shown to ${n}. End your turn now. Their answer comes as the next message.${unseen}${watch}${life}${replaced}${schedNote}`);
       },
     ),
     closeQuestionTool(taskId, n, outcome),
@@ -647,7 +649,8 @@ function taskdeskToolDefs(taskId: string, outcome: () => ToolOutcome): ToolDef[]
         const stale = closableAsks(taskId);
         for (const a of stale) closeAsk(taskId, a.id, 'Closed with the done report.');
         outcome().ask = null;
-        return text(`Reported to ${n}. End your turn now.${stale.length ? `\nClosed ${stale.length} open question card(s) with it: ${stale.map((a) => `"${a.question}"`).join(', ')}. Anything still needed from ${n} belongs in open_todos.` : ''}`);
+        const unseenDone = cardNeedsText(taskId) ? writeTextNow(n) : '';
+        return text(`Reported to ${n}. End your turn now.${unseenDone}${stale.length ? `\nClosed ${stale.length} open question card(s) with it: ${stale.map((a) => `"${a.question}"`).join(', ')}. Anything still needed from ${n} belongs in open_todos.` : ''}`);
       },
     ),
     def(
