@@ -7,6 +7,8 @@ const { app, autoUpdater, BrowserWindow, Menu, Notification, clipboard, dialog, 
 const updater = require('./updater.cjs');
 // Squirrel gives the shortcut hook 15 seconds. Handle it before loading the normal desktop startup modules.
 if (process.platform === 'win32' && updater.handleSquirrelEvent(app)) return;
+// If that hook was cancelled before the shortcuts were written, create them on this start (#1474).
+if (process.platform === 'win32') updater.repairMissingShortcuts(app);
 
 const { execFile, execFileSync, spawn } = require('node:child_process');
 const fs = require('node:fs');
