@@ -49,7 +49,7 @@ import { ownerName, taskdeskTools } from './tools.ts';
 import { toolCallsOf } from './toolcalls.ts';
 import { PER_SESSION, personAllServers, personNamedServers, personSessionMcp, pickServers, sessionServers, type McpPick } from './mcp.ts';
 import { proxyServer } from './mcpproxy.ts';
-import { cardTexts, echoesCard } from './cardecho.ts';
+import { repeatsAfterCard } from './cardecho.ts';
 import { computerCua, computerPlatform, execOnMac, liveComputerPlatform, macAwayFor, macGraceMs, macCanSpawn, macConnected, macStatus, onMacReady, spawnOnMac } from './macchannel.ts';
 import { CUA_CONNECTORS, CUA_OFF_TOOLS, CUA_SERVER_NAMES, localCuaReady } from './computercua.ts';
 import { cuaPermissions } from './macperms.ts';
@@ -136,6 +136,8 @@ type TurnOutcome = {
   lastText: string;
   /** Texts this turn already said that a later message must not repeat (a done card held back by questionOnlyDone). */
   said?: string[];
+  /** The agent's chat texts of this turn: after a card, a text that only repeats one of them stays out (#1491). */
+  texts?: string[];
   error: string | null;
   aborted: boolean;
   /** Codex reported a 401 (signed out) in its event stream: its stderr then holds only transport errors. */
@@ -1278,6 +1280,7 @@ async function deliver(task: Task, ev: ChatEvent, text: string, agentText: strin
         if ((by === 'person' || askId) && !command) note = markAnswered(taskId, askId, who, by === 'person' ? text : null, ev.id);
         if (!openAsks(taskId).length) run.outcome.ask = null;
         run.outcome.done = null;
+        run.outcome.texts = [];
         updateTask(taskId, { ...(by === 'person' ? { autoTurns: 0 } : {}), lastMode: mode, ...(waitsWhileRun(taskId, by) ? {} : { status: mode === 'continue' ? 'working' : 'input', pending: mode === 'continue' ? null : 'reply' }) });
       }
       // Multiplayer: files attached to a reply are copied to the owner, as at the start of a turn.
@@ -1699,7 +1702,8 @@ function keepUnread(taskId: string, msgs: Pushed[]) {
 }
 
 /** The login of a turn as env (single-user: into the session's env as today) and the account id. */
-async function turnLogin(owner: Person | null, task: Task): Promise<{ env: Record<string, string>; account: string | null }> {
+/** `plain`: env that is no secret (a full login's CLAUDE_CODE_OAUTH_SCOPES, claudelogin.ts); `env` holds the secrets. */
+async function turnLogin(owner: Person | null, task: Task): Promise<{ env: Record<string, string>; account: string | null; plain?: Record<string, string> }> {
   // A private session on the Mac: an account of the Taskdesk server first (privatelogin.ts), else the Mac's own login.
   if (!isServer()) {
     const s = await privateServerLogin();
@@ -1715,7 +1719,10 @@ async function turnLogin(owner: Person | null, task: Task): Promise<{ env: Recor
   }
   const r = await loginFor(owner?.id ?? null, task);
   if (!r && owner) throw new Error(`${owner.name} ${NO_ACCOUNT}`);
-  return r ? { env: r.secrets, account: r.accountId || null } : { env: {}, account: null };
+  // A full login's scopes reach the owner's claude.ai connectors (claudelogin.ts): only in a task that is the owner's
+  // alone. Teammates write in a Bot's thread and follow tasks it starts, and incognito tasks get nothing of the person.
+  const ownersAlone = !task.incognito && !task.followers?.length && !task.bot?.team?.length;
+  return r ? { env: r.secrets, account: r.accountId || null, ...(r.env && ownersAlone ? { plain: r.env } : {}) } : { env: {}, account: null };
 }
 
 /** The exit of the last process per unit: the next session in a unit waits until the old one is gone. */
@@ -1922,14 +1929,14 @@ async function runClaude(task: Task, run: Run, provider: Provider, message: stri
   // Server mode: the account is picked once per session (the active one); a switch later does not move this session.
   // Multiplayer: an account of the owner (or one shared with them), recorded on the task. A reattach keeps the
   // running session's account (nothing starts, so no login goes out).
-  const login = attach ? { env: {} as Record<string, string>, account: run.account ?? null } : provider.kind === 'claude' ? await turnLogin(owner, task) : { env: {}, account: null };
+  const login: { env: Record<string, string>; account: string | null; plain?: Record<string, string> } = attach ? { env: {}, account: run.account ?? null } : provider.kind === 'claude' ? await turnLogin(owner, task) : { env: {}, account: null };
   run.account = login.account;
   if (owner && !attach) updateTask(task.id, { account: login.account });
   // Multiplayer: the token goes to the session as a secret (stdin of the run-as wrapper), never in its env.
   // TASKDESK_TASK: everything the session starts carries it, so Taskdesk can end what the task leaves behind (cleanup.ts).
   // TASKDESK_TASK_KEY: the task's own key (authz.ts mcpTokenFor): an "Asks you" secret's approval holds only for a
   // program that has it (secrets.ts readSecretFor), not for anyone who knows the task's id.
-  const env = { ...(owner ? sdkEnv() : providerEnv(provider, task.model, login.env)), ...taskCompactEnv(windowOf(task)), TASKDESK_TASK: task.id, TASKDESK_TASK_KEY: mcpTokenFor(task.id), ...botLevelEnv(task) };
+  const env = { ...(owner ? sdkEnv() : providerEnv(provider, task.model, login.env)), ...taskCompactEnv(windowOf(task)), TASKDESK_TASK: task.id, TASKDESK_TASK_KEY: mcpTokenFor(task.id), ...botLevelEnv(task), ...(login.plain ?? {}) };
   // Multiplayer on another provider: endpoint and models through the session's settings, the person's key as a secret.
   // On another place (an SSH machine, the person's Mac) the same, with a guard against that machine's own Claude login.
   const place = placeOf(task);
@@ -2715,9 +2722,10 @@ function handleCodexEvent(taskId: string, provider: Provider, e: ThreadEvent, ou
       // Codex sometimes sends the same message twice in one turn (two items, same text): show it once. After ask_user
       // or report_done it often says the card again (its question, the done summary in other words): the card shows
       // that already (cardecho.ts). A message with new content after a card still shows.
-      if (done && item.text.trim() && item.text.trim() !== outcome.lastText.trim() && !echoesCard(item.text, [...cardTexts(outcome.ask, outcome.done), ...(outcome.said ?? [])])) {
+      if (done && item.text.trim() && item.text.trim() !== outcome.lastText.trim() && !repeatsAfterCard(item.text, { ...outcome, earlier: outcome.texts })) {
         addEvent(taskId, { kind: 'assistant', text: item.text });
         outcome.lastText = item.text;
+        outcome.texts = [...(outcome.texts ?? []), item.text];
       }
       return;
     case 'command_execution':
@@ -2915,8 +2923,9 @@ async function computerAcp(task: Task, place: Place, flavor: AcpFlavor, provider
 function acpUpdates(task: Task, names: string[], toolEvents: Map<string, string>, outcome?: TurnOutcome) {
   return new Updates({
     text: (text) => {
-      if (outcome && echoesCard(text, [...cardTexts(outcome.ask, outcome.done), ...(outcome.said ?? [])])) return;
+      if (outcome && repeatsAfterCard(text, { ...outcome, earlier: outcome.texts })) return;
       addEvent(task.id, { kind: 'assistant', text });
+      if (outcome) outcome.texts = [...(outcome.texts ?? []), text];
     },
     tool: (id, ev) => {
       const known = toolEvents.get(id);
@@ -3501,12 +3510,13 @@ function handleMessage(taskId: string, m: SDKMessage, run: Run, toolEvents: Map<
       if (block.type === 'text' && block.text.trim()) {
         broadcast({ type: 'delta-clear', taskId });
         // After a card of this turn (ask_user, report_done, or a done card held back by questionOnlyDone) the agent
-        // often says it again: the same text as its last message, or the card's text (cardecho.ts). The chat shows
-        // that already (#1181). A message with new content after a card still shows.
-        const said = [...cardTexts(outcome.ask, outcome.done), ...(outcome.said ?? [])];
-        if (said.length && (block.text.trim() === outcome.lastText.trim() || echoesCard(block.text, said))) continue;
+        // often says it again: the same text as its last message, the card's text (#1181), or the answer it wrote
+        // before the card in other words, because Claude Code asks for visible text after the last tool call (#1491).
+        // The chat shows that already (cardecho.ts). A message with new content after a card still shows.
+        if (repeatsAfterCard(block.text, { ...outcome, earlier: outcome.texts })) continue;
         addEvent(taskId, { kind: 'assistant', text: block.text });
         outcome.lastText = block.text;
+        outcome.texts = [...(outcome.texts ?? []), block.text];
       } else if (block.type === 'tool_use') {
         if (block.name.startsWith('mcp__taskdesk__')) continue;
         const input = (block.input ?? {}) as Record<string, unknown>;
