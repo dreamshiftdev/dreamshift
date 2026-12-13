@@ -86,6 +86,14 @@ test('decodeEntities: lone surrogate references stay as they are', () => {
   assert.equal(s.decodeEntities('&#55296;'), '&#55296;')
 })
 
+test('tidyText: a ZWJ/ZWNJ between characters is text, at the edges it is filler (#2315)', () => {
+  assert.equal(s.tidyText('👨‍👩‍👧 family'), '👨‍👩‍👧 family')
+  assert.equal(s.tidyText('می‌خواهم'), 'می‌خواهم')
+  assert.equal(s.tidyText('\u200ca\u200d'), 'a')
+  assert.equal(s.tidyText('a\u200c b'), 'a b')
+  assert.equal(s.decodeEntities('&zwj;&zwnj;'), '\u200d\u200c')
+  assert.equal(s.tidyText(s.decodeEntities('👨&zwj;👩')), '👨‍👩')
+})
 test('gmailThread: the whole thread, own mail marked, the whole Gmail inbox mirrored (promotions as automatic mail), automatic mail flagged', () => {
   const th = { id: 't1', messages: [msg('m1', 'Jane <jane@example.com>', 'Can we talk price?'), msg('m2', 'Me <me@example.com>', 'Sure', ['SENT']), msg('m3', 'Jane <jane@example.com>', 'Great, Friday?')] }
   const t = s.gmailThread(th, 'me@example.com')
