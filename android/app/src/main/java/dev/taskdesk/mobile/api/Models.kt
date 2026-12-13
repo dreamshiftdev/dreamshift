@@ -316,6 +316,17 @@ data class ChatEvent(
     val micShown: Boolean get() = voice != false && caps?.dictation != false
 }
 
+/** Settings › Profile › Profile picture (GET/POST /api/profile-picture): `mode` upload | sso | initials; `sso`: the sign-in account has a picture. */
+@Serializable data class ProfilePicture(val mode: String = "initials", val sso: Boolean = false)
+
+/** Settings › Dictation (GET /api/speech, server/routes/speech.ts): the person's own languages, dictionary and snippets. */
+@Serializable data class SpeechWord(val term: String = "", val aliases: List<String> = emptyList(), val learned: Boolean? = null)
+@Serializable data class SpeechSnippet(val cue: String = "", val text: String = "")
+@Serializable data class SpeechPrefs(val languages: List<String> = emptyList(), val words: List<SpeechWord> = emptyList(), val snippets: List<SpeechSnippet> = emptyList())
+/** `appLanguage`: the language dictation expects while no languages are picked. */
+@Serializable data class SpeechState(val prefs: SpeechPrefs = SpeechPrefs(), val appLanguage: String? = null)
+@Serializable data class SpeechSaved(val prefs: SpeechPrefs = SpeechPrefs())
+
 /** One model of a provider (GET /api/models). */
 /** `isDefault`: the provider's recommended model (the model picker shows it as "Recommended"). */
 @Serializable data class Model(

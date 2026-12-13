@@ -52,13 +52,14 @@ enum SettingsTree {
     /// Settings › Profile (`ProfileView`).
     enum Profile {
         static let name = "Your name" // i18n-ignore
+        static let picture = "Profile picture" // i18n-ignore
         static let signedInAs = "Signed in as" // i18n-ignore
         static let language = "Language" // i18n-ignore
         static let namesInAppLanguage = "Task names in the app's language" // i18n-ignore
         static let notifications = "Notifications" // i18n-ignore
         static let reaches = "What reaches this device" // i18n-ignore
         static let groups = [
-            Group(title: "", rows: [name, signedInAs, language, namesInAppLanguage]),
+            Group(title: "", rows: [name, picture, signedInAs, language, namesInAppLanguage]),
             Group(title: notifications, rows: [notifications]),
             Group(title: reaches, rows: []),
         ]
@@ -67,8 +68,14 @@ enum SettingsTree {
     /// Settings › Tasks and replies (`BehaviorView`).
     enum Behavior {
         static let taskList = "Task list" // i18n-ignore
+        static let sortByUrgency = "Sort by urgency" // i18n-ignore
         static let nextTask = "Open the next task after a decision" // i18n-ignore
         static let workingSeparately = "Working tasks in their own tab" // i18n-ignore
+        static let showBots = "Show Bots" // i18n-ignore
+        static let onlyMine = "Only my tasks" // i18n-ignore
+        static let agents = "Agents" // i18n-ignore
+        static let defaultFolder = "Default folder" // i18n-ignore
+        static let sameTask = "Follow-ups in the same task" // i18n-ignore
         static let input = "Input" // i18n-ignore
         static let voiceInput = "Voice input" // i18n-ignore
         static let openLinks = "Open links in" // i18n-ignore
@@ -76,18 +83,31 @@ enum SettingsTree {
         static let fullWidth = "Chat full width on a wide screen" // i18n-ignore
         static let haptics = "Haptics" // i18n-ignore
         static let quickLink = "Quick link" // i18n-ignore
+        static let advanced = "Advanced" // i18n-ignore
+        static let quietFyi = "Scheduled runs decide what needs you" // i18n-ignore
+        static let compactAt = "Compact long chats at" // i18n-ignore
         static let groups = [
-            Group(title: taskList, rows: [nextTask, workingSeparately]),
+            Group(title: taskList, rows: [sortByUrgency, nextTask, workingSeparately, showBots, onlyMine]),
+            Group(title: agents, rows: [defaultFolder, sameTask]),
             Group(title: input, rows: [voiceInput, openLinks]),
             Group(title: thisDevice, rows: [fullWidth, haptics, quickLink]),
+            Group(title: advanced, rows: [quietFyi, compactAt]),
         ]
     }
 
     /// Settings › Dictation (`VoiceView`).
     enum Voice {
         static let transcribeWith = "Speech service" // i18n-ignore
+        static let test = "Test dictation" // i18n-ignore
+        static let languages = "Languages" // i18n-ignore
         static let liveText = "Live text" // i18n-ignore
-        static let groups = [Group(title: "", rows: [transcribeWith, liveText])]
+        static let dictionary = "Your dictionary" // i18n-ignore
+        static let snippets = "Your snippets" // i18n-ignore
+        static let groups = [
+            Group(title: "", rows: [transcribeWith, test, languages, liveText]),
+            Group(title: dictionary, rows: []),
+            Group(title: snippets, rows: []),
+        ]
     }
 
     /// Settings › Maintenance (`CareView`).
@@ -122,12 +142,13 @@ enum SettingsTree {
         static let yourServers = "Your servers" // i18n-ignore
         static let updateSettings = "Update settings" // i18n-ignore
         static let help = "Help" // i18n-ignore
+        static let welcomeTour = "Welcome tour" // i18n-ignore
         static let privacy = "Privacy policy" // i18n-ignore
         static let groups = [
             Group(title: "", rows: [updates]),
             Group(title: server, rows: [address, yourServers]),
             Group(title: updateSettings, rows: []),
-            Group(title: help, rows: [privacy]),
+            Group(title: help, rows: [welcomeTour, privacy]),
         ]
     }
 

@@ -1453,8 +1453,10 @@ class Store(app: Application) : AndroidViewModel(app) {
 /** The exported chat's file name, the same as the server's (web/exportmd.ts exportFileName). Pure. */
 object ExportName {
     fun of(title: String): String {
-        val plain = java.text.Normalizer.normalize(title.lowercase(), java.text.Normalizer.Form.NFKD).replace(Regex("\\p{M}+"), "")
-        val slug = plain.replace(Regex("[^a-z0-9]+"), "-").trim('-').take(60)
-        return "${slug.ifEmpty { "task" }}.md"
+        val slug = java.text.Normalizer.normalize(title.lowercase(), java.text.Normalizer.Form.NFC)
+            .replace(Regex("[^\\p{L}\\p{M}\\p{N}]+"), "-").trim('-')
+        // Cut by code point, never through a surrogate pair.
+        val cut = if (slug.codePointCount(0, slug.length) > 60) slug.substring(0, slug.offsetByCodePoints(0, 60)) else slug
+        return "${cut.trimEnd('-').ifEmpty { "task" }}.md"
     }
 }

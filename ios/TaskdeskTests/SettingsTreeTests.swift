@@ -8,7 +8,7 @@ final class SettingsTreeTests: XCTestCase {
     struct Spec: Decodable {
         struct Profile: Decodable { var id: String; var label: String; var sub: String; var on: [String] }
         struct Section: Decodable { var id: String; var label: String; var group: String; var on: [String] }
-        struct Row: Decodable { var label: String; var on: [String] }
+        struct Row: Decodable { var label: String; var on: [String]? }
         struct Group: Decodable { var title: String; var rows: [Row]; var on: [String]? }
         var groups: [String]
         var profile: Profile
@@ -49,7 +49,7 @@ final class SettingsTreeTests: XCTestCase {
             let have = try XCTUnwrap(SettingsTree.pages[id], id)
             XCTAssertEqual(have.map(\.title), want.map(\.title), "\(id): group titles")
             for (h, w) in zip(have, want) {
-                XCTAssertEqual(h.rows, w.rows.filter { $0.on.contains("ios") }.map(\.label), "\(id) › \(w.title): rows")
+                XCTAssertEqual(h.rows, w.rows.filter { $0.on?.contains("ios") ?? true }.map(\.label), "\(id) › \(w.title): rows")
             }
         }
     }

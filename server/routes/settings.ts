@@ -5,7 +5,7 @@ import { DONE_WINDOWS, doneWindowOf } from '../../web/issues.ts';
 import { featuresOf } from '../../web/features.ts';
 import type { Router } from './router.ts';
 import { json, readBody, route } from './router.ts';
-import { NAME_RULE, favoritesOf, getSettings, languageOf, memoryModeOf, saveSettings, setOwnName, useMacOf, MAC_TASKS } from '../settings.ts';
+import { NAME_RULE, favoritesOf, getSettings, type Settings, languageOf, memoryModeOf, saveSettings, setOwnName, useMacOf, MAC_TASKS } from '../settings.ts';
 import { broadcast } from '../store.ts';
 import { fallbackOf } from '../fallback.ts';
 import { awakeSettingChanged } from '../awake.ts';
@@ -18,6 +18,25 @@ import { isMultiplayer } from '../people.ts';
 import { applyMode } from '../memory.ts';
 import { replanJobs, zoneOrNull } from '../cronzone.ts';
 import { STAR_REPO, isStarred, starRepo } from '../githubstar.ts';
+
+/** The default folder of new tasks (folderpick.ts): a folder path in the person's home, or null/'' for none. Kept as `~/…`. */
+function saveDefaultFolder(ctx: Parameters<typeof ctxPerson>[0], raw: unknown): { status: number; body: unknown } {
+  if (raw === null || raw === '') return { status: 200, body: saveSettings({ defaultFolder: null }) };
+  if (typeof raw !== 'string') return { status: 400, body: { error: 'defaultFolder must be a folder path or null' } };
+  const p = ctxPerson(ctx);
+  const home = p ? personHome(p) : os.homedir();
+  const abs = defaultFolderOf(raw, home);
+  if (!abs) return { status: 400, body: { error: 'defaultFolder must be an existing folder in your home folder' } };
+  return { status: 200, body: saveSettings({ defaultFolder: homeRelative(abs, home) }) };
+}
+
+/** Settings › Tasks and replies: the person's own switches the phone apps read and write through one lean route
+ *  (GET/POST /api/settings/personal, mobile.ts allows it); the web saves the same keys through POST /api/settings. */
+const PERSONAL_SWITCHES = ['smartOrder', 'bots', 'onlyMine', 'sameTask', 'quietFyi', 'fullContext'] as const;
+function personalView() {
+  const s = getSettings();
+  return { smartOrder: s.smartOrder, bots: s.bots, onlyMine: s.onlyMine, sameTask: s.sameTask, quietFyi: s.quietFyi, fullContext: s.fullContext, defaultFolder: s.defaultFolder };
+}
 
 export function register(router: Router) {
   router.add(async (ctx, req, res, url) => {
@@ -116,6 +135,24 @@ export function register(router: Router) {
         return json(res, 400, { error: 'action must be star or dismiss' });
       }
     }
+    // Settings › Tasks and replies on the phone apps (mobile.ts allows it): read them, change one at a time.
+    if (parts[1] === 'settings' && parts[2] === 'personal' && parts.length === 3) {
+      if (method === 'GET') return json(res, 200, personalView());
+      if (method === 'POST') {
+        const body = await readBody(req);
+        const keys = Object.keys(body);
+        if (keys.length !== 1) return json(res, 400, { error: 'Send one setting at a time.' });
+        const key = keys[0];
+        if (key === 'defaultFolder') {
+          const r = saveDefaultFolder(ctx, body.defaultFolder);
+          return json(res, r.status, r.status === 200 ? personalView() : r.body);
+        }
+        if (!(PERSONAL_SWITCHES as readonly string[]).includes(key)) return json(res, 400, { error: `${key} is not a setting the phone changes.` });
+        if (typeof body[key] !== 'boolean') return json(res, 400, { error: `${key} must be true or false` });
+        saveSettings({ [key]: body[key] } as Partial<Settings>);
+        return json(res, 200, personalView());
+      }
+    }
     if (parts[1] === 'settings') {
       const timeZoneReport = parts.length === 3 && parts[2] === 'time-zone';
       if (parts.length > 2 && !timeZoneReport) return false;
@@ -143,14 +180,8 @@ export function register(router: Router) {
         if (typeof body.onlyMine === 'boolean' && Object.keys(body).length === 1) return json(res, 200, saveSettings({ onlyMine: body.onlyMine }));
         // The default folder of new tasks (folderpick.ts): each person's own; their agents may change it. Kept as `~/…`.
         if (body.defaultFolder !== undefined && Object.keys(body).length === 1) {
-          const raw = body.defaultFolder;
-          if (raw === null || raw === '') return json(res, 200, saveSettings({ defaultFolder: null }));
-          if (typeof raw !== 'string') return json(res, 400, { error: 'defaultFolder must be a folder path or null' });
-          const p = ctxPerson(ctx);
-          const home = p ? personHome(p) : os.homedir();
-          const abs = defaultFolderOf(raw, home);
-          if (!abs) return json(res, 400, { error: 'defaultFolder must be an existing folder in your home folder' });
-          return json(res, 200, saveSettings({ defaultFolder: homeRelative(abs, home) }));
+          const r = saveDefaultFolder(ctx, body.defaultFolder);
+          return json(res, r.status, r.body);
         }
         // "Follow-ups in the same task" is each person's own too.
         if (typeof body.sameTask === 'boolean' && Object.keys(body).length === 1) return json(res, 200, saveSettings({ sameTask: body.sameTask }));

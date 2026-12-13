@@ -364,3 +364,25 @@ test('relay with plain lines: a Codex-like child reads its prompt to eof; a new 
   assert.equal(gotB[4], '{"type":"turn.completed"}');
   await until('relay.exitCode !== null', () => relay.exitCode !== null, 5000);
 });
+
+test('relay: a last line without a newline keeps the frames after it: the exit code and late stderr still arrive', async () => {
+  // A CLI killed in the middle of a line, or one whose last words have no newline. The frame after it must start a line
+  // of its own, else the client takes it for output and reports the attach's exit code 0 instead of the session's.
+  const run = async (name: string, script: string) => {
+    const sock = path.join(dir, name);
+    const relay = spawn(...serveCmd(['serve', sock, '--', process.execPath, '-e', script]), { stdio: 'ignore', env });
+    const a = attach(sock, 0);
+    const got = lines(a.child);
+    const code = await exited(a.child);
+    await until('relay.exitCode !== null', () => relay.exitCode !== null, 5000);
+    return { got, code, errs: a.errs.join('') };
+  };
+  const killed = await run('k.sock', `process.stdout.write('{"a":1}\\n{"type":"resu',()=>process.kill(process.pid,'SIGKILL'));`);
+  assert.equal(killed.code, 137, 'the kill is seen, not exit 0');
+  assert.deepEqual(killed.got, ['{"a":1}', '{"type":"resu']);
+  // stdout ends first, stderr and the exit come later.
+  const late = await run('l.sock', `process.stdout.write('not signed in',()=>{require('fs').closeSync(1);setTimeout(()=>{process.stderr.write('oops\\n',()=>setTimeout(()=>process.exit(3),200));},200);});`);
+  assert.equal(late.code, 3);
+  assert.deepEqual(late.got, ['not signed in']);
+  assert.ok(late.errs.includes('oops'), 'stderr after the last line');
+});

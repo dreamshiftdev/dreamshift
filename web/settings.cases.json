@@ -26,7 +26,7 @@
     "profile": [
       { "title": "", "rows": [
         { "label": "Your name", "on": ["web", "ios", "android"] },
-        { "label": "Profile picture", "on": ["web"], "why": "later" },
+        { "label": "Profile picture" },
         { "label": "Signed in as", "on": ["web", "ios", "android"] },
         { "label": "Language", "on": ["web", "ios", "android"] },
         { "label": "Task names in the app's language", "on": ["web", "ios", "android"] }
@@ -42,15 +42,15 @@
     ],
     "behavior": [
       { "title": "Task list", "rows": [
-        { "label": "Sort by urgency", "on": ["web"], "why": "later" },
+        { "label": "Sort by urgency" },
         { "label": "Open the next task after a decision", "on": ["web", "ios", "android"] },
         { "label": "Working tasks in their own tab", "on": ["web", "ios", "android"] },
-        { "label": "Show Bots", "on": ["web"], "why": "later" },
-        { "label": "Only my tasks", "on": ["web"], "why": "later" }
+        { "label": "Show Bots" },
+        { "label": "Only my tasks" }
       ] },
-      { "title": "Agents", "on": ["web"], "why": "later", "rows": [
-        { "label": "Default folder", "on": ["web"], "why": "later" },
-        { "label": "Follow-ups in the same task", "on": ["web"], "why": "later" }
+      { "title": "Agents", "rows": [
+        { "label": "Default folder" },
+        { "label": "Follow-ups in the same task" }
       ] },
       { "title": "Input", "rows": [
         { "label": "Voice input", "on": ["web", "ios", "android"] },
@@ -62,22 +62,22 @@
         { "label": "Haptics", "on": ["ios", "android"] },
         { "label": "Quick link", "on": ["ios", "android"] }
       ] },
-      { "title": "Advanced", "on": ["web"], "why": "later", "rows": [
-        { "label": "Scheduled runs decide what needs you", "on": ["web"], "why": "later" },
+      { "title": "Advanced", "rows": [
+        { "label": "Scheduled runs decide what needs you" },
         { "label": "Shortcut hints", "on": ["web"], "why": "keys on a keyboard" },
-        { "label": "Compact long chats at", "on": ["web"], "why": "later" }
+        { "label": "Compact long chats at" }
       ] }
     ],
     "voice": [
       { "title": "", "rows": [
         { "label": "Speech service", "on": ["web", "ios", "android"] },
-        { "label": "Test dictation", "on": ["web"], "why": "later" },
-        { "label": "Languages", "on": ["web"], "why": "later" },
+        { "label": "Test dictation" },
+        { "label": "Languages" },
         { "label": "Live text", "on": ["ios", "android"], "why": "the phone's own quick preview while you speak" }
       ] },
       { "title": "Microphone", "on": ["web"], "why": "the phone has one microphone", "rows": [] },
-      { "title": "Your dictionary", "on": ["web"], "why": "later", "rows": [] },
-      { "title": "Your snippets", "on": ["web"], "why": "later", "rows": [] }
+      { "title": "Your dictionary", "rows": [] },
+      { "title": "Your snippets", "rows": [] }
     ],
     "care": [
       { "title": "Automatic repairs", "rows": [
@@ -112,7 +112,7 @@
       { "title": "Bring in sessions", "on": ["web"], "why": "sessions on the computer", "rows": [] },
       { "title": "Help", "rows": [
         { "label": "Keyboard shortcuts", "on": ["web"], "why": "keys on a keyboard" },
-        { "label": "Welcome tour", "on": ["web"], "why": "later" },
+        { "label": "Welcome tour" },
         { "label": "Privacy policy", "on": ["web", "ios", "android"] }
       ] }
     ]

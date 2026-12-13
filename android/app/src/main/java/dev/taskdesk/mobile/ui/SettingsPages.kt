@@ -120,6 +120,10 @@ internal fun ProfilePage(me: Me?, offline: Boolean, demo: Boolean, actions: Sett
                         .onFocusChanged { if (!it.isFocused) save() },
                 )
             }
+            // A shared server only (the web's): the picture everyone sees next to your tasks and messages.
+            if (me?.multiplayer == true) item {
+                ProfilePictureRow(actions.loadPicture, actions.savePicture, offline) { note = it }
+            }
             if (me?.multiplayer == true && me.name != null) item {
                 InfoRow(tr(SettingsTree.Profile.SIGNED_IN_AS), if (me.admin == true) "${me.name} · ${tr("admin")}" else me.name)
             }
@@ -147,11 +151,22 @@ internal fun BehaviorPage(me: Me?, autoNext: Boolean, offline: Boolean, actions:
     val haptics by dev.taskdesk.mobile.Haptics.on.collectAsState()
     val full by dev.taskdesk.mobile.Wide.fullWidth(ctx).collectAsState()
     val b = SettingsTree.Behavior
+    val personal = rememberPersonalSettings(actions)
     SettingsPage(tr(SettingsTree.section("behavior").key), onBack) { pad ->
         LazyColumn(Modifier.padding(pad).fillMaxSize()) {
+            item { NoteRow(personal.note) }
             item { Head(tr(b.TASK_LIST)) }
+            item { PersonalSwitch(personal, "smartOrder", false, tr(b.SORT_URGENCY), tr("Quietly puts the most important tasks in Needs you at the top"), offline) }
             item { SwitchRow(tr(b.NEXT_TASK), tr("Off: the chat stays open and its note has a Next button. This device only."), autoNext, true, actions.autoNext) }
             if (me != null) item { SwitchRow(tr(b.WORKING_SEPARATELY), tr("On: the chips Needs you and Working. Off: one chip, Active. On all your devices."), me.workingChip, !offline, actions.workingChip) }
+            item { PersonalSwitch(personal, "bots", true, tr(b.SHOW_BOTS), tr("Bots: tasks with a job that wake up on their own; off hides them for you, your Bots keep waking up"), offline) }
+            // A shared server only (the web's): hides the Mine / Everyone switch.
+            if (me?.multiplayer == true) item { PersonalSwitch(personal, "onlyMine", false, tr(b.ONLY_MINE), tr("Hides the Mine / Everyone switch; your own setting"), offline) }
+
+            item { Head(tr(b.AGENTS)) }
+            item { DefaultFolderRow(personal, actions.folders, offline) }
+            item { SetFoot(tr("New tasks with the Automatic folder start here when your message names no project; a project you name still wins. None: your Source folder")) }
+            item { PersonalSwitch(personal, "sameTask", false, tr(b.SAME_TASK), tr("Agents start no new task for a follow-up and propose no splits"), offline) }
 
             item { Head(tr(b.INPUT)) }
             if (me != null) item { SwitchRow(tr(b.VOICE_INPUT), tr("The mic in the reply box and in New task. Off when you dictate with another tool. On all your devices."), me.voice != false, !offline, actions.voice) }
@@ -175,25 +190,37 @@ internal fun BehaviorPage(me: Me?, autoNext: Boolean, offline: Boolean, actions:
                 )
             }
             item { SetFoot(tr("Quick link: a page one tap away in the task list (the building icon), e.g. your intranet. Empty: no button.") + " " + tr("This device only.")) }
+
+            item { Head(tr(b.ADVANCED)) }
+            item { PersonalSwitch(personal, "quietFyi", true, tr(b.QUIET_FYI), tr("On (default): a workflow run or a Bot's wake-up with only a low-impact report (an FYI, routine work) goes back to Scheduled or Bots; the report stays in its chat"), offline) }
+            item { Column { CompactRow(personal, offline) } }
             item { Spacer8() }
         }
     }
 }
 
-/** Settings › Dictation: who makes the final text of a dictation, and the phone's live preview while you speak. */
+/** Settings › Dictation: who makes the final text of a dictation, a test, the languages you speak, the phone's live preview
+ *  while you speak, and your dictionary and snippets. */
 @Composable
-internal fun VoicePage(me: Me?, isServer: Boolean, onBack: () -> Unit) {
+internal fun VoicePage(me: Me?, isServer: Boolean, offline: Boolean, actions: SettingsActions, onBack: () -> Unit) {
     val ctx = LocalContext.current
     val liveLang by dev.taskdesk.mobile.LiveText.language.collectAsState()
     val v = SettingsTree.Voice
+    val speech = rememberSpeechSettings(actions)
     SettingsPage(tr(SettingsTree.section("voice").key), onBack) { pad ->
         LazyColumn(Modifier.padding(pad).fillMaxSize()) {
             item { Spacer8() }
             if (me?.voice == false) item { Plain(tr("Voice input is off: Settings › Tasks and replies.")) }
             // Android has one engine: Taskdesk makes the final text (on the server or your computer).
             item { InfoRow(tr(v.TRANSCRIBE_WITH), if (isServer) tr("Taskdesk (server)") else tr("Taskdesk (your computer)")) }
+            item { Column { TestDictationRow(actions.testDictation, offline) } }
+            item { Column { LanguagesRow(speech, offline) } }
             item { LanguageRow(liveLang) { dev.taskdesk.mobile.LiveText.set(ctx, it) } }
             item { SetFoot(tr("Live text: while you speak, this phone shows a quick preview; the final text from Taskdesk replaces it. This device only.")) }
+            item { NoteRow(speech.note) }
+            item { Column { DictionaryBlock(speech, offline) } }
+            item { Column { SnippetsBlock(speech, offline) } }
+            item { Spacer8() }
         }
     }
 }

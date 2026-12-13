@@ -364,6 +364,16 @@ class Api(private val pairing: Pairing) {
     suspend fun setName(name: String): String = json.decodeFromString(NameReply.serializer(), send("/api/settings/name", "POST", mapOf("name" to name))).name
     /** Settings › Profile › Task names in the app's language (POST /api/settings/names-in-app-language {on}), the person's own. */
     suspend fun setNamesInAppLanguage(on: Boolean): Boolean = json.decodeFromString(Switch.serializer(), send("/api/settings/names-in-app-language", "POST", mapOf("on" to on))).on
+    /** The person's own switches (GET /api/settings/personal): smartOrder, bots, onlyMine, sameTask, quietFyi, fullContext, defaultFolder. */
+    suspend fun personal(): JsonObject = json.parseToJsonElement(send("/api/settings/personal")).jsonObject
+    /** Saves one of them (POST /api/settings/personal, one key at a time; defaultFolder a path or null); the whole view back. */
+    suspend fun savePersonal(key: String, value: Any?): JsonObject = json.parseToJsonElement(send("/api/settings/personal", "POST", mapOf(key to value))).jsonObject
+    /** Settings › Profile › Profile picture (a shared server only): what is set; an upload is a data URL, `{mode: "sso"}` the sign-in account's. */
+    suspend fun profilePicture(): ProfilePicture = json.decodeFromString(ProfilePicture.serializer(), send("/api/profile-picture"))
+    suspend fun setProfilePicture(body: Map<String, Any?>): ProfilePicture = json.decodeFromString(ProfilePicture.serializer(), send("/api/profile-picture", "POST", body))
+    /** Settings › Dictation: the person's languages, words and snippets (GET /api/speech/prefs), saved with POST /api/speech/prefs. */
+    suspend fun speech(): SpeechState = json.decodeFromString(SpeechState.serializer(), send("/api/speech/prefs"))
+    suspend fun saveSpeech(patch: Map<String, Any?>): SpeechPrefs = json.decodeFromString(SpeechSaved.serializer(), send("/api/speech/prefs", "POST", patch)).prefs
     suspend fun setLanguage(code: String) { send("/api/settings/language", "POST", mapOf("language" to code)) }
 
     suspend fun setTimeZone(timeZone: String) { send("/api/settings/time-zone", "POST", mapOf("timeZone" to timeZone)) }

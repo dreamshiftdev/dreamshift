@@ -2707,10 +2707,20 @@ struct ExportedFile: Identifiable {
     let url: URL
 
     static func name(_ title: String) -> String {
-        let plain = title.folding(options: [.diacriticInsensitive, .caseInsensitive], locale: nil).lowercased()
-        let keep = CharacterSet(charactersIn: "abcdefghijklmnopqrstuvwxyz0123456789")
-        let slug = plain.unicodeScalars.map { keep.contains($0) ? String($0) : "-" }.joined()
-            .split(separator: "-").joined(separator: "-")
-        return (slug.isEmpty ? "task" : String(slug.prefix(60))) + ".md"
+        // Unicode scalars, not Characters: the split and the limit of 60 count code points like the server.
+        // CharacterSet.alphanumerics is the categories L*, M* and N*.
+        let dash: Unicode.Scalar = "-"
+        var kept: [Unicode.Scalar] = []
+        var gap = false
+        for s in title.lowercased().precomposedStringWithCanonicalMapping.unicodeScalars {
+            guard CharacterSet.alphanumerics.contains(s) else { gap = true; continue }
+            if gap && !kept.isEmpty { kept.append(dash) }
+            gap = false
+            kept.append(s)
+        }
+        var cut = Array(kept.prefix(60))
+        while cut.last == dash { cut.removeLast() }
+        let slug = String(String.UnicodeScalarView(cut))
+        return (slug.isEmpty ? "task" : slug) + ".md"
     }
 }

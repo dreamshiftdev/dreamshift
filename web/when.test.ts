@@ -130,7 +130,8 @@ test('a named day, part of day and clock have the same meaning in either order',
   const early = d(2026, 11, 20, 7);
   const cases: [number, string[]][] = [
     [d(2026, 11, 20, 20), ['this evening at 8', '8pm this evening', 'tonight 8', '8pm tonight', 'in the evening at 8']],
-    [d(2026, 11, 21, 15), ['tomorrow 3pm', '3pm tomorrow', '3 pm tomorrow']],
+    [d(2026, 11, 21, 15), ['tomorrow 3pm', '3pm tomorrow', '3 pm tomorrow', 'tomorrow at 3 p.m.', '3 p.m. tomorrow']],
+    [d(2026, 11, 21, 9), ['tomorrow at 9 a.m.', '9 a.m. tomorrow']],
     [d(2026, 11, 21, 12), ['tomorrow noon', 'noon tomorrow']],
     [d(2026, 11, 21, 20), ['tomorrow evening at 8', '8 tomorrow evening', 'tomorrow at 8 in the evening']],
     [d(2026, 11, 21, 8), ['tomorrow evening at 8am', '08:00 tomorrow evening']],
@@ -223,6 +224,11 @@ test('a yearless February 29 reminder uses the next leap day', () => {
   assert.equal(parseWhen('Feb 29', d(2096, 3, 1)), d(2104, 2, 29));
   assert.equal(parseWhen('2027-02-29', NOW), null);
   assert.equal(parseWhen('Feb 30', NOW), null);
+});
+
+test('"next weekend" on a Saturday or Sunday skips the weekend under way', () => {
+  assert.equal(parseWhen('next weekend', new Date(2026, 10, 21, 8).getTime()), d(2026, 11, 28));
+  assert.equal(parseWhen('next weekend', new Date(2026, 10, 22, 8).getTime()), d(2026, 11, 28));
 });
 
 test('times and dates', () => {

@@ -1,5 +1,10 @@
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import test from 'node:test';
+import { fileURLToPath } from 'node:url';
 import {
   compareVersions,
   hasPlatformAssets,
@@ -37,6 +42,28 @@ test('parseVersionTuple and compareVersions order numerically', () => {
 test('parsePointerTag extracts desktop-vX.Y.Z comment', () => {
   assert.equal(parsePointerTag('Notes\n\n<!-- desktop: desktop-v0.4.118 -->\n'), 'desktop-v0.4.118');
   assert.equal(parsePointerTag('No marker here'), null);
+});
+
+test('a queued smoke job keeps the resolved build when beta moves (#2140)', { skip: process.platform === 'win32' }, (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'desktop-pin-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const releases = ['0.4.130', '0.5.163'].map((v) => makeRelease(`desktop-v${v}`, '', [...LINUX_X64, ...MAC_ARM]));
+  writeFileSync(join(dir, 'gh'), `#!/bin/sh
+case "$1" in
+  api) echo '${JSON.stringify(releases)}' ;;
+  release) echo "<!-- desktop: $BETA -->" ;;
+  *) exit 1 ;;
+esac
+`, { mode: 0o755 });
+  const script = fileURLToPath(new URL('./desktop-smoke.mjs', import.meta.url));
+  const resolve = (beta, ...args) => JSON.parse(execFileSync(process.execPath, [script, '--resolve-only', ...args], {
+    env: { PATH: dir, BETA: beta }, encoding: 'utf8',
+  })).target.tag;
+  const tag = resolve('desktop-v0.4.130', '--platform', 'linux', '--arch', 'x64');
+  assert.equal(tag, 'desktop-v0.4.130');
+  const mac = ['--platform', 'darwin', '--arch', 'arm64'];
+  assert.equal(resolve('desktop-v0.5.163', ...mac), 'desktop-v0.5.163');
+  assert.equal(resolve('desktop-v0.5.163', ...mac, '--tag', tag), tag);
 });
 
 test('releaseArch maps Node arches to release asset names', () => {

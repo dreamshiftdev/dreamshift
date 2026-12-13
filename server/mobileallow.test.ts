@@ -52,6 +52,22 @@ test('the phone may set its own Working chip and language', () => {
   assert.equal(ok('POST', '/api/settings/other'), false);
 });
 
+test('the phone reads and changes the personal switches, dictation choices and profile picture through lean routes', () => {
+  assert.equal(ok('GET', '/api/settings/personal'), true);
+  assert.equal(ok('POST', '/api/settings/personal'), true);
+  assert.equal(ok('DELETE', '/api/settings/personal'), false);
+  assert.equal(ok('POST', '/api/settings/personal/x'), false);
+  assert.equal(ok('GET', '/api/speech/prefs'), true);
+  assert.equal(ok('POST', '/api/speech/prefs'), true);
+  for (const p of ['/api/speech', '/api/speech/machine', '/api/speech/key', '/api/speech/test', '/api/speech/prefs/x', '/api/speech/models/x/download']) {
+    assert.equal(ok('GET', p), false, `GET ${p}`);
+    assert.equal(ok('POST', p), false, `POST ${p}`);
+  }
+  assert.equal(ok('GET', '/api/profile-picture'), true);
+  assert.equal(ok('POST', '/api/profile-picture'), true);
+  assert.equal(ok('DELETE', '/api/profile-picture'), false);
+});
+
 test('the phone may read and save the favourite models, not the other settings', () => {
   assert.equal(ok('GET', '/api/settings/favorites'), true);
   assert.equal(ok('POST', '/api/settings/favorites'), true);

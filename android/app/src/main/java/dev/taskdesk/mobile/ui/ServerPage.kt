@@ -118,7 +118,7 @@ private fun ServerRow(e: ServerChoice.Entry, current: Boolean, onSwitch: () -> U
 @Composable
 fun ServerPage(
     api: Api, pairing: Pairing, me: Me?, offline: Boolean, onDisconnect: () -> Unit,
-    servers: ServerChoice? = null, onRemove: (String) -> Unit = {}, onBack: () -> Unit,
+    servers: ServerChoice? = null, onRemove: (String) -> Unit = {}, onTour: () -> Unit = {}, onBack: () -> Unit,
 ) {
     val p = LocalPalette.current
     val scope = rememberCoroutineScope()
@@ -284,6 +284,8 @@ fun ServerPage(
         }
 
         item { Head(tr(g.HELP)) }
+        // The server's welcome tour again (its name, use, model and GitHub steps, then the setup).
+        item { SettingsRow(tr(g.WELCOME_TOUR), value = tr("Start##verb"), chevron = false, onClick = onTour) }
         item { SettingsRow(tr(g.PRIVACY), chevron = false, onClick = { openPrivacy(context) }) }
     }
 

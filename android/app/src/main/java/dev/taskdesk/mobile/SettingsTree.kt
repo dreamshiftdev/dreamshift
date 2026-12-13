@@ -42,13 +42,14 @@ object SettingsTree {
     /** Settings › Profile (ProfilePage). */
     object Profile {
         const val NAME = "Your name"
+        const val PICTURE = "Profile picture"
         const val SIGNED_IN_AS = "Signed in as"
         const val LANGUAGE = "Language"
         const val NAMES_IN_APP_LANGUAGE = "Task names in the app's language"
         const val NOTIFICATIONS = "Notifications"
         const val REACHES = "What reaches this device"
         val groups = listOf(
-            Group("", listOf(NAME, SIGNED_IN_AS, LANGUAGE, NAMES_IN_APP_LANGUAGE)),
+            Group("", listOf(NAME, PICTURE, SIGNED_IN_AS, LANGUAGE, NAMES_IN_APP_LANGUAGE)),
             Group(NOTIFICATIONS, listOf(NOTIFICATIONS)),
             Group(REACHES, emptyList()),
         )
@@ -57,8 +58,14 @@ object SettingsTree {
     /** Settings › Tasks and replies (BehaviorPage). */
     object Behavior {
         const val TASK_LIST = "Task list"
+        const val SORT_URGENCY = "Sort by urgency"
         const val NEXT_TASK = "Open the next task after a decision"
         const val WORKING_SEPARATELY = "Working tasks in their own tab"
+        const val SHOW_BOTS = "Show Bots"
+        const val ONLY_MINE = "Only my tasks"
+        const val AGENTS = "Agents"
+        const val DEFAULT_FOLDER = "Default folder"
+        const val SAME_TASK = "Follow-ups in the same task"
         const val INPUT = "Input"
         const val VOICE_INPUT = "Voice input"
         const val OPEN_LINKS = "Open links in"
@@ -66,18 +73,31 @@ object SettingsTree {
         const val FULL_WIDTH = "Chat full width on a wide screen"
         const val HAPTICS = "Haptics"
         const val QUICK_LINK = "Quick link"
+        const val ADVANCED = "Advanced"
+        const val QUIET_FYI = "Scheduled runs decide what needs you"
+        const val COMPACT = "Compact long chats at"
         val groups = listOf(
-            Group(TASK_LIST, listOf(NEXT_TASK, WORKING_SEPARATELY)),
+            Group(TASK_LIST, listOf(SORT_URGENCY, NEXT_TASK, WORKING_SEPARATELY, SHOW_BOTS, ONLY_MINE)),
+            Group(AGENTS, listOf(DEFAULT_FOLDER, SAME_TASK)),
             Group(INPUT, listOf(VOICE_INPUT, OPEN_LINKS)),
             Group(THIS_DEVICE, listOf(FULL_WIDTH, HAPTICS, QUICK_LINK)),
+            Group(ADVANCED, listOf(QUIET_FYI, COMPACT)),
         )
     }
 
     /** Settings › Dictation (VoicePage). */
     object Voice {
         const val TRANSCRIBE_WITH = "Speech service"
+        const val TEST = "Test dictation"
+        const val LANGUAGES = "Languages"
         const val LIVE_TEXT = "Live text"
-        val groups = listOf(Group("", listOf(TRANSCRIBE_WITH, LIVE_TEXT)))
+        const val DICTIONARY = "Your dictionary"
+        const val SNIPPETS = "Your snippets"
+        val groups = listOf(
+            Group("", listOf(TRANSCRIBE_WITH, TEST, LANGUAGES, LIVE_TEXT)),
+            Group(DICTIONARY, emptyList()),
+            Group(SNIPPETS, emptyList()),
+        )
     }
 
     /** Settings › Maintenance (CarePage). */
@@ -112,12 +132,13 @@ object SettingsTree {
         const val YOUR_SERVERS = "Your servers"
         const val UPDATE_SETTINGS = "Update settings"
         const val HELP = "Help"
+        const val WELCOME_TOUR = "Welcome tour"
         const val PRIVACY = "Privacy policy"
         val groups = listOf(
             Group("", listOf(UPDATES)),
             Group(SERVER, listOf(ADDRESS, YOUR_SERVERS)),
             Group(UPDATE_SETTINGS, emptyList()),
-            Group(HELP, listOf(PRIVACY)),
+            Group(HELP, listOf(WELCOME_TOUR, PRIVACY)),
         )
     }
 

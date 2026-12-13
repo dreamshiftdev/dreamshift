@@ -248,6 +248,47 @@ struct MacClosing: Decodable { var moving: Int; var working: Int }
 
 /// "Run on my Mac without asking" (commands, shell syntax, file writes, moves to the Mac).
 struct MacAuto: Codable, Equatable { var on: Bool }
+/// GET /api/settings/personal (server/routes/settings.ts): the person's own switches of Settings › Tasks and replies.
+struct PersonalSettings: Decodable, Equatable {
+    var smartOrder: Bool
+    var bots: Bool
+    var onlyMine: Bool
+    var sameTask: Bool
+    var quietFyi: Bool
+    var fullContext: Bool
+    /// A path in the person's home (`~/…`), nil: none (their projects folder).
+    var defaultFolder: String?
+}
+/// GET /api/speech/prefs: the person's dictation choices that Settings › Dictation edits on the phone.
+struct DictationPrefs: Decodable, Equatable {
+    struct Prefs: Decodable, Equatable {
+        var languages: [String]
+        var words: [SpeechWord]
+        var snippets: [SpeechSnippet]
+    }
+    var prefs: Prefs
+    var appLanguage: String
+}
+struct SpeechWord: Decodable, Equatable, Identifiable {
+    var term: String
+    var aliases: [String]
+    var learned: Bool?
+    var id: String { term }
+    /// What goes back to the server (a word keeps its aliases and its "learned" mark).
+    var json: [String: Any] {
+        var d: [String: Any] = ["term": term, "aliases": aliases]
+        if learned == true { d["learned"] = true }
+        return d
+    }
+}
+struct SpeechSnippet: Decodable, Equatable, Identifiable {
+    var cue: String
+    var text: String
+    var id: String { cue }
+    var json: [String: Any] { ["cue": cue, "text": text] }
+}
+/// GET /api/profile-picture: `mode` is upload, sso or initials; `sso`: the sign-in account has a picture to use.
+struct ProfilePictureState: Decodable, Equatable { var mode: String; var sso: Bool }
 /// The person's Mac as the server sees it (only what the app shows).
 struct MacPage: Decodable {
     struct Node: Decodable { var name: String }
@@ -1266,6 +1307,36 @@ struct API {
     func setNamesInAppLanguage(on: Bool) async throws -> Bool {
         let r = try JSONDecoder().decode(MacAuto.self, from: await send("/api/settings/names-in-app-language", method: "POST", body: ["on": on], timeout: 15))
         return r.on
+    }
+
+    /// Settings › Tasks and replies: the person's own switches and default folder (settings.ts, GET/POST /api/settings/personal).
+    func personalSettings() async throws -> PersonalSettings {
+        try JSONDecoder().decode(PersonalSettings.self, from: await send("/api/settings/personal", timeout: 15))
+    }
+    /// Saves one of them (`key`: smartOrder, bots, onlyMine, sameTask, quietFyi, fullContext with a Bool; defaultFolder with a
+    /// path or NSNull) and answers all of them as the server has them.
+    func setPersonal(_ key: String, _ value: Any) async throws -> PersonalSettings {
+        try JSONDecoder().decode(PersonalSettings.self, from: await send("/api/settings/personal", method: "POST", body: [key: value], timeout: 15))
+    }
+
+    /// Settings › Dictation: the person's languages, dictionary and snippets (speech/prefs.ts, GET /api/speech/prefs).
+    func dictationPrefs() async throws -> DictationPrefs {
+        try JSONDecoder().decode(DictationPrefs.self, from: await send("/api/speech/prefs", timeout: 15))
+    }
+    /// Saves some of them (`languages`, `language`, `words`, `snippets`) and answers all of them.
+    func saveDictationPrefs(_ patch: [String: Any]) async throws -> DictationPrefs.Prefs {
+        struct Saved: Decodable { var prefs: DictationPrefs.Prefs }
+        return try JSONDecoder().decode(Saved.self, from: await send("/api/speech/prefs", method: "POST", body: patch, timeout: 15)).prefs
+    }
+
+    /// Settings › Profile › Profile picture (shared server only): what is set.
+    func profilePicture() async throws -> ProfilePictureState {
+        try JSONDecoder().decode(ProfilePictureState.self, from: await send("/api/profile-picture", timeout: 15))
+    }
+    /// Uploads the person's own picture (a JPEG, a few hundred KB at most) or goes back to the sign-in account's (`sso`).
+    func setProfilePicture(jpeg: Data? = nil, sso: Bool = false) async throws -> ProfilePictureState {
+        let body: [String: Any] = sso ? ["mode": "sso"] : ["data": (jpeg ?? Data()).base64EncodedString()]
+        return try JSONDecoder().decode(ProfilePictureState.self, from: await send("/api/profile-picture", method: "POST", body: body, timeout: 30))
     }
 
     /// Settings › Profile › Your name: the saved name back (the server cleans it).

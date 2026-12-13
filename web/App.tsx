@@ -19,8 +19,9 @@ import {
 import { Chat, EXPLAIN, PICK_SEND, PICK_TOGGLE, type CardRef } from "./Chat.tsx";
 import { DROP_QUOTE, QUOTE_MSG, QUOTE_SELECTION } from "./quote.ts";
 import { chatLoadError, openChatToLoad, reloadOnReconnect } from "./chatload.ts";
+import { CHAT_TAIL } from "./chattail.ts";
 import { reportError } from "./errors.ts";
-import { OPEN_FIND } from "./find.ts";
+import { OPEN_FIND, fold, hasFolded } from "./find.ts";
 import { hasPr, prQuery } from "./prs.ts";
 import {
   AccountSwitch,
@@ -150,8 +151,9 @@ import { emptyNav, visit as navVisit, step as navStep, canBack as navCanBack, ca
 import { parseRoute, routeHash, sameRoute, type Route } from "./route.ts";
 import { catalogEntries, hitWhere, searchSettings, settingsRows } from "./settingssearch.ts";
 import { PRIVACY_URL, webSettingsSections } from "./settingstree.ts";
-import { BrowserNotify, WebPushRow, LinkWhere, NameField, ProfilePictureField, Settings, SetAdvanced, SetGroup, SetRow, SetSwitch, SetTitle, type SettingsId, type SettingsSection } from "./Settings.tsx";
+import { BrowserNotify, WebPushRow, LinkWhere, NameField, ProfilePictureField, Settings, SetAdvanced, SetGroup, SetRow, SetSwitch, SetTitle, SubpageRow, type SettingsId, type SettingsSection } from "./Settings.tsx";
 import { WebhooksPane } from "./Webhooks.tsx";
+import { appendStream, clearStream } from "./streamstore.ts";
 import { AgentBrowserPage, BrowserSitesPage } from "./AgentBrowser.tsx";
 import { watchDictationEdits } from "./dictlearn.ts";
 import { MemoryPage } from "./Memory.tsx";
@@ -410,14 +412,17 @@ export function App() {
   const switchTabRef = useRef<(v: View) => void>(() => {});
   selectedRef.current = selected;
   // Loads of chat events: at most two at a time, the open task jumps the queue.
-  const evLoads = useRef({ queue: [] as string[], busy: new Set<string>(), running: 0, tries: new Map<string, number>() });
+  const evLoads = useRef({ queue: [] as string[], busy: new Set<string>(), running: 0, tries: new Map<string, number>(), ahead: new Set<string>() });
+  // Chats loaded ahead with only their end (web/chattail.ts): the whole chat loads when the task opens.
+  const partialRef = useRef(new Set<string>());
   // Chats whose load failed and that have nothing to show yet: the chat shows the error with Try again instead of
   // endless placeholders (#1322).
   const [evErrors, setEvErrors] = useState<Record<string, string>>({});
   const evErrorsRef = useRef(evErrors);
   evErrorsRef.current = evErrors;
-  const loadEvents = useCallback((id: string, first = false, again = false) => {
+  const loadEvents = useCallback((id: string, first = false, again = false, ahead = false) => {
     const q = evLoads.current;
+    if (!ahead) q.ahead.delete(id);
     if (q.busy.has(id)) {
       // Already waiting: the open task moves to the front.
       const at = q.queue.indexOf(id);
@@ -426,6 +431,7 @@ export function App() {
     }
     if (!again && eventsRef.current[id]) return;
     q.busy.add(id);
+    if (ahead) q.ahead.add(id);
     if (first) q.queue.unshift(id);
     else q.queue.push(id);
     const pump = () => {
@@ -433,9 +439,14 @@ export function App() {
         const next = q.queue.shift()!;
         q.running++;
         const before = new Set((eventsRef.current[next] ?? []).map((e) => e.id));
-        api
-          .events(next)
-          .then((evs) => {
+        // Loading ahead takes only the chat's end; the open task (also when it opened while waiting) the whole chat.
+        const ahead = q.ahead.has(next);
+        q.ahead.delete(next);
+        const tail = ahead && next !== selectedRef.current;
+        (tail ? api.eventsTail(next, CHAT_TAIL) : api.events(next).then((events) => ({ events, older: 0 })))
+          .then(({ events: evs, older }) => {
+            if (older > 0) partialRef.current.add(next);
+            else partialRef.current.delete(next);
             setEvents((all) => {
               // Live events that came while this load ran are not in its answer yet: keep them.
               const have = new Set(evs.map((e) => e.id));
@@ -462,30 +473,20 @@ export function App() {
             const n = (q.tries.get(next) ?? 0) + 1;
             if (n > 5) return void q.tries.delete(next);
             q.tries.set(next, n);
-            setTimeout(() => loadEvents(next, next === selectedRef.current, true), 1000 * 2 ** n);
+            setTimeout(() => loadEvents(next, next === selectedRef.current, true, tail), 1000 * 2 ** n);
           })
           .finally(() => {
             q.running--;
             q.busy.delete(next);
+            // Opened while its end loaded: now the whole chat.
+            if (tail && next === selectedRef.current && partialRef.current.has(next)) loadEvents(next, true, true);
             pump();
           });
       }
     };
     pump();
   }, []);
-  // The agents' streamed text, per task. Kept in a ref: each delta of any working task re-rendered the whole app (the
-  // sidebar and the open chat), many times a second while agents wrote, and the desktop app stuttered. Only the open
-  // task's chat shows it, so only its deltas draw, at most once a frame (`showStream`).
-  const streams = useRef<Record<string, string>>({});
-  const [, setStreamFrame] = useState(0);
-  const streamFrame = useRef(0);
-  const showStream = useCallback((taskId: string) => {
-    if (taskId !== selectedRef.current || streamFrame.current) return;
-    streamFrame.current = requestAnimationFrame(() => {
-      streamFrame.current = 0;
-      setStreamFrame((n) => n + 1);
-    });
-  }, []);
+  // The agents' streamed text lives in web/streamstore.ts: only the open chat's stream bubble draws it.
   const [info, setInfo] = useState<Record<string, GitInfo>>({});
   const [creating, setCreating] = useState(false);
   const [newTaskProject, setNewTaskProject] = useState<string | null>(null);
@@ -2259,7 +2260,7 @@ export function App() {
         // Also the open chat and chats whose load failed, which have no events yet (#1322). The open chat only while the
         // task list has it: the first connect comes before the list, whose arrival then loads it (chatload.ts).
         const open = openChatToLoad(selectedRef.current, (id) => tasksRef.current.some((t) => t.id === id));
-        for (const id of reloadOnReconnect(Object.keys(eventsRef.current), open, Object.keys(evErrorsRef.current))) loadEvents(id, id === selectedRef.current, true);
+        for (const id of reloadOnReconnect(Object.keys(eventsRef.current), open, Object.keys(evErrorsRef.current))) loadEvents(id, id === selectedRef.current, true, partialRef.current.has(id));
       };
       ws.onclose = lost;
       ws.onmessage = (e) => {
@@ -2355,13 +2356,9 @@ export function App() {
         } else if (msg.type === "system") {
           setSys(msg.system);
         } else if (msg.type === "delta") {
-          streams.current = { ...streams.current, [msg.taskId]: (streams.current[msg.taskId] ?? "") + msg.text };
-          showStream(msg.taskId);
+          appendStream(msg.taskId, msg.text);
         } else if (msg.type === "delta-clear") {
-          if (streams.current[msg.taskId]) {
-            streams.current = { ...streams.current, [msg.taskId]: "" };
-            showStream(msg.taskId);
-          }
+          clearStream(msg.taskId);
         } else if (msg.type === "ui") {
           // The agent drives the window like the person (server tool "ui"), but only the agent of the open task:
           // another task's agent never takes the person to its task (that felt like a jump to a random task).
@@ -2456,13 +2453,13 @@ export function App() {
   }, []);
 
   const byTab = useMemo(() => {
-    const q = query.trim().toLowerCase();
-    const pr = prQuery(q); // "#123", "repo#123", a PR link (web/prs.ts)
+    const q = fold(query.trim()); // a Turkish İ or ı counts as i, as in ⌘F (find.ts)
+    const pr = prQuery(query.trim().toLowerCase()); // "#123", "repo#123", a PR link (web/prs.ts)
     const match = (t: Task) =>
       !q ||
-      t.title.toLowerCase().includes(q) ||
-      t.cwd.toLowerCase().includes(q) ||
-      t.prompt.toLowerCase().includes(q) ||
+      hasFolded(t.title, q) ||
+      hasFolded(t.cwd, q) ||
+      hasFolded(t.prompt, q) ||
       (!!pr && hasPr(t.prs, pr));
     // Newest in its list on top; a task keeps its place while it stays in a list (viewAt, server store.ts).
     const sort = (a: Task, b: Task) => (b.viewAt ?? b.updatedAt) - (a.viewAt ?? a.updatedAt);
@@ -2938,7 +2935,12 @@ export function App() {
     const i = list.findIndex((t) => t.id === selected);
     if (i >= 0) for (const d of [1, -1, 2, -2]) if (list[i + d]) want.push(list[i + d].id);
     for (const t of list.slice(0, PREFETCH_TOP)) want.push(t.id);
-    for (const id of want) if (!eventsRef.current[id]) loadEvents(id, id === selected || id === task?.id);
+    for (const id of want) {
+      const open = id === selected || id === task?.id;
+      if (!eventsRef.current[id]) loadEvents(id, open, false, !open);
+      // Loaded ahead with only its end: opening it loads the whole chat (the end shows at once meanwhile).
+      else if (open && partialRef.current.has(id)) loadEvents(id, true, true);
+    }
   }, [connected, loaded, selected, task?.id, tasks, list, who]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Git info of the open task: on open, and each time its agent starts or stops.
@@ -5758,13 +5760,13 @@ export function App() {
       // without vaults (a single computer) Keys is its own page. A key that needs you shows on the page's row.
       passwords: pwEntry ? { keys: "G P", ...pwEntry, ...(accessNeeds.secrets ? { state: tr("{n} need you", { n: accessNeeds.secrets }), warn: true } : {}) } : false,
       // Passwords off: Keys keeps its own row, so finding your keys never turns the Passwords module back on.
-      secrets: { keys: "G K", ...(keysTab ? { parent: "passwords" as const, tab: true } : { state: accessNeeds.secrets ? tr("{n} need you", { n: accessNeeds.secrets }) : undefined, warn: accessNeeds.secrets > 0 }) },
+      secrets: { keys: "G K", ...(keysTab ? { parent: "passwords" as const } : { state: accessNeeds.secrets ? tr("{n} need you", { n: accessNeeds.secrets }) : undefined, warn: accessNeeds.secrets > 0 }) },
       // The browser agents use: on a server its live view, network exits and sites signed out after each task; on a computer the Taskdesk Chrome profile.
       browser: has("browser", caps) ? { keys: server ? undefined : "⇧B" } : false,
       mac: server ? { keys: "⇧D", state: macPage?.side === "server" && macPage.pending ? "Wants to connect" : macState, warn: macPage?.side === "server" && !!macPage.pending } : false,
       places: placesShown || caps.mesh ? { keys: "⇧P" } : false,
       // The phone app is a tab of Places (where Taskdesk runs and where you reach it from), or its own page without Places.
-      phone: has("iphone", caps) ? { keys: "⇧I", ...(placesShown || caps.mesh ? { parent: "places" as const, tab: true } : {}) } : false,
+      phone: has("iphone", caps) ? { keys: "⇧I", ...(placesShown || caps.mesh ? { parent: "places" as const } : {}) } : false,
       usage: { keys: "⇧Y" },
       people: mp && me?.admin ? {} : false,
     },
@@ -5774,7 +5776,7 @@ export function App() {
       // the GitHub App, repositories) a page inside Connectors.
       connectors: [...(mp ? [{ id: "folders" as const, label: tr("Per folder") }] : []), { id: "connector-github" as const, label: "GitHub" }],
       mac: server ? [{ id: "import" as const, label: tr("Import from your computer"), keys: "⇧D, I" }] : [],
-      usage: [{ id: "load" as const, label: tr("Load"), tab: true, keys: "G L" }],
+      usage: [{ id: "load" as const, label: tr("Load"), keys: "G L" }],
       // The sites that go out through another exit: a list that grows long, so a page of its own inside Agent browser.
       browser: server && has("browser", caps) ? [{ id: "browser-sites" as const, label: tr("Network exit per site") }] : [],
     },
@@ -5791,46 +5793,11 @@ export function App() {
     setSettings(null);
     void startTerm(label, call, true);
   };
-  // Usage and Load are two tabs of one page: what the agents cost, and whether the machine is big enough for them.
-  const usageTabs = (
-    <div className="usage-tabs">
-      <Segmented
-        label={tr("Usage and costs")}
-        value={settingsId === "load" ? "load" : "usage"}
-        options={[
-          { value: "usage", label: tr("Cost and tokens"), tip: "⇧Y" },
-          { value: "load", label: tr("Load"), tip: "G L" },
-        ]}
-        onChange={(v) => setSettings(v as SettingsId)}
-      />
-    </div>
-  );
-  const placesTabs = has("iphone", caps) && (placesShown || caps.mesh) && (
-    <div className="usage-tabs">
-      <Segmented
-        label={tr("Environments")}
-        value={settingsId === "phone" ? "phone" : "places"}
-        options={[
-          { value: "places", label: tr("Environments"), tip: "⇧P" },
-          { value: "phone", label: tr("Phone app"), tip: "⇧I" },
-        ]}
-        onChange={(v) => setSettings(v as SettingsId)}
-      />
-    </div>
-  );
-  const passwordTabs = keysTab && (
-    <div className="usage-tabs">
-      <Segmented
-        label={tr("Passwords and keys")}
-        value={settingsId === "secrets" ? "secrets" : "passwords"}
-        options={[
-          { value: "passwords", label: tr("Website logins"), tip: "G P" },
-          { value: "secrets", label: tr("Keys##api keys"), tip: "G K" },
-        ]}
-        onChange={(v) => setSettings(v as SettingsId)}
-      />
-    </div>
-  );
+  // Pages inside a section open from a row under its title (never tabs over the title): Load in Usage and costs, Keys
+  // in Passwords and keys, the phone app in Environments. Each page has a back link to its section (`parent`).
+  const loadRow = <SubpageRow label={tr("Load")} status={server ? tr("Is this server big enough for its agents?") : tr("Is this computer big enough for its agents?")} keys="G L" onOpen={() => setSettings("load")} />;
+  const phoneRow = has("iphone", caps) && (placesShown || caps.mesh) && <SubpageRow label={tr("Phone app")} status={tr("Pair your phone: tasks, cards and approvals on the go")} keys="⇧I" onOpen={() => setSettings("phone")} />;
+  const keysRow = keysTab && <SubpageRow label={tr("Keys##api keys")} status={accessNeeds.secrets ? tr("{n} need you", { n: accessNeeds.secrets }) : tr("Keys for programs and connectors")} warn={accessNeeds.secrets > 0} keys="G K" onOpen={() => setSettings("secrets")} />;
   const settingsPane = (() => {
     switch (settingsId) {
       case "general":
@@ -6211,16 +6178,13 @@ export function App() {
         return <MemoryPage flash={(t) => flash(t)} />;
       case "load":
         return (
-          <>
-            {usageTabs}
-            <LoadPage server={server} />
-          </>
+<LoadPage server={server} />
         );
       case "usage":
         return (
           <>
-          {usageTabs}
           <UsagePage
+            top={loadRow}
             onOpenTask={(id) => {
               const t = tasksRef.current.find((x) => x.id === id);
               if (!t) return;
@@ -6261,9 +6225,9 @@ export function App() {
       case "places":
         return (
           <>
-            {placesTabs}
             {placesShown && <EnvironmentsPage flash={flash} />}
             {caps.mesh && <NetworkPage flash={flash} />}
+            {phoneRow}
           </>
         );
       case "logins":
@@ -6296,14 +6260,12 @@ export function App() {
       case "passwords":
         return (
           <>
-            {passwordTabs}
-            <PasswordsPage flash={flash} />
+            <PasswordsPage flash={flash} top={keysRow} />
           </>
         );
       case "secrets":
         return (
           <>
-            {passwordTabs}
             <SecretsPage flash={flash} onSection={(id) => setSettings(id)} />
           </>
         );
@@ -6326,7 +6288,6 @@ export function App() {
       case "phone":
         return (
           <>
-            {placesTabs}
             <PairPhone onClose={closeSettings} serverHost={!server && macPage?.side === "mac" ? macPage.agent.server : null} />
           </>
         );
@@ -6412,7 +6373,6 @@ export function App() {
       events={events[task.id]}
       loadError={evErrors[task.id]}
       onRetryLoad={() => loadEvents(task.id, true, true)}
-      stream={streams.current[task.id] ?? ""}
       info={info[task.id] ?? null}
       panelOpen={detailsShown}
       composerRef={composerRef}

@@ -66,6 +66,8 @@ export function register(router: Router) {
         defaultPrompt: DEFAULT_CLEANUP_PROMPT,
       });
     }
+    // The person's dictation choices alone (languages, dictionary, snippets), for the phone apps' Settings › Dictation.
+    if (parts[2] === 'prefs' && parts.length === 3 && method === 'GET') return json(res, 200, { prefs: speechPrefs(person), appLanguage: getSettings(person).language });
     if (parts[2] === 'prefs' && method === 'POST') {
       const body = await readBody(req);
       if (body.model !== undefined && body.model !== null && !speechModel(String(body.model))) return json(res, 400, { error: 'Unknown model' });

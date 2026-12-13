@@ -75,6 +75,8 @@ const tipFor = (task: Task, action: OwnerAction, tip: string) => (canDo(task, ac
 const ASK_KEY = "taskdesk:ask";
 
 import { toItems, type Ev, type Item, type Tool } from "./chatitems.ts";
+import { cachedRows, newRowCache, type RowCache } from "./chatrows.ts";
+import { useHasStream, useStream } from "./streamstore.ts";
 import { StackRow } from "./Stack.tsx";
 
 /** An "Explain" click as a short message: only what it asks about, not the whole instruction to the agent. */
@@ -84,6 +86,8 @@ function explainText(text: string): string {
 }
 
 const itemKey = (it: Item) => (it.type === "tools" ? it.id : it.ev.id);
+/** Kinds of rows an older copy may stand in for (cachedRows): they show only their own event. */
+const REUSABLE = new Set(["assistant", "user", "status", "activity", "compact", "slash", "error", "orchestrator"]);
 
 /** The question card a command run belongs to. */
 export type CardRef = { askId: string; index: number };
@@ -1538,7 +1542,6 @@ export function Chat(props: {
   loadError?: string;
   onRetryLoad?: () => void;
   setupSession?: boolean;
-  stream: string;
   info: GitInfo | null;
   panelOpen: boolean;
   composerRef: React.RefObject<HTMLTextAreaElement | null>;
@@ -1641,6 +1644,7 @@ export function Chat(props: {
   const [renaming, setRenaming] = useState(false);
   const scrollRef = useRef<HTMLDivElement>(null);
   const stick = useRef(true);
+  const hasStream = useHasStream(task.id);
 
   useEffect(() => {
     try {
@@ -1897,7 +1901,7 @@ export function Chat(props: {
   useEffect(() => {
     const el = scrollRef.current;
     if (el && stick.current) el.scrollTop = el.scrollHeight;
-  }, [items.length, props.stream, task.busy, events, full]);
+  }, [items.length, hasStream, task.busy, events, full]);
 
   useEffect(() => {
     const onMedia = () => {
@@ -2372,9 +2376,7 @@ export function Chat(props: {
   // What runs now (streamed text, the Working line): at the end of the stream, so below an Explain's rows.
   const liveRows = (
     <>
-        {props.stream && (
-          <Md text={props.stream} className="msg-agent streaming" />
-        )}
+        {hasStream && <StreamBubble taskId={task.id} scrollRef={scrollRef} stick={stick} />}
         {task.busy && (
           <Ticking on={task.busy} turn={task.turnStartedAt}>{(now) => (
           <div className="working">
@@ -2606,8 +2608,20 @@ export function Chat(props: {
   };
   // The minute: relative times ("2m") under the messages move on once a minute.
   const minute = Math.floor(Date.now() / 60_000);
+  // Every event, task update or minute used to build every row again: on a long chat (1500 events, 30k nodes) that was
+  // 80–95 ms of script per update, and the burst after a Send (the message, the task's state, the echo, "Starting…",
+  // the first events) froze the window for seconds. An older row that shows the same item under the same settings is
+  // handed back as the same element, so React skips it (`rowCache`, chatrows.ts). The last rows, cards and messages
+  // with replies are always drawn again: they read the live state (queued, Working, answers).
+  const rowCache = useRef<RowCache>(newRowCache());
+  const picksKey = [...picks].join(" ");
+  const quoteKey = [...quoteIds].join(" ");
   const rowsEl = useMemo(
-    () => shown.map(withMark),
+    () =>
+      cachedRows(rowCache.current, shown, withMark, {
+        slow: [task.id, markKey, picksKey, quoteKey, props.setupSession, canReact, replyArchiveId, dock.done?.id, tr, !!runBlock, !!props.onOpenTask],
+        keep: (it) => it.type === "tools" || (REUSABLE.has(it.ev.kind) && !(it.ev as { queued?: boolean }).queued && !(it.ev as { local?: boolean }).local && !replies[it.ev.id] && !byMsg.has(it.ev.id)),
+      }),
     // biome-ignore lint/correctness/useExhaustiveDependencies: everything the rows read except the handlers (`stable`)
     [shown, markKey, task, lastItem, picks, props.setupSession, sendingNow, live, quotable, quoteIds, canReact, replies, events, replyArchiveId, byMsg, answers, dock.done?.id, dones, tr, minute, !!runBlock, !!props.onOpenTask],
   );
@@ -2849,7 +2863,7 @@ export function Chat(props: {
 
       <div className="chat-row">
       <div className="chat-col">
-      {finding && <ChatFind scrollRef={scrollRef} version={`${events?.length ?? 0}:${full}:${props.stream.length > 0}`} onClose={() => setFinding(false)} />}
+      {finding && <ChatFind scrollRef={scrollRef} version={`${events?.length ?? 0}:${full}:${hasStream}`} onClose={() => setFinding(false)} />}
       <div
         className="chat-scroll"
         ref={scrollRef}
@@ -3212,4 +3226,15 @@ export function stepText(s: { description?: string; kind: string; reply?: string
   const text = (s.kind === 'new' ? s.prompt : s.reply)?.trim() ?? '';
   if (!text || text === s.label) return '';
   return text.length > 220 ? `${text.slice(0, 217).trimEnd()}…` : text;
+}
+
+/** The agent's streamed text while it writes: the only part of the app that draws on each delta (streamstore.ts). It
+ *  keeps the chat at the bottom while the person has not scrolled up (`stick`). */
+function StreamBubble({ taskId, scrollRef, stick }: { taskId: string; scrollRef: React.RefObject<HTMLDivElement | null>; stick: React.RefObject<boolean> }) {
+  const text = useStream(taskId);
+  useEffect(() => {
+    const el = scrollRef.current;
+    if (el && stick.current) el.scrollTop = el.scrollHeight;
+  }, [text, scrollRef, stick]);
+  return text ? <Md text={text} className="msg-agent streaming" /> : null;
 }

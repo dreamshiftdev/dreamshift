@@ -8,6 +8,7 @@ import SwiftUI
 struct ServerView: View {
     @EnvironmentObject var store: Store
     @Environment(\.dismiss) private var dismiss
+    @State private var showTour = false
     @State private var update: ServerUpdate?
     @State private var version: VersionInfo?
     @State private var track: TrackReport?
@@ -55,6 +56,7 @@ struct ServerView: View {
                 updateSettings
             }
             Section {
+                Button { showTour = true } label: { Label(tr(G.welcomeTour), systemImage: "hand.wave") }
                 Link(destination: Privacy.url) { Label(tr(G.privacy), systemImage: "hand.raised") }
             } header: { Text(tr(G.help)) }
         }
@@ -71,6 +73,7 @@ struct ServerView: View {
         } message: {
             Text(Host.isServer ? tr("Your tasks stay on the server. Connect this {device} again, or to another server, any time.", ["device": Device.name]) : tr("Your tasks stay in Taskdesk. Connect this {device} again, or to another server, any time.", ["device": Device.name]))
         }
+        .fullScreenCover(isPresented: $showTour) { OnboardingView { showTour = false }.environmentObject(store) }
         .sheet(isPresented: $adding) {
             NavigationStack { PairView(onClose: { adding = false }) }.environmentObject(store)
         }
