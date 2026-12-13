@@ -19,6 +19,16 @@ export function cleanPromptText(prompt: string): string {
   return text.replace(IMAGE_REF, ' ');
 }
 
+/** A line cut to `max` characters with "…", never through an emoji: half a surrogate pair is invalid JSON for the
+ *  iPhone's decoder, so one such title failed its whole task list. The web's optimistic title, `cutLine` in
+ *  web/imagerefs.ts, gives the same, so `mayRetitle` still sees an automatic title. */
+export function cutLine(line: string, max: number): string {
+  if (line.length <= max) return line;
+  const at = max - 3;
+  const c = line.charCodeAt(at - 1);
+  return `${line.slice(0, c >= 0xd800 && c <= 0xdbff ? at - 1 : at)}…`;
+}
+
 /** The title a task gets from its text before the model's: the first non-empty line without image chips, at most 80 characters. */
 export function promptTitle(prompt: string): string {
   const first =
@@ -26,7 +36,7 @@ export function promptTitle(prompt: string): string {
       .split('\n')
       .map((l) => l.replace(/[ \t]+/g, ' ').trim())
       .find(Boolean) ?? '';
-  return (first.length > 80 ? `${first.slice(0, 77)}…` : first) || 'New task';
+  return cutLine(first, 80) || 'New task';
 }
 
 /** The small model's instructions: one title line and one summary line. */
