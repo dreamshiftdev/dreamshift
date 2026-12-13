@@ -76,6 +76,7 @@ const tipFor = (task: Task, action: OwnerAction, tip: string) => (canDo(task, ac
 const ASK_KEY = "taskdesk:ask";
 
 import { toItems, type Ev, type Item, type Tool } from "./chatitems.ts";
+import { StackRow } from "./Stack.tsx";
 
 /** An "Explain" click as a short message: only what it asks about, not the whole instruction to the agent. */
 function explainText(text: string): string {
@@ -2592,6 +2593,8 @@ export function Chat(props: {
       // An open card shows at the end of the chat (OpenCards); a past one stays here, whole.
       if (live && askIsOpen(ev) && !byMsg.has(ev.id)) return null;
       return <AskCard key={ev.id} ev={ev} task={task} by={isMultiplayer() ? answeredBy(events ?? [], ev.id, task) : undefined} runs={cardRuns(events ?? [], ev)} answer={answers[ev.id]} />;
+    case "stack":
+      return <StackRow key={ev.id} stack={ev} />;
     case "done":
       return ev.id === dock.done?.id ? null : <DoneCard key={ev.id} ev={ev} answer={dones[ev.id]} />;
     case "orchestrator":

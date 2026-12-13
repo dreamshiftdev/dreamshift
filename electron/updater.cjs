@@ -21,10 +21,10 @@ const EVERY = 5 * 60 * 1000; // a check every 5 min, like the Mac app's update j
 
 // Update channels, the same three as the service's (docs/RELEASING.md, "Update channels"): every build
 // desktop-v<version> is on edge; promote.yml points the pointer releases desktop-beta and desktop-stable at the build
-// that belongs to a beta or a release. The app follows the person's channel, the file the service and Settings › Care
+// that belongs to a beta or a release. The app follows the person's channel, the file the service and Settings › Maintenance
 // use (~/.taskdesk/update-channel, TASKDESK_UPDATE_CHANNEL first): edge every build, beta the beta or the release
 // (whichever is newer), stable the release. An app without a channel file is on stable and writes that file, so
-// Settings › Care can switch it. No channel goes back: only a newer build than the running one is taken.
+// Settings › Maintenance can switch it. No channel goes back: only a newer build than the running one is taken.
 const CHANNELS = ['stable', 'beta', 'edge'];
 
 /** A channel word as the service reads it: stable, beta or edge (`trunk` is edge's old name), else null. */
@@ -84,7 +84,7 @@ function startChannel(current, stable, beta) {
 
 /**
  * The channel to update on, like updateChannel, but an install without a channel file (its first check) starts on the
- * channel of its own build (startChannel) and writes it, so Settings › Care shows it. `pointer(name)` gives the build
+ * channel of its own build (startChannel) and writes it, so Settings › Maintenance shows it. `pointer(name)` gives the build
  * a pointer release names (releaseSource's .pointer). When GitHub does not answer: stable, nothing written (the next
  * check asks again).
  */

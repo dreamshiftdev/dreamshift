@@ -1,4 +1,4 @@
-// The sound when a task newly lands in Needs you (Settings › Behavior › "Sound when a task needs you", this device, on
+// The sound when a task newly lands in Needs you (Settings › Tasks and replies › "Sound when a task needs you", this device, on
 // by default). Built-in sounds are made with Web Audio (no sound files in the repo); shared sounds are audio files
 // anyone on this Taskdesk added once (server/sounds.ts), so everyone here can pick them. Which sound plays is this
 // device's choice. The desktop app may play any time (Electron needs no click first); a browser only after the person

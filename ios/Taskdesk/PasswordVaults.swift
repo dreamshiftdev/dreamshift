@@ -226,7 +226,7 @@ struct PasswordVaultsView: View {
                     }
                 }
                 // Secrets (docs/secrets.md): keys for programs live on the web page; their approvals come here.
-                Section { } footer: { Text(tr("Keys and tokens for agents, connectors and models are on Settings › Secrets in Taskdesk on your computer or the web. Keys that ask you are approved here.")) }
+                Section { } footer: { Text(tr("Keys and tokens for agents, connectors and models are on Settings › Keys in Taskdesk on your computer or the web. Keys that ask you are approved here.")) }
             } else if s.error == nil {
                 ProgressView()
             }
@@ -332,7 +332,7 @@ struct PwItemEditor: View {
                 if item?.kind == "passkey" {
                     Section {
                         LabeledContent(tr("Account"), value: canRead ? (s.value(vault, item!, "username") ?? "") : "••••")
-                    } footer: { Text(tr("A passkey for {site}. Taskdesk signs in with it when the site asks (Settings › General › AutoFill & Passwords › Taskdesk). Agents never use it.", ["site": item?.hosts.first ?? tr("this site")])) }
+                    } footer: { Text(tr("A passkey for {site}. Taskdesk signs in with it when the site asks (Settings › Updates and system › AutoFill & Passwords › Taskdesk). Agents never use it.", ["site": item?.hosts.first ?? tr("this site")])) }
                 } else if item?.kind == "card" {
                     Section { Text(tr("Cards: •••• {card}. Change cards in Taskdesk.", ["card": (item?.last4 ?? "") + (item?.exp.map { " · \($0)" } ?? "")])).font(.caption).foregroundStyle(.secondary) }
                 } else if canRead {

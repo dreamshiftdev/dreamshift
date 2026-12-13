@@ -1,4 +1,4 @@
-// Adding a person to a shared server from the app (Settings › People), done by root. The service runs as the
+// Adding a person to a shared server from the app (Settings › Team), done by root. The service runs as the
 // unprivileged user `taskdesk` and never gets root, so it works like the server updates (serverupdate.ts) and the
 // security hardening (serversecurity.ts): the two sides talk through files only.
 //

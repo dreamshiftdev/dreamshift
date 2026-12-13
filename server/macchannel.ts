@@ -716,7 +716,7 @@ function attach(ws: WebSocket, person: string | null, node: MacNode) {
         save(d);
       }
       if (mine) {
-        // Settings › General › Versions (devices.ts): a Mac's own service says its version and channel. Windows and
+        // Settings › Updates and system › Versions (devices.ts): a Mac's own service says its version and channel. Windows and
         // Linux computers are the desktop app, which reports itself from its page.
         if ((node.platform ?? 'mac') === 'mac') noteDevice(person, { kind: 'computer', id: node.id, name: conn.host || node.name, version: conn.version, commit: m.commit, channel: m.channel });
         if (conn.host && mine.hostName !== conn.host) {
@@ -1052,7 +1052,7 @@ export type PairedMacStatus = PairedMac & {
   info: MacInfo | null;
 };
 
-/** Every paired computer of `person` with what Settings › Passwords › Your devices needs: its name, platform, whether it
+/** Every paired computer of `person` with what Settings › Passwords and keys › Your devices needs: its name, platform, whether it
  *  is connected and its caps (which can make a logins key, which can bind it). */
 export function pairedComputers(person: string | null): { id: string; name: string; platform: ComputerPlatform; online: boolean; primary: boolean; caps: string[] }[] {
   const d = load();

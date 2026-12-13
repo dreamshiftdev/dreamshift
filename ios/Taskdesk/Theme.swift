@@ -189,7 +189,7 @@ struct PressableStyle: ButtonStyle {
 }
 
 /// Link chips like the Mac app.
-/// A card's links. A tap follows Settings › Behavior › Open links (the root's openURL, InAppBrowser.swift).
+/// A card's links. A tap follows Settings › Tasks and replies › Open links (the root's openURL, InAppBrowser.swift).
 struct LinkChips: View {
     let links: [LinkItem]
     var body: some View {
@@ -207,7 +207,7 @@ struct LinkChips: View {
                             .overlay(Capsule().strokeBorder(Palette.line, lineWidth: 1))
                             .foregroundStyle(Palette.ink)
                         }
-                        .contextMenu { LinkMenu(url: u) } // the other way than Settings › Behavior › Open links, or Copy
+                        .contextMenu { LinkMenu(url: u) } // the other way than Settings › Tasks and replies › Open links, or Copy
                     }
                 }
             }

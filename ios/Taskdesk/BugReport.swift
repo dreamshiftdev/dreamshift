@@ -562,7 +562,7 @@ struct BugReportsList: View {
 
 // MARK: - Behavior: offers on errors
 
-/// Settings › Behavior: "Offer bug reports on errors" (the person's own setting on the server, `bugOffers`).
+/// Settings › Tasks and replies: "Offer bug reports on errors" (the person's own setting on the server, `bugOffers`).
 struct BugOffersSection: View {
     @EnvironmentObject var store: Store
     @State private var on: Bool?

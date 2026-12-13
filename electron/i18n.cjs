@@ -132,7 +132,7 @@ const DE = {
   'Automatic (built-in, not AirPods)': 'Automatisch (eingebautes, nicht AirPods)',
   'System Default': 'Systemstandard',
   '(not connected)': '(nicht verbunden)',
-  'Voice input is off (Settings › Behavior)': 'Spracheingabe ist aus (Einstellungen › Verhalten)',
+  'Voice input is off (Settings › Tasks and replies)': 'Spracheingabe ist aus (Einstellungen › Aufgaben und Antworten)',
   'Hold fn to dictate: allow Input Monitoring…': 'fn halten zum Diktieren: Eingabeüberwachung erlauben …',
   'Start / Stop Dictation': 'Diktieren starten / stoppen',
 
@@ -205,6 +205,9 @@ const DE = {
     'Taskdesk möchte hier in deinem Browser die Anmeldeseite von Google für deinen Server öffnen. Auf diesem Computer ändert sich nichts.',
   'Taskdesk wants to open OpenRouter’s sign-in page in your browser here, for your server. Nothing on this computer changes.':
     'Taskdesk möchte hier in deinem Browser die Anmeldeseite von OpenRouter für deinen Server öffnen. Auf diesem Computer ändert sich nichts.',
+  'Join your Taskdesk network?': 'Deinem Taskdesk-Netzwerk beitreten?',
+  'Server: {host}': 'Server: {host}',
+  'Join Taskdesk Network': 'Taskdesk-Netzwerk beitreten',
   'Connect to the Taskdesk server at {host}?': 'Mit dem Taskdesk-Server unter {host} verbinden?',
   "This computer connects to that server's Taskdesk network, and Taskdesk opens on it instead of {current}.":
     'Dieser Computer verbindet sich mit dem Taskdesk-Netzwerk dieses Servers, und Taskdesk öffnet sich dort statt auf {current}.',
@@ -240,8 +243,8 @@ const DE = {
   'Its automatic update did not run. Taskdesk › Update Now (⇧U) fetches the newest version.':
     'Sein automatisches Update ist nicht gelaufen. Taskdesk › Jetzt aktualisieren (⇧U) holt die neueste Version.',
   'This server runs an older Taskdesk than this app.': 'Dieser Server läuft mit einem älteren Taskdesk als diese App.',
-  'The app shows what the server runs, so new features and texts appear only after the server is updated. Admins: Settings › General › Server updates › Update now (⇧U). A server without that section updates once with this command as root (it also sets up automatic updates):':
-    'Die App zeigt, was auf dem Server läuft, also erscheinen neue Funktionen und Texte erst nach dem Update des Servers. Admins: Einstellungen › Allgemein › Server-Updates › Jetzt aktualisieren (⇧U). Ein Server ohne diesen Bereich aktualisiert sich einmal mit diesem Befehl als root (er richtet auch automatische Updates ein):',
+  'The app shows what the server runs, so new features and texts appear only after the server is updated. Admins: Settings › Updates and system › Server updates › Update now (⇧U). A server without that section updates once with this command as root (it also sets up automatic updates):':
+    'Die App zeigt, was auf dem Server läuft, also erscheinen neue Funktionen und Texte erst nach dem Update des Servers. Admins: Einstellungen › Updates und System › Server-Updates › Jetzt aktualisieren (⇧U). Ein Server ohne diesen Bereich aktualisiert sich einmal mit diesem Befehl als root (er richtet auch automatische Updates ein):',
 
   // The start page (connect.cjs)
   'Connecting to Taskdesk…': 'Verbinde mit Taskdesk …',

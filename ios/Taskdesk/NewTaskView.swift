@@ -370,7 +370,7 @@ struct SettingsView: View {
     @AppStorage(Store.autoNextKey) private var autoNext = false
     @AppStorage(Store.chatFullscreenKey) private var chatFullscreen = false
     @AppStorage(LinkOpening.key) private var linksInApp = false
-    /// Settings › Behavior (every switch of how Taskdesk acts, on one page). `-demoBehavior 1` opens it (screenshots).
+    /// Settings › Tasks and replies (every switch of how Taskdesk acts, on one page). `-demoBehavior 1` opens it (screenshots).
     @State private var showBehavior = UserDefaults.standard.bool(forKey: "demoBehavior")
     /// Settings › Notifications (the main switch and one switch per kind). `-demoNotifications 1` opens it (screenshots).
     @State private var showNotifications = UserDefaults.standard.bool(forKey: "demoNotifications")
@@ -395,7 +395,7 @@ struct SettingsView: View {
                 Section {
                     Button { showBehavior = true } label: {
                         HStack {
-                            Label(tr("Behavior"), systemImage: "slider.horizontal.3")
+                            Label(tr("Tasks and replies"), systemImage: "slider.horizontal.3")
                             Spacer()
                             Text(behaviorSummary).font(.caption).foregroundStyle(.secondary).lineLimit(1)
                             Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(.tertiary)
@@ -414,10 +414,10 @@ struct SettingsView: View {
                 } header: { Text(tr("App")) } footer: {
                     Text(tr("How Taskdesk acts for you (cards, the list, voice, links), and which notifications reach this {device}.", ["device": Device.name]))
                 }
-                // Settings › Care, as on the web: updates, repairs, the nightly care run, bug reports and what failed lately.
+                // Settings › Maintenance, as on the web: updates, repairs, the nightly care run, bug reports and what failed lately.
                 if store.pairing != nil, store.pairing?.isDemo != true {
                     Section {
-                        NavigationLink { CareView() } label: { Label(tr("Care"), systemImage: "stethoscope") }
+                        NavigationLink { CareView() } label: { Label(tr("Maintenance"), systemImage: "stethoscope") }
                     } footer: {
                         Text(tr("How Taskdesk keeps itself healthy: updates, repairs at once, the nightly care run, bug reports and what failed lately."))
                     }
@@ -427,7 +427,7 @@ struct SettingsView: View {
                 Section {
                     Button { showUsage = true } label: {
                         HStack {
-                            Label(tr("Usage"), systemImage: "gauge.with.dots.needle.50percent")
+                            Label(tr("Usage and costs"), systemImage: "gauge.with.dots.needle.50percent")
                             Spacer()
                             Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(.tertiary)
                         }
@@ -468,7 +468,7 @@ struct SettingsView: View {
                             }
                         }
                     }
-                    NavigationLink { DevicesView() } label: { Label(tr("Places"), systemImage: "desktopcomputer.and.iphone") }
+                    NavigationLink { DevicesView() } label: { Label(tr("Environments"), systemImage: "desktopcomputer.and.iphone") }
                 } header: { Text(tr("Devices")) } footer: {
                     Text(tr("Your computer: Run on my computer without asking, linking it with this phone, and on a Mac the Computer guard. Places: where agents run, and your computers and phones on the Taskdesk network."))
                 }
@@ -605,7 +605,7 @@ struct NotificationsView: View {
     }
 }
 
-/// Settings › Behavior: every switch of how Taskdesk acts, on one page (they used to fill the Settings list).
+/// Settings › Tasks and replies: every switch of how Taskdesk acts, on one page (they used to fill the Settings list).
 struct BehaviorView: View {
     @EnvironmentObject var store: Store
     @ObservedObject private var liveText = LiveText.shared
@@ -686,7 +686,7 @@ struct BehaviorView: View {
                 Text(tr("A page one tap away in the list (the building icon), e.g. your intranet. It opens here in the app, not in the server browser. Empty: no button."))
             }
         }
-        .navigationTitle(tr("Behavior"))
+        .navigationTitle(tr("Tasks and replies"))
         .navigationBarTitleDisplayMode(.inline)
     }
 

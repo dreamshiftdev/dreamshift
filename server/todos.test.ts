@@ -214,3 +214,21 @@ test('a to-do handed to an agent: marked with its task, the prompt says how to t
   const ev = { id: 'e1', at: 1, kind: 'done', summary: '', links: [], todos: [{ text: 'x', agentTask: 'abcd1234' }, { text: 'y', done: true }] } as unknown as import('./store.ts').ChatEvent;
   assert.deepEqual(openTodosOf([ev]), [{ i: 0, text: 'x', agentTask: 'abcd1234' }]);
 });
+
+test('reminder titles have German for every step, also steps the editors do not offer', async () => {
+  const { serverTextIn } = await import('../web/i18n/server.ts');
+  const de = (before: number) => serverTextIn('de', todos.noteText('Pay rent', { key: 'k', at: 0, before }).title);
+  assert.equal(de(0), 'To-do jetzt fällig');
+  assert.equal(de(15), 'To-do in 15 Min. fällig');
+  assert.equal(de(60), 'To-do in 1 Stunde fällig');
+  assert.equal(de(180), 'To-do in 3 Stunden fällig');
+  assert.equal(de(1440), 'To-do in 1 Tag fällig');
+  assert.equal(de(2880), 'To-do in 2 Tagen fällig');
+  assert.equal(de(10080), 'To-do in 1 Woche fällig');
+  assert.equal(de(90), 'To-do in 90 Min. fällig');
+  assert.equal(de(300), 'To-do in 5 Stunden fällig');
+  assert.equal(de(4320), 'To-do in 3 Tagen fällig');
+  assert.equal(de(20160), 'To-do in 2 Wochen fällig');
+  for (const s of rules.REMIND_STEPS) assert.ok(!/due/.test(de(s.min)), `${s.label}: ${de(s.min)}`);
+  assert.equal(serverTextIn('en', todos.noteText('Pay rent', { key: 'k', at: 0, before: 2880 }).title), 'To-do due in 2 days');
+});
