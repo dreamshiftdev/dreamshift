@@ -309,11 +309,12 @@ export function remindAtOf(at: string, nowMs = Date.now()): number | null {
     const unit = rel[2].toLowerCase();
     const ms = unit === 'w' ? 7 * DAY : unit === 'd' ? DAY : unit === 'h' ? HOUR : 60_000;
     if (!(n > 0)) return null;
-    // Whole days or weeks land at 9:00 that day, not at the clock time of the click (+1w at 17:49 is a week from now
-    // at 9:00); minutes and hours count from the click.
+    // Whole days or weeks land at 9:00 that calendar day, not at the clock time of the click (+1w at 17:49 is a week
+    // from now at 9:00); minutes and hours count from the click. Calendar days, not n × 24 hours: on the night the
+    // clocks jump forward, +1d at 23:30 is 24 hours later on the day after tomorrow (as with "1 day 9am").
     if ((unit === 'd' || unit === 'w') && Number.isInteger(n)) {
-      const d = new Date(nowMs + n * ms);
-      d.setHours(9, 0, 0, 0);
+      const d = addDays(new Date(nowMs), n * (unit === 'w' ? 7 : 1));
+      d.setHours(9);
       return d.getTime();
     }
     return nowMs + Math.round(n * ms);
