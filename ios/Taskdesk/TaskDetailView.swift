@@ -1367,7 +1367,7 @@ struct TaskChat: View {
         close()
     }
 
-    /// A next step of the done card: "here" goes on in this task; "new" archives it, starts the new task and goes back to the list.
+    /// A next step of the done card: "here" goes on in this task; "new" starts a new task and leaves this one open.
     private func pickNext(_ i: Int, _ done: ChatEvent) {
         guard let steps = done.nextSteps, i < steps.count else { return }
         let s = steps[i]
@@ -1382,7 +1382,7 @@ struct TaskChat: View {
         repliedCards.insert(done.id)
         Haptics.decide()
         Task {
-            if await st.run(id, "next", body: body, patch: s.kind == "new" ? .archive : .reply("continue")) {
+            if await st.run(id, "next", body: body, patch: s.kind == "new" ? TaskPatch() : .reply("continue")) {
                 if body["note"] != nil { files.clear() }
             } else {
                 Haptics.error()
@@ -1391,11 +1391,11 @@ struct TaskChat: View {
             }
             await load()
         }
-        if next != nil { decided(s.kind == "new" ? tr("Started as a new task") : tr("Sent")) } else if s.kind == "new" { close() }
+        if next != nil { decided(s.kind == "new" ? tr("Started as a new task") : tr("Sent")) }
     }
 
     /// Several next steps at once: the "here" ones go on in this task as one message; each "new" one starts its own task.
-    /// The Mac archives this task only when every pick was a new task: then the app goes back to the list.
+    /// This task stays open, also when every pick was a new task.
     private func pickNextMany(_ idx: [Int], _ done: ChatEvent) {
         guard let steps = done.nextSteps else { return }
         let picks = idx.filter { $0 >= 0 && $0 < steps.count }
@@ -1409,7 +1409,7 @@ struct TaskChat: View {
         repliedCards.insert(done.id)
         Haptics.decide()
         Task {
-            if await st.run(id, "next", body: body, patch: allNew ? .archive : .reply("continue")) {
+            if await st.run(id, "next", body: body, patch: allNew ? TaskPatch() : .reply("continue")) {
                 if body["note"] != nil { files.clear() }
             } else {
                 Haptics.error()
@@ -1418,7 +1418,7 @@ struct TaskChat: View {
             }
             await load()
         }
-        if next != nil { decided(tr("Sent")) } else if allNew { close() }
+        if next != nil { decided(allNew ? tr("Started as a new task") : tr("Sent")) }
     }
 
     /// Ticks or unticks a to-do of the done card. Archive shows only when none is open.
