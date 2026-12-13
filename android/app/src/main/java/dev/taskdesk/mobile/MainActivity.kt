@@ -81,6 +81,10 @@ class MainActivity : ComponentActivity() {
         const val EXTRA_TASK = "taskId"
         const val EXTRA_OPEN = "open"
         const val EXTRA_GRANT = "grant"
+        /** The saved server a notification came from (docs/multi-server-push.md): the app switches to it first. */
+        const val EXTRA_SID = "sid"
+        /** A notification button of a server the app must switch to first (NotificationActions' action name). */
+        const val EXTRA_ACTION = "notifyAction"
     }
 
     private val store: Store by viewModels()
@@ -107,7 +111,12 @@ class MainActivity : ComponentActivity() {
         PhoneSetup.resume()
         setContent {
             TaskdeskTheme {
+                val serverKey by store.currentServer.collectAsState()
+                // Another server is current: every screen starts fresh, nothing remembered of the last server shows.
+                androidx.compose.runtime.key(serverKey) {
                 val pairing by store.pairing.collectAsState()
+                val servers by store.servers.collectAsState()
+                val addingServer by store.addingServer.collectAsState()
                 // Notifications are asked once the phone is paired with a real Taskdesk, never before it or in the demo
                 // (it sends none): the same moment as on the iPhone (Store.swift start).
                 LaunchedEffect(pairing) { if (pairing?.isDemo == false) askForNotifications() }
@@ -282,6 +291,8 @@ class MainActivity : ComponentActivity() {
                         archiveMore = archiveMore, onArchiveMore = store::loadArchive,
                         pick = pick,
                         tailscaleNotice = ServerInfo.tailscaleNotice(pairing?.overTailscale == true),
+                        // Two servers or more: the current one's name in the top bar, with the others to switch to.
+                        servers = if (pick == null && servers.size >= 2) dev.taskdesk.mobile.ui.ServerChoice.of(servers, serverKey, onSwitch = { store.switchServer(it) }, onAdd = { store.addingServer.value = true }) else null,
                     )
                 }
                 val taskList: @Composable () -> Unit = { taskListFor(null) }
@@ -303,24 +314,30 @@ class MainActivity : ComponentActivity() {
                     list = { CompositionLocalProvider(dev.taskdesk.mobile.ui.LocalOpenTask provides open) { taskList() } },
                 ) {
                     when {
-                        pairing == null -> {
+                        pairing == null || addingServer -> {
                             val joining by store.joining.collectAsState()
                             val joinError by store.joinError.collectAsState()
-                            val watching by PhoneSetup.watching.collectAsState()
-                            val setupJoin by PhoneSetup.join.collectAsState()
-                            // A join code from the camera app or a link goes to the code screen; the new server's join
-                            // code (Create my server) to its install screen, where the dialog asks.
-                            LaunchedEffect(joining, joinError) { if ((joining || joinError != null) && welcome == WelcomeStep.WELCOME) welcome = WelcomeStep.CODE }
-                            LaunchedEffect(setupJoin) { if (setupJoin != null && welcome == WelcomeStep.WELCOME) welcome = WelcomeStep.WATCH }
-                            when (welcome) {
-                                WelcomeStep.WELCOME -> WelcomeScreen(watching, onNext = { welcome = it }, onDemo = store::tryDemo)
-                                WelcomeStep.CODE -> PairScreen(onPair = { store.pair(it) }, onBack = { welcome = WelcomeStep.WELCOME; store.joinError.value = null }, joining = joining, joinError = joinError)
-                                WelcomeStep.CREATE, WelcomeStep.WATCH -> CreateServerScreen(
-                                    watchOnly = welcome == WelcomeStep.WATCH,
-                                    onBack = { welcome = WelcomeStep.WELCOME },
-                                    onConnect = { code, done -> if (!store.pair(code, done)) done(false) },
-                                    joinError = joinError,
-                                )
+                            if (addingServer && pairing != null) {
+                                // Add server (Settings › Server, the list's switcher): the code screen with a way back
+                                // (no demo); a pairing adds the server and switches to it.
+                                PairScreen(onPair = { store.pair(it) }, onBack = { store.addingServer.value = false; store.joinError.value = null }, joining = joining, joinError = joinError, adding = true)
+                            } else {
+                                val watching by PhoneSetup.watching.collectAsState()
+                                val setupJoin by PhoneSetup.join.collectAsState()
+                                // A join code from the camera app or a link goes to the code screen; the new server's join
+                                // code (Create my server) to its install screen, where the dialog asks.
+                                LaunchedEffect(joining, joinError) { if ((joining || joinError != null) && welcome == WelcomeStep.WELCOME) welcome = WelcomeStep.CODE }
+                                LaunchedEffect(setupJoin) { if (setupJoin != null && welcome == WelcomeStep.WELCOME) welcome = WelcomeStep.WATCH }
+                                when (welcome) {
+                                    WelcomeStep.WELCOME -> WelcomeScreen(watching, onNext = { welcome = it }, onDemo = store::tryDemo)
+                                    WelcomeStep.CODE -> PairScreen(onPair = { store.pair(it) }, onBack = { welcome = WelcomeStep.WELCOME; store.joinError.value = null }, joining = joining, joinError = joinError)
+                                    WelcomeStep.CREATE, WelcomeStep.WATCH -> CreateServerScreen(
+                                        watchOnly = welcome == WelcomeStep.WATCH,
+                                        onBack = { welcome = WelcomeStep.WELCOME },
+                                        onConnect = { code, done -> if (!store.pair(code, done)) done(false) },
+                                        joinError = joinError,
+                                    )
+                                }
                             }
                         }
                         // The server's welcome tour after the pairing (once per launch while it is not finished).
@@ -370,7 +387,11 @@ class MainActivity : ComponentActivity() {
                             BackHandler { subpage.value = null }
                             if (sub == "mac") dev.taskdesk.mobile.ui.ComputerScreen(store.vault) { subpage.value = null }
                             else if (sub == "devices") dev.taskdesk.mobile.ui.DevicesScreen(Api(pairing!!), me) { subpage.value = null }
-                            else if (sub == "server") dev.taskdesk.mobile.ui.ServerPage(Api(pairing!!), pairing!!, me, offline, onDisconnect = { subpage.value = null; store.unpair() }) { subpage.value = null }
+                            else if (sub == "server") dev.taskdesk.mobile.ui.ServerPage(
+                                Api(pairing!!), pairing!!, me, offline, onDisconnect = { if (servers.size <= 1) subpage.value = null; store.unpair() },
+                                servers = dev.taskdesk.mobile.ui.ServerChoice.of(servers, serverKey, onSwitch = { store.switchServer(it) }, onAdd = { store.addingServer.value = true }),
+                                onRemove = { store.removeServer(it) },
+                            ) { subpage.value = null }
                             else if (sub == "connectors") dev.taskdesk.mobile.ui.ConnectorsScreen(Api(pairing!!), loginReturn, offline, onBroken = { store.brokenLogins.value = it }) { subpage.value = null }
                             else dev.taskdesk.mobile.ui.ProtectedScreen(store.vault) { subpage.value = null }
                         }
@@ -564,6 +585,7 @@ class MainActivity : ComponentActivity() {
                     toast?.let { t -> ToastBar(t, Modifier.align(Alignment.BottomCenter), onNext = { n -> store.toast.value = null; store.open(n) }, onDone = { if (store.toast.value === t) store.toast.value = null }) }
                 }
                 }
+                }
             }
         }
     }
@@ -652,7 +674,7 @@ class MainActivity : ComponentActivity() {
             val ok = store.pair(data)
             Toast.makeText(this, if (ok) tr("Connected.") else tr("Not a Taskdesk connection link."), Toast.LENGTH_LONG).show()
         }
-        // A Taskdesk network join code (Settings › Places › Taskdesk network › Add a phone): the pairing screen shows the progress.
+        // A Taskdesk network invite link (Settings › Places › Taskdesk network › Add a phone): the pairing screen shows the progress.
         // Show the error in the pairing screen (or in-app ToastBar when already paired) instead of a system Toast,
         // which Android truncates after two lines (#1358).
         if (data != null && data.startsWith("taskdesk://join")) {
@@ -674,6 +696,17 @@ class MainActivity : ComponentActivity() {
             store.loginReturn.value = Store.LoginReturn(u.getQueryParameter("connectorLogin") ?: tr("Connector"), u.getQueryParameter("ok") == "1", u.getQueryParameter("error"))
             subpage.value = "connectors"
             store.loadTeam()
+        }
+        // A notification of another saved server: switch to it first (a voice message on its way keeps the app here).
+        val sid = intent?.getStringExtra(EXTRA_SID)
+        // One of a server this phone no longer has: nothing of it may act on the current server.
+        if (sid != null && store.servers.value.none { it.id == sid }) return
+        if (sid != null && sid != store.currentServer.value && !store.switchServer(sid)) return
+        intent?.getStringExtra(EXTRA_ACTION)?.let { action ->
+            val task = intent.getStringExtra(EXTRA_TASK) ?: return@let
+            val typed = if (action == dev.taskdesk.mobile.push.NotificationActions.REPLY)
+                androidx.core.app.RemoteInput.getResultsFromIntent(intent)?.getCharSequence(dev.taskdesk.mobile.push.NotificationActions.REPLY_TEXT)?.toString()?.trim() else null
+            store.notificationAction(action, task, intent.getStringExtra(dev.taskdesk.mobile.push.NotificationActions.ASK), intent.getStringExtra(dev.taskdesk.mobile.push.NotificationActions.TEXT), typed, sid)
         }
         intent?.getStringExtra(EXTRA_TASK)?.let { store.open(it) }
         // A protected request's notification (push.ts `open: vault|mac`, `grant`): its page, the request in front.

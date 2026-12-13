@@ -11,6 +11,23 @@ import org.junit.Test
 class PhoneSetupTest {
     private fun obj(text: String) = Json.parseToJsonElement(text) as JsonObject
 
+    @Test fun engineTextsGoOutAsKeyAndValues() {
+        val m = obj("""{"busy":"Reading your Hetzner account…","busyKey":"Reading your {provider} account…","busyVars":{"provider":"Hetzner"},
+            "error":"Paste the whole API token.","errorKey":"Paste the whole API token.","errorVars":{}}""")
+        val (key, vars) = PhoneSetupRules.engineKey(m, "busy")
+        assertEquals("Reading your {provider} account…", key)
+        assertEquals(listOf("provider" to "Hetzner"), vars.toList())
+        val german = mapOf("Reading your {provider} account…" to "Dein {provider}-Konto wird gelesen…")
+        assertEquals("Dein Hetzner-Konto wird gelesen…", dev.taskdesk.mobile.translate(dev.taskdesk.mobile.Lang.DE, key, german, *vars))
+        assertEquals("Reading your Hetzner account…", dev.taskdesk.mobile.translate(dev.taskdesk.mobile.Lang.EN, key, german, *vars))
+        assertEquals("Paste the whole API token.", PhoneSetupRules.engineKey(m, "error").first)
+        // An older engine sends only the English: it is the key, no values.
+        val old = obj("""{"busy":"Starting"}""")
+        assertEquals("Starting", PhoneSetupRules.engineKey(old, "busy").first)
+        assertEquals(0, PhoneSetupRules.engineKey(old, "busy").second.size)
+        assertEquals("", PhoneSetupRules.engineKey(old, "error").first)
+    }
+
     @Test fun onlyHttpsLeavesThePhone() {
         assertTrue(PhoneSetupRules.httpsOnly("https://api.hetzner.cloud/v1/servers"))
         assertTrue(PhoneSetupRules.httpsOnly("  HTTPS://relay.example.com/s/abc "))

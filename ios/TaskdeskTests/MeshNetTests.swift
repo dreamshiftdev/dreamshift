@@ -1,7 +1,7 @@
 import XCTest
 @testable import Taskdesk
 
-/// The Taskdesk network (MeshNet.swift, docs/mesh.md): the join code, the node's answer and where requests go.
+/// The Taskdesk network (MeshNet.swift, docs/mesh.md): the invite link, the node's answer and where requests go.
 final class MeshNetTests: XCTestCase {
     private let token = String(repeating: "t", count: 48)
     private let key = String(repeating: "k", count: 48)

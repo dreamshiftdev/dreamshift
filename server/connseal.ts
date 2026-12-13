@@ -30,7 +30,7 @@ import { CRED_SERVICE, findSecret, secretsVault, setSecretLevel } from './secret
 import { type StoredVault, createVault, deleteItem, hasDevice, putItem, storedVaults } from './pwstore.ts';
 import { isSealed } from './sealed.ts';
 import { type Cred, type Grant, approve, deny, end, fail, getGrant, grantsOf, kitAccountId, onGrantChange, renewCred, setKitAsk, setLinker, tokenOk } from './vault.ts';
-import { type LoginGrant, endLogin, getLoginGrant, loginGrantsOf, macKeyOf, onLoginGrantChange, phoneKeyOf, requestSecret, takeSecretValues, vaultsOf } from './sitelogins.ts';
+import { type LoginGrant, boxFor, computersOf, endLogin, getLoginGrant, loginGrantsOf, onLoginGrantChange, phoneKeyOf, requestSecret, takeSecretValues, vaultsOf } from './sitelogins.ts';
 
 /** Why "Asks you" is not offered to a person without a device (the level form, the level route). */
 export const NO_DEVICE = '“Asks you” keeps the sign-in sealed to your devices: set up the phone app or this computer first (Settings › Passwords › Your devices).';
@@ -75,8 +75,9 @@ export function opensOn(person: string, slug: string): ('phone' | 'computer')[] 
   const cfg = vaultsOf(person).find((v) => v.slug === slug && v.tier === 'request');
   if (!cfg) return [];
   const phone = phoneKeyOf(person);
-  const mac = macKeyOf(person);
-  return [...(phone && cfg.sealed && isSealed(cfg.sealed, phone.publicKey) ? (['phone'] as const) : []), ...(mac?.at && cfg.sealedMac && isSealed(cfg.sealedMac, mac.publicKey) ? (['computer'] as const) : [])];
+  // Any one of the person's computers that holds its own box (each computer is a device of its own).
+  const onComputer = computersOf(person).some((m) => !!boxFor(cfg.sealedComputers, m.publicKey));
+  return [...(phone && cfg.sealed && isSealed(cfg.sealed, phone.publicKey) ? (['phone'] as const) : []), ...(onComputer ? (['computer'] as const) : [])];
 }
 
 /** What an approval of the connector opens: its sign-in item and its keys at "Asks you" (vault, item, name). */

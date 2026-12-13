@@ -60,6 +60,8 @@ struct TaskListView: View {
     /// The quick link (Settings › Behavior › Quick link, e.g. the team intranet): opens in an in-app Safari view, not the server browser.
     @AppStorage(QuickLink.key) private var quickLink = QuickLink.fallback
     @State private var showQuickLink = false
+    /// "Add server…" in the server switcher: the pairing screen as a sheet (Servers.swift).
+    @State private var addServer = false
     /// The page the server browser opens on (nil: what is open there).
     @State private var browserURL: String?
     /// The open task: the detail column of the split view (on one page it is pushed over the list).
@@ -217,6 +219,13 @@ struct TaskListView: View {
             }
         }
         .sheet(isPresented: $showSettings) { SettingsView() }
+        // Add server… (the pairing screen as a sheet), and another server becoming current (the switcher, Settings ›
+        // Server): the open task and the page beside it were the old server's. One modifier, so this long chain stays
+        // quick for the type checker.
+        .modifier(ServerSwitchEffects(store: store, current: store.pairing?.id, addServer: $addServer) {
+            if selected != nil { selected = nil }
+            if beside != nil { beside = nil }
+        })
         .fullScreenCover(isPresented: $showQuickLink) { if let u = QuickLink.url(quickLink) { SafariView(url: u).ignoresSafeArea() } }
         .fullScreenCover(isPresented: $showBrowser) { if let api = store.api { LiveBrowserView(api: api, url: browserURL) } }
         .sheet(isPresented: $showLogins) { NavigationStack { LoginsView().toolbar { ToolbarItem(placement: .confirmationAction) { Button(tr("Done")) { showLogins = false } } } } }
@@ -848,6 +857,10 @@ struct TaskListView: View {
             .navigationTitle(tr("Tasks"))
             .navigationBarTitleDisplayMode(.large)
             .toolbar {
+                // Two or more saved servers: the current one's name, a tap lists them all (switch, Add server…).
+                if store.servers.count > 1 {
+                    ToolbarItem(placement: .topBarLeading) { serverSwitcher }
+                }
                 if let u = QuickLink.url(quickLink) {
                     ToolbarItem(placement: .topBarTrailing) {
                         Button { showQuickLink = true } label: { Label(u.host ?? tr("Quick link"), systemImage: "building.2") }
@@ -858,6 +871,35 @@ struct TaskListView: View {
                         .keyboardShortcut("n")
                 }
             }
+    }
+
+    /// The server switcher (only with two or more saved servers): the current server with a chevron; its menu lists the
+    /// saved servers (the current one ticked) and Add server…. Reads `store.servers` and `store.pairing`, which change
+    /// only on a pair, switch or remove (no poll sets them).
+    private var serverSwitcher: some View {
+        let list = store.servers
+        let labels = Servers.labels(list)
+        let current = store.pairing?.id
+        let name = list.firstIndex { $0.id == current }.map { labels[$0] } ?? tr("Server")
+        return Menu {
+            ForEach(Array(list.enumerated()), id: \.element.id) { i, s in
+                Button {
+                    if s.id != current { store.switchServer(s.id) }
+                } label: {
+                    if s.id == current { Label(labels[i], systemImage: "checkmark") } else { Text(labels[i]) }
+                }
+            }
+            Divider()
+            Button { addServer = true } label: { Label(tr("Add server…"), systemImage: "plus") }
+        } label: {
+            HStack(spacing: 4) {
+                Text(name).font(.subheadline.weight(.semibold)).lineLimit(1).frame(maxWidth: 160, alignment: .leading)
+                Image(systemName: "chevron.down").font(.caption2.weight(.bold))
+            }
+            .foregroundStyle(Palette.ink)
+            .accessibilityLabel(tr("Server: {name}", ["name": name]))
+            .accessibilityHint(tr("Switch to another server"))
+        }
     }
 
     /// Shared server: mine (default) or everyone's tasks.
@@ -1569,5 +1611,19 @@ struct WhoFilter: View {
         .listRowInsets(EdgeInsets(top: 0, leading: 0, bottom: 4, trailing: 0))
         .listRowBackground(Color.clear)
         .listRowSeparator(.hidden)
+    }
+}
+
+/// TaskListView's server switch effects: the Add server… sheet and the reset when another server became current.
+private struct ServerSwitchEffects: ViewModifier {
+    let store: Store
+    let current: String?
+    @Binding var addServer: Bool
+    let onSwitch: () -> Void
+
+    func body(content: Content) -> some View {
+        content
+            .sheet(isPresented: $addServer) { NavigationStack { PairView(onClose: { addServer = false }) }.environmentObject(store) }
+            .onChange(of: current) { _, _ in onSwitch() }
     }
 }

@@ -23,6 +23,8 @@ struct TaskdeskApp: App {
 
     init() {
         KeychainNames.migrate()  // before anything reads a key: older builds named the items differently
+        Servers.migrate()  // the one pairing of older builds becomes the first saved server (Servers.swift)
+        if let id = Servers.currentId { PwShared.adoptPage(id) }  // AutoFill's vaults as last seen are the current server's
         URLProtocol.registerClass(DemoURLProtocol.self) // the demo's calls through URLSession.shared too (push, vault)
         PerfMetrics.start() // MetricKit's daily numbers and hang stacks, kept for a bug report (Perf.swift)
         #if DEBUG
@@ -67,7 +69,7 @@ struct TaskdeskApp: App {
                 if let link = PwOtpLink(c.url) { AddCodeSheet(link: link).environmentObject(store) }
                 else { BadCodeLink() }
             }
-            .alert(tr("Cannot join"), isPresented: Binding(get: { joinError != nil }, set: { if !$0 { joinError = nil } })) {
+            .alert(tr("Cannot connect"), isPresented: Binding(get: { joinError != nil }, set: { if !$0 { joinError = nil } })) {
                 Button("OK", role: .cancel) {}
             } message: {
                 Text(joinError ?? "")
@@ -159,15 +161,19 @@ enum RootLinks {
 /// a server's setup code or a computer's join code (Store.join asks for the phone's token), a phone code, ⇧I's
 /// taskdesk://pair?… link (a Tailscale pairing, until the Tailscale code goes, TAS-298; the screen no longer offers
 /// typing one in); this screen scans it with the camera right away. Pasting the code is the fallback below
-/// (opened by itself when the camera is off or denied). Pushed in WelcomeView's NavigationStack.
+/// (opened by itself when the camera is off or denied). Pushed in WelcomeView's NavigationStack, or shown as a sheet
+/// in its own NavigationStack from Add server (`onClose`).
 struct PairView: View {
     @EnvironmentObject var store: Store
+    /// Opened from Settings › Server › Add server or the switcher in the task list (a sheet): Cancel closes it, and a
+    /// new server closes it once it is added and current. nil: the first start (no server yet).
+    var onClose: (() -> Void)? = nil
     @Environment(\.scenePhase) private var phase
     @State private var camera = CameraAccess.current
     @State private var manual = false
     @State private var notPairing = false
     @State private var badLink = false
-    /// A computer's join code is joining (Store.join): scanning waits.
+    /// A computer's invite link is joining (Store.join): scanning waits.
     @State private var joining = false
     /// The join with a computer's code failed.
     @State private var joinError: String?
@@ -181,7 +187,7 @@ struct PairView: View {
                 scanner
                     .listRowInsets(EdgeInsets())
                 if let joinError {
-                    Text(tr("Cannot join: {error}", ["error": joinError])).font(.footnote).foregroundStyle(Palette.danger)
+                    Text(tr("Cannot connect: {error}", ["error": joinError])).font(.footnote).foregroundStyle(Palette.danger)
                 }
             }
             Section {
@@ -194,7 +200,13 @@ struct PairView: View {
                 }
             }
         }
-        .navigationTitle(tr("Connect to Taskdesk"))
+        .navigationTitle(onClose == nil ? tr("Connect to Taskdesk") : tr("Add server"))
+        .navigationBarTitleDisplayMode(onClose == nil ? .automatic : .inline)
+        .toolbar {
+            if let onClose {
+                ToolbarItem(placement: .cancellationAction) { Button(tr("Cancel")) { onClose() } }
+            }
+        }
         .task {
             camera = await CameraAccess.request()
             if camera != .granted { manual = true }
@@ -270,13 +282,18 @@ struct PairView: View {
         }
     }
 
-    /// A phone code pairs at once; a computer's join code joins first (Store.join), its error shows here.
+    /// A phone code pairs at once; a computer's join code joins first (Store.join), its error shows here. The server is
+    /// added to the saved ones and made current; from Add server the sheet closes once it is.
     private func connect(_ p: Pairing) {
         joinError = nil
-        guard p.needsToken else { return store.pair(p) }
+        guard p.needsToken else {
+            store.pair(p)
+            onClose?()
+            return
+        }
         joining = true
         Task {
-            do { try await store.join(p) } catch { joinError = error.localizedDescription }
+            do { try await store.join(p); onClose?() } catch { joinError = error.localizedDescription }
             joining = false
         }
     }
@@ -287,7 +304,7 @@ struct JoiningView: View {
     var body: some View {
         VStack(spacing: 14) {
             ProgressView().controlSize(.large)
-            Text(tr("Joining your server…")).font(.headline).foregroundStyle(Palette.ink)
+            Text(tr("Connecting to your server…")).font(.headline).foregroundStyle(Palette.ink)
             Text(tr("This can take up to a minute.")).font(.footnote).foregroundStyle(Palette.inkMuted)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)

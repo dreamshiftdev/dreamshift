@@ -258,6 +258,9 @@ struct MacPage: Decodable {
         var label: String { hostName ?? name ?? "A computer" } }
     var pendingList: [Asking]?
     var refused: [Asking]?
+    /// Every paired computer with its `platform` (mac, windows, linux; missing: a Mac): the Computer guard is a Mac's alone.
+    struct Paired: Decodable { var id: String; var platform: String? }
+    var macs: [Paired]?
 }
 
 /// `where == "mac"`: runs on the person's Mac over the server's Mac channel: a run_on_mac card's buttons, or a click in the web UI or the Mac app.
@@ -302,6 +305,8 @@ struct ChatEvent: Codable, Identifiable, Equatable {
     var approval: ApprovalInfo?
     var media: [String]?
     var answered: Bool?
+    /// The orchestrator answered it in the person's place, not the person: "Answered by Taskdesk".
+    var byOrchestrator: Bool?
     /// The agent closed the question card because it no longer applies: why.
     var closed: String?
     var nextSteps: [NextStep]?
@@ -620,7 +625,7 @@ struct Pairing: Equatable {
     /// A server on the Taskdesk network (a `taskdesk://join` code): requests go through the app's own node
     /// (MeshNet), host and port are only its name there. nil: Tailscale, straight to host:port.
     var mesh: MeshServer? = nil
-    /// The join code's one-time key, only between the scan and `save()` (then the Keychain until the first start).
+    /// The invite link's one-time key, only between the scan and `save()` (then the Keychain until the first start).
     var joinKey: String? = nil
 
     /// Tailscale: the server itself. The Taskdesk network: the node's proxy on 127.0.0.1 (nil while it is stopped;
@@ -639,36 +644,30 @@ struct Pairing: Equatable {
 
     private static let service = "dev.taskdesk.mobile"
 
+    /// The current server's pairing (Servers.swift: one of the saved servers is current). Every caller that talks to
+    /// "the" server (the list, push, approvals, previews) gets the current one.
     static func load() -> Pairing? {
-        let d = UserDefaults.standard
-        guard let host = d.string(forKey: "host"), !host.isEmpty else { return nil }
-        let port = d.integer(forKey: "port")
-        guard let token = readToken() else { return nil }
-        let mesh = d.data(forKey: "mesh").flatMap { try? JSONDecoder().decode(MeshServer.self, from: $0) }
-        return Pairing(host: host, port: port == 0 ? 5272 : port, token: token, mesh: mesh)
+        Servers.migrate()
+        guard let id = Servers.currentId else { return nil }
+        return load(id: id)
     }
 
-    func save() {
-        let d = UserDefaults.standard
-        // A new pairing leaves the old network's node (its keys) behind; pairing with a Tailscale link too.
-        if let old = d.data(forKey: "mesh").flatMap({ try? JSONDecoder().decode(MeshServer.self, from: $0) }), old != mesh || joinKey != nil {
-            MeshNet.forget(old)
-        }
-        d.set(host, forKey: "host")
-        d.set(port, forKey: "port")
-        if let mesh, let data = try? JSONEncoder().encode(mesh) { d.set(data, forKey: "mesh") } else { d.removeObject(forKey: "mesh") }
-        if mesh != nil, let joinKey { MeshNet.saveKey(joinKey) }
-        Pairing.writeToken(token)
+    /// A saved server's pairing (the switcher).
+    static func load(id: String) -> Pairing? {
+        guard let s = Servers.all.first(where: { $0.id == id }), let token = readToken(account: id) else { return nil }
+        return Pairing(host: s.mesh?.targetHost ?? s.host, port: s.mesh?.targetPort ?? s.port, token: token, mesh: s.mesh)
     }
 
-    /// `after`: the server is told first (push off) while the Taskdesk network's node still runs.
-    static func clear(after: Task<Void, Never>? = nil) {
-        if let old = UserDefaults.standard.data(forKey: "mesh").flatMap({ try? JSONDecoder().decode(MeshServer.self, from: $0) }) { MeshNet.forget(old, after: after) }
-        UserDefaults.standard.removeObject(forKey: "mesh")
-        UserDefaults.standard.removeObject(forKey: "host")
-        Host.isServer = false
-        let q: [String: Any] = [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service]
-        SecItemDelete(q as CFDictionary)
+    /// Adds this server to the saved ones (or updates it in its place) and makes it the current one. A new join code
+    /// for a server on the Taskdesk network that is saved already starts its node afresh (new keys).
+    func save(name: String = "") {
+        Servers.migrate()
+        let list = Servers.all
+        if let mesh, joinKey != nil, list.contains(where: { $0.id == id }) { MeshNet.forget(mesh) }
+        Servers.save(Servers.upsert(list, entry(name: name)))
+        if let mesh, let joinKey { MeshNet.saveKey(joinKey, for: mesh) }
+        Pairing.writeToken(token, account: id)
+        Servers.setCurrent(id)
     }
 
     /// taskdesk://pair?host=100.x.y.z&port=5272&token=… (Tailscale), or
@@ -692,11 +691,11 @@ struct Pairing: Equatable {
         return Pairing(host: host, port: Int(get("port") ?? "") ?? 5272, token: token)
     }
 
-    /// A computer's join code (`from` made it without a token): the phone joins the network with it and then asks the
+    /// A computer's invite link (`from` made it without a token): the phone joins the network with it and then asks the
     /// server for its own phone-listener token (`POST /api/mobile/token`, Store.join).
     var needsToken: Bool { mesh != nil && token.isEmpty }
 
-    /// A computer's join code (a new server's setup, `sudo taskdesk-join`, Add a computer): control, target and key but
+    /// A computer's invite link (a new server's setup, `sudo taskdesk-join`, Add a computer): control, target and key but
     /// no token. It pairs the phone too now (`needsToken`).
     static func isComputerJoin(_ url: URL) -> Bool {
         guard url.scheme == "taskdesk", url.host == "join",
@@ -712,21 +711,37 @@ struct Pairing: Equatable {
         return p.count == 4 && p[0] == 100 && (64 ... 127).contains(p[1]) && p.allSatisfy { (0 ... 255).contains($0) }
     }
 
-    private static func readToken() -> String? {
-        let q: [String: Any] = [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service,
+    /// The token of one saved server (account = its id).
+    static func readToken(account: String) -> String? {
+        let q: [String: Any] = [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service, kSecAttrAccount as String: account,
                                 kSecReturnData as String: true, kSecMatchLimit as String: kSecMatchLimitOne]
         var out: AnyObject?
         guard SecItemCopyMatching(q as CFDictionary, &out) == errSecSuccess, let data = out as? Data else { return nil }
         return String(data: data, encoding: .utf8)
     }
 
-    private static func writeToken(_ token: String) {
-        let q: [String: Any] = [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service]
-        SecItemDelete(q as CFDictionary)
-        var add = q
+    static func writeToken(_ token: String, account: String) {
+        deleteToken(account: account)
+        var add: [String: Any] = [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service, kSecAttrAccount as String: account]
         add[kSecValueData as String] = Data(token.utf8)
         add[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
         SecItemAdd(add as CFDictionary, nil)
+    }
+
+    static func deleteToken(account: String) {
+        SecItemDelete([kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service, kSecAttrAccount as String: account] as CFDictionary)
+    }
+
+    /// Every saved token (the last server removed).
+    static func deleteAllTokens() {
+        SecItemDelete([kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service] as CFDictionary)
+    }
+
+    /// Servers.migrate: the one token of older builds (an item without an account) moves to `account`. Only called
+    /// while no saved list exists, so that item is the only one of the service.
+    static func adoptLegacyToken(account: String) {
+        let q: [String: Any] = [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service]
+        SecItemUpdate(q as CFDictionary, [kSecAttrAccount as String: account] as CFDictionary)
     }
 }
 
@@ -745,7 +760,7 @@ enum APIError: LocalizedError {
                 return Host.isServer ? tr("The server is not reachable right now. Check your phone's connection.") : tr("Taskdesk is not reachable right now. Check your phone's connection.")
             }
             return Host.isServer ? tr("The server is not reachable right now. Is Tailscale on?") : tr("Taskdesk is not reachable right now. Is Tailscale on?")
-        case let .mesh(msg): return tr("Cannot join the Taskdesk network: {error}", ["error": msg])
+        case let .mesh(msg): return tr("Cannot connect to the Taskdesk network: {error}", ["error": msg])
         case .viewOnly: return Host.isServer ? tr("Offline: view only. Nothing is sent until the server is reachable again.") : tr("Offline: view only. Nothing is sent until Taskdesk is reachable again.")
         }
     }
@@ -1240,8 +1255,14 @@ struct API {
     /// `voice`: a recording as the task (`prompt` may be empty then; the title says "Voice message" until the transcript is in).
     /// `id`: picked by the app; it is also the send's Idempotency-Key (`newTaskKey`), so the same new task sent again (a
     /// try whose answer was lost, Open New task after "Not started", the voice outbox) never starts a second task.
-    func newTask(prompt: String, cwd: String, place: String? = nil, id: String? = nil, incognito: Bool = false, voice: String? = nil, voiceText: Bool = false) async throws -> TaskItem {
+    /// `provider`/`model`: the model picked on New task (none: the default model; "auto": Automatic); `traits` its
+    /// options (reasoning, speed, …), not for an incognito task.
+    func newTask(prompt: String, cwd: String, place: String? = nil, id: String? = nil, incognito: Bool = false, voice: String? = nil, voiceText: Bool = false,
+                 provider: String? = nil, model: String? = nil, traits: ModelOptions.Traits? = nil) async throws -> TaskItem {
         var body: [String: Any] = ["prompt": prompt, "cwd": cwd]
+        if let provider, !provider.isEmpty { body["provider"] = provider }
+        if let model, !model.isEmpty { body["model"] = model }
+        if let traits, !traits.isEmpty, !incognito { body["traits"] = traits.mapValues { v -> Any in v.string ?? v.isOn } }
         if let voice { body["voice"] = voice }
         if voice != nil, voiceText { body["voiceText"] = true }
         if incognito { body["incognito"] = true }

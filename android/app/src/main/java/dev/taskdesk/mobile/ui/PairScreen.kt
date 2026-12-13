@@ -10,6 +10,11 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
@@ -54,10 +59,11 @@ private enum class Cam { Asking, Granted, Denied, None }
  * code or a computer's join code (the phone joins and asks for its own token, Store.join), a phone code from Settings ›
  * Places › Taskdesk network (a ⇧I code of a Tailscale server still pairs until that code goes, TAS-298). This screen asks for the camera and scans right
  * away; typing the details (or pasting the link) is the fallback below, opened by itself when the camera is denied or
- * missing. The phone's own camera app still opens such a link here too.
+ * missing. The phone's own camera app still opens such a link here too. `adding`: "Add server" (Settings › Server,
+ * the list's switcher): a pairing adds the server and switches to it.
  */
 @Composable
-fun PairScreen(onPair: (String) -> Boolean, onBack: (() -> Unit)? = null, joining: Boolean = false, joinError: String? = null) {
+fun PairScreen(onPair: (String) -> Boolean, onBack: (() -> Unit)? = null, joining: Boolean = false, joinError: String? = null, adding: Boolean = false) {
     val p = LocalPalette.current
     val clip = LocalClipboardManager.current
     val context = LocalContext.current
@@ -99,7 +105,7 @@ fun PairScreen(onPair: (String) -> Boolean, onBack: (() -> Unit)? = null, joinin
             androidx.activity.compose.BackHandler { onBack() }
             TextButton(onClick = onBack, contentPadding = PaddingValues(0.dp)) { Text(tr("Back")) }
         }
-        Text(tr("Connect to Taskdesk"), style = MaterialTheme.typography.headlineSmall, color = p.ink)
+        Text(if (adding) tr("Add server") else tr("Connect to Taskdesk"), style = MaterialTheme.typography.headlineSmall, color = p.ink)
         Text(
             tr("Scan any Taskdesk code: your server's setup code, a computer code or a phone code from Settings › Places › Taskdesk network."),
             color = p.inkMuted,
@@ -110,7 +116,7 @@ fun PairScreen(onPair: (String) -> Boolean, onBack: (() -> Unit)? = null, joinin
         if (joining) Box(frame.background(p.inkMuted.copy(alpha = 0.08f)), contentAlignment = Alignment.Center) {
             Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(14.dp)) {
                 CircularProgressIndicator(color = p.ink)
-                Text(tr("Joining your server…"), color = p.ink, style = MaterialTheme.typography.titleMedium)
+                Text(tr("Connecting to your server…"), color = p.ink, style = MaterialTheme.typography.titleMedium)
                 Text(tr("This can take up to a minute."), color = p.inkMuted, style = MaterialTheme.typography.bodySmall)
             }
         } else when (cam) {
@@ -160,7 +166,7 @@ fun PairScreen(onPair: (String) -> Boolean, onBack: (() -> Unit)? = null, joinin
             OutlinedTextField(
                 value = link,
                 onValueChange = { link = it; badLink = false },
-                label = { Text(tr("Or paste the connection link or join code")) },
+                label = { Text(tr("Or paste the connection link or invite link")) },
                 isError = badLink,
                 supportingText = {
                     if (badLink) Text(tr("Not a Taskdesk code."))
