@@ -14,6 +14,7 @@ import { githubReportPrompt } from '../prompts.ts';
 import type { Router } from './router.ts';
 import { expandHome, json, jsonCached, jsonCachedBy, readBody, route } from './router.ts';
 import { archivePage, archiveQuery, listOf, slimTask } from '../tasklist.ts';
+import { eventsCacheKey, paginateEvents, parseEventsQuery, useSharedEventsCache } from '../eventspage.ts';
 import { modelFor } from './accounts.ts';
 import { listAccounts } from '../accounts.ts';
 import { folders, gitInfoAs } from './system.ts';
@@ -26,7 +27,7 @@ import { unsupported } from '../engines.ts';
 import { autoStart, defaultProvider, subscriptionOf } from '../modelready.ts';
 import { afterCardCommand, explainText, withNote } from '../asks.ts';
 import { approveCardCommand, autoBy, log as logMac, macAuto, setMacAuto, setMacNotify } from '../macchannel.ts';
-import { addEvent, copyEvents, createTask, getEvents, getTask, listTasks, tasksFor, tasksVersion, patchEvent, updateTask, deleteTask, type ChatEvent, type Command, type CreatedBy, type Task } from '../store.ts';
+import { addEvent, copyEvents, createTask, eventPatches, eventsRev, getEvents, getTask, listTasks, tasksFor, tasksVersion, patchEvent, updateTask, deleteTask, type ChatEvent, type Command, type CreatedBy, type Task } from '../store.ts';
 import { isEmoji, toggleReaction, reactTarget } from '../../web/reactions.ts';
 import { issueKeys, linearIssues } from '../linear.ts';
 import { openTerminal, plainTail } from '../terminal.ts';
@@ -957,7 +958,16 @@ export function register(router: Router) {
       if (task.incognito && method !== 'GET' && ['place', 'fork', 'command', 'terminal', 'open-claude'].includes(action)) return json(res, 400, { error: action === 'place' ? INCOGNITO_ONLY_HERE : 'Not for an incognito task: it has no folder on this server.' });
       // The whole task (the list leaves out its session details, tasklist.ts): the open task's chat and panel.
       if (method === 'GET' && action === undefined && parts.length === 3) return can(ctx, task, 'read') ? json(res, 200, task) : json(res, 404, { error: 'No such task' });
-      if (method === 'GET' && action === 'events') return jsonCached(req, res, getEvents(task.id)); // ETag: a poll of an unchanged chat gets a 304
+      // Optional ?limit, ?before=<id>, ?after=<id> pagination/delta-sync (eventspage.ts); without params returns the legacy full array.
+      // Unpaged and default-limit tail polls share eventsRev-keyed jsonCachedBy; cursor or custom-limit queries use jsonCached
+      // so arbitrary query parameters cannot churn or evict the shared jsonCachedBy map.
+      if (method === 'GET' && action === 'events') {
+        const q = parseEventsQuery(url);
+        if ('error' in q) return json(res, 400, { error: q.error });
+        const build = () => (q.paged ? paginateEvents(getEvents(task.id), q, eventPatches(task.id)) : getEvents(task.id));
+        if (!useSharedEventsCache(q)) return jsonCached(req, res, build());
+        return jsonCachedBy(req, res, eventsCacheKey('web', task.id, q), eventsRev(task.id), build);
+      }
       if (method === 'GET' && action === 'info') {
         const g = await gitInfoAs(task.owner ? getPerson(task.owner) : undefined, task.cwd);
         // A task in a git folder turns Developer on for its owner (web/features.ts).

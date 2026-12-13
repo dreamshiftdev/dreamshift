@@ -14,8 +14,9 @@ import { execFile, execFileSync } from 'node:child_process';
 import { randomBytes, timingSafeEqual } from 'node:crypto';
 import type { Duplex } from 'node:stream';
 import { isPlanTool } from '../web/plan.ts';
-import { DATA_DIR, getEvents, getTask, listTasks, shownTasks, tasksVersion, type ChatEvent, type Task } from './store.ts';
+import { DATA_DIR, eventPatches, eventsRev, getEvents, getTask, listTasks, shownTasks, tasksVersion, type ChatEvent, type Task } from './store.ts';
 import { archivePage, archiveQuery, listOf, slimTask } from './tasklist.ts';
+import { eventsCacheKey, paginateEvents, parseEventsQuery, useSharedEventsCache } from './eventspage.ts';
 import { can } from './authz.ts';
 import { LOCAL_CTX, type Ctx } from './ctx.ts';
 import { getPerson, isMultiplayer, listPeople, personByLogin } from './people.ts';
@@ -702,8 +703,17 @@ export function mobileHandler(api: ApiHandler, media: Handler, whois: Whois = ta
           const task = getTask(parts[2]);
           // Same rule as the web's events route: the WhatsApp chat is its owner's alone (authz.ts `can`).
           if (!task || !can(ctx, task, 'read')) return json(res, 404, { error: 'No such task' });
-          // gzipped with an ETag: the open chat polls every 2.5 s and mostly gets a 304 without a body.
-          return void jsonCached(req, res, slimEvents(getEvents(task.id)));
+          const q = parseEventsQuery(url);
+          if ('error' in q) return json(res, 400, { error: q.error });
+          const build = () => {
+            if (!q.paged) return slimEvents(getEvents(task.id));
+            const page = paginateEvents(getEvents(task.id), q, eventPatches(task.id));
+            return { ...page, events: slimEvents(page.events) };
+          };
+          // Unpaged and default-limit tail polls share eventsRev-keyed jsonCachedBy; cursor or custom-limit queries use
+          // jsonCached so arbitrary query parameters cannot churn the shared jsonCachedBy map.
+          if (!useSharedEventsCache(q)) return void jsonCached(req, res, build());
+          return void jsonCachedBy(req, res, eventsCacheKey('phone', task.id, q), eventsRev(task.id), build);
         }
         // The push stream (mobilestream.ts): Server-Sent Events that say when the list or a chat changed, so the app
         // loads them then instead of polling; only about tasks this person may read.
