@@ -355,6 +355,8 @@ export const DE_PAGES: Record<string, string> = {
   'Taskdesk is 23 changes behind. Update now, tasks resume by themselves.': 'Taskdesk liegt 23 Änderungen zurück. Jetzt aktualisieren, Aufgaben laufen von selbst weiter.',
   '{tone} inline: that token was not accepted.': '{tone} inline: Dieses Token wurde nicht angenommen.',
   'index {size}': 'Index {size}',
+  'List price is not a bill.': 'Der Listenpreis ist keine Rechnung.',
+  "It is what these tokens would cost at the API's pay-per-token prices, a hypothetical number. Claude accounts pay a flat plan, so for them it only shows how fast the limits fill. What you really pay is “actually paid”.": 'Er zeigt, was diese Tokens zu den API-Preisen pro Token kosten würden, also eine hypothetische Zahl. Claude-Konten zahlen einen festen Tarif, für sie zeigt er nur, wie schnell sich die Limits füllen. Was du wirklich zahlst, steht unter „tatsächlich bezahlt“.',
   'list price · everyone': 'Listenpreis · alle',
   'list price · your tasks': 'Listenpreis · deine Aufgaben',
   'model calls': 'Modellaufrufe',

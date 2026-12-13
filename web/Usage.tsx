@@ -13,6 +13,7 @@ import { Progress, Select, Segmented, Badge, Button, Card, IconButton, SkeletonR
 import { UsageBars } from "./dialogs.tsx";
 import { personColor, personName } from "./team.ts";
 import { isTyping } from "./typing.ts";
+import { I } from "./icons.tsx";
 import { getLang, langLocale, t, uiLocale, useT } from "./i18n.ts";
 
 // English keeps its "en" number format; German uses de-DE.
@@ -335,6 +336,12 @@ export function UsagePage({ onOpenTask }: { onOpenTask?: (id: string) => void })
                 <span className="muted">{tr("a day: before → since 3 Dec")}</span>
               </Card>
             )}
+          </div>
+          <div className="note info unote" role="note">
+            <span className="unote-icon" aria-hidden>{I.info()}</span>
+            <span>
+              <b>{tr("List price is not a bill.")}</b> {tr("It is what these tokens would cost at the API's pay-per-token prices, a hypothetical number. Claude accounts pay a flat plan, so for them it only shows how fast the limits fill. What you really pay is “actually paid”.")}
+            </span>
           </div>
           <Limits />
           <SetGroup title={month ? monthName(month) : tr("Per day")}>
