@@ -212,6 +212,26 @@ test('a fixed language reaches the Automatic engines; only German and English ge
   assert.ok(unknown.prompt.startsWith(mixed));
 });
 
+test('an engine that refuses the language code is asked again without it (Voxtral refuses he, sw, cy, …)', async () => {
+  const calls: (string | null)[] = [];
+  globalThis.fetch = (async (_url: string, init: { body: FormData }) => {
+    const lang = init.body.get('language') as string | null;
+    calls.push(lang);
+    if (lang) return new Response(JSON.stringify({ error: { message: `HTTP 400: Model does not support language '${lang}'` } }), { status: 400 });
+    return new Response(JSON.stringify({ text: words(40) }), { status: 200 });
+  }) as typeof fetch;
+  assert.equal(await transcribe(wav(12), 'sw'), words(40));
+  assert.deepEqual(calls, ['sw', null]);
+  // Another 400 is no language problem: no second call.
+  calls.length = 0;
+  globalThis.fetch = (async (_url: string, init: { body: FormData }) => {
+    calls.push(init.body.get('language') as string | null);
+    return new Response(JSON.stringify({ error: { message: 'file too short' } }), { status: 400 });
+  }) as typeof fetch;
+  await assert.rejects(transcribe(wav(12), 'sw'));
+  assert.ok(calls.every((l) => l === 'sw'), String(calls));
+});
+
 test("legacyLanguage: Whisper's two-letter code, else auto", () => {
   assert.equal(legacyLanguage('tr'), 'tr');
   assert.equal(legacyLanguage('pt-BR'), 'pt');

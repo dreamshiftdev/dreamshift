@@ -252,21 +252,31 @@ function engines(person: string | null | undefined, voice: boolean): Engine[] {
 }
 
 async function cloudCall(wav: Buffer, language: string, e: Engine, signal?: AbortSignal): Promise<string> {
-  const form = new FormData();
-  form.append('file', new Blob([new Uint8Array(wav)], { type: 'audio/wav' }), 'audio.wav');
-  form.append('model', e.model);
-  form.append('response_format', 'json');
   // The prompt sets style and vocabulary; German and English are often mixed in one sentence. Another fixed language
   // gets the vocabulary only: the German sentence would name the wrong languages for it.
   const mixed = language === 'auto' || language === 'de' || language === 'en';
-  form.append('prompt', mixed ? `Deutsch und Englisch, oft gemischt. ${VOCAB}` : VOCAB);
-  if (language !== 'auto') form.append('language', language);
-  const res = await fetch(e.url, {
-    method: 'POST',
-    headers: { authorization: `Bearer ${e.key}` },
-    body: form,
-    signal: signal ? AbortSignal.any([AbortSignal.timeout(e.ms), signal]) : AbortSignal.timeout(e.ms),
-  });
+  const send = (withLanguage: boolean) => {
+    const form = new FormData();
+    form.append('file', new Blob([new Uint8Array(wav)], { type: 'audio/wav' }), 'audio.wav');
+    form.append('model', e.model);
+    form.append('response_format', 'json');
+    form.append('prompt', mixed ? `Deutsch und Englisch, oft gemischt. ${VOCAB}` : VOCAB);
+    if (withLanguage) form.append('language', language);
+    return fetch(e.url, {
+      method: 'POST',
+      headers: { authorization: `Bearer ${e.key}` },
+      body: form,
+      signal: signal ? AbortSignal.any([AbortSignal.timeout(e.ms), signal]) : AbortSignal.timeout(e.ms),
+    });
+  };
+  let res = await send(language !== 'auto');
+  // Not every engine knows every Whisper code: Voxtral on OpenRouter refuses 42 of them (he, sw, cy, kk, …) with 400 or
+  // 422. The same engine then detects the language, as before the code was sent.
+  if ((res.status === 400 || res.status === 422) && language !== 'auto') {
+    const why = await res.text();
+    if (!/language/i.test(why)) throw new Error(`${e.name} ${res.status}: ${why.slice(0, 200)}`);
+    res = await send(false);
+  }
   if (!res.ok) throw new Error(`${e.name} ${res.status}: ${(await res.text()).slice(0, 200)}`);
   const text = (((await res.json()) as { text?: string }).text ?? '').replace(/\s+/g, ' ').trim();
   return HALLUCINATIONS.test(text) || text.startsWith('Deutsch und Englisch, oft gemischt') ? '' : text;
