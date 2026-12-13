@@ -376,4 +376,15 @@ export const DE_SERVER: Record<string, string> = {
   "You, the first person": "Du, die erste Person",
   "Firewall and automatic updates": "Firewall und automatische Updates",
   "Your invite link": "Dein Einladungslink",
+  // "Sign in on <computer>" (server/signinoncomputer.ts, routes/computerimport.ts)
+  "{computer} is offline. Open the sign-in page here instead.": "{computer} ist offline. Öffne die Anmeldeseite stattdessen hier.",
+  "{computer} has no default browser set (xdg-open is missing). Open the sign-in page here instead.": "Auf {computer} ist kein Standardbrowser eingerichtet (xdg-open fehlt). Öffne die Anmeldeseite stattdessen hier.",
+  "{computer} did not open it: {why}": "{computer} hat sie nicht geöffnet: {why}",
+  "{computer} did not open it (exit {n}). Open the sign-in page here instead.": "{computer} hat sie nicht geöffnet (Exit {n}). Öffne die Anmeldeseite stattdessen hier.",
+  "Pick ChatGPT, Google Gemini or OpenRouter.": "Wähle ChatGPT, Google Gemini oder OpenRouter.",
+  "Your computer is not connected. Open the sign-in page here instead.": "Dein Computer ist nicht verbunden. Öffne die Anmeldeseite stattdessen hier.",
+  "OpenRouter is not set up here yet.": "OpenRouter ist hier noch nicht eingerichtet.",
+  "This sign-in has ended. Start it again.": "Diese Anmeldung ist beendet. Starte sie neu.",
+  "The sign-in page is not there yet. Try again in a moment.": "Die Anmeldeseite ist noch nicht da. Versuche es gleich noch einmal.",
+  "That is not a sign-in page Taskdesk opens on your computer.": "Das ist keine Anmeldeseite, die Taskdesk auf deinem Computer öffnet.",
 };

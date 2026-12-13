@@ -895,6 +895,10 @@ const rawApi = {
   claudeFromComputerStart: (mac?: string) => call<ClaudeKeyView>('POST', '/api/import-computer/claude', { mac }),
   claudeFromComputerCode: (id: string, code: string) => call<ClaudeKeyView>('POST', '/api/import-computer/claude/code', { id, code }),
   claudeFromComputerCancel: (id: string) => call<ClaudeKeyView>('POST', '/api/import-computer/claude/cancel', { id }),
+  /** "Sign in on <computer>" (server/signinoncomputer.ts): the paired computer while it is online, else null. Server only. */
+  signInComputer: () => call<{ computer: SignInComputer | null }>('GET', '/api/import-computer/signin'),
+  /** Opens the sign-in page of Codex's or Antigravity's login terminal, or a new OpenRouter sign-in, in the computer's default browser. */
+  signInOnComputer: (body: { provider: 'codex' | 'antigravity' | 'openrouter'; terminalId?: string; providerId?: string; mac?: string }) => call<{ computer: string; code: string | null }>('POST', '/api/import-computer/signin', body),
   importComputerScan: (mac?: string, passwords?: boolean) => call<ImportScan>('POST', '/api/import-computer/scan', { mac, ...(passwords ? { passwords: true } : {}) }),
   importComputerRun: (parts: ImportPartId[], passwords?: { path: string; vault: string }, mac?: string) => call<{ results: ImportResult[]; summary: string; computer: ImportComputerInfo }>('POST', '/api/import-computer/run', { parts, passwords, mac }),
   /** Opens the import list (Settings › Import from your computer) in the person's open windows. Agents may call it (the setup checklist's `import` item); the import itself stays the person's click. Server only. */
@@ -1354,6 +1358,7 @@ export type ImportPart = {
 export type ImportScan = { computer: ImportComputerInfo; at: number; parts: ImportPart[] };
 export type ImportResult = { id: ImportPartId; state: 'done' | 'skipped' | 'failed'; detail: string };
 /** "Use Claude from <computer>" (server/claudefromcomputer.ts): offered when the computer is signed in to Claude Code. */
+export type SignInComputer = { id: string; name: string; platform: 'mac' | 'windows' | 'linux' };
 export type ClaudeOffer = { computer: { id: string; name: string; platform: 'mac' | 'windows' | 'linux' }; email: string | null };
 export type ClaudeKeyLine = 'waiting' | 'codeSent' | 'saving' | 'done' | 'noClaude' | 'ended' | 'refused' | 'slow' | 'cancelled' | 'saveFailed';
 /** The key being made on the computer: never the token. */

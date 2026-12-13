@@ -1,9 +1,12 @@
 // The tour's agent connection: pick a model account and connect it right here, without leaving the tour.
 // Claude (sign in in the browser), Codex or Google Antigravity (sign in), OpenRouter (an API key) or a local model (Ollama, LM Studio).
 // Sign-in opens in the browser. The terminal is an alternative, and keys go straight to the key store.
+// On a server with the paired computer online, ChatGPT, Google and OpenRouter can open their page on that computer
+// ("Sign in on <computer>", server/signinoncomputer.ts); the sign-in itself still runs on the server.
 import { CopySignInLink } from './CopySignInLink.tsx';
 import { useEffect, useRef, useState } from 'react';
-import { api, type ClaudeKeyView, type ClaudeOffer, type ProviderKind, type ProviderStatus } from './api.ts';
+import { api, type ClaudeKeyView, type ClaudeOffer, type ProviderKind, type ProviderStatus, type SignInComputer } from './api.ts';
+import { opensOnComputer, remoteButton, remoteLine, type RemoteState } from './signinoncomputer.ts';
 import { keyLine, keyStep, offerChoice } from './claudefromcomputer.ts';
 import { KIND_INFO } from './dialogs.tsx';
 import { Logo } from './Logo.tsx';
@@ -12,7 +15,7 @@ import { TourSignIn } from './TourSignIn.tsx';
 import { reserveLoginTab, type BrowserProvider } from './tourSignIn.ts';
 import { AddAccount } from './Team.tsx';
 import { InstallList } from './TourInstall.tsx';
-import { useT, useTN } from './i18n.ts';
+import { useT, useTN, serverText } from './i18n.ts';
 import { Button, Card } from './ui.tsx';
 import { buttonClass } from './ui/classes.ts';
 import { Button as UiButton } from './components/ui/button.tsx';
@@ -92,6 +95,23 @@ export function ConnectModel({ server, shared, admin = false, claudeInstalled, o
       live = false;
     };
   }, [server]);
+  // "Sign in on <computer>" for ChatGPT, Google Gemini and OpenRouter (server/signinoncomputer.ts): the paired computer
+  // while it is online. Their sign-in runs on this server as before; only the page opens in the computer's browser.
+  const [computer, setComputer] = useState<SignInComputer | null>(null);
+  useEffect(() => {
+    if (!server) return;
+    let live = true;
+    api
+      .signInComputer()
+      .then((r) => live && setComputer(r.computer))
+      .catch(() => {});
+    return () => {
+      live = false;
+    };
+  }, [server]);
+  const desktop = navigator.userAgent.includes('Electron');
+  const onComputer = opensOnComputer({ server, computer, desktop });
+  const [orRemote, setOrRemote] = useState<RemoteState | null>(null);
   const fromComputer = offer ? offerChoice(offer) : null;
   const choices: { id: Pick; label: string; note: string; kind: ProviderKind; go: string; own?: boolean }[] = fromComputer ? [{ id: 'computer', kind: 'claude', own: true, ...fromComputer }, ...CHOICES] : CHOICES;
 
@@ -108,6 +128,7 @@ export function ConnectModel({ server, shared, admin = false, claudeInstalled, o
     setMissingEngine(null);
     setTeamClaude(false);
     setOpenRouterUrl(null);
+    setOrRemote(null);
     setLocal(null);
     setNote(null);
   };
@@ -124,7 +145,9 @@ export function ConnectModel({ server, shared, admin = false, claudeInstalled, o
   };
   const choice = choices.find((x) => x.id === sel) ?? choices[0];
   useEffect(() => {
-    bindFoot({ picked: !!pick, label: choice.own ? choice.go : tr(choice.go), go: () => start(sel), other: () => chooseAnother() });
+    // On the computer: ChatGPT's and Google's main button says where the page opens.
+    const there = onComputer && computer && (choice.id === 'codex' || choice.id === 'antigravity');
+    bindFoot({ picked: !!pick, label: choice.own ? choice.go : there ? tr('Sign in on {computer}', { computer: computer.name }) : tr(choice.go), go: () => start(sel), other: () => chooseAnother() });
   });
 
   const localPollSeq = useRef(0);
@@ -164,7 +187,8 @@ export function ConnectModel({ server, shared, admin = false, claudeInstalled, o
   ) => {
     if (busy) return;
     reset();
-    const tab = terminal ? null : reserveLoginTab();
+    // On the computer (a server viewed from a phone or another browser): no tab here, the page opens there.
+    const tab = terminal || (onComputer && provider !== 'claude') ? null : reserveLoginTab();
     const label = tr('{name}: sign in', { name: tr(LABEL[provider]) });
     setShowTerminal(terminal);
     setBusy(true);
@@ -203,6 +227,23 @@ export function ConnectModel({ server, shared, admin = false, claudeInstalled, o
     } catch (e) {
       tab?.close();
       setNote((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  /** OpenRouter's sign-in page in the computer's browser: the server mints the link and opens it there. */
+  const openRouterOnComputer = async () => {
+    if (busy || !computer) return;
+    setBusy(true);
+    setNote(null);
+    setOrRemote({ state: 'opening' });
+    try {
+      const p = await ensure('openrouter');
+      await api.signInOnComputer({ provider: 'openrouter', providerId: p.id, mac: computer.id });
+      setOrRemote({ state: 'open', code: null });
+    } catch (e) {
+      setOrRemote({ state: 'failed', message: serverText((e as Error).message) });
     } finally {
       setBusy(false);
     }
@@ -322,7 +363,7 @@ export function ConnectModel({ server, shared, admin = false, claudeInstalled, o
           {!login && !keyForm && (
             <div className="tm-actions">
               <Button variant="primary" disabled={busy || signInBlocked} title={signInBlocked ? tr('Install Claude Code first') : undefined} onClick={() => void begin(pick)}>
-                {pick === 'claude' ? tr('Open claude.com') : pick === 'codex' ? tr('Sign in with ChatGPT') : tr('Sign in with Google')}
+                {pick === 'claude' ? tr('Open claude.com') : onComputer && computer ? tr('Sign in on {computer}', { computer: computer.name }) : pick === 'codex' ? tr('Sign in with ChatGPT') : tr('Sign in with Google')}
               </Button>
             </div>
           )}
@@ -343,6 +384,8 @@ export function ConnectModel({ server, shared, admin = false, claudeInstalled, o
               terminal={showTerminal}
               // Claude and Codex already open the local computer's browser from their login commands.
               openAutomatically={server || login.provider === 'antigravity' || !navigator.userAgent.includes('Electron')}
+              computer={login.provider === 'claude' ? null : computer}
+              onComputer={onComputer && login.provider !== 'claude'}
               cancel={cancelLogin}
               onConnected={onConnected}
               onRetry={reset}
@@ -367,6 +410,19 @@ export function ConnectModel({ server, shared, admin = false, claudeInstalled, o
         </>
       )}
 
+      {pick === 'openrouter' && computer && (
+        // The server mints the sign-in link and opens it on the computer; it comes back to this server's own sign-in
+        // address (or its https address), so it works also where this page cannot receive it.
+        <>
+          {orRemote && <p className={`tm-note${orRemote.state === 'failed' ? ' err' : ''}`} role="status">{remoteLine('openrouter', orRemote, computer.name)}</p>}
+          <div className="tm-actions">
+            <Button variant={onComputer ? 'primary' : undefined} size={onComputer ? undefined : 'sm'} disabled={busy} onClick={() => void openRouterOnComputer()}>
+              {orRemote ? remoteButton(computer.name, true) : tr('Sign in on {computer}', { computer: computer.name })}
+            </Button>
+          </div>
+        </>
+      )}
+
       {pick === 'openrouter' && canAuthorizeOpenRouter && (
         <div className="tm-actions">
           {openRouterUrl ? (
@@ -374,7 +430,7 @@ export function ConnectModel({ server, shared, admin = false, claudeInstalled, o
               <a href={openRouterUrl} target="_blank" rel="noreferrer" data-here="">{tr('Open sign-in page')}</a>
             </UiButton>
           ) : (
-            <Button variant="primary" disabled={busy} onClick={() => void authorizeOpenRouter()}>{tr('Sign in with OpenRouter')}</Button>
+            <Button variant={onComputer ? undefined : 'primary'} size={onComputer ? 'sm' : undefined} disabled={busy} onClick={() => void authorizeOpenRouter()}>{onComputer ? tr('Sign in here instead') : tr('Sign in with OpenRouter')}</Button>
           )}
           {openRouterUrl && <CopySignInLink key={openRouterUrl} url={openRouterUrl} />}
           {openRouterUrl && <Button size="sm" disabled={busy} onClick={() => void authorizeOpenRouter()}>{tr('Start again')}</Button>}
