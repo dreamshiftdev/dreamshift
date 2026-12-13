@@ -205,7 +205,26 @@ data class ChatEvent(
     /** A decision stack (kind "stack", server/stack.ts; Stack.kt): its title and cards. `closed` says why it closed. */
     val title: String? = null,
     val cards: List<StackCard>? = null,
+    /** Questions on an ask card's options or a done card's next steps, and the agent's answers (server/cardqa.ts). */
+    val qa: List<CardQuestion>? = null,
+    /** user rows: a question on a card (server/cardqa.ts); the card shows it with its answer, the chat leaves it out. */
+    val cardQ: CardQ? = null,
 )
+
+/** A question on a card and the agent's answer (server/cardqa.ts): `option` the option (or next step) it is about, null
+ *  the whole card; `a` null while the agent has not answered. */
+@Serializable data class CardQuestion(
+    val id: String = "",
+    val q: String = "",
+    val option: Int? = null,
+    val by: String? = null,
+    val at: Double = 0.0,
+    val a: String? = null,
+    val aAt: Double? = null,
+    val media: List<String>? = null,
+    val fromChat: Boolean? = null,
+)
+@Serializable data class CardQ(val card: String = "", val stackCard: String? = null, val q: String = "")
 
 @Serializable data class StackItem(val label: String = "", val url: String? = null)
 @Serializable data class StackDecision(val option: Int = 0, val label: String = "", val reply: String? = null, val note: String? = null, val skip: List<Int>? = null, val by: String? = null, val at: Double? = null, val sent: Boolean? = null)
@@ -227,6 +246,11 @@ data class ChatEvent(
     val note: String? = null,
     val link: Link? = null,
     val changed: StackChanged? = null,
+    /** Screenshots or videos (a UI change: before and after) with a caption each ("" for none). */
+    val media: List<String>? = null,
+    val captions: List<String>? = null,
+    /** Questions on the card; an open one moves it to the end of the queue (Stacks.queue). */
+    val qa: List<CardQuestion>? = null,
 )
 
 /** A folder for a new task (GET /api/folders). */

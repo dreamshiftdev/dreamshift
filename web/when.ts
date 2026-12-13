@@ -43,7 +43,7 @@ export const whenText = (ms: number, nowMs = Date.now(), tr: Tr = plain, locale?
   const sameDay = (a: Date, b: Date) => a.toDateString() === b.toDateString();
   if (sameDay(d, now)) return tr('today {time}', { time: timeStr });
   if (sameDay(d, addDays(now, 1))) return tr('tomorrow {time}', { time: timeStr });
-  if (ms - nowMs < 6 * DAY) return `${new Intl.DateTimeFormat(locale, { weekday: 'short' }).format(d)} ${timeStr}`;
+  if (ms >= nowMs && ms - nowMs < 6 * DAY) return `${new Intl.DateTimeFormat(locale, { weekday: 'short' }).format(d)} ${timeStr}`;
   return new Intl.DateTimeFormat(locale, { weekday: 'short', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }).format(d);
 };
 

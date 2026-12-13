@@ -189,8 +189,9 @@ field, or start the app once with `--server=https://…`. File › Server › Ad
 
 **Updates:** the installed app checks GitHub Releases a minute after it starts and every 5 minutes (like the Mac's update job), downloads a new
 version in the background and starts it the next time the app starts (it starts at sign-in). File › Update Now (⇧U, or
-⌘K "Update Taskdesk", Settings › Updates and system) gets it at once and restarts into it. A release is made by CI whenever the
-app changes on master (`.github/workflows/desktop-release.yml`, releases `desktop-v<version>`; `electron/updater.cjs`).
+⌘K "Update Taskdesk", Settings › Updates and system) gets it at once and restarts into it. CI builds the app whenever it
+changes on master (`.github/workflows/desktop-release.yml`); the app takes the files of its channel's release: the
+rolling `desktop-edge`, or the beta or stable release `vX.Y.Z…` itself (`electron/updater.cjs`).
 
 The app starts at sign-in, links and sign-ins open in your default browser, and the menu keys use Ctrl instead of ⌘. Mac only: private sessions, the
 claude.ai sign-in copy for the preview, and fn dictation (Ctrl+Alt+D works; for another app the text is left on the
@@ -237,8 +238,8 @@ The same desktop app for a Linux desktop (x86_64 and arm64; GNOME, KDE and the o
 with no server set it starts its own service on this computer (`~/.taskdesk`, http://127.0.0.1:5270, log
 `~/.taskdesk/service.log`) while the app is open, and the first start goes straight into the welcome tour; "Connect to
 a server instead" (S) on the start page makes it a window on a Taskdesk server. Nothing else to install: the app
-brings its own Node.js; the tour installs Claude Code into your home when it is missing. Three packages, all in every
-release `desktop-v<version>` and, under fixed names, on the release `desktop`:
+brings its own Node.js; the tour installs Claude Code into your home when it is missing. Three packages, all on every
+beta and stable release `vX.Y.Z…` and, under fixed names, on the release `desktop`:
 
 - **AppImage** (recommended, updates itself):
   [Taskdesk-x86_64.AppImage](https://github.com/taskdeskdev/taskdesk/releases/download/desktop/Taskdesk-x86_64.AppImage)
@@ -282,8 +283,8 @@ Connection or ⌘K (on every computer, the Mac too). The app's own service runs 
 **The repository and its key.** Everything is signed with one key, `taskdesk.asc`, fingerprint
 `1E1C 0183 C573 A490 D7CF  C87F 2BDB 2D4C B60A 0265` (check it with `gpg --show-keys taskdesk.asc`): apt's index
 (`InRelease`), dnf's `repomd.xml` and every .rpm, and `SHA256SUMS` of each release (`SHA256SUMS.asc`; `gpg --verify
-SHA256SUMS.asc SHA256SUMS` after importing the key). The packages themselves are the files of the GitHub release
-`desktop-v<version>`: apt's index sits on the release `desktop` and points into it (a flat repository,
+SHA256SUMS.asc SHA256SUMS` after importing the key). The packages themselves are the files of the stable GitHub release
+`vX.Y.Z`: apt's index sits on the release `desktop` and points into it (a flat repository,
 `https://github.com/taskdeskdev/taskdesk/releases/download/ desktop/`), dnf's repodata is on the website
 (`https://taskdesk.dev/rpm/`) and points there too. The repository file the package installs is yours to
 change: an update keeps your version (a conffile, `%config(noreplace)`).

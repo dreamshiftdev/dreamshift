@@ -55,10 +55,16 @@ Everything outside these vaults cannot be reached (service accounts cannot read 
    domain); else the fields stay filled, nothing is sent and the agent is told where the form would go (`notSent`).
    It returns only which kinds of fields it filled.
    Frames: the tab's child frames (and its out-of-process iframes) take part too, each checking its own address, so
-   a frame of another host gets nothing. The one exception is a short fixed list in the code (`FRAME_LOGINS` in
-   `server/sitelogins.ts`) of sign-in widgets a site embeds from another host, e.g. Apple's `idmsa.apple.com` in
-   App Store Connect and the Apple Developer site: such a frame fills only as a child frame whose top page
-   (`location.ancestorOrigins`) is still https on the exact host the server checked; agents cannot add to the list.
+   a frame of another site gets nothing. A child frame on another host of the tab's own site fills by one rule, no
+   list: the frame is on https and on the same registrable domain as the checked tab host by the Public Suffix List
+   with its private part (`sameSiteFrame` in `server/loginfill.ts`; e.g. Apple's `idmsa.apple.com` sign-in widget in
+   App Store Connect, both apple.com; never two tenants of a public suffix like `alice.github.io` and `bob.github.io`,
+   never a lookalike like `apple.com.evil.io`). The server decides it per frame from the frame tree and hands the
+   frame's exact host to the page, which checks it again and fills only as a child frame whose top page
+   (`location.ancestorOrigins`) is still https on the exact host the server checked. Such a frame also has to fit the
+   item by the same host rule a top page passes (`hostMatch`; on a provider's sign-in tab its own sign-in frames, such as
+   idmsa.apple.com, count too), and every frame between it and the top page must be
+   https on the tab's registrable domain (the server computes it), like `card_fill`.
    When no frame fills but a refused frame has login fields, the agent hears which host that frame is on instead of
    "open the sign-in form".
 5. Each fill is logged (site, item title, tier, task; never a value): an activity row in the task, the grant's list

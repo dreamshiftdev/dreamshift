@@ -86,9 +86,10 @@ export function Onboarding({
   const mac = canAllowMac();
   // What holds for this window (web/setupflow.ts Ctx). The server phase only in the desktop app on its own computer
   // (not a server, not the private window). ⌘K › Welcome tour: the computer-use question and the three things only.
+  // The tour from the menu needs nothing of the setup info: it starts at once, also while /api/setup is slow or fails.
   const ctx = useMemo<Ctx | null>(() => {
-    if (!setup) return null;
     if (!firstRun) return { app: false, onServer: false, canLocal: false, computer: mac, mac, bring: false, keys: true };
+    if (!setup) return null;
     const app = !!setupApp()?.joinServer && !server && !setup.private;
     return { app, onServer: server, canLocal: app, computer: server ? inElectron : mac, mac, bring: server || hasSessions !== false, keys: true };
   }, [setup, firstRun, server, mac, hasSessions]);
@@ -169,6 +170,8 @@ export function Onboarding({
 
   const setupSeq = useRef(0);
   const setupInFlight = useRef(false);
+  // The setup info did not load (the service did not answer): shown with Try again instead of "Checking…" forever.
+  const [setupFailed, setSetupFailed] = useState<string | null>(null);
   const load = useCallback((force = true) => {
     if (!force && setupInFlight.current) return;
     const seq = ++setupSeq.current;
@@ -176,9 +179,14 @@ export function Onboarding({
     api
       .setup()
       .then((s) => {
-        if (seq === setupSeq.current) setSetup(s);
+        if (seq === setupSeq.current) {
+          setSetup(s);
+          setSetupFailed(null);
+        }
       })
-      .catch(() => {})
+      .catch((e: unknown) => {
+        if (seq === setupSeq.current) setSetupFailed(e instanceof Error ? e.message : String(e));
+      })
       .finally(() => {
         if (seq === setupSeq.current) setupInFlight.current = false;
       });
@@ -465,7 +473,14 @@ export function Onboarding({
     return (
       <SetupFrame phases={[]}>
         <div className="tour-body">
-          <Shimmer>{tr('Checking…')}</Shimmer>
+          {setupFailed && !setup ? (
+            <div className="tour-failed" role="alert">
+              <p>{tr('Taskdesk could not check your setup: {error}', { error: setupFailed })}</p>
+              <Button onClick={() => load(true)}>{tr('Try again')}</Button>
+            </div>
+          ) : (
+            <Shimmer>{tr('Checking…')}</Shimmer>
+          )}
         </div>
       </SetupFrame>
     );

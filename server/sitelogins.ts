@@ -26,8 +26,9 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { createHash, randomBytes } from 'node:crypto';
-import { getDomain } from 'tldts';
 import { DATA_DIR } from './store.ts';
+import { setAside } from './setaside.ts';
+import { registrable } from './loginfill.ts';
 import { type CardMeta, type CardSecrets, type ItemMeta, type ItemSecrets, type OpRunner, runOp, slugOf } from './onepass.ts';
 import { type ManagerId, ITEM_ID, isManagerId, managerFor, managerOfToken } from './pwmanagers.ts';
 import { type Sealed, isMacKeyText, isSealed, keyCode } from './sealed.ts';
@@ -237,30 +238,11 @@ export const IDPS: { id: 'google' | 'microsoft' | 'apple'; name: string; hosts: 
   { id: 'apple', name: 'Apple', hosts: ['appleid.apple.com', 'idmsa.apple.com', 'account.apple.com'], domains: ['apple.com', 'icloud.com', 'me.com'] },
 ];
 
-/** Sign-in widgets a site embeds in a frame of another host: the frame's exact host and the exact tab hosts it may get
- *  that site's login on (loginfill.ts `frameHosts`: only as a child frame, only under a top page on that tab host).
- *  Fixed and reviewed, never from a page or an agent: App Store Connect's sign-in is Apple's idmsa widget. */
-export const FRAME_LOGINS: { frame: string; tabs: string[] }[] = [
-  { frame: 'idmsa.apple.com', tabs: ['appstoreconnect.apple.com', 'developer.apple.com'] },
-];
-
-/** The frame hosts a login may be filled into on a tab of this host (FRAME_LOGINS). */
-export function frameHostsFor(tabHost: string): string[] {
-  const t = tabHost.toLowerCase().replace(/\.$/, '');
-  return FRAME_LOGINS.filter((f) => f.tabs.includes(t)).map((f) => f.frame);
-}
-
 /** The identity provider whose sign-in page this host is, or null. */
 export const idpOf = (host: string) => {
   const h = host.toLowerCase().replace(/\.$/, '');
   return IDPS.find((p) => p.hosts.includes(h)) ?? null;
 };
-
-/** The registrable domain by the Public Suffix List, private suffixes included (vercel.app, github.io, pages.dev
- *  are suffixes, so each app is its own site); null when there is none. */
-export function registrable(host: string): string | null {
-  return getDomain(host.toLowerCase().replace(/\.$/, ''), { allowPrivateDomains: true }) || null;
-}
 
 /** localhost and IP addresses: never filled (any local user can listen on a port of the shared server). */
 const isLocal = (h: string) => h === 'localhost' || h.endsWith('.localhost') || /^\d+\.\d+\.\d+\.\d+$/.test(h) || h.includes(':');
@@ -294,36 +276,15 @@ let saved: Saved | null = null;
 
 function load(): Saved {
   if (saved) return saved;
-  // Only a missing file is a first start. Any other read error (EACCES, EIO, EMFILE, a lock on Windows) may pass:
-  // throw and keep nothing in memory, so the next call reads the file again, as issues.ts does. A file that reads but
-  // is not JSON, or not an object, stays next to it: the next save would otherwise write over every person's vaults,
-  // pairing and open requests.
-  let text: string | null = null;
   try {
-    text = fs.readFileSync(FILE, 'utf8');
+    const v = JSON.parse(fs.readFileSync(FILE, 'utf8')) as Saved;
+    if (!v || typeof v !== 'object' || Array.isArray(v)) throw new Error('not an object');
+    saved = { people: v.people ?? {}, grants: Array.isArray(v.grants) ? v.grants : [] };
   } catch (e) {
-    const code = (e as NodeJS.ErrnoException).code;
-    if (code !== 'ENOENT') throw new Error(`site-logins.json could not be read (${code ?? (e as Error).name}); nothing was changed, the next call tries again`);
+    // Only a missing file is a first start; a file that does not read is kept aside, not saved over.
+    if ((e as NodeJS.ErrnoException).code !== 'ENOENT') setAside(FILE, e);
+    saved = { people: {}, grants: [] };
   }
-  let v: unknown = null;
-  let why = '';
-  if (text !== null) {
-    try {
-      v = JSON.parse(text);
-      if (!v || typeof v !== 'object' || Array.isArray(v)) why = 'is not an object';
-    } catch (e) {
-      // The kind only: a parse error's message quotes the file, and the file holds sealed tokens.
-      why = (e as Error).name;
-    }
-  }
-  if (why) {
-    const aside = `${FILE}.broken-${Date.now()}`;
-    fs.renameSync(FILE, aside);
-    console.error(`[site-logins] site-logins.json did not read (${why}); kept as ${path.basename(aside)}`);
-    v = null;
-  }
-  const s = (v ?? {}) as Partial<Saved>;
-  saved = { people: s.people ?? {}, grants: Array.isArray(s.grants) ? s.grants : [] };
   // "Add this Mac" waited for the iPhone until 28.11.2026; the pairing does it now, so a waiting key is gone.
   for (const c of Object.values(saved.people)) delete (c as { macPending?: unknown }).macPending;
   for (const c of Object.values(saved.people)) migrateComputers(c);
@@ -893,15 +854,7 @@ export function sweep(now = Date.now()) {
   if (changed) save();
 }
 // Secrets go at their end even when nothing else happens.
-// A file that cannot be read makes load() throw; a timer must not take the service down with it.
-export function sweepTick() {
-  try {
-    sweep();
-  } catch (e) {
-    console.error(`[site-logins] sweep skipped: ${(e as Error).message}`);
-  }
-}
-setInterval(sweepTick, 30_000).unref();
+setInterval(() => sweep(), 30_000).unref();
 
 /** The task's active approval for this site that holds this item's secrets (or any item of the site). */
 export function activeFor(taskId: string, site: string, key?: string): LoginGrant | undefined {

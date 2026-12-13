@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { parseWhen, remindAtOf, suggestWhen } from './when.ts';
+import { parseWhen, remindAtOf, suggestWhen, whenText } from './when.ts';
 
 // Friday 20 Nov 2026, 12:08 local time.
 const NOW = new Date(2026, 10, 20, 12, 8).getTime();
@@ -292,4 +292,14 @@ test('every suggestion label names the time it sets', () => {
   for (const q of ['this week', 'this we', 'next week', 'tomorrow', 'tom eve', 'fri 3', 'dec 24', '2', 'tonight', 'tonight 9', 'next fr', 'in 2 hours', '3pm']) {
     for (const s of suggestWhen(q, NOW)) assert.equal(parseWhen(s.label, NOW), s.at, `${q} → ${s.label}`);
   }
+});
+
+test('whenText: a past day names its date, not just the weekday', () => {
+  // The weekday-only form means "this coming Monday"; a day weeks behind read the same, so
+  // "since your message Mon 9:00 AM" looked like an upcoming Monday.
+  const now = d(2026, 6, 15, 12); // Monday
+  assert.equal(whenText(d(2026, 5, 25, 9), now, undefined, 'en-US'), 'Mon, May 25, 9:00 AM');
+  assert.equal(whenText(d(2026, 6, 14, 9), now, undefined, 'en-US'), 'Sun, Jun 14, 9:00 AM');
+  assert.equal(whenText(d(2026, 6, 18, 9), now, undefined, 'en-US'), 'Thu 9:00 AM');
+  assert.equal(whenText(d(2026, 6, 15, 9), now, undefined, 'en-US'), 'today 9:00 AM');
 });

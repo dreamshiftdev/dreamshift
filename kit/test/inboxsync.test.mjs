@@ -32,6 +32,10 @@ test('parseAddress and stripQuoted', () => {
   assert.equal(s.stripQuoted('a\n> quoted\nb'), 'a\nb')
 })
 
+test('isAutoAddress: the no_reply underscore form is automatic (#2307)', () => {
+  assert.equal(s.isAutoAddress('no_reply@example.com'), true)
+})
+
 test('bodyOf: text/plain first, html as text', () => {
   assert.equal(s.bodyOf({ mimeType: 'multipart/alternative', parts: [{ mimeType: 'text/html', body: { data: enc('<p>Hi</p>') } }, { mimeType: 'text/plain', body: { data: enc('Hi plain') } }] }), 'Hi plain')
   assert.equal(s.bodyOf({ mimeType: 'text/html', body: { data: enc('<p>Hi &amp; bye</p><br>x') } }).trim(), 'Hi & bye\n\nx')
@@ -82,6 +86,13 @@ test('decodeEntities: lone surrogate references stay as they are', () => {
   assert.equal(s.decodeEntities('&#55296;'), '&#55296;')
 })
 
+test('tidyText: a ZWJ/ZWNJ between characters is text, at the edges it is filler (#2315)', () => {
+  assert.equal(s.tidyText(s.decodeEntities('👨&zwj;👩 family')), '👨\u200d👩 family')
+  assert.equal(s.tidyText('\u200ca\u200d'), 'a')
+  // A plain part of only invisible padding is no text at all: the HTML part is the readable one.
+  assert.equal(s.tidyText('\u200b\u200d\u200c\u200b'), '')
+  assert.equal(s.bodyOf({ mimeType: 'multipart/alternative', parts: [{ mimeType: 'text/plain', body: { data: enc('\u200b\u200d\u200c\u200b') } }, { mimeType: 'text/html', body: { data: enc('<p>Meeting moved to Friday</p>') } }] }), 'Meeting moved to Friday')
+})
 test('gmailThread: the whole thread, own mail marked, the whole Gmail inbox mirrored (promotions as automatic mail), automatic mail flagged', () => {
   const th = { id: 't1', messages: [msg('m1', 'Jane <jane@example.com>', 'Can we talk price?'), msg('m2', 'Me <me@example.com>', 'Sure', ['SENT']), msg('m3', 'Jane <jane@example.com>', 'Great, Friday?')] }
   const t = s.gmailThread(th, 'me@example.com')

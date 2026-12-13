@@ -100,8 +100,9 @@ import dev.taskdesk.mobile.api.TaskItem
 fun shownEvents(events: List<ChatEvent>): List<ChatEvent> =
     events.filter { e ->
         when (e.kind) {
-            // A voice message has no text until it is transcribed.
-            "user" -> !e.text.isNullOrBlank() || e.voice != null
+            // A voice message has no text until it is transcribed. A question on a card (server/cardqa.ts) shows in the
+            // card with its answer, not as a bubble (while it waits in the queue it stays, to take it back).
+            "user" -> (!e.text.isNullOrBlank() || e.voice != null) && (e.cardQ == null || e.queued == true)
             "assistant" -> !e.text.isNullOrBlank()
             "orchestrator" -> false
             // The step list's own tool calls: the steps line above the reply box shows them (Steps.kt).
@@ -300,16 +301,16 @@ fun ChatScreen(
     val chatLinks = remember(task?.id, task?.previews, openPreview, outerLinks) {
         object : androidx.compose.ui.platform.UriHandler { override fun openUri(uri: String) = openLink(uri) }
     }
-    // The open card folds to one line once the person sent something while it stays open (an Explain, a question):
-    // their message and the agent's answer show right above it (web/dock.ts sentAfterCard). A tap opens it again.
+    // The open card folds to one line once the person sent something while it stays open (a message in the reply box):
+    // their message and the agent's answer show right above it (web/dock.ts sentAfterCard). A tap opens it again. A
+    // question on the card itself (cardQ, CardQA.kt) never folds it: the answer shows inside the card.
     var cardFold by remember(task?.id) { mutableStateOf<String?>(null) }
     var cardOpened by remember(task?.id) { mutableStateOf<String?>(null) }
     var cardOpenedAt by remember(task?.id) { mutableStateOf(0) }
-    val sentAfter = dock.card?.let { Cards.sentAfterCard(events, it.id) } ?: 0
+    val sentAfter = dock.card?.let { c -> Cards.sentAfterCard(events, c.id) } ?: 0
     val folded = dock.card?.let { Cards.cardFolded(it.id, sent = sentAfter, fold = cardFold, opened = cardOpened, openedAt = cardOpenedAt) } ?: false
     val openCards = remember(cards, chatLinks) {
-        // An Explain folds the card at once, before the service has the click.
-        CardActions(cards.pick, { id, i -> cardFold = id; cards.explain(id, i) }, cards.remindOption, cards.remindStep, cards.run, cards.next, cards.todo, cards.archive, { url -> if (PreviewTap.of(url, task?.previews.orEmpty()) == PreviewTap.Result.Other) cards.openUrl(url) else chatLinks.openUri(url) }, cards.openBrowser, cards.answer, cards.stackPick, cards.stackUndo)
+        CardActions(cards.pick, cards.explain, cards.remindOption, cards.remindStep, cards.run, cards.next, cards.todo, cards.archive, { url -> if (PreviewTap.of(url, task?.previews.orEmpty()) == PreviewTap.Result.Other) cards.openUrl(url) else chatLinks.openUri(url) }, cards.openBrowser, cards.answer, cards.stackPick, cards.stackUndo, cards.stackAsk)
     }
     val total = rows.size + (if (dock.card != null) 1 else 0)
     // New rows scroll to the end; a fold, an unfold or a turn of the screen (the same rows) keeps where the chat was.
@@ -567,7 +568,7 @@ fun ChatScreen(
                         MediaList(Media.of(c))
                         when (c.kind) {
                             "done" -> OpenDoneCard(c, openCards)
-                            "stack" -> StackDockCard(c, StackActions(openCards.stackPick, openCards.stackUndo, openCards.openUrl))
+                            "stack" -> StackDockCard(c, StackActions(openCards.stackPick, openCards.stackUndo, openCards.openUrl, openCards.stackAsk))
                             else -> OpenAskCard(c, openCards)
                         }
                     }

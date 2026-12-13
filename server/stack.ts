@@ -2,6 +2,7 @@
 // through them one after the other, and each answer reaches the agent a few seconds later while the person goes on.
 // Pure functions over one stack event; stackflow.ts stores them and sends the answers. Tested in stack.test.ts.
 import type { Link, Option } from './store.ts';
+import type { CardQuestion } from './cardqa.ts';
 
 /** open: waits for the person. back: the agent brought it back (it needs the person again, `note` says why).
  *  decided: the person picked (sent to the agent once `decision.sent`). running / done / failed: what the agent did with
@@ -36,6 +37,13 @@ export type StackCard = {
   /** Plain words for "?": what this means for the person, written by the agent beforehand (no agent turn). */
   explain?: string;
   risks?: string[];
+  /** Screenshots or videos (a UI change: before and after), paths like a card's media. */
+  media?: string[];
+  /** A caption per media file, same order ("Before", "After"); "" for none. */
+  captions?: string[];
+  /** The person's questions on the card and the agent's answers (cardqa.ts); an open one moves the card to the end of
+   *  the queue until it is answered. */
+  qa?: CardQuestion[];
   /** Cards this one waits for: it shows "waits for …" until they are decided, and can still be decided. */
   after?: string[];
   /** A group card: several things decided at once (e.g. three small PRs); the person may leave some out. */
@@ -75,6 +83,8 @@ export type CardInput = {
   options: Option[];
   explain?: string;
   risks?: string[];
+  media?: string[];
+  captions?: string[];
   after?: string[];
   items?: StackItem[];
 };
@@ -99,6 +109,8 @@ function fromInput(c: CardInput, rev = 1): StackCard {
     options: c.options.filter((o) => o.kind !== 'remind').map((o) => ({ label: clean(o.label, 60), ...(o.reply ? { reply: clean(o.reply, 500) } : {}), ...(o.description ? { description: clean(o.description, 200) } : {}) })),
     ...(c.explain?.trim() ? { explain: clean(c.explain, 2000) } : {}),
     ...(c.risks?.length ? { risks: c.risks.map((r) => clean(r, 300)).filter(Boolean).slice(0, 6) } : {}),
+    ...(c.media?.length ? { media: c.media.slice(0, 6) } : {}),
+    ...(c.media?.length && c.captions?.some((x) => x?.trim()) ? { captions: c.media.slice(0, 6).map((_, i) => clean(c.captions?.[i], 60)) } : {}),
     ...(c.after?.length ? { after: [...new Set(c.after)].filter((a) => a !== c.id) } : {}),
     ...(c.items?.length ? { items: c.items.slice(0, 20).map((i) => ({ label: clean(i.label, 200), ...(i.url ? { url: i.url } : {}) })) } : {}),
     rev,
@@ -142,6 +154,8 @@ export function applyChange(stack: Stack, ch: Change, now = Date.now()): ChangeR
       options: u.options ?? c.options,
       explain: u.explain ?? c.explain,
       risks: u.risks ?? c.risks,
+      media: u.media ?? c.media,
+      captions: u.media ? u.captions : (u.captions ?? c.captions),
       after: u.after ?? c.after,
       items: u.items ?? c.items,
     };
@@ -161,6 +175,8 @@ export function applyChange(stack: Stack, ch: Change, now = Date.now()): ChangeR
     }
     Object.assign(c, next, { state, ...(decision ? { decision } : {}), ...(asked ? { changed: { at: now, ...(u.why ? { why: clean(u.why, 300) } : {}) } } : {}) });
     if (!decision) delete c.decision;
+    if (!next.media) delete c.media;
+    if (!next.captions) delete c.captions;
     if (c.note && waiting(c) && c.state === 'open') delete c.note;
   }
   for (const w of ch.withdraw ?? []) {
@@ -275,7 +291,8 @@ export function stackSummary(s: Stack): string {
   if (!s.cards.length) return `Stack "${s.title}" has no cards.`;
   const rows = s.cards.map((c) => {
     const d = c.decision ? ` → ${c.decision.label}${c.decision.sent ? '' : ' (not sent yet)'}${c.decision.note ? ` + note: ${c.decision.note}` : ''}` : '';
-    return `- [${c.id}] ${c.state}${d}${c.note ? ` · ${c.note}` : ''} · ${c.question}`;
+    const asked = (c.qa ?? []).filter((q) => !q.a).map((q) => ` · open question "${q.id}": ${q.q.slice(0, 120)} (answer with card_answer)`).join('');
+    return `- [${c.id}] ${c.state}${d}${c.note ? ` · ${c.note}` : ''} · ${c.question}${asked}`;
   });
   const counts = countStates(s);
   const head = `Stack "${s.title}"${s.closed ? ` (closed: ${s.closed})` : ''}: ${Object.entries(counts).map(([k, v]) => `${v} ${k}`).join(', ')}`;

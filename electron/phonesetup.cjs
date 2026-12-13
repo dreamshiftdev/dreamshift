@@ -117,6 +117,8 @@ function phoneSetup(host) {
     userData: (c, kind) => claim.userData(c, kind, host.channel || ''),
     publicKeys: () => [], // no SSH key on a phone: the server is reached over the Taskdesk network only
     tz: host.tz || 'UTC',
+    // The words of a phone (Vultr's Any IPv4, "from this phone"): cloudcreate.cjs factsOf.
+    device: 'phone',
     fetchImpl,
     store,
     created,

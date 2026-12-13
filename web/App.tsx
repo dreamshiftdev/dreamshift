@@ -150,9 +150,10 @@ import { emptyNav, visit as navVisit, step as navStep, canBack as navCanBack, ca
 import { parseRoute, routeHash, sameRoute, type Route } from "./route.ts";
 import { catalogEntries, hitWhere, searchSettings, settingsRows } from "./settingssearch.ts";
 import { PRIVACY_URL, webSettingsSections } from "./settingstree.ts";
-import { BrowserNotify, WebPushRow, LinkWhere, NameField, ProfilePictureField, Settings, SetAdvanced, SetGroup, SetRow, SetSwitch, SetTitle, type SettingsId, type SettingsSection } from "./Settings.tsx";
+import { BrowserNotify, WebPushRow, LinkWhere, NameField, ProfilePictureField, Settings, SetAdvanced, SetGroup, SetRow, SetSwitch, SetTitle, SubpageRow, type SettingsId, type SettingsSection } from "./Settings.tsx";
 import { WebhooksPane } from "./Webhooks.tsx";
-import { AgentBrowserPage } from "./AgentBrowser.tsx";
+import { appendStream, clearStream } from "./streamstore.ts";
+import { AgentBrowserPage, BrowserSitesPage } from "./AgentBrowser.tsx";
 import { watchDictationEdits } from "./dictlearn.ts";
 import { MemoryPage } from "./Memory.tsx";
 import { history as undoHistory, isMuted, quote, record, recordCant, undoLast } from "./undo.ts";
@@ -473,19 +474,7 @@ export function App() {
     };
     pump();
   }, []);
-  // The agents' streamed text, per task. Kept in a ref: each delta of any working task re-rendered the whole app (the
-  // sidebar and the open chat), many times a second while agents wrote, and the desktop app stuttered. Only the open
-  // task's chat shows it, so only its deltas draw, at most once a frame (`showStream`).
-  const streams = useRef<Record<string, string>>({});
-  const [, setStreamFrame] = useState(0);
-  const streamFrame = useRef(0);
-  const showStream = useCallback((taskId: string) => {
-    if (taskId !== selectedRef.current || streamFrame.current) return;
-    streamFrame.current = requestAnimationFrame(() => {
-      streamFrame.current = 0;
-      setStreamFrame((n) => n + 1);
-    });
-  }, []);
+  // The agents' streamed text lives in web/streamstore.ts: only the open chat's stream bubble draws it.
   const [info, setInfo] = useState<Record<string, GitInfo>>({});
   const [creating, setCreating] = useState(false);
   const [newTaskProject, setNewTaskProject] = useState<string | null>(null);
@@ -1009,7 +998,7 @@ export function App() {
   // The right panel's tabs per task (RightPanel.tsx, paneltabs.ts): which tools are open and which one shows. Kept over
   // a reload. A task without its own entry shows what it had before the tabs (`panelDefault`): its open preview, and
   // the details panel when the person keeps it on (`panel`, per device).
-  const [panelTabs, setPanelTabs] = useState<Record<string, PanelTabs>>(() => readAll(store.get("panelTabs")));
+  const [panelTabs, setPanelTabs] = useState<Map<string, PanelTabs>>(() => readAll(store.get("panelTabs")));
   useEffect(() => store.set("panelTabs", writeAll(panelTabs)), [panelTabs]);
   // The launcher ("+" at the end of the tab strip, the + key).
   const [launcher, setLauncher] = useState(false);
@@ -1038,9 +1027,9 @@ export function App() {
   }, []);
   const changePanel = useCallback((taskId: string, fn: (s: PanelTabs) => PanelTabs) => {
     setPanelTabs((all) => {
-      const was = all[taskId] ?? panelDefault(taskId);
+      const was = all.get(taskId) ?? panelDefault(taskId);
       const next = fn(was);
-      return next === was && all[taskId] ? all : setOne(all, taskId, next);
+      return next === was && all.has(taskId) ? all : setOne(all, taskId, next);
     });
   }, [panelDefault]);
   // The task open now (the right panel's tools act on it). Set further down, where the open task is known.
@@ -2355,13 +2344,9 @@ export function App() {
         } else if (msg.type === "system") {
           setSys(msg.system);
         } else if (msg.type === "delta") {
-          streams.current = { ...streams.current, [msg.taskId]: (streams.current[msg.taskId] ?? "") + msg.text };
-          showStream(msg.taskId);
+          appendStream(msg.taskId, msg.text);
         } else if (msg.type === "delta-clear") {
-          if (streams.current[msg.taskId]) {
-            streams.current = { ...streams.current, [msg.taskId]: "" };
-            showStream(msg.taskId);
-          }
+          clearStream(msg.taskId);
         } else if (msg.type === "ui") {
           // The agent drives the window like the person (server tool "ui"), but only the agent of the open task:
           // another task's agent never takes the person to its task (that felt like a jump to a random task).
@@ -3511,7 +3496,7 @@ export function App() {
   };
   const toolThereRef = useRef(toolThere);
   toolThereRef.current = toolThere;
-  const panelState = task && !creating ? panelTabs[task.id] ?? panelDefault(task.id) : CLOSED;
+  const panelState = task && !creating ? panelTabs.get(task.id) ?? panelDefault(task.id) : CLOSED;
   const panelVisible = visibleTabs(panelState, toolThere, browserDockMode ? ["browser"] : []);
   // The To-dos beside the task (⇧J) share the column: the one opened last shows (opening a tab hides the To-dos).
   const todosShown = !!side && !phone && !creating && !setupTaskOpen && !taskThread;
@@ -3535,7 +3520,7 @@ export function App() {
   besideOn.current = settingsBeside && route.page === "settings";
   // What the column held at the last render: only a change counts (not the first render, and not a switch to another
   // task that has its panel open).
-  const ownPanel = task ? panelTabs[task.id] : undefined;
+  const ownPanel = task ? panelTabs.get(task.id) : undefined;
   const rightWas = useRef({ task: task?.id, creating, browserOpen, ownPanel, panel });
   useEffect(() => {
     const was = rightWas.current;
@@ -5758,13 +5743,13 @@ export function App() {
       // without vaults (a single computer) Keys is its own page. A key that needs you shows on the page's row.
       passwords: pwEntry ? { keys: "G P", ...pwEntry, ...(accessNeeds.secrets ? { state: tr("{n} need you", { n: accessNeeds.secrets }), warn: true } : {}) } : false,
       // Passwords off: Keys keeps its own row, so finding your keys never turns the Passwords module back on.
-      secrets: { keys: "G K", ...(keysTab ? { parent: "passwords" as const, tab: true } : { state: accessNeeds.secrets ? tr("{n} need you", { n: accessNeeds.secrets }) : undefined, warn: accessNeeds.secrets > 0 }) },
+      secrets: { keys: "G K", ...(keysTab ? { parent: "passwords" as const } : { state: accessNeeds.secrets ? tr("{n} need you", { n: accessNeeds.secrets }) : undefined, warn: accessNeeds.secrets > 0 }) },
       // The browser agents use: on a server its live view, network exits and sites signed out after each task; on a computer the Taskdesk Chrome profile.
       browser: has("browser", caps) ? { keys: server ? undefined : "⇧B" } : false,
       mac: server ? { keys: "⇧D", state: macPage?.side === "server" && macPage.pending ? "Wants to connect" : macState, warn: macPage?.side === "server" && !!macPage.pending } : false,
       places: placesShown || caps.mesh ? { keys: "⇧P" } : false,
       // The phone app is a tab of Places (where Taskdesk runs and where you reach it from), or its own page without Places.
-      phone: has("iphone", caps) ? { keys: "⇧I", ...(placesShown || caps.mesh ? { parent: "places" as const, tab: true } : {}) } : false,
+      phone: has("iphone", caps) ? { keys: "⇧I", ...(placesShown || caps.mesh ? { parent: "places" as const } : {}) } : false,
       usage: { keys: "⇧Y" },
       people: mp && me?.admin ? {} : false,
     },
@@ -5774,7 +5759,9 @@ export function App() {
       // the GitHub App, repositories) a page inside Connectors.
       connectors: [...(mp ? [{ id: "folders" as const, label: tr("Per folder") }] : []), { id: "connector-github" as const, label: "GitHub" }],
       mac: server ? [{ id: "import" as const, label: tr("Import from your computer"), keys: "⇧D, I" }] : [],
-      usage: [{ id: "load" as const, label: tr("Load"), tab: true, keys: "G L" }],
+      usage: [{ id: "load" as const, label: tr("Load"), keys: "G L" }],
+      // The sites that go out through another exit: a list that grows long, so a page of its own inside Agent browser.
+      browser: server && has("browser", caps) ? [{ id: "browser-sites" as const, label: tr("Network exit per site") }] : [],
     },
   );
   // Several people have one connector page (as on the phone): ⇧M and ⇧L both open it. Sections merged into another
@@ -5789,46 +5776,11 @@ export function App() {
     setSettings(null);
     void startTerm(label, call, true);
   };
-  // Usage and Load are two tabs of one page: what the agents cost, and whether the machine is big enough for them.
-  const usageTabs = (
-    <div className="usage-tabs">
-      <Segmented
-        label={tr("Usage and costs")}
-        value={settingsId === "load" ? "load" : "usage"}
-        options={[
-          { value: "usage", label: tr("Cost and tokens"), tip: "⇧Y" },
-          { value: "load", label: tr("Load"), tip: "G L" },
-        ]}
-        onChange={(v) => setSettings(v as SettingsId)}
-      />
-    </div>
-  );
-  const placesTabs = has("iphone", caps) && (placesShown || caps.mesh) && (
-    <div className="usage-tabs">
-      <Segmented
-        label={tr("Environments")}
-        value={settingsId === "phone" ? "phone" : "places"}
-        options={[
-          { value: "places", label: tr("Environments"), tip: "⇧P" },
-          { value: "phone", label: tr("Phone app"), tip: "⇧I" },
-        ]}
-        onChange={(v) => setSettings(v as SettingsId)}
-      />
-    </div>
-  );
-  const passwordTabs = keysTab && (
-    <div className="usage-tabs">
-      <Segmented
-        label={tr("Passwords and keys")}
-        value={settingsId === "secrets" ? "secrets" : "passwords"}
-        options={[
-          { value: "passwords", label: tr("Website logins"), tip: "G P" },
-          { value: "secrets", label: tr("Keys##api keys"), tip: "G K" },
-        ]}
-        onChange={(v) => setSettings(v as SettingsId)}
-      />
-    </div>
-  );
+  // Pages inside a section open from a row under its title (never tabs over the title): Load in Usage and costs, Keys
+  // in Passwords and keys, the phone app in Environments. Each page has a back link to its section (`parent`).
+  const loadRow = <SubpageRow label={tr("Load")} status={server ? tr("Is this server big enough for its agents?") : tr("Is this computer big enough for its agents?")} keys="G L" onOpen={() => setSettings("load")} />;
+  const phoneRow = has("iphone", caps) && (placesShown || caps.mesh) && <SubpageRow label={tr("Phone app")} status={tr("Pair your phone: tasks, cards and approvals on the go")} keys="⇧I" onOpen={() => setSettings("phone")} />;
+  const keysRow = keysTab && <SubpageRow label={tr("Keys##api keys")} status={accessNeeds.secrets ? tr("{n} need you", { n: accessNeeds.secrets }) : tr("Keys for programs and connectors")} warn={accessNeeds.secrets > 0} keys="G K" onOpen={() => setSettings("secrets")} />;
   const settingsPane = (() => {
     switch (settingsId) {
       case "general":
@@ -6209,16 +6161,13 @@ export function App() {
         return <MemoryPage flash={(t) => flash(t)} />;
       case "load":
         return (
-          <>
-            {usageTabs}
-            <LoadPage server={server} />
-          </>
+<LoadPage server={server} />
         );
       case "usage":
         return (
           <>
-          {usageTabs}
           <UsagePage
+            top={loadRow}
             onOpenTask={(id) => {
               const t = tasksRef.current.find((x) => x.id === id);
               if (!t) return;
@@ -6259,9 +6208,9 @@ export function App() {
       case "places":
         return (
           <>
-            {placesTabs}
             {placesShown && <EnvironmentsPage flash={flash} />}
             {caps.mesh && <NetworkPage flash={flash} />}
+            {phoneRow}
           </>
         );
       case "logins":
@@ -6294,14 +6243,12 @@ export function App() {
       case "passwords":
         return (
           <>
-            {passwordTabs}
-            <PasswordsPage flash={flash} />
+            <PasswordsPage flash={flash} top={keysRow} />
           </>
         );
       case "secrets":
         return (
           <>
-            {passwordTabs}
             <SecretsPage flash={flash} onSection={(id) => setSettings(id)} />
           </>
         );
@@ -6324,7 +6271,6 @@ export function App() {
       case "phone":
         return (
           <>
-            {placesTabs}
             <PairPhone onClose={closeSettings} serverHost={!server && macPage?.side === "mac" ? macPage.agent.server : null} />
           </>
         );
@@ -6357,7 +6303,9 @@ export function App() {
       case "webhooks":
         return <WebhooksPane onFlash={flash} />;
       case "browser":
-        return server ? <AgentBrowserPage flash={flash} onOpenLive={() => (closeSettings(), setBrowserOpen({}))} /> : <MacBrowserDialog onClose={closeSettings} onDone={flash} />;
+        return server ? <AgentBrowserPage flash={flash} onOpenLive={() => (closeSettings(), setBrowserOpen({}))} onSites={() => setSettings("browser-sites")} /> : <MacBrowserDialog onClose={closeSettings} onDone={flash} />;
+      case "browser-sites":
+        return <BrowserSitesPage flash={flash} />;
     }
   })();
   // A page with an address (#/bots/new, #/bots/<id>) takes the main column's place (web/Page.tsx).
@@ -6408,7 +6356,6 @@ export function App() {
       events={events[task.id]}
       loadError={evErrors[task.id]}
       onRetryLoad={() => loadEvents(task.id, true, true)}
-      stream={streams.current[task.id] ?? ""}
       info={info[task.id] ?? null}
       panelOpen={detailsShown}
       composerRef={composerRef}
@@ -6430,9 +6377,8 @@ export function App() {
       onRemind={(until, from) => void setReminder(until, from)}
       onRemindCustom={() => !denied(task, "remind") && setRemind(true)}
       onNextMany={(idx, note) => void pickNextMany(idx, note)}
-      onExplain={(cardId, index) => {
-        flash(tr("Asked the agent to explain it. The card waits folded below the answer."));
-        void api.explain(task.id, cardId, index).catch((e: Error) => flash(tr("Not sent: {error}", { error: e.message })));
+      onExplain={(cardId, index, text) => {
+        void api.explain(task.id, cardId, index, text).catch((e: Error) => flash(tr("Not sent: {error}", { error: e.message })));
       }}
       onTodo={(i, done) => {
         // The tick shows at once on the last done card (the one the service changes); the call runs behind.

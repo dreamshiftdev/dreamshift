@@ -37,35 +37,19 @@ type Saved = {
   window?: number;
 };
 
-/**
- * The guard's file, read on every call. No file is a first start: a new one is made, the guard off. A file that is there
- * but is not JSON with a Mac id (cut off by a full disk or a power cut, a hand edit) is kept as `<file>.broken-<time>`
- * (setaside.ts) and the new one starts with the guard ON and no phone: saving over it used to turn the guard off and
- * drop the pairing without a word, and the guard goes off only with Touch ID here or the paired phone's signed unpair.
- * A read that fails for another reason (a disk error, no right) is no damaged file: it is left as it is and the guard
- * counts as on until it reads again.
- */
-let unreadMac: string | null = null;
-let unreadTold = false;
+/** The guard's file, read on every call. A missing one is a first start (the guard off); one that does not read is kept
+ *  aside (setaside.ts) and the new one starts with the guard ON and no phone: it goes off only with Touch ID here or
+ *  the paired phone's signed unpair, never by a broken file. */
 function load(): Saved {
-  let broken: Error | null = null;
+  let broken = false;
   try {
     const v = JSON.parse(fs.readFileSync(FILE, 'utf8')) as Saved | null;
     if (typeof v?.mac === 'string' && v.mac.length >= 16) return v;
-    broken = new Error('no Mac id in it');
+    throw new Error('no Mac id in it');
   } catch (e) {
-    if (e instanceof SyntaxError) broken = e;
-    else if ((e as NodeJS.ErrnoException).code !== 'ENOENT') {
-      if (!unreadTold) console.error(`[taskdesk] mac-guard.json could not be read (${(e as Error).message}); the computer guard stays on until it can`);
-      unreadTold = true;
-      return { mac: (unreadMac ??= randomBytes(12).toString('hex')), on: true };
-    }
-  }
-  if (broken) {
-    try {
-      setAside(FILE, broken);
-    } catch (e) {
-      console.error(`[taskdesk] mac-guard.json does not read and could not be kept aside (${(e as Error).message})`);
+    if ((e as NodeJS.ErrnoException).code !== 'ENOENT') {
+      setAside(FILE, e);
+      broken = true;
     }
   }
   const v: Saved = { mac: randomBytes(12).toString('hex'), ...(broken ? { on: true } : {}) };
