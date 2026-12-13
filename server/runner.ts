@@ -1707,7 +1707,8 @@ function keepUnread(taskId: string, msgs: Pushed[]) {
 }
 
 /** The login of a turn as env (single-user: into the session's env as today) and the account id. */
-async function turnLogin(owner: Person | null, task: Task): Promise<{ env: Record<string, string>; account: string | null }> {
+/** `plain`: env that is no secret (a full login's CLAUDE_CODE_OAUTH_SCOPES, claudelogin.ts); `env` holds the secrets. */
+async function turnLogin(owner: Person | null, task: Task): Promise<{ env: Record<string, string>; account: string | null; plain?: Record<string, string> }> {
   // A private session on the Mac: an account of the Taskdesk server first (privatelogin.ts), else the Mac's own login.
   if (!isServer()) {
     const s = await privateServerLogin();
@@ -1723,7 +1724,10 @@ async function turnLogin(owner: Person | null, task: Task): Promise<{ env: Recor
   }
   const r = await loginFor(owner?.id ?? null, task);
   if (!r && owner) throw new Error(`${owner.name} ${NO_ACCOUNT}`);
-  return r ? { env: r.secrets, account: r.accountId || null } : { env: {}, account: null };
+  // A full login's scopes reach the owner's claude.ai connectors (claudelogin.ts): only in a task that is the owner's
+  // alone. Teammates write in a Bot's thread and follow tasks it starts, and incognito tasks get nothing of the person.
+  const ownersAlone = !task.incognito && !task.followers?.length && !task.bot?.team?.length;
+  return r ? { env: r.secrets, account: r.accountId || null, ...(r.env && ownersAlone ? { plain: r.env } : {}) } : { env: {}, account: null };
 }
 
 /** The exit of the last process per unit: the next session in a unit waits until the old one is gone. */
@@ -1934,14 +1938,14 @@ async function runClaude(task: Task, run: Run, provider: Provider, message: stri
   // Server mode: the account is picked once per session (the active one); a switch later does not move this session.
   // Multiplayer: an account of the owner (or one shared with them), recorded on the task. A reattach keeps the
   // running session's account (nothing starts, so no login goes out).
-  const login = attach ? { env: {} as Record<string, string>, account: run.account ?? null } : provider.kind === 'claude' ? await turnLogin(owner, task) : { env: {}, account: null };
+  const login: { env: Record<string, string>; account: string | null; plain?: Record<string, string> } = attach ? { env: {}, account: run.account ?? null } : provider.kind === 'claude' ? await turnLogin(owner, task) : { env: {}, account: null };
   run.account = login.account;
   if (owner && !attach) updateTask(task.id, { account: login.account });
   // Multiplayer: the token goes to the session as a secret (stdin of the run-as wrapper), never in its env.
   // TASKDESK_TASK: everything the session starts carries it, so Taskdesk can end what the task leaves behind (cleanup.ts).
   // TASKDESK_TASK_KEY: the task's own key (authz.ts mcpTokenFor): an "Asks you" secret's approval holds only for a
   // program that has it (secrets.ts readSecretFor), not for anyone who knows the task's id.
-  const env = { ...(owner ? sdkEnv() : providerEnv(provider, task.model, login.env)), ...taskCompactEnv(windowOf(task)), TASKDESK_TASK: task.id, TASKDESK_TASK_KEY: mcpTokenFor(task.id), ...botLevelEnv(task) };
+  const env = { ...(owner ? sdkEnv() : providerEnv(provider, task.model, login.env)), ...taskCompactEnv(windowOf(task)), TASKDESK_TASK: task.id, TASKDESK_TASK_KEY: mcpTokenFor(task.id), ...botLevelEnv(task), ...(login.plain ?? {}) };
   // Multiplayer on another provider: endpoint and models through the session's settings, the person's key as a secret.
   // On another place (an SSH machine, the person's Mac) the same, with a guard against that machine's own Claude login.
   const place = placeOf(task);
