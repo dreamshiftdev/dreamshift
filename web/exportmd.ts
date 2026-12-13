@@ -54,7 +54,7 @@ function formatUserMessage(ev: Ev<'user'>): string {
   const { quote, body: rest } = splitQuote(whole);
   const chunks: string[] = [];
   if (quote) chunks.push(formatQuote(quote.excerpt));
-  const clean = rest.trim();
+  const clean = rest.trimEnd();
   if (clean) chunks.push(clean);
   if (!clean && picks.length) chunks.push(picks.map((p) => p.what).join(', '));
   if (files.length) chunks.push(`Attached: ${files.map((f) => `\`${f}\``).join(', ')}`);
@@ -67,7 +67,8 @@ function formatAssistantMessage(ev: Ev<'assistant'>): string {
   const chunks: string[] = [];
   if (on) chunks.push(`*On: ${on}*`);
   if (quote) chunks.push(formatQuote(quote.excerpt));
-  const clean = body.trim();
+  // Leading spaces and tabs can mark a Markdown code block.
+  const clean = body.trimEnd();
   if (clean) chunks.push(clean);
   return chunks.join('\n\n');
 }

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { validateHeaderValue } from 'node:http';
 import { test } from 'node:test';
+import { marked } from 'marked';
 import type { ChatEvent } from './api.ts';
 import { eventsToMarkdown, exportDisposition, exportFileName } from './exportmd.ts';
 
@@ -11,6 +12,25 @@ test('a title in another script keeps its letters in the download name', () => {
   const header = exportDisposition('Исправить вход');
   assert.doesNotThrow(() => validateHeaderValue('content-disposition', header));
   assert.equal(decodeURIComponent(/filename\*=UTF-8''(.+)$/.exec(header)![1]), 'исправить-вход.md');
+});
+
+test('chat export preserves code blocks at the start of a message', () => {
+  const md = eventsToMarkdown({ title: 'Run checks', cwd: '' }, [
+    ev({ kind: 'user', by: 'person', mode: 'continue', text: '\tpnpm install' }),
+    ev({ kind: 'assistant', text: '    npm ci\n    npm test' }),
+  ]);
+  const html = marked.parse(md, { async: false });
+  assert.match(html, /<pre><code>npm ci\nnpm test\n<\/code><\/pre>/);
+  assert.match(html, /<pre><code>pnpm install\n<\/code><\/pre>/);
+});
+
+test('chat export keeps citations and skips whitespace-only messages', () => {
+  const md = eventsToMarkdown({ title: 'Run checks', cwd: '' }, [
+    ev({ kind: 'user', by: 'person', mode: 'continue', text: ' \t\n ' }),
+    ev({ kind: 'assistant', text: '  \n\t' }),
+    ev({ kind: 'assistant', text: '[On: Verify the build]\n[Replying to a message]\n> Did it pass?\n\n  Yes.' }),
+  ]);
+  assert.equal(md, '# Run checks\n\n## Agent\n\n*On: Verify the build*\n\n> Did it pass?\n\nYes.\n');
 });
 
 test('the chat as Markdown: what the chat shows, without tools, rewound events or pick messages', () => {
