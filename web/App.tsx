@@ -20,7 +20,7 @@ import { Chat, EXPLAIN, PICK_SEND, PICK_TOGGLE, type CardRef } from "./Chat.tsx"
 import { DROP_QUOTE, QUOTE_MSG, QUOTE_SELECTION } from "./quote.ts";
 import { chatLoadError, openChatToLoad, reloadOnReconnect } from "./chatload.ts";
 import { reportError } from "./errors.ts";
-import { OPEN_FIND } from "./find.ts";
+import { OPEN_FIND, fold, hasFolded } from "./find.ts";
 import { hasPr, prQuery } from "./prs.ts";
 import {
   AccountSwitch,
@@ -2441,13 +2441,13 @@ export function App() {
   }, []);
 
   const byTab = useMemo(() => {
-    const q = query.trim().toLowerCase();
-    const pr = prQuery(q); // "#123", "repo#123", a PR link (web/prs.ts)
+    const q = fold(query.trim()); // a Turkish İ or ı counts as i, as in ⌘F (find.ts)
+    const pr = prQuery(query.trim().toLowerCase()); // "#123", "repo#123", a PR link (web/prs.ts)
     const match = (t: Task) =>
       !q ||
-      t.title.toLowerCase().includes(q) ||
-      t.cwd.toLowerCase().includes(q) ||
-      t.prompt.toLowerCase().includes(q) ||
+      hasFolded(t.title, q) ||
+      hasFolded(t.cwd, q) ||
+      hasFolded(t.prompt, q) ||
       (!!pr && hasPr(t.prs, pr));
     // Newest in its list on top; a task keeps its place while it stays in a list (viewAt, server store.ts).
     const sort = (a: Task, b: Task) => (b.viewAt ?? b.updatedAt) - (a.viewAt ?? a.updatedAt);
