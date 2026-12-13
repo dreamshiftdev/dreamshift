@@ -310,6 +310,23 @@ function loginItem(openAtLogin, execPath = process.execPath) {
   return { openAtLogin, path: updateExe(execPath), args: ['--processStart', path.basename(execPath)] };
 }
 
+/**
+ * What a Windows start writes for the sign-in entry `item` (app.setLoginItemSettings), or null for nothing.
+ * `current` is app.getLoginItemSettings for that path and args, `name` the entry's name (the app's AppUserModelID).
+ * The person turns the entry off in Task Manager › Startup apps or Settings › Apps › Startup: Windows keeps the Run
+ * key and marks it off in Explorer\StartupApproved\Run. Electron's `enabled` defaults to true, and then it deletes
+ * that mark (SetLoginItemSettings in shell/browser/browser_win.cc), so writing the entry at every start switched it on
+ * again. An entry that is already right is left alone; one that gets a new command (an older Run key) keeps the
+ * person's off, like XDG autostart's Hidden=true on Linux (linux.cjs).
+ */
+function startupItem(item, current, name) {
+  if (current?.openAtLogin) return null;
+  const off = (current?.launchItems || []).some(
+    (i) => i.scope === 'user' && String(i.name).toLowerCase() === String(name).toLowerCase() && i.enabled === false,
+  );
+  return off ? { ...item, enabled: false } : item;
+}
+
 // The AppUserModelID Squirrel writes into the shortcuts it makes: com.squirrel.<nuspec id>.<exe without .exe>
 // (scripts/build-desktop.mjs: name 'taskdesk', exe Taskdesk.exe). The installed app must claim exactly this id, so
 // the taskbar finds its shortcut (icon, name, how to start it again) and notifications work.
@@ -454,7 +471,7 @@ function handleSquirrelEvent(app, argv = process.argv) {
   };
   if (event === 'install' || event === 'updated') run([`--createShortcut=${exe}`, '--shortcut-locations=StartMenu,Desktop']);
   else if (event === 'uninstall') {
-    // Taskdesk no longer starts at sign-in, then the shortcuts go.
+    // Taskdesk no longer starts at sign-in, then the shortcuts go (and below, the taskdesk:// handler).
     try {
       app.setLoginItemSettings(loginItem(false));
     } catch {}
@@ -477,6 +494,14 @@ function handleSquirrelEvent(app, argv = process.argv) {
       } catch {}
     };
     note(`uninstall hook ${process.execPath} parent ${process.ppid}`);
+    // taskdesk:// links: every start names its own exe in HKCU\Software\Classes\taskdesk (main.cjs). Left behind, the
+    // entry names a deleted exe, and Windows answers an invite link with "Application not found" instead of offering
+    // the browser or the next install. Electron removes the entry only while it names this exe.
+    try {
+      note(`taskdesk:// handler removed: ${app.removeAsDefaultProtocolClient('taskdesk')}`);
+    } catch (err) {
+      note(`taskdesk:// handler not removed: ${err && err.message}`);
+    }
     try {
       const h = windowsHomeFiles();
       const c = uninstallCleanup({ settings: app.getPath('userData'), homeFiles: h.files, homeDir: h.dir });
@@ -849,4 +874,4 @@ function setupLinux({ app, net, shell, kind, appImage = process.env.APPIMAGE, re
   };
 }
 
-module.exports = { uninstallCleanup, windowsHomeFiles, wantsUpdateNow, shownOf, channelOf, channelFile, updateChannel, setUpdateChannel, startChannel, firstChannel, ownChannel, pointerTag, isHotfixRelease, releaseSource, squirrelEvent, pickRelease, pickMacRelease, macAssets, MAC_ZIP, MAC_FEED, newer, downloadedBytes, updateExe, loginItem, windowsIdentity, handleSquirrelEvent, setup, linuxAsset, pickLinuxRelease, parseSums, swapAppImage, setupLinux, REPO, SQUIRREL_ID };
+module.exports = { uninstallCleanup, windowsHomeFiles, wantsUpdateNow, shownOf, channelOf, channelFile, updateChannel, setUpdateChannel, startChannel, firstChannel, ownChannel, pointerTag, isHotfixRelease, releaseSource, squirrelEvent, pickRelease, pickMacRelease, macAssets, MAC_ZIP, MAC_FEED, newer, downloadedBytes, updateExe, loginItem, startupItem, windowsIdentity, handleSquirrelEvent, setup, linuxAsset, pickLinuxRelease, parseSums, swapAppImage, setupLinux, REPO, SQUIRREL_ID };

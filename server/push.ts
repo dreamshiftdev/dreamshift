@@ -641,10 +641,12 @@ export async function notifyVault(person: string | null, title: string, body: st
 /** A to-do reminder (todos.ts): to the person's phones (single-user: every phone); a tap opens the to-do list. The one at
  *  the due time is time-sensitive, so a Focus mode lets it through when allowed. */
 export async function notifyTodo(n: { person: string | null; key: string; title: string; body: string; ref: { todo?: string; taskId?: string; i?: number }; fire: { before: number } }): Promise<number> {
-  const web = notifyBrowsers((s) => n.person === null || s.person === null || s.person === n.person, { title: n.title, body: n.body, tag: `todo-${n.key}`, url: '/#/todos', urgent: n.fire.before === 0 });
+  // The title is the server's ("To-do due in 1 day"), the body the person's own to-do: only the title is translated.
+  const title = inLang(n.person, n.title);
+  const web = notifyBrowsers((s) => n.person === null || s.person === null || s.person === n.person, { title, body: n.body, tag: `todo-${n.key}`, url: '/#/todos', urgent: n.fire.before === 0 });
   if (!pushConfigured()) return web;
   let sent = await web;
-  const aps: Record<string, unknown> = { alert: { title: n.title, body: n.body }, sound: 'default', 'thread-id': 'todos' };
+  const aps: Record<string, unknown> = { alert: { title, body: n.body }, sound: 'default', 'thread-id': 'todos' };
   if (n.fire.before === 0) aps['interruption-level'] = 'time-sensitive';
   for (const d of liveDevices().filter((x) => (n.person === null || x.person === null || x.person === n.person) && wants(x, 'todo'))) {
     if (await sendTo(d, { aps, open: 'todos', ...(n.ref.todo ? { todo: n.ref.todo } : {}), ...(n.ref.taskId ? { todoTask: n.ref.taskId, todoIndex: n.ref.i ?? null } : {}) }, `todo-${n.key}`.slice(0, 64))) sent++;
