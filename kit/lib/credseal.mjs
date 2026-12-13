@@ -125,6 +125,8 @@ export function materialize(c, bundle, grantDir) {
   const files = []
   for (const f of bundle?.files ?? []) {
     if (!CRED_ENV[f.env] || typeof f.content !== 'string') continue
+    // A file's name is only a name: one with a folder in it ("../x", "a/b") would put the file outside the approval's folder.
+    if (f.name !== undefined && (typeof f.name !== 'string' || !f.name || f.name !== path.basename(f.name) || f.name === '.' || f.name === '..')) continue
     const d = path.join(grantDir, f.env.toLowerCase())
     fs.mkdirSync(d, { recursive: true, mode: 0o700 })
     const file = path.join(d, f.name ?? path.basename(expand(c.env?.[f.env] ?? 'credential.json', grantDir)))
