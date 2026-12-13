@@ -504,17 +504,24 @@ export async function slackCall(fetcher, token, method, params = {}) {
   return j
 }
 
-/** Slack's markup as plain text: mentions and channels by name, links as "label (url)", entities decoded. */
+/** Slack's markup as plain text: mentions and channels by name, links as "label (url)", entities decoded.
+ *  Code spans are literal in Slack (no mention or link is parsed inside them), so they pass through untouched. */
 export function slackText(text, names = {}) {
+  const plain = s =>
+    s
+      .replace(/<@([A-Z0-9]+)(\|[^>]*)?>/g, (_, id) => `@${names[id] ?? id}`)
+      .replace(/<#[A-Z0-9]+\|([^>]*)>/g, '#$1')
+      .replace(/<!(here|channel|everyone)>/g, '@$1')
+      .replace(/<(https?:[^|>]+)\|([^>]+)>/g, '$2 ($1)')
+      .replace(/<(https?:[^>]+)>/g, '$1')
+      .replace(/&lt;/g, '<')
+      .replace(/&gt;/g, '>')
+      .replace(/&amp;/g, '&')
+  // Odd indexes after the split are the captured code spans (fenced blocks first, then inline code on one line).
   return String(text ?? '')
-    .replace(/<@([A-Z0-9]+)(\|[^>]*)?>/g, (_, id) => `@${names[id] ?? id}`)
-    .replace(/<#[A-Z0-9]+\|([^>]*)>/g, '#$1')
-    .replace(/<!(here|channel|everyone)>/g, '@$1')
-    .replace(/<(https?:[^|>]+)\|([^>]+)>/g, '$2 ($1)')
-    .replace(/<(https?:[^>]+)>/g, '$1')
-    .replace(/&lt;/g, '<')
-    .replace(/&gt;/g, '>')
-    .replace(/&amp;/g, '&')
+    .split(/(```[\s\S]*?```|`[^`\n]*`)/g)
+    .map((part, i) => (i % 2 ? part : plain(part)))
+    .join('')
 }
 
 /** Slack's *bold*, _italic_ and ~strike~ markers taken out (for a subject line; pure). */
