@@ -56,6 +56,7 @@ function Recipients({ field, label, value, onChange, contacts, taken, inputRef }
   useEffect(() => setActive(0), [part]);
   const pick = (c: Contact) => onChange(pickInto(value, c));
   const onKey = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (e.nativeEvent.isComposing) return;
     if (!hits.length) return;
     const take = () => (e.preventDefault(), e.stopPropagation());
     if (e.key === "ArrowDown") return take(), setActive((i) => Math.min(hits.length - 1, i + 1));
