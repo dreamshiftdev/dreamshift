@@ -592,6 +592,9 @@ struct ProfileView: View {
         .navigationBarTitleDisplayMode(.inline)
         .task { await push.refreshPermission() }
         .onAppear { nameDraft = store.me?.shownName ?? "" }
+        // The page opened before the server said who the phone is (or the name changed elsewhere): the field follows,
+        // unless the person is typing in it.
+        .onChange(of: store.me?.shownName) { _, name in if !nameFocused { nameDraft = name ?? "" } }
         .onChange(of: nameFocused) { _, focused in if !focused { Task { await saveName() } } }
     }
 
