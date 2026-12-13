@@ -378,7 +378,7 @@ export const DE_ONBOARDING: Record<string, string> = {
   "Settings › General: turn on Keep the computer awake (⇧W).": "Einstellungen › Allgemein: „Computer wach halten“ einschalten (⇧W).",
   "A notification when a task needs you.": "Eine Benachrichtigung, wenn eine Aufgabe dich braucht.",
   "Open notifications": "Benachrichtigungen öffnen",
-  "Settings › General › Notifications: allow notifications in this browser.": "Einstellungen › Allgemein › Benachrichtigungen: Benachrichtigungen in diesem Browser erlauben.",
+  "Settings › Profile › Notifications: allow notifications in this browser.": "Einstellungen › Profil › Benachrichtigungen: Benachrichtigungen in diesem Browser erlauben.",
   "On the phone: allow them when the phone app asks.": "Auf dem Handy: Erlaube sie, wenn die Handy-App fragt.",
   "Allowed in this browser": "In diesem Browser erlaubt",
   "Server set up; this computer keeps private sessions": "Server eingerichtet; dieser Computer behält private Sitzungen",

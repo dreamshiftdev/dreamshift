@@ -15,4 +15,4 @@ export function memoryFromClaudeFiles(files: unknown, opts?: { tmp?: string }): 
 export const MASK: string;
 export const KEYISH: RegExp;
 export function keyArg(v: unknown): boolean;
-export function sameAsScan(conv: WinConnectors, scan: { names?: string[]; run?: Record<string, string[]> } | null | undefined): WinConnectors & { changed: string[] };
+export function sameAsScan(conv: WinConnectors, scan: { names?: string[]; run?: Record<string, string[]>; url?: Record<string, string> } | null | undefined): WinConnectors & { changed: string[] };

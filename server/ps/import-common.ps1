@@ -52,8 +52,25 @@ function MaskUrl($u) {
   }
   return $m.Groups[1].Value + $path + $q
 }
-# Claude's MCP servers: Claude's desktop app first, then Claude Code (its name wins). Values only with $withValues
-# (the import); the scan keeps names, and placeholders like ${NAME}.
+# A value as one text with sorted keys: two setups compare equal whatever order their keys came in.
+# Sorted ordinal (the same order as JavaScript's sort, the same in every run); each text with its length first, so no
+# two setups give one text.
+function Ordinal($list) {
+  [string[]]$a = @($list | ForEach-Object { [string]$_ })
+  [Array]::Sort($a, [StringComparer]::Ordinal)
+  return ,$a
+}
+function Canon($v) {
+  if ($v -is [System.Collections.IDictionary]) { return '{' + (((Ordinal @($v.Keys)) | ForEach-Object { [string]$_.Length + ':' + $_ + '=' + (Canon $v[$_]) }) -join ',') + '}' }
+  if ($v -is [System.Collections.IList]) { return '[' + ((@($v) | ForEach-Object { Canon $_ }) -join ',') + ']' }
+  if ($null -eq $v) { return 'n' }
+  $t = [string]$v
+  return [string]$t.Length + ':' + $t
+}
+# Claude's MCP servers: Claude's desktop app first, then Claude Code (its name wins), then each Claude Code project's
+# own (projects.<folder>.mcpServers, folders sorted; a name taken by another setup gets <name>-2, -3, ...; the same
+# setup comes once; the same rule as claudeServers in kit/lib/export.mjs). Values only with $withValues (the import);
+# the scan keeps names, and placeholders like ${NAME}.
 function Servers($withValues) {
   $all = @{}
   $srcs = @()
@@ -66,6 +83,27 @@ function Servers($withValues) {
     $m = $src['mcpServers']
     if (-not ($m -is [System.Collections.IDictionary])) { continue }
     foreach ($k in @($m.Keys)) { $all[[string]$k] = $m[$k] }
+  }
+  if ($cj -is [System.Collections.IDictionary] -and $cj['projects'] -is [System.Collections.IDictionary]) {
+    $pr = $cj['projects']
+    foreach ($d in (Ordinal @($pr.Keys))) {
+      if (-not ($pr[$d] -is [System.Collections.IDictionary])) { continue }
+      $m = $pr[$d]['mcpServers']
+      if (-not ($m -is [System.Collections.IDictionary])) { continue }
+      foreach ($k in (Ordinal @($m.Keys))) {
+        $s = $m[$k]
+        if (-not ($s -is [System.Collections.IDictionary])) { continue }
+        $n = $k
+        $i = 2
+        $dup = $false
+        while ($all.ContainsKey($n)) {
+          if ((Canon $all[$n]) -ceq (Canon $s)) { $dup = $true; break }
+          $n = $k + '-' + $i
+          $i++
+        }
+        if (-not $dup) { $all[$n] = $s }
+      }
+    }
   }
   $out = @{}
   foreach ($k in @($all.Keys)) {
