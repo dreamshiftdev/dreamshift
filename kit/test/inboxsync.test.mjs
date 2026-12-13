@@ -32,6 +32,13 @@ test('parseAddress and stripQuoted', () => {
   assert.equal(s.stripQuoted('a\n> quoted\nb'), 'a\nb')
 })
 
+test('isAutoAddress: machine addresses in hyphen and underscore forms count as automatic', () => {
+  for (const a of ['noreply@example.com', 'no-reply@example.com', 'no_reply@example.com', 'do-not-reply@example.com', 'do_not_reply@example.com', 'donotreply@example.com', 'notifications@example.com', 'mailer-daemon@example.com', 'bounce@example.com', 'alerts@example.com', 'x@reply.github.com', 'x@users.noreply.github.com'])
+    assert.equal(s.isAutoAddress(a), true, a)
+  for (const a of ['alice@example.com', 'replytoalice@example.com', 'alice@notifications.example.com', '', null, undefined])
+    assert.equal(s.isAutoAddress(a), false, String(a))
+})
+
 test('bodyOf: text/plain first, html as text', () => {
   assert.equal(s.bodyOf({ mimeType: 'multipart/alternative', parts: [{ mimeType: 'text/html', body: { data: enc('<p>Hi</p>') } }, { mimeType: 'text/plain', body: { data: enc('Hi plain') } }] }), 'Hi plain')
   assert.equal(s.bodyOf({ mimeType: 'text/html', body: { data: enc('<p>Hi &amp; bye</p><br>x') } }).trim(), 'Hi & bye\n\nx')
