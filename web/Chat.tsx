@@ -2156,6 +2156,7 @@ export function Chat(props: {
   // ⌃⌥R anywhere in the chat: open the reply box and record; again: send.
   useEffect(() => {
     const on = (e: KeyboardEvent) => {
+      if (e.isComposing) return;
       const v = voiceRef.current;
       // While recording: ↵ is the pill's ✓ (the text comes into the box), esc deletes the recording.
       if (v.recording && (e.key === "Enter" || e.key === "Escape") && !e.metaKey && !e.ctrlKey && !e.altKey) {
@@ -2692,6 +2693,7 @@ export function Chat(props: {
               className="rename"
               onBlur={() => setRenaming(false)}
               onKeyDown={(e) => {
+                if (e.nativeEvent.isComposing) return;
                 if (e.key === "Enter") {
                   // Handled here: the app must not also open the reply box on this Enter.
                   e.preventDefault();
