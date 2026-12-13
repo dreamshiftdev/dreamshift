@@ -18,6 +18,8 @@ test("dayLabel: today, tomorrow, yesterday, else a date", () => {
   assert.match(dayLabel("2026-12-16", now), /16/);
   assert.match(dayLabel("2027-01-05", now), /2027/);
   assert.equal(dayLabel("", now), "");
+  assert.equal(dayLabel("2026-02-31", now), ""); // no such day, not 3 March
+  assert.equal(dayLabel("2026-13-01", now), "");
 });
 
 test("timeOptions: half hours, keeps an odd current value", () => {
