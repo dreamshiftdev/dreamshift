@@ -4,7 +4,7 @@
 #
 #   sudo ./scripts/server/mesh.sh                          # set up (or repair) the network
 #   sudo TASKDESK_MESH_HOST=mesh.example.com ./scripts/server/mesh.sh   # with your own name for it
-#   sudo ./scripts/server/mesh.sh --join <person id>        # a one-time join code for that person's first device
+#   sudo ./scripts/server/mesh.sh --join <person id>        # a one-time invite link for that person's first device
 #                                                          # (also: sudo taskdesk-join [person id]); --raw: the code only
 #   sudo ./scripts/server/mesh.sh --dry-run                # show what it would do
 #   sudo TASKDESK_SIGNIN_PORT=off ./scripts/server/mesh.sh # without the sign-in address (step 5)
@@ -28,7 +28,7 @@
 #     8444> on the public address, where connector sign-ins come back from every device (a phone needs no Tailscale or
 #     Taskdesk network for it). Headscale's certificate for that name is copied for the service on every renewal
 #     (deploy/taskdesk-signin-cert.{service,path,timer}). Kept in mesh.conf; TASKDESK_SIGNIN_PORT=off leaves it out.
-#  6. /usr/local/sbin/taskdesk-join (scripts/server/taskdesk-join: a join code later); /etc/taskdesk/env:
+#  6. /usr/local/sbin/taskdesk-join (scripts/server/taskdesk-join: an invite link later); /etc/taskdesk/env:
 #     TASKDESK_MESH_CONTROL, TASKDESK_MESH_NAME, TASKDESK_TAILSCALE_BIN (the shim that asks both networks), the
 #     server's mesh name in TASKDESK_PUBLIC_HOSTS; the service joins group headscale (its CLI socket) and restarts.
 set -euo pipefail
@@ -98,7 +98,7 @@ SIGNIN_DIR=/var/lib/taskdesk-signin
 
 hs() { headscale -c "$HS_ETC/config.yaml" "$@"; }
 
-# note_join_key <key id> <headscale user>: keeps the id of a desktop join code made here in the service's data
+# note_join_key <key id> <headscale user>: keeps the id of a desktop invite link made here in the service's data
 # (mesh-join-keys.json, the format of mesh-keys.json; 30 days, far past a code's 30 minutes). Never the key itself.
 note_join_key() {
   local kid="$1" user="$2" data="${TASKDESK_DATA:-/srv/taskdesk/data}" file tmp now
@@ -127,11 +127,11 @@ if [ -n "$JOIN" ]; then
   # joinedWithOwnCode): a computer that joins with this code is theirs, so its channel is paired at once and the app
   # never shows "waits for your OK" for it. Only root makes these codes (the setup page's first code, taskdesk-claim,
   # sudo taskdesk-join), so the note is as trustworthy as the service's own.
-  note_join_key "$(jq -r '.id // empty' <<<"$made")" "$user" || printf 'mesh.sh: could not note the join code (the computer will ask for an OK once)\n' >&2
+  note_join_key "$(jq -r '.id // empty' <<<"$made")" "$user" || printf 'mesh.sh: could not note the invite link (the computer will ask for an OK once)\n' >&2
   name="$(sed -n 's/^TASKDESK_MESH_NAME=//p' "$ENV_FILE" | tail -1)"
   code="taskdesk://join?control=$(jq -rn --arg v "$CONTROL" '$v|@uri')&target=$(jq -rn --arg v "${name:-$MESH_NAME}:80" '$v|@uri')&key=$key"
   if [ "$RAW" = 1 ]; then printf '%s\n' "$code"; exit 0; fi
-  printf '\nJoin link for %s, for a computer (one device, valid 30 minutes). Paste it into the desktop app (Windows, Linux: its\nfirst page; Mac: File › Change Server…, or open the link). For your phone: after that, on the computer, open\nSettings › Taskdesk network › Add a phone and scan that code with the phone app.\n\n  %s\n\n' "$JOIN" "$code"
+  printf '\nInvite link for %s, for a computer (one device, valid 30 minutes). Paste it into the desktop app (Windows, Linux: its\nfirst page; Mac: File › Server › Add Server…, or open the link). For your phone: after that, on the computer, open\nSettings › Taskdesk network › Add a phone and scan that code with the phone app.\n\n  %s\n\n' "$JOIN" "$code"
   if have qrencode; then qrencode -t ANSIUTF8 "$code"; fi
   exit 0
 fi
@@ -371,7 +371,7 @@ case ",$hosts," in
   *) set_env "$ENV_FILE" TASKDESK_PUBLIC_HOSTS "${hosts:+$hosts,}$MESH_NAME" && touch_env=1 ;;
 esac
 write_file /etc/systemd/system/taskdesk.service.d/mesh.conf 0644 <<'EOF'
-# Written by scripts/server/mesh.sh: the service makes join codes through Headscale's CLI socket (group headscale).
+# Written by scripts/server/mesh.sh: the service makes invite links through Headscale's CLI socket (group headscale).
 [Service]
 SupplementaryGroups=headscale
 EOF
