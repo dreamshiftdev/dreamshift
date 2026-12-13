@@ -46,6 +46,6 @@ test('the audit knows the tokens, pages and views', () => {
   assert.equal(new Set(ids).size, ids.length)
   for (const [, hash, steps] of STATES) {
     assert.ok(hash.startsWith('#/'))
-    for (const st of steps) assert.ok(st.key || st.click || st.type, JSON.stringify(st))
+    for (const st of steps) assert.ok(st.key || st.click || st.type || st.see, JSON.stringify(st))
   }
 })

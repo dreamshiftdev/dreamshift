@@ -32,6 +32,28 @@ import { comparePng } from './pngdiff.mjs'
 export const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 export const BASELINE = 'design/audit-baseline.json'
 
+const AUDIT_TASK = 'design-audit-task'
+const DEMO_TITLE = 'Accessibility audit demo'
+const DEMO_MESSAGE = 'Synthetic reply for the accessibility audit.'
+const DEMO_QUESTION = 'Which sample layout should we use?'
+
+export function seedAuditTask(data, now = Date.now()) {
+  const task = {
+    id: AUDIT_TASK, title: DEMO_TITLE, cwd: data, model: 'opus',
+    status: 'input', busy: false, pending: 'ask', sessionId: null, autoTurns: 0,
+    costUsd: 0, createdAt: now - 2000, updatedAt: now, queue: [], lastMode: 'wait',
+  }
+  const events = [
+    { id: 'audit-user', at: now - 2000, kind: 'user', by: 'person', text: 'Check the sample layout.' },
+    { id: 'audit-reply', at: now - 1000, kind: 'assistant', text: DEMO_MESSAGE },
+    { id: 'audit-ask', at: now, kind: 'ask', question: DEMO_QUESTION, links: [], commands: [],
+      options: [{ label: 'Compact layout', reply: 'Use the compact layout.' }, { label: 'Roomy layout', reply: 'Use the roomy layout.' }] },
+  ]
+  fs.mkdirSync(path.join(data, 'events'), { recursive: true })
+  fs.writeFileSync(path.join(data, 'tasks.json'), JSON.stringify([task]), { flag: 'wx' })
+  fs.writeFileSync(path.join(data, 'events', `${AUDIT_TASK}.jsonl`), events.map(e => JSON.stringify(e)).join('\n') + '\n', { flag: 'wx' })
+}
+
 /** The pages the audit opens: the gallery first (every shared part), then the app's own pages. */
 export const PAGES = [
   ['design', '#/design'],
@@ -46,7 +68,7 @@ export const PAGES = [
 
 /**
  * States: a page after a few steps, for what only shows after a key or a click (dialogs, the palette, a search, an
- * open checklist item). Each step: { key, mods } a key press, { click } a CSS selector, { type } text into the focus.
+ * open checklist item). Steps: { key, mods }, { click }, { type }, or { see, text? } to wait for a visible element.
  */
 export const STATES = [
   ['palette', '#/', [{ key: 'k', mods: ['meta'] }]],
@@ -55,6 +77,17 @@ export const STATES = [
   ['places', '#/', [{ key: 'P', mods: ['shift'] }]],
   ['settings-search', '#/settings/general', [{ click: '.settings-search input' }, { type: 'features' }]],
   ['design-setup-open', '#/design', [{ click: '.dg-rail .sr-head' }]],
+  ['task-fixture', '#/', [
+    { see: '.chat-scroll', text: DEMO_MESSAGE },
+    { see: '.dock-card.ask', text: DEMO_QUESTION },
+    { see: ':is([data-hint="reply"], .composer textarea)' },
+  ], AUDIT_TASK],
+  ['task-reply', '#/', [
+    { see: '.chat-scroll', text: DEMO_MESSAGE },
+    { see: ':is([data-hint="reply"], .composer textarea)' },
+    { click: '[data-hint="reply"]', unless: '.composer textarea' },
+    { see: '.composer textarea' },
+  ], AUDIT_TASK],
 ]
 
 export const VIEWS = [
@@ -147,7 +180,7 @@ export function tokenNames(t = JSON.parse(fs.readFileSync(path.join(ROOT, 'desig
 const freePort = () => new Promise(res => { const s = net.createServer().listen(0, '127.0.0.1', () => { const p = s.address().port; s.close(() => res(p)) }) })
 
 /** A throwaway Taskdesk on the built UI. Returns { url, stop }. */
-export async function startTaskdesk() {
+export async function startTaskdesk({ withTask = false } = {}) {
   if (!fs.existsSync(path.join(ROOT, 'dist/index.html'))) throw new Error('No built UI: run pnpm build first.')
   const port = await freePort()
   const data = fs.mkdtempSync(path.join(os.tmpdir(), 'td-audit-'))
@@ -155,6 +188,7 @@ export async function startTaskdesk() {
   // and the same pages locally as in CI).
   const home = path.join(data, 'home')
   fs.mkdirSync(home, { recursive: true })
+  if (withTask) seedAuditTask(data)
   const env = { ...process.env, HOME: home, XDG_CONFIG_HOME: path.join(home, '.config'), TASKDESK_DATA: data, TASKDESK_PORT: String(port), TASKDESK_MODE: 'mac', TASKDESK_BROWSER: 'off', TASKDESK_WHATSAPP: 'off', TASKDESK_RETRO: 'off', TASKDESK_RELOGIN: 'off', TASKDESK_INBOX_SYNC: 'off', TASKDESK_PRICES: 'off', TASKDESK_VERSION_CHECK: 'off', TASKDESK_PUSH_RELAY: 'off', TASKDESK_REPORT_URL: 'off', TASKDESK_CLEANUP: 'off', TASKDESK_PRIVATE: '0' }
   delete env.TASKDESK_SOCKET
   for (const k of Object.keys(env)) if (/^(CLAUDE_|ANTHROPIC_|TASKDESK_ACCOUNT_|TASKDESK_SECRET_)/.test(k)) delete env[k]
@@ -183,26 +217,65 @@ export async function startTaskdesk() {
   return { url, stop, log: () => log }
 }
 
+export async function waitForAuditElement(page, selector, text, timeout = 6000) {
+  const until = Date.now() + timeout
+  do {
+    const found = await page.eval((sel, words) => [...document.querySelectorAll(sel)].some(el =>
+      el.getClientRects().length > 0 && getComputedStyle(el).visibility === 'visible'
+      && (!words || el.textContent.includes(words))), selector, text ?? '')
+    if (found) return
+    if (Date.now() >= until) break
+    await new Promise(r => setTimeout(r, 100))
+  } while (Date.now() <= until)
+  throw new Error(`Expected visible ${selector}${text ? ` containing "${text}"` : ''}`)
+}
+
 /** Run the audit; returns { findings: [{page, view, rule, el, detail}], shots: [file] }. */
 export async function runAudit({ only = null, shots = null } = {}) {
   const axe = fs.readFileSync(path.join(ROOT, 'node_modules/axe-core/axe.min.js'), 'utf8')
   const names = tokenNames()
-  const td = await startTaskdesk()
-  const { browser, close } = await launch()
+  const cases = [...PAGES, ...STATES].filter(([id]) => !only || only.includes(id))
+  // Keep the empty home audit unchanged. Only the populated task states use the seeded data.
+  let emptyDesk, taskDesk, chrome
   const findings = [], files = []
   try {
+    if (cases.some(([, , , taskId]) => !taskId)) emptyDesk = await startTaskdesk()
+    if (cases.some(([, , , taskId]) => taskId)) taskDesk = await startTaskdesk({ withTask: true })
+    chrome = await launch()
+    const { browser } = chrome
     for (const view of VIEWS) {
       const page = await newPage(browser, { width: view.width, height: view.height, dark: view.dark })
-      for (const [id, hash, steps = []] of [...PAGES, ...STATES]) {
-        if (only && !only.includes(id)) continue
+      for (const [id, hash, steps = [], taskId] of cases) {
+        const td = taskId ? taskDesk : emptyDesk
         const at = (rule, el, detail) => findings.push({ page: id, view: view.id, rule, el, detail })
         page.errors.length = 0
         // A query per page: a full load each time (a hash change alone keeps the last page's state and fires no load).
-        await page.goto(`${td.url}/?audit=${id}${hash}`, { wait: 900 })
+        const query = new URLSearchParams({ audit: id, ...(taskId ? { task: taskId } : {}) })
+        await page.goto(`${td.url}/?${query}${hash}`, { wait: 900 })
+        if (taskId && view.width <= 700) {
+          // The phone layout opens on the task list even when the selected ID was supplied in the URL.
+          await waitForAuditElement(page, '.srow-title', DEMO_TITLE)
+          await page.eval(title => {
+            const row = [...document.querySelectorAll('.srow-title')].find(el => el.textContent.includes(title))?.closest('.srow')
+            if (!row) throw new Error('Could not open the audit task from the phone task list')
+            row.click()
+          }, DEMO_TITLE)
+        }
         for (const st of steps) {
+          if (st.see) {
+            try { await waitForAuditElement(page, st.see, st.text) }
+            catch (e) { throw new Error(`${id}/${view.id}: ${e.message}`, { cause: e }) }
+            continue
+          }
           if (st.key) await page.key(st.key, st.mods)
           else if (st.type) await page.type(st.type)
-          else if (st.click && !(await page.eval(sel => { const el = document.querySelector(sel); el?.focus?.(); el?.click(); return !!el }, st.click))) at('state-missing', st.click, 'nothing to click')
+          else if (st.click && !(await page.eval((sel, unless) => {
+            if (unless && document.querySelector(unless)?.getClientRects().length) return true
+            const el = document.querySelector(sel)
+            el?.focus?.()
+            el?.click()
+            return !!el
+          }, st.click, st.unless ?? null))) at('state-missing', st.click, 'nothing to click')
           await new Promise(r => setTimeout(r, 350))
         }
         for (const f of await page.eval(pageChecks, names)) at(f.rule, f.el, f.detail)
@@ -222,8 +295,7 @@ export async function runAudit({ only = null, shots = null } = {}) {
       await page.close()
     }
   } finally {
-    await close()
-    await td.stop()
+    await Promise.all([chrome?.close(), emptyDesk?.stop(), taskDesk?.stop()])
   }
   return { findings, shots: files }
 }
