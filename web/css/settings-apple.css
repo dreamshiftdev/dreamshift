@@ -100,7 +100,7 @@
 .settings .pcards-vendor { padding: 14px 4px 6px; min-height: 0; font-size: var(--fs-sm); font-weight: 600; color: var(--ink-faint); }
 .settings .pcards-vendor:first-child { padding-top: 0; }
 /* --set-box: the box colour of a group: the page colour in light, one step lighter in dark (as .mgroup) */
-.settings .pcard { --set-box: var(--bg); border: 0; border-radius: 0; background: var(--set-box); }
+.settings .pcard { container: pcard / inline-size; --set-box: var(--bg); border: 0; border-radius: 0; background: var(--set-box); }
 .settings .pcard + .pcard { background: linear-gradient(var(--line), var(--line)) 16px 0 / calc(100% - 16px) 1px no-repeat, var(--set-box); }
 .settings .pcards-vendor + .pcard, .settings .pcard:first-child { border-top-left-radius: var(--radius-lg); border-top-right-radius: var(--radius-lg); }
 .settings .pcard:last-child, .settings .pcard:has(+ :not(.pcard)) { border-bottom-left-radius: var(--radius-lg); border-bottom-right-radius: var(--radius-lg); }
@@ -119,7 +119,9 @@
 .settings .pcard .ubar { gap: 3px; font-size: var(--fs-xs); }
 .settings .pcard .ubar-top > span + span { display: none; }
 .settings .pcard .pcard-menu { top: 50%; transform: translateY(-50%); }
-@media (max-width: 700px) {
+/* A narrow card (a small window, the phone, Settings beside a sidebar) stacks the usage under the name: by the card's
+   own width, not the window's, so the name never shrinks to "c…". */
+@container pcard (max-width: 560px) {
   .settings .pcard .pcard-pick { grid-template-columns: minmax(0, 1fr); }
   .settings .pcard .pcard-pick > .acct-bars, .settings .pcard .pcard-pick > .acct-note { grid-column: 1; grid-row: auto; text-align: left; }
 }
