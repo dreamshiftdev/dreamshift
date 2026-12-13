@@ -113,8 +113,8 @@ export function ConnectorCatalog({
           <Button variant="ghost" size="sm" onClick={onKeyCancel}>
             {tr("Later")}
           </Button>
-          <Button variant="primary" size="sm" disabled={!value} onClick={() => (onKey?.(value), setValue(""))}>
-            {tr("Save")} <Kbd>↵</Kbd>
+          <Button variant="primary" size="sm" disabled={!value} onClick={() => (onKey?.(value), setValue(""))} kbd="↵">
+            {tr("Save")}
           </Button>
         </span>
       </div>
@@ -206,8 +206,8 @@ export function ConnectorCatalog({
         <div className="cc-more">
           {!shown.length && <span>{tr("No service in the list matches.")}</span>}
           {onSearchAll && (
-            <Button size="sm" onClick={searchAll}>
-              {isUrl ? tr("Add this URL") : tr("Search all connectors for “{q}”", { q: q.trim() })} <Kbd>↵</Kbd>
+            <Button size="sm" onClick={searchAll} kbd="↵">
+              {isUrl ? tr("Add this URL") : tr("Search all connectors for “{q}”", { q: q.trim() })}
             </Button>
           )}
         </div>

@@ -4,6 +4,7 @@
 // field, a one-time code, the app terminal, or a key field that goes to the key store). The status line follows the
 // provider's live status. Opened from Settings › Models (A), the model picker's + and ⌘K "Add a provider…".
 // Installing an agent is never done from here: an admin gets the exact pinned install command to run.
+import { ariaKeys } from './keys.ts';
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { api, logoKey, type CatalogEntry, type LoginMethod, type ProviderCatalog, type ProviderKind, type ProviderStatus } from './api.ts';
 import { KIND_INFO } from './dialogs.tsx';
@@ -237,11 +238,11 @@ export function ProviderWizard({ initialKind, onClose, onAdded }: { initialKind?
           />
           <div className="wiz-grid" role="radiogroup" aria-label={tr('Provider')}>
             {shown.map((e, i) => (
-              <Card key={entryKey(e)} size="sm" selected={i === active} className="wiz-card" role="radio" aria-checked={i === active} onMouseEnter={() => setActive(i)} onClick={() => choose(e)}>
+              <Card key={entryKey(e)} size="sm" selected={i === active} className="wiz-card" role="radio" aria-checked={i === active} onMouseEnter={() => setActive(i)} onClick={() => choose(e)} aria-keyshortcuts={ariaKeys(i < 9 && i + 1)}>
                 <span className="wiz-card-top">
                   <Logo kind={logoKey({ kind: e.kind, agent: e.agent })} size={18} />
                   <span className="wiz-card-name">{tr(e.label)}</span>
-                  {i < 9 && <Kbd>{i + 1}</Kbd>}
+                  {i < 9 && <Kbd hint>{i + 1}</Kbd>}
                 </span>
                 <span className="wiz-card-hint">{serverText(e.hint)}</span>
                 {(added(e) || e.installed === false) && (
@@ -255,8 +256,8 @@ export function ProviderWizard({ initialKind, onClose, onAdded }: { initialKind?
             {!shown.length && <p className="acct-note">{tr('No provider or agent matches “{q}”.', { q: query })}</p>}
           </div>
           {!query && moreCount(catalog.entries) > 0 && (
-            <Chip size="sm" on={more} className="wiz-more" onClick={() => setMore((m) => !m)} data-tip={tr('More coding agents (ACP) · M')}>
-              {more ? tr('Show fewer') : tr('Show more ({n})', { n: moreCount(catalog.entries) })} <Kbd>M</Kbd>
+            <Chip size="sm" on={more} className="wiz-more" onClick={() => setMore((m) => !m)} data-tip={tr('More coding agents (ACP) · M')} aria-keyshortcuts={ariaKeys("M")}>
+              {more ? tr('Show fewer') : tr('Show more ({n})', { n: moreCount(catalog.entries) })} <Kbd hint>M</Kbd>
             </Chip>
           )}
         </>
@@ -569,7 +570,7 @@ function SignInStep({
         ) : (
           <>
             {methods.length > 1 && (
-              <Segmented label={tr('Sign-in method')} className="wiz-methods" value={m.id} onChange={pick} options={methods.map((x, i) => ({ value: x.id, label: <>{serverText(x.label)}{i < 9 && <Kbd>{i + 1}</Kbd>}</>, tip: x.hint ? serverText(x.hint) : undefined }))} />
+              <Segmented label={tr('Sign-in method')} className="wiz-methods" value={m.id} onChange={pick} options={methods.map((x, i) => ({ value: x.id, label: serverText(x.label), kbd: i < 9 ? i + 1 : undefined, tip: x.hint ? serverText(x.hint) : undefined }))} />
             )}
             {m.hint && <p className="tm-note">{serverText(m.hint)}</p>}
             {m.kind === 'key' ? (
@@ -609,7 +610,7 @@ function SignInStep({
       <div className="dialog-bar">
         <Button variant="ghost" kbd="esc" onClick={onBack}>{tr('Back')}</Button>
         {docs && (
-          <UiButton asChild variant="ghost" className={buttonClass('ghost')}><a href={docs} target="_blank" rel="noreferrer" data-tip={tr('Open the docs · D')}>{tr('Open docs')} <Kbd>D</Kbd></a></UiButton>
+          <UiButton asChild variant="ghost" className={buttonClass('ghost')}><a href={docs} target="_blank" rel="noreferrer" data-tip={tr('Open the docs · D')} aria-keyshortcuts={ariaKeys("D")}>{tr('Open docs')} <Kbd hint>D</Kbd></a></UiButton>
         )}
         <Button variant="ghost" kbd="R" busy={checking} onClick={() => check(true)} tip={tr('Check the status again · R')}>{tr('Check again')}</Button>
         <span className="mrow-fill" />

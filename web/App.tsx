@@ -1,4 +1,4 @@
-import { keyText, modKey } from "./keys.ts";
+import { ariaKeys, keyText, modKey } from "./keys.ts";
 import { keyAway } from "./surface.tsx";
 import { DesignGallery } from "./DesignGallery.tsx";
 import { StarPrompt, StarTick } from "./StarPrompt.tsx";
@@ -300,7 +300,7 @@ function rowStatus(t: Task, v: View, run: number | null | undefined): string {
 /** The right panel's tools: icon and name (RightPanel.tsx; the name goes through tr() where shown). */
 const TOOL_LOOK: Record<Tool, { label: string; icon: ReactNode }> = {
   preview: { label: "Preview", icon: <I.artifact /> }, // i18n-ignore: translated where shown
-  browser: { label: "Browser", icon: <I.globe /> }, // i18n-ignore: translated where shown
+  browser: { label: "Server browser", icon: <I.globe /> }, // i18n-ignore: translated where shown
   changes: { label: "Changes", icon: <I.branch /> }, // i18n-ignore: translated where shown
   files: { label: "Files", icon: <I.folder /> }, // i18n-ignore: translated where shown
   terminal: { label: "Terminal", icon: <I.terminal /> }, // i18n-ignore: translated where shown
@@ -1017,7 +1017,7 @@ export function App() {
   /** A task's panel before it has an entry of its own: what it had open before the tabs (paneltabs.ts `restore`). */
   const panelDefault = useCallback((taskId: string): PanelTabs => {
     const p = previewsRef.current[taskId];
-    return restore({ preview: !!p && !p.closed, details: panelRef.current });
+    return restore({ preview: !!p && !p.closed });
   }, []);
   const changePanel = useCallback((taskId: string, fn: (s: PanelTabs) => PanelTabs) => {
     setPanelTabs((all) => {
@@ -3431,7 +3431,7 @@ export function App() {
     if (id === "preview") return !!preview;
     if (id === "browser") return browserDockMode;
     if (id === "terminal") return !!shells[task.id];
-    if (id === "details") return wideDetails && !setupTaskOpen && !phone;
+    if (id === "details") return false; // Details is its own column (the header's Details button), never a tab
     if (id === "jobs") return true;
     return !task.incognito; // changes, files and opened files
   };
@@ -3445,7 +3445,9 @@ export function App() {
   const panelActive = panelOpen === "tabs" ? activeTab(panelState, panelVisible) : null;
   const showPreview = panelActive === "preview";
   const browserDocked = browserDockMode && panelActive === "browser";
-  const detailsShown = panelActive === "details";
+  // Details is a column of its own, shown while the tabbed side panel is closed (either one, never both): opening the
+  // side panel hides it, closing the side panel brings it back while Details is on (`panel`, ⌘\\).
+  const detailsShown = !!task && !creating && panel && panelOpen === null && wideDetails && !setupTaskOpen && !phone && !taskThread;
   // Details and background jobs need little room: the details panel's own width (and divider), where there is room.
   const panelNarrow = isNarrow(panelActive) && wideDetails;
   const panelActiveRef = useRef(panelActive);
@@ -3500,19 +3502,27 @@ export function App() {
   // ⌘\\ (and the header's button): the Details tab. While the To-dos show beside the task it hides them and shows
   // Details. The choice is also the default for tasks without a panel of their own (`panel`, kept per device).
   const togglePanel = useCallback(() => {
-    if (!openTaskRef.current) return setPanel((p) => !p);
-    const on = panelActiveRef.current !== "details";
-    toggleTool("details");
-    setPanel(on);
-  }, [toggleTool]);
+    const t = openTaskRef.current;
+    // The side panel open: Details takes the column again (the side panel closes).
+    if (t && panelOpenRef.current) {
+      changePanel(t, hidePanel);
+      setLauncher(false);
+      setPanel(true);
+      return;
+    }
+    if (t) setSide(false);
+    setPanel((p) => !p);
+  }, [changePanel]);
   // The agent's `ui` panel action: the open task's Details tab on or off.
   const uiPanelRef = useRef((show: boolean) => void show);
   uiPanelRef.current = (show: boolean) => {
     setPanel(show);
     const t = openTaskRef.current;
     if (!t) return;
-    if (show) setSide(false);
-    changePanel(t, (s) => (show ? openTab(s, "details") : closeTab(s, "details")));
+    if (show) {
+      setSide(false);
+      changePanel(t, hidePanel);
+    }
   };
   const showPreviewRef = useRef(showPreview);
   showPreviewRef.current = showPreview;
@@ -3568,6 +3578,15 @@ export function App() {
       else setLauncher(true);
     }, 30);
   }, [changePanel]);
+  /** ⇧⌘\\ (and the header's side panel button): the tabbed side panel on or off. Open, it takes Details' place;
+   *  closed, Details comes back while it is on. */
+  const toggleSidePanel = useCallback(() => {
+    const t = openTaskRef.current;
+    if (!t) return;
+    if (panelOpenRef.current) return hideTaskPanel();
+    setSide(false);
+    changePanel(t, (s) => showPanel(keepOnly(s, toolThereRef.current)));
+  }, [hideTaskPanel, changePanel]);
 
   const commands = useMemo(() => {
     // The open task's window: its own (⇧K), else the person's Compact at.
@@ -4125,11 +4144,20 @@ export function App() {
         run: togglePanel,
       },
       {
+        id: "side-panel",
+        label: panelOpen ? tr("Hide the side panel") : tr("Show the side panel"),
+        group: "View",
+        keys: "⇧ ⌘ \\",
+        hint: tr("Preview, changes, files, terminal and more in tabs; Details shows while it is closed"),
+        when: !!task && !creating,
+        run: toggleSidePanel,
+      },
+      {
         id: "panel-launcher",
         label: tr("Open a tool in the side panel…"),
         group: "View",
         keys: "+",
-        hint: tr("Preview, browser, changes, files, terminal, background jobs, details"),
+        hint: tr("Preview, browser, changes, files, terminal, background jobs"),
         when: !!task && !creating,
         run: openLauncher,
       },
@@ -4939,6 +4967,7 @@ export function App() {
   }, [
     servers,
     detailsShown,
+    toggleSidePanel,
     openLauncher,
     openTool,
     panelActive,
@@ -5153,6 +5182,11 @@ export function App() {
         if (term) setTerm(null);
         else if (panelActiveRef.current === "terminal" && openTaskRef.current) closeShell(openTaskRef.current);
         else void openShell();
+        return;
+      }
+      if (modKey(e) && e.shiftKey && e.code === "Backslash") {
+        e.preventDefault();
+        toggleSidePanel();
         return;
       }
       if (modKey(e) && e.key === "\\") {
@@ -5415,6 +5449,7 @@ export function App() {
     servers,
     serverPick,
     openLauncher,
+    toggleSidePanel,
     closeActiveTab,
     closeShell,
     devOn,
@@ -6227,6 +6262,8 @@ export function App() {
       }
       onShell={openShell}
       onTogglePanel={togglePanel}
+      sidePanelOpen={!!panelOpen}
+      onToggleSidePanel={toggleSidePanel}
       closedPreview={closedPreview}
       onReopenPreview={togglePreview}
       onServerBrowser={server ? () => setBrowserOpen({ url: task && isMine(task) ? openBrowserAsk(task, events) : undefined }) : undefined}
@@ -6257,7 +6294,7 @@ export function App() {
             </div>
             <div className="sched-strip-acts">
               {!detailsShown && (
-                <Button size="sm" variant="outline" onClick={() => openTool("details")}>
+                <Button size="sm" variant="outline" onClick={() => uiPanelRef.current(true)}>
                   {tr("Details")}
                 </Button>
               )}
@@ -6356,7 +6393,9 @@ export function App() {
   const panelHere = pageView || (phone && !phoneChat && !creating) ? null : panelOpen;
   // The setup session's checklist takes the right column while the panel shows nothing.
   const railHere = !panelHere && !besideSettings && setupTaskOpen && !creating && !pageView;
-  const columns = panelHere ? (panelNarrow ? "with-panel" : `with-preview${browserDocked ? " with-browser" : ""}`) : besideSettings ? "with-preview" : railHere ? "with-panel" : "";
+  // Details beside the chat: only while the side panel shows nothing (either one of the two).
+  const detailsHere = detailsShown && !panelHere && !besideSettings && !todosShown && !pageView;
+  const columns = panelHere ? (panelNarrow ? "with-panel" : `with-preview${browserDocked ? " with-browser" : ""}`) : besideSettings ? "with-preview" : detailsHere || railHere ? "with-panel" : "";
   const tabOf = (id: TabId): PanelTab => {
     const path = filePath(id);
     if (path !== null) return { id, label: baseName(path), icon: <I.code />, title: path };
@@ -6378,7 +6417,6 @@ export function App() {
         ...(!task.incognito ? [{ id: "files" as const, keys: "F", run: () => !denied(task, "terminal") && openTool("files") }] : []),
         ...(devOn && !task.incognito ? [{ id: "terminal" as const, keys: "T", run: () => void openShell() }] : []),
         { id: "jobs", extra: running ? <Badge size="sm" tone="ok">{running}</Badge> : null, run: () => openTool("jobs") },
-        ...(wideDetails && !setupTaskOpen ? [{ id: "details" as const, keys: "⌘\\", run: () => openTool("details") }] : []),
       ] as Omit<LauncherItem, "label" | "icon">[]).map((it) => ({ ...it, label: tr(TOOL_LOOK[it.id].label), icon: TOOL_LOOK[it.id].icon }));
   const searchCtx = { server, mp, electron: inElectron };
   // ⌘K finds settings rows too (web/settingssearch.ts): typed only, below the commands.
@@ -6528,10 +6566,11 @@ export function App() {
             data-tip={`${tr("New task")} · C`}
             aria-label={tr("New task")}
             data-hint="new"
+            aria-keyshortcuts={ariaKeys("C")}
           >
             <I.plus />
             <span>{tr("New task")}</span>
-            <Kbd>C</Kbd>
+            <Kbd hint>C</Kbd>
           </button>
           {/* A click anywhere on the row (the icon, the key) puts the cursor in the field, as the old <label> did. */}
           <div className={`side-item search ${query ? "on" : ""}`} onMouseDown={(e) => e.target === e.currentTarget || !(e.target as Element).closest("button, input") ? (e.preventDefault(), searchRef.current?.focus()) : undefined}>
@@ -6543,6 +6582,7 @@ export function App() {
               onChange={(e) => setQuery(e.target.value)}
               placeholder={tr("Search")}
               aria-label={tr("Search tasks")}
+              aria-keyshortcuts={ariaKeys("/")}
               spellCheck={false}
             />
             {query ? (
@@ -6559,7 +6599,7 @@ export function App() {
                 <I.close />
               </IconButton>
             ) : (
-              <Kbd>/</Kbd>
+              <Kbd hint>/</Kbd>
             )}
           </div>
           {TABS.map((t, i) => {
@@ -6918,10 +6958,10 @@ export function App() {
           if (!conn && !keys) return null;
           const text = !keys ? (conn === 1 ? tr("A connector needs you") : tr("{n} connectors need you", { n: conn })) : !conn ? (keys === 1 ? tr("A key needs you") : tr("{n} keys need you", { n: keys })) : conn === 1 && keys === 1 ? tr("A key and a connector need you") : tr("{n} keys and connectors need you", { n: conn + keys });
           return (
-            <button type="button" className="logins-warn" onClick={() => (conn ? setLoginsOpen(true) : setSettings("secrets"))} data-tip={conn ? tr("Connectors · ⇧L") : tr("Secrets · G K")}>
+            <button type="button" className="logins-warn" onClick={() => (conn ? setLoginsOpen(true) : setSettings("secrets"))} data-tip={conn ? tr("Connectors · ⇧L") : tr("Secrets · G K")} aria-keyshortcuts={conn ? ariaKeys("⇧L") : undefined}>
               <span className="team-state" />
               {text}
-              <Kbd>{conn ? "⇧L" : "G K"}</Kbd>
+              <Kbd hint>{conn ? "⇧L" : "G K"}</Kbd>
             </button>
           );
         })()}
@@ -7141,20 +7181,20 @@ export function App() {
                 />
               )}
               {id === "jobs" && <JobsPanel task={task} />}
-              {id === "details" && (
-                <Panel
-                  task={task}
-                  events={events[task.id]}
-                  fullContext={fullContext}
-                  info={info[task.id] ?? null}
-                  onConnectors={() => setConnectors(true)}
-                  onPreview={(l) => setPreviewFor(task.id, l)}
-                />
-              )}
             </div>
           );
         })}
       </RightPanel>
+      {detailsHere && task && (
+        <Panel
+          task={task}
+          events={events[task.id]}
+          fullContext={fullContext}
+          info={info[task.id] ?? null}
+          onConnectors={() => setConnectors(true)}
+          onPreview={(l) => setPreviewFor(task.id, l)}
+        />
+      )}
       {railHere && <SetupRail
           flash={flash}
           onTerminal={(what, star) => {
@@ -7317,7 +7357,7 @@ export function App() {
         />
       )}
       {updateReady && (
-        <Button variant="primary" size="sm" className="update-banner" role="status" onClick={() => location.reload()} data-tip={tr("Load the new version now · ⇧U")}>
+        <Button variant="primary" size="sm" className="update-banner" role="status" onClick={() => location.reload()} data-tip={tr("Load the new version now · ⇧U")} aria-keyshortcuts={ariaKeys("⇧U")}>
           <Dot tone="info" />
           <span className="update-text">
             <strong>{tr("New version ready")}</strong>
@@ -7325,9 +7365,9 @@ export function App() {
           </span>
           <span className="update-now">
             {tr("Update now")}
-            <span className="update-keys" aria-label={tr("Shift U")}>
-              <Kbd>⇧</Kbd>
-              <Kbd>U</Kbd>
+            <span className="update-keys" aria-hidden="true">
+              <Kbd hint>⇧</Kbd>
+              <Kbd hint>U</Kbd>
             </span>
           </span>
         </Button>
@@ -7339,11 +7379,11 @@ export function App() {
             <strong>{tr("Update ready")}</strong>
             <span>{appUpdate.version ? tr("Taskdesk {version} is applied when the app restarts", { version: appUpdate.version }) : tr("It is applied when the app restarts")}</span>
           </span>
-          <Button variant="primary" size="sm" className="update-now" onClick={updateNow} data-tip={tr("Restart the desktop app into the new version · ⇧U")}>
+          <Button variant="primary" size="sm" className="update-now" onClick={updateNow} data-tip={tr("Restart the desktop app into the new version · ⇧U")} aria-keyshortcuts={ariaKeys("⇧U")}>
             {tr("Restart now")}
-            <span className="update-keys" aria-label={tr("Shift U")}>
-              <Kbd>⇧</Kbd>
-              <Kbd>U</Kbd>
+            <span className="update-keys" aria-hidden="true">
+              <Kbd hint>⇧</Kbd>
+              <Kbd hint>U</Kbd>
             </span>
           </Button>
           <CloseX label={tr("Not now")} tip={tr("Not now · it is applied at the next start")} onClick={closeAppUpdate} />
@@ -7521,8 +7561,8 @@ function ServerUpdates({ s, onAsk, onNow, busy, desktop, onMatch }: { s: ServerU
         label={tr("Update now")}
         tip={s.state === "waiting" ? tr("Updates at once instead of waiting: working tasks stop for a moment and resume after the restart") : tr("Looks for a new version at once and installs it; working tasks resume after a restart")}
       >
-        <Button size="sm" variant={s.state === "waiting" ? "primary" : "outline"} onClick={onNow} tip={busy ? tr("Show the update's progress · ⇧U") : tr("Update now · ⇧U")}>
-          {busy ? tr("Show progress") : s.state === "waiting" ? tr("Update now, tasks resume") : tr("Update now")} <Kbd>⇧U</Kbd>
+        <Button size="sm" variant={s.state === "waiting" ? "primary" : "outline"} onClick={onNow} tip={busy ? tr("Show the update's progress · ⇧U") : tr("Update now · ⇧U")} kbd="⇧U">
+          {busy ? tr("Show progress") : s.state === "waiting" ? tr("Update now, tasks resume") : tr("Update now")}
         </Button>
       </SetRow>
       {s.version?.behind && s.version.behind.commits > 0 && (
