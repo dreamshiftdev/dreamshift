@@ -21,6 +21,15 @@ export function promptFirstLine(text: string): string {
   );
 }
 
+/** A line cut to `max` characters with "…", never through an emoji: half a surrogate pair is invalid JSON for the
+ *  phone apps' decoders. The server's first title (`promptTitle` in server/firsttitle.ts) uses it too, so both agree. */
+export function cutLine(line: string, max: number): string {
+  if (line.length <= max) return line;
+  const at = max - 3;
+  const c = line.charCodeAt(at - 1);
+  return `${line.slice(0, c >= 0xd800 && c <= 0xdbff ? at - 1 : at)}…`;
+}
+
 /** The text with the label of image `n` put in at `at` (spaces around it where needed); `caret` is right after it. */
 export function insertRef(text: string, at: number, n: number): { text: string; caret: number } {
   const i = Math.max(0, Math.min(at, text.length));

@@ -46,7 +46,7 @@ test('the sidebar count: my open ones only', () => {
   assert.equal(myOpenCount([], 'me'), 0);
 });
 
-import { addFieldsFor, cleanGroupBy, cleanHidden, cleanOrderDir, cleanOrderField, displayChanged, dropFields, groupingsFor, groupIssues, hasDirection, nextGroupBy, NO_LABEL, orderSorter, recentEnough, uniqueOrder, doneWindowOf, doneWindowMs, RECENT_DONE_MS } from './issues.ts';
+import { addFieldsFor, cleanGroupBy, cleanHidden, cleanOrderDir, cleanOrderField, displayChanged, dropFields, existingGroup, groupingsFor, groupIssues, hasDirection, nextGroupBy, NO_LABEL, orderSorter, recentEnough, uniqueOrder, doneWindowOf, doneWindowMs, RECENT_DONE_MS } from './issues.ts';
 
 // Display (Linear's): one Ordering key with a direction, fixed tie-breakers inside it.
 const rows = [
@@ -106,6 +106,8 @@ test('Grouping per layout, the drop into a board column, recent done ones, prope
   assert.deepEqual(dropFields(a, 'label', 'bug', 'ios'), { labels: ['ios'] }, 'no label twice');
   assert.deepEqual(dropFields(a, 'label', 'bug', NO_LABEL), { labels: [] });
   assert.equal(dropFields(a, 'status', 'todo', 'todo'), null);
+  assert.equal(existingGroup([{ id: '1', name: 'Bills' }], ' bills ')?.id, '1');
+  assert.equal(existingGroup([{ id: '1', name: 'Bills' }], 'Tax'), undefined);
   const now = 100 * 86_400_000;
   const done = (days: number) => ({ status: 'done', doneAt: now - days * 86_400_000, updatedAt: 0 });
   assert.ok(recentEnough(done(3), now) && !recentEnough(done(20), now));

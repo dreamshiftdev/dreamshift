@@ -135,6 +135,20 @@ test('relay: an offset it no longer has, or no relay, is "gone" (exit 75)', asyn
   assert.equal(c.child.gone, true, 'missing relay marks gone');
 });
 
+test('relay: what the session writes to stderr right before it exits arrives before the exit code', async () => {
+  // The reason of a failed start is often the last thing on stderr. A long one, so the relay still reads it when the
+  // process is gone; a few runs, because it is a race.
+  for (let i = 0; i < 5; i++) {
+    const sock = path.join(dir, `e${i}.sock`);
+    const relay = spawn(...serveCmd(['serve', sock, '--', 'sh', '-c', 'sleep 0.3; printf "%060000d the reason" 1 >&2; exit 3']), { stdio: 'ignore', env });
+    const a = attach(sock, 0);
+    lines(a.child);
+    assert.equal(await exited(a.child), 3);
+    assert.ok(a.errs.join('').endsWith('the reason'), `run ${i}: the end of stderr is there`);
+    await until('relay.exitCode !== null', () => relay.exitCode !== null, 5000);
+  }
+});
+
 test('RelayChild: attach exit 75 sets gone, while a relayed child exiting 75 does not', async () => {
   const p1 = fakeProc();
   const c1 = new RelayChild(p1 as never, { from: 42, proto: 'jsonrpc', stopUnit: () => {} });

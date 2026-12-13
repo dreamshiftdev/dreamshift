@@ -171,7 +171,11 @@ export function TrimToggle({ open, onToggle }: { open: boolean; onToggle: () => 
 
 export function HtmlMail({ html, images }: { html: string; images?: Record<string, string> }) {
   const dark = useDark();
-  const prepared = useMemo(() => prepareHtml(html, images), [html, images]);
+  const base = useMemo(() => prepareHtml(html, images), [html, images]);
+  // Mail whose own CSS paints a background (a card, a table) that styledHtml's text check missed: found after it loaded.
+  const [painted, setPainted] = useState(false);
+  useEffect(() => setPainted(false), [html]);
+  const prepared = useMemo(() => (painted ? { ...base, styled: true } : base), [base, painted]);
   const [open, setOpen] = useState(false);
   const frame = useRef<HTMLIFrameElement>(null);
   const [height, setHeight] = useState(60);
@@ -193,6 +197,16 @@ export function HtmlMail({ html, images }: { html: string; images?: Record<strin
     const onLoad = () => {
       measure();
       const d = f.contentDocument;
+      if (d?.body && !prepared.styled && dark) {
+        const w = d.defaultView;
+        const els = [...d.body.querySelectorAll("*")].slice(0, 800);
+        const paints = (e: Element) => {
+          const m = w?.getComputedStyle(e).backgroundColor.match(/rgba?\(([^)]+)\)/);
+          const p = m?.[1].split(/[ ,/]+/).map(Number);
+          return !!p && p.length >= 3 && (p.length < 4 || Number.isNaN(p[3]) || p[3] > 0.5);
+        };
+        if (els.some(paints)) setPainted(true);
+      }
       if (d?.documentElement && "ResizeObserver" in window) {
         ro = new ResizeObserver(measure);
         ro.observe(d.documentElement);
@@ -204,7 +218,7 @@ export function HtmlMail({ html, images }: { html: string; images?: Record<strin
       f.removeEventListener("load", onLoad);
       ro?.disconnect();
     };
-  }, [doc]);
+  }, [doc, prepared.styled, dark]);
   return (
     <div className={`ib-html ${prepared.styled ? "styled" : ""}`}>
       <iframe

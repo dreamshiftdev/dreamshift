@@ -51,12 +51,14 @@ import {
   type WizardStep,
 } from './providerwizard.ts';
 
-/** An older server without the catalog: the kinds it always had (a function: dialogs.tsx imports this file too). */
-const fallback = (): ProviderCatalog => ({
+/** The catalog did not load (offline, an error): the kinds Taskdesk always has and the providers the opener passed in
+ *  (a function: dialogs.tsx imports this file too). */
+const fallback = (existing: Known[] = []): ProviderCatalog => ({
   entries: [
     { kind: 'claude', label: 'Claude', hint: 'Your Claude account.', multi: false }, // i18n-ignore: tr() at render
     ...KIND_INFO.map((k) => ({ kind: k.kind, label: k.label, hint: k.hint, multi: k.kind === 'openrouter' || k.kind === 'anthropic' || k.kind === 'ollama' || k.kind === 'lmstudio' })),
   ],
+  existing,
   admin: false,
   canEdit: true,
   server: false,
@@ -98,17 +100,14 @@ export function ProviderWizard({ initialKind, existing, onClose, onAdded }: { in
     let live = true;
     // Step 1 shows as soon as the catalog is here: it lists the providers already added (`existing`), so it never
     // waits on GET /api/providers, whose live status checks take seconds per CLI provider.
-    api.providerCatalog().catch(fallback).then((c) => {
+    api.providerCatalog().catch(() => fallback(existing)).then((c) => {
       if (!live) return;
       // Keep the live status the opener passed in for a provider the catalog lists too.
-      const list: Known[] = c.existing ? c.existing.map((x) => existing?.find((p) => p.id === x.id) ?? x) : (existing ?? []);
+      const list: Known[] = c.existing.map((x) => existing?.find((p) => p.id === x.id) ?? x);
       setCatalog(c);
       setProviders(list);
       const start = initialKind ? c.entries.find((e) => e.kind === initialKind) : undefined;
       if (start) choose(start, list);
-      // Older servers without `existing`: the list comes in the background, step 1 does not wait for it.
-      if (!c.existing)
-        api.providers().then((r) => live && setProviders((l) => r.providers.reduce<Known[]>((acc, p) => mergeProvider(acc, p), l))).catch(() => {});
     });
     return () => {
       live = false;
