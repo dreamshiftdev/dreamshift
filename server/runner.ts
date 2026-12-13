@@ -111,7 +111,7 @@ import {
 import { uploadMayGo } from './routes/media.ts';
 import { STOPPED, cancelVoice, joinVoice, retriedForAgent, retryVoice, taskVoiceFiles, voiceForAgent, voiceGate, voiceMeta, type VoiceRef } from './voice.ts';
 import { approvedNote, checkApprovals, POLL_MS, type ApprovalDeps } from './approval.ts';
-import { claudeInstalled, resolveClaude } from './claudebin.ts';
+import { claudeInstalled, claudeTooOld, resolveClaude } from './claudebin.ts';
 import { claudePreflight, engineMissing } from './enginemissing.ts';
 import { heavyHooks, heavyInput, heavyOn, heavyPoll } from './heavy.ts';
 
@@ -1947,7 +1947,7 @@ async function runClaude(task: Task, run: Run, provider: Provider, message: stri
   const owner = isMultiplayer() ? taskOwner(task) : null;
   // No Claude Code where this service starts the session: say so before anything starts (enginemissing.ts).
   const startPlace = placeOf(task);
-  const missing = claudePreflight({ startsHere: !attach && !owner && !isRemote(startPlace) && !isMacPlace(startPlace), installed: claudeInstalled(), forced: process.env.TASKDESK_CLAUDE });
+  const missing = claudePreflight({ startsHere: !attach && !owner && !isRemote(startPlace) && !isMacPlace(startPlace), installed: claudeInstalled(), forced: process.env.TASKDESK_CLAUDE, tooOld: claudeTooOld() });
   if (missing) throw new Error(missing);
   // Incognito (incognito.ts): the session runs in the task's box, with nothing of Taskdesk or the person.
   const incog = !!task.incognito;

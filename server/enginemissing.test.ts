@@ -28,7 +28,7 @@ process.env.PATH = `${bin}:${process.env.PATH}`;
 fs.writeFileSync(path.join(data, 'settings.json'), JSON.stringify({ name: 'Alex' }));
 fs.writeFileSync(path.join(data, 'places.json'), JSON.stringify([{ id: 'box', name: 'Box', ssh: 'box.example.com', home: dir }]));
 
-const { engineMissing, claudePreflight, CLAUDE_NOT_INSTALLED, CODEX_NOT_INSTALLED } = await import('./enginemissing.ts');
+const { engineMissing, claudePreflight, claudeTooOldText, CLAUDE_NOT_INSTALLED, CODEX_NOT_INSTALLED } = await import('./enginemissing.ts');
 const { notABug } = await import('./bugreport.ts');
 const { crashRetryDelay, send, turnErrorText } = await import('./runner.ts');
 const store = await import('./store.ts');
@@ -128,4 +128,29 @@ test('TASKDESK_CLAUDE=claude (a bare name) is not checked: the spawn finds it on
     process.env.TASKDESK_CLAUDE = NO_CLAUDE;
     fs.rmSync(path.join(bin, 'claude'));
   }
+});
+
+const SDK_CLAUDE_OLD = "This Claude Code is too old to read MCP servers over stdin, which is how this SDK sends them by default, so the session was ended and no further prompt was sent. Update the Claude Code you start through pathToClaudeCodeExecutable or spawnClaudeCodeProcess to 2.1.326 or newer, stop setting those options to use the bundled one, or set mcpServersDelivery: 'argv', which puts the servers' env and headers on Claude Code's command line, where other users of the machine can read them.";
+
+test('a Claude Code that is too old: said in plain words with the version, before the session starts', () => {
+  const tooOld = { version: '2.1.282', min: '2.1.326' };
+  const text = claudeTooOldText(tooOld.version, tooOld.min);
+  assert.match(text, /^Claude Code 2\.1\.282 is too old, Taskdesk needs 2\.1\.326 or newer\./);
+  assert.match(text, /claude update/);
+  assert.equal(claudePreflight({ startsHere: true, installed: true, tooOld }), text);
+  assert.equal(claudePreflight({ startsHere: true, installed: true, tooOld: null }), null);
+  // Another process starts the session there: its own install, not checked here.
+  assert.equal(claudePreflight({ startsHere: false, installed: true, tooOld }), null);
+  // Not installed at all stays the other message.
+  assert.equal(claudePreflight({ startsHere: true, installed: false, tooOld }), CLAUDE_NOT_INSTALLED);
+  assert.equal(notABug(text), true, 'no bug report offer');
+});
+
+test('the SDK\'s "too old to read MCP servers" error becomes the plain text, not retried, no bug report offer', () => {
+  const text = engineMissing(SDK_CLAUDE_OLD)!;
+  assert.match(text, /^Claude Code is too old, Taskdesk needs 2\.1\.326 or newer\./);
+  assert.equal(turnErrorText(SDK_CLAUDE_OLD, null), text);
+  assert.equal(crashRetryDelay(SDK_CLAUDE_OLD, 1), null);
+  assert.equal(notABug(text), true);
+  assert.equal(engineMissing('Claude Code is too old to be fun'), null);
 });
