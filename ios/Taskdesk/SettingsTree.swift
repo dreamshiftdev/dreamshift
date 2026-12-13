@@ -24,15 +24,15 @@ enum SettingsTree {
         let rows: [String]
     }
 
-    static let groups = ["You", "AI", "Access", "Devices", "Taskdesk"] // i18n-ignore
+    static let groups = ["Preferences", "AI", "Access", "Devices", "Taskdesk"] // i18n-ignore
 
     static let profileId = "profile"
     static let profileLabel = "Profile" // i18n-ignore
     static let profileSub = "Profile and notifications" // i18n-ignore
 
     static let sections: [Entry] = [
-        Entry(id: "behavior", label: "Tasks and replies", group: "You", icon: "slider.horizontal.3"), // i18n-ignore
-        Entry(id: "voice", label: "Dictation", group: "You", icon: "mic"), // i18n-ignore
+        Entry(id: "behavior", label: "Tasks and replies", group: "Preferences", icon: "slider.horizontal.3"), // i18n-ignore
+        Entry(id: "voice", label: "Dictation", group: "Preferences", icon: "mic"), // i18n-ignore
         Entry(id: "accounts", label: "AI models", group: "AI", icon: "cpu"), // i18n-ignore
         Entry(id: "connectors", label: "Connectors", group: "Access", icon: "point.3.connected.trianglepath.dotted"), // i18n-ignore
         Entry(id: "passwords", label: "Passwords and keys", group: "Access", icon: "lock.shield"), // i18n-ignore

@@ -106,7 +106,7 @@ object SettingsNav {
 
 /**
  * Settings, the same tree on web, iPhone and Android (web/settings.cases.json, SettingsTree.kt): the profile card, then
- * the groups You, AI, Access, Devices and Taskdesk with their sections in the spec's order. A section the app cannot
+ * the groups Preferences, AI, Access, Devices and Taskdesk with their sections in the spec's order. A section the app cannot
  * show right now (the demo, no computer paired) is left out, never moved.
  */
 @OptIn(ExperimentalMaterial3Api::class)

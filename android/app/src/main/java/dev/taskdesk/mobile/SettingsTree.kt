@@ -21,11 +21,11 @@ object SettingsTree {
     val profile = Section("profile", "Profile", "")
     const val PROFILE_SUB = "Profile and notifications"
 
-    val groups = listOf("You", "AI", "Access", "Devices", "Taskdesk")
+    val groups = listOf("Preferences", "AI", "Access", "Devices", "Taskdesk")
 
     val sections = listOf(
-        Section("behavior", "Tasks and replies", "You"),
-        Section("voice", "Dictation", "You"),
+        Section("behavior", "Tasks and replies", "Preferences"),
+        Section("voice", "Dictation", "Preferences"),
         Section("accounts", "AI models", "AI"),
         Section("connectors", "Connectors", "Access"),
         Section("passwords", "Passwords and keys", "Access"),
