@@ -27,6 +27,7 @@ const {
   servePhoneShare,
   shareTailnetRedirect,
   shareDeepLink,
+  shareIdOf,
   shareOriginUrl,
   sharePath,
   validSharePort,
@@ -69,6 +70,15 @@ test('share path, per-share host, origin URL and deep link parsing', () => {
   assert.equal(parseShareHost('taskdesk.localhost:5270', null), null);
   assert.equal(parseShareHost('127.0.0.1:5270', null), null);
   assert.equal(parseShareHost('bad!id.share.localhost:5270', null), null);
+
+  // The desktop app's network proxy names the share in a header (the server's node answers only its own names).
+  const mesh = 'taskdesk.mesh.internal';
+  assert.equal(shareIdOf(mesh, id, mesh), id);
+  assert.equal(shareIdOf(mesh, id.toUpperCase(), mesh), id);
+  assert.equal(shareIdOf(`${id}.share.${mesh}`, undefined, mesh), id);
+  assert.equal(shareIdOf(mesh, undefined, mesh), null);
+  assert.equal(shareIdOf(mesh, 'bad!id', mesh), null);
+  assert.equal(shareIdOf(mesh, [id, id], mesh), null);
 
   assert.equal(shareOriginUrl(id, '127.0.0.1:5270', null), `http://${id}.share.localhost:5270`);
   assert.equal(shareOriginUrl(id, 'localhost:23456', null), `http://${id}.share.localhost:23456`);

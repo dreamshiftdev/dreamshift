@@ -27,7 +27,7 @@ import { chatProject, fenced, projectChatList, projectChatText, projectSiblings 
 import { type Ctx, LOCAL_CTX } from './ctx.ts';
 import { isMultiplayer, getPerson } from './people.ts';
 import { asPerson, getSettings, userName } from './settings.ts';
-import { timeLabel } from './cronzone.ts';
+import { personZone, timeLabel } from './cronzone.ts';
 import { isServer, sudoBlocked } from './mode.ts';
 import { Router } from './routes/router.ts';
 import { type AskEv, answerFirst, commandNotShown, leftOutOfCard, leftOutText, replacedUnseen, sudoCardError } from './asks.ts';
@@ -107,7 +107,7 @@ export const resolveSelfPath = (apiPath: string, taskId: string) =>
 export { isOneDateCron } from './addjob.ts';
 
 /** How an agent writes the time of a "remind" step or option (remindAtOf in web/when.ts). */
-const AT_HELP = `Relative to the click ("+2h", "+30m"; whole days and weeks, "+3d", "+1w", land at 9:00 that day), an ISO 8601 time with offset ("2026-11-24T09:00:00+01:00"), or words such as "tomorrow 9:00", "mon 9am", "fri 14:00", which mean that wall-clock time where the person is (their app's time zone; the server's, ${Intl.DateTimeFormat().resolvedOptions().timeZone}, only when the app sends none).`;
+const AT_HELP = `Relative to the click ("+2h", "+30m"; whole days and weeks, "+3d", "+1w", land at 9:00 that day), an ISO 8601 time with offset ("2026-11-24T09:00:00+01:00"), or words such as "tomorrow 9:00", "mon 9am", "fri 14:00", which mean that wall-clock time where the person is (their app's time zone; the server's, ${Intl.DateTimeFormat().resolvedOptions().timeZone}, when the person's time zone is unknown).`;
 const mediaSchema = z
   .array(z.string())
   .optional()
@@ -277,6 +277,7 @@ export function taskdeskTools(taskId: string, outcome: () => ToolOutcome): ToolD
 
 function taskdeskToolDefs(taskId: string, outcome: () => ToolOutcome): ToolDef[] {
   const task0 = getTask(taskId);
+  const reminderTime = (at: string) => remindAtOf(at, Date.now(), { timeZone: personZone(getTask(taskId)?.owner) });
   const n = ownerName(task0);
   // The owner's paired computer (server mode): without one, no run_on_mac, no `where: "mac"`, no "my-mac" place, no word of a Mac.
   const computer = isServer() && task0 ? computerPlatform(task0.owner ?? null) : null;
@@ -414,7 +415,7 @@ function taskdeskToolDefs(taskId: string, outcome: () => ToolOutcome): ToolDef[]
           .describe(`A shell command that exits 0 once the step on this card worked (a sign-in, an OAuth consent, a CLI login, a key stored), e.g. \`gh auth status\`, \`test -s ~/.config/x/token.json\`, \`curl -sf https://api.example.com/me -H "Authorization: Bearer $(taskdesk secret get X)"\`. Taskdesk runs it as ${n} in this task's folder every few seconds while the card is open (20 s at most per run, no output to the card) and, once it exits 0, answers the card and sends you a message to go on, so ${n} need not come back to click. Give one whenever a command can tell the step worked; it must exit non-0 before. Leave it out when nothing can tell.`),
       },
       async (args) => {
-        const badAt = (args.options ?? []).find((o) => o.kind === 'remind' && (!o.at || remindAtOf(o.at) === null));
+        const badAt = (args.options ?? []).find((o) => o.kind === 'remind' && (!o.at || reminderTime(o.at) === null));
         if (badAt) return text(`The remind option "${badAt.label}" needs an \`at\` in the future. ${AT_HELP} Call ask_user again.`, true);
         // On a server sudo cannot work in the terminal: a sudo card could only fail at the click.
         const sudoErr = sudoBlocked() ? sudoCardError((args.commands ?? []) as { command: string; where?: string }[], n) : null;
@@ -574,7 +575,7 @@ function taskdeskToolDefs(taskId: string, outcome: () => ToolOutcome): ToolDef[]
         const steps: NextStep[] = (args.next_steps ?? [])
           .map((s) => (same && s.kind === 'new' && s.prompt?.trim() ? { ...s, kind: 'here' as const, reply: s.prompt.trim(), prompt: undefined } : s))
           .map((s) => ({ label: s.label, description: s.description, kind: s.kind, reply: s.reply, prompt: s.prompt?.trim(), ...(s.kind === 'remind' ? { at: s.at?.trim(), ...(s.title?.trim() ? { title: s.title.trim().slice(0, 90) } : {}) } : {}) }))
-          .filter((s) => s.kind === 'here' || (s.kind === 'new' && !!s.prompt) || (s.kind === 'remind' && !!s.at && remindAtOf(s.at) !== null));
+          .filter((s) => s.kind === 'here' || (s.kind === 'new' && !!s.prompt) || (s.kind === 'remind' && !!s.at && reminderTime(s.at) !== null));
         // A to-do with a group or a due date gets the same fields as one edited in the to-do list (group by name).
         const todos: Todo[] = [];
         for (const item of args.open_todos ?? []) {

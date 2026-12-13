@@ -997,3 +997,11 @@ test('resumeOnFallback never moves a task whose provider was removed (#1369)', a
     else process.env.TASKDESK_SECRETS_DIR = beforeSecrets;
   }
 });
+
+test('imageLimit: a model that takes fewer images than the session holds starts a new session, not a refused model', async () => {
+  const { imageLimit } = await import('./runner.ts');
+  assert.equal(imageLimit(['API Error: 400 This request has more images than the limit of 4. Send fewer images and try again.', 'Claude Code process exited with code 1']), 4);
+  assert.equal(imageLimit([null, 'API Error: 400 too many images in request']), 0);
+  assert.equal(imageLimit(['I found that the site has more images than the limit of 4.']), null);
+  assert.equal(imageLimit(['API Error: 400 invalid model', 'Claude Code process exited with code 1']), null);
+});
