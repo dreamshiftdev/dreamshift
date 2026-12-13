@@ -2102,7 +2102,7 @@ async function openProtocol(url) {
     try {
       token = setupClaim.parseToken(url).token;
     } catch (err) {
-      void dialog.showMessageBox(win, { type: 'error', message: 'This setup link does not work', detail: String(err?.message || err) });
+      void dialog.showMessageBox(win, { type: 'error', message: L('This setup link does not work'), detail: String(err?.message || err) });
       return void openNewServer();
     }
     openSetup(token, { trusted: false });
@@ -2543,7 +2543,7 @@ function openSetup(token, { trusted = true, fresh = false, server: made = null, 
       console.log('[setup] the invite link is there');
       // The install takes a while: someone who went to another window hears that the server is ready.
       if (win && !win.isFocused() && Notification.isSupported()) {
-        const n = new Notification({ title: 'Your Taskdesk server is ready', body: trusted ? 'Taskdesk asks once, then connects to it.' : 'Open Taskdesk to connect to it.' });
+        const n = new Notification({ title: L('Your Taskdesk server is ready'), body: trusted ? L('Taskdesk asks once, then connects to it.') : L('Open Taskdesk to connect to it.') });
         n.on('click', () => win?.show());
         n.show();
       }
@@ -2707,18 +2707,18 @@ function openCreate(preset = {}) {
 /** A server this app created and this computer did not join: open its console, or the person says it is deleted. */
 async function askCreated(e) {
   const name = cloudCreate.PROVIDERS[e.provider]?.name || e.provider;
-  const script = e.scriptId && !e.scriptDropped ? ` Its setup script “Taskdesk setup …” (it holds a setup token) may still be in your Hostinger account: delete it under VPS › Settings › Post-install scripts.` : '';
+  const script = e.scriptId && !e.scriptDropped ? ` ${L('Its setup script “Taskdesk setup …” (it holds a setup token) may still be in your Hostinger account: delete it under VPS › Settings › Post-install scripts.')}` : '';
   const r = await dialog.showMessageBox(win, {
     type: 'warning',
-    buttons: [`Open ${name}`, 'I deleted it', 'Cancel'],
+    buttons: [L('Open {provider}', { provider: name }), L('I deleted it'), L('Cancel')],
     defaultId: 0,
     cancelId: 2,
-    message: `A server Taskdesk created at ${name} is not connected yet: ${e.name || e.id}`,
-    detail: `Created ${new Date(e.at || Date.now()).toLocaleString()}, id ${e.id}. ${name} bills it until you delete it. Connect to it from File › Set Up a New Server…, or delete it in ${name}’s console.${script}`,
+    message: L('A server Taskdesk created at {provider} is not connected yet: {server}', { provider: name, server: e.name || e.id }),
+    detail: L('Created {time}, id {id}. {provider} bills it until you delete it. Connect to it from File › Set Up a New Server…, or delete it in {provider}’s console.', { time: new Date(e.at || Date.now()).toLocaleString(), id: e.id, provider: name }) + script,
   });
   if (r.response === 0 && e.consoleUrl) void shell.openExternal(e.consoleUrl);
   if (r.response === 1) {
-    const sure = await dialog.showMessageBox(win, { type: 'question', buttons: ['Yes, it is deleted', 'Cancel'], defaultId: 1, cancelId: 1, message: `Forget the server ${e.name || e.id} at ${name}?`, detail: 'Only when you deleted it in the console: Taskdesk then stops reminding you of it.' });
+    const sure = await dialog.showMessageBox(win, { type: 'question', buttons: [L('Yes, it is deleted'), L('Cancel')], defaultId: 1, cancelId: 1, message: L('Forget the server {server} at {provider}?', { server: e.name || e.id, provider: name }), detail: L('Only when you deleted it in the console: Taskdesk then stops reminding you of it.') });
     if (sure.response === 0) createdServers.remove(e.provider, e.id);
   }
 }
@@ -2733,35 +2733,35 @@ function createdNotice() {
   void dialog
     .showMessageBox(win, {
       type: 'warning',
-      buttons: ['Open Create my server', 'Later'],
+      buttons: [L('Open Create my server'), L('Later')],
       defaultId: 0,
       cancelId: 1,
-      message: `A server creation at ${name} did not finish`,
-      detail: `It may have made a server that ${name} bills. Create my server checks for it first with a ${name} token and never makes a second one; or check ${name}’s console.`,
+      message: L('A server creation at {provider} did not finish', { provider: name }),
+      detail: L('It may have made a server that {provider} bills. Create my server checks for it first with a {provider} token and never makes a second one; or check {provider}’s console.', { provider: name }),
     })
     .then((r) => r.response === 0 && openCreate({ provider: pending.provider }));
 }
 
 /** File › Delete This Server at <provider>…: a server this app created; opens the provider's console (no API delete). */
 function cloudItems() {
-  const waiting = createdServers.read().map((e) => ({ label: `Server at ${cloudCreate.PROVIDERS[e.provider]?.name || e.provider} Not Joined (${e.name || e.id})…`, click: () => void askCreated(e) }));
+  const waiting = createdServers.read().map((e) => ({ label: L('Server at {provider} Not Joined ({server})…', { provider: cloudCreate.PROVIDERS[e.provider]?.name || e.provider, server: e.name || e.id }), click: () => void askCreated(e) }));
   const pending = createFlowMod.fileStore(CREATE_PENDING_FILE).read();
-  if (pending && !createFlow?.creating()) waiting.push({ label: `Unfinished Server Creation at ${cloudCreate.PROVIDERS[pending.provider].name}…`, click: () => openCreate({ provider: pending.provider }) });
+  if (pending && !createFlow?.creating()) waiting.push({ label: L('Unfinished Server Creation at {provider}…', { provider: cloudCreate.PROVIDERS[pending.provider].name }), click: () => openCreate({ provider: pending.provider }) });
   const c = server.readCloud(SERVER_FILE);
   if (!c || !cloudCreate.PROVIDERS[c.provider]) return waiting;
   const name = cloudCreate.PROVIDERS[c.provider].name;
   return [
     ...waiting,
     {
-      label: `Delete This Server at ${name}…`,
+      label: L('Delete This Server at {provider}…', { provider: name }),
       click: async () => {
         const r = await dialog.showMessageBox(win, {
           type: 'warning',
-          buttons: [`Open ${name}`, 'Cancel'],
+          buttons: [L('Open {provider}', { provider: name }), L('Cancel')],
           defaultId: 1,
           cancelId: 1,
-          message: `Delete this server at ${name}?`,
-          detail: `Taskdesk does not delete it for you. This opens the server “${c.name || c.id}” in ${name}’s console, where you delete it. Everything on it (tasks, files, sign-ins) goes with it, and ${name} stops billing it.`,
+          message: L('Delete this server at {provider}?', { provider: name }),
+          detail: L('Taskdesk does not delete it for you. This opens the server “{server}” in {provider}’s console, where you delete it. Everything on it (tasks, files, sign-ins) goes with it, and {provider} stops billing it.', { server: c.name || c.id, provider: name }),
         });
         if (r.response === 0) void shell.openExternal(cloudCreate.PROVIDERS[c.provider].consoleUrl(c.id));
       },
