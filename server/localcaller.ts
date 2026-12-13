@@ -334,7 +334,13 @@ function lookupOf(sock: net.Socket, platform: NodeJS.Platform): Promise<Found | 
 
 /** Linux: the cgroup of this process (to find what it started even after a double fork), when systemd started it. */
 export async function ownCgroup(): Promise<string | null> {
-  if (process.platform !== 'linux' || process.ppid !== 1) return null; // a test instance shares its starter's cgroup
-  const cg = cgroupOf(await fsp.readFile('/proc/self/cgroup', 'utf8').catch(() => ''));
-  return cg && cg.endsWith('.service') ? cg : null;
+  if (process.platform !== 'linux') return null;
+  return serviceCgroup(await fsp.readFile('/proc/self/cgroup', 'utf8').catch(() => ''));
+}
+
+/** The cgroup out of /proc/self/cgroup when it is the service's own unit (deploy/taskdesk.service). A test instance,
+ *  started by hand or by an agent, shares its starter's cgroup (an agent's unit, a login session): never that one. */
+export function serviceCgroup(text: string): string | null {
+  const cg = cgroupOf(text);
+  return cg && cg.split('/').pop() === 'taskdesk.service' ? cg : null;
 }

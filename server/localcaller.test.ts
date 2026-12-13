@@ -69,6 +69,10 @@ test('Linux: a process in the service\'s own cgroup was started by Taskdesk, eve
   assert.equal(lc.classify([71], t, r).kind, 'agent');
   assert.equal(lc.classify([72], t, r).kind, 'person');
   assert.equal(lc.inCgroup('/system.slice/taskdesk.service2', '/system.slice/taskdesk.service'), false);
+  // Only the service's own unit counts; a test instance in an agent's unit or a login session uses none.
+  assert.equal(lc.serviceCgroup('0::/system.slice/taskdesk.service\n'), '/system.slice/taskdesk.service');
+  assert.equal(lc.serviceCgroup('0::/taskdesk.slice/taskdesk-agents.slice/td-task-1.service\n'), null);
+  assert.equal(lc.serviceCgroup('0::/user.slice/user-1000.slice/session-3.scope\n'), null);
 });
 
 test('fails closed: no process, an unreadable one; several holders: the least trusted wins; the service itself', () => {
