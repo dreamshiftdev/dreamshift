@@ -197,8 +197,8 @@ test('a ledger write that fails keeps its rows: they land on the next flush, tor
   const orig = fs.appendFileSync.bind(fs);
   // A disk-full append that writes part of the data before failing: the half-line the next write must not build on.
   const failOnce = (partial: boolean) => {
-    fs.appendFileSync = ((f: fs.PathOrFileDescriptor, data: unknown, ...rest: unknown[]) => {
-      if (partial) orig(f, String(data).slice(0, Math.max(1, String(data).length >> 1)), ...rest);
+    fs.appendFileSync = ((f: fs.PathOrFileDescriptor, data: string | Uint8Array, options?: fs.WriteFileOptions) => {
+      if (partial) orig(f, String(data).slice(0, Math.max(1, String(data).length >> 1)), options);
       const err = new Error('ENOSPC: no space left on device') as NodeJS.ErrnoException;
       err.code = 'ENOSPC';
       throw err;
@@ -233,14 +233,14 @@ test('rows spanning two days: a failed second-day write keeps both days (issue 1
   const f2 = path.join(u.usageDir(), '2026-01-16.jsonl');
   const orig = fs.appendFileSync.bind(fs);
   let failSecond = true;
-  fs.appendFileSync = ((f: fs.PathOrFileDescriptor, ...rest: unknown[]) => {
+  fs.appendFileSync = ((f: fs.PathOrFileDescriptor, data: string | Uint8Array, options?: fs.WriteFileOptions) => {
     if (failSecond && f === f2) {
       failSecond = false;
       const err = new Error('ENOSPC: no space left on device') as NodeJS.ErrnoException;
       err.code = 'ENOSPC';
       throw err;
     }
-    return orig(f, ...rest);
+    return orig(f, data, options);
   }) as typeof fs.appendFileSync;
   u.recordCodexUsage(ctx, 'th', 'turn', [first, next], { replay: false });
   u.flushUsage();
@@ -248,6 +248,6 @@ test('rows spanning two days: a failed second-day write keeps both days (issue 1
   u.flushUsage();
   fs.appendFileSync = orig;
   assert.equal(fs.readFileSync(f1, 'utf8').includes('s1'), true, 'the first day was written before the failure');
-  const rows = u.loadLedgerRows(day1, day2 + 1000).filter(r => r.task === ctx.task);
+  const rows = u.loadLedgerRows(day1, day2 + 1000).filter((r): r is import('./usagelog.ts').UsageRow => 'task' in r && r.task === ctx.task);
   assert.deepEqual(rows.map(r => [r.id, r.t]).sort(), [[`codex:th:turn:${first.id}`, day1], [`codex:th:turn:${next.id}`, day2]], 'both days\' rows read back');
 });
