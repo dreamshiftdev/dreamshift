@@ -28,6 +28,8 @@ test('slug: letters that do not split into a base letter and a mark are spelled,
   assert.equal(slug('Akıncı Notları'), 'akinci-notlari')
   assert.equal(slug('Søren Łukasz'), 'soren-lukasz')
   assert.equal(slug('Groß'), 'gross')
+  assert.equal(slug('Kɔfi Ɛsa'), 'kofi-esa')
+  assert.equal(slug('Ŋaĸ ƒa'), 'nak-fa')
 })
 
 test('slug: plain titles', () => {
