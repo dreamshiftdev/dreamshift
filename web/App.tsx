@@ -2382,6 +2382,9 @@ export function App() {
           // another task's agent never takes the person to its task (that felt like a jump to a random task).
           // `from`: the task whose agent asked (server/tools.ts `ui`).
           const from = String(msg.from ?? "");
+          // A widget page (server/tools.ts `widget`) also opens beside the chat, where there is room: on a phone or a
+          // narrow window the preview would take the chat's place, so it stays in the chat only.
+          if (msg.widget && window.matchMedia("(max-width: 700px)").matches) return;
           if (from && from !== selectedRef.current) {
             if (msg.action === "open_artifact" && msg.taskId && msg.url && !String(msg.url).startsWith("#/settings")) setPreviewFor(msg.taskId, { label: msg.label ?? "", url: msg.url });
             else if (msg.action === "close_artifact" && msg.taskId) setPreviewFor(msg.taskId, null);
