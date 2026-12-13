@@ -187,3 +187,39 @@ test('a to-do reminder reaches the browser in the person\'s language; the to-do 
   assert.deepEqual(sent.map((x) => JSON.parse(b.open(x)).title), ['To-do due in 2 days', 'To-do in 2 Tagen fällig']);
   assert.equal(JSON.parse(b.open(sent[1])).body, 'Done', 'the to-do text is the person\'s own, even when it reads like a server text');
 });
+
+test("a browser's test notification (Send a test) reads in the person's language", async () => {
+  const http = await import('node:http');
+  const { Router } = await import('./routes/router.ts');
+  const notify = await import('./routes/notify.ts');
+  const { LOCAL_CTX } = await import('./ctx.ts');
+  const { saveSettings } = await import('./settings.ts');
+  const b = browser();
+  const endpoint = `${FCM}-test`;
+  addWebSub({ endpoint, keys: b.keys }, null);
+  const router = new Router();
+  notify.register(router);
+  const s = http.createServer((req, res) => void router.handle(LOCAL_CTX, req, res, new URL(req.url ?? '/', 'http://localhost')));
+  await new Promise<void>((r) => s.listen(0, '127.0.0.1', r));
+  const sent: Buffer[] = [];
+  const orig = globalThis.fetch;
+  globalThis.fetch = (async (url: string, init: RequestInit) => {
+    if (url !== endpoint) return orig(url, init);
+    sent.push(Buffer.from(init.body as Uint8Array));
+    return new Response(null, { status: 201 });
+  }) as unknown as typeof fetch;
+  const test = async () => {
+    const r = await orig(`http://127.0.0.1:${(s.address() as { port: number }).port}/api/webpush/test`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ endpoint }) });
+    assert.deepEqual(await r.json(), { ok: true, status: 201 });
+  };
+  try {
+    await test();
+    saveSettings({ language: 'de' }, null);
+    await test();
+  } finally {
+    globalThis.fetch = orig;
+    saveSettings({ language: 'en' }, null);
+    s.close();
+  }
+  assert.deepEqual(sent.map((x) => JSON.parse(b.open(x)).body), ['Notifications work.', 'Benachrichtigungen funktionieren.']);
+});

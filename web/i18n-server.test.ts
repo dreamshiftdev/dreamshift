@@ -59,3 +59,18 @@ test('German: exact texts, templates and translated parts', () => {
     'Claude Code kann das Modell gemma4:e4b nicht mit Claude ausführen: Claude führt nur Claude-Modelle aus. Wähle ein Claude-Modell oder dasselbe Modell bei Ollama: ⌘⇧M (⌘K → Modell…).',
   );
 });
+
+test('German: the reasons of a broken login and a sealed sign-in back to "Fills at once" (server/connseal.ts)', () => {
+  const fix = (s: string) => serverTextIn('de', `notes: ${s}. Open Connectors to fix it.`);
+  assert.equal(fix('Sign-in ended (30 days)'), 'notes: Anmeldung beendet (30 Tage). Öffne die Konnektoren, um es zu beheben.');
+  assert.equal(fix('Sign-in expired'), 'notes: Anmeldung abgelaufen. Öffne die Konnektoren, um es zu beheben.');
+  assert.equal(fix('Sign in again on the server'), 'notes: Auf dem Server neu anmelden. Öffne die Konnektoren, um es zu beheben.');
+  assert.equal(fix('Sign in again: no linked device opens its sign-in'), 'notes: Erneut anmelden: Kein verknüpftes Gerät öffnet seine Anmeldung. Öffne die Konnektoren, um es zu beheben.');
+  assert.equal(fix('Key missing: NOTES_KEY'), 'notes: Schlüssel fehlt: NOTES_KEY. Öffne die Konnektoren, um es zu beheben.');
+  assert.equal(fix('The last check failed'), 'notes: Die letzte Prüfung ist fehlgeschlagen. Öffne die Konnektoren, um es zu beheben.');
+  assert.equal(serverTextIn('de', 'gmail to Fills at once?'), 'gmail zurück auf „Füllt sofort aus“?');
+  assert.equal(
+    serverTextIn('de', 'Its sign-in goes back to the server, readable by it. Approve with Face ID or Touch ID.'),
+    'Seine Anmeldung geht zurück an den Server, für ihn lesbar. Gib sie mit Face ID oder Touch ID frei.',
+  );
+});
