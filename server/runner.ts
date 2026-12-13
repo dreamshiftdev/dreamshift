@@ -59,6 +59,8 @@ import { cuaPermissions } from './macperms.ts';
 import { computerUseOn } from '../web/features.ts';
 import { claudeRun, reasoningOf } from '../web/modeloptions.ts';
 import { CLOSE_WAIT_MS, clearClosing, closingNote, closingNow, continueNote, markClosing, parseWips, touchedOf, wipAllScript, wipLines, type WipAt } from './closing.ts';
+import type { CardQRef } from './store.ts';
+import { fillFromChat } from './cardqaflow.ts';
 import { BROWSER_DIR, browserExpected, browserFor, browserReady, macOnline, onHandBack, profileFor, sensitiveAfterTurn, setCallingTask, taskTab } from './browser.ts';
 import { checkWatches, COMMAND_TIMEOUT_MS, WATCH_POLL_MS, type WatchDeps } from './cardwatch.ts';
 import { MCP_TOKEN_HEADER, issuedMcpToken, mcpTokenFor, openTurnMcpToken, personHome, restoreMcpToken } from './authz.ts';
@@ -1181,7 +1183,7 @@ const personName = (id: string) => getPerson(id)?.name ?? id;
  *  the agent reads it when its transcript is ready. Every message waits for the voice messages sent before it.
  *  `opts.hold`: the chat shows the message at once, the agent reads it after `hold` (a new task's folder or place
  *  choice); every later message waits for it too. The chat's order is always the order things were sent. */
-export async function send(taskId: string, text: string, mode: Mode, by: UserBy = 'person', askId?: string, opts: { person?: string | null; explain?: string; verbatim?: boolean; voice?: VoiceRef; hold?: Promise<unknown>; /** a person's act hands the task new work (a merge): the event moves on like their message */ handover?: boolean } = {}) {
+export async function send(taskId: string, text: string, mode: Mode, by: UserBy = 'person', askId?: string, opts: { person?: string | null; explain?: string; verbatim?: boolean; voice?: VoiceRef; hold?: Promise<unknown>; /** a person's act hands the task new work (a merge): the event moves on like their message */ handover?: boolean; /** a question on a card (cardqa.ts): the card shows it with its answer */ cardQ?: CardQRef } = {}) {
   await untilRewound(taskId);
   let task = getTask(taskId);
   if (!task) return;
@@ -1197,7 +1199,7 @@ export async function send(taskId: string, text: string, mode: Mode, by: UserBy 
     // Shown now, read by the agent after the transcript (and the voice messages before it).
     const from = by === 'person' && isMultiplayer() ? (opts.person ?? currentPerson()) : null;
     const typed = text;
-    const ev = addEvent(taskId, { kind: 'user', text, by, mode, ...(from ? { person: from } : {}), ...(opts.voice ? { voice: voiceMeta(opts.voice) } : {}), ...(opts.explain !== undefined ? { explain: true } : {}) });
+    const ev = addEvent(taskId, { kind: 'user', text, by, mode, ...(from ? { person: from } : {}), ...(opts.voice ? { voice: voiceMeta(opts.voice) } : {}), ...(opts.explain !== undefined ? { explain: true } : {}), ...(opts.cardQ ? { cardQ: opts.cardQ } : {}) });
     const was = { status: task.status, pending: task.pending };
     if (opts.voice && mode === 'continue' && !running.has(taskId) && task.status !== 'archived') updateTask(taskId, { status: 'working', pending: null });
     await gate.before;
@@ -1228,7 +1230,7 @@ export async function send(taskId: string, text: string, mode: Mode, by: UserBy 
     return deliver(task, ev, text, forAgent, mode, by, askId, from, opts);
   }
   const from = by === 'person' && isMultiplayer() ? (opts.person ?? currentPerson()) : null;
-  const ev = addEvent(taskId, { kind: 'user', text, by, mode, ...(from ? { person: from } : {}), ...(opts.explain !== undefined ? { explain: true } : {}), ...(opts.handover ? { handover: true } : {}) });
+  const ev = addEvent(taskId, { kind: 'user', text, by, mode, ...(from ? { person: from } : {}), ...(opts.explain !== undefined ? { explain: true } : {}), ...(opts.cardQ ? { cardQ: opts.cardQ } : {}), ...(opts.handover ? { handover: true } : {}) });
   if (opts.handover) updateTask(taskId, { autoTurns: 0 });
   return deliver(task, ev, text, text, mode, by, askId, from, opts);
 }
@@ -1579,6 +1581,12 @@ async function runTurn(task0: Task, text: string, mode: Mode, by: UserBy, askId?
   runModels.delete(task.id);
   if (fresh) {
     run.fresh = true;
+    // Taskdesk goes on with the run (a restart, a retry, another account, the end of a usage limit): it is still that
+    // job's run, so its end counts for the job and a quiet one needs nobody.
+    if (by === 'system' && !askId && !scheduledRuns.has(task.id)) {
+      scheduledRuns.add(task.id);
+      runJobs.set(task.id, fr.jobId);
+    }
     // The run's first message stays the same every run (prompt cache): cards still open and kept notes go to run_input.
     if (!fr.sessionId && (open || kept.length)) {
       message = text + note;
@@ -3687,6 +3695,8 @@ async function afterTurn(taskId: string, run: Run) {
       patchEvent(taskId, run.compact.row, { summary: text });
     }
   }
+  // A question on a card the agent answered in the chat instead of with card_answer: that text goes into the card.
+  if (!run.outcome.error) fillFromChat(taskId);
   await settleTurn(taskId, run);
   // A fresh run that ended (quiet, with a card, done, an error): the task's next turn is its own session again.
   const fr = getTask(taskId)?.freshRun;
@@ -5518,8 +5528,7 @@ async function reattach(t: Task, snap: RelaySnap, queued: string[], asked: boole
     }
   });
   if (fellBack) {
-    // The relay never delivered this turn. The restart prompt starts a separate turn.
-    runJobs.delete(t.id);
+    // The relay never delivered this turn. The restart prompt starts a separate turn, still the job's run if this one was.
     updateTask(t.id, { busy: false });
     resumeAfterRestart(getTask(t.id) ?? t, queued, asked);
   }

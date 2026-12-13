@@ -606,7 +606,7 @@ class MainActivity : ComponentActivity() {
 
     private fun cardActions(id: String, openBrowser: (String?) -> Unit) = CardActions(
         pick = store::pick,
-        explain = store::explain,
+        explain = { cardId, i, text -> store.explain(cardId, i, text) },
         remindOption = { card, i -> store.remindFrom(id, mapOf("askId" to card.id, "option" to i)) },
         remindStep = { i -> store.remindFrom(id, mapOf("step" to i)) },
         run = store::runCommand,
@@ -618,6 +618,7 @@ class MainActivity : ComponentActivity() {
         answer = store::answer,
         stackPick = { st, c, k, note, skip, failed -> store.stackPick(id, st, c, k, note, skip, failed) },
         stackUndo = { st, c -> store.stackUndo(id, st, c) },
+        stackAsk = { st, c, text, i, done -> store.stackAsk(id, st, c, text, i, done) },
     )
 
     /** Ctrl shortcuts reach the screen before any text field (Ctrl+Enter is the reply box's own, Composer.kt). */

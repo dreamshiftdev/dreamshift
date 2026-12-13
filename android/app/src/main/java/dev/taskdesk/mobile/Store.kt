@@ -963,6 +963,16 @@ class Store(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    /** A question on a decision stack's card (`index` null: the whole card): the agent answers into the card, which
+     *  waits at the end of the queue meanwhile (Stacks.queue). `done` says whether the server took it. */
+    fun stackAsk(id: String, stack: ChatEvent, card: dev.taskdesk.mobile.api.StackCard, text: String, index: Int?, done: (Boolean) -> Unit = {}) {
+        val body = buildMap<String, Any?> {
+            put("stack", stack.id); put("card", card.id); put("text", text.trim())
+            if (index != null) put("index", index)
+        }
+        viewModelScope.launch { done(call { it.action(id, "stack-ask", body) }) }
+    }
+
     fun stackUndo(id: String, stack: ChatEvent, card: dev.taskdesk.mobile.api.StackCard) {
         viewModelScope.launch { call { it.action(id, "stack-undo", mapOf("stack" to stack.id, "card" to card.id)) } }
     }
@@ -1130,10 +1140,14 @@ class Store(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    /** "?" under an option or a next step: the agent explains it in the chat; nothing is picked. */
-    fun explain(cardId: String, index: Int) {
+    /** "?" under an option or a next step: a question on it (empty text: the default "Explain …"); the agent answers
+     *  inside the card (server/cardqa.ts). Nothing is picked; the card keeps its buttons. */
+    fun explain(cardId: String, index: Int, text: String? = null) {
         val id = openTask.value ?: return
-        action(id, "explain", mapOf("cardId" to cardId, "index" to index))
+        action(id, "explain", buildMap {
+            put("cardId", cardId); put("index", index)
+            text?.trim()?.takeIf { it.isNotEmpty() }?.let { put("text", it) }
+        })
     }
 
     /** Next steps of the done card: "here" ones go on in this task; each "new" one starts its own task. This task stays

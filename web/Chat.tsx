@@ -526,7 +526,9 @@ function SharpImg({ src, alt, onOpen }: { src: string; alt: string; onOpen: (fro
 
 /** `tiles`: the person's own attachments, a row of small previews (like the composer's) instead of full-width ones.
  * `picked`: the message has elements from the preview; their screenshots (element-<n>.png) show whole, not cut. */
-export function MediaList({ paths, tiles, picked }: { paths: string[]; tiles?: boolean; picked?: boolean }) {
+/** `captions`: a caption per file instead of its name (a decision stack card's "Before" / "After"); with two or more
+ *  they stand side by side where there is room. */
+export function MediaList({ paths, tiles, picked, captions }: { paths: string[]; tiles?: boolean; picked?: boolean; captions?: string[] }) {
   const tr = useT();
   const [open, setOpen] = useState<number | null>(null);
   const [from, setFrom] = useState<DOMRect | null>(null);
@@ -557,11 +559,13 @@ export function MediaList({ paths, tiles, picked }: { paths: string[]; tiles?: b
         {open !== null && <Lightbox paths={paths} start={open} from={from} onClose={() => setOpen(null)} />}
       </div>
     );
+  const captioned = !!captions?.some((c) => c?.trim());
   return (
-    <div className="media">
+    <div className={captioned && paths.length > 1 ? "media compare" : "media"}>
       {paths.map((p, i) => {
         const src = mediaSrc(p);
         const name = p.split("/").slice(-2).join("/");
+        const caption = captions?.[i]?.trim();
         return (
           <figure key={p} className="media-item">
             {isVideo(p) ? (
@@ -582,7 +586,13 @@ export function MediaList({ paths, tiles, picked }: { paths: string[]; tiles?: b
                 }}
               />
             )}
-            <figcaption title={p}>{name}</figcaption>
+            {caption ? (
+              <figcaption className="media-caption" title={p}>
+                {caption}
+              </figcaption>
+            ) : (
+              <figcaption title={p}>{name}</figcaption>
+            )}
           </figure>
         );
       })}
@@ -723,8 +733,9 @@ export function PickBox({ on, n, keys, onToggle }: { on: boolean; n: number; key
   );
 }
 
-/** "Explain" next to an option or a next step: the agent explains it in the chat, nothing is picked and the card
- *  keeps its buttons. ⌥1–9 on the newest card (App.tsx sends EXPLAIN with the index). */
+/** "?" next to an option or a next step: opens the field for a question on it (CardQA.tsx); the agent answers inside
+ *  the card, nothing is picked and the card keeps its buttons. ⌥1–9 on the newest card (App.tsx sends EXPLAIN with
+ *  the index). */
 export const EXPLAIN = "taskdesk:explain";
 export function useExplainKey(keys: boolean, onExplain: (i: number) => void) {
   useEffect(() => {
@@ -737,28 +748,12 @@ export function useExplainKey(keys: boolean, onExplain: (i: number) => void) {
 
 export function ExplainBtn({ n, keys, what, asked, onExplain }: { n: number; keys: boolean; what: "option" | "next step"; asked: boolean; onExplain: () => void }) {
   const tr = useT();
-  const tip = asked
-    ? tr("Asked. The answer shows above this card")
-    : `${what === "option" ? tr("Explain this option before you decide. Nothing is picked") : tr("Explain this next step before you decide. Nothing is picked")}${keys && n <= 9 ? ` · ⌥${n}` : ""}`;
+  const tip = `${asked ? tr("Ask again. The answers show under it") : what === "option" ? tr("Ask about this option before you decide. Nothing is picked") : tr("Ask about this next step before you decide. Nothing is picked")}${keys && n <= 9 ? ` · ⌥${n}` : ""}`;
   return (
-    <IconButton className={`opt-explain${asked ? " asked" : ""}`} onClick={onExplain} tip={tip} label={what === "option" ? tr("Explain this option") : tr("Explain this next step")}>
+    <IconButton className={`opt-explain${asked ? " asked" : ""}`} onClick={onExplain} tip={tip} label={what === "option" ? tr("Ask about this option") : tr("Ask about this next step")}>
       <I.question />
     </IconButton>
   );
-}
-
-/** Which options of a card were sent to the agent to explain (this view only): their button shows it. */
-export function useExplained(onExplain: ((i: number) => void) | undefined) {
-  const [asked, setAsked] = useState<number[]>([]);
-  const explain = useCallback(
-    (i: number) => {
-      if (!onExplain) return;
-      setAsked((a) => (a.includes(i) ? a : [...a, i]));
-      onExplain(i);
-    },
-    [onExplain],
-  );
-  return { asked, explain };
 }
 
 export function PicksBar({ count, keys, onSend, onClear, what }: { count: number; keys: boolean; onSend: () => void; onClear: () => void; what: string }) {
@@ -1580,8 +1575,8 @@ export function Chat(props: {
   onNextMany: (indices: number[], note?: string) => void;
   /** An option of a question card picked in the dock (with the reply box's text as a note). */
   onPick?: (reply: string, askId: string, note: string) => void;
-  /** "Explain" under an option or a next step (App.tsx: api.explain). */
-  onExplain: (cardId: string, index: number) => void;
+  /** A question on an option or a next step (App.tsx: api.explain); empty text: "Explain this option". */
+  onExplain: (cardId: string, index: number, text?: string) => void;
   onTodo: (index: number, done: boolean) => void;
   /** Remind me on a card: hide the task until `until` (null: remove the reminder); `from`: the agent's own remind button. */
   onRemind: (until: number | null, from?: RemindFrom) => void;
@@ -2340,11 +2335,10 @@ export function Chat(props: {
     return () => window.removeEventListener(DOCK_KEY, h);
   }, [folded, unfold]);
   const onExplain = useCallback(
-    (cardId: string, index: number) => {
-      // Folds at once, before the service has the click: the chat shows it and then the answer.
-      setFold({ fold: cardId, opened: null });
+    (cardId: string, index: number, text?: string) => {
+      // The card stays open: the question and the answer show inside it (CardQA.tsx).
       stick.current = true;
-      props.onExplain(cardId, index);
+      props.onExplain(cardId, index, text);
     },
     [props.onExplain],
   );
@@ -2457,6 +2451,8 @@ export function Chat(props: {
   switch (ev.kind) {
     case "user":
       if (picks.has(ev.id) && !ev.queued && !ev.local) return null;
+      // A question on a card (server/cardqa.ts): the card shows it with its answer (CardQA.tsx).
+      if (ev.cardQ && !ev.queued) return null;
       if (props.setupSession && ev.by === "system" && ev.text.startsWith("Setup with ")) return null;
       if (ev.by === "system")
         return (

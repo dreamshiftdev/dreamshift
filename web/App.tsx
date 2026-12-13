@@ -152,7 +152,7 @@ import { catalogEntries, hitWhere, searchSettings, settingsRows } from "./settin
 import { PRIVACY_URL, webSettingsSections } from "./settingstree.ts";
 import { BrowserNotify, WebPushRow, LinkWhere, NameField, ProfilePictureField, Settings, SetAdvanced, SetGroup, SetRow, SetSwitch, SetTitle, type SettingsId, type SettingsSection } from "./Settings.tsx";
 import { WebhooksPane } from "./Webhooks.tsx";
-import { AgentBrowserPage } from "./AgentBrowser.tsx";
+import { AgentBrowserPage, BrowserSitesPage } from "./AgentBrowser.tsx";
 import { watchDictationEdits } from "./dictlearn.ts";
 import { MemoryPage } from "./Memory.tsx";
 import { history as undoHistory, isMuted, quote, record, recordCant, undoLast } from "./undo.ts";
@@ -5775,6 +5775,8 @@ export function App() {
       connectors: [...(mp ? [{ id: "folders" as const, label: tr("Per folder") }] : []), { id: "connector-github" as const, label: "GitHub" }],
       mac: server ? [{ id: "import" as const, label: tr("Import from your computer"), keys: "⇧D, I" }] : [],
       usage: [{ id: "load" as const, label: tr("Load"), tab: true, keys: "G L" }],
+      // The sites that go out through another exit: a list that grows long, so a page of its own inside Agent browser.
+      browser: server && has("browser", caps) ? [{ id: "browser-sites" as const, label: tr("Network exit per site") }] : [],
     },
   );
   // Several people have one connector page (as on the phone): ⇧M and ⇧L both open it. Sections merged into another
@@ -6357,7 +6359,9 @@ export function App() {
       case "webhooks":
         return <WebhooksPane onFlash={flash} />;
       case "browser":
-        return server ? <AgentBrowserPage flash={flash} onOpenLive={() => (closeSettings(), setBrowserOpen({}))} /> : <MacBrowserDialog onClose={closeSettings} onDone={flash} />;
+        return server ? <AgentBrowserPage flash={flash} onOpenLive={() => (closeSettings(), setBrowserOpen({}))} onSites={() => setSettings("browser-sites")} /> : <MacBrowserDialog onClose={closeSettings} onDone={flash} />;
+      case "browser-sites":
+        return <BrowserSitesPage flash={flash} />;
     }
   })();
   // A page with an address (#/bots/new, #/bots/<id>) takes the main column's place (web/Page.tsx).
@@ -6430,9 +6434,8 @@ export function App() {
       onRemind={(until, from) => void setReminder(until, from)}
       onRemindCustom={() => !denied(task, "remind") && setRemind(true)}
       onNextMany={(idx, note) => void pickNextMany(idx, note)}
-      onExplain={(cardId, index) => {
-        flash(tr("Asked the agent to explain it. The card waits folded below the answer."));
-        void api.explain(task.id, cardId, index).catch((e: Error) => flash(tr("Not sent: {error}", { error: e.message })));
+      onExplain={(cardId, index, text) => {
+        void api.explain(task.id, cardId, index, text).catch((e: Error) => flash(tr("Not sent: {error}", { error: e.message })));
       }}
       onTodo={(i, done) => {
         // The tick shows at once on the last done card (the one the service changes); the call runs behind.

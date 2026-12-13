@@ -29,6 +29,7 @@ export const DE_ONBOARDING: Record<string, string> = {
   "Skip: not now. Turn it on later in Settings › Optional features (S)": "Überspringen: jetzt nicht. Später in Einstellungen › Zusatzfunktionen einschalten (S)",
   "That is all Taskdesk needs from you now. Next GitHub (optional) and the shortcuts, then an agent sets up the rest with you.": "Mehr braucht Taskdesk gerade nicht von dir. Als Nächstes GitHub (optional) und die Tastenkürzel, dann richtet ein Agent den Rest mit dir ein.",
   "Checking…": "Wird geprüft…",
+  "Taskdesk could not check your setup: {error}": "Taskdesk konnte deine Einrichtung nicht prüfen: {error}",
   "Paste your server's invite link · J": "Einladungslink deines Servers einfügen · J",
   "Connect later: it stays on the setup checklist (S)": "Später verbinden: bleibt auf der Einrichtungs-Checkliste (S)",
   "Connect later": "Später verbinden",

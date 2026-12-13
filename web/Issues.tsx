@@ -657,12 +657,13 @@ export function IssuesPage({ tasks, multi, onOpenTask, flash, onBack, side = fal
   /** A drop on a board grouped by status, priority, label or group: the card takes the column's value (a label column
    *  swaps the label it came from); inside its own column it only moves under Ordering › Manual. */
   const dropInCol = (i: Issue, col: string, before: string | null) => {
-    const list = (cols.find((c) => c.id === col)?.items ?? []).filter((x) => x.id !== i.id);
+    const column = cols.find((c) => c.id === col);
+    const list = (column?.items ?? []).filter((x) => x.id !== i.id);
     const at = before ? list.findIndex((x) => x.id === before) : list.length;
     const prev = list[at - 1]?.order;
     const next = list[at]?.order;
     const ord = prev === undefined && next === undefined ? i.order : prev === undefined ? next! - 1 : next === undefined ? prev + 1 : (prev + next) / 2;
-    const f = dragFrom === null ? null : dropFields(i, boardBy, dragFrom, col);
+    const f = dragFrom === null ? null : dropFields(i, boardBy, dragFrom, col, column?.target.kind === "label" ? column.target.label : col);
     if (!f) {
       if (orderBy !== "manual") return flash(tr("To drag into your own order, pick Display › Ordering › Manual · D"));
       return void edit(i, { order: ord });

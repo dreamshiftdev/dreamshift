@@ -156,3 +156,10 @@ test('the shared Display cases (web/issues.cases.json, also run by the phone app
   assert.equal(groupingsFor('board').some((x) => x.id === 'none'), c.defaults.boardHasNone);
   for (const r of c.recent.cases) assert.equal(recentEnough({ status: r.status, doneAt: c.recent.now - r.doneAgoDays * 86_400_000, updatedAt: 0 }, c.recent.now), r.shown, JSON.stringify(r));
 });
+
+test('a drop into a label column tags the label as it is written ("Bug"), not as its lower-case column key', () => {
+  // Board › Display › Grouping › Label: the columns are keyed in lower case (groupKeys), the label keeps its case.
+  assert.deepEqual(dropFields(rows[2], 'label', NO_LABEL, 'bug', 'Bug'), { labels: ['Bug'] });
+  assert.deepEqual(dropFields(rows[3], 'label', 'design', 'bug', 'Bug'), { labels: ['Bug'] }, 'swaps design for Bug');
+  assert.deepEqual(dropFields(rows[1], 'label', 'bug', 'design', 'design'), { labels: ['design'] }, 'Bug goes, whatever its case');
+});

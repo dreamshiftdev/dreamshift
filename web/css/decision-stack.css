@@ -53,3 +53,7 @@
 .stack-row-title { font-weight: 500; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .stack-row-counts { margin-left: auto; flex: none; color: var(--ink-faint); font-size: var(--fs-xs); }
 .stack-row .stack-overview { padding: 0 8px 8px; }
+/* Questions on a card (CardQA.tsx): the card with an open question, and the note after asking. */
+.stack-banner.asking { background: var(--info-soft); color: var(--ink); }
+.stack-banner.info { background: var(--surface-hover); color: var(--ink-muted); }
+.stack-dot.asking { box-shadow: inset 0 0 0 2px var(--action); }
