@@ -42,6 +42,7 @@ const oauthListen = require('./oauthcallback.cjs');
 const joinhandover = require('./joinhandover.cjs');
 const setupClaim = require('./setupclaim.cjs');
 const appPage = require('./apppage.cjs');
+const soundGate = require('./soundgate.cjs');
 // The app's own page (apppage.cjs): the scheme must be known before the app is ready.
 appPage.registerScheme(protocol);
 const setupWatch = require('./setupwatch.cjs');
@@ -781,6 +782,13 @@ ipcMain.handle('speech:mics', (e, order) => {
   if (!fromTaskdesk(e)) throw new Error('not allowed');
   dict?.setMics(order);
   return true;
+});
+
+// The Needs you sound (web/sound.ts asks first): none on a Mac whose output device is also an input while the
+// microphone is not granted, since playing it there makes macOS ask for the microphone (soundgate.cjs, #1374).
+ipcMain.handle('sound:allowed', (e) => {
+  if (!fromTaskdesk(e)) throw new Error('not allowed');
+  return soundGate.allowed({ micStatus: () => (MAC ? systemPreferences.getMediaAccessStatus('microphone') : 'granted') });
 });
 
 app.on('web-contents-created', (_e, contents) => {
