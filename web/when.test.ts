@@ -217,6 +217,20 @@ test('12 after tonight is the midnight that ends it, not noon', () => {
   assert.equal(parseWhen('tonight 12pm', d(2026, 11, 20, 8)), d(2026, 11, 20, 12));
 });
 
+test('midnight is the 0:00 that ends the day named, like tonight at 12', () => {
+  for (const now of [d(2026, 11, 20, 8), d(2026, 11, 20, 23, 30)]) {
+    for (const s of ['midnight', 'at midnight', 'Midnight', 'mitternacht', 'um mitternacht'])
+      assert.equal(parseWhen(s, now), d(2026, 11, 21, 0), s);
+    assert.equal(parseWhen('midnight', now), parseWhen('tonight at 12', now));
+  }
+  assert.equal(parseWhen('tomorrow midnight', NOW), d(2026, 11, 22, 0));
+  assert.equal(parseWhen('tomorrow at midnight', NOW), d(2026, 11, 22, 0));
+  assert.equal(parseWhen('fri midnight', d(2026, 11, 18, 9)), d(2026, 11, 21, 0));
+  assert.equal(parseWhen('in 2 days at midnight', NOW), d(2026, 11, 23, 0));
+  // Midnight already says the time.
+  for (const s of ['midnight 9', 'midnight at 12', '9pm midnight']) assert.equal(parseWhen(s, NOW), null, s);
+});
+
 test('a yearless February 29 reminder uses the next leap day', () => {
   assert.equal(parseWhen('Feb 29', d(2027, 3, 1)), d(2028, 2, 29));
   assert.equal(parseWhen('29.2. 10:30', d(2028, 2, 29, 10)), d(2028, 2, 29, 10, 30));
