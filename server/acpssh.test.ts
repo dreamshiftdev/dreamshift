@@ -200,7 +200,7 @@ test('when the hub stops answering /ping (silent SSH network drop), the remote w
   child.on('exit', (code) => { exited = code ?? -1; });
   try {
     // While /ping succeeds, the remote agent stays alive past several intervals.
-    await new Promise((r) => setTimeout(r, 400));
+    await new Promise((r) => setTimeout(r, 400)); // allow: let several 100ms heartbeat intervals pass to verify liveness
     assert.equal(exited, null, 'agent stays alive while hub answers /ping');
     // Close the hub's forward socket while the SSH shell's parent stays alive: simulates a silent network drop.
     fwd.close();
