@@ -159,7 +159,7 @@ test('fallbacks on another place skip server-only and local providers (#1551)', 
     { id: 'local-custom', kind: 'anthropic' as const, name: 'Local Proxy', ready: true, status: 'http://127.0.0.1:4000', baseUrl: 'http://127.0.0.1:4000' },
     { id: 'remote-custom', kind: 'anthropic' as const, name: 'Remote Proxy', ready: true, status: 'https://api.example.com', baseUrl: 'https://api.example.com' },
     { id: 'openrouter', kind: 'openrouter' as const, name: 'OpenRouter', ready: true, status: 'Key works · $49.76 left' },
-    { id: 'loop-or', kind: 'openrouter' as const, name: 'Loop OR', ready: true, status: 'Key works · $10.00 left', caps: { label: 'Loop', rewind: false, forkSession: false, compact: false, liveMessages: false, incognito: false, elsewhere: false, sharedServer: true, contextSize: true } },
+    { id: 'loop-or', kind: 'openrouter' as const, name: 'Loop OR', ready: true, status: 'Key works · $10.00 left', caps: { label: 'Loop', rewind: false, forkSession: false, compact: false, liveMessages: false, incognito: false, elsewhere: false, ssh: false, sharedServer: true, contextSize: true } },
   ];
 
   assert.deepEqual(freeFallbacks(providers, undefined, now, true).map((p) => p.id), ['antigravity']);
