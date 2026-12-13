@@ -21,11 +21,13 @@ import {
   parseWebhookPayload,
   recordWebhookUse,
   revokeWebhook,
+  taskForPr,
   updateWebhook,
   verifyWebhookToken,
   webhookEvent,
   webhookTaskNote,
 } from '../webhooks.ts';
+import { githubLoginSettled } from '../github.ts';
 import { idempotent } from '../idempotency.ts';
 import { allowedHost, expandHome, json, readBody, requestHost, route, type Router } from './router.ts';
 import { replyTaskFromWebhook, startTaskFromWebhook } from './tasks.ts';
@@ -101,6 +103,7 @@ async function readRawBody(req: http.IncomingMessage, limit: number): Promise<{ 
 export type WebhookDispatchDeps = {
   startTask?: typeof startTaskFromWebhook;
   replyTask?: typeof replyTaskFromWebhook;
+  githubLogin?: (person: string | null) => Promise<string | null>;
 };
 
 /** Handles `POST /webhook/<token>` (and `POST /webhook` with `Authorization: Bearer <token>`). */
@@ -192,6 +195,15 @@ export async function handleIncomingWebhook(
     const replyTask = deps.replyTask ?? replyTaskFromWebhook;
 
     const result = await asPerson(rec.person, async () => {
+      // With replies allowed, a failed run, a review or a comment on a PR goes to the open task that worked on it, short.
+      // One that should wake nothing (a green run, an approval, a stranger's or the person's own words) starts nothing.
+      const pr = !payload.taskId && rec.allowReply ? payload.pr : undefined;
+      if (pr) {
+        const self = pr.by ? await (deps.githubLogin ?? ((p: string | null) => githubLoginSettled(p ? getPerson(p) : undefined)))(rec.person) : null;
+        if (!pr.nums.length || (pr.by && pr.by.toLowerCase() === self?.toLowerCase())) return { status: 202, body: { ok: true, ignored: true } };
+        const prTask = taskForPr(rec.person, pr);
+        if (prTask) return replyTask(ctx, prTask, { prompt: formatWebhookPrompt(rec.name, { ...payload, text: pr.text }), webhookName: rec.name });
+      }
       if (payload.taskId) {
         if (!rec.allowReply) {
           return { status: 403, body: { error: 'This webhook is not allowed to reply to existing tasks.' } };

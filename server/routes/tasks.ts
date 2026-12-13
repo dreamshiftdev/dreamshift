@@ -1860,7 +1860,8 @@ export function replyTaskFromWebhook(
     updateTask(task.id, { status: task.status === 'archived' ? 'input' : task.status, remindAt: null });
   }
   activity(task.id, 'reply', `Incoming webhook “${opts.webhookName}”`);
-  void sendAs(ctx, task.id, opts.prompt, 'continue');
+  // As Taskdesk, not as the person: an external tool's text must not answer the card the person has open.
+  void send(task.id, opts.prompt, 'continue', 'system');
   return { status: 200, body: { ok: true, taskId: task.id, created: false } };
 }
 

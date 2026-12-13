@@ -12,7 +12,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import type http from 'node:http';
 import path from 'node:path';
-import { DATA_DIR } from './store.ts';
+import { type ChatEvent, DATA_DIR, getEvents, lastEventAt, listTasks } from './store.ts';
 
 export const WEBHOOK_PREFIX = '/webhook/';
 export const WEBHOOK_BODY_LIMIT = 64 * 1024;
@@ -53,6 +53,8 @@ export type WebhookPayload = {
   cwd?: string;
   taskId?: string;
   source?: string;
+  /** A GitHub event about one of these pull requests that may go to the task that worked on it (githubPr). */
+  pr?: PrEvent;
 };
 
 function storePath(): string {
@@ -308,7 +310,84 @@ function eventPayload(obj: Record<string, unknown>, ev: WebhookEvent): WebhookPa
   // GitHub repeats dozens of `*_url` API links in every object; the web link (`html_url`) is the one worth reading.
   let text = JSON.stringify(obj, (k, v) => (k.endsWith('_url') && k !== 'html_url' ? undefined : v), 1);
   if (text.length > WEBHOOK_MAX_TEXT) text = `${text.slice(0, WEBHOOK_MAX_TEXT - 40)}\n… (cut: the payload was longer)`;
-  return { title: title.replace(/\s+/g, ' ').slice(0, WEBHOOK_MAX_TITLE), text, source: ev.sender };
+  const pr = githubPr(obj, ev);
+  return { title: title.replace(/\s+/g, ' ').slice(0, WEBHOOK_MAX_TITLE), text, source: ev.sender, ...(pr ? { pr } : {}) };
+}
+
+const FAILED = new Set(['failure', 'timed_out']);
+// Anyone can comment on a public repo; only people who can push may send words into a running agent.
+const TRUSTED = new Set(['OWNER', 'MEMBER', 'COLLABORATOR']);
+const REPO_RE = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/;
+
+/** A GitHub event about pull requests: a CI run, a review, a comment on a PR (null: any other delivery). `nums` names
+ *  the PRs whose task it may wake, empty when it should wake none: a run that did not fail, an approval, a review
+ *  comment without words (a reply on the diff), and a review or comment from someone without write access or by the
+ *  PR's own author (that is the person's `gh` login the agent uses: its own comment must not wake it). `by` is who
+ *  wrote it, for the route to skip the person's own words on a PR someone else opened. */
+export type PrEvent = { repo: string; nums: number[]; text: string; by?: string };
+
+export function githubPr(obj: Record<string, unknown>, ev: WebhookEvent): PrEvent | null {
+  if (ev.sender !== 'GitHub') return null;
+  const repo = pick(obj, 'repository.full_name');
+  if (typeof repo !== 'string' || !REPO_RE.test(repo)) return null;
+  const action = pick(obj, 'action');
+  const str = (p: string) => String(pick(obj, p) ?? '').slice(0, 4000);
+  const trusted = (by: string, author: string) => {
+    const who = pick(obj, `${by}.user.login`);
+    return TRUSTED.has(str(`${by}.author_association`)) && typeof who === 'string' && who !== pick(obj, `${author}.user.login`);
+  };
+  let nums: unknown[] = [];
+  let text = '';
+  let by: string | undefined;
+  if (ev.event === 'workflow_run' || ev.event === 'check_suite') {
+    if (action === 'completed' && FAILED.has(str(`${ev.event}.conclusion`))) {
+      const prs = pick(obj, `${ev.event}.pull_requests`);
+      nums = Array.isArray(prs) ? prs.map((p) => p?.number) : [];
+      const run = ev.event === 'workflow_run' ? `${str('workflow_run.name')} on ${str('workflow_run.head_branch')}. ${str('workflow_run.html_url')}` : `${str('check_suite.app.name')} on ${str('check_suite.head_branch')}.`;
+      text = `CI ${str(`${ev.event}.conclusion`)}: ${run}`;
+    }
+  } else if (ev.event === 'pull_request_review') {
+    const state = str('review.state');
+    if (action === 'submitted' && (state === 'changes_requested' || (state === 'commented' && str('review.body').trim())) && trusted('review', 'pull_request')) {
+      nums = [pick(obj, 'pull_request.number')];
+      by = str('review.user.login');
+      text = `Review by ${by} (${state.replace('_', ' ')}): ${str('review.body') || '(see the comments on the diff)'}\n${str('review.html_url')}`;
+    }
+  } else if (ev.event === 'issue_comment' && pick(obj, 'issue.pull_request')) {
+    if (action === 'created' && trusted('comment', 'issue')) {
+      nums = [pick(obj, 'issue.number')];
+      by = str('comment.user.login');
+      text = `Comment by ${by}: ${str('comment.body')}\n${str('comment.html_url')}`;
+    }
+  } else return null;
+  const ok = [...new Set(nums.filter((n): n is number => Number.isSafeInteger(n) && (n as number) > 0))].slice(0, 5);
+  if (!ok.length) return { repo, nums: [], text: '' };
+  return { repo, nums: ok, text: `About ${repo} ${ok.map((n) => `#${n}`).join(', ')}, a pull request this task worked on. ${text.trim()}`, ...(by ? { by } : {}) };
+}
+
+/** What the agent wrote or ran: a PR it names there is one it worked on (a person's message may name anyone's). */
+function agentText(e: ChatEvent): string {
+  if (e.kind === 'assistant') return e.text;
+  if (e.kind === 'tool') return `${e.input}\n${e.result ?? ''}`;
+  if (e.kind === 'done') return [e.summary, ...(e.links ?? []).map((l) => l.url)].join('\n');
+  return '';
+}
+
+/** The person's open task that worked on this pull request, newest activity first; null when none did. */
+export function taskForPr(person: string | null, pr: { repo: string; nums: number[] }): string | null {
+  // The exact PR: /pull/12 must not match /pull/123 (repo names are REPO_RE-checked; only "." needs escaping).
+  const url = new RegExp(`https://github\\.com/${pr.repo.replace(/\./g, '\\.')}/pull/(${pr.nums.join('|')})(?!\\d)`, 'i');
+  // Task.prs (store.ts) lists the PRs a chat named: only those tasks are read. shortcut: it keeps the newest PRS_MAX,
+  // so a task that named more since misses an old one; read its events too if that ever matters. A side chat reads
+  // its main task's chat, so it names the same PRs without working on them.
+  const keys = pr.nums.map((n) => `${pr.repo}#${n}`.toLowerCase());
+  const open = listTasks()
+    .filter((t) => (t.owner ?? null) === person && t.status !== 'archived' && !t.incognito && !t.channel && !t.sideOf && t.prs?.some((k) => keys.includes(k)))
+    .sort((a, b) => lastEventAt(b.id) - lastEventAt(a.id));
+  for (const t of open) {
+    if (getEvents(t.id).some((e) => url.test(agentText(e)))) return t.id;
+  }
+  return null;
 }
 
 export function parseWebhookPayload(

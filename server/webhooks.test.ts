@@ -502,3 +502,154 @@ test('webhook base: a tailnet or Taskdesk network name is never offered as publi
   assert.deepEqual(pick({ server: false, publicHosts: [], requestHost: null, rawHost: '127.0.0.1:5270' }), { url: 'http://127.0.0.1:5270', public: false });
   assert.equal(pick({ server: true, publicHosts: [], requestHost: 'taskdesk.example.com', rawHost: null }).public, true);
 });
+
+describe('GitHub PR events go to the task that worked on the PR', () => {
+  const repo = { full_name: 'acme/app' };
+  const gh = (event: string) => ({ sender: 'GitHub', event });
+  const run = (conclusion: string, prs = [{ number: 12 }]) => ({
+    action: 'completed',
+    repository: repo,
+    workflow_run: { name: 'test', conclusion, head_branch: 'fix-login', head_sha: 'abcdef1234567890', html_url: 'https://github.com/acme/app/actions/runs/1', pull_requests: prs },
+  });
+  const review = (state: string, assoc: string, by = 'rev') => ({
+    action: 'submitted',
+    repository: repo,
+    pull_request: { number: 12, user: { login: 'agent-login' } },
+    review: { state, body: 'Please handle the empty case.', author_association: assoc, user: { login: by }, html_url: 'https://github.com/acme/app/pull/12#pullrequestreview-1' },
+  });
+  const comment = (assoc: string, by = 'rev', onPr = true) => ({
+    action: 'created',
+    repository: repo,
+    issue: { number: 12, user: { login: 'agent-login' }, ...(onPr ? { pull_request: { url: 'x' } } : {}) },
+    comment: { body: 'Can you add a test?', author_association: assoc, user: { login: by }, html_url: 'https://github.com/acme/app/pull/12#issuecomment-1' },
+  });
+
+  test('which events count, and only from people with write access who are not the PR author', () => {
+    const wakes = (obj: unknown, event: string) => webhooks.githubPr(obj as Record<string, unknown>, gh(event))?.nums ?? null;
+    const pr = webhooks.githubPr(run('failure'), gh('workflow_run'));
+    assert.deepEqual(pr && { repo: pr.repo, nums: pr.nums, by: pr.by }, { repo: 'acme/app', nums: [12], by: undefined });
+    assert.equal(pr!.text, 'About acme/app #12, a pull request this task worked on. CI failure: test on fix-login. https://github.com/acme/app/actions/runs/1');
+    assert.deepEqual(wakes(run('success'), 'workflow_run'), [], 'a green run is a PR event that wakes nothing');
+    assert.deepEqual(wakes({ ...run('failure'), action: 'requested' }, 'workflow_run'), []);
+    assert.deepEqual(wakes(run('failure', []), 'workflow_run'), [], 'a fork PR: GitHub names no PR');
+    const suite = webhooks.githubPr({ action: 'completed', repository: repo, check_suite: { conclusion: 'timed_out', head_branch: 'b', app: { name: 'Buildkite' }, pull_requests: [{ number: 3 }, { number: 3 }] } }, gh('check_suite'));
+    assert.deepEqual(suite?.nums, [3]);
+    assert.match(suite!.text, /CI timed_out: Buildkite on b\.$/);
+
+    const changes = webhooks.githubPr(review('changes_requested', 'MEMBER'), gh('pull_request_review'));
+    assert.match(changes!.text, /Review by rev \(changes requested\): Please handle the empty case\./);
+    assert.equal(changes!.by, 'rev');
+    assert.deepEqual(wakes(review('commented', 'OWNER'), 'pull_request_review'), [12]);
+    assert.deepEqual(wakes({ ...review('commented', 'OWNER'), review: { ...review('commented', 'OWNER').review, body: null } }, 'pull_request_review'), [], 'a reply on the diff without words');
+    assert.deepEqual(wakes(review('approved', 'OWNER'), 'pull_request_review'), []);
+    assert.deepEqual(wakes(review('changes_requested', 'NONE'), 'pull_request_review'), [], 'a stranger on a public repo');
+    assert.deepEqual(wakes(review('changes_requested', 'CONTRIBUTOR'), 'pull_request_review'), []);
+    assert.deepEqual(wakes(review('commented', 'OWNER', 'agent-login'), 'pull_request_review'), [], "the agent's own review");
+
+    assert.match(webhooks.githubPr(comment('COLLABORATOR'), gh('issue_comment'))!.text, /Comment by rev: Can you add a test\?/);
+    assert.deepEqual(wakes(comment('MEMBER', 'agent-login'), 'issue_comment'), [], "the agent's own comment");
+    assert.deepEqual(wakes({ ...comment('MEMBER'), comment: { body: 'x', author_association: 'MEMBER' } }, 'issue_comment'), [], 'no login to compare');
+    assert.deepEqual(wakes({ ...comment('MEMBER'), action: 'edited' }, 'issue_comment'), []);
+    assert.equal(wakes(comment('MEMBER', 'rev', false), 'issue_comment'), null, 'a comment on an issue is no PR event');
+    assert.equal(wakes({ action: 'opened', repository: repo, issue: { title: 'x' } }, 'issues'), null);
+
+    assert.equal(wakes({ ...run('failure'), repository: { full_name: 'acme/app/../x' } }, 'workflow_run'), null);
+    assert.equal(webhooks.githubPr(run('failure'), { sender: 'Sentry', event: 'workflow_run' }), null);
+    assert.deepEqual(wakes({ ...run('failure'), workflow_run: { ...run('failure').workflow_run, pull_requests: [{ number: -1 }, { number: '7' }, null] } }, 'workflow_run'), []);
+    // The whole JSON still starts a task when nothing routes it.
+    const parsed = webhooks.parseWebhookPayload(JSON.stringify(run('failure')), 'application/json', { sender: 'GitHub', event: 'workflow_run' });
+    assert.ok(parsed.ok && parsed.payload.pr && parsed.payload.text.includes('"head_branch"'));
+  });
+
+  test('finds the open task whose agent named the PR, newest first, never /pull/123 for /pull/12', async () => {
+    const store = await import('./store.ts');
+    const mk = (title: string, owner?: string) => {
+      const t = store.createTask({ prompt: title, cwd: tmpDir, model: 'sonnet', title });
+      if (owner) store.updateTask(t.id, { owner });
+      return t.id;
+    };
+    const tool = (id: string, result: string) => store.addEvent(id, { kind: 'tool', name: 'Bash', summary: 'gh pr create', input: 'gh pr create --fill', result });
+    const longer = mk('other PR');
+    tool(longer, 'https://github.com/acme/app/pull/123');
+    const pasted = mk('person pasted it');
+    store.addEvent(pasted, { kind: 'user', text: 'look at https://github.com/acme/app/pull/12', by: { kind: 'person' }, mode: 'wait' } as never);
+    const archived = mk('archived one');
+    tool(archived, 'https://github.com/acme/app/pull/12');
+    store.updateTask(archived, { status: 'archived' });
+    const someoneElse = mk('a teammate', 'bob');
+    tool(someoneElse, 'https://github.com/acme/app/pull/12');
+    assert.equal(webhooks.taskForPr(null, { repo: 'acme/app', nums: [12] }), null);
+    const side = store.createTask({ prompt: 'a side chat', cwd: tmpDir, model: 'sonnet', title: 'side', sideOf: someoneElse });
+    tool(side.id, 'https://github.com/acme/app/pull/12');
+    assert.equal(webhooks.taskForPr(null, { repo: 'acme/app', nums: [12] }), null, 'a side chat reads its main task, it did not work on the PR');
+
+    const opened = mk('opened it');
+    tool(opened, 'Creating pull request for fix-login into main\n\nhttps://github.com/ACME/app/pull/12\n');
+    assert.equal(webhooks.taskForPr(null, { repo: 'acme/app', nums: [12] }), opened);
+    assert.deepEqual(store.getTask(opened)?.prs, ['acme/app#12'], 'found through the PR index the store keeps');
+    assert.equal(webhooks.taskForPr('bob', { repo: 'acme/app', nums: [12] }), someoneElse);
+    assert.equal(webhooks.taskForPr(null, { repo: 'acme/ap', nums: [12] }), null);
+    assert.equal(webhooks.taskForPr(null, { repo: 'acme/app', nums: [1] }), null);
+
+    const later = mk('reported it done');
+    store.addEvent(later, { kind: 'done', summary: 'Fixed the login.', links: [{ label: 'PR', url: 'https://github.com/acme/app/pull/12' }] } as never);
+    assert.equal(webhooks.taskForPr(null, { repo: 'acme/app', nums: [12] }), later);
+  });
+
+  test('over HTTP: only a webhook that may reply wakes the task; others start a task as before', async () => {
+    const replies: { taskId: string; prompt: string }[] = [];
+    const started: string[] = [];
+    const store = await import('./store.ts');
+    const t = store.createTask({ prompt: 'p', cwd: tmpDir, model: 'sonnet', title: 'http' });
+    store.addEvent(t.id, { kind: 'assistant', text: 'Opened https://github.com/acme/app/pull/77' });
+    const replying = webhooks.createWebhook(null, { name: 'GitHub', allowReply: true }).token;
+    const plain = webhooks.createWebhook(null, { name: 'GitHub plain' }).token;
+    await withServer(
+      (req, res) => {
+        void routes.handleIncomingWebhook(req, res, new URL(req.url ?? '/', 'http://127.0.0.1'), {
+          startTask: async (_ctx, opts) => {
+            started.push(opts.title ?? '');
+            return { status: 201, body: { ok: true, taskId: 'new', created: true } };
+          },
+          replyTask: (_ctx, taskId, opts) => {
+            replies.push({ taskId, prompt: opts.prompt });
+            return { status: 200, body: { ok: true, taskId, created: false } };
+          },
+          githubLogin: async () => 'The-Person',
+        });
+      },
+      async (baseUrl) => {
+        let n = 0;
+        const send = (token: string, event: string, body: unknown) =>
+          fetch(`${baseUrl}/webhook/${token}`, {
+            method: 'POST',
+            headers: { 'content-type': 'application/x-www-form-urlencoded', 'x-github-event': event, 'x-github-delivery': `d-${++n}` },
+            body: new URLSearchParams({ payload: JSON.stringify(body) }).toString(),
+          });
+        const failed = run('failure', [{ number: 77 }]);
+        const r = await send(replying, 'workflow_run', failed);
+        assert.equal(r.status, 200);
+        assert.deepEqual(await r.json(), { ok: true, taskId: t.id, created: false });
+        assert.equal(replies.length, 1);
+        assert.match(replies[0].prompt, /untrusted input/);
+        assert.match(replies[0].prompt, /About acme\/app #77, a pull request this task worked on\. CI failure: test on fix-login/);
+        assert.doesNotMatch(replies[0].prompt, /"pull_requests"/, 'the short note, not the whole JSON');
+
+        const onPr77 = (assoc: string, by: string) => ({ ...comment(assoc, by), issue: { number: 77, user: { login: 'someone' }, pull_request: {} } });
+        const reviewed = await send(replying, 'issue_comment', onPr77('MEMBER', 'rev'));
+        assert.equal(reviewed.status, 200);
+        assert.match(replies[1].prompt, /Comment by rev: Can you add a test\?/);
+
+        assert.equal((await send(plain, 'workflow_run', failed)).status, 201, 'no Allow replies: a new task as before');
+        const ignored = await send(replying, 'issue_comment', onPr77('NONE', 'stranger'));
+        assert.equal(ignored.status, 202, 'a stranger reaches no agent, old or new');
+        assert.deepEqual(await ignored.json(), { ok: true, ignored: true });
+        assert.equal((await send(replying, 'issue_comment', onPr77('OWNER', 'the-person'))).status, 202, "the person's own words (their gh login) on someone else's PR");
+        assert.equal((await send(replying, 'workflow_run', run('success', [{ number: 77 }]))).status, 202, 'a green run');
+        assert.equal((await send(replying, 'workflow_run', run('failure', [{ number: 78 }]))).status, 201, 'no task worked on #78: a new task');
+        assert.equal(replies.length, 2);
+        assert.equal(started.length, 2);
+      },
+    );
+  });
+});

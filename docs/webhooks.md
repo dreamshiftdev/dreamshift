@@ -60,6 +60,24 @@ These services post their own JSON, without a `text` field. Paste the webhook UR
 - A redelivery (a timeout, a `5xx`, or **Redeliver** in GitHub) within 15 minutes gets the first answer again, with `Idempotent-Replay: true`, instead of starting a second task. Taskdesk matches it by the delivery's id (`X-GitHub-Delivery`, Sentry's `Request-ID`, `Linear-Delivery`). Any other caller can do the same with an `Idempotency-Key` header.
 - Pick only the events you want a task for: every delivery starts a task, and the 10-per-minute limit below still holds. Deliveries over 64 KiB (a push with many commits, for example) are refused with `413`.
 
+### Pull request events back to the task that opened the PR
+
+With **May reply to existing tasks** on, a GitHub webhook sends these events into your open task whose agent worked on the pull request (it named the PR's URL in a command's output, its own text or its done report), instead of starting a new task:
+
+- a CI run that failed or timed out: `workflow_run` (GitHub Actions) or `check_suite` (other CI apps). Subscribe to one of the two, else a failure comes twice;
+- a review that asks for changes, or a review comment with words (`pull_request_review`);
+- a comment on the pull request (`issue_comment`).
+
+The task gets a short message, not the whole JSON: what happened, the branch, the reviewer's or commenter's words and the link, framed as untrusted input and sent as Taskdesk, not as you, so it answers no card you have open. The agent reads the run's logs itself with `gh`.
+
+On such a webhook, pull request events that should wake nothing start nothing either and get `202` with `{"ignored": true}`:
+
+- a run that did not fail, an approval, a reply on the diff without words;
+- a review or comment from someone without write access (GitHub's `author_association` other than `OWNER`, `MEMBER` or `COLLABORATOR`): on a public repo anyone can comment;
+- a review or comment by the pull request's author or by you (your `gh` login, which the agent uses), so the agent's own "fixed it" does not wake it again. To tell the task something yourself, write in the task.
+
+A failure, review or comment that should wake a task but finds no open one that worked on the PR (it is archived, or the PR came from a fork, where GitHub names no PR on a CI run) starts a new task as before. A webhook without **May reply to existing tasks** works as before: every delivery starts a task.
+
 ## Limits and status codes (`404` vs `429`)
 
 - **Body size:** 64 KiB maximum (`413 Payload Too Large` when exceeded); `text` is limited to 32,000 characters.
