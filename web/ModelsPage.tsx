@@ -121,6 +121,18 @@ function providerState(p: ProviderStatus, limit: { resetsAt: number | null } | n
   return { text: t('Ready'), tone: 'ok' };
 }
 
+/** A provider that cannot run: one short line with a warning sign ("Not signed in"); the full text (what to do) on hover. */
+function NotReady({ status }: { status: string }) {
+  const head = status.split(':')[0].trim();
+  const text = /^not signed in/i.test(status) ? t('Not signed in') : head.length <= 40 ? head : `${head.slice(0, 40)}…`;
+  return (
+    <span className="pcard-warn" data-tip={status} aria-label={status}>
+      <I.warn />
+      <span>{text}</span>
+    </span>
+  );
+}
+
 /** Shimmer placeholder matching a ProviderCard inside `.mcards` while its subsection loads. */
 function ProviderCardSkeleton({ count = 1, bar = true }: { count?: number; bar?: boolean }) {
   return (
@@ -570,12 +582,12 @@ export function ModelsPage({ onClose, onSaved, onSignIn }: { onClose: () => void
             <Badge>{tr('Checking…')}</Badge>
           ) : (
             <>
-              <Badge tone={st.tone}>{st.text}</Badge>
+              {p.ready && <Badge tone={st.tone}>{st.text}</Badge>}
               {groups.length > 1 && groups.filter((g) => g.limited).map((g) => <Badge key={g.group} tone="bad">{g.group} · {g.limitedUntil ? tr('Limited · {reset}', { reset: resetText(g.limitedUntil) }) : tr('Limited')}</Badge>)}
             </>
           )
         }
-        note={checking ? <Shimmer>{tr('Sign-in complete. Checking your connection…')}</Shimmer> : !p.ready ? p.status : undefined}
+        note={checking ? <Shimmer>{tr('Sign-in complete. Checking your connection…')}</Shimmer> : !p.ready ? <NotReady status={p.status} /> : undefined}
         noteBad={!p.ready && !checking}
         bars={p.ready ? <OneBar wins={providerWins(p.usage)} /> : undefined}
         items={items}

@@ -114,7 +114,7 @@ export function RightPanel({ off = false, tabs, active, narrow, items, launcher,
         {!off && active === null && (
           <div className="rp-empty" role="group" aria-label={tr("Open a tool")}>
             <p className="rp-empty-title">{tr("Open a tool")}</p>
-            {list(false)}
+            <div className="rp-launch-group">{list(false)}</div>
           </div>
         )}
       </div>

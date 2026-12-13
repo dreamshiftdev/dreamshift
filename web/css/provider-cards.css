@@ -33,3 +33,7 @@
 .models-page .pcards { display: flex; flex-direction: column; gap: 8px; }
 .scrim:has(> .pcards-page) { overflow-y: auto; padding-bottom: 16px; }
 .pcard .acct-sub { overflow-wrap: anywhere; }
+/* A provider that cannot run: one short line with a warning sign (ModelsPage NotReady); the full text on hover. */
+.pcard-warn { display: inline-flex; align-items: center; gap: 4px; min-width: 0; white-space: nowrap; color: var(--warn); }
+.pcard-warn > span { overflow: hidden; text-overflow: ellipsis; }
+.pcard-warn svg { flex: none; }
