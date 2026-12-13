@@ -16,7 +16,12 @@ async function getJson(url) {
 }
 
 async function serverMetadata(issuer) {
-  const i = new URL(issuer)
+  let i
+  try {
+    i = new URL(issuer)
+  } catch {
+    return null // An address that is not one: nothing to ask, as for a server that answers nothing.
+  }
   const p = i.pathname.replace(/\/$/, '')
   const tries = [`${i.origin}/.well-known/oauth-authorization-server${p}`, `${i.origin}/.well-known/openid-configuration${p}`]
   if (p) tries.push(`${i.origin}/.well-known/oauth-authorization-server`, `${i.origin}${p}/.well-known/openid-configuration`)
@@ -39,7 +44,9 @@ export async function loginMethod(url) {
   const path = u.pathname.replace(/\/$/, '')
   const resource =
     (await getJson(`${u.origin}/.well-known/oauth-protected-resource${path}`)) ?? (await getJson(`${u.origin}/.well-known/oauth-protected-resource`))
-  const issuers = resource?.authorization_servers?.length ? resource.authorization_servers : [u.origin]
+  // A list that is not a list names none: the server itself is its sign-in server.
+  const named = resource?.authorization_servers
+  const issuers = Array.isArray(named) && named.length ? named : [u.origin]
   for (const iss of issuers) {
     const m = await serverMetadata(iss)
     if (m) {
