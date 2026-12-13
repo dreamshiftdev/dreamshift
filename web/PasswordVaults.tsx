@@ -17,6 +17,7 @@ import { SITE_LOGINS_EVENT } from "./Mac.tsx";
 import { PW_APPS, PwAppLogo, type PwApp } from "./pwapps.tsx";
 import { isTyping, inOverlay } from "./typing.ts";
 import { t, uiLocale, useT, useTN } from "./i18n.ts";
+import { VAULT_ACTION, setVaultAction, takeVaultAction, type VaultAction } from "./vaultaction.ts";
 
 // English here; translated where it shows (tr(LEVEL[l].label)).
 const LEVEL: Record<PwLevel, { label: string; tip: string }> = {
@@ -40,12 +41,10 @@ const base64Of = (f: File) =>
 
 const typing = (e: KeyboardEvent) => isTyping(e);
 
-/** ⌘K "New vault" / "Import passwords": opens Settings › Passwords and keys and starts that action there. The page may mount
- *  only after the call, so the wish waits here until it does. */
-const VAULT_ACTION = "taskdesk:vault-action";
-let pendingAction: "new" | "import" | "computer" | null = null;
-export function vaultAction(kind: "new" | "import" | "computer") {
-  pendingAction = kind;
+/** ⌘K "New vault" / "Import passwords" / "Set up this computer": opens Settings › Passwords and keys and starts that
+ *  action there. The page may mount only after the call, so the wish waits in vaultaction.ts until it does. */
+export function vaultAction(kind: VaultAction) {
+  setVaultAction(kind);
   window.dispatchEvent(new Event(VAULT_ACTION));
 }
 
@@ -73,9 +72,9 @@ export function OwnVaults({ flash }: { flash: (text: string) => void }) {
   }, []);
   useEffect(() => {
     const take = () => {
-      if (pendingAction === "new") setCreating(true);
-      else if (pendingAction === "import") setImporting(true);
-      pendingAction = null;
+      if (takeVaultAction("new")) setCreating(true);
+      else if (takeVaultAction("import")) setImporting(true);
+      // A "computer" wish is Devices's: leave it pending until that part mounts.
     };
     take();
     window.addEventListener(VAULT_ACTION, take);
@@ -223,8 +222,7 @@ function Devices({ page, flash, reload }: { page: Extract<PwPage, { available: t
       if (e.key === "c" || e.key === "C") (e.preventDefault(), act.current());
     };
     const take = () => {
-      if (pendingAction !== "computer") return;
-      pendingAction = null;
+      if (!takeVaultAction("computer")) return;
       act.current();
     };
     take();
