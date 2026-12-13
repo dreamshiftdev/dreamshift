@@ -10,7 +10,7 @@ import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
-import { SiteProxy, isLocalHost, splitHostPort } from './browserproxy.ts';
+import { SiteProxy, isLocalHost, proxyPort, splitHostPort } from './browserproxy.ts';
 import { browserNetworkArgs, proxyConfig } from './browsernet.ts';
 
 const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'td-browserproxy-test-'));
@@ -155,6 +155,15 @@ const waitFor = async (ok: () => boolean, ms = 5_000) => {
   return ok();
 };
 
+test('proxyPort falls back to default ports stripped by WHATWG URL', () => {
+  assert.equal(proxyPort(new URL('http://host:80')), 80);
+  assert.equal(proxyPort(new URL('https://host:443')), 443);
+  assert.equal(proxyPort(new URL('http://host:8080')), 8080);
+  assert.equal(proxyPort(new URL('https://host:8443')), 8443);
+  assert.equal(proxyPort(new URL('socks5://host:1080')), 1080);
+  assert.equal(proxyPort(new URL('socks5://host')), 1080);
+});
+
 test('host names, CONNECT targets and local hosts', () => {
   assert.deepEqual(splitHostPort('example.com:443'), { host: 'example.com', port: 443 });
   assert.deepEqual(splitHostPort('[2001:db8::1]:443'), { host: '2001:db8::1', port: 443 });
@@ -180,6 +189,14 @@ test('the exit per host: default, env routes, the routes file (subdomains too), 
     assert.equal(p.upstreamFor('localhost'), '');
     assert.equal(p.upstreamFor('myserver.tail0000.ts.net'), '');
     assert.equal(p.upstreamFor('100.64.0.12'), '');
+    // Sites on a non-Latin domain: routes name them in Unicode or punycode, Chrome asks for the punycode host.
+    writeRoutes({ 'госуслуги.рф': 'careful', 'xn--80abap1arsf.xn--p1ai': 'careful', 'a.xn--': 'careful' });
+    p.configure({ ...config(), routes: [{ proxy: CAREFUL, sites: ['*.gov.cn.xn--fiqs8s'] }] });
+    assert.equal(p.upstreamFor('www.xn--c1aapkosapc.xn--p1ai'), CAREFUL);
+    assert.equal(p.upstreamFor('online.xn--80abap1arsf.xn--p1ai'), CAREFUL);
+    assert.equal(p.upstreamFor('www.gov.cn.xn--fiqs8s'), CAREFUL);
+    assert.equal(p.upstreamFor('a.xn--'), SOCKS, 'a bad punycode label is left out');
+    assert.equal(p.upstreamFor('xn--p1ai'), SOCKS);
     p.configure({ ...config(), fallback: null });
     assert.equal(p.upstreamFor('example.com'), '', 'no default exit: direct');
     p.configure({ ...config(), fallback: 'file:///etc/passwd' });

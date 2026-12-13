@@ -23,6 +23,7 @@ import { ACCOUNT_ID, runAs, wrapperHasAccounts, wrapperHasAgentKeys, wrapperHasS
 import { providerShares, type ProviderAccountGrant } from './providersharing.ts';
 import { Acp, AGY_SYSTEM, NOT_SIGNED_IN, agyBin, agyLoginArgs, googleModels, googleUsage, isGoogleModel, parseModels, parseUsage, rejectPermission, type UsageWindow } from './antigravity.ts';
 import { deleteProviderKey } from './tokenstore.ts';
+import { setAside } from './setaside.ts';
 import { deleteSecret } from '../kit/lib/secrets.mjs';
 import { noteSecretCheck, putSecret, pw, removeSecret, secretKnown, serverSecret } from './secrets.ts';
 import { accountLoginCommand, activeAccount, accountOf as claudeAccountOf, claudeConfigured } from './accounts.ts';
@@ -150,8 +151,10 @@ const DEMO = process.env.TASKDESK_DEMO === '1';
 function loadSaved(): Provider[] {
   try {
     const list = JSON.parse(fs.readFileSync(FILE, 'utf8')) as Provider[];
-    return Array.isArray(list) ? list.filter((p) => p.id !== 'claude' && p.kind in KINDS && (p.kind !== 'acp' || !!agentSpec(p.agent))) : [];
-  } catch {
+    if (!Array.isArray(list)) throw new Error('not a list');
+    return list.filter((p) => p.id !== 'claude' && p.kind in KINDS && (p.kind !== 'acp' || !!agentSpec(p.agent)));
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code !== 'ENOENT') setAside(FILE, e);
     return [];
   }
 }
@@ -943,13 +946,44 @@ export function claudeSettings(p: Provider, person?: string | null): { apiKeyHel
   return { apiKeyHelper: `echo ${p.kind}` };
 }
 
+/** A model the Claude login cannot run (#1600): an Ollama or LM Studio "name:tag", an OpenRouter "vendor/model", or a
+ *  model another provider lists. Never the default (empty), an id with "claude" in it or one of Claude's own names.
+ *  Claude Code would only start to refuse it. */
+export function claudeCannotRun(model: string | undefined, providers: Provider[] = listProviders()): boolean {
+  const m = model?.trim();
+  if (!m || /claude/i.test(m) || KINDS.claude.models.includes(m)) return false;
+  return m.includes(':') || m.includes('/') || providers.some((p) => p.kind !== 'claude' && p.models.includes(m));
+}
+
+/** The model Claude Code refused, from its error: older versions exit with "[claude-code:unrecognized_model]
+ *  {"model":"gemma4:e4b",…}" on stderr, newer ones end the turn with "There's an issue with the selected model
+ *  (gemma4:e4b). It may not exist or you may not have access to it." '' when it names none; null for other errors. */
+export function refusedModel(error: string | null | undefined): string | null {
+  if (!error) return null;
+  if (error.includes('[claude-code:unrecognized_model]')) return error.match(/\[claude-code:unrecognized_model\][^\n]*?"model"\s*:\s*"([^"\\\n]+)"/)?.[1] ?? '';
+  return error.match(/issue with the selected model \(([^)\n]+)\)/i)?.[1] ?? null;
+}
+
+/** What to tell the person about a model Claude Code cannot run on `p`: which model, why, and where to pick another
+ *  (the task's model: ⌘⇧M, ⌘K → Model…). */
+export function cannotRunText(model: string, p: Provider, providers: Provider[] = listProviders()): string {
+  const change = '⌘⇧M (⌘K → Model…).';
+  if (p.kind === 'claude') {
+    const has = providers.find((x) => x.kind !== 'claude' && x.models.includes(model));
+    const why = `Claude Code cannot run the model ${model} on Claude: it runs Claude models only.`;
+    return has ? `${why} Pick a Claude model, or the same model on ${has.name}: ${change}` : `${why} Pick a Claude model: ${change} A local model needs Ollama or LM Studio first (⇧A).`;
+  }
+  if (p.kind === 'ollama') return `Claude Code cannot run the model ${model}: ${p.name} does not have it. Download it (ollama pull ${model}) or pick another model: ${change}`;
+  return `Claude Code cannot run the model ${model}: ${p.name} does not know it. Pick another model: ${change}`;
+}
+
 /** Extra environment for a Claude Code session on this provider (no key in it). Throws when the key is missing. */
 export function claudeEnv(p: Provider, model: string, person?: string | null): Record<string, string> {
   if (p.kind === 'claude') return {};
   const info = KINDS[p.kind];
   const url = p.baseUrl || info.baseUrl;
   if (!url) throw new Error(`${p.name} has no address. Remove it and add it again (⇧A).`);
-  if (!model) throw new Error(`No model chosen for ${p.name}. Pick one: ⌘K → Change the model of this task.`);
+  if (!model) throw new Error(`No model chosen for ${p.name}. Pick one: ⌘⇧M (⌘K → Model…).`);
   if (needsKey(p) && !readSharedKeyFor(p, person).key)
     throw new Error(perPerson() ? `Your key ${p.key} for ${p.name} is not set. Add it: ⇧A → ${p.name} → Enter key.` : caps.keychain ? `The key ${p.key} for ${p.name} is not in the key store. Add it: ⇧A → ${p.name} → Enter key.` : `The key ${p.key} for ${p.name} is not set: add TASKDESK_SECRET_${p.key} to /etc/taskdesk/env and restart the service.`);
   return {
@@ -1157,7 +1191,11 @@ async function acpStatus(p: Provider, spec: AcpAgentSpec, base: Omit<ProviderSta
   if (!mayProbe(spec, person)) return { ...base, loginMethods, ready: false, status: `Not checked yet: sign in to ${spec.label} first`, ...(loginCommand ? { loginCommand } : {}) };
   const r = await probe(spec, person, undefined, agentKeyEnv(p, person));
   dropModels(p.id);
-  if (r.ok) return { ...base, loginMethods, ready: true, status: r.models.length ? `Signed in · ${r.models.length} model${r.models.length === 1 ? '' : 's'}` : 'Signed in', ...(loginCommand ? { loginCommand } : {}) };
+  if (r.ok) {
+    const models = r.models.length ? ` · ${r.models.length} model${r.models.length === 1 ? '' : 's'}` : '';
+    const usage = r.plan?.usage ?? [];
+    return { ...base, loginMethods, ready: true, status: `Signed in${r.plan?.tier ? ` · ${r.plan.tier}` : ''}${models}`, ...(loginCommand ? { loginCommand } : {}), ...(usage.length ? { usage } : {}) };
+  }
   return { ...base, loginMethods, ready: false, status: r.signedOut ? `Not signed in: ${spec.hint}` : `${spec.label} does not start: ${r.error ?? 'no answer'}`, ...(loginCommand ? { loginCommand } : {}) };
 }
 
@@ -1381,6 +1419,12 @@ function pinnedAgents(): Set<string> {
     return new Set();
   }
 }
+export type CatalogExisting = Pick<Provider, 'id' | 'kind' | 'name' | 'agent'>;
+
+/** The providers already added, without endpoints, keys or key names and without any status check: GET /api/providers/catalog's `existing` and GET /api/providers?fast=1. */
+export const catalogExisting = (providers: Provider[] = listProviders()): CatalogExisting[] =>
+  providers.map((p) => ({ id: p.id, kind: p.kind, name: p.name, ...(p.agent ? { agent: p.agent } : {}) }));
+
 /** Every kind and every known ACP agent, with what the wizard needs to offer it. Admin-only parts: `install`. */
 export function providerCatalog(): CatalogEntry[] {
   const server = isServer();
