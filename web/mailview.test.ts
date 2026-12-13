@@ -14,10 +14,10 @@ test("recipientsLine: first names, me last, like Superhuman", () => {
   assert.equal(recipientsLine(to, "Me Person <me@example.com>", ["me@example.com"], "Me"), "Stefanie, Reiner & Me");
   assert.equal(recipientsLine("jane.doe@example.com", undefined, [], "Me"), "Jane");
   assert.equal(firstName({ name: "", email: "support@example.com" }), "Support");
-  assert.equal(firstName({ name: "Dr. Jane Smith", email: "j@x.com" }), "Jane");
-  assert.equal(firstName({ name: "Prof. Dr. Hans Weber", email: "h@x.com" }), "Hans");
-  assert.equal(firstName({ name: "Jane Doe, MD", email: "j@x.com" }), "Jane");
-  assert.equal(firstName({ name: "Doe, Dr. Jane", email: "j@x.com" }), "Jane");
+  assert.equal(firstName({ name: "Dr. Jane Smith", email: "jane@example.com" }), "Jane");
+  assert.equal(firstName({ name: "Prof. Dr. Hans Weber", email: "hans@example.com" }), "Hans");
+  assert.equal(firstName({ name: "Jane Doe, MD", email: "jane@example.com" }), "Jane");
+  assert.equal(firstName({ name: "Doe, Dr. Jane", email: "jane@example.com" }), "Jane");
 });
 
 test("trimText folds the tail after the sign-off and drops cid lines", () => {
