@@ -3,6 +3,8 @@ paths:
   - "web/InboxPage.tsx"
   - "web/mailcompose.ts"
   - "web/mailview.ts"
+  - "web/sendlater.ts"
+  - "web/sendlater.test.ts"
   - "web/public/channels/**"
   - "server/inboxsync.ts"
   - "kit/lib/inboxsync.mjs"
@@ -27,4 +29,6 @@ Slack follow-ups: `slackHits` accepts replies from either side in a thread alrea
 See also (notes that name the same files; read them before you change shared rules): `cards-web`.
 
 Send timing (`server/inboxsend.ts`): the clock reads the cached outbox. Creating or restoring a waiting send publishes it to that cache only after the atomic write succeeds. A rejected request must never send later. Tests in `server/inboxsend.test.ts`.
+When pruning the outbox, keep the 500 most recently finished sends by completion or cancellation time. A long-scheduled send must still have its key for retries when it finishes. Waiting and sending items never count toward this cap.
+
 Instant actions: Send (reply, forward, new mail, send later), Archive, Later, Trash, Star and Read/Unread act on the first frame and do the work in the background. Send clears the compose, hides the thread and opens the next one; the toast (`SendingToast`, `web/SendTiming.tsx`) shows the undo window at once, and Undo (Z) brings back the thread with its draft and cancels the held send (also while the first `POST /api/inbox/outbox` is still in flight). A reply with an undo window moves the thread to `done` locally at once and mirrors the archive to the mailbox only when the send goes out (`server/inboxsend.ts`), so Undo never touches the mailbox. With undo off, `POST /api/inbox/outbox` starts the send in the background and returns `sending`. Tests `server/inboxsend.test.ts`, `web/sendlater.test.ts`.

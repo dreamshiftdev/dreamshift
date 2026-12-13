@@ -80,6 +80,10 @@ export function pruneItems(items: OutItem[], now: number): OutItem[] {
   // the cap of 500 counts only finished ones, the newest kept.
   const open = (i: OutItem) => i.state === "waiting" || i.state === "sending";
   const done = items.filter((i) => !open(i) && now - Math.max(i.sentAt ?? 0, i.cancelledAt ?? 0, i.sendAt, i.createdAt) < 7 * DAY);
+  // A send later can finish after hundreds of newer sends. Keep its key for retries and Undo.
+  // Sort only the finished copy so the outbox itself stays in creation order.
+  const finishedAt = (i: OutItem) => i.sentAt ?? i.cancelledAt ?? i.sendAt;
+  if (done.length > 500) done.sort((a, b) => finishedAt(a) - finishedAt(b));
   const kept = new Set(done.slice(-500));
   return items.filter((i) => open(i) || kept.has(i));
 }

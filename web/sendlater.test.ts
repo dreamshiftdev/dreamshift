@@ -131,3 +131,19 @@ test("send keys: one per attempt, kept after a lost answer, new after an answer 
   assert.equal(isNetworkError(new Error("The conversation is gone.")), false);
   assert.equal(isNetworkError(new Error("HTTP 400")), false);
 });
+
+test("the 500 finished sends are the last to finish, even if a send later was created first", () => {
+  const now = 30 * DAY;
+  const recent = Array.from({ length: 500 }, (_, i) => item({ id: String(i), state: "sent", sentAt: now - 1000 + i }));
+  const waiting = item({ id: "waiting", sendAt: now + DAY });
+  const sending = item({ id: "sending", state: "sending", sendAt: now });
+  for (const latest of [
+    item({ id: "scheduled", state: "sent", sentAt: now }),
+    item({ id: "failed", state: "failed", sentAt: now }),
+    item({ id: "cancelled", state: "cancelled", sendAt: now + DAY, cancelledAt: now }),
+  ]) {
+    const kept = pruneItems([latest, waiting, sending, ...recent], now);
+    assert.equal(kept.length, 502);
+    assert.deepEqual(kept.slice(0, 4).map((i) => i.id), [latest.id, "waiting", "sending", "1"]);
+  }
+});
