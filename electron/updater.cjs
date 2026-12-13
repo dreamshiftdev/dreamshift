@@ -723,7 +723,7 @@ const partFile = (appImage) => path.join(path.dirname(appImage), `.${path.basena
  * Download `url` to the AppImage's folder, check its SHA-256 against `want` (and `digest`), then rename it over the
  * AppImage. Throws with a reason in words; on any failure the running AppImage stays as it was.
  */
-async function swapAppImage({ fetch, url, want, digest, appImage, fsx = fs, onProgress = () => {} }) {
+async function swapAppImage({ fetch, url, want, digest, appImage, fsx = fs, onProgress = () => {}, stall = 60_000 }) {
   if (!want) throw new Error('the release has no SHA-256 for this file');
   if (digest && digest !== want) throw new Error('SHA256SUMS and GitHub disagree on the file');
   const part = partFile(appImage);
@@ -732,21 +732,39 @@ async function swapAppImage({ fetch, url, want, digest, appImage, fsx = fs, onPr
   } catch {
     throw new Error(`cannot write to ${path.dirname(appImage)}`);
   }
-  const res = await fetch(url, { headers: { 'user-agent': 'Taskdesk' } });
-  if (!res.ok || !res.body) throw new Error(`download answered ${res.status}`);
   const hash = crypto.createHash('sha256');
-  const total = Number(res.headers?.get?.('content-length')) || 0;
-  let received = 0;
-  let told = 0;
-  const out = fsx.createWriteStream(part, { mode: 0o755 });
+  // No total-time cap (a slow link may take a while) but no answer, then no bytes for `stall`, ends it. A destroy()
+  // of the body alone does not settle a pipeline that waits on a read of a dead web stream, so the race gives up too.
+  const ac = new AbortController();
+  let idle = null;
+  let fail = null;
+  const stalled = new Promise((_, reject) => (fail = reject));
+  stalled.catch(() => {});
+  const kick = () => {
+    if (idle) clearTimeout(idle);
+    idle = setTimeout(() => {
+      const err = new Error('the download stalled');
+      ac.abort(err);
+      fail(err);
+    }, stall);
+  };
+  kick();
   try {
+    const res = await fetch(url, { headers: { 'user-agent': 'Taskdesk' }, signal: ac.signal });
+    if (!res.ok || !res.body) throw new Error(`download answered ${res.status}`);
+    const out = fsx.createWriteStream(part, { mode: 0o755 });
+    const total = Number(res.headers?.get?.('content-length')) || 0;
+    let received = 0;
+    let told = 0;
     const { Readable } = require('node:stream');
     const { pipeline } = require('node:stream/promises');
     const { Transform } = require('node:stream');
-    await pipeline(
-      Readable.fromWeb(res.body),
+    const body = Readable.fromWeb(res.body);
+    const dl = pipeline(
+      body,
       new Transform({
         transform(chunk, _enc, cb) {
+          kick();
           hash.update(chunk);
           received += chunk.length;
           if (Date.now() - told > 250) {
@@ -758,6 +776,8 @@ async function swapAppImage({ fetch, url, want, digest, appImage, fsx = fs, onPr
       }),
       out,
     );
+    dl.catch(() => body.destroy());
+    await Promise.race([dl, stalled]);
     const got = hash.digest('hex');
     if (got !== want) throw new Error(`SHA-256 does not match (got ${got.slice(0, 12)}…, want ${want.slice(0, 12)}…)`);
     fsx.chmodSync(part, 0o755);
@@ -767,6 +787,8 @@ async function swapAppImage({ fetch, url, want, digest, appImage, fsx = fs, onPr
       fsx.rmSync(part, { force: true });
     } catch {}
     throw err;
+  } finally {
+    clearTimeout(idle);
   }
 }
 

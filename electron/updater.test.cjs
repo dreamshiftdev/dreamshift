@@ -300,6 +300,18 @@ test('swapAppImage: checked by SHA-256, swapped in one rename, the old file kept
   if (process.platform !== 'win32') assert.equal(fs.statSync(app).mode & 0o777, 0o755); // Windows has no exec bits
 });
 
+test('swapAppImage: a stalled download ends instead of holding the update', async () => {
+  const { swapAppImage } = require('./updater.cjs');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'td-upd-'));
+  const app = path.join(dir, 'Taskdesk-x86_64.AppImage');
+  fs.writeFileSync(app, 'old');
+  // The response starts but no bytes ever come (a dead proxy halfway through the body).
+  const fetch = async () => new Response(new ReadableStream({ start() {} }));
+  await assert.rejects(swapAppImage({ fetch, url: 'u', want: 'f'.repeat(64), appImage: app, stall: 20 }), /stalled/);
+  assert.equal(fs.readFileSync(app, 'utf8'), 'old');
+  assert.deepEqual(fs.readdirSync(dir), ['Taskdesk-x86_64.AppImage'], 'no partial file left');
+});
+
 test('setupLinux: the AppImage downloads and is ready; a .deb only hears of it', async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'td-upd-'));
   const app = path.join(dir, 'Taskdesk-x86_64.AppImage');
