@@ -14,6 +14,11 @@ const SPELL = {
   ß: 'ss', ẞ: 'SS', // German
   ħ: 'h', Ħ: 'H', // Maltese
   ŧ: 't', Ŧ: 'T', // Sami
+  ŋ: 'n', Ŋ: 'N', // Sami, Inuit
+  ĸ: 'k', // Greenlandic (older spelling)
+  ƒ: 'f', Ƒ: 'F', // Ewe
+  ɔ: 'o', Ɔ: 'O', // Akan, Ewe
+  ɛ: 'e', Ɛ: 'E', // Akan, Ewe
 }
 const LETTERS = new RegExp(`[${Object.keys(SPELL).join('')}]`, 'g')
 
