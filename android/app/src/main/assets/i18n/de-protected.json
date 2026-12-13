@@ -699,5 +699,10 @@
   "Search, read and edit pages and databases": "Seiten und Datenbanken durchsuchen, lesen und bearbeiten",
   "Repos, issues, pull requests and Actions": "Repos, Issues, Pull Requests und Actions",
   "Issues, projects and cycles": "Issues, Projekte und Zyklen",
-  "Contacts, deals and companies": "Kontakte, Deals und Firmen"
+  "Contacts, deals and companies": "Kontakte, Deals und Firmen",
+  "My devices": "Meine Geräte",
+  "Runs agents": "Führt Agents aus",
+  "Remove from the network": "Aus dem Netzwerk entfernen",
+  "Make a machine the default for new tasks, or remove one no task runs on. Each device reaches only this server, never another person's devices.": "Mach einen Rechner zum Standard für neue Aufgaben oder entferne einen, auf dem keine Aufgabe läuft. Jedes Gerät erreicht nur diesen Server, nie die Geräte einer anderen Person.",
+  "An admin of the server adds machines and picks the default. Each device reaches only this server, never another person's devices.": "Ein Admin des Servers fügt Rechner hinzu und wählt den Standard. Jedes Gerät erreicht nur diesen Server, nie die Geräte einer anderen Person."
 }

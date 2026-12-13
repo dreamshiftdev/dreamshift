@@ -419,6 +419,8 @@ struct MeshDevice: Decodable, Identifiable, Hashable {
     var ip: String?
     var online: Bool
     var lastSeen: String?
+    /// The place id when the server found this device to be the person's computer running tasks (shown once, as that place; DeviceGroups.swift).
+    var place: String?
 }
 /// POST /api/mesh/shares: the share made for a port of the server (only its id is needed here).
 struct MeshShareMade: Decodable { var share: Share; struct Share: Decodable { var id: String } }

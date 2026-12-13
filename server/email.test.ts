@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { commandOf, internalAddress, isAutomatic, senderVerified, serversFor, splitMail, toEmail, withRest, isAddress } from './email.ts';
+import { simpleParser } from 'mailparser';
 
 const headers = (h: Record<string, string>) => ({ headers: new Map(Object.entries(h)) }) as never;
 
@@ -23,6 +24,45 @@ test('a sender counts only when the provider confirmed the From domain', () => {
   assert.equal(senderVerified(['mx.google.com; dmarc=pass'], from, G), false, 'dmarc without the domain');
   assert.equal(senderVerified(['mx.google.com; dkim=pass header.d=com'], from, G), false, 'a top-level domain alone');
   assert.equal(senderVerified(['mx.google.com; dmarc=pass header.from=example.com'], from, []), false, 'no trusted provider');
+  
+  // forged pass below the provider's own fail
+  assert.equal(senderVerified([
+    'mx.google.com; dkim=none; spf=fail smtp.mailfrom=example.com; dmarc=fail header.from=example.com', 
+    'mx.google.com; dmarc=pass header.from=example.com'
+  ], from, G), false, `a forged pass below the provider's own fail`);
+
+  // forged pass under another of the provider's names
+  assert.equal(senderVerified([
+    'mx.google.com; dkim=none', 
+    'google.com; dkim=pass header.d=example.com'
+  ], from, G), false, `a forged pass under another of the provider's names`);
+  
+  // edge case, but keeps forwarded and relayed emails to work even if fail below the top is found
+  assert.equal(senderVerified([
+    'mx.google.com; dmarc=pass header.from=example.com', 
+    'mx.google.com; dmarc=fail header.from=example.com'
+  ], from, G), true, `the provider's own pass on top`);
+});
+
+test('a forged Authentication-Results header in a parsed mail does not confirm the sender', async () => {
+  const raw = [
+    'Authentication-Results: mx.google.com; dkim=none; spf=fail smtp.mailfrom=example.com; dmarc=fail (p=NONE) header.from=example.com',
+    'Received: from mail.attacker.test by mx.google.com',
+    'Authentication-Results: mx.google.com; dmarc=pass header.from=example.com', // forged entry
+    'From: Ada <ada@example.com>',
+    'To: agent@example.com',
+    'Subject: hi',
+    '',
+    'hello',
+  ].join('\r\n');
+
+  const mail = await simpleParser(Buffer.from(raw));
+
+  // As allowed() in email.ts reads them: mailparser keeps the headers' order, top first.
+  const results = ([] as unknown[]).concat(mail.headers.get('authentication-results') ?? []).filter((x): x is string => typeof x === 'string');
+  assert.equal(results.length, 2);
+  assert.match(results[0], /dmarc=fail/);
+  assert.equal(senderVerified(results, 'ada@example.com', ['google.com']), false);
 });
 
 test('mail servers on internal networks are refused', () => {

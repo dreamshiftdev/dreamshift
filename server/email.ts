@@ -250,6 +250,8 @@ const noComments = (h: string) => {
  * one of `trusted` or a host under it (RFC 8601 says a provider removes such headers that come from outside). Each
  * result counts only with the properties of its own clause: dmarc=pass for header.from, dkim=pass for header.d/i,
  * spf=pass for smtp.mailfrom, each for the From domain or a domain under it.
+ * Of those, only the topmost counts (`headers` are in mail order, top first): the provider adds its verdict above
+ * the headers the mail came with, so one below it that names the provider was written by the sender.
  */
 export function senderVerified(headers: string[], from: string, trusted: string[]): boolean {
   const d = domainOf(from);
@@ -266,6 +268,8 @@ export function senderVerified(headers: string[], from: string, trusted: string[
       if (/^dkim=pass\b/.test(c) && sameOrSub(prop('header.d') ?? prop('header.i') ?? '')) return true;
       if (/^spf=pass\b/.test(c) && sameOrSub(prop('smtp.mailfrom') ?? '')) return true;
     }
+    // Checks on first trusted header did not confirm the sender. headers further down cannot overrule it.
+    return false;
   }
   return false;
 }
