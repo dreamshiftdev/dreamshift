@@ -229,7 +229,7 @@ test('runSync: Gmail and Slack end to end, cursors, an old cursor, an unsupporte
   const r2 = (await s.runSync({ sources: [{ ...sources[0], cursor: '490' }] }, { fetcher, dir, now })).results[0]
   assert.deepEqual([r2.cursor, r2.catchup, r2.threads.length], ['500', undefined, 1], 'the history id from before the read')
   assert.ok(asked.some(a => a.startsWith('/gmail/v1/users/me/history?startHistoryId=490')))
-  // More history than one run reads: a catch-up of the recent inbox, never a cursor past unread mail.
+  // An incomplete history listing after five pages still falls back to the recent inbox.
   const rb = (await s.runSync({ sources: [{ ...sources[0], cursor: 'burst' }] }, { fetcher, dir, now })).results[0]
   assert.deepEqual([rb.ok, rb.catchup, rb.cursor], [true, true, '500'])
   // Slack's next run looks 5 minutes back (its search index lags) and is not a catch-up.
@@ -586,7 +586,61 @@ test('Gmail quota: Retry-After is waited for exactly, a limit before anything wa
 })
 
 /** A history answer that adds these thread ids since the cursor (a non-catch-up read). */
-const historyOf = ids => new Response(JSON.stringify({ history: [{ messagesAdded: ids.map(id => ({ message: { id, threadId: id } })) }] }), { status: 200 })
+const historyRecord = (id, threads) => ({ id, messagesAdded: threads.map(threadId => ({ message: { id: `${id}-${threadId}`, threadId } })) })
+const historyOf = ids => Response.json({ history: [historyRecord('820', ids)] })
+
+// The mirror knows every thread already, so only the history read can refresh their messages.
+test('Gmail burst: a complete history of 26 changed threads drains over two runs', async () => {
+  const src = gmailSetup()
+  const tm = fakeTime()
+  const ids = Array.from({ length: s.MAX_THREADS + 1 }, (_, i) => `known${i + 1}`)
+  const inbox = [...ids].reverse()
+  const { fetcher, asked } = quotaGmail({ inbox, recent: inbox.slice(0, s.MAX_THREADS) })
+  const fake = async url => {
+    const u = new URL(url)
+    if (!u.pathname.endsWith('/history')) return fetcher(url)
+    if (u.searchParams.get('startHistoryId') === '900') return historyOf([])
+    // A second message in one of the threads, across the page boundary.
+    if (u.searchParams.has('pageToken')) return historyOf(ids.slice(-2))
+    return Response.json({ history: [historyRecord('810', ids.slice(0, -1))], nextPageToken: 'more' })
+  }
+  const sync = async ({ cursor, pending }) => (await s.runSync({ sources: [{ ...src, known: ids, cursor, pending }] }, { fetcher: fake, dir, clock: tm.clock, sleep: tm.sleep })).results[0]
+  const first = await sync({ cursor: '800' })
+  assert.deepEqual([first.ok, first.cursor, first.threads.length, first.pending], [true, '900', s.MAX_THREADS, [{ id: ids.at(-1) }]])
+  const second = await sync(first)
+  assert.deepEqual([second.ok, second.pending, second.threads.length], [true, undefined, 1])
+  assert.deepEqual([...first.threads, ...second.threads].map(t => t.ext).sort(), [...ids].sort())
+  assert.ok(!asked.some(p => p.includes('newer_than')), 'complete history needs no recent-inbox fallback')
+})
+
+test('Gmail burst: resume beyond the pending cap, even inside one large history record', async () => {
+  const src = gmailSetup()
+  const tm = fakeTime()
+  const ids = Array.from({ length: s.PENDING_MAX + 2 * s.MAX_THREADS + 1 }, (_, i) => `t${i}`)
+  const { fetcher } = quotaGmail()
+  const fake = async url => {
+    const u = new URL(url)
+    if (!u.pathname.endsWith('/history')) return fetcher(url)
+    const start = u.searchParams.get('startHistoryId')
+    if (start === '900') return historyOf([])
+    const rest = ids.slice(1)
+    if (start === '800') return Response.json({ history: [historyRecord('810', ids.slice(0, 1)), historyRecord('820', rest)] })
+    assert.equal(start, '810', 'Gmail gets only the last complete history id')
+    return Response.json({ history: [historyRecord('820', rest.reverse())] })
+  }
+  let state = { cursor: '800' }
+  const read = []
+  for (let i = 0; i < Math.ceil(ids.length / s.MAX_THREADS); i++) {
+    const r = (await s.runSync({ sources: [{ ...src, ...state, known: ids }] }, { fetcher: fake, dir, clock: tm.clock, sleep: tm.sleep })).results[0]
+    assert.equal(r.ok, true, r.error)
+    assert.ok(r.threads.length <= s.MAX_THREADS)
+    assert.ok((r.pending?.length ?? 0) <= s.PENDING_MAX)
+    read.push(...r.threads.map(t => t.ext))
+    state = { cursor: r.cursor, pending: r.pending }
+  }
+  assert.deepEqual(read.sort(), [...ids].sort(), 'each changed conversation was read exactly once')
+  assert.deepEqual(state, { cursor: '900', pending: undefined })
+})
 
 test('Gmail quota with a queue past PENDING_MAX: the cursor defers, so no id is lost even beyond the pending cap', async () => {
   const src = gmailSetup()
