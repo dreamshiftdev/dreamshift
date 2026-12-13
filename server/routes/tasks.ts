@@ -19,7 +19,7 @@ import { archivePage, archiveQuery, listOf, slimTask } from '../tasklist.ts';
 import { modelFor } from './accounts.ts';
 import { listAccounts } from '../accounts.ts';
 import { folders, gitInfoAs } from './system.ts';
-import { FileError, changesOf, readPath, writePath } from '../taskfiles.ts';
+import { FileError, allFiles, changesOf, grepFiles, readPath, writePath } from '../taskfiles.ts';
 import { jobZone, personZone, timeLabel, zoneOrNull } from '../cronzone.ts';
 import { askSmall, nextCron, stateFileOf, cancelQueued, runJobNow, sendNow, forkAt, handoverNote, laterTitle, renameForLater, rewind, rewindPreview, retryVoiceMessage, cancelVoiceMessage, send, startHeld, stop, isRunning, summarize } from '../runner.ts';
 import { ownerName } from '../tools.ts';
@@ -1012,6 +1012,8 @@ export function register(router: Router) {
         // Several people: always as the owner, never with the service's own rights (a task without an owner has none).
         if (isMultiplayer() && !owner) return json(res, 403, { error: 'This task has no owner on this server.' });
         try {
+          if (method === 'GET' && action === 'files' && url.searchParams.has('grep')) return json(res, 200, await grepFiles(owner, task.cwd, url.searchParams.get('grep')));
+          if (method === 'GET' && action === 'files' && url.searchParams.get('all') === '1') return json(res, 200, await allFiles(owner, task.cwd));
           if (method === 'GET' && action === 'files') return json(res, 200, await readPath(owner, task.cwd, url.searchParams.get('path') ?? ''));
           if (method === 'GET' && action === 'changes') return json(res, 200, await changesOf(owner, task.cwd));
           if (method === 'POST' && action === 'file') return json(res, 200, await writePath(owner, task.cwd, body.path, body.text, body.since));

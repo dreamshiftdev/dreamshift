@@ -177,6 +177,8 @@ export type WorkflowJob = { id: string; cron: string; prompt: string; title?: st
 export type FileEntry = { name: string; dir: boolean; size: number };
 export type FileList = { kind: 'dir'; path: string; entries: FileEntry[]; more: boolean };
 export type FileText = { kind: 'file'; path: string; size: number; text: string | null; binary: boolean; tooBig: boolean; mtime: number };
+export type AllFiles = { paths: string[]; more: boolean };
+export type FileHit = { path: string; line: number; text: string };
 export type Changes = { repo: boolean; files: { path: string; status: string }[]; diff: string; cut: boolean };
 
 export type GitInfo = { branch: string | null; changed: number; ahead: number };
@@ -658,6 +660,8 @@ const rawApi = {
   devServerLogs: (id: string, name: string) => call<{ name: string; log: string }>('GET', `/api/tasks/${id}/devservers/${encodeURIComponent(name)}/logs`),
   // The side pane (SidePane.tsx): the task folder's files and git changes, read and saved as the task's owner.
   files: (id: string, path: string) => call<FileList | FileText>('GET', `/api/tasks/${id}/files?path=${encodeURIComponent(path)}`),
+  allFiles: (id: string) => call<AllFiles>('GET', `/api/tasks/${id}/files?all=1`),
+  grepFiles: (id: string, q: string) => call<{ hits: FileHit[]; more: boolean }>('GET', `/api/tasks/${id}/files?grep=${encodeURIComponent(q)}`),
   changes: (id: string) => call<Changes>('GET', `/api/tasks/${id}/changes`),
   saveFile: (id: string, path: string, text: string, since?: number) => call<{ size: number; mtime: number }>('POST', `/api/tasks/${id}/file`, { path, text, since }),
   linear: (id: string) => call<{ issues: LinearIssue[]; error?: string }>('GET', `/api/tasks/${id}/linear`),
