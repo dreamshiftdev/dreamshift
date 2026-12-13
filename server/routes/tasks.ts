@@ -4,6 +4,7 @@ import path from 'node:path';
 import { claudeOptions, parseTraits, triggerDetail, type OptionDescriptor, type Traits } from '../../web/modeloptions.ts';
 import { projectChats } from '../projectcontext.ts';
 import { pinsAfter } from '../../web/pins.ts';
+import { chatTail, tailParam } from '../../web/chattail.ts';
 import { promptTitle } from '../firsttitle.ts';
 import { isAuto, ROUTE_START } from '../modelroute.ts';
 import { dropStaleGrants } from '../vaultmcp.ts';
@@ -999,7 +1000,11 @@ export function register(router: Router) {
       if (task.incognito && method !== 'GET' && ['place', 'fork', 'command', 'terminal', 'open-claude'].includes(action)) return json(res, 400, { error: action === 'place' ? INCOGNITO_ONLY_HERE : 'Not for an incognito task: it has no folder on this server.' });
       // The whole task (the list leaves out its session details, tasklist.ts): the open task's chat and panel.
       if (method === 'GET' && action === undefined && parts.length === 3) return can(ctx, task, 'read') ? json(res, 200, task) : json(res, 404, { error: 'No such task' });
-      if (method === 'GET' && action === 'events') return jsonCached(req, res, getEvents(task.id)); // ETag: a poll of an unchanged chat gets a 304
+      if (method === 'GET' && action === 'events') {
+        // `?tail=N`: only the chat's end, for loading a chat ahead (web/chattail.ts); the open task loads it whole.
+        const tail = tailParam(url.searchParams.get('tail'));
+        return jsonCached(req, res, tail ? chatTail(getEvents(task.id), tail) : getEvents(task.id)); // ETag: a poll of an unchanged chat gets a 304
+      }
       // The chat as a Markdown file (web/exportmd.ts): what the chat shows, for the web, the desktop app and the phone apps alike.
       if (method === 'GET' && action === 'export.md' && parts.length === 4) {
         const md = eventsToMarkdown(task, getEvents(task.id) as unknown as WebChatEvent[], { personName: (id) => getPerson(id)?.name ?? id });

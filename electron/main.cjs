@@ -163,7 +163,10 @@ function readPrefs() {
 function setPref(key, value) {
   const prefs = { ...readPrefs(), [key]: value };
   try {
-    fs.writeFileSync(PREFS_FILE, JSON.stringify(prefs, null, 2));
+    // Through a temp file and a rename, so a crash mid-write never leaves a broken prefs.json.
+    const tmp = `${PREFS_FILE}.tmp-${process.pid}`;
+    fs.writeFileSync(tmp, JSON.stringify(prefs, null, 2));
+    fs.renameSync(tmp, PREFS_FILE);
   } catch (err) {
     console.log('[prefs] could not save:', err.message);
   }

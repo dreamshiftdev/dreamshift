@@ -37,7 +37,7 @@ type ClockTime = [number, number];
 type Day =
   | { kind: 'offset'; days: number }
   | { kind: 'weekday'; weekday: number }
-  | { kind: 'weekend' }
+  | { kind: 'weekend'; next?: boolean }
   | { kind: 'month'; months: number; first?: boolean }
   | { kind: 'date'; month: number; date: number; year?: number }
   | { kind: 'after'; milliseconds: number };
@@ -86,7 +86,7 @@ function parseDay(s: string): NamedDay | null {
   const used = isNext ? 2 : 1;
   if (word === 'week' || word === 'woche') return isNext ? { day: { kind: 'weekday', weekday: 1 }, rest: take(used) } : null;
   if (word === 'weekend' || word === 'wochenende' || (word === 'the' && w1 === 'weekend'))
-    return { day: { kind: 'weekend' }, rest: take(word === 'the' ? 2 : used) };
+    return { day: { kind: 'weekend', ...(isNext && w0 !== 'this' ? { next: true } : {}) }, rest: take(word === 'the' ? 2 : used) };
   if (word === 'month' || word === 'monat') {
     if (!isNext) return null;
     return { day: { kind: 'month', months: 1, first: true }, rest: take(used) };
@@ -137,6 +137,9 @@ for (const unit of REL_UNITS) for (const alias of unit.aliases) unitNames.set(al
 const aliases = [...unitNames.keys()].sort((a, b) => b.length - a.length).join('|');
 const decimalComma = new RegExp(String.raw`(\d),(\d+)(?=\s*(?:${aliases})\b)`, 'g');
 const quantity = new RegExp(String.raw`^(?:in )?(?:a (?=couple |few ))?(\d+(?:\.\d+)?|${Object.keys(NUMBERS).join('|')})(?: of)? ?(${aliases})(?= |$)`);
+const unitAliases = (one: Unit) => REL_UNITS.find((u) => u.one === one)!.aliases.join('|');
+// "1h 30m", "2 hours and 20 minutes", "an hour and a half"
+const hoursAndMinutes = new RegExp(String.raw`^(\d+|an|one) ?(?:${unitAliases('hour')})(?: and a (half)|(?: and)? ?(\d+) ?(?:${unitAliases('minute')}))$`);
 const unitMs = { minute: 60_000, hour: 3_600_000, day: DAY, week: 7 * DAY };
 
 function relativeReminder({ amount, unit }: Quantity, time?: ClockTime): Reminder | null {
@@ -178,6 +181,9 @@ export function readReminder(text: string): Reminder | null {
   }
   s = s.toLowerCase().replace(decimalComma, '$1.$2').replace(/[,\s]+/g, ' ').trim().replace(/^(?:at|um|on|am|in(?! the )) /, '');
   if (!s) return null;
+  if (/^half (an )?hour$/.test(s)) return relativeReminder({ amount: 30, unit: 'minute' });
+  const hm = s.match(hoursAndMinutes);
+  if (hm) return relativeReminder({ amount: (NUMBERS[hm[1]] ?? Number(hm[1])) * 60 + (hm[2] ? 30 : Number(hm[3])), unit: 'minute' });
   let day: Day | undefined;
   let relative: Quantity | undefined;
   let clock: ReturnType<typeof readClock> = null;
@@ -269,10 +275,11 @@ export function resolveReminder(intent: Reminder | null, nowMs: number, context:
   if (day?.kind === 'weekend') {
     // The weekend the person is in when its time is still ahead ("this weekend" on a Saturday or Sunday, #1783):
     // its Saturday, else its Sunday; weekdays mean the coming Saturday; a weekend fully behind, the one after.
+    // "Next weekend" on a Saturday or Sunday skips the one under way.
     const sat = new Date(today);
     const g = today.getUTCDay();
     sat.setUTCDate(sat.getUTCDate() + (g === 0 ? -1 : 6 - g));
-    for (const add of [0, 1, 7]) {
+    for (const add of day.next && (g === 6 || g === 0) ? [7] : [0, 1, 7]) {
       const d = new Date(sat);
       d.setUTCDate(sat.getUTCDate() + add);
       d.setUTCHours(...(time ?? [9, 0]), 0, 0);
