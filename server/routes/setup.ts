@@ -187,7 +187,7 @@ async function startSetupAgent(ctx: Ctx, want: string[] | null): Promise<{ task:
   if (model === null) return { error: `Pick a model for ${getProvider(provider).name} first.` };
   const name = ctxPerson(ctx)?.name ?? userName();
   const task = createTask({
-    prompt: setupAgentPrompt({ platform, items: todo, later, name, only: !!want }),
+    prompt: setupAgentPrompt({ platform, items: todo, later, name, only: !!want, language: getSettings(ctx.person ?? null).language }),
     cwd: homeOf(ctx), provider, model, place: 'mac',
     title: todo.length === 1 ? `Set up ${todo[0].title.toLowerCase()}` : 'Set up Taskdesk',
     ...origin(ctx),
@@ -212,7 +212,7 @@ export async function startMovedSetup(ctx: Ctx, o: { title: string; lead: string
   const model = (await modelFor(getProvider(use.provider), use.model)) ?? '';
   const name = ctxPerson(ctx)?.name ?? userName();
   const task = createTask({
-    prompt: setupAgentPrompt({ platform, items: todo, later, name }),
+    prompt: setupAgentPrompt({ platform, items: todo, later, name, language: getSettings(ctx.person ?? null).language }),
     cwd: homeOf(ctx), provider: use.provider, model, place: 'mac',
     title: o.title,
     ...origin(ctx),
