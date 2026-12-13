@@ -68,7 +68,6 @@ export const DE_APP: Record<string, string> = {
   'No AI model is connected yet · ⇧A connect a model': 'Noch ist kein KI-Modell verbunden · ⇧A Modell verbinden',
   'A task waits for a usage limit; Taskdesk moves them to an account with room · ⇧A accounts': 'Eine Aufgabe wartet auf ein Nutzungslimit; Taskdesk verschiebt sie zu einem Konto mit Luft · ⇧A Konten',
   '{n} tasks wait for a usage limit; Taskdesk moves them to an account with room · ⇧A accounts': '{n} Aufgaben warten auf ein Nutzungslimit; Taskdesk verschiebt sie zu einem Konto mit Luft · ⇧A Konten',
-  'Login needs you: {notice} · ⇧L': 'Login braucht dich: {notice} · ⇧L',
   'Create my server needs a newer desktop app: update it (⇧U)': 'Meinen Server erstellen braucht eine neuere Desktop-App: aktualisiere sie (⇧U)',
   '“{title}” wants to show you something: open it to see it': '„{title}“ möchte dir etwas zeigen: öffne sie, um es zu sehen',
   'Another task wants to show you something: open it to see it': 'Eine andere Aufgabe möchte dir etwas zeigen: öffne sie, um es zu sehen',

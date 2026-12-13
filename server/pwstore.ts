@@ -35,6 +35,7 @@ import { type Manager, decodeToken, encodeToken, managerFor } from './pwmanagers
 import { type CardMeta, type CardSecrets, type ItemMeta, type ItemSecrets, hostOf, parseTotp, slugOf, totpCode, totpLeft } from './onepass.ts';
 import { type MacKey, COMPUTERS_COMPAT_UNTIL, boxFor, byName, computersOf, macKeyOf, onComputerRemoved, phoneKeyOf, withBox, withoutBox, putVault, setPhoneRelease, removeVault as removeLoginVault, renameVault as renameLoginVault, setIndex, tokenHashOf, vaultsOf as loginVaultsOf } from './sitelogins.ts';
 import { readLoginToken as readVaultToken } from './tokenstore.ts';
+import { setAside } from './setaside.ts';
 import type { ImportedItem } from './pwimport.ts';
 import { suggestProtected, type SplitSuggestion } from './pwsplit.ts';
 
@@ -218,7 +219,9 @@ function read(person: string, slug: string): StoredVault | null {
     if (!v || v.v !== 1 || !Array.isArray(v.items)) return null;
     migrateKeep(v);
     return v;
-  } catch {
+  } catch (e) {
+    // A file that does not parse is kept aside, never saved over: a `never` vault's key lives only in it.
+    if (e instanceof SyntaxError) setAside(fileOf(person, slug), e);
     return null;
   }
 }
