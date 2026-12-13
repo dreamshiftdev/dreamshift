@@ -836,7 +836,7 @@ button.media-tile:focus-visible { outline: 2px solid var(--ink); outline-offset:
 .tour-use b { font-size: var(--fs-md); }
 .tour-use span { color: var(--ink-muted); font-size: var(--fs-sm); line-height: 1.45; }
 .tour-use kbd { position: absolute; bottom: 12px; right: 12px; }
-.tour-box { position: absolute; top: 14px; right: 14px; display: grid; place-items: center; width: 18px; height: 18px; border-radius: 5px; border: 1.5px solid var(--ink-disabled); color: var(--on-action); }
+.tour-use .tour-box { position: absolute; top: 14px; right: 14px; display: grid; place-items: center; width: 18px; height: 18px; border-radius: 5px; border: 1.5px solid var(--ink-disabled); color: var(--on-action); }
 .tour-use.on .tour-box { background: var(--action); border-color: var(--action); }
 .tour-box svg { width: 12px; height: 12px; }
 .tour-check-act { margin-left: auto; align-self: center; flex: none; }

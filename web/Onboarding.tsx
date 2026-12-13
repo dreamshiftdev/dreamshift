@@ -496,7 +496,7 @@ export function Onboarding({
             <Label htmlFor="tour-name">{tr('First name')}</Label>
             <Input id="tour-name" autoFocus value={who ?? nameGuess(setup?.name)} onChange={(e) => setWho(e.target.value)} placeholder={tr('First name')} autoComplete="given-name" spellCheck={false} maxLength={40} />
           </div>
-          <p className="wz-sub">{tr('What will you use Taskdesk for?')}</p>
+          <p className="wz-sub">{tr('What will you use Taskdesk for? Pick one or both.')}</p>
           <div className="tour-uses" role="group" aria-label={tr('What will you use Taskdesk for?')}>
             {USES.map((u) => (
               <TourChoice key={u.id} multi on={uses[u.id]} k={u.key} title={tr(u.title)} onPick={() => setUses((v) => ({ ...v, [u.id]: !v[u.id] }))}>
