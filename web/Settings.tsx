@@ -185,11 +185,9 @@ export function Settings({
   // with a back button to the list. Beside the chat keeps its strip of sections above the page.
   const narrow = useNarrow();
   const phone = narrow && !beside;
-  // Wide screens: Settings is a window over the app (the app stays visible behind a dimmed backdrop); a phone keeps the
-  // full screen. PROTOTYPE: `look` picks one of three sizes to compare (removed once one is chosen).
-  const [look, setLook] = useState<string>(() => localStorage.getItem("td-settings-look") || "window");
-  const pickLook = (l: string) => (localStorage.setItem("td-settings-look", l), setLook(l));
-  const popup = !beside && !phone && look !== "full";
+  // Wide screens: Settings is a window over the app (the app stays visible behind a dimmed backdrop; esc or a click
+  // on the backdrop closes it); a phone keeps the full screen.
+  const popup = !beside && !phone;
   // Settings opened as a whole (⌘,, the menu, #/settings) starts on the list; a link to one section opens its page.
   const [paged, setPaged] = useState(() => section !== "behavior" && section !== "general");
   // A section opened from outside (a key, a link, a card) shows its page; Settings as a whole (⌘,, the menu,
@@ -350,17 +348,7 @@ export function Settings({
   return (
     <>
     {popup && <div className="settings-scrim" aria-hidden="true" onMouseDown={(e) => e.target === e.currentTarget && onClose()} />}
-    {!beside && !phone && (
-      // PROTOTYPE: compare the sizes (not shipped).
-      <div className="settings-look-pick">
-        {[["window", "Window"], ["large", "Large"], ["compact", "Compact"], ["full", "Full screen (today)"]].map(([id, label]) => (
-          <Button key={id} size="sm" variant={look === id ? "primary" : "ghost"} onClick={() => pickLook(id)}>
-            {label /* i18n-ignore */}
-          </Button>
-        ))}
-      </div>
-    )}
-    <div ref={rootRef} className={`${beside ? "settings beside preview" : "settings"}${phone ? (paged ? " phone-page" : " phone-list") : ""}${popup ? ` popup look-${look}` : ""}`} role={beside ? "complementary" : "dialog"} aria-modal={popup || undefined} aria-label={tr("Settings")}>
+    <div ref={rootRef} className={`${beside ? "settings beside preview" : "settings"}${phone ? (paged ? " phone-page" : " phone-list") : ""}${popup ? " popup" : ""}`} role={beside ? "complementary" : "dialog"} aria-modal={popup || undefined} aria-label={tr("Settings")}>
       <div className="settings-top">
         {/* A phone's page: the bar's back goes up one level (the parent page, or the list), as in a phone's settings. */}
         {!beside && phone && paged ? (
