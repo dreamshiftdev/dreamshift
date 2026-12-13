@@ -19,7 +19,7 @@ import { modelFor } from './accounts.ts';
 import { listAccounts } from '../accounts.ts';
 import { folders, gitInfoAs } from './system.ts';
 import { FileError, changesOf, readPath, writePath } from '../taskfiles.ts';
-import { jobZone, timeLabel, zoneOrNull } from '../cronzone.ts';
+import { jobZone, personZone, timeLabel, zoneOrNull } from '../cronzone.ts';
 import { askSmall, nextCron, stateFileOf, cancelQueued, runJobNow, sendNow, forkAt, handoverNote, laterTitle, renameForLater, rewind, rewindPreview, retryVoiceMessage, cancelVoiceMessage, send, startHeld, stop, isRunning, summarize } from '../runner.ts';
 import { ownerName } from '../tools.ts';
 import { elsewhereProblem, engineOf, getProvider, runsElsewhere, inferProvider, listProviders, providerModels, providerStatus, label as modelLabel } from '../providers.ts';
@@ -92,12 +92,16 @@ export function resolveRemind(task: Task, body: Record<string, unknown>, now = D
     askId = ask.id;
   }
   // Words ("tomorrow 9:00", "mon 9am") are a wall-clock time of the person who clicks: the app reads them in its own
-  // time zone and sends that `until`, so keep it; the server's zone is only the fallback for a click without one.
+  // time zone and sends that `until`, so keep it; else they are read in the click's zone or the person's saved zone.
   // Relative and ISO times mean the same everywhere and count from the click, so the server reads those itself.
   // The iPhone sends `until: 0` for words it cannot read itself (RemindTime.of): that is a click without one too.
   const clicked = Number(body.until);
-  const words = typeof at === 'string' && !/^\d+$/.test(at.trim()) && !/^\+|^\d{4}-\d{2}-\d{2}T/.test(at.trim());
-  const until = words && Number.isFinite(clicked) && clicked > 0 ? clicked : typeof at === 'string' && !/^\d+$/.test(at.trim()) ? remindAtOf(at, now) : Number(at);
+  const until = typeof at === 'string' && !/^\d+$/.test(at.trim())
+    ? remindAtOf(at, now, {
+        timeZone: zoneOrNull(body.tz) ?? personZone(task.owner),
+        clickedAt: body.until !== undefined && Number.isFinite(clicked) && clicked > 0 ? clicked : undefined,
+      })
+    : Number(at);
   if (until === null || !Number.isFinite(until) || until <= now) return { error: 'Pick a time in the future.' };
   return { until, then: reply ? { reply, ...(askId ? { askId } : {}) } : null, ...(title ? { title: title.slice(0, 90) } : {}) };
 }
@@ -108,6 +112,7 @@ export function resolveRemind(task: Task, body: Record<string, unknown>, now = D
  * A workflow task stays clean: a reminder with follow-up work goes into a task of its own (splitReminder).
  */
 async function remindTask(ctx: Ctx, task: Task, until: number, then: Task['remindThen'], title?: string, tz?: unknown): Promise<{ newTaskId?: string; error?: string }> {
+  tz = zoneOrNull(tz) ?? personZone(task.owner);
   if (task.workflow?.jobs?.length && then?.reply) return splitReminder(ctx, task, until, then, title, tz);
   updateTask(task.id, { remindAt: until, remindThen: then ?? null, status: task.status === 'archived' ? 'input' : task.status });
   activity(task.id, 'remind', `Reminder set for ${remindLabel(until, tz)}${then ? ', then the agent goes on' : ''}`, { by: byOf(ctx, task.id) });
@@ -163,10 +168,10 @@ export function archiveSideChats(main: Task, on: boolean) {
 }
 
 /** The first message of a task split off for a reminder: the follow-up, where it comes from, and its due time. */
-export function reminderPrompt(from: Pick<Task, 'id' | 'title' | 'brief'>, reply: string, until: number): string {
+export function reminderPrompt(from: Pick<Task, 'id' | 'title' | 'brief'>, reply: string, until: number, tz?: unknown): string {
   return `${reply}
 
-(A reminder for ${remindLabel(until)}, split off from the Taskdesk workflow task “${from.title}” (${from.id}) so that the workflow keeps only its recurring runs.${from.brief ? ` That task's goal: ${from.brief}` : ''} Its chat has the background: read it with the Taskdesk API (api GET /api/tasks/${from.id}/events) when this message is not enough.)`;
+(A reminder for ${remindLabel(until, tz)}, split off from the Taskdesk workflow task “${from.title}” (${from.id}) so that the workflow keeps only its recurring runs.${from.brief ? ` That task's goal: ${from.brief}` : ''} Its chat has the background: read it with the Taskdesk API (api GET /api/tasks/${from.id}/events) when this message is not enough.)`;
 }
 
 /**
@@ -179,7 +184,7 @@ async function splitReminder(ctx: Ctx, task: Task, until: number, then: NonNulla
   const m = await sameModel(task);
   if ('error' in m) return m;
   const { want, routed, model } = m;
-  const prompt = reminderPrompt(task, then.reply, until);
+  const prompt = reminderPrompt(task, then.reply, until, tz);
   // The same reminder (same follow-up, same time) that still waits is the one the person asked for: no second task.
   const twin = listTasks().find((t) => t.parentTaskId === task.id && t.status === 'input' && t.remindAt === until && t.remindThen?.reply === prompt);
   if (twin) {

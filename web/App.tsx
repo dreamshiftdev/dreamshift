@@ -2295,7 +2295,7 @@ export function App() {
           window.dispatchEvent(new Event(TODOS_EVENT));
         } else if (msg.type === "todo-due") {
           // A to-do reminder is due (server/todos.ts); the phones get a push.
-          flashRef.current(`${msg.title}: ${msg.body}`);
+          flashRef.current(`${serverText(msg.title)}: ${msg.body}`);
           window.dispatchEvent(new Event(TODOS_EVENT));
         } else if (msg.type === "me") {
           // A name changed (the welcome tour, Settings › General, the move from the computer): the corner follows at once.

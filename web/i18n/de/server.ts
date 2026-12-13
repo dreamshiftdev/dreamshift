@@ -338,6 +338,16 @@ export const DE_SERVER: Record<string, string> = {
   'Error: {text}': 'Fehler: {text}',
   '{label} waits for your passkey': '{label} wartet auf deinen Passkey',
   'Recommended: {label}': 'Empfohlen: {label}',
+  // To-do reminders (server/todos.ts noteText): whole titles, so the German keeps the dative ("in 2 Tagen"); the
+  // singular steps need their own key, the templates are plural
+  'To-do due now': 'To-do jetzt fällig',
+  'To-do due in 1 hour': 'To-do in 1 Stunde fällig',
+  'To-do due in 1 day': 'To-do in 1 Tag fällig',
+  'To-do due in 1 week': 'To-do in 1 Woche fällig',
+  'To-do due in {n} min': 'To-do in {n} Min. fällig',
+  'To-do due in {n} hours': 'To-do in {n} Stunden fällig',
+  'To-do due in {n} days': 'To-do in {n} Tagen fällig',
+  'To-do due in {n} weeks': 'To-do in {n} Wochen fällig',
   'Use your Mac?': 'Deinen Mac nutzen?',
   'Access to {connector}?': 'Zugriff auf {connector}?',
   'Write access to {connector}?': 'Schreibzugriff auf {connector}?',
