@@ -3,7 +3,7 @@ import { type Draft, type DraftFile, openDraft, read, saveDraft, shownError, wri
 import { modKey } from './keys.ts';
 import { keptKey, RefChips, useAttachments } from './Attach.tsx';
 import { cutLine, dropRef, goneRefs, insertRef, plainRefs, promptFirstLine } from './imagerefs.ts';
-import { type ReactElement, useEffect, useMemo, useRef, useState } from 'react';
+import { type ReactElement, type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
 import { api, isViewOnly, onViewOnly, VIEW_ONLY, type GitInfo, type RouteMode, type SidebarProject, type Task, type VoiceMeta } from './api.ts';
 import { createModelFields, resolveSessionModel } from './defaultModel.ts';
 import { AUTO_PICK, isAutoPick, providerCan, syncDefaultModel, useModels, type Pick } from './Models.tsx';
@@ -19,6 +19,7 @@ import { PlacePicker, placeName, usePlaces } from './Places.tsx';
 import { myId } from './team.ts';
 import { FolderRefPicker } from './FolderRef.tsx';
 import { atTrigger, insertFolder } from './folderrefs.ts';
+import { browseRows, childFolders, homeRel, parentDir } from './folderbrowse.ts';
 import { fold, hasFolded } from './find.ts';
 import { isServerMode } from './mode.ts';
 import { getCaps } from './caps.ts';
@@ -65,22 +66,80 @@ const AUTO_HINT = 'Picks the folder from the task, or makes one';
 const INSTRUCTIONS_PROMPT =
   'Write a short AGENTS.md for this folder: what the project is, how to build, test and run it, and the rules an agent must follow here. Read the code first; keep it under 60 lines. Then add a CLAUDE.md that holds only the line @AGENTS.md, so every agent reads the same instructions.';
 
+/** A row of the folder list; `browse` opens the Browse view. */
+const BROWSE = '\u0000browse';
+
+/** One row of the folder picker, in the list and in the Browse view. */
+function PickRow({ on, tip, onHover, onPick, children }: { on: boolean; tip?: string; onHover: () => void; onPick: () => void; children: ReactNode }) {
+  return (
+    <button type="button" className={`pick-row ${on ? 'on' : ''}`} data-tip={tip} onMouseEnter={onHover} onClick={onPick}>
+      {children}
+    </button>
+  );
+}
+
 export function FolderPicker({ folders, current, onPick, onClose, loading = false }: { folders: Folder[]; current: string; onPick: (p: string) => void; onClose: () => void; /** the folder list is still on its way: rows shimmer, never "No folder matches." */ loading?: boolean }) {
   const tr = useT();
   const [q, setQ] = useState('');
   const [active, setActive] = useState(0);
+  const [browse, setBrowse] = useState<null | { dir: string; home: string; children: string[] | null }>(null);
   const listRef = useRef<HTMLDivElement>(null);
+  const inputRef = useRef<HTMLInputElement>(null);
+  const asked = useRef(0);
   const rows = useMemo(() => {
     const needle = fold(q.trim());
     const match = folders.filter((f) => !needle || hasFolded(f.path, needle));
     const typed = /^[~/]/.test(q.trim()) && !folders.some((f) => f.path === q.trim()) ? [{ path: q.trim(), recent: false, typed: true }] : [];
     const auto = !needle || hasFolded('automatic', needle) ? [{ path: AUTO_FOLDER, recent: false, typed: false }] : [];
-    return [...typed, ...auto, ...match.map((f) => ({ ...f, typed: false }))];
+    const more = !needle || hasFolded('browse', needle) ? [{ path: BROWSE, recent: false, typed: false }] : [];
+    return [...typed, ...auto, ...more, ...match.map((f) => ({ ...f, typed: false }))];
   }, [folders, q]);
-  useEffect(() => setActive(0), [q]);
+  const browseList = useMemo(() => (browse ? browseRows(browse.dir, browse.home, browse.children ?? [], q) : []), [browse, q]);
+  const count = browse ? browseList.length : rows.length;
+  useEffect(() => setActive(0), [q, browse?.dir]);
   useEffect(() => {
     listRef.current?.querySelector('.pick-row.on')?.scrollIntoView({ block: 'nearest' });
   }, [active]);
+
+  // Browse one level at a time, starting at home ("~", which the service expands). A slower answer for a folder
+  // already left behind is dropped.
+  const open = (dir: string, home?: string) => {
+    const n = ++asked.current;
+    setQ('');
+    setBrowse((b) => ({ dir, home: home ?? b?.home ?? '', children: null }));
+    api
+      .subfolders(dir, 1)
+      .then((r) => {
+        if (n !== asked.current) return;
+        const base = home === undefined ? null : r.dir;
+        setBrowse((b) => (b ? { dir: r.dir || dir, home: base ?? b.home, children: childFolders(r.folders) } : b));
+      })
+      .catch(() => n === asked.current && setBrowse((b) => (b ? { ...b, children: [] } : b)));
+    inputRef.current?.focus();
+  };
+  const up = () => {
+    const p = browse && parentDir(browse.dir, browse.home);
+    if (p) open(p);
+  };
+  const leave = () => {
+    asked.current++;
+    setBrowse(null);
+    setQ('');
+    inputRef.current?.focus();
+  };
+  const choose = (i: number) => {
+    if (browse) {
+      const r = browseList[i];
+      if (!r) return;
+      if (r.kind === 'use') onPick(r.path);
+      else open(r.path);
+      return;
+    }
+    const r = rows[i];
+    if (!r) return;
+    if (r.path === BROWSE) open('~', '');
+    else onPick(r.path);
+  };
 
   let lastSection = '';
   return (
@@ -88,55 +147,98 @@ export function FolderPicker({ folders, current, onPick, onClose, loading = fals
       <Input
         bare
         autoFocus
+        ref={inputRef}
         className="pick-search"
-        aria-label={tr('Search folders, or type a path')}
-        placeholder={tr('Search folders, or type a path')}
+        aria-label={browse ? tr('Search in {folder}', { folder: homeRel(browse.dir, browse.home) }) : tr('Search folders, or type a path')}
+        placeholder={browse ? tr('Search in {folder}', { folder: homeRel(browse.dir, browse.home) }) : tr('Search folders, or type a path')}
         value={q}
         spellCheck={false}
         onChange={(e) => setQ(e.target.value)}
         onKeyDown={(e) => {
           if (e.key === 'ArrowDown') {
             e.preventDefault();
-            setActive((a) => Math.min(rows.length - 1, a + 1));
+            setActive((a) => Math.min(count - 1, a + 1));
           } else if (e.key === 'ArrowUp') {
             e.preventDefault();
             setActive((a) => Math.max(0, a - 1));
           } else if (e.key === 'Enter') {
             e.preventDefault();
-            const r = rows[active];
-            if (r) onPick(r.path);
+            choose(active);
+          } else if (browse && e.key === 'ArrowRight' && browseList[active]?.kind === 'dir') {
+            e.preventDefault();
+            choose(active);
+          } else if (browse && !q && (e.key === 'Backspace' || e.key === 'ArrowLeft')) {
+            e.preventDefault();
+            up();
           } else if (e.key === 'Escape') {
             e.preventDefault();
             e.stopPropagation();
-            onClose();
+            if (browse) leave();
+            else onClose();
           }
         }}
       />
-      <div className="pick-list" ref={listRef}>
-        {rows.length === 0 && !loading && <Empty>{tr('No folder matches.')}</Empty>}
-        {loading && !q.trim() && <SkeletonRows rows={4} label={tr('Loading…')} />}
-        {rows.map((r, i) => {
-          const isAuto = r.path === AUTO_FOLDER;
-          const section = r.typed || isAuto ? '' : r.recent ? 'Recent' : 'Repositories';
-          const head = section && section !== lastSection ? section : null;
-          lastSection = section || lastSection;
-          return (
-            <div key={r.path}>
-              {head && <div className="pick-section">{tr(head)}</div>}
-              <button type="button" className={`pick-row ${i === active ? 'on' : ''}`} onMouseEnter={() => setActive(i)} onClick={() => onPick(r.path)}>
-                <I.folder />
-                <span className="pick-name">{r.typed ? tr('Use {path}', { path: tildify(r.path) }) : isAuto ? tr('Automatic') : folderName(r.path)}</span>
-                {!r.typed && <span className="pick-path">{isAuto ? tr(AUTO_HINT) : tildify(r.path).split('/').slice(0, -1).join('/')}</span>}
-                {r.path === current && (
-                  <span className="pick-check">
-                    <I.check />
-                  </span>
-                )}
-              </button>
+      {browse ? (
+        <>
+          <div className="pick-list" ref={listRef}>
+            <div className="pick-section pick-where">
+              <IconButton size="sm" className="pick-back" label={tr('Back to the folder list')} tip={tr('Back to the folder list · Esc')} onClick={leave}>
+                <I.back />
+              </IconButton>
+              <span className="pick-path">{homeRel(browse.dir, browse.home)}</span>
             </div>
-          );
-        })}
-      </div>
+            {browse.children === null && <SkeletonRows rows={4} label={tr('Loading…')} />}
+            {browse.children !== null && !browseList.some((r) => r.kind === 'dir') && <Empty>{q.trim() ? tr('No folder matches.') : tr('No folders here.')}</Empty>}
+            {browseList.map((r, i) => (
+              <PickRow
+                key={`${r.kind}:${r.path}`}
+                on={i === active}
+                tip={r.kind === 'up' ? tr('Up one folder · ⌫') : r.kind === 'dir' ? tr('Open · →') : undefined}
+                onHover={() => setActive(i)}
+                onPick={() => choose(i)}
+              >
+                {r.kind === 'use' ? <I.check /> : r.kind === 'up' ? <I.back /> : <I.folder />}
+                <span className="pick-name">{r.kind === 'use' ? tr('Use this folder') : r.kind === 'up' ? '..' : r.name}</span>
+                {r.kind === 'use' && <span className="pick-path">{homeRel(r.path, browse.home)}</span>}
+                {r.kind === 'dir' && <span className="pick-go"><I.chevron /></span>}
+              </PickRow>
+            ))}
+          </div>
+          <div className="composer-hint pick-hints">
+            <span className="hint-item"><Kbd>↵</Kbd> {tr('open folder')}</span>
+            <span className="hint-item"><Kbd>⌫</Kbd> {tr('up')}</span>
+            <span className="hint-item"><Kbd>esc</Kbd> {tr('back')}</span>
+          </div>
+        </>
+      ) : (
+        <div className="pick-list" ref={listRef}>
+          {rows.length === 0 && !loading && <Empty>{tr('No folder matches.')}</Empty>}
+          {loading && !q.trim() && <SkeletonRows rows={4} label={tr('Loading…')} />}
+          {rows.map((r, i) => {
+            const isAuto = r.path === AUTO_FOLDER;
+            const isBrowse = r.path === BROWSE;
+            const section = r.typed || isAuto || isBrowse ? '' : r.recent ? 'Recent' : 'Repositories';
+            const head = section && section !== lastSection ? section : null;
+            lastSection = section || lastSection;
+            return (
+              <div key={r.path}>
+                {head && <div className="pick-section">{tr(head)}</div>}
+                <PickRow on={i === active} onHover={() => setActive(i)} onPick={() => choose(i)}>
+                  <I.folder />
+                  <span className="pick-name">{r.typed ? tr('Use {path}', { path: tildify(r.path) }) : isAuto ? tr('Automatic') : isBrowse ? tr('Browse…') : folderName(r.path)}</span>
+                  {!r.typed && <span className="pick-path">{isAuto ? tr(AUTO_HINT) : isBrowse ? tr('Any folder in your home') : tildify(r.path).split('/').slice(0, -1).join('/')}</span>}
+                  {isBrowse && <span className="pick-go"><I.chevron /></span>}
+                  {r.path === current && (
+                    <span className="pick-check">
+                      <I.check />
+                    </span>
+                  )}
+                </PickRow>
+              </div>
+            );
+          })}
+        </div>
+      )}
     </div>
   );
 }
