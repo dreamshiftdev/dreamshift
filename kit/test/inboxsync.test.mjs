@@ -871,3 +871,72 @@ test('readAgenda: one day of the primary calendar, trimmed (no description, only
   // Through the command's entry, like the service calls it.
   assert.equal((await s.runSync({ agenda: { connector: 'google-work', from: '2026-12-10T23:00:00Z', to: '2026-12-11T23:00:00Z' } }, { fetcher, dir })).ok, true)
 })
+
+// `forwardBlock`: the "Forwarded message" block Gmail writes, pure over a message object (taskdeskdev#1941).
+// A payload's headers are { name, value }; plain text bodies are base64url under payload.body.data.
+const hdr = (...pairs) => pairs.map(([name, value]) => ({ name, value }))
+const fblock = m => s.forwardBlock(m)
+
+test('forwardBlock lists all five headers plus the body when a Cc is present', () => {
+  const m = {
+    payload: {
+      mimeType: 'text/plain',
+      headers: hdr(['From', 'Jane <jane@example.com>'], ['Date', '1 Dec 2026'], ['Subject', 'Pilot price'], ['To', 'me@example.com'], ['Cc', 'cc@example.com']),
+      body: { data: enc('Hello there') },
+    },
+  }
+  assert.equal(
+    fblock(m),
+    '---------- Forwarded message ---------\n' +
+      'From: Jane <jane@example.com>\n' +
+      'Date: 1 Dec 2026\n' +
+      'Subject: Pilot price\n' +
+      'To: me@example.com\n' +
+      'Cc: cc@example.com\n' +
+      '\n' +
+      'Hello there',
+  )
+})
+
+test('forwardBlock drops the Cc line when there is no Cc', () => {
+  const m = {
+    payload: {
+      mimeType: 'text/plain',
+      headers: hdr(['From', 'jane@example.com'], ['Date', '1 Dec 2026'], ['Subject', 'Hi'], ['To', 'me@example.com']),
+      body: { data: enc('body') },
+    },
+  }
+  const out = fblock(m)
+  assert.ok(out.includes('To: me@example.com'))
+  assert.ok(!out.includes('Cc:'))
+  assert.ok(out.endsWith('To: me@example.com\n\nbody'))
+})
+
+test('forwardBlock renders a missing header empty after its label and collapses a CRLF in a header value to a space', () => {
+  const m = {
+    payload: {
+      mimeType: 'text/plain',
+      headers: hdr(['From', 'jane@example.com'], ['Subject', 'line one\r\nline two'], ['To', 'me@example.com']),
+      body: { data: enc('x') },
+    },
+  }
+  const out = fblock(m)
+  assert.ok(out.includes('Date: \n'), 'a missing Date renders empty after its label')
+  assert.ok(out.includes('Subject: line one line two'), 'a CRLF in a header value collapses to a space')
+})
+
+test('forwardBlock forwards an HTML-only body as readable text', () => {
+  const m = {
+    payload: {
+      mimeType: 'text/html',
+      headers: hdr(['From', 'jane@example.com'], ['Subject', 'Hi'], ['To', 'me@example.com']),
+      body: { data: enc('<p>Hi &amp; bye</p>') },
+    },
+  }
+  assert.ok(fblock(m).endsWith('Hi & bye'))
+})
+
+test('forwardBlock with no body at all decodes and tidies the snippet', () => {
+  // The snippet path runs only decodeEntities + tidyText (no HTML parse): entities decode, whitespace tids.
+  assert.equal(fblock({ snippet: 'Hi &amp; bye' }).split('\n\n')[1], 'Hi & bye')
+})
