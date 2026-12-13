@@ -1236,7 +1236,8 @@ struct TaskChat: View {
                     Button(tr("Resume"), systemImage: "play.circle") { Task { await store.run(taskId, "resume") } }
                 }
                 // A Claude session that got long: summarize it now and go on from the summary (/compact in Claude Code).
-                if (t.provider ?? "claude") == "claude", t.incognito != true, !t.busy, t.status != "working" {
+                // Developer detail, as on the web (its Compact button is `dev-only`).
+                if store.developer, (t.provider ?? "claude") == "claude", t.incognito != true, !t.busy, t.status != "working" {
                     Button(tr("Compact session"), systemImage: "arrow.down.right.and.arrow.up.left") { Task { await store.run(taskId, "compact") } }
                 }
                 if store.me?.caps?.bots == true, own, let b = store.bot(taskId), !b.isAssistant {
@@ -1250,7 +1251,8 @@ struct TaskChat: View {
             }
             Section {
                 if let who = teammate { Text(tr("{name}'s task", ["name": who.name])) }
-                Text(t.cwd)
+                // The folder is Developer detail (the web's Environment section is `dev-only`).
+                if store.developer { Text(t.cwd) }
             }
         }
     }
@@ -1295,8 +1297,9 @@ struct TaskChat: View {
             }
         }
         let places = store.places.filter { !$0.isAuto }
-        // An incognito task stays in its box on the server: no other place to pick.
-        if places.count > 1 && t.incognito != true {
+        // An incognito task stays in its box on the server: no other place to pick. Places are Developer detail
+        // (the web's ⇧P "Run on…": `placesShown = devOn && …`).
+        if places.count > 1 && t.incognito != true && store.developer {
             // Every place right in the menu, the current one ticked (no submenu: one tap moves the task); a move takes
             // effect from the next message (server/routes/tasks.ts).
             Section {

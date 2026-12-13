@@ -175,6 +175,9 @@ fun ChatScreen(
     previewBeside: Boolean = false,
     /** The places for "Runs on" (read when the menu opens). */
     places: List<dev.taskdesk.mobile.api.Place> = emptyList(),
+    /** Developer (Settings › Optional features, PersonalPrefs.developer): off, no Compact session and no Runs on in the
+     *  menu, like the web, where both are Developer details. */
+    developer: Boolean = true,
     /** The task's Bot stats when it is a Bot: its tiles show at the top of the chat. */
     bot: dev.taskdesk.mobile.api.BotStats? = null,
     /** A Bot's sheet (BotSheet): settings, work list and routines; shown while `working` is set. */
@@ -389,13 +392,13 @@ fun ChatScreen(
                                 if (task.isBot && botSheet != null) DropdownMenuItem(text = { Text(tr("Bot")) }, onClick = { menu = false; working = true })
                                 DropdownMenuItem(text = { Text(tr("Rename")) }, onClick = { menu = false; renaming = true })
                                 // Compact the session now (Claude Code's /compact), only while the agent is idle.
-                                if (ChatMenu.compacts(task)) DropdownMenuItem(
+                                if (developer && ChatMenu.compacts(task)) DropdownMenuItem(
                                     text = { Text(tr("Compact session")) },
                                     enabled = !offline,
                                     onClick = { menu = false; actions.act("compact", emptyMap()) {} },
                                 )
                                 // Runs on: another place starts a new session there with a handover (Run this task on…).
-                                val runsOn = ChatMenu.placesFor(task, places)
+                                val runsOn = if (developer) ChatMenu.placesFor(task, places) else emptyList()
                                 if (runsOn.isNotEmpty()) {
                                     HorizontalDivider()
                                     Text(tr("Runs on"), style = MaterialTheme.typography.labelSmall, color = p.inkFaint, modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp))

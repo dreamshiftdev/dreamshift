@@ -270,7 +270,8 @@ struct AIModelsView: View {
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .padding(.horizontal, 4).padding(.top, 6)
                     }
-                    if fullContext != nil { advancedBlock }
+                    // A Developer detail, as on the web (`devOn &&` around Compact long chats at).
+                    if fullContext != nil, ListSettings.developer(store.personal) { advancedBlock }
                 }
             }
             .padding(16)
