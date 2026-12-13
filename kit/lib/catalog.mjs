@@ -26,6 +26,8 @@ export async function directory({ refresh = false } = {}) {
   if (!refresh && cached && Date.now() - cached.fetchedAt < DAY) return cached.entries
   try {
     const entries = []
+    const seen = new Set()
+    const cursors = new Set()
     let cursor
     for (let page = 0; page < 50; page++) {
       const q = new URLSearchParams({ version: 'latest', limit: '100', visibility: VISIBILITY })
@@ -35,10 +37,12 @@ export async function directory({ refresh = false } = {}) {
       const data = await res.json()
       for (const s of data.servers ?? []) {
         const e = toEntry(s)
-        if (e) entries.push(e)
+        if (e && !seen.has(e.registryName)) entries.push(e), seen.add(e.registryName)
       }
       cursor = data.metadata?.nextCursor
-      if (!cursor) break
+      // A repeated cursor would fetch the same page again and again: stop there.
+      if (!cursor || cursors.has(cursor)) break
+      cursors.add(cursor)
     }
     // An empty answer is an outage of the directory, not an empty directory: keep the last list.
     if (!entries.length) throw new Error('directory: empty answer')
