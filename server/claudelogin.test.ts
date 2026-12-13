@@ -2,6 +2,7 @@
 // Taskdesk, whose owner's turns get the scopes so Claude Code loads their claude.ai connectors. Anthropic's token
 // endpoint is a fake here.
 import { test } from 'node:test';
+import { until } from './testuntil.ts';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -136,7 +137,7 @@ test('renewal: once, when the token ends within 3 h; parallel turns wait for the
     return new Response(JSON.stringify(r.body), { status: r.status });
   }) as unknown as typeof fetch);
   const both = Promise.all([accounts.loginFor('kim'), accounts.loginFor('kim')]);
-  await new Promise((r) => setTimeout(r, 20));
+  await until('both turns wait on one renewal', () => calls.length === 1);
   release();
   const [a, b] = await both;
   assert.equal(calls.length, 1, 'one renewal for both turns');
@@ -193,7 +194,7 @@ test('a refused token of a full login: renewed first, not marked rejected while 
     return new Response(JSON.stringify(grant('long@example.com')().body), { status: 200 });
   }) as unknown as typeof fetch);
   accounts.accountProblemHit(id, { reason: 'OAuth token has expired', auth: true }, 'sam');
-  for (let i = 0; i < 50 && store.readToken(id) === before; i++) await new Promise((r) => setTimeout(r, 10));
+  await until('the token renewed', () => store.readToken(id) !== before);
   assert.equal(calls[0]?.grant_type, 'refresh_token');
   assert.notEqual(store.readToken(id), before);
   const a = accounts.accountByKeyMp(id)!;

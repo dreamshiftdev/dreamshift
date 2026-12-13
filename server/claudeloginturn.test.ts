@@ -1,6 +1,7 @@
 // A turn on a full login (claudelogin.ts): the owner's session gets CLAUDE_CODE_OAUTH_SCOPES as plain env (so Claude
 // Code loads their claude.ai connectors) and the access token only as a secret on stdin, never on the command line.
 import { test } from 'node:test';
+import { until } from './testuntil.ts';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -41,7 +42,7 @@ const { send } = await import('./runner.ts');
 test('the owner\'s turn: scopes as env, the token only on stdin', async () => {
   const task = store.createTask({ prompt: 'p', cwd: work, model: 'opus', owner: 'kim', createdBy: { kind: 'person', person: 'kim' } });
   await send(task.id, 'hello', 'continue', 'person', undefined, { person: 'kim' });
-  for (let i = 0; i < 100 && !fs.existsSync(path.join(log, 'argv')); i++) await new Promise((r) => setTimeout(r, 50));
+  await until('the wrapper started', () => fs.existsSync(path.join(log, 'argv')));
   const argv = fs.readFileSync(path.join(log, 'argv'), 'utf8');
   assert.match(argv, /^CLAUDE_CODE_OAUTH_SCOPES=user:inference user:mcp_servers$/m);
   assert.ok(!argv.includes(access), 'never the token on the command line');
@@ -54,7 +55,7 @@ test('a task with followers (a Bot\'s team, a teammate) gets the token but no sc
   const task = store.createTask({ prompt: 'p', cwd: work, model: 'opus', owner: 'kim', createdBy: { kind: 'person', person: 'kim' } });
   store.updateTask(task.id, { followers: ['sam'] });
   await send(task.id, 'hello', 'continue', 'person', undefined, { person: 'kim' });
-  for (let i = 0; i < 100 && !fs.existsSync(path.join(log, 'argv')); i++) await new Promise((r) => setTimeout(r, 50));
+  await until('the wrapper started', () => fs.existsSync(path.join(log, 'argv')));
   const argv = fs.readFileSync(path.join(log, 'argv'), 'utf8');
   assert.doesNotMatch(argv, /CLAUDE_CODE_OAUTH_SCOPES/);
 });
