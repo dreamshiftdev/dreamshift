@@ -860,21 +860,22 @@ struct TaskChat: View {
         if let a = focusedAsk {
             DockAskCard(event: a, owner: teammate?.name, note: hasNote,
                         pick: { i in pickOption(a, i) }, pickMany: { idx in pickOptions(a, idx) },
-                        explain: { i in explain(a.id, i) },
+                        explain: { i, text in explain(a.id, i, text) },
                         remindOption: own ? { i in remindFrom(["askId": a.id, "option": i], at: a.options?[safe: i]?.at) } : nil,
                         run: { i in try await runCommand(a, i) },
                         answer: { text in if send(text, askId: a.id, note: nil) { decided(tr("Sent")) } })
                 .id(a.id)
         } else if let st = d.dockStack {
             StackDockCard(event: st, pick: { c, k, note, skip in try await stackPick(st, c, k, note: note, skip: skip) },
-                          undo: { c in try await stackUndo(st, c) })
+                          undo: { c in try await stackUndo(st, c) },
+                          ask: { c, text, index in try await stackAsk(st, c, text, index) })
                 .id(st.id)
         } else if let p = dockProposal {
             SuggestBar(event: p) { i in pickProposal(p, i) }
         } else if let d = dockDone {
             DockDoneCard(event: d, canArchive: own && task?.status != "archived", archiveLabel: task?.archiveLabel ?? "Archive", note: hasNote, // i18n-ignore: the English key; DockDoneCard shows it through ArchiveWord.shown
                          archive: { archive() }, next: { i in pickNext(i, d) }, nextMany: { idx in pickNextMany(idx, d) },
-                         tick: { i, done in tickTodo(i, done) }, explain: { i in explain(d.id, i) },
+                         tick: { i, done in tickTodo(i, done) }, explain: { i, text in explain(d.id, i, text) },
                          remind: own ? { i in remindFrom(["step": i], at: d.nextSteps?[safe: i]?.at) } : nil)
                 .id(d.id)
         }
@@ -920,6 +921,17 @@ struct TaskChat: View {
         try await api.action(taskId, "stack-pick", body: body)
         let label = c.options[safe: k]?.label ?? ""
         store.show(tr("Decided {card}: {label}", ["card": c.id, "label": label]), undo: { Task { try? await stackUndo(st, c); await load() } }, reopen: nil, icon: "checkmark")
+        await load()
+    }
+
+    /// A question on a stack card or one of its options (CardQA.swift): the agent answers into the card; the card
+    /// waits at the end of the queue meanwhile (Stacks.queue).
+    private func stackAsk(_ st: ChatEvent, _ c: StackCard, _ text: String, _ index: Int?) async throws {
+        guard let api = store.api else { return }
+        if store.offline { throw APIError.viewOnly }
+        var body: [String: Any] = ["stack": st.id, "card": c.id, "text": text]
+        if let index { body["index"] = index }
+        try await api.action(taskId, "stack-ask", body: body)
         await load()
     }
 
@@ -1363,15 +1375,16 @@ struct TaskChat: View {
         Task { await store.run(taskId, "place", body: ["place": p.id]); await load() }
     }
 
-    /// "Explain" next to an option or a next step: the agent explains it in the chat. Nothing is picked; the card stays
-    /// open, folded to one line below the answer until the person taps it (server/routes/tasks.ts, action "explain").
-    private func explain(_ cardId: String, _ index: Int) {
-        // The card folds at once: the click and then the agent's answer show right above its line.
-        cardFold = cardId
+    /// A question on an option or a next step ("?", CardQA.swift; empty text: "Explain this option"). Nothing is picked;
+    /// the card stays open and the question and the agent's answer show inside it, under that option
+    /// (server/routes/tasks.ts, action "explain").
+    private func explain(_ cardId: String, _ index: Int, _ text: String?) {
         let id = taskId
         let st = store
+        var body: [String: Any] = ["cardId": cardId, "index": index]
+        if let t = text?.trimmingCharacters(in: .whitespacesAndNewlines), !t.isEmpty { body["text"] = t }
         Task {
-            await st.run(id, "explain", body: ["cardId": cardId, "index": index])
+            await st.run(id, "explain", body: body)
             await load()
         }
     }
@@ -2322,12 +2335,29 @@ struct WordFlow: Layout {
 
 struct MediaList: View {
     let paths: [String]
+    /// A caption per file instead of its name (a decision stack card's "Before" / "After"; "" for none). With two or
+    /// more captioned ones they stand side by side when there is room, else one below the other (web Chat.tsx MediaList).
+    var captions: [String]? = nil
     /// The image or video open full screen (its index in `paths`).
     @State private var open: Int?
+
+    private func caption(_ i: Int) -> String? {
+        guard let c = captions?[safe: i]?.trimmingCharacters(in: .whitespacesAndNewlines), !c.isEmpty else { return nil }
+        return c
+    }
+    private var compare: Bool { paths.count > 1 && paths.indices.contains { caption($0) != nil } }
+
     var body: some View {
         if !paths.isEmpty {
-            VStack(alignment: .leading, spacing: 10) {
-                ForEach(Array(paths.enumerated()), id: \.element) { i, p in MediaView(path: p) { open = i } }
+            Group {
+                if compare {
+                    ViewThatFits(in: .horizontal) {
+                        HStack(alignment: .top, spacing: 10) { items(side: true) }
+                        VStack(alignment: .leading, spacing: 10) { items(side: false) }
+                    }
+                } else {
+                    VStack(alignment: .leading, spacing: 10) { items(side: false) }
+                }
             }
             .fullScreenCover(item: Binding(get: { open.map(Opened.init) }, set: { open = $0?.id })) { o in
                 MediaViewer(paths: paths, index: o.id)
@@ -2343,6 +2373,17 @@ struct MediaList: View {
         }
     }
     private struct Opened: Identifiable { let id: Int }
+
+    /// Side by side each one asks for at least 150 points, so a narrow screen stacks them instead.
+    @ViewBuilder private func items(side: Bool) -> some View {
+        ForEach(Array(paths.enumerated()), id: \.element) { i, p in
+            if side {
+                MediaView(path: p, caption: caption(i)) { open = i }.frame(minWidth: 150, idealWidth: 150, maxWidth: .infinity)
+            } else {
+                MediaView(path: p, caption: caption(i)) { open = i }
+            }
+        }
+    }
 }
 
 /// A video (inline player, starts on tap) or an image, with its name below, like the Mac. A tap on the image, or the
@@ -2357,8 +2398,12 @@ struct MediaView: View {
     @State private var sound: VideoSound?
     @State private var aspect: CGFloat = 16 / 10
 
-    init(path: String, onOpen: @escaping () -> Void = {}) {
+    /// Shown below instead of the file's name (a stack card's "Before" / "After").
+    var caption: String? = nil
+
+    init(path: String, caption: String? = nil, onOpen: @escaping () -> Void = {}) {
         self.path = path
+        self.caption = caption
         self.onOpen = onOpen
         // Loaded images stay in memory, so a card that moves in the chat shows its image at once, at the same height.
         if let img = MediaCache.cached(path) {
@@ -2403,7 +2448,11 @@ struct MediaView: View {
             .frame(maxWidth: .infinity, maxHeight: 420)
             .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
             .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(Palette.line, lineWidth: 1))
-            Text(name).font(.caption2).foregroundStyle(Palette.inkFaint).lineLimit(1).truncationMode(.middle)
+            if let caption {
+                Text(caption).font(.caption.weight(.semibold)).foregroundStyle(Palette.inkMuted).lineLimit(2)
+            } else {
+                Text(name).font(.caption2).foregroundStyle(Palette.inkFaint).lineLimit(1).truncationMode(.middle)
+            }
         }
         .task(id: path) { Media.isVideo(path) ? await loadVideo() : await loadImage() }
     }
@@ -2658,10 +2707,20 @@ struct ExportedFile: Identifiable {
     let url: URL
 
     static func name(_ title: String) -> String {
-        let plain = title.folding(options: [.diacriticInsensitive, .caseInsensitive], locale: nil).lowercased()
-        let keep = CharacterSet(charactersIn: "abcdefghijklmnopqrstuvwxyz0123456789")
-        let slug = plain.unicodeScalars.map { keep.contains($0) ? String($0) : "-" }.joined()
-            .split(separator: "-").joined(separator: "-")
-        return (slug.isEmpty ? "task" : String(slug.prefix(60))) + ".md"
+        // Unicode scalars, not Characters: the split and the limit of 60 count code points like the server.
+        // CharacterSet.alphanumerics is the categories L*, M* and N*.
+        let dash: Unicode.Scalar = "-"
+        var kept: [Unicode.Scalar] = []
+        var gap = false
+        for s in title.lowercased().precomposedStringWithCanonicalMapping.unicodeScalars {
+            guard CharacterSet.alphanumerics.contains(s) else { gap = true; continue }
+            if gap && !kept.isEmpty { kept.append(dash) }
+            gap = false
+            kept.append(s)
+        }
+        var cut = Array(kept.prefix(60))
+        while cut.last == dash { cut.removeLast() }
+        let slug = String(String.UnicodeScalarView(cut))
+        return (slug.isEmpty ? "task" : slug) + ".md"
     }
 }

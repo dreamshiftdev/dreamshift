@@ -75,6 +75,8 @@ const tipFor = (task: Task, action: OwnerAction, tip: string) => (canDo(task, ac
 const ASK_KEY = "taskdesk:ask";
 
 import { toItems, type Ev, type Item, type Tool } from "./chatitems.ts";
+import { cachedRows, newRowCache, type RowCache } from "./chatrows.ts";
+import { useHasStream, useStream } from "./streamstore.ts";
 import { StackRow } from "./Stack.tsx";
 
 /** An "Explain" click as a short message: only what it asks about, not the whole instruction to the agent. */
@@ -84,6 +86,8 @@ function explainText(text: string): string {
 }
 
 const itemKey = (it: Item) => (it.type === "tools" ? it.id : it.ev.id);
+/** Kinds of rows an older copy may stand in for (cachedRows): they show only their own event. */
+const REUSABLE = new Set(["assistant", "user", "status", "activity", "compact", "slash", "error", "orchestrator"]);
 
 /** The question card a command run belongs to. */
 export type CardRef = { askId: string; index: number };
@@ -526,7 +530,9 @@ function SharpImg({ src, alt, onOpen }: { src: string; alt: string; onOpen: (fro
 
 /** `tiles`: the person's own attachments, a row of small previews (like the composer's) instead of full-width ones.
  * `picked`: the message has elements from the preview; their screenshots (element-<n>.png) show whole, not cut. */
-export function MediaList({ paths, tiles, picked }: { paths: string[]; tiles?: boolean; picked?: boolean }) {
+/** `captions`: a caption per file instead of its name (a decision stack card's "Before" / "After"); with two or more
+ *  they stand side by side where there is room. */
+export function MediaList({ paths, tiles, picked, captions }: { paths: string[]; tiles?: boolean; picked?: boolean; captions?: string[] }) {
   const tr = useT();
   const [open, setOpen] = useState<number | null>(null);
   const [from, setFrom] = useState<DOMRect | null>(null);
@@ -557,11 +563,13 @@ export function MediaList({ paths, tiles, picked }: { paths: string[]; tiles?: b
         {open !== null && <Lightbox paths={paths} start={open} from={from} onClose={() => setOpen(null)} />}
       </div>
     );
+  const captioned = !!captions?.some((c) => c?.trim());
   return (
-    <div className="media">
+    <div className={captioned && paths.length > 1 ? "media compare" : "media"}>
       {paths.map((p, i) => {
         const src = mediaSrc(p);
         const name = p.split("/").slice(-2).join("/");
+        const caption = captions?.[i]?.trim();
         return (
           <figure key={p} className="media-item">
             {isVideo(p) ? (
@@ -582,7 +590,13 @@ export function MediaList({ paths, tiles, picked }: { paths: string[]; tiles?: b
                 }}
               />
             )}
-            <figcaption title={p}>{name}</figcaption>
+            {caption ? (
+              <figcaption className="media-caption" title={p}>
+                {caption}
+              </figcaption>
+            ) : (
+              <figcaption title={p}>{name}</figcaption>
+            )}
           </figure>
         );
       })}
@@ -723,8 +737,9 @@ export function PickBox({ on, n, keys, onToggle }: { on: boolean; n: number; key
   );
 }
 
-/** "Explain" next to an option or a next step: the agent explains it in the chat, nothing is picked and the card
- *  keeps its buttons. ⌥1–9 on the newest card (App.tsx sends EXPLAIN with the index). */
+/** "?" next to an option or a next step: opens the field for a question on it (CardQA.tsx); the agent answers inside
+ *  the card, nothing is picked and the card keeps its buttons. ⌥1–9 on the newest card (App.tsx sends EXPLAIN with
+ *  the index). */
 export const EXPLAIN = "taskdesk:explain";
 export function useExplainKey(keys: boolean, onExplain: (i: number) => void) {
   useEffect(() => {
@@ -737,28 +752,12 @@ export function useExplainKey(keys: boolean, onExplain: (i: number) => void) {
 
 export function ExplainBtn({ n, keys, what, asked, onExplain }: { n: number; keys: boolean; what: "option" | "next step"; asked: boolean; onExplain: () => void }) {
   const tr = useT();
-  const tip = asked
-    ? tr("Asked. The answer shows above this card")
-    : `${what === "option" ? tr("Explain this option before you decide. Nothing is picked") : tr("Explain this next step before you decide. Nothing is picked")}${keys && n <= 9 ? ` · ⌥${n}` : ""}`;
+  const tip = `${asked ? tr("Ask again. The answers show under it") : what === "option" ? tr("Ask about this option before you decide. Nothing is picked") : tr("Ask about this next step before you decide. Nothing is picked")}${keys && n <= 9 ? ` · ⌥${n}` : ""}`;
   return (
-    <IconButton className={`opt-explain${asked ? " asked" : ""}`} onClick={onExplain} tip={tip} label={what === "option" ? tr("Explain this option") : tr("Explain this next step")}>
+    <IconButton className={`opt-explain${asked ? " asked" : ""}`} onClick={onExplain} tip={tip} label={what === "option" ? tr("Ask about this option") : tr("Ask about this next step")}>
       <I.question />
     </IconButton>
   );
-}
-
-/** Which options of a card were sent to the agent to explain (this view only): their button shows it. */
-export function useExplained(onExplain: ((i: number) => void) | undefined) {
-  const [asked, setAsked] = useState<number[]>([]);
-  const explain = useCallback(
-    (i: number) => {
-      if (!onExplain) return;
-      setAsked((a) => (a.includes(i) ? a : [...a, i]));
-      onExplain(i);
-    },
-    [onExplain],
-  );
-  return { asked, explain };
 }
 
 export function PicksBar({ count, keys, onSend, onClear, what }: { count: number; keys: boolean; onSend: () => void; onClear: () => void; what: string }) {
@@ -1543,7 +1542,6 @@ export function Chat(props: {
   loadError?: string;
   onRetryLoad?: () => void;
   setupSession?: boolean;
-  stream: string;
   info: GitInfo | null;
   panelOpen: boolean;
   composerRef: React.RefObject<HTMLTextAreaElement | null>;
@@ -1580,8 +1578,8 @@ export function Chat(props: {
   onNextMany: (indices: number[], note?: string) => void;
   /** An option of a question card picked in the dock (with the reply box's text as a note). */
   onPick?: (reply: string, askId: string, note: string) => void;
-  /** "Explain" under an option or a next step (App.tsx: api.explain). */
-  onExplain: (cardId: string, index: number) => void;
+  /** A question on an option or a next step (App.tsx: api.explain); empty text: "Explain this option". */
+  onExplain: (cardId: string, index: number, text?: string) => void;
   onTodo: (index: number, done: boolean) => void;
   /** Remind me on a card: hide the task until `until` (null: remove the reminder); `from`: the agent's own remind button. */
   onRemind: (until: number | null, from?: RemindFrom) => void;
@@ -1646,6 +1644,7 @@ export function Chat(props: {
   const [renaming, setRenaming] = useState(false);
   const scrollRef = useRef<HTMLDivElement>(null);
   const stick = useRef(true);
+  const hasStream = useHasStream(task.id);
 
   useEffect(() => {
     try {
@@ -1902,7 +1901,7 @@ export function Chat(props: {
   useEffect(() => {
     const el = scrollRef.current;
     if (el && stick.current) el.scrollTop = el.scrollHeight;
-  }, [items.length, props.stream, task.busy, events, full]);
+  }, [items.length, hasStream, task.busy, events, full]);
 
   useEffect(() => {
     const onMedia = () => {
@@ -2340,11 +2339,10 @@ export function Chat(props: {
     return () => window.removeEventListener(DOCK_KEY, h);
   }, [folded, unfold]);
   const onExplain = useCallback(
-    (cardId: string, index: number) => {
-      // Folds at once, before the service has the click: the chat shows it and then the answer.
-      setFold({ fold: cardId, opened: null });
+    (cardId: string, index: number, text?: string) => {
+      // The card stays open: the question and the answer show inside it (CardQA.tsx).
       stick.current = true;
-      props.onExplain(cardId, index);
+      props.onExplain(cardId, index, text);
     },
     [props.onExplain],
   );
@@ -2378,9 +2376,7 @@ export function Chat(props: {
   // What runs now (streamed text, the Working line): at the end of the stream, so below an Explain's rows.
   const liveRows = (
     <>
-        {props.stream && (
-          <Md text={props.stream} className="msg-agent streaming" />
-        )}
+        {hasStream && <StreamBubble taskId={task.id} scrollRef={scrollRef} stick={stick} />}
         {task.busy && (
           <Ticking on={task.busy} turn={task.turnStartedAt}>{(now) => (
           <div className="working">
@@ -2457,6 +2453,8 @@ export function Chat(props: {
   switch (ev.kind) {
     case "user":
       if (picks.has(ev.id) && !ev.queued && !ev.local) return null;
+      // A question on a card (server/cardqa.ts): the card shows it with its answer (CardQA.tsx).
+      if (ev.cardQ && !ev.queued) return null;
       if (props.setupSession && ev.by === "system" && ev.text.startsWith("Setup with ")) return null;
       if (ev.by === "system")
         return (
@@ -2610,8 +2608,20 @@ export function Chat(props: {
   };
   // The minute: relative times ("2m") under the messages move on once a minute.
   const minute = Math.floor(Date.now() / 60_000);
+  // Every event, task update or minute used to build every row again: on a long chat (1500 events, 30k nodes) that was
+  // 80–95 ms of script per update, and the burst after a Send (the message, the task's state, the echo, "Starting…",
+  // the first events) froze the window for seconds. An older row that shows the same item under the same settings is
+  // handed back as the same element, so React skips it (`rowCache`, chatrows.ts). The last rows, cards and messages
+  // with replies are always drawn again: they read the live state (queued, Working, answers).
+  const rowCache = useRef<RowCache>(newRowCache());
+  const picksKey = [...picks].join(" ");
+  const quoteKey = [...quoteIds].join(" ");
   const rowsEl = useMemo(
-    () => shown.map(withMark),
+    () =>
+      cachedRows(rowCache.current, shown, withMark, {
+        slow: [task.id, markKey, picksKey, quoteKey, props.setupSession, canReact, replyArchiveId, dock.done?.id, tr, !!runBlock, !!props.onOpenTask],
+        keep: (it) => it.type === "tools" || (REUSABLE.has(it.ev.kind) && !(it.ev as { queued?: boolean }).queued && !(it.ev as { local?: boolean }).local && !replies[it.ev.id] && !byMsg.has(it.ev.id)),
+      }),
     // biome-ignore lint/correctness/useExhaustiveDependencies: everything the rows read except the handlers (`stable`)
     [shown, markKey, task, lastItem, picks, props.setupSession, sendingNow, live, quotable, quoteIds, canReact, replies, events, replyArchiveId, byMsg, answers, dock.done?.id, dones, tr, minute, !!runBlock, !!props.onOpenTask],
   );
@@ -2853,7 +2863,7 @@ export function Chat(props: {
 
       <div className="chat-row">
       <div className="chat-col">
-      {finding && <ChatFind scrollRef={scrollRef} version={`${events?.length ?? 0}:${full}:${props.stream.length > 0}`} onClose={() => setFinding(false)} />}
+      {finding && <ChatFind scrollRef={scrollRef} version={`${events?.length ?? 0}:${full}:${hasStream}`} onClose={() => setFinding(false)} />}
       <div
         className="chat-scroll"
         ref={scrollRef}
@@ -3216,4 +3226,15 @@ export function stepText(s: { description?: string; kind: string; reply?: string
   const text = (s.kind === 'new' ? s.prompt : s.reply)?.trim() ?? '';
   if (!text || text === s.label) return '';
   return text.length > 220 ? `${text.slice(0, 217).trimEnd()}…` : text;
+}
+
+/** The agent's streamed text while it writes: the only part of the app that draws on each delta (streamstore.ts). It
+ *  keeps the chat at the bottom while the person has not scrolled up (`stick`). */
+function StreamBubble({ taskId, scrollRef, stick }: { taskId: string; scrollRef: React.RefObject<HTMLDivElement | null>; stick: React.RefObject<boolean> }) {
+  const text = useStream(taskId);
+  useEffect(() => {
+    const el = scrollRef.current;
+    if (el && stick.current) el.scrollTop = el.scrollHeight;
+  }, [text, scrollRef, stick]);
+  return text ? <Md text={text} className="msg-agent streaming" /> : null;
 }

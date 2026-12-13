@@ -1,7 +1,7 @@
 // Start a task like a new session in Claude Code desktop: a big composer in the middle, folder and model in its bar.
 import { modKey } from './keys.ts';
 import { RefChips, useAttachments } from './Attach.tsx';
-import { dropRef, goneRefs, insertRef, plainRefs, promptFirstLine } from './imagerefs.ts';
+import { cutLine, dropRef, goneRefs, insertRef, plainRefs, promptFirstLine } from './imagerefs.ts';
 import { type ReactElement, useEffect, useMemo, useRef, useState } from 'react';
 import { api, type GitInfo, type SidebarProject, type Task, type VoiceMeta } from './api.ts';
 import { createModelFields, resolveSessionModel } from './defaultModel.ts';
@@ -354,7 +354,7 @@ export function NewSession({ onCancel, onStart, error: startError, developer = t
     const firstLine = promptFirstLine(text);
     const task: Task = {
       id,
-      title: (firstLine.length > 80 ? `${firstLine.slice(0, 77)}…` : firstLine) || tr('New task'),
+      title: cutLine(firstLine, 80) || tr('New task'),
       prompt: text,
       cwd: incognito || cwd === AUTO_FOLDER ? '~' : cwd,
       model: useModel?.model ?? '',
@@ -375,7 +375,7 @@ export function NewSession({ onCancel, onStart, error: startError, developer = t
     const modelFields = createModelFields(picked, defaultModel, incognito, incognitoOk);
     const pickedTraits = shownModel && !isAutoPick(shownModel) ? validTraits(optionsOf(models, providers, shownModel), traits ?? stickyTraits(shownModel)) : {};
     if (Object.keys(pickedTraits).length) Object.assign(modelFields, { traits: pickedTraits });
-    const about = firstLine.length > 120 ? `${firstLine.slice(0, 117)}…` : firstLine;
+    const about = cutLine(firstLine, 120);
     const projectId = projects.find((p) => p.name === project)?.id;
     const body = incognito ? { cwd: '', ...modelFields, incognito: true, id } : { cwd, ...modelFields, place: placeId, id, ...(projectId ? { projectId } : {}), ...(cron ? { repeat: { cron, about }, tz: Intl.DateTimeFormat().resolvedOptions().timeZone } : {}) };
     setRepeat(REPEAT_OFF);

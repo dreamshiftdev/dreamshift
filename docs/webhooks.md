@@ -55,7 +55,7 @@ curl -X POST 'https://your-host.example/webhook/tdwh_...' \
 
 With **May reply to existing tasks** on, a delivery without `taskId` that names a link one of your open tasks produced goes into that task as a message instead of starting a new one. "Produced" means the task's agent printed the link: in a command's output (`gh pr create`, a deploy), its own text or its done card. So a review or a comment on the pull request a task opened, or an alert about the deploy it made, reaches the agent that knows the change.
 
-- Taskdesk reads the `https://` links of the delivery's text (at most 50) and compares them exactly, without `#fragment` and letter case: `/pull/12` never matches `/pull/123`. A link that another link of the delivery extends (the repository of a pull request) does not count.
+- Taskdesk reads the `https://` links of the delivery's text (at most 50) and compares them exactly, without `#fragment` and letter case: `/pull/12` never matches `/pull/123`. A link that another link of the delivery extends (the repository of a pull request) does not count. Neither does who sent it: a GitHub delivery's text has no account page (below).
 - Several tasks produced it: the most specific link first, then your newest open task. A side chat counts for its main task. Only your own tasks; archived and incognito tasks never.
 - The message goes in as Taskdesk, not as you, framed as untrusted input like any webhook text, with the link it matched. It answers no card you have open.
 - No task produced any of the links: a new task starts as before. A webhook without **May reply to existing tasks** works as before.
@@ -64,7 +64,7 @@ With **May reply to existing tasks** on, a delivery without `taskId` that names 
 
 These services post their own JSON, without a `text` field. Paste the webhook URL into their webhook settings as it is; Taskdesk tells them apart by their event header (`X-GitHub-Event`, `Sentry-Hook-Resource`, `Linear-Event`):
 
-- The task's title says what happened, for example `GitHub workflow_run completed: CI` or `Sentry issue created: TypeError …`. The text is the delivery's JSON (GitHub's API links left out, cut to 32,000 characters), framed as untrusted input like any other webhook text.
+- The task's title says what happened, for example `GitHub workflow_run completed: CI` or `Sentry issue created: TypeError …`. The text is the delivery's JSON (GitHub's API links and account pages left out, cut to 32,000 characters), framed as untrusted input like any other webhook text.
 - GitHub: either content type works (`application/json`, or the default `application/x-www-form-urlencoded`). GitHub's `ping`, sent when you add the hook, gets `200 OK` and starts no task.
 - A redelivery (a timeout, a `5xx`, or **Redeliver** in GitHub) within 15 minutes gets the first answer again, with `Idempotent-Replay: true`, instead of starting a second task. Taskdesk matches it by the delivery's id (`X-GitHub-Delivery`, Sentry's `Request-ID`, `Linear-Delivery`). Any other caller can do the same with an `Idempotency-Key` header.
 - Pick only the events you want a task for: every delivery starts a task, and the 10-per-minute limit below still holds. Deliveries over 64 KiB (a push with many commits, for example) are refused with `413`.

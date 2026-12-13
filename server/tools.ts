@@ -517,6 +517,7 @@ function taskdeskToolDefs(taskId: string, outcome: () => ToolOutcome): ToolDef[]
     ),
     closeQuestionTool(taskId, n, outcome),
     decisionsTool(taskId, n),
+    cardAnswerTool(taskId, n),
     reactTool(taskId, n),
     ...(computer ? [runOnMacTool(taskId, n, outcome, computer)] : []),
     def(
@@ -1328,6 +1329,11 @@ const stackCard = z.object({
   options: z.array(stackOption).min(1).max(9).describe('The choices, your recommendation FIRST (key 1).'),
   explain: z.string().optional().describe('Plain words for "?", written now so the person needs no turn of yours: what it means for them, as if explaining to someone outside the project. 2-4 sentences.'),
   risks: z.array(z.string()).max(6).optional().describe('Short risks, one line each.'),
+  media: z
+    .array(z.union([z.string(), z.object({ path: z.string(), caption: z.string().optional().describe('A few words, e.g. "Before", "After"') })]))
+    .max(6)
+    .optional()
+    .describe('Screenshots or videos the person decides on, paths like ask_user media (under ~/ui-walkthroughs or ~/.taskdesk/uploads). A UI change needs a before and an after screenshot, taken on a test instance: [{path, caption: "Before"}, {path, caption: "After"}]. Adding them later (update) keeps the person\'s decision.'),
   after: z.array(z.string()).optional().describe('Ids of cards this one waits for (it shows "waits for …"; the person may still decide it).'),
   items: z.array(z.object({ label: z.string(), url: z.string().optional() })).max(20).optional().describe('A group card: several things decided together (e.g. three small PRs). All are ticked; the person may leave some out.'),
 });
@@ -1336,7 +1342,7 @@ const stackCard = z.object({
 export function decisionsTool(taskId: string, n: string): ToolDef {
   return def(
     'decisions',
-    `A decision stack: put MANY prepared decisions (3 or more independent ones, e.g. a round of PRs, a pile of mails to sort) up at once instead of one ask_user card each. ${n} goes through them with 1-9 and never waits for you; each answer reaches you as a message ("[Decision stack …]") a few seconds after the pick, also while you work, so start on it at once (workers for independent ones) and do NOT end your turn just to wait. Prepare every card fully first (crosscheck, recommendation first, plain-words explain and risks). Later calls change the same stack: update cards (a decision changes another, master moved), withdraw ones that no longer apply, reorder, and set status per decided card (running, done, failed; back with a note when it needs ${n} again). Call it with no arguments to read the stack's state (after a restart or compaction). An ask_user card still shows in front of the stack. report_done is refused while cards wait or run.`,
+    `A decision stack: put MANY prepared decisions (3 or more independent ones, e.g. a round of PRs, a pile of mails to sort) up at once instead of one ask_user card each. ${n} goes through them with 1-9 and never waits for you; each answer reaches you as a message ("[Decision stack …]") a few seconds after the pick, also while you work, so start on it at once (workers for independent ones) and do NOT end your turn just to wait. Prepare every card fully first (crosscheck, recommendation first, plain-words explain and risks). Later calls change the same stack: update cards (a decision changes another, master moved), withdraw ones that no longer apply, reorder, and set status per decided card (running, done, failed; back with a note when it needs ${n} again). Call it with no arguments to read the stack's state (after a restart or compaction). An ask_user card still shows in front of the stack. report_done is refused while cards wait or run. ${n} can ask a question on a card or one of its options: it comes as a message ("[Taskdesk: … asked this on the stack card …]"); answer it with card_answer, it shows inside the card.`,
     {
       title: z.string().optional().describe('The stack\'s name, e.g. "PR round 2" (when you start one).'),
       fresh: z.boolean().optional().describe('Start a new stack even though one is open (the open one stays).'),
@@ -1350,6 +1356,16 @@ export function decisionsTool(taskId: string, n: string): ToolDef {
         .describe('What you did with decided cards.'),
     },
     async (args) => {
+      // Media: paths checked like a card's (cardMedia); stored as media + captions.
+      for (const c of [...(args.add ?? []), ...(args.update ?? [])] as { id: string; media?: (string | { path: string; caption?: string })[]; captions?: string[] }[]) {
+        if (!c.media) continue;
+        const paths = c.media.map((m) => (typeof m === 'string' ? m : m.path));
+        const placed = paths.length ? await cardMedia(taskId, paths) : [];
+        if (typeof placed === 'string') return text(`Card "${c.id}": ${placed} Nothing changed; call decisions again.`, true);
+        const captions = c.media.map((m) => (typeof m === 'string' ? '' : (m.caption ?? '')));
+        (c as { media?: unknown }).media = placed;
+        if (captions.some(Boolean)) c.captions = captions;
+      }
       const any = args.add?.length || args.update?.length || args.withdraw?.length || args.order?.length || args.status?.length;
       if (!any && !args.title) {
         const ev = currentStack(taskId) ?? stacksOf(taskId).at(-1);
@@ -1357,6 +1373,29 @@ export function decisionsTool(taskId: string, n: string): ToolDef {
       }
       const r = changeStack(taskId, args as never);
       return text(r.text, !!r.error);
+    },
+  );
+}
+
+// ---------- Questions on a card (cardqa.ts, cardqaflow.ts) ----------
+
+/** `card_answer`: the agent's answer to a question the person asked on a card; it shows inside the card. */
+export function cardAnswerTool(taskId: string, n: string): ToolDef {
+  return def(
+    'card_answer',
+    `Answer a question ${n} asked on a card (a question card, a done card's next step or a decision stack card; it came as a message with its question id). The answer shows inside the card, under the option it is about, not in the chat. Plain words, short, standing on its own; media (a screenshot, before and after) when that shows it better. It picks nothing: ${n} decides on the card afterwards.`,
+    {
+      question: z.string().describe('The question id from the message, e.g. "q-1a2b3c4d".'),
+      text: z.string().describe('The answer (Markdown).'),
+      media: mediaSchema,
+    },
+    async (args) => {
+      const media = args.media?.length ? await cardMedia(taskId, args.media) : [];
+      if (typeof media === 'string') return text(`${media} Call card_answer again.`, true);
+      const { answerOnCard } = await import('./cardqaflow.ts');
+      const r = answerOnCard(taskId, args.question, args.text, media);
+      if (!r.ok) return text(r.error, true);
+      return text(`Answered in the card. ${n} reads it there and decides on the card; do not repeat the answer in the chat. Go on with your work, or end your turn when there is none.`);
     },
   );
 }

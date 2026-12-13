@@ -549,6 +549,7 @@ export function IssuesPage({ tasks, multi, onOpenTask, flash, onBack, side = fal
   useEffect(() => {
     const typing = () => isTyping();
     const on = (e: KeyboardEvent) => {
+      if (e.isComposing) return;
       // Display's own keys while it is open (each shows in its row's tooltip): G grouping, O ordering, R direction, 0 back
       // to the defaults; V, F and D as on the page, also with the focus inside it (Esc: Radix closes it). Not while one
       // of its dropdowns is open or the focus is in a field.
@@ -657,12 +658,13 @@ export function IssuesPage({ tasks, multi, onOpenTask, flash, onBack, side = fal
   /** A drop on a board grouped by status, priority, label or group: the card takes the column's value (a label column
    *  swaps the label it came from); inside its own column it only moves under Ordering › Manual. */
   const dropInCol = (i: Issue, col: string, before: string | null) => {
-    const list = (cols.find((c) => c.id === col)?.items ?? []).filter((x) => x.id !== i.id);
+    const column = cols.find((c) => c.id === col);
+    const list = (column?.items ?? []).filter((x) => x.id !== i.id);
     const at = before ? list.findIndex((x) => x.id === before) : list.length;
     const prev = list[at - 1]?.order;
     const next = list[at]?.order;
     const ord = prev === undefined && next === undefined ? i.order : prev === undefined ? next! - 1 : next === undefined ? prev + 1 : (prev + next) / 2;
-    const f = dragFrom === null ? null : dropFields(i, boardBy, dragFrom, col);
+    const f = dragFrom === null ? null : dropFields(i, boardBy, dragFrom, col, column?.target.kind === "label" ? column.target.label : col);
     if (!f) {
       if (orderBy !== "manual") return flash(tr("To drag into your own order, pick Display › Ordering › Manual · D"));
       return void edit(i, { order: ord });
@@ -1290,6 +1292,7 @@ function NewGroup({ groups, onDone, onError, multi }: { groups: IssueGroup[]; on
       onChange={(e) => setName(e.target.value)}
       onBlur={save}
       onKeyDown={(e) => {
+        if (e.nativeEvent.isComposing) return;
         if (e.key === "Enter") {
           // Handled here: the app must not also take this Enter (it would open a reply box behind this page).
           e.preventDefault();
@@ -1325,6 +1328,7 @@ function QuickAdd({ inputRef, onAdd, groupName }: { inputRef: React.RefObject<HT
         aria-label={tr("New to-do")}
         aria-keyshortcuts={ariaKeys("C")}
         onKeyDown={(e) => {
+          if (e.nativeEvent.isComposing) return;
           if (e.key === "Enter") {
             e.preventDefault();
             go(e.metaKey || e.ctrlKey ? "agent" : e.shiftKey ? "me" : "backlog");
@@ -1561,6 +1565,7 @@ function Detail({
                   }
                 }}
                 onKeyDown={(e) => {
+                  if (e.nativeEvent.isComposing) return;
                   if (e.key === "Enter") (e.preventDefault(), (e.target as HTMLInputElement).blur());
                   if (e.key === "Escape") {
                     e.stopPropagation();

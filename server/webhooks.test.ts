@@ -146,7 +146,9 @@ describe('payload parsing & untrusted framing', () => {
     assert.deepEqual(gh, { sender: 'GitHub', event: 'workflow_run', delivery: '72d3162e-cc78-11e3-81ab-4c9367dc0958' });
     assert.equal(webhooks.webhookEvent({ 'content-type': 'application/json' }), null);
 
-    const run = { action: 'completed', workflow_run: { name: 'CI', conclusion: 'failure', html_url: 'https://github.com/o/r/actions/runs/1', jobs_url: 'https://api.github.com/x' } };
+    // As GitHub sends it: every object has its API link as `url` next to the web link, and the delivery names who did it.
+    const who = { login: 'rev', url: 'https://api.github.com/users/rev', html_url: 'https://github.com/rev' };
+    const run = { action: 'completed', workflow_run: { name: 'CI', conclusion: 'failure', url: 'https://api.github.com/repos/o/r/actions/runs/1', html_url: 'https://github.com/o/r/actions/runs/1', jobs_url: 'https://api.github.com/x', actor: who }, sender: who };
     const json = webhooks.parseWebhookPayload(JSON.stringify(run), 'application/json', gh);
     assert.equal(json.ok, true);
     if (json.ok) {
@@ -155,6 +157,8 @@ describe('payload parsing & untrusted framing', () => {
       assert.match(json.payload.text, /"conclusion": "failure"/);
       assert.match(json.payload.text, /actions\/runs\/1/);
       assert.doesNotMatch(json.payload.text, /api\.github\.com/);
+      assert.match(json.payload.text, /"login": "rev"/);
+      assert.deepEqual(webhooks.deliveryLinks(json.payload.text), ['https://github.com/o/r/actions/runs/1'], 'the run, not the page of who started it');
     }
     // GitHub's default content type: the same JSON in the form field `payload`.
     const form = webhooks.parseWebhookPayload(`payload=${encodeURIComponent(JSON.stringify(run))}`, 'application/x-www-form-urlencoded', gh);
@@ -164,6 +168,18 @@ describe('payload parsing & untrusted framing', () => {
 
     const sentry = webhooks.parseWebhookPayload(JSON.stringify({ action: 'created', data: { issue: { title: 'TypeError: x is undefined' } } }), 'application/json', { sender: 'Sentry', event: 'issue' });
     assert.equal(sentry.ok && sentry.payload.title, 'Sentry issue created: TypeError: x is undefined');
+
+    // A Sentry alert's link to its page (`web_url`) stays; its `*_url` API links are still left out.
+    const alert = {
+      action: 'triggered',
+      data: { event: { title: 'ReferenceError: heck is not defined', api_url: 'https://sentry.io/api/0/projects/test-org/front-end/events/e4874d66/', web_url: 'https://sentry.io/organizations/test-org/issues/1117540176/events/e4874d66/' } },
+    };
+    const sentryAlert = webhooks.parseWebhookPayload(JSON.stringify(alert), 'application/json', { sender: 'Sentry', event: 'event_alert' });
+    assert.equal(sentryAlert.ok, true);
+    if (sentryAlert.ok) {
+      assert.match(sentryAlert.payload.text, /issues\/1117540176\/events\/e4874d66/);
+      assert.doesNotMatch(sentryAlert.payload.text, /api\/0\/projects/);
+    }
     const linear = webhooks.parseWebhookPayload(JSON.stringify({ action: 'update', data: { title: 'Fix login' } }), 'application/json', { sender: 'Linear', event: 'Issue' });
     assert.equal(linear.ok && linear.payload.title, 'Linear Issue update: Fix login');
 

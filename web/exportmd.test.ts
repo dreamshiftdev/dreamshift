@@ -1,13 +1,20 @@
 import assert from 'node:assert/strict';
+import { validateHeaderValue } from 'node:http';
 import { test } from 'node:test';
 import type { ChatEvent } from './api.ts';
-import { eventsToMarkdown, exportFileName } from './exportmd.ts';
+import { eventsToMarkdown, exportDisposition, exportFileName } from './exportmd.ts';
 
 let n = 0;
 const ev = (e: Record<string, unknown>): ChatEvent => ({ id: String(e.id ?? ++n), at: 1000, ...e }) as unknown as ChatEvent;
 
+test('a title in another script keeps its letters in the download name', () => {
+  const header = exportDisposition('Исправить вход');
+  assert.doesNotThrow(() => validateHeaderValue('content-disposition', header));
+  assert.equal(decodeURIComponent(/filename\*=UTF-8''(.+)$/.exec(header)![1]), 'исправить-вход.md');
+});
+
 test('the chat as Markdown: what the chat shows, without tools, rewound events or pick messages', () => {
-  assert.equal(exportFileName('  Über: API / v2!  '), 'uber-api-v2.md');
+  assert.equal(exportFileName('  Über: API / v2!  '), 'über-api-v2.md');
   assert.equal(exportFileName('...'), 'task.md');
   const events = [
     ev({ kind: 'user', by: 'person', person: 'u1', mode: 'continue', text: 'Why does login loop?\n\nAttached files (open them with the Read tool):\n- /tmp/shot.png (image #1)' }),
