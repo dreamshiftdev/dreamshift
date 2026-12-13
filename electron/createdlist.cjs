@@ -9,6 +9,7 @@
 
 const fs = require('node:fs');
 const path = require('node:path');
+const { t: L, getLang } = require('./i18n.cjs');
 
 const FIELDS = ['provider', 'id', 'name', 'consoleUrl', 'at', 'ip', 'scriptId', 'scriptDropped'];
 
@@ -87,4 +88,84 @@ function memoryList() {
   };
 }
 
-module.exports = { createdList, memoryList };
+/** Desktop notification when a setup's server finishes installing while the window is in the background. */
+function readyNoticeText(trusted) {
+  return {
+    title: L('Your Taskdesk server is ready'),
+    body: trusted ? L('Taskdesk asks once, then connects to it.') : L('Open Taskdesk to connect to it.'),
+  };
+}
+
+/** Detail line in the join confirmation dialog naming what created or reported the server. */
+function joinExpectText({ made, srv }) {
+  const reported = [srv?.ip, srv?.meshHost].filter(Boolean).join(' · ');
+  if (!made) return L('Your setup reported this server: {reported}.', { reported });
+  return L('You created this server at {provider}{ip}, and it reported {reported}.', {
+    provider: made.providerName,
+    ip: made.ip ? ` (${made.ip})` : '',
+    reported,
+  });
+}
+
+/** Dialogs shown when a server this app created has not been connected to this computer yet. */
+function createdServerDialogText(e, name) {
+  const server = e.name || e.id;
+  const when = new Date(e.at || Date.now()).toLocaleString(getLang() === 'de' ? 'de-DE' : undefined);
+  const script =
+    e.scriptId && !e.scriptDropped
+      ? ` ${L('Its setup script “Taskdesk setup …” (it holds a setup token) may still be in your Hostinger account: delete it under VPS › Settings › Post-install scripts.')}`
+      : '';
+  return {
+    buttons: [L('Open {name}', { name }), L('I deleted it'), L('Cancel')],
+    message: L('A server Taskdesk created at {name} is not connected yet: {server}', { name, server }),
+    detail: L('Created {when}, id {id}. {name} bills it until you delete it. Connect to it from File › Set Up a New Server…, or delete it in {name}’s console.{script}', {
+      when,
+      id: e.id,
+      name,
+      script,
+    }),
+    confirm: {
+      buttons: [L('Yes, it is deleted'), L('Cancel')],
+      message: L('Forget the server {server} at {name}?', { server, name }),
+      detail: L('Only when you deleted it in the console: Taskdesk then stops reminding you of it.'),
+    },
+  };
+}
+
+/** Startup dialog when a previous Create my server flow did not finish cleanly. */
+function unfinishedCreateDialogText(name) {
+  return {
+    buttons: [L('Open Create my server'), L('Later')],
+    message: L('A server creation at {name} did not finish', { name }),
+    detail: L('It may have made a server that {name} bills. Create my server checks for it first with a {name} token and never makes a second one; or check {name}’s console.', { name }),
+  };
+}
+
+const notJoinedMenuLabel = (name, server) => L('Server at {name} Not Joined ({server})…', { name, server });
+const unfinishedMenuLabel = (name) => L('Unfinished Server Creation at {name}…', { name });
+const deleteMenuLabel = (name) => L('Delete This Server at {name}…', { name });
+
+/** Dialog shown from File › Delete This Server at <provider>… */
+function deleteServerDialogText(c, name) {
+  return {
+    buttons: [L('Open {name}', { name }), L('Cancel')],
+    message: L('Delete this server at {name}?', { name }),
+    detail: L('Taskdesk does not delete it for you. This opens the server “{server}” in {name}’s console, where you delete it. Everything on it (tasks, files, sign-ins) goes with it, and {name} stops billing it.', {
+      server: c.name || c.id,
+      name,
+    }),
+  };
+}
+
+module.exports = {
+  createdList,
+  memoryList,
+  readyNoticeText,
+  joinExpectText,
+  createdServerDialogText,
+  unfinishedCreateDialogText,
+  notJoinedMenuLabel,
+  unfinishedMenuLabel,
+  deleteMenuLabel,
+  deleteServerDialogText,
+};

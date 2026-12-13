@@ -10,6 +10,7 @@ const netcheck = require('./netcheck.cjs');
 const serverVersion = require('./serverversion.cjs');
 const computerAgent = require('./computeragent.cjs');
 const install = require('./install.cjs');
+const createdList = require('./createdlist.cjs');
 
 const marks = (s) => [...String(s).matchAll(/\{(\w+)\}/g)].map((m) => m[1]).sort();
 
@@ -107,6 +108,56 @@ test('the start page, the network check and the dialogs come out in German', () 
   for (const purpose of Object.keys(computerAgent.PURPOSES)) {
     const { en, de } = both(() => computerAgent.confirmText({ task: { id: 't1' }, command: 'a\nb', kind: 'run', purpose }));
     translated({ message: en.message, detail: en.detail }, { message: de.message, detail: de.detail }, purpose);
+  }
+  for (const trusted of [true, false]) {
+    const { en, de } = both(() => createdList.readyNoticeText(trusted));
+    translated(en, de, `readyNotice.${trusted}`);
+  }
+  for (const made of [null, { providerName: 'Hetzner', ip: '192.0.2.10' }, { providerName: 'Hetzner', ip: '' }]) {
+    const { en, de } = both(() => ({ detail: createdList.joinExpectText({ made, srv: { ip: '192.0.2.10', meshHost: 'box.ts.net' } }) }));
+    translated(en, de, `joinExpect.${made ? made.ip || 'noip' : 'none'}`);
+  }
+  for (const entry of [
+    { provider: 'hetzner', id: '42', name: 'taskdesk', at: 1_797_000_000_000 },
+    { provider: 'hostinger', id: '99', name: 'taskdesk', at: 1_797_000_000_000, scriptId: '77', scriptDropped: false },
+  ]) {
+    const { en, de } = both(() => {
+      const d = createdList.createdServerDialogText(entry, entry.provider);
+      return {
+        b0: d.buttons[0],
+        b1: d.buttons[1],
+        b2: d.buttons[2],
+        message: d.message,
+        detail: d.detail,
+        cb0: d.confirm.buttons[0],
+        cb1: d.confirm.buttons[1],
+        cmessage: d.confirm.message,
+        cdetail: d.confirm.detail,
+      };
+    });
+    translated(en, de, `createdDialog.${entry.provider}`);
+  }
+  {
+    const { en, de } = both(() => {
+      const d = createdList.unfinishedCreateDialogText('Hetzner');
+      return { b0: d.buttons[0], b1: d.buttons[1], message: d.message, detail: d.detail };
+    });
+    translated(en, de, 'unfinishedCreate');
+  }
+  {
+    const { en, de } = both(() => {
+      const d = createdList.deleteServerDialogText({ id: '42', name: 'taskdesk' }, 'Hetzner');
+      return {
+        notJoined: createdList.notJoinedMenuLabel('Hetzner', 'taskdesk'),
+        unfinished: createdList.unfinishedMenuLabel('Hetzner'),
+        delMenu: createdList.deleteMenuLabel('Hetzner'),
+        b0: d.buttons[0],
+        b1: d.buttons[1],
+        message: d.message,
+        detail: d.detail,
+      };
+    });
+    translated(en, de, 'cloudMenu');
   }
 });
 

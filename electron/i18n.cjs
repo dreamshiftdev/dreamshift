@@ -351,6 +351,34 @@ const DE = {
   'US, Europe, Asia and Australia': 'USA, Europa, Asien und Australien',
   'US, Europe, Asia and South America': 'USA, Europa, Asien und Südamerika',
   'Any Ubuntu 24.04 machine': 'Jeder Rechner mit Ubuntu 24.04',
+
+  // Servers this app created (createdlist.cjs, main.cjs)
+  'Your Taskdesk server is ready': 'Dein Taskdesk-Server ist bereit',
+  'Taskdesk asks once, then connects to it.': 'Taskdesk fragt einmal und verbindet sich dann damit.',
+  'Open Taskdesk to connect to it.': 'Öffne Taskdesk, um dich damit zu verbinden.',
+  'Your setup reported this server: {reported}.': 'Deine Einrichtung hat diesen Server gemeldet: {reported}.',
+  'You created this server at {provider}{ip}, and it reported {reported}.': 'Du hast diesen Server bei {provider}{ip} erstellt, und er hat {reported} gemeldet.',
+  'Its setup script “Taskdesk setup …” (it holds a setup token) may still be in your Hostinger account: delete it under VPS › Settings › Post-install scripts.':
+    'Sein Einrichtungsskript „Taskdesk setup …“ (es enthält ein Einrichtungs-Token) ist eventuell noch in deinem Hostinger-Konto: Lösch es unter VPS › Settings › Post-install scripts.',
+  'Open {name}': '{name} öffnen',
+  'I deleted it': 'Ich habe ihn gelöscht',
+  'A server Taskdesk created at {name} is not connected yet: {server}': 'Ein Server, den Taskdesk bei {name} erstellt hat, ist noch nicht verbunden: {server}',
+  'Created {when}, id {id}. {name} bills it until you delete it. Connect to it from File › Set Up a New Server…, or delete it in {name}’s console.{script}':
+    'Erstellt am {when}, ID {id}. {name} berechnet ihn, bis du ihn löschst. Verbinde dich über Datei › Neuen Server einrichten … mit ihm, oder lösch ihn in der Konsole von {name}.{script}',
+  'Yes, it is deleted': 'Ja, er ist gelöscht',
+  'Forget the server {server} at {name}?': 'Den Server {server} bei {name} vergessen?',
+  'Only when you deleted it in the console: Taskdesk then stops reminding you of it.':
+    'Nur wenn du ihn in der Konsole gelöscht hast: Taskdesk erinnert dich dann nicht mehr daran.',
+  'Open Create my server': '„Meinen Server erstellen“ öffnen',
+  'A server creation at {name} did not finish': 'Eine Server-Erstellung bei {name} wurde nicht fertig',
+  'It may have made a server that {name} bills. Create my server checks for it first with a {name} token and never makes a second one; or check {name}’s console.':
+    'Es wurde vielleicht schon ein Server erstellt, den {name} berechnet. „Meinen Server erstellen“ prüft zuerst mit einem {name}-Token nach ihm und erstellt nie einen zweiten; oder prüf die Konsole von {name}.',
+  'Server at {name} Not Joined ({server})…': 'Server bei {name} nicht verbunden ({server}) …',
+  'Unfinished Server Creation at {name}…': 'Unfertige Server-Erstellung bei {name} …',
+  'Delete This Server at {name}…': 'Diesen Server bei {name} löschen …',
+  'Delete this server at {name}?': 'Diesen Server bei {name} löschen?',
+  'Taskdesk does not delete it for you. This opens the server “{server}” in {name}’s console, where you delete it. Everything on it (tasks, files, sign-ins) goes with it, and {name} stops billing it.':
+    'Taskdesk löscht ihn nicht für dich. Dadurch wird der Server „{server}“ in der Konsole von {name} geöffnet, wo du ihn löschst. Alles darauf (Aufgaben, Dateien, Logins) geht mit weg, und {name} stellt die Abrechnung ein.',
 };
 
 const DICTS = { en: {}, de: DE };
