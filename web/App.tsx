@@ -64,7 +64,7 @@ import { SLASH_RUN, type SlashRunDetail } from "./SlashMenu.tsx";
 import type { BotStats, ChatSummary, Link, MacPage, Place, RemindFrom, SecretsNeeds, Sidebar, SystemStatus, WhatsAppSummary } from "./api.ts";
 import { nowLine, setViewOnly } from "./api.ts";
 import { remindAtOf } from "./when.ts";
-import { archiveKey, botAway, needsYou, quietAway, viewOf, type View } from "./view.ts";
+import { archiveKey, botAway, needsYou, needsYouShown, quietAway, viewOf, type View } from "./view.ts";
 import { LinkPicker, taskLinks } from "./LinkPicker.tsx";
 import { TerminalPane, type TermSpec } from "./Terminal.tsx";
 import { ChangesView, FileView, FilesView, setDir } from "./SidePane.tsx";
@@ -2829,7 +2829,7 @@ export function App() {
 
   // Needs the person: Needs you plus the workflows with a badge.
   const needing = useMemo(
-    () => [...byTab.input, ...byTab.workflows.filter(needsYou)],
+    () => [...byTab.input, ...byTab.workflows.filter((r) => needsYouShown(r))],
     [byTab],
   );
   useEffect(() => {
@@ -6701,9 +6701,9 @@ export function App() {
                 {rows.length > 0 && (
                   <span className="count">{rows.length}</span>
                 )}
-                {t.id === "workflows" && rows.some(needsYou) && (
+                {t.id === "workflows" && rows.some((r) => needsYouShown(r)) && (
                   <span className="count strong" title={tr("Workflows that need you")}>
-                    {rows.filter(needsYou).length}
+                    {rows.filter((r) => needsYouShown(r)).length}
                   </span>
                 )}
               </button>
@@ -6763,9 +6763,9 @@ export function App() {
                     {byTab[t.id].length}
                   </span>
                 )}
-                {t.id === "workflows" && byTab.workflows.some(needsYou) && (
+                {t.id === "workflows" && byTab.workflows.some((r) => needsYouShown(r)) && (
                   <span className="count strong" title={tr("Workflows that need you")}>
-                    {byTab.workflows.filter(needsYou).length}
+                    {byTab.workflows.filter((r) => needsYouShown(r)).length}
                   </span>
                 )}
               </>
