@@ -2619,7 +2619,7 @@ async function runLoopTurn(task: Task, run: Run, provider: Provider, message: st
       signal: run.abort.signal,
       // The checks Claude Code runs before a tool call: the person's and the project's PreToolUse hooks, the Bot's level,
       // and on a server the heavy-job slots (loophooks.ts).
-      guard: loopGuard({ cwd: task.cwd, env, sessionId, botLevel: env.TASKDESK_BOT_LEVEL, signal: run.abort.signal, rewrite: heavyOn() ? (tool, input) => (tool === 'Bash' ? heavyInput(input) : null) : undefined }),
+      guard: loopGuard({ cwd: task.cwd, env, sessionId, botLevel: env.TASKDESK_BOT_LEVEL, signal: run.abort.signal, rewrite: heavyOn() ? (tool, input) => (tool === 'Bash' ? heavyInput(input, undefined, undefined, task.cwd) : null) : undefined }),
       contextWindow: window,
       onText: (text) => addEvent(task.id, { kind: 'assistant', text }),
       onTool: (id, display, input, result) => {
