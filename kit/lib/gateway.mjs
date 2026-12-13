@@ -335,9 +335,11 @@ export async function finishLogin(callbackUrl, { name, f = fetch, now = Date.now
   const p = all[q.get('state') ?? '']
   if (!p || p.expiresAt <= now) throw new Error('No login waits for this address (unknown or expired state): start it again.')
   if (name && p.connector !== name) throw new Error(`That address belongs to the login of ${p.connector}, not ${name}.`)
+  // Read the file again: other sign-ins may have started or finished while the token request ran.
   const done = () => {
-    delete all[q.get('state')]
-    writeJson(PENDING, all)
+    const cur = readJson(PENDING, {})
+    delete cur[q.get('state')]
+    writeJson(PENDING, cur)
   }
   if (q.get('error')) {
     done()

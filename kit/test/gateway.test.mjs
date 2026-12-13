@@ -1061,3 +1061,26 @@ test('sealedCall: concurrent refreshes for two approvals are isolated by per-gra
     await g.close()
   }
 })
+
+test('gateway login: finishing one sign-in keeps another one that started meanwhile (#1869)', async () => {
+  fs.mkdirSync(process.env.TASKDESK_KIT_HOME, { recursive: true })
+  const svc = { type: 'http', url: 'https://par.example.com/mcp', oauthClient: { id: 'app' } }
+  fs.writeFileSync(path.join(process.env.TASKDESK_KIT_HOME, 'connectors.json'), JSON.stringify({ connectors: { alpha: svc, beta: svc } }))
+  let release
+  const held = new Promise(r => (release = r))
+  const f = async (u) => {
+    const p = new URL(u).pathname
+    if (p.startsWith('/.well-known/oauth-authorization-server')) return Response.json({ issuer: 'https://par.example.com', authorization_endpoint: 'https://par.example.com/authorize', token_endpoint: 'https://par.example.com/token' })
+    if (p === '/token') return (await held, Response.json({ access_token: 'AT', expires_in: 3600 }))
+    return new Response('', { status: 404 })
+  }
+  const back = st => `https://x.example.com/cb?code=c&state=${st.state}`
+  const a = await gw.startLogin('alpha', { redirect: 'https://x.example.com/cb', f })
+  const finishing = gw.finishLogin(back(a), { f })
+  const b = await gw.startLogin('beta', { redirect: 'https://x.example.com/cb', f })
+  release()
+  assert.equal((await finishing).connector, 'alpha')
+  assert.equal((await gw.finishLogin(back(b), { f })).connector, 'beta')
+  const left = JSON.parse(fs.readFileSync(gw.PENDING, 'utf8'))
+  assert.ok(!left[a.state] && !left[b.state])
+})
