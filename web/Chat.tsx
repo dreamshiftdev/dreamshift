@@ -2924,6 +2924,8 @@ export function Chat(props: {
                   ? tr("The Claude login expired. Sign in again (or switch the account), then reply to go on.")
                   : creditOffers.length > 0
                     ? tr("Usage limit reached on all resetting providers. Continue with a credit-based provider or switch account.")
+                    : task.limitSignedOut && task.incognito && task.provider && task.provider !== "claude"
+                      ? tr("{provider} needs an API key in an incognito task: its sign-in stays out of the box. Add a key (⇧A → {provider} → API key) or start the task without incognito.", { provider: currentProviderName })
                     : task.limitSignedOut && task.provider && task.provider !== "claude"
                       ? tr("{provider} is not signed in here. Sign in (⇧A → {provider}) or switch the provider, then reply to go on.", { provider: currentProviderName })
                     : task.provider && task.provider !== "claude"

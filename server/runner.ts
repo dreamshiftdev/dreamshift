@@ -2897,7 +2897,8 @@ function acpUpdates(task: Task, names: string[], toolEvents: Map<string, string>
     },
     tool: (id, ev) => {
       const known = toolEvents.get(id);
-      if (known) patchEvent(task.id, known, ev);
+      // An update that names nothing (after a restart only the result comes, without the tool) adds its result only.
+      if (known) patchEvent(task.id, known, ev.name === 'tool' && !ev.summary ? { ...(ev.result !== undefined ? { result: ev.result } : {}), ...(ev.isError !== undefined ? { isError: ev.isError } : {}) } : ev);
       else toolEvents.set(id, addEvent(task.id, ev).id);
     },
     context: (used, capacity) => updateTask(task.id, { reportedContext: { provider: task.provider ?? 'antigravity', used, capacity } }),
