@@ -19,7 +19,7 @@ The setup checklist's GitHub step says so too. Sending privately to the team (be
 person. The nightly care run reports failures whose cause is in Taskdesk itself on its own, with the same masked report
 and no screenshot: with the person's own GitHub login as a **public** issue in the same repo (a duplicate gets a comment
 instead; Issue and fix also opens a pull request), without one **privately** through the team's endpoint. That is on by
-default and switched in Settings › Care › Report problems in Taskdesk (Issue, Issue and fix, Off). The person or their
+default and switched in Settings › Maintenance › Report problems in Taskdesk (Issue, Issue and fix, Off). The person or their
 own sessions (their agents) change it, never another person of a shared server; Off stops both ways. The manual flows
 below do not change. Details: [care.md, "Report upstream"](care.md#4-report-upstream).
 
@@ -54,7 +54,7 @@ below do not change. Details: [care.md, "Report upstream"](care.md#4-report-upst
   presses Send; an agent's own `report-send` is refused (403), and `POST /api/bug-reports/github` stays the person's
   own. A message typed instead closes the card like any card: the agent changes the text and puts it up again.
   "Never ask" (offers on errors) does not stop these: the person asked for them.
-- Settings › Care › Bug reports (web, desktop app and phones): the page keeps Report a bug and GitHub; one row
+- Settings › Maintenance › Bug reports (web, desktop app and phones): the page keeps Report a bug and GitHub; one row
   "Show all reported bugs" opens the person's sent reports with their state on their own view.
 
 ## API (server/routes/reports.ts; the phone listener allows all but `offer`)

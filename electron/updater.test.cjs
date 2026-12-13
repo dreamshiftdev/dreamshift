@@ -523,7 +523,7 @@ test('ownChannel: a new beta install hands on beta before its first update check
   assert.equal(await own.get(), 'beta');
   assert.equal(asked, 2, 'the pointers once');
   files.set('/c', 'edge\n');
-  assert.equal(own.now(), 'edge', 'the file (Settings › Care, the update check) wins');
+  assert.equal(own.now(), 'edge', 'the file (Settings › Maintenance, the update check) wins');
   assert.equal(ownChannel({ env: { TASKDESK_UPDATE_CHANNEL: 'stable' }, file: '/c', fsx, pointer, current: '0.3.64' }).now(), 'stable');
   // Offline: stable for now, asked again next time.
   let up = false;

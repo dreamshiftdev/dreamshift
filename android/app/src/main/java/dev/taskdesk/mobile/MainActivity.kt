@@ -307,7 +307,7 @@ class MainActivity : ComponentActivity() {
                 val taskList: @Composable () -> Unit = { taskListFor(null) }
                 val media = remember(pairing) { MediaLoader(pairing?.let { Api(it) }, cacheDir) }
                 val voiceOn = me?.micShown != false
-                // Every link of a message follows Settings › Behavior › Open links (LinkOpening), like the iPhone's root openURL.
+                // Every link of a message follows Settings › Tasks and replies › Open links (LinkOpening), like the iPhone's root openURL.
                 val links = remember { object : androidx.compose.ui.platform.UriHandler { override fun openUri(uri: String) = LinkOpening.open(this@MainActivity, uri) } }
                 CompositionLocalProvider(LocalMedia provides media, androidx.compose.ui.platform.LocalUriHandler provides links) {
                 dev.taskdesk.mobile.ui.WideFrame(
@@ -699,7 +699,7 @@ class MainActivity : ComponentActivity() {
             val ok = store.pair(data)
             Toast.makeText(this, if (ok) tr("Connected.") else tr("Not a Taskdesk connection link."), Toast.LENGTH_LONG).show()
         }
-        // A Taskdesk network invite link (Settings › Places › Taskdesk network › Add a phone): the pairing screen shows the progress.
+        // A Taskdesk network invite link (Settings › Environments › Taskdesk network › Add a phone): the pairing screen shows the progress.
         // Show the error in the pairing screen (or in-app ToastBar when already paired) instead of a system Toast,
         // which Android truncates after two lines (#1358).
         if (data != null && data.startsWith("taskdesk://join")) {

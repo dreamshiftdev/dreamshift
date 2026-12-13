@@ -1938,7 +1938,7 @@ async function taskServers(task: Task, run: Run, owner: Person | null, remote: b
     if (mcp.servers) Object.assign(mcp.servers, mac);
     if (dropped.length && !task.sessionId) addEvent(task.id, { kind: 'status', text: `Private session: without the server's connectors (${dropped.join(', ')})` });
   }
-  // Computer use turned off (Settings › Features, the first-start question): no Cua Driver, so nothing asks the computer
+  // Computer use turned off (Settings › Optional features, the first-start question): no Cua Driver, so nothing asks the computer
   // for its permissions (CUA_OFF_TOOLS also keeps a session that reads its own connector list away from it).
   // A Mac's own service: this Mac's Cua Driver only once both its permissions are on. A session that starts it without
   // them starts its daemon, which opens Cua Driver's setup window and the macOS Accessibility prompt, and again after

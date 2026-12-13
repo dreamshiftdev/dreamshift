@@ -53,7 +53,7 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 
 /**
- * Settings › Places (the iPhone's DevicesView, the web's Settings › Places): the places where tasks run (an admin adds
+ * Settings › Environments (the iPhone's DevicesView, the web's Settings › Environments): the places where tasks run (an admin adds
  * an SSH place, removes one and picks the default, as on the web), and the person's devices on the server's own
  * Taskdesk network (server/mesh.ts, docs/mesh.md): a one-time code to add one, removing one. A computer's code is text
  * to paste into the desktop app, a phone's is a QR code the other phone's app scans. Only the person makes a code.
@@ -103,7 +103,7 @@ fun DevicesScreen(api: Api, me: Me? = null, onBack: () -> Unit) {
         busy = false
     }
 
-    Page(tr("Places"), onBack, list) {
+    Page(tr("Environments"), onBack, list) {
         error?.let { e -> item { Text(e, color = p.danger, modifier = Modifier.padding(16.dp)) } }
         join?.let { j ->
             item { Head(if (j.kind == "phone") tr("Scan it with the other phone's Taskdesk app") else tr("Paste it into the desktop app on the computer")) }
@@ -133,7 +133,7 @@ fun DevicesScreen(api: Api, me: Me? = null, onBack: () -> Unit) {
             }
         }
 
-        item { Head(tr("Places")) }
+        item { Head(tr("Where agents run")) }
         val list = places
         if (list == null) item { CircularProgressIndicator(Modifier.padding(16.dp).size(20.dp), strokeWidth = 2.dp) }
         else {

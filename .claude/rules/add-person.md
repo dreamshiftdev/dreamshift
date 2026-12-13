@@ -9,7 +9,7 @@ paths:
   - "web/People.tsx"
 ---
 
-Add a person from the app (multiplayer, admin only): Settings › People (`web/People.tsx`, `GET`/`POST /api/people-admin` in `server/routes/peopleadmin.ts`; the person's own click only, agents get 403).
+Add a person from the app (multiplayer, admin only): Settings › Team (`web/People.tsx`, `GET`/`POST /api/people-admin` in `server/routes/peopleadmin.ts`; the person's own click only, agents get 403).
 
 - The service runs unprivileged. `server/addperson.ts` checks the input (`checkNewPerson`) and writes `<data>/people/request.json`; `deploy/taskdesk-people.path` starts `deploy/taskdesk-people.service` (root, oneshot), which runs `scripts/server/people-request.sh`.
 - The root script treats the request as untrusted: reads it with `dd iflag=nofollow,nonblock`, deletes it at once, checks every field again, then runs `add-person.sh`, then `TASKDESK_MULTIPLAYER=1 install-server.sh` (the service restarts once; the helper runs in its own unit, so it survives that), and on a Taskdesk network `mesh.sh --join <id> --raw` for the one-time code (30 min).

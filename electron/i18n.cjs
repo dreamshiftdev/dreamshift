@@ -132,7 +132,7 @@ const DE = {
   'Automatic (built-in, not AirPods)': 'Automatisch (eingebautes, nicht AirPods)',
   'System Default': 'Systemstandard',
   '(not connected)': '(nicht verbunden)',
-  'Voice input is off (Settings › Behavior)': 'Spracheingabe ist aus (Einstellungen › Verhalten)',
+  'Voice input is off (Settings › Tasks and replies)': 'Spracheingabe ist aus (Einstellungen › Aufgaben und Antworten)',
   'Hold fn to dictate: allow Input Monitoring…': 'fn halten zum Diktieren: Eingabeüberwachung erlauben …',
   'Start / Stop Dictation': 'Diktieren starten / stoppen',
 
@@ -243,8 +243,8 @@ const DE = {
   'Its automatic update did not run. Taskdesk › Update Now (⇧U) fetches the newest version.':
     'Sein automatisches Update ist nicht gelaufen. Taskdesk › Jetzt aktualisieren (⇧U) holt die neueste Version.',
   'This server runs an older Taskdesk than this app.': 'Dieser Server läuft mit einem älteren Taskdesk als diese App.',
-  'The app shows what the server runs, so new features and texts appear only after the server is updated. Admins: Settings › General › Server updates › Update now (⇧U). A server without that section updates once with this command as root (it also sets up automatic updates):':
-    'Die App zeigt, was auf dem Server läuft, also erscheinen neue Funktionen und Texte erst nach dem Update des Servers. Admins: Einstellungen › Allgemein › Server-Updates › Jetzt aktualisieren (⇧U). Ein Server ohne diesen Bereich aktualisiert sich einmal mit diesem Befehl als root (er richtet auch automatische Updates ein):',
+  'The app shows what the server runs, so new features and texts appear only after the server is updated. Admins: Settings › Updates and system › Server updates › Update now (⇧U). A server without that section updates once with this command as root (it also sets up automatic updates):':
+    'Die App zeigt, was auf dem Server läuft, also erscheinen neue Funktionen und Texte erst nach dem Update des Servers. Admins: Einstellungen › Updates und System › Server-Updates › Jetzt aktualisieren (⇧U). Ein Server ohne diesen Bereich aktualisiert sich einmal mit diesem Befehl als root (er richtet auch automatische Updates ein):',
 
   // The start page (connect.cjs)
   'Connecting to Taskdesk…': 'Verbinde mit Taskdesk …',

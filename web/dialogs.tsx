@@ -68,7 +68,7 @@ export function Help({ onClose, server = false, caps: given, whatsapp = false }:
     ['G D', 'Design system: tokens and shared parts'],
     ['G L', 'Load: is this machine big enough?'],
     ['G P', 'Passwords: website logins of your vaults'],
-    ['G K', 'Secrets: keys and tokens for agents, connectors and models'],
+    ['G K', 'Keys (secrets): API keys and tokens for agents, connectors and models'],
     ['⇧⌘E', 'New scheduled task (on New task: Repeat)'],
     ['J / K   or   ↓ / ↑', 'Next / previous task'],
     ['#Inbox', ''],
@@ -970,7 +970,7 @@ export function AccountSwitch({
                     </>
                   }
                   sub={[p.email, sub].filter(Boolean).join(' · ')}
-                  note={removing === p.id ? tr('Press ⌫ again to remove this provider (its key stays on Settings › Secrets).') : !p.ready && checkingIds.includes(p.id) ? <Shimmer>{tr('Sign-in complete. Checking your connection…')}</Shimmer> : !p.ready ? serverText(p.status) : undefined}
+                  note={removing === p.id ? tr('Press ⌫ again to remove this provider (its key stays on Settings › Keys).') : !p.ready && checkingIds.includes(p.id) ? <Shimmer>{tr('Sign-in complete. Checking your connection…')}</Shimmer> : !p.ready ? serverText(p.status) : undefined}
                   noteBad={!p.ready && !checkingIds.includes(p.id)}
                   bars={removing !== p.id && <WinBars wins={wins} />}
                   keys={[

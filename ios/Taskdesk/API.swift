@@ -427,7 +427,7 @@ struct PlaceItem: Codable, Hashable, Identifiable {
     var name: String
     var `default`: Bool
     var status: Status?
-    /// Unarchived tasks that run there (Settings › Places); nil for Auto and older servers.
+    /// Unarchived tasks that run there (Settings › Environments); nil for Auto and older servers.
     var tasks: Int?
     /// An SSH place's host (alias or user@host); nil for this server, the person's computer and Auto.
     var ssh: String?
@@ -1116,7 +1116,7 @@ struct API {
         struct Resp: Codable { var providers: [ProviderUsage] }
         return try JSONDecoder().decode(Resp.self, from: await send("/api/providers", timeout: 35)).providers
     }
-    /// Settings › Usage of the web: list price, actually paid, subscriptions and breakdowns of the last `days` days.
+    /// Settings › Usage and costs of the web: list price, actually paid, subscriptions and breakdowns of the last `days` days.
     func usage(days: Int) async throws -> UsageSummary {
         try JSONDecoder().decode(UsageSummary.self, from: await send("/api/usage?days=\(days)", timeout: 40))
     }
@@ -1209,7 +1209,7 @@ struct API {
     func askServerUpdate(_ body: [String: Any]) async throws -> ServerUpdate {
         try JSONDecoder().decode(ServerUpdate.self, from: await send("/api/server-update", method: "POST", body: body, timeout: 15))
     }
-    // Settings › Care (routes/care.ts): the status, and the person's own care settings (`repair`, `reports`, `nightly`).
+    // Settings › Maintenance (routes/care.ts): the status, and the person's own care settings (`repair`, `reports`, `nightly`).
     func care() async throws -> CareStatus { try JSONDecoder().decode(CareStatus.self, from: await send("/api/care", timeout: 15)) }
     func setCare(_ body: [String: Any]) async throws -> CareStatus {
         try JSONDecoder().decode(CareStatus.self, from: await send("/api/care/settings", method: "POST", body: body, timeout: 15))
@@ -1319,7 +1319,7 @@ struct API {
         }
     }
 
-    /// The person's speech languages (Settings › Voice, GET /api/dictate), for Apple's speech to text on this phone.
+    /// The person's speech languages (Settings › Dictation, GET /api/dictate), for Apple's speech to text on this phone.
     /// Nil when Taskdesk cannot be reached (then the last known list counts).
     func dictateLanguages() async -> [String]? {
         guard let data = try? await send("/api/dictate", timeout: 4),

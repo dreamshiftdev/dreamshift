@@ -526,7 +526,7 @@ enum Demo {
         }
     }
 
-    /// Settings › Usage in the demo: a week of sample numbers (one person, one Claude account on Max).
+    /// Settings › Usage and costs in the demo: a week of sample numbers (one person, one Claude account on Max).
     private static func usage(_ now: Double) -> Data {
         let f = DateFormatter()
         f.dateFormat = "yyyy-MM-dd"

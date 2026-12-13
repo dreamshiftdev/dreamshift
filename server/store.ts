@@ -62,7 +62,7 @@ export type Task = {
   listed?: boolean;
   /** The task "Fix it" on the disk/memory/CPU notice started (routes/system.ts): the notice opens it instead of starting another. */
   systemFix?: boolean;
-  /** The nightly care task (retro.ts): its idle row stays out of Needs you and Working (web/view.ts quietAway); an open card or a failure still shows. It stays in Scheduled and Settings › Care. */
+  /** The nightly care task (retro.ts): its idle row stays out of Needs you and Working (web/view.ts quietAway); an open card or a failure still shows. It stays in Scheduled and Settings › Maintenance. */
   quiet?: boolean;
   /** Where the agent runs (places.ts); missing = this Mac. */
   place?: string;

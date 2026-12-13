@@ -345,7 +345,7 @@ export function allowed(method: string, parts: string[]): boolean {
   if (parts[1] === 'accounts' && parts.length === 2) return method === 'GET';
   // POST: add a provider from the phone (below).
   if (parts[1] === 'providers' && parts.length === 2) return method === 'GET' || method === 'POST';
-  // Settings › Usage: list price, actually paid, subscriptions and the breakdowns (read only; the route scopes it: admins
+  // Settings › Usage and costs: list price, actually paid, subscriptions and the breakdowns (read only; the route scopes it: admins
   // see everyone, others their own tasks). Picking an account's plan (POST /api/usage/plan) stays on the web.
   if (parts[1] === 'usage' && parts.length === 2) return method === 'GET';
   // The models of every provider (ids and labels only): the model picker of a new task and of a task.
@@ -377,7 +377,7 @@ export function allowed(method: string, parts: string[]): boolean {
   if (parts[1] === 'settings' && parts.length === 3 && (parts[2] === 'working-chip' || parts[2] === 'voice' || parts[2] === 'bug-offers' || parts[2] === 'language' || parts[2] === 'time-zone')) return method === 'POST';
   // The favourite models of the model picker (the same list on every device): read and save the whole list.
   if (parts[1] === 'settings' && parts.length === 3 && parts[2] === 'favorites') return method === 'GET' || method === 'POST';
-  // Settings › Care (routes/care.ts, docs/care.md): the status and the person's own care settings.
+  // Settings › Maintenance (routes/care.ts, docs/care.md): the status and the person's own care settings.
   if (parts[1] === 'care') return (parts.length === 2 && method === 'GET') || (parts.length === 3 && parts[2] === 'settings' && method === 'POST');
   // Bug reports to the Taskdesk team (routes/reports.ts): the list, a preview, sending, an offered report.
   if (parts[1] === 'bug-reports') return (parts.length === 2 && (method === 'GET' || method === 'POST')) || (parts.length === 3 && (parts[2] === 'preview' || parts[2] === 'github' ? method === 'POST' : parts[2] !== 'offer' && method === 'GET'));
@@ -580,9 +580,9 @@ export async function vaultRoute(ctx: Ctx, req: http.IncomingMessage, res: http.
         }
         return json(res, 200, { vault: vaultInfo(setPhoneToken(person, { name: body.name, account: body.account, sealed: body.sealed })) });
       }
-      // A Taskdesk vault goes with the vault itself (Settings › Passwords), never as a website-logins entry.
+      // A Taskdesk vault goes with the vault itself (Settings › Passwords and keys), never as a website-logins entry.
       if (parts.length === 4 && parts[3] === 'remove') {
-        if (isOwnVault(person, body.vault)) return json(res, 400, { error: 'Delete this vault in Settings › Passwords.' });
+        if (isOwnVault(person, body.vault)) return json(res, 400, { error: 'Delete this vault in Settings › Passwords and keys.' });
         const ok = removeVault(person, body.vault);
         // The computer forgets its token for it too (now, or when it connects next).
         if (ok && typeof body.vault === 'string') forgetOnMac(person, [body.vault]);
@@ -769,7 +769,7 @@ export function mobileUpgrade(liveView: LiveViewUpgrade, whois: Whois = tailscal
 /** The Tailscale address the iPhone listener is bound to now (null: off, no Tailscale, or failed). */
 let bound: string | null = null;
 /** The Tailscale listener is up: the pairing QR code (`pairLink`) needs its address. A server only on the Taskdesk
- *  network pairs phones with the network's phone invite link instead (Settings › Phone app, ⇧I, and Settings › Places;
+ *  network pairs phones with the network's phone invite link instead (Settings › Phone app, ⇧I, and Settings › Environments;
  *  caps.ts `has('iphone')`, `phoneItemFor`). */
 export const mobileListening = () => bound !== null;
 

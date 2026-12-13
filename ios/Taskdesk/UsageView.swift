@@ -217,7 +217,7 @@ struct UsageView: View {
                         Label(error, systemImage: "wifi.exclamationmark").font(.footnote).foregroundStyle(Palette.danger)
                             .frame(maxWidth: .infinity, alignment: .leading)
                     }
-                    // The web's Settings › Usage: what the work cost (list price, actually paid, subscriptions, breakdowns).
+                    // The web's Settings › Usage and costs: what the work cost (list price, actually paid, subscriptions, breakdowns).
                     NavigationLink { UsageReportView() } label: {
                         HStack(spacing: 10) {
                             Image(systemName: "chart.bar.xaxis").foregroundStyle(Palette.inkMuted)
@@ -282,7 +282,7 @@ struct UsageView: View {
             .background(Palette.bg)
             .refreshable { await load(refresh: true) }
             .task { await load(refresh: false) }
-            .navigationTitle(tr("Usage"))
+            .navigationTitle(tr("Usage and costs"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 // Add an account or a provider key (AddAccountView.swift); a shared server or a single computer.

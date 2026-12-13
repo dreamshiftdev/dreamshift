@@ -21,7 +21,7 @@ import type { CareReports, CareStatus } from './care.ts';
 export type ProfilePicture = { mode: 'sso' | 'upload' | 'initials'; sso: boolean; url?: string };
 export type PublishedPage = { key: string; title: string; at: number; url: string; versions: { n: number; at: number; event: string; url: string }[] };
 
-/** Settings › People: who is on this server, how they sign in and how far adding the last person got. */
+/** Settings › Team: who is on this server, how they sign in and how far adding the last person got. */
 export type PeopleAdmin = {
   people: { id: string; name: string; admin: boolean; login: string }[];
   /** A Taskdesk network server: no login to type, the new person joins with a code. */
@@ -456,7 +456,7 @@ async function voice(wav: Blob, draft?: { before: string; after: string }): Prom
   return data as { id: string; seconds: number };
 }
 
-/** Settings › Voice (server/routes/speech.ts). */
+/** Settings › Dictation (server/routes/speech.ts). */
 export type SpeechWord = { term: string; aliases: string[]; learned?: boolean };
 export type SpeechSnippet = { cue: string; text: string };
 export type SpeechPrefs = {
@@ -498,7 +498,7 @@ export type SpeechStatus = {
   defaultPrompt: string;
 };
 
-/** A test recording through the person's speech engine (Settings › Voice). */
+/** A test recording through the person's speech engine (Settings › Dictation). */
 export type SpeechTestResult = { raw: string; text: string; ms: number; cleanupMs: number; engine: string; language?: string };
 async function speechTest(wav: Blob): Promise<SpeechTestResult> {
   if (viewOnly) throw new Error(VIEW_ONLY);
@@ -640,7 +640,7 @@ const rawApi = {
   serverDictationInstall: () => call<ServerDictationState>('POST', '/api/server-dictation', { action: 'install' }),
   /** The code this service runs and how far it is behind the newest Taskdesk (server/serverversion.ts). */
   version: () => call<VersionInfo & { mode: 'mac' | 'server'; channel?: UpdateChannel }>('GET', '/api/version'),
-  /** Settings › General › Versions: the Taskdesk version and channel of this server and of each device of the person (server/devices.ts). */
+  /** Settings › Updates and system › Versions: the Taskdesk version and channel of this server and of each device of the person (server/devices.ts). */
   devices: () => call<{ devices: SeenDevice[] }>('GET', '/api/devices'),
   /** The desktop app reports its own version and channel. */
   deviceSeen: (d: { kind: 'desktop'; id: string; name: string; version: string; build?: number | null; channel?: string | null }) => call<SeenDevice>('POST', '/api/devices/seen', d),
@@ -735,7 +735,7 @@ const rawApi = {
   bugSend: (body: unknown) => call<{ id: string; status: string; error: string | null }>('POST', '/api/bug-reports', body),
   bugOffered: (id: string) => call<{ id: string; status: string; task: string | null; report: { summary?: string; source?: string } }>('GET', `/api/bug-reports/${encodeURIComponent(id)}`),
   setBugOffers: (on: boolean) => call<{ on: boolean }>('POST', '/api/settings/bug-offers', { on }),
-  /** Settings › Care (docs/care.md): updates, immediate repairs, upstream reports, the nightly care and the failure log. */
+  /** Settings › Maintenance (docs/care.md): updates, immediate repairs, upstream reports, the nightly care and the failure log. */
   care: () => call<CareStatus>('GET', '/api/care'),
   /** The person's own care settings: `repair` on/off, `reports` issue | issue+pr | off, `nightly` on/off. */
   setCare: (body: { repair?: boolean; reports?: CareReports; nightly?: boolean }) => call<CareStatus>('POST', '/api/care/settings', body),
@@ -886,9 +886,9 @@ const rawApi = {
   /** A free Bitwarden/Vaultwarden or KeePassXC vault: the credential's fields, made into the manager's token on the server. */
   siteLoginsAddFreeOther: (manager: 'bitwarden' | 'keepassxc', name: string, account: string, fields: Record<string, string>) => call<{ vault: { slug: string; name: string; tier: string; items: number | null } }>('POST', '/api/site-logins/vault', { name, account, tier: 'free', manager, fields }),
   siteLoginsRemove: (slug: string) => call<{ ok: boolean }>('POST', '/api/site-logins/remove', { slug }),
-  /** Taskdesk's own vaults (Settings › Passwords). */
+  /** Taskdesk's own vaults (Settings › Passwords and keys). */
   passwords: () => call<PwPage>('GET', '/api/passwords'),
-  // Settings › Secrets (server/routes/secrets.ts, docs/secrets.md): never a value but from reveal.
+  // Settings › Keys (server/routes/secrets.ts, docs/secrets.md): never a value but from reveal.
   secrets: () => call<SecretsPage>('GET', '/api/secrets'),
   secretsNeeds: () => call<SecretsNeeds>('GET', '/api/secrets/needs'),
   secretSet: (name: string, value: string, opts: { service?: string; title?: string; level?: SecretLevel } = {}) => call<{ ok: true; created: boolean; vault: string; level: SecretLevel }>('POST', '/api/secrets/set', { name, value, ...opts }),
@@ -1169,7 +1169,7 @@ export type LoginGroup = 'login' | 'key' | 'account' | 'protected' | 'server';
 export type SecretLevel = 'free' | 'approval' | 'never';
 /** What uses a secret (server/secretusage.ts): `to` is the Settings section that uses it. */
 export type SecretUse = { kind: 'connector' | 'provider' | 'voice' | 'messenger' | 'agent'; label: string; to: string; id?: string };
-/** One secret of Settings › Secrets (server/routes/secrets.ts SecretRow); `missing`: a connector waits for it. */
+/** One secret of Settings › Keys (server/routes/secrets.ts SecretRow); `missing`: a connector waits for it. */
 export type SecretRow = {
   id: string;
   name: string;

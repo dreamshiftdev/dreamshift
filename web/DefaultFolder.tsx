@@ -1,4 +1,4 @@
-// Settings › Behavior › Agents: the default folder of new tasks (server/folderpick.ts `defaultFolderOf`). A task with
+// Settings › Tasks and replies › Agents: the default folder of new tasks (server/folderpick.ts `defaultFolderOf`). A task with
 // the Automatic folder whose prompt names no project starts there; a project the prompt names still wins.
 import { useEffect, useState } from "react";
 import { api } from "./api.ts";

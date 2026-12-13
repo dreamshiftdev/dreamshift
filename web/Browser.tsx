@@ -1409,7 +1409,7 @@ export function MacBrowserDialog({ onClose, onDone }: { onClose: () => void; onD
           }
         }}
       >
-        <h2>{tr('Taskdesk Chrome and the server')}</h2>
+        <h2>{tr('Agent browser')}</h2>
         <p className="hint">
           {tr('A Chrome profile of its own, never your personal one. Sign in there to sites the server browser cannot sign in to (passkeys, fingerprint), then send that one site’s login to the server.')}
         </p>

@@ -545,7 +545,7 @@ object Demo {
         }
     }
 
-    /** Settings › Usage in the demo: a week of sample numbers (one person, one Claude account on Max). */
+    /** Settings › Usage and costs in the demo: a week of sample numbers (one person, one Claude account on Max). */
     private fun usage(now: Long): String {
         val days = (6 downTo 0).map { i -> java.time.LocalDate.now().minusDays(i.toLong()).toString() }
         val costs = listOf(31.0, 44.5, 27.2, 52.8, 38.1, 61.4, 22.9)
