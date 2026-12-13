@@ -7,7 +7,8 @@ import { cn } from "./lib/utils.ts";
 import { inlineFor, suggestions, type HistEntry, type Suggestion } from "./omnibox.ts";
 import { t as tr } from "./i18n.ts";
 import { I } from "./icons.tsx";
-import { inputClass } from "./components/ui/input.tsx";
+import { Input } from "./components/ui/input.tsx";
+import { IconButton } from "./ui.tsx";
 
 type Props = {
   /** The page's address (shown while the bar has no focus). */
@@ -96,9 +97,9 @@ export function Omnibox({ value, history, tabs = [], onGo, onForget, onDone, pla
 
   return (
     <div className={cn("omnibox", className)} title={focused ? undefined : title}>
-      <input
+      <Input
         ref={setRef}
-        className={cn(inputClass, "omnibox-input")}
+        className="omnibox-input"
         value={shown}
         placeholder={placeholder ?? tr("Search or type an address")}
         aria-label={tr("Address")}
@@ -193,12 +194,12 @@ export function Omnibox({ value, history, tabs = [], onGo, onForget, onDone, pla
               </span>
               {r.kind === "tab" && <span className="omnibox-badge">{tr("Switch to tab")}</span>}
               {r.kind === "history" && onForget && (
-                <button
-                  type="button"
+                <IconButton
+                  size="xs"
                   className="omnibox-x"
                   tabIndex={-1}
-                  aria-label={tr("Remove from history")}
-                  title={tr("Remove from history · Shift+Delete")}
+                  label={tr("Remove from history")}
+                  tip={tr("Remove from history · Shift+Delete")}
                   onClick={(e) => {
                     e.stopPropagation();
                     onForget(r.url);
@@ -206,7 +207,7 @@ export function Omnibox({ value, history, tabs = [], onGo, onForget, onDone, pla
                   }}
                 >
                   <I.close />
-                </button>
+                </IconButton>
               )}
             </li>
           ))}
