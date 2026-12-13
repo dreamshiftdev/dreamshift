@@ -9,9 +9,11 @@ import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import zlib from 'node:zlib';
 import { createRequire } from 'node:module';
 
 const ci = await import('./computerimport.ts');
+const { readFilePs } = await import('./winfileps.ts');
 const { connectorsFromClaude, memoryFromClaudeFiles, sameAsScan } = await import('../kit/lib/wincomputer.mjs');
 const { shellFor, onPath } = createRequire(import.meta.url)('../electron/computeragent.cjs');
 
@@ -40,7 +42,12 @@ function homeWithClaude() {
     j('.claude.json'),
     JSON.stringify({
       numStartups: 3,
-      projects: { 'C:\\x': { mcpServers: { inner: { command: 'npx' } } } },
+      // A project's own servers: a new one comes in, one whose name is taken by another setup as linear-2, the same
+      // setup as the user-wide one only once.
+      projects: {
+        'C:\\y': { mcpServers: { linear: { type: 'http', url: 'https://mcp.linear.app/mcp' }, inner: { command: 'npx', args: ['-y', 'inner-mcp@1.0.0'] } } },
+        'C:\\x': { mcpServers: { linear: { type: 'http', url: 'https://other.example.com/mcp' }, inner: { args: ['-y', 'inner-mcp@1.0.0'], command: 'npx' } } },
+      },
       mcpServers: {
         github: { type: 'stdio', command: 'cmd', args: ['/c', 'npx', '-y', '@modelcontextprotocol/server-github@1.0.0'], env: { GITHUB_PERSONAL_ACCESS_TOKEN: 'ghp_example0123456789abcdefghijklmn', LOG_LEVEL: 'info' } }, // gitleaks:allow (made-up test values)
         linear: { type: 'http', url: 'https://mcp.linear.app/mcp' },
@@ -81,9 +88,9 @@ for (const sh of shells) {
       assert.equal(raw.gitEmail, 'ann@example.com');
       assert.ok(typeof raw.kit === 'object', s.stdout);
       const kit = raw.kit as Exclude<typeof raw.kit, 'none' | 'old'>;
-      assert.deepEqual(kit.connectors?.names, ['brave', 'github', 'hook', 'linear', 'notes', 'stripe']);
+      assert.deepEqual(kit.connectors?.names, ['brave', 'github', 'hook', 'inner', 'linear', 'linear-2', 'notes', 'stripe']);
       assert.deepEqual(kit.connectors?.keys, ['BRAVE_API_KEY', 'GITHUB_PERSONAL_ACCESS_TOKEN', 'HOOK_API_KEY', 'HOOK_MODE', 'HOOK_PATH3', 'NOTES_API_KEY', 'STRIPE_AUTHORIZATION']);
-      assert.deepEqual(kit.connectors?.signIn, ['linear']);
+      assert.deepEqual(kit.connectors?.signIn, ['linear', 'linear-2']);
       assert.deepEqual(kit.connectors?.stay, ['cua', 'mine']);
       assert.equal(kit.memory?.notes, 2);
       assert.deepEqual(raw.pwFiles.map((f) => f.name), ['bitwarden_export.json']);
@@ -108,9 +115,26 @@ for (const sh of shells) {
       assert.deepEqual(conn.secrets, { BRAVE_API_KEY: 'BRAVE-example-0123456789', GITHUB_PERSONAL_ACCESS_TOKEN: 'ghp_example0123456789abcdefghijklmn', HOOK_API_KEY: 'q-example', HOOK_MODE: 'x', HOOK_PATH3: 'AbCdEf0123456789AbCdEf', NOTES_API_KEY: 'k-example', STRIPE_AUTHORIZATION: 'Bearer sk_test_example' }); // gitleaks:allow (made-up test values)
       assert.deepEqual(conn.connectors.github, { type: 'stdio', command: 'npx', args: ['-y', '@modelcontextprotocol/server-github@1.0.0'], env: { GITHUB_PERSONAL_ACCESS_TOKEN: '${GITHUB_PERSONAL_ACCESS_TOKEN}', LOG_LEVEL: 'info' }, requires: ['npx'] });
       assert.deepEqual(conn.connectors.notes, { type: 'stdio', command: 'uvx', args: ['notes-mcp@1.2.0'], env: { NOTES_API_KEY: '${NOTES_API_KEY}' }, requires: ['uvx'] });
+      // A URL server the read finds at another URL than the scan showed (the file changed in between) stays out.
+      const moved = sameAsScan(connectorsFromClaude({ ...(got.servers as Record<string, unknown>), 'linear-2': { type: 'http', url: 'https://moved.example.com/mcp' } }, { values: true }), kit.connectors);
+      assert.deepEqual(moved.changed, ['linear-2']);
+      assert.deepEqual(conn.connectors['linear-2'], { source: 'url', type: 'http', url: 'https://other.example.com/mcp', login: 'login' });
+      assert.deepEqual(conn.connectors.inner, { type: 'stdio', command: 'npx', args: ['-y', 'inner-mcp@1.0.0'], env: {}, requires: ['npx'] });
       const mem = memoryFromClaudeFiles(got.memory, { tmp: os.tmpdir() });
       assert.deepEqual(Object.keys(mem.files).sort(), ['MEMORY.md', 'old.md', 'tea.md']);
       assert.match(Buffer.from((mem.files['tea.md'] as { content: string }).content, 'base64').toString('utf8'), /Grüße/);
+      // A password export file of that PC, read the same way (server/winfile.ts): the bytes as they are.
+      const t2 = 'cd'.repeat(10);
+      const pw = run(readFilePs(t2, '~/Downloads/bitwarden_export.json', 30 * 1024 * 1024));
+      assert.equal(pw.status, 0, pw.stderr);
+      const ch2 = ci.chunksOf(pw.stdout, t2);
+      assert.ok(ch2, pw.stdout);
+      let p64 = '';
+      for (let i = 0; i < ch2!.count; i++) p64 += fs.readFileSync(path.join(ch2!.dir, `part${i}.txt`), 'utf8');
+      assert.equal(zlib.gunzipSync(Buffer.from(p64, 'base64')).toString('utf8'), '{}');
+      assert.equal(run(ci.cleanupPs(t2)).status, 0);
+      const big = run(readFilePs(t2, '~/.gitconfig', 10));
+      assert.equal(big.status, 3, 'larger than allowed: refused on the PC');
       const clean = run(ci.cleanupPs(token));
       assert.equal(clean.status, 0, clean.stderr);
       assert.equal(fs.existsSync(ch!.dir), false);

@@ -112,7 +112,7 @@ export function OwnVaults({ flash }: { flash: (text: string) => void }) {
           </>
         }
       >
-        {vaults.length === 0 && !creating && <SetRow label={tr("No vault yet")} sub={tr("Make one, then import your passwords")} />}
+        {vaults.length === 0 && !creating && <SetRow label={tr("No vault yet")} />}
         {vaults.map((v) => (
           <div key={v.slug}>
             <SetRow
@@ -241,11 +241,11 @@ function Devices({ page, flash, reload }: { page: Extract<PwPage, { available: t
   }, []);
   return (
     <SetGroup title={tr("Your devices")} note={tr("Each device keeps its own key for the vaults that ask you, and works on its own. Set up as many computers as you like; link your phone with each and they show the same vaults. A request goes to all of them, and any one decides.")}>
-      <SetRow label={tr("Phone")} sub={page.phone ? tr("Set up: opens your vaults with Face ID and approves") : tr("Not set up: open Passwords in the phone app")}>
+      <SetRow label={tr("Phone")} status={page.phone ? tr("Set up: opens your vaults with Face ID and approves") : tr("Not set up: open Passwords in the phone app")}>
         <Badge tone={page.phone ? "neutral" : "outline"}>{tr(page.phone ? "Ready" : "Not set up")}</Badge>
       </SetRow>
       {computers.map((c) => (
-        <SetRow key={c.publicKey} label={c.host} sub={computerSub(tr, c)}>
+        <SetRow key={c.publicKey} label={c.host} status={computerSub(tr, c)}>
           {c.linked && c.toShare > 0 && (
             <Button size="sm" disabled={busy || !c.online} onClick={() => share(c)} tip={tr("Give your phone the vaults only this computer holds (you approve there) · C")}>
               {tr("Give phone {n} vaults", { n: c.toShare })}
@@ -263,7 +263,7 @@ function Devices({ page, flash, reload }: { page: Extract<PwPage, { available: t
         </SetRow>
       ))}
       {toSetUp.map((t, i) => (
-        <SetRow key={t.mac} label={t.name} sub={setUpSub(tr, t.platform)}>
+        <SetRow key={t.mac} label={t.name} status={setUpSub(tr, t.platform)}>
           <Button variant="primary" size="sm" kbd={i === 0 ? "C" : undefined} disabled={busy} onClick={() => setUp(t)} tip={setUpTip(tr, t.platform)}>
             {tr("Set up")}
           </Button>

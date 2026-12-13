@@ -376,7 +376,7 @@ export function register(router: Router) {
     // {name}). Never an agent: names are how people see each other.
     if (parts[1] === 'people' && parts.length === 3 && method === 'POST') {
       if (!isMultiplayer()) return json(res, 404, { error: 'A shared server only.' });
-      if (!isAdmin(ctx) || ctx.actor.kind === 'agent' || ctx.via) return json(res, 403, { error: 'Only an admin renames another person (everyone renames themselves in Settings › General).' });
+      if (!isAdmin(ctx) || ctx.actor.kind === 'agent' || ctx.via) return json(res, 403, { error: 'Only an admin renames another person (everyone renames themselves in Settings › Profile).' });
       const body = await readBody(req);
       const p = renamePerson(parts[2], typeof body.name === 'string' ? body.name : '');
       if (!p) return json(res, 400, { error: 'An existing person and a name of one line.' });
@@ -430,7 +430,7 @@ export function register(router: Router) {
       if (model === null) return json(res, 400, { error: `Pick a model for ${getProvider(provider).name} first.` });
       const task = createTask({
         prompt: systemFixPrompt(ctxPerson(ctx)?.name ?? userName(), problems), cwd: homeOf(ctx), provider, model, place: 'mac',
-        title: `Free up ${problemNames(s)} on ${isServer() ? 'this server' : 'this Mac'}`, systemFix: true, ...origin(ctx),
+        title: `Free up ${problemNames(s)} on ${isServer() ? 'this server' : 'this computer'}`, systemFix: true, ...origin(ctx),
       });
       void sendAs(ctx, task.id, task.prompt, 'continue');
       return json(res, 200, task);
