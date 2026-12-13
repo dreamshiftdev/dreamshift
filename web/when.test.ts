@@ -104,6 +104,8 @@ test('days and parts of the day', () => {
   assert.equal(parseWhen('this evening', NOW), d(2026, 11, 20, 18));
   assert.equal(parseWhen('evening', NOW), d(2026, 11, 20, 18));
   assert.equal(parseWhen('morning', NOW), d(2026, 11, 21, 9));
+  assert.equal(parseWhen('in the evening', NOW), d(2026, 11, 20, 18));
+  assert.equal(parseWhen('in the morning', NOW), d(2026, 11, 21, 9));
   assert.equal(parseWhen('mon', NOW), d(2026, 11, 23));
   assert.equal(parseWhen('monday 3pm', NOW), d(2026, 11, 23, 15));
   assert.equal(parseWhen('fri 9:30', NOW), d(2026, 11, 27, 9, 30));
@@ -117,7 +119,7 @@ test('days and parts of the day', () => {
 test('a named day, part of day and clock have the same meaning in either order', () => {
   const early = d(2026, 11, 20, 7);
   const cases: [number, string[]][] = [
-    [d(2026, 11, 20, 20), ['this evening at 8', '8pm this evening', 'tonight 8', '8pm tonight']],
+    [d(2026, 11, 20, 20), ['this evening at 8', '8pm this evening', 'tonight 8', '8pm tonight', 'in the evening at 8']],
     [d(2026, 11, 21, 15), ['tomorrow 3pm', '3pm tomorrow', '3 pm tomorrow']],
     [d(2026, 11, 21, 12), ['tomorrow noon', 'noon tomorrow']],
     [d(2026, 11, 21, 20), ['tomorrow evening at 8', '8 tomorrow evening', 'tomorrow at 8 in the evening']],
