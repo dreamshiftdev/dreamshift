@@ -765,6 +765,8 @@ function setup({ serviceUrl, serviceHeaders = () => ({}), getMainWindow, helperP
   let liveApple = null;
   let liveSeq = 0;
   const stopLiveApple = async (id) => {
+    // A stop while a start is still in flight: the start then stops the session it gets.
+    if (id == null || id === liveSeq) liveSeq++;
     if (!liveApple || (id != null && liveApple.id !== id)) return;
     const s = liveApple.session;
     liveApple = null;
