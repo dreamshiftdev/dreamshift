@@ -241,8 +241,10 @@ enum Demo {
 
         func index(_ id: String?) -> Int? { tasks.firstIndex { $0["id"] as? String == id } }
 
-        /// The card payment of "Renew the domain", asked once when its chat is first read (as login_fill/card_fill
-        /// would), the same demo moment as Android's Demo.kt askToPay.
+        /// The card payment of "Renew the domain", asked once when its chat is first opened (as login_fill/card_fill
+        /// would), the same demo moment as Android's Demo.kt askToPay. The open is the chat's "seen" (TaskDetailView
+        /// marks an unread task read), not a read of its events: ChatCache.prefetch reads the newest chats right after
+        /// launch, and the popup then lay over the list and every other chat (ScrollPerfTests.testChatOpen).
         func askToPay(_ now: Double) {
             guard grants.isEmpty else { return }
             let shown: Obj = ["v": 2, "kind": "logins-release", "id": "demo-pay", "rev": 1, "person": "demo", "task": "Renew the domain",
@@ -315,10 +317,7 @@ enum Demo {
                 let title = (Self.catalog.first { $0["id"] as? String == q("id") }?["title"] as? String) ?? "it"
                 return encode(["prompt": "Connect \(title) as a connector for all my agents."])
             default:
-                if p.count == 4, p[1] == "tasks", p[3] == "events" {
-                    if p[2] == "t12" { s.askToPay(now) }
-                    return encode(s.events[p[2]] ?? [])
-                }
+                if p.count == 4, p[1] == "tasks", p[3] == "events" { return encode(s.events[p[2]] ?? []) }
                 throw Failure(code: 404, message: tr("Not in the demo"))
             }
         }
@@ -483,6 +482,7 @@ enum Demo {
             s.tasks[ti].merge(["busy": false, "status": "input", "pending": "stopped", "now": NSNull()]) { _, x in x }
             s.workUntil[id] = nil
         case "resume": work()
+        case "seen" where id == "t12" && b["unread"] as? Bool != true: s.askToPay(now)
         default: break
         }
         s.events[id] = list
