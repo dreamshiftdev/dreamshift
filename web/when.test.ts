@@ -120,7 +120,8 @@ test('a named day, part of day and clock have the same meaning in either order',
   const early = d(2026, 11, 20, 7);
   const cases: [number, string[]][] = [
     [d(2026, 11, 20, 20), ['this evening at 8', '8pm this evening', 'tonight 8', '8pm tonight', 'in the evening at 8']],
-    [d(2026, 11, 21, 15), ['tomorrow 3pm', '3pm tomorrow', '3 pm tomorrow']],
+    [d(2026, 11, 21, 15), ['tomorrow 3pm', '3pm tomorrow', '3 pm tomorrow', 'tomorrow at 3 p.m.', '3 p.m. tomorrow']],
+    [d(2026, 11, 21, 9), ['tomorrow at 9 a.m.', '9 a.m. tomorrow']],
     [d(2026, 11, 21, 12), ['tomorrow noon', 'noon tomorrow']],
     [d(2026, 11, 21, 20), ['tomorrow evening at 8', '8 tomorrow evening', 'tomorrow at 8 in the evening']],
     [d(2026, 11, 21, 8), ['tomorrow evening at 8am', '08:00 tomorrow evening']],
