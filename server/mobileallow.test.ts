@@ -187,3 +187,8 @@ test('the phone may read the brief of a Connect, nothing else of the connectors 
     ['GET', '/api/connectors/prompt/x'],
   ]) assert.equal(ok(m, p), false, `${m} ${p}`);
 });
+
+test('the phone may export a chat as Markdown (GET only; the route checks read access)', () => {
+  assert.equal(ok('GET', '/api/tasks/t1/export.md'), true);
+  assert.equal(ok('POST', '/api/tasks/t1/export.md'), false);
+});

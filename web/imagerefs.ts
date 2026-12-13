@@ -58,6 +58,21 @@ export function parseFileLine(line: string): { path: string; n?: number } {
   return m ? { path: m[1], n: Number(m[2]) } : { path: l };
 }
 
+const ATTACHED = 'Attached files (open them with the Read tool):';
+
+/** Splits the file list the composer appends ("Attached files ...") off a message; `refs`: image number → its file. */
+export function splitAttachments(text: string): { body: string; files: string[]; refs: Map<number, string> } {
+  const i = text.indexOf(ATTACHED);
+  if (i < 0) return { body: text, files: [], refs: new Map() };
+  const lines = text
+    .slice(i + ATTACHED.length)
+    .split('\n')
+    .map(parseFileLine)
+    .filter((l) => l.path);
+  const refs = new Map(lines.filter((l) => l.n).map((l) => [l.n!, l.path] as [number, string]));
+  return { body: text.slice(0, i).trim(), files: lines.map((l) => l.path), refs };
+}
+
 /** The text split into plain parts and image labels, for showing the labels as chips. */
 export function refParts(text: string): Array<string | { n: number; raw: string }> {
   const out: Array<string | { n: number; raw: string }> = [];

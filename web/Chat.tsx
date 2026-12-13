@@ -3,7 +3,7 @@ import { ariaKeys } from "./keys.ts";
 import { withFace } from "./botface.ts";
 import { BotFace, parseFace } from "./BotFace.tsx";
 import { deferSend, keptKey, RefChips, useAttachments } from "./Attach.tsx";
-import { dropRef, goneRefs, imageRef, insertRef, parseFileLine, refParts } from "./imagerefs.ts";
+import { dropRef, goneRefs, imageRef, insertRef, refParts, splitAttachments } from "./imagerefs.ts";
 import { DictationState, useDictationBox, useVoice, VoiceBar, VoiceError, VoiceHead, VoiceLive, VoiceMic, VOICE_CANCEL, VOICE_RETRY, isVoiceCancelKey, isVoiceKey, isVoiceRetryKey } from "./Voice.tsx";
 import { around, dictate, takeWorking, type Dictated } from "./voicetext.ts";
 import { cancelableVoice, retryableVoice, type Recording } from "./voice.ts";
@@ -277,21 +277,6 @@ export function mediaOf(ev: { media?: string[]; links: Link[] }): string[] {
 /** How many chat items a task shows in its first frame (Chat: the rest follows right after). */
 const FIRST_PAINT = 60;
 const mediaLoaded = () => window.dispatchEvent(new Event("taskdesk:media"));
-
-const ATTACHED = "Attached files (open them with the Read tool):";
-
-/** Splits the file list the composer appends ("Attached files ...") off a message; `refs`: image number → its file. */
-function splitAttachments(text: string) {
-  const i = text.indexOf(ATTACHED);
-  if (i < 0) return { body: text, files: [] as string[], refs: new Map<number, string>() };
-  const lines = text
-    .slice(i + ATTACHED.length)
-    .split("\n")
-    .map(parseFileLine)
-    .filter((l) => l.path);
-  const refs = new Map(lines.filter((l) => l.n).map((l) => [l.n!, l.path] as [number, string]));
-  return { body: text.slice(0, i).trim(), files: lines.map((l) => l.path), refs };
-}
 
 const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]!);
 
@@ -1604,6 +1589,7 @@ export function Chat(props: {
   onShell: () => void;
   onOpenClaude: () => void;
   onTogglePanel: () => void;
+  onExport?: () => void;
   /** The tabbed side panel (RightPanel.tsx) is open: it and Details take turns in the right column. */
   sidePanelOpen?: boolean;
   onToggleSidePanel?: () => void;
@@ -2857,6 +2843,7 @@ export function Chat(props: {
                   ]
                 : []),
               ...(props.onServerBrowser ? [{ icon: I.globe, label: tr("Server browser"), keys: "⇧B", run: props.onServerBrowser }] : []),
+              ...(props.onExport ? [{ icon: I.download, label: tr("Export as Markdown"), keys: "M", run: props.onExport }] : []),
               { icon: I.pencil, label: tr("Rename"), run: () => setRenaming(true), off: !canDo(task, "rename") },
             ]}
           />
