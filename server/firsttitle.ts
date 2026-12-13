@@ -3,6 +3,8 @@
 // Only a title that is still the automatic one is replaced: a title the person, the agent (set_title), a to-do or a
 // next step gave stays. Pure, tested in firsttitle.test.ts.
 
+import { cutLine } from '../web/imagerefs.ts';
+
 const IMAGE_REF = /\[image[ \u00A0]#\d+\]/gi;
 const ATTACHED_MARKERS = ['\n\nAttached files (open them with the Read tool):', '\n\nElements picked in the preview'];
 const LEADING_MARKERS = ['Attached files (open them with the Read tool):', 'Elements picked in the preview'];
@@ -17,16 +19,6 @@ export function cleanPromptText(prompt: string): string {
   const trimmed = text.trim();
   if (LEADING_MARKERS.some((m) => trimmed.startsWith(m))) return '';
   return text.replace(IMAGE_REF, ' ');
-}
-
-/** A line cut to `max` characters with "…", never through an emoji: half a surrogate pair is invalid JSON for the
- *  iPhone's decoder, so one such title failed its whole task list. The web's optimistic title, `cutLine` in
- *  web/imagerefs.ts, gives the same, so `mayRetitle` still sees an automatic title. */
-export function cutLine(line: string, max: number): string {
-  if (line.length <= max) return line;
-  const at = max - 3;
-  const c = line.charCodeAt(at - 1);
-  return `${line.slice(0, c >= 0xd800 && c <= 0xdbff ? at - 1 : at)}…`;
 }
 
 /** The title a task gets from its text before the model's: the first non-empty line without image chips, at most 80 characters. */

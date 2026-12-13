@@ -1,7 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { briefTitlePrompt, cleanTitle, cutLine, mayRetitle, parseBriefTitle, promptTitle } from './firsttitle.ts';
-import { cutLine as webCutLine } from '../web/imagerefs.ts';
+import { briefTitlePrompt, cleanTitle, mayRetitle, parseBriefTitle, promptTitle } from './firsttitle.ts';
 
 test('promptTitle: first line, cut at 80, New task when empty', () => {
   assert.equal(promptTitle('  fix the login\nmore text'), 'fix the login');
@@ -9,21 +8,9 @@ test('promptTitle: first line, cut at 80, New task when empty', () => {
   assert.equal(promptTitle('   \n  '), 'New task');
 });
 
-test('promptTitle: the cut at 80 never splits an emoji, so the title stays valid JSON for the phones', () => {
-  const prompt = `${'a'.repeat(76)}😀 and the rest of the first line`;
-  const title = promptTitle(prompt);
-  assert.equal(title, `${'a'.repeat(76)}…`, 'the whole emoji goes, not half of it');
-  assert.ok(!/[\uD800-\uDBFF](?![\uDC00-\uDFFF])/.test(title), 'no lone high surrogate');
-  assert.ok(!JSON.stringify({ title }).includes('\\ud83d'), 'no unpaired escape in the list JSON');
-  assert.equal(promptTitle(`${'a'.repeat(75)}😀${'b'.repeat(10)}`), `${'a'.repeat(75)}😀…`, 'a whole emoji before the cut stays');
-  assert.ok(mayRetitle({ title, prompt }), 'still the automatic title, so the model may rename it');
-});
-
-test('cutLine: the web gives the same title as the server (web/imagerefs.ts), so mayRetitle holds for a task made in the app', () => {
-  for (const line of ['short', 'x'.repeat(100), `${'a'.repeat(76)}😀tail${'z'.repeat(20)}`, `${'a'.repeat(75)}😀${'b'.repeat(10)}`, `${'é'.repeat(90)}`]) {
-    for (const max of [80, 120]) assert.equal(webCutLine(line, max), cutLine(line, max), `${max}: ${line}`);
-  }
-  assert.equal(cutLine(`${'a'.repeat(116)}👍 more`.padEnd(130, '.'), 120), `${'a'.repeat(116)}…`, 'the repeat job\'s about, cut at 120');
+test('promptTitle: the cut at 80 never splits an emoji (a lone surrogate failed the phones\' task list)', () => {
+  assert.equal(promptTitle(`${'a'.repeat(76)}😀 and more`), `${'a'.repeat(76)}…`);
+  assert.equal(promptTitle(`${'a'.repeat(75)}😀${'b'.repeat(10)}`), `${'a'.repeat(75)}😀…`);
 });
 
 test('promptTitle: strips [image #n] chips and attached-files blocks', () => {

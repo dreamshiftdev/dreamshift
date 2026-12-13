@@ -21,8 +21,8 @@ export function promptFirstLine(text: string): string {
   );
 }
 
-/** A line cut to `max` characters with "…", never through an emoji (server/firsttitle.ts `cutLine`, the same rule, so
- *  the server takes this title as the automatic one). */
+/** A line cut to `max` characters with "…", never through an emoji: half a surrogate pair is invalid JSON for the
+ *  phone apps' decoders. The server's first title (`promptTitle` in server/firsttitle.ts) uses it too, so both agree. */
 export function cutLine(line: string, max: number): string {
   if (line.length <= max) return line;
   const at = max - 3;
