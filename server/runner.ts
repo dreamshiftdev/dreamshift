@@ -111,7 +111,8 @@ import {
 import { uploadMayGo } from './routes/media.ts';
 import { STOPPED, cancelVoice, joinVoice, retriedForAgent, retryVoice, taskVoiceFiles, voiceForAgent, voiceGate, voiceMeta, type VoiceRef } from './voice.ts';
 import { approvedNote, checkApprovals, POLL_MS, type ApprovalDeps } from './approval.ts';
-import { resolveClaude } from './claudebin.ts';
+import { claudeInstalled, resolveClaude } from './claudebin.ts';
+import { claudePreflight, engineMissing } from './enginemissing.ts';
 import { heavyHooks, heavyInput, heavyOn, heavyPoll } from './heavy.ts';
 
 /** Claude Code for the sessions: the one shared resolver (claudebin.ts), else the name on the PATH. */
@@ -1665,6 +1666,12 @@ async function runTurn(task0: Task, text: string, mode: Mode, by: UserBy, askId?
 
 /** Runs a turn (`go`) and what follows it: errors into the outcome, the session's last entry, afterTurn. Also the
  *  second half of a turn a restart interrupted (reattach). */
+/** The error a turn ends with: an engine that is not installed in the person's words (enginemissing.ts), else the
+ *  error with the run-as wrapper's refusal. */
+export function turnErrorText(error: string, refusal: string | null, stderrTail?: string | null): string {
+  return engineMissing(error) ?? withStderrTail(withRefusal(error, refusal), stderrTail);
+}
+
 async function driveTurn(task: Task, run: Run, provider: Provider, go: () => Promise<void>) {
   run.engineKind = engineOf(provider);
   try {
@@ -1677,7 +1684,7 @@ async function driveTurn(task: Task, run: Run, provider: Provider, go: () => Pro
       // A refusal of the run-as wrapper (exit 2): its reason, so the error names the cause and is not retried. Any
       // other bare exit gets the last stderr (the SDK adds it only to processes it spawned itself), so it names its cause.
       if (run.stderrEnd && !run.refusal && BARE_EXIT.test(error.trim())) await Promise.race([run.stderrEnd(), new Promise((r) => setTimeout(r, 1000).unref())]);
-      run.outcome.error = withStderrTail(withRefusal(error, run.refusal ?? null), run.stderrTail?.text());
+      run.outcome.error = turnErrorText(error, run.refusal ?? null, run.stderrTail?.text());
     }
   } finally {
     // Also after a stop or an error (no result came): the next message's parent is the session's last entry.
@@ -1938,6 +1945,10 @@ function relayStart(run: Run, incog: boolean, attach?: RelaySnap): RelayStart | 
 /** Claude Code engine: the Claude account, or another Anthropic-compatible API (OpenRouter, Ollama, LM Studio, …). */
 async function runClaude(task: Task, run: Run, provider: Provider, message: string, evIds: string[] = [], attach?: RelaySnap) {
   const owner = isMultiplayer() ? taskOwner(task) : null;
+  // No Claude Code where this service starts the session: say so before anything starts (enginemissing.ts).
+  const startPlace = placeOf(task);
+  const missing = claudePreflight({ startsHere: !attach && !owner && !isRemote(startPlace) && !isMacPlace(startPlace), installed: claudeInstalled(), forced: process.env.TASKDESK_CLAUDE });
+  if (missing) throw new Error(missing);
   // Incognito (incognito.ts): the session runs in the task's box, with nothing of Taskdesk or the person.
   const incog = !!task.incognito;
   // Server mode: the account is picked once per session (the active one); a switch later does not move this session.
