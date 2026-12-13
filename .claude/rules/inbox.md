@@ -20,6 +20,8 @@ The Inbox (docs/inbox.md): every message other people send the person, in one li
 
 New mail uses the same recipient separators for address parsing, contact suggestions and validation (`splitAddressList` in `web/mailview.ts`). A comma inside a quoted display name stays part of that recipient, including while the name is still being typed.
 
+Slack follow-ups: `slackHits` accepts replies from either side in a thread already in this source's `known` keys. The other person's reply can reopen an answered thread without another mention. Match the whole thread key, never the channel alone (`server/inbox.test.ts`).
+
 See also (notes that name the same files; read them before you change shared rules): `cards-web`.
 
 Send timing (`server/inboxsend.ts`): the clock reads the cached outbox. Creating or restoring a waiting send publishes it to that cache only after the atomic write succeeds. A rejected request must never send later. Tests in `server/inboxsend.test.ts`.
