@@ -68,14 +68,17 @@ const APPIMAGE = LINUX_KIND === 'appimage' ? process.env.APPIMAGE : null;
 // waiter of its own starts the app (an AppImage from its file, not its mount) once this process is gone, and the app
 // quits the normal way (linux.cjs restartApp, #1110). Mac and Windows: Electron's relaunch, then exit.
 let restarting = false;
-function restart(opts) {
+function restart() {
   if (restarting) return;
   restarting = true;
+  // Never hand the new process the way this one was started: a `--server=` it has since saved itself, or a
+  // taskdesk:// link that is used up by now (a join that ran, a setup it watches) and would open again otherwise.
+  const args = platform.restartArgs(process.argv.slice(1));
   if (!LINUX) {
-    app.relaunch(opts);
+    app.relaunch({ args });
     return void app.exit(0);
   }
-  linux.restartApp({ app, plan: linux.restartPlan({ appImage: APPIMAGE, args: opts?.args }), log: (t) => console.log('[restart]', t) });
+  linux.restartApp({ app, plan: linux.restartPlan({ appImage: APPIMAGE, args }), log: (t) => console.log('[restart]', t) });
 }
 if (LINUX) for (const k of ['APPIMAGE', 'APPDIR', 'ARGV0', 'OWD']) delete process.env[k];
 
@@ -590,7 +593,7 @@ ipcMain.handle('server:join', (e, code) => {
   } catch (err) {
     return { ok: false, error: String(err?.message || err) };
   }
-  restart({ args: process.argv.slice(1).filter((a) => !a.startsWith('--server=')) });
+  restart();
   return { ok: true };
 });
 // The same tour screen's "Set up a new server" (older pages): the tour's server wizard (openWizard).
@@ -1195,7 +1198,7 @@ async function joinServer(code) {
     console.log(`[smoke] joined ${mesh.serverName(j.target)}`);
     return void app.exit(0);
   }
-  restart({ args: process.argv.slice(1).filter((a) => !a.startsWith('--server=') && !/^taskdesk:\/\//i.test(a)) });
+  restart();
 }
 
 async function load() {
@@ -1294,7 +1297,7 @@ function setServer(url) {
     showOffline({ ...state, body: String(err?.message || err), server: value, failed: true });
     return;
   }
-  restart({ args: process.argv.slice(1).filter((a) => !a.startsWith('--server=')) });
+  restart();
 }
 
 // Taskdesk is a normal app with a Dock icon and the menu bar. Should anything turn it into a UIElement (Electron does
@@ -2257,7 +2260,7 @@ function switchServer(id) {
   // new join code, and nothing logs the node we leave out of its network. The background nodes of the watchers end
   // first (the target's own one holds the folder and port the restarted app takes).
   leaving = true;
-  void stopAllWatchers().then(() => restart({ args: process.argv.slice(1).filter((a) => !a.startsWith('--server=') && !/^taskdesk:\/\//i.test(a)) }));
+  void stopAllWatchers().then(() => restart());
   return true;
 }
 
@@ -2299,7 +2302,7 @@ async function removeSavedServer(id) {
   if (r.switched) {
     leaving = true;
     await stopAllWatchers();
-    restart({ args: process.argv.slice(1).filter((a) => !a.startsWith('--server=') && !/^taskdesk:\/\//i.test(a)) });
+    restart();
     return true;
   }
   menu();
