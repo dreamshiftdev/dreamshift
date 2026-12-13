@@ -43,7 +43,7 @@ struct TaskdeskApp: App {
             .id(l10n.lang)
             .environment(\.locale, l10n.locale)
             .tint(Palette.ink)
-            // Every link (cards, messages): Safari, or Safari's in-app view when Settings › Behavior says so.
+            // Every link (cards, messages): Safari, or Safari's in-app view when Settings › Tasks and replies says so.
             .environment(\.openURL, RootLinks.open)
             .onOpenURL { url in
                 // otpauth://: a verification code to keep (a site's QR code, iOS's "Set Up Verification Codes Using").
@@ -165,7 +165,7 @@ enum RootLinks {
 /// in its own NavigationStack from Add server (`onClose`).
 struct PairView: View {
     @EnvironmentObject var store: Store
-    /// Opened from Settings › Server › Add server or the switcher in the task list (a sheet): Cancel closes it, and a
+    /// Opened from Settings › Updates and system › Add server or the switcher in the task list (a sheet): Cancel closes it, and a
     /// new server closes it once it is added and current. nil: the first start (no server yet).
     var onClose: (() -> Void)? = nil
     @Environment(\.scenePhase) private var phase
@@ -182,7 +182,7 @@ struct PairView: View {
         Form {
             Section {
                 // LocalizedStringKey keeps the **bold** of the key cap.
-                Text(LocalizedStringKey(tr("Scan any Taskdesk code: your server's setup code, a computer code or a phone code from Settings › Places › Taskdesk network.")))
+                Text(LocalizedStringKey(tr("Scan any Taskdesk code: your server's setup code, a computer code or a phone code from Settings › Environments › Taskdesk network.")))
                     .font(.callout)
                 scanner
                     .listRowInsets(EdgeInsets())

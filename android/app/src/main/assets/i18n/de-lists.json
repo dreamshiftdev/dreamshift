@@ -83,6 +83,7 @@
   "Failed scheduled runs, gates that failed or were too slow, jobs Taskdesk paused, stuck Bots and errors. Tap one to open its task.": "Fehlgeschlagene geplante Läufe, Gates, die fehlschlugen oder zu langsam waren, Jobs, die Taskdesk pausiert hat, hängende Bots und Fehler. Tipp auf einen, um seine Aufgabe zu öffnen.",
   "Failures get repaired at once.": "Fehler werden sofort repariert.",
   "Failures, last 7 days": "Fehler, letzte 7 Tage",
+  "Show all failures": "Alle Fehler zeigen",
   "Fingerprint or face requests: protected accounts, your computer, logins, cards, SMS codes, passkeys": "Anfragen per Fingerabdruck oder Gesicht: geschützte Konten, dein Computer, Logins, Karten, SMS-Codes, Passkeys",
   "Fold": "Einklappen",
   "Folder": "Ordner",
@@ -412,5 +413,9 @@
   "Who it asks": "Wen er fragt",
   "Ask the manager": "Den Manager fragen",
   "Manager": "Manager",
-  "Ask everyone": "Alle fragen"
+  "Ask everyone": "Alle fragen",
+  "Tasks and replies": "Aufgaben und Antworten",
+  "Maintenance": "Wartung",
+  "Usage and costs": "Nutzung und Kosten",
+  "Environments": "Umgebungen"
 }
