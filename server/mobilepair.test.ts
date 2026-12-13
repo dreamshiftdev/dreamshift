@@ -146,7 +146,7 @@ describe('pairing link', () => {
     const forbidden = { ok: false as const, status: 403, error: 'Forbidden' };
     const off = { ok: false as const, status: 409, error: 'off' };
     assert.deepEqual(pairReply(link, false), { status: 200, body: { url: link.url, host: link.host, port: 5272, mesh: false } });
-    // Both networks: the link stays, and the web offers the phone join code first.
+    // Both networks: the link stays, and the web offers the phone invite link first.
     assert.deepEqual(pairReply(link, true), { status: 200, body: { url: link.url, host: link.host, port: 5272, mesh: true } });
     // Taskdesk network only: no 503, no link and no token.
     assert.deepEqual(pairReply(noTs, true), { status: 200, body: { mesh: true } });

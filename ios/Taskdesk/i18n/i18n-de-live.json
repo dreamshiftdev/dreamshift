@@ -58,7 +58,6 @@
  "Built-in Claude prices: the price list was not fetched yet.": "Eingebaute Claude-Preise: Die Preisliste wurde noch nicht geladen.",
  "Cache hits": "Cache-Treffer",
  "Calls above 400k context": "Aufrufe über 400k Kontext",
- "Cannot join the Taskdesk network: {error}": "Beitritt zum Taskdesk-Netzwerk nicht möglich: {error}",
  "Cannot reach Taskdesk over the Taskdesk network. ({error})": "Taskdesk ist über das Taskdesk-Netzwerk nicht erreichbar. ({error})",
  "Cannot reach Taskdesk. Is Tailscale on? ({error})": "Taskdesk ist nicht erreichbar. Ist Tailscale an? ({error})",
  "Cannot reach the server over the Taskdesk network. ({error})": "Der Server ist über das Taskdesk-Netzwerk nicht erreichbar. ({error})",
@@ -436,5 +435,8 @@
  "Tap a server to switch to it. Notifications come from every saved server.": "Tippe auf einen Server, um zu ihm zu wechseln. Benachrichtigungen kommen von jedem gespeicherten Server.",
  "Server: {name}": "Server: {name}",
  "Not sent: switch to its server to send it.": "Nicht gesendet: Wechsle zu seinem Server, um sie zu senden.",
- "Switch to another server": "Zu einem anderen Server wechseln"
+ "Switch to another server": "Zu einem anderen Server wechseln",
+ "Cannot connect to the Taskdesk network: {error}": "Verbindung zum Taskdesk-Netzwerk nicht möglich: {error}",
+ "This {device} forgets Taskdesk. To switch to another server, disconnect and connect to it: press ⇧I in Taskdesk on your computer and scan the code, or open an invite link of the Taskdesk network.": "Dieses {device} vergisst Taskdesk. Um zu einem anderen Server zu wechseln, trenne und verbinde dich mit ihm: Drück ⇧I in Taskdesk auf deinem Computer und scanne den Code, oder öffne einen Einladungslink des Taskdesk-Netzwerks.",
+ "This {device} forgets the server. To switch to another server, disconnect and connect to it: press ⇧I in Taskdesk on your computer and scan the code, or open an invite link of the Taskdesk network.": "Dieses {device} vergisst den Server. Um zu einem anderen Server zu wechseln, trenne und verbinde dich mit ihm: Drück ⇧I in Taskdesk auf deinem Computer und scanne den Code, oder öffne einen Einladungslink des Taskdesk-Netzwerks."
 }

@@ -11,6 +11,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
@@ -57,6 +59,7 @@ import dev.taskdesk.mobile.tr
 import dev.taskdesk.mobile.secure.LoginsKey
 import dev.taskdesk.mobile.secure.Signed
 import dev.taskdesk.mobile.vault.Approve
+import dev.taskdesk.mobile.vault.ComputerCheck
 import dev.taskdesk.mobile.vault.LoginGrant
 import dev.taskdesk.mobile.vault.LoginVaultInfo
 import dev.taskdesk.mobile.vault.LoginsPage
@@ -128,7 +131,7 @@ private fun ApproveRow(busy: Boolean, enabled: Boolean = true, label: String = t
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun Page(title: String, onBack: () -> Unit, content: LazyListScope.() -> Unit) {
+internal fun Page(title: String, onBack: () -> Unit, state: LazyListState = rememberLazyListState(), content: LazyListScope.() -> Unit) {
     val p = LocalPalette.current
     Scaffold(
         containerColor = p.bg,
@@ -139,7 +142,7 @@ internal fun Page(title: String, onBack: () -> Unit, content: LazyListScope.() -
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = p.bg),
             )
         },
-    ) { pad -> LazyColumn(Modifier.padding(pad).fillMaxSize(), contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = 32.dp), content = content) }
+    ) { pad -> LazyColumn(Modifier.padding(pad).fillMaxSize(), state = state, contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = 32.dp), content = content) }
 }
 
 /**
@@ -460,7 +463,8 @@ private fun AddVaultDialog(vm: VaultModel, onDone: () -> Unit) {
 
 /**
  * Settings › Your computer (ios MacView): the channel to the person's computer, "Run on my computer without asking",
- * and the Computer guard: pairing this phone, how long one approval lasts, the requests and the access now.
+ * linking this phone with it, and on a Mac the Computer guard: how long one approval lasts, the requests and the access
+ * now. A Windows or Linux computer has no guard; its check is named per platform ([ComputerCheck]).
  */
 @Composable
 fun ComputerScreen(vm: VaultModel, onBack: () -> Unit) {
@@ -560,11 +564,15 @@ fun ComputerScreen(vm: VaultModel, onBack: () -> Unit) {
         }
         if (g != null) {
             val here = g.paired && g.phone != null && g.phone == myKey
-            val on = g.on ?: g.paired
-            item { Head(tr("Computer guard")) }
+            // The Computer guard is a Mac's alone (its signed Touch ID helper); a Windows or Linux computer only links.
+            val hasGuard = ComputerCheck.hasGuard(vm.computerPlatform)
+            val check = vm.computerCheck
+            val on = hasGuard && (g.on ?: g.paired)
+            item { Head(if (hasGuard) tr("Computer guard") else tr("Linked with this phone")) }
             item {
                 Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(tr("Computer guard: {state}", "state" to if (g.id == null) tr("computer offline") else if (g.connected) (if (on) tr("On") else tr("Off")) else "${if (on) tr("On") else tr("Off")} · ${tr("computer offline")}"), color = if (on) p.live else p.inkMuted)
+                    if (hasGuard) Text(tr("Computer guard: {state}", "state" to if (g.id == null) tr("computer offline") else if (g.connected) (if (on) tr("On") else tr("Off")) else "${if (on) tr("On") else tr("Off")} · ${tr("computer offline")}"), color = if (on) p.live else p.inkMuted)
+                    else if (g.id == null || !g.connected) Text(tr("Computer offline"), color = p.inkMuted)
                     // The phone app is paired with Taskdesk already; this line only says which phone approves the guard's requests.
                     if (g.paired || g.unpairQueued == true) Text(tr("Approvals: {where}", "where" to if (here) tr("On this phone") else if (g.unpairQueued == true) tr("Ending (the computer hears it when back)") else tr("On another phone")))
                     if (here && on) TextButton(onClick = { pickWindow = true }) { Text(tr("One approval lasts: {time}", "time" to (Signed.windows.firstOrNull { it.first == window }?.second ?: tr("2 hours")))) }
@@ -574,7 +582,7 @@ fun ComputerScreen(vm: VaultModel, onBack: () -> Unit) {
                         if (c != null) {
                             Panel {
                                 Text(tr("Did your computer show exactly {code}, and did you click Trust there?", "code" to c.second))
-                                HelpText(tr("Then your computer can approve website logins too: one approval here seals your on-request vaults to the computer's key."))
+                                HelpText(tr("Then your computer can approve website logins too, with {check}: one approval here seals your on-request vaults to the computer's key.", "check" to check))
                                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                     Button(onClick = { vm.confirmPairing(true) }, modifier = Modifier.weight(1f)) { Text(tr("Yes, the same code")) }
                                     OutlinedButton(onClick = { vm.confirmPairing(false) }) { Text(tr("No"), color = p.danger) }
@@ -599,7 +607,7 @@ fun ComputerScreen(vm: VaultModel, onBack: () -> Unit) {
                     if (here && g.unpairQueued != true) TextButton(onClick = { vm.unpair(g, keep = true) }, enabled = busy == null) { Text(tr("Stop approvals on this phone"), color = p.danger) }
                 }
             }
-            item { Foot(guardFooter(g, here, on, window)) }
+            item { Foot(if (hasGuard) guardFooter(g, here, on, window) else linkFooter(g, here, check)) }
         }
     }
     if (pickWindow) AlertDialog(
@@ -617,6 +625,13 @@ fun ComputerScreen(vm: VaultModel, onBack: () -> Unit) {
         },
         confirmButton = { TextButton(onClick = { pickWindow = false }) { Text(tr("Done")) } },
     )
+}
+
+/** A Windows or Linux computer: no guard there, only the linking (its commands ask in the desktop app itself). */
+private fun linkFooter(g: VaultMac, here: Boolean, check: String): String {
+    if (!g.connected && g.id != null && here) return tr("Your computer is offline right now; this is what it said last.")
+    if (here) return tr("Linked: your vaults are on this phone and on your computer, and either one approves website logins (on the computer with {check}). Commands there ask you in the desktop app once per task.", "check" to check)
+    return if (g.connected) tr("Link this phone to share your vaults with your computer; then it approves website logins too, with {check}. Commands there ask you in the desktop app once per task.", "check" to check) else tr("Your computer is not connected to Taskdesk right now.")
 }
 
 private fun guardFooter(g: VaultMac, here: Boolean, on: Boolean, window: Int): String {

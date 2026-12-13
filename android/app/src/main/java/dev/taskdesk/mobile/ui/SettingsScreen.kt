@@ -200,7 +200,7 @@ fun SettingsScreen(
                 item { Head(tr("Devices")) }
                 actions.computer?.let { c -> item { SettingsRow(tr("Your computer"), value = computerOnline?.let { if (it) tr("Connected") else tr("Offline") }, onClick = c) } }
                 actions.devices?.let { d -> item { SettingsRow(tr("Places"), onClick = d) } }
-                item { SetFoot(tr("Your computer: Run on my computer without asking and the Computer guard. Places: where agents run, and your computers and phones on the Taskdesk network.")) }
+                item { SetFoot(tr("Your computer: Run on my computer without asking, linking it with this phone, and on a Mac the Computer guard. Places: where agents run, and your computers and phones on the Taskdesk network.")) }
             }
 
             if (demo) {
