@@ -213,40 +213,17 @@ const fileOf = (person: string, slug: string) => {
   return path.join(dirOf(person), `${slug}.json`);
 };
 
-// A vault file that does not read is never saved over (#2536): a `never` vault's key lives only in it. One that does
-// not parse is set aside (setaside.ts); one that parses but is no vault of this version (most likely a later
-// version's, after going back) stays where it is, so that version still finds it. Either way the vault is not listed
-// and its slug stays taken (`slugTaken`).
-const toldShape = new Set<string>();
 function read(person: string, slug: string): StoredVault | null {
-  if (!SLUG.test(slug)) return null;
-  const file = fileOf(person, slug);
-  let v: StoredVault;
   try {
-    v = JSON.parse(fs.readFileSync(file, 'utf8')) as StoredVault;
+    const v = JSON.parse(fs.readFileSync(fileOf(person, slug), 'utf8')) as StoredVault;
+    if (!v || v.v !== 1 || !Array.isArray(v.items)) return null;
+    migrateKeep(v);
+    return v;
   } catch (e) {
-    // A missing file is no vault; a read error (EACCES, EMFILE) may pass, so only a parse error moves the file.
-    if (e instanceof SyntaxError) setAside(file, e);
+    // A file that does not parse is kept aside, never saved over: a `never` vault's key lives only in it.
+    if (e instanceof SyntaxError) setAside(fileOf(person, slug), e);
     return null;
   }
-  if (!v || v.v !== 1 || !Array.isArray(v.items)) {
-    if (!toldShape.has(file)) console.error(`[taskdesk] ${path.basename(file)} is not a vault this version reads; left as it is`);
-    toldShape.add(file);
-    return null;
-  }
-  migrateKeep(v);
-  return v;
-}
-/** A slug is taken while a file of it is in the person's folder: the vault, one that does not read, or its copy set
- *  aside. A new vault never writes over one, nor takes the slug a set-aside copy needs to open again (its AADs name it). */
-function slugTaken(person: string, slug: string): boolean {
-  let names: string[];
-  try {
-    names = fs.readdirSync(dirOf(person));
-  } catch {
-    return false;
-  }
-  return names.some((n) => n === `${slug}.json` || n.startsWith(`${slug}.json.broken-`));
 }
 /** A vault file from before several computers: its one computer box goes into the list (once; not after the day). */
 export function migrateKeep(v: StoredVault, now = Date.now()): boolean {
@@ -732,7 +709,7 @@ export function createVault(person: string, input: { name: unknown; level: unkno
   if (other && other.manager !== 'taskdesk') throw new Error(`${other.name} is a connected vault already: pick another name.`);
   // A renamed vault keeps its slug (renameVault): a new vault with that old name gets the next free one.
   let slug = base;
-  for (let i = 2; slugTaken(person, slug) || loginVaultsOf(person).some((x) => x.slug === slug); i++) slug = `${base.slice(0, 36)}-${i}`;
+  for (let i = 2; read(person, slug) || loginVaultsOf(person).some((x) => x.slug === slug); i++) slug = `${base.slice(0, 36)}-${i}`;
   if (level !== 'free' && !hasDevice(person)) throw new Error(NO_DEVICE);
   const e = createECDH('prime256v1');
   e.generateKeys();
