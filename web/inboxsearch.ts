@@ -62,7 +62,7 @@ export function parseSearch(q: string): InboxSearch {
   for (const t of s.tokens) {
     const v = norm(t.value.trim());
     if (!t.key) {
-      if (!/[\p{L}\p{N}]/u.test(v)) continue;
+      if (!/[\p{L}\p{N}\p{Extended_Pictographic}\p{S}]/u.test(v)) continue;
       (t.neg ? s.not : s.terms).push(v);
       continue;
     }

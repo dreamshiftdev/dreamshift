@@ -35,6 +35,8 @@ test("parseSearch: words, phrases, -words and operators; unknown prefixes stay w
   assert.equal(parseSearch("in:later").in, "snoozed");
   assert.equal(parseSearch("is:starred").starred, true);
   assert.deepEqual(parseSearch("  -  ").terms, [], "nothing to search");
+  assert.deepEqual(parseSearch("🔥").terms, ["🔥"], "an emoji is a search term");
+  assert.deepEqual(parseSearch("!!!").terms, [], "punctuation alone is not");
   assert.deepEqual(parseSearch("-from:jane").notFrom, ["jane"]);
   assert.deepEqual(parseSearch("-from:jane").from, []);
   assert.deepEqual(parseSearch("-to:max").notTo, ["max"]);
@@ -95,6 +97,9 @@ test("searchThreads: every view, newest first", () => {
   const list = [th("old", { lastAt: now - 5000 }), th("done", { state: "done", lastAt: now - 100 }), th("later", { snoozeUntil: now + 1, lastAt: now - 50 }), th("other", { subject: "Lunch", messages: [] , people: ["Bob"] })];
   assert.deepEqual(searchThreads(list, "price", now).map((t) => t.id), ["later", "done", "old"]);
   assert.deepEqual(searchThreads(list, "", now), []);
+  const fire = th("f", { messages: [{ id: "1", from: "J", at: now, text: "ship it 🔥 today" }] });
+  assert.deepEqual(searchThreads([fire], "🔥", now).map((t) => t.id), ["f"], "an emoji search finds the conversation");
+  assert.deepEqual(searchThreads([fire], "🔥 tomorrow", now), [], "the emoji counts in a mixed query too");
 });
 
 test("highlight and snippetOf: the found words marked, accents too", () => {
