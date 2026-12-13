@@ -5,6 +5,8 @@
 // the same API routes as the app, in process (no HTTP call to the service itself) and with the agent's Ctx: in
 // multiplayer that is the task's owner with actor { kind: 'agent' }, so the same rules apply as for the owner's own
 // clicks, and settings, places and accounts are the owner's. In single-user mode the Ctx is LOCAL_CTX, as for the app.
+import { changeStack, currentStack, stacksOf, stackUnfinished } from './stackflow.ts';
+import { stackSummary } from './stack.ts';
 import { mayRetitle } from './firsttitle.ts';
 import os from 'node:os';
 import { activity } from './activity.ts';
@@ -514,6 +516,7 @@ function taskdeskToolDefs(taskId: string, outcome: () => ToolOutcome): ToolDef[]
       },
     ),
     closeQuestionTool(taskId, n, outcome),
+    decisionsTool(taskId, n),
     reactTool(taskId, n),
     ...(computer ? [runOnMacTool(taskId, n, outcome, computer)] : []),
     def(
@@ -594,6 +597,9 @@ function taskdeskToolDefs(taskId: string, outcome: () => ToolOutcome): ToolDef[]
         const held = questionOnlyDone(taskId, args.summary);
         if (held === 'no-answer') return text(`${n} only asked a question (question only): answer it in plain chat text first, in full. The done card from before stays; no new card. Then end your turn.`, true);
         if (held === 'keep') return text(`Not shown: ${n} only asked a question (question only), and the done card from before shows again under your answer. Your chat answer is the whole reply; do not repeat it. End your turn now.`);
+        // A decision stack with cards that still wait, picks not handed over or work still running: not done yet.
+        const stackLeft = stackUnfinished(taskId);
+        if (stackLeft.length) return text(`Not done yet: your decision stack still has ${stackLeft.length} open card${stackLeft.length === 1 ? '' : 's'}:\n${stackLeft.slice(0, 12).map((l) => `- ${l}`).join('\n')}\nKeep working on the decided ones (status done or failed when finished), withdraw cards that no longer apply, and wait for ${n}'s answers (they come as messages). Call report_done once nothing is left.`, true);
         // Done means shipped: no done card (it has Archive) while a PR it names is still open.
         const prs = prRefs([args.summary, ...(args.links ?? []).map((l) => l.url)]);
         if (prs.length) {
@@ -1305,6 +1311,50 @@ export function closeQuestionTool(taskId: string, n: string, outcome: () => Tool
       if (o.ask && !left.some((a) => a.id === o.ask?.id)) o.ask = left[left.length - 1] ?? null;
       if (!left.length && getTask(taskId)?.pending === 'ask') updateTask(taskId, { status: 'input', pending: 'reply' });
       return text(`Closed: ${hit.map((a) => `"${a.question}"`).join(', ')}.${left.length ? ` Still open: ${left.map((a) => `"${a.question}"`).join(', ')}.` : ' No question is open now.'}`);
+    },
+  );
+}
+
+// ---------- Decision stack (stack.ts, stackflow.ts) ----------
+
+const stackOption = z.object({ label: z.string().describe('1-5 words'), reply: z.string().optional().describe('What you read when it is picked; default: the label. Write it so it stands on its own.'), description: z.string().optional().describe('A few words under the label') });
+const stackCard = z.object({
+  id: z.string().describe('Your id for the card, short and stable, e.g. "pr-2059". Answers and status use it.'),
+  question: z.string().describe('The decision, short, standing on its own (e.g. "#2059 Gateway: refuse private network URLs").'),
+  context: z.string().optional().describe('2-4 short lines: what changes for the person, what you checked (Markdown).'),
+  links: z.array(linkSchema).optional().describe('The PR, the issue, a diff.'),
+  options: z.array(stackOption).min(1).max(9).describe('The choices, your recommendation FIRST (key 1).'),
+  explain: z.string().optional().describe('Plain words for "?", written now so the person needs no turn of yours: what it means for them, as if explaining to someone outside the project. 2-4 sentences.'),
+  risks: z.array(z.string()).max(6).optional().describe('Short risks, one line each.'),
+  after: z.array(z.string()).optional().describe('Ids of cards this one waits for (it shows "waits for …"; the person may still decide it).'),
+  items: z.array(z.object({ label: z.string(), url: z.string().optional() })).max(20).optional().describe('A group card: several things decided together (e.g. three small PRs). All are ticked; the person may leave some out.'),
+});
+
+/** The `decisions` tool: a decision stack in this task (docs/cards.md "Decision stack"). */
+export function decisionsTool(taskId: string, n: string): ToolDef {
+  return def(
+    'decisions',
+    `A decision stack: put MANY prepared decisions (3 or more independent ones, e.g. a round of PRs, a pile of mails to sort) up at once instead of one ask_user card each. ${n} goes through them with 1-9 and never waits for you; each answer reaches you as a message ("[Decision stack …]") a few seconds after the pick, also while you work, so start on it at once (workers for independent ones) and do NOT end your turn just to wait. Prepare every card fully first (crosscheck, recommendation first, plain-words explain and risks). Later calls change the same stack: update cards (a decision changes another, master moved), withdraw ones that no longer apply, reorder, and set status per decided card (running, done, failed; back with a note when it needs ${n} again). Call it with no arguments to read the stack's state (after a restart or compaction). An ask_user card still shows in front of the stack. report_done is refused while cards wait or run.`,
+    {
+      title: z.string().optional().describe('The stack\'s name, e.g. "PR round 2" (when you start one).'),
+      fresh: z.boolean().optional().describe('Start a new stack even though one is open (the open one stays).'),
+      add: z.array(stackCard).max(50).optional().describe('New cards, in the order to decide them.'),
+      update: z.array(stackCard.partial().extend({ id: z.string(), why: z.string().optional().describe(`One line for ${n}: what changed`) })).optional().describe(`Change cards. A new question, options or items voids a decision not yet started; the card shows "Changed" and waits for ${n} again.`),
+      withdraw: z.array(z.object({ id: z.string(), why: z.string().describe(`One line for ${n}`) })).optional().describe('Take cards off the stack.'),
+      order: z.array(z.string()).optional().describe('Card ids to put first, in this order.'),
+      status: z
+        .array(z.object({ id: z.string(), state: z.enum(['running', 'done', 'failed', 'back']), note: z.string().optional().describe('One line: what happened, or why it needs the person again (required for back)'), link: linkSchema.optional() }))
+        .optional()
+        .describe('What you did with decided cards.'),
+    },
+    async (args) => {
+      const any = args.add?.length || args.update?.length || args.withdraw?.length || args.order?.length || args.status?.length;
+      if (!any && !args.title) {
+        const ev = currentStack(taskId) ?? stacksOf(taskId).at(-1);
+        return text(ev ? stackSummary({ title: ev.title, cards: ev.cards, ...(ev.closed ? { closed: ev.closed } : {}) }) : 'No decision stack in this task yet. Start one with `add` and a `title`.');
+      }
+      const r = changeStack(taskId, args as never);
+      return text(r.text, !!r.error);
     },
   );
 }
