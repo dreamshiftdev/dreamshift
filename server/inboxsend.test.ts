@@ -169,6 +169,49 @@ test('cancel puts back a pending snooze without overwriting a newer one', async 
   }
 });
 
+test('the outbox refuses oversized new mail before any of its fields are cut', async () => {
+  const key = 'long-compose';
+  const sendAt = now + 60_000;
+  const input = { key, kind: 'compose', source: src.id, sendAt };
+  const body = { to: 'ann@example.com', text: 'Hello' };
+  for (const [field, max] of Object.entries({ subject: 500, text: 50_000, to: 4000, cc: 4000, bcc: 4000 })) {
+    const r = await api('POST', '/api/inbox/outbox', { ...input, body: { ...body, [field]: 'a'.repeat(max + 1) } });
+    assert.equal(r.status, 400, field);
+    assert.ok(!out.readOut(null).items.some((i) => i.id === key));
+  }
+  const exact = { ...body, subject: 's'.repeat(500), text: 'a'.repeat(50_000) };
+  const accepted = await api('POST', '/api/inbox/outbox', { ...input, body: exact });
+  assert.equal(accepted.status, 200);
+  assert.deepEqual(accepted.body.item.body, exact);
+  await out.cancelSend(null, key);
+});
+
+test('a long reply or forward is refused before the draft is cleared or the conversation archived', async () => {
+  const id = await thread('long-reply');
+  await api('POST', `/api/inbox/threads/${id}`, { draft: 'Keep this draft' });
+  const input = { key: 'long-reply', kind: 'reply', thread: id };
+  const before = sent.length;
+  for (const mode of ['reply', 'all', 'forward']) {
+    for (const [field, max] of Object.entries({ text: 20_000, to: 2000, cc: 2000 })) {
+      const body = { mode, text: 'Hello', to: 'ann@example.com', [field]: 'a'.repeat(max + 1) };
+      const r = await api('POST', '/api/inbox/outbox', { ...input, body });
+      assert.equal(r.status, 400, `${mode} ${field}`);
+      assert.equal((await api('POST', `/api/inbox/threads/${id}/send`, body)).status, 400);
+    }
+  }
+  assert.equal(inbox.findThread(null, id)?.draft?.text, 'Keep this draft');
+  assert.equal(inbox.findThread(null, id)?.state, 'draft');
+  assert.ok(!out.readOut(null).items.some((i) => i.id === input.key));
+  assert.equal(sent.length, before);
+  const text = 'a'.repeat(19_999) + 'Z';
+  const r = await api('POST', '/api/inbox/outbox', { ...input, body: { text }, sendAt: now + 60_000 });
+  assert.equal(r.status, 200);
+  await out.fire(null, input.key);
+  assert.equal(sent.length, before + 1);
+  const mime = Buffer.from(sent.at(-1)!.raw, 'base64url').toString();
+  assert.equal(Buffer.from(mime.split('\r\n\r\n')[1], 'base64').toString(), text);
+});
+
 test('send later: persisted, the thread goes to Done with "Scheduled", out at its time; cancel is undone by restore', async () => {
   const id = await thread('t5');
   const at = Date.UTC(2026, 11, 10, 7, 0); // tomorrow 8:00 in Berlin

@@ -15,6 +15,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
+import { REPLY_MAX } from './inboxlimits.ts';
 import { DATA_DIR, broadcast } from './store.ts';
 import { AUTO_DEFAULT, cleanLevel, cleanState, keptThreads, lastOther, MAX_MESSAGES, MAX_THREADS, type AutoDraft, type InboxData, type InboxMessage, type InboxSource, type InboxThread, type SourceSync, type ThreadState } from '../web/inbox-rules.ts';
 
@@ -399,7 +400,7 @@ function setDraftOn(t: InboxThread, draft: unknown, by: 'agent' | 'person') {
     return;
   }
   const d = typeof draft === 'string' ? { text: draft } : (draft as Record<string, unknown>);
-  const text = typeof d?.text === 'string' ? d.text.slice(0, 20000) : '';
+  const text = typeof d?.text === 'string' ? d.text.slice(0, REPLY_MAX.text) : '';
   if (!text.trim()) throw new Error('draft text is empty');
   // A draft being sent is never changed (the send records the text it sent). A draft the person edited is never
   // overwritten by the agent's next sync, unless the agent says `replace`.

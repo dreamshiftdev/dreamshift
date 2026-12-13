@@ -8,6 +8,7 @@ import { composeMail, fetchThread, gmailAction, mirrorAction, readable, readAgen
 import { slackReplyTarget, type InboxThread } from '../web/inbox-rules.ts';
 import { answeredToDone, applyMirror, markMirrored, readInbox, retireAgent, setSourceSync, upsertThread } from './inbox.ts';
 import { getTask, updateTask } from './store.ts';
+import { COMPOSE_MAX, REPLY_MAX, sendTooLong, type ComposeFields } from './inboxlimits.ts';
 import { isNudged, settleFollowUps } from './inboxsend.ts';
 import { send } from './runner.ts';
 import { managerRound } from './inboxmanager.ts';
@@ -92,7 +93,7 @@ export function sendInput(t: Pick<InboxThread, 'ext' | 'messages'>, s: InboxSour
     const r = slackReplyTarget(t);
     return { ...base, channelId: r.channel, threadTs: r.threadTs, ...(how.broadcast === true ? { broadcast: true } : {}) };
   }
-  const own = (v: unknown) => (typeof v === 'string' && v.trim() ? v.replace(/[\r\n]+/g, ' ').trim().slice(0, 2000) : undefined);
+  const own = (v: unknown) => (typeof v === 'string' && v.trim() ? v.replace(/[\r\n]+/g, ' ').trim().slice(0, REPLY_MAX.line) : undefined);
   const mode = how.mode === 'reply' || how.mode === 'forward' ? how.mode : undefined;
   const msg = typeof how.msg === 'string' && t.messages.some((m) => m.id === how.msg) ? how.msg : undefined;
   // A forward's attachments the person kept: their numbers in the message (default all).
@@ -260,26 +261,18 @@ export async function sendInCode(person: string | null, input: SendInput): Promi
 
 /** The person's New mail (C), sent as a new Gmail thread with their own connector, in code: no agent, no model call.
  *  Only the recipients, subject and text the person typed; the route refuses agents. */
-export type ComposeFields = { to?: unknown; cc?: unknown; bcc?: unknown; subject?: unknown; text?: unknown };
-/** Fields longer than this are refused, never cut: a cut address could be another real address. */
-export const COMPOSE_MAX = { line: 4000, subject: 500, text: 50_000 };
-export function composeTooLong(f: ComposeFields): string | null {
-  const len = (v: unknown) => (typeof v === 'string' ? v.length : 0);
-  if (len(f.to) > COMPOSE_MAX.line || len(f.cc) > COMPOSE_MAX.line || len(f.bcc) > COMPOSE_MAX.line) return 'Too many recipients in one field.';
-  if (len(f.subject) > COMPOSE_MAX.subject) return 'The subject is too long.';
-  if (len(f.text) > COMPOSE_MAX.text) return 'The text is too long for one mail.';
-  return null;
-}
+export { COMPOSE_MAX, type ComposeFields } from './inboxlimits.ts';
+export const composeTooLong = (f: ComposeFields) => sendTooLong('compose', f);
 export function composeInput(s: InboxSource, f: ComposeFields): ComposeInput {
   const line = (v: unknown, n: number) => (typeof v === 'string' ? v.replace(/[\r\n]+/g, ' ').trim().slice(0, n) : '');
   return {
     connector: s.connector,
     account: s.account,
-    to: line(f.to, 4000),
-    ...(line(f.cc, 4000) ? { cc: line(f.cc, 4000) } : {}),
-    ...(line(f.bcc, 4000) ? { bcc: line(f.bcc, 4000) } : {}),
-    subject: line(f.subject, 500),
-    text: typeof f.text === 'string' ? f.text.slice(0, 50_000) : '',
+    to: line(f.to, COMPOSE_MAX.line),
+    ...(line(f.cc, COMPOSE_MAX.line) ? { cc: line(f.cc, COMPOSE_MAX.line) } : {}),
+    ...(line(f.bcc, COMPOSE_MAX.line) ? { bcc: line(f.bcc, COMPOSE_MAX.line) } : {}),
+    subject: line(f.subject, COMPOSE_MAX.subject),
+    text: typeof f.text === 'string' ? f.text.slice(0, COMPOSE_MAX.text) : '',
   };
 }
 export async function composeInCode(person: string | null, s: InboxSource, f: ComposeFields): Promise<ComposeResult> {

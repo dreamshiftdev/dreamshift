@@ -14,6 +14,7 @@ import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { DATA_DIR, broadcast } from './store.ts';
 import { findThread, markSent, readInbox, updateThread, type InboxThread } from './inbox.ts';
+import { sendTooLong } from './inboxlimits.ts';
 import { isMultiplayer, listPeople } from './people.ts';
 import { cleanRemind, cleanSendAt, cleanZone, dueSends, followUpStep, pruneItems, remindAt, tooLate, undoSecondsOf, type FollowUp, type OutBody, type OutData, type OutItem, type UndoSeconds } from '../web/sendlater.ts';
 
@@ -87,19 +88,12 @@ export function setUndoSeconds(person: string | null, v: unknown): UndoSeconds {
 const str = (v: unknown, max: number) => (typeof v === 'string' ? v.slice(0, max) : undefined);
 /** The person's send, only its known fields (exactly as typed: no trimming, Undo puts it back as it was). */
 function cleanBody(kind: 'reply' | 'compose', b: Record<string, unknown>): OutBody {
+  const error = sendTooLong(kind, b);
+  if (error) throw new Error(error);
   const out: OutBody = {};
-  const text = str(b.text, 50_000);
-  if (text !== undefined) out.text = text;
-  for (const k of ['to', 'cc'] as const) {
-    const v = str(b[k], 4000);
-    if (v !== undefined) out[k] = v;
-  }
-  if (kind === 'compose') {
-    const bcc = str(b.bcc, 4000);
-    if (bcc !== undefined) out.bcc = bcc;
-    const subject = str(b.subject, 500);
-    if (subject !== undefined) out.subject = subject;
-  } else {
+  const fields = kind === 'compose' ? ['text', 'to', 'cc', 'bcc', 'subject'] as const : ['text', 'to', 'cc'] as const;
+  for (const k of fields) if (typeof b[k] === 'string') out[k] = b[k];
+  if (kind === 'reply') {
     if (b.mode === 'reply' || b.mode === 'all' || b.mode === 'forward') out.mode = b.mode;
     const msg = str(b.msg, 200);
     if (msg) out.msg = msg;

@@ -56,6 +56,7 @@ import os from 'node:os';
 import fs from 'node:fs';
 import path from 'node:path';
 import { createTask, getTask, listTasks, onChange, updateTask, type Task } from '../store.ts';
+import { sendTooLong } from '../inboxlimits.ts';
 import { settleFollowUps, startOutbox, type OutItem, type SendResult as OutSendResult } from '../inboxsend.ts';
 import { agendaFor } from '../inboxcalendar.ts';
 import { dayOf, parseDay, zoneOf } from '../../web/inboxcalendar.ts';
@@ -255,6 +256,8 @@ async function composeOnce(person: string | null, body: Record<string, unknown>)
  *  to the conversation's agent (other channels). The route's Send and a send that waited (server/inboxsend.ts: the
  *  undo window, Send later) both go through here. Never an agent's (the callers check). */
 export async function sendNow(person: string | null, id: string, body: Record<string, unknown>): Promise<{ status: number; body: Record<string, unknown> }> {
+  const long = sendTooLong('reply', body);
+  if (long) return { status: 400, body: { error: long } };
   const was = stateOf(findThread(person, id));
   // The person's own compose: Reply (sender only), Reply all, Forward, and recipients they typed (mail only).
   const how: SendHow = { mode: body.mode as SendHow['mode'], msg: body.msg as string, to: body.to as string, cc: body.cc as string, files: body.files, broadcast: body.broadcast };
@@ -264,7 +267,7 @@ export async function sendNow(person: string | null, id: string, body: Record<st
     if (!cur || !src) return { status: 404, body: { error: 'No such thread' } };
     if (src.channel !== 'email' || !sendsInCode(src)) return { status: 400, body: { error: 'Forward works for mail read through a Gmail connector.' } };
     if (typeof how.to !== 'string' || !how.to.includes('@')) return { status: 400, body: { error: 'Name who to forward it to.' } };
-    const text = typeof body.text === 'string' ? body.text.slice(0, 20000) : '';
+    const text = typeof body.text === 'string' ? body.text : '';
     const r = await sendInCode(person, sendInput(cur, src, text, how));
     if (!r.ok) return { status: 400, body: { error: r.error ?? 'Could not forward' } };
     const sent = recordSent(person, id, { messageId: r.messageId, url: r.url, text: `Fwd → ${how.to}${r.files ? ` (${r.files === 1 ? '1 attachment' : `${r.files} attachments`})` : ''}${text.trim() ? `\n\n${text}` : ''}`, to: how.to });
