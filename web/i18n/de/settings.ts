@@ -799,4 +799,11 @@ export const DE_SETTINGS: Record<string, string> = {
   "Production dashboards and other sensitive sites: their sign-ins are deleted when a task's turn ends, so no agent stays signed in.": "Produktions-Dashboards und andere sensible Websites: Ihre Anmeldungen werden gelöscht, wenn der Zug einer Aufgabe endet, damit kein Agent angemeldet bleibt.",
   "Only an admin changes this list.": "Nur ein Admin ändert diese Liste.",
   "No sites yet": "Noch keine Websites",
+  "Careful": "Vorsichtig",
+  "Every site uses the default exit": "Alle Websites nutzen den Standard-Ausgang",
+  "{n} sites through {exit}": "{n} Websites über {exit}",
+  "Remove {site}": "{site} entfernen",
+  "Find a site": "Website finden",
+  "Search {n} sites": "{n} Websites durchsuchen",
+  "No site matches “{q}”": "Keine Website passt zu „{q}“",
 };

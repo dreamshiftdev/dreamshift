@@ -48,6 +48,7 @@ export type SettingsId =
   | "email"
   | "chats"
   | "browser"
+  | "browser-sites"
   | "reports"
   | "care"
   | "profile"
@@ -100,6 +101,7 @@ const ICON: Record<SettingsId, keyof typeof I> = {
   secrets: "key",
   webhooks: "external",
   browser: "globe",
+  "browser-sites": "globe",
   mac: "laptop",
   import: "download",
   phone: "phone",
