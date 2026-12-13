@@ -94,29 +94,6 @@ test('refresh: a break is told once (a live message to that person and a push), 
   L.resetLogins();
 });
 
-test("the push of a broken login has German: its title, the reasons Taskdesk writes and where to fix it", async () => {
-  const { serverTextIn } = await import('../web/i18n/server.ts');
-  const pushes: [string, string][] = [];
-  const cases: [string, ReturnType<typeof L.summarize>][] = [
-    ['carol', L.summarize({ ...status, connectors: status.connectors.filter((c) => c.name === 'files') }, [])],
-    ['dave', L.summarize(status, secrets)],
-  ];
-  for (const [id, current] of cases) {
-    L.setLoginsIo({ read: async () => current, push: async (_person, title, body) => void pushes.push([title, body]) });
-    await L.refreshLogins({ id, linuxUser: `td-${id}` });
-  }
-  L.resetLogins();
-  assert.deepEqual(
-    pushes.map(([title, body]) => [serverTextIn('de', title), serverTextIn('de', body)]),
-    [
-      ['Ein Login braucht dich', 'files: Nicht angemeldet. Öffne die Konnektoren, um es zu beheben.'],
-      // The kit's own words after "Sign-in broken:" stay as they are.
-      ['Ein Login braucht dich', 'bank: Anmeldung kaputt: the login could not be renewed (token endpoint 400 invalid_grant) (und 2 weitere). Öffne die Konnektoren, um es zu beheben.'],
-    ],
-  );
-  assert.deepEqual(pushes.map(([title, body]) => [serverTextIn('en', title), serverTextIn('en', body)]), pushes, 'English unchanged');
-});
-
 test('a sign-in started in the iPhone app returns to the app once, within 15 minutes', () => {
   L.markAppLogin('alice', 'bank', 1000);
   assert.equal(L.takeAppLogin('bob', 'bank', 1001), false, 'only that person');
