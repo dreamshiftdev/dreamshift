@@ -150,7 +150,12 @@ test('mrkdwn out, plain text in', () => {
   assert.equal(sl.reactionName('🦄'), null);
 });
 
-test('mrkdwn: a one-line ``` span keeps its first word', () => {
+test('mrkdwn: a command keeps its first word, on a card and in a one-line ``` span', async () => {
+  const ch = await import('./channels.ts');
+  for (const command of ['sudo systemctl restart nginx', 'reboot', 'cd app\nnpm test']) {
+    const card = ch.cardAsk({ id: 'a', at: 1, kind: 'ask', question: 'Run it?', options: [], links: [], commands: [{ label: 'Run', command }] } as never);
+    assert.ok(sl.toSlack(card).includes('```' + command + '```'), command);
+  }
   assert.equal(sl.toSlack('```sudo systemctl restart nginx```'), '```sudo systemctl restart nginx```');
   assert.equal(sl.toSlack('```reboot```'), '```reboot```');
   assert.equal(sl.toSlack('```\ncd app\nnpm test\n```'), '```cd app\nnpm test```');
