@@ -126,7 +126,10 @@ export function registryId(registryName, title = '') {
   if (words.length) return words.join('-')
   const labels = (registryName.split('/')[0] ?? '').toLowerCase().split('.')
   const owner = registryName.startsWith('io.github.') ? labels[2] : labels[1]
-  return slug(owner || registryName.split('/').pop() || registryName)
+  const pkg = slug(registryName.split('/').pop() || registryName)
+  const own = slug(owner || pkg)
+  // A publisher literally named "mcp" (or "server"/"remote") must not give the bare generic word either.
+  return own && !['mcp', 'server', 'remote'].includes(own) ? own : slug(`${own || 'mcp'}-${pkg}`)
 }
 
 function fromRegistry({ server }) {

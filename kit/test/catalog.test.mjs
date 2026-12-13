@@ -15,6 +15,9 @@ test('registryId: a title that is only "mcp" takes the publisher (never a bare "
   assert.equal(registryId('com.notion/mcp', 'mcp'), 'notion')
   assert.equal(registryId('com.stripe/mcp', 'MCP Server'), 'stripe')
   assert.equal(registryId('io.github.acme/mcp', 'mcp'), 'acme')
+  // A publisher literally named "mcp": publisher plus package, never the bare word.
+  assert.equal(registryId('com.mcp/mcp', 'MCP'), 'mcp-mcp')
+  assert.equal(registryId('io.github.mcp/mcp-server', 'MCP Server'), 'mcp-mcp-server')
 })
 
 test('trustOf: the service itself, on its own domain', () => {
