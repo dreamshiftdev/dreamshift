@@ -163,7 +163,9 @@ export const SETTINGS_INDEX: SettingsEntry[] = [
   { section: "accounts", label: "Ollama and LM Studio", group: "Providers", words: "ollama lm studio local models offline llama", find: "Open source" }, // i18n-ignore
   { section: "accounts", label: "Custom endpoint", group: "Providers", words: "custom anthropic compatible endpoint base url proxy", find: "Add" }, // i18n-ignore
   // Places
-  { section: "places", label: "Where agents run", words: "places server my devices ssh machine host add a place default remove device network" }, // i18n-ignore
+  { section: "places", label: "Add environment", words: "where agents run environments places map list ssh machine host add a place default" }, // i18n-ignore
+  { section: "places", label: "Server", words: "this server where new tasks run default place" }, // i18n-ignore
+  { section: "places", label: "My devices", words: "my devices computers phones machines remove device network runs agents" }, // i18n-ignore
   // Memory
   { section: "memory", label: "Memory", words: "remember notes facts what agents know about me" }, // i18n-ignore
   { section: "memory", label: "How agents remember", words: "mode taskdesk memory native own off claude code codex antigravity" }, // i18n-ignore
@@ -255,7 +257,8 @@ export const SETTINGS_INDEX: SettingsEntry[] = [
   { section: "people", label: "Tailscale login", group: "Add a person", words: "login email sign in new person", only: ["mp"] }, // i18n-ignore
   { section: "people", label: "Admin", group: "Add a person", words: "admin new person may manage people accounts", only: ["mp"] }, // i18n-ignore
   // Taskdesk network
-  { section: "places", label: "Add a device", group: "Taskdesk network", words: "invite link join code connect add computer add phone", find: "Taskdesk network" }, // i18n-ignore
+  { section: "places", label: "Add a phone", group: "Taskdesk network", words: "invite link join code connect add phone qr add a device", find: "Taskdesk network" }, // i18n-ignore
+  { section: "places", label: "Add a computer", group: "Taskdesk network", words: "invite link join code connect add computer desktop app add a device", find: "Taskdesk network" }, // i18n-ignore
   { section: "places", label: "SSH over the Taskdesk network", words: "ssh port 22 lockdown mesh terminal" }, // i18n-ignore
   { section: "places", label: "Shared links", words: "share links port preview network" }, // i18n-ignore
   // Telegram (Messenger.tsx)

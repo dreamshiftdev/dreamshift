@@ -252,15 +252,17 @@ object SettingsTree {
     /** Settings › Environments (DevicesScreen). */
     object Places {
         const val ADD_ENVIRONMENT = "Add environment"
+        const val SERVER = "Server"
+        const val MY_DEVICES = "My devices"
         const val NETWORK = "Taskdesk network"
         const val ADD_PHONE = "Add a phone"
         const val ADD_COMPUTER = "Add a computer"
-        const val DEVICES = "Devices on the network"
         const val SHARED_LINKS = "Shared links"
         val groups = listOf(
             Group("", listOf(ADD_ENVIRONMENT)),
+            Group(SERVER, emptyList()),
+            Group(MY_DEVICES, emptyList()),
             Group(NETWORK, listOf(ADD_PHONE, ADD_COMPUTER)),
-            Group(DEVICES, emptyList()),
             Group(SHARED_LINKS, emptyList()),
         )
     }
@@ -361,12 +363,12 @@ object SettingsTree {
     object Browser {
         const val LIVE_VIEW = "Live view"
         const val EXITS = "Network exit per site"
-        const val ALL_OTHER = "All other sites"
-        const val ADD_SITE = "Add a site"
         const val SIGN_OUT = "Sign out after each task"
+        const val ADD_SITE = "Add a site"
+        // On the child page Network exit per site (not in the spec, like the web's `browser-sites`).
+        const val ALL_OTHER = "All other sites"
         val groups = listOf(
-            Group("", listOf(LIVE_VIEW)),
-            Group(EXITS, listOf(ALL_OTHER, ADD_SITE)),
+            Group("", listOf(LIVE_VIEW, EXITS)),
             Group(SIGN_OUT, listOf(ADD_SITE)),
         )
     }

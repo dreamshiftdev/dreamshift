@@ -164,7 +164,7 @@
       { "title": "Asks for access", "rows": [], "on": ["ios", "android"], "why": "approvals happen on the phone" },
       { "title": "Account access now", "rows": [], "on": ["ios", "android"], "why": "approvals happen on the phone" },
       { "title": "Connectors that ask you", "rows": [], "on": ["ios", "android"], "why": "approvals happen on the phone" },
-      { "title": "Earlier", "rows": [], "on": ["ios", "android"], "why": "approvals happen on the phone" }
+      { "title": "Earlier", "rows": [{ "label": "Earlier accesses" }], "on": ["ios", "android"], "why": "approvals happen on the phone" }
     ],
     "passwords": [
       { "title": "Your vaults", "on": ["web", "ios", "android"], "rows": [
@@ -205,16 +205,8 @@
       ] }
     ],
     "browser": [
-      { "title": "", "rows": [
-        { "label": "Live view" }
-      ] },
-      { "title": "Network exit per site", "rows": [
-        { "label": "All other sites" },
-        { "label": "Add a site" }
-      ] },
-      { "title": "Sign out after each task", "rows": [
-        { "label": "Add a site" }
-      ] }
+      { "title": "", "rows": [{ "label": "Live view" }, { "label": "Network exit per site" }] },
+      { "title": "Sign out after each task", "rows": [{ "label": "Add a site" }] }
     ],
     "mac": [
       { "title": "", "on": ["web", "ios", "android"], "rows": [
@@ -241,11 +233,12 @@
       { "title": "", "on": ["web", "ios", "android"], "rows": [
         { "label": "Add environment", "on": ["web", "ios", "android"] }
       ] },
+      { "title": "Server", "rows": [], "on": ["web", "ios", "android"] },
+      { "title": "My devices", "rows": [], "on": ["web", "ios", "android"] },
       { "title": "Taskdesk network", "on": ["web", "ios", "android"], "rows": [
         { "label": "Add a phone", "on": ["web", "ios", "android"] },
         { "label": "Add a computer", "on": ["web", "ios", "android"] }
       ] },
-      { "title": "Devices on the network", "rows": [], "on": ["web", "ios", "android"] },
       { "title": "SSH over the Taskdesk network", "rows": [], "on": ["web"], "why": "the desktop app reaches SSH through its own network helper" },
       { "title": "Shared links", "rows": [] }
     ],

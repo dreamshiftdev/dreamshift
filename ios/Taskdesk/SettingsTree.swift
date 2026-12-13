@@ -254,15 +254,17 @@ enum SettingsTree {
     /// Settings › Environments (`DevicesView`).
     enum Places {
         static let addEnvironment = "Add environment" // i18n-ignore
+        static let server = "Server" // i18n-ignore
+        static let myDevices = "My devices" // i18n-ignore
         static let network = "Taskdesk network" // i18n-ignore
         static let addPhone = "Add a phone" // i18n-ignore
         static let addComputer = "Add a computer" // i18n-ignore
-        static let devices = "Devices on the network" // i18n-ignore
         static let sharedLinks = "Shared links" // i18n-ignore
         static let groups = [
             Group(title: "", rows: [addEnvironment]),
+            Group(title: server, rows: []),
+            Group(title: myDevices, rows: []),
             Group(title: network, rows: [addPhone, addComputer]),
-            Group(title: devices, rows: []),
             Group(title: sharedLinks, rows: []),
         ]
     }
@@ -359,12 +361,12 @@ enum SettingsTree {
     enum Browser {
         static let liveView = "Live view" // i18n-ignore
         static let exits = "Network exit per site" // i18n-ignore
-        static let otherSites = "All other sites" // i18n-ignore
-        static let addSite = "Add a site" // i18n-ignore
         static let signOut = "Sign out after each task" // i18n-ignore
+        static let addSite = "Add a site" // i18n-ignore
+        /// On the child page Network exit per site (not in the spec, like the web's `browser-sites`).
+        static let otherSites = "All other sites" // i18n-ignore
         static let groups = [
-            Group(title: "", rows: [liveView]),
-            Group(title: exits, rows: [otherSites, addSite]),
+            Group(title: "", rows: [liveView, exits]),
             Group(title: signOut, rows: [addSite]),
         ]
     }
