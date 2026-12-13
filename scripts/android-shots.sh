@@ -35,8 +35,14 @@ PY
 adb shell am start -n "$pkg/.MainActivity" --ez demo true --es open devices
 sleep 12
 shot 1-environments-map
-tap "Build server" ; sleep 2
+# The details sit under the map: scroll from the strip below it (a drag on the map moves the map).
+down() { adb shell input swipe 540 2250 540 900 400; sleep 1; }
+up() { adb shell input swipe 540 700 540 2250 400; sleep 1; }
+tap "Build server" ; sleep 1
+down
 shot 2-environments-map-details
-tap "Old box" ; sleep 2
+up
+tap "Old box" ; sleep 1
+down
 shot 3-environments-map-offline
 rm -f "$out/ui.xml"

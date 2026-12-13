@@ -176,10 +176,11 @@ fun EnvMapView(places: List<Place>?, admin: Boolean, route: String, onDefault: (
                 }
                 Text(stateText(s), style = MaterialTheme.typography.labelSmall, color = p.inkMuted)
             }
-            Box(Modifier.weight(1f))
-            OutlinedButton(onClick = { moved = true; v = EnvMap.zoom(v, 1 / 1.2, viewW / 2, canvasH / 2) }, modifier = Modifier.semantics { contentDescription = tr("Zoom out") }) { Text("−") }
-            OutlinedButton(onClick = { moved = true; v = EnvMap.zoom(v, 1.2, viewW / 2, canvasH / 2) }, modifier = Modifier.semantics { contentDescription = tr("Zoom in") }) { Text("+") }
-            OutlinedButton(onClick = { fit() }) { Text(tr("Fit the map")) }
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedButton(onClick = { moved = true; v = EnvMap.zoom(v, 1 / 1.2, viewW / 2, canvasH / 2) }, modifier = Modifier.weight(1f).semantics { contentDescription = tr("Zoom out") }) { Text("−") }
+            OutlinedButton(onClick = { moved = true; v = EnvMap.zoom(v, 1.2, viewW / 2, canvasH / 2) }, modifier = Modifier.weight(1f).semantics { contentDescription = tr("Zoom in") }) { Text("+") }
+            OutlinedButton(onClick = { fit() }, modifier = Modifier.weight(2f)) { Text(tr("Fit the map"), maxLines = 1) }
         }
         val node = graph.nodes.find { it.id == sel }
         val machines = graph.nodes.filter { it.kind != EnvMap.Kind.CLIENT }
