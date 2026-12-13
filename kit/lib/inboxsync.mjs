@@ -104,19 +104,11 @@ function htmlToText(h) {
 
 /** The readable body of a Gmail message payload: text/plain first, else text/html as text. */
 export function bodyOf(payload) {
-  const walk = (p, type) => {
-    if (!p) return null
-    if (p.mimeType === type && p.body?.data) return b64(p.body.data)
-    for (const c of p.parts ?? []) {
-      const t = walk(c, type)
-      if (t) return t
-    }
-    return null
-  }
-  const plain = walk(payload, 'text/plain')
-  if (plain && tidyText(plain)) return tidyText(plain)
-  const html = walk(payload, 'text/html')
-  return html ? tidyText(htmlToText(html)) : ''
+  return bodyText(mailParts(payload))
+}
+
+function bodyText({ text, html }) {
+  return tidyText(text ?? '') || (html ? tidyText(htmlToText(html)) : '')
 }
 
 /** Cuts the quoted earlier mail off a reply ("On … wrote:", "Am … schrieb …:", "> " lines, Outlook's "From:" block). */
@@ -159,6 +151,8 @@ export function gmailThread(th, me, { any = false } = {}) {
   const auto = !!others && (labels.some(l => AUTO_LABELS.includes(l) || SKIP.includes(l)) || isAutoAddress(from.email) || !!header(last.payload, 'List-Unsubscribe'))
   const messages = msgs.map(m => {
     const f = parseAddress(header(m.payload, 'From'))
+    const parts = mailParts(m.payload)
+    const files = parts.files.slice(0, 20).map(f => String(f.name).slice(0, 200))
     return {
       id: m.id,
       from: f.name || f.email,
@@ -166,13 +160,10 @@ export function gmailThread(th, me, { any = false } = {}) {
       ...(f.email.includes('@') ? { addr: f.email.slice(0, 200) } : {}),
       fromMe: mine(m),
       at: Number(m.internalDate) || Date.now(),
-      text: clip(stripQuoted(bodyOf(m.payload)) || tidyText(decodeEntities(m.snippet ?? ''))),
+      text: clip(stripQuoted(bodyText(parts)) || tidyText(decodeEntities(m.snippet ?? ''))),
       to: header(m.payload, 'To').slice(0, 400) || undefined,
       // Attachment names (the Inbox's search: has:attachment), only when there are some.
-      ...(() => {
-        const files = mailParts(m.payload).files.map(f => String(f.name).slice(0, 200)).slice(0, 20)
-        return files.length ? { files } : {}
-      })(),
+      ...(files.length ? { files } : {}),
     }
   })
   const people = [...new Set(msgs.filter(m => !mine(m)).map(m => parseAddress(header(m.payload, 'From')).name))].slice(0, 10)
@@ -831,13 +822,13 @@ async function sendGmail(s, c, { fetcher, dir }) {
     let total = 0
     for (const [i, f] of mailParts(m?.payload).files.entries()) {
       if (keep && !keep.has(i)) continue
-      if (!f.id || total + f.size > MAX_FORWARD) {
+      if ((!f.id && f.data === undefined) || total + f.size > MAX_FORWARD) {
         skipped.push(f.name)
         continue
       }
-      const att = await get(`/messages/${encodeURIComponent(m.id)}/attachments/${encodeURIComponent(f.id)}`)
+      const data = f.data ?? (await get(`/messages/${encodeURIComponent(m.id)}/attachments/${encodeURIComponent(f.id)}`)).data
       total += f.size
-      files.push({ name: f.name, mime: f.mime, data: att.data })
+      files.push({ name: f.name, mime: f.mime, data })
     }
   }
   const reply = gmailReply(th, me, s.text, s.to, { mode: s.mode, msg: s.msg, cc: s.cc, files })
@@ -1059,7 +1050,14 @@ export function mailParts(payload) {
     if (p.filename) {
       const f = { name: p.filename, size: p.body?.size ?? 0, mime: type, id: p.body?.attachmentId }
       if (cid && type.startsWith('image/') && !disp.startsWith('attachment')) out.inline.push({ ...f, cid })
-      else out.files.push(f)
+      else {
+        if (!f.id && typeof p.body?.data === 'string') {
+          f.data = p.body.data
+          f.size = Math.max(f.size, Buffer.byteLength(f.data, 'base64url'))
+        }
+        out.files.push(f)
+      }
+      return
     } else if (type === 'text/html' && p.body?.data && out.html == null) out.html = b64(p.body.data)
     else if (type === 'text/plain' && p.body?.data && out.text == null) out.text = b64(p.body.data)
     for (const c of p.parts ?? []) walk(c)
