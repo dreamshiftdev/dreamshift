@@ -232,6 +232,8 @@ export function Help({ onClose, server = false, caps: given, whatsapp = false }:
     ['#Settings pages', ''],
     ['J / K   or   ↑ / ↓  (AI models)', 'Next or previous provider'],
     ['D  (Usage)', 'Last 7 / 14 / 30 days'],
+    ['D  (Load)', 'Last 1 / 7 / 30 days'],
+    ...(server ? ([['M  (Load, with a paired computer)', 'This server or your computer']] as [string, string][]) : []),
     ['M  (Usage)', 'One calendar month'],
     ['← / →  (Usage, month)', 'Month before / after'],
     ['T  (Usage, month)', 'Back to this month'],
