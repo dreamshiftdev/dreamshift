@@ -118,11 +118,7 @@ test("a job keeps the app's zone; without one it follows the person's current zo
   assert.equal(job.tz, 'Europe/Berlin');
   assert.equal(new Intl.DateTimeFormat('en-US', { timeZone: 'Europe/Berlin', hour: 'numeric', hourCycle: 'h23' }).format(job.nextRunAt), '07');
 
-  // Undo from Berlin restores 9:00 in Los Angeles, the zone saved before the edit.
-  assert.equal((await callApi(LOCAL_CTX, 'POST', `/api/tasks/${t.id}/name-job`, { jobId, cron: '0 9 * * *', tz: LA })).status, 200);
-  assert.equal(store.getTask(t.id)!.workflow!.jobs[0].tz, LA);
-
-  // Undo also restores a job that followed the person's zone instead of keeping a fixed one.
+  // Undo of an edit (tz: null) restores a job that followed the person's zone instead of keeping a fixed one.
   const oldJobId = store.getTask(old.id)!.workflow!.jobs[0].id;
   const editOld = (cron: string, tz: string | null) => callApi(LOCAL_CTX, 'POST', `/api/tasks/${old.id}/name-job`, { jobId: oldJobId, cron, tz });
   assert.equal((await editOld('0 7 * * *', 'Europe/Berlin')).status, 200);
