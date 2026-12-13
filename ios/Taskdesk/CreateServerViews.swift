@@ -62,7 +62,7 @@ struct SetupWizardView: View {
     private static let keySteps: [String: [String]] = [
         "hetzner": ["Open a project (or create one), then go to Security › API tokens.", "Click “Generate API token”, pick “Read & Write”, and copy it."], // i18n-ignore: keys of tr
         "digitalocean": ["Go to API › Tokens and click “Generate New Token”.", "Give it full access and copy it."], // i18n-ignore
-        "vultr": ["Go to Account › API and click “Enable API”.", "Under Access Control, allow this computer’s IP address (or “Any IPv4”), then copy the key."], // i18n-ignore
+        "vultr": ["Go to Account › API and click “Enable API”.", "Under Access Control, allow “Any IPv4” (your phone’s IP address changes with its network), then copy the key."], // i18n-ignore
         "linode": ["Go to your profile › API Tokens and click “Create a Personal Access Token”.", "Set “Linodes” to Read/Write, then copy the token."], // i18n-ignore
         "hostinger": ["Go to your profile › API and click “New token”.", "Copy the token."], // i18n-ignore
     ]

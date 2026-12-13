@@ -150,7 +150,7 @@ import { emptyNav, visit as navVisit, step as navStep, canBack as navCanBack, ca
 import { parseRoute, routeHash, sameRoute, type Route } from "./route.ts";
 import { catalogEntries, hitWhere, searchSettings, settingsRows } from "./settingssearch.ts";
 import { PRIVACY_URL, webSettingsSections } from "./settingstree.ts";
-import { BrowserNotify, WebPushRow, LinkWhere, NameField, ProfilePictureField, Settings, SetAdvanced, SetGroup, SetRow, SetSwitch, SetTitle, type SettingsId, type SettingsSection } from "./Settings.tsx";
+import { BrowserNotify, WebPushRow, LinkWhere, NameField, ProfilePictureField, Settings, SetAdvanced, SetGroup, SetRow, SetSwitch, SetTitle, SubpageRow, type SettingsId, type SettingsSection } from "./Settings.tsx";
 import { WebhooksPane } from "./Webhooks.tsx";
 import { AgentBrowserPage, BrowserSitesPage } from "./AgentBrowser.tsx";
 import { watchDictationEdits } from "./dictlearn.ts";
@@ -5758,13 +5758,13 @@ export function App() {
       // without vaults (a single computer) Keys is its own page. A key that needs you shows on the page's row.
       passwords: pwEntry ? { keys: "G P", ...pwEntry, ...(accessNeeds.secrets ? { state: tr("{n} need you", { n: accessNeeds.secrets }), warn: true } : {}) } : false,
       // Passwords off: Keys keeps its own row, so finding your keys never turns the Passwords module back on.
-      secrets: { keys: "G K", ...(keysTab ? { parent: "passwords" as const, tab: true } : { state: accessNeeds.secrets ? tr("{n} need you", { n: accessNeeds.secrets }) : undefined, warn: accessNeeds.secrets > 0 }) },
+      secrets: { keys: "G K", ...(keysTab ? { parent: "passwords" as const } : { state: accessNeeds.secrets ? tr("{n} need you", { n: accessNeeds.secrets }) : undefined, warn: accessNeeds.secrets > 0 }) },
       // The browser agents use: on a server its live view, network exits and sites signed out after each task; on a computer the Taskdesk Chrome profile.
       browser: has("browser", caps) ? { keys: server ? undefined : "⇧B" } : false,
       mac: server ? { keys: "⇧D", state: macPage?.side === "server" && macPage.pending ? "Wants to connect" : macState, warn: macPage?.side === "server" && !!macPage.pending } : false,
       places: placesShown || caps.mesh ? { keys: "⇧P" } : false,
       // The phone app is a tab of Places (where Taskdesk runs and where you reach it from), or its own page without Places.
-      phone: has("iphone", caps) ? { keys: "⇧I", ...(placesShown || caps.mesh ? { parent: "places" as const, tab: true } : {}) } : false,
+      phone: has("iphone", caps) ? { keys: "⇧I", ...(placesShown || caps.mesh ? { parent: "places" as const } : {}) } : false,
       usage: { keys: "⇧Y" },
       people: mp && me?.admin ? {} : false,
     },
@@ -5774,7 +5774,7 @@ export function App() {
       // the GitHub App, repositories) a page inside Connectors.
       connectors: [...(mp ? [{ id: "folders" as const, label: tr("Per folder") }] : []), { id: "connector-github" as const, label: "GitHub" }],
       mac: server ? [{ id: "import" as const, label: tr("Import from your computer"), keys: "⇧D, I" }] : [],
-      usage: [{ id: "load" as const, label: tr("Load"), tab: true, keys: "G L" }],
+      usage: [{ id: "load" as const, label: tr("Load"), keys: "G L" }],
       // The sites that go out through another exit: a list that grows long, so a page of its own inside Agent browser.
       browser: server && has("browser", caps) ? [{ id: "browser-sites" as const, label: tr("Network exit per site") }] : [],
     },
@@ -5791,46 +5791,11 @@ export function App() {
     setSettings(null);
     void startTerm(label, call, true);
   };
-  // Usage and Load are two tabs of one page: what the agents cost, and whether the machine is big enough for them.
-  const usageTabs = (
-    <div className="usage-tabs">
-      <Segmented
-        label={tr("Usage and costs")}
-        value={settingsId === "load" ? "load" : "usage"}
-        options={[
-          { value: "usage", label: tr("Cost and tokens"), tip: "⇧Y" },
-          { value: "load", label: tr("Load"), tip: "G L" },
-        ]}
-        onChange={(v) => setSettings(v as SettingsId)}
-      />
-    </div>
-  );
-  const placesTabs = has("iphone", caps) && (placesShown || caps.mesh) && (
-    <div className="usage-tabs">
-      <Segmented
-        label={tr("Environments")}
-        value={settingsId === "phone" ? "phone" : "places"}
-        options={[
-          { value: "places", label: tr("Environments"), tip: "⇧P" },
-          { value: "phone", label: tr("Phone app"), tip: "⇧I" },
-        ]}
-        onChange={(v) => setSettings(v as SettingsId)}
-      />
-    </div>
-  );
-  const passwordTabs = keysTab && (
-    <div className="usage-tabs">
-      <Segmented
-        label={tr("Passwords and keys")}
-        value={settingsId === "secrets" ? "secrets" : "passwords"}
-        options={[
-          { value: "passwords", label: tr("Website logins"), tip: "G P" },
-          { value: "secrets", label: tr("Keys##api keys"), tip: "G K" },
-        ]}
-        onChange={(v) => setSettings(v as SettingsId)}
-      />
-    </div>
-  );
+  // Pages inside a section open from a row under its title (never tabs over the title): Load in Usage and costs, Keys
+  // in Passwords and keys, the phone app in Environments. Each page has a back link to its section (`parent`).
+  const loadRow = <SubpageRow label={tr("Load")} status={server ? tr("Is this server big enough for its agents?") : tr("Is this computer big enough for its agents?")} keys="G L" onOpen={() => setSettings("load")} />;
+  const phoneRow = has("iphone", caps) && (placesShown || caps.mesh) && <SubpageRow label={tr("Phone app")} status={tr("Pair your phone: tasks, cards and approvals on the go")} keys="⇧I" onOpen={() => setSettings("phone")} />;
+  const keysRow = keysTab && <SubpageRow label={tr("Keys##api keys")} status={accessNeeds.secrets ? tr("{n} need you", { n: accessNeeds.secrets }) : tr("Keys for programs and connectors")} warn={accessNeeds.secrets > 0} keys="G K" onOpen={() => setSettings("secrets")} />;
   const settingsPane = (() => {
     switch (settingsId) {
       case "general":
@@ -6211,16 +6176,13 @@ export function App() {
         return <MemoryPage flash={(t) => flash(t)} />;
       case "load":
         return (
-          <>
-            {usageTabs}
-            <LoadPage server={server} />
-          </>
+<LoadPage server={server} />
         );
       case "usage":
         return (
           <>
-          {usageTabs}
           <UsagePage
+            top={loadRow}
             onOpenTask={(id) => {
               const t = tasksRef.current.find((x) => x.id === id);
               if (!t) return;
@@ -6261,9 +6223,9 @@ export function App() {
       case "places":
         return (
           <>
-            {placesTabs}
             {placesShown && <EnvironmentsPage flash={flash} />}
             {caps.mesh && <NetworkPage flash={flash} />}
+            {phoneRow}
           </>
         );
       case "logins":
@@ -6296,14 +6258,12 @@ export function App() {
       case "passwords":
         return (
           <>
-            {passwordTabs}
-            <PasswordsPage flash={flash} />
+            <PasswordsPage flash={flash} top={keysRow} />
           </>
         );
       case "secrets":
         return (
           <>
-            {passwordTabs}
             <SecretsPage flash={flash} onSection={(id) => setSettings(id)} />
           </>
         );
@@ -6326,7 +6286,6 @@ export function App() {
       case "phone":
         return (
           <>
-            {placesTabs}
             <PairPhone onClose={closeSettings} serverHost={!server && macPage?.side === "mac" ? macPage.agent.server : null} />
           </>
         );

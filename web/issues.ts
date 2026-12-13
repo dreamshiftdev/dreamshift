@@ -287,8 +287,9 @@ export function existingGroup<T extends { name: string }>(groups: T[], name: str
 }
 
 /** What a drop into another board column changes: its status, priority or group, or for labels the label it came from
- *  swapped for the column's (none for "No label": every label goes). `null`: nothing to change. */
-export function dropFields(i: { labels: string[]; status: IssueStatus; group?: string; priority: number }, by: GroupBy, from: string, to: string): { status?: IssueStatus; priority?: number; group?: string | null; labels?: string[] } | null {
+ *  swapped for the column's (none for "No label": every label goes). `null`: nothing to change. `name`: the column's
+ *  label as it is written ("Bug"); `to` is its lower-case key (groupKeys). */
+export function dropFields(i: { labels: string[]; status: IssueStatus; group?: string; priority: number }, by: GroupBy, from: string, to: string, name = to): { status?: IssueStatus; priority?: number; group?: string | null; labels?: string[] } | null {
   if (from === to) return null;
   if (by === 'status') return { status: to as IssueStatus };
   if (by === 'priority') return { priority: Number(to) };
@@ -296,7 +297,7 @@ export function dropFields(i: { labels: string[]; status: IssueStatus; group?: s
   if (by === 'label') {
     if (to === NO_LABEL) return { labels: [] };
     const rest = i.labels.filter((l) => l.toLowerCase() !== from && l.toLowerCase() !== to.toLowerCase());
-    return { labels: [...rest, to] };
+    return { labels: [...rest, name] };
   }
   return null;
 }

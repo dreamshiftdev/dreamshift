@@ -1581,6 +1581,12 @@ async function runTurn(task0: Task, text: string, mode: Mode, by: UserBy, askId?
   runModels.delete(task.id);
   if (fresh) {
     run.fresh = true;
+    // Taskdesk goes on with the run (a restart, a retry, another account, the end of a usage limit): it is still that
+    // job's run, so its end counts for the job and a quiet one needs nobody.
+    if (by === 'system' && !askId && !scheduledRuns.has(task.id)) {
+      scheduledRuns.add(task.id);
+      runJobs.set(task.id, fr.jobId);
+    }
     // The run's first message stays the same every run (prompt cache): cards still open and kept notes go to run_input.
     if (!fr.sessionId && (open || kept.length)) {
       message = text + note;
@@ -5522,8 +5528,7 @@ async function reattach(t: Task, snap: RelaySnap, queued: string[], asked: boole
     }
   });
   if (fellBack) {
-    // The relay never delivered this turn. The restart prompt starts a separate turn.
-    runJobs.delete(t.id);
+    // The relay never delivered this turn. The restart prompt starts a separate turn, still the job's run if this one was.
     updateTask(t.id, { busy: false });
     resumeAfterRestart(getTask(t.id) ?? t, queued, asked);
   }
