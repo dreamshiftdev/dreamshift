@@ -714,7 +714,7 @@ function DockDone({ p, done }: { p: DockProps; done: DoneEv }) {
   const steps = done.nextSteps ?? [];
   const todos = done.todos ?? [];
   const openTodos = todos.filter((t) => !t.done).length;
-  const s = doneSteps(steps);
+  const s = doneSteps(steps, done.reminded);
   const picks = usePicks(true, (idx) => p.onNextMany(idx.map((k) => s.keys[k]).filter((i) => i !== undefined), note));
   const explained = useExplained((i: number) => p.onExplain(done.id, i));
   useExplainKey(true, (k) => k < s.keys.length && explained.explain(s.keys[k]));
