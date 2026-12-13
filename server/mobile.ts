@@ -766,9 +766,9 @@ export function mobileUpgrade(liveView: LiveViewUpgrade, whois: Whois = tailscal
 
 /** The Tailscale address the iPhone listener is bound to now (null: off, no Tailscale, or failed). */
 let bound: string | null = null;
-/** The Tailscale listener is up: the pairing QR code (`pairLink`) needs its address, so the UI shows Pair phone (⇧I) only
- *  then (caps.ts). A server only on the Taskdesk network pairs phones with the network's phone invite link instead
- *  (Settings › Places; the setup checklist's phone item points there, `phoneItemFor`). */
+/** The Tailscale listener is up: the pairing QR code (`pairLink`) needs its address. A server only on the Taskdesk
+ *  network pairs phones with the network's phone invite link instead (Settings › Phone app, ⇧I, and Settings › Places;
+ *  caps.ts `has('iphone')`, `phoneItemFor`). */
 export const mobileListening = () => bound !== null;
 
 export function startMobile(api: ApiHandler, media: Handler, liveView?: LiveViewUpgrade) {
