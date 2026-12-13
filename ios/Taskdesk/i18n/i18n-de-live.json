@@ -438,5 +438,10 @@
  "Switch to another server": "Zu einem anderen Server wechseln",
  "Cannot connect to the Taskdesk network: {error}": "Verbindung zum Taskdesk-Netzwerk nicht möglich: {error}",
  "This {device} forgets Taskdesk. To switch to another server, disconnect and connect to it: press ⇧I in Taskdesk on your computer and scan the code, or open an invite link of the Taskdesk network.": "Dieses {device} vergisst Taskdesk. Um zu einem anderen Server zu wechseln, trenne und verbinde dich mit ihm: Drück ⇧I in Taskdesk auf deinem Computer und scanne den Code, oder öffne einen Einladungslink des Taskdesk-Netzwerks.",
- "This {device} forgets the server. To switch to another server, disconnect and connect to it: press ⇧I in Taskdesk on your computer and scan the code, or open an invite link of the Taskdesk network.": "Dieses {device} vergisst den Server. Um zu einem anderen Server zu wechseln, trenne und verbinde dich mit ihm: Drück ⇧I in Taskdesk auf deinem Computer und scanne den Code, oder öffne einen Einladungslink des Taskdesk-Netzwerks."
+ "This {device} forgets the server. To switch to another server, disconnect and connect to it: press ⇧I in Taskdesk on your computer and scan the code, or open an invite link of the Taskdesk network.": "Dieses {device} vergisst den Server. Um zu einem anderen Server zu wechseln, trenne und verbinde dich mit ihm: Drück ⇧I in Taskdesk auf deinem Computer und scanne den Code, oder öffne einen Einladungslink des Taskdesk-Netzwerks.",
+ "My devices": "Meine Geräte",
+ "Runs agents": "Führt Agents aus",
+ "Remove from the network": "Aus dem Netzwerk entfernen",
+ "Swipe left on a machine to make it the default for new tasks, or to remove it. Each device reaches only this server, never another person's devices.": "Wische bei einem Rechner nach links, um ihn zum Standard für neue Aufgaben zu machen oder zu entfernen. Jedes Gerät erreicht nur diesen Server, nie die Geräte einer anderen Person.",
+ "An admin of the server adds machines and picks the default. Each device reaches only this server, never another person's devices.": "Ein Admin des Servers fügt Rechner hinzu und wählt den Standard. Jedes Gerät erreicht nur diesen Server, nie die Geräte einer anderen Person."
 }
