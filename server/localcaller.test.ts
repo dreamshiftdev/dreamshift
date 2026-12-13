@@ -12,6 +12,7 @@ import path from 'node:path';
 const data = fs.mkdtempSync(path.join(os.tmpdir(), 'td-callers-'));
 process.env.TASKDESK_DATA = data;
 const lc = await import('./localcaller.ts');
+const { until } = await import('./testuntil.ts');
 const { ctxOfCaller, checksLocalCaller, withLocalCaller } = await import('./identity.ts');
 const { LOCAL_AGENT, LOCAL_CTX, byAgent } = await import('./ctx.ts');
 type ProcInfo = import('./localcaller.ts').ProcInfo;
@@ -202,15 +203,14 @@ test('macOS: a burst of connections shares snapshots: at most two lsof + ps runs
     const at = Date.now();
     return new Promise<{ at: number; ports: Map<number, number[]>; procs: Map<number, ProcInfo> }>((r) => gates.push(() => r({ at, ports: new Map(), procs: new Map() })));
   };
-  const first = lc.macSnapshot(Date.now(), take);
-  await new Promise((r) => setTimeout(r, 5));
+  const t0 = Date.now();
+  const first = lc.macSnapshot(t0, take);
   // Five connections open while the first runs: they are newer than it, so they wait for one shared next run.
-  const later = [1, 2, 3, 4, 5].map(() => lc.macSnapshot(Date.now(), take));
+  const later = [1, 2, 3, 4, 5].map(() => lc.macSnapshot(t0 + 1000, take));
   assert.equal(runs, 1);
   gates.shift()!();
   await first;
-  await new Promise((r) => setTimeout(r, 5));
-  assert.equal(runs, 2);
+  await until('the shared next run starts', () => runs === 2, 2000);
   gates.shift()!();
   const snaps = await Promise.all(later);
   assert.ok(snaps.every((s) => s === snaps[0]));
