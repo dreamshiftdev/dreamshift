@@ -399,7 +399,7 @@ enum Messengers {
             return MessengerSpec(
                 label: "Slack",
                 intro: "Talk to your personal assistant in a direct message in Slack. You add a small Slack app of your own to your workspace (two minutes, from the link below), connect it here, and link your Slack account to it. The assistant answers there, with the same access as your tasks.", // i18n-ignore: tr() where shown
-                keys: [Key(name: "app", label: "App-level token", placeholder: "xapp-1-…"), Key(name: "bot", label: "Bot token", placeholder: "xoxb-…")], // i18n-ignore: tr() where shown
+                keys: [MessengerSpec.Key(name: "app", label: "App-level token", placeholder: "xapp-1-…"), MessengerSpec.Key(name: "bot", label: "Bot token", placeholder: "xoxb-…")], // i18n-ignore: tr() where shown
                 keySteps: { st in [
                     tr("{link} in Slack: pick your workspace, then Next and Create.", ["link": st.manifest.map { "[" + tr("Create the Taskdesk app") + "](" + $0 + ")" } ?? tr("Create the Taskdesk app")]),
                     tr("Basic Information › App-Level Tokens › {generate}: any name, add the scope {scope}, Generate. Paste the {prefix} token below.", ["generate": "**Generate Token and Scopes**", "scope": "`connections:write`", "prefix": "`xapp-`"]),
@@ -414,7 +414,7 @@ enum Messengers {
             return MessengerSpec(
                 label: "Discord",
                 intro: "Talk to your personal assistant in a direct message in Discord. You make a Discord bot of your own (free, two minutes in Discord's developer portal), connect it here, add it to one of your servers and link your Discord account to it. The assistant answers there, with the same access as your tasks.", // i18n-ignore: tr() where shown
-                keys: [Key(name: "token", label: "Bot token", placeholder: "MTA…")], // i18n-ignore: tr() where shown
+                keys: [MessengerSpec.Key(name: "token", label: "Bot token", placeholder: "MTA…")], // i18n-ignore: tr() where shown
                 keySteps: { _ in [
                     tr("Open the {portal} and make a {app} (any name, e.g. Taskdesk).", ["portal": "[" + tr("Discord developer portal") + "](https://discord.com/developers/applications?new_application=true)", "app": "**New Application**"]),
                     tr("Bot › turn off {public}, then {reset} › Copy, and paste it below.", ["public": "**Public Bot**", "reset": "**Reset Token**"]),
@@ -429,10 +429,10 @@ enum Messengers {
                 label: "Email",
                 intro: "Talk to your personal assistant by email. You give it a new mailbox of its own (at Gmail, iCloud, Fastmail, GMX, …), connect it here with an app password, and link your own address. The assistant answers your mails in the same thread, with the same access as your tasks.", // i18n-ignore: tr() where shown
                 keys: [
-                    Key(name: "address", label: "Mailbox address", placeholder: "agent@example.com", text: true), // i18n-ignore: tr() where shown
-                    Key(name: "password", label: "App password", placeholder: "abcd efgh ijkl mnop", tip: "It stays on this server, readable only by Taskdesk"), // i18n-ignore: tr() where shown
-                    Key(name: "imapHost", label: "IMAP server", placeholder: "Optional: imap.example.com", text: true, optional: true, tip: "Only for other providers (Gmail, iCloud, Fastmail, Yahoo, GMX and web.de need none); host or host:port"), // i18n-ignore: tr() where shown
-                    Key(name: "smtpHost", label: "SMTP server", placeholder: "Optional: smtp.example.com", text: true, optional: true, tip: "Only for other providers; host or host:port (465 by default)"), // i18n-ignore: tr() where shown
+                    MessengerSpec.Key(name: "address", label: "Mailbox address", placeholder: "agent@example.com", text: true), // i18n-ignore: tr() where shown
+                    MessengerSpec.Key(name: "password", label: "App password", placeholder: "abcd efgh ijkl mnop", tip: "It stays on this server, readable only by Taskdesk"), // i18n-ignore: tr() where shown
+                    MessengerSpec.Key(name: "imapHost", label: "IMAP server", placeholder: "Optional: imap.example.com", text: true, optional: true, tip: "Only for other providers (Gmail, iCloud, Fastmail, Yahoo, GMX and web.de need none); host or host:port"), // i18n-ignore: tr() where shown
+                    MessengerSpec.Key(name: "smtpHost", label: "SMTP server", placeholder: "Optional: smtp.example.com", text: true, optional: true, tip: "Only for other providers; host or host:port (465 by default)"), // i18n-ignore: tr() where shown
                 ],
                 keySteps: { _ in [
                     tr("Make a new mailbox for the assistant, or use a spare one (never your main one: the assistant reads every mail that comes in)."),
@@ -450,7 +450,7 @@ enum Messengers {
             return MessengerSpec(
                 label: "Telegram",
                 intro: "Talk to your personal assistant from Telegram. You make a Telegram bot of your own (free, one minute with @BotFather), connect it here, and link your Telegram account to it. The assistant answers there, with the same access as your tasks.", // i18n-ignore: tr() where shown
-                keys: [Key(name: "token", label: "Bot token", placeholder: "123456789:AA…")], // i18n-ignore: tr() where shown
+                keys: [MessengerSpec.Key(name: "token", label: "Bot token", placeholder: "123456789:AA…")], // i18n-ignore: tr() where shown
                 keySteps: { _ in [
                     tr("In Telegram, open {bot} and send {cmd}.", ["bot": "[@BotFather](https://t.me/BotFather)", "cmd": "**/newbot**"]),
                     tr("Give it a name and a username that ends in “bot”."),
