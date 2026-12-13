@@ -13,7 +13,7 @@ import zlib from 'node:zlib';
 import { createRequire } from 'node:module';
 
 const ci = await import('./computerimport.ts');
-const { readFilePs } = await import('./winfile.ts');
+const { readFilePs } = await import('./winfileps.ts');
 const { connectorsFromClaude, memoryFromClaudeFiles, sameAsScan } = await import('../kit/lib/wincomputer.mjs');
 const { shellFor, onPath } = createRequire(import.meta.url)('../electron/computeragent.cjs');
 

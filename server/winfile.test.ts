@@ -2,7 +2,7 @@
 // refuse Taskdesk's own files and a bad token. The real PowerShell run is in computerimport-ps.test.ts.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { OWN_FILES, WIN_FILE, readFilePs, recyclePs } from './winfile.ts';
+import { OWN_FILES, WIN_FILE, readFilePs, recyclePs } from './winfileps.ts';
 
 test('the path goes in as base64 only; bad paths and tokens are refused', () => {
   const tok = 'a'.repeat(20);
