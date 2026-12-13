@@ -903,5 +903,3 @@ test('resumeLimited skips tasks on the person\'s computer when moving to a provi
     fs.rmSync(path.join(data, 'providers.json'), { force: true });
   }
 });
-  }
-});

@@ -162,9 +162,8 @@ test('fallbacks on another place skip server-only and local providers (#1551)', 
     { id: 'loop-or', kind: 'openrouter' as const, name: 'Loop OR', ready: true, status: 'Key works · $10.00 left', caps: { label: 'Loop', rewind: false, forkSession: false, compact: false, liveMessages: false, incognito: false, elsewhere: false, sharedServer: true, contextSize: true } },
   ];
 
-  assert.deepEqual(freeFallbacks(providers, undefined, now, true), []);
-  assert.deepEqual(
-    creditFallbacks(providers, undefined, now, true).map((p) => p.id),
-    ['openrouter', 'remote-custom'],
-  );
+  assert.deepEqual(freeFallbacks(providers, undefined, now, true).map((p) => p.id), ['antigravity']);
+  // Antigravity runs on the person's computer too, so it is the free offer there; without it, the credit ones.
+  const credit = providers.filter((p) => p.id !== 'antigravity');
+  assert.deepEqual(creditFallbacks(credit, undefined, now, true).map((p) => p.id), ['openrouter', 'remote-custom']);
 });

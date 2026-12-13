@@ -107,7 +107,7 @@ const LOCAL_URL = /^https?:\/\/(127\.0\.0\.1|localhost|\[::1\])(?::\d+)?(?:\/|$)
 /** Whether `p` can run on another place (paired Mac or SSH machine), matching `elsewhereProblem` on the server. */
 const runsElsewhere = (p: FallbackProvider) => {
   if (p.kind === 'claude') return true;
-  if (p.caps ? !p.caps.elsewhere : p.kind === 'codex' || p.kind === 'antigravity' || p.kind === 'acp') return false;
+  if (p.caps ? !p.caps.elsewhere : p.kind === 'codex') return false;
   if (p.baseUrl ? LOCAL_URL.test(p.baseUrl.trim()) : p.kind === 'ollama' || p.kind === 'lmstudio') return false;
   return true;
 };
