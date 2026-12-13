@@ -40,7 +40,7 @@ test('a providers.json that is no list is kept, not saved over', () => {
 });
 
 test('a vault.json that does not read is kept, not saved over', () => {
-  vault.addAccount('alice', 'google', 'me@acme.example');
+  vault._addAccount('alice', 'google', 'me@acme.example');
   assert.equal(kept('vault.json'), cut['vault.json']);
   assert.equal(vault.findAccount('alice', 'me@acme.example')?.connector, 'google-acme');
 });
