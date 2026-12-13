@@ -66,13 +66,11 @@ import dev.taskdesk.mobile.ui.LocalPalette
 import dev.taskdesk.mobile.ui.NewTaskScreen
 import dev.taskdesk.mobile.ui.TaskActions
 import dev.taskdesk.mobile.ui.PairScreen
-import dev.taskdesk.mobile.setup.CreateServerScreen
 import dev.taskdesk.mobile.setup.Onboarding
 import dev.taskdesk.mobile.setup.OnboardingScreen
 import dev.taskdesk.mobile.setup.PhoneSetup
 import dev.taskdesk.mobile.setup.SetupChecklistButton
-import dev.taskdesk.mobile.setup.WelcomeScreen
-import dev.taskdesk.mobile.setup.WelcomeStep
+import dev.taskdesk.mobile.setup.ServerWizard
 import dev.taskdesk.mobile.ui.TaskListScreen
 import dev.taskdesk.mobile.ui.TaskdeskTheme
 
@@ -146,9 +144,6 @@ class MainActivity : ComponentActivity() {
                 val todos by store.todos.collectAsState()
                 val handingTodo by store.handingTodo.collectAsState()
                 val issues by store.issues.collectAsState()
-                /** Not paired: the welcome screen and where it leads (setup/WelcomeScreen.kt). */
-                var welcome by rememberSaveable { mutableStateOf(WelcomeStep.WELCOME) }
-                LaunchedEffect(pairing) { if (pairing == null) welcome = WelcomeStep.WELCOME }
                 /** The server's welcome tour: asked once per launch and server after the pairing (GET /api/onboarding). */
                 var tour by rememberSaveable { mutableStateOf(false) }
                 var tourChecked by rememberSaveable { mutableStateOf<String?>(null) }
@@ -330,22 +325,14 @@ class MainActivity : ComponentActivity() {
                                 // (no demo); a pairing adds the server and switches to it.
                                 PairScreen(onPair = { store.pair(it) }, onBack = { store.addingServer.value = false; store.joinError.value = null }, joining = joining, joinError = joinError, adding = true)
                             } else {
-                                val watching by PhoneSetup.watching.collectAsState()
-                                val setupJoin by PhoneSetup.join.collectAsState()
-                                // A join code from the camera app or a link goes to the code screen; the new server's join
-                                // code (Create my server) to its install screen, where the dialog asks.
-                                LaunchedEffect(joining, joinError) { if ((joining || joinError != null) && welcome == WelcomeStep.WELCOME) welcome = WelcomeStep.CODE }
-                                LaunchedEffect(setupJoin) { if (setupJoin != null && welcome == WelcomeStep.WELCOME) welcome = WelcomeStep.WATCH }
-                                when (welcome) {
-                                    WelcomeStep.WELCOME -> WelcomeScreen(watching, onNext = { welcome = it }, onDemo = store::tryDemo)
-                                    WelcomeStep.CODE -> PairScreen(onPair = { store.pair(it) }, onBack = { welcome = WelcomeStep.WELCOME; store.joinError.value = null }, joining = joining, joinError = joinError)
-                                    WelcomeStep.CREATE, WelcomeStep.WATCH -> CreateServerScreen(
-                                        watchOnly = welcome == WelcomeStep.WATCH,
-                                        onBack = { welcome = WelcomeStep.WELCOME },
-                                        onConnect = { code, done -> if (!store.pair(code, done)) done(false) },
-                                        joinError = joinError,
-                                    )
-                                }
+                                // Not paired: the setup wizard's server phase (setup/ServerWizard.kt); a code from the camera
+                                // app or a link opens its invite screen, the new server's join code its progress.
+                                ServerWizard(
+                                    joining = joining, joinError = joinError,
+                                    onPair = { store.pair(it) },
+                                    onConnect = { code, done -> if (!store.pair(code, done)) done(false) },
+                                    onDemo = store::tryDemo,
+                                )
                             }
                         }
                         // The server's welcome tour after the pairing (once per launch while it is not finished).

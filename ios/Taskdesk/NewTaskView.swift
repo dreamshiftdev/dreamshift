@@ -389,7 +389,7 @@ struct SettingsView: View {
 
     private var content: some View {
         // The same tree as the web's Settings (web/settings.cases.json, SettingsTree.swift): the profile on top, then
-        // the groups You, AI, Access, Devices and Taskdesk with their sections in order.
+        // the groups Preferences, AI, Access, Devices and Taskdesk with their sections in order.
         Form {
             Section {
                 Button { showProfile = true } label: { profileCard }

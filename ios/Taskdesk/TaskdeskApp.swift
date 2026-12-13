@@ -143,7 +143,7 @@ struct RootView: View {
 
     var body: some View {
         Group {
-            if paired { TaskListView().modifier(OnboardingGate(store: store)) } else { WelcomeView() }
+            if paired { TaskListView().modifier(OnboardingGate(store: store)) } else { SetupWizardView() }
         }
         .onReceive(store.$pairing.map { $0 != nil }.removeDuplicates()) { p in if p != paired { paired = p } }
         // A new server's setup that was being watched goes on (Create my server, CreateServer.swift).
@@ -157,11 +157,11 @@ enum RootLinks {
     static let open = OpenURLAction { LinkOpening.handle($0) }
 }
 
-/// "Yes, I have a code" (WelcomeView): pair with Taskdesk (a computer or a shared server). Every Taskdesk code works:
+/// The setup wizard's "Scan the QR code" (J1, SetupWizardView): pair with Taskdesk (a computer or a shared server). Every Taskdesk code works:
 /// a server's setup code or a computer's join code (Store.join asks for the phone's token), a phone code, ⇧I's
 /// taskdesk://pair?… link (a Tailscale pairing, until the Tailscale code goes, TAS-298; the screen no longer offers
 /// typing one in); this screen scans it with the camera right away. Pasting the code is the fallback below
-/// (opened by itself when the camera is off or denied). Pushed in WelcomeView's NavigationStack, or shown as a sheet
+/// (opened by itself when the camera is off or denied). Pushed in SetupWizardView's NavigationStack, or shown as a sheet
 /// in its own NavigationStack from Add server (`onClose`).
 struct PairView: View {
     @EnvironmentObject var store: Store

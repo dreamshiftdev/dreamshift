@@ -10,7 +10,7 @@ paths:
   - "android/app/src/main/java/dev/taskdesk/mobile/ui/SettingsScreen.kt"
 ---
 
-One Settings for every app: the web and desktop app, the iPhone and Android show the same groups (You, AI, Access, Devices, Taskdesk), the same sections in the same order with the same labels, and on the shared pages (Profile, Tasks and replies, Dictation, Maintenance, Updates and system) the same blocks and rows in the same order. The desktop/web Settings is the basis.
+One Settings for every app: the web and desktop app, the iPhone and Android show the same groups (Preferences, AI, Access, Devices, Taskdesk), the same sections in the same order with the same labels, and on the shared pages (Profile, Tasks and replies, Dictation, Maintenance, Updates and system) the same blocks and rows in the same order. The desktop/web Settings is the basis.
 
 - **The source is `web/settings.cases.json`.** `sections` lists every section with its group, `pages` each page's blocks (`title`, `""` for the block without one) and rows. `on` names the apps that show an entry; an entry not on all three says why in `why`. Labels are the English source texts (the tr keys; the German comes from each app's table).
 - **Every settings change (add, rename, move, remove) changes the spec and the web, the iPhone and Android in the same PR.** A rename in one app only fails that app's test; a rename in the spec only fails every app until all follow.

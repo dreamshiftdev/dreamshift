@@ -164,7 +164,7 @@ private struct Heading: View {
 }
 
 /// The three steps of the web's AddAccount: email, Claude's sign-in page, the code.
-private struct AddClaudeCard: View {
+struct AddClaudeCard: View {
     @EnvironmentObject var store: Store
     @Environment(\.openURL) private var openURL
     let onDone: (String) -> Void

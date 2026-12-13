@@ -268,6 +268,8 @@ targets:
         buildPhase: resources
       - path: ../web/settings.cases.json  # one Settings tree for every app: SettingsTreeTests checks SettingsTree.swift against it
         buildPhase: resources
+      - path: ../web/setupflow.cases.json  # one setup wizard for every app: SetupFlowTests replays its phone paths against SetupFlow.swift
+        buildPhase: resources
     dependencies:
       - target: Taskdesk
     settings:

@@ -88,9 +88,9 @@ export function Onboarding({
   // (not a server, not the private window). ⌘K › Welcome tour: the computer-use question and the three things only.
   const ctx = useMemo<Ctx | null>(() => {
     if (!setup) return null;
-    if (!firstRun) return { app: false, onServer: false, canLocal: false, computer: mac, mac, bring: false };
+    if (!firstRun) return { app: false, onServer: false, canLocal: false, computer: mac, mac, bring: false, keys: true };
     const app = !!setupApp()?.joinServer && !server && !setup.private;
-    return { app, onServer: server, canLocal: app, computer: server ? inElectron : mac, mac, bring: server || hasSessions !== false };
+    return { app, onServer: server, canLocal: app, computer: server ? inElectron : mac, mac, bring: server || hasSessions !== false, keys: true };
   }, [setup, firstRun, server, mac, hasSessions]);
 
   const [flow, setFlow] = useState<Flow | null>(null);
