@@ -641,6 +641,8 @@ struct PastAnswerLine: View {
         } else if event.approval?.done != nil {
             (Text(Image(systemName: "checkmark")).font(.caption2.weight(.bold)) + Text(" " + tr("Approved with your passkey")).font(.footnote.weight(.semibold)))
                 .foregroundStyle(Palette.ink)
+        } else if event.byOrchestrator == true {
+            Text(tr("Answered by Taskdesk")).font(.footnote).foregroundStyle(Palette.inkMuted)
         } else if let a = answer, !a.picked.isEmpty {
             let labels = a.picked.compactMap { opts[safe: $0]?.label }.joined(separator: " · ")
             (Text(Image(systemName: "checkmark")).font(.caption2.weight(.bold)) + Text(" " + labels).font(.footnote.weight(.semibold))
@@ -764,6 +766,15 @@ enum CardFold {
     static func folded(card: String, sent: Int, fold: String?, opened: (id: String, n: Int)?) -> Bool {
         if let o = opened, o.id == card, o.n == sent, fold != card { return false }
         return sent > 0 || fold == card
+    }
+}
+
+/// The open done card (web/dock.ts `movesOn`): a person's message after it moves the work on, unless it is a question
+/// only ("wait"), an Explain, one the agent only answered, or a voice message in which nothing was said (the service
+/// gives it to nobody). The phone's events leave out rewound ones.
+enum DockRules {
+    static func movesOn(_ e: ChatEvent) -> Bool {
+        e.kind == "user" && (e.handover == true || (e.by != "system" && e.by != "orchestrator")) && e.explain != true && e.asks != true && e.mode != "wait" && e.voice?.state != "empty"
     }
 }
 

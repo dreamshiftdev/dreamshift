@@ -121,6 +121,8 @@ class TaskActions(
     val rename: (String) -> Unit,
     /** The model picker: `provider` "auto" for Automatic. */
     val model: (provider: String, model: String?) -> Unit,
+    /** The model's options (reasoning, speed, …): the whole set of picks (the task action `traits`). */
+    val traits: (Map<String, kotlinx.serialization.json.JsonPrimitive>) -> Unit = {},
     val loadModels: () -> Unit,
     /** Report a bug about this task (its steps can go along). */
     val reportBug: () -> Unit = {},
@@ -571,7 +573,7 @@ fun ChatScreen(
     if (working && task != null) botSheet?.invoke { working = false }
     if (remindAt && task != null) RemindAtDialog(onPick = { at -> remindAt = false; actions.later(at) }, onDismiss = { remindAt = false })
     if (picking && task != null) {
-        ModelSheet(task, models, providers, favorites, onToggleFavorite, onDismiss = { picking = false }) { prov, m -> picking = false; actions.model(prov, m) }
+        ModelSheet(currentOf(task), models, providers, favorites, onToggleFavorite, onDismiss = { picking = false }, traits = task.traits, onTraits = actions.traits) { prov, m -> picking = false; actions.model(prov, m) }
     }
     if (renaming && task != null) {
         var title by rememberSaveable(task.id) { mutableStateOf(task.title) }

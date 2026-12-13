@@ -14,7 +14,7 @@ on:
   # After the merge: every shot (PRs take only the checked ones, scripts/ios-shots.sh SHOTS_SET).
   push:
     branches: [master]
-    paths: ['ios/**', 'mesh/**', 'scripts/mesh-ios.sh', 'scripts/mesh-go.sh', 'web/view.cases.json', 'web/connection.cases.json', 'web/picker.cases.json', 'web/quote.cases.json', 'web/modelpicker.cases.json', 'web/Logo.tsx', 'web/multiask.cases.json', 'web/voicebubble.cases.json', 'web/serverinfo.cases.json', 'web/care.cases.json', 'web/plan.cases.json', 'web/issues.cases.json', 'web/sharetargets.cases.json', 'web/takeover.cases.json', 'web/netlinks.cases.json', 'server/shown.cases.json', 'server/mobile.ts', 'server/browser.ts', 'scripts/ios-shots.sh', 'scripts/ios-perf-summary.mjs', 'native/applespeech.swift', '.github/workflows/ios.yml']
+    paths: ['ios/**', 'mesh/**', 'scripts/mesh-ios.sh', 'scripts/mesh-go.sh', 'web/view.cases.json', 'web/connection.cases.json', 'web/picker.cases.json', 'web/quote.cases.json', 'web/modelpicker.cases.json', 'web/Logo.tsx', 'web/multiask.cases.json', 'web/voicebubble.cases.json', 'web/serverinfo.cases.json', 'web/care.cases.json', 'web/plan.cases.json', 'web/issues.cases.json', 'web/sharetargets.cases.json', 'web/takeover.cases.json', 'web/netlinks.cases.json', 'web/servers.cases.json', 'server/pushsid.cases.json', 'server/shown.cases.json', 'server/mobile.ts', 'server/browser.ts', 'scripts/ios-shots.sh', 'scripts/ios-perf-summary.mjs', 'scripts/ios-test-failures.mjs', 'native/applespeech.swift', '.github/workflows/ios.yml']
 
 permissions:
   contents: read
@@ -122,14 +122,28 @@ jobs:
         run: |
           DEV="$(xcrun simctl list devices available -j | python3 -c 'import json,sys; d=json.load(sys.stdin)["devices"]; print(next(x["udid"] for k,v in d.items() if "iOS" in k for x in v if x["name"].startswith("iPhone 16") or x["name"].startswith("iPhone 17")))')"
           # The build above already built the tests (build-for-testing): no second build of the app here.
+          # -quiet prints only the failing tests' names: on a failure their messages come from the result bundle, into
+          # the log and the run's summary (scripts/ios-test-failures.mjs).
+          rm -rf "$RUNNER_TEMP/unit-tests.xcresult"
+          set +e
           xcodebuild test-without-building -project Taskdesk.xcodeproj -scheme Taskdesk -destination "id=$DEV" -derivedDataPath build \
-            -only-testing:TaskdeskTests -testLanguage en -testRegion US -quiet
+            -only-testing:TaskdeskTests -testLanguage en -testRegion US -resultBundlePath "$RUNNER_TEMP/unit-tests.xcresult" -quiet
+          code=$?
+          set -e
+          [ "$code" = 0 ] || node ../scripts/ios-test-failures.mjs "$RUNNER_TEMP/unit-tests.xcresult" "iPhone unit tests"
+          exit "$code"
       - name: Phone connection UI tests (#1058 layer 4)
         working-directory: ios
         run: |
           DEV="$(xcrun simctl list devices available -j | python3 -c 'import json,sys; d=json.load(sys.stdin)["devices"]; print(next(x["udid"] for k,v in d.items() if "iOS" in k for x in v if x["name"].startswith("iPhone 16") or x["name"].startswith("iPhone 17")))')"
+          rm -rf "$RUNNER_TEMP/connection-tests.xcresult"
+          set +e
           xcodebuild test-without-building -project Taskdesk.xcodeproj -scheme Taskdesk -destination "id=$DEV" -derivedDataPath build \
-            -only-testing:TaskdeskUITests/PhoneConnectionUITests -testLanguage en -testRegion US -quiet
+            -only-testing:TaskdeskUITests/PhoneConnectionUITests -testLanguage en -testRegion US -resultBundlePath "$RUNNER_TEMP/connection-tests.xcresult" -quiet
+          code=$?
+          set -e
+          [ "$code" = 0 ] || node ../scripts/ios-test-failures.mjs "$RUNNER_TEMP/connection-tests.xcresult" "Phone connection UI tests"
+          exit "$code"
       - name: Scroll measurement (ScrollPerfTests)
         timeout-minutes: 8
         # Stutter in numbers (.claude/rules/mobile-smooth.md, "Measuring it"): scroll hitches of the list and the long

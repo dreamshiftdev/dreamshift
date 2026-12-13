@@ -50,7 +50,7 @@ test("the docked browser grows with room the sidebar and details panel give, als
 test("the docked browser's grid columns use the same minimums as the drag (styles.css)", () => {
   const css = readFileSync(new URL("./styles.css", import.meta.url), "utf8");
   const rules = css.split("\n").filter((l) => l.includes(".app.with-preview.with-browser") && l.includes("grid-template-columns"));
-  assert.ok(rules.length >= 5);
+  assert.ok(rules.length >= 2, "the wide and the narrow layout (Details is a tab of the side panel, so no column of its own)");
   for (const r of rules) assert.match(r, new RegExp(`minmax\\(max\\(${PANES.pane.min}px, min\\(var\\(--pane-w, 0px\\)`), r);
   for (const r of rules.filter((l) => l.includes(".with-panel") && !/ 0 minmax\(300px, 1fr\) 0 /.test(l))) assert.match(r, new RegExp(`minmax\\(${PANES.panel.min}px, min\\(var\\(--panel-w`), r);
   for (const r of rules.filter((l) => l.includes("(--side-w"))) assert.match(r, new RegExp(`minmax\\(${PANES.side.min}px, min\\(var\\(--side-w`), r);

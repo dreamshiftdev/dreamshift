@@ -65,7 +65,7 @@ fun SetupChecklistButton(api: Api, taskId: String) {
     val pg = page ?: return
     if (pg.str("setupTask") != taskId) return
     val n = pg["open"]?.let { runCatching { (it as kotlinx.serialization.json.JsonPrimitive).content.toInt() }.getOrNull() } ?: 0
-    TextButton(onClick = { open = true }) { Text(if (n > 0) tr("Setup ({n})", "n" to n) else tr("Setup")) }
+    TextButton(onClick = { open = true }) { Text(if (n > 0) tr("Setup · {n} open", "n" to n) else tr("Setup")) }
     if (open) ChecklistSheet(api, pg, reload = { load() }) { open = false }
 }
 
@@ -146,12 +146,12 @@ private fun ComputerCode(api: Api, why: String) {
             OutlinedButton(onClick = {
                 loading = true; error = null
                 scope.launch { runCatching { api.meshJoin("desktop") }.onSuccess { code = it.code }.onFailure { error = it.message }; loading = false }
-            }, enabled = !loading) { Text(tr("Show a computer code")) }
+            }, enabled = !loading) { Text(if (loading) tr("Making a code…") else tr("Show a computer code")) }
         } else {
             val qr = remember(c) { qrBitmap(c) }
-            Image(qr.asImageBitmap(), tr("Join code for the Taskdesk network"), Modifier.size(200.dp), filterQuality = FilterQuality.None)
+            Image(qr.asImageBitmap(), tr("Invite link for the Taskdesk network"), Modifier.size(200.dp), filterQuality = FilterQuality.None)
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton(onClick = { clip.setText(AnnotatedString(c)) }) { Text(tr("Copy")) }
+                OutlinedButton(onClick = { clip.setText(AnnotatedString(c)) }) { Text(tr("Copy the code")) }
                 Text(tr("Valid 30 minutes"), color = p.inkFaint, style = MaterialTheme.typography.bodySmall)
             }
         }

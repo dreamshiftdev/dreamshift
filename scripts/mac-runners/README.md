@@ -23,6 +23,12 @@ The organization has 5 macOS runners on GitHub for all its repositories, and an 
   `push`, `workflow_dispatch` or `schedule` run of master reads the label; every other run (a branch, a pull
   request) goes straight to the cloud runner, as the job guard would refuse it on the Mac.
 
+Unlike a cloud runner, a team Mac keeps its simulators between jobs (only shut down, not erased): the app's saved
+state (its pairing, its language, its UserDefaults) is still there in the next run. Tests must not depend on a fresh
+simulator; the app starts in English under XCTest (`ios/Taskdesk/I18n.swift`), since the German screenshots save
+`de` there. A failing test step prints each failure's message from its result bundle into the log and the run's
+summary (`scripts/ios-test-failures.mjs`): the bundle is gone after the job.
+
 Only iOS builds use the Macs. mac-update, Cua Driver and the signed releases install into `/Applications` or need
 the signing keys: they stay on GitHub's runners.
 

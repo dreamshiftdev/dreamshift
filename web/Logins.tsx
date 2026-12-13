@@ -13,8 +13,8 @@ import { ago } from './md.tsx';
 import { I } from './icons.tsx';
 import { CloseButton, Surface, keyAway } from './surface.tsx';
 import { RowMenu, rowMenuOpen, type Item } from './RowMenu.tsx';
-import { ConnectorCatalog, type KeyAsk, type RowNote } from './ConnectorCatalog.tsx';
-import { CATALOG, byAgent, connectedAs, newName as addedName, type CatalogEntry } from './connectorCatalog.ts';
+import { ConnectorCatalog, ConnectorLogo, type KeyAsk, type RowNote } from './ConnectorCatalog.tsx';
+import { CATALOG, byAgent, connectedAs, entryOf, newName as addedName, type CatalogEntry } from './connectorCatalog.ts';
 import { isTyping, inOverlay } from './typing.ts';
 import { Notice, Dot, Badge, Button, IconButton, Kbd, Segmented, SkeletonRows } from "./ui.tsx";
 import { Input } from "./components/ui/input.tsx";
@@ -56,6 +56,7 @@ const isGithub = (c: Pick<LoginConnector, 'name' | 'kind'>) => c.name === GITHUB
 /** A row's name: the catalog's title (HubSpot, not hubspot); an account whose sign-in is on the phone by its
  *  provider (Google Workspace, Microsoft 365), like the open Google and Microsoft connectors. */
 const PROVIDER_ENTRY: Record<string, string> = { google: 'google', microsoft: 'ms365' };
+const entryFor = (c: Pick<LoginConnector, 'name' | 'provider'>) => CATALOG.find((e) => e.id === (c.provider ? PROVIDER_ENTRY[c.provider] : c.name)) ?? entryOf(c.name);
 const titleOf = (c: Pick<LoginConnector, 'name' | 'provider'>) => CATALOG.find((e) => e.id === (c.provider ? PROVIDER_ENTRY[c.provider] : c.name))?.title ?? c.name;
 /** A key a connector needs that is not stored yet: Replace stores it under that name. */
 const missingSecret = (id: string): LoginSecret => {
@@ -529,8 +530,8 @@ export function Logins({
       <Button variant="ghost" size="sm" onClick={() => setReplacing(null)}>
         {tr('Cancel')}
       </Button>
-      <Button variant="primary" size="sm" busy={busy === `replace:${keyOf(s)}`} disabled={!value || !!busy} onClick={() => replace(s)}>
-        {busy === `replace:${keyOf(s)}` ? tr('Saving…') : tr('Save')} <Kbd>↵</Kbd>
+      <Button variant="primary" size="sm" busy={busy === `replace:${keyOf(s)}`} disabled={!value || !!busy} onClick={() => replace(s)} kbd="↵">
+        {busy === `replace:${keyOf(s)}` ? tr('Saving…') : tr('Save')}
       </Button>
     </div>
   );
@@ -561,7 +562,7 @@ export function Logins({
       { label: tr('Remove'), danger: true, confirm: tr('Click again to remove'), run: () => remove(c.name) },
     ];
     const fix = bad && (loginFix ? (
-      <Button variant="primary" size="sm" busy={busy === `login:${c.name}`} disabled={!!busy} onClick={login} tip={gh ? tr('A one-time code in a terminal here, typed on github.com') : device ? tr('A one-time code in a terminal here, typed at Microsoft; it keeps its name and stays at “Asks you”') : phone ? tr('Signs it in on the server; it keeps its name and stays at “Asks you”') : tr("Opens the provider's sign-in; it comes back here")}>
+      <Button variant="primary" size="sm" icon={gh ? <I.github /> : undefined} busy={busy === `login:${c.name}`} disabled={!!busy} onClick={login} tip={gh ? tr('A one-time code in a terminal here, typed on github.com') : device ? tr('A one-time code in a terminal here, typed at Microsoft; it keeps its name and stays at “Asks you”') : phone ? tr('Signs it in on the server; it keeps its name and stays at “Asks you”') : tr("Opens the provider's sign-in; it comes back here")}>
         {busy === `login:${c.name}` ? tr('Opening…') : gh ? tr('Sign in to GitHub') : phone ? tr('Sign in again on the server') : signInLabel}
       </Button>
     ) : g.id === 'key' && keys[0] ? (
@@ -577,6 +578,7 @@ export function Logins({
       <div className="mrow" key={c.name} data-connector={c.name} onMouseEnter={() => (pointed.current = c.name)} onMouseLeave={() => pointed.current === c.name && (pointed.current = null)} onFocus={() => (pointed.current = c.name)}>
         <div className="mrow-main">
           <Dot tone={level === 'never' ? 'muted' : bad ? 'bad' : 'ok'} />
+          <ConnectorLogo name={c.name} entry={entryFor(c)} />
           <span className="mrow-name" title={c.name}>{titleOf(c)}</span>
           {c.state !== 'ok' && <Badge tone="bad">{phone ? tr('Phone sign-in ends') : tr(STATE_TEXT[c.state])}</Badge>}
           <span className="logins-access" data-tip={tr(GROUPS.find((x) => x.id === g.id)?.about ?? '')}>

@@ -236,6 +236,21 @@ class VaultModel(private val app: Application, private val scope: CoroutineScope
     fun pairedHere(g: VaultMac) = g.paired && g.phone != null && g.phone == myGuardKey.value
     val loginsKeyToAdd: String? get() = pairedLoginsKey
 
+    /** The guard's computer's platform (/api/vault's `mac`, else /api/mac `macs`; older servers: a Mac). */
+    val computerPlatform: String get() {
+        page.value?.mac?.platform?.let { return it }
+        val list = mac.value?.macs.orEmpty()
+        val id = page.value?.mac?.id
+        return (list.firstOrNull { it.id == id } ?: list.firstOrNull())?.platform ?: "mac"
+    }
+    /** How that computer approves (Touch ID, Windows Hello or the desktop app's confirmation), from the logins page. */
+    val computerCheck: String get() {
+        val pl = computerPlatform
+        val l = page.value?.logins
+        val c = l?.computers?.firstOrNull { (it.platform ?: "mac") == pl } ?: l?.mac?.takeIf { (it.platform ?: "mac") == pl }
+        return ComputerCheck.name(pl, c?.presence)
+    }
+
     fun setMacAuto(on: Boolean) {
         val a = api ?: return
         val before = mac.value
@@ -304,7 +319,7 @@ class VaultModel(private val app: Application, private val scope: CoroutineScope
                     if (loginsKey != null) {
                         confirmLogins.value = loginsKey to code
                         note.value = Note(true, tr("Your computer says yes. Confirm the code below."))
-                    } else note.value = Note(true, tr("Computer guard is on, if your computer showed {code} and you clicked Trust. Your computer now asks here before it runs anything for the server.", "code" to code))
+                    } else note.value = Note(true, if (ComputerCheck.hasGuard(computerPlatform)) tr("Computer guard is on, if your computer showed {code} and you clicked Trust. Your computer now asks here before it runs anything for the server.", "code" to code) else tr("Linked, if your computer showed {code} and you clicked Trust.", "code" to code))
                 } else note.value = Note(false, o["error"]?.jsonPrimitive?.contentOrNull ?: tr("The computer did not confirm."))
             } catch (e: Exception) {
                 pairCode.value = null
@@ -336,7 +351,7 @@ class VaultModel(private val app: Application, private val scope: CoroutineScope
         try {
             val text = Signed.macKey(macKey)
             // The signature's own prompt is the approval; the logins key opens right after it (its short window).
-            val signature = GuardKey.sign(text, tr("Approve website logins on your computer too"), code?.let { tr("Your computer (code {code}) approves with its fingerprint too", "code" to it) } ?: tr("Your paired computer approves with its fingerprint too"))
+            val signature = GuardKey.sign(text, tr("Approve website logins on your computer too"), code?.let { tr("Your computer (code {code}) approves too, with {check}", "code" to it, "check" to computerCheck) } ?: tr("Your paired computer approves too, with {check}", "check" to computerCheck))
             val mine = LoginsKey.existing()?.let(Crypto::keyCode)
             val sealed = mutableMapOf<String, Any?>()
             for ((slug, box) in logins.macSeal.orEmpty()) {
@@ -352,7 +367,7 @@ class VaultModel(private val app: Application, private val scope: CoroutineScope
                 keep[slug] = Crypto.seal(token, macKey, SealPurpose.KEEP, logins.person, slug).toMap()
             }
             a.call("/api/vault/logins/mac/approve", "POST", mapOf("publicKey" to macKey, "text" to text, "signature" to signature, "sealed" to sealed, "keep" to keep))
-            note.value = Note(true, tr("Website logins on request can now be approved on your computer too."))
+            note.value = Note(true, tr("Website logins on request can now be approved on your computer too, with {check}.", "check" to computerCheck))
         } catch (_: Cancelled) {
         } catch (e: Exception) {
             note.value = Note(false, e.message ?: tr("Failed."))
@@ -380,9 +395,12 @@ class VaultModel(private val app: Application, private val scope: CoroutineScope
                 if (!ok) runCatching { a.call("/api/vault/logins/mac/remove", "POST", emptyMap()) }
                 note.value = when {
                     ok && (o["queued"] as? JsonPrimitive)?.booleanOrNull == true -> Note(true, tr("Stopped here. Your computer forgets this phone as soon as it is online again."))
-                    ok -> Note(true, if (keep) (if (g.on == true) tr("This phone no longer approves. Your Computer guard stays as it is: requests now ask on the computer.") else tr("This phone no longer approves. Your Computer guard stays as it is: off.")) else tr("Computer guard is off."))
+                    ok -> Note(true, if (keep) (if (!ComputerCheck.hasGuard(computerPlatform)) tr("This phone no longer approves. Requests now ask on the computer, with {check}.", "check" to computerCheck) else if (g.on == true) tr("This phone no longer approves. Your Computer guard stays as it is: requests now ask on the computer.") else tr("This phone no longer approves. Your Computer guard stays as it is: off.")) else tr("Computer guard is off."))
                     signed == null -> Note(true, tr("Stopped here."))
-                    else -> Note(false, tr("Stopped here, but your computer did not take it ({error}). On the computer: Taskdesk ⇧D › Computer guard › Forget the phone. Turning it on again here also replaces it.", "error" to (o["error"]?.jsonPrimitive?.contentOrNull ?: tr("no answer"))))
+                    else -> {
+                        val why = o["error"]?.jsonPrimitive?.contentOrNull ?: tr("no answer")
+                        Note(false, if (ComputerCheck.hasGuard(computerPlatform)) tr("Stopped here, but your computer did not take it ({error}). On the computer: Taskdesk ⇧D › Computer guard › Forget the phone. Turning it on again here also replaces it.", "error" to why) else tr("Stopped here, but your computer did not take it ({error}). Linking this phone again replaces it.", "error" to why))
+                    }
                 }
             } catch (_: Cancelled) {
             } catch (e: Exception) {
@@ -553,6 +571,21 @@ class VaultModel(private val app: Application, private val scope: CoroutineScope
             } catch (e: Exception) { note.value = Note(false, e.message ?: tr("Failed.")) }
             finally { busy.value = null }
         }
+    }
+
+    /** Another server is current: what was shown of the last one goes; this one's settings load (ServerFiles moved them). */
+    fun switched() {
+        Passwords.reset()
+        page.value = null
+        mac.value = null
+        error.value = null
+        note.value = null
+        pairCode.value = null
+        confirmLogins.value = null
+        later.value = emptySet()
+        result.value = null
+        front.value = null
+        window.value = prefs.getInt("macWindow", 120).takeIf { w -> Signed.windows.any { it.first == w } } ?: 120
     }
 
     fun forgetAll() {
