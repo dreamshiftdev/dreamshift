@@ -37,21 +37,24 @@ PY
   adb shell input tap "$x" "$y"
 }
 
-adb shell am start -n "$pkg/.MainActivity" --ez demo true --es open devices
-# The map is there once the dump names "This device" (the emulator can be slow to start the app).
-for _ in $(seq 1 20); do
-  adb shell uiautomator dump /sdcard/ui.xml >/dev/null && adb pull /sdcard/ui.xml "$out/ui.xml" >/dev/null && grep -q 'This device' "$out/ui.xml" && break
-  sleep 3
-done
-sleep 2
+launch() {
+  adb shell am force-stop "$pkg"
+  adb shell am start -n "$pkg/.MainActivity" --ez demo true --es open devices
+  # The map is there once the dump names "This device" (the emulator can be slow to start the app).
+  for _ in $(seq 1 20); do
+    adb shell uiautomator dump /sdcard/ui.xml >/dev/null && adb pull /sdcard/ui.xml "$out/ui.xml" >/dev/null && grep -q 'This device' "$out/ui.xml" && break
+    sleep 3
+  done
+  sleep 2
+}
+launch
 shot 1-environments-map
 # The details sit under the map: scroll from the strip below it (a drag on the map moves the map).
 down() { adb shell input swipe 540 2250 540 900 400; sleep 1; }
-up() { adb shell input swipe 540 700 540 2250 400; sleep 1; }
 tap "Build server" ; sleep 1
 down
 shot 2-environments-map-details
-up
+launch
 tap "Old box" ; sleep 1
 down
 shot 3-environments-map-offline
