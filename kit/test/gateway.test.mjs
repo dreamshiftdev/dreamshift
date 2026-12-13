@@ -1129,3 +1129,33 @@ test('gateway login: finishing one sign-in keeps another one that started meanwh
   const left = JSON.parse(fs.readFileSync(gw.PENDING, 'utf8'))
   assert.ok(!left[a.state] && !left[b.state])
 })
+
+test("a connector's sign-in goes with it: gone after remove, never handed to another address under its name", async () => {
+  const s = await loginService()
+  const home = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'ckgone-')))
+  const cdir = path.join(home, '.config', 'taskdesk')
+  fs.mkdirSync(cdir, { recursive: true })
+  fs.writeFileSync(path.join(home, 'claude'), '#!/bin/sh\n', { mode: 0o755 })
+  const env = { ...process.env, HOME: home, TASKDESK_KIT_HOME: cdir, TASKDESK_KIT_SECRETS: 'file', PATH: `${home}:/usr/bin:/bin` }
+  const kit = (...args) => new Promise(resolve => require_spawn(process.execPath, [BIN, ...args], { env, stdio: 'ignore' }).on('exit', resolve))
+  const file = path.join(cdir, 'gateway-logins.json')
+  const login = { serverUrl: 'https://a.example.com/mcp', clientId: 'cid', accessToken: 'at', refreshToken: 'rt' }
+  const signedIn = l => fs.writeFileSync(file, JSON.stringify({ acme: l, other: login }))
+  const saved = () => JSON.parse(fs.readFileSync(file, 'utf8'))
+  try {
+    fs.writeFileSync(path.join(cdir, 'connectors.json'), JSON.stringify({ connectors: { acme: { source: 'url', type: 'http', url: login.serverUrl, login: 'login' } } }))
+    signedIn(login)
+    assert.equal(await kit('remove', 'acme'), 0)
+    assert.deepEqual(saved(), { other: login }, 'gone with its connector, the others stay')
+    // Another address takes the name while a sign-in for the first one is saved (an add over the old connector).
+    signedIn(login)
+    assert.equal(await kit('add', s.url, '--name', 'acme'), 0)
+    assert.equal(saved().acme, undefined, 'not handed to the other address')
+    // Added again at the same address: the sign-in stays.
+    signedIn({ ...login, serverUrl: s.url })
+    assert.equal(await kit('add', s.url, '--name', 'acme'), 0)
+    assert.equal(saved().acme.accessToken, 'at')
+  } finally {
+    await s.close()
+  }
+})
