@@ -26,3 +26,4 @@ paths:
   answers 409 with the text instead of a code 1.1.1 refuses. Developer install and the zip download are not gated (they
   carry the repo's extension). `GET /api/chromebridge` reports `storeVersion`.
 - Tests: `server/chromestore.test.ts` (also: the repo's manifest has every gated feature).
+- The people's tokens are in `chrome-bridge.json` (`chromebridge.ts`): a file that does not read is kept as `chrome-bridge.json.broken-<time>` (`setAside`, setaside.ts) and the tokens start empty, never saved over the damaged file; test `server/chromebridgefile.test.ts`.

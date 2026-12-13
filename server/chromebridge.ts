@@ -15,6 +15,7 @@ import type { Duplex } from 'node:stream';
 import { WebSocketServer, WebSocket } from 'ws';
 import type { Ctx } from './ctx.ts';
 import { DATA_DIR, broadcast } from './store.ts';
+import { setAside } from './setaside.ts';
 import { macFocusFilter } from './macfocus.ts';
 import { TabClaims } from './tabclaims.ts';
 import { CdpCaller, Redactor, USES_TAB } from './cdpmux.ts';
@@ -32,7 +33,11 @@ function loadTokens(): SavedTokens {
   try {
     const raw = JSON.parse(fs.readFileSync(FILE(), 'utf8')) as Partial<SavedTokens>;
     return { tokens: raw && typeof raw.tokens === 'object' && raw.tokens ? { ...raw.tokens } : {} };
-  } catch {
+  } catch (e) {
+    // A missing file is a first start. One that does not read is kept as chrome-bridge.json.broken-<time>
+    // (setaside.ts): the next token request would otherwise save a file with only its own token over it, and every
+    // other person's extension could no longer connect.
+    if ((e as NodeJS.ErrnoException).code !== 'ENOENT') setAside(FILE(), e);
     return { tokens: {} };
   }
 }
