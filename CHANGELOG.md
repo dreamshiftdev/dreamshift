@@ -13,6 +13,7 @@ What changed for the person who uses Taskdesk. Versions follow [semantic version
 - A task no longer stays stuck in Working when the orchestrator returns a malformed decision or fails after a turn; it settles into Needs you so you can see the reply and continue.
 - iPhone: Settings › Profile shows your name in its field also when the page opens before the app has heard back from the server.
 - Security: the Inbox reads an HTML mail in time in step with its size, so a crafted mail can no longer keep the service busy while it syncs. A hidden tracking image no longer hides the text up to the next italic word. Reported by @digvijay2003.
+- Passwords: an item saved through the Passwords API can no longer take the name of a connector's sign-in, of Taskdesk's own services or of the kit's own keys, the same names `taskdesk secret set` refuses. Reported by Ahnaf Samin (github.com/saminista7).
 
 ## 0.4.1 (2026-12-12)
 
