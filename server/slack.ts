@@ -70,7 +70,7 @@ const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replac
 /** Markdown as Slack mrkdwn: *bold*, _italic_, ~strike~, code, code blocks, <url|label> links; the rest escaped. */
 export function toSlack(md: string): string {
   const blocks: string[] = [];
-  let s = md.replace(/\r/g, '').replace(/```[a-zA-Z0-9]*\n?([\s\S]*?)```/g, (_m, code: string) => `\u0000${blocks.push('```' + esc(code.replace(/\n$/, '')) + '```') - 1}\u0000`);
+  let s = md.replace(/\r/g, '').replace(/```(?:[^\s`]*[ \t]*\n)?([\s\S]*?)```/g, (_m, code: string) => `\u0000${blocks.push('```' + esc(code.replace(/\n$/, '')) + '```') - 1}\u0000`);
   s = s.replace(/`([^`\n]+)`/g, (_m, code: string) => `\u0000${blocks.push('`' + esc(code) + '`') - 1}\u0000`);
   s = esc(s)
     .replace(/^#{1,6}\s+(.+)$/gm, '\u0001$1\u0001')

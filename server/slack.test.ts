@@ -149,3 +149,10 @@ test('mrkdwn out, plain text in', () => {
   assert.equal(sl.reactionName('👍'), '+1');
   assert.equal(sl.reactionName('🦄'), null);
 });
+
+test('mrkdwn: a one-line ``` span keeps its first word', () => {
+  assert.equal(sl.toSlack('```sudo systemctl restart nginx```'), '```sudo systemctl restart nginx```');
+  assert.equal(sl.toSlack('```reboot```'), '```reboot```');
+  assert.equal(sl.toSlack('```\ncd app\nnpm test\n```'), '```cd app\nnpm test```');
+  assert.equal(sl.toSlack('```c++\nint x;\n```'), '```int x;```');
+});
