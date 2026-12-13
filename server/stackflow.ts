@@ -99,8 +99,16 @@ export async function flushStacks(taskId: string, now = Date.now()) {
     const cards = unsent(s);
     const sent = new Set(cards.map((c) => c.id));
     patchEvent(taskId, ev.id, { cards: ev.cards.map((c) => (sent.has(c.id) && c.decision ? { ...c, decision: { ...c.decision, sent: true } } : c)) });
-    const who = whoOf(task, cards);
-    await sender?.(taskId, `${decisionsLine(cards)}\n${decisionsText(s, cards, who)}`);
+    // Picks by different people in one bundle: one message each, so a note is never signed with another's name.
+    const groups = new Map<string, StackCard[]>();
+    for (const c of cards) {
+      const key = c.decision?.by ?? task.owner ?? '';
+      groups.set(key, [...(groups.get(key) ?? []), c]);
+    }
+    for (const group of groups.values()) {
+      const who = whoOf(task, group);
+      await sender?.(taskId, `${decisionsLine(group)}\n${decisionsText(s, group, who)}`);
+    }
   }
   scheduleFlush(taskId, now);
 }

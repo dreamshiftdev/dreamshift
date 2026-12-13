@@ -64,6 +64,26 @@ test('picks reach the agent bundled after the grace time; undo before that sends
   assert.equal(flow.currentStack(t.id)!.cards[0].state, 'open');
 });
 
+test('picks by two people in one bundle keep each person with their own note', async () => {
+  sent.length = 0;
+  const t = store.createTask({ prompt: 'p', cwd: '/tmp', model: 'm' });
+  flow.changeStack(t.id, { title: 'Round', add: cards });
+  const ev = flow.currentStack(t.id)!;
+  const now = Date.now();
+  assert.ok(flow.pickCard(t.id, ev.id, { card: 'pr-1', option: 0, rev: 1, by: 'tim', note: 'ship it' }, now).ok);
+  assert.ok(flow.pickCard(t.id, ev.id, { card: 'pr-2', option: 1, rev: 1, by: 'janik', note: 'later' }, now).ok);
+  await flow.flushStacks(t.id, now + 20_000);
+  assert.equal(sent.length, 2);
+  const tim = sent.find((s) => s.text.includes('[pr-1]'))!;
+  const janik = sent.find((s) => s.text.includes('[pr-2]'))!;
+  assert.match(tim.text, /\] Tim decided a card:/);
+  assert.match(tim.text, /Tim's note: ship it/);
+  assert.doesNotMatch(tim.text, /Janik|later/);
+  assert.match(janik.text, /\] Janik decided a card:/);
+  assert.match(janik.text, /Janik's note: later/);
+  assert.doesNotMatch(janik.text, /Tim|ship it/);
+});
+
 test('a second person gets a 409 with who decided first; a stale card a 409 too', () => {
   const t = store.createTask({ prompt: 'p', cwd: '/tmp', model: 'm' });
   flow.changeStack(t.id, { title: 'Round', add: cards });
