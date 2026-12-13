@@ -42,11 +42,18 @@ export function parseAddrs(v: string | undefined): Addr[] {
   return out.filter((a) => a.email || a.name);
 }
 
-/** The short name Superhuman shows: "Stecher, Stefanie - LBV" → Stefanie, "Reiner Oslislo" → Reiner, jane.doe@x → Jane. */
+const TITLES = /^(?:dr|prof|mr|mrs|ms|herr|frau)\.?$/i;
+const SUFFIX = /^(?:ph\.?d|mba|md|m\.?sc|b\.?sc|jr|sr)\.?$/i;
+
+/** The short name Superhuman shows: "Stecher, Stefanie - LBV" → Stefanie, "Reiner Oslislo" → Reiner, jane.doe@x → Jane.
+ *  A title before the name ("Dr. Jane Smith") and a degree after it ("Jane Doe, MD") are not the name. */
 export function firstName(a: Addr): string {
   let n = a.name.replace(/\s+-\s+.*$/, "").replace(/\(.*?\)/g, "").trim();
-  if (n.includes(",")) n = n.split(",")[1]?.trim() || n.split(",")[0];
-  const word = n.split(/\s+/).filter(Boolean)[0];
+  const parts = n.split(",").map((s) => s.trim()).filter(Boolean);
+  while (parts.length > 1 && parts.at(-1)!.split(/\s+/).every((w) => SUFFIX.test(w))) parts.pop();
+  const words = (parts.length > 1 ? parts[1] : parts[0] ?? "").split(/\s+/).filter(Boolean);
+  while (words.length > 1 && TITLES.test(words[0])) words.shift();
+  const word = words[0];
   if (word && !word.includes("@")) return word;
   const local = (a.email || n).replace(/@.*/, "").split(/[._+-]/).filter(Boolean)[0] ?? "";
   return local ? local[0].toUpperCase() + local.slice(1) : a.email;
