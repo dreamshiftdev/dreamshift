@@ -551,9 +551,13 @@ test('uninstallCleanup: the install folder goes after Update.exe ended; settings
   assert.equal(c.root, path.dirname(updateExe(exe)));
   assert.equal(path.basename(c.root), 'taskdesk');
   assert.equal(c.file, 'powershell.exe');
-  // a launcher (encoded, so the command line cannot break it) starts the script file through Start-Process
-  const launcher = Buffer.from(c.args.at(-1), 'base64').toString('utf16le');
-  assert.equal(launcher, c.launcher);
+  // a launcher starts the script file through Start-Process. It goes in as plain text: McAfee stops an encoded
+  // PowerShell that starts another hidden encoded one (RealProtect.DecodedPowershell, Node: spawn UNKNOWN), so the
+  // uninstall neither asked nor cleaned up. Nothing in it needs quoting on the command line: no path, no double quote.
+  assert.deepEqual(c.args, ['-NoProfile', '-NonInteractive', '-WindowStyle', 'Hidden', '-Command', c.launcher]);
+  const launcher = c.args.at(-1);
+  assert.doesNotMatch(launcher, /"/);
+  assert.ok(!launcher.includes(c.root) && !launcher.includes(c.scriptPath));
   assert.match(launcher, /Start-Process -FilePath powershell\.exe -WindowStyle Hidden/);
   // the launcher reads Update.exe's command line while it still runs; the script only reads the answer
   assert.match(launcher, /ProcessId=42/);
@@ -586,4 +590,53 @@ test('uninstallCleanup: the install folder goes after Update.exe ended; settings
   // a quote in a path cannot end the PowerShell string
   const odd = path.join('C:', "O'Neil", 'taskdesk', 'app-1.0.0', 'Taskdesk.exe');
   assert.ok(uninstallCleanup({ execPath: odd, exists: () => true }).script.includes("O''Neil"));
+  assert.doesNotMatch(uninstallCleanup({ execPath: odd, exists: () => true }).launcher, /Neil|"/);
+});
+
+test('setup: a failed Update Now does not force-restart on a later background download', async () => {
+  const { EventEmitter } = require('node:events');
+  const { setup } = require('./updater.cjs');
+  const rel = {
+    tag_name: 'desktop-v0.4.2',
+    assets: ['RELEASES', 'RELEASES-darwin-arm64.json', 'Taskdesk-darwin-arm64.zip', 'RELEASES-darwin-x64.json', 'Taskdesk-darwin-x64.zip'].map((name) => ({ name, size: 10 })),
+  };
+  const make = () => {
+    let installs = 0;
+    const autoUpdater = Object.assign(new EventEmitter(), {
+      setFeedURL: () => {},
+      checkForUpdates: () => {},
+      quitAndInstall: () => { installs++; },
+    });
+    const app = { getVersion: () => '0.4.1', getPath: () => os.tmpdir() };
+    const net = {
+      fetch: async () => ({ ok: true, status: 200, headers: new Headers(), json: async () => [rel] }),
+    };
+    const u = setup({ app, autoUpdater, net, repo: 'o/r', isInstalled: true, channel: async () => 'edge', firstAfter: null, every: null, log: () => {} });
+    return { u, autoUpdater, installs: () => installs };
+  };
+
+  // Download error after Update Now clears installWhenReady so a later background download stays ready without restarting.
+  const a = make();
+  assert.equal(await a.u.now(), 'downloading');
+  a.autoUpdater.emit('error', new Error('network down'));
+  assert.equal(a.u.state(), 'error');
+  a.autoUpdater.emit('update-downloaded');
+  assert.equal(a.u.state(), 'ready');
+  assert.equal(a.installs(), 0);
+
+  // update-not-available after Update Now also clears installWhenReady.
+  const b = make();
+  assert.equal(await b.u.now(), 'downloading');
+  b.autoUpdater.emit('update-not-available');
+  assert.equal(b.u.state(), 'latest');
+  b.autoUpdater.emit('update-downloaded');
+  assert.equal(b.installs(), 0);
+
+  // A successful Update Now still restarts once, then clears installWhenReady.
+  const c = make();
+  assert.equal(await c.u.now(), 'downloading');
+  c.autoUpdater.emit('update-downloaded');
+  assert.equal(c.installs(), 1);
+  c.autoUpdater.emit('update-downloaded');
+  assert.equal(c.installs(), 1);
 });

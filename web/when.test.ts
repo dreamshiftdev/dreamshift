@@ -113,6 +113,19 @@ test('days and parts of the day', () => {
   assert.equal(parseWhen('übermorgen 10', NOW), d(2026, 11, 22, 10));
 });
 
+test('"weekend" means the weekend that is under way, not next week\'s (issue 1783)', () => {
+  // Saturday 8:00: the 9:00 that same Saturday; Saturday 10:00: Sunday's 9:00; Sunday 8:00: that Sunday's 9:00.
+  assert.equal(parseWhen('this weekend', new Date(2026, 10, 21, 8).getTime()), d(2026, 11, 21));
+  assert.equal(parseWhen('this weekend', new Date(2026, 10, 21, 10).getTime()), d(2026, 11, 22));
+  assert.equal(parseWhen('the weekend', new Date(2026, 10, 22, 8).getTime()), d(2026, 11, 22));
+  // Sunday past its time (or the weekend behind): next week's Saturday.
+  assert.equal(parseWhen('weekend', new Date(2026, 10, 22, 20).getTime()), d(2026, 11, 28));
+  // Weekdays still mean the coming Saturday.
+  assert.equal(parseWhen('weekend', new Date(2026, 10, 19).getTime()), d(2026, 11, 21));
+  // An explicit time picks the day whose slot is still ahead: Saturday 19:00, "this weekend afternoon".
+  assert.equal(parseWhen('this weekend afternoon', new Date(2026, 10, 21, 19).getTime()), d(2026, 11, 22, 14));
+});
+
 test('explicit times override the default for this part of the day', () => {
   for (const [query, time] of [
     ['this evening at 8pm', d(2026, 11, 20, 20)],
