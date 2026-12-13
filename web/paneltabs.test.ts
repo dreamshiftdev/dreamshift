@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { CLOSED, activeTab, hidePanel, keepOnly, closeTab, filePath, fileTab, isNarrow, openTab, panelMode, readAll, restore, setOne, showPanel, toggleTab, visibleTabs, writeAll, type PanelTabs, type TabId } from './paneltabs.ts';
+import { CLOSED, activeTab, hidePanel, keepOnly, closeTab, filePath, fileTab, isNarrow, openTab, panelMode, readAll, restore, setOne, showPanel, toggleTab, visibleTabs, writeAll, type PanelTabs, type Panels, type TabId } from './paneltabs.ts';
 
 const all = () => true;
 
@@ -82,15 +82,25 @@ test('restore: the preview and the side pane as they were open, details from the
 });
 
 test('storage: broken data is dropped, duplicates and unknown tabs go, the newest tasks stay', () => {
-  assert.deepEqual(readAll(null), {});
-  assert.deepEqual(readAll('not json'), {});
-  assert.deepEqual(readAll('[1]'), {});
-  const got = readAll(JSON.stringify({ a: { tabs: ['preview', 'preview', 'nope', 'file:', 'file:x'], active: 'nope' }, b: { tabs: [], open: true }, c: 5, d: { tabs: ['files'], active: 'files', open: false } }));
-  assert.deepEqual(got, { a: { tabs: ['preview', 'files'], active: 'files', open: true }, b: { tabs: [], active: null, open: true }, d: { tabs: ['files'], active: 'files', open: false } });
-  let many: Record<string, PanelTabs> = {};
+  assert.deepEqual(readAll(null), new Map());
+  assert.deepEqual(readAll('not json'), new Map());
+  assert.deepEqual(readAll('[1]'), new Map());
+  const want = new Map<string, PanelTabs>([['a', { tabs: ['preview', 'files'], active: 'files', open: true }], ['b', { tabs: [], active: null, open: true }], ['d', { tabs: ['files'], active: 'files', open: false }]]);
+  // As kept before (an object), and as kept now (a list of [task id, panel]).
+  assert.deepEqual(readAll(JSON.stringify({ a: { tabs: ['preview', 'preview', 'nope', 'file:', 'file:x'], active: 'nope' }, b: { tabs: [], open: true }, c: 5, d: { tabs: ['files'], active: 'files', open: false } })), want);
+  assert.deepEqual(readAll(JSON.stringify([['a', { tabs: ['preview', 'preview', 'nope', 'file:', 'file:x'], active: 'nope' }], ['b', { tabs: [], open: true }], ['c', 5], [7, {}], 'x', ['d', { tabs: ['files'], active: 'files', open: false }]])), want);
+  let many: Panels = new Map();
   for (let i = 0; i < 5; i++) many = setOne(many, `t${i}`, openTab(CLOSED, 'preview'));
   many = setOne(many, 't0', openTab(CLOSED, 'files'));
-  assert.deepEqual(Object.keys(readAll(writeAll(many, 3))), ['t3', 't4', 't0']);
+  assert.deepEqual([...readAll(writeAll(many, 3)).keys()], ['t3', 't4', 't0']);
+});
+
+test('storage: a task whose id reads as a number keeps its place (an object would put it first, as the oldest)', () => {
+  let all: Panels = new Map();
+  all = setOne(all, '12345678', openTab(CLOSED, 'terminal'));
+  for (let i = 0; i < 3; i++) all = setOne(all, `a000000${i}`, openTab(CLOSED, 'preview'));
+  all = setOne(all, '12345678', openTab(CLOSED, 'files'));
+  assert.deepEqual([...readAll(writeAll(all, 3)).keys()], ['a0000001', 'a0000002', '12345678']);
 });
 
 test('keep only: tools that cannot show go; with none left the panel closes, so + shows the launcher', () => {

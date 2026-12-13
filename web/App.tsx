@@ -73,7 +73,7 @@ import { PreviewList } from "./PreviewList.tsx";
 import { OPEN_FILE_EVENT, chatPath, type OpenFileDetail } from "./filetree.ts";
 import { baseName } from "./sidepane.ts";
 import { RightPanel, useChangeCounts, type LauncherItem, type PanelTab } from "./RightPanel.tsx";
-import { CLOSED, activeTab, closeTab, keepOnly, filePath, hidePanel, isNarrow, openTab, panelMode, readAll, restore, setOne, showPanel, toggleTab, visibleTabs, writeAll, type PanelTabs, type TabId, type Tool } from "./paneltabs.ts";
+import { CLOSED, activeTab, closeTab, keepOnly, filePath, hidePanel, isNarrow, openTab, panelMode, readAll, restore, setOne, showPanel, toggleTab, visibleTabs, writeAll, type PanelTabs, type Panels, type TabId, type Tool } from "./paneltabs.ts";
 import { providerCan, refreshModels, useModels } from "./Models.tsx";
 import { triggerDetail } from "./modeloptions.ts";
 import { OPEN_MODEL_EFFORT, OPEN_MODEL_PICKER, optionsOf } from "./ModelPicker.tsx";
@@ -1009,7 +1009,7 @@ export function App() {
   // The right panel's tabs per task (RightPanel.tsx, paneltabs.ts): which tools are open and which one shows. Kept over
   // a reload. A task without its own entry shows what it had before the tabs (`panelDefault`): its open preview, and
   // the details panel when the person keeps it on (`panel`, per device).
-  const [panelTabs, setPanelTabs] = useState<Record<string, PanelTabs>>(() => readAll(store.get("panelTabs")));
+  const [panelTabs, setPanelTabs] = useState<Panels>(() => readAll(store.get("panelTabs")));
   useEffect(() => store.set("panelTabs", writeAll(panelTabs)), [panelTabs]);
   // The launcher ("+" at the end of the tab strip, the + key).
   const [launcher, setLauncher] = useState(false);
@@ -1038,9 +1038,9 @@ export function App() {
   }, []);
   const changePanel = useCallback((taskId: string, fn: (s: PanelTabs) => PanelTabs) => {
     setPanelTabs((all) => {
-      const was = all[taskId] ?? panelDefault(taskId);
+      const was = all.get(taskId) ?? panelDefault(taskId);
       const next = fn(was);
-      return next === was && all[taskId] ? all : setOne(all, taskId, next);
+      return next === was && all.has(taskId) ? all : setOne(all, taskId, next);
     });
   }, [panelDefault]);
   // The task open now (the right panel's tools act on it). Set further down, where the open task is known.
@@ -3499,7 +3499,7 @@ export function App() {
   };
   const toolThereRef = useRef(toolThere);
   toolThereRef.current = toolThere;
-  const panelState = task && !creating ? panelTabs[task.id] ?? panelDefault(task.id) : CLOSED;
+  const panelState = task && !creating ? panelTabs.get(task.id) ?? panelDefault(task.id) : CLOSED;
   const panelVisible = visibleTabs(panelState, toolThere, browserDockMode ? ["browser"] : []);
   // The To-dos beside the task (⇧J) share the column: the one opened last shows (opening a tab hides the To-dos).
   const todosShown = !!side && !phone && !creating && !setupTaskOpen && !taskThread;
@@ -3523,7 +3523,7 @@ export function App() {
   besideOn.current = settingsBeside && route.page === "settings";
   // What the column held at the last render: only a change counts (not the first render, and not a switch to another
   // task that has its panel open).
-  const ownPanel = task ? panelTabs[task.id] : undefined;
+  const ownPanel = task ? panelTabs.get(task.id) : undefined;
   const rightWas = useRef({ task: task?.id, creating, browserOpen, ownPanel, panel });
   useEffect(() => {
     const was = rightWas.current;

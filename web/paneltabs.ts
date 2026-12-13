@@ -99,40 +99,53 @@ export function restore(had: { preview?: boolean; pane?: Pane | null; details?: 
 /** At most this many tasks keep their panel in local storage (the oldest go first). */
 export const KEEP = 300;
 
-/** The kept panels from local storage; anything broken is dropped, never thrown. */
-export function readAll(raw: string | null): Record<string, PanelTabs> {
-  if (!raw) return {};
+/** The kept panels by task, oldest first. A Map, not an object: an object puts keys that read as a number ("12345678",
+ *  about one task id in fifty) before all others whatever their order, so such a task would always count as the oldest. */
+export type Panels = Map<string, PanelTabs>;
+
+/** One kept panel, or null when it is broken. */
+function readOne(v: unknown): PanelTabs | null {
+  if (!v || typeof v !== "object" || Array.isArray(v)) return null;
+  const o = v as Record<string, unknown>;
+  // A file tab from before the Files tab held its open files: it becomes the Files tab.
+  const asFiles = (t: TabId): TabId => (filePath(t) !== null ? "files" : t);
+  const tabs = Array.isArray(o.tabs) ? [...new Set(o.tabs.filter(isTab).map(asFiles))] : [];
+  const act = isTab(o.active) ? asFiles(o.active) : null;
+  const active = act && tabs.includes(act) ? act : tabs[tabs.length - 1] ?? null;
+  return { tabs, active, open: typeof o.open === "boolean" ? o.open : tabs.length > 0 };
+}
+
+/** The kept panels from local storage: a list of [task id, panel], oldest first (an object from before is read too, in
+ *  its own order); anything broken is dropped, never thrown. */
+export function readAll(raw: string | null): Panels {
+  const out: Panels = new Map();
+  if (!raw) return out;
   let data: unknown;
   try {
     data = JSON.parse(raw);
   } catch {
-    return {};
+    return out;
   }
-  if (!data || typeof data !== "object" || Array.isArray(data)) return {};
-  const out: Record<string, PanelTabs> = {};
-  for (const [id, v] of Object.entries(data as Record<string, unknown>)) {
-    if (!v || typeof v !== "object") continue;
-    const o = v as Record<string, unknown>;
-    // A file tab from before the Files tab held its open files: it becomes the Files tab.
-    const asFiles = (t: TabId): TabId => (filePath(t) !== null ? "files" : t);
-    const tabs = Array.isArray(o.tabs) ? [...new Set(o.tabs.filter(isTab).map(asFiles))] : [];
-    const act = isTab(o.active) ? asFiles(o.active) : null;
-    const active = act && tabs.includes(act) ? act : tabs[tabs.length - 1] ?? null;
-    out[id] = { tabs, active, open: typeof o.open === "boolean" ? o.open : tabs.length > 0 };
+  if (!data || typeof data !== "object") return out;
+  const entries: unknown[] = Array.isArray(data) ? data : Object.entries(data as Record<string, unknown>);
+  for (const e of entries) {
+    if (!Array.isArray(e) || typeof e[0] !== "string") continue;
+    const one = readOne(e[1]);
+    if (one) out.set(e[0], one);
   }
   return out;
 }
 
-/** For local storage: the newest `keep` tasks (insertion order: a task changed last is written last). */
-export function writeAll(all: Record<string, PanelTabs>, keep = KEEP): string {
-  const entries = Object.entries(all);
-  return JSON.stringify(Object.fromEntries(entries.slice(Math.max(0, entries.length - keep))));
+/** For local storage: the newest `keep` tasks, as a list (a task changed last is written last). */
+export function writeAll(all: Panels, keep = KEEP): string {
+  const entries = [...all];
+  return JSON.stringify(entries.slice(Math.max(0, entries.length - keep)));
 }
 
 /** One task's panel changed: it moves to the end, so `writeAll` keeps the newest. */
-export function setOne(all: Record<string, PanelTabs>, id: string, s: PanelTabs): Record<string, PanelTabs> {
-  const next = { ...all };
-  delete next[id];
-  next[id] = s;
+export function setOne(all: Panels, id: string, s: PanelTabs): Panels {
+  const next = new Map(all);
+  next.delete(id);
+  next.set(id, s);
   return next;
 }
