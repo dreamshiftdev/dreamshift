@@ -32,6 +32,7 @@ import { uploadsDir, writeUnique } from './routes/media.ts';
 import { safeFileName } from './filenames.ts';
 import { DEFAULT_SERVICE, findSecret, oldStoresRead, pw, putSecret, removeSecret, serverSecret } from './secrets.ts';
 import { archivedSecretOf } from './pwstore.ts';
+import { setAside } from './setaside.ts';
 import { getSettings, type Language } from './settings.ts';
 import { serverTextIn } from '../web/i18n/server.ts';
 
@@ -149,7 +150,8 @@ export function writeJson(file: string, value: unknown) {
 export function readJson<T>(file: string, fallback: T): T {
   try {
     return JSON.parse(fs.readFileSync(file, 'utf8')) as T;
-  } catch {
+  } catch (e) {
+    if (e instanceof SyntaxError) setAside(file, e); // never written over: the allowlist, the chat and the names stay
     return fallback;
   }
 }

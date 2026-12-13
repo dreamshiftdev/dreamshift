@@ -425,4 +425,6 @@ export const DE_SERVER: Record<string, string> = {
   'Tap a step to go on.': 'Tippe auf einen Schritt, um weiterzumachen.',
   'Reply with a number (or several) to go on.': 'Antworte mit einer Zahl (oder mehreren), um weiterzumachen.',
   '(open it in the Taskdesk app)': '(in der Taskdesk-App öffnen)',
+  "That is your own WhatsApp number. Taskdesk needs a WhatsApp account of its own with a second number: you write to it from your own WhatsApp. Install WhatsApp Business as a second app, register it with a second number and link that account instead.": "Das ist deine eigene WhatsApp-Nummer. Taskdesk braucht ein eigenes WhatsApp-Konto mit einer zweiten Nummer: Du schreibst ihm von deinem eigenen WhatsApp. Lade WhatsApp Business als zweite App, registriere es mit einer zweiten Nummer und verknüpfe stattdessen dieses Konto.",
+  "That is the number Taskdesk is linked to. Add the number you write from, your own WhatsApp.": "Das ist die Nummer, mit der Taskdesk verknüpft ist. Füge die Nummer hinzu, von der du schreibst: dein eigenes WhatsApp.",
 };

@@ -650,6 +650,23 @@ const rawApi = {
   setUpdateChannel: (channel: UpdateChannel) => call<VersionInfo & { mode: 'mac'; channel: UpdateChannel }>('POST', '/api/update-channel', { channel }),
   // A chat that hangs (a dead connection after sleep or a network change) must end, so the next load can run (#1322).
   events: (id: string) => call<unknown>('GET', `/api/tasks/${id}/events`, undefined, EVENTS_TIMEOUT_MS).then((v) => asList<ChatEvent>(v, 'chat events')),
+  /** Export as Markdown: the server renders the chat (web/exportmd.ts) and this saves it as a .md file. */
+  exportMarkdown: async (id: string) => {
+    const res = await fetch(`/api/tasks/${encodeURIComponent(id)}/export.md`, { headers: { 'x-taskdesk': '1' } });
+    if (!res.ok) {
+      const data = (await res.json().catch(() => ({}))) as { error?: string };
+      throw new Error(data.error ?? tr('Download failed (HTTP {status})', { status: res.status }));
+    }
+    const name = /filename="([^"]+)"/.exec(res.headers.get('content-disposition') ?? '')?.[1] ?? 'task.md';
+    const url = URL.createObjectURL(await res.blob());
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = name;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 5_000);
+  },
   retroEpisodes: (since: string) => call<{ metrics: Record<string, unknown>; episodes: Record<string, unknown>[] }>('GET', `/api/retro/episodes?since=${encodeURIComponent(since)}`),
   info: (id: string) => call<GitInfo>('GET', `/api/tasks/${id}/info`),
   // Dev servers of the task's .taskdesk/launch.json (server/devservers.ts, docs/devservers.md): Taskdesk runs them.

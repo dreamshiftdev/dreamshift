@@ -123,6 +123,8 @@ struct TaskChat: View {
     @State private var showSetup = false
     /// The bug report sheet (BugReport.swift): from the menu (…), or an offer card's "See it first".
     @State private var bugReport: BugReportRequest?
+    /// Export as Markdown: the server renders the chat (GET /api/tasks/:id/export.md, web/exportmd.ts), the share sheet sends the file.
+    @State private var exported: ExportedFile?
     // Held, not observed: their changes (mic level, finger, live text) must not redraw the chat. The composer row
     // observes them through VoiceObserving, the mic and the recording bar observe the fast parts themselves.
     private var dictation: Dictation { model.dictation }
@@ -527,6 +529,7 @@ struct TaskChat: View {
         .task { if UserDefaults.standard.bool(forKey: "demoModels") { try? await Task.sleep(for: .seconds(3)); showModels = true } }
         #endif
         .sheet(item: $bugReport, onDismiss: { Task { await load() } }) { r in BugReportSheet(request: r).environmentObject(store) }
+        .sheet(item: $exported) { f in ActivityView(items: [f.url]) }
         .sheet(isPresented: $showModels) {
             if let t = task, let api = store.api {
                 ModelPicker(current: ModelPicker.current(of: t), picked: t.traits, api: api, startTab: UserDefaults.standard.string(forKey: "demoModelTab").map { $0 == "fav" ? ModelRows.fav : $0 },
@@ -1230,6 +1233,7 @@ struct TaskChat: View {
             }
             if own { ownerActions(t) }
             Section {
+                Button(tr("Export as Markdown"), systemImage: "square.and.arrow.up") { exportMarkdown(t) }
                 Button(tr("Report a bug"), systemImage: "ladybug") { openReport() }
             }
             Section {
@@ -1315,6 +1319,23 @@ struct TaskChat: View {
     }
 
     /// A new title (the list shows it at once, Optimistic.swift); an empty one changes nothing.
+    /// The chat as a .md file in the share sheet (Files, Mail, AirDrop, …); everyone who may read the task may export it.
+    private func exportMarkdown(_ t: TaskItem) {
+        guard let api = store.api else { return }
+        let id = taskId
+        let st = store
+        Task {
+            do {
+                let data = try await api.send("/api/tasks/\(id)/export.md")
+                let url = FileManager.default.temporaryDirectory.appendingPathComponent(ExportedFile.name(t.title))
+                try data.write(to: url, options: .atomic)
+                exported = ExportedFile(url: url)
+            } catch {
+                st.error = error.localizedDescription
+            }
+        }
+    }
+
     private func rename(_ title: String) {
         let t = title.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !t.isEmpty, t != task?.title else { return }
@@ -2628,5 +2649,19 @@ struct BotTiles: View {
 private struct NoBarTitle: ViewModifier {
     func body(content: Content) -> some View {
         if #available(iOS 18, *) { content.toolbar(removing: .title) } else { content }
+    }
+}
+
+/// A chat exported as Markdown, for the share sheet. `name`: the same file name as the server's (web/exportmd.ts exportFileName).
+struct ExportedFile: Identifiable {
+    let id = UUID()
+    let url: URL
+
+    static func name(_ title: String) -> String {
+        let plain = title.folding(options: [.diacriticInsensitive, .caseInsensitive], locale: nil).lowercased()
+        let keep = CharacterSet(charactersIn: "abcdefghijklmnopqrstuvwxyz0123456789")
+        let slug = plain.unicodeScalars.map { keep.contains($0) ? String($0) : "-" }.joined()
+            .split(separator: "-").joined(separator: "-")
+        return (slug.isEmpty ? "task" : String(slug.prefix(60))) + ".md"
     }
 }

@@ -12,6 +12,7 @@ import crypto from 'node:crypto'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+import { spellLetters } from './letters.mjs'
 
 export const INDEX = 'MEMORY.md'
 export const TYPES = ['user', 'feedback', 'project', 'reference']
@@ -34,8 +35,7 @@ export const storeDir = (home = os.homedir(), env = process.env) => expand(env.T
 
 /** A note's name from free text: lower-case kebab, at most 60 characters. */
 export const slugOf = (s) =>
-  String(s ?? '')
-    .replace(/ß/g, 'ss')
+  spellLetters(String(s ?? ''))
     .normalize('NFKD')
     .replace(/[̀-ͯ]/g, '')
     .toLowerCase()

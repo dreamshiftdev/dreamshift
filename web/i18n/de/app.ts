@@ -741,4 +741,8 @@ export const DE_APP: Record<string, string> = {
   'Pages': 'Seiten',
   'Start it first': 'Erst starten',
   'Side panel: full screen': 'Seitenbereich: Vollbild',
+  'Export as Markdown': 'Als Markdown exportieren',
+  'Title, folder, messages, cards and done summaries': 'Titel, Ordner, Nachrichten, Karten und Zusammenfassungen',
+  'Exported as Markdown.': 'Als Markdown exportiert.',
+  'Could not export: {error}': 'Konnte nicht exportiert werden: {error}',
 };

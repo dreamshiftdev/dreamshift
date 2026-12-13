@@ -1,71 +1,63 @@
 import assert from "node:assert/strict";
+import fs from "node:fs";
 import { test } from "node:test";
 import { buildGraph, fitView, layoutGraph, matchNodes, placeState, routeOf, zoomAt, type MapPlace } from "./envmap.ts";
 
-const ok = { ok: true, cpus: 4 };
-const places: MapPlace[] = [
-  { id: "auto", name: "Auto", default: true, tasks: 0, status: ok },
-  { id: "mac", name: "This server", default: false, tasks: 2, status: ok },
-  { id: "gpu", name: "GPU box", ssh: "me@gpu.example.com", default: false, tasks: 0, status: ok },
-  { id: "old", name: "Old box", ssh: "me@old.example.com", default: false, tasks: 0, status: { ok: false, error: "timeout" } },
-  { id: "pc", name: "Work laptop", mac: true, default: false, tasks: 1, status: ok },
-];
-const client = { name: "This device", icon: "laptop" as const, route: "Tailscale" };
-const titles = { client: "This app", hub: "This server", env: "Other environments" };
+// The rules the phone apps share: web/envmap.cases.json (iOS EnvMapTests, Android EnvMapTest run the same cases).
+const C = JSON.parse(fs.readFileSync(new URL("./envmap.cases.json", import.meta.url), "utf8"));
+const near = (a: number, b: number) => assert.ok(Math.abs(a - b) < 1e-9, `${a} ≈ ${b}`);
+type CasePlace = { id: string; name: string; default: boolean; tasks: number; ok: boolean; ssh: string | null; mac: boolean };
+const placesOf = (l: CasePlace[]): MapPlace[] => l.map((p) => ({ id: p.id, name: p.name, default: p.default, tasks: p.tasks, ssh: p.ssh ?? undefined, mac: p.mac || undefined, status: { ok: p.ok } }));
+const graphOf = (g: { places: CasePlace[]; client: { name: string; icon: "phone"; route: string }; hubFallback: string }) => buildGraph(placesOf(g.places), g.client, g.hubFallback);
 
 test("how the page reaches the service", () => {
-  assert.equal(routeOf("localhost"), "local");
-  assert.equal(routeOf("127.0.0.1"), "local");
-  assert.equal(routeOf("[::1]"), "local");
-  assert.equal(routeOf("box.tailXXXX.ts.net"), "tailscale");
-  assert.equal(routeOf("100.64.0.7"), "tailscale");
-  assert.equal(routeOf("100.200.0.7"), "web"); // private-scan: allow a made-up address just outside the tailnet range, for the test
-  assert.equal(routeOf("taskdesk.example.com"), "web");
+  for (const r of C.routes) assert.equal(routeOf(r.host), r.route, r.host);
+  assert.equal(routeOf("100.127.255.1"), "tailscale"); // private-scan: allow made-up address at the top of the tailnet range, for the test
+  assert.equal(routeOf("100.200.0.7"), "web"); // private-scan: allow made-up address just outside the tailnet range, for the test
 });
 
 test("a place is in use, on standby or offline", () => {
-  assert.equal(placeState(places[1]), "use");
-  assert.equal(placeState(places[2]), "standby");
-  assert.equal(placeState(places[3]), "off");
+  for (const s of C.states) assert.equal(placeState({ id: "x", name: "x", default: false, tasks: s.tasks, status: { ok: s.ok } }), s.state);
 });
 
-test("the graph: the device, the hub and the other machines; Auto is no node", () => {
-  const g = buildGraph(places, client, "This server");
-  assert.deepEqual(g.nodes.map((n) => n.id), ["client", "mac", "gpu", "old", "pc"]);
-  assert.deepEqual(g.edges.map((e) => [e.from, e.to, e.label, e.state]), [
-    ["client", "mac", "Tailscale", "use"],
-    ["mac", "gpu", "SSH", "standby"],
-    ["mac", "old", "SSH", "off"],
-    ["mac", "pc", "Linked", "use"],
-  ]);
-  assert.equal(g.nodes.find((n) => n.id === "pc")?.icon, "laptop");
-});
+for (const g of C.graphs) {
+  test(`graph and layouts: ${g.name}`, () => {
+    const built = graphOf(g);
+    assert.deepEqual(built.nodes.map((n) => ({ id: n.id, kind: n.kind, name: n.name, icon: n.icon, state: n.state, tasks: n.tasks, isDefault: n.isDefault, via: n.via ?? null })), g.nodes);
+    assert.deepEqual(built.edges, g.edges);
+    const col = layoutGraph(built, "col", C.titles);
+    assert.deepEqual(col.boxes, g.col.boxes);
+    assert.equal(col.width, g.col.width);
+    assert.equal(col.height, g.col.height);
+    assert.deepEqual(col.edges.map((e) => ({ from: e.from, to: e.to, d: e.d, mid: e.mid ?? null })), g.col.edges);
+    const row = layoutGraph(built, "row", C.titles);
+    assert.deepEqual(row.boxes, g.row.boxes);
+    assert.equal(row.width, g.row.width);
+    assert.deepEqual(row.titles, g.row.titles);
+  });
+}
 
-test("without a hub place yet the hub still shows, with its fallback name", () => {
-  const g = buildGraph([], client, "This computer");
-  assert.deepEqual(g.nodes.map((n) => [n.id, n.name]), [["client", "This device"], ["mac", "This computer"]]);
+test("Auto is no node; the hub shows even without a place", () => {
+  const full = C.graphs.find((g: { name: string }) => g.name === "full");
+  assert.deepEqual(graphOf(full).nodes.map((n) => n.id), ["client", "mac", "gpu", "old", "pc"]);
+  const none = C.graphs.find((g: { name: string }) => g.name === "none");
+  assert.deepEqual(graphOf(none).nodes.map((n) => n.name), ["This device", "This computer"]);
 });
 
 test("row layout: three columns, no overlap, edges from right to left", () => {
-  const l = layoutGraph(buildGraph(places, client, "x"), "row", titles);
+  const full = C.graphs.find((g: { name: string }) => g.name === "full");
+  const l = layoutGraph(graphOf(full), "row", C.titles);
   const b = l.boxes;
   assert.ok(b.client.x + b.client.w < b.mac.x);
   assert.ok(b.mac.x + b.mac.w < b.gpu.x);
   assert.ok(b.gpu.y + b.gpu.h <= b.old.y && b.old.y + b.old.h <= b.pc.y);
-  assert.equal(b.client.y, b.mac.y);
-  assert.ok(l.width >= b.gpu.x + b.gpu.w && l.height >= b.pc.y + b.pc.h);
   assert.equal(l.titles.length, 3);
   assert.ok(l.edges.every((e) => e.d.startsWith("M") && e.mid));
 });
 
-test("row layout with only the hub: two columns", () => {
-  const l = layoutGraph(buildGraph(places.slice(0, 2), client, "x"), "row", titles);
-  assert.deepEqual(Object.keys(l.boxes), ["client", "mac"]);
-  assert.equal(l.titles.length, 2);
-});
-
-test("column layout: stacked, the others indented under the hub", () => {
-  const l = layoutGraph(buildGraph(places, client, "x"), "col", titles);
+test("column layout: stacked, the others indented under the hub, fits a phone", () => {
+  const full = C.graphs.find((g: { name: string }) => g.name === "full");
+  const l = layoutGraph(graphOf(full), "col", C.titles);
   const b = l.boxes;
   assert.ok(b.client.y + b.client.h < b.mac.y);
   assert.ok(b.mac.y + b.mac.h < b.gpu.y && b.gpu.x > b.mac.x);
@@ -73,22 +65,25 @@ test("column layout: stacked, the others indented under the hub", () => {
 });
 
 test("fit: never above 1:1, centred, not below 0.3", () => {
-  assert.deepEqual(fitView({ w: 1000, h: 400 }, { w: 500, h: 200 }), { s: 1, x: 250, y: 100 });
-  const f = fitView({ w: 524, h: 224 }, { w: 1000, h: 200 });
-  assert.equal(f.s, 0.5);
-  assert.equal(fitView({ w: 100, h: 100 }, { w: 2000, h: 2000 }).s, 0.3);
+  for (const f of C.fit) {
+    const got = fitView(f.view, f.content);
+    near(got.s, f.want.s);
+    near(got.x, f.want.x);
+    near(got.y, f.want.y);
+  }
 });
 
-test("zoom keeps the point under the cursor in place", () => {
-  const v = zoomAt({ s: 1, x: 0, y: 0 }, 2, { x: 100, y: 50 });
-  assert.deepEqual(v, { s: 2, x: -100, y: -50 });
-  assert.equal(zoomAt({ s: 2, x: 0, y: 0 }, 2, { x: 0, y: 0 }).s, 2);
+test("zoom keeps the point under the finger in place", () => {
+  for (const z of C.zoom) {
+    const got = zoomAt(z.v, z.factor, z.at);
+    near(got.s, z.want.s);
+    near(got.x, z.want.x);
+    near(got.y, z.want.y);
+  }
 });
 
 test("search: words in the name, the connection or the SSH address", () => {
-  const g = buildGraph(places, client, "x");
-  assert.equal(matchNodes(g.nodes, "").size, 5);
-  assert.deepEqual([...matchNodes(g.nodes, "gpu")], ["gpu"]);
-  assert.deepEqual([...matchNodes(g.nodes, "ssh box")].sort(), ["gpu", "old"]);
-  assert.deepEqual([...matchNodes(g.nodes, "old.example")], ["old"]);
+  const full = C.graphs.find((g: { name: string }) => g.name === "full");
+  const g = graphOf(full);
+  for (const s of C.search) assert.deepEqual([...matchNodes(g.nodes, s.q)].sort(), [...s.want].sort(), s.q);
 });

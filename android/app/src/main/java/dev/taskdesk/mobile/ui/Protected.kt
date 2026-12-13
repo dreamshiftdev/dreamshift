@@ -1,6 +1,7 @@
 package dev.taskdesk.mobile.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -19,6 +20,8 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
@@ -183,7 +186,7 @@ fun ProtectedScreen(vm: VaultModel, onBack: () -> Unit) {
  * the accesses running now, the connectors themselves and the earlier accesses. `onRemove`: a phone-held account
  * (until 2027-06-30) is removed after AsksYouRemoveDialog.
  */
-internal fun LazyListScope.asksYouSection(vm: VaultModel, pg: VaultPage, busy: String?, now: Long, onRemove: (VaultAccount) -> Unit) {
+internal fun LazyListScope.asksYouSection(vm: VaultModel, pg: VaultPage, busy: String?, now: Long, onEarlier: () -> Unit, onRemove: (VaultAccount) -> Unit) {
     val open = pg.grants.filter { it.state == "pending" }
     if (open.isNotEmpty()) {
         item { Head(tr("Asks for access")) }
@@ -226,14 +229,41 @@ internal fun LazyListScope.asksYouSection(vm: VaultModel, pg: VaultPage, busy: S
         }
     }
     item { Foot(tr("Every task needs your approval here first (fingerprint or face). Set a connector to “Asks you” in Taskdesk on your computer; its sign-in stays on the server.")) }
-    val past = pg.grants.filter { it.state != "pending" && it.state != "active" }.take(10)
+    // Earlier accesses on a page of their own (EarlierAccessScreen; iPhone: VaultView's row): the list grew long here.
+    val past = pastGrants(pg)
     if (past.isNotEmpty()) {
-        item { Head(tr("Earlier")) }
-        past.forEach { g ->
+        item(key = "earlier") {
+            val p = LocalPalette.current
+            Row(Modifier.fillMaxWidth().clickable(onClick = onEarlier).padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(tr("Earlier accesses"), color = p.ink, modifier = Modifier.weight(1f))
+                Text("${past.size}", color = p.inkFaint, modifier = Modifier.padding(end = 4.dp))
+                Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = p.inkFaint)
+            }
+        }
+    }
+}
+
+/** Accesses that ended, were denied or not answered, newest first (the server's order). */
+internal fun pastGrants(pg: VaultPage) = pg.grants.filter { it.state != "pending" && it.state != "active" }
+
+/** Settings › Access › Connectors › Earlier accesses: each one with its state; a tap shows its calls. */
+@Composable
+internal fun EarlierAccessScreen(pg: VaultPage, onBack: () -> Unit) {
+    val open = remember { mutableStateMapOf<String, Boolean>() }
+    Page(tr("Earlier accesses"), onBack) {
+        pastGrants(pg).forEach { g ->
             item(key = "cp-" + g.id) {
-                Column(Modifier.padding(horizontal = 16.dp, vertical = 6.dp)) {
-                    Text("${pg.name(g.account)} · ${when (g.state) { "denied" -> tr("denied"); "expired" -> tr("not answered"); else -> if (g.calls.isEmpty()) tr("ended, nothing used") else tr("ended · {n} calls", "n" to g.calls.size) }}") // i18n-ignore: its parts go through tr()
-                    Text("${g.taskTitle}: ${g.reason}", style = MaterialTheme.typography.bodySmall, color = LocalPalette.current.inkFaint, maxLines = 2)
+                val p = LocalPalette.current
+                val shown = open[g.id] == true
+                Column(Modifier.fillMaxWidth().clickable { open[g.id] = !shown }.padding(horizontal = 16.dp, vertical = 8.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text("${pg.name(g.account)} · ${when (g.state) { "denied" -> tr("denied"); "expired" -> tr("not answered"); else -> if (g.calls.isEmpty()) tr("ended, nothing used") else tr("ended · {n} calls", "n" to g.calls.size) }}") // i18n-ignore: its parts go through tr()
+                            Text("${g.taskTitle}: ${g.reason}", style = MaterialTheme.typography.bodySmall, color = p.inkFaint, maxLines = if (shown) Int.MAX_VALUE else 2)
+                        }
+                        Icon(if (shown) Icons.Filled.KeyboardArrowDown else Icons.AutoMirrored.Filled.KeyboardArrowRight, if (shown) tr("Fold") else tr("Unfold"), tint = p.inkFaint)
+                    }
+                    if (shown) Column(Modifier.padding(top = 6.dp)) { Calls(g.calls) }
                 }
             }
         }
