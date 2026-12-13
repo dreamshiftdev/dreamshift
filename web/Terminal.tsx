@@ -1,6 +1,9 @@
 // Embedded terminal pane (xterm.js on a node-pty in the service).
 import { CopySignInLink } from './CopySignInLink.tsx';
 import { useEffect, useRef, useState } from 'react';
+import { Terminal as XTerm } from '@xterm/xterm';
+import { FitAddon } from '@xterm/addon-fit';
+import '@xterm/xterm/css/xterm.css';
 import { wsUrl } from './api.ts';
 import { linksIn, signInFrom, type SignIn } from './termlinks.ts';
 import { isPasteKey } from './termkeys.ts';
@@ -24,88 +27,78 @@ export function TerminalPane({ spec, onClose, docked = false, hidden = false }: 
 
   useEffect(() => {
     if (!spec.id) return;
-    // xterm.js (about 400 kB) loads with the first terminal, not with the app (it was a fifth of the start bundle).
-    let gone = false;
-    let cleanup = () => {};
-    void Promise.all([import('@xterm/xterm'), import('@xterm/addon-fit'), import('@xterm/xterm/css/xterm.css')]).then(([{ Terminal: XTerm }, { FitAddon }]) => {
-      if (gone || !ref.current) return;
-      const dark = window.matchMedia('(prefers-color-scheme: dark)').matches;
-      const term = new XTerm({
-        fontFamily: '"Geist Mono", ui-monospace, "SF Mono", Menlo, monospace',
-        fontSize: 12,
-        lineHeight: 1.25,
-        cursorBlink: true,
-        theme: dark
-          ? { background: '#161412', foreground: '#ece9e4', cursor: '#ece9e4', selectionBackground: '#3a3632' }
-          : { background: '#1c1917', foreground: '#f3f2ee', cursor: '#f3f2ee', selectionBackground: '#44403c' },
-      });
-      const fit = new FitAddon();
-      term.loadAddon(fit);
-      term.open(ref.current!);
-      // Paste keys go to the browser's paste (web/termkeys.ts): xterm.js would send ^V outside the Mac (#1827).
-      term.attachCustomKeyEventHandler((e) => !isPasteKey(e));
-      // Right click: copies the selection, else pastes (as in Windows Terminal); the desktop app has no context menu here.
-      const onMenu = (e: MouseEvent) => {
-        e.preventDefault();
-        if (term.hasSelection()) {
-          void navigator.clipboard?.writeText(term.getSelection());
-          term.clearSelection();
-          return;
-        }
-        void navigator.clipboard?.readText().then((text) => text && term.paste(text), () => {});
-      };
-      ref.current!.addEventListener('contextmenu', onMenu);
-      // Links in the output open with a click (in the desktop app: in the browser), like a terminal app's ⌘-click.
-      const links = term.registerLinkProvider({
-        provideLinks(y, done) {
-          const line = term.buffer.active.getLine(y - 1)?.translateToString(true) ?? '';
-          const found = linksIn(line).map((text) => {
-            const x = line.indexOf(text) + 1;
-            return { text, range: { start: { x, y }, end: { x: x + text.length - 1, y } }, activate: () => openUrl(text) };
-          });
-          done(found.length ? found : undefined);
-        },
-      });
-      let out = '';
-      const ws = new WebSocket(wsUrl(`/pty/${spec.id}`));
-      const sendSize = () => {
-        try {
-          fit.fit();
-        } catch {
-          return;
-        }
-        if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: 'resize', cols: term.cols, rows: term.rows }));
-      };
-      ws.onopen = () => {
-        sendSize();
-        term.focus();
-      };
-      ws.onmessage = (e) => {
-        const msg = JSON.parse(e.data);
-        if (msg.data) {
-          term.write(msg.data);
-          out = (out + msg.data).slice(-20_000);
-          const found = signInFrom(out);
-          setSignIn((was) => (found && (found.url !== was?.url || found.code !== was?.code) ? found : was));
-        }
-        if (msg.type === 'exit') setExit(msg.code);
-      };
-      const sub = term.onData((d) => ws.readyState === WebSocket.OPEN && ws.send(JSON.stringify({ type: 'input', data: d })));
-      const el = ref.current!;
-      const ro = new ResizeObserver(sendSize);
-      ro.observe(el);
-      cleanup = () => {
-        el.removeEventListener('contextmenu', onMenu);
-        ro.disconnect();
-        sub.dispose();
-        links.dispose();
-        ws.close();
-        term.dispose();
-      };
+    const dark = window.matchMedia('(prefers-color-scheme: dark)').matches;
+    const term = new XTerm({
+      fontFamily: '"Geist Mono", ui-monospace, "SF Mono", Menlo, monospace',
+      fontSize: 12,
+      lineHeight: 1.25,
+      cursorBlink: true,
+      theme: dark
+        ? { background: '#161412', foreground: '#ece9e4', cursor: '#ece9e4', selectionBackground: '#3a3632' }
+        : { background: '#1c1917', foreground: '#f3f2ee', cursor: '#f3f2ee', selectionBackground: '#44403c' },
     });
+    const fit = new FitAddon();
+    term.loadAddon(fit);
+    term.open(ref.current!);
+    // Paste keys go to the browser's paste (web/termkeys.ts): xterm.js would send ^V outside the Mac (#1827).
+    term.attachCustomKeyEventHandler((e) => !isPasteKey(e));
+    // Right click: copies the selection, else pastes (as in Windows Terminal); the desktop app has no context menu here.
+    const onMenu = (e: MouseEvent) => {
+      e.preventDefault();
+      if (term.hasSelection()) {
+        void navigator.clipboard?.writeText(term.getSelection());
+        term.clearSelection();
+        return;
+      }
+      void navigator.clipboard?.readText().then((text) => text && term.paste(text), () => {});
+    };
+    ref.current!.addEventListener('contextmenu', onMenu);
+    // Links in the output open with a click (in the desktop app: in the browser), like a terminal app's ⌘-click.
+    const links = term.registerLinkProvider({
+      provideLinks(y, done) {
+        const line = term.buffer.active.getLine(y - 1)?.translateToString(true) ?? '';
+        const found = linksIn(line).map((text) => {
+          const x = line.indexOf(text) + 1;
+          return { text, range: { start: { x, y }, end: { x: x + text.length - 1, y } }, activate: () => openUrl(text) };
+        });
+        done(found.length ? found : undefined);
+      },
+    });
+    let out = '';
+    const ws = new WebSocket(wsUrl(`/pty/${spec.id}`));
+    const sendSize = () => {
+      try {
+        fit.fit();
+      } catch {
+        return;
+      }
+      if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: 'resize', cols: term.cols, rows: term.rows }));
+    };
+    ws.onopen = () => {
+      sendSize();
+      term.focus();
+    };
+    ws.onmessage = (e) => {
+      const msg = JSON.parse(e.data);
+      if (msg.data) {
+        term.write(msg.data);
+        out = (out + msg.data).slice(-20_000);
+        const found = signInFrom(out);
+        setSignIn((was) => (found && (found.url !== was?.url || found.code !== was?.code) ? found : was));
+      }
+      if (msg.type === 'exit') setExit(msg.code);
+    };
+    const sub = term.onData((d) => ws.readyState === WebSocket.OPEN && ws.send(JSON.stringify({ type: 'input', data: d })));
+    const el = ref.current!;
+    const ro = new ResizeObserver(sendSize);
+    ro.observe(el);
     return () => {
-      gone = true;
-      cleanup();
+      el.removeEventListener('contextmenu', onMenu);
+      ro.disconnect();
+      sub.dispose();
+      links.dispose();
+      ws.close();
+      term.dispose();
     };
   }, [spec.id]);
 
