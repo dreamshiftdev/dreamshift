@@ -155,7 +155,7 @@ struct EnvMapView: View {
             HStack(spacing: 8) {
                 Button { zoom(1 / 1.2) } label: { Image(systemName: "minus").frame(maxWidth: .infinity) }.accessibilityLabel(tr("Zoom out"))
                 Button { zoom(1.2) } label: { Image(systemName: "plus").frame(maxWidth: .infinity) }.accessibilityLabel(tr("Zoom in"))
-                Button { fit() } label: { Label(tr("Fit the map"), systemImage: "arrow.up.left.and.arrow.down.right").frame(maxWidth: .infinity) }
+                Button { fit() } label: { Image(systemName: "arrow.up.left.and.arrow.down.right").frame(maxWidth: .infinity) }.accessibilityLabel(tr("Fit the map"))
             }
             .buttonStyle(.bordered).controlSize(.small).tint(Palette.inkMuted)
         }
