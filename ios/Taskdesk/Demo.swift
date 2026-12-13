@@ -23,14 +23,22 @@ enum Demo {
         let issueLabels: [Obj] = [["name": "bug", "color": "#e53e3e"], ["name": "ui", "color": "#2b6cb0"], ["name": "ios", "color": "#d69e2e"], ["name": "in person", "color": "#10b981"], ["name": "post", "color": "#f59e0b"]]
         let groups: [Obj] = [["id": "g1", "name": "Home", "color": "#2f855a"], ["id": "g2", "name": "Work", "color": "#2b6cb0"]]
         var me: Obj = ["person": "demo", "name": "Alice", "multiplayer": false, "workingChip": false, "voice": false,
-                       "caps": ["vault": false, "logins": false, "bots": false]]
+                       "caps": ["vault": true, "logins": false, "bots": false]]
         /// `-demoTeam 1` (simulator shots, SHOTS_ONLY=bots): a shared server with two more people and two Bots, one of
         /// them offered to Alice (the takeover card, Bot settings' Owner and People). Never in the demo people try.
         var people: [Obj] = [["id": "demo", "name": "Alice"]]
         var workUntil: [String: Double] = [:]
         var bugOffers = true
         var reports: [Obj] = []
+        // Approvals (Settings › Protected and the popup): the card payment of "Renew the domain" asks once its chat
+        // is opened (askToPay), the same demo moment as Android's Demo.kt.
+        var grants: [Obj] = []
         var n = 100
+        /// `-demoProjects 1` (simulator shots, SHOTS_ONLY=projects): the person sorts by projects (Projects.swift), two
+        /// projects with a folder and instructions, and an archived chat only the project page lists. Off in the demo
+        /// people try, so its list stays as it is.
+        var projects: Obj?
+        var projectArchive: [Obj] = []
 
         init(now: Double) {
             let day0 = (now / 86_400_000).rounded(.down) * 86_400_000
@@ -44,11 +52,22 @@ enum Demo {
             task("t2", "Register for VAT", "admin", 9 * 60_000, ["preview": "Filed. The VAT ID comes by letter.", "pending": "done",
                                                                                 "openTodos": [["i": 0, "text": "Wait for the tax office's letter"]]])
             task("t3", "Translate the pricing page", "docs", 21 * 60_000, ["preview": "Which languages first?", "pending": "ask", "asking": true])
+            task("t12", "Renew the domain", "infra", 15 * 60_000, ["preview": "Pay the registrar once you approve.", "pending": "ask", "asking": true])
             task("t4", "Fix the flaky login test", "web-app", 30_000, ["status": "working", "busy": true, "now": ["text": "Running the login suite", "step": 3, "of": 5]])
             task("t5", "Add rate limiting to the public API", "api", 70_000, ["status": "working", "busy": true, "now": ["text": "Writing the middleware"]])
             task("t6", "Nightly dependency check", "infra", 7 * 3_600_000, ["pins": ["": now - 86_400_000], "preview": "No updates needed tonight.", "workflow": ["jobs": [["cron": "0 3 * * *", "id": "j1"]]]])
             task("t7", "Rotate the staging keys", "infra", 3 * 3_600_000, ["preview": "Staging keys rotated. Production next week.", "pending": "done", "remindAt": at9(1)])
             task("t8", "Review the onboarding emails", "docs", 26 * 3_600_000, ["preview": "Five emails drafted, waiting for a read.", "pending": "done", "remindAt": at9(3)])
+            if UserDefaults.standard.bool(forKey: "demoProjects") {
+                projects = ["sort": "folders",
+                            "projects": [["id": "p1", "name": "Public API", "cwd": Demo.dir + "api",
+                                          "instructions": "Every change ships with a test. Keep the public API backwards compatible; deprecate before removing."],
+                                         ["id": "p2", "name": "Company admin", "cwd": Demo.dir + "admin"],
+                                         ["id": "p3", "name": "Website"]],
+                            "taskProjects": ["t1": "p1", "t5": "p1", "t4": "p1", "t2": "p2", "t12": "p2", "t7": "p2", "a1": "p1"]]
+                projectArchive = [["id": "a1", "title": "Document the v2 endpoints", "cwd": Demo.dir + "api", "status": "archived", "busy": false,
+                                   "updatedAt": now - 3 * 86_400_000, "archivedAt": now - 3 * 86_400_000]]
+            }
             func user(_ id: String, _ text: String) -> Obj { ["id": id, "at": 1, "kind": "user", "text": text, "by": "person", "mode": "continue"] }
             func said(_ id: String, _ text: String) -> Obj { ["id": id, "at": 2, "kind": "assistant", "text": text] }
             func option(_ label: String, _ extra: Obj = [:]) -> Obj { var o: Obj = ["label": label]; o.merge(extra) { _, b in b }; return o }
@@ -76,6 +95,10 @@ enum Demo {
                 user("b1", "Translate the pricing page"),
                 ["id": "b2", "at": 2, "kind": "ask", "question": "Which languages first?", "multi": true,
                  "options": [option("German"), option("French"), option("Spanish"), option("Japanese")], "links": [Any](), "commands": [Any]()],
+            ]
+            events["t12"] = [
+                user("r1", "Renew example.com before it expires on Friday."),
+                said("r2", "The registrar wants **$12.00** for one more year. The checkout is open in the server browser; I'll pay with the company card once you approve."),
             ]
             // The agent's step list (Plan.swift): step 3 of 5 in progress, as the phone listener sends it.
             func step(_ id: String, _ name: String, _ args: String, _ result: String? = nil, summary: String? = nil) -> Obj {
@@ -217,6 +240,23 @@ enum Demo {
         }
 
         func index(_ id: String?) -> Int? { tasks.firstIndex { $0["id"] as? String == id } }
+
+        /// The card payment of "Renew the domain", asked once when its chat is first read (as login_fill/card_fill
+        /// would), the same demo moment as Android's Demo.kt askToPay.
+        func askToPay(_ now: Double) {
+            guard grants.isEmpty else { return }
+            let shown: Obj = ["v": 2, "kind": "logins-release", "id": "demo-pay", "rev": 1, "person": "demo", "task": "Renew the domain",
+                              "reason": "Renew example.com for one year", "minutes": 0, "sites": ["registrar.example"],
+                              "vaults": ["private": ["name": "Private", "account": ""]],
+                              "items": [["vault": "private", "id": "card1", "title": "Company Visa", "host": "registrar.example", "last4": "4242"]],
+                              "card": ["amount": "$12.00", "submit": true]]
+            let signText = (try? JSONSerialization.data(withJSONObject: shown)).flatMap { String(data: $0, encoding: .utf8) } ?? "{}"
+            grants.append(["id": "demo-pay", "taskId": "t12", "taskTitle": "Renew the domain", "reason": "Renew example.com for one year",
+                           "sites": ["registrar.example"],
+                           "items": [["vault": "private", "id": "card1", "title": "Company Visa", "host": "registrar.example"]],
+                           "vaults": ["private"], "minutes": 0, "state": "pending", "rev": 1, "kind": "card", "amount": "$12.00", "submit": true,
+                           "fills": [Any](), "signText": signText, "requestedAt": now])
+        }
     }
 
     struct Failure: Error { let code: Int; let message: String }
@@ -239,7 +279,16 @@ enum Demo {
         func q(_ name: String) -> String? { URLComponents(string: path)?.queryItems?.first { $0.name == name }?.value }
         if method == "GET" {
             switch url {
-            case "/api/tasks": return encode(s.tasks)
+            case "/api/tasks":
+                // A project's chats (the archived ones too): GET /api/tasks?project=<id>.
+                if let pid = q("project") {
+                    let member = (s.projects?["taskProjects"] as? [String: String]) ?? [:]
+                    return encode((s.tasks + s.projectArchive).filter { member[$0["id"] as? String ?? ""] == pid })
+                }
+                return encode(s.tasks)
+            case "/api/projects":
+                if let info = s.projects { return encode(info) }
+                throw Failure(code: 404, message: tr("Not in the demo"))
             case "/api/tasks/archive": return encode(["tasks": s.tasks.filter { $0["status"] as? String == "archived" }, "next": NSNull()] as [String: Any])
             case "/api/me": return encode(s.me)
             case "/api/models": return encode([["provider": "claude", "id": "claude-opus-5-5", "label": "Opus 5.5", "isDefault": true, "options": Self.opusOptions], ["provider": "claude", "id": "claude-sonnet-5-5", "label": "Sonnet 5.5"]])
@@ -258,8 +307,12 @@ enum Demo {
             case "/api/folders": return encode(["api", "web-app", "admin", "infra", "docs"].enumerated().map { ["path": dir + $1, "recent": $0 < 2] })
             case "/api/places": return encode([["id": "auto", "name": "Auto", "default": true], ["id": "server", "name": "This server", "default": false, "tasks": 3, "status": ["ok": true, "memAvailableMb": 41_000, "memTotalMb": 64_000]]])
             case "/api/mesh": return encode(["on": true, "devices": [["id": "1", "name": "work-laptop", "ip": "100.64.0.2", "online": true], ["id": "2", "name": "phone", "ip": "100.64.0.3", "online": false, "lastSeen": "2026-12-01T09:00:00Z"]]])
+            case "/api/vault": return encode(["logins": ["person": "demo", "minutes": 120, "vaults": [Any](), "grants": s.grants] as [String: Any]])
             default:
-                if p.count == 4, p[1] == "tasks", p[3] == "events" { return encode(s.events[p[2]] ?? []) }
+                if p.count == 4, p[1] == "tasks", p[3] == "events" {
+                    if p[2] == "t12" { s.askToPay(now) }
+                    return encode(s.events[p[2]] ?? [])
+                }
                 throw Failure(code: 404, message: tr("Not in the demo"))
             }
         }
@@ -297,7 +350,14 @@ enum Demo {
             if let todo = b["todo"] as? Obj, let id = todo["id"] as? String, let i = s.todos.firstIndex(where: { $0["id"] as? String == id }) {
                 return encode(newTask(s, now, s.todos[i]["text"] as? String ?? "New task", b["cwd"]))
             }
-            return encode(newTask(s, now, (b["prompt"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? "New task", b["cwd"]))
+            let t = newTask(s, now, (b["prompt"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? "New task", b["cwd"])
+            // New task in a project: it goes into it.
+            if let pid = b["projectId"] as? String, var info = s.projects, var member = info["taskProjects"] as? [String: String], let id = t["id"] as? String {
+                member[id] = pid
+                info["taskProjects"] = member
+                s.projects = info
+            }
+            return encode(t)
         default: break
         }
         // Issues: a new one goes into the backlog (or to the person); changes merge in, "title" is the text.
@@ -317,6 +377,17 @@ enum Demo {
             f["updatedAt"] = now
             s.issues[i].merge(f) { _, x in x }
             return encode(s.issues[i])
+        }
+        // An approval decided in the demo: nothing is paid, the task says so (as Android's Demo.kt).
+        if p.count == 5, p[1] == "vault", p[2] == "logins", let i = s.grants.firstIndex(where: { $0["id"] as? String == p[3] }) {
+            let ok = p[4] == "approve"
+            s.grants[i]["state"] = ok ? "active" : "denied"
+            s.n += 1
+            s.events["t12", default: []].append(["id": "r\(s.n)", "at": 6, "kind": "assistant", "text": ok
+                ? "Paid $12.00. example.com now runs until next December. (In the demo nothing is paid.)"
+                : "Not paid. The domain expires on Friday."])
+            if let ti = s.index("t12") { s.tasks[ti].merge(["pending": "done", "asking": false, "preview": ok ? "Paid $12.00, renewed for a year." : "Not paid.", "updatedAt": now]) { _, x in x } }
+            return encode(["grant": s.grants[i]])
         }
         if p.count >= 2, p[1] == "todos" {
             let id = p.count > 2 ? p[2] : nil

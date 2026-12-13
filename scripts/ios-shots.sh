@@ -21,10 +21,11 @@ OUT="$ROOT/ios-shots"; DATA="$(mktemp -d)"; IP="${SHOTS_IP:-100.64.0.11}"; PORT=
 # SHOTS_ONLY=store for the raw App Store screenshots: the in-app demo (Demo.swift, DemoLive.swift), the same story as
 # Android's. Named store-*; store/compose.py frames them.
 # SHOTS_ONLY=german for the app in German (the person's setting `language`), shots named de-*.
+# SHOTS_ONLY=projects for the list in projects and a project's page (on the in-app demo).
 mkdir -p "$OUT" "$DATA/events"
 [ "${SHOTS_ONLY:-}" = workingchip ] && echo '{"workingChip":true}' > "$DATA/settings.json"
 [ "${SHOTS_ONLY:-}" = german ] && echo '{"language":"de"}' > "$DATA/settings.json"
-# SHOTS_ONLY=models: the model picker (ModelPicker.swift) on ♥ with a favourite, and on the Claude tab.
+# SHOTS_ONLY=models: the model picker (ModelPicker.swift) on ♥ with a favourite, and on the Claude tab; New task's Model row.
 [ "${SHOTS_ONLY:-}" = models ] && echo '{"favorites":[{"provider":"claude","model":"haiku"}]}' > "$DATA/settings.json"
 # The phone listener binds to a Tailscale address only: give the loopback one.
 ifconfig | grep -q "inet $IP " || sudo ifconfig lo0 alias "$IP" up
@@ -433,6 +434,13 @@ if [ "${SHOTS_ONLY:-}" = addbutton ]; then
   shot 91-add-bar-todos 8 -demoSection todos
   kill %1 2>/dev/null || true; exit 0
 fi
+# SHOTS_ONLY=projects: the list in the person's projects (Projects.swift) and a project's page (ProjectView.swift), on the
+# in-app demo with its projects (-demoProjects).
+projects_shots() {
+  shot 90-projects-list 10 -demoInApp 1 -demoProjects 1
+  shot 91-project-page 12 -demoInApp 1 -demoProjects 1 -demoProject p1
+}
+if [ "${SHOTS_ONLY:-}" = projects ]; then projects_shots; kill %1 2>/dev/null || true; exit 0; fi
 if [ "${SHOTS_ONLY:-}" = store ]; then
   # Apple's 9:41 and a full status bar; set again before every shot (a relaunch can drop it), the time as plain text
   # (an ISO date was ignored: the shots showed the runner's clock).
@@ -496,6 +504,9 @@ if [ "${SHOTS_ONLY:-}" = cards ]; then cards_shots; kill %1 2>/dev/null || true;
 model_shots() { # the model picker (ModelPicker.swift): ♥, then the Claude tab
   shot 85-model-picker 16 -demoOpen demo-ask -demoModels 1 -demoModelTab fav
   shot 86-model-picker-claude 16 -demoOpen demo-ask -demoModels 1 -demoModelTab claude
+  # New task (NewTaskView.swift): the Model row with a model and its options, then its picker.
+  shot 87-new-task-model 8 -demoNew 1 -demoNewModel claude/opus
+  shot 88-new-task-model-picker 12 -demoNew 1 -demoNewModel claude/opus -demoNewModels 1 -demoModelTab claude
 }
 if [ "${SHOTS_ONLY:-}" = models ]; then model_shots; kill %1 2>/dev/null || true; exit 0; fi
 if [ "${SHOTS_ONLY:-}" = remind ]; then

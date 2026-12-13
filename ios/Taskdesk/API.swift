@@ -111,6 +111,9 @@ struct TaskItem: Codable, Identifiable, Equatable {
     /// Waiting for room (server/placement.ts): neither the server nor the person's computer has room; Start now
     /// (POST /api/tasks/:id/start-now) starts it on the server.
     var placeWait: PlaceWait?
+    /// A side chat: its main chat's id (server store.ts). The list does not split side chats out yet; a project counts
+    /// a side chat as its main chat's (Projects.swift).
+    var sideOf: String?
 
     struct PlaceWait: Codable, Equatable { var since: Double; var reason: String }
     struct OpenTodo: Codable, Equatable { var i: Int; var text: String; var due: String?; var remind: [Int]?; var group: String?; var agentTask: String? }
@@ -1063,6 +1066,16 @@ struct API {
         if r.notModified { return (nil, r.etag ?? etag) }
         return (try Perf.interval("chat decode") { try JSONDecoder().decode([ChatEvent].self, from: r.data) }, r.etag)
     }
+    /// The person's projects and which chat is in which (Projects.swift). Older servers answer 404: then nil.
+    func projects() async throws -> ProjectsInfo? {
+        do { return try JSONDecoder().decode(ProjectsInfo.self, from: await send("/api/projects", timeout: 6)) }
+        catch let APIError.http(code, _) where code == 404 { return nil }
+    }
+    /// A project's chats, the archived ones too (the person's own; the same slim shape as the list).
+    func projectTasks(_ id: String) async throws -> [TaskItem] {
+        let q = id.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? id
+        return try JSONDecoder().decode([TaskItem].self, from: await send("/api/tasks?project=\(q)", timeout: 15))
+    }
     func folders() async throws -> [Folder] { try JSONDecoder().decode([Folder].self, from: await send("/api/folders")) }
     func me() async throws -> Me { try JSONDecoder().decode(Me.self, from: await send("/api/me", timeout: 6)) }
     func bots() async throws -> [BotStats] { try JSONDecoder().decode([BotStats].self, from: await send("/api/bots", timeout: 6)) }
@@ -1255,8 +1268,16 @@ struct API {
     /// `voice`: a recording as the task (`prompt` may be empty then; the title says "Voice message" until the transcript is in).
     /// `id`: picked by the app; it is also the send's Idempotency-Key (`newTaskKey`), so the same new task sent again (a
     /// try whose answer was lost, Open New task after "Not started", the voice outbox) never starts a second task.
-    func newTask(prompt: String, cwd: String, place: String? = nil, id: String? = nil, incognito: Bool = false, voice: String? = nil, voiceText: Bool = false) async throws -> TaskItem {
+    /// `provider`/`model`: the model picked on New task (none: the default model; "auto": Automatic); `traits` its
+    /// options (reasoning, speed, …), not for an incognito task.
+    func newTask(prompt: String, cwd: String, place: String? = nil, id: String? = nil, incognito: Bool = false, voice: String? = nil, voiceText: Bool = false,
+                 provider: String? = nil, model: String? = nil, traits: ModelOptions.Traits? = nil, projectId: String? = nil) async throws -> TaskItem {
         var body: [String: Any] = ["prompt": prompt, "cwd": cwd]
+        // In a project: the project's folder replaces Automatic (server routes/tasks.ts); an incognito task has none.
+        if let projectId, !incognito { body["projectId"] = projectId }
+        if let provider, !provider.isEmpty { body["provider"] = provider }
+        if let model, !model.isEmpty { body["model"] = model }
+        if let traits, !traits.isEmpty, !incognito { body["traits"] = traits.mapValues { v -> Any in v.string ?? v.isOn } }
         if let voice { body["voice"] = voice }
         if voice != nil, voiceText { body["voiceText"] = true }
         if incognito { body["incognito"] = true }
