@@ -156,49 +156,92 @@ enum SettingsTree {
     /// Settings › AI models (`AIModelsView`).
     enum Accounts {
         static let addProvider = "Add provider" // i18n-ignore
+        static let preferredModel = "Preferred AI model" // i18n-ignore
+        static let automaticPrefers = "Automatic choice prefers" // i18n-ignore
+        static let subscriptionOrder = "Priority of usage of subscriptions" // i18n-ignore
         static let claude = "Claude" // i18n-ignore
         static let groups = [
-            Group(title: "", rows: [addProvider]),
+            Group(title: "", rows: [addProvider, preferredModel, automaticPrefers, subscriptionOrder]),
             Group(title: claude, rows: []),
         ]
     }
 
-    /// Settings › Connectors (`LoginsView`).
+    /// Settings › Connectors (`LoginsView`). The last three blocks are the phone's own: a connector at "Asks you" asks
+    /// this phone for each task's access (Face ID), and the accesses now and earlier with their calls.
     enum Connectors {
         static let needsYou = "Needs you" // i18n-ignore
         static let connected = "Connected" // i18n-ignore
+        static let keysAndTokens = "Keys and tokens" // i18n-ignore
         static let connectService = "Connect a service" // i18n-ignore
+        static let asksForAccess = "Asks for access" // i18n-ignore
+        static let accessNow = "Account access now" // i18n-ignore
+        static let asksYou = "Connectors that ask you" // i18n-ignore
+        static let earlier = "Earlier" // i18n-ignore
+        static let earlierAccesses = "Earlier accesses" // i18n-ignore
         static let groups = [
             Group(title: needsYou, rows: []),
-            Group(title: connected, rows: []),
+            Group(title: connected, rows: [keysAndTokens]),
             Group(title: connectService, rows: []),
+            Group(title: asksForAccess, rows: []),
+            Group(title: accessNow, rows: []),
+            Group(title: asksYou, rows: []),
+            Group(title: earlier, rows: [earlierAccesses]),
         ]
     }
 
-    /// Settings › Passwords and keys (`VaultView`).
+    /// Settings › Passwords and keys (`VaultView`). SMS codes at the end is the phone's own (codes from its messages).
     enum Passwords {
         static let vaults = "Your vaults" // i18n-ignore
+        static let newVault = "New vault" // i18n-ignore
+        static let importItems = "Import" // i18n-ignore
+        static let devices = "Your devices" // i18n-ignore
+        static let phone = "Phone" // i18n-ignore
+        static let computers = "Computers" // i18n-ignore
+        static let copyIn = "Copy a connected vault in" // i18n-ignore
         static let connectedManagers = "Connected password managers" // i18n-ignore
         static let connectManager = "Connect a password manager" // i18n-ignore
+        static let asksForLogin = "Asks for a website login" // i18n-ignore
+        static let loginsNow = "Website logins now" // i18n-ignore
+        static let asksForSMS = "Asks for an SMS code" // i18n-ignore
+        static let smsCodes = "SMS codes" // i18n-ignore
         static let groups = [
-            Group(title: vaults, rows: []),
+            Group(title: vaults, rows: [newVault, importItems]),
+            Group(title: devices, rows: [phone, computers]),
+            Group(title: copyIn, rows: []),
             Group(title: connectedManagers, rows: []),
             Group(title: connectManager, rows: []),
+            Group(title: asksForLogin, rows: []),
+            Group(title: loginsNow, rows: []),
+            Group(title: asksForSMS, rows: []),
+            Group(title: smsCodes, rows: []),
         ]
     }
 
-    /// Settings › Your computer (`MacView`).
+    /// Settings › Your computer (`MacView`). Under Security the phone's own blocks: the computer's requests this phone
+    /// approves (Approve commands first) and its access now.
     enum Mac {
+        static let importFromComputer = "Import from your computer" // i18n-ignore
         static let whereTasksRun = "Where tasks run" // i18n-ignore
+        static let useComputer = "Use my computer for tasks" // i18n-ignore
+        static let tasksAtOnce = "Tasks on my computer at once" // i18n-ignore
+        static let retryBrowser = "Retry failed browser steps on my computer" // i18n-ignore
         static let closing = "Closing your computer? Move its tasks here first" // i18n-ignore
         static let security = "Security" // i18n-ignore
         static let runWithoutAsking = "Run on my computer without asking" // i18n-ignore
         static let approveFirst = "Approve commands first" // i18n-ignore
+        static let approvalLasts = "One approval lasts" // i18n-ignore
+        static let yourChrome = "Your Chrome" // i18n-ignore
         static let websiteLogins = "Website logins" // i18n-ignore
+        static let asksForComputer = "Asks for your computer" // i18n-ignore
+        static let computerAccessNow = "Computer access now" // i18n-ignore
+        static let commandHistory = "Command history" // i18n-ignore
         static let groups = [
-            Group(title: "", rows: []),
-            Group(title: whereTasksRun, rows: [closing]),
-            Group(title: security, rows: [runWithoutAsking, approveFirst, websiteLogins]),
+            Group(title: "", rows: [importFromComputer]),
+            Group(title: whereTasksRun, rows: [useComputer, tasksAtOnce, retryBrowser, closing]),
+            Group(title: security, rows: [runWithoutAsking, approveFirst, approvalLasts, yourChrome, websiteLogins]),
+            Group(title: asksForComputer, rows: []),
+            Group(title: computerAccessNow, rows: []),
+            Group(title: commandHistory, rows: []),
         ]
     }
 
@@ -209,15 +252,18 @@ enum SettingsTree {
         static let addPhone = "Add a phone" // i18n-ignore
         static let addComputer = "Add a computer" // i18n-ignore
         static let devices = "Devices on the network" // i18n-ignore
+        static let sharedLinks = "Shared links" // i18n-ignore
         static let groups = [
             Group(title: "", rows: [addEnvironment]),
             Group(title: network, rows: [addPhone, addComputer]),
             Group(title: devices, rows: []),
+            Group(title: sharedLinks, rows: []),
         ]
     }
 
     /// Settings › Usage and costs (`UsageReportView`).
     enum Usage {
+        static let limits = "Limits" // i18n-ignore
         static let perDay = "Per day" // i18n-ignore
         static let perPerson = "Per person" // i18n-ignore
         static let subscriptions = "Subscriptions" // i18n-ignore
@@ -229,6 +275,7 @@ enum SettingsTree {
         static let whyFast = "Why the limits fill fast" // i18n-ignore
         static let costParts = "What the cost pays for" // i18n-ignore
         static let groups = [
+            Group(title: limits, rows: []),
             Group(title: perDay, rows: []),
             Group(title: perPerson, rows: []),
             Group(title: subscriptions, rows: []),

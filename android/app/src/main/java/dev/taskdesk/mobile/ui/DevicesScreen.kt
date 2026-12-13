@@ -96,10 +96,9 @@ fun DevicesScreen(api: Api, me: Me? = null, route: String = "Internet", onBack: 
     }
     // A new device shows up here once it joined.
     LaunchedEffect(join) { while (join != null) { delay(4000); loadMesh() } }
-    // The code (or an error) shows at the top of the page, while its buttons sit below Places: scroll up to it, or
-    // the tap looks like it did nothing.
+    // An error shows at the top of the page: scroll up to it, or the tap looks like it did nothing.
     val list = rememberLazyListState()
-    LaunchedEffect(join, error) { if (join != null || error != null) list.animateScrollToItem(0) }
+    LaunchedEffect(error) { if (error != null) list.animateScrollToItem(0) }
 
     fun add(kind: String) = scope.launch {
         busy = true
@@ -109,7 +108,10 @@ fun DevicesScreen(api: Api, me: Me? = null, route: String = "Internet", onBack: 
         busy = false
     }
 
-    Page(tr("Environments"), onBack, list) {
+    val P = dev.taskdesk.mobile.SettingsTree.Places
+    // The spec's blocks (web/settings.cases.json "places"): the environments with Add environment, the Taskdesk network
+    // with Add a phone and Add a computer, then the devices on it.
+    Page(tr(dev.taskdesk.mobile.SettingsTree.section("places").key), onBack, list) {
         error?.let { e -> item { Text(e, color = p.danger, modifier = Modifier.padding(16.dp)) } }
         join?.let { j ->
             item { Head(if (j.kind == "phone") tr("Scan it with the other phone's Taskdesk app") else tr("Paste it into the desktop app on the computer")) }
@@ -182,6 +184,7 @@ fun DevicesScreen(api: Api, me: Me? = null, route: String = "Internet", onBack: 
                     }
                 }
                 item { Foot(if (admin) tr("Make a machine the default for new tasks, or remove one no task runs on. Each device reaches only this server, never another person's devices.") else tr("An admin of the server adds machines and picks the default. Each device reaches only this server, never another person's devices.")) }
+                sharedLinksBlock(api)
             }
         }
         }

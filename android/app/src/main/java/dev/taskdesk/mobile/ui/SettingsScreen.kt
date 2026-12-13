@@ -107,6 +107,10 @@ class SettingsActions(
     val loadSpeech: (suspend () -> dev.taskdesk.mobile.api.SpeechState)? = null,
     val saveSpeech: (suspend (Map<String, Any?>) -> dev.taskdesk.mobile.api.SpeechPrefs)? = null,
     val testDictation: (suspend (ByteArray) -> String)? = null,
+    /** A raw call to the phone listener (Api.call): the pages' rows that read and save as the web does. null: the demo. */
+    val call: (suspend (String, String, Map<String, Any?>?) -> String)? = null,
+    /** Every provider's models (GET /api/models): Settings › AI models › Preferred AI model. */
+    val models: (suspend () -> List<dev.taskdesk.mobile.api.Model>)? = null,
 )
 
 /** Which page of Settings is open (Profile, Behavior, Voice, AI models, Care, its reported bugs); it stays while another

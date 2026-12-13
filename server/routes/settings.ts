@@ -30,12 +30,44 @@ function saveDefaultFolder(ctx: Parameters<typeof ctxPerson>[0], raw: unknown): 
   return { status: 200, body: saveSettings({ defaultFolder: homeRelative(abs, home) }) };
 }
 
+/** Settings › AI models and Your computer: how Automatic picks (Economy / Balanced / Quality), the order of the
+ *  person's subscriptions (Automatic, and which one takes over at a limit), when new turns go to the person's paired
+ *  computer and how many at once (placement.ts), and retrying failed server-browser steps there first (prompts.ts).
+ *  Each person's own. One key per body; null: not one of these. */
+const PLACEMENT_KEYS = ['routeMode', 'fallback', 'useMac', 'macTasks', 'captchaOnComputer'] as const;
+function savePlacement(body: Record<string, unknown>): { status: number; body: unknown } | null {
+  if (typeof body.routeMode === 'string') {
+    if (!ROUTE_MODES.includes(body.routeMode as RouteMode)) return { status: 400, body: { error: 'routeMode must be economy, balanced or quality' } };
+    return { status: 200, body: saveSettings({ routeMode: body.routeMode as RouteMode }) };
+  }
+  if (body.fallback && typeof body.fallback === 'object') {
+    const by = (body.fallback as { by?: unknown }).by;
+    if (by !== undefined && by !== 'order' && by !== 'room') return { status: 400, body: { error: 'fallback.by must be order or room' } };
+    return { status: 200, body: saveSettings({ fallback: fallbackOf({ ...getSettings().fallback, ...(body.fallback as object) }) }) };
+  }
+  if (typeof body.useMac === 'string') {
+    if (!['off', 'busy', 'prefer'].includes(body.useMac)) return { status: 400, body: { error: 'useMac must be off, busy or prefer' } };
+    return { status: 200, body: saveSettings({ useMac: useMacOf(body.useMac) }) };
+  }
+  if (body.macTasks !== undefined) {
+    const n = body.macTasks;
+    if (n !== null && (typeof n !== 'number' || !Number.isInteger(n) || n < MAC_TASKS.min || n > MAC_TASKS.max)) {
+      return { status: 400, body: { error: `macTasks must be a whole number from ${MAC_TASKS.min} to ${MAC_TASKS.max}, or null for no limit` } };
+    }
+    return { status: 200, body: saveSettings({ macTasks: n }) };
+  }
+  if (typeof body.captchaOnComputer === 'boolean') return { status: 200, body: saveSettings({ captchaOnComputer: body.captchaOnComputer }) };
+  return null;
+}
+
 /** Settings › Tasks and replies: the person's own switches the phone apps read and write through one lean route
  *  (GET/POST /api/settings/personal, mobile.ts allows it); the web saves the same keys through POST /api/settings. */
 const PERSONAL_SWITCHES = ['smartOrder', 'bots', 'onlyMine', 'sameTask', 'quietFyi', 'fullContext'] as const;
 function personalView() {
   const s = getSettings();
-  return { smartOrder: s.smartOrder, bots: s.bots, onlyMine: s.onlyMine, sameTask: s.sameTask, quietFyi: s.quietFyi, fullContext: s.fullContext, defaultFolder: s.defaultFolder };
+  return { smartOrder: s.smartOrder, bots: s.bots, onlyMine: s.onlyMine, sameTask: s.sameTask, quietFyi: s.quietFyi, fullContext: s.fullContext, defaultFolder: s.defaultFolder,
+    // Settings › AI models and Your computer on the phone (savePlacement).
+    routeMode: s.routeMode, fallback: s.fallback, useMac: s.useMac, macTasks: s.macTasks, captchaOnComputer: s.captchaOnComputer };
 }
 
 export function register(router: Router) {
@@ -147,6 +179,11 @@ export function register(router: Router) {
           const r = saveDefaultFolder(ctx, body.defaultFolder);
           return json(res, r.status, r.status === 200 ? personalView() : r.body);
         }
+        if ((PLACEMENT_KEYS as readonly string[]).includes(key)) {
+          const r = savePlacement(body);
+          if (!r) return json(res, 400, { error: `${key} has the wrong type` });
+          return json(res, r.status, r.status === 200 ? personalView() : r.body);
+        }
         if (!(PERSONAL_SWITCHES as readonly string[]).includes(key)) return json(res, 400, { error: `${key} is not a setting the phone changes.` });
         if (typeof body[key] !== 'boolean') return json(res, 400, { error: `${key} must be true or false` });
         saveSettings({ [key]: body[key] } as Partial<Settings>);
@@ -191,32 +228,12 @@ export function register(router: Router) {
         if (typeof body.smartOrder === 'boolean' && Object.keys(body).length === 1) return json(res, 200, saveSettings({ smartOrder: body.smartOrder }));
         // "Bring the Mac app to the front" is each person's own too.
         if (typeof body.bringToFront === 'boolean' && Object.keys(body).length === 1) return json(res, 200, saveSettings({ bringToFront: body.bringToFront }));
-        // How Automatic picks (Economy / Balanced / Quality) is each person's own too.
-        if (typeof body.routeMode === 'string' && Object.keys(body).length === 1) {
-          if (!ROUTE_MODES.includes(body.routeMode as RouteMode)) return json(res, 400, { error: 'routeMode must be economy, balanced or quality' });
-          return json(res, 200, saveSettings({ routeMode: body.routeMode as RouteMode }));
+        // How Automatic picks, the order of the subscriptions, when tasks go to the person's computer, how many at once
+        // and the browser retry there: each person's own (savePlacement, the phone saves them through /personal too).
+        if (Object.keys(body).length === 1) {
+          const r = savePlacement(body);
+          if (r) return json(res, r.status, r.body);
         }
-        // The order of the person's subscriptions (Automatic, and which one takes over at a limit): each person's own.
-        if (body.fallback && typeof body.fallback === 'object' && Object.keys(body).length === 1) {
-          const by = (body.fallback as { by?: unknown }).by;
-          if (by !== undefined && by !== 'order' && by !== 'room') return json(res, 400, { error: 'fallback.by must be order or room' });
-          return json(res, 200, saveSettings({ fallback: fallbackOf({ ...getSettings().fallback, ...(body.fallback as object) }) }));
-        }
-        // When new turns go to the person's paired computer (placement.ts) is each person's own too.
-        if (typeof body.useMac === 'string' && Object.keys(body).length === 1) {
-          if (!['off', 'busy', 'prefer'].includes(body.useMac)) return json(res, 400, { error: 'useMac must be off, busy or prefer' });
-          return json(res, 200, saveSettings({ useMac: useMacOf(body.useMac) }));
-        }
-        // How many tasks may work on the person's computer at once (placement.ts) is each person's own too.
-        if (body.macTasks !== undefined && Object.keys(body).length === 1) {
-          const n = body.macTasks;
-          if (n !== null && (typeof n !== 'number' || !Number.isInteger(n) || n < MAC_TASKS.min || n > MAC_TASKS.max)) {
-            return json(res, 400, { error: `macTasks must be a whole number from ${MAC_TASKS.min} to ${MAC_TASKS.max}, or null for no limit` });
-          }
-          return json(res, 200, saveSettings({ macTasks: n }));
-        }
-        // Retry failed server-browser steps (captchas, bot checks, or other blocks) on the person's paired computer first (prompts.ts): each person's own.
-        if (typeof body.captchaOnComputer === 'boolean' && Object.keys(body).length === 1) return json(res, 200, saveSettings({ captchaOnComputer: body.captchaOnComputer }));
         // Which memory the agents use (memory.ts) is each person's own too; their agents may change it.
         if (typeof body.memory === 'string' && Object.keys(body).length === 1) {
           if (!['taskdesk', 'native', 'off'].includes(body.memory)) return json(res, 400, { error: 'memory must be taskdesk, native or off' });

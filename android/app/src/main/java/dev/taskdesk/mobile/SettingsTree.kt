@@ -146,9 +146,12 @@ object SettingsTree {
     /** Settings › AI models (AiModelsPage). */
     object Accounts {
         const val ADD_PROVIDER = "Add provider"
+        const val PREFERRED_MODEL = "Preferred AI model"
+        const val AUTOMATIC_PREFERS = "Automatic choice prefers"
+        const val SUBSCRIPTION_ORDER = "Priority of usage of subscriptions"
         const val CLAUDE = "Claude"
         val groups = listOf(
-            Group("", listOf(ADD_PROVIDER)),
+            Group("", listOf(ADD_PROVIDER, PREFERRED_MODEL, AUTOMATIC_PREFERS, SUBSCRIPTION_ORDER)),
             Group(CLAUDE, emptyList()),
         )
     }
@@ -157,11 +160,22 @@ object SettingsTree {
     object Connectors {
         const val NEEDS_YOU = "Needs you"
         const val CONNECTED = "Connected"
+        const val KEYS = "Keys and tokens"
         const val CONNECT_SERVICE = "Connect a service"
+        // The phone's own blocks (approvals happen on the phone): connectors at the level "Asks you".
+        const val ASKS_ACCESS = "Asks for access"
+        const val ACCESS_NOW = "Account access now"
+        const val ASK_CONNECTORS = "Connectors that ask you"
+        const val EARLIER = "Earlier"
+        const val EARLIER_ACCESSES = "Earlier accesses"
         val groups = listOf(
             Group(NEEDS_YOU, emptyList()),
-            Group(CONNECTED, emptyList()),
+            Group(CONNECTED, listOf(KEYS)),
             Group(CONNECT_SERVICE, emptyList()),
+            Group(ASKS_ACCESS, emptyList()),
+            Group(ACCESS_NOW, emptyList()),
+            Group(ASK_CONNECTORS, emptyList()),
+            Group(EARLIER, listOf(EARLIER_ACCESSES)),
         )
     }
 
@@ -170,10 +184,29 @@ object SettingsTree {
         const val VAULTS = "Your vaults"
         const val CONNECTED_MANAGERS = "Connected password managers"
         const val CONNECT_MANAGER = "Connect a password manager"
+        // The phone's own blocks: website logins and SMS codes approved here, and the phone's own autofill service.
+        const val ASKS_LOGIN = "Asks for a website login"
+        const val LOGINS_NOW = "Website logins now"
+        const val ASKS_SMS = "Asks for an SMS code"
+        const val SMS_CODES = "SMS codes"
+        const val FILL_OTHER_APPS = "Fill in other apps"
+        const val NEW_VAULT = "New vault"
+        const val IMPORT = "Import"
+        const val DEVICES = "Your devices"
+        const val PHONE = "Phone"
+        const val COMPUTERS = "Computers"
+        const val COPY_IN = "Copy a connected vault in"
         val groups = listOf(
-            Group(VAULTS, emptyList()),
+            Group(VAULTS, listOf(NEW_VAULT, IMPORT)),
+            Group(DEVICES, listOf(PHONE, COMPUTERS)),
+            Group(COPY_IN, emptyList()),
             Group(CONNECTED_MANAGERS, emptyList()),
             Group(CONNECT_MANAGER, emptyList()),
+            Group(ASKS_LOGIN, emptyList()),
+            Group(LOGINS_NOW, emptyList()),
+            Group(ASKS_SMS, emptyList()),
+            Group(SMS_CODES, emptyList()),
+            Group(FILL_OTHER_APPS, emptyList()),
         )
     }
 
@@ -184,11 +217,24 @@ object SettingsTree {
         const val SECURITY = "Security"
         const val RUN_WITHOUT_ASKING = "Run on my computer without asking"
         const val APPROVE_FIRST = "Approve commands first"
+        const val APPROVAL_LASTS = "One approval lasts"
         const val WEBSITE_LOGINS = "Website logins"
+        // The phone's own blocks: the computer's requests this phone approves, and the accesses open now.
+        const val ASKS = "Asks for your computer"
+        const val ACCESS_NOW = "Computer access now"
+        const val HISTORY = "Command history"
+        const val IMPORT = "Import from your computer"
+        const val USE_MAC = "Use my computer for tasks"
+        const val TASKS_AT_ONCE = "Tasks on my computer at once"
+        const val RETRY_ON_COMPUTER = "Retry failed browser steps on my computer"
+        const val YOUR_CHROME = "Your Chrome"
         val groups = listOf(
-            Group("", emptyList()),
-            Group(WHERE_TASKS_RUN, listOf(CLOSING)),
-            Group(SECURITY, listOf(RUN_WITHOUT_ASKING, APPROVE_FIRST, WEBSITE_LOGINS)),
+            Group("", listOf(IMPORT)),
+            Group(WHERE_TASKS_RUN, listOf(USE_MAC, TASKS_AT_ONCE, RETRY_ON_COMPUTER, CLOSING)),
+            Group(SECURITY, listOf(RUN_WITHOUT_ASKING, APPROVE_FIRST, APPROVAL_LASTS, YOUR_CHROME, WEBSITE_LOGINS)),
+            Group(ASKS, emptyList()),
+            Group(ACCESS_NOW, emptyList()),
+            Group(HISTORY, emptyList()),
         )
     }
 
@@ -199,15 +245,18 @@ object SettingsTree {
         const val ADD_PHONE = "Add a phone"
         const val ADD_COMPUTER = "Add a computer"
         const val DEVICES = "Devices on the network"
+        const val SHARED_LINKS = "Shared links"
         val groups = listOf(
             Group("", listOf(ADD_ENVIRONMENT)),
             Group(NETWORK, listOf(ADD_PHONE, ADD_COMPUTER)),
             Group(DEVICES, emptyList()),
+            Group(SHARED_LINKS, emptyList()),
         )
     }
 
     /** Settings › Usage and costs (UsageReportScreen). */
     object Usage {
+        const val LIMITS = "Limits"
         const val PER_DAY = "Per day"
         const val PER_PERSON = "Per person"
         const val SUBSCRIPTIONS = "Subscriptions"
@@ -219,6 +268,7 @@ object SettingsTree {
         const val WHY_FAST = "Why the limits fill fast"
         const val COST_PARTS = "What the cost pays for"
         val groups = listOf(
+            Group(LIMITS, emptyList()),
             Group(PER_DAY, emptyList()),
             Group(PER_PERSON, emptyList()),
             Group(SUBSCRIPTIONS, emptyList()),

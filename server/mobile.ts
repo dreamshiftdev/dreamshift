@@ -342,7 +342,20 @@ export function allowed(method: string, parts: string[]): boolean {
   // The Taskdesk network (routes/mesh.ts): the person's devices, a one-time invite link for a new one, and removing one.
   // The phone is the person's own (its bearer token), never an agent: mesh.ts refuses agents for both.
   // Shares: a link to the server's own page on another port opens by sharing that port first (web/netlinks.ts `port`).
-  if (parts[1] === 'mesh') return (parts.length === 2 && method === 'GET') || (parts.length === 3 && (parts[2] === 'join' || parts[2] === 'shares') && method === 'POST') || (parts.length === 4 && parts[2] === 'devices' && method === 'DELETE');
+  // Settings › Environments › Shared links: the list (GET /api/mesh/shares) and Stop (DELETE /api/mesh/shares/<id>).
+  if (parts[1] === 'mesh') return (parts.length === 2 && method === 'GET') || (parts.length === 3 && parts[2] === 'shares' && method === 'GET') || (parts.length === 3 && (parts[2] === 'join' || parts[2] === 'shares') && method === 'POST') || (parts.length === 4 && (parts[2] === 'devices' || parts[2] === 'shares') && method === 'DELETE');
+  // Settings › AI models › Preferred AI model: the model new tasks start on, or Automatic (routes/accounts.ts).
+  if (parts[1] === 'use' && parts.length === 2) return method === 'POST';
+  // Settings › Passwords and keys: the person's own vaults as the web lists them (no secrets: those stay sealed), a
+  // new vault, an import from an export file (its preview first), and copying a connected vault in (and stopping that
+  // sync). Revealing a password or a code stays off this list: the phone opens its own sealed copy (/api/vault/passwords).
+  if (parts[1] === 'passwords') return (parts.length === 2 && method === 'GET') || (parts.length === 3 && method === 'POST' && ['vault', 'preview', 'import', 'copy', 'stop-sync'].includes(parts[2]));
+  // Settings › Your computer › Your Chrome: whether the Chrome extension is connected, Reload and Disconnect (connecting
+  // and installing it happen on the computer).
+  if (parts[1] === 'chromebridge') return (parts.length === 2 && method === 'GET') || (parts.length === 3 && (parts[2] === 'reload' || parts[2] === 'rotate') && method === 'POST');
+  // Settings › Your computer › Import from your computer: what the computer has (connectors, keys, memory, rules, git),
+  // a fresh scan and the import of the parts the person picked (routes/computerimport.ts).
+  if (parts[1] === 'import-computer') return (parts.length === 2 && method === 'GET') || (parts.length === 3 && (parts[2] === 'scan' || parts[2] === 'run') && method === 'POST');
   // The Claude accounts and other providers with their usage limits (read only; never a token or key): the usage overview.
   if (parts[1] === 'accounts' && parts.length === 2) return method === 'GET';
   // POST: add a provider from the phone (below).

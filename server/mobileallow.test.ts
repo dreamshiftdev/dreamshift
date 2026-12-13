@@ -203,3 +203,33 @@ test('the phone may read the brief of a Connect, nothing else of the connectors 
     ['GET', '/api/connectors/prompt/x'],
   ]) assert.equal(ok(m, p), false, `${m} ${p}`);
 });
+
+test('Settings parity: the phone reads and changes what the web shows on AI models, Passwords, Your computer and Environments', () => {
+  // AI models › Preferred AI model.
+  assert.equal(ok('POST', '/api/use'), true);
+  assert.equal(ok('GET', '/api/use'), false);
+  assert.equal(ok('POST', '/api/use/x'), false);
+  // Passwords and keys: the vault list, a new vault, import (preview first), copy a connected vault in.
+  assert.equal(ok('GET', '/api/passwords'), true);
+  for (const p of ['vault', 'preview', 'import', 'copy', 'stop-sync']) assert.equal(ok('POST', `/api/passwords/${p}`), true, p);
+  for (const p of ['reveal', 'code', 'item', 'delete-item', 'delete-vault', 'level', 'rename', 'move', 'move-many', 'generate']) assert.equal(ok('POST', `/api/passwords/${p}`), false, p);
+  assert.equal(ok('GET', '/api/passwords/work/items'), false);
+  assert.equal(ok('POST', '/api/passwords'), false);
+  // Your computer › Your Chrome and Import from your computer.
+  assert.equal(ok('GET', '/api/chromebridge'), true);
+  assert.equal(ok('POST', '/api/chromebridge/reload'), true);
+  assert.equal(ok('POST', '/api/chromebridge/rotate'), true);
+  for (const p of ['install', 'code', 'download']) assert.equal(ok('POST', `/api/chromebridge/${p}`), false, p);
+  assert.equal(ok('GET', '/api/import-computer'), true);
+  assert.equal(ok('POST', '/api/import-computer/scan'), true);
+  assert.equal(ok('POST', '/api/import-computer/run'), true);
+  for (const p of ['open', 'signin', 'claude']) assert.equal(ok('POST', `/api/import-computer/${p}`), false, p);
+  assert.equal(ok('POST', '/api/import-computer/claude/code'), false);
+  // Environments › Shared links: the list and Stop.
+  assert.equal(ok('GET', '/api/mesh/shares'), true);
+  assert.equal(ok('DELETE', '/api/mesh/shares/s1'), true);
+  assert.equal(ok('POST', '/api/mesh/shares'), true);
+  assert.equal(ok('GET', '/api/mesh/shares/s1'), false);
+  assert.equal(ok('DELETE', '/api/mesh/shares'), false);
+  assert.equal(ok('GET', '/api/mesh/join'), false);
+});

@@ -23,6 +23,10 @@ struct DevicesView: View {
     @State private var checking = false
     /// Map (the default) or List, kept like the web's `taskdesk-environments-view`.
     @AppStorage("taskdesk-environments-view") private var viewMode = "map"
+    /// Shared links (GET /api/mesh/shares): local ports of the server shared on its network; nil: not loaded.
+    @State private var shares: [MeshShareItem]?
+    @Environment(\.openURL) private var openURL
+    private typealias P = SettingsTree.Places
     private var admin: Bool { !store.multiplayer || store.me?.admin == true }
     private let timer = Timer.publish(every: 4, on: .main, in: .common).autoconnect()
 
@@ -45,6 +49,7 @@ struct DevicesView: View {
                 } else {
                     mapSection
                 }
+                sharesSection
             }
             .onChange(of: join?.code) { _, code in if code != nil { withAnimation { proxy.scrollTo("top-join", anchor: .top) } } }
             .onChange(of: error) { _, e in if e != nil { withAnimation { proxy.scrollTo("top-error", anchor: .top) } } }
@@ -93,6 +98,33 @@ struct DevicesView: View {
         }
     }
 
+    /// Shared links: local ports of the server shared only on its network (an agent's share_port, a preview), as on
+    /// the web (web/Network.tsx): Open (in the app's preview, NetLinks), Copy link, Stop.
+    @ViewBuilder private var sharesSection: some View {
+        Section {
+            if let shares {
+                if shares.isEmpty { Text(tr("No shared links open.")).foregroundStyle(.secondary) }
+                ForEach(shares) { s in
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text(s.label)
+                        Text(s.people.isEmpty ? tr("Port {port} · Only you", ["port": s.port]) : tr("Port {port} · {people}", ["port": s.port, "people": s.people.joined(separator: ", ")]))
+                            .font(.caption).foregroundStyle(.secondary)
+                        HStack(spacing: 16) {
+                            Button(tr("Open")) { if let u = URL(string: s.link) { openURL(u) } }
+                            Button(tr("Copy link")) { UIPasteboard.general.string = s.link }
+                            Button(tr("Stop"), role: .destructive) { Task { await stopShare(s) } }
+                        }
+                        .buttonStyle(.borderless).font(.subheadline)
+                    }
+                }
+            } else {
+                ProgressView()
+            }
+        } header: { Text(tr(P.sharedLinks)) } footer: {
+            Text(tr("Local ports shared only on this server's network. They do not work outside the network."))
+        }
+    }
+
     @ViewBuilder private var serverSection: some View {
         Section {
             if let g = groups {
@@ -116,7 +148,7 @@ struct DevicesView: View {
                     Button { Task { await add("phone") } } label: { Label(tr("Add a phone"), systemImage: "iphone") }.disabled(busy)
                 }
                 if admin {
-                    Button { placeName = ""; placeSSH = ""; addingPlace = true } label: { Label(tr("Add a machine over SSH"), systemImage: "plus") }
+                    Button { placeName = ""; placeSSH = ""; addingPlace = true } label: { Label(tr(P.addEnvironment), systemImage: "plus") }
                 }
                 Button { Task { await checkAll() } } label: {
                     HStack { Label(tr("Check again"), systemImage: "arrow.clockwise"); Spacer(); if checking { ProgressView() } }
@@ -238,7 +270,23 @@ struct DevicesView: View {
     private func load() async {
         async let a: Void = loadMesh()
         async let b: Void = loadPlaces()
-        _ = await (a, b)
+        async let c: Void = loadShares()
+        _ = await (a, b, c)
+    }
+
+    private func loadShares() async {
+        guard let api = store.api else { return }
+        if let r = try? await api.meshShares() { shares = r } else if shares == nil { shares = [] }
+    }
+
+    private func stopShare(_ s: MeshShareItem) async {
+        guard let api = store.api else { return }
+        do {
+            try await api.stopMeshShare(s.id)
+            shares?.removeAll { $0.id == s.id }
+            error = nil
+        } catch { self.error = error.localizedDescription }
+        await loadShares()
     }
 
     private func loadMesh() async {
