@@ -57,7 +57,7 @@ describe('eventspage (pure)', { timeout: 10_000 }, () => {
       eventsCacheKey('web', 't1', { paged: true, limit: 10, before: '|ev-1' }),
       eventsCacheKey('web', 't1', { paged: true, limit: 10, after: 'ev-1|' }),
     );
-    assert.equal(useSharedEventsCache({ paged: false }), true);
+    assert.equal(useSharedEventsCache({ paged: false }), false);
     assert.equal(useSharedEventsCache({ paged: true, limit: EVENTS_DEFAULT_LIMIT }), true);
     assert.equal(useSharedEventsCache({ paged: true, limit: 25 }), false);
     assert.equal(useSharedEventsCache({ paged: true, before: 'ev-1', limit: EVENTS_DEFAULT_LIMIT }), false);

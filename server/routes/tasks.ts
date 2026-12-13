@@ -959,8 +959,8 @@ export function register(router: Router) {
       // The whole task (the list leaves out its session details, tasklist.ts): the open task's chat and panel.
       if (method === 'GET' && action === undefined && parts.length === 3) return can(ctx, task, 'read') ? json(res, 200, task) : json(res, 404, { error: 'No such task' });
       // Optional ?limit, ?before=<id>, ?after=<id> pagination/delta-sync (eventspage.ts); without params returns the legacy full array.
-      // Unpaged and default-limit tail polls share eventsRev-keyed jsonCachedBy; cursor or custom-limit queries use jsonCached
-      // so arbitrary query parameters cannot churn or evict the shared jsonCachedBy map.
+      // Bounded default-limit tail polls share eventsRev-keyed jsonCachedBy; legacy full histories, cursor, and custom-limit
+      // queries use jsonCached so large histories stay within EVENTS_BUDGET and arbitrary parameters cannot churn the shared cache.
       if (method === 'GET' && action === 'events') {
         const q = parseEventsQuery(url);
         if ('error' in q) return json(res, 400, { error: q.error });

@@ -67,11 +67,12 @@ export function eventsCacheKey(scope: 'web' | 'phone', taskId: string, query: Ex
 }
 
 /**
- * Whether a query should use the shared eventsRev-keyed `jsonCachedBy` map (true for unpaged and default-limit tail
- * polls; false for cursor queries or custom limits so arbitrary query params cannot churn the 500-entry map).
+ * Whether a query should use the shared eventsRev-keyed `jsonCachedBy` map (true only for bounded default-limit tail
+ * polls; false for legacy full histories so multi-MB chats never stay resident outside EVENTS_BUDGET, and false for
+ * cursor queries or custom limits so arbitrary query params cannot churn the 500-entry map).
  */
 export function useSharedEventsCache(query: Exclude<EventsQuery, { error: string }>): boolean {
-  if (!query.paged) return true;
+  if (!query.paged) return false;
   if (query.before || query.after) return false;
   return query.limit === undefined || query.limit === EVENTS_DEFAULT_LIMIT;
 }

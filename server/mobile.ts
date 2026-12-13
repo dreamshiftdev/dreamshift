@@ -710,8 +710,8 @@ export function mobileHandler(api: ApiHandler, media: Handler, whois: Whois = ta
             const page = paginateEvents(getEvents(task.id), q, eventPatches(task.id));
             return { ...page, events: slimEvents(page.events) };
           };
-          // Unpaged and default-limit tail polls share eventsRev-keyed jsonCachedBy; cursor or custom-limit queries use
-          // jsonCached so arbitrary query parameters cannot churn the shared jsonCachedBy map.
+          // Bounded default-limit tail polls share eventsRev-keyed jsonCachedBy; legacy full histories, cursor, and
+          // custom-limit queries use jsonCached so large histories stay within EVENTS_BUDGET and cannot churn the cache.
           if (!useSharedEventsCache(q)) return void jsonCached(req, res, build());
           return void jsonCachedBy(req, res, eventsCacheKey('phone', task.id, q), eventsRev(task.id), build);
         }
