@@ -18,6 +18,10 @@ const { spawn } = require('node:child_process');
 const REPO = 'taskdeskdev/taskdesk';
 const TAG = /^desktop-v(\d+)\.(\d+)\.(\d+)$/;
 const EVERY = 5 * 60 * 1000; // a check every 5 min, like the Mac app's update job (scripts/install.sh StartInterval 300)
+// net.fetch waits forever for a connection that is open but never answers (a dropped VPN, a dead proxy), and the
+// check latches its busy flag while it asks GitHub: one such request ended every later check until a restart, though
+// the app says it retries in 5 min. Every request below is bounded (main.cjs bounds its fetches the same way).
+const API_TIMEOUT = 30_000;
 
 // Update channels, the same three as the service's (docs/RELEASING.md, "Update channels"): every build
 // desktop-v<version> is on edge; promote.yml points the pointer releases desktop-beta and desktop-stable at the build
@@ -164,11 +168,11 @@ const versionOfTag = (tag) => (TAG.exec(String(tag || '')) || []).slice(1).join(
  * points it at its own). Returns async (channel) => [release, …] for the pick functions below. Each URL keeps its
  * ETag: GitHub answers 304 to an unchanged one, which does not count against its rate limit.
  */
-function releaseSource({ fetch, repo = REPO, list = `https://api.github.com/repos/${repo}/releases?per_page=30` }) {
+function releaseSource({ fetch, repo = REPO, list = `https://api.github.com/repos/${repo}/releases?per_page=30`, timeout = API_TIMEOUT }) {
   const cache = new Map();
   const get = async (url) => {
     const c = cache.get(url);
-    const res = await fetch(url, { headers: { accept: 'application/vnd.github+json', 'user-agent': 'Taskdesk', ...(c?.etag ? { 'if-none-match': c.etag } : {}) } });
+    const res = await fetch(url, { headers: { accept: 'application/vnd.github+json', 'user-agent': 'Taskdesk', ...(c?.etag ? { 'if-none-match': c.etag } : {}) }, signal: AbortSignal.timeout(timeout) });
     if (res.status === 304 && c) return c.data;
     if (res.status === 404) return null;
     if (!res.ok) throw new Error(`GitHub answered ${res.status}`);
@@ -824,7 +828,7 @@ function setupLinux({ app, net, shell, kind, appImage = process.env.APPIMAGE, re
         }
         log('new version', version, 'from', pick.url);
         set('downloading');
-        const sums = await fetch(pick.sums, { headers: { 'user-agent': 'Taskdesk' } });
+        const sums = await fetch(pick.sums, { headers: { 'user-agent': 'Taskdesk' }, signal: AbortSignal.timeout(API_TIMEOUT) });
         if (!sums.ok) throw new Error(`SHA256SUMS answered ${sums.status}`);
         await swapAppImage({ fetch, url: pick.url, want: parseSums(await sums.text(), asset), digest: pick.digest, appImage, onProgress });
         log('ready', version);

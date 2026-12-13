@@ -151,6 +151,33 @@ const DE = {
   'Could not start the update.': 'Das Update konnte nicht starten.',
   'Taskdesk asks': 'Taskdesk fragt',
   'Run on this computer?': 'Auf diesem Computer ausführen?',
+  // A server this app created (main.cjs: cloudItems, askCreated, createdNotice) and the setup watch's notification (onJoin)
+  'Your Taskdesk server is ready': 'Dein Taskdesk-Server ist bereit',
+  'Taskdesk asks once, then connects to it.': 'Taskdesk fragt einmal nach und verbindet sich dann mit ihm.',
+  'Open Taskdesk to connect to it.': 'Öffne Taskdesk, um dich mit ihm zu verbinden.',
+  'This setup link does not work': 'Dieser Einrichtungslink funktioniert nicht',
+  'You created this server at {provider}, and it reported {reported}.': 'Du hast diesen Server bei {provider} erstellt, und er hat {reported} gemeldet.',
+  'Your setup reported this server: {reported}.': 'Deine Einrichtung hat diesen Server gemeldet: {reported}.',
+  'Server at {provider} Not Joined ({server})…': 'Server bei {provider} nicht verbunden ({server}) …',
+  'Unfinished Server Creation at {provider}…': 'Unfertige Servererstellung bei {provider} …',
+  'Delete This Server at {provider}…': 'Diesen Server bei {provider} löschen …',
+  'Open {provider}': '{provider} öffnen',
+  'Delete this server at {provider}?': 'Diesen Server bei {provider} löschen?',
+  'Taskdesk does not delete it for you. This opens the server “{server}” in {provider}’s console, where you delete it. Everything on it (tasks, files, sign-ins) goes with it, and {provider} stops billing it.':
+    'Taskdesk löscht ihn nicht für dich. Das öffnet den Server „{server}“ in der Konsole von {provider}, wo du ihn löschst. Alles darauf (Aufgaben, Dateien, Anmeldungen) geht mit, und {provider} berechnet ihn nicht mehr.',
+  'I deleted it': 'Ich habe ihn gelöscht',
+  'A server Taskdesk created at {provider} is not connected yet: {server}': 'Ein Server, den Taskdesk bei {provider} erstellt hat, ist noch nicht verbunden: {server}',
+  'Created {time}, id {id}. {provider} bills it until you delete it. Connect to it from File › Set Up a New Server…, or delete it in {provider}’s console.':
+    'Erstellt {time}, ID {id}. {provider} berechnet ihn, bis du ihn löschst. Verbinde dich mit ihm über Datei › Neuen Server einrichten … oder lösche ihn in der Konsole von {provider}.',
+  'Its setup script “Taskdesk setup …” (it holds a setup token) may still be in your Hostinger account: delete it under VPS › Settings › Post-install scripts.':
+    'Sein Einrichtungsskript „Taskdesk setup …“ (es enthält ein Einrichtungs-Token) ist vielleicht noch in deinem Hostinger-Konto: Lösche es unter VPS › Settings › Post-install scripts.',
+  'Yes, it is deleted': 'Ja, er ist gelöscht',
+  'Forget the server {server} at {provider}?': 'Den Server {server} bei {provider} vergessen?',
+  'Only when you deleted it in the console: Taskdesk then stops reminding you of it.': 'Nur wenn du ihn in der Konsole gelöscht hast: Taskdesk erinnert dich dann nicht mehr daran.',
+  'Open Create my server': 'Servererstellung öffnen',
+  'A server creation at {provider} did not finish': 'Eine Servererstellung bei {provider} wurde nicht abgeschlossen',
+  'It may have made a server that {provider} bills. Create my server checks for it first with a {provider} token and never makes a second one; or check {provider}’s console.':
+    'Dabei ist vielleicht ein Server entstanden, den {provider} berechnet. Die Servererstellung sucht zuerst mit einem {provider}-Token danach und erstellt nie einen zweiten; oder sieh in der Konsole von {provider} nach.',
   // This computer's device key (devicekey.cjs): the same words as the Mac's Touch ID dialog and the phone.
   'Taskdesk: login for {sites}?': 'Taskdesk: Login für {sites}?',
   'Taskdesk: pay with a card on {sites}?': 'Taskdesk: mit Karte auf {sites} bezahlen?',
