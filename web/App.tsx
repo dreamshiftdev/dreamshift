@@ -5301,6 +5301,7 @@ export function App() {
   // Keyboard.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      if (e.isComposing) return;
       if (tourRef.current) return;
       // An open dropdown, menu or popover (a Radix part in a portal) owns its keys, Esc included (typing.ts).
       if (inOverlay(e)) return;
