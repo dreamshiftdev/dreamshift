@@ -427,6 +427,7 @@ function useDialogKeys(onClose: () => void, onSave?: () => void, onAgent?: () =>
   ref.current = { onClose, onSave, onAgent };
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      if (e.isComposing) return;
       // An open date or time picker in the dialog handles its own keys (arrows, Enter, Escape closes only the picker).
       if (inOverlay(e)) return;
       if (e.key === "Escape") {
@@ -637,7 +638,7 @@ function GroupsDialog({ groups, onClose, onError }: { groups: TodoGroup[]; onClo
         {list.map((g) => (
           <div key={g.id} className="todo-group-row">
             <IconButton size="xs" className="todo-color" style={{ background: g.color }} label={tr("Next colour")} onClick={() => recolor(g)} />
-            <Input aria-label={tr("Name")} defaultValue={g.name} onBlur={(e) => rename(g, e.target.value)} onKeyDown={(e) => e.key === "Enter" && (e.target as HTMLInputElement).blur()} />
+            <Input aria-label={tr("Name")} defaultValue={g.name} onBlur={(e) => rename(g, e.target.value)} onKeyDown={(e) => e.key === "Enter" && !e.nativeEvent.isComposing && (e.target as HTMLInputElement).blur()} />
             <IconButton label={tr("Remove the group")} onClick={() => remove(g)}>
               <I.trash />
             </IconButton>
