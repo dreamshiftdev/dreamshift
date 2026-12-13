@@ -164,7 +164,16 @@ function loadSaved(): Provider[] {
 const load = (): Provider[] => loadSaved().map(withCustomKey);
 function save(list: Provider[]) {
   fs.mkdirSync(DATA_DIR, { recursive: true });
-  fs.writeFileSync(FILE, JSON.stringify(list, null, 2));
+  // Written beside the file and moved over it: a crash or a full disk mid-write leaves the old list, never half a file
+  // that loadSaved would set aside, which would drop every custom provider.
+  const tmp = `${FILE}.${process.pid}.tmp`;
+  try {
+    fs.writeFileSync(tmp, JSON.stringify(list, null, 2));
+    fs.renameSync(tmp, FILE);
+  } catch (e) {
+    fs.rmSync(tmp, { force: true });
+    throw e;
+  }
 }
 
 export const listProviders = (): Provider[] => [CLAUDE, ...load()];
