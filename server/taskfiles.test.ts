@@ -133,6 +133,16 @@ test('changes: files and the diff against HEAD; no repository says so', async ()
   assert.equal(c.repo, true);
   assert.deepEqual(c.files.map((f) => f.path).sort(), ['README.md', 'new.txt']);
   assert.match(c.diff, /\+# Changed/);
+  assert.match(c.diff, /^diff --git a\/README\.md b\/README\.md$/m);
+  // A repository whose config drops or renames the a/ and b/ prefixes still gives them to the pane.
+  for (const opt of ['diff.noprefix=true', 'diff.mnemonicPrefix=true']) {
+    const [key, value] = opt.split('=');
+    execFileSync('git', ['-C', root, 'config', key, value]);
+    const d = await changesOf(undefined, root);
+    assert.match(d.diff, /^diff --git a\/README\.md b\/README\.md$/m, opt);
+    assert.match(d.diff, /^--- a\/README\.md$/m, opt);
+    execFileSync('git', ['-C', root, 'config', '--unset', key]);
+  }
 });
 
 test('a save is refused when the file changed since it was read, both sides; the mode stays', async () => {
