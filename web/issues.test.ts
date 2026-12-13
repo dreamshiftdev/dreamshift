@@ -75,6 +75,13 @@ test('Ordering: priority, then due date, then last updated; the direction flips 
   assert.equal(cleanOrderDir('x'), 'asc');
 });
 
+test('the older Order menu sorts a day without a time at 09:00 too (#1440)', async () => {
+  const { sorter } = await import('./issues.ts');
+  const same = { priority: 2, order: 0, at: 1, updatedAt: 1, text: '' };
+  const xs = [{ ...same, n: 'A', due: '2026-12-20' }, { ...same, n: 'B', due: '2026-12-20T06:00' }, { ...same, n: 'C', due: '2026-12-20T12:00' }];
+  assert.equal(xs.sort(sorter('due')).map((x) => x.n).join(''), 'BAC');
+});
+
 const ctx = { me: 'me', people: ['me', 'bob'], groups: ['g1', 'g2'], labels: ['bug', 'design', 'ios', 'backend'] };
 const keyed = (g: { key: string; items: { n: string }[] }[]) => g.map((x) => `${x.key === NO_LABEL ? '-' : x.key}:${x.items.map((i) => i.n).join('')}`);
 
@@ -144,9 +151,11 @@ test('the shared Display cases (web/issues.cases.json, also run by the phone app
   const c = JSON.parse(readFileSync(new URL('./issues.cases.json', import.meta.url), 'utf8')) as {
     rows: Row[]; ordering: { order: Parameters<typeof orderSorter>[0]; dir: 'asc' | 'desc'; expect: string }[]; groupingOrder: Parameters<typeof orderSorter>[0];
     grouping: { by: Parameters<typeof groupIssues>[1]; empty?: boolean; expect: string[] }[]; ctx: Parameters<typeof groupIssues>[2];
+    dueOrdering: { rows: Row[]; ordering: { order: Parameters<typeof orderSorter>[0]; dir: 'asc' | 'desc'; expect: string }[] };
     defaults: { list: string; board: string; boardHasNone: boolean }; recent: { now: number; cases: { status: string; doneAgoDays: number; shown: boolean }[] };
   };
   for (const o of c.ordering) assert.equal([...c.rows].sort(orderSorter<Row>(o.order, o.dir)).map((x) => x.n).join(''), o.expect, `${o.order} ${o.dir}`);
+  for (const o of c.dueOrdering.ordering) assert.equal([...c.dueOrdering.rows].sort(orderSorter<Row>(o.order, o.dir)).map((x) => x.n).join(''), o.expect, `due times: ${o.order} ${o.dir}`);
   const cmp = orderSorter<Row>(c.groupingOrder);
   for (const g of c.grouping) assert.deepEqual(keyed(groupIssues(c.rows, g.by, c.ctx, cmp, !!g.empty)), g.expect, g.by);
   assert.equal(cleanGroupBy(null, 'list'), c.defaults.list);

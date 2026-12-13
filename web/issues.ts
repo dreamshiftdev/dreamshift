@@ -2,6 +2,7 @@
 // keys, labels, the board's lanes and the list's order. Tested in server/issues.test.ts.
 
 import type { Issue, IssueFields } from './api.ts';
+import { DAY_TIME, hasTime } from './todos.ts';
 export const ISSUE_STATUSES = ['backlog', 'todo', 'progress', 'review', 'done', 'canceled'] as const;
 export type IssueStatus = (typeof ISSUE_STATUSES)[number];
 // The names stay English here (the server uses them); the web translates them where it shows them.
@@ -144,11 +145,13 @@ export const cleanOrderBy = (v: string | null | undefined): OrderBy => (ORDERING
 export const nextOrderBy = (o: OrderBy): OrderBy => ORDERINGS[(ORDERINGS.findIndex((x) => x.id === o) + 1) % ORDERINGS.length].id;
 
 type Sortable = { priority: number; order?: number; at: number; updatedAt: number; due?: string; text: string };
+/** A due date as it sorts: a day without a time is due at DAY_TIME (web/todos.ts), so it sorts there, not before 06:00. */
+const dueKey = (due: string) => (hasTime(due) ? due : `${due}T${DAY_TIME}`);
 const manualOrder = (a: Sortable, b: Sortable) => (a.order ?? 0) - (b.order ?? 0) || b.at - a.at;
 /** The compare function of an ordering; ties go by priority, then the manual order. */
 export function sorter<T extends Sortable>(o: OrderBy): (a: T, b: T) => number {
   if (o === 'manual') return manualOrder;
-  if (o === 'due') return (a, b) => (a.due && b.due ? a.due.localeCompare(b.due) : a.due ? -1 : b.due ? 1 : 0) || byPriority(a, b);
+  if (o === 'due') return (a, b) => (a.due && b.due ? dueKey(a.due).localeCompare(dueKey(b.due)) : a.due ? -1 : b.due ? 1 : 0) || byPriority(a, b);
   if (o === 'created') return (a, b) => b.at - a.at || manualOrder(a, b);
   if (o === 'updated') return (a, b) => b.updatedAt - a.updatedAt || manualOrder(a, b);
   if (o === 'title') return (a, b) => a.text.localeCompare(b.text, undefined, { sensitivity: 'base', numeric: true }) || byPriority(a, b);
@@ -190,7 +193,7 @@ type Ranked = Sortable & { status?: string };
 /** One key in its natural order (urgent first, soonest first, newest first, A to Z, doing first, your order); 0 on a tie. */
 function fieldCompare(f: OrderField, a: Ranked, b: Ranked): number {
   if (f === 'priority') return a.priority - b.priority;
-  if (f === 'due') return (a.due ?? '').localeCompare(b.due ?? '');
+  if (f === 'due') return dueKey(a.due ?? '').localeCompare(dueKey(b.due ?? ''));
   if (f === 'updated') return b.updatedAt - a.updatedAt;
   if (f === 'created') return b.at - a.at;
   if (f === 'title') return a.text.localeCompare(b.text, undefined, { sensitivity: 'base', numeric: true });
