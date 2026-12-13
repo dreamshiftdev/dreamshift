@@ -69,7 +69,7 @@ fun EnvMapView(places: List<Place>?, admin: Boolean, route: String, onDefault: (
     val density = LocalDensity.current.density
     var v by remember { mutableStateOf(EnvMap.View(1.0, 0.0, 0.0)) }
     var moved by remember { mutableStateOf(false) }
-    var size by remember { mutableStateOf(androidx.compose.ui.unit.IntSize.Zero) }
+    var boxSize by remember { mutableStateOf(androidx.compose.ui.unit.IntSize.Zero) }
     var q by remember { mutableStateOf("") }
     var sel by remember { mutableStateOf<String?>(null) }
     var confirmRemove by remember { mutableStateOf<String?>(null) }
@@ -80,11 +80,11 @@ fun EnvMapView(places: List<Place>?, admin: Boolean, route: String, onDefault: (
     val graph = remember(places, thisDevice, thisServer, routeText) { EnvMap.buildGraph(places ?: emptyList(), thisDevice, "phone", routeText, thisServer) }
     val layout = remember(graph) { EnvMap.layout(graph) }
     val canvasH = minOf(560.0, layout.height + 16)
-    val viewW = size.width / density.toDouble()
+    val viewW = boxSize.width / density.toDouble()
     val found = remember(graph, q) { EnvMap.match(graph.nodes, q) }
     val searching = q.isNotBlank()
     fun fit() { moved = false; v = EnvMap.fit(viewW, canvasH, layout.width, layout.height) }
-    LaunchedEffect(size, layout.width, layout.height) { if (!moved) fit() }
+    LaunchedEffect(boxSize, layout.width, layout.height) { if (!moved) fit() }
     LaunchedEffect(sel) { confirmRemove = null }
 
     fun stateText(s: EnvMap.LinkState) = when (s) { EnvMap.LinkState.USE -> tr("In use"); EnvMap.LinkState.STANDBY -> tr("Standby"); EnvMap.LinkState.OFF -> tr("Offline") }
@@ -102,7 +102,7 @@ fun EnvMapView(places: List<Place>?, admin: Boolean, route: String, onDefault: (
         Box(
             Modifier.fillMaxWidth().height(canvasH.dp).clip(RoundedCornerShape(14.dp)).background(p.surface).border(0.5.dp, p.line, RoundedCornerShape(14.dp))
                 .semantics { contentDescription = tr("Map of the environments") }
-                .onSizeChanged { size = it }
+                .onSizeChanged { boxSize = it }
                 .pointerInput(Unit) {
                     detectTransformGestures { centroid, pan, zoom, _ ->
                         moved = true
