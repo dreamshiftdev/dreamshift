@@ -1,7 +1,7 @@
 # Care: Taskdesk keeps itself healthy
 
 Every install, for every person, looks after itself in the background through one process, managed in one place:
-**Settings › Care** (⌘K "Care"). It finds what fails, repairs it at once, runs a nightly care pass and reports
+**Settings › Maintenance** (⌘K "Care"). It finds what fails, repairs it at once, runs a nightly care pass and reports
 problems in Taskdesk itself to the Taskdesk project. Code: `server/care.ts` (the failure log, pure rules),
 `server/routes/care.ts` (the API), `startRepairs`/`careSweep` in `server/runner.ts`, `server/retro.ts` (the nightly
 job), `careRepairPrompt`/`careNightlyNote` in `server/prompts.ts`, `web/care.ts` + the section in `web/App.tsx`.
@@ -63,7 +63,7 @@ the run is skipped and counted like a gate's no; it still runs once a week (`NIG
 - **B. Failures.** Every open failure of the log is checked again, repaired when still broken, paused jobs are resumed and
   run once, and each row gets its `cause` (`taskdesk`, `own`, `outside`, `unknown`).
 - **C. Upstream reports** (below).
-- **D.** `POST /api/care/nightly {summary}`: Settings › Care shows what the last run did.
+- **D.** `POST /api/care/nightly {summary}`: Settings › Maintenance shows what the last run did.
 
 Everything that needs the person goes on the same one morning card as the retro. Existing tasks move over without a
 duplicate: a task Taskdesk named "Nightly retro" is renamed "Nightly care", and any job whose prompt runs
@@ -92,9 +92,9 @@ This is the one exception to "nothing leaves without a click" ([bug-reports.md](
   goes that way and the failure stays unreported.
 - **Who changes it:** the person, or their own sessions (their agents, through `POST /api/care/settings`, like
   `/api/settings` and `/api/memory`); never another person of a shared server (403).
-- **Switch it off:** Settings › Care › Report problems in Taskdesk › Off (web, desktop app, phone app). Then nothing
+- **Switch it off:** Settings › Maintenance › Send problems to the Taskdesk team › Off (web, desktop app, phone app). Then nothing
   leaves by itself, neither the issue nor the private report (`POST /api/care/failures/<id>/send` answers 403).
-  Settings › Care › Nightly care off pauses the whole nightly run, its reports too. For a whole install:
+  Settings › Maintenance › Nightly check-up off pauses the whole nightly run, its reports too. For a whole install:
   `TASKDESK_RETRO=off` (no nightly care for anyone, so no reports); `TASKDESK_REPORT_URL=off` stops only the private
   way (manual reports too), not issues posted with a person's own GitHub login.
 
@@ -111,12 +111,12 @@ Setting **Report problems in Taskdesk** (`careReports`, each person's own):
 task's technical steps (tool names, failed steps, errors; never what the person or the agent wrote), no screenshot. The
 agent writes the issue from it and leaves out what does not help. **Masked** before anything leaves: keys and tokens,
 `key=value` secrets, email addresses, phone numbers, IP addresses, home folders, the people's names, logins and Linux
-users, this machine's host and tailnet names (`mask` in `server/bugreport.ts`). **Switch it off:** Settings › Care ›
+users, this machine's host and tailnet names (`mask` in `server/bugreport.ts`). **Switch it off:** Settings › Maintenance ›
 Report problems in Taskdesk › Off.
 
 ## On the phone
 
-The iPhone and Android apps have the same page, Settings › Care (`ios/Taskdesk/CareView.swift`, Android
+The iPhone and Android apps have the same page, Settings › Maintenance (`ios/Taskdesk/CareView.swift`, Android
 `ui/CarePage.kt`): the update line (a tap opens the Server page with Update now), Repair failures at once, Nightly care,
 Report problems in Taskdesk, the last nightly run (a tap opens its task), Bug reports and the failures of the last 7 days
 (a tap opens the task, a long press the upstream report). Their words come from the same rules as the web's

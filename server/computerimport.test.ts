@@ -141,7 +141,7 @@ test('the list: Claude and GitHub are guides, never copied; parts without the co
   assert.equal(ready.find((x) => x.id === 'claude')?.here, true);
   assert.equal(ready.find((x) => x.id === 'github')?.guide, undefined);
   // Windows: no command line there; the scan's `winkit` line names Claude's servers and memory notes instead
-  // (server/ps, kit/lib/wincomputer.mjs). A password file goes through Settings › Passwords.
+  // (server/ps, kit/lib/wincomputer.mjs). A password file goes through Settings › Passwords and keys.
   const winkit = JSON.stringify({ v: 1, notes: 3, servers: { gh: { command: 'npx.cmd', args: ['-y', 'gh-mcp@1.0.0'], env: { GITHUB_TOKEN: '' } }, docs: { type: 'http', url: 'https://docs.example.com/mcp' }, mine: { command: 'C:\\tools\\mine.exe' } } });
   const win = partsOf(parseScan(`winkit\t${winkit}\npwlook\t1\npwfile\t10\tC:\\Users\\a\\Downloads\\passwords.csv\n`), here({ platform: 'windows', vaults: [{ slug: 'v', name: 'V' }] }));
   assert.equal(win.find((x) => x.id === 'connectors')?.importable, true);

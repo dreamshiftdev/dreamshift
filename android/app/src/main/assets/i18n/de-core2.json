@@ -212,7 +212,7 @@
  "actually paid · some plans unknown": "tatsächlich bezahlt · einige Tarife unbekannt",
  "actually paid": "tatsächlich bezahlt",
  "Plan prices can't be read from {source} right now ({error}). {vendor} subscriptions don't count until an update fixes it.": "Tarifpreise lassen sich gerade nicht von {source} lesen ({error}). {vendor}-Abos zählen nicht, bis ein Update das behebt.",
- "Anthropic doesn't tell Taskdesk the plan of some Claude accounts. Pick it in Settings › Usage on the web.": "Anthropic nennt Taskdesk den Tarif einiger Claude-Konten nicht. Wähle ihn im Web unter Einstellungen › Nutzung.",
+ "Anthropic doesn't tell Taskdesk the plan of some Claude accounts. Pick it in Settings › Usage and costs on the web.": "Anthropic nennt Taskdesk den Tarif einiger Claude-Konten nicht. Wähle ihn im Web unter Einstellungen › Nutzung und Kosten.",
  "Anthropic doesn't tell Taskdesk the plan of some Claude accounts. An admin can pick it on the web.": "Anthropic nennt Taskdesk den Tarif einiger Claude-Konten nicht. Ein Admin kann ihn im Web wählen.",
  "{amount} a month in total.": "Insgesamt {amount} im Monat.",
  "List prices: discounts and vouchers are not included.": "Listenpreise: Rabatte und Gutscheine sind nicht enthalten.",
@@ -363,6 +363,6 @@
  "This page is on your Taskdesk server. Open it in the desktop app or in a browser on the server's network.": "Diese Seite ist auf deinem Taskdesk-Server. Öffne sie in der Desktop-App oder in einem Browser im Netzwerk des Servers.",
  "Not a Taskdesk network invite link.": "Kein Einladungslink des Taskdesk-Netzwerks.",
  "Cannot connect to the Taskdesk network: {error}": "Verbindung zum Taskdesk-Netzwerk nicht möglich: {error}",
- "{error} Invite links work once and for 30 minutes: make a new one in Settings › Places › Taskdesk network › Add a phone.": "{error} Einladungslinks gelten einmal und 30 Minuten lang: Erstelle einen neuen unter Einstellungen › Orte › Taskdesk-Netzwerk › Handy hinzufügen.",
+ "{error} Invite links work once and for 30 minutes: make a new one in Settings › Environments › Taskdesk network › Add a phone.": "{error} Einladungslinks gelten einmal und 30 Minuten lang: Erstelle einen neuen unter Einstellungen › Umgebungen › Taskdesk-Netzwerk › Handy hinzufügen.",
  "Could not connect": "Verbindung nicht möglich"
 }

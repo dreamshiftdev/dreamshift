@@ -1,5 +1,5 @@
 // "Bring in sessions": the person's Claude Code, Codex and Antigravity sessions from outside Taskdesk, taken over as
-// tasks (server/sessionimport.ts). In the welcome tour (after the agent connection) and in Settings › General
+// tasks (server/sessionimport.ts). In the welcome tour (after the agent connection) and in Settings › Updates and system
 // (⌘K "Bring in sessions").
 //
 // First a simple choice, one line each: bring in all (the default), pick sessions, or skip (the tour only). Only

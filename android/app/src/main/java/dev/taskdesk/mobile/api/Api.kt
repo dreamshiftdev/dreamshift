@@ -265,13 +265,13 @@ class Api(private val pairing: Pairing) {
 
     suspend fun folders(): List<Folder> = json.decodeFromString(ListSerializer(Folder.serializer()), send("/api/folders"))
     suspend fun places(fresh: Boolean = false): List<Place> = json.decodeFromString(ListSerializer(Place.serializer()), send(if (fresh) "/api/places?fresh=1" else "/api/places"))
-    /** Settings › Places, as on the web (routes/places.ts lets only an admin change them): an SSH place (checked at once,
+    /** Settings › Environments, as on the web (routes/places.ts lets only an admin change them): an SSH place (checked at once,
      *  its status in the answer), removing one, the default for new tasks. */
     suspend fun addPlace(name: String, ssh: String): Place = json.decodeFromString(Place.serializer(), send("/api/places", "POST", mapOf("name" to name, "ssh" to ssh)))
     suspend fun removePlace(id: String) { send("/api/places/${enc(id)}/remove", "POST", emptyMap()) }
     suspend fun defaultPlace(id: String) { send("/api/places/default", "POST", mapOf("place" to id)) }
 
-    // Settings › Care (routes/care.ts): the status, and the person's own care settings (`repair`, `reports`, `nightly`).
+    // Settings › Maintenance (routes/care.ts): the status, and the person's own care settings (`repair`, `reports`, `nightly`).
     suspend fun care(): CareStatus = json.decodeFromString(CareStatus.serializer(), send("/api/care"))
     suspend fun setCare(body: Map<String, Any?>): CareStatus = json.decodeFromString(CareStatus.serializer(), send("/api/care/settings", "POST", body))
 
@@ -280,7 +280,7 @@ class Api(private val pairing: Pairing) {
     suspend fun serverUpdate(): ServerUpdate = json.decodeFromString(ServerUpdate.serializer(), send("/api/server-update"))
     /** One track: does this app's build (versionCode) belong on the server's channel (server/track.ts)? */
     suspend fun track(build: Long, version: String? = null): TrackReport {
-        // The server's Versions list (Settings › General on the web, server/devices.ts): this phone's version and model.
+        // The server's Versions list (Settings › Updates and system on the web, server/devices.ts): this phone's version and model.
         val enc = { s: String -> java.net.URLEncoder.encode(s, "UTF-8") }
         val model = listOf(android.os.Build.MANUFACTURER, android.os.Build.MODEL).filter { !it.isNullOrBlank() }.distinct().joinToString(" ").ifBlank { "Android phone" }
         val more = (if (version.isNullOrBlank()) "" else "&version=${enc(version)}") + "&device=${enc("android-" + model.lowercase())}&name=${enc(model)}"
@@ -330,7 +330,7 @@ class Api(private val pairing: Pairing) {
     suspend fun setProviderKey(id: String, value: String): ProviderUsage =
         json.decodeFromString(ProviderUsage.serializer(), sendRaw("/api/providers/${enc(id)}/key", "POST", encode(mapOf("value" to value)).toString().toRequestBody(JSON_TYPE), slow = true))
     private fun enc(s: String) = java.net.URLEncoder.encode(s, "UTF-8").replace("+", "%20")
-    /** Settings › Usage of the web (read only); slow client: the server asks the vendors for the plans first. */
+    /** Settings › Usage and costs of the web (read only); slow client: the server asks the vendors for the plans first. */
     suspend fun usage(days: Int): UsageSummary = json.decodeFromString(UsageSummary.serializer(), sendRaw("/api/usage?days=$days", "GET", null, slow = true))
     suspend fun bots(): List<BotStats> = json.decodeFromString(ListSerializer(BotStats.serializer()), send("/api/bots"))
 

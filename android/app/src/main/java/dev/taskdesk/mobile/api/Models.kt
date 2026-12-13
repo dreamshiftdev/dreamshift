@@ -239,7 +239,7 @@ data class ChatEvent(
     val id: String = "",
     val name: String = "",
     val default: Boolean = false,
-    /** Unarchived tasks that run there (Settings › Places); null for Auto. */
+    /** Unarchived tasks that run there (Settings › Environments); null for Auto. */
     val tasks: Int? = null,
     val status: Status? = null,
     /** An SSH place's host (alias or user@host); null for this server, the person's computer and Auto. */
@@ -335,7 +335,7 @@ data class ChatEvent(
     val limitedUntil: Double? = null,
     val state: String? = null,
     val problem: String? = null,
-    /** Settings › Usage (UsageView.swift): whether this person's tasks may use it, its place in their order, when it was
+    /** Settings › Usage and costs (UsageView.swift): whether this person's tasks may use it, its place in their order, when it was
      *  checked and the tasks running on it now. */
     val mayUse: Boolean? = null,
     val rank: Int? = null,
@@ -478,7 +478,7 @@ data class ChatEvent(
     @Serializable data class Summary(val summary: String? = null)
 }
 
-/** Settings › Usage of the web (GET /api/usage?days=N, server/usagelog.ts `UsageSummary` + routes/usage.ts): list price,
+/** Settings › Usage and costs of the web (GET /api/usage?days=N, server/usagelog.ts `UsageSummary` + routes/usage.ts): list price,
  *  actually paid, the subscriptions per vendor and the breakdowns. Read only; admins see everyone, others their own tasks. */
 @Serializable data class UsageSummary(
     val days: Int = 7,
@@ -558,7 +558,7 @@ data class ChatEvent(
     @Serializable data class Behind(val commits: Int = 0, val days: Double? = null, val latest: String? = null, val stale: Boolean? = null)
 }
 
-/** GET /api/care (server/routes/care.ts `careStatus`): Settings › Care's one status; the web's `CareStatus`
+/** GET /api/care (server/routes/care.ts `careStatus`): Settings › Maintenance's one status; the web's `CareStatus`
  *  (web/care.ts) and the iPhone's CareStatus. */
 @Serializable data class CareStatus(
     val settings: Settings = Settings(),

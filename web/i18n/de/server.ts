@@ -235,7 +235,7 @@ export const DE_SERVER: Record<string, string> = {
 
   // Default task titles the server gives (shown only while the title is still exactly that)
   'Set up Taskdesk': 'Taskdesk einrichten',
-  'Nightly care': 'Nächtliche Pflege',
+  "Nightly check-up": "Nächtlicher Check",
   'Nightly retro': 'Nächtliche Retro',
   'Claude account re-login': 'Claude-Konto neu anmelden',
   'Voice message': 'Sprachnachricht',

@@ -15,7 +15,7 @@ test('the phone item: not applicable only with neither the phone listener nor th
   assert.equal(resolveOne('iphone', phoneState({ listener: false, mesh: true, phones: [], seen: false }), empty).state, 'todo');
 });
 
-test('the phone item on a server only on the Taskdesk network opens Settings › Places (its phone invite link), not the QR code', () => {
+test('the phone item on a server only on the Taskdesk network opens Settings › Environments (its phone invite link), not the QR code', () => {
   const server = itemsFor('server');
   const phone = (l: typeof server) => l.find((i) => i.id === 'iphone')!;
   const mesh = phone(phoneItemFor(server, { listener: false, mesh: true }));

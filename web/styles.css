@@ -1975,7 +1975,7 @@ button.mrow.team-more { border-top: 1px solid var(--line); }
 .panel .facts dd { font-family: inherit; font-size: var(--fs-xs); color: var(--ink); text-align: right; min-width: 0; overflow-wrap: anywhere; }
 .panel .facts .pconn { justify-content: flex-end; flex-wrap: wrap; display: flex; margin: 4px 0 0; }
 
-/* Settings › Usage (⇧Y, Usage.tsx): quiet bars per person, kind and category, a day chart and the top tasks. */
+/* Settings › Usage and costs (⇧Y, Usage.tsx): quiet bars per person, kind and category, a day chart and the top tasks. */
 /* Usage's key figures and rows wrap when the pane is narrow (a narrow window, the panel open), not only on a phone. */
 .usum { display: flex; flex-wrap: wrap; gap: 10px; }
 .usum > .card { flex: 1 1 130px; min-width: 0; gap: 2px; padding: 10px 14px; }
@@ -2428,7 +2428,7 @@ button.mrow.team-more { border-top: 1px solid var(--line); }
 .peek-acts input { flex: 1; min-width: 0; height: var(--control-h-sm); padding: 0 10px; border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--surface); color: var(--ink); font: inherit; font-size: var(--fs-sm); outline: none; }
 .peek-acts input:focus { border-color: var(--prio); }
 .peek-stack { position: absolute; left: 10px; right: 10px; bottom: -6px; z-index: -1; height: 12px; border-radius: 0 0 14px 14px; background: var(--surface); box-shadow: var(--shadow-card); }
-/* Settings › Passwords: Taskdesk's own vaults (PasswordVaults.tsx). */
+/* Settings › Passwords and keys: Taskdesk's own vaults (PasswordVaults.tsx). */
 .pw-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 6px 10px; }
 .pw-actions input.plain { flex: 1 1 200px; min-width: 0; }
 .pw-form { display: flex; flex-direction: column; gap: 6px; padding: 8px 10px; border-top: 1px solid var(--line); }
@@ -3280,7 +3280,7 @@ a.ib-at:hover { text-decoration: underline; }
   .dock-opt-wrap:hover > .opt-explain, .dock-opt-wrap:focus-within > .opt-explain { opacity: 1; }
 }
 
-/* Developer off (web/features.ts, Settings › Features): model names, compaction, context and the environment facts stay
+/* Developer off (web/features.ts, Settings › Optional features): model names, compaction, context and the environment facts stay
    out of everyday use. App sets data-dev on <html>. */
 :root[data-dev="0"] .dev-only { display: none !important; }
 /* Right-click menu of a session row (web/RowMenu.tsx). */
@@ -3307,7 +3307,7 @@ a.ib-at:hover { text-decoration: underline; }
 .tm-actions a.btn { text-decoration: none; }
 .sign-in-link-field { flex-basis: 100%; min-width: 0; width: 100%; padding: 6px 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); color: var(--ink); }
 
-/* Settings › Behavior › Sound: the sounds as chips that wrap (web/SoundPick.tsx). */
+/* Settings › Tasks and replies › Sound: the sounds as chips that wrap (web/SoundPick.tsx). */
 .set-row.sound-row { align-items: flex-start; padding-top: 10px; padding-bottom: 10px; }
 .sound-row .set-label { padding-top: 4px; flex: none; }
 .sound-pick { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; flex: 1; min-width: 0; }

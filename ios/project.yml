@@ -232,7 +232,7 @@ targets:
         buildPhase: resources
       - path: ../web/serverinfo.cases.json  # the Server page's words, the same cases as web/serverinfo.test.ts
         buildPhase: resources
-      - path: ../web/care.cases.json  # Settings › Care's words, the same cases as web/care.test.ts
+      - path: ../web/care.cases.json  # Settings › Maintenance's words, the same cases as web/care.test.ts
         buildPhase: resources
       - path: ../web/sharetargets.cases.json  # "Share to…": the tasks it lists, the same cases as web/sharetargets.test.ts
         buildPhase: resources

@@ -1,7 +1,7 @@
 // Settings › Devices › Taskdesk network (server/mesh.ts, docs/mesh.md): the server's own network, no Tailscale account.
 // My devices on it, and a one-time code to add one: the phone apps (iPhone and Android) scan it as a QR code, the
 // desktop app gets it as text to paste on its start page (no QR: it is on a computer, not a camera). The phone apps
-// have the same page (Settings › Places: ios DevicesView.swift, android DevicesScreen.kt). Next to a phone's code the
+// have the same page (Settings › Environments: ios DevicesView.swift, android DevicesScreen.kt). Next to a phone's code the
 // phone app's download shows as a QR code too (GetPhoneApp.tsx), so nothing has to be copied to the phone.
 // C adds a computer, P a phone; the code is valid for 30 minutes and is never shown again.
 import { keyAway } from "./surface.tsx";
@@ -159,7 +159,7 @@ export function NetworkPage({ flash }: { flash: (text: string) => void }) {
           )}
         </SetGroup>
       )}
-      <SetGroup title={tr("My devices")} tip={tr("Your devices on this server's network. Each one reaches only this server, never another person's devices")}>
+      <SetGroup title={tr("Devices on the network")} tip={tr("Your devices on this server's network. Each one reaches only this server, never another person's devices")}>
         {devices === null && <SkeletonRows rows={2} label={tr("Loading…")} className="set-skel" />}
         {devices?.length === 0 && <div className="mrow set-row muted">{tr("No device yet. Add your computer or your phone.")}</div>}
         {devices?.map((d) => (
