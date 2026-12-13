@@ -12,6 +12,7 @@ import fs from 'node:fs';
 import readline from 'node:readline';
 import { randomUUID } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
+import { isDeepStrictEqual } from 'node:util';
 import { can, capsOf, foreignSession, unsupported, type Engine } from './engines.ts';
 import { execFileSync } from 'node:child_process';
 import { query, tool, createSdkMcpServer, forkSession, getSessionMessages, type McpServerConfig, type Options, type SDKMessage, type SDKUserMessage } from '@anthropic-ai/claude-agent-sdk';
@@ -254,6 +255,7 @@ export function crashRetryDelay(error: string | undefined, tries: number, max = 
   return null;
 }
 const crashTries = new Map<string, number>();
+const crashTimers = new Map<string, ReturnType<typeof setTimeout>>();
 
 /** A provider other than Claude's own login (a custom Anthropic-compatible endpoint, OpenRouter, …) refused the key.
  *  Claude Code prints it as its last text ("Failed to authenticate. API Error: 401 API key is invalid, expired, or
@@ -3904,11 +3906,15 @@ async function settleTurn(taskId: string, run: Run) {
       const why = lost ? `The ${engine} session of this task is gone; Taskdesk starts a new one with the conversation so far.` : outcome.error.replace(/\.?$/, '.');
       addEvent(taskId, { kind: 'status', text: `${why} Trying again in ${secs} s (${tries}/${CRASH_RETRIES}).` });
       updateTask(taskId, { status: 'working', pending: null });
-      setTimeout(() => {
+      clearTimeout(crashTimers.get(taskId));
+      const timer = setTimeout(() => {
+        crashTimers.delete(taskId);
         const t = getTask(taskId);
         if (!t || t.status === 'archived' || running.has(taskId) || t.status !== 'working') return;
         void send(taskId, lost ? 'Continue where you stopped.' : `The ${engine} process stopped unexpectedly. Check where you stopped and continue.`, 'continue', 'system');
-      }, secs * 1000).unref();
+      }, secs * 1000);
+      timer.unref();
+      crashTimers.set(taskId, timer);
       return;
     }
     crashTries.delete(taskId);
@@ -4490,9 +4496,22 @@ export function stop(taskId: string, by?: ActBy) {
   // A voice message still transcribing (#1301): its transcription ends now (the engine stops, as with Cancel), and
   // `send` hands it to no session (stoppedSince); the bubble says Stopped and offers Transcribe again.
   for (const e of getEvents(taskId)) if (e.kind === 'user' && e.voice?.state === 'pending') cancelVoice(e.voice.id, STOPPED);
+  const retry = crashTimers.get(taskId);
+  if (retry) {
+    clearTimeout(retry);
+    crashTimers.delete(taskId);
+  }
+  crashTries.delete(taskId);
   judging.get(taskId)?.abort();
   const run = running.get(taskId);
-  if (!run) return;
+  if (!run) {
+    // Also stop a task waiting on a crash-retry countdown or a disconnected Mac (no active run).
+    if (!judging.has(taskId) && getTask(taskId)?.status === 'working') {
+      stoppedRow(taskId);
+      updateTask(taskId, { status: 'input', pending: 'stopped', macWait: null });
+    }
+    return;
+  }
   run.inbox.settle();
   run.inbox.unread.clear();
   run.inbox.late.length = 0;
@@ -5423,6 +5442,13 @@ export function resumeLimited(to: { provider: string; model: string }, move = fa
     if (auto && isMultiplayer() && t.owner && (t.provider || 'claude') === p.id && p.kind === 'claude' && !accountReadyFor(t.owner)) continue;
     const same = (t.provider || 'claude') === p.id;
     if (!same && !move) continue;
+    // Only to a provider the task can run on: not one its place or incognito cannot use (#1551).
+    if (!same && t.incognito && (unsupported(engineOf(p), 'incognito', p.name) ?? incognitoEngineProblem(engineOf(p), p.name))) continue;
+    if (isMultiplayer() && !can(engineOf(p), 'sharedServer')) continue;
+    if (t.place && t.place !== 'mac') {
+      const place = getPlace(t.place, t.owner);
+      if (elsewhereProblem(p, place.name, '', isRemote(place))) continue;
+    }
     // Off a subscription because of the limit: back to it later (returnFromLimit).
     const from = same ? null : backOf(t, getProvider(t.provider), p);
     // An automatic task on OpenRouter gets the open model of its tier (openmodels.ts): simple work the cheap one.
@@ -5604,30 +5630,34 @@ function quietNight(t: Task, job: WorkflowJob, lastRun: number | undefined, now:
  *  card does not stop it: the run goes on in the background and the card stays (waitsWhileRun). */
 const freeForRun = (t: Task) => !running.has(t.id) && !t.busy && !t.remindAt && (t.pending === null || t.pending === 'reply' || t.pending === 'done' || t.pending === 'ask');
 
-async function gated(t: Task, job: WorkflowJob) {
+export async function gated(t: Task, job: WorkflowJob, check = runGate, launch = startRun) {
   const owner = isMultiplayer() && t.owner ? (getPerson(t.owner) ?? null) : null;
   if (isMultiplayer() && !owner) return;
-  const result = await runGate(job.gate!, t.cwd, owner, t.id, undefined, job.id);
+  const result = await check(job.gate!, t.cwd, owner, t.id, undefined, job.id);
+  const now = getTask(t.id);
+  const current = now?.workflow?.jobs.find((j) => j.id === job.id);
+  // A pause, deletion or schedule edit can land while the old gate is still running.
+  if (!now || !current || current.paused || current.cron !== job.cron || current.tz !== job.tz ||
+    current.gate !== job.gate || current.prompt !== job.prompt || current.fresh !== job.fresh ||
+    current.model !== job.model || !isDeepStrictEqual(current.connectors, job.connectors)) return;
   const d = gateDecision(result);
   // Care (care.ts): a gate that errors or times out is a failure (the run still starts with a note).
   const gf = gateFailure(result);
   if (gf) careFailure(t, { kind: gf, job: job.id, cron: job.cron, text: `${gf === 'gate-timeout' ? 'The gate did not finish in time' : `The gate exited with ${result.code}`}: ${(result.err || result.out).trim().slice(-800) || '(no output)'}` });
   bumpTally(t.id, job.id, 'checks');
-  const now = getTask(t.id);
-  if (!now?.workflow) return;
   const at = Date.now();
   const patchJob = (p: Partial<WorkflowJob>) => {
     const cur = getTask(t.id)?.workflow;
     if (cur) updateTask(t.id, { workflow: { jobs: cur.jobs.map((j) => (j.id === job.id ? { ...j, ...p } : j)) } });
   };
   if (!d.run) {
-    patchJob({ lastCheckAt: at, skips: (job.skips ?? 0) + 1 });
+    patchJob({ lastCheckAt: at, skips: (current.skips ?? 0) + 1 });
     return;
   }
   // The gate took a while: the person or another turn may have come first.
-  if (!freeForRun(now) || !now.workflow.jobs.some((j) => j.id === job.id)) return;
+  if (!freeForRun(now)) return;
   patchJob({ lastCheckAt: at, lastRunAt: at, skips: 0 });
-  startRun(t.id, job, d.note);
+  launch(t.id, current, d.note);
 }
 
 /** Care (care.ts): records a failure in the task owner's log and queues the immediate repair when it is due. */

@@ -56,7 +56,7 @@ import { PlacesDialog } from "./Places.tsx";
 import { MacBrowserDialog, ServerBrowser } from "./Browser.tsx";
 import { LINK_EVENT, PREVIEW_LINK, linkChoice, linksInServerBrowser, localhostIsMac, openLinkAs, previewable, serverBrowserUrl, forgetLinkChoice } from "./links.ts";
 import { LinkChoicePopup } from "./LinkChoice.tsx";
-import { ArtifactPane, DEV_RESTART, ELEMENT_PICK, PREVIEW_FULL, isArtifact, viewArtifact } from "./Artifact.tsx";
+import { ArtifactPane, DEV_RESTART, ELEMENT_PICK, PREVIEW_FULL, PREVIEW_SHOT, isArtifact, viewArtifact } from "./Artifact.tsx";
 import { isFilePreview } from "./framehost.ts";
 import { routeLink, shareLink } from "./netlinks.ts";
 import { Dividers, resetWidths } from "./Dividers.tsx";
@@ -64,7 +64,7 @@ import { SLASH_RUN, type SlashRunDetail } from "./SlashMenu.tsx";
 import type { BotStats, ChatSummary, Link, MacPage, Place, RemindFrom, SecretsNeeds, Sidebar, SystemStatus, WhatsAppSummary } from "./api.ts";
 import { nowLine, setViewOnly } from "./api.ts";
 import { remindAtOf } from "./when.ts";
-import { archiveKey, botAway, needsYou, quietAway, viewOf, type View } from "./view.ts";
+import { archiveKey, botAway, needsYou, needsYouShown, quietAway, viewOf, type View } from "./view.ts";
 import { LinkPicker, taskLinks } from "./LinkPicker.tsx";
 import { TerminalPane, type TermSpec } from "./Terminal.tsx";
 import { ChangesView, FileView, FilesView, setDir } from "./SidePane.tsx";
@@ -2829,7 +2829,7 @@ export function App() {
 
   // Needs the person: Needs you plus the workflows with a badge.
   const needing = useMemo(
-    () => [...byTab.input, ...byTab.workflows.filter(needsYou)],
+    () => [...byTab.input, ...byTab.workflows.filter((r) => needsYouShown(r))],
     [byTab],
   );
   useEffect(() => {
@@ -3276,7 +3276,7 @@ export function App() {
     },
     [task, tab, flash, remember, mutate, denied, decided],
   );
-  // A next-step button of the done card: go on here, or archive and start a new task for it.
+  // A next-step button of the done card: go on here, or start a new task for it (this task stays open).
   const pickNext = useCallback(
     async (index: number, note?: string) => {
       if (!task) return;
@@ -3298,7 +3298,7 @@ export function App() {
       decided(task, step.kind === "new" ? tr("New task started") : tr("Sent"), false);
       // A step for this task shows as my message at once (the service sends its reply or label, routes/tasks.ts).
       const call = () => api.next(task.id, index, note);
-      await mutate(task.id, step.kind === "new" ? patches.archive() : patches.reply("continue"), () =>
+      await mutate(task.id, step.kind === "new" ? {} : patches.reply("continue"), () =>
         step.kind === "new" ? call() : sendNow(task.id, withNote(step.reply?.trim() || step.label, note), "continue", undefined, call),
       ).catch((e) => {
         if (e instanceof KeptUnsent) return;
@@ -3319,7 +3319,7 @@ export function App() {
       const allNew = steps.every((x) => x.kind === "new");
       const nNew = steps.filter((x) => x.kind === "new").length;
       decided(task, allNew ? tr("{n} new tasks started", { n: nNew }) : tr("Sent"), false);
-      await mutate(task.id, allNew ? patches.archive() : patches.reply("continue"), () => api.nextMany(task.id, indices, note)).catch((e) => {
+      await mutate(task.id, allNew ? {} : patches.reply("continue"), () => api.nextMany(task.id, indices, note)).catch((e) => {
         keepDraft(task.id, note);
         flash((e as Error).message);
       });
@@ -4094,6 +4094,14 @@ export function App() {
         keys: "P",
         when: !!task && showPreview && (inElectron || !!(preview && (isFilePreview(preview.url) || routeLink(preview.url, { mesh: false, hosts: [location.hostname] }).kind === "share"))),
         run: () => window.dispatchEvent(new Event(ELEMENT_PICK)),
+      },
+      {
+        id: "preview-shot",
+        label: tr("Screenshot of the preview"),
+        group: "This task",
+        keys: "⇧⌘S",
+        when: !!task && showPreview && (inElectron || !!(window as Window & { taskdeskApp?: { capture?: unknown } }).taskdeskApp?.capture),
+        run: () => window.dispatchEvent(new Event(PREVIEW_SHOT)),
       },
       {
         id: "dev-restart",
@@ -5290,6 +5298,12 @@ export function App() {
       if ((e.metaKey || e.ctrlKey) && e.shiftKey && !e.altKey && e.code === "Comma") {
         e.preventDefault();
         toggleSettingsBeside();
+        return;
+      }
+      // ⇧⌘S: a screenshot of the preview (the server browser takes its own while the focus is in it).
+      if ((e.metaKey || e.ctrlKey) && e.shiftKey && !e.altKey && e.code === "KeyS" && showPreviewRef.current && !(e.target as HTMLElement | null)?.closest?.(".browser-dock, .browser-page")) {
+        e.preventDefault();
+        window.dispatchEvent(new Event(PREVIEW_SHOT));
         return;
       }
       // ⌘, (the Mac's own key for settings): Settings opens, or closes when it is open.
@@ -6701,9 +6715,9 @@ export function App() {
                 {rows.length > 0 && (
                   <span className="count">{rows.length}</span>
                 )}
-                {t.id === "workflows" && rows.some(needsYou) && (
+                {t.id === "workflows" && rows.some((r) => needsYouShown(r)) && (
                   <span className="count strong" title={tr("Workflows that need you")}>
-                    {rows.filter(needsYou).length}
+                    {rows.filter((r) => needsYouShown(r)).length}
                   </span>
                 )}
               </button>
@@ -6763,9 +6777,9 @@ export function App() {
                     {byTab[t.id].length}
                   </span>
                 )}
-                {t.id === "workflows" && byTab.workflows.some(needsYou) && (
+                {t.id === "workflows" && byTab.workflows.some((r) => needsYouShown(r)) && (
                   <span className="count strong" title={tr("Workflows that need you")}>
-                    {byTab.workflows.filter(needsYou).length}
+                    {byTab.workflows.filter((r) => needsYouShown(r)).length}
                   </span>
                 )}
               </>
