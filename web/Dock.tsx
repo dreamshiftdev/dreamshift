@@ -40,6 +40,7 @@ import { canDo, onlyText, personName, type OwnerAction } from "./team.ts";
 import { remindAtOf } from "./when.ts";
 import { useT, useTN, whenAt } from "./i18n.ts";
 import { FIRST_EVENT } from "./keyhints.ts";
+import { StackDock } from "./Stack.tsx";
 
 /** A number key (1–9) for the focused open card (App.tsx sends it). */
 export const DOCK_KEY = "taskdesk:dock-key";
@@ -86,6 +87,13 @@ export function OpenCards(p: DockProps) {
     return (
       <section className="dock" aria-label={tr("Needs you")}>
         {ask.offer && ask.options.length >= 2 && !ask.commands.length ? <DockOffer key={ask.id} p={p} ask={ask} /> : <DockAsk key={ask.id} p={p} ask={ask} />}
+      </section>
+    );
+  }
+  if (dock.stack) {
+    return (
+      <section className="dock" aria-label={tr("Needs you")}>
+        <StackDock key={dock.stack.id} task={p.task} stack={dock.stack} />
       </section>
     );
   }

@@ -330,3 +330,7 @@ go on." with **Sign in again**. The web opens ⇧A; the iPhone opens its account
   open (click) or closed with its draft kept (esc, then 1–9).
 - The To-dos row sits under Later and Workflows in the sidebar. A working task's Now
   line replaces the row's folder line while it works.
+
+### Decision stack on the web
+
+`web/Stack.tsx` draws the stack's waiting card as the last thing in the chat (`OpenCards` in `Dock.tsx`, when no question card is open; `dockOf` in `web/dock.ts` picks it with `openStackOf`). Keys: 1–9 pick (the server checks `rev`), W the prepared plain words and risks, S or → skip (it comes again at the end), ← the card before (also a decided one, to change or ask to undo it), B the overview of every card with its state, Z undoes the last pick (`record` in `web/undo.ts`). Where the stack was put up, the chat shows one line with the counts (`StackRow`), a click shows the overview. The order rules are `web/stack.ts`, with the cases in `web/stack.cases.json` that the phone apps run too.
