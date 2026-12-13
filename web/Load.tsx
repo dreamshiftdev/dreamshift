@@ -6,7 +6,7 @@
 import { useEffect, useRef, useState } from "react";
 import { api, type LoadHistory } from "./api.ts";
 import { SetGroup, SetTitle } from "./Settings.tsx";
-import { Badge, Segmented, SkeletonRows } from "./ui.tsx";
+import { Badge, Card, Segmented, SkeletonRows } from "./ui.tsx";
 import { isTyping } from "./typing.ts";
 import { getLang, langLocale, useT } from "./i18n.ts";
 
@@ -95,6 +95,9 @@ function Verdict({ h, server, computer }: { h: LoadHistory; server: boolean; com
   );
 }
 
+/** ⌘K's switch between this server and the paired computer (App.tsx sends it, the page answers like M). */
+export const LOAD_MACHINE = "taskdesk:load-machine";
+
 export function LoadPage({ server }: { server: boolean }) {
   const tr = useT();
   const [days, setDays] = useState(7);
@@ -103,6 +106,7 @@ export function LoadPage({ server }: { server: boolean }) {
   // The paired computer's name (server mode), from the server's answer; null: no switch.
   const [computer, setComputer] = useState<string | null>(null);
   const [error, setError] = useState("");
+  const wantComputer = useRef(false);
   useEffect(() => {
     let live = true;
     const load = () =>
@@ -113,6 +117,8 @@ export function LoadPage({ server }: { server: boolean }) {
           setH(r);
           setError("");
           setComputer(r.computer?.name ?? null);
+          if (wantComputer.current && r.computer && machine === "server") setMachine("computer");
+          wantComputer.current = false;
           if (!r.computer && machine === "computer") setMachine("server");
         })
         .catch((e: Error) => {
@@ -131,6 +137,13 @@ export function LoadPage({ server }: { server: boolean }) {
   }, [days, machine]);
   const hasComputer = useRef(false);
   hasComputer.current = !!computer;
+  // ⌘K "Load: this server or your computer" (App.tsx): the same switch as M.
+  useEffect(() => {
+    // Right after the page opened the server's first answer may not be here yet: then the computer once it says one.
+    const on = () => (hasComputer.current ? setMachine((m) => (m === "server" ? "computer" : "server")) : (wantComputer.current = true));
+    window.addEventListener(LOAD_MACHINE, on);
+    return () => window.removeEventListener(LOAD_MACHINE, on);
+  }, []);
   // D steps through 1 / 7 / 30 days, like on Usage; M between this server and your computer.
   useEffect(() => {
     const on = (e: KeyboardEvent) => {
@@ -174,33 +187,33 @@ export function LoadPage({ server }: { server: boolean }) {
         <>
           <Verdict h={h} server={server} computer={onComputer} />
           <div className="usum">
-            <div data-tip={tr("Minutes in which the CPU was 90 % busy or more, or twice as many processes wanted a core as there are cores.")}>
+            <Card size="sm" data-tip={tr("Minutes in which the CPU was 90 % busy or more, or twice as many processes wanted a core as there are cores.")}>
               <b>{pct(s.cpuBusyShare)}</b>
               <span className="muted">{tr("CPU at its limit · {n} cores", { n: s.cores })}</span>
-            </div>
-            <div data-tip={tr("Minutes in which 90 % of the memory or more was used, or processes stalled waiting for memory.")}>
+            </Card>
+            <Card size="sm" data-tip={tr("Minutes in which 90 % of the memory or more was used, or processes stalled waiting for memory.")}>
               <b>{pct(s.memTightShare)}</b>
               <span className="muted">{tr("memory nearly full · {n} GB", { n: s.memGb })}</span>
-            </div>
+            </Card>
             {onComputer ? (
-              <div data-tip={tr("CPU busy in the busiest 5 % of the minutes. Above 80 %, Taskdesk sends no new tasks there.")}>
+              <Card size="sm" data-tip={tr("CPU busy in the busiest 5 % of the minutes. Above 80 %, Taskdesk sends no new tasks there.")}>
                 <b>{s.cpuP95} %</b>
                 <span className="muted">{tr("CPU at busy times")}</span>
-              </div>
+              </Card>
             ) : (
-              <div data-tip={tr("The number of runnable processes in the busiest 5 % of the minutes (load average). Above the number of cores, work waits.")}>
+              <Card size="sm" data-tip={tr("The number of runnable processes in the busiest 5 % of the minutes (load average). Above the number of cores, work waits.")}>
                 <b>{s.loadP95.toLocaleString(loc())}</b>
                 <span className="muted">{tr("load at busy times")}</span>
-              </div>
+              </Card>
             )}
-            <div>
+            <Card size="sm">
               <b>{s.tasksMax}</b>
               <span className="muted">{onComputer ? tr("tasks working there at once (most)") : tr("tasks working at once (most)")}</span>
-            </div>
-            <div>
+            </Card>
+            <Card size="sm">
               <b>{s.disk} %</b>
               <span className="muted">{tr("disk used")}</span>
-            </div>
+            </Card>
           </div>
           <SetGroup title={tr("CPU and memory")}>
             <Chart h={h} />

@@ -42,4 +42,6 @@ export const DE_LOAD: Record<string, string> = {
   'CPU busy in the busiest 5 % of the minutes. Above 80 %, Taskdesk sends no new tasks there.': 'CPU-Auslastung in den vollsten 5 % der Minuten. Über 80 % schickt Taskdesk keine neuen Aufgaben dorthin.',
   'CPU at busy times': 'CPU in vollen Zeiten',
   'tasks working there at once (most)': 'Aufgaben dort gleichzeitig aktiv (höchstens)',
+  'Load: this server or your computer': 'Auslastung: dieser Server oder dein Computer',
+  'With a paired computer': 'Mit gekoppeltem Computer',
 };

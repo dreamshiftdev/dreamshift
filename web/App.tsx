@@ -89,7 +89,7 @@ import { getLang, langOf, serverText, setLang, t as tr, useLang, type Lang, uiLo
 import { ModelsPage } from "./ModelsPage.tsx";
 import { ProviderWizard } from "./ProviderWizard.tsx";
 import { UsagePage } from "./Usage.tsx";
-import { LoadPage } from "./Load.tsx";
+import { LOAD_MACHINE, LoadPage } from "./Load.tsx";
 import { Logins, SIGNIN_CHANNEL, SIGNIN_POPUP, popupFor } from "./Logins.tsx";
 import { CHROME_BRIDGE_EVENT, MAC_EVENT, MacDialog, PendingComputerNotice, SITE_LOGINS_EVENT, closingText, openMacLog, SiteLoginRequests, MAC_TASKS, USE_MAC, refreshMac, useMac } from "./Mac.tsx";
 import { PairPhone } from "./PairPhone.tsx";
@@ -4896,6 +4896,22 @@ export function App() {
         keys: "G L",
         run: () => setSettings("load"),
       },
+      // Server mode: Settings › Load for the person's paired computer or this server (M on the page; Load.tsx).
+      ...(server
+        ? [
+            {
+              id: "load-machine",
+              label: tr("Load: this server or your computer"),
+              group: "Taskdesk",
+              keys: "M",
+              hint: tr("With a paired computer"),
+              run: () => {
+                setSettings("load");
+                setTimeout(() => window.dispatchEvent(new CustomEvent(LOAD_MACHINE)), 30);
+              },
+            },
+          ]
+        : []),
       {
         id: "design",
         label: tr("Design system: tokens and parts"),
