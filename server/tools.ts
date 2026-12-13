@@ -732,7 +732,7 @@ function taskdeskToolDefs(taskId: string, outcome: () => ToolOutcome): ToolDef[]
         const lines = rows.map((t) => {
           const owner = multi && typeof t.owner === 'string' ? ` · ${getPerson(t.owner)?.name ?? t.owner}` : '';
           const extra = [t.workflow ? 'workflow' : '', t.remindAt ? `reminder ${new Date(Number(t.remindAt)).toISOString().slice(0, 16)}` : ''].filter(Boolean).join(', ');
-          const cwd = typeof t.cwd === 'string' ? t.cwd.replace(home, '~') : '';
+          const cwd = tildePath(typeof t.cwd === 'string' ? t.cwd : undefined, home);
           return `${t.id} · ${t.status}${t.pending ? `/${t.pending}` : ''} · ${String(t.title ?? '').slice(0, 90)} · ${cwd}${owner}${extra ? ` · ${extra}` : ''}`;
         });
         const hidden = all.length - rows.length;
@@ -1021,6 +1021,13 @@ export function parseWhen(v: string | undefined, end = false): number | undefine
   if (dt.getFullYear() !== y || dt.getMonth() !== mo! - 1 || dt.getDate() !== d || dt.getHours() !== (h ?? 0) || dt.getMinutes() !== (mi ?? 0)) throw bad();
   if (h !== undefined) return dt.getTime();
   return end ? new Date(y!, mo! - 1, d! + 1).getTime() - 1 : dt.getTime();
+}
+
+/** `cwd` with a home-dir prefix shown as `~`; a home-dir string mid-path is left alone. */
+export function tildePath(cwd: string | undefined, home: string): string {
+  if (!cwd) return '';
+  if (cwd === home) return '~';
+  return cwd.startsWith(`${home}${path.sep}`) ? `~${cwd.slice(home.length)}` : cwd;
 }
 
 /** `memory_*`: the person's Taskdesk memory (memory.ts, docs/memory.md), the same store on every engine. Not in
