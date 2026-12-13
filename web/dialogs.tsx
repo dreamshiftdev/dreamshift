@@ -284,6 +284,11 @@ export function Help({ onClose, server = false, caps: given, whatsapp = false }:
     for (let j = i + 1; j < rows.length && !rows[j][0].startsWith('#'); j++) if (hit(rows[j])) return true;
     return false;
   });
+  const groups: { title: string; rows: [string, string][] }[] = [];
+  for (const r of shown) {
+    if (r[0].startsWith('#')) groups.push({ title: r[0].slice(1), rows: [] });
+    else (groups[groups.length - 1] ?? groups[groups.push({ title: '', rows: [] }) - 1]).rows.push(r);
+  }
   return (
     <Surface className="help" onClose={onClose}>
         <div className="help-head">
@@ -293,22 +298,19 @@ export function Help({ onClose, server = false, caps: given, whatsapp = false }:
         </div>
         <div className="help-body" role="region" tabIndex={0} aria-label={tr("All keys")}>
           {shown.length === 0 && <p className="dialog-lede">{tr('No key matches “{q}”.', { q })}</p>}
-          <table>
-            <tbody>
-              {shown.map(([k, v], i) =>
-                k.startsWith('#') ? (
-                  <tr key={k} className="help-group">
-                    <th colSpan={2}>{tr(k.slice(1))}</th>
-                  </tr>
-                ) : (
-                  <tr key={`${k}-${i}`}>
-                    <td className="keys">{keycaps(tr(k))}</td>
-                    <td>{keyText(tr(v))}</td>
-                  </tr>
-                ),
-              )}
-            </tbody>
-          </table>
+          <div className="help-groups">
+            {groups.map((g) => (
+              <section key={g.title} className="help-sec">
+                <h3>{tr(g.title)}</h3>
+                {g.rows.map(([k, v], i) => (
+                  <div key={`${k}-${i}`} className="help-row">
+                    <span className="help-what">{keyText(tr(v))}</span>
+                    <span className="help-keys">{keycaps(tr(k))}</span>
+                  </div>
+                ))}
+              </section>
+            ))}
+          </div>
         </div>
     </Surface>
   );
