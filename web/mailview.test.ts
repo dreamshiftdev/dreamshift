@@ -20,6 +20,7 @@ test("trimText folds the tail after the sign-off and drops cid lines", () => {
   const t = "Guten Morgen,\n\nbitte prüfen.\n\nViele Grüße\n\n*Jakob*Founding Engineer, Example GmbH\nStraße 1\n[cid:image007.png@01DD]";
   assert.deepEqual(trimText(t), { body: "Guten Morgen,\n\nbitte prüfen.\n\nViele Grüße", rest: "*Jakob*Founding Engineer, Example GmbH\nStraße 1" });
   assert.deepEqual(trimText("Danke\nGruß Reiner\n\nReiner Example | Example AG\nTel. +49 30 0"), { body: "Danke\nGruß Reiner", rest: "Reiner Example | Example AG\nTel. +49 30 0" });
+  assert.deepEqual(trimText("Hello,\n\nplease review.\n\nBest regards, Mary Jane Watson\nHead of Ops\nExample GmbH"), { body: "Hello,\n\nplease review.\n\nBest regards, Mary Jane Watson", rest: "Head of Ops\nExample GmbH" });
   assert.equal(trimText("Hi\nThanks for everything here\nok\nx").rest, "");
   assert.deepEqual(trimText("Just a line"), { body: "Just a line", rest: "" });
   // A sign-off as the very last line folds nothing; "-- " starts a signature.

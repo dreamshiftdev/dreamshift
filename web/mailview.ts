@@ -77,10 +77,10 @@ const SIGNOFF =
 /** Whether one line is a sign-off ("Viele Grüße", "Best,", "Cheers"). */
 // "Gruß Reiner", "Viele Grüße, Jakob", "Best, Jane Doe": a sign-off with the name on the same line.
 const SIGNOFF_WORD = /^((viele|beste|liebe|herzliche|freundliche) )?(gruß|grüße|grüsse|gruss|vg|lg|bg|mfg|best|cheers|thanks|regards|best regards|kind regards)[,!]?$/i;
-const NAME = /^\p{Lu}[\p{L}.'-]*( \p{Lu}[\p{L}.'-]*)?$/u;
+const NAME = /^\p{Lu}[\p{L}.'-]*(?: \p{Lu}[\p{L}.'-]*){0,2}$/u;
 const signoffWithName = (l: string) => {
   const words = l.split(" ");
-  for (const n of [1, 2]) if (words.length > n && SIGNOFF_WORD.test(words.slice(0, -n).join(" ")) && NAME.test(words.slice(-n).join(" "))) return true;
+  for (const n of [1, 2, 3]) if (words.length > n && SIGNOFF_WORD.test(words.slice(0, -n).join(" ")) && NAME.test(words.slice(-n).join(" "))) return true;
   return false;
 };
 export const isSignoff = (line: string) => {
