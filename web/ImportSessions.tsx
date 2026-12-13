@@ -43,7 +43,9 @@ export function ImportSessions({ tour = false, onDone, onSkip, onBack, bindKeys,
   useEffect(load, [load]);
 
   const rows = useMemo(() => rowsOf(sources ?? []), [sources]);
-  const groups = useMemo(() => grouped(rows), [rows]);
+  const now = Date.now();
+  const today = new Date(now).setHours(0, 0, 0, 0);
+  const groups = useMemo(() => grouped(rows, today), [rows, today]);
   const errors = (sources ?? []).filter((s) => s.error);
   const computers = (sources ?? []).filter((s) => s.computer);
   const choices: Choice[] = ['all', 'pick'];
@@ -241,7 +243,7 @@ export function ImportSessions({ tour = false, onDone, onSkip, onBack, bindKeys,
                       <span className="imp-title" title={r.title}>{r.title}</span>
                       <span className="imp-meta" title={r.cwd ?? ''}>
                         <i className={`imp-dot e-${r.engine}`} aria-hidden />
-                        {[ENGINE_LABEL[r.engine], folderName(r.cwd), computers.length ? r.fromName : '', ago(r.at)].filter(Boolean).join(' · ')}
+                        {[ENGINE_LABEL[r.engine], folderName(r.cwd), computers.length ? r.fromName : '', ago(r.at, now)].filter(Boolean).join(' · ')}
                       </span>
                     </div>
                   );
