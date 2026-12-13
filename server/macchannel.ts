@@ -41,6 +41,7 @@ import { getSettings, saveSettings, userName } from './settings.ts';
 import { computerUseOn } from '../web/features.ts';
 import { accountsForMac, loginForMac, macAccountReport } from './accounts.ts';
 import { noteDevice } from './devices.ts';
+import { setAside } from './setaside.ts';
 
 const FILE = path.join(DATA_DIR, 'mac.json');
 const LOG = path.join(DATA_DIR, 'mac-log.jsonl');
@@ -99,7 +100,10 @@ function load(): Saved {
       lastGuard: d.lastGuard ?? {},
       quiet: d.multi ? (d.quiet ?? {}) : {},
     };
-  } catch {
+  } catch (e) {
+    // A missing file is a first start. One that does not read is kept as mac.json.broken-<time> (setaside.ts): the
+    // next save would otherwise write the empty state over it and unpair every computer of every person.
+    if ((e as NodeJS.ErrnoException).code !== 'ENOENT') setAside(FILE, e);
     return { macs: {}, all: {}, primary: {}, pending: {}, pendingAll: {}, lastGuard: {}, quiet: {}, multi: true };
   }
 }
