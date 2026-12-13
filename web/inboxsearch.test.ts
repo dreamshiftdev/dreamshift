@@ -109,6 +109,33 @@ test("highlight and snippetOf: the found words marked, accents too", () => {
   assert.equal(snippetOf(t, ["nothing"]), null);
 });
 
+test("the search preview keeps the matching word in the original message", () => {
+  for (const [prefix, query, match] of [
+    ["السَّلَامُ عَلَيْكُمْ ".repeat(30), "كلمة", "كَلِمة"],
+    ["Straße ".repeat(80), "STRASSE!", "Straße!"],
+    ["😀 ".repeat(100), "ΟΣ!", "ΟΣ!"],
+    ["one " + "w".repeat(180) + " ", "ready", "ready"],
+  ]) {
+    const thread = th("a", { messages: [{ id: "1", from: "J", at: now, text: prefix + match + " " + "later ".repeat(30) }] });
+    const search = parseSearch(query);
+    assert.deepEqual(searchThreads([thread], search, now), [thread]);
+    const preview = snippetOf(thread, marksOf(search))!;
+    assert.ok(preview.includes(match), preview);
+    assert.ok(preview.startsWith("…"));
+    assert.ok(preview.length <= 161);
+  }
+});
+
+test("a search preview keeps emoji whole at both ends of the cut", () => {
+  const text = "x" + "😀".repeat(100) + "aready" + "😀".repeat(100);
+  const thread = th("a", { messages: [{ id: "1", from: "J", at: now, text }] });
+  for (const width of [40, 41]) {
+    const preview = snippetOf(thread, ["ready"], width)!;
+    assert.match(preview, /^…😀+aready😀+$/u);
+    assert.ok(preview.length <= width + 1);
+  }
+});
+
 test("gmailQuery and slackQuery: what the channels' own search gets", () => {
   assert.equal(gmailQuery('from:jane "next week" is:unread after:2026/01/01'), 'from:jane "next week" is:unread after:2026/01/01');
   assert.equal(gmailQuery("price in:done"), "price -in:inbox");

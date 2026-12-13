@@ -172,11 +172,35 @@ export function snippetOf(t: Pick<InboxThread, "messages">, words: string[], wid
   for (const m of [...t.messages].reverse()) {
     const text = m.text.replace(/\s+/g, " ").trim();
     const flat = norm(text);
-    const at = Math.min(...words.map((w) => flat.indexOf(w)).filter((i) => i >= 0));
-    if (!Number.isFinite(at)) continue;
-    // Accents can make the normalized text a little longer; the cut only needs to be near the word.
-    const start = at > 40 ? text.lastIndexOf(" ", at - 30) + 1 || at - 30 : 0;
-    return (start > 0 ? "…" : "") + text.slice(start, start + width);
+    let at = Infinity, length = 0;
+    for (const word of words) {
+      const i = flat.indexOf(word);
+      if (i >= 0 && i < at) {
+        at = i;
+        length = word.length;
+      }
+    }
+    if (at === Infinity) continue;
+    let matchStart = at, matchEnd = at + length;
+    if (/\P{ASCII}/u.test(text)) {
+      // Match the whole string (e.g. Greek final sigma). Only the lengths are needed to map back to UTF-16.
+      let normalized = 0;
+      matchStart = matchEnd = 0;
+      for (const ch of text) {
+        normalized += norm(ch).length;
+        matchEnd += ch.length;
+        if (normalized <= at) matchStart = matchEnd;
+        if (normalized >= at + length) break;
+      }
+    }
+    let start = matchStart > 40 ? text.lastIndexOf(" ", matchStart - 30) + 1 || matchStart - 30 : 0;
+    // A long preceding word can push the match past the end of the preview.
+    if (start + width < matchEnd) start = Math.min(matchStart, Math.max(matchStart - 30, matchEnd - width));
+    // Move a cut inside a surrogate pair inward so the preview keeps whole characters.
+    if ((text.codePointAt(start - 1) ?? 0) > 0xffff) start++;
+    let end = start + width;
+    if ((text.codePointAt(end - 1) ?? 0) > 0xffff) end--;
+    return (start > 0 ? "…" : "") + text.slice(start, end);
   }
   return null;
 }
