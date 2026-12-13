@@ -49,7 +49,7 @@ function allTemplates(): Template[] {
   return templates;
 }
 
-const fill = (text: string, vars: Record<string, string>) => text.replace(/\{(\w+)\}/g, (m, k: string) => (Object.hasOwn(vars, k) ? vars[k] : m));
+const fill = (text: string, vars: Record<string, string>) => text.replace(/\{(\w+)\}/g, (m, k: string) => (k in vars ? vars[k] : m));
 
 /** A part that is itself a server text: the table, else any UI word of the same text (a status name), else a list. */
 function deep(dict: Record<string, string>, s: string, depth: number): string {
