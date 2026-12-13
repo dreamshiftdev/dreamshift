@@ -1067,6 +1067,7 @@ function mpTokenRejected(account: string, person: string | null): null {
   const r = registry();
   const a = r.accounts.find((x) => x.id === account);
   if (!a || a.rejected) return null;
+  if (a.full && !renewInstead(a.id, person)) return null;
   regMarkRejected(r, account);
   regSave();
   rejected(a, person);
@@ -1082,7 +1083,13 @@ function mpTokenRejected(account: string, person: string | null): null {
 export function accountProblemHit(account: string, problem: { reason: string; auth: boolean }, person: string | null): { from: string; next: string | null } | null {
   if (!mp()) return null;
   const r = registry();
-  const wasRejected = !!r.accounts.find((x) => x.id === account)?.rejected;
+  const was = r.accounts.find((x) => x.id === account);
+  const wasRejected = !!was?.rejected;
+  // A full login's access token may only have run out (a long session): a renewal settles it without a re-login.
+  if (problem.auth && was?.full && !wasRejected && !renewInstead(account, person)) {
+    const next = accountFor(person);
+    return { from: accountName(was), next: next ? accountName(next) : null };
+  }
   const a = regMarkProblem(r, account, problem.reason);
   if (!a) return null;
   if (problem.auth) regMarkRejected(r, account);
@@ -1091,6 +1098,26 @@ export function accountProblemHit(account: string, problem: { reason: string; au
   const next = accountFor(person);
   console.warn(`taskdesk: account ${account} cannot be used (${problem.reason}); ${next ? `its people's next turns use their next account` : 'no other account'}`);
   return { from: accountName(a), next: next ? accountName(next) : null };
+}
+
+/**
+ * A full login (claudelogin.ts) that Claude refused: its access token may only have run out (a session longer than the
+ * token, or a renewal that failed for the network). Renews now in the background: it works, nothing is marked; Claude
+ * refuses the refresh token, the account is marked rejected then (with the re-login hook). Returns false when a renewal
+ * takes over (the caller marks nothing), true when the account is to be marked now (a renewal of it failed just now).
+ */
+const renewFailed = new Map<string, number>();
+function renewInstead(id: string, person: string | null): boolean {
+  if (Date.now() - (renewFailed.get(id) ?? 0) < 60_000) return true;
+  void freshToken(id, true).then(
+    () => accountWorked(id),
+    (e) => {
+      renewFailed.set(id, Date.now());
+      console.error(`taskdesk: could not renew the full login of account ${id} (${(e as Error).message})`);
+      if ((e as { grant?: boolean }).grant) mpTokenRejected(id, person);
+    },
+  );
+  return false;
 }
 
 /** Multiplayer: a turn on the account worked: a problem noted on it before is over. */
@@ -1198,7 +1225,10 @@ async function checkAccount(a: RegAccount): Promise<CheckResult> {
   const running = mpChecking.get(a.id);
   if (running) return running;
   const p = (async (): Promise<CheckResult> => {
-    if (a.full) await freshToken(a.id).catch(() => null);
+    if (a.full) {
+      const ended = await freshToken(a.id).then(() => null, (e: Error & { grant?: boolean }) => (e.grant ? e.message : null));
+      if (ended) return { kind: 'problem', auth: true, reason: `The claude.ai login has ended (${ended}). Sign it in again.` };
+    }
     const token = tokenOf(a);
     if (!token) return { kind: 'unknown' };
     if (!a.problem && !a.rejected && !((a.limited ?? 0) > Date.now())) {
@@ -1492,6 +1522,7 @@ function startConnectorsLogin(p: Person, body: { account?: unknown; email?: unkn
     if (!a.full && a.sharedWith.length) throw new Error('This account is shared, so it cannot bring your claude.ai connectors. Add it again with "Bring my claude.ai connectors" on: that makes an account for you alone next to it.');
     id = a.id;
     email = a.email.toLowerCase();
+    if (!EMAIL.test(email)) throw new Error('This account has no email address here. Add it again with its email.');
   } else {
     email = str(body.email).toLowerCase();
     if (!EMAIL.test(email)) throw new Error('Enter the email address of your Claude account.');
@@ -1512,6 +1543,9 @@ function startConnectorsLogin(p: Person, body: { account?: unknown; email?: unkn
     onLogin: (access, login) => {
       const r = registry();
       let a = r.accounts.find((x) => x.id === id);
+      // Things may have changed during the sign-in: never take over an account that is no longer this person's own.
+      if (make && a) throw new Error(`${email} was added meanwhile. Start again.`);
+      if (a && !(a.owner === p.id && (a.full || !a.sharedWith.length))) throw new Error('This account is no longer yours alone. Start again.');
       if (!a) {
         if (!make) throw new Error('The account is gone. Start again.');
         r.accounts.push(make);
@@ -1594,6 +1628,11 @@ export async function adoptComputerAccount(personId: string, a: { email: string 
   const had = registry().accounts.find((x) => x.id === id || x.email.toLowerCase() === email);
   if (had) {
     if (had.owner !== personId) throw new Error(`${email} is on this server already as someone else's or the company's account. Ask an admin to share it with you.`);
+    // A setup-token replaces a full login (claudelogin.ts): the claude.ai connectors go with it.
+    if (had.full) {
+      deleteFullLogin(had.id);
+      had.full = false;
+    }
     writeToken(had.id, token);
     had.rejected = null;
     had.problem = null;
@@ -1610,7 +1649,8 @@ export async function adoptComputerAccount(personId: string, a: { email: string 
 function myFlow(ctx: Ctx, id: string): SetupView {
   const p = me(ctx);
   const f = getSetupFlow(id) ?? getFullFlow(id);
-  if (!f || (f.startedBy !== p.id && !p.admin)) throw new Error('No such sign-in.');
+  // A full login's flow is its owner's alone (it ends in their connectors); an admin may follow setup-token flows.
+  if (!f || (f.startedBy !== p.id && (!p.admin || isFullFlow(id)))) throw new Error('No such sign-in.');
   return f;
 }
 export const addAccountStatus = (ctx: Ctx, id: string) => myFlow(ctx, id);
@@ -1670,6 +1710,8 @@ export async function loginForMac(person: string | null, now = Date.now()): Prom
       const x = r.accounts.find((y) => y.id === id);
       return !!x && !!tokenOf(x) && !macSkipped(person, id, now);
     });
+    // A full login's access token may have run out while no turn here renewed it.
+    if (a?.full) await freshToken(a.id).catch(() => null);
     const token = a ? tokenOf(a) : null;
     return a && token ? { account: a.id, email: accountName(a), token } : null;
   }

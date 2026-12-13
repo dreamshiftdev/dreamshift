@@ -159,3 +159,44 @@ test('a login Claude ended for good: the account is marked, the turn goes on wit
   assert.equal(accounts.accountByKeyMp(id)!.rejected! > 0, true);
   assert.notEqual(next?.accountId, id);
 });
+
+test('an account that stopped being hers during the sign-in is never taken over', async () => {
+  const v = await accounts.startAddAccount(kim, { email: 'race@example.com', connectors: true });
+  // Meanwhile an admin adds the company's shared account of that email.
+  const reg = await import('./serveraccounts.ts');
+  const r = reg.loadRegistry();
+  r.accounts.push({ id: 'race-example-com', label: 'RACE_EXAMPLE_COM', email: 'race@example.com', plan: '', org: '', owner: 'company', sharedWith: ['*'] });
+  reg.saveRegistry(r);
+  accounts._resetRegistry();
+  login._setLoginFetch((async () => new Response(JSON.stringify(grant('race@example.com')().body), { status: 200 })) as unknown as typeof fetch);
+  const done = await accounts.addAccountCodeAny(kim, v.id, 'code-12345678');
+  assert.equal(done.state, 'failed');
+  assert.match(done.message, /added meanwhile/);
+  const a = accounts.accountByKeyMp('race-example-com')!;
+  assert.equal(a.owner, 'company');
+  assert.ok(!a.full);
+  // A full flow is its starter's alone, also for an admin.
+  const w = await accounts.startAddAccount(kim, { email: 'other2@example.com', connectors: true });
+  assert.throws(() => accounts.addAccountStatus(sam, w.id), /No such sign-in/);
+});
+
+test('a refused token of a full login: renewed first, not marked rejected while the renewal works', async () => {
+  const v = await accounts.startAddAccount(sam, { email: 'long@example.com', connectors: true });
+  login._setLoginFetch((async () => new Response(JSON.stringify(grant('long@example.com')().body), { status: 200 })) as unknown as typeof fetch);
+  const done = await accounts.addAccountCodeAny(sam, v.id, 'code-12345678');
+  assert.equal(done.state, 'done', done.message);
+  const id = done.accountId!;
+  const before = store.readToken(id);
+  calls.length = 0;
+  login._setLoginFetch((async (_u: string, init: { body: string }) => {
+    calls.push(JSON.parse(init.body));
+    return new Response(JSON.stringify(grant('long@example.com')().body), { status: 200 });
+  }) as unknown as typeof fetch);
+  accounts.accountProblemHit(id, { reason: 'OAuth token has expired', auth: true }, 'sam');
+  for (let i = 0; i < 50 && store.readToken(id) === before; i++) await new Promise((r) => setTimeout(r, 10));
+  assert.equal(calls[0]?.grant_type, 'refresh_token');
+  assert.notEqual(store.readToken(id), before);
+  const a = accounts.accountByKeyMp(id)!;
+  assert.ok(!a.rejected, 'not rejected');
+  assert.ok(!a.problem, 'no problem left');
+});

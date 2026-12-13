@@ -48,3 +48,13 @@ test('the owner\'s turn: scopes as env, the token only on stdin', async () => {
   assert.match(fs.readFileSync(path.join(log, 'secrets'), 'utf8'), new RegExp(`^CLAUDE_CODE_OAUTH_TOKEN=${access}$`, 'm'));
   assert.equal(store.getTask(task.id)!.account, 'kim-example-com');
 });
+
+test('a task with followers (a Bot\'s team, a teammate) gets the token but no scopes', async () => {
+  fs.rmSync(path.join(log, 'argv'), { force: true });
+  const task = store.createTask({ prompt: 'p', cwd: work, model: 'opus', owner: 'kim', createdBy: { kind: 'person', person: 'kim' } });
+  store.updateTask(task.id, { followers: ['sam'] });
+  await send(task.id, 'hello', 'continue', 'person', undefined, { person: 'kim' });
+  for (let i = 0; i < 100 && !fs.existsSync(path.join(log, 'argv')); i++) await new Promise((r) => setTimeout(r, 50));
+  const argv = fs.readFileSync(path.join(log, 'argv'), 'utf8');
+  assert.doesNotMatch(argv, /CLAUDE_CODE_OAUTH_SCOPES/);
+});

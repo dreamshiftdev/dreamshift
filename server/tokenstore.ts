@@ -107,11 +107,11 @@ export function readFullLogin(accountId: string): FullLogin | null {
     return null;
   }
 }
-/** The access token and the rest of a full login, written together (the access token first: a reader never gets a
- *  refresh token without its access token). */
+/** The access token and the rest of a full login. The refresh token first: Claude may have rotated it, and losing the
+ *  new one (a crash between the two writes) would end the login; an old access token next to it does no harm. */
 export function writeFullLogin(accountId: string, accessToken: string, login: FullLogin) {
-  writeToken(accountId, accessToken);
   writeSecret(loginFile(accountId), JSON.stringify(login));
+  writeToken(accountId, accessToken);
 }
 export const deleteFullLogin = (accountId: string) => SAFE_ID.test(accountId) && removeSecret(loginFile(accountId));
 

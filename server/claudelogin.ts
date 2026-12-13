@@ -18,8 +18,8 @@ export const CLIENT_ID = '9d1c250a-e61b-44d9-88ed-5944d1962f5e';
 const AUTHORIZE_URL = 'https://claude.com/cai/oauth/authorize';
 const REDIRECT_URL = 'https://platform.claude.com/oauth/code/callback';
 const tokenUrl = () => process.env.TASKDESK_CLAUDE_TOKEN_URL || 'https://platform.claude.com/v1/oauth/token';
-/** What Taskdesk asks for: inference, the profile (email, usage) and the claude.ai connectors. */
-export const FULL_SCOPES = ['user:profile', 'user:inference', 'user:sessions:claude_code', 'user:mcp_servers', 'user:file_upload'];
+/** What Taskdesk asks for, and no more: inference, the profile (email, usage) and the claude.ai connectors. */
+export const FULL_SCOPES = ['user:profile', 'user:inference', 'user:mcp_servers'];
 export const CONNECTOR_SCOPE = 'user:mcp_servers';
 /** Renew when the access token ends within this time: a turn started now still has hours left. */
 export const RENEW_BEFORE = 3 * 3600_000;
@@ -108,6 +108,8 @@ export function freshToken(accountId: string, force = false, now = Date.now()): 
   const p = (async () => {
     const d = await postToken({ grant_type: 'refresh_token', refresh_token: login.refreshToken, client_id: CLIENT_ID, scope: login.scopes.join(' ') });
     const next = loginOf(d, Date.now(), login);
+    // Removed during the renewal: its secrets do not come back.
+    if (!readFullLogin(accountId)) throw new Error('The account was removed.');
     writeFullLogin(accountId, next.access, next.login);
     return next.access;
   })().finally(() => renewing.delete(accountId));
@@ -190,6 +192,7 @@ export async function submitFullCode(id: string, pasted: string): Promise<SetupV
     const d = await postToken({ grant_type: 'authorization_code', code, redirect_uri: REDIRECT_URL, client_id: CLIENT_ID, code_verifier: f.verifier, state: f.oauthState });
     const got = loginOf(d, Date.now());
     if (!got.login.scopes.includes(CONNECTOR_SCOPE)) throw new Error('Claude gave this login no access to your claude.ai connectors. Sign in with a claude.ai account (Pro, Max, Team or Enterprise).');
+    if (f.email && !got.email) throw new Error('Claude did not say which account signed in. Start again.');
     if (f.email && got.email && got.email !== f.email) throw new Error(`You signed in as ${got.email}, not ${f.email}. Start again and pick ${f.email} on Claude's page.`);
     f.accountId = f.onLogin(got.access, got.login, got.email);
     end(f, 'done', 'Saved. Your tasks now get your claude.ai connectors.');
