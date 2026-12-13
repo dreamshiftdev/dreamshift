@@ -21,6 +21,7 @@ import { doneTodosOf, isPlanTool, nowOf, openTodosOf, planOf, type PlanItem } fr
 
 import type { SessionCommand } from '../web/slash.ts';
 import { fromDisk, intern, keepOnly, listsKey, TaskFileCache } from './taskfile.ts';
+import { setAside } from './setaside.ts';
 
 export const DATA_DIR = process.env.TASKDESK_DATA ?? path.join(os.homedir(), '.taskdesk');
 import type { Reaction } from '../web/reactions.ts';
@@ -377,63 +378,24 @@ type Listener = (msg: unknown) => void;
 const listeners = new Set<Listener>();
 
 function load(): Task[] {
-  let text: string;
+  let list: Task[];
   try {
-    text = fs.readFileSync(TASKS_FILE, 'utf8');
+    list = JSON.parse(fs.readFileSync(TASKS_FILE, 'utf8')) as Task[];
+    if (!Array.isArray(list)) throw new Error('not a list');
   } catch (e) {
-    // Only a missing file starts empty; any other read error must not start empty and overwrite tasks.json.
-    if ((e as NodeJS.ErrnoException).code === 'ENOENT') return [];
-    throw new Error(`tasks.json could not be read: ${(e as Error).message}`);
-  }
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(text);
-  } catch {
-    const aside = `${TASKS_FILE}.broken-${Date.now()}`;
-    fs.renameSync(TASKS_FILE, aside);
-    console.error(`[store] tasks.json did not read as JSON; kept as ${path.basename(aside)}`);
+    // Only a missing file starts empty; a file that does not read is kept aside, never saved over.
+    if ((e as NodeJS.ErrnoException).code !== 'ENOENT') setAside(TASKS_FILE, e);
     return [];
   }
-  if (!Array.isArray(parsed)) {
-    const aside = `${TASKS_FILE}.broken-${Date.now()}`;
-    fs.renameSync(TASKS_FILE, aside);
-    console.error(`[store] tasks.json is not a list; kept as ${path.basename(aside)}`);
-    return [];
-  }
-  const list = parsed as Task[];
-  let commands: Record<string, unknown[]> | null = null;
-  let cmdText: string | null = null;
+  let commands: Record<string, unknown[]> = {};
   try {
-    cmdText = fs.readFileSync(COMMANDS_FILE, 'utf8');
+    commands = JSON.parse(fs.readFileSync(COMMANDS_FILE, 'utf8')) as Record<string, unknown[]>;
+    if (!commands || typeof commands !== 'object' || Array.isArray(commands)) throw new Error('not an object');
   } catch (e) {
-    if ((e as NodeJS.ErrnoException).code !== 'ENOENT') {
-      throw new Error(`task-commands.json could not be read: ${(e as Error).message}`);
-    }
-    // No file yet (or a broken one was moved aside): do not write an empty `{}` file until commands exist.
-    commandsKey = '';
+    if ((e as NodeJS.ErrnoException).code !== 'ENOENT') setAside(COMMANDS_FILE, e);
+    commands = {};
   }
-  if (cmdText !== null) {
-    let parsedCmd: unknown;
-    try {
-      parsedCmd = JSON.parse(cmdText);
-    } catch {
-      const aside = `${COMMANDS_FILE}.broken-${Date.now()}`;
-      fs.renameSync(COMMANDS_FILE, aside);
-      console.error(`[store] task-commands.json did not read as JSON; kept as ${path.basename(aside)}`);
-      commandsKey = '';
-    }
-    if (parsedCmd !== undefined) {
-      if (!parsedCmd || typeof parsedCmd !== 'object' || Array.isArray(parsedCmd)) {
-        const aside = `${COMMANDS_FILE}.broken-${Date.now()}`;
-        fs.renameSync(COMMANDS_FILE, aside);
-        console.error(`[store] task-commands.json is not an object; kept as ${path.basename(aside)}`);
-        commandsKey = '';
-      } else {
-        commands = parsedCmd as Record<string, unknown[]>;
-        commandsKey = listsKey(commands);
-      }
-    }
-  }
+  commandsKey = listsKey(commands);
   const out = fromDisk(list as (Task & { commandsRef?: string })[], commands);
   // freshCards was a single FreshRun before #1812; a tasks.json from before that still has one as an object. Read
   // as a one-item list so its card still resolves instead of silently never matching again.

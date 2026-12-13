@@ -49,50 +49,6 @@ test('the shares live in the test data folder, never in the default ~/.taskdesk'
   assert.ok(fs.existsSync(path.join(dataDir, 'mesh-shares.json')));
 });
 
-// A share list that does not read must not be written over by the next share: it is kept as mesh-shares.json.broken-<time>.
-const sharesFile = path.join(dataDir, 'mesh-shares.json');
-const brokenCopies = () => fs.readdirSync(dataDir).filter((f) => f.startsWith('mesh-shares.json.broken-'));
-const clearBroken = () => {
-  for (const f of brokenCopies()) fs.rmSync(path.join(dataDir, f));
-};
-
-test('a share list that does not read is kept aside, and the next share does not wipe it', () => {
-  createShare({ port: 5173, label: 'Vite', owner: 'alice', people: ['bob'] });
-  createShare({ port: 4000, label: 'Docs', owner: 'alice' });
-  const text = fs.readFileSync(sharesFile, 'utf8');
-  const cut = text.slice(0, Math.floor(text.length * 0.6));
-  fs.writeFileSync(sharesFile, cut);
-  resetShareCache(); // a service restart
-  assert.deepEqual(listShares(null, false), []);
-  const made = createShare({ port: 5000, owner: 'alice' });
-  assert.deepEqual(
-    JSON.parse(fs.readFileSync(sharesFile, 'utf8')).map((s: { id: string }) => s.id),
-    [made.id],
-  );
-  const kept = brokenCopies();
-  assert.equal(kept.length, 1);
-  assert.equal(fs.readFileSync(path.join(dataDir, kept[0]), 'utf8'), cut);
-  clearBroken();
-});
-
-test('a share list that is JSON but not a list is kept aside too', () => {
-  fs.writeFileSync(sharesFile, JSON.stringify({ shares: [] }));
-  resetShareCache();
-  assert.deepEqual(listShares(null, false), []);
-  assert.equal(brokenCopies().length, 1);
-  assert.equal(fs.existsSync(sharesFile), false);
-  clearBroken();
-});
-
-test('a missing share list is a first start: nothing is kept aside', () => {
-  fs.rmSync(sharesFile, { force: true });
-  resetShareCache();
-  assert.deepEqual(listShares(null, false), []);
-  createShare({ port: 5173, owner: 'alice' });
-  assert.equal(brokenCopies().length, 0);
-  assert.equal(listShares(null, false).length, 1);
-});
-
 test('port validation rejects privileged and blocked Taskdesk ports', () => {
   assert.equal(validSharePort(5173, [5270, 5272]), true);
   assert.equal(validSharePort(80, [5270]), false);

@@ -13,6 +13,7 @@ import fs from 'node:fs';
 import type http from 'node:http';
 import path from 'node:path';
 import { DATA_DIR, getTask, lastEventAt, linksIn, producedLinks, tasksFor, type Task } from './store.ts';
+import { setAside } from './setaside.ts';
 
 export const WEBHOOK_PREFIX = '/webhook/';
 export const WEBHOOK_BODY_LIMIT = 64 * 1024;
@@ -68,31 +69,15 @@ function toPublic(r: WebhookRecord): PublicWebhook {
   return pub;
 }
 
-/** Thrown when `<DATA_DIR>/webhooks.json` exists on disk but cannot be read or parsed. */
-export class WebhookStoreError extends Error {
-  constructor(message: string) {
-    super(message);
-    this.name = 'WebhookStoreError';
-  }
-}
-
 function loadRecords(): WebhookRecord[] {
-  let raw: string;
-  try {
-    raw = fs.readFileSync(storePath(), 'utf8');
-  } catch (e) {
-    // Only a missing file starts empty; a file that does not read must not be overwritten by the next save.
-    if ((e as NodeJS.ErrnoException).code === 'ENOENT') return [];
-    throw new WebhookStoreError(`The webhooks file does not read: ${(e as Error).message}`);
-  }
   let parsed: unknown;
   try {
-    parsed = JSON.parse(raw);
+    parsed = JSON.parse(fs.readFileSync(storePath(), 'utf8'));
+    if (!Array.isArray(parsed)) throw new Error('not a list');
   } catch (e) {
-    throw new WebhookStoreError(`The webhooks file is not valid JSON: ${(e as Error).message}`);
-  }
-  if (!Array.isArray(parsed)) {
-    throw new WebhookStoreError('The webhooks file is not a JSON array.');
+    // Only a missing file starts empty; a file that does not read is kept aside, not saved over.
+    if ((e as NodeJS.ErrnoException).code !== 'ENOENT') setAside(storePath(), e);
+    return [];
   }
   return parsed
     .filter(
@@ -209,13 +194,7 @@ export function verifyWebhookToken(token: string): WebhookRecord | null {
 }
 
 export function recordWebhookUse(id: string, now = Date.now()): void {
-  let records: WebhookRecord[];
-  try {
-    records = loadRecords();
-  } catch (e) {
-    console.error(`[webhooks] ${(e as Error).message}`);
-    return;
-  }
+  const records = loadRecords();
   const rec = records.find((r) => r.id === id);
   if (!rec) return;
   rec.lastUsedAt = now;
