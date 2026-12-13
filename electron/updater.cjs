@@ -252,11 +252,6 @@ function pickRelease(releases, current, repo = REPO) {
 // autoUpdater at the feed of its own architecture (serverType 'json'); Squirrel.Mac downloads the zip, checks that it is
 // signed by the same Developer ID and swaps the app at the next start (or at once with Update Now). The service the app
 // carries (electron/localservice.cjs) updates with it. An unsigned app (a local build) cannot update: 'error'.
-// The earlier releases were one universal app (Taskdesk-darwin-universal.zip, RELEASES.json) and the apps installed from
-// them look for exactly these two names: the release keeps publishing them until 2026-12-20 (LEGACY_UNIVERSAL_UNTIL in
-// scripts/mac-sign.mjs); the app inside already updates into its own architecture's zip.
-const MAC_ZIP = 'Taskdesk-darwin-universal.zip';
-const MAC_FEED = 'RELEASES.json';
 
 /** The zip and feed names of this Mac app's architecture (`arch`: process.arch; Intel apps on Apple silicon say x64). */
 function macAssets(arch = process.arch) {
@@ -878,4 +873,4 @@ function setupLinux({ app, net, shell, kind, appImage = process.env.APPIMAGE, re
   };
 }
 
-module.exports = { uninstallCleanup, windowsHomeFiles, wantsUpdateNow, shownOf, channelOf, channelFile, updateChannel, setUpdateChannel, startChannel, firstChannel, ownChannel, pointerTag, isHotfixRelease, releaseSource, squirrelEvent, pickRelease, pickMacRelease, macAssets, MAC_ZIP, MAC_FEED, newer, downloadedBytes, updateExe, loginItem, startupItem, windowsIdentity, handleSquirrelEvent, setup, linuxAsset, pickLinuxRelease, parseSums, swapAppImage, setupLinux, REPO, SQUIRREL_ID };
+module.exports = { uninstallCleanup, windowsHomeFiles, wantsUpdateNow, shownOf, channelOf, channelFile, updateChannel, setUpdateChannel, startChannel, firstChannel, ownChannel, pointerTag, isHotfixRelease, releaseSource, squirrelEvent, pickRelease, pickMacRelease, macAssets, newer, downloadedBytes, updateExe, loginItem, startupItem, windowsIdentity, handleSquirrelEvent, setup, linuxAsset, pickLinuxRelease, parseSums, swapAppImage, setupLinux, REPO, SQUIRREL_ID };

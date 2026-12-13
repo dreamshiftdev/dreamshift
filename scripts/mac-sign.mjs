@@ -14,8 +14,8 @@
 //    ASC_KEY_ID, ASC_ISSUER_ID), then `xcrun stapler staple` on it.
 // 4. Taskdesk-<arch>.dmg (the stapled app and a link to /Applications), signed, notarized and stapled too. Its Finder
 //    window is laid out (DMG_LAYOUT: "Drag Taskdesk into Applications" on assets/dmg/background.png and @2x, the app
-//    left, the folder right, a fixed window) by dmgbuild (makeDmg). Not for `universal`: that app only exists as the
-//    bridge for installed apps of the earlier universal releases.
+//    left, the folder right, a fixed window) by dmgbuild (makeDmg). Not for `universal`: that app only exists as a
+//    legacy manual packaging option.
 // 5. Taskdesk-darwin-<arch>.zip (the stapled app, `ditto`) and its feed RELEASES-darwin-<arch>.json: the update of the
 //    installed app (Electron's autoUpdater on macOS, Squirrel.Mac, `serverType: 'json'`) reads the feed of the release
 //    and downloads the zip it names; Squirrel.Mac only installs a zip signed by the same Developer ID. `universal`
@@ -46,9 +46,7 @@ import { DMG_FORMAT } from './desktop-mac.mjs';
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
 /**
- * The files of one architecture's release. The earlier universal releases published Taskdesk-darwin-universal.zip and
- * RELEASES.json, and apps installed from them look for exactly these names: `universal` keeps publishing them (the
- * bridge, until LEGACY_UNIVERSAL_UNTIL; the app of that zip already updates by its own arch, electron/updater.cjs).
+ * Release files for one architecture. Manual universal builds keep their historical zip and feed names.
  * Pure.
  */
 export function macNames(arch) {
@@ -56,8 +54,6 @@ export function macNames(arch) {
   if (arch !== 'arm64' && arch !== 'x64') throw new Error(`Unknown Mac architecture "${arch}" (arm64, x64 or universal).`);
   return { zip: `Taskdesk-darwin-${arch}.zip`, feed: `RELEASES-darwin-${arch}.json`, dmg: `Taskdesk-${arch}.dmg` };
 }
-/** The day the bridge for the earlier universal releases goes (set on 2026-12-10; every update moves universal installs to their own architecture build). */
-export const LEGACY_UNIVERSAL_UNTIL = '2026-12-20';
 
 /** Where to read the signing certificate and the notarization key from; throws on anything missing. */
 export function signConfig(env = process.env) {

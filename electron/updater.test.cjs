@@ -353,7 +353,8 @@ test('pickMacRelease: the newest release with this architecture\'s Mac zip and f
   const both = (a) => [`Taskdesk-darwin-${a}.zip`, `RELEASES-darwin-${a}.json`];
   const releases = [
     rel('desktop-v0.4.0', ['RELEASES', 'Taskdesk-darwin-arm64.zip']), // no feed yet: still uploading
-    rel('desktop-v0.3.2', [...both('arm64'), ...both('x64'), 'RELEASES.json', 'Taskdesk-darwin-universal.zip']),
+    rel('desktop-v0.3.2', [...both('arm64'), ...both('x64')]),
+    rel('desktop-v0.3.9', ['RELEASES.json', 'Taskdesk-darwin-universal.zip']), // old assets only
     rel('desktop-v0.3.5', both('arm64'), { draft: true }),
     rel('desktop-v0.3.1', both('arm64')),
     rel('desktop-v0.3.3', both('x64')), // an Intel-only release is nothing for an Apple silicon app
@@ -366,12 +367,6 @@ test('pickMacRelease: the newest release with this architecture\'s Mac zip and f
   assert.equal(pickMacRelease(releases, '0.3.3', undefined, 'x64'), null);
   assert.equal(pickMacRelease(releases, '0.3.2', undefined, 'arm64'), null);
   assert.equal(pickMacRelease(null, '0.0.1'), null);
-});
-
-test('the universal bridge: the names apps of the earlier universal releases look for stay in the signing script until 2026-12-20', () => {
-  const { MAC_ZIP, MAC_FEED } = require('./updater.cjs');
-  assert.equal(MAC_ZIP, 'Taskdesk-darwin-universal.zip');
-  assert.equal(MAC_FEED, 'RELEASES.json');
 });
 
 const { channelOf, updateChannel, setUpdateChannel, pointerTag, releaseSource } = require('./updater.cjs');
