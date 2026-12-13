@@ -260,6 +260,9 @@ class Api(private val pairing: Pairing) {
     /** A project's chats of mine, archived ones too (GET /api/tasks?project=<id>). */
     suspend fun projectTasks(id: String): List<TaskItem> =
         json.decodeFromString(ListSerializer(TaskItem.serializer()), send("/api/tasks?project=" + enc(id)))
+    /** Export as Markdown: the chat as the server renders it (GET /api/tasks/:id/export.md, web/exportmd.ts). */
+    suspend fun exportMarkdown(id: String): String = send("/api/tasks/$id/export.md")
+
     suspend fun events(id: String): List<ChatEvent> = json.decodeFromString(ListSerializer(ChatEvent.serializer()), send("/api/tasks/$id/events"))
     suspend fun me(): Me = json.decodeFromString(Me.serializer(), send("/api/me"))
 

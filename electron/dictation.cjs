@@ -851,4 +851,4 @@ function setup({ serviceUrl, serviceHeaders = () => ({}), getMainWindow, helperP
   };
 }
 
-module.exports = { setup, keyLabel, micText };
+module.exports = { setup };

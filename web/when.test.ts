@@ -200,6 +200,12 @@ test('a bare hour after tonight or this afternoon or evening is in that part of 
   assert.deepEqual(suggestWhen('tonight 9', MORNING).map((s) => s.label), ['Tonight 9 PM']);
 });
 
+test('12 after tonight is the midnight that ends it, not noon', () => {
+  for (const now of [d(2026, 11, 20, 8), d(2026, 11, 20, 21)]) assert.equal(parseWhen('tonight at 12', now), d(2026, 11, 21, 0));
+  assert.deepEqual(suggestWhen('tonight 12', d(2026, 11, 20, 8)).map((s) => s.label), ['Tonight 12 AM']);
+  assert.equal(parseWhen('tonight 12pm', d(2026, 11, 20, 8)), d(2026, 11, 20, 12));
+});
+
 test('a yearless February 29 reminder uses the next leap day', () => {
   assert.equal(parseWhen('Feb 29', d(2027, 3, 1)), d(2028, 2, 29));
   assert.equal(parseWhen('29.2. 10:30', d(2028, 2, 29, 10)), d(2028, 2, 29, 10, 30));

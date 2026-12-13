@@ -21,6 +21,8 @@ struct DevicesView: View {
     @State private var placeSSH = ""
     @State private var removingPlace: PlaceItem?
     @State private var checking = false
+    /// Map (the default) or List, kept like the web's `taskdesk-environments-view`.
+    @AppStorage("taskdesk-environments-view") private var viewMode = "map"
     private var admin: Bool { !store.multiplayer || store.me?.admin == true }
     private let timer = Timer.publish(every: 4, on: .main, in: .common).autoconnect()
 
@@ -31,8 +33,18 @@ struct DevicesView: View {
             List {
                 if let error { Section { Text(error).foregroundStyle(.red).font(.subheadline) }.id("top-error") }
                 if let join { joinSection(join).id("top-join") }
-                serverSection
-                devicesSection
+                Section {
+                    Picker(tr("Environments"), selection: $viewMode) {
+                        Text(tr("Map")).tag("map")
+                        Text(tr("List")).tag("list")
+                    }.pickerStyle(.segmented)
+                }
+                if viewMode == "list" {
+                    serverSection
+                    devicesSection
+                } else {
+                    mapSection
+                }
             }
             .onChange(of: join?.code) { _, code in if code != nil { withAnimation { proxy.scrollTo("top-join", anchor: .top) } } }
             .onChange(of: error) { _, e in if e != nil { withAnimation { proxy.scrollTo("top-error", anchor: .top) } } }
@@ -60,6 +72,25 @@ struct DevicesView: View {
     /// place for tasks as one row (DeviceGroups.swift, web/devicegroups.cases.json).
     private var groups: (server: [PlaceItem], rows: [DeviceGroups.Row])? {
         places.map { DeviceGroups.group(places: $0, devices: mesh?.devices ?? []) }
+    }
+
+    /// The route the phone takes to the server, as the line between the two says: Taskdesk network, Tailscale or Internet.
+    private var route: String {
+        guard let p = store.pairing else { return "Internet" }
+        if p.mesh != nil { return "Taskdesk network" }
+        return EnvMap.routeOf(p.host) == "tailscale" ? "Tailscale" : "Internet"
+    }
+
+    @ViewBuilder private var mapSection: some View {
+        Section {
+            EnvMapView(places: places, admin: admin, route: route, onDefault: { p in Task { await makeDefault(p) } }, onRemove: { p in Task { await removePlace(p) } })
+                .listRowInsets(EdgeInsets(top: 6, leading: 12, bottom: 6, trailing: 12))
+            if admin {
+                Button { placeName = ""; placeSSH = ""; addingPlace = true } label: { Label(tr("Add a machine over SSH"), systemImage: "plus") }
+            }
+        } footer: {
+            Text(admin ? tr("Tap a machine for its details. An admin makes one the default for new tasks or removes one no task runs on.") : tr("An admin of the server adds machines and picks the default."))
+        }
     }
 
     @ViewBuilder private var serverSection: some View {

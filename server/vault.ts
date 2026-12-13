@@ -30,7 +30,7 @@ import path from 'node:path';
 import { randomBytes, timingSafeEqual } from 'node:crypto';
 import { DATA_DIR } from './store.ts';
 import { readableConnectorError } from './vaulterrors.ts';
-import { isPlainObject, setAside } from './setaside.ts';
+import { setAside } from './setaside.ts';
 import { googleClient } from '../kit/lib/googleclient.mjs';
 import { microsoftClient } from '../kit/lib/msclient.mjs';
 
@@ -252,15 +252,7 @@ function load(): Saved {
     const v = JSON.parse(fs.readFileSync(FILE, 'utf8')) as Saved;
     const clients = v.clients && typeof v.clients === 'object' ? v.clients : undefined;
     const asks = v.asks && typeof v.asks === 'object' ? v.asks : undefined;
-    // Entries of the wrong kind (a hand edit, another tool) are left out: one null grant would throw on every read.
-    const grants = (Array.isArray(v.grants) ? v.grants : []).filter(isPlainObject) as unknown as Grant[];
-    for (const g of grants) if (Array.isArray(g.calls)) g.calls = g.calls.filter(isPlainObject) as unknown as Call[];
-    // fromEntries: a key from the file never sets a prototype.
-    const accounts: Record<string, Account[]> = Object.fromEntries(
-      Object.entries(isPlainObject(v.accounts) ? v.accounts : {}).flatMap(([p, list]) => (Array.isArray(list) ? [[p, list.filter(isPlainObject) as unknown as Account[]]] : [])),
-    );
-    if ((Array.isArray(v.grants) && grants.length < v.grants.length) || (v.accounts !== undefined && !isPlainObject(v.accounts))) console.error('[taskdesk] vault.json: left out entries of the wrong form');
-    saved = { accounts, grants, ...(clients ? { clients } : {}), ...(asks ? { asks } : {}) };
+    saved = { accounts: v.accounts ?? {}, grants: Array.isArray(v.grants) ? v.grants : [], ...(clients ? { clients } : {}), ...(asks ? { asks } : {}) };
   } catch (e) {
     if ((e as NodeJS.ErrnoException).code !== 'ENOENT') setAside(FILE, e);
     saved = { accounts: {}, grants: [] };

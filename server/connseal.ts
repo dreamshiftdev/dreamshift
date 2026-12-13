@@ -45,18 +45,15 @@ const UNSEAL = 'connector-level:';
 type Rec = { keys: string[]; cred?: boolean; def?: string; at: number };
 const FILE = () => path.join(DATA_DIR, 'connseal.json');
 function load(): Record<string, Record<string, Rec>> {
-  // Only a missing file is a first start. One that does not read, or is not an object, is kept as
-  // `connseal.json.broken-<time>` (setaside.ts): the next seal would otherwise write over every person's records.
-  let j: unknown;
   try {
-    j = JSON.parse(fs.readFileSync(FILE(), 'utf8'));
+    const j = JSON.parse(fs.readFileSync(FILE(), 'utf8'));
+    if (!j || typeof j !== 'object' || Array.isArray(j)) throw new Error('not an object');
+    return j;
   } catch (e) {
+    // Only a missing file is a first start; a file that does not read is kept aside, not saved over.
     if ((e as NodeJS.ErrnoException).code !== 'ENOENT') setAside(FILE(), e);
     return {};
   }
-  if (j && typeof j === 'object' && !Array.isArray(j)) return j as Record<string, Record<string, Rec>>;
-  setAside(FILE(), new Error('not an object'));
-  return {};
 }
 function save(all: Record<string, Record<string, Rec>>) {
   fs.mkdirSync(DATA_DIR, { recursive: true });

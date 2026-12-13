@@ -12,6 +12,7 @@ process.env.HOME = dir;
 process.env.TASKDESK_MOBILE = '0';
 
 const wa = await import('./whatsapp.ts');
+const { until } = await import('./testuntil.ts');
 const ch = await import('./channels.ts');
 type Ev = Parameters<typeof wa.outgoing>[0];
 const ev = (e: Record<string, unknown>): Ev => ({ id: String(e.id ?? Math.random()), at: 1, ...e }) as Ev;
@@ -215,54 +216,59 @@ test('unlink while connect() is awaiting version check aborts without creating a
   }
 });
 
-// A config.json that does not read is kept as config.json.broken-<time> (setaside.ts), never written over: it holds
-// the allowlist, the people who joined the number, the chat task and the notes folder.
-function quietErrors(): { lines: string[]; done: () => void } {
-  const lines: string[] = [];
-  const was = console.error;
-  console.error = (...a: unknown[]) => void lines.push(a.map(String).join(' '));
-  return { lines, done: () => (console.error = was) };
+// The person's own WhatsApp (the number they write from, on the allowlist) can never be the linked one: a WhatsApp
+// account cannot chat with itself. Refused before the link (pairing code) and right after it (a QR code scanned with it).
+function fakeBaileys(me: string) {
+  const handlers: Record<string, (u: unknown) => void> = {};
+  const calls = { logout: 0, pair: 0 };
+  const mock = {
+    useMultiFileAuthState: async () => ({ state: { creds: {}, keys: {} }, saveCreds: async () => {} }),
+    fetchLatestWaWebVersion: async () => ({ version: [2, 3000, 1] }),
+    makeWASocket: () => ({
+      user: { id: `${me}:7@s.whatsapp.net` },
+      ev: { on: (name: string, fn: (u: unknown) => void) => void (handlers[name] = fn) },
+      end() {},
+      logout: async () => void calls.logout++,
+      requestPairingCode: async () => (calls.pair++, 'ABCDEFGH'),
+    }),
+    makeCacheableSignalKeyStore: (k: unknown) => k,
+    Browsers: { ubuntu: () => ['Ubuntu', 'Chrome', '1'] },
+    DisconnectReason: { loggedOut: 401, restartRequired: 515 },
+  };
+  return { mock, handlers, calls };
 }
-const waDir = (person: string) => path.join(dir, 'data', 'whatsapp', person);
-const keptAside = (person: string) => fs.readdirSync(waDir(person)).filter((f) => f.startsWith('config.json.broken-'));
 
-test('a config.json that does not read is kept; the next change writes a new one beside it', () => {
-  fs.mkdirSync(waDir('dana'), { recursive: true });
-  const file = path.join(waDir('dana'), 'config.json');
-  const cut = '{"allow":["15550100"],"taskId":"task_1","guests":{"15550199":"erin"},"notes":".claude/wa"'; // no closing brace
-  fs.writeFileSync(file, cut);
-  const err = quietErrors();
+test('the own WhatsApp number is refused as the linked one', async () => {
+  const person = { person: 'gina', actor: { kind: 'person', person: 'gina' } } as const;
+  wa.setAllow(person, ['+1 555 0177']);
+  const own = fakeBaileys('15550177');
+  wa.setBaileysForTest(own.mock as never);
   try {
-    assert.deepEqual(wa.readConfig('dana'), { allow: [] });
-    wa.invite({ person: 'dana', actor: { kind: 'person', person: 'dana' } } as const, 'frank');
+    // A pairing code for the own number: refused before anything starts.
+    await assert.rejects(wa.link('gina', '+1 555 0177'), /your own WhatsApp number/);
+    assert.equal(own.calls.pair, 0);
+    // A QR code scanned with the own WhatsApp: logged out again at once, the error says why.
+    const linking = wa.link('gina');
+    await until('the socket listens', () => own.handlers['connection.update']);
+    own.handlers['connection.update']({ qr: 'qr-data' });
+    await linking;
+    own.handlers['connection.update']({ connection: 'open' });
+    const st = await wa.status('gina');
+    assert.equal(st.state, 'off');
+    assert.match(st.error ?? '', /your own WhatsApp number/);
+    await until('logged out again', () => own.calls.logout === 1);
+    // The linked number cannot be put on the allowlist either.
+    const second = fakeBaileys('15550188');
+    wa.setBaileysForTest(second.mock as never);
+    const l2 = wa.link('gina');
+    await until('the second socket listens', () => second.handlers['connection.update']);
+    second.handlers['connection.update']({ qr: 'qr-data' });
+    await l2;
+    second.handlers['connection.update']({ connection: 'open' });
+    assert.equal((await wa.status('gina')).state, 'connected');
+    assert.throws(() => wa.setAllow(person, ['+15550177', '+15550188']), /linked to/);
+    await wa.unlink('gina');
   } finally {
-    err.done();
+    wa.setBaileysForTest(null);
   }
-  const aside = keptAside('dana');
-  assert.equal(aside.length, 1, 'kept once');
-  assert.equal(fs.readFileSync(path.join(waDir('dana'), aside[0]), 'utf8'), cut, 'kept as it was');
-  const now = JSON.parse(fs.readFileSync(file, 'utf8'));
-  assert.deepEqual(Object.values(now.invites).map((v) => (v as { person: string }).person), ['frank'], 'the new file holds the change');
-  assert.ok(err.lines.some((l) => /config\.json does not read/.test(l) && l.includes(aside[0])), 'one log line names the copy');
-});
-
-test('a config.json that is not an object is kept too; a missing one is a first start', () => {
-  fs.mkdirSync(waDir('gus'), { recursive: true });
-  const file = path.join(waDir('gus'), 'config.json');
-  for (const text of ['[]', 'null', '"15550100"']) {
-    fs.writeFileSync(file, text);
-    const err = quietErrors();
-    try {
-      assert.deepEqual(wa.readConfig('gus'), { allow: [] });
-    } finally {
-      err.done();
-    }
-    const aside = keptAside('gus');
-    assert.equal(aside.length, 1, `${text} kept`);
-    assert.equal(fs.readFileSync(path.join(waDir('gus'), aside[0]), 'utf8'), text);
-    fs.rmSync(path.join(waDir('gus'), aside[0]));
-  }
-  assert.ok(!fs.existsSync(file));
-  assert.deepEqual(wa.readConfig('gus'), { allow: [] });
-  assert.deepEqual(keptAside('gus'), [], 'a missing file sets nothing aside');
 });

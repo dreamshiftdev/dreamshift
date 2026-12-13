@@ -47,9 +47,17 @@ struct VaultView: View {
                 SMSSections(requests: page.sms ?? [], reload: { await load(quiet: true) })
                 PasswordVaultsLink()
                 if let logins { WebLoginsSections(page: logins, reload: { await load(quiet: true) }) }
-                let past = page.grants.filter { $0.state != "pending" && $0.state != "active" }.prefix(10)
+                // Earlier accesses on a page of their own (Android: ConnectorsScreen's row): the list grew long below
+                // the requests and logins.
+                let past = page.grants.filter { $0.state != "pending" && $0.state != "active" }
                 if !past.isEmpty {
-                    Section(tr("Earlier")) { ForEach(Array(past)) { g in pastRow(g, page) } }
+                    Section {
+                        NavigationLink {
+                            EarlierAccessView(grants: past, page: page)
+                        } label: {
+                            LabeledContent { Text("\(past.count)") } label: { Label(tr("Earlier accesses"), systemImage: "clock.arrow.circlepath") } // i18n-ignore: a count
+                        }
+                    }
                 }
             } else {
                 Section { ProgressView() }
@@ -111,18 +119,14 @@ struct VaultView: View {
         .padding(.vertical, 4)
     }
 
-    private func pastRow(_ g: VaultGrant, _ page: VaultPage) -> some View {
-        DisclosureGroup {
-            calls(g)
-        } label: {
-            VStack(alignment: .leading, spacing: 2) {
-                Text("\(page.name(g.account)) · \(stateText(g))").font(.subheadline)
-                Text("\(g.taskTitle): \(g.reason)").font(.caption).foregroundStyle(.secondary).lineLimit(2)
-            }
-        }
-    }
+    @ViewBuilder private func calls(_ g: VaultGrant) -> some View { GrantCalls(grant: g) }
+}
 
-    @ViewBuilder private func calls(_ g: VaultGrant) -> some View {
+/// The calls of one access, newest first (the active rows above and EarlierAccessView).
+struct GrantCalls: View {
+    let grant: VaultGrant
+    var body: some View {
+        let g = grant
         if g.calls.isEmpty {
             Text(tr("No calls yet")).font(.caption).foregroundStyle(.secondary)
         } else {
@@ -136,6 +140,32 @@ struct VaultView: View {
             }
         }
     }
+}
+
+/// Settings › Passwords and keys › Earlier accesses: every access that ended, was denied or not answered, newest first;
+/// a tap shows its calls.
+struct EarlierAccessView: View {
+    let grants: [VaultGrant]
+    let page: VaultPage
+
+    var body: some View {
+        List {
+            Section {
+                ForEach(grants) { g in
+                    DisclosureGroup {
+                        GrantCalls(grant: g)
+                    } label: {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("\(page.name(g.account)) · \(stateText(g))").font(.subheadline) // i18n-ignore: its parts go through tr()
+                            Text("\(g.taskTitle): \(g.reason)").font(.caption).foregroundStyle(.secondary).lineLimit(2) // i18n-ignore: from the server
+                        }
+                    }
+                }
+            }
+        }
+        .navigationTitle(tr("Earlier accesses"))
+        .navigationBarTitleDisplayMode(.inline)
+    }
 
     private func stateText(_ g: VaultGrant) -> String {
         switch g.state {
@@ -144,6 +174,9 @@ struct VaultView: View {
         default: return g.calls.isEmpty ? tr("ended, nothing used") : tr("ended · {n} calls", ["n": g.calls.count])
         }
     }
+}
+
+extension VaultView {
 
     private func providerName(_ id: String, _ page: VaultPage) -> String { page.providers.first { $0.id == id }?.name ?? id }
 
