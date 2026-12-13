@@ -111,11 +111,12 @@ export function decodeEntities(t) {
 }
 
 /** Mail text as a person reads it: no invisible filler (preheader padding), no runs of blank lines,
- * no indentation left from the HTML layout. A ZWNJ/ZWJ between two non-space characters is part of the text
- * (emoji sequences, Persian words), so only the filler use at the edges and next to spaces goes. */
+ * no indentation left from the HTML layout. A ZWNJ/ZWJ between two real characters is part of the text
+ * (emoji sequences, Persian words); between spaces, filler or the edges it is only padding, so it goes. */
 export function tidyText(t) {
+  const real = c => c !== undefined && !/\s/.test(c) && !/[\u200b-\u200f\u00ad\ufeff\u034f\u2060-\u2064\u180e]/.test(c)
   return String(t)
-    .replace(/[\u200b-\u200f\u00ad\ufeff\u034f\u2060-\u2064\u180e]/g, (m, off, s) => ((m === '\u200c' || m === '\u200d') && off > 0 && off < s.length - 1 && !/\s/.test(s[off - 1]) && !/\s/.test(s[off + 1]) ? m : ''))
+    .replace(/[\u200b-\u200f\u00ad\ufeff\u034f\u2060-\u2064\u180e]/g, (m, off, s) => ((m === '\u200c' || m === '\u200d') && real(s[off - 1]) && real(s[off + 1]) ? m : ''))
     .replace(/[\u00a0\t ]+/g, ' ')
     .split(/\r?\n/)
     .map(l => l.trim())
