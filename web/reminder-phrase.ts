@@ -86,7 +86,7 @@ function parseDay(s: string): NamedDay | null {
   const used = isNext ? 2 : 1;
   if (word === 'week' || word === 'woche') return isNext ? { day: { kind: 'weekday', weekday: 1 }, rest: take(used) } : null;
   if (word === 'weekend' || word === 'wochenende' || (word === 'the' && w1 === 'weekend'))
-    return { day: { kind: 'weekend', ...(w0 === 'next' || w0 === 'nächste' || w0 === 'nächsten' ? { next: true } : {}) }, rest: take(word === 'the' ? 2 : used) };
+    return { day: { kind: 'weekend', ...(isNext && w0 !== 'this' ? { next: true } : {}) }, rest: take(word === 'the' ? 2 : used) };
   if (word === 'month' || word === 'monat') {
     if (!isNext) return null;
     return { day: { kind: 'month', months: 1, first: true }, rest: take(used) };
