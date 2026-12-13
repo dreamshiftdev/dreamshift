@@ -593,6 +593,22 @@ test('a bare Claude Code crash is tried again twice, an error with a cause is no
   assert.equal(d('Claude Code process exited with code 1. stderr: Failed to start transient service unit: Unit td-x.service was already loaded or has a fragment file.', 1), 30, 'the unit is stopped, the next try is free');
 });
 
+test('a missing or too old engine reads as one plain sentence: no retry, no bug report offer (#1720, #2309)', async () => {
+  const { turnErrorText, crashRetryDelay } = await import('./runner.ts');
+  const { notABug } = await import('./bugreport.ts');
+  for (const [sdk, start] of [
+    ['Claude Code native binary not found at claude. Please ensure Claude Code is installed via native installer.', /^Claude Code is not installed/],
+    ['Unable to locate Codex CLI binaries for aarch64-unknown-linux-musl. Ensure @openai/codex is installed.', /^The Codex CLI is not installed/],
+    ['This Claude Code is too old to read MCP servers over stdin, which is how this SDK sends them by default.', /^Claude Code is too old, Taskdesk needs 2\.1\.326/],
+  ] as const) {
+    const text = turnErrorText(sdk, null);
+    assert.match(text, start);
+    assert.ok(notABug(text), text);
+    assert.equal(crashRetryDelay(text, 1, 2), null);
+  }
+  assert.equal(turnErrorText('Claude Code process exited with code 1', null), 'Claude Code process exited with code 1');
+});
+
 test('keyRefused: another provider refusing its key, not ordinary text or other errors (#875)', async () => {
   const { keyRefused, crashRetryDelay } = await import('./runner.ts');
   const { notABug } = await import('./bugreport.ts');

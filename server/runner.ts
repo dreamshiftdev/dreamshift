@@ -115,8 +115,7 @@ import {
 import { uploadMayGo } from './routes/media.ts';
 import { STOPPED, cancelVoice, joinVoice, retriedForAgent, retryVoice, taskVoiceFiles, voiceForAgent, voiceGate, voiceMeta, type VoiceRef } from './voice.ts';
 import { approvedNote, checkApprovals, POLL_MS, type ApprovalDeps } from './approval.ts';
-import { claudeInstalled, resolveClaude } from './claudebin.ts';
-import { claudePreflight, engineMissing } from './enginemissing.ts';
+import { resolveClaude } from './claudebin.ts';
 import { heavyHooks, heavyInput, heavyOn, heavyPoll } from './heavy.ts';
 
 /** Claude Code for the sessions: the one shared resolver (claudebin.ts), else the name on the PATH. */
@@ -1700,14 +1699,22 @@ async function runTurn(task0: Task, text: string, mode: Mode, by: UserBy, askId?
   });
 }
 
-/** Runs a turn (`go`) and what follows it: errors into the outcome, the session's last entry, afterTurn. Also the
- *  second half of a turn a restart interrupted (reattach). */
-/** The error a turn ends with: an engine that is not installed in the person's words (enginemissing.ts), else the
- *  error with the run-as wrapper's refusal. */
+/** The SDKs' words for an engine that is missing or too old, as one plain sentence. "is not installed" / "is too old"
+ *  keep these out of bug report offers (`notABug`), and none is retried. */
+const ENGINE_MISSING: [RegExp, string][] = [
+  [/^Claude Code native binary not found\b/, 'Claude Code is not installed here, so the agent cannot start. Install it (curl -fsSL https://claude.ai/install.sh | bash), then press Resume.'],
+  [/^Unable to locate Codex CLI binaries\b/, 'The Codex CLI is not installed here, so the agent cannot start. Pick another model for this task or install Taskdesk again, then press Resume.'],
+  [/^This Claude Code is too old to read MCP servers over stdin\b/, 'Claude Code is too old, Taskdesk needs 2.1.326 or newer. Update it (claude update, or: curl -fsSL https://claude.ai/install.sh | bash), then press Resume.'],
+];
+
+/** The error a turn ends with: a missing engine in plain words, else the error with the run-as wrapper's refusal. */
 export function turnErrorText(error: string, refusal: string | null, stderrTail?: string | null): string {
-  return engineMissing(error) ?? withStderrTail(withRefusal(error, refusal), stderrTail);
+  const missing = ENGINE_MISSING.find(([re]) => re.test(error.trim()));
+  return missing ? missing[1] : withStderrTail(withRefusal(error, refusal), stderrTail);
 }
 
+/** Runs a turn (`go`) and what follows it: errors into the outcome, the session's last entry, afterTurn. Also the
+ *  second half of a turn a restart interrupted (reattach). */
 async function driveTurn(task: Task, run: Run, provider: Provider, go: () => Promise<void>) {
   run.engineKind = engineOf(provider);
   try {
@@ -1981,10 +1988,6 @@ function relayStart(run: Run, incog: boolean, attach?: RelaySnap): RelayStart | 
 /** Claude Code engine: the Claude account, or another Anthropic-compatible API (OpenRouter, Ollama, LM Studio, …). */
 async function runClaude(task: Task, run: Run, provider: Provider, message: string, evIds: string[] = [], attach?: RelaySnap) {
   const owner = isMultiplayer() ? taskOwner(task) : null;
-  // No Claude Code where this service starts the session: say so before anything starts (enginemissing.ts).
-  const startPlace = placeOf(task);
-  const missing = claudePreflight({ startsHere: !attach && !owner && !isRemote(startPlace) && !isMacPlace(startPlace), installed: claudeInstalled(), forced: process.env.TASKDESK_CLAUDE });
-  if (missing) throw new Error(missing);
   // Incognito (incognito.ts): the session runs in the task's box, with nothing of Taskdesk or the person.
   const incog = !!task.incognito;
   // Server mode: the account is picked once per session (the active one); a switch later does not move this session.
