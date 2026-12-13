@@ -134,12 +134,13 @@ export function Sharing({ a, onSaved, onError, onChange, saveGrant, onClose }: {
 }
 
 /** Add a Claude account (or sign one in again): its email address, then Claude's sign-in page, then the code it shows. No name: accounts show as their email. */
-/** `dialog`: its own window over the page (the AI models page); Esc or a click outside cancels. */
-export function AddAccount({ again, openBrowser = false, dialog = false, onDone, onCancel }: { again?: TeamAccount; openBrowser?: boolean; dialog?: boolean; onDone: (message: string) => void; onCancel: () => void }) {
+/** `dialog`: its own window over the page (the AI models page); Esc or a click outside cancels. `own`: a person who is
+ *  not an admin adds their own account, always with their claude.ai connectors (they cannot add shared accounts). */
+export function AddAccount({ again, openBrowser = false, dialog = false, own = false, onDone, onCancel }: { again?: TeamAccount; openBrowser?: boolean; dialog?: boolean; own?: boolean; onDone: (message: string) => void; onCancel: () => void }) {
   const tr = useT();
   const [email, setEmail] = useState('');
   // A full login of the person's own account: their tasks then get their claude.ai connectors (server/claudelogin.ts).
-  const [connectors, setConnectors] = useState(false);
+  const [connectors, setConnectors] = useState(own);
   const connectorsId = useId();
   const loginTab = useRef<Window | null>(null);
   const opened = useRef(false);
@@ -229,7 +230,7 @@ export function AddAccount({ again, openBrowser = false, dialog = false, onDone,
   const body = (
     <div className={`team-add ${dialog ? 'in-dialog' : ''}`} onMouseDown={(e) => e.stopPropagation()}>
       <div className="team-add-head">
-        {again ? tr('Sign {name} in again', { name: again.name }) : tr('Add a Claude account')}
+        {again ? tr('Sign {name} in again', { name: again.name }) : own ? tr('Add my Claude account') : tr('Add a Claude account')}
         <span className="team-steps">
           {[1, 2, 3].map((n) => (
             <span key={n} className={n <= step ? 'on' : ''} />
@@ -259,7 +260,10 @@ export function AddAccount({ again, openBrowser = false, dialog = false, onDone,
           </Button>
         </div>
       )}
-      {!flow && !again && (
+      {!flow && !again && own && (
+        <p className="team-connectors">{tr('Your own account, with the connectors you connected on claude.ai (Microsoft 365, Google Drive, …). Only your tasks use it.')}</p>
+      )}
+      {!flow && !again && !own && (
         <div className="team-connectors" data-tip={tr('A full sign-in of your own account. Your tasks then use the connectors you connected on claude.ai (Microsoft 365, Google Drive, …), with no new sign-in and no new admin approval. The account stays yours alone.')}>
           <Checkbox id={connectorsId} checked={connectors} onCheckedChange={(v) => setConnectors(v === true)} />
           <Label htmlFor={connectorsId}>{tr('Bring my claude.ai connectors')}</Label>
