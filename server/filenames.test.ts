@@ -41,3 +41,13 @@ test('nothing left, or only dots: the fallback', () => {
   assert.equal(safeFileName('..', 'download', { parens: true }), 'download');
   assert.equal(safeFileName('.', 'file'), 'file');
 });
+
+test('a Windows device name, and trailing dots or spaces, never reach the name', () => {
+  assert.equal(safeFileName('CON.txt', 'file'), 'CON_.txt');
+  assert.equal(safeFileName('nul', 'file'), 'nul_');
+  assert.equal(safeFileName('com1.log', 'file'), 'com1_.log');
+  assert.equal(safeFileName('console.txt', 'file'), 'console.txt');
+  assert.equal(safeFileName('report.pdf ', 'file'), 'report.pdf');
+  assert.equal(safeFileName('report...', 'file'), 'report');
+  assert.equal(safeFileName('   ', 'file'), 'file');
+});
