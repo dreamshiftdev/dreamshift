@@ -1,6 +1,5 @@
 // Website logins from 1Password: tiers, host matching (anti-phishing), approvals per task + site, bundling, sealed
 // tokens (ECIES with a fake phone key), the approval flow and that no secret reaches a log, a file or the agent.
-import './testkeychain.ts'; // first: this test keeps its keys in its own files, never in the Keychain (#1883)
 import { after, test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
