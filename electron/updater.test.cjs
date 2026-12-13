@@ -474,6 +474,26 @@ test('releaseSource sends the ETag again and reuses the answer of a 304', async 
   assert.equal(gh.calls.length, 2);
 });
 
+test('releaseSource gives up on a fetch that never answers', async () => {
+  const { releaseSource } = require('./updater.cjs');
+  let sawSignal = false;
+  // The fetch honors `signal` like net.fetch: the timeout ends the call, so the check's busy flag clears and the
+  // next 5-minute tick asks again.
+  const hung = (u, o) => {
+    sawSignal = o?.signal instanceof AbortSignal;
+    return new Promise((_, reject) => o.signal.addEventListener('abort', () => reject(o.signal.reason)));
+  };
+  const src = releaseSource({ fetch: hung, repo: 'o/r', timeout: 10 });
+  // AbortSignal.timeout's own timer does not keep the event loop alive (the app's ticks do); the test needs a holder.
+  const hold = setInterval(() => {}, 25);
+  try {
+    await assert.rejects(src('stable'), /abort|Timeout/i);
+  } finally {
+    clearInterval(hold);
+  }
+  assert.equal(sawSignal, true);
+});
+
 test('startChannel: a fresh install starts on the channel of its own build', () => {
   const { startChannel } = require('./updater.cjs');
   assert.equal(startChannel('0.3.60', '0.3.60', '0.3.64'), 'stable', 'the Stable download');
