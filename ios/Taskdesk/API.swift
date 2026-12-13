@@ -1270,9 +1270,6 @@ struct API {
     func setProviderKey(_ id: String, value: String) async throws -> ProviderUsage {
         try JSONDecoder().decode(ProviderUsage.self, from: await send("/api/providers/\(API.pathPart(id))/key", method: "POST", body: ["value": value], timeout: 35))
     }
-    static func pathPart(_ s: String) -> String {
-        s.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed.subtracting(CharacterSet(charactersIn: "/"))) ?? s
-    }
     func reloginAccount(_ id: String) async throws {
         let q = id.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed.subtracting(CharacterSet(charactersIn: "/"))) ?? id
         _ = try await send("/api/accounts/\(q)/relogin", method: "POST", body: [:], timeout: 30)
