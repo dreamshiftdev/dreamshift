@@ -115,6 +115,149 @@
         { "label": "Welcome tour" },
         { "label": "Privacy policy", "on": ["web", "ios", "android"] }
       ] }
+    ],
+    "features": [
+      { "title": "", "rows": [
+        { "label": "Developer" },
+        { "label": "Inbox" },
+        { "label": "Personal assistant" },
+        { "label": "Passwords" },
+        { "label": "Computer use" }
+      ] }
+    ],
+    "accounts": [
+      { "title": "", "rows": [
+        { "label": "Add provider", "on": ["web", "ios", "android"] },
+        { "label": "Preferred AI model", "on": ["web"], "why": "later" },
+        { "label": "Automatic choice prefers", "on": ["web"], "why": "later" },
+        { "label": "Priority of usage of subscriptions", "on": ["web"], "why": "later" }
+      ] },
+      { "title": "Claude", "rows": [], "on": ["web", "ios", "android"] }
+    ],
+    "memory": [
+      { "title": "", "rows": [
+        { "label": "How agents remember" }
+      ] },
+      { "title": "New note", "rows": [] },
+      { "title": "Notes", "rows": [] },
+      { "title": "Advanced", "rows": [
+        { "label": "Import from Claude Code" },
+        { "label": "Notes to clean up" },
+        { "label": "Trash" }
+      ] }
+    ],
+    "chats": [
+      { "title": "", "rows": [
+        { "label": "WhatsApp" },
+        { "label": "Telegram" },
+        { "label": "Slack" },
+        { "label": "Discord" },
+        { "label": "Email" }
+      ] }
+    ],
+    "connectors": [
+      { "title": "Needs you", "rows": [], "on": ["web", "ios", "android"] },
+      { "title": "Connected", "on": ["web", "ios", "android"], "rows": [
+        { "label": "Keys and tokens", "on": ["web"], "why": "later" }
+      ] },
+      { "title": "Connect a service", "rows": [], "on": ["web", "ios", "android"] }
+    ],
+    "passwords": [
+      { "title": "Your vaults", "on": ["web", "ios", "android"], "rows": [
+        { "label": "New vault", "on": ["web"], "why": "later" },
+        { "label": "Import", "on": ["web"], "why": "later" }
+      ] },
+      { "title": "Your devices", "on": ["web"], "why": "later", "rows": [
+        { "label": "Phone" },
+        { "label": "Computers" }
+      ] },
+      { "title": "Copy a connected vault in", "rows": [], "on": ["web"], "why": "later" },
+      { "title": "Connected password managers", "rows": [], "on": ["web", "ios", "android"] },
+      { "title": "Connect a password manager", "rows": [], "on": ["web", "ios", "android"] }
+    ],
+    "secrets": [
+      { "title": "", "rows": [
+        { "label": "New key" }
+      ] },
+      { "title": "Needs you", "rows": [] },
+      { "title": "In use", "rows": [] },
+      { "title": "Agents and scripts", "rows": [] }
+    ],
+    "webhooks": [
+      { "title": "New webhook URL", "rows": [] },
+      { "title": "Active webhooks", "rows": [
+        { "label": "New webhook" }
+      ] },
+      { "title": "Create webhook", "rows": [
+        { "label": "Name" },
+        { "label": "Default folder" },
+        { "label": "May reply to existing tasks" },
+        { "label": "Secret token" }
+      ] }
+    ],
+    "browser": [
+      { "title": "", "rows": [
+        { "label": "Live view" }
+      ] },
+      { "title": "Network exit per site", "rows": [
+        { "label": "All other sites" },
+        { "label": "Add a site" }
+      ] },
+      { "title": "Sign out after each task", "rows": [
+        { "label": "Add a site" }
+      ] }
+    ],
+    "mac": [
+      { "title": "", "on": ["web", "ios", "android"], "rows": [
+        { "label": "Import from your computer", "on": ["web"], "why": "later" }
+      ] },
+      { "title": "Where tasks run", "on": ["web", "ios", "android"], "rows": [
+        { "label": "Use my computer for tasks", "on": ["web"], "why": "later" },
+        { "label": "Tasks on my computer at once", "on": ["web"], "why": "later" },
+        { "label": "Retry failed browser steps on my computer", "on": ["web"], "why": "later" },
+        { "label": "Closing your computer? Move its tasks here first", "on": ["web", "ios", "android"] }
+      ] },
+      { "title": "Security", "on": ["web", "ios", "android"], "rows": [
+        { "label": "Run on my computer without asking", "on": ["web", "ios", "android"] },
+        { "label": "Approve commands first", "on": ["web", "ios", "android"] },
+        { "label": "Your Chrome", "on": ["web"], "why": "later" },
+        { "label": "Website logins", "on": ["web", "ios", "android"] }
+      ] },
+      { "title": "Command history", "rows": [], "on": ["web"], "why": "later" }
+    ],
+    "places": [
+      { "title": "", "on": ["web", "ios", "android"], "rows": [
+        { "label": "Add environment", "on": ["web", "ios", "android"] }
+      ] },
+      { "title": "Taskdesk network", "on": ["web", "ios", "android"], "rows": [
+        { "label": "Add a phone", "on": ["web", "ios", "android"] },
+        { "label": "Add a computer", "on": ["web", "ios", "android"] }
+      ] },
+      { "title": "Devices on the network", "rows": [], "on": ["web", "ios", "android"] },
+      { "title": "SSH over the Taskdesk network", "rows": [], "on": ["web"], "why": "later" },
+      { "title": "Shared links", "rows": [], "on": ["web"], "why": "later" }
+    ],
+    "usage": [
+      { "title": "Limits", "rows": [], "on": ["web"], "why": "later" },
+      { "title": "Per day", "rows": [], "on": ["web", "ios", "android"] },
+      { "title": "Per person", "rows": [], "on": ["web", "ios", "android"] },
+      { "title": "Subscriptions", "rows": [], "on": ["web", "ios", "android"] },
+      { "title": "Pay-per-use costs", "rows": [], "on": ["web", "ios", "android"] },
+      { "title": "Most expensive tasks", "rows": [], "on": ["web", "ios", "android"] },
+      { "title": "Details", "on": ["web", "ios", "android"], "rows": [
+        { "label": "Per kind", "on": ["web", "ios", "android"] },
+        { "label": "Per category", "on": ["web", "ios", "android"] },
+        { "label": "Why the limits fill fast", "on": ["web", "ios", "android"] },
+        { "label": "What the cost pays for", "on": ["web", "ios", "android"] }
+      ] }
+    ],
+    "people": [
+      { "title": "People on this server", "rows": [] },
+      { "title": "Add a person", "rows": [
+        { "label": "Name" },
+        { "label": "Tailscale login" },
+        { "label": "Admin" }
+      ] }
     ]
   }
 }

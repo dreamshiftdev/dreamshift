@@ -1,7 +1,8 @@
 import Foundation
 
 /// The iPhone's Settings tree: the profile entry at the top, the sections in their groups and order, and the groups and
-/// rows of the pages that have a spec (profile, behavior, voice, care, general). web/settings.cases.json is the source
+/// rows of the pages that have a spec (profile, behavior, voice, care, general, and AI models, Connectors, Passwords and
+/// keys, Your computer, Environments, Usage and costs: their blocks and the rows built here so far). web/settings.cases.json is the source
 /// (the same Settings on web, iPhone and Android); SettingsTreeTests checks this list against its "ios" entries. The
 /// views read their labels and order from here (`SettingsView` walks `groups` and `sections(in:)`, the pages take their
 /// group titles and row labels from the page enums), so a change in the spec fails the test until the app follows.
@@ -152,6 +153,91 @@ enum SettingsTree {
         ]
     }
 
+    /// Settings › AI models (`AIModelsView`).
+    enum Accounts {
+        static let addProvider = "Add provider" // i18n-ignore
+        static let claude = "Claude" // i18n-ignore
+        static let groups = [
+            Group(title: "", rows: [addProvider]),
+            Group(title: claude, rows: []),
+        ]
+    }
+
+    /// Settings › Connectors (`LoginsView`).
+    enum Connectors {
+        static let needsYou = "Needs you" // i18n-ignore
+        static let connected = "Connected" // i18n-ignore
+        static let connectService = "Connect a service" // i18n-ignore
+        static let groups = [
+            Group(title: needsYou, rows: []),
+            Group(title: connected, rows: []),
+            Group(title: connectService, rows: []),
+        ]
+    }
+
+    /// Settings › Passwords and keys (`VaultView`).
+    enum Passwords {
+        static let vaults = "Your vaults" // i18n-ignore
+        static let connectedManagers = "Connected password managers" // i18n-ignore
+        static let connectManager = "Connect a password manager" // i18n-ignore
+        static let groups = [
+            Group(title: vaults, rows: []),
+            Group(title: connectedManagers, rows: []),
+            Group(title: connectManager, rows: []),
+        ]
+    }
+
+    /// Settings › Your computer (`MacView`).
+    enum Mac {
+        static let whereTasksRun = "Where tasks run" // i18n-ignore
+        static let closing = "Closing your computer? Move its tasks here first" // i18n-ignore
+        static let security = "Security" // i18n-ignore
+        static let runWithoutAsking = "Run on my computer without asking" // i18n-ignore
+        static let approveFirst = "Approve commands first" // i18n-ignore
+        static let websiteLogins = "Website logins" // i18n-ignore
+        static let groups = [
+            Group(title: "", rows: []),
+            Group(title: whereTasksRun, rows: [closing]),
+            Group(title: security, rows: [runWithoutAsking, approveFirst, websiteLogins]),
+        ]
+    }
+
+    /// Settings › Environments (`DevicesView`).
+    enum Places {
+        static let addEnvironment = "Add environment" // i18n-ignore
+        static let network = "Taskdesk network" // i18n-ignore
+        static let addPhone = "Add a phone" // i18n-ignore
+        static let addComputer = "Add a computer" // i18n-ignore
+        static let devices = "Devices on the network" // i18n-ignore
+        static let groups = [
+            Group(title: "", rows: [addEnvironment]),
+            Group(title: network, rows: [addPhone, addComputer]),
+            Group(title: devices, rows: []),
+        ]
+    }
+
+    /// Settings › Usage and costs (`UsageReportView`).
+    enum Usage {
+        static let perDay = "Per day" // i18n-ignore
+        static let perPerson = "Per person" // i18n-ignore
+        static let subscriptions = "Subscriptions" // i18n-ignore
+        static let paidPerUse = "Pay-per-use costs" // i18n-ignore
+        static let topTasks = "Most expensive tasks" // i18n-ignore
+        static let details = "Details" // i18n-ignore
+        static let perKind = "Per kind" // i18n-ignore
+        static let perCategory = "Per category" // i18n-ignore
+        static let whyFast = "Why the limits fill fast" // i18n-ignore
+        static let costParts = "What the cost pays for" // i18n-ignore
+        static let groups = [
+            Group(title: perDay, rows: []),
+            Group(title: perPerson, rows: []),
+            Group(title: subscriptions, rows: []),
+            Group(title: paidPerUse, rows: []),
+            Group(title: topTasks, rows: []),
+            Group(title: details, rows: [perKind, perCategory, whyFast, costParts]),
+        ]
+    }
+
     /// The pages with a spec, by the spec's page id.
     static let pages: [String: [Group]] = [
         "profile": Profile.groups,
@@ -159,5 +245,11 @@ enum SettingsTree {
         "voice": Voice.groups,
         "care": Care.groups,
         "general": General.groups,
+        "accounts": Accounts.groups,
+        "connectors": Connectors.groups,
+        "passwords": Passwords.groups,
+        "mac": Mac.groups,
+        "places": Places.groups,
+        "usage": Usage.groups,
     ]
 }
