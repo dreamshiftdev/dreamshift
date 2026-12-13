@@ -161,7 +161,7 @@ struct UsageReportView: View {
         .background(Palette.bg)
         .refreshable { await load() }
         .task(id: days) { await load() }
-        .navigationTitle(tr("Cost"))
+        .navigationTitle(tr(SettingsTree.entry("usage").key))
         .navigationBarTitleDisplayMode(.inline)
     }
 

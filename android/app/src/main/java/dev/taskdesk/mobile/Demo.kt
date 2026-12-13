@@ -48,7 +48,7 @@ object Demo {
             mutableMapOf("name" to "in person", "color" to "#10b981"), mutableMapOf("name" to "post", "color" to "#f59e0b"), mutableMapOf("name" to "infra", "color" to "#0ea5e9"))
         val issueSeq = mutableMapOf("CO" to 14, "API" to 13, "I" to 0)
         val groups = mutableListOf<Obj>(mutableMapOf("id" to "g1", "name" to "Home", "color" to "#2f855a"), mutableMapOf("id" to "g2", "name" to "Work", "color" to "#2b6cb0"))
-        val me: Obj = mutableMapOf("person" to "demo", "name" to "Alice", "multiplayer" to false, "workingChip" to false, "voice" to false, "incognito" to true)
+        val me: Obj = mutableMapOf("person" to "demo", "name" to "Alice", "multiplayer" to false, "workingChip" to false, "voice" to false, "incognito" to true, "namesInAppLanguage" to false)
         /** The demo Bot's settings (GET /api/bots reads them; the Bot sheet changes them). */
         val bot: Obj = mutableMapOf("name" to "Scout", "face" to "🔭", "job" to "Finds new customers on forums and drafts a short reply for each.", "budget" to 50.0, "level" to 1,
             "company" to "Acme", "unit" to "Growth / Forums", "team" to listOf("td-bob"), "notify" to "manager")
@@ -71,7 +71,7 @@ object Demo {
         var active = "a1"
         var stripeKeyOk = false
         val reports = mutableListOf<Obj>()
-        // Approvals (Settings › Protected and the popup): the card payment of "Renew the domain" asks once its chat is opened.
+        // Approvals (Settings › Connectors and the popup): the card payment of "Renew the domain" asks once its chat is opened.
         val grants = mutableListOf<Obj>()
         var n = 100
 
@@ -327,6 +327,8 @@ object Demo {
             url == "/api/settings/working-chip" -> { s.me["workingChip"] = b["on"] == true; return encode(mapOf("on" to s.me["workingChip"])) }
             url == "/api/settings/voice" -> return encode(mapOf("on" to false))
             url == "/api/settings/favorites" -> { s.me["favorites"] = b["favorites"] ?: emptyList<Any>(); return encode(mapOf("favorites" to s.me["favorites"])) }
+            url == "/api/settings/name" -> { s.me["name"] = (b["name"] as? String)?.trim()?.takeIf { it.isNotEmpty() } ?: s.me["name"]; return encode(mapOf("name" to s.me["name"])) }
+            url == "/api/settings/names-in-app-language" -> { s.me["namesInAppLanguage"] = b["on"] == true; return encode(mapOf("on" to s.me["namesInAppLanguage"])) }
             url == "/api/settings/language" -> { s.me["language"] = if (b["language"] == "de") "de" else "en"; return encode(mapOf("language" to s.me["language"])) }
             // Accounts and connectors: the switch and a key change work here; a sign-in page needs a real Taskdesk.
             url == "/api/accounts/switch" -> { s.active = if (b["account"] == "a2") "a2" else "a1"; return OK }

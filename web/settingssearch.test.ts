@@ -10,7 +10,7 @@ const SECTIONS: { id: SettingsId; label: string }[] = [
   { id: "general", label: "Updates and system" },
   { id: "behavior", label: "Tasks and replies" },
   { id: "care", label: "Maintenance" },
-  { id: "accounts", label: "Models" },
+  { id: "accounts", label: "AI models" },
   { id: "places", label: "Environments" },
   { id: "usage", label: "Usage and costs" },
   { id: "load", label: "Load" },
@@ -77,7 +77,7 @@ test("connectors of the catalog are found by name", () => {
   const h = first("slack");
   assert.equal(h?.label, "Slack");
   assert.equal(h?.section, "logins");
-  assert.equal(settingsRows(SECTIONS.concat({ id: "connectors", label: "Connectors per folder" }), { server: false, mp: false, electron: true }, catalogEntries(false)).find((r) => r.label === "Slack")?.section, "connectors");
+  assert.equal(settingsRows(SECTIONS.concat({ id: "connectors", label: "Connectors" }), { server: false, mp: false, electron: true }, catalogEntries(false)).find((r) => r.label === "Slack")?.section, "connectors");
 });
 
 test("every typed word must fit; nothing found is empty", () => {

@@ -222,7 +222,7 @@ struct TaskChat: View {
     }
 
     /// A tapped link in the chat or on a card: a server path opens the task's preview of it, or says it is on the
-    /// server (#1413); anything else as before (Settings › Tasks and replies › Open links).
+    /// server (#1413); anything else as before (Settings › Tasks and replies › Open links in).
     /// A share link, a task's files elsewhere or (on the Taskdesk network) a page of the server open in the app's
     /// preview (NetLinks, `LinkOpening.handle` → `NetOpen`), never in a browser.
     private func openLink(_ url: URL) -> OpenURLAction.Result {

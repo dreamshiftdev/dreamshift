@@ -30,7 +30,7 @@ enum Demo {
         var workUntil: [String: Double] = [:]
         var bugOffers = true
         var reports: [Obj] = []
-        // Approvals (Settings › Protected and the popup): the card payment of "Renew the domain" asks once its chat
+        // Approvals (Settings › Passwords and keys and the popup): the card payment of "Renew the domain" asks once its chat
         // is opened (askToPay), the same demo moment as Android's Demo.kt.
         var grants: [Obj] = []
         var n = 100

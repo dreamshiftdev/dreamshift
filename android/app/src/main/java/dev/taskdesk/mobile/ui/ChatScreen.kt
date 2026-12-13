@@ -76,7 +76,6 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -620,7 +619,7 @@ private fun ReplyMenu(text: String, onReply: (() -> Unit)?, content: @Composable
     var open by remember { mutableStateOf(false) }
     val haptic = LocalHapticFeedback.current
     val clipboard = LocalClipboardManager.current
-    Box(Modifier.pointerInput(Unit) { detectTapGestures(onLongPress = { haptic.performHapticFeedback(HapticFeedbackType.LongPress); open = true }) }) {
+    Box(Modifier.pointerInput(Unit) { detectTapGestures(onLongPress = { dev.taskdesk.mobile.Haptics.longPress(haptic); open = true }) }) {
         content()
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
             DropdownMenuItem(text = { Text(tr("Reply")) }, leadingIcon = { Icon(Glyphs.Reply, null) }, onClick = { open = false; onReply() })

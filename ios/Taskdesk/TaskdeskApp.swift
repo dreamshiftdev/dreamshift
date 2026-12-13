@@ -165,7 +165,7 @@ enum RootLinks {
 /// in its own NavigationStack from Add server (`onClose`).
 struct PairView: View {
     @EnvironmentObject var store: Store
-    /// Opened from Settings › Server › Add server or the switcher in the task list (a sheet): Cancel closes it, and a
+    /// Opened from Settings › Updates and system › Add server or the switcher in the task list (a sheet): Cancel closes it, and a
     /// new server closes it once it is added and current. nil: the first start (no server yet).
     var onClose: (() -> Void)? = nil
     @Environment(\.scenePhase) private var phase

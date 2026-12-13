@@ -281,6 +281,8 @@ data class ChatEvent(
     val caps: Caps? = null,
     /** This server has the incognito box (server/incognito.ts): New task offers the Incognito switch. */
     val incognito: Boolean? = null,
+    /** New tasks are named in the app's language (web Settings › Profile); null: an older server that does not say it. */
+    val namesInAppLanguage: Boolean? = null,
 ) {
     /** `dictation`: speech to text works on the server (whisper.cpp or a cloud key); false: no mic anywhere. */
     @Serializable data class Caps(val bots: Boolean? = null, val dictation: Boolean? = null)
@@ -335,7 +337,7 @@ data class ChatEvent(
     val limitedUntil: Double? = null,
     val state: String? = null,
     val problem: String? = null,
-    /** Settings › Usage and costs (UsageView.swift): whether this person's tasks may use it, its place in their order, when it was
+    /** Settings › AI models (UsageView.swift): whether this person's tasks may use it, its place in their order, when it was
      *  checked and the tasks running on it now. */
     val mayUse: Boolean? = null,
     val rank: Int? = null,
@@ -448,6 +450,7 @@ data class ChatEvent(
 @Serializable data class ArchivePage(val tasks: List<TaskItem> = emptyList(), val next: String? = null)
 @Serializable data class VoiceUpload(val id: String = "", val seconds: Double = 0.0)
 @Serializable data class Switch(val on: Boolean = false)
+@Serializable data class NameReply(val name: String = "")
 
 /** Bug reports to the Taskdesk team (GET /api/bug-reports, routes/reports.ts): the person's sent ones and their switches. */
 @Serializable data class BugReportsPage(

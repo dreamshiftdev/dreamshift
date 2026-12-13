@@ -215,12 +215,12 @@ export function Help({ onClose, server = false, caps: given, whatsapp = false }:
       ? ([
           ['O', 'Mine / Everyone'],
           ['⇧O', 'Only my tasks'],
-          ['⇧A', 'AI models and providers'],
+          ['⇧A', 'AI models'],
           ['⇧M   or   ⇧L', 'Connectors'],
         ] as [string, string][])
       : ([
-          ['⇧A', 'AI models and providers'],
-          ['⇧M', 'Connectors per folder'],
+          ['⇧A', 'AI models'],
+          ['⇧M', 'Connectors'],
         ] as [string, string][])),
     ['⇧P', tr('Places: {here} or another machine', { here: tr(here()) })],
     ['⇧Y', 'Usage: where the limits go'],
@@ -1000,7 +1000,7 @@ export function AccountSwitch({
       {/* The head like T3 Code's provider settings: title and what the page does on the left, Refresh and the one
           primary action, Add provider (A), on the right. It wraps under the text on a narrow window. */}
       <SetTitle
-        title={providersOnly ? 'AI providers' : 'AI models and providers'} // i18n-ignore: SetTitle translates it
+        title={providersOnly ? 'AI providers' : 'AI models'} // i18n-ignore: SetTitle translates it
         sub={
           noModel && noModel === waiting
             ? waiting > 1

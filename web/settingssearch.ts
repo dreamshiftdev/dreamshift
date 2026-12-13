@@ -59,25 +59,64 @@ const SECTION_WORDS: Partial<Record<SettingsId, string>> = {
 
 // The labels stay English here (the keys of web/i18n.ts); settingsRows shows them in the person's language.
 export const SETTINGS_INDEX: SettingsEntry[] = [
-  // Profile (the name card on top of the list)
+  // Profile (the name card on top of the list), in page order (web/settings.cases.json, settingstree.test.ts)
   { section: "profile", label: "Profile", words: "me my account personal" }, // i18n-ignore
-  { section: "profile", label: "Language", words: "english german deutsch sprache ui language translate" }, // i18n-ignore
-  // General
   { section: "profile", label: "Your name", words: "name call me", only: ["single"] }, // i18n-ignore
   { section: "profile", label: "Profile picture", words: "avatar photo picture image initials google account face", only: ["mp"] }, // i18n-ignore
   { section: "profile", label: "Signed in as", words: "account user who am i admin", only: ["mp"] }, // i18n-ignore
-  { section: "general", label: "Keep the computer awake while tasks work", words: "sleep awake caffeinate lid closed battery", only: ["mac"] }, // i18n-ignore
-  { section: "general", label: "Also while the server runs tasks here", words: "keep awake sleep server sessions commands lid", only: ["mac"] }, // i18n-ignore
-  { section: "general", label: "Also while an agent uses this computer", words: "keep awake sleep computer use cua lock lease chrome", only: ["mac"] }, // i18n-ignore
-  { section: "general", label: "Updates", words: "update upgrade new version reload build number about release desktop app server which version behind" }, // i18n-ignore
-  { section: "general", label: "Update settings", words: "update channel automatic versions devices" }, // i18n-ignore
-  { section: "general", label: "Versions", words: "version channel stable beta edge devices phone iphone android desktop app server build which version" }, // i18n-ignore
+  { section: "profile", label: "Language", words: "english german deutsch sprache ui language translate" }, // i18n-ignore
+  { section: "profile", label: "Task names in the app's language", words: "task title name language english german deutsch rename" }, // i18n-ignore
+  { section: "profile", label: "Notifications", words: "browser notifications desktop alerts allow push" }, // i18n-ignore
+  { section: "profile", label: "This browser", group: "Notifications", words: "browser notifications desktop alerts allow", find: "This browser" }, // i18n-ignore
+  { section: "profile", label: "With no tab open", group: "Notifications", words: "web push notifications background closed tab phone android service worker test", find: "With no tab open" }, // i18n-ignore
+  { section: "profile", label: "Bring Taskdesk to the front when a task needs you", group: "Notifications", words: "focus raise window popup foreground", only: ["electron"] }, // i18n-ignore
+  { section: "profile", label: "Sound when a task needs you", group: "Notifications", words: "sound chime audio ding beep alert ping own custom mp3 upload" }, // i18n-ignore
+  // Behavior
+  { section: "behavior", label: "Task list", words: "list order tabs bots" }, // i18n-ignore
+  { section: "behavior", label: "Sort by urgency", group: "Task list", words: "smart order priority sort needs you order important top rank agent" }, // i18n-ignore
+  { section: "behavior", label: "Open the next task after a decision", group: "Task list", words: "auto next inbox flow archive reminder decision" }, // i18n-ignore
+  { section: "behavior", label: "Working tasks in their own tab", group: "Task list", words: "show working separately working as its own tab active needs you working tabs split list own tab chip" }, // i18n-ignore
+  { section: "behavior", label: "Show Bots", group: "Task list", words: "bots agents hide" }, // i18n-ignore
+  { section: "behavior", label: "Only my tasks", group: "Task list", words: "mine everyone filter team", only: ["mp"] }, // i18n-ignore
+  { section: "behavior", label: "Agents", words: "agents follow-ups scheduled names" }, // i18n-ignore
+  { section: "behavior", label: "Default folder", group: "Agents", words: "folder project start automatic source repository working directory cwd standard" }, // i18n-ignore
+  { section: "behavior", label: "Follow-ups in the same task", group: "Agents", words: "split new task same thread" }, // i18n-ignore
+  { section: "behavior", label: "Input", words: "typing voice keys links" }, // i18n-ignore
+  { section: "behavior", label: "Voice input", group: "Input", words: "mic microphone dictation speech voice messages transcribe fn" }, // i18n-ignore
+  { section: "behavior", label: "Undo send", group: "Input", words: "inbox mail send delay cancel take back seconds undo window gmail" }, // i18n-ignore
+  { section: "behavior", label: "Open links in", group: "Input", words: "links browser server browser this device ask", only: ["server"] }, // i18n-ignore
+  { section: "behavior", label: "Scheduled runs decide what needs you", group: "Advanced", words: "quiet fyi bot workflow wake-up needs input notify interrupt low impact back to workflows" }, // i18n-ignore
+  { section: "behavior", label: "Shortcut hints", group: "Advanced", words: "key hints tips keyboard" }, // i18n-ignore
+  { section: "behavior", label: "Compact long chats at", group: "Advanced", words: "compact at context window compaction 400k 1m tokens compact summary" }, // i18n-ignore
+  // Voice
+  { section: "voice", label: "Dictation", words: "voice speech to text transcription dictation whisper parakeet model mic" }, // i18n-ignore
+  { section: "voice", label: "Speech service", words: "transcribe with engine local model apple speech openai openrouter gemini google xai grok elevenlabs custom whisper server cloud off download parakeet canary api key add change check recommended better transcripts paid free" }, // i18n-ignore
+  { section: "voice", label: "Free tier", words: "gemini google ai studio free key no card training" }, // i18n-ignore
+  { section: "voice", label: "Apple Speech", words: "apple speech mac on device local siri dictation", find: "Speech service" }, // i18n-ignore
+  { section: "voice", label: "Test dictation", words: "test it test try record transcription check speech microphone" }, // i18n-ignore
+  { section: "voice", label: "Languages", words: "language languages english german deutsch spoken dictation detect multilingual" }, // i18n-ignore
+  { section: "voice", label: "Microphone", words: "mic microphone input headset airpods usb order", find: "Voice input uses the first" }, // i18n-ignore
+  { section: "voice", label: "Your dictionary", words: "dictionary custom words names vocabulary spelling learn corrections" }, // i18n-ignore
+  { section: "voice", label: "Your snippets", words: "snippets text expansion shortcut cue saved text" }, // i18n-ignore
+  { section: "voice", label: "Skip silence", group: "Advanced", words: "silence filtering vad voice activity silero noise hallucination" }, // i18n-ignore
+  { section: "voice", label: "Remove filler words", group: "Advanced", words: "um uh äh filler" }, // i18n-ignore
+  { section: "voice", label: "Clean up transcripts", group: "Advanced", words: "cleanup clean-up polish punctuation ai sonnet haiku model" }, // i18n-ignore
+  { section: "voice", label: "Clean-up model", group: "Advanced", words: "cleanup clean-up model sonnet haiku openrouter recommended" }, // i18n-ignore
   { section: "features", label: "Optional features", words: "features modules side products on off" }, // i18n-ignore
   { section: "features", label: "Developer", group: "Optional features", words: "developer coding code git folders branches terminal changes places models compact programmer" }, // i18n-ignore
   { section: "features", label: "Inbox", group: "Optional features", words: "mail triage chats drafts" }, // i18n-ignore
   { section: "features", label: "Personal assistant", group: "Optional features", words: "whatsapp telegram slack discord email messenger chat" }, // i18n-ignore
   { section: "features", label: "Passwords", group: "Optional features", words: "vaults logins passkeys password manager autofill", only: ["server"] }, // i18n-ignore
   { section: "features", label: "Computer use", group: "Optional features", words: "cua driver apps mac computer click type accessibility screen recording permissions" }, // i18n-ignore
+  // General
+  { section: "general", label: "Updates", words: "update upgrade new version reload build number about release desktop app server which version behind" }, // i18n-ignore
+  { section: "general", label: "Keep the computer awake while tasks work", words: "sleep awake caffeinate lid closed battery", only: ["mac"] }, // i18n-ignore
+  { section: "general", label: "Also while the server runs tasks here", words: "keep awake sleep server sessions commands lid", only: ["mac"] }, // i18n-ignore
+  { section: "general", label: "Also while an agent uses this computer", words: "keep awake sleep computer use cua lock lease chrome", only: ["mac"] }, // i18n-ignore
+  { section: "general", label: "Server", words: "server connection address connect disconnect sign out log out switch change tailscale network" }, // i18n-ignore
+  { section: "general", label: "Address", group: "Server", words: "server address connect disconnect sign out log out switch change url host" }, // i18n-ignore
+  { section: "general", label: "Your servers", group: "Server", words: "servers saved list switch change another several multiple add remove forget server picker" }, // i18n-ignore
+  { section: "general", label: "Update settings", words: "update channel automatic versions devices" }, // i18n-ignore
   { section: "general", label: "Server updates", words: "update upgrade server deploy", only: ["server"] }, // i18n-ignore
   { section: "general", label: "This server", group: "Server updates", words: "commit version server", only: ["server"] }, // i18n-ignore
   { section: "general", label: "Update now", group: "Server updates", words: "upgrade deploy install", only: ["server"] }, // i18n-ignore
@@ -86,65 +125,27 @@ export const SETTINGS_INDEX: SettingsEntry[] = [
   { section: "general", label: "Desktop app follows server channel", group: "Server updates", words: "one track track channel sync server desktop phone mobile match same stable beta edge", only: ["server"] }, // i18n-ignore
   { section: "general", label: "This computer", group: "Update settings", words: "this computer updates automatic channel", only: ["mac"] }, // i18n-ignore
   { section: "general", label: "Channel", group: "This computer", words: "update channel stable beta edge trunk release", only: ["mac"] }, // i18n-ignore
-  { section: "general", label: "Server", words: "server connection address connect disconnect sign out log out switch change tailscale network" }, // i18n-ignore
-  { section: "general", label: "Address", group: "Server", words: "server address connect disconnect sign out log out switch change url host" }, // i18n-ignore
-  { section: "general", label: "Your servers", group: "Server", words: "servers saved list switch change another several multiple add remove forget server picker" }, // i18n-ignore
-  { section: "general", label: "Windows", words: "window layout arrange", only: ["electron"] }, // i18n-ignore
-  { section: "general", label: "Private sessions, only on this computer", group: "Windows", words: "private local incognito", only: ["electron", "server"] }, // i18n-ignore
+  { section: "general", label: "Versions", words: "version channel stable beta edge devices phone iphone android desktop app server build which version" }, // i18n-ignore
+  { section: "general", label: "Private sessions", words: "private local incognito window", only: ["electron", "server"] }, // i18n-ignore
+  { section: "general", label: "Private sessions, only on this computer", group: "Private sessions", words: "private local incognito", only: ["electron", "server"] }, // i18n-ignore
+  { section: "general", label: "Bring in sessions", group: "Bring in sessions", words: "import sessions claude code codex antigravity take over move history conversations migrate" }, // i18n-ignore
   { section: "general", label: "Help" }, // i18n-ignore
   { section: "general", label: "Keyboard shortcuts", group: "Help", words: "keys hotkeys keybindings shortcuts cheat sheet" }, // i18n-ignore
-  { section: "general", label: "Bring in sessions", group: "Bring in sessions", words: "import sessions claude code codex antigravity take over move history conversations migrate" }, // i18n-ignore
   { section: "general", label: "Welcome tour", group: "Help", words: "onboarding intro tutorial start" }, // i18n-ignore
-  // Behavior
-  { section: "behavior", label: "Task list", words: "list order tabs bots" }, // i18n-ignore
-  { section: "behavior", label: "Agents", words: "agents follow-ups scheduled names" }, // i18n-ignore
-  { section: "behavior", label: "Input", words: "typing voice keys links" }, // i18n-ignore
-  { section: "profile", label: "Bring Taskdesk to the front when a task needs you", words: "focus raise window popup foreground", only: ["electron"] }, // i18n-ignore
-  { section: "profile", label: "Sound when a task needs you", words: "sound chime audio ding beep alert ping own custom mp3 upload" }, // i18n-ignore
-  { section: "behavior", label: "Open the next task after Archive or a reminder", group: "Task list", words: "auto next inbox flow" }, // i18n-ignore
-  { section: "behavior", label: "Undo send", group: "Input", words: "inbox mail send delay cancel take back seconds undo window gmail" }, // i18n-ignore
-  { section: "behavior", label: "Shortcut hints", group: "Advanced", words: "key hints tips keyboard" }, // i18n-ignore
-  { section: "behavior", label: "Voice input", group: "Input", words: "mic microphone dictation speech voice messages transcribe fn" }, // i18n-ignore
-  { section: "voice", label: "Dictation", words: "voice speech to text transcription dictation whisper parakeet model mic" }, // i18n-ignore
-  { section: "voice", label: "Speech service", words: "transcribe with engine local model apple speech openai openrouter gemini google xai grok elevenlabs custom whisper server cloud off download parakeet canary api key add change check recommended better transcripts paid free" }, // i18n-ignore
-  { section: "voice", label: "Free tier", words: "gemini google ai studio free key no card training" }, // i18n-ignore
-  { section: "voice", label: "Skip silence", group: "Advanced", words: "silence filtering vad voice activity silero noise hallucination" }, // i18n-ignore
-  { section: "voice", label: "Remove filler words", group: "Advanced", words: "um uh äh filler" }, // i18n-ignore
-  { section: "voice", label: "Clean up transcripts", group: "Advanced", words: "cleanup clean-up polish punctuation ai sonnet haiku model" }, // i18n-ignore
-  { section: "voice", label: "Clean-up model", group: "Advanced", words: "cleanup clean-up model sonnet haiku openrouter recommended" }, // i18n-ignore
-  { section: "voice", label: "Microphone", words: "mic microphone input headset airpods usb order", find: "Voice input uses the first" }, // i18n-ignore
-  { section: "voice", label: "Apple Speech", words: "apple speech mac on device local siri dictation", find: "Speech service" }, // i18n-ignore
-  { section: "voice", label: "Test dictation", words: "test it test try record transcription check speech microphone" }, // i18n-ignore
-  { section: "voice", label: "Languages", words: "language languages english german deutsch spoken dictation detect multilingual" }, // i18n-ignore
-  { section: "voice", label: "Your dictionary", words: "dictionary custom words names vocabulary spelling learn corrections" }, // i18n-ignore
-  { section: "voice", label: "Your snippets", words: "snippets text expansion shortcut cue saved text" }, // i18n-ignore
-  { section: "behavior", label: "Show Bots", group: "Task list", words: "bots agents hide" }, // i18n-ignore
-  { section: "profile", label: "Task names in the app's language", words: "task title name language english german deutsch rename" }, // i18n-ignore
-  { section: "behavior", label: "Compact long chats at", group: "Advanced", words: "compact at context window compaction 400k 1m tokens compact summary" }, // i18n-ignore
-  { section: "behavior", label: "Working tasks in their own tab", group: "Task list", words: "working as its own tab active needs you working tabs split list" }, // i18n-ignore
-  { section: "behavior", label: "Default folder", group: "Agents", words: "folder project start automatic source repository working directory cwd standard" }, // i18n-ignore
-  { section: "behavior", label: "Follow-ups in the same task", group: "Agents", words: "split new task same thread" }, // i18n-ignore
-  { section: "behavior", label: "Scheduled runs decide what needs you", group: "Advanced", words: "quiet fyi bot workflow wake-up needs input notify interrupt low impact back to workflows" }, // i18n-ignore
-  { section: "behavior", label: "Sort by urgency", group: "Task list", words: "smart order priority sort needs you order important top rank agent" }, // i18n-ignore
-  { section: "behavior", label: "Only my tasks", group: "Task list", words: "mine everyone filter team", only: ["mp"] }, // i18n-ignore
-  { section: "behavior", label: "Open links in", group: "Input", words: "links browser server browser this device ask", only: ["server"] }, // i18n-ignore
-  // Notifications
-  { section: "profile", label: "Notifications", words: "browser notifications desktop alerts allow push" }, // i18n-ignore
-  { section: "profile", label: "This browser", group: "Notifications", words: "browser notifications desktop alerts allow", find: "This browser" }, // i18n-ignore
-  { section: "profile", label: "With no tab open", group: "Notifications", words: "web push notifications background closed tab phone android service worker test", find: "With no tab open" }, // i18n-ignore
-  // Bug reports (in Care)
-  { section: "care", label: "Bug reports", words: "bug issue feedback idea report problem" }, // i18n-ignore
-  { section: "care", label: "Report a bug or share an idea", words: "bug issue feedback idea problem send" }, // i18n-ignore
-  { section: "care", label: "GitHub", group: "Advanced", words: "github sign in login star gh" }, // i18n-ignore
-  { section: "care", label: "Offer a report when Taskdesk hits an error", group: "Advanced", words: "error crash automatic report" }, // i18n-ignore
+  { section: "general", label: "Privacy policy", group: "Help", words: "privacy data protection gdpr dsgvo policy legal" }, // i18n-ignore
   // Care (docs/care.md)
   { section: "care", label: "Automatic repairs", words: "keeps itself healthy care health self heal repair maintenance" }, // i18n-ignore
-  { section: "care", label: "Repair failures at once", group: "Advanced", words: "repair fix failed run gate paused stuck bot" }, // i18n-ignore
-  { section: "care", label: "Nightly check-up", words: "nightly care nightly retro night maintenance update check" }, // i18n-ignore
-  { section: "care", label: "Send problems to the Taskdesk team", group: "Advanced", words: "report problems in taskdesk report upstream github issue pull request pr bug automatic" }, // i18n-ignore
-  { section: "care", label: "Last check-up", words: "last nightly run nightly last run summary" }, // i18n-ignore
-  { section: "care", label: "Show all reported bugs", words: "your sent reports history status list" }, // i18n-ignore
+  { section: "care", label: "Nightly check-up", group: "Automatic repairs", words: "nightly care nightly retro night maintenance update check" }, // i18n-ignore
+  { section: "care", label: "Last check-up", group: "Automatic repairs", words: "last nightly run nightly last run summary" }, // i18n-ignore
+  { section: "care", label: "Bug reports", words: "bug issue feedback idea report problem" }, // i18n-ignore
+  { section: "care", label: "Report a bug or share an idea", group: "Bug reports", words: "bug issue feedback idea problem send" }, // i18n-ignore
+  { section: "care", label: "Show all reported bugs", group: "Bug reports", words: "your sent reports history status list" }, // i18n-ignore
   { section: "care", label: "Reported bugs", words: "your sent reports history status list" }, // i18n-ignore
+  { section: "care", label: "Failures, last 7 days", words: "failed runs gates paused jobs stuck bots errors open fixed" }, // i18n-ignore
+  { section: "care", label: "Repair failures at once", group: "Advanced", words: "repair fix failed run gate paused stuck bot" }, // i18n-ignore
+  { section: "care", label: "Send problems to the Taskdesk team", group: "Advanced", words: "report problems in taskdesk report upstream github issue pull request pr bug automatic" }, // i18n-ignore
+  { section: "care", label: "GitHub", group: "Advanced", words: "github sign in login star gh" }, // i18n-ignore
+  { section: "care", label: "Offer a report when Taskdesk hits an error", group: "Advanced", words: "error crash automatic report" }, // i18n-ignore
   // Models (accounts)
   { section: "accounts", label: "AI models", words: "models providers accounts page", find: "AI models" }, // i18n-ignore
   { section: "accounts", label: "Preferred AI model", words: "new tasks use default model opus sonnet haiku fable choose model" }, // i18n-ignore

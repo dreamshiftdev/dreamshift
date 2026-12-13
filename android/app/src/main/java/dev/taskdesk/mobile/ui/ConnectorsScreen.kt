@@ -30,6 +30,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -61,11 +62,12 @@ import dev.taskdesk.mobile.tr
 import kotlinx.coroutines.launch
 
 /**
- * Settings › Access › Connectors (multiplayer; server/logins.ts, the iPhone's LoginsView.swift): everything your agents
+ * Settings › Access › Connectors (server/logins.ts, the iPhone's LoginsView.swift): everything your agents
  * use on the server, grouped by how it signs in, so whatever broke can be fixed from the phone. "Sign in again" opens
  * the provider's page in an in-app browser tab (a Custom Tab); the server finishes the sign-in and sends the browser to
  * taskdesk://logins, which brings the app back (MainActivity, `Store.loginReturn`). "Replace key" sends a new value
- * straight into the key store on the server. Values never show here. Protected connectors live on their own page.
+ * straight into the key store on the server. Values never show here. Below: the connectors that ask you (every task
+ * needs the person's approval on the phone), also on a single computer where the rest is not per person.
  */
 @Composable
 fun ConnectorsScreen(
@@ -74,9 +76,15 @@ fun ConnectorsScreen(
     offline: Boolean,
     onBroken: (Int) -> Unit,
     onOpenTask: (String) -> Unit = {},
+    /** Connectors that ask you (asksYouSection in Protected.kt); null: the demo. */
+    vault: dev.taskdesk.mobile.vault.VaultModel? = null,
     onBack: () -> Unit,
 ) {
     val p = LocalPalette.current
+    val vaultPage = vault?.page?.collectAsState()?.value
+    val vaultBusy = vault?.busy?.collectAsState()?.value
+    val now = Ticker()
+    var removingAccount by remember { mutableStateOf<dev.taskdesk.mobile.vault.VaultAccount?>(null) }
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     var page by remember { mutableStateOf<LoginsPage?>(null) }
@@ -201,7 +209,9 @@ fun ConnectorsScreen(
                 }
             }
         }
+        if (vault != null && vaultPage != null) asksYouSection(vault, vaultPage, vaultBusy, now) { removingAccount = it }
     }
+    removingAccount?.let { a -> if (vault != null) AsksYouRemoveDialog(vault, a) { removingAccount = null } }
 
     replacing?.let { (s, add) ->
         var value by remember(s.id) { mutableStateOf("") }

@@ -108,8 +108,8 @@ export function register(router: Router) {
         // A phone-held account: "Sign in again on the server" (from any device) moves it first. Microsoft then signs in
         // with a code in a terminal (POST /api/logins/device), which only the computer's app shows.
         if (row?.group === 'protected') {
-          if (ctx.actor.kind === 'agent' || ctx.via) return json(res, 403, { error: 'Only the person signs an account in again on the server, in Taskdesk › Connectors.' });
-          if (row.provider === 'microsoft') return json(res, 409, { error: 'A Microsoft account signs in on the server with a code: open Taskdesk › Connectors on your computer and click “Sign in again on the server”.' });
+          if (ctx.actor.kind === 'agent' || ctx.via) return json(res, 403, { error: 'Only the person signs an account in again on the server, in Settings › Connectors.' });
+          if (row.provider === 'microsoft') return json(res, 409, { error: 'A Microsoft account signs in on the server with a code: open Settings › Connectors on your computer and click “Sign in again on the server”.' });
           // Nothing changes before the server can sign it in: its own address or a public name (below).
           if (!signinReturnOrigin() && !publicHost(req)) return json(res, 400, { error: noSigninHost() });
           row = await moveToServer(p, name);
@@ -171,7 +171,7 @@ export function register(router: Router) {
         return json(res, 200, { ok: true, ...(r ? { result: r } : {}), ...(await page(p, ctx)) });
       }
       if (what === 'level' && method === 'POST') {
-        if (ctx.actor.kind === 'agent' || ctx.via) return json(res, 403, { error: "Only the person sets a connector's level, in Taskdesk › Connectors." });
+        if (ctx.actor.kind === 'agent' || ctx.via) return json(res, 403, { error: "Only the person sets a connector's level, in Settings › Connectors." });
         const body = await readBody(req);
         const name = String(body.name ?? '');
         const level = String(body.level ?? '');

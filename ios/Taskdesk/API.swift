@@ -514,12 +514,18 @@ struct Me: Codable, Equatable {
     var workingChip: Bool // the person's "Working as its own chip" in the task list
     var voice: Bool? // the person's voice input switch (the mic); nil from an older server: on
     var language: String? // the person's UI language, "en" or "de" (web/i18n.ts, I18n.swift); nil from an older server
+    var namesInAppLanguage: Bool? // new tasks are named in the app's language (the web's Settings › Profile); nil: the server does not send it yet, the switch stays hidden
     var caps: MeCaps? // what the server has set up (server/caps.ts); nil from an older server
     /// The mic shows: voice input is on and speech to text works on the server (caps.dictation). nil fields (an older
     /// server) count as yes, as before.
     /// The mic: voice input on, and speech to text somewhere: on this phone (Apple's, the default where it has it) or
     /// on the server.
     var micShown: Bool { voice != false && (caps?.dictation != false || SpeechToText.onDevice) }
+    /// The person's name for Settings' profile card, nil when it is not set.
+    var shownName: String? {
+        guard let n = name?.trimmingCharacters(in: .whitespaces), !n.isEmpty else { return nil }
+        return n
+    }
 }
 
 /// What the server has set up (server/caps.ts). A missing field means an older server: show as before.
@@ -770,7 +776,7 @@ enum APIError: LocalizedError {
         case let .http(code, msg): return code == 401 ? tr("The connection token is wrong. Connect again.") : msg.isEmpty ? tr("Error {code}", ["code": code]) : msg
         case .offline:
             // Only after the request waited and tried again for a while (API.perform); the technical detail is in the
-            // error log (Settings › Bug reports), not in front of the person.
+            // error log (Settings › Maintenance › Bug reports), not in front of the person.
             if Pairing.load()?.mesh != nil {
                 return Host.isServer ? tr("The server is not reachable right now. Check your phone's connection.") : tr("Taskdesk is not reachable right now. Check your phone's connection.")
             }
@@ -1201,7 +1207,7 @@ struct API {
         }
         return try JSONDecoder().decode(Upload.self, from: data2)
     }
-    // Settings › Server: the version (both modes) and, on a server, its updates (routes/update.ts).
+    // Settings › Updates and system: the version (both modes) and, on a server, its updates (routes/update.ts).
     func version() async throws -> VersionInfo { try JSONDecoder().decode(VersionInfo.self, from: await send("/api/version", timeout: 10)) }
     func serverUpdate() async throws -> ServerUpdate { try JSONDecoder().decode(ServerUpdate.self, from: await send("/api/server-update", timeout: 10)) }
     /// One track: does this app's build belong on the server's channel (routes/update.ts, server/track.ts)?
@@ -1248,6 +1254,18 @@ struct API {
     /// The UI language, the person's own setting on the server (settings.ts), the same one the web uses.
     func setLanguage(_ lang: String) async throws {
         _ = try await send("/api/settings/language", method: "POST", body: ["language": lang], timeout: 15)
+    }
+    /// Task names in the app's language, the person's own setting on the server (settings.ts `namesInAppLanguage`, the
+    /// same one the web's Settings › Profile switches). Needs the server's phone route; Me.namesInAppLanguage says it is there.
+    func setNamesInAppLanguage(on: Bool) async throws -> Bool {
+        let r = try JSONDecoder().decode(MacAuto.self, from: await send("/api/settings/names-in-app-language", method: "POST", body: ["on": on], timeout: 15))
+        return r.on
+    }
+
+    /// Settings › Profile › Your name: the saved name back (the server cleans it).
+    func setName(_ name: String) async throws -> String {
+        struct R: Decodable { var name: String }
+        return try JSONDecoder().decode(R.self, from: await send("/api/settings/name", method: "POST", body: ["name": name], timeout: 15)).name
     }
 
     func setTimeZone(_ timeZone: String) async throws {

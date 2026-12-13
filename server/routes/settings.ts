@@ -65,6 +65,22 @@ export function register(router: Router) {
       if (body.language !== 'en' && body.language !== 'de') return json(res, 400, { error: 'language must be en or de' });
       return json(res, 200, { language: saveSettings({ language: languageOf(body.language) }).language });
     }
+    // Settings › Profile on the phone apps (mobile.ts allows it): the person's own name. Only the person, never an agent
+    // (as in POST /api/settings): on a shared server a name is how people see each other.
+    if (parts[1] === 'settings' && parts[2] === 'name' && parts.length === 3 && method === 'POST') {
+      if (ctx.actor.kind === 'agent' || ctx.via) return json(res, 403, { error: 'Only the person changes their name.' });
+      if (isMultiplayer() && !actingPerson(ctx)) return json(res, 403, { error: 'You are not a person of this server.' });
+      const body = await readBody(req);
+      if (typeof body.name !== 'string' || !setOwnName(body.name)) return json(res, 400, { error: NAME_RULE });
+      broadcast({ type: 'me', ...(ctx.person ? { person: ctx.person } : {}) });
+      return json(res, 200, { name: getSettings().name });
+    }
+    // Settings › Profile › "Task names in the app's language" on the phone apps (mobile.ts allows it): each person's own.
+    if (parts[1] === 'settings' && parts[2] === 'names-in-app-language' && parts.length === 3 && method === 'POST') {
+      const body = await readBody(req);
+      if (typeof body.on !== 'boolean') return json(res, 400, { error: 'on must be true or false' });
+      return json(res, 200, { on: saveSettings({ namesInAppLanguage: body.on }).namesInAppLanguage });
+    }
     // The person's favorite models (the model picker's stars): the whole list in their order. The person and their own
     // agents may set it.
     // GET: the list alone, for the phone apps' model picker (mobile.ts allows GET and POST, not the whole settings).

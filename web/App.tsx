@@ -147,6 +147,7 @@ import { builderPrompt } from "./botdir.ts";
 import { emptyNav, visit as navVisit, step as navStep, canBack as navCanBack, canForward as navCanForward, type NavStack } from "./navstack.ts";
 import { parseRoute, routeHash, sameRoute, type Route } from "./route.ts";
 import { catalogEntries, hitWhere, searchSettings, settingsRows } from "./settingssearch.ts";
+import { PRIVACY_URL, webSettingsSections } from "./settingstree.ts";
 import { BrowserNotify, WebPushRow, LinkWhere, NameField, ProfilePictureField, Settings, SetAdvanced, SetGroup, SetRow, SetSwitch, SetTitle, type SettingsId, type SettingsSection } from "./Settings.tsx";
 import { WebhooksPane } from "./Webhooks.tsx";
 import { AgentBrowserPage } from "./AgentBrowser.tsx";
@@ -796,7 +797,7 @@ export function App() {
   const [namesInAppLang, setNamesInAppLang] = useState(false);
   // Compact at (Settings › Tasks and replies): the person's tasks compact at 400k (default) or only near Claude's 1M.
   const [fullContext, setFullContext] = useState(false);
-  // "Open the next task after Archive or a reminder" (this device, off by default): when a task is put away (Archive, a
+  // "Open the next task after a decision" (this device, off by default): when a task is put away (Archive, a
   // merge, a reminder) the task in Needs you that waits longest opens at once. A task that goes on (an option, a next
   // step, a reply) stays open.
   const [autoNext, setAutoNext] = useState(() => store.get("autoNext") === "1");
@@ -1675,7 +1676,7 @@ export function App() {
 
   const toggleAutoNext = useCallback(() => {
     const on = !autoNextRef.current;
-    record(tr(on ? "{name} on" : "{name} off", { name: tr("Open the next task after Archive") }), () => togglesRef.current.toggleAutoNext());
+    record(tr(on ? "{name} on" : "{name} off", { name: tr("Open the next task after a decision") }), () => togglesRef.current.toggleAutoNext());
     // Taken back by Z: the toast says "Undone: …", not this switch's own note.
     const say: typeof flash = isMuted() ? () => {} : flash;
     setAutoNext(on);
@@ -1829,7 +1830,7 @@ export function App() {
       });
   }, [quietFyi, flash]);
 
-  // Working as its own tab (`workingChip`, each person's own, on every device): off by default, one Active tab.
+  // Working tasks in their own tab (`workingChip`, each person's own, on every device): off by default, one Active tab.
   const toggleWorkingTab = useCallback(() => {
     const on = !workingTab;
     record(tr(on ? "{name} on" : "{name} off", { name: tr("Working tasks in their own tab") }), () => togglesRef.current.toggleWorkingTab());
@@ -4358,7 +4359,7 @@ export function App() {
       },
       {
         id: "account",
-        label: tr("AI models and providers…"),
+        label: tr("AI models…"),
         group: "Taskdesk",
         keys: "⇧ A",
         hint: models.use ? models.label(models.use) : account?.code?.email,
@@ -4515,7 +4516,7 @@ export function App() {
         label: tr("Add a provider…"),
         hint: tr("Claude, Google Antigravity, OpenAI Codex, OpenRouter, Ollama, LM Studio, Kiro, Cursor, Gemini CLI and other coding agents"),
         group: "Taskdesk",
-        // The wizard at once; in Settings › Models (⇧A) A opens the same.
+        // The wizard at once; in Settings › AI models (⇧A) A opens the same.
         keys: "⇧ A, A",
         run: () => setAddingProvider(true),
       },
@@ -4563,7 +4564,7 @@ export function App() {
       })),
       {
         id: "auto-next",
-        label: autoNext ? tr("Open the next task after Archive or a reminder: off") : tr("Open the next task after Archive or a reminder: on"),
+        label: autoNext ? tr("Open the next task after a decision: off") : tr("Open the next task after a decision: on"),
         group: "Taskdesk",
         hint: tr("Straight on to the next task that needs you"),
         run: toggleAutoNext,
@@ -4651,7 +4652,7 @@ export function App() {
       },
       {
         id: "working-tab",
-        label: workingTab ? tr("Working as its own tab: off") : tr("Working as its own tab: on"),
+        label: workingTab ? tr("Working tasks in their own tab: off") : tr("Working tasks in their own tab: on"),
         group: "View",
         hint: tr("Off: one Active tab, Working below Needs you"),
         run: toggleWorkingTab,
@@ -5679,48 +5680,38 @@ export function App() {
   const chatsWarn = chatApps.some((c) => c.warn);
   // Grouped like the system settings of a computer or phone: your own profile on top (the name card), then you, the
   // AI, what agents may reach, your devices, and Taskdesk itself (the same for everyone of a server) last.
-  const settingsSections: SettingsSection[] = [
-    { id: "profile", label: tr("Profile"), group: "You" },
-    { id: "behavior", label: tr("Tasks and replies"), group: "You" },
-    { id: "accounts", label: mp || !devOn ? tr("AI models") : tr("AI models and providers"), group: "AI", keys: "⇧A" },
-    { id: "memory", label: tr("Memory"), group: "AI", keys: "⇧J" },
-    { id: "voice", label: tr("Dictation##settings section"), group: "You" },
-    { id: "features", label: tr("Optional features"), group: "You" },
-    ...(chatApps.length
-      ? [
-          { id: "chats" as const, label: tr("Chat apps"), group: "AI", state: chatsWarn ? "Needs you" : chatsLinked ? tr("{n} linked", { n: chatsLinked }) : undefined, warn: chatsWarn },
-          ...chatApps.map((c) => ({ ...c, group: "AI", parent: "chats" as const })),
-        ]
-      : []),
-    ...(mp
-      ? [
-          { id: "logins" as const, label: tr("Connectors"), group: "Access", keys: "⇧M", state: accessNeeds.connectors ? tr("{n} need you", { n: accessNeeds.connectors }) : undefined, warn: accessNeeds.connectors > 0 },
-          { id: "folders" as const, label: tr("Per folder"), group: "Access", parent: "logins" as const },
-        ]
-      : [{ id: "connectors" as const, label: devOn ? tr("Connectors per folder") : tr("Connectors"), group: "Access", keys: "⇧M" }]),
-    // GitHub is a connector row now; its detail (the sign-in, the GitHub App, repositories) is a page inside Connectors.
-    { id: "connector-github" as const, label: "GitHub", group: "Access", parent: mp ? ("logins" as const) : ("connectors" as const) },
-    // Website logins and the keys programs use are one page with two tabs where the server has password vaults;
-    // without vaults (a single computer) Keys is its own page. A key that needs you shows on the page's row.
-    ...(pwEntry
-      ? [{ id: "passwords" as const, label: tr("Passwords and keys"), group: "Access", keys: "G P", ...pwEntry, ...(accessNeeds.secrets ? { state: tr("{n} need you", { n: accessNeeds.secrets }), warn: true } : {}) }]
-      : []),
-    // Passwords off: Keys keeps its own row, so finding your keys never turns the Passwords module back on.
-    { id: "secrets" as const, label: tr("Keys##api keys"), group: "Access", keys: "G K", ...(keysTab ? { parent: "passwords" as const, tab: true } : { state: accessNeeds.secrets ? tr("{n} need you", { n: accessNeeds.secrets }) : undefined, warn: accessNeeds.secrets > 0 }) },
-    { id: "webhooks" as const, label: tr("Webhooks"), group: "Access" },
-    // The browser agents use: on a server its live view, network exits and sites signed out after each task; on a computer the Taskdesk Chrome profile.
-    ...(has("browser", caps) ? [{ id: "browser" as const, label: tr("Agent browser"), group: "Access", keys: server ? undefined : "⇧B" }] : []),
-    ...(server ? [{ id: "mac" as const, label: tr("Your computer"), group: "Devices", keys: "⇧D", state: macPage?.side === "server" && macPage.pending ? "Wants to connect" : macState, warn: macPage?.side === "server" && !!macPage.pending }] : []),
-    ...(server ? [{ id: "import" as const, label: tr("Import from your computer"), group: "Devices", parent: "mac" as const, keys: "⇧D, I" }] : []),
-    // The phone app is a tab of Places (where Taskdesk runs and where you reach it from), or its own page without Places.
-    ...(placesShown || caps.mesh ? [{ id: "places" as const, label: tr("Environments"), group: "Devices", keys: "⇧P" }] : []),
-    ...(has("iphone", caps) ? [{ id: "phone" as const, label: tr("Phone app"), group: "Devices", keys: "⇧I", ...(placesShown || caps.mesh ? { parent: "places" as const, tab: true } : {}) }] : []),
-    { id: "general", label: tr("Updates and system"), group: "Taskdesk" },
-    { id: "usage", label: tr("Usage and costs"), group: "Taskdesk", keys: "⇧Y" },
-    { id: "load" as const, label: tr("Load"), group: "Taskdesk", parent: "usage" as const, tab: true, keys: "G L" },
-    { id: "care", label: tr("Maintenance"), group: "Taskdesk" },
-    ...(mp && me?.admin ? [{ id: "people" as const, label: tr("Team"), group: "Taskdesk" }] : []),
-  ];
+  // The groups, the order and the labels are the shared spec's (web/settings.cases.json, web/settingstree.ts); here
+  // only what the web adds at run time: a state, a key, a section this install does not show (false).
+  const settingsSections: SettingsSection[] = webSettingsSections(
+    tr,
+    {
+      accounts: { keys: "⇧A" },
+      memory: { keys: "⇧J" },
+      chats: chatApps.length ? { state: chatsWarn ? "Needs you" : chatsLinked ? tr("{n} linked", { n: chatsLinked }) : undefined, warn: chatsWarn } : false,
+      connectors: mp ? { id: "logins", keys: "⇧M", state: accessNeeds.connectors ? tr("{n} need you", { n: accessNeeds.connectors }) : undefined, warn: accessNeeds.connectors > 0 } : { keys: "⇧M" },
+      // Website logins and the keys programs use are one page with two tabs where the server has password vaults;
+      // without vaults (a single computer) Keys is its own page. A key that needs you shows on the page's row.
+      passwords: pwEntry ? { keys: "G P", ...pwEntry, ...(accessNeeds.secrets ? { state: tr("{n} need you", { n: accessNeeds.secrets }), warn: true } : {}) } : false,
+      // Passwords off: Keys keeps its own row, so finding your keys never turns the Passwords module back on.
+      secrets: { keys: "G K", ...(keysTab ? { parent: "passwords" as const, tab: true } : { state: accessNeeds.secrets ? tr("{n} need you", { n: accessNeeds.secrets }) : undefined, warn: accessNeeds.secrets > 0 }) },
+      // The browser agents use: on a server its live view, network exits and sites signed out after each task; on a computer the Taskdesk Chrome profile.
+      browser: has("browser", caps) ? { keys: server ? undefined : "⇧B" } : false,
+      mac: server ? { keys: "⇧D", state: macPage?.side === "server" && macPage.pending ? "Wants to connect" : macState, warn: macPage?.side === "server" && !!macPage.pending } : false,
+      places: placesShown || caps.mesh ? { keys: "⇧P" } : false,
+      // The phone app is a tab of Places (where Taskdesk runs and where you reach it from), or its own page without Places.
+      phone: has("iphone", caps) ? { keys: "⇧I", ...(placesShown || caps.mesh ? { parent: "places" as const, tab: true } : {}) } : false,
+      usage: { keys: "⇧Y" },
+      people: mp && me?.admin ? {} : false,
+    },
+    {
+      chats: chatApps,
+      // Per folder is a page inside Connectors with several people; GitHub is a connector row, its detail (the sign-in,
+      // the GitHub App, repositories) a page inside Connectors.
+      connectors: [...(mp ? [{ id: "folders" as const, label: tr("Per folder") }] : []), { id: "connector-github" as const, label: "GitHub" }],
+      mac: server ? [{ id: "import" as const, label: tr("Import from your computer"), keys: "⇧D, I" }] : [],
+      usage: [{ id: "load" as const, label: tr("Load"), tab: true, keys: "G L" }],
+    },
+  );
   // Several people have one connector page (as on the phone): ⇧M and ⇧L both open it. Sections merged into another
   // one open that one.
   const MOVED: Partial<Record<SettingsId, SettingsId>> = { notifications: "profile", reports: "care", network: "places", ...(mp ? { connectors: "logins" as const } : {}) };
@@ -5741,7 +5732,7 @@ export function App() {
         value={settingsId === "load" ? "load" : "usage"}
         options={[
           { value: "usage", label: tr("Cost and tokens"), tip: "⇧Y" },
-          { value: "load", label: server ? tr("Server load") : tr("Computer load"), tip: "G L" },
+          { value: "load", label: tr("Load"), tip: "G L" },
         ]}
         onChange={(v) => setSettings(v as SettingsId)}
       />
@@ -5832,6 +5823,39 @@ export function App() {
               )}
             </SetGroup>
             )}
+            {(server || inElectron || servers.list.length > 1) && (
+              // One place for the server this app shows, like the phone apps' Server page (web/serverinfo.ts), and the
+              // saved servers of this device (ServerSwitch.tsx): switch (⌥⌘1 – ⌥⌘9, G S), remove, add.
+              <SetGroup title={tr("Server")}>
+                <SetRow label={tr("Address")} tip={servers.desktop ? tr("The server this app shows. Add server… opens the start page with the address field; Cancel there keeps this one.") : undefined}>
+                  <span style={{ fontFamily: "var(--font-mono)" }}>{window.location.host}</span>
+                </SetRow>
+                {servers.available && (
+                <SetRow label={tr("Your servers")} tip={tr("Every server this device was connected to. Switch with ⌥⌘1 to ⌥⌘9 or G S; the list stays on this device.")}>
+                  <Button size="sm" onClick={servers.add} tip={servers.desktop ? tr("Connect to another server with its join code or address") : tr("Open another Taskdesk server in this browser")}>
+                    {tr("Add server…")}
+                  </Button>
+                </SetRow>
+                )}
+                {servers.list.map((s, i) => (
+                  <SetRow key={s.id} label={s.name} sub={s.host && s.host !== s.name && !s.name.endsWith(`(${s.host})`) ? s.host : undefined}>
+                    {!s.current && !!s.needs && <Badge tone="now">{tr("{n} need you", { n: s.needs })}</Badge>}
+                    {s.current ? (
+                      <Badge tone="ok">{tr("Current")}</Badge>
+                    ) : (
+                      <Button size="sm" onClick={() => servers.switchTo(s.id)} tip={serverKeyLabel(i + 1) ? tr("Switch to this server · {key}", { key: serverKeyLabel(i + 1) }) : tr("Switch to this server")} kbd={serverKeyLabel(i + 1) || undefined}>
+                        {tr("Switch##verb")}
+                      </Button>
+                    )}
+                    {servers.canRemove(s.id) && (
+                      <Button size="sm" variant="ghost" onClick={() => servers.remove(s.id)} tip={tr("Forget this server on this device; nothing on it is deleted")}>
+                        {tr("Remove")}
+                      </Button>
+                    )}
+                  </SetRow>
+                ))}
+              </SetGroup>
+            )}
             <SetAdvanced groups title={tr("Update settings")}>
             {server && srvUpdate && <ServerUpdates s={srvUpdate} onAsk={askSrvUpdate} onNow={updateServerNow} busy={updBusy} desktop={desktopChannel} onMatch={matchDesktop} />}
             {!server && localVersion?.channel && (
@@ -5868,47 +5892,13 @@ export function App() {
               </SetGroup>
             )}
             </SetAdvanced>
-            {(server || inElectron || servers.list.length > 1) && (
-              // One place for the server this app shows, like the phone apps' Server page (web/serverinfo.ts), and the
-              // saved servers of this device (ServerSwitch.tsx): switch (⌥⌘1 – ⌥⌘9, G S), remove, add.
-              <SetGroup title="Server">
-                <SetRow label={tr("Address")} tip={servers.desktop ? tr("The server this app shows. Add server… opens the start page with the address field; Cancel there keeps this one.") : undefined}>
-                  <span style={{ fontFamily: "var(--font-mono)" }}>{window.location.host}</span>
+            {inElectron && server && (
+              // The Mac's own service next to the server: sessions that stay on this computer (private-sessions).
+              <SetGroup title={tr("Private sessions")}>
+                <SetRow label={tr("Private sessions, only on this computer")}>
+                  <Button size="sm" onClick={openPrivate} tip={tr("Open · ⌥⌘P")} kbd="⌥⌘P">
+                    {tr("Open")}</Button>
                 </SetRow>
-                {servers.available && (
-                <SetRow label={tr("Your servers")} tip={tr("Every server this device was connected to. Switch with ⌥⌘1 to ⌥⌘9 or G S; the list stays on this device.")}>
-                  <Button size="sm" onClick={servers.add} tip={servers.desktop ? tr("Connect to another server with its join code or address") : tr("Open another Taskdesk server in this browser")}>
-                    {tr("Add server…")}
-                  </Button>
-                </SetRow>
-                )}
-                {servers.list.map((s, i) => (
-                  <SetRow key={s.id} label={s.name} sub={s.host && s.host !== s.name && !s.name.endsWith(`(${s.host})`) ? s.host : undefined}>
-                    {!s.current && !!s.needs && <Badge tone="now">{tr("{n} need you", { n: s.needs })}</Badge>}
-                    {s.current ? (
-                      <Badge tone="ok">{tr("Current")}</Badge>
-                    ) : (
-                      <Button size="sm" onClick={() => servers.switchTo(s.id)} tip={serverKeyLabel(i + 1) ? tr("Switch to this server · {key}", { key: serverKeyLabel(i + 1) }) : tr("Switch to this server")} kbd={serverKeyLabel(i + 1) || undefined}>
-                        {tr("Switch##verb")}
-                      </Button>
-                    )}
-                    {servers.canRemove(s.id) && (
-                      <Button size="sm" variant="ghost" onClick={() => servers.remove(s.id)} tip={tr("Forget this server on this device; nothing on it is deleted")}>
-                        {tr("Remove")}
-                      </Button>
-                    )}
-                  </SetRow>
-                ))}
-              </SetGroup>
-            )}
-            {inElectron && (
-              <SetGroup title="Windows">
-                {server && (
-                  <SetRow label={tr("Private sessions, only on this computer")}>
-                    <Button size="sm" onClick={openPrivate} tip={tr("Open · ⌥⌘P")} kbd="⌥⌘P">
-                      {tr("Open")}</Button>
-                  </SetRow>
-                )}
               </SetGroup>
             )}
             <SetGroup title={tr("Bring in sessions")} note={tr("Your Claude Code, Codex and Antigravity sessions from outside Taskdesk, on {here} and your paired computer. Each one becomes a task with its conversation.", { here: tr(here()) })}>
@@ -5922,6 +5912,11 @@ export function App() {
               <SetRow label={tr("Welcome tour")}>
                 <Button size="sm" onClick={() => setTour(true)}>
                   {tr("Start##verb")}
+                </Button>
+              </SetRow>
+              <SetRow label={tr("Privacy policy")}>
+                <Button size="sm" onClick={() => window.open(PRIVACY_URL, "_blank", "noreferrer")} tip={tr("Opens taskdesk.dev in your browser")}>
+                  {tr("Open")}
                 </Button>
               </SetRow>
             </SetGroup>
@@ -5980,8 +5975,8 @@ export function App() {
             <SetTitle title={tr("Tasks and replies")} />
             <SetGroup title={tr("Task list")}>
               <SetSwitch label={tr("Sort by urgency")} tip={tr("Quietly puts the most important tasks in Needs you at the top")} on={smartOrder} onChange={(on: boolean) => { record(tr(on ? "{name} on" : "{name} off", { name: tr("Sort by urgency") }), () => (setSmartOrder(!on), api.saveSettings({ smartOrder: !on }))); setSmartOrder(on); void api.saveSettings({ smartOrder: on }); }} />
-              <SetSwitch label={tr("Open the next task after Archive or a reminder")} tip={tr("After Archive, a merge or a reminder the task in Needs you that waits longest opens; a task that goes on stays open; this device")} on={autoNext} onChange={toggleAutoNext} />
-              <SetSwitch label={tr("Working tasks in their own tab")} tip={tr("Off (default): one Active tab with Needs you on top and Working below it; your own setting, on all your devices")} on={workingTab} onChange={toggleWorkingTab} />
+              <SetSwitch label={tr("Open the next task after a decision")} tip={tr("After Archive, a merge or a reminder the task in Needs you that waits longest opens at once; a task that goes on stays open; this device")} on={autoNext} onChange={toggleAutoNext} />
+              <SetSwitch label={tr("Working tasks in their own tab")} tip={tr("On: the list has the tabs Needs you and Working. Off (default): one Active tab with Working below Needs you. Your own setting, on all your devices")} on={workingTab} onChange={toggleWorkingTab} />
               <SetSwitch label={tr("Show Bots")} tip={tr("Bots: tasks with a job that wake up on their own; off hides them for you, your Bots keep waking up")} on={showBots} onChange={toggleShowBots} />
               {mp && <SetSwitch label={tr("Only my tasks")} keys="⇧O" tip={tr("Hides the Mine / Everyone switch; your own setting")} on={onlyMine} onChange={toggleOnlyMine} />}
             </SetGroup>

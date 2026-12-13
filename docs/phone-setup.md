@@ -48,7 +48,7 @@ listener on `target` (5272) with that token. The node's state folder is per cont
 ## The tour and the checklist
 
 After the join the app runs the server's welcome tour (`GET`/`POST /api/onboarding`): it registers its screens (name,
-use, model, GitHub, the cards), the model step adds a Claude account with the same flow as Settings › Accounts, and
+use, model, GitHub, the cards), the model step adds a Claude account with the same flow as Settings › AI models, and
 GitHub signs in by device code (`POST /api/github/login`, then `GET /api/github/login/<id>` for the one-time code,
 `server/ghdevice.ts`). Finishing starts the setup session (`then: "agent"`), and its chat has the checklist
 (`GET /api/setup-items`) as a sheet: per item I did it, Later and No; an item with `phone` (`server/setupitems.ts`)

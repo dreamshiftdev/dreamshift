@@ -455,7 +455,7 @@ export function notePairing(person: string, p: { phoneKey: string; loginsKey: st
 export function setMacKey(person: string, input: { publicKey: unknown; text: unknown; signature: unknown; sealed: unknown }, now = Date.now()): MacKey {
   const c = load().people[person];
   const p = c?.paired;
-  if (!c || !p?.loginsKey) throw new Error('Pair this phone with your computer first (Settings → Your computer → Pair): the pairing tells the phone which key is the computer\'s.');
+  if (!c || !p?.loginsKey) throw new Error('Pair this phone with your computer first (Settings › Your computer › Pair): the pairing tells the phone which key is the computer\'s.');
   if (input.publicKey !== p.loginsKey) throw new Error('This is not the logins key of the paired Mac.');
   if (!isMacKeyText(input.text, p.loginsKey)) throw new Error('The signed text does not name this Mac key.');
   if (typeof input.signature !== 'string' || input.signature.length < 40 || input.signature.length > 400 || !checkSigned(p.phoneKey, input.text, input.signature)) throw new Error('Not signed by the paired phone.');
@@ -574,7 +574,7 @@ export function removeMacKey(person: string, opts: { pairing?: boolean; publicKe
   return m?.publicKey ?? null;
 }
 
-/** The phone published its key (Settings → Protected → Website logins). A new key makes the sealed tokens useless:
+/** The phone published its key (Settings › Protected › Website logins). A new key makes the sealed tokens useless:
  *  only with `replace`, and those vaults then need the setup again. */
 export function setPhoneKey(person: string, publicKey: unknown, signed: { text?: unknown; signature?: unknown } | undefined, replace = false): PhoneKey {
   if (typeof publicKey !== 'string') throw new Error('No key.');
@@ -629,9 +629,9 @@ export function putVault(person: string, input: { /** Taskdesk's own vaults (pws
     const toPhone = input.sealed !== undefined && input.sealed !== null;
     const toMac = input.sealedMac !== undefined && input.sealedMac !== null;
     // Each device holds its own copy: the phone's, the computer's, or both. A vault needs at least one of them.
-    if (!toPhone && !toMac) throw new Error(c.key || c.computers?.length ? 'An on-request vault needs its token sealed to your phone or your computer.' : 'No phone or computer key yet: set up the phone app (Settings → Protected → Website logins) or this computer (Settings › Passwords and keys › This computer).');
+    if (!toPhone && !toMac) throw new Error(c.key || c.computers?.length ? 'An on-request vault needs its token sealed to your phone or your computer.' : 'No phone or computer key yet: set up the phone app (Settings › Protected › Website logins) or this computer (Settings › Passwords and keys › This computer).');
     if (toPhone) {
-      if (!c.key) throw new Error('No phone key yet: on the phone, Settings → Protected → Website logins → Set up.');
+      if (!c.key) throw new Error('No phone key yet: on the phone, Settings › Protected › Website logins › Set up.');
       if (!isSealed(input.sealed, c.key.publicKey)) throw new Error('The sealed token does not fit the phone key the server has.');
       v.sealed = input.sealed as Sealed;
     }
@@ -758,7 +758,7 @@ export function setPhoneToken(person: string, input: { name: unknown; account: u
   // The computer's own share (items-share) of a vault the person removed: refused. A setup (the person) adds it again.
   if (fromComputer && !c.vaults.some((x) => x.slug === slug) && stillRemoved(c, slug, input.addedAt)) throw new Error(`${name} was removed in Settings › Passwords and keys.`);
   if (!fromComputer && c.removed?.[slug] !== undefined) delete c.removed[slug];
-  if (!c.key) throw new Error('No phone key yet: on the phone, Settings → Protected → Website logins → Set up.');
+  if (!c.key) throw new Error('No phone key yet: on the phone, Settings › Protected › Website logins › Set up.');
   if (!isSealed(input.sealed, c.key.publicKey)) throw new Error('The sealed token does not fit the phone key the server has.');
   let v = c.vaults.find((x) => x.slug === slug);
   if (v && v.tier === 'request') throw new Error(`${v.name} is on request here: remove it first.`);

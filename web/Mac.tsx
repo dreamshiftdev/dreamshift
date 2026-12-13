@@ -59,7 +59,7 @@ export function SiteLoginRequests({ taskId }: { taskId?: string } = {}) {
       .then((x) => setNote({ id, ok: x.ok, text: x.ok ? ok : bad }))
       .catch((e) => setNote({ id, ok: false, text: (e as Error).message }));
   const phoneButton = (id: string) => (
-    <Button size="sm" tip={tr("Send your phone a notification that opens this approval (fingerprint or face)")} onClick={() => run(id, () => api.siteLoginsAskPhone(id), tr("Sent to your phone: tap the notification, then Approve (fingerprint or face)."), tr("Your phone did not get it: open Taskdesk on the phone (Settings → Protected)."))}>
+    <Button size="sm" tip={tr("Send your phone a notification that opens this approval (fingerprint or face)")} onClick={() => run(id, () => api.siteLoginsAskPhone(id), tr("Sent to your phone: tap the notification, then Approve (fingerprint or face)."), tr("Your phone did not get it: open Taskdesk on the phone (Settings › Protected)."))}>
       <I.phone /> {tr("Open on phone")}
     </Button>
   );
@@ -312,7 +312,7 @@ function ChromeBridgeRow({ online }: { online: boolean }) {
 }
 
 /** ⇧D's part for website logins: whether this Mac approves on-request logins with Touch ID. No step of its own: pairing
- *  the iPhone with the Mac (iPhone → Settings → Your Mac) adds it. */
+ *  the iPhone with the Mac (iPhone → Settings › Your Mac) adds it. */
 function MacLogins() {
   const tr = useT();
   const [p, reload] = useSiteLogins();

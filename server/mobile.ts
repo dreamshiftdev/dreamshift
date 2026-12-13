@@ -374,7 +374,7 @@ export function allowed(method: string, parts: string[]): boolean {
   // computer's app).
   if (parts[1] === 'projects' && parts.length === 2) return method === 'GET';
   // The phone can write specific personal settings through their dedicated routes.
-  if (parts[1] === 'settings' && parts.length === 3 && (parts[2] === 'working-chip' || parts[2] === 'voice' || parts[2] === 'bug-offers' || parts[2] === 'language' || parts[2] === 'time-zone')) return method === 'POST';
+  if (parts[1] === 'settings' && parts.length === 3 && (parts[2] === 'working-chip' || parts[2] === 'voice' || parts[2] === 'bug-offers' || parts[2] === 'language' || parts[2] === 'time-zone' || parts[2] === 'name' || parts[2] === 'names-in-app-language')) return method === 'POST';
   // The favourite models of the model picker (the same list on every device): read and save the whole list.
   if (parts[1] === 'settings' && parts.length === 3 && parts[2] === 'favorites') return method === 'GET' || method === 'POST';
   // Settings › Maintenance (routes/care.ts, docs/care.md): the status and the person's own care settings.
@@ -601,11 +601,11 @@ export async function vaultRoute(ctx: Ctx, req: http.IncomingMessage, res: http.
       return json(res, 404, { error: 'Not found' });
     }
     // No new account on the phone (vault.ts PHONE_ACCOUNTS_UNTIL): Google and Microsoft sign in on the server, in
-    // Taskdesk › Connectors. An older app that still offers "Add" gets the way there.
-    if (parts.length === 3 && parts[2] === 'accounts') return json(res, 410, { error: 'Google and Microsoft accounts are added in Taskdesk › Connectors now: their sign-in stays on the server, and "Asks you" still asks here first.' });
+    // Settings › Connectors. An older app that still offers "Add" gets the way there.
+    if (parts.length === 3 && parts[2] === 'accounts') return json(res, 410, { error: 'Google and Microsoft accounts are added in Settings › Connectors now: their sign-in stays on the server, and "Asks you" still asks here first.' });
     if (parts.length === 4 && parts[2] === 'accounts' && parts[3] === 'remove') {
-      // A kit connector at "Asks you" is not the phone's to remove: its level is set in Taskdesk › Connectors.
-      if (typeof body.id === 'string' && body.id.startsWith('kit_')) return json(res, 400, { error: 'This connector is not on this phone: change its level in Taskdesk › Connectors.' });
+      // A kit connector at "Asks you" is not the phone's to remove: its level is set in Settings › Connectors.
+      if (typeof body.id === 'string' && body.id.startsWith('kit_')) return json(res, 400, { error: 'This connector is not on this phone: change its level in Settings › Connectors.' });
       const a = removeAccount(person, body.id);
       const p = getPerson(person);
       if (a?.connector && p) await kitText(p, ['remove', a.connector]).catch(() => '');

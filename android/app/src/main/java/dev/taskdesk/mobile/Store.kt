@@ -43,7 +43,7 @@ class Store(app: Application) : AndroidViewModel(app) {
 
     /** The current server (SavedServers), the demo, or null: not connected (the pairing screen). */
     val pairing = MutableStateFlow(Pairing.load(app))
-    /** The servers this phone is connected to, in the order they were added (Settings › Server, the list's switcher). */
+    /** The servers this phone is connected to, in the order they were added (Settings › Updates and system, the list's switcher). */
     val servers = MutableStateFlow(SavedServers.list(app))
     /** The current entry's id (SavedServers.DEMO in the demo, null when not connected). */
     val currentServer = MutableStateFlow(SavedServers.current(app))
@@ -280,7 +280,7 @@ class Store(app: Application) : AndroidViewModel(app) {
     }
 
     /**
-     * Another saved server becomes the current one (Settings › Server, the task list's switcher). The old server stops
+     * Another saved server becomes the current one (Settings › Updates and system, the task list's switcher). The old server stops
      * pushing to this phone (the seal key stays), its state on the phone is put aside and the new one's comes back
      * (ServerFiles), the list and me load again. Refused while a voice message is going out (it belongs to the old
      * server): false, with a note.
@@ -698,6 +698,15 @@ class Store(app: Application) : AndroidViewModel(app) {
     fun setVoice(on: Boolean) = setting { me.value = me.value?.copy(voice = it.setVoice(on)) }
     /** The UI language (I18n.kt): at once here, then saved on the server for every device. */
     fun setLanguage(ctx: android.content.Context, code: String) { I18n.set(ctx, code); setting { it.setLanguage(code); me.value = me.value?.copy(language = code) } }
+    /** Settings › Profile › Task names in the app's language: the person's own, on all devices. */
+    fun setNamesInAppLanguage(on: Boolean) = setting { me.value = me.value?.copy(namesInAppLanguage = it.setNamesInAppLanguage(on)) }
+    /** Settings › Profile › Your name: saved on the server; throws with the server's words when it did not work. */
+    suspend fun saveName(name: String): String {
+        val p = pairing.value ?: throw IllegalStateException(tr("Not connected"))
+        val saved = Api(p).setName(name)
+        me.value = me.value?.copy(name = saved)
+        return saved
+    }
     private fun setting(block: suspend (Api) -> Unit) {
         val p = pairing.value ?: return
         viewModelScope.launch { try { block(Api(p)) } catch (e: Exception) { error.value = e.message } }

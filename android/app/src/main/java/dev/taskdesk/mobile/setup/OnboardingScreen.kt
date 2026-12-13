@@ -62,7 +62,7 @@ object Onboarding {
 
 /**
  * The welcome tour after the pairing, the same screens as the iPhone app: the name, the use, the model (the account add
- * of Settings › Accounts), GitHub by device code and three cards; "Start setup" finishes it and opens the setup session.
+ * of Settings › AI models), GitHub by device code and three cards; "Start setup" finishes it and opens the setup session.
  * `onFinish(task)`: the setup task's id (or null), the tour closes. Every screen has Skip.
  */
 @Composable
@@ -157,7 +157,7 @@ private fun ModelStep(busy: Boolean, added: Boolean, onClaude: () -> Unit, onDon
     val p = LocalPalette.current
     Title(tr("Which model should your agents use?"))
     Card(tr("Claude"), tr("Pro or Max, sign in in the browser"), onClaude)
-    Card(tr("Other providers"), tr("Settings › Accounts on any device"), null)
+    Card(tr("Other providers"), tr("Settings › AI models on any device"), null)
     if (added) Text(tr("Account added."), color = p.live)
     Buttons(busy, tr("Continue"), onPrimary = onDone, onSkip = onSkip)
 }

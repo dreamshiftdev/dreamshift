@@ -182,7 +182,7 @@
   "Open shows the logins on this phone after your fingerprint or face; the vault closes when you leave this page or after 5 minutes. While it is open you can add, change and delete logins here; every change is sealed on this phone, and Taskdesk keeps earlier versions.": "Öffnen zeigt die Logins auf diesem Handy nach deinem Fingerabdruck oder Gesicht; der Tresor schließt sich, wenn du diese Seite verlässt oder nach 5 Minuten. Solange er offen ist, kannst du hier Logins hinzufügen, ändern und löschen; jede Änderung wird auf diesem Handy versiegelt, und Taskdesk bewahrt frühere Versionen auf.",
   "Delete {name}?": "{name} löschen?",
   "this item": "diesen Eintrag",
-  "It goes to the vault's archive; you can bring it back in Settings › Passwords.": "Er kommt ins Archiv des Tresors; du kannst ihn in Einstellungen › Passwörter zurückholen.",
+  "It goes to the vault's archive; you can bring it back in Settings › Passwords and keys.": "Er kommt ins Archiv des Tresors; du kannst ihn in Einstellungen › Passwörter und Schlüssel zurückholen.",
   "Delete": "Löschen",
   "Card": "Karte",
   "Note": "Notiz",

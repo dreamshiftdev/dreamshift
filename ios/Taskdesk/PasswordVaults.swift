@@ -2,7 +2,7 @@ import CryptoKit
 import LocalAuthentication
 import SwiftUI
 
-/// Taskdesk's own vaults on the phone (server/pwstore.ts, docs/passwords.md): Settings › Protected › Passwords. One Face ID
+/// Taskdesk's own vaults on the phone (server/pwstore.ts, docs/passwords.md): Settings › Passwords and keys › Your vaults. One Face ID
 /// opens this phone's keep copy of every vault's key; then the vaults read and change here, and the secrets never pass
 /// the server in the clear (the phone seals every changed field itself). A lower level needs the vault's key, so only
 /// this phone can make a vault less protected. Opening also hands the logins to iOS AutoFill (TaskdeskAutoFill).
@@ -182,11 +182,11 @@ enum PwLevel {
     }
 }
 
-/// The row in Settings › Protected.
+/// The row in Settings › Passwords and keys.
 struct PasswordVaultsLink: View {
     var body: some View {
         Section {
-            NavigationLink { PasswordVaultsView() } label: { Label(tr("Passwords"), systemImage: "key.horizontal") }
+            NavigationLink { PasswordVaultsView() } label: { Label(tr("Your vaults"), systemImage: "key.horizontal") }
         } footer: {
             Text(tr("Your vaults in Taskdesk: open, change, and set how much agents may use them."))
         }
@@ -203,7 +203,7 @@ struct PasswordVaultsView: View {
             if let e = s.error { Section { Text(e).foregroundStyle(.red).font(.subheadline) } }
             if let page = s.page {
                 Section {
-                    if page.vaults.isEmpty { Text(tr("No vaults yet. Make one in Taskdesk: Settings › Passwords.")).foregroundStyle(.secondary) }
+                    if page.vaults.isEmpty { Text(tr("No vaults yet. Make one in Taskdesk: Settings › Passwords and keys.")).foregroundStyle(.secondary) }
                     ForEach(page.vaults) { v in
                         NavigationLink { PwVaultView(s: s, slug: v.slug) } label: {
                             HStack {
@@ -231,7 +231,7 @@ struct PasswordVaultsView: View {
                 ProgressView()
             }
         }
-        .navigationTitle(tr("Passwords"))
+        .navigationTitle(tr("Your vaults"))
         .task { await s.load(store.api) }
         .refreshable { await s.load(store.api) }
         .onAppear { s.appeared() }
@@ -332,7 +332,7 @@ struct PwItemEditor: View {
                 if item?.kind == "passkey" {
                     Section {
                         LabeledContent(tr("Account"), value: canRead ? (s.value(vault, item!, "username") ?? "") : "••••")
-                    } footer: { Text(tr("A passkey for {site}. Taskdesk signs in with it when the site asks (Settings › Updates and system › AutoFill & Passwords › Taskdesk). Agents never use it.", ["site": item?.hosts.first ?? tr("this site")])) }
+                    } footer: { Text(tr("A passkey for {site}. Taskdesk signs in with it when the site asks (Settings › General › AutoFill & Passwords › Taskdesk). Agents never use it.", ["site": item?.hosts.first ?? tr("this site")])) }
                 } else if item?.kind == "card" {
                     Section { Text(tr("Cards: •••• {card}. Change cards in Taskdesk.", ["card": (item?.last4 ?? "") + (item?.exp.map { " · \($0)" } ?? "")])).font(.caption).foregroundStyle(.secondary) }
                 } else if canRead {

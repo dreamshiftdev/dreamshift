@@ -19,7 +19,7 @@ export type ServerCaps = {
   incognito: boolean;
   /** Bots for this person (feature flag, server/bots.ts botsOn). An older server has none. */
   bots: boolean;
-  /** The Taskdesk network is set up on the server (Settings › Devices › Taskdesk network). An older server: none. */
+  /** The Taskdesk network is set up on the server (Settings › Environments › Taskdesk network). An older server: none. */
   mesh?: boolean;
 };
 

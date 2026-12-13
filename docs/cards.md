@@ -255,7 +255,7 @@ Answer cards are gone):
 ## 3. Inbox flow
 
 After a decision in a task (an option, a next step, a proposal, Archive, a reminder) every client stays in the task: the toast has a **Next task** button (web: →) that opens the next task that needs the person. The iPhone has
-a setting on the device, "Open the next task after a decision" (off by default), that opens it **at once** instead; the web and the desktop app have one for a task that is put away, "Open the next task after Archive or a reminder" (off by default, per device: Archive, a merge or a reminder opens it at once, a task that goes on stays open). Off is the default on every device, so the person sees what they just decided and can press Undo. The task's row leaves Needs you at once (only the chat stays open). The call never waits (no waiting bar, no waiting for the network: the call runs behind the screen). A toast
+a setting on the device, "Open the next task after a decision" (off by default), that opens it **at once** instead; the web and the desktop app have the same switch, by the same name, for a task that is put away (off by default, per device: Archive, a merge or a reminder opens it at once, a task that goes on stays open). Off is the default on every device, so the person sees what they just decided and can press Undo. The task's row leaves Needs you at once (only the chat stays open). The call never waits (no waiting bar, no waiting for the network: the call runs behind the screen). A toast
 says what happened ("Sent", "Archived", "Back Fri 9:35"), with **Undo** when the action has one (Archive, reminder).
 Next = the task in Needs you that waits longest (oldest `updatedAt`), not the current one. Nothing left: back to the
 list (iPhone) or stay (web), with "Nothing else needs you". A call that fails after the screen moved on shows as an
@@ -283,7 +283,7 @@ alert (iPhone) or a toast (web).
   buttons; Apple's Duo guidelines adapt only standard bars). New task is the compose button in the Tasks page's bar
   (with the quick link), as in Mail and Notes. On Tasks, a segmented control **Active · Later · Archive · Flows** over
   grouped rows (swipe: Archive, Remind 1h). Active is Needs you with Working below it (a section head over each when both have
-  tasks), so nobody switches between two tabs; its count is what needs the person. Settings › "Working as its own chip"
+  tasks), so nobody switches between two tabs; its count is what needs the person. Settings › "Working tasks in their own tab"
   (each person's own, `workingChip` in settings.ts, off by default) shows **Needs you · Working** as two segments
   instead of Active. An open task: back chevron, Later (clock) and Archive as small buttons in the top bar, and at the
   bottom only the big reply box (paperclip inside) and the mic.

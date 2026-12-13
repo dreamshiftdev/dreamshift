@@ -177,7 +177,7 @@ struct OnboardingView: View {
                 row(title: "Claude", subtitle: tr("Pro or Max, sign in in the browser"), icon: "chevron.right")
             }
             .buttonStyle(PressableStyle())
-            row(title: tr("Other providers"), subtitle: tr("Settings › Accounts on any device"), icon: nil)
+            row(title: tr("Other providers"), subtitle: tr("Settings › AI models on any device"), icon: nil)
             primary(tr("Continue")) { await done("model") }
         }
     }

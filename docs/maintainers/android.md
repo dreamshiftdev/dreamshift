@@ -111,12 +111,12 @@ then the app installs as an APK from the GitHub Actions run and works without pu
   VideoView). Voice messages play from `/media?voice=`.
 - Bots: the Bots section under Active from `GET /api/bots`, grouped by company like the iPhone (`Bots.kt`, tested). A
   Bot idle between wake-ups is not listed in Flows.
-- Settings › Tasks and replies: "Open the next task after a decision" (this phone), "Working as its own chip" and Voice input
+- Settings › Tasks and replies: "Open the next task after a decision" (this phone), "Working tasks in their own tab" and Voice input
   (the person's settings on the server, `POST /api/settings/working-chip` and `/voice`). With the chip on, the list has
   five segments (Needs you, Working, Later, Archive, Flows).
-- Settings follows the iPhone's SettingsView row for row (`ui/SettingsScreen.kt`; the pages Usage, Behavior
+- Settings follows the iPhone's SettingsView row for row (`ui/SettingsScreen.kt`; the pages AI models, Usage and costs, Tasks and replies
   and Reported bugs in `ui/SettingsPages.kt`, Notifications in `ui/NotificationsScreen.kt`; each with a summary on its row; the pure rules in
-  `SettingsRules.kt`, tested). Behavior is its own page: the switches above, Offer bug reports on errors, Links and the
+  `SettingsRules.kt`, tested). Tasks and replies is its own page: the switches above, Offer bug reports on errors, Links and the
   Quick link.
 - Notifications: the main switch (registers with `muted`), the status, the system's notification settings, Send a
   test notification (`/api/push/test`) and one switch per kind of `NOTIFY_KINDS`, sent as `off` (`Push.kt`, `NotifyKinds.kt`; the
