@@ -123,12 +123,42 @@ export function tidyText(t) {
     .trim()
 }
 
+/** Removes display:none blocks, counting nested tags of the same name so the text after a nested element stays hidden. */
+function stripHidden(h) {
+  const open = /<(\w+)[^>]*display\s*:\s*none[^>]*>/gi
+  let out = ''
+  let last = 0
+  let m
+  while ((m = open.exec(h))) {
+    const tag = m[1]
+    let end = open.lastIndex
+    if (!m[0].endsWith('/>')) {
+      const tags = new RegExp(`<\\/?${tag}\\b[^>]*>`, 'gi')
+      tags.lastIndex = end
+      let depth = 1
+      let t
+      end = -1
+      while ((t = tags.exec(h))) {
+        if (t[0].startsWith('</')) {
+          if (!--depth) {
+            end = tags.lastIndex
+            break
+          }
+        } else if (!t[0].endsWith('/>')) depth++
+      }
+      if (end < 0) break
+    }
+    out += h.slice(last, m.index)
+    last = end
+    open.lastIndex = end
+  }
+  return out + h.slice(last)
+}
+
 function htmlToText(h) {
   return decodeEntities(
-    String(h)
-      .replace(/<(head|style|script|title)[\s\S]*?<\/\1>/gi, '')
-      // Hidden preheaders and tracking text (display:none) are not part of what the person sees.
-      .replace(/<(\w+)[^>]*display\s*:\s*none[^>]*>[\s\S]*?<\/\1>/gi, '')
+    // Hidden preheaders and tracking text (display:none) are not part of what the person sees.
+    stripHidden(String(h).replace(/<(head|style|script|title)[\s\S]*?<\/\1>/gi, ''))
       .replace(/<!--[\s\S]*?-->/g, '')
       .replace(/<br\s*\/?>/gi, '\n')
       .replace(/<\/(p|div|li|tr|table|h\d|blockquote)>/gi, '\n')

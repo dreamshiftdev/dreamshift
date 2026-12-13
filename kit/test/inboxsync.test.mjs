@@ -37,6 +37,14 @@ test('bodyOf: text/plain first, html as text', () => {
   assert.equal(s.bodyOf({ mimeType: 'text/html', body: { data: enc('<p>Hi &amp; bye</p><br>x') } }).trim(), 'Hi & bye\n\nx')
 })
 
+test('bodyOf: a nested tag does not leak hidden display:none text (#2313)', () => {
+  const html = h => s.bodyOf({ mimeType: 'text/html', body: { data: enc(h) } })
+  assert.equal(html('<div style="display:none">hidden1</div><p>visible</p>'), 'visible')
+  assert.equal(html('<div style="display:none"><div>hidden1</div>hidden2</div><p>visible</p>'), 'visible')
+  assert.equal(html('<div style="display:none"><span>hidden1</span>hidden2</div><p>visible</p>'), 'visible')
+  assert.equal(html('<p>a</p><div style="DISPLAY: none"><div>x<div>y</div>z</div>w</div><p>b</p>'), 'a\nb')
+})
+
 test('decodeWords: RFC 2047 encoded-words in header values read as text', () => {
   assert.equal(s.decodeWords('=?UTF-8?Q?J=C3=BCrgen_M=C3=BCller?= <j@example.com>'), 'Jürgen Müller <j@example.com>')
   assert.equal(s.decodeWords('=?UTF-8?B?5bCP5p6X?= <x@example.com>'), '小林 <x@example.com>')
