@@ -7,7 +7,7 @@ import path from 'node:path';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { macTasksOf } from './settings.ts';
-import { NO_WORK, busyReason, cpuOver, serverMemLimit, decide, holdsRepositories, macCpu, macRoom, parseFolder, readPsi, readStat, serverNeed, usedBrowser, waitText, workOf, type Folder } from './placement.ts';
+import { NO_WORK, busyReason, cpuOver, serverMemLimit, decide, holdsRepositories, localRoom, macCpu, macRoom, parseFolder, readPsi, readStat, serverNeed, usedBrowser, waitText, workOf, type Folder } from './placement.ts';
 
 const load = (o: Partial<Parameters<typeof busyReason>[0]> = {}) => ({ cpus: 8, cpuPct5: 30, memAvailableMb: 12_000, memTotalMb: 32_768, psiFull60: 0, ...o });
 
@@ -104,6 +104,14 @@ test('room on the computer: up to 80 % CPU and 80 % memory in use, so the person
   assert.equal(macCpu({ load: 0, cpus: 8 }), null);
   assert.equal(macCpu({ cpuPct: 12, load: 30, cpus: 8 }), 12, 'its own CPU number wins');
   assert.match(macRoom({ ...m, cpuPct: undefined, load: 8, cpus: 8 })!, /CPU is 100 % busy/);
+});
+
+test('localRoom: caps concurrent tasks and memory usage in non-server mode', () => {
+  assert.equal(localRoom(0, 3, 8000, 16000), null);
+  assert.equal(localRoom(2, 3, 4000, 16000), null);
+  assert.match(localRoom(3, 3, 8000, 16000)!, /3 of 3 tasks already work on your computer/);
+  assert.match(localRoom(1, 3, 2000, 16000)!, /uses 88 % of its memory/);
+  assert.equal(localRoom(5, null, 8000, 16000), null);
 });
 
 const clean: Folder = { git: true, origin: true, changed: 0, ahead: 0, upstream: true };
