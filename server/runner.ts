@@ -289,6 +289,20 @@ export function keyRefused(texts: (string | null | undefined)[]): string | null 
   return null;
 }
 
+/** The model takes fewer images per request than the session holds (screenshots of browser tools add up): "API Error:
+ *  400 This request has more images than the limit of 4." Resuming the same session fails the same way every time, so
+ *  the task starts a new session with the conversation so far (text only). Gives the limit (0 when the error names
+ *  none), or null for other texts. Only text that starts like an error counts, as in keyRefused. */
+const IMAGE_LIMIT = /more images than the limit of (\d+)|too many images|at most (\d+) images|maximum of (\d+) images|image limit/i;
+export function imageLimit(texts: (string | null | undefined)[]): number | null {
+  for (const t of texts) {
+    const line = t?.trim().split('\n')[0]?.trim();
+    const m = line && KEY_ERROR_START.test(line) ? line.match(IMAGE_LIMIT) : null;
+    if (m) return Number(m[1] ?? m[2] ?? m[3] ?? 0);
+  }
+  return null;
+}
+
 /**
  * A task on the person's Mac whose session ended because the Mac was not connected (a restart of the server or of
  * the Mac's Taskdesk, sleep, a network drop) waits a short grace (MAC_GRACE_MS) for the Mac: back in time, it goes
@@ -3756,7 +3770,10 @@ async function settleTurn(taskId: string, run: Run) {
     return;
   }
   // Claude Code refused the model (#1600): plain words with the model and where to pick another, not its raw error.
-  const refused = outcome.error && engineOf(getProvider(task.provider)) === 'claude' ? refusedModel(outcome.error) : null;
+  // Too many images for the model: a new session (below), never taken for a refused model (Claude Code may say
+  // "issue with the selected model" for the same 400 on the retry).
+  const images = outcome.error ? imageLimit([outcome.lastText, outcome.error]) : null;
+  const refused = images === null && outcome.error && engineOf(getProvider(task.provider)) === 'claude' ? refusedModel(outcome.error) : null;
   const refusedName = refused || task.model?.trim();
   if (refused !== null && refusedName) outcome.error = cannotRunText(refusedName, getProvider(task.provider));
   // Other providers say "no credits / quota" as an error: the task waits like at a usage limit.
@@ -3958,19 +3975,20 @@ async function settleTurn(taskId: string, run: Run) {
   if (outcome.error) {
     // The session is gone: the next turn (the retry below, or the person's Resume) starts a new one with the
     // conversation so far (lostSession in runTurn), instead of failing on the same session id again.
-    const lost = SESSION_LOST.test(outcome.error);
+    const lost = SESSION_LOST.test(outcome.error) || images !== null;
     if (lost) {
       const fr = getTask(taskId)?.freshRun;
       if (run.fresh && fr) updateTask(taskId, { freshRun: { ...fr, sessionId: null, lastUuid: null } });
       else updateTask(taskId, { sessionId: null, lastUuid: null, resumeAt: null, lostSession: true });
     }
     const tries = (crashTries.get(taskId) ?? 0) + 1;
-    const secs = crashRetryDelay(outcome.error, tries);
+    const secs = images !== null ? (tries > CRASH_RETRIES ? null : tries === 1 ? 2 : 30 * tries) : crashRetryDelay(outcome.error, tries);
+    const most = images ? `at most ${images} images` : 'only a few images';
     if (secs !== null) {
       crashTries.set(taskId, tries);
       run.keepFresh = true;
       const engine = capsOf(engineOf(getProvider(getTask(taskId)?.provider))).label;
-      const why = lost ? `The ${engine} session of this task is gone; Taskdesk starts a new one with the conversation so far.` : outcome.error.replace(/\.?$/, '.');
+      const why = images !== null ? `The model takes ${most} per request and the session held more; Taskdesk starts a new one with the conversation so far.` : lost ? `The ${engine} session of this task is gone; Taskdesk starts a new one with the conversation so far.` : outcome.error.replace(/\.?$/, '.');
       addEvent(taskId, { kind: 'status', text: `${why} Trying again in ${secs} s (${tries}/${CRASH_RETRIES}).` });
       updateTask(taskId, { status: 'working', pending: null });
       clearTimeout(crashTimers.get(taskId));
@@ -3978,7 +3996,7 @@ async function settleTurn(taskId: string, run: Run) {
         crashTimers.delete(taskId);
         const t = getTask(taskId);
         if (!t || t.status === 'archived' || running.has(taskId) || t.status !== 'working') return;
-        void send(taskId, lost ? 'Continue where you stopped.' : `The ${engine} process stopped unexpectedly. Check where you stopped and continue.`, 'continue', 'system');
+        void send(taskId, images !== null ? `Continue where you stopped. This model takes ${most} per request: read pages as text (snapshots, page text) instead of screenshots, and take a screenshot only when you must see the page.` : lost ? 'Continue where you stopped.' : `The ${engine} process stopped unexpectedly. Check where you stopped and continue.`, 'continue', 'system');
       }, secs * 1000);
       timer.unref();
       crashTimers.set(taskId, timer);
