@@ -40,6 +40,8 @@ test('decodeEntities: named, decimal and hex references', () => {
   assert.equal(s.decodeEntities('&eacute;'), 'é')
   assert.equal(s.decodeEntities('&#65;&#x1F600;'), 'A😀')
   assert.equal(s.decodeEntities('&unknown; &#0;'), '&unknown; &#0;')
+  assert.equal(s.decodeEntities('&#xD800;'), '&#xD800;')
+  assert.equal(s.decodeEntities('&#55296;'), '&#55296;')
 })
 
 test('tidyText: invisible characters and blank runs go', () => {
