@@ -32,8 +32,13 @@ async function fakeServer(script: Reply[]) {
       }
       const id = `gen-${n}`;
       const usage = { prompt_tokens: r.usage?.prompt ?? 100, completion_tokens: r.usage?.completion ?? 10, prompt_tokens_details: { cached_tokens: 40 }, cost: 0.0001 };
+      const finish = r.finish ?? (r.calls?.length ? 'tool_calls' : 'stop');
       if (r.plain) {
-        res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ id, model: 'fake/model', choices: [{ message: { content: r.text ?? '' }, finish_reason: 'stop' }], usage }));
+        const toolCalls = r.calls?.map((c, i) => ({
+          id: `call_${n}_${i}`, type: 'function', function: { name: c.name, arguments: JSON.stringify(c.args) },
+        }));
+        const message = { content: r.text ?? '', tool_calls: toolCalls };
+        res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ id, model: 'fake/model', choices: [{ message, finish_reason: finish }], usage }));
         return;
       }
       res.writeHead(200, { 'content-type': 'text/event-stream' });
@@ -46,7 +51,7 @@ async function fakeServer(script: Reply[]) {
         send({ id, choices: [{ delta: { tool_calls: [{ index: i, id: `call_${n}_${i}`, type: 'function', function: { name: c.name, arguments: args.slice(0, 7) } }] } }] });
         send({ id, choices: [{ delta: { tool_calls: [{ index: i, function: { arguments: args.slice(7) } }] } }] });
       });
-      send({ id, choices: [{ delta: {}, finish_reason: r.finish ?? (r.calls?.length ? 'tool_calls' : 'stop') }] });
+      send({ id, choices: [{ delta: {}, finish_reason: finish }] });
       send({ id, model: 'fake/model', choices: [], usage });
       res.end('data: [DONE]\n\n');
     });
@@ -337,6 +342,40 @@ test('answers: an empty one is not saved, a cut one says so, reasoning_details g
   await cut.close();
   assert.match(c.lastText, /^Half an ans\n\n\[Taskdesk: this answer was cut/);
 });
+
+for (const plain of [false, true]) {
+  test(`a cut ${plain ? 'JSON' : 'streamed'} response ends the turn with a notice and drops its tool calls`, async (t) => {
+    const s = await fakeServer([{
+      plain, text: 'Partial answer.', finish: 'length', calls: [{ name: 'record_label', args: { label: 'example' } }],
+    }]);
+    t.after(s.close);
+    const options = base(s.url, plain ? 'cut-json' : 'cut-stream');
+    let calls = 0;
+    const texts: string[] = [];
+    const result = await runLoop({
+      ...options,
+      builtins: false,
+      tools: [{
+        name: 'record_label',
+        description: 'Record a label in memory',
+        parameters: { type: 'object' },
+        call: async () => {
+          calls++;
+          return { text: 'Recorded' };
+        },
+      }],
+      onText: (text) => texts.push(text),
+    }, 'Record a label', 'loop-cut-tool');
+    assert.equal(calls, 0);
+    assert.equal(result.stopped, 'end');
+    assert.equal(s.seen.length, 1);
+    assert.match(result.lastText, /^Partial answer\.\n\n\[Taskdesk: this answer was cut/);
+    assert.deepEqual(texts, [result.lastText]);
+    assert.deepEqual(loadSession(options.sessionFile, 'x').messages.at(-1), {
+      role: 'assistant', content: 'Partial answer.',
+    });
+  });
+}
 
 test('compaction: never because the system prompt and tools alone are big, at most once per step', async () => {
   const s = await fakeServer([{ calls: [{ name: 'Bash', args: { command: 'true' } }], usage: { prompt: 900, completion: 5 } }, { text: 'ok', usage: { prompt: 900, completion: 5 } }]);
