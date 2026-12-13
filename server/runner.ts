@@ -1034,6 +1034,9 @@ export function sessionOn(p: Provider, model: string, owner: Pick<Person, 'id'> 
   return owner ? ownerSession(p, model, owner.id) : null;
 }
 
+/** A turn whose task names a provider that no longer exists (removed in Settings): matched in settleTurn (#1369). */
+export const REMOVED_PROVIDER = /The provider "[^"]*" of this task was removed\./;
+
 /** A provider that is gone never falls back to Claude quietly. */
 function providerOf(task: Task): Provider {
   const p = getProvider(task.provider);
@@ -3903,6 +3906,15 @@ async function settleTurn(taskId: string, run: Run) {
     updateTask(taskId, { status: 'input', pending: 'error' });
     return;
   }
+  // The task's provider was removed in Settings (providerOf): a setup state, not a Taskdesk bug (#1369). Plain
+  // hint like a task without a model; the task waits (no error state, no retry, no report offer) until the person
+  // picks another model. Never moved by itself (resumeOnFallback skips a removed provider).
+  if (outcome.error && REMOVED_PROVIDER.test(outcome.error)) {
+    crashTries.delete(taskId);
+    addEvent(taskId, { kind: 'status', text: outcome.error });
+    updateTask(taskId, { status: 'input', pending: 'limit' });
+    return;
+  }
   if (outcome.error) {
     // The session is gone: the next turn (the retry below, or the person's Resume) starts a new one with the
     // conversation so far (lostSession in runTurn), instead of failing on the same session id again.
@@ -5528,6 +5540,8 @@ export async function resumeOnFallback(): Promise<number> {
   let n = 0;
   for (const t of listTasks()) {
     if (t.pending !== 'limit' || t.status === 'archived' || t.incognito || t.limitLogin || running.has(t.id) || transientTries.has(t.id) || fallbackChecking.has(t.id)) continue;
+    // A task whose provider was removed waits for the person to pick another model (#1369): never moved by itself.
+    if (t.provider && getProvider(t.provider).id !== t.provider) continue;
     fallbackChecking.add(t.id);
     try {
       const to = await pickSubscription(t, t.provider || 'claude');
