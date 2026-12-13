@@ -114,7 +114,10 @@ export function suggestWhen(text: string, nowMs = Date.now(), max = 8): Suggesti
       if (candidate.ambiguousHour) {
         addClockReadings(name, candidate);
       } else {
-        add(label, resolveReminder(candidate, nowMs));
+        // A bare hour that a part of the day put in the afternoon or evening says so: "tonight 9" is "Tonight 9 PM".
+        const hour = Number(m[2]);
+        const pm = candidate.part && candidate.time && candidate.time[0] === hour + 12;
+        add(pm ? `${name} ${hourLabel(hour, 'pm')}` : label, resolveReminder(candidate, nowMs));
       }
     }
     if (intent?.kind === 'wall' && intent.ambiguousHour) addClockReadings(cap(m[1]), intent);
