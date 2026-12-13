@@ -426,6 +426,19 @@ test('Bash reports a signal exit as a failed tool call, keeping partial output',
   assert.match(r.text, /partial.*SIGTERM/s);
 });
 
+test('Read: the newline at the end is not a line; an empty file and an offset past the end say so', async () => {
+  const f = path.join(dir, 'read.txt');
+  fs.writeFileSync(f, 'a\nb\nc\n');
+  assert.equal((await runBuiltin('Read', { file_path: f }, { cwd: dir })).text, '     1\ta\n     2\tb\n     3\tc');
+  assert.match((await runBuiltin('Read', { file_path: f, limit: 2 }, { cwd: dir })).text, /\[1 more lines: read on with offset 3\]$/);
+  assert.doesNotMatch((await runBuiltin('Read', { file_path: f, limit: 3 }, { cwd: dir })).text, /more lines/);
+  const past = await runBuiltin('Read', { file_path: f, offset: 50 }, { cwd: dir });
+  assert.equal(past.isError, true);
+  assert.match(past.text, /has 3 lines/);
+  fs.writeFileSync(f, '');
+  assert.equal((await runBuiltin('Read', { file_path: f }, { cwd: dir })).text, '(empty file)');
+});
+
 test('a cancelled Grep is not an empty successful search', async () => {
   const r = await runBuiltin('Grep', { pattern: 'example', path: dir }, { cwd: dir, signal: AbortSignal.abort() });
   assert.equal(r.isError, true);
