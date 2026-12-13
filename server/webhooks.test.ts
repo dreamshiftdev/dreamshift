@@ -168,6 +168,18 @@ describe('payload parsing & untrusted framing', () => {
 
     const sentry = webhooks.parseWebhookPayload(JSON.stringify({ action: 'created', data: { issue: { title: 'TypeError: x is undefined' } } }), 'application/json', { sender: 'Sentry', event: 'issue' });
     assert.equal(sentry.ok && sentry.payload.title, 'Sentry issue created: TypeError: x is undefined');
+
+    // A Sentry alert's link to its page (`web_url`) stays; its `*_url` API links are still left out.
+    const alert = {
+      action: 'triggered',
+      data: { event: { title: 'ReferenceError: heck is not defined', api_url: 'https://sentry.io/api/0/projects/test-org/front-end/events/e4874d66/', web_url: 'https://sentry.io/organizations/test-org/issues/1117540176/events/e4874d66/' } },
+    };
+    const sentryAlert = webhooks.parseWebhookPayload(JSON.stringify(alert), 'application/json', { sender: 'Sentry', event: 'event_alert' });
+    assert.equal(sentryAlert.ok, true);
+    if (sentryAlert.ok) {
+      assert.match(sentryAlert.payload.text, /issues\/1117540176\/events\/e4874d66/);
+      assert.doesNotMatch(sentryAlert.payload.text, /api\/0\/projects/);
+    }
     const linear = webhooks.parseWebhookPayload(JSON.stringify({ action: 'update', data: { title: 'Fix login' } }), 'application/json', { sender: 'Linear', event: 'Issue' });
     assert.equal(linear.ok && linear.payload.title, 'Linear Issue update: Fix login');
 
