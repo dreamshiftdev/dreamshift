@@ -88,6 +88,23 @@ export function macRoom(m: MacState, lim = LIMITS): string | null {
   return null;
 }
 
+/** Why the local machine (non-server mode) has no room now, in words; null when it has. */
+export function localRoom(
+  tasks: number,
+  maxTasks: number | null | undefined,
+  memFreeMb: number,
+  memTotalMb: number,
+  lim = LIMITS,
+): string | null {
+  if (memTotalMb > 0) {
+    const used = 100 * (1 - memFreeMb / memTotalMb);
+    if (used >= lim.macMemPct) return `your computer uses ${Math.round(used)} % of its memory`;
+  }
+  const max = maxTasks === undefined ? lim.macTasks : maxTasks;
+  if (max !== null && tasks >= max) return `${tasks} of ${max} tasks already work on your computer`;
+  return null;
+}
+
 export type Folder = { git: boolean; origin: boolean; changed: number; ahead: number; upstream: boolean };
 
 /** A folder the task worked in (closing.ts `touchedOf`): how many files it edited there and its git state (null: the

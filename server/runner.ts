@@ -81,7 +81,7 @@ import { loopGuard } from './loophooks.ts';
 import { limitIsAccountWide, limitStops, noteRateLimit } from './accounts.ts';
 import { MAC, MIRROR, type Place, type PlaceSecrets, agentSocket, fetchFiles, getPlace, isMacPlace, isRemote, prepareFolder, remoteCwd, remoteHome, remoteAgent, remoteSpawner, sshRun, syncMemory, syncMirror } from './places.ts';
 import { MAC_PLACE, macCwd, macPlace, macSpawner, prepareMacFolder, sendUploadsToMac } from './macplace.ts';
-import { busyReason, decide, macRoom, placementDeps, serverNeed, startLoadSampler, waitText, type Decision as PlaceDecision } from './placement.ts';
+import { busyReason, decide, localRoom, macRoom, placementDeps, serverNeed, startLoadSampler, waitText, type Decision as PlaceDecision } from './placement.ts';
 import { Codex, type ThreadEvent, type ThreadOptions } from '@openai/codex-sdk';
 import { spawn, type ChildProcess } from 'node:child_process';
 import { Acp, Updates, agyBin, allowPermission, googleModels, bridgeServer, rejectPermission, type AcpChild, type AcpPromptResult } from './antigravity.ts';
@@ -443,9 +443,24 @@ export const isPlacing = (taskId: string): boolean => placing.has(taskId) || pla
 
 /** Where this turn should run, or null when the placement does not apply (setting off, no computer, not on the server). */
 export async function placeDecision(task: Task, text: string): Promise<PlaceDecision | null> {
-  if (!isServer() || task.place || task.incognito || task.macWait || scheduledRuns.has(task.id)) return null;
+  if (task.place || task.incognito || task.macWait || scheduledRuns.has(task.id)) return null;
   const person = task.owner ?? null;
   const settings = getSettings(person);
+  if (!isServer()) {
+    const active = new Set<string>(running.keys());
+    for (const [id, att] of placing) if (att.reserved) active.add(id);
+    active.delete(task.id);
+    const reason = localRoom(
+      active.size,
+      macTasksOf(settings.macTasks),
+      os.freemem() / 1048576,
+      os.totalmem() / 1048576,
+    );
+    if (reason) return { where: 'wait', reason };
+    const attempt = placing.get(task.id);
+    if (attempt) attempt.reserved = true;
+    return null;
+  }
   const mode = useMacOf(settings.useMac);
   if (mode === 'off') return null;
   const mac = macPlace(person);
