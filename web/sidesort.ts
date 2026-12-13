@@ -5,7 +5,7 @@ import type { ProjectAppearance, Sidebar, SidebarProject } from './api.ts';
 
 export const DEFAULT_SIDEBAR: Sidebar = { sort: 'list', projects: [], taskProjects: {} };
 /** The heading of the tasks in no folder of the person's own. */
-export const NO_FOLDER = 'No folder';
+export const NO_FOLDER = 'No project';
 /** The heading of the tasks in none of the groups. */
 export const NO_GROUP = 'No group';
 

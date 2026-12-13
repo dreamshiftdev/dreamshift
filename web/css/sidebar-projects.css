@@ -8,13 +8,14 @@
 .sidebar-project-settings textarea { resize: vertical; }
 .sidebar-project-settings-actions { display: flex; justify-content: flex-end; gap: 8px; }
 .project-page .page-card { display: grid; gap: 16px; }
-.project-page-actions, .project-page-folder, .project-page-chats li { display: flex; align-items: center; gap: 8px; }
+.project-page section { display: grid; gap: 8px; }
+.project-page-files { display: grid; gap: 4px; margin: 0; padding: 0; list-style: none; }
+.project-page-files li { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.project-page-files li span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.project-page-actions, .project-page-folder { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .project-page-folder, .project-page-instructions { overflow-wrap: anywhere; }
 .project-page-folder svg { flex: none; }
 .project-page-instructions { white-space: pre-wrap; }
-.project-page-chats { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
-.project-page-chats button { text-align: start; white-space: normal; }
-.project-page-file-picker { display: grid; gap: 4px; margin-block-start: 8px; }
-.project-page-file-picker input { max-width: 100%; }
 .icon-btn[data-project-color="green"] { color: var(--add); }
 .icon-btn[data-project-color="amber"] { color: var(--warn); }
+.project-page section > h2 { margin: 0; font-size: var(--fs-md); font-weight: 600; }

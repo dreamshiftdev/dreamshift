@@ -778,7 +778,6 @@ export function register(router: Router) {
       if (method === 'GET') {
         const projectId = url.searchParams.get('project');
         if (projectId !== null) {
-          if (ctx.actor.kind === 'agent' || ctx.via) return json(res, 403, { error: 'Use project_chats for this chat’s project.' });
           const sidebar = getSettings(ctx.person).sidebar;
           if (!sidebar.projects.some((p) => p.id === projectId)) return json(res, 404, { error: 'This project no longer exists.' });
           return jsonCached(req, res, projectChats(sidebar, projectId, ctx.person, listFor(ctx)).map(slimTask));
@@ -802,7 +801,7 @@ export function register(router: Router) {
           if (!body.cwd) body.cwd = fromTodo.from && fs.existsSync(fromTodo.from.cwd) ? fromTodo.from.cwd : AUTO_FOLDER;
         }
         const prompt = String(body.prompt ?? '').trim();
-        const mayChooseProject = ctx.actor.kind !== 'agent' && !ctx.via && !body.incognito && !body.channel && !fromTodo;
+        const mayChooseProject = !body.incognito && !body.channel && !fromTodo;
         const project = mayChooseProject && typeof body.projectId === 'string'
           ? getSettings(ctx.person).sidebar.projects.find((p) => p.id === body.projectId)
           : undefined;

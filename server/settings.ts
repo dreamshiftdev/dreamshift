@@ -188,6 +188,13 @@ export function getSettings(person: string | null = currentPerson()): Settings {
   return s;
 }
 
+/** The sidebar as saved before projects (folder names), once: none when it is kept already or was never there. */
+export function legacySidebar(raw: Record<string, unknown>): unknown {
+  const old = raw.sidebar as Record<string, unknown> | undefined;
+  if (raw.sidebarFolders !== undefined || !old || typeof old !== 'object' || Array.isArray(old.projects)) return undefined;
+  return Array.isArray(old.folders) && old.folders.length ? old : undefined;
+}
+
 export function saveSettings(patch: Partial<Settings>, person: string | null = currentPerson()): Settings {
   const next = { ...getSettings(person), ...patch };
   next.name = (person && getPerson(person)?.name) || String(next.name ?? '').trim().slice(0, 40) || guessName();
@@ -200,6 +207,10 @@ export function saveSettings(patch: Partial<Settings>, person: string | null = c
     // first save
   }
   fs.mkdirSync(path.dirname(file), { recursive: true });
+  // Sidebar folders became projects (web/sidesort.ts `sidebarOf` reads the old shape the same way every time). The first
+  // save in the new shape keeps the old one next to it, so nothing of the person's sidebar is lost and it can go back.
+  const legacy = legacySidebar(raw);
+  if (legacy) raw.sidebarFolders = legacy;
   fs.writeFileSync(`${file}.tmp`, JSON.stringify({ ...raw, ...next }, null, 2));
   fs.renameSync(`${file}.tmp`, file);
   cache.set(person ?? '', next);

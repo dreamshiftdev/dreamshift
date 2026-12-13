@@ -34,8 +34,7 @@ import { downloadProfile, uploadCopyName, uploadPaths } from './uploadpaths.ts';
 import { isAgentCommand, shownCommands, type SessionCommand } from '../web/slash.ts';
 import { type AskEv, answerNote, cardBeforeAnswer, closedNote, asksQuestion, leftNote, stateBefore } from './asks.ts';
 import { asPerson, currentPerson, getSettings, macTasksOf, useMacOf, userName } from './settings.ts';
-import { projectFileList } from './projectfiles.ts';
-import { chatProject, projectChatList, projectInstructions, projectSiblings } from './projectcontext.ts';
+import { projectInstructions } from './projectcontext.ts';
 import { jobZone, nextCron } from './cronzone.ts';
 import { RANK_MAX, RANK_SYSTEM, rankPatches, rankPrompt, readRank } from './rank.ts';
 import { viewOf } from '../web/view.ts';
@@ -1077,16 +1076,7 @@ function inboxAppend(task: Task): string {
 
 function projectAppend(task: Task): string {
   if (task.incognito || task.channel || privateMode()) return '';
-  const owner = task.owner ?? null;
-  const sidebar = getSettings(owner).sidebar;
-  const project = chatProject(sidebar, task);
-  if (!project) return '';
-  const instructions = projectInstructions(task, sidebar);
-  const siblings = projectChatList(projectSiblings(sidebar, task, listTasks()));
-  const files = projectFileList(owner, project.id);
-  return instructions
-    + (siblings ? `\n\n## Sibling chats\nUse project_chats to list or read_chat to read these for reference.\n${siblings}\n` : '')
-    + (files.length ? '\nProject reference files are available through read_project_file.\n' : '');
+  return projectInstructions(task, getSettings(task.owner ?? null).sidebar);
 }
 
 /** Card media from another place: copied to this Mac so the app can play them. */

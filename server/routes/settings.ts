@@ -20,8 +20,9 @@ import { STAR_REPO, isStarred, starRepo } from '../githubstar.ts';
 export function register(router: Router) {
   router.add(async (ctx, req, res, url) => {
     const { parts, method } = route(req, url);
+    // The person's projects and which chat is in which (web/projects.ts): what the phone apps group their list by.
+    if (parts[1] === 'projects' && parts.length === 2 && method === 'GET') return json(res, 200, getSettings(ctx.person).sidebar);
     if (parts[1] === 'projects' && parts[3] === 'files' && parts.length === 4) {
-      if (ctx.actor.kind === 'agent' || ctx.via) return json(res, 403, { error: 'Use read_project_file for this chat’s files.' });
       const id = parts[2];
       const exists = () => getSettings(ctx.person).sidebar.projects.some((p) => p.id === id);
       if (!exists()) return json(res, 404, { error: 'This project no longer exists.' });
@@ -32,7 +33,8 @@ export function register(router: Router) {
         if (typeof body.remove === 'string') {
           removeProjectFile(ctx.person, id, body.remove);
         } else {
-          const name = typeof body.name === 'string' ? body.name.trim().slice(0, 120) : '';
+          // Only a label (the files live by hash in project-files/, never under this name): its last part, no folders.
+          const name = typeof body.name === 'string' ? (body.name.split(/[\\/]/).pop() ?? '').trim().slice(0, 120) : '';
           if (!name || /[\x00-\x1f\x7f]/.test(name) || typeof body.text !== 'string' || !body.text.trim()
             || body.text.includes('\0') || Buffer.byteLength(body.text) > PROJECT_FILE_BYTES) {
             return json(res, 400, { error: 'Choose a non-empty text file under 24 KB.' });
@@ -184,10 +186,9 @@ export function register(router: Router) {
         // Compact at 400k or 1M (fullContext): each person's own default for their tasks.
         if (typeof body.fullContext === 'boolean' && Object.keys(body).length === 1) return json(res, 200, saveSettings({ fullContext: body.fullContext }));
         // How the sidebar lists tasks (one list, groups, own folders): each person's own.
-        if (body.sidebar && typeof body.sidebar === 'object' && Object.keys(body).length === 1) {
-          if (ctx.actor.kind === 'agent' || ctx.via) return json(res, 403, { error: 'Only the person changes project membership.' });
-          return json(res, 200, saveSettings({ sidebar: sidebarOf(body.sidebar) }));
-        }
+        // Projects and which chat is in which (web/sidesort.ts). Agents may change it like every button of the app: the
+        // sibling tools only ever reach chats of the same owner (server/projectcontext.ts), so it widens nothing.
+        if (body.sidebar && typeof body.sidebar === 'object' && Object.keys(body).length === 1) return json(res, 200, saveSettings({ sidebar: sidebarOf(body.sidebar) }));
         // Which side products show (web/features.ts): each person's own.
         if (body.features && typeof body.features === 'object' && Object.keys(body).length === 1) return json(res, 200, saveSettings({ features: featuresOf({ ...getSettings().features, ...(body.features as object) }) }));
         if (typeof body.workingChip === 'boolean' && Object.keys(body).length === 1) return json(res, 200, saveSettings({ workingChip: body.workingChip }));

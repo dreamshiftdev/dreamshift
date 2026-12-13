@@ -26,7 +26,7 @@ export function SideSort({ sidebar, onChange, who, onWho, showWho, groups }: { s
   const sorts: { id: Sidebar['sort']; label: string; tip: string }[] = [
     { id: 'list', label: tr('One list'), tip: tr('All tasks in one list') },
     ...(groups >= 2 ? [{ id: 'groups' as const, label: tr('Groups'), tip: tr('Personal and your companies, as on the To-dos page') }] : []),
-    { id: 'folders', label: tr('Custom folders'), tip: tr('Your own folders; right-click a task or drag it onto a folder') },
+    { id: 'folders', label: tr('Projects'), tip: tr('Your projects; right-click a task or drag it onto a project') },
   ];
   const add = () => {
     const next = addFolder(sidebar, name);
@@ -75,7 +75,7 @@ export function SideSort({ sidebar, onChange, who, onWho, showWho, groups }: { s
                   <DropdownMenuItem className="side-sort-x" aria-label={tr("Edit project {name}", { name: p.name })} onSelect={() => setEditing(p)}>
                     <I.gear />
                   </DropdownMenuItem>
-                  <DropdownMenuItem className="side-sort-x" aria-label={tr("Remove folder {name}", { name: p.name })} data-tip={tr("Remove the folder (its tasks stay)")} onSelect={(e) => (e.preventDefault(), onChange(removeFolder(sidebar, p.name)))}>
+                  <DropdownMenuItem className="side-sort-x" aria-label={tr("Remove project {name}", { name: p.name })} data-tip={tr("Remove the project (its chats stay)")} onSelect={(e) => (e.preventDefault(), onChange(removeFolder(sidebar, p.name)))}>
                     <I.close />
                   </DropdownMenuItem>
                 </div>
@@ -83,8 +83,8 @@ export function SideSort({ sidebar, onChange, who, onWho, showWho, groups }: { s
               <Input
                 className="side-sort-input"
                 value={name}
-                placeholder={tr("New folder… ↵")}
-                aria-label={tr("New folder")}
+                placeholder={tr("New project… ↵")}
+                aria-label={tr("New project")}
                 maxLength={40}
                 onChange={(e) => setName(e.target.value)}
                 onKeyDown={(e) => {
@@ -164,8 +164,8 @@ export function FolderPick({ at, sidebar, taskId, onMove, onClose }: { at: { x: 
   const cur = sidebar.projects.find((p) => p.id === sidebar.taskProjects[taskId])?.name ?? null;
   // Radix's radio values are strings: the "no folder" choice travels as "".
   return (
-    <PointMenu at={at} label={tr("Move to folder")} className="side-sort-menu" onClose={onClose}>
-      <DropdownMenuLabel>{tr("Move to folder")}</DropdownMenuLabel>
+    <PointMenu at={at} label={tr("Move to project")} className="side-sort-menu" onClose={onClose}>
+      <DropdownMenuLabel>{tr("Move to project")}</DropdownMenuLabel>
       <DropdownMenuRadioGroup value={cur ?? ''} onValueChange={(v) => onMove(v || null)}>
         {[...sidebar.projects.map((p) => p.name), null].map((f) => (
           <DropdownMenuRadioItem key={f ?? ''} value={f ?? ''}>

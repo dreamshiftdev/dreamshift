@@ -76,7 +76,7 @@ function MenuDemo() {
           <DropdownMenuLabel>{tr("Show")}</DropdownMenuLabel>
           <DropdownMenuItem><Icon name="pin" /> {tr("Pin")}</DropdownMenuItem>
           <DropdownMenuItem><Icon name="pencil" /> {tr("Rename")} <DropdownMenuShortcut>R</DropdownMenuShortcut></DropdownMenuItem>
-          <DropdownMenuItem disabled><Icon name="folder" /> {tr("Move to folder…")}</DropdownMenuItem>
+          <DropdownMenuItem disabled><Icon name="folder" /> {tr("Move to project…")}</DropdownMenuItem>
           <DropdownMenuCheckboxItem checked={shown} onCheckedChange={setShown}>{tr("Show archived")}</DropdownMenuCheckboxItem>
           <DropdownMenuSub>
             <DropdownMenuSubTrigger>{tr("Sort by")}</DropdownMenuSubTrigger>
@@ -103,7 +103,7 @@ function MenuDemo() {
           <ContextMenuItem><Icon name="pin" /> {tr("Pin")}</ContextMenuItem>
           <ContextMenuItem><Icon name="archive" /> {tr("Archive##verb")} <Kbd>E</Kbd></ContextMenuItem>
           <ContextMenuSub>
-            <ContextMenuSubTrigger>{tr("Move to folder…")}</ContextMenuSubTrigger>
+            <ContextMenuSubTrigger>{tr("Move to project…")}</ContextMenuSubTrigger>
             <ContextMenuSubContent>
               <ContextMenuItem>taskdesk</ContextMenuItem>
               <ContextMenuItem>website</ContextMenuItem>

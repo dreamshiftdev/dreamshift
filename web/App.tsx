@@ -40,7 +40,7 @@ import { chime, SOUND_OFF_KEY } from "./sound.ts";
 import { SoundPick } from "./SoundPick.tsx";
 import { agentCommandAllowed, agentTarget, openOnRaise } from "./stayput.ts";
 import { clearShown, ensureWebPush, onWebPushOpen } from "./webpush.ts";
-import { ProjectPage } from "./ProjectPage.tsx";
+import { PROJECT_SETTINGS, ProjectPage } from "./ProjectPage.tsx";
 import { NEW_TASK_FOCUS, NewSession, newTaskId, openRepeat, type NewTask } from "./NewSession.tsx";
 import { cancelableVoice, retryableVoice, type Recording } from "./voice.ts";
 import { joinSaid, type Dictated } from "./voicetext.ts";
@@ -2772,7 +2772,24 @@ export function App() {
     return out;
   }, [list, tab, workingTab, now, sidebarSort, groupOfTask, issueGroups]);
   const folderSort = sidebarSort.sort === "folders" && sidebarSort.projects.length > 0;
-  const [collapsedProjects, setCollapsedProjects] = useState<ReadonlySet<string>>(() => new Set());
+  // Folded projects in the sidebar: this device's own, kept across reloads (`folded-projects` in local storage).
+  const [collapsedProjects, setCollapsedProjectsState] = useState<ReadonlySet<string>>(() => {
+    try {
+      const v = JSON.parse(localStorage.getItem("folded-projects") ?? "[]") as unknown;
+      return new Set(Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : []);
+    } catch {
+      return new Set();
+    }
+  });
+  const setCollapsedProjects = useCallback((f: (cur: ReadonlySet<string>) => ReadonlySet<string>) => setCollapsedProjectsState((cur) => {
+    const next = f(cur);
+    try {
+      localStorage.setItem("folded-projects", JSON.stringify([...next]));
+    } catch {
+      // storage blocked: folded for this window only
+    }
+    return next;
+  }), []);
   const searchingProjects = Boolean(query.trim());
   const sidebarRows = useMemo(() => sidebarEntries(
     sections,
@@ -3626,6 +3643,20 @@ export function App() {
             hint: tr("The selected row"),
             run: () => window.dispatchEvent(new CustomEvent(SCHEDULED_ACT, { detail: a })),
           }))
+        : []),
+      // Projects (web/projects.ts): open one, start a task in one, fold or unfold them all in the sidebar.
+      ...sidebarSort.projects.flatMap((p) => [
+        { id: `project-open-${p.id}`, label: tr("Open project {project}", { project: p.name }), group: "Projects", run: () => go({ page: "project", id: p.id }) },
+        { id: `project-new-${p.id}`, label: tr("New task in {project}", { project: p.name }), group: "Projects", keys: route.page === "project" && route.id === p.id ? "C" : undefined, run: () => newProjectTask(p.name) },
+      ]),
+      ...(route.page === "project"
+        ? [{ id: "project-settings", label: tr("Project settings"), group: "Projects", keys: "S", run: () => window.dispatchEvent(new Event(PROJECT_SETTINGS)) }]
+        : []),
+      ...(sidebarSort.sort === "folders" && sidebarSort.projects.length
+        ? [
+            { id: "projects-fold", label: tr("Fold all projects in the sidebar"), group: "Projects", run: () => setCollapsedProjects(() => new Set(sidebarSort.projects.map((p) => p.id))) },
+            { id: "projects-unfold", label: tr("Unfold all projects in the sidebar"), group: "Projects", run: () => setCollapsedProjects(() => new Set()) },
+          ]
         : []),
       {
         id: "todos",
@@ -4961,6 +4992,10 @@ export function App() {
     // Groups stay English above (they order the list); the palette shows them in the person's language.
     return c.filter((x) => x.when !== false).map((x) => ({ ...x, group: tr(x.group) }));
   }, [
+    sidebarSort.projects,
+    sidebarSort.sort,
+    route,
+    setCollapsedProjects,
     servers,
     detailsShown,
     openLauncher,

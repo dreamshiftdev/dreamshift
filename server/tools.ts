@@ -21,7 +21,7 @@ import { fileURLToPath } from 'node:url';
 import { z } from 'zod';
 import { privateMode } from './private.ts';
 import { projectFileList, projectFiles } from './projectfiles.ts';
-import { chatProject, projectChatList, projectChatText, projectSiblings } from './projectcontext.ts';
+import { chatProject, fenced, projectChatList, projectChatText, projectSiblings } from './projectcontext.ts';
 import { type Ctx, LOCAL_CTX } from './ctx.ts';
 import { isMultiplayer, getPerson } from './people.ts';
 import { asPerson, getSettings, userName } from './settings.ts';
@@ -302,7 +302,7 @@ function taskdeskToolDefs(taskId: string, outcome: () => ToolOutcome): ToolDef[]
       if (!project) return text('No project files are available.', true);
       if (!fileId) return text(JSON.stringify(projectFileList(owner, project.id)));
       const file = projectFiles(owner, project.id).find((f) => f.id === fileId);
-      return file ? text(`${file.name}\n\n${file.text}`) : text('This file is not available in your project.', true);
+      return file ? text(fenced(`project file ${file.name}`, file.text)) : text('This file is not available in your project.', true);
     }),
     def('project_chats', "List the chats in this chat's own project. Use their IDs with read_chat.", {}, async () =>
       text(projectChatList(siblings()) || 'No sibling chats are available in this project.')),
