@@ -2145,9 +2145,10 @@ async function confirmJoin(code, { expect = '' } = {}) {
   const current = MESH ? new globalThis.URL(MESH.control || 'https://x').host : server.read(SERVER_FILE) ? new globalThis.URL(URL).host : '';
   const { response } = await dialog.showMessageBox(win, {
     type: 'question',
-    message: L('Connect to the Taskdesk server at {host}?', { host }),
-    detail: `${expect ? `${expect}\n\n` : ''}${current && current !== host ? L("This computer connects to that server's Taskdesk network, and Taskdesk opens on it instead of {current}.", { current }) : L("This computer connects to that server's Taskdesk network, and Taskdesk opens on it.")} ${L('Only connect to a server you set up yourself, with an invite link you made in Settings › Taskdesk network or a setup you started.')}`,
-    buttons: [L('Connect to {host}', { host }), L('Cancel')],
+    // A short question and button; the server's address stays in the detail, so a strange invite link still shows.
+    message: L('Join your Taskdesk network?'),
+    detail: `${L('Server: {host}', { host })}\n\n${expect ? `${expect}\n\n` : ''}${current && current !== host ? L("This computer connects to that server's Taskdesk network, and Taskdesk opens on it instead of {current}.", { current }) : L("This computer connects to that server's Taskdesk network, and Taskdesk opens on it.")} ${L('Only connect to a server you set up yourself, with an invite link you made in Settings › Taskdesk network or a setup you started.')}`,
+    buttons: [L('Join Taskdesk Network'), L('Cancel')],
     defaultId: 0,
     cancelId: 1,
     noLink: true,
