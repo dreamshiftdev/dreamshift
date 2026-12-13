@@ -22,7 +22,10 @@ export const statusFile = (c = config()) => path.join(stateDir(c), 'STATUS.json'
 export const port = (c = config()) => c.coordinatorPort ?? DEFAULT_PORT
 export const pageUrl = (c = config()) => `http://status.localhost:${port(c)}`
 export const style = (c = config()) => c.coordinatorStyle ?? 'plain'
-export const tilde = p => p.replace(HOME, '~')
+export const tilde = p => {
+  const home = HOME.endsWith(path.sep) ? HOME : HOME + path.sep
+  return p === HOME || p.startsWith(home) ? `~${p.slice(HOME.length)}` : p
+}
 
 /** name → folder of the skills the coordinator brings (today: subagents). */
 export function coordinatorSkills() {

@@ -8,7 +8,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
-import { classify, clean, counts, devName, exeOf, gather, mergeConfig, parseCwds, parseDocker, parseEtime, parseListen, parsePrs, parsePs, parseRefs, parseWorktrees, report, scan, stopPid } from '../lib/leftovers.mjs'
+import { classify, clean, counts, devName, exeOf, gather, mergeConfig, parseCwds, parseDocker, parseEtime, parseListen, parsePrs, parsePs, parseRefs, parseWorktrees, report, scan, stopPid, tilde } from '../lib/leftovers.mjs'
 import { decide, REMIND_MIN } from '../hooks/leftovers-reminder.mjs'
 
 const HOOK = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', 'hooks', 'leftovers-reminder.mjs')
@@ -121,6 +121,17 @@ function items(opts = {}) {
   return classify(snap, CONFIG)
 }
 const find = (list, kind, key) => list.find(i => i.kind === kind && (i.pid === key || i.name === key || i.path === key))
+
+test('tilde: only the home folder itself shortens, not a sibling folder with the same prefix', () => {
+  const home = os.homedir()
+  assert.equal(tilde(home), '~')
+  assert.equal(tilde(path.join(home, 'projects', 'app')), `~${path.sep}projects${path.sep}app`)
+  assert.equal(tilde(home + '2' + path.sep + 'projects' + path.sep + 'app'), home + '2' + path.sep + 'projects' + path.sep + 'app')
+  assert.equal(tilde('/w/app'), '/w/app')
+  assert.equal(tilde(''), '')
+  assert.equal(tilde(null), null)
+  assert.equal(tilde(SCRATCH), '<scratchpad abcdef12>')
+})
 
 // ---------- parsers ----------
 

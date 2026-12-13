@@ -47,7 +47,8 @@ const uniq = a => [...new Set(a)]
 export const tilde = p => {
   if (!p) return p
   const s = p.replace(/^(?:\/private)?\/tmp\/claude-\d+\/[^/]+\/([0-9a-f]{8})[^/]*\/scratchpad/, '<scratchpad $1>')
-  return s.startsWith(HOME) ? `~${s.slice(HOME.length)}` : s
+  const home = HOME.endsWith(path.sep) ? HOME : HOME + path.sep
+  return s === HOME || s.startsWith(home) ? `~${s.slice(HOME.length)}` : s
 }
 
 /** Merges "leftovers" of the active profiles and config.json over the defaults. */
