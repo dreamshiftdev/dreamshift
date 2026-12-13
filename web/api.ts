@@ -308,7 +308,8 @@ export type ProviderStub = { id: string; kind: ProviderKind; name: string; agent
 export type LoginMethod = { id: string; label: string; kind: 'terminal' | 'key' | 'browser' | 'device'; command?: string; keyName?: string; hint?: string; link?: string; /** The link came from the agent itself (ACP authMethods). */ linkFromAgent?: boolean };
 /** One entry of the add-provider wizard's list (server/providers.ts providerCatalog). */
 export type CatalogEntry = { kind: ProviderKind; agent?: string; label: string; hint: string; vendor?: string; docs?: string; installed?: boolean; install?: string; multi: boolean; account?: boolean };
-export type ProviderCatalog = { entries: CatalogEntry[]; admin: boolean; canEdit: boolean; server: boolean; shared: boolean };
+/** `existing`: the providers already added, without their live status (servers before it: missing). */
+export type ProviderCatalog = { entries: CatalogEntry[]; existing?: ProviderStub[]; admin: boolean; canEdit: boolean; server: boolean; shared: boolean };
 /** The provider signs in with an account of its own (Codex: ChatGPT, Antigravity: Google). Older servers: by kind. */
 export const signsIn = (p: Pick<ProviderStatus, 'kind' | 'signIn'>) => !!p.signIn || p.kind === 'codex' || p.kind === 'antigravity' || p.kind === 'acp';
 /** The logo of a provider (Logo.tsx): its kind, or for an ACP agent the agent itself, so each looks different. */
@@ -587,6 +588,10 @@ const rawApi = {
   // A reply that is not a list (an empty or HTML body while the service restarts) must never replace the list (lists.ts).
   // The list without the archive (server/tasklist.ts); the archive comes in pages as the person scrolls.
   tasks: () => list<Task>('/api/tasks?archived=none', 'task list'),
+  projectFiles: (id: string) => call<ProjectFile[]>('GET', `/api/projects/${encodeURIComponent(id)}/files`),
+  changeProjectFiles: (id: string, change: { name: string; text: string } | { remove: string }) =>
+    call<ProjectFile[]>('POST', `/api/projects/${encodeURIComponent(id)}/files`, change),
+  projectTasks: (id: string) => call<Task[]>('GET', `/api/tasks?project=${encodeURIComponent(id)}`),
   /** One page of the archive, newest first: `before` is the last page's `next`, `q` a search. */
   archive: (before?: string | null, q?: string) => {
     const p = new URLSearchParams();
@@ -694,7 +699,7 @@ const rawApi = {
   clear: (id: string) => call<{ ok: boolean; already?: boolean }>('POST', `/api/tasks/${id}/clear`, {}),
   /** A task that waits for room starts on this server now (server/placement.ts). */
   startNow: (id: string) => call<{ ok: boolean }>('POST', `/api/tasks/${id}/start-now`, {}),
-  create: (body: { prompt: string; cwd: string; model: string; provider?: string; place?: string; id?: string; incognito?: boolean; voice?: string; /** the voice is dictated text sent before it was ready (a plain message) */ voiceText?: boolean; /** repeat on this schedule (web/repeat.ts); the first run is now */ repeat?: { cron: string; about?: string }; /** the model's options (web/modeloptions.ts) */ traits?: Traits }) => call<Task>('POST', '/api/tasks', body),
+  create: (body: { prompt: string; cwd: string; model: string; projectId?: string; provider?: string; place?: string; id?: string; incognito?: boolean; voice?: string; /** the voice is dictated text sent before it was ready (a plain message) */ voiceText?: boolean; /** repeat on this schedule (web/repeat.ts); the first run is now */ repeat?: { cron: string; about?: string }; /** the model's options (web/modeloptions.ts) */ traits?: Traits }) => call<Task>('POST', '/api/tasks', body),
   /** Hands a to-do to a new task: an own one (`id`) or one of a done card (`task` + `index`). The agent does it and ticks it. */
   todoTask: (todo: { id: string } | { task: string; index: number }, note?: string) => call<Task>('POST', '/api/tasks', { todo, ...(note?.trim() ? { prompt: note.trim() } : {}) }),
   /** `note`: the person's own text along with a picked option ("option + note", docs/cards.md). */
@@ -1095,7 +1100,7 @@ const rawApi = {
   accountRemove: (id: string) => call<{ ok: boolean }>('POST', `/api/accounts/${encodeURIComponent(id)}/delete`, {}),
   accountCap: (id: string, cap: UsageCap) => call<{ ok: boolean; cap: UsageCap | null; resumed: number }>('POST', `/api/accounts/${encodeURIComponent(id)}/cap`, cap),
   accountCheck: (id: string) => call<{ ok: boolean; resumed: number }>('POST', `/api/accounts/${encodeURIComponent(id)}/check`, {}),
-  addAccount: (body: { email?: string; account?: string }) => call<AddFlow>('POST', '/api/accounts/add', body),
+  addAccount: (body: { email?: string; account?: string; connectors?: boolean }) => call<AddFlow>('POST', '/api/accounts/add', body),
   addAccountStatus: (id: string) => call<AddFlow>('POST', `/api/accounts/add/${encodeURIComponent(id)}`, {}),
   addAccountCode: (id: string, code: string) => call<AddFlow>('POST', `/api/accounts/add/${encodeURIComponent(id)}/code`, { code }),
   addAccountCancel: (id: string) => call<unknown>('POST', `/api/accounts/add/${encodeURIComponent(id)}/cancel`, {}),
@@ -1250,6 +1255,8 @@ export type TeamAccount = Account & {
   rank: number | null;
   hasToken: boolean;
   importedFromEnv: boolean;
+  /** A full login of its owner: their tasks get their claude.ai connectors. */
+  connectors?: boolean;
   /** What decides whether tasks use it. */
   state?: 'ok' | 'limited' | 'capped' | 'problem' | 'rejected' | 'no-token';
   /** Its usage cap per window (%): tasks stop using it there; null: none. */
@@ -1313,8 +1320,11 @@ export type Fallback = { by: 'order' | 'room'; order: string[] };
 export type Settings = { fallback?: Fallback; /** the person's time zone as their app reported it (server/cronzone.ts) */ timeZone?: string | null; name: string; onboardedAt: number | null; use: Use; keepAwake: boolean; awakeServer?: boolean; awakeComputerUse?: boolean; useMac?: UseMac; macTasks?: number | null; captchaOnComputer?: boolean; memory?: MemoryMode; onlyMine?: boolean; sameTask?: boolean; quietFyi?: boolean; smartOrder?: boolean; namesInAppLanguage?: boolean; bringToFront?: boolean; routeMode?: RouteMode; bots?: boolean; appsBoxClosed?: boolean; voice?: boolean; language?: Language; fullContext?: boolean; sidebar?: Sidebar; features?: FeatureSettings; gitSeen?: boolean; favorites?: Favorite[]; /** how long done to-dos stay on the board (web/issues.ts) */ doneWindow?: DoneWindow };
 /** A model the person starred in the model picker (server/settings.ts Favorite). */
 export type Favorite = { provider: string; model: string };
-/** How the sidebar lists tasks (server/settings.ts Sidebar). */
-export type Sidebar = { sort: 'list' | 'groups' | 'folders'; folders: string[]; taskFolders: Record<string, string> };
+export type ProjectFile = { id: string; name: string };
+export type ProjectAppearance = { icon?: 'star' | 'code'; color?: 'green' | 'amber' };
+export type SidebarProject = { id: string; name: string; cwd?: string; instructions?: string } & ProjectAppearance;
+/** A person's sidebar layout, projects, and chat membership by project ID. */
+export type Sidebar = { sort: 'list' | 'groups' | 'folders'; projects: SidebarProject[]; taskProjects: Record<string, string> };
 /** How Automatic picks (server/modelroute.ts). */
 export type RouteMode = 'economy' | 'balanced' | 'quality';
 /** Keep awake (⇧W): on = the Mac does not sleep while a task works; ready = the pmset sudoers rule exists, else command sets it up. */

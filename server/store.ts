@@ -172,8 +172,10 @@ export type Task = {
   work?: WorkItem[];
   /** A fresh scheduled run in progress (its own session), see FreshRun. */
   freshRun?: FreshRun | null;
-  /** The last fresh run that ended with a card still open: an answer to that card goes on in its session. */
-  freshCards?: FreshRun | null;
+  /** Fresh runs that ended with a card still open, one per run (#1812: two overlapping fresh runs can each leave
+   *  a card; a single slot would let the second overwrite the first's): an answer to one of those cards goes on
+   *  in its own run's session. */
+  freshCards?: FreshRun[] | null;
   /** Fresh runs happened since the task's own session last ran: its next turn gets what they did (since this time). */
   freshSince?: number | null;
   /** A card waits for the person (a question, a Mac command): the task shows in Needs input, also while its agent still
@@ -272,8 +274,8 @@ export type Command = { label: string; command: string; cwd?: string; secret?: b
  *  the task's new title while it waits in Later (why to look at it again; laterTitle in runner.ts writes one without). */
 /** `more`: a rare choice of a "Taskdesk suggests" card; the web shows it in the card's ⋯ menu (its key 1–9 still works). */
 export type Option = { label: string; reply?: string; description?: string; kind?: 'remind'; at?: string; title?: string; more?: boolean };
-/** A button on the done card: "here" sends `reply` to this session; "new" archives this task and starts a new one with
- *  `prompt`; "remind" hides the task until `at` and then brings it back (and sends `reply` to the agent, if set), with
+/** A button on the done card: "here" sends `reply` to this session; "new" starts a new task with `prompt` (this one
+ *  stays open); "remind" hides the task until `at` and then brings it back (and sends `reply` to the agent, if set), with
  *  `title` as the task's title while it waits (see Option). */
 export type NextStep = { label: string; description?: string; kind: 'here' | 'new' | 'remind'; reply?: string; prompt?: string; at?: string; title?: string };
 /** Something left that only the person can do. While any is open, the done card offers no Archive. */
@@ -426,7 +428,11 @@ function load(): Task[] {
       }
     }
   }
-  return fromDisk(list as (Task & { commandsRef?: string })[], commands);
+  const out = fromDisk(list as (Task & { commandsRef?: string })[], commands);
+  // freshCards was a single FreshRun before #1812; a tasks.json from before that still has one as an object. Read
+  // as a one-item list so its card still resolves instead of silently never matching again.
+  for (const t of out) if (t.freshCards && !Array.isArray(t.freshCards)) t.freshCards = [t.freshCards as unknown as FreshRun];
+  return out;
 }
 
 // A failed write (disk full, ENOSPC) must never stop the service: a crash ends every running session and the
@@ -897,7 +903,7 @@ export function trimEventsTo(budget: number): number {
   trimEvents('', budget);
   return loadedSize;
 }
-/** Whether a task's event list is in memory now (tests). */
+/** Whether a task's event list is in memory. A failed read leaves it unloaded. */
 export const eventsLoaded = (taskId: string) => events.has(taskId);
 setInterval(() => sweepEvents(), 60_000).unref();
 
@@ -1050,7 +1056,7 @@ function syncNow(taskId: string, ev: Extract<ChatEvent, { kind: 'tool' }>) {
 }
 
 /** Whether a card of the task waits for the person: not answered, not closed, not still with the orchestrator. */
-export const hasOpenCard = (taskId: string) => askEvents(taskId).some((e) => e.kind === 'ask' && !e.answered && !e.closed && !e.deciding);
+export const hasOpenCard = (taskId: string) => askEvents(taskId).some((e) => e.kind === 'ask' && !e.hidden && !e.answered && !e.closed && !e.deciding);
 
 /** A card Taskdesk itself suggests (a merge, split or move, a bug report, a budget, a security or dictation step),
  *  not one that holds the agent: a Mac command card (`mac`) waits for the person like a question. */
@@ -1062,7 +1068,7 @@ export const isTakeover = (e: ChatEvent): boolean => e.kind === 'ask' && e.propo
 /** Whether the task waits on a card of the person (Task.asking): a question card always; a suggestion only once its
  *  agent stopped, so a task whose agent still works stays in Working with "Taskdesk suggests" below its chat. */
 export function waitsOnCard(taskId: string, working: boolean): boolean {
-  return askEvents(taskId).some((e) => e.kind === 'ask' && !e.answered && !e.closed && !e.deciding && !isTakeover(e) && (!working || !isSuggestion(e)));
+  return askEvents(taskId).some((e) => e.kind === 'ask' && !e.hidden && !e.answered && !e.closed && !e.deciding && !isTakeover(e) && (!working || !isSuggestion(e)));
 }
 const agentWorks = (t: Task) => t.busy || t.status === 'working';
 
@@ -1074,7 +1080,7 @@ export function openSignInCards(person: string | null, since = 4 * 60 * 60_000):
   const from = Date.now() - since;
   for (const t of tasks) {
     if ((t.updatedAt ?? 0) < from || (person !== null && t.owner !== person)) continue;
-    for (const e of askEvents(t.id)) if (e.kind === 'ask' && e.browser && e.at >= from) out.push({ url: e.browser, at: e.at, open: !e.answered && !e.closed && !e.deciding });
+    for (const e of askEvents(t.id)) if (e.kind === 'ask' && e.browser && e.at >= from) out.push({ url: e.browser, at: e.at, open: !e.hidden && !e.answered && !e.closed && !e.deciding });
   }
   return out;
 }

@@ -104,6 +104,11 @@ export function Help({ onClose, server = false, caps: given, whatsapp = false }:
     ['P', 'Pause or resume'],
     ['S', 'Edit schedule'],
     ['⌫, then ⌫', 'Delete the schedule'],
+    ['#Project page', ''],
+    ['C', 'New task in the project'],
+    ['J / K, ↵', 'Move, open the chat'],
+    ['S', 'Project settings: folder, instructions, icon and color'],
+    ['⌘K', 'Open a project, start a task in one, fold or unfold them all'],
     ['#To-dos page', ''],
     ['C', 'New to-do: ↵ to the list (Mine: to me), ⇧↵ I do it, ⌘↵ an agent does it'],
     ['J / K, ↵', 'Move, open the details'],
@@ -185,6 +190,7 @@ export function Help({ onClose, server = false, caps: given, whatsapp = false }:
     ['⇧V', 'Preview: full screen (Esc goes back)'],
     ['Drag a divider', 'Column width; double-click resets; ← → when focused'],
     ['P', 'Pick an element in the preview (desktop app)'],
+    ['⇧⌘S', 'Screenshot of the preview or the server browser (desktop app for the preview)'],
     ['⌥⇧R', 'Preview: restart its dev server'],
     ['⌘[ / ⌘]   or   ⌘← / ⌘→', 'Preview: back / forward'],
     ['⌘↑', 'Preview: back to the page the agent opened'],
@@ -224,7 +230,15 @@ export function Help({ onClose, server = false, caps: given, whatsapp = false }:
     ['⇧I', 'Connect phone'],
     ...(whatsapp ? ([['⇧H', 'WhatsApp: talk to your agent from WhatsApp']] as [string, string][]) : []),
     ['⇧B', server ? 'Server browser' : 'Taskdesk Chrome'],
-    ...(server ? ([['⇧V', 'Server browser: docked / full screen']] as [string, string][]) : []),
+    ...(server
+      ? ([
+          ['⇧V', 'Server browser: docked / full screen'],
+          ['⌘L', 'Server browser or preview: the address bar (↑ ↓ suggestions, Tab completes, ⇧⌦ removes one)'],
+          ['⌘T   ⌘⇧T', 'Server browser: new tab / the last closed tab again'],
+          ['⌘1 – ⌘9   ⌃Tab', 'Server browser: go to a tab / the next tab'],
+          ['⌘W', 'Server browser: close the tab'],
+        ] as [string, string][])
+      : []),
     ['⇧Q', 'Report a bug or share an idea with the Taskdesk team'],
     ['⇧S', 'Setup session'],
     ['⇧U', 'Update Taskdesk'],
@@ -752,6 +766,7 @@ export function AccountSwitch({
   if (adding)
     return (
       <ProviderWizard
+        existing={providers}
         onClose={(result) => {
           setAdding(false);
           if (result?.provider) {

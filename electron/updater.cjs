@@ -300,6 +300,16 @@ function updateExe(execPath = process.execPath) {
   return path.resolve(path.dirname(execPath), '..', 'Update.exe');
 }
 
+/**
+ * The sign-in entry of a Squirrel install (app.setLoginItemSettings): Update.exe --processStart Taskdesk.exe, which
+ * starts the newest app-<version>\ folder. The args go in bare: Electron quotes each one itself when it writes the
+ * Run key (AddQuoteForArg), so a name quoted here reached Update.exe as "Taskdesk.exe", quotes included, and Squirrel
+ * failed with "Illegal characters in path": Taskdesk never started at sign-in.
+ */
+function loginItem(openAtLogin, execPath = process.execPath) {
+  return { openAtLogin, path: updateExe(execPath), args: ['--processStart', path.basename(execPath)] };
+}
+
 // The AppUserModelID Squirrel writes into the shortcuts it makes: com.squirrel.<nuspec id>.<exe without .exe>
 // (scripts/build-desktop.mjs: name 'taskdesk', exe Taskdesk.exe). The installed app must claim exactly this id, so
 // the taskbar finds its shortcut (icon, name, how to start it again) and notifications work.
@@ -414,7 +424,11 @@ function uninstallCleanup({ execPath = process.execPath, exists = fs.existsSync,
   // the settings than a question nobody answers.
   const silentCheck = `$env:TASKDESK_UNINSTALL_SILENT = '1'; try { $cl = (Get-CimInstance Win32_Process -Filter 'ProcessId=${Number(parentPid) || 0}').CommandLine; if ($cl -and $cl -notmatch '(^|\\s)(-s|--silent)(\\s|$)') { $env:TASKDESK_UNINSTALL_SILENT = '0' } } catch {}`;
   const launcher = `${silentCheck}; Start-Process -FilePath powershell.exe -WindowStyle Hidden -WorkingDirectory $env:TEMP -ArgumentList '-NoProfile','-NonInteractive','-WindowStyle','Hidden','-EncodedCommand','${inner}'`;
-  return { file: 'powershell.exe', args: ['-NoProfile', '-NonInteractive', '-WindowStyle', 'Hidden', '-EncodedCommand', enc(launcher)], root, script, scriptPath, launcher };
+  // The launcher goes in as plain text (-Command), not encoded: McAfee's Real Protect stops an encoded PowerShell that
+  // starts another hidden encoded one as malware (RealProtect.DecodedPowershell), CreateProcess fails (Node: spawn
+  // UNKNOWN), and the uninstall neither asked nor cleaned up. Plain, nothing in it needs quoting: no path, no double
+  // quote, only a pid and the inner command's base64.
+  return { file: 'powershell.exe', args: ['-NoProfile', '-NonInteractive', '-WindowStyle', 'Hidden', '-Command', launcher], root, script, scriptPath, launcher };
 }
 
 /** The app's own files in `%USERPROFILE%\.taskdesk` on Windows (no service runs there), for "delete my settings". */
@@ -442,7 +456,7 @@ function handleSquirrelEvent(app, argv = process.argv) {
   else if (event === 'uninstall') {
     // Taskdesk no longer starts at sign-in, then the shortcuts go.
     try {
-      app.setLoginItemSettings({ openAtLogin: false, path: updateExe(), args: ['--processStart', `"${exe}"`] });
+      app.setLoginItemSettings(loginItem(false));
     } catch {}
     // The app quits once the shortcuts are gone and the cleanup's launcher handed over (at most 10 s).
     let open = 2;
@@ -553,6 +567,7 @@ function setup({ app, autoUpdater, net, log = () => {}, onChange = () => {}, onP
 
   autoUpdater.on('error', (err) => {
     busy = false;
+    installWhenReady = false;
     log('error', err?.message || err);
     if (installing) {
       installing = false;
@@ -564,6 +579,7 @@ function setup({ app, autoUpdater, net, log = () => {}, onChange = () => {}, onP
   });
   autoUpdater.on('update-not-available', () => {
     busy = false;
+    installWhenReady = false;
     set('latest');
   });
   autoUpdater.on('update-available', () => set('downloading'));
@@ -571,7 +587,10 @@ function setup({ app, autoUpdater, net, log = () => {}, onChange = () => {}, onP
     busy = false;
     set('ready');
     log('downloaded', version);
-    if (installWhenReady) install();
+    if (installWhenReady) {
+      installWhenReady = false;
+      install();
+    }
   });
 
   async function check() {
@@ -830,4 +849,4 @@ function setupLinux({ app, net, shell, kind, appImage = process.env.APPIMAGE, re
   };
 }
 
-module.exports = { uninstallCleanup, windowsHomeFiles, wantsUpdateNow, shownOf, channelOf, channelFile, updateChannel, setUpdateChannel, startChannel, firstChannel, ownChannel, pointerTag, isHotfixRelease, releaseSource, squirrelEvent, pickRelease, pickMacRelease, macAssets, MAC_ZIP, MAC_FEED, newer, downloadedBytes, updateExe, windowsIdentity, handleSquirrelEvent, setup, linuxAsset, pickLinuxRelease, parseSums, swapAppImage, setupLinux, REPO, SQUIRREL_ID };
+module.exports = { uninstallCleanup, windowsHomeFiles, wantsUpdateNow, shownOf, channelOf, channelFile, updateChannel, setUpdateChannel, startChannel, firstChannel, ownChannel, pointerTag, isHotfixRelease, releaseSource, squirrelEvent, pickRelease, pickMacRelease, macAssets, MAC_ZIP, MAC_FEED, newer, downloadedBytes, updateExe, loginItem, windowsIdentity, handleSquirrelEvent, setup, linuxAsset, pickLinuxRelease, parseSums, swapAppImage, setupLinux, REPO, SQUIRREL_ID };

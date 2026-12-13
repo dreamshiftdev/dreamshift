@@ -8,7 +8,7 @@ import { serverAccountsHere } from '../privatelogin.ts';
 import { DEMO, DEMO_CONNECTIONS, DEMO_LOGIN, allowedOrigin, json, readBody, route } from './router.ts';
 import { providerLimitedUntil, resumeLimited, resumeOnServerAccount } from '../runner.ts';
 import { agentSpec } from '../acpagents.ts';
-import { type Provider, type ProviderStatus, KINDS, accountOf as providerAccount, addProvider, allModels, demoPending, demoSignIn, getProvider, providerCatalog, providerModels, keyCommand, listProviders, providerEmail, providerStatus, refreshSignInModels, removeProvider, updateProvider } from '../providers.ts';
+import { type Provider, type ProviderStatus, KINDS, accountOf as providerAccount, addProvider, allModels, catalogExisting, demoPending, demoSignIn, getProvider, providerCatalog, providerModels, keyCommand, listProviders, providerEmail, providerStatus, refreshSignInModels, removeProvider, updateProvider } from '../providers.ts';
 import { forgetProbe, openAgent } from '../acpprobe.ts';
 import {
   reloginNow,
@@ -16,7 +16,7 @@ import {
   accountOf,
   accountLoginCommand,
   addAccountCancel,
-  addAccountCode,
+  addAccountCodeAny,
   addAccountStatus,
   checkAccountAgain,
   setAccountCap,
@@ -39,7 +39,7 @@ import {
   connections,
   hasKit,
 } from '../accounts.ts';
-import type { Ctx } from '../ctx.ts';
+import { byAgent, type Ctx } from '../ctx.ts';
 import type http from 'node:http';
 /** Anthropic's installer for Claude Code (into ~/.local/bin), the command scripts/install.sh names. */
 export const CLAUDE_INSTALL = 'curl -fsSL https://claude.ai/install.sh | bash';
@@ -101,7 +101,7 @@ async function multiplayer(ctx: Ctx, req: http.IncomingMessage, res: http.Server
     if (parts[2] === 'order' && parts.length === 3) return json(res, 200, { ok: true, order: setAccountOrder(ctx, body.order) });
     if (parts[2] === 'add' && parts.length === 3) return json(res, 200, await startAddAccount(ctx, body));
     if (parts[2] === 'add' && parts[3] && parts.length === 4) return json(res, 200, addAccountStatus(ctx, parts[3]));
-    if (parts[2] === 'add' && parts[3] && parts[4] === 'code') return json(res, 200, addAccountCode(ctx, parts[3], String(body.code ?? '')));
+    if (parts[2] === 'add' && parts[3] && parts[4] === 'code') return json(res, 200, await addAccountCodeAny(ctx, parts[3], String(body.code ?? '')));
     if (parts[2] === 'add' && parts[3] && parts[4] === 'cancel') return json(res, 200, addAccountCancel(ctx, parts[3]) ?? { ok: true });
     if (parts[2] && parts[3] === 'sharing') return json(res, 200, { ok: true, sharedWith: setAccountSharing(ctx, parts[2], body) });
     if (parts[2] && parts[3] === 'env-removed') {
@@ -191,7 +191,7 @@ export async function finishOpenRouter(person: string | null, flow: { provider: 
 
 /** Register the requester before returning the id so their terminal socket can attach. */
 export function openAccountTerminal(ctx: Ctx, options: Parameters<typeof openTerminal>[0]): string {
-  const id = openTerminal(options);
+  const id = openTerminal({ ...options, person: !byAgent(ctx) });
   trackTerminal(id, ctx.person);
   return id;
 }
@@ -299,12 +299,7 @@ export function register(router: Router) {
         // Models page can lay out every section with skeleton cards at once and fill each vendor in as its status lands.
         if (url.searchParams.get('fast') === '1')
           return json(res, 200, {
-            providers: listProviders().map((p) => ({
-              id: p.id,
-              kind: p.kind,
-              name: p.name,
-              ...(p.agent ? { agent: p.agent } : {}),
-            })),
+            providers: catalogExisting(),
             use: shownUse(getSettings().use),
             routeMode: getSettings().routeMode ?? 'balanced',
             subscriptions: subscriptionsFor(ctx.person).map((p) => p.id),
@@ -354,6 +349,8 @@ export function register(router: Router) {
       const admin = isAdmin(ctx);
       return json(res, 200, {
         entries: providerCatalog().map((e) => (admin ? e : { ...e, install: undefined })),
+        // The providers already added, as ?fast=1 lists them: step 1 shows its Added badges without the live checks.
+        existing: catalogExisting(),
         admin,
         canEdit: editsProviders(ctx),
         server: isServer(),
