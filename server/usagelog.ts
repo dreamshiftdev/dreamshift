@@ -12,6 +12,7 @@ import type { CodexUsageRow } from '../kit/lib/codexusage.mjs';
 import path from 'node:path';
 import { DATA_DIR, getEvents, getTask, listTasks } from './store.ts';
 import { isClaude, priceFor, priceIn, priceList, type Price } from './prices.ts';
+import { wallOf } from '../web/wallclock.ts';
 
 export type UsageKind = 'task' | 'workflow' | 'subagent' | 'orchestrator' | 'taskdesk' | 'outside';
 export const KINDS: UsageKind[] = ['task', 'workflow', 'subagent', 'orchestrator', 'taskdesk', 'outside'];
@@ -113,8 +114,9 @@ export function paidPerUse(r: Pick<UsageRow, 'm' | 'v' | 'metered'>): boolean {
 /** The $ a row really cost: its list price when paid per use, else 0 (the subscription or plan covers it). */
 export const paidOf = (r: UsageRow) => (paidPerUse(r) ? costOf(r) : 0);
 
-/** 00:00–07:00 local: scheduled runs and long agents fill the limits while nobody watches. */
-export const isNight = (t: number) => new Date(t).getHours() < 7;
+/** 00:00–07:00 where the person is (`tz`, else the server's zone): scheduled runs and long agents fill the limits
+ *  while nobody watches. */
+export const isNight = (t: number, tz?: string | null) => new Date(wallOf(t, tz ?? undefined)).getUTCHours() < 7;
 
 export function family(m: string): string {
   if (!isClaude(m)) return 'Other';
@@ -513,7 +515,7 @@ export function whyExpensive(a: Agg & { opus: number; kinds?: Partial<Record<Usa
  * The summary of `rows` (already the rows the person may see). `names`: person id → name; `title`: the title of a
  * task or outside session id.
  */
-export function summarize(rows: UsageRow[], o: { from: number; to: number; names?: (id: string) => string; title?: (id: string) => string | undefined; category?: (id: string) => Category | undefined; now?: number }): UsageSummary {
+export function summarize(rows: UsageRow[], o: { from: number; to: number; names?: (id: string) => string; title?: (id: string) => string | undefined; category?: (id: string) => Category | undefined; now?: number; zoneOf?: (person: string) => string | null | undefined }): UsageSummary {
   const total = blank();
   const people = new Map<string, Agg>();
   const kinds = new Map<string, Agg>();
@@ -540,7 +542,7 @@ export function summarize(rows: UsageRow[], o: { from: number; to: number; names
     parts.output += cp.output;
     parts.cacheRead += cp.cacheRead;
     parts.cacheWrite += cp.cacheWrite;
-    if (isNight(r.t)) night += c;
+    if (isNight(r.t, o.zoneOf?.(r.p ?? 'unknown'))) night += c;
     add(total, r, c);
     const get = (m: Map<string, Agg>, k: string) => m.get(k) ?? (m.set(k, blank()), m.get(k)!);
     add(get(people, r.p ?? 'unknown'), r, c);
