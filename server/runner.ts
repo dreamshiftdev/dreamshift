@@ -443,9 +443,13 @@ export async function placeDecision(task: Task, text: string): Promise<PlaceDeci
   const attempt = placing.get(task.id);
   if (attempt && !noRoom) attempt.reserved = true;
   const folder = await placementDeps.folder(person, task.cwd);
+  const work = await placementDeps.work(person, task, folder, getEvents(task.id));
   if (placing.get(task.id) !== attempt) return null;
-  const need = serverNeed(task, folder, runsElsewhere(getProvider(task.provider)), text);
+  const need = serverNeed(task, folder, runsElsewhere(getProvider(task.provider)), text, work);
   const d = decide(mode, busy, noRoom, need, task.placeWait ? Date.now() - task.placeWait.since : 0);
+  // It would have gone to the computer (the server is busy, or the person prefers the computer) but must stay: say
+  // why in the task, once per reason, so nobody wonders why the server stays full.
+  if (need && d.where === 'server' && (busy || mode === 'prefer')) noteStay(task.id, need);
   if (d.where !== 'mac') return d;
   // The folder first (a clone with the computer's own git login): when the computer cannot get it, the turn stays here
   // instead of ending in an error the person never caused.
@@ -457,6 +461,13 @@ export async function placeDecision(task: Task, text: string): Promise<PlaceDeci
   if (!failed) return d;
   addEvent(task.id, { kind: 'status', text: `Your computer could not take this task (${failed}), so it goes on on ${hubName()}.` });
   return { where: 'server', reason: `${mac.name} could not get the folder` };
+}
+
+/** "Stays on <server>: <reason>" as an activity row, unless the task's last placement row says the same. */
+function noteStay(taskId: string, reason: string) {
+  const text = `Stays on ${hubName()}: ${reason}`;
+  const last = getEvents(taskId).findLast((e) => e.kind === 'activity' && (e as { act?: string }).act === 'place');
+  if ((last as { text?: string } | undefined)?.text !== text) activity(taskId, 'place', text);
 }
 
 /** Puts the task on the person's computer before its turn: the next session starts there with a handover of the chat. */
