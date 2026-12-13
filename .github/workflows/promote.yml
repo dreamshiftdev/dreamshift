@@ -263,6 +263,7 @@ jobs:
     name: Desktop app
     permissions:
       contents: write
+      actions: read # desktop-channel.yml downloads the build's artifact (a called workflow gets at most these)
     uses: ./.github/workflows/desktop-channel.yml
     with:
       channel: ${{ needs.plan.outputs.to }}
