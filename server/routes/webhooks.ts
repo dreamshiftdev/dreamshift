@@ -5,6 +5,7 @@ import os from 'node:os';
 import type { Ctx } from '../ctx.ts';
 import { ctxPerson, insideHome, personHome } from '../authz.ts';
 import { isServer, publicHosts } from '../mode.ts';
+import { meshConfig } from '../mesh.ts';
 import { getPerson, isMultiplayer } from '../people.ts';
 import { asPerson } from '../settings.ts';
 import {
@@ -21,8 +22,10 @@ import {
   revokeWebhook,
   updateWebhook,
   verifyWebhookToken,
+  webhookEvent,
   webhookTaskNote,
 } from '../webhooks.ts';
+import { idempotent } from '../idempotency.ts';
 import { allowedHost, expandHome, json, readBody, requestHost, route, type Router } from './router.ts';
 import { replyTaskFromWebhook, startTaskFromWebhook } from './tasks.ts';
 
@@ -30,14 +33,45 @@ const byAgent = (ctx: Ctx) => ctx.actor.kind === 'agent' || !!ctx.via;
 
 const LOCAL_HOSTS = new Set(['127.0.0.1', 'localhost', 'taskdesk.localhost']);
 
-/** Base URL shown in Settings when copying a webhook URL. */
-export function webhookBaseUrl(req: http.IncomingMessage): string {
-  const pub = publicHosts().find((h) => !h.endsWith('.mesh.internal'));
-  if (isServer() && pub) return `https://${pub}`;
-  const host = requestHost(req);
-  if (host && !LOCAL_HOSTS.has(host.toLowerCase())) return `https://${host}`;
-  const rawHost = typeof req.headers.host === 'string' && req.headers.host.trim() ? req.headers.host.trim() : '127.0.0.1:5270';
-  return `http://${rawHost}`;
+/** A name only a private network reaches: a tailnet (MagicDNS `*.ts.net`, a 100.64/10 address), the server's name on
+ *  its Taskdesk network, the Taskdesk network's own control host (Headscale holds 443 there), this machine. CI or
+ *  Sentry cannot post to it, so Settings never offers it as public (Tailscale Funnel may make a ts.net name public, but
+ *  Taskdesk cannot tell, so it says so instead). Pure. */
+export function privateWebhookHost(host: string, mesh: { name?: string | null; control?: string | null } = {}): boolean {
+  const h = host.toLowerCase().replace(/:\d+$/, '');
+  if (LOCAL_HOSTS.has(h) || h.endsWith('.localhost') || h.endsWith('.local')) return true;
+  if (h.endsWith('.ts.net') || h.endsWith('.mesh.internal')) return true;
+  if (/^100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.\d+\.\d+$/.test(h)) return true;
+  if (mesh.name && h === mesh.name.toLowerCase()) return true;
+  if (mesh.control) {
+    try {
+      if (h === new URL(mesh.control).hostname.toLowerCase()) return true;
+    } catch {}
+  }
+  return false;
+}
+
+/** The webhook base Settings shows and whether the internet can reach it (pure): a public name of the server first
+ *  (TASKDESK_PUBLIC_HOSTS, e.g. behind a reverse proxy), else the address this page came from, marked private. */
+export function pickWebhookBase(o: { server: boolean; publicHosts: string[]; requestHost: string | null; rawHost: string | null; mesh?: { name?: string | null; control?: string | null } }): { url: string; public: boolean } {
+  const priv = (h: string) => privateWebhookHost(h, o.mesh);
+  const pub = o.publicHosts.find((h) => !priv(h));
+  if (o.server && pub) return { url: `https://${pub}`, public: true };
+  const host = o.requestHost;
+  if (host && !LOCAL_HOSTS.has(host.toLowerCase())) return { url: `https://${host}`, public: !priv(host) };
+  return { url: `http://${o.rawHost || '127.0.0.1:5270'}`, public: false };
+}
+
+/** Base URL shown in Settings when copying a webhook URL, and whether it is reachable from the internet. */
+export function webhookBase(req: http.IncomingMessage): { url: string; public: boolean } {
+  const cfg = meshConfig();
+  return pickWebhookBase({
+    server: isServer(),
+    publicHosts: publicHosts(),
+    requestHost: requestHost(req),
+    rawHost: typeof req.headers.host === 'string' && req.headers.host.trim() ? req.headers.host.trim() : null,
+    mesh: { name: process.env.TASKDESK_MESH_NAME?.trim() || null, control: cfg?.control ?? null },
+  });
 }
 
 async function readRawBody(req: http.IncomingMessage, limit: number): Promise<{ ok: true; raw: string } | { ok: false; status: 413; error: string }> {
@@ -92,53 +126,66 @@ export async function handleIncomingWebhook(
     return;
   }
 
-  const rl = checkWebhookRateLimit(rec.id);
-  if (!rl.ok) {
-    res.writeHead(429, {
-      'content-type': 'application/json',
-      'retry-after': String(rl.retryAfterSeconds),
-      'cache-control': 'no-store',
-    });
-    res.end(JSON.stringify({ error: 'Rate limit exceeded. Try again later.' }));
+  const ev = webhookEvent(req.headers);
+  // GitHub checks a new hook with a ping; answering it with an error marks the hook as failing there.
+  if (ev?.sender === 'GitHub' && ev.event === 'ping') {
+    req.resume();
+    json(res, 200, { ok: true });
     return;
   }
 
-  const bodyRes = await readRawBody(req, WEBHOOK_BODY_LIMIT);
-  if (!bodyRes.ok) {
-    json(res, bodyRes.status, { error: bodyRes.error });
-    return;
-  }
-
-  const parsed = parseWebhookPayload(bodyRes.raw, String(req.headers['content-type'] ?? 'application/json'));
-  if (!parsed.ok) {
-    json(res, 400, { error: parsed.error });
-    return;
-  }
-
-  const payload = parsed.payload;
-  const prompt = formatWebhookPrompt(rec.name, payload);
-  const ctx: Ctx = { person: rec.person, actor: { kind: 'system' } };
-  const startTask = deps.startTask ?? startTaskFromWebhook;
-  const replyTask = deps.replyTask ?? replyTaskFromWebhook;
-
-  const result = await asPerson(rec.person, async () => {
-    if (payload.taskId) {
-      if (!rec.allowReply) {
-        return { status: 403, body: { error: 'This webhook is not allowed to reply to existing tasks.' } };
-      }
-      return replyTask(ctx, payload.taskId, { prompt, webhookName: rec.name });
+  // A sender that delivers again (a timeout, a 5xx, Redeliver) gets the first answer instead of starting a second
+  // task: GitHub, Sentry and Linear by their delivery id, anything else by an Idempotency-Key. Called before anything
+  // awaits, so the body is hashed as it comes in.
+  await idempotent(`webhook:${rec.id}`, req, res, async () => {
+    const rl = checkWebhookRateLimit(rec.id);
+    if (!rl.ok) {
+      res.writeHead(429, {
+        'content-type': 'application/json',
+        'retry-after': String(rl.retryAfterSeconds),
+        'cache-control': 'no-store',
+      });
+      res.end(JSON.stringify({ error: 'Rate limit exceeded. Try again later.' }));
+      return;
     }
-    return startTask(ctx, {
-      title: payload.title,
-      prompt,
-      cwd: payload.cwd ?? rec.cwd,
-      note: webhookTaskNote(rec.name, payload.source),
-      webhookName: rec.name,
-    });
-  });
 
-  if (result.status < 400) recordWebhookUse(rec.id);
-  json(res, result.status, result.body);
+    const bodyRes = await readRawBody(req, WEBHOOK_BODY_LIMIT);
+    if (!bodyRes.ok) {
+      json(res, bodyRes.status, { error: bodyRes.error });
+      return;
+    }
+
+    const parsed = parseWebhookPayload(bodyRes.raw, String(req.headers['content-type'] ?? 'application/json'), ev);
+    if (!parsed.ok) {
+      json(res, 400, { error: parsed.error });
+      return;
+    }
+
+    const payload = parsed.payload;
+    const prompt = formatWebhookPrompt(rec.name, payload);
+    const ctx: Ctx = { person: rec.person, actor: { kind: 'system' } };
+    const startTask = deps.startTask ?? startTaskFromWebhook;
+    const replyTask = deps.replyTask ?? replyTaskFromWebhook;
+
+    const result = await asPerson(rec.person, async () => {
+      if (payload.taskId) {
+        if (!rec.allowReply) {
+          return { status: 403, body: { error: 'This webhook is not allowed to reply to existing tasks.' } };
+        }
+        return replyTask(ctx, payload.taskId, { prompt, webhookName: rec.name });
+      }
+      return startTask(ctx, {
+        title: payload.title,
+        prompt,
+        cwd: payload.cwd ?? rec.cwd,
+        note: webhookTaskNote(rec.name, payload.source),
+        webhookName: rec.name,
+      });
+    });
+
+    if (result.status < 400) recordWebhookUse(rec.id);
+    json(res, result.status, result.body);
+  }, Date.now(), ev?.delivery);
 }
 
 /** Registers authenticated management routes `/api/webhooks` and `/api/webhooks/:id`. */
@@ -149,7 +196,8 @@ export function register(router: Router) {
 
     if (parts.length === 2 && method === 'GET') {
       if (byAgent(ctx)) return json(res, 403, { error: 'Only the person can view incoming webhooks (Settings › Webhooks).' });
-      return json(res, 200, { webhooks: listWebhooks(ctx.person), baseUrl: webhookBaseUrl(req) });
+      const base = webhookBase(req);
+      return json(res, 200, { webhooks: listWebhooks(ctx.person), baseUrl: base.url, basePublic: base.public });
     }
 
     if (parts.length === 2 && method === 'POST') {
@@ -176,8 +224,8 @@ export function register(router: Router) {
 
       try {
         const { webhook, token } = createWebhook(ctx.person, { name, cwd, allowReply: body.allowReply === true });
-        const urlStr = `${webhookBaseUrl(req)}${WEBHOOK_PREFIX}${token}`;
-        return json(res, 201, { webhook, token, url: urlStr });
+        const base = webhookBase(req);
+        return json(res, 201, { webhook, token, url: `${base.url}${WEBHOOK_PREFIX}${token}`, public: base.public });
       } catch (e) {
         return json(res, 400, { error: (e as Error).message });
       }

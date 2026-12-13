@@ -578,6 +578,12 @@ export const I = {
       <path d="M8 11V7a4 4 0 0 1 8 0v4" />
     </Svg>
   ),
+  key: () => (
+    <Svg size={14}>
+      <circle cx="7.5" cy="15.5" r="4.5" />
+      <path d="M10.7 12.3 20 3M16 7l3 3M14 9l2 2" />
+    </Svg>
+  ),
   calendar: () => (
     <Svg size={14}>
       <rect x="3" y="5" width="18" height="16" rx="2" />

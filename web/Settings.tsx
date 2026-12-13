@@ -25,7 +25,8 @@ export type SettingsId =
   | "behavior"
   | "logins"
   | "passwords"
-  | "github"
+  | "secrets"
+  | "connector-github"
   | "connectors"
   | "webhooks"
   | "folders"
@@ -49,6 +50,7 @@ export type SettingsId =
   | "reports"
   | "care"
   | "profile"
+  | "people"
   | "general"
   | "features";
 
@@ -75,6 +77,7 @@ const ICON: Record<SettingsId, keyof typeof I> = {
   behavior: "sliders",
   notifications: "bell",
   care: "heart",
+  people: "people",
   features: "sparkle",
   accounts: "cpu",
   providers: "cpu",
@@ -91,8 +94,9 @@ const ICON: Record<SettingsId, keyof typeof I> = {
   logins: "unplugged",
   connectors: "unplugged",
   folders: "folder",
-  github: "github",
+  "connector-github": "github",
   passwords: "lock",
+  secrets: "key",
   webhooks: "external",
   browser: "globe",
   mac: "laptop",
@@ -102,7 +106,6 @@ const ICON: Record<SettingsId, keyof typeof I> = {
   network: "server",
   reports: "bug",
 };
-/** One tone for every tile: the group headings already sort the list, so colour adds nothing. */
 /** A section's icon in a small tile in its group's colour (web/css/settings-apple.css, `data-group`). */
 function Tile({ id, group }: { id: SettingsId; group?: string }) {
   const Ico = I[ICON[id] ?? "gear"] as () => ReactNode;

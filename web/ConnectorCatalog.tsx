@@ -4,7 +4,7 @@
 // Taskdesk task that does it for the person (`byAgent`); on a computer on its own a short task does every one.
 // How it went shows under the service's own row (`rowNote`), with "Let an agent do it" when it failed.
 import { useState, type ReactNode, type RefObject } from "react";
-import { CATALOG, CATALOG_GROUPS, HOW_TEXT, connectedAs, logoOf, type CatalogEntry, type CatalogGroup } from "./connectorCatalog.ts";
+import { CATALOG, CATALOG_GROUPS, HOW_TEXT, connectedAs, entryOf, logoOf, type CatalogEntry, type CatalogGroup } from "./connectorCatalog.ts";
 import { I } from "./icons.tsx";
 import { Badge, Button, Kbd } from "./ui.tsx";
 import { Input } from "./components/ui/input.tsx";
@@ -28,6 +28,17 @@ function Logo({ e }: { e: CatalogEntry }) {
   return (
     <span className="cc-logo img" aria-hidden="true">
       <img src={logoOf(e)} alt="" loading="lazy" draggable={false} onError={() => setBroken(true)} />
+    </span>
+  );
+}
+
+/** The logo of a connected connector by its name; a connector with no catalog entry (an own one) gets its first letter on grey. */
+export function ConnectorLogo({ name, entry }: { name: string; entry?: CatalogEntry | null }) {
+  const e = entry === undefined ? entryOf(name) : entry;
+  if (e) return <Logo e={e} />;
+  return (
+    <span className="cc-logo plain" aria-hidden="true">
+      {name.replace(/^[^A-Za-z]*/, "").charAt(0).toUpperCase() || "?"}
     </span>
   );
 }
@@ -71,15 +82,10 @@ export function ConnectorCatalog({
   const match = (e: CatalogEntry) => !query || `${e.title} ${e.about} ${tr(e.about)}`.toLowerCase().includes(query);
   const inGroup = (e: CatalogEntry) => group === "all" || (group === "popular" ? !!e.popular : e.group === group);
   const isOn = (e: CatalogEntry) => !!connectedAs(e, connected);
-  const shown = CATALOG.filter((e) => match(e) && inGroup(e));
-  const mine = CATALOG.filter(isOn);
+  // Only what is still to connect: a connected service has its own row above, with its logo.
+  const open = CATALOG.filter((e) => !isOn(e));
+  const shown = open.filter((e) => match(e) && inGroup(e));
   const button = (e: CatalogEntry) => {
-    if (isOn(e))
-      return (
-        <span className="cc-on">
-          <I.check /> {tr("Connected")}
-        </span>
-      );
     return (
       <Button busy={busy === e.id} variant="primary" size="sm" className="cc-connect" disabled={!!busy} onClick={() => onConnect(e)} tip={tr(HOW_TEXT[e.how])}>
         {busy === e.id ? (e.how === "login" ? tr("Signing in…") : tr("Connecting…")) : tr("Connect")}
@@ -163,7 +169,7 @@ export function ConnectorCatalog({
               if (e.key === "Escape" && q) (e.preventDefault(), e.stopPropagation(), setQ(""));
               if (e.key === "Enter" && onSearchAll) (e.preventDefault(), searchAll());
             }}
-            placeholder={onSearchAll ? tr("Search {n} services, or paste a connector URL", { n: CATALOG.length }) : tr("Search {n} services", { n: CATALOG.length })}
+            placeholder={onSearchAll ? tr("Search {n} services, or paste a connector URL", { n: open.length }) : tr("Search {n} services", { n: open.length })}
             aria-label={tr("Search services")}
             spellCheck={false}
           />
@@ -172,9 +178,9 @@ export function ConnectorCatalog({
       {/* The groups as one row of chips with icons (scrolls sideways when narrow): one click shows one group. */}
       <div className="cc-cats" role="toolbar" aria-label={tr("Group")}>
         {[
-          { value: "all", label: tr("All"), icon: "tray", n: CATALOG.length },
-          { value: "popular", label: tr("Popular"), icon: "star", n: CATALOG.filter((e) => e.popular).length },
-          ...CATALOG_GROUPS.map((g) => ({ value: g.id, label: tr(g.title), icon: GROUP_ICON[g.id], n: CATALOG.filter((e) => e.group === g.id).length })),
+          { value: "all", label: tr("All"), icon: "tray", n: open.length },
+          { value: "popular", label: tr("Popular"), icon: "star", n: open.filter((e) => e.popular).length },
+          ...CATALOG_GROUPS.map((g) => ({ value: g.id, label: tr(g.title), icon: GROUP_ICON[g.id], n: open.filter((e) => e.group === g.id).length })),
         ].map((c) => {
           const Ico = I[c.icon as keyof typeof I] as () => ReactNode;
           return (
@@ -186,17 +192,6 @@ export function ConnectorCatalog({
           );
         })}
       </div>
-      {mine.length > 0 && !query && group === "all" && (
-        <div className="cc-mine" aria-label={tr("Connected")}>
-          <span className="cc-mine-label">{tr("Connected")}</span>
-          {mine.map((e) => (
-            <span className="cc-pill" key={e.id}>
-              <Logo e={e} />
-              {e.title}
-            </span>
-          ))}
-        </div>
-      )}
       {blocks
         .filter(([, l]) => l.length)
         .map(([title, l]) => (

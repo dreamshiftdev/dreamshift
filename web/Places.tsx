@@ -1,5 +1,5 @@
 // Places: where an agent runs. This computer, another machine over SSH (same account, connectors and logins), or Auto (⇧P).
-// A Taskdesk server is not a place: a computer joins it with its join link (electron/connect.cjs, docs/deploy.md).
+// A Taskdesk server is not a place: a computer joins it with its invite link (electron/connect.cjs, docs/deploy.md).
 import { useEffect, useId, useRef, useState } from 'react';
 import { record } from './undo.ts';
 import { api, type Place, type Task } from './api.ts';
@@ -214,7 +214,7 @@ export function PlacesDialog({ task, onClose, onDone }: { task?: Task | null; on
             <I.refresh /> {tr("Refresh")}
           </Button>
           {admin && !adding && (
-            <Button variant="primary" size="sm" onClick={() => setAdding(true)} tip={tr("A machine you reach with SSH (key login), with Claude Code installed and signed in · A")}>
+            <Button variant="primary" size="sm" onClick={() => setAdding(true)} tip={tr("A machine you reach with SSH (key login), with an AI CLI installed and signed in · A")}>
               <I.plus /> {tr("Add")}
             </Button>
           )}
@@ -266,7 +266,7 @@ export function PlacesDialog({ task, onClose, onDone }: { task?: Task | null; on
                   <Input id={`${uid}-name`} autoFocus value={name} onChange={(e) => setName(e.target.value)} placeholder={tr("Agent host")} spellCheck={false} />
                 </Label>
                 {!isServerMode() && (
-                  <p className="muted">{tr("A place is one more machine for agents. A Taskdesk server is not added here: join it with the link its setup gave you (File › Change Server…).")}</p>
+                  <p className="muted">{tr("A place is one more machine for agents. A Taskdesk server is not added here: connect to it with the invite link its setup gave you (File › Server › Add Server…).")}</p>
                 )}
                 <Label htmlFor={`${uid}-ssh`}>
                   {tr("SSH host (alias from ~/.ssh/config or user@host)")}

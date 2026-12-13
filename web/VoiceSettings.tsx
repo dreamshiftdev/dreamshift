@@ -8,6 +8,7 @@ import { api, type SpeechCloudId, type SpeechPrefs, type SpeechStatus, type Spee
 import { micErrorHere, Recorder } from "./voice.ts";
 import { langLocale, useLang, useT } from "./i18n.ts";
 import { SetAdvanced, SetGroup, SetRow, SetSwitch, SetTitle } from "./Settings.tsx";
+import { Button as UiButton } from "./components/ui/button.tsx";
 import { Badge, Button, Dialog, IconButton, InfoTip, Notice, Select, SkeletonRows, Switch, type SelectOption } from "./ui.tsx";
 import { Input } from "./components/ui/input.tsx";
 import { Embedded } from "./surface.tsx";
@@ -25,6 +26,9 @@ const GrokMark = () => (
     <path d="M9.27 15.29l7.978-5.897c.391-.29.95-.177 1.137.272.98 2.369.542 5.215-1.41 7.169-1.951 1.954-4.667 2.382-7.149 1.406l-2.711 1.257c3.889 2.661 8.611 2.003 11.562-.953 2.341-2.344 3.066-5.539 2.388-8.42l.006.007c-.983-4.232.242-5.924 2.75-9.383.06-.082.12-.164.179-.248l-3.301 3.305v-.01L9.267 15.292M7.623 16.723c-2.792-2.67-2.31-6.801.071-9.184 1.761-1.763 4.647-2.483 7.166-1.425l2.705-1.25a7.808 7.808 0 00-1.829-1A8.975 8.975 0 005.984 5.83c-2.533 2.536-3.33 6.436-1.962 9.764 1.022 2.487-.653 4.246-2.34 6.022-.599.63-1.199 1.259-1.682 1.925l7.62-6.815" />
   </svg>
 );
+/** The cloud service Settings › Voice recommends: its free tier needs no card (Google AI Studio key). */
+const RECOMMENDED_CLOUD: SpeechCloudId = "gemini";
+
 const CLOUD_ICON: Record<SpeechCloudId, () => React.ReactNode> = {
   openai: () => <Logo kind="codex" />,
   openrouter: () => <Logo kind="openrouter" />,
@@ -193,8 +197,20 @@ export function VoicePage({ flash, server }: { flash: (text: string) => void; se
           })),
         ]
       : []),
-    { value: "h:cloud", label: tr("Cloud"), heading: true, disabled: true },
-    ...s.cloud.map((c) => ({ value: `cloud:${c.id}`, label: c.id === "xai" ? "Grok Voice Transcribe" : c.label, icon: CLOUD_ICON[c.id]() })), // i18n-ignore (a product name)
+    { value: "h:cloud", label: tr("Cloud · most accurate"), heading: true, disabled: true },
+    ...s.cloud.map((c) => {
+      const name = c.id === "xai" ? "Grok Voice Transcribe" : c.label; // i18n-ignore (a product name)
+      // Gemini is the recommended cloud service: a personal Google account's key transcribes free, without a card.
+      const label = c.id === RECOMMENDED_CLOUD ? (
+        <span className="speech-opt">
+          {name}
+          <span className="speech-opt-sub">{tr("Recommended · free to start")}</span>
+        </span>
+      ) : (
+        name
+      );
+      return { value: `cloud:${c.id}`, label, short: name, icon: CLOUD_ICON[c.id]() };
+    }),
   ];
   const setOnMac = async (on: boolean) => {
     const was = !!mac?.on;
@@ -204,18 +220,21 @@ export function VoicePage({ flash, server }: { flash: (text: string) => void; se
   };
   const pick = (v: string) => {
     if (v === "mac:apple") return void setOnMac(true);
-    // Another choice: this Mac follows the server's again.
-    if (mac?.on) void setOnMac(false);
-    if (v === serverValue) return;
-    if (v.startsWith("local:")) return void useModel(v.slice(6));
     if (v.startsWith("cloud:")) {
       const provider = v.slice(6) as SpeechCloudId;
       // A service without a key cannot transcribe: the key popup comes first, and the switch happens only once the key
       // works (Cancel keeps the earlier choice). A custom address may need no key, so it switches at once.
       const c = s.cloud.find((x) => x.id === provider);
       if (c && !c.hasKey && s.keysHere && provider !== "custom") return void setAskKey(provider);
+      // Another choice: this Mac follows the server's again.
+      if (mac?.on) void setOnMac(false);
+      if (v === serverValue) return;
       return void save({ engine: "cloud", cloud: { provider, ...(p.cloud?.provider === provider ? { model: p.cloud.model, url: p.cloud.url } : {}) } });
     }
+    // Another choice: this Mac follows the server's again.
+    if (mac?.on) void setOnMac(false);
+    if (v === serverValue) return;
+    if (v.startsWith("local:")) return void useModel(v.slice(6));
     void save({ engine: v as SpeechPrefs["engine"] });
   };
   const loading = s.models.find((m) => m.active && (m.state === "downloading" || m.state === "verifying"));
@@ -237,10 +256,24 @@ export function VoicePage({ flash, server }: { flash: (text: string) => void; se
           ? tr("Local speech to text is too slow on this server. Add a cloud key, or pick a faster model.")
           : tr("Local speech to text is too slow on this computer. Add a cloud key, or pick a faster model.")
         : tr("Where your speech is turned into text.");
+  // The recommender: while no cloud service transcribes, the row says the cloud is more accurate and offers Gemini,
+  // whose free tier needs no card (a Google AI Studio key of a personal Google account).
+  const recommend = !mac?.on && s.route.engine !== "cloud" && s.cloud.some((c) => c.id === RECOMMENDED_CLOUD);
+  const subShown = recommend ? (
+    <>
+      {sub}{" "}
+      {tr("For the best transcripts, use a paid cloud service. Recommended: Gemini, free to start without a card.")}{" "}
+      <UiButton type="button" variant="link" size="sm" className="link-btn speech-recommend" onClick={() => pick(`cloud:${RECOMMENDED_CLOUD}`)}>
+        {tr("Use Gemini")}
+      </UiButton>
+    </>
+  ) : (
+    sub
+  );
 
   const transcribe = (
     <>
-      <SetRow label={tr("Transcribe with")} {...(mac?.on || loading || failed || (s.route.slow && p.engine === "auto") ? { status: sub } : { tip: sub })}>
+      <SetRow label={tr("Transcribe with")} {...(mac?.on || loading || failed || (s.route.slow && p.engine === "auto") || recommend ? { status: subShown } : { tip: sub })}>
         <Select ariaLabel={tr("Transcribe with")} className="speech-engine" value={value} placeholder={tr("Not set")} options={options} onChange={pick} withIcon />
       </SetRow>
       {cloud && !mac?.on && <CloudRows s={s} p={p} cloud={cloud} save={save} reload={load} flash={flash} />}
@@ -252,6 +285,7 @@ export function VoicePage({ flash, server }: { flash: (text: string) => void; se
           onClose={() => setAskKey(null)}
           onDone={async (text) => {
             setAskKey(null);
+            if (mac?.on) await setOnMac(false);
             await save({ engine: "cloud", cloud: { provider: askFor.id } });
             await load();
             window.dispatchEvent(new Event(VOICE_SETTING));
