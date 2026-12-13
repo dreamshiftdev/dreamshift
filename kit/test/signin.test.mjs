@@ -14,7 +14,7 @@ process.env.HOME = root
 process.env.TASKDESK_KIT_HOME = path.join(root, 'kit')
 const dir = process.env.TASKDESK_KIT_HOME
 fs.mkdirSync(path.join(dir, 'google'), { recursive: true })
-const { googleAccount, loadSignins, recordSignin, setMaxAge, signinState, tokenFile } = await import('../lib/signin.mjs')
+const { emailOf, googleAccount, loadSignins, recordSignin, setMaxAge, signinState, tokenFile } = await import('../lib/signin.mjs')
 
 const google = (email, extra = {}) => ({ recipe: 'google', type: 'stdio', command: 'uvx', email, env: { USER_GOOGLE_EMAIL: email, WORKSPACE_MCP_CREDENTIALS_DIR: '${TASKDESK_KIT_HOME}/google' }, ...extra })
 const DAY = 24 * 3600e3
@@ -86,4 +86,20 @@ test('taskdesk max-age sets it and reports the end; gateway status shows it', ()
   assert.equal(after.signedIn, false)
   assert.equal(fs.existsSync(tokenFile(c)), false)
   assert.throws(() => execFileSync(process.execPath, [bin, 'max-age', 'google-cli', '0'], { env, stdio: 'pipe' }))
+})
+
+// `emailOf`: the connector's own `email` field wins, then its USER_GOOGLE_EMAIL env, else nothing (taskdeskdev#1935).
+test('emailOf picks the Google address: email field, then env var, else nothing', () => {
+  // The email field wins over the env var, even when they disagree.
+  assert.equal(emailOf({ email: 'a@example.com', env: { USER_GOOGLE_EMAIL: 'b@example.com' } }), 'a@example.com')
+  // The env var is used when `email` is missing or null.
+  assert.equal(emailOf({ env: { USER_GOOGLE_EMAIL: 'c@example.com' } }), 'c@example.com')
+  assert.equal(emailOf({ email: null, env: { USER_GOOGLE_EMAIL: 'd@example.com' } }), 'd@example.com')
+  // An empty `email` stays empty — it does not fall through to the env var.
+  assert.equal(emailOf({ email: '', env: { USER_GOOGLE_EMAIL: 'e@example.com' } }), '')
+  // No email anywhere, a connector without env, and a missing connector all give undefined.
+  assert.equal(emailOf({}), undefined)
+  assert.equal(emailOf({ email: 'f@example.com' }), 'f@example.com')
+  assert.equal(emailOf(undefined), undefined)
+  assert.equal(emailOf(null), undefined)
 })
