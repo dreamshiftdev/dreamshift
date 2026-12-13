@@ -2013,6 +2013,11 @@ button.mrow.team-more { border-top: 1px solid var(--line); }
 .wa-qr-box, .wa-code-box { display: flex; align-items: center; gap: 18px; flex-wrap: wrap; padding: 8px 14px; }
 .wa-qr-box .pair-qr { min-height: 0; padding: 0; }
 .wa-steps { margin: 0; padding-left: 18px; font-size: var(--fs-sm); line-height: 1.6; color: var(--ink); max-width: 340px; }
+.wa-second { display: grid; gap: 10px; padding: 10px 14px; }
+.wa-warn { margin: 0; font-size: var(--fs-sm); line-height: 1.5; color: var(--ink); }
+.wa-second .wa-steps { max-width: none; }
+.wa-confirm { display: flex; align-items: flex-start; gap: 8px; font-size: var(--fs-sm); line-height: 1.45; cursor: pointer; }
+.wa-confirm button { margin-top: 2px; }
 .wa-code { font-size: var(--fs-3xl); font-weight: 600; letter-spacing: 0.12em; padding: 8px 14px; border-radius: var(--radius-sm); background: var(--surface-strong); }
 .wa-privacy { padding-bottom: 12px; color: var(--ink-muted); }
 .ch-steps { max-width: none; }
