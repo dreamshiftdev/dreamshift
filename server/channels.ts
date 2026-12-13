@@ -325,6 +325,8 @@ export function chunks(text: string, max = 3500): string[] {
     if (cut < max / 2) cut = rest.lastIndexOf(' ', max);
     if (cut < max / 2) cut = pairSafe(rest, max);
     if (cut < 1) cut = rest.length;
+    // A cut at whitespace keeps whole tokens on both sides; a hard cut (at the limit) splits one token in two.
+    const breakAt = cut < rest.length && (/\s/.test(rest[cut]) || /\s/.test(rest[cut - 1] ?? ''));
     let part = rest.slice(0, cut).trim();
     rest = rest.slice(cut).trim();
     // A cut inside a code block: close it here and open it again in the next part, so both render as code.
@@ -340,7 +342,9 @@ export function chunks(text: string, max = 3500): string[] {
         tail = head.slice(keep);
         head = head.slice(0, keep);
       }
-      const reopened = '```' + tag + '\n' + tail + rest;
+      // The moved tail rejoins the rest: after a whitespace cut the two were separate tokens (keep them apart),
+      // after a hard cut they are one token split in two (put it back together).
+      const reopened = '```' + tag + '\n' + (tail && breakAt ? `${tail} ${rest}` : tail + rest);
       if (reopened.length < prevLen) {
         part = head + closing;
         rest = reopened;
