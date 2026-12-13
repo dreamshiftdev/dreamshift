@@ -377,6 +377,12 @@ export function allowed(method: string, parts: string[]): boolean {
   if (parts[1] === 'projects' && parts.length === 2) return method === 'GET';
   // The phone can write specific personal settings through their dedicated routes.
   if (parts[1] === 'settings' && parts.length === 3 && (parts[2] === 'working-chip' || parts[2] === 'voice' || parts[2] === 'bug-offers' || parts[2] === 'language' || parts[2] === 'time-zone' || parts[2] === 'name' || parts[2] === 'names-in-app-language')) return method === 'POST';
+  // Settings › Tasks and replies: the person's own switches and default folder (routes/settings.ts), one lean route.
+  if (parts[1] === 'settings' && parts.length === 3 && parts[2] === 'personal') return method === 'GET' || method === 'POST';
+  // Settings › Dictation: the person's languages, dictionary and snippets (routes/speech.ts), nothing else of the speech API.
+  if (parts[1] === 'speech' && parts.length === 3 && parts[2] === 'prefs') return method === 'GET' || method === 'POST';
+  // Settings › Profile › Profile picture (shared server only: the route answers 404 elsewhere).
+  if (parts[1] === 'profile-picture' && parts.length === 2) return method === 'GET' || method === 'POST';
   // The favourite models of the model picker (the same list on every device): read and save the whole list.
   if (parts[1] === 'settings' && parts.length === 3 && parts[2] === 'favorites') return method === 'GET' || method === 'POST';
   // Settings › Maintenance (routes/care.ts, docs/care.md): the status and the person's own care settings.

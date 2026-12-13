@@ -382,6 +382,7 @@ class MainActivity : ComponentActivity() {
                                 Api(pairing!!), pairing!!, me, offline, onDisconnect = { if (servers.size <= 1) subpage.value = null; store.unpair() },
                                 servers = dev.taskdesk.mobile.ui.ServerChoice.of(servers, serverKey, onSwitch = { store.switchServer(it) }, onAdd = { store.addingServer.value = true }),
                                 onRemove = { store.removeServer(it) },
+                                onTour = { subpage.value = null; tour = true },
                             ) { subpage.value = null }
                             else if (sub == "connectors") dev.taskdesk.mobile.ui.ConnectorsScreen(
                                 Api(pairing!!), loginReturn, offline, onBroken = { store.brokenLogins.value = it }, onOpenTask = { tid -> subpage.value = null; store.openNew(tid) },
@@ -578,6 +579,19 @@ class MainActivity : ComponentActivity() {
                                             openUrl = { url -> LinkOpening.open(this@MainActivity, url) },
                                             saveName = { n -> store.saveName(n) },
                                             namesInAppLanguage = store::setNamesInAppLanguage,
+                                            loadPersonal = { Api(pairing!!).personal() },
+                                            savePersonal = { k, v -> Api(pairing!!).savePersonal(k, v) },
+                                            folders = { Api(pairing!!).folders() },
+                                            loadPicture = { Api(pairing!!).profilePicture() },
+                                            savePicture = { b -> Api(pairing!!).setProfilePicture(b) },
+                                            loadSpeech = { Api(pairing!!).speech() },
+                                            saveSpeech = { b -> Api(pairing!!).saveSpeech(b) },
+                                            // The same path as the mic in the reply box: speech to text, then Taskdesk's clean-up.
+                                            testDictation = { wav ->
+                                                val api = Api(pairing!!)
+                                                val raw = api.dictate(wav)
+                                                if (raw.isBlank()) raw else runCatching { api.cleanup(raw) }.getOrNull()?.ifBlank { null } ?: raw
+                                            },
                                         ),
                                         bugReports = bugReports,
                                         pairing = pairing,

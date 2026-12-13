@@ -19,9 +19,11 @@ import {
 import { Chat, EXPLAIN, PICK_SEND, PICK_TOGGLE, type CardRef } from "./Chat.tsx";
 import { DROP_QUOTE, QUOTE_MSG, QUOTE_SELECTION } from "./quote.ts";
 import { chatLoadError, openChatToLoad, reloadOnReconnect } from "./chatload.ts";
+import { CHAT_TAIL } from "./chattail.ts";
 import { reportError } from "./errors.ts";
 import { OPEN_FIND, fold, hasFolded } from "./find.ts";
 import { hasPr, prQuery } from "./prs.ts";
+import { askArchive, foundInArchive, type ArchiveFound } from "./tasksearch.ts";
 import {
   AccountSwitch,
   TaskModel,
@@ -411,14 +413,17 @@ export function App() {
   const switchTabRef = useRef<(v: View) => void>(() => {});
   selectedRef.current = selected;
   // Loads of chat events: at most two at a time, the open task jumps the queue.
-  const evLoads = useRef({ queue: [] as string[], busy: new Set<string>(), running: 0, tries: new Map<string, number>() });
+  const evLoads = useRef({ queue: [] as string[], busy: new Set<string>(), running: 0, tries: new Map<string, number>(), ahead: new Set<string>() });
+  // Chats loaded ahead with only their end (web/chattail.ts): the whole chat loads when the task opens.
+  const partialRef = useRef(new Set<string>());
   // Chats whose load failed and that have nothing to show yet: the chat shows the error with Try again instead of
   // endless placeholders (#1322).
   const [evErrors, setEvErrors] = useState<Record<string, string>>({});
   const evErrorsRef = useRef(evErrors);
   evErrorsRef.current = evErrors;
-  const loadEvents = useCallback((id: string, first = false, again = false) => {
+  const loadEvents = useCallback((id: string, first = false, again = false, ahead = false) => {
     const q = evLoads.current;
+    if (!ahead) q.ahead.delete(id);
     if (q.busy.has(id)) {
       // Already waiting: the open task moves to the front.
       const at = q.queue.indexOf(id);
@@ -427,6 +432,7 @@ export function App() {
     }
     if (!again && eventsRef.current[id]) return;
     q.busy.add(id);
+    if (ahead) q.ahead.add(id);
     if (first) q.queue.unshift(id);
     else q.queue.push(id);
     const pump = () => {
@@ -434,9 +440,14 @@ export function App() {
         const next = q.queue.shift()!;
         q.running++;
         const before = new Set((eventsRef.current[next] ?? []).map((e) => e.id));
-        api
-          .events(next)
-          .then((evs) => {
+        // Loading ahead takes only the chat's end; the open task (also when it opened while waiting) the whole chat.
+        const ahead = q.ahead.has(next);
+        q.ahead.delete(next);
+        const tail = ahead && next !== selectedRef.current;
+        (tail ? api.eventsTail(next, CHAT_TAIL) : api.events(next).then((events) => ({ events, older: 0 })))
+          .then(({ events: evs, older }) => {
+            if (older > 0) partialRef.current.add(next);
+            else partialRef.current.delete(next);
             setEvents((all) => {
               // Live events that came while this load ran are not in its answer yet: keep them.
               const have = new Set(evs.map((e) => e.id));
@@ -463,11 +474,13 @@ export function App() {
             const n = (q.tries.get(next) ?? 0) + 1;
             if (n > 5) return void q.tries.delete(next);
             q.tries.set(next, n);
-            setTimeout(() => loadEvents(next, next === selectedRef.current, true), 1000 * 2 ** n);
+            setTimeout(() => loadEvents(next, next === selectedRef.current, true, tail), 1000 * 2 ** n);
           })
           .finally(() => {
             q.running--;
             q.busy.delete(next);
+            // Opened while its end loaded: now the whole chat.
+            if (tail && next === selectedRef.current && partialRef.current.has(next)) loadEvents(next, true, true);
             pump();
           });
       }
@@ -2248,7 +2261,7 @@ export function App() {
         // Also the open chat and chats whose load failed, which have no events yet (#1322). The open chat only while the
         // task list has it: the first connect comes before the list, whose arrival then loads it (chatload.ts).
         const open = openChatToLoad(selectedRef.current, (id) => tasksRef.current.some((t) => t.id === id));
-        for (const id of reloadOnReconnect(Object.keys(eventsRef.current), open, Object.keys(evErrorsRef.current))) loadEvents(id, id === selectedRef.current, true);
+        for (const id of reloadOnReconnect(Object.keys(eventsRef.current), open, Object.keys(evErrorsRef.current))) loadEvents(id, id === selectedRef.current, true, partialRef.current.has(id));
       };
       ws.onclose = lost;
       ws.onmessage = (e) => {
@@ -2440,11 +2453,14 @@ export function App() {
     };
   }, []);
 
+  // What the service found in the archive for the search box's text (below).
+  const [archiveFound, setArchiveFound] = useState<ArchiveFound>({ q: "", ids: new Set() });
   const byTab = useMemo(() => {
     const q = fold(query.trim()); // a Turkish İ or ı counts as i, as in ⌘F (find.ts)
     const pr = prQuery(query.trim().toLowerCase()); // "#123", "repo#123", a PR link (web/prs.ts)
     const match = (t: Task) =>
       !q ||
+      foundInArchive(t, query, archiveFound) ||
       hasFolded(t.title, q) ||
       hasFolded(t.cwd, q) ||
       hasFolded(t.prompt, q) ||
@@ -2476,7 +2492,7 @@ export function App() {
     out.input = rankFirst(out.input); // smart order (server/rank.ts), quiet
     for (const v of Object.keys(out) as View[]) out[v] = priorityFirst(out[v], now);
     return out;
-  }, [tasks, query, now, who, mp]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [tasks, query, archiveFound, now, who, mp]); // eslint-disable-line react-hooks/exhaustive-deps
   // An open Inbox conversation shows its own session's chat on the right (its research, reasoning and your questions).
   const inboxSessionId = inboxThread ? inbox?.threads.find((t) => t.id === inboxThread)?.task : undefined;
   const inboxSession = inboxSessionId ? tasksAll.find((t) => t.id === inboxSessionId) ?? null : null;
@@ -2513,10 +2529,16 @@ export function App() {
   }, [loaded, tab, archiveNext, loadArchive]);
   useEffect(() => {
     const q = query.trim();
-    if (!loaded || tab !== "archived" || !q || archiveNext === null) return;
-    const timer = setTimeout(() => void api.archive(null, q).then((page) => setTasks((live) => mergeSome(live, page.tasks))).catch(() => {}), 250);
-    return () => clearTimeout(timer);
-  }, [loaded, tab, query, archiveNext]);
+    if (!loaded || tab !== "archived" || !q) return;
+    // Also with the whole archive paged in: the pages hold prompts and briefs cut.
+    return askArchive(
+      () => api.archive(null, q),
+      (page) => {
+        setTasks((live) => mergeSome(live, page.tasks));
+        setArchiveFound({ q, ids: new Set(page.tasks.map((t) => t.id)) });
+      },
+    );
+  }, [loaded, tab, query]);
   // The open task in full (the list leaves out its session details: slash commands, connectors, subagents), and a
   // task the list does not have (a link to an archived one) loaded on its own. Once per task and page load.
   // Wait while a newly started task is still being created on the server (no 404 before POST /api/tasks finishes).
@@ -2923,7 +2945,12 @@ export function App() {
     const i = list.findIndex((t) => t.id === selected);
     if (i >= 0) for (const d of [1, -1, 2, -2]) if (list[i + d]) want.push(list[i + d].id);
     for (const t of list.slice(0, PREFETCH_TOP)) want.push(t.id);
-    for (const id of want) if (!eventsRef.current[id]) loadEvents(id, id === selected || id === task?.id);
+    for (const id of want) {
+      const open = id === selected || id === task?.id;
+      if (!eventsRef.current[id]) loadEvents(id, open, false, !open);
+      // Loaded ahead with only its end: opening it loads the whole chat (the end shows at once meanwhile).
+      else if (open && partialRef.current.has(id)) loadEvents(id, true, true);
+    }
   }, [connected, loaded, selected, task?.id, tasks, list, who]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Git info of the open task: on open, and each time its agent starts or stops.

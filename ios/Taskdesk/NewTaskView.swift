@@ -538,6 +538,8 @@ struct ProfileView: View {
                         .onSubmit { Task { await saveName() } }
                         .disabled(store.api == nil)
                 }
+                // The person's picture, on a shared server only (the web's Profile picture row).
+                if store.me?.multiplayer == true { ProfilePictureRow { error = $0 } }
                 if let me = store.me, me.multiplayer, let who = me.person ?? me.name {
                     LabeledContent(tr(P.signedInAs), value: me.admin == true ? tr("{name} · admin", ["name": who]) : who)
                 }
@@ -671,19 +673,44 @@ struct BehaviorView: View {
     @AppStorage(Haptics.key) private var haptics = true
     @State private var chipError: String?
     @State private var voiceError: String?
+    /// The person's own switches on the server (urgency, Bots, only my tasks, default folder, follow-ups, runs, compact).
+    @State private var personal: PersonalSettings?
+    @State private var personalError: String?
     private typealias B = SettingsTree.Behavior
 
     var body: some View {
         Form {
             Section {
+                if personal != nil {
+                    Toggle(tr(B.sortByUrgency), isOn: personalBinding(\.smartOrder, "smartOrder"))
+                        .tint(Palette.live)
+                }
                 Toggle(tr(B.nextTask), isOn: $autoNext)
                     .tint(Palette.live)
                 if store.me != nil {
                     Toggle(tr(B.workingSeparately), isOn: Binding(get: { store.me?.workingChip == true }, set: { on in Task { await setWorkingChip(on: on) } }))
                         .tint(Palette.live)
                 }
+                if personal != nil {
+                    Toggle(tr(B.showBots), isOn: personalBinding(\.bots, "bots"))
+                        .tint(Palette.live)
+                    // Only on a shared server, where the list has a Mine / Everyone switch.
+                    if store.me?.multiplayer == true {
+                        Toggle(tr(B.onlyMine), isOn: personalBinding(\.onlyMine, "onlyMine"))
+                            .tint(Palette.live)
+                    }
+                }
             } header: { Text(tr(B.taskList)) } footer: {
-                Text(chipError ?? tr("Next task: after a decision, the next task that needs you opens by itself. This device only. Working: its own chip next to Needs you. On all your devices."))
+                Text(chipError ?? personalError ?? tr("Next task: after a decision, the next task that needs you opens by itself. This device only. Working: its own chip next to Needs you. On all your devices.") + " " + tr("Urgency: the most important tasks in Needs you come first. Bots: off hides them for you, your Bots keep waking up. Only my tasks: no Mine / Everyone switch."))
+            }
+            if let p = personal {
+                Section {
+                    DefaultFolderRow(value: p.defaultFolder) { path in Task { await setPersonal("defaultFolder", path.map { $0 as Any } ?? NSNull()) } }
+                    Toggle(tr(B.sameTask), isOn: personalBinding(\.sameTask, "sameTask"))
+                        .tint(Palette.live)
+                } header: { Text(tr(B.agents)) } footer: {
+                    Text(tr("Default folder: new tasks with the Automatic folder start here when your message names no project. Follow-ups: agents start no new task for a follow-up and propose no splits. On all your devices."))
+                }
             }
             Section {
                 if store.me != nil {
@@ -710,9 +737,41 @@ struct BehaviorView: View {
             } header: { Text(tr(B.thisDevice)) } footer: {
                 Text(tr("Full width: on a wide screen a task opens with the chat over the whole width. Quick link: a page one tap away in the list, e.g. your intranet. This device only."))
             }
+            if personal != nil {
+                Section {
+                    Toggle(tr(B.quietFyi), isOn: personalBinding(\.quietFyi, "quietFyi"))
+                        .tint(Palette.live)
+                    Picker(tr(B.compactAt), selection: personalBinding(\.fullContext, "fullContext")) {
+                        Text("400k").tag(false)
+                        Text("1M").tag(true)
+                    }
+                } header: { Text(tr(B.advanced)) } footer: {
+                    Text(tr("Runs: a workflow run or a Bot's wake-up with only a low-impact report goes back to Scheduled or Bots; the report stays in its chat. Compact: 400k is cheaper and faster per request, 1M keeps more context and uses more of the limits. On all your devices."))
+                }
+            }
         }
         .navigationTitle(tr(SettingsTree.entry("behavior").key))
         .navigationBarTitleDisplayMode(.inline)
+        .task { personal = try? await store.api?.personalSettings() }
+    }
+
+    /// A switch of the person's own settings: moves at once, a failed call moves it back and shows the error.
+    private func personalBinding(_ path: WritableKeyPath<PersonalSettings, Bool>, _ key: String) -> Binding<Bool> {
+        Binding(get: { personal?[keyPath: path] ?? false }, set: { on in Task { await setPersonal(key, on, path: path) } })
+    }
+
+    private func setPersonal(_ key: String, _ value: Any, path: WritableKeyPath<PersonalSettings, Bool>? = nil) async {
+        guard let api = store.api, let before = personal else { return }
+        if let path, let on = value as? Bool { personal?[keyPath: path] = on }
+        personalError = nil
+        do {
+            personal = try await api.setPersonal(key, value)
+            // The Bots tab and the list's people come and go with these: read what the server answers for this phone again.
+            if key == "bots" || key == "onlyMine" { await store.loadMe() }
+        } catch {
+            personal = before
+            personalError = error.localizedDescription
+        }
     }
 
     /// Instant like setWorkingChip.
@@ -749,6 +808,10 @@ struct VoiceView: View {
     @EnvironmentObject var store: Store
     @ObservedObject private var liveText = LiveText.shared
     @AppStorage(SpeechToText.key) private var speechToText = SpeechToText.standard
+    /// The person's languages, dictionary and snippets on the server (GET /api/speech/prefs).
+    @State private var prefs: DictationPrefs.Prefs?
+    @State private var appLanguage = "en"
+    @State private var loadError: String?
     private typealias V = SettingsTree.Voice
 
     var body: some View {
@@ -762,13 +825,35 @@ struct VoiceView: View {
                     Text(SpeechToText.deviceAvailable ? tr("This {device} (Apple, on device)", ["device": Device.name]) : tr("This {device} · Needs iOS 26", ["device": Device.name])).tag(SpeechToText.device)
                 }
                 .disabled(!SpeechToText.deviceAvailable)
+                DictationTestRow()
+                if prefs != nil {
+                    NavigationLink {
+                        DictationLanguagesView(appLanguage: appLanguage, languages: Binding(get: { prefs?.languages ?? [] }, set: { prefs?.languages = $0 }))
+                    } label: {
+                        LabeledContent(tr(V.languages), value: DictationLanguagesView.summary(prefs?.languages ?? [], app: appLanguage))
+                    }
+                }
                 Picker(tr(V.liveText), selection: $liveText.language) { ForEach(LiveText.languages, id: \.id) { Text($0.name).tag($0.id) } }
             } footer: {
-                Text(note)
+                Text(loadError ?? note)
+            }
+            if prefs != nil {
+                DictionarySection(words: Binding(get: { prefs?.words ?? [] }, set: { prefs?.words = $0 }))
+                SnippetsSection(snippets: Binding(get: { prefs?.snippets ?? [] }, set: { prefs?.snippets = $0 }))
             }
         }
         .navigationTitle(tr(SettingsTree.entry("voice").key))
         .navigationBarTitleDisplayMode(.inline)
+        .task {
+            guard let api = store.api else { return }
+            do {
+                let p = try await api.dictationPrefs()
+                prefs = p.prefs
+                appLanguage = p.appLanguage
+            } catch {
+                loadError = error.localizedDescription
+            }
+        }
     }
 
     /// The footer: what each row does, and the scope.
