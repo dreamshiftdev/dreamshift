@@ -15,9 +15,13 @@ adb shell settings put global animator_duration_scale 0
 shot() { adb shell screencap -p "/sdcard/$1.png"; adb pull "/sdcard/$1.png" "$out/$1.png" >/dev/null; }
 # Taps the element whose accessibility text starts with $1 (uiautomator dump).
 tap() {
+  for _ in $(seq 1 15); do tap_once "$1" && return 0; sleep 3; done
+  echo "no element: $1" >&2; return 1
+}
+tap_once() {
   adb shell uiautomator dump /sdcard/ui.xml >/dev/null
   adb pull /sdcard/ui.xml "$out/ui.xml" >/dev/null
-  read -r x y < <(python3 - "$out/ui.xml" "$1" <<'PY'
+  local x y; read -r x y < <(python3 - "$out/ui.xml" "$1" <<'PY'
 import re, sys
 xml = open(sys.argv[1], encoding="utf8").read()
 for m in re.finditer(r'<node[^>]*content-desc="([^"]*)"[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"', xml):
@@ -26,14 +30,20 @@ for m in re.finditer(r'<node[^>]*content-desc="([^"]*)"[^>]*bounds="\[(\d+),(\d+
         print((a + c) // 2, (b + d) // 2)
         break
 else:
-    sys.exit("no element: " + sys.argv[2])
+    sys.exit(1)
 PY
-)
+  )
+  [ -n "$x" ] || return 1
   adb shell input tap "$x" "$y"
 }
 
 adb shell am start -n "$pkg/.MainActivity" --ez demo true --es open devices
-sleep 12
+# The map is there once the dump names "This device" (the emulator can be slow to start the app).
+for _ in $(seq 1 20); do
+  adb shell uiautomator dump /sdcard/ui.xml >/dev/null && adb pull /sdcard/ui.xml "$out/ui.xml" >/dev/null && grep -q 'This device' "$out/ui.xml" && break
+  sleep 3
+done
+sleep 2
 shot 1-environments-map
 # The details sit under the map: scroll from the strip below it (a drag on the map moves the map).
 down() { adb shell input swipe 540 2250 540 900 400; sleep 1; }
