@@ -17,7 +17,8 @@ import { type Person, getPerson, isMultiplayer, listPeople } from './people.ts';
 import type { Ctx } from './ctx.ts';
 import { listTasks } from './store.ts';
 import { claudeInstalled } from './claudebin.ts';
-import { type SetupView, cancelSetupFlow, claudeForSetup, deleteToken, getSetupFlow, isClaudeToken, readToken, startSetupToken, submitSetupCode, writeToken } from './tokenstore.ts';
+import { cancelFullFlow, freshToken, getFullFlow, isFullFlow, scopesOf, startFullLogin, submitFullCode } from './claudelogin.ts';
+import { type SetupView, cancelSetupFlow, deleteFullLogin, writeFullLogin, claudeForSetup, deleteToken, getSetupFlow, isClaudeToken, readToken, startSetupToken, submitSetupCode, writeToken } from './tokenstore.ts';
 import { keychainDelete, keychainRead, keychainWrite } from '../kit/lib/secrets.mjs';
 import {
   activeOf,
@@ -926,7 +927,7 @@ export const accountOrderOf = (person: string): string[] => readPersonOrder(pers
  * usable account of the owner's order that the owner may use; null when there is none. Single-user (person null, or no
  * people.json): today's choice (the active account; on the Mac no env, accountId '').
  */
-export async function loginFor(person: string | null, task?: { accountPin?: string | null }): Promise<{ accountId: string; secrets: Record<string, string> } | null> {
+export async function loginFor(person: string | null, task?: { accountPin?: string | null }): Promise<{ accountId: string; secrets: Record<string, string>; env?: Record<string, string> } | null> {
   if (!mp()) {
     const l = claudeLogin();
     return { accountId: l.account ?? '', secrets: l.env };
@@ -937,8 +938,33 @@ export async function loginFor(person: string | null, task?: { accountPin?: stri
     const x = r.accounts.find((y) => y.id === id);
     return !!x && !!tokenOf(x);
   });
+  if (a?.full) return fullLoginFor(a, person);
   const token = a ? tokenOf(a) : null;
   return a && token ? { accountId: a.id, secrets: { CLAUDE_CODE_OAUTH_TOKEN: token } } : null;
+}
+
+/**
+ * A full login's turn (claudelogin.ts): its access token, renewed first when it ends soon, and for its owner's own
+ * tasks the scopes, so Claude Code loads their claude.ai connectors (CLAUDE_CODE_OAUTH_SCOPES is plain env, not a
+ * secret). A renewal Claude refuses for good marks the account rejected (the owner signs it in again); the turn then
+ * goes on with their next account.
+ */
+async function fullLoginFor(a: RegAccount, person: string): Promise<{ accountId: string; secrets: Record<string, string>; env?: Record<string, string> } | null> {
+  let token: string | null;
+  try {
+    token = await freshToken(a.id);
+  } catch (e) {
+    console.error(`taskdesk: could not renew the full login of account ${a.id} (${(e as Error).message})`);
+    if ((e as { grant?: boolean }).grant) {
+      mpTokenRejected(a.id, person);
+      const next = accountFor(person);
+      return next ? loginFor(person, { accountPin: next.id }) : null;
+    }
+    token = tokenOf(a);
+  }
+  if (!token) return null;
+  const scopes = a.owner === person ? scopesOf(a.id) : null;
+  return { accountId: a.id, secrets: { CLAUDE_CODE_OAUTH_TOKEN: token }, ...(scopes ? { env: { CLAUDE_CODE_OAUTH_SCOPES: scopes } } : {}) };
 }
 
 /**
@@ -1131,6 +1157,8 @@ export type AccountView = Account & {
   rank: number | null;
   hasToken: boolean;
   importedFromEnv: boolean;
+  /** A full login of its owner: their tasks get their claude.ai connectors (claudelogin.ts). */
+  connectors: boolean;
   tasks: { id: string; title: string; owner: string | null }[];
 };
 
@@ -1170,6 +1198,7 @@ async function checkAccount(a: RegAccount): Promise<CheckResult> {
   const running = mpChecking.get(a.id);
   if (running) return running;
   const p = (async (): Promise<CheckResult> => {
+    if (a.full) await freshToken(a.id).catch(() => null);
     const token = tokenOf(a);
     if (!token) return { kind: 'unknown' };
     if (!a.problem && !a.rejected && !((a.limited ?? 0) > Date.now())) {
@@ -1248,6 +1277,7 @@ export async function listAccountsFor(ctx: Ctx, opts: { refresh?: boolean } = {}
       rank: order.includes(a.id) ? order.indexOf(a.id) : null,
       hasToken: hasTok[i],
       importedFromEnv: !!a.importedFromEnv,
+      connectors: !!a.full,
       tasks: working.filter((t) => t.account === a.id).map((t) => ({ id: t.id, title: t.title, owner: t.owner ?? null })),
     };
   });
@@ -1280,6 +1310,7 @@ export function setAccountSharing(ctx: Ctx, key: string, change: { owner?: unkno
   regWritable();
   const a = accountByKey(key);
   if (!mayManage(a, p, 'sharing')) throw new Forbidden('Only an admin can change who owns or shares an account.');
+  if (a.full) throw new Error('This account brings its owner\'s claude.ai connectors, so it stays theirs alone. Add the account without connectors to share it.');
   if (change.owner !== undefined) {
     const o = String(change.owner).toLowerCase();
     if (!validOwner(o)) throw new Error(`No person "${o}".`);
@@ -1366,6 +1397,7 @@ export function removeAccountMp(ctx: Ctx, key: string) {
   const a = accountByKey(key);
   if (!mayManage(a, p, 'token')) throw new Forbidden('Only its owner or an admin can remove an account.');
   deleteToken(a.id);
+  deleteFullLogin(a.id);
   const r = registry();
   r.accounts = r.accounts.filter((x) => x.id !== a.id);
   // Its token line may still be in the service env: it is never imported again (adding the account again undoes this).
@@ -1383,11 +1415,12 @@ const EMAIL = /^[^\s@]{1,64}@[^\s@]+\.[^\s@]{2,}$/;
  */
 /** `own` (Taskdesk's own callers only, never from a request body): the account becomes the person's own, shared with
  *  nobody (the sign-in after the move from their computer: their private subscription, movedsignin.ts). */
-export async function startAddAccount(ctx: Ctx, body: { account?: unknown; email?: unknown; plan?: unknown; owner?: unknown; sharedWith?: unknown }, opts: { own?: boolean } = {}): Promise<SetupView> {
+export async function startAddAccount(ctx: Ctx, body: { account?: unknown; email?: unknown; plan?: unknown; owner?: unknown; sharedWith?: unknown; connectors?: unknown }, opts: { own?: boolean } = {}): Promise<SetupView> {
   const p = me(ctx);
   if (!mp()) throw new Error('Adding accounts here works on a shared server only.');
   regWritable();
   const str = (v: unknown) => (typeof v === 'string' ? v.trim() : '');
+  if (body.connectors === true || (body.account !== undefined && accountByKey(String(body.account)).full)) return startConnectorsLogin(p, body);
   if (body.account !== undefined) {
     const a = accountByKey(String(body.account));
     if (!mayManage(a, p, 'token')) throw new Forbidden('Only its owner or an admin can sign this account in again.');
@@ -1437,6 +1470,63 @@ export async function startAddAccount(ctx: Ctx, body: { account?: unknown; email
       r.accounts.push({ id, label, email, plan, org: '', owner, sharedWith: sharedWith.filter((s) => s !== owner) });
       if (r.removed?.includes(id)) r.removed = r.removed.filter((x) => x !== id);
       regSave();
+      return id;
+    },
+  });
+}
+
+/**
+ * "Use my claude.ai connectors": a full Claude login (claudelogin.ts) of the person's own account, theirs alone. Their
+ * account that is here already as their own and shared with nobody becomes the full login; an account of the company
+ * or a shared one stays as it is and the full login is an account of its own next to it (`<id>-connectors`), so the
+ * others keep theirs. Either way it goes first in the person's order. Signing a full account in again runs it too.
+ */
+function startConnectorsLogin(p: Person, body: { account?: unknown; email?: unknown; plan?: unknown }): SetupView {
+  const str = (v: unknown) => (typeof v === 'string' ? v.trim() : '');
+  let id: string;
+  let email: string;
+  let make: RegAccount | null = null;
+  if (body.account !== undefined) {
+    const a = accountByKey(String(body.account));
+    if (a.owner !== p.id) throw new Forbidden('Only its owner can sign this account in: it brings their claude.ai connectors.');
+    if (!a.full && a.sharedWith.length) throw new Error('This account is shared, so it cannot bring your claude.ai connectors. Add it again with "Bring my claude.ai connectors" on: that makes an account for you alone next to it.');
+    id = a.id;
+    email = a.email.toLowerCase();
+  } else {
+    email = str(body.email).toLowerCase();
+    if (!EMAIL.test(email)) throw new Error('Enter the email address of your Claude account.');
+    const base = accountIdOf(email);
+    const r = registry();
+    const mine = r.accounts.find((a) => a.email.toLowerCase() === email && a.owner === p.id && (a.full || !a.sharedWith.length));
+    if (mine?.full) throw new Error(`${email} brings your connectors already. Sign it in again instead.`);
+    if (mine) id = mine.id;
+    else {
+      id = r.accounts.some((a) => a.id === base) ? `${base}-connectors`.slice(0, 63) : base;
+      if (r.accounts.some((a) => a.id === id)) throw new Error(`${email} is added already. Sign it in again instead.`);
+      make = { id, label: id.toUpperCase().replace(/-/g, '_'), email, plan: str(body.plan), org: '', owner: p.id, sharedWith: [], full: true };
+    }
+  }
+  return startFullLogin({
+    startedBy: p.id,
+    email,
+    onLogin: (access, login) => {
+      const r = registry();
+      let a = r.accounts.find((x) => x.id === id);
+      if (!a) {
+        if (!make) throw new Error('The account is gone. Start again.');
+        r.accounts.push(make);
+        a = make;
+      }
+      if (r.removed?.includes(id)) r.removed = r.removed.filter((x) => x !== id);
+      writeFullLogin(id, access, login);
+      a.full = true;
+      a.owner = p.id;
+      a.sharedWith = [];
+      a.rejected = null;
+      a.problem = null;
+      a.limited = null;
+      regSave();
+      writePersonOrder(p.id, [id, ...accountOrderOf(p.id).filter((x) => x !== id)]);
       return id;
     },
   });
@@ -1519,13 +1609,15 @@ export async function adoptComputerAccount(personId: string, a: { email: string 
 
 function myFlow(ctx: Ctx, id: string): SetupView {
   const p = me(ctx);
-  const f = getSetupFlow(id);
+  const f = getSetupFlow(id) ?? getFullFlow(id);
   if (!f || (f.startedBy !== p.id && !p.admin)) throw new Error('No such sign-in.');
   return f;
 }
 export const addAccountStatus = (ctx: Ctx, id: string) => myFlow(ctx, id);
 export const addAccountCode = (ctx: Ctx, id: string, code: string) => (myFlow(ctx, id), submitSetupCode(id, code));
-export const addAccountCancel = (ctx: Ctx, id: string) => (myFlow(ctx, id), cancelSetupFlow(id));
+/** The code of either sign-in: setup-token's (answers at once) or a full login's (answers once the code is checked). */
+export const addAccountCodeAny = async (ctx: Ctx, id: string, code: string) => (myFlow(ctx, id), isFullFlow(id) ? await submitFullCode(id, code) : submitSetupCode(id, code));
+export const addAccountCancel = (ctx: Ctx, id: string) => (myFlow(ctx, id), isFullFlow(id) ? cancelFullFlow(id) : cancelSetupFlow(id));
 
 /** For tests: forget the registry read from disk. */
 export const _resetRegistry = () => void ((reg = null), (regUnreadable = null));

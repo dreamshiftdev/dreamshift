@@ -2411,6 +2411,8 @@ button.mrow.team-more { border-top: 1px solid var(--line); }
 /* "Star Taskdesk on GitHub" next to Sign in to GitHub (StarTick in StarPrompt.tsx). */
 .star-tick { display: inline-flex; align-items: center; gap: 5px; font-size: var(--fs-xs); color: var(--ink-muted); cursor: pointer; user-select: none; margin-right: 6px; }
 .star-tick label { font: inherit; font-weight: 400; color: inherit; cursor: pointer; }
+.team-connectors { display: flex; align-items: center; gap: 6px; margin-top: 8px; font-size: var(--fs-sm); color: var(--ink-muted); }
+.team-connectors label { font: inherit; font-weight: 400; color: inherit; cursor: pointer; }
 
 /* Priority tasks (web/priority.ts): an amber edge and ⚡ in the list, the pop-up over other tasks (Peek.tsx). */
 .srow.prio { position: relative; background: var(--prio-soft); }
