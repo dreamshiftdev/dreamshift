@@ -267,6 +267,13 @@ struct PersonalSettings: Decodable, Equatable {
     var useMac: String?
     var macTasks: Int?
     var captchaOnComputer: Bool?
+    /// Settings › Memory and Optional features (FeaturesView): how agents remember (taskdesk, native, off), the
+    /// person's own feature switches (a missing one is automatic), and what turns Developer and the Inbox on by
+    /// themselves. Optional: a server before them does not send them.
+    var memory: String?
+    var features: [String: Bool]?
+    var gitSeen: Bool?
+    var inboxUsed: Bool?
     struct Fallback: Decodable, Equatable { var by: String; var order: [String] }
 }
 /// GET /api/speech/prefs: the person's dictation choices that Settings › Dictation edits on the phone.

@@ -5,22 +5,22 @@
   "sections": [
     { "id": "behavior", "label": "Tasks and replies", "group": "Preferences", "on": ["web", "ios", "android"] },
     { "id": "voice", "label": "Dictation", "group": "Preferences", "on": ["web", "ios", "android"] },
-    { "id": "features", "label": "Optional features", "group": "Preferences", "on": ["web"], "why": "later" },
+    { "id": "features", "label": "Optional features", "group": "Preferences", "on": ["web", "ios", "android"] },
     { "id": "accounts", "label": "AI models", "group": "AI", "on": ["web", "ios", "android"] },
-    { "id": "memory", "label": "Memory", "group": "AI", "on": ["web"], "why": "later" },
-    { "id": "chats", "label": "Chat apps", "group": "AI", "on": ["web"], "why": "later" },
+    { "id": "memory", "label": "Memory", "group": "AI", "on": ["web", "ios", "android"] },
+    { "id": "chats", "label": "Chat apps", "group": "AI", "on": ["web", "ios", "android"] },
     { "id": "connectors", "label": "Connectors", "group": "Access", "on": ["web", "ios", "android"] },
     { "id": "passwords", "label": "Passwords and keys", "group": "Access", "on": ["web", "ios", "android"] },
-    { "id": "secrets", "label": "Keys", "group": "Access", "on": ["web"], "why": "later" },
-    { "id": "webhooks", "label": "Webhooks", "group": "Access", "on": ["web"], "why": "later" },
-    { "id": "browser", "label": "Agent browser", "group": "Access", "on": ["web"], "why": "later" },
+    { "id": "secrets", "label": "Keys", "group": "Access", "on": ["web", "ios", "android"] },
+    { "id": "webhooks", "label": "Webhooks", "group": "Access", "on": ["web", "ios", "android"] },
+    { "id": "browser", "label": "Agent browser", "group": "Access", "on": ["web", "ios", "android"] },
     { "id": "mac", "label": "Your computer", "group": "Devices", "on": ["web", "ios", "android"] },
     { "id": "places", "label": "Environments", "group": "Devices", "on": ["web", "ios", "android"] },
     { "id": "phone", "label": "Phone app", "group": "Devices", "on": ["web"], "why": "pairs a phone; the phone is the other end" },
     { "id": "general", "label": "Updates and system", "group": "Taskdesk", "on": ["web", "ios", "android"] },
     { "id": "usage", "label": "Usage and costs", "group": "Taskdesk", "on": ["web", "ios", "android"] },
     { "id": "care", "label": "Maintenance", "group": "Taskdesk", "on": ["web", "ios", "android"] },
-    { "id": "people", "label": "Team", "group": "Taskdesk", "on": ["web"], "why": "later" }
+    { "id": "people", "label": "Team", "group": "Taskdesk", "on": ["web", "ios", "android"] }
   ],
   "pages": {
     "profile": [

@@ -233,3 +233,101 @@ test('Settings parity: the phone reads and changes what the web shows on AI mode
   assert.equal(ok('DELETE', '/api/mesh/shares'), false);
   assert.equal(ok('GET', '/api/mesh/join'), false);
 });
+
+test('Settings › Memory on the phone: the notes, one note, save, forget, restore and the import; nothing else', () => {
+  for (const [m, p] of [
+    ['GET', '/api/memory'],
+    ['GET', '/api/memory/notes/user_role'],
+    ['POST', '/api/memory/notes'],
+    ['DELETE', '/api/memory/notes/user_role'],
+    ['POST', '/api/memory/notes/user_role/restore'],
+    ['POST', '/api/memory/import'],
+  ] as const) assert.equal(ok(m, p), true, `${m} ${p}`);
+  for (const [m, p] of [
+    ['POST', '/api/memory'],
+    ['GET', '/api/memory/day'],
+    ['GET', '/api/memory/search'],
+    ['POST', '/api/memory/reindex'],
+    ['GET', '/api/memory/notes'],
+    ['POST', '/api/memory/notes/user_role'],
+    ['GET', '/api/memory/notes/user_role/restore'],
+    ['POST', '/api/memory/notes/user_role/other'],
+  ] as const) assert.equal(ok(m, p), false, `${m} ${p}`);
+});
+
+test('Settings › Chat apps on the phone: WhatsApp and the other messengers set up, link and allow; no sending', () => {
+  for (const [m, p] of [
+    ['GET', '/api/chat'],
+    ['GET', '/api/whatsapp'],
+    ['GET', '/api/whatsapp/status'],
+    ['POST', '/api/whatsapp/link'],
+    ['POST', '/api/whatsapp/unlink'],
+    ['POST', '/api/whatsapp/allow'],
+    ['POST', '/api/whatsapp/invite'],
+    ['GET', '/api/channels/telegram'],
+    ['POST', '/api/channels/telegram/setup'],
+    ['POST', '/api/channels/slack/link'],
+    ['POST', '/api/channels/discord/allow'],
+    ['POST', '/api/channels/email/unlink'],
+  ] as const) assert.equal(ok(m, p), true, `${m} ${p}`);
+  for (const [m, p] of [
+    ['POST', '/api/chat/send'],
+    ['POST', '/api/chat/react'],
+    ['POST', '/api/chat/new'],
+    ['POST', '/api/whatsapp/send'],
+    ['POST', '/api/whatsapp/react'],
+    ['POST', '/api/whatsapp/new'],
+    ['POST', '/api/whatsapp'],
+    ['GET', '/api/whatsapp/link'],
+    ['POST', '/api/channels/telegram'],
+    ['GET', '/api/channels/telegram/setup'],
+    ['POST', '/api/channels/telegram/other'],
+    ['GET', '/api/channels'],
+  ] as const) assert.equal(ok(m, p), false, `${m} ${p}`);
+});
+
+test('Settings › Keys on the phone: the list and changes, never a value back (no reveal)', () => {
+  for (const [m, p] of [
+    ['GET', '/api/secrets'],
+    ['GET', '/api/secrets/needs'],
+    ['POST', '/api/secrets/set'],
+    ['POST', '/api/secrets/delete'],
+    ['POST', '/api/secrets/level'],
+    ['POST', '/api/secrets/check'],
+    ['POST', '/api/secrets/title'],
+  ] as const) assert.equal(ok(m, p), true, `${m} ${p}`);
+  for (const [m, p] of [
+    ['POST', '/api/secrets/reveal'],
+    ['GET', '/api/secrets/reveal'],
+    ['POST', '/api/secrets'],
+    ['GET', '/api/secrets/set'],
+    ['POST', '/api/secrets/set/x'],
+  ] as const) assert.equal(ok(m, p), false, `${m} ${p}`);
+});
+
+test('Settings › Webhooks, Agent browser and Team on the phone', () => {
+  for (const [m, p] of [
+    ['GET', '/api/webhooks'],
+    ['POST', '/api/webhooks'],
+    ['PATCH', '/api/webhooks/w1'],
+    ['DELETE', '/api/webhooks/w1'],
+    ['GET', '/api/browser/routes'],
+    ['POST', '/api/browser/routes'],
+    ['GET', '/api/browser/sensitive'],
+    ['POST', '/api/browser/sensitive'],
+    ['GET', '/api/people-admin'],
+    ['POST', '/api/people-admin'],
+  ] as const) assert.equal(ok(m, p), true, `${m} ${p}`);
+  for (const [m, p] of [
+    ['POST', '/api/webhooks/w1'],
+    ['GET', '/api/webhooks/w1'],
+    ['DELETE', '/api/webhooks'],
+    ['PATCH', '/api/webhooks/w1/x'],
+    ['DELETE', '/api/browser/routes'],
+    ['POST', '/api/browser/default/import'],
+    ['POST', '/api/browser/routes/x'],
+    ['DELETE', '/api/people-admin'],
+    ['POST', '/api/people-admin/x'],
+    ['POST', '/api/people/x'],
+  ] as const) assert.equal(ok(m, p), false, `${m} ${p}`);
+});

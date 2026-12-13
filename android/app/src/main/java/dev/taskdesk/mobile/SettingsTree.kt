@@ -3,7 +3,7 @@ package dev.taskdesk.mobile
 /**
  * Android's Settings as a plain list: the profile entry, the root's groups and sections in their order, and for the
  * pages Profile, Tasks and replies, Dictation, Maintenance, Updates and system, AI models, Connectors, Passwords and keys,
- * Your computer, Environments and Usage and costs their group titles and row labels in order (the rows built here so far). web/settings.cases.json
+ * Your computer, Environments, Usage and costs, Optional features, Memory, Chat apps, Keys, Webhooks, Agent browser and Team their group titles and row labels in order (the rows built here so far). web/settings.cases.json
  * is the spec (the same Settings on web, iPhone and Android; web/settingstree.ts and ios/Taskdesk/SettingsTree.swift keep
  * their own list); SettingsTreeTest checks this one against the spec's "android" entries. The screens read their headers
  * and labels from here (ui/SettingsScreen.kt walks `groups` and `sectionsIn`, the pages take `Profile.NAME`, …), so a
@@ -14,7 +14,11 @@ object SettingsTree {
     data class Section(val id: String, val label: String, val group: String) {
         /** The tr() key of the label: the label itself, or with a context where its plain English key means something
          *  else elsewhere ("Dictation" the section, as the web's `labelKey` in web/settingstree.ts). */
-        val key: String get() = if (id == "voice") "Dictation##settings section" else label
+        val key: String get() = when (id) {
+            "voice" -> "Dictation##settings section"
+            "secrets" -> "Keys##api keys"
+            else -> label
+        }
     }
     data class Group(val title: String, val rows: List<String>)
 
@@ -27,14 +31,21 @@ object SettingsTree {
     val sections = listOf(
         Section("behavior", "Tasks and replies", "Preferences"),
         Section("voice", "Dictation", "Preferences"),
+        Section("features", "Optional features", "Preferences"),
         Section("accounts", "AI models", "AI"),
+        Section("memory", "Memory", "AI"),
+        Section("chats", "Chat apps", "AI"),
         Section("connectors", "Connectors", "Access"),
         Section("passwords", "Passwords and keys", "Access"),
+        Section("secrets", "Keys", "Access"),
+        Section("webhooks", "Webhooks", "Access"),
+        Section("browser", "Agent browser", "Access"),
         Section("mac", "Your computer", "Devices"),
         Section("places", "Environments", "Devices"),
         Section("general", "Updates and system", "Taskdesk"),
         Section("usage", "Usage and costs", "Taskdesk"),
         Section("care", "Maintenance", "Taskdesk"),
+        Section("people", "Team", "Taskdesk"),
     )
 
     fun section(id: String): Section = sections.first { it.id == id }
@@ -278,6 +289,101 @@ object SettingsTree {
         )
     }
 
+    /** Settings › Optional features (FeaturesPage): one switch per module, in the web's FEATURES order (web/features.ts). */
+    object Features {
+        const val DEVELOPER = "Developer"
+        const val INBOX = "Inbox"
+        const val ASSISTANT = "Personal assistant"
+        const val PASSWORDS = "Passwords"
+        const val COMPUTER_USE = "Computer use"
+        val groups = listOf(Group("", listOf(DEVELOPER, INBOX, ASSISTANT, PASSWORDS, COMPUTER_USE)))
+    }
+
+    /** Settings › Memory (MemoryPage). */
+    object Memory {
+        const val HOW = "How agents remember"
+        const val NEW_NOTE = "New note"
+        const val NOTES = "Notes"
+        const val ADVANCED = "Advanced"
+        const val IMPORT = "Import from Claude Code"
+        const val CLEAN_UP = "Notes to clean up"
+        const val TRASH = "Trash"
+        val groups = listOf(
+            Group("", listOf(HOW)),
+            Group(NEW_NOTE, emptyList()),
+            Group(NOTES, emptyList()),
+            Group(ADVANCED, listOf(IMPORT, CLEAN_UP, TRASH)),
+        )
+    }
+
+    /** Settings › Chat apps (ChatAppsPage): one row per messenger, each opening its own page (a child, not in the spec). */
+    object Chats {
+        const val WHATSAPP = "WhatsApp"
+        const val TELEGRAM = "Telegram"
+        const val SLACK = "Slack"
+        const val DISCORD = "Discord"
+        const val EMAIL = "Email"
+        val groups = listOf(Group("", listOf(WHATSAPP, TELEGRAM, SLACK, DISCORD, EMAIL)))
+    }
+
+    /** Settings › Keys (SecretsPage). */
+    object Secrets {
+        const val NEW_KEY = "New key"
+        const val NEEDS_YOU = "Needs you"
+        const val IN_USE = "In use"
+        const val AGENTS = "Agents and scripts"
+        val groups = listOf(
+            Group("", listOf(NEW_KEY)),
+            Group(NEEDS_YOU, emptyList()),
+            Group(IN_USE, emptyList()),
+            Group(AGENTS, emptyList()),
+        )
+    }
+
+    /** Settings › Webhooks (WebhooksPage). */
+    object Webhooks {
+        const val NEW_URL = "New webhook URL"
+        const val ACTIVE = "Active webhooks"
+        const val NEW_WEBHOOK = "New webhook"
+        const val CREATE = "Create webhook"
+        const val NAME = "Name"
+        const val DEFAULT_FOLDER = "Default folder"
+        const val MAY_REPLY = "May reply to existing tasks"
+        const val SECRET_TOKEN = "Secret token"
+        val groups = listOf(
+            Group(NEW_URL, emptyList()),
+            Group(ACTIVE, listOf(NEW_WEBHOOK)),
+            Group(CREATE, listOf(NAME, DEFAULT_FOLDER, MAY_REPLY, SECRET_TOKEN)),
+        )
+    }
+
+    /** Settings › Agent browser (AgentBrowserPage), a server's browser. */
+    object Browser {
+        const val LIVE_VIEW = "Live view"
+        const val EXITS = "Network exit per site"
+        const val ALL_OTHER = "All other sites"
+        const val ADD_SITE = "Add a site"
+        const val SIGN_OUT = "Sign out after each task"
+        val groups = listOf(
+            Group("", listOf(LIVE_VIEW)),
+            Group(EXITS, listOf(ALL_OTHER, ADD_SITE)),
+            Group(SIGN_OUT, listOf(ADD_SITE)),
+        )
+    }
+
+    /** Settings › Team (PeoplePage), admins of a shared server. */
+    object People {
+        const val ON_SERVER = "People on this server"
+        const val ADD = "Add a person"
+        const val NAME = "Name"
+        const val LOGIN = "Tailscale login"
+        const val ADMIN = "Admin"
+        val groups = listOf(
+            Group(ON_SERVER, emptyList()),
+            Group(ADD, listOf(NAME, LOGIN, ADMIN)),
+        )
+    }
+
     /** The pages with a spec, by the spec's page id. */
     val pages: Map<String, List<Group>> = mapOf(
         "profile" to Profile.groups,
@@ -291,6 +397,13 @@ object SettingsTree {
         "mac" to Mac.groups,
         "places" to Places.groups,
         "usage" to Usage.groups,
+        "features" to Features.groups,
+        "memory" to Memory.groups,
+        "chats" to Chats.groups,
+        "secrets" to Secrets.groups,
+        "webhooks" to Webhooks.groups,
+        "browser" to Browser.groups,
+        "people" to People.groups,
     )
 
     /** Every English key of the tree (the test checks each has German). */

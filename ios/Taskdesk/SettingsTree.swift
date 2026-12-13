@@ -1,8 +1,7 @@
 import Foundation
 
 /// The iPhone's Settings tree: the profile entry at the top, the sections in their groups and order, and the groups and
-/// rows of the pages that have a spec (profile, behavior, voice, care, general, and AI models, Connectors, Passwords and
-/// keys, Your computer, Environments, Usage and costs: their blocks and the rows built here so far). web/settings.cases.json is the source
+/// rows of the pages that have a spec (every section the phone shows: their blocks and the rows built here). web/settings.cases.json is the source
 /// (the same Settings on web, iPhone and Android); SettingsTreeTests checks this list against its "ios" entries. The
 /// views read their labels and order from here (`SettingsView` walks `groups` and `sections(in:)`, the pages take their
 /// group titles and row labels from the page enums), so a change in the spec fails the test until the app follows.
@@ -17,7 +16,7 @@ enum SettingsTree {
         let icon: String
         /// The tr() key of the label: the label itself, or with a context where its plain English key means something
         /// else elsewhere ("Dictation" the section, as the web's `labelKey` in web/settingstree.ts).
-        var key: String { id == "voice" ? "Dictation##settings section" : label } // i18n-ignore
+        var key: String { id == "voice" ? "Dictation##settings section" : id == "secrets" ? "Keys##api keys" : label } // i18n-ignore
     }
 
     struct Group: Equatable {
@@ -34,14 +33,21 @@ enum SettingsTree {
     static let sections: [Entry] = [
         Entry(id: "behavior", label: "Tasks and replies", group: "Preferences", icon: "slider.horizontal.3"), // i18n-ignore
         Entry(id: "voice", label: "Dictation", group: "Preferences", icon: "mic"), // i18n-ignore
+        Entry(id: "features", label: "Optional features", group: "Preferences", icon: "square.grid.2x2"), // i18n-ignore
         Entry(id: "accounts", label: "AI models", group: "AI", icon: "cpu"), // i18n-ignore
+        Entry(id: "memory", label: "Memory", group: "AI", icon: "brain"), // i18n-ignore
+        Entry(id: "chats", label: "Chat apps", group: "AI", icon: "bubble.left.and.bubble.right"), // i18n-ignore
         Entry(id: "connectors", label: "Connectors", group: "Access", icon: "point.3.connected.trianglepath.dotted"), // i18n-ignore
         Entry(id: "passwords", label: "Passwords and keys", group: "Access", icon: "lock.shield"), // i18n-ignore
+        Entry(id: "secrets", label: "Keys", group: "Access", icon: "key"), // i18n-ignore
+        Entry(id: "webhooks", label: "Webhooks", group: "Access", icon: "link"), // i18n-ignore
+        Entry(id: "browser", label: "Agent browser", group: "Access", icon: "globe"), // i18n-ignore
         Entry(id: "mac", label: "Your computer", group: "Devices", icon: "laptopcomputer"), // i18n-ignore
         Entry(id: "places", label: "Environments", group: "Devices", icon: "desktopcomputer.and.iphone"), // i18n-ignore
         Entry(id: "general", label: "Updates and system", group: "Taskdesk", icon: "gearshape"), // i18n-ignore
         Entry(id: "usage", label: "Usage and costs", group: "Taskdesk", icon: "gauge.with.dots.needle.50percent"), // i18n-ignore
         Entry(id: "care", label: "Maintenance", group: "Taskdesk", icon: "stethoscope"), // i18n-ignore
+        Entry(id: "people", label: "Team", group: "Taskdesk", icon: "person.2"), // i18n-ignore
     ]
 
     /// The sections of one group, in their order.
@@ -285,6 +291,97 @@ enum SettingsTree {
         ]
     }
 
+    /// Settings › Optional features (`FeaturesView`).
+    enum Features {
+        static let developer = "Developer" // i18n-ignore
+        static let inbox = "Inbox" // i18n-ignore
+        static let assistant = "Personal assistant" // i18n-ignore
+        static let passwords = "Passwords" // i18n-ignore
+        static let computerUse = "Computer use" // i18n-ignore
+        static let groups = [Group(title: "", rows: [developer, inbox, assistant, passwords, computerUse])]
+    }
+
+    /// Settings › Memory (`MemoryView`).
+    enum Memory {
+        static let how = "How agents remember" // i18n-ignore
+        static let newNote = "New note" // i18n-ignore
+        static let notes = "Notes" // i18n-ignore
+        static let advanced = "Advanced" // i18n-ignore
+        static let importClaude = "Import from Claude Code" // i18n-ignore
+        static let cleanUp = "Notes to clean up" // i18n-ignore
+        static let trash = "Trash" // i18n-ignore
+        static let groups = [
+            Group(title: "", rows: [how]),
+            Group(title: newNote, rows: []),
+            Group(title: notes, rows: []),
+            Group(title: advanced, rows: [importClaude, cleanUp, trash]),
+        ]
+    }
+
+    /// Settings › Chat apps (`ChatAppsView`); each row opens the messenger's page.
+    enum Chats {
+        static let rows = ["WhatsApp", "Telegram", "Slack", "Discord", "Email"] // i18n-ignore
+        static let groups = [Group(title: "", rows: rows)]
+    }
+
+    /// Settings › Keys (`SecretsView`).
+    enum Secrets {
+        static let newKey = "New key" // i18n-ignore
+        static let needsYou = "Needs you" // i18n-ignore
+        static let inUse = "In use" // i18n-ignore
+        static let agents = "Agents and scripts" // i18n-ignore
+        static let groups = [
+            Group(title: "", rows: [newKey]),
+            Group(title: needsYou, rows: []),
+            Group(title: inUse, rows: []),
+            Group(title: agents, rows: []),
+        ]
+    }
+
+    /// Settings › Webhooks (`WebhooksView`).
+    enum Webhooks {
+        static let newURL = "New webhook URL" // i18n-ignore
+        static let active = "Active webhooks" // i18n-ignore
+        static let newWebhook = "New webhook" // i18n-ignore
+        static let create = "Create webhook" // i18n-ignore
+        static let name = "Name" // i18n-ignore
+        static let folder = "Default folder" // i18n-ignore
+        static let allowReply = "May reply to existing tasks" // i18n-ignore
+        static let token = "Secret token" // i18n-ignore
+        static let groups = [
+            Group(title: newURL, rows: []),
+            Group(title: active, rows: [newWebhook]),
+            Group(title: create, rows: [name, folder, allowReply, token]),
+        ]
+    }
+
+    /// Settings › Agent browser (`AgentBrowserView`).
+    enum Browser {
+        static let liveView = "Live view" // i18n-ignore
+        static let exits = "Network exit per site" // i18n-ignore
+        static let otherSites = "All other sites" // i18n-ignore
+        static let addSite = "Add a site" // i18n-ignore
+        static let signOut = "Sign out after each task" // i18n-ignore
+        static let groups = [
+            Group(title: "", rows: [liveView]),
+            Group(title: exits, rows: [otherSites, addSite]),
+            Group(title: signOut, rows: [addSite]),
+        ]
+    }
+
+    /// Settings › Team (`PeopleView`), admins of a shared server only.
+    enum People {
+        static let onServer = "People on this server" // i18n-ignore
+        static let add = "Add a person" // i18n-ignore
+        static let name = "Name" // i18n-ignore
+        static let login = "Tailscale login" // i18n-ignore
+        static let admin = "Admin" // i18n-ignore
+        static let groups = [
+            Group(title: onServer, rows: []),
+            Group(title: add, rows: [name, login, admin]),
+        ]
+    }
+
     /// The pages with a spec, by the spec's page id.
     static let pages: [String: [Group]] = [
         "profile": Profile.groups,
@@ -298,5 +395,12 @@ enum SettingsTree {
         "mac": Mac.groups,
         "places": Places.groups,
         "usage": Usage.groups,
+        "features": Features.groups,
+        "memory": Memory.groups,
+        "chats": Chats.groups,
+        "secrets": Secrets.groups,
+        "webhooks": Webhooks.groups,
+        "browser": Browser.groups,
+        "people": People.groups,
     ]
 }

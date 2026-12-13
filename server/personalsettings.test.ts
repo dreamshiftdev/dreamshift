@@ -16,15 +16,16 @@ const { getSettings } = await import('./settings.ts');
 const { callApi } = await import('./tools.ts');
 const { LOCAL_CTX } = await import('./ctx.ts');
 
-type View = { smartOrder: boolean; bots: boolean; onlyMine: boolean; sameTask: boolean; quietFyi: boolean; fullContext: boolean; defaultFolder: string | null; routeMode: string; fallback: { by: string; order: string[] }; useMac: string; macTasks: number | null; captchaOnComputer: boolean };
+type View = { smartOrder: boolean; bots: boolean; onlyMine: boolean; sameTask: boolean; quietFyi: boolean; fullContext: boolean; defaultFolder: string | null; routeMode: string; fallback: { by: string; order: string[] }; useMac: string; macTasks: number | null; captchaOnComputer: boolean; memory: string; features: Record<string, boolean>; gitSeen: boolean; inboxUsed: boolean };
 
 test('GET /api/settings/personal reads the switches with their defaults', async () => {
   const r = await callApi(LOCAL_CTX, 'GET', '/api/settings/personal');
   assert.equal(r.status, 200);
-  const { routeMode, fallback, useMac, macTasks, captchaOnComputer, ...switches } = r.body as View;
+  const { routeMode, fallback, useMac, macTasks, captchaOnComputer, memory, features, gitSeen, inboxUsed, ...switches } = r.body as View;
   assert.deepEqual(switches, { smartOrder: false, bots: true, onlyMine: false, sameTask: false, quietFyi: true, fullContext: false, defaultFolder: null });
   assert.deepEqual({ routeMode, useMac, macTasks, captchaOnComputer }, { routeMode: 'balanced', useMac: 'off', macTasks: 3, captchaOnComputer: true });
   assert.ok(fallback && (fallback.by === 'order' || fallback.by === 'room') && Array.isArray(fallback.order));
+  assert.deepEqual({ memory, features, gitSeen, inboxUsed }, { memory: 'taskdesk', features: {}, gitSeen: false, inboxUsed: false });
 });
 
 test('POST /api/settings/personal saves one switch at a time and answers the whole view', async () => {
@@ -88,4 +89,18 @@ test('GET /api/speech/prefs answers the dictation choices and the app language',
   assert.ok(b.appLanguage === 'en' || b.appLanguage === 'de');
   const saved = await callApi(LOCAL_CTX, 'POST', '/api/speech/prefs', { languages: ['de', 'en'] });
   assert.deepEqual((saved.body as { prefs: { languages: string[] } }).prefs.languages, ['de', 'en']);
+});
+
+test('Memory and Optional features from the phone: the mode, and the feature switches merged', async () => {
+  const post = (body: Record<string, unknown>) => callApi(LOCAL_CTX, 'POST', '/api/settings/personal', body);
+  assert.equal(((await post({ memory: 'off' })).body as View).memory, 'off');
+  assert.equal(getSettings(null).memory, 'off');
+  assert.equal((await post({ memory: 'everything' })).status, 400);
+  assert.equal(((await post({ memory: 'taskdesk' })).body as View).memory, 'taskdesk');
+  assert.deepEqual(((await post({ features: { inbox: true } })).body as View).features, { inbox: true });
+  // Merged with what is set; unknown names and non-booleans drop.
+  assert.deepEqual(((await post({ features: { developer: false, nope: true, passwords: 'yes' } })).body as View).features, { developer: false, inbox: true });
+  assert.deepEqual(getSettings(null).features, { developer: false, inbox: true });
+  assert.equal((await post({ features: true })).status, 400);
+  assert.equal((await post({ features: ['inbox'] })).status, 400);
 });

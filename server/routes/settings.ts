@@ -17,6 +17,7 @@ import { actingPerson } from '../authz.ts';
 import { isMultiplayer } from '../people.ts';
 import { applyMode } from '../memory.ts';
 import { replanJobs, zoneOrNull } from '../cronzone.ts';
+import { readInbox } from '../inbox.ts';
 import { STAR_REPO, isStarred, starRepo } from '../githubstar.ts';
 
 /** The default folder of new tasks (folderpick.ts): a folder path in the person's home, or null/'' for none. Kept as `~/…`. */
@@ -63,11 +64,25 @@ function savePlacement(body: Record<string, unknown>): { status: number; body: u
 /** Settings › Tasks and replies: the person's own switches the phone apps read and write through one lean route
  *  (GET/POST /api/settings/personal, mobile.ts allows it); the web saves the same keys through POST /api/settings. */
 const PERSONAL_SWITCHES = ['smartOrder', 'bots', 'onlyMine', 'sameTask', 'quietFyi', 'fullContext'] as const;
-function personalView() {
+function personalView(person: string | null) {
   const s = getSettings();
   return { smartOrder: s.smartOrder, bots: s.bots, onlyMine: s.onlyMine, sameTask: s.sameTask, quietFyi: s.quietFyi, fullContext: s.fullContext, defaultFolder: s.defaultFolder,
     // Settings › AI models and Your computer on the phone (savePlacement).
-    routeMode: s.routeMode, fallback: s.fallback, useMac: s.useMac, macTasks: s.macTasks, captchaOnComputer: s.captchaOnComputer };
+    routeMode: s.routeMode, fallback: s.fallback, useMac: s.useMac, macTasks: s.macTasks, captchaOnComputer: s.captchaOnComputer,
+    // Settings › Memory (how agents remember) and Settings › Optional features on the phone: the person's own switches
+    // (a missing feature is automatic), and what turns Developer and the Inbox on by themselves (web/features.ts; the
+    // phone reads the assistant's and the passwords' use from /api/chat, /api/whatsapp and /api/passwords, like the web).
+    memory: s.memory, features: s.features, gitSeen: s.gitSeen, inboxUsed: inboxUsed(person) };
+}
+
+/** The Inbox is in use (Settings › Optional features shows it on by itself): a conversation or a connected channel. */
+function inboxUsed(person: string | null): boolean {
+  try {
+    const ib = readInbox(person);
+    return ib.threads.length > 0 || ib.sources.length > 0;
+  } catch {
+    return false;
+  }
 }
 
 export function register(router: Router) {
@@ -169,7 +184,7 @@ export function register(router: Router) {
     }
     // Settings › Tasks and replies on the phone apps (mobile.ts allows it): read them, change one at a time.
     if (parts[1] === 'settings' && parts[2] === 'personal' && parts.length === 3) {
-      if (method === 'GET') return json(res, 200, personalView());
+      if (method === 'GET') return json(res, 200, personalView(ctx.person));
       if (method === 'POST') {
         const body = await readBody(req);
         const keys = Object.keys(body);
@@ -177,17 +192,30 @@ export function register(router: Router) {
         const key = keys[0];
         if (key === 'defaultFolder') {
           const r = saveDefaultFolder(ctx, body.defaultFolder);
-          return json(res, r.status, r.status === 200 ? personalView() : r.body);
+          return json(res, r.status, r.status === 200 ? personalView(ctx.person) : r.body);
         }
         if ((PLACEMENT_KEYS as readonly string[]).includes(key)) {
           const r = savePlacement(body);
           if (!r) return json(res, 400, { error: `${key} has the wrong type` });
-          return json(res, r.status, r.status === 200 ? personalView() : r.body);
+          return json(res, r.status, r.status === 200 ? personalView(ctx.person) : r.body);
+        }
+        // Settings › Memory: the same check and follow-up as POST /api/settings {memory}.
+        if (key === 'memory') {
+          if (typeof body.memory !== 'string' || !['taskdesk', 'native', 'off'].includes(body.memory)) return json(res, 400, { error: 'memory must be taskdesk, native or off' });
+          saveSettings({ memory: memoryModeOf(body.memory) });
+          void applyMode(isMultiplayer() ? (actingPerson(ctx)?.id ?? null) : null);
+          return json(res, 200, personalView(ctx.person));
+        }
+        // Settings › Optional features: one or more of the person's own switches, merged like POST /api/settings {features}.
+        if (key === 'features') {
+          if (!body.features || typeof body.features !== 'object' || Array.isArray(body.features)) return json(res, 400, { error: 'features must be an object like {"inbox": true}' });
+          saveSettings({ features: featuresOf({ ...getSettings().features, ...(body.features as object) }) });
+          return json(res, 200, personalView(ctx.person));
         }
         if (!(PERSONAL_SWITCHES as readonly string[]).includes(key)) return json(res, 400, { error: `${key} is not a setting the phone changes.` });
         if (typeof body[key] !== 'boolean') return json(res, 400, { error: `${key} must be true or false` });
         saveSettings({ [key]: body[key] } as Partial<Settings>);
-        return json(res, 200, personalView());
+        return json(res, 200, personalView(ctx.person));
       }
     }
     if (parts[1] === 'settings') {

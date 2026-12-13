@@ -598,6 +598,7 @@ class MainActivity : ComponentActivity() {
                                             },
                                             call = if (pairing?.isDemo == true) null else ({ path, method, body -> Api(pairing!!).call(path, method, body) }),
                                             models = if (pairing?.isDemo == true) null else ({ Api(pairing!!).models() }),
+                                            openBrowser = { store.setTab(Store.Tab.BROWSER) },
                                         ),
                                         bugReports = bugReports,
                                         pairing = pairing,

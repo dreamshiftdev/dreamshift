@@ -431,6 +431,40 @@ export function allowed(method: string, parts: string[]): boolean {
   if (parts[1] === 'setup-items') return (parts.length === 2 && method === 'GET') || (parts.length === 3 && method === 'POST');
   if (parts[1] === 'github' && parts[2] === 'login') return (parts.length === 3 && method === 'POST') || (parts.length === 4 && method === 'GET');
   if (parts[1] === 'github' && parts[2] === 'app' && parts.length === 3) return method === 'GET';
+  // Settings › Memory (routes/memory.ts): the notes and the trash, one note, saving one (new or edited), forgetting one
+  // (to the trash) and bringing it back, and the import of Claude Code's own memory. The mode goes through
+  // /api/settings/personal. The route lets only the person (or their own agents) at their memory.
+  if (parts[1] === 'memory') {
+    if (parts.length === 2) return method === 'GET';
+    if (parts[2] === 'import') return parts.length === 3 && method === 'POST';
+    if (parts[2] !== 'notes') return false;
+    if (parts.length === 3) return method === 'POST';
+    if (parts.length === 4) return method === 'GET' || method === 'DELETE';
+    return parts.length === 5 && parts[4] === 'restore' && method === 'POST';
+  }
+  // Settings › Chat apps: which messengers this server offers and which are linked (read only; sending, reacting and a
+  // new chat stay with the agent's routines).
+  if (parts[1] === 'chat' && parts.length === 2) return method === 'GET';
+  // Settings › Chat apps › WhatsApp (routes/whatsapp.ts): the state, linking a number (QR code or pairing code),
+  // unlinking, who may write and a code for another person of the server. The route refuses agents for the allowlist
+  // and the invite; the phone's bearer token is the person's own.
+  if (parts[1] === 'whatsapp') return (method === 'GET' && (parts.length === 2 || (parts.length === 3 && parts[2] === 'status'))) || (method === 'POST' && parts.length === 3 && ['link', 'unlink', 'allow', 'invite'].includes(parts[2]));
+  // Settings › Chat apps › Telegram, Slack, Discord, Email (routes/channels.ts): the state, connecting the bot (its
+  // key goes to the server, never back), a link code, who may write, Disconnect. Person only in the route.
+  if (parts[1] === 'channels') return (parts.length === 3 && method === 'GET') || (parts.length === 4 && method === 'POST' && ['setup', 'link', 'allow', 'unlink'].includes(parts[3]));
+  // Settings › Keys (routes/secrets.ts): the keys with their state (names, levels, checks; never a value), a new key or
+  // a new value (set), delete, its level, a check and its title. Reveal stays off this list: a key's value never goes
+  // to the phone.
+  if (parts[1] === 'secrets') return (method === 'GET' && (parts.length === 2 || (parts.length === 3 && parts[2] === 'needs'))) || (method === 'POST' && parts.length === 3 && ['set', 'delete', 'level', 'check', 'title'].includes(parts[2]));
+  // Settings › Webhooks (routes/webhooks.ts): the list, a new one (its URL shown once, as on the web), replies on or
+  // off, revoke. The route refuses agents.
+  if (parts[1] === 'webhooks') return parts.length === 2 ? method === 'GET' || method === 'POST' : parts.length === 3 && (method === 'PATCH' || method === 'DELETE');
+  // Settings › Agent browser (server mode): the network exit per site and the sites signed out after each task (the
+  // route lets only an admin change the second list).
+  if (parts[1] === 'browser' && parts.length === 3 && (parts[2] === 'routes' || parts[2] === 'sensitive')) return method === 'GET' || method === 'POST';
+  // Settings › Team (routes/peopleadmin.ts): the people of a shared server and adding one. Admins only, their own click
+  // (the route refuses others and agents).
+  if (parts[1] === 'people-admin' && parts.length === 2) return method === 'GET' || method === 'POST';
   // The server browser: its status (is there one, which profiles) and a live view ticket. The route itself allows only
   // the person's own profile (ownedProfile), like on the web.
   if (parts[1] === 'browser') return (parts.length === 2 && method === 'GET') || (parts.length === 3 && parts[2] === 'ticket' && method === 'POST');
