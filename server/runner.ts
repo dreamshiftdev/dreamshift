@@ -1325,7 +1325,7 @@ async function deliver(task: Task, ev: ChatEvent, text: string, agentText: strin
         // Check the running turn's own engine (not the task's next provider, which may already have been switched).
         const betweenTurns = !can(now?.engineKind ?? engineOf(getProvider(getTask(taskId)?.provider ?? task.provider)), 'liveMessages');
         const full = incog || command ? text2 : text2 + note + (by === 'orchestrator' ? '' : stillOpen(taskId));
-        if (now && !now.parked && (!now.inbox.closed || betweenTurns)) {
+        if (now && !now.parked) {
           now.inbox.push(full, ids);
           // A non-Claude engine (Antigravity, Codex, ACP, Loop) already showed a card (`ask_user` / `report_done`)
           // and is only lingering to finish its post-card turn. When the person answers, end that lingering turn
