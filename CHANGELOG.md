@@ -10,6 +10,7 @@ What changed for the person who uses Taskdesk. Versions follow [semantic version
 - Tailscale goes: this is the last release that supports it. From the next release on the Taskdesk network is the only way your computers and phones reach a server. A device that still connects over Tailscale shows a banner now; join the Taskdesk network on it with a code from Settings › Places › Taskdesk network on a device that is in already (on the server: `sudo taskdesk-join`). `doctor-server.sh` warns on a server Taskdesk still reaches over Tailscale. Tailscale itself may stay on your machine for anything else (SSH, other services).
 - A task no longer stays stuck in Working when the orchestrator returns a malformed decision or fails after a turn; it settles into Needs you so you can see the reply and continue.
 - iPhone: Settings › Profile shows your name in its field also when the page opens before the app has heard back from the server.
+- Security: the Inbox reads an HTML mail in time in step with its size, so a crafted mail can no longer keep the service busy while it syncs. A hidden tracking image no longer hides the text up to the next italic word. Reported by @digvijay2003.
 
 ## 0.4.1 (2026-12-12)
 
