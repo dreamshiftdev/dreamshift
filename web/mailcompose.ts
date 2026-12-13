@@ -52,15 +52,19 @@ export const emailsIn = (field: string) => new Set(parseAddrs(field).map((a) => 
 
 /** The contacts that fit what is typed: an address or a name word that starts with it first, then any that contain
  *  it; the most mailed first within each. Never one already in the mail (`taken`). */
+/** Lower case without accents (é → e, ß → ss), like the Inbox search: "muller" finds "Müller". */
+const fold = (s: string) => s.toLowerCase().normalize('NFKD').replace(/\p{M}/gu, '').replace(/ß/g, 'ss');
+
 export function matchContacts(all: Contact[], q: string, taken: Set<string> = new Set(), n = 6): Contact[] {
-  const typed = q.trim().toLowerCase();
+  const typed = fold(q.trim());
   const s = typed.startsWith('"') ? typed.slice(1).replace(/\\(["\\])/g, "$1") : typed;
   if (!s) return [];
   const rank = (c: Contact) => {
-    const name = c.name.toLowerCase();
-    if (c.email.startsWith(s) || name.startsWith(s)) return 3;
-    if (name.split(/[\s,.-]+/).some((w) => w.startsWith(s)) || c.email.split(/[@._+-]/).some((w) => w.startsWith(s))) return 2;
-    return name.includes(s) || c.email.includes(s) ? 1 : 0;
+    const name = fold(c.name);
+    const email = fold(c.email);
+    if (email.startsWith(s) || name.startsWith(s)) return 3;
+    if (name.split(/[\s,.-]+/).some((w) => w.startsWith(s)) || email.split(/[@._+-]/).some((w) => w.startsWith(s))) return 2;
+    return name.includes(s) || email.includes(s) ? 1 : 0;
   };
   return all
     .filter((c) => !taken.has(c.email))
