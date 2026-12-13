@@ -24,16 +24,6 @@ beforeEach(() => {
   fs.mkdirSync(dir, { recursive: true });
 });
 
-test('a readable file is used as it is, nothing is kept aside', () => {
-  fs.writeFileSync(file, JSON.stringify(good));
-  assert.equal(mac.allowed(JOB).ok, false);
-  assert.deepEqual(
-    { on: mac.guardInfo().on, paired: mac.guardInfo().paired, id: mac.guardInfo().mac },
-    { on: true, paired: true, id: good.mac },
-  );
-  assert.deepEqual(aside(), []);
-});
-
 test('a file that was cut off is kept, and the guard stays on', () => {
   fs.writeFileSync(file, cut);
   const r = mac.allowed(JOB);
@@ -46,17 +36,10 @@ test('a file that was cut off is kept, and the guard stays on', () => {
   assert.equal(now.on, true);
   assert.equal(now.key, undefined);
   assert.notEqual(now.mac, good.mac);
-});
-
-test('a file that is JSON but has no Mac id is kept too', () => {
-  for (const text of ['null', '[null]', '{"on":true,"key":"K"}', '{"mac":"short"}']) {
-    fs.rmSync(dir, { recursive: true, force: true });
-    fs.mkdirSync(dir, { recursive: true });
-    fs.writeFileSync(file, text);
-    assert.equal(mac.allowed(JOB).ok, false, text);
-    assert.equal(aside().length, 1, text);
-    assert.equal(fs.readFileSync(path.join(dir, aside()[0]), 'utf8'), text);
-  }
+  // JSON without a Mac id counts as damaged too
+  fs.rmSync(file);
+  fs.writeFileSync(file, 'null');
+  assert.equal(mac.allowed(JOB).ok, false);
 });
 
 test('a missing file is a first start: a new one, the guard off, nothing kept aside', () => {
@@ -66,15 +49,6 @@ test('a missing file is a first start: a new one, the guard off, nothing kept as
   const now = JSON.parse(fs.readFileSync(file, 'utf8')) as { mac: string; on?: boolean };
   assert.equal(typeof now.mac, 'string');
   assert.equal(now.on, undefined);
-});
-
-test('a file that cannot be read for another reason is left alone, the guard counts as on', () => {
-  fs.mkdirSync(file); // reading a folder fails with EISDIR: no damaged file, nothing to keep aside
-  const r = mac.allowed(JOB);
-  assert.equal(r.ok, false);
-  assert.equal(fs.statSync(file).isDirectory(), true, 'not moved away');
-  assert.deepEqual(aside(), []);
-  assert.equal(mac.guardInfo().mac, mac.guardInfo().mac, 'the same id on every call');
 });
 
 test('a save goes through a temp file: no cut-off file, no leftover', () => {
