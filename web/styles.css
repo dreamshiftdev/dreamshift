@@ -1984,10 +1984,11 @@ button.mrow.team-more { border-top: 1px solid var(--line); }
 .usum > .card { flex: 1 1 130px; min-width: 0; gap: 2px; padding: 10px 14px; }
 .usum b { font-size: var(--fs-xl); font-weight: 600; font-variant-numeric: tabular-nums; }
 .usum .muted { font-size: var(--fs-xs); }
-/* Usage: the list price is hypothetical (API prices), said plainly under the totals so nobody takes it for a bill. */
-.note.info { background: var(--info-soft); color: var(--ink); }
+/* Usage: the list price is hypothetical (API prices), said plainly under the totals so nobody takes it for real cost. */
+.note.warn { background: color-mix(in srgb, var(--warn) 12%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--warn) 35%, transparent); color: var(--ink); }
 .unote { display: flex; gap: 8px; align-items: flex-start; margin-top: 10px; line-height: 1.45; }
-.unote-icon { flex: none; display: inline-flex; color: var(--info); margin-top: 1px; }
+.unote-icon { flex: none; display: inline-flex; color: var(--warn); margin-top: 1px; }
+.unote b { color: var(--warn); }
 .ubar-row { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 12px; font-size: var(--fs-sm); }
 .ubar-label { flex: 0 0 190px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ubar-line { flex: 1; }

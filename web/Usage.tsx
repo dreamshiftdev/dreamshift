@@ -337,10 +337,10 @@ export function UsagePage({ onOpenTask }: { onOpenTask?: (id: string) => void })
               </Card>
             )}
           </div>
-          <div className="note info unote" role="note">
-            <span className="unote-icon" aria-hidden>{I.info()}</span>
+          <div className="note warn unote" role="note">
+            <span className="unote-icon" aria-hidden>{I.warn()}</span>
             <span>
-              <b>{tr("List price is not a bill.")}</b> {tr("It is what these tokens would cost at the API's pay-per-token prices, a hypothetical number. Claude accounts pay a flat plan, so for them it only shows how fast the limits fill. What you really pay is “actually paid”.")}
+              <b>{tr("List price is not what you pay.")}</b> {tr("It is a hypothetical number: what these tokens would cost at pay-per-token API prices. A subscription costs its flat plan price, not this. What you really pay is under “actually paid”.")}
             </span>
           </div>
           <Limits />
