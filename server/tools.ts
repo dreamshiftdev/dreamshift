@@ -1004,11 +1004,16 @@ export function pageRow(taskId: string, url: string, label: string, where: 'prev
 /** "2026-12-03" or "2026-12-03 18:30" (local time) as ms; a bare day as its start, or its end with `end`. */
 export function parseWhen(v: string | undefined, end = false): number | undefined {
   if (!v?.trim()) return undefined;
+  const bad = () => new Error(`Not a date: "${v}" (use 2026-12-03 or 2026-12-03 18:30)`);
   const m = /^(\d{4})-(\d{2})-(\d{2})(?:[ T](\d{1,2}):(\d{2}))?$/.exec(v.trim());
-  if (!m) throw new Error(`Not a date: "${v}" (use 2026-12-03 or 2026-12-03 18:30)`);
+  if (!m) throw bad();
   const [y, mo, d, h, mi] = m.slice(1).map((x) => (x === undefined ? undefined : Number(x)));
-  if (h !== undefined) return new Date(y!, mo! - 1, d!, h, mi).getTime();
-  return end ? new Date(y!, mo! - 1, d! + 1).getTime() - 1 : new Date(y!, mo! - 1, d!).getTime();
+  // new Date rolls out-of-range fields over instead of failing (2026-02-31 → Mar 3, 25:10 → 1:10 next
+  // day); a field that moved means the caller reads a silently shifted range, so it is refused too.
+  const dt = new Date(y!, mo! - 1, d!, h ?? 0, mi ?? 0);
+  if (dt.getFullYear() !== y || dt.getMonth() !== mo! - 1 || dt.getDate() !== d || dt.getHours() !== (h ?? 0) || dt.getMinutes() !== (mi ?? 0)) throw bad();
+  if (h !== undefined) return dt.getTime();
+  return end ? new Date(y!, mo! - 1, d! + 1).getTime() - 1 : dt.getTime();
 }
 
 /** `memory_*`: the person's Taskdesk memory (memory.ts, docs/memory.md), the same store on every engine. Not in
@@ -1123,7 +1128,8 @@ function chatTools(taskId: string, n: string): ToolDef[] {
       },
       async (a) => {
         try {
-          const since = parseWhen(a.since)!;
+          const since = parseWhen(a.since);
+          if (since === undefined) throw new Error('chat_read needs a since date (use 2026-12-03 or 2026-12-03 18:30)');
           const until = a.until ? parseWhen(a.until, true)! : /^\d{4}-\d{2}-\d{2}$/.test(a.since.trim()) ? parseWhen(a.since, true)! : Date.now();
           const list = readChat(person, since, until);
           return text(list.length ? renderChat(list, n, 80_000) : 'No messages in this range.');
