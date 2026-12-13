@@ -37,6 +37,7 @@ type ClockTime = [number, number];
 type Day =
   | { kind: 'offset'; days: number }
   | { kind: 'weekday'; weekday: number }
+  | { kind: 'weekend' }
   | { kind: 'month'; months: number; first?: boolean }
   | { kind: 'date'; month: number; date: number; year?: number }
   | { kind: 'after'; milliseconds: number };
@@ -85,7 +86,7 @@ function parseDay(s: string): NamedDay | null {
   const used = isNext ? 2 : 1;
   if (word === 'week' || word === 'woche') return isNext ? { day: { kind: 'weekday', weekday: 1 }, rest: take(used) } : null;
   if (word === 'weekend' || word === 'wochenende' || (word === 'the' && w1 === 'weekend'))
-    return { day: { kind: 'weekday', weekday: 6 }, rest: take(word === 'the' ? 2 : used) };
+    return { day: { kind: 'weekend' }, rest: take(word === 'the' ? 2 : used) };
   if (word === 'month' || word === 'monat') {
     if (!isNext) return null;
     return { day: { kind: 'month', months: 1, first: true }, rest: take(used) };
@@ -262,6 +263,21 @@ export function resolveReminder(intent: Reminder | null, nowMs: number, context:
   const today = new Date(wallOf(nowMs, zone));
   today.setUTCMilliseconds(new Date(nowMs).getUTCMilliseconds());
   const { day, time, anchoredToday } = intent;
+  if (day?.kind === 'weekend') {
+    // The weekend the person is in when its time is still ahead ("this weekend" on a Saturday or Sunday, #1783):
+    // its Saturday, else its Sunday; weekdays mean the coming Saturday; a weekend fully behind, the one after.
+    const sat = new Date(today);
+    const g = today.getUTCDay();
+    sat.setUTCDate(sat.getUTCDate() + (g === 0 ? -1 : 6 - g));
+    for (const add of [0, 1, 7]) {
+      const d = new Date(sat);
+      d.setUTCDate(sat.getUTCDate() + add);
+      d.setUTCHours(...(time ?? [9, 0]), 0, 0);
+      const hit = instantOf(d.getTime(), nowMs, zone);
+      if (hit !== null) return hit;
+    }
+    return null;
+  }
   const date = calendarDate(day, today, nowMs, zone);
   if (anchoredToday && day && (today.getUTCFullYear() !== date.getUTCFullYear() ||
     today.getUTCMonth() !== date.getUTCMonth() || today.getUTCDate() !== date.getUTCDate())) return null;

@@ -16,6 +16,15 @@ export const at = (base: Date, h: number, m = 0) => {
 const addDays = (base: Date, n: number) => new Date(base.getFullYear(), base.getMonth(), base.getDate() + n);
 /** The start of the next such weekday (0 = Sunday), never today; callers set the time. */
 export const nextWeekday = (now: Date, wd: number) => addDays(now, ((wd - now.getDay() + 7) % 7) || 7);
+/** The Saturday or Sunday of the weekend the person is in, when its h:m is still ahead; weekdays mean the coming
+ * Saturday; a weekend fully behind (Sunday after its time) means the one after that. */
+const nextWeekend = (now: Date, h: number, m: number) => {
+  const g = now.getDay();
+  const sat = addDays(now, g === 0 ? -1 : 6 - g);
+  const sunday = addDays(sat, 1);
+  for (const d of [sat, sunday]) if (at(d, h, m).getTime() > now.getTime()) return d;
+  return addDays(sat, 7);
+};
 /** Tomorrow at h:m. */
 export const tomorrowAt = (now: Date, h: number, m = 0) => at(addDays(now, 1), h, m);
 export function parseWhen(text: string, nowMs = Date.now()): number | null {
