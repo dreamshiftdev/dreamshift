@@ -4,8 +4,21 @@
 export const OPEN_FIND = "taskdesk:find";
 
 /** Lower case with the same length, so offsets stay right: "İ" would become two characters. The Turkish İ and ı count
- *  as i, in every locale (toLocaleLowerCase makes "I" an "ı" in Turkish, and "file" would not find "FILE"). */
-export const fold = (s: string) => s.replace(/[İı]/g, "i").toLowerCase();
+ *  as i, in every locale (toLocaleLowerCase makes "I" an "ı" in Turkish, and "file" would not find "FILE"). A letter
+ *  with an accent counts as the letter alone, like a browser's find: "reuniao" finds "reunião", "acao" finds "ação".
+ *  Only a letter that is one character without its marks is folded, so the length still stays the same. */
+export const fold = (s: string) => s.replace(/[İı]/g, "i").toLowerCase().replace(/[^\x00-\x7f]/gu, bare);
+
+const bares = new Map<string, string>();
+const bare = (ch: string) => {
+  let b = bares.get(ch);
+  if (b === undefined) {
+    b = ch.normalize("NFD").replace(/\p{M}/gu, "");
+    if (b.length !== ch.length) b = ch;
+    if (bares.size < 4096) bares.set(ch, b);
+  }
+  return b;
+};
 
 /** Whether `text` contains `query` (already folded, see `fold`): the sidebar's task search. */
 export const hasFolded = (text: string, q: string) => fold(text).includes(q);

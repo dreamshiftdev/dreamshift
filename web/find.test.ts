@@ -17,6 +17,21 @@ test("matchesIn: a Turkish İ or ı keeps the search case-insensitive and the of
   assert.deepEqual(matchesIn("IŞIK, ışık", "ışık"), [0, 6]);
 });
 
+test("matchesIn: a word typed without its accents finds it, with the offsets right", () => {
+  assert.deepEqual(matchesIn("Reunião de ação amanhã", "reuniao"), [0]);
+  assert.deepEqual(matchesIn("Reunião de ação amanhã", "acao"), [11]);
+  assert.deepEqual(matchesIn("Crème brûlée, café, Müller", "cafe"), [14]);
+  assert.deepEqual(matchesIn("ação", "AÇÃO"), [0]);
+  assert.deepEqual(matchesIn("acao", "ação"), [0]);
+  // emoji and letters with no bare form keep their place
+  assert.deepEqual(matchesIn("🎉 Café ß Ø", "cafe"), [3]);
+  assert.deepEqual(matchesIn("🎉 Café ß Ø", "ø"), [10]);
+});
+
+test("fold keeps the length of every text", () => {
+  for (const s of ["İstanbul", "Reunião", "Ǆemal", "ão", "🎉👍🏽", "ß ﬁ Ø", "Ελληνικά"]) assert.equal(fold(s).length, s.length, s);
+});
+
 test("stepMatch wraps both ways", () => {
   assert.equal(stepMatch(-1, 3, 1), 0);
   assert.equal(stepMatch(-1, 3, -1), 2);
@@ -35,4 +50,10 @@ test("hasFolded: the sidebar's task search finds a title with a Turkish İ or ı
   for (const typed of ["istanbul", "İstanbul", "ISTANBUL", "ıstanbul"]) assert.ok(hasFolded("İstanbul meeting", fold(typed)), typed);
   assert.ok(hasFolded("Kırmızı button", fold("kirmizi")));
   assert.ok(!hasFolded("İzmir", fold("ankara")));
+});
+
+test("hasFolded: the sidebar's task search finds a title with accents typed without them", () => {
+  assert.ok(hasFolded("Revisar orçamento da reunião", fold("orcamento")));
+  assert.ok(hasFolded("Revisar orçamento da reunião", fold("REUNIAO")));
+  assert.ok(hasFolded("Résumé for François", fold("francois")));
 });
