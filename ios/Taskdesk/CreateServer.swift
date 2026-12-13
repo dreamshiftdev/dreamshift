@@ -292,13 +292,29 @@ private func looseString(_ v: Any?) -> String {
     return ""
 }
 
+/// An engine text's values (`busyVars`, `errorVars`, `specVars`) as strings.
+private func looseVars(_ v: Any?) -> [String: String] {
+    ((v as? [String: Any]) ?? [:]).mapValues { looseString($0) }
+}
+
+/// An engine text in the app's language: its key with {marks} through `tr`, else (an older engine) the English as sent.
+private func engineText(_ text: String, _ key: String, _ vars: [String: String]) -> String {
+    key.isEmpty ? tr(text) : tr(key, vars)
+}
+
 /// createflow.cjs `view()`: the screen of Create my server.
 struct CreateModel: Equatable {
     struct Provider: Equatable, Identifiable { var id, name, note, kind: String }
     struct Pending: Equatable { var providerName: String; var sent: Bool; var serverName: String; var same: Bool; var blocked: String; var consoleUrl: String }
     struct Region: Equatable, Identifiable { var id, label: String }
     struct Tier: Equatable, Identifiable { var id, label, note, price: String; var available: Bool }
-    struct Vps: Equatable, Identifiable { var id, hostname, plan, spec, ip: String }
+    struct Vps: Equatable, Identifiable {
+        var id, hostname, plan, spec, ip: String
+        var specKey = ""
+        var specVars: [String: String] = [:]
+        /// The size line in the app's language (`specKey` with {marks}; an older engine sends only `spec`).
+        var specShown: String { engineText(spec, specKey, specVars) }
+    }
 
     var step: String
     var providers: [Provider]
@@ -309,8 +325,15 @@ struct CreateModel: Equatable {
     var tokenHelp: String
     var tokenMasked: String
     var buyUrl: String
+    /// The English the engine filled in; `busyKey`/`errorKey` (English with {marks}) and their values are what `tr` reads.
     var busy: String
     var error: String
+    var busyKey = ""
+    var busyVars: [String: String] = [:]
+    var errorKey = ""
+    var errorVars: [String: String] = [:]
+    var busyShown: String { engineText(busy, busyKey, busyVars) }
+    var errorShown: String { engineText(error, errorKey, errorVars) }
     var creating: Bool
     var pending: Pending?
     var confirmForget: Bool
@@ -335,6 +358,10 @@ struct CreateModel: Equatable {
         buyUrl = looseString(o["buyUrl"])
         busy = looseString(o["busy"])
         error = looseString(o["error"])
+        busyKey = looseString(o["busyKey"])
+        busyVars = looseVars(o["busyVars"])
+        errorKey = looseString(o["errorKey"])
+        errorVars = looseVars(o["errorVars"])
         creating = o["creating"] as? Bool ?? false
         if let p = o["pending"] as? [String: Any] {
             let server = p["server"] as? [String: Any]
@@ -348,7 +375,7 @@ struct CreateModel: Equatable {
         tiers = list("tiers").map { Tier(id: looseString($0["id"]), label: looseString($0["label"]), note: looseString($0["note"]), price: looseString($0["price"]), available: $0["available"] as? Bool ?? false) }
         tier = looseString(o["tier"])
         price = looseString(o["price"])
-        vps = list("vps").map { Vps(id: looseString($0["id"]), hostname: looseString($0["hostname"]), plan: looseString($0["plan"]), spec: looseString($0["spec"]), ip: looseString($0["ip"])) }
+        vps = list("vps").map { Vps(id: looseString($0["id"]), hostname: looseString($0["hostname"]), plan: looseString($0["plan"]), spec: looseString($0["spec"]), ip: looseString($0["ip"]), specKey: looseString($0["specKey"]), specVars: looseVars($0["specVars"])) }
         vpsId = looseString(o["vpsId"])
     }
 }
