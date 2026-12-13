@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { dayKey, dayLabel, monthGrid, timeOptions } from "./calendar.ts";
+import { dayKey, dayLabel, monthGrid, parseDay, timeOptions } from "./calendar.ts";
 
 test("monthGrid: 6 weeks, Monday first, covers the month", () => {
   const g = monthGrid(new Date(2026, 11, 8)); // December 2026 starts on a Tuesday
@@ -18,6 +18,14 @@ test("dayLabel: today, tomorrow, yesterday, else a date", () => {
   assert.match(dayLabel("2026-12-16", now), /16/);
   assert.match(dayLabel("2027-01-05", now), /2027/);
   assert.equal(dayLabel("", now), "");
+});
+
+test("parseDay: impossible dates are rejected, not rolled over", () => {
+  assert.equal(parseDay("2026-02-31"), null);
+  assert.equal(parseDay("2026-02-29"), null); // 2026 is not a leap year
+  assert.equal(parseDay("2026-13-01"), null);
+  assert.equal(dayKey(parseDay("2024-02-29")!), "2024-02-29"); // leap day stays
+  assert.equal(dayLabel("2026-02-31", new Date(2026, 11, 8)), "");
 });
 
 test("timeOptions: half hours, keeps an odd current value", () => {
