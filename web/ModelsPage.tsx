@@ -649,7 +649,7 @@ export function ModelsPage({ onClose, onSaved, onSignIn }: { onClose: () => void
     <Surface onClose={onClose} className="acct-dialog models-page pcards-page">
       {/* The head like T3 Code's provider settings: title and what the page does on the left, Refresh and the one
           primary action, Add provider (A), on the right; it wraps under the text on a narrow window. */}
-      <SetTitle title={tr('AI models')}>
+      <SetTitle title={tr('AI providers')}>
         <span className="pcards-head-acts">
           <Button variant="ghost" size="sm" busy={loading || providersLoading} icon={<I.refresh />} onClick={() => load(true)} tip={tr('Check the usage again · R')}>
             {tr('Refresh')}

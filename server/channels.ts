@@ -356,7 +356,7 @@ export function picks(text: string, n: number): number[] | null {
   return nums.length && nums.every((x) => x >= 1 && x <= n) ? nums : null;
 }
 
-/** The person's app language (Settings › Language) for the cards' own texts; English if the settings do not read. */
+/** The person's app language (Settings › App › Language) for the cards' own texts; English if the settings do not read. */
 export function langOf(person: string | null): Language {
   try {
     return getSettings(person).language;

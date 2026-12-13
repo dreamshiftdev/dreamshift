@@ -1,4 +1,4 @@
-// A secret's name that opens it on Settings › Keys (docs/secrets.md): Connectors rows and AI models provider cards
+// A secret's name that opens it on Settings › Keys (docs/secrets.md): Connectors rows and AI providers provider cards
 // name the key they use with it. openSecret() asks App to show the page; the page takes the pending id when it loads.
 import { useT } from "./i18n.ts";
 import { Button } from "./ui.tsx";

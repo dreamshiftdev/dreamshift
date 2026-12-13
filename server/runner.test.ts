@@ -626,7 +626,7 @@ test('keyRefused: another provider refusing its key, not ordinary text or other 
   assert.equal(keyRefused([undefined, '']), null);
   assert.equal(keyRefused(['API Error: 401 ' + 'x'.repeat(400) + ' invalid api key'])!.length, 200);
   // The error the turn ends with: not retried as a crash, no bug-report offer.
-  const error = `My endpoint refused the key (${issue.replace(/\.$/, '')}). Check the key in Settings › AI models.`;
+  const error = `My endpoint refused the key (${issue.replace(/\.$/, '')}). Check the key in Settings › AI providers.`;
   assert.equal(crashRetryDelay(error, 1, 3), null);
   assert.ok(notABug(error));
 });

@@ -15,7 +15,7 @@
 //   never     the token is only sealed to the devices for "keep": agents can never use it; only the person's own
 //             devices read it.
 //
-// Each device is a key holder of its own: a phone alone, a computer alone (Settings › Passwords and keys › This computer), or
+// Each device is a key holder of its own: a phone alone, a computer alone (Settings › Passwords and keys › Your devices › Computers), or
 // both. Linking them (the pairing) gives each device the other's vaults: the phone seals its copies to the computer
 // (setMacKey + `setKeepMac`), the computer seals its copies to the phone (`macShareNeeds` + `setKeepPhone`).
 //
@@ -126,7 +126,7 @@ const MAX_ITEMS = 20_000;
 
 // ---------- devices ----------
 
-const NO_DEVICE = 'A vault that needs your approval opens on your devices: set up the phone app (Settings › Protected › Website logins) or this computer (Settings › Passwords and keys › This computer) first.';
+const NO_DEVICE = 'A vault that needs your approval opens on your devices: set up the phone app (Settings › Passwords and keys › Your devices › Website logins) or this computer (Settings › Passwords and keys › Your devices › Computers) first.';
 /** The computer the phone's linking is about (its last pairing), once it is set up (by itself or added by the phone). */
 const computerKey = (person: string) => {
   const m = macKeyOf(person);

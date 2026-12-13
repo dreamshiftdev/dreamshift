@@ -97,7 +97,7 @@ The channel is read from `TASKDESK_UPDATE_CHANNEL`, else the channel file (`~/.t
 Server, desktop app and phone app belong on the same channel: SERVER = DESKTOP = MOBILE. The server's channel is the track.
 
 - **Desktop app.** Settings › Maintenance (a server: Server updates) switches the server and this desktop app together, never one alone (`askSrvUpdate` in `web/App.tsx`, the app's `setUpdateChannel` in `electron/preload.cjs`). A desktop app on another channel than its server takes the server's by itself; if the two still differ (an older app, `TASKDESK_UPDATE_CHANNEL` set), Server updates shows a warning with a "Match the server" button (`trackWarning` in `web/care.ts`).
-- **Phone apps.** The channel of a phone is the store it came from, so the phone only checks: it sends its platform and build to `GET /api/track` and the server (`server/track.ts`, tested) says whether that build can be on the server's channel. The builds of the channels come from the notes of the releases ("iPhone build: n. Android: X.Y.Z (n).", the versionName `package.json`'s since #1008, `1.0.<n>` before; `buildsLine` keeps that form so older servers read it too); a build up to the stable one is stable, above it up to the beta's is beta, above that edge. On a mismatch Settings › Server shows a warning with: switch the server and the desktop app to the phone's channel (an admin), and the way to move the phone: the store (stable), the public TestFlight or Play opt-in page (beta), or asking us for an invitation to the internal test (edge: the Discussions, or a mail when `TASKDESK_INVITE_MAIL` names an address). The iPhone reports `testflight` when it has a sandbox receipt, which rules out stable; the iPhone's App Store link is `TASKDESK_APP_STORE_URL` until the app is on the App Store. Tests `server/track.test.ts`.
+- **Phone apps.** The channel of a phone is the store it came from, so the phone only checks: it sends its platform and build to `GET /api/track` and the server (`server/track.ts`, tested) says whether that build can be on the server's channel. The builds of the channels come from the notes of the releases ("iPhone build: n. Android: X.Y.Z (n).", the versionName `package.json`'s since #1008, `1.0.<n>` before; `buildsLine` keeps that form so older servers read it too); a build up to the stable one is stable, above it up to the beta's is beta, above that edge. On a mismatch Settings › Maintenance › Versions shows a warning with: switch the server and the desktop app to the phone's channel (an admin), and the way to move the phone: the store (stable), the public TestFlight or Play opt-in page (beta), or asking us for an invitation to the internal test (edge: the Discussions, or a mail when `TASKDESK_INVITE_MAIL` names an address). The iPhone reports `testflight` when it has a sandbox receipt, which rules out stable; the iPhone's App Store link is `TASKDESK_APP_STORE_URL` until the app is on the App Store. Tests `server/track.test.ts`.
 
 ## Channels and promotion
 
@@ -206,7 +206,7 @@ leaves the extension out, and a stable refuses, so a change never stays behind q
 
 | Channel | Chrome extension |
 | --- | --- |
-| `edge` | none: maintainers load `chrome-extension/extension` unpacked or use Settings › Your Chrome's developer install |
+| `edge` | none: maintainers load `chrome-extension/extension` unpacked or use Settings › Agent browser › Your Chrome's developer install |
 | `beta` | with a newer manifest version, the package is submitted to the store's review as staged (`STAGED_PUBLISH`): once approved it waits, not live. Every beta release carries the file `chrome-extension-<version>.zip` for a developer install (without a new version the job "Chrome extension file" attaches it, `chrome-store.mjs attach`, no store call) |
 | `stable` | the approved version goes live at once; one still in review is submitted again to go live once approved; the commit gets the tag `chrome-v<version>`; every stable release carries the file |
 
@@ -234,7 +234,7 @@ the version by hand and turns the check off (offline servers, forks). Rule note:
 **No separate beta listing.** A second store item (unlisted, or private for trusted testers) was weighed and left out:
 it goes through the same review (so it is not earlier than the staged main item), has an extension id of its own (a
 second id for Connect, the pairing origin and the docs), and both installed side by side would fight over the one
-bridge connection per person. Maintainers try an unreleased extension with Settings › Your Chrome › Developer install
+bridge connection per person. Maintainers try an unreleased extension with Settings › Agent browser › Your Chrome › Developer install
 (or the zip on the beta's release); everyone else gets it from the store once approved, and the gate above keeps both
 working meanwhile. A developer install replaces the store one only while testing: afterwards remove it, switch the
 store one back on and turn Developer mode off (chrome://extensions).
@@ -320,7 +320,7 @@ Releases are verified in five layers so promoting a beta does not depend on one 
 - [ ] Android: fresh install from Play open testing, same flow
 
 **Manual — daily use (existing installs updating to X.Y.Z)**
-- [ ] Phone apps on an updated server: Settings › Server shows the same version X.Y.Z
+- [ ] Phone apps on an updated server: Settings › Maintenance › Versions shows the same version X.Y.Z
 - [ ] Task with a card, reply, done report, archive; to-dos; inbox; dictation
 
 **Store readiness**
