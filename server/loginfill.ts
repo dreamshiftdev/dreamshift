@@ -8,7 +8,7 @@
 import { randomBytes } from 'node:crypto';
 import { getDomain } from 'tldts';
 import type { CdpCaller } from './cdpmux.ts';
-import { hostMatch } from './sitelogins.ts';
+import { hostMatch, idpOf } from './sitelogins.ts';
 
 export type FillValues = { username?: string; password?: string; otp?: string };
 /** `tabHost`: the exact host the server checked (`fillAllowed`); the page then fills only on that host. Without it the
@@ -200,9 +200,12 @@ async function fillTarget(cdp: CdpCaller, targetId: string, req: FillRequest): P
     for (const { id: frameId, url } of framesOf(tree.frameTree)) {
       // Set here for each frame, so a caller's own value never counts. A frame of the tab's site gets the login only when
       // its host also fits the item (the rule a top page passes): on a provider's sign-in tab (appleid.apple.com with an
-      // icloud.com login) another apple.com frame gets nothing.
+      // icloud.com login) another apple.com frame gets nothing, but the provider's own sign-in frame (idmsa.apple.com,
+      // a fixed host of the same provider, idpOf) gets it as the top page would.
       const same = sameSiteFrame(url, req.tabHost);
-      const frameHost = same && req.hosts.some((h) => hostMatch(h, same) > 0) ? same : undefined;
+      const idp = same && req.tabHost ? idpOf(req.tabHost) : null;
+      const fits = !!same && (req.hosts.some((h) => hostMatch(h, same) > 0) || (!!idp && idpOf(same) === idp));
+      const frameHost = fits ? same : undefined;
       const frameReq: FillRequest = { ...req, frameHost, tabSite: req.tabHost ? (registrable(req.tabHost) ?? undefined) : undefined };
       let r: FillResult;
       try {

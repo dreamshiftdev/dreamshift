@@ -147,6 +147,10 @@ test('a frame of the tab site gets the login only when its host fits the item', 
   const r = await fillTab(f.cdp, 'T', { hosts: ['icloud.com'], tabHost: 'appleid.apple.com', username: 'u', password: 'p', submit: false });
   assert.equal(r.ok, false);
   assert.equal(f.reqs.x.frameHost, undefined, 'the provider frame is refused');
+  const own = { frame: { id: 'main', url: 'https://appleid.apple.com/sign-in' }, childFrames: [{ frame: { id: 'idmsa', url: 'https://idmsa.apple.com/appleauth/auth/signin' } }] };
+  const h = fake(own, { main: none('appleid.apple.com'), idmsa: { ...filled('idmsa.apple.com'), filled: ['username', 'password'] } });
+  assert.equal((await fillTab(h.cdp, 'T', { hosts: ['icloud.com'], tabHost: 'appleid.apple.com', username: 'u', password: 'p', submit: false })).ok, true);
+  assert.equal(h.reqs.idmsa.frameHost, 'idmsa.apple.com', "the provider's own sign-in frame still gets it");
   const asc = { frame: { id: 'main', url: 'https://appstoreconnect.apple.com/login' }, childFrames: [{ frame: { id: 'idmsa', url: 'https://idmsa.apple.com/appleauth/auth/signin' } }] };
   const g = fake(asc, { main: none('appstoreconnect.apple.com'), idmsa: { ...filled('idmsa.apple.com'), filled: ['username', 'password'] } });
   const ok = await fillTab(g.cdp, 'T', { hosts: ['appstoreconnect.apple.com'], tabHost: 'appstoreconnect.apple.com', username: 'u', password: 'p', submit: false });

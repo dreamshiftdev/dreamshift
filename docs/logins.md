@@ -62,7 +62,8 @@ Everything outside these vaults cannot be reached (service accounts cannot read 
    never a lookalike like `apple.com.evil.io`). The server decides it per frame from the frame tree and hands the
    frame's exact host to the page, which checks it again and fills only as a child frame whose top page
    (`location.ancestorOrigins`) is still https on the exact host the server checked. Such a frame also has to fit the
-   item by the same host rule a top page passes (`hostMatch`), and every frame between it and the top page must be
+   item by the same host rule a top page passes (`hostMatch`; on a provider's sign-in tab its own sign-in frames, such as
+   idmsa.apple.com, count too), and every frame between it and the top page must be
    https on the tab's registrable domain (the server computes it), like `card_fill`.
    When no frame fills but a refused frame has login fields, the agent hears which host that frame is on instead of
    "open the sign-in form".
