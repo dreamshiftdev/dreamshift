@@ -87,9 +87,17 @@ const OCTET = '(?:25[0-5]|2[0-4]\\d|[01]?\\d\\d?)';
 // Not a version after a name (a browser version after its name).
 const IPV4 = new RegExp(`(?<![A-Za-z0-9.])(?<![A-Za-z]/)(?:${OCTET}\\.){3}${OCTET}(?!\\.?[A-Za-z0-9])`, 'g');
 const IPV6 = /(?<![A-Za-z0-9:.])(?:[0-9a-f]{1,4}:){7}[0-9a-f]{1,4}(?![\w:])|(?<![A-Za-z0-9:.])(?:[0-9a-f]{1,4}:){1,6}:[0-9a-f]{0,4}(?::[0-9a-f]{1,4}){0,5}(?![\w:])/gi;
-const URL_PASSWORD = /([a-zA-Z][a-zA-Z0-9+.-]*:\/\/[^:\s/@"']*:)(?!\[secret\])([^\s/@"']+)@/g;
-const AUTH_SCHEME = /\b((?:[Bb]earer|Basic)\s+)(?!\[secret\])([^\s"',;]{8,})/g;
-const KEY_VALUE = /\b([A-Za-z0-9_-]*?(?:api[_-]?key|token|secret|password|passwd|pass|authorization|cookie|session)["']?\s*[:=]\s*(?:(?:Bearer|Basic)\s+)?)(?:"([^"\r\n]+)"|'([^'\r\n]+)'|([^\s"',;]{6,}))/gi;
+/** A password in a URL: scheme://user:password@host (the user may be empty). The host stays. */
+const URL_PASSWORD = /([a-z][a-z0-9+.-]*:\/\/[^\s/@'"]*):([^\s/@'"]+)@/gi;
+/** An Authorization header: the scheme word is not the value, the token after it is. */
+const AUTH_SCHEME = /\b(Authorization\s*[:=]\s*(?:Bearer|Basic)\s+)[^\s"',;]+/gi;
+/** A secret name, with an optional prefix (DB_PASSWORD, PGPASSWORD, SMTP_PASS). */
+const SECRET_NAME = String.raw`[\w.-]*(?:api[_-]?key|token|secret|password|passwd|pass|pwd|authorization|bearer|cookie|session)`;
+/** A secret value in double or single quotes: masked to the closing quote, quotes kept. */
+const KEY_VALUE_QUOTED = new RegExp(`\\b(${SECRET_NAME}["']?\\s*[:=]\\s*)"([^"]{6,})"`, 'gi');
+const KEY_VALUE_QUOTED_SQ = new RegExp(`\\b(${SECRET_NAME}["']?\\s*[:=]\\s*)'([^']{6,})'`, 'gi');
+/** A bare secret value. The lookahead keeps `Authorization: Bearer` from being read as name `Authorization` with value `Bearer` once the token is already masked. */
+const KEY_VALUE = new RegExp(`\\b((${SECRET_NAME})["']?\\s*[:=]\\s*["']?)((?!Bearer\\b|Basic\\b)[^\\s"',;]{6,})`, 'gi');
 const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 /** The words this install knows that would name someone or something: people, logins, Linux users, homes, hosts. */
@@ -133,9 +141,11 @@ export function mask(text: string, known: string[] = knownWords()): string {
   }
   return t
     .replace(/\/(?:home|Users)\/[^/\s'"]+/g, '~')
-    .replace(URL_PASSWORD, '$1[secret]@')
-    .replace(KEY_VALUE, (_, prefix: string, dq?: string, sq?: string) => (dq !== undefined ? `${prefix}"[secret]"` : sq !== undefined ? `${prefix}'[secret]'` : `${prefix}[secret]`))
+    .replace(URL_PASSWORD, '$1:[secret]@')
     .replace(AUTH_SCHEME, '$1[secret]')
+    .replace(KEY_VALUE_QUOTED, '$1"[secret]"')
+    .replace(KEY_VALUE_QUOTED_SQ, "$1'[secret]'")
+    .replace(KEY_VALUE, '$1[secret]')
     .replace(/[\w.+-]+@[\w-]+\.[\w.-]+/g, '[email]')
     .replace(/\b[\w-]+(?:\.[\w-]+)*\.ts\.net\b/gi, '[host].ts.net')
     .replace(TOKEN_RUN, replaceToken)
