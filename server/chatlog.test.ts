@@ -39,6 +39,11 @@ test('render: who, number, voice; long chats keep the newest', () => {
   const out = log.renderChat([a, b, c], 'Ann', 150);
   assert.match(out, /^\[… 1 older messages/);
   assert.match(out, /Müller\?$/);
+  // A single message longer than the budget is kept (cut), not dropped with a wrong older count.
+  const huge = { at: a.at + 1000, from: 'person' as const, text: 'x'.repeat(200) };
+  const cut = log.renderChat([a, huge], 'Ann', 100);
+  assert.match(cut, /^\[… 1 older messages/);
+  assert.ok(cut.includes('x'.repeat(50)) && cut.length <= 150);
 });
 
 test('search: all words, either word, accents, sender and dates, context, regex', () => {

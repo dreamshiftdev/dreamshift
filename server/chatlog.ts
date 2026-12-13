@@ -92,7 +92,16 @@ export function renderChat(entries: ChatEntry[], name: string, max = 60_000): st
   for (let i = entries.length - 1; i >= 0; i--) {
     const line = renderEntry(entries[i], name);
     if (size + line.length > max) {
-      out.push(`[… ${i + 1} older messages: chat_search / chat_read]`);
+      // The newest message alone is longer than the budget: keep its beginning rather than dropping it entirely.
+      const newest = !out.length;
+      if (newest) {
+        let cut = line.slice(0, max);
+        const last = cut.charCodeAt(cut.length - 1);
+        if (last >= 0xd800 && last <= 0xdbff) cut = cut.slice(0, -1);
+        out.push(cut);
+      }
+      const older = newest ? i : i + 1;
+      if (older) out.push(`[… ${older} older messages: chat_search / chat_read]`);
       break;
     }
     out.push(line);
