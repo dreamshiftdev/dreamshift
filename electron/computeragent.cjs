@@ -675,6 +675,9 @@ const PURPOSES = {
   'import-scan': 'Taskdesk wants to see what is on this computer for “Import from your computer”: only names and counts, nothing is copied yet.',
   'import-copy': 'Taskdesk wants to copy what you ticked in “Import from your computer” to your server.',
   'claude-key': 'Taskdesk wants to make a key for your server with Claude Code here (claude setup-token). Your browser opens Claude’s page: click Authorize there. Claude Code stays signed in here.',
+  'signin-chatgpt': 'Taskdesk wants to open ChatGPT’s sign-in page in your browser here, for your server. Enter the code your server shows. Nothing on this computer changes.',
+  'signin-google': 'Taskdesk wants to open Google’s sign-in page in your browser here, for your server. Nothing on this computer changes.',
+  'signin-openrouter': 'Taskdesk wants to open OpenRouter’s sign-in page in your browser here, for your server. Nothing on this computer changes.',
 };
 const PREVIEW_CHARS = 140;
 

@@ -422,3 +422,33 @@ test('Use Claude from your computer: offered by the hello, the person’s click 
   const all = JSON.stringify([st.body, started.body, coded.body, await flow()]) + fs.readFileSync(path.join(data, 'mac-log.jsonl'), 'utf8');
   assert.doesNotMatch(all, /sk-ant-/);
 });
+
+test('Sign in on your computer: the page of the server’s own Codex sign-in opens in the computer’s browser (xdg-open), with its code; agents get 403, foreign pages never open', async () => {
+  const ann = { person: 'ann', actor: { kind: 'person', person: 'ann' } };
+  const agent = { person: 'ann', actor: { kind: 'agent', taskId: 't1', person: 'ann' } };
+  const call = async (ctx: unknown, method: string, p: string, body?: Record<string, unknown>) => (await callApi(ctx as never, method as never, p, body)) as { status: number; body: Record<string, unknown> };
+  // The computer's default browser: a fake xdg-open that notes what it was asked to open.
+  const opened = path.join(dir, 'opened.txt');
+  fs.writeFileSync(path.join(bin, 'xdg-open'), `#!/bin/sh\nprintf '%s\\n' "$1" >> '${opened}'\n`, { mode: 0o755 });
+  const routes = await import('./routes/computerimport.ts');
+  const out: Record<string, string> = {
+    codex: '\x1b[2m$ codex login --device-auth\x1b[0m\r\nFollow these steps to sign in with ChatGPT using device code authorization:\r\n\r\n1. Open this link in your browser and sign in to your account\r\n   \x1b[94mhttps://auth.openai.com/codex/device\x1b[0m\r\n\r\n2. Enter this one-time code \x1b[90m(expires in 15 minutes)\x1b[0m\r\n   \x1b[94mABCD-12345\x1b[0m\r\n',
+    evil: 'Open this link\r\n   https://evil.example.com/codex/device\r\nEnter this one-time code\r\n   ABCD-12345\r\n',
+  };
+  routes._test.setTerminalReader((_ctx, id) => out[id] ?? null);
+  for (const [m, p] of [['GET', '/api/import-computer/signin'], ['POST', '/api/import-computer/signin']] as const) assert.equal((await call(agent, m, p, { provider: 'codex', terminalId: 'codex' })).status, 403, `${m} ${p}`);
+  const st = await call(ann, 'GET', '/api/import-computer/signin');
+  assert.deepEqual(st.body, { computer: { id: 'nLinux', name: 'anns-linux', platform: 'linux' } });
+  const r = await call(ann, 'POST', '/api/import-computer/signin', { provider: 'codex', terminalId: 'codex' });
+  assert.equal(r.status, 200, JSON.stringify(r.body));
+  assert.deepEqual(r.body, { computer: 'anns-linux', code: 'ABCD-12345' });
+  await until('the page opened there', () => fs.existsSync(opened) && fs.readFileSync(opened, 'utf8').includes('https://auth.openai.com/codex/device'));
+  // A page that is not the provider's, a sign-in that is gone, a provider that has none: nothing opens.
+  const evil = await call(ann, 'POST', '/api/import-computer/signin', { provider: 'codex', terminalId: 'evil' });
+  assert.equal(evil.status, 400);
+  assert.match(String(evil.body.error), /not there yet/);
+  assert.match(String((await call(ann, 'POST', '/api/import-computer/signin', { provider: 'codex', terminalId: 'gone' })).body.error), /has ended/);
+  assert.equal((await call(ann, 'POST', '/api/import-computer/signin', { provider: 'claude' })).status, 400);
+  assert.doesNotMatch(fs.readFileSync(opened, 'utf8'), /evil/);
+  routes._test.setTerminalReader(() => null);
+});
