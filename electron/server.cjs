@@ -21,13 +21,30 @@ function read(file) {
   }
 }
 
-function readJson(file) {
+// A file that does not read (cut off, a hand edit, a disk error) must not be saved over with an empty list: the next
+// write would drop every saved server. It moves to `<file>.broken-<time>` (as setaside.ts does for the service's
+// data files) and the list starts empty. A missing file is a first start.
+function setAside(file, err) {
   try {
-    const j = JSON.parse(fs.readFileSync(file, 'utf8'));
-    return j && typeof j === 'object' ? j : {};
+    const to = `${file}.broken-${Date.now()}`;
+    fs.renameSync(file, to);
+    console.error(`[taskdesk] ${path.basename(file)} does not read (${err.message}); kept as ${to}`);
   } catch {
+    // could not move it: nothing more to do here
+  }
+}
+
+function readJson(file) {
+  let j;
+  try {
+    j = JSON.parse(fs.readFileSync(file, 'utf8'));
+  } catch (e) {
+    if (e.code !== 'ENOENT') setAside(file, e);
     return {};
   }
+  if (j && typeof j === 'object') return j;
+  setAside(file, new Error('not an object'));
+  return {};
 }
 
 function writeJson(file, json) {
