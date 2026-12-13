@@ -3276,7 +3276,7 @@ export function App() {
     },
     [task, tab, flash, remember, mutate, denied, decided],
   );
-  // A next-step button of the done card: go on here, or archive and start a new task for it.
+  // A next-step button of the done card: go on here, or start a new task for it (this task stays open).
   const pickNext = useCallback(
     async (index: number, note?: string) => {
       if (!task) return;
@@ -3298,7 +3298,7 @@ export function App() {
       decided(task, step.kind === "new" ? tr("New task started") : tr("Sent"), false);
       // A step for this task shows as my message at once (the service sends its reply or label, routes/tasks.ts).
       const call = () => api.next(task.id, index, note);
-      await mutate(task.id, step.kind === "new" ? patches.archive() : patches.reply("continue"), () =>
+      await mutate(task.id, step.kind === "new" ? {} : patches.reply("continue"), () =>
         step.kind === "new" ? call() : sendNow(task.id, withNote(step.reply?.trim() || step.label, note), "continue", undefined, call),
       ).catch((e) => {
         if (e instanceof KeptUnsent) return;
@@ -3319,7 +3319,7 @@ export function App() {
       const allNew = steps.every((x) => x.kind === "new");
       const nNew = steps.filter((x) => x.kind === "new").length;
       decided(task, allNew ? tr("{n} new tasks started", { n: nNew }) : tr("Sent"), false);
-      await mutate(task.id, allNew ? patches.archive() : patches.reply("continue"), () => api.nextMany(task.id, indices, note)).catch((e) => {
+      await mutate(task.id, allNew ? {} : patches.reply("continue"), () => api.nextMany(task.id, indices, note)).catch((e) => {
         keepDraft(task.id, note);
         flash((e as Error).message);
       });
