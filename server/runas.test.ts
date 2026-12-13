@@ -384,6 +384,6 @@ test('accounts: another Codex or Antigravity sign-in goes to the wrapper as --ac
   assert.throws(() => runAsCommand(person, 'claude', [], { cwd: '/', account: 'codex-2', unit: 'td-x' }), /bad account/);
   for (const bad of ['', 'Codex', '../x', 'a--b', '-a', 'a'.repeat(41), 'a b']) assert.throws(() => runAsCommand(person, 'codex', [], { cwd: '/', account: bad, unit: 'td-x' }), /bad account/, bad);
   assert.ok(!runAsCommand(person, 'codex', [], { cwd: '/', unit: 'td-x' }).args.includes('--account'));
-  assert.equal(wrapperHasAccounts(new URL('../deploy/taskdesk-as', import.meta.url).pathname), true);
+  assert.equal(wrapperHasAccounts(fileURLToPath(new URL('../deploy/taskdesk-as', import.meta.url))), true);
   assert.equal(wrapperHasAccounts('/nonexistent/taskdesk-as'), false);
 });
