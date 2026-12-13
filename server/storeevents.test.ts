@@ -57,6 +57,30 @@ test('a disk-full append can be retried without losing either event on reload', 
   assert.deepEqual(store.getEvents(t.id), [first, second]);
 });
 
+test('an append that wrote some whole lines before the disk filled up: its retry does not show them twice', (ctx) => {
+  const t = store.createTask({ prompt: 'p', cwd: dir, model: 'm' });
+  const a = store.addEvent(t.id, { kind: 'assistant', text: 'A' });
+  // The disk is full: B stays in memory.
+  ctx.mock.method(fs, 'appendFileSync', () => {
+    throw Object.assign(new Error('disk full'), { code: 'ENOSPC' });
+  }, { times: 1 });
+  const b = store.addEvent(t.id, { kind: 'assistant', text: 'B' });
+  // A little room: B and C go out together, B whole and C cut, then the disk is full again.
+  ctx.mock.method(fs, 'appendFileSync', (file: fs.PathOrFileDescriptor, lines: string) => {
+    const cut = lines.indexOf('\n', lines.indexOf('"B"')) + 10;
+    fs.writeFileSync(file, lines.slice(0, cut), { flag: 'a' });
+    throw Object.assign(new Error('disk full'), { code: 'ENOSPC' });
+  }, { times: 1 });
+  const c = store.addEvent(t.id, { kind: 'assistant', text: 'C' });
+  store.patchEvent(t.id, b.id, { text: 'B edited' });
+  // Room again: the retry writes B, C and the patch once more.
+  assert.equal(store.flushTasks(), true);
+  const d = store.addEvent(t.id, { kind: 'assistant', text: 'D' });
+  store.sweepEvents(0);
+  assert.equal(store.eventsLoaded(t.id), false);
+  assert.deepEqual(store.getEvents(t.id), [a, { ...b, text: 'B edited' }, c, d]);
+});
+
 test('a complete last event without a newline can still be patched', () => {
   const t = store.createTask({ prompt: 'p', cwd: dir, model: 'm' });
   const ask = store.addEvent(t.id, card);
