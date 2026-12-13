@@ -30,9 +30,9 @@ export const HOOKS = {
     timeout: 10,
   },
   'cua-background': {
-    events: [['PreToolUse', 'mcp__cua.*']],
+    events: [['PreToolUse', 'mcp__cua.*|mcp__chrome-devtools__.*|Bash']],
     script: path.join(KIT, 'hooks', 'cua-background.mjs'),
-    about: 'Cua Driver stays in the background: no foreground delivery, desktop-scoped input, bring_to_front or set_window_frame',
+    about: 'Work on the Mac stays in the background: no Cua foreground delivery, desktop-scoped input, bring_to_front or set_window_frame; in Taskdesk tasks also no chrome-devtools select_page bringToFront and no shell open <url> / open -a <browser> / osascript activate',
     timeout: 10,
   },
   'pinned-installs': {
