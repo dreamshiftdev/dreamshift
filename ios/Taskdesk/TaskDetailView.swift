@@ -312,6 +312,11 @@ struct TaskChat: View {
                         case let .tools(list): ToolGroup(tools: list)
                         }
                     }
+                    // The agent's text while it writes (the push stream's `delta`): where its message will be. Only the
+                    // bubble observes it; it follows the text to the end while the person is at the newest part.
+                    StreamingBubble(live: model.live) {
+                        if layout.atNewest(card: !dockIds.isEmpty) { scrollToNewest(proxy) }
+                    }
                     if isWorking { workingLine }
                     if let t = task, t.pending == "limit", t.status == "input" { limitRow(login: t.limitLogin == true, noModel: t.limitNoModel == true) }
                     if let t = task, !t.busy, t.status == "input", t.pending == "error" || t.pending == "stopped" { resumeLine(error: t.pending == "error") }
@@ -524,7 +529,8 @@ struct TaskChat: View {
         .sheet(item: $bugReport, onDismiss: { Task { await load() } }) { r in BugReportSheet(request: r).environmentObject(store) }
         .sheet(isPresented: $showModels) {
             if let t = task, let api = store.api {
-                ModelPicker(task: t, api: api, startTab: UserDefaults.standard.string(forKey: "demoModelTab").map { $0 == "fav" ? ModelRows.fav : $0 }) { provider, model in
+                ModelPicker(current: ModelPicker.current(of: t), picked: t.traits, api: api, startTab: UserDefaults.standard.string(forKey: "demoModelTab").map { $0 == "fav" ? ModelRows.fav : $0 },
+                            onTraits: setTraits) { provider, model in
                     showModels = false
                     setModel(provider, model)
                 }
@@ -1272,6 +1278,14 @@ struct TaskChat: View {
                 await load()
             }
         }
+    }
+
+    /// The model's options (reasoning, speed, …): the whole set of picks, {} = the model's defaults. From the next turn.
+    private func setTraits(_ traits: ModelOptions.Traits) {
+        let id = taskId
+        let st = store
+        let body: [String: Any] = ["traits": traits.mapValues { v -> Any in v.string ?? v.isOn }]
+        Task { if await st.run(id, "traits", body: body) { await load() } }
     }
 
     /// A new title (the list shows it at once, Optimistic.swift); an empty one changes nothing.

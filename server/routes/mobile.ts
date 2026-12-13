@@ -1,8 +1,8 @@
 // Pairing the phone app (iPhone and Android) from the web UI (no Mac, no SSH): the person's own pairing link for a QR code.
 //   GET /api/mobile/pair   → { url, host, port, mesh }: taskdesk://pair?host=<Tailscale IPv4>&port=<mobile port>&token=…
 //                            On a server of the Taskdesk network without Tailscale: { mesh: true } (no link), and ⇧I
-//                            shows the phone join code of POST /api/mesh/join instead (pairReply in mobile.ts).
-//   POST /api/mobile/token → { token, target }: a phone that joined the Taskdesk network with a computer's join code
+//                            shows the phone invite link of POST /api/mesh/join instead (pairReply in mobile.ts).
+//   POST /api/mobile/token → { token, target }: a phone that joined the Taskdesk network with a computer's invite link
 //                            (a new server's setup code) asks for its own phone-listener token; target = the phone
 //                            listener on the network (phoneTokenReply in mobile.ts). The person only, never an agent.
 // Only on the web UI's listeners with their identity checks (identity.ts); the iPhone listener (mobile.ts) does not

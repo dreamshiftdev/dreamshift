@@ -169,6 +169,9 @@ enum Motion {
     static let tap = Animation.spring(duration: 0.25, bounce: 0)
 }
 
+/// The name before the feel pack. Branches made before it still write `PressStyle()`; this keeps them building.
+typealias PressStyle = PressableStyle
+
 /// The pressed look of every tappable card, card button, dock chip and tile: a touch smaller and a little dimmer
 /// while the finger is down, springing back on release. Reduce Motion: only the dim, no size change.
 struct PressableStyle: ButtonStyle {
@@ -308,6 +311,20 @@ struct OfflineNote: View {
     var body: some View {
         Label(since.map { tr("Offline · view only. Showing the list from {time}; sending works again when {host} is reachable.", ["time": listTime($0), "host": Host.name]) }
               ?? tr("Offline · view only. Showing the last copy; sending works again when {host} is reachable.", ["host": Host.name]), systemImage: "wifi.slash")
+            .font(.footnote).foregroundStyle(Palette.inkMuted)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 12).padding(.vertical, 8)
+            .background(Palette.surfaceStrong, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+    }
+}
+
+/// Transition banner: this phone reaches the server over Tailscale, which the next release drops; says to join the
+/// Taskdesk network (ServerInfo.tailscaleNotice). In a box like OfflineNote, at the top of the task list and of
+/// Settings › Server. Remove with the Tailscale code (TAS-298).
+struct TailscaleNote: View {
+    var text: String
+    var body: some View {
+        Label(text, systemImage: "exclamationmark.triangle")
             .font(.footnote).foregroundStyle(Palette.inkMuted)
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.horizontal, 12).padding(.vertical, 8)

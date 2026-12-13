@@ -3,14 +3,16 @@ import { PANES, OLD_DOCK_KEY, dragWidth, giveOf, keyWidth, readWidth, type PaneI
 import { useT } from "./i18n.ts";
 
 // The draggable vertical dividers between the app's columns: sidebar | chat, chat | details panel, and the left
-// edge of the pane right of the chat (artifact preview, side pane, docked browser). Rendered once in the app; each
+// edge of the right panel (RightPanel.tsx: its tabs). Rendered once in the app; each
 // handle sits over the edge of the column it resizes (found in the page, so a pane needs nothing of its own) and
 // sets that column's CSS variable (panes.ts). Drag, ← → (⇧ for bigger steps), Home; double-click resets.
 
+// The right panel takes the details panel's width (and divider) while Details or Background jobs shows, else the
+// pane's. The setup checklist is a `.panel` of its own; Settings beside the chat is a `.preview`.
 const SELECTORS: Record<PaneId, string> = {
   side: ".app > .side",
-  panel: ".app > .panel",
-  pane: ".app > .preview:not([hidden]):not(.full)",
+  panel: ".app > .rpanel.narrow, .app > .panel",
+  pane: ".app > .rpanel:not(.off):not(.narrow), .app > .preview:not([hidden]):not(.full)",
 };
 const ORDER: PaneId[] = ["side", "panel", "pane"];
 
@@ -41,7 +43,7 @@ function shownRect(el: Element | null): DOMRect | null {
 function edges(): Edge[] {
   const app = document.querySelector(".app");
   // The phone has one column; a pane in full screen covers the others.
-  if (!app || app.classList.contains("phone") || app.querySelector(":scope > .preview.full")) return [];
+  if (!app || app.classList.contains("phone") || app.querySelector(".preview.full")) return [];
   const out: Edge[] = [];
   for (const id of ORDER) {
     const r = shownRect(document.querySelector(SELECTORS[id]));
@@ -58,7 +60,7 @@ function chatWidth(): number {
 /** Room the other columns can give the pane: only the docked browser's layout lets the sidebar and the details panel
  *  shrink to their minimums for it (styles.css, "docked right of the chat"); elsewhere only the chat gives room. */
 function giveFor(id: PaneId): number {
-  if (id !== "pane" || !document.querySelector(".app > .preview.browser-dock")) return 0;
+  if (id !== "pane" || !document.querySelector(".app.with-browser")) return 0;
   const cols: { id: PaneId; width: number }[] = [];
   for (const other of ["side", "panel"] as const) {
     const r = shownRect(document.querySelector(SELECTORS[other]));
