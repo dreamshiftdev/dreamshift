@@ -203,7 +203,23 @@ test('other providers are refused in multiplayer', async () => {
   await send(task.id, 'hi', 'continue');
   // The provider is not configured here, so it is the removed-provider error; either way nothing ran.
   assert.ok(!fs.existsSync(path.join(log, `${unitForTask(task.id)}.args`)));
-  assert.equal(store.getTask(task.id)!.pending, 'error');
+  assert.equal(store.getTask(task.id)!.pending, 'limit');
+  store.deleteTask(task.id);
+});
+
+test('a removed provider waits with a hint instead of an error (#1369)', async () => {
+  const task = store.createTask({ prompt: 'p', cwd: work, model: 'x', provider: 'gone-provider', owner: 'sam' });
+  await send(task.id, 'hi', 'continue');
+  assert.ok(!fs.existsSync(path.join(log, `${unitForTask(task.id)}.args`)), 'nothing ran');
+  const t = store.getTask(task.id)!;
+  assert.equal(t.status, 'input');
+  assert.equal(t.pending, 'limit', 'waiting, not Error');
+  const evs = store.getEvents(task.id);
+  const hint = evs.find((e) => e.kind === 'status');
+  assert.ok(hint?.kind === 'status' && /was removed/.test(hint.text) && /Pick another model/.test(hint.text), 'plain hint as the status line');
+  assert.ok(!evs.some((e) => e.kind === 'error'), 'no red error line');
+  assert.ok(!evs.some((e) => e.kind === 'ask' && e.proposal?.kind === 'bug'), 'no bug-report card for a setup state');
+  store.deleteTask(task.id);
 });
 
 test('a shared server: OpenRouter and Codex run as the owner with their own key as a secret', async () => {
@@ -599,6 +615,16 @@ test('keyRefused: another provider refusing its key, not ordinary text or other 
   assert.ok(notABug(error));
 });
 
+test('removed provider: matched, never a bug report (#1369)', async () => {
+  const { REMOVED_PROVIDER } = await import('./runner.ts');
+  const { notABug } = await import('./bugreport.ts');
+  const error = 'The provider "openrouter" of this task was removed. Pick another model: ⌘K → Change the model of this task.';
+  assert.ok(REMOVED_PROVIDER.test(error));
+  assert.ok(!REMOVED_PROVIDER.test('The place "x" of this task was removed. Pick another one: ⌘K → Run this task on….'), 'a removed place is another case');
+  assert.ok(notABug(error));
+  assert.ok(!notABug('The provider "openrouter" of this task failed with code 1.'), 'a real provider crash still reports');
+});
+
 test('a lost session and short API or network errors are tried again too', async () => {
   const { crashRetryDelay, SESSION_LOST } = await import('./runner.ts');
   const d = (e: string | undefined, n: number) => crashRetryDelay(e, n, 3);
@@ -906,5 +932,29 @@ test('resumeLimited skips tasks on the person\'s computer when moving to a provi
   } finally {
     store.deleteTask(away.id);
     fs.rmSync(path.join(data, 'providers.json'), { force: true });
+  }
+});
+
+test('resumeOnFallback never moves a task whose provider was removed (#1369)', async () => {
+  fs.writeFileSync(path.join(data, 'providers.json'), JSON.stringify([
+    { id: 'codex-fb', kind: 'codex', name: 'OpenAI Codex', key: 'OPENAI_API_KEY', models: [''] },
+  ]));
+  const beforeSecrets = process.env.TASKDESK_SECRETS_DIR;
+  process.env.TASKDESK_SECRETS_DIR = path.join(dir, 'empty-secrets');
+  process.env.TASKDESK_CODEX_SYSTEM_CHECK = process.execPath;
+  try {
+    const task = store.createTask({ prompt: 'p', cwd: work, model: 'x', provider: 'gone-provider', owner: 'sam' });
+    store.updateTask(task.id, { status: 'input', pending: 'limit' });
+    const { resumeOnFallback } = await import('./runner.ts');
+    await resumeOnFallback();
+    assert.equal(store.getTask(task.id)!.provider, 'gone-provider', 'stays for the person to pick another model');
+    assert.equal(store.getTask(task.id)!.pending, 'limit');
+    assert.equal(store.getTask(task.id)!.limitFrom ?? null, null, 'no move recorded');
+    store.deleteTask(task.id);
+  } finally {
+    fs.rmSync(path.join(data, 'providers.json'), { force: true });
+    delete process.env.TASKDESK_CODEX_SYSTEM_CHECK;
+    if (beforeSecrets === undefined) delete process.env.TASKDESK_SECRETS_DIR;
+    else process.env.TASKDESK_SECRETS_DIR = beforeSecrets;
   }
 });
