@@ -77,6 +77,17 @@ test('a quote of the agent\'s own mail is left out, wrapped or not', () => {
   assert.deepEqual(splitMail(reply, [SENT]), { text: 'Yes, do it.', own: 'Yes, do it.', rest: '' });
   assert.deepEqual(splitMail('2\n\nOn Mon, 7 Dec 2026 at 22:01, Taskdesk Agent\n<agent@example.com> wrote:\n> Shall I book the room for Friday? 1. Yes 2. No Answer with the number.', [SENT]), { text: '2', own: '2', rest: '' });
   assert.equal(splitMail('Ja\n\nAm 07.12.2026 um 22:01 schrieb Taskdesk <agent@example.com>:\n> Frage', ['Frage']).rest, '');
+  // Other languages: the header is known by its shape (the address, a date, ":" at the end) right above the quote,
+  // also when the mail app wraps it in the middle of the address or the verb.
+  for (const head of [
+    'El lun, 7 dic 2026 a las 22:01, Taskdesk (<agent@example.com>) escribió:',
+    'Le lun. 7 déc. 2026 à 22:01, Taskdesk <agent@example.com> a écrit :\n',
+    'lun., 7 dec. 2026, 10:01 p.m. Taskdesk <agent@example.com> a scris:\n',
+    'În lun., 7 dec. 2026 la 22:01, Taskdesk <agent@example.com> a\nscris:\n',
+    'Em seg., 7 de dez. de 2026 às 22:01, Taskdesk <\nagent@example.com> escreveu:',
+  ]) {
+    assert.deepEqual(splitMail(`Sí\n\n${head}\n> Frage`, ['Frage']), { text: 'Sí', own: 'Sí', rest: '' }, head);
+  }
   // With older mails quoted inside the agent's: all of it goes.
   assert.equal(splitMail('OK\n\nOn Tue, Taskdesk wrote:\n> Frage\n>\n> On Mon, Ada wrote:\n>> Kannst du das buchen?\n', ['Frage']).rest, '');
   // Not the agent's mail, or not quoted exactly: kept, marked.
@@ -124,6 +135,9 @@ test('nothing the person wrote is lost: it comes as text or in the marked rest',
   assert.deepEqual(splitMail('Go ahead.\n\nSent from my iPhone'), { text: 'Go ahead.', own: 'Go ahead.', rest: 'Sent from my iPhone' });
   assert.equal(splitMail('Line one\n> quoted\nLine two').own, 'Line one\nLine two');
   assert.equal(splitMail('Line one\n> quoted\nLine two').text, 'Line one\n> quoted\nLine two');
+  // The shape alone is not a quote header: it needs the date and the quote below it.
+  assert.equal(splitMail('Write to Ada <ada@example.com> before 7 Dec:\nshe has the keys.').own, 'Write to Ada <ada@example.com> before 7 Dec:\nshe has the keys.');
+  assert.equal(splitMail('Ask Ada <ada@example.com>:\n> Which day?').own, 'Ask Ada <ada@example.com>:');
 });
 
 test('the rest is one marked block after the text, capped', () => {
@@ -140,6 +154,7 @@ test('commands read the person\'s own words only', () => {
   assert.equal(commandOf('Stop\n\nThanks\nAda'), '/stop');
   assert.equal(commandOf(splitMail('new\n\nSent from my iPhone').own), '/new');
   assert.equal(commandOf(splitMail('stop\n\nOn Mon, Taskdesk wrote:\n> Working on it').own), '/stop');
+  assert.equal(commandOf(splitMail('stop\n\nEl lun, 7 dic 2026 a las 22:01, Taskdesk (<agent@example.com>) escribió:\n> Working on it').own), '/stop');
   assert.equal(commandOf('stop\nPlease look at the invoice from Bob'), null);
   assert.equal(commandOf('Please stop'), null);
   assert.equal(commandOf(''), null);
