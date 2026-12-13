@@ -64,10 +64,18 @@ export function nextCron(expr: string, from: number, tz?: string | null): number
   const dowAny = f[4] === '*';
   const zone = zoneOrNull(tz) ?? undefined;
   // Walk the wall clock (a UTC date whose fields are the zone's), then turn the match into an instant.
-  const d = new Date(wallOf(from, zone));
+  const wall = wallOf(from, zone);
+  const day = 86_400_000;
+  const oldWall = wallOf(from - day, zone) + day;
+  const jump = wall - oldWall;
+  // Just after a forward jump, jobs in the skipped interval can still be due. Start from the old clock
+  // while the instant one jump ago was still on the old offset.
+  const d = new Date(jump > 0 && wallOf(from - jump, zone) < oldWall ? oldWall : wall);
   d.setUTCSeconds(0, 0);
   d.setUTCMinutes(d.getUTCMinutes() + 1);
+  let shifted: { at: number; wall: number } | null = null;
   for (let i = 0; i < 200_000; i++) {
+    if (shifted && d.getTime() >= shifted.wall) return shifted.at;
     if (!mon.has(d.getUTCMonth() + 1)) {
       d.setUTCMonth(d.getUTCMonth() + 1, 1);
       d.setUTCHours(0, 0, 0, 0);
@@ -88,7 +96,12 @@ export function nextCron(expr: string, from: number, tz?: string | null): number
       continue;
     }
     const at = instantOf(d.getTime(), from, zone);
-    if (at !== null) return at;
+    if (at !== null) {
+      const shown = wallOf(at, zone);
+      if (shown === d.getTime()) return at;
+      // This match was shifted forward. An ordinary match can run before its displayed time.
+      shifted ??= { at, wall: shown };
+    }
     d.setUTCMinutes(d.getUTCMinutes() + 1, 0, 0);
   }
   return null;

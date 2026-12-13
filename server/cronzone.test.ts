@@ -73,6 +73,30 @@ test('the gap check of a cron is the same in any zone', () => {
   if (c.ok) assert.equal(new Intl.DateTimeFormat('en-US', { timeZone: LA, hour: 'numeric', hourCycle: 'h23' }).format(c.next), '09');
 });
 
+test('the next run is the earliest real instant across a half-hour clock jump', () => {
+  // Lord Howe skips from 01:59 to 02:30. The ordinary 02:35 precedes the skipped 02:10, which runs at 02:40.
+  const zone = 'Australia/Lord_Howe';
+  const cron = '10,35 2 * * *';
+  for (const from of ['2027-10-02T15:29Z', '2027-10-02T15:31Z']) {
+    assert.equal(iso(nextCron(cron, at(from), zone)), '2027-10-02T15:35:00.000Z');
+  }
+  assert.equal(iso(nextCron(cron, at('2027-10-02T15:35Z'), zone)), '2027-10-02T15:40:00.000Z');
+  assert.equal(iso(nextCron(cron, at('2027-10-02T15:40Z'), zone)), '2027-10-03T15:10:00.000Z');
+});
+
+test('resuming after spring forward still schedules a shifted run later that morning', async (t) => {
+  let now = at('2027-03-13T08:00Z');
+  t.mock.method(Date, 'now', () => now);
+  const { id } = store.createTask({ prompt: 'Daily', cwd: dir, model: 'opus' });
+  addJob(id, { cron: '30 2 * * *', prompt: 'Daily', tz: LA });
+  const job = () => store.getTask(id)!.workflow!.jobs[0];
+  const body = { jobId: job().id };
+  assert.equal((await callApi(LOCAL_CTX, 'POST', `/api/tasks/${id}/pause-job`, body)).status, 200);
+  now = at('2027-03-14T10:05Z');
+  assert.equal((await callApi(LOCAL_CTX, 'POST', `/api/tasks/${id}/resume-job`, body)).status, 200);
+  assert.equal(iso(job().nextRunAt), '2027-03-14T10:30:00.000Z');
+});
+
 test("a job keeps the app's zone; without one it follows the person's current zone, else the server's", async () => {
   assert.equal(zoneOrNull('america/los_angeles'), LA);
   assert.equal(zoneOrNull('nope'), null);
