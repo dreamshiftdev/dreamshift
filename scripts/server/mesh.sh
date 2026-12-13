@@ -76,7 +76,7 @@ HOST_CHOSEN=0
 DEFAULT_HOST=""
 [ -n "$PUBLIC_IP" ] && DEFAULT_HOST="${PUBLIC_IP//./-}.sslip.io"
 MESH_HOST="$(keep_setting "$SETTINGS" TASKDESK_MESH_HOST "$DEFAULT_HOST")"
-[ -n "$MESH_HOST" ] || die "no public IPv4 address found (neither on an interface nor from cloud metadata): behind NAT, set TASKDESK_MESH_HOST=<a name that points at this server> with 443/tcp and 3478/udp forwarded to it, or use TASKDESK_NETWORK=tailscale"
+[ -n "$MESH_HOST" ] || die "no public IPv4 address found (neither on an interface nor from cloud metadata): behind NAT, set TASKDESK_MESH_HOST=<a name that points at this server> with 443/tcp and 3478/udp forwarded to it"
 printf '%s' "$MESH_HOST" | grep -Eq '^[a-z0-9]([a-z0-9.-]*[a-z0-9])?$' || die "TASKDESK_MESH_HOST must be a plain host name, not $MESH_HOST"
 CONTROL="https://$MESH_HOST"
 
