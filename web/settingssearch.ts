@@ -121,6 +121,7 @@ export const SETTINGS_INDEX: SettingsEntry[] = [
   { section: "profile", label: "Task names in the app's language", words: "task title name language english german deutsch rename" }, // i18n-ignore
   { section: "behavior", label: "Compact at", group: "Advanced", words: "context window compaction 400k 1m tokens compact summary" }, // i18n-ignore
   { section: "behavior", label: "Working as its own tab", group: "Task list", words: "active needs you working tabs split list" }, // i18n-ignore
+  { section: "behavior", label: "Default folder", group: "Agents", words: "folder project start automatic source repository working directory cwd standard" }, // i18n-ignore
   { section: "behavior", label: "Follow-ups in the same task", group: "Agents", words: "split new task same thread" }, // i18n-ignore
   { section: "behavior", label: "Scheduled runs decide what needs you", group: "Advanced", words: "quiet fyi bot workflow wake-up needs input notify interrupt low impact back to workflows" }, // i18n-ignore
   { section: "behavior", label: "Smart order", group: "Task list", words: "priority sort needs you order important top rank agent" }, // i18n-ignore

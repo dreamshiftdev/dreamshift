@@ -42,7 +42,7 @@ import { purgeBox, purgeTaskTmp, runAs, stopRunAs, tmpKeyForTask, unitForTask, w
 import { boxFor, incognitoAvailable, incognitoEngineProblem, INCOGNITO_ONLY_HERE } from '../incognito.ts';
 import { keepSeparate, keepTogether, mergeMessage, proposeMacMove } from '../streams.ts';
 import { MAC_PLACE } from '../macplace.ts';
-import { AUTO_FOLDER, aboutFolder, facts, makeRepo, projectsRoot, readChoice, rules, within, type Candidate, type FolderChoice } from '../folderpick.ts';
+import { AUTO_FOLDER, aboutFolder, defaultFolderOf, facts, makeRepo, projectsRoot, readChoice, rules, within, type Candidate, type FolderChoice } from '../folderpick.ts';
 import os from 'node:os';
 import { CHAT_WINDOW, FULL_WINDOW, compactWindow } from '../env.ts';
 import { SLASH_OUT, slashOutput, type SlashData, type SlashOutName } from '../slashout.ts';
@@ -420,24 +420,23 @@ const CHOOSE_MS = 60_000;
 async function chooseFolder(ctx: Ctx, task: Task, me: Person | undefined): Promise<FolderChoice> {
   const home = me ? personHome(me) : os.homedir();
   const root = projectsRoot(home);
-  const mine = ctx.person === null ? listTasks() : listTasks().filter((t) => t.owner === ctx.person);
+  // The person's default folder (Settings): where a task that names no project goes; else the projects root.
+  const fallback = defaultFolderOf(getSettings(task.owner ?? null).defaultFolder, home) ?? root;
+  // Only what each folder is about, no titles of earlier tasks there: a folder is picked when the prompt names it,
+  // never because earlier tasks there were on a similar topic.
   const candidates: Candidate[] = folders(ctx)
     .filter((f) => f.path !== home)
     .slice(0, 40)
-    .map((f) => ({
-      ...f,
-      about: aboutFolder(f.path),
-      titles: mine.filter((t) => t.cwd === f.path && t.id !== task.id).sort((a, b) => b.updatedAt - a.updatedAt).slice(0, 3).map((t) => t.title),
-    }));
+    .map((f) => ({ path: f.path, recent: f.recent, about: aboutFolder(f.path) }));
   const name = userName(task.owner ?? currentPerson());
   let choice: FolderChoice | null = null;
   try {
-    const out = await askSmall(rules(name, root), `${facts(candidates, root)}\n\nThe task as ${name} wrote it:\n${task.prompt.slice(0, 4000)}`, task);
-    choice = readChoice(out, candidates, root);
+    const out = await askSmall(rules(name, root, fallback), `${facts(candidates, root, fallback)}\n\nThe task as ${name} wrote it:\n${task.prompt.slice(0, 4000)}`, task);
+    choice = readChoice(out, candidates, root, undefined, fallback);
   } catch {
-    // no answer: the root folder below
+    // no answer: the default folder below
   }
-  if (!choice) return { cwd: root, reason: 'no folder clearly fits' };
+  if (!choice) return { cwd: fallback, reason: fallback === root ? 'no folder clearly fits' : 'your default folder' };
   if (choice.create) {
     const asPerson = me
       ? (argv: string[]) =>
