@@ -2578,9 +2578,10 @@ async function setupJoin(code) {
   renderSetup();
   const srv = v.server || {};
   const made = setupModel.made;
+  const reported = [srv.ip, srv.meshHost].filter(Boolean).join(' · ');
   const expect = made
-    ? `You created this server at ${made.providerName}${made.ip ? ` (${made.ip})` : ''}, and it reported ${[srv.ip, srv.meshHost].filter(Boolean).join(' · ')}.`
-    : `Your setup reported this server: ${[srv.ip, srv.meshHost].filter(Boolean).join(' · ')}.`;
+    ? L('You created this server at {provider}, and it reported {reported}.', { provider: made.ip ? `${made.providerName} (${made.ip})` : made.providerName, reported })
+    : L('Your setup reported this server: {reported}.', { reported });
   if (!(await confirmJoin(code, { expect }))) {
     if (setupModel) setupModel = { ...setupModel, joining: false };
     return renderSetup();

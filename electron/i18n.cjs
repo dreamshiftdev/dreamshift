@@ -156,6 +156,8 @@ const DE = {
   'Taskdesk asks once, then connects to it.': 'Taskdesk fragt einmal nach und verbindet sich dann mit ihm.',
   'Open Taskdesk to connect to it.': 'Öffne Taskdesk, um dich mit ihm zu verbinden.',
   'This setup link does not work': 'Dieser Einrichtungslink funktioniert nicht',
+  'You created this server at {provider}, and it reported {reported}.': 'Du hast diesen Server bei {provider} erstellt, und er hat {reported} gemeldet.',
+  'Your setup reported this server: {reported}.': 'Deine Einrichtung hat diesen Server gemeldet: {reported}.',
   'Server at {provider} Not Joined ({server})…': 'Server bei {provider} nicht verbunden ({server}) …',
   'Unfinished Server Creation at {provider}…': 'Unfertige Servererstellung bei {provider} …',
   'Delete This Server at {provider}…': 'Diesen Server bei {provider} löschen …',
