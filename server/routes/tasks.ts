@@ -6,8 +6,8 @@ import { promptTitle } from '../firsttitle.ts';
 import { isAuto, ROUTE_START } from '../modelroute.ts';
 import { dropStaleGrants } from '../vaultmcp.ts';
 import { cardTodoFields, getTodo } from '../todos.ts';
-import { issueForTask, issueOfCard, relatedIssues, startedByAgent } from '../issues.ts';
-import { busyIssuesNote, claimWorkOn, todoTaskPrompt } from '../prompts.ts';
+import { issueForTask, issueOfCard, startedByAgent } from '../issues.ts';
+import { todoTaskPrompt } from '../prompts.ts';
 import fs from 'node:fs';
 import { answerOffer, buildReport, getStored, mask, previewOf, reportRepo, saveStored, type BuildInput, type ClientInfo, type Report } from '../bugreport.ts';
 import { githubReportPrompt } from '../prompts.ts';
@@ -92,9 +92,10 @@ export function resolveRemind(task: Task, body: Record<string, unknown>, now = D
   // Words ("tomorrow 9:00", "mon 9am") are a wall-clock time of the person who clicks: the app reads them in its own
   // time zone and sends that `until`, so keep it; the server's zone is only the fallback for a click without one.
   // Relative and ISO times mean the same everywhere and count from the click, so the server reads those itself.
+  // The iPhone sends `until: 0` for words it cannot read itself (RemindTime.of): that is a click without one too.
   const clicked = Number(body.until);
   const words = typeof at === 'string' && !/^\d+$/.test(at.trim()) && !/^\+|^\d{4}-\d{2}-\d{2}T/.test(at.trim());
-  const until = words && body.until !== undefined && Number.isFinite(clicked) ? clicked : typeof at === 'string' && !/^\d+$/.test(at.trim()) ? remindAtOf(at, now) : Number(at);
+  const until = words && Number.isFinite(clicked) && clicked > 0 ? clicked : typeof at === 'string' && !/^\d+$/.test(at.trim()) ? remindAtOf(at, now) : Number(at);
   if (until === null || !Number.isFinite(until) || until <= now) return { error: 'Pick a time in the future.' };
   return { until, then: reply ? { reply, ...(askId ? { askId } : {}) } : null, ...(title ? { title: title.slice(0, 90) } : {}) };
 }
@@ -177,6 +178,12 @@ async function splitReminder(ctx: Ctx, task: Task, until: number, then: NonNulla
   if ('error' in m) return m;
   const { want, routed, model } = m;
   const prompt = reminderPrompt(task, then.reply, until);
+  // The same reminder (same follow-up, same time) that still waits is the one the person asked for: no second task.
+  const twin = listTasks().find((t) => t.parentTaskId === task.id && t.status === 'input' && t.remindAt === until && t.remindThen?.reply === prompt);
+  if (twin) {
+    if (then.askId) patchEvent(task.id, then.askId, { answered: true });
+    return { newTaskId: twin.id };
+  }
   const next = createTask({ prompt, cwd: task.cwd, provider: want, model, title: title || then.reply.split('\n')[0].slice(0, 80), place: task.place, parentTaskId: task.id, ...(routed ? { route: { pick: 'pending' } as const } : {}), ...origin(ctx, task.owner) });
   // No turn now: it waits in Later, and when it is due its first message starts the session (fireReminders).
   updateTask(next.id, { status: 'input', pending: null, remindAt: until, remindThen: { reply: prompt } });
@@ -552,14 +559,16 @@ async function answerProposal(ctx: Ctx, task: Task, card: AskEv, choice: string,
   if (p.kind === 'security') {
     // Closing or opening SSH on the server: only the person (an admin), never an agent.
     if (ctx.actor.kind === 'agent' || ctx.via || !isAdmin(ctx)) return { status: 403, body: { error: 'Only an admin of this server decides this, by their own click.' } };
-    patchEvent(task.id, card.id, { answered: true });
     if (choice !== 'security-yes') {
+      patchEvent(task.id, card.id, { answered: true });
       void send(task.id, `${userName()} said not now to: ${card.question} Do not ask again unless they bring it up.`, 'continue', 'system');
       return { status: 200, body: { ok: true } };
     }
     const { requestSecurity, serverSecurity } = await import('../serversecurity.ts');
+    // Without the root side nothing would run: the card stays open (409), so the admin can say yes after the update.
     if (!serverSecurity().installed) return { status: 409, body: { error: 'The security hardening is not set up on this server yet.' } };
     requestSecurity(p.action);
+    patchEvent(task.id, card.id, { answered: true });
     void send(task.id, `${userName()} approved: ${card.question} It runs now (\`${p.action}\`); wait for \`GET /api/server-security\` to say done and report it in one line.`, 'continue', 'system');
     return { status: 200, body: { ok: true } };
   }
@@ -641,6 +650,15 @@ async function answerProposal(ctx: Ctx, task: Task, card: AskEv, choice: string,
       return { status: 200, body: { ok: true } };
     }
     if (!can(ctx, task, 'archive') || !can(ctx, into, 'reply')) return { status: 403, body: { error: deniedMessage(task, 'archive') } };
+    // updateTask mutates the source in place. Keep its jobs before archiving it, including the
+    // original state file for a routine that has already been through a merge.
+    const jobs = task.workflow?.jobs ?? [];
+    const existing = into.workflow?.jobs ?? [];
+    if (jobs.length && !can(ctx, into, 'schedule')) return { status: 403, body: { error: deniedMessage(into, 'schedule') } };
+    for (const job of jobs) {
+      if (existing.some((j) => j.id === job.id)) return { status: 409, body: { error: 'These tasks have a scheduled job with the same ID. Keep them separate.' } };
+      if (existing.some((j) => j.cron === job.cron)) return { status: 409, body: { error: `Both tasks have a job at ${job.cron}. Change one of the times first.` } };
+    }
     patchEvent(task.id, card.id, { answered: true });
     // This task hands over and is archived with its chat; the other one goes on with both.
     const message = mergeMessage(task, into);
@@ -649,7 +667,10 @@ async function answerProposal(ctx: Ctx, task: Task, card: AskEv, choice: string,
     updateTask(task.id, { status: 'archived', pending: null, remindAt: null, workflow: null });
     activity(into.id, 'merge', 'Merged in', { ref: refOf(task.id) });
     // Archive no longer stops a workflow: its schedule goes with the chat into the other task.
-    if (task.workflow?.jobs?.length) updateTask(into.id, { workflow: { jobs: [...(into.workflow?.jobs ?? []), ...task.workflow.jobs] } });
+    if (jobs.length) {
+      const moved = jobs.map((j) => ({ ...j, stateTaskId: j.stateTaskId ?? task.id }));
+      updateTask(into.id, { workflow: { jobs: [...existing, ...moved] } });
+    }
     if (into.remindAt) updateTask(into.id, { remindAt: null });
     // The person's act, like a message of theirs: the agent works on (never 'wait', a question only), and the done card
     // the other task showed closes (`handover`, web/dock.ts movesOn); a new one comes when the agent is done again.
@@ -744,9 +765,6 @@ async function taskOptions(task: Task): Promise<OptionDescriptor[]> {
   if (p.kind === 'claude') return claudeOptions(task.model);
   return (await providerModels(p, task.owner).catch(() => [])).find((m) => m.id === task.model)?.options ?? [];
 }
-
-/** How close (issues.ts `closeness`) an issue someone works on must be to a new task's words for the first turn to hear of it. */
-const BUSY_SCORE = 0.5;
 
 export function register(router: Router) {
   // What the agent hears when a Mac command of a card finished (as for a terminal command).
@@ -872,9 +890,6 @@ export function register(router: Router) {
         else if (body.channel !== 'whatsapp' && ctx.actor.kind !== 'agent' && !ctx.via) {
           try {
             issueForTask(ctx.person, task);
-            // Claim before work (docs/todos.md): a close open issue someone works on in another task is told at once.
-            const busy = prompt && claimWorkOn() ? relatedIssues(ctx.person, task.id).related.filter((r) => r.busy && r.score >= BUSY_SCORE) : [];
-            if (busy.length) updateTask(task.id, { notes: [...(getTask(task.id)?.notes ?? []), busyIssuesNote(userName(task.owner ?? currentPerson()), busy.slice(0, 3))] });
           } catch (e) {
             console.error(`[issues] ${(e as Error).message}`);
           }
@@ -882,7 +897,7 @@ export function register(router: Router) {
         if (repeat) {
           // The app sends its time zone (`tz`), like a reminder (#949): "Every day 9:00" is 9:00 where the person is (#1170).
           const { tz } = addJob(task.id, { cron: repeat.cron, prompt, fresh: true, connectors: null, about: repeat.about, by: byOf(ctx, task.id), tz: body.tz, ranNow: true });
-          updateTask(task.id, { notes: [...(getTask(task.id)?.notes ?? []), `[Taskdesk: ${userName(task.owner ?? currentPerson())} set this task to repeat (cron "${repeat.cron}", ${tz ? `time zone ${tz}` : 'the server\'s time zone'}). This first run is now; later runs start by themselves as fresh sessions with the same message. Do not call schedule for it again.]`] });
+          updateTask(task.id, { notes: [`[Taskdesk: ${userName(task.owner ?? currentPerson())} set this task to repeat (cron "${repeat.cron}", ${tz ? `time zone ${tz}` : 'the server\'s time zone'}). This first run is now; later runs start by themselves as fresh sessions with the same message. Do not call schedule for it again.]`] });
         }
         if (voice) claimVoice(voice.id, task.id);
         // With a voice message the summary, the folder and the place wait for its transcript (the task's text).
@@ -1102,10 +1117,13 @@ export function register(router: Router) {
           if (step.kind === 'remind') {
             // Not a choice that ends the card: the task hides until then and comes back with the card still open.
             if (!can(ctx, task, 'remind')) return json(res, 403, { error: deniedMessage(task, 'remind') });
+            // Set once per card: a second click (a stale card, a double tap) makes no second reminder.
+            if (done.reminded?.includes(index)) return json(res, 200, { ok: true, already: true });
             const r = resolveRemind(task, { step: index });
             if ('error' in r) return json(res, 400, { error: r.error });
             const done2 = await remindTask(ctx, task, r.until, r.then, r.title);
             if (done2.error) return json(res, 400, { error: done2.error });
+            patchEvent(task.id, done.id, { reminded: [...(done.reminded ?? []), index] });
             return json(res, 200, { ok: true, until: r.until, ...(done2.newTaskId ? { newTaskId: done2.newTaskId } : {}) });
           }
           if (step.kind === 'here') {
@@ -1321,10 +1339,14 @@ export function register(router: Router) {
           return json(res, 200, { ok: true });
         }
         if (action === 'remind') {
+          // A "remind" step of the done card is set once: a second click (a stale card, a double tap) makes no second reminder.
+          const card = body.step !== undefined ? [...getEvents(task.id)].reverse().find((e): e is Extract<ChatEvent, { kind: 'done' }> => e.kind === 'done') : undefined;
+          if (card?.reminded?.includes(Number(body.step))) return json(res, 200, { ok: true, already: true });
           const r = resolveRemind(task, body);
           if ('error' in r) return json(res, 400, { error: r.error });
           const done2 = await remindTask(ctx, task, r.until, r.then, r.title, body.tz);
           if (done2.error) return json(res, 400, { error: done2.error });
+          if (card) patchEvent(task.id, card.id, { reminded: [...(card.reminded ?? []), Number(body.step)] });
           return json(res, 200, { ok: true, until: r.until, ...(done2.newTaskId ? { newTaskId: done2.newTaskId } : {}) });
         }
         if (action === 'restore') {
@@ -1463,7 +1485,7 @@ export function register(router: Router) {
           if (there.some((j) => j.cron === job.cron)) return json(res, 409, { error: `${into.bot?.name ?? into.title} already has a job at ${job.cron}. Change one of the times first.` });
           // Its state file (statePath) moves with it, so the routine goes on where it was.
           // Multiplayer: the file is in the owner's home, so the move runs as the owner (this service may not write there).
-          const from = stateFileOf(task, job.id);
+          const from = stateFileOf(task, job.id, job.stateTaskId);
           // Same folder as now (the old ~/.claude one or ~/.taskdesk), so the folder exists and stateFileOf finds it.
           const to = path.join(path.dirname(from), path.basename(stateFileOf(into, job.id)));
           const owner = isMultiplayer() && task.owner ? getPerson(task.owner) : null;
@@ -1475,7 +1497,7 @@ export function register(router: Router) {
           } catch (e) {
             console.error(`[move-job] state file: ${(e as Error).message}`);
           }
-          updateTask(into.id, { workflow: { jobs: [...there, { ...job, paused: null, failures: 0 }] } });
+          updateTask(into.id, { workflow: { jobs: [...there, { ...job, stateTaskId: undefined, paused: null, failures: 0 }] } });
           const left = jobs.filter((j) => j.id !== job.id);
           updateTask(task.id, { workflow: left.length ? { jobs: left } : null });
           const name = job.title || job.cron;

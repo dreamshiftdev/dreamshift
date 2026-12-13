@@ -265,12 +265,16 @@ enum IssueRules {
 
 extension Store {
     /// Loads the issue list; a server without the tracker (404, or a phone listener that refuses it) hides the tab.
+    /// Always the whole list (no ETag sent): after an edit the list on screen may hold a local change the server did
+    /// not take. Its ETag goes to the list poll (Store.loadAlongside).
     func loadIssues() async {
         guard let api else { return }
         do {
-            let l = try await api.issues()
-            if l != issueList { issueList = l }
+            let r = try await api.issues(etag: nil)
+            issuesEtag = r.etag
+            if let l = r.value, l != issueList { issueList = l }
         } catch APIError.http(let code, _) where code == 404 || code == 403 {
+            issuesEtag = nil
             if issueList != nil { issueList = nil }
         } catch {
             // Offline or slow: keep what was there.
@@ -412,7 +416,7 @@ struct IssuesView: View {
         List {
             Section {
                 if lanes {
-                    Picker(tr("Lane"), selection: $lane) {
+                    Picker(tr("Lane"), selection: Haptics.ticking($lane)) {
                         ForEach(IssueRules.Lane.allCases) { Text($0.name).tag($0.rawValue) }
                     }
                     .pickerStyle(.segmented)
@@ -675,7 +679,7 @@ struct IssuesView: View {
                 .padding(.vertical, 10)
                 .background(Color.clear.raisedCard())
         }
-            .buttonStyle(.plain)
+            .buttonStyle(PressableStyle())
             .listRowInsets(EdgeInsets(top: 0, leading: 16, bottom: 0, trailing: 16))
             .listRowBackground(Color.clear)
             .listRowSeparator(.hidden)
@@ -698,7 +702,7 @@ struct IssuesView: View {
     }
 
     private func done(_ i: Issue) {
-        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+        Haptics.selection()
         Task { _ = await store.editIssue(i, ["status": "done"]) }
     }
 }
@@ -1006,7 +1010,7 @@ struct IssueEditor: View {
             .frame(minHeight: 46)
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(PressableStyle())
     }
 
     private func fill() {
