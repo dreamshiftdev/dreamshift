@@ -106,8 +106,13 @@ const settings = await import('./settings.ts');
 const places = await import('./places.ts');
 const { agentCtx, callApi, ownerName, taskdeskTools } = await import('./tools.ts');
 
-// Removed at exit: the store may still write its files after the last test.
-process.on('exit', () => fs.rmSync(dir, { recursive: true, force: true }));
+// Removed at exit: the store may still write its files after the last test. A turn's fake CLI can still be writing then
+// (seen on a Mac), and a temp folder left behind must not fail the file.
+process.on('exit', () => {
+  try {
+    fs.rmSync(dir, { recursive: true, force: true });
+  } catch {}
+});
 
 const ownTask = (owner: string) => store.createTask({ prompt: 'p', cwd: work, model: 'opus', owner, createdBy: { kind: 'person', person: owner } });
 
