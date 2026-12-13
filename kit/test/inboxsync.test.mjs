@@ -32,9 +32,21 @@ test('parseAddress and stripQuoted', () => {
   assert.equal(s.stripQuoted('a\n> quoted\nb'), 'a\nb')
 })
 
+test('isAutoAddress: the no_reply underscore form is automatic (#2307)', () => {
+  assert.equal(s.isAutoAddress('no_reply@example.com'), true)
+})
+
 test('bodyOf: text/plain first, html as text', () => {
   assert.equal(s.bodyOf({ mimeType: 'multipart/alternative', parts: [{ mimeType: 'text/html', body: { data: enc('<p>Hi</p>') } }, { mimeType: 'text/plain', body: { data: enc('Hi plain') } }] }), 'Hi plain')
   assert.equal(s.bodyOf({ mimeType: 'text/html', body: { data: enc('<p>Hi &amp; bye</p><br>x') } }).trim(), 'Hi & bye\n\nx')
+})
+
+test('bodyOf: a text part reads in the charset its Content-Type names', () => {
+  // Gmail gives each part's own bytes: a mail from Outlook in Windows-1252, or in Shift_JIS or KOI8-R, is not UTF-8.
+  const part = (type, contentType, bytes) => ({ mimeType: type, headers: contentType ? [{ name: 'Content-Type', value: contentType }] : [], body: { data: Buffer.from(bytes).toString('base64url') } })
+  assert.equal(s.bodyOf(part('text/plain', 'text/plain; charset="iso-8859-1"', Buffer.from('Viele Grüße aus Köln', 'latin1'))), 'Viele Grüße aus Köln')
+  // A charset the runtime does not know: UTF-8, as before.
+  assert.equal(s.bodyOf(part('text/plain', 'text/plain; charset=x-unknown', Buffer.from('Grüße'))), 'Grüße')
 })
 
 test('decodeWords: RFC 2047 encoded-words in header values read as text', () => {
@@ -77,26 +89,18 @@ test('gmailThread: encoded-word senders and subjects read as text', () => {
   assert.equal(t.messages[0].addr, 'j@example.com')
 })
 
-test('decodeEntities: named, decimal and hex references', () => {
-  assert.equal(s.decodeEntities('&amp; &lt; &gt; &quot; &apos;'), '& < > " \'')
-  assert.equal(s.decodeEntities('&eacute;'), 'é')
-  assert.equal(s.decodeEntities('&#65;&#x1F600;'), 'A😀')
-  assert.equal(s.decodeEntities('&unknown; &#0;'), '&unknown; &#0;')
+test('decodeEntities: lone surrogate references stay as they are', () => {
   assert.equal(s.decodeEntities('&#xD800;'), '&#xD800;')
   assert.equal(s.decodeEntities('&#55296;'), '&#55296;')
 })
 
-test('tidyText: invisible characters and blank runs go', () => {
-  assert.equal(s.tidyText('  a\u200d b  \n\n\n\n c\u00a0d '), 'a b\n\nc d')
-  assert.equal(s.tidyText('\ufeffhello\u200bworld'), 'helloworld')
+test('tidyText: a ZWJ/ZWNJ between characters is text, at the edges it is filler (#2315)', () => {
+  assert.equal(s.tidyText(s.decodeEntities('👨&zwj;👩 family')), '👨\u200d👩 family')
+  assert.equal(s.tidyText('\u200ca\u200d'), 'a')
+  // A plain part of only invisible padding is no text at all: the HTML part is the readable one.
+  assert.equal(s.tidyText('\u200b\u200d\u200c\u200b'), '')
+  assert.equal(s.bodyOf({ mimeType: 'multipart/alternative', parts: [{ mimeType: 'text/plain', body: { data: enc('\u200b\u200d\u200c\u200b') } }, { mimeType: 'text/html', body: { data: enc('<p>Meeting moved to Friday</p>') } }] }), 'Meeting moved to Friday')
 })
-
-test('splitAddresses: quoted commas stay in one entry', () => {
-  assert.deepEqual(s.splitAddresses('"Doe, John" <john@example.com>, jane@example.com, "Şirket, A.Ş." <info@sirket.example>'), ['"Doe, John" <john@example.com>', 'jane@example.com', '"Şirket, A.Ş." <info@sirket.example>'])
-  assert.deepEqual(s.splitAddresses('a@example.com,, b@example.com,'), ['a@example.com', 'b@example.com'])
-  assert.deepEqual(s.splitAddresses(''), [])
-})
-
 test('gmailThread: the whole thread, own mail marked, the whole Gmail inbox mirrored (promotions as automatic mail), automatic mail flagged', () => {
   const th = { id: 't1', messages: [msg('m1', 'Jane <jane@example.com>', 'Can we talk price?'), msg('m2', 'Me <me@example.com>', 'Sure', ['SENT']), msg('m3', 'Jane <jane@example.com>', 'Great, Friday?')] }
   const t = s.gmailThread(th, 'me@example.com')

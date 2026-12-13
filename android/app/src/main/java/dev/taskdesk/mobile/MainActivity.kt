@@ -66,13 +66,11 @@ import dev.taskdesk.mobile.ui.LocalPalette
 import dev.taskdesk.mobile.ui.NewTaskScreen
 import dev.taskdesk.mobile.ui.TaskActions
 import dev.taskdesk.mobile.ui.PairScreen
-import dev.taskdesk.mobile.setup.CreateServerScreen
 import dev.taskdesk.mobile.setup.Onboarding
 import dev.taskdesk.mobile.setup.OnboardingScreen
 import dev.taskdesk.mobile.setup.PhoneSetup
 import dev.taskdesk.mobile.setup.SetupChecklistButton
-import dev.taskdesk.mobile.setup.WelcomeScreen
-import dev.taskdesk.mobile.setup.WelcomeStep
+import dev.taskdesk.mobile.setup.ServerWizard
 import dev.taskdesk.mobile.ui.TaskListScreen
 import dev.taskdesk.mobile.ui.TaskdeskTheme
 
@@ -90,7 +88,7 @@ class MainActivity : ComponentActivity() {
     private val store: Store by viewModels()
     /** The shortcuts of a hardware keyboard, handled by the screen while it is shown (Wide.kt `Shortcuts`). */
     private var onShortcut: ((Shortcuts.Key) -> Boolean)? = null
-    /** Settings › Protected or Your computer, opened from Settings or a request's notification. */
+    /** Settings › Passwords and keys, Connectors, Environments or Your computer, opened from Settings or a request's notification. */
     private val subpage = kotlinx.coroutines.flow.MutableStateFlow<String?>(null)
     /** A page to open in the preview from a link of the server or a share link (`openNet`), taken by the UI below. */
     private val netPreview = kotlinx.coroutines.flow.MutableStateFlow<dev.taskdesk.mobile.api.TaskItem.PreviewRef?>(null)
@@ -132,6 +130,7 @@ class MainActivity : ComponentActivity() {
                 val sending by store.sending.collectAsState()
                 val toast by store.toast.collectAsState()
                 val folders by store.folders.collectAsState()
+                val waitingDrafts by store.waitingDrafts.collectAsState()
                 val places by store.places.collectAsState()
                 val models by store.models.collectAsState()
                 val offline by store.offline.collectAsState()
@@ -146,9 +145,6 @@ class MainActivity : ComponentActivity() {
                 val todos by store.todos.collectAsState()
                 val handingTodo by store.handingTodo.collectAsState()
                 val issues by store.issues.collectAsState()
-                /** Not paired: the welcome screen and where it leads (setup/WelcomeScreen.kt). */
-                var welcome by rememberSaveable { mutableStateOf(WelcomeStep.WELCOME) }
-                LaunchedEffect(pairing) { if (pairing == null) welcome = WelcomeStep.WELCOME }
                 /** The server's welcome tour: asked once per launch and server after the pairing (GET /api/onboarding). */
                 var tour by rememberSaveable { mutableStateOf(false) }
                 var tourChecked by rememberSaveable { mutableStateOf<String?>(null) }
@@ -222,7 +218,6 @@ class MainActivity : ComponentActivity() {
                 LaunchedEffect(netOpen) { netOpen?.let { preview = it; netPreview.value = null } }
                 var usageReport by rememberSaveable { mutableStateOf(false) }
                 var addAccount by rememberSaveable { mutableStateOf(false) }
-                var notifications by rememberSaveable { mutableStateOf(false) }
                 // Something shared from another app: "Share to…" first (below), then New task opens with it when picked.
                 LaunchedEffect(shared) { if (shared != null && pairing != null) { store.loadNewTask(); newTask = true } }
                 LaunchedEffect(sharePick) { if (sharePick != null && pairing != null) store.setTab(Store.Tab.TASKS) }
@@ -230,11 +225,12 @@ class MainActivity : ComponentActivity() {
                 val notStarted by store.notStarted.collectAsState()
                 notStarted?.let { ns ->
                     androidx.compose.material3.AlertDialog(
-                        onDismissRequest = { store.keptDraft = ns.draft; store.notStarted.value = null },
+                        onDismissRequest = { store.notStarted.value = null },
                         title = { Text(tr("Not started")) },
                         text = { Text(ns.why) },
-                        confirmButton = { TextButton(onClick = { store.notStarted.value = null; store.shared.value = ns.draft }) { Text(tr("Open New task")) } },
-                        dismissButton = { TextButton(onClick = { store.keptDraft = ns.draft; store.notStarted.value = null }) { Text(tr("Later")) } },
+                        // An open New task keeps the text being typed; the draft waits for the next one.
+                        confirmButton = { TextButton(onClick = { store.notStarted.value = null; if (!newTask) { store.loadNewTask(); newTaskProject = null; newTask = true } }) { Text(tr("Open New task")) } },
+                        dismissButton = { TextButton(onClick = { store.notStarted.value = null }) { Text(tr("Later")) } },
                     )
                 }
                 // A wide window (a tablet, an opened foldable, a phone turned): rail, list and chat side by side (Wide.kt).
@@ -271,7 +267,7 @@ class MainActivity : ComponentActivity() {
                             if (!frame) { store.open(null); newTask = false }
                             t.go(); true
                         } ?: false
-                        Shortcuts.Key.NewTask -> { store.setTab(Store.Tab.TASKS); store.loadNewTask(); newTask = true; true }
+                        Shortcuts.Key.NewTask -> { store.setTab(Store.Tab.TASKS); if (!newTask) store.loadNewTask(); newTask = true; true }
                         Shortcuts.Key.Refresh -> { store.refresh(); if (open != null && !newTask) replyFocus++; true }
                         Shortcuts.Key.Back -> { onBackPressedDispatcher.onBackPressed(); true }
                         Shortcuts.Key.ToggleList -> if (frame && (open != null || newTask)) { listHidden = !listHidden; true } else false
@@ -301,13 +297,13 @@ class MainActivity : ComponentActivity() {
                         servers = if (pick == null && servers.size >= 2) dev.taskdesk.mobile.ui.ServerChoice.of(servers, serverKey, onSwitch = { store.switchServer(it) }, onAdd = { store.addingServer.value = true }) else null,
                         projects = projectsInfo, foldedProjects = foldedProjects, onFoldProject = store::toggleProject,
                         onOpenProject = { pid -> newTask = false; store.open(null); projectPage = pid },
-                        onNewInProject = { pid -> store.loadNewTask(); newTaskProject = pid; newTask = true },
+                        onNewInProject = { pid -> store.loadNewTask(pid); newTaskProject = pid; newTask = true },
                     )
                 }
                 val taskList: @Composable () -> Unit = { taskListFor(null) }
                 val media = remember(pairing) { MediaLoader(pairing?.let { Api(it) }, cacheDir) }
                 val voiceOn = me?.micShown != false
-                // Every link of a message follows Settings › Tasks and replies › Open links (LinkOpening), like the iPhone's root openURL.
+                // Every link of a message follows Settings › App › Links › Open links in (LinkOpening), like the iPhone's root openURL.
                 val links = remember { object : androidx.compose.ui.platform.UriHandler { override fun openUri(uri: String) = LinkOpening.open(this@MainActivity, uri) } }
                 CompositionLocalProvider(LocalMedia provides media, androidx.compose.ui.platform.LocalUriHandler provides links) {
                 dev.taskdesk.mobile.ui.WideFrame(
@@ -327,26 +323,18 @@ class MainActivity : ComponentActivity() {
                             val joining by store.joining.collectAsState()
                             val joinError by store.joinError.collectAsState()
                             if (addingServer && pairing != null) {
-                                // Add server (Settings › Server, the list's switcher): the code screen with a way back
+                                // Add server (Settings › Environments, the list's switcher): the code screen with a way back
                                 // (no demo); a pairing adds the server and switches to it.
                                 PairScreen(onPair = { store.pair(it) }, onBack = { store.addingServer.value = false; store.joinError.value = null }, joining = joining, joinError = joinError, adding = true)
                             } else {
-                                val watching by PhoneSetup.watching.collectAsState()
-                                val setupJoin by PhoneSetup.join.collectAsState()
-                                // A join code from the camera app or a link goes to the code screen; the new server's join
-                                // code (Create my server) to its install screen, where the dialog asks.
-                                LaunchedEffect(joining, joinError) { if ((joining || joinError != null) && welcome == WelcomeStep.WELCOME) welcome = WelcomeStep.CODE }
-                                LaunchedEffect(setupJoin) { if (setupJoin != null && welcome == WelcomeStep.WELCOME) welcome = WelcomeStep.WATCH }
-                                when (welcome) {
-                                    WelcomeStep.WELCOME -> WelcomeScreen(watching, onNext = { welcome = it }, onDemo = store::tryDemo)
-                                    WelcomeStep.CODE -> PairScreen(onPair = { store.pair(it) }, onBack = { welcome = WelcomeStep.WELCOME; store.joinError.value = null }, joining = joining, joinError = joinError)
-                                    WelcomeStep.CREATE, WelcomeStep.WATCH -> CreateServerScreen(
-                                        watchOnly = welcome == WelcomeStep.WATCH,
-                                        onBack = { welcome = WelcomeStep.WELCOME },
-                                        onConnect = { code, done -> if (!store.pair(code, done)) done(false) },
-                                        joinError = joinError,
-                                    )
-                                }
+                                // Not paired: the setup wizard's server phase (setup/ServerWizard.kt); a code from the camera
+                                // app or a link opens its invite screen, the new server's join code its progress.
+                                ServerWizard(
+                                    joining = joining, joinError = joinError,
+                                    onPair = { store.pair(it) },
+                                    onConnect = { code, done -> if (!store.pair(code, done)) done(false) },
+                                    onDemo = store::tryDemo,
+                                )
                             }
                         }
                         // The server's welcome tour after the pairing (once per launch while it is not finished).
@@ -373,10 +361,6 @@ class MainActivity : ComponentActivity() {
                             BackHandler { addAccount = false }
                             dev.taskdesk.mobile.ui.AddAccountScreen(Api(pairing!!), shared = me?.multiplayer == true, adds = me?.let { it.addsAccounts ?: it.multiplayer } == true, onChanged = { store.loadUsage() }, onBack = { addAccount = false })
                         }
-                        notifications && pairing != null -> {
-                            BackHandler { notifications = false }
-                            dev.taskdesk.mobile.ui.NotificationsScreen(demo = pairing!!.isDemo) { notifications = false }
-                        }
                         accountSwitch != null && pairing != null -> {
                             BackHandler { accountSwitch = null }
                             dev.taskdesk.mobile.ui.AccountSwitchScreen(
@@ -390,19 +374,24 @@ class MainActivity : ComponentActivity() {
                                 load = { d -> Api(pairing!!).usage(d) },
                                 onBack = { usageReport = false },
                                 onOpenTask = { tid -> usageReport = false; store.setTab(Store.Tab.TASKS); store.open(tid) },
+                                loadAccounts = if (pairing!!.isDemo) null else ({ Api(pairing!!).accounts() }),
                             )
                         }
                         sub != null -> {
                             BackHandler { subpage.value = null }
-                            if (sub == "mac") dev.taskdesk.mobile.ui.ComputerScreen(store.vault) { subpage.value = null }
-                            else if (sub == "devices") dev.taskdesk.mobile.ui.DevicesScreen(Api(pairing!!), me) { subpage.value = null }
-                            else if (sub == "server") dev.taskdesk.mobile.ui.ServerPage(
-                                Api(pairing!!), pairing!!, me, offline, onDisconnect = { if (servers.size <= 1) subpage.value = null; store.unpair() },
+                            if (sub == "mac") dev.taskdesk.mobile.ui.ComputerScreen(store.vault, offline) { subpage.value = null }
+                            // Environments, with the network blocks (the old pages Network and "server", Updates and system, open it too).
+                            else if (sub == "devices" || sub == "network" || sub == "server") dev.taskdesk.mobile.ui.DevicesScreen(
+                                Api(pairing!!), pairing!!, me, EnvMap.routeLabel(pairing!!.mesh != null, pairing!!.host), windowsOnly = store.vault.computerPlatform == "windows",
+                                offline = offline, onDisconnect = { if (servers.size <= 1) subpage.value = null; store.unpair() },
                                 servers = dev.taskdesk.mobile.ui.ServerChoice.of(servers, serverKey, onSwitch = { store.switchServer(it) }, onAdd = { store.addingServer.value = true }),
                                 onRemove = { store.removeServer(it) },
                             ) { subpage.value = null }
-                            else if (sub == "connectors") dev.taskdesk.mobile.ui.ConnectorsScreen(Api(pairing!!), loginReturn, offline, onBroken = { store.brokenLogins.value = it }, onOpenTask = { tid -> subpage.value = null; store.openNew(tid) }) { subpage.value = null }
-                            else dev.taskdesk.mobile.ui.ProtectedScreen(store.vault) { subpage.value = null }
+                            else if (sub == "connectors") dev.taskdesk.mobile.ui.ConnectorsScreen(
+                                Api(pairing!!), loginReturn, offline, onBroken = { store.brokenLogins.value = it }, onOpenTask = { tid -> subpage.value = null; store.openNew(tid) },
+                                vault = if (pairing!!.isDemo) null else store.vault,
+                            ) { subpage.value = null }
+                            else dev.taskdesk.mobile.ui.ProtectedScreen(store.vault, isServer = macPage?.side == "server" || me?.multiplayer == true, offline = offline) { subpage.value = null }
                         }
                         // "Share to…": what another app shared, for New task or any session I may write into (like
                         // WhatsApp's chat picker): the task list with its views, the Bots and Mine or Everyone.
@@ -421,7 +410,8 @@ class MainActivity : ComponentActivity() {
                                 onDictate = store::dictate,
                                 onStart = { n -> store.newTask(n.prompt, n.cwd, n.place, n.provider, n.modelId, n.files, n.voice, n.incognito, n.traits, n.projectId) { newTask = false } },
                                 onOpenTask = { tid -> close(); store.refresh(); store.open(tid) },
-                                project = newTaskProject?.let { pid -> projectsInfo?.projects?.firstOrNull { it.id == pid } },
+                                project = (newTaskProject ?: shared?.projectId)?.let { pid -> projectsInfo?.projects?.firstOrNull { it.id == pid } },
+                                moreWaiting = waitingDrafts.isNotEmpty(),
                             )
                         }
                         open != null && (!frame || tab == Store.Tab.TASKS) -> {
@@ -438,6 +428,8 @@ class MainActivity : ComponentActivity() {
                                     cards = cardActions(id) { u -> liveUrl = u.orEmpty() },
                                     openBrowser = if (hasBrowser) ({ liveUrl = "" }) else null,
                                     openPreview = { pv -> preview = pv },
+                                    // The Previews list's dev servers (not in the demo).
+                                    previewApi = pairing?.takeUnless { it.isDemo }?.let { Api(it) },
                                     // With room beside the chat a page the agent opens shows there at once; else a banner offers it.
                                     previewBeside = split != null,
                                     me = me?.person,
@@ -465,6 +457,7 @@ class MainActivity : ComponentActivity() {
                                         traits = { t -> store.setTraits(id, t) },
                                         loadModels = store::loadModels,
                                         reportBug = { store.askBugReport(id) },
+                                        exportMarkdown = { store.exportMarkdown(id) },
                                         priority = { on, minutes -> store.setPriority(id, on, minutes) },
                                         startNow = { store.startNow(id) },
                                         act = { name, body, done -> store.act(id, name, body, done) },
@@ -514,7 +507,7 @@ class MainActivity : ComponentActivity() {
                                 person = Viewer.of(me).person ?: "",
                                 onBack = { projectPage = null },
                                 onOpen = { t -> store.openLoaded(t) },
-                                onNew = { store.loadNewTask(); newTaskProject = pid; newTask = true },
+                                onNew = { store.loadNewTask(pid); newTaskProject = pid; newTask = true },
                             )
                         }
                         else -> Scaffold(
@@ -574,21 +567,40 @@ class MainActivity : ComponentActivity() {
                                             reportBug = { store.askBugReport(null) },
                                             bugOffers = store::setBugOffers,
                                             openTask = store::openNew,
-                                            protected = if (pairing?.isDemo == true) null else ({ subpage.value = "vault" }),
+                                            passwords = if (pairing?.isDemo == true) null else ({ subpage.value = "vault" }),
                                             usageReport = { usageReport = true },
-                                            notifications = { notifications = true },
                                             addAccount = if (pairing?.isDemo != true && me?.let { it.addsAccounts ?: it.multiplayer } == true) ({ addAccount = true }) else null,
                                             devices = { subpage.value = "devices" },
                                             loadUsage = { store.loadUsage() },
-                                            connectors = if (me?.multiplayer == true || pairing?.isDemo == true) ({ subpage.value = "connectors" }) else null,
+                                            // Always: the connectors that ask you are there on a single computer too.
+                                            connectors = { subpage.value = "connectors" },
                                             brokenLogins = brokenLogins,
                                             switchAccount = if (accounts.isNotEmpty()) ({ accountSwitch = "settings" }) else null,
-                                            computer = if (pairing?.isDemo != true && macPage?.side == "server" && macPage?.paired != null || vaultPage?.mac != null) ({ subpage.value = "mac" }) else null,
-                                            server = if (pairing?.isDemo == true) null else ({ subpage.value = "server" }),
+                                            computer = if (pairing?.isDemo != true && (macPage?.side == "server" && macPage?.paired != null || vaultPage?.mac != null)) ({ subpage.value = "mac" }) else null,
+                                            askUpdate = if (pairing?.isDemo == true) null else ({ b -> Api(pairing!!).askServerUpdate(b) }),
+                                            tour = { tour = true },
                                             loadServer = if (pairing?.isDemo == true) null else ({ dev.taskdesk.mobile.ui.loadServer(Api(pairing!!), dev.taskdesk.mobile.ui.appBuild(this@MainActivity), dev.taskdesk.mobile.ui.appVersionName(this@MainActivity)) }),
                                             loadCare = if (pairing?.isDemo == true) null else ({ Api(pairing!!).care() }),
                                             setCare = if (pairing?.isDemo == true) null else ({ body -> Api(pairing!!).setCare(body) }),
                                             openUrl = { url -> LinkOpening.open(this@MainActivity, url) },
+                                            saveName = { n -> store.saveName(n) },
+                                            namesInAppLanguage = store::setNamesInAppLanguage,
+                                            loadPersonal = { Api(pairing!!).personal() },
+                                            savePersonal = { k, v -> Api(pairing!!).savePersonal(k, v) },
+                                            folders = { Api(pairing!!).folders() },
+                                            loadPicture = { Api(pairing!!).profilePicture() },
+                                            savePicture = { b -> Api(pairing!!).setProfilePicture(b) },
+                                            loadSpeech = { Api(pairing!!).speech() },
+                                            saveSpeech = { b -> Api(pairing!!).saveSpeech(b) },
+                                            // The same path as the mic in the reply box: speech to text, then Taskdesk's clean-up.
+                                            testDictation = { wav ->
+                                                val api = Api(pairing!!)
+                                                val raw = api.dictate(wav)
+                                                if (raw.isBlank()) raw else runCatching { api.cleanup(raw) }.getOrNull()?.ifBlank { null } ?: raw
+                                            },
+                                            call = if (pairing?.isDemo == true) null else ({ path, method, body -> Api(pairing!!).call(path, method, body) }),
+                                            models = if (pairing?.isDemo == true) null else ({ Api(pairing!!).models() }),
+                                            openBrowser = { store.setTab(Store.Tab.BROWSER) },
                                         ),
                                         bugReports = bugReports,
                                         pairing = pairing,
@@ -603,7 +615,7 @@ class MainActivity : ComponentActivity() {
                     headsUp?.let { t ->
                         if (pairing != null && liveUrl == null) dev.taskdesk.mobile.ui.PriorityBanner(
                             t, Modifier.align(Alignment.TopCenter),
-                            onOpen = { newTask = false; subpage.value = null; usageReport = false; notifications = false; store.setTab(Store.Tab.TASKS); store.open(t.id) },
+                            onOpen = { newTask = false; subpage.value = null; usageReport = false; store.setTab(Store.Tab.TASKS); store.open(t.id) },
                             onLater = store::laterHeadsUp,
                         )
                     }
@@ -617,7 +629,7 @@ class MainActivity : ComponentActivity() {
 
     private fun cardActions(id: String, openBrowser: (String?) -> Unit) = CardActions(
         pick = store::pick,
-        explain = store::explain,
+        explain = { cardId, i, text -> store.explain(cardId, i, text) },
         remindOption = { card, i -> store.remindFrom(id, mapOf("askId" to card.id, "option" to i)) },
         remindStep = { i -> store.remindFrom(id, mapOf("step" to i)) },
         run = store::runCommand,
@@ -629,6 +641,7 @@ class MainActivity : ComponentActivity() {
         answer = store::answer,
         stackPick = { st, c, k, note, skip, failed -> store.stackPick(id, st, c, k, note, skip, failed) },
         stackUndo = { st, c -> store.stackUndo(id, st, c) },
+        stackAsk = { st, c, text, i, done -> store.stackAsk(id, st, c, text, i, done) },
     )
 
     /** Ctrl shortcuts reach the screen before any text field (Ctrl+Enter is the reply box's own, Composer.kt). */
@@ -711,6 +724,8 @@ class MainActivity : ComponentActivity() {
                 else store.toast.value = Store.Toast(msg)
             }
         }
+        // `am start … --ez demo true --es open devices` (CI screenshots): the in-app demo, straight to Settings › Environments.
+        if (intent?.getBooleanExtra("demo", false) == true && store.pairing.value == null) store.tryDemo()
         // A connector's sign-in page is done (server googlesignin.ts / oauthcallback: taskdesk://logins?connectorLogin=…&ok=1
         // or &error=…): bringing the app back closed the in-app tab; the Connectors page says how it went.
         // A share link (`taskdesk://netshare/<id>`, the older `taskdesk://share/<id>`): the page in the preview.
@@ -747,6 +762,13 @@ class MainActivity : ComponentActivity() {
             "todos" -> store.openTodos()
             // Settings › Connectors (with Connect a service), e.g. for screenshots: `am start … --es open connectors`.
             "connectors" -> { store.setTab(Store.Tab.SETTINGS); subpage.value = "connectors" }
+            // Settings › Environments (the map; for screenshots too). The old pages Network, Updates and system and the
+            // phone app's page land here too (their blocks are on Environments now).
+            "devices", "places", "network", "general", "server", "phone" -> { store.setTab(Store.Tab.SETTINGS); subpage.value = "devices" }
+            // Any other page of Settings by its spec id (an old one opens where its rows are now, SettingsTree.moved).
+            else -> intent?.getStringExtra(EXTRA_OPEN)?.takeIf { id -> id == SettingsTree.profile.id || SettingsTree.pages.containsKey(SettingsTree.moved[id] ?: id) }?.let { id ->
+                store.setTab(Store.Tab.SETTINGS); dev.taskdesk.mobile.ui.SettingsNav.page = id
+            }
         }
     }
 

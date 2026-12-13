@@ -36,7 +36,7 @@ import { afterRun, doneBackToWorkflows, gateDecision, gateFailure, isFailedEnd, 
 import { jobLast } from './worklist.ts';
 import { downloadProfile, uploadCopyName, uploadPaths } from './uploadpaths.ts';
 import { isAgentCommand, shownCommands, type SessionCommand } from '../web/slash.ts';
-import { type AskEv, answerNote, cardBeforeAnswer, closedNote, asksQuestion, leftNote, stateBefore } from './asks.ts';
+import { type AskEv, answerNote, cardBeforeAnswer, cardWithoutText, closedNote, asksQuestion, leftNote, stateBefore } from './asks.ts';
 import { asPerson, currentPerson, getSettings, macTasksOf, useMacOf, userName } from './settings.ts';
 import { projectInstructions } from './projectcontext.ts';
 import { jobZone, nextCron, personZone } from './cronzone.ts';
@@ -59,6 +59,8 @@ import { cuaPermissions } from './macperms.ts';
 import { computerUseOn } from '../web/features.ts';
 import { claudeRun, reasoningOf } from '../web/modeloptions.ts';
 import { CLOSE_WAIT_MS, clearClosing, closingNote, closingNow, continueNote, markClosing, parseWips, touchedOf, wipAllScript, wipLines, type WipAt } from './closing.ts';
+import type { CardQRef } from './store.ts';
+import { fillFromChat } from './cardqaflow.ts';
 import { BROWSER_DIR, browserExpected, browserFor, browserReady, macOnline, onHandBack, profileFor, sensitiveAfterTurn, setCallingTask, taskTab } from './browser.ts';
 import { checkWatches, COMMAND_TIMEOUT_MS, WATCH_POLL_MS, type WatchDeps } from './cardwatch.ts';
 import { MCP_TOKEN_HEADER, issuedMcpToken, mcpTokenFor, openTurnMcpToken, personHome, restoreMcpToken } from './authz.ts';
@@ -115,8 +117,7 @@ import {
 import { uploadMayGo } from './routes/media.ts';
 import { STOPPED, cancelVoice, joinVoice, retriedForAgent, retryVoice, taskVoiceFiles, voiceForAgent, voiceGate, voiceMeta, type VoiceRef } from './voice.ts';
 import { approvedNote, checkApprovals, POLL_MS, type ApprovalDeps } from './approval.ts';
-import { claudeInstalled, resolveClaude } from './claudebin.ts';
-import { claudePreflight, engineMissing } from './enginemissing.ts';
+import { resolveClaude } from './claudebin.ts';
 import { heavyHooks, heavyInput, heavyOn, heavyPoll } from './heavy.ts';
 
 /** Claude Code for the sessions: the one shared resolver (claudebin.ts), else the name on the PATH. */
@@ -199,7 +200,7 @@ export function fitsPlace(p: Provider, task: Pick<Task, 'place' | 'owner'>): boo
  * The subscription a task of this person goes to (fallback.ts): Automatic's pick, and the next one when its provider is
  * out of quota or signed out. Only subscriptions (Claude, ChatGPT, Google; never pay per use or local models) that are
  * ready for the owner, can run where the task runs and are not limited, in the person's order or most room left first
- * (Settings › Models), and only one whose live check passes (signed in, no window at 100 %). `except`: the provider it
+ * (Settings › AI providers), and only one whose live check passes (signed in, no window at 100 %). `except`: the provider it
  * leaves. Null when none fits; the task then waits as before.
  */
 async function pickSubscription(task: Task, except: string | null): Promise<Provider | null> {
@@ -1182,7 +1183,7 @@ const personName = (id: string) => getPerson(id)?.name ?? id;
  *  the agent reads it when its transcript is ready. Every message waits for the voice messages sent before it.
  *  `opts.hold`: the chat shows the message at once, the agent reads it after `hold` (a new task's folder or place
  *  choice); every later message waits for it too. The chat's order is always the order things were sent. */
-export async function send(taskId: string, text: string, mode: Mode, by: UserBy = 'person', askId?: string, opts: { person?: string | null; explain?: string; verbatim?: boolean; voice?: VoiceRef; hold?: Promise<unknown>; /** a person's act hands the task new work (a merge): the event moves on like their message */ handover?: boolean } = {}) {
+export async function send(taskId: string, text: string, mode: Mode, by: UserBy = 'person', askId?: string, opts: { person?: string | null; explain?: string; verbatim?: boolean; voice?: VoiceRef; hold?: Promise<unknown>; /** a person's act hands the task new work (a merge): the event moves on like their message */ handover?: boolean; /** a question on a card (cardqa.ts): the card shows it with its answer */ cardQ?: CardQRef } = {}) {
   await untilRewound(taskId);
   let task = getTask(taskId);
   if (!task) return;
@@ -1198,7 +1199,7 @@ export async function send(taskId: string, text: string, mode: Mode, by: UserBy 
     // Shown now, read by the agent after the transcript (and the voice messages before it).
     const from = by === 'person' && isMultiplayer() ? (opts.person ?? currentPerson()) : null;
     const typed = text;
-    const ev = addEvent(taskId, { kind: 'user', text, by, mode, ...(from ? { person: from } : {}), ...(opts.voice ? { voice: voiceMeta(opts.voice) } : {}), ...(opts.explain !== undefined ? { explain: true } : {}) });
+    const ev = addEvent(taskId, { kind: 'user', text, by, mode, ...(from ? { person: from } : {}), ...(opts.voice ? { voice: voiceMeta(opts.voice) } : {}), ...(opts.explain !== undefined ? { explain: true } : {}), ...(opts.cardQ ? { cardQ: opts.cardQ } : {}) });
     const was = { status: task.status, pending: task.pending };
     if (opts.voice && mode === 'continue' && !running.has(taskId) && task.status !== 'archived') updateTask(taskId, { status: 'working', pending: null });
     await gate.before;
@@ -1229,7 +1230,7 @@ export async function send(taskId: string, text: string, mode: Mode, by: UserBy 
     return deliver(task, ev, text, forAgent, mode, by, askId, from, opts);
   }
   const from = by === 'person' && isMultiplayer() ? (opts.person ?? currentPerson()) : null;
-  const ev = addEvent(taskId, { kind: 'user', text, by, mode, ...(from ? { person: from } : {}), ...(opts.explain !== undefined ? { explain: true } : {}), ...(opts.handover ? { handover: true } : {}) });
+  const ev = addEvent(taskId, { kind: 'user', text, by, mode, ...(from ? { person: from } : {}), ...(opts.explain !== undefined ? { explain: true } : {}), ...(opts.cardQ ? { cardQ: opts.cardQ } : {}), ...(opts.handover ? { handover: true } : {}) });
   if (opts.handover) updateTask(taskId, { autoTurns: 0 });
   return deliver(task, ev, text, text, mode, by, askId, from, opts);
 }
@@ -1580,6 +1581,12 @@ async function runTurn(task0: Task, text: string, mode: Mode, by: UserBy, askId?
   runModels.delete(task.id);
   if (fresh) {
     run.fresh = true;
+    // Taskdesk goes on with the run (a restart, a retry, another account, the end of a usage limit): it is still that
+    // job's run, so its end counts for the job and a quiet one needs nobody.
+    if (by === 'system' && !askId && !scheduledRuns.has(task.id)) {
+      scheduledRuns.add(task.id);
+      runJobs.set(task.id, fr.jobId);
+    }
     // The run's first message stays the same every run (prompt cache): cards still open and kept notes go to run_input.
     if (!fr.sessionId && (open || kept.length)) {
       message = text + note;
@@ -1700,14 +1707,22 @@ async function runTurn(task0: Task, text: string, mode: Mode, by: UserBy, askId?
   });
 }
 
-/** Runs a turn (`go`) and what follows it: errors into the outcome, the session's last entry, afterTurn. Also the
- *  second half of a turn a restart interrupted (reattach). */
-/** The error a turn ends with: an engine that is not installed in the person's words (enginemissing.ts), else the
- *  error with the run-as wrapper's refusal. */
+/** The SDKs' words for an engine that is missing or too old, as one plain sentence. "is not installed" / "is too old"
+ *  keep these out of bug report offers (`notABug`), and none is retried. */
+const ENGINE_MISSING: [RegExp, string][] = [
+  [/^Claude Code native binary not found\b/, 'Claude Code is not installed here, so the agent cannot start. Install it (curl -fsSL https://claude.ai/install.sh | bash), then press Resume.'],
+  [/^Unable to locate Codex CLI binaries\b/, 'The Codex CLI is not installed here, so the agent cannot start. Pick another model for this task or install Taskdesk again, then press Resume.'],
+  [/^This Claude Code is too old to read MCP servers over stdin\b/, 'Claude Code is too old, Taskdesk needs 2.1.326 or newer. Update it (claude update, or: curl -fsSL https://claude.ai/install.sh | bash), then press Resume.'],
+];
+
+/** The error a turn ends with: a missing engine in plain words, else the error with the run-as wrapper's refusal. */
 export function turnErrorText(error: string, refusal: string | null, stderrTail?: string | null): string {
-  return engineMissing(error) ?? withStderrTail(withRefusal(error, refusal), stderrTail);
+  const missing = ENGINE_MISSING.find(([re]) => re.test(error.trim()));
+  return missing ? missing[1] : withStderrTail(withRefusal(error, refusal), stderrTail);
 }
 
+/** Runs a turn (`go`) and what follows it: errors into the outcome, the session's last entry, afterTurn. Also the
+ *  second half of a turn a restart interrupted (reattach). */
 async function driveTurn(task: Task, run: Run, provider: Provider, go: () => Promise<void>) {
   run.engineKind = engineOf(provider);
   try {
@@ -1938,7 +1953,7 @@ async function taskServers(task: Task, run: Run, owner: Person | null, remote: b
     if (mcp.servers) Object.assign(mcp.servers, mac);
     if (dropped.length && !task.sessionId) addEvent(task.id, { kind: 'status', text: `Private session: without the server's connectors (${dropped.join(', ')})` });
   }
-  // Computer use turned off (Settings › Optional features, the first-start question): no Cua Driver, so nothing asks the computer
+  // Computer use turned off (Settings › Your computer › Computer use, the first-start question): no Cua Driver, so nothing asks the computer
   // for its permissions (CUA_OFF_TOOLS also keeps a session that reads its own connector list away from it).
   // A Mac's own service: this Mac's Cua Driver only once both its permissions are on. A session that starts it without
   // them starts its daemon, which opens Cua Driver's setup window and the macOS Accessibility prompt, and again after
@@ -1981,10 +1996,6 @@ function relayStart(run: Run, incog: boolean, attach?: RelaySnap): RelayStart | 
 /** Claude Code engine: the Claude account, or another Anthropic-compatible API (OpenRouter, Ollama, LM Studio, …). */
 async function runClaude(task: Task, run: Run, provider: Provider, message: string, evIds: string[] = [], attach?: RelaySnap) {
   const owner = isMultiplayer() ? taskOwner(task) : null;
-  // No Claude Code where this service starts the session: say so before anything starts (enginemissing.ts).
-  const startPlace = placeOf(task);
-  const missing = claudePreflight({ startsHere: !attach && !owner && !isRemote(startPlace) && !isMacPlace(startPlace), installed: claudeInstalled(), forced: process.env.TASKDESK_CLAUDE });
-  if (missing) throw new Error(missing);
   // Incognito (incognito.ts): the session runs in the task's box, with nothing of Taskdesk or the person.
   const incog = !!task.incognito;
   // Server mode: the account is picked once per session (the active one); a switch later does not move this session.
@@ -2302,7 +2313,7 @@ function codexClient(task: Task, p: Provider, extra: Record<string, unknown> = {
 /** Codex without a ChatGPT sign-in or key: OpenAI answers 401 (its exec prints the raw transport errors). */
 export const CODEX_SIGNED_OUT = /401 Unauthorized|Missing bearer or basic authentication|Not logged in/i;
 export const codexSignedOut = (p: Provider, name: string) =>
-  `${p.name} is not signed in for ${name}. Sign in with ChatGPT once (⇧A → ${p.name} → S, or Settings › Models), or add an OpenAI API key; then send the message again.`;
+  `${p.name} is not signed in for ${name}. Sign in with ChatGPT once (⇧A → ${p.name} → S, or Settings › AI providers), or add an OpenAI API key; then send the message again.`;
 
 /** Antigravity without a Google sign-in for the task's owner (the turn runs as the owner, so it is their sign-in). */
 export const agySignedOut = (p: Provider, name: string) =>
@@ -2639,8 +2650,8 @@ function loopEnv(task: Task): Record<string, string> {
 /** Where the loop calls the provider (address, key, headers, model). Throws a message for the person when it cannot. */
 function loopTarget(task: Task, provider: Provider, model = task.model || provider.models[0] || '') {
   const ep = loopEndpoint(provider, readKeyFor(provider.key, isMultiplayer() ? task.owner ?? null : null));
-  if (!ep.baseUrl) throw new Error(`${provider.name} has no address. Set it in Settings › Models.`);
-  if (provider.key && !ep.apiKey && needsKey(provider)) throw new Error(`${provider.name}: the key ${provider.key} is missing. Add it in Settings › Models.`);
+  if (!ep.baseUrl) throw new Error(`${provider.name} has no address. Set it in Settings › AI providers.`);
+  if (provider.key && !ep.apiKey && needsKey(provider)) throw new Error(`${provider.name}: the key ${provider.key} is missing. Add it in Settings › AI providers.`);
   if (!model) throw new Error(`${provider.name} has no model for this task. Pick one: ⌘⇧M (⌘K → Model…).`);
   // OpenRouter: the cost of each call in its usage. Only there: other servers may refuse a field they do not know.
   return { ...ep, model, ...(provider.kind === 'openrouter' ? { extraBody: { usage: { include: true } } } : {}) };
@@ -2730,7 +2741,7 @@ async function runLoopTurn(task: Task, run: Run, provider: Provider, message: st
     if (status === 402 || status === 429 || LIMIT_TEXT.test(text) || LIMIT_ERROR.test(text)) {
       const ms = resetsIn(text);
       run.outcome.limit = { text: `${provider.name}: ${text}`.slice(0, 300), resetsAt: ms ? Date.now() + ms : null };
-    } else if (status === 401 || status === 403) run.outcome.error = `${provider.name} refused the key (${text.slice(0, 200)}). Check the key in Settings › Models.`;
+    } else if (status === 401 || status === 403) run.outcome.error = `${provider.name} refused the key (${text.slice(0, 200)}). Check the key in Settings › AI providers.`;
     else run.outcome.error = text.startsWith(provider.name) ? text : `${provider.name}: ${text}`;
   } finally {
     endEngineTurn(task, run);
@@ -3684,6 +3695,8 @@ async function afterTurn(taskId: string, run: Run) {
       patchEvent(taskId, run.compact.row, { summary: text });
     }
   }
+  // A question on a card the agent answered in the chat instead of with card_answer: that text goes into the card.
+  if (!run.outcome.error) fillFromChat(taskId);
   await settleTurn(taskId, run);
   // A fresh run that ended (quiet, with a card, done, an error): the task's next turn is its own session again.
   const fr = getTask(taskId)?.freshRun;
@@ -3867,7 +3880,7 @@ async function settleTurn(taskId: string, run: Run) {
     const refused = keyRefused([outcome.lastText, outcome.error]);
     if (refused) {
       crashTries.delete(taskId);
-      outcome.error = `${getProvider(task.provider).name} refused the key (${refused.replace(/\.$/, '')}). Check the key in Settings › Models.`;
+      outcome.error = `${getProvider(task.provider).name} refused the key (${refused.replace(/\.$/, '')}). Check the key in Settings › AI providers.`;
     }
   }
   if (outcome.limit && !outcome.aborted && getProvider(task.provider).kind !== 'claude' && TRANSIENT_LIMIT.test(outcome.limit.text)) {
@@ -5150,6 +5163,16 @@ export function askBeforeAnswer(taskId: string): boolean {
   return true;
 }
 
+/** ask_user / report_done: nothing the agent wrote reached the person in this turn (asks.ts cardWithoutText), so the
+ *  tool's answer asks for a closing text that holds it. Not for scheduled runs or the messenger chat: their text rules
+ *  differ. */
+export function cardNeedsText(taskId: string): boolean {
+  const run = running.get(taskId);
+  const task = getTask(taskId);
+  if (!run || !task || run.fresh || task.freshRun || isChat(task)) return false;
+  return cardWithoutText(getEvents(taskId));
+}
+
 /** report_done in a question-only turn ("question only", mode wait) on a task whose done card stands (#1181): the
  *  answer is the chat text and the done card from before shows again under it (settleTurn, `asks`), so a new done card
  *  would only say the answer a second time. 'no-answer': nothing in the chat yet (the agent writes the answer first);
@@ -5366,9 +5389,16 @@ export async function drain(maxMs: number): Promise<{ parked: number; forced: nu
 }
 
 /** A task in Working that never got a session or a turn: the start of a new task was cut off by a restart. */
-export function neverStarted(t: Pick<Task, 'status' | 'busy' | 'sessionId' | 'pending' | 'queue' | 'placeWait'>): boolean {
-  // A task that waits for room (placement.ts) started on purpose: retryPlaceWaits starts it.
-  return t.status === 'working' && !t.busy && !t.sessionId && !t.pending && !t.queue.length && !t.placeWait;
+export function neverStarted(t: Pick<Task, 'status' | 'busy' | 'sessionId' | 'pending' | 'queue' | 'placeWait' | 'lostSession'>): boolean {
+  // A task that waits for room (placement.ts) started on purpose: retryPlaceWaits starts it. One whose session was
+  // lost (lostSession) did start: it waits for its retry (waitingForRetry), and its first prompt must not go again.
+  return t.status === 'working' && !t.busy && !t.sessionId && !t.pending && !t.queue.length && !t.placeWait && !t.lostSession;
+}
+
+/** A task in Working whose session was lost (SESSION_LOST, too many images) and whose retry a restart cut off: the
+ *  retry's timer lived only in memory. The next turn starts a new session with the conversation so far. */
+export function waitingForRetry(t: Pick<Task, 'status' | 'busy' | 'sessionId' | 'lostSession' | 'placeWait' | 'macWait'>): boolean {
+  return t.status === 'working' && !t.busy && !t.sessionId && !!t.lostSession && !t.placeWait && !t.macWait;
 }
 
 /** A task in Working with a session but no turn after a restart: the service stopped between two turns (the
@@ -5412,6 +5442,13 @@ export function recover() {
       // start it now where it is, else it stays in Working without a session for good.
       addEvent(t.id, { kind: 'status', text: 'Taskdesk restarted before this task started: it starts in the folder it has now.' });
       void send(t.id, t.prompt, 'continue', 'person', undefined, { person: t.createdBy?.kind === 'person' ? t.createdBy.person : (t.owner ?? null) });
+      continue;
+    }
+    if (waitingForRetry(t)) {
+      // Its retry was due when the service stopped: it goes on now, in a new session with the conversation so far.
+      const queued = t.queue.map((q) => q.text);
+      if (queued.length) updateTask(t.id, { queue: [] });
+      resumeAfterRestart(t, queued, false);
       continue;
     }
     const snap = (t.relay ?? null) as RelaySnap | null;
@@ -5515,8 +5552,7 @@ async function reattach(t: Task, snap: RelaySnap, queued: string[], asked: boole
     }
   });
   if (fellBack) {
-    // The relay never delivered this turn. The restart prompt starts a separate turn.
-    runJobs.delete(t.id);
+    // The relay never delivered this turn. The restart prompt starts a separate turn, still the job's run if this one was.
     updateTask(t.id, { busy: false });
     resumeAfterRestart(getTask(t.id) ?? t, queued, asked);
   }
@@ -5738,8 +5774,10 @@ function quietNight(t: Task, job: WorkflowJob, lastRun: number | undefined, now:
 }
 
 /** Busy, or stopped on something only the person can fix (limit, error, stop, a reminder): no run now. A question
- *  card does not stop it: the run goes on in the background and the card stays (waitsWhileRun). */
-const freeForRun = (t: Task) => !running.has(t.id) && !t.busy && !t.remindAt && (t.pending === null || t.pending === 'reply' || t.pending === 'done' || t.pending === 'ask');
+ *  card does not stop it: the run goes on in the background and the card stays (waitsWhileRun). A person's turn that
+ *  is being placed or waits for room (placeWait) or for their computer (macWait) is not busy yet, but it holds the
+ *  task: a scheduled run started then would take its place and its turn would never come. */
+const freeForRun = (t: Task) => !running.has(t.id) && !t.busy && !t.remindAt && !isPlacing(t.id) && !t.macWait && (t.pending === null || t.pending === 'reply' || t.pending === 'done' || t.pending === 'ask');
 
 export async function gated(t: Task, job: WorkflowJob, check = runGate, launch = startRun) {
   const owner = isMultiplayer() && t.owner ? (getPerson(t.owner) ?? null) : null;
@@ -5823,7 +5861,7 @@ export function startRepairs(now = Date.now()) {
       setRepair(person, f.id, 'dropped', 'the task was not free in time');
       continue;
     }
-    if (running.has(t.id) || t.busy || gating.has(t.id) || scheduledRuns.has(t.id) || t.pending === 'limit' || t.remindAt || t.placeWait) continue;
+    if (running.has(t.id) || t.busy || gating.has(t.id) || scheduledRuns.has(t.id) || t.pending === 'limit' || t.remindAt || isPlacing(t.id) || t.macWait) continue;
     const job = t.workflow?.jobs.find((j) => j.id === f.job);
     setRepair(person, f.id, 'started');
     activity(t.id, 'schedule', `Care: repairing ${job?.title ?? f.cron ?? 'the job'} after a failure`);

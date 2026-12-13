@@ -604,10 +604,11 @@ const pushPairing = (person: string | null, node: MacNode) => {
 let pairingAsked = pushPairing;
 export const setPairingAskedForTest = (fn: typeof pairingAsked | null) => void (pairingAsked = fn ?? pushPairing);
 
-/** One computer under two names: the same host name, apart from case, ".local" and the "-2" a network adds to a
- *  second device of the same name (a computer that moved from Tailscale to the Taskdesk network). */
+/** One computer under two names: the same host name, apart from case, ".local", the "-2" a network adds to a
+ *  second device of the same name (a computer that moved from Tailscale to the Taskdesk network) and dots versus
+ *  dashes (the network's name for "host.example.box" is "host-example-box"). */
 export function sameComputer(a: { name: string; hostName?: string }, b: { name: string; hostName?: string }): boolean {
-  const norm = (s: string) => s.toLowerCase().replace(/\.local$/, '').replace(/-\d+$/, '');
+  const norm = (s: string) => s.toLowerCase().replace(/\.local$/, '').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').replace(/-\d+$/, '');
   const na = new Set([a.name, a.hostName].filter((x): x is string => !!x).map(norm));
   return [b.name, b.hostName].filter((x): x is string => !!x).some((x) => na.has(norm(x)));
 }
@@ -716,7 +717,7 @@ function attach(ws: WebSocket, person: string | null, node: MacNode) {
         save(d);
       }
       if (mine) {
-        // Settings › Updates and system › Versions (devices.ts): a Mac's own service says its version and channel. Windows and
+        // Settings › Maintenance › Versions (devices.ts): a Mac's own service says its version and channel. Windows and
         // Linux computers are the desktop app, which reports itself from its page.
         if ((node.platform ?? 'mac') === 'mac') noteDevice(person, { kind: 'computer', id: node.id, name: conn.host || node.name, version: conn.version, commit: m.commit, channel: m.channel });
         if (conn.host && mine.hostName !== conn.host) {
@@ -1181,6 +1182,20 @@ export function setPrimaryMac(person: string | null, macId: string) {
   const g = d.lastGuard?.[guardKey(key, macId)];
   if (g) (d.lastGuard ??= {})[key] = g;
   else delete d.lastGuard?.[key];
+  syncLegacy(d, key);
+  save(d);
+  changed(person);
+}
+
+/** Give a paired computer a name of the person's own (the list shows it; a live connection still shows its host name). */
+export function renameMac(person: string | null, macId: string, name: string) {
+  const clean = name.trim().slice(0, 80);
+  if (!clean) throw new Error('The name is empty.');
+  const d = load();
+  const key = keyOf(person);
+  const m = pairedList(d, key).find((x) => x.id === macId);
+  if (!m) throw new Error('That computer is not paired.');
+  m.name = clean;
   syncLegacy(d, key);
   save(d);
   changed(person);

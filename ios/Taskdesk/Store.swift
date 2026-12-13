@@ -138,10 +138,10 @@ final class Store: ObservableObject {
     private var projectsAt: Date?
     /// A background call that failed after the screen already showed it (a new task that did not start).
     @Published var failure: String?
-    /// The text of a new task that did not start: the New task sheet opens with it again.
+    /// Dictated text that came while New task was closed: the New task sheet opens with it.
     var newTaskDraft: String?
-    /// That task's id: sent again with the same text, it keeps the id, so the server never starts it twice.
-    var newTaskDraftId: String?
+    /// New tasks that did not start (NewTaskDrafts.swift): the next empty New task opens with the first of them.
+    @Published var waitingDrafts: [WaitingDraft] = []
     /// What another app shared (the share sheet, ShareInbox.swift): "Share to…" (SharePicker.swift) opens with it, and
     /// New task or the picked task's chat takes its text and files.
     @Published var shared: SharedDraft?
@@ -243,7 +243,7 @@ final class Store: ObservableObject {
         move(from: old, to: p)
     }
 
-    /// Switches to a saved server (Settings › Server, the switcher in the task list, a tap on another server's
+    /// Switches to a saved server (Settings › Environments › Connection › Your servers, the switcher in the task list, a tap on another server's
     /// notification). Every saved server keeps sending notifications; the new one is told again (a server on the
     /// Taskdesk network is registered only while the app is on it).
     func switchServer(_ id: String) {
@@ -351,7 +351,7 @@ final class Store: ObservableObject {
         pair(Demo.pairing)
     }
 
-    /// Removes a saved server (Settings › Server: swipe, or Disconnect for the current one). The current one removed:
+    /// Removes a saved server (Settings › Environments › Connection › Your servers: swipe, or Disconnect for the current one). The current one removed:
     /// the next saved server becomes current; the last one removed: the pairing screen, as before.
     /// `tellServer: false`: the server is not told to stop its notifications (a join with a computer's code of the same
     /// network, Store.join: the farewell would wait on the node the join replaces).
@@ -386,7 +386,7 @@ final class Store: ObservableObject {
         }
     }
 
-    /// Disconnect from the current server (Settings › Server, Leave the demo).
+    /// Disconnect from the current server (Settings › Environments, Leave the demo).
     func unpair(tellServer: Bool = true) {
         guard let id = pairing?.id else { return }
         removeServer(id, tellServer: tellServer)
@@ -396,7 +396,7 @@ final class Store: ObservableObject {
     /// Claude accounts and provider keys can be added from the phone (AddAccountView.swift): a shared server, and a single
     /// computer from the server version that sends `addsAccounts`.
     var addsAccounts: Bool { me?.addsAccounts ?? multiplayer }
-    /// Settings › Protected: only when the server has protected connectors or website logins (older servers: always).
+    /// Settings › Passwords and keys: only when the server has protected connectors or website logins (older servers: always).
     var showProtected: Bool {
         guard let c = me?.caps else { return true }
         return (c.vault ?? true) || (c.logins ?? true)

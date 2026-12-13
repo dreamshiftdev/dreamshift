@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Adds the person an admin asked for in the app (Settings › People, POST /api/people-admin), run as root by
+# Adds the person an admin asked for in the app (Settings › Team, POST /api/people-admin), run as root by
 # deploy/taskdesk-people.service when the service leaves <data>/people/request.json (server/addperson.ts has the
 # other half). The file comes from the unprivileged service, so nothing in it is trusted: it is read without following
 # a link, deleted at once, and every field is checked here again with the rules of scripts/add-person.sh.
@@ -116,5 +116,5 @@ if [ "$SERVER_MESH" = true ]; then
   CODE="$("$MESH" --join "$ID" --raw 2>>"$LOG" | tail -n 1)" || fail "could not make the invite link"
   case "$CODE" in taskdesk://join\?*) ;; *) fail "mesh.sh made no invite link" ;; esac
 fi
-status done "$ID" "$NAME" "" "$CODE"
+status "done" "$ID" "$NAME" "" "$CODE"
 ok "$NAME added ($ID)"

@@ -106,3 +106,14 @@ test('archiving a workflow task closes its waiting stack', () => {
   assert.equal(flow.currentStack(t.id), undefined);
   assert.equal(store.getTask(t.id)!.asking, false);
 });
+
+test('status for a card of an older open stack reaches that stack after a fresh one', () => {
+  const t = store.createTask({ prompt: 'p', cwd: '/tmp', model: 'm' });
+  flow.changeStack(t.id, { title: 'Round 1', add: cards });
+  const first = flow.currentStack(t.id)!;
+  flow.changeStack(t.id, { title: 'Round 2', fresh: true, add: [{ id: 'pr-9', question: 'Merge #9?', options: [{ label: 'Merge' }] }] });
+  assert.ok(flow.pickCard(t.id, first.id, { card: 'pr-1', option: 0, rev: 1 }).ok);
+  const r = flow.changeStack(t.id, { status: [{ id: 'pr-1', state: 'running' }] });
+  assert.ok(!r.error, r.text);
+  assert.equal(flow.stacksOf(t.id)[0].cards.find((c) => c.id === 'pr-1')!.state, 'running');
+});

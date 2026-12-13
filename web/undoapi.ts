@@ -52,11 +52,11 @@ export const UNDO_TABLE: Record<string, Entry> = {
     what: (a) => (a[2] ? t("Ticked a to-do") : t("Unticked a to-do")),
     inverse: (api, a) => () => api.todo(...([a[0], a[1], !a[2]] as never[])),
   },
-  // Settings › Dictation: the choices record at the click (VoiceSettings.tsx); a model's use too.
+  // Settings › Voice: the choices record at the click (VoiceSettings.tsx); a model's use too.
   speechModel: {
     what: (a) => (a[1] === "download" ? t("Downloaded a speech model") : a[1] === "delete" ? t("Deleted a speech model") : t("Stopped a model download")),
     skip: (a) => a[1] === "use",
-    why: (a) => (a[1] === "download" ? t("Delete it in Settings › Dictation.") : t("Download it again in Settings › Dictation.")),
+    why: (a) => (a[1] === "download" ? t("Delete it in Settings › Voice.") : t("Download it again in Settings › Voice.")),
     inverse: (api, a) => (a[1] === "cancel" ? () => api.speechModel(...([a[0], "download"] as never[])) : null),
   },
   speechKey: { what: () => t("Saved a speech to text key"), why: SECRET },
@@ -65,6 +65,7 @@ export const UNDO_TABLE: Record<string, Entry> = {
   command: { what: () => t("Ran a command"), why: () => t("It already ran.") },
   replyVoice: { what: () => t("Sent a voice message"), why: MESSAGE },
   explain: { what: () => t("Asked the agent to explain an option"), why: MESSAGE },
+  stackAsk: { what: () => t("Asked the agent about a card"), why: MESSAGE },
   next: { what: () => t("Picked a next step"), why: MESSAGE },
   nextMany: { what: () => t("Picked next steps"), why: MESSAGE },
   compact: { what: () => t("Compacted the session"), why: () => t("The summary already replaced the conversation.") },
@@ -285,11 +286,11 @@ export const NO_STEP = [
   "setProfilePicture",
   // A dev server (web/devservers.ts): starting it again is its own undo; nothing of the person's data changes.
   "devServerStart", "devServerRestart", "devServerStop",
-  // The desktop app reports its own version (Settings › Updates and system › Versions); nothing the person changed.
+  // The desktop app reports its own version (Settings › Maintenance › Versions); nothing the person changed.
   "deviceSeen",
   // The app reports the person's time zone on start (App.tsx): no click of the person's.
   "setTimeZone",
-  // Learned dictionary words from edits to dictated text (web/dictlearn.ts): automatic background learning, removable in Settings › Dictation › Dictionary.
+  // Learned dictionary words from edits to dictated text (web/dictlearn.ts): automatic background learning, removable in Settings › Voice › Dictionary.
   "speechLearn",
   // Bring in sessions (web/ImportSessions.tsx): the new tasks are the result; archive one to take it back.
   "importSessions",

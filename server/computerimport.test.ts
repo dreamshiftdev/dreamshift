@@ -21,6 +21,10 @@ fs.mkdirSync(path.join(data, 'events'), { recursive: true });
 fs.mkdirSync(home, { recursive: true });
 process.env.TASKDESK_DATA = data;
 process.env.HOME = home;
+delete process.env.XDG_CONFIG_HOME;
+delete process.env.GIT_CONFIG_GLOBAL;
+delete process.env.GIT_CONFIG_COUNT;
+delete process.env.GIT_CONFIG_PARAMETERS;
 process.env.TASKDESK_MODE = 'server';
 process.env.TASKDESK_MOBILE = '0';
 process.env.TASKDESK_CLAUDE = path.join(dir, 'no-claude');
@@ -492,4 +496,12 @@ test('Sign in on your computer: the page of the server’s own Codex sign-in ope
   assert.equal((await call(ann, 'POST', '/api/import-computer/signin', { provider: 'claude' })).status, 400);
   assert.doesNotMatch(fs.readFileSync(opened, 'utf8'), /evil/);
   routes._test.setTerminalReader(() => null);
+});
+
+test('localKit: large stdin when the kit process exits immediately rejects cleanly instead of crashing on EPIPE', async () => {
+  ci.setKitRunner(null);
+  await assert.rejects(
+    ci.runKitAs(null, ['__not_a_real_subcommand__'], 'x'.repeat(2 * 1024 * 1024)),
+    Error,
+  );
 });

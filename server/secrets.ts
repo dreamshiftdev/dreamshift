@@ -57,7 +57,7 @@ export function checkName(name: unknown, service: unknown = DEFAULT_SERVICE, own
   if (!SECRET_SERVICE.test(s)) throw new Error('Not a service name.');
   if (s === DEFAULT_SERVICE && KIT_OWN.has(n)) throw new Error(`${n} is the kit's own and stays on its computer.`);
   if (OWN_SERVICES.has(s)) throw new Error(`${s} is Taskdesk's own and stays on its computer.`);
-  if (s === CRED_SERVICE && !own) throw new Error(`${s} holds connector sign-ins: Taskdesk keeps them (Taskdesk › Connectors).`);
+  if (s === CRED_SERVICE && !own) throw new Error(`${s} holds connector sign-ins: Taskdesk keeps them (Settings › Connectors).`);
   return { name: n, service: s };
 }
 
@@ -123,7 +123,7 @@ function oldCopyChanged(person: string, service: string, name: string, why: stri
 }
 
 /** Another level: the secret moves into the person's vault of that level. Out of a free vault only (the server can
- *  read nothing else); a lower level is the phone's (Settings › Passwords on the phone, like every vault). */
+ *  read nothing else); a lower level is the phone's (Settings › Passwords and keys on the phone, like every vault). */
 export function setSecretLevel(person: string, name: string, service: string, level: unknown): Found {
   if (!LEVELS.includes(level as Level)) throw new Error('level must be "free", "approval" or "never".');
   const f = findSecret(person, name, service);

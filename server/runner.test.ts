@@ -593,6 +593,22 @@ test('a bare Claude Code crash is tried again twice, an error with a cause is no
   assert.equal(d('Claude Code process exited with code 1. stderr: Failed to start transient service unit: Unit td-x.service was already loaded or has a fragment file.', 1), 30, 'the unit is stopped, the next try is free');
 });
 
+test('a missing or too old engine reads as one plain sentence: no retry, no bug report offer (#1720, #2309)', async () => {
+  const { turnErrorText, crashRetryDelay } = await import('./runner.ts');
+  const { notABug } = await import('./bugreport.ts');
+  for (const [sdk, start] of [
+    ['Claude Code native binary not found at claude. Please ensure Claude Code is installed via native installer.', /^Claude Code is not installed/],
+    ['Unable to locate Codex CLI binaries for aarch64-unknown-linux-musl. Ensure @openai/codex is installed.', /^The Codex CLI is not installed/],
+    ['This Claude Code is too old to read MCP servers over stdin, which is how this SDK sends them by default.', /^Claude Code is too old, Taskdesk needs 2\.1\.326/],
+  ] as const) {
+    const text = turnErrorText(sdk, null);
+    assert.match(text, start);
+    assert.ok(notABug(text), text);
+    assert.equal(crashRetryDelay(text, 1, 2), null);
+  }
+  assert.equal(turnErrorText('Claude Code process exited with code 1', null), 'Claude Code process exited with code 1');
+});
+
 test('keyRefused: another provider refusing its key, not ordinary text or other errors (#875)', async () => {
   const { keyRefused, crashRetryDelay } = await import('./runner.ts');
   const { notABug } = await import('./bugreport.ts');
@@ -610,7 +626,7 @@ test('keyRefused: another provider refusing its key, not ordinary text or other 
   assert.equal(keyRefused([undefined, '']), null);
   assert.equal(keyRefused(['API Error: 401 ' + 'x'.repeat(400) + ' invalid api key'])!.length, 200);
   // The error the turn ends with: not retried as a crash, no bug-report offer.
-  const error = `My endpoint refused the key (${issue.replace(/\.$/, '')}). Check the key in Settings › Models.`;
+  const error = `My endpoint refused the key (${issue.replace(/\.$/, '')}). Check the key in Settings › AI providers.`;
   assert.equal(crashRetryDelay(error, 1, 3), null);
   assert.ok(notABug(error));
 });
@@ -725,6 +741,15 @@ test('neverStarted: a new task whose start a restart cut off (folder or place ch
   assert.equal(neverStarted({ ...base, busy: true }), false);
   assert.equal(neverStarted({ ...base, status: 'input' }), false);
   assert.equal(neverStarted({ ...base, pending: 'limit' }), false);
+  assert.equal(neverStarted({ ...base, lostSession: true }), false, 'a lost session waits for its retry: the first prompt must not go again');
+});
+
+test('waitingForRetry: a task between a lost session and its retry goes on after a restart', async () => {
+  const { waitingForRetry } = await import('./runner.ts');
+  const base = { status: 'working' as const, busy: false, sessionId: null, lostSession: true, placeWait: null, macWait: null };
+  assert.equal(waitingForRetry(base), true);
+  assert.equal(waitingForRetry({ ...base, lostSession: null }), false, 'never started: neverStarted starts it');
+  assert.equal(waitingForRetry({ ...base, macWait: 1 }), false, 'waits for the computer on purpose');
 });
 
 test('cutBetweenTurns: a restart while the orchestrator decided (or the placement ran) does not leave the task working for good', async () => {

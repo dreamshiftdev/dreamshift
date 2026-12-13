@@ -23,6 +23,9 @@ const stackById = (taskId: string, id: string) => stacksOf(taskId).find((e) => e
 /** The agent's `decisions` tool: start a stack (`title`, or the first cards when none is open) or change the current one. */
 export function changeStack(taskId: string, ch: Change & { title?: string; fresh?: boolean }): { text: string; error?: boolean } {
   let ev = ch.fresh ? undefined : currentStack(taskId);
+  // Cards of an older stack that is still open (a newer one was started with `fresh`) are changed there.
+  const named = [...(ch.update ?? []), ...(ch.withdraw ?? []), ...(ch.status ?? [])].map((c) => c.id);
+  if (ev && named.length && !ch.add?.length && !ch.order?.length) ev = stacksOf(taskId).findLast((e) => !e.closed && named.every((id) => e.cards.some((c) => c.id === id))) ?? ev;
   const any = ch.add?.length || ch.update?.length || ch.withdraw?.length || ch.order?.length || ch.status?.length;
   if (!ev && !ch.add?.length) return any ? { text: 'No open stack. Start one with `add` (and a `title`).', error: true } : { text: 'No decision stack in this task yet. Start one with `add` and a `title`.' };
   const base: Stack = ev ? asStack(ev) : { title: (ch.title ?? '').trim().slice(0, 80) || 'Decisions', cards: [] };

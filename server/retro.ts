@@ -10,6 +10,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { DATA_DIR, addEvent, createTask, getEvents, getTask, listTasks, updateTask, type Task } from './store.ts';
+import { setAside } from './setaside.ts';
 import { isMultiplayer, listPeople, getPerson } from './people.ts';
 import { insideHome, personHome } from './authz.ts';
 import { nextCron, personZone } from './cronzone.ts';
@@ -39,17 +40,15 @@ const OLD_TITLE = 'Nightly retro';
 /** Where the kit's runbooks are for the agents: the server's copy, else the running checkout's (a computer). */
 export const retroKit = () => (isServer() ? '/opt/taskdesk/kit' : path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', 'kit'));
 
-/** The state in retro.json. Only a missing file starts empty: a file that does not read (cut off, a hand edit, a disk
- *  error) throws and stays as it is, because the next save would otherwise drop every person's `off` and `sonnet`:
- *  care would turn back on for a person who ended it, and the one-time Sonnet move would run again. */
 function load(): Record<string, Entry> {
   try {
     const v = JSON.parse(fs.readFileSync(FILE, 'utf8')) as unknown;
     if (!v || typeof v !== 'object' || Array.isArray(v)) throw new Error('not an object');
     return v as Record<string, Entry>;
   } catch (e) {
-    if ((e as NodeJS.ErrnoException).code === 'ENOENT') return {};
-    throw new Error(`retro.json does not read (${(e as Error).message}); the nightly care state stays as it is. Repair or remove ${FILE}.`);
+    // Only a missing file starts empty; a file that does not read is kept aside, not saved over.
+    if ((e as NodeJS.ErrnoException).code !== 'ENOENT') setAside(FILE, e);
+    return {};
   }
 }
 /** Through a temp file and a rename, so a stop in the middle of a save leaves the old file, not a cut-off one. */

@@ -119,7 +119,8 @@ export function timeLabel(at: number, tz?: unknown): string {
 
 /**
  * The person's app reported a new time zone: their jobs without a zone of their own plan their next run on its wall
- * clock now (not only after the next run). A run that is already due, a paused job and a job with its own zone stay.
+ * clock now (not only after the next run), paused ones too, so Resume runs at the new zone's time. An active run
+ * that is already due and a job with its own zone stay.
  */
 export function replanJobs(owner: string | null, now = Date.now()): number {
   let n = 0;
@@ -129,7 +130,7 @@ export function replanJobs(owner: string | null, now = Date.now()): number {
     if (!jobs?.length) continue;
     let changed = false;
     const next = jobs.map((j) => {
-      if (j.paused || zoneOrNull(j.tz) || j.nextRunAt <= now) return j;
+      if (zoneOrNull(j.tz) || (!j.paused && j.nextRunAt <= now)) return j;
       const at = nextCron(j.cron, now, jobZone(t, j));
       if (at === null || at === j.nextRunAt) return j;
       changed = true;

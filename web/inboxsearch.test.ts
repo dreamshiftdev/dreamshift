@@ -35,6 +35,11 @@ test("parseSearch: words, phrases, -words and operators; unknown prefixes stay w
   assert.equal(parseSearch("in:later").in, "snoozed");
   assert.equal(parseSearch("is:starred").starred, true);
   assert.deepEqual(parseSearch("  -  ").terms, [], "nothing to search");
+  assert.deepEqual(parseSearch("-from:jane").notFrom, ["jane"]);
+  assert.deepEqual(parseSearch("-from:jane").from, []);
+  assert.deepEqual(parseSearch("-to:max").notTo, ["max"]);
+  assert.deepEqual(parseSearch("-subject:pilot").notSubject, ["pilot"]);
+  assert.equal(parseSearch("-in:later").in, "not_snoozed");
 });
 
 test("matchThread: all words in any order, case and accents do not count", () => {
@@ -71,6 +76,21 @@ test("matchThread: from:, to:, subject:, is:unread, has:attachment, in:", () => 
   assert.ok(matchThread({ ...th("s"), starred: true }, parseSearch("is:starred"), now));
 });
 
+test("matchThread: -from:, -to:, -subject:, -in:later keep their negation", () => {
+  const mine = th("m", { messages: [{ id: "1", from: "Jane Weber", at: now, text: "hi", to: "tim@example.com" }, { id: "2", from: "Tim", fromMe: true, at: now + 1, text: "ok", to: "jane@example.com" }], unread: true });
+  assert.ok(!matchThread(mine, parseSearch("-from:jane"), now), "Jane's thread excluded");
+  assert.ok(matchThread(mine, parseSearch("-from:bob"), now));
+  assert.ok(!matchThread(mine, parseSearch("-from:me"), now), "-from:me: own replies excluded");
+  assert.ok(!matchThread(mine, parseSearch("-to:jane@example.com"), now));
+  assert.ok(matchThread(mine, parseSearch("-to:nobody@example.com"), now));
+  assert.ok(!matchThread(mine, parseSearch("-subject:pilot"), now));
+  assert.ok(matchThread(mine, parseSearch("-subject:invoice"), now));
+  const later = th("l", { snoozeUntil: now + 60_000 });
+  assert.ok(!matchThread(later, parseSearch("-in:later"), now));
+  assert.ok(matchThread(mine, parseSearch("-in:later"), now), "not snoozed: inbox or done");
+  assert.ok(matchThread(th("d", { state: "done" }), parseSearch("-in:later"), now));
+});
+
 test("searchThreads: every view, newest first", () => {
   const list = [th("old", { lastAt: now - 5000 }), th("done", { state: "done", lastAt: now - 100 }), th("later", { snoozeUntil: now + 1, lastAt: now - 50 }), th("other", { subject: "Lunch", messages: [] , people: ["Bob"] })];
   assert.deepEqual(searchThreads(list, "price", now).map((t) => t.id), ["later", "done", "old"]);
@@ -81,6 +101,9 @@ test("highlight and snippetOf: the found words marked, accents too", () => {
   assert.deepEqual(highlight("Café Müller", ["muller"]), [{ text: "Café ", hit: false }, { text: "Müller", hit: true }]);
   assert.deepEqual(highlight("Preis price", ["price"]), [{ text: "Preis ", hit: false }, { text: "price", hit: true }]);
   assert.deepEqual(highlight("abc", []), [{ text: "abc", hit: false }]);
+  // An emoji before the match does not shift the marked text.
+  assert.deepEqual(highlight("😀 café time", ["cafe"]), [{ text: "😀 ", hit: false }, { text: "café", hit: true }, { text: " time", hit: false }]);
+  assert.deepEqual(highlight("a 😀 b cafe", ["cafe"]), [{ text: "a 😀 b ", hit: false }, { text: "cafe", hit: true }]);
   assert.deepEqual(marksOf(parseSearch("price from:jane from:me is:unread")), ["price", "jane"]);
   const t = th("a", { messages: [{ id: "1", from: "J", at: 1, text: `${"word ".repeat(30)}the contract is ready` }, { id: "2", from: "J", at: 2, text: "thanks" }] });
   const sn = snippetOf(t, ["contract"])!;

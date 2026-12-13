@@ -263,6 +263,7 @@ export const DE_SERVER: Record<string, string> = {
   'Key missing: {key}': 'Schlüssel fehlt: {key}',
   'Key does not work ({error})': 'Schlüssel funktioniert nicht ({error})',
   'Running · {models}': 'Läuft · {models}',
+  'Running, but no model yet: add one in {name}': 'Läuft, aber noch ohne Modell: füge eins in {name} hinzu',
   'Not running at {url}': 'Läuft nicht unter {url}',
   'Signed in · {models}': 'Angemeldet · {models}',
   // ACP agents (server/providers.ts acpStatus, server/acpprobe.ts)
@@ -360,6 +361,21 @@ export const DE_SERVER: Record<string, string> = {
   '{from} hands this Bot over to you. Open its chat to take it over or say no.': '{from} übergibt dir diesen Bot. Öffne seinen Chat, um ihn zu übernehmen oder abzulehnen.',
   '{name} wants to connect': '{name} möchte sich verbinden',
   'Allow it to run your tasks, or refuse it.': 'Erlaube ihm, deine Aufgaben auszuführen, oder lehne ab.',
+  // The test notification (push.ts notifyTest, routes/notify.ts), a login that broke (logins.ts: the reason is
+  // translated again, the kit's own error text stays) and a sealed sign-in back to "Fills at once" (connseal.ts)
+  'Notifications work.': 'Benachrichtigungen funktionieren.',
+  'A login needs you': 'Ein Login braucht dich',
+  '{name}: {reason}. Open Connectors to fix it.': '{name}: {reason}. Öffne die Konnektoren, um es zu beheben.',
+  '{name}: {reason} (and {n} more). Open Connectors to fix it.': '{name}: {reason} (und {n} weitere). Öffne die Konnektoren, um es zu beheben.',
+  'Sign-in broken: {error}': 'Anmeldung kaputt: {error}',
+  'Sign-in ended ({n} days)': 'Anmeldung beendet ({n} Tage)',
+  'Sign in again: no linked device opens its sign-in': 'Erneut anmelden: Kein verknüpftes Gerät öffnet seine Anmeldung',
+  'The last check failed': 'Die letzte Prüfung ist fehlgeschlagen',
+  // The app's note of a login that broke (web/App.tsx, the `logins` message): the same reasons, translated again
+  'Login needs you: {name}: {reason} · ⇧L': 'Login braucht dich: {name}: {reason} · ⇧L',
+  'Login needs you: {name}: {reason} (and {n} more) · ⇧L': 'Login braucht dich: {name}: {reason} (und {n} weitere) · ⇧L',
+  '{name} to Fills at once?': '{name} zurück auf „Füllt sofort aus“?',
+  'Its sign-in goes back to the server, readable by it. Approve with Face ID or Touch ID.': 'Seine Anmeldung geht zurück an den Server, für ihn lesbar. Gib sie mit Face ID oder Touch ID frei.',
 
   // What the install step installs (server/installer.ts)
   "The agent that does the work in each task. Anthropic’s own installer.": "Der Agent, der in jeder Aufgabe die Arbeit macht. Anthropics eigener Installer.",
@@ -424,4 +440,25 @@ export const DE_SERVER: Record<string, string> = {
   'Tap a step to go on.': 'Tippe auf einen Schritt, um weiterzumachen.',
   'Reply with a number (or several) to go on.': 'Antworte mit einer Zahl (oder mehreren), um weiterzumachen.',
   '(open it in the Taskdesk app)': '(in der Taskdesk-App öffnen)',
+  // Taskdesk's own replies in the messenger chat (server/channels.ts ownWords): the commands, the line when a chat is
+  // linked, a closed question, an error, and the notice of a login that broke (logins.ts chatText)
+  'Write or speak to me like in any chat. Numbers answer my questions and pick next steps.': 'Schreib oder sprich mit mir wie in jedem Chat. Mit Zahlen beantwortest du meine Fragen und wählst nächste Schritte.',
+  '/new: start a fresh chat\n/stop: stop what I am doing': '/new: einen neuen Chat starten\n/stop: stoppen, was ich gerade tue',
+  'new (or /taskdesk new): start a fresh chat\nstop (or /taskdesk stop): stop what I am doing': 'new (oder /taskdesk new): einen neuen Chat starten\nstop (oder /taskdesk stop): stoppen, was ich gerade tue',
+  '"new" (as the whole mail) starts a fresh chat, "stop" stops what I am doing, "help" shows this': '„new“ (als ganze Mail) startet einen neuen Chat, „stop“ stoppt, was ich gerade tue, „help“ zeigt das hier',
+  'OK, the next message starts a fresh chat.': 'OK, die nächste Nachricht startet einen neuen Chat.',
+  'Stopped.': 'Gestoppt.',
+  'That question is closed already.': 'Diese Frage ist schon geschlossen.',
+  '⚠️ Taskdesk could not take this message ({error}).': '⚠️ Taskdesk konnte diese Nachricht nicht annehmen ({error}).',
+  '⚠️ Taskdesk could not start the chat ({error}).': '⚠️ Taskdesk konnte den Chat nicht starten ({error}).',
+  'Linked. This chat is your Taskdesk agent now. Write to start. /help shows the commands.': 'Verknüpft. Dieser Chat ist jetzt dein Taskdesk-Agent. Schreib, um zu starten. /help zeigt die Befehle.',
+  'Linked. This chat is your Taskdesk agent now. Write or send a voice note to start. /help shows the commands.': 'Verknüpft. Dieser Chat ist jetzt dein Taskdesk-Agent. Schreib oder schick eine Sprachnachricht, um zu starten. /help zeigt die Befehle.',
+  'Linked. This chat is your Taskdesk agent now. Write to start. /taskdesk help shows the commands.': 'Verknüpft. Dieser Chat ist jetzt dein Taskdesk-Agent. Schreib, um zu starten. /taskdesk help zeigt die Befehle.',
+  'Linked. This mail thread is your Taskdesk agent now: write or reply to start. "help" lists the commands.': 'Verknüpft. Dieser Mail-Verlauf ist jetzt dein Taskdesk-Agent: Schreib oder antworte, um zu starten. „help“ listet die Befehle auf.',
+  '🔑 {name}: {reason}. Sign in again in Settings › Connectors.': '🔑 {name}: {reason}. Melde dich unter Einstellungen › Konnektoren erneut an.',
+  '🔑 {name}: {reason}. Sign in again in Settings › Connectors: {url}': '🔑 {name}: {reason}. Melde dich unter Einstellungen › Konnektoren erneut an: {url}',
+  '🔑 {name}: {reason} (and {n} more). Sign in again in Settings › Connectors.': '🔑 {name}: {reason} (und {n} weitere). Melde dich unter Einstellungen › Konnektoren erneut an.',
+  '🔑 {name}: {reason} (and {n} more). Sign in again in Settings › Connectors: {url}': '🔑 {name}: {reason} (und {n} weitere). Melde dich unter Einstellungen › Konnektoren erneut an: {url}',
+  "That is your own WhatsApp number. Taskdesk needs a WhatsApp account of its own with a second number: you write to it from your own WhatsApp. Install WhatsApp Business as a second app, register it with a second number and link that account instead.": "Das ist deine eigene WhatsApp-Nummer. Taskdesk braucht ein eigenes WhatsApp-Konto mit einer zweiten Nummer: Du schreibst ihm von deinem eigenen WhatsApp. Lade WhatsApp Business als zweite App, registriere es mit einer zweiten Nummer und verknüpfe stattdessen dieses Konto.",
+  "That is the number Taskdesk is linked to. Add the number you write from, your own WhatsApp.": "Das ist die Nummer, mit der Taskdesk verknüpft ist. Füge die Nummer hinzu, von der du schreibst: dein eigenes WhatsApp.",
 };

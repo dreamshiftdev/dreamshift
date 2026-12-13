@@ -160,7 +160,7 @@ fun MicButton(enabled: Boolean, recording: Boolean, onStart: () -> Unit) {
 @Composable
 fun RecordingBar(recorder: Recorder, level: Float, onCancel: () -> Unit, onText: (ByteArray) -> Unit, onSend: (ByteArray) -> Unit, live: String = "") {
     val p = LocalPalette.current
-    // The live preview (Settings › Dictation › Live text): the last words, the final text comes from Taskdesk.
+    // The live preview (Settings › Voice › Live text): the last words, the final text comes from Taskdesk.
     if (live.isNotBlank()) Text(
         if (live.length > 160) "…" + live.takeLast(160).substringAfter(" ") else live, style = MaterialTheme.typography.bodyMedium, color = p.inkMuted, maxLines = 3, overflow = TextOverflow.Ellipsis,
         modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 8.dp),
@@ -228,6 +228,9 @@ fun ReplyBox(
     focus: androidx.compose.ui.focus.FocusRequester? = null,
 ) {
     val rec = rememberRecording()
+    // A light tick when a message goes (Settings › App › This device › Haptics).
+    val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
+    val send = { dev.taskdesk.mobile.Haptics.send(haptic); onSend() }
     Column {
         FileChips(files, onFiles)
         val r = rec.recorder
@@ -244,14 +247,14 @@ fun ReplyBox(
                     modifier = Modifier.weight(1f).then(if (focus != null) Modifier.focusRequester(focus) else Modifier)
                         // Ctrl+Enter on a hardware keyboard sends (Enter alone adds a line), like ⌘↩ on the iPad.
                         .onPreviewKeyEvent { e ->
-                            val send = e.type == androidx.compose.ui.input.key.KeyEventType.KeyDown &&
+                            val sends = e.type == androidx.compose.ui.input.key.KeyEventType.KeyDown &&
                                 dev.taskdesk.mobile.Shortcuts.sends(e.nativeKeyEvent.keyCode, e.isCtrlPressed)
-                            if (send && canSend && (text.isNotBlank() || files.isNotEmpty())) onSend()
-                            send
+                            if (sends && canSend && (text.isNotBlank() || files.isNotEmpty())) send()
+                            sends
                         },
                 )
                 if (voice && text.isBlank() && files.isEmpty()) MicButton(canSend, false, rec::start)
-                else IconButton(enabled = canSend && (text.isNotBlank() || files.isNotEmpty()), onClick = onSend) { Icon(Icons.AutoMirrored.Filled.Send, tr("Send")) }
+                else IconButton(enabled = canSend && (text.isNotBlank() || files.isNotEmpty()), onClick = send) { Icon(Icons.AutoMirrored.Filled.Send, tr("Send")) }
             }
         }
     }

@@ -180,6 +180,20 @@ test('recover: a quiet fresh run clears prior failures and counts once', async (
   assert.equal(job.tally?.quiet, 1);
 });
 
+// The relay is gone after the snapshot of a scheduled run: the resumed turn is still that job's run.
+for (const fresh of [false, true]) {
+  test(`recover: a ${fresh ? 'fresh' : 'scheduled'} run whose relay is gone still counts for its job`, async () => {
+    fs.writeFileSync(path.join(log, 'gone'), '');
+    try {
+      const { job } = await recoverJob(fresh, 'Kiro answered.');
+      assert.equal(job.failures, 0, 'a good run ends the streak of failed ones');
+      assert.ok(job.last, 'the job has its last result');
+    } finally {
+      fs.rmSync(path.join(log, 'gone'), { force: true });
+    }
+  });
+}
+
 test('recover: an ACP agent whose relay is gone resumes its session instead', async () => {
   fs.writeFileSync(path.join(log, 'gone'), '');
   fs.rmSync(path.join(log, 'prompts'), { force: true });

@@ -1,14 +1,14 @@
-// Settings › Devices › Taskdesk network (server/mesh.ts, docs/mesh.md): the server's own network, no Tailscale account.
-// My devices on it, and a one-time code to add one: the phone apps (iPhone and Android) scan it as a QR code, the
+// Settings › Environments › Taskdesk network (server/mesh.ts, docs/mesh.md): the server's own network, no Tailscale account.
+// A one-time code to add a device (the devices themselves are listed above, under My devices, each machine once: Places.tsx): the phone apps (iPhone and Android) scan it as a QR code, the
 // desktop app gets it as text to paste on its start page (no QR: it is on a computer, not a camera). The phone apps
 // have the same page (Settings › Environments: ios DevicesView.swift, android DevicesScreen.kt). Next to a phone's code the
 // phone app's download shows as a QR code too (GetPhoneApp.tsx), so nothing has to be copied to the phone.
 // C adds a computer, P a phone; the code is valid for 30 minutes and is never shown again.
 import { keyAway } from "./surface.tsx";
-import { useCallback, useEffect, useState } from "react";
+import { type ReactNode, useCallback, useEffect, useState } from "react";
 import QRCode from "qrcode";
-import { api, type MeshDevice, type MeshShare } from "./api.ts";
-import { SetGroup, SetRow, SetTitle } from "./Settings.tsx";
+import { api, type MeshShare } from "./api.ts";
+import { SetAdvanced, SetGroup, SetRow } from "./Settings.tsx";
 import { isTyping } from "./typing.ts";
 import { Button, Notice, SkeletonRows } from "./ui.tsx";
 import { GetAppTile, QrTile } from "./GetPhoneApp.tsx";
@@ -19,19 +19,16 @@ type MeshSsh = { addr: string; host: string; command: string };
 
 const desktopMeshSsh = () => (window as Window & { taskdeskApp?: { meshSsh?: () => Promise<MeshSsh | null> } }).taskdeskApp?.meshSsh;
 
-export function NetworkPage({ flash }: { flash: (text: string) => void }) {
+/** The network blocks of Settings › Environments: how another device joins, this device's servers (`servers`), and
+ *  SSH and shared links folded under Advanced. */
+export function NetworkPage({ flash, servers }: { flash: (text: string) => void; servers?: ReactNode }) {
   const tr = useT();
-  const [devices, setDevices] = useState<MeshDevice[] | null>(null);
   const [shares, setShares] = useState<MeshShare[] | null>(null);
   const [join, setJoin] = useState<Join | null>(null);
   const [ssh, setSsh] = useState<MeshSsh | null>(null);
   const [error, setError] = useState("");
 
   const load = useCallback(() => {
-    api
-      .mesh()
-      .then((r) => setDevices(r.devices))
-      .catch((e) => setError((e as Error).message));
     api
       .meshShares()
       .then((r) => setShares(r.shares))
@@ -71,24 +68,6 @@ export function NetworkPage({ flash }: { flash: (text: string) => void }) {
     return () => window.removeEventListener("keydown", on);
   }, [add]);
 
-  // A new device shows up here once it joined.
-  useEffect(() => {
-    if (!join) return;
-    const t = setInterval(load, 4000);
-    return () => clearInterval(t);
-  }, [join, load]);
-
-  const remove = async (d: MeshDevice) => {
-    if (!confirm(tr("Remove {name} from the Taskdesk network? It can no longer reach this server until you add it again.", { name: d.name }))) return;
-    try {
-      await api.meshRemove(d.id);
-      flash(tr("{name} removed", { name: d.name }));
-      load();
-    } catch (e) {
-      setError((e as Error).message);
-    }
-  };
-
   const stopShare = async (s: MeshShare) => {
     try {
       await api.deleteMeshShare(s.id);
@@ -127,14 +106,19 @@ export function NetworkPage({ flash }: { flash: (text: string) => void }) {
 
   return (
     <>
-      <SetTitle title={tr("Taskdesk network")}>
-        <Button size="sm" onClick={() => void add("phone")} tip={tr("A QR code for the phone app on another phone · P")}>
-          {tr("Add a phone")}
-        </Button>
-        <Button variant="primary" size="sm" onClick={() => void add("desktop")} tip={tr("An invite link for the desktop app on another computer · C")}>
-          {tr("Add a computer")}
-        </Button>
-      </SetTitle>
+      {/* How another device joins this server's own network. */}
+      <SetGroup title={tr("Taskdesk network")} tip={tr("Your devices reach this server over its own network; no account needed")}>
+        <SetRow label={tr("Add a phone")} status={tr("A QR code for the phone app")}>
+          <Button size="sm" onClick={() => void add("phone")} tip={tr("A QR code for the phone app on another phone · P")} kbd="P">
+            {tr("Add")}
+          </Button>
+        </SetRow>
+        <SetRow label={tr("Add a computer")} status={tr("An invite link for the desktop app")}>
+          <Button size="sm" onClick={() => void add("desktop")} tip={tr("An invite link for the desktop app on another computer · C")} kbd="C">
+            {tr("Add")}
+          </Button>
+        </SetRow>
+      </SetGroup>
       {error && <Notice tone="danger" inline className="mrow">{error}</Notice>}
       {join && (
         <SetGroup
@@ -159,18 +143,8 @@ export function NetworkPage({ flash }: { flash: (text: string) => void }) {
           )}
         </SetGroup>
       )}
-      <SetGroup title={tr("Devices on the network")} tip={tr("Your devices on this server's network. Each one reaches only this server, never another person's devices")}>
-        {devices === null && <SkeletonRows rows={2} label={tr("Loading…")} className="set-skel" />}
-        {devices?.length === 0 && <div className="mrow set-row muted">{tr("No device yet. Add your computer or your phone.")}</div>}
-        {devices?.map((d) => (
-          <SetRow key={d.id} label={<>{d.name}</>} tip={d.ip ?? undefined}>
-            <span className={d.online ? "ok" : "muted"}>{d.online ? tr("Online") : d.lastSeen ? tr("Seen {date}", { date: new Date(d.lastSeen).toLocaleDateString(uiLocale()) }) : tr("Offline")}</span>
-            <Button variant="ghost" size="sm" onClick={() => void remove(d)} tip={tr("It can no longer reach this server")}>
-              {tr("Remove")}
-            </Button>
-          </SetRow>
-        ))}
-      </SetGroup>
+      {servers}
+      <SetAdvanced groups>
       {ssh && (
         <SetGroup
           title={tr("SSH over the Taskdesk network")}
@@ -207,6 +181,7 @@ export function NetworkPage({ flash }: { flash: (text: string) => void }) {
           </SetRow>
         ))}
       </SetGroup>
+      </SetAdvanced>
     </>
   );
 }

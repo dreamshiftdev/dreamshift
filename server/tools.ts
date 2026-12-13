@@ -30,14 +30,14 @@ import { asPerson, getSettings, userName } from './settings.ts';
 import { personZone, timeLabel } from './cronzone.ts';
 import { isServer, sudoBlocked } from './mode.ts';
 import { Router } from './routes/router.ts';
-import { type AskEv, answerFirst, commandNotShown, leftOutOfCard, leftOutText, replacedUnseen, sudoCardError } from './asks.ts';
+import { type AskEv, answerFirst, commandNotShown, writeTextNow, leftOutOfCard, leftOutText, replacedUnseen, sudoCardError } from './asks.ts';
 import { type ChatEvent, type Command, type Link, type NextStep, type Option, type Task, type Todo, addEvent, addPreview, broadcast, getEvents, getTask, listTasks, patchEvent, updateTask } from './store.ts';
 import { isEmoji, reactTarget, toggleReaction } from '../web/reactions.ts';
 import { approvedOption, parseApproval, renewOption } from './approval.ts';
 import { parseWatch, type CardWatch } from './cardwatch.ts';
-import { askBeforeAnswer, closableAsks, questionOnlyDone, closeAsk, openAsks, orchestrate, placeMedia, send } from './runner.ts';
+import { askBeforeAnswer, cardNeedsText, closableAsks, questionOnlyDone, closeAsk, openAsks, orchestrate, placeMedia, send } from './runner.ts';
 import { jobConnectors } from './schedgate.ts';
-import { addJob, checkCron, jobAtCron, normalizeCron } from './addjob.ts';
+import { addJob, checkCron, normalizeCron } from './addjob.ts';
 import { workText } from './worklist.ts';
 import { can, deniedMessage, isAdmin, personHome } from './authz.ts';
 import { proposeSplit } from './streams.ts';
@@ -512,11 +512,14 @@ function taskdeskToolDefs(taskId: string, outcome: () => ToolOutcome): ToolDef[]
           : '';
         const curTask = getTask(taskId);
         const schedNote = !curTask?.freshRun ? askScheduleReminder(activeNonBotJobs(curTask)) : '';
-        return text(`Shown to ${n}. End your turn now. Their answer comes as the next message.${watch}${life}${replaced}${schedNote}`);
+        // Nothing the agent wrote reached the person in this turn (it may have worked the answer out only in its thinking).
+        const unseen = cardNeedsText(taskId) ? writeTextNow(n) : '';
+        return text(`Shown to ${n}. End your turn now. Their answer comes as the next message.${unseen}${watch}${life}${replaced}${schedNote}`);
       },
     ),
     closeQuestionTool(taskId, n, outcome),
     decisionsTool(taskId, n),
+    cardAnswerTool(taskId, n),
     reactTool(taskId, n),
     ...(computer ? [runOnMacTool(taskId, n, outcome, computer)] : []),
     def(
@@ -646,7 +649,8 @@ function taskdeskToolDefs(taskId: string, outcome: () => ToolOutcome): ToolDef[]
         const stale = closableAsks(taskId);
         for (const a of stale) closeAsk(taskId, a.id, 'Closed with the done report.');
         outcome().ask = null;
-        return text(`Reported to ${n}. End your turn now.${stale.length ? `\nClosed ${stale.length} open question card(s) with it: ${stale.map((a) => `"${a.question}"`).join(', ')}. Anything still needed from ${n} belongs in open_todos.` : ''}`);
+        const unseenDone = cardNeedsText(taskId) ? writeTextNow(n) : '';
+        return text(`Reported to ${n}. End your turn now.${unseenDone}${stale.length ? `\nClosed ${stale.length} open question card(s) with it: ${stale.map((a) => `"${a.question}"`).join(', ')}. Anything still needed from ${n} belongs in open_todos.` : ''}`);
       },
     ),
     def(
@@ -669,9 +673,7 @@ function taskdeskToolDefs(taskId: string, outcome: () => ToolOutcome): ToolDef[]
         if (!c.ok && c.why === 'one-date') return text('Not scheduled: this cron fires on one date only, so it is a one-off timer, not a recurring run. A workflow keeps only recurring runs: set it as a reminder instead (task_action remind with `until` and a `text` that stands on its own); in a workflow task Taskdesk puts it into a task of its own that starts when it is due.', true);
         if (!c.ok) return text(`Not scheduled: this cron runs more than once an hour (every ${Math.round((c.gap ?? 0) / 60_000)} min at times). Add a \`gate\` (a shell command that passes only when there is something new), or run it at most once an hour.`, true);
         const fresh = args.fresh !== false;
-        const added = addJob(taskId, { cron: c.cron, prompt: args.prompt, gate, fresh, connectors: fresh ? (jobConnectors(args.connectors) ?? []) : null, model: args.model, title: args.title, about: args.about });
-        if (added.error !== undefined) return text(added.error, true);
-        const { next, connectors, task: t, tz } = added;
+        const { next, connectors, task: t, tz } = addJob(taskId, { cron: c.cron, prompt: args.prompt, gate, fresh, connectors: fresh ? (jobConnectors(args.connectors) ?? []) : null, model: args.model, title: args.title, about: args.about });
         return text(`Scheduled. Next run: ${new Date(next).toISOString()}${tz ? ` (${timeLabel(next, tz)} in ${tz})` : ' (the server\'s time zone: the person\'s is not known yet)'}.${fresh ? ` Fresh runs with ${connectors?.length ? `the connectors ${connectors.join(', ')}` : 'no connectors'} (plus Taskdesk's tools).` : ''} ${t?.bot ? ' The Bot waits in the Bots list between runs.' : ' The task waits in the Scheduled list between runs.'}`);
       },
     ),
@@ -682,16 +684,13 @@ function taskdeskToolDefs(taskId: string, outcome: () => ToolOutcome): ToolDef[]
       async (args) => {
         const jobs = getTask(taskId)?.workflow?.jobs ?? [];
         const cron = normalizeCron(args.cron ?? '');
-        if (cron && jobs.length) {
-          const match = jobAtCron(jobs, cron);
-          if (match.error !== undefined) return text(match.error, true);
-          if (!match.job) return text(`No job with the cron "${cron}". Jobs: ${jobs.map((j) => j.cron).join('; ')}`, true);
-          if (jobs.length > 1) {
-            scheduleRefused.delete(taskId);
-            updateTask(taskId, { workflow: { jobs: jobs.filter((j) => j !== match.job) } });
-            activity(taskId, 'unschedule', `Job ${cron} ended`);
-            return text(`The job ${cron} is ended. The other jobs go on.`);
-          }
+        const same = (j: { cron: string }) => normalizeCron(j.cron) === cron;
+        if (cron && jobs.some((j) => !same(j))) {
+          if (!jobs.some(same)) return text(`No job with the cron "${cron}". Jobs: ${jobs.map((j) => j.cron).join('; ')}`, true);
+          scheduleRefused.delete(taskId);
+          updateTask(taskId, { workflow: { jobs: jobs.filter((j) => !same(j)) } });
+          activity(taskId, 'unschedule', `Job ${cron} ended`);
+          return text(`The job ${cron} is ended. The other jobs go on.`);
         }
         scheduleRefused.delete(taskId);
         updateTask(taskId, { workflow: null });
@@ -1064,7 +1063,7 @@ function memoryTools(taskId: string, n: string): ToolDef[] {
       'memory_save',
       `Save one fact in ${n}'s memory, which every task and every model of ${n} shares. Use it when ${n} says to remember something, corrects you, confirms a non-obvious way of working, or tells you a lasting fact. One fact per note. Same name = update that note. A near duplicate of another note is refused with its name: update that one instead. Never secrets, never what the repository already records, never what only matters to this conversation.`,
       {
-        name: z.string().max(60).optional().describe('Short kebab-case name; give an existing name to update that note. Default: made from the description.'),
+        name: z.string().max(200).optional().describe("An existing note's name exactly as listed (also one like feedback_testing or user_role--<project>) updates that note; for a new note a short kebab-case name is made from it. Default: made from the description."),
         title: z.string().max(80).optional().describe('Title of its index line (default: from the name)'),
         type: z.enum(['user', 'feedback', 'project', 'reference']).describe(`user: who ${n} is, role, preferences. feedback: how you should work. project: ongoing work, goals, decisions. reference: where something is (URL, dashboard, ticket).`),
         description: z.string().min(1).max(200).describe('One line that says what the note is and when it matters (agents decide from it whether to read the note)'),
@@ -1333,6 +1332,11 @@ const stackCard = z.object({
   options: z.array(stackOption).min(1).max(9).describe('The choices, your recommendation FIRST (key 1).'),
   explain: z.string().optional().describe('Plain words for "?", written now so the person needs no turn of yours: what it means for them, as if explaining to someone outside the project. 2-4 sentences.'),
   risks: z.array(z.string()).max(6).optional().describe('Short risks, one line each.'),
+  media: z
+    .array(z.union([z.string(), z.object({ path: z.string(), caption: z.string().optional().describe('A few words, e.g. "Before", "After"') })]))
+    .max(6)
+    .optional()
+    .describe('Screenshots or videos the person decides on, paths like ask_user media (under ~/ui-walkthroughs or ~/.taskdesk/uploads). A UI change needs a before and an after screenshot, taken on a test instance: [{path, caption: "Before"}, {path, caption: "After"}]. Adding them later (update) keeps the person\'s decision.'),
   after: z.array(z.string()).optional().describe('Ids of cards this one waits for (it shows "waits for …"; the person may still decide it).'),
   items: z.array(z.object({ label: z.string(), url: z.string().optional() })).max(20).optional().describe('A group card: several things decided together (e.g. three small PRs). All are ticked; the person may leave some out.'),
 });
@@ -1341,7 +1345,7 @@ const stackCard = z.object({
 export function decisionsTool(taskId: string, n: string): ToolDef {
   return def(
     'decisions',
-    `A decision stack: put MANY prepared decisions (3 or more independent ones, e.g. a round of PRs, a pile of mails to sort) up at once instead of one ask_user card each. ${n} goes through them with 1-9 and never waits for you; each answer reaches you as a message ("[Decision stack …]") a few seconds after the pick, also while you work, so start on it at once (workers for independent ones) and do NOT end your turn just to wait. Prepare every card fully first (crosscheck, recommendation first, plain-words explain and risks). Later calls change the same stack: update cards (a decision changes another, master moved), withdraw ones that no longer apply, reorder, and set status per decided card (running, done, failed; back with a note when it needs ${n} again). Call it with no arguments to read the stack's state (after a restart or compaction). An ask_user card still shows in front of the stack. report_done is refused while cards wait or run.`,
+    `A decision stack: put MANY prepared decisions (3 or more independent ones, e.g. a round of PRs, a pile of mails to sort) up at once instead of one ask_user card each. ${n} goes through them with 1-9 and never waits for you; each answer reaches you as a message ("[Decision stack …]") a few seconds after the pick, also while you work, so start on it at once (workers for independent ones) and do NOT end your turn just to wait. Prepare every card fully first (crosscheck, recommendation first, plain-words explain and risks). Later calls change the same stack: update cards (a decision changes another, master moved), withdraw ones that no longer apply, reorder, and set status per decided card (running, done, failed; back with a note when it needs ${n} again). Call it with no arguments to read the stack's state (after a restart or compaction). An ask_user card still shows in front of the stack. report_done is refused while cards wait or run. ${n} can ask a question on a card or one of its options: it comes as a message ("[Taskdesk: … asked this on the stack card …]"); answer it with card_answer, it shows inside the card.`,
     {
       title: z.string().optional().describe('The stack\'s name, e.g. "PR round 2" (when you start one).'),
       fresh: z.boolean().optional().describe('Start a new stack even though one is open (the open one stays).'),
@@ -1355,6 +1359,16 @@ export function decisionsTool(taskId: string, n: string): ToolDef {
         .describe('What you did with decided cards.'),
     },
     async (args) => {
+      // Media: paths checked like a card's (cardMedia); stored as media + captions.
+      for (const c of [...(args.add ?? []), ...(args.update ?? [])] as { id: string; media?: (string | { path: string; caption?: string })[]; captions?: string[] }[]) {
+        if (!c.media) continue;
+        const paths = c.media.map((m) => (typeof m === 'string' ? m : m.path));
+        const placed = paths.length ? await cardMedia(taskId, paths) : [];
+        if (typeof placed === 'string') return text(`Card "${c.id}": ${placed} Nothing changed; call decisions again.`, true);
+        const captions = c.media.map((m) => (typeof m === 'string' ? '' : (m.caption ?? '')));
+        (c as { media?: unknown }).media = placed;
+        if (captions.some(Boolean)) c.captions = captions;
+      }
       const any = args.add?.length || args.update?.length || args.withdraw?.length || args.order?.length || args.status?.length;
       if (!any && !args.title) {
         const ev = currentStack(taskId) ?? stacksOf(taskId).at(-1);
@@ -1362,6 +1376,29 @@ export function decisionsTool(taskId: string, n: string): ToolDef {
       }
       const r = changeStack(taskId, args as never);
       return text(r.text, !!r.error);
+    },
+  );
+}
+
+// ---------- Questions on a card (cardqa.ts, cardqaflow.ts) ----------
+
+/** `card_answer`: the agent's answer to a question the person asked on a card; it shows inside the card. */
+export function cardAnswerTool(taskId: string, n: string): ToolDef {
+  return def(
+    'card_answer',
+    `Answer a question ${n} asked on a card (a question card, a done card's next step or a decision stack card; it came as a message with its question id). The answer shows inside the card, under the option it is about, not in the chat. Plain words, short, standing on its own; media (a screenshot, before and after) when that shows it better. It picks nothing: ${n} decides on the card afterwards.`,
+    {
+      question: z.string().describe('The question id from the message, e.g. "q-1a2b3c4d".'),
+      text: z.string().describe('The answer (Markdown).'),
+      media: mediaSchema,
+    },
+    async (args) => {
+      const media = args.media?.length ? await cardMedia(taskId, args.media) : [];
+      if (typeof media === 'string') return text(`${media} Call card_answer again.`, true);
+      const { answerOnCard } = await import('./cardqaflow.ts');
+      const r = answerOnCard(taskId, args.question, args.text, media);
+      if (!r.ok) return text(r.error, true);
+      return text(`Answered in the card. ${n} reads it there and decides on the card; do not repeat the answer in the chat. Go on with your work, or end your turn when there is none.`);
     },
   );
 }
