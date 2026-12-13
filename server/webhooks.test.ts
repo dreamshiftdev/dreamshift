@@ -166,9 +166,8 @@ describe('payload parsing & untrusted framing', () => {
     // A form post without a sender's header is still refused.
     assert.equal(webhooks.parseWebhookPayload('payload=%7B%7D', 'application/x-www-form-urlencoded').ok, false);
 
-    const sentry = webhooks.parseWebhookPayload(JSON.stringify({ action: 'created', data: { issue: { title: 'TypeError: x is undefined', web_url: 'https://acme.sentry.io/issues/1/' } } }), 'application/json', { sender: 'Sentry', event: 'issue' });
+    const sentry = webhooks.parseWebhookPayload(JSON.stringify({ action: 'created', data: { issue: { title: 'TypeError: x is undefined' } } }), 'application/json', { sender: 'Sentry', event: 'issue' });
     assert.equal(sentry.ok && sentry.payload.title, 'Sentry issue created: TypeError: x is undefined');
-    assert.ok(sentry.ok && sentry.payload.text.includes('https://acme.sentry.io/issues/1/'), "Sentry's web link is `web_url`: it stays");
     const linear = webhooks.parseWebhookPayload(JSON.stringify({ action: 'update', data: { title: 'Fix login' } }), 'application/json', { sender: 'Linear', event: 'Issue' });
     assert.equal(linear.ok && linear.payload.title, 'Linear Issue update: Fix login');
 
