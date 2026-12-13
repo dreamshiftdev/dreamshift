@@ -29,7 +29,7 @@ test('a sender counts only when the provider confirmed the From domain', () => {
   assert.equal(senderVerified([
     'mx.google.com; dkim=none; spf=fail smtp.mailfrom=example.com; dmarc=fail header.from=example.com', 
     'mx.google.com; dmarc=pass header.from=example.com'
-  ], from, G), false, 'a forged pass below the provider\'s own fail');
+  ], from, G), false, `a forged pass below the provider's own fail`);
 
   // forged pass under another of the provider's names
   assert.equal(senderVerified([
