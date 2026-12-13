@@ -41,6 +41,15 @@ test('slug: accented letters lose the mark and keep the letter (#1157)', () => {
   assert.equal(slug('José Müller'), 'jose-muller')
 })
 
+test('slug: accented forms of the spelled letters keep the letter (#2310)', () => {
+  assert.equal(slug('Bjǿrn'), 'bjorn')
+  assert.equal(slug('SØRN'), 'sorn')
+  assert.equal(slug('Ǿya'), 'oya')
+  assert.equal(slug('Sǽmundur'), 'saemundur')
+  assert.equal(slug('Ǽsa'), 'aesa')
+  assert.equal(slug('Ǣsa ǣsa'), 'aesa-aesa')
+})
+
 test('fill: ${HOME} and ${TASKDESK_KIT_HOME} are paths, other names come from the lookup', () => {
   const keys = { API_KEY: 'k-123' }
   const lookup = name => keys[name] ?? ''

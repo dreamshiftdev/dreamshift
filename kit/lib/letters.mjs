@@ -4,8 +4,8 @@
 
 const SPELL = {
   ı: 'i', // Turkish, Azerbaijani dotless i (İ already splits into I and a dot)
-  ø: 'o', Ø: 'O', // Danish, Norwegian, Faroese
-  æ: 'ae', Æ: 'AE',
+  ø: 'o', Ø: 'O', ǿ: 'o', Ǿ: 'O', // Danish, Norwegian, Faroese (accented forms are their own code points)
+  æ: 'ae', Æ: 'AE', ǽ: 'ae', Ǽ: 'AE', ǣ: 'ae', Ǣ: 'AE',
   œ: 'oe', Œ: 'OE',
   ł: 'l', Ł: 'L', // Polish
   đ: 'd', Đ: 'D', // Croatian, Serbian, Bosnian, Vietnamese
