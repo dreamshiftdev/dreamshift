@@ -356,3 +356,87 @@ test('a computer that holds a key asks for every task, also when the server says
   assert.match(after.error, /did not allow/);
   agent.stop();
 });
+
+test('Linux: the keyring that answers on D-Bus is named for Electron, whatever the desktop; none: the file', () => {
+  const pick = (desktop, names, extra = {}) => dk.pickPasswordStore({ env: { XDG_CURRENT_DESKTOP: desktop, ...extra.env }, argv: extra.argv ?? ['taskdesk'], names: names && new Set(names) });
+  const SS = 'org.freedesktop.secrets';
+  // Desktops Electron does not know (or an unset one): a Secret Service provider, GNOME Keyring or KeePassXC alike.
+  for (const d of ['Hyprland', 'sway', 'i3', 'XFCE', '', undefined]) assert.equal(pick(d, [SS, 'org.freedesktop.DBus']), 'gnome-libsecret', String(d));
+  // GNOME: the same as Electron's own choice.
+  assert.equal(pick('ubuntu:GNOME', [SS]), 'gnome-libsecret');
+  // KWallet alone: 6 before 5.
+  assert.equal(pick('sway', ['org.kde.kwalletd6', 'org.kde.kwalletd5']), 'kwallet6');
+  assert.equal(pick('i3', ['org.kde.kwalletd5']), 'kwallet5');
+  // The order: a Secret Service first.
+  assert.equal(pick('Hyprland', ['org.kde.kwalletd6', SS]), 'gnome-libsecret');
+  // KDE: Electron's choice stays (a key it kept in KWallet stays readable).
+  assert.equal(pick('KDE', [SS, 'org.kde.kwalletd6']), null);
+  // None answers, or nothing known: Electron's choice (basic_text), so the key goes into the file.
+  assert.equal(pick('Hyprland', ['org.freedesktop.DBus']), null);
+  assert.equal(pick('Hyprland', null), null);
+  // The person's own choice wins.
+  assert.equal(pick('Hyprland', [SS], { argv: ['taskdesk', '--password-store=basic'] }), null);
+  assert.equal(pick('Hyprland', [SS], { env: { TASKDESK_PASSWORD_STORE: 'kwallet6' } }), 'kwallet6');
+  // What safeStorage then says decides the store.
+  assert.equal(dk.storeKind('linux', fakeSafeStorage({ backend: 'gnome_libsecret' })), 'keyring');
+  assert.equal(dk.storeKind('linux', fakeSafeStorage({ backend: 'kwallet6' })), 'keyring');
+  assert.equal(dk.storeKind('linux', fakeSafeStorage({ backend: 'basic_text' })), 'file');
+});
+
+test('Linux: the bus names come from dbus-send, or gdbus where it is missing; running and activatable both count', () => {
+  const env = { DBUS_SESSION_BUS_ADDRESS: 'unix:path=/run/user/1000/bus' };
+  const calls = [];
+  const dbusSend = (bin, args) => {
+    calls.push(`${bin} ${args.at(-1)}`);
+    if (bin !== 'dbus-send') return { status: 1, stdout: '' };
+    return args.at(-1).endsWith('ListNames') ? { status: 0, stdout: 'method return\n   array [\n      string "org.freedesktop.DBus"\n      string ":1.2"\n   ]\n' } : { status: 0, stdout: '   array [\n      string "org.freedesktop.secrets"\n   ]\n' };
+  };
+  const names = dk.busNames({ spawnSyncImpl: dbusSend, env });
+  assert.ok(names.has('org.freedesktop.secrets'), 'activatable (GNOME Keyring starts on first use)');
+  assert.ok(names.has('org.freedesktop.DBus'));
+  // No dbus-send: gdbus's own output form.
+  const gdbus = (bin, args) => (bin === 'gdbus' ? { status: 0, stdout: args.at(-1).endsWith('ListNames') ? "(['org.freedesktop.DBus', 'org.kde.kwalletd6'],)\n" : '([],)\n' } : (() => { throw new Error('ENOENT'); })());
+  assert.ok(dk.busNames({ spawnSyncImpl: gdbus, env }).has('org.kde.kwalletd6'));
+  // Neither tool, or no session bus: nothing known.
+  assert.equal(dk.busNames({ spawnSyncImpl: () => ({ status: 127, stdout: '' }), env }), null);
+  assert.equal(dk.busNames({ spawnSyncImpl: dbusSend, env: {} }), null);
+});
+
+test('Windows Hello comes to the front: the app window first, its handle to the prompt', async () => {
+  const order = [];
+  const seen = [];
+  const pr = dk.createPresence({
+    platform: 'windows',
+    dialog: async () => (order.push('dialog'), true),
+    front: () => (order.push('front'), '132456'),
+    hello: async (mode, _text, o) => (mode === 'check' ? 'Available' : (order.push('hello'), seen.push(o.hwnd), 'Verified')),
+  });
+  assert.equal(await pr.confirm({ title: 't' }), 'yes');
+  assert.deepEqual(order, ['dialog', 'front', 'hello']);
+  assert.deepEqual(seen, ['132456']);
+  // A front that fails still asks Hello (without a handle).
+  const pr2 = dk.createPresence({ platform: 'windows', dialog: async () => true, front: () => { throw new Error('gone'); }, hello: async (mode, _t, o) => (mode === 'check' ? 'Available' : (seen.push(o.hwnd), 'Verified')) });
+  assert.equal(await pr2.confirm({ title: 't' }), 'yes');
+  assert.equal(seen.at(-1), null);
+  // runHello: the handle goes in the environment (digits only), and the script asks for that window's prompt.
+  const envs = [];
+  const fake = (_bin, _args, opts) => {
+    envs.push(opts.env);
+    const { EventEmitter } = require('node:events');
+    const p = new EventEmitter();
+    p.stdout = new EventEmitter();
+    p.kill = () => {};
+    setImmediate(() => (p.stdout.emit('data', Buffer.from('Verified\r\n')), p.emit('close', 0)));
+    return p;
+  };
+  await dk.runHello('ask', 'x', { spawnImpl: fake, hwnd: '132456' });
+  await dk.runHello('ask', 'x', { spawnImpl: fake, hwnd: '13; rm' });
+  await dk.runHello('ask', 'x', { spawnImpl: fake });
+  assert.deepEqual(envs.map((e) => e.TASKDESK_HELLO_HWND), ['132456', undefined, undefined]);
+  const script = dk.helloScript('ask');
+  assert.match(script, /RequestVerificationForWindowAsync/);
+  assert.match(script, /39E050C3-4E74-441A-8DC0-B81104DF949C/);
+  // Without the interop (or a handle), the plain call as before.
+  assert.match(script, /\$v::RequestVerificationAsync/);
+  assert.doesNotMatch(dk.helloScript('check'), /ForWindow/);
+});

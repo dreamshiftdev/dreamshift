@@ -1734,11 +1734,33 @@ async function confirmOnComputer({ task, command, kind, purpose, timeoutMs }) {
 }
 /** The device key's question (devicekey.cjs): what opens, Approve or Deny; `signal` closes it (answered on the phone,
  *  denied, ran out). On Windows with Windows Hello, devicekey.cjs asks Hello after a yes here. */
+/** The app's window to the front (shown, restored, focused; on Windows also above others for a moment, since Windows
+ *  keeps a background app from taking the focus) for a question of the device key. Its native handle, for Windows Hello's
+ *  prompt to be owned by it (devicekey.cjs runHello), or null. */
+function deviceFront() {
+  const w = win && !win.isDestroyed() ? win : null;
+  if (!w) return null;
+  try {
+    if (w.isMinimized()) w.restore();
+    w.show();
+    if (process.platform === 'win32') {
+      w.setAlwaysOnTop(true);
+      w.setAlwaysOnTop(false);
+    }
+    app.focus({ steal: true });
+    w.focus();
+    const h = w.getNativeWindowHandle();
+    return h.length >= 8 ? h.readBigUInt64LE(0).toString() : String(h.readUInt32LE(0));
+  } catch {
+    return null;
+  }
+}
 async function confirmDevice({ title, info, button, signal }) {
   const parent = win && !win.isDestroyed() ? win : null;
   try {
     if (parent) {
-      if (parent.isMinimized()) parent.restore();
+      // Modal to the window, which comes forward first: the question is never hidden behind other windows.
+      deviceFront();
       parent.flashFrame(true);
     }
     if (Notification.isSupported()) new Notification({ title: L('Taskdesk asks'), body: title }).show();
@@ -1761,7 +1783,7 @@ function deviceOf(where) {
     platform: where,
     host: os.hostname(),
     keyStore: deviceKey.createKeyStore({ platform: where, file: path.join(dir, 'device-key.json'), safeStorage }),
-    presence: deviceKey.createPresence({ platform: where, dialog: confirmDevice }),
+    presence: deviceKey.createPresence({ platform: where, dialog: confirmDevice, front: deviceFront }),
     pairFile: path.join(dir, 'device-pairing.json'),
     log: (...a) => console.log('[device]', ...a),
   });
@@ -2001,6 +2023,17 @@ function menu() {
 }
 
 if (!app.requestSingleInstanceLock()) app.quit();
+// Linux: Electron picks a keyring by the desktop's name only, so on Hyprland, Sway, i3, an unset desktop and others it
+// would keep the device key without one. Before the app is ready (the switch is read once), the app asks D-Bus which
+// keyring answers and names it (devicekey.cjs pickPasswordStore; none: the key goes into a file only this user reads).
+if (process.platform === 'linux') {
+  try {
+    const store = deviceKey.pickPasswordStore({ names: deviceKey.busNames() });
+    if (store) app.commandLine.appendSwitch('password-store', store);
+  } catch (err) {
+    console.log('[device] keyring:', err?.message || err);
+  }
+}
 // A second start always shows a window: the one there, or a new one when it was closed (the Mac keeps running without
 // one; #1164 had a Windows app that ran on with none and could not be brought back).
 function reopen() {

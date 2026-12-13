@@ -215,6 +215,66 @@ function storeKind(platform, safeStorage) {
   return 'file';
 }
 
+// ---------- which keyring on Linux ----------
+
+/** D-Bus names of the keyrings Electron's safeStorage can use: any Secret Service provider (GNOME Keyring, KeePassXC,
+ *  KeePassXC-like providers) and KWallet 6 / 5. */
+const SECRET_SERVICE = 'org.freedesktop.secrets';
+const KWALLET6 = 'org.kde.kwalletd6';
+const KWALLET5 = 'org.kde.kwalletd5';
+
+/**
+ * The names on the session bus, running and activatable (a keyring D-Bus starts on first use counts too), through
+ * `dbus-send` or `gdbus`, whichever is there. null: no session bus or neither tool (nothing is known).
+ */
+function busNames({ spawnSyncImpl = require('node:child_process').spawnSync, env = process.env } = {}) {
+  if (!env.DBUS_SESSION_BUS_ADDRESS && !env.XDG_RUNTIME_DIR) return null;
+  const tries = [
+    (m) => ['dbus-send', ['--session', '--print-reply', '--dest=org.freedesktop.DBus', '/org/freedesktop/DBus', `org.freedesktop.DBus.${m}`]],
+    (m) => ['gdbus', ['call', '--session', '--dest', 'org.freedesktop.DBus', '--object-path', '/org/freedesktop/DBus', '--method', `org.freedesktop.DBus.${m}`]],
+  ];
+  for (const t of tries) {
+    const names = new Set();
+    let ok = false;
+    for (const m of ['ListNames', 'ListActivatableNames']) {
+      const [bin, args] = t(m);
+      let r;
+      try {
+        r = spawnSyncImpl(bin, args, { encoding: 'utf8', timeout: 2_000, stdio: ['ignore', 'pipe', 'ignore'] });
+      } catch {
+        r = null;
+      }
+      if (!r || r.status !== 0 || typeof r.stdout !== 'string') continue;
+      ok = true;
+      for (const x of r.stdout.matchAll(/['"]([A-Za-z0-9_.-]+)['"]/g)) names.add(x[1]);
+    }
+    if (ok) return names;
+  }
+  return null;
+}
+
+/**
+ * Which `--password-store` the desktop app passes to Electron on Linux, or null (Electron's own choice stays). Electron
+ * picks a keyring by XDG_CURRENT_DESKTOP only (GNOME-like: libsecret, KDE: KWallet, anything else such as Hyprland,
+ * Sway, i3 or an unset desktop: no keyring, `basic_text`). So the app asks D-Bus which keyring answers:
+ * - the person's own `--password-store` (or TASKDESK_PASSWORD_STORE) always wins;
+ * - on KDE Electron's choice stays (a key it kept in KWallet must stay readable there);
+ * - else a Secret Service provider (GNOME Keyring, KeePassXC, …) → `gnome-libsecret`, then KWallet 6, then KWallet 5;
+ * - none answers: null, and the key goes into a file only this user reads (storeKind `file`; Your devices says so).
+ */
+function pickPasswordStore({ env = process.env, argv = process.argv, names }) {
+  if (argv.some((a) => a.startsWith('--password-store'))) return null;
+  const own = String(env.TASKDESK_PASSWORD_STORE || '').trim();
+  if (/^(gnome-libsecret|kwallet|kwallet5|kwallet6|basic)$/.test(own)) return own;
+  const desktop = String(env.XDG_CURRENT_DESKTOP || env.DESKTOP_SESSION || '').toLowerCase();
+  if (/\bkde\b|plasma/.test(desktop)) return null;
+  if (!names) return null;
+  if (names.has(SECRET_SERVICE)) return 'gnome-libsecret';
+  if (names.has(KWALLET6)) return 'kwallet6';
+  if (names.has(KWALLET5)) return 'kwallet5';
+  return null;
+}
+
 function writePrivate(file, text) {
   fs.mkdirSync(path.dirname(file), { recursive: true });
   const tmp = `${file}.tmp-${process.pid}`;
@@ -293,6 +353,23 @@ const POWERSHELL = () => path.join(process.env.SystemRoot || 'C:\\Windows', 'Sys
  * "NotConfiguredForUser", "DisabledByPolicy", "DeviceBusy"); `ask` asks with the text in TASKDESK_HELLO_TEXT (never on
  * the command line, so no text of the server becomes code) and prints the result ("Verified", "Canceled", …).
  */
+/** IUserConsentVerifierInterop (UserConsentVerifierInterop.h): Windows Hello's prompt for a given window. */
+const HELLO_INTEROP = [
+  'using System;',
+  'using System.Runtime.InteropServices;',
+  '[ComImport, Guid("39E050C3-4E74-441A-8DC0-B81104DF949C"), InterfaceType(ComInterfaceType.InterfaceIsIInspectable)]',
+  'public interface IUserConsentVerifierInterop {',
+  '  [PreserveSig] int RequestVerificationForWindowAsync(IntPtr appWindow, [MarshalAs(UnmanagedType.HString)] string message, ref Guid riid, [MarshalAs(UnmanagedType.IInspectable)] out object op);',
+  '}',
+  'public static class TaskdeskHello {',
+  '  public static object Ask(object factory, IntPtr hwnd, string text, Guid riid) {',
+  '    object op;',
+  '    Marshal.ThrowExceptionForHR(((IUserConsentVerifierInterop)factory).RequestVerificationForWindowAsync(hwnd, text, ref riid, out op));',
+  '    return op;',
+  '  }',
+  '}',
+].join('\n');
+
 function helloScript(mode) {
   return [
     "$ErrorActionPreference = 'Stop'",
@@ -300,21 +377,34 @@ function helloScript(mode) {
     "$asTask = [System.WindowsRuntimeSystemExtensions].GetMethods() | Where-Object { $_.Name -eq 'AsTask' -and $_.GetParameters().Count -eq 1 -and $_.GetParameters()[0].ParameterType.Name -eq 'IAsyncOperation`1' } | Select-Object -First 1",
     'function Await($op, [Type]$type) { $t = $asTask.MakeGenericMethod($type).Invoke($null, @($op)); $t.Wait(-1) | Out-Null; $t.Result }',
     '$v = [Windows.Security.Credentials.UI.UserConsentVerifier, Windows.Security.Credentials.UI, ContentType = WindowsRuntime]',
-    mode === 'check'
-      ? 'Write-Output (Await ($v::CheckAvailabilityAsync()) ([Windows.Security.Credentials.UI.UserConsentVerifierAvailability]))'
-      : 'Write-Output (Await ($v::RequestVerificationAsync([string]$env:TASKDESK_HELLO_TEXT)) ([Windows.Security.Credentials.UI.UserConsentVerificationResult]))',
+    '$R = [Windows.Security.Credentials.UI.UserConsentVerificationResult]',
+    ...(mode === 'check'
+      ? ['Write-Output (Await ($v::CheckAvailabilityAsync()) ([Windows.Security.Credentials.UI.UserConsentVerifierAvailability]))']
+      : [
+          // The prompt owned by the app's window (IUserConsentVerifierInterop, the window handle from the app), so it
+          // opens in front of it; without a handle, or where the interop fails, the plain call as before.
+          '$op = $null',
+          'if ($env:TASKDESK_HELLO_HWND) { try {',
+          `  Add-Type -TypeDefinition @'\n${HELLO_INTEROP}\n'@`,
+          "  $iid = [Type]::GetType('Windows.Foundation.IAsyncOperation`1, Windows.Foundation, ContentType=WindowsRuntime').MakeGenericType($R).GUID",
+          '  $f = [System.Runtime.InteropServices.WindowsRuntime.WindowsRuntimeMarshal]::GetActivationFactory($v)',
+          '  $op = [TaskdeskHello]::Ask($f, [IntPtr][Int64]$env:TASKDESK_HELLO_HWND, [string]$env:TASKDESK_HELLO_TEXT, $iid)',
+          '} catch { $op = $null } }',
+          'if ($op -eq $null) { $op = $v::RequestVerificationAsync([string]$env:TASKDESK_HELLO_TEXT) }',
+          'Write-Output (Await $op ($R))',
+        ]),
   ].join('\n');
 }
 /** PowerShell's -EncodedCommand: UTF-16LE, base64. */
 const encodePs = (script) => Buffer.from(script, 'utf16le').toString('base64');
 
 /** Runs Windows PowerShell with a script; the first word of its output, or '' (also when it ends or fails). */
-function runHello(mode, text, { signal, spawnImpl = spawn } = {}) {
+function runHello(mode, text, { signal, spawnImpl = spawn, hwnd = null } = {}) {
   return new Promise((resolve) => {
     let out = '';
     let p;
     try {
-      p = spawnImpl(POWERSHELL(), ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-EncodedCommand', encodePs(helloScript(mode))], { windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'], env: { ...process.env, TASKDESK_HELLO_TEXT: String(text ?? '').slice(0, 500) } });
+      p = spawnImpl(POWERSHELL(), ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-EncodedCommand', encodePs(helloScript(mode))], { windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'], env: { ...process.env, TASKDESK_HELLO_TEXT: String(text ?? '').slice(0, 500), ...(hwnd && /^\d+$/.test(String(hwnd)) ? { TASKDESK_HELLO_HWND: String(hwnd) } : {}) } });
     } catch {
       return resolve('');
     }
@@ -344,7 +434,7 @@ const HELLO_NO = new Set(['Canceled', 'RetriesExhausted']);
  * `confirm` resolves 'yes', 'no' (the person's no) or 'error' (Windows Hello could not ask): an error is never sent as
  * a no, so it does not deny a request the phone may still approve.
  */
-function createPresence({ platform, dialog, hello = runHello }) {
+function createPresence({ platform, dialog, hello = runHello, front = () => null }) {
   let settled = null;
   const helloState = async () => {
     if (platform !== 'windows') return 'NotConfiguredForUser';
@@ -362,7 +452,14 @@ function createPresence({ platform, dialog, hello = runHello }) {
       if (signal?.aborted) return 'no';
       const state = await helloState();
       if (state !== 'Available') return need === 'hello' ? 'error' : 'yes';
-      const r = await hello('ask', title, { signal });
+      // The app's window comes forward first and owns the prompt (its handle), so Hello never opens behind it.
+      let hwnd = null;
+      try {
+        hwnd = front() ?? null;
+      } catch {
+        hwnd = null;
+      }
+      const r = await hello('ask', title, { signal, hwnd });
       if (signal?.aborted) return 'no';
       return r === 'Verified' ? 'yes' : HELLO_NO.has(r) ? 'no' : 'error';
     },
@@ -584,4 +681,4 @@ function createDevice({ platform, host, keyStore, presence, pairFile, now = () =
 /** The messages a computer with a device key answers (its caps in the hello). */
 const DEVICE_CAPS = ['logins-key', 'logins-share', 'logins-ask', 'guard-pair2', 'guard-unpair'];
 
-module.exports = { SEALED_V, aadFor, keyCode, seal, open, pairCode, pairCommit, isPairNonce, isPairCommit, checkSigned, readUnpairOf, slugOf, readAsk, askText, readShare, storeKind, createKeyStore, helloScript, encodePs, runHello, createPresence, createDevice, DEVICE_CAPS, KEYRING };
+module.exports = { SEALED_V, aadFor, keyCode, seal, open, pairCode, pairCommit, isPairNonce, isPairCommit, checkSigned, readUnpairOf, slugOf, readAsk, askText, readShare, storeKind, createKeyStore, helloScript, encodePs, runHello, createPresence, createDevice, DEVICE_CAPS, KEYRING, busNames, pickPasswordStore };

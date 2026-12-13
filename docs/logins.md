@@ -266,10 +266,15 @@ shows a server (caps `logins-key`, `logins-share`, `logins-ask`, `guard-pair2`, 
   `device-key.json` in the app's own folder (the channel's file.read/file.write never touch that folder):
   - Windows: DPAPI (`store: dpapi`), which ties it to the Windows sign-in on this computer. The file sits in the
     user's profile, which only that user (and administrators) can read; the 0600 mode means nothing on Windows.
-  - Linux: the desktop's keyring through the Secret Service, or KWallet (`store: keyring`), with mode 0600.
-  - Linux without a keyring (Chromium picks one only on GNOME, KDE and a few others; other desktops, or a session
-    without a running keyring, get its `basic_text` backend): `safeStorage` would only obfuscate with a fixed password
-    there, so the key is kept plainly in that 0600 file (`store: file`), and Settings › Passwords › Your devices says so.
+  - Linux: the desktop's keyring through the Secret Service (GNOME Keyring, KeePassXC or any other provider), or KWallet
+    6 or 5 (`store: keyring`), with mode 0600. Electron picks a keyring by the desktop's name only, so on Hyprland, Sway,
+    i3, an unset desktop and others it would pick none: at its start the app asks D-Bus which keyring answers
+    (`org.freedesktop.secrets`, `org.kde.kwalletd6`, `org.kde.kwalletd5`, running or activatable, through `dbus-send`
+    or `gdbus`) and passes Electron's `--password-store` for it (`busNames`, `pickPasswordStore` in `devicekey.cjs`):
+    a Secret Service first, then KWallet 6, then 5. On KDE Electron's own choice stays (a key it kept in KWallet stays
+    readable). The person's own `--password-store` or `TASKDESK_PASSWORD_STORE` wins.
+  - Linux where no keyring answers (`basic_text`): `safeStorage` would only obfuscate with a fixed password there, so
+    the key is kept plainly in that 0600 file (`store: file`), and Settings › Passwords › Your devices says so.
   - The app checks that the private half it reads fits the public half it gave the server; a keyring that is locked or
     gone gives an error, not a new key.
 - **The person's yes:** each release and each "give your phone these vaults" asks in the app's own dialog, with the
@@ -278,8 +283,10 @@ shows a server (caps `logins-key`, `logins-share`, `logins-ask`, `guard-pair2`, 
     `UserConsentVerifier` in Windows PowerShell 5.1, which projects WinRT (the text goes in the environment, never on
     the command line). A key set up with Hello keeps needing it: when Hello is not there later (busy, turned off),
     nothing opens, never the dialog alone. Only a settled answer of Hello's check (available, not set up, turned off by
-    policy, no device) is kept for the app's run; a busy or failed check is asked again next time. Hello's prompt is
-    started without the app's window as its owner, so it can open behind other windows.
+    policy, no device) is kept for the app's run; a busy or failed check is asked again next time. The app's window comes
+    to the front first and owns Hello's prompt (`IUserConsentVerifierInterop.RequestVerificationForWindowAsync` with
+    its window handle, `deviceFront` in `main.cjs`), so the prompt opens in front of it; where that call fails, the
+    plain one as before. The app's own dialog is modal to its window, which comes forward and takes the focus first.
   - Windows without Hello (`presence: dialog`) has the dialog alone.
   - Linux has no Touch ID equivalent: the dialog is the check there (`presence: dialog`).
   - A no answers the server with a no. A failure (the key cannot be read, Hello failed without the person's no) is
