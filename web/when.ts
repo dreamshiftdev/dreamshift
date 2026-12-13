@@ -109,12 +109,19 @@ function parseDay(s: string, now: Date): { day: Date; rest: string; time?: [numb
   return null;
 }
 
+/** First year on or after year that contains February 29, including across a non-leap century. */
+function leapDay(year: number): Date {
+  let day = new Date(year, 1, 29);
+  while (day.getMonth() === 2) day = new Date(++year, 1, 29);
+  return day;
+}
+
 function dateRest(now: Date, month: number, date: number, rest: string[], year?: number) {
   let y = year;
   // "2026 9": a year after the day
   if (y === undefined && /^\d{4}$/.test(rest[0] ?? '')) y = Number(rest.shift());
   if (month < 0 || month > 11 || date < 1 || date > 31) return null;
-  const day = new Date(y ?? now.getFullYear(), month, date);
+  const day = y === undefined && month === 1 && date === 29 ? leapDay(now.getFullYear()) : new Date(y ?? now.getFullYear(), month, date);
   if (day.getMonth() !== month) return null; // 31.2.
   return { day, rest: rest.join(' '), calendar: true, year: y !== undefined };
 }
@@ -156,8 +163,9 @@ export function parseWhen(text: string, nowMs = Date.now()): number | null {
     let d = at(day.day, ...t);
     // A date without a year that has passed means next year ("24.12." in January is fine either way).
     if (d.getTime() <= nowMs && day.calendar && !day.year) {
-      d = new Date(d);
-      d.setFullYear(d.getFullYear() + 1);
+      const year = d.getFullYear() + 1;
+      if (d.getMonth() === 1 && d.getDate() === 29) d = at(leapDay(year), ...t);
+      else d.setFullYear(year);
     }
     return d.getTime() > nowMs ? d.getTime() : null;
   }
