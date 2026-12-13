@@ -262,7 +262,7 @@ object Demo {
                 url == "/api/tasks" -> encode(s.tasks)
                 url == "/api/tasks/archive" -> encode(mapOf("tasks" to s.tasks.filter { it["status"] == "archived" }, "next" to null))
                 url == "/api/me" -> encode(s.me)
-                url == "/api/models" -> encode(listOf(model("claude", "claude-opus-5-5", "Opus 5.5") + ("isDefault" to true), model("claude", "claude-sonnet-5-5", "Sonnet 5.5")))
+                url == "/api/models" -> encode(listOf(model("claude", "claude-opus-5-5", "Opus 5.5") + ("isDefault" to true) + ("options" to OPUS_OPTIONS), model("claude", "claude-sonnet-5-5", "Sonnet 5.5")))
                 url == "/api/todos" -> encode(mapOf("todos" to s.todos, "groups" to s.groups))
                 url == "/api/issues" -> encode(mapOf("issues" to s.issues, "groups" to s.issueGroups, "labels" to s.issueLabels, "people" to listOf(mapOf("id" to "me", "name" to "You")), "me" to "me"))
                 url == "/api/bots" -> encode(listOf(mapOf(
@@ -491,6 +491,7 @@ object Demo {
                 t["pins"] = pins
             }
             "model" -> { t["provider"] = b["provider"]; t["model"] = b["model"] }
+            "traits" -> t["traits"] = (b["traits"] as? Map<*, *>)?.takeIf { it.isNotEmpty() }
             "stop" -> { t.putAll(mapOf("busy" to false, "status" to "input", "pending" to "stopped", "now" to null)); s.workUntil.remove(id) }
             "resume" -> work()
             "start-now" -> { t["placeWait"] = null; work() }
@@ -607,3 +608,12 @@ object Demo {
         else -> JsonPrimitive(v.toString())
     }
 }
+
+/** Opus's options as the server sends them (web/modeloptions.ts claudeOptions): Reasoning, Fast Mode, Ultracode. */
+private val OPUS_OPTIONS = listOf(
+    mapOf("id" to "effort", "label" to "Reasoning", "type" to "select", "native" to "medium", "promptInjectedValues" to listOf("ultrathink"), // i18n-ignore: the server's words
+        "options" to listOf("low" to "Low", "medium" to "Medium", "high" to "High", "xhigh" to "Extra High", "max" to "Max", "ultrathink" to "Ultrathink") // i18n-ignore: the server's words
+            .map { (id, label) -> mapOf("id" to id, "label" to label) + (if (id == "medium") mapOf("isDefault" to true) else emptyMap()) }),
+    mapOf("id" to "fastMode", "label" to "Fast Mode", "type" to "boolean", "description" to "Faster output, uses more of your limits"), // i18n-ignore: the server's words
+    mapOf("id" to "ultracode", "label" to "Ultracode", "type" to "boolean", "description" to "Extra high effort plus multi-agent workflows"), // i18n-ignore: the server's words
+)

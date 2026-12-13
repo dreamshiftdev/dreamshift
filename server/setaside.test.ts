@@ -1,4 +1,4 @@
-// A data file that does not read is kept as <file>.corrupt-<time>; the next save starts a new one beside it.
+// A data file that does not read is kept as <file>.broken-<time>; the next save starts a new one beside it.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -22,7 +22,7 @@ const providers = await import('./providers.ts');
 const vault = await import('./vault.ts');
 
 function kept(name: string): string {
-  const aside = fs.readdirSync(data).filter((f) => f.startsWith(`${name}.corrupt-`));
+  const aside = fs.readdirSync(data).filter((f) => f.startsWith(`${name}.broken-`));
   assert.equal(aside.length, 1, `${name} kept once`);
   return fs.readFileSync(path.join(data, aside[0]), 'utf8');
 }
@@ -48,5 +48,5 @@ test('a vault.json that does not read is kept, not saved over', () => {
 test('a missing file is a first start, nothing is kept aside', () => {
   fs.rmSync(path.join(data, 'providers.json'));
   providers.removeProvider('openrouter');
-  assert.equal(fs.readdirSync(data).filter((f) => f.startsWith('providers.json.corrupt-')).length, 1);
+  assert.equal(fs.readdirSync(data).filter((f) => f.startsWith('providers.json.broken-')).length, 1);
 });
