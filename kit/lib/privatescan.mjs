@@ -38,7 +38,11 @@ export function harmlessIp(ip) {
   if (a === 169 && b === 254) return true
   if (a === 172 && b >= 16 && b <= 31) return true
   if (a === 192 && b === 168) return true
+  if (a === 192 && b === 0 && c === 0) return true // IETF protocol assignments (192.0.0.0/24)
   if (a === 192 && b === 0 && c === 2) return true // TEST-NET-1
+  if (a === 192 && b === 31 && c === 196) return true // AS112-v4 (192.31.196.0/24)
+  if (a === 192 && b === 52 && c === 193) return true // AMT (192.52.193.0/24)
+  if (a === 192 && b === 175 && c === 48) return true // Direct Delegation AS112 (192.175.48.0/24)
   if (a === 198 && b === 51 && c === 100) return true // TEST-NET-2
   if (a === 203 && b === 0 && c === 113) return true // TEST-NET-3
   if (a === 198 && (b === 18 || b === 19)) return true // benchmarking
