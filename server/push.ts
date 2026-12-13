@@ -524,7 +524,7 @@ export const browsersFor = (task: Pick<Task, 'owner'> & PeopleTask) => (s: WebSu
 
 /** A push text in the person's app language (Settings › Language): the server's own words in German from
  *  web/i18n/de/server.ts, the agent's words as they are. `message` and `previewOf` stay English (they compare). */
-function inLang(person: string | null, text: string): string {
+export function inLang(person: string | null, text: string): string {
   try {
     return serverTextIn(getSettings(person).language, text);
   } catch {
@@ -638,9 +638,10 @@ export async function notifyTodo(n: { person: string | null; key: string; title:
 export async function notifyTest(person: string | null): Promise<{ sent: number; devices: number; configured: boolean }> {
   const devices = liveDevices().filter((d) => person === null || d.person === null || d.person === person);
   if (!devices.some(canDeliver) && !pushConfigured()) return { sent: 0, devices: devices.length, configured: false };
+  const body = inLang(person, 'Notifications work.');
   let sent = 0;
   for (const d of devices) {
-    if (await sendTo(d, { aps: { alert: { title: 'Taskdesk', body: 'Notifications work.' }, sound: 'default' } }, 'test')) sent++;
+    if (await sendTo(d, { aps: { alert: { title: 'Taskdesk', body }, sound: 'default' } }, 'test')) sent++;
   }
   return { sent, devices: devices.length, configured: true };
 }

@@ -171,7 +171,7 @@ export function stripQuoted(text) {
 
 const SKIP = ['CATEGORY_PROMOTIONS', 'CATEGORY_SOCIAL'] // automatic mail
 const AUTO_LABELS = ['CATEGORY_UPDATES', 'CATEGORY_FORUMS']
-const AUTO_FROM = /(^|[.+_-])(no-?reply|do-?not-?reply|notifications?|mailer-daemon|bounce|alerts?)([.+_-]|@)/i
+const AUTO_FROM = /(^|[.+_-])(no[-_]?reply|do[-_]?not[-_]?reply|notifications?|mailer-daemon|bounce|alerts?)([.+_-]|@)/i
 // Addresses only machines write from or answer to (GitHub's reply-by-mail and private commit addresses).
 const AUTO_DOMAIN = /@(reply\.github\.com|users\.noreply\.github\.com)$/i
 /** An address only machines write from (noreply, notifications@, GitHub's own): its mail counts as automatic, and New

@@ -280,6 +280,12 @@ export function groupIssues<T extends Groupable & { doneAt?: number; updatedAt: 
     .filter((g) => g.items.length || empty || by === 'none');
 }
 
+/** The group of that name (any case), if there is one: making it again would only hand it back (`addGroup`). */
+export function existingGroup<T extends { name: string }>(groups: T[], name: string): T | undefined {
+  const key = name.trim().toLowerCase();
+  return key ? groups.find((g) => g.name.toLowerCase() === key) : undefined;
+}
+
 /** What a drop into another board column changes: its status, priority or group, or for labels the label it came from
  *  swapped for the column's (none for "No label": every label goes). `null`: nothing to change. */
 export function dropFields(i: { labels: string[]; status: IssueStatus; group?: string; priority: number }, by: GroupBy, from: string, to: string): { status?: IssueStatus; priority?: number; group?: string | null; labels?: string[] } | null {

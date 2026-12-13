@@ -361,6 +361,18 @@ export const DE_SERVER: Record<string, string> = {
   '{from} hands this Bot over to you. Open its chat to take it over or say no.': '{from} übergibt dir diesen Bot. Öffne seinen Chat, um ihn zu übernehmen oder abzulehnen.',
   '{name} wants to connect': '{name} möchte sich verbinden',
   'Allow it to run your tasks, or refuse it.': 'Erlaube ihm, deine Aufgaben auszuführen, oder lehne ab.',
+  // The test notification (push.ts notifyTest, routes/notify.ts), a login that broke (logins.ts: the reason is
+  // translated again, the kit's own error text stays) and a sealed sign-in back to "Fills at once" (connseal.ts)
+  'Notifications work.': 'Benachrichtigungen funktionieren.',
+  'A login needs you': 'Ein Login braucht dich',
+  '{name}: {reason}. Open Connectors to fix it.': '{name}: {reason}. Öffne die Konnektoren, um es zu beheben.',
+  '{name}: {reason} (and {n} more). Open Connectors to fix it.': '{name}: {reason} (und {n} weitere). Öffne die Konnektoren, um es zu beheben.',
+  'Sign-in broken: {error}': 'Anmeldung kaputt: {error}',
+  'Sign-in ended ({n} days)': 'Anmeldung beendet ({n} Tage)',
+  'Sign in again: no linked device opens its sign-in': 'Erneut anmelden: Kein verknüpftes Gerät öffnet seine Anmeldung',
+  'The last check failed': 'Die letzte Prüfung ist fehlgeschlagen',
+  '{name} to Fills at once?': '{name} zurück auf „Füllt sofort aus“?',
+  'Its sign-in goes back to the server, readable by it. Approve with Face ID or Touch ID.': 'Seine Anmeldung geht zurück an den Server, für ihn lesbar. Gib sie mit Face ID oder Touch ID frei.',
 
   // What the install step installs (server/installer.ts)
   "The agent that does the work in each task. Anthropic’s own installer.": "Der Agent, der in jeder Aufgabe die Arbeit macht. Anthropics eigener Installer.",

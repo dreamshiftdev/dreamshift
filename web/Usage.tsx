@@ -9,10 +9,11 @@ import { keyAway } from "./surface.tsx";
 import { useEffect, useState } from "react";
 import { api, type Account, type UsagePlanList, type UsageShare, type UsageSummary, type UsageVendor } from "./api.ts";
 import { SetAdvanced, SetGroup, SetTitle } from "./Settings.tsx";
-import { Progress, Select, Segmented, Badge, Button, Card, IconButton, SkeletonRows } from "./ui.tsx";
+import { Progress, Select, Segmented, Badge, Button, Card, IconButton, SkeletonRows, Notice } from "./ui.tsx";
 import { UsageBars } from "./dialogs.tsx";
 import { personColor, personName } from "./team.ts";
 import { isTyping } from "./typing.ts";
+import { I } from "./icons.tsx";
 import { getLang, langLocale, t, uiLocale, useT } from "./i18n.ts";
 
 // English keeps its "en" number format; German uses de-DE.
@@ -336,6 +337,12 @@ export function UsagePage({ onOpenTask }: { onOpenTask?: (id: string) => void })
               </Card>
             )}
           </div>
+          <Notice tone="warn" className="unote">
+            <span className="unote-icon" aria-hidden>{I.warn()}</span>
+            <span>
+              <b>{tr("List price is not what you pay.")}</b> {tr("It is a hypothetical number: what these tokens would cost at pay-per-token API prices. A subscription costs its flat plan price, not this. What you really pay is under “actually paid”.")}
+            </span>
+          </Notice>
           <Limits />
           <SetGroup title={month ? monthName(month) : tr("Per day")}>
             {month ? <Daily s={s} rows={fillMonth(s, month)} dense /> : <Daily s={s} />}
