@@ -24,7 +24,7 @@ import { jobZone, personZone, timeLabel, zoneOrNull } from '../cronzone.ts';
 import { askSmall, nextCron, stateFileOf, cancelQueued, runJobNow, sendNow, forkAt, handoverNote, laterTitle, renameForLater, rewind, rewindPreview, retryVoiceMessage, cancelVoiceMessage, send, startHeld, stop, isRunning, summarize } from '../runner.ts';
 import { ownerName } from '../tools.ts';
 import { elsewhereProblem, engineOf, getProvider, runsElsewhere, inferProvider, listProviders, providerModels, providerStatus, label as modelLabel } from '../providers.ts';
-import { hubName, isServer } from '../mode.ts';
+import { hubName } from '../mode.ts';
 import { unsupported } from '../engines.ts';
 import { autoStart, defaultProvider, subscriptionOf } from '../modelready.ts';
 import { afterCardCommand, explainText, withNote } from '../asks.ts';
@@ -938,9 +938,7 @@ export function register(router: Router) {
         }
         if (repeat) {
           // The app sends its time zone (`tz`), like a reminder (#949): "Every day 9:00" is 9:00 where the person is (#1170).
-          const added = addJob(task.id, { cron: repeat.cron, prompt, fresh: true, connectors: null, about: repeat.about, by: byOf(ctx, task.id), tz: body.tz, ranNow: true });
-          if (added.error !== undefined) return json(res, 409, { error: added.error });
-          const { tz } = added;
+          const { tz } = addJob(task.id, { cron: repeat.cron, prompt, fresh: true, connectors: null, about: repeat.about, by: byOf(ctx, task.id), tz: body.tz, ranNow: true });
           updateTask(task.id, { notes: [`[Taskdesk: ${userName(task.owner ?? currentPerson())} set this task to repeat (cron "${repeat.cron}", ${tz ? `time zone ${tz}` : 'the server\'s time zone'}). This first run is now; later runs start by themselves as fresh sessions with the same message. Do not call schedule for it again.]`] });
         }
         if (voice) claimVoice(voice.id, task.id);
@@ -1273,7 +1271,7 @@ export function register(router: Router) {
           if (task.place && task.place !== 'mac') {
             const place = getPlace(task.place, task.owner ?? currentPerson());
             const placeName = place.id === task.place ? place.name : task.place;
-            const elsewhere = elsewhereProblem(p, placeName, isServer() ? hubName() : 'This Mac', isRemote(place));
+            const elsewhere = elsewhereProblem(p, placeName, hubName(), isRemote(place));
             if (elsewhere) return json(res, 400, { error: elsewhere });
           }
           const model = await modelFor(p, body.model);
