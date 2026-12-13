@@ -117,7 +117,19 @@ class Browser {
     return !!this.proc && this.proc.exitCode === null && this.proc.signalCode === null;
   }
 
+  private queue: Promise<unknown> = Promise.resolve();
+
+  private serialize<T>(fn: () => Promise<T>): Promise<T> {
+    const next = this.queue.then(fn, fn);
+    this.queue = next.catch(() => {});
+    return next;
+  }
+
   async ensure(req: Ensure): Promise<{ adopted: boolean }> {
+    return this.serialize(() => this.ensureImpl(req));
+  }
+
+  private async ensureImpl(req: Ensure): Promise<{ adopted: boolean }> {
     if (this.alive()) return { adopted: true };
     if (req.xvfb) {
       this.screen ??= new Display(req.xvfb);
@@ -277,6 +289,10 @@ class Browser {
   }
 
   async stop() {
+    return this.serialize(() => this.stopImpl());
+  }
+
+  private async stopImpl() {
     this.detach();
     const proc = this.proc;
     if (!proc || !this.alive()) return;
