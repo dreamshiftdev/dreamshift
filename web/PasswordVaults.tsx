@@ -245,7 +245,7 @@ function Devices({ page, flash, reload }: { page: Extract<PwPage, { available: t
         <Badge tone={page.phone ? "neutral" : "outline"}>{tr(page.phone ? "Ready" : "Not set up")}</Badge>
       </SetRow>
       {computers.map((c) => (
-        <SetRow key={c.publicKey} label={c.host} sub={computerSub(tr, c)}>
+        <SetRow key={c.publicKey} label={c.host} status={computerSub(tr, c)}>
           {c.linked && c.toShare > 0 && (
             <Button size="sm" disabled={busy || !c.online} onClick={() => share(c)} tip={tr("Give your phone the vaults only this computer holds (you approve there) · C")}>
               {tr("Give phone {n} vaults", { n: c.toShare })}
@@ -263,7 +263,7 @@ function Devices({ page, flash, reload }: { page: Extract<PwPage, { available: t
         </SetRow>
       ))}
       {toSetUp.map((t, i) => (
-        <SetRow key={t.mac} label={t.name} sub={setUpSub(tr, t.platform)}>
+        <SetRow key={t.mac} label={t.name} status={setUpSub(tr, t.platform)}>
           <Button variant="primary" size="sm" kbd={i === 0 ? "C" : undefined} disabled={busy} onClick={() => setUp(t)} tip={setUpTip(tr, t.platform)}>
             {tr("Set up")}
           </Button>

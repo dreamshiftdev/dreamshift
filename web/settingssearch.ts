@@ -461,8 +461,16 @@ export function findRow(pane: HTMLElement, find: string): HTMLElement | null {
   const all = pane.querySelectorAll<HTMLElement>(".set-label, .mrow-name, .mgroup-head, h2, label, .mrow, button, span, div");
   let starts: HTMLElement | null = null;
   let contains: HTMLElement | null = null;
+  // The text a row shows: an ⓘ card's text (hidden until opened) does not count.
+  const shown = (el: HTMLElement) => {
+    if (!el.querySelector(".infotip-card")) return el.textContent ?? "";
+    const copy = el.cloneNode(true) as HTMLElement;
+    copy.querySelectorAll(".infotip-card").forEach((c) => c.remove());
+    return copy.textContent ?? "";
+  };
   for (const el of all) {
-    const text = fold(el.textContent ?? "").trim();
+    if (el.closest(".infotip-card")) continue;
+    const text = fold(shown(el)).trim();
     if (!text || text.length > want.length + 60) continue;
     if (text.startsWith(want)) {
       if (!starts || starts.contains(el)) starts = el;

@@ -188,6 +188,27 @@ export function Settings({
   // Wide screens: Settings is a window over the app (the app stays visible behind a dimmed backdrop; esc or a click
   // on the backdrop closes it); a phone keeps the full screen.
   const popup = !beside && !phone;
+  // The window keeps Tab inside it (the app behind is not reachable while it is open) and gives the focus back to
+  // where it was when it closes. A dialog over Settings (`.scrim`) keeps its own focus.
+  useEffect(() => {
+    if (!popup) return;
+    const before = document.activeElement as HTMLElement | null;
+    const trap = (e: KeyboardEvent) => {
+      const root = rootRef.current;
+      if (e.key !== "Tab" || !root || document.querySelector(".scrim")) return;
+      const all = [...root.querySelectorAll<HTMLElement>('a[href], button:not([disabled]), input:not([disabled]), select, textarea, [tabindex]:not([tabindex="-1"])')].filter((el) => el.offsetParent !== null);
+      if (!all.length) return;
+      const inside = root.contains(document.activeElement);
+      const [first, last] = [all[0], all[all.length - 1]];
+      if (e.shiftKey && (!inside || document.activeElement === first)) (e.preventDefault(), last.focus());
+      else if (!e.shiftKey && (!inside || document.activeElement === last)) (e.preventDefault(), first.focus());
+    };
+    document.addEventListener("keydown", trap);
+    return () => {
+      document.removeEventListener("keydown", trap);
+      if (before?.isConnected && before !== document.body) before.focus({ preventScroll: true });
+    };
+  }, [popup]);
   // Settings opened as a whole (⌘,, the menu, #/settings) starts on the list; a link to one section opens its page.
   const [paged, setPaged] = useState(() => section !== "behavior" && section !== "general");
   // A section opened from outside (a key, a link, a card) shows its page; Settings as a whole (⌘,, the menu,
@@ -296,6 +317,13 @@ export function Settings({
       if (q.trim() || !navRef.current?.contains(document.activeElement) || document.activeElement === searchRef.current) return;
       if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
       e.preventDefault();
+      // The phone's list: the arrows only move the focus (Enter opens a page), as in a phone's settings list.
+      if (phone && !paged) {
+        const items = [...(navRef.current?.querySelectorAll<HTMLButtonElement>(".settings-who, .settings-item") ?? [])];
+        const at = items.indexOf(document.activeElement as HTMLButtonElement);
+        items[(at + (e.key === "ArrowDown" ? 1 : -1) + items.length) % items.length]?.focus();
+        return;
+      }
       const i = listed.findIndex((s) => s.id === marked);
       const next = listed[(i + (e.key === "ArrowDown" ? 1 : -1) + listed.length) % listed.length];
       onSection(next.id);
@@ -303,7 +331,7 @@ export function Settings({
     };
     window.addEventListener("keydown", on);
     return () => window.removeEventListener("keydown", on);
-  }, [listed, marked, onSection, q]);
+  }, [listed, marked, onSection, q, phone, paged]);
   useEffect(() => {
     paneRef.current?.scrollTo(0, 0);
   }, [current.id]);
@@ -449,6 +477,7 @@ export function Settings({
                   className={`settings-item ${s.id === marked ? "sel" : ""}`}
                   aria-current={s.id === marked ? "page" : undefined}
                   onClick={() => pick(s.id)}
+                  tip={s.keys ? `${tr(s.label)} · ${s.keys}` : undefined}
                 >
                   <Tile id={s.id} group={s.group} />
                   <span className="settings-item-label">{tr(s.label)}</span>
@@ -561,7 +590,7 @@ export function SetSwitch({ label, on, onChange, keys, disabled, tip, status }: 
     </>
   );
   return (
-    <Label htmlFor={id} className={`mrow set-row ${disabled ? "off" : ""}`} data-tip={!tip && keys ? keys : undefined}>
+    <Label htmlFor={id} className={`mrow set-row ${disabled ? "off" : ""}`} data-tip={keys ? `${tr(label)} · ${keys}` : undefined}>
       {status ? (
         <span className="set-label set-label-2">
           <span>{name}</span>
@@ -590,10 +619,10 @@ function RowInfo({ tip, label }: { tip: ReactNode; label?: string }) {
  *  copy) stays as a line under the label. */
 export function SetRow({ label, sub, status, tip, children }: { label: ReactNode; sub?: ReactNode; status?: ReactNode; tip?: ReactNode; children?: ReactNode }) {
   const tr = useT();
-  const info = tip ?? sub;
+  const info = tip && sub ? <>{sub}{" · "}{tip}</> : (tip ?? sub);
   const name = (
     <>
-      {typeof label === "string" ? tr(label) : label}
+      <span className="set-label-text">{typeof label === "string" ? tr(label) : label}</span>
       {info && <RowInfo tip={info} label={typeof label === "string" ? tr(label) : undefined} />}
     </>
   );

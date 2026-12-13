@@ -371,7 +371,7 @@ export function UsagePage({ onOpenTask }: { onOpenTask?: (id: string) => void })
           <SetGroup title={tr("Per kind")} tip={tr("Task turns: your tasks' own sessions. Workflow runs: scheduled runs. Orchestrator and router calls are recorded from 3 Dec on.")}>
             <Bars rows={s.kinds} />
           </SetGroup>
-          <SetGroup title={tr("Per category")} note={s.classifying ? tr("Sorting new tasks…") : undefined} tip={tr("A small model on OpenRouter sorts each task once.")}>
+          <SetGroup title={tr("Per category")} foot={s.classifying ? tr("Sorting new tasks…") : undefined} tip={tr("A small model on OpenRouter sorts each task once.")}>
             <Bars rows={s.categories} />
           </SetGroup>
           <SetGroup title={tr("Why the limits fill fast")}>

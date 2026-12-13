@@ -227,7 +227,7 @@ export function ImportComputer({
           const sub = r ? tr(r.detail) : badge === "none" ? tr("Nothing found on {name}", { name: computer.name }) : p.why && p.why !== p.detail ? `${tr(p.detail)} · ${tr(p.why)}` : tr(p.detail);
           return (
             <Fragment key={p.id}>
-            <SetRow label={tr(p.title)} status={!compact && (r || badge === "none") ? sub : undefined} tip={!compact && (r || badge === "none") ? undefined : compact ? (r ? tr(r.detail) : tr(p.detail)) : sub}>
+            <SetRow label={tr(p.title)} status={r || badge === "none" ? sub : undefined} tip={r || badge === "none" ? undefined : compact ? tr(p.detail) : sub}>
               {r ? (
                 <Badge tone={stateBadge[r.state]}>{tr(stateWord[r.state])}</Badge>
               ) : results && p.importable ? (

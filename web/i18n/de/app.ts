@@ -288,7 +288,7 @@ export const DE_APP: Record<string, string> = {
   'Straight on to the next task that needs you': 'Direkt weiter zur nächsten Aufgabe, die dich braucht',
   'Sound when a task needs you: off': 'Ton, wenn eine Aufgabe dich braucht: aus',
   'Sound when a task needs you: on': 'Ton, wenn eine Aufgabe dich braucht: an',
-  'A sound when a task lands in Needs you; pick it in Settings › Behavior': 'Ein Ton, wenn eine Aufgabe in „Braucht dich“ landet; wähle ihn in Einstellungen › Verhalten',
+  'A sound when a task lands in Needs you; pick it in Settings › Profile': 'Ein Ton, wenn eine Aufgabe in „Braucht dich“ landet; wähle ihn in Einstellungen › Profil',
   'Shortcut hints: off': 'Hinweise zu Tastenkürzeln: aus',
   'Shortcut hints: on': 'Hinweise zu Tastenkürzeln: an',
   'After a click on a main action, now and then its key': 'Nach einem Klick auf eine Hauptaktion ab und zu ihre Taste',

@@ -636,7 +636,8 @@ export function MacDialog({ onClose, onImport }: { onClose: () => void; onImport
   useEffect(() => {
     const on = (e: KeyboardEvent) => {
       if (keyAway()) return;
-      if (e.key !== "Escape" || rowMenuOpen()) return;
+      // An open ⓘ card takes Esc first (it closes only the card).
+      if (e.key !== "Escape" || rowMenuOpen() || document.querySelector(".infotip.open")) return;
       e.preventDefault();
       e.stopImmediatePropagation();
       onClose();

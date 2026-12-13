@@ -2,15 +2,6 @@
 // The welcome tour, model and GitHub sign-in, setup checklist (incl. the server's setup items, server/setupitems.ts),
 // import from your computer, subscriptions order, connector catalog and Connectors per folder.
 export const DE_ONBOARDING: Record<string, string> = {
-  "Welcome to Taskdesk": "Willkommen bei Taskdesk",
-  "Agents that work for you": "Agenten, die für dich arbeiten",
-  "Give a task. It runs in the background until it is done.": "Gib eine Aufgabe. Sie läuft im Hintergrund, bis sie fertig ist.",
-  "Only when it needs you": "Nur wenn sie dich braucht",
-  "A card asks you, here or on your phone.": "Eine Karte fragt dich, hier oder auf deinem Handy.",
-  "On your computer or a server": "Auf deinem Computer oder einem Server",
-  "Your keys and logins stay with you.": "Deine Schlüssel und Logins bleiben bei dir.",
-  "Set up later": "Später einrichten",
-  "Set up later (esc)": "Später einrichten (esc)",
   // Tour, sign-in, checklist, import, connectors (web)
   "Step {n} of {total}": "Schritt {n} von {total}",
   "Welcome": "Willkommen",
@@ -387,7 +378,7 @@ export const DE_ONBOARDING: Record<string, string> = {
   "Settings › General: turn on Keep the computer awake (⇧W).": "Einstellungen › Allgemein: „Computer wach halten“ einschalten (⇧W).",
   "A notification when a task needs you.": "Eine Benachrichtigung, wenn eine Aufgabe dich braucht.",
   "Open notifications": "Benachrichtigungen öffnen",
-  "Settings › General › Notifications: allow notifications in this browser.": "Einstellungen › Allgemein › Benachrichtigungen: Benachrichtigungen in diesem Browser erlauben.",
+  "Settings › Profile › Notifications: allow notifications in this browser.": "Einstellungen › Profil › Benachrichtigungen: Benachrichtigungen in diesem Browser erlauben.",
   "On the phone: allow them when the phone app asks.": "Auf dem Handy: Erlaube sie, wenn die Handy-App fragt.",
   "Allowed in this browser": "In diesem Browser erlaubt",
   "Server set up; this computer keeps private sessions": "Server eingerichtet; dieser Computer behält private Sitzungen",

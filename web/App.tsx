@@ -4470,7 +4470,7 @@ export function App() {
         id: "needs-you-sound",
         label: soundOn ? tr("Sound when a task needs you: off") : tr("Sound when a task needs you: on"),
         group: "Taskdesk",
-        hint: tr("A sound when a task lands in Needs you; pick it in Settings › Behavior"),
+        hint: tr("A sound when a task lands in Needs you; pick it in Settings › Profile"),
         run: toggleSound,
       },
       {
@@ -5718,7 +5718,7 @@ export function App() {
                   <SetRow key={r.key} label={r.title} status={r.what}>
                     <code>{r.version}</code>
                     {r.channel && (
-                      <Badge tone={r.mismatch ? "warn" : r.tone} tip={r.mismatch ? tr("Not on the server's channel: keep server, desktop app and phone on one channel (Settings › Care)") : undefined}>
+                      <Badge tone={r.mismatch ? "warn" : r.tone} tip={r.mismatch ? tr("Not on the server's channel: keep server, desktop app and phone on one channel (Settings › General)") : undefined}>
                         {r.channel}
                       </Badge>
                     )}

@@ -250,7 +250,7 @@ function AllowList({ allow, busy, add, setAdd, onSave }: { allow: string[]; busy
     if (v) onSave([...allow, v]);
   };
   return (
-    <SetGroup title={tr("Who may write to the assistant")} note={allow.length ? undefined : tr("Nobody yet: add your own WhatsApp number, with the country code.")}>
+    <SetGroup title={tr("Who may write to the assistant")} foot={allow.length ? undefined : tr("Nobody yet: add your own WhatsApp number, with the country code.")}>
       {allow.map((n) => (
         <SetRow key={n} label={<span className="mono">+{n}</span>}>
           <Button variant="ghost" size="sm" onClick={() => onSave(allow.filter((x) => x !== n))} disabled={busy} tip={tr("Remove this number")}>
