@@ -17,6 +17,8 @@ import { WorkPanel } from './WorkList.tsx';
 import { planOf, showPlan } from './plan.ts';
 import { StepsPanel } from './Steps.tsx';
 import { t, uiLocale, useT } from './i18n.ts';
+import { cronText } from './cron.ts';
+export { cronText };
 import { contextPct, loadFolded, loadOrder, moveBy, moveTo, saveFolded, saveOrder, type SectionId, toggleFold } from './panelorder.ts';
 import { Dot, Empty, Progress, Segmented, Badge, Button, IconButton, Skeleton } from "./ui.tsx";
 
@@ -583,23 +585,6 @@ export function schedTitle(prompt: string) {
   return t.length > 60 ? `${t.slice(0, 57)}…` : t;
 }
 
-/** A cron line in plain words: "Daily at 08:00, 13:00", "Every 20 min", "Mon–Fri at 09:00". */
-export function cronText(cron: string) {
-  const [mi, h, dom, mon, dow] = cron.trim().split(/\s+/);
-  if (!mi || dow === undefined) return cron;
-  const nums = (f: string) => (/^[\d,]+$/.test(f) ? f.split(',').map(Number) : null);
-  const pad = (n: number) => String(n).padStart(2, '0');
-  const days: Record<string, string> = { '*': t('Daily'), '1-5': t('Mon–Fri'), '0,6': t('Weekends'), '6,0': t('Weekends'), '1': t('Mondays'), '2': t('Tuesdays'), '3': t('Wednesdays'), '4': t('Thursdays'), '5': t('Fridays'), '6': t('Saturdays'), '0': t('Sundays'), '7': t('Sundays') };
-  const day = dom === '*' && mon === '*' ? days[dow] : undefined;
-  if (!day) return cron;
-  const m = nums(mi);
-  if (h === '*' && mi.startsWith('*/') && dow === '*') return t('Every {n} min', { n: mi.slice(2) });
-  if (h === '*' && m && dow === '*') return m.length === 1 ? (m[0] === 0 ? t('Every hour') : t('Hourly at :{min}', { min: pad(m[0]) })) : t('Every {n} min', { n: Math.round(60 / m.length) });
-  const hs = nums(h);
-  if (m?.length === 1 && hs) return t('{day} at {times}', { day, times: hs.map((x) => `${pad(x)}:${pad(m[0])}`).join(', ') });
-  if (h.startsWith('*/') && m?.length === 1) return t('Every {n} h', { n: h.slice(2) });
-  return cron;
-}
 
 /** The scheduled runs of this task's workflow, each with its own delete button (the whole workflow: ⌘K "End this workflow"). */
 function Scheduled({ task }: { task: Task }) {
