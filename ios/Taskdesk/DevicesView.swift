@@ -24,11 +24,17 @@ struct DevicesView: View {
     private let timer = Timer.publish(every: 4, on: .main, in: .common).autoconnect()
 
     var body: some View {
-        List {
-            if let error { Section { Text(error).foregroundStyle(.red).font(.subheadline) } }
-            if let join { joinSection(join) }
-            placesSection
-            devicesSection
+        // The code (or an error) shows at the top, while Add a computer / Add a phone sit below Places: scroll up to
+        // it, or the tap looks like it did nothing.
+        ScrollViewReader { proxy in
+            List {
+                if let error { Section { Text(error).foregroundStyle(.red).font(.subheadline) }.id("top-error") }
+                if let join { joinSection(join).id("top-join") }
+                placesSection
+                devicesSection
+            }
+            .onChange(of: join?.code) { _, code in if code != nil { withAnimation { proxy.scrollTo("top-join", anchor: .top) } } }
+            .onChange(of: error) { _, e in if e != nil { withAnimation { proxy.scrollTo("top-error", anchor: .top) } } }
         }
         .navigationTitle(tr("Places"))
         .navigationBarTitleDisplayMode(.inline)
@@ -171,7 +177,7 @@ struct DevicesView: View {
         }
     }
 
-    /// Under the join code: how long it holds, keep it private, and where it goes on a computer.
+    /// Under the invite link: how long it holds, keep it private, and where it goes on a computer.
     private func joinFooter(_ j: (kind: String, code: String, expires: Date?)) -> String {
         var parts: [String] = []
         if let e = j.expires {
@@ -181,7 +187,7 @@ struct DevicesView: View {
             parts.append(tr("Valid once."))
         }
         parts.append(tr("Keep it private: whoever uses it acts as you."))
-        if j.kind != "phone" { parts.append(tr("On the computer: the desktop app's start page, or its menu File › Change Server…")) }
+        if j.kind != "phone" { parts.append(tr("On the computer: the desktop app's start page, or its menu File › Server › Add Server…")) }
         return parts.joined(separator: " ")
     }
 

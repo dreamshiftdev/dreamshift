@@ -36,7 +36,7 @@ test('the window shows the token background before its page draws, light or dark
 test('the desktop app\'s own pages carry no brand orange and no warm background (docs/design-system.md, rule 6)', () => {
   const fs = require('node:fs');
   const path = require('node:path');
-  for (const f of ['connect.cjs', 'install.cjs', 'setuppage.cjs', 'createpage.cjs', 'window.cjs', 'main.cjs']) {
+  for (const f of ['connect.cjs', 'install.cjs', 'window.cjs', 'main.cjs']) {
     const src = fs.readFileSync(path.join(__dirname, f), 'utf8');
     assert.doesNotMatch(src, /#d97757|#fafaf8/i, f);
   }

@@ -10,6 +10,11 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
@@ -18,9 +23,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -43,27 +46,24 @@ import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
-import dev.taskdesk.mobile.Pairing
 import dev.taskdesk.mobile.tr
-import java.net.URLEncoder
 
 private enum class Cam { Asking, Granted, Denied, None }
 
 /**
  * "Yes, I have a code" on the welcome screen (setup/WelcomeScreen.kt): any Taskdesk code works here, a server's setup
  * code or a computer's join code (the phone joins and asks for its own token, Store.join), a phone code from Settings ›
- * Places › Taskdesk network, or the ⇧I code of a server in the tailnet. This screen asks for the camera and scans right
+ * Places › Taskdesk network (a ⇧I code of a Tailscale server still pairs until that code goes, TAS-298). This screen asks for the camera and scans right
  * away; typing the details (or pasting the link) is the fallback below, opened by itself when the camera is denied or
- * missing. The phone's own camera app still opens such a link here too.
+ * missing. The phone's own camera app still opens such a link here too. `adding`: "Add server" (Settings › Server,
+ * the list's switcher): a pairing adds the server and switches to it.
  */
 @Composable
-fun PairScreen(onPair: (String) -> Boolean, onBack: (() -> Unit)? = null, joining: Boolean = false, joinError: String? = null) {
+fun PairScreen(onPair: (String) -> Boolean, onBack: (() -> Unit)? = null, joining: Boolean = false, joinError: String? = null, adding: Boolean = false) {
     val p = LocalPalette.current
     val clip = LocalClipboardManager.current
     val context = LocalContext.current
@@ -75,10 +75,6 @@ fun PairScreen(onPair: (String) -> Boolean, onBack: (() -> Unit)? = null, joinin
     var manual by remember { mutableStateOf(false) }
     var notPairing by remember { mutableStateOf(false) }
     var link by remember { mutableStateOf("") }
-    var host by remember { mutableStateOf("") }
-    var port by remember { mutableStateOf(Pairing.DEFAULT_PORT.toString()) }
-    var token by remember { mutableStateOf("") }
-    var bad by remember { mutableStateOf(false) }
     var badLink by remember { mutableStateOf(false) }
 
     val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
@@ -109,9 +105,9 @@ fun PairScreen(onPair: (String) -> Boolean, onBack: (() -> Unit)? = null, joinin
             androidx.activity.compose.BackHandler { onBack() }
             TextButton(onClick = onBack, contentPadding = PaddingValues(0.dp)) { Text(tr("Back")) }
         }
-        Text(tr("Connect to Taskdesk"), style = MaterialTheme.typography.headlineSmall, color = p.ink)
+        Text(if (adding) tr("Add server") else tr("Connect to Taskdesk"), style = MaterialTheme.typography.headlineSmall, color = p.ink)
         Text(
-            tr("Scan any Taskdesk code: your server's setup code, a computer code or a phone code from Settings › Places › Taskdesk network. Server in your tailnet instead? Press ⇧I on your computer and scan that code with Tailscale on."),
+            tr("Scan any Taskdesk code: your server's setup code, a computer code or a phone code from Settings › Places › Taskdesk network."),
             color = p.inkMuted,
         )
         if (joinError != null) Text(joinError, color = MaterialTheme.colorScheme.error)
@@ -120,7 +116,7 @@ fun PairScreen(onPair: (String) -> Boolean, onBack: (() -> Unit)? = null, joinin
         if (joining) Box(frame.background(p.inkMuted.copy(alpha = 0.08f)), contentAlignment = Alignment.Center) {
             Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(14.dp)) {
                 CircularProgressIndicator(color = p.ink)
-                Text(tr("Joining your server…"), color = p.ink, style = MaterialTheme.typography.titleMedium)
+                Text(tr("Connecting to your server…"), color = p.ink, style = MaterialTheme.typography.titleMedium)
                 Text(tr("This can take up to a minute."), color = p.inkMuted, style = MaterialTheme.typography.bodySmall)
             }
         } else when (cam) {
@@ -149,7 +145,7 @@ fun PairScreen(onPair: (String) -> Boolean, onBack: (() -> Unit)? = null, joinin
             }
             Cam.Asking -> Box(frame.background(Color.Black))
             Cam.Denied -> Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(tr("Taskdesk may not use the camera, so it cannot scan the code. Allow it, or enter the details below."), color = p.inkMuted)
+                Text(tr("Taskdesk may not use the camera, so it cannot scan the code. Allow it, or paste the code below."), color = p.inkMuted)
                 OutlinedButton(onClick = {
                     // Asks again while Android still lets it, else the app's page in the system settings.
                     val act = context as? android.app.Activity
@@ -160,41 +156,20 @@ fun PairScreen(onPair: (String) -> Boolean, onBack: (() -> Unit)? = null, joinin
                     }
                 }) { Text(tr("Allow the camera")) }
             }
-            Cam.None -> Text(tr("This phone has no camera to scan with. Enter the details below."), color = p.inkMuted)
+            Cam.None -> Text(tr("This phone has no camera to scan with. Paste the code below."), color = p.inkMuted)
         }
 
         TextButton(onClick = { manual = !manual }, contentPadding = PaddingValues(0.dp)) {
-            Text(if (manual) tr("Hide the details") else tr("Enter the details instead"))
+            Text(if (manual) tr("Hide") else tr("Paste the code instead"))
         }
         if (manual) {
             OutlinedTextField(
-                value = host, onValueChange = { host = it; bad = false },
-                label = { Text(tr("Address, e.g. {example}", "example" to "100.64.0.1")) }, singleLine = true, modifier = Modifier.fillMaxWidth(),
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
-            )
-            OutlinedTextField(
-                value = port, onValueChange = { port = it.filter(Char::isDigit); bad = false },
-                label = { Text(tr("Port")) }, singleLine = true, modifier = Modifier.fillMaxWidth(),
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-            )
-            OutlinedTextField(
-                value = token, onValueChange = { token = it; bad = false },
-                label = { Text("Token") }, singleLine = true, modifier = Modifier.fillMaxWidth(),
-                visualTransformation = PasswordVisualTransformation(),
-                isError = bad,
-                supportingText = { if (bad) Text(tr("Not a Taskdesk on your tailnet, or the token is too short.")) },
-            )
-            Button(
-                onClick = { bad = !onPair(pairLink(host.trim(), port, token.trim())) },
-                enabled = Pairing.isTailnet(host.trim()) && token.trim().length >= 32,
-            ) { Text(tr("Connect")) }
-            OutlinedTextField(
                 value = link,
                 onValueChange = { link = it; badLink = false },
-                label = { Text(tr("Or paste the connection link or join code")) },
+                label = { Text(tr("Or paste the connection link or invite link")) },
                 isError = badLink,
                 supportingText = {
-                    if (badLink) Text(tr("Not a connection link of a Taskdesk on your tailnet, or a Taskdesk network join code."))
+                    if (badLink) Text(tr("Not a Taskdesk code."))
                 },
                 modifier = Modifier.fillMaxWidth(),
                 singleLine = true,
@@ -209,8 +184,3 @@ fun PairScreen(onPair: (String) -> Boolean, onBack: (() -> Unit)? = null, joinin
     }
 }
 
-/** The same link the QR code holds, from typed values (`Pairing.parse` checks it like a scanned one). */
-private fun pairLink(host: String, port: String, token: String): String {
-    fun enc(s: String) = URLEncoder.encode(s, "UTF-8")
-    return "taskdesk://pair?host=${enc(host)}&port=${enc(port.ifBlank { Pairing.DEFAULT_PORT.toString() })}&token=${enc(token)}"
-}
