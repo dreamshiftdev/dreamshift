@@ -53,7 +53,7 @@ taskdesk secret check <NAME> [--service s] --json   # {"ok":true|false|null,"det
 
 `gateway status --json` also gives each login connector a `state` (`ok`, `error`: the last renewal or call failed, `expired`, `needs-login`) and the last `error` (no token). The gateway keeps that error on the login until a renewal, a call or a new login works.
 
-A login belongs to the address it was made at: `taskdesk remove <name>` deletes it with the connector, and `taskdesk add` over a name keeps it only when the address stays the same. Another address under that name starts without a login.
+A login belongs to the address it was made at: `taskdesk remove <name>` deletes it with the connector, and `taskdesk add` over a name keeps it only when the address stays the same. Another address under that name starts without a login, and the gateway never sends (or renews) a login made at another address than the connector's: `gateway status` shows it as `needs-login`.
 
 Keys of other services (the Keychain style `service`/`account` of the Mac, e.g. a deploy token) live in the same store: `taskdesk secret set <account> --service <service> --stdin`, read with `"$(taskdesk secret get <account> --service <service>)"` (refuses to print on a terminal without `--show`). `secret-checks.json` next to the store says how to check a key that has no well-known prefix: `{ "<service>/<account>": { "url": "https://…", "auth": "bearer|basic|raw|header:<name>", "method": "GET|POST" } }` (https only; the value only goes into that header). Built in: Stripe, GitHub, Linear, Slack, Resend by prefix.
 

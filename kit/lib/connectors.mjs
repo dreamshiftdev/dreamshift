@@ -355,7 +355,7 @@ export function setLevel(name, level, { load = loadConnectors, store = save, reg
 function dropGatewayLogin(name, url) {
   const file = path.join(CONFIG_DIR, 'gateway-logins.json')
   const all = readJson(file, {})
-  if (!all[name] || (url && all[name].serverUrl === url)) return
+  if (!all[name] || (url && (all[name].serverUrl ?? '').replace(/\/+$/, '') === url.replace(/\/+$/, ''))) return
   delete all[name]
   writeJson(file, all)
 }

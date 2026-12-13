@@ -259,7 +259,7 @@ test('an open connector: no sign-in; one made anyway is used; a 401 later makes 
     assert.equal(gw.isOpen(store.connectors().op, l), false)
     assert.equal(gw.loginState(l), 'needs-login', 'shown as a connector to sign in')
     // A sign-in made later replaces the entry: the token is used from then on.
-    store.saveLogin('op', { serverUrl: s.url, clientId: 'cid', accessToken: 'tok', expiresAt: Date.now() + 3600e3 })
+    store.saveLogin('op', { serverUrl: store.connectors().op.url, clientId: 'cid', accessToken: 'tok', expiresAt: Date.now() + 3600e3 })
     assert.equal(gw.isOpen(store.connectors().op, store.logins().op), false)
     s.seen.length = 0
     await post(`${base}/mcp/op`, { jsonrpc: '2.0', id: 3, method: 'ping' })
@@ -1021,7 +1021,7 @@ readline.createInterface({ input: process.stdin }).on('line', l => {
 
 test('accessToken: failedToken refreshes once across concurrent and sequential 401s, handles non-rotating tokens and undefined expiresAt', async () => {
   const dir = fs.mkdtempSync(path.join(root, 'tok-'))
-  let login = { accessToken: 'old-tok', refreshToken: 'rt-1', clientId: 'cid', expiresAt: Date.now() + 300_000, serverUrl: 'https://auth.example.com' }
+  let login = { accessToken: 'old-tok', refreshToken: 'rt-1', clientId: 'cid', expiresAt: Date.now() + 300_000, serverUrl: 'https://svc.example.com/mcp' }
   const store = {
     name: 'alice',
     dir,
@@ -1087,8 +1087,8 @@ test('sealedCall: concurrent refreshes for two approvals are isolated by per-gra
     { f },
   )
   try {
-    gw.takeCred('alice', { id: 'grant_isoA', token: 'a'.repeat(20), name: 'iso', cred: { logins: { accessToken: 'old-A', refreshToken: 'rt-A', clientId: 'cid', expiresAt: Date.now() + 300_000, serverUrl: 'https://iso.example.com' } }, until: Date.now() + 60_000 })
-    gw.takeCred('alice', { id: 'grant_isoB', token: 'b'.repeat(20), name: 'iso', cred: { logins: { accessToken: 'old-B', refreshToken: 'rt-B', clientId: 'cid', expiresAt: Date.now() + 300_000, serverUrl: 'https://iso.example.com' } }, until: Date.now() + 60_000 })
+    gw.takeCred('alice', { id: 'grant_isoA', token: 'a'.repeat(20), name: 'iso', cred: { logins: { accessToken: 'old-A', refreshToken: 'rt-A', clientId: 'cid', expiresAt: Date.now() + 300_000, serverUrl: 'https://iso.example.com/mcp' } }, until: Date.now() + 60_000 })
+    gw.takeCred('alice', { id: 'grant_isoB', token: 'b'.repeat(20), name: 'iso', cred: { logins: { accessToken: 'old-B', refreshToken: 'rt-B', clientId: 'cid', expiresAt: Date.now() + 300_000, serverUrl: 'https://iso.example.com/mcp' } }, until: Date.now() + 60_000 })
     const callA = post(`${u}/mcp/iso`, { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'x' } }, TOKEN, { 'x-taskdesk-grant': 'grant_isoA', 'x-taskdesk-grant-token': 'a'.repeat(20), 'x-taskdesk-grant-mode': 'write' })
     const callB = post(`${u}/mcp/iso`, { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'x' } }, TOKEN, { 'x-taskdesk-grant': 'grant_isoB', 'x-taskdesk-grant-token': 'b'.repeat(20), 'x-taskdesk-grant-mode': 'write' })
     // Grant B finishes while Grant A's refresh is still gated, proving separate refresh keys.
