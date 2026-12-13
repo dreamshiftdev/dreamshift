@@ -53,6 +53,13 @@ test('after a card, the answer from before the card said again in other words is
   assert.equal(repeatsAfterCard('Booked seat 54 in coach 7; the ticket is in your email.', turn), true);
 });
 
+test('a short new message that ends inside a card word still shows', () => {
+  const cards = cardTexts(null, { summary: 'Pushed the fix; tests passing in CI, known green.' });
+  assert.equal(echoesCard('Tests pass.', cards), false, '"tests pass" inside "tests passing" is new');
+  assert.equal(echoesCard('Now', cards), false, '"now" inside "known" is not an excerpt');
+  assert.equal(echoesCard('Tests passing in CI', cards), true, 'the card\'s own words as an excerpt stay an echo');
+});
+
 test('without a card in the turn, nothing counts as a repeat', () => {
   assert.equal(repeatsAfterCard(answer, { ask: null, done: null, earlier: [answer], lastText: answer }), false);
 });

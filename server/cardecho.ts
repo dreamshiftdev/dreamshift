@@ -7,6 +7,17 @@
 const norm = (s: string) => s.toLowerCase().replace(/[`*_#>|~\[\]()"'“”‘’.,;:!?…\-–—]+/g, ' ').replace(/\s+/g, ' ').trim();
 const words = (s: string) => norm(s).split(' ').filter(Boolean);
 
+/** Whether the normalized `m` sits in the normalized `c` as whole words (start/end or single spaces around it;
+ *  norm leaves single spaces between words). */
+const containsWords = (c: string, m: string): boolean => {
+  for (let i = c.indexOf(m); i >= 0; i = c.indexOf(m, i + 1)) {
+    const before = i === 0 || c[i - 1] === ' ';
+    const after = i + m.length === c.length || c[i + m.length] === ' ';
+    if (before && after) return true;
+  }
+  return false;
+};
+
 /** The texts of the cards of this turn that a message could repeat: the question, the question with its context,
  *  the done summary. */
 export function cardTexts(ask: { question: string; context?: string } | null, done: { summary: string } | null): string[] {
@@ -25,8 +36,9 @@ export function echoesCard(message: string, cards: string[]): boolean {
     const c = norm(card);
     if (!c) return false;
     if (m === c) return true;
-    // One inside the other, at about the same length (a message that adds a lot is new content).
-    if (c.includes(m) || (m.includes(c) && m.length <= c.length * 1.25 + 20)) return true;
+    // One inside the other, at about the same length (a message that adds a lot is new content). The card holding
+    // the message counts only as whole words: "tests pass" inside "tests passing" is new, not a repeat.
+    if (containsWords(c, m) || (m.includes(c) && m.length <= c.length * 1.25 + 20)) return true;
     // A short message (up to 60 words) whose words are nearly all the card's words, and not much longer than it.
     const cw = new Set(words(card));
     if (mw.length > 60 || mw.length > cw.size * 1.5 + 3) return false;
