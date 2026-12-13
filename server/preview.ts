@@ -187,7 +187,8 @@ export function resolvePreview(pathname: string): Resolved {
   const m = /^\/preview\/([\w-]{16,40})(?:\/(.*))?$/.exec(pathname);
   if (!m) return { kind: 'missing' };
   const root = load().find((r) => r.token === m[1]);
-  if (!root) return { kind: 'missing' };
+  // A widget root has no folder behind it (servePreview answers its pages itself).
+  if (!root || root.widget) return { kind: 'missing' };
   let rel: string;
   try {
     rel = decodeURIComponent(m[2] ?? '');

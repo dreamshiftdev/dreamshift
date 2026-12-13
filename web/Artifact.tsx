@@ -14,6 +14,7 @@ import { Textarea } from "./components/ui/textarea.tsx";
 import { linkTarget } from "./mode.ts";
 import { openLink, PREVIEW_OK, previewNavKey } from "./links.ts";
 import { previewUrlHere } from "./netlinks.ts";
+import { readWidgetMsg } from "./widget.ts";
 import { canCapture, FrameHost, framePlace, frameShot, frameSrc, frameViewShot, isFilePreview, isWidgetPreview, shownAddress } from "./framehost.ts";
 import { attachShot, flashNote, shotName } from "./shot.ts";
 import { AreaSelect, type Rect } from "./AreaSelect.tsx";
@@ -401,6 +402,19 @@ export function ArtifactPane({ preview: given, onClose, hidden, onFail, taskId, 
       host.current = null;
     };
   }, [framed, preview.url]);
+  // A widget page's buttons (taskdesk.prompt, web/widget.ts) put their text into the reply box, as in the chat card;
+  // only from this pane's own frame, and never sent by itself.
+  useEffect(() => {
+    if (!framed) return;
+    const on = (e: MessageEvent) => {
+      if (!frameRef.current || e.source !== frameRef.current.contentWindow) return;
+      const id = (e.data as { taskdeskWidget?: unknown } | null)?.taskdeskWidget;
+      const m = typeof id === "string" ? readWidgetMsg(e.data, id) : null;
+      if (m && "prompt" in m) window.dispatchEvent(new CustomEvent("taskdesk:draft", { detail: { taskId, text: m.prompt } }));
+    };
+    window.addEventListener("message", on);
+    return () => window.removeEventListener("message", on);
+  }, [framed, taskId]);
   useEffect(() => {
     if (!framed) return;
     const hs = hist.current;

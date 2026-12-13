@@ -218,10 +218,10 @@ export function FullView({ id: startId, taskId, title, versions, onClose }: { id
   );
 }
 
-/** Opens a widget page in the preview beside the chat (its own address, server/widgetpreview.ts); a widget made
- *  before it had one asks for it first. */
+/** Opens a widget page in the preview beside the chat (its own address, server/widgetpreview.ts). */
 async function openInPreview(taskId: string, id: string, title: string, url: string | undefined) {
-  const u = url ?? (await api.widgetPreview(taskId, id).then((r) => r.url, () => null));
+  // Asked each time: the server's address stays the same, but a stored one may be gone (an old token).
+  const u = (await api.widgetPreview(taskId, id).then((r) => r.url, () => null)) ?? url;
   if (u) previewLink({ label: title, url: u });
 }
 
