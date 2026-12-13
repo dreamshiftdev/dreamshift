@@ -254,6 +254,7 @@ export const DE_CORE: Record<string, string> = {
   'Pick a time.': 'Wähle eine Uhrzeit.',
   'Use 5 fields: minute hour day-of-month month day-of-week.': 'Nutze 5 Felder: Minute Stunde Tag Monat Wochentag.',
   'Use only numbers, *, commas, - and /.': 'Nur Zahlen, *, Kommas, - und /.',
+  'Check the numbers, ranges and steps in the schedule.': 'Prüfe die Zahlen, Bereiche und Schrittweiten im Zeitplan.',
   'Give one minute (0-59): a task repeats at most once an hour.': 'Gib eine Minute an (0-59): eine Aufgabe wiederholt sich höchstens einmal pro Stunde.',
   'This runs on one date only. Set a reminder instead.': 'Das läuft nur an einem Datum. Setze stattdessen eine Erinnerung.',
   'Scheduled': 'Geplant',

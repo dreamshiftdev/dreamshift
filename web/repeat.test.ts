@@ -53,9 +53,22 @@ test("a custom cron runs at most once an hour and on more than one date", () => 
   assert.equal(cronProblem("0 9 * * 1-5"), null);
   assert.equal(cronProblem("15 * * * *"), null);
   assert.equal(cronProblem("0 9,17 * * *"), null);
+  assert.equal(cronProblem("0,0 * * * *"), null, "the same minute twice still runs only once");
+  assert.equal(cronProblem("*/60 * * * *"), null);
   assert.match(cronProblem("*/5 * * * *")!, /once an hour/);
   assert.match(cronProblem("0,30 * * * *")!, /once an hour/);
   assert.match(cronProblem("0 9 * *")!, /5 fields/);
   assert.match(cronProblem("0 9 1 1 *")!, /one date/);
   assert.match(cronProblem("0 9 * * mon")!, /numbers/);
+});
+
+test("editing a job with a gate allows frequent checks, but still checks the cron", () => {
+  for (const cron of ["*/15 * * * *", "0,30 9-17 * * 1-5", "5-55/10 * * * *"]) {
+    assert.equal(cronProblem(cron, true), null);
+    assert.match(cronProblem(cron)!, /once an hour/);
+  }
+  for (const cron of ["60 * * * *", "*/0 * * * *", "*/5 24 * * *", "0,,5 * * * *", "0 9 * * 0-8", "0 9 1 1 *"]) {
+    assert.ok(cronProblem(cron, true), cron);
+    assert.ok(cronProblem(cron), cron);
+  }
 });

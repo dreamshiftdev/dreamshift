@@ -1,7 +1,8 @@
 // Repeat a task on a schedule without writing a cron: the New task screen's Repeat chip and the Scheduled page's
 // Edit schedule use the same picker. Pure parts here (tested in repeat.test.ts): a choice → a cron (local time), a
 // cron → the choice again (to edit it) and → plain words ("Every weekday 9:00"). The server checks every cron again
-// (server/addjob.ts checkCron): valid, recurring, and at most once an hour (a job a person sets up has no gate).
+// (server/addjob.ts checkCron): valid, recurring, and at most once an hour unless the job has a gate.
+import { parseCronFields } from "./cronfields.ts";
 
 export type RepeatKind = "off" | "day" | "weekday" | "week" | "month" | "cron";
 export type Repeat = {
@@ -105,15 +106,14 @@ export function cronWords(cron: string, t: Tr = plain): string {
   return t("Custom: {cron}", { cron: c });
 }
 
-/**
- * A quick check of a custom cron before the server sees it: 5 fields, and a single minute (so it runs at most once an
- * hour; a person's job has no gate). Null when fine, else what is wrong in plain words.
- */
-export function cronProblem(cron: string): string | null {
+/** New tasks have no gate. Editing a schedule keeps its gate, so it can still run more than once an hour. */
+export function cronProblem(cron: string, hasGate = false): string | null {
   const f = cron.trim().split(/\s+/).filter(Boolean);
   if (f.length !== 5) return "Use 5 fields: minute hour day-of-month month day-of-week.";
   if (!f.every((x) => /^[\d*,/-]+$/.test(x))) return "Use only numbers, *, commas, - and /.";
-  if (!/^\d+$/.test(f[0]) || Number(f[0]) > 59) return "Give one minute (0-59): a task repeats at most once an hour.";
+  const fields = parseCronFields(f);
+  if (!fields) return "Check the numbers, ranges and steps in the schedule.";
+  if (!hasGate && fields.min.size > 1) return "Give one minute (0-59): a task repeats at most once an hour.";
   if (/^\d+$/.test(f[2]) && /^\d+$/.test(f[3])) return "This runs on one date only. Set a reminder instead.";
   return null;
 }
