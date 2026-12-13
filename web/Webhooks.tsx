@@ -5,7 +5,7 @@ import { api, type WebhookItem } from "./api.ts";
 import { useT } from "./i18n.ts";
 import { SetGroup, SetRow, SetSwitch, SetTitle } from "./Settings.tsx";
 import { Input } from "./components/ui/input.tsx";
-import { Badge, Button } from "./ui.tsx";
+import { Badge, Button, Notice } from "./ui.tsx";
 
 function curlExample(url: string): string {
   return `curl -X POST '${url}' -H 'Content-Type: application/json' -d '{"title":"CI failed","text":"Build #42 failed on main"}'`;
@@ -21,6 +21,10 @@ export function WebhooksPane({ onFlash }: { onFlash: (msg: string) => void }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [created, setCreated] = useState<{ name: string; url: string } | null>(null);
+  // The form for a new webhook opens from the list's New webhook button.
+  const [adding, setAdding] = useState(false);
+  // The webhook address only a private network reaches (a tailnet name, the Taskdesk network): CI cannot post to it.
+  const [privateBase, setPrivateBase] = useState(false);
   const [revoking, setRevoking] = useState<string | null>(null);
   const [updating, setUpdating] = useState<string | null>(null);
 
@@ -30,6 +34,7 @@ export function WebhooksPane({ onFlash }: { onFlash: (msg: string) => void }) {
       .webhooks()
       .then((res) => {
         setItems(res.webhooks);
+        setPrivateBase(res.basePublic === false);
         setError(null);
       })
       .catch((e) => setError((e as Error).message))
@@ -49,6 +54,8 @@ export function WebhooksPane({ onFlash }: { onFlash: (msg: string) => void }) {
       const res = await api.createWebhook({ name: trimmed, ...(cwd.trim() ? { cwd: cwd.trim() } : {}), allowReply });
       setItems((prev) => [res.webhook, ...prev]);
       setCreated({ name: res.webhook.name, url: res.url });
+      setAdding(false);
+      if (res.public === false) setPrivateBase(true);
       setName("");
       setCwd("");
       setAllowReply(false);
@@ -98,22 +105,25 @@ export function WebhooksPane({ onFlash }: { onFlash: (msg: string) => void }) {
 
   return (
     <>
-      <SetTitle
-        title={tr("Webhooks")}
-        sub={tr("Start a task from CI, Sentry, or a form. A webhook runs with your full agent rights and is as powerful as you are — payloads from public sources (issue titles, alert text) can carry instructions. Off by default; reachable only where you expose Taskdesk (Tailscale Funnel or your own proxy).")}
-      />
+      <SetTitle title={tr("Webhooks")} />
+
+      {privateBase && (
+        <Notice tone="warn" inline>
+          {tr("This address is reachable only on your private network (the Taskdesk network or a tailnet), so CI, Sentry or a form on the internet cannot reach it. Put a reverse proxy with a public name in front of Taskdesk and add that name to TASKDESK_PUBLIC_HOSTS; the URLs then use it.")}
+        </Notice>
+      )}
 
       {created && (
         <SetGroup
           title={tr("New webhook URL")}
-          note={tr("This secret URL is shown once. Copy it now — Taskdesk stores only a hash of the token.")}
+          foot={tr("This secret URL is shown once. Copy it now — Taskdesk stores only a hash of the token.")}
           actions={
             <Button variant="ghost" size="sm" onClick={() => setCreated(null)}>
               {tr("Done")}
             </Button>
           }
         >
-          <SetRow label={created.name} sub={<span className="break-all font-mono">{created.url}</span>}>
+          <SetRow label={created.name} status={<span className="break-all font-mono">{created.url}</span>}>
             <Button variant="primary" size="sm" onClick={() => void copy(created.url, tr("Webhook URL copied"))}>
               {tr("Copy URL")}
             </Button>
@@ -124,8 +134,55 @@ export function WebhooksPane({ onFlash }: { onFlash: (msg: string) => void }) {
         </SetGroup>
       )}
 
+
+      <SetGroup
+        title={tr("Active webhooks")}
+        foot={tr("Start a task from CI, Sentry, or a form. A webhook runs with your full agent rights and is as powerful as you are: payloads from public sources (issue titles, alert text) can carry instructions. Off by default; reachable only where you expose Taskdesk (a reverse proxy with a public name).")}
+        actions={
+          !adding && (
+            <Button size="sm" onClick={() => setAdding(true)}>
+              {tr("New webhook")}
+            </Button>
+          )
+        }
+      >
+        {loading ? (
+          <SetRow label={tr("Loading…")}>{null}</SetRow>
+        ) : items.length === 0 ? (
+          <SetRow label={tr("No incoming webhooks yet")}>
+            <Badge>{tr("Off")}</Badge>
+          </SetRow>
+        ) : (
+          items.map((item) => (
+            <SetRow
+              key={item.id}
+              label={item.name}
+              status={`${item.prefix}…${item.cwd ? ` · ${item.cwd}` : ""} · ${tr("{n} uses", { n: item.useCount })}`}
+            >
+              <Button
+                variant="outline"
+                size="sm"
+                disabled={updating === item.id}
+                tip={tr("Toggle whether this webhook may reply to existing tasks via taskId")}
+                onClick={() => void toggleReply(item)}
+              >
+                {item.allowReply ? tr("Replies: on") : tr("Replies: off")}
+              </Button>
+              <Button variant="danger" size="sm" disabled={revoking === item.id} onClick={() => void revoke(item)}>
+                {revoking === item.id ? tr("Revoking…") : tr("Revoke")}
+              </Button>
+            </SetRow>
+          ))
+        )}
+      </SetGroup>
+      {adding && (
       <SetGroup
         title={tr("Create webhook")}
+        actions={
+          <Button variant="ghost" size="sm" onClick={() => setAdding(false)}>
+            {tr("Cancel")}
+          </Button>
+        }
         note={tr("POST JSON with text (required), plus optional title, cwd, taskId, and source. Limited to 10 requests per minute per valid token and 64 KiB per payload; text is marked as untrusted input for the agent.")}
       >
         <SetRow label={tr("Name")} sub={tr("Shown on tasks started by this webhook")}>
@@ -163,43 +220,13 @@ export function WebhooksPane({ onFlash }: { onFlash: (msg: string) => void }) {
           on={allowReply}
           onChange={setAllowReply}
         />
-        <SetRow label={tr("Secret token")} sub={error ? error : tr("Generated once and never shown again")}>
+        <SetRow label={tr("Secret token")} status={error || undefined}>
           <Button variant="primary" size="sm" disabled={busy || !name.trim()} onClick={() => void create()}>
             {busy ? tr("Creating…") : tr("Create webhook")}
           </Button>
         </SetRow>
       </SetGroup>
-
-      <SetGroup title={tr("Active webhooks")}>
-        {loading ? (
-          <SetRow label={tr("Loading…")}>{null}</SetRow>
-        ) : items.length === 0 ? (
-          <SetRow label={tr("No incoming webhooks yet")} sub={tr("Incoming webhooks stay off until you create one.")}>
-            <Badge>{tr("Off")}</Badge>
-          </SetRow>
-        ) : (
-          items.map((item) => (
-            <SetRow
-              key={item.id}
-              label={item.name}
-              sub={`${item.prefix}…${item.cwd ? ` · ${item.cwd}` : ""} · ${tr("{n} uses", { n: item.useCount })}`}
-            >
-              <Button
-                variant="outline"
-                size="sm"
-                disabled={updating === item.id}
-                tip={tr("Toggle whether this webhook may reply to existing tasks via taskId")}
-                onClick={() => void toggleReply(item)}
-              >
-                {item.allowReply ? tr("Replies: on") : tr("Replies: off")}
-              </Button>
-              <Button variant="danger" size="sm" disabled={revoking === item.id} onClick={() => void revoke(item)}>
-                {revoking === item.id ? tr("Revoking…") : tr("Revoke")}
-              </Button>
-            </SetRow>
-          ))
-        )}
-      </SetGroup>
+      )}
     </>
   );
 }
