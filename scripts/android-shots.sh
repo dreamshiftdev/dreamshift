@@ -1,0 +1,42 @@
+#!/usr/bin/env bash
+# Screenshots of the Android app on a running emulator (the Android workflow's `shots` job, reactivecircus/android-emulator-runner).
+# Usage: scripts/android-shots.sh <apk> <out dir>. The app starts in its in-app demo (`--ez demo true`) and opens a page
+# (`--es open <page>`); nothing leaves the emulator.
+set -euo pipefail
+apk="$1"; out="$2"
+pkg=dev.taskdesk.mobile
+mkdir -p "$out"
+adb wait-for-device
+adb install -r "$apk"
+adb shell settings put global window_animation_scale 0
+adb shell settings put global transition_animation_scale 0
+adb shell settings put global animator_duration_scale 0
+
+shot() { adb shell screencap -p "/sdcard/$1.png"; adb pull "/sdcard/$1.png" "$out/$1.png" >/dev/null; }
+# Taps the element whose accessibility text starts with $1 (uiautomator dump).
+tap() {
+  adb shell uiautomator dump /sdcard/ui.xml >/dev/null
+  adb pull /sdcard/ui.xml "$out/ui.xml" >/dev/null
+  read -r x y < <(python3 - "$out/ui.xml" "$1" <<'PY'
+import re, sys
+xml = open(sys.argv[1], encoding="utf8").read()
+for m in re.finditer(r'<node[^>]*content-desc="([^"]*)"[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"', xml):
+    if m.group(1).startswith(sys.argv[2]):
+        a, b, c, d = map(int, m.groups()[1:])
+        print((a + c) // 2, (b + d) // 2)
+        break
+else:
+    sys.exit("no element: " + sys.argv[2])
+PY
+)
+  adb shell input tap "$x" "$y"
+}
+
+adb shell am start -n "$pkg/.MainActivity" --ez demo true --es open devices
+sleep 12
+shot 1-environments-map
+tap "Build server" ; sleep 2
+shot 2-environments-map-details
+tap "Old box" ; sleep 2
+shot 3-environments-map-offline
+rm -f "$out/ui.xml"

@@ -368,6 +368,8 @@ struct SettingsView: View {
     @AppStorage(LinkOpening.key) private var linksInApp = false
     /// Settings › Tasks and replies. `-demoBehavior 1` opens it (screenshots).
     @State private var showBehavior = UserDefaults.standard.bool(forKey: "demoBehavior")
+    /// Settings › Environments (the map). `-demoEnvironments 1` opens it (screenshots).
+    @State private var showEnvironments = UserDefaults.standard.bool(forKey: "demoEnvironments")
     /// Settings › Profile (name, language, notifications). `-demoNotifications 1` opens it (screenshots).
     @State private var showProfile = UserDefaults.standard.bool(forKey: "demoNotifications")
     /// Server mode: the computer's state for the Your computer row (the page itself is MacView).
@@ -409,6 +411,7 @@ struct SettingsView: View {
         .task { if Host.isServer, !isDemo, let api = store.api { serverUpdate = try? await api.serverUpdate() } }
         .task { if !isDemo, let api = store.api { track = try? await api.track() } }
         .navigationDestination(isPresented: $showBehavior) { BehaviorView() }
+        .navigationDestination(isPresented: $showEnvironments) { DevicesView() }
         .navigationDestination(isPresented: $showProfile) { ProfileView() }
         .navigationBarTitleDisplayMode(inTab ? .large : .inline)
         .toolbar { if !inTab { ToolbarItem(placement: .confirmationAction) { Button(tr("Done")) { dismiss() } } } }

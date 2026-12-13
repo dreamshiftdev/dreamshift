@@ -535,6 +535,8 @@ if full; then shot 2-live-view 16 -demoBrowser https://example.com/; fi
 if full; then shot 4-task-list 8; fi
 # A page the agent opened that was not opened here yet: the Preview button with its dot and the "Open preview" row (#1413).
 if full; then shot 84-preview-new 10 -demoOpen demo-preview -previewSeenSince 0; fi
+# Settings › Environments as a map (the server, this app and the other machines, lines for in use, standby and offline).
+shot 93-environments-map 10 -demoSettings 1 -demoEnvironments 1
 # The list while the app cannot reach Taskdesk yet: the note says from when the list on screen is.
 shot 4f-task-list-stale 8 -demoStaleList 1
 # Opening on an old list: shadow rows in its place until the new list is in.

@@ -377,7 +377,7 @@ class MainActivity : ComponentActivity() {
                         sub != null -> {
                             BackHandler { subpage.value = null }
                             if (sub == "mac") dev.taskdesk.mobile.ui.ComputerScreen(store.vault) { subpage.value = null }
-                            else if (sub == "devices") dev.taskdesk.mobile.ui.DevicesScreen(Api(pairing!!), me) { subpage.value = null }
+                            else if (sub == "devices") dev.taskdesk.mobile.ui.DevicesScreen(Api(pairing!!), me, EnvMap.routeLabel(pairing!!.mesh != null, pairing!!.host)) { subpage.value = null }
                             else if (sub == "server") dev.taskdesk.mobile.ui.ServerPage(
                                 Api(pairing!!), pairing!!, me, offline, onDisconnect = { if (servers.size <= 1) subpage.value = null; store.unpair() },
                                 servers = dev.taskdesk.mobile.ui.ServerChoice.of(servers, serverKey, onSwitch = { store.switchServer(it) }, onAdd = { store.addingServer.value = true }),
@@ -699,6 +699,8 @@ class MainActivity : ComponentActivity() {
                 else store.toast.value = Store.Toast(msg)
             }
         }
+        // `am start … --ez demo true --es open devices` (CI screenshots): the in-app demo, straight to Settings › Environments.
+        if (intent?.getBooleanExtra("demo", false) == true && store.pairing.value == null) store.tryDemo()
         // A connector's sign-in page is done (server googlesignin.ts / oauthcallback: taskdesk://logins?connectorLogin=…&ok=1
         // or &error=…): bringing the app back closed the in-app tab; the Connectors page says how it went.
         // A share link (`taskdesk://netshare/<id>`, the older `taskdesk://share/<id>`): the page in the preview.
@@ -735,6 +737,8 @@ class MainActivity : ComponentActivity() {
             "todos" -> store.openTodos()
             // Settings › Connectors (with Connect a service), e.g. for screenshots: `am start … --es open connectors`.
             "connectors" -> { store.setTab(Store.Tab.SETTINGS); subpage.value = "connectors" }
+            // Settings › Environments (the map), for screenshots.
+            "devices" -> { store.setTab(Store.Tab.SETTINGS); subpage.value = "devices" }
         }
     }
 
