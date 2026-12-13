@@ -195,3 +195,33 @@ func TestParseShareLocalHost(t *testing.T) {
 		}
 	}
 }
+
+// Only the app's own page becomes the server's page. Another page of this computer (another port) must not reach the
+// server with its own loopback Origin, which a loopback check could take for one of its own.
+func TestPageHeadersOnlyTheAppsOwnPage(t *testing.T) {
+	self, origin := "http://127.0.0.1:41000", "http://taskdesk.mesh.internal"
+	for _, c := range []struct{ in, want string }{
+		{self, origin},
+		{"http://127.0.0.1:5173", "null"},
+		{"http://localhost:41000", "null"},
+		{"http://127.0.0.1:5270", "null"},
+		{"https://evil.example", "null"},
+		{"", ""},
+	} {
+		in, out := http.Header{}, http.Header{}
+		if c.in != "" {
+			in.Set("Origin", c.in)
+			out.Set("Origin", c.in) // httputil copies the incoming headers before Rewrite
+		}
+		pageHeaders(in, out, self, origin)
+		if got := out.Get("Origin"); got != c.want {
+			t.Fatalf("Origin %q: got %q, want %q", c.in, got, c.want)
+		}
+	}
+	in, out := http.Header{}, http.Header{}
+	in.Set("Referer", self+"/tasks?x=1")
+	pageHeaders(in, out, self, origin)
+	if got := out.Get("Referer"); got != origin+"/tasks?x=1" {
+		t.Fatalf("Referer: got %q", got)
+	}
+}

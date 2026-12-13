@@ -1,5 +1,6 @@
 // Runs Claude Code sessions for tasks and lets the orchestrator drive them on.
 import { parseDecision, type Decision } from './decision.ts';
+import { SESSION_FILE_CAP, capOutput } from './capout.ts';
 import { codexRewindPoint, compactCodexThread, compactRequest, forkCodexThread, lastCodexTurn, readCodexContext, revertCodexThread } from './codexcontext.ts';
 import { BRIEF_TITLE_SYSTEM, briefTitlePrompt, mayRetitle, parseBriefTitle } from './firsttitle.ts';
 import { notABug, offerReport, reportRepo } from './bugreport.ts';
@@ -3620,17 +3621,17 @@ async function readSessionFile(task: Task, script: string, label: string): Promi
       // `bash -l` may print its profile first: the readers skip lines that are not theirs.
       return await new Promise<string>((resolve) => {
         const child = runAs(owner, 'pty', ['-c', script, label], { cwd: task.cwd, unit: `td-sum-${randomUUID().replace(/-/g, '').slice(0, 12)}` });
-        let buf = '';
-        const done = (v: string) => resolve(v);
-        child.stdout?.on('data', (d: Buffer) => { buf += d.toString(); });
+        const out = capOutput(child, [child.stdout], SESSION_FILE_CAP);
+        // Past the cap it is not the row the readers expect: nothing rather than a cut row.
+        const done = () => resolve(out.over ? '' : out.text);
         child.stdout?.on('error', () => {});
         child.stderr?.resume();
-        child.once('error', () => done(''));
-        child.once('exit', () => done(buf));
-        setTimeout(() => { child.kill(); done(buf); }, 15_000).unref();
+        child.once('error', () => resolve(''));
+        child.once('exit', done);
+        setTimeout(() => { child.kill(); done(); }, 15_000).unref();
       });
     }
-    return execFileSync('bash', ['-c', script], { encoding: 'utf8', timeout: 15_000, maxBuffer: 64 << 20, stdio: ['ignore', 'pipe', 'ignore'] });
+    return execFileSync('bash', ['-c', script], { encoding: 'utf8', timeout: 15_000, maxBuffer: SESSION_FILE_CAP, stdio: ['ignore', 'pipe', 'ignore'] });
   } catch {
     return '';
   }

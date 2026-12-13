@@ -408,14 +408,7 @@ func (n *Node) handler(target string) http.Handler {
 				}
 			} else {
 				r.Out.Host = targetHost
-				// The server checks Origin against its own name: a request of the app's own page is the server's page.
-				// Any other Origin (a foreign site) goes on unchanged and the server refuses it.
-				if r.In.Header.Get("Origin") == self {
-					r.Out.Header.Set("Origin", origin)
-				}
-				if ref := r.In.Header.Get("Referer"); strings.HasPrefix(ref, self+"/") || ref == self {
-					r.Out.Header.Set("Referer", origin+strings.TrimPrefix(ref, self))
-				}
+				pageHeaders(r.In.Header, r.Out.Header, self, origin)
 			}
 			r.Out.Header.Del(SecretName)
 			dropSecretCookie(r.Out)
@@ -485,6 +478,21 @@ func (n *Node) handler(target string) http.Handler {
 		}
 		rp.ServeHTTP(w, r)
 	})
+}
+
+// pageHeaders turns the app's own page (self, the proxy's address) into the server's page (origin) for the server's
+// Origin check. Any other Origin never goes on as it came: a page on another port of this computer (a dev server, any
+// local web app) is a foreign site, but the server cannot tell it from a loopback page of its own, so it becomes
+// "null", which the server refuses. No Origin (not a browser page) stays none.
+func pageHeaders(in, out http.Header, self, origin string) {
+	if o := in.Get("Origin"); o == self {
+		out.Set("Origin", origin)
+	} else if o != "" {
+		out.Set("Origin", "null")
+	}
+	if ref := in.Get("Referer"); strings.HasPrefix(ref, self+"/") || ref == self {
+		out.Set("Referer", origin+strings.TrimPrefix(ref, self))
+	}
 }
 
 // proxyError answers 502 with ErrorHeader: "unreachable" when the dial failed (nothing went out), else "broken".
