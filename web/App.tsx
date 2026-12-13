@@ -2626,6 +2626,9 @@ export function App() {
   // it starts it again. ⇧S and ⌘K do the same.
   const openSetupTask = () => {
     const show = (id: string) => {
+      setCreating(false);
+      setBotsBoard(false);
+      leaveListPage();
       const p = tasks.find((x) => x.id === id);
       if (p) setTab(viewOf(p, Date.now()));
       else setTab("working");
@@ -5314,8 +5317,8 @@ export function App() {
         setCreating(true);
         return;
       }
-      // ⇧⌘E: a new task that repeats (New task itself handles it while open: the Repeat picker).
-      if (modKey(e) && e.shiftKey && !e.altKey && e.key.toLowerCase() === "e" && !creating) {
+      // ⇧⌘E: a new task that repeats (New task itself handles it while open; a selected task opens its effort picker).
+      if (!e.defaultPrevented && modKey(e) && e.shiftKey && !e.altKey && e.key.toLowerCase() === "e" && !creating && !selectedRef.current) {
         e.preventDefault();
         newScheduled();
         return;
@@ -5692,7 +5695,8 @@ export function App() {
     ...(pwEntry ? [{ id: "passwords" as const, label: tr("Passwords"), group: "Access", keys: "G P", ...pwEntry }] : []),
     { id: "secrets" as const, label: tr("Secrets"), group: "Access", keys: "G K", state: accessNeeds.secrets ? tr("{n} need you", { n: accessNeeds.secrets }) : undefined, warn: accessNeeds.secrets > 0 },
     { id: "webhooks" as const, label: tr("Webhooks"), group: "Access" },
-    ...(has("browser", caps) ? [{ id: "browser" as const, label: server ? tr("Server browser") : tr("Taskdesk Chrome"), group: "Access", keys: "⇧B" }] : []),
+    // The server browser has no settings: its live view opens from the side panel and ⇧B. Taskdesk Chrome on a computer does.
+    ...(has("browser", caps) && !server ? [{ id: "browser" as const, label: tr("Taskdesk Chrome"), group: "Access", keys: "⇧B" }] : []),
     ...(server ? [{ id: "mac" as const, label: tr("Your computer"), group: "Devices", keys: "⇧D", state: macPage?.side === "server" && macPage.pending ? "Wants to connect" : macState, warn: macPage?.side === "server" && !!macPage.pending }] : []),
     ...(server ? [{ id: "import" as const, label: tr("Import from your computer"), group: "Devices", parent: "mac" as const, keys: "⇧D, I" }] : []),
     // The phone app is a tab of Places (where Taskdesk runs and where you reach it from), or its own page without Places.
@@ -6239,19 +6243,7 @@ export function App() {
       case "webhooks":
         return <WebhooksPane onFlash={flash} />;
       case "browser":
-        return server ? (
-          <>
-            <SetTitle title={tr("Server browser")} />
-            <SetGroup>
-              <SetRow label={tr("Live view")} tip={tr("The server's Chrome, where agents sign in and work: watch it, sign in yourself, paste keys")}>
-                <Button variant="primary" size="sm" onClick={() => (closeSettings(), setBrowserOpen({}))} tip={tr("Open the live view · ⇧B")} kbd="⇧B">
-                  {tr("Open")}</Button>
-              </SetRow>
-            </SetGroup>
-          </>
-        ) : (
-          <MacBrowserDialog onClose={closeSettings} onDone={flash} />
-        );
+        return <MacBrowserDialog onClose={closeSettings} onDone={flash} />;
     }
   })();
   // A page with an address (#/bots/new, #/bots/<id>) takes the main column's place (web/Page.tsx).
