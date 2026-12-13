@@ -1933,9 +1933,9 @@ button.mrow.team-more { border-top: 1px solid var(--line); }
   /* Nothing to send: the mic takes the place of the send button (as in WhatsApp); with text, the send button. */
   .phone .chat-foot .composer .composer-btns .send:disabled { display: none; }
   .phone .chat-foot .composer .composer-btns .dev-only { display: none; }
-  .phone .chat-foot .composer:has(.send:not(:disabled):not(.stop)) .voice-mic { display: none; }
-  .phone .chat-foot .composer:has(.voice-bar) textarea { display: none; }
-  .phone .chat-foot .composer:has(.voice-bar) .composer-btns { flex: 1; min-width: 0; }
+  .phone .chat-foot .composer.can-send:not(.voicing) .voice-mic { display: none; }
+  .phone .chat-foot .composer.voicing textarea { display: none; }
+  .phone .chat-foot .composer.voicing .composer-btns { flex: 1; min-width: 0; }
   .phone .chat-foot .composer .voice-bar { flex: 1; width: auto; height: 48px; padding: 0 4px 0 6px; border-radius: 24px; background: var(--surface); }
   .phone .chat-foot .composer .voice-pill .send.voice-done { width: 40px; height: 40px; }
 
@@ -2240,7 +2240,7 @@ button.mrow.team-more { border-top: 1px solid var(--line); }
 .chat-body { max-width: 760px; gap: 16px; padding-top: 28px; }
 .msg-user { align-self: flex-end; max-width: 82%; background: var(--bubble-out); border-radius: var(--radius-bubble); padding: 8px 14px; }
 .msg-user.other { background: transparent; padding: 0; }
-.msg-row.user:has(> .msg-line > .msg-user.other) { align-self: flex-start; align-items: flex-start; max-width: 100%; }
+.msg-row.user.other { align-self: flex-start; align-items: flex-start; max-width: 100%; }
 .msg-author { display: flex; align-items: center; margin: -1px 0 4px; font-weight: 500; color: var(--ink-muted); font-size: var(--fs-xs); gap: 5px; }
 .dock-opt { flex: 1; min-width: 0; display: flex; align-items: flex-start; gap: 10px; text-align: left; padding: 9px 12px; color: var(--ink); font: inherit; border-radius: 6px; box-shadow: none; border: 1px solid var(--line); background: var(--surface); }
 .dock-opt:hover { background: var(--surface-hover); }
@@ -2787,15 +2787,14 @@ input[type="file"]::file-selector-button {
 }
 input[type="file"]::file-selector-button:hover { background: var(--surface-hover); }
 
-/* Disclosure: a chevron instead of the browser's ▶ (summaries that draw their own icon keep it). */
-summary { list-style: none; }
+/* Disclosure: a chevron instead of the browser's ▶ (no :has(svg): no summary of the app draws its own icon). */
+summary { list-style: none; display: flex; align-items: center; gap: 6px; }
 summary::-webkit-details-marker { display: none; }
-summary:not(:has(svg)) { display: flex; align-items: center; gap: 6px; }
-summary:not(:has(svg))::before {
+summary::before {
   content: ""; flex: none; width: 14px; height: 14px; background: currentColor; opacity: 0.7; transition: transform 0.15s;
   mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m9 18 6-6-6-6'/%3E%3C/svg%3E") center / contain no-repeat;
 }
-details[open] > summary:not(:has(svg))::before { transform: rotate(90deg); }
+details[open] > summary::before { transform: rotate(90deg); }
 
 /* Icon (web/ui/parts.tsx): an icon of web/icons.tsx in a box that sits in the text's middle. */
 .icon { display: inline-flex; align-items: center; justify-content: center; flex: none; vertical-align: middle; }
