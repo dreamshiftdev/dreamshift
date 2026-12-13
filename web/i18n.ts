@@ -93,7 +93,7 @@ export type Vars = Record<string, string | number>;
 
 function interpolate(text: string, vars?: Vars): string {
   if (!vars) return text;
-  return text.replace(/\{(\w+)\}/g, (match, key: string) => (key in vars ? String(vars[key]) : match));
+  return text.replace(/\{(\w+)\}/g, (match, key: string) => (Object.hasOwn(vars, key) ? String(vars[key]) : match));
 }
 
 // A key may carry a context after "##" when one English word needs two German ones: t('Archive##verb') shows
@@ -105,7 +105,8 @@ export function englishOf(key: string): string {
 
 function rawText(lang: Lang, key: string): string {
   if (lang === 'en') return englishOf(key);
-  return DICTS[lang]?.[key] ?? englishOf(key);
+  const dict = DICTS[lang];
+  return dict && Object.hasOwn(dict, key) ? dict[key] : englishOf(key);
 }
 
 export function translate(lang: Lang, key: string, vars?: Vars): string {
@@ -134,7 +135,7 @@ export function translateNodes(lang: Lang, key: string, vars: Record<string, Rea
   const parts = raw.split(/\{(\w+)\}/);
   return parts.map((part, i) => {
     if (i % 2 === 0) return part;
-    const v = part in vars ? vars[part] : `{${part}}`;
+    const v = Object.hasOwn(vars, part) ? vars[part] : `{${part}}`;
     return createElement(Fragment, { key: i }, v);
   });
 }

@@ -49,7 +49,7 @@ function allTemplates(): Template[] {
   return templates;
 }
 
-const fill = (text: string, vars: Record<string, string>) => text.replace(/\{(\w+)\}/g, (m, k: string) => (k in vars ? vars[k] : m));
+const fill = (text: string, vars: Record<string, string>) => text.replace(/\{(\w+)\}/g, (m, k: string) => (Object.hasOwn(vars, k) ? vars[k] : m));
 
 /** A part that is itself a server text: the table, else any UI word of the same text (a status name), else a list. */
 function deep(dict: Record<string, string>, s: string, depth: number): string {
@@ -65,8 +65,8 @@ function deep(dict: Record<string, string>, s: string, depth: number): string {
 const cache = new Map<string, string>();
 
 function translateIn(dict: Record<string, string>, s: string, depth: number, nested: boolean): string | null {
-  if (s in DE_SERVER) return dict[s] ?? s;
-  if (nested && s in DE) return DE[s];
+  if (Object.hasOwn(DE_SERVER, s)) return dict[s] ?? s;
+  if (nested && Object.hasOwn(DE, s)) return DE[s];
   if (depth > 3) return null;
   for (const tpl of allTemplates()) {
     const m = tpl.re.exec(s);
