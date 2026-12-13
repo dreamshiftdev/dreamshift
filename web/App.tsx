@@ -3544,6 +3544,30 @@ export function App() {
     setSide(false);
     changePanel(t, (s) => openTab(s, id));
   }, [changePanel]);
+  // The side panel over the whole window, its tabs included (the expand button in the tab row, ⇧V; Esc ends it).
+  const [panelFull, setPanelFull] = useState(false);
+  const panelTabsRef = useRef(false);
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (isTyping(e) || inOverlay(e)) return;
+      if (e.key === "V" && e.shiftKey && !e.metaKey && !e.ctrlKey && !e.altKey && panelTabsRef.current) {
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        setPanelFull((f) => !f);
+      } else if (e.key === "Escape" && panelFull && !document.querySelector("dialog[open], .modal, .palette")) {
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        setPanelFull(false);
+      }
+    };
+    const onToggle = () => panelTabsRef.current && setPanelFull((f) => !f);
+    window.addEventListener("keydown", onKey, true);
+    window.addEventListener(PREVIEW_FULL, onToggle);
+    return () => {
+      window.removeEventListener("keydown", onKey, true);
+      window.removeEventListener(PREVIEW_FULL, onToggle);
+    };
+  }, [panelFull]);
   // A file path in the chat (inline code, md.tsx): opens in the open task's Files tab when it names a file of its folder.
   useEffect(() => {
     const on = (e: Event) => {
@@ -4101,11 +4125,11 @@ export function App() {
       },
       {
         id: "preview-full",
-        label: tr("Preview: full screen"),
+        label: tr("Side panel: full screen"),
         group: "This task",
         keys: "⇧ V",
         hint: tr("Esc goes back next to the chat"),
-        when: showPreview,
+        when: !!panelOpen,
         run: () => window.dispatchEvent(new Event(PREVIEW_FULL)),
       },
       {
@@ -6527,6 +6551,8 @@ export function App() {
   // The right panel: not beside a page (Later, Scheduled, a Bot's settings, …), which takes the chat's place.
   // On a phone only with the chat on screen (not over the task list).
   const panelHere = pageView || (phone && !phoneChat && !creating) ? null : panelOpen;
+  panelTabsRef.current = panelHere === "tabs";
+  const panelFullHere = panelFull && panelHere === "tabs";
   // The setup session's checklist takes the right column while the panel shows nothing.
   const railHere = !panelHere && !besideSettings && setupTaskOpen && !creating && !pageView;
   // Details beside the chat: only while the side panel shows nothing (either one of the two).
@@ -7313,6 +7339,8 @@ export function App() {
         onPick={openTool}
         onClose={closeToolTab}
         onHide={task && !creating ? hideTaskPanel : undefined}
+        full={panelFullHere}
+        onFull={() => setPanelFull((f) => !f)}
       >
         {Object.entries(previews).filter(([, link]) => !link.closed).map(([id, link]) => (
           <ArtifactPane

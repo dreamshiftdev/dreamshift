@@ -674,33 +674,8 @@ export function ArtifactPane({ preview: given, onClose, hidden, onFail, taskId, 
       window.removeEventListener(DEV_RESTART, onEv);
     };
   }, [hidden, dev]);
-  // Full screen (the expand button, ⇧V): the pane covers the whole window; Esc or the button again ends it.
-  const [full, setFull] = useState(false);
-  useEffect(() => {
-    if (hidden) setFull(false);
-  }, [hidden, preview.url]);
-  useEffect(() => {
-    if (hidden) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (isTyping(e)) return;
-      if (e.key === "V" && e.shiftKey && !e.metaKey && !e.ctrlKey && !e.altKey) {
-        e.preventDefault();
-        e.stopImmediatePropagation();
-        setFull((f) => !f);
-      } else if (e.key === "Escape" && full && !document.querySelector("dialog[open], .modal, .palette")) {
-        e.preventDefault();
-        e.stopImmediatePropagation();
-        setFull(false);
-      }
-    };
-    const onToggle = () => setFull((f) => !f);
-    window.addEventListener("keydown", onKey, true);
-    window.addEventListener(PREVIEW_FULL, onToggle);
-    return () => {
-      window.removeEventListener("keydown", onKey, true);
-      window.removeEventListener(PREVIEW_FULL, onToggle);
-    };
-  }, [hidden, full]);
+  // Full screen is the side panel's (RightPanel.tsx, ⇧V): its tabs stay on screen.
+  const full = false;
   useEffect(() => {
     if (hidden || !shown) return;
     const onKey = (e: KeyboardEvent) => {
@@ -844,21 +819,6 @@ export function ArtifactPane({ preview: given, onClose, hidden, onFail, taskId, 
         >
           <I.external />
         </IconButton>
-        <IconButton
-          on={full}
-          className={full ? "on" : undefined}
-          onClick={() => setFull((f) => !f)}
-          tip={full ? tr("Back next to the chat · ⇧V or Esc") : tr("Full screen · ⇧V")}
-          label={full ? tr("Exit full screen") : tr("Full screen")}
-        >
-          {full ? <I.shrink /> : <I.expand />}
-        </IconButton>
-        {/* Beside the chat the panel's tab has the ×; full screen has no tab strip, so it keeps its own. */}
-        {full && (
-          <IconButton onClick={onClose} tip={tr("Close preview · V")} label={tr("Close preview")}>
-            <I.close />
-          </IconButton>
-        )}
       </div>
       {picking && (
         <div className="preview-note pick-note">

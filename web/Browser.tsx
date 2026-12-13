@@ -580,7 +580,7 @@ export function ServerBrowser({
       if (t?.closest?.('.bp-pickbox, .bp-overlay')) return; // the note box and the banners handle their own keys
       if (!inStage) {
         const typing = isTyping(e);
-        if (e.key === 'V' && e.shiftKey && !e.metaKey && !e.ctrlKey && !e.altKey && !typing && onDock) {
+        if (e.key === 'V' && e.shiftKey && !e.metaKey && !e.ctrlKey && !e.altKey && !typing && onDock && !docked) {
           e.preventDefault();
           onDock(!docked);
           return;
@@ -930,7 +930,7 @@ export function ServerBrowser({
           {tr(coarse ? (fit ? 'Desktop site' : 'Mobile site') : 'Fit')}
         </Button>
         </div>
-        {onDock && (
+        {onDock && !docked && (
           <IconButton onClick={() => onDock(!docked)} tip={tr(docked ? 'Full screen · ⇧V' : 'Dock right of the chat · ⇧V')} label={tr(docked ? 'Full screen' : 'Dock')}>
             {docked ? <I.expand /> : <I.dock />}
           </IconButton>

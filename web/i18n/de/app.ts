@@ -738,4 +738,5 @@ export const DE_APP: Record<string, string> = {
   'Open in the preview': 'In der Vorschau öffnen',
   'Pages': 'Seiten',
   'Start it first': 'Erst starten',
+  'Side panel: full screen': 'Seitenbereich: Vollbild',
 };
