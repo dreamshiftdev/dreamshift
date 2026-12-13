@@ -287,10 +287,12 @@ function eventPayload(obj: Record<string, unknown>, ev: WebhookEvent): WebhookPa
   // GitHub repeats dozens of API links in every object (`*_url`, and `url` on api.github.com); the web link (`html_url`)
   // is the one worth reading. An account's page is left out too: every delivery names who sent it, so that link would
   // send it into any task that once printed it (taskForLinks).
+  // Sentry calls its alert page link `web_url`.
   let text = JSON.stringify(
     obj,
     function (this: Record<string, unknown>, k, v) {
-      if (k.endsWith('_url') && k !== 'html_url') return undefined;
+      const isSentryPage = ev.sender === 'Sentry' && k === 'web_url';
+      if (k.endsWith('_url') && k !== 'html_url' && !isSentryPage) return undefined;
       if (typeof v === 'string' && v.startsWith('https://api.github.com/')) return undefined;
       return k === 'html_url' && typeof this.login === 'string' ? undefined : v;
     },

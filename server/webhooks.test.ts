@@ -365,6 +365,37 @@ describe('HTTP trigger & management routes', () => {
     );
   });
 
+  test('Sentry: the task prompt includes the link to the alert page', async () => {
+    const { token } = webhooks.createWebhook(null, { name: 'Sentry' });
+    const alertUrl = 'https://sentry.io/organizations/test-org/issues/123/events/abc/';
+    const prompts: string[] = [];
+
+    await withServer(
+      (req, res) => {
+        const url = new URL(req.url ?? '/', 'http://127.0.0.1');
+        void routes.handleIncomingWebhook(req, res, url, {
+          startTask: async (_ctx, opts) => {
+            prompts.push(opts.prompt);
+            return { status: 201, body: { ok: true, taskId: 'task-1', created: true } };
+          },
+        });
+      },
+      async (baseUrl) => {
+        const response = await fetch(`${baseUrl}/webhook/${token}`, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json', 'sentry-hook-resource': 'event_alert' },
+          body: JSON.stringify({
+            action: 'triggered',
+            data: { event: { title: 'ReferenceError', web_url: alertUrl } },
+          }),
+        });
+        assert.equal(response.status, 201);
+      },
+    );
+    assert.equal(prompts.length, 1);
+    assert.ok(prompts[0].includes(alertUrl), 'the task prompt contains the Sentry alert page URL');
+  });
+
   test('management API blocks agents from creating or revoking webhooks and allows the person', async () => {
     const router = new Router();
     routes.register(router);
