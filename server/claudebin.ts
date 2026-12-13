@@ -86,6 +86,7 @@ export function resolveClaude(): string | null {
 
 /** The version of the Claude Code Taskdesk would use, when it is older than MIN_CLAUDE (for a plain "update it" message), else null. */
 export function claudeTooOld(): { path: string; version: string; min: string } | null {
+  if (process.env.TASKDESK_CLAUDE) return null; // the person's own choice (or a test's stand-in): never run to ask
   const p = resolveClaude();
   if (!p) return null;
   const text = claudeVersionText(p);
