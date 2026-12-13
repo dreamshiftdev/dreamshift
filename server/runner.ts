@@ -1387,6 +1387,7 @@ export const agentDevices = (task: Pick<Task, 'owner'>) => ({
   computer: isServer() ? computerPlatform(task.owner ?? null) : null,
   cua: isServer() ? computerCua(task.owner ?? null) : null,
   captchaOnComputer: isServer() ? getSettings(task.owner ?? null).captchaOnComputer !== false : false,
+  language: getSettings(task.owner ?? currentPerson()).language,
 });
 
 async function runTurn(task0: Task, text: string, mode: Mode, by: UserBy, askId?: string, redelivered = false, who = ownerName(task0), evIds: string[] = [], explain = false) {
