@@ -470,11 +470,16 @@ class Local {
     const [cmd, ...args] = this.command
     const p = spawn(cmd, args, { stdio: ['pipe', 'pipe', 'ignore'], cwd: os.homedir(), env: this.env })
     this.proc = p
-    readline.createInterface({ input: p.stdout }).on('line', line => this.onLine(line))
+    // A replaced child can still talk or exit while its successor starts: only the current one acts on this connector.
+    readline.createInterface({ input: p.stdout }).on('line', line => {
+      if (this.proc === p) this.onLine(line)
+    })
     const ended = err => {
+      if (this.proc !== p) return
+      this.proc = null
+      this.ready = null
       for (const { reject } of this.pending.values()) reject(err)
       this.pending.clear()
-      if (this.proc === p) (this.proc = null), (this.ready = null)
     }
     p.on('exit', () => ended(new Error(`${this.name} stopped`)))
     // A command that does not start (ENOENT, EACCES) emits 'error' and never 'exit': fail its calls at once.
@@ -483,16 +488,21 @@ class Local {
     p.stdin.on('error', () => {})
     this.ready = (async () => {
       const init = await this.call('initialize', { protocolVersion: PROTOCOL, capabilities: { roots: { listChanged: false } }, clientInfo: { name: 'taskdesk-gateway', version: '1' } }, 120_000)
-      this.write({ jsonrpc: '2.0', method: 'notifications/initialized' })
+      if (this.proc === p) this.write({ jsonrpc: '2.0', method: 'notifications/initialized' })
       return init
     })()
-    this.ready.catch(() => this.stop())
+    this.ready.catch(() => {
+      if (this.proc === p) this.stop()
+    })
     return this.ready
   }
   stop() {
     this.proc?.kill('SIGTERM')
     this.proc = null
     this.ready = null
+    // Its exit handler will no longer act, so settle its calls now.
+    for (const { reject } of this.pending.values()) reject(new Error(`${this.name} stopped`))
+    this.pending.clear()
     this.onStop?.()
   }
   touch() {
