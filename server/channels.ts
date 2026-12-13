@@ -29,6 +29,7 @@ import { DATA_DIR, getEvents, getTask, listTasks, onChange, type ChatEvent, type
 import { joinVoice, saveVoice, voiceResult } from './voice.ts';
 import { agentEntry, appendChat } from './chatlog.ts';
 import { uploadsDir } from './routes/media.ts';
+import { safeFileName } from './filenames.ts';
 import { DEFAULT_SERVICE, findSecret, oldStoresRead, pw, putSecret, removeSecret, serverSecret } from './secrets.ts';
 import { archivedSecretOf } from './pwstore.ts';
 import { getSettings, type Language } from './settings.ts';
@@ -153,7 +154,7 @@ export function readJson<T>(file: string, fallback: T): T {
   }
 }
 
-/** The plain keys of a messenger: kept as secrets in the person's vaults (Settings › Secrets, secrets.ts), under
+/** The plain keys of a messenger: kept as secrets in the person's vaults (Settings › Keys, secrets.ts), under
  *  these names; secret.json keeps only the rest (an email account's servers). */
 export const MESSENGER_KEYS: Partial<Record<ChannelId, Record<string, string>>> = {
   telegram: { token: 'MESSENGER_TELEGRAM_TOKEN' },
@@ -381,7 +382,7 @@ export function cardAsk(ev: AskEv, buttons = false, lang: Language = 'en', repea
     const hint = ev.input ? `${how} or answer in your own words.` : ev.multi ? (buttons ? 'Tap one, or write several numbers (e.g. 1, 3).' : 'Answer with one or more numbers (e.g. 1, 3), or write.') : `${how}, or write.`;
     lines.push('', `_${tr(hint)}_`);
   }
-  for (const c of ev.commands ?? []) lines.push('', `▶ ${c.label}:`, '```' + c.command + '```');
+  for (const c of ev.commands ?? []) lines.push('', `▶ ${c.label}:`, '```\n' + c.command + '\n```');
   if (ev.commands?.length) lines.push(`_${tr('Commands run from the Taskdesk app.')}_`);
   if (ev.approval) lines.push('', `🔑 ${ev.approval.label ? tr(`${ev.approval.label} waits in the Taskdesk app.`) : tr('A passkey approval waits in the Taskdesk app.')}`);
   if (ev.browser) lines.push('', `🔐 ${tr('A sign-in waits in the Taskdesk live view:')} ${ev.browser}`);
@@ -586,7 +587,7 @@ export function wavOf(audio: Buffer): Promise<Buffer> {
 
 /** A file the person sent, under their uploads folder (the agent reads it by path; /media knows whose it is). */
 export function saveFile(buf: Buffer, name: string, tag: string, person: string | null): string {
-  const safe = path.basename(name).replace(/[^\w.\- ]+/g, '_').slice(-120) || 'file';
+  const safe = safeFileName(name, 'file');
   const dir = path.join(uploadsDir(person), new Date().toISOString().slice(0, 10));
   fs.mkdirSync(dir, { recursive: true });
   const file = path.join(dir, `${Date.now().toString(36)}-${tag}-${safe}`);

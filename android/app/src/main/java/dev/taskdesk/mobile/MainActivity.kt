@@ -307,7 +307,7 @@ class MainActivity : ComponentActivity() {
                 val taskList: @Composable () -> Unit = { taskListFor(null) }
                 val media = remember(pairing) { MediaLoader(pairing?.let { Api(it) }, cacheDir) }
                 val voiceOn = me?.micShown != false
-                // Every link of a message follows Settings › Behavior › Open links (LinkOpening), like the iPhone's root openURL.
+                // Every link of a message follows Settings › Tasks and replies › Open links (LinkOpening), like the iPhone's root openURL.
                 val links = remember { object : androidx.compose.ui.platform.UriHandler { override fun openUri(uri: String) = LinkOpening.open(this@MainActivity, uri) } }
                 CompositionLocalProvider(LocalMedia provides media, androidx.compose.ui.platform.LocalUriHandler provides links) {
                 dev.taskdesk.mobile.ui.WideFrame(
@@ -401,7 +401,7 @@ class MainActivity : ComponentActivity() {
                                 servers = dev.taskdesk.mobile.ui.ServerChoice.of(servers, serverKey, onSwitch = { store.switchServer(it) }, onAdd = { store.addingServer.value = true }),
                                 onRemove = { store.removeServer(it) },
                             ) { subpage.value = null }
-                            else if (sub == "connectors") dev.taskdesk.mobile.ui.ConnectorsScreen(Api(pairing!!), loginReturn, offline, onBroken = { store.brokenLogins.value = it }) { subpage.value = null }
+                            else if (sub == "connectors") dev.taskdesk.mobile.ui.ConnectorsScreen(Api(pairing!!), loginReturn, offline, onBroken = { store.brokenLogins.value = it }, onOpenTask = { tid -> subpage.value = null; store.openNew(tid) }) { subpage.value = null }
                             else dev.taskdesk.mobile.ui.ProtectedScreen(store.vault) { subpage.value = null }
                         }
                         // "Share to…": what another app shared, for New task or any session I may write into (like
@@ -627,6 +627,8 @@ class MainActivity : ComponentActivity() {
         openUrl = { url -> LinkOpening.open(this, url) },
         openBrowser = openBrowser,
         answer = store::answer,
+        stackPick = { st, c, k, note, skip, failed -> store.stackPick(id, st, c, k, note, skip, failed) },
+        stackUndo = { st, c -> store.stackUndo(id, st, c) },
     )
 
     /** Ctrl shortcuts reach the screen before any text field (Ctrl+Enter is the reply box's own, Composer.kt). */
@@ -699,7 +701,7 @@ class MainActivity : ComponentActivity() {
             val ok = store.pair(data)
             Toast.makeText(this, if (ok) tr("Connected.") else tr("Not a Taskdesk connection link."), Toast.LENGTH_LONG).show()
         }
-        // A Taskdesk network invite link (Settings › Places › Taskdesk network › Add a phone): the pairing screen shows the progress.
+        // A Taskdesk network invite link (Settings › Environments › Taskdesk network › Add a phone): the pairing screen shows the progress.
         // Show the error in the pairing screen (or in-app ToastBar when already paired) instead of a system Toast,
         // which Android truncates after two lines (#1358).
         if (data != null && data.startsWith("taskdesk://join")) {
@@ -743,6 +745,8 @@ class MainActivity : ComponentActivity() {
             }
             // A to-do reminder (push.ts `notifyTodo`, `open: todos`): the to-do list (Issues on a server that has them).
             "todos" -> store.openTodos()
+            // Settings › Connectors (with Connect a service), e.g. for screenshots: `am start … --es open connectors`.
+            "connectors" -> { store.setTab(Store.Tab.SETTINGS); subpage.value = "connectors" }
         }
     }
 

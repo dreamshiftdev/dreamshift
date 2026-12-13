@@ -3,7 +3,7 @@ import { ariaKeys } from "./keys.ts";
 import { withFace } from "./botface.ts";
 import { BotFace, parseFace } from "./BotFace.tsx";
 import { deferSend, keptKey, RefChips, useAttachments } from "./Attach.tsx";
-import { deleteRef, dropRef, goneRefs, imageRef, insertRef, parseFileLine, refParts } from "./imagerefs.ts";
+import { dropRef, goneRefs, imageRef, insertRef, parseFileLine, refParts } from "./imagerefs.ts";
 import { DictationState, useDictation, useVoice, VoiceBar, VoiceError, VoiceHead, VoiceLive, VoiceMic, VOICE_CANCEL, VOICE_RETRY, isVoiceCancelKey, isVoiceKey, isVoiceRetryKey } from "./Voice.tsx";
 import { around, dictate, insertAt, showBox, takeWorking, type Dictated } from "./voicetext.ts";
 import { watchDictationEdits } from "./dictlearn.ts";
@@ -76,6 +76,7 @@ const tipFor = (task: Task, action: OwnerAction, tip: string) => (canDo(task, ac
 const ASK_KEY = "taskdesk:ask";
 
 import { toItems, type Ev, type Item, type Tool } from "./chatitems.ts";
+import { StackRow } from "./Stack.tsx";
 
 /** An "Explain" click as a short message: only what it asks about, not the whole instruction to the agent. */
 function explainText(text: string): string {
@@ -2592,6 +2593,8 @@ export function Chat(props: {
       // An open card shows at the end of the chat (OpenCards); a past one stays here, whole.
       if (live && askIsOpen(ev) && !byMsg.has(ev.id)) return null;
       return <AskCard key={ev.id} ev={ev} task={task} by={isMultiplayer() ? answeredBy(events ?? [], ev.id, task) : undefined} runs={cardRuns(events ?? [], ev)} answer={answers[ev.id]} />;
+    case "stack":
+      return <StackRow key={ev.id} stack={ev} />;
     case "done":
       return ev.id === dock.done?.id ? null : <DoneCard key={ev.id} ev={ev} answer={dones[ev.id]} />;
     case "orchestrator":
@@ -3068,17 +3071,6 @@ export function Chat(props: {
                   e.preventDefault();
                   moveQuote(e.key === "ArrowUp" ? -1 : 1);
                   return;
-                }
-                // An image label goes as a whole, like a chip (imagerefs.ts).
-                const ta = e.currentTarget;
-                if ((e.key === "Backspace" || e.key === "Delete") && ta.selectionStart === ta.selectionEnd && !e.altKey && !e.metaKey && !e.ctrlKey) {
-                  const r = deleteRef(ta.value, ta.selectionStart, e.key === "Backspace");
-                  if (r) {
-                    e.preventDefault();
-                    setDraft(r.text);
-                    requestAnimationFrame(() => composerRef.current?.setSelectionRange(r.caret, r.caret));
-                    return;
-                  }
                 }
                 if (slashItems && !e.altKey && !e.metaKey && !e.ctrlKey && !e.nativeEvent.isComposing) {
                   const n = slashItems.length;

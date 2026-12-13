@@ -350,6 +350,9 @@ struct ChatEvent: Codable, Identifiable, Equatable {
     /// slimEvents), so the phone builds the same steps as the web (Plan.swift).
     var args: String?
     var result: String?
+    /// A decision stack (kind "stack", server/stack.ts; Stack.swift): its title and cards. `closed` says why it closed.
+    var title: String?
+    var cards: [StackCard]?
     struct TaskRef: Codable, Equatable { var id: String; var title: String }
     /// `report`: a bug report offer's report id (kind "bug", server bugreport.ts offerReport).
     /// `to`, `from`: a Bot takeover offer (kind "takeover", server handover.ts): the person it is offered to and the
@@ -427,7 +430,7 @@ struct PlaceItem: Codable, Hashable, Identifiable {
     var name: String
     var `default`: Bool
     var status: Status?
-    /// Unarchived tasks that run there (Settings › Places); nil for Auto and older servers.
+    /// Unarchived tasks that run there (Settings › Environments); nil for Auto and older servers.
     var tasks: Int?
     /// An SSH place's host (alias or user@host); nil for this server, the person's computer and Auto.
     var ssh: String?
@@ -460,6 +463,15 @@ struct LoginsPage: Codable, Equatable {
     var secrets: [LoginSecret]
     var broken: [LoginBroken]
     var at: String?
+    /// Connect a service: the most used services of the catalog, each with the connector that has it (nil: not
+    /// connected). Older servers: nil.
+    var catalog: [LoginCatalogItem]?
+}
+struct LoginCatalogItem: Codable, Equatable, Identifiable {
+    var id: String
+    var title: String
+    var about: String
+    var connected: String?
 }
 struct LoginConnector: Codable, Equatable, Identifiable {
     var name: String
@@ -1107,7 +1119,7 @@ struct API {
         struct Resp: Codable { var providers: [ProviderUsage] }
         return try JSONDecoder().decode(Resp.self, from: await send("/api/providers", timeout: 35)).providers
     }
-    /// Settings › Usage of the web: list price, actually paid, subscriptions and breakdowns of the last `days` days.
+    /// Settings › Usage and costs of the web: list price, actually paid, subscriptions and breakdowns of the last `days` days.
     func usage(days: Int) async throws -> UsageSummary {
         try JSONDecoder().decode(UsageSummary.self, from: await send("/api/usage?days=\(days)", timeout: 40))
     }
@@ -1154,6 +1166,12 @@ struct API {
     }
     /// One attachment, saved where the agent can read it; the message then names `path`.
     // Logins: read, log in again (the provider's page; it ends on taskdesk://logins), check, replace a key.
+    /// The brief of the task that connects one service of the catalog (server/routes/connectors.ts), the web's too.
+    func connectPrompt(_ id: String) async throws -> String {
+        struct R: Decodable { var prompt: String }
+        let q = id.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? id
+        return try JSONDecoder().decode(R.self, from: await send("/api/connectors/prompt?id=\(q)")).prompt
+    }
     func logins() async throws -> LoginsPage { try JSONDecoder().decode(LoginsPage.self, from: await send("/api/logins", timeout: 60)) }
     func loginsBroken() async throws -> Int {
         struct S: Codable { var broken: Int }
@@ -1194,7 +1212,7 @@ struct API {
     func askServerUpdate(_ body: [String: Any]) async throws -> ServerUpdate {
         try JSONDecoder().decode(ServerUpdate.self, from: await send("/api/server-update", method: "POST", body: body, timeout: 15))
     }
-    // Settings › Care (routes/care.ts): the status, and the person's own care settings (`repair`, `reports`, `nightly`).
+    // Settings › Maintenance (routes/care.ts): the status, and the person's own care settings (`repair`, `reports`, `nightly`).
     func care() async throws -> CareStatus { try JSONDecoder().decode(CareStatus.self, from: await send("/api/care", timeout: 15)) }
     func setCare(_ body: [String: Any]) async throws -> CareStatus {
         try JSONDecoder().decode(CareStatus.self, from: await send("/api/care/settings", method: "POST", body: body, timeout: 15))
@@ -1304,7 +1322,7 @@ struct API {
         }
     }
 
-    /// The person's speech languages (Settings › Voice, GET /api/dictate), for Apple's speech to text on this phone.
+    /// The person's speech languages (Settings › Dictation, GET /api/dictate), for Apple's speech to text on this phone.
     /// Nil when Taskdesk cannot be reached (then the last known list counts).
     func dictateLanguages() async -> [String]? {
         guard let data = try? await send("/api/dictate", timeout: 4),

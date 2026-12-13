@@ -107,7 +107,7 @@ fun PairScreen(onPair: (String) -> Boolean, onBack: (() -> Unit)? = null, joinin
         }
         Text(if (adding) tr("Add server") else tr("Connect to Taskdesk"), style = MaterialTheme.typography.headlineSmall, color = p.ink)
         Text(
-            tr("Scan any Taskdesk code: your server's setup code, a computer code or a phone code from Settings › Places › Taskdesk network."),
+            tr("Scan any Taskdesk code: your server's setup code, a computer code or a phone code from Settings › Environments › Taskdesk network."),
             color = p.inkMuted,
         )
         if (joinError != null) Text(joinError, color = MaterialTheme.colorScheme.error)

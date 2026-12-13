@@ -81,7 +81,7 @@ export type MacKey = {
   at?: number;
   text?: string;
   signature?: string;
-  /** `computer`: the computer set itself up (Settings › Passwords › This computer, the person's own click): it holds its
+  /** `computer`: the computer set itself up (Settings › Passwords and keys › This computer, the person's own click): it holds its
    *  own vaults and approves them with Touch ID without a phone. A paired phone signs the same key later (`text`,
    *  `signature`) and seals its own vaults to it too (linking). Missing: added by the phone after the pairing. */
   by?: 'computer';
@@ -117,7 +117,7 @@ export type MacVaults = { slugs: string[]; at: number };
 export type MacPairing = { phoneKey: string; loginsKey: string | null; host: string; at: number; platform?: 'windows' | 'linux'; node?: string };
 /** `paused`: vault slug → until when 1Password limits its reads (a rate limit the iPhone or the Mac hit): no device is
  *  asked to read it before then, the agent is told at once (vaulterrors.ts). */
-/** `removed`: 1Password vault slug → when the person removed it (Settings › Passwords). The computer forgets its token
+/** `removed`: 1Password vault slug → when the person removed it (Settings › Passwords and keys). The computer forgets its token
  *  for it (items-forget) and its lists no longer bring the vault back, unless it was set up there again since. */
 type PersonCfg = { key?: PhoneKey; computers?: MacKey[]; /** Before several computers (12.2026): read into `computers` until COMPUTERS_COMPAT_UNTIL. */ mac?: MacKey; paired?: MacPairing; vaults: VaultCfg[]; minutes?: number; macVaults?: MacVaults; paused?: Record<string, number>; removed?: Record<string, number> };
 
@@ -514,7 +514,7 @@ export function registerComputerKey(person: string, input: { publicKey: unknown;
   // before several computers has none and stands for the default computer) only with `replace`: its copies go.
   // A key without a node is the one computer of before several computers: "Set up again" there (replace) swaps it.
   const before = list.find((m) => (node && m.node === node) || (!m.node && (input.node === undefined || replace)));
-  if (before && !replace) throw new Error(`${before.host} is set up for passwords already with another key. Remove it first (Settings › Passwords), then set up this computer.`);
+  if (before && !replace) throw new Error(`${before.host} is set up for passwords already with another key. Remove it first (Settings › Passwords and keys), then set up this computer.`);
   if (before) dropComputer(person, c, before.publicKey);
   const m: MacKey = { publicKey, host, requestedAt: now, at: now, by: 'computer', ...bound, ...computerFacts(input), ...(node ? { node } : {}) };
   c.computers = [...(c.computers ?? []), m];
@@ -629,7 +629,7 @@ export function putVault(person: string, input: { /** Taskdesk's own vaults (pws
     const toPhone = input.sealed !== undefined && input.sealed !== null;
     const toMac = input.sealedMac !== undefined && input.sealedMac !== null;
     // Each device holds its own copy: the phone's, the computer's, or both. A vault needs at least one of them.
-    if (!toPhone && !toMac) throw new Error(c.key || c.computers?.length ? 'An on-request vault needs its token sealed to your phone or your computer.' : 'No phone or computer key yet: set up the phone app (Settings → Protected → Website logins) or this computer (Settings › Passwords › This computer).');
+    if (!toPhone && !toMac) throw new Error(c.key || c.computers?.length ? 'An on-request vault needs its token sealed to your phone or your computer.' : 'No phone or computer key yet: set up the phone app (Settings → Protected → Website logins) or this computer (Settings › Passwords and keys › This computer).');
     if (toPhone) {
       if (!c.key) throw new Error('No phone key yet: on the phone, Settings → Protected → Website logins → Set up.');
       if (!isSealed(input.sealed, c.key.publicKey)) throw new Error('The sealed token does not fit the phone key the server has.');
@@ -756,7 +756,7 @@ export function setPhoneToken(person: string, input: { name: unknown; account: u
   const slug = slugOf(name);
   if (!name || name.length > 100 || !SLUG.test(slug)) throw new Error('A vault name is needed.');
   // The computer's own share (items-share) of a vault the person removed: refused. A setup (the person) adds it again.
-  if (fromComputer && !c.vaults.some((x) => x.slug === slug) && stillRemoved(c, slug, input.addedAt)) throw new Error(`${name} was removed in Settings › Passwords.`);
+  if (fromComputer && !c.vaults.some((x) => x.slug === slug) && stillRemoved(c, slug, input.addedAt)) throw new Error(`${name} was removed in Settings › Passwords and keys.`);
   if (!fromComputer && c.removed?.[slug] !== undefined) delete c.removed[slug];
   if (!c.key) throw new Error('No phone key yet: on the phone, Settings → Protected → Website logins → Set up.');
   if (!isSealed(input.sealed, c.key.publicKey)) throw new Error('The sealed token does not fit the phone key the server has.');
@@ -992,7 +992,7 @@ export function requestLogin(input: { person: string; taskId: string; taskTitle:
   return { grant: g, joined: false };
 }
 
-// ---------- keys (Settings › Secrets, server/secrets.ts) ----------
+// ---------- keys (Settings › Keys, server/secrets.ts) ----------
 
 /** The label a key's request shows where a login shows its site (phones, the computer's dialog). */
 export const keySite = (name: string) => `${name} (key)`;

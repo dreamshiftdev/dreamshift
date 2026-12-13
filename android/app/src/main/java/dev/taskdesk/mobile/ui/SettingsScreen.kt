@@ -68,11 +68,11 @@ class SettingsActions(
     val openTask: (String) -> Unit = {},
     val protected: (() -> Unit)? = null,
     val computer: (() -> Unit)? = null,
-    /** Settings › Usage of the web: what the work cost (UsageReportScreen). */
+    /** Settings › Usage and costs of the web: what the work cost (UsageReportScreen). */
     val usageReport: (() -> Unit)? = null,
     /** Add a Claude account or a provider key (AddAccountScreen); a shared server or a single computer (Me.addsAccounts). */
     val addAccount: (() -> Unit)? = null,
-    /** Settings › Places (DevicesScreen). */
+    /** Settings › Environments (DevicesScreen). */
     val devices: (() -> Unit)? = null,
     /** Settings › Notifications (NotificationsScreen): this phone's switch and one per kind. */
     val notifications: (() -> Unit)? = null,
@@ -87,7 +87,7 @@ class SettingsActions(
     val server: (() -> Unit)? = null,
     /** Loads the Server row's short state (ServerInfo.summary). */
     val loadServer: (suspend () -> ServerState?)? = null,
-    /** Settings › Care (CarePage): its status and the person's own care settings; null: no Care row (the demo). */
+    /** Settings › Maintenance (CarePage): its status and the person's own care settings; null: no Care row (the demo). */
     val loadCare: (suspend () -> dev.taskdesk.mobile.api.CareStatus)? = null,
     val setCare: (suspend (Map<String, Any?>) -> dev.taskdesk.mobile.api.CareStatus)? = null,
     /** Opens a link (a failure's upstream report). */
@@ -159,14 +159,14 @@ fun SettingsScreen(
         LazyColumn(Modifier.padding(pad).fillMaxSize()) {
             // The web's groups (and the iPhone's): App, AI, Access, Devices, then the paired Taskdesk.
             item { Head(tr("App")) }
-            item { SettingsRow(tr("Behavior"), value = SettingsRules.behaviorSummary(autoNext, me?.workingChip == true, me?.voice == false, linksInApp, chatFullWidth), onClick = { SettingsNav.page = "behavior" }) }
+            item { SettingsRow(tr("Tasks and replies"), value = SettingsRules.behaviorSummary(autoNext, me?.workingChip == true, me?.voice == false, linksInApp, chatFullWidth), onClick = { SettingsNav.page = "behavior" }) }
             item { SettingsRow(tr("Notifications"), value = notifySummaryText(dev.taskdesk.mobile.push.NotifyKinds.summary(TaskdeskApp.pushBuilt, systemOn, pushOn, pushOff)), enabled = actions.notifications != null, onClick = { actions.notifications?.invoke() }) }
             item { SetFoot(tr("How Taskdesk acts for you (cards, the list, voice, links), and which notifications reach this phone.")) }
 
             if (actions.loadCare != null && !demo) {
-                // Settings › Care, as on the web: updates, repairs, the nightly care run, bug reports and what failed lately.
+                // Settings › Maintenance, as on the web: updates, repairs, the nightly care run, bug reports and what failed lately.
                 item { Spacer8() }
-                item { SettingsRow(tr("Care"), onClick = { SettingsNav.page = "care" }) }
+                item { SettingsRow(tr("Maintenance"), onClick = { SettingsNav.page = "care" }) }
                 item { SetFoot(tr("How Taskdesk keeps itself healthy: updates, repairs at once, the nightly care run, bug reports and what failed lately.")) }
             } else {
                 item { Head(tr("Bug reports")) }
@@ -179,7 +179,7 @@ fun SettingsScreen(
             }
 
             item { Head(tr("AI")) }
-            item { SettingsRow(tr("Usage"), onClick = { SettingsNav.page = "usage" }) }
+            item { SettingsRow(tr("Usage and costs"), onClick = { SettingsNav.page = "usage" }) }
             item { SetFoot(tr("Your AI accounts and providers: how much of each limit is used, and what the work cost.")) }
 
             if (actions.connectors != null || actions.protected != null) {
@@ -199,7 +199,7 @@ fun SettingsScreen(
             if (actions.computer != null || actions.devices != null) {
                 item { Head(tr("Devices")) }
                 actions.computer?.let { c -> item { SettingsRow(tr("Your computer"), value = computerOnline?.let { if (it) tr("Connected") else tr("Offline") }, onClick = c) } }
-                actions.devices?.let { d -> item { SettingsRow(tr("Places"), onClick = d) } }
+                actions.devices?.let { d -> item { SettingsRow(tr("Environments"), onClick = d) } }
                 item { SetFoot(tr("Your computer: Run on my computer without asking, linking it with this phone, and on a Mac the Computer guard. Places: where agents run, and your computers and phones on the Taskdesk network.")) }
             }
 

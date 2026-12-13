@@ -84,14 +84,14 @@ internal fun rememberSystemNotifications(): Boolean {
     return on
 }
 
-/** Settings › Behavior, like the iPhone's BehaviorView: every switch of how Taskdesk acts, on one page. */
+/** Settings › Tasks and replies, like the iPhone's BehaviorView: every switch of how Taskdesk acts, on one page. */
 @Composable
 internal fun BehaviorPage(me: Me?, autoNext: Boolean, offline: Boolean, bugReports: BugReportsPage?, actions: SettingsActions, onBack: () -> Unit) {
     val ctx = LocalContext.current
     val inApp by LinkOpening.inApp.collectAsState()
     val quick by LinkOpening.quickLink.collectAsState()
     val liveLang by dev.taskdesk.mobile.LiveText.language.collectAsState()
-    SettingsPage(tr("Behavior"), onBack) { pad ->
+    SettingsPage(tr("Tasks and replies"), onBack) { pad ->
         LazyColumn(Modifier.padding(pad).fillMaxSize()) {
             // The app's language, the person's own setting (the web's Settings › Language): here at once, then on the server.
             item { Head(tr("Language")) }
@@ -149,7 +149,7 @@ private fun RadioRow(title: String, selected: Boolean, onClick: () -> Unit) {
     }
 }
 
-/** Settings › Usage, like the iPhone's UsageView: every AI provider as an equal, Claude accounts and the others by vendor. */
+/** Settings › Usage and costs, like the iPhone's UsageView: every AI provider as an equal, Claude accounts and the others by vendor. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun UsagePage(me: Me?, accounts: List<AccountUsage>, providers: List<ProviderUsage>, offline: Boolean, refreshing: Boolean, actions: SettingsActions, onBack: () -> Unit) {
@@ -157,7 +157,7 @@ internal fun UsagePage(me: Me?, accounts: List<AccountUsage>, providers: List<Pr
     LaunchedEffect(Unit) { actions.loadUsage() }
     val shown = SettingsRules.shownAccounts(accounts)
     val sections = SettingsRules.usageSections(shown, providers)
-    SettingsPage(tr("Usage"), onBack, actions = {
+    SettingsPage(tr("Usage and costs"), onBack, actions = {
         actions.addAccount?.let { a -> IconButton(onClick = a) { Icon(Icons.Filled.Add, tr("Add account")) } }
     }) { pad ->
         PullToRefreshBox(isRefreshing = refreshing, onRefresh = { if (!offline) actions.refreshUsage() }, modifier = Modifier.padding(pad).fillMaxSize()) {
@@ -363,7 +363,7 @@ private fun ReportRow(r: BugReportRow, onOpen: (() -> Unit)?) {
     Divider()
 }
 
-/** Settings › Behavior › Quick link: its button in the task list's bar, the page in a Custom Tab (it keeps its sign-ins). */
+/** Settings › Tasks and replies › Quick link: its button in the task list's bar, the page in a Custom Tab (it keeps its sign-ins). */
 @Composable
 internal fun QuickLinkButton() {
     val ctx = LocalContext.current
@@ -373,7 +373,7 @@ internal fun QuickLinkButton() {
 }
 
 
-/** Settings › Behavior › Language: Store.setLanguage of this activity (the same Store MainActivity holds). */
+/** Settings › Tasks and replies › Language: Store.setLanguage of this activity (the same Store MainActivity holds). */
 private fun setLanguage(ctx: android.content.Context, code: String) {
     var c: android.content.Context? = ctx
     while (c is android.content.ContextWrapper) {

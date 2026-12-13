@@ -245,8 +245,8 @@
  "Runs on": "Läuft auf",
  "Sat": "Sa",
  "Save": "Speichern",
- "Scan the phone code from Settings › Places › Taskdesk network › Add a phone, on a computer that is in already. The join link of your server's setup is for a computer: join with the desktop app there first.": "Scanne den Handy-Code aus Einstellungen › Orte › Taskdesk-Netzwerk › Handy hinzufügen, auf einem Computer, der schon drin ist. Der Beitrittslink aus der Einrichtung deines Servers ist für einen Computer: Tritt dort zuerst mit der Desktop-App bei.",
- "This code is for a computer. On a computer that is in already, open Settings › Places › Taskdesk network › Add a phone and scan that code.": "Dieser Code ist für einen Computer. Öffne auf einem Computer, der schon drin ist, Einstellungen › Orte › Taskdesk-Netzwerk › Handy hinzufügen und scanne diesen Code.",
+ "Scan the phone code from Settings › Environments › Taskdesk network › Add a phone, on a computer that is in already. The join link of your server's setup is for a computer: join with the desktop app there first.": "Scanne den Handy-Code aus Einstellungen › Umgebungen › Taskdesk-Netzwerk › Handy hinzufügen, auf einem Computer, der schon drin ist. Der Beitrittslink aus der Einrichtung deines Servers ist für einen Computer: Tritt dort zuerst mit der Desktop-App bei.",
+ "This code is for a computer. On a computer that is in already, open Settings › Environments › Taskdesk network › Add a phone and scan that code.": "Dieser Code ist für einen Computer. Öffne auf einem Computer, der schon drin ist, Einstellungen › Umgebungen › Taskdesk-Netzwerk › Handy hinzufügen und scanne diesen Code.",
  "Not a phone code": "Kein Handy-Code",
  "Search to-dos": "To-dos suchen",
  "Send": "Senden",
@@ -412,7 +412,7 @@
  "Haptics": "Haptik",
  "On (default): a light tap when you send, a firmer one when you answer a card, and one when the open task needs you or is done. Off: no taps from Taskdesk. The system's own haptics setting still applies. This device only.": "An (Standard): ein leichtes Tippen beim Senden, ein festeres, wenn du eine Karte beantwortest, und eines, wenn die offene Aufgabe dich braucht oder fertig ist. Aus: keine Taps von Taskdesk. Die Haptik-Einstellung des Systems gilt weiterhin. Nur dieses Gerät.",
  "Touch": "Berührung",
- "Scan the phone code from Settings › Places › Taskdesk network › Add a phone, on a computer that is in already. The invite link of your server's setup is for a computer: connect with the desktop app there first. No Tailscale needed. Server in your tailnet instead? Press **⇧I** on your computer and scan that code, with Tailscale on, on this {device} too.": "Scanne den Handy-Code aus Einstellungen › Orte › Taskdesk-Netzwerk › Handy hinzufügen, auf einem Computer, der schon drin ist. Der Einladungslink aus der Einrichtung deines Servers ist für einen Computer: Verbinde dich dort zuerst mit der Desktop-App. Kein Tailscale nötig. Server stattdessen in deinem Tailnet? Drück **⇧I** auf deinem Computer und scanne diesen Code, mit Tailscale an, auch auf diesem {device}.",
+ "Scan the phone code from Settings › Environments › Taskdesk network › Add a phone, on a computer that is in already. The invite link of your server's setup is for a computer: connect with the desktop app there first. No Tailscale needed. Server in your tailnet instead? Press **⇧I** on your computer and scan that code, with Tailscale on, on this {device} too.": "Scanne den Handy-Code aus Einstellungen › Umgebungen › Taskdesk-Netzwerk › Handy hinzufügen, auf einem Computer, der schon drin ist. Der Einladungslink aus der Einrichtung deines Servers ist für einen Computer: Verbinde dich dort zuerst mit der Desktop-App. Kein Tailscale nötig. Server stattdessen in deinem Tailnet? Drück **⇧I** auf deinem Computer und scanne diesen Code, mit Tailscale an, auch auf diesem {device}.",
  "No project": "Kein Projekt",
  "Open project": "Projekt öffnen",
  "{name}, {n}": "{name}, {n}",
@@ -423,5 +423,9 @@
  "Project instructions": "Projektanweisungen",
  "Default working folder": "Standard-Arbeitsordner",
  "No chats in this project yet.": "Dieses Projekt hat noch keine Chats.",
- "Could not load project chats.": "Projektchats konnten nicht geladen werden."
+ "Could not load project chats.": "Projektchats konnten nicht geladen werden.",
+ "Tasks and replies": "Aufgaben und Antworten",
+ "Maintenance": "Wartung",
+ "Usage and costs": "Nutzung und Kosten",
+ "Environments": "Umgebungen"
 }

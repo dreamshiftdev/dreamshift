@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// Settings › Care (docs/care.md), the web's Care section on the phone: how Taskdesk keeps itself healthy. Updates (the
+/// Settings › Maintenance (docs/care.md), the web's Care section on the phone: how Taskdesk keeps itself healthy. Updates (the
 /// Server page has Update now), repairs at once, the nightly care run, reports of problems in Taskdesk itself, bug
 /// reports and the failures of the last 7 days (a tap opens the task). Android's CarePage (ui/CarePage.kt) is the same
 /// page; the words come from CareRules (web/care.ts).
@@ -23,7 +23,7 @@ struct CareView: View {
             BugReportsSection()
             if let care { failures(care) }
         }
-        .navigationTitle(tr("Care"))
+        .navigationTitle(tr("Maintenance"))
         .navigationBarTitleDisplayMode(.inline)
         .task { await load() }
         .refreshable { await load() }

@@ -28,6 +28,7 @@ import { backfill } from './chatlog.ts';
 import { chatTaskId, inbound, inOrder, newChat as newChatCore, outgoingMd, registerChannel, saveFile, say, startChannels, toChatText, type Channel } from './channels.ts';
 import { MEDIA_MAX, readMediaFor, uploadsDir } from './routes/media.ts';
 import { getPerson } from './people.ts';
+import { setAside } from './setaside.ts';
 
 type Baileys = typeof import('baileys');
 type Socket = ReturnType<Baileys['makeWASocket']>;
@@ -139,12 +140,22 @@ export const chatNotesShown = (person: string | null, home: string) => `~/${path
 // ---------- config ----------
 
 export function readConfig(person: string | null): WaConfig {
+  // Only a missing file is a first start. One that does not read, or is not an object, is kept as
+  // `config.json.broken-<time>` (setaside.ts): the next change would otherwise write over the allowlist and the guests.
+  const file = configFile(person);
+  let raw: unknown;
   try {
-    const c = JSON.parse(fs.readFileSync(configFile(person), 'utf8')) as WaConfig;
-    return { allow: Array.isArray(c.allow) ? c.allow.map(normalizeNumber).filter((x): x is string => !!x) : [], taskId: c.taskId ?? null, replyTo: c.replyTo ?? null, avatar: c.avatar ?? null, guests: c.guests ?? {}, invites: c.invites ?? {}, line: c.line ?? null, notes: typeof c.notes === 'string' ? c.notes : null };
-  } catch {
+    raw = JSON.parse(fs.readFileSync(file, 'utf8'));
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code !== 'ENOENT') setAside(file, e);
     return { allow: [] };
   }
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+    setAside(file, new Error('not an object'));
+    return { allow: [] };
+  }
+  const c = raw as WaConfig;
+  return { allow: Array.isArray(c.allow) ? c.allow.map(normalizeNumber).filter((x): x is string => !!x) : [], taskId: c.taskId ?? null, replyTo: c.replyTo ?? null, avatar: c.avatar ?? null, guests: c.guests ?? {}, invites: c.invites ?? {}, line: c.line ?? null, notes: typeof c.notes === 'string' ? c.notes : null };
 }
 
 function writeConfig(person: string | null, patch: Partial<WaConfig>) {

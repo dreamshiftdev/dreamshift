@@ -106,11 +106,11 @@ export const DE_UNDO: Record<string, string> = {
 
   // WhatsApp
   'Linked WhatsApp': 'WhatsApp verbunden',
-  'Unlink it in Settings › Personal assistant › WhatsApp.': 'Trenne es unter Einstellungen › Persönlicher Assistent › WhatsApp.',
+  'Unlink it in Settings › Chat apps › WhatsApp.': 'Trenne es unter Einstellungen › Chat-Apps › WhatsApp.',
   'Unlinked WhatsApp': 'WhatsApp getrennt',
   'Link it again with a new QR code.': 'Verbinde es mit einem neuen QR-Code erneut.',
   'Changed who may write on WhatsApp': 'Geändert, wer auf WhatsApp schreiben darf',
-  'Change the list again in Settings › Personal assistant › WhatsApp.': 'Ändere die Liste unter Einstellungen › Persönlicher Assistent › WhatsApp erneut.',
+  'Change the list again in Settings › Chat apps › WhatsApp.': 'Ändere die Liste unter Einstellungen › Chat-Apps › WhatsApp erneut.',
   'Made a WhatsApp invite': 'WhatsApp-Einladung erstellt',
   'The code is out; it runs out after 24 h.': 'Der Code ist raus; er läuft nach 24 h ab.',
   'Started a new WhatsApp chat': 'Neuen WhatsApp-Chat gestartet',

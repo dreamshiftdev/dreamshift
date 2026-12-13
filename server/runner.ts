@@ -1,4 +1,7 @@
 // Runs Claude Code sessions for tasks and lets the orchestrator drive them on.
+import { resumeStackFlushes, setStackNames, setStackSender, stackWaitsIn } from './stackflow.ts';
+import { parseDecision, type Decision } from './decision.ts';
+import { SESSION_FILE_CAP, capOutput } from './capout.ts';
 import { codexRewindPoint, compactCodexThread, compactRequest, forkCodexThread, lastCodexTurn, readCodexContext, revertCodexThread } from './codexcontext.ts';
 import { BRIEF_TITLE_SYSTEM, briefTitlePrompt, mayRetitle, parseBriefTitle } from './firsttitle.ts';
 import { notABug, offerReport, reportRepo } from './bugreport.ts';
@@ -92,6 +95,7 @@ import { LimitBook, byRoom, quotaText, resetsIn, roomOf, sameKindFirst, signedOu
 import { looksReady, smallAskProvider, subscriptionOf, subscriptionsFor } from './modelready.ts';
 import {
   type ChatEvent,
+  type FreshRun,
   type SessionRef,
   type Task,
   type UserBy,
@@ -282,6 +286,20 @@ export function keyRefused(texts: (string | null | undefined)[]): string | null 
   for (const t of texts) {
     const line = t?.trim().split('\n')[0]?.trim();
     if (line && KEY_ERROR_START.test(line) && KEY_REFUSED.test(line)) return line.slice(0, 200);
+  }
+  return null;
+}
+
+/** The model takes fewer images per request than the session holds (screenshots of browser tools add up): "API Error:
+ *  400 This request has more images than the limit of 4." Resuming the same session fails the same way every time, so
+ *  the task starts a new session with the conversation so far (text only). Gives the limit (0 when the error names
+ *  none), or null for other texts. Only text that starts like an error counts, as in keyRefused. */
+const IMAGE_LIMIT = /more images than the limit of (\d+)|too many images|at most (\d+) images|maximum of (\d+) images|image limit/i;
+export function imageLimit(texts: (string | null | undefined)[]): number | null {
+  for (const t of texts) {
+    const line = t?.trim().split('\n')[0]?.trim();
+    const m = line && KEY_ERROR_START.test(line) ? line.match(IMAGE_LIMIT) : null;
+    if (m) return Number(m[1] ?? m[2] ?? m[3] ?? 0);
   }
   return null;
 }
@@ -937,6 +955,21 @@ function sessionHooks(task: Task, fresh: boolean, here: boolean): Options['hooks
   return { ...(chat ?? {}), ...(steps ? { UserPromptSubmit: steps } : {}), ...(heavy ? { PreToolUse: heavy } : {}) };
 }
 
+/** The fresh run (of possibly several ended ones with an open card, #1812) whose own card `freshSession` names, or
+ *  null when it names none of them (also when there are none to search). */
+export function freshCardFor(cards: FreshRun[] | null | undefined, freshSession: string | undefined): FreshRun | null {
+  if (!cards?.length || !freshSession) return null;
+  return cards.find((c) => c.sessionId === freshSession) ?? null;
+}
+
+/** `cards` with `used` taken out (by identity): the other fresh runs' open cards (#1812) stay, so their own answer
+ *  still finds them later. `null`, not an empty array, once none are left. */
+export function withoutFreshCard(cards: FreshRun[] | null | undefined, used: FreshRun | null): FreshRun[] | null {
+  if (!cards?.length) return null;
+  const rest = used ? cards.filter((c) => c !== used) : cards;
+  return rest.length ? rest : null;
+}
+
 function saveSession(taskId: string, patch: { sessionId?: string; lastUuid?: string | null }) {
   if (!running.get(taskId)?.fresh) return updateTask(taskId, patch);
   const fr = getTask(taskId)?.freshRun;
@@ -1511,10 +1544,12 @@ async function runTurn(task0: Task, text: string, mode: Mode, by: UserBy, askId?
     if (routed) task = { ...task, provider: routed.provider, model: routed.model, route: routed.route ?? null };
   }
   // An answer to a card a fresh scheduled run put up goes on in that run's session (it knows the card; the task's
-  // own session may be long and cold). Read before markAnswered closes the card.
+  // own session may be long and cold). Read before markAnswered closes the card. Several fresh runs can each have
+  // left their own open card (#1812), so freshCards is a list: pick the one this answer's card belongs to.
   const cards = getTask(task.id)?.freshCards ?? null;
-  const target = cards && (by === 'person' || askId) ? (askId ? openAsks(task.id).find((a) => a.id === askId) : openAsks(task.id).at(-1)) : undefined;
-  const resumeCard = !!cards && !!target?.freshSession && target.freshSession === cards.sessionId;
+  const target = cards?.length && (by === 'person' || askId) ? (askId ? openAsks(task.id).find((a) => a.id === askId) : openAsks(task.id).at(-1)) : undefined;
+  const matchedCard = freshCardFor(cards, target?.freshSession);
+  const resumeCard = !!matchedCard;
   // An answer: from the person, or the last command of a card (a system message with the card's id).
   // A slash command of the session (web/slash.ts) goes alone: no card answered, no notes after it (kept ones wait).
   const command = !task.incognito && fromPerson && !explain && isAgentCommand(text, task.commands);
@@ -1535,8 +1570,9 @@ async function runTurn(task0: Task, text: string, mode: Mode, by: UserBy, askId?
   const provider = getProvider(task.provider);
   const removed = !!task.provider && provider.id !== task.provider;
   // Fresh scheduled runs (WorkflowJob.fresh): the run and its own follow-ups go on in the run's session. The person
-  // (or an answer to a card) goes to the task's own session, which first hears what the fresh runs did.
-  if (resumeCard) updateTask(task.id, { freshRun: cards, freshCards: null });
+  // (or an answer to a card) goes to the task's own session, which first hears what the fresh runs did. Other fresh
+  // runs' open cards (#1812) stay in freshCards untouched: their own answer still finds them later.
+  if (resumeCard) updateTask(task.id, { freshRun: matchedCard, freshCards: withoutFreshCard(cards, matchedCard) });
   const fr = getTask(task.id)?.freshRun ?? null;
   const fresh = !!fr && ((by !== 'person' && !askId) || resumeCard);
   if (fr && !fresh) updateTask(task.id, { freshRun: null });
@@ -1902,7 +1938,7 @@ async function taskServers(task: Task, run: Run, owner: Person | null, remote: b
     if (mcp.servers) Object.assign(mcp.servers, mac);
     if (dropped.length && !task.sessionId) addEvent(task.id, { kind: 'status', text: `Private session: without the server's connectors (${dropped.join(', ')})` });
   }
-  // Computer use turned off (Settings › Features, the first-start question): no Cua Driver, so nothing asks the computer
+  // Computer use turned off (Settings › Optional features, the first-start question): no Cua Driver, so nothing asks the computer
   // for its permissions (CUA_OFF_TOOLS also keeps a session that reads its own connector list away from it).
   // A Mac's own service: this Mac's Cua Driver only once both its permissions are on. A session that starts it without
   // them starts its daemon, which opens Cua Driver's setup window and the macOS Accessibility prompt, and again after
@@ -3600,17 +3636,17 @@ async function readSessionFile(task: Task, script: string, label: string): Promi
       // `bash -l` may print its profile first: the readers skip lines that are not theirs.
       return await new Promise<string>((resolve) => {
         const child = runAs(owner, 'pty', ['-c', script, label], { cwd: task.cwd, unit: `td-sum-${randomUUID().replace(/-/g, '').slice(0, 12)}` });
-        let buf = '';
-        const done = (v: string) => resolve(v);
-        child.stdout?.on('data', (d: Buffer) => { buf += d.toString(); });
+        const out = capOutput(child, [child.stdout], SESSION_FILE_CAP);
+        // Past the cap it is not the row the readers expect: nothing rather than a cut row.
+        const done = () => resolve(out.over ? '' : out.text);
         child.stdout?.on('error', () => {});
         child.stderr?.resume();
-        child.once('error', () => done(''));
-        child.once('exit', () => done(buf));
-        setTimeout(() => { child.kill(); done(buf); }, 15_000).unref();
+        child.once('error', () => resolve(''));
+        child.once('exit', done);
+        setTimeout(() => { child.kill(); done(); }, 15_000).unref();
       });
     }
-    return execFileSync('bash', ['-c', script], { encoding: 'utf8', timeout: 15_000, maxBuffer: 64 << 20, stdio: ['ignore', 'pipe', 'ignore'] });
+    return execFileSync('bash', ['-c', script], { encoding: 'utf8', timeout: 15_000, maxBuffer: SESSION_FILE_CAP, stdio: ['ignore', 'pipe', 'ignore'] });
   } catch {
     return '';
   }
@@ -3652,9 +3688,11 @@ async function afterTurn(taskId: string, run: Run) {
   // A fresh run that ended (quiet, with a card, done, an error): the task's next turn is its own session again.
   const fr = getTask(taskId)?.freshRun;
   if (run.fresh && !run.keepFresh && !running.has(taskId) && fr) {
-    // Its card still waits: the answer goes on in this session.
+    // Its card still waits: the answer goes on in this session. Added onto freshCards, not overwriting it (#1812):
+    // another fresh run's card from earlier may still be open and waiting for its own answer.
     const card = fr.sessionId && openAsks(taskId).some((a) => a.freshSession === fr.sessionId);
-    updateTask(taskId, { freshRun: null, ...(card ? { freshCards: fr } : {}) });
+    const prior = (getTask(taskId)?.freshCards ?? []).filter((c) => c.sessionId !== fr.sessionId);
+    updateTask(taskId, { freshRun: null, freshCards: card ? [...prior, fr] : prior.length ? prior : null });
   }  // Taken over with its Bot while it worked (handover.ts): it moves to the new owner now.
   afterTurnHandover(taskId);
 }
@@ -3733,7 +3771,10 @@ async function settleTurn(taskId: string, run: Run) {
     return;
   }
   // Claude Code refused the model (#1600): plain words with the model and where to pick another, not its raw error.
-  const refused = outcome.error && engineOf(getProvider(task.provider)) === 'claude' ? refusedModel(outcome.error) : null;
+  // Too many images for the model: a new session (below), never taken for a refused model (Claude Code may say
+  // "issue with the selected model" for the same 400 on the retry).
+  const images = outcome.error ? imageLimit([outcome.lastText, outcome.error]) : null;
+  const refused = images === null && outcome.error && engineOf(getProvider(task.provider)) === 'claude' ? refusedModel(outcome.error) : null;
   const refusedName = refused || task.model?.trim();
   if (refused !== null && refusedName) outcome.error = cannotRunText(refusedName, getProvider(task.provider));
   // Other providers say "no credits / quota" as an error: the task waits like at a usage limit.
@@ -3935,19 +3976,20 @@ async function settleTurn(taskId: string, run: Run) {
   if (outcome.error) {
     // The session is gone: the next turn (the retry below, or the person's Resume) starts a new one with the
     // conversation so far (lostSession in runTurn), instead of failing on the same session id again.
-    const lost = SESSION_LOST.test(outcome.error);
+    const lost = SESSION_LOST.test(outcome.error) || images !== null;
     if (lost) {
       const fr = getTask(taskId)?.freshRun;
       if (run.fresh && fr) updateTask(taskId, { freshRun: { ...fr, sessionId: null, lastUuid: null } });
       else updateTask(taskId, { sessionId: null, lastUuid: null, resumeAt: null, lostSession: true });
     }
     const tries = (crashTries.get(taskId) ?? 0) + 1;
-    const secs = crashRetryDelay(outcome.error, tries);
+    const secs = images !== null ? (tries > CRASH_RETRIES ? null : tries === 1 ? 2 : 30 * tries) : crashRetryDelay(outcome.error, tries);
+    const most = images ? `at most ${images} images` : 'only a few images';
     if (secs !== null) {
       crashTries.set(taskId, tries);
       run.keepFresh = true;
       const engine = capsOf(engineOf(getProvider(getTask(taskId)?.provider))).label;
-      const why = lost ? `The ${engine} session of this task is gone; Taskdesk starts a new one with the conversation so far.` : outcome.error.replace(/\.?$/, '.');
+      const why = images !== null ? `The model takes ${most} per request and the session held more; Taskdesk starts a new one with the conversation so far.` : lost ? `The ${engine} session of this task is gone; Taskdesk starts a new one with the conversation so far.` : outcome.error.replace(/\.?$/, '.');
       addEvent(taskId, { kind: 'status', text: `${why} Trying again in ${secs} s (${tries}/${CRASH_RETRIES}).` });
       updateTask(taskId, { status: 'working', pending: null });
       clearTimeout(crashTimers.get(taskId));
@@ -3955,7 +3997,7 @@ async function settleTurn(taskId: string, run: Run) {
         crashTimers.delete(taskId);
         const t = getTask(taskId);
         if (!t || t.status === 'archived' || running.has(taskId) || t.status !== 'working') return;
-        void send(taskId, lost ? 'Continue where you stopped.' : `The ${engine} process stopped unexpectedly. Check where you stopped and continue.`, 'continue', 'system');
+        void send(taskId, images !== null ? `Continue where you stopped. This model takes ${most} per request: read pages as text (snapshots, page text) instead of screenshots, and take a screenshot only when you must see the page.` : lost ? 'Continue where you stopped.' : `The ${engine} process stopped unexpectedly. Check where you stopped and continue.`, 'continue', 'system');
       }, secs * 1000);
       timer.unref();
       crashTimers.set(taskId, timer);
@@ -4054,8 +4096,17 @@ async function settleTurn(taskId: string, run: Run) {
     await runTurn(now, text, 'continue', 'orchestrator');
     return;
   }
+  // A decision stack still waits for the person (stackflow.ts): the turn's end is a wait for their picks, which come as
+  // messages and start the next turn. No orchestrator: it would only send the agent on to wait again.
+  if (stackWaitsIn(taskId)) {
+    updateTask(taskId, { status: 'input', pending: openAsks(taskId).length ? 'ask' : 'reply' });
+    return;
+  }
   const judgeStarted = Date.now();
-  const message = await orchestrate(taskId, 'stop');
+  const message = await orchestrate(taskId, 'stop').catch((err) => {
+    console.error(`[${taskId}] orchestrate failed:`, err instanceof Error ? err.message : String(err));
+    return null;
+  });
   // The judge can take minutes. Meanwhile the person may have archived, stopped or deleted the task, or another turn
   // started (a workflow run, a system message): that state wins over the orchestrator.
   const after = getTask(taskId);
@@ -4084,34 +4135,46 @@ export async function orchestrate(taskId: string, situation: 'ask' | 'done' | 's
     return null;
   }
   const started = Date.now();
-  const decision = await judge(task, situation);
-  if (decision.stuck) await routeUp(taskId, 'the orchestrator saw it was stuck');
-  // The orchestrator saw Taskdesk itself misbehave: offer the person a bug report to the Taskdesk team.
-  // A planned restart (an update, a deploy) is no bug: the agent only gets the "service restarted" note and goes on.
-  if (decision.bug && !/restart/i.test(decision.bug)) {
+  const intervened = () => getEvents(taskId).some((e) => isPersonMessage(e) && e.at > started) || (rewoundAt.get(taskId) ?? 0) > started || (stoppedAt.get(taskId) ?? 0) >= started;
+  try {
+    const decision = await judge(task, situation);
+    if (decision.stuck) await routeUp(taskId, 'the orchestrator saw it was stuck');
+    // The orchestrator saw Taskdesk itself misbehave: offer the person a bug report to the Taskdesk team.
+    // A planned restart (an update, a deploy) is no bug: the agent only gets the "service restarted" note and goes on.
+    if (decision.bug && !/restart/i.test(decision.bug)) {
+      try {
+        offerReport(taskId, 'orchestrator', decision.bug);
+      } catch (e) {
+        console.error(`bug report offer for ${taskId} failed:`, (e as Error).message);
+      }
+    }
+    // The person answered, rewound or stopped while the orchestrator thought: their action wins.
+    if (intervened()) return null;
+    if (decision.action === 'escalate' || !decision.message.trim()) {
+      // A plain reply that waits for the person's decision gets a card: the agent puts the question on one (once in a
+      // row; when it stops with plain text again, the task just waits).
+      if (decision.action === 'escalate' && decision.card && situation === 'stop' && !openAsks(taskId).length && !nudgedLast(taskId)) {
+        const message = cardNudge(ownerName(task));
+        addEvent(taskId, { kind: 'orchestrator', action: 'continue', text: message, reason: `${decision.reason} The agent puts its question on a card.`.trim() });
+        updateTask(taskId, { autoTurns: task.autoTurns + 1 });
+        return message;
+      }
+      addEvent(taskId, { kind: 'orchestrator', action: 'escalate', text: '', reason: decision.reason });
+      return null;
+    }
+    addEvent(taskId, { kind: 'orchestrator', action: decision.action, text: decision.message, reason: decision.reason });
+    updateTask(taskId, { autoTurns: task.autoTurns + 1 });
+    return decision.message;
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    console.error(`[${taskId}] orchestrate failed:`, msg);
     try {
-      offerReport(taskId, 'orchestrator', decision.bug);
-    } catch (e) {
-      console.error(`bug report offer for ${taskId} failed:`, (e as Error).message);
+      if (!intervened()) addEvent(taskId, { kind: 'orchestrator', action: 'escalate', text: '', reason: `Orchestrator failed: ${msg}` });
+    } catch {
+      // Secondary logging failure must not keep the turn stuck on Working.
     }
-  }
-  // The person answered, rewound or stopped while the orchestrator thought: their action wins.
-  if (getEvents(taskId).some((e) => isPersonMessage(e) && e.at > started) || (rewoundAt.get(taskId) ?? 0) > started || (stoppedAt.get(taskId) ?? 0) >= started) return null;
-  if (decision.action === 'escalate' || !decision.message.trim()) {
-    // A plain reply that waits for the person's decision gets a card: the agent puts the question on one (once in a
-    // row; when it stops with plain text again, the task just waits).
-    if (decision.action === 'escalate' && decision.card && situation === 'stop' && !openAsks(taskId).length && !nudgedLast(taskId)) {
-      const message = cardNudge(ownerName(task));
-      addEvent(taskId, { kind: 'orchestrator', action: 'continue', text: message, reason: `${decision.reason} The agent puts its question on a card.`.trim() });
-      updateTask(taskId, { autoTurns: task.autoTurns + 1 });
-      return message;
-    }
-    addEvent(taskId, { kind: 'orchestrator', action: 'escalate', text: '', reason: decision.reason });
     return null;
   }
-  addEvent(taskId, { kind: 'orchestrator', action: decision.action, text: decision.message, reason: decision.reason });
-  updateTask(taskId, { autoTurns: task.autoTurns + 1 });
-  return decision.message;
 }
 
 /** The newest message to the agent was the card nudge (cardNudge): the agent had its chance to put up a card. */
@@ -4198,8 +4261,6 @@ async function oneShot(task: Task, o: { system: string; prompt: string; readFile
 
 /** How much of the conversation a new session gets when a task moves (provider, place, owner): about 10k tokens. */
 export const HANDOVER_CHARS = 40_000;
-
-type Decision = { action: 'continue' | 'answer' | 'escalate'; message: string; reason: string; stuck?: boolean; bug?: string; card?: boolean };
 
 /** The conversation as text for an agent or the orchestrator. Too long, it keeps the newest part and the task's first
  *  message of the person (its goal), so a new session never loses what the task is for. `skip`: events left out (the
@@ -4423,14 +4484,7 @@ async function judge(task: Task, kind: 'ask' | 'done' | 'stop'): Promise<Decisio
     clearTimeout(timer);
     if (judging.get(task.id) === abort) judging.delete(task.id);
   }
-  const match = text.match(/\{[\s\S]*\}/);
-  try {
-    const d = JSON.parse(match ? match[0] : text) as Decision;
-    if (!['continue', 'answer', 'escalate'].includes(d.action)) throw new Error('bad action');
-    return { action: d.action, message: d.message ?? '', reason: d.reason ?? '', stuck: d.stuck === true, card: d.card === true, bug: typeof d.bug === 'string' && d.bug.trim() ? d.bug.trim().slice(0, 500) : undefined };
-  } catch {
-    return { action: 'escalate', message: '', reason: 'The orchestrator gave no clear decision.' };
-  }
+  return parseDecision(text);
 }
 
 const briefing = new Set<string>();
@@ -5161,6 +5215,8 @@ type RunSnap = {
   toolEvents: [string, string][];
   unread: [string, Pushed][];
   scheduled: boolean;
+  /** The job to credit when this turn ends. Older snapshots and Care repair turns have no job id. */
+  jobId?: string;
   /** The session had taken its first step (snapshots from before this field: a turn in the middle of work had). */
   stepped?: boolean;
 } & Pick<Run, 'before' | 'asked' | 'askedIds' | 'prior' | 'fresh' | 'keepFresh' | 'compact'>;
@@ -5184,6 +5240,7 @@ export function snapshotRun(taskId: string, run: Run): RunSnap {
     toolEvents: [...(run.toolEvents ?? new Map<string, string>())],
     unread: [...run.inbox.unread],
     scheduled: scheduledRuns.has(taskId),
+    jobId: runJobs.get(taskId),
     stepped: !!run.stepped,
     before: run.before,
     asked: run.asked,
@@ -5426,7 +5483,10 @@ function resumeAfterRestart(t: Task, queued: string[], asked: boolean) {
 async function reattach(t: Task, snap: RelaySnap, queued: string[], asked: boolean) {
   const run = runFromSnap(t.id, snap.run);
   run.reattached = true;
-  if (snap.run.scheduled) scheduledRuns.add(t.id);
+  if (snap.run.scheduled) {
+    scheduledRuns.add(t.id);
+    if (snap.run.jobId) runJobs.set(t.id, snap.run.jobId);
+  }
   running.set(t.id, run);
   updateTask(t.id, { busy: true });
   for (const q of queued) run.inbox.push(q);
@@ -5455,6 +5515,8 @@ async function reattach(t: Task, snap: RelaySnap, queued: string[], asked: boole
     }
   });
   if (fellBack) {
+    // The relay never delivered this turn. The restart prompt starts a separate turn.
+    runJobs.delete(t.id);
     updateTask(t.id, { busy: false });
     resumeAfterRestart(getTask(t.id) ?? t, queued, asked);
   }
@@ -5879,6 +5941,11 @@ onHandBack((profile, taskId, note) => {
 
 export function startTimers() {
   if (timer) return;
+  // Decision stacks (stackflow.ts): the person's picks reach the agent as Taskdesk's own messages, a few seconds after
+  // each pick; picks that waited across a restart go out now.
+  setStackSender((taskId, text) => send(taskId, text, 'continue', 'system'));
+  setStackNames((person) => userName(person ?? null));
+  resumeStackFlushes();
   tick();
   timer = setInterval(tick, 30_000);
   setInterval(() => void checkApprovals(approvalDeps), POLL_MS).unref();

@@ -42,7 +42,7 @@ const COMPUTER: { on: boolean; key: string; title: string; about: string; rec?: 
   // i18n-ignore (English keys, translated where they show)
   { on: true, key: '1', rec: true, title: 'Yes, let agents use apps', about: 'Agents can also finish work in desktop apps, not only on websites. They click and type in the background with Cua Driver, so you keep your mouse and keyboard. The next screen turns on the two macOS permissions it needs.' },
   // i18n-ignore (English keys, translated where they show)
-  { on: false, key: '2', title: 'Not now', about: 'Agents use their own browser and tools. You can turn it on any time in Settings › Features.' },
+  { on: false, key: '2', title: 'Not now', about: 'Agents use their own browser and tools. You can turn it on any time in Settings › Optional features.' },
 ];
 /** The yes where no permissions screen follows (the desktop app on a server): the setup chat installs Cua Driver. */
 // i18n-ignore (English key, translated where it shows)
@@ -55,7 +55,7 @@ const USES: { id: 'everyday' | 'dev'; key: string; title: string; about: string 
   // i18n-ignore (English keys, translated where they show)
   { id: 'everyday', key: '1', title: 'Everyday work', about: 'Email, documents, research, websites.' },
   // i18n-ignore (English keys, translated where they show)
-  { id: 'dev', key: '2', title: 'Also for code', about: 'Agents work in your GitHub repositories. Turns on the developer view; Settings › Features can change it.' },
+  { id: 'dev', key: '2', title: 'Also for code', about: 'Agents work in your GitHub repositories. Turns on the developer view; Settings › Optional features can change it.' },
 ];
 /** The steps of the server's tour (server/onboarding.ts) each screen answers; 'hello' answers 'use' too. */
 const STEP_OF: Partial<Record<ScreenId, string[]>> = { hello: ['hello', 'use'], model: ['model'], github: ['github'], computer: ['computer'], access: ['access'], intro: ['intro'] };
@@ -287,7 +287,7 @@ export function Onboarding({
     for (const s of STEP_OF[at] ?? []) if (s !== 'use') record(s, 'skip');
     go();
   }, [at, record, go]);
-  // Computer use or not: saved at once (Settings › Features › Computer use), then on; a no leaves the permissions out.
+  // Computer use or not: saved at once (Settings › Optional features › Computer use), then on; a no leaves the permissions out.
   const [cu, setCu] = useState<boolean | null>(null);
   const pickComputer = useCallback(
     (on: boolean) => {
@@ -399,7 +399,7 @@ export function Onboarding({
     else if (bringBoth) foot = { back: backFn, skip: importBtn.action === 'next' ? undefined : { onClick: skip }, primary: { label: importBtn.label, onClick: importPrimary, disabled: importBtn.action === 'wait', busy: importBtn.action === 'wait' } };
     else foot = { back: backFn, skip: { onClick: skip } };
   } else if (at === 'computer') foot = { back: backFn, primary: { label: (cu ?? true) ? tr('Yes, continue') : tr('Continue'), onClick: () => pickComputer(cu ?? true) } };
-  else if (at === 'access') foot = { back: backFn, skip: { onClick: skip, tip: tr('Skip: not now. Turn it on later in Settings › Features (S)') }, primary: { label: tr('Continue'), onClick: next } };
+  else if (at === 'access') foot = { back: backFn, skip: { onClick: skip, tip: tr('Skip: not now. Turn it on later in Settings › Optional features (S)') }, primary: { label: tr('Continue'), onClick: next } };
 
   // Every key belongs to the tour while it is open: nothing reaches the app behind it. The server screens have their
   // own handler (web/ServerWizard.tsx); here only Esc (Finish later) for them.
@@ -496,7 +496,7 @@ export function Onboarding({
             <Label htmlFor="tour-name">{tr('First name')}</Label>
             <Input id="tour-name" autoFocus value={who ?? nameGuess(setup?.name)} onChange={(e) => setWho(e.target.value)} placeholder={tr('First name')} autoComplete="given-name" spellCheck={false} maxLength={40} />
           </div>
-          <p className="wz-sub">{tr('What will you use Taskdesk for?')}</p>
+          <p className="wz-sub">{tr('What will you use Taskdesk for? Pick one or both.')}</p>
           <div className="tour-uses" role="group" aria-label={tr('What will you use Taskdesk for?')}>
             {USES.map((u) => (
               <TourChoice key={u.id} multi on={uses[u.id]} k={u.key} title={tr(u.title)} onPick={() => setUses((v) => ({ ...v, [u.id]: !v[u.id] }))}>

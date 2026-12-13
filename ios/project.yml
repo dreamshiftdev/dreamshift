@@ -218,6 +218,8 @@ targets:
       - path: ../web/plan.cases.json  # the step list's cases (web/plan.test.ts)
       - path: ../web/quote.cases.json  # reply quotes, the same cases as web/quote.test.ts
         buildPhase: resources
+      - path: ../web/stack.cases.json  # the decision stack, the same cases as web/stack.test.ts
+        buildPhase: resources
       - path: ../web/modelpicker.cases.json  # the model picker's rows, the same cases as web/modelpicker.test.ts
         buildPhase: resources
       - path: ../web/modeloptions.cases.json  # a model's options (reasoning, speed), the same cases as web/modeloptions.test.ts
@@ -230,7 +232,7 @@ targets:
         buildPhase: resources
       - path: ../web/serverinfo.cases.json  # the Server page's words, the same cases as web/serverinfo.test.ts
         buildPhase: resources
-      - path: ../web/care.cases.json  # Settings › Care's words, the same cases as web/care.test.ts
+      - path: ../web/care.cases.json  # Settings › Maintenance's words, the same cases as web/care.test.ts
         buildPhase: resources
       - path: ../web/sharetargets.cases.json  # "Share to…": the tasks it lists, the same cases as web/sharetargets.test.ts
         buildPhase: resources
