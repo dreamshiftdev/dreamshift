@@ -22,7 +22,7 @@ The kernel tells which process holds the other end of the TCP connection (Linux:
 | --- | --- |
 | a terminal the person opened in the app (their click: the terminal button, a card's Run, a sign-in terminal) | the person |
 | this service's own process (the caller was started by Taskdesk: an agent session, a tool, a connector, a scheduled job's gate, a terminal an agent opened) | an agent (of the nearest task in `TASKDESK_TASK`, else of no known task) |
-| `TASKDESK_TASK=<a task of this service>` in the environment (every session has it, children inherit it, also across `setsid` and daemons) | that task's agent |
+| `TASKDESK_TASK=<a task of this service>` in the environment (every session has it, children inherit it, also across `setsid` and daemons; on a Mac only readable for programs that are not Apple's own, see Limits) | that task's agent |
 | a Chrome whose `--user-data-dir` is one Taskdesk runs for agents (the server browser, the Mac's Taskdesk Chrome, the re-login Chrome) | an agent, also when the page is Taskdesk's own |
 | Linux, the service started by systemd: the caller runs in the service's own cgroup or the browser host's (a double fork leaves the process tree, not the cgroup) | an agent |
 | none of these: the desktop app, a browser, the person's own terminal, a launchd job of theirs | the person |
@@ -93,9 +93,13 @@ This makes the API's rules hold for agents. It is not a sandbox: agents run as t
 - A same-user process can change Taskdesk's files directly (`~/.taskdesk`, the settings, the launchd plist) and restart
   the service; the API's rules do not cover that. The real boundaries are the ones that need the person's device:
   the Mac guard (Touch ID or the phone), protected connectors, on-request vaults ([security-model.md](security-model.md)).
-- On a Mac a process can leave the tree and drop `TASKDESK_TASK` by asking the system to start it: `open -a`, an
-  AppleScript to Terminal, `launchctl`, `ssh localhost`, cron. Such a process is then the person. Linux closes the
-  double-fork case with the cgroup; `systemd-run --user` or `ssh localhost` still leave it.
+- On a Mac only the process tree really counts. macOS shows no environment for Apple's own programs (`curl`, `sh`,
+  `sleep`, …), so `TASKDESK_TASK` is seen only on other programs (Claude Code, node, Homebrew tools), and there are
+  no cgroups. A process that leaves the tree is then the person: one an agent detaches on purpose (`(curl … &)` after
+  its shell exits, `nohup` + exit, `disown`), or one it asks the system to start (`open -a`, an AppleScript to
+  Terminal, `launchctl`, `ssh localhost`, cron). The plain case, an agent's `curl` from its shell, is caught; a
+  deliberate escape is not. Linux closes the detach case with the environment (readable for every process of the
+  user) and the cgroup; `systemd-run --user` or `ssh localhost` still leave it.
 - An agent that drives the person's own browser or the desktop app (computer use, `chrome-devtools` on the person's
   Chrome in a private session) clicks as the person. That is the same as a person's click, and is guarded where it
   matters by the approvals above.

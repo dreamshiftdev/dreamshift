@@ -28,7 +28,8 @@ export type ProcInfo = {
   ppid: number;
   /** TASKDESK_TASK of its environment (null: none, or not readable). */
   task: string | null;
-  /** Its command line (macOS: with the environment after it, as `ps -E` prints it). */
+  /** Its command line (macOS: with the environment after it, as `ps -E` prints it; macOS shows no environment for
+   *  Apple's own programs such as curl and sh, so there TASKDESK_TASK comes from an ancestor like Claude Code). */
   cmd: string;
   /** Linux: its cgroup (v2 path). */
   cgroup?: string | null;
@@ -218,7 +219,10 @@ export function parseLsof(out: string, servicePort: number): Map<number, number[
   return map;
 }
 
-/** `ps -axwwwE -o pid=,ppid=,command=`: every process of this user with its environment after the command. */
+/**
+ * `ps -axww -o pid=,ppid=,command=` (every process, no environment), or `ps -Eww -o pid=,ppid=,command= -p …` (a few,
+ * each with its environment after the command; macOS prints none for Apple's own programs such as curl and sh).
+ */
 export function parsePsAll(out: string): Map<number, ProcInfo> {
   const map = new Map<number, ProcInfo>();
   for (const line of out.split('\n')) {
@@ -241,34 +245,56 @@ const run = (file: string, args: string[], timeout = 5000) =>
   });
 
 type MacSnap = { at: number; ports: Map<number, number[]>; procs: Map<number, ProcInfo> };
-let macSnap: Promise<MacSnap> | null = null;
+let current: { at: number; p: Promise<MacSnap>; done: boolean } | null = null;
+let next: Promise<MacSnap> | null = null;
 
-/** One lsof and one ps for every connection that waits now: the app opens several connections at once. */
-function macSnapshot(servicePort: number, notBefore: number): Promise<MacSnap> {
-  const cur = macSnap;
-  if (cur) {
-    return cur.then((s) => (s.at >= notBefore ? s : freshMac(servicePort))).catch(() => freshMac(servicePort));
+/**
+ * One lsof and one ps for every connection that opens in a burst (the app and a browser open several at once): a
+ * snapshot that started after the connection answers it; else the one that starts when the running one ends, shared by
+ * every connection waiting for it. So a burst costs at most two runs, never one per connection.
+ */
+export function macSnapshot(notBefore: number, take: () => Promise<MacSnap>): Promise<MacSnap> {
+  if (current && current.at >= notBefore) return current.p;
+  if (next) return next;
+  if (current && !current.done) {
+    const n: Promise<MacSnap> = current.p.catch(() => null).then(() => {
+      if (next === n) next = null;
+      return start(take);
+    });
+    next = n;
+    return n;
   }
-  return freshMac(servicePort);
+  return start(take);
 }
-function freshMac(servicePort: number): Promise<MacSnap> {
+function start(take: () => Promise<MacSnap>): Promise<MacSnap> {
+  const c = { at: Date.now(), p: take(), done: false };
+  current = c;
+  void c.p.catch(() => {}).finally(() => (c.done = true));
+  return c.p;
+}
+/** Tests: forget the shared snapshots. */
+export const _resetMac = () => void ((current = null), (next = null));
+
+const takeMac = (servicePort: number) => async (): Promise<MacSnap> => {
   const at = Date.now();
-  const p = (async () => {
-    const [lsof, ps] = await Promise.all([run('/usr/sbin/lsof', ['-nP', '-w', '-b', `-iTCP:${servicePort}`, '-sTCP:ESTABLISHED', '-Fpn']), run('/bin/ps', ['-axwwwE', '-o', 'pid=,ppid=,command='])]);
-    return { at, ports: parseLsof(lsof, servicePort), procs: parsePsAll(ps) };
-  })();
-  macSnap = p;
-  // Kept only for a burst: an old one must not answer for a new connection (a reused port, another process).
-  setTimeout(() => {
-    if (macSnap === p) macSnap = null;
-  }, 500).unref();
-  return p;
-}
+  const [lsof, ps] = await Promise.all([run('/usr/sbin/lsof', ['-nP', '-w', '-b', `-iTCP:${servicePort}`, '-sTCP:ESTABLISHED', '-Fpn']), run('/bin/ps', ['-axww', '-o', 'pid=,ppid=,command='])]);
+  return { at, ports: parseLsof(lsof, servicePort), procs: parsePsAll(ps) };
+};
 
 async function lookupMac(remotePort: number, localPort: number, since: number) {
-  let snap = await macSnapshot(localPort, since);
-  if (!snap.ports.has(remotePort)) snap = await freshMac(localPort);
-  return { peers: snap.ports.get(remotePort) ?? [], procs: snap.procs };
+  let snap = await macSnapshot(since, takeMac(localPort));
+  // Not in it (lsof ran a moment too early): one newer snapshot, shared with whoever else waits now.
+  if (!snap.ports.has(remotePort)) snap = await macSnapshot(Date.now(), takeMac(localPort));
+  const peers = snap.ports.get(remotePort) ?? [];
+  // The environment (TASKDESK_TASK) only of the callers and their ancestors: a few processes, not all of them.
+  const chain = new Set<number>();
+  for (const peer of peers) for (let p = snap.procs.get(peer), d = 0; p && p.pid > 1 && !chain.has(p.pid) && d < MAX_DEPTH; p = snap.procs.get(p.ppid), d++) chain.add(p.pid);
+  const procs = new Map(snap.procs);
+  if (chain.size) {
+    const env = parsePsAll(await run('/bin/ps', ['-Eww', '-o', 'pid=,ppid=,command=', '-p', [...chain].join(',')]));
+    for (const [pid, p] of env) if (procs.has(pid)) procs.set(pid, { ...procs.get(pid)!, task: p.task });
+  }
+  return { peers, procs };
 }
 
 // --- per connection --------------------------------------------------------------------------------------------------

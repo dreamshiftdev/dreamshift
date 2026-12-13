@@ -193,6 +193,33 @@ test('an agent found once stays an agent for the connection (its answer is kept)
   assert.equal(n, 1);
 });
 
+test('macOS: a burst of connections shares snapshots: at most two lsof + ps runs, each newer than the connection', async () => {
+  lc._resetMac();
+  let runs = 0;
+  const gates: Array<() => void> = [];
+  const take = () => {
+    runs++;
+    const at = Date.now();
+    return new Promise<{ at: number; ports: Map<number, number[]>; procs: Map<number, ProcInfo> }>((r) => gates.push(() => r({ at, ports: new Map(), procs: new Map() })));
+  };
+  const first = lc.macSnapshot(Date.now(), take);
+  await new Promise((r) => setTimeout(r, 5));
+  // Five connections open while the first runs: they are newer than it, so they wait for one shared next run.
+  const later = [1, 2, 3, 4, 5].map(() => lc.macSnapshot(Date.now(), take));
+  assert.equal(runs, 1);
+  gates.shift()!();
+  await first;
+  await new Promise((r) => setTimeout(r, 5));
+  assert.equal(runs, 2);
+  gates.shift()!();
+  const snaps = await Promise.all(later);
+  assert.ok(snaps.every((s) => s === snaps[0]));
+  // A connection older than the newest snapshot just uses it.
+  assert.equal(await lc.macSnapshot(0, take), snaps[0]);
+  assert.equal(runs, 2);
+  lc._resetMac();
+});
+
 // --- Linux: real processes ----------------------------------------------------------------------------------------
 
 const linux = process.platform === 'linux';
