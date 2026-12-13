@@ -95,8 +95,9 @@ export function leftNote(events: ChatEvent[], ask: AskEv): string {
 // ---- sudo on a server card ----
 
 /** A command that runs sudo: at its start, at the start of a later line, or after ;, &, |, ( (so also after &&, || and
- *  inside $(…)). A guard, not a security boundary: backticks or `bash -c "sudo …"` stay out of scope. */
-export const usesSudo = (command: string) => /(^|[;&|(\n])\s*sudo\b/.test(command);
+ *  inside $(…)), after a then/do/else, `env` or assignments, or with its full path (/usr/bin/sudo). A guard, not a
+ *  security boundary: backticks or `bash -c "sudo …"` stay out of scope. */
+export const usesSudo = (command: string) => /(^|[;&|(\n])\s*(?:(?:then|do|else)\s+)?(?:env\s+)?(?:[A-Za-z_][A-Za-z0-9_]*=\S+\s+)*(?:[^\s;&|()]*\/)?sudo\b/.test(command);
 
 /**
  * ask_user, when sudo cannot work in the server's terminal (sudoBlocked in mode.ts): the error for a card with a

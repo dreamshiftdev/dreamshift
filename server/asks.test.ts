@@ -89,6 +89,13 @@ test('usesSudo: sudo at the start, on a later line or after ;, &&, ||, | and ins
     assert.equal(usesSudo(c), false, c);
 });
 
+test('usesSudo: also after then/do/else and env, after assignments, and with its full path; an argument stays plain', () => {
+  for (const c of ['/usr/bin/sudo apt update', 'if true; then sudo apt update; fi', 'while true; do sudo ls; done', 'env sudo make install', 'env FOO=1 sudo make install', 'DEBIAN_FRONTEND=noninteractive sudo apt-get update', 'cd /tmp && /usr/bin/sudo make'])
+    assert.equal(usesSudo(c), true, c);
+  for (const c of ['echo /usr/bin/sudo', 'ls -l /usr/bin/sudo', 'echo done; ls /usr/bin/sudo'])
+    assert.equal(usesSudo(c), false, c);
+});
+
 test('sudoCardError: names the sudo commands for the terminal and the way out; Mac commands and plain ones pass', () => {
   const err = sudoCardError([{ command: 'ls' }, { command: 'sudo systemctl enable --now example-gateway' }], 'Alex');
   assert.ok(err);
