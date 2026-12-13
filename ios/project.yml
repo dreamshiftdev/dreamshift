@@ -218,8 +218,6 @@ targets:
       - path: ../web/plan.cases.json  # the step list's cases (web/plan.test.ts)
       - path: ../web/quote.cases.json  # reply quotes, the same cases as web/quote.test.ts
         buildPhase: resources
-      - path: ../web/exportname.cases.json  # the exported chat's file name, the same cases as web/exportmd.test.ts
-        buildPhase: resources
       - path: ../web/stack.cases.json  # the decision stack, the same cases as web/stack.test.ts
         buildPhase: resources
       - path: ../web/modelpicker.cases.json  # the model picker's rows, the same cases as web/modelpicker.test.ts

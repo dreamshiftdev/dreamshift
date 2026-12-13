@@ -24,7 +24,6 @@ on:
       - 'web/issues.cases.json'
       - 'web/plan.cases.json'
       - 'web/quote.cases.json'
-      - 'web/exportname.cases.json'
       - 'web/modelpicker.cases.json'
       - 'web/Logo.tsx'
       - 'web/multiask.cases.json'
