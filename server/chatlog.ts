@@ -217,13 +217,15 @@ export function entriesOfEvents(events: ChatEvent[], outgoing: (ev: ChatEvent) =
       let text = ev.text ?? '';
       const m = REF.exec(text);
       text = text.replace(REF, '');
+      // A reference alone ("[#13]") or an empty message has nothing to show; a voice note does (its transcript may not be there yet).
+      if (!text.trim() && !ev.voice) continue;
       out.push({ at: ev.at, from: 'person', ...(m ? { ref: Number(m[1]) } : {}), text, ...(ev.voice ? { voice: true } : {}) });
     } else if (ev.kind === 'tool') {
       const t = ev as ChatEvent & { name?: string; input?: string };
       if (t.name !== 'mcp__taskdesk__api' || !t.input) continue;
       try {
         const i = JSON.parse(t.input) as { path?: string; body?: { text?: unknown } };
-        if (i.path === '/api/whatsapp/send' && typeof i.body?.text === 'string') out.push(agentEntry(ev.at, i.body.text));
+        if (i.path === '/api/whatsapp/send' && typeof i.body?.text === 'string' && i.body.text.trim()) out.push(agentEntry(ev.at, i.body.text));
       } catch {
         // not JSON
       }

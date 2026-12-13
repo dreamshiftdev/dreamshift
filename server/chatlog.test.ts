@@ -31,6 +31,19 @@ test('append and read: per month, by date range, oldest first, cut lines skipped
   assert.deepEqual(log.readChat('bob'), []);
 });
 
+test('entriesOfEvents: a reference alone and a blank send leave no empty entry; a voice note stays', () => {
+  const evs = [
+    { kind: 'user', by: 'person', at: 1001, text: '[#13]' },
+    { kind: 'user', by: 'person', at: 1002, text: '[#14] ', voice: { state: 'done' } },
+    { kind: 'tool', at: 1003, name: 'mcp__taskdesk__api', input: JSON.stringify({ path: '/api/whatsapp/send', body: { text: '   ' } }) },
+    { kind: 'tool', at: 1004, name: 'mcp__taskdesk__api', input: JSON.stringify({ path: '/api/whatsapp/send', body: { text: 'On my way.' } }) },
+  ] as never[];
+  assert.deepEqual(log.entriesOfEvents(evs, () => null), [
+    { at: 1002, from: 'person', ref: 14, text: '', voice: true },
+    { at: 1004, from: 'agent', text: 'On my way.' },
+  ]);
+});
+
 test('render: who, number, voice; long chats keep the newest', () => {
   const [a, b, c] = log.readChat('ann');
   assert.equal(log.renderEntry(a, 'Ann'), '2026-11-30 10:00 · Ann #1: Flug nach Lissabon buchen');
