@@ -170,3 +170,13 @@ test('repeatsAsk: the question or every choice in the text; the repeat hint in t
   assert.equal(ch.cardAsk(ev, false, 'en', true), '_Answer with a number, or write._');
   assert.equal(ch.cardAsk({ ...ev, multi: true }, false, 'de', true), '_Antworte mit einer oder mehreren Zahlen (z. B. 1, 3) oder schreib._');
 });
+
+test('chunks: a part cut inside a code block stays within maxLen, fence closed and reopened', () => {
+  const parts = ch.chunks('```js\n' + 'a'.repeat(5000) + '\n```', 100);
+  assert.ok(parts.length > 1);
+  for (const p of parts) assert.ok(p.length <= 100, `part of ${p.length} chars`);
+  for (const p of parts.slice(0, -1)) assert.ok(p.endsWith('```'), 'closed fence');
+  for (const p of parts.slice(1)) assert.ok(p.startsWith('```js'), 'reopened fence');
+  assert.deepEqual(ch.chunks('short text', 100), ['short text']);
+  assert.ok(ch.chunks('word '.repeat(200), 100).every((p) => p.length <= 100));
+});

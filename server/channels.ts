@@ -331,9 +331,18 @@ export function chunks(text: string, max = 3500): string[] {
     const fence = openFence(part);
     if (fence !== null && rest) {
       const tag = fence.length <= 32 ? fence : '';
-      const reopened = '```' + tag + '\n' + rest;
+      // The closing fence must fit too: a part already at the limit gives its last characters to the next part.
+      const closing = '\n```';
+      let head = part;
+      let tail = '';
+      if (head.length + closing.length > max) {
+        const keep = pairSafe(head, Math.max(0, max - closing.length));
+        tail = head.slice(keep);
+        head = head.slice(0, keep);
+      }
+      const reopened = '```' + tag + '\n' + tail + rest;
       if (reopened.length < prevLen) {
-        part += '\n```';
+        part = head + closing;
         rest = reopened;
       }
     }
