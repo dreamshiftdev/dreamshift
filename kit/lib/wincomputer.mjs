@@ -144,7 +144,9 @@ export function sameAsScan(conv, scan) {
   const out = { ...conv, connectors: {}, changed: [] }
   const names = new Set(scan?.names ?? [])
   for (const [n, c] of Object.entries(conv.connectors)) {
-    const same = c.type === 'stdio' ? JSON.stringify(scan?.run?.[n]) === JSON.stringify(conv.run[n]) : names.has(n)
+    // A local one only when it starts the same, a URL one only at the URL the scan showed (keys as placeholders, the
+    // same on both sides; a scan from before urls were kept: by name).
+    const same = c.type === 'stdio' ? JSON.stringify(scan?.run?.[n]) === JSON.stringify(conv.run[n]) : !scan?.url || scan.url[n] === c.url
     if (names.has(n) && same) out.connectors[n] = c
     else out.changed.push(n)
   }
