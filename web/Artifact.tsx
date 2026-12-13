@@ -3,15 +3,17 @@
 // or copies the claude.ai sign-in of a Chrome profile into it (desktop app, through window.taskdeskApp;
 // only the Mac's Chrome profiles can be read: Chrome on Windows binds its cookies to Chrome itself).
 // claude.ai blocks iframes (CSP frame-ancestors), so outside the desktop app "View" opens a new browser tab.
-import { createElement, useEffect, useRef, useState } from "react";
+import { createElement, useEffect, useMemo, useRef, useState } from "react";
 import { api, type Link } from "./api.ts";
 import { I } from "./icons.tsx";
 import { Button, Dot, Empty, IconButton, Select, Kbd } from "./ui.tsx";
+import { Input } from "./components/ui/input.tsx";
 import { Button as UiButton } from "./components/ui/button.tsx";
 import { Textarea } from "./components/ui/textarea.tsx";
 import { linkTarget } from "./mode.ts";
 import { openLink, PREVIEW_OK, previewNavKey } from "./links.ts";
-import { FrameHost, framePlace, frameShot, frameSrc, isFilePreview } from "./framehost.ts";
+import { previewUrlHere } from "./netlinks.ts";
+import { FrameHost, framePlace, frameShot, frameSrc, isFilePreview, shownAddress } from "./framehost.ts";
 import { pickScript, type Picked } from "./picker.ts";
 import { isTyping } from "./typing.ts";
 import { t, useT, useTN } from "./i18n.ts";
@@ -99,7 +101,10 @@ export const isArtifact = (url: string) => ARTIFACT_RE.test(url);
  *  this device's, and an https page cannot frame http). */
 const TAILNET = /^https:\/\/[\w-]+\.[\w-]+\.ts\.net(:\d+)?(\/|$)/;
 /** In an <iframe> (not the desktop app's webview): a task's files everywhere, tailnet pages in a browser. */
-const inFrame = (url: string) => isFilePreview(url) || (!inElectron && TAILNET.test(url));
+/** A share link of the server (server/meshshare.ts) on this page's own origin: `/s/<id>/`, which the server sends on to
+ *  the share's tailnet address or serves in a sandbox (a browser; the desktop app shows it in its webview). */
+const sharePage = (url: string) => !inElectron && typeof location !== "undefined" && /^\/s\/[a-f0-9]{12,32}(\/|$)/.test(url.startsWith(location.origin) ? url.slice(location.origin.length) : url);
+const inFrame = (url: string) => isFilePreview(url) || sharePage(url) || (!inElectron && TAILNET.test(url));
 /** A task's files (/preview/…) show in every client, tailnet pages in a browser too; the rest only in the desktop
  *  app's webview (links.ts `PREVIEW_OK`). */
 export const canPreview = (url: string) => inFrame(url) || (inElectron && PREVIEW_OK.test(url));
@@ -125,7 +130,7 @@ export type Preview = Link;
 
 /** Opens the preview pane (App listens). Outside the desktop app the artifact opens in a new browser tab. */
 export function viewArtifact(l: Link) {
-  if (!inElectron && !inFrame(l.url)) {
+  if (!inElectron && !inFrame(previewUrlHere(l.url, location.origin))) {
     openLink(l.url);
     return;
   }
@@ -215,7 +220,9 @@ async function shotOf(wv: WebviewEl, p: Picked, n: number): Promise<File | null>
 
 
 /** `onFail`: whether the page failed to load (App forgets such a preview on close, so no chip points to a dead page). */
-export function ArtifactPane({ preview, onClose, hidden, onFail, taskId }: { preview: Preview; onClose: () => void; hidden?: boolean; onFail?: (failed: boolean) => void; taskId: string }) {
+export function ArtifactPane({ preview: given, onClose, hidden, onFail, taskId }: { preview: Preview; onClose: () => void; hidden?: boolean; onFail?: (failed: boolean) => void; taskId: string }) {
+  // A share link (taskdesk://netshare/<id>, web/netlinks.ts) shows at this client's own address for it.
+  const preview = useMemo(() => ({ ...given, url: previewUrlHere(given.url, location.origin) }), [given]);
   const tr = useT();
   const tn = useTN();
   const ref = useRef<WebviewEl | null>(null);
@@ -226,6 +233,9 @@ export function ArtifactPane({ preview, onClose, hidden, onFail, taskId }: { pre
   const frameRef = useRef<HTMLIFrameElement | null>(null);
   const [frameUrl, setFrameUrl] = useState("");
   const [frameKey, setFrameKey] = useState(0);
+  // The frame's own history (a sandboxed frame's history is not readable from here): the pages it showed, and where
+  // Back and Forward stand in it. `jump` is the page a Back or Forward is loading, so its arrival is no new step.
+  const hist = useRef<{ list: string[]; at: number; jump: string | null }>({ list: [], at: -1, jump: null });
   const host = useRef<FrameHost | null>(null);
   // The page has Taskdesk's script (an HTML page; not a PDF or an image): only then can it pick.
   const [talks, setTalks] = useState(false);
@@ -235,6 +245,9 @@ export function ArtifactPane({ preview, onClose, hidden, onFail, taskId }: { pre
   const [done, setDone] = useState("");
   // Where the page is: Back, Forward and Start page (the page the agent opened) are on only when they lead somewhere.
   const [nav, setNav] = useState({ back: false, forward: false, away: false });
+  // The address bar (like a browser's): the page's address, or what the person types until ↵ or Esc.
+  const [here, setHere] = useState("");
+  const [typed, setTyped] = useState<string | null>(null);
   // The page did not load (its server is down, a wrong port): say so instead of a blank pane.
   const [failed, setFailed] = useState("");
   // Electron throws when reload() runs before the webview emitted dom-ready. Each new webview (a new address) starts
@@ -352,6 +365,13 @@ export function ArtifactPane({ preview, onClose, hidden, onFail, taskId }: { pre
         if (!u) return;
         setTalks(true);
         if (t) setTitle(t.slice(0, 200));
+        const hs = hist.current;
+        const page = u.split("#")[0];
+        if (hs.jump === page) hs.jump = null;
+        else if (hs.list[hs.at] !== page) {
+          hs.list = [...hs.list.slice(0, hs.at + 1), page];
+          hs.at = hs.list.length - 1;
+        }
         setFrameUrl((old) => {
           if (old && old.split("#")[0] !== u.split("#")[0] && run.current) {
             run.current = 0;
@@ -370,7 +390,8 @@ export function ArtifactPane({ preview, onClose, hidden, onFail, taskId }: { pre
   }, [framed, preview.url]);
   useEffect(() => {
     if (!framed) return;
-    setNav({ back: false, forward: false, away: !!frameUrl && frameUrl.split("#")[0] !== new URL(frameSrc(preview.url), location.href).href.split("#")[0] });
+    const hs = hist.current;
+    setNav({ back: hs.at > 0, forward: hs.at < hs.list.length - 1, away: !!frameUrl && frameUrl.split("#")[0] !== new URL(frameSrc(preview.url), location.href).href.split("#")[0] });
   }, [framed, frameUrl, preview.url]);
 
   const pickRef = useRef({ startPick, stopPick });
@@ -417,6 +438,7 @@ export function ArtifactPane({ preview, onClose, hidden, onFail, taskId }: { pre
     pending.current = false;
     if (framed) {
       setFrameUrl("");
+      hist.current = { list: [], at: -1, jump: null };
       return;
     }
     const wv = ref.current;
@@ -450,6 +472,7 @@ export function ArtifactPane({ preview, onClose, hidden, onFail, taskId }: { pre
       try {
         const url = wv.getURL();
         setNav({ back: wv.canGoBack(), forward: wv.canGoForward(), away: !!url && url !== preview.url });
+        if (url) setHere(url);
       } catch {
         // not attached yet
       }
@@ -492,7 +515,14 @@ export function ArtifactPane({ preview, onClose, hidden, onFail, taskId }: { pre
 
   const go = (to: "back" | "forward" | "start") => {
     if (framed) {
-      if (to === "start") setFrameKey((k) => k + 1);
+      if (to === "start") return setFrameKey((k) => k + 1);
+      const hs = hist.current;
+      const at = hs.at + (to === "back" ? -1 : 1);
+      const f = frameRef.current;
+      if (!f || at < 0 || at >= hs.list.length) return;
+      hs.at = at;
+      hs.jump = hs.list[at];
+      f.src = hs.list[at];
       return;
     }
     const wv = ref.current;
@@ -624,6 +654,31 @@ export function ArtifactPane({ preview, onClose, hidden, onFail, taskId }: { pre
     return () => window.removeEventListener("keydown", onKey);
   }, [hidden, shown]);
 
+  /** ↵ in the address bar: a task's file page opens in the pane (a path is read in the preview's folder); a web page
+   *  opens in the desktop app's webview, else in the person's browser (a sandboxed frame cannot show other sites). */
+  const openAddress = (text: string) => {
+    const want = text.trim();
+    if (!want) return;
+    if (framed) {
+      const start = new URL(frameSrc(preview.url), location.href);
+      const scope = /^\/preview\/[\w-]+\//.exec(start.pathname)?.[0] ?? "/";
+      const inside = /^[a-z]+:\/\//i.test(want) ? want : new URL(want.replace(/^\/+/, ""), new URL(scope, start)).href;
+      const u = framePlace(preview.url, inside);
+      if (u && frameRef.current) {
+        frameRef.current.src = u;
+        return;
+      }
+      if (/^https?:\/\//i.test(want)) window.open(want, "_blank");
+      return;
+    }
+    const url = /^[a-z]+:\/\//i.test(want) ? want : /^(localhost|127\.|\[::1\])/.test(want) ? `http://${want}` : `https://${want}`;
+    if (!/^https?:\/\//i.test(url)) return;
+    try {
+      void ref.current?.loadURL(url).catch(() => {});
+    } catch {
+      // not attached yet
+    }
+  };
   const current = () => {
     if (framed) return frameUrl || new URL(frameSrc(preview.url), location.href).href;
     try {
@@ -639,9 +694,39 @@ export function ArtifactPane({ preview, onClose, hidden, onFail, taskId }: { pre
         <span className="artifact-icon sm">
           <I.artifact />
         </span>
-        <span className="preview-title" title={preview.url}>
-          {title}
-        </span>
+        {shown ? (
+          <Input
+            className="preview-address"
+            value={typed ?? shownAddress(framed ? frameUrl || new URL(frameSrc(preview.url), location.href).href : here || preview.url, preview.url)}
+            title={title}
+            aria-label={tr("Address")}
+            placeholder={tr("Type an address")}
+            autoCapitalize="off"
+            autoCorrect="off"
+            spellCheck={false}
+            inputMode="url"
+            onFocus={(e) => e.currentTarget.select()}
+            onChange={(e) => setTyped(e.target.value)}
+            onBlur={() => setTyped(null)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") {
+                e.preventDefault(); // not also the app's ↵ (it would open the reply box)
+                if (typed !== null) openAddress(typed);
+                setTyped(null);
+                e.currentTarget.blur();
+              } else if (e.key === "Escape") {
+                e.preventDefault();
+                e.stopPropagation();
+                setTyped(null);
+                e.currentTarget.blur();
+              }
+            }}
+          />
+        ) : (
+          <span className="preview-title" title={preview.url}>
+            {title}
+          </span>
+        )}
         {loading && <span className="art-loading td-shimmer" role="status" aria-label={tr("Loading")} />}
         <IconButton disabled={!nav.back} onClick={() => go("back")} tip={tr("Back · ⌘[ or ⌘←")} label={tr("Back")}>
           <I.back />
@@ -703,9 +788,12 @@ export function ArtifactPane({ preview, onClose, hidden, onFail, taskId }: { pre
         >
           {full ? <I.shrink /> : <I.expand />}
         </IconButton>
-        <IconButton onClick={onClose} tip={tr("Close preview · V")} label={tr("Close preview")}>
-          <I.close />
-        </IconButton>
+        {/* Beside the chat the panel's tab has the ×; full screen has no tab strip, so it keeps its own. */}
+        {full && (
+          <IconButton onClick={onClose} tip={tr("Close preview · V")} label={tr("Close preview")}>
+            <I.close />
+          </IconButton>
+        )}
       </div>
       {picking && (
         <div className="preview-note pick-note">
@@ -771,14 +859,14 @@ export function ArtifactPane({ preview, onClose, hidden, onFail, taskId }: { pre
                         {tr("Ask the agent to fix it")}
                       </Button>
                     ) : (
-                      <Button size="sm" icon={<I.sparkle />} onClick={() => window.dispatchEvent(new CustomEvent("taskdesk:draft", { detail: { taskId, text: restartAsk({ url: preview.url, label: preview.label ?? "" }) } }))}>
+                      <Button size="sm" icon={<I.sparkle />} onClick={() => window.dispatchEvent(new CustomEvent("taskdesk:send", { detail: { taskId, text: restartAsk({ url: preview.url, label: preview.label ?? "" }) } }))}>
                         {tr("Ask the agent to start it")}
                       </Button>
                     )}
                   </div>
                 ) : (
                   <div className="preview-dead-row">
-                    <Button variant="primary" size="sm" icon={<I.sparkle />} onClick={() => window.dispatchEvent(new CustomEvent("taskdesk:draft", { detail: { taskId, text: restartAsk({ url: preview.url, label: preview.label ?? "" }) } }))}>
+                    <Button variant="primary" size="sm" icon={<I.sparkle />} onClick={() => window.dispatchEvent(new CustomEvent("taskdesk:send", { detail: { taskId, text: restartAsk({ url: preview.url, label: preview.label ?? "" }) } }))}>
                       {tr("Ask the agent to start it")}
                     </Button>
                   </div>
