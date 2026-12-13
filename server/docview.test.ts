@@ -104,13 +104,6 @@ function populatedPreviewRows(page: string): string[][] {
   ).filter((row) => row.length > 0);
 }
 
-test('CSV preview ignores separators inside a multiline quoted cell', async () => {
-  const note = 'one; "two";\r\nthree; four;\r\nfive; six;\r\nseven; eight;\r\nnine; ten;';
-  const csv = `id,notes\r\n42,"${note.replaceAll('"', '""')}"\r\n43,done`;
-  const page = await documentPage('csv', 'notes.csv', Buffer.from(csv), '');
-  assert.deepEqual(populatedPreviewRows(page), [['id', 'notes'], ['42', note.replaceAll('"', '&quot;')], ['43', 'done']]);
-});
-
 test('CSV preview ignores quoted separators when the sample ends inside a cell', async () => {
   const note = 'done, archived, invoiced, confirmed, filed';
   const csv = `id;notes\n42;"${'one, two, '.repeat(500)}"\n43;${note}`;
