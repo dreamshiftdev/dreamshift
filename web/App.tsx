@@ -3138,7 +3138,7 @@ export function App() {
     },
     [task, tab, flash, remember, mutate, denied, decided],
   );
-  // A next-step button of the done card: go on here, or archive and start a new task for it.
+  // A next-step button of the done card: go on here, or start a new task for it (this task stays open).
   const pickNext = useCallback(
     async (index: number, note?: string) => {
       if (!task) return;
