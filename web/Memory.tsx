@@ -1,4 +1,4 @@
-// Settings › Memory (⇧J, ⌘K "Memory"): the person's Taskdesk memory (server/memory.ts, docs/memory.md), one store every
+// Settings › Memory (⌘K "Memory"): the person's Taskdesk memory (server/memory.ts, docs/memory.md), one store every
 // model shares. The mode (Taskdesk memory, each model its own, off), the notes with search, each note inline to read,
 // edit or forget (to the trash, with Undo), the trash, and the import of Claude Code's own memory. No dialogs.
 import { keyAway } from "./surface.tsx";

@@ -21,6 +21,7 @@ import { Input } from "./components/ui/input.tsx";
 import { Label } from "./components/ui/label.tsx";
 
 export type SettingsId =
+  | "keybindings"
   | "accounts"
   | "providers"
   | "behavior"
@@ -81,6 +82,7 @@ const ICON: Record<SettingsId, keyof typeof I> = {
   people: "people",
   features: "sparkle",
   app: "gear",
+  keybindings: "keyboard",
   accounts: "sparkle",
   providers: "sparkle",
   usage: "gauge",

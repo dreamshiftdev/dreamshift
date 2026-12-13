@@ -29,6 +29,7 @@ const SECTION_WORDS: Partial<Record<SettingsId, string>> = {
   behavior: "sessions tasks task list needs you new tasks inbox behavior behaviour replies preferences import sessions",
   notifications: "notifications alerts push bell attention notify",
   app: "app language general help tour privacy developer links features modules optional",
+  keybindings: "keys keyboard shortcuts hotkeys keybindings rebind change key cheat sheet",
   people: "team people members users add person invite colleague teammate join admin login",
   care: "care health bugs repair failures nightly updates update version channel server updates self heal maintenance bug report issue feedback idea github problem system",
   accounts: "claude anthropic login subscription models providers api key llm ai",
@@ -103,16 +104,17 @@ export const SETTINGS_INDEX: SettingsEntry[] = [
   { section: "voice", label: "Clean up transcripts", group: "Advanced", words: "cleanup clean-up polish punctuation ai sonnet haiku model" }, // i18n-ignore
   { section: "voice", label: "Clean-up model", group: "Advanced", words: "cleanup clean-up model sonnet haiku openrouter recommended" }, // i18n-ignore
   // App
-  { section: "app", label: "App", words: "app language developer links help shortcuts tour privacy" }, // i18n-ignore
+  { section: "app", label: "App", words: "app language developer links help tour privacy" }, // i18n-ignore
   { section: "app", label: "Language", words: "english german deutsch sprache ui language translate" }, // i18n-ignore
   { section: "app", label: "Developer tools", words: "developer coding code git folders branches terminal changes places models compact programmer" }, // i18n-ignore
   { section: "app", label: "Links", words: "open links browser" }, // i18n-ignore
   { section: "app", label: "Open links in", group: "Links", words: "links browser server browser this device ask", only: ["server"] }, // i18n-ignore
   { section: "app", label: "Help" }, // i18n-ignore
-  { section: "app", label: "Keyboard shortcuts", group: "Help", words: "keys hotkeys keybindings shortcuts cheat sheet" }, // i18n-ignore
-  { section: "app", label: "Shortcut hints", group: "Help", words: "key hints tips keyboard" }, // i18n-ignore
   { section: "app", label: "Welcome tour", group: "Help", words: "onboarding intro tutorial start" }, // i18n-ignore
   { section: "app", label: "Privacy policy", group: "Help", words: "privacy data protection gdpr dsgvo policy legal" }, // i18n-ignore
+  // Keybindings (web/keymap.ts)
+  { section: "keybindings", label: "Keybindings", words: "keys keyboard shortcuts hotkeys keybindings rebind change key cheat sheet" }, // i18n-ignore
+  { section: "keybindings", label: "Shortcut hints", words: "key hints tips keyboard" }, // i18n-ignore
   // Care (docs/care.md)
   { section: "care", label: "Updates", words: "update upgrade new version reload build number about release desktop app server which version behind" }, // i18n-ignore
   { section: "care", label: "Update settings", words: "update channel automatic versions devices" }, // i18n-ignore
