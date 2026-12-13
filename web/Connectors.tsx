@@ -197,7 +197,7 @@ export function Connectors({
                   <span className="mrow-fill" />
                   <span className="mrow-usage">{github === undefined ? "" : github ? tr("Signed in as {login}", { login: github }) : tr("Not signed in")}</span>
                   {github === null && onGithubSignIn && (
-                    <Button size="sm" onClick={onGithubSignIn} tip={tr("A one-time code in a terminal here, typed on github.com")}>
+                    <Button size="sm" icon={<I.github />} onClick={onGithubSignIn} tip={tr("A one-time code in a terminal here, typed on github.com")}>
                       {tr("Sign in to GitHub")}
                     </Button>
                   )}
