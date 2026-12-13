@@ -2313,7 +2313,7 @@ export function App() {
         } else if (msg.type === "logins") {
           // My logins changed (server/logins.ts): the sidebar warning, and a notice when something newly broke.
           setBrokenLogins(Number(msg.broken) || 0);
-          if (msg.notice) flashRef.current(tr("Login needs you: {notice} · ⇧L", { notice: msg.notice }));
+          if (msg.notice) flashRef.current(serverText(`Login needs you: ${msg.notice} · ⇧L`));
         } else if (msg.type === "inbox") {
           // The Inbox changed (server/inbox.ts): the page and the sidebar's count read it again.
           window.dispatchEvent(new Event(INBOX_EVENT));
