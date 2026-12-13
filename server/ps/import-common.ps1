@@ -53,10 +53,19 @@ function MaskUrl($u) {
   return $m.Groups[1].Value + $path + $q
 }
 # A value as one text with sorted keys: two setups compare equal whatever order their keys came in.
+# Sorted ordinal (the same order as JavaScript's sort, the same in every run); each text with its length first, so no
+# two setups give one text.
+function Ordinal($list) {
+  [string[]]$a = @($list | ForEach-Object { [string]$_ })
+  [Array]::Sort($a, [StringComparer]::Ordinal)
+  return ,$a
+}
 function Canon($v) {
-  if ($v -is [System.Collections.IDictionary]) { return '{' + ((@($v.Keys) | ForEach-Object { [string]$_ } | Sort-Object | ForEach-Object { $_ + '=' + (Canon $v[$_]) }) -join ',') + '}' }
+  if ($v -is [System.Collections.IDictionary]) { return '{' + (((Ordinal @($v.Keys)) | ForEach-Object { [string]$_.Length + ':' + $_ + '=' + (Canon $v[$_]) }) -join ',') + '}' }
   if ($v -is [System.Collections.IList]) { return '[' + ((@($v) | ForEach-Object { Canon $_ }) -join ',') + ']' }
-  return [string]$v
+  if ($null -eq $v) { return 'n' }
+  $t = [string]$v
+  return [string]$t.Length + ':' + $t
 }
 # Claude's MCP servers: Claude's desktop app first, then Claude Code (its name wins), then each Claude Code project's
 # own (projects.<folder>.mcpServers, folders sorted; a name taken by another setup gets <name>-2, -3, ...; the same
@@ -77,11 +86,11 @@ function Servers($withValues) {
   }
   if ($cj -is [System.Collections.IDictionary] -and $cj['projects'] -is [System.Collections.IDictionary]) {
     $pr = $cj['projects']
-    foreach ($d in @(@($pr.Keys) | ForEach-Object { [string]$_ } | Sort-Object)) {
+    foreach ($d in (Ordinal @($pr.Keys))) {
       if (-not ($pr[$d] -is [System.Collections.IDictionary])) { continue }
       $m = $pr[$d]['mcpServers']
       if (-not ($m -is [System.Collections.IDictionary])) { continue }
-      foreach ($k in @(@($m.Keys) | ForEach-Object { [string]$_ })) {
+      foreach ($k in (Ordinal @($m.Keys))) {
         $s = $m[$k]
         if (-not ($s -is [System.Collections.IDictionary])) { continue }
         $n = $k

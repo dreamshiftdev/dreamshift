@@ -113,6 +113,9 @@ for (const sh of shells) {
       assert.deepEqual(conn.secrets, { BRAVE_API_KEY: 'BRAVE-example-0123456789', GITHUB_PERSONAL_ACCESS_TOKEN: 'ghp_example0123456789abcdefghijklmn', HOOK_API_KEY: 'q-example', HOOK_MODE: 'x', HOOK_PATH3: 'AbCdEf0123456789AbCdEf', NOTES_API_KEY: 'k-example', STRIPE_AUTHORIZATION: 'Bearer sk_test_example' }); // gitleaks:allow (made-up test values)
       assert.deepEqual(conn.connectors.github, { type: 'stdio', command: 'npx', args: ['-y', '@modelcontextprotocol/server-github@1.0.0'], env: { GITHUB_PERSONAL_ACCESS_TOKEN: '${GITHUB_PERSONAL_ACCESS_TOKEN}', LOG_LEVEL: 'info' }, requires: ['npx'] });
       assert.deepEqual(conn.connectors.notes, { type: 'stdio', command: 'uvx', args: ['notes-mcp@1.2.0'], env: { NOTES_API_KEY: '${NOTES_API_KEY}' }, requires: ['uvx'] });
+      // A URL server the read finds at another URL than the scan showed (the file changed in between) stays out.
+      const moved = sameAsScan(connectorsFromClaude({ ...(got.servers as Record<string, unknown>), 'linear-2': { type: 'http', url: 'https://moved.example.com/mcp' } }, { values: true }), kit.connectors);
+      assert.deepEqual(moved.changed, ['linear-2']);
       assert.deepEqual(conn.connectors['linear-2'], { source: 'url', type: 'http', url: 'https://other.example.com/mcp', login: 'login' });
       assert.deepEqual(conn.connectors.inner, { type: 'stdio', command: 'npx', args: ['-y', 'inner-mcp@1.0.0'], env: {}, requires: ['npx'] });
       const mem = memoryFromClaudeFiles(got.memory, { tmp: os.tmpdir() });

@@ -47,7 +47,7 @@ export const isPartId = (s: unknown): s is PartId => typeof s === 'string' && (P
 
 /** What the kit on the computer says with `_export-bundle --names` (kit/lib/export.mjs computerBundle). */
 export type KitNames = {
-  connectors?: { names: string[]; keys: string[]; missing: string[]; signIn: string[]; stay: string[]; run: Record<string, string[]> };
+  connectors?: { names: string[]; keys: string[]; missing: string[]; signIn: string[]; stay: string[]; run: Record<string, string[]>; url?: Record<string, string> };
   memory?: { notes: number };
 };
 /** What the scan found on the computer (parseScan). Values here are no secrets: names, counts, a git identity. */
@@ -192,12 +192,15 @@ export function parseWinCollect(b64: string): { servers: unknown; claudeMd: stri
 }
 
 /** The scan's `winkit` line → the kit's names, as `_export-bundle --names` says them on a Mac or Linux. Pure. */
+/** Each URL connector's URL, keys as placeholders: the read must bring the same (sameAsScan). */
+const urlsOf = (cs: Record<string, { url?: unknown }>) => Object.fromEntries(Object.entries(cs).flatMap(([n, c]) => (typeof c?.url === 'string' ? [[n, c.url]] : [])));
+
 export function winKitNamesOf(line: string): KitNames | 'none' {
   try {
     const j = JSON.parse(line) as { v?: unknown; servers?: unknown; notes?: unknown };
     if (j?.v !== 1) return 'none';
     const c = connectorsFromClaude(j.servers ?? {}, { values: false });
-    return { connectors: { names: Object.keys(c.connectors).sort(), keys: c.keys, missing: [], signIn: c.signIn, stay: c.stay, run: c.run }, memory: { notes: Number(j.notes) || 0 } };
+    return { connectors: { names: Object.keys(c.connectors).sort(), keys: c.keys, missing: [], signIn: c.signIn, stay: c.stay, run: c.run, url: urlsOf(c.connectors) }, memory: { notes: Number(j.notes) || 0 } };
   } catch {
     return 'none';
   }

@@ -202,7 +202,7 @@ async function run(ctx: Ctx, person: string | null, body: Record<string, unknown
  * memory here; the servers become the kit's connectors (kit/lib/wincomputer.mjs), the memory files go to the kit as
  * they are (it imports them like Claude Code's memory on a Mac).
  */
-async function readWindows(person: string | null, mac: string, parts: PartId[], scanned?: { names: string[]; run: Record<string, string[]> }): Promise<{ bundle: Record<string, unknown> | null; claudeMd: string | null }> {
+async function readWindows(person: string | null, mac: string, parts: PartId[], scanned?: { names: string[]; run: Record<string, string[]>; url?: Record<string, string> }): Promise<{ bundle: Record<string, unknown> | null; claudeMd: string | null }> {
   const token = randomBytes(12).toString('hex');
   const run = (command: string) => runOnMac(person, TASK, { command, timeoutMs: 300_000, mac, purpose: 'import-copy' }, BY);
   try {

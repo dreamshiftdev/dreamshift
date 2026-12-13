@@ -57,18 +57,20 @@ const sortKeys = v => (Array.isArray(v) ? v.map(sortKeys) : v && typeof v === 'o
 /**
  * Claude Code's MCP servers in ~/.claude.json (pure): the user-wide ones (`mcpServers`), then each project's own
  * (`projects.<folder>.mcpServers`, folders in sorted order). A project's server with a name already taken by another
- * setup gets the first free `<name>-2`, `-3`, …; the same setup under the same name comes once. taken: names in use
- * already (the kit's connectors; they win). → [[name, server, name in Claude Code]]
+ * setup gets the first free `<name>-2`, `-3`, …; the same setup under the same name comes once. taken: the connectors
+ * there are already ({ name: connector }, the kit's; they win; one at the same URL without headers is the same).
+ * → [[name, server, name in Claude Code]]
  */
-export function claudeServers(claudeJson = {}, taken = []) {
+export function claudeServers(claudeJson = {}, taken = {}) {
   const out = []
-  const byName = new Map(taken.map(n => [n, null]))
+  const byName = new Map(Object.entries(taken))
+  const same = (a, b) => !!a && (sameJson(a, b) || (typeof a.url === 'string' && a.url === b.url && !a.headers && !b.headers && !b.headersHelper))
   const add = (name, s, scoped) => {
     if (!s || typeof s !== 'object' || Array.isArray(s)) return
     let n = name
     if (scoped) {
       for (let i = 2; byName.has(n); i++) {
-        if (byName.get(n) && sameJson(byName.get(n), s)) return
+        if (same(byName.get(n), s)) return
         n = `${name}-${i}`
       }
     } else if (byName.has(n)) return
@@ -92,7 +94,7 @@ export function collect({ connectors, claudeJson = {}, secret, google = {}, logi
   // HTTP servers registered in Claude Code by hand (e.g. a second Stripe login), with projects also each project's own
   // (the import from a computer): the same, as a URL connector. origin: the name Claude Code keeps its login under.
   const origin = {}
-  for (const [name, s, orig] of claudeServers(projects ? claudeJson : { mcpServers: claudeJson.mcpServers }, Object.keys(out.connectors))) {
+  for (const [name, s, orig] of claudeServers(projects ? claudeJson : { mcpServers: claudeJson.mcpServers }, out.connectors)) {
     if (out.connectors[name] || !(s.type === 'http' || s.type === 'sse') || !s.url || s.headers || s.headersHelper) continue
     out.connectors[name] = { source: 'url', type: s.type, url: s.url, login: 'login' }
     origin[name] = orig
@@ -118,7 +120,8 @@ export function collect({ connectors, claudeJson = {}, secret, google = {}, logi
   const norm = u => (u ?? '').replace(/\/+$/, '')
   for (const [name, c] of Object.entries(out.connectors)) {
     if (!isOAuth(c)) continue
-    const mine = withLogins ? Object.entries(logins).filter(([k, v]) => k.split('|')[0] === (origin[name] ?? name) && v?.accessToken && (!v.serverUrl || norm(v.serverUrl) === norm(c.url))) : []
+    // A renamed one (a project's, name-2): only a login that names its URL; one without could be the other's.
+    const mine = withLogins ? Object.entries(logins).filter(([k, v]) => k.split('|')[0] === (origin[name] ?? name) && (!origin[name] || origin[name] === name || v?.serverUrl) && v?.accessToken && (!v.serverUrl || norm(v.serverUrl) === norm(c.url))) : []
     mine.sort(([, a], [, b]) => (b.expiresAt ?? 0) - (a.expiresAt ?? 0))
     if (mine.length) out.logins[name] = { serverUrl: c.url, ...mine[0][1] }
     else report.signIn.push(name)

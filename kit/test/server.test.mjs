@@ -92,21 +92,23 @@ test('claudeServers and collect: a project\'s own servers come in only for the i
   const claudeJson = {
     mcpServers: { 'stripe-y': { type: 'http', url: 'https://mcp.stripe.com' } },
     projects: {
-      '/b': { mcpServers: { 'stripe-y': { url: 'https://mcp.stripe.com', type: 'http' }, 'notion-x': { type: 'http', url: 'https://mcp.notion.com/mcp' }, docs: { type: 'sse', url: 'https://docs.example.com/sse' } } },
+      '/b': { mcpServers: { 'stripe-y': { url: 'https://mcp.stripe.com', type: 'http' }, 'notion-x': { type: 'http', url: 'https://mcp.notion.com/mcp' }, 'canva-x': { type: 'http', url: 'https://canva.example.com/mcp' }, docs: { type: 'sse', url: 'https://docs.example.com/sse' } } },
       '/a': { mcpServers: { 'stripe-y': { type: 'http', url: 'https://other.example.com/mcp' }, local: { command: 'foo' } } },
       '/c': 'not an object',
     },
   }
   assert.deepEqual(
-    claudeServers(claudeJson, ['notion-x']).map(([n, , o]) => [n, o]),
-    [['stripe-y', 'stripe-y'], ['stripe-y-2', 'stripe-y'], ['local', 'local'], ['notion-x-2', 'notion-x'], ['docs', 'docs']],
-    'folders sorted; the same setup once; a name taken by the kit or another setup gets the next number',
+    claudeServers(claudeJson, { 'notion-x': CONNECTORS['notion-x'], 'canva-x': CONNECTORS['canva-x'] }).map(([n, , o]) => [n, o]),
+    [['stripe-y', 'stripe-y'], ['stripe-y-2', 'stripe-y'], ['local', 'local'], ['canva-x-2', 'canva-x'], ['docs', 'docs']],
+    'folders sorted; the same setup (also the kit\'s at the same URL) once; a name another setup holds gets the next number',
   )
-  const logins = { 'stripe-y|1': { accessToken: 'a', serverUrl: 'https://mcp.stripe.com' }, 'stripe-y|2': { accessToken: 'b', serverUrl: 'https://other.example.com/mcp' } }
-  const base = { connectors: { 'notion-x': CONNECTORS['notion-x'] }, claudeJson, secret: () => null, logins }
+  const logins = { 'stripe-y|1': { accessToken: 'a', serverUrl: 'https://mcp.stripe.com' }, 'stripe-y|2': { accessToken: 'b', serverUrl: 'https://other.example.com/mcp' }, 'canva-x|3': { accessToken: 'c' } }
+  const base = { connectors: { 'notion-x': CONNECTORS['notion-x'], 'canva-x': CONNECTORS['canva-x'] }, claudeJson, secret: () => null, logins }
   assert.deepEqual(collect(base).report.extra, ['stripe-y'], 'export-to and use-server: user-wide servers only')
   const { bundle, report } = collect({ ...base, projects: true })
-  assert.deepEqual(report.extra, ['stripe-y', 'stripe-y-2', 'notion-x-2', 'docs'])
+  assert.deepEqual(report.extra, ['stripe-y', 'stripe-y-2', 'canva-x-2', 'docs'])
+  assert.equal(bundle.logins['canva-x'].accessToken, 'c')
+  assert.equal(bundle.logins['canva-x-2'], undefined, 'a login without its URL never goes to a renamed one')
   assert.deepEqual(bundle.connectors['stripe-y-2'], { source: 'url', type: 'http', url: 'https://other.example.com/mcp', login: 'login' })
   assert.equal(bundle.logins['stripe-y-2'].accessToken, 'b', 'its login is the one Claude Code keeps under its own name, for its URL')
   assert.equal(bundle.logins['stripe-y'].accessToken, 'a')
