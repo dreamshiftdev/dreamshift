@@ -105,6 +105,9 @@ This makes the API's rules hold for agents. It is not a sandbox: agents run as t
   matters by the approvals above.
 - A Claude Code session the person runs by hand in their own terminal (outside Taskdesk) is the person's tool and
   counts as the person.
+- WSL: a request from the Windows browser comes in through WSL's localhost relay, whose socket belongs to root, so it
+  acts as an agent and the person-only actions answer 403 there. A Windows program an agent starts through WSL's
+  interop comes in the same way, so the relay is not trusted ([windows-wsl.md](windows-wsl.md)).
 
 `TASKDESK_LOCAL_CALLERS=off` in the service's environment brings back the old rule (every local caller is the person),
 for an emergency only.
