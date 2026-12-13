@@ -3,13 +3,16 @@
 // IP, as the default <ip>.sslip.io name stays the same) is named, with another name and the date Let's Encrypt gives;
 // connection errors and unclear failures point to the firewall; too many failed tries report the retry delay.
 // A default name whose limit is used up moves to <ip>.nip.io.
-import { test } from 'node:test'
+import { test as nodeTest } from 'node:test'
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const LIB = path.join(path.dirname(fileURLToPath(import.meta.url)), 'server', 'lib.sh')
+// lib.sh runs on Linux servers with bash 5; it lowercases with ${var,,} (bash 4+). macOS ships bash 3.2 as /bin/bash.
+const noBash4 = spawnSync('bash', ['-c', '((BASH_VERSINFO[0] >= 4))']).status !== 0 && 'needs bash 4+ (macOS ships 3.2: brew install bash)'
+const test = (name, fn) => nodeTest(name, { skip: noBash4 }, fn)
 
 function sh(call, env) {
   const r = spawnSync('bash', ['-c', `set -euo pipefail; . "${LIB}"; ${call}`], {
