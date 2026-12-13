@@ -343,5 +343,8 @@ test('unixCallerOf: another user is no agent, a failed lookup is one, off Linux 
   const c = await unixCallerOf(broken, rules, { platform: 'linux', uid: 1000, cred: async () => Promise.reject(new Error('no perl')) });
   assert.equal(c?.kind, 'agent');
   assert.equal(agentPeer(broken), true);
+  // The next request of that connection looks again.
+  assert.deepEqual(await unixCallerOf(broken, rules, { platform: 'linux', uid: 1000, cred: async () => ({ pid: 1, uid: 0 }) }), { kind: 'other-user', uid: 0 });
+  assert.equal(agentPeer(broken), false);
   assert.equal(unixCallerOf(new net.Socket(), rules, { platform: 'darwin' }), null);
 });

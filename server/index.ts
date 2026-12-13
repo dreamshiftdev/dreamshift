@@ -851,7 +851,10 @@ if (isServer()) {
 function afterPeer(req: http.IncomingMessage, go: () => void) {
   const p = unixCallerOf(req.socket, callerRules);
   if (!p || unixCallerKnown(req.socket)) return go();
-  void p.then(go);
+  void p.then((c) => {
+    if (c.kind === 'agent' && c.failed) console.log(`[callers] a connection on a unix socket acts as an agent: ${c.why}`);
+    go();
+  });
 }
 
 /** The unix sockets this process listens on: the server and the socket file it bound (device + inode). */

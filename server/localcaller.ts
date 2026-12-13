@@ -419,15 +419,18 @@ const unixPending = new WeakMap<net.Socket, Promise<UnixCaller>>();
 
 /**
  * Who connected to this unix socket, once per connection (index.ts starts it as the connection opens and waits for it
- * before the first request). Linux only; elsewhere null (the Mac does not use these sockets). Fails closed: a lookup
- * that fails counts as an agent of no task. `o`: tests only.
+ * before each request). Linux only; elsewhere null (the Mac does not use these sockets). Fails closed: a lookup that
+ * fails (also after one more try) counts as an agent of no task for that request, and the connection's next request
+ * looks again (like callerOf). `o`: tests only.
  */
 export function unixCallerOf(sock: net.Socket, rules: () => Rules, o: { platform?: NodeJS.Platform; cred?: (sock: net.Socket) => Promise<{ pid: number; uid: number }>; uid?: number } = {}): Promise<UnixCaller> | null {
   if ((o.platform ?? process.platform) !== 'linux') return null;
   const had = unixPending.get(sock);
-  if (had) return had;
+  const known = unixKnown.get(sock);
+  if (had && !(known?.kind === 'agent' && known.failed)) return had;
+  unixKnown.delete(sock);
   const own = o.uid ?? process.getuid?.();
-  const p = (async (): Promise<UnixCaller> => {
+  const attempt = async (): Promise<UnixCaller> => {
     const cred = await (o.cred ?? unixPeerCred)(sock);
     if (cred.uid !== own) return { kind: 'other-user', uid: cred.uid };
     const procs = new Map<number, ProcInfo>();
@@ -438,7 +441,10 @@ export function unixCallerOf(sock: net.Socket, rules: () => Rules, o: { platform
       pid = info.ppid;
     }
     return classifyOne(cred.pid, procs, rules());
-  })().catch((e): UnixCaller => ({ kind: 'agent', task: null, why: `the lookup failed (${(e as Error).message})`, pid: null, failed: true }));
+  };
+  const p = attempt()
+    .catch(() => attempt())
+    .catch((e): UnixCaller => ({ kind: 'agent', task: null, why: `the lookup failed (${(e as Error).message})`, pid: null, failed: true }));
   unixPending.set(sock, p);
   void p.then((c) => unixKnown.set(sock, c));
   return p;
