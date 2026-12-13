@@ -182,6 +182,16 @@ export const dirTrust = e => (trustOf(e.registryName, e.title, e.url).trust === 
 
 const RANK = { recipe: 3, anthropic: 2, vendor: 1, community: 0, proxy: 0 }
 
+/** A server URL for comparison: same host and path whatever the scheme or a trailing slash. */
+export const normUrl = u => {
+  try {
+    const x = new URL(u)
+    return `${x.host}${x.pathname.replace(/\/+$/, '')}${x.search}`
+  } catch {
+    return u
+  }
+}
+
 /** Recipes, directory and registry entries matching the query, best first. `all` adds community entries. */
 export async function search(query, { all = false } = {}) {
   const q = query.toLowerCase().trim()
@@ -190,18 +200,18 @@ export async function search(query, { all = false } = {}) {
     .map(([id, r]) => ({ id, title: r.title, kind: 'recipe', trust: 'tested', description: r.summary ?? '', score: 200 + RANK.recipe }))
   const taken = new Set(Object.keys(recipes()))
   // A recipe on the vendor's own server (Linear with a key) replaces that server's directory entry.
-  const recipeUrls = new Set(Object.values(recipes()).map(r => r.server?.url).filter(Boolean))
+  const recipeUrls = new Set(Object.values(recipes()).map(r => r.server?.url).filter(Boolean).map(normUrl))
   const dirAll = await directory()
   const dir = dirAll
-    .filter(e => !recipeUrls.has(e.url))
+    .filter(e => !recipeUrls.has(normUrl(e.url)))
     .map(e => ({ ...e, id: taken.has(e.id) ? e.registryName : e.id, kind: 'directory', trust: dirTrust(e), score: score(q, e) + RANK.anthropic }))
     .filter(e => e.score > RANK.anthropic)
   // Registry: skip what the directory already has (same name or URL) and, unless asked, all but vendors.
-  const known = new Set([...dirAll.map(e => e.registryName), ...dirAll.map(e => e.url)])
+  const known = new Set([...dirAll.map(e => e.registryName), ...dirAll.map(e => normUrl(e.url))])
   let reg = []
   try {
     reg = (await registryFor(q, all))
-      .filter(e => !known.has(e.registryName) && !(e.url && known.has(e.url)))
+      .filter(e => !known.has(e.registryName) && !(e.url && known.has(normUrl(e.url))))
       .filter(e => all || isVendorFor(e, q))
       .map(e => ({ ...e, id: e.registryName, kind: 'registry', score: score(q, e) + RANK[e.trust] }))
       .filter(e => e.score > RANK[e.trust])

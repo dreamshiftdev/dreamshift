@@ -1,7 +1,14 @@
 // Connector names and trust labels from the official MCP registry (lib/catalog.mjs: registryId, trustOf). Run: node --test test/*.test.mjs
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { registryId, trustOf } from '../lib/catalog.mjs'
+import { normUrl, registryId, trustOf } from '../lib/catalog.mjs'
+
+test('normUrl: scheme, host case and a trailing slash do not count', () => {
+  assert.equal(normUrl('https://mcp.linear.app/mcp'), normUrl('http://MCP.Linear.App/mcp/'))
+  assert.equal(normUrl('https://mcp.linear.app/mcp?x=1'), 'mcp.linear.app/mcp?x=1')
+  assert.equal(normUrl('not a url'), 'not a url')
+  assert.equal(normUrl(undefined), undefined)
+})
 
 test('registryId: the title without mcp/server words', () => {
   assert.equal(registryId('com.figma.mcp/mcp', 'figma-mcp-server'), 'figma')
