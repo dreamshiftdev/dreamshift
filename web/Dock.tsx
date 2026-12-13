@@ -12,6 +12,7 @@ import { RadioGroup, RadioGroupItem } from "./components/ui/radio-group.tsx";
 import { Textarea } from "./components/ui/textarea.tsx";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "./components/ui/dropdown-menu.tsx";
 import { answerText, answered, emptyPage, pagesOf, pickOn, type PageState } from "./multiask.ts";
+import { loadCardDraft, saveCardDraft } from "./carddraft.ts";
 import { ariaKeys, modKey } from "./keys.ts";
 import { archiveKey } from "./view.ts";
 import {
@@ -155,8 +156,18 @@ function DockAsk({ p, ask }: { p: DockProps; ask: AskEv }) {
   const { task } = p;
   const note = p.note.trim();
   // The card's form values live here, not in the form: an option's button sends them too (replyWithFields), so a typed value is never lost.
-  const [fieldState, setFieldState] = useState(() => ({ id: ask.id, values: (ask.fields ?? []).map((f) => f.value ?? "") }));
-  const fieldValues = fieldState.id === ask.id ? fieldState.values : (ask.fields ?? []).map((f) => f.value ?? "");
+  // What was typed stays as a draft of this card on this device (carddraft.ts): leaving the task never loses it.
+  const fieldsAt = (id: string) => {
+    const given = (ask.fields ?? []).map((f) => f.value ?? "");
+    const kept = loadCardDraft<string[]>(id, "fields");
+    return Array.isArray(kept) && kept.length === given.length && kept.every((v) => typeof v === "string") ? kept : given;
+  };
+  const [fieldState, setFieldStateRaw] = useState(() => ({ id: ask.id, values: fieldsAt(ask.id) }));
+  const setFieldState = (s: { id: string; values: string[] }) => {
+    setFieldStateRaw(s);
+    saveCardDraft(s.id, "fields", s.values.some((v) => v.trim()) ? s.values : undefined);
+  };
+  const fieldValues = fieldState.id === ask.id ? fieldState.values : fieldsAt(ask.id);
   const withFields = (reply: string) => replyWithFields(ask.fields, fieldValues, reply);
   // Number keys follow the order on the card: the commands, then the options (no reminders).
   const opts = ask.options.flatMap((o, i) => (o.kind === "remind" ? [] : [{ o, i }]));
@@ -383,8 +394,19 @@ function DockPages({ ask, cmds, onRunCmd, onSend }: { ask: AskEv; cmds: number; 
   const tr = useT();
   const uid = useId();
   const pages = pagesOf(ask);
-  const [at, setAt] = useState(0);
-  const [states, setStates] = useState<PageState[]>(() => pages.map(emptyPage));
+  // The picks, Other texts and the shown page stay as a draft of this card on this device (carddraft.ts), so leaving
+  // the task and coming back goes on where it was.
+  const [kept] = useState(() => {
+    const d = loadCardDraft<{ at: number; states: PageState[] }>(ask.id, "pages");
+    const ok = d && Array.isArray(d.states) && d.states.length === pages.length && d.states.every((x) => x && Array.isArray(x.picked));
+    return ok ? { at: Math.min(Math.max(0, d.at | 0), pages.length - 1), states: d.states } : null;
+  });
+  const [at, setAt] = useState(kept?.at ?? 0);
+  const [states, setStates] = useState<PageState[]>(() => kept?.states ?? pages.map(emptyPage));
+  useEffect(() => {
+    const touched = at > 0 || states.some((x) => x.skipped || x.picked.length > 0 || x.other !== null);
+    saveCardDraft(ask.id, "pages", touched ? { at, states } : undefined);
+  }, [ask.id, at, states]);
   const otherRef = useRef<HTMLTextAreaElement>(null);
   const page = pages[at];
   const st = states[at] ?? emptyPage();
@@ -473,7 +495,9 @@ function DockPages({ ask, cmds, onRunCmd, onSend }: { ask: AskEv; cmds: number; 
     );
   };
   const otherBox = st.other !== null && (
+    // One field per page (key): a write that comes after the page changed (an IME commit on blur) stays on its page.
     <Textarea
+            key={at}
             ref={otherRef}
             rows={1}
             className="ask-other"
