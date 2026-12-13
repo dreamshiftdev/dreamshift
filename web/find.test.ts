@@ -15,6 +15,8 @@ test("matchesIn: a Turkish İ or ı keeps the search case-insensitive and the of
   assert.deepEqual(matchesIn("İstanbul, istanbul, ISTANBUL", "istanbul"), [0, 10, 20]);
   assert.deepEqual(matchesIn("istanbul", "İSTANBUL"), [0]);
   assert.deepEqual(matchesIn("IŞIK, ışık", "ışık"), [0, 6]);
+  assert.deepEqual(matchesIn("ος, ΣΑ", "Σ"), [1, 4]); // final sigma ς counts as σ
+  assert.deepEqual(matchesIn("ΣΑ", "ς"), [0]);
 });
 
 test("stepMatch wraps both ways", () => {
