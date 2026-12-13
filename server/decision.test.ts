@@ -58,3 +58,16 @@ test('parseDecision: invalid JSON, non-object JSON or unknown action escalates',
     });
   }
 });
+
+test('parseDecision: braces in the text around the JSON do not hide the decision', () => {
+  const reply = 'I looked at {the tests}: {"action":"continue","message":"Run the {unit} tests"} and {that} is it.';
+  assert.deepEqual(parseDecision(reply), { action: 'continue', message: 'Run the {unit} tests', reason: '', stuck: false, card: false, bug: undefined });
+  const fenced = 'Before {x}\n```json\n{"action":"answer","message":"Yes, use port 5270","reason":"asked"}\n```';
+  assert.equal(parseDecision(fenced).action, 'answer');
+  assert.equal(parseDecision(fenced).message, 'Yes, use port 5270');
+  // A decision that comes later replaces an example quoted earlier.
+  const two = 'Example: {"action":"escalate"} Decision: {"action":"continue","message":"go on"}';
+  assert.equal(parseDecision(two).action, 'continue');
+  // Still nothing to act on when no balanced object has a known action.
+  assert.equal(parseDecision('{oops} {"action":"retry","message":"x"}').reason, 'The orchestrator gave no clear decision.');
+});
