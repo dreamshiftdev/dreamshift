@@ -2,7 +2,27 @@
 // channel a new mail goes out from.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { contactsOf, emailsIn, isBlank, emptyDraft, lastPart, matchContacts, pickInto, recipientsProblem, sendingSource } from "./mailcompose.ts";
+import { contactsOf, emailsIn, isBlank, emptyDraft, keepComposeDraft, lastPart, matchContacts, openComposeDraft, pickInto, recipientsProblem, restoreComposeDraft, sendingSource } from "./mailcompose.ts";
+
+test("a failed send does not replace the next draft or mix their recipients", () => {
+  const data = new Map<string, string>();
+  const storage = {
+    getItem: (key: string) => data.get(key) ?? null,
+    setItem: (key: string, value: string) => void data.set(key, value),
+    removeItem: (key: string) => void data.delete(key),
+  };
+  const failed = { ...emptyDraft("work"), to: "first@example.com", text: "First message" };
+  const current = { ...emptyDraft("personal"), to: "second@example.com", text: "Second message" };
+  keepComposeDraft(current, storage);
+  restoreComposeDraft(failed, storage, true);
+  assert.deepEqual(openComposeDraft(storage), current);
+  keepComposeDraft(null, storage);
+  assert.deepEqual(openComposeDraft(storage), { ...failed, checkSent: true });
+  keepComposeDraft(null, storage);
+  assert.equal(openComposeDraft(storage), null);
+  restoreComposeDraft(failed, storage);
+  assert.deepEqual(openComposeDraft(storage), failed);
+});
 import type { InboxSource, InboxThread } from "./inbox-rules.ts";
 
 const msg = (o: Partial<InboxThread["messages"][number]>) => ({ id: "m", from: "", at: 1, text: "x", ...o });

@@ -7,9 +7,59 @@ import type { InboxSource, InboxThread } from "./inbox-rules.ts";
 export type Contact = { name: string; email: string; n: number; at: number };
 
 /** The draft of a new mail, kept on this device while the panel is closed (`inbox:compose`). */
-export type MailDraft = { source: string | null; to: string; cc: string; bcc: string; subject: string; text: string; extra?: boolean };
+export type MailDraft = { source: string | null; to: string; cc: string; bcc: string; subject: string; text: string; extra?: boolean; checkSent?: boolean };
 export const emptyDraft = (source: string | null = null): MailDraft => ({ source, to: "", cc: "", bcc: "", subject: "", text: "" });
 export const isBlank = (d: MailDraft) => !d.to.trim() && !d.cc.trim() && !d.bcc.trim() && !d.subject.trim() && !d.text.trim();
+
+const DRAFT = "inbox:compose";
+const RECOVERED = "inbox:compose-recovered";
+type DraftStorage = Pick<Storage, "getItem" | "setItem" | "removeItem">;
+
+const readDraft = (s: DraftStorage): MailDraft | null => {
+  const raw = s.getItem(DRAFT);
+  return raw ? { ...emptyDraft(), ...JSON.parse(raw) } : null;
+};
+const readRecovered = (s: DraftStorage): MailDraft[] => JSON.parse(s.getItem(RECOVERED) ?? "[]");
+
+export function keepComposeDraft(d: MailDraft | null, storage?: DraftStorage): void {
+  try {
+    const s = storage ?? localStorage;
+    if (!d || isBlank(d)) s.removeItem(DRAFT);
+    else s.setItem(DRAFT, JSON.stringify(d));
+  } catch {}
+}
+
+/** Restore into an empty composer; otherwise leave the current draft and its recipients alone. */
+export function restoreComposeDraft(d: MailDraft, storage?: DraftStorage, networkError = false): void {
+  try {
+    const s = storage ?? localStorage;
+    const current = readDraft(s);
+    if (!current || isBlank(current)) {
+      s.setItem(DRAFT, JSON.stringify(d));
+      return;
+    }
+    // A later send may replace the retry key before this draft is reopened.
+    const recovered = networkError ? { ...d, checkSent: true } : d;
+    s.setItem(RECOVERED, JSON.stringify([...readRecovered(s), recovered]));
+  } catch {}
+}
+
+/** Reopen the current draft first; once it is sent or discarded, recover the next draft. */
+export function openComposeDraft(storage?: DraftStorage): MailDraft | null {
+  try {
+    const s = storage ?? localStorage;
+    const current = readDraft(s);
+    if (current && !isBlank(current)) return current;
+    const [next, ...rest] = readRecovered(s);
+    if (!next) return null;
+    s.setItem(DRAFT, JSON.stringify(next));
+    if (rest.length) s.setItem(RECOVERED, JSON.stringify(rest));
+    else s.removeItem(RECOVERED);
+    return next;
+  } catch {
+    return null;
+  }
+}
 
 const EMAIL = /^[^\s@<>",;()\\[\]]+@[^\s@<>",;()\\[\]]+\.[^\s@<>",;()\\[\]]+$/;
 export const isEmail = (e: string) => EMAIL.test(e);

@@ -12,6 +12,7 @@ import { I } from "./icons.tsx";
 import { t, useT, whenAt } from "./i18n.ts";
 import { history, record, recordCant, undoable, type UndoStep } from "./undo.ts";
 import { INBOX_COMPOSE } from "./inboxcommands.ts";
+import { emptyDraft, restoreComposeDraft, type MailDraft } from "./mailcompose.ts";
 import { remindAtOf, suggestWhen } from "./when.ts";
 import { attemptKey, endAttempt, isNetworkError, UNDO_DEFAULT } from "./sendlater.ts";
 import { SetRow } from "./Settings.tsx";
@@ -88,7 +89,7 @@ export const takeRestore = (thread: string) => {
 let openThread: ((id: string) => void) | null = null;
 
 /** The text of a cancelled or failed send back where it was written: its conversation's compose, or New mail. */
-function giveBackEntry(entry: Pick<SnapEntry, "kind" | "thread" | "source" | "body" | "snap">) {
+function giveBackEntry(entry: Pick<SnapEntry, "kind" | "thread" | "source" | "body" | "snap">, checkSent = false, networkError = false) {
   if (entry.kind === "reply" && entry.thread) {
     onRestoreThread?.(entry.thread);
     restores.set(entry.thread, { body: entry.body, snap: entry.snap });
@@ -97,10 +98,11 @@ function giveBackEntry(entry: Pick<SnapEntry, "kind" | "thread" | "source" | "bo
     return;
   }
   const b = entry.body;
-  const draft = entry.snap ?? { source: entry.source, to: b.to ?? "", cc: b.cc ?? "", bcc: b.bcc ?? "", subject: b.subject ?? "", text: b.text ?? "", extra: !!(b.cc || b.bcc) };
-  try {
-    localStorage.setItem("inbox:compose", JSON.stringify(draft));
-  } catch {}
+  const draft: MailDraft = {
+    ...emptyDraft(entry.source), to: b.to ?? "", cc: b.cc ?? "", bcc: b.bcc ?? "",
+    subject: b.subject ?? "", text: b.text ?? "", extra: !!(b.cc || b.bcc), ...entry.snap, checkSent,
+  };
+  restoreComposeDraft(draft, undefined, networkError);
   window.dispatchEvent(new Event(INBOX_COMPOSE));
 }
 
@@ -149,8 +151,9 @@ export async function sendTimed(o: { kind: "reply" | "compose"; thread?: string;
     const wasCancelled = cancelledEarly.delete(key);
     if (step) history.drop(step);
     dismiss(key);
-    if (!wasCancelled) giveBackEntry(entry);
-    if (isNetworkError(e)) throw Object.assign(new Error(t("No answer from Taskdesk. Send again: it will not go out twice.")), { network: true });
+    const networkError = isNetworkError(e);
+    if (!wasCancelled) giveBackEntry(entry, false, networkError);
+    if (networkError) throw Object.assign(new Error(t("No answer from Taskdesk. Send again: it will not go out twice.")), { network: true });
     if (o.scope) endAttempt(o.scope);
     throw e;
   }
@@ -168,7 +171,7 @@ export async function sendTimed(o: { kind: "reply" | "compose"; thread?: string;
   if (it.state === "failed") {
     if (step) history.drop(step);
     dismiss(key);
-    giveBackEntry(entry);
+    giveBackEntry(entry, it.unsure || /^Not sure it went out/.test(it.error ?? ""));
     throw Object.assign(new Error(it.error ?? t("Could not send")), { unsure: !!it.unsure });
   }
   if (it.state === "waiting" && it.undo) {

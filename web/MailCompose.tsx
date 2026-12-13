@@ -13,7 +13,7 @@ import { Label } from "./components/ui/label.tsx";
 import { I } from "./icons.tsx";
 import { useT } from "./i18n.ts";
 import { INBOX_COMPOSE } from "./inboxcommands.ts";
-import { emailsIn, emptyDraft, isBlank, lastPart, mailSources, matchContacts, pickInto, recipientsProblem, sendingSource, type Contact, type MailDraft } from "./mailcompose.ts";
+import { emailsIn, emptyDraft, isBlank, keepComposeDraft, lastPart, mailSources, matchContacts, openComposeDraft, pickInto, recipientsProblem, sendingSource, type Contact, type MailDraft } from "./mailcompose.ts";
 import { channelName, type InboxSource } from "./inbox-rules.ts";
 import { SnippetBox, snippetPickerOpen, type SnippetApply } from "./Snippets.tsx";
 import { addRecipients } from "./snippets.ts";
@@ -21,22 +21,7 @@ import { RemindControl, sendTimed, TimePicker } from "./SendTiming.tsx";
 import { endAttempt, type Remind } from "./sendlater.ts";
 import { whenAt } from "./i18n.ts";
 
-const KEY = "inbox:compose";
 const COMPOSE_SCOPE = "compose";
-const readDraft = (): MailDraft | null => {
-  try {
-    const raw = localStorage.getItem(KEY);
-    return raw ? ({ ...emptyDraft(), ...JSON.parse(raw) } as MailDraft) : null;
-  } catch {
-    return null;
-  }
-};
-const keepDraft = (d: MailDraft | null) => {
-  try {
-    if (!d || isBlank(d)) localStorage.removeItem(KEY);
-    else localStorage.setItem(KEY, JSON.stringify(d));
-  } catch {}
-};
 /** The people of the synced mail, read once per page load (the list changes slowly). */
 let contactsCache: Promise<Contact[]> | null = null;
 const loadContacts = () =>
@@ -109,7 +94,7 @@ export function MailCompose({ sources, filtered, flash, onSent }: { sources: Inb
   const tr = useT();
   const [draft, setDraft] = useState<MailDraft | null>(null);
   const [contacts, setContacts] = useState<Contact[]>([]);
-  const [unsure, setUnsure] = useState<string | null>(null);
+  const unsure = draft?.checkSent;
   // Send timing (SendTiming.tsx): "Remind me if no reply" (⌘⇧H) and Send later (⌘⇧↵).
   const [remind, setRemind] = useState<Remind | null>(null);
   const [remindOpen, setRemindOpen] = useState(false);
@@ -129,7 +114,7 @@ export function MailCompose({ sources, filtered, flash, onSent }: { sources: Inb
   });
 
   const open = useCallback(() => {
-    const kept = readDraft();
+    const kept = openComposeDraft();
     // A draft that was started keeps its channel; a new one goes out from the channel the list is filtered to.
     const d = kept && !isBlank(kept) ? kept : emptyDraft();
     setDraft({ ...d, source: sendingSource(sources, kept && !isBlank(kept) ? d.source : null, filtered) });
@@ -138,25 +123,25 @@ export function MailCompose({ sources, filtered, flash, onSent }: { sources: Inb
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [sources, filtered]);
   useEffect(() => {
-    const on = () => (draft ? panel.current?.querySelector<HTMLElement>("input, textarea")?.focus() : open());
+    const on = () => (draft && !isBlank(draft) ? panel.current?.querySelector<HTMLElement>("input, textarea")?.focus() : open());
     window.addEventListener(INBOX_COMPOSE, on);
     return () => window.removeEventListener(INBOX_COMPOSE, on);
   }, [draft, open]);
   // Every change is kept on this device, so a reload or leaving the Inbox loses nothing.
   useEffect(() => {
-    if (draft) keepDraft(draft);
+    if (draft) keepComposeDraft(draft);
   }, [draft]);
 
   const set = (f: Partial<MailDraft>) => setDraft((d) => (d ? { ...d, ...f } : d));
-  const close = useCallback(() => (setDraft(null), setUnsure(null)), []);
-  const discard = () => (keepDraft(null), setDraft(null), flash(tr("Draft discarded")));
+  const close = useCallback(() => setDraft(null), []);
+  const discard = () => (keepComposeDraft(null), setDraft(null), flash(tr("Draft discarded")));
   // ⌘↵ sends after the person's undo window, held on the service (Undo puts the draft back here); `at`: Send later.
   const send = (anyway = false, at?: number) => {
     if (!draft) return;
     if (unsure && !anyway) return flash(tr("Check your Sent mail first: it may have gone out. Send anyway sends it again."));
     // One key per send attempt (`scope` in sendTimed): the service answers a repeat with the first answer and never
     // sends twice. After a send that may have left ("Not sure it went out") only "Send anyway" makes a new attempt.
-    if (anyway) (endAttempt(COMPOSE_SCOPE), setUnsure(null));
+    if (anyway) endAttempt(COMPOSE_SCOPE);
     if (!draft.source) return flash(tr("Add a Gmail channel under Channels and style to send mail."));
     const bad = recipientsProblem(draft);
     if (bad) {
@@ -171,7 +156,7 @@ export function MailCompose({ sources, filtered, flash, onSent }: { sources: Inb
     const snap = { ...draft };
     const rem = remind;
     // Instant close: the toast tracks the send in the background; Undo or a failure brings the draft back.
-    keepDraft(null);
+    keepComposeDraft(null);
     setDraft(null);
     setRemind(null);
     if (at) flash(tr("Scheduled for {when}", { when: whenAt(at) }), { undo: true });
@@ -180,7 +165,7 @@ export function MailCompose({ sources, filtered, flash, onSent }: { sources: Inb
         onSent?.(r.item.thread ?? null);
       },
       (e: Error & { unsure?: boolean; network?: boolean }) => {
-        if (e.unsure || /^Not sure it went out/.test(e.message)) return setUnsure(e.message);
+        if (e.unsure || /^Not sure it went out/.test(e.message)) return flash(e.message);
         // No answer: the service may have the send. The same key again returns it, never a second mail.
         if (e.network) return flash(e.message);
         flash(tr("Not sent: {error}", { error: e.message }));
