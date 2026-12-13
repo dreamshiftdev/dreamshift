@@ -27,6 +27,7 @@ import { markResearching, readInbox, threadOfTask } from './inbox.ts';
 import { isManagerTask, managerTurnEnded } from './inboxmanager.ts';
 import { combinePicks, earlyCheckDue, earlyPrompt, earlySystem, judgeModel, parseEarly, parsePickIn, pickText, routeCalls, routeModeOf, routePrompt, routeSystemFor, runModelOf, sessionOptions, upgradeReason, upText } from './modelroute.ts';
 import { logRoute } from './routelog.ts';
+import { streamedLine, type Streamed } from './streamed.ts';
 import { afterRun, doneBackToWorkflows, gateDecision, gateFailure, isFailedEnd, isQuietEnd, jobConnectors, quietLineToHide, limitServers, quietNote, runGate, statePath, legacyStatePath, workflowEnd } from './schedgate.ts';
 import { jobLast } from './worklist.ts';
 import { downloadProfile, uploadCopyName, uploadPaths } from './uploadpaths.ts';
@@ -55,7 +56,7 @@ import { claudeRun, reasoningOf } from '../web/modeloptions.ts';
 import { CLOSE_WAIT_MS, clearClosing, closingNote, closingNow, continueNote, markClosing, parseWips, touchedOf, wipAllScript, wipLines, type WipAt } from './closing.ts';
 import { BROWSER_DIR, browserExpected, browserFor, browserReady, macOnline, onHandBack, profileFor, sensitiveAfterTurn, setCallingTask, taskTab } from './browser.ts';
 import { checkWatches, COMMAND_TIMEOUT_MS, WATCH_POLL_MS, type WatchDeps } from './cardwatch.ts';
-import { MCP_TOKEN_HEADER, issuedMcpToken, mcpTokenFor, personHome, restoreMcpToken } from './authz.ts';
+import { MCP_TOKEN_HEADER, issuedMcpToken, mcpTokenFor, openTurnMcpToken, personHome, restoreMcpToken } from './authz.ts';
 import { openMcpForward } from './mcpforward.ts';
 import { afterTurnHandover } from './handover.ts';
 import { taskVaults } from './vaultmcp.ts';
@@ -143,7 +144,7 @@ type TurnOutcome = {
 
 const LIMIT_TEXT = /you['’]ve hit your .*limit|usage limit reached/i;
 /** Errors of other providers that mean "no more credits or quota": the task waits like at a usage limit. */
-const LIMIT_ERROR = /\b402\b|insufficient (credits|balance|quota)|quota exceeded|rate.?limit|too many requests|\b429\b|credit balance/i;
+const LIMIT_ERROR = /\b402\b|insufficient (credits|balance|quota)|quota exceeded|rate.?limit|too many requests|\b429\b|credit balance|credit.?limit/i;
 /** A short-lived "no credits" error: OpenRouter holds credits for requests still running ("Retry after in-flight requests
  * settle"). The task stays on its provider and tries again by itself instead of waiting for the person. */
 export const TRANSIENT_LIMIT = /in-flight requests|retry after in-flight/i;
@@ -442,9 +443,13 @@ export async function placeDecision(task: Task, text: string): Promise<PlaceDeci
   const attempt = placing.get(task.id);
   if (attempt && !noRoom) attempt.reserved = true;
   const folder = await placementDeps.folder(person, task.cwd);
+  const work = await placementDeps.work(person, task, folder, getEvents(task.id));
   if (placing.get(task.id) !== attempt) return null;
-  const need = serverNeed(task, folder, runsElsewhere(getProvider(task.provider)), text);
+  const need = serverNeed(task, folder, runsElsewhere(getProvider(task.provider)), text, work);
   const d = decide(mode, busy, noRoom, need, task.placeWait ? Date.now() - task.placeWait.since : 0);
+  // It would have gone to the computer (the server is busy, or the person prefers the computer) but must stay: say
+  // why in the task, once per reason, so nobody wonders why the server stays full.
+  if (need && d.where === 'server' && (busy || mode === 'prefer')) noteStay(task.id, need);
   if (d.where !== 'mac') return d;
   // The folder first (a clone with the computer's own git login): when the computer cannot get it, the turn stays here
   // instead of ending in an error the person never caused.
@@ -456,6 +461,13 @@ export async function placeDecision(task: Task, text: string): Promise<PlaceDeci
   if (!failed) return d;
   addEvent(task.id, { kind: 'status', text: `Your computer could not take this task (${failed}), so it goes on on ${hubName()}.` });
   return { where: 'server', reason: `${mac.name} could not get the folder` };
+}
+
+/** "Stays on <server>: <reason>" as an activity row, unless the task's last placement row says the same. */
+function noteStay(taskId: string, reason: string) {
+  const text = `Stays on ${hubName()}: ${reason}`;
+  const last = getEvents(taskId).findLast((e) => e.kind === 'activity' && (e as { act?: string }).act === 'place');
+  if ((last as { text?: string } | undefined)?.text !== text) activity(taskId, 'place', text);
 }
 
 /** Puts the task on the person's computer before its turn: the next session starts there with a handover of the chat. */
@@ -793,6 +805,11 @@ type Run = {
   tools: Set<string>;
   /** The service stops (drain): the session was ended at a safe point and goes on after the restart (no afterTurn). */
   parked?: boolean;
+  /** This run attached again to a session that outlived a restart of the service (reattach). */
+  reattached?: boolean;
+  /** This turn's streamed output (stream_event): all events, and the main thread's text pieces sent on as `delta`.
+   *  Logged at the end of each turn, so a session whose text does not stream shows where it stops. */
+  streamed?: Streamed;
   /** Claude Code under the relay (multiplayer): the session outlives a restart of the service (detach, reattach). An
    *  Antigravity turn under the relay, and a Codex turn after a reattach, have one too. */
   relay?: RelayChild;
@@ -1452,6 +1469,7 @@ async function runTurn(task0: Task, text: string, mode: Mode, by: UserBy, askId?
     turnStartedAt: Date.now(),
     limitLogin: null,
     limitNoModel: null,
+    limitSignedOut: null,
     ...(explain || waitsWhileRun(task.id, by) ? {} : { status: mode === 'continue' ? 'working' : 'input', pending: mode === 'continue' ? null : 'reply', lastMode: mode }),
     ...(by === 'person' ? { autoTurns: 0 } : {}),
   });
@@ -2034,6 +2052,7 @@ async function readSession(task: Task, run: Run, provider: Provider, q: ReturnTy
       if (!run.fresh && getTask(task.id)?.resumeAt) updateTask(task.id, { resumeAt: null, lastUuid: m.uuid });
     } else if ((m.type === 'assistant' || m.type === 'user') && !m.parent_tool_use_id && m.uuid) run.lastUuid = m.uuid;
     if (m.type === 'result') saveSession(task.id, { lastUuid: run.lastUuid });
+    if (m.type === 'result' && provider.kind === 'claude') logStreamed(task.id, run);
     if (m.type === 'system' && (m as { subtype?: string }).subtype === 'commands_changed' && !run.fresh) {
       const c = (m as unknown as { commands?: SessionCommand[] }).commands;
       if (Array.isArray(c)) updateTask(task.id, { commands: shownCommands(c) });
@@ -2846,7 +2865,7 @@ async function remoteAcp(task: Task, place: Place, flavor: AcpFlavor, provider: 
   const [cwd, sock] = await Promise.all([prepareFolder(place, task.cwd, log), agentSocket(place, task.id)]);
   const cmd = agentCommand(task, flavor, provider);
   const fwd = await openMcpForward(task.id);
-  return { cwd, sock, node: 'node', url: undefined as ((n?: string) => string) | undefined, close: fwd.close, spawn: () => remoteAgent(place, { cwd, sock, local: fwd.path, ...cmd }) as unknown as AcpProc };
+  return { cwd, sock, node: 'node', token: fwd.token, url: undefined as ((n?: string) => string) | undefined, close: fwd.close, spawn: () => remoteAgent(place, { cwd, sock, local: fwd.path, ...cmd }) as unknown as AcpProc };
 }
 
 /** How an ACP agent starts on another machine: agy, or the agent's own command (its `bin`), with the provider's key. */
@@ -2870,10 +2889,12 @@ async function computerAcp(task: Task, place: Place, flavor: AcpFlavor, provider
   const cwd = await prepareMacFolder(person, task.id, task.cwd, log);
   const cmd = agentCommand(task, flavor, provider);
   const base = `http://127.0.0.1:${info.port}/servermcp/${task.id}`;
+  const turn = openTurnMcpToken(task.id);
   return {
     cwd,
     sock: undefined as string | undefined,
-    close: () => {},
+    token: turn.token,
+    close: turn.close,
     node: info.node ?? 'node',
     url: (n?: string) => (n ? `${base}/${encodeURIComponent(n)}` : base),
     spawn: () => spawnOnMac(person, { argv: [cmd.bin, ...cmd.args], cwd, env: cmd.env, taskId: task.id, label: `${flavor.name} session`, kind: 'agent' }) as unknown as AcpProc,
@@ -2889,7 +2910,8 @@ function acpUpdates(task: Task, names: string[], toolEvents: Map<string, string>
     },
     tool: (id, ev) => {
       const known = toolEvents.get(id);
-      if (known) patchEvent(task.id, known, ev);
+      // An update that names nothing (after a restart only the result comes, without the tool) adds its result only.
+      if (known) patchEvent(task.id, known, ev.name === 'tool' && !ev.summary ? { ...(ev.result !== undefined ? { result: ev.result } : {}), ...(ev.isError !== undefined ? { isError: ev.isError } : {}) } : ev);
       else toolEvents.set(id, addEvent(task.id, ev).id);
     },
     context: (used, capacity) => updateTask(task.id, { reportedContext: { provider: task.provider ?? 'antigravity', used, capacity } }),
@@ -2953,7 +2975,11 @@ async function acpTurnEnd(task: Task, run: Run, provider: Provider, flavor: AcpF
     }
     const acp = t.acp();
     const text = `${(e as Error).message}${acp.stderr ? ` ${acp.stderr.slice(-300)}` : ''}`;
-    if (ACP_TURN_SIGNED_OUT.test(text)) run.outcome.error = agySignedOut(provider, ownerName(task));
+    if (ACP_TURN_SIGNED_OUT.test(text)) {
+      // An incognito box holds no sign-in of the person (only Antigravity's copy): an agent there needs its API key.
+      const keyOnly = task.incognito && flavor.spec?.keyEnv;
+      run.outcome.error = keyOnly ? `${provider.name} is not signed in for this incognito task: its sign-in stays out of the box, so it runs there only with an API key (⇧A → ${provider.name} → API key).` : agySignedOut(provider, ownerName(task));
+    }
     else if (LIMIT_TEXT.test(text) || LIMIT_ERROR.test(text) || /quota|limit (reached|exceeded)|RESOURCE_EXHAUSTED/i.test(text)) {
       const ms = resetsIn(text);
       run.outcome.limit = { text: text.slice(0, 300), resetsAt: ms ? Date.now() + ms : null };
@@ -3031,15 +3057,10 @@ async function acpTurn(task: Task, run: Run, provider: Provider, message: string
   // Another place (an SSH machine): the agent runs there in the task's folder, its tools come back through SSH.
   const place = placeOf(task);
   const away = incog ? null : isRemote(place) ? await remoteAcp(task, place, flavor, provider) : isMacPlace(place) ? await computerAcp(task, place, flavor, provider) : null;
+  try {
   const cwd = incog ? INCOGNITO_HOME : (away?.cwd ?? task.cwd);
   const start = (): AcpProc => (away ? away.spawn() : flavor.process(task, run));
-  let child: AcpProc;
-  try {
-    child = start();
-  } catch (e) {
-    away?.close();
-    throw e;
-  }
+  let child = start();
   const toolEvents = new Map<string, string>();
   run.toolEvents = toolEvents;
   const updates = acpUpdates(task, names, toolEvents, run.outcome);
@@ -3049,7 +3070,6 @@ async function acpTurn(task: Task, run: Run, provider: Provider, message: string
   // Under the relay the turn can be let go once its prompt is out (detach): what the next service needs to go on.
   let promptId: number | null = null;
   if (run.relay) run.engine = { snap: () => (promptId === null || !sessionId ? null : { kind: flavor.spec ? 'acp' : 'antigravity', sessionId, promptId, nextId: acp.lastId, text: updates.held, servers: names, compactBefore, ...(flavor.spec ? { agent: flavor.spec.id } : {}) }) };
-  try {
     await acpTurnEnd(task, run, provider, flavor, { child: () => child, acp: () => acp, updates, sessionId: () => sessionId, compactBefore }, async () => {
     const init = () => acp.request('initialize', { protocolVersion: 1, clientCapabilities: { fs: { readTextFile: false, writeTextFile: false }, terminal: false } });
     let initRes: unknown;
@@ -3064,11 +3084,11 @@ async function acpTurn(task: Task, run: Run, provider: Provider, message: string
       acp = acpClient(child, updates, flavor.name, () => loading);
       initRes = await init();
     }
-    const token = isMultiplayer() && !incog ? mcpTokenFor(task.id) : null;
+    const token = isMultiplayer() && !incog && !away ? mcpTokenFor(task.id) : null;
     // connectors first, then the taskdesk tools, then the task's connectors (agy shows only part of the tools, in order).
-    // On another place: `node` there, and the address goes through its socket (always with the task's token).
+    // On another place: `node` there, and the address goes through its socket or computer service with this turn's token.
     const node = away?.node ?? process.execPath;
-    const tok = away ? mcpTokenFor(task.id) : token;
+    const tok = away ? away.token : token;
     const url = (n?: string) => (away?.url ? away.url(n) : n ? engineUrl(task.id, n) : `http://127.0.0.1:${PORT}/mcp/${task.id}`);
     const bridge = (n: string) => bridgeServer(node, url(n), tok, n, away?.sock);
     const mcpServers = incog ? [] : [...names.filter((n) => n === CALLER).map(bridge), bridgeServer(node, url(), tok, 'taskdesk', away?.sock), ...names.filter((n) => n !== CALLER).map(bridge)];
@@ -3411,6 +3431,11 @@ function endSubagents(taskId: string) {
   updateTask(taskId, { subagents: list.map((a) => (a.status === 'running' ? { ...a, status: 'stopped', endedAt: Date.now() } : a)) });
 }
 
+function logStreamed(taskId: string, run: Run) {
+  console.log(streamedLine(taskId, run));
+  run.streamed = undefined;
+}
+
 function handleMessage(taskId: string, m: SDKMessage, run: Run, toolEvents: Map<string, string>, ownAccount = true, account: string | null = null) {
   const outcome = run.outcome;
   if (m.type === 'system' && m.subtype === 'init') {
@@ -3437,9 +3462,16 @@ function handleMessage(taskId: string, m: SDKMessage, run: Run, toolEvents: Map<
     }
     return;
   }
-  if (m.type === 'stream_event' && !m.parent_tool_use_id) {
+  if (m.type === 'stream_event') {
+    const seen = (run.streamed ??= { events: 0, pieces: 0, chars: 0 });
+    seen.events++;
+    if (m.parent_tool_use_id) return;
     const ev = m.event as { type: string; delta?: { type: string; text?: string } };
-    if (ev.type === 'content_block_delta' && ev.delta?.type === 'text_delta' && ev.delta.text) broadcast({ type: 'delta', taskId, text: ev.delta.text });
+    if (ev.type === 'content_block_delta' && ev.delta?.type === 'text_delta' && ev.delta.text) {
+      seen.pieces++;
+      seen.chars += ev.delta.text.length;
+      broadcast({ type: 'delta', taskId, text: ev.delta.text });
+    }
     return;
   }
   if (m.type === 'assistant' && !m.parent_tool_use_id) {
@@ -3821,7 +3853,7 @@ async function settleTurn(taskId: string, run: Run) {
     }
     const noModel = noAccount || !!failure?.noModel;
     addEvent(taskId, { kind: 'status', text: noModel ? outcome.limit.text : `${outcome.limit.text} Switch the account or provider (⇧A) to go on.` });
-    updateTask(taskId, { status: 'input', pending: 'limit', limitResetsAt: outcome.limit.resetsAt, limitLogin: loginFailed && !noModel, limitNoModel: noModel });
+    updateTask(taskId, { status: 'input', pending: 'limit', limitResetsAt: outcome.limit.resetsAt, limitLogin: loginFailed && !noModel, limitNoModel: noModel, limitSignedOut: !!outcome.limit.signedOut && !noModel });
     run.keepFresh = true;
     if (onServerClaude && !outcome.limit.partial) resumeOnServerAccount();
     return;
@@ -5318,6 +5350,7 @@ function resumeAfterRestart(t: Task, queued: string[], asked: boolean) {
  */
 async function reattach(t: Task, snap: RelaySnap, queued: string[], asked: boolean) {
   const run = runFromSnap(t.id, snap.run);
+  run.reattached = true;
   if (snap.run.scheduled) scheduledRuns.add(t.id);
   running.set(t.id, run);
   updateTask(t.id, { busy: true });

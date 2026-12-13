@@ -213,19 +213,13 @@ export function PasswordsPage({ flash }: { flash: (text: string) => void }) {
               aria-label={tr(placeholder)}
             />
           ))}
-          <Button variant="primary" size="sm" style={fields.length > 2 ? { justifySelf: "end" } : undefined} disabled={busy} onClick={add} aria-label={tr("Add the vault")}>
-            {tr(busy ? "Checking…" : "Add")} <Kbd>↵</Kbd>
+          <Button variant="primary" size="sm" style={fields.length > 2 ? { justifySelf: "end" } : undefined} disabled={busy} onClick={add} aria-label={tr("Add the vault")} kbd="↵">
+            {tr(busy ? "Checking…" : "Add")}
           </Button>
         </div>
         {error && <Notice tone="danger" inline>{error}</Notice>}
       </SetGroup>
       )}
-
-      <SetGroup title={tr("More")}>
-        <SetRow label={tr("Vaults that ask you each time, and cards")} tip={tr("Their tokens stay sealed to your phone (and your computer once paired): the server cannot open them alone")}>
-          {tr("Phone app › Settings › Protected › Website logins")}
-        </SetRow>
-      </SetGroup>
     </>
   );
 }

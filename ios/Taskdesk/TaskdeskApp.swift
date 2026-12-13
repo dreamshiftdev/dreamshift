@@ -69,7 +69,7 @@ struct TaskdeskApp: App {
                 if let link = PwOtpLink(c.url) { AddCodeSheet(link: link).environmentObject(store) }
                 else { BadCodeLink() }
             }
-            .alert(tr("Cannot join"), isPresented: Binding(get: { joinError != nil }, set: { if !$0 { joinError = nil } })) {
+            .alert(tr("Cannot connect"), isPresented: Binding(get: { joinError != nil }, set: { if !$0 { joinError = nil } })) {
                 Button("OK", role: .cancel) {}
             } message: {
                 Text(joinError ?? "")
@@ -173,7 +173,7 @@ struct PairView: View {
     @State private var manual = false
     @State private var notPairing = false
     @State private var badLink = false
-    /// A computer's join code is joining (Store.join): scanning waits.
+    /// A computer's invite link is joining (Store.join): scanning waits.
     @State private var joining = false
     /// The join with a computer's code failed.
     @State private var joinError: String?
@@ -187,7 +187,7 @@ struct PairView: View {
                 scanner
                     .listRowInsets(EdgeInsets())
                 if let joinError {
-                    Text(tr("Cannot join: {error}", ["error": joinError])).font(.footnote).foregroundStyle(Palette.danger)
+                    Text(tr("Cannot connect: {error}", ["error": joinError])).font(.footnote).foregroundStyle(Palette.danger)
                 }
             }
             Section {
@@ -304,7 +304,7 @@ struct JoiningView: View {
     var body: some View {
         VStack(spacing: 14) {
             ProgressView().controlSize(.large)
-            Text(tr("Joining your server…")).font(.headline).foregroundStyle(Palette.ink)
+            Text(tr("Connecting to your server…")).font(.headline).foregroundStyle(Palette.ink)
             Text(tr("This can take up to a minute.")).font(.footnote).foregroundStyle(Palette.inkMuted)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)

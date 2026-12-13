@@ -195,6 +195,8 @@ final class Store: ObservableObject {
     private let stream = LiveStream()
     /// The push stream is connected: the polls of the list and the open chat run only as a fallback.
     var streaming: Bool { stream.connected }
+    /// The open chat: the push stream brings its agent's text as it writes it (LiveStream `watch`).
+    func watchChat(_ taskId: String) { stream.watch(taskId, api: api) }
     nonisolated static let listFallback: TimeInterval = 30
     /// When the last whole load (the list with the to-dos, issues and Bots) came in: the stream's `tasks` loads only the
     /// list, so while it is connected the poll loads the whole every `listFallback` seconds.
@@ -308,6 +310,7 @@ final class Store: ObservableObject {
         if !places.isEmpty { places = [] }
         if brokenLogins != 0 { brokenLogins = 0 }
         if serverBrowser { serverBrowser = false }
+        AgentText.resetAll()  // the agent texts streamed from the server before
         loaded = false
         fetched = false
     }

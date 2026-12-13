@@ -106,7 +106,7 @@ fun CreateServerScreen(watchOnly: Boolean, onBack: () -> Unit, onConnect: (Strin
             }
             else -> { // creating
                 Text(tr("Create my server"), style = MaterialTheme.typography.headlineSmall, color = p.ink)
-                Busy(tr(m.str("busy").ifEmpty { "Starting" }))
+                Busy(if (m.str("busy").isEmpty()) tr("Starting") else engineText(m, "busy"))
                 ErrorText(m)
             }
         }
@@ -172,7 +172,7 @@ private fun TokenStep(m: JsonObject) {
         )
         OutlinedButton(onClick = { token = clip.getText()?.text?.trim().orEmpty() }, enabled = busy.isEmpty()) { Text(tr("Paste token")) }
     }
-    if (busy.isNotEmpty()) Busy(tr(busy))
+    if (busy.isNotEmpty()) Busy(engineText(m, "busy"))
     ErrorText(m)
     Button(
         onClick = { PhoneSetup.token(token); token = "" },
@@ -193,7 +193,7 @@ private fun PlanStep(m: JsonObject) {
         if (vps.isEmpty()) Text(tr("No VPS waits for its setup at {provider}.", "provider" to name), color = p.inkMuted)
         else Text(tr("Pick the VPS to set up"), style = MaterialTheme.typography.labelLarge, color = p.inkMuted)
         Column(Modifier.selectableGroup(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            vps.forEach { v -> Row1(v.str("id") == m.str("vpsId"), v.str("hostname").ifEmpty { v.str("ip") }, listOf(v.str("plan"), v.str("spec"), v.str("ip")).filter { it.isNotEmpty() }.joinToString(" · ")) { PhoneSetup.act("vps", mapOf("id" to v.str("id"))) } }
+            vps.forEach { v -> Row1(v.str("id") == m.str("vpsId"), v.str("hostname").ifEmpty { v.str("ip") }, listOf(v.str("plan"), engineText(v, "spec"), v.str("ip")).filter { it.isNotEmpty() }.joinToString(" · ")) { PhoneSetup.act("vps", mapOf("id" to v.str("id"))) } }
         }
         TextButton(onClick = { PhoneSetup.act("reload") }) { Text(tr("Load again")) }
         m.str("buyUrl").takeIf { it.isNotEmpty() }?.let { url -> TextButton(onClick = { openUrl(ctx, url) }) { Text(tr("Buy a VPS at {provider}", "provider" to name)) } }
@@ -218,7 +218,7 @@ private fun PlanStep(m: JsonObject) {
     }
     ErrorText(m)
     val busy = m.str("busy")
-    if (busy.isNotEmpty()) Busy(tr(busy))
+    if (busy.isNotEmpty()) Busy(engineText(m, "busy"))
     val price = m.str("price")
     Button(
         onClick = { PhoneSetup.act("create") },
@@ -340,7 +340,7 @@ private fun Busy(text: String) {
 
 @Composable
 private fun ErrorText(m: JsonObject) {
-    m.str("error").takeIf { it.isNotEmpty() }?.let { Text(tr(it), color = LocalPalette.current.danger) }
+    if (m.str("error").isNotEmpty()) Text(engineText(m, "error"), color = LocalPalette.current.danger)
 }
 
 @Composable
@@ -363,4 +363,10 @@ internal fun WarnBox(content: @Composable () -> Unit) {
 internal fun openUrl(ctx: Context, url: String) {
     if (!PhoneSetupRules.httpsOnly(url)) return
     runCatching { ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+}
+
+/** An engine text in the app's language: its key with {marks} and values (PhoneSetupRules.engineKey) through `tr`. */
+private fun engineText(m: JsonObject, field: String): String {
+    val (key, vars) = PhoneSetupRules.engineKey(m, field)
+    return if (key.isEmpty()) "" else tr(key, *vars)
 }

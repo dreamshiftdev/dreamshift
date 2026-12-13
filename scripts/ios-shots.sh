@@ -14,6 +14,7 @@ OUT="$ROOT/ios-shots"; DATA="$(mktemp -d)"; IP="${SHOTS_IP:-100.64.0.11}"; PORT=
 # SHOTS_ONLY=workingchip for the list with Working as its own chip (the person's setting `workingChip`).
 # SHOTS_ONLY=issues for the Issues tab (on the in-app demo: the Agents and You lanes, the list, and one issue's page).
 # SHOTS_ONLY=steps for the agent's step list above the reply box (one line, then open).
+# SHOTS_ONLY=stream for the agent's text while it writes (the push stream's delta, AgentText.swift).
 # SHOTS_ONLY=imagerefs for a sent message whose "[image #n]" labels show as chips with thumbnails.
 # SHOTS_ONLY=preview for the pages an agent opened in the preview, and elements picked in it (Previews.swift).
 # SHOTS_ONLY=quote for a reply that quotes an earlier message, and a quote above the reply box.
@@ -23,7 +24,7 @@ OUT="$ROOT/ios-shots"; DATA="$(mktemp -d)"; IP="${SHOTS_IP:-100.64.0.11}"; PORT=
 mkdir -p "$OUT" "$DATA/events"
 [ "${SHOTS_ONLY:-}" = workingchip ] && echo '{"workingChip":true}' > "$DATA/settings.json"
 [ "${SHOTS_ONLY:-}" = german ] && echo '{"language":"de"}' > "$DATA/settings.json"
-# SHOTS_ONLY=models: the model picker (ModelPicker.swift) on ♥ with a favourite, and on the Claude tab.
+# SHOTS_ONLY=models: the model picker (ModelPicker.swift) on ♥ with a favourite, and on the Claude tab; New task's Model row.
 [ "${SHOTS_ONLY:-}" = models ] && echo '{"favorites":[{"provider":"claude","model":"haiku"}]}' > "$DATA/settings.json"
 # The phone listener binds to a Tailscale address only: give the loopback one.
 ifconfig | grep -q "inet $IP " || sudo ifconfig lo0 alias "$IP" up
@@ -344,6 +345,10 @@ steps_shots() { # the agent's step list above the reply box: one line, then open
   shot 50-steps-open 8 -demoOpen demo-now2 -stepsOpen 1
 }
 if [ "${SHOTS_ONLY:-}" = steps ]; then steps_shots; kill %1 2>/dev/null || true; exit 0; fi
+stream_shots() { # the agent's text while it writes (AgentText.swift): finished paragraphs as Markdown, the last one plain
+  shot 51-streaming-text 8 -demoOpen demo-now2 -demoStreaming $'The redirect loses the **return path** when the session cookie expires: the login page reads it from the cookie, not from the query.\n\nI am changing the login route so it keeps `next` in the query and checks that it stays on this'
+}
+if [ "${SHOTS_ONLY:-}" = stream ]; then stream_shots; kill %1 2>/dev/null || true; exit 0; fi
 if [ "${SHOTS_ONLY:-}" = voice ]; then voice_shots; voice_shots2; kill %1 2>/dev/null || true; exit 0; fi
 if [ "${SHOTS_ONLY:-}" = side ]; then
   shot 26-side-chat 8 -demoOpen demo-side
@@ -362,6 +367,7 @@ cards_shots() { # the cards (docs/cards.md): dock, Up next, the list's chips and
   shot 39-list-needs-you 8
   shot 40-list-working-now 8 -demoSection working
   steps_shots
+  stream_shots
   shot 41-list-todos 8 -demoSection todos
   shot 48-list-workflows 8 -demoSection workflows  # a workflow whose agent works shows under Working (40), not here
   shot 42-card-in-chat 10 -demoOpen demo-tls
@@ -490,6 +496,9 @@ if [ "${SHOTS_ONLY:-}" = cards ]; then cards_shots; kill %1 2>/dev/null || true;
 model_shots() { # the model picker (ModelPicker.swift): ♥, then the Claude tab
   shot 85-model-picker 16 -demoOpen demo-ask -demoModels 1 -demoModelTab fav
   shot 86-model-picker-claude 16 -demoOpen demo-ask -demoModels 1 -demoModelTab claude
+  # New task (NewTaskView.swift): the Model row with a model and its options, then its picker.
+  shot 87-new-task-model 8 -demoNew 1 -demoNewModel claude/opus
+  shot 88-new-task-model-picker 12 -demoNew 1 -demoNewModel claude/opus -demoNewModels 1 -demoModelTab claude
 }
 if [ "${SHOTS_ONLY:-}" = models ]; then model_shots; kill %1 2>/dev/null || true; exit 0; fi
 if [ "${SHOTS_ONLY:-}" = remind ]; then
