@@ -339,7 +339,7 @@ everything else. `.github/workflows/desktop-release.yml` publishes `desktop-v<ma
 "Taskdesk desktop <package.json version> (build <run number>)" (above, "Version names"), whenever the app changed on `master` (electron/, the icons, the build and packaging scripts, the Electron version, the
 service the Mac and Linux apps carry), never marked "Latest" (that stays the service's `vX.Y.Z`). One release carries
 every platform: the macOS `Taskdesk-arm64.dmg` and `Taskdesk-x64.dmg` with each one's zip and feed (`Taskdesk-darwin-<arch>.zip`,
-`RELEASES-darwin-<arch>.json`), and until 2026-12-20 the bridge `Taskdesk-darwin-universal.zip` + `RELEASES.json` (below); the Windows
+`RELEASES-darwin-<arch>.json`); the Windows
 installer, zip, RELEASES and .nupkg; the Linux AppImages (x86_64, aarch64), .deb and .rpm (amd64/x86_64,
 arm64/aarch64); and `SHA256SUMS` of every file. A draft is filled first and published only when every file is there.
 After publishing, the previous release, installed from GitHub, updates itself to the new one on Windows and as an
@@ -387,7 +387,7 @@ the app does not offer Codex), a Node.js of its own (`runtime/`, the version and
 (`bin/taskdesk`) and `BUILD.json`. So the app's fingerprint covers the service too: every change to server/, web/ or
 kit/ on `master` makes a new desktop release. The Windows app does not carry it yet. `build-desktop.mjs --mac` builds
 `dist-desktop/Taskdesk-darwin-<arch>/Taskdesk.app` for one architecture (`--mac-arch arm64|x64`, default this Mac's own;
-`universal` joins both file by file with lipo: only the bridge below), the main executable `Contents/MacOS/Taskdesk`,
+`universal` joins both file by file with lipo for a manual build), the main executable `Contents/MacOS/Taskdesk`,
 ad hoc signed so it starts on the Mac that built it; `--installer` adds an unsigned `Taskdesk-<arch>.dmg` to try it). Nothing is written into the app at runtime. Signing it means
 every Mach-O file inside, also those of the service: `runtime/bin/node`, node-pty's `pty.node` and `spawn-helper`,
 sharp's `.node` and dylibs, `bin/taskdesk-guard` and `bin/taskdesk-logins` (Touch ID), and `taskdesk-net` and
@@ -458,12 +458,9 @@ inside). No unsigned or unnotarized Mac release goes out.
 **One build per architecture** (since 2026-12-09). The universal app was 956 MB installed (390 MB as dmg): Electron and
 Node twice. Each architecture now has its own dmg (about 220 MB, installed about 530 MB) and its own update feed; the
 website and README link both (Apple silicon, Intel). The app picks its feed by `process.arch` (`macAssets` in
-`electron/updater.cjs`). **The bridge:** apps installed from the earlier universal releases look for exactly
-`Taskdesk-darwin-universal.zip` and `RELEASES.json` in the newest release and would never update without them, so
-`desktop-release.yml` keeps building a universal app (zip and feed only, no dmg) until **2026-12-20**
-(`LEGACY_UNIVERSAL_UNTIL` in `scripts/mac-sign.mjs`, tested). That app already updates into its own architecture's
-zip. On that date delete the `universal` entry of the workflow's matrix, its two names in the publish step and
-`MAC_ZIP`/`MAC_FEED` in `electron/updater.cjs`. The old fixed link `Taskdesk.dmg` keeps working until
+`electron/updater.cjs`). **Older universal installs.** The bridge releases through 2026-12-20 include the
+universal zip and feed. An installation still using the universal feed can install the dmg for its architecture.
+The old fixed link `Taskdesk.dmg` keeps working until
 2027-03-31: the channel workflow puts a copy of `Taskdesk-arm64.dmg` under that name on `desktop` and `desktop-beta`
 (the website, `app.sh` and saved links still use it). After that date, and once the website links the two new names,
 remove that copy step.

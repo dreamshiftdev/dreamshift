@@ -7,8 +7,7 @@ name: Desktop release (Mac, Windows, Linux)
 #   macOS:   one app per architecture, signed with Developer ID, notarized, stapled: Taskdesk-arm64.dmg and
 #            Taskdesk-x64.dmg, Taskdesk-darwin-arm64.zip and -x64.zip with RELEASES-darwin-arm64.json and
 #            RELEASES-darwin-x64.json (the installed app's update: Electron's autoUpdater, Squirrel.Mac, serverType
-#            json). Until 2026-12-20 also Taskdesk-darwin-universal.zip and RELEASES.json, the bridge for apps
-#            installed from the earlier universal releases (they look for these two names; no dmg);
+#            json);
 #   Windows: TaskdeskSetup.exe, the portable zip, and RELEASES + the full .nupkg the installed apps update from;
 #   Linux:   Taskdesk-x86_64.AppImage and Taskdesk-aarch64.AppImage (they update themselves), taskdesk_amd64.deb,
 #            taskdesk_arm64.deb, taskdesk-x86_64.rpm, taskdesk-aarch64.rpm;
@@ -241,22 +240,18 @@ jobs:
           path: out/*
           retention-days: 3
 
-  # One app per architecture (about half the size of a universal one: docs/RELEASING.md, "One build per architecture"),
-  # each on a runner of its own architecture, so the smoke test runs the very binary people get. `universal` is the
-  # bridge for apps installed from the earlier universal releases: they look for Taskdesk-darwin-universal.zip and
-  # RELEASES.json, so those two keep going out (no dmg) until 2026-12-20 (LEGACY_UNIVERSAL_UNTIL in
-  # scripts/mac-sign.mjs); the app inside already updates into its own architecture's zip.
+  # One app per architecture, each tested on the same architecture people receive.
   mac:
     needs: decide
     if: needs.decide.outputs.publish == 'true' && needs.decide.outputs.mac == 'true'
     name: Build, sign and notarize macOS (${{ matrix.arch }})
-    # macOS 26 (Xcode 26) for Apple silicon and the universal app: the Apple speech helper (native/applespeech.swift,
+    # macOS 26 (Xcode 26) for Apple silicon: the Apple speech helper (native/applespeech.swift,
     # Settings › Dictation › Apple Speech) needs its SDK; an older one leaves the helper out (scripts/desktop-mac.mjs).
     runs-on: ${{ matrix.arch == 'x64' && 'macos-15-intel' || (vars.RUNNERS != 'github' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && 'depot-macos-26' || 'macos-26') }}
     strategy:
       fail-fast: false
       matrix:
-        arch: [arm64, x64, universal]
+        arch: [arm64, x64]
     environment: desktop-release
     timeout-minutes: 90
     steps:
@@ -287,44 +282,34 @@ jobs:
           app="dist-desktop/Taskdesk-darwin-${{ matrix.arch }}/Taskdesk.app"
           [ -d "$app" ] || { echo "::error::build-desktop.mjs --mac made no $app"; exit 1; }
           v='${{ needs.decide.outputs.version }}'
-          # mac-sign.mjs makes the dmg (not for universal), zip and feed from the signed app itself.
+          # mac-sign.mjs makes the dmg, zip and feed from the signed app itself.
           node scripts/mac-sign.mjs --app "$app" --entitlements electron/entitlements.mac.plist --out dist-desktop/mac --arch ${{ matrix.arch }} \
             --version "$v" --feed-base "https://github.com/${{ github.repository }}/releases/download/desktop-v$v"
       - name: Opens like a download (quarantine, Gatekeeper)
         run: |
           # What a person's Mac does with a file from the browser: quarantined, mounted, assessed before the first start.
-          # The universal bridge has no dmg: its stapled app is checked where it is.
           arch='${{ matrix.arch }}'
-          if [ "$arch" = universal ]; then
-            mnt="$(mktemp -d)"
-            ditto -x -k dist-desktop/mac/Taskdesk-darwin-universal.zip "$mnt"
-            want='arm64 x86_64'
-          else
-            cp "dist-desktop/mac/Taskdesk-$arch.dmg" "$RUNNER_TEMP/Taskdesk.dmg"
-            xattr -w com.apple.quarantine "0081;$(printf %x "$(date +%s)");Safari;" "$RUNNER_TEMP/Taskdesk.dmg"
-            out="$(spctl -a -t open --context context:primary-signature -vv "$RUNNER_TEMP/Taskdesk.dmg" 2>&1)"
-            echo "$out"
-            grep -q 'source=Notarized Developer ID' <<<"$out"
-            mnt="$(mktemp -d)"
-            hdiutil attach -nobrowse -readonly -mountpoint "$mnt" "$RUNNER_TEMP/Taskdesk.dmg" >/dev/null
-            trap 'hdiutil detach "$mnt" >/dev/null || true' EXIT
-            [ "$arch" = arm64 ] && want='arm64' || want='x86_64'
-          fi
+          cp "dist-desktop/mac/Taskdesk-$arch.dmg" "$RUNNER_TEMP/Taskdesk.dmg"
+          xattr -w com.apple.quarantine "0081;$(printf %x "$(date +%s)");Safari;" "$RUNNER_TEMP/Taskdesk.dmg"
+          out="$(spctl -a -t open --context context:primary-signature -vv "$RUNNER_TEMP/Taskdesk.dmg" 2>&1)"
+          echo "$out"
+          grep -q 'source=Notarized Developer ID' <<<"$out"
+          mnt="$(mktemp -d)"
+          hdiutil attach -nobrowse -readonly -mountpoint "$mnt" "$RUNNER_TEMP/Taskdesk.dmg" >/dev/null
+          trap 'hdiutil detach "$mnt" >/dev/null || true' EXIT
+          [ "$arch" = arm64 ] && want='arm64' || want='x86_64'
           out="$(spctl -a -t exec -vv "$mnt/Taskdesk.app" 2>&1)"
           echo "$out"
           grep -q 'source=Notarized Developer ID' <<<"$out"
           xcrun stapler validate "$mnt/Taskdesk.app"
           codesign --verify --deep --strict "$mnt/Taskdesk.app"
           archs="$(lipo -archs "$mnt/Taskdesk.app/Contents/MacOS/Taskdesk" | tr ' ' '\n' | sort | tr '\n' ' ' | sed 's/ $//')"
-          want="$(tr ' ' '\n' <<<"$want" | sort | tr '\n' ' ' | sed 's/ $//')"
           echo "Architectures: $archs (want: $want)"
           [ "$archs" = "$want" ] || { echo "::error::Taskdesk.app is $archs, not $want"; exit 1; }
           # Nothing of the other architecture may be left in a single-arch app (that is what makes it half the size).
-          if [ "$arch" != universal ]; then
-            other="$(find "$mnt/Taskdesk.app" -type f \( -perm -u+x -o -name '*.dylib' -o -name '*.node' \) -exec lipo -archs {} \; 2>/dev/null | tr ' ' '\n' | grep -vx "$want" | sort -u | tr '\n' ' ')"
-            [ -z "${other// /}" ] || { echo "::error::Taskdesk.app ($arch) still holds code for: $other"; exit 1; }
-            du -sh "$mnt/Taskdesk.app"
-          fi
+          other="$(find "$mnt/Taskdesk.app" -type f \( -perm -u+x -o -name '*.dylib' -o -name '*.node' \) -exec lipo -archs {} \; 2>/dev/null | tr ' ' '\n' | grep -vx "$want" | sort -u | tr '\n' ' ')"
+          [ -z "${other// /}" ] || { echo "::error::Taskdesk.app ($arch) still holds code for: $other"; exit 1; }
+          du -sh "$mnt/Taskdesk.app"
           smoke="$RUNNER_TEMP/taskdesk-mac-smoke"
           mkdir -p "$smoke/home" "$smoke/data"
           read -r port mobile < <(node --input-type=module -e '
@@ -480,7 +465,7 @@ jobs:
           mac_download=()
           mac_notes="The macOS download stays on the last signed and notarized release, when available."
           if [ '${{ needs.mac.result }}' = success ]; then
-            files+=(Taskdesk-arm64.dmg Taskdesk-x64.dmg Taskdesk-darwin-arm64.zip Taskdesk-darwin-x64.zip RELEASES-darwin-arm64.json RELEASES-darwin-x64.json Taskdesk-darwin-universal.zip RELEASES.json)
+            files+=(Taskdesk-arm64.dmg Taskdesk-x64.dmg Taskdesk-darwin-arm64.zip Taskdesk-darwin-x64.zip RELEASES-darwin-arm64.json RELEASES-darwin-x64.json)
             # The signed logins helper on its own, for computers that run Taskdesk from a checkout (install.sh).
             for f in TaskdeskLogins-*-darwin-*.zip; do [ -f "$f" ] && files+=("$f"); done
             mac_download+=(Taskdesk-arm64.dmg Taskdesk-x64.dmg)

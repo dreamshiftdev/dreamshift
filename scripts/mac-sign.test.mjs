@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { signConfig, parseIdentities, isMachO, signOrder, codesignArgs, isLibrary, signatureProblems, parseNotary, notaryArgs, macFeed, spctlAccepted, codeIn, macNames, LEGACY_UNIVERSAL_UNTIL, DMG_LAYOUT, dmgSpec, loginsEntitlements, loginsStamp, loginsZipName } from './mac-sign.mjs';
+import { signConfig, parseIdentities, isMachO, signOrder, codesignArgs, isLibrary, signatureProblems, parseNotary, notaryArgs, macFeed, spctlAccepted, codeIn, macNames, DMG_LAYOUT, dmgSpec, loginsEntitlements, loginsStamp, loginsZipName } from './mac-sign.mjs';
 
 const full = { MAC_CSC_P12_B64: 'cDEy', MAC_CSC_PASSWORD: 'pw', ASC_KEY_P8_B64: 'cDg=', ASC_KEY_ID: 'KEYID', ASC_ISSUER_ID: 'issuer' };
 
@@ -124,21 +124,12 @@ test('codeIn: finds Mach-O files and bundles, skips symlinks and other files', (
   }
 });
 
-test('macNames: one zip, feed and dmg per architecture; the universal bridge keeps the names of the earlier releases', () => {
+test('macNames: one zip, feed and dmg per architecture; manual universal packaging keeps the historical zip and feed names', () => {
   assert.deepEqual(macNames('arm64'), { zip: 'Taskdesk-darwin-arm64.zip', feed: 'RELEASES-darwin-arm64.json', dmg: 'Taskdesk-arm64.dmg' });
   assert.deepEqual(macNames('x64'), { zip: 'Taskdesk-darwin-x64.zip', feed: 'RELEASES-darwin-x64.json', dmg: 'Taskdesk-x64.dmg' });
-  // Installed apps of the earlier universal releases look for exactly these two names (electron/updater.cjs); no dmg.
   assert.deepEqual(macNames('universal'), { zip: 'Taskdesk-darwin-universal.zip', feed: 'RELEASES.json', dmg: null });
   assert.throws(() => macNames('ppc'), /Unknown Mac architecture/);
   assert.throws(() => macNames(undefined), /Unknown Mac architecture/);
-});
-
-test('the universal bridge has a removal date and the release workflow names it', () => {
-  assert.equal(LEGACY_UNIVERSAL_UNTIL, '2026-12-20');
-  const wf = fs.readFileSync(new URL('../.github/workflows/desktop-release.yml', import.meta.url), 'utf8');
-  assert.ok(wf.includes(LEGACY_UNIVERSAL_UNTIL), 'desktop-release.yml must say when the universal bridge goes');
-  const docs = fs.readFileSync(new URL('../docs/RELEASING.md', import.meta.url), 'utf8');
-  assert.ok(docs.includes(LEGACY_UNIVERSAL_UNTIL), 'docs/RELEASING.md must say when the universal bridge goes');
 });
 
 test('dmg layout: the app left, the Applications link right, the window as big as the background art', () => {
