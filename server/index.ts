@@ -577,6 +577,9 @@ function flushBatches() {
 }
 
 const onUpgrade = (req: http.IncomingMessage, socket: import('node:stream').Duplex, head: Buffer) => {
+  // Node takes its own error listener off an upgraded socket: without one, a client that drops during the caller
+  // lookup (or before a refusal is written) ends the whole service.
+  socket.on('error', () => {});
   const url = requestUrl(req);
   if (!url) {
     socket.destroy();

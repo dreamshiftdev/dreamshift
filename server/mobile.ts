@@ -753,6 +753,8 @@ const refuse = (socket: Duplex, status: string) => socket.end(`HTTP/1.1 ${status
  */
 export function mobileUpgrade(liveView: LiveViewUpgrade, whois: Whois = tailscaleWhois) {
   return (req: http.IncomingMessage, socket: Duplex, head: Buffer) => {
+    // A phone that drops while whois runs: without a listener that error ends the whole service.
+    socket.on('error', () => {});
     if (!fromTailnet(req)) return void socket.destroy();
     const url = requestUrl(req);
     if (!url) return void socket.destroy();
