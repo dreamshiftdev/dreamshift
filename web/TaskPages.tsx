@@ -232,6 +232,7 @@ export function ScheduledPage({ tasks, flash, onNew, ...c }: Common & { tasks: T
                   >
                     <RepeatPicker
                       edit
+                      hasGate={!!j.gate}
                       value={fromCron(j.cron)}
                       onClose={() => setEditing(null)}
                       onDone={(rp) => {

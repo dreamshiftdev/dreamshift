@@ -30,13 +30,13 @@ export function PickPopover({ open, onOpenChange, trigger, frame, label, align =
 
 const KINDS: RepeatKind[] = ["off", "day", "weekday", "week", "month", "cron"];
 
-export function RepeatPicker({ value, onDone, onClose, edit = false, className = "" }: { value: Repeat; onDone: (r: Repeat) => void; onClose: () => void; /** Edit schedule: no Off (Pause or Delete do that) */ edit?: boolean; className?: string }) {
+export function RepeatPicker({ value, onDone, onClose, edit = false, hasGate = false, className = "" }: { value: Repeat; onDone: (r: Repeat) => void; onClose: () => void; /** Edit schedule: no Off (Pause or Delete do that) */ edit?: boolean; hasGate?: boolean; className?: string }) {
   const tr = useT();
   const kinds = edit ? KINDS.filter((k) => k !== "off") : KINDS;
   const [r, setR] = useState<Repeat>(value.kind === "off" && edit ? { ...value, kind: "weekday" } : value);
   const listRef = useRef<HTMLDivElement>(null);
   const cronId = useId();
-  const problem = r.kind === "cron" ? cronProblem(r.cron) : r.kind !== "off" && !toCron(r) ? "Pick a time." : null;
+  const problem = r.kind === "cron" ? cronProblem(r.cron, hasGate) : r.kind !== "off" && !toCron(r) ? "Pick a time." : null;
   const done = () => {
     if (!problem) onDone(r);
   };
