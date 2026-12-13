@@ -1849,6 +1849,8 @@ function startComputer() {
   cua.start();
   computer = computerAgent.createAgent({
     cua: () => cua?.path() ?? null,
+    // The app's own command line and Node (Linux; Windows carries none): the import and the kit's steps find them.
+    kitPath: BUNDLE ? [BUNDLE.bin, path.dirname(BUNDLE.node)] : [],
     server: URL,
     version: app.getVersion(),
     confirm: confirmOnComputer,
