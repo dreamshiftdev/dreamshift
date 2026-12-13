@@ -88,9 +88,9 @@ test('an HTTP rejection during the handshake ends the attempt and retries', asyn
   rejectNextUpgrade = true;
   try {
     agent.startMacAgent();
-    await until(() => agent.macAgentStatus().state === 'offline', 'the rejected handshake goes offline');
+    await until('the rejected handshake goes offline', () => agent.macAgentStatus().state === 'offline');
     assert.equal(agent.macAgentStatus().error, 'The server refused the channel (HTTP 403).');
-    await until(() => upgrades >= before + 2, 'the channel retries after the rejection');
+    await until('the channel retries after the rejection', () => upgrades >= before + 2);
   } finally {
     rejectNextUpgrade = false;
     agent.stopMacAgent();
