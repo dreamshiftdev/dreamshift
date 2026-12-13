@@ -295,7 +295,7 @@ test('a child frame on the same registrable domain as the tab may get the login,
     return el;
   };
   // `top`: the frame is the tab's page itself; else a child frame under these ancestor origins (nearest first).
-  const run = (opts: { top?: boolean; ancestors?: string[]; frameHost?: string; hostname?: string }) => {
+  const run = (opts: { top?: boolean; ancestors?: string[]; frameHost?: string; hostname?: string; tabSite?: string }) => {
     const inputs = [mk('email', 'accountName'), mk('password', 'password')];
     for (const i of inputs) Object.defineProperty(i, 'value', { value: '', writable: true, configurable: true });
     const proto = {};
@@ -305,7 +305,7 @@ test('a child frame on the same registrable domain as the tab may get the login,
     win.top = opts.top ? win : {};
     const fn = new Function('location', 'document', 'getComputedStyle', 'HTMLInputElement', 'Event', 'KeyboardEvent', 'window', `return (${FILL_FN})(arguments[7]);`);
     const r = fn({ hostname: opts.hostname ?? 'idmsa.apple.com', protocol: 'https:', ancestorOrigins: opts.ancestors ?? ['https://appstoreconnect.apple.com'] }, { querySelectorAll: () => inputs, querySelector: () => null }, () => ({ visibility: 'visible', display: 'block' }), { prototype: proto }, Ev, Ev, win,
-      { hosts: ['appstoreconnect.apple.com'], tabHost: 'appstoreconnect.apple.com', frameHost: 'frameHost' in opts ? opts.frameHost : 'idmsa.apple.com', username: 'u', password: 'p', submit: false });
+      { hosts: ['appstoreconnect.apple.com'], tabHost: 'appstoreconnect.apple.com', frameHost: 'frameHost' in opts ? opts.frameHost : 'idmsa.apple.com', tabSite: 'tabSite' in opts ? opts.tabSite : 'apple.com', username: 'u', password: 'p', submit: false });
     return { r, typed: inputs.map((i) => i.value) };
   };
   const ok = run({});
@@ -326,6 +326,10 @@ test('a child frame on the same registrable domain as the tab may get the login,
   assert.equal(run({ top: true }).r.frame, undefined);
   assert.equal(run({ hostname: 'idmsa.apple.com.evil.io' }).r.error, 'host', 'a lookalike frame host');
   assert.equal(run({ hostname: 'login.apple.com' }).r.error, 'host', 'the frame moved to another host since the server allowed it');
+  assert.equal(run({ ancestors: ['https://widgets.other-site.com', 'https://appstoreconnect.apple.com'] }).r.error, 'host', 'a frame of the site nested in a third-party frame');
+  assert.equal(run({ ancestors: ['http://www.apple.com', 'https://appstoreconnect.apple.com'] }).r.error, 'host', 'a frame in between that is not https');
+  assert.equal(run({ ancestors: ['https://www.apple.com', 'https://appstoreconnect.apple.com'] }).r.ok, true, 'frames in between on the same site');
+  assert.equal(run({ tabSite: undefined }).r.error, 'host', 'without the site the server computed: refused');
 });
 
 test('the page function sends the form only to https on the same site, else fills and leaves it', () => {

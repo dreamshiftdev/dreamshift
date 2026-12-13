@@ -8,6 +8,7 @@
 import { randomBytes } from 'node:crypto';
 import { getDomain } from 'tldts';
 import type { CdpCaller } from './cdpmux.ts';
+import { hostMatch } from './sitelogins.ts';
 
 export type FillValues = { username?: string; password?: string; otp?: string };
 /** `tabHost`: the exact host the server checked (`fillAllowed`); the page then fills only on that host. Without it the
@@ -15,9 +16,11 @@ export type FillValues = { username?: string; password?: string; otp?: string };
 /** `sites`: the registrable domains the form may send to besides `tabHost` and `hosts` (sitelogins.ts `siteOf`, made
  *  on the server: the page has no Public Suffix List). */
 /** `frameHost`: set by `fillTarget` per frame from the frame tree, never by a caller: the frame's exact host when it
- *  may get the login (`sameSiteFrame`: https and the same registrable domain as `tabHost`); the page uses it only in a
- *  child frame under an https top page on `tabHost`. */
-export type FillRequest = FillValues & { hosts: string[]; tabHost?: string; sites?: string[]; frameHost?: string; submit: boolean };
+ *  may get the login (`sameSiteFrame`: https and the same registrable domain as `tabHost`, and a host of the item,
+ *  `hostMatch`); the page uses it only in a child frame under an https top page on `tabHost`. */
+/** `tabSite`: set by `fillTarget` too: the registrable domain of `tabHost` (the page has no Public Suffix List); every
+ *  frame between the child frame and the top page must be https on it. */
+export type FillRequest = FillValues & { hosts: string[]; tabHost?: string; sites?: string[]; frameHost?: string; tabSite?: string; submit: boolean };
 /** `notSent`: the fields were filled but the form was not sent, because it sends to this address (another site, or
  *  not https). `frame`: the answer of a child frame. `blocked`: no frame filled, and a frame of this host has login
  *  fields but may not get this item (fillTab). */
@@ -45,7 +48,13 @@ export const FILL_FN = `function (req) {
   const anc = location.ancestorOrigins ? [...location.ancestorOrigins] : [];
   let topOk = false;
   try { const t = new URL(anc[anc.length - 1]); topOk = t.protocol === 'https:' && t.hostname.toLowerCase().replace(/\\.$/, '') === tabRaw; } catch (e) { topOk = false; }
-  const frameOk = child && !!tabRaw && !!req.frameHost && String(req.frameHost).toLowerCase() === raw && topOk;
+  // Every frame between this one and the top too (like card_fill): https on the tab's registrable domain, which the
+  // server computed (tabSite), so the tab's own widget nested in a third-party frame gets nothing.
+  const site = String(req.tabSite || '').toLowerCase();
+  const allOnSite = !!site && anc.length > 0 && anc.every((a) => {
+    try { const u = new URL(a); const h = u.hostname.toLowerCase().replace(/\\.$/, ''); return u.protocol === 'https:' && (h === site || h.endsWith('.' + site)); } catch (e) { return false; }
+  });
+  const frameOk = child && !!tabRaw && !!req.frameHost && String(req.frameHost).toLowerCase() === raw && topOk && allOnSite;
   const okHost = !local && (frameOk || (tabRaw ? raw === tabRaw : itemHost(raw)));
   const okProto = location.protocol === 'https:';
   const out = { ok: false, host, filled: [], fields: { username: false, password: false, otp: false }, submitted: false };
@@ -189,8 +198,12 @@ async function fillTarget(cdp: CdpCaller, targetId: string, req: FillRequest): P
     let first: FillResult | null = null;
     let blocked: string | undefined;
     for (const { id: frameId, url } of framesOf(tree.frameTree)) {
-      // Set here for each frame, so a caller's own value never counts.
-      const frameReq: FillRequest = { ...req, frameHost: sameSiteFrame(url, req.tabHost) };
+      // Set here for each frame, so a caller's own value never counts. A frame of the tab's site gets the login only when
+      // its host also fits the item (the rule a top page passes): on a provider's sign-in tab (appleid.apple.com with an
+      // icloud.com login) another apple.com frame gets nothing.
+      const same = sameSiteFrame(url, req.tabHost);
+      const frameHost = same && req.hosts.some((h) => hostMatch(h, same) > 0) ? same : undefined;
+      const frameReq: FillRequest = { ...req, frameHost, tabSite: req.tabHost ? (registrable(req.tabHost) ?? undefined) : undefined };
       let r: FillResult;
       try {
         const { executionContextId } = await cdp.call<{ executionContextId: number }>('Page.createIsolatedWorld', { frameId, worldName: `w${randomBytes(6).toString('hex')}`, grantUniveralAccess: false }, sessionId);

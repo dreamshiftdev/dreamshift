@@ -7,7 +7,7 @@ import { childFrameTargets, fillTab, framesOf } from './loginfill.ts';
 type R = { ok: boolean; host: string; filled: string[]; fields: object; submitted: boolean; error?: string };
 const fake = (tree: unknown, perFrame: Record<string, R | 'throw'>, targets: { targetId: string; type: string; parentId?: string }[] = [], trees: Record<string, unknown> = {}) => {
   const calls: string[] = [];
-  const reqs: Record<string, { frameHost?: string }> = {};
+  const reqs: Record<string, { frameHost?: string; tabSite?: string }> = {};
   let ctx = 0;
   const ctxFrame = new Map<number, string>();
   return {
@@ -27,7 +27,7 @@ const fake = (tree: unknown, perFrame: Record<string, R | 'throw'>, targets: { t
         }
         if (method === 'Runtime.callFunctionOn') {
           const frame = ctxFrame.get(params.executionContextId as number)!;
-          reqs[frame] = (params.arguments as { value: { frameHost?: string } }[])[0].value;
+          reqs[frame] = (params.arguments as { value: { frameHost?: string; tabSite?: string } }[])[0].value;
           return { result: { value: perFrame[frame] } };
         }
         return {};
@@ -137,4 +137,20 @@ test('a frame of another registrable domain never gets a frame host, also when t
   assert.equal(f.reqs.ads.frameHost, undefined);
   assert.equal(f.reqs.own.frameHost, 'accounts.example.com');
   assert.equal(f.reqs.plain.frameHost, undefined, 'not https');
+});
+
+// On a provider's sign-in tab (appleid.apple.com) with an icloud.com login, another apple.com frame is the tab's site
+// but not the item's: it gets nothing. App Store Connect's idmsa widget still fits an appstoreconnect.apple.com item.
+test('a frame of the tab site gets the login only when its host fits the item', async () => {
+  const t = { frame: { id: 'main', url: 'https://appleid.apple.com/sign-in' }, childFrames: [{ frame: { id: 'x', url: 'https://x.apple.com/' } }] };
+  const f = fake(t, { main: none('appleid.apple.com'), x: refused('x.apple.com') });
+  const r = await fillTab(f.cdp, 'T', { hosts: ['icloud.com'], tabHost: 'appleid.apple.com', username: 'u', password: 'p', submit: false });
+  assert.equal(r.ok, false);
+  assert.equal(f.reqs.x.frameHost, undefined, 'the provider frame is refused');
+  const asc = { frame: { id: 'main', url: 'https://appstoreconnect.apple.com/login' }, childFrames: [{ frame: { id: 'idmsa', url: 'https://idmsa.apple.com/appleauth/auth/signin' } }] };
+  const g = fake(asc, { main: none('appstoreconnect.apple.com'), idmsa: { ...filled('idmsa.apple.com'), filled: ['username', 'password'] } });
+  const ok = await fillTab(g.cdp, 'T', { hosts: ['appstoreconnect.apple.com'], tabHost: 'appstoreconnect.apple.com', username: 'u', password: 'p', submit: false });
+  assert.equal(ok.ok, true);
+  assert.equal(g.reqs.idmsa.frameHost, 'idmsa.apple.com');
+  assert.equal(g.reqs.idmsa.tabSite, 'apple.com', 'the site the page checks every ancestor against');
 });

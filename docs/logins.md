@@ -61,7 +61,9 @@ Everything outside these vaults cannot be reached (service accounts cannot read 
    App Store Connect, both apple.com; never two tenants of a public suffix like `alice.github.io` and `bob.github.io`,
    never a lookalike like `apple.com.evil.io`). The server decides it per frame from the frame tree and hands the
    frame's exact host to the page, which checks it again and fills only as a child frame whose top page
-   (`location.ancestorOrigins`) is still https on the exact host the server checked.
+   (`location.ancestorOrigins`) is still https on the exact host the server checked. Such a frame also has to fit the
+   item by the same host rule a top page passes (`hostMatch`), and every frame between it and the top page must be
+   https on the tab's registrable domain (the server computes it), like `card_fill`.
    When no frame fills but a refused frame has login fields, the agent hears which host that frame is on instead of
    "open the sign-in form".
 5. Each fill is logged (site, item title, tier, task; never a value): an activity row in the task, the grant's list
