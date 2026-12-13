@@ -469,7 +469,7 @@ export function ConnectModel({ server, shared, admin = false, claudeInstalled, o
             <Button disabled={busy} onClick={() => void connectLocal('ollama')}>{tr('Connect Ollama')}</Button>
             <Button disabled={busy} onClick={() => void connectLocal('lmstudio')}>{tr('Connect LM Studio')}</Button>
           </div>
-          {local && <p className="tm-note" role="status">{local.status}</p>}
+          {local && <p className="tm-note" role="status">{serverText(local.status)}</p>}
         </>
       )}
 

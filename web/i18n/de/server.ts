@@ -263,6 +263,7 @@ export const DE_SERVER: Record<string, string> = {
   'Key missing: {key}': 'Schlüssel fehlt: {key}',
   'Key does not work ({error})': 'Schlüssel funktioniert nicht ({error})',
   'Running · {models}': 'Läuft · {models}',
+  'Running, but no model yet: add one in {name}': 'Läuft, aber noch ohne Modell: füge eins in {name} hinzu',
   'Not running at {url}': 'Läuft nicht unter {url}',
   'Signed in · {models}': 'Angemeldet · {models}',
   // ACP agents (server/providers.ts acpStatus, server/acpprobe.ts)
