@@ -121,17 +121,25 @@ export function needsMigration() {
 /** A key name of the kit's own (CLAUDE_KIT_GATEWAY_TOKEN) under its new name; others stay. */
 const newName = n => (n.startsWith(OLD_ENV) ? NEW_ENV + n.slice(OLD_ENV.length) : n)
 
-/** Every old name in a text file's content (paths, env names, markers), replaced. Pure. */
+const escaped = s => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+
+/** Every old name in a text file's content (paths, env names, markers), replaced. Pure.
+ *  Only the old name itself: a longer name starting with it (claude-kit-backup, claude-kitsune, a
+ *  MY_CLAUDE_KIT_ variable of the person's own) is not ours to rewrite. */
 export function rewriteText(text, kitDir = KIT) {
-  return text
-    .split(`~/Source/${OLD}`).join(kitDir)
-    .split(`$HOME/Source/${OLD}`).join(kitDir)
-    .split(`\${HOME}/Source/${OLD}`).join(kitDir)
-    .split(`${HOME}/Source/${OLD}`).join(kitDir)
-    .split(`/.config/${OLD}`).join('/.config/taskdesk')
-    .split(`/bin/${OLD}`).join('/bin/taskdesk')
-    .split(`<!-- ${OLD}:`).join('<!-- taskdesk:')
-    .split(OLD_ENV).join(NEW_ENV)
+  let out = text
+  const swap = (token, replacement) => {
+    out = out.replace(new RegExp(`${escaped(token)}(?![A-Za-z0-9_-])`, 'g'), () => replacement)
+  }
+  swap(`~/Source/${OLD}`, kitDir)
+  swap(`$HOME/Source/${OLD}`, kitDir)
+  swap(`\${HOME}/Source/${OLD}`, kitDir)
+  swap(`${HOME}/Source/${OLD}`, kitDir)
+  swap(`/.config/${OLD}`, '/.config/taskdesk')
+  swap(`/bin/${OLD}`, '/bin/taskdesk')
+  out = out.split(`<!-- ${OLD}:`).join('<!-- taskdesk:')
+  out = out.replace(new RegExp(`(?<![A-Za-z0-9_])${escaped(OLD_ENV)}`, 'g'), () => NEW_ENV)
+  return out
 }
 
 function rewriteFile(file, kitDir, command = false) {
