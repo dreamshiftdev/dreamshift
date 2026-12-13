@@ -34,4 +34,6 @@ The Windows app's first screen (no service of its own, no server set): the welco
 
 See also `multi-server` (the saved servers in `server.json`, File › Server, switching and removing).
 
+App preferences (`prefs.json` in the app's data folder: language, the permissions already listed, install later): `electron/prefs.cjs` (`createPrefs(file)`; `main.cjs` uses its `read` and `set`). A save goes through a temp file and a rename; a file that does not read is kept as `prefs.json.broken-<time>` and the preferences start empty, never saved over the damaged file. Test `electron/prefs.test.cjs`.
+
 The Needs you sound (#1374): on a Mac whose default output device is also an input (a VM's virtual audio device, some USB interfaces and headsets), any sound Taskdesk or a program it starts plays (Web Audio, an `<audio>` element, `afplay`) makes macOS ask for the microphone. So `web/sound.ts` asks `taskdeskApp.soundAllowed()` first, and `electron/soundgate.cjs` says no there while the microphone is not granted (`system_profiler SPAudioDataType -json`, kept 30 s; every other computer: yes).

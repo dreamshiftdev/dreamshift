@@ -153,21 +153,9 @@ const PRIVATE_URL = MAC ? server.privateUrl(URL, !!MESH) : null;
 if (!MESH) mesh.removeLive(MESH_LIVE);
 // App preferences of this Mac.
 const PREFS_FILE = path.join(app.getPath('userData'), 'prefs.json');
-function readPrefs() {
-  try {
-    return JSON.parse(fs.readFileSync(PREFS_FILE, 'utf8')) || {};
-  } catch {
-    return {};
-  }
-}
-function setPref(key, value) {
-  const prefs = { ...readPrefs(), [key]: value };
-  try {
-    fs.writeFileSync(PREFS_FILE, JSON.stringify(prefs, null, 2));
-  } catch (err) {
-    console.log('[prefs] could not save:', err.message);
-  }
-}
+const prefs = require('./prefs.cjs').createPrefs(PREFS_FILE);
+const readPrefs = prefs.read;
+const setPref = prefs.set;
 // The menus, dialogs and start pages follow the language the page uses (web/i18n.ts tells it through preload's
 // setLanguage); kept in prefs.json so the start page before the server answers speaks it too.
 i18n.setLang(readPrefs().lang);
