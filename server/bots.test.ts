@@ -89,6 +89,13 @@ test('spend: the Bot records company payments; budget is per month; bad input re
   assert.equal(bots.spentThisMonth(two, now + 2000), 42.5);
   assert.equal(bots.spentThisMonth(two, new Date(2027, 0, 2).getTime()), 0, 'a new month starts at 0');
   assert.match(bots.budgetLine(two, now + 2000), /\$42\.50 of \$150 spent this month, \$107\.50 left/);
+  // Past 500 records the oldest go, but never this month's: the monthly total stays whole.
+  const lastMonth = new Date(2026, 10, 15).getTime();
+  const crowded = { ...two, spends: [...Array.from({ length: 499 }, () => ({ at: lastMonth, usd: 1, what: 'old' })), { at: now, usd: 100, what: 'this month' }] };
+  const grown = bots.botFrom({ spend: { usd: 1, what: 'one more' } }, crowded, 't1', now + 5000);
+  if ('error' in grown) throw new Error(grown.error);
+  assert.equal(grown.spends?.length, 500);
+  assert.equal(bots.spentThisMonth(grown, now + 6000), 101, 'this month is not trimmed away');
   assert.ok('error' in bots.botFrom({ spend: { usd: -1, what: 'x' } }, b, 't1'));
   assert.ok('error' in bots.botFrom({ spend: { usd: 5 } }, b, 't1'));
   const none = bots.botFrom({ name: 'A', job: 'j' }, null, 't2');

@@ -89,7 +89,12 @@ export function botFrom(body: Record<string, unknown>, prev: Bot | null | undefi
     const usd = Number(sp?.usd);
     const what = str(sp?.what, 160);
     if (!sp || !Number.isFinite(usd) || usd <= 0 || usd > 100_000 || !what) return { error: 'A spend is {"usd": <dollars paid>, "what": "<what for, from whom>"}.' };
-    spends = [...spends, { at: now, usd: Math.round(usd * 100) / 100, what }].slice(-500);
+    // At most 500 records, but this month's spends are never trimmed: spentThisMonth (the budget state) reads them.
+    const all = [...spends, { at: now, usd: Math.round(usd * 100) / 100, what }];
+    const month = monthStart(now);
+    const fresh = all.filter((s) => s.at >= month);
+    const older = all.filter((s) => s.at < month).slice(-Math.max(0, 500 - fresh.length));
+    spends = [...older, ...fresh];
   }
   const id = (v: unknown) => (typeof v === 'string' && /^[a-z0-9_-]{1,40}$/i.test(v.trim()) ? v.trim().toLowerCase() : null);
   let team = prev?.team ?? [];
