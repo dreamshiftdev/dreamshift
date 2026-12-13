@@ -399,6 +399,14 @@ class Store(app: Application) : AndroidViewModel(app) {
         } else addingServer.value = false
     }
 
+    /** Opens a chat a project page loaded (archived chats are not in the list): it joins the list first, and an
+     *  archived one stays across list loads like a page of the archive. */
+    fun openLoaded(t: TaskItem) {
+        tasks.value = TaskListMerge.some(tasks.value, listOf(t))
+        if (t.status == "archived") archiveStarted = true
+        open(t.id)
+    }
+
     fun open(id: String?) {
         openTask.value = id
         chatLoadGen++

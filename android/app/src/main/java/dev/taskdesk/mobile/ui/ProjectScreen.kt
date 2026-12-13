@@ -60,7 +60,7 @@ fun ProjectScreen(
     /** Who looks (unread is per person). */
     person: String,
     onBack: () -> Unit,
-    onOpen: (String) -> Unit,
+    onOpen: (TaskItem) -> Unit,
     onNew: () -> Unit,
 ) {
     val p = LocalPalette.current
@@ -126,8 +126,8 @@ private fun LazyListScope.head(key: String, text: String, n: Int) = item(key = "
         modifier = Modifier.semantics { heading() }.padding(start = 16.dp, top = 16.dp, bottom = 4.dp))
 }
 
-private fun LazyListScope.chatRows(list: List<TaskItem>, person: String, onOpen: (String) -> Unit) = items(list, key = { it.id }) { t ->
-    TaskRow(t, ViewRule.viewOf(t), unread = Unread.isUnread(t, person), onClick = { onOpen(t.id) })
+private fun LazyListScope.chatRows(list: List<TaskItem>, person: String, onOpen: (TaskItem) -> Unit) = items(list, key = { it.id }) { t ->
+    TaskRow(t, ViewRule.viewOf(t), unread = Unread.isUnread(t, person), onClick = { onOpen(t) })
     HorizontalDivider(color = LocalPalette.current.line, modifier = Modifier.padding(start = 16.dp))
 }
 

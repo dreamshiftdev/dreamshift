@@ -513,7 +513,7 @@ class MainActivity : ComponentActivity() {
                                 offline = offline,
                                 person = Viewer.of(me).person ?: "",
                                 onBack = { projectPage = null },
-                                onOpen = { tid -> store.open(tid) },
+                                onOpen = { t -> store.openLoaded(t) },
                                 onNew = { store.loadNewTask(); newTaskProject = pid; newTask = true },
                             )
                         }
