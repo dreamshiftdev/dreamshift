@@ -12,6 +12,7 @@
 // relay, end to end encrypted with a key only the phone and this server know (pushrelay.ts, push-relay/README.md).
 // The same for the public Android app (Google Play) without the Firebase key of its project (fcm.ts).
 // Browsers get the same notifications through Web Push (webpush.ts), for people who use only the web UI.
+import { openCards, stackWaits } from './stack.ts';
 import { viewOf, type View, needsPerson, quietAway, type PeopleTask } from '../web/view.ts';
 import { isPriority } from '../web/priority.ts';
 import { serverTextIn } from '../web/i18n/server.ts';
@@ -311,6 +312,13 @@ export function message(task: Task, events = getEvents(task.id)): { title: strin
     // A card while the agent goes on working (a split proposal, a Mac command): its question.
     const open = [...events].reverse().find((e) => e.kind === 'ask' && !e.answered && !e.closed && !isTakeover(e));
     if (open?.kind === 'ask') body = open.question;
+  }
+  // A decision stack that waits (stack.ts), with no question card in front of it: how many decisions wait.
+  const openAsk = events.some((e) => e.kind === 'ask' && !e.answered && !e.closed && !e.hidden && !isTakeover(e));
+  const stack = !openAsk ? events.findLast((e) => e.kind === 'stack' && !e.hidden && stackWaits(e)) : undefined;
+  if (stack?.kind === 'stack') {
+    const n = openCards(stack).length;
+    body = `${n} decision${n === 1 ? '' : 's'} wait${n === 1 ? 's' : ''}: ${stack.title}`;
   }
   body = body.replace(/[*_`#>]/g, '').replace(/\s+/g, ' ').trim();
   return { title: task.title || 'Taskdesk', body: body.length > 240 ? `${body.slice(0, 239)}…` : body };

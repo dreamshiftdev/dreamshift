@@ -1,4 +1,5 @@
 // Runs Claude Code sessions for tasks and lets the orchestrator drive them on.
+import { resumeStackFlushes, setStackNames, setStackSender, stackWaitsIn } from './stackflow.ts';
 import { parseDecision, type Decision } from './decision.ts';
 import { SESSION_FILE_CAP, capOutput } from './capout.ts';
 import { codexRewindPoint, compactCodexThread, compactRequest, forkCodexThread, lastCodexTurn, readCodexContext, revertCodexThread } from './codexcontext.ts';
@@ -4095,6 +4096,12 @@ async function settleTurn(taskId: string, run: Run) {
     await runTurn(now, text, 'continue', 'orchestrator');
     return;
   }
+  // A decision stack still waits for the person (stackflow.ts): the turn's end is a wait for their picks, which come as
+  // messages and start the next turn. No orchestrator: it would only send the agent on to wait again.
+  if (stackWaitsIn(taskId)) {
+    updateTask(taskId, { status: 'input', pending: openAsks(taskId).length ? 'ask' : 'reply' });
+    return;
+  }
   const judgeStarted = Date.now();
   const message = await orchestrate(taskId, 'stop').catch((err) => {
     console.error(`[${taskId}] orchestrate failed:`, err instanceof Error ? err.message : String(err));
@@ -5934,6 +5941,11 @@ onHandBack((profile, taskId, note) => {
 
 export function startTimers() {
   if (timer) return;
+  // Decision stacks (stackflow.ts): the person's picks reach the agent as Taskdesk's own messages, a few seconds after
+  // each pick; picks that waited across a restart go out now.
+  setStackSender((taskId, text) => send(taskId, text, 'continue', 'system'));
+  setStackNames((person) => userName(person ?? null));
+  resumeStackFlushes();
   tick();
   timer = setInterval(tick, 30_000);
   setInterval(() => void checkApprovals(approvalDeps), POLL_MS).unref();
