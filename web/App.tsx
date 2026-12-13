@@ -2051,7 +2051,8 @@ export function App() {
     // No model connected at all (#1361): no usage limit to wait for, the same words as the chat's banner.
     if (server && limited.every((t) => t.limitNoModel)) flash(tr("No AI model is connected yet · ⇧A connect a model"));
     else if (server) flash(ids.size === 1 ? tr("A task waits for a usage limit; Taskdesk moves them to an account with room · ⇧A accounts") : tr("{n} tasks wait for a usage limit; Taskdesk moves them to an account with room · ⇧A accounts", { n: ids.size }));
-    else setAccounts(true);
+    // Never over the welcome tour: it would replace the tour's page; the footer and Needs you still show the limit.
+    else if (!tourRef.current && !firstStart.current) setAccounts(true);
   }, [loaded, limited.map((t) => t.id).join(",")]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // A new UI build: never reload under the person's hands. It loads when the window is in the background, after
@@ -7387,15 +7388,9 @@ export function App() {
               setSelected(task);
               return;
             }
-            // The first start ends in the setup task: the agent sets up the rest, its checklist on the right.
-            api
-              .setupAgent()
-              .then((t) => {
-                window.dispatchEvent(new Event(SETUP_ITEMS_EVENT));
-                setTab("working");
-                setSelected(t.id);
-              })
-              .catch((e: Error) => flash(tr("Could not start the setup session: {error}", { error: e.message })));
+            // The tour ends in the setup task: the agent sets up the rest, its checklist on the right (an open one is
+            // reused, e.g. after the tour again from ⌘K).
+            openSetupTask();
           }}
         />
       )}
