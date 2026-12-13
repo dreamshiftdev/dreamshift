@@ -42,8 +42,11 @@ import { overviewOf, importItems } from '../pwstore.ts';
 import { parseImport } from '../pwimport.ts';
 import { readMacFile } from './passwords.ts';
 import { applyAction, loadStored, saveStored } from '../setupitems.ts';
-import { IMPORTABLE, SCAN_PS, collectScript, isPartId, kitInput, looksForPasswords, parseCollect, parseScan, partsOf, scanSh, resultsOf, runKitAs, summaryOf, type FoundPart, type HereState, type PartId, type PartResult, type RawScan } from '../computerimport.ts';
+import { IMPORTABLE, SCAN_PS, collectPs, parseWinCollect, collectScript, isPartId, kitInput, looksForPasswords, parseCollect, parseScan, partsOf, scanSh, resultsOf, runKitAs, summaryOf, type FoundPart, type HereState, type PartId, type PartResult, type RawScan } from '../computerimport.ts';
 import type { ComputerPlatform } from '../../web/device.ts';
+import { randomBytes } from 'node:crypto';
+import { readParts } from '../winfile.ts';
+import { connectorsFromClaude, sameAsScan } from '../../kit/lib/wincomputer.mjs';
 
 /** The task id the computer's log and the Mac guard see for these reads (no task: the person's own click). */
 const TASK = 'import-from-computer';
@@ -156,10 +159,13 @@ async function run(ctx: Ctx, person: string | null, body: Record<string, unknown
   let bundle: Record<string, unknown> | null = null;
   let claudeMd: string | null = null;
   if (s.computer.platform === 'windows') {
-    if (parts.includes('claudeMd')) {
-      const r = await runOnMac(person, TASK, { command: '', action: { name: 'file.read', args: { path: '~/.claude/CLAUDE.md' } }, mac: s.computer.id, purpose: 'import-copy' }, BY);
-      if (r.exitCode === 0) claudeMd = r.output;
-      else missing.claudeMd = `Could not read it: ${reason(r)}`;
+    const winParts = [...kitParts, ...(parts.includes('claudeMd') ? ['claudeMd' as const] : [])];
+    if (winParts.length) {
+      try {
+        ({ bundle, claudeMd } = await readWindows(person, s.computer.id, winParts, typeof s.raw.kit === 'object' ? s.raw.kit.connectors : undefined));
+      } catch (e) {
+        for (const p of winParts) missing[p] = `Could not read it: ${(e as Error).message.slice(0, 200)}`;
+      }
     }
   } else if (kitParts.length || parts.includes('claudeMd')) {
     const r = await shOnComputer(person, s.computer.id, collectScript(kitParts, parts.includes('claudeMd')), `Import from your computer: ${[...kitParts, ...(parts.includes('claudeMd') ? ['CLAUDE.md'] : [])].join(', ')}`, 300_000);
@@ -189,6 +195,27 @@ async function run(ctx: Ctx, person: string | null, body: Record<string, unknown
     broadcast({ type: 'setup-items', ...(ctx.person ? { person: ctx.person } : {}) });
   }
   return { results: out, summary, computer: s.computer };
+}
+
+/**
+ * The ticked parts of a Windows PC: PowerShell writes them into a folder of its own under %TEMP% (the answer of a
+ * command has room for 20 KB only), file.read takes them part by part, and the folder goes again. Key values stay in
+ * memory here; the servers become the kit's connectors (kit/lib/wincomputer.mjs), the memory files go to the kit as
+ * they are (it imports them like Claude Code's memory on a Mac).
+ */
+async function readWindows(person: string | null, mac: string, parts: PartId[], scanned?: { names: string[]; run: Record<string, string[]>; url?: Record<string, string> }): Promise<{ bundle: Record<string, unknown> | null; claudeMd: string | null }> {
+  const token = randomBytes(12).toString('hex');
+  {
+    let b64 = await readParts({ person, taskId: TASK, mac, by: BY, purpose: 'import-copy' }, collectPs(token, parts), token);
+    const w = parseWinCollect(b64);
+    b64 = '';
+    // Only connectors the person saw in the scan, and a local one only when it starts the same as it did then.
+    const conn = parts.includes('connectors') && w.servers ? sameAsScan(connectorsFromClaude(w.servers, { values: true }), scanned) : null;
+    const bundle: Record<string, unknown> = { v: 1 };
+    if (conn) bundle.connectors = { connectors: conn.connectors, secrets: conn.secrets, signIn: conn.signIn, missing: conn.missing };
+    if (parts.includes('memory') && w.memory) bundle.memory = { claudeFiles: w.memory };
+    return { bundle, claudeMd: parts.includes('claudeMd') ? w.claudeMd : null };
+  }
 }
 
 /** The export file the scan found, into the vault the person picked (the import of Settings › Passwords). */
