@@ -1,4 +1,5 @@
 // The conversation of one task, laid out like Claude Code desktop.
+import { ariaKeys } from "./keys.ts";
 import { withFace } from "./botface.ts";
 import { BotFace, parseFace } from "./BotFace.tsx";
 import { deferSend, keptKey, RefChips, useAttachments } from "./Attach.tsx";
@@ -1499,8 +1500,9 @@ function RewindDialog({ task, events, start, onClose, onRestored }: {
                   disabled={busy || !allowed(c)}
                   tip={tr(c.tip)}
                   onClick={() => void run(c)}
+                  aria-keyshortcuts={ariaKeys(c.key)}
                 >
-                  <Kbd>{c.key}</Kbd> {tr(c.label)}
+                  <Kbd hint>{c.key}</Kbd> {tr(c.label)}
                 </Button>
               ))}
             </div>
@@ -2410,8 +2412,8 @@ export function Chat(props: {
                 {duration(Math.max(0, now - task.turnStartedAt))}
               </span>
             )}
-            <UiButton type="button" variant="link" size="sm" className="link-btn" data-hint="stop" onClick={() => actions.stop(task)}>
-              {tr("Stop")} <Kbd>X</Kbd>
+            <UiButton type="button" variant="link" size="sm" className="link-btn" data-hint="stop" onClick={() => actions.stop(task)} aria-keyshortcuts={ariaKeys("X")}>
+              {tr("Stop")} <Kbd hint>X</Kbd>
             </UiButton>
           </div>
           )}</Ticking>
@@ -2419,8 +2421,8 @@ export function Chat(props: {
         {canResume(task) && task.status !== "archived" && (
           <div className="working resume-line">
             <span className="muted">{task.pending === "error" ? tr("The agent stopped after an error") : tr("The agent stopped")}</span>
-            <UiButton type="button" variant="link" size="sm" className="link-btn" onClick={() => actions.resume(task)} data-tip={tr("Let the agent go on where it stopped · X")}>
-              {tr("Resume")} <Kbd>X</Kbd>
+            <UiButton type="button" variant="link" size="sm" className="link-btn" onClick={() => actions.resume(task)} data-tip={tr("Let the agent go on where it stopped · X")} aria-keyshortcuts={ariaKeys("X")}>
+              {tr("Resume")} <Kbd hint>X</Kbd>
             </UiButton>
           </div>
         )}
@@ -3206,14 +3208,14 @@ function HeadMenu({ items }: { items: { icon?: () => ReactNode; label: string; k
         </DropdownMenuTrigger>
         <DropdownMenuContent className="head-menu-list">
           {items.map((it) => (
-            <DropdownMenuItem key={it.label} disabled={it.off} title={it.hint} onSelect={() => it.run()}>
+            <DropdownMenuItem key={it.label} disabled={it.off} title={it.hint} onSelect={() => it.run()} aria-keyshortcuts={ariaKeys(it.keys)}>
               {it.icon && (
                 <span className="head-menu-ico" aria-hidden>
                   <it.icon />
                 </span>
               )}
               <span className="head-menu-label">{it.label}</span>
-              {it.keys && <Kbd>{it.keys}</Kbd>}
+              {it.keys && <Kbd hint>{it.keys}</Kbd>}
             </DropdownMenuItem>
           ))}
         </DropdownMenuContent>

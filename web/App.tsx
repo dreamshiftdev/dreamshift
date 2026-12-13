@@ -1,4 +1,4 @@
-import { keyText, modKey } from "./keys.ts";
+import { ariaKeys, keyText, modKey } from "./keys.ts";
 import { keyAway } from "./surface.tsx";
 import { DesignGallery } from "./DesignGallery.tsx";
 import { StarPrompt, StarTick } from "./StarPrompt.tsx";
@@ -5679,8 +5679,8 @@ export function App() {
               <SetRow label={tr("Version")} tip={updateReady ? tr("It also loads by itself when you step away") : appUpdate ? tr("The desktop app downloaded its new version; it is applied when the app restarts") : macUpdater() ? (inMacApp ? tr("This computer updates by itself: it looks for a new version of its channel every 5 minutes") : tr("The app updates itself; a new version starts with the app")) : tr("Taskdesk loads a new version by itself")}>
                 {updateReady ? <Badge tone="now">{tr("New version ready")}</Badge> : updBusy ? <Badge tone="now">{tr("Updating…")}</Badge> : appUpdate ? <Badge tone="now">{tr("Update ready")}</Badge> : <Badge tone="ok">{tr("Up to date")}</Badge>}
                 {(updateReady || appUpdate || (macUpdater() && !(server && srvUpdate))) && (
-                  <Button size="sm" variant={updateReady || (appUpdate && !updBusy) ? "primary" : "outline"} onClick={updateNow} tip={updBusy ? tr("Show the update's progress · ⇧U") : appUpdate && !updateReady ? tr("Restart the desktop app into the new version · ⇧U") : tr("Update now · ⇧U")}>
-                    {updateReady ? tr("Load it now") : updBusy ? tr("Show progress") : appUpdate ? tr("Restart to update") : tr("Update now")} <Kbd>⇧U</Kbd>
+                  <Button size="sm" variant={updateReady || (appUpdate && !updBusy) ? "primary" : "outline"} onClick={updateNow} tip={updBusy ? tr("Show the update's progress · ⇧U") : appUpdate && !updateReady ? tr("Restart the desktop app into the new version · ⇧U") : tr("Update now · ⇧U")} kbd="⇧U">
+                    {updateReady ? tr("Load it now") : updBusy ? tr("Show progress") : appUpdate ? tr("Restart to update") : tr("Update now")}
                   </Button>
                 )}
               </SetRow>
@@ -6519,10 +6519,11 @@ export function App() {
             data-tip={`${tr("New task")} · C`}
             aria-label={tr("New task")}
             data-hint="new"
+            aria-keyshortcuts={ariaKeys("C")}
           >
             <I.plus />
             <span>{tr("New task")}</span>
-            <Kbd>C</Kbd>
+            <Kbd hint>C</Kbd>
           </button>
           {/* A click anywhere on the row (the icon, the key) puts the cursor in the field, as the old <label> did. */}
           <div className={`side-item search ${query ? "on" : ""}`} onMouseDown={(e) => e.target === e.currentTarget || !(e.target as Element).closest("button, input") ? (e.preventDefault(), searchRef.current?.focus()) : undefined}>
@@ -6534,6 +6535,7 @@ export function App() {
               onChange={(e) => setQuery(e.target.value)}
               placeholder={tr("Search")}
               aria-label={tr("Search tasks")}
+              aria-keyshortcuts={ariaKeys("/")}
               spellCheck={false}
             />
             {query ? (
@@ -6550,7 +6552,7 @@ export function App() {
                 <I.close />
               </IconButton>
             ) : (
-              <Kbd>/</Kbd>
+              <Kbd hint>/</Kbd>
             )}
           </div>
           {TABS.map((t, i) => {
@@ -6909,10 +6911,10 @@ export function App() {
           if (!conn && !keys) return null;
           const text = !keys ? (conn === 1 ? tr("A connector needs you") : tr("{n} connectors need you", { n: conn })) : !conn ? (keys === 1 ? tr("A key needs you") : tr("{n} keys need you", { n: keys })) : conn === 1 && keys === 1 ? tr("A key and a connector need you") : tr("{n} keys and connectors need you", { n: conn + keys });
           return (
-            <button type="button" className="logins-warn" onClick={() => (conn ? setLoginsOpen(true) : setSettings("secrets"))} data-tip={conn ? tr("Connectors · ⇧L") : tr("Secrets · G K")}>
+            <button type="button" className="logins-warn" onClick={() => (conn ? setLoginsOpen(true) : setSettings("secrets"))} data-tip={conn ? tr("Connectors · ⇧L") : tr("Secrets · G K")} aria-keyshortcuts={conn ? ariaKeys("⇧L") : undefined}>
               <span className="team-state" />
               {text}
-              <Kbd>{conn ? "⇧L" : "G K"}</Kbd>
+              <Kbd hint>{conn ? "⇧L" : "G K"}</Kbd>
             </button>
           );
         })()}
@@ -7308,7 +7310,7 @@ export function App() {
         />
       )}
       {updateReady && (
-        <Button variant="primary" size="sm" className="update-banner" role="status" onClick={() => location.reload()} data-tip={tr("Load the new version now · ⇧U")}>
+        <Button variant="primary" size="sm" className="update-banner" role="status" onClick={() => location.reload()} data-tip={tr("Load the new version now · ⇧U")} aria-keyshortcuts={ariaKeys("⇧U")}>
           <Dot tone="info" />
           <span className="update-text">
             <strong>{tr("New version ready")}</strong>
@@ -7316,9 +7318,9 @@ export function App() {
           </span>
           <span className="update-now">
             {tr("Update now")}
-            <span className="update-keys" aria-label={tr("Shift U")}>
-              <Kbd>⇧</Kbd>
-              <Kbd>U</Kbd>
+            <span className="update-keys" aria-hidden="true">
+              <Kbd hint>⇧</Kbd>
+              <Kbd hint>U</Kbd>
             </span>
           </span>
         </Button>
@@ -7330,11 +7332,11 @@ export function App() {
             <strong>{tr("Update ready")}</strong>
             <span>{appUpdate.version ? tr("Taskdesk {version} is applied when the app restarts", { version: appUpdate.version }) : tr("It is applied when the app restarts")}</span>
           </span>
-          <Button variant="primary" size="sm" className="update-now" onClick={updateNow} data-tip={tr("Restart the desktop app into the new version · ⇧U")}>
+          <Button variant="primary" size="sm" className="update-now" onClick={updateNow} data-tip={tr("Restart the desktop app into the new version · ⇧U")} aria-keyshortcuts={ariaKeys("⇧U")}>
             {tr("Restart now")}
-            <span className="update-keys" aria-label={tr("Shift U")}>
-              <Kbd>⇧</Kbd>
-              <Kbd>U</Kbd>
+            <span className="update-keys" aria-hidden="true">
+              <Kbd hint>⇧</Kbd>
+              <Kbd hint>U</Kbd>
             </span>
           </Button>
           <CloseX label={tr("Not now")} tip={tr("Not now · it is applied at the next start")} onClick={closeAppUpdate} />
@@ -7512,8 +7514,8 @@ function ServerUpdates({ s, onAsk, onNow, busy, desktop, onMatch }: { s: ServerU
         label={tr("Update now")}
         tip={s.state === "waiting" ? tr("Updates at once instead of waiting: working tasks stop for a moment and resume after the restart") : tr("Looks for a new version at once and installs it; working tasks resume after a restart")}
       >
-        <Button size="sm" variant={s.state === "waiting" ? "primary" : "outline"} onClick={onNow} tip={busy ? tr("Show the update's progress · ⇧U") : tr("Update now · ⇧U")}>
-          {busy ? tr("Show progress") : s.state === "waiting" ? tr("Update now, tasks resume") : tr("Update now")} <Kbd>⇧U</Kbd>
+        <Button size="sm" variant={s.state === "waiting" ? "primary" : "outline"} onClick={onNow} tip={busy ? tr("Show the update's progress · ⇧U") : tr("Update now · ⇧U")} kbd="⇧U">
+          {busy ? tr("Show progress") : s.state === "waiting" ? tr("Update now, tasks resume") : tr("Update now")}
         </Button>
       </SetRow>
       {s.version?.behind && s.version.behind.commits > 0 && (

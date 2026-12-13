@@ -500,7 +500,6 @@ export const DE_APP: Record<string, string> = {
   'Load the new version now · ⇧U': 'Neue Version jetzt laden · ⇧U',
   'Updates in {n} s when you pause': 'Aktualisiert in {n} s, wenn du pausierst',
   'Updates when you stop typing': 'Aktualisiert, wenn du aufhörst zu tippen',
-  'Shift U': 'Umschalt U',
   'Show sidebar · ⌘B': 'Seitenleiste anzeigen · ⌘B',
   'Hide sidebar · ⌘B': 'Seitenleiste ausblenden · ⌘B',
   '{name}: not reachable ({error})': '{name}: nicht erreichbar ({error})',
