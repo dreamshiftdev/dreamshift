@@ -446,6 +446,7 @@ export const DE_SETTINGS: Record<string, string> = {
   "Paste the code from the sign-in page first.": "Füge zuerst den Code von der Anmeldeseite ein.",
   "Sign {name} in again": "{name} erneut anmelden",
   "Bring my claude.ai connectors": "Meine claude.ai-Konnektoren mitnehmen",
+  "Bring claude.ai connectors to {name}": "claude.ai-Konnektoren für {name} mitnehmen",
   "Add my Claude account": "Mein Claude-Konto hinzufügen",
   "Your own account, with the connectors you connected on claude.ai (Microsoft 365, Google Drive, …). Only your tasks use it.": "Dein eigenes Konto, mit den Konnektoren, die du auf claude.ai verbunden hast (Microsoft 365, Google Drive, …). Nur deine Aufgaben nutzen es.",
   "Claude is ready. Add your own Claude account here to bring your claude.ai connectors.": "Claude ist bereit. Füge hier dein eigenes Claude-Konto hinzu, um deine claude.ai-Konnektoren mitzunehmen.",
