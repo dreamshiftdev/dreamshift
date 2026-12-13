@@ -39,7 +39,7 @@ import { AUTO, choosePlace } from '../auto.ts';
 import { byAgent, type Ctx } from '../ctx.ts';
 import { actorPerson, can, ctxPerson, deniedMessage, dropMcpToken, insideHome, isAdmin, personHome, trackTerminal, type Action } from '../authz.ts';
 import { getPerson, isMultiplayer, type Person } from '../people.ts';
-import { eventsToMarkdown, exportFileName } from '../../web/exportmd.ts';
+import { eventsToMarkdown, exportDisposition } from '../../web/exportmd.ts';
 import type { ChatEvent as WebChatEvent } from '../../web/api.ts';
 import { purgeBox, purgeTaskTmp, runAs, stopRunAs, tmpKeyForTask, unitForTask, wrapperHasTaskTmp } from '../runas.ts';
 import { boxFor, incognitoAvailable, incognitoEngineProblem, INCOGNITO_ONLY_HERE } from '../incognito.ts';
@@ -1005,7 +1005,7 @@ export function register(router: Router) {
         const md = eventsToMarkdown(task, getEvents(task.id) as unknown as WebChatEvent[], { personName: (id) => getPerson(id)?.name ?? id });
         res.writeHead(200, {
           'content-type': 'text/markdown; charset=utf-8',
-          'content-disposition': `attachment; filename="${exportFileName(task.title)}"`,
+          'content-disposition': exportDisposition(task.title),
           'cache-control': 'no-store',
         });
         res.end(md);

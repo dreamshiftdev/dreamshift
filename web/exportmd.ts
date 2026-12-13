@@ -25,16 +25,23 @@ const formatQuote = (text: string) =>
     .map((l) => (l ? `> ${l}` : '>'))
     .join('\n');
 
-/** A safe `.md` filename derived from the task's title. */
+/** A safe `.md` filename derived from the task's title: letters, marks and digits of every script, at most 60 characters. */
 export function exportFileName(title: string): string {
   const s = title
     .toLowerCase()
-    .normalize('NFKD')
-    .replace(/[\u0300-\u036f]/g, '')
-    .replace(/[^a-z0-9]+/g, '-')
-    .replace(/^-+|-+$/g, '')
-    .slice(0, 60);
-  return `${s || 'task'}.md`;
+    .normalize('NFC')
+    .replace(/[^\p{L}\p{M}\p{N}]+/gu, '-')
+    .replace(/^-+|-+$/g, '');
+  // Cut by code point, never through a surrogate pair; 60 of at most 4 bytes stay under the file system's 255.
+  const cut = Array.from(s).slice(0, 60).join('').replace(/-+$/, '');
+  return `${cut || 'task'}.md`;
+}
+
+/** The Content-Disposition value for the export of a task with this title (RFC 6266): Node refuses a header value
+ *  outside Latin-1, so the name goes percent-encoded in `filename*` and a plain ASCII `filename` is the fallback. */
+export function exportDisposition(title: string): string {
+  const name = exportFileName(title);
+  return `attachment; filename="${/^[a-z0-9.-]+$/.test(name) ? name : 'task.md'}"; filename*=UTF-8''${encodeURIComponent(name)}`;
 }
 
 function formatUserMessage(ev: Ev<'user'>): string {
