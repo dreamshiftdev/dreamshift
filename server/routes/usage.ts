@@ -16,9 +16,24 @@ import { isAdmin } from '../authz.ts';
 import { getPerson, isMultiplayer, listPeople } from '../people.ts';
 import { readKeyFor } from '../providers.ts';
 import { userName } from '../settings.ts';
-import { categoryFor, classifyMissing, loadLedgerRows, summarize, titleOf, unsortedTasks } from '../usagelog.ts';
+import { categoryFor, classifyMissing, loadLedgerRows, summarize, titleOf, unsortedTasks, type UsageSummary } from '../usagelog.ts';
 
 const KEY = 'OPENROUTER_API_KEY';
+const DAY_MS = 86_400_000;
+
+function paidDaily(daily: UsageSummary['daily'], from: number, to: number, perDay: number, calendarMonth: boolean): UsageSummary['daily'] {
+  if (!perDay || from > to) return daily;
+  const rows = new Map(daily.map((row) => [row.day, row]));
+  // A calendar month counts today's fee in full. Rolling windows prorate their first and last UTC day.
+  for (let start = Math.floor(from / DAY_MS) * DAY_MS; start <= to; start += DAY_MS) {
+    const fraction = calendarMonth ? 1 : (Math.min(to, start + DAY_MS) - Math.max(from, start)) / DAY_MS;
+    if (fraction <= 0) continue;
+    const day = new Date(start).toISOString().slice(0, 10);
+    const row = rows.get(day) ?? { day, cost: 0, paid: 0, byPerson: {} };
+    rows.set(day, { ...row, paid: row.paid + perDay * fraction });
+  }
+  return [...rows.values()].sort((a, b) => a.day.localeCompare(b.day));
+}
 
 /** The classifier's OpenRouter key: the asker's own, else anyone's on this server (categories are shared). */
 function classifierKey(person: string | null): string | null {
@@ -96,11 +111,11 @@ export function register(router: Router) {
     // `month=YYYY-MM` (UTC, like the ledger's days): that whole calendar month, up to now for the current one.
     const month = /^(\d{4})-(0[1-9]|1[0-2])$/.exec(url.searchParams.get('month') ?? '');
     const days = Math.min(60, Math.max(1, Number(url.searchParams.get('days')) || 7));
-    const from = month ? Date.UTC(Number(month[1]), Number(month[2]) - 1, 1) : Date.now() - days * 86_400_000;
-    const to = month ? Math.min(Date.now(), Date.UTC(Number(month[1]), Number(month[2]), 1) - 1) : Date.now();
-    // The days the period covers (the subscriptions are spread over them): the month's days up to now, else `days`.
-    const now = new Date();
-    const span = !month ? days : Number(month[1]) === now.getUTCFullYear() && Number(month[2]) === now.getUTCMonth() + 1 ? now.getUTCDate() : new Date(Date.UTC(Number(month[1]), Number(month[2]), 0)).getUTCDate();
+    const now = Date.now();
+    const from = month ? Date.UTC(Number(month[1]), Number(month[2]) - 1, 1) : now - days * DAY_MS;
+    const to = month ? Math.min(now, Date.UTC(Number(month[1]), Number(month[2]), 1) - 1) : now;
+    // Subs count by calendar date for a month to date, or by elapsed days for a rolling window.
+    const span = month ? Math.max(0, Math.floor(to / DAY_MS) - Math.floor(from / DAY_MS) + 1) : days;
     const all = isAdmin(ctx);
     const ledger = loadLedgerRows(from, to).filter((r) => all || (!!ctx.person && r.p === ctx.person));
     const rows = ledger.filter((r) => 'm' in r);
@@ -127,13 +142,13 @@ export function register(router: Router) {
     const prices = Object.fromEntries(VENDORS.map((v) => [v, planPrices(v)])) as Record<(typeof VENDORS)[number], ReturnType<typeof planPrices>>;
     const fees: FeeRow[] = feeRows([...accounts, ...engines], detected, loadPicks(DATA_DIR), Object.fromEntries(VENDORS.map((v) => [v, prices[v].plans])), span);
     const subs = fees.reduce((x, f) => x + f.inPeriod, 0);
-    const perDay = subs / span;
+    const perDay = span ? subs / span : 0;
     return json(res, 200, {
       ...summary,
       antigravity,
       days: span,
       total: { ...summary.total, perUse: summary.total.paid, subscriptions: subs, paid: summary.total.paid + subs },
-      daily: summary.daily.map((d) => ({ ...d, paid: d.paid + perDay })),
+      daily: paidDaily(summary.daily, from, to, perDay, !!month),
       fees,
       feesEditable: !isMultiplayer() || all,
       plans: Object.fromEntries(VENDORS.map((v) => [v, { list: prices[v].plans ?? [], fetched: prices[v].fetched, error: prices[v].error, source: SOURCES[v], ...(prices[v].stale ? { stale: true } : {}) }])),
