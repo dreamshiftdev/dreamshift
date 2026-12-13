@@ -10,6 +10,7 @@ What changed for the person who uses Taskdesk. Versions follow [semantic version
 - Tailscale goes: this is the last release that supports it. From the next release on the Taskdesk network is the only way your computers and phones reach a server. A device that still connects over Tailscale shows a banner now; join the Taskdesk network on it with a code from Settings › Places › Taskdesk network on a device that is in already (on the server: `sudo taskdesk-join`). `doctor-server.sh` warns on a server Taskdesk still reaches over Tailscale. Tailscale itself may stay on your machine for anything else (SSH, other services).
 - A task no longer stays stuck in Working when the orchestrator returns a malformed decision or fails after a turn; it settles into Needs you so you can see the reply and continue.
 - iPhone: Settings › Profile shows your name in its field also when the page opens before the app has heard back from the server.
+- Shared servers: mail servers and a custom speech address are also refused when an internal address is written in an older IPv6 form (IPv4-compatible, IPv4-translated, NAT64, 6to4, Teredo), and the IPv4 ranges 192.0.0.0/24 and 198.18.0.0/15 count as internal too. Reported by @Devil1716.
 
 ## 0.4.1 (2026-12-12)
 
