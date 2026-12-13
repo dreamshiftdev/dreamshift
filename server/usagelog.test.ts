@@ -188,3 +188,66 @@ test('summary category: a deleted task counts as "other", an existing task witho
   assert.equal(u.categoryFor('gone1234'), 'other');
   assert.equal(u.categoryFor('k:orchestrator'), 'other');
 });
+
+test('a ledger write that fails keeps its rows: they land on the next flush, torn line and all (issue 1843)', () => {
+  const ctx = { task: 'enospc', kind: 'task' } as const;
+  const from = Date.now() - 60_000;
+  const day = new Date().toISOString().slice(0, 10);
+  const file = path.join(u.usageDir(), `${day}.jsonl`);
+  const orig = fs.appendFileSync.bind(fs);
+  // A disk-full append that writes part of the data before failing: the half-line the next write must not build on.
+  const failOnce = (partial: boolean) => {
+    fs.appendFileSync = ((f: fs.PathOrFileDescriptor, data: unknown, ...rest: unknown[]) => {
+      if (partial) orig(f, String(data).slice(0, Math.max(1, String(data).length >> 1)), ...rest);
+      const err = new Error('ENOSPC: no space left on device') as NodeJS.ErrnoException;
+      err.code = 'ENOSPC';
+      throw err;
+    }) as typeof fs.appendFileSync;
+  };
+  u.observeUsage(ctx, msg('enospc-1', 7));
+  failOnce(false);
+  u.flushUsage(); // every row stays queued
+  fs.appendFileSync = orig;
+  u.flushUsage();
+  fs.appendFileSync = orig;
+  assert.deepEqual(u.loadRows(from).filter(r => r.task === ctx.task).map(r => r.o), [7]);
+
+  // A torn half-line left by a failed write: the recovery still reads back the row once, not twice.
+  u.observeUsage(ctx, msg('enospc-2', 9));
+  failOnce(true);
+  u.flushUsage();
+  fs.appendFileSync = orig;
+  u.flushUsage();
+  const lines = fs.readFileSync(file, 'utf8').split('\n').filter(Boolean);
+  assert.equal(lines.filter(l => { try { return JSON.parse(l).o === 9 } catch { return false } }).length, 1, 'the row was written once, its torn half-line skipped');
+  assert.deepEqual(u.loadRows(from).filter(r => r.task === ctx.task && r.o === 9).length, 1, 'the reader counts it once');
+});
+
+test('rows spanning two days: a failed second-day write keeps both days (issue 1843)', () => {
+  const day1 = Date.parse('2026-01-15T00:00:00Z');
+  const day2 = day1 + 86_400_000;
+  const ctx = { task: 'span', person: 'sam', kind: 'workflow' } as const;
+  const first = { at: day1, id: 's1', model: 'gpt-test', input: 5, cached: 1, written: 0, output: 3 };
+  const next = { at: day2, id: 's2', model: 'gpt-test', input: 5, cached: 1, written: 0, output: 4 };
+  const f1 = path.join(u.usageDir(), '2026-01-15.jsonl');
+  const f2 = path.join(u.usageDir(), '2026-01-16.jsonl');
+  const orig = fs.appendFileSync.bind(fs);
+  let failSecond = true;
+  fs.appendFileSync = ((f: fs.PathOrFileDescriptor, ...rest: unknown[]) => {
+    if (failSecond && f === f2) {
+      failSecond = false;
+      const err = new Error('ENOSPC: no space left on device') as NodeJS.ErrnoException;
+      err.code = 'ENOSPC';
+      throw err;
+    }
+    return orig(f, ...rest);
+  }) as typeof fs.appendFileSync;
+  u.recordCodexUsage(ctx, 'th', 'turn', [first, next], { replay: false });
+  u.flushUsage();
+  fs.appendFileSync = orig;
+  u.flushUsage();
+  fs.appendFileSync = orig;
+  assert.equal(fs.readFileSync(f1, 'utf8').includes('s1'), true, 'the first day was written before the failure');
+  const rows = u.loadLedgerRows(day1, day2 + 1000).filter(r => r.task === ctx.task);
+  assert.deepEqual(rows.map(r => [r.id, r.t]).sort(), [[`codex:th:turn:${first.id}`, day1], [`codex:th:turn:${next.id}`, day2]], 'both days\' rows read back');
+});

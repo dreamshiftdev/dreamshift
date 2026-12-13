@@ -197,6 +197,12 @@ export function recordCodexUsage(ctx: UsageCtx, threadId: string, turnId: string
   }
 }
 
+// A flush the disk refused keeps its rows so the next flush writes them: `unflushed` groups those lines by
+// their day, `torn` marks day files a failed append may have left mid-line, so the next write to one starts on a
+// fresh line and the half-line cannot glue itself to the next good row (issue 1843).
+const unflushed = new Map<string, string[]>();
+const torn = new Set<string>();
+
 /** Writes the rows whose id was quiet for 20 s (all of them with `all`, e.g. when the service stops). */
 export function flushUsage(all = true): void {
   const now = Date.now();
@@ -207,12 +213,32 @@ export function flushUsage(all = true): void {
     const day = dayOf(p.row.t);
     out.set(day, [...(out.get(day) ?? []), JSON.stringify(p.row)]);
   }
+  for (const [day, lines] of unflushed) out.set(day, [...lines, ...(out.get(day) ?? [])]);
+  unflushed.clear();
   if (!out.size) return;
   try {
     fs.mkdirSync(usageDir(), { recursive: true });
-    for (const [day, lines] of out) fs.appendFileSync(path.join(usageDir(), `${day}.jsonl`), lines.join('\n') + '\n');
   } catch (e) {
     console.warn(`taskdesk: usage ledger: ${(e as Error).message}`);
+    for (const [day, lines] of out) unflushed.set(day, lines);
+    return;
+  }
+  const days = [...out.entries()];
+  for (let i = 0; i < days.length; i++) {
+    const [day, lines] = days[i];
+    const text = (torn.has(day) ? '\n' : '') + lines.join('\n') + '\n';
+    torn.delete(day);
+    try {
+      fs.appendFileSync(path.join(usageDir(), `${day}.jsonl`), text);
+    } catch (e) {
+      console.warn(`taskdesk: usage ledger: ${(e as Error).message}`);
+      // The append may have torn the file's last line: its rows (and the not-yet-attempted days') stay queued for
+      // the next flush, which starts this file on a fresh line.
+      unflushed.set(day, lines);
+      torn.add(day);
+      for (let j = i + 1; j < days.length; j++) unflushed.set(days[j][0], days[j][1]);
+      return;
+    }
   }
 }
 
