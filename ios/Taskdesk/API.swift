@@ -348,6 +348,10 @@ struct ChatEvent: Codable, Identifiable, Equatable {
     /// A passkey OK on a page of another site (ask_user `approval`, server/approval.ts): opens in a Safari sheet.
     var approval: ApprovalInfo?
     var media: [String]?
+    /// Questions on an ask card's options or a done card's next steps, and the agent's answers (server/cardqa.ts).
+    var qa: [CardQuestion]?
+    /// A person's question on a card (server/cardqa.ts): the card shows it with its answer, so the chat leaves the bubble out.
+    var cardQ: CardQRef?
     var answered: Bool?
     /// The orchestrator answered it in the person's place, not the person: "Answered by Taskdesk".
     var byOrchestrator: Bool?

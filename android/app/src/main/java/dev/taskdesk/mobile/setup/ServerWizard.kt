@@ -86,7 +86,7 @@ private val HOSTS = listOf(
 private val KEY_STEPS = mapOf(
     "hetzner" to listOf("Open a project (or create one), then go to Security › API tokens.", "Click “Generate API token”, pick “Read & Write”, and copy it."), // i18n-ignore: translated where it shows
     "digitalocean" to listOf("Go to API › Tokens and click “Generate New Token”.", "Give it full access and copy it."), // i18n-ignore: translated where it shows
-    "vultr" to listOf("Go to Account › API and click “Enable API”.", "Under Access Control, allow this computer’s IP address (or “Any IPv4”), then copy the key."), // i18n-ignore: translated where it shows
+    "vultr" to listOf("Go to Account › API and click “Enable API”.", "Under Access Control, allow “Any IPv4” (your phone’s IP address changes with its network), then copy the key."), // i18n-ignore: translated where it shows
     "linode" to listOf("Go to your profile › API Tokens and click “Create a Personal Access Token”.", "Set “Linodes” to Read/Write, then copy the token."), // i18n-ignore: translated where it shows
     "hostinger" to listOf("Go to your profile › API and click “New token”.", "Copy the token."), // i18n-ignore: translated where it shows
 )

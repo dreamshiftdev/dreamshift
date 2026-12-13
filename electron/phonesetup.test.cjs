@@ -184,3 +184,13 @@ test('another hosting company, one command or a coding agent: one setup token wa
   q.send({ type: 'start', saved: { setup: p.saved.setup, created: [] }, tz: 'UTC', channel: 'beta' });
   assert.equal(q.last('texts').texts.line, claim.oneLine(token, 'beta'));
 });
+
+test('the phone engine speaks as a phone: Vultr’s key help asks for Any IPv4', (tt) => {
+  const p = phone({ relay: { get: () => ({ status: 404, body: '' }) } });
+  tt.after(() => p.send({ type: 'stop' }));
+  p.send({ type: 'start', saved: {}, tz: 'UTC', raw: { provider: 'vultr' } });
+  const m = p.last('model').model;
+  assert.equal(m.step, 'token');
+  assert.match(m.tokenHelp, /Any IPv4/);
+  assert.doesNotMatch(m.tokenHelp, /computer/);
+});

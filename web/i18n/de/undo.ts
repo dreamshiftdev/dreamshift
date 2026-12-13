@@ -27,6 +27,7 @@ export const DE_UNDO: Record<string, string> = {
   'It already ran.': 'Er ist schon gelaufen.',
   'Sent a voice message': 'Sprachnachricht gesendet',
   'Asked the agent to explain an option': 'Agent um Erklärung einer Option gebeten',
+  'Asked the agent about a card': 'Agent zu einer Karte gefragt',
   'Picked a next step': 'Nächsten Schritt gewählt',
   'Picked next steps': 'Nächste Schritte gewählt',
   'Compacted the session': 'Sitzung komprimiert',

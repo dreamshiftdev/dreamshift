@@ -158,7 +158,6 @@
 .settings .set-adv-groups > .set-adv-body[hidden] { display: none; }
 
 /* Usage and Load: two tabs of one page */
-.settings .usage-tabs { display: flex; margin: 0 0 16px; }
 /* Switch labels (a <label>) read like every other row label */
 .settings .mrow label.set-label { font-weight: 400; }
 /* A switch stays on the right of its label, also when a long label wraps (narrow windows, phones) */

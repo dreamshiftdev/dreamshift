@@ -278,14 +278,24 @@ function pick(obj: Record<string, unknown>, dotted: string): unknown {
   return dotted.split('.').reduce<unknown>((v, k) => (v && typeof v === 'object' ? (v as Record<string, unknown>)[k] : undefined), obj);
 }
 
-/** A sender's own JSON as a task: what happened as the title, the payload itself (API links left out, cut to size) as
- *  the text. It stays untrusted input like any other webhook text. */
+/** A sender's own JSON as a task: what happened as the title, the payload itself (API links and account pages left
+ *  out, cut to size) as the text. It stays untrusted input like any other webhook text. */
 function eventPayload(obj: Record<string, unknown>, ev: WebhookEvent): WebhookPayload {
   const action = pick(obj, 'action') ?? pick(obj, 'data.action');
   const subject = SUBJECTS.map((p) => pick(obj, p)).find((v) => typeof v === 'string' && v.trim());
   const title = `${ev.sender} ${ev.event}${typeof action === 'string' ? ` ${action}` : ''}${subject ? `: ${String(subject).trim()}` : ''}`;
-  // GitHub repeats dozens of `*_url` API links in every object; the web link (`html_url`) is the one worth reading.
-  let text = JSON.stringify(obj, (k, v) => (k.endsWith('_url') && k !== 'html_url' ? undefined : v), 1);
+  // GitHub repeats dozens of API links in every object (`*_url`, and `url` on api.github.com); the web link (`html_url`)
+  // is the one worth reading. An account's page is left out too: every delivery names who sent it, so that link would
+  // send it into any task that once printed it (taskForLinks).
+  let text = JSON.stringify(
+    obj,
+    function (this: Record<string, unknown>, k, v) {
+      if (k.endsWith('_url') && k !== 'html_url') return undefined;
+      if (typeof v === 'string' && v.startsWith('https://api.github.com/')) return undefined;
+      return k === 'html_url' && typeof this.login === 'string' ? undefined : v;
+    },
+    1,
+  );
   if (text.length > WEBHOOK_MAX_TEXT) text = `${text.slice(0, WEBHOOK_MAX_TEXT - 40)}\n… (cut: the payload was longer)`;
   return { title: title.replace(/\s+/g, ' ').slice(0, WEBHOOK_MAX_TITLE), text, source: ev.sender };
 }

@@ -73,6 +73,9 @@ test('parseAddStatus: keeps only what it can trust', () => {
 const SCRIPT = path.resolve(import.meta.dirname, '../scripts/server/people-request.sh');
 // The script reads and writes its JSON with jq, which a server has (install-server.sh) but `pnpm test` does not need.
 const noJq = spawnSync('jq', ['--version']).status !== 0 && 'jq is not installed';
+// people-request.sh takes a lock with flock, a Linux tool that macOS does not ship.
+const noFlock = spawnSync('sh', ['-c', 'command -v flock']).status !== 0 && 'flock is not installed (Linux only)';
+const noTools = noJq || noFlock;
 function run(req: unknown, opts: { mesh?: boolean; addFails?: boolean; people?: unknown } = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'td-people-'));
   const data = path.join(dir, 'data');
@@ -100,7 +103,7 @@ function run(req: unknown, opts: { mesh?: boolean; addFails?: boolean; people?: 
 }
 const REQ = { rid: 'abcd1234abcd1234', id: 'bob', name: 'Bob Brown', login: 'bob@example.com', admin: true, mesh: false };
 
-test('people-request.sh: adds the person, runs install-server.sh, deletes the request', { skip: noJq }, () => {
+test('people-request.sh: adds the person, runs install-server.sh, deletes the request', { skip: noTools }, () => {
   const { r, status, calls, requestLeft } = run(REQ);
   assert.equal(r.status, 0, r.stderr + r.stdout);
   assert.equal(requestLeft, false);
@@ -111,14 +114,14 @@ test('people-request.sh: adds the person, runs install-server.sh, deletes the re
   assert.equal(status.code, undefined);
 });
 
-test('people-request.sh: on a Taskdesk network server the status carries the invite link', { skip: noJq }, () => {
+test('people-request.sh: on a Taskdesk network server the status carries the invite link', { skip: noTools }, () => {
   const { r, status } = run({ ...REQ, login: 'bob@taskdesk.invalid', mesh: true, admin: false }, { mesh: true });
   assert.equal(r.status, 0, r.stderr + r.stdout);
   assert.equal(status.state, 'done');
   assert.equal(status.code, 'taskdesk://join?control=https%3A%2F%2Fx.example&target=a%3A80&key=k1');
 });
 
-test('people-request.sh: a failing add-person.sh ends as failed with its last lines', { skip: noJq }, () => {
+test('people-request.sh: a failing add-person.sh ends as failed with its last lines', { skip: noTools }, () => {
   const { r, status, calls } = run(REQ, { addFails: true });
   assert.notEqual(r.status, 0);
   assert.equal(status.state, 'failed');
@@ -127,7 +130,7 @@ test('people-request.sh: a failing add-person.sh ends as failed with its last li
   assert.doesNotMatch(calls, /install/);
 });
 
-test('people-request.sh: refuses requests that are odd, wrong for the server or already there', { skip: noJq }, () => {
+test('people-request.sh: refuses requests that are odd, wrong for the server or already there', { skip: noTools }, () => {
   const refused = (req: unknown, opts = {}, what: RegExp) => {
     const { r, status, calls } = run(req, opts);
     assert.notEqual(r.status, 0, JSON.stringify(req));
@@ -150,7 +153,7 @@ test('people-request.sh: refuses requests that are odd, wrong for the server or 
   refused({ ...REQ, login: 'TIM@example.com' }, {}, /already/);
 });
 
-test('people-request.sh: nothing happens without a request file or with junk', { skip: noJq }, () => {
+test('people-request.sh: nothing happens without a request file or with junk', { skip: noTools }, () => {
   const { r, status } = run('not json at all');
   assert.notEqual(r.status, 0);
   assert.equal(status?.state, 'failed');

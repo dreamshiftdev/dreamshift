@@ -487,6 +487,8 @@ final class ChatModel: ObservableObject {
         for (i, e) in events.enumerated() {
             if isReply(e), !held.isEmpty { rows += held; held = [] }
             if picks.contains(e.id), e.queued != true { continue }
+            // A question on a card (CardQA.swift): the card shows it with its answer, not a bubble.
+            if e.kind == "user", e.cardQ != nil, e.queued != true { continue }
             // The step list's own tool calls: the steps line above the reply box shows them (Steps.swift).
             if e.kind == "tool", Plan.tools.contains(e.name ?? "") { continue }
             guard !pinned.contains(e.id), !(e.kind == "user" && e.by == "system"), e.kind != "status" else { continue }

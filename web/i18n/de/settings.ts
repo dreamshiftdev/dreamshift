@@ -806,4 +806,6 @@ export const DE_SETTINGS: Record<string, string> = {
   "Find a site": "Website finden",
   "Search {n} sites": "{n} Websites durchsuchen",
   "No site matches “{q}”": "Keine Website passt zu „{q}“",
+  "Pair your phone: tasks, cards and approvals on the go": "Handy koppeln: Aufgaben, Karten und Freigaben unterwegs",
+  "Keys for programs and connectors": "Schlüssel für Programme und Konnektoren",
 };

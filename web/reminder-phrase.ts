@@ -57,7 +57,7 @@ type NamedDay = { day: Day; rest: string };
 
 
 function readClock(s: string) {
-  const m = s.match(/^(?:(?:at|um) )?(\d{1,2})(?:[:.](\d{2}))?(?: ?(am|pm|a|p|uhr|h))?(?= |$)/);
+  const m = s.match(/^(?:(?:at|um) )?(\d{1,2})(?:[:.](\d{2}))?(?: ?(a\.m\.?|p\.m\.?|am|pm|a|p|uhr|h))?(?= |$)/);
   if (!m) return null;
   let h = Number(m[1]);
   const min = Number(m[2] ?? 0);

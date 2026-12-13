@@ -96,6 +96,7 @@ up as one **decision stack** instead (the `decisions` tool, `server/tools.ts`; r
   it. Any message of the person leaves it open too. The task is under **Needs you** while any card waits, also while the
   agent works (`waitsOnCard` counts it, so `Task.asking`; no change to `web/view.ts`). Ending a turn while cards wait
   needs no orchestrator: the task waits for the picks.
+- **Media and questions:** a card may show `media` with `captions` (before and after), and the person can ask about a card or an option; see "Questions on a card" below.
 - **A pick** (`POST /api/tasks/:id/stack-pick {stack, card, option, rev, note?, skip?}`, the person only, never an
   agent; also on the phone listener) is checked against `rev`: a card the agent changed since the person saw it answers
   409 with the new card. A card someone else decided first answers 409 with who and what. The next card shows at once.
@@ -111,6 +112,32 @@ up as one **decision stack** instead (the `decisions` tool, `server/tools.ts`; r
   `report_done` is refused while cards wait, run or a pick is not sent yet.
 - **Push:** the task comes into Needs you once ("2 decisions wait: PR round 2"), not once per card.
 - Archive of a workflow task closes its waiting stack, like its open cards.
+
+## Questions on a card
+
+The person can ask about an option of a question card, a next step of a done card, or a decision stack card (one of its
+options or the whole card) before deciding, and the answer shows **inside that card**, not in the chat (`server/cardqa.ts`
+the rules, `server/cardqaflow.ts` the effects; tests `server/cardqa.test.ts`).
+
+- **The data:** `qa: CardQuestion[]` on the `ask` and `done` events and on each stack card: `{id, q, option?, by?, at, a?,
+  aAt?, media?, fromChat?}`. `option` is the index of the option or next step; none means the whole card. No `a` yet:
+  the agent has not answered.
+- **Asking:** "?" next to an option or a next step opens a small field under it (⌥1–9 on the web); ↵ sends, an empty ↵
+  sends the default "Explain … before I decide." A stack card also has Ask (Q on the web) for the whole card. Calls:
+  `explain {cardId, index, text?}` (ask and done cards; an old client without `text` gets the default question) and
+  `stack-ask {stack, card, text, index?}`; both are person-only, also on the phone listener.
+- **To the agent:** the person's text as a message with `explain` (it answers no card, the task stays where it is, a
+  running turn gets it live) and `cardQ {card, stackCard?, q}` on the chat event, plus a note only the agent reads with
+  the question id. The chat leaves these messages out (the card shows them).
+- **The answer:** the agent calls `card_answer {question, text, media?}`; the answer shows under the option. A turn that
+  ends without one (and without an error) takes the agent's chat text after the question as the answer (`fillFromChat`,
+  never Claude Code's own error lines), so a card never waits forever.
+- **Stack order:** a waiting card with an open question goes to the end of the person's queue, after the skipped ones
+  (`queueOf` in `web/stack.ts`, cases in `web/stack.cases.json`); after asking, the next card shows with a short note, and
+  the card comes back to its place once answered. The card on screen stays put while answers come in.
+- **Media on stack cards:** `media` (paths, checked like a card's media) with `captions` ("Before", "After"); captioned
+  pictures stand side by side where there is room. The agents are told that a UI change goes up with a before and an
+  after screenshot taken on a test instance (`agentAppend`), and adding media later never voids a decision.
 
 ## 1. The dock
 

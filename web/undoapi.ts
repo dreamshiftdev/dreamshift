@@ -65,6 +65,7 @@ export const UNDO_TABLE: Record<string, Entry> = {
   command: { what: () => t("Ran a command"), why: () => t("It already ran.") },
   replyVoice: { what: () => t("Sent a voice message"), why: MESSAGE },
   explain: { what: () => t("Asked the agent to explain an option"), why: MESSAGE },
+  stackAsk: { what: () => t("Asked the agent about a card"), why: MESSAGE },
   next: { what: () => t("Picked a next step"), why: MESSAGE },
   nextMany: { what: () => t("Picked next steps"), why: MESSAGE },
   compact: { what: () => t("Compacted the session"), why: () => t("The summary already replaced the conversation.") },
