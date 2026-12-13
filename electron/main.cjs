@@ -249,8 +249,8 @@ function sameOrigin(url) {
 function fromTaskdesk(e) {
   return !!win && e.sender === win.webContents && !!e.senderFrame && !e.senderFrame.parent && sameOrigin(e.senderFrame.url);
 }
-/** The calls of the tour's "Where" screen: from the server's page, or from the app's own start page (apppage.cjs). */
-function fromTourWhere(e) {
+/** The calls of the setup wizard's server screens (web/ServerWizard.tsx): from the server's page, or from the app's own start page (apppage.cjs). */
+function fromWizard(e) {
   return fromTaskdesk(e) || (!!WEB_DIR && !!win && e.sender === win.webContents && !!e.senderFrame && !e.senderFrame.parent && appPage.isAppPage(e.senderFrame.url));
 }
 ipcMain.handle('claude-session:profiles', async (e) => {
@@ -580,7 +580,7 @@ ipcMain.handle('servers:name', (e, name) => {
 // invite link, checked here so the tour can say what is wrong; then the same join as the
 // start page's field. Typed by the person in the Taskdesk window, like the start page, so no extra yes is asked.
 ipcMain.handle('server:join', (e, code) => {
-  if (!fromTourWhere(e)) throw new Error('not allowed');
+  if (!fromWizard(e)) throw new Error('not allowed');
   const value = String(code || '').trim();
   try {
     if (mesh.looksLikeJoin(value)) {
@@ -598,7 +598,7 @@ ipcMain.handle('server:join', (e, code) => {
 });
 // The same tour screen's "Set up a new server" (older pages): the tour's server wizard (openWizard).
 ipcMain.handle('server:setup', (e) => {
-  if (!fromTourWhere(e)) throw new Error('not allowed');
+  if (!fromWizard(e)) throw new Error('not allowed');
   openNewServer();
   return true;
 });
@@ -606,24 +606,24 @@ ipcMain.handle('server:setup', (e) => {
 // watcher and join for every way of setting a server up, shown in the tour. Start goes on with the setup being watched
 // (or the saved one), else makes a token; the model comes back and every change after it as 'setup:state'.
 ipcMain.handle('setup:start', async (e) => {
-  if (!fromTourWhere(e)) throw new Error('not allowed');
+  if (!fromWizard(e)) throw new Error('not allowed');
   if (setupModel?.token) return tourSetupModel();
   const saved = readSetup();
   const token = saved?.token || (await setupClaim.makeToken());
   openSetup(token, { trusted: saved ? saved.trusted !== false : true, fresh: !saved });
   return tourSetupModel();
 });
-ipcMain.handle('setup:state', (e) => (fromTourWhere(e) ? tourSetupModel() : null));
+ipcMain.handle('setup:state', (e) => (fromWizard(e) ? tourSetupModel() : null));
 // The waiting screen's Join (a setup from a link waits for the person's click; the dialog still names the server).
 ipcMain.handle('setup:join', (e) => {
-  if (!fromTourWhere(e)) throw new Error('not allowed');
+  if (!fromWizard(e)) throw new Error('not allowed');
   const code = setupModel?.view?.join?.code;
   if (code) void setupJoin(code);
   return Boolean(code);
 });
 // Start over: forget the setup on this computer (the server, if one was made, goes on; delete it at the provider).
 ipcMain.handle('setup:forget', (e) => {
-  if (!fromTourWhere(e)) throw new Error('not allowed');
+  if (!fromWizard(e)) throw new Error('not allowed');
   forgetSetup();
   setupModel = null;
   return true;
@@ -631,7 +631,7 @@ ipcMain.handle('setup:forget', (e) => {
 // The wizard opened with `cancel=1` (openWizard): its Cancel/Back on the first screen goes back to the server the window
 // showed. Only from the wizard page itself (where.html of the app or of the server). The setup being watched goes on.
 ipcMain.handle('setup:leave', (e) => {
-  if (!fromTourWhere(e) || !wizardPage(e.senderFrame.url)) throw new Error('not allowed');
+  if (!fromWizard(e) || !wizardPage(e.senderFrame.url)) throw new Error('not allowed');
   leaveWizard();
   return true;
 });
@@ -639,7 +639,7 @@ ipcMain.handle('setup:leave', (e) => {
 // POST /api/setup/create-server; older tours too): the tour's server wizard at the hosting company list, preset to a
 // provider and size when given (createflow.cjs keeps only known values). The token is pasted by the person there.
 ipcMain.handle('create:open', (e, preset) => {
-  if (!fromTourWhere(e)) throw new Error('not allowed');
+  if (!fromWizard(e)) throw new Error('not allowed');
   const p = createFlowMod.presetOf(preset);
   openWizard(createFlow?.creating() ? { at: 'create' } : { at: 'host', ...p });
   return true;
@@ -649,14 +649,14 @@ ipcMain.handle('create:open', (e, preset) => {
 // memory only: never logged, never in an address, a file or a returned view (the view has only `tokenMasked`).
 const CREATE_ACTIONS = new Set(['provider', 'next', 'region', 'tier', 'vps', 'key', 'reload', 'create', 'forget', 'unforget', 'back', 'cancel']);
 ipcMain.handle('create:start', (e, preset) => {
-  if (!fromTourWhere(e)) throw new Error('not allowed');
+  if (!fromWizard(e)) throw new Error('not allowed');
   // A Create already running keeps its state (createflow.cjs `start`).
   ensureCreateFlow().start(createFlowMod.presetOf(preset));
   return createFlow.view();
 });
-ipcMain.handle('create:get', (e) => (fromTourWhere(e) && createFlow ? createFlow.view() : null));
+ipcMain.handle('create:get', (e) => (fromWizard(e) && createFlow ? createFlow.view() : null));
 ipcMain.handle('create:act', async (e, action, params) => {
-  if (!fromTourWhere(e)) throw new Error('not allowed');
+  if (!fromWizard(e)) throw new Error('not allowed');
   const name = String(action || '');
   if (!CREATE_ACTIONS.has(name)) throw new Error('unknown action');
   const flow = ensureCreateFlow();
@@ -675,13 +675,13 @@ ipcMain.handle('create:act', async (e, action, params) => {
   return flow.view();
 });
 ipcMain.handle('create:token', async (e, token) => {
-  if (!fromTourWhere(e)) throw new Error('not allowed');
+  if (!fromWizard(e)) throw new Error('not allowed');
   const flow = ensureCreateFlow();
   await flow.act('token', new URLSearchParams(), async () => (typeof token === 'string' ? token : ''));
   return flow.view();
 });
 ipcMain.handle('create:open-url', (e, arg) => {
-  if (!fromTourWhere(e)) throw new Error('not allowed');
+  if (!fromWizard(e)) throw new Error('not allowed');
   const v = ensureCreateFlow().view();
   const p = cloudCreate.PROVIDERS[v.provider];
   const which = arg && typeof arg === 'object' ? arg.which : arg;
