@@ -144,7 +144,7 @@ export function ConnectGithub({ onKeys, onLogin }: { onKeys: (on: boolean) => vo
     <div className="tm-step">
       {!term ? (
         <div className="tm-actions">
-          <Button variant="primary" kbd="G" onClick={() => signIn()} tip={tr('Sign in to GitHub (G)')}>
+          <Button variant="primary" kbd="G" icon={<I.github />} onClick={() => signIn()} tip={tr('Sign in to GitHub (G)')}>
             {tr('Sign in to GitHub')}
           </Button>
         </div>

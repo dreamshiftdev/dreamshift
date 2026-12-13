@@ -8,7 +8,7 @@ import { useRef, useState } from "react";
 import { api } from "./api.ts";
 import { OwnVaults } from "./PasswordVaults.tsx";
 import { useSiteLogins } from "./Mac.tsx";
-import { SetGroup, SetRow, SetTitle } from "./Settings.tsx";
+import { SetAdvanced, SetGroup, SetRow, SetTitle } from "./Settings.tsx";
 import { Notice, Segmented, Button, Kbd, SkeletonRows } from "./ui.tsx";
 import { Input } from "./components/ui/input.tsx";
 import { useT, useTN } from "./i18n.ts";
@@ -148,9 +148,9 @@ export function PasswordsPage({ flash }: { flash: (text: string) => void }) {
       <OwnVaults flash={flash} />
       <SetGroup
         title={tr("Connected password managers")}
-        note={tr("Logins stay in that app and Taskdesk reads them from there. Agents never see a password or a card number: Taskdesk types them into the page. Copy a connected vault into one of yours above to stop depending on it.")}
+        foot={tr("Logins stay in that app and Taskdesk reads them from there. Agents never see a password or a card number: Taskdesk types them into the page. Copy a connected vault into one of yours above to stop depending on it.")}
       >
-        {connected.length === 0 && <SetRow label={tr("None connected")}>{tr("Optional: add one below")}</SetRow>}
+        {connected.length === 0 && <SetRow label={tr("None connected")} />}
         {connected.map((v) => ({ ...v, manager: (v.manager ?? "onepassword") as Manager })).map((v) => (
           <SetRow key={v.slug} label={v.name} tip={tr(v.tier === "free" ? "Free: agents use these logins without asking you" : "On request: you approve on your phone or computer (fingerprint or face)")}>
             <span className="muted small">
@@ -164,6 +164,8 @@ export function PasswordsPage({ flash }: { flash: (text: string) => void }) {
         ))}
       </SetGroup>
 
+      {/* Connecting another app's vault is rare: its form folds away, open at once while none is connected. */}
+      <SetAdvanced groups title={tr("Connect a password manager")} open={connected.length === 0 ? true : undefined}>
       <SetGroup
         title={tr("Connect a vault that fills at once")}
         note={
@@ -209,6 +211,7 @@ export function PasswordsPage({ flash }: { flash: (text: string) => void }) {
           {tr("Phone app › Settings › Protected › Website logins")}
         </SetRow>
       </SetGroup>
+      </SetAdvanced>
     </>
   );
 }

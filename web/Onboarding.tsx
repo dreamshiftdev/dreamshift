@@ -80,6 +80,11 @@ const onMac = /Mac/.test(navigator.platform || navigator.userAgent);
 /** What comes after the tour: the setup task (first start), a new task, or the app as it is. */
 export type TourEnd = 'agent' | 'task' | 'none';
 
+/** Taskdesk's mark: the open ring with the green dot. */
+const Logo = ({ className }: { className: string }) => (
+  <svg className={className} viewBox="0 0 48 48" aria-hidden="true"><circle cx="24" cy="24" r="14" fill="none" stroke="currentColor" strokeWidth="5" strokeLinecap="round" strokeDasharray="60.9 27.0" transform="rotate(-112 24 24)" /><circle cx="11.1" cy="18.5" r="4.5" fill="var(--live)" /></svg>
+);
+
 export function Onboarding({
   onFinish,
   firstRun = false,
@@ -110,6 +115,8 @@ export function Onboarding({
   const store = typeof localStorage === 'undefined' ? null : localStorage;
   // The desktop app's first start opens on the 'where' question, unless a restart resumes a later screen.
   const [screen, setScreen] = useState<Screen>(() => (firstRun ? resumeScreen<Screen>(askWhere ? ['where', ...ANY_FIRST] : ANY_FIRST, store, ['where']) : (askWhere ? 'where' : STEPS[0])));
+  // First start: a welcome screen with what Taskdesk does comes before the first question (not on a resumed tour).
+  const [welcome, setWelcome] = useState(() => firstRun && screen === STEPS[0]);
   useEffect(() => {
     if (firstRun) keepScreen(screen, store);
   }, [firstRun, screen, store]);
@@ -360,6 +367,12 @@ export function Onboarding({
   // Every key belongs to the tour while it is open: nothing reaches the app behind it.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      if (welcome) {
+        e.stopPropagation();
+        if (e.key === 'Enter') (e.preventDefault(), setWelcome(false));
+        else if (e.key === 'Escape') (e.preventDefault(), end());
+        return;
+      }
       if (screen === 'model' && connecting && !ready) return;
       e.stopPropagation();
       if (screen === 'import' && importKeys.current?.(e)) {
@@ -445,18 +458,49 @@ export function Onboarding({
     };
     window.addEventListener('keydown', onKey, true);
     return () => window.removeEventListener('keydown', onKey, true);
-  }, [screen, ready, connecting, installReady, next, back, finish, end, cu, pickComputer, skip, importPrimary, ghKeys, ghLogin, card, server, setUses]);
+  }, [screen, ready, connecting, installReady, next, back, finish, end, cu, pickComputer, skip, importPrimary, ghKeys, ghLogin, card, server, setUses, welcome]);
 
   // Never a placeholder such as a new server's "Admin" (#1282): only a name that reads like the person's.
   const first = nameGuess(setup?.name);
   const mascotLine = sayFor(screen, { installReady, ready, first, afterWhere: askWhere });
+
+  if (welcome)
+    return (
+      <div className="tour tour-welcome">
+        <div className="drag-strip" />
+        <section className="tw-hello" aria-labelledby="tw-hello-title">
+          <Logo className="tw-hello-logo" />
+          <h1 id="tw-hello-title">{tr('Welcome to Taskdesk')}</h1>
+          <ul className="tw-hello-list">
+            <li>
+              <span className="set-tile"><I.sparkle /></span>
+              <span><b>{tr('Agents that work for you')}</b>{tr('Give a task. It runs in the background until it is done.')}</span>
+            </li>
+            <li>
+              <span className="set-tile"><I.bell /></span>
+              <span><b>{tr('Only when it needs you')}</b>{tr('A card asks you, here or on your phone.')}</span>
+            </li>
+            <li>
+              <span className="set-tile"><I.laptop /></span>
+              <span><b>{tr('On your computer or a server')}</b>{tr('Your keys and logins stay with you.')}</span>
+            </li>
+          </ul>
+          <Button variant="primary" className="tw-hello-go" kbd="↵" onClick={() => setWelcome(false)}>
+            {tr('Continue')}
+          </Button>
+          <Button variant="ghost" size="sm" kbd="esc" className="tw-hello-later" onClick={end} tip={tr('Set up later (esc)')}>
+            {tr('Set up later')}
+          </Button>
+        </section>
+      </div>
+    );
 
   return (
     <div className="tour">
       <div className="drag-strip" />
       <div className="tour-top">
         <span className="tour-brand">
-          <svg className="tour-logo" viewBox="0 0 48 48" aria-hidden="true"><circle cx="24" cy="24" r="14" fill="none" stroke="currentColor" strokeWidth="5" strokeLinecap="round" strokeDasharray="60.9 27.0" transform="rotate(-112 24 24)" /><circle cx="11.1" cy="18.5" r="4.5" fill="var(--live)" /></svg> Taskdesk
+          <Logo className="tour-logo" /> Taskdesk
         </span>
         <span className="tour-dots" aria-label={tr('Step {n} of {total}', { n: SCREENS.indexOf(screen) + 1, total: SCREENS.length })}>
           {SCREENS.map((s) => (

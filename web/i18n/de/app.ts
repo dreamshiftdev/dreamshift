@@ -565,6 +565,7 @@ export const DE_APP: Record<string, string> = {
   'Load again': 'Neu laden',
   'Report this bug': 'Diesen Fehler melden',
   'More info': 'Mehr Infos',
+  'More about {name}': 'Mehr zu {name}',
   'Next time: {key} {say}': 'Nächstes Mal: {key} {say}',
   'Drag to resize · double-click resets · ← → when focused': 'Ziehen zum Ändern der Breite · Doppelklick setzt zurück · ← → mit Fokus',
   'More for {label}': 'Mehr für {label}',

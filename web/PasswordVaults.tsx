@@ -109,7 +109,7 @@ export function OwnVaults({ flash }: { flash: (text: string) => void }) {
           </>
         }
       >
-        {vaults.length === 0 && !creating && <SetRow label={tr("No vault yet")} sub={tr("Make one, then import your passwords")} />}
+        {vaults.length === 0 && !creating && <SetRow label={tr("No vault yet")} />}
         {vaults.map((v) => (
           <div key={v.slug}>
             <SetRow
@@ -179,7 +179,7 @@ function Devices({ page, flash, reload }: { page: Extract<PwPage, { available: t
   }, []);
   return (
     <SetGroup title={tr("Your devices")} note={tr("Each device keeps its own key for the vaults that ask you, and works on its own. Link your phone with this computer and both show the same vaults and both approve.")}>
-      <SetRow label={tr("Phone")} sub={page.phone ? tr("Set up: opens your vaults with Face ID and approves") : tr("Not set up: phone app › Settings › Protected › Website logins")}>
+      <SetRow label={tr("Phone")} status={page.phone ? tr("Set up: opens your vaults with Face ID and approves") : tr("Not set up: phone app › Settings › Protected › Website logins")}>
         <Badge tone={page.phone ? "neutral" : "outline"}>{tr(page.phone ? "Ready" : "Not set up")}</Badge>
       </SetRow>
       <SetRow

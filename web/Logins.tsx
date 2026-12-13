@@ -8,6 +8,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { api, type KitSearchHit, type LoginConnector, type LoginGroup, type LoginSecret, type LoginsPage } from './api.ts';
 import { ago } from './md.tsx';
+import { SetAdvanced } from './Settings.tsx';
 import { I } from './icons.tsx';
 import { CloseButton, Surface, keyAway } from './surface.tsx';
 import { RowMenu, rowMenuOpen, type Item } from './RowMenu.tsx';
@@ -452,7 +453,13 @@ export function Logins({
       const key = (fn: () => void) => (e.preventDefault(), e.stopImmediatePropagation(), fn());
       if (e.key === 'r') key(load);
       else if (e.key === '/') key(() => searchRef.current?.focus());
-      else if (e.key === 'y') key(() => newRef.current?.focus());
+      else if (e.key === 'y')
+        key(() => {
+          // The key form is in the Advanced fold: open it first.
+          const adv = newRef.current?.closest('.set-adv');
+          if (adv && !adv.classList.contains('open')) adv.querySelector<HTMLElement>('.set-adv-head')?.click();
+          setTimeout(() => newRef.current?.focus(), 0);
+        });
       else if (e.key === 'f' && onFolders) key(onFolders);
     };
     window.addEventListener('keydown', on, true);
@@ -655,8 +662,7 @@ export function Logins({
               const rows = data.connectors.filter((c) => groupOf(c) === g.id && !needsYou.has(c.name));
               const vc = g.id === 'protected' ? data.vaultClients : undefined;
               const needGoogleClient = !!vc && !vc.google.configured && vc.google.source !== 'off';
-              const savedGoogleClient = !!vc && vc.canEdit && vc.google.source === 'saved' && !!vc.google.clientId;
-              if (!rows.length && !needGoogleClient && !savedGoogleClient) return null;
+              if (!rows.length && !needGoogleClient) return null;
               return (
                 <div className="mgroup" key={g.id}>
                   <div className="mgroup-head" data-tip={tr(g.about)}>
@@ -747,7 +753,19 @@ export function Logins({
                       )}
                     </div>
                   )}
-                  {savedGoogleClient && vc && (
+                </div>
+              );
+            })}
+
+          {/* Rarely needed: keys outside the connectors, and the saved Protected Google client. */}
+          <SetAdvanced groups>
+            {(() => {
+              // A saved Protected Google client: set once by an admin, rarely changed.
+              const vc = data?.vaultClients;
+              const savedGoogleClient = !!vc && vc.canEdit && vc.google.source === 'saved' && !!vc.google.clientId;
+              if (!savedGoogleClient || !vc) return null;
+              return (
+                <div className="mgroup">
                     <div className="mrow">
                       <div className="mrow-main">
                         <Dot tone="ok" />
@@ -802,11 +820,9 @@ export function Logins({
                         </div>
                       )}
                     </div>
-                  )}
-                </div>
+                                  </div>
               );
-            })}
-
+            })()}
           <div className="mgroup">
             <div className="mgroup-head" data-tip={tr("Keys your agents use in scripts and deploys, not through a connector. They read one from Taskdesk's key store on the server by its name. Only names show; a new value goes straight into that key store")}>
               {tr('Other keys')}
@@ -885,6 +901,7 @@ export function Logins({
               </Button>
             </div>
           </div>
+          </SetAdvanced>
         </>
       )}
       <div className="dialog-bar">

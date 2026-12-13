@@ -175,7 +175,7 @@ export function ImportComputer({
               </Button>
             )}
           </SetRow>
-          <SetRow label={tr("Or from a terminal on your computer")} sub={<>{tr("Copies connectors, keys, memory, skills and rules over SSH:")} <code>{fallback}</code></>}>
+          <SetRow label={tr("Or from a terminal on your computer")} status={<>{tr("Copies connectors, keys, memory, skills and rules over SSH:")} <code>{fallback}</code></>}>
             <CopyBtn text={fallback} tip={tr("Copy the command")} />
           </SetRow>
         </SetGroup>
@@ -204,7 +204,7 @@ export function ImportComputer({
           const r = resultOf(p.id);
           return (
             <Fragment key={p.id}>
-            <SetRow label={tr(p.title)} sub={r ? tr(r.detail) : p.why ? `${tr(p.detail)} · ${tr(p.why)}` : tr(p.detail)} tip={compact ? (r ? tr(r.detail) : tr(p.detail)) : undefined}>
+            <SetRow label={tr(p.title)} status={r && !compact ? tr(r.detail) : undefined} tip={r ? tr(r.detail) : p.why ? `${tr(p.detail)} · ${tr(p.why)}` : tr(p.detail)}>
               {r ? (
                 <Badge tone={stateBadge[r.state]}>{tr(stateWord[r.state])}</Badge>
               ) : results && p.importable ? (

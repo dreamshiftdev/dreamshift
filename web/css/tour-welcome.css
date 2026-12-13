@@ -1,0 +1,15 @@
+/* The first start's welcome screen (web/Onboarding.tsx, `welcome`): a large title, three promises with icon tiles
+   (the `.set-tile` of web/css/settings-apple.css), one wide Continue and "Set up later" under it. */
+.tour-welcome { display: grid; place-items: center; overflow-y: auto; }
+.tw-hello { width: min(440px, calc(100% - 48px)); display: flex; flex-direction: column; align-items: stretch; padding: 48px 0; }
+.tw-hello-logo { width: 56px; height: 56px; margin: 0 auto 18px; color: var(--ink); }
+.tw-hello h1 { margin: 0 0 34px; text-align: center; font-size: var(--fs-4xl); font-weight: 700; letter-spacing: -0.025em; line-height: 1.1; }
+.tw-hello-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 22px; }
+.tw-hello-list li { display: flex; gap: 16px; align-items: flex-start; }
+.tw-hello-list .set-tile { width: 42px; height: 42px; border-radius: var(--radius-bubble); }
+.tw-hello-list .set-tile svg { width: 20px; height: 20px; }
+.tw-hello-list li > span:last-child { display: flex; flex-direction: column; gap: 2px; font-size: var(--fs-md); color: var(--ink-muted); line-height: 1.4; }
+.tw-hello-list b { color: var(--ink); font-weight: 600; }
+.tw-hello .tw-hello-go { height: 44px; margin-top: 40px; justify-content: center; border-radius: var(--radius-bubble); font-size: var(--fs-md); font-weight: 600; }
+.tw-hello .tw-hello-go kbd { display: none; }
+.tw-hello .tw-hello-later { align-self: center; margin-top: 10px; }

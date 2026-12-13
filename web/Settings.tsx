@@ -6,14 +6,14 @@ import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type Keyb
 import { t as tt, useT } from "./i18n.ts";
 import { api, type ProfilePicture } from "./api.ts";
 import { Avatar } from "./Team.tsx";
-import { myId } from "./team.ts";
+import { isMultiplayer, myId } from "./team.ts";
 import { forgetLinkChoice, linkChoice, rememberLinkChoice, type LinkHow } from "./links.ts";
 import { canNotify } from "./notify.ts";
 import { ensureWebPush, stopWebPush, webPushPossible } from "./webpush.ts";
 import { I } from "./icons.tsx";
 import { Embedded, keyAway } from "./surface.tsx";
 import { catalogEntries, findRow, hitWhere, markParts, searchSettings, settingsRows, type SearchCtx } from "./settingssearch.ts";
-import { Badge, Button, InfoTip, Segmented, Switch, shortNote, Kbd } from "./ui.tsx";
+import { Badge, Button, InfoTip, Segmented, Switch, Kbd } from "./ui.tsx";
 import { IconButton } from "./ui/parts.tsx";
 import { isTyping } from "./typing.ts";
 import { Input } from "./components/ui/input.tsx";
@@ -48,6 +48,7 @@ export type SettingsId =
   | "browser"
   | "reports"
   | "care"
+  | "profile"
   | "general"
   | "features";
 
@@ -62,7 +63,87 @@ export type SettingsSection = {
   /** A page inside another section (a messenger inside Personal assistant, Per folder inside Connectors): not in the list,
    *  its parent stays marked, and the page gets a back link to it. Search still finds its rows. */
   parent?: SettingsId;
+  /** A tab of its parent's page (Load in Usage): the page shows the tabs, so no back link. */
+  tab?: boolean;
 };
+
+/** Each section's tile in the list: its icon on a square, one tone for all (the look of the system settings on
+ *  computers and phones). Few tones, all our own tokens: web/css/settings-apple.css. */
+const ICON: Record<SettingsId, keyof typeof I> = {
+  profile: "user",
+  general: "gear",
+  behavior: "sliders",
+  notifications: "bell",
+  care: "heart",
+  features: "sparkle",
+  accounts: "cpu",
+  providers: "cpu",
+  usage: "gauge",
+  load: "activeDot",
+  memory: "pin",
+  voice: "mic",
+  chats: "message",
+  whatsapp: "message",
+  telegram: "message",
+  slack: "message",
+  discord: "message",
+  email: "mailUnread",
+  logins: "unplugged",
+  connectors: "unplugged",
+  folders: "folder",
+  github: "github",
+  passwords: "lock",
+  webhooks: "external",
+  browser: "globe",
+  mac: "laptop",
+  import: "download",
+  phone: "phone",
+  places: "server",
+  network: "server",
+  reports: "bug",
+};
+/** One tone for every tile: the group headings already sort the list, so colour adds nothing. */
+/** A section's icon in a small tile in its group's colour (web/css/settings-apple.css, `data-group`). */
+function Tile({ id, group }: { id: SettingsId; group?: string }) {
+  const Ico = I[ICON[id] ?? "gear"] as () => ReactNode;
+  return (
+    <span className="set-tile" data-group={group?.toLowerCase()} aria-hidden="true">
+      <Ico />
+    </span>
+  );
+}
+
+/** The person at the top of the list (the account card of the system settings): their name and first letter, or
+ *  their picture on a shared server. A click opens Profile: name, picture, notifications and sound, all your own. */
+/** NameField tells the card on top of the list that the name changed. */
+const NAME_EVENT = "taskdesk-name";
+
+function Who({ onOpen, sel }: { onOpen: () => void; sel: boolean }) {
+  const tr = useT();
+  const [name, setName] = useState("");
+  useEffect(() => {
+    api.settings().then((s) => setName(s.name || ""), () => {});
+    const saved = (e: Event) => setName(String((e as CustomEvent).detail ?? ""));
+    window.addEventListener(NAME_EVENT, saved);
+    return () => window.removeEventListener(NAME_EVENT, saved);
+  }, []);
+  const me = isMultiplayer() ? myId() : null;
+  return (
+    <Button variant="ghost" data-id="profile" className={`settings-who ${sel ? "sel" : ""}`} aria-current={sel ? "page" : undefined} onClick={onOpen} tip={tr("Your name, picture and notifications")}>
+      {me ? (
+        <Avatar person={me} size={38} />
+      ) : (
+        <span className="settings-who-pic" aria-hidden="true">
+          {name ? name.slice(0, 1).toUpperCase() : <I.user />}
+        </span>
+      )}
+      <span className="settings-who-text">
+        <b>{name || tr("Your Taskdesk")}</b>
+        <span>{name ? tr("Profile and notifications") : tr("Add your name")}</span>
+      </span>
+    </Button>
+  );
+}
 
 export function Settings({
   sections,
@@ -97,6 +178,25 @@ export function Settings({
   const paneRef = useRef<HTMLDivElement>(null);
   const searchRef = useRef<HTMLInputElement>(null);
   const current = sections.find((s) => s.id === section) ?? sections[0];
+  // A phone (full screen, under 700 px) works like a phone's own settings: the list of sections first, then one page
+  // with a back button to the list. Beside the chat keeps its strip of sections above the page.
+  const narrow = useNarrow();
+  const phone = narrow && !beside;
+  // Settings opened as a whole (⌘,, the menu, #/settings) starts on the list; a link to one section opens its page.
+  const [paged, setPaged] = useState(() => section !== "behavior" && section !== "general");
+  // A section opened from outside (a key, a link, a card) shows its page; Settings as a whole (⌘,, the menu,
+  // #/settings: Behavior or General) shows the list. A section picked in the list keeps its page.
+  const picked = useRef<SettingsId | null>(null);
+  useEffect(() => {
+    if (picked.current === section) return;
+    picked.current = null;
+    setPaged(section !== "behavior" && section !== "general");
+  }, [section]);
+  const pick = (id: SettingsId) => {
+    picked.current = id;
+    setPaged(true);
+    onSection(id);
+  };
   const listed = sections.filter((s) => !s.parent);
   const parent = current.parent ? sections.find((s) => s.id === current.parent) : undefined;
   const marked = parent?.id ?? current.id;
@@ -117,6 +217,8 @@ export function Settings({
     const h = hits[i];
     if (!h) return;
     setActive(i);
+    picked.current = h.section;
+    setPaged(true);
     onSection(h.section);
     setTarget(h.isSection ? null : { find: h.find, at: Date.now() });
     if (h.isSection) paneRef.current?.scrollTo(0, 0);
@@ -133,6 +235,9 @@ export function Settings({
       if (el || ++tries > 30) {
         window.clearInterval(look);
         if (!el) return;
+        // A row folded under Advanced: open the fold first.
+        const fold = el.closest<HTMLElement>(".set-adv:not(.open)");
+        fold?.querySelector<HTMLButtonElement>(".set-adv-head")?.click();
         el.scrollIntoView({ block: "center", behavior: tries > 1 ? "smooth" : "auto" });
         el.classList.remove("set-hit");
         void el.offsetWidth; // restart the glow when the same row is picked again
@@ -229,20 +334,29 @@ export function Settings({
 
   const groups: { name: string; items: SettingsSection[] }[] = [];
   for (const s of listed) {
+    if (s.id === "profile") continue;
     const g = groups.find((x) => x.name === s.group);
     if (g) g.items.push(s);
     else groups.push({ name: s.group, items: [s] });
   }
   return (
-    <div ref={rootRef} className={beside ? "settings beside preview" : "settings"} role={beside ? "complementary" : "dialog"} aria-label={tr("Settings")}>
+    <div ref={rootRef} className={`${beside ? "settings beside preview" : "settings"}${phone ? (paged ? " phone-page" : " phone-list") : ""}`} role={beside ? "complementary" : "dialog"} aria-label={tr("Settings")}>
       <div className="settings-top">
-        {!beside && (
-          <Button variant="ghost" size="sm" className="page-back" onClick={onClose} tip={tr("Back · esc")}>
+        {/* A phone's page: the bar's back goes up one level (the parent page, or the list), as in a phone's settings. */}
+        {!beside && phone && paged ? (
+          <Button variant="ghost" size="sm" className="page-back" onClick={() => (parent && !current.tab ? onSection(parent.id) : setPaged(false))} tip={parent && !current.tab ? tr("Back to {section}", { section: tr(parent.label) }) : tr("All settings")}>
             <I.back />
-            <span>{tr("Back")}</span>
+            <span>{tr(parent && !current.tab ? parent.label : "Settings")}</span>
           </Button>
+        ) : (
+          !beside && (
+            <Button variant="ghost" size="sm" className="page-back" onClick={onClose} tip={tr("Back · esc")}>
+              <I.back />
+              <span>{tr("Back")}</span>
+            </Button>
+          )
         )}
-        <h1>{tr("Settings")}</h1>
+        <h1>{phone && paged ? "" : tr("Settings")}</h1>
         {onBeside && (
           <IconButton label={beside ? tr("Full screen") : tr("Beside the chat")} tip={beside ? tr("Full screen · ⇧⌘,") : tr("Beside the chat · ⇧⌘,")} onClick={onBeside}>
             {beside ? <I.expand /> : <I.panel />}
@@ -313,7 +427,9 @@ export function Settings({
               ))}
             </div>
           ) : (
-          groups.map((g) => (
+          <>
+          <Who onOpen={() => pick("profile")} sel={marked === "profile"} />
+          {groups.map((g) => (
             <div className="settings-group" key={g.name}>
               <div className="settings-group-name">{tr(g.name)}</div>
               {g.items.map((s) => (
@@ -324,20 +440,22 @@ export function Settings({
                   data-id={s.id}
                   className={`settings-item ${s.id === marked ? "sel" : ""}`}
                   aria-current={s.id === marked ? "page" : undefined}
-                  onClick={() => onSection(s.id)}
+                  onClick={() => pick(s.id)}
                 >
+                  <Tile id={s.id} group={s.group} />
                   <span className="settings-item-label">{tr(s.label)}</span>
                   {s.state && <span className={`settings-item-state ${s.warn ? "warn" : ""}`}>{tr(s.state)}</span>}
                   {s.keys && !s.state && <span className="settings-item-keys">{s.keys}</span>}
                 </Button>
               ))}
             </div>
-          ))
+          ))}
+          </>
           )}
         </nav>
         <div className="settings-pane" ref={paneRef}>
           <div className="settings-pane-inner" key={current.id}>
-            {parent && (
+            {parent && !current.tab && !phone && (
               <Button variant="ghost" size="sm" className="page-back set-parent" onClick={() => onSection(parent.id)} tip={tr("Back to {section}", { section: tr(parent.label) })}>
                 <I.back />
                 <span>{tr(parent.label)}</span>
@@ -351,20 +469,35 @@ export function Settings({
   );
 }
 
-/** A block of rows in one quiet box (the Models page's look): an optional head inside the box, an optional short
- *  note at its foot. `tip`: what the block is for, on hover of the head (no paragraphs on the page). */
-export function SetGroup({ title, tip, note, actions, children }: { title?: ReactNode; tip?: string; note?: ReactNode; actions?: ReactNode; children: ReactNode }) {
+/** Under 700 px wide (a phone, or a narrow window), following changes. */
+function useNarrow() {
+  const q = "(max-width: 700px)";
+  const [on, setOn] = useState(() => matchMedia(q).matches);
+  useEffect(() => {
+    const m = matchMedia(q);
+    const f = () => setOn(m.matches);
+    f();
+    m.addEventListener("change", f);
+    return () => m.removeEventListener("change", f);
+  }, []);
+  return on;
+}
+
+/** A block of rows in one quiet box (the Models page's look): an optional head inside the box. `note`: extra detail
+ *  people can skip, behind an ⓘ after the title (a plain line at the foot when there is no title). `foot`: what people
+ *  must read (a risk, a cost, data that leaves, a value shown once), as a short line under the box that always shows.
+ *  `tip`: what the block is for, on hover of the head. */
+export function SetGroup({ title, tip, note, foot, actions, children }: { title?: ReactNode; tip?: string; note?: ReactNode; foot?: ReactNode; actions?: ReactNode; children: ReactNode }) {
   const tr = useT();
-  return (
+  const box = (
     <div className="mgroup set-group">
       {title && (
         <div className="mgroup-head" data-tip={tip && tr(tip)}>
           <span className="mgroup-text">
             <span className="mgroup-title">
               {typeof title === "string" ? tr(title) : title}
-              {note && !shortNote(note) && <InfoTip>{typeof note === "string" ? tr(note) : note}</InfoTip>}
+              {note && <InfoTip label={typeof title === "string" ? tr(title) : undefined}>{typeof note === "string" ? tr(note) : note}</InfoTip>}
             </span>
-            {note && shortNote(note) && <span className="mgroup-sub">{typeof note === "string" ? tr(note) : note}</span>}
           </span>
           {actions && <span className="mgroup-actions">{actions}</span>}
         </div>
@@ -373,53 +506,97 @@ export function SetGroup({ title, tip, note, actions, children }: { title?: Reac
       {note && !title && <p className="mgroup-note">{typeof note === "string" ? tr(note) : note}</p>}
     </div>
   );
+  if (!foot) return box;
+  return (
+    <div className="set-group-wrap">
+      {box}
+      <SetFoot>{typeof foot === "string" ? tr(foot) : foot}</SetFoot>
+    </div>
+  );
+}
+
+/** A short line under a box or at the end of a page that always shows: what people must know (a risk, a cost, where
+ *  data goes). Never behind an ⓘ. */
+export function SetFoot({ children }: { children: ReactNode }) {
+  return <div className="set-foot">{children}</div>;
+}
+
+/** Rows people rarely need, folded at the end of a page under one "Advanced" row (closed by default). The rows stay in
+ *  the page, only hidden, so Settings search still finds one and opens the fold (findRow above). */
+export function SetAdvanced({ title = "Advanced", groups, open: openAtFirst, children }: { title?: string; /** the fold holds whole groups (boxes), not rows */ groups?: boolean; /** open when the page opens */ open?: boolean; children: ReactNode }) {
+  const tr = useT();
+  const [open, setOpen] = useState(!!openAtFirst);
+  return (
+    <div className={`${groups ? "set-adv-groups" : "mgroup set-group"} set-adv ${open ? "open" : ""}`}>
+      <Button variant="ghost" className="set-adv-head" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
+        <span>{tr(title)}</span>
+        <I.chevronDown />
+      </Button>
+      <div className="set-adv-body" hidden={!open}>
+        {children}
+      </div>
+    </div>
+  );
 }
 
 /** One switch row: the label left, the switch right; the whole row toggles. `tip` says what it does: an ⓘ after the
  *  label shows it on hover or focus (a click on the ⓘ does not toggle the switch). */
-export function SetSwitch({ label, on, onChange, keys, disabled, tip }: { label: string; on: boolean; onChange: (on: boolean) => void; keys?: string; disabled?: boolean; tip?: string }) {
+export function SetSwitch({ label, on, onChange, keys, disabled, tip, status }: { label: string; on: boolean; onChange: (on: boolean) => void; keys?: string; disabled?: boolean; tip?: string; /** a line under the label that always shows: a state or a problem ("not allowed yet") */ status?: ReactNode }) {
   const tr = useT();
   const id = useId();
+  const name = (
+    <>
+      <span id={`${id}l`}>{tr(label)}</span>
+      {tip && <RowInfo tip={tip} label={tr(label)} />}
+      {keys && <Kbd>{keys}</Kbd>}
+    </>
+  );
   return (
     <Label htmlFor={id} className={`mrow set-row ${disabled ? "off" : ""}`} data-tip={!tip && keys ? keys : undefined}>
-      <span className="set-label">
-        <span id={`${id}l`}>{tr(label)}</span>
-        {tip && <RowInfo tip={tip} />}
-        {keys && <Kbd>{keys}</Kbd>}
-      </span>
+      {status ? (
+        <span className="set-label set-label-2">
+          <span>{name}</span>
+          <span className="set-sub">{status}</span>
+        </span>
+      ) : (
+        <span className="set-label">{name}</span>
+      )}
       <Switch id={id} aria-labelledby={`${id}l`} checked={on} disabled={disabled} onCheckedChange={onChange} />
     </Label>
   );
 }
 
 /** The ⓘ of a settings row: its tip in a small card. Inside a switch row's label a click must not toggle the switch. */
-function RowInfo({ tip }: { tip: string }) {
+function RowInfo({ tip, label }: { tip: ReactNode; label?: string }) {
   const tr = useT();
   return (
     <span className="set-info" onClick={(e) => e.preventDefault()}>
-      <InfoTip>{tr(tip)}</InfoTip>
+      <InfoTip label={label}>{typeof tip === "string" ? tr(tip) : tip}</InfoTip>
     </span>
   );
 }
 
-/** A row with a value or a button on the right. */
-export function SetRow({ label, sub, tip, children }: { label: ReactNode; sub?: ReactNode; tip?: string; children?: ReactNode }) {
+/** A row with a value or a button on the right. What the row does (`sub`, `tip`) sits behind an ⓘ after the label, so
+ *  Settings reads as a list of labels; only a state that changes (`status`: saved, an error, a test result, a value to
+ *  copy) stays as a line under the label. */
+export function SetRow({ label, sub, status, tip, children }: { label: ReactNode; sub?: ReactNode; status?: ReactNode; tip?: ReactNode; children?: ReactNode }) {
   const tr = useT();
+  const info = tip ?? sub;
+  const name = (
+    <>
+      {typeof label === "string" ? tr(label) : label}
+      {info && <RowInfo tip={info} label={typeof label === "string" ? tr(label) : undefined} />}
+    </>
+  );
   return (
     <div className="mrow set-row">
-      {sub ? (
+      {status ? (
         <span className="set-label set-label-2">
-          <span>
-            {typeof label === "string" ? tr(label) : label}
-            {tip && <RowInfo tip={tip} />}
-          </span>
-          <span className="set-sub">{sub}</span>
+          <span>{name}</span>
+          <span className="set-sub">{status}</span>
         </span>
       ) : (
-        <span className="set-label">
-          {typeof label === "string" ? tr(label) : label}
-          {tip && <RowInfo tip={tip} />}
-        </span>
+        <span className="set-label">{name}</span>
       )}
       <span className="set-value">{children}</span>
     </div>
@@ -427,16 +604,22 @@ export function SetRow({ label, sub, tip, children }: { label: ReactNode; sub?: 
 }
 
 /** A section's head: its title, and the page's actions on the right (the one primary action last). */
-export function SetTitle({ title, sub, info, children }: { title: string; sub?: ReactNode; info?: ReactNode; children?: ReactNode }) {
+export function SetTitle({ title, sub, info, icon, children }: { title: string; sub?: ReactNode; info?: ReactNode; /** a logo before the title (a service's page: GitHub) */ icon?: ReactNode; children?: ReactNode }) {
   const tr = useT();
   return (
-    <div className={`mpage-head ${sub ? "with-sub" : ""}`}>
+    <div className="mpage-head">
       <span className="mpage-text">
         <h2>
+          {icon && <span className="set-title-ico" aria-hidden="true">{icon}</span>}
           {tr(title)}
-          {info && <InfoTip>{info}</InfoTip>}
+          {(info || sub) && (
+            <InfoTip label={tr(title)}>
+              {sub}
+              {sub && info ? " " : null}
+              {info}
+            </InfoTip>
+          )}
         </h2>
-        {sub && <p className="mpage-sub">{sub}</p>}
       </span>
       <span className="mrow-fill" />
       {children}
@@ -643,6 +826,7 @@ export function NameField({ onSaved }: { onSaved: (m: string) => void }) {
       .saveSettings({ name: n })
       .then(() => {
         setSaved(n);
+        window.dispatchEvent(new CustomEvent(NAME_EVENT, { detail: n }));
         onSaved(tr("Agents call you {name} from their next turn.", { name: n }));
       })
       .catch((e) => onSaved((e as Error).message));

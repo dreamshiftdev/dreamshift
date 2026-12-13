@@ -2,6 +2,15 @@
 // The welcome tour, model and GitHub sign-in, setup checklist (incl. the server's setup items, server/setupitems.ts),
 // import from your computer, subscriptions order, connector catalog and Connectors per folder.
 export const DE_ONBOARDING: Record<string, string> = {
+  "Welcome to Taskdesk": "Willkommen bei Taskdesk",
+  "Agents that work for you": "Agenten, die für dich arbeiten",
+  "Give a task. It runs in the background until it is done.": "Gib eine Aufgabe. Sie läuft im Hintergrund, bis sie fertig ist.",
+  "Only when it needs you": "Nur wenn sie dich braucht",
+  "A card asks you, here or on your phone.": "Eine Karte fragt dich, hier oder auf deinem Handy.",
+  "On your computer or a server": "Auf deinem Computer oder einem Server",
+  "Your keys and logins stay with you.": "Deine Schlüssel und Logins bleiben bei dir.",
+  "Set up later": "Später einrichten",
+  "Set up later (esc)": "Später einrichten (esc)",
   // Tour, sign-in, checklist, import, connectors (web)
   "That did not work. Copy the join code again.": "Das hat nicht geklappt. Kopiere den Beitrittscode noch einmal.",
   "Step {n} of {total}": "Schritt {n} von {total}",
