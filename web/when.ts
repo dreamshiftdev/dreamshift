@@ -14,6 +14,15 @@ export const at = (base: Date, h: number, m = 0) => {
 const addDays = (base: Date, n: number) => new Date(base.getFullYear(), base.getMonth(), base.getDate() + n);
 /** The start of the next such weekday (0 = Sunday), never today; callers set the time. */
 export const nextWeekday = (now: Date, wd: number) => addDays(now, ((wd - now.getDay() + 7) % 7) || 7);
+/** The Saturday or Sunday of the weekend the person is in, when its h:m is still ahead; weekdays mean the coming
+ * Saturday; a weekend fully behind (Sunday after its time) means the one after that. */
+const nextWeekend = (now: Date, h: number, m: number) => {
+  const g = now.getDay();
+  const sat = addDays(now, g === 0 ? -1 : 6 - g);
+  const sunday = addDays(sat, 1);
+  for (const d of [sat, sunday]) if (at(d, h, m).getTime() > now.getTime()) return d;
+  return addDays(sat, 7);
+};
 /** Tomorrow at h:m. */
 export const tomorrowAt = (now: Date, h: number, m = 0) => at(addDays(now, 1), h, m);
 /** `n` months on at the same time; a day the month lacks is its last day (Jan 31 + 1 month = Feb 28, not Mar 3). */
@@ -69,6 +78,16 @@ function parseTime(t: string): [number, number] | null {
   return h < 24 && min < 60 ? [h, min] : null;
 }
 
+/** A time after a part of the day ("tonight 9", "this afternoon at 3"): a bare hour from 1 to 11, with no am or pm,
+ * is read in that part's half of the day, so "tonight 9" is 21:00 and not 9:00 that morning. An hour with am or pm,
+ * with "uhr" or "h", or of 12 and up stays as written. */
+function timeInPart(rest: string, part: [number, number]): [number, number] | null {
+  const t = parseTime(rest);
+  if (!t || part[0] < 12) return t;
+  const bare = /^(?:(?:at|um) )?\d{1,2}(?:[:.]\d{2})?$/.test(rest.trim());
+  return bare && t[0] >= 1 && t[0] < 12 ? [t[0] + 12, t[1]] : t;
+}
+
 /** A day at the start of `s` and what is left after it. `time` is the day's own default time (tonight = 18:00). */
 function parseDay(s: string, now: Date): { day: Date; rest: string; time?: [number, number]; calendar?: boolean; year?: boolean } | null {
   const words = s.split(' ');
@@ -83,8 +102,13 @@ function parseDay(s: string, now: Date): { day: Date; rest: string; time?: [numb
   const word = isNext ? w1 : w0;
   const used = isNext ? 2 : 1;
   if (word === 'week' || word === 'woche') return isNext ? { day: nextWeekday(now, 1), rest: take(used) } : null;
-  if (word === 'weekend' || word === 'wochenende' || (word === 'the' && w1 === 'weekend'))
-    return { day: nextWeekday(now, 6), rest: take(word === 'the' ? 2 : used) };
+  if (word === 'weekend' || word === 'wochenende' || (word === 'the' && w1 === 'weekend')) {
+    // "this weekend" on a Saturday or Sunday is the weekend that is under way, not next week's: the first of its
+    // two days whose time still lies ahead (issue #1783).
+    const rest = take(word === 'the' ? 2 : used);
+    const [h, m] = parseTime(rest) ?? [9, 0];
+    return { day: nextWeekend(now, h, m), rest };
+  }
   if (word === 'month' || word === 'monat') {
     if (!isNext) return null;
     return { day: new Date(now.getFullYear(), now.getMonth() + 1, 1), rest: take(used) };
@@ -158,7 +182,7 @@ export function parseWhen(text: string, nowMs = Date.now()): number | null {
 
   const day = parseDay(s, now);
   if (day) {
-    const t = day.rest ? parseTime(day.rest) : (day.time ?? [9, 0]);
+    const t = day.rest ? (day.time ? timeInPart(day.rest, day.time) : parseTime(day.rest)) : (day.time ?? [9, 0]);
     if (!t) return null;
     let d = at(day.day, ...t);
     // A date without a year that has passed means next year ("24.12." in January is fine either way).
@@ -282,6 +306,8 @@ export function suggestWhen(text: string, nowMs = Date.now(), max = 8): Suggesti
     const q = (t: string) => parseWhen(`${day.toLowerCase()} ${t}`.trim(), nowMs);
     if (h > 23) return [];
     if (h === 0 || h > 12) return [[`${base}${h}:00`.trim(), q(`${h}:00`)]];
+    // Tonight is only PM: "tonight 9" never offers 9 in the morning.
+    if (/^tonight$/i.test(day)) return [[`${base}${hourLabel(h, 'pm')}`, q(`${h}pm`)]];
     // Daytime first: 1–7 most likely PM, 8–11 AM, 12 noon.
     const pmFirst = h <= 7 || h === 12;
     const am: [string, number | null] = [`${base}${hourLabel(h, 'am')}`, q(`${h}am`)];

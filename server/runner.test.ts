@@ -863,6 +863,45 @@ test('all Claude accounts already limited before a turn starts: falls back to a 
   }
 });
 
+test('a task moved to the person\'s computer after a limit does not go back to a provider that cannot run there (#1682)', async () => {
+  const { returnFromLimit, fitsPlace } = await import('./runner.ts');
+  fs.writeFileSync(path.join(data, 'providers.json'), JSON.stringify([
+    { id: 'codex-fb', kind: 'codex', name: 'OpenAI Codex', key: 'OPENAI_API_KEY', models: [''] },
+  ]));
+  pairSamsMac();
+  process.env.TASKDESK_CODEX_SYSTEM_CHECK = process.execPath;
+  try {
+    const { getProvider } = await import('./providers.ts');
+    const codex = getProvider('codex-fb');
+    const claude = getProvider('claude');
+    assert.equal(codex.kind, 'codex');
+    // Read for the owner: the timer that calls returnFromLimit runs with no person in scope.
+    assert.equal(fitsPlace(codex, { place: 'my-mac', owner: 'sam' }), false, 'Codex runs only on the server');
+    assert.equal(fitsPlace(claude, { place: 'my-mac', owner: 'sam' }), true, 'Claude Code runs on the computer');
+    assert.equal(fitsPlace(codex, { place: undefined, owner: 'sam' }), true, 'any provider on the server');
+    assert.equal(fitsPlace(claude, { place: 'gone', owner: 'sam' }), false, 'a removed place fits nothing, and does not throw');
+
+    // It left Codex at its limit for Claude, then moved to Sam's computer: Codex has room again, the task stays.
+    const task = store.createTask({ prompt: 'p', cwd: work, model: 'opus', owner: 'sam', createdBy: { kind: 'person', person: 'sam' }, place: 'my-mac' });
+    store.updateTask(task.id, { provider: undefined, model: 'opus', limitFrom: { provider: 'codex-fb', model: 'gpt-test' } });
+    returnFromLimit();
+    let t = store.getTask(task.id)!;
+    assert.equal(t.provider, undefined, 'still on Claude');
+    assert.deepEqual(t.limitFrom, { provider: 'codex-fb', model: 'gpt-test' }, 'remembers Codex for later');
+
+    // Back on the server: it returns to Codex as before.
+    store.updateTask(task.id, { place: undefined });
+    returnFromLimit();
+    t = store.getTask(task.id)!;
+    assert.equal(t.provider, 'codex-fb', 'back on Codex');
+    assert.equal(t.limitFrom, null);
+  } finally {
+    fs.rmSync(path.join(data, 'providers.json'), { force: true });
+    fs.rmSync(path.join(data, 'mac.json'), { force: true });
+    delete process.env.TASKDESK_CODEX_SYSTEM_CHECK;
+  }
+});
+
 test('uploads are copied to the owner for Codex and Antigravity turns too', async () => {
   fs.writeFileSync(path.join(data, 'providers.json'), JSON.stringify([
     { id: 'codex-up', kind: 'codex', name: 'OpenAI Codex', key: 'OPENAI_API_KEY', models: [''] },

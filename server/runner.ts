@@ -36,7 +36,7 @@ import { isAgentCommand, shownCommands, type SessionCommand } from '../web/slash
 import { type AskEv, answerNote, cardBeforeAnswer, closedNote, asksQuestion, leftNote, stateBefore } from './asks.ts';
 import { asPerson, currentPerson, getSettings, macTasksOf, useMacOf, userName } from './settings.ts';
 import { projectInstructions } from './projectcontext.ts';
-import { jobZone, nextCron } from './cronzone.ts';
+import { jobZone, nextCron, personZone } from './cronzone.ts';
 import { RANK_MAX, RANK_SYSTEM, rankPatches, rankPrompt, readRank } from './rank.ts';
 import { viewOf } from '../web/view.ts';
 import { isPriority } from '../web/priority.ts';
@@ -87,7 +87,7 @@ import { spawn, type ChildProcess } from 'node:child_process';
 import { Acp, Updates, agyBin, allowPermission, googleModels, bridgeServer, rejectPermission, type AcpChild, type AcpPromptResult } from './antigravity.ts';
 import { agentSpec, wrapperMode, antigravityModel, fullAccessCalls, lowReasoningCalls, modelCall, readOnlyCalls, resumeWay, sessionModels, traitCalls, withConfig, withInstructions, type AcpAgentSpec, type AcpCall, type AcpSession } from './acpagents.ts';
 import { acpSpawn, remember } from './acpprobe.ts';
-import { type Provider, KINDS, accountOf, agentKeyEnv, codexAccountEnv, agyRun, needsKey, providerStatus, providerModels, tierModelsFor, claudeEnv, claudeSettings, codexBin, codexCli, elsewhereProblem, engineOf, getProvider, runsElsewhere, listProviders, ownerSession, portableSession, readKey, readKeyFor, readSharedKeyFor, sharedSourceUser } from './providers.ts';
+import { type Provider, KINDS, accountOf, agentKeyEnv, cannotRunText, claudeCannotRun, refusedModel, codexAccountEnv, agyRun, needsKey, providerStatus, providerModels, tierModelsFor, claudeEnv, claudeSettings, codexBin, codexCli, elsewhereProblem, engineOf, getProvider, runsElsewhere, listProviders, ownerSession, portableSession, readKey, readKeyFor, readSharedKeyFor, sharedSourceUser } from './providers.ts';
 import { LimitBook, byRoom, quotaText, resetsIn, roomOf, sameKindFirst, signedOutError } from './fallback.ts';
 import { looksReady, smallAskProvider, subscriptionOf, subscriptionsFor } from './modelready.ts';
 import {
@@ -112,7 +112,8 @@ import {
 import { uploadMayGo } from './routes/media.ts';
 import { STOPPED, cancelVoice, joinVoice, retriedForAgent, retryVoice, taskVoiceFiles, voiceForAgent, voiceGate, voiceMeta, type VoiceRef } from './voice.ts';
 import { approvedNote, checkApprovals, POLL_MS, type ApprovalDeps } from './approval.ts';
-import { resolveClaude } from './claudebin.ts';
+import { claudeInstalled, resolveClaude } from './claudebin.ts';
+import { claudePreflight, engineMissing } from './enginemissing.ts';
 import { heavyHooks, heavyInput, heavyOn, heavyPoll } from './heavy.ts';
 
 /** Claude Code for the sessions: the one shared resolver (claudebin.ts), else the name on the PATH. */
@@ -178,6 +179,20 @@ const orElse = <T,>(p: Promise<T>, ms: number, fallback: T): Promise<T> =>
   });
 
 /**
+ * May Taskdesk put this task on `p` by itself (a limit fallback, the return after one)? On this machine any provider;
+ * on another place (an SSH machine, the person's computer) only one that runs there with this machine's own setup
+ * (`runsElsewhere`: Claude Code); another agent may not be installed or signed in there. This is the rule for
+ * automatic moves only: a person may still move a task to an agent that runs there (`elsewhereProblem`). The place is read for the
+ * task's owner, as the timer runs with no person in scope; a place that is gone does not fit (#1682).
+ */
+export function fitsPlace(p: Provider, task: Pick<Task, 'place' | 'owner'>): boolean {
+  if (privateMode() || !task.place || task.place === MAC.id) return true;
+  const place = getPlace(task.place, task.owner ?? null);
+  if (place.id !== task.place) return false;
+  return !(isRemote(place) || isMacPlace(place)) || runsElsewhere(p);
+}
+
+/**
  * The subscription a task of this person goes to (fallback.ts): Automatic's pick, and the next one when its provider is
  * out of quota or signed out. Only subscriptions (Claude, ChatGPT, Google; never pay per use or local models) that are
  * ready for the owner, can run where the task runs and are not limited, in the person's order or most room left first
@@ -187,13 +202,9 @@ const orElse = <T,>(p: Promise<T>, ms: number, fallback: T): Promise<T> =>
 async function pickSubscription(task: Task, except: string | null): Promise<Provider | null> {
   if (task.incognito) return null;
   const person = task.owner ?? null;
-  const place = placeOf(task);
-  const away = isRemote(place) || isMacPlace(place);
   const ok = (p: Provider) => {
     if (p.id === except || providerLimits.limited(person, p.id)) return false;
-    // Another place: only a provider that runs there with this machine's own setup (Claude Code); another agent may
-    // not be installed or signed in there.
-    if (away && !runsElsewhere(p)) return false;
+    if (!fitsPlace(p, task)) return false;
     if (isMultiplayer() && !can(engineOf(p), 'sharedServer')) return false;
     return p.kind === 'claude' ? claudeReadyFor(person) : looksReady(p, person);
   };
@@ -1634,6 +1645,8 @@ async function runTurn(task0: Task, text: string, mode: Mode, by: UserBy, askId?
 
   await driveTurn(task, run, provider, async () => {
     providerOf(task);
+    // A model only another provider runs (an Ollama tag on the Claude login, #1600): say so before Claude Code starts.
+    if (provider.kind === 'claude' && claudeCannotRun(task.model)) throw new Error(cannotRunText(task.model!.trim(), provider));
     const place = placeOf(task);
     if (task.incognito) {
       if (!incognitoAvailable()) throw new Error('Incognito tasks need a shared Taskdesk server whose run-as wrapper has the incognito box.');
@@ -1672,6 +1685,12 @@ async function runTurn(task0: Task, text: string, mode: Mode, by: UserBy, askId?
 
 /** Runs a turn (`go`) and what follows it: errors into the outcome, the session's last entry, afterTurn. Also the
  *  second half of a turn a restart interrupted (reattach). */
+/** The error a turn ends with: an engine that is not installed in the person's words (enginemissing.ts), else the
+ *  error with the run-as wrapper's refusal. */
+export function turnErrorText(error: string, refusal: string | null, stderrTail?: string | null): string {
+  return engineMissing(error) ?? withStderrTail(withRefusal(error, refusal), stderrTail);
+}
+
 async function driveTurn(task: Task, run: Run, provider: Provider, go: () => Promise<void>) {
   run.engineKind = engineOf(provider);
   try {
@@ -1684,7 +1703,7 @@ async function driveTurn(task: Task, run: Run, provider: Provider, go: () => Pro
       // A refusal of the run-as wrapper (exit 2): its reason, so the error names the cause and is not retried. Any
       // other bare exit gets the last stderr (the SDK adds it only to processes it spawned itself), so it names its cause.
       if (run.stderrEnd && !run.refusal && BARE_EXIT.test(error.trim())) await Promise.race([run.stderrEnd(), new Promise((r) => setTimeout(r, 1000).unref())]);
-      run.outcome.error = withStderrTail(withRefusal(error, run.refusal ?? null), run.stderrTail?.text());
+      run.outcome.error = turnErrorText(error, run.refusal ?? null, run.stderrTail?.text());
     }
   } finally {
     // Also after a stop or an error (no result came): the next message's parent is the session's last entry.
@@ -1945,6 +1964,10 @@ function relayStart(run: Run, incog: boolean, attach?: RelaySnap): RelayStart | 
 /** Claude Code engine: the Claude account, or another Anthropic-compatible API (OpenRouter, Ollama, LM Studio, …). */
 async function runClaude(task: Task, run: Run, provider: Provider, message: string, evIds: string[] = [], attach?: RelaySnap) {
   const owner = isMultiplayer() ? taskOwner(task) : null;
+  // No Claude Code where this service starts the session: say so before anything starts (enginemissing.ts).
+  const startPlace = placeOf(task);
+  const missing = claudePreflight({ startsHere: !attach && !owner && !isRemote(startPlace) && !isMacPlace(startPlace), installed: claudeInstalled(), forced: process.env.TASKDESK_CLAUDE });
+  if (missing) throw new Error(missing);
   // Incognito (incognito.ts): the session runs in the task's box, with nothing of Taskdesk or the person.
   const incog = !!task.incognito;
   // Server mode: the account is picked once per session (the active one); a switch later does not move this session.
@@ -2636,7 +2659,7 @@ async function runLoopTurn(task: Task, run: Run, provider: Provider, message: st
     const tools = await loopTools(task, run);
     const toolEvents = new Map<string, string>();
     run.toolEvents = toolEvents;
-    const system = loopIntro(task.cwd, ownerName(task)) + agentAppend(ownerName(task), agentDevices(task), LOOP_WORDS) + (task.channel === 'whatsapp' ? whatsappNote(ownerName(task), chatNotesShown(task.owner ?? null, homeOf(task)), agentDevices(task), linkedLabels(task.owner ?? null)) : '') + (task.bot && !task.channel ? botChatNote({ id: task.id, bot: task.bot }, ownerName(task)) : !run.fresh ? nonBotScheduleNote(task, ownerName(task)) : '') + inboxAppend(task) + projectAppend(task) + (await memoryText(task, whoOf(task))) + LOOP_NOTE + loopInstructions(task.cwd);
+    const system = loopIntro(task.cwd, ownerName(task), personZone(task.owner)) + agentAppend(ownerName(task), agentDevices(task), LOOP_WORDS) + (task.channel === 'whatsapp' ? whatsappNote(ownerName(task), chatNotesShown(task.owner ?? null, homeOf(task)), agentDevices(task), linkedLabels(task.owner ?? null)) : '') + (task.bot && !task.channel ? botChatNote({ id: task.id, bot: task.bot }, ownerName(task)) : !run.fresh ? nonBotScheduleNote(task, ownerName(task)) : '') + inboxAppend(task) + projectAppend(task) + (await memoryText(task, whoOf(task))) + LOOP_NOTE + loopInstructions(task.cwd);
     const rawWindow = await loopWindow(provider, target.model, target.apiKey);
     const window = task.contextWindow ? Math.min(rawWindow, task.contextWindow) : rawWindow;
     const env = loopEnv(task);
@@ -3730,6 +3753,10 @@ async function settleTurn(taskId: string, run: Run) {
     updateTask(taskId, { status: 'input', pending: 'stopped' });
     return;
   }
+  // Claude Code refused the model (#1600): plain words with the model and where to pick another, not its raw error.
+  const refused = outcome.error && engineOf(getProvider(task.provider)) === 'claude' ? refusedModel(outcome.error) : null;
+  const refusedName = refused || task.model?.trim();
+  if (refused !== null && refusedName) outcome.error = cannotRunText(refusedName, getProvider(task.provider));
   // Other providers say "no credits / quota" as an error: the task waits like at a usage limit.
   // Claude Code shows the API error as the last text ("API Error: 402 …") and then exits with code 1.
   // Only the API error Claude Code gives up with counts (it retries a 429 by itself before), not text of the work.
@@ -5523,6 +5550,9 @@ export function returnFromLimit(): number {
       updateTask(t.id, { limitFrom: null });
       continue;
     }
+    // Moved to another place since (the person's computer, an SSH machine) where its own provider does not run by
+    // itself: it stays on the fallback and keeps limitFrom, so it goes back once it runs where that provider does (#1682).
+    if (!fitsPlace(back, t)) continue;
     // The Mac goes back to Claude after the reset it was told (`until`); a move by hand there (no `until`) stays.
     const room = back.kind === 'claude' ? (isServer() ? claudeReadyFor(owner) : !!(t.limitFrom.until && Date.now() >= t.limitFrom.until)) : !providerLimits.limited(owner, back.id) && looksReady(back, owner);
     if (!room) continue;
