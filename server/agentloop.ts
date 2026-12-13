@@ -239,23 +239,30 @@ async function readStream(res: Response, model: string): Promise<Answer> {
   else if (res.body) {
     const dec = new TextDecoder();
     let buf = '';
+    const line = (raw: string) => {
+      const l = raw.trim();
+      if (!l.startsWith('data:')) return; // comments (": OPENROUTER PROCESSING"), event names
+      const data = l.slice(5).trim();
+      if (!data || data === '[DONE]') return;
+      let c: Chunk;
+      try {
+        c = JSON.parse(data) as Chunk;
+      } catch {
+        return;
+      }
+      take(c);
+    };
     for await (const part of res.body as unknown as AsyncIterable<Uint8Array>) {
       buf += dec.decode(part, { stream: true });
       for (let i = buf.indexOf('\n'); i >= 0; i = buf.indexOf('\n')) {
-        const line = buf.slice(0, i).trim();
+        const l = buf.slice(0, i);
         buf = buf.slice(i + 1);
-        if (!line.startsWith('data:')) continue; // comments (": OPENROUTER PROCESSING"), event names
-        const data = line.slice(5).trim();
-        if (!data || data === '[DONE]') continue;
-        let c: Chunk;
-        try {
-          c = JSON.parse(data) as Chunk;
-        } catch {
-          continue;
-        }
-        take(c);
+        line(l);
       }
     }
+    // A server that closes right after its last data line, with no trailing newline: that line is still buffered.
+    buf += dec.decode();
+    if (buf.trim()) line(buf);
   }
   if (ans.usage) ans.usage = { ...ans.usage, id: ans.usage.id || id, model: usedModel };
   ans.toolCalls = calls.filter(Boolean).map((c, i) => ({ id: c.id || `call_${Date.now().toString(36)}_${i}`, type: 'function', function: { name: c.name, arguments: c.args || '{}' } }));

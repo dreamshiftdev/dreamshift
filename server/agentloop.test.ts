@@ -58,6 +58,18 @@ async function fakeServer(script: Reply[]) {
 
 const base = (url: string, name: string) => ({ baseUrl: url, apiKey: 'sk-test', model: 'fake/model', system: 'You are a test agent.', sessionFile: path.join(dir, `${name}.json`), cwd: dir });
 
+test('a stream whose last data line has no trailing newline is read whole', async () => {
+  const chunk = (o: unknown) => `data: ${JSON.stringify(o)}\n\n`;
+  const body =
+    chunk({ id: 'gen-1', model: 'fake/model', choices: [{ delta: { content: 'Hel' } }] }) +
+    chunk({ choices: [{ delta: { content: 'lo' }, finish_reason: 'stop' }], usage: { prompt_tokens: 3, completion_tokens: 2 } }).slice(0, -2);
+  const fetchMock = async () => new Response(body, { headers: { 'content-type': 'text/event-stream' } });
+  const usage: LoopUsage[] = [];
+  const text = await askOnce({ baseUrl: 'http://127.0.0.1:1/v1', apiKey: 'k', model: 'fake/model', fetch: fetchMock, onUsage: (u) => usage.push(u) }, 'sys', 'hi');
+  assert.equal(text, 'Hello');
+  assert.deepEqual(usage.map((u) => [u.prompt, u.completion]), [[3, 2]]);
+});
+
 test('chatUrl adds /v1/chat/completions where needed', () => {
   assert.equal(chatUrl('https://openrouter.ai/api'), 'https://openrouter.ai/api/v1/chat/completions');
   assert.equal(chatUrl('http://127.0.0.1:1234/v1/'), 'http://127.0.0.1:1234/v1/chat/completions');
