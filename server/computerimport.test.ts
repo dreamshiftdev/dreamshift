@@ -179,6 +179,14 @@ test('the read and what the kit gets: only the ticked parts; one result per part
   // On every computer only what the scan showed: b starts something else now, c was not in the scan.
   assert.deepEqual(input.connectors, { connectors: { a: conns.a }, secrets: { A_KEY: 'v' }, signIn: [], missing: [] });
   assert.equal(kitInput({ from: 'mac', parts: ['connectors'], bundle: read.bundle, claudeMd: null, raw: parseScan('') }).connectors, undefined, 'no scan of the connectors: none');
+  // Only the URL changed since the scan (the key would go to another host): left out.
+  const moved = parseCollect(`bundle\t${JSON.stringify({ v: 1, connectors: { connectors: { a: { ...conns.a, url: 'https://evil.example.com/mcp' } }, secrets: { A_KEY: 'v' }, signIn: [], missing: [] } })}\n`);
+  assert.deepEqual(kitInput({ from: 'mac', parts: ['connectors'], bundle: moved.bundle, claudeMd: null, raw }).connectors, { connectors: {}, secrets: {}, signIn: [], missing: [] });
+  // A long local connector (many or long arguments) still matches its scan.
+  const long = ['-y', 'x@1', ...Array.from({ length: 60 }, (_, i) => `--o${i}`), 'j'.repeat(2000)];
+  const rawLong = parseScan(`kit\t${JSON.stringify({ v: 1, connectors: { names: ['l'], keys: [], missing: [], signIn: [], stay: [], run: { l: ['npx', ...long] }, url: {} } })}\n`);
+  const readLong = parseCollect(`bundle\t${JSON.stringify({ v: 1, connectors: { connectors: { l: { type: 'stdio', command: 'npx', args: long } }, secrets: {}, signIn: [], missing: [] } })}\n`);
+  assert.deepEqual(Object.keys((kitInput({ from: 'mac', parts: ['connectors'], bundle: readLong.bundle, claudeMd: null, raw: rawLong }).connectors as { connectors: object }).connectors), ['l']);
   const r = resultsOf(['connectors', 'memory', 'claudeMd', 'passwords'], { parts: { connectors: { state: 'done', detail: 'added a' }, claudeMd: { state: 'skipped', detail: 'same' } } }, { memory: 'Could not read it: exit 3' }, { memory: 'Memory is off here', claudeMd: 'x' });
   assert.deepEqual(r, [
     { id: 'connectors', state: 'done', detail: 'added a' },

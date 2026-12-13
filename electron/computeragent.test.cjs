@@ -315,9 +315,9 @@ test('on the Taskdesk network the channel carries the proxy\'s secret', async ()
 });
 
 test("commands find the app's own command line first (Linux, Mac); Windows keeps its PATH", () => {
-  const env = a.baseEnv('/home/ann', ['/opt/Taskdesk/resources/service/bin', '/opt/Taskdesk/resources/service/runtime/bin']);
+  const env = a.baseEnv('/home/ann', ['/opt/Taskdesk/resources/service/bin']);
   if (process.platform === 'win32') return;
-  assert.deepEqual(env.PATH.split(':').slice(0, 3), ['/opt/Taskdesk/resources/service/bin', '/opt/Taskdesk/resources/service/runtime/bin', '/home/ann/.local/bin']);
+  assert.deepEqual(env.PATH.split(':').slice(0, 2), ['/opt/Taskdesk/resources/service/bin', '/home/ann/.local/bin']);
   assert.equal(a.baseEnv('/home/ann').PATH.split(':')[0], '/home/ann/.local/bin');
   assert.equal(env.CLAUDE_CONFIG_DIR, undefined);
 });

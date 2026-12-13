@@ -231,7 +231,16 @@ export function claudeStatus(out: string): { loggedIn: boolean | null; email: st
 function runsOf(r: unknown): Record<string, string[]> {
   const out: Record<string, string[]> = {};
   if (!r || typeof r !== 'object') return out;
-  for (const [n, a] of Object.entries(r as Record<string, unknown>).slice(0, 500)) if (Array.isArray(a)) out[n] = a.slice(0, 40).map((x) => String(x).slice(0, 300));
+  // Whole (the import compares them with what it reads, sameAsScan); the list shortens them itself (newCommands).
+  for (const [n, a] of Object.entries(r as Record<string, unknown>).slice(0, 500)) if (Array.isArray(a) && a.length <= 1000) out[n] = a.map((x) => String(x).slice(0, 100_000));
+  return out;
+}
+
+/** Each URL connector's URL as the scan said it (keys as placeholders): the import takes it only at the same one. */
+function scanUrls(u: unknown): Record<string, string> {
+  const out: Record<string, string> = {};
+  if (!u || typeof u !== 'object') return out;
+  for (const [n, v] of Object.entries(u as Record<string, unknown>).slice(0, 500)) if (typeof v === 'string' && v.length <= 8000) out[n] = v;
   return out;
 }
 
@@ -260,7 +269,7 @@ export function newCommands(run: Record<string, string[]>, skip: string[] = []):
   return Object.entries(run)
     .filter(([n, a]) => !skip.includes(n) && a.length > 0 && !!a[0] && !known.has(a.join('\u0000')))
     .sort(([a], [b]) => a.localeCompare(b))
-    .map(([n, a]) => `${n}: ${a.map(shownArg).join(' ')}`.slice(0, 300));
+    .map(([n, a]) => `${n}: ${a.slice(0, 40).map((x) => shownArg(x.slice(0, 300))).join(' ')}`.slice(0, 300));
 }
 
 /** The kit's names, or 'old' when that line is no JSON of ours (a command line from before `_export-bundle`). */
@@ -272,7 +281,7 @@ export function kitNamesOf(line: string): KitNames | 'none' | 'old' {
     const strs = (a: unknown) => (Array.isArray(a) ? a.filter((x): x is string => typeof x === 'string').slice(0, 500) : []);
     const c = j.connectors;
     return {
-      ...(c ? { connectors: { names: strs(c.names), keys: strs(c.keys), missing: strs(c.missing), signIn: strs(c.signIn), stay: strs(c.stay), run: runsOf(c.run) } } : {}),
+      ...(c ? { connectors: { names: strs(c.names), keys: strs(c.keys), missing: strs(c.missing), signIn: strs(c.signIn), stay: strs(c.stay), run: runsOf(c.run), ...(c.url !== undefined ? { url: scanUrls(c.url) } : {}) } } : {}),
       ...(j.memory ? { memory: { notes: Number(j.memory.notes) || 0 } } : {}),
     };
   } catch {

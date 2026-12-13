@@ -11,8 +11,12 @@ import { chunksOf, cleanupPs } from './computerimport.ts';
 
 /** A Windows path a person may name: absolute (C:\…, \\server\share\…) or ~\… / ~/… (their home). */
 export const WIN_FILE = /^([a-zA-Z]:[\\/]|\\\\|~[\\/])[^\0\n\r]{1,1000}$/;
-/** Taskdesk's own files there (keys, the device's pairing) are never read this way. */
-export const OWN_FILES = /(^|[\\/])\.taskdesk([\\/]|$)/i;
+/** Taskdesk's own files there (keys, the device's pairing: `.taskdesk`, the app's `%APPDATA%\\Taskdesk` and
+ *  `%LOCALAPPDATA%\\taskdesk`) are never read this way; Windows drops trailing dots and spaces of a name, and an 8.3
+ *  short name (`TASKDE~1`) could hide one, so neither is taken. The script checks the resolved path again. */
+export const OWN_FILES = /(^|[\\/])\.?taskdesk[. ]*([\\/]|$)|~\d/i;
+/** The same rule in PowerShell's regex (.NET, case-insensitive with -match). */
+const OWN_PS = String.raw`(^|[\\/])\.?taskdesk[. ]*([\\/]|$)|~\d`;
 
 const b64 = (s: string) => Buffer.from(s, 'utf8').toString('base64');
 
@@ -27,6 +31,7 @@ if ($p -match '^~[\\\\/]') { $p = Join-Path $env:USERPROFILE $p.Substring(2) }
 $dir = Join-Path ([IO.Path]::GetTempPath()) 'td-import-${token}'
 if (-not (Test-Path -LiteralPath $p -PathType Leaf)) { [Console]::Error.WriteLine('not a file'); exit 2 }
 $f = Get-Item -LiteralPath $p -Force
+if ($f.FullName -match '${OWN_PS}') { [Console]::Error.WriteLine('Taskdesk''s own files stay on the computer'); exit 4 }
 if ($f.Length -gt ${Math.floor(max)}) { [Console]::Error.WriteLine('larger than ${Math.round(max / 1024 / 1024)} MB'); exit 3 }
 try {
   $bytes = [IO.File]::ReadAllBytes($f.FullName)

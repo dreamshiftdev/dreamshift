@@ -223,8 +223,9 @@ const DROP = /^(ANTHROPIC_[A-Z_]+|CLAUDE_CONFIG_DIR|CLAUDECODE|CLAUDE_CODE_OAUTH
 /** What the server may set for a process (macagent.ts ENV_OK). */
 const ENV_OK = /^(ANTHROPIC_MODEL|ANTHROPIC_API_KEY|CLAUDE_CODE_[A-Z_]+|CLAUDE_AGENT_SDK_VERSION|CLAUDE_AUTOCOMPACT_PCT_OVERRIDE|MAX_THINKING_TOKENS|TASKDESK_SESSION|TASKDESK_TASK|TASKDESK_BOT_LEVEL)$/;
 
-/** kitPath: the folders of the app's own `taskdesk` and its Node (the Linux app carries both, like the Mac's service):
- *  first on the PATH, so the server's scripts find the command line on every computer that has the app. */
+/** kitPath: the folder of the app's own `taskdesk` (the Linux app carries it, like the Mac's service; only the
+ *  wrapper's folder, so the person's own node and npm stay the ones commands get): first on the PATH, so the server's
+ *  scripts find the command line on every computer that has the app. */
 function baseEnv(home, kitPath = []) {
   const env = {};
   for (const [k, v] of Object.entries(process.env)) if (v !== undefined && !DROP.test(k)) env[k] = v;
