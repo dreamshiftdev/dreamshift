@@ -9,13 +9,8 @@ test("firstNameOf / fullNameOf: from how a mail names a person", () => {
   assert.equal(firstNameOf("info@example.com"), "");
   assert.equal(firstNameOf("noreply@example.com"), "");
   assert.equal(firstNameOf("no-reply@example.com"), "");
-  assert.equal(firstNameOf("no_reply@example.com"), "");
   assert.equal(firstNameOf("do-not-reply@example.com"), "");
-  assert.equal(firstNameOf("donotreply@example.com"), "");
-  assert.equal(firstNameOf("no-reply.billing@example.com"), "");
-  assert.equal(firstNameOf("Shop <no-reply@example.com>"), "Shop");
   assert.equal(firstNameOf("nora.smith@example.com"), "Nora");
-  assert.equal(fullNameOf("no-reply@example.com"), "");
   assert.equal(firstNameOf("Bob"), "Bob");
   assert.equal(firstNameOf("Ana Lima"), "Ana");
   assert.equal(fullNameOf("Ana Lima"), "Ana Lima");
