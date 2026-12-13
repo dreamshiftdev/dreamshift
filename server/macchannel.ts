@@ -1298,7 +1298,7 @@ export function askMacCard(taskId: string, why: string, cmd: Command, offline: b
 
 /** What Taskdesk's own step is for, so the computer's question names it in plain words instead of only the script
  *  (electron/computeragent.cjs `confirmText`: a fixed list, the server sends no free text). */
-export type MacPurpose = 'import-scan' | 'import-copy' | 'claude-key';
+export type MacPurpose = 'import-scan' | 'import-copy' | 'claude-key' | 'signin-chatgpt' | 'signin-google' | 'signin-openrouter';
 export type MacCommand = { command: string; cwd?: string; action?: MacAction; secret?: boolean; timeoutMs?: number; mac?: string; purpose?: MacPurpose };
 
 /** Runs one command (or action) on the person's Mac (a specific one via `cmd.mac`, else the default Mac) and logs it. Never throws: errors come back in the result. */

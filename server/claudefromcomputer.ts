@@ -23,7 +23,8 @@
 // Only offered when the computer is online and its hello says Claude Code is signed in there (claudethere.ts); only
 // the person's own click starts it (routes/computerimport.ts refuses agents), and the computer asks once before it runs
 // (purpose `claude-key`; on a Mac the Mac guard). Codex, Google and OpenRouter have no such way (their logins rotate
-// too, or are a pay-per-use key): they keep their normal sign-in on this server.
+// too, or are a pay-per-use key): they keep their normal sign-in on this server, and only its page opens on the
+// computer ("Sign in on <computer>", signinoncomputer.ts).
 import { randomUUID } from 'node:crypto';
 import { extractLoginUrl, extractToken, isClaudeToken, lastOutputLine, setupCodeError } from './tokenstore.ts';
 import { PS_PATH, claudeStatus } from './computerimport.ts';

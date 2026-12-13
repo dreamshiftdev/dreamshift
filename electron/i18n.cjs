@@ -199,6 +199,12 @@ const DE = {
     'Taskdesk möchte das, was du in „Von deinem Computer importieren“ angehakt hast, auf deinen Server kopieren.',
   'Taskdesk wants to make a key for your server with Claude Code here (claude setup-token). Your browser opens Claude’s page: click Authorize there. Claude Code stays signed in here.':
     'Taskdesk möchte mit Claude Code hier einen Schlüssel für deinen Server erstellen (claude setup-token). Dein Browser öffnet die Seite von Claude: Klicke dort auf „Autorisieren“. Claude Code bleibt hier angemeldet.',
+  'Taskdesk wants to open ChatGPT’s sign-in page in your browser here, for your server. Enter the code your server shows. Nothing on this computer changes.':
+    'Taskdesk möchte hier in deinem Browser die Anmeldeseite von ChatGPT für deinen Server öffnen. Gib dort den Code ein, den dein Server zeigt. Auf diesem Computer ändert sich nichts.',
+  'Taskdesk wants to open Google’s sign-in page in your browser here, for your server. Nothing on this computer changes.':
+    'Taskdesk möchte hier in deinem Browser die Anmeldeseite von Google für deinen Server öffnen. Auf diesem Computer ändert sich nichts.',
+  'Taskdesk wants to open OpenRouter’s sign-in page in your browser here, for your server. Nothing on this computer changes.':
+    'Taskdesk möchte hier in deinem Browser die Anmeldeseite von OpenRouter für deinen Server öffnen. Auf diesem Computer ändert sich nichts.',
   'Connect to the Taskdesk server at {host}?': 'Mit dem Taskdesk-Server unter {host} verbinden?',
   "This computer connects to that server's Taskdesk network, and Taskdesk opens on it instead of {current}.":
     'Dieser Computer verbindet sich mit dem Taskdesk-Netzwerk dieses Servers, und Taskdesk öffnet sich dort statt auf {current}.',

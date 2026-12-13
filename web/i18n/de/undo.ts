@@ -87,6 +87,8 @@ export const DE_UNDO: Record<string, string> = {
   'Signed in to Claude': 'Bei Claude angemeldet',
   'Added a Claude account': 'Claude-Konto hinzugefügt',
   'Started a Claude key on your computer': 'Claude-Schlüssel auf deinem Computer gestartet',
+  'Opened a sign-in page on your computer': 'Anmeldeseite auf deinem Computer geöffnet',
+  'Close the page there; nothing was signed in yet.': 'Schließ die Seite dort; angemeldet wurde noch nichts.',
   'Sent the sign-in code': 'Anmeldecode gesendet',
   'Cancelled the Claude key on your computer': 'Claude-Schlüssel auf deinem Computer abgebrochen',
   'Start it again on the AI account screen.': 'Starte ihn auf dem Bildschirm „KI-Konto“ erneut.',
