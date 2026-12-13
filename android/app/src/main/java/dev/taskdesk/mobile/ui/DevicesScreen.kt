@@ -61,7 +61,7 @@ import java.time.format.DateTimeFormatter
  * to paste into the desktop app, a phone's is a QR code the other phone's app scans. Only the person makes a code.
  */
 @Composable
-fun DevicesScreen(api: Api, me: Me? = null, onBack: () -> Unit) {
+fun DevicesScreen(api: Api, me: Me? = null, route: String = "Internet", onBack: () -> Unit) {
     val p = LocalPalette.current
     val scope = rememberCoroutineScope()
     val clipboard = LocalClipboardManager.current
@@ -79,6 +79,10 @@ fun DevicesScreen(api: Api, me: Me? = null, onBack: () -> Unit) {
     var removingPlace by remember { mutableStateOf<Place?>(null) }
     var checking by remember { mutableStateOf(false) }
     val admin = me?.multiplayer != true || me.admin == true
+    // Map (the default) or List, kept like the web's `taskdesk-environments-view`.
+    val prefs = remember { ctx.getSharedPreferences("taskdesk-ui", android.content.Context.MODE_PRIVATE) }
+    var viewMode by remember { mutableStateOf(if (prefs.getString("taskdesk-environments-view", "map") == "list") "list" else "map") }
+    fun pickView(m: String) { viewMode = m; prefs.edit().putString("taskdesk-environments-view", m).apply() }
 
     suspend fun loadMesh() { runCatching { api.mesh() }.onSuccess { mesh = it; error = null }.onFailure { error = it.message } }
     LaunchedEffect(Unit) {
@@ -135,6 +139,21 @@ fun DevicesScreen(api: Api, me: Me? = null, onBack: () -> Unit) {
             }
         }
 
+        item {
+            Row(Modifier.padding(horizontal = 16.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                for ((mode, label) in listOf("map" to tr("Map"), "list" to tr("List"))) {
+                    if (viewMode == mode) Button(onClick = { pickView(mode) }, modifier = Modifier.weight(1f)) { Text(label) }
+                    else OutlinedButton(onClick = { pickView(mode) }, modifier = Modifier.weight(1f)) { Text(label) }
+                }
+            }
+        }
+        if (viewMode == "map") {
+            item { EnvMapView(places, admin, route, onDefault = { pl -> placeAction { api.defaultPlace(pl.id) } }, onRemove = { pl -> placeAction { api.removePlace(pl.id) } }) }
+            if (admin) item {
+                OutlinedButton(onClick = { placeName = ""; placeSsh = ""; addingPlace = true }, modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp).fillMaxWidth()) { Text(tr("Add a machine over SSH")) }
+            }
+            item { Foot(if (admin) tr("Tap a machine for its details. An admin makes one the default for new tasks or removes one no task runs on.") else tr("An admin of the server adds machines and picks the default.")) }
+        } else {
         val placeList = places
         val m = mesh
         // The server (one per Taskdesk network), then My devices: every machine once, a computer that is both a device of the network and
@@ -164,6 +183,7 @@ fun DevicesScreen(api: Api, me: Me? = null, onBack: () -> Unit) {
                 }
                 item { Foot(if (admin) tr("Make a machine the default for new tasks, or remove one no task runs on. Each device reaches only this server, never another person's devices.") else tr("An admin of the server adds machines and picks the default. Each device reaches only this server, never another person's devices.")) }
             }
+        }
         }
 
     }

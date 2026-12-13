@@ -269,6 +269,8 @@ cat > "$DATA/events/demo-quote.jsonl" <<JSON
 {"id":"q3","at":$((NOW - 120000)),"kind":"user","by":"person","text":"[Replying to the agent's message]\n> Staging is renewed. Production uses a different chain: the old intermediate is still on 3 hosts.\n> Shall I swap the chain on those hosts first, or renew production as it is?\n\nSwap the chain first, then renew."}
 {"id":"q4","at":$((NOW - 60000)),"kind":"assistant","text":"Done: the 3 hosts have the new chain and production is renewed. The monitoring shows the new fingerprint."}
 JSON
+# The welcome tour is done: a fresh data folder would open the app on its first step, over every page the shots go to.
+echo "{\"marks\":{},\"finishedAt\":$NOW,\"finishedBy\":\"person\"}" > "$DATA/onboarding.json"
 CHROME="/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
 TASKDESK_MODE=server TASKDESK_BOTS=on TASKDESK_DATA="$DATA" TASKDESK_PORT=5290 TASKDESK_MOBILE_PORT=$PORT TASKDESK_MOBILE_HOST=$IP \
   TASKDESK_ACCOUNT_USAGE=off TASKDESK_BROWSER_BIN="$CHROME" node "$ROOT/server/index.ts" > "$OUT/server.log" 2>&1 &
@@ -535,6 +537,8 @@ if full; then shot 2-live-view 16 -demoBrowser https://example.com/; fi
 if full; then shot 4-task-list 8; fi
 # A page the agent opened that was not opened here yet: the Preview button with its dot and the "Open preview" row (#1413).
 if full; then shot 84-preview-new 10 -demoOpen demo-preview -previewSeenSince 0; fi
+# Settings › Environments as a map (the server, this app and the other machines, lines for in use, standby and offline).
+shot 93-environments-map 10 -demoSettings 1 -demoEnvironments 1
 # The list while the app cannot reach Taskdesk yet: the note says from when the list on screen is.
 shot 4f-task-list-stale 8 -demoStaleList 1
 # Opening on an old list: shadow rows in its place until the new list is in.

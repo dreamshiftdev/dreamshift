@@ -28,7 +28,7 @@ process.env.PATH = `${bin}:${process.env.PATH}`;
 fs.writeFileSync(path.join(data, 'settings.json'), JSON.stringify({ name: 'Alex' }));
 fs.writeFileSync(path.join(data, 'places.json'), JSON.stringify([{ id: 'box', name: 'Box', ssh: 'box.example.com', home: dir }]));
 
-const { engineMissing, claudePreflight, CLAUDE_NOT_INSTALLED, CODEX_NOT_INSTALLED } = await import('./enginemissing.ts');
+const { engineMissing, claudePreflight, CLAUDE_NOT_INSTALLED, CLAUDE_TOO_OLD, CODEX_NOT_INSTALLED } = await import('./enginemissing.ts');
 const { notABug } = await import('./bugreport.ts');
 const { crashRetryDelay, send, turnErrorText } = await import('./runner.ts');
 const store = await import('./store.ts');
@@ -67,6 +67,14 @@ test('the texts say what is missing and how to go on', () => {
   assert.match(CODEX_NOT_INSTALLED, /another model/);
   assert.match(CODEX_NOT_INSTALLED, /Resume/);
   assert.doesNotMatch(CLAUDE_NOT_INSTALLED + CODEX_NOT_INSTALLED, /pathToClaudeCodeExecutable|optional dependencies/);
+});
+
+test('the SDK\'s "too old to read MCP servers" becomes the plain text: no retry, no bug report offer', () => {
+  const sdk = 'This Claude Code is too old to read MCP servers over stdin, which is how this SDK sends them by default, so the session was ended and no further prompt was sent. Update it to 2.1.326 or newer.';
+  assert.equal(engineMissing(sdk), CLAUDE_TOO_OLD);
+  assert.match(CLAUDE_TOO_OLD, /^Claude Code is too old, Taskdesk needs 2\.1\.326 or newer\. .*claude update.*Resume\.$/);
+  assert.ok(notABug(CLAUDE_TOO_OLD));
+  assert.equal(crashRetryDelay(CLAUDE_TOO_OLD, 1, 2), null);
 });
 
 test('claudePreflight: a session that starts here needs Claude Code here; one another process starts does not', () => {
