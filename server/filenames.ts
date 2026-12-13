@@ -16,6 +16,9 @@ export function safeFileName(name: string, fallback: string, opts: { parens?: bo
   let bytes = 0;
   let from = chars.length;
   while (from > 0 && bytes + Buffer.byteLength(chars[from - 1]) <= MAX_BYTES) bytes += Buffer.byteLength(chars[--from]);
-  const out = chars.slice(from).join('');
-  return out && !/^\.+$/.test(out) ? out : fallback;
+  // Windows keeps no trailing dot or space, and CON/PRN/AUX/NUL/COM1-9/LPT1-9 name devices there, with any extension.
+  const out = chars.slice(from).join('').replace(/[. ]+$/, '');
+  if (!out || /^\.+$/.test(out)) return fallback;
+  const stem = out.split('.')[0];
+  return /^(con|prn|aux|nul|com[1-9]|lpt[1-9])$/i.test(stem) ? `${stem}_${out.slice(stem.length)}` : out;
 }
