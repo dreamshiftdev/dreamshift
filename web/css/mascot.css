@@ -1,7 +1,7 @@
 /* The tour's mascot (web/Mascot.tsx): pops up with each screen, bobs, blinks; a speech bubble beside it. */
 .mascot { display: flex; align-items: center; gap: 12px; animation: mascot-pop 520ms cubic-bezier(.34, 1.56, .64, 1) both; }
 .mascot-face { flex: none; overflow: visible; animation: mascot-bob 3.2s ease-in-out 600ms infinite; }
-.mascot-ring { stroke: var(--ink); }
+.mascot-dot { stroke: var(--bg); }
 .mascot-eyes { transform-box: fill-box; transform-origin: center; animation: mascot-blink 4.6s 1.2s infinite; }
 .mascot-halo { transform-box: fill-box; transform-origin: center; animation: mascot-halo 2.4s ease-out 400ms infinite; }
 .mascot-say { position: relative; margin: 0; padding: 8px 12px; border: 1px solid var(--line); border-radius: var(--radius-bubble); background: var(--surface); color: var(--ink); font-size: var(--fs-sm); line-height: 1.4; animation: mascot-say 360ms ease-out 260ms both; }
