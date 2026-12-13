@@ -15,9 +15,28 @@ enum Section4: String, CaseIterable, Identifiable {
     static let splitChips: [Section4] = [.input, .working, .reminders, .archived, .workflows]
 }
 
+/// Follows the open task and tab for LastOpen (its own modifier, so the long body of TaskListView stays as it is).
+private struct LastOpenTracking: ViewModifier {
+    let selected: String?
+    let tab: MainTab
+    let fetched: Bool
+    let reopen: @MainActor () -> Void
+    let save: @MainActor () -> Void
+    @Environment(\.scenePhase) private var phase
+
+    func body(content: Content) -> some View {
+        content
+            .onAppear { reopen() }
+            .onChange(of: fetched) { _, got in if got { reopen() } }
+            .onChange(of: selected) { _, _ in save() }
+            .onChange(of: tab) { _, _ in save() }
+            .onChange(of: phase) { _, p in if p == .background { LastOpen.touch() } }
+    }
+}
+
 /// The tabs (a standard TabView, so the system places its bar: at the bottom of an iPhone, in the side strip of
 /// the iPhone Duo). New task is not a place: it is the compose button in the Tasks page's bar, as in Mail and Notes.
-enum MainTab: Hashable { case tasks, todos, issues, browser, settings }
+enum MainTab: String, Hashable { case tasks, todos, issues, browser, settings }
 
 struct TaskListView: View {
     @EnvironmentObject var store: Store
@@ -25,6 +44,8 @@ struct TaskListView: View {
     @State private var tab: MainTab = .tasks
     @ObservedObject private var push = Push.shared
     @Environment(\.horizontalSizeClass) private var sizeClass
+    /// Where the person was is opened again once per launch (LastOpen), not each time this view comes back.
+    private static var reopenTried = false
     @State private var section: Section4 = .input
     @State private var showNew = false
     /// "Share to…" (SharePicker.swift): something another app shared, for New task or one of my tasks.
@@ -39,6 +60,8 @@ struct TaskListView: View {
     /// The quick link (Settings › Behavior › Quick link, e.g. the team intranet): opens in an in-app Safari view, not the server browser.
     @AppStorage(QuickLink.key) private var quickLink = QuickLink.fallback
     @State private var showQuickLink = false
+    /// "Add server…" in the server switcher: the pairing screen as a sheet (Servers.swift).
+    @State private var addServer = false
     /// The page the server browser opens on (nil: what is open there).
     @State private var browserURL: String?
     /// The open task: the detail column of the split view (on one page it is pushed over the list).
@@ -98,7 +121,7 @@ struct TaskListView: View {
 
     var body: some View {
         // The tab bar's own taps go through this binding (a tab switched in code does not): only they tick.
-        TabView(selection: Binding(get: { tab }, set: { t in if t != tab { TabHaptic.tick() }; tab = t })) {
+        TabView(selection: Binding(get: { tab }, set: { t in if t != tab { Haptics.selection() }; tab = t })) {
             tasksPage
                 .tabItem { Label(tr("Tasks"), systemImage: "tray") }
                 .badge(store.needsInput.count)
@@ -196,6 +219,13 @@ struct TaskListView: View {
             }
         }
         .sheet(isPresented: $showSettings) { SettingsView() }
+        // Add server… (the pairing screen as a sheet), and another server becoming current (the switcher, Settings ›
+        // Server): the open task and the page beside it were the old server's. One modifier, so this long chain stays
+        // quick for the type checker.
+        .modifier(ServerSwitchEffects(store: store, current: store.pairing?.id, addServer: $addServer) {
+            if selected != nil { selected = nil }
+            if beside != nil { beside = nil }
+        })
         .fullScreenCover(isPresented: $showQuickLink) { if let u = QuickLink.url(quickLink) { SafariView(url: u).ignoresSafeArea() } }
         .fullScreenCover(isPresented: $showBrowser) { if let api = store.api { LiveBrowserView(api: api, url: browserURL) } }
         .sheet(isPresented: $showLogins) { NavigationStack { LoginsView().toolbar { ToolbarItem(placement: .confirmationAction) { Button(tr("Done")) { showLogins = false } } } } }
@@ -248,9 +278,34 @@ struct TaskListView: View {
             Button(tr("Open New task")) { showNew = true }
             Button(tr("Later"), role: .cancel) {}
         } message: { Text(store.failure ?? "") }
+        // Where the person was (LastOpen): saved on every change, opened again on a cold start.
+        .modifier(LastOpenTracking(selected: selected, tab: tab, fetched: store.fetched, reopen: reopenLast, save: saveLast))
         #if DEBUG
         .onAppear(perform: demo)
         #endif
+    }
+
+    private func saveLast() {
+        guard Self.reopenTried, !LastOpen.off else { return }
+        LastOpen.save(task: selected, tab: tab == .browser ? nil : tab.rawValue)
+    }
+
+    /// A cold start within the hour: the tab and the chat that were open, over the saved list. Not when a tapped
+    /// notification or link already opened something, and only once the list knows whether the task still exists.
+    private func reopenLast() {
+        guard !Self.reopenTried else { return }
+        guard !LastOpen.off else { Self.reopenTried = true; return }
+        // No list yet (no saved copy): wait for the first one from the server (onChange of fetched).
+        guard store.fetched else { return }
+        Self.reopenTried = true
+        guard selected == nil, push.openTask == nil, !push.openTodos,
+              let last = LastOpen.restore(LastOpen.load(), exists: { store.task($0) != nil }) else { return }
+        if let id = last.task {
+            section = chipOf(store.task(id)?.view ?? .input)
+            open(id)
+        } else if let t = last.tab.flatMap(MainTab.init(rawValue:)) {
+            tab = t == .todos || t == .issues ? todosTab : t
+        }
     }
 
     /// A keyboard on an iPad: ⌘1–⌘4 switch the tabs, ⌘R loads again. Holding ⌘ lists them (the buttons' titles).
@@ -275,7 +330,7 @@ struct TaskListView: View {
         // Not for the task I look at right now.
         guard let card = keys.first(where: { !seen.contains($0) && !(tab == .tasks && selected == $0.id) }) else { return }
         headsUp = card.id
-        UINotificationFeedbackGenerator().notificationOccurred(.warning)
+        Haptics.warning()
     }
 
     /// Undo's or Next's task from the note after a decision (the list's bar or the open task's pill).
@@ -451,6 +506,13 @@ struct TaskListView: View {
     }
 
     @ViewBuilder private var rows: some View {
+        // Transition banner while the pairing is over Tailscale; remove with the Tailscale code (TAS-298).
+        if let text = ServerInfo.tailscaleNotice(tailscale: store.pairing?.overTailscale == true) {
+            TailscaleNote(text: text)
+                .listRowInsets(EdgeInsets(top: 0, leading: 0, bottom: 6, trailing: 0))
+                .listRowBackground(Color.clear)
+                .listRowSeparator(.hidden)
+        }
         picker
         if store.multiplayer { whoseFilter }
         if store.shadowing {
@@ -675,7 +737,7 @@ struct TaskListView: View {
         let now = Date()
         let byPrio = todoBy == "priority"
         if !rows.isEmpty {
-            Picker(tr("Group the to-dos"), selection: $todoBy) {
+            Picker(tr("Group the to-dos"), selection: Haptics.ticking($todoBy)) {
                 Text(tr("By due date")).tag("due")
                 Text(tr("By priority")).tag("priority")
             }
@@ -748,7 +810,7 @@ struct TaskListView: View {
             TodoRowView(entry: r, group: store.todoGroup(r.group), agent: store.agentTask(of: r),
                         handOff: handing == r.id ? nil : { handOff(r) },
                         openAgent: { if let a = store.agentTask(of: r) { openFromTodo(a.id) } }) {
-                UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                Haptics.light()
                 withAnimation(.snappy) { _ = ticked.insert(r.id) }
                 Task {
                     await store.tickTodo(r, done: true)
@@ -766,7 +828,7 @@ struct TaskListView: View {
     private func handOff(_ r: TodoEntry) {
         guard handing == nil else { return }
         handing = r.id
-        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+        Haptics.light()
         Task {
             if let id = await store.handTodoToAgent(r) { openFromTodo(id) }
             handing = nil
@@ -777,7 +839,7 @@ struct TaskListView: View {
 
     private func doneRow(_ r: TodoEntry) -> some View {
         TodoRowView(entry: r, group: store.todoGroup(r.group), done: true) {
-            UIImpactFeedbackGenerator(style: .light).impactOccurred()
+            Haptics.light()
             Task { await store.tickTodo(r, done: false) }
         }
         .listRowBackground(Color.clear.raisedCard())
@@ -795,6 +857,10 @@ struct TaskListView: View {
             .navigationTitle(tr("Tasks"))
             .navigationBarTitleDisplayMode(.large)
             .toolbar {
+                // Two or more saved servers: the current one's name, a tap lists them all (switch, Add server…).
+                if store.servers.count > 1 {
+                    ToolbarItem(placement: .topBarLeading) { serverSwitcher }
+                }
                 if let u = QuickLink.url(quickLink) {
                     ToolbarItem(placement: .topBarTrailing) {
                         Button { showQuickLink = true } label: { Label(u.host ?? tr("Quick link"), systemImage: "building.2") }
@@ -805,6 +871,35 @@ struct TaskListView: View {
                         .keyboardShortcut("n")
                 }
             }
+    }
+
+    /// The server switcher (only with two or more saved servers): the current server with a chevron; its menu lists the
+    /// saved servers (the current one ticked) and Add server…. Reads `store.servers` and `store.pairing`, which change
+    /// only on a pair, switch or remove (no poll sets them).
+    private var serverSwitcher: some View {
+        let list = store.servers
+        let labels = Servers.labels(list)
+        let current = store.pairing?.id
+        let name = list.firstIndex { $0.id == current }.map { labels[$0] } ?? tr("Server")
+        return Menu {
+            ForEach(Array(list.enumerated()), id: \.element.id) { i, s in
+                Button {
+                    if s.id != current { store.switchServer(s.id) }
+                } label: {
+                    if s.id == current { Label(labels[i], systemImage: "checkmark") } else { Text(labels[i]) }
+                }
+            }
+            Divider()
+            Button { addServer = true } label: { Label(tr("Add server…"), systemImage: "plus") }
+        } label: {
+            HStack(spacing: 4) {
+                Text(name).font(.subheadline.weight(.semibold)).lineLimit(1).frame(maxWidth: 160, alignment: .leading)
+                Image(systemName: "chevron.down").font(.caption2.weight(.bold))
+            }
+            .foregroundStyle(Palette.ink)
+            .accessibilityLabel(tr("Server: {name}", ["name": name]))
+            .accessibilityHint(tr("Switch to another server"))
+        }
     }
 
     /// Shared server: mine (default) or everyone's tasks.
@@ -920,9 +1015,9 @@ struct TaskListView: View {
                 if !own {
                     EmptyView()
                 } else if t.status == "archived" {
-                    Button(tr("Unarchive")) { Task { await store.run(t.id, "unarchive") } }.tint(Palette.swipeQuiet)
+                    Button(tr("Unarchive")) { Haptics.selection(); Task { await store.run(t.id, "unarchive") } }.tint(Palette.swipeQuiet)
                 } else {
-                    Button(t.isWorkflow ? tr("To Workflows") : tr("Archive##verb")) { Task { await store.run(t.id, "archive") } }.tint(Palette.swipe)
+                    Button(t.isWorkflow ? tr("To Workflows") : tr("Archive##verb")) { Haptics.selection(); Task { await store.run(t.id, "archive") } }.tint(Palette.swipe)
                 }
             }
             // iPad: a right click (or a long press) on a row offers what the swipes do; a pointer cannot swipe.
@@ -932,9 +1027,10 @@ struct TaskListView: View {
                 if !own {
                     EmptyView()
                 } else if t.isReminded {
-                    Button(tr("Unremind")) { Task { await store.run(t.id, "unremind") } }.tint(Palette.swipeQuiet)
+                    Button(tr("Unremind")) { Haptics.selection(); Task { await store.run(t.id, "unremind") } }.tint(Palette.swipeQuiet)
                 } else if t.status != "archived" {
                     Button(tr("Remind 1h")) {
+                        Haptics.selection()
                         let until = remindIn(hours: 1)
                         Task { await store.run(t.id, "remind", body: ["until": until]) }
                         store.show(tr("Reminder set · back {when}", ["when": RemindTime.text(until)]), undoTask: t.id)
@@ -947,9 +1043,9 @@ struct TaskListView: View {
     @ViewBuilder private func rowMenu(_ t: TaskItem, own: Bool) -> some View {
         if t.status != "archived" {
             if store.isPinned(t) {
-                Button(tr("Unpin"), systemImage: "pin.slash") { Task { await store.setPin(t, false) } }
+                Button(tr("Unpin"), systemImage: "pin.slash") { Haptics.selection(); Task { await store.setPin(t, false) } }
             } else {
-                Button(tr("Pin"), systemImage: "pin") { Task { await store.setPin(t, true) } }
+                Button(tr("Pin"), systemImage: "pin") { Haptics.selection(); Task { await store.setPin(t, true) } }
             }
         }
         if t.status != "archived" {
@@ -1206,7 +1302,7 @@ struct PriorityHeadsUp: View {
                         .background(Palette.ink, in: Capsule())
                 }
             }
-            .buttonStyle(.plain)
+            .buttonStyle(PressableStyle())
         }
         .padding(.leading, 16).padding(.trailing, 12).padding(.vertical, 12)
         .background(Palette.surface)
@@ -1306,7 +1402,7 @@ struct SectionChips: View {
     @ViewBuilder private var chips: some View {
         ForEach(sections) { s in
             let on = s == section
-            Button { withAnimation(.snappy) { section = s } } label: {
+            Button { if s != section { Haptics.selection() }; withAnimation(.snappy) { section = s } } label: {
                 HStack(spacing: 6) {
                     Text(label(s))
                     if attention(s) {
@@ -1321,7 +1417,7 @@ struct SectionChips: View {
                     .foregroundStyle(on ? Palette.onInk : Palette.inkMuted)
                     .fixedSize()
             }
-            .buttonStyle(.plain)
+            .buttonStyle(PressableStyle())
             .id(s)
         }
     }
@@ -1443,7 +1539,7 @@ struct ViewChips: View {
     private var workingChip: Bool { store.me?.workingChip == true }
 
     var body: some View {
-        Picker(tr("View"), selection: $section) {
+        Picker(tr("View"), selection: Haptics.ticking($section)) {
             ForEach(shownChips) { s in Text(label(s)).tag(s) }
         }
         .pickerStyle(.segmented)
@@ -1508,7 +1604,7 @@ struct ViewChips: View {
 struct WhoFilter: View {
     @EnvironmentObject var store: Store
     var body: some View {
-        Picker(tr("Show"), selection: $store.who) {
+        Picker(tr("Show"), selection: Haptics.ticking($store.who)) {
             ForEach(Store.Who.allCases, id: \.self) { Text(tr($0.rawValue)).tag($0) }
         }
         .pickerStyle(.segmented)
@@ -1518,14 +1614,16 @@ struct WhoFilter: View {
     }
 }
 
-/// The tick of a tab tapped in the tab bar; one generator, kept ready for the next tap.
-@MainActor
-enum TabHaptic {
-    private static var generator: UISelectionFeedbackGenerator?
-    static func tick() {
-        let g = generator ?? UISelectionFeedbackGenerator()
-        generator = g
-        g.selectionChanged()
-        g.prepare()
+/// TaskListView's server switch effects: the Add server… sheet and the reset when another server became current.
+private struct ServerSwitchEffects: ViewModifier {
+    let store: Store
+    let current: String?
+    @Binding var addServer: Bool
+    let onSwitch: () -> Void
+
+    func body(content: Content) -> some View {
+        content
+            .sheet(isPresented: $addServer) { NavigationStack { PairView(onClose: { addServer = false }) }.environmentObject(store) }
+            .onChange(of: current) { _, _ in onSwitch() }
     }
 }

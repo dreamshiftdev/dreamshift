@@ -37,7 +37,7 @@ taskdesk gateway login <name> --finish '<the address the browser was sent to>'
 # {"connector":"…","ok":true}    on failure: {"ok":false,"error":"…"} and exit 1
 ```
 
-`--start` registers a client for that redirect when needed (dynamic client registration; reused for the same redirect), keeps the PKCE verifier in `gateway-pending.json` (600, 15 minutes, by `state`) and prints only what the browser needs. `--redirect` must be `https`, or `http` on `localhost`/`127.0.0.1`; without it the redirect is `http://localhost:53682/callback`. The app sends the browser to `url`, receives the redirect, and passes its full address to `--finish`, which checks the state, exchanges the code and saves the login for the gateway. No token or verifier is ever printed.
+`--start` registers a client for that redirect when needed (dynamic client registration; reused for the same redirect), keeps the PKCE verifier and the token endpoint it found in `gateway-pending.json` (600, 15 minutes, by `state`) and prints only what the browser needs. `--redirect` must be `https`, or `http` on `localhost`/`127.0.0.1`; without it the redirect is `http://localhost:53682/callback`. The app sends the browser to `url`, receives the redirect, and passes its full address to `--finish`, which checks the state, exchanges the code at that token endpoint and saves the login for the gateway. No token or verifier is ever printed.
 
 ### JSON for tools
 
@@ -137,7 +137,7 @@ Taskdesk multiplayer: each person has a Linux user `td-<person>` on the server, 
 
 ## Keys on Linux
 
-On Linux (or with `TASKDESK_KIT_SECRETS=file`) every `secret` command uses the file store instead of the Keychain: `secrets.json` (600) in the kit's folder; `taskdesk headers`, `run` and `apply` read it the same way.
+With Taskdesk running, every `secret` command reads and stores keys in the person's vaults (Settings › Secrets, [docs/secrets.md](../../docs/secrets.md)) over the kit's link to the service, at the key's level. The kit's own store holds the link, the gateway key and the keys from before the move (read only until 2027-06-30): on Linux (or with `TASKDESK_KIT_SECRETS=file`) `secrets.json` (600) in the kit's folder instead of the Keychain; `taskdesk headers`, `run` and `apply` read through the same function.
 
 ```bash
 taskdesk secret where                     # where the keys are
