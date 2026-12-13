@@ -363,7 +363,7 @@ set_env "$ENV_FILE" TASKDESK_MESH_CONTROL "$CONTROL" && touch_env=1
 set_env "$ENV_FILE" TASKDESK_MESH_NAME "$MESH_NAME" && touch_env=1
 set_env "$ENV_FILE" TASKDESK_TAILSCALE_BIN /usr/local/bin/taskdesk-tailscale && touch_env=1
 set_env "$ENV_FILE" TASKDESK_SIGNIN_PORT "$SIGNIN_PORT" && touch_env=1
-set_env "$ENV_FILE" TASKDESK_SIGNIN_ADDR "${PUBLIC_IP:-0.0.0.0}" && touch_env=1
+set_env "$ENV_FILE" TASKDESK_SIGNIN_ADDR "${BIND_IP:-0.0.0.0}" && touch_env=1
 hosts="$(sed -n 's/^TASKDESK_PUBLIC_HOSTS=//p' "$ENV_FILE" 2>/dev/null | tail -1 || true)"
 case ",$hosts," in
   *",$MESH_NAME,"*) ;;
