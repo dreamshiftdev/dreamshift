@@ -80,7 +80,7 @@ import { chatNotesDir, chatNotesShown } from './whatsapp.ts';
 import { linkedLabels } from './channels.ts';
 import { kitHome, kitJson, kitText } from './kit.ts';
 import { CALLER, dropEngineServers, handleEngineMcp, registerEngineServers, setTaskdeskHandler, type SdkServer } from './enginemcp.ts';
-import { LoopHttpError, askOnce, runLoop, type ExternalTool, type LoopOptions, type LoopUsage } from './agentloop.ts';
+import { LoopHttpError, askOnce, lineCount, runLoop, type ExternalTool, type LoopOptions, type LoopUsage } from './agentloop.ts';
 import { loopFunctionName, loopEndpoint, loopInstructions, loopWindow, LOOP_NOTE, loopIntro } from './loopturn.ts';
 import { loopGuard } from './loophooks.ts';
 import { limitIsAccountWide, limitStops, noteRateLimit } from './accounts.ts';
@@ -1014,10 +1014,8 @@ function summarizeInput(name: string, input: Record<string, unknown>): string {
   return json.length > 160 ? `${json.slice(0, 157)}…` : json;
 }
 
-const lineCount = (v: unknown) => (typeof v === 'string' && v.length ? v.split('\n').length : 0);
-
 /** Lines added and removed, and the file, for edits: the chat shows "+12 −3" like Claude Code. */
-function toolStats(name: string, input: Record<string, unknown>): { file?: string; added?: number; removed?: number } {
+export function toolStats(name: string, input: Record<string, unknown>): { file?: string; added?: number; removed?: number } {
   const file = typeof input.file_path === 'string' ? input.file_path : typeof input.notebook_path === 'string' ? input.notebook_path : undefined;
   if (name === 'Write') return { file, added: lineCount(input.content), removed: 0 };
   if (name === 'Edit') return { file, added: lineCount(input.new_string), removed: lineCount(input.old_string) };

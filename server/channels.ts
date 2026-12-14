@@ -626,7 +626,9 @@ export async function inbound(person: string | null, ch: ChannelId, m: InMsg): P
   if (person !== null && isMultiplayer() && !getPerson(person)) return;
   if (m.pick && m.card && !cardOpen(person, m.card)) return void say(person, ownWords(person, 'That question is closed already.'), [], { log: false, via: channel(ch) });
   if (chatState(person).via !== ch) writeChatState(person, { via: ch });
-  let text = m.text.trim();
+  // The person's own words: commands and picks are read from these, without the quote.
+  const own = m.text.trim();
+  let text = own;
   if (m.quoted?.trim()) {
     const qt = m.quoted.trim();
     text = `(Replying to: "${qt.length > 300 ? `${qt.slice(0, 299)}…` : qt}")\n${text}`;
@@ -638,7 +640,7 @@ export async function inbound(person: string | null, ch: ChannelId, m: InMsg): P
   const at = Date.now();
   if (voice) void voiceResult(voice).then((r) => appendChat(person, { at, from: 'person', ref, text: joinVoice(text, r.text) || '(voice message, not transcribed)', voice: true }), () => {});
   else appendChat(person, { at, from: 'person', ref, text });
-  await deliver(person, text, voice, ref, ch);
+  await deliver(person, text, voice, ref, ch, m.files?.length ? text : own);
 }
 
 /** Commands the person can write instead of a message. */
@@ -650,13 +652,13 @@ const inboundNow = new Set<string>();
 const startingFor = new Set<string>();
 
 /** The person's message into the chat task (starting it when there is none). */
-export async function deliver(person: string | null, text: string, voice?: string, ref?: number, ch?: ChannelId) {
+export async function deliver(person: string | null, text: string, voice?: string, ref?: number, ch?: ChannelId, own = text) {
   const ctx: Ctx = person ? { person, actor: { kind: 'person', person } } : { person: null, actor: { kind: 'system' } };
   const st = chatState(person);
   const live = (t: Task | undefined): t is Task => !!t && (person === null || t.owner === person);
   const task = st.taskId ? getTask(st.taskId) : undefined;
   // The whole message is the command ("/new", Telegram's "/new@my_bot"); "/new idea: …" is a message.
-  const cmd = !voice ? COMMANDS[text.trim().toLowerCase().replace(/@\w+$/, '')] : undefined;
+  const cmd = !voice ? COMMANDS[own.trim().toLowerCase().replace(/@\w+$/, '')] : undefined;
   if (cmd === 'help') return say(person, `${ownWords(person, 'Write or speak to me like in any chat. Numbers answer my questions and pick next steps.')}\n${ownWords(person, channel(ch)?.commands ?? '/new: start a fresh chat\n/stop: stop what I am doing')}`);
   if (cmd === 'new') {
     newChat(person);
@@ -671,8 +673,9 @@ export async function deliver(person: string | null, text: string, voice?: strin
   if (live(task)) {
     inboundNow.add(task.id);
     try {
-      const r = routeReply(getEvents(task.id), text, voice);
-      if (ref && r.action === 'reply' && r.body.text === text) r.body.text = `[#${ref}] ${text}`.trim();
+      const r = routeReply(getEvents(task.id), own, voice);
+      // An ordinary message (not a pick) goes with its quote and number.
+      if (r.action === 'reply' && r.body.text === own) r.body.text = ref ? `[#${ref}] ${text}`.trim() : text;
       const res = await callApi(ctx, 'POST', `/api/tasks/${task.id}/${r.action}`, { ...r.body, mode: 'continue' });
       if (res.status < 400) return;
       // A next step that cannot be picked any more: send it as a plain message.

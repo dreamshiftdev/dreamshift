@@ -206,3 +206,11 @@ test('Taskdesk’s own replies in the chat follow the person’s language: a com
     ],
   );
 });
+
+test('a command sent as a reply to a message still works', async () => {
+  sent.length = 0;
+  await ch.inbound(null, 'email', { text: '/help', quoted: 'Done. What next?' });
+  await settle();
+  assert.equal(sent.length, 1);
+  assert.match(sent[0].parts.join('\n'), /\/new/);
+});

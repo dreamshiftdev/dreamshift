@@ -1159,3 +1159,10 @@ test('imageLimit: a model that takes fewer images than the session holds starts 
   assert.equal(imageLimit(['I found that the site has more images than the limit of 4.']), null);
   assert.equal(imageLimit(['API Error: 400 invalid model', 'Claude Code process exited with code 1']), null);
 });
+
+test('toolStats: "+N −M" counts lines as git does; a final newline starts no line', async () => {
+  const { toolStats } = await import('./runner.ts');
+  assert.deepEqual(toolStats('Write', { file_path: '/p/a.ts', content: 'a\nb\n' }), { file: '/p/a.ts', added: 2, removed: 0 });
+  assert.deepEqual(toolStats('Edit', { file_path: '/p/a.ts', old_string: 'a', new_string: 'a\nb' }), { file: '/p/a.ts', added: 2, removed: 1 });
+  assert.deepEqual(toolStats('MultiEdit', { file_path: '/p/a.ts', edits: [{ old_string: 'x\n', new_string: 'y\nz\n' }, { old_string: 'q', new_string: '' }] }), { file: '/p/a.ts', added: 2, removed: 2 });
+});
