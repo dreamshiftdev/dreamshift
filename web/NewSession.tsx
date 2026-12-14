@@ -1,10 +1,10 @@
 // Start a task like a new session in Claude Code desktop: a big composer in the middle, folder and model in its bar.
-import { type Draft, openDraft, read, saveDraft, write } from './newdraft.ts';
+import { type Draft, openDraft, read, saveDraft, shownError, write } from './newdraft.ts';
 import { modKey } from './keys.ts';
 import { RefChips, useAttachments } from './Attach.tsx';
 import { cutLine, dropRef, goneRefs, insertRef, plainRefs, promptFirstLine } from './imagerefs.ts';
 import { type ReactElement, useEffect, useMemo, useRef, useState } from 'react';
-import { api, type GitInfo, type SidebarProject, type Task, type VoiceMeta } from './api.ts';
+import { api, isViewOnly, onViewOnly, VIEW_ONLY, type GitInfo, type SidebarProject, type Task, type VoiceMeta } from './api.ts';
 import { createModelFields, resolveSessionModel } from './defaultModel.ts';
 import { AUTO_PICK, isAutoPick, providerCan, syncDefaultModel, useModels, type Pick } from './Models.tsx';
 import { ModelPicker, optionsOf } from './ModelPicker.tsx';
@@ -199,7 +199,13 @@ export function NewSession({ onCancel, onStart, waiting, onTake, developer = tru
   const [incognitoOn, setIncognitoOn] = useState(false);
   const incognito = incognitoOn && canIncognito;
   const [privateError, setPrivateError] = useState<string | null>(null);
-  const error = privateError ?? draft.error;
+  // Follows the live connection (api.ts setViewOnly), so an "Offline" refusal goes once Taskdesk is back.
+  const [viewOnly, setViewOnlyState] = useState(isViewOnly);
+  useEffect(() => {
+    setViewOnlyState(isViewOnly());
+    return onViewOnly(setViewOnlyState);
+  }, []);
+  const error = shownError(privateError ?? draft.error, viewOnly, VIEW_ONLY);
   const textRef = useRef<HTMLTextAreaElement>(null);
   // Enter or R on the New task page while its text field lost focus (App's key handler sends it).
   useEffect(() => {
