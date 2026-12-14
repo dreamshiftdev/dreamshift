@@ -62,6 +62,7 @@ import { remindAtOf } from '../../web/when.ts';
 import { priorityFor, priorityLeft } from '../../web/priority.ts';
 import { claimVoice, joinVoice, voiceOf, voiceResult, voiceTask, type VoiceRef } from '../voice.ts';
 import { claudeCodeReply } from '../movedsignin.ts';
+import { clip } from '../../web/imagerefs.ts';
 
 /** What a request to /api/tasks/<id>/<action> does, for authz.ts. */
 /** A reminder time for an activity row: "Mon 21 Nov, 09:00", in the time zone of the app that set it (`tz`), else
@@ -108,7 +109,7 @@ export function resolveRemind(task: Task, body: Record<string, unknown>, now = D
       })
     : Number(at);
   if (until === null || !Number.isFinite(until) || until <= now) return { error: 'Pick a time in the future.' };
-  return { until, then: reply ? { reply, ...(askId ? { askId } : {}) } : null, ...(title ? { title: title.slice(0, 90) } : {}) };
+  return { until, then: reply ? { reply, ...(askId ? { askId } : {}) } : null, ...(title ? { title: clip(title, 90) } : {}) };
 }
 
 /**
@@ -647,6 +648,13 @@ async function answerProposal(ctx: Ctx, task: Task, card: AskEv, choice: string,
       void send(task.id, `${userName()} keeps your budget at $${now?.bot?.budget ?? p.from}/month (not $${p.usd}). Go on within it.`, 'continue', 'system');
       return { status: 200, body: { ok: true } };
     }
+    // A card can have waited while the person raised the budget by hand: approving it never lowers the budget.
+    const current = now.bot.budget;
+    if (p.usd <= current) {
+      activity(task.id, 'schedule', `Budget stays $${current}/month (the card asked for $${p.usd}/month)`, { by: byOf(ctx, task.id) });
+      void send(task.id, `${userName()} approved the old budget card, but your budget is already $${current}/month (it asked for $${p.usd}/month), so it stays $${current}/month. Go on within it.`, 'continue', 'system');
+      return { status: 200, body: { ok: true } };
+    }
     updateTask(task.id, { bot: { ...now.bot, budget: p.usd } });
     activity(task.id, 'schedule', `Bot changed: budget $${p.usd}/month (approved)`, { by: byOf(ctx, task.id) });
     void send(task.id, `${userName()} approved your budget: now $${p.usd}/month.`, 'continue', 'system');
@@ -956,8 +964,8 @@ export function register(router: Router) {
         const again = asked ? getTask(asked) : undefined;
         if (again) return again.prompt === prompt && again.owner === origin(ctx).owner ? json(res, 200, again) : json(res, 409, { error: 'This task id is taken.' });
         // The WhatsApp chat (whatsapp.ts) starts its task here too: it is marked, so the agent knows where it writes.
-        const channel = body.channel === 'whatsapp' ? ({ channel: 'whatsapp', title: typeof body.title === 'string' && body.title.trim() ? body.title.trim().slice(0, 60) : 'WhatsApp' } as const) : {};
-        const task = createTask({ id: asked, prompt, cwd, provider, model, traits, ...(auto ? { route: { pick: 'pending' } as const } : {}), ...(place === AUTO ? {} : { place }), ...(voice && !prompt ? { title: VOICE_TITLE } : {}), ...(fromTodo ? { title: fromTodo.todo.text.slice(0, 90) } : {}), ...channel, ...origin(ctx) });
+        const channel = body.channel === 'whatsapp' ? ({ channel: 'whatsapp', title: typeof body.title === 'string' && body.title.trim() ? clip(body.title.trim(), 60) : 'WhatsApp' } as const) : {};
+        const task = createTask({ id: asked, prompt, cwd, provider, model, traits, ...(auto ? { route: { pick: 'pending' } as const } : {}), ...(place === AUTO ? {} : { place }), ...(voice && !prompt ? { title: VOICE_TITLE } : {}), ...(fromTodo ? { title: clip(fromTodo.todo.text, 90) } : {}), ...channel, ...origin(ctx) });
         if (project) {
           const sidebar = getSettings(ctx.person).sidebar;
           try {
@@ -1697,7 +1705,7 @@ export function register(router: Router) {
           const job = jobs.find((j) => j.id === body.jobId);
           if (!job) return json(res, 404, { error: 'No such scheduled run.' });
           const patch: Partial<typeof job> = {};
-          if (body.title !== undefined) patch.title = typeof body.title === 'string' && body.title.trim() ? body.title.trim().slice(0, 48) : undefined;
+          if (body.title !== undefined) patch.title = typeof body.title === 'string' && body.title.trim() ? clip(body.title.trim(), 48) : undefined;
           // One plain sentence on what the job checks or does (a Bot's work list shows it).
           if (body.about !== undefined) patch.about = typeof body.about === 'string' && body.about.trim() ? body.about.replace(/\s+/g, ' ').trim().slice(0, 200) : undefined;
           if (body.gate !== undefined) {
@@ -1817,7 +1825,7 @@ export function register(router: Router) {
           return json(res, 200, { ok: true });
         }
         if (action === 'rename') {
-          const title = String(body.title ?? task.title).slice(0, 90);
+          const title = clip(String(body.title ?? task.title), 90);
           if (title !== task.title) activity(task.id, 'rename', `Renamed to “${title}”`, { by: byOf(ctx, task.id) });
           updateTask(task.id, { title });
           return json(res, 200, { ok: true });

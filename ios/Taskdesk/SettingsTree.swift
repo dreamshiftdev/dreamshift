@@ -368,6 +368,7 @@ enum SettingsTree {
         static let liveView = "Live view" // i18n-ignore
         static let exits = "Network exit per site" // i18n-ignore
         static let signOut = "Sign out after each task" // i18n-ignore
+        /// On the child pages Network exit per site and Sign out after each task (not in the spec).
         static let addSite = "Add a site" // i18n-ignore
         /// On the child page Network exit per site (not in the spec, like the web's `browser-sites`).
         static let otherSites = "All other sites" // i18n-ignore
@@ -375,8 +376,7 @@ enum SettingsTree {
         static let yourChrome = "Your Chrome" // i18n-ignore
         static let retryBrowser = "Retry failed browser steps on my computer" // i18n-ignore
         static let groups = [
-            Group(title: "", rows: [liveView, exits]),
-            Group(title: signOut, rows: [addSite]),
+            Group(title: "", rows: [liveView, exits, signOut]),
             Group(title: yourChrome, rows: [yourChrome, retryBrowser]),
         ]
     }
