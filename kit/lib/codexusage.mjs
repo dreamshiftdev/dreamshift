@@ -33,7 +33,7 @@ function readLine(line, threadId, turnId, rows) {
 
 export async function codexUsageRows(file, threadId, turnId, account) {
   if (typeof file !== 'string' || !path.isAbsolute(file) || !uuid.test(threadId) || !uuid.test(turnId)) return []
-  if (account !== undefined && !/^(?:codex-\d{1,34}|shared-td-[a-z0-9-]{1,30}(?:-codex-\d{1,34})?)$/.test(account)) return []
+  if (account !== undefined && !/^(?:codex-\d{1,34}|shared-td-[a-z][a-z0-9-]{0,30}(?:-codex-\d{1,34})?)$/.test(account)) return []
   const home = path.resolve(process.env.CODEX_HOME || path.join(homedir(), '.codex'))
   const parts = path.resolve(file).split(path.sep)
   const relative = parts.splice(-5).join('/')

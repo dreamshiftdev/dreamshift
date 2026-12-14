@@ -40,6 +40,8 @@ export type RunAsOpts = { cwd: string; env?: Record<string, string>; secrets?: R
 export type IncognitoEngine = 'claude' | 'agy' | 'codex' | `acp-${string}`;
 /** An account id the wrapper takes (`--account`). */
 export const ACCOUNT_ID = /^(?=.{1,40}$)[a-z0-9]+(-[a-z0-9]+)*$/;
+// A Codex history read can use the owner's existing shared home. Its name combines a user and an account id.
+const SHARED_CODEX_HOME = /^shared-td-[a-z][a-z0-9-]{0,30}(?:-codex-[0-9]{1,34})?$/;
 /** The sudo process; `unit` is the systemd unit the command runs in (generated when opts.unit was not given). */
 export type RunAsChild = ChildProcess & { unit: string };
 
@@ -115,7 +117,7 @@ export function runAsCommand(person: RunAsPerson, mode: RunAsMode, argv: string[
   const engine = opts.engine ?? 'claude';
   if (opts.engine !== undefined && (mode !== 'incognito' || !(['claude', 'agy', 'codex'].includes(engine) || (WRAPPER_MODES as string[]).includes(engine)))) throw new Error(`runAs: bad engine ${opts.engine} for mode ${mode}`);
   const accountOk = ['codex', 'agy', 'pty'].includes(mode) || (mode === 'incognito' && engine === 'agy');
-  if (opts.account !== undefined && (!accountOk || !ACCOUNT_ID.test(opts.account))) throw new Error(`runAs: bad account ${opts.account} for mode ${mode}`);
+  if (opts.account !== undefined && (!accountOk || !(ACCOUNT_ID.test(opts.account) || (mode === 'codex' && SHARED_CODEX_HOME.test(opts.account))))) throw new Error(`runAs: bad account ${opts.account} for mode ${mode}`);
   if (opts.sharedFrom !== undefined && (!['codex', 'agy'].includes(mode) || !USER.test(opts.sharedFrom))) throw new Error(`runAs: bad sharedFrom ${opts.sharedFrom} for mode ${mode}`);
   const envArgs: string[] = [];
   for (const [k, v] of Object.entries(opts.env ?? {})) {
