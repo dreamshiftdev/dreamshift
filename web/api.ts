@@ -414,8 +414,16 @@ export type ChatEvent = { id: string; at: number; hidden?: 'rewound' | 'cancelle
  */
 let viewOnly = false;
 export const VIEW_ONLY = "Offline: view only. Nothing is sent until Taskdesk is reachable again.";
+const viewOnlyListeners = new Set<(v: boolean) => void>();
 export function setViewOnly(v: boolean) {
+  if (viewOnly === v) return;
   viewOnly = v;
+  for (const fn of viewOnlyListeners) fn(v);
+}
+/** Follow the live view-only state (e.g. a hint that must end when the connection is back). Returns the unsubscribe. */
+export function onViewOnly(fn: (v: boolean) => void): () => void {
+  viewOnlyListeners.add(fn);
+  return () => viewOnlyListeners.delete(fn);
 }
 export function isViewOnly() {
   return viewOnly;
