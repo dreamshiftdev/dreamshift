@@ -29,6 +29,10 @@ test("fillSnippet: known variables filled, fields and unknown ones stay, case-in
   assert.equal(r.body, "Hi Ana,\n\nWe meet {Day} at {time}. Ana, see you!\nSam");
   assert.equal(r.subject, "{company} x Sam");
   assert.deepEqual(r.fields, ["day", "time"]);
+  // The subject's own fields, so the cursor can go there first.
+  assert.deepEqual(r.subjectFields, ["company"]);
+  assert.deepEqual(fillSnippet({ body: "{day}", subject: "For {first_name}" }, { first_name: "Ana" }).subjectFields, []);
+  assert.deepEqual(fillSnippet({ body: "{day}" }, {}).subjectFields, []);
   // A variable without a value is a field like any other.
   assert.deepEqual(fillSnippet({ body: "Hi {first_name}" }, {}).fields, ["first_name"]);
   assert.deepEqual(varsIn("{a} {b} {a} {not a var} {}"), ["a", "b"]);

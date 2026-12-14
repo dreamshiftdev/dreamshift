@@ -118,11 +118,12 @@ export function fillText(text: string, vars: Vars): string {
   });
 }
 
-/** A snippet filled for one compose: the body and subject with the variables in, and the {fields} still to fill. */
-export function fillSnippet(s: Pick<Snippet, "body" | "subject">, vars: Vars): { body: string; subject?: string; fields: string[] } {
+/** A snippet filled for one compose: the body and subject with the variables in, and the {fields} still to fill
+ *  in each. */
+export function fillSnippet(s: Pick<Snippet, "body" | "subject">, vars: Vars): { body: string; subject?: string; fields: string[]; subjectFields: string[] } {
   const body = fillText(s.body, vars);
   const subject = s.subject ? fillText(s.subject, vars) : undefined;
-  return { body, ...(subject ? { subject } : {}), fields: varsIn(body) };
+  return { body, ...(subject ? { subject } : {}), fields: varsIn(body), subjectFields: varsIn(subject ?? "") };
 }
 
 /** Where the cursor goes after an insert or on Tab: the next {field} of `fields` after `from` (wrapping around; with

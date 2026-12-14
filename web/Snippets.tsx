@@ -3,6 +3,7 @@
 //   typed at a word's start opens the picker (fuzzy search, ↑/↓, ↵ or Tab, Esc). A pick fills the variables from the
 //   compose ({first_name} and {name} of the first person it goes to, {my_name}, {date}), hands To, Cc, Bcc and the
 //   subject to the compose (`onApply`), and puts the cursor on the first {field} left; Tab and ⇧Tab move between them.
+//   New mail's subject comes first when it took the snippet's and has fields; Tab after its last goes on in the text.
 // - SaveSnippet: "Save as snippet" from a compose (a small dialog: the name).
 // - SnippetsPage (#/inbox/snippets): make, change and delete them.
 // ⌘K's Insert snippet goes to the compose the person typed in last (`activeBox`).
@@ -70,7 +71,7 @@ export const requestNewSnippet = (s: Partial<Snippet> = {}) => void (pendingNew 
 
 type Picker = { mode: "typed" | "cmd"; start: number; end: number; query: string };
 
-export function SnippetBox({ box, text, setText, to, onApply, saveFrom }: {
+export function SnippetBox({ box, text, setText, to, onApply, saveFrom, subject }: {
   box: React.RefObject<HTMLTextAreaElement | null>;
   text: string;
   setText: (v: string) => void;
@@ -79,6 +80,8 @@ export function SnippetBox({ box, text, setText, to, onApply, saveFrom }: {
   onApply?: (a: SnippetApply) => void;
   /** What Save as snippet keeps besides the text (New mail: subject and recipients). */
   saveFrom?: () => Partial<Snippet>;
+  /** The compose's subject field (New mail): the {fields} of a snippet's subject are filled in there. */
+  subject?: React.RefObject<HTMLInputElement | null>;
 }) {
   const tr = useT();
   const { list, myName } = useSnippets();
@@ -92,12 +95,14 @@ export function SnippetBox({ box, text, setText, to, onApply, saveFrom }: {
   const [saving, setSaving] = useState<Partial<Snippet> | null>(null);
   // Fields of the snippet put in last that are still {…} in the text: Tab moves between them.
   const fields = useRef<string[]>([]);
+  // The same for the subject, until Tab leaves its last one.
+  const subjectFields = useRef<string[]>([]);
   // A ";word" the person closed with Esc stays closed (its start).
   const dismissed = useRef(-1);
   const hits = useMemo(() => (picker ? matchSnippets(list, picker.query, 8) : []), [picker, list]);
   useEffect(() => setActive(0), [picker?.query]);
-  const latest = useRef({ text, setText, to, onApply, myName, hits, active, picker, saveFrom });
-  latest.current = { text, setText, to, onApply, myName, hits, active, picker, saveFrom };
+  const latest = useRef({ text, setText, to, onApply, myName, hits, active, picker, saveFrom, subject });
+  latest.current = { text, setText, to, onApply, myName, hits, active, picker, saveFrom, subject };
 
   const pick = useCallback((s: Snippet | undefined) => {
     const L = latest.current;
@@ -113,6 +118,9 @@ export function SnippetBox({ box, text, setText, to, onApply, saveFrom }: {
     if (s.cc) extra.cc = s.cc;
     if (s.bcc) extra.bcc = s.bcc;
     if (f.subject) extra.subject = f.subject;
+    // The compose takes the subject only while its own is empty (MailCompose.tsx applySnippet).
+    const subj = L.subject?.current;
+    subjectFields.current = subj && !subj.value.trim() ? f.subjectFields : [];
     if (Object.keys(extra).length) L.onApply?.(extra);
     fields.current = f.fields;
     // After React put the text in: the first field left, else the end of the snippet.
@@ -121,6 +129,9 @@ export function SnippetBox({ box, text, setText, to, onApply, saveFrom }: {
       const r = nextField(box.value, at, f.fields);
       if (r && r[0] < at + f.body.length) box.setSelectionRange(r[0], r[1]);
       else box.setSelectionRange(at + f.body.length, at + f.body.length);
+      // The subject's fields come first; the text keeps its selection for the Tab after them.
+      const s1 = subj && nextField(subj.value, 0, subjectFields.current);
+      if (s1) subj.focus(), subj.setSelectionRange(s1[0], s1[1]);
     });
   }, [el]);
 
@@ -174,9 +185,25 @@ export function SnippetBox({ box, text, setText, to, onApply, saveFrom }: {
         el.setSelectionRange(r[0], r[1]);
       }
     };
+    // Tab / ⇧Tab in the subject: its next or previous {field}; after the last one, the text's first.
+    const subj = latest.current.subject?.current;
+    const subjKey = (e: KeyboardEvent) => {
+      if (!subj || e.key !== "Tab" || e.metaKey || e.ctrlKey || e.altKey || e.isComposing || !subjectFields.current.length) return;
+      const from = (e.shiftKey ? subj.selectionStart : subj.selectionEnd) ?? 0;
+      const r = nextField(subj.value, from, subjectFields.current, e.shiftKey);
+      const more = r && (e.shiftKey ? r[0] < from : r[0] >= from); // nextField wraps around, the subject does not
+      if (!more && e.shiftKey) return;
+      e.preventDefault();
+      e.stopPropagation();
+      if (more) return subj.setSelectionRange(r[0], r[1]);
+      subjectFields.current = [];
+      el.focus();
+    };
     el.addEventListener("focus", focus);
     el.addEventListener("keydown", key);
+    subj?.addEventListener("keydown", subjKey);
     return () => {
+      subj?.removeEventListener("keydown", subjKey);
       el.removeEventListener("focus", focus);
       el.removeEventListener("keydown", key);
       if (activeBox === me) activeBox = null;

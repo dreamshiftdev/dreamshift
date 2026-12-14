@@ -271,7 +271,7 @@ export function MailCompose({ sources, filtered, flash, onSent }: { sources: Inb
             <RemindControl value={remind} onChange={setRemind} open={remindOpen} setOpen={setRemindOpen} keyHint="⌘⇧H" />
             <span className="mc-note muted">{tr("Esc closes, the draft stays.")}</span>
             <span className="mc-sp" />
-            <SnippetBox box={body} text={draft.text} setText={(v) => set({ text: v })} to={draft.to} onApply={applySnippet} saveFrom={() => ({ subject: draft.subject, to: draft.to, cc: draft.cc, bcc: draft.bcc })} />
+            <SnippetBox box={body} text={draft.text} setText={(v) => set({ text: v })} to={draft.to} subject={subject} onApply={applySnippet} saveFrom={() => ({ subject: draft.subject, to: draft.to, cc: draft.cc, bcc: draft.bcc })} />
           </>
         )}
       </footer>
