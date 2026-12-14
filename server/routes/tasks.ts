@@ -47,7 +47,7 @@ import { purgeBox, purgeTaskTmp, runAs, stopRunAs, tmpKeyForTask, unitForTask, w
 import { boxFor, incognitoAvailable, incognitoEngineProblem, INCOGNITO_ONLY_HERE } from '../incognito.ts';
 import { keepSeparate, keepTogether, mergeMessage, proposeMacMove } from '../streams.ts';
 import { MAC_PLACE } from '../macplace.ts';
-import { AUTO_FOLDER, aboutFolder, defaultFolderOf, facts, makeRepo, projectsRoot, readChoice, rules, within, type Candidate, type FolderChoice } from '../folderpick.ts';
+import { AUTO_FOLDER, aboutFolder, defaultFolderOf, facts, makeRepo, mergeFolderCandidates, projectsRoot, promptFolders, readChoice, rules, within, type Candidate, type FolderChoice } from '../folderpick.ts';
 import os from 'node:os';
 import { CHAT_WINDOW, FULL_WINDOW, compactWindow } from '../env.ts';
 import { SLASH_OUT, slashOutput, type SlashData, type SlashOutName } from '../slashout.ts';
@@ -451,9 +451,8 @@ async function chooseFolder(ctx: Ctx, task: Task, me: Person | undefined): Promi
   const fallback = defaultFolderOf(getSettings(task.owner ?? null).defaultFolder, home) ?? root;
   // Only what each folder is about, no titles of earlier tasks there: a folder is picked when the prompt names it,
   // never because earlier tasks there were on a similar topic.
-  const candidates: Candidate[] = folders(ctx)
-    .filter((f) => f.path !== home)
-    .slice(0, 40)
+  const discovered = folders(ctx).filter((f) => f.path !== home);
+  const candidates: Candidate[] = mergeFolderCandidates(discovered, promptFolders(task.prompt, home))
     .map((f) => ({ path: f.path, recent: f.recent, about: aboutFolder(f.path) }));
   const name = userName(task.owner ?? currentPerson());
   let choice: FolderChoice | null = null;
