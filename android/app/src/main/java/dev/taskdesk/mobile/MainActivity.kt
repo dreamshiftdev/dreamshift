@@ -627,7 +627,7 @@ class MainActivity : ComponentActivity() {
                                                 val raw = api.dictate(wav)
                                                 if (raw.isBlank()) raw else runCatching { api.cleanup(raw) }.getOrNull()?.ifBlank { null } ?: raw
                                             },
-                                            call = if (pairing?.isDemo == true) null else ({ path, method, body -> Api(pairing!!).call(path, method, body).also { if (path == "/api/settings/personal") store.applyPersonalText(it) } }),
+                                            call = if (pairing?.isDemo == true) null else ({ path, method, body -> Api(pairing!!).call(path, method, body, long = path.startsWith("/api/macbrowser") || path == "/api/chromebridge/install").also { if (path == "/api/settings/personal") store.applyPersonalText(it) } }),
                                             models = if (pairing?.isDemo == true) null else ({ Api(pairing!!).models() }),
                                             openBrowser = { store.setTab(Store.Tab.BROWSER) },
                                         ),

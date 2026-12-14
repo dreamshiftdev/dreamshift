@@ -254,6 +254,127 @@ internal fun ChromeRow(call: SettingsCall, onNote: (Note) -> Unit) {
     }
 }
 
+/** GET /api/macbrowser (server/macbrowser.ts macBrowserStatus): the Taskdesk Chrome on the person's computer. */
+@Serializable private data class MacBrowserInfo(val running: Boolean = false, val server: String? = null, val ssh: String? = null, val appServer: Boolean? = null, val share: Share = Share()) {
+    @Serializable data class Share(val on: Boolean = false, val until: Double? = null, val error: String? = null)
+}
+@Serializable private data class MacBrowserSites(val sites: List<Site> = emptyList()) {
+    @Serializable data class Site(val site: String = "", val cookies: Int = 0, val blocked: String? = null)
+}
+@Serializable private data class MacBrowserPreview(val blocked: String? = null, val cookies: List<Cookie> = emptyList()) {
+    @Serializable data class Cookie(val name: String = "")
+}
+@Serializable private data class MacBrowserSent(val site: String = "", val cookies: Int = 0, val check: Check? = null) {
+    @Serializable data class Check(val signedOut: Boolean = false)
+}
+
+/** Taskdesk Chrome (the web's MacBrowserDialog): a Chrome profile of its own on the person's computer. Open it there,
+ *  send one site's login to the server, share it with the server's agents. Every call runs on that computer (on a
+ *  server over the computer channel, macchannel.ts macBrowserOnMac); signing in happens in that Chrome on the computer,
+ *  and its server and SSH addresses are set there too, so this page says so instead of offering them. */
+@Composable
+internal fun TaskdeskChromeRows(call: SettingsCall, offline: Boolean) {
+    val p = LocalPalette.current
+    val scope = rememberCoroutineScope()
+    var st by remember { mutableStateOf<MacBrowserInfo?>(null) }
+    var sites by remember { mutableStateOf<List<MacBrowserSites.Site>>(emptyList()) }
+    var site by remember { mutableStateOf("") }
+    var names by remember { mutableStateOf<List<String>?>(null) }
+    var busy by remember { mutableStateOf(false) }
+    var opened by remember { mutableStateOf(false) }
+    var note by remember { mutableStateOf<Note?>(null) }
+    suspend fun loadSites() { sites = runCatching { json.decodeFromString<MacBrowserSites>(call("/api/macbrowser/sites", "GET", null)).sites }.getOrDefault(emptyList()) }
+    suspend fun load() {
+        runCatching { json.decodeFromString<MacBrowserInfo>(call("/api/macbrowser", "GET", null)) }
+            .onSuccess { st = it; if (it.running) loadSites() }
+            .onFailure { note = Note(false, it.message ?: tr("Failed.")) }
+    }
+    LaunchedEffect(Unit) { load() }
+    LaunchedEffect(site) {
+        names = null
+        val s = site.trim()
+        if (s.isEmpty()) return@LaunchedEffect
+        kotlinx.coroutines.delay(300)
+        names = runCatching { json.decodeFromString<MacBrowserPreview>(call("/api/macbrowser/preview?site=" + java.net.URLEncoder.encode(s, "UTF-8"), "GET", null)).cookies.map { it.name } }.getOrNull()
+    }
+    fun act(work: suspend () -> Unit) = scope.launch {
+        busy = true
+        runCatching { work() }.onFailure { note = Note(false, it.message ?: tr("Failed.")) }
+        busy = false
+    }
+    val s = st
+    val blocked = sites.firstOrNull { it.site == site.trim() }?.blocked
+    Head(tr("Taskdesk Chrome"))
+    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text(tr("A Chrome profile of its own, never your personal one. Sign in there to sites the server browser cannot sign in to (passkeys, fingerprint), then send that one site’s login to the server."), style = MaterialTheme.typography.bodySmall, color = p.inkMuted)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(tr("Server"), color = p.ink, modifier = Modifier.weight(1f))
+            Text(s?.let { if (!it.server.isNullOrEmpty()) it.server else tr("The server the desktop app shows") } ?: "–", style = MaterialTheme.typography.bodySmall, color = p.inkMuted) // i18n-ignore: a dash
+        }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            OutlinedButton(onClick = {
+                act {
+                    st = json.decodeFromString<MacBrowserInfo>(call("/api/macbrowser/open", "POST", emptyMap()))
+                    opened = true; note = null
+                    if (st?.running == true) loadSites()
+                }
+            }, enabled = !busy && !offline && s != null) { Text(tr(if (s?.running == true) "Show the Taskdesk Chrome" else "Open the Taskdesk Chrome")) }
+            Text(if (s == null) "" else tr(if (s.running) "Running" else "Not running"), style = MaterialTheme.typography.bodySmall, color = p.inkMuted, modifier = Modifier.weight(1f).padding(start = 12.dp))
+        }
+        if (opened) Text(tr("It opened on your computer. Sign in to the site there, then send its login from here."), style = MaterialTheme.typography.bodySmall, color = p.inkMuted)
+        if (s?.running == true) {
+            OutlinedTextField(site, { site = it }, label = { Text(tr("Site to send")) }, placeholder = { Text("example.com") }, singleLine = true, modifier = Modifier.fillMaxWidth()) // i18n-ignore: an example address
+            if (site.isEmpty()) sites.take(8).forEach { x ->
+                Row(Modifier.fillMaxWidth().clickable { site = x.site }.padding(vertical = 6.dp)) {
+                    Text(x.site, color = p.ink, modifier = Modifier.weight(1f))
+                    Text(tr("{n} cookies", "n" to x.cookies), style = MaterialTheme.typography.bodySmall, color = p.inkMuted)
+                }
+            }
+            if (blocked != null) Text(blocked, style = MaterialTheme.typography.bodySmall, color = p.danger)
+            val n = names
+            if (n != null && blocked == null && site.isNotBlank()) {
+                val head = if (n.isEmpty()) tr("No cookies for this site in the Taskdesk Chrome.") else tr("{n} cookies", "n" to n.size) + ": " + n.take(12).joinToString(", ") + (if (n.size > 12) ", …" else "") // i18n-ignore: parts go through tr()
+                Text(head + " " + tr("Values are never shown or logged."), style = MaterialTheme.typography.bodySmall, color = p.inkMuted)
+            }
+            OutlinedButton(onClick = {
+                act {
+                    val r = json.decodeFromString<MacBrowserSent>(call("/api/macbrowser/send", "POST", mapOf("site" to site.trim())))
+                    note = Note(true, tr(if (r.check?.signedOut == true) "Sent {n} cookies for {site} to the server, but the site still shows a sign-in page there." else "Sent {n} cookies for {site} to the server.", "n" to r.cookies, "site" to r.site))
+                }
+            }, enabled = !busy && !offline && site.isNotBlank() && blocked == null) { Text(tr("Send login to server")) }
+        }
+        NoteRow(note)
+    }
+    Head(tr("Share with the server’s agents"))
+    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text(tr("Off by default. While on, agents on the server can use this Taskdesk Chrome on your computer (the computer must stay awake). It ends by itself after 2 hours."), style = MaterialTheme.typography.bodySmall, color = p.inkMuted)
+        val ssh = s?.ssh.orEmpty()
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(tr("SSH to the server as"), color = p.ink, modifier = Modifier.weight(1f))
+            Text(ssh.ifEmpty { tr("Not set") }, style = MaterialTheme.typography.bodySmall, fontFamily = FontFamily.Monospace, color = p.inkMuted)
+        }
+        if (s != null && ssh.isEmpty()) Text(tr("Set the SSH address in Taskdesk on your computer first: Settings › Agent browser."), style = MaterialTheme.typography.bodySmall, color = p.inkMuted)
+        val on = s?.share?.on == true
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            OutlinedButton(onClick = {
+                act {
+                    runCatching { json.decodeFromString<MacBrowserInfo>(call("/api/macbrowser/share", "POST", mapOf("on" to !on))) }
+                        .onSuccess { st = it; note = null }
+                        .onFailure { note = Note(false, it.message ?: tr("Failed.")); load() }
+                }
+            }, enabled = !busy && !offline && s != null && (on || ssh.isNotEmpty())) { Text(tr(if (on) "Stop sharing" else "Share with the server")) }
+            val share = s?.share
+            val until = share?.until
+            val text = when {
+                share == null -> ""
+                share.on && until != null -> tr("On until {time}", "time" to java.text.DateFormat.getTimeInstance(java.text.DateFormat.SHORT).format(java.util.Date(until.toLong())))
+                else -> share.error ?: tr("Off")
+            }
+            Text(text, style = MaterialTheme.typography.bodySmall, color = if (share?.error != null && !on) p.danger else p.inkMuted, modifier = Modifier.weight(1f).padding(start = 12.dp))
+        }
+    }
+}
+
 // ---- Your computer › Import from your computer ----
 
 @Serializable private data class ImportState(val available: Boolean = false, val computer: Computer? = null, val scan: Scan? = null) {

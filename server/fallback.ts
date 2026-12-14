@@ -125,16 +125,17 @@ export async function firstLive(ids: string[], check: (id: string) => Promise<bo
   return null;
 }
 
-/** "Resets in 4h55m16s" (Antigravity) or "try again in 2 hours 15 minutes" (Codex / APIs) → ms from now. */
+/** "Resets in 4h55m16s" (Antigravity), "try again in 2 hours 15 minutes" (Codex / APIs) or "try again in 820ms" /
+ *  "1.5s" (OpenAI-compatible APIs) → ms from now. `ms` is read before `m`: "820ms" is not 820 minutes. */
 export function resetsIn(text: string): number | null {
-  const m = text.match(/(?:resets?|try again|retry|available(?: again)?)\s+in\s+((?:\d+\s*(?:days?|hours?|hrs?|minutes?|mins?|seconds?|secs?|[dhms])\s*)+)/i);
+  const m = text.match(/(?:resets?|try again|retry|available(?: again)?)\s+in\s+((?:\d+(?:\.\d+)?\s*(?:days?|hours?|hrs?|ms|minutes?|mins?|seconds?|secs?|[dhms])\s*)+)/i);
   if (!m) return null;
   let ms = 0;
-  for (const [, n, u] of m[1].matchAll(/(\d+)\s*(days?|hours?|hrs?|minutes?|mins?|seconds?|secs?|[dhms])/gi)) {
-    const unit = u[0].toLowerCase() as 'd' | 'h' | 'm' | 's';
-    ms += Number(n) * { d: 86_400_000, h: 3_600_000, m: 60_000, s: 1000 }[unit];
+  for (const [, n, u] of m[1].matchAll(/(\d+(?:\.\d+)?)\s*(days?|hours?|hrs?|ms|minutes?|mins?|seconds?|secs?|[dhms])/gi)) {
+    const unit = (/^ms$/i.test(u) ? 'ms' : u[0].toLowerCase()) as 'ms' | 'd' | 'h' | 'm' | 's';
+    ms += Number(n) * { ms: 1, d: 86_400_000, h: 3_600_000, m: 60_000, s: 1000 }[unit];
   }
-  return ms || null;
+  return Math.round(ms) || null;
 }
 
 /**

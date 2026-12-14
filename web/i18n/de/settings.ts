@@ -265,6 +265,8 @@ export const DE_SETTINGS: Record<string, string> = {
   "Your browser on this device": "Dein Browser auf diesem Gerät",
   "A new tab with your own sign-ins": "Ein neuer Tab mit deinen eigenen Anmeldungen",
   "In the app": "In der App",
+  "Standard Browser on Device": "Standardbrowser auf dem Gerät",
+  "Preview": "Vorschau",
   "The preview next to the chat": "Die Vorschau neben dem Chat",
   "Remember": "Merken",
   "R switches": "R wechselt",
