@@ -1917,7 +1917,6 @@ button.mrow.team-more { border-top: 1px solid var(--line); }
   .phone .chat-foot .composer .send svg { width: 20px; height: 20px; }
   /* Nothing to send: the mic takes the place of the send button (as in WhatsApp); with text, the send button. */
   .phone .chat-foot .composer .composer-btns .send:disabled { display: none; }
-  .phone .chat-foot .composer .composer-btns .dev-only { display: none; }
   .phone .chat-foot .composer.can-send:not(.voicing) .voice-mic { display: none; }
   .phone .chat-foot .composer.voicing textarea { display: none; }
   .phone .chat-foot .composer.voicing .composer-btns { flex: 1; min-width: 0; }
