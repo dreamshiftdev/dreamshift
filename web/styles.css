@@ -1815,8 +1815,6 @@ label.set-row { cursor: pointer; }
 .logins-caret.open { transform: rotate(90deg); }
 .logins-key { padding: 6px 0 0 22px; }
 .logins-key .mrow-form { margin-left: 16px; }
-/* A Microsoft account's sign-in: the code from the server and Microsoft's page, in one line under the row. */
-.logins-code { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .logins-desc { flex: 1; min-width: 0; justify-content: flex-end; overflow: hidden; text-overflow: ellipsis; display: block; text-align: right; }
 .logins-new input { height: var(--control-h-sm); }
 .logins-new .btn { height: var(--control-h-sm); }
