@@ -773,6 +773,8 @@ export function copyEvents(fromTask: string, toTask: string, beforeId: string) {
     lines += `${JSON.stringify(copy)}\n`;
   }
   if (lines) appendEventLine(toTask, lines);
+  // A copied done card's to-dos belong to the new task's state too (openTodos), as they do on the task they came from.
+  syncTodos(toTask);
 }
 
 /** The events as stored (patchEvent changes these). */
