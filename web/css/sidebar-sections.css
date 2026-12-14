@@ -68,7 +68,8 @@
 .side-bot-group-toggle { flex: 1; min-width: 0; display: flex; align-items: center; gap: 6px; height: 100%; padding: 0 8px 0 calc(8px + var(--depth, 0) * 12px); border: 0; background: none; color: inherit; font: inherit; letter-spacing: inherit; text-transform: inherit; text-align: left; cursor: pointer; }
 .side-bot-group-toggle:focus-visible { outline: none; }
 .side-bot-group.sub { margin-top: 0; }
-.side-bot-group.sub .side-bot-group-list .srow, .side-bot-group.sub > .side-drawer-body .srow { padding-left: calc(8px + var(--depth, 0) * 12px); }
+/* A row in a folder sits one step right of its folder's head, so it reads as inside it. */
+.side-bot-group .srow { padding-left: calc(8px + (var(--depth, 0) + 1) * 12px); }
 /* A Bots folder's hover actions (web/BotFolders.tsx; sidebar and Bots page) are the rows' own (+ and ⋯, .srow-acts);
    they take the count's and the chevron's place. */
 .has-acts { position: relative; }
