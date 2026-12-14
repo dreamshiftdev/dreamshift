@@ -39,7 +39,7 @@ import { isAgentCommand, shownCommands, type SessionCommand } from '../web/slash
 import { type AskEv, answerNote, cardBeforeAnswer, cardWithoutText, closedNote, asksQuestion, leftNote, stateBefore } from './asks.ts';
 import { asPerson, currentPerson, getSettings, macTasksOf, useMacOf, userName } from './settings.ts';
 import { projectInstructions } from './projectcontext.ts';
-import { jobZone, nextCron, personZone } from './cronzone.ts';
+import { jobZone, nextCron, personZone, sessionTz } from './cronzone.ts';
 import { RANK_MAX, RANK_SYSTEM, rankPatches, rankPrompt, readRank } from './rank.ts';
 import { viewOf } from '../web/view.ts';
 import { isPriority } from '../web/priority.ts';
@@ -1047,12 +1047,12 @@ function toolResultText(content: unknown): string {
 const botLevelEnv = (t: { bot?: { level?: number } | null }): Record<string, string> => (t.bot ? { TASKDESK_BOT_LEVEL: String(t.bot.level ?? 1) } : {});
 // CLAUDE_CODE_ENABLE_TODO_TOOLS: Claude Code's step list (TaskCreate/TaskUpdate) also in SDK sessions, where it is off
 // by default; the web shows it above the reply box and in the details panel (web/plan.ts).
-const sdkEnv = (extra: Record<string, string> = {}) => cleanEnv({ TASKDESK_SESSION: '1', CLAUDE_CODE_ENABLE_TODO_TOOLS: '1', ...compactEnv(), ...extra });
+const sdkEnv = (extra: Record<string, string> = {}, owner: string | null = null) => cleanEnv({ TASKDESK_SESSION: '1', CLAUDE_CODE_ENABLE_TODO_TOOLS: '1', ...compactEnv(), ...sessionTz(owner), ...extra });
 
 /** Environment of a Claude Code session on this provider: no Anthropic key or token from the service (the key comes through apiKeyHelper).
  * On Claude in server mode the session gets the server's Claude token (the Mac's CLI reads its Keychain instead). */
-function providerEnv(p: Provider, model: string, login: Record<string, string> = p.kind === 'claude' ? claudeLogin().env : {}): Record<string, string> {
-  const env = sdkEnv(p.kind === 'claude' ? login : claudeEnv(p, model));
+function providerEnv(p: Provider, model: string, login: Record<string, string> = p.kind === 'claude' ? claudeLogin().env : {}, owner: string | null = null): Record<string, string> {
+  const env = sdkEnv(p.kind === 'claude' ? login : claudeEnv(p, model), owner);
   if (p.kind !== 'claude') for (const k of ['ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN']) delete env[k];
   return env;
 }
@@ -2010,7 +2010,7 @@ async function runClaude(task: Task, run: Run, provider: Provider, message: stri
   // TASKDESK_TASK: everything the session starts carries it, so Taskdesk can end what the task leaves behind (cleanup.ts).
   // TASKDESK_TASK_KEY: the task's own key (authz.ts mcpTokenFor): an "Asks you" secret's approval holds only for a
   // program that has it (secrets.ts readSecretFor), not for anyone who knows the task's id.
-  const env = { ...(owner ? sdkEnv() : providerEnv(provider, task.model, login.env)), ...taskCompactEnv(windowOf(task)), TASKDESK_TASK: task.id, TASKDESK_TASK_KEY: mcpTokenFor(task.id), ...botLevelEnv(task), ...(login.plain ?? {}) };
+  const env = { ...(owner ? sdkEnv({}, owner.id) : providerEnv(provider, task.model, login.env, null)), ...taskCompactEnv(windowOf(task)), TASKDESK_TASK: task.id, TASKDESK_TASK_KEY: mcpTokenFor(task.id), ...botLevelEnv(task), ...(login.plain ?? {}) };
   // Multiplayer on another provider: endpoint and models through the session's settings, the person's key as a secret.
   // On another place (an SSH machine, the person's Mac) the same, with a guard against that machine's own Claude login.
   const place = placeOf(task);
@@ -2269,8 +2269,9 @@ async function engineServers(task: Task, run: Run): Promise<string[]> {
 /** The URL of one of the task's connectors for engines that are not the Claude Agent SDK. */
 const engineUrl = (taskId: string, name: string) => `http://127.0.0.1:${PORT}/mcp/${taskId}/${encodeURIComponent(name)}`;
 
-function codexEnv(useServiceKey: boolean) {
+function codexEnv(useServiceKey: boolean, owner: string | null = null) {
   const env = Object.fromEntries(Object.entries(cleanEnv()).filter(([k]) => !/^ANTHROPIC_|^OPENROUTER_|^OPENAI_API_KEY$|^CODEX_API_KEY$/.test(k)));
+  Object.assign(env, sessionTz(owner));
   delete env.TASKDESK_MCP_TOKEN;
   // A single-user service can use its own OpenAI key if no provider key is set.
   if (useServiceKey && process.env.OPENAI_API_KEY) env.OPENAI_API_KEY = process.env.OPENAI_API_KEY;
@@ -2300,7 +2301,7 @@ function codexTurnHome({ account, sharedFrom }: CodexAccount): CodexTurnHome {
  *  wrapper, in the unit `unit`), with the selected key or ChatGPT sign-in; elsewhere as this user. */
 function codexClient(task: Task, p: Provider, extra: Record<string, unknown> = {}, unit = unitForTask(task.id), relay = false, selected = codexAccount(task, p)) {
   const { owner, key, sharedFrom, account } = selected;
-  const env = codexEnv(!owner && !key);
+  const env = codexEnv(!owner && !key, owner?.id ?? null);
   if (owner && task.incognito) {
     // Incognito (incognito.ts): Codex in the task's box with only the provider's API key; its ChatGPT sign-in is never
     // copied into a box (a refresh there would end the person's own). No connectors, so no token.
@@ -2466,7 +2467,7 @@ function codexAppServer(task: Task, provider: Provider, operation = 'context', s
   if (owner && task.incognito) return runAs(owner, 'incognito', args, { cwd: INCOGNITO_HOME, unit: unitForTask(`${operation}-${task.id}`), secrets: credentials, box: boxFor(task.id), engine: 'codex' });
   return owner
     ? runAs(owner, 'codex', args, { cwd: task.cwd, unit: unitForTask(`${operation}-${task.id}`), secrets: credentials, tmp: tmpKeyForTask(task.id), account, sharedFrom })
-    : spawn(bin, args, { cwd: task.cwd, env: { ...codexEnv(!key), ...codexAccountEnv(account), ...credentials }, stdio: ['pipe', 'pipe', 'pipe'] });
+    : spawn(bin, args, { cwd: task.cwd, env: { ...codexEnv(!key, null), ...codexAccountEnv(account), ...credentials }, stdio: ['pipe', 'pipe', 'pipe'] });
 }
 
 async function refreshCodexContext(task: Task, provider: Provider, selected?: CodexAccount) {
@@ -2696,7 +2697,7 @@ async function loopTools(task: Task, run: Run): Promise<ExternalTool[]> {
 /** The loop's environment for its commands: the service's, without provider keys, plus the task's mark. */
 function loopEnv(task: Task): Record<string, string> {
   const env = Object.fromEntries(Object.entries(cleanEnv()).filter(([k]) => !/^ANTHROPIC_|^OPENROUTER_|^OPENAI_API_KEY$|^CODEX_API_KEY$|^CLAUDE_CODE_OAUTH/.test(k)));
-  return { ...env, TASKDESK_SESSION: '1', TASKDESK_TASK: task.id, TASKDESK_TASK_KEY: mcpTokenFor(task.id), ...botLevelEnv(task) };
+  return { ...env, TASKDESK_SESSION: '1', TASKDESK_TASK: task.id, TASKDESK_TASK_KEY: mcpTokenFor(task.id), ...botLevelEnv(task), ...sessionTz(task.owner) };
 }
 
 /** Where the loop calls the provider (address, key, headers, model). Throws a message for the person when it cannot. */
@@ -2952,7 +2953,7 @@ function agyProcess(task: Task, run: Run | null, unit = unitForTask(task.id)): A
   const bin = agyBin();
   if (!bin) throw new Error('Google Antigravity is not installed on this machine (scripts/install-agy.sh, or Antigravity\'s own install).');
   // The provider's own Gemini API key, when it keeps one (agentKeyEnv).
-  const env = { ...Object.fromEntries(Object.entries(cleanEnv()).filter(([k]) => !/^ANTHROPIC_|^OPENROUTER_|^CLAUDE_CODE_OAUTH/.test(k))), ...(agentKeyEnv(getProvider(task.provider), task.owner ?? null) ?? {}) } as NodeJS.ProcessEnv;
+  const env = { ...Object.fromEntries(Object.entries(cleanEnv()).filter(([k]) => !/^ANTHROPIC_|^OPENROUTER_|^CLAUDE_CODE_OAUTH/.test(k))), ...sessionTz(task.owner), ...(agentKeyEnv(getProvider(task.provider), task.owner ?? null) ?? {}) } as NodeJS.ProcessEnv;
   return spawn(bin, args, { cwd: task.cwd, env, stdio: ['pipe', 'pipe', 'pipe'] });
 }
 
@@ -4341,7 +4342,7 @@ async function oneShot(task: Task, o: { system: string; prompt: string; readFile
       extraArgs: { 'strict-mcp-config': null },
       maxTurns: o.maxTurns,
       persistSession: false,
-      env: owner ? sdkEnv() : providerEnv(p, model, fromServer?.env),
+      env: owner ? sdkEnv({}, owner.id) : providerEnv(p, model, fromServer?.env, null),
       ...(settings ? { settings } : {}),
       ...(o.abort ? { abortController: o.abort } : {}),
     },
@@ -4784,7 +4785,7 @@ async function withSession<T>(task: Task, fn: (q: ReturnType<typeof query>) => P
       settingSources: [],
       strictMcpConfig: true,
       mcpServers: {},
-      env: { ...(owner ? sdkEnv() : providerEnv(provider, task.model, login.env)), ...taskCompactEnv(windowOf(task)), TASKDESK_TASK: task.id, TASKDESK_TASK_KEY: mcpTokenFor(task.id), ...botLevelEnv(task) },
+      env: { ...(owner ? sdkEnv({}, owner.id) : providerEnv(provider, task.model, login.env, null)), ...taskCompactEnv(windowOf(task)), TASKDESK_TASK: task.id, TASKDESK_TASK_KEY: mcpTokenFor(task.id), ...botLevelEnv(task) },
       ...(settings ? { settings } : {}),
       ...(remote ? { spawnClaudeCodeProcess: remoteSpawner(place, cwd, secrets, (d) => /error/i.test(d) && console.error(`[${task.id}@${place.id}] ${d.trim()}`)) } : {}),
       ...(onMac ? { spawnClaudeCodeProcess: macSpawner(owner?.id ?? null, task.id, cwd, provider.kind === 'claude' ? (login.env.CLAUDE_CODE_OAUTH_TOKEN ?? null) : null, login.env.ANTHROPIC_API_KEY ?? null) } : {}),
@@ -6252,13 +6253,13 @@ export async function askSmall(system: string, prompt: string, task?: Task, opts
   if (owner && task) {
     const login = await turnLogin(owner, task);
     spawner = await ownerSpawner(owner, task.id, task.cwd, login.env, undefined, `td-small-${randomUUID().replace(/-/g, '').slice(0, 16)}`);
-    env = sdkEnv();
+    env = sdkEnv({}, owner.id);
   } else if (mp) {
     const login = sharedLogin();
     if (!login) return '';
-    env = providerEnv(p, small, login.secrets);
+    env = providerEnv(p, small, login.secrets, null);
   } else {
-    env = providerEnv(p, small, fromServer?.env);
+    env = providerEnv(p, small, fromServer?.env, null);
   }
   let text = '';
   const ac = new AbortController();
