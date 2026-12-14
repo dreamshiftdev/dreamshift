@@ -2,7 +2,7 @@ name: Promote
 
 # Service and desktop promote on every release (docs/RELEASING.md). Manual betas can also opt into iPhone,
 # Android, or both. Stable inherits the exact phone builds and platform selection of its source beta.
-# Only by hand: no schedule cuts a beta or a stable (the maintainer decides each release). STABLE_PROMOTE holds stable.
+# No schedule: the release agent runs it (a standing OK for betas and stables whose gates hold, docs/RELEASING.md "Who promotes"). STABLE_PROMOTE holds stable.
 # Hotfixes for an older stable promote from release/X.Y via inputs.branch without touching edge.
 on:
   workflow_dispatch:
