@@ -408,7 +408,7 @@ export function Logins({
       if (s && !s.done) setCodeSignIn((c) => (c?.id === id ? { ...c, code: s.code, url: s.url } : c));
       if (s?.done || misses >= 5) {
         setCodeSignIn((c) => (c?.id === id ? null : c));
-        if (s?.ok) setNote({ ok: true, text: tr('{name}: signed in again. Your sessions use it from their next turn.', { name }) });
+        if (s?.ok) setNote({ ok: true, text: tr('{name}: signed in again. Your chats use it from their next turn.', { name }) });
         else setRowError({ name, text: s?.error || tr('the sign-in did not finish') });
         load();
         return;

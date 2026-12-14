@@ -154,7 +154,7 @@ export const DE_LOGINS: Record<string, string> = {
   'Open Microsoft': 'Microsoft öffnen',
   'Waiting for Microsoft…': 'Warte auf Microsoft…',
   'Getting a code from Microsoft…': 'Code von Microsoft wird geholt…',
-  '{name}: signed in again. Your sessions use it from their next turn.': '{name}: wieder angemeldet. Deine Sitzungen nutzen es ab ihrem nächsten Zug.',
+  '{name}: signed in again. Your chats use it from their next turn.': '{name}: wieder angemeldet. Deine Chats nutzen es ab ihrem nächsten Zug.',
   'the sign-in did not finish': 'die Anmeldung wurde nicht abgeschlossen',
   'Signs it in on the server; it keeps its name and stays at “Asks you”': 'Meldet ihn auf dem Server an; er behält seinen Namen und bleibt auf „Fragt dich“',
   'Sign in again on the server': 'Auf dem Server neu anmelden',

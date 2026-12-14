@@ -457,7 +457,7 @@ struct LoginsView: View {
             } else if s != nil || misses >= 5 {
                 codeSignIn = nil
                 if s?.ok == true {
-                    note = (true, "\(name): " + tr("signed in again. Your sessions use it from their next turn."))
+                    note = (true, "\(name): " + tr("signed in again. Your chats use it from their next turn."))
                 } else {
                     note = (false, "\(name): \(s?.error ?? tr("the sign-in did not finish"))")
                 }
