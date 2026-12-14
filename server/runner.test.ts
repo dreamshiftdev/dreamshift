@@ -68,9 +68,11 @@ if [ "$mode" = codex ]; then
     if [ -e "$L/fail-login-once" ]; then rm -f "$L/fail-login-once"; exit 1; fi
     echo "Logged in using ChatGPT"; exit 0;;
   esac
-  # A Codex turn that works until the test lets it go (hang-codex): each start is counted.
+  # A Codex turn that works until the test lets it go (hang-codex): each start is counted. It starts its turn (it read
+  # the prompt), then exits 1.
   if [ -e "$L/hang-codex" ]; then
     echo "$unit" >> "$L/codex-starts"
+    echo '{"type":"turn.started"}'
     while [ ! -e "$L/release-codex" ]; do sleep 0.05; done
     exit 1
   fi
@@ -1120,7 +1122,10 @@ test('an answer and a message sent while no Claude account is usable reach the a
   assert.ok(keep >= 0, 'the agent gets the answer');
   assert.ok(told.indexOf('and also check the logs') > keep, 'and the message after it');
   assert.ok(told.indexOf('Continue where you stopped') > keep, 'before the note that it goes on');
-  assert.deepEqual(store.getTask(task.id)!.unread ?? [], [], 'read once, then gone');
+  // The fake session exits without acknowledging them (it never read them): they wait again, once each (#3033).
+  const again = store.getTask(task.id)!.unread ?? [];
+  const ids = again.flatMap((u) => u.evIds);
+  assert.deepEqual({ ids: new Set(ids).size, all: ids.length, logs: again.map((u) => u.text).join('\n\n').split('and also check the logs').length - 1 }, { ids: 2, all: 2, logs: 1 }, 'held again, once each');
 });
 
 test('all Claude accounts already limited before a turn starts: falls back to a flat-rate provider and remembers limitFrom', async () => {
