@@ -268,6 +268,8 @@ object Demo {
         "smartOrder" to (s.me["smartOrder"] ?: false), "bots" to (s.me["bots"] ?: true), "onlyMine" to (s.me["onlyMine"] ?: false),
         "sameTask" to (s.me["sameTask"] ?: false), "quietFyi" to (s.me["quietFyi"] ?: true), "fullContext" to (s.me["fullContext"] ?: false),
         "defaultFolder" to s.me["defaultFolder"],
+        // Optional features (PersonalPrefs.developer): the demo shows the Developer parts (folders, places, the model).
+        "features" to (s.me["features"] ?: emptyMap<String, Boolean>()), "gitSeen" to true,
     )
 
     /** Settings › Voice: languages, dictionary and snippets of the demo person. */

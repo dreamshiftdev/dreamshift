@@ -44,6 +44,8 @@ data class TaskItem(
     /** Priority (server Task.priority, ms epoch): pinned at the top, an amber bolt, its cards push as urgent. Active
      *  while `until` is null or ahead (`isPriority`, Priority.kt). */
     val priority: PriorityMark? = null,
+    /** Sort by urgency (server rank.ts, the person's `smartOrder`): 1 = most important in Needs you; null: not ranked. */
+    val rank: Int? = null,
     /** Pinned tasks, each person's own (web/pins.ts, Pins.kt): person id → when they pinned it ("" in single-user mode). */
     val pins: Map<String, Double>? = null,
     /** The older one-for-all pin, read as the owner's (Pins.at). Remove after 2027-03-31. */

@@ -532,7 +532,7 @@ struct TaskListView: View {
                 .listRowSeparator(.hidden)
         }
         picker
-        if store.multiplayer { whoseFilter }
+        if store.showsWho { whoseFilter }
         if store.shadowing {
             // The list on screen is old and a new one is on its way (Store.shadowing): shadow rows in its place.
             ForEach(0 ..< 8, id: \.self) { i in

@@ -82,6 +82,9 @@ struct TaskItem: Codable, Identifiable, Equatable {
     /// A priority task (server: `priority`, ms epoch): pinned on top of its list, an amber ⚡, its cards push as
     /// time-sensitive. `until`: when it ends by itself, nil = until the person turns it off.
     var priority: Priority?
+    /// "Sort by urgency" (server/rank.ts): 1 = the most important task in Needs you, set quietly by the server while the
+    /// person's `smartOrder` is on; nil otherwise. The Needs-you list sorts by it (ListSettings.rankFirst).
+    var rank: Int?
     /// Pinned tasks, each person's own (web/pins.ts): person id → when they pinned it ("" in single-user mode).
     var pins: [String: Double]?
     /// The older one-for-all pin, read as the owner's (Pins.at). Remove after 2027-03-31.
