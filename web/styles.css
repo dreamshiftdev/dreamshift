@@ -3128,7 +3128,7 @@ a.ib-at:hover { text-decoration: underline; }
 .ib-waits b { color: #a16207; font-size: var(--fs-xs); font-weight: 600; }
 @media (prefers-color-scheme: dark) { .ib-waits b { color: #f2c46b; } }
 .ib-waits > span { white-space: pre-wrap; overflow-wrap: anywhere; }
-.ib-waits > .ib-waits-card { color: var(--muted); font-size: var(--fs-xs); margin-top: 4px; }
+.ib-waits > .ib-waits-card { color: var(--ink-muted); font-size: var(--fs-xs); margin-top: 4px; }
 .ib-nosession { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; gap: 8px; padding: 32px 28px; }
 .ib-nosession h3 { margin: 0; font-size: var(--fs-lg, 16px); font-weight: 600; }
 .ib-nosession p { margin: 0 0 6px; max-width: 340px; line-height: 20px; font-size: var(--fs-sm); }
