@@ -392,15 +392,17 @@ function load(): Task[] {
     if ((e as NodeJS.ErrnoException).code !== 'ENOENT') setAside(TASKS_FILE, e);
     return [];
   }
-  let commands: Record<string, unknown[]> = {};
+  let commands: Record<string, unknown[]> | null = null;
   try {
-    commands = JSON.parse(fs.readFileSync(COMMANDS_FILE, 'utf8')) as Record<string, unknown[]>;
-    if (!commands || typeof commands !== 'object' || Array.isArray(commands)) throw new Error('not an object');
+    const parsed = JSON.parse(fs.readFileSync(COMMANDS_FILE, 'utf8')) as unknown;
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new Error('not an object');
+    commands = parsed as Record<string, unknown[]>;
   } catch (e) {
     if ((e as NodeJS.ErrnoException).code !== 'ENOENT') setAside(COMMANDS_FILE, e);
-    commands = {};
   }
-  commandsKey = listsKey(commands);
+  // A file that did not read leaves the refs in tasks.json alone (fromDisk), so a restore of the .broken file can
+  // still bring the lists back. Only a file that read as an object says which refs are really gone.
+  commandsKey = commands ? listsKey(commands) : '';
   const out = fromDisk(list as (Task & { commandsRef?: string })[], commands);
   // freshCards was a single FreshRun before #1812; a tasks.json from before that still has one as an object. Read
   // as a one-item list so its card still resolves instead of silently never matching again.
