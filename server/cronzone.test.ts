@@ -14,7 +14,7 @@ process.env.HOME = dir;
 process.env.TASKDESK_MOBILE = '0';
 process.env.TASKDESK_CLAUDE = path.join(dir, 'no-claude');
 
-const { nextCron, jobZone, personZone, zoneOrNull, replanJobs } = await import('./cronzone.ts');
+const { nextCron, jobZone, personZone, sessionTz, zoneOrNull, replanJobs } = await import('./cronzone.ts');
 const { addJob, checkCron } = await import('./addjob.ts');
 const store = await import('./store.ts');
 const { callApi } = await import('./tools.ts');
@@ -71,6 +71,13 @@ test('the gap check of a cron is the same in any zone', () => {
   assert.equal(checkCron('*/20 * * * *', undefined, LA).ok, false);
   const c = checkCron('0 9 * * *', undefined, LA);
   if (c.ok) assert.equal(new Intl.DateTimeFormat('en-US', { timeZone: LA, hour: 'numeric', hourCycle: 'h23' }).format(c.next), '09');
+});
+
+test("a session's env carries the person's zone, and nothing when it is not known", async () => {
+  saveSettings({ timeZone: LA });
+  assert.deepEqual(sessionTz(), { TZ: LA });
+  saveSettings({ timeZone: null });
+  assert.deepEqual(sessionTz(), {});
 });
 
 test("a job keeps the app's zone; without one it follows the person's current zone, else the server's", async () => {
