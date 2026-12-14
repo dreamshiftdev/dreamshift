@@ -14,6 +14,7 @@ import { CONNECTOR_NAME, appConnector, isGithubMcp } from './github.mjs'
 import { BIN, CACHE_DIR, CONFIG_DIR, HOME, NODE, UPDATING, fail, fill, has, placeholders, readJson, slug, tryRun, writeJson } from './util.mjs'
 import { signinState } from './signin.mjs'
 import { ms365Pin } from './msclient.mjs'
+import { cloudScopes, launcherArgs } from './googleclient.mjs'
 
 const SOURCE_TEXT = { recipe: 'tested recipe', directory: 'Anthropic directory', registry: 'MCP Registry', url: 'added by URL' }
 
@@ -525,7 +526,15 @@ export function runServer(name) {
     } catch {}
     for (const [k, v] of Object.entries(grant)) if (typeof v === 'string') env[k] = v
   }
-  const args = [...(c.args ?? []), ...launchArgs(name, c, env)].map(a => fill(a, lookup))
+  let args = [...(c.args ?? []), ...launchArgs(name, c, env)].map(a => fill(a, lookup))
+  // Google with Taskdesk Cloud's own client: ask Google for exactly the scopes that app is verified for, and offer
+  // only the tools they run (lib/google-scopes.py, docs/cloud-clients.md).
+  const gscopes = cloudScopes(c, env)
+  const scoped = gscopes && c.command === 'uvx' ? launcherArgs(args, gscopes) : null
+  if (scoped) {
+    args = scoped
+    env.TASKDESK_GOOGLE_SCOPES = gscopes.join(' ')
+  }
   // `npx -y pkg@1.2.3` keeps an npm process (~40-150 MB) alive next to the server; start the installed bin instead.
   const direct = c.command === 'npx' ? npxBin(args) : null
   // With the exec helper (Linux, a server: scripts/install-server.sh) this process becomes the server: no Node process
