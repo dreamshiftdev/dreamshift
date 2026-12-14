@@ -423,7 +423,8 @@ export function allowed(method: string, parts: string[]): boolean {
   // The Mac channel: the paired computer, the log, "Run on my computer without asking" and "I'm closing my computer"
   // (pairing and unpairing stay on the web).
   // The phone is the person's own: it may also allow or refuse a computer that waits, and undo a refusal.
-  if (parts[1] === 'mac') return (parts.length === 2 && method === 'GET') || (parts.length === 3 && (parts[2] === 'auto' || parts[2] === 'closing' || parts[2] === 'pairing') && method === 'POST') || (parts.length === 4 && parts[2] === 'refused' && parts[3] === 'forget' && method === 'POST');
+  // Settings › Maintenance › Update settings: the update channel of a paired computer (the route refuses agents).
+  if (parts[1] === 'mac') return (parts.length === 2 && method === 'GET') || (parts.length === 3 && (parts[2] === 'auto' || parts[2] === 'closing' || parts[2] === 'pairing' || parts[2] === 'update-channel') && method === 'POST') || (parts.length === 4 && parts[2] === 'refused' && parts[3] === 'forget' && method === 'POST');
   // The brief of a task that connects one service of the catalog (Settings › Connectors › Connect a service).
   if (parts[1] === 'connectors' && parts.length === 3 && parts[2] === 'prompt') return method === 'GET';
   // Logins: the person's connector logins and keys (names only), log in again, replace or check a key.
@@ -444,6 +445,8 @@ export function allowed(method: string, parts: string[]): boolean {
   // server its updates: the state, Update now (everyone of the server), channel and automatic updates (the route lets
   // only an admin change those two; routes/update.ts).
   if ((parts[1] === 'version' || parts[1] === 'track') && parts.length === 2) return method === 'GET';
+  // Update settings › Versions: each device's version and channel (routes/update.ts, devices.ts); read only.
+  if (parts[1] === 'devices' && parts.length === 2) return method === 'GET';
   if (parts[1] === 'server-update' && parts.length === 2) return method === 'GET' || method === 'POST';
   // The setup from the phone, equal to the computer (TAS-291): the welcome tour (its steps, register the phone's
   // screens, finish), the setup checklist (read, an item's mark, start the setup session) and the GitHub sign-in by

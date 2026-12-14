@@ -898,4 +898,12 @@ export const DE_SETTINGS: Record<string, string> = {
   "Per task": "Pro Aufgabe",
   "Limits are on AI providers ›": "Die Limits stehen unter KI-Anbieter ›",
   "Not counted: {agents}. They report no usage.": "Nicht gezählt: {agents}. Sie melden keine Nutzung.",
+  "Sending reports": "Berichte senden",
+  "Off on your Taskdesk: reports stay there": "Aus auf deinem Taskdesk: Berichte bleiben dort",
+  "Your computers": "Deine Computer",
+  "The update channel of Taskdesk on each of your computers; the computer switches it itself": "Der Update-Kanal von Taskdesk auf jedem deiner Computer; der Computer stellt ihn selbst um",
+  "{computer} follows {channel} from its next update (never back to an older version)": "{computer} folgt {channel} ab seinem nächsten Update (nie zurück auf eine ältere Version)",
+  "Offline: open Taskdesk there to switch its channel": "Offline: Öffne dort Taskdesk, um seinen Kanal umzustellen",
+  "Taskdesk there is too old to switch its channel from here: update it there first": "Taskdesk dort ist zu alt, um seinen Kanal von hier umzustellen: Aktualisiere es zuerst dort",
+  "Channel of {computer}": "Kanal von {computer}",
 };

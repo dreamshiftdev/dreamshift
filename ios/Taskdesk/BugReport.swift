@@ -521,6 +521,10 @@ struct BugReportsSection: View {
                 }
             }
             .foregroundStyle(Palette.ink)
+            // Sending is off on this install (TASKDESK_REPORT_URL=off): reports stay on it.
+            if page?.sending == false {
+                LabeledContent(tr("Sending reports"), value: tr("Off on your Taskdesk: reports stay there"))
+            }
             if let reports = page?.reports, !reports.isEmpty {
                 NavigationLink { BugReportsList(reports: reports) } label: {
                     HStack {

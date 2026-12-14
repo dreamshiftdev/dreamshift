@@ -343,3 +343,14 @@ test('Settings › Webhooks, Agent browser and Team on the phone', () => {
     ['POST', '/api/people/x'],
   ] as const) assert.equal(ok(m, p), false, `${m} ${p}`);
 });
+
+test('Settings › Maintenance parity: the phone reads every device version and picks a paired computer’s channel', () => {
+  assert.equal(ok('GET', '/api/devices'), true);
+  assert.equal(ok('POST', '/api/devices'), false);
+  // A desktop app's own report stays on the desktop app.
+  assert.equal(ok('POST', '/api/devices/seen'), false);
+  assert.equal(ok('POST', '/api/mac/update-channel'), true);
+  assert.equal(ok('GET', '/api/mac/update-channel'), false);
+  // The server's own channel stays POST /api/server-update; a computer's local route is not the phone's.
+  assert.equal(ok('POST', '/api/update-channel'), false);
+});

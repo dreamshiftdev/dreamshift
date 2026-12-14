@@ -1904,6 +1904,8 @@ function startComputer() {
     // The app's own files (its server address, its window state, the device key and its pairing) are not for agents.
     refused: [app.getPath('userData')],
     headers: meshHeaders,
+    // Settings › Maintenance › Update settings on the web or the phone: this app's own channel, picked by the person.
+    channel: { get: () => ownChannel.now(), set: (c) => updater.setUpdateChannel(c) },
     log: (...a) => console.log('[computer]', ...a),
     onStatus: (s) => (console.log(`[computer] ${s.state}${s.error ? `: ${s.error}` : ''}`), menu()),
   });

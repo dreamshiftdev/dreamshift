@@ -323,7 +323,19 @@ struct MacPage: Decodable {
     var pendingList: [Asking]?
     var refused: [Asking]?
     /// Every paired computer with its `platform` (mac, windows, linux; missing: a Mac): the Computer guard is a Mac's alone.
-    struct Paired: Decodable { var id: String; var platform: String? }
+    struct Paired: Decodable, Identifiable {
+        /// What the computer said in its hello: its caps (`update-channel`: its channel can be switched from here) and
+        /// its own install's update channel.
+        struct Info: Decodable { var caps: [String]?; var channel: String? }
+        var id: String
+        var platform: String?
+        var name: String?
+        var hostName: String?
+        var online: Bool?
+        var info: Info?
+        var label: String { hostName ?? name ?? tr("A computer") }
+        var canSwitchChannel: Bool { online == true && info?.caps?.contains("update-channel") == true }
+    }
     var macs: [Paired]?
 }
 
@@ -1331,6 +1343,16 @@ struct API {
     /// Update now (`now`), or an admin's channel or automatic updates.
     func askServerUpdate(_ body: [String: Any]) async throws -> ServerUpdate {
         try JSONDecoder().decode(ServerUpdate.self, from: await send("/api/server-update", method: "POST", body: body, timeout: 15))
+    }
+    /// Update settings › Versions: each device's Taskdesk version and channel (routes/update.ts, server/devices.ts).
+    func devices() async throws -> [SeenDevice] {
+        struct R: Decodable { var devices: [SeenDevice] }
+        return try JSONDecoder().decode(R.self, from: await send("/api/devices", timeout: 10)).devices
+    }
+    /// Update settings › Your computers: a paired computer's own update channel, the person's pick (the computer writes it).
+    func setComputerChannel(_ channel: String, mac: String) async throws -> String {
+        struct R: Decodable { var channel: String }
+        return try JSONDecoder().decode(R.self, from: await send("/api/mac/update-channel", method: "POST", body: ["channel": channel, "mac": mac], timeout: 20)).channel
     }
     // Settings › Maintenance (routes/care.ts): the status, and the person's own care settings (`repair`, `reports`, `nightly`).
     func care() async throws -> CareStatus { try JSONDecoder().decode(CareStatus.self, from: await send("/api/care", timeout: 15)) }

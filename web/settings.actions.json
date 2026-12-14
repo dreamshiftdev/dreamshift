@@ -62,10 +62,6 @@
     { "id": "places.disconnect-web", "page": "places", "what": "Disconnect from the server (the browser cannot forget the server it shows; the desktop app could)", "unchecked": "a different mechanism per app", "on": ["ios", "android"], "why": "later" },
     { "id": "places.share-sheet", "page": "places", "what": "Add a computer: Send it to the computer through the phone's share sheet", "unchecked": "the system's share sheet", "on": ["ios", "android"], "why": "the phone's own share sheet; the computer copies the code", "approved": true },
     { "id": "places.leave-demo", "page": "places", "what": "Leave the demo", "unchecked": "the demo", "on": ["ios", "android"], "why": "the demo exists only in the phone apps", "approved": true },
-    { "id": "care.versions", "page": "care", "what": "Update settings: Versions, each device's version and channel", "find": "/api/devices[\"'`]", "on": ["web"], "why": "later" },
-    { "id": "care.computer-channel", "page": "care", "what": "A computer's own install: pick its update channel", "find": "update-channel", "on": ["web"], "why": "later" },
-    { "id": "care.progress", "page": "care", "what": "Show progress: the update's steps (the phones: its state every 5 s)", "unchecked": "the steps come from the computer's own file", "on": ["web"], "why": "later" },
-    { "id": "care.update-computer", "page": "care", "what": "Update now on a computer's own install, Restart to update, Load it now", "unchecked": "restarts the desktop app or reloads the page", "on": ["web"], "why": "it restarts the desktop app or reloads the web page; the phones update through their store", "approved": true },
-    { "id": "care.sending-android", "page": "care", "what": "Bug reports: the Sending row (Off on your Taskdesk)", "unchecked": "an info row", "on": ["android"], "why": "later" }
+    { "id": "care.update-computer", "page": "care", "what": "Update now on a computer's own install, Restart to update, Load it now", "unchecked": "restarts the desktop app or reloads the page", "on": ["web"], "why": "it restarts the desktop app or reloads the web page; the phones update through their store", "approved": true }
   ]
 }

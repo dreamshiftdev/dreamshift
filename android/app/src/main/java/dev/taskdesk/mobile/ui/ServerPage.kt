@@ -54,6 +54,11 @@ import dev.taskdesk.mobile.api.ServerUpdate
 import dev.taskdesk.mobile.api.TrackReport
 import dev.taskdesk.mobile.api.VersionInfo
 import dev.taskdesk.mobile.tr
+import dev.taskdesk.mobile.CareRules
+import dev.taskdesk.mobile.UpdateBefore
+import dev.taskdesk.mobile.UpdateFeed
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.text.DateFormat
@@ -124,12 +129,80 @@ private fun ServerRow(e: ServerChoice.Entry, current: Boolean, onSwitch: () -> U
  * the versions). Also the One track warning when this app is not on the server's channel. The words come from
  * ServerInfo (web/serverinfo.ts). `load` reads the state again, `send` asks for an update or a setting.
  */
-class ServerUpdates(private val load: suspend () -> ServerState?, private val send: (suspend (Map<String, Any?>) -> ServerUpdate)?, private val scope: kotlinx.coroutines.CoroutineScope) {
+class ServerUpdates(
+    private val load: suspend () -> ServerState?,
+    private val send: (suspend (Map<String, Any?>) -> ServerUpdate)?,
+    private val scope: kotlinx.coroutines.CoroutineScope,
+    /** GET /api/server-update alone, every 2 s while an update runs (null: the state every 5 s from `load`). */
+    private val poll: (suspend () -> ServerUpdate)? = null,
+) {
     var state by mutableStateOf<ServerState?>(null)
     var busy by mutableStateOf(false)
     var note by mutableStateOf<Note?>(null)
     var loaded by mutableStateOf(false)
     val canAsk: Boolean get() = send != null
+    /** Update now's steps (web/updateprogress.ts): the feed, and since when it runs (ms). */
+    var progress by mutableStateOf<UpdateFeed?>(null)
+    var startedAt by mutableStateOf(0L)
+    private var askedAt = 0.0
+    private var before: UpdateBefore? = null
+    var following by mutableStateOf(false)
+        private set
+    val canFollow: Boolean get() = poll != null
+
+    /** Update now: the steps show at once; the server's answer says where it stood, then it is read every 2 s. */
+    fun updateNow() = scope.launch {
+        val s = send ?: return@launch
+        askedAt = System.currentTimeMillis().toDouble()
+        before = null
+        startedAt = System.currentTimeMillis()
+        progress = UpdateFeed("server", "starting")
+        busy = true
+        runCatching { s(mapOf("now" to true)) }
+            .onSuccess { u ->
+                state = (state ?: ServerState()).copy(update = u.copy(version = u.version ?: state?.update?.version))
+                before = CareRules.serverBefore(u)
+                busy = false
+                follow()
+            }
+            .onFailure { busy = false; progress = UpdateFeed("server", "failed", message = it.message ?: tr("Did not work")) }
+    }
+
+    /** An update that runs without an ask from here (another device, the timer): its steps too. */
+    fun followRunning() {
+        if (following || poll == null) return
+        askedAt = System.currentTimeMillis().toDouble()
+        before = null
+        startedAt = System.currentTimeMillis()
+        follow()
+    }
+
+    private fun follow() {
+        val p = poll ?: return
+        if (following) return
+        following = true
+        scope.launch {
+            try {
+                while (true) {
+                    val f = runCatching { p() }.fold(
+                        { u -> state = (state ?: ServerState()).copy(update = u.copy(version = u.version ?: state?.update?.version)); CareRules.serverFeed(u, askedAt, false, before) },
+                        // The service restarts during the install: unreachable for a moment.
+                        { CareRules.serverFeed(null, askedAt, progress?.phase in setOf("installing", "restarting")) },
+                    )
+                    val over = System.currentTimeMillis() - askedAt > 30 * 60_000
+                    progress = if (over && !CareRules.ended(f)) null else f
+                    if (CareRules.ended(f) || over) {
+                        if (f.phase != "failed") { delay(2000); if (progress == f) progress = null }
+                        reload()
+                        return@launch
+                    }
+                    delay(2000)
+                }
+            } finally {
+                following = false
+            }
+        }
+    }
 
     suspend fun reload() { load()?.let { state = it }; loaded = true }
 
@@ -156,13 +229,56 @@ class ServerUpdates(private val load: suspend () -> ServerState?, private val se
 
 /** The server's updates, loaded when the page opens and followed while an update runs. null `load`: the demo. */
 @Composable
-fun rememberServerUpdates(load: (suspend () -> ServerState?)?, send: (suspend (Map<String, Any?>) -> ServerUpdate)?): ServerUpdates? {
+fun rememberServerUpdates(load: (suspend () -> ServerState?)?, send: (suspend (Map<String, Any?>) -> ServerUpdate)?, poll: (suspend () -> ServerUpdate)? = null): ServerUpdates? {
     val scope = rememberCoroutineScope()
-    val u = remember { load?.let { ServerUpdates(it, send, scope) } } ?: return null
+    val u = remember { load?.let { ServerUpdates(it, send, scope, poll) } } ?: return null
     LaunchedEffect(Unit) { u.reload() }
     val running = u.state?.update?.let { it.pending == true || it.state == "updating" || it.state == "waiting" } == true
-    LaunchedEffect(running) { while (running) { delay(5000); u.reload() } }
+    // An update that runs: its steps, read every 2 s (or the state every 5 s without the poll).
+    LaunchedEffect(running, u.following) {
+        if (running && u.canFollow) u.followRunning() else while (running && !u.canFollow) { delay(5000); u.reload() }
+    }
     return u
+}
+
+/** Update now's steps, like the web's update panel (web/UpdateProgress.tsx): the steps, a progress bar, what happens now
+ *  and how long it runs. "Updated" and "Up to date" go after 2 s; a failure stays until closed. */
+internal fun LazyListScope.progressBlock(up: ServerUpdates, offline: Boolean) {
+    val f = up.progress ?: return
+    val v = CareRules.updateView(f)
+    item { Head(tr("Update progress")) }
+    item {
+        val p = LocalPalette.current
+        val color = when (v.tone) { "failed" -> p.danger; "done" -> p.live; else -> p.info }
+        var now by remember { mutableStateOf(System.currentTimeMillis()) }
+        LaunchedEffect(v.tone) { while (v.tone == "busy") { delay(1000); now = System.currentTimeMillis() } }
+        Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(v.title, color = p.ink, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                if (v.tone == "busy") {
+                    val sec = ((now - up.startedAt) / 1000).coerceAtLeast(0)
+                    Text(String.format(java.util.Locale.ROOT, "%d:%02d", sec / 60, sec % 60), color = p.inkFaint, style = MaterialTheme.typography.bodySmall) // i18n-ignore: a time
+                }
+            }
+            Row(Modifier.padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                v.steps.forEachIndexed { i, s ->
+                    if (i > 0) Text("›", color = p.inkFaint, style = MaterialTheme.typography.labelSmall) // i18n-ignore: a mark
+                    Text(s.label, style = MaterialTheme.typography.labelMedium, fontWeight = if (s.state == "now") FontWeight.SemiBold else null, color = when (s.state) { "todo" -> p.inkFaint; "now" -> color; else -> p.ink })
+                }
+            }
+            androidx.compose.material3.LinearProgressIndicator(
+                progress = { (v.percent / 100).toFloat() },
+                color = color,
+                modifier = Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 8.dp).semantics { contentDescription = tr("Update progress") },
+            )
+            Text(v.line, color = p.ink)
+            v.detail?.takeIf { it.isNotEmpty() }?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = p.inkFaint) }
+        }
+    }
+    if (v.tone == "failed") {
+        item { SettingsRow(tr("Try again"), chevron = false, enabled = !offline && up.canAsk) { up.updateNow() } }
+        item { SettingsRow(tr("Close"), chevron = false) { up.progress = null } }
+    }
 }
 
 /** One track: this app is not on the server's channel (SERVER = DESKTOP = MOBILE), with the ways to fix it. */
@@ -204,8 +320,8 @@ internal fun LazyListScope.updatesBlock(up: ServerUpdates, offline: Boolean, fal
         SettingsRow(
             if (u.state == "waiting") tr("Update now, tasks resume") else tr("Update now"),
             value = if (up.busy) "…" else null, chevron = false,
-            enabled = !up.busy && !offline && u.pending != true && u.state != "updating",
-        ) { up.ask(mapOf("now" to true), tr("Update started. Working tasks resume after the restart.")) }
+            enabled = !up.busy && !offline && u.pending != true && u.state != "updating" && (up.progress?.let { CareRules.ended(it) } ?: true),
+        ) { if (up.canFollow) up.updateNow() else up.ask(mapOf("now" to true), tr("Update started. Working tasks resume after the restart.")) }
     }
     if (!u.installed) item { SetFoot(tr("Automatic updates are not set up on this server yet. Once as root on the server: sudo /opt/taskdesk-deploy/scripts/update-server.sh. After that every update goes through Taskdesk.")) }
 }

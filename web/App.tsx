@@ -99,7 +99,7 @@ import { CHROME_BRIDGE_EVENT, MAC_EVENT, MacDialog, ComputerPlacement, YourChrom
 import { PeoplePage } from "./People.tsx";
 import { BugReport, type ReportOpen } from "./BugReport.tsx";
 import { clientInfo, statusText, takeScreenshot } from "./bugreport.ts";
-import type { BugReportRow, ServerUpdate, UpdateChannel, VersionInfo } from "./api.ts";
+import type { BugReportRow, PairedMacRow, ServerUpdate, UpdateChannel, VersionInfo } from "./api.ts";
 import { CHANNEL_CHOICES, channelName, failureState, kindLabel, nightlyLine, REPORT_CHOICES, trackWarning, updateLine, type CareReports, type CareStatus } from "./care.ts";
 import { behindNotice, UPDATE_COMMAND } from "./behind.ts";
 import { autoHideMs, ended, serverBefore, serverFeed, type ServerBefore, type UpdateFeed } from "./updateprogress.ts";
@@ -1771,11 +1771,14 @@ export function App() {
     flash(tr("Taken to GitHub: this task opens the issue and, when it can, the fix"));
   }, [flash]); // eslint-disable-line react-hooks/exhaustive-deps
   // Bug report offers (server/bugreport.ts): each person's own, on by default.
+  // Sending reports to the Taskdesk team at all (TASKDESK_REPORT_URL=off on this install: reports stay there).
+  const [bugSending, setBugSending] = useState(true);
   const loadBugReports = useCallback(() => {
     api
       .bugReports()
       .then((r) => {
         setBugOffers(r.offers);
+        setBugSending(r.sending);
         setBugRows(r.reports);
         setBugGithub({ repo: r.repo ?? "taskdeskdev/taskdesk", login: r.github ?? null });
       })
@@ -1816,6 +1819,19 @@ export function App() {
     setAllBugs(false);
     setAllFailures(false);
   }, [settings, loadBugReports]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Update settings › Your computers: the person picks a paired computer's channel; Versions shows it at once.
+  const pickComputerChannel = useCallback(
+    (m: PairedMacRow, c: UpdateChannel) =>
+      api
+        .setComputerChannel(c, m.id)
+        .then(() => {
+          void refreshMac();
+          api.devices().then((r) => setDevices(r.devices)).catch(() => {});
+          flash(tr("{computer} follows {channel} from its next update (never back to an older version)", { computer: m.hostName ?? m.name, channel: tr(channelName(c)) }));
+        })
+        .catch((e) => flash((e as Error).message)),
+    [flash],
+  );
   // Settings › Maintenance (docs/care.md): one status call, loaded while the section is open (every 30 s).
   const [care, setCare] = useState<CareStatus | null>(null);
   useEffect(() => {
@@ -6091,6 +6107,15 @@ export function App() {
                 />
               </SetGroup>
             )}
+            {server && macPage?.side === "server" && !!macPage.macs?.length && (
+              // Each paired computer's own install (a Mac's service, the desktop app on Windows and Linux) follows its own
+              // channel; the person picks it here, the computer writes it itself (POST /api/mac/update-channel).
+              <SetGroup title={tr("Your computers")} tip={tr("The update channel of Taskdesk on each of your computers; the computer switches it itself")}>
+                {macPage.macs.map((m) => (
+                  <ComputerChannelRow key={m.id} m={m} onPick={(c) => pickComputerChannel(m, c)} />
+                ))}
+              </SetGroup>
+            )}
             {!!devices?.length && (
               // Which Taskdesk version runs where, and on which channel: one track for server, desktop app and phone
               // (docs/RELEASING.md, "One track"). Phones show the channels their build can be on.
@@ -6346,6 +6371,7 @@ export function App() {
                 <Button size="sm" onClick={() => void openReport({})} kbd="⇧Q">
                   {tr("Report a bug")}</Button>
               </SetRow>
+              {!bugSending && <SetRow label={tr("Sending reports")} status={tr("Off on your Taskdesk: reports stay there")} />}
               {!!bugRows?.length && (
                 <SetRow label={tr("Show all reported bugs")}>
                   <Button size="sm" onClick={() => setAllBugs(true)}>
@@ -7999,6 +8025,19 @@ function ChannelPicker({ value, onPick }: { value?: UpdateChannel; onPick: (c: U
   return (
     <SetRow label={tr("Channel")} sub={tr(cur.tip)}>
       <Segmented as="span" label={tr("Channel")} value={cur.id} options={CHANNEL_CHOICES.map((c) => ({ value: c.id, label: c.label, tip: tr(c.tip) }))} onChange={(id) => id !== cur.id && onPick(id)} />
+    </SetRow>
+  );
+}
+
+/** One paired computer in Update settings › Your computers: its channel to pick, or why it cannot be picked now. */
+function ComputerChannelRow({ m, onPick }: { m: PairedMacRow; onPick: (c: UpdateChannel) => void }) {
+  const name = m.hostName ?? m.name;
+  if (!m.online) return <SetRow label={name} status={tr("Offline: open Taskdesk there to switch its channel")} />;
+  if (!m.info?.caps?.includes("update-channel")) return <SetRow label={name} status={tr("Taskdesk there is too old to switch its channel from here: update it there first")} />;
+  const cur = CHANNEL_CHOICES.find((c) => c.id === (m.info?.channel ?? "stable")) ?? CHANNEL_CHOICES[0];
+  return (
+    <SetRow label={name} sub={tr(cur.tip)}>
+      <Segmented as="span" label={tr("Channel of {computer}", { computer: name })} value={cur.id} options={CHANNEL_CHOICES.map((c) => ({ value: c.id, label: tr(c.label), tip: tr(c.tip) }))} onChange={(id) => id !== cur.id && onPick(id)} />
     </SetRow>
   );
 }
