@@ -531,6 +531,30 @@ struct MeshShareItem: Decodable, Identifiable, Equatable { var id: String; var p
 struct MeshShareMade: Decodable { var share: Share; struct Share: Decodable { var id: String } }
 /// POST /api/mesh/join: the one-time code (valid once, until `expires`).
 struct MeshJoin: Decodable { var code: String; var expires: String }
+/// GET /api/mobile/pair (routes/mobile.ts): the person's own Tailscale pairing link (taskdesk://pair?host&port&token),
+/// for another phone to scan while the Taskdesk network is off; `mesh`: the server is on the Taskdesk network (then
+/// Add a phone makes a network invite link instead). No `url`: no Tailscale here.
+struct MobilePair: Decodable { var url: String?; var mesh: Bool? }
+
+/// Settings › Environments › Load (GET /api/system/history, server/loadhistory.ts; web/Load.tsx's LoadHistory): the
+/// last 1, 7 or 30 days of one-minute samples as chart buckets, the stats and the verdict.
+struct LoadHistory: Decodable {
+    struct Bucket: Decodable { var at: Double; var cpu: Double; var mem: Double; var busy: Double }
+    struct Stats: Decodable {
+        var minutes: Double; var cpuBusyShare: Double; var memTightShare: Double; var cpuP95: Double; var loadP95: Double
+        var tasksMax: Double; var disk: Double; var cores: Double; var memGb: Double
+    }
+    struct Reason: Decodable { var kind: String; var share: Double?; var pct: Double? }
+    struct Suggest: Decodable { var cores: Double?; var memGb: Double?; var disk: Bool? }
+    struct Advice: Decodable { var verdict: String; var reasons: [Reason]; var suggest: Suggest }
+    struct Computer: Decodable { var name: String }
+    var days: Int
+    var buckets: [Bucket]
+    var stats: Stats
+    var advice: Advice
+    /// A server with a paired computer: its name (`machine=computer` gives its history); nil without one.
+    var computer: Computer?
+}
 
 struct PlaceItem: Codable, Hashable, Identifiable {
     let id: String
@@ -1460,6 +1484,12 @@ struct API {
     }
     /// `kind`: "desktop" (a code to paste into the desktop app) or "phone" (a QR code another phone app scans).
     func meshJoin(_ kind: String) async throws -> MeshJoin { try JSONDecoder().decode(MeshJoin.self, from: await send("/api/mesh/join", method: "POST", body: ["kind": kind], timeout: 20)) }
+    /// Add a phone while the Taskdesk network is off: the person's own pairing link (only theirs; the server refuses agents).
+    func mobilePair() async throws -> MobilePair { try JSONDecoder().decode(MobilePair.self, from: await send("/api/mobile/pair", timeout: 20)) }
+    /// Settings › Environments › Load: `machine` "computer" for the paired computer's history.
+    func loadHistory(days: Int, computer: Bool) async throws -> LoadHistory {
+        try JSONDecoder().decode(LoadHistory.self, from: await send("/api/system/history?days=\(days)\(computer ? "&machine=computer" : "")", timeout: 20))
+    }
     func meshRemove(_ id: String) async throws { _ = try await send("/api/mesh/devices/\(id)", method: "DELETE", timeout: 20) }
     /// Settings › Environments › Shared links: the share links the person sees (GET /api/mesh/shares, server/meshshare.ts).
     func meshShares() async throws -> [MeshShareItem] {

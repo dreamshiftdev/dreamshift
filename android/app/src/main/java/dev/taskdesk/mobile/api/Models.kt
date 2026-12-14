@@ -290,6 +290,30 @@ data class ChatEvent(
 @Serializable data class MeshDevice(val id: String = "", val name: String = "", val ip: String? = null, val online: Boolean = false, val lastSeen: String? = null, val place: String? = null, val kind: String? = null, val self: Boolean? = null)
 /** POST /api/mesh/join: a one-time code (valid once, until `expires`). */
 @Serializable data class MeshJoin(val code: String = "", val expires: String = "")
+/** GET /api/mobile/pair (routes/mobile.ts): the person's own Tailscale pairing link (taskdesk://pair?host&port&token)
+ *  for another phone to scan while the Taskdesk network is off; no `url`: no Tailscale on the server. */
+@Serializable data class MobilePair(val url: String? = null, val mesh: Boolean = false)
+
+/** Settings › Environments › Load (GET /api/system/history, server/loadhistory.ts; web/Load.tsx's LoadHistory): the last
+ *  1, 7 or 30 days of one-minute samples as chart buckets, the stats and the verdict. */
+@Serializable data class LoadHistory(
+    val days: Int = 7,
+    val buckets: List<Bucket> = emptyList(),
+    val stats: Stats = Stats(),
+    val advice: Advice = Advice(),
+    /** A server with a paired computer: its name (`machine=computer` gives its history); null without one. */
+    val computer: Computer? = null,
+) {
+    @Serializable data class Bucket(val at: Double = 0.0, val cpu: Double = 0.0, val mem: Double = 0.0, val busy: Double = 0.0)
+    @Serializable data class Stats(
+        val minutes: Double = 0.0, val cpuBusyShare: Double = 0.0, val memTightShare: Double = 0.0, val cpuP95: Double = 0.0,
+        val loadP95: Double = 0.0, val tasksMax: Double = 0.0, val disk: Double = 0.0, val cores: Double = 0.0, val memGb: Double = 0.0,
+    )
+    @Serializable data class Reason(val kind: String = "", val share: Double? = null, val pct: Double? = null)
+    @Serializable data class Suggest(val cores: Double? = null, val memGb: Double? = null, val disk: Boolean? = null)
+    @Serializable data class Advice(val verdict: String = "collecting", val reasons: List<Reason> = emptyList(), val suggest: Suggest = Suggest())
+    @Serializable data class Computer(val name: String = "")
+}
 
 /** Who the phone acts as (GET /api/me), with the person's own switches the phone may change. */
 @Serializable data class Me(
