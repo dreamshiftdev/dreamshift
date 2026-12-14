@@ -808,16 +808,38 @@ class Inbox implements AsyncIterable<SDKUserMessage> {
       if (this.taskId) for (const id of evIds) patchEvent(this.taskId, id, { queued: true });
       return null;
     }
-    const uuid = randomUUID();
-    this.unread.set(uuid, { text, evIds });
-    if (this.taskId) for (const id of evIds) patchEvent(this.taskId, id, { uuid, queued });
-    const msg = { type: 'user', message: { role: 'user', content: text }, parent_tool_use_id: null, uuid } as unknown as SDKUserMessage;
+    const msg = this.add(text, evIds, queued);
     if (this.waiter) {
       const w = this.waiter;
       this.waiter = null;
       w({ value: msg, done: false });
     } else this.items.push(msg);
-    return uuid;
+    return msg.uuid!;
+  }
+  /** The turn's opening messages: its own (not queued), then the ones held after a "Send now" (queued). They go in
+   *  front of what came while the turn was starting (routing, uploads, login), so Claude Code reads them first. Runs
+   *  before Claude Code reads the inbox. */
+  open(text: string, evIds: string[]) {
+    const held = this.held.splice(0);
+    if (this.closed) {
+      this.push(text, evIds, false);
+      for (const p of held) this.push(p.text, p.evIds);
+      return;
+    }
+    const older = [...this.unread];
+    const msgs = [this.add(text, evIds, false), ...held.map((p) => this.add(p.text, p.evIds, true))];
+    // unread keeps the order Claude Code reads in: Send now and left() go by it.
+    for (const [uuid, p] of older) {
+      this.unread.delete(uuid);
+      this.unread.set(uuid, p);
+    }
+    this.items.unshift(...msgs);
+  }
+  private add(text: string, evIds: string[], queued: boolean): SDKUserMessage {
+    const uuid = randomUUID();
+    this.unread.set(uuid, { text, evIds });
+    if (this.taskId) for (const id of evIds) patchEvent(this.taskId, id, { uuid, queued });
+    return { type: 'user', message: { role: 'user', content: text }, parent_tool_use_id: null, uuid } as unknown as SDKUserMessage;
   }
   /** The CLI read the message: its events learn where they sit in the session. */
   ack(uuid: string, ref: { parentUuid: string | null | undefined; sessionId: string | null }) {
@@ -2148,9 +2170,9 @@ async function runClaude(task: Task, run: Run, provider: Provider, message: stri
     // "Ultrathink" (web/modeloptions.ts) goes in front of the turn's first message only, never into the chat's events;
     // not in front of a slash command, which must stay first.
     const first = traitRun.prefix && !message.trimStart().startsWith('/') ? traitRun.prefix + message : message;
-    run.inbox.push(first, evIds, false);
-    // Messages queued after a "Send now" one stay queued: the agent reads them at its next step, as before.
-    for (const p of run.inbox.held.splice(0)) run.inbox.push(p.text, p.evIds);
+    // Its own message, then the ones queued after a "Send now" (they stay queued: the agent reads them at its next
+    // step), before any line sent while the turn started.
+    run.inbox.open(first, evIds);
   }
   const toolEvents = run.toolEvents ?? new Map<string, string>();
   run.toolEvents = toolEvents;
