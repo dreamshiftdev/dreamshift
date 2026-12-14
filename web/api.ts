@@ -1045,6 +1045,11 @@ const rawApi = {
   /** Working tasks in their own tab (each person's own, every device; off = one Active tab). Returns the new state. */
   /** The person's favorite models (the model picker's stars), the whole list in order. `was`: the list before, only for
    *  Undo (undoapi.ts). */
+  /** Keybindings (Settings › Keybindings, web/keymap.ts): every action with its default and its keys now. Agents change a
+   *  key for the person with setKeybinding: keys like "⇧⌘J" or "G X" (the Mac's symbols), "" for no key, null for the default. */
+  keybindings: () => call<KeybindingList>('GET', '/api/keybindings'),
+  setKeybinding: (id: string, keys: string | null) => call<KeybindingList>('POST', '/api/keybindings', { id, keys }),
+  resetKeybindings: () => call<KeybindingList>('POST', '/api/keybindings', { reset: true }),
   setFavorites: (favorites: Favorite[], _was?: Favorite[]) => call<{ favorites: Favorite[] }>('POST', '/api/settings/favorites', { favorites }),
   setWorkingChip: (on: boolean) => call<{ on: boolean }>('POST', '/api/settings/working-chip', { on }).then((r) => r.on),
   /** Web Push of this browser (server/webpush.ts): the server's VAPID key, and whether this endpoint is subscribed. */
@@ -1145,6 +1150,8 @@ const rawApi = {
   // Published pages (server/publish.ts, like Conductor's Publish): a widget page made public by the person's click.
   published: (taskId: string) => call<{ available: boolean; pages: PublishedPage[] }>('GET', `/api/tasks/${taskId}/published`),
   publish: (taskId: string, event: string) => call<PublishedPage & { version: number; added: boolean }>('POST', `/api/tasks/${taskId}/publish`, { event }),
+  /** A widget page's preview address (server/widgetpreview.ts), for its Open in preview button. */
+  widgetPreview: (taskId: string, event: string) => call<{ url: string }>('POST', `/api/tasks/${taskId}/widget-preview`, { event }),
   unpublish: (key: string) => call<{ ok: boolean }>('DELETE', `/api/published/${encodeURIComponent(key)}`),
   // Multiplayer: my logins (connector sign-ins and stored keys, names only) from any device.
   logins: () => call<LoginsPage>('GET', '/api/logins'),
@@ -1382,7 +1389,8 @@ export type MemoryState = { mode: MemoryMode; setting: MemoryMode; dir: string; 
 export type Language = 'en' | 'de';
 /** The order of the person's subscriptions (Claude, ChatGPT, Google) for Automatic and when one runs out (server/fallback.ts). */
 export type Fallback = { by: 'order' | 'room'; order: string[] };
-export type Settings = { /** where new tasks with the Automatic folder start when the prompt names no project (`~/…`; server/folderpick.ts) */ defaultFolder?: string | null; fallback?: Fallback; /** the person's time zone as their app reported it (server/cronzone.ts) */ timeZone?: string | null; name: string; onboardedAt: number | null; use: Use; keepAwake: boolean; awakeServer?: boolean; awakeComputerUse?: boolean; useMac?: UseMac; macTasks?: number | null; captchaOnComputer?: boolean; memory?: MemoryMode; onlyMine?: boolean; sameTask?: boolean; quietFyi?: boolean; smartOrder?: boolean; namesInAppLanguage?: boolean; bringToFront?: boolean; routeMode?: RouteMode; bots?: boolean; appsBoxClosed?: boolean; voice?: boolean; language?: Language; fullContext?: boolean; sidebar?: Sidebar; features?: FeatureSettings; gitSeen?: boolean; favorites?: Favorite[]; /** how long done to-dos stay on the board (web/issues.ts) */ doneWindow?: DoneWindow };
+export type KeybindingList = { keybindings: Record<string, string>; actions: { id: string; group: string; label: string; note?: string; default: string[]; keys: string[]; changed: boolean; fixed?: string; clashes: string[] }[] };
+export type Settings = { /** where new tasks with the Automatic folder start when the prompt names no project (`~/…`; server/folderpick.ts) */ defaultFolder?: string | null; fallback?: Fallback; /** the person's time zone as their app reported it (server/cronzone.ts) */ timeZone?: string | null; name: string; onboardedAt: number | null; use: Use; keepAwake: boolean; awakeServer?: boolean; awakeComputerUse?: boolean; useMac?: UseMac; macTasks?: number | null; captchaOnComputer?: boolean; memory?: MemoryMode; onlyMine?: boolean; sameTask?: boolean; quietFyi?: boolean; smartOrder?: boolean; namesInAppLanguage?: boolean; bringToFront?: boolean; routeMode?: RouteMode; bots?: boolean; appsBoxClosed?: boolean; voice?: boolean; language?: Language; fullContext?: boolean; sidebar?: Sidebar; features?: FeatureSettings; gitSeen?: boolean; favorites?: Favorite[]; /** how long done to-dos stay on the board (web/issues.ts) */ doneWindow?: DoneWindow; /** the person's own keys: action id → key text, "" no key (web/keymap.ts) */ keybindings?: Record<string, string> };
 /** A model the person starred in the model picker (server/settings.ts Favorite). */
 export type Favorite = { provider: string; model: string };
 export type ProjectFile = { id: string; name: string };

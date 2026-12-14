@@ -587,7 +587,7 @@ export function NewSession({ onCancel, onStart, waiting, onTake, developer = tru
             </div>
           )}
           <div className="new-inner ns-bottom">
-            <div ref={composerRef} className={`composer big ${incognito ? 'incognito' : privateOn ? 'private' : ''}`}>
+            <div ref={composerRef} className={`composer big ${incognito ? 'incognito' : privateOn ? 'private' : ''}${voice.recording ? ' voicing' : ''}`}>
               {files.chips}
               {files.picker}
               {folderPick && (

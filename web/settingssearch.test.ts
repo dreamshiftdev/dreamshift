@@ -11,6 +11,7 @@ const SECTIONS: { id: SettingsId; label: string }[] = [
   { id: "notifications", label: "Notifications" },
   { id: "voice", label: "Voice" },
   { id: "app", label: "App" },
+  { id: "keybindings", label: "Keybindings" },
   { id: "care", label: "Maintenance" },
   { id: "accounts", label: "AI providers" },
   { id: "places", label: "Environments" },
@@ -53,7 +54,8 @@ test("the old section names still find the renamed sections", () => {
 test("other words people type find the row", () => {
   assert.equal(first("microphone")?.label, "Microphone");
   assert.equal(first("dictation")?.section, "voice");
-  assert.equal(first("hotkeys")?.label, "Keyboard shortcuts");
+  assert.deepEqual([first("hotkeys")?.label, first("hotkeys")?.section], ["Keybindings", "keybindings"]);
+  assert.equal(first("keyboard shortcuts")?.section, "keybindings");
   assert.ok(searchSettings("gemini", rows).slice(0, 3).some((h) => h.label === "Google Antigravity"));
   assert.equal(first("bitwarden")?.section, "passwords");
   assert.ok(searchSettings("touch id", rows).slice(0, 2).some((h) => h.label === "Approve commands first"));
@@ -62,7 +64,7 @@ test("other words people type find the row", () => {
 
 test("typos still find it", () => {
   assert.equal(first("notifcations")?.label, "Notifications");
-  assert.equal(first("shrotcut")?.label, "Shortcut hints");
+  assert.equal(first("shrotcut")?.section, "keybindings");
   assert.equal(first("whatsap")?.label, "WhatsApp");
 });
 
