@@ -20,6 +20,7 @@ import { applyMode } from '../memory.ts';
 import { replanJobs, zoneOrNull } from '../cronzone.ts';
 import { readInbox } from '../inbox.ts';
 import { STAR_REPO, isStarred, starRepo } from '../githubstar.ts';
+import { AGENT_KEY_ACTIONS } from '../../web/stayput.ts';
 
 /** The default folder of new tasks (folderpick.ts): a folder path in the person's home, or null/'' for none. Kept as `~/…`. */
 function saveDefaultFolder(ctx: Parameters<typeof ctxPerson>[0], raw: unknown): { status: number; body: unknown } {
@@ -161,7 +162,8 @@ export function register(router: Router) {
       return json(res, 200, { favorites: saveSettings({ favorites: favoritesOf(body.favorites) }).favorites });
     }
     // The person's own keys (Settings › Keybindings, web/keymap.ts): each person's own; their agents may change them
-    // (an agent asked "put the palette on ⌘J" does it here). GET: every action with its default and its keys now.
+    // (an agent asked "put the palette on ⌘J" does it here), but only for view and navigation actions (AGENT_KEY_ACTIONS):
+    // a key on a person-only action would let the person's own keypress run it for the agent. GET: every action with its default and its keys now.
     // POST {id, keys}: keys a key text ("⇧⌘J", "G X"), "" for no key, null for the default again; {reset: true}: all defaults.
     if (parts[1] === 'keybindings' && parts.length === 2 && (method === 'GET' || method === 'POST')) {
       if (method === 'POST') {
@@ -171,6 +173,7 @@ export function register(router: Router) {
         else {
           const a = typeof body.id === 'string' ? actionById(body.id) : undefined;
           if (!a) return json(res, 400, { error: 'id: one of the ids GET /api/keybindings lists' });
+          if ((ctx.actor.kind === 'agent' || ctx.via) && !AGENT_KEY_ACTIONS.has(a.id)) return json(res, 403, { error: `Only the person binds keys for ${a.id}, in Settings › Keybindings` });
           if (!changeable(a)) return json(res, 400, { error: `${a.id} cannot get other keys (${a.fixed ?? 'no key'})` });
           if (body.keys !== null && typeof body.keys !== 'string') return json(res, 400, { error: 'keys: a key text like "⇧⌘J" or "G X", "" for no key, or null for the default' });
           if (typeof body.keys === 'string' && body.keys !== '' && !normKeys(body.keys)) return json(res, 400, { error: `keys: "${body.keys}" is no key. Write it the Mac's way: ⌃ ⌥ ⇧ ⌘ then one key (A–Z, 0–9, a symbol, ↵ esc Tab ⌫ ↑ ↓ ← → Space); two steps with a space ("G X")` });

@@ -233,7 +233,7 @@ test('hotfix from release/X.Y: beta ignores newer-minor master betas and pre-sta
   assert.ok(notes.includes('Platforms: server,desktop,ios,android'))
   assert.ok(notes.includes('https://taskdesk.dev/download.html?channel=beta'))
 
-  // Now v0.4.1-beta.1 (platforms: all) has been on beta for 3 hours (>= 2 h hotfix rule, < 72 h regular rule).
+  // Now v0.4.1-beta.1 (platforms: all) has been on beta for 3 hours (>= 2 h hotfix rule, < 24 h regular rule).
   writeFileSync(fixture, JSON.stringify({
     ...baseFixture,
     [`${R}/git/matching-refs/tags/?per_page=100`]: [

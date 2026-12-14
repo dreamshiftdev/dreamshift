@@ -818,19 +818,19 @@ export function App() {
   const tabName = (id: View) => (id === "input" && !workingTab ? "Active" : TAB_NAME[id]);
   // Only mine or everyone's tasks; only in multiplayer. Every start opens on mine; a switch lasts until the app reloads.
   const [whoPick, setWho] = useState<Who>("mine");
-  // "Only my tasks" (⇧O, the person's own setting): no Mine / Everyone switch, always only their tasks.
+  // "Only my sessions" (⇧O, the person's own setting): no Mine / Everyone switch, always only their tasks.
   const [onlyMine, setOnlyMine] = useState(false);
   const [sameTask, setSameTask] = useState(false);
   const [defaultFolder, setDefaultFolder] = useState<string | null>(null);
   // Scheduled runs (workflows, Bots) decide themselves whether a report needs the person (quietFyi, on by default).
   const [quietFyi, setQuietFyi] = useState(true);
   const [smartOrder, setSmartOrder] = useState(false);
-  // Task names in the app's language (the person's own; off: the language the task is written in).
+  // Session names in the app's language (the person's own; off: the language the session is written in).
   const [namesInAppLang, setNamesInAppLang] = useState(false);
   // Compact at (Settings › Tasks and replies): the person's tasks compact at 400k (default) or only near Claude's 1M.
   const [fullContext, setFullContext] = useState(false);
-  // "Open the next task after a decision" (this device, off by default): when a task is put away (Archive, a
-  // merge, a reminder) the task in Needs you that waits longest opens at once. A task that goes on (an option, a next
+  // "Open the next session after a decision" (this device, off by default): when a task is put away (Archive, a
+  // merge, a reminder) the session in Needs you that waits longest opens at once. A task that goes on (an option, a next
   // step, a reply) stays open.
   const [autoNext, setAutoNext] = useState(() => store.get("autoNext") === "1");
   const [keyHints, setKeyHints] = useState(() => store.get(KEY_HINTS_OFF) !== "0");
@@ -1302,7 +1302,7 @@ export function App() {
     setTab(viewOf(t, Date.now()));
     setSelected(t.id);
   }, []);
-  // The toast's "Next task" (→): on to the task in Needs you that waits longest.
+  // The toast's "Next task" (→): on to the session in Needs you that waits longest.
   const toastNext = useCallback(() => {
     const id = toastRef.current?.next;
     if (!id) return;
@@ -1715,7 +1715,7 @@ export function App() {
 
   const toggleOnlyMine = useCallback(() => {
     const on = !onlyMine;
-    record(tr(on ? "{name} on" : "{name} off", { name: tr("Only my tasks") }), () => togglesRef.current.toggleOnlyMine());
+    record(tr(on ? "{name} on" : "{name} off", { name: tr("Only my sessions") }), () => togglesRef.current.toggleOnlyMine());
     // Taken back by Z: the toast says "Undone: …", not this switch's own note.
     const say: typeof flash = isMuted() ? () => {} : flash;
     setOnlyMine(on);
@@ -1731,7 +1731,7 @@ export function App() {
 
   const toggleAutoNext = useCallback(() => {
     const on = !autoNextRef.current;
-    record(tr(on ? "{name} on" : "{name} off", { name: tr("Open the next task after a decision") }), () => togglesRef.current.toggleAutoNext());
+    record(tr(on ? "{name} on" : "{name} off", { name: tr("Open the next session after a decision") }), () => togglesRef.current.toggleAutoNext());
     // Taken back by Z: the toast says "Undone: …", not this switch's own note.
     const say: typeof flash = isMuted() ? () => {} : flash;
     setAutoNext(on);
@@ -1852,7 +1852,7 @@ export function App() {
     setNamesInAppLang(on);
     api
       .saveSettings({ namesInAppLanguage: on })
-      .then(() => flash(on ? tr("New tasks are named in the app's language.") : tr("New tasks are named in the language they are written in.")))
+      .then(() => flash(on ? tr("New sessions are named in the app's language.") : tr("New sessions are named in the language they are written in.")))
       .catch((e) => {
         setNamesInAppLang(!on);
         flash((e as Error).message);
@@ -1860,7 +1860,7 @@ export function App() {
   }, [namesInAppLang, flash]);
   const toggleSameTask = useCallback(() => {
     const on = !sameTask;
-    record(tr(on ? "{name} on" : "{name} off", { name: tr("Follow-ups in the same task") }), () => togglesRef.current.toggleSameTask());
+    record(tr(on ? "{name} on" : "{name} off", { name: tr("Follow-ups in the same session") }), () => togglesRef.current.toggleSameTask());
     // Taken back by Z: the toast says "Undone: …", not this switch's own note.
     const say: typeof flash = isMuted() ? () => {} : flash;
     setSameTask(on);
@@ -1886,10 +1886,10 @@ export function App() {
       });
   }, [quietFyi, flash]);
 
-  // Working tasks in their own tab (`workingChip`, each person's own, on every device): off by default, one Active tab.
+  // Working sessions in their own tab (`workingChip`, each person's own, on every device): off by default, one Active tab.
   const toggleWorkingTab = useCallback(() => {
     const on = !workingTab;
-    record(tr(on ? "{name} on" : "{name} off", { name: tr("Working tasks in their own tab") }), () => togglesRef.current.toggleWorkingTab());
+    record(tr(on ? "{name} on" : "{name} off", { name: tr("Working sessions in their own tab") }), () => togglesRef.current.toggleWorkingTab());
     const say: typeof flash = isMuted() ? () => {} : flash;
     setMeState((m) => (m ? { ...m, workingChip: on } : m));
     api
@@ -2431,7 +2431,8 @@ export function App() {
             return;
           }
           if (msg.action === "command" && msg.id) {
-            // Commands that leave the open task (next, new, a side chat, …) stay the person's own.
+            // Only view commands (web/stayput.ts AGENT_COMMANDS); settings, approvals and commands that leave the open
+            // task stay the person's own: the window would run them with the person's rights.
             if (agentCommandAllowed(String(msg.id), selectedRef.current))
               window.dispatchEvent(new CustomEvent("taskdesk:cmd", { detail: String(msg.id) }));
           }
@@ -3238,7 +3239,7 @@ export function App() {
   const whoRef = useRef(who);
   whoRef.current = who;
   // After a decision (an option, a next step, a proposal, Archive, a reminder) the task stays open. A toast says what
-  // happened, with Undo (Z) where it can be taken back and "Next task" (→) for the task in Needs you that waits longest.
+  // happened, with Undo (Z) where it can be taken back and "Next task" (→) for the session in Needs you that waits longest.
   // Only a task that is put away (`away`: Archive, a merge, a reminder) moves on to that task at once, with autoNext on.
   const listRef = useRef(visibleRows);
   listRef.current = visibleRows;
@@ -4555,6 +4556,23 @@ export function App() {
         hint: tr("The GitHub row of Connectors: its GitHub App and the repositories agents may use"),
         run: () => setSettings("connector-github"),
       },
+      {
+        id: "github-sign-out",
+        label: tr("GitHub: Sign out…"),
+        group: "Taskdesk",
+        hint: tr("Opens Settings › GitHub with Sign out ready: two clicks sign out"),
+        // Never signs out by itself: it only opens the page and puts the focus on the button (once the login is known).
+        run: () => {
+          setSettings("connector-github");
+          let tries = 0;
+          const focus = () => {
+            const b = document.querySelector<HTMLButtonElement>('[data-testid="gh-sign-out"]');
+            if (b) b.focus();
+            else if (++tries < 30) setTimeout(focus, 100);
+          };
+          setTimeout(focus, 0);
+        },
+      },
       ...(mp
         ? [
             {
@@ -4678,7 +4696,7 @@ export function App() {
                 ]),
             {
               id: "only-mine",
-              label: onlyMine ? tr("Only my tasks: turn off") : tr("Only my tasks: turn on"),
+              label: onlyMine ? tr("Only my sessions: turn off") : tr("Only my sessions: turn on"),
               group: "View",
               keys: "⇧ O",
               hint: tr("Hides Mine / Everyone"),
@@ -4739,7 +4757,7 @@ export function App() {
       })),
       {
         id: "auto-next",
-        label: autoNext ? tr("Open the next task after a decision: off") : tr("Open the next task after a decision: on"),
+        label: autoNext ? tr("Open the next session after a decision: off") : tr("Open the next session after a decision: on"),
         group: "Taskdesk",
         hint: tr("Straight on to the next task that needs you"),
         run: toggleAutoNext,
@@ -4810,7 +4828,7 @@ export function App() {
         id: "smart-order",
         label: smartOrder ? tr("Smart order of Needs you: off") : tr("Smart order of Needs you: on"),
         group: "Taskdesk",
-        hint: tr("Quietly puts the most important tasks at the top"),
+        hint: tr("Quietly puts the most important sessions at the top"),
         run: () => {
           const on = !smartOrder;
           record(tr(on ? "{name} on" : "{name} off", { name: tr("Sort by urgency") }), () => (setSmartOrder(!on), api.saveSettings({ smartOrder: !on })));
@@ -4820,21 +4838,21 @@ export function App() {
       },
       {
         id: "names-app-language",
-        label: namesInAppLang ? tr("Task names in the app's language: off") : tr("Task names in the app's language: on"),
+        label: namesInAppLang ? tr("Session names in the app's language: off") : tr("Session names in the app's language: on"),
         group: "Taskdesk",
-        hint: tr("Off: the language the task is written in"),
+        hint: tr("Off: the language the session is written in"),
         run: toggleNamesInAppLang,
       },
       {
         id: "working-tab",
-        label: workingTab ? tr("Working tasks in their own tab: off") : tr("Working tasks in their own tab: on"),
+        label: workingTab ? tr("Working sessions in their own tab: off") : tr("Working sessions in their own tab: on"),
         group: "View",
         hint: tr("Off: one Active tab, Working below Needs you"),
         run: toggleWorkingTab,
       },
       {
         id: "same-task",
-        label: sameTask ? tr("Follow-ups in the same task: off") : tr("Follow-ups in the same task: on"),
+        label: sameTask ? tr("Follow-ups in the same session: off") : tr("Follow-ups in the same session: on"),
         group: "Taskdesk",
         hint: tr("No splits, no new-task buttons"),
         run: toggleSameTask,
@@ -6162,26 +6180,26 @@ export function App() {
         return (
           <>
             <SetTitle title={tr("Sessions")} />
-            <SetGroup title={tr("Task list")}>
-              <SetSwitch label={tr("Working tasks in their own tab")} tip={tr("On: the list has the tabs Needs you and Working. Off (default): one Active tab with Working below Needs you. Your own setting, on all your devices")} on={workingTab} onChange={toggleWorkingTab} />
-              <SetSwitch label={tr("Show Bots")} tip={tr("Bots: tasks with a job that wake up on their own; off hides them for you, your Bots keep waking up")} on={showBots} onChange={toggleShowBots} />
-              {mp && <SetSwitch label={tr("Only my tasks")} keys="⇧O" tip={tr("Hides the Mine / Everyone switch; your own setting")} on={onlyMine} onChange={toggleOnlyMine} />}
+            <SetGroup title={tr("Session list")}>
+              <SetSwitch label={tr("Working sessions in their own tab")} tip={tr("On: the list has the tabs Needs you and Working. Off (default): one Active tab with Working below Needs you. Your own setting, on all your devices")} on={workingTab} onChange={toggleWorkingTab} />
+              <SetSwitch label={tr("Show Bots")} tip={tr("Bots: sessions with a scheduled job that wake up on their own; off hides them for you, your Bots keep waking up")} on={showBots} onChange={toggleShowBots} />
+              {mp && <SetSwitch label={tr("Only my sessions")} keys="⇧O" tip={tr("Hides the Mine / Everyone switch; your own setting")} on={onlyMine} onChange={toggleOnlyMine} />}
             </SetGroup>
             <SetGroup title={tr("Needs you")}>
-              <SetSwitch label={tr("Sort by urgency")} tip={tr("Quietly puts the most important tasks in Needs you at the top")} on={smartOrder} onChange={(on: boolean) => { record(tr(on ? "{name} on" : "{name} off", { name: tr("Sort by urgency") }), () => (setSmartOrder(!on), api.saveSettings({ smartOrder: !on }))); setSmartOrder(on); void api.saveSettings({ smartOrder: on }); }} />
-              <SetSwitch label={tr("Open the next task after a decision")} tip={tr("After Archive, a merge or a reminder the task in Needs you that waits longest opens at once; a task that goes on stays open; this device")} on={autoNext} onChange={toggleAutoNext} />
+              <SetSwitch label={tr("Sort by urgency")} tip={tr("Quietly puts the most important sessions in Needs you at the top")} on={smartOrder} onChange={(on: boolean) => { record(tr(on ? "{name} on" : "{name} off", { name: tr("Sort by urgency") }), () => (setSmartOrder(!on), api.saveSettings({ smartOrder: !on }))); setSmartOrder(on); void api.saveSettings({ smartOrder: on }); }} />
+              <SetSwitch label={tr("Open the next session after a decision")} tip={tr("After Archive, a merge or a reminder the session in Needs you that waits longest opens at once; a session that goes on stays open; this device")} on={autoNext} onChange={toggleAutoNext} />
               <SetSwitch label={tr("Scheduled runs decide what needs you")} tip={tr("On (default): a workflow run or a Bot's wake-up with only a low-impact report (an FYI, routine work) goes back to Scheduled or Bots; the report stays in its chat")} on={quietFyi} onChange={toggleQuietFyi} />
             </SetGroup>
-            <SetGroup title={tr("New tasks")}>
+            <SetGroup title={tr("New sessions")}>
               <DefaultFolderRow value={defaultFolder} onSaved={setDefaultFolder} flash={flash} />
-              <SetSwitch label={tr("Follow-ups in the same task")} tip={tr("Agents start no new task for a follow-up and propose no splits")} on={sameTask} onChange={toggleSameTask} />
-              <SetSwitch label={tr("Task names in the app's language")} tip={tr("New tasks get their name and summary in the app's language; off: in the language the task is written in")} on={namesInAppLang} onChange={toggleNamesInAppLang} />
+              <SetSwitch label={tr("Follow-ups in the same session")} tip={tr("Agents keep follow-ups in the current session and skip split proposals")} on={sameTask} onChange={toggleSameTask} />
+              <SetSwitch label={tr("Session names in the app's language")} tip={tr("New sessions get their name and summary in the app's language; off: in the language the session is written in")} on={namesInAppLang} onChange={toggleNamesInAppLang} />
             </SetGroup>
             <SetGroup title={tr("Inbox")}>
               {featureSwitch("inbox")}
               {inboxOn && <UndoSendRow />}
             </SetGroup>
-            <SetGroup title={tr("Bring in sessions")} note={tr("Your Claude Code, Codex and Antigravity sessions from outside Taskdesk, on {here} and your paired computer. Each one becomes a task with its conversation.", { here: tr(here()) })}>
+            <SetGroup title={tr("Bring in sessions")} note={tr("Your Claude Code, Codex and Antigravity sessions from outside Taskdesk, on {here} and your paired computer. Taskdesk keeps each conversation with its session.", { here: tr(here()) })}>
               <ImportSessions />
             </SetGroup>
           </>
@@ -6320,7 +6338,7 @@ export function App() {
               </>
             )}
             <SetGroup title={tr("Bug reports")}>
-              <SetRow label={tr("Report a bug or share an idea")} tip={tr("Best on GitHub: an agent opens the issue and, when it can, the fix as a pull request. Or send it privately to the Taskdesk team; keys, emails, names and addresses are masked")}>
+              <SetRow label={tr("Report a bug or share an idea")} tip={tr("Review a public GitHub issue or send the report privately to the Taskdesk team. Keys, emails, names and addresses are masked.")}>
                 <Button size="sm" onClick={() => void openReport({})} kbd="⇧Q">
                   {tr("Report a bug")}</Button>
               </SetRow>
