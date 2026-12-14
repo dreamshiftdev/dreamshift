@@ -277,6 +277,12 @@ export const I = {
       <path d="M9 2v5M15 2v5M6 7h12v4a6 6 0 0 1-12 0V7zM12 17v5M3 3l18 18" />
     </Svg>
   ),
+  // A plain plug (Settings › Connectors): the same shape as `unplugged`, without the strike.
+  plug: () => (
+    <Svg>
+      <path d="M9 2v5M15 2v5M6 7h12v4a6 6 0 0 1-12 0V7zM12 17v5" />
+    </Svg>
+  ),
   // Ask the agent to do it (the preview's empty state).
   sparkle: () => (
     <Svg size={14}>
