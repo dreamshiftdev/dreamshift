@@ -53,11 +53,14 @@ export function preToolHooks(cwd: string, home = os.homedir()): HookEntry[] {
   return out;
 }
 
-/** Claude Code's matcher: empty or `*` matches every tool, else a regular expression on the whole tool name. */
+/** Claude Code's matcher ("Matcher patterns" in its hooks reference): empty or `*` matches every tool; only letters,
+ *  digits, `_`, `-`, spaces, `,` and `|` is a tool name or a list of them (`Edit|Write`, `Edit, Write`); anything else
+ *  is a regular expression tested anywhere in the name (`^mcp__github`; `Edit.*` matches NotebookEdit too). */
 export function matches(matcher: string | undefined, tool: string): boolean {
   if (!matcher || matcher === '*') return true;
+  if (/^[\w ,|-]+$/.test(matcher)) return matcher.split(/[|,]/).some((name) => name.trim() === tool);
   try {
-    return new RegExp(`^(?:${matcher})$`).test(tool);
+    return new RegExp(matcher).test(tool);
   } catch {
     return matcher === tool;
   }
