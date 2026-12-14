@@ -68,8 +68,7 @@
     "button-raw": 3
   },
   "web/InboxPage.tsx": {
-    "button-raw": 2,
-    "control-raw": 3
+    "button-raw": 2
   },
   "web/Issues.tsx": {
     "button-raw": 2,
