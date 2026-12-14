@@ -20,7 +20,7 @@ import {
 } from "./api.ts";
 import { Chat, EXPLAIN, PICK_SEND, PICK_TOGGLE, type CardRef } from "./Chat.tsx";
 import { DROP_QUOTE, QUOTE_MSG, QUOTE_SELECTION } from "./quote.ts";
-import { chatLoadError, openChatToLoad, reloadOnReconnect } from "./chatload.ts";
+import { applyDelta, chatLoadError, newerVersion, openChatToLoad, reloadOnReconnect } from "./chatload.ts";
 import { CHAT_TAIL } from "./chattail.ts";
 import { reportError } from "./errors.ts";
 import { OPEN_FIND, fold, hasFolded } from "./find.ts";
@@ -458,6 +458,10 @@ export function App() {
   const [evErrors, setEvErrors] = useState<Record<string, string>>({});
   const evErrorsRef = useRef(evErrors);
   evErrorsRef.current = evErrors;
+  // Each loaded chat's version (server/store.ts eventsVersion), from its load and its live events: a reconnect asks only
+  // for what changed since (syncChat) instead of loading every chat again.
+  const versionsRef = useRef(new Map<string, string>());
+  const syncChatRef = useRef<(id: string) => void>(() => {});
   const loadEvents = useCallback((id: string, first = false, again = false, ahead = false) => {
     const q = evLoads.current;
     if (!ahead) q.ahead.delete(id);
@@ -481,8 +485,8 @@ export function App() {
         const ahead = q.ahead.has(next);
         q.ahead.delete(next);
         const tail = ahead && next !== selectedRef.current;
-        (tail ? api.eventsTail(next, CHAT_TAIL) : api.events(next).then((events) => ({ events, older: 0 })))
-          .then(({ events: evs, older }) => {
+        (tail ? api.eventsTail(next, CHAT_TAIL) : api.eventsFull(next))
+          .then(({ events: evs, older, version }) => {
             if (older > 0) partialRef.current.add(next);
             else partialRef.current.delete(next);
             setEvents((all) => {
@@ -494,6 +498,12 @@ export function App() {
             // A first load counts as loaded at once, not only from the next render: a load asked for before that render
             // (the open task's, when the list then has the task in full) does not fetch the chat a second time.
             if (!eventsRef.current[next]) eventsRef.current = { ...eventsRef.current, [next]: evs };
+            const live = versionsRef.current.get(next);
+            if (version) versionsRef.current.set(next, version);
+            else versionsRef.current.delete(next);
+            // A change that came live while this load ran (a card answered meanwhile) can be missing from its answer:
+            // ask for what changed since the answer's version.
+            if (version && newerVersion(live, version)) syncChatRef.current(next);
             // The chat as the service has it now: my messages still marked "Sending" settle against it (unsent.ts).
             chatLoadedRef.current(next);
             q.tries.delete(next);
@@ -524,6 +534,27 @@ export function App() {
     };
     pump();
   }, []);
+  // What changed in a loaded chat since its version (a reconnect): the delta only, not the whole chat again. A chat
+  // without a version (a service from before versions) or one the service no longer knows (it restarted) loads again.
+  const syncChat = useCallback((id: string) => {
+    const reload = () => loadEvents(id, id === selectedRef.current, true, partialRef.current.has(id));
+    const version = versionsRef.current.get(id);
+    if (!version) return reload();
+    api.eventsSince(id, version)
+      .then((d) => {
+        if (!("events" in d)) return reload();
+        setEvents((all) => {
+          const list = all[id];
+          if (!list) return all;
+          const next = applyDelta(list, d);
+          return next === list ? all : { ...all, [id]: next };
+        });
+        if (newerVersion(d.version, versionsRef.current.get(id))) versionsRef.current.set(id, d.version!);
+        chatLoadedRef.current(id);
+      })
+      .catch(reload);
+  }, [loadEvents]);
+  syncChatRef.current = syncChat;
   // The agents' streamed text lives in web/streamstore.ts: only the open chat's stream bubble draws it.
   const [info, setInfo] = useState<Record<string, GitInfo>>({});
   const [creating, setCreating] = useState(false);
@@ -2496,7 +2527,11 @@ export function App() {
         // Also the open chat and chats whose load failed, which have no events yet (#1322). The open chat only while the
         // task list has it: the first connect comes before the list, whose arrival then loads it (chatload.ts).
         const open = openChatToLoad(selectedRef.current, (id) => tasksRef.current.some((t) => t.id === id));
-        for (const id of reloadOnReconnect(Object.keys(eventsRef.current), open, Object.keys(evErrorsRef.current))) loadEvents(id, id === selectedRef.current, true, partialRef.current.has(id));
+        // A loaded chat asks only for what changed since its version (syncChat).
+        for (const id of reloadOnReconnect(Object.keys(eventsRef.current), open, Object.keys(evErrorsRef.current))) {
+          if (eventsRef.current[id] && !evErrorsRef.current[id]) syncChatRef.current(id);
+          else loadEvents(id, id === selectedRef.current, true, partialRef.current.has(id));
+        }
       };
       ws.onclose = lost;
       ws.onmessage = (e) => {
@@ -2540,6 +2575,8 @@ export function App() {
             else next[i] = msg.event;
             return { ...all, [msg.taskId]: next };
           });
+          // The chat's version moves with its live events (server/store.ts eventsVersion), for the next reconnect's delta.
+          if (typeof msg.rev === "string" && eventsRef.current[msg.taskId] && newerVersion(msg.rev, versionsRef.current.get(msg.taskId))) versionsRef.current.set(msg.taskId, msg.rev);
         } else if (msg.type === "secrets") {
           // My secrets changed (server/routes/secrets.ts): the shared needs-you count.
           loadNeedsRef.current();

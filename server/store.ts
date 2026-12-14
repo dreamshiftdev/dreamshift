@@ -735,6 +735,7 @@ export function deleteTask(id: string) {
   tasks = tasks.filter((t) => t.id !== id);
   byId = new Map(tasks.map((t) => [t.id, t]));
   dropEvents(id);
+  changed.delete(id);
   // Its chat goes too, also an incognito one; lines still waiting for a write retry must not bring it back.
   unwritten.delete(id);
   broken.delete(id);
@@ -934,7 +935,7 @@ export function addEvent(taskId: string, input: EventInput): ChatEvent {
   storedEvents(taskId).push(ev);
   noteEvent(taskId, ev);
   appendEventLine(taskId, `${JSON.stringify(ev)}\n`);
-  emit({ type: 'event', taskId, event: ev });
+  emit({ type: 'event', taskId, event: ev, rev: eventsVersion(taskId) });
   if (ev.kind === 'ask' || ev.kind === 'stack') syncAsking(taskId);
   if (ev.kind === 'done') syncTodos(taskId);
   if (ev.kind === 'done' || ev.kind === 'user') plans.delete(taskId);
@@ -947,6 +948,7 @@ export function addEvent(taskId: string, input: EventInput): ChatEvent {
 /** Keeps the indexes that outlive a dropped list (askIndex, lastAt) in step with a new event of a loaded list. */
 function noteEvent(taskId: string, ev: ChatEvent) {
   revs.set(taskId, eventsRev(taskId) + 1);
+  noteChange(taskId, ev.id);
   if (ev.kind === 'ask' || ev.kind === 'stack') askIndex.get(taskId)?.push(ev);
   lastAt.set(taskId, Math.max(lastAt.get(taskId) ?? 0, ev.at));
 }
@@ -1049,12 +1051,83 @@ export const eventPatches = (taskId: string): number => patchCount.get(taskId) ?
  *  kept until it grows (streams.ts cachedWorkInfo). */
 const revs = new Map<string, number>();
 export const eventsRev = (taskId: string): number => revs.get(taskId) ?? 0;
+/** This process: a version from before a restart names other revs, so it never passes for a current one. */
+const BOOT = randomUUID().slice(0, 8);
+/** Which events changed (added or patched) in this process, and at which rev: what a client with an older version
+ *  needs (eventsSince). Kept while a list is dropped from memory, so a reconnect after a quiet hour still gets a delta. */
+const changed = new Map<string, Map<string, number>>();
+function noteChange(taskId: string, eventId: string) {
+  let m = changed.get(taskId);
+  if (!m) changed.set(taskId, (m = new Map()));
+  m.set(eventId, eventsRev(taskId));
+}
+
+/** A task's chat version: it changes with every new or changed event (a hidden one too) and with every restart. The
+ *  events route's ETag and the base of a delta (`since`); every live event carries it (`rev`). */
+export const eventsVersion = (taskId: string): string => `${BOOT}.${eventsRev(taskId)}`;
+
+/** A page of a task's visible events, oldest first, without building the whole list: the `limit` events before event
+ *  `before` (the chat's end when none). The chat's end also brings the newest question and done card when they are
+ *  older (as web/chattail.ts: the dock and the list read them). `older`: visible events before the page that are not
+ *  in it. A `before` the chat does not have gives an empty page. */
+export function eventsPage(taskId: string, o: { limit: number; before?: string }): { events: ChatEvent[]; older: number; version: string } {
+  const list = storedEvents(taskId);
+  const version = eventsVersion(taskId);
+  let end = list.length;
+  if (o.before) {
+    end = list.findIndex((e) => e.id === o.before);
+    if (end < 0) return { events: [], older: 0, version };
+  }
+  const at: number[] = [];
+  let i = end - 1;
+  for (; i >= 0 && at.length < o.limit; i--) if (!list[i].hidden) at.push(i);
+  let older = 0;
+  for (let j = i; j >= 0; j--) if (!list[j].hidden) older++;
+  if (!o.before && older) {
+    for (const kind of ['ask', 'done'] as const) {
+      if (at.some((k) => list[k].kind === kind)) continue;
+      for (let j = i; j >= 0; j--) {
+        if (list[j].hidden || list[j].kind !== kind) continue;
+        at.push(j);
+        older--;
+        break;
+      }
+    }
+  }
+  at.sort((a, b) => a - b);
+  const owner = getTask(taskId)?.owner;
+  return { events: at.map((k) => normalizeEvent(list[k], owner)), older, version };
+}
+
+/** What changed in a task's chat after `since` (a version of eventsVersion): the new and changed visible events in
+ *  chat order, and the ids of the events hidden since (rewound, cancelled, replaced). `reset`: `since` is not of this
+ *  process (a restart) or not valid; the client loads the chat again. */
+export function eventsSince(taskId: string, since: string): { events: ChatEvent[]; removed: string[]; version: string } | { reset: true; version: string } {
+  const version = eventsVersion(taskId);
+  const [boot, revText] = since.split('.');
+  const rev = Number(revText);
+  if (boot !== BOOT || !/^\d+$/.test(revText ?? '') || rev > eventsRev(taskId)) return { reset: true, version };
+  const ids = new Set<string>();
+  for (const [id, r] of changed.get(taskId) ?? []) if (r > rev) ids.add(id);
+  if (!ids.size) return { events: [], removed: [], version };
+  const owner = getTask(taskId)?.owner;
+  const events: ChatEvent[] = [];
+  const removed: string[] = [];
+  for (const ev of storedEvents(taskId)) {
+    if (!ids.has(ev.id)) continue;
+    if (ev.hidden) removed.push(ev.id);
+    else events.push(normalizeEvent(ev, owner));
+  }
+  return { events, removed, version };
+}
+
 
 export function patchEvent(taskId: string, eventId: string, fields: Record<string, unknown>) {
   const ev = storedEvents(taskId).find((e) => e.id === eventId);
   if (!ev) return;
   patchCount.set(taskId, eventPatches(taskId) + 1);
   revs.set(taskId, eventsRev(taskId) + 1);
+  noteChange(taskId, eventId);
   if (ev.kind === 'tool' && typeof fields.file === 'string') {
     const branch = editBranch(taskId, { name: typeof fields.name === 'string' ? fields.name : ev.name, file: fields.file, branch: ev.branch });
     if (branch !== undefined) fields = { ...fields, branch };
@@ -1066,7 +1139,7 @@ export function patchEvent(taskId: string, eventId: string, fields: Record<strin
   syncPrs(taskId, JSON.stringify(fields));
   if (AGENT_KINDS.has(ev.kind)) syncLinks(taskId, JSON.stringify(fields));
   // `patch`: an update of an event already sent (a card answered or closed), not a new one (channels.ts sends only new ones).
-  emit({ type: 'event', taskId, event: ev, patch: true });
+  emit({ type: 'event', taskId, event: ev, patch: true, rev: eventsVersion(taskId) });
   if (ev.kind === 'ask' || ev.kind === 'stack') syncAsking(taskId);
   if (ev.kind === 'done' || 'hidden' in fields) syncTodos(taskId);
   if ((ev.kind === 'tool' && isPlanTool(ev.name)) || 'hidden' in fields) plans.delete(taskId);

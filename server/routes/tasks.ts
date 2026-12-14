@@ -4,7 +4,7 @@ import path from 'node:path';
 import { claudeOptions, parseTraits, triggerDetail, type OptionDescriptor, type Traits } from '../../web/modeloptions.ts';
 import { projectChats } from '../projectcontext.ts';
 import { pinsAfter } from '../../web/pins.ts';
-import { chatTail, tailParam } from '../../web/chattail.ts';
+import { tailParam } from '../../web/chattail.ts';
 import { promptTitle } from '../firsttitle.ts';
 import { isAuto, ROUTE_START } from '../modelroute.ts';
 import { dropStaleGrants } from '../vaultmcp.ts';
@@ -15,7 +15,7 @@ import fs from 'node:fs';
 import { answerOffer, buildReport, getStored, mask, previewOf, reportRepo, reportUrl, saveStored, sendReport, SUPPORT_EMAIL, type BuildInput, type ClientInfo, type Report } from '../bugreport.ts';
 import { githubReportPrompt } from '../prompts.ts';
 import type { Router } from './router.ts';
-import { expandHome, json, jsonCached, jsonCachedBy, readBody, route } from './router.ts';
+import { expandHome, json, jsonCached, jsonCachedBy, jsonVersioned, readBody, route } from './router.ts';
 import { archivePage, archiveQuery, listOf, slimTask } from '../tasklist.ts';
 import { modelFor } from './accounts.ts';
 import { listAccounts } from '../accounts.ts';
@@ -31,7 +31,7 @@ import { autoStart, defaultProvider, subscriptionOf } from '../modelready.ts';
 import { afterCardCommand, explainText, withNote } from '../asks.ts';
 import { askOnCard } from '../cardqaflow.ts';
 import { approveCardCommand, autoBy, log as logMac, macAuto, setMacAuto, setMacNotify } from '../macchannel.ts';
-import { addEvent, copyEvents, createTask, getEvents, getTask, listTasks, tasksFor, tasksVersion, patchEvent, updateTask, deleteTask, type ChatEvent, type Command, type CreatedBy, type Task } from '../store.ts';
+import { addEvent, copyEvents, createTask, eventsPage, eventsSince, eventsVersion, getEvents, getTask, listTasks, tasksFor, tasksVersion, patchEvent, updateTask, deleteTask, type ChatEvent, type Command, type CreatedBy, type Task } from '../store.ts';
 import { isEmoji, toggleReaction, reactTarget } from '../../web/reactions.ts';
 import { issueKeys, linearIssues } from '../linear.ts';
 import { openTerminal, plainTail } from '../terminal.ts';
@@ -1044,9 +1044,20 @@ export function register(router: Router) {
       // The whole task (the list leaves out its session details, tasklist.ts): the open task's chat and panel.
       if (method === 'GET' && action === undefined && parts.length === 3) return can(ctx, task, 'read') ? json(res, 200, task) : json(res, 404, { error: 'No such task' });
       if (method === 'GET' && action === 'events') {
-        // `?tail=N`: only the chat's end, for loading a chat ahead (web/chattail.ts); the open task loads it whole.
-        const tail = tailParam(url.searchParams.get('tail'));
-        return jsonCached(req, res, tail ? chatTail(getEvents(task.id), tail) : getEvents(task.id)); // ETag: a poll of an unchanged chat gets a 304
+        // `?since=<version>`: only what changed after that version (a reconnect, web/chatload.ts). `?limit=N`
+        // (`tail` is its older name) with `before=<event id>`: a page, the chat's end without `before` (loading a chat
+        // ahead, older pages as the person scrolls up). `?v=1`: the whole chat with its version. None: the whole chat
+        // as a plain list (older apps). The ETag is the chat's version: an unchanged chat answers 304 before anything
+        // is built.
+        const q = url.searchParams;
+        const since = q.get('since');
+        if (since) return json(res, 200, eventsSince(task.id, since));
+        const limit = tailParam(q.get('limit') ?? q.get('tail'));
+        const before = q.get('before') ?? undefined;
+        const tag = `ev.${eventsVersion(task.id)}.${task.owner ?? ''}.${limit ?? ''}.${before ?? ''}.${q.get('v') ?? ''}`;
+        if (limit) return jsonVersioned(req, res, tag, () => eventsPage(task.id, { limit, before }));
+        if (q.get('v')) return jsonVersioned(req, res, tag, () => ({ events: getEvents(task.id), older: 0, version: eventsVersion(task.id) }));
+        return jsonVersioned(req, res, tag, () => getEvents(task.id));
       }
       // The chat as a Markdown file (web/exportmd.ts): what the chat shows, for the web, the desktop app and the phone apps alike.
       if (method === 'GET' && action === 'export.md' && parts.length === 4) {

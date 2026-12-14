@@ -470,6 +470,17 @@ async function call<T>(method: string, url: string, body?: unknown, timeoutMs?: 
 /** How long a chat's load may take before it counts as failed (#1322). */
 export const EVENTS_TIMEOUT_MS = 20_000;
 
+/** A chat or a page of it as the events route answers it; `version` only from a service that has versions. */
+export type EventsPage = { events: ChatEvent[]; older: number; version?: string };
+/** An answer to `eventsSince`. */
+export type EventsDelta = { events: ChatEvent[]; removed: string[]; version?: string } | { reset: true; version?: string } | { whole: ChatEvent[] };
+function pageOf(v: unknown): EventsPage {
+  // A service from before pages sends the whole chat as a list.
+  if (Array.isArray(v)) return { events: asList<ChatEvent>(v, 'chat events'), older: 0 };
+  const o = (v ?? {}) as { events?: unknown; older?: unknown; version?: unknown };
+  return { events: asList<ChatEvent>(o.events, 'chat events'), older: typeof o.older === 'number' ? o.older : 0, ...(typeof o.version === 'string' ? { version: o.version } : {}) };
+}
+
 function list<T>(url: string, what: string): Promise<T[]> {
   return call<unknown>('GET', url).then((v) => asList<T>(v, what));
 }
@@ -711,13 +722,21 @@ const rawApi = {
   setComputerChannel: (channel: UpdateChannel, mac: string) => call<{ ok: true; channel: UpdateChannel }>('POST', '/api/mac/update-channel', { channel, mac }),
   // A chat that hangs (a dead connection after sleep or a network change) must end, so the next load can run (#1322).
   events: (id: string) => call<unknown>('GET', `/api/tasks/${id}/events`, undefined, EVENTS_TIMEOUT_MS).then((v) => asList<ChatEvent>(v, 'chat events')),
+  /** The whole chat with its version (store.ts eventsVersion), the base of a later `eventsSince`. A service from before
+   *  versions sends a plain list: no version then. */
+  eventsFull: (id: string) => call<unknown>('GET', `/api/tasks/${id}/events?v=1`, undefined, EVENTS_TIMEOUT_MS).then((v) => pageOf(v)),
   /** Only the chat's end, for loading a chat ahead (web/chattail.ts); `older` > 0: the whole chat is longer. */
-  eventsTail: (id: string, n: number) =>
-    call<unknown>('GET', `/api/tasks/${id}/events?tail=${n}`, undefined, EVENTS_TIMEOUT_MS).then((v) => {
-      // A service from before `tail` sends the whole chat as a list.
-      if (Array.isArray(v)) return { events: asList<ChatEvent>(v, 'chat events'), older: 0 };
-      const o = (v ?? {}) as { events?: unknown; older?: unknown };
-      return { events: asList<ChatEvent>(o.events, 'chat events'), older: typeof o.older === 'number' ? o.older : 0 };
+  eventsTail: (id: string, n: number) => call<unknown>('GET', `/api/tasks/${id}/events?tail=${n}`, undefined, EVENTS_TIMEOUT_MS).then((v) => pageOf(v)),
+  /** What changed in a chat after `version` (a reconnect): the new and changed events, the ids of the ones hidden since.
+   *  `reset`: the version is not the service's (it restarted): load the chat again. A service from before deltas sends
+   *  the whole chat: `whole`. */
+  eventsSince: (id: string, version: string) =>
+    call<unknown>('GET', `/api/tasks/${id}/events?since=${encodeURIComponent(version)}`, undefined, EVENTS_TIMEOUT_MS).then((v): EventsDelta => {
+      if (Array.isArray(v)) return { whole: asList<ChatEvent>(v, 'chat events') };
+      const o = (v ?? {}) as { events?: unknown; removed?: unknown; version?: unknown; reset?: unknown };
+      const version = typeof o.version === 'string' ? o.version : undefined;
+      if (o.reset) return { reset: true, version };
+      return { events: asList<ChatEvent>(o.events, 'chat events'), removed: Array.isArray(o.removed) ? o.removed.filter((x): x is string => typeof x === 'string') : [], version };
     }),
   /** Export as Markdown: the server renders the chat (web/exportmd.ts) and this saves it as a .md file. */
   exportMarkdown: async (id: string) => {
