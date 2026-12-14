@@ -193,7 +193,6 @@ struct SignOutSitesView: View {
         if await saveSensitive(s.sites + [site]) { newSensitive = "" }
     }
 }
-}
 
 /// Settings › Agent browser › Your Chrome (web/Mac.tsx `YourChrome`): the Taskdesk extension in the person's own Chrome
 /// on the paired computer (its state, Reload and Disconnect while it is connected; connecting it happens on the
