@@ -67,7 +67,8 @@ export function firstNameOf(who: string): string {
   let name = (bare || a?.name || "").replace(/^["']|["']$/g, "").trim();
   if (name.includes("@")) name = "";
   if (name.includes(",")) name = name.split(",").slice(1).join(",").trim() || name.split(",")[0];
-  let first = name.split(/\s+/).find((w) => /\p{L}/u.test(w)) ?? "";
+  const HONORIFIC = /^(?:dr|mr|mrs|ms|mx|prof|rev|sir|lady|lord|herr|frau)\.?$/i;
+  let first = name.split(/\s+/).find((w) => /\p{L}/u.test(w) && !HONORIFIC.test(w)) ?? "";
   if (!first) {
     const local = (a?.email || who).split("@")[0] ?? "";
     // An address like "jane.doe" or "jane_doe" gives "Jane"; "info", "hello", "noreply" give nothing.
