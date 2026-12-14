@@ -460,7 +460,9 @@ export function allowed(method: string, parts: string[]): boolean {
   // Settings › Maintenance › Update settings: the update channel of a paired computer (the route refuses agents).
   if (parts[1] === 'mac') return (parts.length === 2 && method === 'GET') || (parts.length === 3 && (parts[2] === 'auto' || parts[2] === 'closing' || parts[2] === 'pairing' || parts[2] === 'update-channel') && method === 'POST') || (parts.length === 4 && parts[2] === 'refused' && parts[3] === 'forget' && method === 'POST');
   // The brief of a task that connects one service of the catalog (Settings › Connectors › Connect a service).
-  if (parts[1] === 'connectors' && parts.length === 3 && parts[2] === 'prompt') return method === 'GET';
+  // Connectors: the brief of a Connect, the person's connectors and a search of every catalog (read), add one (a
+  // catalog name or a URL) and remove one. The route refuses agents for add and remove (server/routes/connectors.ts).
+  if (parts[1] === 'connectors' && parts.length === 3) return ['prompt', 'list', 'search'].includes(parts[2]) ? method === 'GET' : ['add', 'remove'].includes(parts[2]) && method === 'POST';
   // Logins: the person's connector logins and keys (names only), log in again, replace or check a key, a connector's
   // level (the route refuses agents; the phone asks for Face ID before loosening it), and a Microsoft
   // account's sign-in with a code (start it, read its code; the route refuses agents and answers only its person).
