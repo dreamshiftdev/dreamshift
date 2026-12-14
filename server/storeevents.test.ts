@@ -217,3 +217,43 @@ test('deleting a task removes its chat from disk', () => {
   store.deleteTask(t.id);
   assert.equal(fs.existsSync(file), false);
 });
+
+test('a partial multi-line append retried after disk full does not duplicate events on reload (#2894)', (ctx) => {
+  const t = store.createTask({ prompt: 'p', cwd: dir, model: 'm' });
+  let calls = 0;
+  ctx.mock.method(fs, 'appendFileSync', (file: fs.PathOrFileDescriptor, data: string) => {
+    calls++;
+    if (calls === 1) throw Object.assign(new Error('disk full'), { code: 'ENOSPC' });
+    // Second attempt writes the entire first line and half of the second line before failing.
+    const nl = data.indexOf('\n');
+    fs.writeFileSync(file, data.slice(0, nl + 7), { flag: 'a' });
+    throw Object.assign(new Error('disk full'), { code: 'ENOSPC' });
+  }, { times: 2 });
+  const first = store.addEvent(t.id, { kind: 'assistant', text: 'first' });
+  const second = store.addEvent(t.id, { kind: 'assistant', text: 'second' });
+  assert.equal(store.writeProblem(), 'disk full');
+  assert.equal(store.flushTasks(), true);
+  store.sweepEvents(0);
+  assert.equal(store.eventsLoaded(t.id), false);
+  assert.deepEqual(store.getEvents(t.id), [first, second]);
+});
+
+test('loadEvents skips duplicate event ids even if a partial append could not be truncated (#2894)', (ctx) => {
+  const t = store.createTask({ prompt: 'p', cwd: dir, model: 'm' });
+  ctx.mock.method(fs, 'truncateSync', () => {
+    throw Object.assign(new Error('io error'), { code: 'EIO' });
+  }, { times: 1 });
+  let calls = 0;
+  ctx.mock.method(fs, 'appendFileSync', (file: fs.PathOrFileDescriptor, data: string) => {
+    calls++;
+    if (calls === 1) throw Object.assign(new Error('disk full'), { code: 'ENOSPC' });
+    const nl = data.indexOf('\n');
+    fs.writeFileSync(file, data.slice(0, nl + 7), { flag: 'a' });
+    throw Object.assign(new Error('disk full'), { code: 'ENOSPC' });
+  }, { times: 2 });
+  const first = store.addEvent(t.id, { kind: 'assistant', text: 'first' });
+  const second = store.addEvent(t.id, { kind: 'assistant', text: 'second' });
+  assert.equal(store.flushTasks(), true);
+  store.sweepEvents(0);
+  assert.deepEqual(store.getEvents(t.id), [first, second]);
+});
