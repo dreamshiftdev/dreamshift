@@ -118,6 +118,27 @@ test('the open tasks the Bot started go along; archived ones and other people’
   assert.equal(store.getTask(busy.id)!.ownerOffer, null);
 });
 
+test('the tasks the Bot’s workers started go along too', async () => {
+  const t = bot();
+  const cwd = path.join(dir, 'home', 'td-ann', 'Source');
+  const child = store.createTask({ prompt: 'child', cwd, model: 'opus', owner: 'ann', createdBy: { kind: 'agent', taskId: t.id } });
+  const grandchild = store.createTask({ prompt: 'grandchild', cwd, model: 'opus', owner: 'ann', createdBy: { kind: 'agent', taskId: child.id } });
+  const deeper = store.createTask({ prompt: 'deeper', cwd, model: 'opus', owner: 'ann', createdBy: { kind: 'workflow', taskId: grandchild.id } });
+  const other = store.createTask({ prompt: 'bob child', cwd, model: 'opus', owner: 'bob', createdBy: { kind: 'agent', taskId: grandchild.id } });
+  const otherKid = store.createTask({ prompt: 'ann under bob', cwd, model: 'opus', owner: 'ann', createdBy: { kind: 'agent', taskId: other.id } });
+  for (const x of [child, grandchild, deeper]) store.updateTask(x.id, { sessionId: 's' });
+  assert.equal((await offer(ctx('ann'), t.id, 'bob')).status, 200);
+  const r = await take(ctx('bob'), t.id);
+  assert.equal(r.status, 200, JSON.stringify(r.body));
+  assert.equal((r.body as { tasks: number }).tasks, 3);
+  for (const x of [child, grandchild, deeper]) {
+    assert.equal(store.getTask(x.id)!.owner, 'bob', x.prompt);
+    assert.equal(store.getTask(x.id)!.sessionId, null, `${x.prompt}: new session`);
+  }
+  assert.equal(store.getTask(other.id)!.owner, 'bob', 'another person’s task stays theirs');
+  assert.equal(store.getTask(otherKid.id)!.owner, 'ann', 'the old owner’s task under it does not move');
+});
+
 test('a Bot taken over while it works moves, with its tasks, when its turn ends', async () => {
   const t = bot();
   const c = store.createTask({ prompt: 'child', cwd: path.join(dir, 'home', 'td-ann', 'Source'), model: 'opus', owner: 'ann', createdBy: { kind: 'agent', taskId: t.id } });
