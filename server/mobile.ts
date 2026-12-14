@@ -359,7 +359,9 @@ export function allowed(method: string, parts: string[]): boolean {
   // sync), and a vault's Rename and Delete vault (routes/passwords.ts acts only on the person's own vaults). Revealing a
   // password or a code stays off this list: the phone opens its own sealed copy (/api/vault/passwords), and an item's
   // archive, restore and delete for good go through that copy's own calls (/api/vault/passwords/delete|restore).
-  if (parts[1] === 'passwords') return (parts.length === 2 && method === 'GET') || (parts.length === 3 && method === 'POST' && ['vault', 'preview', 'import', 'copy', 'stop-sync', 'rename', 'delete-vault'].includes(parts[2]));
+  // "Move to a protected vault…" (a free vault's suggested items into a protected one, routes/passwords.ts move-many)
+  // reads the suggestions only, never the item list.
+  if (parts[1] === 'passwords') return (parts.length === 2 && method === 'GET') || (parts.length === 4 && method === 'GET' && parts[3] === 'suggestions') || (parts.length === 3 && method === 'POST' && ['vault', 'preview', 'import', 'copy', 'stop-sync', 'rename', 'delete-vault', 'move-many'].includes(parts[2]));
   // Settings › Agent browser › Your Chrome: whether the Chrome extension is connected, Reload and Disconnect (connecting
   // and installing it happen on the computer).
   if (parts[1] === 'chromebridge') return (parts.length === 2 && method === 'GET') || (parts.length === 3 && (parts[2] === 'reload' || parts[2] === 'rotate') && method === 'POST');

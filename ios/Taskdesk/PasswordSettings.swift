@@ -34,7 +34,7 @@ struct PwOverview: Decodable {
 
 /// What an export file holds before it goes in (POST /api/passwords/preview).
 struct PwImportPreview: Decodable { var format: String; var label: String; var logins: Int; var cards: Int; var notes: Int; var skipped: Int; var warnings: [String] }
-struct PwImportResult: Decodable { var added: Int; var updated: Int; var failed: Int; var skipped: Int }
+struct PwImportResult: Decodable { var added: Int; var updated: Int; var failed: Int; var skipped: Int; var suggestions: [PwSplit]? }
 struct PwCopyResult: Decodable { var added: Int; var updated: Int; var failed: Int }
 
 extension API {
@@ -163,6 +163,8 @@ struct PwImportView: View {
     @State private var busy = false
     @State private var error: String?
     @State private var result: String?
+    /// Right after an import into a vault that fills at once: Move to a protected vault… (its suggested items).
+    @State private var split: (slug: String, name: String, suggestions: [PwSplit])?
 
     var body: some View {
         List {
@@ -208,6 +210,12 @@ struct PwImportView: View {
         .fileImporter(isPresented: $picking, allowedContentTypes: [.item], allowsMultipleSelection: false) { r in
             if case let .success(urls) = r, let url = urls.first { Task { await read(url) } }
         }
+        .sheet(isPresented: Binding(get: { split != nil }, set: { if !$0 { split = nil } })) {
+            if let sp = split {
+                PwSplitView(from: sp.slug, fromName: sp.name, suggestions: sp.suggestions, vaults: vaults) { await reload() }
+                    .environmentObject(store)
+            }
+        }
     }
 
     private func read(_ url: URL) async {
@@ -238,6 +246,7 @@ struct PwImportView: View {
             result = tr("Imported: {added} new, {updated} updated.", ["added": r.added, "updated": r.updated]) + (r.failed > 0 ? " " + tr("{n} could not be read.", ["n": r.failed]) : "")
             file = nil
             preview = nil
+            if let v = vaults.first(where: { $0.slug == into }), v.level == "free", let sg = r.suggestions, !sg.isEmpty { split = (v.slug, v.name, sg) }
             await reload()
         } catch { self.error = error.localizedDescription }
     }

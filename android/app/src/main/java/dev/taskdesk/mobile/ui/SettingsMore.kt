@@ -287,6 +287,8 @@ internal fun VaultActions(vm: VaultModel, web: PwWeb?, reload: () -> Unit) {
     var file by remember { mutableStateOf<Pair<String, String>?>(null) }
     var preview by remember { mutableStateOf<JsonObject?>(null) }
     var busy by remember { mutableStateOf(false) }
+    // Right after an import into a vault that fills at once: Move to a protected vault… (its suggested items).
+    var split by remember { mutableStateOf<Triple<String, String, List<dev.taskdesk.mobile.vault.PwSplit>>?>(null) }
     val pick = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
         if (uri == null) return@rememberLauncherForActivityResult
         val name = runCatching { ctx.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c -> if (c.moveToFirst()) c.getString(0) else null } }.getOrNull() ?: "export.csv" // i18n-ignore: a file name
@@ -367,6 +369,9 @@ internal fun VaultActions(vm: VaultModel, web: PwWeb?, reload: () -> Unit) {
                                 val k = { x: String -> r[x]?.jsonPrimitive?.intOrNull ?: 0 }
                                 vm.note.value = Note(true, if (k("skipped") > 0) tr("Imported: {added} new, {updated} updated, {skipped} skipped (nothing to keep). Delete the export file now: it holds every password in the clear.", "added" to k("added"), "updated" to k("updated"), "skipped" to k("skipped"))
                                     else tr("Imported: {added} new, {updated} updated. Delete the export file now: it holds every password in the clear.", "added" to k("added"), "updated" to k("updated")))
+                                val dest = web?.vaults?.firstOrNull { it.slug == into }
+                                val sg = runCatching { json.decodeFromJsonElement(dev.taskdesk.mobile.vault.PwSplits.serializer(), r).suggestions }.getOrDefault(emptyList())
+                                if (dest?.level == "free" && sg.isNotEmpty()) split = Triple(dest.slug, dest.name, sg)
                             }
                             .onFailure { vm.note.value = Note(false, it.message ?: tr("Failed.")) }
                         reload()
@@ -376,6 +381,7 @@ internal fun VaultActions(vm: VaultModel, web: PwWeb?, reload: () -> Unit) {
             dismissButton = { TextButton(onClick = close) { Text(tr("Cancel")) } },
         )
     }
+    split?.let { (slug, name, sg) -> SplitDialog(vm, slug, name, sg) { moved -> split = null; if (moved) reload() } }
 }
 
 /** Your devices: this phone and each computer that keeps its own key of the vaults that ask you (read only here; setting
