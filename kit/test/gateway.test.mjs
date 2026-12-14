@@ -418,6 +418,21 @@ test('authServer: the resource the server names wins over its URL; else the URL'
   assert.equal((await gw.authServer('https://plain.example.com/mcp', meta())).resource, 'https://plain.example.com/mcp')
 })
 
+test('authServer: a malformed authorization_servers entry is skipped, never throws', async () => {
+  const meta = (body) => async (u) => {
+    const { host, pathname: p } = new URL(u)
+    if (p.startsWith('/.well-known/oauth-protected-resource')) return Response.json(body)
+    if (host === 'auth.example.com' && p === '/.well-known/oauth-authorization-server') return Response.json({ token_endpoint: 'https://auth.example.com/token' })
+    return new Response('', { status: 404 })
+  }
+  const mixed = await gw.authServer('https://mixed.example.com/mcp', meta({ authorization_servers: ['/auth', 'ftp://bad.example.com', 'https://auth.example.com'] }))
+  assert.equal(mixed.token_endpoint, 'https://auth.example.com/token')
+  const only = await gw.authServer('https://onlybonus.example.com/mcp', meta({ authorization_servers: ['not an address'] }))
+  assert.equal(only.token_endpoint, 'https://onlybonus.example.com/token')
+  const notList = await gw.authServer('https://notlist.example.com/mcp', meta({ authorization_servers: 'https://auth.example.com' }))
+  assert.equal(notList.token_endpoint, 'https://notlist.example.com/token')
+})
+
 test('authServer: a lookup that got no answer is not kept; a server without metadata gets the default paths, kept', async () => {
   // A connector whose sign-in server is another host (RFC 9728), and that host's metadata (RFC 8414).
   const found = async u => {

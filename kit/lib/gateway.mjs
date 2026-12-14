@@ -171,7 +171,18 @@ export async function authServer(serverUrl, f = fetch) {
   for (const p of [`/.well-known/oauth-protected-resource${u.pathname.replace(/\/$/, '')}`, '/.well-known/oauth-protected-resource']) {
     const j = await lookup(new URL(p, u.origin))
     if (!j) continue
-    if (j.authorization_servers?.[0]) issuer = j.authorization_servers[0]
+    // Only a string http(s) issuer is one: a relative or malformed entry is skipped, and the next one tried.
+    const listed = Array.isArray(j.authorization_servers) ? j.authorization_servers : []
+    const pick = listed.find((v) => {
+      if (typeof v !== 'string') return false
+      try {
+        const x = new URL(v)
+        return x.protocol === 'http:' || x.protocol === 'https:'
+      } catch {
+        return false
+      }
+    })
+    if (pick) issuer = pick
     scopes = j.scopes_supported
     if (typeof j.resource === 'string' && j.resource) resource = j.resource
     break
