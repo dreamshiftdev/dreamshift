@@ -5,7 +5,13 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
 import { atBottom, cardTop, newSince } from "./chatscroll.ts";
 import { isTyping } from "./typing.ts";
+import { isMacLike } from "./keys.ts";
+
+/** ⌘K "Go to the newest message" sends this; the open chat goes to its bottom. */
+export const TO_NEWEST = "taskdesk:to-newest";
 import { useT } from "./i18n.ts";
+import { Button } from "./ui.tsx";
+import { I } from "./icons.tsx";
 
 type Ev = { kind: string; hidden?: unknown };
 type Anchor = { el: Element; top: number };
@@ -66,7 +72,7 @@ export function useChatScroll(scrollRef: RefObject<HTMLDivElement | null>, event
     anchor.current = null;
   }, [setStuck]);
 
-  /** The pill (or End): straight to the newest message. */
+  /** The pill (or ⌘↓): straight to the newest message. */
   const toBottom = useCallback(() => {
     follow();
     const el = scrollRef.current;
@@ -116,15 +122,22 @@ export function useChatScroll(scrollRef: RefObject<HTMLDivElement | null>, event
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [cardId]);
 
-  // End (outside a text field): to the newest message.
+  // ⌘↓ (Ctrl+↓ outside the Mac; keymap.data.ts task.newest, also ⌘K): to the newest message. In a text field only
+  // when the cursor is already at its end, so ⌘↓ still moves the cursor down a longer text first.
   useEffect(() => {
     const on = (e: KeyboardEvent) => {
-      if (e.key !== "End" || e.metaKey || e.ctrlKey || e.altKey || e.shiftKey || isTyping(e)) return;
+      if (e.key !== "ArrowDown" || !(isMacLike() ? e.metaKey : e.ctrlKey) || e.altKey || e.shiftKey) return;
+      const t = e.target as HTMLTextAreaElement | HTMLInputElement | null;
+      if (isTyping(e) && !(t && typeof t.value === "string" && t.selectionStart === t.value.length)) return;
       e.preventDefault();
       toBottom();
     };
     window.addEventListener("keydown", on);
-    return () => window.removeEventListener("keydown", on);
+    window.addEventListener(TO_NEWEST, toBottom);
+    return () => {
+      window.removeEventListener("keydown", on);
+      window.removeEventListener(TO_NEWEST, toBottom);
+    };
   }, [toBottom]);
 
   return { stick, onScroll, follow, toBottom, newCount: newSince(events ?? [], seen) };
@@ -136,12 +149,9 @@ export function NewMessagesPill({ count, onClick }: { count: number; onClick: ()
   if (count <= 0) return null;
   return (
     <div className="chat-new-pill-wrap">
-      <button type="button" className="chat-new-pill" onClick={onClick} data-tip={tr("Go to the newest message · End")}>
-        <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-          <path d="M12 5v14M5 12l7 7 7-7" />
-        </svg>
+      <Button variant="primary" size="sm" className="chat-new-pill" icon={<I.chevronDown />} tip={tr("Go to the newest message · ⌘↓")} aria-keyshortcuts={isMacLike() ? "Meta+ArrowDown" : "Control+ArrowDown"} onClick={onClick}>
         {count === 1 ? tr("1 new message") : tr("{n} new messages", { n: count })}
-      </button>
+      </Button>
     </div>
   );
 }
