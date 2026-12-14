@@ -3125,7 +3125,7 @@ export function Chat(props: {
             aria-controls={props.botDetailsExpanded ? `bot-details-${task.id}` : undefined}
             tip={tr("Bot details")}>
             <span className="title-face title-bot"><BotFace size={28} state={expression(task)} alert={botAlertOf(task)} face={titleBot.face} rowHover /></span>
-            <span className="bot-title-name">{titleBot.name}</span>
+            <span className="bot-title-name fade-text">{titleBot.name}</span>
             <I.chevronDown />
           </Button>
         )}
@@ -3159,7 +3159,7 @@ export function Chat(props: {
               {task.channel === "whatsapp" && <span className="title-face"><BotFace size={28} state={expression(task)} alert={botAlertOf(task)} face={task.bot?.face || "g:smile"} /></span>}
               {task.channel === "inbox" && task.title === "Inbox manager" && <span className="title-face"><BotFace size={28} state={expression(task)} alert={botAlertOf(task)} face={task.bot?.face || "g:smile"} /></span>}
               {!task.channel && task.bot && <span className="title-face title-bot"><BotFace size={28} state={expression(task)} alert={botAlertOf(task)} face={task.bot.face} /></span>}
-              {task.channel === "whatsapp" ? tr("Personal Assistant") : task.channel === "inbox" && task.title === "Inbox manager" ? tr("Inbox manager") : botTitleText(serverText(task.title), task.bot)}
+              <span className="title-btn-name fade-text">{task.channel === "whatsapp" ? tr("Personal Assistant") : task.channel === "inbox" && task.title === "Inbox manager" ? tr("Inbox manager") : botTitleText(serverText(task.title), task.bot)}</span>
             </Button>
           )}
           {(() => {

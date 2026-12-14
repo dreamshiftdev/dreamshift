@@ -8403,7 +8403,7 @@ export function App() {
             </span>
           ) : offeredToMe(t, myId()) ? <span className="srow-offer-mark" aria-hidden="true"><I.handover /></span> : <StatusMark className="row-mark" state={mark} label={markText} title={markText} />}
           <span className="srow-text">
-            <span className="srow-title">
+            <span className="srow-title fade-text">
               {isPriority(t, now) && (
                 <span className="srow-prio" title={priorityLeft(t, now) ? tr("Priority, {time} left · ⇧X to change", { time: priorityLeft(t, now) ?? "" }) : tr("Priority · ⇧X to change")} aria-label={tr("Priority")}>
                   <I.zap />

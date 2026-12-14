@@ -1,0 +1,10 @@
+/* Clipped single-line bare text fades at the right edge instead of ending in an ellipsis. Put it on the text span, never
+   on a box that paints a background, border or shadow. */
+.fade-text {
+  text-overflow: clip;
+  -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 1.5em), transparent); /* design-lint: allow a mask, not a color */
+  mask-image: linear-gradient(to right, #000 calc(100% - 1.5em), transparent); /* design-lint: allow a mask, not a color */
+}
+.title-btn-name { display: inline-block; max-width: 100%; vertical-align: bottom; }
+.title-btn:has(.title-face) .title-btn-name { max-width: calc(100% - 40px); }
+.title-btn.open .title-btn-name { white-space: normal; -webkit-mask-image: none; mask-image: none; }

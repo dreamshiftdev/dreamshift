@@ -106,7 +106,7 @@
   cursor: pointer; font-weight: 600;
 }
 .bot-title-toggle .title-bot { display: flex; flex: none; margin: 0; }
-.bot-title-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bot-title-name { overflow: hidden; text-overflow: clip; white-space: nowrap; }
 .bot-title-toggle > svg { flex: none; width: 16px; height: 16px; color: var(--ink-muted); }
 .bot-title-toggle[aria-expanded=true] > svg { transform: rotate(180deg); }
 .bot-chat-head .bot-title-toggle:hover, .bot-chat-head .bot-title-toggle[aria-expanded=true] { background: var(--surface-hover); }
@@ -1618,7 +1618,7 @@
   color: var(--ink);
   min-width: 0;
   overflow: hidden;
-  text-overflow: ellipsis;
+  text-overflow: clip;
   white-space: nowrap;
 }
 .bento-hire-err {

@@ -650,7 +650,7 @@ export function HireBot({
                                 >
                                   <BotFace face="g:smile" size={32} rowHover />
                                 </span>
-                                <span className="bento-hire-tpl-name">{tr(p.label)}</span>
+                                <span className="bento-hire-tpl-name fade-text">{tr(p.label)}</span>
                               </Button>
                             );
                           })}
