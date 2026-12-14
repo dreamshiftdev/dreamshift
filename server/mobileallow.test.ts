@@ -194,8 +194,10 @@ test('phone builds in the stores can still reach their core routes', () => {
   ]) assert.equal(ok(method, path), true, `${method} ${path}`);
 });
 
-test('the phone may read the brief of a Connect, list, search, add and remove connectors, nothing else of the connectors API', () => {
+test('the phone may read the brief of a Connect, list, search, add and remove connectors and set them per folder, nothing else of the connectors API', () => {
   for (const [m, p] of [
+    ['GET', '/api/connectors'],
+    ['POST', '/api/connectors'],
     ['GET', '/api/connectors/prompt'],
     ['GET', '/api/connectors/list'],
     ['GET', '/api/connectors/search'],
@@ -204,8 +206,7 @@ test('the phone may read the brief of a Connect, list, search, add and remove co
   ]) assert.equal(ok(m, p), true, `${m} ${p}`);
   for (const [m, p] of [
     ['POST', '/api/connectors/prompt'],
-    ['GET', '/api/connectors'],
-    ['POST', '/api/connectors'],
+    ['DELETE', '/api/connectors'],
     ['GET', '/api/connectors/add'],
     ['POST', '/api/connectors/list'],
     ['GET', '/api/connectors/remove'],

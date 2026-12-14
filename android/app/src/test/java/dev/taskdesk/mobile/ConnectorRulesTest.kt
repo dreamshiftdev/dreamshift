@@ -1,6 +1,8 @@
 package dev.taskdesk.mobile
 
 import dev.taskdesk.mobile.api.AccountUsage
+import dev.taskdesk.mobile.api.FolderRule
+import dev.taskdesk.mobile.api.FolderServer
 import dev.taskdesk.mobile.api.KitConnector
 import dev.taskdesk.mobile.api.LoginCatalogItem
 import dev.taskdesk.mobile.api.LoginBroken
@@ -112,6 +114,27 @@ class ConnectorRulesTest {
         assertEquals(ConnectorRules.Next.Connected, ConnectorRules.afterAdd(KitConnector(name = "context7", kind = "open")))
         assertTrue(ConnectorRules.isUrl(" https://mcp.example.com/mcp"))
         assertFalse(ConnectorRules.isUrl("linear"))
+    }
+
+    @Test fun githubSignsInWithItsOwnCode() {
+        // GitHub's row (web/Logins.tsx `isGithub`): GitHub's own sign-in, never the connector's browser login.
+        val gh = LoginConnector(name = "github", kind = "login", state = "expired", canLogin = true, group = "login")
+        assertTrue(ConnectorRules.rowActions(gh, page.copy(connectors = listOf(gh))).primary is ConnectorRules.Action.GithubSignIn)
+        assertEquals("Sign in to GitHub", ConnectorRules.Action.GithubSignIn.label)
+        val p = page.copy(connectors = listOf(gh), broken = listOf(LoginBroken("connector", "connector:github", "github", "expired")))
+        assertTrue(ConnectorRules.fix(p.broken[0], p) is ConnectorRules.Action.GithubSignIn)
+        // Another login connector keeps its browser sign-in.
+        assertTrue(ConnectorRules.rowActions(gh.copy(name = "notion"), page).primary is ConnectorRules.Action.SignIn)
+    }
+
+    @Test fun connectorsPerFolder() {
+        val servers = listOf(FolderServer("github", local = false), FolderServer("files", local = true), FolderServer("db", local = true))
+        assertEquals("all 3 · 2 local", FolderRules.summary(null, servers))
+        assertEquals("2 on · 1 local", FolderRules.summary(listOf("github", "files"), servers))
+        assertEquals(listOf("github"), FolderRules.toggle(listOf("github", "files"), "files"))
+        assertEquals(listOf("github", "db"), FolderRules.toggle(listOf("github"), "db"))
+        assertEquals(listOf("old"), FolderRules.gone(listOf("github", "old"), servers))
+        assertEquals(listOf(FolderRule("~/Code/app", listOf("github"))), FolderRules.cleaned(listOf(FolderRule(" ~/Code/app ", listOf("github")), FolderRule("  ", listOf("db")))))
     }
 
     @Test fun missingKeyIsAdded() {
