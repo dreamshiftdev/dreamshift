@@ -3,9 +3,10 @@ name: TestFlight
 # Builds the iPhone/iPad app (ios/) and uploads it to TestFlight, so nobody needs a Mac, a cable or Xcode to update
 # it: the TestFlight app on the iPhone installs each new build. Runs when ios/ (or what the app bundles) changes on
 # master, and by hand (Actions › TestFlight › Run workflow, or `gh workflow run testflight.yml`).
-# Secrets of the environment "testflight" (Settings › Environments; deployments from master only, so forks and pull
+# Secrets of the environment "testflight" (Settings › Environments; deployments from master and release branches, so forks and pull
 # requests never see them): ASC_KEY_ID, ASC_ISSUER_ID, ASC_KEY_P8_B64 (an App Store Connect API key with the Admin
-# role, base64 of the .p8), APPLE_TEAM_ID and IOS_BUNDLE_ID. Xcode signs with the key (no certificates anywhere).
+# role, base64 of the .p8), APPLE_TEAM_ID and IOS_BUNDLE_ID; IOS_DEV_CERT_P12_B64 and IOS_DEV_CERT_PASSWORD
+# hold the CI development identity used for the archive. The export uses Apple's cloud-managed distribution certificate.
 # Build numbers: 2000 + this workflow's run number (above every earlier build of the app). The version name
 # (CFBundleShortVersionString) is package.json's version, the same on every platform (docs/RELEASING.md, "Version
 # names"); ios/project.yml's MARKETING_VERSION is its copy, so a version change (promote.mjs raises both) starts a build.
@@ -100,11 +101,21 @@ jobs:
           "$(git rev-parse --show-toplevel)/scripts/onepassword-sdk-ios.sh"  # the 1Password SDK the app bundles
           "$(git rev-parse --show-toplevel)/scripts/mesh-ios.sh"  # the Taskdesk network (gomobile, pinned Go)
           TASKDESK_TEAM="$TEAM" TASKDESK_BUNDLE_ID="$BUNDLE_ID" TASKDESK_ENTITLEMENTS=Taskdesk/Taskdesk.entitlements TASKDESK_NOTIFY_ENTITLEMENTS=TaskdeskNotify/TaskdeskNotify.entitlements TASKDESK_AUTOFILL_ENTITLEMENTS=TaskdeskAutoFill/TaskdeskAutoFill.entitlements TASKDESK_SHARE_ENTITLEMENTS=TaskdeskShare/TaskdeskShare.entitlements xcodegen generate --quiet
+      - name: Signing identity
+        env:
+          IOS_DEV_CERT_P12_B64: ${{ secrets.IOS_DEV_CERT_P12_B64 }}
+          IOS_DEV_CERT_PASSWORD: ${{ secrets.IOS_DEV_CERT_PASSWORD }}
+        run: |
+          if [ -z "$IOS_DEV_CERT_P12_B64" ]; then
+            echo "::warning::No IOS_DEV_CERT_P12_B64 in the environment testflight: this run makes a new development certificate."
+            exit 0
+          fi
+          scripts/ios-signing-keychain.sh
       - name: Old signing certificates
         env:
           ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
           ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
-        run: node scripts/asc-dev-certs.mjs  # each run's runner makes a new one; at Apple's limit every archive fails
+        run: node scripts/asc-dev-certs.mjs  # without the CI identity each runner makes one; at Apple's limit every archive fails
       - name: Archive
         working-directory: ios
         env:
@@ -174,6 +185,8 @@ jobs:
         run: |
           set -o pipefail
           node scripts/testflight-testers.mjs | tee -a "$GITHUB_STEP_SUMMARY"
-      - name: Remove the key
+      - name: Remove the keys
         if: always()
-        run: rm -rf "$RUNNER_TEMP/asc"
+        run: |
+          rm -rf "$RUNNER_TEMP/asc"
+          security delete-keychain "$RUNNER_TEMP/signing/ci.keychain-db" 2>/dev/null || true
