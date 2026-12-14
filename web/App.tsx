@@ -154,6 +154,7 @@ import { BrowserNotify, WebPushRow, LinkWhere, NameField, ProfilePictureField, S
 import { appendStream, clearStream } from "./streamstore.ts";
 import { watchDictationEdits } from "./dictlearn.ts";
 import { history as undoHistory, isMuted, quote, record, recordCant, undoLast } from "./undo.ts";
+import { putBack } from "./giveback.ts";
 import { SideHiddenRows, SideHide } from "./SideHide.tsx";
 import { readHidden, setHidden, SIDE_HIDDEN_KEY, SIDE_ROW_NAME, SIDE_ROWS, type SideRow } from "./sidehide.ts";
 import { canResume, KeptUnsent, patches, TaskActions, useOptimisticEvents, useOptimisticTasks } from "./optimistic.ts";
@@ -3659,9 +3660,9 @@ export function App() {
         const ev = [...(storedChat(taskId) ?? [])].reverse().find((e) => e.kind === "user" && (e as { queued?: boolean }).queued && e.text.trim() === text.trim());
         if (!ev) throw new Error(tr("The agent already read it."));
         await patchNowRef.current(taskId, ev.id, { hidden: "cancelled" }, () => api.cancelQueued(taskId, ev.id));
-        keepDraft(taskId, text);
+        putBack(taskId, [text]);
       }),
-    [keepDraft],
+    [],
   );
   const whoRef = useRef(who);
   whoRef.current = who;

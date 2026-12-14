@@ -46,6 +46,8 @@ function writeKept(key: string, items: Item[]) {
 }
 
 const revoke = (url?: string) => url?.startsWith('blob:') && URL.revokeObjectURL(url);
+/** Keys of files that come back into a box (restore): two messages given back at once restore theirs in the same millisecond. */
+let backSeq = 0;
 
 /** Files the person drops, pastes or picks for a message. They upload at once; the message then names their paths
  *  (images with their number, so "[image #2]" in the text names one file). */
@@ -87,10 +89,9 @@ export function useAttachments(hooks: RefHooks = {}, keep?: string) {
    *  images, so no "[image #n]" goes in; returns how many images were there before, to number the new ones after. */
   const restore = useCallback((files: { path: string; image: boolean }[]) => {
     const before = imageCount.current;
-    const now = Date.now();
-    const back: Item[] = files.map((f, i) => {
+    const back: Item[] = files.map((f) => {
       const name = f.path.split('/').pop() || f.path;
-      return { key: `back-${now}-${i}`, name, size: 0, upload: { path: f.path, name, size: 0 }, ...(f.image ? { preview: mediaSrc(f.path) } : {}) };
+      return { key: `back-${++backSeq}`, name, size: 0, upload: { path: f.path, name, size: 0 }, ...(f.image ? { preview: mediaSrc(f.path) } : {}) };
     });
     imageCount.current += back.filter((it) => it.preview).length;
     setItems((list) => [...list, ...back]);

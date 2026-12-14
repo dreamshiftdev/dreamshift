@@ -1,0 +1,16 @@
+{
+  "asks": [
+    { "name": "text waits for this person", "backFor": ["sam"], "me": "sam", "want": true },
+    { "name": "text waits only for another person", "backFor": ["tess"], "me": "sam", "want": false },
+    { "name": "nothing waits", "backFor": [], "me": "sam", "want": false },
+    { "name": "single-user: the one person", "backFor": [""], "me": null, "want": true }
+  ],
+  "join": [
+    { "name": "into an empty box", "texts": ["and update the docs"], "draft": "", "want": "and update the docs" },
+    { "name": "in front of a draft", "texts": ["and update the docs"], "draft": "also check the tests", "want": "and update the docs\n\nalso check the tests" },
+    { "name": "several, oldest first", "texts": ["first", "second"], "draft": "draft", "want": "first\n\nsecond\n\ndraft" },
+    { "name": "a text the box already holds is still added", "texts": ["fix"], "draft": "fix tests", "want": "fix\n\nfix tests" },
+    { "name": "a blank text adds nothing", "texts": ["  "], "draft": "d", "want": "d" },
+    { "name": "a box of spaces takes the text alone", "texts": ["and update the docs"], "draft": "  ", "want": "and update the docs" }
+  ]
+}

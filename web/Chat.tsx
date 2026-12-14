@@ -4,6 +4,7 @@ import { withFace } from "./botface.ts";
 import { BotFace, parseFace } from "./BotFace.tsx";
 import { deferSend, keptKey, RefChips, useAttachments } from "./Attach.tsx";
 import { dropRef, goneRefs, imageRef, insertRef, refParts, splitAttachments } from "./imagerefs.ts";
+import { asksBack, joinBack, putBack, type PutBack } from "./giveback.ts";
 import { DictationState, useDictationBox, useVoice, VoiceBar, VoiceError, VoiceHead, VoiceLive, VoiceMic, VOICE_CANCEL, VOICE_RETRY, isVoiceCancelKey, isVoiceKey, isVoiceRetryKey } from "./Voice.tsx";
 import { around, dictate, takeWorking, type Dictated } from "./voicetext.ts";
 import { cancelableVoice, retryableVoice, type Recording } from "./voice.ts";
@@ -2154,19 +2155,36 @@ export function Chat(props: {
       setDraft((cur) => dropRef(cur, n));
     },
   }, keptKey(task.id));
-  // A queued or rewound message comes back into the reply box, with its quote above the box and its files as tiles
-  // (images renumbered after those already there); text in the box stays below.
-  const restoreMessage = (raw: string, id?: string) => {
-    const { files: paths, refs } = splitAttachments(raw);
-    const images = [...refs.entries()].sort((a, b) => a[0] - b[0]).map(([, path]) => path);
-    const others = paths.filter((p) => !images.includes(p));
-    const before = paths.length ? files.restore([...images.map((path) => ({ path, image: true })), ...others.map((path) => ({ path, image: false }))]) : 0;
-    const { quote: q, body } = splitQuote(bodyOf(raw));
-    if (q) setQuote({ ...q, id: sourceOf(quotable, q, id)?.id ?? "" });
-    const text = (q ? body.trim() : bodyOf(raw)).replace(/\[image[ \u00A0]#(\d+)\]/g, (_, n: string) => imageRef(Number(n) + before));
-    setDraft((cur) => (cur.trim() ? `${text}\n\n${cur}` : text));
+  // Queued or rewound messages come back into the reply box, oldest first (giveback.ts joinBack), each with its files as
+  // tiles (images renumbered after those already there) and its quote above the box (the last one stays); text in the
+  // box stays below.
+  const restoreMessages = (raws: readonly string[], id?: string) => {
+    const bodies = raws.map((raw) => {
+      const { files: paths, refs } = splitAttachments(raw);
+      const images = [...refs.entries()].sort((a, b) => a[0] - b[0]).map(([, path]) => path);
+      const others = paths.filter((p) => !images.includes(p));
+      const before = paths.length ? files.restore([...images.map((path) => ({ path, image: true })), ...others.map((path) => ({ path, image: false }))]) : 0;
+      const { quote: q, body } = splitQuote(bodyOf(raw));
+      if (q) setQuote({ ...q, id: sourceOf(quotable, q, id)?.id ?? "" });
+      return (q ? body.trim() : bodyOf(raw)).replace(/\[image[ \u00A0]#(\d+)\]/g, (_, n: string) => imageRef(Number(n) + before));
+    });
+    setDraft((cur) => joinBack(bodies, cur));
     onOpenComposer();
   };
+  const restoreMessage = (raw: string, id?: string) => restoreMessages([raw], id);
+  // Texts put back while this chat is open (Stop, Z; giveback.ts putBack): this box takes them, the saved draft does not.
+  const restoreRef = useRef(restoreMessages);
+  restoreRef.current = restoreMessages;
+  useEffect(() => {
+    const on = (e: Event) => {
+      const d = (e as CustomEvent<PutBack>).detail;
+      if (d?.taskId !== task.id || d.taken) return;
+      d.taken = true;
+      restoreRef.current(d.raws);
+    };
+    window.addEventListener("taskdesk:put-back", on);
+    return () => window.removeEventListener("taskdesk:put-back", on);
+  }, [task.id]);
   // Edit a queued message (like Claude's desktop app): it leaves the queue and comes back into the reply box.
   const editQueued = async (ev: Extract<ChatEvent, { kind: "user" }>) => {
     if (ev.local) {
@@ -2174,6 +2192,35 @@ export function Chat(props: {
     } else if (!(await cancelQueued(ev.id))) return;
     restoreMessage(ev.text, ev.id);
   };
+  // Stop took out messages this person wrote that no agent read (#3032, server/giveback.ts): the first of their devices
+  // with the task open takes them back, oldest first, once. One request at a time; a change that comes during it asks
+  // again after it.
+  const backForRef = useRef(task.backFor);
+  backForRef.current = task.backFor;
+  const takingBack = useRef<"no" | "yes" | "again">("no");
+  const askBack = () => {
+    if (isViewOnly() || !asksBack(backForRef.current, myId())) return;
+    if (takingBack.current !== "no") {
+      takingBack.current = "again";
+      return;
+    }
+    takingBack.current = "yes";
+    const id = task.id;
+    void api
+      .takeBack(id)
+      .then(
+        (texts) => texts.length > 0 && putBack(id, texts),
+        () => {},
+      )
+      .finally(() => {
+        const again = takingBack.current === "again";
+        takingBack.current = "no";
+        if (again) askBackRef.current();
+      });
+  };
+  const askBackRef = useRef(askBack);
+  askBackRef.current = askBack;
+  useEffect(() => askBackRef.current(), [task.id, task.backFor]);
   // A label deleted from the text (select and delete, cut) takes its image out of the strip above, like its X does.
   useEffect(() => {
     const gone = goneRefs(prevDraft.current, draft);
