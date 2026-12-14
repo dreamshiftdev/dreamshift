@@ -1520,12 +1520,16 @@ export function register(router: Router) {
           const STATUSES = ['working', 'input', 'archived'];
           const PENDINGS = ['ask', 'done', 'reply', 'stopped', 'error', 'limit'];
           if (!STATUSES.includes(String(body.status))) return json(res, 400, { error: 'Unknown status' });
-          const pending = PENDINGS.includes(String(body.pending)) ? (body.pending as Task['pending']) : null;
+          // Working between turns (the orchestrator deciding, a retry's countdown, a wait for the computer): the archive's
+          // stop ended that, so nothing goes on by itself; the task comes back in Needs you with Resume (#2616).
+          const stopped = body.status === 'working' && body.resume !== true && !isRunning(task.id);
+          const status = stopped ? 'input' : body.status as Task['status'];
+          const pending = stopped ? 'stopped' : PENDINGS.includes(String(body.pending)) ? (body.pending as Task['pending']) : null;
           const remindAt = Number.isFinite(Number(body.remindAt)) && Number(body.remindAt) > Date.now() ? Number(body.remindAt) : null;
           // The state before the undo, read before updateTask changes the task.
           const was = { status: task.status, remindAt: task.remindAt };
           if (was.status === 'archived' && body.status !== 'archived') archiveSideChats(task, false);
-          updateTask(task.id, { status: body.status as Task['status'], pending, remindAt });
+          updateTask(task.id, { status, pending, remindAt });
           if (body.status === 'archived' && was.status !== 'archived') archiveSideChats(task, true);
           if (was.status === 'archived' && body.status !== 'archived') activity(task.id, 'unarchive', 'Unarchived (undo)', { by: byOf(ctx, task.id) });
           else if (body.status === 'archived' && was.status !== 'archived') activity(task.id, 'archive', 'Archived again (undo)', { by: byOf(ctx, task.id) });
