@@ -379,6 +379,9 @@ test('task /tmp: runAsCommand passes --tmp only to a wrapper that knows it, neve
 test('accounts: another Codex or Antigravity sign-in goes to the wrapper as --account, only for codex, agy and pty', () => {
   const cmd = runAsCommand(person, 'codex', ['exec'], { cwd: '/', account: 'codex-2', unit: 'td-x' });
   assert.deepEqual(cmd.args.slice(-4), ['--account', 'codex-2', '--', 'exec']);
+  const sharedHome = `shared-td-${'a'.repeat(31)}-codex-2`;
+  assert.deepEqual(runAsCommand(person, 'codex', ['app-server'], { cwd: '/', account: sharedHome }).args.slice(-4), ['--account', sharedHome, '--', 'app-server']);
+  assert.throws(() => runAsCommand(person, 'agy', [], { cwd: '/', account: sharedHome }), /bad account/);
   assert.ok(runAsCommand(person, 'agy', [], { cwd: '/', account: 'antigravity-2', unit: 'td-x' }).args.includes('--account'));
   assert.ok(runAsCommand(person, 'pty', [], { cwd: '/', account: 'codex-2', unit: 'td-x' }).args.includes('--account'));
   assert.throws(() => runAsCommand(person, 'claude', [], { cwd: '/', account: 'codex-2', unit: 'td-x' }), /bad account/);

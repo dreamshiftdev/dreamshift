@@ -2279,11 +2279,29 @@ function codexEnv(useServiceKey: boolean) {
   return env;
 }
 
-/** The Codex SDK for a task. On a shared server the CLI runs as the task's owner (codexas.ts through the run-as
- *  wrapper, in the unit `unit`), with the owner's own key or ChatGPT sign-in; elsewhere as this user. */
-function codexClient(task: Task, p: Provider, extra: Record<string, unknown> = {}, unit = unitForTask(task.id), relay = false) {
+type CodexAccount = { owner: Person | null; key: string | null; sharedFrom?: string; account?: string };
+
+// Exec and the app server need the same Codex home to see the same threads.
+function codexAccount(task: Task, p: Provider): CodexAccount {
   const owner = isMultiplayer() ? taskOwner(task) : null;
   const key = readSharedKeyFor(p, owner?.id ?? null).key;
+  // An incognito task has its own CODEX_HOME in the box. Only the API key goes in.
+  if (task.incognito) return { owner, key };
+  const sharedFrom = owner && !key ? sharedSourceUser(p, owner.id) : undefined;
+  return { owner, key, sharedFrom, account: accountOf(p) };
+}
+
+// The wrapper copies a shared sign-in into the task owner's own Codex home for that account.
+type CodexTurnHome = { account?: string };
+
+function codexTurnHome({ account, sharedFrom }: CodexAccount): CodexTurnHome {
+  return { account: sharedFrom ? ['shared', sharedFrom, account].filter(Boolean).join('-') : account };
+}
+
+/** The Codex SDK for a task. On a shared server the CLI runs as the task's owner (codexas.ts through the run-as
+ *  wrapper, in the unit `unit`), with the selected key or ChatGPT sign-in; elsewhere as this user. */
+function codexClient(task: Task, p: Provider, extra: Record<string, unknown> = {}, unit = unitForTask(task.id), relay = false, selected = codexAccount(task, p)) {
+  const { owner, key, sharedFrom, account } = selected;
   const env = codexEnv(!owner && !key);
   if (owner && task.incognito) {
     // Incognito (incognito.ts): Codex in the task's box with only the provider's API key; its ChatGPT sign-in is never
@@ -2296,16 +2314,12 @@ function codexClient(task: Task, p: Provider, extra: Record<string, unknown> = {
     Object.assign(env, { TASKDESK_CODEX_USER: owner.linuxUser, TASKDESK_CODEX_UNIT: unit, TASKDESK_CODEX_CWD: task.cwd, TASKDESK_MCP_TOKEN: mcpTokenFor(task.id) });
     // Under the relay: the turn outlives a restart of the service (detach, codexReattach).
     if (relay) env.TASKDESK_CODEX_RELAY = '1';
-    const sharedFrom = !key ? sharedSourceUser(p, owner.id) : undefined;
     if (sharedFrom) env.TASKDESK_CODEX_SHARED_FROM = sharedFrom;
   } else if (!task.incognito && extra.mcp_servers && requiresMcpToken()) {
     env.TASKDESK_MCP_TOKEN = mcpTokenFor(task.id);
   }
   // Another Codex account (accountOf): its own folder. Shared server: the wrapper's --account (codexas.ts); here CODEX_HOME.
-  const account = accountOf(p);
-  if (task.incognito) {
-    // The box has its own CODEX_HOME (its home); no account of the person goes in.
-  } else if (account && owner) env.TASKDESK_CODEX_ACCOUNT = account;
+  if (account && owner) env.TASKDESK_CODEX_ACCOUNT = account;
   else Object.assign(env, codexAccountEnv(account));
   const client = new Codex({
     codexPathOverride: owner ? CODEX_AS : (codexBin() ?? undefined),
@@ -2374,6 +2388,10 @@ async function codexTurn(task: Task, run: Run, provider: Provider, message: stri
     if (reasoning?.type === 'select') reasoningEffort = pick(reasoning.options.find(o => o.isDefault)?.id);
   }
   const serviceTier = pick(task.traits?.serviceTier);
+  const selected = codexAccount(task, provider);
+  const home = codexTurnHome(selected);
+  // History is in the task owner's home. It can be read without copying any current shared credentials.
+  const history = incog ? selected : { owner: selected.owner, key: null, ...home };
   const { client: codex, metered } = codexClient(task, provider, {
     ...(shared ? {} : { developer_instructions: instructions }),
     ...(serviceTier && serviceTier !== 'default' ? { service_tier: serviceTier } : {}),
@@ -2381,7 +2399,7 @@ async function codexTurn(task: Task, run: Run, provider: Provider, message: stri
       ...connectors,
       taskdesk: { url: `http://127.0.0.1:${PORT}/mcp/${task.id}`, http_headers: headers, ...auth, tool_timeout_sec: 3600, startup_timeout_sec: 20, default_tools_approval_mode: 'approve' },
     },
-  }, run.unit, relayed);
+  }, run.unit, relayed, selected);
   const opts: ThreadOptions = {
     model: task.model || undefined,
     workingDirectory: incog ? INCOGNITO_HOME : task.cwd,
@@ -2402,7 +2420,7 @@ async function codexTurn(task: Task, run: Run, provider: Provider, message: stri
     // the start and skips them.
     let lines = 0;
     // Before its first event the CLI may not run yet (nothing to let go): such a turn drains the old way.
-    if (relayed) run.engine = { snap: () => (seen ? { kind: 'codex', lines, metered } : null) };
+    if (relayed) run.engine = { snap: () => (seen ? { kind: 'codex', lines, metered, home } : null) };
     try {
       const { events } = await thread.runStreamed(message, { signal: run.abort.signal });
       for await (const e of events) {
@@ -2412,7 +2430,7 @@ async function codexTurn(task: Task, run: Run, provider: Provider, message: stri
         lines++;
         handleCodexEvent(task.id, provider, e, run.outcome, toolEvents);
       }
-      return metered;
+      return { metered, history };
     } catch (e) {
       if (run.abort.signal.aborted) throw e;
       const exit = e instanceof Error ? e.message : String(e);
@@ -2424,7 +2442,7 @@ async function codexTurn(task: Task, run: Run, provider: Provider, message: stri
       }
       const failure = codexExitFailure(run.outcome, exit, provider, ownerName(task));
       if (failure) throw new Error(failure);
-      return metered;
+      return { metered, history };
     }
   }
 }
@@ -2437,28 +2455,27 @@ function endEngineTurn(task: Task, run: Run) {
   if (isServer() && !task.incognito) sensitiveAfterTurn(isMultiplayer() ? (task.owner ?? null) : null);
 }
 
-function codexAppServer(task: Task, provider: Provider, operation = 'context') {
+function codexAppServer(task: Task, provider: Provider, operation = 'context', selected = codexAccount(task, provider)) {
   // A task owner on a shared server runs the root-owned CLI through the wrapper (codexCli), not the vendored copy.
   const bin = isMultiplayer() && task.owner ? codexCli() : codexBin();
   if (!bin) return;
   const args = ['app-server', '--listen', 'stdio://', '-c', 'mcp_servers={}'];
   if (provider.baseUrl) args.push('-c', `openai_base_url=${JSON.stringify(provider.baseUrl)}`);
   if (task.model) args.push('-c', `model=${JSON.stringify(task.model)}`);
-  const owner = isMultiplayer() ? taskOwner(task) : null;
-  const key = readKeyFor(provider.key, owner?.id ?? null);
+  const { owner, key, account, sharedFrom } = selected;
   const credentials: Record<string, string> = key ? { CODEX_API_KEY: key } : {};
   // Incognito: in the task's box, where its threads are (incognito.ts).
   if (owner && task.incognito) return runAs(owner, 'incognito', args, { cwd: INCOGNITO_HOME, unit: unitForTask(`${operation}-${task.id}`), secrets: credentials, box: boxFor(task.id), engine: 'codex' });
   return owner
-    ? runAs(owner, 'codex', args, { cwd: task.cwd, unit: unitForTask(`${operation}-${task.id}`), secrets: credentials, tmp: tmpKeyForTask(task.id) })
-    : spawn(bin, args, { cwd: task.cwd, env: { ...codexEnv(!key), ...credentials }, stdio: ['pipe', 'pipe', 'pipe'] });
+    ? runAs(owner, 'codex', args, { cwd: task.cwd, unit: unitForTask(`${operation}-${task.id}`), secrets: credentials, tmp: tmpKeyForTask(task.id), account, sharedFrom })
+    : spawn(bin, args, { cwd: task.cwd, env: { ...codexEnv(!key), ...codexAccountEnv(account), ...credentials }, stdio: ['pipe', 'pipe', 'pipe'] });
 }
 
-async function refreshCodexContext(task: Task, provider: Provider) {
+async function refreshCodexContext(task: Task, provider: Provider, selected?: CodexAccount) {
   const sessionId = getTask(task.id)?.sessionId;
   if (!sessionId) return;
   try {
-    const child = codexAppServer(task, provider);
+    const child = codexAppServer(task, provider, 'context', selected);
     if (!child) return;
     const usage = await readCodexContext(child, sessionId);
     const current = getTask(task.id);
@@ -2472,16 +2489,17 @@ async function refreshCodexContext(task: Task, provider: Provider) {
 
 // Codex exec ends with totals for the whole thread. Each response in the completed turn has its own
 // token counts and actual model in the rollout. On a shared server only the owner's kit reads that file.
-async function completedCodexTurn(task: Task, provider: Provider, threadId: string, kind: UsageKind, opts: { previous?: string; metered?: boolean; replay?: boolean }) {
-  const child = codexAppServer(task, provider, 'completed');
+async function completedCodexTurn(task: Task, provider: Provider, selected: CodexAccount, threadId: string, kind: UsageKind, opts: { previous?: string; metered?: boolean; replay?: boolean }) {
+  const child = codexAppServer(task, provider, 'completed', selected);
   const turn = child && await lastCodexTurn(child, threadId);
   if (!turn || turn.id === opts.previous) return;
   if (turn.rollout) {
     try {
-      const owner = isMultiplayer() ? taskOwner(task) : null;
+      const { owner, account } = selected;
+      const folder = codexTurnHome(selected).account;
       const rows = owner
-        ? await kitJson(owner, ['codex-usage', turn.rollout, threadId, turn.id], { timeoutMs: 5000 }) as CodexUsageRow[]
-        : await codexUsageRows(turn.rollout, threadId, turn.id);
+        ? await kitJson(owner, ['codex-usage', turn.rollout, threadId, turn.id, ...(folder ? ['--account', folder] : [])], { timeoutMs: 5000 }) as CodexUsageRow[]
+        : await codexUsageRows(turn.rollout, threadId, turn.id, account);
       recordCodexUsage({ task: task.id, person: task.owner, kind }, threadId, turn.id, rows, opts);
     } catch {
       // An older kit or missing history must not turn a successful reply into a failed task.
@@ -2531,12 +2549,12 @@ async function runCodex(task: Task, run: Run, provider: Provider, message: strin
       }
     }
     if (run.abort.signal.aborted) return;
-    const metered = await codexTurn(task, run, provider, message);
+    const { metered, history } = await codexTurn(task, run, provider, message);
     if (!run.outcome.error && !run.outcome.limit && !run.abort.signal.aborted) {
-      await refreshCodexContext(task, provider);
+      await refreshCodexContext(task, provider, history);
       const threadId = getTask(task.id)?.sessionId;
       if (threadId && !task.incognito) {
-        const turnId = await completedCodexTurn(task, provider, threadId, run.fresh || scheduledRuns.has(task.id) ? 'workflow' : 'task', { previous: parentId, metered });
+        const turnId = await completedCodexTurn(task, provider, history, threadId, run.fresh || scheduledRuns.has(task.id) ? 'workflow' : 'task', { previous: parentId, metered });
         if (eventId && turnId) patchEvent(task.id, eventId, { codexPosition: { threadId, parentId, turnId } });
       }
     }
@@ -2596,8 +2614,11 @@ async function codexReattach(task: Task, run: Run, provider: Provider, snap: Rel
         if (failure) throw new Error(failure);
       }
       if (!run.outcome.error && !run.outcome.limit) {
-        await refreshCodexContext(task, provider);
-        if (task.sessionId && !task.incognito) await completedCodexTurn(task, provider, task.sessionId, run.fresh || scheduledRuns.has(task.id) ? 'workflow' : 'task', { metered: eng.metered, replay: true });
+        // Older snapshots did not record the Codex home. Keep their existing account selection.
+        const history = eng.home ? { owner: taskOwner(task), key: null, ...eng.home } : codexAccount(task, provider);
+        await refreshCodexContext(task, provider, history);
+        const threadId = getTask(task.id)?.sessionId;
+        if (threadId) await completedCodexTurn(task, provider, history, threadId, run.fresh || scheduledRuns.has(task.id) ? 'workflow' : 'task', { metered: eng.metered, replay: true });
       }
     } finally {
       run.abort.signal.removeEventListener('abort', onAbort);
@@ -5315,7 +5336,7 @@ type RunSnap = {
 /** A Codex or agy turn under the relay, for the reattach: Codex's lines the service handled; agy's session, the id of
  *  its prompt request, the next request id, the text not in the chat yet, and its connectors. */
 type EngineSnap =
-  | { kind: 'codex'; lines: number; metered?: boolean }
+  | { kind: 'codex'; lines: number; metered?: boolean; home?: CodexTurnHome }
   | { kind: 'antigravity' | 'acp'; sessionId: string; promptId: number; nextId: number; text: string; servers: string[]; compactBefore?: number; /** An ACP agent's id (acp kind); unset: agy */ agent?: string };
 type RelaySnap = Omit<NonNullable<Task['relay']>, 'run' | 'engine'> & { run: RunSnap; engine?: EngineSnap };
 
