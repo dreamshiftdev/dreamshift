@@ -245,7 +245,7 @@ export function ArtifactPane({ preview: given, onClose, hidden, onFail, taskId, 
   const framed = inFrame(preview.url);
   const frameRef = useRef<HTMLIFrameElement | null>(null);
   const [frameUrl, setFrameUrl] = useState("");
-  const [frameKey, setFrameKey] = useState(0);
+  const [frameLoad, setFrameLoad] = useState<{ key: number; source?: string; src?: string }>({ key: 0 });
   // The frame's own history (a sandboxed frame's history is not readable from here): the pages it showed, and where
   // Back and Forward stand in it. `jump` is the page a Back or Forward is loading, so its arrival is no new step.
   const hist = useRef<{ list: string[]; at: number; jump: string | null }>({ list: [], at: -1, jump: null });
@@ -269,10 +269,8 @@ export function ArtifactPane({ preview: given, onClose, hidden, onFail, taskId, 
   const reload = () => {
     if (framed) {
       setLoading(true);
-      // The sandboxed page is another origin: load its address again (the iframe anew when it is the start page).
-      const f = frameRef.current;
-      if (f && frameUrl && frameUrl !== new URL(frameSrc(preview.url), location.href).href) f.src = frameUrl;
-      else setFrameKey((k) => k + 1);
+      // Mount a new frame at the current address. Setting its src to the same URL with a fragment can skip loading.
+      setFrameLoad(({ key }) => ({ key: key + 1, source: preview.url, src: frameUrl || frameSrc(preview.url) }));
       return;
     }
     const wv = ref.current;
@@ -513,6 +511,7 @@ export function ArtifactPane({ preview: given, onClose, hidden, onFail, taskId, 
     pending.current = false;
     if (framed) {
       setFrameUrl("");
+      setFrameLoad((load) => load.src ? { key: load.key } : load);
       hist.current = { list: [], at: -1, jump: null };
       return;
     }
@@ -595,7 +594,7 @@ export function ArtifactPane({ preview: given, onClose, hidden, onFail, taskId, 
     if (framed) {
       if (to === "start") {
         setLoading(true);
-        setFrameKey((k) => k + 1);
+        setFrameLoad(({ key }) => ({ key: key + 1 }));
         return;
       }
       const hs = hist.current;
@@ -958,8 +957,8 @@ export function ArtifactPane({ preview: given, onClose, hidden, onFail, taskId, 
       {shown && framed && (
         <iframe
           ref={frameRef}
-          key={`${preview.url}#${frameKey}`}
-          src={frameSrc(preview.url)}
+          key={`${preview.url}#${frameLoad.key}`}
+          src={frameLoad.source === preview.url ? frameLoad.src : frameSrc(preview.url)}
           className="preview-view preview-frame"
           title={title}
           allow="clipboard-write; fullscreen"
