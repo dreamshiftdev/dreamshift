@@ -1150,6 +1150,8 @@ const rawApi = {
   // Published pages (server/publish.ts, like Conductor's Publish): a widget page made public by the person's click.
   published: (taskId: string) => call<{ available: boolean; pages: PublishedPage[] }>('GET', `/api/tasks/${taskId}/published`),
   publish: (taskId: string, event: string) => call<PublishedPage & { version: number; added: boolean }>('POST', `/api/tasks/${taskId}/publish`, { event }),
+  /** A widget page's preview address (server/widgetpreview.ts), for its Open in preview button. */
+  widgetPreview: (taskId: string, event: string) => call<{ url: string }>('POST', `/api/tasks/${taskId}/widget-preview`, { event }),
   unpublish: (key: string) => call<{ ok: boolean }>('DELETE', `/api/published/${encodeURIComponent(key)}`),
   // Multiplayer: my logins (connector sign-ins and stored keys, names only) from any device.
   logins: () => call<LoginsPage>('GET', '/api/logins'),
@@ -1278,7 +1280,11 @@ export type VersionInfo = {
 export type UsageVendor = 'claude' | 'openai' | 'google';
 export type UsagePlanList = { list: { id: string; name: string; monthly: number }[]; fetched: number | null; error: string | null; source: string; stale?: boolean };
 
-/** GET /api/usage (server/usagelog.ts `UsageSummary`). */
+/** One provider of Settings › AI cost (server/usagelog.ts `ProviderCost`): `cost` = `subscriptions` + `perUse`;
+ *  `value`: its calls at API prices; `share`: of what was paid in total. */
+export type UsageProvider = { kind: string; label: string; paidAs: 'subscription' | 'perUse' | 'mixed' | 'local'; cost: number; perUse: number; subscriptions: number; share: number; calls: number; value: number };
+
+/** GET /api/usage (server/usagelog.ts `UsageSummary` and `CostSplit`). */
 export type UsageSummary = {
   from: number;
   to: number;
@@ -1309,6 +1315,16 @@ export type UsageSummary = {
   change: { at: number; beforePerDay: number; afterPerDay: number; afterHours: number } | null;
   unsorted: number;
   classifying: boolean;
+  /** What was paid per provider (server/usagelog.ts `costSplit`), and the work every day of the period per provider
+   *  kind, per person and per task, in one measure: plan calls at their API price, pay per use as paid. */
+  providers: UsageProvider[];
+  perDay: { day: string; cost: number; byProvider: Record<string, number> }[];
+  perPerson: { id: string; label: string; cost: number; share: number }[];
+  perTask: { id: string; label: string; person?: string; cost: number; share: number }[];
+  /** The total of that measure (what `share` of perPerson and perTask is a part of). */
+  work: number;
+  /** ACP agents (Kiro, Cursor, …) tasks ran on in the period: they report no usage, so they are not counted. */
+  otherAgents: string[];
 };
 export type UsageCap = { fiveHour?: number | null; sevenDay?: number | null };
 export type TeamAccount = Account & {

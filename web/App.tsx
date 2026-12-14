@@ -23,6 +23,7 @@ import { chatLoadError, openChatToLoad, reloadOnReconnect } from "./chatload.ts"
 import { CHAT_TAIL } from "./chattail.ts";
 import { reportError } from "./errors.ts";
 import { OPEN_FIND, fold, hasFolded } from "./find.ts";
+import { TO_NEWEST } from "./ChatScroll.tsx";
 import { hasPr, prQuery } from "./prs.ts";
 import { askArchive, foundInArchive, type ArchiveFound } from "./tasksearch.ts";
 import {
@@ -211,7 +212,6 @@ import { lazyPage } from "./lazypage.tsx";
 const DesignGallery = lazyPage(() => import("./DesignGallery.tsx").then((m) => m.DesignGallery));
 const VoicePage = lazyPage(() => import("./VoiceSettings.tsx").then((m) => m.VoicePage));
 const Onboarding = lazyPage(() => import("./Onboarding.tsx").then((m) => m.Onboarding));
-const EnvironmentsPage = lazyPage(() => import("./EnvironmentsMap.tsx").then((m) => m.EnvironmentsPage));
 const ModelsPage = lazyPage(() => import("./ModelsPage.tsx").then((m) => m.ModelsPage));
 const UsagePage = lazyPage(() => import("./Usage.tsx").then((m) => m.UsagePage));
 const PairPhone = lazyPage(() => import("./PairPhone.tsx").then((m) => m.PairPhone));
@@ -355,6 +355,15 @@ const store = {
     }
   },
 };
+
+/** Settings › Chat apps: each messenger's own mark on a small white tile (web/public/channels, as the Inbox), Email a mail icon. */
+function ChatLogo({ id }: { id: "whatsapp" | "telegram" | "slack" | "discord" | "email" }) {
+  return (
+    <span className="ib-ch logo chat-logo" aria-hidden>
+      {id === "email" ? I.mailUnread() : <img src={`/channels/${id}.svg`} alt="" draggable={false} />}
+    </span>
+  );
+}
 
 export function App() {
   const [serverTasks, setTasks] = useState<Task[]>([]);
@@ -584,13 +593,18 @@ export function App() {
   );
   const opener = (id: SettingsId) => (v: boolean) => setSettings(v ? id : null);
   // Settings beside the chat (⇧⌘,, the button in Settings' top bar): in the column right of the chat instead of over
-  // the whole window, so the task stays readable while a setting changes. Kept on this device; with no task open or
-  // on a phone Settings takes the window as before.
-  const [settingsBeside, setSettingsBesidePref] = useState(() => store.get("settings-beside") === "1");
-  const setSettingsBeside = useCallback((on: boolean) => {
-    store.set("settings-beside", on ? "1" : "0");
-    setSettingsBesidePref(on);
-  }, []);
+  // the whole window, so the task stays readable while a setting changes. Only for one opening: an agent that opens
+  // Settings for the person (open_artifact #/settings/…) or the person's own ⇧⌘, / beside button. Every other way in
+  // (⌘,, the profile menu, a link) opens full screen; closing Settings ends it. With no task open or on a phone
+  // Settings takes the window as before.
+  const [settingsBeside, setSettingsBeside] = useState(false);
+  // Ends with the opening: only when Settings goes from open to closed (it is set just before Settings opens).
+  const settingsOpen = !!settings;
+  const settingsWasOpen = useRef(settingsOpen);
+  useEffect(() => {
+    if (settingsWasOpen.current && !settingsOpen) setSettingsBeside(false);
+    settingsWasOpen.current = settingsOpen;
+  }, [settingsOpen]);
   const setSettingsBesideRef = useRef(setSettingsBeside);
   const setSettingsRef = useRef(setSettings);
   setSettingsRef.current = setSettings;
@@ -2382,6 +2396,11 @@ export function App() {
           // another task's agent never takes the person to its task (that felt like a jump to a random task).
           // `from`: the task whose agent asked (server/tools.ts `ui`).
           const from = String(msg.from ?? "");
+          // A widget page (server/tools.ts `widget`) also opens beside the chat, where there is room: on a phone or a
+          // narrow window the preview would take the chat's place, so it stays in the chat only.
+          // A widget of a task not on screen (a Bot, a scheduled run, the chat) waits in that task's Preview list: no
+          // note, no switch of the side panel (widgets come often and unasked, unlike the agent's open_artifact).
+          if (msg.widget && (window.matchMedia("(max-width: 700px)").matches || String(msg.from ?? msg.taskId ?? "") !== selectedRef.current)) return;
           if (from && from !== selectedRef.current) {
             if (msg.action === "open_artifact" && msg.taskId && msg.url && !String(msg.url).startsWith("#/settings")) setPreviewFor(msg.taskId, { label: msg.label ?? "", url: msg.url });
             else if (msg.action === "close_artifact" && msg.taskId) setPreviewFor(msg.taskId, null);
@@ -4475,7 +4494,7 @@ export function App() {
       },
       {
         id: "usage",
-        label: tr("Usage: where the limits go…"),
+        label: tr("AI cost: what the AI work costs…"),
         group: "Taskdesk",
         keys: "⇧ Y",
         hint: undefined,
@@ -4998,6 +5017,15 @@ export function App() {
         hint: em?.linked ? tr("Your agent's mailbox") : tr("Talk to your agent by email"),
         when: !!em,
         run: () => setSettings("email"),
+      },
+      {
+        id: "to-newest",
+        label: tr("Go to the newest message"),
+        group: "This task",
+        keys: "⌘ ↓",
+        hint: tr("Messages that came in while you read above"),
+        when: !!task,
+        run: () => window.dispatchEvent(new Event(TO_NEWEST)),
       },
       {
         id: "find",
@@ -5900,7 +5928,7 @@ export function App() {
     setSettings(null);
     void startTerm(label, call, true);
   };
-  // Pages inside a section open from a row under its title (never tabs over the title): Load in Usage and costs, Keys
+  // Pages inside a section open from a row under its title (never tabs over the title): Load in Environments, Keys
   // in Passwords and keys, the phone app in Environments. Each page has a back link to its section (`parent`).
   const loadRow = <SubpageRow label={tr("Load")} status={server ? tr("Is this server big enough for its agents?") : tr("Is this computer big enough for its agents?")} keys="G L" onOpen={() => setSettings("load")} />;
   const phoneRow = has("iphone", caps) && (placesShown || caps.mesh) && <SubpageRow label={tr("Phone app")} status={tr("Pair your phone: tasks, cards and approvals on the go")} keys="⇧I" onOpen={() => setSettings("phone")} />;
@@ -6300,7 +6328,7 @@ export function App() {
         return (
           <>
           <UsagePage
-            top={placesShown ? undefined : loadRow}
+            onLimits={() => setSettings("accounts")}
             onOpenTask={(id) => {
               const t = tasksRef.current.find((x) => x.id === id);
               if (!t) return;
@@ -6351,12 +6379,12 @@ export function App() {
           cloneElement(accountSwitch, { providersOnly: true })
         );
       case "places":
-        // Where agents run (the map or list, where new tasks go, whether the machine is big enough), then how your
+        // Where agents run (the list of machines, where new tasks go, whether the machine is big enough), then how your
         // devices reach Taskdesk: the Taskdesk network (another phone or computer joins it), this device's servers,
         // and SSH and shared links under Advanced; without the network the phone app pairs on its own page.
         return (
           <>
-            {placesShown ? <EnvironmentsPage flash={flash} /> : <SetTitle title={tr("Environments")} />}
+            {placesShown ? <PlacesDialog onClose={closeSettings} onDone={flash} title={tr("Environments")} /> : <SetTitle title={tr("Environments")} />}
             {placesShown && server && <ComputerPlacement />}
             {placesShown && <SetGroup>{loadRow}</SetGroup>}
             {networkShown && (caps.mesh ? <NetworkPage flash={flash} servers={serverGroup} /> : <>{phoneRow && <SetGroup title={tr("Taskdesk network")}>{phoneRow}</SetGroup>}{serverGroup}</>)}
@@ -6439,7 +6467,7 @@ export function App() {
             <SetGroup>
               {featureSwitch("assistant")}
               {chatApps.map((c) => (
-                <SetRow key={c.id} label={c.label}>
+                <SetRow key={c.id} label={<span className="row-person"><ChatLogo id={c.id} /> {c.label}</span>}>
                   {c.state && c.state !== "Not linked" && <Badge tone={c.warn ? "warn" : c.state === "Linked" ? "ok" : "now"}>{tr(c.state)}</Badge>}
                   <Button size="sm" onClick={() => setSettings(c.id)} tip={c.keys ? tr("Open · {keys}", { keys: c.keys }) : undefined}>
                     {tr(c.state === "Linked" || c.warn ? "Open" : "Set up")} ›

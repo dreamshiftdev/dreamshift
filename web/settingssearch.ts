@@ -36,7 +36,7 @@ const SECTION_WORDS: Partial<Record<SettingsId, string>> = {
   providers: "claude anthropic models providers",
   import: "import move bring setup from my computer connectors keys memory rules claude.md git export-to migrate",
   places: "environments places servers devices where agents run map machines ssh hosts remote placement load capacity network server address join add phone add computer shared links mesh connect switch",
-  usage: "usage costs cost spend limits tokens price money billing",
+  usage: "ai cost costs usage spend tokens price money billing pay paid",
   load: "cpu memory ram disk busy slow server size upgrade bigger cores capacity performance history",
   logins: "connectors integrations mcp tools sign in keys apps services",
   connectors: "connectors integrations mcp tools folder apps services",
@@ -178,16 +178,11 @@ export const SETTINGS_INDEX: SettingsEntry[] = [
   { section: "memory", label: "Notes to clean up", group: "Advanced", words: "to tidy duplicates clean up lint stale" }, // i18n-ignore
   { section: "memory", label: "Trash", group: "Advanced", words: "restore forgotten deleted undo" }, // i18n-ignore
   // Usage
-  { section: "usage", label: "Limits", words: "reset resets 5 hour week weekly limit when until time claude account remaining left", find: "Limits" }, // i18n-ignore
+  { section: "usage", label: "What you pay", words: "total cost money spend paid plans subscriptions pay per use api prices value bill" }, // i18n-ignore
+  { section: "usage", label: "By provider", words: "providers claude codex antigravity openrouter ollama local plan subscription pick plan max pro price" }, // i18n-ignore
   { section: "usage", label: "Per day", words: "daily month calendar chart history day by day" }, // i18n-ignore
   { section: "usage", label: "Per person", words: "people team cost", only: ["mp"] }, // i18n-ignore
-  { section: "usage", label: "Subscriptions", words: "plan subscription max pro price set plan", find: "Subscriptions" }, // i18n-ignore
-  { section: "usage", label: "Pay-per-use costs", words: "paid per use api cost paid money spend" }, // i18n-ignore
-  { section: "usage", label: "Most expensive tasks", words: "top tasks expensive biggest tasks" }, // i18n-ignore
-  { section: "usage", label: "Per kind", group: "Details", words: "tasks workflows subagents orchestrator" }, // i18n-ignore
-  { section: "usage", label: "Per category", group: "Details", words: "coding ops research category" }, // i18n-ignore
-  { section: "usage", label: "Why the limits fill fast", group: "Details", words: "limits why usage high context cache" }, // i18n-ignore
-  { section: "usage", label: "What the cost pays for", group: "Details", words: "cache read write output input night" }, // i18n-ignore
+  { section: "usage", label: "Per task", words: "top tasks expensive biggest tasks most" }, // i18n-ignore
   { section: "load", label: "CPU and memory", words: "cpu memory ram chart busy limit history upgrade size" }, // i18n-ignore
   // Connectors (several people: one page)
   { section: "logins", label: "Needs you", words: "broken connector sign in again failed check needs you", only: ["mp"] }, // i18n-ignore

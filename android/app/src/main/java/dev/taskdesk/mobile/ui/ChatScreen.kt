@@ -48,6 +48,14 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.FabPosition
+import androidx.compose.foundation.interaction.collectIsDraggedAsState
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import dev.taskdesk.mobile.ChatScroll
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
@@ -318,17 +326,50 @@ fun ChatScreen(
         CardActions(cards.pick, cards.explain, cards.remindOption, cards.remindStep, cards.run, cards.next, cards.todo, cards.archive, { url -> if (PreviewTap.of(url, task?.previews.orEmpty()) == PreviewTap.Result.Other) cards.openUrl(url) else chatLinks.openUri(url) }, cards.openBrowser, cards.answer, cards.stackPick, cards.stackUndo, cards.stackAsk)
     }
     val total = rows.size + (if (dock.card != null) 1 else 0)
-    // New rows scroll to the end; a fold, an unfold or a turn of the screen (the same rows) keeps where the chat was.
+    // The chat holds still while the person reads (ChatScroll.kt, web/chatscroll.ts): only at the very bottom does it
+    // follow new rows. Dragging away from the bottom stops following; reaching the bottom again starts it. `leftAt`:
+    // how many rows there were when the person left, so the pill counts what came in since.
+    var follow by remember(task?.id) { mutableStateOf(true) }
+    var leftAt by remember(task?.id) { mutableStateOf<Int?>(null) }
+    val dragged by list.interactionSource.collectIsDraggedAsState()
+    val rowsNow by rememberUpdatedState(rows)
+    LaunchedEffect(list) {
+        snapshotFlow { list.canScrollForward to dragged }.collect { (more, drag) ->
+            if (!more) { follow = true; leftAt = null }
+            else if (drag && follow) { follow = false; leftAt = rowsNow.size }
+        }
+    }
+    // The person's own message always shows: it follows again.
+    val lastMine = rows.lastOrNull()?.let { it.kind == "user" && it.id.startsWith("local-") } == true
+    // New rows scroll to the end while it follows; a new card that is taller than the chat shows from its top. A fold,
+    // an unfold or a turn of the screen (the same rows) keeps where the chat was.
     var scrolledFor by rememberSaveable(task?.id) { mutableStateOf("") }
-    LaunchedEffect(total, dock.card?.id, folded) {
+    var cardFor by rememberSaveable(task?.id) { mutableStateOf<String?>(null) }
+    LaunchedEffect(total, dock.card?.id, folded, lastMine) {
         val at = "$total/${dock.card?.id}/$folded"
-        if (total > 0 && at != scrolledFor) list.animateScrollToItem(total - 1)
+        val first = scrolledFor.isEmpty()
+        if (lastMine) { follow = true; leftAt = null }
+        if (total > 0 && at != scrolledFor && (follow || first)) {
+            val newCard = dock.card?.id?.let { it != cardFor } == true
+            // The card's top (clamped to the end when it fits); else the very end.
+            if (newCard) list.animateScrollToItem(total - 1) else list.scrollToItem(total - 1, Int.MAX_VALUE / 4)
+        }
+        cardFor = dock.card?.id
         scrolledFor = at
     }
     // Links inside the chat (Markdown) go through `openLink` (#1413).
     androidx.compose.runtime.CompositionLocalProvider(androidx.compose.ui.platform.LocalUriHandler provides chatLinks) {
     Scaffold(
         containerColor = p.bg,
+        // "2 new messages" above the reply box while the chat is scrolled up; a tap goes to the newest.
+        floatingActionButtonPosition = FabPosition.Center,
+        floatingActionButton = {
+            val n = if (follow) 0 else ChatScroll.newSince(rows.map { it.kind to (it.hidden != null) }, leftAt)
+            if (n > 0) NewMessagesPill(ChatScroll.pillText(n)) {
+                follow = true; leftAt = null
+                scope.launch { list.scrollToItem(total - 1, Int.MAX_VALUE / 4) }
+            }
+        },
         topBar = {
             TopAppBar(
                 title = {
@@ -782,5 +823,24 @@ private fun PickedList(picks: List<Picks.Shown>) {
                 }
             }
         }
+    }
+}
+
+/** The new-messages pill (ChatScroll.kt): a dark capsule with an arrow, like the web's and the iPhone's. */
+@Composable
+private fun NewMessagesPill(text: String, onClick: () -> Unit) {
+    val p = LocalPalette.current
+    Row(
+        Modifier
+            .shadow(6.dp, RoundedCornerShape(50))
+            .clip(RoundedCornerShape(50))
+            .background(p.ink.copy(alpha = 0.92f))
+            .clickable(onClickLabel = tr("Goes to the newest message"), onClick = onClick)
+            .padding(horizontal = 14.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Icon(Icons.Filled.KeyboardArrowDown, null, tint = p.onInk, modifier = Modifier.size(16.dp))
+        Text(text, color = p.onInk, style = MaterialTheme.typography.labelMedium)
     }
 }
