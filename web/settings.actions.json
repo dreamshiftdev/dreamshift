@@ -46,7 +46,7 @@
     { "id": "passwords.import-chooser", "page": "passwords", "what": "Import: Which password manager do you use? (logos, search, the steps per app)", "find": "Which password manager do you use\\?", "on": ["web"], "why": "later" },
     { "id": "passwords.computer-setup", "page": "passwords", "what": "Your devices: Set up a computer for website logins", "find": "site-logins/computer", "on": ["web"], "why": "later" },
     { "id": "passwords.give-phone", "page": "passwords", "what": "Your devices: Give the phone its vaults", "find": "Give phone \\{n\\} vaults", "on": ["web"], "why": "later" },
-    { "id": "passwords.bind-key", "page": "passwords", "what": "Your devices: Bind key (to the signed helper on that computer)", "find": "\"Bind key\"", "on": ["web"], "why": "later" },
+    { "id": "passwords.bind-key", "page": "passwords", "what": "Your devices: Bind key (to the signed helper on that computer)", "find": "\"Bind key\"", "on": ["web"], "why": "the key is bound to the signed helper on that computer and confirmed with Touch ID there; a phone could only start it", "approved": true },
     { "id": "passwords.remove-computer", "page": "passwords", "what": "Your devices and Your computer: Remove this computer from website logins", "find": "site-logins/mac/remove", "on": ["web"], "why": "later" },
     { "id": "passwords.other-managers", "page": "passwords", "what": "Connect a vault: Bitwarden and KeePassXC (the phones: 1Password only)", "find": "siteLoginsAddFreeOther", "on": ["web"], "why": "later" },
     { "id": "passwords.manager-remove", "page": "passwords", "what": "Connected password managers: Remove also while a computer is paired", "unchecked": "the same call; the phones hide it while paired", "on": ["web"], "why": "later" },
