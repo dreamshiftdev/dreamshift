@@ -47,6 +47,13 @@
 /* The task's shell as a tab: the whole body, not the sheet over the chat (Terminal.tsx). */
 .term[hidden] { display: none; }
 .term.docked { position: static; height: auto; min-height: 0; box-shadow: none; z-index: auto; }
+/* Under Files or Changes: the shell takes the lower part of the body, the tool above keeps the rest. */
+.rp-body > .term.docked.below { order: 2; flex: 0 0 38%; min-height: 0; border-top: 1px solid var(--line, #44403c); position: relative; }
+/* The divider: an invisible strip on the shell's top edge to drag (the whole width, a taller hit area than its line). */
+.term-grip { position: absolute; left: 0; right: 0; top: -4px; height: 9px; z-index: 2; cursor: row-resize; touch-action: none; }
+/* No coloured bar: the resize cursor and the shell's own top line are the divider; a keyboard focus shows as a faint neutral line. */
+.term-grip { outline: none; }
+.term-grip:focus-visible { background: rgba(255, 255, 255, .1); }
 
 /* No tab yet: the launcher in the middle of the panel. */
 .rp-empty { flex: 1; display: flex; flex-direction: column; justify-content: center; gap: 2px; width: min(320px, calc(100% - var(--space-6))); margin: 0 auto; padding: var(--space-6) 0; }
@@ -69,3 +76,9 @@
 
 /* The preview's address bar (Artifact.tsx): where the page is, like a browser's; ↵ opens what is typed. */
 .preview-head .preview-address { flex: 1; min-width: 80px; height: 28px; margin: 0 4px 0 6px; font-size: var(--fs-sm); -webkit-app-region: no-drag; }
+
+/* Under Files or Changes with several shells: their names in the shell's header, the one showing marked. */
+.term-choices { display: inline-flex; gap: 2px; margin-left: 4px; }
+.term-choice { height: 24px; padding: 0 9px; border: 0; border-radius: var(--radius-sm, 6px); background: transparent; color: #a8a29e; font: inherit; font-size: var(--fs-xs, 12px); cursor: pointer; }
+.term-choice:hover { color: #e7e5e4; background: rgba(255, 255, 255, .06); }
+.term-choice.on { color: #f5f5f4; background: rgba(255, 255, 255, .12); }

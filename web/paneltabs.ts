@@ -49,6 +49,33 @@ export function splitKey(key: string): { taskId: string; n: number } {
   return at < 0 ? { taskId: key, n: 1 } : { taskId: key.slice(0, at), n: Number(key.slice(at + 1)) || 1 };
 }
 
+/**
+ * The shell that shows below another tab: while Files or Changes (or an opened file) is on screen and the task has a
+ * shell, the shell stays in the lower part of the panel instead of waiting hidden behind its tab. The one used last
+ * (`last`, a tab id), else the first. null: nothing below (another tool is on screen, or no shell).
+ * `shells`: the keys of the open shells (`<task>` or `<task>~n`, see instKey).
+ */
+export function shellBelow(active: TabId | null, shells: string[], taskId: string, last?: TabId | null): string | null {
+  if (!active) return null;
+  const tool = toolOf(active);
+  if (tool !== "files" && tool !== "changes") return null;
+  const mine = shells.filter((k) => splitKey(k).taskId === taskId);
+  if (!mine.length) return null;
+  return (last && mine.find((k) => k === instKey(taskId, last))) || mine[0];
+}
+
+/** How much of the panel's body the shell below takes (percent): the default, the least and the most. */
+export const BELOW_DEFAULT = 38;
+export const BELOW_MIN = 15;
+export const BELOW_MAX = 80;
+/** The size kept in storage (or dragged): a number between the limits, else the default. */
+export const clampBelow = (v: unknown): number => {
+  const n = typeof v === "number" ? v : Number(v);
+  return Number.isFinite(n) && v !== null && v !== "" ? Math.min(BELOW_MAX, Math.max(BELOW_MIN, Math.round(n))) : BELOW_DEFAULT;
+};
+/** The shell's share when the divider is dragged to `y`: the body runs from `top` to `bottom`, the shell is under y. */
+export const belowFromY = (y: number, top: number, bottom: number): number => (bottom - top > 0 ? clampBelow(((bottom - y) / (bottom - top)) * 100) : BELOW_DEFAULT);
+
 /** The id a new tab of the tool gets: the lowest free number (a closed tab's number comes free again). */
 export function nextInstance(s: PanelTabs, tool: Tool): TabId {
   for (let n = 1; ; n++) if (!s.tabs.includes(instId(tool, n))) return instId(tool, n);

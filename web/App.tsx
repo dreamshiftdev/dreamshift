@@ -74,7 +74,7 @@ import { PreviewList } from "./PreviewList.tsx";
 import { OPEN_FILE_EVENT, chatPath, type OpenFileDetail } from "./filetree.ts";
 import { baseName } from "./sidepane.ts";
 import { RightPanel, useChangeCounts, type LauncherItem, type PanelTab } from "./RightPanel.tsx";
-import { CLOSED, activeTab, closeTab, keepOnly, filePath, hidePanel, instKey, instOf, instanceFor, instId, isNarrow, nextInstance, openTab, panelMode, readAll, restore, setOne, showPanel, splitKey, toggleTab, toolOf, visibleTabs, writeAll, type PanelTabs, type TabId, type Tool } from "./paneltabs.ts";
+import { CLOSED, activeTab, closeTab, keepOnly, filePath, hidePanel, instKey, instOf, instanceFor, instId, isNarrow, nextInstance, openTab, panelMode, readAll, restore, setOne, shellBelow, clampBelow, showPanel, splitKey, toggleTab, toolOf, visibleTabs, writeAll, type PanelTabs, type TabId, type Tool } from "./paneltabs.ts";
 import { providerCan, refreshModels, useModels } from "./Models.tsx";
 import { triggerDetail } from "./modeloptions.ts";
 import { OPEN_MODEL_EFFORT, OPEN_MODEL_PICKER, optionsOf } from "./ModelPicker.tsx";
@@ -1073,6 +1073,19 @@ export function App() {
   // The tab of each tool shown last per task (set where the tab on screen is known): the agent's open_artifact and
   // a path in the chat go there while it is open (paneltabs.ts `instanceFor`).
   const lastInst = useRef<Record<string, Partial<Record<Tool, TabId>>>>({});
+  // Another shell chosen in the header of the one below: it counts as the one used last (paneltabs.ts shellBelow).
+  const [, bumpBelow] = useState(0);
+  const chooseBelow = useCallback((taskId: string, tab: TabId) => {
+    (lastInst.current[taskId] ??= {}).terminal = tab;
+    bumpBelow((n) => n + 1);
+  }, []);
+  // How much of the panel the shell below Files and Changes takes (percent), kept for the next start.
+  const [belowSize, setBelowSize] = useState(() => clampBelow(localStorage.getItem("taskdesk:shell-below")));
+  const sizeBelow = useCallback((pct: number) => {
+    const v = clampBelow(pct);
+    setBelowSize(v);
+    try { localStorage.setItem("taskdesk:shell-below", String(v)); } catch { /* a full or blocked store: the size lasts until the page closes */ }
+  }, []);
   /** The tab of `tool` a key, the agent or a link acts on in a task (one tool can be open in several tabs). */
   const instanceOf = useCallback((taskId: string, tool: Tool): TabId => instanceFor(panelAllRef.current.get(taskId) ?? panelDefault(taskId), tool, lastInst.current[taskId]?.[tool]), [panelDefault]);
   const changePanel = useCallback((taskId: string, fn: (s: PanelTabs) => PanelTabs) => {
@@ -7627,7 +7640,11 @@ export function App() {
         {Object.entries(shells).map(([key, spec]) => {
           const { taskId: id, n } = splitKey(key);
           const tab = instId("terminal", n);
-          return <TerminalPane key={key} spec={spec} docked hidden={!(panelHere && panelActive === tab && task?.id === id)} onClose={() => closeShell(id, tab)} />;
+          // Files or Changes on screen: the task's shell stays in the lower part of the panel, not hidden (shellBelow).
+          const below = !!task && !creating && task.id === id && key === shellBelow(panelHere ? panelActive : null, Object.keys(shells), task.id, lastInst.current[task.id]?.terminal);
+          const mine = below && task ? Object.keys(shells).filter((k) => splitKey(k).taskId === task.id).map((k) => ({ id: instId("terminal", splitKey(k).n), n: splitKey(k).n })) : [];
+          const choices = mine.map((m) => ({ id: m.id, label: m.n > 1 ? tr("{tool} {n}", { tool: tr("Terminal"), n: String(m.n) }) : tr("Terminal"), on: m.id === tab }));
+          return <TerminalPane key={key} spec={spec} docked below={below} size={belowSize} onSize={sizeBelow} choices={choices} onChoose={(t) => task && chooseBelow(task.id, t as TabId)} hidden={!(panelHere && task?.id === id && (panelActive === tab || below))} onClose={() => closeShell(id, tab)} />;
         })}
         {panelHere && task && !creating && panelVisible.filter((id) => !["preview", "browser", "terminal"].includes(toolOf(id))).map((id) => (
           <div key={id} className="rp-pane" hidden={id !== panelActive} role="tabpanel">

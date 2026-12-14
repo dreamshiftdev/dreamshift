@@ -288,6 +288,8 @@ export const DE_SETTINGS: Record<string, string> = {
   "Done.": "Fertig.",
   "Failed (exit {code})": "Fehlgeschlagen (Exit {code})",
   "Close terminal · ⌃`": "Terminal schließen · ⌃`",
+  "Drag to resize · ↑ ↓ · double-click resets": "Ziehen zum Ändern der Größe · ↑ ↓ · Doppelklick setzt zurück",
+  "Terminals": "Terminals",
   "Open sign-in page": "Anmeldeseite öffnen",
   "then enter": "dann eingeben",
   "Copy the code": "Code kopieren",

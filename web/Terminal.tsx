@@ -9,6 +9,7 @@ import { linksIn, signInFrom, type SignIn } from './termlinks.ts';
 import { isPasteKey } from './termkeys.ts';
 import { useT } from './i18n.ts';
 import { Button } from './ui.tsx';
+import { BELOW_DEFAULT, belowFromY, clampBelow } from './paneltabs.ts';
 
 const openUrl = (url: string) => window.open(url, '_blank', 'noopener');
 
@@ -16,8 +17,13 @@ const openUrl = (url: string) => window.open(url, '_blank', 'noopener');
 export type TermSpec = { id: string; label: string; autoClose?: boolean; token?: string };
 
 /** `docked`: a tab of the right panel (a task's shell, T), else the sheet along the bottom of the chat (sign-ins).
+ *  `below`: docked, but in the lower part of the panel under Files or Changes (paneltabs.ts shellBelow), `size` percent
+ *  of the body; its top edge is a divider (drag, ↑ ↓, double-click: back to the default) that calls `onSize`.
+ *  `choices`: the task's shells (more than one: below, the header lets the person switch which one shows).
  *  `hidden`: another tab shows; the session and its output stay. */
-export function TerminalPane({ spec, onClose, docked = false, hidden = false }: { spec: TermSpec; onClose: () => void; docked?: boolean; hidden?: boolean }) {
+export type ShellChoice = { id: string; label: string; on: boolean };
+
+export function TerminalPane({ spec, onClose, docked = false, below = false, size = BELOW_DEFAULT, onSize, choices, onChoose, hidden = false }: { spec: TermSpec; onClose: () => void; docked?: boolean; below?: boolean; size?: number; onSize?: (pct: number) => void; choices?: ShellChoice[]; onChoose?: (id: string) => void; hidden?: boolean }) {
   const tr = useT();
   const ref = useRef<HTMLDivElement>(null);
   const [exit, setExit] = useState<number | null>(null);
@@ -110,9 +116,55 @@ export function TerminalPane({ spec, onClose, docked = false, hidden = false }: 
   }, [exit, spec.autoClose, onClose]);
 
   return (
-    <div className={docked ? "term docked" : "term"} hidden={hidden}>
+    <div className={docked ? (below ? "term docked below" : "term docked") : "term"} hidden={hidden} style={below ? { flexBasis: `${clampBelow(size)}%` } : undefined}>
+      {below && onSize && (
+        <div
+          className="term-grip"
+          role="separator"
+          aria-orientation="horizontal"
+          aria-valuenow={clampBelow(size)}
+          tabIndex={0}
+          data-tip={tr("Drag to resize · ↑ ↓ · double-click resets")}
+          onPointerDown={(e) => {
+            const body = e.currentTarget.parentElement?.parentElement;
+            if (!body) return;
+            e.preventDefault();
+            const grip = e.currentTarget;
+            grip.focus(); // preventDefault above keeps the click's own focus away: the arrow keys need it
+            grip.setPointerCapture(e.pointerId);
+            const move = (m: PointerEvent) => {
+              const r = body.getBoundingClientRect();
+              onSize(belowFromY(m.clientY, r.top, r.bottom));
+            };
+            const up = () => {
+              grip.removeEventListener('pointermove', move);
+              grip.removeEventListener('pointerup', up);
+              grip.removeEventListener('pointercancel', up);
+            };
+            grip.addEventListener('pointermove', move);
+            grip.addEventListener('pointerup', up);
+            grip.addEventListener('pointercancel', up);
+          }}
+          onDoubleClick={() => onSize(BELOW_DEFAULT)}
+          onKeyDown={(e) => {
+            if (e.key !== 'ArrowUp' && e.key !== 'ArrowDown') return;
+            e.preventDefault();
+            e.stopPropagation();
+            onSize(clampBelow(size + (e.key === 'ArrowUp' ? 5 : -5)));
+          }}
+        />
+      )}
       <div className="term-head">
         <span className="term-title">{spec.label}</span>
+        {below && choices && choices.length > 1 && onChoose && (
+          <span className="term-choices" role="tablist" aria-label={tr("Terminals")}>
+            {choices.map((c) => (
+              <button key={c.id} type="button" role="tab" aria-selected={c.on} className={c.on ? "term-choice on" : "term-choice"} onClick={() => onChoose(c.id)}>
+                {c.label}
+              </button>
+            ))}
+          </span>
+        )}
         {!spec.id && <span className="term-starting">{tr("Starting…")}</span>}
         {exit !== null && (
           <span className={exit === 0 ? 'term-ok' : 'term-bad'}>

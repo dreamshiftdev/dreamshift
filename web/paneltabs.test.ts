@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { CLOSED, activeTab, hidePanel, keepOnly, closeTab, filePath, fileTab, instanceFor, instId, instKey, instOf, isNarrow, newTab, nextInstance, openTab, splitKey, toolOf, panelMode, readAll, restore, setOne, showPanel, toggleTab, visibleTabs, writeAll, type PanelTabs, type TabId } from './paneltabs.ts';
+import { CLOSED, activeTab, hidePanel, keepOnly, closeTab, filePath, fileTab, instanceFor, instId, instKey, instOf, isNarrow, newTab, nextInstance, shellBelow, clampBelow, belowFromY, BELOW_DEFAULT, BELOW_MIN, BELOW_MAX, openTab, splitKey, toolOf, panelMode, readAll, restore, setOne, showPanel, toggleTab, visibleTabs, writeAll, type PanelTabs, type TabId } from './paneltabs.ts';
 
 const all = () => true;
 
@@ -158,4 +158,41 @@ test('keys and the agent act on the tool tab on screen, else the one shown last,
 test('readAll keeps the tabs of several instances and drops broken ones', () => {
   const raw = JSON.stringify({ t1: { tabs: ['preview', 'preview~2', 'files~3', 'preview~1', 'preview~x', 'bogus~2', 'file:a.md'], active: 'files~3', open: true } });
   assert.deepEqual(readAll(raw).get('t1'), { tabs: ['preview', 'preview~2', 'files~3', 'files'], active: 'files~3', open: true });
+});
+
+test('shellBelow: Files and Changes keep the task\'s shell in the lower part, other tools do not', () => {
+  const shells = ['t1', 't1~2', 't2'];
+  assert.equal(shellBelow('files', shells, 't1'), 't1');
+  assert.equal(shellBelow('changes', shells, 't1'), 't1');
+  assert.equal(shellBelow(fileTab('a/b.md'), shells, 't1'), 't1', 'an opened file is a Files tab');
+  assert.equal(shellBelow('preview', shells, 't1'), null);
+  assert.equal(shellBelow('terminal', shells, 't1'), null, 'the shell is the whole body when its own tab shows');
+  assert.equal(shellBelow(null, shells, 't1'), null);
+});
+
+test('shellBelow: only the open task\'s shells, the one used last first, none without a shell', () => {
+  const shells = ['t1', 't1~2', 't2'];
+  assert.equal(shellBelow('files', shells, 't1', 'terminal~2'), 't1~2');
+  assert.equal(shellBelow('files', shells, 't1', 'terminal'), 't1');
+  assert.equal(shellBelow('files', shells, 't1', 'terminal~3'), 't1', 'a last tab that is gone: the first');
+  assert.equal(shellBelow('files', shells, 't2'), 't2');
+  assert.equal(shellBelow('files', shells, 't3'), null);
+  assert.equal(shellBelow('files', [], 't1'), null);
+});
+
+test('clampBelow: a number stays between the limits, anything else is the default', () => {
+  assert.equal(clampBelow(50), 50);
+  assert.equal(clampBelow(2), BELOW_MIN);
+  assert.equal(clampBelow(99), BELOW_MAX);
+  assert.equal(clampBelow(41.6), 42);
+  assert.equal(clampBelow('60'), 60);
+  for (const bad of [null, undefined, '', 'x', NaN, Infinity]) assert.equal(clampBelow(bad), BELOW_DEFAULT);
+});
+
+test('belowFromY: the divider at y gives the shell what is under it', () => {
+  assert.equal(belowFromY(300, 100, 500), 50);
+  assert.equal(belowFromY(400, 100, 500), 25);
+  assert.equal(belowFromY(0, 100, 500), BELOW_MAX, 'dragged above the body: the most');
+  assert.equal(belowFromY(900, 100, 500), BELOW_MIN, 'dragged below it: the least');
+  assert.equal(belowFromY(300, 100, 100), BELOW_DEFAULT, 'a body without height: the default');
 });
