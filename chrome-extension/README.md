@@ -57,15 +57,14 @@ connect again.
 
 ## Build the store package
 
-`pnpm chrome-extension:build` writes `dist/chrome-extension-<version>.zip` with all files at the root and an empty
-`config.js`. It fails when the manifest asks for host permissions or the code uses `eval`, `new Function` or remote
-scripts. Nobody uploads it by hand: the release train sends it (docs/RELEASING.md, "The Chrome extension"). Raise
-`version` in `extension/manifest.json` in the same pull request as any change to `extension/`; a beta then submits it
-for review and the next stable makes it live.
+`pnpm chrome-extension:build` writes `dist/chrome-extension-<taskdesk version>.zip` with all files at the root and an
+empty `config.js` (`--taskdesk-version 0.5.1-beta.2` for another version, `--channel beta` for the Taskdesk Beta item's
+package). It fails when the manifest asks for host permissions or the code uses `eval`, `new Function` or remote
+scripts. The package carries Taskdesk's version (`version_name`; the store's four numbers come from it). Nobody
+uploads it by hand or raises a version: the release train sends it (docs/RELEASING.md, "The Chrome extension").
 
-After the first publish, set the store id (`CHROME_STORE_ID` in `server/chromebridge.ts`, or
-`TASKDESK_CHROME_EXTENSION_ID` on a server): Taskdesk then shows **Add to Chrome** and Connect opens the confirm page
-directly.
+The store items are `CHROME_STORE_ID` and `CHROME_BETA_ID` in `server/chromestore.ts` (`TASKDESK_CHROME_EXTENSION_ID`
+on a server with its own listing): Taskdesk shows **Add to Chrome** and Connect opens the confirm page directly.
 
 ## Per-tab claims
 

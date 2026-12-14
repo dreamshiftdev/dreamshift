@@ -72,7 +72,7 @@ jobs:
       android_name: ${{ steps.plan.outputs.android_name }}
       android_code: ${{ steps.plan.outputs.android_code }}
       desktop_tag: ${{ steps.plan.outputs.desktop_tag }}
-      chrome_version: ${{ steps.plan.outputs.chrome_version }}
+      chrome_items: ${{ steps.plan.outputs.chrome_items }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
@@ -255,28 +255,28 @@ jobs:
       service: ${{ needs.plan.outputs.tag }}
     secrets: inherit
 
-  # The Chrome extension: only when the commit's manifest version is newer than the last one sent to the store (Plan's
-  # chrome_version; docs/RELEASING.md, "The Chrome extension").
+  # The Chrome extension: to the store items whose package changed since their last one (Plan's chrome_items;
+  # docs/RELEASING.md, "The Chrome extension").
   chrome:
     needs: [plan, release]
-    if: ${{ !inputs.dry_run && needs.plan.outputs.chrome_version != '' }}
+    if: ${{ !inputs.dry_run && needs.plan.outputs.chrome_items != '' }}
     name: Chrome extension
     permissions:
       contents: write
       id-token: write
     uses: ./.github/workflows/chrome-store.yml
     with:
-      channel: ${{ needs.plan.outputs.to }}
+      items: ${{ needs.plan.outputs.chrome_items }}
       sha: ${{ needs.plan.outputs.sha }}
-      version: ${{ needs.plan.outputs.chrome_version }}
+      version: ${{ needs.plan.outputs.tag }}
       release: ${{ needs.plan.outputs.tag }}
     secrets: inherit
 
-  # Without a new extension version the release still carries the extension: the package the store has of the
-  # commit's version (scripts/chrome-store.mjs attach), so every beta and stable release has the desktop files and it.
+  # Without a new store package the release still carries the extension, built with its Taskdesk version
+  # (scripts/chrome-store.mjs attach), so every beta and stable release has the desktop files and it.
   chrome-file:
     needs: [plan, release]
-    if: ${{ !inputs.dry_run && needs.plan.outputs.chrome_version == '' && needs.plan.outputs.tag != '' }}
+    if: ${{ !inputs.dry_run && needs.plan.outputs.chrome_items == '' && needs.plan.outputs.tag != '' }}
     name: Chrome extension file
     runs-on: ubuntu-24.04
     timeout-minutes: 10
