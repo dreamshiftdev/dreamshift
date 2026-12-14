@@ -198,6 +198,8 @@ async function working(engine: Engine) {
   const unit = unitForTask(t.id);
   void send(t.id, 'start the long job', 'continue', 'person', undefined, SAM);
   await until('the engine read the first message', () => reads(engine, unit, 0).some((r) => r.includes('start the long job')));
+  // Claude: Stop only after the runner saw the read (its echo, then the tool step), or Stop gives the message back.
+  if (engine === 'claude') await until('the runner saw the read', () => store.getEvents(t.id).some((e) => e.kind === 'tool'));
   // Codex: Stop only after the runner saved the thread, or the next turn has nothing to resume and starts a new one.
   if (engine === 'codex') await until('the runner saved the Codex thread', () => store.getTask(t.id)?.sessionId === `th-${unit}`);
   return { id: t.id, unit };
