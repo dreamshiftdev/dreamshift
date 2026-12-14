@@ -72,6 +72,20 @@ test('a file that is not UTF-8 reads as binary, not as lossy text', async () => 
   }
 });
 
+test('a CRLF file keeps its line endings when the editor saves LF text back', async () => {
+  const f = path.join(root, 'docs', 'crlf.txt');
+  try {
+    fs.writeFileSync(f, 'alpha\r\nbeta\r\n');
+    const read = await readPath(undefined, root, 'docs/crlf.txt');
+    assert.equal(read.kind === 'file' && read.text, 'alpha\r\nbeta\r\n');
+    // The editor's textarea hands LF back (as the pane's save does): the file keeps CRLF everywhere.
+    await writePath(undefined, root, 'docs/crlf.txt', 'alpha\nbeta!\n');
+    assert.equal(fs.readFileSync(f, 'utf8'), 'alpha\r\nbeta!\r\n');
+  } finally {
+    fs.rmSync(f, { force: true });
+  }
+});
+
 test('saves an existing file only, inside the folder', async () => {
   const r = await writePath(undefined, root, 'docs/a.md', 'B\n');
   assert.equal(r.size, 2);

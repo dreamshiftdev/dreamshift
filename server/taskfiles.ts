@@ -130,7 +130,8 @@ head -c ${MAX_READ + 1} -- "$p"`,
 [ -f "$p" ] && [ -w "$p" ] || exit 5
 [ -z "$3" ] || [ "$(stat -c %Y -- "$p")" = "$3" ] || exit 7
 t=$(mktemp -- "$(dirname -- "$p")/.taskdesk-save.XXXXXX") || exit 6
-if cat > "$t" && chmod --reference="$p" -- "$t" && mv -f -- "$t" "$p"; then stat -c '%s %Y' -- "$p"; else rm -f -- "$t"; exit 6; fi`,
+e=$(head -c 65536 -- "$p" | tr -cd '\\n\\r' | head -c 2)
+if cat > "$t" && { [ "$e" != "$(printf '\\r\\n')" ] || grep -q "$(printf '\\r')" -- "$t" || sed -i 's/$/\\r/' -- "$t"; } && chmod --reference="$p" -- "$t" && mv -f -- "$t" "$p"; then stat -c '%s %Y' -- "$p"; else rm -f -- "$t"; exit 6; fi`,
 };
 
 type Out = { code: number | null; out: Buffer };
@@ -275,6 +276,14 @@ function openRegular(real: string, flags: number): number {
   return fd;
 }
 
+/** The text to write into a file whose first line ends CRLF. The editor's textarea hands LF back, so without this
+ *  one saved character would rewrite every line ending of the file (and break a .bat). LF files stay as they are. */
+export function withFileEndings(text: string, head: Buffer): string {
+  const i = head.indexOf(10);
+  if (i <= 0 || head[i - 1] !== 13) return text;
+  return text.replace(/\r\n/g, '\n').replace(/\r/g, '\n').replace(/\n/g, '\r\n');
+}
+
 /** Save the text of an existing file (the file view's autosave). `since` is the time (ms) the editor read it: a file
  *  changed on disk after that (the agent edited it) is not overwritten (409). Returns its new size and time. */
 export async function writePath(person: RunAsPerson | undefined, root: string, relIn: unknown, text: unknown, since?: unknown): Promise<{ size: number; mtime: number }> {
@@ -292,16 +301,19 @@ export async function writePath(person: RunAsPerson | undefined, root: string, r
   const real = realIn(root, rel);
   const fd = openRegular(real, fs.constants.O_RDONLY);
   let mode: number;
+  let body = text;
   try {
     const st = fs.fstatSync(fd);
     if (sinceSec !== null && Math.floor(st.mtimeMs / 1000) !== sinceSec) throw new FileError(409, 'The file changed on disk since you opened it. Reload it first.');
     mode = st.mode & 0o7777;
+    const head = Buffer.alloc(65536);
+    body = withFileEndings(text, head.subarray(0, fs.readSync(fd, head, 0, head.length, 0)));
   } finally {
     fs.closeSync(fd);
   }
   const tmp = path.join(path.dirname(real), `.taskdesk-save.${process.pid}.${Date.now()}`);
   try {
-    fs.writeFileSync(tmp, text, { mode, flag: 'wx' });
+    fs.writeFileSync(tmp, body, { mode, flag: 'wx' });
     fs.renameSync(tmp, real);
   } catch (e) {
     fs.rmSync(tmp, { force: true });
