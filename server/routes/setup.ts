@@ -11,6 +11,8 @@
 //   GET  /api/github/app               the GitHub App the sign-in uses { slug, clientId, own, installUrl, signedIn }
 //   POST /api/github/app               { slug, clientId } the person's own app | { reset: true } Taskdesk Agents (the
 //                                      person only; another app drops the old sign-in: { signedOut: true })
+//   POST /api/github/logout            signs the person out of GitHub (gh and the app's token; the person only, never an
+//                                      agent): { signedOut, login, left }
 //   POST /api/setup/create-server      { provider?, size? }: opens "Create my server" in the person's open desktop app
 //                                      (also for the setup agent); 409 with the docs/deploy.md way when none is open
 import fs from 'node:fs';
@@ -37,7 +39,7 @@ import { isMultiplayer } from '../people.ts';
 import { NAME_RULE, getSettings, saveSettings, setOwnName, userName } from '../settings.ts';
 import { starRepo } from '../githubstar.ts';
 import { modelFor } from './accounts.ts';
-import { claudeConfigured } from '../accounts.ts';
+import { claudeConfigured, forgetGhToken } from '../accounts.ts';
 import { broadcast, createTask, getTask, type Task } from '../store.ts';
 import { STEP_ACTIONS, cleanSteps, computerEffect, computerOn, defaultSteps, isRetiredStep, isStepId, loadTour, retiredNote, mark, saveTour, usesOf, view, type Action as StepAction, type StepId, type Tour, type Who } from '../onboarding.ts';
 import { invalidateClaudeLogin, modelsReady } from '../modelready.ts';
@@ -51,7 +53,7 @@ import { send } from '../runner.ts';
 import { capsFor, setupBase } from './system.ts';
 import { dictationStatus } from '../dictate.ts';
 import { cuaPermissions, startCuaGrant } from '../macperms.ts';
-import { GH_LOGIN_CARD, forgetGithubLogin, ghLoginCommand, githubApp, githubAppProblem, githubLoginSettled, setGithubApp } from '../github.ts';
+import { GH_LOGIN_CARD, forgetGithubLogin, ghLoginCommand, githubApp, githubAppProblem, githubLoginSettled, githubLogout, setGithubApp } from '../github.ts';
 import { openTerminal, terminalOutput } from '../terminal.ts';
 import { ACTIONS, applyAction, isItemId, sessionItems, isMailConnector, itemsFor, loadStored, loginsState, openItems, phoneItemFor, phoneState, resolve, saveStored, serverCuaState, type Action, type Detected, type ItemId, type Platform } from '../setupitems.ts';
 import { createServerPreset, desktopOpen } from '../desktopwindows.ts';
@@ -178,7 +180,7 @@ async function startSetupAgent(ctx: Ctx, want: string[] | null): Promise<{ task:
   const states = resolve(items, await detect(ctx), loadStored(ctx.person));
   const left = want ? items.filter((i) => want.includes(i.id) && states.find((s) => s.id === i.id)?.state !== 'na') : openItems(items, states);
   if (!left.length) return { error: 'Nothing open on the checklist.' };
-  // The whole setup: only what the session asks, in its order; the rest goes into "Set up the rest later" at its end.
+  // The whole setup: only what the session asks, in its order; the rest goes into "Set up the rest" at its end.
   const { ask: todo, later } = want ? { ask: left, later: [] } : sessionItems(left, { platform, developer: getSettings(ctx.person ?? null).features.developer });
   // The person's default model (⇧A), else Claude when signed in, else the first provider that is ready.
   const use = defaultProvider(ctx.person);
@@ -187,7 +189,7 @@ async function startSetupAgent(ctx: Ctx, want: string[] | null): Promise<{ task:
   if (model === null) return { error: `Pick a model for ${getProvider(provider).name} first.` };
   const name = ctxPerson(ctx)?.name ?? userName();
   const task = createTask({
-    prompt: setupAgentPrompt({ platform, items: todo, later, name, only: !!want }),
+    prompt: setupAgentPrompt({ platform, items: todo, later, name, only: !!want, language: getSettings(ctx.person ?? null).language }),
     cwd: homeOf(ctx), provider, model, place: 'mac',
     title: todo.length === 1 ? `Set up ${todo[0].title.toLowerCase()}` : 'Set up Taskdesk',
     ...origin(ctx),
@@ -212,7 +214,7 @@ export async function startMovedSetup(ctx: Ctx, o: { title: string; lead: string
   const model = (await modelFor(getProvider(use.provider), use.model)) ?? '';
   const name = ctxPerson(ctx)?.name ?? userName();
   const task = createTask({
-    prompt: setupAgentPrompt({ platform, items: todo, later, name }),
+    prompt: setupAgentPrompt({ platform, items: todo, later, name, language: getSettings(ctx.person ?? null).language }),
     cwd: homeOf(ctx), provider: use.provider, model, place: 'mac',
     title: o.title,
     ...origin(ctx),
@@ -425,6 +427,7 @@ export function register(router: Router) {
     forgetGithubLogin(who);
     const id = openTerminal({ cwd: homeOf(ctx), command: ghLoginCommand(), person: !byAgent(ctx), onExit: (code) => {
       forgetGithubLogin(who);
+      forgetGhToken();
       broadcast({ type: 'setup-items', ...(person ? { person } : {}) });
       if (star && code === 0 && getSettings(person).githubStar !== 'starred') void starRepo(who).then((ok) => { if (ok) saveSettings({ githubStar: 'starred' }, person); });
     } });
@@ -448,10 +451,32 @@ export function register(router: Router) {
       const bad = app && githubAppProblem(app);
       if (bad) return json(res, 400, { error: bad });
       const r = await setGithubApp(who, app);
+      if (r.signedOut) forgetGhToken();
       broadcast({ type: 'setup-items', ...(ctx.person ? { person: ctx.person } : {}) });
       return json(res, 200, r);
     } catch (e) {
       return json(res, 500, { error: (e as Error).message });
+    }
+  });
+  // Sign out of GitHub (Settings › Connectors › GitHub): the person's own click, never an agent's (agents would lose
+  // their own GitHub access; a card asks the person instead). gh forgets its github.com logins and the app's token goes
+  // (kit/lib/github.mjs `logout`); a GitHub item ticked by hand goes back to open, so the page offers Sign in again.
+  router.add(async (ctx, req, res, url) => {
+    const { parts, method } = route(req, url);
+    if (parts[0] !== 'api' || parts[1] !== 'github' || parts[2] !== 'logout' || parts.length !== 3 || method !== 'POST') return false;
+    const me = ctxPerson(ctx);
+    if (isMultiplayer() && !me) return json(res, 403, { error: 'You are not a person of this server.' });
+    if (ctx.actor.kind === 'agent' || ctx.via) return json(res, 403, { error: 'Only the person signs out of GitHub, in Settings › Connectors › GitHub (their agents lose GitHub until they sign in again).' });
+    const who = isMultiplayer() ? (me ?? undefined) : undefined;
+    try {
+      const r = await githubLogout(who);
+      saveStored(ctx.person, applyAction(loadStored(ctx.person), 'github', 'undone', 'person'));
+      return json(res, 200, r);
+    } catch (e) {
+      return json(res, 500, { error: (e as Error).message });
+    } finally {
+      forgetGhToken();
+      broadcast({ type: 'setup-items', ...(ctx.person ? { person: ctx.person } : {}) });
     }
   });
   router.add(async (ctx, req, res, url) => {

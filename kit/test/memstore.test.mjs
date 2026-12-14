@@ -11,7 +11,7 @@ const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'tdmem-')))
 process.env.HOME = root
 process.env.TASKDESK_KIT_HOME = path.join(root, '.config', 'taskdesk')
 delete process.env.TASKDESK_MEMORY_DIR
-const { Store, parseNote, renderNote, secretIn, similarity, slugOf, importClaude, adoptClaude, unadoptClaude, projectPath, claudeFolders, storeDir, runOp, LIMITS, pathGone } = await import('../lib/memstore.mjs')
+const { Store, parseNote, renderNote, secretIn, similarity, slugOf, importClaude, adoptClaude, unadoptClaude, projectPath, claudeFolders, storeDir, runOp, LIMITS, pathGone, indexLine } = await import('../lib/memstore.mjs')
 const { syncSides, localSide } = await import('../lib/memsync.mjs')
 
 let n = 0
@@ -34,6 +34,8 @@ test('a note round-trips, and Claude Code notes (type at the top or under metada
   assert.equal(parseNote('---\nname: x\ndescription: d\ntype: reference\n---\nB').meta.type, 'reference')
   assert.equal(parseNote('no frontmatter').body, 'no frontmatter')
   assert.equal(slugOf('Größe & Über: Test!'), 'grosse-uber-test')
+  assert.equal(slugOf('Æsop Søren Akıncı Łukasz Þór Đakovo Œuvre'), 'aesop-soren-akinci-lukasz-thor-dakovo-oeuvre')
+  assert.equal(slugOf('STRAẞE'), 'strasse')
 })
 
 test('a backslash reads back as it was saved, so saving a note as read never doubles it', () => {
@@ -68,6 +70,18 @@ test('save: creates a note and its index line; the same name updates; the Why go
   assert.equal(store.indexText().split('\n').filter(Boolean).length, 1)
   store.save({ ...fb, name: r.name, title: 'Merge without asking' })
   assert.match(store.indexText(), /^- \[Merge without asking\]/)
+})
+
+test('save: a note whose name is not a slug (Claude Code\'s feedback_testing) is updated in place', () => {
+  const { store } = fresh()
+  fs.mkdirSync(store.dir, { recursive: true })
+  const native = { name: 'feedback_testing', type: 'feedback', description: 'Run the integration tests against a real database, never mocks', body: 'Use the real database.\n\n**Why:** a mock hid a broken migration.' }
+  fs.writeFileSync(path.join(store.dir, 'feedback_testing.md'), renderNote({ name: native.name, description: native.description, type: 'feedback' }, native.body))
+  fs.writeFileSync(path.join(store.dir, 'MEMORY.md'), `- [Testing](feedback_testing.md) — ${native.description}\n`)
+  const r = store.save({ ...native, body: 'Use the real database, also for the payment tests.\n\n**Why:** a mock hid a broken migration.' })
+  assert.deepEqual(r, { name: 'feedback_testing', created: false, updated: true })
+  assert.deepEqual(fs.readdirSync(store.dir).filter((f) => f.endsWith('.md')).sort(), ['MEMORY.md', 'feedback_testing.md'], 'no copy next to it')
+  assert.equal(store.indexText(), `- [Testing](feedback_testing.md) — ${native.description}\n`, 'its index line stays')
 })
 
 test('save: a description or name with no Latin letters (Bengali, Japanese) gets a stable note- name', () => {
@@ -131,8 +145,17 @@ test('save refuses: wrong type, no why for feedback, secrets, near duplicates (u
   store.save(fb)
   assert.throws(() => store.save({ ...fb, name: 'other-name', description: 'Merge Taskdesk PRs without asking once CI is green' }), /nearly the same: "merge-taskdesk-prs/)
   assert.equal(store.save({ ...fb, name: 'other-name', description: 'Merge Taskdesk PRs without asking once CI is green', new: true }).created, true)
+  assert.throws(() => store.save({ type: 'reference', description: 'Stripe key', body: 'Billing uses sk_live_' + 'a1B2c3D4'.repeat(3) }), /secret|Stripe key/i)
+  assert.ok(secretIn('restricted key: rk_test_' + 'a1B2c3D4'.repeat(3)))
+  assert.equal(secretIn('the column pk_user_account_relationship is the primary key'), null)
+  assert.equal(secretIn('push with github_pat_' + 'a1B2c3D4'.repeat(4) + '_' + 'e5F6g7H8'.repeat(4)), 'a GitHub token')
   assert.equal(secretIn('Tokens live in 1Password, item "Sentry"'), null)
   assert.ok(secretIn('password: hunter2hunter2'))
+  assert.equal(secretIn('prod db: postgres://app:S3cr3tPass99@db.example.com:5432/app'), 'a password in a connection string')
+  assert.equal(secretIn('cache is redis://:p4ssw0rdX@cache.example.com:6379/0'), 'a password in a connection string')
+  assert.equal(secretIn('DATABASE_URL=postgres://app:${DB_PASSWORD}@db/app'), null)
+  assert.equal(secretIn('local default is postgres://postgres:postgres@localhost:5432'), null)
+  assert.equal(secretIn('see https://example.com/a:b@c and mailto:team@example.com'), null)
 })
 
 test('forget moves to the trash with a tombstone; restore brings it back', () => {
@@ -369,4 +392,32 @@ test('lint skips the paths of a note whose project folder is on another machine'
   assert.deepEqual(store.lint({ home }).gonePaths, [])
   fs.mkdirSync(path.join(home, 'elsewhere'))
   assert.deepEqual(store.lint({ home }).gonePaths, [{ name: 'p', path: '~/.ssh/other-key' }])
+})
+
+test('save: updating a note with $ replacement patterns in title or description keeps MEMORY.md intact', () => {
+  const { store } = fresh()
+  store.save({ name: 'shell', title: 'Old', description: 'Old desc', type: 'reference', body: 'Body' })
+  store.save({ name: 'other', title: 'Other', description: 'Second note', type: 'reference', body: 'Other body' })
+  store.save({ name: 'shell', title: 'Shell $$ PID', description: "Use $& and $' carefully", type: 'reference', body: 'Body' })
+  const idx = store.indexText()
+  assert.equal(
+    idx,
+    `- [Shell $$ PID](shell.md) — Use $& and $' carefully\n- [Other](other.md) — Second note\n`,
+  )
+})
+
+test('indexLine: a description cut at 150 keeps whole characters', () => {
+  const line = indexLine({ name: 'x', file: 'x.md', description: 'a'.repeat(149) + '😀rest' })
+  assert.equal(line.endsWith('😀'), true)
+  assert.equal(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/.test(line), false)
+})
+
+test('save: a long non-Latin description keeps whole characters in the index title', () => {
+  const { store } = fresh()
+  const description = 'あ'.repeat(79) + '😀' + 'more text'
+  store.save({ description, type: 'user', body: 'Body.' })
+  const idx = store.indexText()
+  const title = idx.match(/^- \[(.*)\]\(/m)?.[1] ?? ''
+  assert.equal(title.endsWith('😀'), true, idx)
+  assert.equal(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/.test(idx), false)
 })

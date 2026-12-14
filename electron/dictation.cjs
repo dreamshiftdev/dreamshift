@@ -104,7 +104,7 @@ function setup({ serviceUrl, serviceHeaders = () => ({}), getMainWindow, helperP
     sendKeys();
     onChange();
   }
-  // The person's voice input switch (Settings › Behavior, `voice`): off, the keys are let go (another tool such as
+  // The person's voice input switch (Settings › Sessions, `voice`): off, the keys are let go (another tool such as
   // another dictation tool can have fn) and nothing starts. Read from GET /api/dictate (`off`); an unreachable service keeps the last.
   let voiceOff = false;
   // Also read right before Apple Speech writes something down (`fresh`), so a language just added in Settings › Voice
@@ -765,6 +765,8 @@ function setup({ serviceUrl, serviceHeaders = () => ({}), getMainWindow, helperP
   let liveApple = null;
   let liveSeq = 0;
   const stopLiveApple = async (id) => {
+    // A stop while a start is still in flight: the start then stops the session it gets.
+    if (id == null || id === liveSeq) liveSeq++;
     if (!liveApple || (id != null && liveApple.id !== id)) return;
     const s = liveApple.session;
     liveApple = null;
@@ -821,7 +823,7 @@ function setup({ serviceUrl, serviceHeaders = () => ({}), getMainWindow, helperP
     setMics: (order) => saveConfig({ mics: Array.isArray(order) ? order.filter((x) => typeof x === 'string').slice(0, 50) : [] }),
     /** Menu items for View › Dictation. */
     menu: () => [
-      ...(voiceOff ? [{ label: L('Voice input is off (Settings › Behavior)'), enabled: false }, { type: 'separator' }] : []),
+      ...(voiceOff ? [{ label: L('Voice input is off (Settings › Sessions)'), enabled: false }, { type: 'separator' }] : []),
       ...(helperState === 'noperm'
         ? [
             {
@@ -849,4 +851,4 @@ function setup({ serviceUrl, serviceHeaders = () => ({}), getMainWindow, helperP
   };
 }
 
-module.exports = { setup, keyLabel, micText };
+module.exports = { setup };

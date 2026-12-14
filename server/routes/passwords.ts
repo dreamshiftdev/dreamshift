@@ -1,4 +1,4 @@
-// Taskdesk's own password manager (server/pwstore.ts, docs/passwords.md): Settings › Passwords.
+// Taskdesk's own password manager (server/pwstore.ts, docs/passwords.md): Settings › Passwords and keys.
 //   GET  /api/passwords                     { available, vaults, formats, phone, connected }
 //   GET  /api/passwords/<slug>/items        the items of a vault, no secrets (a free vault's usernames)
 //   POST /api/passwords/vault               { name, level }: a new vault
@@ -56,6 +56,22 @@ const formatOf = (body: Record<string, unknown>) =>
   typeof body.format === 'string' && FORMATS.some((f) => f.id === body.format) ? (body.format as ImportFormat) : undefined;
 const sq = (s: string) => `'${s.replace(/'/g, `'\\''`)}'`;
 
+/** POSIX shell guard: must be a regular non-symlink file whose real resolved path is not under Taskdesk's own folders. */
+const POSIX_SAFE_FILE = (fileExpr: string) =>
+  `f=${fileExpr}; [ -f "$f" ] && [ ! -L "$f" ] || { echo "not a file" >&2; exit 2; }; real=$(cd -P -- "$(dirname -- "$f")" 2>/dev/null && printf '%s/%s' "$(pwd -P)" "$(basename -- "$f")") || { echo "not a file" >&2; exit 2; }; case "$(printf '%s' "$real" | tr '[:upper:]' '[:lower:]')" in */.taskdesk|*/.taskdesk/*|*/taskdesk|*/taskdesk/*) echo "Taskdesk's own files stay on the computer" >&2; exit 4 ;; esac`;
+
+/** Shell script that reads an export file on a macOS/Linux computer after verifying it is not a symlink or inside Taskdesk's own folders. */
+export function macReadScript(p: string, maxBytes = MAX_FILE): string {
+  const file = p.startsWith('~/') ? `"$HOME"/${sq(p.slice(2))}` : sq(p);
+  return `${POSIX_SAFE_FILE(file)}; [ "$(wc -c < "$real")" -le ${maxBytes} ] || { echo "larger than 30 MB" >&2; exit 3; }; cat -- "$real"`;
+}
+
+/** Shell script that moves a verified export file to Trash on a macOS/Linux computer. */
+export function macTrashScript(p: string): string {
+  const file = p.startsWith('~/') ? `"$HOME"/${sq(p.slice(2))}` : sq(p);
+  return `${POSIX_SAFE_FILE(file)}; if [ -d "$HOME/.Trash" ]; then mv -- "$real" "$HOME/.Trash/$(date +%s)-$(basename -- "$real")"; elif command -v gio >/dev/null 2>&1; then gio trash -- "$real"; else exit 4; fi`;
+}
+
 /** The export file on the person's paired computer (`macPath`, absolute or ~/…), read as bytes over the computer channel. */
 // An agent reads a file there only where it may run commands without asking (like run_on_mac without a card).
 export async function readMacFile(person: string | null, taskId: string, macPath: unknown, mac?: unknown, agent = false): Promise<{ name: string; data: Buffer }> {
@@ -66,7 +82,7 @@ export async function readMacFile(person: string | null, taskId: string, macPath
   const m = resolveMac(person, typeof mac === 'string' ? mac : null);
   if (!m.ok) throw new Error(m.error);
   if (!m.online) throw new Error(`${m.name} is not connected.`);
-  if (agent && !macAutoRuns(person)) throw new Error('Commands on the computer ask first here (Run without asking is off): ask the person to import the file in Settings › Passwords, or to turn on Run without asking.');
+  if (agent && !macAutoRuns(person)) throw new Error('Commands on the computer ask first here (Run without asking is off): ask the person to import the file in Settings › Passwords and keys, or to turn on Run without asking.');
   // A Windows PC: PowerShell and file.read in parts (server/winfile.ts); the same limits.
   if (computerPlatform(person, m.id) === 'windows') {
     if (!WIN_FILE.test(p)) throw new Error('macPath: a path on the PC (C:\\…, or ~\\…).');
@@ -77,8 +93,7 @@ export async function readMacFile(person: string | null, taskId: string, macPath
     }
   }
   if (!(p.startsWith('/') || p.startsWith('~/'))) throw new Error('macPath: an absolute path on the computer (or ~/…).');
-  const file = p.startsWith('~/') ? `"$HOME"/${sq(p.slice(2))}` : sq(p);
-  const script = `f=${file}; [ -f "$f" ] || { echo "not a file" >&2; exit 2; }; [ "$(wc -c < "$f")" -le ${MAX_FILE} ] || { echo "larger than 30 MB" >&2; exit 3; }; cat -- "$f"`;
+  const script = macReadScript(p);
   const r = await execOnMac(person, { script, cwd: '~', taskId, label: `read ${p} for a password import`, timeoutMs: 120_000, maxBytes: MAX_FILE, mac: m.id });
   if (r.code !== 0) throw new Error(`Could not read ${p} on the computer: ${r.err.trim().split('\n').pop() || `exit ${r.code}`}.`);
   return { name: p.split('/').pop() || 'export', data: r.out };
@@ -90,9 +105,9 @@ async function trashMacFile(person: string | null, taskId: string, macPath: stri
   const m = resolveMac(person, typeof mac === 'string' ? mac : null);
   if (!m.ok || !m.online) return 'the computer is not connected';
   const p = macPath.trim();
+  if (OWN_FILES.test(p)) return 'Taskdesk\'s own files stay on the computer';
   if (computerPlatform(person, m.id) === 'windows') return recycleWindowsFile({ person, taskId, mac: m.id, by: `move ${p} to the Recycle Bin after the password import` }, p).catch((e) => (e as Error).message);
-  const file = p.startsWith('~/') ? `"$HOME"/${sq(p.slice(2))}` : sq(p);
-  const script = `f=${file}; [ -f "$f" ] || exit 2; if [ -d "$HOME/.Trash" ]; then mv -- "$f" "$HOME/.Trash/$(date +%s)-$(basename -- "$f")"; elif command -v gio >/dev/null 2>&1; then gio trash -- "$f"; else exit 4; fi`;
+  const script = macTrashScript(p);
   const r = await execOnMac(person, { script, cwd: '~', taskId, label: `move ${p} to the Trash after the password import`, timeoutMs: 60_000, maxBytes: 4096, mac: m.id });
   return r.code === 0 ? null : r.code === 4 ? 'no Trash on that computer' : `exit ${r.code}`;
 }
@@ -180,7 +195,7 @@ export function register(router: Router) {
       }
       if (method !== 'POST' || parts.length !== 3) return json(res, 404, { error: 'Not found' });
       const what = parts[2];
-      if (byAgent(ctx) && !AGENT_OK.has(what)) return json(res, 403, { error: 'Only the person does that, in Settings › Passwords. Agents save and change logins with login_change.' });
+      if (byAgent(ctx) && !AGENT_OK.has(what)) return json(res, 403, { error: 'Only the person does that, in Settings › Passwords and keys. Agents save and change logins with login_change.' });
       const body = await readBody(req, 45 * 1024 * 1024);
       // An agent adds; changing an item is login_change (which keeps the old values).
       if (what === 'item' && byAgent(ctx) && body.id !== undefined) return json(res, 403, { error: 'Change an item with login_change: it keeps the old values in the history.' });
@@ -188,7 +203,7 @@ export function register(router: Router) {
       switch (what) {
         case 'vault': {
           // An agent makes only the person's first vault (the setup agent, after a yes on its card); more are the person's.
-          if (byAgent(ctx) && storedVaults(p).length > 0) return json(res, 403, { error: `There is a vault already (${storedVaults(p).map((v) => v.name).join(', ')}): import into it, or the person makes another one in Settings › Passwords.` });
+          if (byAgent(ctx) && storedVaults(p).length > 0) return json(res, 403, { error: `There is a vault already (${storedVaults(p).map((v) => v.name).join(', ')}): import into it, or the person makes another one in Settings › Passwords and keys.` });
           const v = createVault(p, { name: body.name, level: body.level });
           changed(p);
           return json(res, 200, { vault: { slug: v.slug, name: v.name, level: v.level } });

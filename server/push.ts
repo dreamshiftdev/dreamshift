@@ -12,6 +12,7 @@
 // relay, end to end encrypted with a key only the phone and this server know (pushrelay.ts, push-relay/README.md).
 // The same for the public Android app (Google Play) without the Firebase key of its project (fcm.ts).
 // Browsers get the same notifications through Web Push (webpush.ts), for people who use only the web UI.
+import { openCards, stackWaits } from './stack.ts';
 import { viewOf, type View, needsPerson, quietAway, type PeopleTask } from '../web/view.ts';
 import { isPriority } from '../web/priority.ts';
 import { serverTextIn } from '../web/i18n/server.ts';
@@ -21,6 +22,8 @@ import http2 from 'node:http2';
 import path from 'node:path';
 import { createHash, createPrivateKey, sign, type KeyObject } from 'node:crypto';
 import { DATA_DIR, getEvents, getTask, listTasks, isTakeover, onChange, type Task } from './store.ts';
+import { setAside } from './setaside.ts';
+import { clip } from './channels.ts';
 import { chatLive } from './channels.ts';
 import { FCM_TOKEN_RE, fcmConfig, fcmData, fcmSend, type FcmConfig } from './fcm.ts';
 import { notifyBrowsers, type WebSub } from './webpush.ts';
@@ -103,26 +106,14 @@ const HASH_RE = /^[0-9a-f]{64}$/;
 
 // ---------- devices ----------
 
-/** The phones as saved. Only a missing file is no phones; a file that does not read throws, so that no register or
- *  remove saves over it and drops every other phone. */
-function readDevices(): Device[] {
-  let list: unknown;
-  try {
-    list = JSON.parse(fs.readFileSync(DEVICES_FILE, 'utf8'));
-  } catch (e) {
-    if ((e as NodeJS.ErrnoException).code === 'ENOENT') return [];
-    throw new Error(`The list of phones for notifications does not read: ${(e as Error).message}`);
-  }
-  if (!Array.isArray(list)) throw new Error('The list of phones for notifications does not read: it is not a list.');
-  return (list as Device[]).filter(validToken);
-}
-
-/** For sending and showing: a list that does not read counts as no phones, and the log says why. */
 function loadDevices(): Device[] {
   try {
-    return readDevices();
+    const list = JSON.parse(fs.readFileSync(DEVICES_FILE, 'utf8')) as Device[];
+    if (!Array.isArray(list)) throw new Error('not a list');
+    return list.filter(validToken);
   } catch (e) {
-    console.error(`[push] ${(e as Error).message}`);
+    // Only a missing file is no phones; a file that does not read is kept aside, not saved over.
+    if ((e as NodeJS.ErrnoException).code !== 'ENOENT') setAside(DEVICES_FILE, e);
     return [];
   }
 }
@@ -187,7 +178,7 @@ export function registerDevice(input: { token?: unknown; env?: unknown; name?: u
   const off = Array.isArray(input.off) ? NOTIFY_KINDS.filter((k) => (input.off as unknown[]).includes(k)) : [];
   const sid = sidOf(input.sid);
   const d: Device = { token, env, person, ...(name ? { name } : {}), at: Date.now(), ...(input.muted === true ? { muted: true } : {}), ...(off.length ? { off } : {}), ...(fcm ? { platform: 'fcm' as const } : {}), ...(more.bundle ? { bundle: more.bundle } : {}), ...(more.project ? { project: more.project } : {}), ...(more.key ? { key: more.key } : {}), ...(more.relay ? { relay: more.relay } : {}), ...(sid ? { sid } : {}), ...(input.badgeSum === true ? { badgeSum: true as const } : {}) };
-  saveDevices([...readDevices().filter((x) => x.token !== token), d]);
+  saveDevices([...loadDevices().filter((x) => x.token !== token), d]);
   return d;
 }
 
@@ -238,7 +229,7 @@ export async function registerPhone(input: Parameters<typeof registerDevice>[0] 
     }
   }
   // The same phone from before, registered with its token itself (the relay was off or did not serve its app): one entry.
-  const before = readDevices();
+  const before = loadDevices();
   if (before.some((d) => d.token === raw)) saveDevices(before.filter((d) => d.token !== raw));
   const device = registerDevice({ ...input, token: hash }, person, { bundle, project, key, relay });
   return { device, configured: canDeliver(device), ...(problem ? { problem } : {}) };
@@ -252,14 +243,7 @@ export function canDeliver(d: Device): boolean {
 
 /** The phone was unpaired (or Apple says the token is gone). A relay phone is signed off there too. */
 export function removeDevice(token: string) {
-  let list: Device[];
-  try {
-    list = readDevices();
-  } catch (e) {
-    // Kept as it is: the other phones stay in it. Apple or the relay drop a dead token on their side anyway.
-    console.error(`[push] ${(e as Error).message}`);
-    return;
-  }
+  const list = loadDevices();
   const hash = tokenHash(token);
   const gone = list.filter((d) => d.token === token || d.token === token.toLowerCase() || d.token === hash);
   if (!gone.length) return;
@@ -312,8 +296,15 @@ export function message(task: Task, events = getEvents(task.id)): { title: strin
     const open = [...events].reverse().find((e) => e.kind === 'ask' && !e.answered && !e.closed && !isTakeover(e));
     if (open?.kind === 'ask') body = open.question;
   }
+  // A decision stack that waits (stack.ts), with no question card in front of it: how many decisions wait.
+  const openAsk = events.some((e) => e.kind === 'ask' && !e.answered && !e.closed && !e.hidden && !isTakeover(e));
+  const stack = !openAsk ? events.findLast((e) => e.kind === 'stack' && !e.hidden && stackWaits(e)) : undefined;
+  if (stack?.kind === 'stack') {
+    const n = openCards(stack).length;
+    body = `${n} decision${n === 1 ? '' : 's'} wait${n === 1 ? 's' : ''}: ${stack.title}`;
+  }
   body = body.replace(/[*_`#>]/g, '').replace(/\s+/g, ' ').trim();
-  return { title: task.title || 'Taskdesk', body: body.length > 240 ? `${body.slice(0, 239)}…` : body };
+  return { title: task.title || 'Taskdesk', body: body.length > 240 ? `${clip(body, 239)}…` : body };
 }
 
 /** What a task's notification is about: a reminder that came due, else by why the task waits. */
@@ -496,11 +487,7 @@ async function sendTo(d: Device, payload: object, collapseId: string, type: 'ale
     const other: ApnsEnv = d.env === 'development' ? 'production' : 'development';
     const again = await post(c, other, d.token, payload, collapseId, type);
     if (again.status === 200) {
-      try {
-        registerDevice({ token: d.token, env: other, name: d.name, muted: d.muted, off: d.off, sid: d.sid, badgeSum: d.badgeSum }, d.person, { bundle: d.bundle, project: d.project, key: d.key });
-      } catch (e) {
-        console.error(`[push] ${(e as Error).message}`);
-      }
+      registerDevice({ token: d.token, env: other, name: d.name, muted: d.muted, off: d.off, sid: d.sid, badgeSum: d.badgeSum }, d.person, { bundle: d.bundle, project: d.project, key: d.key });
       return true;
     }
     r = again;
@@ -522,13 +509,7 @@ async function sendViaRelay(d: Device, relay: NonNullable<Device['relay']>, payl
   if (r.ok) return true;
   if (r.gone) removeDevice(d.token);
   // The relay forgot the phone (unused for 90 days): it signs up again at the app's next start.
-  else if (r.unknown) {
-    try {
-      saveDevices(readDevices().map((x) => (x.token === d.token ? { ...x, relay: undefined } : x)));
-    } catch (e) {
-      console.error(`[push] ${(e as Error).message}`);
-    }
-  }
+  else if (r.unknown) saveDevices(loadDevices().map((x) => (x.token === d.token ? { ...x, relay: undefined } : x)));
   console.error(`[push] ${d.name ?? d.token.slice(0, 8)}: relay ${r.status} ${r.reason ?? ''}`.trim());
   return false;
 }
@@ -542,9 +523,9 @@ function badgeFor(person: string | null): number {
 /** The browsers (Web Push, webpush.ts) of the person a task belongs to: the same rule as the phones. */
 export const browsersFor = (task: Pick<Task, 'owner'> & PeopleTask) => (s: WebSub) => s.person === null || needsPerson(task, s.person);
 
-/** A push text in the person's app language (Settings › Language): the server's own words in German from
+/** A push text in the person's app language (Settings › App › Language): the server's own words in German from
  *  web/i18n/de/server.ts, the agent's words as they are. `message` and `previewOf` stay English (they compare). */
-function inLang(person: string | null, text: string): string {
+export function inLang(person: string | null, text: string): string {
   try {
     return serverTextIn(getSettings(person).language, text);
   } catch {
@@ -557,17 +538,21 @@ export async function notifyTask(task: Task, before?: View): Promise<number> {
   const kind = kindOf(task, events, before);
   const devices = pushConfigured() ? devicesFor(task).filter((d) => wants(d, kind)) : [];
   const said = message(task, events);
-  const title = inLang(task.owner ?? null, said.title);
-  const body = inLang(task.owner ?? null, said.body);
   // A priority task (web/priority.ts) gets through Focus: time-sensitive on iOS, `urgent` and `priority` on Android.
   const prio = isPriority(task);
-  const web = notifyBrowsers(browsersFor(task), { title: prio ? `⚡ ${title}` : title, body, tag: task.id, taskId: task.id, urgent: prio || kind === 'approval' });
+  // The push goes to the owner, a Bot's team and followers: each reads it in their own app language. A phone or browser
+  // with no person (one person, no accounts) reads the owner's.
+  const say = (person: string | null) => {
+    const title = inLang(person ?? task.owner ?? null, said.title);
+    return { title: prio ? `⚡ ${title}` : title, body: inLang(person ?? task.owner ?? null, said.body) };
+  };
+  const web = notifyBrowsers(browsersFor(task), (s) => ({ ...say(s.person), tag: task.id, taskId: task.id, urgent: prio || kind === 'approval' }));
   if (!devices.length) return web;
   const card = cardOf(task, events);
   let sent = await web;
   for (const d of devices) {
-    const alert: Record<string, string> = { title: prio ? `⚡ ${title}` : title, body };
-    if (card?.kind === 'ask' && card.answerLabel) alert.subtitle = inLang(task.owner ?? null, `Recommended: ${card.answerLabel}`);
+    const alert: Record<string, string> = say(d.person);
+    if (card?.kind === 'ask' && card.answerLabel) alert.subtitle = inLang(d.person ?? task.owner ?? null, `Recommended: ${card.answerLabel}`);
     // content-available: the push also wakes the app in the background, so it loads the newest list before it opens
     // (ios Push.swift AppDelegate). The push relay builds its own aps and leaves it out.
     const payload = {
@@ -641,13 +626,30 @@ export async function notifyVault(person: string | null, title: string, body: st
 /** A to-do reminder (todos.ts): to the person's phones (single-user: every phone); a tap opens the to-do list. The one at
  *  the due time is time-sensitive, so a Focus mode lets it through when allowed. */
 export async function notifyTodo(n: { person: string | null; key: string; title: string; body: string; ref: { todo?: string; taskId?: string; i?: number }; fire: { before: number } }): Promise<number> {
-  const web = notifyBrowsers((s) => n.person === null || s.person === null || s.person === n.person, { title: n.title, body: n.body, tag: `todo-${n.key}`, url: '/#/todos', urgent: n.fire.before === 0 });
+  // The title is the server's ("To-do due in 1 day"), the body the person's own to-do: only the title is translated.
+  const title = inLang(n.person, n.title);
+  const web = notifyBrowsers((s) => n.person === null || s.person === null || s.person === n.person, { title, body: n.body, tag: `todo-${n.key}`, url: '/#/todos', urgent: n.fire.before === 0 });
   if (!pushConfigured()) return web;
   let sent = await web;
-  const aps: Record<string, unknown> = { alert: { title: n.title, body: n.body }, sound: 'default', 'thread-id': 'todos' };
+  const aps: Record<string, unknown> = { alert: { title, body: n.body }, sound: 'default', 'thread-id': 'todos' };
   if (n.fire.before === 0) aps['interruption-level'] = 'time-sensitive';
   for (const d of liveDevices().filter((x) => (n.person === null || x.person === null || x.person === n.person) && wants(x, 'todo'))) {
     if (await sendTo(d, { aps, open: 'todos', ...(n.ref.todo ? { todo: n.ref.todo } : {}), ...(n.ref.taskId ? { todoTask: n.ref.taskId, todoIndex: n.ref.i ?? null } : {}) }, `todo-${n.key}`.slice(0, 64))) sent++;
+  }
+  return sent;
+}
+
+/** clipboard_set (clipboard.ts) while the person uses no Taskdesk window or open phone app: to their phones (single-user:
+ *  every phone) with a Copy action (category td-clipboard); the push carries the clip's id, never its text: the app reads it
+ *  when the action opens it. Browsers get a plain notification; the window offers Copy when it opens. */
+export async function notifyClipboard(person: string | null, title: string, body: string, clipId: string): Promise<number> {
+  title = inLang(person, title);
+  body = inLang(person, body);
+  const web = notifyBrowsers((s) => person === null || s.person === null || s.person === person, { title, body, tag: `clip-${clipId}` });
+  if (!pushConfigured()) return web;
+  let sent = await web;
+  for (const d of liveDevices().filter((x) => (person === null || x.person === null || x.person === person) && !x.muted)) {
+    if (await sendTo(d, { aps: { alert: { title, body }, sound: 'default', category: 'td-clipboard' }, open: 'clipboard', clip: clipId }, `clip-${clipId}`)) sent++;
   }
   return sent;
 }
@@ -656,9 +658,10 @@ export async function notifyTodo(n: { person: string | null; key: string; title:
 export async function notifyTest(person: string | null): Promise<{ sent: number; devices: number; configured: boolean }> {
   const devices = liveDevices().filter((d) => person === null || d.person === null || d.person === person);
   if (!devices.some(canDeliver) && !pushConfigured()) return { sent: 0, devices: devices.length, configured: false };
+  const body = inLang(person, 'Notifications work.');
   let sent = 0;
   for (const d of devices) {
-    if (await sendTo(d, { aps: { alert: { title: 'Taskdesk', body: 'Notifications work.' }, sound: 'default' } }, 'test')) sent++;
+    if (await sendTo(d, { aps: { alert: { title: 'Taskdesk', body }, sound: 'default' } }, 'test')) sent++;
   }
   return { sent, devices: devices.length, configured: true };
 }

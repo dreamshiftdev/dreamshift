@@ -42,7 +42,7 @@ final class Push: NSObject, ObservableObject {
     struct Kind: Identifiable { let id: String; let title: String; let detail: String }
     static var kinds: [Kind] { [
         Kind(id: "question", title: tr("Questions"), detail: tr("A task asks you something or waits for your reply")),
-        Kind(id: "approval", title: tr("Approvals"), detail: tr("Face ID requests: protected accounts, your computer, logins, cards, SMS codes, passkeys")),
+        Kind(id: "approval", title: tr("Approvals"), detail: tr("{biometry} requests: protected accounts, your computer, logins, cards, SMS codes, passkeys", ["biometry": Biometry.name])),
         Kind(id: "done", title: tr("Done"), detail: tr("A task finished and shows its result")),
         Kind(id: "problem", title: tr("Errors and limits"), detail: tr("A task stopped with an error or hit a usage limit")),
         Kind(id: "reminder", title: tr("Back from Later"), detail: tr("A task you put away comes back")),
@@ -220,6 +220,8 @@ final class Push: NSObject, ObservableObject {
             UNNotificationCategory(identifier: "td-ask-option", actions: [answer, reply, remind], intentIdentifiers: []),
             UNNotificationCategory(identifier: "td-done", actions: [reply, remind, archive], intentIdentifiers: []),
             UNNotificationCategory(identifier: "td-task", actions: [reply, remind], intentIdentifiers: []),
+            // clipboard_set (server/clipboard.ts): Copy opens the app, which puts the agent's text into the clipboard.
+            UNNotificationCategory(identifier: "td-clipboard", actions: [UNNotificationAction(identifier: AgentClipboard.copyAction, title: tr("Copy"), options: [.foreground], icon: UNNotificationActionIcon(systemImageName: "doc.on.doc"))], intentIdentifiers: []),
         ]
     }
 
@@ -375,6 +377,15 @@ extension Push: UNUserNotificationCenterDelegate {
 
     /// What a tap on a notification (or one of its buttons) does.
     private nonisolated static func handleTap(action: String, info: [AnyHashable: Any], text: String?) async {
+        // An agent's text for the clipboard (server/clipboard.ts): Copy, or a tap on the notification, copies it.
+        if info["open"] as? String == "clipboard", action != UNNotificationDismissActionIdentifier {
+            if let id = info["clip"] as? String, let pairing = Pairing.load() {
+                var api = API(pairing: pairing)
+                api.direct = true
+                await AgentClipboard.take(id: id, api)
+            }
+            return
+        }
         if action != UNNotificationDefaultActionIdentifier && action != UNNotificationDismissActionIdentifier {
             await Push.perform(action, info: info, text: text)
             return

@@ -1,6 +1,6 @@
 import Foundation
 
-/// GET /api/care (server/routes/care.ts `careStatus`): Settings › Care's one status. The web's `CareStatus` (web/care.ts).
+/// GET /api/care (server/routes/care.ts `careStatus`): Settings › Maintenance's one status. The web's `CareStatus` (web/care.ts).
 struct CareStatus: Decodable, Equatable {
     struct Settings: Decodable, Equatable { var repair: Bool; var reports: String }
     struct Nightly: Decodable, Equatable {
@@ -56,7 +56,7 @@ struct CareFailure: Decodable, Equatable, Identifiable {
     var report: Report?
 }
 
-/// Settings › Care's words: web/care.ts, the same cases (web/care.cases.json) run by CareTests here, web/care.test.ts
+/// Settings › Maintenance's words: web/care.ts, the same cases (web/care.cases.json) run by CareTests here, web/care.test.ts
 /// and Android's CareTest. Change them together.
 enum CareRules {
     /// tone: ok | now | warn | muted.
@@ -65,7 +65,6 @@ enum CareRules {
 
     static var reports: [(id: String, label: String, tip: String)] { [
         ("issue", tr("Issue"), tr("A GitHub issue for each problem in Taskdesk itself, masked, after a search for the same one (default)")),
-        ("issue+pr", tr("Issue and fix"), tr("Also a pull request with the fix and a test from a fork or a worktree; never merged by itself")),
         ("off", tr("Off"), tr("Nothing leaves by itself; Report a bug still works")),
     ] }
 

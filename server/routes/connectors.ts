@@ -8,7 +8,7 @@ import { actingPerson } from '../authz.ts';
 import type http from 'node:http';
 import type { Router } from './router.ts';
 import { DEMO, DEMO_SERVERS, json, meshName, readBody, requestHost, route } from './router.ts';
-import type { Ctx } from '../ctx.ts';
+import { byAgent, type Ctx } from '../ctx.ts';
 import { finishCallback, gatewayCallback, gatewayRedirect, loopbackRedirect, takeSignin } from '../oauthcallback.ts';
 import { fromThisMachine, localRefused } from '../identity.ts';
 import { cleanMcp, getSettings, saveSettings } from '../settings.ts';
@@ -17,6 +17,7 @@ import { getPerson, isMultiplayer, type Person } from '../people.ts';
 import { publicHosts } from '../mode.ts';
 import { APP_RETURN, refreshLogins, takeAppLogin } from '../logins.ts';
 import { googleRoute } from '../googlesignin.ts';
+import { CATALOG, connectPrompt } from '../../web/connectorCatalog.ts';
 import { markWebReturn, signinReturnBase, signinReturnProblem, startLink } from '../signinreturn.ts';
 import { KitError, addConnector, deleteKey, gatewayStatus, keyNames, listConnectors, loginFinish, loginStart, removeConnector, searchConnectors, setKey } from '../kit.ts';
 
@@ -230,10 +231,22 @@ export function register(router: Router) {
     if (url.pathname === OPENROUTER_CALLBACK) return openRouterCallback(ctx, req, res, url);
     if (parts[0] === 'oauth' && parts[1] === 'cb') return oauthCallback(ctx, req, res, url);
     if (parts[0] === 'oauth' && parts[1] === 'google') return googleSignin(ctx, req, res, url);
+    // GET /api/connectors/prompt?id=<catalog id>&failed=<why>: the brief of the task that connects one service of the
+    // catalog (web/connectorCatalog.ts). The phone apps' Connect a service starts a task with it (POST /api/tasks), the
+    // same brief the web's Connect uses. Read only: it holds nothing of the person.
+    if (parts[1] === 'connectors' && parts[2] === 'prompt' && parts.length === 3 && method === 'GET') {
+      const e = CATALOG.find((x) => x.id === url.searchParams.get('id'));
+      if (!e) return json(res, 404, { error: 'No such service.' });
+      const failed = url.searchParams.get('failed')?.slice(0, 500) || undefined;
+      return json(res, 200, { prompt: connectPrompt(e, { shared: isMultiplayer(), failed }) });
+    }
     if (parts[1] === 'connectors') {
       const p = me(ctx);
       if (isMultiplayer()) {
         if (!p) return json(res, 403, { error: 'Forbidden' });
+        // Adding, removing, keys, sign-ins and folder rules are the person's (removing drops a connector's level and
+        // sealed sign-in): an agent reads here and works with `taskdesk` in its own shell.
+        if (method !== 'GET' && byAgent(ctx)) return json(res, 403, { error: 'Only the person changes connectors, keys and folder rules here, in Settings › Connectors.' });
         if (parts.length > 2) return kitRoutes(p, req, res, url, parts, method);
         // The person's folder rules; servers = their registered connectors.
         const servers = async () =>
@@ -254,6 +267,8 @@ export function register(router: Router) {
       }
     }
     if (parts[1] === 'oauth-callback' && method === 'POST') {
+      // The person pastes the address their browser ended on; an agent on this machine opens its own.
+      if (byAgent(ctx)) return json(res, 403, { error: 'Only the person finishes a sign-in here.' });
       const body = await readBody(req);
       return json(res, 200, await finishCallback(String(body.url ?? '')));
     }

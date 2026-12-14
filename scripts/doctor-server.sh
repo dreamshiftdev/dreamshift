@@ -199,7 +199,7 @@ fi
 # The release before Tailscale goes (TAS-298): a server Taskdesk still reaches over Tailscale is told to move. Remove
 # with the Tailscale code; Tailscale itself (SSH, other services) may stay on the machine.
 if have tailscale && tailscale serve status 2>/dev/null | grep -qE "unix:.*taskdesk|127\.0\.0\.1:$PORT"; then
-  warn "Taskdesk stops supporting Tailscale with the next release: let every device join the Taskdesk network (sudo taskdesk-join, or Settings › Places › Taskdesk network)$([ -z "$MESH_CONTROL" ] && echo ", set it up first: sudo scripts/server/mesh.sh")"
+  warn "Taskdesk stops supporting Tailscale with the next release: let every device join the Taskdesk network (sudo taskdesk-join, or Settings › Environments › Taskdesk network)$([ -z "$MESH_CONTROL" ] && echo ", set it up first: sudo scripts/server/mesh.sh")"
 fi
 
 echo "Sockets"
@@ -241,8 +241,8 @@ if [ -f "$DATA/people.json" ] || [ -f "$UNITDIR/taskdesk.service.d/multiplayer.c
       problems=""
       id "$u" >/dev/null 2>&1 || problems="no such user"
       [ -z "$problems" ] && ! grep -qxF "$u" /etc/taskdesk/people.allow 2>/dev/null && problems="not in /etc/taskdesk/people.allow"
-      [ -z "$problems" ] && [ ! -x "/home/$u/.local/bin/claude" ] && problems="no Claude Code in ~/.local/bin"
-      [ -z "$problems" ] && ! grep -q -- "-/home/$u" "$UNITDIR/taskdesk.service.d/multiplayer.conf" 2>/dev/null && problems="home not writable for the service (run install-server.sh again)"
+      [ -z "$problems" ] && [ ! -x "/home/$u/.local/bin/claude" ] && [ ! -x /usr/local/bin/claude ] && problems="no Claude Code (scripts/install-claude.sh)"
+      [ -z "$problems" ] && ! cat "$UNITDIR/taskdesk.service.d/multiplayer.conf" "$UNITDIR/taskdesk.service.d/person-$u.conf" 2>/dev/null | grep -Eq -- "-/home/$u( |$)" && problems="home not writable for the service (run install-server.sh again)"
       if [ -z "$problems" ]; then ok "$u"; else bad "$u: $problems (scripts/add-person.sh)"; fi
       if [ -f "/home/$u/.config/taskdesk/gateway.json" ]; then
         systemctl is-active -q "taskdesk-gateway@$u" && ok "taskdesk-gateway@$u runs" || bad "taskdesk-gateway@$u is not running: journalctl -u taskdesk-gateway@$u -n 30"

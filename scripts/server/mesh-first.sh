@@ -17,7 +17,7 @@
 #     login (key only, no passwords) when root has an authorized key, else it leaves SSH as it is and says so.
 #  5. /etc/taskdesk/motd (shown at every SSH login, with a fresh invite link until the first device is connected) and an invite
 #     link with a QR code for a computer: paste it into the desktop app's start page. 30 minutes, one device; a new
-#     one any time with `sudo taskdesk-join`. A phone gets its own code on that computer (Settings › Taskdesk network
+#     one any time with `sudo taskdesk-join`. A phone gets its own code on that computer (Settings › Environments › Taskdesk network
 #     › Add a phone).
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -57,8 +57,9 @@ setup_step network "Headscale, the network's own relay and its certificate"
 margs=()
 dry && margs+=(--dry-run)
 MESH_OUT="$(mktemp)"
-"$HERE/mesh.sh" "${margs[@]+"${margs[@]}"}" 2>&1 | tee "$MESH_OUT" | sed 's/^/  /'
-if [ "${PIPESTATUS[0]}" != 0 ]; then
+rc=0
+"$HERE/mesh.sh" "${margs[@]+"${margs[@]}"}" 2>&1 | tee "$MESH_OUT" | sed 's/^/  /' || rc=${PIPESTATUS[0]}
+if [ "$rc" != 0 ]; then
   why="$(grep '✗' "$MESH_OUT" | tail -1 | sed 's/.*✗[^ ]* //' || true)"
   rm -f "$MESH_OUT"
   die "${why:-mesh.sh failed (see above)}"
@@ -76,8 +77,9 @@ if [ -f "$PEOPLE" ] && [ "$(jq '[.people[]?] | length' "$PEOPLE" 2>/dev/null || 
 else
   args=("$OWNER_ID" --login "$OWNER_ID@taskdesk.invalid" --admin --name "$OWNER_NAME")
   dry && args+=(--dry-run)
-  "$ROOT/scripts/add-person.sh" "${args[@]}" 2>&1 | sed '/^Next/,$d' | sed 's/^/  /'
-  [ "${PIPESTATUS[0]}" = 0 ] || die "add-person.sh failed (see above)"
+  rc=0
+  "$ROOT/scripts/add-person.sh" "${args[@]}" 2>&1 | sed '/^Next/,$d' | sed 's/^/  /' || rc=${PIPESTATUS[0]}
+  [ "$rc" = 0 ] || die "add-person.sh failed (see above)"
   ok "$OWNER_ID is the first person (admin)"
   NEED_INSTALL=1
 fi
@@ -88,9 +90,10 @@ if [ "$NEED_INSTALL" = 1 ] || [ ! -f "$DROPIN" ] || ! grep -q "/home/td-$OWNER_I
   if dry; then
     printf '    would run: TASKDESK_MULTIPLAYER=1 TASKDESK_DEPLOY_TRUNK=1 %s/scripts/install-server.sh\n' "$ROOT"
   else
+    rc=0
     TASKDESK_MULTIPLAYER=1 TASKDESK_DEPLOY_TRUNK=1 WITH_HARDEN=0 "$ROOT/scripts/install-server.sh" 2>&1 \
-      | sed '/^Left for you/,$d' | sed 's/^/  /'
-    [ "${PIPESTATUS[0]}" = 0 ] || die "install-server.sh failed (see above)"
+      | sed '/^Left for you/,$d' | sed 's/^/  /' || rc=${PIPESTATUS[0]}
+    [ "$rc" = 0 ] || die "install-server.sh failed (see above)"
   fi
   systemd_up && run systemctl restart taskdesk && ok "taskdesk restarted"
 else
@@ -103,8 +106,9 @@ if [ "${WITH_HARDEN:-1}" = 1 ]; then
   setup_step harden "Firewall, automatic security updates, SSH with keys only"
   hargs=()
   dry && hargs+=(--dry-run)
-  "$HERE/harden.sh" "${hargs[@]+"${hargs[@]}"}" 2>&1 | sed 's/^/  /'
-  if [ "${PIPESTATUS[0]}" = 0 ]; then setup_done; else warn "harden.sh failed (see above); Taskdesk works anyway"; setup_done "harden.sh failed; Taskdesk works anyway"; fi
+  rc=0
+  "$HERE/harden.sh" "${hargs[@]+"${hargs[@]}"}" 2>&1 | sed 's/^/  /' || rc=${PIPESTATUS[0]}
+  if [ "$rc" = 0 ]; then setup_done; else warn "harden.sh failed (see above); Taskdesk works anyway"; setup_done "harden.sh failed; Taskdesk works anyway"; fi
 elif [ "${TASKDESK_SETUP_HARDENED:-0}" = 1 ]; then
   setup_report step harden "done" "Set up with the install"
 else
@@ -120,7 +124,7 @@ fi
 motd "Taskdesk is on its own Taskdesk network (${CONTROL:-not set up}), nothing else of it is public." \
   "  Open it:  the desktop app on a computer (https://github.com/taskdeskdev/taskdesk/releases/tag/desktop), with an invite link:" \
   "            sudo taskdesk-join   (one computer, 30 minutes; for $OWNER_ID, the admin)" \
-  "  Phone:    after that, on the computer: Settings › Taskdesk network › Add a phone, and scan that code" \
+  "  Phone:    after that, on the computer: Settings › Environments › Taskdesk network › Add a phone, and scan that code" \
   "  SSH:      $SSH_NOTE" \
   "  Update:   sudo $DEPLOY_DIR/scripts/update-server.sh" \
   "  Check:    sudo /srv/taskdesk/app/scripts/doctor-server.sh" \
@@ -157,5 +161,5 @@ else
 fi
 echo "SSH: $SSH_NOTE"
 echo "The $JOIN_REF is for a computer: install the desktop app (Mac, Windows, Linux: https://github.com/taskdeskdev/taskdesk/releases/tag/desktop) and paste it there (on a Mac also File › Server › Add Server…). Connecting also sets that computer up as yours."
-echo "Your phone: after that, open Settings › Taskdesk network › Add a phone on the computer and scan that code with the phone app."
+echo "Your phone: after that, open Settings › Environments › Taskdesk network › Add a phone on the computer and scan that code with the phone app."
 echo "The code works once, for 30 minutes. A new one: sudo taskdesk-join"

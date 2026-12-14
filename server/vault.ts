@@ -107,7 +107,7 @@ function savedClient(provider: ProviderId): string {
 /**
  * The phone-held kind (a Google or Microsoft account whose sign-in an older Taskdesk kept on the phone) goes after
  * this day (CLAUDE.md "Renames keep the old name working"; tested in vaultmove.test.ts): nothing adds one any more,
- * Google and Microsoft sign in on the server (Taskdesk › Connectors) with all three levels. Until then an existing
+ * Google and Microsoft sign in on the server (Settings › Connectors) with all three levels. Until then an existing
  * one still works (approve mints its access on the phone with `providers`, TASKDESK_VAULT_GOOGLE_CLIENT_ID /
  * TASKDESK_VAULT_MICROSOFT_CLIENT_ID or the saved client), and its row says "Sign in again on the server", which moves
  * it to the server's own connector at "Asks you" (`movedToServer`). Then remove: `providers`, SCOPES' phone use,
@@ -184,7 +184,7 @@ export type Account = {
   connector?: string;
   /** Writing was allowed at the sign-in on the phone. */
   write?: boolean;
-  /** Level "Never for agents" (Taskdesk › Connectors): no task gets the connector; else it is "Asks you". */
+  /** Level "Never for agents" (Settings › Connectors): no task gets the connector; else it is "Asks you". */
   off?: boolean;
 };
 export type Call = { at: number; tool: string; status: 'ok' | 'error' | 'refused'; detail?: string };
@@ -628,11 +628,23 @@ function wake(grantId: string) {
   waiters.delete(grantId);
 }
 
+/** Requests a tool call waits for right now (a tool call of the connector, `protected_access`): their decision comes
+ *  back as that call's result, so the agent gets no message about it (tools.ts). How many calls wait, per request. */
+const waiting = new Map<string, number>();
+export const grantWaited = (grantId: string) => waiting.has(grantId);
+
 /** Waits until the request is decided or `ms` passed; returns the grant as it is then. */
 export function waitFor(grantId: string, ms: number): Promise<Grant | undefined> {
   const g = getGrant(grantId);
   if (!g || g.state !== 'pending') return Promise.resolve(g);
-  return new Promise((resolve) => {
+  waiting.set(grantId, (waiting.get(grantId) ?? 0) + 1);
+  // Counted until after the decision's listener ran (it runs right after `wake`, before this settles).
+  const unwait = () => {
+    const n = (waiting.get(grantId) ?? 1) - 1;
+    if (n > 0) waiting.set(grantId, n);
+    else waiting.delete(grantId);
+  };
+  return new Promise<Grant | undefined>((resolve) => {
     const done = () => {
       clearTimeout(t);
       waiters.get(grantId)?.delete(done);
@@ -642,7 +654,7 @@ export function waitFor(grantId: string, ms: number): Promise<Grant | undefined>
     t.unref?.();
     if (!waiters.has(grantId)) waiters.set(grantId, new Set());
     waiters.get(grantId)!.add(done);
-  });
+  }).finally(unwait);
 }
 
 /** The access of an active grant, for the gateway call (never logged, never returned to anyone else). */

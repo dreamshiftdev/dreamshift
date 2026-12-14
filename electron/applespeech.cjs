@@ -226,7 +226,11 @@ function create(o = {}) {
     const child = spawn(bin, ['stream', ...readyList], { stdio: ['pipe', 'pipe', 'pipe'] });
     child.stdin.on('error', () => {});
     let outBuf = '';
-    const exited = new Promise((resolve) => child.once('close', (code) => resolve(code)));
+    const exited = new Promise((resolve) => {
+      child.once('close', (code) => resolve(code));
+      // A helper that cannot start (missing binary) never closes: settle stop() anyway.
+      child.once('error', () => resolve(-1));
+    });
 
     const runFallback = () => {
       if (stopped || fallbackBusy || pcmBytes <= lastFallbackBytes || pcmBytes < 16000) return;

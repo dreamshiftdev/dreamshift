@@ -184,6 +184,31 @@ test('no process holds the connection (another user, gone): an agent, not kept',
   assert.equal((await lc.callerOf(sock, () => rules(), o)).kind, 'person');
 });
 
+test('WSL: a connection through the localhost relay (socket of root) stays an agent and the log says why (#2148)', async () => {
+  // Windows' browser and a Windows program an agent starts through interop both come in as root: never trusted.
+  let owner: number | undefined = 0;
+  let n = 0;
+  const sock = fakeSock();
+  const o = { platform: 'linux' as const, lookup: async () => (n++, { peers: [], procs: new Map<number, ProcInfo>(), owner }) };
+  const c = await lc.callerOf(sock, () => rules(), o);
+  assert.equal(c.kind, 'agent');
+  assert.equal(c.kind === 'agent' && c.failed, true);
+  assert.match(c.kind === 'agent' ? c.why : '', /belongs to root.*WSL.*docs\/windows-wsl\.md/);
+  assert.equal(ctxOfCaller(c).via, LOCAL_AGENT);
+  // Not kept: the next request looks again.
+  owner = 1234;
+  const d = await lc.callerOf(sock, () => rules(), o);
+  assert.match(d.kind === 'agent' ? d.why : '', /another user \(uid 1234\)/);
+  assert.equal(n, 4);
+});
+
+test('the log names who owns a socket no process of this user holds', () => {
+  assert.equal(lc.noPeerWhy(undefined, 1000), 'no process of this user holds the connection');
+  assert.equal(lc.noPeerWhy(1000, 1000), 'no process of this user holds the connection');
+  assert.match(lc.noPeerWhy(0, 1000), /belongs to root/);
+  assert.equal(lc.noPeerWhy(1001, 1000), 'the connection belongs to another user (uid 1001)');
+});
+
 test('an agent found once stays an agent for the connection (its answer is kept)', async () => {
   let n = 0;
   const sock = fakeSock();
@@ -305,4 +330,21 @@ test('Linux: a caller below a terminal the person opened is the person', { skip:
   } finally {
     s.close();
   }
+});
+
+test('unixCallerOf: another user is no agent, a failed lookup is one, off Linux there is no lookup', async () => {
+  const { unixCallerOf, agentPeer } = await import('./localcaller.ts');
+  const net = await import('node:net');
+  const rules = () => ({ self: process.pid, personTerminals: new Set<number>(), knownTask: () => true, agentDirs: [] });
+  const root = new net.Socket();
+  assert.deepEqual(await unixCallerOf(root, rules, { platform: 'linux', uid: 1000, cred: async () => ({ pid: 1, uid: 0 }) }), { kind: 'other-user', uid: 0 });
+  assert.equal(agentPeer(root), false);
+  const broken = new net.Socket();
+  const c = await unixCallerOf(broken, rules, { platform: 'linux', uid: 1000, cred: async () => Promise.reject(new Error('no perl')) });
+  assert.equal(c?.kind, 'agent');
+  assert.equal(agentPeer(broken), true);
+  // The next request of that connection looks again.
+  assert.deepEqual(await unixCallerOf(broken, rules, { platform: 'linux', uid: 1000, cred: async () => ({ pid: 1, uid: 0 }) }), { kind: 'other-user', uid: 0 });
+  assert.equal(agentPeer(broken), false);
+  assert.equal(unixCallerOf(new net.Socket(), rules, { platform: 'darwin' }), null);
 });

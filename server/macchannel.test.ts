@@ -345,8 +345,13 @@ test('run_on_mac: setting off (default) shows a card; Always turns it on; then i
   assert.equal(runsOf(cardEv.id).length, 0);
 
   // "Always run on my computer" = the setting on: the waiting card runs by itself, the agent hears the result on the card.
-  heard.length = 0;
+  // The switch alone (Settings) runs no waiting card: only the person's click on the card's Always does.
   mc.setMacAuto('ann', true);
+  const waiting = store.getEvents(task.id).find((e) => e.id === cardEv.id) as { answered?: boolean; mac?: unknown[] };
+  assert.ok(!waiting.answered && !waiting.mac?.[0], 'the switch approves no waiting card');
+  mc.setMacAuto('ann', false);
+  heard.length = 0;
+  mc.setMacAuto('ann', true, true);
   assert.deepEqual(mc.macAuto('ann'), { on: true });
   await until('card run', () => runsOf(cardEv.id).length === 1);
   await until('agent hears', () => heard.some((h) => /No saved logins/.test(h.text)));
@@ -649,6 +654,8 @@ test('one computer under two names', () => {
   assert.equal(mc.sameComputer({ name: 'janes-macbook-pro' }, { name: 'janes-macbook-pro-2', hostName: 'Janes-MacBook-Pro' }), true);
   assert.equal(mc.sameComputer({ name: 'x', hostName: 'Janes-MacBook-Pro.local' }, { name: 'janes-macbook-pro-2' }), true);
   assert.equal(mc.sameComputer({ name: 'janes-macbook-pro' }, { name: 'janes-macbook-air' }), false);
+  // The network writes a dotted host name with dashes.
+  assert.equal(mc.sameComputer({ name: 'x', hostName: 'Janes-MacBook-Pro.example.box' }, { name: 'janes-macbook-pro-example-box' }), true);
 });
 
 test('a private session on the Mac gets a login of the server; what its Mac reports moves only its own next picks', async () => {

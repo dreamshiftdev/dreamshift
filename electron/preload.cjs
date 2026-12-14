@@ -57,6 +57,9 @@ const calls = {
   },
   // Settings › Voice › Microphone: the order this computer's dictation uses (labels).
   setMics: (order) => ipcRenderer.invoke('speech:mics', Array.isArray(order) ? order.map(String) : []),
+  // The Needs you sound asks first (web/sound.ts): false on a Mac whose output device is also an input while the
+  // microphone is not granted (soundgate.cjs, #1374); true everywhere else.
+  soundAllowed: () => ipcRenderer.invoke('sound:allowed'),
   // The first-start permissions screen: Taskdesk's own macOS permissions, and ask for one (prompt or System Settings pane).
   permissions: () => ipcRenderer.invoke('permissions:status'),
   askPermission: (kind) => ipcRenderer.invoke('permissions:ask', String(kind)),
@@ -81,7 +84,7 @@ const calls = {
   // The channel this app updates on (stable, beta, edge) and its switch. The page keeps it equal to the server's (web/App.tsx).
   updateChannel: () => ipcRenderer.invoke('update:channel'),
   setUpdateChannel: (channel) => ipcRenderer.invoke('update:set-channel', String(channel)),
-  // The saved servers (servers.cjs; Settings › General › Server, ⌘K, the sidebar's switcher, File › Server): the list
+  // The saved servers (servers.cjs; Settings › Environments › Connection, ⌘K, the sidebar's switcher, File › Server): the list
   // {list: [{id, name, host, current}], current}, switch to one (the app starts again on it), remove one (the app asks
   // first), add one (the start page with Cancel), and the current server's own name (GET /api/setup's hub).
   servers: () => ipcRenderer.invoke('servers:list'),
@@ -132,6 +135,9 @@ const calls = {
   openCreateServer: (preset) => ipcRenderer.invoke('create:open', preset && typeof preset === 'object' ? { provider: String(preset.provider || ''), size: String(preset.size || '') } : {}),
   // A task newly needs the person: the window comes to the front (main.cjs 'window:front'); true when it did.
   bringToFront: () => ipcRenderer.invoke('window:front'),
+  // clipboard_set (server/clipboard.ts): an agent's text into this computer's clipboard (Electron's clipboard, the same
+  // on the Mac, Windows and Linux). Text only, at most 32 KB; main.cjs checks both again. True when it was written.
+  clipboardWrite: (text) => ipcRenderer.invoke('clipboard:write', typeof text === 'string' ? text : ''),
   // A picture of this window for a bug report (main.cjs 'window:capture'): a JPEG data URL, or null.
   capture: () => ipcRenderer.invoke('window:capture'),
   // The server does not answer: check this computer's network (network, DNS, internet, ping, server; netcheck.cjs).
@@ -154,6 +160,8 @@ const calls = {
   },
   // The page's language (web/i18n.ts, at start and on every change): the app's menus and dialogs follow it (i18n.cjs).
   setLanguage: (lang) => ipcRenderer.send('app:lang', String(lang)),
+  // The person's own keys (web/keymap.ts, Settings › Keybindings): the menu's accelerators follow them.
+  setKeys: (map) => ipcRenderer.send('app:keys', map && typeof map === 'object' ? { ...map } : {}),
 };
 
 contextBridge.exposeInMainWorld(

@@ -244,7 +244,7 @@ describe('the phone listener allows the setup (TAS-291)', async () => {
     for (const [m, p] of [['GET', 'onboarding'], ['POST', 'onboarding'], ['GET', 'setup-items'], ['POST', 'setup-items/agent'], ['POST', 'setup-items/github'], ['POST', 'github/login'], ['GET', 'github/login/ab12cd34'], ['GET', 'github/app']] as const) {
       assert.equal(allowed(m, ['api', ...p.split('/')]), true, `${m} ${p}`);
     }
-    for (const [m, p] of [['POST', 'github/app'], ['POST', 'install'], ['GET', 'install'], ['POST', 'terminals'], ['DELETE', 'setup-items'], ['POST', 'setup/create-server']] as const) {
+    for (const [m, p] of [['POST', 'github/app'], ['POST', 'github/logout'], ['POST', 'install'], ['GET', 'install'], ['POST', 'terminals'], ['DELETE', 'setup-items'], ['POST', 'setup/create-server']] as const) {
       assert.equal(allowed(m, ['api', ...p.split('/')]), false, `${m} ${p}`);
     }
   });

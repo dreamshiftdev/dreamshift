@@ -21,7 +21,7 @@ import readline from 'node:readline'
 import { Readable } from 'node:stream'
 import { GATEWAY_TOKEN, asksFirst, offForAgents, secretsOf } from './connectors.mjs'
 import { BIN, CONFIG_DIR, NODE, fill, readJson, writeJson } from './util.mjs'
-import { dropGrantFiles, grantDir, grantEnv, grantOf, readCache, readOnlyTool, writeCache } from './protected.mjs'
+import { dropGrantFiles, grantDir, grantEnv, grantOf, isLoopback, readCache, readOnlyTool, writeCache } from './protected.mjs'
 import { signinState } from './signin.mjs'
 import { collect, defOf, exportCred, materialize } from './credseal.mjs'
 import { LINK_NAME, parseLink } from './vaultlink.mjs'
@@ -103,6 +103,16 @@ const isOAuth = c => (c.type === 'http' || c.type === 'sse') && !secretsOf(c).le
  * An open server (it answered without a sign-in when it was added: Context7, Exa) goes without one, unless the person
  * signed in anyway, or the server has since asked for a sign-in (`needsLogin`, set by passThrough on a 401).
  */
+/** Addresses compared the way Taskdesk does elsewhere (lib/export.mjs, server/mcpproxy.ts): without trailing slashes. */
+export const sameUrl = (a, b) => (a ?? '').replace(/\/+$/, '') === (b ?? '').replace(/\/+$/, '')
+/**
+ * The connector's sign-in, only when it was made at the connector's address: a sign-in kept under the name from a
+ * connector that had another address is none (its token never goes to, or is renewed for, another server).
+ */
+export const loginOf = (store, name, c) => {
+  const l = store.logins()[name]
+  return l && (!l.serverUrl || sameUrl(l.serverUrl, c.url)) ? l : undefined
+}
 export const isOpen = (c, l) => c.login === 'open' && !c.sealed && !l?.accessToken && !l?.needsLogin
 const send = (res, status, body, headers = {}) => {
   res.writeHead(status, { 'content-type': 'application/json', ...headers })
@@ -183,7 +193,18 @@ export async function authServer(serverUrl, f = fetch) {
   return m
 }
 
+/** A token endpoint a code, refresh token or client secret may go to: https, or http on this machine only. */
+export function safeTokenEndpoint(u) {
+  try {
+    const x = new URL(u)
+    return !x.username && !x.password && (x.protocol === 'https:' || (x.protocol === 'http:' && ['localhost', '127.0.0.1', '[::1]'].includes(x.hostname)))
+  } catch {
+    return false
+  }
+}
+
 async function tokenRequest(endpoint, params, entry, f = fetch) {
+  if (!safeTokenEndpoint(endpoint)) throw new Error(`the token endpoint is not an https address (${String(endpoint).slice(0, 100)})`)
   const body = new URLSearchParams({ ...params, client_id: entry.clientId })
   const headers = { 'content-type': 'application/x-www-form-urlencoded', accept: 'application/json' }
   if (entry.clientSecret) body.set('client_secret', entry.clientSecret)
@@ -212,23 +233,41 @@ export function loginState(l, now = Date.now()) {
   return 'ok'
 }
 
+/** The secret of the person's own OAuth app (`--client-id`, its secret in the key store), or undefined when the
+ *  connector has none: then the login's own client secret (from a registration) is used. */
+function ownClientSecret(c, secret) {
+  if (!c?.oauthClient?.id || !c.oauthClient.secret) return undefined
+  return fill(c.oauthClient.secret, n => secret(n) ?? '') || ''
+}
+
 const refreshing = new Map()
 /** A valid access token for this connector, refreshed here when it is (nearly) expired or `force`. */
-export function accessToken(store, name, c, { force = false, f = fetch } = {}) {
-  const e = store.logins()[name]
+export function accessToken(store, name, c, { force = false, failedToken = null, f = fetch } = {}) {
+  const e = loginOf(store, name, c)
   if (!e?.accessToken) return Promise.reject(new Error(`${name} has no login on the server: taskdesk gateway login ${name} --person ${store.name}`))
   if (!force && (!e.expiresAt || e.expiresAt - Date.now() > 60_000)) return Promise.resolve(e.accessToken)
+  if (failedToken && e.accessToken !== failedToken && (!e.expiresAt || e.expiresAt - Date.now() > 60_000)) return Promise.resolve(e.accessToken)
   if (!e.refreshToken || !e.clientId) return Promise.reject(new Error(`${name}: the login expired: taskdesk gateway login ${name} --person ${store.name}`))
-  const key = `${store.dir}|${name}`
+  const key = store.refreshKey ? store.refreshKey(name) : `${store.dir}|${name}`
   if (refreshing.has(key)) return refreshing.get(key)
   const p = (async () => {
     try {
       // Read again: another refresh may have just finished.
-      const now = store.logins()[name]
-      if (now.refreshToken !== e.refreshToken && now.expiresAt - Date.now() > 60_000) return now.accessToken
-      const m = await authServer(e.serverUrl ?? c.url, f)
-      const t = await tokenRequest(m.token_endpoint, { grant_type: 'refresh_token', refresh_token: now.refreshToken, resource: m.resource }, now, f)
+      const now = loginOf(store, name, c)
+      if (!now?.accessToken) throw new Error('the login was removed')
+      const stillFresh = !now.expiresAt || now.expiresAt - Date.now() > 60_000
+      const renewed = failedToken ? now.accessToken !== failedToken : now.refreshToken !== e.refreshToken || now.accessToken !== e.accessToken
+      if (stillFresh && renewed) return now.accessToken
+      if (!now.refreshToken || !now.clientId) throw new Error('no refresh token')
+      // The token endpoint the sign-in used (pinned at finishLogin): a refresh token never follows changed metadata.
+      // Older logins have none and look it up, held to https by tokenRequest.
+      const m = now.tokenEndpoint ? { token_endpoint: now.tokenEndpoint, resource: now.resource } : await authServer(now.serverUrl ?? c.url, f)
+      // An own OAuth app's secret is read from the key store each time (a rotated one counts), never from a copy.
+      const own = ownClientSecret(c, store.secret)
+      const t = await tokenRequest(m.token_endpoint, { grant_type: 'refresh_token', refresh_token: now.refreshToken, resource: m.resource }, own === undefined ? now : { ...now, clientSecret: own }, f)
       const { error: _e, errorAt: _a, ...clean } = now
+      // A copy an older sign-in kept of the own app's secret goes.
+      if (own !== undefined) delete clean.clientSecret
       store.saveLogin(name, { ...clean, accessToken: t.access_token, refreshToken: t.refresh_token ?? now.refreshToken, expiresAt: t.expires_in ? Date.now() + t.expires_in * 1000 : undefined, refreshedAt: Date.now() })
       return t.access_token
     } catch (err) {
@@ -313,7 +352,7 @@ export async function startLogin(name, { redirect = LOCAL_REDIRECT, f = fetch, n
   const u = new URL(m.authorization_endpoint)
   u.search = new URLSearchParams({ response_type: 'code', client_id: clientId, redirect_uri: redirect, code_challenge: crypto.createHash('sha256').update(verifier).digest('base64url'), code_challenge_method: 'S256', state, resource: m.resource, ...(m.scopes?.length ? { scope: m.scopes.join(' ') } : {}) }).toString()
   const pending = Object.fromEntries(Object.entries(readJson(PENDING, {})).filter(([, p]) => p.expiresAt > now && p.connector !== name))
-  pending[state] = { connector: name, serverUrl: c.url, redirectUri: redirect, verifier, clientId, ...(clientSecret ? { clientSecret } : {}), tokenEndpoint: m.token_endpoint, resource: m.resource, expiresAt: now + PENDING_MS }
+  pending[state] = { connector: name, serverUrl: c.url, redirectUri: redirect, verifier, clientId, ...(clientSecret ? { clientSecret } : {}), ...(c.oauthClient?.id && c.oauthClient.secret ? { ownSecret: true } : {}), tokenEndpoint: m.token_endpoint, resource: m.resource, expiresAt: now + PENDING_MS }
   writeJson(PENDING, pending)
   return { connector: name, url: u.toString(), redirectUri: redirect, state, expiresAt: new Date(now + PENDING_MS).toISOString() }
 }
@@ -330,9 +369,11 @@ export async function finishLogin(callbackUrl, { name, f = fetch, now = Date.now
   const p = all[q.get('state') ?? '']
   if (!p || p.expiresAt <= now) throw new Error('No login waits for this address (unknown or expired state): start it again.')
   if (name && p.connector !== name) throw new Error(`That address belongs to the login of ${p.connector}, not ${name}.`)
+  // Read the file again: other sign-ins may have started or finished while the token request ran.
   const done = () => {
-    delete all[q.get('state')]
-    writeJson(PENDING, all)
+    const cur = readJson(PENDING, {})
+    delete cur[q.get('state')]
+    writeJson(PENDING, cur)
   }
   if (q.get('error')) {
     done()
@@ -342,7 +383,8 @@ export async function finishLogin(callbackUrl, { name, f = fetch, now = Date.now
   // The code goes to the token endpoint of the server the sign-in started with (older waiting logins: look it up).
   const m = p.tokenEndpoint ? { token_endpoint: p.tokenEndpoint, resource: p.resource } : await authServer(p.serverUrl, f)
   const t = await tokenRequest(m.token_endpoint, { grant_type: 'authorization_code', code: q.get('code'), redirect_uri: p.redirectUri, code_verifier: p.verifier, resource: m.resource }, p, f)
-  saveLogin(p.connector, { serverUrl: p.serverUrl, clientId: p.clientId, ...(p.clientSecret ? { clientSecret: p.clientSecret } : {}), redirectUri: p.redirectUri, accessToken: t.access_token, refreshToken: t.refresh_token, expiresAt: t.expires_in ? Date.now() + t.expires_in * 1000 : undefined, at: Date.now() })
+  // The token endpoint is kept with the login, for its refreshes. An own app's secret stays in the key store only.
+  saveLogin(p.connector, { serverUrl: p.serverUrl, clientId: p.clientId, ...(p.clientSecret && !p.ownSecret ? { clientSecret: p.clientSecret } : {}), tokenEndpoint: m.token_endpoint, ...(m.resource ? { resource: m.resource } : {}), redirectUri: p.redirectUri, accessToken: t.access_token, refreshToken: t.refresh_token, expiresAt: t.expires_in ? Date.now() + t.expires_in * 1000 : undefined, at: Date.now() })
   done()
   return { connector: p.connector, ok: true }
 }
@@ -385,10 +427,14 @@ async function passThrough(store, name, c, req, res, body, f = fetch, onText = n
   const headers = {}
   for (const h of PASS_REQ) if (req.headers[h]) headers[h] = req.headers[h]
   for (const [k, v] of Object.entries(c.headers ?? {})) headers[k] = fill(v, n => store.secret(n) ?? '')
-  const open = isOAuth(c) && isOpen(c, store.logins()[name])
+  const open = isOAuth(c) && isOpen(c, loginOf(store, name, c))
   const oauth = isOAuth(c) && !open
-  const go = async force => {
-    if (oauth) headers.authorization = `Bearer ${await accessToken(store, name, c, { force, f })}`
+  let sentToken = null
+  const go = async (force, failedToken = null) => {
+    if (oauth) {
+      sentToken = await accessToken(store, name, c, { force, failedToken, f })
+      headers.authorization = `Bearer ${sentToken}`
+    }
     return f(c.url, { method: req.method, headers, body: ['GET', 'HEAD', 'DELETE'].includes(req.method) ? undefined : body, signal: AbortSignal.timeout(CALL_MS) })
   }
   let r
@@ -396,7 +442,7 @@ async function passThrough(store, name, c, req, res, body, f = fetch, onText = n
     r = await go(false)
     if (r.status === 401 && oauth) {
       await r.body?.cancel()
-      r = await go(true)
+      r = await go(true, sentToken)
     }
   } catch (e) {
     return send(res, 502, rpcError(idOf(body), e.message))
@@ -461,11 +507,16 @@ class Local {
     const [cmd, ...args] = this.command
     const p = spawn(cmd, args, { stdio: ['pipe', 'pipe', 'ignore'], cwd: os.homedir(), env: this.env })
     this.proc = p
-    readline.createInterface({ input: p.stdout }).on('line', line => this.onLine(line))
+    // A replaced child can still talk or exit while its successor starts: only the current one acts on this connector.
+    readline.createInterface({ input: p.stdout }).on('line', line => {
+      if (this.proc === p) this.onLine(line)
+    })
     const ended = err => {
+      if (this.proc !== p) return
+      this.proc = null
+      this.ready = null
       for (const { reject } of this.pending.values()) reject(err)
       this.pending.clear()
-      if (this.proc === p) (this.proc = null), (this.ready = null)
     }
     p.on('exit', () => ended(new Error(`${this.name} stopped`)))
     // A command that does not start (ENOENT, EACCES) emits 'error' and never 'exit': fail its calls at once.
@@ -474,16 +525,21 @@ class Local {
     p.stdin.on('error', () => {})
     this.ready = (async () => {
       const init = await this.call('initialize', { protocolVersion: PROTOCOL, capabilities: { roots: { listChanged: false } }, clientInfo: { name: 'taskdesk-gateway', version: '1' } }, 120_000)
-      this.write({ jsonrpc: '2.0', method: 'notifications/initialized' })
+      if (this.proc === p) this.write({ jsonrpc: '2.0', method: 'notifications/initialized' })
       return init
     })()
-    this.ready.catch(() => this.stop())
+    this.ready.catch(() => {
+      if (this.proc === p) this.stop()
+    })
     return this.ready
   }
   stop() {
     this.proc?.kill('SIGTERM')
     this.proc = null
     this.ready = null
+    // Its exit handler will no longer act, so settle its calls now.
+    for (const { reject } of this.pending.values()) reject(new Error(`${this.name} stopped`))
+    this.pending.clear()
     this.onStop?.()
   }
   touch() {
@@ -579,7 +635,7 @@ async function protectedCall(store, name, c, req, res, body, { locals, runComman
     return send(res, 400, rpcError(null, 'Parse error', -32700))
   }
   const list = Array.isArray(j) ? j : [j]
-  const grant = grantOf(req)
+  const grant = isLoopback(req) ? grantOf(req) : null
   const cache = readCache(store, name)
   const answer = async m => {
     if (m.id === undefined) return null
@@ -675,6 +731,7 @@ async function sealedCall(store, name, c, req, res, body, grant, e, { locals, ru
     // A remote connector: its OAuth sign-in and keys from the approval, in memory.
     const overlay = {
       ...store,
+      refreshKey: n => `${store.dir}|${n}#${grant.id}`,
       logins: () => ({ ...store.logins(), [name]: e.cred.logins }),
       saveLogin: (n, entry) => (n === name ? reseal(store, name, grant, e, { ...e.cred, logins: entry }, log) : store.saveLogin(n, entry)),
       secret: n => e.cred.keys?.[n] ?? store.secret(n),
@@ -793,7 +850,7 @@ export function serve({ hosts, port = gatewayPort(), single, runCommand = () => 
     if (m[2] === 'connectors') return send(res, 200, { connectors: Object.entries(store.connectors()).filter(([, c]) => !offForAgents(c) && !asksFirst(c)).map(([n]) => n).sort() })
     // A sealed connector's credential for one approval (Taskdesk, server/vaultmcp.ts), loopback only.
     if (m[2] === 'grant') {
-      if (req.method !== 'POST' || !['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(req.socket.remoteAddress)) return send(res, 403, { error: 'forbidden' })
+      if (req.method !== 'POST' || !isLoopback(req)) return send(res, 403, { error: 'forbidden' })
       const chunks = []
       for await (const ch of req) chunks.push(ch)
       try {
@@ -818,9 +875,9 @@ export function serve({ hosts, port = gatewayPort(), single, runCommand = () => 
     for await (const ch of req) chunks.push(ch)
     const body = Buffer.concat(chunks)
     if (c.protected) return protectedCall(store, name, c, req, res, body, { locals, runCommand })
-    // "Asks you" (asksFirst): without an approval's headers only initialize, ping and tools/list (the tool names, no
-    // data); with them the call runs as usual, with the key or sign-in the kit keeps (nothing is minted).
-    const grant = asksFirst(c) ? grantOf(req) : null
+    // "Asks you" (asksFirst): without an approval's headers (loopback only, from Taskdesk) only initialize, ping and
+    // tools/list (the tool names, no data); with them the call runs as usual, with the key or sign-in the kit keeps.
+    const grant = asksFirst(c) && isLoopback(req) ? grantOf(req) : null
     // Sealed: its sign-in is in the person's vault that asks, none here. A new sign-in since (Sign in again) is in the
     // clear here until Taskdesk seals it: that one is used as usual.
     const sealed = !!c.sealed && !exportCred(name, c, { dir: store.dir })

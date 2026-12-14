@@ -189,7 +189,10 @@ LOGINS_SHORT="$(printf %s "$LOGINS_STAMP" | cut -c1-12)"
 if [ "${TASKDESK_SIGNED_LOGINS:-1}" != 0 ] && [ "$(cat "$LOGINS_APP.build" 2>/dev/null)" != "$LOGINS_SHORT" ]; then
   LARCH="$(uname -m)"; [ "$LARCH" = x86_64 ] && LARCH=x64
   LNAME="TaskdeskLogins-$LOGINS_SHORT-darwin-$LARCH.zip"
-  LURL="$(curl -fsSL --max-time 20 "https://api.github.com/repos/${TASKDESK_RELEASES_REPO:-taskdeskdev/taskdesk}/releases?per_page=30" 2>/dev/null \
+  # The rolling edge release first (every master build's files, docs/RELEASING.md "The desktop app"), then the newest
+  # releases (a beta or stable, and the desktop-v… releases from before).
+  LAPI="https://api.github.com/repos/${TASKDESK_RELEASES_REPO:-taskdeskdev/taskdesk}/releases"
+  LURL="$( { curl -fsSL --max-time 20 "$LAPI/tags/desktop-edge"; curl -fsSL --max-time 20 "$LAPI?per_page=30"; } 2>/dev/null \
     | grep -o "\"browser_download_url\": *\"https://[^\"]*/$LNAME\"" | head -1 | sed 's/.*"\(https:[^"]*\)"$/\1/')"
   if [ -n "$LURL" ]; then
     LTMP="$(mktemp -d)"
@@ -368,7 +371,7 @@ else
   P="$STAGE/Contents/Info.plist"
   /usr/libexec/PlistBuddy -c "Set :CFBundleName Taskdesk" -c "Set :CFBundleDisplayName Taskdesk" -c "Set :CFBundleIdentifier dev.taskdesk.app" \
     -c "Set :CFBundleShortVersionString $APP_VERSION" -c "Set :CFBundleVersion $APP_VERSION" "$P"
-  # taskdesk:// links (invite links from Settings › Taskdesk network) open with this app (main.cjs, open-url).
+  # taskdesk:// links (invite links from Settings › Environments › Taskdesk network) open with this app (main.cjs, open-url).
   /usr/libexec/PlistBuddy -c "Add :CFBundleURLTypes array" -c "Add :CFBundleURLTypes:0 dict" -c "Add :CFBundleURLTypes:0:CFBundleURLName string Taskdesk" \
     -c "Add :CFBundleURLTypes:0:CFBundleURLSchemes array" -c "Add :CFBundleURLTypes:0:CFBundleURLSchemes:0 string taskdesk" "$P" 2>/dev/null || true
   [ -n "$SIGN_ID" ] && codesign --force --sign "$SIGN_ID" -i dev.taskdesk.fn "$STAGE/Contents/Resources/app/taskdesk-fn" 2>/dev/null || true
@@ -404,6 +407,9 @@ else
     ok "App: $APP"
   fi
 fi
+
+# The service runs the new version now; what follows (kit setup, Cua Driver) is its own step in the update panel.
+progress finishing
 
 # 3. Taskdesk's command line (kit/): it updates with this checkout. `taskdesk` on the PATH points here (also when
 # Taskdesk moved to its own copy); a Mac with saved choices gets its setup again (launchd jobs, hooks, connectors).
@@ -449,7 +455,7 @@ if [ -f "$HOME/.taskdesk/chrome-extension/config.js" ] && [ -d "$ROOT/chrome-ext
     && ok "Chrome extension: updated" || warn "Chrome extension: could not update files"
 fi
 if [ "${RESTART_AT_END:-0}" = 1 ]; then "$ROOT/scripts/restart-service.sh" --detached; fi
-# A Taskdesk server's invite link (taskdesk://join?…: the end of its setup, Settings › Taskdesk network, or
+# A Taskdesk server's invite link (taskdesk://join?…: the end of its setup, Settings › Environments › Taskdesk network, or
 # `sudo taskdesk-join` on it): the app joins that server's network and opens on it. It asks once, naming the server
 # (open-url in electron/main.cjs), the same as pasting the link with File › Server › Add Server….
 JOINING=0
@@ -470,3 +476,5 @@ echo "Log: ~/.taskdesk/service.log. The welcome tour starts on the first open."
 if [ "$JOINING" = 0 ]; then
   echo "Have a Taskdesk server? Paste its invite link (taskdesk://join?…) in the app: the welcome tour's "Taskdesk is already on my server", or File › Server › Add Server…"
 fi
+echo
+echo "Taskdesk is open source. If it saves you time, a star helps others find it: https://github.com/taskdeskdev/taskdesk"

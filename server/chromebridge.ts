@@ -508,6 +508,7 @@ export function attachBridgeExtension(person: string | null, ws: WebSocket) {
     } catch {
       return;
     }
+    if (!m) return; // the JSON `null`: reading a field of it here would end the service
     if (m.ping) {
       if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ pong: 1 }));
       return;
@@ -631,9 +632,12 @@ export function handleChromeBridgeUpgrade(req: http.IncomingMessage, socket: Dup
       return;
     }
     extWss.handleUpgrade(req, socket, head, (ws) => {
+      ws.on('error', () => {});
       const nonce = crypto.randomBytes(32).toString('hex');
       const want = Buffer.from(bridgeProof(token, nonce, `127.0.0.1:${port}`));
       const timer = setTimeout(() => ws.close(4001, 'no answer'), AUTH_MS);
+      timer.unref?.();
+      ws.once('close', () => clearTimeout(timer));
       ws.once('message', (raw) => {
         clearTimeout(timer);
         let got = Buffer.alloc(0);
@@ -684,6 +688,7 @@ export function attachBridgeClient(person: string | null, ws: WebSocket, opts: {
     } catch {
       return;
     }
+    if (!m) return;
     if (!b.ext || b.ext.readyState !== WebSocket.OPEN) {
       fail(m.id, 'Your Chrome extension is not connected. Open Settings › Your computer to connect Chrome.');
       return;

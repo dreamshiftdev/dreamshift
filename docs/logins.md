@@ -55,10 +55,16 @@ Everything outside these vaults cannot be reached (service accounts cannot read 
    domain); else the fields stay filled, nothing is sent and the agent is told where the form would go (`notSent`).
    It returns only which kinds of fields it filled.
    Frames: the tab's child frames (and its out-of-process iframes) take part too, each checking its own address, so
-   a frame of another host gets nothing. The one exception is a short fixed list in the code (`FRAME_LOGINS` in
-   `server/sitelogins.ts`) of sign-in widgets a site embeds from another host, e.g. Apple's `idmsa.apple.com` in
-   App Store Connect and the Apple Developer site: such a frame fills only as a child frame whose top page
-   (`location.ancestorOrigins`) is still https on the exact host the server checked; agents cannot add to the list.
+   a frame of another site gets nothing. A child frame on another host of the tab's own site fills by one rule, no
+   list: the frame is on https and on the same registrable domain as the checked tab host by the Public Suffix List
+   with its private part (`sameSiteFrame` in `server/loginfill.ts`; e.g. Apple's `idmsa.apple.com` sign-in widget in
+   App Store Connect, both apple.com; never two tenants of a public suffix like `alice.github.io` and `bob.github.io`,
+   never a lookalike like `apple.com.evil.io`). The server decides it per frame from the frame tree and hands the
+   frame's exact host to the page, which checks it again and fills only as a child frame whose top page
+   (`location.ancestorOrigins`) is still https on the exact host the server checked. Such a frame also has to fit the
+   item by the same host rule a top page passes (`hostMatch`; on a provider's sign-in tab its own sign-in frames, such as
+   idmsa.apple.com, count too), and every frame between it and the top page must be
+   https on the tab's registrable domain (the server computes it), like `card_fill`.
    When no frame fills but a refused frame has login fields, the agent hears which host that frame is on instead of
    "open the sign-in form".
 5. Each fill is logged (site, item title, tier, task; never a value): an activity row in the task, the grant's list
@@ -125,7 +131,7 @@ is then the provider's account, so it is the one to keep in a vault:
 
 - At setup the token is sealed to the iPhone's key for the purpose `release` ("Sealed tokens" below). The server
   stores only the ciphertext.
-- A fill without an approval asks the phone: a push, and the request on Settings → Protected (site, item, vault, task,
+- A fill without an approval asks the phone: a push, and the request on Settings → Passwords and keys → Your devices → Website logins (site, item, vault, task,
   reason). Requests of one task within 2 minutes join the open request: one push, one card, one Face ID. The phone
   approves the revision it showed (`rev`): an item that joined since is refused until the person looks again; once
   approved, nothing joins. At most 4 requests per task in 10 minutes. A site with no known item asks for one vault
@@ -215,7 +221,7 @@ below "Windows and Linux"). A person can set up any number of computers, Mac, Wi
 alone, and linking gives each the other's vaults, so there is one set of vaults however many devices hold them
 (`server/computerkey.ts`, the server's half).
 
-- **A computer alone:** Settings › Passwords › Your devices lists each connected computer that is not set up yet with
+- **A computer alone:** Settings › Passwords and keys › Your devices lists each connected computer that is not set up yet with
   its own Set up (C for the first; ⌘K; the person's own click, `POST /api/site-logins/computer` with that computer's
   channel id `mac`, never an agent): its helper or desktop app makes its logins key (`logins-key` over the computer
   channel to that computer, `registerComputerKey` in `sitelogins.ts`, kept in `computers` with its `node`). From then
@@ -274,7 +280,7 @@ shows a server (caps `logins-key`, `logins-share`, `logins-ask`, `guard-pair2`, 
     a Secret Service first, then KWallet 6, then 5. On KDE Electron's own choice stays (a key it kept in KWallet stays
     readable). The person's own `--password-store` or `TASKDESK_PASSWORD_STORE` wins.
   - Linux where no keyring answers (`basic_text`): `safeStorage` would only obfuscate with a fixed password there, so
-    the key is kept plainly in that 0600 file (`store: file`), and Settings › Passwords › Your devices says so.
+    the key is kept plainly in that 0600 file (`store: file`), and Settings › Passwords and keys › Your devices says so.
   - The app checks that the private half it reads fits the public half it gave the server; a keyring that is locked or
     gone gives an error, not a new key.
 - **The person's yes:** each release and each "give your phone these vaults" asks in the app's own dialog, with the
@@ -342,7 +348,7 @@ it, also not one that runs as the same person (an agent with a shell there):
   it, `setMacKey`). `server/loginsonmac.ts` asks the computer and takes its approval when the Computer guard is on
   or the key is bound (`macTrusted`). Item vaults (one item per approval) still need the guard: there the computer
   acts with its own 1Password token, not with the bound key.
-- A key made before (v 1): Settings › Passwords › This computer › Bind key (C; the hello says `logins-bind` once the
+- A key made before (v 1): Settings › Passwords and keys › Your devices › Computers › Bind key (C; the hello says `logins-bind` once the
   helper there can bind) makes a new bound key (`key --rebind`, `setUpComputer(replace)`). The new key cannot open the
   old key's copies, so Bind waits until no vault lives only on this computer (give them to the phone first), and the
   phone links again with a new pairing (it seals its vaults to the key the pairing covers).
@@ -352,7 +358,7 @@ it, also not one that runs as the same person (an agent with a shell there):
 
 ## On the Mac (Touch ID)
 
-Once the person paired their iPhone with their Mac (iPhone → Settings → Your Mac → Pair, the Mac guard), an
+Once the person paired their iPhone with their Mac (iPhone → Settings → Your computer → Paired computers, the Mac guard), an
 on-request login can also be approved there, with Touch ID (or the Mac's password), whichever device answers first.
 There is no step of its own: the one pairing covers both (the older "Add this Mac" step is gone).
 
@@ -385,9 +391,9 @@ There is no step of its own: the one pairing covers both (the older "Add this Ma
      sealed copy of each on-request token and seals it to the Mac key on the phone; only the new ciphertexts and the
      signature go to the server (phone listener only, `/api/vault/logins/mac/approve`, `setMacKey`). The server takes
      only the key the last pairing covered and only with the signature of that pairing's phone key. Face ID
-     cancelled: Settings → Your Mac asks again (Face ID only, no code), also when the app comes to the front.
+     cancelled: Settings → Your computer asks again (Face ID only, no code), also when the app comes to the front.
   iPhone and Mac must both be updated (a Mac refuses the old pairing, an old Mac tells the phone to update it). A Mac
-  paired with an older version (that code covered only the phone key) needs **Pair again** once (Settings → Your Mac)
+  paired with an older version (that code covered only the phone key) needs **Pair again** once (Settings → Your computer)
   for Touch ID approvals. A new pairing that covers another logins key drops the old Mac key and its copies. Remove
   (⇧D, or on the phone) drops the Mac's copies; only a new pairing adds them back.
 - Left open: the logins key is what the helper `~/.taskdesk/bin/taskdesk-logins` on the Mac reports. Something that
@@ -435,7 +441,7 @@ tokens are sealed for the purpose `keep` and open only as that, never as an on-r
   sealed to the iPhone's Secure Enclave key goes to the server (`POST /api/site-logins/phone-token`, `setPhoneToken`,
   the vault's `sealed`, purpose `keep`, "Sealed tokens" below). Only the phone opens it, after Face ID, to use it
   itself; it never comes back, and it never opens as an on-request token to hand out. `--phone` hands a token this Mac has already to the phone (vaults set up before).
-  Removing a 1Password vault (item or free) in Settings › Passwords marks it removed on the server (`removed` in the
+  Removing a 1Password vault (item or free) in Settings › Passwords and keys marks it removed on the server (`removed` in the
   person's config): the computer gets `items-forget` (at once, or when it connects next) and deletes its token from
   the Keychain (`forgetVault`, the helper's `token-del`, which asks nothing), and its lists and its shares for the phone
   do not add the vault back. A setup run on the computer after the removal (its vault's `addedAt` is newer) brings it
@@ -600,7 +606,7 @@ which the extension in the person's own Chrome does not reach as targets of thei
 - Anti-phishing: only into a tab whose host fits the item's host or its registrable domain (Public Suffix List, private suffixes included), checked on the server and again inside the page (the server passes the registrable domains along). A takeover of any subdomain of a site (a dangling DNS record) could receive that site's login. Accepted risk: on services that give each customer a subdomain of their own domain without a Public Suffix List entry (Okta, Auth0, Atlassian, Slack, Zendesk, SharePoint, Salesforce, WordPress, …), a login for `mycorp.okta.com` also fills on another customer's `attacker.okta.com`, and an approval for the site covers it. An agent led there by a page could hand the login to that tenant.
 - Free vault: anyone who is root on the server, or the `taskdesk` service user, can read the free vault's token and
   so the whole free vault. Put only what agents may use freely there.
-  Setting one up in the browser (Settings › Passwords) is the same as `logins-setup.ts --free`: only the person
+  Setting one up in the browser (Settings › Passwords and keys) is the same as `logins-setup.ts --free`: only the person
   (never an agent: the `api` tool and requests from the server itself are refused) can add it, and the token is
   never sent back or logged.
 - On-request vaults at rest: the server has only ciphertext. Root on the server cannot open it without the iPhone.
@@ -651,7 +657,7 @@ Each device works alone, and pairing only joins them:
   everything itself while the Mac is offline: approve fills, make changes (also in free vaults: the server's own
   token there only reads), and read a vault's list and send it (`POST /api/vault/logins/list`, "Read the lists from
   1Password", and right after each change it made). Requests show on both devices.
-- **iPhone without a Mac:** Settings → Protected → Website logins → Set up, then **Add a vault**: paste a 1Password
+- **iPhone without a Mac:** Settings → Passwords and keys → Your devices → Website logins → Set up, then **Add a vault**: paste a 1Password
   service-account token (1Password › Developer › Service accounts), the phone checks it with the SDK and shows the
   vault it reads (one service account per vault: a token that reads several vaults is refused, on the phone and on
   the server). "Needs approval": the token is stored only sealed to the phone's key (an item vault); "Fills at once":
@@ -689,7 +695,7 @@ a vault is read differs:
   `keepassxc-cli export -f xml`, the password on stdin; the recycle bin and entry history are never used.
 - Item vaults (one item per approval) and changes (`login_change`) stay 1Password only. Cards: Bitwarden yes,
   KeePassXC no.
-- Setup in the browser: Settings › Passwords picks the manager (1Password, Bitwarden, KeePassXC) and takes a free vault's
+- Setup in the browser: Settings › Passwords and keys picks the manager (1Password, Bitwarden, KeePassXC) and takes a free vault's
   credential in hidden fields; the server makes the token from them (`fields` on `POST /api/site-logins/vault`) and never
   sends it back.
 - Setup on the Mac: `scripts/logins-setup.ts` with `--manager bitwarden` or `--manager keepassxc` before the vaults it applies to
@@ -706,7 +712,7 @@ through keepassxc-cli, the logins flow on a Bitwarden vault).
 
 The quickest start, in the browser (no Mac, no Terminal): a free vault. In 1Password, make a read-only service account
 for one vault (Developer → Service accounts → New, the vault with "Read items"; developer.1password.com/docs/service-accounts/get-started),
-then in Taskdesk open Settings › Passwords, type the vault's name and paste the token into the hidden field. Taskdesk
+then in Taskdesk open Settings › Passwords and keys, type the vault's name and paste the token into the hidden field. Taskdesk
 checks that the token reads that vault (its list is the index), stores it like the setup script does (service-only
 file), and never shows it again. The same rule as step 4 below: the token goes to the server in the clear over the
 Tailscale HTTPS connection. On-request and item vaults (and payment cards) still need the phone or the Mac, below:
@@ -717,7 +723,7 @@ their tokens never reach the server in the clear.
 2. In 1Password: the vaults exist (business: "Agents", "Agents (on request)"; Families: "Private (on request)" with
    the private logins agents may ask for). Service accounts must be allowed for the accounts (business:
    Developer → Service Accounts; on Families the same page, for the family organizer).
-3. iPhone: Taskdesk → Settings → Protected → Website logins → **Set up** (Face ID). It makes the key and shows its
+3. iPhone: Taskdesk → Settings → Passwords and keys → Your devices → Website logins → **Set up** (Face ID). It makes the key and shows its
    code.
 4. Mac (1Password app with Settings → Developer → "Integrate with 1Password CLI" on; `brew install 1password-cli`):
 
@@ -737,7 +743,7 @@ their tokens never reach the server in the clear.
    (not through an agent).
 5. Check: the iPhone lists the vaults under Website logins; an agent's `login_list` shows the items.
 
-6. Approve on the Mac too: nothing extra. Pairing the iPhone with the Mac (Settings → Your Mac → Pair, one code)
+6. Approve on the Mac too: nothing extra. Pairing the iPhone with the Mac (Settings → Your computer → Paired computers, one code)
    adds it, with one Face ID right after. No setup run is needed; later setup runs seal to the Mac too.
 
 Again (rotate, a new iPhone): run step 4 again (a new iPhone first does step 3; "Use this iPhone" replaces the key).
@@ -749,7 +755,7 @@ Some sites send a code by SMS (bank TANs, smsTAN sign-ins). iOS lets no app read
 
 1. The agent makes the site send the SMS, then calls `sms_code {reason, from?, url?, submit?}`. Taskdesk opens a
    request for the task and the tab's site (`server/smscode.ts`) and pushes it to the iPhone (`open: vault`).
-2. On the iPhone (Settings › Protected, or the push) the request shows the site, the purpose, the task and the code
+2. On the iPhone (Settings › Connectors, or the push) the request shows the site, the purpose, the task and the code
    field. The code is already in it when the Shortcuts automation kept it; else iOS suggests it above the keyboard
    (`textContentType(.oneTimeCode)`). "Send with Face ID" posts it to `/api/vault/sms/<id>/approve` (phone listener only).
 3. Taskdesk types it once into the code field of the task's tab (`loginfill.ts`, the tab's exact host, https only)

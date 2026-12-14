@@ -18,8 +18,13 @@
 // - no process found (another Unix user, it went away, the lookup failed or took too long): an agent for this
 //   request only, not kept for the connection (callerOf). Fails closed.
 //
+// The same rule holds on the service's unix sockets (unixCallerOf): the admin socket and the one `tailscale serve`
+// forwards to are 0600, but agents of a single-user server run as the service's own user and can connect to both.
+// There the kernel names the connecting process too (SO_PEERCRED), and a process of the service's own user is judged
+// by the rules above; a process of another user (root's tailscaled, the admin's `sudo` scripts) is not one of ours.
+//
 // The pure parts (parsers, `classify`) are tested in localcaller.test.ts, the lookups with real processes on Linux.
-import { execFile } from 'node:child_process';
+import { execFile, spawn } from 'node:child_process';
 import fsp from 'node:fs/promises';
 import type net from 'node:net';
 
@@ -175,7 +180,7 @@ async function pidsOfInode(inode: number, uid: number): Promise<number[]> {
 }
 
 /** The processes (with their ancestors) that hold the client end of a connection to this service. */
-export async function lookupLinux(remoteIp: string, remotePort: number, localIp: string, localPort: number): Promise<{ peers: number[]; procs: Map<number, ProcInfo> }> {
+export async function lookupLinux(remoteIp: string, remotePort: number, localIp: string, localPort: number): Promise<Found> {
   const procs = new Map<number, ProcInfo>();
   const local = tcpHex(remoteIp, remotePort); // the client's own end
   const remote = tcpHex(localIp, localPort);
@@ -184,6 +189,7 @@ export async function lookupLinux(remoteIp: string, remotePort: number, localIp:
   const sock = findTcp(table, local, remote);
   if (!sock) return { peers: [], procs };
   const peers = await pidsOfInode(sock.inode, sock.uid);
+  if (!peers.length) return { peers, procs, owner: sock.uid };
   for (const peer of peers) {
     for (let pid = peer, depth = 0; pid > 1 && !procs.has(pid) && depth < MAX_DEPTH; depth++) {
       const p = await readProcLinux(pid);
@@ -332,7 +338,7 @@ export function callerOf(
     // The service runs on macOS and Linux only; anywhere else the old rule (no lookup there).
     if (!found) return { kind: 'person', pid: 0 };
     // Nobody of this user holds it (another user, or it went away): no answer to keep, the next request looks again.
-    if (!found.peers.length) throw new Error('no process of this user holds the connection');
+    if (!found.peers.length) throw new Error(noPeerWhy(found.owner, process.getuid?.()));
     return classify(found.peers, found.procs, rules());
   };
   let timer: NodeJS.Timeout | undefined;
@@ -350,7 +356,19 @@ export function callerOf(
   return p;
 }
 
-export type Found = { peers: number[]; procs: Map<number, ProcInfo> };
+/** Linux: `owner` is the uid of the socket's client end, when the lookup found the socket but no process of it. */
+export type Found = { peers: number[]; procs: Map<number, ProcInfo>; owner?: number };
+
+/**
+ * Why no process holds the connection, for the log. Another user's socket stays an agent's (fails closed); the log only
+ * names it. uid 0 is how WSL's localhost relay shows a connection from Windows (the Windows browser, but also a Windows
+ * program an agent starts through interop, so it is never trusted): docs/windows-wsl.md.
+ */
+export function noPeerWhy(owner: number | undefined, self: number | undefined): string {
+  if (owner === undefined || owner === self) return 'no process of this user holds the connection';
+  if (owner === 0) return 'the connection belongs to root, not to this user (on WSL: its localhost relay from Windows, see docs/windows-wsl.md)';
+  return `the connection belongs to another user (uid ${owner})`;
+}
 function lookupOf(sock: net.Socket, platform: NodeJS.Platform): Promise<Found | null> {
   const { remoteAddress, remotePort, localAddress, localPort } = sock;
   if (platform === 'linux') return lookupLinux(remoteAddress!, remotePort!, localAddress!, localPort!);
@@ -369,4 +387,74 @@ export async function ownCgroup(): Promise<string | null> {
 export function serviceCgroup(text: string): string | null {
   const cg = cgroupOf(text);
   return cg && cg.split('/').pop() === 'taskdesk.service' ? cg : null;
+}
+
+// --- unix sockets ----------------------------------------------------------------------------------------------------
+
+/** Who connected to one of the service's unix sockets: a process of another user (root's tailscaled, a script run with
+ *  sudo), or one of the service's own user, judged like a caller on the TCP port. */
+export type UnixCaller = { kind: 'other-user'; uid: number } | Caller;
+
+// Node has no call for SO_PEERCRED; perl has one, and perl-base is part of every Debian and Ubuntu install. The
+// connection goes to it as fd 3 (a copy: the service's own end stays as it is).
+const PEERCRED_PL = "use Socket; open(my $s, '+<&=', 3) or exit 2; my $c = getsockopt($s, SOL_SOCKET, SO_PEERCRED) or exit 3; my ($p, $u) = unpack('iI', $c); print \"$p $u\\n\";";
+
+/** Linux: the pid and uid of the process that connected to this unix socket. */
+export function unixPeerCred(sock: net.Socket, ms = LOOKUP_MS): Promise<{ pid: number; uid: number }> {
+  return new Promise((resolve, reject) => {
+    const child = spawn('perl', ['-e', PEERCRED_PL], { stdio: ['ignore', 'pipe', 'ignore', sock], env: { PATH: '/usr/bin:/bin', LANG: 'C' }, timeout: ms });
+    let out = '';
+    child.stdout?.on('data', (d) => (out += d));
+    child.on('error', reject);
+    child.on('close', (code) => {
+      const m = /^(\d+) (\d+)$/.exec(out.trim());
+      if (code === 0 && m) resolve({ pid: Number(m[1]), uid: Number(m[2]) });
+      else reject(new Error(`SO_PEERCRED: no answer (exit ${code})`));
+    });
+  });
+}
+
+const unixKnown = new WeakMap<net.Socket, UnixCaller>();
+const unixPending = new WeakMap<net.Socket, Promise<UnixCaller>>();
+
+/**
+ * Who connected to this unix socket, once per connection (index.ts starts it as the connection opens and waits for it
+ * before each request). Linux only; elsewhere null (the Mac does not use these sockets). Fails closed: a lookup that
+ * fails (also after one more try) counts as an agent of no task for that request, and the connection's next request
+ * looks again (like callerOf). `o`: tests only.
+ */
+export function unixCallerOf(sock: net.Socket, rules: () => Rules, o: { platform?: NodeJS.Platform; cred?: (sock: net.Socket) => Promise<{ pid: number; uid: number }>; uid?: number } = {}): Promise<UnixCaller> | null {
+  if ((o.platform ?? process.platform) !== 'linux') return null;
+  const had = unixPending.get(sock);
+  const known = unixKnown.get(sock);
+  if (had && !(known?.kind === 'agent' && known.failed)) return had;
+  unixKnown.delete(sock);
+  const own = o.uid ?? process.getuid?.();
+  const attempt = async (): Promise<UnixCaller> => {
+    const cred = await (o.cred ?? unixPeerCred)(sock);
+    if (cred.uid !== own) return { kind: 'other-user', uid: cred.uid };
+    const procs = new Map<number, ProcInfo>();
+    for (let pid = cred.pid, depth = 0; pid > 1 && !procs.has(pid) && depth < MAX_DEPTH; depth++) {
+      const info = await readProcLinux(pid);
+      if (!info) break;
+      procs.set(pid, info);
+      pid = info.ppid;
+    }
+    return classifyOne(cred.pid, procs, rules());
+  };
+  const p = attempt()
+    .catch(() => attempt())
+    .catch((e): UnixCaller => ({ kind: 'agent', task: null, why: `the lookup failed (${(e as Error).message})`, pid: null, failed: true }));
+  unixPending.set(sock, p);
+  void p.then((c) => unixKnown.set(sock, c));
+  return p;
+}
+
+/** The answer of unixCallerOf for this connection, once it is there (undefined before, and off Linux). */
+export const unixCallerKnown = (sock: net.Socket): UnixCaller | undefined => unixKnown.get(sock);
+
+/** Did an agent open this unix connection (a process of the service's own user that Taskdesk started or that carries a
+ *  task, or one the lookup could not name)? Then it did not come through `tailscale serve` or the Taskdesk network. */
+export function agentPeer(sock: net.Socket): boolean {
+  return unixKnown.get(sock)?.kind === 'agent';
 }

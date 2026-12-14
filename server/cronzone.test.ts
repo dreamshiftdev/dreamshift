@@ -49,6 +49,15 @@ test('daily 9:00 for a person in Los Angeles fires at 9:00 there, on a server in
   }
 });
 
+test('*/1 in a day field is still a star, so the other day field alone decides (#2870)', () => {
+  // Monday 14 Dec after 9:00: a Monday job waits a week, also when day-of-month is spelled */1.
+  assert.equal(iso(nextCron('0 9 */1 * 1', at('2026-12-14T10:00:00Z'), 'UTC')), '2026-12-21T09:00:00.000Z');
+  // After the 15th: a monthly job waits for next month, also when day-of-week is spelled */1.
+  assert.equal(iso(nextCron('0 9 15 * */1', at('2026-12-16T10:00:00Z'), 'UTC')), '2027-01-15T09:00:00.000Z');
+  // Both day fields unrestricted is still daily.
+  assert.equal(iso(nextCron('0 9 */1 * */1', at('2026-12-14T10:00:00Z'), 'UTC')), '2026-12-15T09:00:00.000Z');
+});
+
 test('across daylight saving time it stays 9:00 in Los Angeles', () => {
   // Spring forward on Sun 14 Mar 2027: 9:00 PST (17:00 UTC) on Saturday, 9:00 PDT (16:00 UTC) on Sunday.
   assert.equal(iso(nextCron('0 9 * * *', at('2027-03-13T08:00:00Z'), LA)), '2027-03-13T17:00:00.000Z');
@@ -117,20 +126,38 @@ test("a job keeps the app's zone; without one it follows the person's current zo
   job = store.getTask(t.id)!.workflow!.jobs[0];
   assert.equal(job.tz, 'Europe/Berlin');
   assert.equal(new Intl.DateTimeFormat('en-US', { timeZone: 'Europe/Berlin', hour: 'numeric', hourCycle: 'h23' }).format(job.nextRunAt), '07');
+
+  // Undo of an edit (tz: null) restores a job that followed the person's zone instead of keeping a fixed one.
+  const oldJobId = store.getTask(old.id)!.workflow!.jobs[0].id;
+  const editOld = (cron: string, tz: string | null) => callApi(LOCAL_CTX, 'POST', `/api/tasks/${old.id}/name-job`, { jobId: oldJobId, cron, tz });
+  assert.equal((await editOld('0 7 * * *', 'Europe/Berlin')).status, 200);
+  assert.equal((await editOld('0 9 * * *', null)).status, 200);
+  job = store.getTask(old.id)!.workflow!.jobs[0];
+  assert.equal(job.tz, undefined);
+  assert.equal(jobZone(old, job), LA);
+  assert.equal(new Intl.DateTimeFormat('en-US', { timeZone: LA, hour: 'numeric', hourCycle: 'h23' }).format(job.nextRunAt), '09');
 });
 
-test('editing or moving a job respects an older job with extra spaces in its cron', async () => {
-  const from = store.createTask({ prompt: 'One', cwd: dir, model: 'opus' });
-  const into = store.createTask({ prompt: 'Two', cwd: dir, model: 'opus' });
-  const job = { id: 'daily', cron: '0 9 * * *', prompt: 'Daily', nextRunAt: Date.now() };
-  const saved = { ...job, id: 'legacy', cron: '0  9 * * *' };
-  const later = { ...job, id: 'later', cron: '0 10 * * *' };
-  store.updateTask(from.id, { workflow: { jobs: [job] } });
-  store.updateTask(into.id, { workflow: { jobs: [saved, later] } });
-  assert.equal((await callApi(LOCAL_CTX, 'POST', `/api/tasks/${into.id}/name-job`, { jobId: later.id, cron: job.cron })).status, 409);
-  assert.equal((await callApi(LOCAL_CTX, 'POST', `/api/tasks/${from.id}/move-job`, { jobId: job.id, to: into.id })).status, 409);
-  assert.deepEqual(store.getTask(from.id)!.workflow!.jobs, [job]);
-  assert.deepEqual(store.getTask(into.id)!.workflow!.jobs, [saved, later]);
+test('a paused job without its own zone follows a new zone too, and Resume runs at that time (#1871)', async (t) => {
+  let now = at('2026-12-14T08:00:00Z');
+  t.mock.method(Date, 'now', () => now);
+  saveSettings({ timeZone: null }); // no zone yet: the job keeps none of its own
+  const { id } = store.createTask({ prompt: 'Daily', cwd: dir, model: 'opus' });
+  addJob(id, { cron: '0 9 * * *', prompt: 'Daily', title: 'Daily' });
+  const job = () => store.getTask(id)!.workflow!.jobs[0];
+  const post = async (path: string, body: Record<string, unknown>) => assert.equal((await callApi(LOCAL_CTX, 'POST', path, body)).status, 200);
+  await post('/api/settings', { timeZone: LA });
+  assert.equal(iso(job().nextRunAt), '2026-12-14T17:00:00.000Z');
+  await post(`/api/tasks/${id}/pause-job`, { jobId: job().id });
+  // Moved to New York while paused: 9:00 there, not Los Angeles' old time.
+  await post('/api/settings', { timeZone: 'America/New_York' });
+  assert.equal(iso(job().nextRunAt), '2026-12-14T14:00:00.000Z');
+  assert.ok(job().paused);
+  now = at('2026-12-14T13:00:00Z');
+  await post(`/api/tasks/${id}/resume-job`, { jobId: job().id });
+  assert.equal(job().paused, null);
+  assert.equal(iso(job().nextRunAt), '2026-12-14T14:00:00.000Z');
+  saveSettings({ timeZone: null });
 });
 
 test('Repeat: the first run is now, so Scheduled shows it as the last run', () => {

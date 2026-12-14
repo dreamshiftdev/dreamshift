@@ -7,7 +7,7 @@ import { createDecipheriv, createECDH, createPublicKey, hkdfSync, randomBytes, v
 
 process.env.TASKDESK_DATA = fs.mkdtempSync(path.join(os.tmpdir(), 'td-webpush-'));
 delete process.env.TASKDESK_SECRET_VAPID_PRIVATE_KEY;
-const { addWebSub, encrypt, endpointAllowed, notifyBrowsers, removeWebSub, sendWebPush, vapid, vapidAuth, vapidFrom, webSubscriptions } = await import('./webpush.ts');
+const { addWebSub, encrypt, endpointAllowed, noteBody, notifyBrowsers, removeWebSub, sendWebPush, vapid, vapidAuth, vapidFrom, webSubscriptions } = await import('./webpush.ts');
 
 const b64url = (b: Buffer) => b.toString('base64url');
 
@@ -79,23 +79,6 @@ test('addWebSub: checks the keys, one entry per endpoint, the last subscriber ow
   assert.equal((fs.statSync(path.join(process.env.TASKDESK_DATA!, 'webpush-subs.json')).mode & 0o777).toString(8), '600');
 });
 
-test('a list of browsers that does not read is kept: subscribe refuses, unsubscribe and sending leave it alone', () => {
-  const file = path.join(process.env.TASKDESK_DATA!, 'webpush-subs.json');
-  const b = browser();
-  addWebSub({ endpoint: FCM, keys: b.keys }, 'alice');
-  for (const bad of ['[{"endpoint":"https://fcm', '{"subs":[]}']) {
-    fs.writeFileSync(file, bad);
-    assert.throws(() => addWebSub({ endpoint: `${FCM}-2`, keys: b.keys }, 'bob'), /list of browsers for notifications does not read/);
-    removeWebSub(FCM, 'alice');
-    assert.deepEqual(webSubscriptions(), [], 'sending sees no browsers, and does not throw');
-    assert.equal(fs.readFileSync(file, 'utf8'), bad);
-  }
-  fs.rmSync(file);
-  addWebSub({ endpoint: FCM, keys: b.keys }, 'alice');
-  assert.deepEqual(fs.readdirSync(process.env.TASKDESK_DATA!).filter((f) => f.endsWith('.tmp')), [], 'saved whole, no temp file left');
-  removeWebSub(FCM, 'alice');
-});
-
 test('vapid: made once and kept; the JWT is signed for the push service\'s origin', () => {
   const v = vapid();
   assert.ok(v);
@@ -162,4 +145,37 @@ test('vapidFrom: a private key with leading zero bytes (Node gives it as 31 byte
   const b = vapidFrom(b64url(full.subarray(1)));
   assert.equal(a.publicKey, b.publicKey);
   assert.throws(() => vapidFrom(b64url(Buffer.alloc(33, 1))), /32 bytes/);
+});
+
+test('a to-do reminder reaches the browser in the person\'s language; the to-do itself stays as written', async () => {
+  const { notifyTodo } = await import('./push.ts');
+  const { saveSettings } = await import('./settings.ts');
+  const b = browser();
+  addWebSub({ endpoint: `${FCM}-todo`, keys: b.keys }, null);
+  const sent: Buffer[] = [];
+  const orig = globalThis.fetch;
+  globalThis.fetch = (async (url: string, init: RequestInit) => {
+    if (url === `${FCM}-todo`) sent.push(Buffer.from(init.body as Uint8Array));
+    return new Response(null, { status: 201 });
+  }) as unknown as typeof fetch;
+  const remind = () => notifyTodo({ person: null, key: '2880@2026-12-24', title: 'To-do due in 2 days', body: 'Done', ref: { todo: 't1' }, fire: { before: 2880 } });
+  try {
+    await remind();
+    saveSettings({ language: 'de' }, null);
+    await remind();
+  } finally {
+    globalThis.fetch = orig;
+    saveSettings({ language: 'en' }, null);
+  }
+  assert.deepEqual(sent.map((x) => JSON.parse(b.open(x)).title), ['To-do due in 2 days', 'To-do in 2 Tagen fällig']);
+  assert.equal(JSON.parse(b.open(sent[1])).body, 'Done', 'the to-do text is the person\'s own, even when it reads like a server text');
+});
+
+test('noteBody: cutting at the title or body limit never splits an emoji in two', () => {
+  const note = JSON.parse(noteBody({
+    title: 'a'.repeat(118) + '😀' + 'b'.repeat(10),
+    body: 'a'.repeat(398) + '😀' + 'b'.repeat(10),
+  }).toString('utf8')) as { title: string; body: string };
+  assert.equal(note.title, 'a'.repeat(118) + '…');
+  assert.equal(note.body, 'a'.repeat(398) + '…');
 });

@@ -11,7 +11,7 @@ export type ServerCaps = {
   mobile: boolean;
   push: boolean;
   dictation: boolean;
-  /** The person's voice input switch (Settings › Behavior). An older server has none: on. */
+  /** The person's voice input switch (Settings › Tasks and replies). An older server has none: on. */
   voice: boolean;
   logins: boolean;
   vault: boolean;
@@ -19,7 +19,7 @@ export type ServerCaps = {
   incognito: boolean;
   /** Bots for this person (feature flag, server/bots.ts botsOn). An older server has none. */
   bots: boolean;
-  /** The Taskdesk network is set up on the server (Settings › Devices › Taskdesk network). An older server: none. */
+  /** The Taskdesk network is set up on the server (Settings › Environments › Taskdesk network). An older server: none. */
   mesh?: boolean;
 };
 
@@ -68,10 +68,10 @@ export type Feature =
   | 'voice' // ⌃⌥R voice messages: transcription is set up
   | 'update' // ⇧U update now
   | 'incognito' // ⇧⌘U incognito tasks
-  | 'logins' // ⇧L connector logins: multiplayer
-  | 'passwords' // Settings › Passwords (N, I): a server
-  | 'memory' // ⇧J Memory: on a phone, where desktop ⇧J opens the to-dos
-  | 'mesh'; // Settings › Places › Taskdesk network (C, P): the server runs it
+  | 'logins' // connector logins (⇧M): multiplayer
+  | 'passwords' // Settings › Passwords and keys (N, I): a server
+  | 'memory' // Memory (Settings › Memory)
+  | 'mesh'; // Settings › Environments › Taskdesk network (C, P): the server runs it
 
 export function has(f: Feature, c: Caps): boolean {
   switch (f) {
@@ -102,31 +102,3 @@ export function has(f: Feature, c: Caps): boolean {
   }
 }
 
-/** The feature a `?` help row belongs to (its key column), or null for rows that always show. */
-const HELP_KEYS: Record<string, Feature> = {
-  '⇧W': 'awake',
-  '⇧D': 'mac',
-  '⇧D, C': 'mac',
-  '⇧D, A': 'mac',
-  '⇧D, U': 'mac',
-  '⌥⌘P': 'private',
-  '⇧I': 'iphone',
-  '⇧B': 'browser',
-  '⇧V': 'browser',
-  '⌃⌥R': 'voice',
-  '⌃⌥T': 'voice',
-  '⌃⌥X': 'voice',
-  '⇧U': 'update',
-  '⇧J  (Memory, on a phone)': 'memory',
-  'N  (Passwords)': 'passwords',
-  'I  (Passwords)': 'passwords',
-  'R  (Passwords, a vault open)': 'passwords',
-  'C  (Taskdesk network)': 'mesh',
-  'P  (Taskdesk network)': 'mesh',
-};
-
-/** Whether a `?` help row shows (by its key column). */
-export const helpRowShown = (key: string, c: Caps): boolean => {
-  const f = HELP_KEYS[key];
-  return !f || has(f, c);
-};

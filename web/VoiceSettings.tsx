@@ -3,7 +3,7 @@
 // key), silence filtering, filler words and your dictionary. Everything else picks itself: the model for your languages
 // (Recommended / Faster / More accurate from the catalog), the language, the hardware, and the clean-up on a cheap
 // model of your main provider. Server side: server/routes/speech.ts; pure rules: web/speech.ts.
-import { useCallback, useEffect, useRef, useState, type CSSProperties } from "react";
+import { useCallback, useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { api, type SpeechCloudId, type SpeechPrefs, type SpeechStatus, type SpeechTestResult } from "./api.ts";
 import { micErrorHere, Recorder } from "./voice.ts";
 import { langLocale, useLang, useT } from "./i18n.ts";
@@ -44,7 +44,7 @@ type DesktopVoice = { appleSpeech?: () => Promise<AppleOnMac>; setAppleSpeech?: 
 const desktop = (window as Window & { taskdeskApp?: DesktopVoice }).taskdeskApp;
 const APPLE = "Apple Speech"; // i18n-ignore (a product name)
 
-export function VoicePage({ flash, server }: { flash: (text: string) => void; server: boolean }) {
+export function VoicePage({ flash, server, top }: { flash: (text: string) => void; server: boolean; /** the voice on/off switch, on top of the first block */ top?: ReactNode }) {
   const tr = useT();
   const [s, setS] = useState<SpeechStatus | null>(null);
   // Apple Speech on the Mac the desktop app runs on, while Taskdesk runs on a server (a Mac's own service offers it
@@ -121,6 +121,7 @@ export function VoicePage({ flash, server }: { flash: (text: string) => void; se
       <>
         <SetTitle title={tr("Voice##settings section")} />
         <SetGroup>
+          {top}
           <SkeletonRows rows={4} label={tr("Loading")} className="set-skel" />
         </SetGroup>
       </>
@@ -273,8 +274,8 @@ export function VoicePage({ flash, server }: { flash: (text: string) => void; se
 
   const transcribe = (
     <>
-      <SetRow label={tr("Transcribe with")} {...(mac?.on || loading || failed || (s.route.slow && p.engine === "auto") || recommend ? { status: subShown } : { tip: sub })}>
-        <Select ariaLabel={tr("Transcribe with")} className="speech-engine" value={value} placeholder={tr("Not set")} options={options} onChange={pick} withIcon />
+      <SetRow label={tr("Speech service")} {...(mac?.on || loading || failed || (s.route.slow && p.engine === "auto") || recommend ? { status: subShown } : { tip: sub })}>
+        <Select ariaLabel={tr("Speech service")} className="speech-engine" value={value} placeholder={tr("Not set")} options={options} onChange={pick} withIcon />
       </SetRow>
       {cloud && !mac?.on && <CloudRows s={s} p={p} cloud={cloud} save={save} reload={load} flash={flash} />}
       {askFor && (
@@ -304,8 +305,8 @@ export function VoicePage({ flash, server }: { flash: (text: string) => void; se
   // Rarely changed: what happens to a transcript after the speech is turned into text.
   const advanced = (
     <>
-      <SetRow label={tr("Silence filtering")}>
-        <Toggle on={p.filterSilence} label={tr("Silence filtering")} onChange={(on) => void save({ filterSilence: on })} />
+      <SetRow label={tr("Skip silence")}>
+        <Toggle on={p.filterSilence} label={tr("Skip silence")} onChange={(on) => void save({ filterSilence: on })} />
       </SetRow>
       <SetRow label={tr("Remove filler words")}>
         <Toggle on={p.removeFillers} label={tr("Remove filler words")} onChange={(on) => void save({ removeFillers: on })} />
@@ -321,6 +322,7 @@ export function VoicePage({ flash, server }: { flash: (text: string) => void; se
     <div className="speech-page">
       <SetTitle title={tr("Voice##settings section")} />
       <SetGroup>
+        {top}
         {transcribe}
         {everywhere}
       </SetGroup>
@@ -700,7 +702,7 @@ function TestRow({ onMac, cleanup }: { onMac: boolean; cleanup: boolean }) {
   return (
     <div className="speech-test">
       <SetRow
-        label={tr("Test it")}
+        label={tr("Test dictation")}
         status={
           state === "recording"
             ? tr("Speak now, then press Stop.")

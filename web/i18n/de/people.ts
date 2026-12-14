@@ -1,4 +1,4 @@
-// German for Settings › People (web/People.tsx, see web/i18n/de.ts). Keys are the English source strings.
+// German for Settings › Team (web/People.tsx, see web/i18n/de.ts). Keys are the English source strings.
 export const DE_PEOPLE: Record<string, string> = {
   'Add a person': 'Person hinzufügen',
   'Add a person to this server…': 'Person zu diesem Server hinzufügen…',
@@ -9,7 +9,7 @@ export const DE_PEOPLE: Record<string, string> = {
   'People on this server': 'Personen auf diesem Server',
   'Send this invite link to {name} (valid once, for 30 minutes). They paste it into the Taskdesk desktop app on their computer. Keep it private: whoever uses it acts as {name}.': 'Schick diesen Einladungslink an {name} (einmal gültig, 30 Minuten). Die Person fügt ihn in der Taskdesk-Desktop-App auf dem eigenen Computer ein. Halte ihn privat: Wer ihn benutzt, handelt als {name}.',
   'Setting up {name}… this takes a minute, and Taskdesk restarts once.': '{name} wird eingerichtet… das dauert eine Minute, und Taskdesk startet einmal neu.',
-  'Settings › People: a new person gets their own tasks, keys and connectors': 'Einstellungen › Personen: Eine neue Person bekommt eigene Aufgaben, Schlüssel und Connectors',
+  'Settings › Team: a new person gets their own tasks, keys and connectors': 'Einstellungen › Team: Eine neue Person bekommt eigene Aufgaben, Schlüssel und Connectors',
   'Tailscale login': 'Tailscale-Login',
   'the person': 'die Person',
   'They connect with a one-time invite link. No account of theirs is needed.': 'Sie verbinden sich mit einem einmaligen Einladungslink. Ein eigenes Konto ist nicht nötig.',
@@ -20,4 +20,27 @@ export const DE_PEOPLE: Record<string, string> = {
   '{name} can sign in now.': '{name} kann sich jetzt anmelden.',
   '{name} could not be added.': '{name} konnte nicht hinzugefügt werden.',
   '{name} is on this server': '{name} ist auf diesem Server',
+  'Make admin': 'Zum Admin machen',
+  'Make member': 'Zum Mitglied machen',
+  'Member': 'Mitglied',
+  'Remove from server…': 'Vom Server entfernen…',
+  'Remove {name} from this server': '{name} von diesem Server entfernen',
+  'Removing {name} did not finish.': '{name} wurde nicht fertig entfernt.',
+  '{name} can no longer sign in; their tasks and files stay on the server.': '{name} kann sich nicht mehr anmelden; Aufgaben und Dateien bleiben auf dem Server.',
+  '{name} is a member now': '{name} ist jetzt Mitglied',
+  '{name} is an admin now': '{name} ist jetzt Admin',
+  '{name} removed': '{name} entfernt',
+  // Add person (one row at the top of the list), the steps while root sets someone up, the invite link.
+  'Role': 'Rolle',
+  'An admin may add people, manage accounts and see other people\'s tasks': 'Ein Admin darf Personen hinzufügen, Konten verwalten und die Aufgaben anderer sehen',
+  'Creating account…': 'Konto wird angelegt…',
+  'Setting up connectors…': 'Connectors werden eingerichtet…',
+  'Making invite link…': 'Einladungslink wird erstellt…',
+  'Invited': 'Eingeladen',
+  'Copy invite link': 'Einladungslink kopieren',
+  'Invite link copied': 'Einladungslink kopiert',
+  'Invite link for {name} ready': 'Einladungslink für {name} bereit',
+  'New link': 'Neuer Link',
+  'New invite link': 'Neuer Einladungslink',
+  'The invite link is valid for this long': 'So lange ist der Einladungslink noch gültig',
 };
