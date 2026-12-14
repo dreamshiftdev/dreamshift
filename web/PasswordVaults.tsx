@@ -671,6 +671,8 @@ function ItemEditor({ vault, item, all, onClose, flash }: { vault: Vault; item: 
   const [kind, setKind] = useState<PwItem["kind"]>(item?.kind ?? "login");
   const [v, setV] = useState<Record<string, string>>({ title: item?.title ?? "", url: item?.urls.join(" ") ?? "", folder: item?.folder ?? "", username: item?.user ?? "" });
   const [secrets, setSecrets] = useState<PwSecrets | null>(null);
+  // Fields the person typed in: one they emptied again is removed, not left as it was.
+  const [touched, setTouched] = useState<Set<string>>(new Set());
   const [error, setError] = useState("");
   const [drop, setDrop] = useState(false);
   const free = vault.level === "free";
@@ -679,7 +681,7 @@ function ItemEditor({ vault, item, all, onClose, flash }: { vault: Vault; item: 
     window.addEventListener("keydown", k);
     return () => window.removeEventListener("keydown", k);
   }, [onClose]);
-  const set = (k: string, x: string) => setV({ ...v, [k]: x });
+  const set = (k: string, x: string) => (setV({ ...v, [k]: x }), setTouched(new Set(touched).add(k)));
   const reveal = () =>
     item &&
     api
@@ -691,7 +693,7 @@ function ItemEditor({ vault, item, all, onClose, flash }: { vault: Vault; item: 
       })
       .catch((e) => setError((e as Error).message));
   const save = () => {
-    // Only what was typed (or shown and kept): an empty secret field of a protected vault stays as it is.
+    // Only what was typed (or shown and kept): a secret field left untouched and empty stays as it is; one emptied by hand is removed.
     const body: Record<string, unknown> = { ...(item ? { id: item.id } : {}), kind, title: v.title, urls: v.url, folder: v.folder };
     // A passkey keeps its site (the relying party) and its key; only the title, the notes and the folder change here.
     if (kind === "passkey") {
@@ -700,7 +702,7 @@ function ItemEditor({ vault, item, all, onClose, flash }: { vault: Vault; item: 
       api.passwordItem(vault.slug, body).then(() => onClose(true)).catch((e) => setError((e as Error).message));
       return;
     }
-    for (const f of ["username", "password", "otp", "notes"]) if (v[f] !== undefined && (v[f] !== "" || secrets || !item)) body[f] = v[f];
+    for (const f of ["username", "password", "otp", "notes"]) if (v[f] !== undefined && (v[f] !== "" || secrets || !item || touched.has(f))) body[f] = v[f];
     if (!item && kind === "login" && v.username === "") delete body.username;
     if (kind === "card" && v.number) {
       const [m, y] = (v.exp ?? "").split("/");
