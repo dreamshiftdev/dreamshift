@@ -13,6 +13,8 @@ const LIB = path.join(path.dirname(fileURLToPath(import.meta.url)), 'server', 'l
 // lib.sh runs on Linux servers with bash 5; it lowercases with ${var,,} (bash 4+). macOS ships bash 3.2 as /bin/bash.
 const noBash4 = spawnSync('bash', ['-c', '((BASH_VERSINFO[0] >= 4))']).status !== 0 && 'needs bash 4+ (macOS ships 3.2: brew install bash)'
 const test = (name, fn) => nodeTest(name, { skip: noBash4 }, fn)
+// fw_fix runs `timeout 10 node …` (GNU coreutils); without it the `|| true` hides the error and only the general line shows.
+const noTimeout = spawnSync('sh', ['-c', 'command -v timeout']).status !== 0 && 'needs timeout (GNU coreutils; on macOS: brew install coreutils)'
 
 function sh(call, env) {
   const r = spawnSync('bash', ['-c', `set -euo pipefail; . "${LIB}"; ${call}`], {
@@ -238,7 +240,7 @@ test('Let\'s Encrypt\'s connection errors are a closed port, final, even next to
   }
 })
 
-test('each provider gets its own steps, and an unknown one the general line', () => {
+nodeTest('each provider gets its own steps, and an unknown one the general line', { skip: noBash4 || noTimeout }, () => {
   assert.match(sh('fw_fix', { TASKDESK_PROVIDER: 'aws' }), /\(AWS\): In the EC2 console/)
   assert.match(sh('fw_fix', { TASKDESK_PROVIDER: 'other' }), /\(your provider\): Your provider’s firewall/)
 })
