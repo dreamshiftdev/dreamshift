@@ -674,15 +674,18 @@ export type PaidAs = 'subscription' | 'perUse' | 'mixed' | 'local';
  *  API prices); `share`: of what you pay in total. */
 export type ProviderCost = { kind: string; label: string; paidAs: PaidAs; cost: number; perUse: number; subscriptions: number; share: number; calls: number; value: number };
 export type PaidShare = { id: string; label: string; cost: number; share: number };
+/** The tokens of a row: everything the model read (new, cache read, cache write) and wrote. */
+const tokensOf = (r: Pick<UsageRow, 'i' | 'o' | 'cr' | 'cw'>) => (r.i ?? 0) + (r.o ?? 0) + (r.cr ?? 0) + (r.cw ?? 0);
 export type CostSplit = {
   /** One row per provider used or paid for in the period, most expensive first (local ones last). */
   providers: ProviderCost[];
   /** Every day of the period: the work done that day per provider kind, in one measure: calls on a plan at their API
    *  price (what they would cost per token), calls paid per use as charged; local models count nothing. A plan's fee
    *  is the same every day, so it would say nothing about the day: the API price shows how much was done. */
-  perDay: { day: string; cost: number; byProvider: Record<string, number> }[];
-  /** The same measure per person and per task (the 30 biggest), so the parts agree with Per day; `share` of `work`. */
-  perPerson: PaidShare[];
+  perDay: { day: string; cost: number; byProvider: Record<string, number>; /** the same work per person */ byPerson: Record<string, number>; /** the tokens per person that day (local models and Antigravity turns too) */ tokensByPerson: Record<string, number> }[];
+  /** The same measure per person and per task (the 30 biggest), so the parts agree with Per day; `share` of `work`.
+   *  A person's `tokens`: all their tokens in the period (local models and Antigravity turns too). */
+  perPerson: (PaidShare & { tokens: number })[];
   perTask: (PaidShare & { person?: string })[];
   /** The total of that measure in the period (plans at API prices + pay per use). */
   work: number;
@@ -710,6 +713,14 @@ export function costSplit(rows: UsageRow[], fees: FeeLike[], o: { from: number; 
   for (let d = Date.parse(dayOf(o.from)); d <= o.to; d += 86_400_000) days.push(dayOf(d));
   if (!days.length) days.push(dayOf(o.to));
   const perDay = new Map(days.map((d) => [d, {} as Record<string, number>]));
+  const dayPeople = new Map(days.map((d) => [d, { work: {} as Record<string, number>, tokens: {} as Record<string, number> }]));
+  const personTokens = new Map<string, number>();
+  const addTokens = (t: number, who: string, n: number) => {
+    if (!n) return;
+    personTokens.set(who, (personTokens.get(who) ?? 0) + n);
+    const dp = dayPeople.get(dayOf(t));
+    if (dp) dp.tokens[who] = (dp.tokens[who] ?? 0) + n;
+  };
   const costs = rows.map((r) => {
     const k = providerOfRow(r);
     const c = costOf(r);
@@ -725,10 +736,15 @@ export function costSplit(rows: UsageRow[], fees: FeeLike[], o: { from: number; 
     const work = LOCAL_KINDS.has(k) ? 0 : c;
     const day = perDay.get(dayOf(r.t));
     if (day && work) day[k] = (day[k] ?? 0) + work;
+    const who = r.p ?? 'unknown';
+    const dp = dayPeople.get(dayOf(r.t));
+    if (dp && work) dp.work[who] = (dp.work[who] ?? 0) + work;
+    addTokens(r.t, who, tokensOf(r));
     return { r, work };
   });
   const ag = o.antigravity ?? [];
   if (ag.length) getP('antigravity').planRows += ag.length;
+  for (const a of ag) addTokens(a.t, a.p ?? 'unknown', a.antigravityTokens);
   for (const k of subs.keys()) getP(k);
   const subTotal = [...subs.values()].reduce((a, b) => a + b, 0);
   const perUseTotal = [...prov.values()].reduce((a, p) => a + p.perUse, 0);
@@ -759,9 +775,13 @@ export function costSplit(rows: UsageRow[], fees: FeeLike[], o: { from: number; 
     providers,
     perDay: days.map((day) => {
       const byProvider = perDay.get(day)!;
-      return { day, cost: Object.values(byProvider).reduce((a, b) => a + b, 0), byProvider };
+      const dp = dayPeople.get(day)!;
+      return { day, cost: Object.values(byProvider).reduce((a, b) => a + b, 0), byProvider, byPerson: dp.work, tokensByPerson: dp.tokens };
     }),
-    perPerson: [...people.entries()].map(([id, cost]) => ({ id, label: names(id), cost, share: work ? cost / work : 0 })).sort((a, b) => b.cost - a.cost),
+    // Everyone with work or tokens in the period (a person only on local models or Antigravity has tokens, no work).
+    perPerson: [...new Set([...people.keys(), ...personTokens.keys()])]
+      .map((id) => ({ id, label: names(id), cost: people.get(id) ?? 0, share: work ? (people.get(id) ?? 0) / work : 0, tokens: personTokens.get(id) ?? 0 }))
+      .sort((a, b) => b.cost - a.cost || b.tokens - a.tokens),
     perTask: [...tasks.entries()]
       .sort(([, a], [, b]) => b.cost - a.cost)
       .slice(0, 30)

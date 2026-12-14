@@ -1327,8 +1327,8 @@ export type UsageSummary = {
   /** What was paid per provider (server/usagelog.ts `costSplit`), and the work every day of the period per provider
    *  kind, per person and per task, in one measure: plan calls at their API price, pay per use as paid. */
   providers: UsageProvider[];
-  perDay: { day: string; cost: number; byProvider: Record<string, number> }[];
-  perPerson: { id: string; label: string; cost: number; share: number }[];
+  perDay: { day: string; cost: number; byProvider: Record<string, number>; /** the same work per person (servers before 2026-12-14 send none) */ byPerson?: Record<string, number>; /** each person's tokens that day */ tokensByPerson?: Record<string, number> }[];
+  perPerson: { id: string; label: string; cost: number; share: number; /** all their tokens in the period */ tokens?: number }[];
   perTask: { id: string; label: string; person?: string; cost: number; share: number }[];
   /** The total of that measure (what `share` of perPerson and perTask is a part of). */
   work: number;
