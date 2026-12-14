@@ -86,6 +86,34 @@ export const searchesLocally = (s: InboxSearch) =>
   !!(s.terms.length || s.not.length || s.from.length || s.notFrom.length || s.to.length || s.notTo.length || s.subject.length || s.notSubject.length || s.unread !== undefined || s.starred !== undefined || s.attachment !== undefined || s.in);
 
 const has = (hay: string, v: string) => norm(hay).includes(v);
+const isDomain = (v: string) => /^(?:[a-z0-9-]+\.)+[a-z]{2,}$/.test(v);
+
+/** A from:/to: value against names and addresses. Names and partial addresses match as text; a domain matches
+ *  that domain and its subdomains only, so from:github.com does not take notgithub.com or github.com.evil.example. */
+const personHas = (hay: string, v: string): boolean => {
+  const want = v.replace(/\.$/, "");
+  if (!want.includes("@") && !isDomain(want)) return has(hay, v);
+  const words = norm(hay)
+    .split(/[\s,;<>[\]()"]+/)
+    .map((w) => w.replace(/[.!?]+$/, ""))
+    .filter(Boolean);
+  const addresses = words.filter((w) => w.includes("@"));
+  const domains = [...addresses.map((a) => a.slice(a.lastIndexOf("@") + 1).replace(/\.$/, "")), ...words.filter(isDomain)];
+  if (!want.includes("@")) return domains.some((d) => d === want || d.endsWith(`.${want}`));
+  const at = want.lastIndexOf("@");
+  const local = want.slice(0, at);
+  const domain = want.slice(at + 1);
+  return addresses.some((a) => {
+    const i = a.lastIndexOf("@");
+    const addressLocal = a.slice(0, i);
+    const addressDomain = a.slice(i + 1).replace(/\.$/, "");
+    if (local && addressLocal !== local) return false;
+    if (!domain) return true;
+    if (isDomain(domain)) return local ? addressDomain === domain : addressDomain === domain || addressDomain.endsWith(`.${domain}`);
+    return addressDomain === domain || addressDomain.startsWith(`${domain}.`);
+  });
+};
+
 const textOf = (m: InboxMessage) => [m.from, m.text, m.to ?? "", ...(m.files ?? [])].join("\n");
 
 /** Whether one conversation matches. `t.starred` counts where the caller knows it (the Inbox does not keep it). Pure. */
@@ -105,14 +133,14 @@ export function matchThread(t: InboxThread & { starred?: boolean }, s: InboxSear
   if (s.from.length || s.notFrom.length) {
     const senders = [...t.people, ...t.messages.filter((m) => !m.fromMe).flatMap((m) => [m.from, m.addr ?? ""])].join("\n");
     const mine = t.messages.some((m) => m.fromMe);
-    if (!s.from.every((v) => (v === "me" ? mine : has(senders, v)))) return false;
-    if (s.notFrom.some((v) => (v === "me" ? mine : has(senders, v)))) return false;
+    if (!s.from.every((v) => (v === "me" ? mine : personHas(senders, v)))) return false;
+    if (s.notFrom.some((v) => (v === "me" ? mine : personHas(senders, v)))) return false;
   }
   if (s.to.length || s.notTo.length) {
     const to = t.messages.map((m) => m.to ?? "").join("\n");
     const toMe = t.messages.some((m) => !m.fromMe);
-    if (!s.to.every((v) => (v === "me" ? toMe : has(to, v)))) return false;
-    if (s.notTo.some((v) => (v === "me" ? toMe : has(to, v)))) return false;
+    if (!s.to.every((v) => (v === "me" ? toMe : personHas(to, v)))) return false;
+    if (s.notTo.some((v) => (v === "me" ? toMe : personHas(to, v)))) return false;
   }
   if (s.terms.length || s.not.length) {
     const hay = norm([subject, t.people.join("\n"), t.summary ?? "", ...t.messages.map(textOf)].join("\n"));

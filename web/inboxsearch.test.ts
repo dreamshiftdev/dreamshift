@@ -91,6 +91,27 @@ test("matchThread: -from:, -to:, -subject:, -in:later keep their negation", () =
   assert.ok(matchThread(th("d", { state: "done" }), parseSearch("-in:later"), now));
 });
 
+test("matchThread: a domain in from:/to: matches that domain and subdomains, not lookalikes (#2871)", () => {
+  const address = (local: string, domain: string) => `${local}@${domain}`;
+  const from = (addr: string) => th(addr, { people: ["GitHub"], messages: [{ id: "1", from: "GitHub", addr, at: now, text: "hi", to: "tim@example.com" }] });
+  assert.ok(matchThread(from(address("notifications", "github.com")), parseSearch("from:github.com"), now));
+  assert.ok(matchThread(from(address("notifications", "sub.github.com")), parseSearch("from:github.com"), now));
+  assert.ok(!matchThread(from(address("notifications", "notgithub.com")), parseSearch("from:github.com"), now));
+  assert.ok(!matchThread(from(address("notifications", "github.com.evil.example")), parseSearch("from:github.com"), now));
+  assert.ok(!matchThread(from(address("github.com", "evil.example")), parseSearch("from:github.com"), now));
+  assert.ok(!matchThread(from(address("notifications", "github.com")), parseSearch("-from:github.com"), now));
+  assert.ok(matchThread(from(address("notifications", "notgithub.com")), parseSearch("-from:github.com"), now));
+  assert.ok(matchThread(from(address("notifications", "github.com")), parseSearch(`from:${address("notifications", "github.com")}`), now));
+  assert.ok(!matchThread(from(address("xnotifications", "github.com")), parseSearch(`from:${address("notifications", "github.com")}`), now));
+  assert.ok(matchThread(from(address("notifications", "github.com")), parseSearch("from:github"), now), "a partial name or domain still matches as text");
+
+  const to = (addr: string) => th(addr, { messages: [{ id: "1", from: "Jane Weber", at: now, text: "hi", to: `Tim <${addr}>` }] });
+  assert.ok(matchThread(to(address("tim", "github.com")), parseSearch("to:github.com"), now));
+  assert.ok(matchThread(to(address("tim", "sub.github.com")), parseSearch("to:github.com"), now));
+  assert.ok(!matchThread(to(address("tim", "notgithub.com")), parseSearch("to:github.com"), now));
+  assert.ok(!matchThread(to(address("tim", "github.com.evil.example")), parseSearch("to:github.com"), now));
+});
+
 test("searchThreads: every view, newest first", () => {
   const list = [th("old", { lastAt: now - 5000 }), th("done", { state: "done", lastAt: now - 100 }), th("later", { snoozeUntil: now + 1, lastAt: now - 50 }), th("other", { subject: "Lunch", messages: [] , people: ["Bob"] })];
   assert.deepEqual(searchThreads(list, "price", now).map((t) => t.id), ["later", "done", "old"]);
