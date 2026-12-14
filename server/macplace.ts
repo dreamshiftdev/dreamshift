@@ -123,7 +123,7 @@ export async function prepareMacFolder(person: string | null, taskId: string, se
 }
 
 /** Of the SDK's environment for the session, only what Claude Code needs (never the server's PATH, HOME or keys). */
-const FORWARD = /^(ANTHROPIC_MODEL|CLAUDE_CODE_(?!OAUTH_TOKEN$)[A-Z_]+|CLAUDE_AGENT_SDK_VERSION|CLAUDE_AUTOCOMPACT_PCT_OVERRIDE|MAX_THINKING_TOKENS|TASKDESK_SESSION|TASKDESK_TASK|TASKDESK_BOT_LEVEL)$/;
+const FORWARD = /^(ANTHROPIC_MODEL|CLAUDE_CODE_(?!OAUTH_TOKEN$)[A-Z_]+|CLAUDE_AGENT_SDK_VERSION|CLAUDE_AUTOCOMPACT_PCT_OVERRIDE|MAX_THINKING_TOKENS|TASKDESK_SESSION|TASKDESK_TASK|TASKDESK_BOT_LEVEL|TZ)$/;
 
 /** spawnClaudeCodeProcess for the SDK: the session runs on the Mac, its stdin/stdout come over the channel. */
 export function macSpawner(person: string | null, taskId: string, cwd: string, token: string | null, apiKey: string | null = null, onStderr?: (d: string) => void) {

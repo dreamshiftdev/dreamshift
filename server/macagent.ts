@@ -588,7 +588,7 @@ const procs = new Map<string, ChildProcess>();
 /** Of the service's environment, never these into a session here (a key or another Claude folder would win). */
 const DROP = /^(ANTHROPIC_[A-Z_]+|CLAUDE_CONFIG_DIR|CLAUDECODE|CLAUDE_CODE_OAUTH_TOKEN|CLAUDE_CODE_ENTRYPOINT|TASKDESK_[A-Z_]+|npm_[a-z_]+|NODE_OPTIONS)$/;
 /** What the server may set (ANTHROPIC_API_KEY: another provider's key for one session, like the Claude token). */
-const ENV_OK = /^(ANTHROPIC_MODEL|ANTHROPIC_API_KEY|CLAUDE_CODE_[A-Z_]+|CLAUDE_AGENT_SDK_VERSION|CLAUDE_AUTOCOMPACT_PCT_OVERRIDE|MAX_THINKING_TOKENS|TASKDESK_SESSION|TASKDESK_TASK|TASKDESK_BOT_LEVEL)$/;
+const ENV_OK = /^(ANTHROPIC_MODEL|ANTHROPIC_API_KEY|CLAUDE_CODE_[A-Z_]+|CLAUDE_AGENT_SDK_VERSION|CLAUDE_AUTOCOMPACT_PCT_OVERRIDE|MAX_THINKING_TOKENS|TASKDESK_SESSION|TASKDESK_TASK|TASKDESK_BOT_LEVEL|TZ)$/;
 /** Another agent's session (kind `agent`: Antigravity, an ACP agent; runner.ts computerAcp) also gets its own key and
  *  fixed settings (GEMINI_API_KEY, GOOSE_MODE, …), never what decides which programs run or how. */
 const AGENT_ENV_OK = /^[A-Z][A-Z0-9_]{0,63}$/;
