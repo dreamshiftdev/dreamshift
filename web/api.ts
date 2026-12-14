@@ -293,6 +293,9 @@ export type ProviderStatus = {
   agent?: string;
   /** What its engine can do (server/engines.ts). Missing on an older server. */
   caps?: EngineCaps;
+  /** Places where its agent cannot run now (place id → why, in words): the person's computer when it is not installed
+   *  or signed in there (server/agentready.ts). */
+  places?: Record<string, string>;
   /** Signs in with an account of its own ("ChatGPT", "Google") instead of a key. */
   signIn?: string;
   /** The address can be set (local servers, custom endpoints). */

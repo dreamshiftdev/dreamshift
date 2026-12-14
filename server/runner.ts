@@ -85,7 +85,7 @@ import { loopFunctionName, loopEndpoint, loopInstructions, loopWindow, LOOP_NOTE
 import { loopGuard } from './loophooks.ts';
 import { limitIsAccountWide, limitStops, noteRateLimit } from './accounts.ts';
 import { MAC, MIRROR, type Place, type PlaceSecrets, agentSocket, fetchFiles, getPlace, isMacPlace, isRemote, prepareFolder, remoteCwd, remoteHome, remoteAgent, remoteSpawner, sshRun, syncMemory, syncMirror } from './places.ts';
-import { MAC_PLACE, macCwd, macPlace, macSpawner, prepareMacFolder, sendUploadsToMac } from './macplace.ts';
+import { MAC_PLACE, macAgentProblem, macCwd, macPlace, macSpawner, prepareMacFolder, sendUploadsToMac } from './macplace.ts';
 import { busyReason, decide, macRoom, placementDeps, serverNeed, startLoadSampler, waitText, type Decision as PlaceDecision } from './placement.ts';
 import { Codex, type ThreadEvent, type ThreadOptions } from '@openai/codex-sdk';
 import { spawn, type ChildProcess } from 'node:child_process';
@@ -150,6 +150,9 @@ type TurnOutcome = {
   aborted: boolean;
   /** Codex reported a 401 (signed out) in its event stream: its stderr then holds only transport errors. */
   codexSignedOut?: boolean;
+  /** The turn could not start on its place (another machine's setup: the agent not installed or signed in there): no
+   *  provider fault, so no usage limit, no provider retry and no move. */
+  placeSetup?: boolean;
   /** Codex exited with only startup noise and no failure in its event stream. */
   codexBareExit?: boolean;
   /** Codex emitted turn events beyond the thread announcement. */
@@ -233,6 +236,7 @@ export function fitsPlace(p: Provider, task: Pick<Task, 'place' | 'owner'>): boo
   if (privateMode() || !task.place || task.place === MAC.id) return true;
   const place = getPlace(task.place, task.owner ?? null);
   if (place.id !== task.place) return false;
+  if (isMacPlace(place) && macAgentProblem(p, task.owner ?? null)) return false;
   return !(isRemote(place) || isMacPlace(place)) || runsElsewhere(p);
 }
 
@@ -568,7 +572,8 @@ export async function placeDecision(task: Task, text: string): Promise<PlaceDeci
   const folder = await placementDeps.folder(person, task.cwd);
   const work = await placementDeps.work(person, task, folder, getEvents(task.id));
   if (placing.get(task.id) !== attempt) return null;
-  const need = serverNeed(task, folder, runsElsewhere(getProvider(task.provider)), text, work);
+  const provider = getProvider(task.provider);
+  const need = serverNeed(task, folder, runsElsewhere(provider), text, work, macAgentProblem(provider, person));
   const d = decide(mode, busy, noRoom, need, task.placeWait ? Date.now() - task.placeWait.since : 0);
   // It would have gone to the computer (the server is busy, or the person prefers the computer) but must stay: say
   // why in the task, once per reason, so nobody wonders why the server stays full.
@@ -1807,7 +1812,17 @@ async function runTurn(task0: Task, text: string, mode: Mode, by: UserBy, askId?
     }
     // Claude Code providers with an address on the internet run on other places too (portableSession).
     const elsewhere = isRemote(place) || isMacPlace(place) ? elsewhereProblem(provider, place.name, hubName(), isRemote(place)) : null;
-    if (elsewhere) throw new Error(elsewhere);
+    if (elsewhere) {
+      run.outcome.placeSetup = true;
+      throw new Error(elsewhere);
+    }
+    // Its agent is not installed (or signed in) on the person's computer, as that computer said: no turn there. The task
+    // stays (its work there may not be pushed); the person installs it there or moves the task.
+    const notReady = isMacPlace(place) ? macAgentProblem(provider, task.owner ?? null) : null;
+    if (notReady) {
+      run.outcome.placeSetup = true;
+      throw new Error(`${notReady} Then press Resume, or move this task to ${hubName()} (⌘K → Run this task on…).`);
+    }
     const engine = engineOf(provider);
     // Engines that read new messages only between turns got this one whole: it is no longer queued.
     // Messages held after a prior Send now wait in `late` in order so another Send now or Cancel finds them there.
@@ -4087,6 +4102,13 @@ async function settleTurn(taskId: string, run: Run) {
     if (failure.login && onServerClaude) serverTokenRejected(run.account ?? null, task.owner ?? null);
     outcome.limit = { text: failure.text, resetsAt: null };
   }
+  // Another machine's setup says nothing about the server's account or quota, and moving could leave unpushed work.
+  if (outcome.placeSetup && outcome.error && !outcome.aborted) {
+    crashTries.delete(taskId);
+    addEvent(taskId, { kind: 'error', text: outcome.error });
+    updateTask(taskId, { status: 'input', pending: 'error' });
+    return;
+  }
   // Another provider's sign-in expired (Antigravity, Codex): like a quota hit, the task (also a bot's scheduled run)
   // moves on to the next ready provider, Claude first, instead of stopping with an error until the owner signs in.
   if (!outcome.limit && !outcome.aborted && getProvider(task.provider).kind !== 'claude' && signedOutError(outcome.error)) {
@@ -5901,6 +5923,7 @@ export function resumeLimited(to: { provider: string; model: string }, move = fa
     if (t.place && t.place !== 'mac') {
       const place = getPlace(t.place, t.owner);
       if (elsewhereProblem(p, place.name, '', isRemote(place))) continue;
+      if (isMacPlace(place) && macAgentProblem(p, t.owner ?? null)) continue;
     }
     // Off a subscription because of the limit: back to it later (returnFromLimit).
     const from = same ? null : backOf(t, getProvider(t.provider), p);

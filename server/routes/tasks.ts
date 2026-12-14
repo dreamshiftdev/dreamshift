@@ -46,7 +46,7 @@ import type { ChatEvent as WebChatEvent } from '../../web/api.ts';
 import { purgeBox, purgeTaskTmp, runAs, stopRunAs, tmpKeyForTask, unitForTask, wrapperHasTaskTmp } from '../runas.ts';
 import { boxFor, incognitoAvailable, incognitoEngineProblem, INCOGNITO_ONLY_HERE } from '../incognito.ts';
 import { keepSeparate, keepTogether, mergeMessage, proposeMacMove } from '../streams.ts';
-import { MAC_PLACE } from '../macplace.ts';
+import { MAC_PLACE, macAgentProblem } from '../macplace.ts';
 import { AUTO_FOLDER, aboutFolder, defaultFolderOf, facts, makeRepo, projectsRoot, readChoice, rules, within, type Candidate, type FolderChoice } from '../folderpick.ts';
 import os from 'node:os';
 import { CHAT_WINDOW, FULL_WINDOW, compactWindow } from '../env.ts';
@@ -685,6 +685,13 @@ async function answerProposal(ctx: Ctx, task: Task, card: AskEv, choice: string,
     }
     const mac = listPlaces(task.owner ?? null).find((x) => x.id === p.place);
     if (!mac) return { status: 400, body: { error: 'No computer is paired any more.' } };
+    const prov = getProvider(task.provider);
+    const no = elsewhereProblem(prov, mac.name, hubName(), false) ?? macAgentProblem(prov, task.owner ?? null);
+    if (no) {
+      activity(task.id, 'place', `Stays on ${hubName()}: ${no}`);
+      if (!isRunning(task.id)) void send(task.id, `${userName()} allowed the move, but it cannot run there: ${no} Go on here; use run_on_mac for single steps on that computer.`, 'continue', 'system');
+      return { status: 200, body: { ok: true, stayed: no } };
+    }
     updateTask(task.id, { place: mac.id });
     activity(task.id, 'place', `Moved to ${mac.name}`);
     if (!isRunning(task.id)) void send(task.id, `You are now on ${mac.name}. Continue the task where you stopped.`, 'continue', 'system');
@@ -935,7 +942,10 @@ export function register(router: Router) {
         const model = auto ? start!.model : await modelFor(getProvider(provider), typeof body.model === 'string' && body.model && !isAuto(body) ? body.model : provider === use?.provider ? use.model : undefined);
         if (model === null) return json(res, 400, { error: `Pick a model for ${getProvider(provider).name} first.` });
         // Multiplayer: this server, or the person's own Mac (macplace.ts).
-        const place = me ? (body.place === MAC_PLACE ? MAC_PLACE : 'mac') : String(body.place || getSettings().place || 'mac');
+        const asked0 = me ? (body.place === MAC_PLACE ? MAC_PLACE : 'mac') : String(body.place || getSettings().place || 'mac');
+        // Its agent is not installed (or signed in) on the person's computer: the task starts here, and says why.
+        const notThere = asked0 === MAC_PLACE ? macAgentProblem(getProvider(provider), origin(ctx).owner ?? ctx.person ?? null) : null;
+        const place = notThere ? 'mac' : asked0;
         if (me && body.place && body.place !== 'mac' && body.place !== MAC_PLACE && body.place !== AUTO) return json(res, 400, { error: LOCAL_ONLY });
         if (place !== AUTO && !listPlaces().some((x) => x.id === place)) return json(res, 400, { error: `No place "${place}". Add it in ⌘K → Places first.` });
         // "Auto" may pick another place only for a provider that runs there (not Codex, not a local server): else it stays here.
@@ -976,6 +986,7 @@ export function register(router: Router) {
           const { tz } = addJob(task.id, { cron: repeat.cron, prompt, fresh: true, connectors: null, about: repeat.about, by: byOf(ctx, task.id), tz: body.tz, ranNow: true });
           updateTask(task.id, { notes: [`[Taskdesk: ${userName(task.owner ?? currentPerson())} set this task to repeat (cron "${repeat.cron}", ${tz ? `time zone ${tz}` : 'the server\'s time zone'}). This first run is now; later runs start by themselves as fresh sessions with the same message. Do not call schedule for it again.]`] });
         }
+        if (notThere) activity(task.id, 'place', `Stays on ${hubName()}: ${notThere}`);
         if (voice) claimVoice(voice.id, task.id);
         // With a voice message the summary, the folder and the place wait for its transcript (the task's text).
         const told = voice ? voicePrompt(task.id, prompt, voice.id) : Promise.resolve();
@@ -1331,7 +1342,7 @@ export function register(router: Router) {
           if (task.place && task.place !== 'mac') {
             const place = getPlace(task.place, task.owner ?? currentPerson());
             const placeName = place.id === task.place ? place.name : task.place;
-            const elsewhere = elsewhereProblem(p, placeName, hubName(), isRemote(place));
+            const elsewhere = elsewhereProblem(p, placeName, hubName(), isRemote(place)) ?? (place.mac ? macAgentProblem(p, task.owner ?? currentPerson()) : null);
             if (elsewhere) return json(res, 400, { error: elsewhere });
           }
           const model = await modelFor(p, body.model);
@@ -1443,6 +1454,13 @@ export function register(router: Router) {
           const p = listPlaces(task.owner ?? ctx.person).find((x) => x.id === want);
           if (!p) return json(res, 400, { error: want === MAC_PLACE ? 'No computer is paired: open the desktop app on your computer and allow it (⇧D).' : `No place "${want}".` });
           if ((task.place ?? 'mac') === p.id) return json(res, 200, { ok: true, place: p.id });
+          // Its agent must run there: not a model that runs only here, not an agent that is not installed (or signed
+          // in) on that computer (agentready.ts). The task stays where it is, and the one line says why.
+          if (p.mac) {
+            const prov = getProvider(task.provider);
+            const no = elsewhereProblem(prov, p.name, hubName(), false) ?? macAgentProblem(prov, task.owner ?? ctx.person ?? null);
+            if (no) return json(res, 400, { error: no });
+          }
           // An agent moves a task to the person's Mac only when they let their Mac run without asking (their setting,
           // never the agent's); else the owner allows it on a card. Another person's move always gets the card.
           if (p.mac && (ctx.actor.kind === 'agent' || !!ctx.via || (isMultiplayer() && (task.owner ?? null) !== ctx.person))) {
