@@ -41,6 +41,12 @@ L="$(dirname "$0")/log"
 cmd=$1; shift
 if [ "$cmd" = attach ]; then
   echo "$2" >> "$L/$1.attached"
+  if [ -f "$L/$1.failure" ]; then
+    cat "$L/$1.events"
+    printf 'Reading prompt from stdin...\\n' >&2
+    printf '\\0x 1\\n'
+    exit 0
+  fi
   exec cat "$L/$1.events"
 fi
 if [ "$cmd" = stop ]; then echo "$*" >> "$L/stop"; exit 0; fi
@@ -371,6 +377,35 @@ test('Codex exit 1 preserves the turn failure and routes workspace credit exhaus
     store.deleteTask(task.id);
   }
 });
+
+for (const failureAlreadyRead of [false, true]) {
+  test(`recover: Codex routes workspace credit exhaustion after reattach (failure already read: ${failureAlreadyRead})`, async (t) => {
+    const id = failureAlreadyRead ? 'codex-credits-replayed' : 'codex-credits-live';
+    const providersFile = path.join(data, 'providers.json');
+    fs.writeFileSync(providersFile, JSON.stringify([{ id, kind: 'codex', name: 'Codex', models: [''] }]));
+    t.after(() => fs.rmSync(providersFile, { force: true }));
+    const task = store.createTask({ prompt: 'p', cwd: work, model: '', provider: id, owner: 'sam' });
+    const unit = unitForTask(task.id);
+    const message = 'Your workspace is out of credits. Ask your workspace owner to refill in order to continue.';
+    const events = [
+      { type: 'turn.started' },
+      { type: 'error', message },
+      { type: 'turn.failed', error: { message } },
+    ];
+    fs.writeFileSync(path.join(log, `${unit}.events`), events.map(e => JSON.stringify(e)).join('\n') + '\n');
+    fs.writeFileSync(path.join(log, `${unit}.failure`), '');
+    const run = { mode: 'continue', fresh: false, scheduled: false, tools: [], toolEvents: [], unread: [], outcome: { ask: null, done: null, lastText: '', error: null, aborted: false, limit: null } };
+    store.updateTask(task.id, { busy: true, status: 'working', relay: { unit, offset: 0, pending: [], at: Date.now(), run, engine: { kind: 'codex', lines: failureAlreadyRead ? events.length : 1, metered: false } } as never });
+    recover();
+    await until('the reattached Codex turn routes the limit', () => {
+      const current = store.getTask(task.id);
+      return !!current && !current.busy && current.status === 'input';
+    }, 10_000);
+    const chat = store.getEvents(task.id);
+    assert.ok(chat.some(e => (e.kind === 'user' || e.kind === 'status') && e.text.includes(message.replace(/\.$/, ''))));
+    assert.deepEqual(chat.filter(e => e.kind === 'error'), []);
+  });
+}
 
 // A Codex turn attached again after a restart runs in its owner's scope: the place it records is the owner's (their
 // places.json), not the server's, where the place is unknown.
