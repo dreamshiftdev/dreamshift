@@ -1,0 +1,8 @@
+# Every session the run-as wrapper starts (deploy/taskdesk-as AGENT_PRIORITY): agents, terminals, dev servers, boxes.
+# One CPU share for all of them together, a quarter of the service's (taskdesk.service has the default 100 or more),
+# so many agents running tests at once cannot starve Taskdesk. Idle CPU is still theirs: weights only count under load.
+[Unit]
+Description=Taskdesk agent sessions
+
+[Slice]
+CPUWeight=25

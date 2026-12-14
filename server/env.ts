@@ -18,10 +18,10 @@ export const TOOLS_DIR = () => process.env.TASKDESK_TOOLS || `${os.homedir()}/.t
  * hooks' test runs in many tasks at once do not take every core. On a server `/etc/taskdesk-agent-env` (root's, 0644;
  * install-server.sh writes its defaults once), elsewhere `<data>/agent-env`; `TASKDESK_AGENT_ENV_FILE` for a test
  * instance. On a shared server the run-as wrapper reads it as root and puts it into each unit (deploy/taskdesk-as
- * read_agent_env, with the same rule; units also run at a lower CPU priority than the service there); here cleanEnv
+ * read_agent_env, with the same rule; units also run in one slice below the service there); here cleanEnv
  * adds it for the sessions this service starts itself. Not for keys.
  */
-export const AGENT_ENV_SKIP = /^(HOME|USER|LOGNAME|SHELL|PATH|TMPDIR|LANG|TERM|XDG_RUNTIME_DIR|DOCKER_HOST|CODEX_HOME|BASH_ENV|ENV|LD_.*|TASKDESK_.*|CLAUDE_CODE_OAUTH_TOKEN|ANTHROPIC_API_KEY|GH_TOKEN|CODEX_API_KEY)$/;
+export const AGENT_ENV_SKIP = /^(HOME|USER|LOGNAME|SHELL|PATH|TMPDIR|LANG|TERM|XDG_RUNTIME_DIR|DOCKER_HOST|CODEX_HOME|BASH_ENV|ENV|SHELLOPTS|BASHOPTS|PS4|BASH_XTRACEFD|LD_.*|TASKDESK_.*|.*_(KEY|TOKEN|SECRET|PASSWORD))$/;
 export const agentEnvFile = () =>
   process.env.TASKDESK_AGENT_ENV_FILE || (isServer() ? '/etc/taskdesk-agent-env' : `${process.env.TASKDESK_DATA || `${os.homedir()}/.taskdesk`}/agent-env`);
 export function parseAgentEnv(text: string): Record<string, string> {

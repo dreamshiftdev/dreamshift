@@ -353,13 +353,13 @@ install -d -o root -g root -m 0700 "$ETC"
 # wrapper's read_agent_env). Written once with defaults sized to this machine; the admin's edits stay. Outside $ETC
 # (0700): a single-user service reads it as the taskdesk user. Not for secrets (0644).
 AGENT_ENV_FILE=/etc/taskdesk-agent-env
-if [ ! -e "$AGENT_ENV_FILE" ]; then
+if [ ! -e "$AGENT_ENV_FILE" ] && [ ! -L "$AGENT_ENV_FILE" ]; then
   workers=$(( $(nproc) / 2 - 1 )); [ "$workers" -ge 1 ] || workers=1
   cat >"$AGENT_ENV_FILE" <<AGENTENV
 # Environment for every agent session and terminal Taskdesk starts on this server (Claude Code, Codex, Antigravity,
 # other agents), one K=V per line. Sessions started after a change get it; no restart. Not for secrets: readable by all.
 # Test runners: at most this many workers per run, so git hooks in many tasks at once leave cores for Taskdesk.
-# (Jest has no such variable; agents run at a lower CPU priority than the service, which covers it.)
+# (Jest has no such variable; agents run in a slice below the service, taskdesk-agents.slice, which covers it.)
 VITEST_MAX_WORKERS=$workers
 VITEST_MAX_THREADS=$workers
 VITEST_MAX_FORKS=$workers
@@ -664,6 +664,8 @@ if [ "$MP" = 1 ] || { [ -z "$MP" ] && [ -f "$DROPIN" ]; }; then
   # The wrapper, its sudoers rule and the Keychain look-alike (only for several people).
   install -d -m 0755 /usr/local/libexec
   install -m 0755 -o root -g root "$APP/deploy/taskdesk-as" /usr/local/libexec/taskdesk-as
+  # The slice every unit of the wrapper runs in, below the service (AGENT_PRIORITY there).
+  install -m 0644 -o root -g root "$APP/deploy/taskdesk-agents.slice" /etc/systemd/system/taskdesk-agents.slice
   # The relay that keeps a session alive while the service restarts (a deploy); the wrapper runs it as the person.
   install -m 0755 -o root -g root "$APP/deploy/taskdesk-relay.mjs" /usr/local/libexec/taskdesk-relay.mjs
   # The same relay in Go (the wrapper prefers it: a few MB per session instead of ~110 MB of Node).

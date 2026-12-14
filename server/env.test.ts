@@ -58,6 +58,7 @@ const AGENT_ENV_TEXT = [
   'CRLF=1\r',
   '  # indented comment',
   'PATH=/evil', 'HOME=/x', 'LD_PRELOAD=/x.so', 'TASKDESK_TASK=x', 'BASH_ENV=/x', 'GH_TOKEN=t', 'ANTHROPIC_API_KEY=k',
+  'SHELLOPTS=xtrace', 'BASHOPTS=x', 'PS4=x', 'BASH_XTRACEFD=2', 'GEMINI_API_KEY=k', 'SOME_SECRET=s', 'DB_PASSWORD=p',
   'lower=x', 'BAD-NAME=x', 'NOEQUALS', `LONG=${'x'.repeat(1025)}`,
 ].join('\n');
 const AGENT_WANT = { VITEST_MAX_WORKERS: '3', JOBS: '2', QUOTED: 'a b', WITH_EQ: 'a=b', EMPTY: '', CRLF: '1' };
@@ -97,10 +98,15 @@ test('the wrapper (deploy/taskdesk-as): the same agent environment for every mod
   assert.ok(skip && fn, 'AGENT_ENV_SKIP / read_agent_env not found');
   assert.equal(skip, AGENT_ENV_SKIP.source, 'the wrapper skips the same names as server/env.ts');
   assert.match(src, /^AGENT_ENV=\/etc\/taskdesk-agent-env$/m);
-  // Both systemd-run units (incognito and every other mode) get the env and the lower priority.
-  assert.equal(src.match(/"\$\{agent_extra\[@\]\}" "\$\{envs\[@\]\}"/g)?.length, 2);
+  // Both systemd-run units (incognito and every other mode) get the env and the shared slice below the service.
+  assert.equal(src.match(/run\+=\("\$\{agent_extra\[@\]\}"/g)?.length, 2);
   assert.equal(src.match(/"\$\{AGENT_PRIORITY\[@\]\}"/g)?.length, 2);
-  assert.match(src, /^AGENT_PRIORITY=\(-p Nice=10 -p CPUWeight=50\)$/m);
+  assert.match(src, /^AGENT_PRIORITY=\(-p Slice=taskdesk-agents\.slice -p Nice=10\)$/m);
+  assert.match(fs.readFileSync(new URL('../deploy/taskdesk-agents.slice', import.meta.url), 'utf8'), /^\[Slice\]\nCPUWeight=25$/m);
+  assert.match(fs.readFileSync(new URL('../scripts/install-server.sh', import.meta.url), 'utf8'), /deploy\/taskdesk-agents\.slice" \/etc\/systemd\/system\/taskdesk-agents\.slice/);
+  // The wrapper's own variables come after the file's (with -E the last one wins): per engine, the box's, the service's.
+  assert.ok(src.indexOf('run+=("${agent_extra[@]}")') < src.indexOf('"XDG_RUNTIME_DIR=/run/user/$uid" -E "DOCKER_HOST=unix:///run/user/$uid/docker.sock" "${agent_env[@]}")'));
+  assert.match(src, /run\+=\("\$\{agent_extra\[@\]\}" -E HOME=\/home\/user [^\n]*\n[^\n]*DISABLE_AUTOUPDATER=1 "\$\{envs\[@\]\}"\)/);
   assert.match(src, /^read_agent_env "\$AGENT_ENV" 0$/m);
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'td-agent-env-wrapper-'));
   const file = path.join(dir, 'agent-env');
@@ -123,7 +129,8 @@ test('the wrapper (deploy/taskdesk-as): the same agent environment for every mod
     fs.writeFileSync(file, AGENT_ENV_TEXT, { mode: 0o644 });
     fs.chmodSync(file, 0o644);
     assert.deepEqual(read().env, parseAgentEnv(AGENT_ENV_TEXT), 'the same pairs as parseAgentEnv');
-    assert.match(read().stderr, /skipped the line for PATH/);
+    assert.match(read().stderr, /skipped line 10 /);
+    assert.ok(!read().stderr.includes('/evil'), 'a skipped line\'s value never goes to the log');
     assert.deepEqual(read('12345').env, {}, 'a file of another owner is ignored');
     fs.chmodSync(file, 0o664);
     assert.deepEqual(read().env, {}, 'a file others may write is ignored');

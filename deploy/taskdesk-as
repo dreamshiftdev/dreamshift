@@ -82,21 +82,24 @@ ACCOUNTS=/var/lib/taskdesk-accounts
 # terminals, dev servers; incognito boxes too): one file for the whole server, the admin's (install-server.sh writes
 # its defaults once, such as VITEST_MAX_WORKERS). See read_agent_env.
 AGENT_ENV=/etc/taskdesk-agent-env
-# Below the service: every unit runs at this nice level and CPU weight (the service has the default 100 or more), so a
-# test run with one worker per core in an agent's git hook cannot starve Taskdesk itself.
-AGENT_PRIORITY=(-p Nice=10 -p CPUWeight=50)
+# Below the service: every unit runs in one shared slice (deploy/taskdesk-agents.slice, CPUWeight=25 against the
+# service's 100 or more; CPU weight is shared per cgroup, so a weight per unit would add up with the number of busy
+# tasks) and at nice 10, so test runs with one worker per core in many agents' git hooks cannot starve Taskdesk itself.
+# Without the slice's file (an older install) systemd makes the slice with the default weight: still one share for all.
+AGENT_PRIORITY=(-p Slice=taskdesk-agents.slice -p Nice=10)
 
 die() { echo "taskdesk-as: $*" >&2; exit 2; }
 
 # read_agent_env FILE OWNER_UID: the server's agent environment (AGENT_ENV) as systemd-run -E pairs in agent_extra.
 # Only a plain file of OWNER_UID (root) that no one else can write; anything else is ignored with a note (a session
 # never fails over it). Lines K=V; # comments and blank lines skipped; one pair of quotes around the value goes. Names:
-# ^[A-Z_][A-Z0-9_]{0,63}$, not one this wrapper sets, not LD_*/TASKDESK_*/BASH_ENV/ENV and not a secret's name (secrets
-# go through --secrets only); values up to 1024 characters; at most 64 lines. Not for secrets: unit properties are
-# readable by every local user. The same rule as server/env.ts parseAgentEnv (server/env.test.ts holds them together).
-AGENT_ENV_SKIP='^(HOME|USER|LOGNAME|SHELL|PATH|TMPDIR|LANG|TERM|XDG_RUNTIME_DIR|DOCKER_HOST|CODEX_HOME|BASH_ENV|ENV|LD_.*|TASKDESK_.*|CLAUDE_CODE_OAUTH_TOKEN|ANTHROPIC_API_KEY|GH_TOKEN|CODEX_API_KEY)$'
+# ^[A-Z_][A-Z0-9_]{0,63}$, not one this wrapper sets, not LD_*, TASKDESK_*, bash's own (BASH_ENV, ENV, SHELLOPTS,
+# BASHOPTS, PS4, BASH_XTRACEFD: the secret shim is bash) and no name of a key (*_KEY, *_TOKEN, *_SECRET, *_PASSWORD;
+# keys go through --secrets only); values up to 1024 characters; at most 64 lines. The wrapper's own variables
+# (per engine, the box's) come after, so they win. Not for secrets: unit properties are readable by every local user. The same rule as server/env.ts parseAgentEnv (server/env.test.ts holds them together).
+AGENT_ENV_SKIP='^(HOME|USER|LOGNAME|SHELL|PATH|TMPDIR|LANG|TERM|XDG_RUNTIME_DIR|DOCKER_HOST|CODEX_HOME|BASH_ENV|ENV|SHELLOPTS|BASHOPTS|PS4|BASH_XTRACEFD|LD_.*|TASKDESK_.*|.*_(KEY|TOKEN|SECRET|PASSWORD))$'
 read_agent_env() {
-  local file=$1 owner=$2 line k v n=0
+  local file=$1 owner=$2 line k v n=0 no=0
   agent_extra=()
   [ -e "$file" ] || [ -L "$file" ] || return 0
   if [ -L "$file" ] || [ ! -f "$file" ] || [ "$(stat -c %u -- "$file")" != "$owner" ] || (( 0$(stat -c %a -- "$file") & 022 )); then
@@ -104,11 +107,12 @@ read_agent_env() {
     return 0
   fi
   while IFS= read -r line || [ -n "$line" ]; do
+    no=$((no + 1))
     line=${line%$'\r'}
     [[ $line =~ ^[[:space:]]*(#|$) ]] && continue
     k=${line%%=*} v=${line#*=}
     if [[ $line != *=* ]] || ! [[ $k =~ ^[A-Z_][A-Z0-9_]{0,63}$ ]] || [[ $k =~ $AGENT_ENV_SKIP ]] || [ ${#v} -gt 1024 ]; then
-      echo "taskdesk-as: note: $file: skipped the line for ${k:0:64}" >&2
+      echo "taskdesk-as: note: $file: skipped line $no (a name that is not allowed, or no K=V)" >&2
       continue
     fi
     if [[ $v =~ ^\"(.*)\"$ ]] || [[ $v =~ ^\'(.*)\'$ ]]; then v=${BASH_REMATCH[1]}; fi
@@ -588,8 +592,8 @@ rm -f -- "$2" && exec cat >"$2"' put "$b/home/uploads" "$1"
     python3.12 rpc services shells skel ssl terminfo vim wgetrc xdg; do
     [ -e "/etc/$f" ] && run+=(-p "BindReadOnlyPaths=/etc/$f")
   done
-  run+=(-E HOME=/home/user -E USER=user -E LOGNAME=user -E SHELL=/bin/bash -E "PATH=${box_path}/home/user/.local/bin:/usr/local/bin:/usr/bin:/bin"
-    -E LANG=C.UTF-8 -E "TERM=$term" -E DISABLE_AUTOUPDATER=1 "${agent_extra[@]}" "${envs[@]}")
+  run+=("${agent_extra[@]}" -E HOME=/home/user -E USER=user -E LOGNAME=user -E SHELL=/bin/bash -E "PATH=${box_path}/home/user/.local/bin:/usr/local/bin:/usr/bin:/bin"
+    -E LANG=C.UTF-8 -E "TERM=$term" -E DISABLE_AUTOUPDATER=1 "${envs[@]}")
   if [ "$secrets" -gt 0 ]; then child=(/bin/bash -c "$SECRET_SHIM" taskdesk-as-secrets "$secrets" "$agent_secrets" "${child[@]}"); fi
   # The box's own host name ("localhost", as in its /etc/hostname), in a UTS namespace of its own: the server's name
   # says where the agent runs. No ProtectHostname= above: its filter would refuse the sethostname here; after setpriv
@@ -640,12 +644,14 @@ fi
   -p "BindPaths=$home" -p "BindReadOnlyPaths=-/run/user/$uid" "${tmp_props[@]}" -p PrivateDevices=yes
   -p ProtectKernelTunables=yes -p ProtectKernelModules=yes -p ProtectKernelLogs=yes -p ProtectControlGroups=yes
   -p ProtectClock=yes -p ProtectHostname=yes -p RestrictSUIDSGID=yes -p LockPersonality=yes)
+# The server's agent environment first: everything this wrapper sets after it (here, per engine, per account) and the
+# service's own --env pairs (validated above) win on the same name.
+run+=("${agent_extra[@]}")
 run+=(-E "HOME=$home" -E "USER=$person" -E "LOGNAME=$person" -E SHELL=/bin/bash
   -E "PATH=$agent_path$home/.local/bin:/usr/local/bin:/usr/bin:/bin" -E "TMPDIR=$home/tmp" -E LANG=C.UTF-8 -E "TERM=$term"
   -E "XDG_RUNTIME_DIR=/run/user/$uid" -E "DOCKER_HOST=unix:///run/user/$uid/docker.sock" "${agent_env[@]}")
 [ "$mode" = pty ] && run+=(--pty)   # with --pipe as well: systemd-run picks --pty only on a real terminal
-# The server's agent environment first, so the service's own --env pairs (validated above) win on the same name.
-run+=("${agent_extra[@]}" "${envs[@]}")
+run+=("${envs[@]}")
 
 # Another sign-in of the person (--account): Codex through CODEX_HOME, Antigravity through a HOME of its own. No mount:
 # a mount target in the person's home could be swapped for a link between a check and systemd's mount, and systemd
