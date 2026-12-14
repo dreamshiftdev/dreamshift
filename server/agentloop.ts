@@ -8,6 +8,7 @@
 // (tool calls without a result get one that says so). Near the model's context window the older part is summarized
 // (compaction). Pure of Taskdesk's state: the runner (runLoopTurn in runner.ts) maps the callbacks to chat rows, usage
 // rows and the task. Design: docs/maintainers/agent-loop.md. Tests: agentloop.test.ts.
+import { isUtf8 } from 'node:buffer';
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
@@ -423,7 +424,9 @@ export async function runBuiltin(name: string, a: Record<string, unknown>, o: { 
     case 'Edit': {
       const file = abs(a.file_path);
       const old = str(a.old_string);
-      const text = fs.readFileSync(file, 'utf8');
+      const bytes = fs.readFileSync(file);
+      if (!isUtf8(bytes)) return { text: 'Edit requires valid UTF-8. The file was left unchanged.', isError: true };
+      const text = bytes.toString('utf8');
       if (!old) return { text: 'old_string is empty.', isError: true };
       const count = text.split(old).length - 1;
       if (!count) return { text: `old_string not found in ${file}. Read the file and copy the text exactly.`, isError: true };

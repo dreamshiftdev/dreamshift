@@ -434,6 +434,24 @@ test('Bash reports a signal exit as a failed tool call, keeping partial output',
   assert.match(r.text, /partial.*SIGTERM/s);
 });
 
+test('Edit leaves a file with invalid UTF-8 untouched', async () => {
+  const file = path.join(dir, 'legacy.ini');
+  const before = Buffer.from('name=café\r\nenabled=false\r\n', 'latin1');
+  fs.writeFileSync(file, before);
+  const result = await runBuiltin('Edit', { file_path: file, old_string: 'enabled=false', new_string: 'enabled=true' }, { cwd: dir });
+  assert.deepEqual(fs.readFileSync(file), before);
+  assert.equal(result.isError, true);
+  assert.match(result.text, /UTF-8/);
+});
+
+test('Edit preserves a UTF-8 BOM, non-ASCII text and CRLF', async () => {
+  const file = path.join(dir, 'utf8.ini');
+  fs.writeFileSync(file, '\uFEFFname=café\r\nenabled=false\r\n');
+  const result = await runBuiltin('Edit', { file_path: file, old_string: 'enabled=false', new_string: 'enabled=true' }, { cwd: dir });
+  assert.ok(!result.isError);
+  assert.deepEqual(fs.readFileSync(file), Buffer.from('\uFEFFname=café\r\nenabled=true\r\n'));
+});
+
 test('Read does not count a trailing newline as another line', async () => {
   const f = path.join(dir, 'read.txt');
   fs.writeFileSync(f, 'a\nb\n');
