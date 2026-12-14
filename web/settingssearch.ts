@@ -54,6 +54,7 @@ const SECTION_WORDS: Partial<Record<SettingsId, string>> = {
   discord: "discord bot server direct message chat messenger assistant",
   email: "email mail mailbox imap smtp gmail icloud app password assistant",
   "browser-sites": "proxy exit vpn country careful residential ip cloudflare bot check route sites",
+  "browser-signout": "sensitive sites wipe cookies sign out production dashboard",
   browser: "browser chrome live view server browser taskdesk chrome agent browser proxy exit careful sensitive sites sign out",
   webhooks: "webhooks incoming webhook trigger url token ci sentry form funnel api post",
   memory: "memory remember notes forget facts what agents know",
@@ -219,9 +220,12 @@ export const SETTINGS_INDEX: SettingsEntry[] = [
   { section: "passwords", label: "Passwords", words: "vaults logins passkeys password manager autofill", only: ["server"] }, // i18n-ignore
   // Keys is a page inside Passwords and keys on every app: its row right under the Passwords switch.
   { section: "passwords", label: "Keys##api keys", words: "keys api keys tokens secrets programs connectors scripts", find: "Keys for programs and connectors" }, // i18n-ignore
-  { section: "passwords", label: "Your vaults", words: "vault new vault level free approval never", find: "Your vaults", only: ["server"] }, // i18n-ignore
-  { section: "passwords", label: "New vault", group: "Your vaults", words: "new vault create add vault level", only: ["server"] }, // i18n-ignore
-  { section: "passwords", label: "Import", group: "Your vaults", words: "import passwords export file csv 1password bitwarden chrome firefox apple lastpass dashlane keepass proton nordpass keeper enpass roboform", find: "Where each app exports", only: ["server"] }, // i18n-ignore
+  { section: "passwords", label: "Your vaults", words: "vault new vault level free approval never access agents", find: "Vaults", only: ["server"] }, // i18n-ignore
+  { section: "passwords", label: "Who can use it", group: "Your vaults", words: "access level agents directly ask first never approval free vault", only: ["server"] }, // i18n-ignore
+  { section: "passwords", label: "New vault", group: "Your vaults", words: "new vault create add vault level", find: "Add", only: ["server"] }, // i18n-ignore
+  { section: "passwords", label: "Import", group: "Your vaults", words: "import passwords export file csv 1password bitwarden chrome firefox apple lastpass dashlane keepass proton nordpass keeper enpass roboform add", find: "Add", only: ["server"] }, // i18n-ignore
+  { section: "passwords", label: "Connections", words: "connected password managers 1password bitwarden keepassxc sync copy", only: ["server"] }, // i18n-ignore
+  { section: "passwords", label: "Devices", words: "devices phone computer key approve set up", only: ["server"] }, // i18n-ignore
   { section: "passwords", label: "Your devices", words: "devices phone computer mac key link linked set up this computer approve", find: "Your devices", only: ["server"] }, // i18n-ignore
   { section: "passwords", label: "Phone", group: "Your devices", words: "phone iphone android face id passwords vaults key", only: ["server"] }, // i18n-ignore
   { section: "passwords", label: "Computers", group: "Your devices", find: "Your devices", words: "computer computers mac windows pc linux set up remove passwords vaults key secure enclave windows hello device", only: ["server"] }, // i18n-ignore
@@ -327,7 +331,7 @@ export const SETTINGS_INDEX: SettingsEntry[] = [
   { section: "browser-sites", label: "All other sites", words: "proxy exit vpn country careful residential ip cloudflare bot check captcha route", only: ["server"] }, // i18n-ignore
   { section: "browser-sites", label: "Find a site", words: "search filter site list careful", only: ["server"] }, // i18n-ignore
   { section: "browser-sites", label: "Add a site", words: "proxy exit careful route move site", only: ["server"] }, // i18n-ignore
-  { section: "browser", label: "Add a site", group: "Sign out after each task", words: "sensitive sites wipe cookies sign out production dashboard", only: ["server"] }, // i18n-ignore
+  { section: "browser-signout", label: "Add a site", group: "Sign out after each task", words: "sensitive sites wipe cookies sign out production dashboard", only: ["server"] }, // i18n-ignore
   { section: "browser", label: "Your Chrome", group: "Your Chrome", words: "chrome extension browser_mac tabs bridge connect install web store add to chrome connect code pair", only: ["server"] }, // i18n-ignore
   { section: "browser", label: "Retry failed browser steps on my computer", group: "Your Chrome", words: "captcha bot check cloudflare fallback server browser browser_mac retry failed blocked computer pc", find: "Retry failed browser", only: ["server"] }, // i18n-ignore
   // Webhooks

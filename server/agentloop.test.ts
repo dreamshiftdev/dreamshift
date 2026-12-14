@@ -410,6 +410,18 @@ test('compaction: never because the system prompt and tools alone are big, at mo
   assert.equal(s.seen.length, 2); // no summary calls
 });
 
+test('compaction: an empty summary is not asked for again at every later step (#3252)', async () => {
+  const big = { prompt: 16000, completion: 5 };
+  const bash = { calls: [{ name: 'Bash', args: { command: 'true' } }], usage: big };
+  // The first summary comes back empty (only reasoning, cut at the output limit); every step stays over the window.
+  const s = await fakeServer([bash, { text: '', finish: 'length' }, bash, bash, { text: 'done', usage: big }]);
+  const r = await runLoop({ ...base(s.url, 'empty-summary'), contextWindow: 8000 }, 'x'.repeat(60000), 'loop-es');
+  await s.close();
+  const summaries = s.seen.filter((x) => x.req.messages.some((m) => typeof m.content === 'string' && m.content.includes('The conversation so far'))).length;
+  assert.equal(summaries, 1);
+  assert.equal(r.lastText, 'done');
+});
+
 test('extraBody goes into every request (OpenRouter usage)', async () => {
   const s = await fakeServer([{ text: 'x' }]);
   await askOnce({ baseUrl: s.url, model: 'm', extraBody: { usage: { include: true } } }, 'sys', 'hi');
