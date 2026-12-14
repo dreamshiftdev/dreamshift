@@ -1258,6 +1258,11 @@ struct API {
         let path = "/api/usage?\(period)&report=1" + (waitPlans ? "&waitPlans=1" : "")
         return try JSONDecoder().decode(UsageSummary.self, from: await send(path, timeout: waitPlans ? 55 : 12))
     }
+    /// Settings › AI cost › By provider › Pick plan: the plan of a Claude account whose plan Anthropic does not say
+    /// (nil: unknown again). The route lets only admins, or the single person outside a shared server, set it.
+    func setUsagePlan(account: String, plan: String?) async throws {
+        _ = try await send("/api/usage/plan", method: "POST", body: ["account": account, "plan": plan.map { $0 as Any } ?? NSNull()], timeout: 20)
+    }
     /// The limit row: put this account first for new tasks (tasks that wait on a limit go on), or let Taskdesk sign a
     /// rejected login in again by itself (a "Claude account re-login" task; shared server only).
     func switchAccount(_ a: AccountUsage) async throws {

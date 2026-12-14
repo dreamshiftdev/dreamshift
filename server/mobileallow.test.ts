@@ -123,11 +123,12 @@ test('the phone reads the models and sets the model of a task, nothing more', ()
   assert.equal(ok('POST', '/api/tasks/t1/context'), false);
 });
 
-test('the phone may read the Usage page, not pick a plan', () => {
+test('the phone may read the Usage page and pick a Claude account\'s plan (the route checks who may)', () => {
   assert.equal(ok('GET', '/api/usage'), true);
   assert.equal(ok('POST', '/api/usage'), false);
-  assert.equal(ok('POST', '/api/usage/plan'), false);
+  assert.equal(ok('POST', '/api/usage/plan'), true);
   assert.equal(ok('GET', '/api/usage/plan'), false);
+  assert.equal(ok('POST', '/api/usage/plan/x'), false);
 });
 
 test('the phone may turn a task\'s priority on and off', () => {
