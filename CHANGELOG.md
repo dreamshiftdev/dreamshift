@@ -4,7 +4,6 @@ What changed for the person who uses Taskdesk. Versions follow [semantic version
 
 ## Unreleased
 
-- A Codex task no longer moves to Claude before it starts when your own Codex settings list an MCP server with the name of one of its connectors: Codex uses yours. When Codex cannot read its settings, the task waits with Codex's error and asks you to fix the file and press Resume. A task that moves after any other failed turn now says why.
 - A reply sent while the service restarts reaches the agent by itself once the service is back, instead of asking you to send it again.
 - A question asked in Ask mode on a finished task shows its answer once: a second text that only points back at the answer ("The answer is above: …") is left out.
 - Security: an agent can no longer bind a key to an action only the person may run (settings, approvals, the Mac guard, updates).
