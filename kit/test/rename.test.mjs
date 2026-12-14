@@ -40,10 +40,12 @@ test('rename keeps the max-age limit of a Google account', () => {
   assert.deepEqual(loadSignins(), { 'google-work': { maxAgeDays: 7, signedInAt: '2026-01-01T00:00:00.000Z' } })
 })
 
-test('a sealed connector is not renamed: its sealed sign-in is kept by name', () => {
+test('a sealed connector stays sealed and names its old name for Taskdesk to move the seal', () => {
   saveConnectors({ notes: { ...remote, level: 'approval', sealed: { at: 1 } } })
 
-  assert.throws(() => renameConnector('notes', 'notes-2'), /Fills at once/)
+  renameConnector('notes', 'notes-2')
 
-  assert.deepEqual(Object.keys(loadConnectors()), ['notes'])
+  assert.deepEqual(Object.keys(loadConnectors()), ['notes-2'])
+  assert.deepEqual(loadConnectors()['notes-2'].sealed, { at: 1 })
+  assert.deepEqual(loadConnectors()['notes-2'].was, ['notes'])
 })

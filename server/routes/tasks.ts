@@ -22,10 +22,10 @@ import { listAccounts } from '../accounts.ts';
 import { folders, gitInfoAs } from './system.ts';
 import { FileError, allFiles, changesOf, grepFiles, readPath, writePath } from '../taskfiles.ts';
 import { jobZone, personZone, timeLabel, zoneOrNull } from '../cronzone.ts';
-import { askSmall, nextCron, stateFileOf, cancelQueued, runJobNow, sendNow, forkAt, handoverNote, laterTitle, renameForLater, rewind, rewindPreview, retryVoiceMessage, cancelVoiceMessage, send, startHeld, stop, isRunning, summarize, transcript, HANDOVER_CHARS } from '../runner.ts';
+import { askSmall, nextCron, stateFileOf, cancelQueued, runJobNow, sendNow, forkAt, handoverNote, laterTitle, renameForLater, rewind, rewindPreview, retryVoiceMessage, cancelVoiceMessage, send, startHeld, stop, isRunning, summarize, transcript, HANDOVER_CHARS, backOf } from '../runner.ts';
 import { ownerName } from '../tools.ts';
 import { elsewhereProblem, engineOf, getProvider, runsElsewhere, inferProvider, listProviders, providerModels, providerStatus, label as modelLabel } from '../providers.ts';
-import { hubName } from '../mode.ts';
+import { hubName, isServer } from '../mode.ts';
 import { unsupported } from '../engines.ts';
 import { autoStart, defaultProvider, subscriptionOf } from '../modelready.ts';
 import { afterCardCommand, explainText, withNote } from '../asks.ts';
@@ -388,12 +388,13 @@ function track(ctx: Ctx, id: string) {
 /** Multiplayer: tasks run on this server only (another place would run with the service's SSH login, not the person's). */
 const LOCAL_ONLY = 'On a shared server tasks run on this server only.';
 
-/** Move a task to another provider and/or model. The next turn starts a new session on it (with a handover). */
-function setTaskModel(ctx: Ctx, task: Task, provider: string, model: string) {
+/** Move a task to another provider and/or model. The next turn starts a new session on it (with a handover). `back`:
+ *  the name of the subscription it goes back to once that has room (a move at a usage limit). */
+function setTaskModel(ctx: Ctx, task: Task, provider: string, model: string, back?: string) {
   const p = getProvider(provider);
   // A model picked by hand (or by the task's agent) wins: Automatic routing ends for this task.
   updateTask(task.id, { provider: p.id === 'claude' ? undefined : p.id, model, route: null });
-  activity(task.id, 'provider', `Model: ${modelLabel(p, model)}`, { by: byOf(ctx, task.id) });
+  activity(task.id, 'provider', `Model: ${modelLabel(p, model)}${back ? `; back to ${back} when it has room` : ''}`, { by: byOf(ctx, task.id) });
 }
 
 /** Run a command in the embedded terminal. `card`: the question card it belongs to; the card stays open until all its commands ran. */
@@ -1347,10 +1348,12 @@ export function register(router: Router) {
           }
           const model = await modelFor(p, body.model);
           if (model === null) return json(res, 400, { error: `Pick a model for ${p.name} first.` });
-          // A move off Claude (or off a flat-rate fallback of Claude) at a usage limit is for the limit only: the task comes back when an account has room.
-          const atLimit = task.pending === 'limit' && (getProvider(current).kind === 'claude' || !!task.limitFrom) && p.kind !== 'claude';
-          const from = atLimit ? (task.limitFrom ?? { provider: current, model: task.model }) : null;
-          setTaskModel(ctx, task, p.id, model);
+          // A move at a usage limit is for the limit only: the task goes back to the subscription it left once that has room (backOf, as the automatic moves).
+          const leaving = getProvider(current);
+          const until = task.pending === 'limit' && leaving.kind === 'claude' && !isServer() ? (task.limitResetsAt ?? Date.now() + 3_600_000) : undefined;
+          // A removed provider reads as Claude (getProvider): it is no home.
+          const from = task.pending === 'limit' && leaving.id === current ? backOf(task, leaving, p, until) : null;
+          setTaskModel(ctx, task, p.id, model, from ? getProvider(from.provider).name : undefined);
           updateTask(task.id, { limitFrom: from });
           // A task that waits for a usage limit goes on at once on the new model.
           if (task.pending === 'limit' && !isRunning(task.id)) {
