@@ -720,6 +720,12 @@ export function migrateTasks(fn: (task: Task) => boolean): number {
 }
 
 export function deleteTask(id: string) {
+  try {
+    fs.rmSync(eventsFile(id), { force: true });
+  } catch (e) {
+    console.error(`store: cannot remove the chat of deleted task ${id}: ${e instanceof Error ? e.message : e}`);
+    throw e;
+  }
   tasks = tasks.filter((t) => t.id !== id);
   byId = new Map(tasks.map((t) => [t.id, t]));
   dropEvents(id);
@@ -727,11 +733,6 @@ export function deleteTask(id: string) {
   unwritten.delete(id);
   broken.delete(id);
   produced.delete(id);
-  try {
-    fs.rmSync(eventsFile(id), { force: true });
-  } catch (e) {
-    console.error(`store: cannot remove the chat of deleted task ${id}: ${e instanceof Error ? e.message : e}`);
-  }
   for (const m of [askIndex, lastAt, revs]) m.delete(id);
   taskFile.forget(id);
   // Its published pages (publish.ts) go with it: their links stop working.
