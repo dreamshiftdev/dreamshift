@@ -128,3 +128,16 @@ test('list and show across all three stores', async () => {
   assert.deepEqual(cx.messages.map((m) => m.text), ['Add rate limits', 'Added.'])
   assert.equal(await showSession('claude', '../etc/passwd', { home }), null)
 })
+
+test('Claude Code: a session copied into several folders (the desktop app\'s scratch workspaces) is listed once', async () => {
+  const home = fakeHome()
+  const src = path.join(home, '.claude/projects/-Users-a-app/aaaaaaaa-1111.jsonl')
+  for (const ws of ['-scratch-1', '-scratch-2', '-scratch-3']) {
+    const dir = path.join(home, '.claude', 'projects', ws)
+    fs.mkdirSync(dir, { recursive: true })
+    fs.copyFileSync(src, path.join(dir, 'aaaaaaaa-1111.jsonl'))
+  }
+  const list = await listSessions({ home })
+  assert.equal(list.filter((s) => s.id === 'aaaaaaaa-1111').length, 1)
+  assert.equal((await showSession('claude', 'aaaaaaaa-1111', { home })).title, 'Login page')
+})

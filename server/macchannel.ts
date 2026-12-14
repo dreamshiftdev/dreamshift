@@ -33,7 +33,7 @@ import { DATA_DIR, addEvent, broadcast, getEvents, getTask, listTasks, patchEven
 import { turnMcpTokenOk } from './authz.ts';
 import { mcpDispatch } from './mcpdispatch.ts';
 import { afterCardCommand } from './asks.ts';
-import { type MacAction, actionLabel } from './macactions.ts';
+import { type MacAction, OUTPUT_MAX, actionLabel, outputMaxOf } from './macactions.ts';
 import type { RelayRequest } from './passkey.ts';
 import { type GuardScope, scopeOf } from './macguardsig.ts';
 import { type CuaConnector, cuaConnector, spawnAllowed } from './computercua.ts';
@@ -52,7 +52,6 @@ const LOG = path.join(DATA_DIR, 'mac-log.jsonl');
 export const ITEMS_EVENTS = ['items-hello', 'items-sync', 'items-local', 'items-share', 'items-cannot'];
 
 export const MAX_MS = 10 * 60_000;
-const OUTPUT_MAX = 20_000;
 
 /** The person's key in mac.json and the connection map: their id, or "" in single-user mode. */
 const keyOf = (person: string | null) => person ?? '';
@@ -901,7 +900,7 @@ function attach(ws: WebSocket, person: string | null, node: MacNode) {
       jobs.get(jk)!.delete(m.id);
       clearTimeout(job.timer);
       if (job.away) clearTimeout(job.away);
-      job.resolve({ exitCode: typeof m.exitCode === 'number' ? m.exitCode : null, output: String(m.output ?? '').slice(-OUTPUT_MAX), ms: Number(m.ms) || 0, mac: conn.host, ...(m.error ? { error: String(m.error).slice(0, 500) } : {}) });
+      job.resolve({ exitCode: typeof m.exitCode === 'number' ? m.exitCode : null, output: String(m.output ?? '').slice(-(job.msg.t === 'action' ? outputMaxOf(job.msg.name) : OUTPUT_MAX)), ms: Number(m.ms) || 0, mac: conn.host, ...(m.error ? { error: String(m.error).slice(0, 500) } : {}) });
     }
   });
   ws.on('close', () => {
