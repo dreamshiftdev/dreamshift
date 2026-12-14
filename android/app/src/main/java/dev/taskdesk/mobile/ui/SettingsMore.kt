@@ -578,6 +578,7 @@ internal fun LazyListScope.sharedLinksBlock(api: Api) {
         val p = LocalPalette.current
         val scope = rememberCoroutineScope()
         val clipboard = LocalClipboardManager.current
+        val uri = androidx.compose.ui.platform.LocalUriHandler.current
         var shares by remember { mutableStateOf<List<SharesPage.Share>?>(null) }
         suspend fun load() { shares = runCatching { json.decodeFromString(SharesPage.serializer(), api.call("/api/mesh/shares")).shares }.getOrNull() ?: shares ?: emptyList() }
         LaunchedEffect(Unit) { load() }
@@ -592,6 +593,8 @@ internal fun LazyListScope.sharedLinksBlock(api: Api) {
                         Text(s.label, color = p.ink)
                         Text(if (s.people.isNotEmpty()) tr("Port {port} · {people}", "port" to s.port, "people" to s.people.joinToString(", ")) else tr("Port {port} · Only you", "port" to s.port), style = MaterialTheme.typography.bodySmall, color = p.inkFaint)
                         Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            // Open, Copy link and Stop, as on the web (web/Network.tsx) and the iPhone.
+                            TextButton(onClick = { runCatching { uri.openUri(s.link) } }) { Text(tr("Open")) }
                             TextButton(onClick = { clipboard.setText(AnnotatedString(s.link)) }) { Text(tr("Copy link")) }
                             TextButton(onClick = { scope.launch { runCatching { api.call("/api/mesh/shares/${java.net.URLEncoder.encode(s.id, "UTF-8")}", "DELETE") }; load() } }) { Text(tr("Stop"), color = p.danger) }
                         }

@@ -1,7 +1,7 @@
 import CoreImage.CIFilterBuiltins
 import SwiftUI
 
-/// Settings › Environments, with the same devices in the map and the list.
+/// Settings › Environments, with the same devices in the map and the list, plus Load.
 struct DevicesView: View {
     @EnvironmentObject var store: Store
     @State private var mesh: MeshPage?
@@ -57,6 +57,18 @@ struct DevicesView: View {
                     ProgressView()
                 }
                 if let m = mac, m.paired != nil { placementSection(m) }
+                // Load: is this server big enough for its agents (the web's row under Where new tasks run, web/Load.tsx).
+                if store.pairing?.isDemo != true {
+                    Section {
+                        NavigationLink { LoadView().environmentObject(store) } label: {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(tr("Load"))
+                                Text(Host.isServer ? tr("Is this server big enough for its agents?") : tr("Is this computer big enough for its agents?"))
+                                    .font(.caption).foregroundStyle(.secondary)
+                            }
+                        }
+                    }
+                }
                 NetworkSections(reload: reloadNetwork, onMesh: { mesh = $0 }, requestedJoin: $joinKind)
             }
             .onChange(of: error) { _, e in if e != nil { withAnimation { proxy.scrollTo("top-error", anchor: .top) } } }
@@ -112,6 +124,8 @@ struct DevicesView: View {
             if mesh?.on == true {
                 Button(tr("Add phone"), systemImage: "iphone") { joinKind = "phone" }
                 Button(tr("Add computer"), systemImage: "laptopcomputer") { joinKind = "desktop" }
+            } else if mesh != nil, store.pairing?.isDemo != true {
+                Button(tr("Add phone"), systemImage: "iphone") { joinKind = "pair" }
             }
             Button(tr("Add server"), systemImage: "server.rack") { addingServer = true }
             if admin {

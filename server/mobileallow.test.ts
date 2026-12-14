@@ -363,3 +363,11 @@ test('Settings › Maintenance parity: the phone reads every device version and 
   // The server's own channel stays POST /api/server-update; a computer's local route is not the phone's.
   assert.equal(ok('POST', '/api/update-channel'), false);
 });
+
+test('Settings › Environments: Load (read only) and the pairing link (GET only); the rest of /api/system and /api/mobile stays off', () => {
+  assert.equal(allowed('GET', ['api', 'system', 'history']), true);
+  assert.equal(allowed('GET', ['api', 'mobile', 'pair']), true);
+  for (const [m, p] of [['POST', 'system/history'], ['GET', 'system'], ['POST', 'system/fix'], ['GET', 'system/history/x'], ['POST', 'mobile/pair'], ['POST', 'mobile/token'], ['GET', 'mobile/token'], ['GET', 'mobile/pair/x']] as const) {
+    assert.equal(allowed(m, ['api', ...p.split('/')]), false, `${m} ${p}`);
+  }
+});
