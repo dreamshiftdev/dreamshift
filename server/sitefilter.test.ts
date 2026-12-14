@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { blockedSite, cookiesForSite, normSite, onSite, siteOf, sitesOf, storageForSite, type Cookie } from './sitefilter.ts';
+import { blockedSite, cookiesForSite, isPublicSuffix, normSite, onSite, siteOf, sitesOf, storageForSite, type Cookie } from './sitefilter.ts';
 
 test('siteOf: the registrable site of a host', () => {
   assert.equal(siteOf('.app.stripe.com'), 'stripe.com');
@@ -20,6 +20,30 @@ test('normSite: what the person types', () => {
   assert.equal(normSite(''), null);
   assert.equal(normSite('no spaces.com x'), null);
   assert.equal(normSite('localhost'), null);
+});
+
+test('a public suffix is not a site: every subdomain below it is a different owner', () => {
+  for (const suffix of ['github.io', 'vercel.app', 'co.uk', 'com.au', 'https://github.io/alice']) assert.equal(normSite(suffix), null, suffix);
+  assert.equal(normSite('alice.github.io'), 'alice.github.io');
+  assert.equal(normSite('example.co.uk'), 'example.co.uk');
+  assert.equal(isPublicSuffix('github.io'), true);
+  assert.equal(isPublicSuffix('co.uk'), true);
+  assert.equal(isPublicSuffix('alice.github.io'), false);
+  assert.equal(isPublicSuffix('example.co.uk'), false);
+  assert.equal(isPublicSuffix('stripe.com'), false);
+  // The accept side refuses one too, so a suffix can never collect every subdomain's cookies.
+  assert.ok(blockedSite('github.io'));
+  assert.ok(blockedSite('co.uk'));
+  assert.equal(blockedSite('alice.github.io'), null);
+});
+
+test('Google, YouTube and Gmail under a country suffix never leave by handoff either', () => {
+  assert.ok(blockedSite('google.de'));
+  assert.ok(blockedSite('accounts.google.co.uk'));
+  assert.ok(blockedSite('youtube.de'));
+  assert.ok(blockedSite('gmail.co.uk'));
+  assert.equal(blockedSite('notgoogle.com'), null);
+  assert.equal(blockedSite('youtube.example.com'), null, 'a subdomain of another site is not YouTube');
 });
 
 test('onSite: the site and its subdomains, nothing that only ends the same', () => {

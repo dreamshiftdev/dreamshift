@@ -28,6 +28,15 @@ export function siteOf(domain: string): string {
   return parts.slice(-2).join('.');
 }
 
+/** True when the host is a public suffix itself ("github.io", "co.uk"): every subdomain below it is a different
+ * owner, so it is never one site and must not be handed off as one. */
+export function isPublicSuffix(host: string): boolean {
+  const h = bareHost(host);
+  if (SHARED_SUFFIXES.includes(h)) return true;
+  const parts = h.split('.');
+  return parts.length === 2 && parts[1].length === 2 && TWO_LEVEL.has(parts[0]);
+}
+
 /** A site the person may type: "https://Stripe.com/login" → "stripe.com". Null when it is not a usable site. */
 export function normSite(input: string): string | null {
   let s = input.trim().toLowerCase();
@@ -39,7 +48,8 @@ export function normSite(input: string): string | null {
   }
   s = bareHost(s.split('/')[0]);
   if (!/^[a-z0-9.-]+$/.test(s) || !s.includes('.') || s.startsWith('.') || s.includes('..')) return null;
-  return siteOf(s);
+  const site = siteOf(s);
+  return isPublicSuffix(site) ? null : site;
 }
 
 /** True when a cookie/storage host belongs to the site (the site itself or a subdomain of it). */
@@ -52,7 +62,12 @@ export function onSite(domain: string, site: string): boolean {
 /** Why a site may not be handed off, or null when it may. */
 export function blockedSite(site: string): string | null {
   const s = bareHost(site);
-  if (NEVER.some((n) => onSite(s, n))) return `${s} is an account or email login: sign in to it on the server directly (live view), never by handoff.`;
+  if (isPublicSuffix(s)) return `${s} is a public suffix, not one site: every subdomain below it belongs to someone else. Name the site itself, for example alice.${s}.`;
+  // Google, YouTube and Gmail under any country suffix (google.de, accounts.google.co.uk) are the same account
+  // login as google.com, so they never leave by handoff either.
+  const label = siteOf(s).split('.')[0];
+  if (NEVER.some((n) => onSite(s, n)) || label === 'google' || label === 'youtube' || label === 'gmail')
+    return `${s} is an account or email login: sign in to it on the server directly (live view), never by handoff.`;
   return null;
 }
 
