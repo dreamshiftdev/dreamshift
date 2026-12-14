@@ -498,6 +498,9 @@ async function main() {
         // by accident: on a terminal it needs --show.
         if (!name) throw new Error('taskdesk secret get <NAME> [--service s]')
         checkItem(service, name)
+        // The link to Taskdesk and the gateway's key are the kit's own: a program gets a connector's key through
+        // `taskdesk headers`, never these two in the clear.
+        if (service === DEFAULT_SERVICE && (name === LINK_NAME || name === TOKEN_NAME)) throw new Error(`${name} is the kit's own key: it is not handed out.`)
         let v
         try {
           v = readValueOrThrow(service, name)

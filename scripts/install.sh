@@ -473,3 +473,5 @@ echo "Log: ~/.taskdesk/service.log. The welcome tour starts on the first open."
 if [ "$JOINING" = 0 ]; then
   echo "Have a Taskdesk server? Paste its invite link (taskdesk://join?…) in the app: the welcome tour's "Taskdesk is already on my server", or File › Server › Add Server…"
 fi
+echo
+echo "Taskdesk is open source. If it saves you time, a star helps others find it: https://github.com/taskdeskdev/taskdesk"
