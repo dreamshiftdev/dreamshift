@@ -450,6 +450,12 @@ export const DE_SERVER: Record<string, string> = {
   '"new" (as the whole mail) starts a fresh chat, "stop" stops what I am doing, "help" shows this': '„new“ (als ganze Mail) startet einen neuen Chat, „stop“ stoppt, was ich gerade tue, „help“ zeigt das hier',
   'OK, the next message starts a fresh chat.': 'OK, die nächste Nachricht startet einen neuen Chat.',
   'Stopped.': 'Gestoppt.',
+  // The command menus Telegram (setMyCommands, language_code de) and Discord (description_localizations) show
+  'Start a fresh chat': 'Einen neuen Chat starten',
+  'Stop what the agent does': 'Stoppen, was der Agent tut',
+  'Stop what the agent is doing': 'Stoppen, was der Agent gerade tut',
+  'What I can do': 'Was ich kann',
+  'What you can write here': 'Was du hier schreiben kannst',
   'That question is closed already.': 'Diese Frage ist schon geschlossen.',
   '⚠️ Taskdesk could not take this message ({error}).': '⚠️ Taskdesk konnte diese Nachricht nicht annehmen ({error}).',
   '⚠️ Taskdesk could not start the chat ({error}).': '⚠️ Taskdesk konnte den Chat nicht starten ({error}).',

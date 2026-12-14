@@ -14,6 +14,14 @@ import { MEDIA_MAX, readMediaFor } from './routes/media.ts';
 import { addChannelApi } from './routes/channels.ts';
 import { getPerson, isMultiplayer } from './people.ts';
 import { claimCode, inOrder, inbound, keyOf, linkCode, ownWords, personOfKey, registerChannel, saveFile, say, store, type Channel } from './channels.ts';
+import { serverTextIn } from '../web/i18n/server.ts';
+
+/** The bot's command menu (setMyCommands); German comes from web/i18n/de/server.ts. */
+const TG_COMMANDS = [
+  { command: 'new', description: 'Start a fresh chat' },
+  { command: 'stop', description: 'Stop what the agent does' },
+  { command: 'help', description: 'What I can do' },
+];
 
 /** `names`: how each allowed account calls itself ("Ada (@ada)"), shown next to its id in Settings. */
 type Config = { allow: string[]; names?: Record<string, string>; chatId: string | null; bot: string | null; botId: string | null; offset: number };
@@ -171,7 +179,9 @@ async function connect(person: string | null) {
       if (conn.state !== 'connected') {
         // Long polling and a webhook exclude each other: a webhook left from elsewhere would block getUpdates.
         await call(sec.token, 'deleteWebhook', {});
-        await call(sec.token, 'setMyCommands', { commands: [{ command: 'new', description: 'Start a fresh chat' }, { command: 'stop', description: 'Stop what the agent does' }, { command: 'help', description: 'What I can do' }] }).catch(() => {});
+        await call(sec.token, 'setMyCommands', { commands: TG_COMMANDS }).catch(() => {});
+        // Telegram shows the menu in the language of the person's Telegram app: German gets its own.
+        await call(sec.token, 'setMyCommands', { commands: TG_COMMANDS.map((c) => ({ ...c, description: serverTextIn('de', c.description) })), language_code: 'de' }).catch(() => {});
         conn.state = 'connected';
         conn.error = undefined;
         console.log(`[telegram] ${key}: connected as @${cfg.bot}`);
