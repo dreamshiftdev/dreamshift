@@ -429,17 +429,34 @@ export function isViewOnly() {
   return viewOnly;
 }
 
+const inFlightGets = new Map<string, Promise<unknown>>();
+
 async function call<T>(method: string, url: string, body?: unknown, timeoutMs?: number): Promise<T> {
   if (method !== 'GET' && viewOnly) throw new Error(VIEW_ONLY);
-  const res = await fetch(url, {
-    method,
-    headers: { 'x-taskdesk': '1', ...(body ? { 'content-type': 'application/json' } : {}) },
-    body: body ? JSON.stringify(body) : undefined,
-    ...(timeoutMs ? { signal: AbortSignal.timeout(timeoutMs) } : {}),
-  });
-  const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error((data as { error?: string }).error ?? `HTTP ${res.status}`);
-  return data as T;
+  // Coalesce identical concurrent GET requests (e.g. startup calls to /api/settings, /api/setup, /api/account)
+  // so they share one HTTP round-trip instead of saturating the browser's connection pool.
+  if (method === 'GET' && !body && !timeoutMs) {
+    const existing = inFlightGets.get(url);
+    if (existing) return existing as Promise<T>;
+  }
+  const run = (async () => {
+    const res = await fetch(url, {
+      method,
+      headers: { 'x-taskdesk': '1', ...(body ? { 'content-type': 'application/json' } : {}) },
+      body: body ? JSON.stringify(body) : undefined,
+      ...(timeoutMs ? { signal: AbortSignal.timeout(timeoutMs) } : {}),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error((data as { error?: string }).error ?? `HTTP ${res.status}`);
+    return data as T;
+  })();
+  if (method === 'GET' && !body && !timeoutMs) {
+    inFlightGets.set(url, run);
+    run.finally(() => {
+      if (inFlightGets.get(url) === run) inFlightGets.delete(url);
+    });
+  }
+  return run;
 }
 
 /** A GET that answers with a list: anything else throws (lists.ts). */

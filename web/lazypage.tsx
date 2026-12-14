@@ -21,12 +21,21 @@ export function PageSkeleton({ label }: { label?: string } = {}) {
   );
 }
 
-export function lazyPage<P extends object>(load: () => Promise<ComponentType<P>>, fallback?: ReactNode): (props: P) => JSX.Element {
-  const Page = lazy(async () => ({ default: await load() }));
-  const Lazy = (props: P) => (
+export type LazyPage<P extends object> = ((props: P) => JSX.Element) & { preload: () => void };
+
+export function lazyPage<P extends object>(load: () => Promise<ComponentType<P>>, fallback?: ReactNode): LazyPage<P> {
+  let pending: Promise<{ default: ComponentType<P> }> | null = null;
+  const loadOnce = () => (pending ??= load().then((c) => ({ default: c })));
+  const Page = lazy(loadOnce);
+  const Lazy = ((props: P) => (
     <Suspense fallback={fallback ?? <PageSkeleton />}>
       <Page {...(props as P & JSX.IntrinsicAttributes)} />
     </Suspense>
-  );
+  )) as LazyPage<P>;
+  Lazy.preload = () => {
+    void loadOnce().catch(() => {
+      pending = null;
+    });
+  };
   return Lazy;
 }

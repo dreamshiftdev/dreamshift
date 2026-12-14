@@ -352,7 +352,8 @@ internal fun ImportComputerPage(vm: VaultModel, onBack: () -> Unit) {
 ) {
     @Serializable data class Vault(val slug: String = "", val name: String = "", val level: String = "", val from: From? = null)
     @Serializable data class From(val vault: String = "", val sync: Boolean = false, val at: Double? = null, val error: String? = null)
-    @Serializable data class Computer(val publicKey: String = "", val host: String = "", val online: Boolean = false, val linked: Boolean = false)
+    /** `mac`: its channel id (which computer Give phone {n} vaults goes to); `toShare`: vaults only it holds. */
+    @Serializable data class Computer(val publicKey: String = "", val host: String = "", val mac: String? = null, val online: Boolean = false, val linked: Boolean = false, val toShare: Int = 0)
     @Serializable data class Connected(val slug: String = "", val name: String = "", val manager: String = "", val tier: String = "")
 }
 
@@ -361,8 +362,9 @@ internal suspend fun loadPwWeb(vm: VaultModel): PwWeb? = runCatching { json.deco
 /** The vault levels as the web names them (web/PasswordVaults.tsx LEVEL), English keys. */
 private val LEVELS = listOf("free" to "Fills at once", "approval" to "Asks you", "never" to "Never for agents") // i18n-ignore: translated where shown
 
-/** Your vaults' two rows: New vault (a name and a level, POST /api/passwords/vault) and Import (an export file of another
- *  password manager: a preview, the vault, then POST /api/passwords/import). `reload`: the lists again after a change. */
+/** Your vaults' two rows: New vault (a name and a level, POST /api/passwords/vault) and Import, like the web's: pick the
+ *  password manager (PwAppChooser), its export steps (PwAppSteps), the file from the phone's files, a preview, the vault,
+ *  then POST /api/passwords/import. `reload`: the lists again after a change. */
 @Composable
 internal fun VaultActions(vm: VaultModel, web: PwWeb?, reload: () -> Unit) {
     val p = LocalPalette.current
@@ -374,7 +376,9 @@ internal fun VaultActions(vm: VaultModel, web: PwWeb?, reload: () -> Unit) {
     var busy by remember { mutableStateOf(false) }
     // Right after an import into a vault that fills at once: Move to a protected vault… (its suggested items).
     var split by remember { mutableStateOf<Triple<String, String, List<dev.taskdesk.mobile.vault.PwSplit>>?>(null) }
-    val pick = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+    var choosing by remember { mutableStateOf(false) }
+    var app by remember { mutableStateOf<PwApp?>(null) }
+    val pick = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri == null) return@rememberLauncherForActivityResult
         val name = runCatching { ctx.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c -> if (c.moveToFirst()) c.getString(0) else null } }.getOrNull() ?: "export.csv" // i18n-ignore: a file name
         val data = runCatching { ctx.contentResolver.openInputStream(uri)?.use { it.readBytes() } }.getOrNull()
@@ -390,8 +394,10 @@ internal fun VaultActions(vm: VaultModel, web: PwWeb?, reload: () -> Unit) {
     }
     Row(Modifier.padding(horizontal = 16.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         TextButton(onClick = { creating = true }, enabled = web?.available == true) { Text(tr(SettingsTree.Passwords.NEW_VAULT)) }
-        TextButton(onClick = { pick.launch("*/*") }, enabled = web?.available == true && web.vaults.isNotEmpty() && !busy) { Text(if (busy) tr("Reading…") else tr(SettingsTree.Passwords.IMPORT)) }
+        TextButton(onClick = { choosing = true }, enabled = web?.available == true && web.vaults.isNotEmpty() && !busy) { Text(if (busy) tr("Reading…") else tr(SettingsTree.Passwords.IMPORT)) }
     }
+    if (choosing) PwAppChooser(onPick = { choosing = false; app = it }, onDismiss = { choosing = false })
+    app?.takeIf { preview == null }?.let { a -> PwAppSteps(a, busy, onPickFile = { pick.launch(arrayOf("*/*")) }, onChange = { app = null; choosing = true }, onDismiss = { app = null }) }
     if (creating) {
         var name by remember { mutableStateOf("") }
         var level by remember { mutableStateOf("approval") }
@@ -427,7 +433,7 @@ internal fun VaultActions(vm: VaultModel, web: PwWeb?, reload: () -> Unit) {
     val f = file
     if (pv != null && f != null) {
         var into by remember { mutableStateOf(web?.vaults?.firstOrNull()?.slug ?: "") }
-        val close = { preview = null; file = null }
+        val close = { preview = null; file = null; app = null }
         AlertDialog(
             onDismissRequest = close,
             title = { Text(tr("Import")) },
@@ -435,6 +441,12 @@ internal fun VaultActions(vm: VaultModel, web: PwWeb?, reload: () -> Unit) {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(tr("Export file"), style = MaterialTheme.typography.labelMedium, color = p.inkFaint)
                     val n = { k: String -> pv[k]?.jsonPrimitive?.intOrNull ?: 0 }
+                    // A file of another app's export: read as what it is, and said so (as on the web).
+                    val format = pv["format"]?.jsonPrimitive?.contentOrNull
+                    val a = app
+                    if (a != null && format != null && a.id != "other" && format !in a.formats) {
+                        Text(tr("This file is a {format} export, not {app}. Taskdesk reads it as what it is.", "format" to (pv["label"]?.jsonPrimitive?.contentOrNull ?: format).replace(Regex(" \\(.*\\)$"), ""), "app" to tr(a.name)), style = MaterialTheme.typography.bodySmall, color = p.warn)
+                    }
                     Text("${pv["label"]?.jsonPrimitive?.contentOrNull ?: f.first} · ${tr("{n} logins", "n" to n("logins"))}" + (if (n("cards") > 0) " · " + tr("{n} cards", "n" to n("cards")) else "") + (if (n("notes") > 0) " · " + tr("{n} notes", "n" to n("notes")) else "")) // i18n-ignore: its parts go through tr()
                     Text(tr("Into vault"), style = MaterialTheme.typography.labelMedium, color = p.inkFaint)
                     web?.vaults.orEmpty().forEach { v ->
@@ -461,7 +473,7 @@ internal fun VaultActions(vm: VaultModel, web: PwWeb?, reload: () -> Unit) {
                             .onFailure { vm.note.value = Note(false, it.message ?: tr("Failed.")) }
                         reload()
                     }
-                }) { Text(tr("Import")) }
+                }) { Text(tr("Import {n}", "n" to listOf("logins", "cards", "notes").sumOf { pv[it]?.jsonPrimitive?.intOrNull ?: 0 })) }
             },
             dismissButton = { TextButton(onClick = close) { Text(tr("Cancel")) } },
         )
@@ -469,10 +481,11 @@ internal fun VaultActions(vm: VaultModel, web: PwWeb?, reload: () -> Unit) {
     split?.let { (slug, name, sg) -> SplitDialog(vm, slug, name, sg) { moved -> split = null; if (moved) reload() } }
 }
 
-/** Your devices: this phone and each computer that keeps its own key of the vaults that ask you (read only here; setting
- *  a computer up happens on it), then Website logins on your computer (`website`, where a computer is linked). `web`
- *  null: the server has no vaults of its own; only Website logins shows. */
-internal fun LazyListScope.devicesBlock(web: PwWeb?, website: (@Composable () -> Unit)?) {
+/** Your devices: this phone and each computer that keeps its own key of the vaults that ask you, each with the web's
+ *  Give phone {n} vaults and Remove (ComputerActions; setting a computer up happens on it), then Website logins on your
+ *  computer (`website`, where a computer is linked). `web` null: the server has no vaults of its own; only Website logins
+ *  shows. */
+internal fun LazyListScope.devicesBlock(web: PwWeb?, vm: VaultModel, reload: () -> Unit, website: (@Composable () -> Unit)?) {
     if (web == null && website == null) return
     val P = SettingsTree.Passwords
     item { Head(tr(P.DEVICES)) }
@@ -492,6 +505,7 @@ internal fun LazyListScope.devicesBlock(web: PwWeb?, website: (@Composable () ->
                         Text(c.host, color = p.ink, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
                         Text(if (c.online) tr("Online") else tr("Offline"), style = MaterialTheme.typography.bodySmall, color = if (c.online) p.live else p.inkFaint)
                     }
+                    ComputerActions(vm, c, reload)
                 }
             }
         }
@@ -604,4 +618,67 @@ internal fun LazyListScope.sharedLinksBlock(api: Api) {
         }
     }
     item { Foot(tr("Local ports shared only on this server's network. They do not work outside the network.")) }
+}
+
+/** A computer's actions in Your devices, as on the web: Give phone {n} vaults (the computer seals the vaults only it holds
+ *  to this phone's key; it asks there first, so the answer can take minutes: POST /api/site-logins/computer/share) and
+ *  Remove (its copies of the vaults go, the other devices keep theirs: asked here, then the phone's own approval;
+ *  POST /api/site-logins/mac/remove). */
+@Composable
+private fun ComputerActions(vm: VaultModel, c: PwWeb.Computer, reload: () -> Unit) {
+    val p = LocalPalette.current
+    val scope = rememberCoroutineScope()
+    var busy by remember { mutableStateOf<String?>(null) }
+    var removing by remember { mutableStateOf(false) }
+    Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+        if (c.linked && c.toShare > 0) {
+            TextButton(enabled = busy == null && c.online, onClick = {
+                busy = "share"
+                scope.launch {
+                    runCatching { json.parseToJsonElement(vm.raw("/api/site-logins/computer/share", "POST", c.mac?.let { mapOf("mac" to it) } ?: emptyMap(), long = true)).jsonObject }
+                        .onSuccess { r ->
+                            val error = r["error"]?.jsonPrimitive?.contentOrNull
+                            val shared = r["shared"]?.jsonPrimitive?.intOrNull ?: 0
+                            vm.note.value = when {
+                                error != null -> Note(false, error)
+                                shared > 0 -> Note(true, tr("Your phone has the vaults of {host} now.", "host" to c.host))
+                                else -> Note(false, tr("{host} did not give any vault. Approve it there, then try again.", "host" to c.host))
+                            }
+                        }
+                        .onFailure { vm.note.value = Note(false, it.message ?: tr("Failed.")) }
+                    busy = null
+                    reload()
+                }
+            }) {
+                if (busy == "share") {
+                    CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
+                    Text("  " + tr("Waiting for {host}…", "host" to c.host)) // i18n-ignore: spacing; the text goes through tr()
+                } else Text(tr("Give phone {n} vaults", "n" to c.toShare))
+            }
+        }
+        TextButton(enabled = busy == null, onClick = { removing = true }) { Text(tr("Remove"), color = p.danger) }
+    }
+    if (c.linked && c.toShare > 0 && !c.online) Text(tr("{host} is offline: open Taskdesk there to give your phone its vaults.", "host" to c.host), style = MaterialTheme.typography.bodySmall, color = p.warn)
+    if (removing) AlertDialog(
+        onDismissRequest = { removing = false },
+        title = { Text(tr("Remove {host}?", "host" to c.host)) },
+        text = { Text(tr("Remove this computer: its copies of your vaults go, your other devices keep theirs")) },
+        confirmButton = {
+            TextButton(onClick = {
+                removing = false
+                scope.launch {
+                    // A destructive change of the vaults' keys: the phone's owner confirms it (fingerprint, face or screen lock).
+                    val ok = runCatching { dev.taskdesk.mobile.secure.Auth.confirm(tr("Remove {host} from your vaults", "host" to c.host), c.host) }
+                    if (ok.isFailure) { ok.exceptionOrNull()?.takeIf { it !is dev.taskdesk.mobile.secure.Cancelled }?.let { vm.note.value = Note(false, it.message ?: tr("Failed.")) }; return@launch }
+                    busy = "remove"
+                    runCatching { vm.raw("/api/site-logins/mac/remove", "POST", mapOf("publicKey" to c.publicKey)) }
+                        .onSuccess { vm.note.value = Note(true, tr("{host} removed: its copies are gone, your other devices keep approving.", "host" to c.host)) }
+                        .onFailure { vm.note.value = Note(false, it.message ?: tr("Failed.")) }
+                    busy = null
+                    reload()
+                }
+            }) { Text(tr("Remove"), color = p.danger) }
+        },
+        dismissButton = { TextButton(onClick = { removing = false }) { Text(tr("Cancel")) } },
+    )
 }
