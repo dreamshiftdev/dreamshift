@@ -372,7 +372,7 @@ export class Store {
       .sort((a, b) => b.at - a.at)
   }
 
-  /** Notes that match the words of `query` (all words count, more is better), best first. Two-letter words count too ("AI", "Go", "db"). */
+  /** Notes that match the words of `query` (all words count, more is better), best first. Two-letter words count too ("AI", "Go", "db"), but only as the exact word. */
   search(query, { limit = 10, project = null } = {}) {
     const q = [...words(query, 2)]
     if (!q.length) return []
@@ -382,7 +382,8 @@ export class Store {
       const head = words(`${n.name} ${n.description}`, 2)
       const all = words(`${n.name} ${n.description} ${n.body}`, 2)
       let score = 0
-      for (const w of q) score += head.has(w) ? 3 : all.has(w) ? 1 : [...all].some((x) => x.startsWith(w) || w.startsWith(x)) ? 0.5 : 0
+      // Prefix matches only between words of 3+ letters: "go" must not hit "google" or "good".
+      for (const w of q) score += head.has(w) ? 3 : all.has(w) ? 1 : w.length > 2 && [...all].some((x) => x.length > 2 && (x.startsWith(w) || w.startsWith(x))) ? 0.5 : 0
       if (score > 0) hits.push({ name: n.name, description: n.description, type: n.type, updated: n.updated, project: n.project, score, excerpt: excerpt(n.body, q) })
     }
     return hits.sort((a, b) => b.score - a.score).slice(0, Math.max(1, Math.min(50, limit)))
