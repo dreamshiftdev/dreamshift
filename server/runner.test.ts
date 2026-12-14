@@ -627,6 +627,24 @@ test('a reply that fails again waits again (#2867)', async (t) => {
   assert.equal(cur.providerRetryAt?.claude, null);
 });
 
+test('a reply in the failed-turn wait lifts the skip of the task\'s own provider (#2867)', async (t) => {
+  const { resumeOnServerAccount } = await import('./runner.ts');
+  const accounts = await import('./accounts.ts');
+  // Given: on a clock ten minutes back, every Claude account is at its limit for one minute (over in real time).
+  const task = await failedWait(t, 'no claude here (reply lifts)');
+  t.mock.timers.enable({ apis: ['Date'], now: Date.now() - 10 * 60_000 });
+  accounts.serverLimitHit('test', Date.now() + 60_000);
+  // When: the reply finds no Claude account with room and waits at the limit; then the limit ends.
+  await send(task.id, 'go on', 'continue', 'person', undefined, { person: 'sam' });
+  t.mock.timers.tick(60_001);
+  const resumed = resumeOnServerAccount();
+  t.mock.timers.reset();
+  // Then
+  assert.equal(resumed, 1);
+  // The resumed turn settles before the next test.
+  await until('the resumed turn settles', () => starts(task.id, 'claude') === 2 && !store.getTask(task.id)!.busy);
+});
+
 test('only a pay-per-use provider besides the failed one: the error card with its reason (#2867)', async (t) => {
   // Given: Sam's Codex bills an API key (pay per use), so no subscription could take over from Claude.
   const file = path.join(data, 'providers.json');

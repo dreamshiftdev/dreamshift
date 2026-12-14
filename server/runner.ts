@@ -1627,9 +1627,12 @@ async function runTurn(task0: Task, text: string, mode: Mode, by: UserBy, askId?
   running.set(task.id, run);
   run.inbox.held.push(...after);
   // An explain click keeps the task where it is (its open question or done card stays live while the agent answers).
+  // A turn lifts the skip of the provider it starts on, whoever starts it; the one place that tidies the map.
+  const skipped = Object.entries(task0.providerRetryAt ?? {}).filter(([id]) => id !== (task0.provider || 'claude') && skips(task0, id));
   updateTask(task.id, {
     busy: true,
     turnStartedAt: Date.now(),
+    providerRetryAt: skipped.length ? Object.fromEntries(skipped) : null,
     limitLogin: null,
     limitNoModel: null,
     limitSignedOut: null,
@@ -3929,10 +3932,6 @@ async function settleTurn(taskId: string, run: Run) {
   // A turn on the account worked: a problem noted on it before is over (multiplayer).
   if (!outcome.error && !outcome.limit && !outcome.aborted && isServer() && getProvider(task.provider).kind === 'claude') accountWorked(run.account ?? null);
   if (task.status === 'archived') return;
-  if (task.providerRetryAt && !outcome.error && !outcome.limit && !outcome.aborted) {
-    const active = Object.entries(task.providerRetryAt).filter(([id]) => id !== (task.provider || 'claude') && skips(task, id));
-    updateTask(task.id, { providerRetryAt: active.length ? Object.fromEntries(active) : null });
-  }
   // The person closes the computer (closeComputer): it moves the task and lets it go on, on the server; messages
   // that came meanwhile are in the chat it hands over.
   if (closingTasks.has(taskId)) {
