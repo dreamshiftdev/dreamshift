@@ -335,6 +335,40 @@ test('guard: hook matchers as in Claude Code: "Edit, Write" is a list of names, 
   assert.deepEqual(await g('Write', { file_path: 'a.txt', content: 'x' }), { block: 'no writes here' });
 });
 
+test('guard: a hook without "timeout" may run 600 s, as in Claude Code; its timeout and Stop end it with its children', async () => {
+  const home = fs.mkdtempSync(path.join(dir, 'home-'));
+  const work = fs.mkdtempSync(path.join(dir, 'work-'));
+  fs.mkdirSync(path.join(work, '.git'));
+  fs.mkdirSync(path.join(home, '.claude'));
+  fs.writeFileSync(path.join(home, '.claude', 'settings.json'), JSON.stringify({ hooks: { PreToolUse: [{ matcher: 'Bash', hooks: [{ type: 'command', command: 'npm test >&2 || exit 2' }, { type: 'command', command: 'exit 0', timeout: 5 }] }] } }));
+  assert.deepEqual(preToolHooks(work, home).map((h) => h.timeoutMs), [600_000, 5000]);
+  // A hook that started a child (a test run) and outlasts its timeout or Stop: the child ends too, the guard answers at once.
+  const env = process.env as Record<string, string>;
+  const pidFile = path.join(work, 'child.pid');
+  const slow = (timeoutMs: number) => [{ matcher: 'Bash', command: `sleep 30 & echo $! > '${pidFile}'; wait; exit 2`, timeoutMs, source: 'test' }];
+  const childGone = () => {
+    try {
+      process.kill(Number(fs.readFileSync(pidFile, 'utf8')), 0);
+      return false;
+    } catch {
+      return true;
+    }
+  };
+  let t0 = Date.now();
+  assert.equal(await loopGuard({ cwd: work, env, sessionId: 'loop-t', hooks: slow(1000) })('Bash', { command: 'git commit -m x' }), null);
+  assert.ok(Date.now() - t0 < 5000, `the guard took ${Date.now() - t0} ms with a 1 s hook timeout`);
+  await until("the timed-out hook's child to end", childGone);
+  fs.rmSync(pidFile);
+  const ac = new AbortController();
+  t0 = Date.now();
+  const stopped = loopGuard({ cwd: work, env, sessionId: 'loop-t', hooks: slow(600_000), signal: ac.signal })('Bash', { command: 'git commit -m x' });
+  await until('the hook to run', () => fs.existsSync(pidFile) && fs.readFileSync(pidFile, 'utf8').trim() !== '');
+  ac.abort();
+  await stopped;
+  assert.ok(Date.now() - t0 < 5000, `the guard took ${Date.now() - t0} ms after Stop`);
+  await until("the stopped hook's child to end", childGone);
+});
+
 test('a tool output cut through an emoji still goes out as valid JSON', async () => {
   // 1 + 20,000 emoji is 40,001 UTF-16 units: the cut to 30,000 keeps the first 15,000, which ends in half an emoji.
   const s = await fakeServer([{ calls: [{ name: 'Bash', args: { command: `"${process.execPath}" -e "process.stdout.write('a' + '🎉'.repeat(20000))"` } }] }, { text: 'Seen.' }]);
