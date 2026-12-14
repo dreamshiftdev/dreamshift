@@ -128,9 +128,10 @@ export type SegOption<T extends string> = { value: T; label: ReactNode; tip?: st
 export function Segmented<T extends string>({ value, onChange, options, label, tabs = false, as = "div", className }: { value: T; onChange: (v: T) => void; options: SegOption<T>[]; label?: string; tabs?: boolean; as?: "div" | "span" | "nav"; className?: string }) {
   const inner = (o: SegOption<T>) => (
     <>
-      {o.label}
+      {/* A narrow panel shrinks the segment: the label gives way (ellipsis) instead of spilling over its neighbours. */}
+      <span className="min-w-0 truncate">{o.label}</span>
       {o.kbd !== undefined && <Kbd hint>{o.kbd}</Kbd>}
-      {o.count !== undefined && <span className="seg-n">{o.count}</span>}
+      {o.count !== undefined && <span className="seg-n shrink-0">{o.count}</span>}
     </>
   );
   // Tabs over one view: Radix Tabs (arrow keys move and pick). One pick of a few: a ToggleGroup of radios.
