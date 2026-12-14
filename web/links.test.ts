@@ -108,3 +108,40 @@ test('safeHref: allows http(s), mailto, taskdesk, app routes and previews; rejec
   assert.equal(safeHref(null), null);
   assert.equal(safeHref(undefined), null);
 });
+
+test('link choice: In the app is a stored choice like the others', async () => {
+  const { isHow, linkChoice, rememberLinkChoice, forgetLinkChoice } = await import('./links.ts');
+  assert.equal(isHow('app'), true);
+  assert.equal(isHow('server'), true);
+  assert.equal(isHow('here'), true);
+  assert.equal(isHow('tab'), false);
+  assert.equal(isHow(null), false);
+  const store = () => {
+    const m = new Map<string, string>();
+    return { getItem: (k: string) => m.get(k) ?? null, setItem: (k: string, v: string) => void m.set(k, v), removeItem: (k: string) => void m.delete(k) };
+  };
+  const g = globalThis as { sessionStorage?: unknown; localStorage?: unknown };
+  const before = [g.sessionStorage, g.localStorage];
+  g.sessionStorage = store();
+  g.localStorage = store();
+  try {
+    assert.equal(linkChoice(), null);
+    rememberLinkChoice('app', 'forever');
+    assert.equal(linkChoice(), 'app');
+    rememberLinkChoice('server', 'session');
+    assert.equal(linkChoice(), 'server');
+    forgetLinkChoice();
+    assert.equal(linkChoice(), null);
+  } finally {
+    [g.sessionStorage, g.localStorage] = before;
+  }
+});
+
+test('usableHow: In the app opens a new tab where there is no preview for it', async () => {
+  const { usableHow } = await import('./links.ts');
+  assert.equal(usableHow('app', true), 'app');
+  assert.equal(usableHow('app', false), 'here');
+  assert.equal(usableHow('server', false), 'server');
+  assert.equal(usableHow('here', true), 'here');
+  assert.equal(usableHow(null, false), null);
+});

@@ -417,5 +417,22 @@
   "Versions": "Versionen",
   "The Taskdesk version and update channel of each of your devices that talked to this server in the last 30 days": "Die Taskdesk-Version und der Update-Kanal jedes deiner Geräte, das in den letzten 30 Tagen mit diesem Server gesprochen hat",
   "Not on the server's channel: keep server, desktop app and phone on one channel (Settings › Maintenance)": "Nicht auf dem Kanal des Servers: Halte Server, Desktop-App und Handy auf einem Kanal (Einstellungen › Wartung)",
-  "{computer} follows {channel} from its next update (never back to an older version)": "{computer} folgt {channel} ab seinem nächsten Update (nie zurück auf eine ältere Version)"
+  "{computer} follows {channel} from its next update (never back to an older version)": "{computer} folgt {channel} ab seinem nächsten Update (nie zurück auf eine ältere Version)",
+  "Open link": "Link öffnen",
+  "Open in the server browser": "Im Server-Browser öffnen",
+  "Ask each time": "Jedes Mal fragen",
+  "Use {path}": "{path} verwenden",
+  "Recent": "Zuletzt",
+  "Repositories": "Repositorys",
+  "No folder matches.": "Kein Ordner passt.",
+  "Search folders, or type a path": "Ordner suchen oder Pfad eingeben",
+  "Changed the voice settings": "Spracheingabe geändert",
+  "Anthropic doesn't tell Taskdesk the plan of some Claude accounts. Pick it for each, so the page knows what you pay.": "Anthropic nennt Taskdesk den Tarif einiger Claude-Konten nicht. Wähle ihn für jedes Konto, damit die Seite weiß, was du zahlst.",
+  "Anthropic doesn't tell Taskdesk the plan of some Claude accounts. An admin can pick it here.": "Anthropic nennt Taskdesk den Tarif einiger Claude-Konten nicht. Ein Admin kann ihn hier wählen.",
+  "{name} · {cost} a month": "{name} · {cost} pro Monat",
+  "Pick plan": "Tarif wählen",
+  "Set by hand on {date}. Anthropic doesn't say which plan this account has, so it may have changed since (an upgrade or downgrade).": "Am {date} von Hand gesetzt. Anthropic sagt nicht, welchen Tarif dieses Konto hat, daher kann er sich seitdem geändert haben (ein Up- oder Downgrade).",
+  "Automatic: {mode}": "Automatisch: {mode}",
+  "Where a link on a card or in a message opens; hold a link to open it another way once. This device only.": "Wo sich ein Link auf einer Karte oder in einer Nachricht öffnet; halte einen Link gedrückt, um ihn einmal anders zu öffnen. Nur dieses Gerät.",
+  "Links on cards and in messages. Hold a link on a card to open it another way once. This device only.": "Links auf Karten und in Nachrichten. Halte einen Link auf einer Karte gedrückt, um ihn einmal anders zu öffnen. Nur dieses Gerät."
 }

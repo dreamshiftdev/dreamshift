@@ -56,7 +56,7 @@ import { splitIssueKey } from "./issuekey.ts";
 import { cronText, Panel, schedTitle } from "./Panel.tsx";
 import { Connectors } from "./Connectors.tsx";
 import { PlacesDialog } from "./Places.tsx";
-import { LINK_EVENT, PREVIEW_LINK, linkChoice, linksInServerBrowser, localhostIsMac, openExternal, openLinkAs, previewable, safeHref, serverBrowserUrl, forgetLinkChoice } from "./links.ts";
+import { APP_LINK, LINK_EVENT, PREVIEW_LINK, linkChoice, linksInServerBrowser, localhostIsMac, openExternal, openLinkAs, previewable, safeHref, serverBrowserUrl, forgetLinkChoice } from "./links.ts";
 import { LinkChoicePopup } from "./LinkChoice.tsx";
 import { ArtifactPane, DEV_RESTART, ELEMENT_PICK, PREVIEW_FULL, PREVIEW_SHOT } from "./Artifact.tsx";
 import { isFilePreview } from "./framehost.ts";
@@ -5453,9 +5453,9 @@ export function App() {
     return () => window.removeEventListener("taskdesk:browser", on);
   }, []);
   // Server mode: a link of a task that runs on the server opens where the person chose (links.ts `linkChoice`: the
-  // server browser or this device); without a remembered choice a click asks in the same popup as a card's link chip,
-  // and ⌥-click always asks. ⌘, Ctrl, ⇧ or the middle button open it on this device. The number keys and the link
-  // picker come as LINK_EVENT.
+  // server browser, this device or, in the desktop app, the preview); without a remembered choice a click asks in the
+  // same popup as a card's link chip, and ⌥-click always asks. ⌘, Ctrl, ⇧ or the middle button open it on this
+  // device. The number keys and the link picker come as LINK_EVENT.
   const linksToServer = linksInServerBrowser(server, task, !!task && isMine(task));
   const linksToServerRef = useRef(linksToServer);
   linksToServerRef.current = linksToServer;
@@ -5491,6 +5491,17 @@ export function App() {
   };
   const previewHereRef = useRef(previewHere);
   previewHereRef.current = previewHere;
+  // "In the app" (links.ts `openLinkAs` 'app'): the link opens in the preview next to the open task's chat. Only the
+  // desktop app's webview shows any site (a browser's iframe is refused by most); without an open task it is not
+  // taken and the link opens in a new tab.
+  const appLinkHere = (url: string) => {
+    if (!task || !inElectron) return false;
+    setBrowserOpen(null);
+    setPreviewFor(task.id, { label: "", url });
+    return true;
+  };
+  const appLinkRef = useRef(appLinkHere);
+  appLinkRef.current = appLinkHere;
   useEffect(() => {
     const inServer = (href: string | null | undefined) => (linksToServerRef.current ? serverBrowserUrl(href, location.origin) : null);
     const show = (url: string) => setBrowserOpen({ url, seq: Date.now() });
@@ -5520,13 +5531,18 @@ export function App() {
       const l = (e as CustomEvent<Link>).detail;
       if (previewHereRef.current(l.label, l.url)) e.preventDefault();
     };
+    const onApp = (e: Event) => {
+      if (appLinkRef.current((e as CustomEvent<string>).detail)) e.preventDefault();
+    };
     document.addEventListener("click", onClick);
     window.addEventListener(LINK_EVENT, onLink);
     window.addEventListener(PREVIEW_LINK, onPreview);
+    window.addEventListener(APP_LINK, onApp);
     return () => {
       document.removeEventListener("click", onClick);
       window.removeEventListener(LINK_EVENT, onLink);
       window.removeEventListener(PREVIEW_LINK, onPreview);
+      window.removeEventListener(APP_LINK, onApp);
     };
   }, []);
   // The Mac app's menu sends its commands here.

@@ -1,7 +1,8 @@
 // Server mode: a link the person clicks for a task that runs on the server opens where they choose: the server
-// browser (the live view: the server's sign-ins, the page the agent sees) or the browser on this device. Without a
-// remembered choice (`linkChoice`, Settings › App › Open links in) a click asks; ⌥-click always asks; ⌘, Ctrl,
-// ⇧ or the middle button open it on this device. Tasks on the person's Mac keep opening links here.
+// browser (the live view: the server's sign-ins, the page the agent sees), the browser on this device or (desktop
+// app) the preview next to the chat. Without a remembered choice (`linkChoice`, Settings › App › Open links in) a
+// click asks; ⌥-click always asks; ⌘, Ctrl, ⇧ or the middle button open it on this device. Tasks on the person's
+// computer keep opening links here.
 import type { Task } from './api.ts';
 
 /** A page of Taskdesk itself (`#/settings/voice`, `#/todos`, …): opens here in the app, never in a new window (where the
@@ -99,11 +100,29 @@ export function openLink(url: string) {
   if (safe) window.dispatchEvent(new CustomEvent(LINK_EVENT, { detail: safe }));
 }
 
-/** Server mode: where a link chip opens. The person picks it in a small popup, once, for the session or for good. */
-export type LinkHow = 'server' | 'here';
+/** Server mode: where a link chip opens. The person picks it in a small popup, once, for the session or for good:
+ *  the server browser, a new tab on this device, or (desktop app) the preview next to the chat of the open task. */
+export type LinkHow = 'server' | 'here' | 'app';
 export type LinkRemember = 'once' | 'session' | 'forever';
 const CHOICE_KEY = 'taskdesk:link-choice';
-const isHow = (v: string | null): v is LinkHow => v === 'server' || v === 'here';
+export const isHow = (v: string | null): v is LinkHow => v === 'server' || v === 'here' || v === 'app';
+
+/** Whether "In the app" is offered here: only in the desktop app. Its preview is a <webview>, which shows any site; a
+ *  plain browser's preview is an <iframe>, and most sites refuse to be framed, so there the choice would open a blank
+ *  pane. A stored 'app' read in a plain browser opens a new tab instead (`usableHow`). */
+export const appLinksHere = (): boolean => typeof navigator !== 'undefined' && navigator.userAgent.includes('Electron');
+
+/** The choice as it can run here: 'app' falls back to a new tab where there is no preview to open it in. */
+export function usableHow(how: LinkHow | null, inApp: boolean): LinkHow | null {
+  return how === 'app' && !inApp ? 'here' : how;
+}
+
+/** Asks App to open a link in the preview of the open task (the "In the app" choice); false when App did not take it
+ *  (a plain browser, no open task). */
+export const APP_LINK = 'taskdesk:app-link';
+function appLink(url: string): boolean {
+  return !window.dispatchEvent(new CustomEvent(APP_LINK, { detail: url, cancelable: true }));
+}
 
 /** The remembered choice: this session first, then the one kept for good. */
 export function linkChoice(): LinkHow | null {
@@ -138,11 +157,13 @@ export function forgetLinkChoice() {
   }
 }
 
-/** Opens a link where the person chose: the server browser (live view) or a new tab on this device. */
+/** Opens a link where the person chose: the server browser (live view), the preview next to the chat (desktop app,
+ *  an open task) or a new tab on this device (also when the preview cannot take it). */
 export function openLinkAs(url: string, how: LinkHow) {
   const safe = safeHref(url);
   if (!safe) return;
   if (how === 'server') window.dispatchEvent(new CustomEvent('taskdesk:browser', { detail: safe }));
+  else if (usableHow(how, appLinksHere()) === 'app' && appLink(safe)) return;
   else openExternal(safe, 'noreferrer');
 }
 
