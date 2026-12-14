@@ -947,7 +947,7 @@ export function register(router: Router) {
         if (again) return again.prompt === prompt && again.owner === origin(ctx).owner ? json(res, 200, again) : json(res, 409, { error: 'This task id is taken.' });
         // The WhatsApp chat (whatsapp.ts) starts its task here too: it is marked, so the agent knows where it writes.
         const channel = body.channel === 'whatsapp' ? ({ channel: 'whatsapp', title: typeof body.title === 'string' && body.title.trim() ? clip(body.title.trim(), 60) : 'WhatsApp' } as const) : {};
-        const task = createTask({ id: asked, prompt, cwd, provider, model, traits, ...(auto ? { route: { pick: 'pending' } as const } : {}), ...(place === AUTO ? {} : { place }), ...(voice && !prompt ? { title: VOICE_TITLE } : {}), ...(fromTodo ? { title: fromTodo.todo.text.slice(0, 90) } : {}), ...channel, ...origin(ctx) });
+        const task = createTask({ id: asked, prompt, cwd, provider, model, traits, ...(auto ? { route: { pick: 'pending' } as const } : {}), ...(place === AUTO ? {} : { place }), ...(voice && !prompt ? { title: VOICE_TITLE } : {}), ...(fromTodo ? { title: clip(fromTodo.todo.text, 90) } : {}), ...channel, ...origin(ctx) });
         if (project) {
           const sidebar = getSettings(ctx.person).sidebar;
           try {
