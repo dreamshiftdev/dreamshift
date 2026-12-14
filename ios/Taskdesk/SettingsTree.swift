@@ -46,7 +46,7 @@ enum SettingsTree {
         Entry(id: "chats", label: "Chat apps", group: "Connections", icon: "bubble.left.and.bubble.right"), // i18n-ignore
         Entry(id: "webhooks", label: "Webhooks", group: "Connections", icon: "link"), // i18n-ignore
         Entry(id: "mac", label: "Your computer", group: "Taskdesk", icon: "laptopcomputer"), // i18n-ignore
-        Entry(id: "places", label: "Environments", group: "Taskdesk", icon: "desktopcomputer.and.iphone"), // i18n-ignore
+        Entry(id: "places", label: "Environments", group: "Taskdesk", icon: "macbook.and.iphone"), // i18n-ignore
         Entry(id: "care", label: "Maintenance", group: "Taskdesk", icon: "stethoscope"), // i18n-ignore
         Entry(id: "people", label: "Team", group: "Taskdesk", icon: "person.2"), // i18n-ignore
     ]

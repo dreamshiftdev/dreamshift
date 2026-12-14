@@ -741,7 +741,7 @@ struct AppView: View {
         }
         .navigationTitle(tr(SettingsTree.entry("app").key))
         .navigationBarTitleDisplayMode(.inline)
-        .fullScreenCover(isPresented: $showTour) { OnboardingView { showTour = false }.environmentObject(store) }
+        .fullScreenCover(isPresented: $showTour) { OnboardingView(replay: true) { showTour = false }.environmentObject(store) }
     }
 
     /// The app's language, the person's own setting on the server (the same as the web's). Instant: the app switches

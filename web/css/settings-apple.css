@@ -125,6 +125,11 @@
 .settings .mem-note + .mem-note { border-top: 0; background: linear-gradient(var(--line), var(--line)) 16px 0 / calc(100% - 16px) 1px no-repeat; }
 /* Notes: one compact line each, so a long list stays readable: the kind as a quiet fixed column, name, description, day */
 .settings .mem-head { min-height: 32px; padding: 4px 16px; gap: 10px; }
+/* The notes' type filter above the list and "Show more" below it (web/Memory.tsx: a long list shows 12 at first) */
+.settings .mem-filter { padding: 4px 16px 8px; }
+.settings .mem-filter .seg { width: auto; max-width: 100%; overflow-x: auto; scrollbar-width: none; }
+.settings .mem-more { display: flex; align-items: center; padding: 6px 8px; gap: var(--space-2); border-top: 1px solid var(--line); }
+.settings .mem-more .muted { font-size: var(--fs-sm); }
 .settings .mem-text { flex-direction: row; align-items: baseline; gap: 8px; }
 .settings .mem-name { flex: none; max-width: 45%; }
 .settings .mem-desc { flex: 1; color: var(--ink-faint); }
