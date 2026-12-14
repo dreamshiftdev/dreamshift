@@ -61,7 +61,6 @@ export const DE_PAGES: Record<string, string> = {
   'Chrome profile': 'Chrome-Profil',
   'Claude account': 'Claude-Konto',
   'Claude artifact': 'Claude-Artefakt',
-  'Click again to remove': 'Zum Entfernen noch einmal klicken',
   'Click an element or drag over an area': 'Klicke auf ein Element oder zieh über einen Bereich',
   'Close preview · V': 'Vorschau schließen · V',
   'Close preview': 'Vorschau schließen',

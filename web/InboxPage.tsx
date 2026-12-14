@@ -40,6 +40,7 @@ import {
   type InboxView,
 } from "./inbox-rules.ts";
 import { isTyping, inOverlay } from "./typing.ts";
+import { useConfirm } from "./ConfirmDialog.tsx";
 import { highlight, marksOf, parseSearch, searchThreads, snippetOf } from "./inboxsearch.ts";
 import { quote, recordCant, undoable } from "./undo.ts";
 import { getLang, langLocale, t as tMod, useT, useTN, whenAt } from "./i18n.ts";
@@ -1279,7 +1280,7 @@ function Channels({ sources, auto, rules, flash }: { sources: InboxSource[]; aut
   const [adding, setAdding] = useState({ channel: "email", account: "", connector: "" });
   const [editing, setEditing] = useState<string | null>(null);
   const [text, setText] = useState("");
-  const [removing, setRemoving] = useState<string | null>(null);
+  const [confirmUi, ask] = useConfirm();
   // The button whose call runs (add, "remove:<id>", "study:<id>"): it shimmers until the answer comes.
   const [working, setWorking] = useState<string | null>(null);
   const [offers, reload] = useOffers();
@@ -1321,6 +1322,7 @@ function Channels({ sources, auto, rules, flash }: { sources: InboxSource[]; aut
           <I.refresh /> {syncing ? tr("Reading…") : tr("Sync now")}
         </Button>
       </div>
+      {confirmUi}
       {sources.map((s) => (
         <section key={s.id} className="ib-src">
           <div className="ib-src-head">
@@ -1348,20 +1350,18 @@ function Channels({ sources, auto, rules, flash }: { sources: InboxSource[]; aut
             />
             <Button
               size="sm"
-              variant={removing === s.id || working === `remove:${s.id}` ? "danger" : "ghost"}
+              variant="ghost"
               busy={working === `remove:${s.id}`}
-              onClick={() => {
-                if (removing !== s.id) return setRemoving(s.id);
-                setRemoving(null);
+              onClick={async () => {
+                if (!(await ask({ title: tr("Remove {name}?", { name: quote(s.label || s.account) }), body: tr("Its threads in the Inbox are removed too."), action: tr("Remove") }))) return;
                 setWorking(`remove:${s.id}`);
                 api.inboxRemoveSource(s.id).then(
                   () => flash(tr("Channel removed with its threads")),
                   (e: Error) => flash(e.message),
                 ).finally(() => setWorking(null));
               }}
-              onBlur={() => setRemoving(null)}
             >
-              {working === `remove:${s.id}` ? tr("Removing…") : removing === s.id ? tr("Click again to remove") : tr("Remove")}
+              {working === `remove:${s.id}` ? tr("Removing…") : tr("Remove")}
             </Button>
           </div>
           <div className="ib-style">

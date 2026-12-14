@@ -880,8 +880,7 @@ button.media-tile:focus-visible { outline: 2px solid var(--ink); outline-offset:
 .rowact.icon { width: 24px; padding: 0; font-size: var(--fs-sm); }
 .rowact:hover:not(:disabled) { border-color: var(--line); background: var(--surface-hover); color: var(--ink); }
 .rowact:disabled { opacity: .3; cursor: default; }
-.rowact.danger:hover:not(:disabled), .rowact.armed { color: var(--danger); }
-.rowact.armed { border-color: var(--danger); }
+.rowact.danger:hover:not(:disabled) { color: var(--danger); }
 /* The preferred model's picker in a Popover: the ModelPicker draws its own card. */
 .mpicker { width: min(360px, calc(100vw - 16px)); padding: 0; border: 0; background: none; box-shadow: none; overflow: visible; }
 .models-select { display: inline-flex; align-items: center; gap: 6px; height: var(--control-h-sm); padding: 0 10px; border: 0; border-radius: var(--radius-sm); background: var(--surface-hover); box-shadow: 0 0 0 1px var(--line); font-size: var(--fs-sm); }

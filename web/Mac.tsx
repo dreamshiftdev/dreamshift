@@ -246,7 +246,7 @@ function ChromeBridgeRow({ online }: { online: boolean }) {
     ...(connected && online ? [{ label: tr("Update & reload extension"), run: () => void install() }] : []),
     ...(connected ? [{ label: tr("Reload extension"), run: () => void reloadExt() }] : []),
     { label: tr("Download extension (.zip, developer install)"), run: () => void download() },
-    ...(connected ? [{ label: tr("Disconnect Chrome"), danger: true, confirm: tr("Click again: rotates token and disconnects"), run: () => void disconnect() }] : []),
+    ...(connected ? [{ label: tr("Disconnect Chrome"), danger: true, confirmTitle: tr("Disconnect Chrome?"), confirm: tr("Agents lose the Chrome connection until you connect it again. Its token is replaced."), run: () => void disconnect() }] : []),
   ];
 
   return (
@@ -350,7 +350,7 @@ export function MacLogins() {
         <Badge tone={p.mac ? (missing.length ? "bad" : "ok") : "neutral"}>{tr(p.mac ? (missing.length ? "Not all vaults" : "On this computer") : p.macToAdd ? "Waits for your phone" : "Phone only")}</Badge>
         <RowMenu
           label={tr("Website logins")}
-          items={p.mac ? [{ label: tr("Remove this computer"), danger: true, confirm: tr("Click again: your other devices keep approving"), run: () => void run(async () => (await api.siteLoginsRemoveMac(p.mac?.publicKey), tr("Removed: its copies are gone, your other devices keep approving. Pair again on the phone to add it back."))) }] : []}
+          items={p.mac ? [{ label: tr("Remove this computer"), danger: true, confirmTitle: tr("Remove this computer from website logins?"), confirm: tr("Its copies of your passwords are deleted. Your other devices keep approving."), run: () => void run(async () => (await api.siteLoginsRemoveMac(p.mac?.publicKey), tr("Removed: its copies are gone, your other devices keep approving. Pair again on the phone to add it back."))) }] : []}
         />
         {busy && <Shimmer className="small">{tr("Working…")}</Shimmer>}
       </div>
@@ -757,7 +757,7 @@ export function MacDialog({ onClose, onImport, top, thisComputer }: { onClose: (
                       label={tr("Computer")}
                       items={[
                         ...(rows.length > 1 && !m.primary ? [{ label: tr("Make default"), run: () => void act(() => api.macPrimary(m.id), {}) }] : []),
-                        { label: tr("Forget this computer"), danger: true, confirm: tr("Click again to forget"), run: () => void act(() => api.macUnpair(m.id), { unpaired: m.id }) },
+                        { label: tr("Forget this computer"), danger: true, confirm: true, run: () => void act(() => api.macUnpair(m.id), { unpaired: m.id }) },
                       ]}
                     />
                   </div>
