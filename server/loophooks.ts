@@ -17,8 +17,8 @@ export type GuardAnswer = { block?: string; input?: Record<string, unknown> } | 
 
 type SettingsHooks = { hooks?: Record<string, { matcher?: string; hooks?: { type?: string; command?: string; timeout?: number }[] }[]> };
 
-/** The PreToolUse command hooks to run in `cwd`: the person's settings, then the project's (from the
- *  repository root up to `cwd`: .taskdesk/settings.json and .claude/settings.json + settings.local.json). */
+/** The PreToolUse command hooks to run in `cwd`: the person's settings, then the project's (from `cwd` up to the
+ *  repository root: .taskdesk/ and .claude/ settings.json + settings.local.json); a hook found twice runs once. */
 export function preToolHooks(cwd: string, home = os.homedir()): HookEntry[] {
   const files = [path.join(home, '.taskdesk', 'settings.json'), path.join(home, '.claude', 'settings.json')];
   for (let d = path.resolve(cwd); ; d = path.dirname(d)) {
@@ -134,6 +134,8 @@ export function loopGuard(o: { cwd: string; env: Record<string, string>; session
     let changed = false;
     for (const h of hooks) {
       if (!matches(h.matcher, tool)) continue;
+      // Stop during an earlier hook: the abort listener of a hook started now would never fire.
+      if (o.signal?.aborted) return { block: 'Stopped.' };
       const answer = await runHook(h, { session_id: o.sessionId, cwd: o.cwd, hook_event_name: 'PreToolUse', tool_name: tool, tool_input: current }, o);
       if (answer?.block) return { block: answer.block };
       if (answer?.input) (current = answer.input), (changed = true);

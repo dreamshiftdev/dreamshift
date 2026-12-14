@@ -54,6 +54,7 @@ const SECTION_WORDS: Partial<Record<SettingsId, string>> = {
   discord: "discord bot server direct message chat messenger assistant",
   email: "email mail mailbox imap smtp gmail icloud app password assistant",
   "browser-sites": "proxy exit vpn country careful residential ip cloudflare bot check route sites",
+  "browser-signout": "sensitive sites wipe cookies sign out production dashboard",
   browser: "browser chrome live view server browser taskdesk chrome agent browser proxy exit careful sensitive sites sign out",
   webhooks: "webhooks incoming webhook trigger url token ci sentry form funnel api post",
   memory: "memory remember notes forget facts what agents know",
@@ -330,7 +331,7 @@ export const SETTINGS_INDEX: SettingsEntry[] = [
   { section: "browser-sites", label: "All other sites", words: "proxy exit vpn country careful residential ip cloudflare bot check captcha route", only: ["server"] }, // i18n-ignore
   { section: "browser-sites", label: "Find a site", words: "search filter site list careful", only: ["server"] }, // i18n-ignore
   { section: "browser-sites", label: "Add a site", words: "proxy exit careful route move site", only: ["server"] }, // i18n-ignore
-  { section: "browser", label: "Add a site", group: "Sign out after each task", words: "sensitive sites wipe cookies sign out production dashboard", only: ["server"] }, // i18n-ignore
+  { section: "browser-signout", label: "Add a site", group: "Sign out after each task", words: "sensitive sites wipe cookies sign out production dashboard", only: ["server"] }, // i18n-ignore
   { section: "browser", label: "Your Chrome", group: "Your Chrome", words: "chrome extension browser_mac tabs bridge connect install web store add to chrome connect code pair", only: ["server"] }, // i18n-ignore
   { section: "browser", label: "Retry failed browser steps on my computer", group: "Your Chrome", words: "captcha bot check cloudflare fallback server browser browser_mac retry failed blocked computer pc", find: "Retry failed browser", only: ["server"] }, // i18n-ignore
   // Webhooks

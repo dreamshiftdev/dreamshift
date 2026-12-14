@@ -9,6 +9,7 @@ import path from 'node:path';
 import { chatUrl, loadSession, repair, runLoop, askOnce, runCommand, runBuiltin, LoopHttpError, type LoopUsage, type Msg } from './agentloop.ts';
 import { loopEndpoint, loopFunctionName, loopInstructions, loopIntro, ollamaWindow, OLLAMA_DEFAULT_WINDOW, INSTRUCTIONS_MAX } from './loopturn.ts';
 import { loopGuard, matches, preToolHooks } from './loophooks.ts';
+import { until } from './testuntil.ts';
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'td-loop-'));
 after(() => fs.rmSync(dir, { recursive: true, force: true }));
@@ -278,6 +279,27 @@ test('guard: a PreToolUse hook that exits 2 refuses the call; the Bot level is c
   assert.ok(fs.existsSync(path.join(work, 'keep')));
   assert.match(results[0], /no rm -rf/);
   assert.equal(results[1], 'two');
+});
+
+test('guard: Stop during one hook does not run the hooks after it (#3247)', async () => {
+  const started = path.join(dir, 'hook-started');
+  const second = path.join(dir, 'hook-second-ran');
+  const ac = new AbortController();
+  const guard = loopGuard({
+    cwd: dir,
+    env: process.env as Record<string, string>,
+    sessionId: 'loop-stop',
+    hooks: [
+      { matcher: '', command: `: > '${started}'; exec sleep 60`, timeoutMs: 600_000, source: 'test' },
+      { matcher: '', command: `: > '${second}'`, timeoutMs: 600_000, source: 'test' },
+    ],
+    signal: ac.signal,
+  });
+  const answer = guard('Bash', { command: 'true' });
+  await until('the first hook to start', () => fs.existsSync(started));
+  ac.abort();
+  assert.ok((await answer)?.block);
+  assert.equal(fs.existsSync(second), false);
 });
 
 test('guard: a PreToolUse hook that answers updatedInput changes the call, as in Claude Code', async () => {

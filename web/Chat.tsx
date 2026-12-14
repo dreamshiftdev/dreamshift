@@ -2273,9 +2273,9 @@ export function Chat(props: {
       window.removeEventListener("taskdesk:voice", fromPalette);
     };
   }, [composing, onOpenComposer]);
-  // The box closed (esc, another task): the recording goes.
+  // The box closed (esc, another task): the recording goes, also one whose mic is still opening.
   useEffect(() => {
-    if (!composing && voiceRef.current.recording) voiceRef.current.cancel();
+    if (!composing) voiceRef.current.cancel();
   }, [composing]);
 
   const send = async () => {

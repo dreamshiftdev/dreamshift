@@ -59,6 +59,7 @@ import { createTask, getTask, listTasks, onChange, updateTask, type Task } from 
 import { settleFollowUps, startOutbox, type OutItem, type SendResult as OutSendResult } from '../inboxsend.ts';
 import { agendaFor } from '../inboxcalendar.ts';
 import { dayOf, parseDay, zoneOf } from '../../web/inboxcalendar.ts';
+import { clip } from '../../web/imagerefs.ts';
 
 /** The list leaves out all but the newest message of each thread (a thread opens with GET /api/inbox/threads/:id). */
 const brief = (t: InboxThread) => ({ ...t, messages: t.messages.slice(-1), count: t.messages.length });
@@ -75,7 +76,7 @@ const live = (id: string | undefined): Task | undefined => {
 /** A conversation's own chat (a task that stays out of the task lists until the person writes in it), started with `text`. */
 async function startSession(person: string | null, title: string, text: string): Promise<Task> {
   const m = await draftModel(person);
-  const task = createTask({ prompt: text, cwd: homeFor(person), provider: m.provider, model: m.model, channel: 'inbox', title: title.slice(0, 90), ...(person ? { owner: person } : {}) });
+  const task = createTask({ prompt: text, cwd: homeFor(person), provider: m.provider, model: m.model, channel: 'inbox', title: clip(title, 90), ...(person ? { owner: person } : {}) });
   void send(task.id, text, 'continue', 'system').catch((e: Error) => console.error(`[inbox] ${task.id}: ${e.message}`));
   return task;
 }
