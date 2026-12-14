@@ -4147,6 +4147,12 @@ async function settleTurn(taskId: string, run: Run) {
   }
   // The orchestrator already sent these to the person inside the tool call.
   if (outcome.ask || outcome.done) {
+    // A run that ends on a card or a done report is a run that worked: close its job's failure streak and keep its
+    // last result, also when the task stays under Needs you. Only a plain "Failed:" end counts as a failed run.
+    if (scheduled && jobId) {
+      noteLast(taskId, jobId, outcome.done ? outcome.done.summary : outcome.lastText);
+      countFailure(taskId, jobId, '');
+    }
     // A workflow's done card with nothing to pick or do goes back to Workflows by itself (the "Back to Workflows"
     // click), so the person hears from it again only when there is something to decide. An open card still waits.
     const jobs = getTask(taskId)?.workflow?.jobs.length ?? 0;
