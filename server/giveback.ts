@@ -8,13 +8,15 @@ import { joinVoice, stopQueuedVoice, typedOf } from './voice.ts';
 
 type UserEv = Extract<ChatEvent, { kind: 'user' }>;
 
-/** Stop found these messages unread: each leaves the chat; then backFor follows. */
+/** Stop found these messages unread: each a person wrote leaves the chat; then backFor follows. */
 export function dropUnread(taskId: string, msgs: readonly { evIds: readonly string[] }[]) {
   const ids = new Set(msgs.flatMap((m) => m.evIds));
   for (const ev of rawEvents(taskId)) {
     if (ev.kind !== 'user' || ev.hidden || !ids.has(ev.id)) continue;
+    // Only a person takes a message back: a note of Taskdesk's or a message of an agent stays in the chat, no longer queued.
+    if (ev.by !== 'person') patchEvent(taskId, ev.id, { queued: false, sendingNow: false });
     // A recording keeps its bubble, Stopped, with Transcribe again; dictated text with its words comes back like typed text.
-    if (ev.voice && !(ev.voice.asText && ev.voice.state === 'done')) patchEvent(taskId, ev.id, { ...stopQueuedVoice(ev.text, ev.voice), queued: false, sendingNow: false });
+    else if (ev.voice && !(ev.voice.asText && ev.voice.state === 'done')) patchEvent(taskId, ev.id, { ...stopQueuedVoice(ev.text, ev.voice), queued: false, sendingNow: false });
     else patchEvent(taskId, ev.id, { hidden: 'stopped', queued: false, sendingNow: false });
   }
   syncBackFor(taskId);

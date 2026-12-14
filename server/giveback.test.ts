@@ -77,3 +77,14 @@ test('dictated text with files comes back with its words before the files', asyn
   // Then
   assert.deepEqual(r.body, { texts: ['see the notes\n\nand the tests\n\nAttached files (open them with the Read tool):\n- /tmp/notes.txt'] });
 });
+
+test("a note of Taskdesk's that Stop finds unread stays in the chat, no longer queued", () => {
+  // Given
+  const t = store.createTask({ prompt: 'p', cwd: dir, model: 'opus', owner: 'sam', createdBy: { kind: 'person', person: 'sam' } });
+  const ev = store.addEvent(t.id, { kind: 'user', by: 'system', text: 'Sam is closing the computer now', mode: 'continue', queued: true });
+  // When
+  dropUnread(t.id, [{ evIds: [ev.id] }]);
+  // Then
+  const after = store.getEvents(t.id).find((e) => e.id === ev.id);
+  assert.deepEqual({ shown: !!after, queued: after && 'queued' in after ? after.queued : undefined, backFor: store.getTask(t.id)?.backFor ?? [] }, { shown: true, queued: false, backFor: [] });
+});
