@@ -134,6 +134,10 @@ export type Task = {
   limitNoModel?: boolean | null;
   /** The wait is for another provider's sign-in: signed out, not out of quota. */
   limitSignedOut?: boolean | null;
+  /** The wait follows a failed turn (settleTurn): the name of the provider that could not finish it, for the banner. */
+  limitFailed?: string | null;
+  /** The task's provider was removed in Settings (#1369): its id, the only name left, for the banner. */
+  limitRemoved?: string | null;
   /** Hidden until this time, then back in Needs you. */
   remindAt?: number | null;
   /** When the reminder is due the agent goes on with this reply (a "remind" step or option of a card). */

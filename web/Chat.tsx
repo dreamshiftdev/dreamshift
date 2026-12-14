@@ -2977,6 +2977,10 @@ export function Chat(props: {
                   ? tr("No AI model is connected yet. Connect one (a Claude account, Codex, OpenRouter or a local model), then reply to go on.")
                   : task.limitLogin
                   ? tr("The Claude login expired. Sign in again (or switch the account), then reply to go on.")
+                  : task.limitRemoved
+                  ? tr("{provider} was removed. Pick another model to go on.", { provider: task.limitRemoved })
+                  : task.limitFailed
+                  ? tr("{provider} could not finish the turn. Taskdesk goes on when another subscription has room.", { provider: task.limitFailed })
                   : creditOffers.length > 0
                     ? tr("Usage limit reached on all resetting providers. Continue with a credit-based provider or switch account.")
                     : task.limitSignedOut && task.incognito && task.provider && task.provider !== "claude"

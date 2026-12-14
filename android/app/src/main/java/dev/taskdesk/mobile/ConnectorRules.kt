@@ -149,9 +149,11 @@ object AccountRules {
         else tr("The Claude account hit its usage limit. Use another account and the task goes on.")
 
     /** The chat's row of a task that waits on a limit (pending "limit"), with its button. */
-    fun limitRow(login: Boolean, noModel: Boolean = false): Pair<String, String> =
+    fun limitRow(login: Boolean, noModel: Boolean = false, failed: String? = null, removed: String? = null): Pair<String, String> =
         if (noModel) tr("No AI model is connected yet. Connect one (a Claude account, Codex, OpenRouter or a local model), then reply to go on.") to tr("Connect a model")
         else if (login) tr("The Claude login expired. Sign in again (or switch the account), then reply to go on.") to tr("Sign in again")
+        else if (removed != null) tr("{provider} was removed. Pick another model to go on.", "provider" to removed) to tr("Switch account")
+        else if (failed != null) tr("{provider} could not finish the turn. Taskdesk goes on when another subscription has room.", "provider" to failed) to tr("Switch account")
         else tr("The Claude account hit its usage limit. Switch the account and the task goes on.") to tr("Switch account")
 }
 

@@ -61,6 +61,10 @@ struct TaskItem: Codable, Identifiable, Equatable {
     /// The limit wait is for a Claude login that expired (sign in again), not a usage limit.
     var limitLogin: Bool?
     var limitNoModel: Bool?
+    /// The limit wait follows a failed turn: the name of the provider that could not finish it, for the banner.
+    var limitFailed: String?
+    /// The task's provider was removed in Settings: its id, the only name left, for the banner.
+    var limitRemoved: String?
     var workflow: Workflow?
     var place: String? // nil: the default place
     var owner: String? // multiplayer: the person the task belongs to (nil in single-user Taskdesk)
