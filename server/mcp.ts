@@ -1,6 +1,7 @@
 // Connectors (MCP servers) per folder. Every Claude session starts its own copy of every local (stdio) server, so
 // a rule "this folder gets only these servers" saves memory in sessions that never use the others.
-// The server definitions come from ~/.claude.json: read only, taskdesk owns that file.
+// The server definitions come from ~/.claude.json: read only, taskdesk owns that file. A folder's .mcp.json servers
+// count once approved, in ~/.claude.json or in Claude Code's settings files (mcpjsonApproval).
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -11,10 +12,12 @@ import { DATA_DIR } from './store.ts';
 import { kitHome, listConnectors, type KitPerson } from './kit.ts';
 
 const CLAUDE_JSON = path.join(os.homedir(), '.claude.json');
+const USER_SETTINGS = path.join(os.homedir(), '.claude', 'settings.json');
 
+type McpjsonApproval = { enabledMcpjsonServers?: string[]; disabledMcpjsonServers?: string[]; enableAllProjectMcpServers?: boolean };
 type ClaudeJson = {
   mcpServers?: Record<string, McpServerConfig>;
-  projects?: Record<string, { mcpServers?: Record<string, McpServerConfig>; enabledMcpjsonServers?: string[]; disabledMcpjsonServers?: string[]; enableAllProjectMcpServers?: boolean }>;
+  projects?: Record<string, McpjsonApproval & { mcpServers?: Record<string, McpServerConfig> }>;
 };
 
 function readClaudeJson(): ClaudeJson {
@@ -49,16 +52,36 @@ export function ruleFor(cwd: string, rules: McpRule[] = getSettings().mcp.rules,
   return best;
 }
 
+/** Which of a folder's .mcp.json servers the person approved: ~/.claude.json's entry for the folder, then the settings
+ *  files Claude Code reads the approval from (~/.claude/settings.json, the folder's .claude/settings.json and
+ *  .claude/settings.local.json, where its approval dialog writes it). The lists add up; for
+ *  enableAllProjectMcpServers the later file wins. */
+function mcpjsonApproval(cwd: string, proj: McpjsonApproval): McpjsonApproval {
+  const out = { enabledMcpjsonServers: [...(proj.enabledMcpjsonServers ?? [])], disabledMcpjsonServers: [...(proj.disabledMcpjsonServers ?? [])], enableAllProjectMcpServers: proj.enableAllProjectMcpServers };
+  for (const f of [USER_SETTINGS, path.join(cwd, '.claude', 'settings.json'), path.join(cwd, '.claude', 'settings.local.json')]) {
+    try {
+      const s = JSON.parse(fs.readFileSync(f, 'utf8')) as McpjsonApproval;
+      if (Array.isArray(s.enabledMcpjsonServers)) out.enabledMcpjsonServers.push(...s.enabledMcpjsonServers);
+      if (Array.isArray(s.disabledMcpjsonServers)) out.disabledMcpjsonServers.push(...s.disabledMcpjsonServers);
+      if (typeof s.enableAllProjectMcpServers === 'boolean') out.enableAllProjectMcpServers = s.enableAllProjectMcpServers;
+    } catch {
+      // no such settings file, or not JSON
+    }
+  }
+  return out;
+}
+
 /** Servers that belong to this folder only (local scope in ~/.claude.json, approved .mcp.json): a rule never removes them. */
 function folderServers(cwd: string, j: ClaudeJson): Record<string, McpServerConfig> {
   const proj = j.projects?.[cwd] ?? {};
+  const approved = mcpjsonApproval(cwd, proj);
   const out: Record<string, McpServerConfig> = {};
   // .mcp.json in the folder or above it; the nearest one wins.
   for (let d = cwd; ; d = path.dirname(d)) {
     try {
       const file = JSON.parse(fs.readFileSync(path.join(d, '.mcp.json'), 'utf8')) as { mcpServers?: Record<string, McpServerConfig> };
       for (const [name, s] of Object.entries(file.mcpServers ?? {})) {
-        const ok = !proj.disabledMcpjsonServers?.includes(name) && (proj.enableAllProjectMcpServers || proj.enabledMcpjsonServers?.includes(name));
+        const ok = !approved.disabledMcpjsonServers?.includes(name) && (approved.enableAllProjectMcpServers || approved.enabledMcpjsonServers?.includes(name));
         if (ok && !(name in out)) out[name] = s;
       }
     } catch {
