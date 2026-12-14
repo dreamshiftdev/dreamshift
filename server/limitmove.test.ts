@@ -204,3 +204,26 @@ test('a task whose provider was removed gets no home', async () => {
   assert.equal(store.getTask(id)!.limitFrom, null);
   await done(id);
 });
+
+/** The text of the task's last provider row in the chat. */
+const lastModelRow = (id: string) => store.getEvents(id).flatMap((e) => (e.kind === 'activity' && e.act === 'provider' ? [e.text] : [])).at(-1);
+
+test("the move's chat row names the home", async () => {
+  // Given
+  const id = atLimit('codex', 'gpt-test');
+  // When
+  await move(id, 'openrouter', 'vendor/test-model');
+  // Then
+  assert.equal(lastModelRow(id), 'Model: test-model · OpenRouter; back to OpenAI Codex when it has room');
+  await done(id);
+});
+
+test('a move with no home keeps the plain chat row', async () => {
+  // Given: on OpenRouter, not at a limit
+  const id = taskOn('openrouter', 'vendor/test-model');
+  // When
+  await move(id, 'claude', 'opus');
+  // Then
+  assert.equal(lastModelRow(id), 'Model: Opus 5.5');
+  await done(id);
+});
