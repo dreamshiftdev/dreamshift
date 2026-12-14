@@ -280,8 +280,17 @@ export function bodyOf(payload) {
 }
 
 const QUOTE_HEAD = /^\s*(On .{4,200} wrote:|Am .{4,200} schrieb .{1,200}:)\s*$/
+/** Outlook's quoted header in French, Spanish, Portuguese, Italian and Dutch: "De : …" above "Envoyé : …". */
+const OUTLOOK_FROM = /^\s*(De|Da|Van)\s?:\s/
+const OUTLOOK_SENT = /^\s*(Envoyé|Enviado( el)?|Enviada em|Inviato|Verzonden)\s?:\s/
+const ADDRESS = /<\s?[^\s<>@]+@[^\s<>]+>/
+/** A quote header in any language, by its shape (the same rule as server/email.ts): the sender's <address>, a date beside
+ * it and ":" at the end, "Le lun. 14 déc. 2026 à 10:15, Jane Weber <…> a écrit :". Only right above a "> " line. */
+const namesSender = (s) => s.length <= 400 && ADDRESS.test(s) && /\d/.test(s.replace(ADDRESS, '')) && /:\s*$/.test(s)
+const quoteBelow = (lines, i) => /^\s*>/.test(lines.slice(i, i + 5).find(l => l.trim()) ?? '')
 
-/** Cuts the quoted earlier mail off a reply ("On … wrote:", "Am … schrieb …:", "> " lines, Outlook's "From:" block). */
+/** Cuts the quoted earlier mail off a reply ("On … wrote:", "Am … schrieb …:" and the like in other languages, "> " lines,
+ * Outlook's "From:" block). */
 export function stripQuoted(text) {
   const lines = String(text).split('\n')
   const out = []
@@ -296,7 +305,15 @@ export function stripQuoted(text) {
     if (/^\s*(On|Am)\s/.test(l) && !next.startsWith('>') && /@/.test(two) && QUOTE_HEAD.test(two)) break
     if (/^\s*-{2,}\s*(Original Message|Ursprüngliche Nachricht)\s*-{2,}/i.test(l)) break
     if (/^\s*(From|Von):\s/.test(l) && /^\s*(Sent|Gesendet|Date|Datum):\s/.test(lines[i + 1] ?? '')) break
+    if (OUTLOOK_FROM.test(l) && OUTLOOK_SENT.test(lines[i + 1] ?? '')) break
     if (/^\s*>/.test(l)) continue
+    // Only the header goes here: the "> " lines below it go by themselves, and an answer between them stays.
+    if (namesSender(l) && quoteBelow(lines, i + 1)) continue
+    // Wrapped onto two lines: the break is in or right before the address, else the first line is the person's own.
+    if ((l.includes('<') || next.startsWith('<')) && !/:\s*$/.test(l) && !namesSender(next) && namesSender(two) && quoteBelow(lines, i + 2)) {
+      i++
+      continue
+    }
     out.push(l)
   }
   return out.join('\n').trim()

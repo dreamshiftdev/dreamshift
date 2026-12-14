@@ -41,6 +41,32 @@ test('stripQuoted: a quote line that Gmail wrapped onto two lines goes with the 
   assert.equal(s.stripQuoted('On Monday I emailed jane@example.com\n> wrote:\nPlease keep this.'), 'On Monday I emailed jane@example.com\nPlease keep this.')
 })
 
+test('stripQuoted: a quote header in another language goes with the quote', () => {
+  for (const head of [
+    'Le lun. 14 déc. 2026 à 10:15, Jane Weber <jane.weber@example.com> a\nécrit :',
+    'Em seg., 14 de dez. de 2026 às 10:15, Jane Weber <jane@example.com>\nescreveu:',
+    'El lun, 14 dic 2026 a las 10:15, Jane Weber (<jane@example.com>) escribió:',
+    'Op ma 14 dec 2026 om 10:15 schreef Jane Weber <jane@example.com>:',
+  ]) assert.equal(s.stripQuoted(`Parfait.\n\n${head}\n\n> Jeudi ?`), 'Parfait.', head)
+  // Answers written between the quoted lines stay
+  assert.equal(s.stripQuoted('Le lun. 14 déc. 2026 à 10:15, Jane <jane@example.com> a écrit :\n> Jeudi ?\nOui.\n> À 10 h ?\nPlutôt 11 h.'), 'Oui.\nPlutôt 11 h.')
+  // The person's own words: no date, or no quote below
+  assert.equal(s.stripQuoted('Demande à Ada <ada@example.com> :\n> Quel jour ?'), 'Demande à Ada <ada@example.com> :')
+  assert.equal(s.stripQuoted('On se voit à 10 h.\nDemande à Ada <ada@example.com> :\n> Quel jour ?'), 'On se voit à 10 h.\nDemande à Ada <ada@example.com> :')
+  assert.equal(s.stripQuoted('Le 14, écris à Ada <ada@example.com> :\nelle a le devis.'), 'Le 14, écris à Ada <ada@example.com> :\nelle a le devis.')
+})
+
+test('stripQuoted: Outlook\'s quoted header in another language goes with the mail below it', () => {
+  for (const head of [
+    'De : Jane Weber <jane@example.com>\nEnvoyé : lundi 14 décembre 2026 10:15\nÀ : Ada',
+    'De: Jane Weber <jane@example.com>\nEnviado: segunda-feira, 14 de dezembro de 2026 10:15\nPara: Ada',
+    'De: Jane Weber <jane@example.com>\nEnviado el: lunes, 14 de diciembre de 2026 10:15\nPara: Ada',
+    'Da: Jane Weber <jane@example.com>\nInviato: lunedì 14 dicembre 2026 10:15\nA: Ada',
+    'Van: Jane Weber <jane@example.com>\nVerzonden: maandag 14 december 2026 10:15\nAan: Ada',
+  ]) assert.equal(s.stripQuoted(`Bien reçu.\n\n${head}\n\nThe earlier mail.`), 'Bien reçu.', head)
+  assert.equal(s.stripQuoted('De : Bruxelles\nÀ : Gand\nDeux billets, merci.'), 'De : Bruxelles\nÀ : Gand\nDeux billets, merci.')
+})
+
 test('isAutoAddress: the no_reply underscore form is automatic (#2307)', () => {
   assert.equal(s.isAutoAddress('no_reply@example.com'), true)
 })
