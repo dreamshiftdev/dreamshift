@@ -987,7 +987,6 @@ div.out-row { cursor: default; }
 
 /* Places (⇧P): where an agent runs */
 .places-dialog { outline: none; }
-.places-dialog .mpage-head { flex-wrap: wrap; row-gap: 12px; }
 .places-dialog .acct-row > kbd { grid-row: span 3; }
 .places-dialog .dialog-bar { justify-content: space-between; align-items: center; }
 .acct-badge { font-size: var(--fs-2xs); font-weight: 500; padding: 1px 7px; border-radius: 99px; background: var(--surface-hover); color: var(--ink-muted); box-shadow: 0 0 0 1px var(--line); white-space: nowrap; }
