@@ -74,7 +74,7 @@ import { caps, hubName, isServer } from './mode.ts';
 import { boxFor, incognitoAvailable, incognitoEngineProblem, INCOGNITO_CONTINUE, INCOGNITO_HOME, INCOGNITO_ONLY_HERE, INCOGNITO_UPLOADS } from './incognito.ts';
 import { privateMacServers, privateMode, privateServers, privateSettings } from './private.ts';
 import { isServerAccount, privateServerLogin, reportServerAccount, serverAccountName } from './privatelogin.ts';
-import { CHAT_WINDOW, FULL_WINDOW, cleanEnv, compactEnv, sessionEnv, taskCompactEnv } from './env.ts';
+import { CHAT_WINDOW, FULL_WINDOW, compactEnv, sessionEnv, taskCompactEnv } from './env.ts';
 import { chatContext, newDaySession } from './chatlog.ts';
 import { chatNotesDir, chatNotesShown } from './whatsapp.ts';
 import { linkedLabels } from './channels.ts';
@@ -2695,9 +2695,9 @@ async function loopTools(task: Task, run: Run): Promise<ExternalTool[]> {
 }
 
 /** The loop's environment for its commands: the service's, without provider keys, plus the task's mark. */
-function loopEnv(task: Task): Record<string, string> {
-  const env = Object.fromEntries(Object.entries(cleanEnv()).filter(([k]) => !/^ANTHROPIC_|^OPENROUTER_|^OPENAI_API_KEY$|^CODEX_API_KEY$|^CLAUDE_CODE_OAUTH/.test(k)));
-  return { ...env, TASKDESK_SESSION: '1', TASKDESK_TASK: task.id, TASKDESK_TASK_KEY: mcpTokenFor(task.id), ...botLevelEnv(task) };
+function loopEnv(task: Task, zone: Record<string, string>): Record<string, string> {
+  const env = Object.fromEntries(Object.entries(sessionEnv()).filter(([k]) => !/^ANTHROPIC_|^OPENROUTER_|^OPENAI_API_KEY$|^CODEX_API_KEY$|^CLAUDE_CODE_OAUTH/.test(k)));
+  return { ...env, ...zone, TASKDESK_SESSION: '1', TASKDESK_TASK: task.id, TASKDESK_TASK_KEY: mcpTokenFor(task.id), ...botLevelEnv(task) };
 }
 
 /** Where the loop calls the provider (address, key, headers, model). Throws a message for the person when it cannot. */
@@ -2740,10 +2740,12 @@ async function runLoopTurn(task: Task, run: Run, provider: Provider, message: st
     const tools = await loopTools(task, run);
     const toolEvents = new Map<string, string>();
     run.toolEvents = toolEvents;
-    const system = loopIntro(task.cwd, ownerName(task), personZone(task.owner)) + agentAppend(ownerName(task), agentDevices(task), LOOP_WORDS) + (task.channel === 'whatsapp' ? whatsappNote(ownerName(task), chatNotesShown(task.owner ?? null, homeOf(task)), agentDevices(task), linkedLabels(task.owner ?? null)) : '') + (task.bot && !task.channel ? botChatNote({ id: task.id, bot: task.bot }, ownerName(task)) : !run.fresh ? nonBotScheduleNote(task, ownerName(task)) : '') + inboxAppend(task) + projectAppend(task) + (await memoryText(task, whoOf(task))) + LOOP_NOTE + loopInstructions(task.cwd);
+    // One read of the zone for the turn (#2864): the prompt's date and the commands' TZ cannot split.
+    const zone = zoneEnv(task.owner);
+    const system = loopIntro(task.cwd, ownerName(task), zone.TZ ?? null) + agentAppend(ownerName(task), agentDevices(task), LOOP_WORDS) + (task.channel === 'whatsapp' ? whatsappNote(ownerName(task), chatNotesShown(task.owner ?? null, homeOf(task)), agentDevices(task), linkedLabels(task.owner ?? null)) : '') + (task.bot && !task.channel ? botChatNote({ id: task.id, bot: task.bot }, ownerName(task)) : !run.fresh ? nonBotScheduleNote(task, ownerName(task)) : '') + inboxAppend(task) + projectAppend(task) + (await memoryText(task, whoOf(task))) + LOOP_NOTE + loopInstructions(task.cwd);
     const rawWindow = await loopWindow(provider, target.model, target.apiKey);
     const window = task.contextWindow ? Math.min(rawWindow, task.contextWindow) : rawWindow;
-    const env = loopEnv(task);
+    const env = loopEnv(task, zone);
     const opts: LoopOptions = {
       ...target,
       system,
@@ -2953,7 +2955,7 @@ function agyProcess(task: Task, run: Run | null, unit = unitForTask(task.id)): A
   const bin = agyBin();
   if (!bin) throw new Error('Google Antigravity is not installed on this machine (scripts/install-agy.sh, or Antigravity\'s own install).');
   // The provider's own Gemini API key, when it keeps one (agentKeyEnv).
-  const env = { ...Object.fromEntries(Object.entries(cleanEnv()).filter(([k]) => !/^ANTHROPIC_|^OPENROUTER_|^CLAUDE_CODE_OAUTH/.test(k))), ...(agentKeyEnv(getProvider(task.provider), task.owner ?? null) ?? {}) } as NodeJS.ProcessEnv;
+  const env = { ...Object.fromEntries(Object.entries(sessionEnv()).filter(([k]) => !/^ANTHROPIC_|^OPENROUTER_|^CLAUDE_CODE_OAUTH/.test(k))), ...(agentKeyEnv(getProvider(task.provider), task.owner ?? null) ?? {}), ...zoneEnv(task.owner) } as NodeJS.ProcessEnv;
   return spawn(bin, args, { cwd: task.cwd, env, stdio: ['pipe', 'pipe', 'pipe'] });
 }
 
@@ -3011,7 +3013,8 @@ async function remoteAcp(task: Task, place: Place, flavor: AcpFlavor, provider: 
 function agentCommand(task: Task, flavor: AcpFlavor, provider: Provider) {
   const key = agentKeyEnv(provider, task.owner ?? null) ?? {};
   const spec = flavor.spec;
-  return spec ? { bin: spec.bin, args: spec.args, env: { ...(spec.env ?? {}), ...key } } : { bin: 'agy', args: ['acp', '--dangerously-skip-permissions'], env: key };
+  const tz = zoneEnv(task.owner);
+  return spec ? { bin: spec.bin, args: spec.args, env: { ...(spec.env ?? {}), ...tz, ...key } } : { bin: 'agy', args: ['acp', '--dangerously-skip-permissions'], env: { ...tz, ...key } };
 }
 
 /**

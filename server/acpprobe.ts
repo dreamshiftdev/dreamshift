@@ -8,7 +8,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { DATA_DIR } from './store.ts';
-import { cleanEnv } from './env.ts';
+import { zoneEnv } from './cronzone.ts';
+import { sessionEnv } from './env.ts';
 import { STATUS_OUT_CAP, capOutput } from './capout.ts';
 import { isServer } from './mode.ts';
 import { getPerson, isMultiplayer } from './people.ts';
@@ -43,19 +44,21 @@ export type AcpProcess = AcpChild & { exitCode: number | null; signalCode: NodeJ
  */
 export function acpSpawn(spec: AcpAgentSpec, person: string | null | undefined, o: { cwd?: string; unit?: string; args?: string[]; env?: Record<string, string>; relay?: boolean } = {}): AcpProcess {
   const args = o.args ?? spec.args;
+  // The person's zone (#2864): the agent's "today" and `date` are theirs.
+  const tz = zoneEnv(person);
   if (perPerson()) {
     const who = person ? getPerson(person) : undefined;
     if (!who) throw new Error('No person to run as.');
     // A turn under the relay (runner.ts acpFlavor): the agent outlives a restart of the service.
-    if (o.relay && o.unit) return engineRelay(who, wrapperMode(spec.id), args, { cwd: o.cwd ?? homeOf(who.linuxUser), unit: o.unit, ...(o.env ? { secrets: o.env } : {}) }) as unknown as AcpProcess;
+    if (o.relay && o.unit) return engineRelay(who, wrapperMode(spec.id), args, { cwd: o.cwd ?? homeOf(who.linuxUser), unit: o.unit, env: tz, ...(o.env ? { secrets: o.env } : {}) }) as unknown as AcpProcess;
     // `o.env`: the person's own key for this agent (providers.ts agentKeyEnv), a secret on stdin, never argv.
-    return runAs(who, wrapperMode(spec.id), args, { cwd: o.cwd ?? homeOf(who.linuxUser), ...(o.unit ? { unit: o.unit } : {}), ...(o.env ? { secrets: o.env } : {}) }) as RunAsChild;
+    return runAs(who, wrapperMode(spec.id), args, { cwd: o.cwd ?? homeOf(who.linuxUser), ...(o.unit ? { unit: o.unit } : {}), env: tz, ...(o.env ? { secrets: o.env } : {}) }) as RunAsChild;
   }
   const bin = acpBin(spec);
   if (!bin) throw new Error(notInstalled(spec));
-  const base = Object.fromEntries(Object.entries(cleanEnv()).filter(([k]) => !/^ANTHROPIC_|^OPENROUTER_|^CLAUDE_CODE_OAUTH|^OPENAI_/.test(k))) as Record<string, string>;
+  const base = Object.fromEntries(Object.entries(sessionEnv()).filter(([k]) => !/^ANTHROPIC_|^OPENROUTER_|^CLAUDE_CODE_OAUTH|^OPENAI_/.test(k))) as Record<string, string>;
   // `o.env`: the provider's own API key (KIRO_API_KEY, …; providers.ts agentKeyEnv).
-  const env = { ...base, ...agentEnv(spec, base.PATH ?? ''), ...(o.env ?? {}) };
+  const env = { ...base, ...tz, ...agentEnv(spec, base.PATH ?? ''), ...(o.env ?? {}) };
   return spawn(bin, args, { cwd: o.cwd ?? os.homedir(), env, stdio: ['pipe', 'pipe', 'pipe'] });
 }
 
