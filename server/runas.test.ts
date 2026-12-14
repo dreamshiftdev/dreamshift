@@ -343,6 +343,19 @@ test('task /tmp: the wrapper\'s key rule (valid_tmp) is the same as runas.ts', (
   assert.match(src, /"\$\{tmp_props\[@\]\}"/);
 });
 
+test("the wrapper's zone rule (valid_tz) takes zone names only", () => {
+  // Given: the wrapper's own check, run in bash (#2864: TZ is a security boundary, a path would be read as root)
+  const src = fs.readFileSync(new URL('../deploy/taskdesk-as', import.meta.url), 'utf8');
+  const fn = /^valid_tz\(\) \{.*\}$/m.exec(src)?.[0];
+  assert.ok(fn, 'valid_tz not found');
+  const ok = (v: string) => spawnSync('/bin/bash', ['-c', `${fn}\nvalid_tz "$1"`, 'x', v]).status === 0;
+  // When
+  const zones = ['America/Los_Angeles', 'UTC', 'Etc/GMT+5', 'America/Argentina/Buenos_Aires', 'GMT-0'];
+  const refused = [':/etc/shadow', '/etc/localtime', ':UTC', 'America/../../etc/shadow', '..', '', 'a b', 'America/', '+05:30', 'x'.repeat(65)];
+  // Then
+  assert.deepEqual([...zones, ...refused].map(ok), [...zones.map(() => true), ...refused.map(() => false)]);
+});
+
 test('task /tmp: runAsCommand passes --tmp only to a wrapper that knows it, never for an incognito box', () => {
   const old = process.env.TASKDESK_RUNAS_WRAPPER;
   const w = path.join(dir, 'taskdesk-as-tmp');
