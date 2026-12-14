@@ -300,23 +300,8 @@ async function observer(mux: CdpMuxT) {
 
 const newTab = async (cdp: CdpCaller, path: string, background = true) => (await cdp.call<{ targetId: string }>('Target.createTarget', { url: `${url()}${path}`, background })).targetId;
 
-for (let run = 1; run <= 20; run++)
-test(`real Chrome: an idle tab is frozen; an agent call to it thaws it first and succeeds; the live view thaws it; the watched tab stays (run ${run})`, { skip }, async () => {
+test('real Chrome: an idle tab is frozen; an agent call to it thaws it first and succeeds; the live view thaws it; the watched tab stays', { skip }, async () => {
   const mux = await windowed();
-  if (run > 1) {
-    // A run again starts as the first: the window's own blank tab in front. Closing the last run's front tab could
-    // otherwise put this run's new tab in front.
-    const c = await mux.caller('internal');
-    c.client.exempt = true;
-    const { targetInfos } = await c.cdp.call<{ targetInfos: { targetId: string; type: string; url: string }[] }>('Target.getTargets', {});
-    const first = targetInfos.find((t) => t.type === 'page' && t.url === 'about:blank') ?? targetInfos.find((t) => t.type === 'page');
-    if (first) {
-      await c.cdp.call('Target.activateTarget', { targetId: first.targetId });
-      const { sessionId } = await c.cdp.call<{ sessionId: string }>('Target.attachToTarget', { targetId: first.targetId, flatten: true });
-      await c.cdp.call('Runtime.evaluate', { expression: `document.visibilityState === 'visible' || new Promise((r) => document.addEventListener('visibilitychange', () => document.visibilityState === 'visible' && r(true)))`, awaitPromise: true }, sessionId, 10_000);
-    }
-    c.client.close();
-  }
   const agent = await mux.caller('agent');
   const a = await newTab(agent.cdp, 'a');
   const b = await newTab(agent.cdp, 'b');
@@ -328,20 +313,7 @@ test(`real Chrome: an idle tab is frozen; an agent call to it thaws it first and
   // Tabs open at the start may be frozen from an earlier run: they count as frozen until used or frozen again.
   assert.ok(mux.isFrozen(a));
   await sleep(400);
-  const froze = await freezer.tick();
-  if (froze !== 1) {
-    const obs0 = await observer(mux);
-    const now = Date.now();
-    const page = async (t: string) => ({ vis: await obs0.read(t, 'document.visibilityState').catch((e: Error) => e.message), ready: await obs0.read(t, 'document.readyState').catch((e: Error) => e.message), idleMs: now - (mux.lastUse.get(t) ?? 0), frozen: mux.isFrozen(t), inFlight: mux.inFlight.get(t) ?? 0 });
-    const { targetInfos } = await (await mux.caller()).cdp.call<{ targetInfos: { targetId: string; type: string; url: string }[] }>('Target.getTargets', {});
-    const pages = targetInfos.filter((t) => t.type === 'page').map((t) => `${t.targetId === a ? 'A' : t.targetId === b ? 'B' : t.targetId.slice(0, 6)} ${t.url}`);
-    const info = { froze, a: await page(a), b: await page(b), pages };
-    freezer.stop();
-    obs0.close();
-    agent.client.close();
-    for (const t of [a, b]) await (await mux.caller()).cdp.call('Target.closeTarget', { targetId: t }).catch(() => {});
-    assert.fail(`freeze step: ${JSON.stringify(info)}`);
-  }
+  assert.equal(await freezer.tick(), 1, 'only the idle tab, not the watched one (nor the front one)');
   assert.ok(mux.isFrozen(a));
   const obs = await observer(mux);
   assert.equal(await obs.grows(a, 'n'), false, 'frozen: the page stops counting');
