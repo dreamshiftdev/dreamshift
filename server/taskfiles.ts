@@ -5,6 +5,7 @@
 // symlinks), on the side that reads, so a link inside the folder that points out of it is refused too.
 import fs from 'node:fs';
 import path from 'node:path';
+import { createHash } from 'node:crypto';
 import { spawn } from 'node:child_process';
 import { cleanEnv } from './env.ts';
 import { runAs, type RunAsPerson } from './runas.ts';
@@ -17,7 +18,7 @@ export const MAX_HITS = 300;
 
 export type FileEntry = { name: string; dir: boolean; size: number };
 export type FileList = { kind: 'dir'; path: string; entries: FileEntry[]; more: boolean };
-export type FileText = { kind: 'file'; path: string; size: number; text: string | null; binary: boolean; tooBig: boolean; mtime: number };
+export type FileText = { kind: 'file'; path: string; size: number; text: string | null; binary: boolean; tooBig: boolean; mtime: number; hash?: string };
 export type FileChange = { path: string; status: string };
 export type AllFiles = { paths: string[]; more: boolean };
 export type Hit = { path: string; line: number; text: string };
@@ -116,14 +117,23 @@ ${GREP}`,
 find "$p" -mindepth 1 -maxdepth 1 -printf '%y\\t%s\\t%f\\0' 2>/dev/null | head -z -n ${MAX_ENTRIES + 1}`,
   read: `${RESOLVE}
 [ -f "$p" ] || exit 5
-stat -c '%s %Y' -- "$p" || exit 6
+s=$(stat -c '%s %Y' -- "$p") || exit 6
+if command -v sha1sum >/dev/null 2>&1; then h=$(sha1sum -- "$p"); elif command -v shasum >/dev/null 2>&1; then h=$(shasum -- "$p"); else h='- x'; fi
+printf '%s %s\\n' "$s" "\${h%% *}"
 head -c ${MAX_READ + 1} -- "$p"`,
   // Only an existing regular file: the pane edits, it does not create files.
   // Refused (7) when the file changed since the editor read it ($3, seconds; empty = no check). The text goes to a
   // temporary file next to it first, then replaces it in one step (a cut-off save never leaves half a file).
   write: `${RESOLVE}
 [ -f "$p" ] && [ -w "$p" ] || exit 5
-[ -z "$3" ] || [ "$(stat -c %Y -- "$p")" = "$3" ] || exit 7
+if [ -n "$3" ]; then
+  if [ \${#3} -eq 40 ]; then
+    if command -v sha1sum >/dev/null 2>&1; then h=$(sha1sum -- "$p"); elif command -v shasum >/dev/null 2>&1; then h=$(shasum -- "$p"); else h='- x'; fi
+    [ "\${h%% *}" = "$3" ] || exit 7
+  else
+    [ "$(stat -c %Y -- "$p")" = "$3" ] || exit 7
+  fi
+fi
 t=$(mktemp -- "$(dirname -- "$p")/.taskdesk-save.XXXXXX") || exit 6
 if cat > "$t" && chmod --reference="$p" -- "$t" && mv -f -- "$t" "$p"; then stat -c '%s %Y' -- "$p"; else rm -f -- "$t"; exit 6; fi`,
 };
@@ -175,11 +185,13 @@ function scriptError(code: number | null): FileError {
 }
 
 function fileOf(rel: string, head: string, body: Buffer): FileText {
-  const [size, mtime] = head.split(' ').map(Number);
-  const tooBig = size > MAX_READ || body.length > MAX_READ;
+  const [size, mtime, hash] = head.split(' ');
+  const n = Number(size);
+  const tooBig = n > MAX_READ || body.length > MAX_READ;
   const binary = looksBinary(body);
-  return { kind: 'file', path: rel, size: size || body.length, text: binary || tooBig ? null : body.toString('utf8'), binary, tooBig, mtime: (mtime || 0) * 1000 };
+  return { kind: 'file', path: rel, size: n || body.length, text: binary || tooBig ? null : body.toString('utf8'), binary, tooBig, mtime: (Number(mtime) || 0) * 1000, ...(hash && hash !== '-' && !tooBig && !binary ? { hash } : {}) };
 }
+const sha1 = (buf: Buffer) => createHash('sha1').update(buf).digest('hex');
 
 // ---- the service's own side (one person) ----
 
@@ -240,7 +252,9 @@ export async function readPath(person: RunAsPerson | undefined, root: string, re
     const fst = fs.fstatSync(fd);
     const buf = Buffer.alloc(Math.min(fst.size, MAX_READ + 1));
     const n = fs.readSync(fd, buf, 0, buf.length, 0);
-    return fileOf(rel, `${fst.size} ${Math.floor(fst.mtimeMs / 1000)}`, buf.subarray(0, n));
+    const body = buf.subarray(0, n);
+    const hash = fst.size > MAX_READ || looksBinary(body) ? '-' : sha1(body);
+    return fileOf(rel, `${fst.size} ${Math.floor(fst.mtimeMs / 1000)} ${hash}`, body);
   } finally {
     fs.closeSync(fd);
   }
@@ -262,24 +276,28 @@ function openRegular(real: string, flags: number): number {
 
 /** Save the text of an existing file (the file view's autosave). `since` is the time (ms) the editor read it: a file
  *  changed on disk after that (the agent edited it) is not overwritten (409). Returns its new size and time. */
-export async function writePath(person: RunAsPerson | undefined, root: string, relIn: unknown, text: unknown, since?: unknown): Promise<{ size: number; mtime: number }> {
-  const sinceSec = typeof since === 'number' && since > 0 ? Math.floor(since / 1000) : null;
+export async function writePath(person: RunAsPerson | undefined, root: string, relIn: unknown, text: unknown, since?: unknown): Promise<{ size: number; mtime: number; hash: string }> {
+  const sinceHash = typeof since === 'string' && /^[a-f0-9]{40}$/i.test(since) ? since.toLowerCase() : null;
+  const sinceSec = !sinceHash && typeof since === 'number' && since > 0 ? Math.floor(since / 1000) : null;
   const rel = cleanRel(relIn);
   if (!rel) throw new FileError(400, 'Name a file.');
   if (typeof text !== 'string') throw new FileError(400, 'No text to save.');
   if (Buffer.byteLength(text) > MAX_READ) throw new FileError(413, 'The file is too big to save here.');
   if (person) {
-    const r = await runPerson(person, 'pty', ['-c', SCRIPTS.write, 'td-write', root, rel, sinceSec === null ? '' : String(sinceSec)], root, text);
+    const check = sinceHash ?? (sinceSec === null ? '' : String(sinceSec));
+    const r = await runPerson(person, 'pty', ['-c', SCRIPTS.write, 'td-write', root, rel, check], root, text);
     if (r.code !== 0) throw scriptError(r.code);
     const [size, mtime] = r.out.toString('utf8').trim().split(' ').map(Number);
-    return { size, mtime: mtime * 1000 };
+    return { size, mtime: mtime * 1000, hash: sha1(Buffer.from(text, 'utf8')) };
   }
   const real = realIn(root, rel);
   const fd = openRegular(real, fs.constants.O_RDONLY);
   let mode: number;
   try {
     const st = fs.fstatSync(fd);
-    if (sinceSec !== null && Math.floor(st.mtimeMs / 1000) !== sinceSec) throw new FileError(409, 'The file changed on disk since you opened it. Reload it first.');
+    if (sinceHash) {
+      if (sha1(fs.readFileSync(real)) !== sinceHash) throw new FileError(409, 'The file changed on disk since you opened it. Reload it first.');
+    } else if (sinceSec !== null && Math.floor(st.mtimeMs / 1000) !== sinceSec) throw new FileError(409, 'The file changed on disk since you opened it. Reload it first.');
     mode = st.mode & 0o7777;
   } finally {
     fs.closeSync(fd);
@@ -293,7 +311,7 @@ export async function writePath(person: RunAsPerson | undefined, root: string, r
     throw e;
   }
   const after = fs.statSync(real);
-  return { size: after.size, mtime: Math.floor(after.mtimeMs / 1000) * 1000 };
+  return { size: after.size, mtime: Math.floor(after.mtimeMs / 1000) * 1000, hash: sha1(Buffer.from(text, 'utf8')) };
 }
 
 /** git as the service (one person): without the service's keys in its environment, the output capped like runPerson. */

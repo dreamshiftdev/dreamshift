@@ -473,12 +473,13 @@ export function FileView({ taskId, folder, path, line, onFolder }: { taskId: str
   const [copied, setCopied] = useState(false);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const pending = useRef<string | null>(null);
-  // The file's time on disk when it was read or last saved: a save is refused when the agent changed it since.
-  const base = useRef(0);
+  // The file's content hash (or, from an older server, its time on disk) when it was read or last saved:
+  // a save is refused when the agent changed it since.
+  const base = useRef<number | string>(0);
   useEffect(() => {
     if (file?.text != null && pending.current === null) {
       setText(file.text);
-      base.current = file.mtime;
+      base.current = file.hash ?? file.mtime;
       setSave("idle");
     }
   }, [file]);
@@ -491,7 +492,7 @@ export function FileView({ taskId, folder, path, line, onFolder }: { taskId: str
     setSave("saving");
     try {
       const r = await api.saveFile(taskId, path, body, base.current);
-      base.current = r.mtime;
+      base.current = r.hash ?? r.mtime;
       if (pending.current === body) pending.current = null;
       setSave("saved");
       setSaveError("");

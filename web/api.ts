@@ -176,7 +176,7 @@ export type Subagent = {
 export type WorkflowJob = { id: string; cron: string; prompt: string; title?: string; about?: string; last?: JobLast; tally?: { checks: number; runs: number; quiet: number; since: number }; nextRunAt: number; tz?: string; lastRunAt?: number | null; gate?: string; fresh?: boolean; model?: string; connectors?: string[]; lastCheckAt?: number | null; skips?: number; failures?: number; paused?: number | null };
 export type FileEntry = { name: string; dir: boolean; size: number };
 export type FileList = { kind: 'dir'; path: string; entries: FileEntry[]; more: boolean };
-export type FileText = { kind: 'file'; path: string; size: number; text: string | null; binary: boolean; tooBig: boolean; mtime: number };
+export type FileText = { kind: 'file'; path: string; size: number; text: string | null; binary: boolean; tooBig: boolean; mtime: number; hash?: string };
 export type AllFiles = { paths: string[]; more: boolean };
 export type FileHit = { path: string; line: number; text: string };
 export type Changes = { repo: boolean; files: { path: string; status: string }[]; diff: string; cut: boolean };
@@ -697,7 +697,7 @@ const rawApi = {
   allFiles: (id: string) => call<AllFiles>('GET', `/api/tasks/${id}/files?all=1`),
   grepFiles: (id: string, q: string) => call<{ hits: FileHit[]; more: boolean }>('GET', `/api/tasks/${id}/files?grep=${encodeURIComponent(q)}`),
   changes: (id: string) => call<Changes>('GET', `/api/tasks/${id}/changes`),
-  saveFile: (id: string, path: string, text: string, since?: number) => call<{ size: number; mtime: number }>('POST', `/api/tasks/${id}/file`, { path, text, since }),
+  saveFile: (id: string, path: string, text: string, since?: number | string) => call<{ size: number; mtime: number; hash: string }>('POST', `/api/tasks/${id}/file`, { path, text, since }),
   linear: (id: string) => call<{ issues: LinearIssue[]; error?: string }>('GET', `/api/tasks/${id}/linear`),
   brief: (id: string) => call<{ ok: boolean }>('POST', `/api/tasks/${id}/brief`),
   /** Names the task again with the small model, over any title (a one-time rename). */

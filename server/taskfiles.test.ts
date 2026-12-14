@@ -84,7 +84,7 @@ test('person scripts: list, read and the path checks', { skip: !gnu && 'needs th
   assert.equal(runScript(SCRIPTS.list, 'README.md').code, 5);
   const r = runScript(SCRIPTS.read, 'README.md');
   assert.equal(r.code, 0);
-  assert.match(r.out.toString(), /^\d+ \d+\n# Hello\n$/);
+  assert.match(r.out.toString(), /^\d+ \d+ [a-f0-9]{40}\n# Hello\n$/);
   assert.equal(runScript(SCRIPTS.read, 'link-out').code, 3);
   assert.equal(runScript(SCRIPTS.read, 'missing').code, 4);
   assert.equal(runScript(SCRIPTS.write, 'link-out', 'x').code, 3);
@@ -137,6 +137,25 @@ test('changes: files and the diff against HEAD; no repository says so', async ()
   execFileSync('git', ['-C', root, 'config', 'diff.noprefix', 'true']);
   assert.match((await changesOf(undefined, root)).diff, /^diff --git a\/README\.md b\/README\.md$/m);
   execFileSync('git', ['-C', root, 'config', '--unset', 'diff.noprefix']);
+});
+
+test('a save with the content hash catches a change in the same second', async () => {
+  const f = path.join(root, 'docs', 'h.md');
+  fs.writeFileSync(f, 'one\n');
+  const read = await readPath(undefined, root, 'docs/h.md');
+  if (read.kind !== 'file') throw new Error('not a file');
+  assert.match(read.hash ?? '', /^[a-f0-9]{40}$/);
+  // The agent writes in the same wall-clock second the editor read the file.
+  const same = new Date(Math.floor(read.mtime / 1000) * 1000 + 500);
+  fs.writeFileSync(f, 'agent\n');
+  fs.utimesSync(f, same, same);
+  await rejects(writePath(undefined, root, 'docs/h.md', 'editor\n', read.hash), 409);
+  assert.equal(fs.readFileSync(f, 'utf8'), 'agent\n');
+  const again = await readPath(undefined, root, 'docs/h.md');
+  if (again.kind !== 'file') throw new Error('not a file');
+  const saved = await writePath(undefined, root, 'docs/h.md', 'editor\n', again.hash);
+  assert.match(saved.hash, /^[a-f0-9]{40}$/);
+  assert.equal(fs.readFileSync(f, 'utf8'), 'editor\n');
 });
 
 test('a save is refused when the file changed since it was read, both sides; the mode stays', async () => {
