@@ -247,9 +247,10 @@ function htmlToText(h) {
 
 /** The readable body of a Gmail message payload: text/plain first, else text/html as text. */
 export function bodyOf(payload) {
+  const isAttachment = (p) => Boolean(p.filename) || /^\s*attachment\b/i.test(header(p, 'Content-Disposition'))
   const walk = (p, type) => {
     if (!p) return null
-    if (p.mimeType === type && p.body?.data) return partText(p)
+    if (p.mimeType === type && p.body?.data && !isAttachment(p)) return partText(p)
     for (const c of p.parts ?? []) {
       const t = walk(c, type)
       if (t) return t

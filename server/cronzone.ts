@@ -110,6 +110,12 @@ export function jobZone(task: { owner?: string | null }, job: { tz?: string | nu
   return zoneOrNull(job.tz) ?? personZone(task.owner);
 }
 
+/** A clock time for an activity row or a message to the agent: "09:00", in `tz`, else the server's zone. */
+export function clockLabel(at: number, tz?: unknown): string {
+  const zone = zoneOrNull(tz);
+  return new Date(at).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit', ...(zone ? { timeZone: zone } : {}) });
+}
+
 /** A time for an activity row: "Mon 21 Nov, 09:00", in `tz`, else the server's zone. */
 export function timeLabel(at: number, tz?: unknown): string {
   const opts: Intl.DateTimeFormatOptions = { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' };

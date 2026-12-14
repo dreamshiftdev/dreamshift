@@ -40,6 +40,9 @@ test('isAutoAddress: the no_reply underscore form is automatic (#2307)', () => {
 test('bodyOf: text/plain first, html as text', () => {
   assert.equal(s.bodyOf({ mimeType: 'multipart/alternative', parts: [{ mimeType: 'text/html', body: { data: enc('<p>Hi</p>') } }, { mimeType: 'text/plain', body: { data: enc('Hi plain') } }] }), 'Hi plain')
   assert.equal(s.bodyOf({ mimeType: 'text/html', body: { data: enc('<p>Hi &amp; bye</p><br>x') } }).trim(), 'Hi & bye\n\nx')
+  // A .txt attachment is not the message: the html body wins over it.
+  const mixed = { mimeType: 'multipart/mixed', parts: [{ mimeType: 'text/html', body: { data: enc('<p>Real</p>') } }, { mimeType: 'text/plain', filename: 'notes.txt', body: { data: enc('attached') } }] }
+  assert.equal(s.bodyOf(mixed).trim(), 'Real')
 })
 
 test('bodyOf: a text part reads in the charset its Content-Type names', () => {
