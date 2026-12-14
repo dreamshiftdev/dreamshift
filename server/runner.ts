@@ -5447,7 +5447,7 @@ async function detach(taskId: string, run: Run): Promise<void> {
   // protected connectors (/vaultmcp, vaultServers): the session keeps sending it, so it must stay the same after the restart.
   const token = engine ? mcpTokenFor(taskId) : issuedMcpToken(taskId);
   const snap: RelaySnap = { unit: run.unit ?? unitForTask(taskId), offset: relay?.offset ?? 0, pending: relay?.openRequests() ?? [], at: Date.now(), init: relay?.initResponse, run: snapshotRun(taskId, run), ...(engine ? { engine } : {}), ...(token ? { token } : {}) };
-  if (t) updateTask(taskId, { busy: true, relay: snap as unknown as Task['relay'], queue: [...t.queue, ...unsent.map((p) => ({ text: p.text, mode: run.mode }))] });
+  if (t) updateTask(taskId, { busy: true, relay: snap as unknown as Task['relay'], queue: [...t.queue, ...unsent.map((p) => ({ text: p.text, mode: run.mode, evIds: p.evIds }))] });
   run.parked = true;
   if (relay) relay.detach();
   // A Codex turn the SDK runs: codexas.ts holds the attach; SIGUSR2 lets go of it without ending the unit.
@@ -5558,7 +5558,7 @@ export function recover() {
     }
     if (waitingForRetry(t)) {
       // Its retry was due when the service stopped: it goes on now, in a new session with the conversation so far.
-      const queued = t.queue.map((q) => q.text);
+      const queued = t.queue;
       if (queued.length) updateTask(t.id, { queue: [] });
       resumeAfterRestart(t, queued, false);
       continue;
@@ -5571,7 +5571,7 @@ export function recover() {
       continue;
     }
     updateTask(t.id, { busy: false });
-    const queued = t.queue.map((q) => q.text);
+    const queued = t.queue;
     updateTask(t.id, { queue: [] });
     // Read before send(): the task object is live and send() sets it to working.
     const asked = t.status === 'input' && t.pending === 'ask' && openAsks(t.id).length > 0;
@@ -5607,7 +5607,10 @@ function reattachable(t: Task, snap: RelaySnap): boolean {
 }
 
 /** After a restart: the task's session ended with the old service; a new turn resumes it with a note. */
-function resumeAfterRestart(t: Task, queued: string[], asked: boolean) {
+function resumeAfterRestart(t: Task, waiting: Task['queue'], asked: boolean) {
+  // They go along with the restart's own message below, so their chat rows are not queued any more.
+  for (const q of waiting) for (const id of q.evIds ?? []) patchEvent(t.id, id, { queued: false, sendingNow: false });
+  const queued = waiting.map((q) => q.text);
   // Multiplayer: the session's unit is not bound to the service. One left from a crash (the service died without a
   // drain) ends first, so the old and the new session never run side by side.
   const stale = isMultiplayer() && t.owner ? stopRunAs(unitForTask(t.id)).catch((e) => console.error(String(e))) : Promise.resolve();
@@ -5629,7 +5632,7 @@ function resumeAfterRestart(t: Task, queued: string[], asked: boolean) {
  * messages that came during the restart go in as live messages. When the relay is gone (the session ended, the
  * server rebooted) before anything came, the task resumes the old way (resumeAfterRestart).
  */
-async function reattach(t: Task, snap: RelaySnap, queued: string[], asked: boolean) {
+async function reattach(t: Task, snap: RelaySnap, queued: Task['queue'], asked: boolean) {
   const run = runFromSnap(t.id, snap.run);
   run.reattached = true;
   if (snap.run.scheduled) {
@@ -5638,7 +5641,8 @@ async function reattach(t: Task, snap: RelaySnap, queued: string[], asked: boole
   }
   running.set(t.id, run);
   updateTask(t.id, { busy: true });
-  for (const q of queued) run.inbox.push(q);
+  // With their chat rows, which lose "Queued" when the agent reads them.
+  for (const q of queued) run.inbox.push(q.text, q.evIds);
   const provider = getProvider(t.provider);
   let fellBack = false;
   console.log(`[${t.id}] attaching again to its session (offset ${snap.offset}, ${snap.pending.length} open request(s))`);

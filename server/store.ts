@@ -124,7 +124,7 @@ export type Task = {
   viewAt?: number;
   /** When the task was last archived (the Archived list sorts by it); absent while it is not archived. */
   archivedAt?: number;
-  queue: { text: string; mode: 'wait' | 'continue' }[];
+  queue: { text: string; mode: 'wait' | 'continue'; /** the chat events of a message kept over a restart that lets the session run on (detach) */ evIds?: string[] }[];
   /** Server: the session went on in its unit's relay while the service restarted (`detach` in runner.ts); the next
    *  start attaches again from `offset` (recover). `pending`: Claude Code's requests no service answered yet; `run`:
    *  the turn's state (runner.ts RunSnap); `init`: Claude Code's answer to the SDK's first `initialize` (relaychild.ts).
@@ -773,6 +773,8 @@ export function copyEvents(fromTask: string, toTask: string, beforeId: string) {
     lines += `${JSON.stringify(copy)}\n`;
   }
   if (lines) appendEventLine(toTask, lines);
+  // A copied done card's to-dos belong to the new task's state too (openTodos), as they do on the task they came from.
+  syncTodos(toTask);
 }
 
 /** The events as stored (patchEvent changes these). */

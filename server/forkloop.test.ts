@@ -59,3 +59,12 @@ test('fork from a later message keeps everything before it', async () => {
 test('fork from the first message starts an empty session', async () => {
   assert.deepEqual(await keptAt(first.id), []);
 });
+
+test('a forked done card brings its open to-dos to the new task', () => {
+  const src = store.createTask({ prompt: 's', cwd: dir, model: 'mock', provider: p.id });
+  store.addEvent(src.id, { kind: 'done', summary: 'Done.', links: [], todos: [{ text: 'ship the fix' }] });
+  const later = store.addEvent(src.id, { kind: 'user', text: 'later please', by: 'person', mode: 'continue' });
+  const dst = store.createTask({ prompt: 'd', cwd: dir, model: 'mock', provider: p.id });
+  store.copyEvents(src.id, dst.id, later.id);
+  assert.deepEqual(store.getTask(dst.id)?.openTodos, [{ i: 0, text: 'ship the fix' }]);
+});
