@@ -321,7 +321,7 @@ struct TaskChat: View {
                     // The agent's text while it writes (the push stream's `delta`): where its message will be. Only the
                     // bubble observes it; it follows the text to the end while the person is at the newest part.
                     StreamingBubble(live: model.live) {
-                        if layout.atNewest(card: !dockIds.isEmpty) { scrollToNewest(proxy) }
+                        if layout.atNewest(card: !dockIds.isEmpty) { proxy.scrollTo("bottom", anchor: .bottom) }
                     }
                     if isWorking { workingLine }
                     if let t = task, t.pending == "limit", t.status == "input" { limitRow(login: t.limitLogin == true, noModel: t.limitNoModel == true) }
@@ -844,7 +844,8 @@ struct TaskChat: View {
         seenAtLeave = v ? nil : events.count
     }
 
-    /// The newest part of the chat: the card's top when the card is taller than the visible chat, else the end.
+    /// A card that just opened: its top when it is taller than the visible chat, else the end (ChatScroll.cardTop on
+    /// the web and Android). Only for a new card: once it is open, the chat follows the bottom like any other row.
     private func scrollToNewest(_ proxy: ScrollViewProxy) {
         if !dockIds.isEmpty, layout.dockHeight > layout.viewHeight - layout.insetHeight - 24 {
             proxy.scrollTo("card", anchor: .top)
@@ -862,11 +863,13 @@ struct TaskChat: View {
         guard mine || wasEmpty || layout.atNewest(card: !old.dock.isEmpty) else { return }
         // Opening the chat (its first rows, or the load over the saved copy): the very bottom, like onAppear.
         if wasEmpty || (old.loaded != new.loaded && !mine) { proxy.scrollTo("bottom", anchor: .bottom); return }
-        // A new card is laid out first (its height decides where to go).
+        // A new card is laid out first (its height decides where to go). Only a card that just opened shows from its
+        // top: a tall card already open sent the chat back up to its top on every new row, the agent stopping or the
+        // person's own send, far away from the bottom the person was reading (as on the web and Android).
         if !new.dock.isEmpty, new.dock != old.dock {
             DispatchQueue.main.async { withAnimation { scrollToNewest(proxy) } }
         } else {
-            withAnimation { scrollToNewest(proxy) }
+            withAnimation { proxy.scrollTo("bottom", anchor: .bottom) }
         }
     }
 
