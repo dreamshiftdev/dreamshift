@@ -131,6 +131,8 @@ const judging = new Map<string, AbortController>();
 const stoppedAt = new Map<string, number>();
 /** The task was stopped after `at`: a voice message (or one waiting behind it) sent before that is not read by a session. */
 const stoppedSince = (taskId: string, at: number) => (stoppedAt.get(taskId) ?? 0) > at;
+/** The person stopped this turn and it is shutting down. A Send now aborts a turn too, with `sendNow` set. */
+const isStopped = (run: Pick<Run, 'abort' | 'sendNow'>) => run.abort.signal.aborted && !run.sendNow;
 /** Who stopped a task (activity.ts), for its "Stopped" row. */
 const stoppedBy = new Map<string, ActBy>();
 
@@ -1341,12 +1343,14 @@ async function deliver(task: Task, ev: ChatEvent, text: string, agentText: strin
         // Check the running turn's own engine (not the task's next provider, which may already have been switched).
         const betweenTurns = !can(now?.engineKind ?? engineOf(getProvider(getTask(taskId)?.provider ?? task.provider)), 'liveMessages');
         const full = incog || command ? text2 : text2 + note + (by === 'orchestrator' ? '' : stillOpen(taskId));
-        if (now && !now.parked && (!now.inbox.closed || betweenTurns)) {
+        // A stopped turn keeps it in `late` for the turn after its "Stopped" row: placement (runTurn) could hold or move
+        // the task while the stopped engine still shuts down.
+        if (now && !now.parked && (!now.inbox.closed || betweenTurns || isStopped(now))) {
           now.inbox.push(full, ids);
           // A non-Claude engine (Antigravity, Codex, ACP, Loop) already showed a card (`ask_user` / `report_done`)
           // and is only lingering to finish its post-card turn. When the person answers, end that lingering turn
           // immediately so the answer starts the next turn right away instead of sitting "Queued" with "Send now".
-          if (betweenTurns && now === run && (hadCard || !!note) && (by === 'person' || !!askId) && !now.sendNow) {
+          if (betweenTurns && now === run && (hadCard || !!note) && (by === 'person' || !!askId) && !now.sendNow && !isStopped(now)) {
             now.sendNow = true;
             for (const id of ids) patchEvent(taskId, id, { queued: false, sendingNow: false });
             now.abort.abort();
@@ -3819,7 +3823,7 @@ async function settleTurn(taskId: string, run: Run) {
   // No session started (no usable account): the agent read nothing of this turn. Its message and the ones that came
   // meanwhile wait for the turn that goes on after the limit (runTurn reads them first), never only in the chat.
   if (unreadTurn(outcome)) keepUnread(taskId, [...(run.first ? [run.first] : []), ...pending]);
-  if (pending.length && (outcome.aborted || outcome.error)) run.inbox.settle();
+  if (pending.length && outcome.error && !outcome.aborted) run.inbox.settle();
   // A rewind point the CLI could not go on from (not in the session any more): the next turn goes on from the end.
   if (outcome.error && getTask(taskId)?.resumeAt) {
     updateTask(taskId, { resumeAt: null });
@@ -3832,6 +3836,11 @@ async function settleTurn(taskId: string, run: Run) {
   }
   if (outcome.aborted) {
     stoppedRow(taskId);
+    // Messages sent while the stopped engine shut down (stop() dropped the ones from before): they start the next turn.
+    if (pending.length) {
+      await runTurn(task, pending.map((p) => p.text).join('\n\n'), run.mode, 'person', undefined, true, undefined, pending.flatMap((p) => p.evIds));
+      return;
+    }
     updateTask(taskId, { status: 'input', pending: 'stopped' });
     return;
   }
@@ -4716,6 +4725,8 @@ export function stop(taskId: string, by?: ActBy) {
   run.inbox.unread.clear();
   run.inbox.late.length = 0;
   run.inbox.held.length = 0;
+  // A stopped turn takes no new messages: from now on they go to `late` and start the next turn (settleTurn).
+  run.inbox.close();
   run.sendNow = false;
   run.onStep = undefined;
   run.abort.abort();
