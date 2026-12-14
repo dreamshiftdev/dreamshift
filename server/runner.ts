@@ -63,7 +63,7 @@ import type { CardQRef } from './store.ts';
 import { fillFromChat } from './cardqaflow.ts';
 import { BROWSER_DIR, browserExpected, browserFor, browserReady, macOnline, onHandBack, profileFor, sensitiveAfterTurn, setCallingTask, taskTab } from './browser.ts';
 import { checkWatches, COMMAND_TIMEOUT_MS, WATCH_POLL_MS, type WatchDeps } from './cardwatch.ts';
-import { MCP_TOKEN_HEADER, issuedMcpToken, mcpTokenFor, openTurnMcpToken, personHome, restoreMcpToken } from './authz.ts';
+import { MCP_TOKEN_HEADER, issuedMcpToken, mcpTokenFor, openTurnMcpToken, personHome, requiresMcpToken, restoreMcpToken } from './authz.ts';
 import { openMcpForward } from './mcpforward.ts';
 import { afterTurnHandover } from './handover.ts';
 import { taskVaults } from './vaultmcp.ts';
@@ -2273,6 +2273,7 @@ const engineUrl = (taskId: string, name: string) => `http://127.0.0.1:${PORT}/mc
 
 function codexEnv(useServiceKey: boolean) {
   const env = Object.fromEntries(Object.entries(cleanEnv()).filter(([k]) => !/^ANTHROPIC_|^OPENROUTER_|^OPENAI_API_KEY$|^CODEX_API_KEY$/.test(k)));
+  delete env.TASKDESK_MCP_TOKEN;
   // A single-user service can use its own OpenAI key if no provider key is set.
   if (useServiceKey && process.env.OPENAI_API_KEY) env.OPENAI_API_KEY = process.env.OPENAI_API_KEY;
   return env;
@@ -2297,6 +2298,8 @@ function codexClient(task: Task, p: Provider, extra: Record<string, unknown> = {
     if (relay) env.TASKDESK_CODEX_RELAY = '1';
     const sharedFrom = !key ? sharedSourceUser(p, owner.id) : undefined;
     if (sharedFrom) env.TASKDESK_CODEX_SHARED_FROM = sharedFrom;
+  } else if (!task.incognito && extra.mcp_servers && requiresMcpToken()) {
+    env.TASKDESK_MCP_TOKEN = mcpTokenFor(task.id);
   }
   // Another Codex account (accountOf): its own folder. Shared server: the wrapper's --account (codexas.ts); here CODEX_HOME.
   const account = accountOf(p);
@@ -2354,7 +2357,7 @@ async function codexTurn(task: Task, run: Run, provider: Provider, message: stri
   // (env_http_headers; codexas.ts passes it to the unit as a secret on stdin), and the instructions go into the first
   // message of the thread (a resumed thread has them in its history).
   const shared = isMultiplayer();
-  const auth = shared ? { env_http_headers: { [MCP_TOKEN_HEADER]: 'TASKDESK_MCP_TOKEN' } } : {};
+  const auth = requiresMcpToken() ? { env_http_headers: { [MCP_TOKEN_HEADER]: 'TASKDESK_MCP_TOKEN' } } : {};
   const headers = { 'x-taskdesk': '1' };
   const connectors = Object.fromEntries(names.map((n) => [n, { url: engineUrl(task.id, n), http_headers: headers, ...auth, tool_timeout_sec: 3600, startup_timeout_sec: 30, default_tools_approval_mode: 'approve' }]));
   run.unit = unitForTask(task.id);
@@ -3201,7 +3204,7 @@ async function acpTurn(task: Task, run: Run, provider: Provider, message: string
       acp = acpClient(child, updates, flavor.name, () => loading);
       initRes = await init();
     }
-    const token = isMultiplayer() && !incog && !away ? mcpTokenFor(task.id) : null;
+    const token = !incog && !away && requiresMcpToken() ? mcpTokenFor(task.id) : null;
     // connectors first, then the taskdesk tools, then the task's connectors (agy shows only part of the tools, in order).
     // On another place: `node` there, and the address goes through its socket or computer service with this turn's token.
     const node = away?.node ?? process.execPath;
