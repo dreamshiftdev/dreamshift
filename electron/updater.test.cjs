@@ -794,6 +794,7 @@ test('the uninstall hook takes the taskdesk:// handler back, like the sign-in en
 
 test('setup: a failed Update Now does not force-restart on a later background download', async () => {
   const { EventEmitter } = require('node:events');
+  const { until } = require('../server/testuntil.ts');
   const { setup } = require('./updater.cjs');
   const rel = {
     tag_name: 'desktop-edge',
@@ -835,12 +836,10 @@ test('setup: a failed Update Now does not force-restart on a later background do
   // Update Now while a background check runs that then finds nothing newer: that request ends with the check (#3120).
   let open;
   const d = make('0.4.2', new Promise((r) => (open = r)));
-  await new Promise((r) => setTimeout(r, 10)); // the background check is now waiting on GitHub
-  assert.equal(d.u.state(), 'checking');
+  await until('background check waiting on GitHub', () => d.u.state() === 'checking');
   assert.equal(await d.u.now(), 'downloading');
   open();
-  await new Promise((r) => setTimeout(r, 10));
-  assert.equal(d.u.state(), 'latest');
+  await until('background check ends latest', () => d.u.state() === 'latest');
   d.autoUpdater.emit('update-downloaded');
   assert.equal(d.installs(), 0);
 
