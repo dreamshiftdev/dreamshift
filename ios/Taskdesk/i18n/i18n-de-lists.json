@@ -349,6 +349,7 @@
  "{n} of {total}": "{n} von {total}",
  "{time} before": "{time} vorher",
  "No model": "Kein Modell",
+ "Turn failed": "Durchgang fehlgeschlagen",
  "By {name}": "Nach {name}",
  "Add notes…": "Notizen hinzufügen…",
  "Properties": "Eigenschaften",
