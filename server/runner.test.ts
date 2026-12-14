@@ -395,7 +395,7 @@ test('Codex exit 1 preserves the turn failure and routes workspace credit exhaus
     if (oldCheck === undefined) delete process.env.TASKDESK_CODEX_SYSTEM_CHECK;
     else process.env.TASKDESK_CODEX_SYSTEM_CHECK = oldCheck;
   });
-  for (const [message, kind] of [['Invalid input for the selected model.', 'activity'], ['Your workspace is out of credits.', 'user']]) {
+  for (const [message, kind, pending] of [['Invalid input for the selected model.', 'activity', 'error'], ['Your workspace is out of credits.', 'user', 'limit']]) {
     const task = store.createTask({ prompt: 'p', cwd: work, model: '', provider: 'codex-exit', owner: 'sam' });
     const prefix = path.join(log, unitForTask(task.id));
     fs.writeFileSync(prefix + '.events', JSON.stringify({ type: 'turn.failed', error: { message } }) + '\n');
@@ -404,8 +404,12 @@ test('Codex exit 1 preserves the turn failure and routes workspace credit exhaus
     const events = store.getEvents(task.id);
     if (kind === 'user') assert.ok(events.some(e => e.kind === 'user' && e.text.includes('out of credits')));
     else assert.ok(events.some(e => e.kind === 'activity' && e.text.includes('Moved from Codex to Claude after a failed turn')));
-    assert.equal(store.getTask(task.id)?.pending, 'limit', 'both engines failed, so wait for recovery');
-    assert.ok(!events.some(e => e.kind === 'error'));
+    const cur = store.getTask(task.id)!;
+    // Codex out for good after an error that cannot pass, then Claude fails: nothing could take over, the error card.
+    // Codex at its limit: it has room later, so the task waits after Claude's failed turn.
+    assert.equal(cur.pending, pending);
+    assert.equal(events.filter(e => e.kind === 'error').length, kind === 'activity' ? 1 : 0);
+    if (kind === 'user') assert.equal(cur.limitFailed, 'Claude');
 
     if (kind === 'user') assert.ok(events.some(e => e.kind === 'activity' && e.text.includes('Moved from Codex to Claude')));
     assert.ok(!events.some(e => e.kind === 'error' && e.text.includes('Reading prompt')));

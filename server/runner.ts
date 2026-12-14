@@ -337,7 +337,7 @@ function backOf(task: Task, from: Provider, to: Provider, until?: number): Task[
   // The task's model belongs to `from` only while the task is still on it: one that moved meanwhile (returnFromLimit
   // while a limited turn ended) holds the other provider's model, and Codex then got a Claude model on every return.
   const model = (task.provider || 'claude') === from.id ? task.model : fitModel(from, '');
-  const first = task.limitFrom ?? (subscriptionOf(from, task.owner ?? null) ? { provider: from.id, model, ...(until ? { until } : {}) } : null);
+  const first = task.limitFrom ?? (subscriptionOf(from, task.owner ?? null) && task.providerRetryAt?.[from.id] !== null ? { provider: from.id, model, ...(until ? { until } : {}) } : null);
   return first && first.provider !== to.id ? first : null;
 }
 
@@ -4206,20 +4206,22 @@ async function settleTurn(taskId: string, run: Run) {
   const canSwitchOnError = !!(outcome.error && images === null && !SESSION_LOST.test(outcome.error) && !modelRefused && !task.incognito
     && (!isMultiplayer() || (task.owner && getPerson(task.owner))));
   let failedProviderRetry: { from: Provider; reason: string } | null = null;
+  const tries = (crashTries.get(taskId) ?? 0) + 1;
   if (canSwitchOnError && outcome.error) {
     const from = getProvider(task.provider);
     const previousProvider = task.provider;
     const reason = outcome.error;
     // A bad turn on one task must not take a provider away from other tasks.
     const retryAt = Date.now() + 5 * 60_000;
-    const providerRetryAt = { ...task.providerRetryAt, [from.id]: retryAt };
+    // The error can pass while the crash retry would still try it again: then the task may go back after the cooldown.
+    const providerRetryAt: Record<string, number | null> = { ...task.providerRetryAt, [from.id]: crashRetryDelay(reason, tries) !== null ? retryAt : null };
     const to = await pickSubscription({ ...task, providerRetryAt }, from.id);
     const model = to && await modelOn(to, task);
     const cur = getTask(taskId);
     if (!cur || cur.status === 'archived' || cur.provider !== previousProvider || newerStarted(taskId, run)) return;
     if (to && model !== null) {
       crashTries.delete(taskId);
-      updateTask(taskId, { providerRetryAt, provider: to.id === 'claude' ? undefined : to.id, model, limitFrom: backOf(task, from, to, retryAt) });
+      updateTask(taskId, { providerRetryAt, provider: to.id === 'claude' ? undefined : to.id, model, limitFrom: backOf({ ...task, providerRetryAt }, from, to, retryAt) });
       activity(taskId, 'provider', `Moved from ${from.name} to ${to.name} after a failed turn`);
       const text = `${from.name} could not finish the turn. Continue where you stopped and check which actions already completed.`;
       addEvent(taskId, { kind: 'user', text, by: 'system', mode: 'continue' });
@@ -4237,7 +4239,6 @@ async function settleTurn(taskId: string, run: Run) {
       if (run.fresh && fr) updateTask(taskId, { freshRun: { ...fr, sessionId: null, sessionProvider: null, lastUuid: null } });
       else updateTask(taskId, { sessionId: null, lastUuid: null, resumeAt: null, lostSession: true });
     }
-    const tries = (crashTries.get(taskId) ?? 0) + 1;
     const secs = images !== null ? (tries > CRASH_RETRIES ? null : tries === 1 ? 2 : 30 * tries) : crashRetryDelay(outcome.error, tries);
     const most = images ? `at most ${images} images` : 'only a few images';
     if (secs !== null) {
