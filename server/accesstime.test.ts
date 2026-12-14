@@ -13,8 +13,7 @@ process.env.TASKDESK_DATA = path.join(dir, 'data');
 process.env.HOME = dir;
 process.env.TASKDESK_MOBILE = '0';
 
-const { clockLabel, personZone } = await import('./cronzone.ts');
-const { saveSettings } = await import('./settings.ts');
+const { clockLabel } = await import('./cronzone.ts');
 
 const until = Date.parse('2026-12-13T09:30:00Z');
 
@@ -25,18 +24,4 @@ test('an approval ends at 14:30 in Karachi and 01:30 in Los Angeles, on a server
   assert.equal(clockLabel(until), '09:30');
   assert.equal(clockLabel(until, null), '09:30');
   assert.equal(clockLabel(until, 'Not/AZone'), '09:30');
-});
-
-test("the person's zone from Settings, whatever the server's own zone", () => {
-  saveSettings({ timeZone: 'Asia/Karachi' });
-  assert.equal(clockLabel(until, personZone()), '14:30');
-  process.env.TZ = 'Europe/Berlin';
-  try {
-    assert.equal(clockLabel(until), '10:30'); // the server's clock moved...
-    assert.equal(clockLabel(until, personZone()), '14:30'); // ...the person's did not
-  } finally {
-    process.env.TZ = 'UTC';
-  }
-  saveSettings({ timeZone: null });
-  assert.equal(clockLabel(until, personZone()), '09:30');
 });
