@@ -795,9 +795,9 @@ const rawApi = {
   /** A bug report card's option (docs/bug-reports.md): `open: 'report'` asks the client to open its report dialog. */
   replyBugCard: (id: string, text: string, askId: string, client: unknown) => call<{ ok?: boolean; open?: 'report' | 'github'; newTaskId?: string; report?: string | { id: string; status: string } }>('POST', `/api/tasks/${id}/reply`, { text, mode: 'continue', askId, client }),
   bugReports: () => call<{ sending: boolean; offers: boolean; reports: BugReportRow[]; repo?: string; github?: string | null }>('GET', '/api/bug-reports'),
-  /** Take it to GitHub (the preferred way): a new task opens the issue and, when it can, the fix. */
+  /** Take it to GitHub: a new task writes the issue and shows it first; no fork, no code change. */
   bugGithub: (body: unknown) => call<{ ok: boolean; task: string }>('POST', '/api/bug-reports/github', body),
-  bugPreview: (body: unknown) => call<{ report: Record<string, unknown>; sending: boolean }>('POST', '/api/bug-reports/preview', body),
+  bugPreview: (body: unknown) => call<{ report: Record<string, unknown>; sending: boolean; issue: { title: string; body: string; url: string } }>('POST', '/api/bug-reports/preview', body),
   bugSend: (body: unknown) => call<{ id: string; status: string; error: string | null }>('POST', '/api/bug-reports', body),
   bugOffered: (id: string) => call<{ id: string; status: string; task: string | null; report: { summary?: string; source?: string } }>('GET', `/api/bug-reports/${encodeURIComponent(id)}`),
   /** clipboard_set (server/clipboard.ts): "Agents may use the clipboard" (Settings › App), each person's own. */

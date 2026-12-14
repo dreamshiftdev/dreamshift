@@ -361,6 +361,7 @@ class MainActivity : ComponentActivity() {
                                 onPreview = store::previewBug,
                                 onSend = store::sendBug,
                                 onGithub = store::bugToGithub,
+                                onIssue = store::bugIssue,
                                 repo = bugReports?.repo,
                                 github = bugReports?.github,
                             )
