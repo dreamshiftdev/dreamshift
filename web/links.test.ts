@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { Task } from './api.ts';
-import { appPage, linksInServerBrowser, localhostIsMac, plainClick, previewable, serverBrowserUrl } from './links.ts';
+import { appPage, linksInServerBrowser, localhostIsMac, plainClick, previewable, safeHref, serverBrowserUrl } from './links.ts';
 
 const o = 'https://myserver.tailxxxx.ts.net';
 const t = (place?: string) => ({ id: 'a', place }) as Task;
@@ -76,4 +76,35 @@ test('a link to a Taskdesk page opens here in the app (link chips and Markdown l
   assert.equal(appPage('#top'), false);
   assert.equal(appPage(null), false);
   assert.equal(appPage(undefined), false);
+});
+
+test('safeHref: allows http(s), mailto, taskdesk, app routes and previews; rejects javascript:, data:, vbscript: and control chars', () => {
+  assert.equal(safeHref('https://example.com/path?q=1#h'), 'https://example.com/path?q=1#h');
+  assert.equal(safeHref('http://localhost:5173/'), 'http://localhost:5173/');
+  assert.equal(safeHref('mailto:user@example.com'), 'mailto:user@example.com');
+  assert.equal(safeHref('taskdesk://netshare/abcdef123456'), 'taskdesk://netshare/abcdef123456');
+  assert.equal(safeHref('#/settings/connectors'), '#/settings/connectors');
+  assert.equal(safeHref('/preview/tok123/index.html'), '/preview/tok123/index.html');
+  assert.equal(safeHref('/s/abcdef123456/'), '/s/abcdef123456/');
+  assert.equal(safeHref('  https://example.com  '), 'https://example.com');
+  for (const bad of [
+    'javascript:alert(1)',
+    'JAVASCRIPT:alert(1)',
+    '  javascript:alert(document.domain)',
+    'java\tscript:alert(1)',
+    'java\nscript:alert(1)',
+    '\u0000javascript:alert(1)',
+    'vbscript:msgbox(1)',
+    'data:text/html,<script>alert(1)</script>',
+    'blob:https://example.com/123',
+    'file:///etc/passwd',
+    '//evil.example/x',
+    'https://',
+    '',
+    '   ',
+  ]) {
+    assert.equal(safeHref(bad), null, `should reject ${JSON.stringify(bad)}`);
+  }
+  assert.equal(safeHref(null), null);
+  assert.equal(safeHref(undefined), null);
 });

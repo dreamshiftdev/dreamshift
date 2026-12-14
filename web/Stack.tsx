@@ -12,6 +12,7 @@ import { Textarea } from "./components/ui/textarea.tsx";
 import { ExplainBtn, LinkChips, MediaList, useExplainKey } from "./Chat.tsx";
 import { AskField, QuestionThread } from "./CardQA.tsx";
 import { useT } from "./i18n.ts";
+import { safeHref } from "./links.ts";
 import { record } from "./undo.ts";
 import { isTyping } from "./typing.ts";
 import { flashNote } from "./shot.ts";
@@ -235,18 +236,21 @@ export function StackDock({ task, stack }: { task: Task; stack: StackEv }) {
           {asking === "card" && <AskField emptyOk={false} placeholder={tr("Your question on this card. ↵ sends")} onSend={(text) => void ask(text)} onClose={() => setAsking(null)} />}
           {!!card.items?.length && (
             <div className="stack-items">
-              {card.items.map((it, i) => (
+              {card.items.map((it, i) => {
+                const href = safeHref(it.url);
+                return (
                 <label key={it.label + i} className="stack-item">
                   <Checkbox checked={!leftOut.includes(i)} disabled={!waitingCard(card)} onCheckedChange={(on) => setLeftOut((l) => (on === true ? l.filter((x) => x !== i) : [...l, i]))} />
-                  {it.url ? (
-                    <a href={it.url} target="_blank" rel="noreferrer">
+                  {href ? (
+                    <a href={href} target="_blank" rel="noreferrer">
                       {it.label}
                     </a>
                   ) : (
                     it.label
                   )}
                 </label>
-              ))}
+                );
+              })}
             </div>
           )}
           {plain && (

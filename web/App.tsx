@@ -56,7 +56,7 @@ import { splitIssueKey } from "./issuekey.ts";
 import { cronText, Panel, schedTitle } from "./Panel.tsx";
 import { Connectors } from "./Connectors.tsx";
 import { PlacesDialog } from "./Places.tsx";
-import { LINK_EVENT, PREVIEW_LINK, linkChoice, linksInServerBrowser, localhostIsMac, openLinkAs, previewable, serverBrowserUrl, forgetLinkChoice } from "./links.ts";
+import { LINK_EVENT, PREVIEW_LINK, linkChoice, linksInServerBrowser, localhostIsMac, openExternal, openLinkAs, previewable, safeHref, serverBrowserUrl, forgetLinkChoice } from "./links.ts";
 import { LinkChoicePopup } from "./LinkChoice.tsx";
 import { ArtifactPane, DEV_RESTART, ELEMENT_PICK, PREVIEW_FULL, PREVIEW_SHOT } from "./Artifact.tsx";
 import { isFilePreview } from "./framehost.ts";
@@ -2440,7 +2440,10 @@ export function App() {
           // note, no switch of the side panel (widgets come often and unasked, unlike the agent's open_artifact).
           if (msg.widget && (window.matchMedia("(max-width: 700px)").matches || String(msg.from ?? msg.taskId ?? "") !== selectedRef.current)) return;
           if (from && from !== selectedRef.current) {
-            if (msg.action === "open_artifact" && msg.taskId && msg.url && !String(msg.url).startsWith("#/settings")) setPreviewFor(msg.taskId, { label: msg.label ?? "", url: msg.url });
+            if (msg.action === "open_artifact" && msg.taskId && msg.url && !String(msg.url).startsWith("#/settings")) {
+              const safe = safeHref(msg.url);
+              if (safe) setPreviewFor(msg.taskId, { label: msg.label ?? "", url: safe });
+            }
             else if (msg.action === "close_artifact" && msg.taskId) setPreviewFor(msg.taskId, null);
             if (["select_task", "open_artifact", "open_browser"].includes(msg.action)) {
               const title = tasksRef.current.find((t) => t.id === from)?.title;
@@ -2474,7 +2477,9 @@ export function App() {
           else if (msg.action === "open_artifact" && msg.taskId && msg.url) {
             // The preview's tab opens or gets the focus (other tabs, the docked browser too, stay open behind it).
             // A preview for another task waits there: the open task stays open (web/stayput.ts).
-            setPreviewFor(msg.taskId, { label: msg.label ?? "", url: msg.url });
+            const safe = safeHref(msg.url);
+            if (!safe) return;
+            setPreviewFor(msg.taskId, { label: msg.label ?? "", url: safe });
             const show = agentTarget(String(msg.taskId), selectedRef.current);
             if (show) {
               setSelected(show);
@@ -5477,7 +5482,7 @@ export function App() {
       if (previewHereRef.current("", url)) return;
       const target = inServer(url);
       if (target) show(target);
-      else window.open(url, "_blank");
+      else openExternal(url);
     };
     // A card's link chip or the link picker (links.ts `previewLink`): taken when it opens in the preview.
     const onPreview = (e: Event) => {
