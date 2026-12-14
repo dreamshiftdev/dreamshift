@@ -184,7 +184,9 @@ enum PwShared {
     static func keyBlob() -> Data? { get("key") }
 
     static func clear() {
-        for a in ["page", "key", "pending", "server", "users", "pagesid"] { if let q = query(a) { SecItemDelete(q as CFDictionary) } }
+        if let saveQueue { try? saveQueue.clear() }
+        else if let q = query("pending") { SecItemDelete(q as CFDictionary) }
+        for a in ["page", "key", "server", "users", "pagesid"] { if let q = query(a) { SecItemDelete(q as CFDictionary) } }
         ASCredentialIdentityStore.shared.removeAllCredentialIdentities { _, _ in }
     }
 
@@ -207,25 +209,56 @@ enum PwShared {
     }
 
     /// A new save waits for its server: tagged with the server of the vaults it was sealed to (`pageServer`).
-    static func queue(_ body: [String: Any]) {
-        var b = body
-        if let sid = pageServer() { b[sidField] = sid }
-        setPending(pending() + [b])
+    static func queue(_ body: [String: Any]) throws {
+        guard let saveQueue else { throw keychainError(errSecMissingEntitlement) }
+        try saveQueue.append(body, server: pageServer())
     }
-    static let sidField = "_sid"
 
     // Saving logins from other apps (the extension's save, docs/passwords.md "Saving from other apps").
 
     /// Saves waiting for the server: bodies of POST /api/vault/passwords/item, every secret field already sealed to
     /// its vault's key (PwSave.body), so nothing here is in the clear. The app sends them when it opens; the extension
     /// sends at once when it can reach the server itself.
-    static func pending() -> [[String: Any]] {
-        get("pending").flatMap { try? JSONSerialization.jsonObject(with: $0) as? [[String: Any]] } ?? []
+    private static var saveQueue: PasswordSaveQueue? {
+        guard let group = Bundle.main.object(forInfoDictionaryKey: "TDPasswordQueueGroup") as? String,
+              let directory = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: group) else { return nil }
+        return PasswordSaveQueue(directory: directory, read: readPending, write: writePending)
     }
 
-    static func setPending(_ all: [[String: Any]]) {
-        if all.isEmpty { if let q = query("pending") { SecItemDelete(q as CFDictionary) }; return }
-        if let d = try? JSONSerialization.data(withJSONObject: all) { put("pending", d) }
+    private static func keychainError(_ status: OSStatus) -> NSError {
+        NSError(domain: NSOSStatusErrorDomain, code: Int(status))
+    }
+
+    private static func readPending() throws -> [[String: Any]] {
+        guard var q = query("pending") else { throw keychainError(errSecMissingEntitlement) }
+        q[kSecReturnData as String] = true
+        var result: CFTypeRef?
+        let status = SecItemCopyMatching(q as CFDictionary, &result)
+        if status == errSecItemNotFound { return [] }
+        guard status == errSecSuccess else { throw keychainError(status) }
+        guard let data = result as? Data,
+              let entries = try JSONSerialization.jsonObject(with: data) as? [[String: Any]] else {
+            throw keychainError(errSecDecode)
+        }
+        return entries
+    }
+
+    private static func writePending(_ all: [[String: Any]]) throws {
+        guard let q = query("pending") else { throw keychainError(errSecMissingEntitlement) }
+        if all.isEmpty {
+            let status = SecItemDelete(q as CFDictionary)
+            guard status == errSecSuccess || status == errSecItemNotFound else { throw keychainError(status) }
+            return
+        }
+        let data = try JSONSerialization.data(withJSONObject: all)
+        var status = SecItemUpdate(q as CFDictionary, [kSecValueData as String: data] as CFDictionary)
+        if status == errSecItemNotFound {
+            var item = q
+            item[kSecValueData as String] = data
+            item[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
+            status = SecItemAdd(item as CFDictionary, nil)
+        }
+        guard status == errSecSuccess else { throw keychainError(status) }
     }
 
     /// Where the extension sends a save itself: a server reached straight over Tailscale (the app's own pairing). A
@@ -243,22 +276,17 @@ enum PwShared {
     /// `sid`: only the saves made for that server (or untagged ones of an older build) go; the others wait for theirs.
     @discardableResult
     static func flush(for sid: String?, _ send: ([String: Any]) async throws -> Void) async -> Int {
-        let mine = { (b: [String: Any]) -> Bool in
-            guard let tag = b[sidField] as? String else { return true }
-            return sid == nil || tag == sid
+        guard let saveQueue else { return 0 }
+        return await saveQueue.flush(for: sid) { body in
+            do {
+                try await send(body)
+                return .sent
+            } catch is PwSave.Offline {
+                return .offline
+            } catch {
+                return .refused
+            }
         }
-        var sent = 0
-        while let i = pending().firstIndex(where: mine) {
-            var b = pending()[i]
-            b[sidField] = nil
-            var stop = false
-            do { try await send(b); sent += 1 } catch is PwSave.Offline { stop = true } catch {}
-            if stop { break }
-            var left = pending()
-            if i < left.count { left.remove(at: i) }
-            setPending(left)
-        }
-        return sent
     }
 
     /// A new login (or passkey) fills at once, before the server answers: into the vaults as last seen, and to iOS's list.

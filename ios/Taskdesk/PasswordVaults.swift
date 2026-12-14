@@ -847,7 +847,7 @@ extension PwShared {
     @MainActor static func sendSaves(_ api: API) async {
         let p = api.pairing
         setServer(p.mesh == nil && !p.isDemo ? p.baseURL.map { Server(base: $0.absoluteString, token: p.token, sid: p.id) } : nil)
-        guard !pending().isEmpty, !p.isDemo else { return }
+        guard !p.isDemo else { return }
         // Only the saves made for this server; the others wait until the app is on theirs again.
         let sent = await flush(for: p.id) { body in
             do { _ = try await api.send("/api/vault/passwords/item", method: "POST", body: body, timeout: 15) }

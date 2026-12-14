@@ -87,6 +87,7 @@ targets:
         UILaunchScreen: {}
         TDPushKeychainGroup: $(AppIdentifierPrefix)$(TASKDESK_PUSH_GROUP)  # PushSeal.swift: the sealing key, shared with TaskdeskNotify
         TDPasswordsKeychainGroup: $(AppIdentifierPrefix)$(TASKDESK_PW_GROUP)  # PasswordShared.swift, shared with TaskdeskAutoFill
+        TDPasswordQueueGroup: $(TASKDESK_SHARE_GROUP)
         TDShareGroup: $(TASKDESK_SHARE_GROUP)  # ShareInbox.swift: the App Group shared with TaskdeskShare
         UIBackgroundModes: [remote-notification, fetch]  # silent pushes (push.ts retractTask) and notifications wake the app to load the list; fetch: BackgroundRefresh
         BGTaskSchedulerPermittedIdentifiers: [dev.taskdesk.refresh]  # BackgroundRefresh.id (TaskdeskApp.swift)
@@ -126,6 +127,7 @@ targets:
       - TaskdeskAutoFill
       - Taskdesk/Sealing.swift
       - Taskdesk/PasswordShared.swift
+      - Taskdesk/PasswordSaveQueue.swift
       - Taskdesk/Passkeys.swift
       - Taskdesk/I18n.swift  # tr(): the app's language, without the App Group: the phone's own language (L10n)
       - path: Taskdesk/i18n  # the German (i18n-de-*.json), copied flat into the extension's bundle like the app's
@@ -143,6 +145,7 @@ targets:
       properties:
         CFBundleDisplayName: Taskdesk
         TDPasswordsKeychainGroup: $(AppIdentifierPrefix)$(TASKDESK_PW_GROUP)
+        TDPasswordQueueGroup: $(TASKDESK_SHARE_GROUP)
         NSFaceIDUsageDescription: Face ID opens the login you picked before Taskdesk fills it.
         NSExtension:
           NSExtensionPointIdentifier: com.apple.authentication-services-credential-provider-ui

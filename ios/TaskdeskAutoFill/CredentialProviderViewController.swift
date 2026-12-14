@@ -113,8 +113,8 @@ final class CredentialProviderViewController: ASCredentialProviderViewController
             let pk = PwPasskey.make(rpId: rpId, userName: user, userHandle: userHandle)
             let reg = try PwWebAuthn.register(pk)
             let body = try PwPasskeySave.body(person: page.person, vault: v, passkey: pk)
+            try PwShared.queue(body)
             PwShared.addLocally(body, user: user, passkey: pk)
-            PwShared.queue(body)
             if let server = PwShared.server() { await PwShared.flush(for: server.sid) { try await PwSave.sendDirect($0, to: server) } }
             extensionContext.completeRegistrationRequest(using: ASPasskeyRegistrationCredential(relyingParty: pk.rpId, clientDataHash: clientDataHash, credentialID: pk.credentialIdData, attestationObject: reg.attestationObject), completionHandler: nil)
             return nil
@@ -157,8 +157,8 @@ final class CredentialProviderViewController: ASCredentialProviderViewController
                 if let e = existing, open(e, "password") == password { extensionContext.completeSavePasswordRequest(completionHandler: nil); return nil }
             }
             let body = try PwSave.body(person: page.person, vault: v, title: title, url: PwSave.url(for: site), user: user, password: password, existing: existing)
+            try PwShared.queue(body)
             PwShared.addLocally(body, user: user)
-            PwShared.queue(body)
             if let server = PwShared.server() { await PwShared.flush(for: server.sid) { try await PwSave.sendDirect($0, to: server) } }
             extensionContext.completeSavePasswordRequest(completionHandler: nil)
             return nil
