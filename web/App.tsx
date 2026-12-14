@@ -210,7 +210,6 @@ import { lazyPage } from "./lazypage.tsx";
 const DesignGallery = lazyPage(() => import("./DesignGallery.tsx").then((m) => m.DesignGallery));
 const VoicePage = lazyPage(() => import("./VoiceSettings.tsx").then((m) => m.VoicePage));
 const Onboarding = lazyPage(() => import("./Onboarding.tsx").then((m) => m.Onboarding));
-const EnvironmentsPage = lazyPage(() => import("./EnvironmentsMap.tsx").then((m) => m.EnvironmentsPage));
 const ModelsPage = lazyPage(() => import("./ModelsPage.tsx").then((m) => m.ModelsPage));
 const UsagePage = lazyPage(() => import("./Usage.tsx").then((m) => m.UsagePage));
 const PairPhone = lazyPage(() => import("./PairPhone.tsx").then((m) => m.PairPhone));
@@ -6314,12 +6313,12 @@ export function App() {
           cloneElement(accountSwitch, { providersOnly: true })
         );
       case "places":
-        // Where agents run (the map or list, where new tasks go, whether the machine is big enough), then how your
+        // Where agents run (the list of machines, where new tasks go, whether the machine is big enough), then how your
         // devices reach Taskdesk: the Taskdesk network (another phone or computer joins it), this device's servers,
         // and SSH and shared links under Advanced; without the network the phone app pairs on its own page.
         return (
           <>
-            {placesShown ? <EnvironmentsPage flash={flash} /> : <SetTitle title={tr("Environments")} />}
+            {placesShown ? <PlacesDialog onClose={closeSettings} onDone={flash} title={tr("Environments")} /> : <SetTitle title={tr("Environments")} />}
             {placesShown && server && <ComputerPlacement />}
             {placesShown && <SetGroup>{loadRow}</SetGroup>}
             {networkShown && (caps.mesh ? <NetworkPage flash={flash} servers={serverGroup} /> : <>{phoneRow && <SetGroup title={tr("Taskdesk network")}>{phoneRow}</SetGroup>}{serverGroup}</>)}
