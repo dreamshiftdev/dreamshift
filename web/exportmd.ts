@@ -173,7 +173,7 @@ export function eventsToMarkdown(
         break;
       }
       case 'error': {
-        const clean = ev.text.trim();
+        const clean = ev.text.replace(/^\n+|\s+$/g, '');
         if (clean) sections.push({ kind: 'error', parts: [`> **Error:** ${clean.replace(/\n/g, '\n> ')}`] });
         break;
       }
