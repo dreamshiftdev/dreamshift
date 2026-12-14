@@ -122,6 +122,14 @@ function populatedPreviewRows(page: string): string[][] {
   ).filter((row) => row.length > 0);
 }
 
+test('CSV preview keeps decimal commas in semicolon-separated amounts', async () => {
+  const csv = 'Price;Tax;Total\n10,00;1,10;11,10\n20,00;2,20;22,20\n30,00;3,30;33,30\n40,00;4,40;44,40\n';
+  assert.equal(guessSep(csv), ';');
+  const rows = populatedPreviewRows(await documentPage('csv', 'prices.csv', Buffer.from(csv), ''));
+  assert.deepEqual(rows[0], ['Price', 'Tax', 'Total']);
+  assert.deepEqual(rows[1], ['10,00', '1,10', '11,10']);
+});
+
 test('CSV preview ignores quoted separators when the sample ends inside a cell', async () => {
   const note = 'done, archived, invoiced, confirmed, filed';
   const csv = `id;notes\n42;"${'one, two, '.repeat(500)}"\n43;${note}`;
