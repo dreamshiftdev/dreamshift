@@ -237,7 +237,7 @@ export const DE_APP: Record<string, string> = {
   'Import passwords': 'Passwörter importieren',
   'An export file of another password manager (Settings › Passwords and keys, I there)': 'Eine Exportdatei eines anderen Passwort-Managers (Einstellungen › Passwörter und Schlüssel, dort I)',
   'Memory: what agents remember about you…': 'Gedächtnis: was Agenten über dich wissen…',
-  'Usage: where the limits go…': 'Nutzung: wohin die Limits gehen…',
+  'AI cost: what the AI work costs…': 'KI-Kosten: was die KI-Arbeit kostet…',
   'Care: updates, repairs and reports…': 'Pflege: Updates, Reparaturen und Berichte…',
   'How Taskdesk keeps itself healthy: updates, failures repaired at once, the nightly care, reports to the Taskdesk project': 'Wie Taskdesk sich gesund hält: Updates, sofort reparierte Fehler, die nächtliche Pflege, Berichte an das Taskdesk-Projekt',
   'AI providers…': 'KI-Anbieter…',
