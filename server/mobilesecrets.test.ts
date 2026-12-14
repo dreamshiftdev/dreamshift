@@ -71,6 +71,21 @@ test('the phone shows a key that fills at once, like the web, and nothing of it 
   }
 });
 
+test('a trailing slash on reveal keeps nothing either', async () => {
+  // route() splits the path, so /api/secrets/reveal/ is the same route; it must not fall into the kept answers, where
+  // the value would wait in memory for a repeat.
+  putSecret('', { name: 'TRAILING_API_KEY', value: 'trailing-value-789' });
+  const p = await phone();
+  try {
+    const r = await p.post('/api/secrets/reveal/', { name: 'TRAILING_API_KEY' }, 'reveal:trailing-1');
+    assert.equal(r.status, 200, JSON.stringify(r.body));
+    assert.equal(r.body.value, 'trailing-value-789');
+    assert.equal(keptBytes(), 0);
+  } finally {
+    p.close();
+  }
+});
+
 test('an agent never reveals a key, on any way in', async () => {
   const r = await callApi({ ...LOCAL_CTX, via: 'task-1' }, 'POST', '/api/secrets/reveal', { name: 'EXAMPLE_API_KEY' });
   assert.equal(r.status, 403);
