@@ -183,7 +183,17 @@ function fileOf(rel: string, head: string, body: Buffer): FileText {
   const [size, mtime] = head.split(' ').map(Number);
   const tooBig = size > MAX_READ || body.length > MAX_READ;
   const binary = looksBinary(body);
-  return { kind: 'file', path: rel, size: size || body.length, text: binary || tooBig ? null : body.toString('utf8'), binary, tooBig, mtime: (mtime || 0) * 1000 };
+  // A file that is not UTF-8 (a Windows-1252 or Latin-1 text) is not read as lossy text: the editor would save
+  // the replacement characters back over the original bytes. It reads as a binary the pane only shows.
+  let text: string | null = null;
+  if (!binary && !tooBig) {
+    try {
+      text = new TextDecoder('utf-8', { fatal: true }).decode(body);
+    } catch {
+      return { kind: 'file', path: rel, size: size || body.length, text: null, binary: true, tooBig, mtime: (mtime || 0) * 1000 };
+    }
+  }
+  return { kind: 'file', path: rel, size: size || body.length, text, binary, tooBig, mtime: (mtime || 0) * 1000 };
 }
 
 // ---- the service's own side (one person) ----
