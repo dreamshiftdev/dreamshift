@@ -4341,7 +4341,7 @@ async function oneShot(task: Task, o: { system: string; prompt: string; readFile
       extraArgs: { 'strict-mcp-config': null },
       maxTurns: o.maxTurns,
       persistSession: false,
-      env: owner ? sdkEnv() : providerEnv(p, model, fromServer?.env),
+      env: { ...(owner ? sdkEnv() : providerEnv(p, model, fromServer?.env)), ...(task.incognito ? {} : zoneEnv(task.owner)) },
       ...(settings ? { settings } : {}),
       ...(o.abort ? { abortController: o.abort } : {}),
     },
@@ -4784,7 +4784,7 @@ async function withSession<T>(task: Task, fn: (q: ReturnType<typeof query>) => P
       settingSources: [],
       strictMcpConfig: true,
       mcpServers: {},
-      env: { ...(owner ? sdkEnv() : providerEnv(provider, task.model, login.env)), ...taskCompactEnv(windowOf(task)), TASKDESK_TASK: task.id, TASKDESK_TASK_KEY: mcpTokenFor(task.id), ...botLevelEnv(task) },
+      env: { ...(owner ? sdkEnv() : providerEnv(provider, task.model, login.env)), ...taskCompactEnv(windowOf(task)), TASKDESK_TASK: task.id, TASKDESK_TASK_KEY: mcpTokenFor(task.id), ...botLevelEnv(task), ...(incog ? {} : zoneEnv(task.owner)) },
       ...(settings ? { settings } : {}),
       ...(remote ? { spawnClaudeCodeProcess: remoteSpawner(place, cwd, secrets, (d) => /error/i.test(d) && console.error(`[${task.id}@${place.id}] ${d.trim()}`)) } : {}),
       ...(onMac ? { spawnClaudeCodeProcess: macSpawner(owner?.id ?? null, task.id, cwd, provider.kind === 'claude' ? (login.env.CLAUDE_CODE_OAUTH_TOKEN ?? null) : null, login.env.ANTHROPIC_API_KEY ?? null) } : {}),
@@ -6217,7 +6217,7 @@ export async function nameJobs(taskId?: string): Promise<void> {
  * Multiplayer: about a task it runs as the task's owner on their account (like the orchestrator); without a task it
  * uses the first usable account the company owns or shares with everyone, and gives no answer when there is none.
  */
-export async function askSmall(system: string, prompt: string, task?: Task, opts: { model?: string } = {}): Promise<string> {
+export async function askSmall(system: string, prompt: string, task?: Task, opts: { model?: string; /** The person who asks, when there is no task (their zone, #2864). */ person?: string | null } = {}): Promise<string> {
   // The Claude model: haiku for Taskdesk's own quick decisions; a caller may ask for another (the dictation clean-up: sonnet).
   const small = opts.model ?? 'haiku';
   const other = async (t: Task) => {
@@ -6260,6 +6260,8 @@ export async function askSmall(system: string, prompt: string, task?: Task, opts
   } else {
     env = providerEnv(p, small, fromServer?.env);
   }
+  // The asker's zone (#2864): a task's owner first; on a shared server a question with neither task nor person has none.
+  if (!task?.incognito && (task || opts.person || !mp)) Object.assign(env, zoneEnv(task ? task.owner : opts.person));
   let text = '';
   const ac = new AbortController();
   const timer = setTimeout(() => ac.abort(), 20_000);

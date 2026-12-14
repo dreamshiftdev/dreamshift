@@ -47,3 +47,19 @@ test("a Claude Code turn on a UTC service gets the person's zone as TZ, and the 
     fs.rmSync(work, { recursive: true, force: true });
   }
 });
+
+test("a one-shot about the task gets the person's zone as TZ", async () => {
+  // Given: a person in Los Angeles and a task; on one computer askSmall runs in HOME, so the fake writes HOME/tz
+  const file = path.join(dir, 'tz');
+  saveSettings({ timeZone: 'America/Los_Angeles' });
+  const task = store.createTask({ prompt: 'p', cwd: fs.mkdtempSync(path.join(dir, 'work-')), model: 'opus' });
+  try {
+    // When: the fake exits 1, so the SDK may reject
+    await askSmall('Answer yes.', 'yes?', task).catch(() => '');
+    // Then
+    assert.deepEqual(linesOf(file), ['America/Los_Angeles']);
+  } finally {
+    fs.rmSync(file, { force: true });
+    fs.rmSync(task.cwd, { recursive: true, force: true });
+  }
+});

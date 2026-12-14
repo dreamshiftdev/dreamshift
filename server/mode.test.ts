@@ -203,11 +203,13 @@ test('server mode: a weekly limit that extra usage pays for keeps the account us
 });
 
 test('server mode: terminals get the active account so claude works there; on the Mac they do not', () => {
-  const code = `const t = await import('./terminal.ts'); const env = t.shellEnv(); console.log(JSON.stringify({ tok: env.CLAUDE_CODE_OAUTH_TOKEN ?? null, leaked: Object.keys(env).filter((k) => k.startsWith('TASKDESK_ACCOUNT_')) }));`;
+  // The person's zone (#2864): `date` in the terminal prints the person's date.
+  const code = `(await import('./settings.ts')).saveSettings({ timeZone: 'America/Los_Angeles' }); const t = await import('./terminal.ts'); const env = t.shellEnv(); console.log(JSON.stringify({ tok: env.CLAUDE_CODE_OAUTH_TOKEN ?? null, leaked: Object.keys(env).filter((k) => k.startsWith('TASKDESK_ACCOUNT_')), tz: env.TZ ?? null }));`;
   const srv = inMode({ TASKDESK_MODE: 'server', TASKDESK_ACCOUNT_A_TOKEN: 't-a', TASKDESK_ACCOUNT_B_TOKEN: 't-b' }, code) as Record<string, any>;
-  assert.deepEqual(srv, { tok: 't-a', leaked: [] });
+  assert.deepEqual(srv, { tok: 't-a', leaked: [], tz: 'America/Los_Angeles' });
   const mac = inMode({ CLAUDE_CODE_OAUTH_TOKEN: 'from-parent' }, code) as Record<string, any>;
   assert.equal(mac.tok, null);
+  assert.equal(mac.tz, 'America/Los_Angeles');
 });
 
 test('the local place reads MemAvailable on Linux', () => {

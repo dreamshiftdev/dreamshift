@@ -55,7 +55,7 @@ export async function providerCleanup(choice: { provider: string; model: string 
   if (p.kind === 'claude') {
     // Imported here: runner.ts imports this module's callers.
     const { askSmall } = await import('../runner.ts');
-    out = await askSmall(system, user, undefined, { model: choice.model || 'haiku' });
+    out = await askSmall(system, user, undefined, { model: choice.model || 'haiku', person });
   } else out = await anthropicCompatible(p, choice.model || p.models.find(Boolean) || '', system, user, person, maxTokens);
   return out.replace(/<\/?transcript>/g, '').trim();
 }

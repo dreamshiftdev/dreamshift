@@ -6,7 +6,8 @@
 import { randomUUID } from 'node:crypto';
 import pty from 'node-pty';
 import type { WebSocket } from 'ws';
-import { cleanEnv } from './env.ts';
+import { zoneEnv } from './cronzone.ts';
+import { sessionEnv } from './env.ts';
 import { isServer } from './mode.ts';
 import { claudeLoginEnv } from './accounts.ts';
 import { getPerson, isMultiplayer, type Person } from './people.ts';
@@ -49,7 +50,7 @@ function armIdle(term: Term) {
 
 // Server mode: the active Claude account's token, so `claude` works in the terminal (open in Claude Code, /mcp sign-ins).
 // On the Mac the CLI reads the Keychain.
-export const shellEnv = () => cleanEnv({ TERM: 'xterm-256color', COLORTERM: 'truecolor', ...(isServer() ? claudeLoginEnv() : {}) });
+export const shellEnv = (person?: string | null) => sessionEnv({ TERM: 'xterm-256color', COLORTERM: 'truecolor', ...zoneEnv(person), ...(isServer() ? claudeLoginEnv() : {}) });
 
 /** Start a shell, or run one command in an interactive shell (the terminal closes when it exits). `person`: the
  *  person opened it (their click, not an agent's call); only then do its processes call the API as the person. */
@@ -70,7 +71,7 @@ export function openTerminal(opts: {
     person = terminalPerson(opts.taskId);
     unit = `td-term-${id}`;
     // The wrapper runs `bash -l` with these arguments; it sets HOME, PATH and the rest itself.
-    const cmd = runAsCommand(person, 'pty', opts.command ? ['-i', '-c', opts.command] : [], { cwd: opts.cwd, env: { TERM: 'xterm-256color', COLUMNS: '100', LINES: '24' }, unit, ...(opts.taskId ? { tmp: tmpKeyForTask(opts.taskId) } : {}), ...(opts.account ? { account: opts.account } : {}) });
+    const cmd = runAsCommand(person, 'pty', opts.command ? ['-i', '-c', opts.command] : [], { cwd: opts.cwd, env: { TERM: 'xterm-256color', COLUMNS: '100', LINES: '24', ...zoneEnv(person.id) }, unit, ...(opts.taskId ? { tmp: tmpKeyForTask(opts.taskId) } : {}), ...(opts.account ? { account: opts.account } : {}) });
     proc = pty.spawn(cmd.file, cmd.args, { name: 'xterm-256color', cols: 100, rows: 24, cwd: '/', env: { PATH: '/usr/sbin:/usr/bin:/sbin:/bin', LANG: process.env.LANG || 'C.UTF-8', TERM: 'xterm-256color' } });
   } else {
     // A systemd service has no SHELL: bash on a server.
