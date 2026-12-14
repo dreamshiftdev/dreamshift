@@ -11,7 +11,7 @@
 import { isUtf8 } from 'node:buffer';
 import fs from 'node:fs';
 import path from 'node:path';
-import { spawn } from 'node:child_process';
+import { spawn, type ChildProcess } from 'node:child_process';
 
 /** Lines in a text; a final newline ends the last line and starts none ("a\nb\n" is 2, as git and `wc -l` count). */
 export const lineCount = (t: unknown) => (typeof t === 'string' && t ? t.replace(/\n$/, '').split('\n').length : 0);
@@ -328,7 +328,26 @@ const str = (v: unknown) => (typeof v === 'string' ? v : v === undefined || v ==
 
 /** After the command's own process exits, output still in the pipes is read this long. A child it started in the
  *  background (`server &`, a daemon) may hold the pipes open for ever: the command counts as done anyway. */
-const DRAIN_MS = 200;
+export const DRAIN_MS = 200;
+
+/** Kills a child spawned `detached` with everything in its process group (a child of it holds its pipes too). */
+export function killGroup(child: ChildProcess): void {
+  try {
+    if (child.pid) process.kill(-child.pid, 'SIGKILL');
+  } catch {
+    child.kill('SIGKILL');
+  }
+}
+
+/** Lets go of a finished command's output: a background child that still writes no longer reaches it (its writes are
+ *  read and dropped: no SIGPIPE for it, no full pipe that blocks it), and nothing of it keeps this process waiting. */
+export function releasePipes(child: ChildProcess): void {
+  for (const p of [child.stdout, child.stderr]) {
+    p?.removeAllListeners('data').resume();
+    (p as unknown as { unref?: () => void } | null)?.unref?.();
+  }
+  child.unref();
+}
 
 /**
  * Runs a command. It is done when its own process exits (plus a short drain of the pipes), like Claude Code's Bash:
@@ -347,13 +366,7 @@ export function runCommand(cmd: string, args: string[], o: { cwd: string; env?: 
     };
     child.stdout.setEncoding('utf8').on('data', add);
     child.stderr.setEncoding('utf8').on('data', add);
-    const kill = () => {
-      try {
-        if (child.pid) process.kill(-child.pid, 'SIGKILL');
-      } catch {
-        child.kill('SIGKILL');
-      }
-    };
+    const kill = () => killGroup(child);
     const timer = setTimeout(() => ((timedOut = true), kill()), o.timeoutMs);
     o.signal?.addEventListener('abort', kill, { once: true });
     let drain: NodeJS.Timeout | null = null;
@@ -370,14 +383,7 @@ export function runCommand(cmd: string, args: string[], o: { cwd: string; env?: 
       clearTimeout(timer);
       if (drain) clearTimeout(drain);
       o.signal?.removeEventListener('abort', kill);
-      // A background child that still writes no longer reaches this output: its writes are read and dropped (no
-      // SIGPIPE for it, no full pipe that blocks it), and nothing of it keeps this process waiting.
-      for (const p of [child.stdout, child.stderr]) {
-        p.removeListener('data', add);
-        p.resume();
-        (p as unknown as { unref?: () => void }).unref?.();
-      }
-      child.unref();
+      releasePipes(child);
       resolve({ out, code, timedOut, ...(signal ? { signal } : {}) });
     }
   });

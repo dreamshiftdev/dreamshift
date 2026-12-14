@@ -18,6 +18,18 @@ function settle<T>(p: Promise<T>) {
   return s;
 }
 
+function alive(pid: number) {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** The process id a hook wrote of its background child, once it is there. */
+const childPid = (file: string) => until('the hook to start its child', () => fs.existsSync(file) && Number(fs.readFileSync(file, 'utf8')));
+
 test('a hook that exits but leaves a background child on its pipes is done', async () => {
   const s = settle(runHook(hook('sleep 30 & exit 0'), payload, { cwd: dir }));
   await until('runHook to settle while the background child still runs', () => s.done, 15_000);
@@ -31,17 +43,21 @@ test('a refusal from a hook with a background child still counts', async () => {
 });
 
 test('Stop ends a hook together with its background child', async () => {
-  const started = path.join(dir, 'started');
+  const pidFile = path.join(dir, 'stopped.pid');
   const ac = new AbortController();
-  const s = settle(runHook(hook(`sleep 30 & : > '${started}'; wait`), payload, { cwd: dir, signal: ac.signal }));
-  await until('the hook to start', () => fs.existsSync(started));
+  const s = settle(runHook(hook(`sleep 30 & echo $! > '${pidFile}'; wait`), payload, { cwd: dir, signal: ac.signal }));
+  const pid = await childPid(pidFile);
   ac.abort();
   await until('runHook to settle after Stop', () => s.done, 15_000);
   assert.equal(s.value, null);
+  await until('the background child to be gone', () => !alive(pid));
 });
 
 test('the timeout ends a hook together with its background child', async () => {
-  const s = settle(runHook(hook('sleep 30 & wait', 300), payload, { cwd: dir }));
+  const pidFile = path.join(dir, 'timedout.pid');
+  const s = settle(runHook(hook(`sleep 30 & echo $! > '${pidFile}'; wait`, 1000), payload, { cwd: dir }));
+  const pid = await childPid(pidFile);
   await until('runHook to settle after the timeout', () => s.done, 15_000);
   assert.equal(s.value, null);
+  await until('the background child to be gone', () => !alive(pid));
 });

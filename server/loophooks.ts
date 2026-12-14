@@ -11,6 +11,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { levelBlock } from '../kit/hooks/merge-needs-green.mjs';
+import { DRAIN_MS, killGroup, releasePipes } from './agentloop.ts';
 
 export type HookEntry = { matcher?: string; command: string; timeoutMs: number; source: string };
 export type GuardAnswer = { block?: string; input?: Record<string, unknown> } | null;
@@ -67,9 +68,6 @@ export function matches(matcher: string | undefined, tool: string): boolean {
   }
 }
 
-/** How long output still in the pipes is read after the hook's own process exits (as `runCommand` in agentloop.ts). */
-const DRAIN_MS = 200;
-
 /** Runs one hook command: why it refuses the call (`block`), the input it changed (`input`, Claude Code's
  *  `hookSpecificOutput.updatedInput`), or null. A hook that fails otherwise (exit 1, a timeout) lets the call run, as
  *  in Claude Code. The timeout and Stop end its whole process group: a child it started (the test run of a gate)
@@ -79,14 +77,7 @@ export function runHook(h: HookEntry, payload: Record<string, unknown>, o: { cwd
     let out = '';
     let err = '';
     const child = spawn('bash', ['-c', h.command], { cwd: o.cwd, env: { ...(o.env ?? (process.env as Record<string, string>)), CLAUDE_PROJECT_DIR: o.cwd }, detached: true, stdio: ['pipe', 'pipe', 'pipe'] });
-    // The whole process group: a child of the hook holds its pipes too.
-    const stop = () => {
-      try {
-        if (child.pid) process.kill(-child.pid, 'SIGKILL');
-      } catch {
-        child.kill('SIGKILL');
-      }
-    };
+    const stop = () => killGroup(child);
     const timer = setTimeout(stop, h.timeoutMs);
     let drain: NodeJS.Timeout | undefined;
     let settled = false;
@@ -128,12 +119,7 @@ export function runHook(h: HookEntry, payload: Record<string, unknown>, o: { cwd
       clearTimeout(timer);
       clearTimeout(drain);
       o.signal?.removeEventListener('abort', stop);
-      // A background child that goes on keeps nothing of this process waiting; what it still writes is dropped.
-      for (const p of [child.stdout, child.stderr]) {
-        p.removeAllListeners('data').resume();
-        (p as unknown as { unref?: () => void }).unref?.();
-      }
-      child.unref();
+      releasePipes(child);
       resolve(v);
     }
   });
