@@ -45,7 +45,7 @@ import { viewOf } from '../web/view.ts';
 import { isPriority } from '../web/priority.ts';
 import { getPerson, isMultiplayer, type Person } from './people.ts';
 import { CONFIG_DIR, chainParent, placeConfigDir, sessionGrepScript, uuidNeedle } from './sessionfile.ts';
-import { BARE_EXIT, stderrTail, withStderrTail, type StderrTail } from './stderrtail.ts';
+import { BARE_EXIT, hideSecrets, stderrTail, withStderrTail, type StderrTail } from './stderrtail.ts';
 import { claudeSpawnerFor, engineRelay, freeUnit, wrapperHasAcpRelay, runAs, stopRunAs, tmpKeyForTask, unitForTask, withRefusal, wrapperHasEngineRelay, wrapperHasRelay, wrapperRefusal, type RelayStart } from './runas.ts';
 import type { RelayChild } from './relaychild.ts';
 import { ownerName, taskdeskTools } from './tools.ts';
@@ -2349,6 +2349,10 @@ function codexClient(task: Task, p: Provider, extra: Record<string, unknown> = {
 
 /** Codex without a ChatGPT sign-in or key: OpenAI answers 401 (its exec prints the raw transport errors). */
 export const CODEX_SIGNED_OUT = /401 Unauthorized|Missing bearer or basic authentication|Not logged in/i;
+/** Codex refused the person's own settings file before the turn started, so no session read the message: a setup
+ *  state of theirs, not Taskdesk's bug, and no other provider helps. */
+const CODEX_SETTINGS_ERROR = /Error loading config\.toml/;
+const codexSettingsFailed = (run: Run, outcome: TurnOutcome) => run.engineKind === 'codex' && !outcome.aborted && CODEX_SETTINGS_ERROR.test(outcome.error ?? '');
 export const codexSignedOut = (p: Provider, name: string) =>
   `${p.name} is not signed in for ${name}. Sign in with ChatGPT once (⇧A → ${p.name} → S, or Settings › AI providers), or add an OpenAI API key; then send the message again.`;
 
@@ -3897,7 +3901,7 @@ async function settleTurn(taskId: string, run: Run) {
   const queuedLater = sentNow && !outcome.aborted ? [...run.inbox.held, ...run.inbox.unread.values()] : [];
   // No session started (no usable account): the agent read nothing of this turn. Its message and the ones that came
   // meanwhile wait for the turn that goes on after the limit (runTurn reads them first), never only in the chat.
-  if (unreadTurn(outcome)) keepUnread(taskId, [...(run.first ? [run.first] : []), ...pending]);
+  if (unreadTurn(outcome) || codexSettingsFailed(run, outcome)) keepUnread(taskId, [...(run.first ? [run.first] : []), ...pending]);
   if (pending.length && outcome.error && !outcome.aborted) run.inbox.settle();
   // A rewind point the CLI could not go on from (not in the session any more): the next turn goes on from the end.
   if (outcome.error && getTask(taskId)?.resumeAt) {
@@ -4123,6 +4127,16 @@ async function settleTurn(taskId: string, run: Run) {
     crashTries.delete(taskId);
     addEvent(taskId, { kind: 'status', text: outcome.error });
     updateTask(taskId, { status: 'input', pending: 'limit' });
+    return;
+  }
+  // Codex could not read the person's settings (CODEX_SETTINGS_ERROR): it waits on Codex with Resume ('error', since a
+  // 'limit' task would be moved by resumeOnFallback), never retried, moved or offered as a bug. Named by the engine that
+  // ran, not the task's provider now, which the person may have switched meanwhile.
+  if (outcome.error && codexSettingsFailed(run, outcome)) {
+    crashTries.delete(taskId);
+    const said = hideSecrets(outcome.error.slice(outcome.error.search(CODEX_SETTINGS_ERROR)).replace(/\s+/g, ' ').trim());
+    addEvent(taskId, { kind: 'status', text: `${capsOf('codex').label} could not read its settings: ${said.replace(/\.?$/, '.')} Fix the file, then press Resume.` });
+    updateTask(taskId, { status: 'input', pending: 'error' });
     return;
   }
   // Keep the existing session/image/model-refusal handling for failures we can fix on this engine (or that the person must fix).

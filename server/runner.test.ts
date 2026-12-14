@@ -2,7 +2,7 @@
 // a turn runs as the task's owner in the task's unit, the token goes in on stdin (never argv), the account is
 // recorded, a teammate's reply is labelled, per-person settings and places, the agent tools in process, and the
 // single-user paths (normalized 'bob' events, LOCAL_CTX) stay as they were.
-import { test, afterEach, mock } from 'node:test';
+import { test, afterEach, mock, type TestContext } from 'node:test';
 import { execFileSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import assert from 'node:assert/strict';
@@ -103,7 +103,7 @@ if [ "$mode" = codex ] && [ -f "$L/$unit.events" ]; then
   cat > /dev/null
   if [ -f "$L/$unit.failure" ]; then
     cat "$L/$unit.events"
-    echo 'Reading prompt from stdin...' >&2
+    if [ -f "$L/$unit.stderr" ]; then cat "$L/$unit.stderr" >&2; else echo 'Reading prompt from stdin...' >&2; fi
     exit 1
   fi
   mv "$L/$unit.next-app-server" "$L/$user/app-server.cjs"
@@ -420,9 +420,10 @@ test('a reply while a Codex turn works waits for the next turn: no second sessio
   }
 });
 
-test('Codex exit 1 preserves the turn failure and routes workspace credit exhaustion', async (t) => {
+/** One Codex provider for this test (the fake CLI runs through the wrapper), removed with its check at the end. */
+function codexProvider(t: TestContext, id: string, name: string) {
   const file = path.join(data, 'providers.json');
-  fs.writeFileSync(file, JSON.stringify([{ id: 'codex-exit', kind: 'codex', name: 'Codex', models: [''] }]));
+  fs.writeFileSync(file, JSON.stringify([{ id, kind: 'codex', name, models: [''] }]));
   t.after(() => fs.rmSync(file, { force: true }));
   const oldCheck = process.env.TASKDESK_CODEX_SYSTEM_CHECK;
   process.env.TASKDESK_CODEX_SYSTEM_CHECK = process.execPath;
@@ -430,12 +431,23 @@ test('Codex exit 1 preserves the turn failure and routes workspace credit exhaus
     if (oldCheck === undefined) delete process.env.TASKDESK_CODEX_SYSTEM_CHECK;
     else process.env.TASKDESK_CODEX_SYSTEM_CHECK = oldCheck;
   });
+}
+
+/** A task of sam's whose Codex exits 1: with `failed`, after a turn.failed event; with `stderr`, printing it. */
+async function failedCodexTurn(provider: string, { failed, stderr }: { failed?: string; stderr?: string }) {
+  const task = store.createTask({ prompt: 'p', cwd: work, model: '', provider, owner: 'sam' });
+  const prefix = path.join(log, unitForTask(task.id));
+  fs.writeFileSync(prefix + '.events', failed ? JSON.stringify({ type: 'turn.failed', error: { message: failed } }) + '\n' : '');
+  fs.writeFileSync(prefix + '.failure', '');
+  if (stderr) fs.writeFileSync(prefix + '.stderr', stderr);
+  await send(task.id, 'hello', 'wait');
+  return task;
+}
+
+test('Codex exit 1 preserves the turn failure and routes workspace credit exhaustion', async (t) => {
+  codexProvider(t, 'codex-exit', 'Codex');
   for (const [message, kind] of [['Invalid input for the selected model.', 'activity'], ['Your workspace is out of credits.', 'user']]) {
-    const task = store.createTask({ prompt: 'p', cwd: work, model: '', provider: 'codex-exit', owner: 'sam' });
-    const prefix = path.join(log, unitForTask(task.id));
-    fs.writeFileSync(prefix + '.events', JSON.stringify({ type: 'turn.failed', error: { message } }) + '\n');
-    fs.writeFileSync(prefix + '.failure', '');
-    await send(task.id, 'hello', 'wait');
+    const task = await failedCodexTurn('codex-exit', { failed: message });
     const events = store.getEvents(task.id);
     if (kind === 'user') assert.ok(events.some(e => e.kind === 'user' && e.text.includes('out of credits')));
     else assert.ok(events.some(e => e.kind === 'activity' && e.text.includes('Moved from Codex to Claude after a failed turn')));
@@ -446,6 +458,35 @@ test('Codex exit 1 preserves the turn failure and routes workspace credit exhaus
     assert.ok(!events.some(e => e.kind === 'error' && e.text.includes('Reading prompt')));
     store.deleteTask(task.id);
   }
+});
+
+test('a Codex settings error waits on Codex with one plain line', async (t) => {
+  // Given: Codex refuses its config.toml before the turn starts, and its error echoes a key.
+  codexProvider(t, 'codex-cfg', 'OpenAI Codex');
+  // When
+  const task = await failedCodexTurn('codex-cfg', { stderr: 'Error loading config.toml: invalid value at line 2: api_key = "sk-abcdefghijklmnopqrstuvwxyz"\n' });
+  // Then
+  const t1 = store.getTask(task.id)!;
+  const events = store.getEvents(task.id);
+  assert.deepEqual(
+    {
+      provider: t1.provider,
+      status: t1.status,
+      pending: t1.pending,
+      unread: (t1.unread ?? []).map((u) => u.text),
+      statusLines: events.filter((e) => e.kind === 'status').map((e) => e.kind === 'status' && e.text),
+      others: events.filter((e) => e.kind === 'activity' || e.kind === 'error' || (e.kind === 'ask' && e.proposal?.kind === 'bug')).length,
+    },
+    {
+      provider: 'codex-cfg',
+      status: 'input',
+      pending: 'error',
+      unread: ['hello'],
+      statusLines: ['OpenAI Codex could not read its settings: Error loading config.toml: invalid value at line 2: api_key = "[hidden]". Fix the file, then press Resume.'],
+      others: 0,
+    },
+  );
+  store.deleteTask(task.id);
 });
 
 // A Codex turn attached again after a restart runs in its owner's scope: the place it records is the owner's (their
