@@ -87,7 +87,29 @@ function zoned(y, mo, d, h, mi, timeZone) {
  * "resets 7:30am (Europe/Berlin)" is the next such time after `now`; "resets Nov 20 at 3am (…)" that date.
  */
 export function parseReset(text, now = Date.now()) {
-  const m = String(text ?? '').match(/resets\s+(?:([A-Za-z]{3})[a-z]*\.?\s+(\d{1,2})(?:,?\s+(\d{4}))?\s+at\s+)?(\d{1,2})(?::(\d{2}))?\s*([ap]m)?(?:\s*\(([^)]+)\))?/i)
+  const raw = String(text ?? '')
+  const week = /resets\s+(sun|mon|tue|wed|thu|fri|sat)[a-z]*\.?\s+(\d{1,2})(?::(\d{2}))?\s*([ap]m)?(?:\s*\(([^)]+)\))?/i.exec(raw)
+  if (week) {
+    const [, dayName, hh, mm = '0', ampm, tzRaw] = week
+    let timeZone = tzRaw?.trim() || Intl.DateTimeFormat().resolvedOptions().timeZone
+    try {
+      new Intl.DateTimeFormat('en-US', { timeZone })
+    } catch {
+      timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone
+    }
+    let h = ampm ? Number(hh) % 12 : Number(hh)
+    if (ampm && ampm.toLowerCase() === 'pm') h += 12
+    if (h > 23 || Number(mm) > 59) return null
+    const today = new Intl.DateTimeFormat('en-US', { timeZone, year: 'numeric', month: 'numeric', day: 'numeric' }).formatToParts(now)
+    const part = (k) => Number(today.find((x) => x.type === k).value)
+    const target = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'].indexOf(dayName.toLowerCase())
+    const base = Date.UTC(part('year'), part('month') - 1, part('day'))
+    const ahead = (target - new Date(base).getUTCDay() + 7) % 7
+    let t = zoned(part('year'), part('month') - 1, part('day') + ahead, h, Number(mm), timeZone)
+    if (t <= now) t = zoned(part('year'), part('month') - 1, part('day') + ahead + 7, h, Number(mm), timeZone)
+    return t
+  }
+  const m = raw.match(/resets\s+(?:([A-Za-z]{3})[a-z]*\.?\s+(\d{1,2})(?:,?\s+(\d{4}))?\s+at\s+)?(\d{1,2})(?::(\d{2}))?\s*([ap]m)?(?:\s*\(([^)]+)\))?/i)
   if (!m) return null
   const [, mon, day, year, hh, mm = '0', ampm, tzRaw] = m
   let timeZone = tzRaw?.trim() || Intl.DateTimeFormat().resolvedOptions().timeZone
