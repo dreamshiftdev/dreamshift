@@ -246,13 +246,23 @@ export function onGrantChange(fn: (g: Grant) => void) {
   listeners.add(fn);
 }
 
+const isObject = (x: unknown): x is Record<string, unknown> => typeof x === 'object' && x !== null && !Array.isArray(x);
+
 function load(): Saved {
   if (saved) return saved;
   try {
-    const v = JSON.parse(fs.readFileSync(FILE, 'utf8')) as Saved;
-    const clients = v.clients && typeof v.clients === 'object' ? v.clients : undefined;
-    const asks = v.asks && typeof v.asks === 'object' ? v.asks : undefined;
-    saved = { accounts: v.accounts ?? {}, grants: Array.isArray(v.grants) ? v.grants : [], ...(clients ? { clients } : {}), ...(asks ? { asks } : {}) };
+    const v: unknown = JSON.parse(fs.readFileSync(FILE, 'utf8'));
+    // valid JSON but not our shape: set it aside like a broken file
+    if (!isObject(v)) throw new Error('vault.json is not an object');
+    const clients = isObject(v.clients) ? (v.clients as Saved['clients']) : undefined;
+    const asks = isObject(v.asks) ? (v.asks as Saved['asks']) : undefined;
+    // skip entries that aren't objects (hand edits, older versions), see #1693
+    const accounts: Saved['accounts'] = {};
+    if (isObject(v.accounts)) {
+      for (const [person, list] of Object.entries(v.accounts)) if (Array.isArray(list)) accounts[person] = list.filter(isObject) as Account[];
+    }
+    const grants = Array.isArray(v.grants) ? (v.grants.filter(isObject) as Grant[]) : [];
+    saved = { accounts, grants, ...(clients ? { clients } : {}), ...(asks ? { asks } : {}) };
   } catch (e) {
     if ((e as NodeJS.ErrnoException).code !== 'ENOENT') setAside(FILE, e);
     saved = { accounts: {}, grants: [] };
@@ -262,7 +272,7 @@ function load(): Saved {
     if (!g.mode) g.mode = 'read';
     if (!Array.isArray(g.calls)) g.calls = [];
     // Calls from before connectors: a path and an HTTP status number; the phone reads tool + 'ok' | 'error'.
-    g.calls = g.calls.map((c) => {
+    g.calls = g.calls.filter(isObject).map((c) => {
       const old = c as unknown as { path?: string; status?: unknown };
       const status = typeof old.status === 'number' ? (old.status >= 200 && old.status < 300 ? 'ok' : 'error') : (c.status ?? 'ok');
       return { at: c.at, tool: c.tool ?? old.path ?? '?', status, ...(c.detail ? { detail: c.detail } : {}) } as Call;
@@ -702,6 +712,10 @@ export function revokeGrant(grantId: string) {
   }
 }
 
+/** Tests only: read vault.json again on the next call. */
+export function _reload() {
+  saved = null;
+}
 /** For tests. */
 export function _reset() {
   saved = { accounts: {}, grants: [] };

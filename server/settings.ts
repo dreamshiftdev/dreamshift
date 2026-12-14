@@ -186,11 +186,15 @@ export function getSettings(person: string | null = currentPerson()): Settings {
   const file = fileOf(person);
   let saved: Partial<Settings> = {};
   try {
-    saved = JSON.parse(fs.readFileSync(file, 'utf8')) as Partial<Settings>;
+    const v: unknown = JSON.parse(fs.readFileSync(file, 'utf8'));
+    // null, [] or "abc" parse fine but aren't settings
+    if (typeof v === 'object' && v !== null && !Array.isArray(v)) saved = v as Partial<Settings>;
   } catch {
     // first start
   }
-  const name = (person && getPerson(person)?.name) || saved.name?.trim() || guessName();
+  // name can be anything after a hand edit, e.g. {"name":123}
+  const savedName = typeof saved.name === 'string' ? saved.name.trim() : '';
+  const name = (person && getPerson(person)?.name) || savedName || guessName();
   // The welcome tour's "How will you use Taskdesk?" is the Developer switch. Its step saves the switch here too
   // (routes/setup.ts); a person whose answer is only in onboarding.json (an older server, a move from the computer)
   // gets it from there, and the next save keeps it in this file.
@@ -218,7 +222,10 @@ export function saveSettings(patch: Partial<Settings>, person: string | null = c
   // Keep what other modules keep in the same file (serveraccounts.ts: a person's accountOrder).
   let raw: Record<string, unknown> = {};
   try {
-    raw = JSON.parse(fs.readFileSync(file, 'utf8')) as Record<string, unknown>;
+    const v: unknown = JSON.parse(fs.readFileSync(file, 'utf8'));
+    // same as a broken file, otherwise "abc" gets saved as keys 0, 1, 2
+    if (typeof v !== 'object' || v === null || Array.isArray(v)) throw new Error('settings.json is not an object');
+    raw = v as Record<string, unknown>;
   } catch (e) {
     // Only a missing file is a first save; a file that does not read is kept aside, not saved over.
     if ((e as NodeJS.ErrnoException).code !== 'ENOENT') setAside(file, e);
@@ -260,6 +267,9 @@ export function adoptSettings(patch: Record<string, unknown>, person: string | n
   cache.delete(person ?? '');
   return getSettings(person);
 }
+
+/** Tests only. */
+export const _clearCache = () => cache.clear();
 
 /** The name the agents and the orchestrator use for the person (in multiplayer: the person in scope, or the one given). */
 export const userName = (person: string | null = currentPerson()) => getSettings(person).name;
