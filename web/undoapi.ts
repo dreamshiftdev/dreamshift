@@ -201,6 +201,7 @@ export const UNDO_TABLE: Record<string, Entry> = {
   loginAgain: { what: () => t("Signed in again"), why: SECRET },
   loginDevice: { what: () => t("Signed in again"), why: SECRET },
   setConnectorLevel: { what: () => t("Changed a connector's level"), why: () => t("Set it again in Connectors.") },
+  githubLogout: { what: () => t("Signed out of GitHub"), why: () => t("Sign in again in Settings › Connectors › GitHub.") },
   // The GitHub App of the sign-in: a change drops the old app's token, so going back needs a new sign-in too.
   setGithubApp: { what: () => t("Changed the GitHub App"), why: () => t("Set the other app again in Settings › Connectors › GitHub and sign in again.") },
   // Server browser
@@ -288,6 +289,8 @@ export const NO_STEP = [
   "openClaude", "browserTicket", "macBrowserOpen", "checkLogin", "accountCheck", "addAccountStatus", "retryVoice", "cancelVoice",
   // The tour's answers: each step has its own Back in the tour.
   "onboardingStep",
+  // The bug report preview (web/BugReport.tsx): it only builds the report to show; nothing is sent or saved.
+  "bugPreview",
   // A widget page's preview address: only adds the page to the task's Preview list, like opening it.
   "widgetPreview",
   // The profile picture (Settings › Updates and system): the row itself is the way back (Use initials, Use account picture, Upload…).
