@@ -7680,7 +7680,7 @@ export function App() {
             e.preventDefault();
             setRowMenu({ x: e.clientX, y: e.clientY, taskId: t.id });
           }}
-          className={`srow ${boldRow(t, pinWho(), t.id === rowSel) ? "unread" : ""} ${t.bot ? "bot" : ""} ${isPriority(t, now) ? "prio" : ""} ${t.id === rowSel && !creating && !botsBoard && !listPage ? "sel" : ""} ${!drawer && v !== listTab && !(listTab === "input" && v === "working" && !workingTab) && !isPinned(t, pinWho()) ? "moved" : ""}${rowDrop}`}
+          className={`srow ${boldRow(t, pinWho(), t.id === rowSel) ? "unread" : ""} ${t.bot ? "bot" : ""} ${isPriority(t, now) ? "prio" : ""} ${t.id === rowSel && !creating && !botsBoard && !listPage ? "sel" : ""} ${!drawer && !botsMode && v !== listTab && !(listTab === "input" && v === "working" && !workingTab) && !isPinned(t, pinWho()) ? "moved" : ""}${rowDrop}`}
           data-k={rowKind(t, v, needsYou(t))}
           title={`${theirs ? personName(t.owner) + " · " : ""}${rowStatus(t, v, run) || tr("Done")}`}
           onClick={() => {
@@ -8095,9 +8095,6 @@ export function App() {
                     <>
                       <I.bot />
                       {tr("Bots")}
-                      {loaded && activeBotTasks.length > 0 && (
-                        <span className={`count${botsNeedCount > 0 ? " strong" : ""}`}>{activeBotTasks.length}</span>
-                      )}
                     </>
                   ),
                 },

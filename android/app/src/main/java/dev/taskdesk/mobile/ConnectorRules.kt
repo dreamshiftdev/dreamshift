@@ -1,6 +1,8 @@
 package dev.taskdesk.mobile
 
 import dev.taskdesk.mobile.api.AccountUsage
+import dev.taskdesk.mobile.api.KitConnector
+import dev.taskdesk.mobile.api.LoginCatalogItem
 import dev.taskdesk.mobile.api.LoginBroken
 import dev.taskdesk.mobile.api.LoginConnector
 import dev.taskdesk.mobile.api.LoginSecret
@@ -34,6 +36,8 @@ object ConnectorRules {
         /** Level: opens the choice of the levels it can have. */
         class Level(val name: String, now: String) : Action(tr("Level: {level}", "level" to tr(levelText(now))))
         class Key(val secret: LoginSecret, label: String, val add: Boolean = false) : Action(label)
+        /** Remove it from the server, after a confirmation (web: the second click). */
+        class Remove(val name: String) : Action(tr("Remove"))
     }
 
     fun keysOf(c: LoginConnector): List<String> = c.keys.orEmpty()
@@ -78,10 +82,41 @@ object ConnectorRules {
         return (rank[to] ?: 0) > (rank[from] ?: 0)
     }
 
-    /** Check and Level, in every connector's menu (a phone-held account has no check: it runs on the phone). */
+    /** Check, Level and Remove, in every connector's menu (a phone-held account has no check and is removed in its own
+     *  section: it lives on the phone). */
     fun moreActions(c: LoginConnector): List<Action> =
         (if (c.group != "protected") listOf<Action>(Action.Check(c.name)) else emptyList()) +
-            (if (c.levelChoices.size > 1) listOf<Action>(Action.Level(c.name, c.levelNow)) else emptyList())
+            (if (c.levelChoices.size > 1) listOf<Action>(Action.Level(c.name, c.levelNow)) else emptyList()) +
+            (if (c.group != "protected") listOf<Action>(Action.Remove(c.name)) else emptyList())
+
+    /** Connect a service, as the web's Connect (web/Logins.tsx `connect`): a browser login or a service without sign-in
+     *  is added at once; a key, an own OAuth app or an account needs more than a tap, so a Taskdesk task does it. */
+    fun connectsAtOnce(e: LoginCatalogItem): Boolean = (e.how == "login" || e.how == "none") && e.add.isNotBlank()
+
+    /** A pasted connector address: Search adds it at once (the web's search box). */
+    fun isUrl(text: String): Boolean = Regex("^https?://", RegexOption.IGNORE_CASE).containsMatchIn(text.trim())
+
+    /** The name the kit gave a service just added: its id, else the one new name. */
+    fun addedName(id: String, before: List<String>, after: List<String>): String? =
+        if (id in after) id else after.firstOrNull { it !in before }
+
+    /** What a connector still needs right after Add (web/Logins.tsx `afterAdd`). */
+    sealed class Next {
+        /** A key: the key field opens for it. */
+        data class Key(val name: String) : Next()
+        /** Something the phone cannot give (a program on the server): named in the note. */
+        data class Waits(val what: List<String>) : Next()
+        /** A browser login not signed in yet: the sign-in opens. */
+        object SignIn : Next()
+        object Connected : Next()
+    }
+
+    fun afterAdd(kc: KitConnector?): Next {
+        kc?.waitsFor?.firstOrNull { Regex("^[A-Z][A-Z0-9_]*$").matches(it) }?.let { return Next.Key(it) }
+        if (!kc?.waitsFor.isNullOrEmpty()) return Next.Waits(kc!!.waitsFor)
+        if (kc?.kind == "login" && kc.signedIn != true) return Next.SignIn
+        return Next.Connected
+    }
 
     /** The note after a check, in the web's words: the key checks' results, else what the connector's start says. */
     fun checkNote(c: LoginConnector, keyResults: List<String>): String {

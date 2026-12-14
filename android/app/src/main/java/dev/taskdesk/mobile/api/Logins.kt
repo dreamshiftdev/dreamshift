@@ -25,7 +25,16 @@ import dev.taskdesk.mobile.tr
     val catalog: List<LoginCatalogItem> = emptyList(),
 )
 
-@Serializable data class LoginCatalogItem(val id: String = "", val title: String = "", val about: String = "", val connected: String? = null)
+/** A service of Connect a service: `how` it connects (login, none: added at once; key, app, account: a task does it) and
+ *  what `add` gives the kit (web/connectorCatalog.ts). Older servers send neither: then a task does it. */
+@Serializable data class LoginCatalogItem(val id: String = "", val title: String = "", val about: String = "", val connected: String? = null, val how: String = "", val add: String = "")
+
+/** One of the person's connectors as the kit lists it (GET /api/connectors/list): what it still waits for (a key's
+ *  name, a program) and whether a browser-login connector is signed in. */
+@Serializable data class KitConnector(val name: String = "", val kind: String = "", val state: String = "", val waitsFor: List<String> = emptyList(), val signedIn: Boolean? = null)
+
+/** A hit of the search over every catalog (GET /api/connectors/search): `id` is what Add gives the kit. */
+@Serializable data class KitSearchHit(val id: String = "", val trust: String = "", val how: String = "", val title: String = "", val description: String = "")
 
 @Serializable data class LoginConnector(
     val name: String = "",
@@ -74,6 +83,26 @@ suspend fun Api.people(): List<PersonItem> = json.decodeFromString(ListSerialize
 suspend fun Api.connectPrompt(id: String): String =
     (json.parseToJsonElement(call("/api/connectors/prompt?id=" + java.net.URLEncoder.encode(id, "UTF-8"))).jsonObject["prompt"]
         as? kotlinx.serialization.json.JsonPrimitive)?.content ?: error("No brief for $id")
+
+/** The person's connectors as the kit lists them. */
+suspend fun Api.kitConnectors(): List<KitConnector> =
+    json.parseToJsonElement(call("/api/connectors/list", long = true)).jsonObject["connectors"]
+        ?.let { json.decodeFromJsonElement(ListSerializer(KitConnector.serializer()), it) } ?: emptyList()
+
+/** Search every catalog (ours, Anthropic's directory, the MCP Registry). */
+suspend fun Api.kitSearch(q: String): List<KitSearchHit> =
+    json.parseToJsonElement(call("/api/connectors/search?q=" + java.net.URLEncoder.encode(q, "UTF-8"), long = true)).jsonObject["results"]
+        ?.let { json.decodeFromJsonElement(ListSerializer(KitSearchHit.serializer()), it) } ?: emptyList()
+
+/** Add a connector (a catalog name, a registry name or a URL; `name`: the name it gets). The person's connectors after it. */
+suspend fun Api.kitAdd(input: String, name: String? = null): List<KitConnector> =
+    json.parseToJsonElement(call("/api/connectors/add", "POST", buildMap { put("input", input); name?.let { put("name", it) } }, long = true)).jsonObject["connectors"]
+        ?.let { json.decodeFromJsonElement(ListSerializer(KitConnector.serializer()), it) } ?: emptyList()
+
+/** Remove a connector from the server (its level and sealed sign-in go with it). */
+suspend fun Api.kitRemove(name: String) {
+    call("/api/connectors/remove", "POST", mapOf("name" to name), long = true)
+}
 
 suspend fun Api.logins(): LoginsPage = json.decodeFromString(LoginsPage.serializer(), call("/api/logins", long = true))
 

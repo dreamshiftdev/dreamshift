@@ -24,6 +24,11 @@ struct LoginsView: View {
     @State private var codeSignIn: (name: String, id: String, state: CodeSignIn?)?
     @State private var codePoll: Task<Void, Never>?
     @State private var codeCopied = false
+    /// The server connector whose Remove waits for its confirmation.
+    @State private var removing: String?
+    /// Search all connectors: the text and its results (nil: none shown).
+    @State private var query = ""
+    @State private var hits: [KitSearchHit]?
 
     private typealias C = SettingsTree.Connectors
     /// Keys and tokens (pushed from Connected): every stored key with Replace key.
@@ -47,6 +52,7 @@ struct LoginsView: View {
                 if !page.broken.isEmpty { needsYouSection(page) }
                 connectedSection(page)
                 if let catalog = page.catalog, !catalog.isEmpty { connectSection(catalog) }
+                searchSection(page)
             } else {
                 Section { ProgressView() }
             }
@@ -68,6 +74,10 @@ struct LoginsView: View {
         .confirmationDialog(tr("Remove {name}?", ["name": confirmRemove?.email ?? ""]), isPresented: Binding(get: { confirmRemove != nil }, set: { if !$0 { confirmRemove = nil } }), titleVisibility: .visible) {
             Button(tr("Remove"), role: .destructive) { if let a = confirmRemove { Task { await remove(a) } } }
         } message: { Text(tr("The sign-in is deleted from this phone and agents can no longer ask for it. To revoke it at the provider too, remove Taskdesk in the account's app permissions.")) }
+        .alert(tr("Remove {name}?", ["name": removing ?? ""]), isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } })) {
+            Button(tr("Remove"), role: .destructive) { if let n = removing { Task { await removeConnector(n) } } }
+            Button(tr("Cancel"), role: .cancel) {}
+        } message: { Text(tr("Your tasks lose it from their next turn. Its level goes with it.")) }
     }
 
     /// Connected: every connector that works now, by name, each row saying how it gets in, and Keys and tokens.
@@ -215,8 +225,87 @@ struct LoginsView: View {
                 }
             }
         } header: { Text(tr(C.connectService)) } footer: {
-            Text(tr("A Taskdesk task connects it with you and opens right away. Every other service: Settings › Connectors on the web or in the desktop app."))
+            Text(tr("A browser login or a service without sign-in is added at once; one with a key or an account a Taskdesk task connects with you."))
         }
+    }
+
+    /// Search all connectors (GET /api/connectors/search: every catalog), or add a pasted connector URL at once.
+    @ViewBuilder private func searchSection(_ page: LoginsPage) -> some View {
+        Section {
+            HStack(spacing: 10) {
+                TextField(tr("A service, or a connector URL"), text: $query)
+                    .textInputAutocapitalization(.never).autocorrectionDisabled().submitLabel(.search)
+                    .onSubmit { Task { await searchAll() } }
+                    .onChange(of: query) { _, q in if q.trimmingCharacters(in: .whitespaces).isEmpty { hits = nil } }
+                if busy == "search" || (busy?.hasPrefix("add:http") ?? false) {
+                    ProgressView()
+                } else {
+                    Button(isURL(query) ? tr("Add this URL") : tr("Search")) { Task { await searchAll() } }
+                        .buttonStyle(InkButtonStyle(small: true))
+                        .disabled(busy != nil || query.trimmingCharacters(in: .whitespaces).isEmpty)
+                }
+            }
+            if let hits {
+                if hits.isEmpty { Text(tr("Nothing found. A connector's URL works too.")).font(.caption).foregroundStyle(.secondary) }
+                ForEach(hits.prefix(8)) { h in
+                    HStack(spacing: 10) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text((h.title ?? "").isEmpty ? h.id : h.title!).font(.subheadline.weight(.medium))
+                            Text([h.trust ?? "", h.description ?? ""].filter { !$0.isEmpty }.joined(separator: " · ")).font(.caption).foregroundStyle(.secondary).lineLimit(2)
+                        }
+                        Spacer()
+                        if page.connectors.contains(where: { $0.name == h.id }) {
+                            Text(tr("Added")).font(.caption).foregroundStyle(.green)
+                        } else if busy == "add:\(h.id)" {
+                            ProgressView()
+                        } else {
+                            Button(tr("Add")) { Task { await add(h.id) } }.buttonStyle(InkButtonStyle(small: true)).disabled(busy != nil)
+                        }
+                    }
+                }
+            }
+        } header: { Text(tr("Search all connectors")) } footer: {
+            Text(tr("Every connector in Taskdesk's list, Anthropic's directory and the MCP Registry."))
+        }
+    }
+
+    private func isURL(_ s: String) -> Bool { s.trimmingCharacters(in: .whitespaces).range(of: "^https?://", options: [.regularExpression, .caseInsensitive]) != nil }
+
+    private func searchAll() async {
+        let text = query.trimmingCharacters(in: .whitespaces)
+        guard !text.isEmpty, let api = store.api else { return }
+        if isURL(text) { return await add(text) }
+        busy = "search"
+        defer { busy = nil }
+        do {
+            let r = try await api.kitSearch(text)
+            if query.trimmingCharacters(in: .whitespaces) == text { hits = r }
+        } catch { note = (false, error.localizedDescription) }
+    }
+
+    private func add(_ input: String) async {
+        guard let api = store.api else { return }
+        busy = "add:\(input)"
+        defer { busy = nil }
+        do {
+            _ = try await api.kitAdd(input)
+            hits = nil
+            query = ""
+            note = (true, tr("Added. Your sessions get it from their next turn; a key or sign-in it needs shows in its row."))
+        } catch { note = (false, "\(input): \(error.localizedDescription)") }
+        await load()
+    }
+
+    private func removeConnector(_ name: String) async {
+        guard let api = store.api else { return }
+        removing = nil
+        busy = name
+        defer { busy = nil }
+        do {
+            try await api.kitRemove(name)
+            note = (true, tr("{name} removed.", ["name": name]))
+        } catch { note = (false, "\(name): \(error.localizedDescription)") }
+        await load()
     }
 
     /// The one button that fixes a broken item, right in "Needs you".
@@ -268,6 +357,7 @@ struct LoginsView: View {
                     if keys.count > 1 || (c.canLogin && !keys.isEmpty) { keyButtons(keys, page) }
                     if c.group != "protected" { Button(tr("Check"), systemImage: "checkmark.seal") { Task { await check(c) } } }
                     levelMenu(c)
+                    if c.group != "protected" { Button(tr("Remove"), systemImage: "trash", role: .destructive) { removing = c.name } }
                 } label: { Image(systemName: "ellipsis.circle").font(.title3) }
                 .buttonStyle(.borderless).tint(.secondary)
                 .accessibilityLabel(tr("More for {name}", ["name": c.name]))
@@ -403,17 +493,46 @@ struct LoginsView: View {
         if let d = try? await api.send("/api/vault", timeout: 20), let v = try? JSONDecoder().decode(VaultPage.self, from: d) { vault = v }
     }
 
-    /// Starts the same task as the web's Connect and opens it (the task list closes Settings, like a tapped notification).
+    /// Connect a service, as the web's: a browser login or a service without sign-in is added at once, then what it
+    /// still needs follows (the key field, or the sign-in). A key, an own OAuth app or an account needs more than a tap:
+    /// the same task as the web's starts and opens (the task list closes Settings, like a tapped notification).
     private func connect(_ e: LoginCatalogItem) async {
         guard let api = store.api else { return }
         busy = "connect:\(e.id)"
         defer { busy = nil }
+        guard e.connectsAtOnce, let input = e.add else {
+            do {
+                let t = try await api.newTask(prompt: try await api.connectPrompt(e.id), cwd: "~")
+                store.add(t)
+                Push.shared.openTask = t.id
+            } catch {
+                note = (false, "\(e.title): \(error.localizedDescription)")
+            }
+            return
+        }
         do {
-            let t = try await api.newTask(prompt: try await api.connectPrompt(e.id), cwd: "~")
-            store.add(t)
-            Push.shared.openTask = t.id
+            let before = (page?.connectors ?? []).map(\.name)
+            let after = try await api.kitAdd(input, name: e.id).map(\.name)
+            await load()
+            guard let name = after.contains(e.id) ? e.id : (after.first { !before.contains($0) } ?? page?.catalog?.first { $0.id == e.id }?.connected) else {
+                throw APIError.http(0, tr("{name} was added, but its name is not clear; it shows in the list below.", ["name": e.title]))
+            }
+            let kc = try await api.kitConnectors().first { $0.name == name }
+            let waits = kc?.waitsFor ?? []
+            if let key = waits.first(where: { $0.range(of: "^[A-Z][A-Z0-9_]*$", options: .regularExpression) != nil }) {
+                value = ""
+                replacing = missingSecret("taskdesk/\(key)")
+            } else if !waits.isEmpty {
+                note = (false, tr("{name} waits for: {what}.", ["name": e.title, "what": waits.joined(separator: ", ")]))
+            } else if kc?.kind == "login" && kc?.signedIn != true {
+                busy = nil
+                await loginAgain(name)
+            } else {
+                note = (true, tr("{name} is connected. Your sessions get it from their next turn.", ["name": e.title]))
+            }
         } catch {
-            note = (false, "\(e.title): \(error.localizedDescription)")
+            let m = error.localizedDescription
+            note = (false, "\(e.title): \(m.isEmpty ? tr("It did not connect.") : m)")
         }
     }
 

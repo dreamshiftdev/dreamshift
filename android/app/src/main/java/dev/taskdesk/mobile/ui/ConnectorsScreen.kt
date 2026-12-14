@@ -59,7 +59,12 @@ import dev.taskdesk.mobile.api.LoginSecret
 import dev.taskdesk.mobile.api.LoginsPage
 import dev.taskdesk.mobile.api.connectPrompt
 import dev.taskdesk.mobile.api.loginAgain
+import dev.taskdesk.mobile.api.KitSearchHit
 import dev.taskdesk.mobile.api.checkLogin
+import dev.taskdesk.mobile.api.kitAdd
+import dev.taskdesk.mobile.api.kitConnectors
+import dev.taskdesk.mobile.api.kitRemove
+import dev.taskdesk.mobile.api.kitSearch
 import dev.taskdesk.mobile.api.loginDevice
 import dev.taskdesk.mobile.api.setConnectorLevel
 import dev.taskdesk.mobile.api.loginDeviceState
@@ -104,6 +109,11 @@ fun ConnectorsScreen(
     var replacing by remember { mutableStateOf<Pair<LoginSecret, Boolean>?>(null) }
     var keysOpen by remember { mutableStateOf(false) }
     // A Microsoft account's sign-in with a code (POST /api/logins/device): whose, its id, and the code once it is there.
+    // The connector whose Remove waits for its confirmation.
+    var removing by remember { mutableStateOf<String?>(null) }
+    // Search all connectors: the text and its results (null: none shown).
+    var query by remember { mutableStateOf("") }
+    var hits by remember { mutableStateOf<List<KitSearchHit>?>(null) }
     // The connector whose level choice is open.
     var leveling by remember { mutableStateOf<LoginConnector?>(null) }
     var codeSignIn by remember { mutableStateOf<Triple<String, String, dev.taskdesk.mobile.api.CodeSignIn?>?>(null) }
@@ -158,12 +168,70 @@ fun ConnectorsScreen(
         }
     }
 
-    // Connect a service: the same task as the web's Connect; it opens at once.
-    fun connect(e: LoginCatalogItem) = scope.launch {
-        busy = "connect:" + e.id
+    // A task that connects the service (a key, an own OAuth app, an account, or a Connect that failed here); it opens at once.
+    suspend fun connectByTask(e: LoginCatalogItem) {
         runCatching { api.newTask(api.connectPrompt(e.id), "~", null) }
             .onSuccess { onOpenTask(it.id) }
             .onFailure { note = Note(false, "${e.title}: ${it.message}") }
+    }
+
+    // Connect a service, as the web's: a browser login or a service without sign-in is added at once, then what it
+    // still needs follows (the key field, or the sign-in); the rest a Taskdesk task does with you.
+    fun connect(e: LoginCatalogItem) = scope.launch {
+        busy = "connect:" + e.id
+        if (!ConnectorRules.connectsAtOnce(e)) {
+            connectByTask(e)
+            busy = null
+            return@launch
+        }
+        runCatching {
+            val before = page?.connectors?.map { it.name }.orEmpty()
+            val after = api.kitAdd(e.add, e.id)
+            load()
+            val name = ConnectorRules.addedName(e.id, before, after.map { it.name })
+                ?: page?.catalog?.firstOrNull { it.id == e.id }?.connected
+                ?: error(tr("{name} was added, but its name is not clear; it shows in the list below.", "name" to e.title))
+            name to api.kitConnectors().firstOrNull { it.name == name }
+        }
+            .onSuccess { (name, kc) ->
+                when (val next = ConnectorRules.afterAdd(kc)) {
+                    is ConnectorRules.Next.Key -> replacing = ConnectorRules.missingSecret("taskdesk/" + next.name) to true
+                    is ConnectorRules.Next.Waits -> note = Note(false, tr("{name} waits for: {what}.", "name" to e.title, "what" to next.what.joinToString(", ")))
+                    ConnectorRules.Next.SignIn -> { busy = null; signIn(name) }
+                    ConnectorRules.Next.Connected -> note = Note(true, tr("{name} is connected. Your sessions get it from their next turn.", "name" to e.title))
+                }
+            }
+            .onFailure { note = Note(false, "${e.title}: ${it.message ?: tr("It did not connect.")}") }
+        if (busy == "connect:" + e.id) busy = null
+    }
+
+    // Search all connectors (every catalog), or add a pasted connector URL at once.
+    fun add(input: String) = scope.launch {
+        busy = "add:$input"
+        runCatching { api.kitAdd(input) }
+            .onSuccess { hits = null; query = ""; load(); note = Note(true, tr("Added. Your sessions get it from their next turn; a key or sign-in it needs shows in its row.")) }
+            .onFailure { note = Note(false, "$input: ${it.message}") }
+        busy = null
+    }
+    fun searchAll() {
+        val text = query.trim()
+        if (text.isEmpty()) return
+        if (ConnectorRules.isUrl(text)) { add(text); return }
+        scope.launch {
+            busy = "search"
+            runCatching { api.kitSearch(text) }
+                .onSuccess { if (query.trim() == text) hits = it }
+                .onFailure { note = Note(false, it.message ?: "") }
+            busy = null
+        }
+    }
+
+    // Remove a connector from the server (after the confirmation).
+    fun remove(name: String) = scope.launch {
+        busy = name
+        runCatching { api.kitRemove(name) }
+            .onSuccess { load(); note = Note(true, tr("{name} removed.", "name" to name)) }
+            .onFailure { note = Note(false, "$name: ${it.message}") }
         busy = null
     }
 
@@ -215,6 +283,7 @@ fun ConnectorsScreen(
         is Action.Check -> { check(a.name); Unit }
         is Action.Level -> leveling = page?.connectors?.firstOrNull { it.name == a.name }
         is Action.Key -> replacing = a.secret to a.add
+        is Action.Remove -> removing = a.name
     }
 
     if (earlier && vaultPage != null) {
@@ -312,14 +381,65 @@ fun ConnectorsScreen(
                             }
                         }
                     }
-                    item { Foot(tr("A Taskdesk task connects it with you and opens right away. Every other service: Settings › Connectors on the web or in the desktop app.")) }
+                    item { Foot(tr("A browser login or a service without sign-in is added at once; one with a key or an account a Taskdesk task connects with you.")) }
                 }
+                // Search all connectors (GET /api/connectors/search: every catalog), or paste a connector's URL.
+                item { Head(tr("Search all connectors")) }
+                item {
+                    Panel {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            OutlinedTextField(
+                                query, { query = it; if (it.isBlank()) hits = null },
+                                Modifier.weight(1f),
+                                placeholder = { Text(tr("A service, or a connector URL")) },
+                                singleLine = true,
+                                keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(imeAction = androidx.compose.ui.text.input.ImeAction.Search),
+                                keyboardActions = androidx.compose.foundation.text.KeyboardActions(onSearch = { searchAll() }),
+                            )
+                            if (busy == "search" || busy?.startsWith("add:http") == true) Spinner()
+                            else TextButton(onClick = { searchAll() }, enabled = !offline && busy == null && query.isNotBlank()) {
+                                Text(if (ConnectorRules.isUrl(query)) tr("Add this URL") else tr("Search"), fontWeight = FontWeight.SemiBold)
+                            }
+                        }
+                        hits?.let { list ->
+                            if (list.isEmpty()) Text(tr("Nothing found. A connector's URL works too."), color = p.inkFaint, modifier = Modifier.padding(vertical = 8.dp))
+                            list.take(8).forEach { h ->
+                                HorizontalDivider(color = p.line)
+                                val have = pg.connectors.any { it.name == h.id }
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Column(Modifier.weight(1f)) {
+                                        Text(h.title.ifBlank { h.id }, color = p.ink, fontWeight = FontWeight.SemiBold)
+                                        Text(listOf(h.trust, h.description).filter { it.isNotBlank() }.joinToString(" · "), style = MaterialTheme.typography.bodySmall, color = p.inkMuted, maxLines = 2)
+                                    }
+                                    when {
+                                        have -> Text(tr("Added"), color = p.live, style = MaterialTheme.typography.bodySmall)
+                                        busy == "add:" + h.id -> Spinner()
+                                        else -> TextButton(onClick = { add(h.id) }, enabled = !offline && busy == null) { Text(tr("Add"), fontWeight = FontWeight.SemiBold) }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                item { Foot(tr("Every connector in Taskdesk's list, Anthropic's directory and the MCP Registry.")) }
             }
         }
         // The phone's own blocks at the page's end (the spec: approvals happen on the phone).
         if (vault != null && vaultPage != null) asksYouSection(vault, vaultPage, vaultBusy, now, onEarlier = { earlier = true }) { removingAccount = it }
     }
     removingAccount?.let { a -> if (vault != null) AsksYouRemoveDialog(vault, a) { removingAccount = null } }
+
+    // Remove: confirmed first (it ends the connector for every task).
+    removing?.let { name ->
+        val close = { removing = null }
+        AlertDialog(
+            onDismissRequest = close,
+            title = { Text(tr("Remove {name}?", "name" to name)) },
+            text = { Text(tr("Your tasks lose it from their next turn. Its level goes with it.")) },
+            confirmButton = { TextButton(onClick = { close(); remove(name) }) { Text(tr("Remove"), color = p.danger, fontWeight = FontWeight.SemiBold) } },
+            dismissButton = { TextButton(onClick = close) { Text(tr("Cancel")) } },
+        )
+    }
 
     // Level: the levels it can have, the current one ticked (the web's level form).
     leveling?.let { c ->
