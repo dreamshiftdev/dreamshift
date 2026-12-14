@@ -39,7 +39,7 @@ import { isAgentCommand, shownCommands, type SessionCommand } from '../web/slash
 import { type AskEv, answerNote, cardBeforeAnswer, cardWithoutText, closedNote, asksQuestion, leftNote, stateBefore } from './asks.ts';
 import { asPerson, currentPerson, getSettings, macTasksOf, useMacOf, userName } from './settings.ts';
 import { projectInstructions } from './projectcontext.ts';
-import { jobZone, nextCron, personZone } from './cronzone.ts';
+import { jobZone, nextCron, personZone, sessionZoneEnv } from './cronzone.ts';
 import { RANK_MAX, RANK_SYSTEM, rankPatches, rankPrompt, readRank } from './rank.ts';
 import { viewOf } from '../web/view.ts';
 import { isPriority } from '../web/priority.ts';
@@ -1774,6 +1774,15 @@ async function runTurn(task0: Task, text: string, mode: Mode, by: UserBy, askId?
     task = { ...task, sessionId: fr.sessionId, sessionProvider: fr.sessionId ? (fr.sessionProvider ?? provider.id) : null, lastUuid: fr.lastUuid, resumeAt: null, ...(fr.model && provider.kind === 'claude' ? { model: fr.model } : {}) };
   } else {
     if (runModel && provider.kind === 'claude') task = { ...task, model: runModel };
+    // Taskdesk goes on with a scheduled run in the task's own session (settleTurn's goOn, #2852): it is still that job's
+    // run, as for a fresh run above. Any other turn (the person's, an answer to a card) ends what was left of it.
+    const on = getTask(task.id)?.runOn;
+    if (on) updateTask(task.id, { runOn: null });
+    if (on && by === 'system' && !askId && !scheduledRuns.has(task.id)) {
+      scheduledRuns.add(task.id);
+      runJobs.set(task.id, on.jobId);
+      if (on.prior) run.prior = on.prior;
+    }
     // Messages no engine read (no usable account, or a session that failed before it read them; settleTurn): the agent
     // reads them first, e.g. a message queued before a crash, before "Continue where you stopped". One cancelled or
     // rewound meanwhile (its events hidden) is left out.
@@ -2223,7 +2232,7 @@ async function runClaude(task: Task, run: Run, provider: Provider, message: stri
   // TASKDESK_TASK: everything the session starts carries it, so Taskdesk can end what the task leaves behind (cleanup.ts).
   // TASKDESK_TASK_KEY: the task's own key (authz.ts mcpTokenFor): an "Asks you" secret's approval holds only for a
   // program that has it (secrets.ts readSecretFor), not for anyone who knows the task's id.
-  const env = { ...(owner ? sdkEnv() : providerEnv(provider, task.model, login.env)), ...taskCompactEnv(windowOf(task)), TASKDESK_TASK: task.id, TASKDESK_TASK_KEY: mcpTokenFor(task.id), ...botLevelEnv(task), ...(login.plain ?? {}) };
+  const env = { ...(owner ? sdkEnv() : providerEnv(provider, task.model, login.env)), ...taskCompactEnv(windowOf(task)), TASKDESK_TASK: task.id, TASKDESK_TASK_KEY: mcpTokenFor(task.id), ...botLevelEnv(task), ...sessionZoneEnv(task), ...(login.plain ?? {}) };
   // Multiplayer on another provider: endpoint and models through the session's settings, the person's key as a secret.
   // On another place (an SSH machine, the person's Mac) the same, with a guard against that machine's own Claude login.
   const place = placeOf(task);
@@ -2484,8 +2493,8 @@ async function engineServers(task: Task, run: Run): Promise<string[]> {
 /** The URL of one of the task's connectors for engines that are not the Claude Agent SDK. */
 const engineUrl = (taskId: string, name: string) => `http://127.0.0.1:${PORT}/mcp/${taskId}/${encodeURIComponent(name)}`;
 
-function codexEnv(useServiceKey: boolean) {
-  const env = Object.fromEntries(Object.entries(cleanEnv()).filter(([k]) => !/^ANTHROPIC_|^OPENROUTER_|^OPENAI_API_KEY$|^CODEX_API_KEY$/.test(k)));
+function codexEnv(useServiceKey: boolean, task: Task) {
+  const env = Object.fromEntries(Object.entries(cleanEnv(sessionZoneEnv(task))).filter(([k]) => !/^ANTHROPIC_|^OPENROUTER_|^OPENAI_API_KEY$|^CODEX_API_KEY$/.test(k)));
   delete env.TASKDESK_MCP_TOKEN;
   // A single-user service can use its own OpenAI key if no provider key is set.
   if (useServiceKey && process.env.OPENAI_API_KEY) env.OPENAI_API_KEY = process.env.OPENAI_API_KEY;
@@ -2515,7 +2524,7 @@ function codexTurnHome({ account, sharedFrom }: CodexAccount): CodexTurnHome {
  *  wrapper, in the unit `unit`), with the selected key or ChatGPT sign-in; elsewhere as this user. */
 function codexClient(task: Task, p: Provider, extra: Record<string, unknown> = {}, unit = unitForTask(task.id), relay = false, selected = codexAccount(task, p)) {
   const { owner, key, sharedFrom, account } = selected;
-  const env = codexEnv(!owner && !key);
+  const env = codexEnv(!owner && !key, task);
   if (owner && task.incognito) {
     // Incognito (incognito.ts): Codex in the task's box with only the provider's API key; its ChatGPT sign-in is never
     // copied into a box (a refresh there would end the person's own). No connectors, so no token.
@@ -2721,7 +2730,7 @@ function codexProcess(task: Task, provider: Provider, args: string[], operation:
   if (owner && task.incognito) return runAs(owner, 'incognito', args, { cwd: INCOGNITO_HOME, unit: unitForTask(`${operation}-${task.id}`), secrets: credentials, box: boxFor(task.id), engine: 'codex' });
   return owner
     ? runAs(owner, 'codex', args, { cwd: task.cwd, unit: unitForTask(`${operation}-${task.id}`), secrets: credentials, tmp: tmpKeyForTask(task.id), account, sharedFrom })
-    : spawn(bin, args, { cwd: task.cwd, env: { ...codexEnv(!key), ...codexAccountEnv(account), ...credentials }, stdio: ['pipe', 'pipe', 'pipe'] });
+    : spawn(bin, args, { cwd: task.cwd, env: { ...codexEnv(!key, task), ...codexAccountEnv(account), ...credentials }, stdio: ['pipe', 'pipe', 'pipe'] });
 }
 
 /** The names of the MCP servers a `codex mcp list --json` child prints (every entry, enabled or not: a disabled one
@@ -3014,7 +3023,7 @@ async function loopTools(task: Task, run: Run): Promise<ExternalTool[]> {
 
 /** The loop's environment for its commands: the service's, without provider keys, plus the task's mark. */
 function loopEnv(task: Task): Record<string, string> {
-  const env = Object.fromEntries(Object.entries(cleanEnv()).filter(([k]) => !/^ANTHROPIC_|^OPENROUTER_|^OPENAI_API_KEY$|^CODEX_API_KEY$|^CLAUDE_CODE_OAUTH/.test(k)));
+  const env = Object.fromEntries(Object.entries(cleanEnv(sessionZoneEnv(task))).filter(([k]) => !/^ANTHROPIC_|^OPENROUTER_|^OPENAI_API_KEY$|^CODEX_API_KEY$|^CLAUDE_CODE_OAUTH/.test(k)));
   return { ...env, TASKDESK_SESSION: '1', TASKDESK_TASK: task.id, TASKDESK_TASK_KEY: mcpTokenFor(task.id), ...botLevelEnv(task) };
 }
 
@@ -3277,7 +3286,7 @@ function agyProcess(task: Task, run: Run | null, unit = unitForTask(task.id)): A
   const bin = agyBin();
   if (!bin) throw new Error('Google Antigravity is not installed on this machine (scripts/install-agy.sh, or Antigravity\'s own install).');
   // The provider's own Gemini API key, when it keeps one (agentKeyEnv).
-  const env = { ...Object.fromEntries(Object.entries(cleanEnv()).filter(([k]) => !/^ANTHROPIC_|^OPENROUTER_|^CLAUDE_CODE_OAUTH/.test(k))), ...(agentKeyEnv(getProvider(task.provider), task.owner ?? null) ?? {}) } as NodeJS.ProcessEnv;
+  const env = { ...Object.fromEntries(Object.entries(cleanEnv(sessionZoneEnv(task))).filter(([k]) => !/^ANTHROPIC_|^OPENROUTER_|^CLAUDE_CODE_OAUTH/.test(k))), ...(agentKeyEnv(getProvider(task.provider), task.owner ?? null) ?? {}) } as NodeJS.ProcessEnv;
   return spawn(bin, args, { cwd: task.cwd, env, stdio: ['pipe', 'pipe', 'pipe'] });
 }
 
@@ -3333,7 +3342,7 @@ async function remoteAcp(task: Task, place: Place, flavor: AcpFlavor, provider: 
 
 /** How an ACP agent starts on another machine: agy, or the agent's own command (its `bin`), with the provider's key. */
 function agentCommand(task: Task, flavor: AcpFlavor, provider: Provider) {
-  const key = agentKeyEnv(provider, task.owner ?? null) ?? {};
+  const key = { ...sessionZoneEnv(task), ...(agentKeyEnv(provider, task.owner ?? null) ?? {}) };
   const spec = flavor.spec;
   return spec ? { bin: spec.bin, args: spec.args, env: { ...(spec.env ?? {}), ...key } } : { bin: 'agy', args: ['acp', '--dangerously-skip-permissions'], env: key };
 }
@@ -4124,6 +4133,12 @@ async function settleTurn(taskId: string, run: Run) {
   const scheduled = scheduledRuns.delete(taskId);
   const jobId = runJobs.get(taskId);
   runJobs.delete(taskId);
+  // Taskdesk goes on with the run by itself below (a retry, another account or provider, the end of a limit): the turn
+  // that goes on is still the job's run, also after a restart (Task.runOn, read in runTurn). A fresh run keeps its job
+  // in Task.freshRun (#2852).
+  const goOn = () => {
+    if (scheduled && jobId && !run.fresh) updateTask(taskId, { runOn: { jobId, ...(run.prior ? { prior: run.prior } : {}) } });
+  };
   updateTask(taskId, { busy: false, queue: [] });
   broadcast({ type: 'delta-clear', taskId });
   // A turn on the account worked: a problem noted on it before is over (multiplayer).
@@ -4215,6 +4230,7 @@ async function settleTurn(taskId: string, run: Run) {
       activity(taskId, 'account', `Account switched from ${hit.from} to ${hit.next}: ${problem!.reason}`);
       const text = 'The Claude account was switched after a problem with the account. Continue where you stopped.';
       addEvent(taskId, { kind: 'user', text, by: 'system', mode: 'continue' });
+      goOn();
       await runTurn(task, text, 'continue', 'system');
       return;
     }
@@ -4243,6 +4259,7 @@ async function settleTurn(taskId: string, run: Run) {
         activity(taskId, 'account', `Account switched from ${from} to ${next.email}: ${limited ? 'usage limit' : problem!.reason}`);
         const text = 'The Claude account was switched after a problem with the account. Continue where you stopped.';
         addEvent(taskId, { kind: 'user', text, by: 'system', mode: 'continue' });
+        goOn();
         await runTurn(task, text, 'continue', 'system');
         return;
       }
@@ -4251,6 +4268,7 @@ async function settleTurn(taskId: string, run: Run) {
         activity(taskId, 'account', `Account switched from ${from} to this computer's Claude login: ${limited ? 'usage limit' : problem!.reason}`);
         const text = 'The Claude account was switched after a problem with the account. Continue where you stopped.';
         addEvent(taskId, { kind: 'user', text, by: 'system', mode: 'continue' });
+        goOn();
         await runTurn(task, text, 'continue', 'system');
         return;
       }
@@ -4302,6 +4320,7 @@ async function settleTurn(taskId: string, run: Run) {
       // Waits like at a limit (also after a restart), but goes on by itself unless the person moved or answered it.
       updateTask(taskId, { status: 'input', pending: 'limit', limitResetsAt: Date.now() + secs * 1000 });
       run.keepFresh = true;
+      goOn();
       setTimeout(() => {
         const t = getTask(taskId);
         if (!t || t.status === 'archived' || running.has(taskId) || t.pending !== 'limit' || t.provider !== task.provider || transientTries.get(taskId) !== tries) return;
@@ -4355,6 +4374,7 @@ async function settleTurn(taskId: string, run: Run) {
         const here = getProvider(cur.provider);
         const text = `${from.name} ran out of quota (${outcome.limit.text.replace(/\.?$/, '')}). This task is back on ${here.name}. Continue where you stopped.`;
         addEvent(taskId, { kind: 'user', text, by: 'system', mode: 'continue' });
+        goOn();
         await runTurn(cur, text, 'continue', 'system');
         return;
       }
@@ -4370,6 +4390,7 @@ async function settleTurn(taskId: string, run: Run) {
           ? `${from.name} is signed out (${outcome.limit.text.replace(/\.?$/, '')}). Taskdesk moved this task to ${to.name}. Continue where you stopped.`
           : `${from.name} ran out of quota (${outcome.limit.text.replace(/\.?$/, '')}). Taskdesk moved this task to ${to.name}. Continue where you stopped.`;
         addEvent(taskId, { kind: 'user', text, by: 'system', mode: 'continue' });
+        goOn();
         await runTurn(getTask(taskId) ?? cur, text, 'continue', 'system');
         return;
       }
@@ -4378,6 +4399,7 @@ async function settleTurn(taskId: string, run: Run) {
     addEvent(taskId, { kind: 'status', text: noModel ? outcome.limit.text : `${outcome.limit.text} Switch the account or provider (⇧A) to go on.` });
     updateTask(taskId, { status: 'input', pending: 'limit', limitResetsAt: outcome.limit.resetsAt, limitLogin: loginFailed && !noModel, limitNoModel: noModel, limitSignedOut: !!outcome.limit.signedOut && !noModel });
     run.keepFresh = true;
+    goOn();
     if (onServerClaude && !outcome.limit.partial) {
       resumeOnServerAccount();
       // If claudeReadyFor(owner) flipped false between the check above and resumeOnServerAccount(), move to a fallback
@@ -4421,6 +4443,7 @@ async function settleTurn(taskId: string, run: Run) {
     const freshInput = run.fresh && !outcome.read && run.first ? [run.first.text] : [];
     addEvent(taskId, { kind: 'status', text: `${provider.name} stopped shortly after Taskdesk started. Trying again.` });
     updateTask(taskId, { status: 'working', pending: null });
+    goOn();
     try {
       await send(taskId, freshInput.length ? [...freshInput, note].join('\n\n') : note, mode, 'system');
     } finally {
@@ -4452,6 +4475,7 @@ async function settleTurn(taskId: string, run: Run) {
       activity(taskId, 'provider', `Moved from ${from.name} to ${to.name} after a failed turn`);
       const text = `${from.name} could not finish the turn. Continue where you stopped and check which actions already completed.`;
       addEvent(taskId, { kind: 'user', text, by: 'system', mode: 'continue' });
+      goOn();
       await runTurn(getTask(taskId)!, text, 'continue', 'system');
       return;
     }
@@ -4471,6 +4495,7 @@ async function settleTurn(taskId: string, run: Run) {
     if (secs !== null) {
       crashTries.set(taskId, tries);
       run.keepFresh = true;
+      goOn();
       const engine = capsOf(engineOf(getProvider(getTask(taskId)?.provider))).label;
       const why = images !== null ? `The model takes ${most} per request and the session held more; Taskdesk starts a new one with the conversation so far.` : lost ? `The ${engine} session of this task is gone; Taskdesk starts a new one with the conversation so far.` : outcome.error.replace(/\.?$/, '.');
       addEvent(taskId, { kind: 'status', text: `${why} Trying again in ${secs} s (${tries}/${CRASH_RETRIES}).` });
@@ -4507,6 +4532,7 @@ async function settleTurn(taskId: string, run: Run) {
       transientTries.delete(taskId);
       addEvent(taskId, { kind: 'status', text: `${from.name} could not finish the turn: ${reason} Taskdesk goes on when another subscription has room.` });
       run.keepFresh = true;
+      goOn();
       report(outcome.error);
       return;
     }
@@ -5187,7 +5213,7 @@ async function withSession<T>(task: Task, fn: (q: ReturnType<typeof query>) => P
       settingSources: [],
       strictMcpConfig: true,
       mcpServers: {},
-      env: { ...(owner ? sdkEnv() : providerEnv(provider, task.model, login.env)), ...taskCompactEnv(windowOf(task)), TASKDESK_TASK: task.id, TASKDESK_TASK_KEY: mcpTokenFor(task.id), ...botLevelEnv(task) },
+      env: { ...(owner ? sdkEnv() : providerEnv(provider, task.model, login.env)), ...taskCompactEnv(windowOf(task)), TASKDESK_TASK: task.id, TASKDESK_TASK_KEY: mcpTokenFor(task.id), ...botLevelEnv(task), ...sessionZoneEnv(task) },
       ...(settings ? { settings } : {}),
       ...(remote ? { spawnClaudeCodeProcess: remoteSpawner(place, cwd, secrets, (d) => /error/i.test(d) && console.error(`[${task.id}@${place.id}] ${d.trim()}`)) } : {}),
       ...(onMac ? { spawnClaudeCodeProcess: macSpawner(owner?.id ?? null, task.id, cwd, provider.kind === 'claude' ? (login.env.CLAUDE_CODE_OAUTH_TOKEN ?? null) : null, login.env.ANTHROPIC_API_KEY ?? null) } : {}),
