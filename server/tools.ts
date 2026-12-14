@@ -156,6 +156,7 @@ async function api(): Promise<Router> {
     import('./routes/media.ts'),
     import('./routes/accounts.ts'),
     import('./routes/places.ts'),
+    import('./routes/clipboard.ts'),
     import('./routes/settings.ts'),
     import('./routes/mac.ts'),
     import('./routes/connectors.ts'),
@@ -522,6 +523,7 @@ function taskdeskToolDefs(taskId: string, outcome: () => ToolOutcome): ToolDef[]
     decisionsTool(taskId, n),
     cardAnswerTool(taskId, n),
     reactTool(taskId, n),
+    clipboardTool(taskId, n),
     ...(computer ? [runOnMacTool(taskId, n, outcome, computer)] : []),
     def(
       'report_done',
@@ -768,9 +770,9 @@ function taskdeskToolDefs(taskId: string, outcome: () => ToolOutcome): ToolDef[]
     ),
     def(
       'task_action',
-      `Do to a task what ${n} can do with its buttons. Defaults to this task. archive (${n} must have said yes; archiving your own task stops you), unarchive, stop, resume, rename (title), delete, remind (until = ms epoch; optional text: the message you get when it is due, without it the task only comes back to ${n}; title: the task's new title while it waits, why to look at it again; without it Taskdesk writes one; on a workflow task text is required and Taskdesk puts the reminder into a task of its own), unremind, unschedule (end its workflow), reply (text, mode continue|wait: sends a message to that task's agent), restore (status, pending: undo), command (label, command, cwd, secret: run in the embedded terminal), terminal (open a terminal in the task folder), open-claude.${multi ? ` Tasks of other people: only what ${n} may do there (read, reply, stop, resume).` : ''}`,
+      `Do to a task what ${n} can do with its buttons. Defaults to this task, except archive, delete, stop and unschedule, which need \`taskId\` (\`self\` for this task). archive (${n} must have said yes; archiving your own task stops you), unarchive, stop, resume, rename (title), delete, remind (until = ms epoch; optional text: the message you get when it is due, without it the task only comes back to ${n}; title: the task's new title while it waits, why to look at it again; without it Taskdesk writes one; on a workflow task text is required and Taskdesk puts the reminder into a task of its own), unremind, unschedule (end its workflow), reply (text, mode continue|wait: sends a message to that task's agent), restore (status, pending: undo), command (label, command, cwd, secret: run in the embedded terminal), terminal (open a terminal in the task folder), open-claude.${multi ? ` Tasks of other people: only what ${n} may do there (read, reply, stop, resume).` : ''}`,
       {
-        taskId: z.string().optional().describe('Task id from list_tasks; default: this task'),
+        taskId: z.string().optional().describe('Task id from list_tasks, or self; default: this task (archive, delete, stop and unschedule need it named)'),
         action: z.enum(['archive', 'unarchive', 'stop', 'resume', 'rename', 'delete', 'remind', 'unremind', 'unschedule', 'reply', 'restore', 'command', 'terminal', 'open-claude']),
         title: z.string().optional(),
         until: z.number().optional(),
@@ -786,7 +788,9 @@ function taskdeskToolDefs(taskId: string, outcome: () => ToolOutcome): ToolDef[]
       },
       async (args) => {
         const { taskId: id, action, ...body } = args;
-        const target = id ?? taskId;
+        // Ending or removing a task never happens by default: a misnamed id field (`task`) would else end this task itself.
+        if (!id && ['archive', 'delete', 'stop', 'unschedule'].includes(action)) return text(`${action} needs \`taskId\`: the other task's id, or \`self\` for this task.`, true);
+        const target = !id || id === 'self' ? taskId : id;
         if (!/^[A-Za-z0-9_-]{1,80}$/.test(target)) return text('Unknown task id.', true);
         if (action === 'remind' && getTask(target)?.workflow?.jobs?.length) {
           // A workflow task keeps only its recurring runs: later work goes into a task of its own (splitReminder).
@@ -1298,6 +1302,32 @@ export function reactTool(taskId: string, n: string): ToolDef {
       if (!target) return text(args.message ? `No message of ${n} contains "${args.message}".` : `${n} has written no message yet.`, true);
       patchEvent(taskId, target.id, { reactions: toggleReaction(target.reactions, { emoji: args.emoji, by: 'agent' }, !args.remove, Date.now()) });
       return text(`${args.remove ? 'Took back' : 'Reacted with'} ${args.emoji} on "${('text' in target ? target.text : '').slice(0, 60)}".`);
+    },
+  );
+}
+
+/** `clipboard_set` (clipboard.ts, TAS-225): text into the person's clipboard on the device they use right now. */
+export function clipboardTool(taskId: string, n: string): ToolDef {
+  return def(
+    'clipboard_set',
+    `Put text into ${n}'s clipboard, on the device ${n} uses right now (the desktop app copies at once, a browser shows a one-tap Copy, the phone app copies while open, else a notification with Copy), without computer use. For text ${n} pastes somewhere else: a command, a message draft, an address, an ID. Text only, at most 32 KB. Never a password, key, code or card: those fill pages with login_fill and card_fill. The chat shows a masked row, so still say in your answer what you copied. Off when ${n} turned "Agents may use the clipboard" off in Settings › Behavior.`,
+    {
+      text: z.string().describe('The exact text to copy.'),
+      note: z.string().max(200).optional().describe(`A few words on what it is, shown to ${n} with the Copy button and in the chat (e.g. "Reply to Anna").`),
+    },
+    async (args) => {
+      const task = getTask(taskId);
+      const person = task?.owner ?? null;
+      if (!getSettings(person).clipboard) return text(`${n} turned the clipboard off for agents (Settings › Behavior › Agents may use the clipboard). Put the text into your answer as a copy line instead.`, true);
+      const { clipProblem, targetWords } = await import('./clipboard.ts');
+      const { heldSecrets } = await import('./sitelogins.ts');
+      const { heldCodes } = await import('./smscode.ts');
+      const { secretIn } = await import('../kit/lib/memstore.mjs');
+      const problem = clipProblem(args.text, [...heldSecrets(), ...heldCodes()], (t) => secretIn(t));
+      if (problem) return text(problem, true);
+      const { deliverClip } = await import('./clipsend.ts');
+      const clip = deliverClip({ person, taskId, text: args.text, ...(args.note?.trim() ? { note: args.note.trim() } : {}) });
+      return text(targetWords(clip.target, n));
     },
   );
 }

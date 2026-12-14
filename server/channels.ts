@@ -156,7 +156,7 @@ export function readJson<T>(file: string, fallback: T): T {
   }
 }
 
-/** The plain keys of a messenger: kept as secrets in the person's vaults (Settings › Keys, secrets.ts), under
+/** The plain keys of a messenger: kept as secrets in the person's vaults (Settings › Passwords and keys › Keys, secrets.ts), under
  *  these names; secret.json keeps only the rest (an email account's servers). */
 export const MESSENGER_KEYS: Partial<Record<ChannelId, Record<string, string>>> = {
   telegram: { token: 'MESSENGER_TELEGRAM_TOKEN' },
@@ -356,6 +356,9 @@ export function picks(text: string, n: number): number[] | null {
   return nums.length && nums.every((x) => x >= 1 && x <= n) ? nums : null;
 }
 
+/** An agent's issue text for GitHub (bugreport.ts `offerDraft`): its options are Send (`report-send`) and Not now. */
+export const isDraftCard = (ev: AskEv) => !!ev.report && !ev.proposal && ev.options.some((o) => o.reply === 'report-send');
+
 /** The person's app language (Settings › App › Language) for the cards' own texts; English if the settings do not read. */
 export function langOf(person: string | null): Language {
   try {
@@ -385,7 +388,8 @@ export function cardAsk(ev: AskEv, buttons = false, lang: Language = 'en', repea
   if (opts.length) {
     if (!repeat) lines.push('', ...opts.map((o, i) => `${i + 1}. ${o.label}${o.description ? ` – ${o.description}` : ''}`));
     const how = buttons ? 'Tap a choice' : 'Answer with a number';
-    const hint = ev.input ? `${how} or answer in your own words.` : ev.multi ? (buttons ? 'Tap one, or write several numbers (e.g. 1, 3).' : 'Answer with one or more numbers (e.g. 1, 3), or write.') : `${how}, or write.`;
+    // A GitHub card is approved right here: the person's pick is the Send.
+    const hint = isDraftCard(ev) ? (buttons ? 'Tap Send to post it, Not now to drop it, or write what to change.' : 'Answer 1 to send it, 2 to drop it, or write what to change.') : ev.input ? `${how} or answer in your own words.` : ev.multi ? (buttons ? 'Tap one, or write several numbers (e.g. 1, 3).' : 'Answer with one or more numbers (e.g. 1, 3), or write.') : `${how}, or write.`;
     lines.push('', `_${tr(hint)}_`);
   }
   for (const c of ev.commands ?? []) lines.push('', `▶ ${c.label}:`, '```\n' + c.command + '\n```');
@@ -778,8 +782,9 @@ export function startChannels() {
     }
     // A scheduled run's own text stays in the task: a run reaches the chat only on purpose (POST /api/chat/send).
     if (m.event.kind === 'assistant' && task.freshRun) return;
-    // A short line right after an open question ("Waiting for your pick."): the question is the message.
-    if (m.event.kind === 'assistant' && m.event.text.trim().length < 100 && afterOpenAsk(getEvents(task.id), m.event.id)) return;
+    // Text right after an open question in the same turn ("Waiting for your pick.", or the question once more in
+    // other words): the question is the message (whatsappNote: no text after ask_user).
+    if (m.event.kind === 'assistant' && afterOpenAsk(getEvents(task.id), m.event.id)) return;
     const c = replyChannel(person);
     // The card's question already went out as the agent's text just before: only the hint (and buttons) follow.
     const before = m.event.kind === 'ask' ? textBefore(getEvents(task.id), m.event.id) : null;

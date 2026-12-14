@@ -43,12 +43,13 @@ import { widgetVersions } from "./widget.ts";
 import { appPage, linkChoice, openLink, openLinkAs, previewLink } from "./links.ts";
 import { LinkChoicePopup } from "./LinkChoice.tsx";
 import { Lightbox, isVideo, mediaSrc } from "./Lightbox.tsx";
-import { providerCan, providerCliName, useModels } from "./Models.tsx";
+import { providerCliName, useModels } from "./Models.tsx";
 import { creditBalance, creditFallbacks, freeFallbacks } from "./defaultModel.ts";
 import { Md, ago, duration, kTok, tildify } from "./md.tsx";
 import { MacCmd, NotRun, SiteLoginRequests } from "./Mac.tsx";
 import { proposalShown } from "./takeover.ts";
 import { stickToEnd } from "./stickend.ts";
+import { NewMessagesPill, useChatScroll } from "./ChatScroll.tsx";
 import { answeredBy, authorOf, canDo, isMine, isMultiplayer, myId, nameOrYou, onlyText, personName, type OwnerAction } from "./team.ts";
 import { Avatar } from "./Team.tsx";
 import { askIsOpen, letGoOfBox, cardAnswers, cardFolded, foldLineText, NO_FOLD, openCardOf, sentAfterCard, type CardFold, dockOf, doneAnswers, replyArchiveOf, answeredBelow, wantsText, type CardAnswer, type DoneAnswer } from "./dock.ts";
@@ -1086,6 +1087,7 @@ const ACT_ICON: Record<Ev<"activity">["act"], () => ReactNode> = {
   rename: I.pencil,
   access: I.lock,
   report: I.bug,
+  clipboard: I.copy,
   priority: () => <span aria-hidden="true" style={{ color: "var(--prio)" }}>⚡</span>,
 };
 
@@ -1644,7 +1646,6 @@ export function Chat(props: {
   }, [task.id]);
   const [renaming, setRenaming] = useState(false);
   const scrollRef = useRef<HTMLDivElement>(null);
-  const stick = useRef(true);
   const hasStream = useHasStream(task.id);
 
   useEffect(() => {
@@ -2143,7 +2144,7 @@ export function Chat(props: {
     keepComposing();
     setDraft("");
     setQuote(null);
-    stick.current = true;
+    scroll.follow();
     const mode = asking ? "wait" : "continue";
     const askId = asking ? undefined : focused?.id;
     deferSend(files, typed, (t, full) => props.onDictated(take, t, mode, askId, full));
@@ -2208,7 +2209,7 @@ export function Chat(props: {
     keepComposing();
     setDraft("");
     setQuote(null);
-    stick.current = true;
+    scroll.follow();
     // A question (Q) only gets an answer: the task stays where it is. Else the reply answers the focused card, never
     // silently the newest one.
     if (asking) return deferSend(files, typed, (t, full) => void props.onReply(t, "wait", undefined, full));
@@ -2302,17 +2303,11 @@ export function Chat(props: {
     runSlash(s, "");
   };
 
-  // Compact the session now (⇧C, the button): the session summarizes the conversation and goes on from the summary.
-  const compactNow = useCallback(() => {
-    if (task.busy) return flashNote(tr("The agent is working: compact it when it is done"));
-    api
-      .compact(task.id)
-      .then(() => flashNote(tr("Compacting the session…")))
-      .catch((e: Error) => flashNote(e.message));
-  }, [task.id, task.busy]);
-
   // The open cards (docs/cards.md §1) at the end of the chat, and the reply box that answers the focused one.
   const dock = useMemo(() => dockOf(events ?? [], live, myId()), [events, live]);
+  // The chat holds still while the person reads above the bottom; a pill counts what came in (ChatScroll.tsx).
+  const scroll = useChatScroll(scrollRef, events, dock.asks[0]?.id ?? dock.stack?.id ?? dock.proposal?.id ?? dock.done?.id ?? null);
+  const stick = scroll.stick;
   // A turn that ended with plain text and no card shows: a small Archive under that text, since the chat often just
   // ends there (also when the task waits for a card that is not on the screen: never a dead end; dock.ts).
   const replyArchiveId = live && canDo(task, "archive") ? replyArchiveOf(events ?? [], dock, task, openAsks.length) : null;
@@ -2326,7 +2321,7 @@ export function Chat(props: {
   const unfold = useCallback(() => {
     if (!openCard) return;
     setFold({ fold: null, opened: { id: openCard.id, n: sentAfter } });
-    stick.current = true;
+    scroll.follow();
   }, [openCard, sentAfter]);
   // A number key on the folded line opens the card first (no pick of an option the person cannot see).
   useEffect(() => {
@@ -2338,7 +2333,7 @@ export function Chat(props: {
   const onExplain = useCallback(
     (cardId: string, index: number, text?: string) => {
       // The card stays open: the question and the answer show inside it (CardQA.tsx).
-      stick.current = true;
+      scroll.follow();
       props.onExplain(cardId, index, text);
     },
     [props.onExplain],
@@ -2867,11 +2862,7 @@ export function Chat(props: {
       <div
         className="chat-scroll"
         ref={scrollRef}
-        onScroll={(e) => {
-          const el = e.currentTarget;
-          stick.current =
-            el.scrollHeight - el.scrollTop - el.clientHeight < 120;
-        }}
+        onScroll={scroll.onScroll}
       >
         <div className="chat-body-wrap">
         <div className="chat-body">
@@ -2909,12 +2900,12 @@ export function Chat(props: {
                   setDraft("");
                   props.onCloseComposer();
                 }
-                stick.current = true;
+                scroll.follow();
                 props.onPick?.(reply, askId, note);
               }}
               onProposal={(reply, askId) => void props.onReply(reply, "continue", askId)}
               onAnswer={(reply, askId) => {
-                stick.current = true;
+                scroll.follow();
                 void props.onReply(reply, "continue", askId);
               }}
               onCommand={props.onCommand}
@@ -2926,7 +2917,7 @@ export function Chat(props: {
                   setDraft("");
                   props.onCloseComposer();
                 }
-                stick.current = true;
+                scroll.follow();
                 props.onNext(i, note);
               }}
               onNextMany={(idx, note) => {
@@ -2992,6 +2983,7 @@ export function Chat(props: {
           )}
         </div>
         </div>
+        <NewMessagesPill count={scroll.newCount} onClick={scroll.toBottom} />
       </div>
       <div className="chat-foot">
       <div className="chat-foot-main">
@@ -3126,22 +3118,6 @@ export function Chat(props: {
                 {task.chrome && <span className="chip tiny">Chrome</span>}
               </span>
               <span className="composer-btns">
-                {/* Compact the session by hand (Claude Code's /compact): only between turns, the CLI compacts the
-                    conversation and the agent goes on from the summary. */}
-                <IconButton
-                  size="sm"
-                  className="dev-only"
-                  disabled={task.busy || !providerCan(task.provider, "compact") || !!task.incognito}
-                  onClick={() => void compactNow()}
-                  tip={
-                    task.busy
-                      ? tr("Compact: the agent is working; compact it when it is done")
-                      : tr("Compact the session: the agent summarizes and goes on from the summary · ⇧C")
-                  }
-                  label={tr("Compact the session")}
-                >
-                  <I.shrink />
-                </IconButton>
                 {/* Dictation as one pill next to the send button: recording (× · time · wave · ✓), then
                     "Transcribing…" until the text is in the box; ↵ meanwhile sends it once it is ready. */}
                 {voice.recording ? <VoiceBar voice={voice} /> : <DictationState box={task.id} />}
