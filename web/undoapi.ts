@@ -68,8 +68,8 @@ export const UNDO_TABLE: Record<string, Entry> = {
   stackAsk: { what: () => t("Asked the agent about a card"), why: MESSAGE },
   next: { what: () => t("Picked a next step"), why: MESSAGE },
   nextMany: { what: () => t("Picked next steps"), why: MESSAGE },
-  compact: { what: () => t("Compacted the session"), why: () => t("The summary already replaced the conversation.") },
-  rewind: { what: () => t("Rewound the task"), why: () => t("The later messages and file changes are gone from the session.") },
+  compact: { what: () => t("Compacted the chat"), why: () => t("The summary already replaced the conversation.") },
+  rewind: { what: () => t("Rewound the task"), why: () => t("The later messages and file changes are gone from the chat.") },
   startNow: { what: () => t("Started a waiting task now"), why: () => t("Its turn already started; stop it with X.") },
   setPlace: { what: () => t("Moved a task to another place"), why: () => t("It moved with a handover; move it back with ⇧P.") },
   brief: { what: () => t("Asked for a brief"), why: MESSAGE },
@@ -305,7 +305,7 @@ export const NO_STEP = [
   "setTimeZone",
   // Learned dictionary words from edits to dictated text (web/dictlearn.ts): automatic background learning, removable in Settings › Voice › Dictionary.
   "speechLearn",
-  // Bring in sessions (web/ImportSessions.tsx): the new tasks are the result; archive one to take it back.
+  // Bring in chats (web/ImportSessions.tsx): the new tasks are the result; archive one to take it back.
   "importSessions",
   // Add a person (Settings › Team): makes a Linux user on the server; a person is removed by an admin on the server, not by Undo.
   "addPerson",

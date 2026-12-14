@@ -121,7 +121,7 @@ object ConnectorRules {
 
     /** The note after the sign-in page sent the browser back (taskdesk://logins?connectorLogin=…&ok=1 or &error=…). */
     fun returnNote(name: String, ok: Boolean, error: String?): String =
-        if (ok) tr("{name}: signed in again. Your sessions use it from their next turn.", "name" to name)
+        if (ok) tr("{name}: signed in again. Your chats use it from their next turn.", "name" to name)
         else "$name: ${error?.takeIf { it.isNotBlank() } ?: tr("the sign-in did not finish")}"
 }
 

@@ -671,7 +671,7 @@ const rawApi = {
     const p = new URLSearchParams();
     if (before) p.set('before', before);
     if (q?.trim()) p.set('q', q.trim());
-    return call<{ tasks: Task[]; next: string | null }>('GET', `/api/tasks/archive${p.size ? `?${p}` : ''}`);
+    return call<{ tasks: Task[]; next: string | null; total?: number }>('GET', `/api/tasks/archive${p.size ? `?${p}` : ''}`);
   },
   /** The whole task, with its session details (the list leaves them out). */
   task: (id: string) => call<Task>('GET', `/api/tasks/${id}`),

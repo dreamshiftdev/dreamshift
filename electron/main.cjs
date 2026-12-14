@@ -147,7 +147,7 @@ let local = null;
 // The live network on this computer (mesh.writeLive): the Mac's own service (its computer channel, server/macagent.ts)
 // and the kit's commands on every platform (kit/lib/meshlive.mjs) read it.
 const MESH_LIVE = path.join(app.getPath('userData'), 'mesh-live.json');
-// Private sessions: the Mac's own Taskdesk in a window of its own, while the main window shows a server (null: no server).
+// Private chats: the Mac's own Taskdesk in a window of its own, while the main window shows a server (null: no server).
 // Only on the Mac: elsewhere there is no local service to be the private side.
 const PRIVATE_URL = MAC ? server.privateUrl(URL, !!MESH) : null;
 // Not on a Taskdesk network (any more): a proxy file left from before (a relaunch ends the helper without its exit
@@ -298,7 +298,7 @@ ipcMain.on('window:clicked', (e) => {
   w.focus();
 });
 
-// A task newly needs the person (web/App.tsx, Settings › Sessions › "Bring Taskdesk to the front", on by default):
+// A task newly needs the person (web/App.tsx, Settings › Chats › "Bring Taskdesk to the front", on by default):
 // the window that asked comes to the front. Only the top frame of the main or the private window may ask, and
 // nothing happens while Taskdesk is already the active app (no jumping while the person works in it). Answers true
 // when it brought the window forward: the page then opens the task that needs the person, and only then.
@@ -1174,7 +1174,7 @@ async function joinServer(code) {
     state = mesh.stateDir(app.getPath('userData'), j.control);
     const fresh = mesh.freshJoinDir(state);
     node = await mesh.start({ bin: mesh.helperPath(__dirname), control: j.control, target: j.target, key: j.key, state: fresh, port, log: (l) => console.log('[mesh]', l) });
-    // The app showed its own service until now (the welcome tour, the setup session): hand what the person set up here
+    // The app showed its own service until now (the welcome tour, the setup chat): hand what the person set up here
     // to the server while the join helper is up, so the server goes on where this computer stopped instead of
     // starting its tour from zero (joinhandover.cjs). Never blocks the join: a failure only leaves the server's own
     // tour and "Import from your computer". Only the outcome is logged, never the bundle.
@@ -2078,7 +2078,7 @@ function menu() {
       // window list. Zoom and Bring All to Front exist only on the Mac.
       ...(MAC ? { role: 'window' } : {}),
       submenu: [
-        ...(PRIVATE_URL ? [{ label: L('Private Sessions (Only This Computer)'), accelerator: 'Alt+Cmd+P', click: () => openPrivate() }, { type: 'separator' }] : []),
+        ...(PRIVATE_URL ? [{ label: L('Private Chats (Only This Computer)'), accelerator: 'Alt+Cmd+P', click: () => openPrivate() }, { type: 'separator' }] : []),
         role('minimize', 'Minimize'),
         ...(MAC ? [role('zoom', 'Zoom')] : []),
         role('close', 'Close Window'),
