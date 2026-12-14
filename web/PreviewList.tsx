@@ -93,16 +93,15 @@ export function PreviewList({ task, current, onOpen, onBack }: { task: Task; cur
               const kind = previewKind(p.url);
               const thumb = previewThumb(p.url);
               return (
-                <Button variant="outline" size="sm" key={p.url} className={`pl-row${thumb ? " thumbed" : ""}${p.url === current ? " on" : ""}`} onClick={() => onOpen({ url: p.url, label: previewName(p) })} tip={`${tr("Open in the preview")}: ${p.url}`}>
+                <Button variant="outline" size="sm" key={p.url} className={`pl-row pl-page${thumb ? " thumbed" : ""}${p.url === current ? " on" : ""}`} onClick={() => onOpen({ url: p.url, label: previewName(p) })} tip={`${tr("Open in the preview")}: ${p.url}`}>
+                  <span className="pl-ic">{thumb === "image" ? <I.image /> : kind === "file" ? <I.artifact /> : <I.globe />}</span>
+                  <span className="pl-name">{name(p)}</span>
+                  <span className="pl-sub">{detail(p.url)}</span>
                   {thumb === "image" ? (
                     <span className="pl-thumb"><img src={frameSrc(p.url)} alt="" loading="lazy" /></span>
                   ) : thumb === "page" ? (
                     <span className="pl-thumb"><iframe src={frameSrc(p.url)} title="" tabIndex={-1} aria-hidden sandbox="allow-scripts" loading="lazy" referrerPolicy="no-referrer" /></span>
-                  ) : (
-                    <span className="pl-ic">{kind === "file" ? <I.artifact /> : <I.globe />}</span>
-                  )}
-                  <span className="pl-name">{name(p)}</span>
-                  <span className="pl-sub">{detail(p.url)}</span>
+                  ) : null}
                   <span className="pl-when">{ago(p.at)}</span>
                 </Button>
               );
