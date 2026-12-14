@@ -114,8 +114,14 @@ internal fun EnvMapView(
                                 pathEffect = if (line.state == "offline") PathEffect.dashPathEffect(floatArrayOf(5.dp.toPx(), 5.dp.toPx())) else null)
                         }
                     }
-                    Text(tr("Taskdesk network"), Modifier.offset(layout.label.x.dp, layout.label.y.dp), color = p.info,
-                        style = MaterialTheme.typography.labelMedium)
+                    Row(
+                        Modifier.offset(layout.label.x.dp, layout.label.y.dp),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(Glyphs.Shield, contentDescription = null, modifier = Modifier.size(14.dp), tint = p.info)
+                        Text(tr("Taskdesk network"), color = p.info, style = MaterialTheme.typography.labelMedium)
+                    }
                     for (pill in layout.pills) {
                         Text("SSH", Modifier.offset((pill.x - 15).dp, (pill.y - 9).dp).background(p.surface, shape).padding(horizontal = 4.dp),
                             color = p.inkMuted, style = MaterialTheme.typography.labelSmall)

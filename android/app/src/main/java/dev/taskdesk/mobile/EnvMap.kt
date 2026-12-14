@@ -188,18 +188,20 @@ object EnvMap {
             val span = (rows - 1) * spacing
             val areaH = maxOf(144.0, span + 168, (ssh.size - 1) * 76 + CARD_H + 24)
             val c = Pt(316.0, 16 + areaH / 2)
-            val top = c.y - span / 2
+            fun columnY(index: Int, count: Int) = c.y + (index - (count - 1) / 2.0) * spacing
             // Three rows or more put a card level with this device: the columns move out to keep a gap.
             val (lx, rx) = if (rows > 2) 110.0 to 522.0 else 130.0 to 502.0
-            left.forEachIndexed { i, d -> nodes[d.id] = Pt(lx, top + i * spacing) }
-            right.forEachIndexed { i, d -> nodes[d.id] = Pt(rx, top + i * spacing) }
+            left.forEachIndexed { i, d -> nodes[d.id] = Pt(lx, columnY(i, left.size)) }
+            right.forEachIndexed { i, d -> nodes[d.id] = Pt(rx, columnY(i, right.size)) }
             val sTop = c.y - ((ssh.size - 1) * 76.0) / 2
             ssh.forEachIndexed { i, d -> nodes[d.id] = Pt(770.0, sTop + i * 76) }
             if (me != null) nodes[me.id] = c
-            for (d in seq + ssh) line(d, c)
+            for (d in seq) line(d, c)
             for (d in ssh) {
                 val p = nodes.getValue(d.id)
-                pills += Pill(d.id, 649.0, c.y + ((p.y - c.y) * (649 - c.x)) / (p.x - c.x))
+                fun yAt(x: Double) = c.y + ((p.y - c.y) * (x - c.x)) / (p.x - c.x)
+                line(d, Pt(616.0, yAt(616.0)))
+                pills += Pill(d.id, 649.0, yAt(649.0))
             }
             return MapLayout(if (ssh.isNotEmpty()) 880.0 else 632.0, areaH + 32, Area(16.0, 16.0, 600.0, areaH, 36.0), Pt(36.0, 28.0), 176.0, CARD_H, nodes, lines, pills)
         }
@@ -209,7 +211,7 @@ object EnvMap {
         left.forEachIndexed { i, d -> nodes[d.id] = Pt(96.0, rowY(i)) }
         right.forEachIndexed { i, d -> nodes[d.id] = Pt(284.0, rowY(i)) }
         val areaBottom = maxOf(c.y, rowY(rows - 1)) + CARD_H / 2 + 8
-        ssh.forEachIndexed { i, d -> nodes[d.id] = Pt(190.0, areaBottom + 55 + i * 76) }
+        ssh.forEachIndexed { i, d -> nodes[d.id] = Pt(190.0, areaBottom + 67 + i * 76) }
         if (me != null) nodes[me.id] = c
         for (d in seq + ssh) line(d, c)
         ssh.firstOrNull()?.let { pills += Pill(it.id, c.x, areaBottom + 16) }
