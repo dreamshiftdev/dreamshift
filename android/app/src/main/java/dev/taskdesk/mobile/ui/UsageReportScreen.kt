@@ -2,6 +2,7 @@ package dev.taskdesk.mobile.ui
 
 import dev.taskdesk.mobile.tr
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -15,6 +16,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -60,7 +62,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
 /** Settings › AI cost of the web (web/Usage.tsx) on the phone: what you pay (plans + pay per use), by provider, per day
- *  (stacked by provider), per person (admins on a shared server) and per task, from GET /api/usage (read only; the split
+ *  (stacked by provider), per person (admins on a shared server: who worked when, tokens per day) and per task, from GET /api/usage (read only; the split
  *  comes from the server's `costSplit`). By provider has the web's Pick plan for a Claude account whose plan Anthropic
  *  does not say (POST /api/usage/plan; admins, or the single person outside a shared server). */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -74,6 +76,8 @@ fun UsageReportScreen(
     setPlan: (suspend (account: String, plan: String?) -> Unit)? = null,
     /** "Limits are on AI providers ›": Settings › AI providers. */
     onLimits: (() -> Unit)? = null,
+    /** The people of the server (their colour and picture in Per person). */
+    people: Map<String, dev.taskdesk.mobile.api.PersonItem> = emptyMap(),
 ) {
     val p = LocalPalette.current
     var days by rememberSaveable { mutableIntStateOf(30) }
@@ -171,8 +175,13 @@ fun UsageReportScreen(
                 } else tr("Plans count at API prices here, so each day shows how much was done; pay per use counts as paid.")
                 Section(tr(U.PER_DAY), note = note) { DayChart(sum) }
             }
-            val people = UsageRules.people(sum)
-            if (people.isNotEmpty()) item { Section(tr(U.PER_PERSON)) { people.forEach { ShareLine(it) } } }
+            val perPerson = UsageRules.people(sum)
+            // The strip's costs follow Actual cost / List price (a server without `actual` sends list prices only).
+            val listPrice = !(actual && sum.actual != null)
+            if (perPerson.isNotEmpty()) item {
+                if (UsageRules.whoWhen(sum)) Section(tr(U.PER_PERSON), note = if (listPrice) tr("Who worked when: the darker a day, the more tokens. On the right each person's tokens and their work at API prices.") else tr("Who worked when: the darker a day, the more tokens. On the right each person's tokens and their cost.")) { PeopleDays(sum, perPerson, people, listPrice) }
+                else Section(tr(U.PER_PERSON)) { perPerson.forEach { ShareLine(it) } }
+            }
             val tasks = UsageRules.tasks(sum, allTasks)
             if (tasks.isNotEmpty()) item {
                 Section(tr(U.PER_TASK)) {
@@ -313,6 +322,53 @@ private fun DayChart(s: UsageSummary) {
                 }
                 val n = d.day.takeLast(2).toIntOrNull() ?: 0
                 Text(if (!dense || n == 1 || n % 7 == 1 || i == s.perDay.size - 1) "$n" else " ", fontSize = 9.sp, color = p.inkFaint, maxLines = 1)
+            }
+        }
+    }
+}
+
+/** Who worked when (web `PeopleDays`): per person a line with their picture, name, tokens and work, and under it a cell
+ *  per day of the period in the person's colour, the stronger the more tokens that day (one scale for everyone, so rows
+ *  compare by eye; today outlined); the day numbers at the bottom. The phone is too narrow for the web's name column
+ *  beside 30 cells, so the cells get the full width. Each cell reads out its day for TalkBack. */
+@Composable
+private fun PeopleDays(s: UsageSummary, rows: List<UsageSummary.Share>, people: Map<String, dev.taskdesk.mobile.api.PersonItem>, listPrice: Boolean = true) {
+    val p = LocalPalette.current
+    val max = UsageRules.tokenMax(s)
+    val gap = if (s.perDay.size > 14) 2.dp else 3.dp
+    val today = UsageRules.today()
+    Column(Modifier.fillMaxWidth().semantics { contentDescription = tr("Tokens per person and day") }, verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        rows.forEach { r ->
+            val own = people[r.id]
+            val hex = if (r.id == "unknown") null else UsageRules.personHex(r.id, own?.color)
+            val color = hex?.let { runCatching { Color(android.graphics.Color.parseColor(it)) }.getOrNull() } ?: p.inkMuted
+            Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                Row(Modifier.fillMaxWidth().clearAndSetSemantics { contentDescription = "${r.label}, ${UsageRules.personText(s, r, listPrice)}" }, verticalAlignment = Alignment.CenterVertically) {
+                    OwnerBadge(dev.taskdesk.mobile.api.PersonItem(r.id, r.label, hex, own?.avatar), showName = false)
+                    Text(r.label, color = p.ink, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = 8.dp).weight(1f))
+                    Text(UsageRules.tokens(r.tokens), color = p.ink, fontWeight = FontWeight.SemiBold)
+                    Text(UsageRules.money(r.cost), style = MaterialTheme.typography.bodySmall, color = p.inkFaint, modifier = Modifier.padding(start = 6.dp))
+                }
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(gap)) {
+                    s.perDay.forEach { d ->
+                        val n = d.tokensByPerson?.get(r.id) ?: 0.0
+                        val shape = RoundedCornerShape(3.dp)
+                        Box(
+                            Modifier.weight(1f).height(16.dp)
+                                .background(if (n > 0) color.copy(alpha = UsageRules.level(n, max).toFloat()) else p.surfaceStrong, shape)
+                                .then(if (d.day == today) Modifier.border(1.dp, p.inkFaint, shape) else Modifier)
+                                .clearAndSetSemantics { contentDescription = UsageRules.cellText(d, r, listPrice) },
+                        )
+                    }
+                }
+            }
+        }
+        // The day numbers, as under Per day (a few when the month is dense).
+        Row(Modifier.fillMaxWidth().clearAndSetSemantics {}, horizontalArrangement = Arrangement.spacedBy(gap)) {
+            s.perDay.forEachIndexed { i, d ->
+                val n = d.day.takeLast(2).toIntOrNull() ?: 0
+                Text(if (s.perDay.size <= 14 || n == 1 || n % 7 == 1 || i == s.perDay.size - 1) "$n" else " ", fontSize = 9.sp, color = p.inkFaint, maxLines = 1, softWrap = false,
+                    textAlign = androidx.compose.ui.text.style.TextAlign.Center, modifier = Modifier.weight(1f).wrapContentWidth(Alignment.CenterHorizontally, unbounded = true))
             }
         }
     }
