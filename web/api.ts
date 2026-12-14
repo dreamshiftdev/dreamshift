@@ -929,7 +929,7 @@ const rawApi = {
   siteLoginsRemove: (slug: string) => call<{ ok: boolean }>('POST', '/api/site-logins/remove', { slug }),
   /** Taskdesk's own vaults (Settings › Passwords and keys). */
   passwords: () => call<PwPage>('GET', '/api/passwords'),
-  // Settings › Keys (server/routes/secrets.ts, docs/secrets.md): never a value but from reveal.
+  // Settings › Passwords and keys › Keys (server/routes/secrets.ts, docs/secrets.md): never a value but from reveal.
   secrets: () => call<SecretsPage>('GET', '/api/secrets'),
   secretsNeeds: () => call<SecretsNeeds>('GET', '/api/secrets/needs'),
   secretSet: (name: string, value: string, opts: { service?: string; title?: string; level?: SecretLevel } = {}) => call<{ ok: true; created: boolean; vault: string; level: SecretLevel }>('POST', '/api/secrets/set', { name, value, ...opts }),
@@ -1217,7 +1217,7 @@ export type LoginGroup = 'login' | 'key' | 'account' | 'protected' | 'server';
 export type SecretLevel = 'free' | 'approval' | 'never';
 /** What uses a secret (server/secretusage.ts): `to` is the Settings section that uses it. */
 export type SecretUse = { kind: 'connector' | 'provider' | 'voice' | 'messenger' | 'agent'; label: string; to: string; id?: string };
-/** One secret of Settings › Keys (server/routes/secrets.ts SecretRow); `missing`: a connector waits for it. */
+/** One secret of Settings › Passwords and keys › Keys (server/routes/secrets.ts SecretRow); `missing`: a connector waits for it. */
 export type SecretRow = {
   id: string;
   name: string;

@@ -210,6 +210,8 @@ export const SETTINGS_INDEX: SettingsEntry[] = [
   { section: "connector-github", label: "Back to Taskdesk Agents", group: "Use your own GitHub App", words: "default reset github app" }, // i18n-ignore
   // Passwords (server)
   { section: "passwords", label: "Passwords", words: "vaults logins passkeys password manager autofill", only: ["server"] }, // i18n-ignore
+  // Keys is a page inside Passwords and keys on every app: its row right under the Passwords switch.
+  { section: "passwords", label: "Keys##api keys", words: "keys api keys tokens secrets programs connectors scripts", find: "Keys for programs and connectors" }, // i18n-ignore
   { section: "passwords", label: "Your vaults", words: "vault new vault level free approval never", find: "Your vaults", only: ["server"] }, // i18n-ignore
   { section: "passwords", label: "New vault", group: "Your vaults", words: "new vault create add vault level", only: ["server"] }, // i18n-ignore
   { section: "passwords", label: "Import", group: "Your vaults", words: "import passwords export file csv 1password bitwarden chrome firefox apple lastpass dashlane keepass proton nordpass keeper enpass roboform", find: "Where each app exports", only: ["server"] }, // i18n-ignore
