@@ -11,6 +11,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
+import { setAside } from './setaside.ts';
 
 export type ToolCall = { id: string; type: 'function'; function: { name: string; arguments: string } };
 export type Msg =
@@ -95,8 +96,16 @@ export function loadSession(file: string, id: string): Session {
   try {
     const s = JSON.parse(fs.readFileSync(file, 'utf8')) as Session;
     if (s && Array.isArray(s.messages)) return { id: s.id || id, messages: repair(s.messages), updatedAt: s.updatedAt ?? 0 };
-  } catch {
-    /* a new session */
+    throw new Error('not a session');
+  } catch (e) {
+    // A file that does not read is kept aside, never saved over with a fresh session.
+    if ((e as NodeJS.ErrnoException).code !== 'ENOENT') {
+      try {
+        if (fs.statSync(file).isFile()) setAside(file, e);
+      } catch {
+        // the file is gone or not ours to move: a new session starts here
+      }
+    }
   }
   return { id, messages: [], updatedAt: 0 };
 }

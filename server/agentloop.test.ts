@@ -58,6 +58,17 @@ async function fakeServer(script: Reply[]) {
 
 const base = (url: string, name: string) => ({ baseUrl: url, apiKey: 'sk-test', model: 'fake/model', system: 'You are a test agent.', sessionFile: path.join(dir, `${name}.json`), cwd: dir });
 
+test('a session file that does not read is kept aside, not saved over', () => {
+  const file = path.join(dir, 'broken-session.json');
+  const broken = '{"id":"s1","messages":[{"role":"user","content":"important"}';
+  fs.writeFileSync(file, broken);
+  const s = loadSession(file, 's1');
+  assert.deepEqual(s.messages, []);
+  const backups = fs.readdirSync(dir).filter((f) => f.startsWith('broken-session.json.broken-'));
+  assert.equal(backups.length, 1);
+  assert.equal(fs.readFileSync(path.join(dir, backups[0]), 'utf8'), broken);
+});
+
 test('chatUrl adds /v1/chat/completions where needed', () => {
   assert.equal(chatUrl('https://openrouter.ai/api'), 'https://openrouter.ai/api/v1/chat/completions');
   assert.equal(chatUrl('http://127.0.0.1:1234/v1/'), 'http://127.0.0.1:1234/v1/chat/completions');
