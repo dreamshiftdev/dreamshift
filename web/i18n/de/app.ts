@@ -494,7 +494,7 @@ export const DE_APP: Record<string, string> = {
   'Copy “{command}”': '„{command}“ kopieren',
   'Your computer · ⇧D': 'Dein Computer · ⇧D',
   '{name} waits for your OK to run your tasks': '{name} wartet auf dein OK, um deine Aufgaben auszuführen',
-  'Connectors · ⇧L': 'Konnektoren · ⇧L',
+  'Connectors · ⇧M': 'Konnektoren · ⇧M',
   'A connector needs you': 'Ein Konnektor braucht dich',
   '{n} connectors need you': '{n} Konnektoren brauchen dich',
   'Undo · Z': 'Rückgängig · Z',
