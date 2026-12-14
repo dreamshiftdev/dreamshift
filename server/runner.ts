@@ -1108,17 +1108,33 @@ function summarizeInput(name: string, input: Record<string, unknown>): string {
   return json.length > 160 ? `${json.slice(0, 157)}…` : json;
 }
 
+/** Lines one edit adds and removes, as git counts them. Agents send a few unchanged lines with old_string to find the
+ *  place; those are not changes. A line counts as unchanged when both texts share it whole: at the start up to its
+ *  newline, or at the end after one ("a" -> "a\nb" may sit inside a longer line, so it stays -1 +2). */
+function editStats(before: unknown, after: unknown): { added: number; removed: number } {
+  // Each line with its newline: "x\ny" -> ["x\n", "y"]; a final newline starts no line (as lineCount).
+  const lines = (t: unknown) => (typeof t === 'string' ? t.match(/[^\n]*\n|[^\n]+$/g) ?? [] : []);
+  const a = lines(before);
+  const b = lines(after);
+  let head = 0;
+  while (head < a.length && head < b.length && a[head] === b[head] && a[head].endsWith('\n')) head++;
+  let tail = 0;
+  while (tail < a.length - head && tail < b.length - head && a.length - 1 - tail > 0 && b.length - 1 - tail > 0 && a[a.length - 1 - tail] === b[b.length - 1 - tail]) tail++;
+  return { added: b.length - head - tail, removed: a.length - head - tail };
+}
+
 /** Lines added and removed, and the file, for edits: the chat shows "+12 −3" like Claude Code. */
 export function toolStats(name: string, input: Record<string, unknown>): { file?: string; added?: number; removed?: number } {
   const file = typeof input.file_path === 'string' ? input.file_path : typeof input.notebook_path === 'string' ? input.notebook_path : undefined;
   if (name === 'Write') return { file, added: lineCount(input.content), removed: 0 };
-  if (name === 'Edit') return { file, added: lineCount(input.new_string), removed: lineCount(input.old_string) };
+  if (name === 'Edit') return { file, ...editStats(input.old_string, input.new_string) };
   if (name === 'MultiEdit' && Array.isArray(input.edits)) {
     let added = 0;
     let removed = 0;
     for (const e of input.edits as Record<string, unknown>[]) {
-      added += lineCount(e.new_string);
-      removed += lineCount(e.old_string);
+      const n = editStats(e.old_string, e.new_string);
+      added += n.added;
+      removed += n.removed;
     }
     return { file, added, removed };
   }

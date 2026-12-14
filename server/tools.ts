@@ -56,8 +56,8 @@ import { type Grant, accountLabel, allAccountsOf, grantWaited, onGrantChange, wa
 import { askAhead, taskVaults } from './vaultmcp.ts';
 import { type MacGrant, macGrantWaited, onMacGrantChange } from './macguard.ts';
 import { notifyVault } from './push.ts';
-import { type LoginGrant, getLoginGrant, hasVaults, onLoginGrantChange, vaultsOf } from './sitelogins.ts';
-import { cardFill, cardList, loginFill, loginChange, loginList, loginWaited, endedText } from './loginflow.ts';
+import { type LoginGrant, getLoginGrant, hasVaults, loginWaited, onLoginGrantChange, vaultsOf } from './sitelogins.ts';
+import { cardFill, cardList, loginFill, loginChange, loginList, endedText } from './loginflow.ts';
 import { getSms, onSmsChange } from './smscode.ts';
 import { smsCode, smsWaited } from './smsflow.ts';
 import { openPrs, prRefs } from './prcheck.ts';
@@ -1649,6 +1649,11 @@ onLoginGrantChange((g, change) => {
   // A failed approval (Face ID passed, the device could not fetch it): not a denial, the agent may ask again.
   if (!loginWaited(g.id) && g.state === 'ended' && g.failedOn) {
     void send(g.taskId, `[Taskdesk: ${endedText({ name }, g, g.kind === 'card' ? 'card_fill' : 'login_fill')}]`, 'continue', 'system');
+    return;
+  }
+  if (g.kind === 'secret') {
+    // A key (`taskdesk secret get`): a read that waits gets the decision itself; otherwise the command runs again.
+    if (!loginWaited(g.id) && (g.state === 'active' || g.state === 'denied')) void send(g.taskId, g.state === 'active' ? `[Taskdesk: ${name} approved ${sitesText(g)} for this task. Run the command that asked for it again now.]` : `[Taskdesk: ${name} said no to ${sitesText(g)} for this task. Do not try another way to get it.]`, 'continue', 'system');
     return;
   }
   if (!loginWaited(g.id) && (g.state === 'active' || g.state === 'denied'))
