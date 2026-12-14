@@ -179,3 +179,74 @@ test('noteBody: cutting at the title or body limit never splits an emoji in two'
   assert.equal(note.title, 'a'.repeat(118) + '…');
   assert.equal(note.body, 'a'.repeat(398) + '…');
 });
+
+// #2929: a task's push goes to its owner, a Bot's team and its followers; each browser reads it in its person's language.
+async function taskBrowsers(people: Record<string, 'de' | 'en' | 'unreadable'>, subs: (string | null)[], patch: object) {
+  const { saveSettings } = await import('./settings.ts');
+  const { reloadPeople } = await import('./people.ts');
+  const { createTask, updateTask } = await import('./store.ts');
+  const data = process.env.TASKDESK_DATA!;
+  const person = (id: string) => ({ id, name: id, logins: [`${id}@example.com`], linuxUser: `td-${id}`, admin: false, git: { name: id, email: `${id}@example.com` }, gateway: { port: 1 }, accountOrder: [], allowAgentWake: 'notify' });
+  fs.writeFileSync(path.join(data, 'people.json'), JSON.stringify({ people: Object.keys(people).map(person) }));
+  reloadPeople();
+  for (const [id, lang] of Object.entries(people)) {
+    if (lang !== 'unreadable') saveSettings({ language: lang }, id);
+    else {
+      fs.mkdirSync(path.join(data, 'people', id), { recursive: true });
+      fs.writeFileSync(path.join(data, 'people', id, 'settings.json'), '{not json');
+    }
+  }
+  for (const s of webSubscriptions()) removeWebSub(s.endpoint);
+  const opened: Record<string, (b: Buffer) => string> = {};
+  for (const who of subs) {
+    const b = browser();
+    addWebSub({ endpoint: `${FCM}-${who ?? 'none'}`, keys: b.keys }, who);
+    opened[`${FCM}-${who ?? 'none'}`] = b.open;
+  }
+  const t = createTask({ prompt: 'ship it', cwd: os.tmpdir(), model: 'opus' });
+  const task = updateTask(t.id, { owner: 'ana', title: '', status: 'input', pending: 'reply', ...patch } as never)!;
+  /** Sends the task's push; the body each browser got, by its person. */
+  const send = async () => {
+    const { notifyTask } = await import('./push.ts');
+    const bodies: Record<string, string> = {};
+    const orig = globalThis.fetch;
+    globalThis.fetch = (async (url: string, init: RequestInit) => {
+      bodies[url.slice(FCM.length + 1)] = JSON.parse(opened[url](Buffer.from(init.body as Uint8Array))).body;
+      return new Response(null, { status: 201 });
+    }) as unknown as typeof fetch;
+    try {
+      await notifyTask(task);
+    } finally {
+      globalThis.fetch = orig;
+    }
+    return bodies;
+  };
+  return send;
+}
+
+test("a task's browser push reads in each receiver's language (#2929)", async () => {
+  // Given: ana (de) owns a Bot task with notify: 'team'; ben (en) is on its team; one browser has no person
+  const send = await taskBrowsers({ ana: 'de', ben: 'en' }, ['ana', 'ben', null], { bot: { team: ['ben'], notify: 'team' } });
+  // When
+  const bodies = await send();
+  // Then
+  assert.deepEqual(bodies, { ana: 'Wartet auf deine Antwort', ben: 'Waits for your reply', none: 'Wartet auf deine Antwort' });
+});
+
+test("a follower's browser push reads in the follower's language (#2929)", async () => {
+  // Given: ana (de) owns a plain task that ben (en) follows
+  const send = await taskBrowsers({ ana: 'de', ben: 'en' }, ['ben'], { followers: ['ben'] });
+  // When
+  const bodies = await send();
+  // Then
+  assert.deepEqual(bodies, { ben: 'Waits for your reply' });
+});
+
+test('a receiver whose settings cannot be read gets English; the others keep theirs (#2929)', async () => {
+  // Given: ana's Bot team holds ben (de) and cy, whose settings file is broken
+  const send = await taskBrowsers({ ana: 'de', ben: 'de', cy: 'unreadable' }, ['ben', 'cy'], { bot: { team: ['ben', 'cy'], notify: 'team' } });
+  // When
+  const bodies = await send();
+  // Then
+  assert.deepEqual(bodies, { ben: 'Wartet auf deine Antwort', cy: 'Waits for your reply' });
+});

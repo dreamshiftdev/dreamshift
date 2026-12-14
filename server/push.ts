@@ -546,7 +546,7 @@ export async function notifyTask(task: Task, before?: View): Promise<number> {
     const title = inLang(person ?? task.owner ?? null, said.title);
     return { title: prio ? `⚡ ${title}` : title, body: inLang(person ?? task.owner ?? null, said.body) };
   };
-  const web = notifyBrowsers(browsersFor(task), { ...say(null), tag: task.id, taskId: task.id, urgent: prio || kind === 'approval' });
+  const web = notifyBrowsers(browsersFor(task), (s) => ({ ...say(s.person), tag: task.id, taskId: task.id, urgent: prio || kind === 'approval' }));
   if (!devices.length) return web;
   const card = cardOf(task, events);
   let sent = await web;
