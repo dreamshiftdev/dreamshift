@@ -11,6 +11,7 @@ const data = fs.mkdtempSync(path.join(os.tmpdir(), 'td-idem-data-'));
 process.env.TASKDESK_DATA = data;
 const { mobileHandler, mobileToken } = await import('./mobile.ts');
 const { idempotent, resetIdempotency, validKey, keepable, keptBytes, KEEP_MS, MAX_BYTES } = await import('./idempotency.ts');
+const { jsonGz } = await import('./routes/router.ts');
 after(() => fs.rmSync(data, { recursive: true, force: true }));
 beforeEach(() => resetIdempotency());
 
@@ -41,6 +42,8 @@ test('a new task sent again with the same key is made once and both get the same
     const b = await l.post('/api/tasks', { prompt: 'hi', id: 'abc' }, 'new-task:test-1');
     assert.deepEqual(await a.json(), { id: 't1', prompt: 'hi' });
     assert.deepEqual(await b.json(), { id: 't1', prompt: 'hi' });
+    assert.equal(a.headers.get('content-type'), 'application/json');
+    assert.equal(b.headers.get('content-type'), 'application/json');
     assert.equal(b.headers.get('idempotent-replay'), 'true');
     // Every answer says the server dedups, so the phone may send a lost one again.
     assert.equal(a.headers.get('x-taskdesk-idempotent'), '1');
@@ -218,4 +221,60 @@ test('the kept answers stay under MAX_BYTES', async () => {
     await idempotent('', req, r, () => { r.end(big); });
   }
   assert.ok(keptBytes() <= MAX_BYTES, String(keptBytes()));
+});
+
+test('replays keep headers passed to writeHead, including gzipped jsonGz responses', async () => {
+  let runs = 0;
+  const payload = { data: 'x'.repeat(20_000) };
+  const server = http.createServer((req, res) => {
+    void idempotent('u1', req, res, async () => {
+      runs++;
+      if (req.url === '/gzip') {
+        await jsonGz(req, res, 200, payload);
+        return;
+      }
+      if (req.url === '/status-msg') {
+        res.setHeader('x-kept', 'from-set');
+        res.setHeader('x-override', 'old');
+        res.writeHead(201, 'Created', { 'Content-Type': 'application/json', 'X-Override': 'new' });
+        res.end(JSON.stringify({ ok: true }));
+        return;
+      }
+      res.writeHead(200, ['Content-Type', 'application/json', 'X-Array', 'one']).end(JSON.stringify({ array: true }));
+    });
+  });
+  await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
+  const base = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
+  try {
+    const gz1 = await fetch(`${base}/gzip`, { method: 'POST', headers: { 'idempotency-key': 'test:gzip-1', 'accept-encoding': 'gzip' } });
+    const gz2 = await fetch(`${base}/gzip`, { method: 'POST', headers: { 'idempotency-key': 'test:gzip-1', 'accept-encoding': 'gzip' } });
+    assert.equal(gz1.status, 200);
+    assert.equal(gz2.status, 200);
+    assert.equal(gz2.headers.get('idempotent-replay'), 'true');
+    assert.equal(gz2.headers.get('content-type'), 'application/json');
+    assert.equal(gz2.headers.get('vary'), 'accept-encoding');
+    assert.deepEqual(await gz1.json(), payload);
+    assert.deepEqual(await gz2.json(), payload);
+
+    const sm1 = await fetch(`${base}/status-msg`, { method: 'POST', headers: { 'idempotency-key': 'test:status-msg' } });
+    const sm2 = await fetch(`${base}/status-msg`, { method: 'POST', headers: { 'idempotency-key': 'test:status-msg' } });
+    assert.equal(sm1.status, 201);
+    assert.equal(sm2.status, 201);
+    assert.equal(sm2.headers.get('content-type'), 'application/json');
+    assert.equal(sm2.headers.get('x-kept'), 'from-set');
+    assert.equal(sm2.headers.get('x-override'), 'new');
+    assert.deepEqual(await sm2.json(), { ok: true });
+
+    const arr1 = await fetch(`${base}/array`, { method: 'POST', headers: { 'idempotency-key': 'test:array-hdr' } });
+    const arr2 = await fetch(`${base}/array`, { method: 'POST', headers: { 'idempotency-key': 'test:array-hdr' } });
+    assert.equal(arr1.status, 200);
+    assert.equal(arr2.status, 200);
+    assert.equal(arr2.headers.get('content-type'), 'application/json');
+    assert.equal(arr2.headers.get('x-array'), 'one');
+    assert.deepEqual(await arr2.json(), { array: true });
+
+    assert.equal(runs, 3);
+  } finally {
+    server.close();
+  }
 });
