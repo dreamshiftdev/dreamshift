@@ -15,6 +15,7 @@ import { useT } from "./i18n.ts";
 import { safeHref } from "./links.ts";
 import { history as undoHistory, record } from "./undo.ts";
 import { isTyping } from "./typing.ts";
+import { useOwns } from "./chatowner.ts";
 import { flashNote } from "./shot.ts";
 import { ariaKeys, modKey } from "./keys.ts";
 import { stepOf, stepText } from "./keymap.ts";
@@ -204,12 +205,13 @@ export function StackDock({ task, stack, onUndo }: { task: Task; stack: StackEv;
   const keys = useRef({ pick, navigate, toggleComment, closeComment, commentOpen, plain: () => setPlain((v) => !v) });
   keys.current = { pick, navigate, toggleComment, closeComment, commentOpen, plain: () => setPlain((v) => !v) };
   useExplainKey(!overview && !!card, (k) => card && k < card.options.length && setAsking(k));
+  const mine = useOwns();
   useEffect(() => {
     const num = (e: Event) => {
-      if (!overview) void keys.current.pick((e as CustomEvent<number>).detail - 1);
+      if (!overview && mine()) void keys.current.pick((e as CustomEvent<number>).detail - 1);
     };
     const letters = (e: KeyboardEvent) => {
-      if (overview || finishing || !root.current?.getClientRects().length || e.defaultPrevented || e.isComposing || isTyping(e) || document.querySelector("[role=dialog]")) return;
+      if (overview || finishing || !mine() || !root.current?.getClientRects().length || e.defaultPrevented || e.isComposing || isTyping(e) || document.querySelector("[role=dialog]")) return;
       if (modKey(e) && !(e.metaKey && e.ctrlKey)) {
         const step = stepOf(e);
         if (step && stepText(step) === STACK_INSTRUCTIONS_KEY) {
