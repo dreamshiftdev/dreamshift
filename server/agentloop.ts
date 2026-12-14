@@ -95,8 +95,11 @@ export function loadSession(file: string, id: string): Session {
   try {
     const s = JSON.parse(fs.readFileSync(file, 'utf8')) as Session;
     if (s && Array.isArray(s.messages)) return { id: s.id || id, messages: repair(s.messages), updatedAt: s.updatedAt ?? 0 };
-  } catch {
-    /* a new session */
+    throw new Error('not a session');
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code !== 'ENOENT') {
+      try { fs.renameSync(file, `${file}.broken-${Date.now()}`); } catch {}
+    }
   }
   return { id, messages: [], updatedAt: 0 };
 }
