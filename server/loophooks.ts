@@ -5,7 +5,7 @@
 // hook's text; "ask"/"defer" refuse it too, since nobody can answer during a loop turn. On top, a Bot's level is
 // always checked in process (`levelBlock`, the rule merge-needs-green runs as a hook), so a Bot below level 2 or 3
 // never merges or deploys, also without the team profile. And on a server the heavy-job slots wrap a heavy Bash
-// command (heavy.ts), as for Claude Code. Tests: agentloop.test.ts.
+// command (heavy.ts), as for Claude Code. Tests: agentloop.test.ts, loophooks.test.ts.
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -67,6 +67,9 @@ export function matches(matcher: string | undefined, tool: string): boolean {
   }
 }
 
+/** How long output still in the pipes is read after the hook's own process exits (as `runCommand` in agentloop.ts). */
+const DRAIN_MS = 200;
+
 /** Runs one hook command: why it refuses the call (`block`), the input it changed (`input`, Claude Code's
  *  `hookSpecificOutput.updatedInput`), or null. A hook that fails otherwise (exit 1, a timeout) lets the call run, as
  *  in Claude Code. The timeout and Stop end its whole process group: a child it started (the test run of a gate)
@@ -76,6 +79,7 @@ export function runHook(h: HookEntry, payload: Record<string, unknown>, o: { cwd
     let out = '';
     let err = '';
     const child = spawn('bash', ['-c', h.command], { cwd: o.cwd, env: { ...(o.env ?? (process.env as Record<string, string>)), CLAUDE_PROJECT_DIR: o.cwd }, detached: true, stdio: ['pipe', 'pipe', 'pipe'] });
+    // The whole process group: a child of the hook holds its pipes too.
     const stop = () => {
       try {
         if (child.pid) process.kill(-child.pid, 'SIGKILL');
@@ -84,13 +88,22 @@ export function runHook(h: HookEntry, payload: Record<string, unknown>, o: { cwd
       }
     };
     const timer = setTimeout(stop, h.timeoutMs);
+    let drain: NodeJS.Timeout | undefined;
+    let settled = false;
     o.signal?.addEventListener('abort', stop, { once: true });
     child.stdout.setEncoding('utf8').on('data', (d: string) => (out += d));
     child.stderr.setEncoding('utf8').on('data', (d: string) => (err += d));
     child.stdin.on('error', () => {});
     child.stdin.end(JSON.stringify(payload));
     child.on('error', () => done(null));
-    child.on('close', (code) => {
+    // 'close' waits for the pipes too, which a background child (`server &`) may hold for ever: else 'exit' plus the drain.
+    child.on('close', finish);
+    child.on('exit', (code) => {
+      clearTimeout(timer);
+      drain = setTimeout(() => finish(code), DRAIN_MS);
+    });
+    function finish(code: number | null) {
+      if (settled) return;
       if (code === 2) return done({ block: err.trim() || out.trim() || 'Blocked by a hook.' });
       if (code === 0) {
         try {
@@ -109,10 +122,18 @@ export function runHook(h: HookEntry, payload: Record<string, unknown>, o: { cwd
         }
       }
       done(null);
-    });
+    }
     function done(v: GuardAnswer) {
+      settled = true;
       clearTimeout(timer);
+      clearTimeout(drain);
       o.signal?.removeEventListener('abort', stop);
+      // A background child that goes on keeps nothing of this process waiting; what it still writes is dropped.
+      for (const p of [child.stdout, child.stderr]) {
+        p.removeAllListeners('data').resume();
+        (p as unknown as { unref?: () => void }).unref?.();
+      }
+      child.unref();
       resolve(v);
     }
   });
