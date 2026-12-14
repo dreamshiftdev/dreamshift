@@ -1264,6 +1264,8 @@ export function InboxThreadPane(props: {
   flash: Flash;
   /** Opened from the task list (not the Inbox): J/K, E and Esc stay the list's keys, for the session. */
   inList?: boolean;
+  /** Set next to a session in the task list: hides the message and leaves a normal session. */
+  onHide?: () => void;
   /** Its session has an open question card (shown in its chat on the right). */
   asking?: boolean;
 }) {
@@ -1916,6 +1918,11 @@ export function InboxThreadPane(props: {
         <Button variant="ghost" size="sm" className="ib-back" onClick={props.onBack} tip={tr("Back to the Inbox · Esc")} kbd="Esc">
           <I.back /> <span className="ib-btn-label">{tr("Inbox")}</span></Button>
         <span className="ib-sp" />
+        {props.onHide && (
+          <IconButton label={tr("Hide the Inbox message")} tip={tr("Hide the Inbox message and continue as a normal session")} onClick={props.onHide}>
+            <I.eyeOff />
+          </IconButton>
+        )}
         {t.url && (
           <UiButton asChild variant="ghost" size="icon">
             <a href={t.url} target="_blank" rel="noreferrer" data-tip={tr("Open the original")} aria-label={tr("Open the original")}>

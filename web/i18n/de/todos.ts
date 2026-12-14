@@ -387,6 +387,8 @@ export const DE_TODOS: Record<string, string> = {
   "The agent researches it and writes a draft": "Der Agent recherchiert und schreibt einen Entwurf",
   "This conversation is gone": "Diese Unterhaltung gibt es nicht mehr",
   "Back to the Inbox": "Zurück zum Posteingang",
+  "Hide the Inbox message": "Posteingang-Nachricht ausblenden",
+  "Hide the Inbox message and continue as a normal session": "Posteingang-Nachricht ausblenden und als normale Session weitermachen",
   "Reply in the thread of {who}'s message · {when}": "Antwort im Thread der Nachricht von {who} · {when}",
   "Reply in the thread": "Antwort im Thread",
   "To: {who}": "An: {who}",
