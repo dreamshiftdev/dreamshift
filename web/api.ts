@@ -414,8 +414,16 @@ export type ChatEvent = { id: string; at: number; hidden?: 'rewound' | 'cancelle
  */
 let viewOnly = false;
 export const VIEW_ONLY = "Offline: view only. Nothing is sent until Taskdesk is reachable again.";
+const viewOnlyListeners = new Set<(v: boolean) => void>();
 export function setViewOnly(v: boolean) {
+  if (viewOnly === v) return;
   viewOnly = v;
+  for (const fn of viewOnlyListeners) fn(v);
+}
+/** Follow the live view-only state (e.g. a hint that must end when the connection is back). Returns the unsubscribe. */
+export function onViewOnly(fn: (v: boolean) => void): () => void {
+  viewOnlyListeners.add(fn);
+  return () => viewOnlyListeners.delete(fn);
 }
 export function isViewOnly() {
   return viewOnly;
@@ -787,7 +795,7 @@ const rawApi = {
   bugPreview: (body: unknown) => call<{ report: Record<string, unknown>; sending: boolean }>('POST', '/api/bug-reports/preview', body),
   bugSend: (body: unknown) => call<{ id: string; status: string; error: string | null }>('POST', '/api/bug-reports', body),
   bugOffered: (id: string) => call<{ id: string; status: string; task: string | null; report: { summary?: string; source?: string } }>('GET', `/api/bug-reports/${encodeURIComponent(id)}`),
-  /** clipboard_set (server/clipboard.ts): "Agents may use the clipboard" (Settings › Behavior), each person's own. */
+  /** clipboard_set (server/clipboard.ts): "Agents may use the clipboard" (Settings › App), each person's own. */
   setClipboard: (on: boolean) => call<Settings>('POST', '/api/settings/clipboard', { on }),
   /** This window was used (a click or a key): clipboard_set sends its text to the window in use. */
   clipboardHere: (client: string, device: 'desktop' | 'web') => call<{ ok: true }>('POST', '/api/clipboard/here', { client, device }),
