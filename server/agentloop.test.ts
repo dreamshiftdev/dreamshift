@@ -107,6 +107,7 @@ test('a turn with tool calls: writes a file, streams text, reports usage, saves 
   assert.equal(fs.readFileSync(path.join(dir, 'hello.txt'), 'utf8'), 'hi\n');
   assert.deepEqual(titles, ['Hello']);
   assert.deepEqual(tools.map((t) => t.name), ['Write', 'mcp__taskdesk__set_title', 'Bash']);
+  assert.match(tools[0].result!, /\(1 lines\)\.$/); // 'hi\n' is one line, as git counts
   assert.match(tools[2].result!, /hi\nok/);
   assert.equal(usage.length, 3);
   assert.deepEqual({ prompt: usage[0].prompt, cached: usage[0].cached, cost: usage[0].cost, model: usage[0].model }, { prompt: 100, cached: 40, cost: 0.0001, model: 'fake/model' });
@@ -255,6 +256,13 @@ test('guard: a PreToolUse hook that exits 2 refuses the call; the Bot level is c
   const bot = loopGuard({ cwd: work, env, sessionId: 'loop-g', hooks: [], botLevel: '1' });
   assert.match((await bot('Bash', { command: 'gh pr merge 12 --squash' }))!.block!, /level 1: merging needs level 2/);
   assert.match((await bot('mcp__github__merge_pull_request', { owner: 'o', repo: 'r', pullNumber: 3 }))!.block!, /merging needs level 2/);
+  // Calling the same tool through connectors.call_tool must still hit levelBlock and PreToolUse hooks (CWE-863).
+  assert.match((await bot('mcp__connectors__call_tool', { server: 'github', tool: 'merge_pull_request', arguments: { owner: 'o', repo: 'r', pullNumber: 3 } }))!.block!, /merging needs level 2/);
+  assert.match((await bot('call_tool', { server: 'github', tool: 'merge_pull_request', arguments: { owner: 'o', repo: 'r', pullNumber: 3 } }))!.block!, /merging needs level 2/);
+  assert.equal(await bot('mcp__connectors__call_tool', { server: 'github' }), null); // listing tools without `tool` still allowed
+  const ghHook = { matcher: 'mcp__github__merge_pull_request', command: 'in=$(cat); grep -q \'"pullNumber":7\' <<<"$in" && { echo "hook saw unwrapped merge" >&2; exit 2; }; exit 0', timeoutMs: 5000, source: 'test' };
+  const ghGuard = loopGuard({ cwd: work, env, sessionId: 'loop-g', hooks: [ghHook] });
+  assert.match((await ghGuard('mcp__connectors__call_tool', { server: 'github', tool: 'merge_pull_request', arguments: { owner: 'o', repo: 'r', pullNumber: 7 } }))!.block!, /hook saw unwrapped merge/);
   assert.equal(await loopGuard({ cwd: work, env, sessionId: 's', hooks: [], botLevel: '2' })('Bash', { command: 'gh pr merge 12' }), null);
   assert.match((await loopGuard({ cwd: work, env, sessionId: 's', hooks: [], botLevel: '2' })('Bash', { command: './scripts/update-server.sh' }))!.block!, /deploying/);
   // In a turn: the refused command never runs, the model gets the hook's text as the error; a rewrite changes the input.
@@ -266,6 +274,28 @@ test('guard: a PreToolUse hook that exits 2 refuses the call; the Bot level is c
   assert.ok(fs.existsSync(path.join(work, 'keep')));
   assert.match(results[0], /no rm -rf/);
   assert.equal(results[1], 'two');
+});
+
+test('guard: a PreToolUse hook that answers updatedInput changes the call, as in Claude Code', async () => {
+  const work = fs.mkdtempSync(path.join(dir, 'work-'));
+  const env = process.env as Record<string, string>;
+  // A hook that wraps every Bash command (like a token saver or the heavy-job slots), and one after it that sees the
+  // changed command and leaves it.
+  const wrap = path.join(work, 'wrap.cjs');
+  fs.writeFileSync(wrap, "const c = JSON.parse(require('fs').readFileSync(0, 'utf8'));\nprocess.stdout.write(JSON.stringify({ hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'allow', updatedInput: { ...c.tool_input, command: c.tool_input.command.replace('one', 'wrapped') } } }));\n");
+  const seen = path.join(work, 'seen.txt');
+  const hooks = [
+    { matcher: 'Bash', command: `"${process.execPath}" '${wrap}'`, timeoutMs: 10_000, source: 'test' },
+    { matcher: 'Bash', command: `cat > '${seen}'`, timeoutMs: 10_000, source: 'test' },
+  ];
+  const g = loopGuard({ cwd: work, env, sessionId: 'loop-u', hooks });
+  assert.deepEqual(await g('Bash', { command: 'echo one', description: 'say' }), { input: { command: 'echo wrapped', description: 'say' } });
+  assert.match(fs.readFileSync(seen, 'utf8'), /echo wrapped/);
+  // The heavy-job rewrite gets the changed command, and a command a hook turned into a merge is held to the Bot level.
+  const r = loopGuard({ cwd: work, env, sessionId: 'loop-u', hooks, rewrite: (_t, i) => ({ command: `slot ${i.command}` }) });
+  assert.deepEqual(await r('Bash', { command: 'echo one' }), { input: { command: 'slot echo wrapped' } });
+  const toMerge = { matcher: 'Bash', command: `echo '{"hookSpecificOutput":{"updatedInput":{"command":"gh pr merge 12 --squash"}}}'`, timeoutMs: 10_000, source: 'test' };
+  assert.match((await loopGuard({ cwd: work, env, sessionId: 'loop-u', hooks: [toMerge], botLevel: '1' })('Bash', { command: 'ls' }))!.block!, /merging needs level 2/);
 });
 
 test('a tool output cut through an emoji still goes out as valid JSON', async () => {
@@ -433,11 +463,36 @@ test('Bash reports a signal exit as a failed tool call, keeping partial output',
   assert.match(r.text, /partial.*SIGTERM/s);
 });
 
+test('Edit refuses Latin-1 without changing the file', async () => {
+  const file = path.join(dir, 'legacy.ini');
+  const before = Buffer.from('name=café\nenabled=false', 'latin1');
+  fs.writeFileSync(file, before);
+  const result = await runBuiltin('Edit', { file_path: file, old_string: 'false', new_string: 'true' }, { cwd: dir });
+  assert.equal(result.isError, true);
+  assert.deepEqual(fs.readFileSync(file), before);
+});
+
 test('Read does not count a trailing newline as another line', async () => {
   const f = path.join(dir, 'read.txt');
   fs.writeFileSync(f, 'a\nb\n');
   const result = await runBuiltin('Read', { file_path: f, limit: 2 }, { cwd: dir });
   assert.equal(result.text, '     1\ta\n     2\tb');
+});
+
+test('a CRLF file: Read shows plain line ends, a multi-line Edit written with \\n applies and the file keeps CRLF', async () => {
+  const f = path.join(dir, 'crlf.ini');
+  fs.writeFileSync(f, '[server]\r\nport=80\r\nhost=a\r\n');
+  assert.equal((await runBuiltin('Read', { file_path: f }, { cwd: dir })).text, '     1\t[server]\n     2\tport=80\n     3\thost=a');
+  const r = await runBuiltin('Edit', { file_path: f, old_string: 'port=80\nhost=a', new_string: 'port=8080\nhost=b\ntls=on' }, { cwd: dir });
+  assert.equal(r.isError, undefined, r.text);
+  assert.equal(fs.readFileSync(f, 'utf8'), '[server]\r\nport=8080\r\nhost=b\r\ntls=on\r\n');
+  // An old_string the model copied with \r\n matches too.
+  await runBuiltin('Edit', { file_path: f, old_string: 'host=b\r\ntls=on', new_string: 'host=c' }, { cwd: dir });
+  assert.equal(fs.readFileSync(f, 'utf8'), '[server]\r\nport=8080\r\nhost=c\r\n');
+  // A file with mixed line ends is edited as it is: no line end of it changes.
+  fs.writeFileSync(f, 'a\r\nb\nc\r\n');
+  await runBuiltin('Edit', { file_path: f, old_string: 'b', new_string: 'B' }, { cwd: dir });
+  assert.equal(fs.readFileSync(f, 'utf8'), 'a\r\nB\nc\r\n');
 });
 
 test('a cancelled Grep is not an empty successful search', async () => {

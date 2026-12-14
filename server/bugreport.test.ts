@@ -176,7 +176,7 @@ test('githubReportPrompt: the repo, the guide, the masked report, a card before 
   assert.match(p, /taskdesk github login/);
   assert.match(p, /before you post/);
   assert.doesNotMatch(p, /git commit -s/);
-  assert.match(p, /Do not merge/);
+  assert.match(p, /Do not fork, edit code, or open a pull request/);
   assert.match(githubReportPrompt({ n: 'A', repo: 'r/r', kind: 'idea', note: '', report: '{}' }), /feature request/);
   assert.equal(br.reportRepo({}), 'taskdeskdev/taskdesk');
   assert.equal(br.reportRepo({ TASKDESK_REPORT_REPO: 'me/fork' }), 'me/fork');
@@ -202,14 +202,29 @@ test('POST /api/settings/bug-offers reaches the reports route and toggles bugOff
   assert.equal(byAgent.status, 403);
 });
 
-test('githubReportPrompt: the person\'s "issue only" wins over the fix step; no check-back card after it', async () => {
+test('githubReportPrompt: reports stop at the issue or comment', async () => {
   const { githubReportPrompt } = await import('./prompts.ts');
   for (const p of [
     githubReportPrompt({ n: 'Alice', repo: 'r/r', kind: 'bug', note: '', report: '{}' }),
     githubReportPrompt({ n: 'Alice', repo: 'r/r', kind: 'bug', note: '', report: '{}', approved: { title: 'T', body: 'B' } }),
   ]) {
-    assert.match(p, /Skip this step when Alice's memory or rules say issue only/);
+    assert.doesNotMatch(p, /gh repo fork|git worktree|Fixes #/);
     assert.match(p, /no card asking whether to check back on it later/);
-    assert.match(p, /Do not merge/);
+    assert.match(p, /Do not fork, edit code, or open a pull request/);
   }
+});
+
+test('issueOf: the report as a GitHub issue, and the prefilled new-issue address stays short', () => {
+  const r = { kind: 'bug', text: 'The card did not close.\nSecond line.', summary: 'TypeError: x', app: { version: '0.5.0', commit: 'abc', mode: 'server' }, system: { os: 'linux', release: '6.8', arch: 'x64', node: 'v22' }, client: { platform: 'web' }, task: { steps: ['10:00 message', '10:01 tool Bash'], error: 'boom' }, errors: { service: ['line 1'] } };
+  const i = br.issueOf(r);
+  assert.equal(i.title, 'The card did not close.');
+  for (const part of ['### What happened', 'Second line.', '### Error', 'TypeError: x', '- Taskdesk 0.5.0 (abc), server', '- linux 6.8 x64, Node v22', '- Client: web', '10:01 tool Bash', 'Last error: boom', '### Error lines', 'line 1'])
+    assert.ok(i.body.includes(part), part);
+  assert.equal(br.issueOf({ kind: 'idea', text: '' , summary: '' }).title, 'Idea');
+  const url = br.prefilledIssueUrl('taskdeskdev/taskdesk', i);
+  assert.ok(url.startsWith('https://github.com/taskdeskdev/taskdesk/issues/new?title=The%20card%20did%20not%20close.&body='));
+  assert.equal(new URL(url).searchParams.get('body'), i.body);
+  const long = br.prefilledIssueUrl('r/r', { title: 't', body: 'x'.repeat(20000) });
+  assert.ok(long.length <= 7000 + 200, 'cut to fit');
+  assert.match(decodeURIComponent(long), /cut: the rest did not fit/);
 });

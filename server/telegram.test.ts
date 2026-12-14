@@ -95,6 +95,14 @@ test('connect, link with a code, then only the linked account is let in', async 
   assert.deepEqual(tg.telegramStatus(null).allow, ['1001']);
 });
 
+test('a file over 20 MB is said so, and its caption still counts', async () => {
+  const big = msg(1001, '');
+  Object.assign(big.message, { text: undefined, caption: '/new', document: { file_id: 'f', file_name: 'big.bin', file_size: 30_000_000 } });
+  queue.push(big);
+  const sent = (re: RegExp) => calls.some((c) => c.method === 'sendMessage' && re.test(String(c.body.text)));
+  await until('both replies sent', () => sent(/up to 20 MB/) && sent(/fresh chat/), 3000);
+});
+
 test('the allowlist takes numeric ids only', () => {
   assert.throws(() => tg.setTelegramAllow(null, ['@ada']), /numbers/);
   assert.deepEqual(tg.setTelegramAllow(null, ['1001', '3003', '3003']).allow, ['1001', '3003']);

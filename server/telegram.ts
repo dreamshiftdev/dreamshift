@@ -263,16 +263,26 @@ async function update(person: string | null, token: string, u: TgUpdate) {
   if (who === 'joined') return say(person, ownWords(person, 'Linked. This chat is your Taskdesk agent now. Write or send a voice note to start. /help shows the commands.'), [], { via: telegramChannel });
   let audio: Buffer | undefined;
   const got: string[] = [];
+  // A file that cannot be loaded (over 20 MB) never takes the message and its caption with it.
+  let lost = false;
+  const load = (file: TgFile) =>
+    download(token, file).catch((e) => {
+      console.error(`[telegram] ${key}: ${(e as Error).message}`);
+      lost = true;
+      return undefined;
+    });
   const voice = m.voice ?? m.audio;
-  if (voice) audio = await download(token, voice);
+  if (voice) audio = await load(voice);
   const photo = m.photo?.length ? m.photo[m.photo.length - 1] : undefined;
   for (const [f, name] of [
     [photo, `telegram-${m.message_id}.jpg`],
     [m.document, m.document?.file_name ?? 'telegram-file'],
     [m.video, `telegram-${m.message_id}.mp4`],
   ] as const) {
-    if (f) got.push(saveFile(await download(token, f), name, 'tg', person));
+    const data = f && (await load(f));
+    if (data) got.push(saveFile(data, name, 'tg', person));
   }
+  if (lost) void say(person, ownWords(person, '⚠️ Taskdesk could not load a file from your message (a bot gets files up to 20 MB).'), [], { via: telegramChannel });
   const quoted = m.reply_to_message ? (m.reply_to_message.text ?? m.reply_to_message.caption ?? '') : undefined;
   await inbound(person, 'telegram', { text: text.replace(/^\/start(@\w+)?\s*$/i, '/help'), audio, files: got, quoted, native: { chat: m.chat.id, id: m.message_id } });
 }

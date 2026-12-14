@@ -81,7 +81,7 @@ export const NOT_SIGNED_IN = /sign in|authentication required|not (logged|signed
 export const BRIDGE = `const http=require('node:http');const u=new URL(process.argv[1]);const t=process.env.TASKDESK_MCP_TOKEN||'';const k=process.env.TASKDESK_MCP_SOCKET;let b='',n=0,end=false;
 const out=(o)=>process.stdout.write((typeof o==='string'?o:JSON.stringify(o)).replace(/\\n/g,' ')+'\\n');
 const done=()=>{if(end&&!n)process.exit(0)};
-function post(s){n++;const t0=Date.now();const again=(f)=>{if(Date.now()-t0>=60000)return false;setTimeout(f,1000);return true};const go=()=>{const r=http.request(u,{method:'POST',...(k?{socketPath:k}:{}),headers:{'content-type':'application/json',accept:'application/json','x-taskdesk':'1',...(t?{'x-taskdesk-token':t}:{})}},(res)=>{let d='';res.setEncoding('utf8');res.on('data',(c)=>{d+=c});res.on('end',()=>{const x=d.trim();if([404,502,503].includes(res.statusCode)&&again(go))return;n--;if(x&&res.statusCode===200)out(x);else if(res.statusCode!==202)fail(s,'HTTP '+res.statusCode+' '+x.slice(0,200));done()})});r.on('error',(e)=>{if(e.code==='ECONNREFUSED'&&again(go))return;n--;fail(s,e.message);done()});r.end(s)};go()}
+function post(s){n++;const t0=Date.now();const again=(f)=>{if(Date.now()-t0>=60000)return false;setTimeout(f,1000);return true};const go=()=>{let finished=false;const finish=(e)=>{if(finished)return;finished=true;n--;if(e)fail(s,e.message);done()};const r=http.request(u,{method:'POST',...(k?{socketPath:k}:{}),headers:{'content-type':'application/json',accept:'application/json','x-taskdesk':'1',...(t?{'x-taskdesk-token':t}:{})}},(res)=>{let d='';res.setEncoding('utf8');res.on('data',(c)=>{d+=c});res.on('error',finish);res.on('end',()=>{if(finished)return;const x=d.trim();if([404,502,503].includes(res.statusCode)&&again(go)){finished=true;return}if(x&&res.statusCode===200)out(x);else if(res.statusCode!==202)fail(s,'HTTP '+res.statusCode+' '+x.slice(0,200));finish()})});r.on('error',(e)=>{if(finished)return;if(e.code==='ECONNREFUSED'&&again(go)){finished=true;return}finish(e)});r.end(s)};go()}
 function fail(s,m){try{const j=JSON.parse(s);if(j.id!==undefined&&j.id!==null)out({jsonrpc:'2.0',id:j.id,error:{code:-32000,message:'Taskdesk: '+m}})}catch{}}
 process.stdin.setEncoding('utf8');process.stdin.on('data',(c)=>{b+=c;let i;while((i=b.indexOf('\\n'))>=0){const l=b.slice(0,i).trim();b=b.slice(i+1);if(l)post(l)}});process.stdin.on('end',()=>{end=true;done()});`;
 
@@ -92,6 +92,7 @@ export function bridgeServer(node: string, url: string, token: string | null, na
   return { name, command: node, args: ['-e', BRIDGE, url], env };
 }
 
+import { lineCount } from './agentloop.ts';
 import { splitMcpTool } from './enginemcp.ts';
 
 // ---- ACP client ----
@@ -245,7 +246,6 @@ export type Sink = {
 
 const str = (v: unknown) => (typeof v === 'string' ? v : '');
 const oneLine = (s: string) => s.split('\n')[0].slice(0, 160);
-const lines = (t?: string) => (t ? t.replace(/\n$/, '').split('\n').length : 0);
 
 /** The steps of agy's update_steps tool as Taskdesk's TodoWrite (the plan checklist). */
 function todos(input: Record<string, unknown>) {
@@ -260,7 +260,7 @@ function resultText(u: Record<string, unknown>): string {
   if (raw && typeof raw.output === 'string') return raw.output;
   const content = (Array.isArray(u.content) ? u.content : []) as { type?: string; content?: { text?: string }; path?: string; newText?: string; oldText?: string }[];
   return content
-    .map((c) => (c.type === 'content' ? str(c.content?.text) : c.type === 'diff' ? `${c.path ?? ''}: ${lines(c.oldText)} → ${lines(c.newText)} lines` : ''))
+    .map((c) => (c.type === 'content' ? str(c.content?.text) : c.type === 'diff' ? `${c.path ?? ''}: ${lineCount(c.oldText)} → ${lineCount(c.newText)} lines` : ''))
     .filter(Boolean)
     .join('\n');
 }

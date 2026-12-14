@@ -124,7 +124,7 @@ export type Task = {
   viewAt?: number;
   /** When the task was last archived (the Archived list sorts by it); absent while it is not archived. */
   archivedAt?: number;
-  queue: { text: string; mode: 'wait' | 'continue' }[];
+  queue: { text: string; mode: 'wait' | 'continue'; /** the chat events of a message kept over a restart that lets the session run on (detach) */ evIds?: string[] }[];
   /** Server: the session went on in its unit's relay while the service restarted (`detach` in runner.ts); the next
    *  start attaches again from `offset` (recover). `pending`: Claude Code's requests no service answered yet; `run`:
    *  the turn's state (runner.ts RunSnap); `init`: Claude Code's answer to the SDK's first `initialize` (relaychild.ts).
@@ -268,7 +268,7 @@ export type WorkflowJob = { id: string; /** After a merge the job keeps its orig
  *  so that message is the same every run and the prompt cache holds its whole start; the agent reads it with the
  *  `run_input` tool exactly once (`inputRead`); a repeat gets pointed to the tool for its actual next step.
  *  `connectors`: the job's (WorkflowJob.connectors). */
-export type FreshRun = { jobId: string; sessionId: string | null; lastUuid: string | null; model?: string; startedAt: number; input?: string; inputRead?: boolean; connectors?: string[] };
+export type FreshRun = { jobId: string; sessionId: string | null; lastUuid: string | null; sessionProvider?: string | null; model?: string; startedAt: number; input?: string; inputRead?: boolean; connectors?: string[] };
 export type Workflow = { jobs: WorkflowJob[] };
 
 export type Link = { label: string; url: string };
@@ -659,7 +659,7 @@ function rememberOwnSession(id: string) {
   ownSessions = [...ownSessions!, id].slice(-20_000);
   try {
     fs.mkdirSync(DATA_DIR, { recursive: true });
-    fs.writeFileSync(OWN_SESSIONS, JSON.stringify(ownSessions));
+    writeAtomic(OWN_SESSIONS, JSON.stringify(ownSessions));
   } catch {}
 }
 
@@ -675,8 +675,11 @@ export function updateTask(id: string, patch: Partial<Task>): Task | undefined {
   task.viewAt ??= task.updatedAt;
   // A result or an error that comes while a reminder is set ends the reminder:
   // the task needs the person now. One that was already there when it was put away keeps it in Later.
+  // A done report keeps a reminder with a follow-up for the agent (remindThen.reply, e.g. its own "try again in 1 h"):
+  // the agent wakes up as planned then, the person is not needed.
   const result = (p: Task['pending'] | undefined) => p === 'done' || p === 'error';
-  if ('pending' in patch && result(patch.pending) && !result(task.pending) && task.remindAt && task.remindAt > now && !('remindAt' in patch)) patch = { ...patch, remindAt: null };
+  const followUp = patch.pending === 'done' && !!task.remindThen?.reply && !('remindThen' in patch);
+  if ('pending' in patch && result(patch.pending) && !result(task.pending) && task.remindAt && task.remindAt > now && !('remindAt' in patch) && !followUp) patch = { ...patch, remindAt: null };
   if (Array.isArray(patch.commands) && patch.commands.length) patch = { ...patch, commands: intern(patch.commands) };
   Object.assign(task, patch, { updatedAt: now });
   if (typeof patch.sessionId === 'string' && patch.sessionId) rememberOwnSession(patch.sessionId);
@@ -773,6 +776,8 @@ export function copyEvents(fromTask: string, toTask: string, beforeId: string) {
     lines += `${JSON.stringify(copy)}\n`;
   }
   if (lines) appendEventLine(toTask, lines);
+  // A copied done card's to-dos belong to the new task's state too (openTodos), as they do on the task they came from.
+  syncTodos(toTask);
 }
 
 /** The events as stored (patchEvent changes these). */
@@ -824,7 +829,8 @@ function storedEvents(taskId: string): ChatEvent[] {
         if (ev) Object.assign(ev, rec.fields);
         // A field patched to undefined is left out of the JSON line: `unset` names it, so it goes on reading too.
         if (ev && Array.isArray(rec.unset)) for (const k of rec.unset) delete (ev as unknown as Record<string, unknown>)[k];
-      } else {
+      } else if (!seen.has(rec.id)) {
+        // A failed append's retry writes lines that already reached the disk again: the first copy wins.
         list.push(rec);
         seen.set(rec.id, rec);
       }
