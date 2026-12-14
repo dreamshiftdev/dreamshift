@@ -29,13 +29,14 @@ const SECTION_WORDS: Partial<Record<SettingsId, string>> = {
   behavior: "sessions tasks task list needs you new tasks inbox behavior behaviour replies preferences import sessions",
   notifications: "notifications alerts push bell attention notify",
   app: "app language general help tour privacy developer links features modules optional",
+  keybindings: "keys keyboard shortcuts hotkeys keybindings rebind change key cheat sheet",
   people: "team people members users add person invite colleague teammate join admin login",
   care: "care health bugs repair failures nightly updates update version channel server updates self heal maintenance bug report issue feedback idea github problem system",
   accounts: "claude anthropic login subscription models providers api key llm ai",
   providers: "claude anthropic models providers",
   import: "import move bring setup from my computer connectors keys memory rules claude.md git export-to migrate",
   places: "environments places servers devices where agents run map machines ssh hosts remote placement load capacity network server address join add phone add computer shared links mesh connect switch",
-  usage: "usage costs cost spend limits tokens price money billing",
+  usage: "ai cost costs usage spend tokens price money billing pay paid",
   load: "cpu memory ram disk busy slow server size upgrade bigger cores capacity performance history",
   logins: "connectors integrations mcp tools sign in keys apps services",
   connectors: "connectors integrations mcp tools folder apps services",
@@ -103,16 +104,17 @@ export const SETTINGS_INDEX: SettingsEntry[] = [
   { section: "voice", label: "Clean up transcripts", group: "Advanced", words: "cleanup clean-up polish punctuation ai sonnet haiku model" }, // i18n-ignore
   { section: "voice", label: "Clean-up model", group: "Advanced", words: "cleanup clean-up model sonnet haiku openrouter recommended" }, // i18n-ignore
   // App
-  { section: "app", label: "App", words: "app language developer links help shortcuts tour privacy" }, // i18n-ignore
+  { section: "app", label: "App", words: "app language developer links help tour privacy" }, // i18n-ignore
   { section: "app", label: "Language", words: "english german deutsch sprache ui language translate" }, // i18n-ignore
   { section: "app", label: "Developer tools", words: "developer coding code git folders branches terminal changes places models compact programmer" }, // i18n-ignore
   { section: "app", label: "Links", words: "open links browser" }, // i18n-ignore
   { section: "app", label: "Open links in", group: "Links", words: "links browser server browser this device ask", only: ["server"] }, // i18n-ignore
   { section: "app", label: "Help" }, // i18n-ignore
-  { section: "app", label: "Keyboard shortcuts", group: "Help", words: "keys hotkeys keybindings shortcuts cheat sheet" }, // i18n-ignore
-  { section: "app", label: "Shortcut hints", group: "Help", words: "key hints tips keyboard" }, // i18n-ignore
   { section: "app", label: "Welcome tour", group: "Help", words: "onboarding intro tutorial start" }, // i18n-ignore
   { section: "app", label: "Privacy policy", group: "Help", words: "privacy data protection gdpr dsgvo policy legal" }, // i18n-ignore
+  // Keybindings (web/keymap.ts)
+  { section: "keybindings", label: "Keybindings", words: "keys keyboard shortcuts hotkeys keybindings rebind change key cheat sheet" }, // i18n-ignore
+  { section: "keybindings", label: "Shortcut hints", words: "key hints tips keyboard" }, // i18n-ignore
   // Care (docs/care.md)
   { section: "care", label: "Updates", words: "update upgrade new version reload build number about release desktop app server which version behind" }, // i18n-ignore
   { section: "care", label: "Update settings", words: "update channel automatic versions devices" }, // i18n-ignore
@@ -176,16 +178,11 @@ export const SETTINGS_INDEX: SettingsEntry[] = [
   { section: "memory", label: "Notes to clean up", group: "Advanced", words: "to tidy duplicates clean up lint stale" }, // i18n-ignore
   { section: "memory", label: "Trash", group: "Advanced", words: "restore forgotten deleted undo" }, // i18n-ignore
   // Usage
-  { section: "usage", label: "Limits", words: "reset resets 5 hour week weekly limit when until time claude account remaining left", find: "Limits" }, // i18n-ignore
+  { section: "usage", label: "What you pay", words: "total cost money spend paid plans subscriptions pay per use api prices value bill" }, // i18n-ignore
+  { section: "usage", label: "By provider", words: "providers claude codex antigravity openrouter ollama local plan subscription pick plan max pro price" }, // i18n-ignore
   { section: "usage", label: "Per day", words: "daily month calendar chart history day by day" }, // i18n-ignore
   { section: "usage", label: "Per person", words: "people team cost", only: ["mp"] }, // i18n-ignore
-  { section: "usage", label: "Subscriptions", words: "plan subscription max pro price set plan", find: "Subscriptions" }, // i18n-ignore
-  { section: "usage", label: "Pay-per-use costs", words: "paid per use api cost paid money spend" }, // i18n-ignore
-  { section: "usage", label: "Most expensive tasks", words: "top tasks expensive biggest tasks" }, // i18n-ignore
-  { section: "usage", label: "Per kind", group: "Details", words: "tasks workflows subagents orchestrator" }, // i18n-ignore
-  { section: "usage", label: "Per category", group: "Details", words: "coding ops research category" }, // i18n-ignore
-  { section: "usage", label: "Why the limits fill fast", group: "Details", words: "limits why usage high context cache" }, // i18n-ignore
-  { section: "usage", label: "What the cost pays for", group: "Details", words: "cache read write output input night" }, // i18n-ignore
+  { section: "usage", label: "Per task", words: "top tasks expensive biggest tasks most" }, // i18n-ignore
   { section: "load", label: "CPU and memory", words: "cpu memory ram chart busy limit history upgrade size" }, // i18n-ignore
   // Connectors (several people: one page)
   { section: "logins", label: "Needs you", words: "broken connector sign in again failed check needs you", only: ["mp"] }, // i18n-ignore

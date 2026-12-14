@@ -3,7 +3,7 @@ package dev.taskdesk.mobile
 /**
  * Android's Settings as a plain list: the profile entry, the root's groups and sections in their order, and for every
  * page (Profile, Sessions, Notifications, Voice, App, AI providers, Memory, Connectors, Passwords and keys (Keys inside it), Agent
- * browser, Chat apps, Webhooks, Your computer, Environments, Maintenance, Usage and costs, Team) their group
+ * browser, Chat apps, Webhooks, Your computer, Environments, Maintenance, AI cost, Team) their group
  * titles and row labels in order. web/settings.cases.json
  * is the spec (the same Settings on web, iPhone and Android; web/settingstree.ts and ios/Taskdesk/SettingsTree.swift keep
  * their own list); SettingsTreeTest checks this one against the spec's "android" entries. The screens read their headers
@@ -38,7 +38,7 @@ object SettingsTree {
         Section("app", "App", "Preferences"),
         Section("accounts", "AI providers", "AI agents"),
         Section("memory", "Memory", "AI agents"),
-        Section("usage", "Usage and costs", "AI agents"),
+        Section("usage", "AI cost", "AI agents"),
         Section("connectors", "Connectors", "Connections"),
         Section("passwords", "Passwords and keys", "Connections"),
         Section("secrets", "Keys", "Connections", parent = "passwords"),
@@ -293,27 +293,19 @@ object SettingsTree {
         )
     }
 
-    /** Settings › Usage and costs (UsageReportScreen). */
+    /** Settings › AI cost (UsageReportScreen). */
     object Usage {
-        const val LIMITS = "Limits"
+        const val WHAT_YOU_PAY = "What you pay"
+        const val BY_PROVIDER = "By provider"
         const val PER_DAY = "Per day"
         const val PER_PERSON = "Per person"
-        const val SUBSCRIPTIONS = "Subscriptions"
-        const val PAID_PER_USE = "Pay-per-use costs"
-        const val TOP_TASKS = "Most expensive tasks"
-        const val DETAILS = "Details"
-        const val PER_KIND = "Per kind"
-        const val PER_CATEGORY = "Per category"
-        const val WHY_FAST = "Why the limits fill fast"
-        const val COST_PARTS = "What the cost pays for"
+        const val PER_TASK = "Per task"
         val groups = listOf(
-            Group(LIMITS, emptyList()),
+            Group(WHAT_YOU_PAY, emptyList()),
+            Group(BY_PROVIDER, emptyList()),
             Group(PER_DAY, emptyList()),
             Group(PER_PERSON, emptyList()),
-            Group(SUBSCRIPTIONS, emptyList()),
-            Group(PAID_PER_USE, emptyList()),
-            Group(TOP_TASKS, emptyList()),
-            Group(DETAILS, listOf(PER_KIND, PER_CATEGORY, WHY_FAST, COST_PARTS)),
+            Group(PER_TASK, emptyList()),
         )
     }
 

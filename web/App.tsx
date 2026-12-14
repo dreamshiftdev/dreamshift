@@ -1,4 +1,6 @@
 import { ariaKeys, keyText, modKey } from "./keys.ts";
+import { setCustomKeys, type KeyAction } from "./keymap.ts";
+import { KeybindingsPage } from "./Keybindings.tsx";
 import { keyAway } from "./surface.tsx";
 import { StarPrompt, StarTick } from "./StarPrompt.tsx";
 import { noteSent } from "./star.ts";
@@ -21,18 +23,18 @@ import { chatLoadError, openChatToLoad, reloadOnReconnect } from "./chatload.ts"
 import { CHAT_TAIL } from "./chattail.ts";
 import { reportError } from "./errors.ts";
 import { OPEN_FIND, fold, hasFolded } from "./find.ts";
+import { TO_NEWEST } from "./ChatScroll.tsx";
 import { hasPr, prQuery } from "./prs.ts";
 import { askArchive, foundInArchive, type ArchiveFound } from "./tasksearch.ts";
 import {
   AccountSwitch,
   TaskModel,
   CommandPalette,
-  Help,
   RemindDialog,
   type PaletteCommand,
 } from "./dialogs.tsx";
 import { AddServerDialog, SERVER_PICK_KEY, serverCommands, serverKeyLabel, useServers } from "./ServerSwitch.tsx";
-import { here, setMode } from "./mode.ts";
+import { here, isServerMode, setMode } from "./mode.ts";
 import { VOICE_CANCEL, VOICE_RETRY, VOICE_SETTING } from "./Voice.tsx";
 import { getCaps, has, setCaps, type Caps, type ServerCaps } from "./caps.ts";
 import { canNotify, newInNeedsInput, notifyNew, notifyTeammate } from "./notify.ts";
@@ -210,7 +212,6 @@ import { lazyPage } from "./lazypage.tsx";
 const DesignGallery = lazyPage(() => import("./DesignGallery.tsx").then((m) => m.DesignGallery));
 const VoicePage = lazyPage(() => import("./VoiceSettings.tsx").then((m) => m.VoicePage));
 const Onboarding = lazyPage(() => import("./Onboarding.tsx").then((m) => m.Onboarding));
-const EnvironmentsPage = lazyPage(() => import("./EnvironmentsMap.tsx").then((m) => m.EnvironmentsPage));
 const ModelsPage = lazyPage(() => import("./ModelsPage.tsx").then((m) => m.ModelsPage));
 const UsagePage = lazyPage(() => import("./Usage.tsx").then((m) => m.UsagePage));
 const PairPhone = lazyPage(() => import("./PairPhone.tsx").then((m) => m.PairPhone));
@@ -354,6 +355,15 @@ const store = {
     }
   },
 };
+
+/** Settings › Chat apps: each messenger's own mark on a small white tile (web/public/channels, as the Inbox), Email a mail icon. */
+function ChatLogo({ id }: { id: "whatsapp" | "telegram" | "slack" | "discord" | "email" }) {
+  return (
+    <span className="ib-ch logo chat-logo" aria-hidden>
+      {id === "email" ? I.mailUnread() : <img src={`/channels/${id}.svg`} alt="" draggable={false} />}
+    </span>
+  );
+}
 
 export function App() {
   const [serverTasks, setTasks] = useState<Task[]>([]);
@@ -508,7 +518,6 @@ export function App() {
   const takeDraft = useCallback((draft: Draft) => {
     setWaiting((list) => list.filter((d) => d !== draft));
   }, []);
-  const [help, setHelp] = useState(false);
   // Report a bug (web/BugReport.tsx): open with its picture, taken before the dialog shows.
   const [report, setReport] = useState<ReportOpen | null>(null);
   // The add-provider wizard (ProviderWizard.tsx), from ⌘K and the model picker's +.
@@ -528,7 +537,7 @@ export function App() {
   const [bugGithub, setBugGithub] = useState<{ repo: string; login: string | null } | null>(null);
   const [starOnSignIn, setStarOnSignIn] = useState(true);
   const [linkPicker, setLinkPicker] = useState(false);
-  // Settings (⌘,): one screen with every setting. The old dialogs (⇧A, ⇧M, ⇧L, ⇧D, ⇧I) are its sections now:
+  // Settings (⌘,): one screen with every setting. The old dialogs (⇧A, ⇧M, ⇧D, ⇧I) are its sections now:
   // their open flags say which section shows, and closing one closes Settings.
   // The big screens are pages with an address (web/route.ts): #/settings/<id>, #/setup, #/welcome, #/bots,
   // #/bots/new, #/bots/<id>. A reload keeps the page; Back and Esc go back. Opening one pushes it on the history,
@@ -584,13 +593,18 @@ export function App() {
   );
   const opener = (id: SettingsId) => (v: boolean) => setSettings(v ? id : null);
   // Settings beside the chat (⇧⌘,, the button in Settings' top bar): in the column right of the chat instead of over
-  // the whole window, so the task stays readable while a setting changes. Kept on this device; with no task open or
-  // on a phone Settings takes the window as before.
-  const [settingsBeside, setSettingsBesidePref] = useState(() => store.get("settings-beside") === "1");
-  const setSettingsBeside = useCallback((on: boolean) => {
-    store.set("settings-beside", on ? "1" : "0");
-    setSettingsBesidePref(on);
-  }, []);
+  // the whole window, so the task stays readable while a setting changes. Only for one opening: an agent that opens
+  // Settings for the person (open_artifact #/settings/…) or the person's own ⇧⌘, / beside button. Every other way in
+  // (⌘,, the profile menu, a link) opens full screen; closing Settings ends it. With no task open or on a phone
+  // Settings takes the window as before.
+  const [settingsBeside, setSettingsBeside] = useState(false);
+  // Ends with the opening: only when Settings goes from open to closed (it is set just before Settings opens).
+  const settingsOpen = !!settings;
+  const settingsWasOpen = useRef(settingsOpen);
+  useEffect(() => {
+    if (settingsWasOpen.current && !settingsOpen) setSettingsBeside(false);
+    settingsWasOpen.current = settingsOpen;
+  }, [settingsOpen]);
   const setSettingsBesideRef = useRef(setSettingsBeside);
   const setSettingsRef = useRef(setSettings);
   setSettingsRef.current = setSettings;
@@ -624,7 +638,7 @@ export function App() {
     return m;
   }, [inbox]);
   const listPage = todosPage || laterPage || flowsPage || inboxPage;
-  // New scheduled task (⇧⌘E, ⌘K, the Scheduled page's button): New task with its Repeat picker open (web/Repeat.tsx).
+  // New scheduled task (⌘K, the Scheduled page's button; ⇧⌘E on New task turns Repeat on): New task with its Repeat picker open (web/Repeat.tsx).
   const newScheduled = useCallback(() => {
     openRepeat();
     setCreating(true);
@@ -838,7 +852,7 @@ export function App() {
   // ⇧M in multiplayer shows the person's connectors; "Per folder" opens the folder rules.
   const folderRules = settings === "folders";
   const setFolderRules = useMemo(() => opener("folders"), []); // eslint-disable-line react-hooks/exhaustive-deps
-  // ⇧L Logins (multiplayer): my connector logins and keys; brokenLogins (the server's broken list) reloads the shared count (accessNeeds), which the sidebar shows.
+  // Logins (multiplayer, ⇧M): my connector logins and keys; brokenLogins (the server's broken list) reloads the shared count (accessNeeds), which the sidebar shows.
   const loginsOpen = settings === "logins";
   // ⌘K "Connector level…": Connectors opens with the first row's level form.
   const [loginsLevel, setLoginsLevel] = useState(false);
@@ -872,7 +886,7 @@ export function App() {
       }
     }
     setConnectorNotice({ ok, text: ok ? tr("{name}: signed in. Your sessions use it from their next turn.", { name }) : `${name}: ${q.get("error") || tr("the sign-in did not finish.")}` });
-    // Started from Logins (⇧L): back there; else ⇧M.
+    // Started from Logins: back there; else Connectors.
     if (store.get("loginsReturn") === name) {
       store.set("loginsReturn", "");
       setLoginsOpen(true);
@@ -2326,7 +2340,7 @@ export function App() {
         } else if (msg.type === "logins") {
           // My logins changed (server/logins.ts): the sidebar warning, and a notice when something newly broke.
           setBrokenLogins(Number(msg.broken) || 0);
-          if (msg.notice) flashRef.current(serverText(`Login needs you: ${msg.notice} · ⇧L`));
+          if (msg.notice) flashRef.current(serverText(`Login needs you: ${msg.notice} · ⇧M`));
         } else if (msg.type === "inbox") {
           // The Inbox changed (server/inbox.ts): the page and the sidebar's count read it again.
           window.dispatchEvent(new Event(INBOX_EVENT));
@@ -2380,6 +2394,11 @@ export function App() {
           // another task's agent never takes the person to its task (that felt like a jump to a random task).
           // `from`: the task whose agent asked (server/tools.ts `ui`).
           const from = String(msg.from ?? "");
+          // A widget page (server/tools.ts `widget`) also opens beside the chat, where there is room: on a phone or a
+          // narrow window the preview would take the chat's place, so it stays in the chat only.
+          // A widget of a task not on screen (a Bot, a scheduled run, the chat) waits in that task's Preview list: no
+          // note, no switch of the side panel (widgets come often and unasked, unlike the agent's open_artifact).
+          if (msg.widget && (window.matchMedia("(max-width: 700px)").matches || String(msg.from ?? msg.taskId ?? "") !== selectedRef.current)) return;
           if (from && from !== selectedRef.current) {
             if (msg.action === "open_artifact" && msg.taskId && msg.url && !String(msg.url).startsWith("#/settings")) setPreviewFor(msg.taskId, { label: msg.label ?? "", url: msg.url });
             else if (msg.action === "close_artifact" && msg.taskId) setPreviewFor(msg.taskId, null);
@@ -3785,7 +3804,6 @@ export function App() {
         id: "new-scheduled",
         label: tr("New scheduled task"),
         group: "Tasks",
-        keys: "⇧ ⌘ E",
         hint: tr("A task that runs again every day, weekday, week or month"),
         run: newScheduled,
       },
@@ -4474,7 +4492,7 @@ export function App() {
       },
       {
         id: "usage",
-        label: tr("Usage: where the limits go…"),
+        label: tr("AI cost: what the AI work costs…"),
         group: "Taskdesk",
         keys: "⇧ Y",
         hint: undefined,
@@ -4999,6 +5017,15 @@ export function App() {
         run: () => setSettings("email"),
       },
       {
+        id: "to-newest",
+        label: tr("Go to the newest message"),
+        group: "This task",
+        keys: "⌘ ↓",
+        hint: tr("Messages that came in while you read above"),
+        when: !!task,
+        run: () => window.dispatchEvent(new Event(TO_NEWEST)),
+      },
+      {
         id: "find",
         label: tr("Find in this task"),
         group: "This task",
@@ -5055,7 +5082,7 @@ export function App() {
         label: tr("Keyboard shortcuts"),
         group: "Taskdesk",
         keys: "?",
-        run: () => setHelp(true),
+        run: () => setSettings("keybindings"),
       },
       {
         id: "setup",
@@ -5259,7 +5286,6 @@ export function App() {
       const c = commands.find((x) => x.id === id);
       if (!c) return;
       setCreating(false);
-      setHelp(false);
       setAccounts(false);
       setLinkPicker(false);
       setRemind(false);
@@ -5381,6 +5407,52 @@ export function App() {
     return () => window.removeEventListener("keydown", onKey, true);
   }, [updateReady, updateNow, srvUpdater]);
 
+  // Keybindings (web/keymap.ts): the person's own keys, read again when their settings change (also by an agent).
+  useEffect(() => {
+    const load = () => api.settings().then((s) => setCustomKeys(s.keybindings ?? {}), () => {});
+    load();
+    window.addEventListener(SETTINGS_EVENT, load);
+    return () => window.removeEventListener(SETTINGS_EVENT, load);
+  }, []);
+  // Settings › Keybindings lists only the keys that work here (keymap.data.ts `feature`, `when`).
+  const keyShown = useCallback(
+    (a: KeyAction) => {
+      if (a.feature && !has(a.feature, caps)) return false;
+      switch (a.when) {
+        case "server":
+          return server;
+        case "not-server":
+          return !server;
+        case "multiplayer":
+          return mp;
+        case "bots":
+          return botsShown;
+        case "whatsapp":
+          return waOn;
+        case "electron-server":
+          return inElectron && server;
+        case "server-mode":
+          return isServerMode();
+        case "incognito":
+          return has("incognito", caps);
+        default:
+          return true;
+      }
+    },
+    [caps, server, mp, botsShown, waOn],
+  );
+  // Where the keys are: the page, the open Settings section, New task, an open task. The keymap's `where` selectors
+  // read these (keymap.data.ts), so a page's own key changes only there.
+  useEffect(() => {
+    const b = document.body.dataset;
+    b.page = route.page;
+    if (settings) b.settings = settings;
+    else delete b.settings;
+    if (creating) b.creating = "";
+    else delete b.creating;
+    if (task) b.task = "";
+    else delete b.task;
+  }, [route.page, settings, creating, task]);
   // Keyboard.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -5457,16 +5529,9 @@ export function App() {
         setCreating(true);
         return;
       }
-      // ⇧⌘E: a new task that repeats (New task itself handles it while open; a selected task opens its effort picker).
-      if (!e.defaultPrevented && modKey(e) && e.shiftKey && !e.altKey && e.key.toLowerCase() === "e" && !creating && !selectedRef.current) {
-        e.preventDefault();
-        newScheduled();
-        return;
-      }
       if (e.key === "Escape") {
         if (browserOpen && !browserDockMode) return; // the full-screen browser handles its own Escape
         if (creating) setCreating(false);
-        else if (help) setHelp(false);
         else if (settings && !keyAway()) {
           // A dialog over Settings (add a provider, a key) closes first; the embedded dialogs handle their own Esc.
           if (!document.querySelector(".scrim")) setSettings(null);
@@ -5501,7 +5566,6 @@ export function App() {
       if (
         e.defaultPrevented ||
         isTyping() ||
-        help ||
         linkPicker ||
         // Beside the chat, Settings (and its sections) take the keys only while the person works in it.
         (settings && !keyAway()) ||
@@ -5597,9 +5661,7 @@ export function App() {
       else if (sk === "J" && !phone) act(() => showSide());
       else if (sk === "A") act(() => setAccounts(true));
       else if (sk === "Y") act(() => setSettings("usage"));
-      else if (sk === "J") act(() => setSettings("memory"));
       else if (sk === "M") act(() => setConnectors(true));
-      else if (sk === "L" && mp) act(() => setLoginsOpen(true));
       else if (sk === "D" && server) act(() => setMacOpen(true));
       else if (sk === "I" && has("iphone", caps)) act(() => setPairOpen(true));
       else if (sk === "Q") act(() => void openReport({ task: task?.id ?? null }));
@@ -5660,7 +5722,7 @@ export function App() {
       // The right panel: + the launcher (every tool and its key), − closes the tab on screen.
       else if (e.key === "+" && task && !creating) act(openLauncher);
       else if (e.key === "-" && panelActiveRef.current) act(closeActiveTab);
-      else if (e.key === "?") act(() => setHelp(true));
+      else if (e.key === "?") act(() => setSettings("keybindings"));
       else if (/^[1-9]$/.test(e.key) && task) act(() => window.dispatchEvent(new CustomEvent(DOCK_KEY, { detail: Number(e.key) }))); // the open card (Dock.tsx)
     };
     window.addEventListener("keydown", onKey);
@@ -5691,7 +5753,6 @@ export function App() {
     onlyMine,
     server,
     creating,
-    help,
     linkPicker,
     accounts,
     connectors,
@@ -5820,7 +5881,7 @@ export function App() {
     tr,
     {
       accounts: { keys: "⇧A" },
-      memory: { keys: "⇧J" },
+      memory: {},
       // Listed also while the assistant is off: its switch sits on top of the page (a module goes with its domain).
       chats: chatApps.length ? { state: chatsWarn ? "Needs you" : chatsLinked ? tr("{n} linked", { n: chatsLinked }) : undefined, warn: chatsWarn } : assistantOn ? {} : { state: tr("Off") },
       connectors: mp ? { id: "logins", keys: "⇧M", state: accessNeeds.connectors ? tr("{n} need you", { n: accessNeeds.connectors }) : undefined, warn: accessNeeds.connectors > 0 } : { keys: "⇧M" },
@@ -5851,7 +5912,7 @@ export function App() {
       browser: server && has("browser", caps) ? [{ id: "browser-sites" as const, label: tr("Network exit per site") }] : [],
     },
   );
-  // Several people have one connector page (as on the phone): ⇧M and ⇧L both open it. Sections merged into another
+  // Several people have one connector page (as on the phone): ⇧M opens it. Sections merged into another
   // one open that one.
   // Old ids: Updates and system and Optional features were split by domain (#/settings/general opens the list).
   const MOVED: Partial<Record<SettingsId, SettingsId>> = { reports: "care", general: "behavior", features: "app", network: "places", ...(mp ? { connectors: "logins" as const } : {}) };
@@ -5864,7 +5925,7 @@ export function App() {
     setSettings(null);
     void startTerm(label, call, true);
   };
-  // Pages inside a section open from a row under its title (never tabs over the title): Load in Usage and costs, Keys
+  // Pages inside a section open from a row under its title (never tabs over the title): Load in Environments, Keys
   // in Passwords and keys, the phone app in Environments. Each page has a back link to its section (`parent`).
   const loadRow = <SubpageRow label={tr("Load")} status={server ? tr("Is this server big enough for its agents?") : tr("Is this computer big enough for its agents?")} keys="G L" onOpen={() => setSettings("load")} />;
   const phoneRow = has("iphone", caps) && (placesShown || caps.mesh) && <SubpageRow label={tr("Phone app")} status={tr("Pair your phone: tasks, cards and approvals on the go")} keys="⇧I" onOpen={() => setSettings("phone")} />;
@@ -6104,11 +6165,6 @@ export function App() {
             </SetGroup>
             )}
             <SetGroup title={tr("Help")}>
-              <SetRow label={tr("Keyboard shortcuts")}>
-                <Button size="sm" onClick={() => setHelp(true)} tip={tr("Show · ?")} kbd="?">
-                  {tr("Show")}</Button>
-              </SetRow>
-              <SetSwitch label={tr("Shortcut hints")} tip={tr("After a click on a main action (Archive, Later, the mic, …) its key shows for a moment; rarely, and no more once you use the key; this device")} on={keyHints} onChange={toggleKeyHints} />
               <SetRow label={tr("Welcome tour")}>
                 <Button size="sm" onClick={() => setTour(true)}>
                   {tr("Start##verb")}
@@ -6121,6 +6177,15 @@ export function App() {
               </SetRow>
             </SetGroup>
           </>
+        );
+      case "keybindings":
+        // Every shortcut and the person's own keys (Keybindings.tsx, keymap.ts); `?` opens it.
+        return (
+          <KeybindingsPage
+            flash={flash}
+            shown={keyShown}
+            hints={<SetSwitch label={tr("Shortcut hints")} tip={tr("After a click on a main action (Archive, Later, the mic, …) its key shows for a moment; rarely, and no more once you use the key; this device")} on={keyHints} onChange={toggleKeyHints} />}
+          />
         );
       case "people":
         return <PeoplePage flash={flash} />;
@@ -6260,7 +6325,7 @@ export function App() {
         return (
           <>
           <UsagePage
-            top={placesShown ? undefined : loadRow}
+            onLimits={() => setSettings("accounts")}
             onOpenTask={(id) => {
               const t = tasksRef.current.find((x) => x.id === id);
               if (!t) return;
@@ -6311,12 +6376,12 @@ export function App() {
           cloneElement(accountSwitch, { providersOnly: true })
         );
       case "places":
-        // Where agents run (the map or list, where new tasks go, whether the machine is big enough), then how your
+        // Where agents run (the list of machines, where new tasks go, whether the machine is big enough), then how your
         // devices reach Taskdesk: the Taskdesk network (another phone or computer joins it), this device's servers,
         // and SSH and shared links under Advanced; without the network the phone app pairs on its own page.
         return (
           <>
-            {placesShown ? <EnvironmentsPage flash={flash} /> : <SetTitle title={tr("Environments")} />}
+            {placesShown ? <PlacesDialog onClose={closeSettings} onDone={flash} title={tr("Environments")} /> : <SetTitle title={tr("Environments")} />}
             {placesShown && server && <ComputerPlacement />}
             {placesShown && <SetGroup>{loadRow}</SetGroup>}
             {networkShown && (caps.mesh ? <NetworkPage flash={flash} servers={serverGroup} /> : <>{phoneRow && <SetGroup title={tr("Taskdesk network")}>{phoneRow}</SetGroup>}{serverGroup}</>)}
@@ -6399,7 +6464,7 @@ export function App() {
             <SetGroup>
               {featureSwitch("assistant")}
               {chatApps.map((c) => (
-                <SetRow key={c.id} label={c.label}>
+                <SetRow key={c.id} label={<span className="row-person"><ChatLogo id={c.id} /> {c.label}</span>}>
                   {c.state && c.state !== "Not linked" && <Badge tone={c.warn ? "warn" : c.state === "Linked" ? "ok" : "now"}>{tr(c.state)}</Badge>}
                   <Button size="sm" onClick={() => setSettings(c.id)} tip={c.keys ? tr("Open · {keys}", { keys: c.keys }) : undefined}>
                     {tr(c.state === "Linked" || c.warn ? "Open" : "Set up")} ›
@@ -7285,10 +7350,10 @@ export function App() {
           if (!conn && !keys) return null;
           const text = !keys ? (conn === 1 ? tr("A connector needs you") : tr("{n} connectors need you", { n: conn })) : !conn ? (keys === 1 ? tr("A key needs you") : tr("{n} keys need you", { n: keys })) : conn === 1 && keys === 1 ? tr("A key and a connector need you") : tr("{n} keys and connectors need you", { n: conn + keys });
           return (
-            <button type="button" className="logins-warn" onClick={() => (conn ? setLoginsOpen(true) : setSettings("secrets"))} data-tip={conn ? tr("Connectors · ⇧L") : tr("Keys · G K")} aria-keyshortcuts={conn ? ariaKeys("⇧L") : undefined}>
+            <button type="button" className="logins-warn" onClick={() => (conn ? setLoginsOpen(true) : setSettings("secrets"))} data-tip={conn ? tr("Connectors · ⇧M") : tr("Keys · G K")} aria-keyshortcuts={conn ? ariaKeys("⇧M") : undefined}>
               <span className="team-state" />
               {text}
-              <Kbd hint>{conn ? "⇧L" : "G K"}</Kbd>
+              <Kbd hint>{conn ? "⇧M" : "G K"}</Kbd>
             </button>
           );
         })()}
@@ -7308,7 +7373,7 @@ export function App() {
             onLanguage={changeLanguage}
             onSettings={() => setSettings("general")}
             onModels={() => setAccounts(true)}
-            onShortcuts={() => setHelp(true)}
+            onShortcuts={() => setSettings("keybindings")}
             onTour={() => setTour(true)}
             onReport={() => void openReport({ task: task?.id ?? null })}
             onSignOut={servers.desktop ? servers.add : undefined}
@@ -7553,7 +7618,6 @@ export function App() {
           <IssuesPage side tasks={tasks} multi={mp} onOpenTask={todoProps.onOpen} flash={flash} onBack={() => setSide(false)} />
         </SidePane>
       )}
-      {help && <Help server={server} caps={caps} whatsapp={waOn} onClose={() => setHelp(false)} />}
       {addingProvider && <ProviderWizard onClose={() => (setAddingProvider(false), void refreshModels())} />}
       {report && (
         <BugReport

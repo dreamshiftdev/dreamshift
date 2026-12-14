@@ -38,6 +38,7 @@ import { readLoginToken as readVaultToken } from './tokenstore.ts';
 import { setAside } from './setaside.ts';
 import type { ImportedItem } from './pwimport.ts';
 import { suggestProtected, type SplitSuggestion } from './pwsplit.ts';
+import { OWN as KIT_OWN_SERVICES } from '../kit/lib/secrets.mjs';
 
 export type Level = 'free' | 'approval' | 'never';
 export const LEVELS: Level[] = ['free', 'approval', 'never'];
@@ -53,6 +54,26 @@ const SECRET_FIELDS = ['username', 'password', 'otp', 'notes', 'card', 'passkey'
 /** A secret's name for scripts (`taskdesk secret get NAME`, an env name) and its Keychain-style service. */
 export const SECRET_NAME = /^[A-Za-z0-9][A-Za-z0-9._@-]{0,199}$/;
 export const SECRET_SERVICE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$/;
+/** The service every key of the kit itself has. */
+export const DEFAULT_SERVICE = 'taskdesk';
+/** The kit's own entries: they stay in the kit's local store (the link to this service, the gateway key). */
+export const KIT_OWN: ReadonlySet<string> = new Set(['TASKDESK_KIT_VAULT', 'TASKDESK_KIT_GATEWAY_TOKEN', 'GITHUB_APP_TOKEN']);
+/** Services the kit and the app keep for themselves (kit/lib/secrets.mjs OWN: accounts, backups, Chrome cookies, the
+ *  vaults' own keys, the Claude logins the app adds, server/accounts.ts LOCAL_TOKENS): never a secret in a vault. */
+export const OWN_SERVICES: ReadonlySet<string> = KIT_OWN_SERVICES;
+/** A sealed connector's sign-in (connseal.ts): an item in the person's vault that asks, but no key: only Taskdesk
+ *  writes it, no program or agent reads, lists, sets or deletes it. */
+export const CRED_SERVICE = 'taskdesk-connector';
+
+/** Why a secret may not have this name and service, or null. `own`: Taskdesk itself writes a connector's sign-in.
+ *  Every way a secret gets its name runs it (secrets.ts checkName, and putItem for an item from the API), so an item
+ *  saved as a password can never pose as one of these. */
+export function reservedSecret(name: string, service: string, own = false): string | null {
+  if (service === DEFAULT_SERVICE && KIT_OWN.has(name)) return `${name} is the kit's own and stays on its computer.`;
+  if (OWN_SERVICES.has(service)) return `${service} is Taskdesk's own and stays on its computer.`;
+  if (service === CRED_SERVICE && !own) return `${service} holds connector sign-ins: Taskdesk keeps them (Settings › Connectors).`;
+  return null;
+}
 /** What the server keeps in the clear about a secret (never its value). */
 export type SecretMeta = {
   /** The name scripts and agents use: `taskdesk secret get LINEAR_API_KEY`. */
@@ -366,21 +387,23 @@ export function cleanPasskey(v: unknown): Passkey {
 }
 
 /** A secret's metadata as given (name, service; a check or a use only from Taskdesk itself), merged into what it had. */
-function cleanSecretMeta(v: unknown, had?: SecretMeta): SecretMeta {
+function cleanSecretMeta(v: unknown, had?: SecretMeta, own = false): SecretMeta {
   const o = (v && typeof v === 'object' ? v : {}) as Record<string, unknown>;
   const name = typeof o.name === 'string' ? o.name.trim() : had?.name;
-  const service = typeof o.service === 'string' && o.service.trim() ? o.service.trim() : (had?.service ?? 'taskdesk');
+  const service = typeof o.service === 'string' && o.service.trim() ? o.service.trim() : (had?.service ?? DEFAULT_SERVICE);
   if (!name || !SECRET_NAME.test(name)) throw new Error('A secret\'s name has letters, digits and . _ @ - only (like LINEAR_API_KEY).');
   if (!SECRET_SERVICE.test(service)) throw new Error('Not a service name.');
+  const reserved = reservedSecret(name, service, own);
+  if (reserved) throw new Error(reserved);
   const out: SecretMeta = { ...had, name, service };
   if (typeof o.from === 'string') out.from = o.from.slice(0, 60);
   return out;
 }
 
 /** Adds an item, or changes the given parts of one (`id`). A secret field set to "" is removed; one left out stays. */
-export function putItem(person: string, slug: unknown, input: ItemInput & { id?: unknown }, source?: string, now = Date.now()): StoredItem {
+export function putItem(person: string, slug: unknown, input: ItemInput & { id?: unknown }, source?: string, now = Date.now(), own = false): StoredItem {
   const v = mustRead(person, slug);
-  const it = applyItem(person, v, input, source, now);
+  const it = applyItem(person, v, input, source, now, undefined, own);
   write(person, v);
   publishIndex(person, v);
   return it;
@@ -394,7 +417,7 @@ export function trimHistory<T extends { agent?: true }>(all: T[], max = 10): T[]
   return out.slice(0, max);
 }
 
-function applyItem(person: string, v: StoredVault, input: ItemInput & { id?: unknown }, source: string | undefined, now: number, newIdGiven?: string): StoredItem {
+function applyItem(person: string, v: StoredVault, input: ItemInput & { id?: unknown }, source: string | undefined, now: number, newIdGiven?: string, own = false): StoredItem {
   const had = typeof input.id === 'string' ? v.items.find((i) => i.id === input.id) : source ? v.items.find((i) => i.source === source) : undefined;
   if (typeof input.id === 'string' && !had) throw new Error('No such item.');
   if (!had && v.items.length >= MAX_ITEMS) throw new Error(`A vault holds at most ${MAX_ITEMS} items.`);
@@ -446,12 +469,12 @@ function applyItem(person: string, v: StoredVault, input: ItemInput & { id?: unk
   if (input.value !== undefined && input.value !== null) {
     if (typeof input.value !== 'string') throw new Error('value must be text.');
     // A connector's sign-in (secrets.ts CRED_SERVICE: a token cache) may be larger than a key.
-    const max = ((input.secret as { service?: unknown } | null | undefined) ?? it.secret)?.service === 'taskdesk-connector' ? 256 : 64;
+    const max = ((input.secret as { service?: unknown } | null | undefined) ?? it.secret)?.service === CRED_SERVICE ? 256 : 64;
     if (input.value.length > max * 1024 || input.value.includes('\0')) throw new Error('That is not a key.');
     if (input.value === '') delete it.fields.value;
     else it.fields.value = sealField(person, v, it.id, 'value', input.value);
   }
-  if (input.secret !== undefined && input.secret !== null) it.secret = cleanSecretMeta(input.secret, it.secret);
+  if (input.secret !== undefined && input.secret !== null) it.secret = cleanSecretMeta(input.secret, it.secret, own);
   if (it.kind === 'secret' && !it.secret) throw new Error('A secret needs a name (like LINEAR_API_KEY).');
   if (input.passkey !== undefined && input.passkey !== null) {
     if (input.passkey === '') delete it.fields.passkey;

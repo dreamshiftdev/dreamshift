@@ -40,7 +40,7 @@ enum SettingsTree {
         Entry(id: "app", label: "App", group: "Preferences", icon: "square.grid.2x2"), // i18n-ignore
         Entry(id: "accounts", label: "AI providers", group: "AI agents", icon: "sparkles"), // i18n-ignore
         Entry(id: "memory", label: "Memory", group: "AI agents", icon: "brain"), // i18n-ignore
-        Entry(id: "usage", label: "Usage and costs", group: "AI agents", icon: "gauge.with.dots.needle.50percent"), // i18n-ignore
+        Entry(id: "usage", label: "AI cost", group: "AI agents", icon: "gauge.with.dots.needle.50percent"), // i18n-ignore
         Entry(id: "connectors", label: "Connectors", group: "Connections", icon: "point.3.connected.trianglepath.dotted"), // i18n-ignore
         Entry(id: "passwords", label: "Passwords and keys", group: "Connections", icon: "lock.shield"), // i18n-ignore
         Entry(id: "secrets", label: "Keys", group: "Connections", icon: "key", parent: "passwords"), // i18n-ignore
@@ -295,27 +295,19 @@ enum SettingsTree {
         ]
     }
 
-    /// Settings › Usage and costs (`UsageReportView`).
+    /// Settings › AI cost (`UsageReportView`).
     enum Usage {
-        static let limits = "Limits" // i18n-ignore
+        static let whatYouPay = "What you pay" // i18n-ignore
+        static let byProvider = "By provider" // i18n-ignore
         static let perDay = "Per day" // i18n-ignore
         static let perPerson = "Per person" // i18n-ignore
-        static let subscriptions = "Subscriptions" // i18n-ignore
-        static let paidPerUse = "Pay-per-use costs" // i18n-ignore
-        static let topTasks = "Most expensive tasks" // i18n-ignore
-        static let details = "Details" // i18n-ignore
-        static let perKind = "Per kind" // i18n-ignore
-        static let perCategory = "Per category" // i18n-ignore
-        static let whyFast = "Why the limits fill fast" // i18n-ignore
-        static let costParts = "What the cost pays for" // i18n-ignore
+        static let perTask = "Per task" // i18n-ignore
         static let groups = [
-            Group(title: limits, rows: []),
+            Group(title: whatYouPay, rows: []),
+            Group(title: byProvider, rows: []),
             Group(title: perDay, rows: []),
             Group(title: perPerson, rows: []),
-            Group(title: subscriptions, rows: []),
-            Group(title: paidPerUse, rows: []),
-            Group(title: topTasks, rows: []),
-            Group(title: details, rows: [perKind, perCategory, whyFast, costParts]),
+            Group(title: perTask, rows: []),
         ]
     }
 

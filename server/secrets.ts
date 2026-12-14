@@ -16,10 +16,10 @@
 import { getTask } from './store.ts';
 import { isMultiplayer } from './people.ts';
 import { caps } from './mode.ts';
-import { type Level, type StoredItem, type StoredVault, LEVELS, SECRET_NAME, SECRET_SERVICE, archivedSecretOf, createVault, deleteItem, hasDevice, moveItem, noteSecret, openSecretValue, putItem, secretItemsOf, storedVaults } from './pwstore.ts';
+import { type Level, type StoredItem, type StoredVault, CRED_SERVICE, DEFAULT_SERVICE, KIT_OWN, LEVELS, OWN_SERVICES, SECRET_NAME, SECRET_SERVICE, archivedSecretOf, reservedSecret, createVault, deleteItem, hasDevice, moveItem, noteSecret, openSecretValue, putItem, secretItemsOf, storedVaults } from './pwstore.ts';
 import { activeSecretValue, requestSecret, waitForLogin, getLoginGrant } from './sitelogins.ts';
 import { readProviderKey } from './tokenstore.ts';
-import { OWN as KIT_OWN_SERVICES, keychainRead, setLocalOnly } from '../kit/lib/secrets.mjs';
+import { keychainRead, setLocalOnly } from '../kit/lib/secrets.mjs';
 import { mcpTokenOk } from './authz.ts';
 import { checkFor, headersFor } from '../kit/lib/secretcheck.mjs';
 
@@ -31,12 +31,9 @@ setLocalOnly(true);
 export const OLD_STORES_UNTIL = '2027-06-30';
 export const oldStoresRead = (now = Date.now()) => now < Date.parse(`${OLD_STORES_UNTIL}T00:00:00Z`);
 
-export const DEFAULT_SERVICE = 'taskdesk';
-/** The kit's own entries: they stay in the kit's local store (the link to this service, the gateway key). */
-export const KIT_OWN = new Set(['TASKDESK_KIT_VAULT', 'TASKDESK_KIT_GATEWAY_TOKEN', 'GITHUB_APP_TOKEN']);
-/** Services the kit and the app keep for themselves (kit/lib/secrets.mjs OWN: accounts, backups, Chrome cookies, the
- *  vaults' own keys, the Claude logins the app adds, server/accounts.ts LOCAL_TOKENS): never a secret in a vault. */
-export const OWN_SERVICES: ReadonlySet<string> = KIT_OWN_SERVICES;
+// The service of the kit's keys, the kit's own entries, Taskdesk's own services and the connector sign-ins' service
+// live in pwstore.ts (its putItem refuses them too); exported here as before.
+export { CRED_SERVICE, DEFAULT_SERVICE, KIT_OWN, OWN_SERVICES };
 /** The name a new secrets vault gets per level (the person may rename it; found again by its secrets). */
 const VAULT_NAMES: Record<Level, string> = { free: 'Keys', approval: 'Keys (asks you)', never: 'Keys (never for agents)' };
 
@@ -46,18 +43,13 @@ const meta = (f: Found) => f.item.secret!;
 /** A person's key in pwstore (single-user: ''). */
 export const pw = (person: string | null | undefined) => (isMultiplayer() ? (person ?? '') : '');
 
-/** A sealed connector's sign-in (connseal.ts): an item in the person's vault that asks, but no key: only Taskdesk
- *  writes it, no program or agent reads, lists, sets or deletes it. */
-export const CRED_SERVICE = 'taskdesk-connector';
-
 export function checkName(name: unknown, service: unknown = DEFAULT_SERVICE, own = false): { name: string; service: string } {
   const n = typeof name === 'string' ? name.trim() : '';
   const s = typeof service === 'string' && service.trim() ? service.trim() : DEFAULT_SERVICE;
   if (!SECRET_NAME.test(n)) throw new Error('A secret name has letters, digits and . _ @ - only (like LINEAR_API_KEY).');
   if (!SECRET_SERVICE.test(s)) throw new Error('Not a service name.');
-  if (s === DEFAULT_SERVICE && KIT_OWN.has(n)) throw new Error(`${n} is the kit's own and stays on its computer.`);
-  if (OWN_SERVICES.has(s)) throw new Error(`${s} is Taskdesk's own and stays on its computer.`);
-  if (s === CRED_SERVICE && !own) throw new Error(`${s} holds connector sign-ins: Taskdesk keeps them (Settings › Connectors).`);
+  const reserved = reservedSecret(n, s, own);
+  if (reserved) throw new Error(reserved);
   return { name: n, service: s };
 }
 

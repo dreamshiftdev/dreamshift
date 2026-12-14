@@ -70,7 +70,7 @@ class SettingsActions(
     /** Settings › Passwords and keys (ProtectedScreen); null in the demo. */
     val passwords: (() -> Unit)? = null,
     val computer: (() -> Unit)? = null,
-    /** Settings › Usage and costs: what the work cost (UsageReportScreen). */
+    /** Settings › AI cost: what the AI work costs (UsageReportScreen). */
     val usageReport: (() -> Unit)? = null,
     /** Add a Claude account or a provider key (AddAccountScreen); a shared server or a single computer (Me.addsAccounts). */
     val addAccount: (() -> Unit)? = null,
