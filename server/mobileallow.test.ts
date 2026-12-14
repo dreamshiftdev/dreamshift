@@ -211,8 +211,10 @@ test('Settings parity: the phone reads and changes what the web shows on AI prov
   assert.equal(ok('POST', '/api/use/x'), false);
   // Passwords and keys: the vault list, a new vault, import (preview first), copy a connected vault in.
   assert.equal(ok('GET', '/api/passwords'), true);
-  for (const p of ['vault', 'preview', 'import', 'copy', 'stop-sync']) assert.equal(ok('POST', `/api/passwords/${p}`), true, p);
-  for (const p of ['reveal', 'code', 'item', 'delete-item', 'delete-vault', 'level', 'rename', 'move', 'move-many', 'generate']) assert.equal(ok('POST', `/api/passwords/${p}`), false, p);
+  // A vault's page: Rename and Delete vault (an item's archive, restore and delete for good go through /api/vault/passwords).
+  for (const p of ['vault', 'preview', 'import', 'copy', 'stop-sync', 'rename', 'delete-vault']) assert.equal(ok('POST', `/api/passwords/${p}`), true, p);
+  for (const p of ['reveal', 'code', 'item', 'delete-item', 'restore-item', 'level', 'move', 'move-many', 'generate']) assert.equal(ok('POST', `/api/passwords/${p}`), false, p);
+  assert.equal(ok('GET', '/api/passwords/rename'), false);
   assert.equal(ok('GET', '/api/passwords/work/items'), false);
   assert.equal(ok('POST', '/api/passwords'), false);
   // Your computer › Your Chrome and Import from your computer.

@@ -1,4 +1,5 @@
 import { ariaKeys, keyText, isPanelKey, modKey } from "./keys.ts";
+import { environmentsAction } from "./envaction.ts";
 import { setCustomKeys, type KeyAction } from "./keymap.ts";
 import { KeybindingsPage } from "./Keybindings.tsx";
 import { keyAway } from "./surface.tsx";
@@ -34,7 +35,7 @@ import {
   type PaletteCommand,
 } from "./dialogs.tsx";
 import { AddServerDialog, SERVER_PICK_KEY, serverCommands, serverKeyLabel, useServers } from "./ServerSwitch.tsx";
-import { here, isServerMode, setMode } from "./mode.ts";
+import { here, hubLabel, isServerMode, setMode } from "./mode.ts";
 import { VOICE_CANCEL, VOICE_RETRY, VOICE_SETTING } from "./Voice.tsx";
 import { getCaps, has, setCaps, type Caps, type ServerCaps } from "./caps.ts";
 import { canNotify, newInNeedsInput, notifyNew, notifyTeammate } from "./notify.ts";
@@ -217,7 +218,7 @@ const Onboarding = lazyPage(() => import("./Onboarding.tsx").then((m) => m.Onboa
 const ModelsPage = lazyPage(() => import("./ModelsPage.tsx").then((m) => m.ModelsPage));
 const UsagePage = lazyPage(() => import("./Usage.tsx").then((m) => m.UsagePage));
 const PairPhone = lazyPage(() => import("./PairPhone.tsx").then((m) => m.PairPhone));
-const NetworkPage = lazyPage(() => import("./Network.tsx").then((m) => m.NetworkPage));
+const EnvironmentsPage = lazyPage(() => import("./Environments.tsx").then((m) => m.EnvironmentsPage));
 const PasswordsPage = lazyPage(() => import("./Passwords.tsx").then((m) => m.PasswordsPage));
 const SecretsPage = lazyPage(() => import("./Secrets.tsx").then((m) => m.SecretsPage));
 const ImportSessions = lazyPage(() => import("./ImportSessions.tsx").then((m) => m.ImportSessions));
@@ -5020,14 +5021,50 @@ export function App() {
         hint: tr("Settings › Team: a new person gets their own tasks, keys and connectors"),
         run: () => setSettings("people"),
       },
+      // Settings › Environments' Add menu and its map full size (web/Environments.tsx takes the action once it is open).
       {
-        id: "mesh",
-        label: tr("Add a device to the Taskdesk network…"),
+        id: "env-phone",
+        label: tr("Environments: Add phone"),
+        group: "Taskdesk",
+        keys: undefined,
+        when: !!caps.mesh || has("iphone", caps),
+        hint: tr("Pair the phone app with a code (P on Settings › Environments)"),
+        run: () => (setSettings("places"), environmentsAction("phone")),
+      },
+      {
+        id: "env-computer",
+        label: tr("Environments: Add computer"),
         group: "Taskdesk",
         keys: undefined,
         when: !!caps.mesh,
-        hint: tr("This server's own network: your computers and phones join it with a code (Settings › Environments › Taskdesk network, C or P there)"),
-        run: () => setSettings("places"),
+        hint: tr("An invite code for the desktop app on another computer (C on Settings › Environments)"),
+        run: () => (setSettings("places"), environmentsAction("computer")),
+      },
+      {
+        id: "env-server",
+        label: tr("Environments: Add server"),
+        group: "Taskdesk",
+        keys: undefined,
+        when: servers.available,
+        hint: tr("Join a Taskdesk server (S on Settings › Environments)"),
+        run: () => (setSettings("places"), environmentsAction("server")),
+      },
+      {
+        id: "env-ssh",
+        label: tr("Environments: Add SSH environment"),
+        group: "Taskdesk",
+        keys: undefined,
+        when: placesShown && amAdmin(),
+        hint: tr("A machine you reach with SSH (A on Settings › Environments)"),
+        run: () => (setSettings("places"), environmentsAction("ssh")),
+      },
+      {
+        id: "env-map",
+        label: tr("Environments: Show the map full size"),
+        group: "Taskdesk",
+        keys: undefined,
+        hint: tr("Your devices and the Taskdesk network as a map (F on Settings › Environments)"),
+        run: () => (setSettings("places"), environmentsAction("expand")),
       },
       {
         id: "whatsapp",
@@ -5986,7 +6023,6 @@ export function App() {
   // Pages inside a section open from a row under its title (never tabs over the title): Load in Environments, Keys
   // in Passwords and keys, the phone app in Environments. Each page has a back link to its section (`parent`).
   const loadRow = <SubpageRow label={tr("Load")} status={server ? tr("Is this server big enough for its agents?") : tr("Is this computer big enough for its agents?")} keys="G L" onOpen={() => setSettings("load")} />;
-  const phoneRow = has("iphone", caps) && (placesShown || caps.mesh) && <SubpageRow label={tr("Phone app")} status={tr("Pair your phone: tasks, cards and approvals on the go")} keys="⇧I" onOpen={() => setSettings("phone")} />;
   const keysRow = <SubpageRow label={tr("Keys##api keys")} status={accessNeeds.secrets ? tr("{n} need you", { n: accessNeeds.secrets }) : tr("Keys for programs and connectors")} warn={accessNeeds.secrets > 0} keys="G K" onOpen={() => setSettings("secrets")} />;
   // A module's switch (web/features.ts) sits on top of its own domain: Inbox in Sessions, Developer tools in App,
   // Personal assistant in Chat apps, Passwords in Passwords and keys, Computer use in Your computer.
@@ -6066,44 +6102,6 @@ export function App() {
               </SetGroup>
             )}
             </SetAdvanced>
-  );
-  // Environments › Connection: the server this app shows and this device's saved servers.
-  const serverGroup = (
-            <>
-            {(server || inElectron || servers.list.length > 1) && (
-              // One place for the server this app shows, like the phone apps' Server page (web/serverinfo.ts), and the
-              // saved servers of this device (ServerSwitch.tsx): switch (⌥⌘1 – ⌥⌘9, G S), remove, add.
-              <SetGroup title={tr("Connection")}>
-                <SetRow label={tr("Address")} tip={servers.desktop ? tr("The server this app shows. Add server… opens the start page with the address field; Cancel there keeps this one.") : undefined}>
-                  <span style={{ fontFamily: "var(--font-mono)" }}>{window.location.host}</span>
-                </SetRow>
-                {servers.available && (
-                <SetRow label={tr("Your servers")} tip={tr("Every server this device was connected to. Switch with ⌥⌘1 to ⌥⌘9 or G S; the list stays on this device.")}>
-                  <Button size="sm" onClick={servers.add} tip={servers.desktop ? tr("Connect to another server with its join code or address") : tr("Open another Taskdesk server in this browser")}>
-                    {tr("Add server…")}
-                  </Button>
-                </SetRow>
-                )}
-                {servers.list.map((s, i) => (
-                  <SetRow key={s.id} label={s.name} sub={s.host && s.host !== s.name && !s.name.endsWith(`(${s.host})`) ? s.host : undefined}>
-                    {!s.current && !!s.needs && <Badge tone="now">{tr("{n} need you", { n: s.needs })}</Badge>}
-                    {s.current ? (
-                      <Badge tone="ok">{tr("Current")}</Badge>
-                    ) : (
-                      <Button size="sm" onClick={() => servers.switchTo(s.id)} tip={serverKeyLabel(i + 1) ? tr("Switch to this server · {key}", { key: serverKeyLabel(i + 1) }) : tr("Switch to this server")} kbd={serverKeyLabel(i + 1) || undefined}>
-                        {tr("Switch##verb")}
-                      </Button>
-                    )}
-                    {servers.canRemove(s.id) && (
-                      <Button size="sm" variant="ghost" onClick={() => servers.remove(s.id)} tip={tr("Forget this server on this device; nothing on it is deleted")}>
-                        {tr("Remove")}
-                      </Button>
-                    )}
-                  </SetRow>
-                ))}
-              </SetGroup>
-            )}
-            </>
   );
   // Your computer › This computer: its power, and the private side of the desktop app.
   const thisComputer = (!server || (inElectron && server)) && (
@@ -6440,16 +6438,20 @@ export function App() {
           cloneElement(accountSwitch, { providersOnly: true })
         );
       case "places":
-        // Where agents run (the list of machines, where new tasks go, whether the machine is big enough), then how your
-        // devices reach Taskdesk: the Taskdesk network (another phone or computer joins it), this device's servers,
-        // and SSH and shared links under Advanced; without the network the phone app pairs on its own page.
+        // Every machine you have (web/Environments.tsx): the Add menu (phone, computer, server, SSH environment), the
+        // map of the Taskdesk network with the strip of the picked device, the list of the same devices, where new
+        // tasks run, and Advanced (shared links, SSH). Load stays on G L and ⌘K; the address is in This device's strip.
         return (
-          <>
-            {placesShown ? <PlacesDialog onClose={closeSettings} onDone={flash} title={tr("Environments")} /> : <SetTitle title={tr("Environments")} />}
-            {placesShown && server && <ComputerPlacement />}
-            {placesShown && <SetGroup>{loadRow}</SetGroup>}
-            {networkShown && (caps.mesh ? <NetworkPage flash={flash} servers={serverGroup} /> : <>{phoneRow && <SetGroup title={tr("Taskdesk network")}>{phoneRow}</SetGroup>}{serverGroup}</>)}
-          </>
+          <EnvironmentsPage
+            flash={flash}
+            servers={servers}
+            mesh={!!caps.mesh}
+            places={placesShown}
+            serverMode={server}
+            hubName={hubLabel()}
+            onPairPhone={has("iphone", caps) ? () => setSettings("phone") : undefined}
+            placement={placesShown && server ? <ComputerPlacement /> : undefined}
+          />
         );
       case "logins":
       case "connectors":

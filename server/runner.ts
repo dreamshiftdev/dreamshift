@@ -979,6 +979,12 @@ function saveSession(taskId: string, patch: { sessionId?: string; lastUuid?: str
   if (fr) updateTask(taskId, { freshRun: { ...fr, ...patch } });
 }
 
+/** The session (Claude) or thread (Codex) this run works in: a fresh run's own (freshRun), else the task's. saveSession writes it. */
+function runSessionId(taskId: string, run: Run): string | null | undefined {
+  const t = getTask(taskId);
+  return run.fresh ? t?.freshRun?.sessionId : t?.sessionId;
+}
+
 /** The protected connectors (vault.ts) of the task's person, and for a Bot of its manager and team, for a session on
  *  this server: through Taskdesk's own endpoint, which asks the account's person on their phone before any tool call
  *  (vaultmcp.ts); never a gateway directly. */
@@ -1748,7 +1754,7 @@ async function driveTurn(task: Task, run: Run, provider: Provider, go: () => Pro
     }
   } finally {
     // Also after a stop or an error (no result came): the next message's parent is the session's last entry.
-    if (run.lastUuid && can(engineOf(provider), 'rewind') && (run.fresh ? getTask(task.id)?.freshRun?.sessionId : getTask(task.id)?.sessionId)) saveSession(task.id, { lastUuid: run.lastUuid });
+    if (run.lastUuid && can(engineOf(provider), 'rewind') && runSessionId(task.id, run)) saveSession(task.id, { lastUuid: run.lastUuid });
     // Only this turn's own entry: a newer turn of the task (started while this one ended) keeps its own.
     if (running.get(task.id) === run) running.delete(task.id);
     clearTimeout(run.idleTimer);
@@ -2144,7 +2150,7 @@ async function readSession(task: Task, run: Run, provider: Provider, q: ReturnTy
     const ended = commandEnded(m);
     if (ended && promptDropped(task.id, run, ended)) closeWhenSettled(run);
     if (m.type === 'user' && 'isReplay' in m && m.isReplay && m.uuid) {
-      run.inbox.ack(m.uuid, { parentUuid: run.lastUuid, sessionId: m.session_id || (run.fresh ? getTask(task.id)?.freshRun?.sessionId : getTask(task.id)?.sessionId) || null });
+      run.inbox.ack(m.uuid, { parentUuid: run.lastUuid, sessionId: m.session_id || runSessionId(task.id, run) || null });
       run.lastUuid = m.uuid;
       // The rewind took effect: the message went in after the rewind point.
       if (!run.fresh && getTask(task.id)?.resumeAt) updateTask(task.id, { resumeAt: null, lastUuid: m.uuid });
@@ -2556,8 +2562,8 @@ async function runCodex(task: Task, run: Run, provider: Provider, message: strin
     if (run.abort.signal.aborted) return;
     const { metered, history } = await codexTurn(task, run, provider, message);
     if (!run.outcome.error && !run.outcome.limit && !run.abort.signal.aborted) {
-      await refreshCodexContext(task, provider, history);
-      const threadId = getTask(task.id)?.sessionId;
+      if (!run.fresh) await refreshCodexContext(task, provider, history);
+      const threadId = runSessionId(task.id, run);
       if (threadId && !task.incognito) {
         const turnId = await completedCodexTurn(task, provider, history, threadId, run.fresh || scheduledRuns.has(task.id) ? 'workflow' : 'task', { previous: parentId, metered });
         if (eventId && turnId) patchEvent(task.id, eventId, { codexPosition: { threadId, parentId, turnId } });
@@ -2621,8 +2627,8 @@ async function codexReattach(task: Task, run: Run, provider: Provider, snap: Rel
       if (!run.outcome.error && !run.outcome.limit) {
         // Older snapshots did not record the Codex home. Keep their existing account selection.
         const history = eng.home ? { owner: taskOwner(task), key: null, ...eng.home } : codexAccount(task, provider);
-        await refreshCodexContext(task, provider, history);
-        const threadId = getTask(task.id)?.sessionId;
+        if (!run.fresh) await refreshCodexContext(task, provider, history);
+        const threadId = runSessionId(task.id, run);
         if (threadId) await completedCodexTurn(task, provider, history, threadId, run.fresh || scheduledRuns.has(task.id) ? 'workflow' : 'task', { metered: eng.metered, replay: true });
       }
     } finally {

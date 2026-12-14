@@ -316,34 +316,8 @@ fun rememberNetworkBlocks(api: Api, pairing: Pairing): NetworkBlocks {
     return b
 }
 
-/** The network blocks as items of Environments' list (see NetworkBlocks). */
-internal fun LazyListScope.networkBlocks(
-    b: NetworkBlocks, api: Api, pairing: Pairing, me: Me?, offline: Boolean, onDisconnect: () -> Unit,
-    servers: ServerChoice? = null,
-) {
-    if (pairing.isDemo) {
-        item { Spacer8() }
-        item { Plain(tr("The demo: sample tasks, nothing runs.")) }
-        item { SettingsRow(tr("Leave the demo"), danger = true, chevron = false, onClick = onDisconnect) }
-        item { SetFoot(tr("To use your own Taskdesk, leave the demo and connect to it with a code from Taskdesk on your computer.")) }
-        return
-    }
-    val n = SettingsTree.Places
-    val isServer = b.isServerNow ?: (me?.multiplayer == true)
-
-    // Taskdesk network: a one-time code for a phone (QR code) or a computer (pasted into the desktop app), as the web's.
-    item { Head(tr(n.MESH)) }
-    val m = b.mesh
-    when {
-        m == null -> item { CircularProgressIndicator(Modifier.padding(16.dp).size(20.dp), strokeWidth = 2.dp) }
-        !m.on -> item { Foot(tr("The Taskdesk network is off on this server. Devices reach it through Tailscale.")) }
-        else -> item {
-            Row(Modifier.padding(horizontal = 16.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(onClick = { b.add("phone") }, enabled = !b.busy, modifier = Modifier.weight(1f)) { Text(tr(n.ADD_PHONE)) }
-                OutlinedButton(onClick = { b.add("desktop") }, enabled = !b.busy, modifier = Modifier.weight(1f)) { Text(tr(n.ADD_COMPUTER)) }
-            }
-        }
-    }
+/** The invite from the Add menu, shown above the map while it is active. */
+internal fun LazyListScope.networkInvite(b: NetworkBlocks) {
     // The code (or an error) right below the buttons, where the tap was.
     b.error?.let { e -> item { Text(e, color = LocalPalette.current.danger, modifier = Modifier.padding(16.dp)) } }
     b.join?.let { j ->
@@ -376,28 +350,12 @@ internal fun LazyListScope.networkBlocks(
         }
     }
 
-    // Connection: the server this phone uses, its saved servers, how it is reached, Disconnect.
-    item { Head(tr(n.CONNECTION)) }
-    item { InfoRow(tr(n.ADDRESS), pairing.mesh?.let { pairing.host } ?: "${pairing.host}:${pairing.port}") }
-    // The servers this phone is connected to: tap one to switch, add another, remove one.
-    if (servers != null) {
-        item { Text(tr(n.YOUR_SERVERS), color = LocalPalette.current.ink, modifier = Modifier.padding(start = 16.dp, top = 12.dp, bottom = 4.dp)) }
-        servers.entries.forEach { e -> item(key = "server:" + e.id) { ServerRow(e, e.id == servers.current, onSwitch = { servers.onSwitch(e.id) }, onRemove = { b.removing = e }) } }
-        item { SettingsRow(tr("Add server")) { servers.onAdd() } }
-    }
-    item { InfoRow(tr("Connected via"), ServerInfo.connectionWord(pairing.mesh != null)) }
-    item { InfoRow(tr("Status"), if (offline) tr("Offline (view only)") else tr("Connected")) }
-    val more = (servers?.entries?.size ?: 0) > 1
-    item { SettingsRow(if (isServer) tr("Disconnect from the server") else tr("Disconnect from Taskdesk"), danger = true, chevron = false) { b.disconnecting = true } }
-    item {
-        SetFoot(
-            listOf(
-                if (pairing.mesh != null) tr("Reached over the Taskdesk network, through the app's own connection.")
-                else tr("Reached over Tailscale: keep it on, on this phone and where Taskdesk runs."),
-                if (more) tr("Tap a server to switch to it. Disconnect: this phone forgets this server and goes on with the next one.")
-                else tr("Disconnect: this phone forgets it. Your tasks stay where they are."),
-            ).joinToString(" "),
-        )
+}
+
+internal fun LazyListScope.networkAdvanced(b: NetworkBlocks, api: Api, pairing: Pairing, onDisconnect: () -> Unit) {
+    if (pairing.isDemo) {
+        item { SettingsRow(tr("Leave the demo"), danger = true, chevron = false, onClick = onDisconnect) }
+        return
     }
 
     // Advanced: Shared links, folded like the web's (CarePage's fold).
