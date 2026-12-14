@@ -137,7 +137,7 @@ test("load and upgrade words find Settings › Load", () => {
   assert.equal(first("upgrade server")?.section, "load");
 });
 
-test("key and token words find Settings › Keys", () => {
+test("key and token words find Settings › Passwords and keys › Keys", () => {
   assert.ok(searchSettings("api key", rows).slice(0, 3).some((h) => h.section === "secrets"));
   assert.equal(searchSettings("secrets", rows)[0]?.section, "secrets");
   assert.ok(searchSettings("bot token", rows).some((h) => h.section === "secrets"));

@@ -137,7 +137,7 @@ Taskdesk multiplayer: each person has a Linux user `td-<person>` on the server, 
 
 ## Keys on Linux
 
-With Taskdesk running, every `secret` command reads and stores keys in the person's vaults (Settings › Keys, [docs/secrets.md](../../docs/secrets.md)) over the kit's link to the service, at the key's level. The kit's own store holds the link, the gateway key and the keys from before the move (read only until 2027-06-30): on Linux (or with `TASKDESK_KIT_SECRETS=file`) `secrets.json` (600) in the kit's folder instead of the Keychain; `taskdesk headers`, `run` and `apply` read through the same function.
+With Taskdesk running, every `secret` command reads and stores keys in the person's vaults (Settings › Passwords and keys › Keys, [docs/secrets.md](../../docs/secrets.md)) over the kit's link to the service, at the key's level. The kit's own store holds the link, the gateway key and the keys from before the move (read only until 2027-06-30): on Linux (or with `TASKDESK_KIT_SECRETS=file`) `secrets.json` (600) in the kit's folder instead of the Keychain; `taskdesk headers`, `run` and `apply` read through the same function.
 
 ```bash
 taskdesk secret where                     # where the keys are

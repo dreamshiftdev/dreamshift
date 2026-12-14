@@ -440,10 +440,11 @@ struct SettingsView: View {
         // Only with a paired computer: pairing starts on the computer, and without one this row has nothing to do.
         case "mac": return Host.isServer && mac?.paired != nil
         case "connectors": return store.pairing != nil && !isDemo
-        // Only when the server has protected connectors or website logins (older servers: always).
-        case "passwords": return store.showProtected
+        // Keys is a page inside it (the spec's `parent`): listed whenever Keys can be read, or the server has protected
+        // connectors or website logins.
+        case "passwords": return store.showProtected || (store.pairing != nil && !isDemo)
         // The pages below talk to the server; the demo has none of their calls.
-        case "memory", "secrets", "webhooks", "chats": return store.pairing != nil && !isDemo
+        case "memory", "webhooks", "chats": return store.pairing != nil && !isDemo
         // The server browser; a single computer's agents use that computer's own Chrome, set up there.
         case "browser": return Host.isServer && !isDemo
         // Admins of a shared server only (GET/POST /api/people-admin refuse everyone else).
@@ -473,7 +474,14 @@ struct SettingsView: View {
                 }
             }
         case "passwords":
-            NavigationLink { VaultView() } label: { rowLabel(e) }
+            // A key that needs you shows on this row: Keys is a page inside Passwords and keys.
+            NavigationLink { VaultView() } label: {
+                HStack {
+                    Label(tr(e.key), systemImage: e.icon)
+                    Spacer()
+                    if keysNeed > 0 { Text(tr("{n} need you", ["n": keysNeed])).font(.caption.weight(.semibold)).foregroundStyle(.red) }
+                }
+            }
         case "mac":
             NavigationLink { MacView() } label: { rowLabel(e, value: mac?.online == true ? tr("Connected") : tr("Offline")) }
         case "places":
@@ -510,14 +518,6 @@ struct SettingsView: View {
                         // Listed also while the assistant is off: its switch sits on top of the page.
                         Text(tr("Off")).font(.caption).foregroundStyle(.secondary)
                     }
-                }
-            }
-        case "secrets":
-            NavigationLink { SecretsView() } label: {
-                HStack {
-                    Label(tr(e.key), systemImage: e.icon)
-                    Spacer()
-                    if keysNeed > 0 { Text(tr("{n} need you", ["n": keysNeed])).font(.caption.weight(.semibold)).foregroundStyle(.red) }
                 }
             }
         case "webhooks":
