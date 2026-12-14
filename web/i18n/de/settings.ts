@@ -931,4 +931,10 @@ export const DE_SETTINGS: Record<string, string> = {
   "The task stays; it no longer runs on this schedule.": "Die Aufgabe bleibt; sie läuft nur nicht mehr nach diesem Zeitplan.",
   "Its token is forgotten.": "Sein Token wird vergessen.",
   "Its key stays on Settings › Passwords and keys › Keys.": "Sein Schlüssel bleibt unter Einstellungen › Passwörter und Schlüssel › Schlüssel.",
+  "Disconnect {name}?": "{name} trennen?",
+  "Taskdesk forgets {what} and who may write. Connect it again any time.": "Taskdesk vergisst {what} und wer schreiben darf. Du kannst es jederzeit wieder verbinden.",
+  "To switch between them: {hosts}": "Um zwischen ihnen zu wechseln: {hosts}",
+  "Unlink WhatsApp?": "WhatsApp trennen?",
+  "Taskdesk logs out as a linked device of that number. Link it again any time.": "Taskdesk meldet sich als verknüpftes Gerät dieser Nummer ab. Du kannst es jederzeit wieder verknüpfen.",
+  "Keep these servers in this browser's list?": "Diese Server in der Liste dieses Browsers behalten?",
 };
