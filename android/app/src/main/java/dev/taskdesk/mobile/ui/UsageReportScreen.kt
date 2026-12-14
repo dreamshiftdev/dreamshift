@@ -241,7 +241,9 @@ private fun DayChart(s: UsageSummary) {
                     }
                 }
                 val n = d.day.takeLast(2).toIntOrNull() ?: 0
-                Text(if (!dense || n == 1 || n % 7 == 1 || i == s.perDay.size - 1) "$n" else " ", fontSize = 9.sp, color = p.inkFaint, maxLines = 1)
+                // Two digits are wider than a dense bar: drawn past it, never cut to one.
+                Text(if (!dense || n == 1 || n % 7 == 1 || i == s.perDay.size - 1) "$n" else " ", fontSize = 9.sp, color = p.inkFaint, maxLines = 1, softWrap = false,
+                    modifier = Modifier.wrapContentWidth(Alignment.CenterHorizontally, unbounded = true))
             }
         }
     }
