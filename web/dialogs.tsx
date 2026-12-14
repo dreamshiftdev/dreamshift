@@ -891,6 +891,7 @@ export function TaskModel({ task, onClose, onDone }: { task: Task; onClose: () =
             models={models}
             providers={providers}
             incognito={task.incognito}
+            place={task.place}
             auto
             current={task.route && !task.provider ? AUTO_PICK : { provider: task.provider ?? 'claude', model: task.model }}
             onClose={onClose}

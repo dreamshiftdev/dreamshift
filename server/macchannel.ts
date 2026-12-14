@@ -38,6 +38,7 @@ import type { RelayRequest } from './passkey.ts';
 import { type GuardScope, scopeOf } from './macguardsig.ts';
 import { type CuaConnector, cuaConnector, spawnAllowed } from './computercua.ts';
 import { type ClaudeThere, claudeThereOf } from './claudethere.ts';
+import { type AgentsThere, agentsThereOf, computerBins } from './agentready.ts';
 import { getSettings, saveSettings, userName } from './settings.ts';
 import { computerUseOn } from '../web/features.ts';
 import { accountsForMac, loginForMac, macAccountReport } from './accounts.ts';
@@ -374,7 +375,8 @@ const BEAT_MS = 25_000;
 const SILENT_MS = 75_000;
 /** What the Mac told about itself (hello, then every minute): what it can do, its home folder, memory and load. */
 export type MacInfo = { caps: string[]; home: string | null; /** Its own install's update channel (hello, stats): a Mac's service, or the Windows and Linux desktop app. */ channel?: 'stable' | 'beta' | 'edge'; /** Its service's port and Node (an agent's tool bridges there, cap mcp-relay). */ port?: number; node?: string; guard?: { on: boolean; paired: boolean; phone?: string; mac: string; grants?: string[] }; memTotalMb?: number; memAvailableMb?: number; cpus?: number; load?: number; cpuPct?: number; diskFree?: number; diskTotal?: number; /** Claude Code there (claudefromcomputer.ts `claudeOfConfig`): installed, signed in
- *  with a Claude account (its config names one; no secret is read), and that account's email. Sent with hello and stats. */ claude?: ClaudeThere; /** The loopback port of the desktop app's
+ *  with a Claude account (its config names one; no secret is read), and that account's email. Sent with hello and stats. */ claude?: ClaudeThere; /** The agent commands
+ *  installed there (and signed in, where a file tells it), of those the server named in `ready` (agentready.ts). */ agents?: AgentsThere; /** The loopback port of the desktop app's
  *  Chrome relay there on the Taskdesk network (electron/chromerelay.cjs), so the phone app can make a connect code
  *  for that computer's Chrome (chromebridge.ts phoneBridgeUrl). Sent with hello and stats. */ chromePort?: number };
 type Conn = { ws: WebSocket; person: string | null; node: MacNode; host: string; version: string; agent: string | null; ready: boolean; procs: Map<string, MacProc>; since: number; info: MacInfo };
@@ -675,7 +677,8 @@ function markReady(conn: Conn) {
   const g = conn.info.guard;
   rememberGuard(key, conn);
   if (g?.on && g.grants) grantSync(person, g.mac, g.grants);
-  conn.ws.send(JSON.stringify({ t: 'ready', person }));
+  // `agents`: the commands a task's engine may start there; the computer says in its stats which it has (agentready.ts).
+  conn.ws.send(JSON.stringify({ t: 'ready', person, agents: computerBins() }));
   guardHello(person, node.id);
   console.log(`[mac] ${conn.host} is connected${person ? ` (${person})` : ''}`);
   macReady(person, node.id);
@@ -1726,6 +1729,8 @@ function macInfo(m: Partial<Record<keyof MacInfo, unknown>>): Partial<MacInfo> {
   for (const k of ['memTotalMb', 'memAvailableMb', 'cpus', 'load', 'cpuPct', 'diskFree', 'diskTotal'] as const) if (num(m[k]) !== undefined) out[k] = num(m[k]);
   const cl = claudeThereOf(m.claude);
   if (cl) out.claude = cl;
+  const ag = agentsThereOf(m.agents);
+  if (ag) out.agents = ag;
   if (Number.isInteger(m.chromePort) && (m.chromePort as number) >= 1024 && (m.chromePort as number) <= 65535) out.chromePort = m.chromePort as number;
   return out;
 }

@@ -77,6 +77,7 @@ const tipFor = (task: Task, action: OwnerAction, tip: string) => (canDo(task, ac
 const ASK_KEY = "taskdesk:ask";
 
 import { toItems, type Ev, type Item, type Tool } from "./chatitems.ts";
+import { FIRST_PAINT, MORE, countFor, moreCount, openCount, rowOf, wantsMore } from "./chatwindow.ts";
 import { cachedRows, newRowCache, type RowCache } from "./chatrows.ts";
 import { useHasStream, useStream } from "./streamstore.ts";
 import { StackRow } from "./Stack.tsx";
@@ -280,8 +281,6 @@ export function mediaOf(ev: { media?: string[]; links: Link[] }): string[] {
 }
 
 /** A video or image got its size: the chat scrolls down again, so the card's links and actions stay in view. */
-/** How many chat items a task shows in its first frame (Chat: the rest follows right after). */
-const FIRST_PAINT = 60;
 const mediaLoaded = () => window.dispatchEvent(new Event("taskdesk:media"));
 
 const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]!);
@@ -1899,7 +1898,14 @@ export function Chat(props: {
   // A click on a quote: the chat scrolls to that message and marks it for a moment.
   const scrollToEvent = (id: string, mark = true) => {
     const el = scrollRef.current?.querySelector<HTMLElement>(`[data-ev="${CSS.escape(id)}"]`);
-    if (!el) return false;
+    if (!el) {
+      // Not drawn (older than the chat's window, chatwindow.ts): draw down to it, then jump there.
+      const at = rowOf(items, id);
+      if (at < 0 || items.length - at <= count) return false;
+      setCount((c) => countFor(at, items.length, c));
+      pendingJump.current = { id, mark };
+      return true;
+    }
     const fold = el.closest("details");
     if (fold && !fold.open) fold.open = true;
     el.scrollIntoView({ block: "center", behavior: "smooth" });
@@ -1915,19 +1921,42 @@ export function Chat(props: {
     const src = sourceOf(quotable, q, reply);
     if (!src || !scrollToEvent(src.id)) flashNote(tr("That message is no longer in this chat"));
   };
-  // A long chat paints its end first, so the task opens at once; the rest follows right after the first frame.
-  const [full, setFull] = useState(false);
+  // A long chat draws a window of its newest rows (chatwindow.ts): its end in the first frame, so the task opens at
+  // once, the window right after it, older rows when the person scrolls near the top. Drawing all of a Bot's 2,600
+  // rows (100,000 nodes) blocked the window for seconds, and every restyle of the page after it for 1.5 s more.
+  const [count, setCount] = useState(FIRST_PAINT);
+  const opened = useRef(false);
+  const pendingJump = useRef<{ id: string; mark: boolean } | null>(null);
   const loaded = !!events;
   useEffect(() => {
-    if (!loaded || full) return;
+    if (!loaded || opened.current) return;
     let t = 0;
-    const r = requestAnimationFrame(() => (t = window.setTimeout(() => setFull(true), 30)));
+    const r = requestAnimationFrame(
+      () =>
+        (t = window.setTimeout(() => {
+          opened.current = true;
+          setCount((c) => Math.max(c, openCount(items.length, newMarkIndex(items, seenAtOpen))));
+        }, 30)),
+    );
     return () => {
       cancelAnimationFrame(r);
       clearTimeout(t);
     };
-  }, [loaded, full]);
-  const shown = full || items.length <= FIRST_PAINT ? items : items.slice(-FIRST_PAINT);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [loaded]);
+  const shown = count >= items.length ? items : items.slice(-count);
+  const hiddenRows = items.length - shown.length;
+  const itemsLenRef = useRef(items.length);
+  itemsLenRef.current = items.length;
+  const showEarlier = useCallback(() => setCount((c) => moreCount(c, itemsLenRef.current)), []);
+  // A jump to a row that was not drawn yet (scrollToEvent): once it is drawn.
+  useEffect(() => {
+    const j = pendingJump.current;
+    if (!j) return;
+    pendingJump.current = null;
+    requestAnimationFrame(() => scrollToEvent(j.id, j.mark));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [count]);
   const lastDone = useMemo(
     () => [...(events ?? [])].reverse().find((e) => e.kind === "done")?.id,
     [events],
@@ -1938,7 +1967,7 @@ export function Chat(props: {
 
   useEffect(() => {
     stickToEnd(scrollRef.current, () => stick.current);
-  }, [items.length, hasStream, task.busy, events, full]);
+  }, [items.length, hasStream, task.busy, events, count]);
 
   useEffect(() => {
     const onMedia = () => stickToEnd(scrollRef.current, () => stick.current);
@@ -1956,6 +1985,10 @@ export function Chat(props: {
     return () => window.removeEventListener(OPEN_FIND, open);
   }, []);
   useEffect(() => setFinding(false), [task.id]);
+  // ⌘F searches what is drawn: the whole chat while the find bar is open (chatwindow.ts draws only its newest rows).
+  useEffect(() => {
+    if (finding) setCount((c) => Math.max(c, itemsLenRef.current));
+  }, [finding]);
   useEffect(() => {
     const on = () => setRewindAt((r) => r ?? "");
     window.addEventListener("taskdesk:rewind", on);
@@ -2896,11 +2929,14 @@ export function Chat(props: {
 
       <div className="chat-row">
       <div className="chat-col">
-      {finding && <ChatFind scrollRef={scrollRef} version={`${events?.length ?? 0}:${full}:${hasStream}`} onClose={() => setFinding(false)} />}
+      {finding && <ChatFind scrollRef={scrollRef} version={`${events?.length ?? 0}:${count}:${hasStream}`} onClose={() => setFinding(false)} />}
       <div
         className="chat-scroll"
         ref={scrollRef}
-        onScroll={scroll.onScroll}
+        onScroll={(e) => {
+          scroll.onScroll();
+          if (wantsMore(e.currentTarget.scrollTop, count, items.length)) showEarlier();
+        }}
       >
         <div className="chat-body-wrap">
         <div className="chat-body">
@@ -2917,7 +2953,16 @@ export function Chat(props: {
               <div />
             </div>
           ) : (
-            rowsEl
+            <>
+              {hiddenRows > 0 && (
+                <div className="chat-earlier">
+                  <Button size="sm" variant="ghost" onClick={showEarlier} data-tip={tr("Scrolling up shows them too")}>
+                    {hiddenRows === 1 ? tr("Show 1 earlier item") : tr("Show {n} earlier items", { n: Math.min(hiddenRows, MORE) })}
+                  </Button>
+                </div>
+              )}
+              {rowsEl}
+            </>
           )}
           {liveRows}
           {/* An approval this task waits for (1Password, a card, a protected account, an SMS code): Touch ID / iPhone. */}
