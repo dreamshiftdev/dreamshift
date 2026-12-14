@@ -449,14 +449,30 @@ function writeFailed(e: unknown) {
 export const writeProblem = () => lastWriteError || null;
 
 function writeEventLines(taskId: string, lines: string) {
+  const file = eventsFile(taskId);
+  let before = 0;
+  try { before = fs.statSync(file).size; } catch {}
+  const lead = broken.has(taskId) ? '\n' : '';
+  const text = lead + lines;
   try {
-    // A failed append may have left half a line: start on a new line, the loader skips the broken one.
-    const text = broken.has(taskId) ? `\n${lines}` : lines;
     broken.add(taskId);
-    fs.appendFileSync(eventsFile(taskId), text);
+    fs.appendFileSync(file, text);
     broken.delete(taskId);
     unwritten.delete(taskId);
   } catch (e) {
+    try {
+      const written = fs.statSync(file).size - before - lead.length;
+      if (written > 0) {
+        const prefix = Buffer.from(lines).subarray(0, written).toString('utf8');
+        const cut = prefix.lastIndexOf('\n');
+        if (cut >= 0) {
+          const rest = lines.slice(prefix.slice(0, cut + 1).length);
+          if (rest) unwritten.set(taskId, rest);
+          else unwritten.delete(taskId);
+          if (written === Buffer.byteLength(prefix.slice(0, cut + 1))) broken.delete(taskId);
+        }
+      }
+    } catch {}
     writeFailed(e);
   }
 }
