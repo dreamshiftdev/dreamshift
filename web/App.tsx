@@ -6882,7 +6882,7 @@ export function App() {
               variant="ghost"
               size="sm"
               className="side-brand"
-              aria-label={tr("Back to the main chat")}
+              tip={tr("Back to the main chat")}
               onClick={goHome}
               onKeyDown={(e) => { if (e.key === "Enter") e.stopPropagation(); }}
             >

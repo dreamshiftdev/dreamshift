@@ -157,7 +157,10 @@ test('a turn runs as the owner in the task unit; the token goes on stdin; the ac
   assert.deepEqual(args.slice(0, 3), ['td-sam', 'claude', unit]);
   assert.ok(args.includes('--cwd') && args.includes(work));
   assert.ok(!args.join(' ').includes('tok-test-123'), 'no token in argv');
-  assert.equal(fs.readFileSync(path.join(log, `${unit}.secrets`), 'utf8'), 'CLAUDE_CODE_OAUTH_TOKEN=tok-test-123\n');
+  // The task's own key goes along too (an "Asks you" secret needs it), also on stdin and never in argv.
+  const { mcpTokenFor } = await import('./authz.ts');
+  assert.ok(!args.join(' ').includes(mcpTokenFor(task.id)), 'no task key in argv');
+  assert.equal(fs.readFileSync(path.join(log, `${unit}.secrets`), 'utf8'), `TASKDESK_MCP_TOKEN=${mcpTokenFor(task.id)}\nCLAUDE_CODE_OAUTH_TOKEN=tok-test-123\n`);
   const t = store.getTask(task.id)!;
   assert.equal(t.account, 'test', 'the id of the account in the registry (from TASKDESK_ACCOUNT_TEST_TOKEN)');
   assert.equal(t.pending, 'limit', 'waits for a ready provider after the fake CLI fails');
