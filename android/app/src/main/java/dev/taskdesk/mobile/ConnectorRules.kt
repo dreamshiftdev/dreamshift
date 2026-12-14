@@ -9,7 +9,7 @@ import dev.taskdesk.mobile.api.PersonItem
 import dev.taskdesk.mobile.api.TaskItem
 
 /**
- * Settings › Access › Connectors (server/logins.ts): the rules of the iPhone's LoginsView.swift, written again here.
+ * Settings › Connectors (server/logins.ts): the rules of the iPhone's LoginsView.swift, written again here.
  * Everything your agents use on the server, grouped by how it signs in, and the one action that fixes each row.
  */
 object ConnectorRules {
@@ -160,6 +160,15 @@ object PeopleRules {
     /** A person's name by id; a person the server does not list: the id with a capital letter. */
     fun name(id: String, people: Map<String, PersonItem>): String =
         people[id]?.name ?: id.replaceFirstChar { it.uppercase() }
+
+    /** Whose badge a task row shows: every owner's while Everyone is picked (Bots have their own glyph), else a
+     *  teammate's task only. The web's rule (App.tsx, the row's `srow-own`) and the iPhone's `Store.rowOwner`. */
+    fun rowOwner(t: TaskItem, v: Viewer, people: Map<String, PersonItem>, everyone: Boolean): PersonItem? {
+        val o = t.owner ?: return null
+        if (!v.multiplayer) return null
+        if (everyone && t.bot == null) return people[o] ?: PersonItem(o, name(o, people))
+        return teammate(t, v, people)
+    }
 
     /** The owner of a teammate's task (null for my own tasks and in single-user Taskdesk). */
     fun teammate(t: TaskItem, v: Viewer, people: Map<String, PersonItem>): PersonItem? {

@@ -1,0 +1,201 @@
+// Server backups (scripts/server/taskdesk-backup): default BACKUP_PATHS must include the server secrets folder
+// (/srv/taskdesk/secrets, or TASKDESK_SECRETS_DIR) when it exists, so restoring a backup does not lose free vault
+// decryption keys or server-managed tokens, while skipping it on fresh servers where it has not been created yet.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { execFileSync, spawnSync } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const SCRIPT = fileURLToPath(new URL('./server/taskdesk-backup', import.meta.url));
+
+function runBackup({ secretsExists, customPaths }) {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'td-backup-test-'));
+  try {
+    const bin = path.join(tmp, 'bin');
+    fs.mkdirSync(bin);
+    const log = path.join(tmp, 'restic.log');
+    // Stub id (pretend root) and restic (record exact argv for every call).
+    fs.writeFileSync(path.join(bin, 'id'), '#!/usr/bin/env bash\necho 0\n', { mode: 0o755 });
+    fs.writeFileSync(
+      path.join(bin, 'restic'),
+      `#!/usr/bin/env bash\nprintf '%s\\n' "$*" >> ${JSON.stringify(log)}\nexit 0\n`,
+      { mode: 0o755 },
+    );
+    const secretsDir = path.join(tmp, 'secrets');
+    if (secretsExists) fs.mkdirSync(secretsDir, { mode: 0o700 });
+    const envFile = path.join(tmp, 'backup.env');
+    fs.writeFileSync(
+      envFile,
+      [
+        'RESTIC_REPOSITORY=/tmp/fake-repo',
+        customPaths ? `BACKUP_PATHS=${JSON.stringify(customPaths)}` : '',
+      ].filter(Boolean).join('\n') + '\n',
+    );
+    const lastOk = path.join(tmp, 'last-ok');
+    execFileSync('bash', [SCRIPT, 'run'], {
+      env: {
+        ...process.env,
+        PATH: `${bin}:${process.env.PATH ?? '/usr/bin:/bin'}`,
+        TASKDESK_BACKUP_ENV: envFile,
+        TASKDESK_SECRETS_DIR: secretsDir,
+        BACKUP_LAST_OK: lastOk,
+      },
+      encoding: 'utf8',
+    });
+    const calls = fs.readFileSync(log, 'utf8').trim().split('\n');
+    const backupLine = calls.find((l) => l.startsWith('backup ')) ?? '';
+    return { backupLine, secretsDir, lastOkExists: fs.existsSync(lastOk) };
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+}
+
+test('taskdesk-backup: default BACKUP_PATHS includes secrets dir when present and skips when absent', () => {
+  const withSecrets = runBackup({ secretsExists: true });
+  assert.ok(withSecrets.lastOkExists);
+  assert.ok(withSecrets.backupLine.includes('/srv/taskdesk/data'), withSecrets.backupLine);
+  assert.ok(withSecrets.backupLine.includes('/etc/taskdesk'), withSecrets.backupLine);
+  assert.ok(withSecrets.backupLine.includes('/home'), withSecrets.backupLine);
+  assert.ok(withSecrets.backupLine.includes(withSecrets.secretsDir), `expected secrets dir in: ${withSecrets.backupLine}`);
+
+  const withoutSecrets = runBackup({ secretsExists: false });
+  assert.ok(withoutSecrets.lastOkExists);
+  assert.ok(!withoutSecrets.backupLine.includes(withoutSecrets.secretsDir), `should omit missing secrets dir: ${withoutSecrets.backupLine}`);
+});
+
+test('taskdesk-backup: explicit BACKUP_PATHS overrides the default list verbatim', () => {
+  const custom = runBackup({ secretsExists: true, customPaths: '/srv/custom-a /srv/custom-b' });
+  assert.ok(custom.backupLine.endsWith('/srv/custom-a /srv/custom-b'), custom.backupLine);
+  assert.ok(!custom.backupLine.includes(custom.secretsDir), custom.backupLine);
+});
+
+// `restic backup` ends with `code` and writes `stderr`; every other restic call works. What the run did.
+function runWithBackupResult(code, stderr) {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'td-backup-test-'));
+  try {
+    const bin = path.join(tmp, 'bin');
+    fs.mkdirSync(bin);
+    const log = path.join(tmp, 'restic.log');
+    const errs = path.join(tmp, 'backup.err');
+    fs.writeFileSync(errs, stderr);
+    fs.writeFileSync(path.join(bin, 'id'), '#!/usr/bin/env bash\necho 0\n', { mode: 0o755 });
+    fs.writeFileSync(
+      path.join(bin, 'restic'),
+      `#!/usr/bin/env bash\nprintf '%s\\n' "$*" >> ${JSON.stringify(log)}\n` +
+        `if [ "$1" = backup ]; then echo 'snapshot 1a2b3c4d saved'; cat ${JSON.stringify(errs)} >&2; exit ${code}; fi\nexit 0\n`,
+      { mode: 0o755 },
+    );
+    const envFile = path.join(tmp, 'backup.env');
+    fs.writeFileSync(envFile, `RESTIC_REPOSITORY=/tmp/fake-repo\nBACKUP_PATHS=${tmp}\n`);
+    const lastOk = path.join(tmp, 'last-ok');
+    const r = spawnSync('bash', [SCRIPT, 'run'], {
+      env: { ...process.env, PATH: `${bin}:${process.env.PATH ?? '/usr/bin:/bin'}`, TASKDESK_BACKUP_ENV: envFile, BACKUP_LAST_OK: lastOk },
+      encoding: 'utf8',
+    });
+    const calls = fs.readFileSync(log, 'utf8').trim().split('\n');
+    return { status: r.status, stderr: r.stderr, lastOk: fs.existsSync(lastOk), forgot: calls.some((l) => l.startsWith('forget ')) };
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+}
+
+test('taskdesk-backup: files deleted while restic ran do not fail the backup, other unreadable files do', () => {
+  // restic 0.16 (Ubuntu 24.04) ends with 3 for a file that was gone when it read it; the snapshot is saved.
+  const gone = 'error: lstat /home/td-alice/.claude/todos/a1.json: no such file or directory\nerror: open /srv/taskdesk/data/tasks.json.tmp: no such file or directory\nWarning: at least one source file could not be read\n';
+  const ok = runWithBackupResult(3, gone);
+  assert.equal(ok.status, 0, ok.stderr);
+  assert.ok(ok.lastOk, 'the backup counts as done (doctor-server.sh)');
+  assert.ok(ok.forgot, 'old snapshots are still forgotten');
+  assert.match(ok.stderr, /no such file or directory/); // restic's lines stay in the journal
+  assert.match(ok.stderr, /files deleted while the backup ran were left out/);
+
+  // A file restic could not read is missing from the snapshot: the run fails as before.
+  for (const stderr of [`${gone}error: open /home/td-alice/notes.md: permission denied\n`, 'error: read /home/td-alice/big.iso: input/output error\n', 'Warning: at least one source file could not be read\n']) {
+    const bad = runWithBackupResult(3, stderr);
+    assert.equal(bad.status, 3, stderr);
+    assert.ok(!bad.lastOk && !bad.forgot, stderr);
+  }
+  // No snapshot (restic's fatal error) still fails at once.
+  const fatal = runWithBackupResult(1, 'Fatal: unable to open repository\n');
+  assert.equal(fatal.status, 1);
+  assert.ok(!fatal.lastOk && !fatal.forgot);
+});
+
+// restic restores files with the old server's numeric ids. A restore to / gives each restored tree the ids its owner
+// has on this server (scripts/server/taskdesk-backup, owners_here). Stubs: `id` knows this server's users, `stat`
+// tells the restored folders' owners (the old server's ids), `chown` only records.
+function runRestore(target, { here, old }) {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'td-restore-test-'));
+  try {
+    const bin = path.join(tmp, 'bin');
+    const root = path.join(tmp, 'root');
+    const log = path.join(tmp, 'chown.log');
+    fs.mkdirSync(bin);
+    for (const dir of Object.keys(old)) fs.mkdirSync(path.join(root, dir), { recursive: true });
+    const stub = (name, body) => fs.writeFileSync(path.join(bin, name), `#!/usr/bin/env bash\n${body}\n`, { mode: 0o755 });
+    const users = Object.entries(here).map(([u, [uid, gid]]) => `${u}) [ "$1" = -g ] && echo ${gid} || echo ${uid} ;;`).join('\n');
+    stub('id', `[ $# -le 1 ] && { echo 0; exit 0; }\ncase "$2" in\n${users}\n*) exit 1 ;;\nesac`);
+    const owners = Object.entries(old).map(([dir, [uid, gid]]) => `${JSON.stringify(path.join(root, dir))}) [ "$2" = %g ] && echo ${gid} || echo ${uid} ;;`).join('\n');
+    stub('stat', `case "\${!#}" in\n${owners}\n*) echo 0 ;;\nesac`);
+    stub('chown', `printf '%s\\n' "$*" >> ${JSON.stringify(log)}`);
+    stub('restic', 'exit 0');
+    const envFile = path.join(tmp, 'backup.env');
+    fs.writeFileSync(envFile, 'RESTIC_REPOSITORY=/tmp/fake-repo\n');
+    const where = target === '/' ? '/' : path.join(tmp, target);
+    const res = spawnSync('bash', [SCRIPT, 'restore', 'latest', where], {
+      env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, TASKDESK_BACKUP_ENV: envFile, TASKDESK_STATE_ROOT: root, TASKDESK_SECRETS_DIR: '/srv/taskdesk/secrets' },
+      encoding: 'utf8',
+    });
+    assert.equal(res.status, 0, res.stderr);
+    const calls = fs.existsSync(log) ? fs.readFileSync(log, 'utf8').trim().split('\n').map((l) => l.replaceAll(root, '')) : [];
+    const modes = Object.fromEntries(Object.keys(old).map((dir) => [dir, fs.statSync(path.join(root, dir)).mode & 0o777]));
+    const targetMode = target === '/' ? null : fs.statSync(where).mode & 0o777;
+    return { calls, modes, targetMode, stderr: res.stderr };
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+}
+
+test('taskdesk-backup: a restore to / gives each home and the service folders the ids of this server', () => {
+  // Old server: alice 1002, bob 1003, taskdesk 1001, carol 1004. Here: alice and bob swapped, taskdesk 1005, no carol.
+  const here = { 'td-alice': [1003, 1003], 'td-bob': [1002, 1002], taskdesk: [1005, 1005], ubuntu: [1000, 1000] };
+  const old = {
+    'home/td-alice': [1002, 1002],
+    'home/td-bob': [1003, 1003],
+    'home/td-carol': [1004, 1004],
+    'home/ubuntu': [1000, 1000],
+    'home/lost+found': [0, 0],
+    'var/lib/taskdesk-accounts/alice': [1002, 1002],
+    'srv/taskdesk': [1001, 1001],
+    'srv/taskdesk/data': [1001, 1001],
+    'srv/taskdesk/secrets': [1001, 1001],
+  };
+  const { calls, modes, stderr } = runRestore('/', { here, old });
+  assert.deepEqual(calls, [
+    '-R -h -P --from=1002 1003 /home/td-alice',
+    '-R -h -P --from=:1002 :1003 /home/td-alice',
+    '-R -h -P --from=1002 1003 /var/lib/taskdesk-accounts/alice',
+    '-R -h -P --from=:1002 :1003 /var/lib/taskdesk-accounts/alice',
+    '-R -h -P --from=1003 1002 /home/td-bob',
+    '-R -h -P --from=:1003 :1002 /home/td-bob',
+    '-h root:root /home/td-carol',
+    '-h -P --from=1001 1005 /srv/taskdesk',
+    '-h -P --from=:1001 :1005 /srv/taskdesk',
+    '-R -h -P --from=1001 1005 /srv/taskdesk/data',
+    '-R -h -P --from=:1001 :1005 /srv/taskdesk/data',
+    '-R -h -P --from=1001 1005 /srv/taskdesk/secrets',
+    '-R -h -P --from=:1001 :1005 /srv/taskdesk/secrets',
+  ]);
+  // carol is not on this server: her home is root's only until she is added and the restore runs again.
+  assert.equal(modes['home/td-carol'], 0o700);
+  assert.match(stderr, /no user td-carol here/);
+});
+
+test('taskdesk-backup: a restore elsewhere changes no owners and the new target folder is root only', () => {
+  const { calls, targetMode } = runRestore('elsewhere', { here: { 'td-alice': [1003, 1003] }, old: { 'home/td-alice': [1002, 1002] } });
+  assert.deepEqual(calls, []);
+  assert.equal(targetMode, 0o700);
+});

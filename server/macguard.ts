@@ -11,7 +11,7 @@ import path from 'node:path';
 import { randomBytes } from 'node:crypto';
 import { DATA_DIR, getTask } from './store.ts';
 import { type GuardScope, ALL_TASKS, GRANT_MAX_MS, GUARD_SCOPES, isPairCommit, isPairNonce } from './macguardsig.ts';
-import { guardCall, guardNotify, macGuardOf, macStatus, onMacReady, pairedGuardMacs, setGrantProvider, setGrantRefused, setGrantSync, setGuardEvent, setGuardHello } from './macchannel.ts';
+import { guardCall, guardNotify, macGuardOf, macHasCap, macStatus, onMacReady, pairedGuardMacs, setGrantProvider, setGrantRefused, setGrantSync, setGuardEvent, setGuardHello } from './macchannel.ts';
 
 export type MacGrant = {
   id: string;
@@ -237,9 +237,14 @@ export async function approveMacGrant(person: string | null, id: string, text: u
   if (typeof text !== 'string' || typeof signature !== 'string') throw new Error('No signed grant.');
   const m = matches(g, text);
   if (!m) throw new Error('The signed grant does not match the request.');
+  const rev = revOf(g);
   const r = await guardCall(person, { t: 'guard-grant', text, signature }, 30_000, 'guard', g.mac);
   if (!r.ok) throw new Error(r.error ?? 'The computer refused the grant.');
-  activate(g, { ...m, by: 'phone' });
+  // Re-check after the roundtrip: the request may have been denied, ended, or replaced by another command.
+  if (g.state !== 'pending') throw new Error(`This request is ${g.state} already.`);
+  const after = matches(g, text);
+  if (!after || (after.once && revOf(g) !== rev)) throw new Error('The signed grant does not match the request.');
+  activate(g, { ...after, by: 'phone' });
   return g;
 }
 
@@ -379,10 +384,13 @@ function dropQueued(person: string | null) {
  * the guard off: its signed "unpair" goes to the Mac, which alone decides. When the Mac cannot be reached it waits
  * here (`queue`) and goes over at the Mac's next connection. Either way the iPhone's requests and grants end here.
  */
+/** A Windows PC or a Linux desktop has no Computer guard (no cap `guard`), but is linked with the phone the same way:
+ *  it takes the phone's signed unpair under `guard-unpair` (electron/devicekey.cjs). */
+const unpairCap = (person: string | null) => (macHasCap(person, 'guard') ? 'guard' : 'guard-unpair');
 export async function unpairMac(person: string | null, text: unknown, signature: unknown, queue = false): Promise<{ ok: boolean; error?: string; queued?: boolean }> {
   if (typeof text !== 'string' || typeof signature !== 'string' || text.length > 1000 || signature.length > 200) throw new Error('No signed text.');
   const guard = macGuardOf(person);
-  const r = guard ? await guardCall(person, { t: 'guard-unpair', text, signature }) : { ok: false, error: 'The computer is not connected.' };
+  const r = guard ? await guardCall(person, { t: 'guard-unpair', text, signature }, 30_000, unpairCap(person)) : { ok: false, error: 'The computer is not connected.' };
   const unreachable = !r.ok && /not connected|did not answer/.test(r.error ?? '');
   if (r.ok || (queue && unreachable)) endAllOf(person, 'phone', !keepsGuard(text));
   if (r.ok) {
@@ -402,7 +410,7 @@ export async function deliverQueuedUnpair(person: string | null) {
   const q = loadQueued()[key(person)];
   if (!q) return;
   if (!macGuardOf(person)?.paired) return dropQueued(person);
-  const r = await guardCall(person, { t: 'guard-unpair', text: q.text, signature: q.signature });
+  const r = await guardCall(person, { t: 'guard-unpair', text: q.text, signature: q.signature }, 30_000, unpairCap(person));
   if (!r.ok && /not connected|did not answer/.test(r.error ?? '')) return;
   dropQueued(person);
   console.log(`[mac guard] the phone's unpair that waited ${r.ok ? 'is done on the computer' : `was refused by the computer: ${r.error}`}`);

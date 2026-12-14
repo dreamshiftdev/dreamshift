@@ -20,13 +20,15 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { randomBytes } from 'node:crypto';
+import { fileURLToPath } from 'node:url';
 import QRCode from 'qrcode';
 import type { Ctx } from './ctx.ts';
 import { DATA_DIR, type ChatEvent } from './store.ts';
 import { backfill } from './chatlog.ts';
 import { chatTaskId, inbound, inOrder, newChat as newChatCore, outgoingMd, registerChannel, saveFile, say, startChannels, toChatText, type Channel } from './channels.ts';
-import { mediaServable, uploadsDir } from './routes/media.ts';
+import { MEDIA_MAX, readMediaFor, uploadsDir } from './routes/media.ts';
 import { getPerson } from './people.ts';
+import { setAside } from './setaside.ts';
 
 type Baileys = typeof import('baileys');
 type Socket = ReturnType<Baileys['makeWASocket']>;
@@ -92,13 +94,14 @@ export function isDirect(key: { remoteJid?: string | null; fromMe?: boolean | nu
 }
 
 /** The sender's number of a 1:1 message: the jid itself or its phone-number twin (WhatsApp may key chats by LID). */
-export function senderNumber(key: { remoteJid?: string | null; remoteJidAlt?: string | null; senderPn?: string | null }, lidToPn?: (lid: string) => string | null): string | null {
+export async function senderNumber(key: { remoteJid?: string | null; remoteJidAlt?: string | null; senderPn?: string | null }, lidToPn?: (lid: string) => string | null | Promise<string | null>): Promise<string | null> {
   for (const j of [key.remoteJid, key.remoteJidAlt, key.senderPn]) {
     const n = numberOfJid(j);
     if (n) return n;
   }
   const lid = [key.remoteJid, key.remoteJidAlt].find((j) => j?.endsWith('@lid'));
-  return lid && lidToPn ? numberOfJid(lidToPn(lid)) : null;
+  // Baileys 7 answers the LID lookup with a promise: wait for it, else every LID sender looks unknown.
+  return lid && lidToPn ? numberOfJid(await lidToPn(lid)) : null;
 }
 
 /** Markdown as WhatsApp shows it: **bold** → *bold*, headings bold, [label](url) → label (url), no html. */
@@ -137,10 +140,14 @@ export const chatNotesShown = (person: string | null, home: string) => `~/${path
 // ---------- config ----------
 
 export function readConfig(person: string | null): WaConfig {
+  const file = configFile(person);
   try {
-    const c = JSON.parse(fs.readFileSync(configFile(person), 'utf8')) as WaConfig;
+    const c = JSON.parse(fs.readFileSync(file, 'utf8')) as WaConfig;
+    if (!c || typeof c !== 'object' || Array.isArray(c)) throw new Error('not an object');
     return { allow: Array.isArray(c.allow) ? c.allow.map(normalizeNumber).filter((x): x is string => !!x) : [], taskId: c.taskId ?? null, replyTo: c.replyTo ?? null, avatar: c.avatar ?? null, guests: c.guests ?? {}, invites: c.invites ?? {}, line: c.line ?? null, notes: typeof c.notes === 'string' ? c.notes : null };
-  } catch {
+  } catch (e) {
+    // Only a missing file is a first start; a file that does not read is kept aside, not saved over.
+    if ((e as NodeJS.ErrnoException).code !== 'ENOENT') setAside(file, e);
     return { allow: [] };
   }
 }
@@ -159,6 +166,9 @@ export function setAllow(ctx: Ctx, numbers: unknown): WaConfig {
   if (ctx.actor.kind === 'agent' || ctx.via) throw new Error('Only the person changes who may write to their agent.');
   const list = (Array.isArray(numbers) ? numbers : [numbers]).map(normalizeNumber);
   if (list.some((x) => !x)) throw new Error('Write each number with its country code, e.g. +1 555 0100.');
+  // The linked number cannot write to itself: a person who adds it has linked their own WhatsApp by mistake.
+  const own = ownNumber(ctx.person, conns.get(keyOf(ctx.person))?.sock);
+  if (own && list.includes(own)) throw new Error(OWN_NUMBER_ALLOW);
   return writeConfig(ctx.person, { allow: [...new Set(list as string[])] });
 }
 
@@ -188,7 +198,7 @@ export function whoWrites(cfg: WaConfig, owner: string | null, from: string, tex
 
 // ---------- the connection ----------
 
-type Conn = { sock: Socket | null; state: WaState; qr?: string; qrFile?: string; code?: string; error?: string; retry?: NodeJS.Timeout; tries: number; stopped?: boolean };
+type Conn = { sock: Socket | null; state: WaState; /** A new link (from link()) until it first opens, also across the restart after the scan. */ fresh?: boolean; qr?: string; qrFile?: string; code?: string; error?: string; retry?: NodeJS.Timeout; tries: number; stopped?: boolean };
 const conns = new Map<string, Conn>();
 /** The link QR's file goes when the link ends (status() makes it while linking). */
 function dropQrFile(c: Conn) {
@@ -198,6 +208,9 @@ function dropQrFile(c: Conn) {
 const sent = new Map<string, unknown>(); // message id → content, for WhatsApp's retry requests
 let lib: Baileys | null = null;
 const load = async () => (lib ??= await import('baileys'));
+export function setBaileysForTest(mock: Baileys | null): void {
+  lib = mock;
+}
 
 const quiet = {
   level: 'silent',
@@ -272,6 +285,13 @@ export function summary(person: string | null): WaSummary {
   return { available: true, linked: linked(line), state: c?.state ?? 'off', number: maskNumber(ownNumber(line, c?.sock)), allowed: cfg.allow.length };
 }
 
+/** Why the own WhatsApp cannot be the linked one: the person writes from it, and a WhatsApp account cannot chat with
+ *  itself. Taskdesk needs an account of its own with a second number (e.g. WhatsApp Business as a second app). */
+export const OWN_NUMBER_LINK = "That is your own WhatsApp number. Taskdesk needs a WhatsApp account of its own with a second number: you write to it from your own WhatsApp. Install WhatsApp Business as a second app, register it with a second number and link that account instead.";
+export const OWN_NUMBER_ALLOW = 'That is the number Taskdesk is linked to. Add the number you write from, your own WhatsApp.';
+/** The linked number is one the person writes from (their own WhatsApp): refuse it before or right after the link. */
+export const isOwnNumber = (cfg: WaConfig, n: string | null | undefined) => !!n && cfg.allow.includes(n);
+
 /** Starts the link (shows a QR code; with `phone` also an 8-character pairing code for that number). */
 export async function link(person: string | null, phone?: unknown): Promise<WaStatus> {
   if (!whatsappAvailable()) throw new Error('WhatsApp is off on this server (TASKDESK_WHATSAPP=off).');
@@ -280,6 +300,7 @@ export async function link(person: string | null, phone?: unknown): Promise<WaSt
   if (old?.state === 'connected') return status(person);
   const pair = phone === undefined || phone === '' ? null : normalizeNumber(phone);
   if (phone !== undefined && phone !== '' && !pair) throw new Error('Write the agent number with its country code, e.g. +1 555 0100.');
+  if (isOwnNumber(readConfig(person), pair)) throw new Error(OWN_NUMBER_LINK);
   if (old?.sock && old.state === 'linking' && !pair) return status(person);
   // A device that is linked and only reconnects keeps its keys.
   if (old?.state === 'connecting' && old.tries < 3) return status(person);
@@ -293,7 +314,7 @@ export async function link(person: string | null, phone?: unknown): Promise<WaSt
     conns.delete(keyOf(person));
   }
   fs.rmSync(authDir(person), { recursive: true, force: true });
-  await connect(person, { pair });
+  await connect(person, { pair, fresh: true });
   // Wait a moment for the QR code (or the pairing code) to arrive.
   for (let i = 0; i < 40; i++) {
     const c = conns.get(key);
@@ -322,7 +343,7 @@ export async function unlink(person: string | null): Promise<WaStatus> {
 /** Forgets the chat task: the next message starts a fresh one. */
 export const newChat = newChatCore;
 
-async function connect(person: string | null, opts: { pair?: string | null } = {}) {
+async function connect(person: string | null, opts: { pair?: string | null; fresh?: boolean } = {}) {
   const key = keyOf(person);
   const B = await load();
   const prev = conns.get(key);
@@ -332,16 +353,18 @@ async function connect(person: string | null, opts: { pair?: string | null } = {
     clearTimeout(prev.retry);
     prev.sock?.end(undefined);
   }
-  const conn: Conn = { sock: null, state: linked(person) ? 'connecting' : 'linking', tries: prev?.tries ?? 0 };
+  const conn: Conn = { sock: null, state: linked(person) ? 'connecting' : 'linking', tries: prev?.tries ?? 0, fresh: opts.fresh ?? prev?.fresh };
   conns.set(key, conn);
   fs.mkdirSync(authDir(person), { recursive: true, mode: 0o700 });
   const { state, saveCreds } = await B.useMultiFileAuthState(authDir(person));
+  if (conn.stopped) return;
   let version: [number, number, number] | undefined;
   try {
     version = (await B.fetchLatestWaWebVersion({})).version as [number, number, number];
   } catch {
     // the library's own version
   }
+  if (conn.stopped) return;
   const sock = B.makeWASocket({
     auth: { creds: state.creds, keys: B.makeCacheableSignalKeyStore(state.keys, quiet as never) },
     logger: quiet as never,
@@ -354,7 +377,9 @@ async function connect(person: string | null, opts: { pair?: string | null } = {
     getMessage: async (k) => sent.get(k.id ?? '') as never,
   });
   conn.sock = sock;
-  sock.ev.on('creds.update', saveCreds);
+  sock.ev.on('creds.update', () => {
+    if (!conn.stopped) void saveCreds();
+  });
   let asked = false;
   sock.ev.on('connection.update', (u) => {
     if (conn.stopped) return;
@@ -370,6 +395,25 @@ async function connect(person: string | null, opts: { pair?: string | null } = {
       }
     }
     if (u.connection === 'open') {
+      // Linked with the person's own WhatsApp (a QR code scanned with it): log out again at once, nothing is read.
+      if (conn.fresh && isOwnNumber(readConfig(person), ownNumber(person, sock))) {
+        console.log(`[whatsapp] ${key}: linked with the person's own number; logged out again`);
+        conn.stopped = true;
+        conn.state = 'off';
+        conn.qr = undefined;
+        conn.code = undefined;
+        conn.error = OWN_NUMBER_LINK;
+        dropQrFile(conn);
+        void sock
+          .logout()
+          .catch(() => {})
+          .finally(() => {
+            sock.end(undefined);
+            fs.rmSync(authDir(person), { recursive: true, force: true });
+          });
+        return;
+      }
+      conn.fresh = false;
       conn.state = 'connected';
       conn.qr = undefined;
       dropQrFile(conn);
@@ -404,13 +448,13 @@ async function connect(person: string | null, opts: { pair?: string | null } = {
     }
   });
   sock.ev.on('messages.upsert', ({ messages, type }) => {
-    if (type !== 'notify') return;
+    if (conn.stopped || type !== 'notify') return;
     for (const m of messages) void inOrder(key, () => incoming(person, sock, m)).catch((e) => console.error(`[whatsapp] ${key}: ${(e as Error).message}`));
   });
 }
 
 /** The Taskdesk icon as the agent number's profile picture, once per link (`avatar` in the config). */
-const ICON = path.join(path.dirname(new URL(import.meta.url).pathname), '../ios/Taskdesk/Assets.xcassets/AppIcon.appiconset/icon.png');
+const ICON = path.join(path.dirname(fileURLToPath(import.meta.url)), '../ios/Taskdesk/Assets.xcassets/AppIcon.appiconset/icon.png');
 async function setAvatar(person: string | null, sock: Socket) {
   const me = sock.user?.id;
   if (!me || readConfig(person).avatar === me || !fs.existsSync(ICON)) return;
@@ -441,16 +485,16 @@ async function incoming(person: string | null, sock: Socket, m: WAMessage) {
   const B = await load();
   const k = m.key as WAMessage['key'] & { remoteJidAlt?: string; senderPn?: string };
   if (!isDirect(k) || !m.message) return;
-  const lidToPn = (lid: string) => {
-    const map = (sock as unknown as { signalRepository?: { lidMapping?: { getPNForLID?: (l: string) => string | null } } }).signalRepository?.lidMapping;
+  const lidToPn = async (lid: string) => {
+    const map = (sock as unknown as { signalRepository?: { lidMapping?: { getPNForLID?: (l: string) => string | null | Promise<string | null> } } }).signalRepository?.lidMapping;
     try {
-      const r = map?.getPNForLID?.(lid);
+      const r = await map?.getPNForLID?.(lid);
       return typeof r === 'string' ? r : null;
     } catch {
       return null;
     }
   };
-  const from = senderNumber(k, lidToPn);
+  const from = await senderNumber(k, lidToPn);
   const line = person;
   const lineCfg = readConfig(line);
   const msg = inner(m.message);
@@ -526,10 +570,11 @@ export const whatsappChannel: Channel = {
       if (r?.key.id) remember(r.key.id, r.message);
     }
     for (const f of msg.media) {
-      if (!mediaServable(f)) continue;
       const ext = path.extname(f).toLowerCase();
-      const content = ext === '.mp4' ? { video: fs.readFileSync(f) } : ['.png', '.jpg', '.jpeg', '.webp'].includes(ext) ? { image: fs.readFileSync(f) } : null;
-      if (!content) continue;
+      if (ext !== '.mp4' && !['.png', '.jpg', '.jpeg', '.webp'].includes(ext)) continue;
+      const data = readMediaFor(person, f, MEDIA_MAX);
+      if (!data) continue;
+      const content = ext === '.mp4' ? { video: data } : { image: data };
       const r = await t.sock.sendMessage(t.to, content);
       if (r?.key.id) remember(r.key.id, r.message);
     }

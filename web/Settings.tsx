@@ -2,27 +2,35 @@
 // iPhone's Settings. Left the sections, right the open one. The heavy sections are the existing dialogs
 // (accounts, connectors, Your Mac, places, iPhone pairing, Taskdesk Chrome), drawn inside <Embedded> so they keep
 // their own state and calls; App passes them in `panes`. The small switches live here and call App's toggles.
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from "react";
-import { useT } from "./i18n.ts";
-import { api } from "./api.ts";
+import { ariaKeys } from "./keys.ts";
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from "react";
+import { t as tt, useT } from "./i18n.ts";
+import { api, type ProfilePicture } from "./api.ts";
+import { Avatar } from "./Team.tsx";
+import { isMultiplayer, myId } from "./team.ts";
 import { forgetLinkChoice, linkChoice, rememberLinkChoice, type LinkHow } from "./links.ts";
 import { canNotify } from "./notify.ts";
 import { ensureWebPush, stopWebPush, webPushPossible } from "./webpush.ts";
 import { I } from "./icons.tsx";
 import { Embedded, keyAway } from "./surface.tsx";
 import { catalogEntries, findRow, hitWhere, markParts, searchSettings, settingsRows, type SearchCtx } from "./settingssearch.ts";
-import { Badge, Button, InfoTip, Segmented, shortNote } from "./ui.tsx";
+import { Badge, Button, InfoTip, Segmented, Switch, Kbd, shortNote } from "./ui.tsx";
 import { IconButton } from "./ui/parts.tsx";
 import { isTyping } from "./typing.ts";
+import { Input } from "./components/ui/input.tsx";
+import { Label } from "./components/ui/label.tsx";
 
 export type SettingsId =
+  | "keybindings"
   | "accounts"
   | "providers"
   | "behavior"
   | "logins"
   | "passwords"
-  | "github"
+  | "secrets"
+  | "connector-github"
   | "connectors"
+  | "webhooks"
   | "folders"
   | "mac"
   | "import"
@@ -41,10 +49,14 @@ export type SettingsId =
   | "email"
   | "chats"
   | "browser"
+  | "browser-sites"
   | "reports"
   | "care"
+  | "profile"
+  | "people"
   | "general"
-  | "features";
+  | "features"
+  | "app";
 
 /** A section in the list: its title, which group it sits in, a short state on the right, and its key if it has one. */
 export type SettingsSection = {
@@ -58,6 +70,86 @@ export type SettingsSection = {
    *  its parent stays marked, and the page gets a back link to it. Search still finds its rows. */
   parent?: SettingsId;
 };
+
+/** Each section's tile in the list: its icon on a square, one tone for all (the look of the system settings on
+ *  computers and phones). Few tones, all our own tokens: web/css/settings-apple.css. */
+const ICON: Record<SettingsId, keyof typeof I> = {
+  profile: "user",
+  general: "gear",
+  behavior: "sliders",
+  notifications: "bell",
+  care: "heart",
+  people: "people",
+  features: "sparkle",
+  app: "gear",
+  keybindings: "keyboard",
+  accounts: "sparkle",
+  providers: "sparkle",
+  usage: "gauge",
+  load: "activeDot",
+  memory: "pin",
+  voice: "mic",
+  chats: "message",
+  whatsapp: "message",
+  telegram: "message",
+  slack: "message",
+  discord: "message",
+  email: "mailUnread",
+  logins: "unplugged",
+  connectors: "unplugged",
+  folders: "folder",
+  "connector-github": "github",
+  passwords: "lock",
+  secrets: "key",
+  webhooks: "external",
+  browser: "globe",
+  "browser-sites": "globe",
+  mac: "laptop",
+  import: "download",
+  phone: "phone",
+  places: "server",
+  network: "fork",
+  reports: "bug",
+};
+/** A section's icon in a small tile in its group's colour (web/css/settings-apple.css, `data-group`). */
+function Tile({ id, group }: { id: SettingsId; group?: string }) {
+  const Ico = I[ICON[id] ?? "gear"] as () => ReactNode;
+  return (
+    <span className="set-tile" data-group={group?.toLowerCase()} aria-hidden="true">
+      <Ico />
+    </span>
+  );
+}
+
+/** The person at the top of the list (the account card of the system settings): their name and first letter, or
+ *  their picture on a shared server. A click opens Profile: name, picture, notifications and sound, all your own. */
+/** NameField tells the card on top of the list that the name changed. */
+const NAME_EVENT = "taskdesk-name";
+
+function Who({ onOpen, sel }: { onOpen: () => void; sel: boolean }) {
+  const tr = useT();
+  const [name, setName] = useState("");
+  useEffect(() => {
+    api.settings().then((s) => setName(s.name || ""), () => {});
+    const saved = (e: Event) => setName(String((e as CustomEvent).detail ?? ""));
+    window.addEventListener(NAME_EVENT, saved);
+    return () => window.removeEventListener(NAME_EVENT, saved);
+  }, []);
+  const me = isMultiplayer() ? myId() : null;
+  // One row like the others: the person's picture (or first letter) in the icon's place.
+  return (
+    <Button variant="ghost" data-id="profile" className={`settings-item settings-me ${sel ? "sel" : ""}`} aria-current={sel ? "page" : undefined} onClick={onOpen} tip={name ? `${tr("Profile settings")} · ${name}` : tr("Profile settings")}>
+      {me ? (
+        <Avatar person={me} size={22} />
+      ) : (
+        <span className="settings-me-pic" aria-hidden="true">
+          {name ? name.slice(0, 1).toUpperCase() : <I.user />}
+        </span>
+      )}
+      <span className="settings-item-label">{tr("Profile settings")}</span>
+    </Button>
+  );
+}
 
 export function Settings({
   sections,
@@ -92,6 +184,49 @@ export function Settings({
   const paneRef = useRef<HTMLDivElement>(null);
   const searchRef = useRef<HTMLInputElement>(null);
   const current = sections.find((s) => s.id === section) ?? sections[0];
+  // A phone (full screen, under 700 px) works like a phone's own settings: the list of sections first, then one page
+  // with a back button to the list. Beside the chat keeps its strip of sections above the page.
+  const narrow = useNarrow();
+  const phone = narrow && !beside;
+  // Wide screens: Settings is a window over the app (the app stays visible behind a dimmed backdrop; esc or a click
+  // on the backdrop closes it); a phone keeps the full screen.
+  const popup = !beside && !phone;
+  // The window keeps Tab inside it (the app behind is not reachable while it is open) and gives the focus back to
+  // where it was when it closes. A dialog over Settings (`.scrim`) keeps its own focus.
+  useEffect(() => {
+    if (!popup) return;
+    const before = document.activeElement as HTMLElement | null;
+    const trap = (e: KeyboardEvent) => {
+      const root = rootRef.current;
+      if (e.key !== "Tab" || !root || document.querySelector(".scrim")) return;
+      const all = [...root.querySelectorAll<HTMLElement>('a[href], button:not([disabled]), input:not([disabled]), select, textarea, [tabindex]:not([tabindex="-1"])')].filter((el) => el.offsetParent !== null);
+      if (!all.length) return;
+      const inside = root.contains(document.activeElement);
+      const [first, last] = [all[0], all[all.length - 1]];
+      if (e.shiftKey && (!inside || document.activeElement === first)) (e.preventDefault(), last.focus());
+      else if (!e.shiftKey && (!inside || document.activeElement === last)) (e.preventDefault(), first.focus());
+    };
+    document.addEventListener("keydown", trap);
+    return () => {
+      document.removeEventListener("keydown", trap);
+      if (before?.isConnected && before !== document.body) before.focus({ preventScroll: true });
+    };
+  }, [popup]);
+  // Settings opened as a whole (⌘,, the menu, #/settings) starts on the list; a link to one section opens its page.
+  const [paged, setPaged] = useState(() => section !== "behavior" && section !== "general");
+  // A section opened from outside (a key, a link, a card) shows its page; Settings as a whole (⌘,, the menu,
+  // #/settings: Behavior or General) shows the list. A section picked in the list keeps its page.
+  const picked = useRef<SettingsId | null>(null);
+  useEffect(() => {
+    if (picked.current === section) return;
+    picked.current = null;
+    setPaged(section !== "behavior" && section !== "general");
+  }, [section]);
+  const pick = (id: SettingsId) => {
+    picked.current = id;
+    setPaged(true);
+    onSection(id);
+  };
   const listed = sections.filter((s) => !s.parent);
   const parent = current.parent ? sections.find((s) => s.id === current.parent) : undefined;
   const marked = parent?.id ?? current.id;
@@ -112,6 +247,8 @@ export function Settings({
     const h = hits[i];
     if (!h) return;
     setActive(i);
+    picked.current = h.section;
+    setPaged(true);
     onSection(h.section);
     setTarget(h.isSection ? null : { find: h.find, at: Date.now() });
     if (h.isSection) paneRef.current?.scrollTo(0, 0);
@@ -128,6 +265,9 @@ export function Settings({
       if (el || ++tries > 30) {
         window.clearInterval(look);
         if (!el) return;
+        // A row folded under Advanced: open the fold first.
+        const fold = el.closest<HTMLElement>(".set-adv:not(.open)");
+        fold?.querySelector<HTMLButtonElement>(".set-adv-head")?.click();
         el.scrollIntoView({ block: "center", behavior: tries > 1 ? "smooth" : "auto" });
         el.classList.remove("set-hit");
         void el.offsetWidth; // restart the glow when the same row is picked again
@@ -180,6 +320,13 @@ export function Settings({
       if (q.trim() || !navRef.current?.contains(document.activeElement) || document.activeElement === searchRef.current) return;
       if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
       e.preventDefault();
+      // The phone's list: the arrows only move the focus (Enter opens a page), as in a phone's settings list.
+      if (phone && !paged) {
+        const items = [...(navRef.current?.querySelectorAll<HTMLButtonElement>(".settings-item") ?? [])];
+        const at = items.indexOf(document.activeElement as HTMLButtonElement);
+        items[(at + (e.key === "ArrowDown" ? 1 : -1) + items.length) % items.length]?.focus();
+        return;
+      }
       const i = listed.findIndex((s) => s.id === marked);
       const next = listed[(i + (e.key === "ArrowDown" ? 1 : -1) + listed.length) % listed.length];
       onSection(next.id);
@@ -187,7 +334,7 @@ export function Settings({
     };
     window.addEventListener("keydown", on);
     return () => window.removeEventListener("keydown", on);
-  }, [listed, marked, onSection, q]);
+  }, [listed, marked, onSection, q, phone, paged]);
   useEffect(() => {
     paneRef.current?.scrollTo(0, 0);
   }, [current.id]);
@@ -224,36 +371,49 @@ export function Settings({
 
   const groups: { name: string; items: SettingsSection[] }[] = [];
   for (const s of listed) {
+    if (s.id === "profile") continue;
     const g = groups.find((x) => x.name === s.group);
     if (g) g.items.push(s);
     else groups.push({ name: s.group, items: [s] });
   }
   return (
-    <div ref={rootRef} className={beside ? "settings beside preview" : "settings"} role={beside ? "complementary" : "dialog"} aria-label={tr("Settings")}>
+    <>
+    {popup && <div className="settings-scrim" aria-hidden="true" onMouseDown={(e) => e.target === e.currentTarget && onClose()} />}
+    <div ref={rootRef} className={`${beside ? "settings beside preview" : "settings"}${phone ? (paged ? " phone-page" : " phone-list") : ""}${popup ? " popup" : ""}`} role={beside ? "complementary" : "dialog"} aria-modal={popup || undefined} aria-label={tr("Settings")}>
       <div className="settings-top">
-        {!beside && (
-          <button type="button" className="page-back" onClick={onClose} data-tip={tr("Back · esc")}>
+        {/* A phone's page: the bar's back goes up one level (the parent page, or the list), as in a phone's settings. */}
+        {!beside && phone && paged ? (
+          <Button variant="ghost" size="sm" className="page-back" onClick={() => (parent ? onSection(parent.id) : setPaged(false))} tip={parent ? tr("Back to {section}", { section: tr(parent.label) }) : tr("All settings")}>
             <I.back />
-            <span>{tr("Back")}</span>
-          </button>
+            <span>{tr(parent ? parent.label : "Settings")}</span>
+          </Button>
+        ) : (
+          !beside && !popup && (
+            <Button variant="ghost" size="sm" className="page-back" onClick={onClose} tip={tr("Back · esc")}>
+              <I.back />
+              <span>{tr("Back")}</span>
+            </Button>
+          )
         )}
-        <h1>{tr("Settings")}</h1>
+        <h1>{phone && paged ? "" : tr("Settings")}</h1>
         {onBeside && (
           <IconButton label={beside ? tr("Full screen") : tr("Beside the chat")} tip={beside ? tr("Full screen · ⇧⌘,") : tr("Beside the chat · ⇧⌘,")} onClick={onBeside}>
             {beside ? <I.expand /> : <I.panel />}
           </IconButton>
         )}
-        {beside && (
-          <IconButton label={tr("Close Settings")} tip={tr("Close · ⌘,")} onClick={onClose}>
+        {(beside || popup) && (
+          <IconButton label={tr("Close Settings")} tip={popup ? tr("Close · esc") : tr("Close · ⌘,")} onClick={onClose}>
             <I.close />
           </IconButton>
         )}
       </div>
       <div className="settings-body">
         <nav className="settings-nav" ref={navRef} aria-label={tr("Sections")}>
-          <label className={`settings-search ${q ? "on" : ""}`} data-tip={tr("Search all settings · / or ⌘F")}>
+          {/* A click anywhere on the box puts the cursor in its field (it is no <label>: the clear button sits in it). */}
+          <div className={`settings-search ${q ? "on" : ""}`} data-tip={tr("Search all settings · / or ⌘F")} onMouseDown={(e) => e.target === e.currentTarget && (e.preventDefault(), searchRef.current?.focus())}>
             <I.search />
-            <input
+            <Input
+              bare
               ref={searchRef}
               value={q}
               onChange={(e) => setQ(e.target.value)}
@@ -261,35 +421,35 @@ export function Settings({
               placeholder={tr("Search settings")}
               spellCheck={false}
               aria-label={tr("Search settings")}
+              aria-keyshortcuts={ariaKeys("/")}
               role="combobox"
               aria-expanded={!!q.trim()}
               aria-controls="settings-hits"
               aria-activedescendant={hits[active] ? `settings-hit-${active}` : undefined}
             />
             {q ? (
-              <button
-                type="button"
+              <IconButton
+                size="xs"
                 className="search-clear"
-                aria-label={tr("Clear search")}
-                data-tip={tr("Clear · esc")}
-                onClick={(e) => {
-                  e.preventDefault();
+                label={tr("Clear search")}
+                tip={tr("Clear · esc")}
+                onClick={() => {
                   setQ("");
                   searchRef.current?.focus();
                 }}
               >
                 <I.close />
-              </button>
+              </IconButton>
             ) : (
-              <kbd>/</kbd>
+              <Kbd hint>/</Kbd>
             )}
-          </label>
+          </div>
           {q.trim() ? (
             <div className="settings-hits" id="settings-hits" role="listbox" aria-label={tr("Settings found")}>
               {hits.length === 0 && <div className="settings-none">{tr("Nothing found for “{q}”.", { q: q.trim() })}</div>}
               {hits.map((h, i) => (
-                <button
-                  type="button"
+                // An option of the combobox's list (aria-activedescendant): ↑ ↓ and Enter in the field pick it, so no tab stop.
+                <div
                   key={h.key}
                   id={`settings-hit-${i}`}
                   role="option"
@@ -303,61 +463,89 @@ export function Settings({
                     {markParts(tr(h.label), q).map(([t, m], j) => (m ? <mark key={j}>{t}</mark> : <span key={j}>{t}</span>))}
                   </span>
                   <span className="settings-hit-where">{hitWhere(h, (x) => tr(x))}</span>
-                </button>
+                </div>
               ))}
             </div>
           ) : (
-          groups.map((g) => (
+          <>
+          <Who onOpen={() => pick("profile")} sel={marked === "profile"} />
+          {groups.map((g) => (
             <div className="settings-group" key={g.name}>
               <div className="settings-group-name">{tr(g.name)}</div>
               {g.items.map((s) => (
-                <button
-                  type="button"
+                <Button
+                  variant="ghost"
+                  size="sm"
                   key={s.id}
                   data-id={s.id}
                   className={`settings-item ${s.id === marked ? "sel" : ""}`}
                   aria-current={s.id === marked ? "page" : undefined}
-                  onClick={() => onSection(s.id)}
+                  aria-keyshortcuts={ariaKeys(s.keys)}
+                  onClick={() => pick(s.id)}
+                  tip={s.keys ? `${tr(s.label)} · ${s.keys}` : undefined}
                 >
+                  <Tile id={s.id} group={s.group} />
                   <span className="settings-item-label">{tr(s.label)}</span>
                   {s.state && <span className={`settings-item-state ${s.warn ? "warn" : ""}`}>{tr(s.state)}</span>}
-                  {s.keys && !s.state && <span className="settings-item-keys">{s.keys}</span>}
-                </button>
+                  {s.keys && !s.state && <span className="settings-item-keys" aria-hidden="true">{s.keys}</span>}
+                </Button>
               ))}
             </div>
-          ))
+          ))}
+          </>
           )}
         </nav>
         <div className="settings-pane" ref={paneRef}>
           <div className="settings-pane-inner" key={current.id}>
-            {parent && (
-              <button type="button" className="page-back set-parent" onClick={() => onSection(parent.id)} data-tip={tr("Back to {section}", { section: tr(parent.label) })}>
+            {parent && !phone && (
+              <Button variant="ghost" size="sm" className="page-back set-parent" onClick={() => onSection(parent.id)} tip={tr("Back to {section}", { section: tr(parent.label) })}>
                 <I.back />
                 <span>{tr(parent.label)}</span>
-              </button>
+              </Button>
             )}
             <Embedded.Provider value={true}>{children}</Embedded.Provider>
           </div>
         </div>
       </div>
     </div>
+    </>
   );
 }
 
-/** A block of rows in one quiet box (the Models page's look): an optional head inside the box, an optional short
- *  note at its foot. `tip`: what the block is for, on hover of the head (no paragraphs on the page). */
-export function SetGroup({ title, tip, note, actions, children }: { title?: ReactNode; tip?: string; note?: ReactNode; actions?: ReactNode; children: ReactNode }) {
+/** Under 700 px wide (a phone, or a narrow window), following changes. */
+function useNarrow() {
+  const q = "(max-width: 700px)";
+  const [on, setOn] = useState(() => matchMedia(q).matches);
+  useEffect(() => {
+    const m = matchMedia(q);
+    const f = () => setOn(m.matches);
+    f();
+    m.addEventListener("change", f);
+    return () => m.removeEventListener("change", f);
+  }, []);
+  return on;
+}
+
+/** A block of rows in one quiet box (the Models page's look): an optional head inside the box. `note`: extra detail
+ *  people can skip, behind an ⓘ after the title (a plain line at the foot when there is no title). `foot`: what people
+ *  must read (a risk, a cost, data that leaves, a value shown once), as a short line under the box that always shows.
+ *  `tip`: what the block is for, on hover of the head. */
+export function SetGroup({ title, tip, note: noteIn, foot: footIn, actions, children }: { title?: ReactNode; tip?: string; note?: ReactNode; foot?: ReactNode; actions?: ReactNode; children: ReactNode }) {
   const tr = useT();
-  return (
+  // A long footnote of a box with a title goes behind the title's ⓘ: the page shows names and controls, the
+  // explanation comes on hover or a tap. A short one (one line) stays visible under the box.
+  const longFoot = !!title && !noteIn && typeof footIn === "string" && !shortNote(footIn);
+  const note = longFoot ? footIn : noteIn;
+  const foot = longFoot ? undefined : footIn;
+  const box = (
     <div className="mgroup set-group">
       {title && (
         <div className="mgroup-head" data-tip={tip && tr(tip)}>
           <span className="mgroup-text">
             <span className="mgroup-title">
               {typeof title === "string" ? tr(title) : title}
-              {note && !shortNote(note) && <InfoTip>{typeof note === "string" ? tr(note) : note}</InfoTip>}
+              {note && <InfoTip label={typeof title === "string" ? tr(title) : undefined}>{typeof note === "string" ? tr(note) : note}</InfoTip>}
             </span>
-            {note && shortNote(note) && <span className="mgroup-sub">{typeof note === "string" ? tr(note) : note}</span>}
           </span>
           {actions && <span className="mgroup-actions">{actions}</span>}
         </div>
@@ -366,69 +554,137 @@ export function SetGroup({ title, tip, note, actions, children }: { title?: Reac
       {note && !title && <p className="mgroup-note">{typeof note === "string" ? tr(note) : note}</p>}
     </div>
   );
+  if (!foot) return box;
+  return (
+    <div className="set-group-wrap">
+      {box}
+      <SetFoot>{typeof foot === "string" ? tr(foot) : foot}</SetFoot>
+    </div>
+  );
+}
+
+/** A short line under a box or at the end of a page that always shows: what people must know (a risk, a cost, where
+ *  data goes), in one line. A longer text goes behind the box title's ⓘ (SetGroup does it by itself for `foot`). */
+export function SetFoot({ children }: { children: ReactNode }) {
+  return <div className="set-foot">{children}</div>;
+}
+
+/** Rows people rarely need, folded at the end of a page under one "Advanced" row (closed by default). The rows stay in
+ *  the page, only hidden, so Settings search still finds one and opens the fold (findRow above). */
+export function SetAdvanced({ title = "Advanced", groups, open: openAtFirst, children }: { title?: string; /** the fold holds whole groups (boxes), not rows */ groups?: boolean; /** open when the page opens */ open?: boolean; children: ReactNode }) {
+  const tr = useT();
+  const [open, setOpen] = useState(!!openAtFirst);
+  return (
+    <div className={`${groups ? "set-adv-groups" : "mgroup set-group"} set-adv ${open ? "open" : ""}`}>
+      <Button variant="ghost" className="set-adv-head" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
+        <span>{tr(title)}</span>
+        <I.chevronDown />
+      </Button>
+      <div className="set-adv-body" hidden={!open}>
+        {children}
+      </div>
+    </div>
+  );
 }
 
 /** One switch row: the label left, the switch right; the whole row toggles. `tip` says what it does: an ⓘ after the
  *  label shows it on hover or focus (a click on the ⓘ does not toggle the switch). */
-export function SetSwitch({ label, on, onChange, keys, disabled, tip }: { label: string; on: boolean; onChange: (on: boolean) => void; keys?: string; disabled?: boolean; tip?: string }) {
+export function SetSwitch({ label, on, onChange, keys, disabled, tip, status }: { label: string; on: boolean; onChange: (on: boolean) => void; keys?: string; disabled?: boolean; tip?: string; /** a line under the label that always shows: a state or a problem ("not allowed yet") */ status?: ReactNode }) {
   const tr = useT();
+  const id = useId();
+  const name = (
+    <>
+      <span id={`${id}l`}>{tr(label)}</span>
+      {tip && <RowInfo tip={tip} label={tr(label)} />}
+      {keys && <Kbd hint>{keys}</Kbd>}
+    </>
+  );
   return (
-    <label className={`mrow set-row ${disabled ? "off" : ""}`} data-tip={!tip && keys ? keys : undefined}>
-      <span className="set-label">
-        {tr(label)}
-        {tip && <RowInfo tip={tip} />}
-        {keys && <kbd>{keys}</kbd>}
-      </span>
-      <input type="checkbox" role="switch" className="switch" checked={on} disabled={disabled} onChange={(e) => onChange(e.target.checked)} />
-    </label>
+    <Label htmlFor={id} className={`mrow set-row ${disabled ? "off" : ""}`} data-tip={keys ? `${tr(label)} · ${keys}` : undefined}>
+      {status ? (
+        <span className="set-label set-label-2">
+          <span>{name}</span>
+          <span className="set-sub">{status}</span>
+        </span>
+      ) : (
+        <span className="set-label">{name}</span>
+      )}
+      <Switch id={id} aria-keyshortcuts={ariaKeys(keys)} aria-labelledby={`${id}l`} checked={on} disabled={disabled} onCheckedChange={onChange} />
+    </Label>
   );
 }
 
 /** The ⓘ of a settings row: its tip in a small card. Inside a switch row's label a click must not toggle the switch. */
-function RowInfo({ tip }: { tip: string }) {
+function RowInfo({ tip, label }: { tip: ReactNode; label?: string }) {
   const tr = useT();
   return (
     <span className="set-info" onClick={(e) => e.preventDefault()}>
-      <InfoTip>{tr(tip)}</InfoTip>
+      <InfoTip label={label}>{typeof tip === "string" ? tr(tip) : tip}</InfoTip>
     </span>
   );
 }
 
-/** A row with a value or a button on the right. */
-export function SetRow({ label, sub, tip, children }: { label: ReactNode; sub?: ReactNode; tip?: string; children?: ReactNode }) {
+/** A row with a value or a button on the right. What the row does (`sub`, `tip`) sits behind an ⓘ after the label, so
+ *  Settings reads as a list of labels; only a state that changes (`status`: saved, an error, a test result, a value to
+ *  copy) stays as a line under the label. */
+export function SetRow({ label, sub, status, tip, children }: { label: ReactNode; sub?: ReactNode; status?: ReactNode; tip?: ReactNode; children?: ReactNode }) {
   const tr = useT();
+  const info = tip && sub ? <>{sub}{" · "}{tip}</> : (tip ?? sub);
+  const name = (
+    <>
+      <span className="set-label-text">{typeof label === "string" ? tr(label) : label}</span>
+      {info && <RowInfo tip={info} label={typeof label === "string" ? tr(label) : undefined} />}
+    </>
+  );
   return (
     <div className="mrow set-row">
-      {sub ? (
+      {status ? (
         <span className="set-label set-label-2">
-          <span>
-            {typeof label === "string" ? tr(label) : label}
-            {tip && <RowInfo tip={tip} />}
-          </span>
-          <span className="set-sub">{sub}</span>
+          <span>{name}</span>
+          <span className="set-sub">{status}</span>
         </span>
       ) : (
-        <span className="set-label">
-          {typeof label === "string" ? tr(label) : label}
-          {tip && <RowInfo tip={tip} />}
-        </span>
+        <span className="set-label">{name}</span>
       )}
       <span className="set-value">{children}</span>
     </div>
   );
 }
 
-/** A section's head: its title, and the page's actions on the right (the one primary action last). */
-export function SetTitle({ title, sub, info, children }: { title: string; sub?: ReactNode; info?: ReactNode; children?: ReactNode }) {
+/** A row that opens a page inside this section (Keys in Passwords and keys, Load in AI cost): its name, a
+ *  short state under it and Open ›. The page itself gets a back link here (`parent` in its section). Pages inside a
+ *  section instead of tabs over its title (docs/ui.md: the title always stands on top). */
+export function SubpageRow({ label, status, warn, keys, onOpen }: { label: string; status?: ReactNode; warn?: boolean; keys?: string; onOpen: () => void }) {
   const tr = useT();
   return (
-    <div className={`mpage-head ${sub ? "with-sub" : ""}`}>
+    <SetGroup>
+      <SetRow label={label} status={warn ? undefined : status}>
+        {warn && status && <Badge tone="warn">{status}</Badge>}
+        <Button variant="outline" size="sm" onClick={onOpen} tip={keys ? `${label} · ${keys}` : label}>
+          {tr("Open ›")}
+        </Button>
+      </SetRow>
+    </SetGroup>
+  );
+}
+
+/** A section's head: its title, and the page's actions on the right (the one primary action last). */
+export function SetTitle({ title, sub, info, icon, children }: { title: string; sub?: ReactNode; info?: ReactNode; /** a logo before the title (a service's page: GitHub) */ icon?: ReactNode; children?: ReactNode }) {
+  const tr = useT();
+  return (
+    <div className="mpage-head">
       <span className="mpage-text">
         <h2>
+          {icon && <span className="set-title-ico" aria-hidden="true">{icon}</span>}
           {tr(title)}
-          {info && <InfoTip>{info}</InfoTip>}
+          {(info || sub) && (
+            <InfoTip label={tr(title)}>
+              {sub}
+              {sub && info ? " " : null}
+              {info}
+            </InfoTip>
+          )}
         </h2>
-        {sub && <p className="mpage-sub">{sub}</p>}
       </span>
       <span className="mrow-fill" />
       {children}
@@ -504,13 +760,19 @@ export function BrowserNotify({ onChange }: { onChange: (on: boolean) => void })
 export function WebPushRow() {
   const tr = useT();
   const [endpoint, setEndpoint] = useState<string | null | undefined>(undefined);
-  const [note, setNote] = useState("");
+  // A short state ("Sending…") shows as text; a failure as a warning sign with the reason on hover, so the row keeps
+  // one line and its button stays on the right.
+  const [note, setNote] = useState<{ text: string; warn?: boolean } | null>(null);
+  const fail = (e: unknown) => setNote({ text: (e as Error).message, warn: true });
   const on = (force = false) =>
     ensureWebPush(force)
-      .then((ep) => setEndpoint(ep))
+      .then((ep) => {
+        setEndpoint(ep);
+        setNote(null);
+      })
       .catch((e) => {
         setEndpoint(null);
-        setNote((e as Error).message);
+        fail(e);
       });
   useEffect(() => {
     if (canNotify() === "on") void on();
@@ -518,18 +780,24 @@ export function WebPushRow() {
   if (!webPushPossible() || canNotify() !== "on") return null;
   const test = () => {
     if (!endpoint) return;
-    setNote(tr("Sending…"));
+    setNote({ text: tr("Sending…") });
     api
       .webPushTest(endpoint)
-      .then((r) => setNote(r.ok ? tr("Sent. It should show in a few seconds.") : tr("The push service refused it ({status}).", { status: r.status })))
-      .catch((e) => setNote((e as Error).message));
+      .then((r) => setNote(r.ok ? { text: tr("Sent. It should show in a few seconds.") } : { text: tr("The push service refused it ({status}).", { status: r.status }), warn: true }))
+      .catch(fail);
   };
   const off = () =>
     void stopWebPush()
       .then(() => setEndpoint(null))
-      .catch((e) => setNote((e as Error).message));
+      .catch(fail);
   return (
     <SetRow label={tr("With no tab open")} tip={tr("Web Push: a notification also when no Taskdesk tab is open. End to end encrypted; the browser's push service sees only ciphertext")}>
+      {note?.warn && (
+        <InfoTip warn side="end" label={tr("With no tab open")}>
+          {note.text}
+        </InfoTip>
+      )}
+      {note && !note.warn && <span className="muted">{note.text}</span>}
       {endpoint === undefined ? (
         <span className="muted">…</span>
       ) : endpoint ? (
@@ -547,12 +815,73 @@ export function WebPushRow() {
           {tr("Turn on")}
         </Button>
       )}
-      {note && <span className="muted">{note}</span>}
     </SetRow>
   );
 }
 
 /** The name agents use for you: each person's own (on a shared server it is saved in the team list, people.json). */
+/** Make a picture square and small (256 px, cut from the middle) before it goes to the server. */
+export async function squarePicture(file: File, size = 256): Promise<string> {
+  const bmp = await createImageBitmap(file);
+  const side = Math.min(bmp.width, bmp.height);
+  const canvas = document.createElement("canvas");
+  canvas.width = canvas.height = size;
+  const g = canvas.getContext("2d");
+  if (!g) throw new Error(tt("This browser cannot read the picture."));
+  g.imageSmoothingQuality = "high";
+  g.drawImage(bmp, (bmp.width - side) / 2, (bmp.height - side) / 2, side, side, 0, 0, size, size);
+  bmp.close();
+  const webp = canvas.toDataURL("image/webp", 0.9);
+  return webp.startsWith("data:image/webp") ? webp : canvas.toDataURL("image/png");
+}
+
+/** Shared server: the person's profile picture (server/avatars.ts): the sign-in account's picture, one of their own,
+ *  or the initial. Everyone sees it next to the person's tasks and messages. */
+export function ProfilePictureField({ onSaved }: { onSaved: (m: string) => void }) {
+  const tr = useT();
+  const [pic, setPic] = useState<ProfilePicture | null>(null);
+  const [busy, setBusy] = useState(false);
+  const fileRef = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    api.profilePicture().then(setPic).catch(() => setPic({ mode: "initials", sso: false }));
+  }, []);
+  const save = async (body: Parameters<typeof api.setProfilePicture>[0], done: string) => {
+    setBusy(true);
+    try {
+      setPic(await api.setProfilePicture(body));
+      onSaved(done);
+    } catch (e) {
+      onSaved((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  const upload = async (file: File | undefined) => {
+    if (!file) return;
+    try {
+      await save({ data: await squarePicture(file) }, tr("Profile picture saved"));
+    } catch (e) {
+      onSaved((e as Error).message || tr("Not a picture"));
+    }
+  };
+  return (
+    <SetRow label={tr("Profile picture")} tip={tr("Everyone on this server sees it next to your tasks and messages. Without a picture they see your initial.")}>
+      <span className="pp-now">
+        <Avatar person={myId()} size={28} />
+      </span>
+      <input ref={fileRef} type="file" accept="image/png,image/jpeg,image/webp,image/gif" hidden onChange={(e) => void upload(e.target.files?.[0]).finally(() => (e.target.value = ""))} />
+      <Button size="sm" variant="outline" disabled={busy || !pic} onClick={() => fileRef.current?.click()} tip={tr("Choose a picture from this device")}>
+        {tr("Upload…")}
+      </Button>
+      {pic?.sso && pic.mode !== "sso" && (
+        <Button size="sm" variant="outline" disabled={busy} onClick={() => void save({ mode: "sso" }, tr("Using the picture of your sign-in account"))} tip={tr("The picture of the account you sign in with (Google or GitHub)")}>
+          {tr("Use account picture")}
+        </Button>
+      )}
+    </SetRow>
+  );
+}
+
 export function NameField({ onSaved }: { onSaved: (m: string) => void }) {
   const tr = useT();
   const [name, setName] = useState<string | null>(null);
@@ -573,13 +902,14 @@ export function NameField({ onSaved }: { onSaved: (m: string) => void }) {
       .saveSettings({ name: n })
       .then(() => {
         setSaved(n);
+        window.dispatchEvent(new CustomEvent(NAME_EVENT, { detail: n }));
         onSaved(tr("Agents call you {name} from their next turn.", { name: n }));
       })
       .catch((e) => onSaved((e as Error).message));
   };
   return (
     <SetRow label={tr("Your name")}>
-      <input
+      <Input
         className="set-input"
         value={name ?? ""}
         disabled={name === null}

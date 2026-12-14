@@ -10,6 +10,12 @@ export function isFilePreview(url: string): boolean {
   return url.startsWith('/preview/') || (typeof location !== 'undefined' && url.startsWith(`${location.origin}/preview/`));
 }
 
+/** A widget page of a task (the agent's `widget` tool, server/widgetpreview.ts): its address means nothing to a person,
+ *  so the preview shows its title instead of an address bar. */
+export function isWidgetPreview(url: string): boolean {
+  return isFilePreview(url) && /^[^?#]*\/preview\/[\w-]{16,40}\/[\w-]{1,64}\.widget\.html(?:[?#]|$)/.test(url);
+}
+
 /** Where the iframe loads it: a task's files always from this page's own origin (each client reaches the service at
  *  its own address); other pages (a tailnet page in a browser) as they are. */
 export function frameSrc(url: string): string {
@@ -120,5 +126,49 @@ export async function frameShot(frame: HTMLIFrameElement, p: Picked, n: number):
     return blob ? new File([blob], `element-${n}.png`, { type: 'image/png' }) : null;
   } catch {
     return null;
+  }
+}
+
+/** Whether this window can take pictures of itself (the desktop app): the frame's screenshot button needs it. */
+export function canCapture(): boolean {
+  return !!(window as Window & { taskdeskApp?: App }).taskdeskApp?.capture;
+}
+
+/** The screenshot button on a framed page: the marked area (window coordinates) or what the frame shows, as a PNG
+ *  file (null outside the desktop app). */
+export async function frameViewShot(frame: HTMLIFrameElement, name: string, area?: { x: number; y: number; width: number; height: number }): Promise<File | null> {
+  const app = (window as Window & { taskdeskApp?: App }).taskdeskApp;
+  if (!app?.capture) return null;
+  try {
+    await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+    const data = await app.capture();
+    if (!data) return null;
+    const img = new Image();
+    img.src = data;
+    await img.decode();
+    const k = img.naturalWidth / window.innerWidth;
+    const box = area ?? frame.getBoundingClientRect();
+    const c = document.createElement('canvas');
+    c.width = Math.round(box.width * k);
+    c.height = Math.round(box.height * k);
+    if (c.width < 1 || c.height < 1) return null;
+    c.getContext('2d')!.drawImage(img, box.x * k, box.y * k, c.width, c.height, 0, 0, c.width, c.height);
+    const blob = await new Promise<Blob | null>((r) => c.toBlob(r, 'image/png'));
+    return blob ? new File([blob], name, { type: 'image/png' }) : null;
+  } catch {
+    return null;
+  }
+}
+
+/** What the address bar shows: a task's file as its path in the preview's folder (the token is no help to read), a
+ *  web page as its address. */
+export function shownAddress(url: string, start: string): string {
+  try {
+    const u = new URL(url, typeof location !== "undefined" ? location.href : "http://localhost/");
+    const scope = /^\/preview\/[\w-]+\//.exec(u.pathname)?.[0];
+    if (scope && isFilePreview(start)) return `/${decodeURIComponent(u.pathname.slice(scope.length))}${u.search}${u.hash}`;
+    return u.href;
+  } catch {
+    return url;
   }
 }

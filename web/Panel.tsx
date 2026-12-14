@@ -17,8 +17,10 @@ import { WorkPanel } from './WorkList.tsx';
 import { planOf, showPlan } from './plan.ts';
 import { StepsPanel } from './Steps.tsx';
 import { t, uiLocale, useT } from './i18n.ts';
+import { cronText } from './cron.ts';
+export { cronText };
 import { contextPct, loadFolded, loadOrder, moveBy, moveTo, saveFolded, saveOrder, type SectionId, toggleFold } from './panelorder.ts';
-import { Dot, Progress, Segmented, Badge } from "./ui.tsx";
+import { Dot, Empty, Progress, Segmented, Badge, Button, IconButton, Skeleton } from "./ui.tsx";
 
 const URL_RE = /\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)|(https?:\/\/[^\s)<>"'`\]]+)/g;
 const MEDIA_RE = /\.(mp4|webm|mov|png|jpe?g|gif|webp)$/i;
@@ -61,7 +63,7 @@ function SubagentRow({ a, now }: { a: Subagent; now: number }) {
   return (
     <div className={`subagent ${a.status}`} title={a.summary ?? a.description}>
       <span className="subagent-mark">
-        {running ? <span className="spin sm" /> : a.status === 'completed' ? <I.check /> : <I.stop />}
+        {running ? <Skeleton shape="circle" /> : a.status === 'completed' ? <I.check /> : <I.stop />}
       </span>
       <div className="subagent-body">
         <div className="subagent-title">{a.description}</div>
@@ -85,9 +87,9 @@ function useMore<T>(items: T[], limit = LIMIT) {
   const shown = open ? items : items.slice(0, limit);
   const more =
     items.length > limit ? (
-      <button type="button" className="link-btn pmore" onClick={() => setOpen((v) => !v)}>
+      <Button variant="ghost" size="sm" className="link-btn pmore" onClick={() => setOpen((v) => !v)}>
         {open ? tr('Show less') : tr('Show {n} more', { n: items.length - limit })}
-      </button>
+      </Button>
     ) : null;
   return [shown, more] as const;
 }
@@ -157,9 +159,9 @@ function Connectors({ task, onEdit }: { task: Task; onEdit: () => void }) {
     <>
       <dt>{tr('Connectors')}</dt>
       <dd>
-        <button type="button" className="link-btn model-btn warn-text" data-tip={`${broken.map((s) => `${s.name}: ${s.status}`).join(', ')} · ${why} · ⇧M`} onClick={onEdit}>
+        <Button variant="ghost" size="sm" className="link-btn model-btn warn-text" data-tip={`${broken.map((s) => `${s.name}: ${s.status}`).join(', ')} · ${why} · ⇧M`} onClick={onEdit}>
           {broken.length === 1 ? tr('{n} needs attention', { n: 1 }) : tr('{n} need attention', { n: broken.length })}
-        </button>
+        </Button>
       </dd>
     </>
   );
@@ -172,7 +174,7 @@ function firstSentence(text: string) {
 }
 
 type PanelProps = { task: Task; events: ChatEvent[] | undefined; info: GitInfo | null; onConnectors: () => void; onPreview?: (l: Link) => void;
-  /** The person's own default (Settings › Behavior › Compact at): 1M instead of 400k. */
+  /** The person's own default (Settings › AI providers › Compact long chats at): 1M instead of 400k. */
   fullContext?: boolean };
 
 type OutKind = 'artifact' | 'pr' | 'local' | 'link' | 'media' | 'doc' | 'file';
@@ -330,7 +332,7 @@ function Env({ task, info, onConnectors }: Omit<PanelProps, 'events'>) {
   );
 }
 
-/** How full the session's context is. Where it compacts is a setting (Settings › Behavior › Compact at; ⇧K for one
+/** How full the session's context is. Where it compacts is a setting (Settings › AI providers › Compact long chats at; ⇧K for one
  *  task), not a control here. Other engines can report their own capacity. */
 function ContextSection({ task, fullContext }: { task: Task; fullContext: boolean }) {
   const tr = useT();
@@ -355,7 +357,8 @@ function TaskBrief({ task }: { task: Task }) {
   useEffect(() => {
     if (!task.brief && task.prompt) api.brief(task.id).catch(() => {});
   }, [task.id, task.brief, task.prompt]);
-  const text = task.brief ?? firstSentence(task.prompt);
+  // A task can come without its prompt (an older or imported one): no brief then, never a crash.
+  const text = task.brief ?? (task.prompt ? firstSentence(task.prompt) : '');
   // The header shows the title already: no second copy of it.
   if (!text || text.trim().replace(/[.!?]$/, '') === task.title.trim()) return null;
   return (
@@ -388,9 +391,9 @@ function RunningCard({ list }: { list: Subagent[] }) {
         <SubagentRow key={a.id} a={a} now={now} />
       ))}
       {done.length > 0 && (
-        <button type="button" className="link-btn psub-toggle" onClick={() => setShowDone((v) => !v)}>
+        <Button variant="ghost" size="sm" className="link-btn psub-toggle" onClick={() => setShowDone((v) => !v)}>
           {showDone ? tr('Hide {n} finished', { n: done.length }) : tr('Show {n} finished', { n: done.length })}
-        </button>
+        </Button>
       )}
       {showDone && done.map((a) => <SubagentRow key={a.id} a={a} now={now} />)}
     </section>
@@ -508,6 +511,18 @@ function Movable({ sections }: { sections: Record<SectionId, ReactNode> }) {
   );
 }
 
+/** The right panel's Background jobs tab: the subagents this task runs (and the finished ones behind a toggle). The
+ *  session's background shells are not in the task's data, so they are not listed here. */
+export function JobsPanel({ task }: { task: Task }) {
+  const tr = useT();
+  const list = task.subagents ?? [];
+  return (
+    <div className="rp-jobs">
+      {list.length ? <RunningCard key={`j${task.id}`} list={list} /> : <Empty size="sm" center icon={<I.orchestrator />} title={tr('No background jobs')}>{tr('Subagents the agent starts show here while they run.')}</Empty>}
+    </div>
+  );
+}
+
 /** Running subagents on top in a raised card, then one list of everything the session made, newest first, with filter chips. */
 export function Panel({ task, events, info, onConnectors, onPreview, fullContext = false }: PanelProps) {
   const tr = useT();
@@ -570,23 +585,6 @@ export function schedTitle(prompt: string) {
   return t.length > 60 ? `${t.slice(0, 57)}…` : t;
 }
 
-/** A cron line in plain words: "Daily at 08:00, 13:00", "Every 20 min", "Mon–Fri at 09:00". */
-export function cronText(cron: string) {
-  const [mi, h, dom, mon, dow] = cron.trim().split(/\s+/);
-  if (!mi || dow === undefined) return cron;
-  const nums = (f: string) => (/^[\d,]+$/.test(f) ? f.split(',').map(Number) : null);
-  const pad = (n: number) => String(n).padStart(2, '0');
-  const days: Record<string, string> = { '*': t('Daily'), '1-5': t('Mon–Fri'), '0,6': t('Weekends'), '6,0': t('Weekends'), '1': t('Mondays'), '2': t('Tuesdays'), '3': t('Wednesdays'), '4': t('Thursdays'), '5': t('Fridays'), '6': t('Saturdays'), '0': t('Sundays'), '7': t('Sundays') };
-  const day = dom === '*' && mon === '*' ? days[dow] : undefined;
-  if (!day) return cron;
-  const m = nums(mi);
-  if (h === '*' && mi.startsWith('*/') && dow === '*') return t('Every {n} min', { n: mi.slice(2) });
-  if (h === '*' && m && dow === '*') return m.length === 1 ? (m[0] === 0 ? t('Every hour') : t('Hourly at :{min}', { min: pad(m[0]) })) : t('Every {n} min', { n: Math.round(60 / m.length) });
-  const hs = nums(h);
-  if (m?.length === 1 && hs) return t('{day} at {times}', { day, times: hs.map((x) => `${pad(x)}:${pad(m[0])}`).join(', ') });
-  if (h.startsWith('*/') && m?.length === 1) return t('Every {n} h', { n: h.slice(2) });
-  return cron;
-}
 
 /** The scheduled runs of this task's workflow, each with its own delete button (the whole workflow: ⌘K "End this workflow"). */
 function Scheduled({ task }: { task: Task }) {
@@ -628,11 +626,9 @@ function Scheduled({ task }: { task: Task }) {
             </div>
             <JobButtons task={task} job={j} />
           </div>
-          <button
-            type="button"
-            className="icon-btn sm"
-            data-tip={tr('Delete this scheduled run')}
-            aria-label={tr('Delete this scheduled run')}
+          <IconButton
+            size="sm"
+            label={tr('Delete this scheduled run')}
             disabled={!isMine(task)}
             onClick={() => {
               setGone((g) => [...g, j.id]);
@@ -643,7 +639,7 @@ function Scheduled({ task }: { task: Task }) {
             }}
           >
             <I.close />
-          </button>
+          </IconButton>
         </div>
       ))}
     </section>
@@ -655,8 +651,8 @@ function PlaceLabel({ task }: { task: Task }) {
   const tr = useT();
   const { places } = usePlaces();
   return (
-    <button type="button" className="link-btn model-btn" data-tip={tr('Where the agent runs · ⇧P')} onClick={() => window.dispatchEvent(new CustomEvent('taskdesk:cmd', { detail: 'place' }))}>
+    <Button variant="ghost" size="sm" className="link-btn model-btn" data-tip={tr('Where the agent runs · ⇧P')} onClick={() => window.dispatchEvent(new CustomEvent('taskdesk:cmd', { detail: 'place' }))}>
       {placeName(places, task.place)}
-    </button>
+    </Button>
   );
 }

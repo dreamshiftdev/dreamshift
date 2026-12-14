@@ -77,23 +77,24 @@ export function formatModelName(
   return !p.provider || p.provider === 'claude' ? name : `${name} · ${prov?.name ?? savedProv ?? p.provider}`;
 }
 
-/** Effective model for NewSession: explicit pick wins, else default; incognito constrains to Claude models. Null while unknown. */
-export function resolveSessionModel(picked: ModelPick | null, defaultModel: ModelPick | null, incognito: boolean): ModelPick | null {
+/** Effective model for NewSession: explicit pick wins, else default; incognito constrains to providers with a box
+ *  (`incognitoOk`, the provider's caps.incognito; Claude by default). Null while unknown. */
+export function resolveSessionModel(picked: ModelPick | null, defaultModel: ModelPick | null, incognito: boolean, incognitoOk: (provider: string) => boolean = (p) => p === 'claude'): ModelPick | null {
   const base = picked ?? defaultModel;
   if (!base) return null;
-  if (incognito && base.provider !== 'claude' && !isAutoPick(base)) return { provider: 'claude', model: 'opus' };
+  if (incognito && base.provider !== 'claude' && !isAutoPick(base) && !incognitoOk(base.provider)) return { provider: 'claude', model: 'opus' };
   return base;
 }
 
 /** Fields for POST /api/tasks: when neither picked nor loaded yet, omit provider/model so the server uses getSettings().use. */
-export function createModelFields(picked: ModelPick | null, defaultModel: ModelPick | null, incognito: boolean): { model: string; provider?: string } {
-  const m = resolveSessionModel(picked, defaultModel, incognito);
+export function createModelFields(picked: ModelPick | null, defaultModel: ModelPick | null, incognito: boolean, incognitoOk?: (provider: string) => boolean): { model: string; provider?: string } {
+  const m = resolveSessionModel(picked, defaultModel, incognito, incognitoOk);
   if (!m) return { model: '' };
-  if (incognito) return { model: m.model, provider: isAutoPick(m) ? 'auto' : 'claude' };
+  if (incognito) return { model: m.model, provider: isAutoPick(m) ? 'auto' : m.provider || 'claude' };
   return { model: m.model, provider: m.provider };
 }
 
-type FallbackProvider = Pick<ProviderStatus, 'id' | 'kind' | 'name' | 'ready' | 'status' | 'baseUrl' | 'limitedUntil' | 'usage'>;
+type FallbackProvider = Pick<ProviderStatus, 'id' | 'kind' | 'name' | 'ready' | 'status' | 'baseUrl' | 'limitedUntil' | 'usage' | 'caps'>;
 
 const providerExhausted = (p: FallbackProvider, now: number) =>
   (!!p.limitedUntil && p.limitedUntil > now) || !!p.usage?.some((u) => u.pct >= 100 && (!u.resetsAt || u.resetsAt > now));
@@ -101,23 +102,29 @@ const providerExhausted = (p: FallbackProvider, now: number) =>
 const isCreditProvider = (p: FallbackProvider) =>
   p.kind === 'openrouter' || p.kind === 'anthropic' || (p.kind === 'codex' && (!!p.baseUrl || /^OpenAI API key\b/i.test(p.status)));
 
+const LOCAL_URL = /^https?:\/\/(127\.0\.0\.1|localhost|\[::1\])(?::\d+)?(?:\/|$)/i;
+
+/** Whether `p` can run on another place (paired computer or SSH machine), as `elsewhereProblem` on the server: its
+ *  engine's caps (server/engines.ts) say so, and it does not listen on an address of this machine only. */
+const runsElsewhere = (p: FallbackProvider) => !!p.caps?.elsewhere && !(p.baseUrl && LOCAL_URL.test(p.baseUrl.trim()));
+
 /** Ready, non-exhausted resetting/flat-rate providers other than Claude and `current` (Codex plan, Antigravity, local). */
-export function freeFallbacks(providers: FallbackProvider[], current: string | undefined, now = Date.now()): FallbackProvider[] {
+export function freeFallbacks(providers: FallbackProvider[], current: string | undefined, now = Date.now(), away = false): FallbackProvider[] {
   const cur = current || 'claude';
   const rank = (k: ProviderKind) => (k === 'codex' ? 0 : k === 'antigravity' ? 1 : 2);
   return providers
-    .filter((p) => p.id !== cur && p.kind !== 'claude' && p.ready && !providerExhausted(p, now) && !isCreditProvider(p))
+    .filter((p) => p.id !== cur && p.kind !== 'claude' && p.ready && !providerExhausted(p, now) && !isCreditProvider(p) && (!away || runsElsewhere(p)))
     .sort((a, b) => rank(a.kind) - rank(b.kind));
 }
 
 /** Ready, non-limited pay-per-use providers the person can click to continue a limited task.
  * Only offered once no resetting/flat-rate fallback (Codex plan, Antigravity, local) is available. */
-export function creditFallbacks(providers: FallbackProvider[], current: string | undefined, now = Date.now()): FallbackProvider[] {
-  if (freeFallbacks(providers, current, now).length > 0) return [];
+export function creditFallbacks(providers: FallbackProvider[], current: string | undefined, now = Date.now(), away = false): FallbackProvider[] {
+  if (freeFallbacks(providers, current, now, away).length > 0) return [];
   const cur = current || 'claude';
   const rank = (k: ProviderKind) => (k === 'openrouter' ? 0 : k === 'anthropic' ? 1 : 2);
   return providers
-    .filter((p) => p.id !== cur && p.ready && !providerExhausted(p, now) && isCreditProvider(p))
+    .filter((p) => p.id !== cur && p.ready && !providerExhausted(p, now) && isCreditProvider(p) && (!away || runsElsewhere(p)))
     .sort((a, b) => rank(a.kind) - rank(b.kind));
 }
 

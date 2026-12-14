@@ -6,8 +6,8 @@ import fs from 'node:fs';
 import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
-import { chatUrl, loadSession, repair, runLoop, askOnce, runCommand, LoopHttpError, type LoopUsage, type Msg } from './agentloop.ts';
-import { loopEndpoint, loopFunctionName, loopInstructions, ollamaWindow, OLLAMA_DEFAULT_WINDOW, INSTRUCTIONS_MAX } from './loopturn.ts';
+import { chatUrl, loadSession, repair, runLoop, askOnce, runCommand, runBuiltin, LoopHttpError, type LoopUsage, type Msg } from './agentloop.ts';
+import { loopEndpoint, loopFunctionName, loopInstructions, loopIntro, ollamaWindow, OLLAMA_DEFAULT_WINDOW, INSTRUCTIONS_MAX } from './loopturn.ts';
 import { loopGuard, matches, preToolHooks } from './loophooks.ts';
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'td-loop-'));
@@ -120,7 +120,7 @@ test('a turn with tool calls: writes a file, streams text, reports usage, saves 
   // Usage ids are unique per call, also when the API repeats its id.
   assert.equal(new Set(usage.map((u) => u.id)).size, 3);
   assert.equal(first.req.messages[0].role, 'system');
-  assert.deepEqual(first.req.tools!.map((t) => t.function.name), ['Bash', 'Read', 'Write', 'Edit', 'Glob', 'Grep', 'mcp__taskdesk__set_title']);
+  assert.deepEqual(first.req.tools!.map((t) => t.function.name), ['Bash', 'Read', 'Write', 'Edit', 'Glob', 'Grep', 'TodoWrite', 'mcp__taskdesk__set_title']);
   // The tool results went back with their call ids.
   const second = s.seen[1].req.messages;
   assert.deepEqual(second.filter((m) => m.role === 'tool').map((m) => (m as { tool_call_id: string }).tool_call_id), ['call_1_0', 'call_1_1']);
@@ -268,6 +268,18 @@ test('guard: a PreToolUse hook that exits 2 refuses the call; the Bot level is c
   assert.equal(results[1], 'two');
 });
 
+test('a tool output cut through an emoji still goes out as valid JSON', async () => {
+  // 1 + 20,000 emoji is 40,001 UTF-16 units: the cut to 30,000 keeps the first 15,000, which ends in half an emoji.
+  const s = await fakeServer([{ calls: [{ name: 'Bash', args: { command: `"${process.execPath}" -e "process.stdout.write('a' + '🎉'.repeat(20000))"` } }] }, { text: 'Seen.' }]);
+  const r = await runLoop(base(s.url, 'emoji'), 'Print emoji', 'loop-emoji');
+  await s.close();
+  assert.equal(r.lastText, 'Seen.');
+  const out = s.seen[1].req.messages.find((m) => m.role === 'tool') as { content: string };
+  assert.match(out.content, /characters cut/);
+  assert.doesNotMatch(out.content, /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/, 'no half of a surrogate pair in the request');
+  assert.ok(out.content.includes('\uFFFD'));
+});
+
 test('Bash: a child started in the background does not hold the command; it keeps running', async () => {
   const pidFile = path.join(dir, 'bg.pid');
   const t0 = Date.now();
@@ -324,6 +336,13 @@ test('answers: an empty one is not saved, a cut one says so, reasoning_details g
   const c = await runLoop(base(cut.url, 'cut'), 'long', 'loop-cut');
   await cut.close();
   assert.match(c.lastText, /^Half an ans\n\n\[Taskdesk: this answer was cut/);
+  // A cut answer with a tool call ends the turn too: the call may be incomplete, so it never runs (#2388).
+  const cutCall = await fakeServer([{ text: 'Half', calls: [{ name: 'Bash', args: { command: 'true' } }], finish: 'length' }]);
+  let ran = 0;
+  const cc = await runLoop({ ...base(cutCall.url, 'cut-call'), onTool: () => void ran++ }, 'long', 'loop-cut-call');
+  await cutCall.close();
+  assert.equal(ran, 0);
+  assert.match(cc.lastText, /^Half\n\n\[Taskdesk: this answer was cut/);
 });
 
 test('compaction: never because the system prompt and tools alone are big, at most once per step', async () => {
@@ -347,6 +366,17 @@ test('Ollama: the window it runs the model with, not the trained length', () => 
   assert.equal(ollamaWindow({ model_info: { 'llama.context_length': 131072 }, parameters: 'stop "<|eot|>"\nnum_ctx                        32768' }), 32768);
   assert.equal(ollamaWindow({ model_info: { 'qwen.context_length': 4096 }, parameters: 'num_ctx 32768' }), 4096);
   assert.equal(ollamaWindow({}), OLLAMA_DEFAULT_WINDOW);
+});
+
+test('the loop prompt names today where the person is, not the UTC date', () => {
+  const evening = Date.parse('2026-12-13T04:14:00Z'); // 20:14 on 12 Dec in Los Angeles
+  assert.match(loopIntro('/w', 'Alex', 'America/Los_Angeles', evening), /Today is 2026-12-12\.\n$/);
+  const morning = Date.parse('2026-12-12T13:00:00Z'); // 03:00 on 13 Dec in Kiribati (UTC+14)
+  assert.match(loopIntro('/w', 'Alex', 'Pacific/Kiritimati', morning), /Today is 2026-12-13\./);
+  // No zone of the person: this computer's own date, as in Claude Code's prompt.
+  const d = new Date(evening);
+  const local = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  assert.match(loopIntro('/w', 'Alex', null, evening), new RegExp(`Today is ${local}\\.`));
 });
 
 test('instructions: the person\'s CLAUDE.md with imports, then the project\'s CLAUDE.md and AGENTS.md, capped', () => {
@@ -388,4 +418,40 @@ test('engines: a custom endpoint runs on the loop only by its own setting; loop 
   assert.equal(foreignSession('3f2a-uuid', 'claude'), false);
   assert.equal(foreignSession('3f2a-uuid', 'loop'), true);
   assert.equal(foreignSession('loop-1', 'loop'), false);
+});
+
+test('a command cancelled before spawn does no work', async () => {
+  const r = await runCommand('bash', ['-c', 'echo started'], { cwd: dir, timeoutMs: 5000, signal: AbortSignal.abort() });
+  assert.equal(r.code, null);
+  assert.equal(r.out, '');
+  assert.equal(r.timedOut, false);
+});
+
+test('Bash reports a signal exit as a failed tool call, keeping partial output', async () => {
+  const r = await runBuiltin('Bash', { command: 'echo partial; kill -TERM $$' }, { cwd: dir });
+  assert.equal(r.isError, true);
+  assert.match(r.text, /partial.*SIGTERM/s);
+});
+
+test('Read does not count a trailing newline as another line', async () => {
+  const f = path.join(dir, 'read.txt');
+  fs.writeFileSync(f, 'a\nb\n');
+  const result = await runBuiltin('Read', { file_path: f, limit: 2 }, { cwd: dir });
+  assert.equal(result.text, '     1\ta\n     2\tb');
+});
+
+test('a cancelled Grep is not an empty successful search', async () => {
+  const r = await runBuiltin('Grep', { pattern: 'example', path: dir }, { cwd: dir, signal: AbortSignal.abort() });
+  assert.equal(r.isError, true);
+  assert.match(r.text, /cancelled/);
+});
+
+test('Glob: an absolute pattern lists the files where they are, not under the folder a second time', async () => {
+  const base = fs.realpathSync(fs.mkdtempSync(path.join(dir, 'glob-')));
+  fs.mkdirSync(path.join(base, 'src'));
+  fs.writeFileSync(path.join(base, 'src', 'a.ts'), '');
+  const want = path.join(base, 'src', 'a.ts');
+  assert.equal((await runBuiltin('Glob', { pattern: 'src/*.ts' }, { cwd: base })).text, want);
+  assert.equal((await runBuiltin('Glob', { pattern: path.join(base, 'src', '*.ts') }, { cwd: base })).text, want);
+  assert.equal((await runBuiltin('Glob', { pattern: path.join(base, 'src', '*.ts'), path: os.tmpdir() }, { cwd: base })).text, want);
 });

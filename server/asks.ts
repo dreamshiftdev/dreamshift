@@ -139,6 +139,28 @@ export function cardBeforeAnswer(events: ChatEvent[], askedIds: string[]): boole
 }
 
 /**
+ * A card (ask_user, report_done) in a turn where nothing the agent wrote reached the person: no agent text since the
+ * person's last message. Seen 2026-12-13: the agent worked out a table in its thinking, put up the card, and then wrote
+ * "the table above shows ..." — the person never saw a table. Only text blocks show; thinking, tool calls and their
+ * output never do. Taskdesk stored every text block, so the agent had simply never written it.
+ */
+export function cardWithoutText(events: ChatEvent[]): boolean {
+  for (let i = events.length - 1; i >= 0; i--) {
+    const e = events[i];
+    if (e.hidden) continue;
+    if (e.kind === 'assistant' && e.text.trim()) return false;
+    if (e.kind === 'user' && e.by !== 'system' && e.by !== 'orchestrator') return true;
+  }
+  return false;
+}
+
+/** Added to the card tools' answer when `cardWithoutText` holds: the card is up, and the agent's closing text (it writes
+ *  one after the card anyway) must hold what the person has not seen. A refusal did not work: in a live test the agent
+ *  "wrote" the text in its thinking again and called the card a second time (2026-12-13). */
+export const writeTextNow = (who: string) =>
+  `\nBut ${who} has seen no text from you since their last message: only your chat text reaches ${who}. Your thinking, your tool calls and their output never show, so a table, list, draft or answer you only worked out there is not in the chat. End your turn with a chat text that holds it in full, as text (it shows with the card), and never point to something "above" that is not in the chat.`
+
+/**
  * A card the agent replaces with a newer one in the same turn, before the person wrote anything after it: a draft of
  * the same question (seen 2026-12-10: three mail cards in 15 s, one with stray options, one with none). It leaves the
  * chat instead of staying as a folded "Replaced by a newer card", so the person sees the question once. A card the
@@ -221,4 +243,34 @@ export function commandNotShown(events: ChatEvent[], card: { question: string; c
     if (e.kind === 'assistant' && SHOWS_CODE.test(e.text)) return null;
   }
   return `No card was shown. It asks ${who} to run a command, but shows none: ${who} sees no tool calls or their output, so a command "above" is invisible to them. Put each command ${who} must run into \`commands\` (it gets Copy and Run buttons), or write it in a \`\`\`bash block in your chat text first. Then call ask_user again. When the card runs no command, word it so it does not sound like one.`;
+}
+
+const URLS = /https?:\/\/[^\s<>`()[\]"']+[^\s<>`()[\]"'.,;:!?]/g;
+// An inline code span that looks like a value to copy or check (a pairing code, an ID, a key): no spaces, slashes or
+// dots (not a file path or a command), and a digit or a dash between capitals.
+const CODES = /`([A-Za-z0-9][A-Za-z0-9_-]{3,79})`/g;
+const looksLikeCode = (c: string) => /\d/.test(c) ? /[A-Za-z]/.test(c) || c.length >= 6 : /[A-Z]{2,}-[A-Z0-9]/.test(c);
+
+/**
+ * The links and codes the agent's chat text in this turn names that its new card leaves out. The person reads the card
+ * (Needs you, the phone, a push), so a link or code only in the chat above it is easy to miss. Seen 2026-12-10: "check
+ * that it shows code `TNRK-RPHG`" in the chat, a card with only "Open the link". Empty when the card has them all.
+ */
+export function leftOutOfCard(events: ChatEvent[], card: { question: string; context?: string; links?: { url: string }[]; commands?: { command: string }[]; approval?: unknown; browser?: string }): string[] {
+  const inCard = [card.question, card.context ?? '', ...(card.links ?? []).map((l) => l.url), ...(card.commands ?? []).map((c) => c.command), JSON.stringify(card.approval ?? ''), card.browser ?? ''].join('\n');
+  const said: string[] = [];
+  for (let i = events.length - 1; i >= 0; i--) {
+    const e = events[i];
+    if (e.hidden) continue;
+    if (e.kind === 'user' && e.by !== 'system' && e.by !== 'orchestrator') break;
+    if (e.kind !== 'assistant') continue;
+    for (const m of e.text.matchAll(URLS)) said.push(m[0]);
+    for (const m of e.text.matchAll(CODES)) if (looksLikeCode(m[1])) said.push(m[1]);
+  }
+  return [...new Set(said)].filter((x) => !inCard.includes(x)).slice(0, 6);
+}
+
+/** The refusal for a card that leaves out what the chat above it names (leftOutOfCard). */
+export function leftOutText(missing: string[], who: string): string {
+  return `No card was shown. Your message above names ${missing.map((m) => `"${m}"`).join(', ')}, but this card does not, and ${who} reads the card. Put what ${who} needs into the card: a link alone on its own line (it gets an Open button), a code as \`code\` alone on its own line (it gets Copy), steps as a numbered list. Then call ask_user again. If the card does not need them, call ask_user again unchanged.`;
 }

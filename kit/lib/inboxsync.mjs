@@ -6,7 +6,7 @@
 //     threads with new mail, threads.get reads them whole. Promotions and Social stay out; Updates, Forums and
 //     automatic senders come as `auto` (the Inbox shows them as FYI and starts no research).
 //   - Slack (a connector of recipe slack): the connector's user token; search.messages since the cursor, kept to DMs,
-//     group DMs and @mentions of the person from someone else (their own replies too, in conversations the Inbox has);
+//     group DMs and @mentions of the person from someone else, and replies in conversations the Inbox has;
 //     then the DM's recent history or the thread's replies.
 // Tokens stay in this process (a cached Google access token in ~/.cache/taskdesk/inbox-sync, mode 600); nothing logs them.
 import fs from 'node:fs'
@@ -51,9 +51,58 @@ const clip = s => String(s ?? '').replace(/\r/g, '').trim().slice(0, MAX_TEXT)
 
 // ---- Gmail ----
 
-const b64 = s => Buffer.from(String(s ?? '').replace(/-/g, '+').replace(/_/g, '/'), 'base64').toString('utf8')
+/** A text part's body as text, in the charset its Content-Type names: Gmail gives the part's own bytes, so a mail in
+ * ISO-8859-1, Windows-1252, Shift_JIS or KOI8-R read as UTF-8 lost its letters ("Grüße" showed two U+FFFD for "üß").
+ * No charset, or one the runtime does not know: UTF-8, as before. */
+function partText(p) {
+  const bytes = Buffer.from(String(p.body.data).replace(/-/g, '+').replace(/_/g, '/'), 'base64')
+  const charset = /charset\s*=\s*"?([^";\s]+)/i.exec(header(p, 'Content-Type'))?.[1]
+  if (charset) {
+    try {
+      return new TextDecoder(charset).decode(bytes)
+    } catch {
+      /* a charset the runtime does not know */
+    }
+  }
+  return bytes.toString('utf8')
+}
 
-const header = (p, name) => p?.headers?.find(h => h.name.toLowerCase() === name.toLowerCase())?.value ?? ''
+/** One RFC 2047 encoded-word ("=?charset?B?…?=" / "=?charset?Q?…?=") as text; a word that is malformed or in a
+ * charset we do not read stays as it came. */
+function decodeWord(m) {
+  const w = m.match(/^=\?([^?]+)\?([bq])\?([^?]*)\?=$/i)
+  if (!w) return m
+  try {
+    const raw =
+      w[2].toLowerCase() === 'b'
+        ? Buffer.from(w[3].replace(/\s/g, ''), 'base64')
+        : Buffer.from(
+            w[3].replace(/_/g, ' ').replace(/=([0-9a-f]{2})/gi, (_x, hex) => String.fromCharCode(parseInt(hex, 16))),
+            'latin1',
+          )
+    const cs = w[1].toLowerCase().replace(/[^a-z0-9]/g, '')
+    if (cs === 'utf8') return raw.toString('utf8')
+    if (cs === 'iso88591' || cs === 'latin1' || cs === 'usascii' || cs === 'ascii') return raw.toString('latin1')
+  } catch {
+    /* undecodable: as it came */
+  }
+  return m
+}
+
+/** RFC 2047 encoded-words in a header value as text: the Gmail API keeps them verbatim in `format=full`, so a sender
+ * named "Jürgen Müller" or a subject with non-ASCII letters would reach the Inbox as `=?UTF-8?…?=` markup without
+ * this. Whitespace between two adjacent encoded-words belongs to the encoding, not the text. */
+export function decodeWords(v) {
+  const s = String(v ?? '')
+  if (!s.includes('=?')) return s
+  const words = []
+  const marked = s.replace(/=\?[^?]+\?[bqBQ]\?[^?]*\?=/g, m => `\0${words.push(decodeWord(m)) - 1}\0`)
+  return marked
+    .replace(/(\0\d+\0)\s+(?=\0\d+\0)/g, '$1')
+    .replace(/\0(\d+)\0/g, (_m, i) => words[Number(i)])
+}
+
+const header = (p, name) => decodeWords(p?.headers?.find(h => h.name.toLowerCase() === name.toLowerCase())?.value ?? '')
 
 /** "Jane Weber <jane@example.com>" → { name: "Jane Weber", email: "jane@example.com" }. */
 export function parseAddress(v) {
@@ -63,23 +112,25 @@ export function parseAddress(v) {
   return { name: s, email: s.toLowerCase() }
 }
 
-const NAMED = { nbsp: ' ', amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", zwnj: '', zwj: '', shy: '', ndash: '–', mdash: '—', hellip: '…', laquo: '«', raquo: '»', bdquo: '„', ldquo: '“', rdquo: '”', lsquo: '‘', rsquo: '’', sbquo: '‚', euro: '€', copy: '©', reg: '®', trade: '™', middot: '·', bull: '•', auml: 'ä', ouml: 'ö', uuml: 'ü', Auml: 'Ä', Ouml: 'Ö', Uuml: 'Ü', szlig: 'ß', eacute: 'é', egrave: 'è', agrave: 'à' }
+const NAMED = { nbsp: ' ', amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", zwnj: '\u200c', zwj: '\u200d', shy: '', ndash: '–', mdash: '—', hellip: '…', laquo: '«', raquo: '»', bdquo: '„', ldquo: '“', rdquo: '”', lsquo: '‘', rsquo: '’', sbquo: '‚', euro: '€', copy: '©', reg: '®', trade: '™', middot: '·', bull: '•', auml: 'ä', ouml: 'ö', uuml: 'ü', Auml: 'Ä', Ouml: 'Ö', Uuml: 'Ü', szlig: 'ß', eacute: 'é', egrave: 'è', agrave: 'à' }
 /** Character references (named, decimal, hex) to their characters; an unknown name stays as it is. */
 export function decodeEntities(t) {
   return String(t).replace(/&(#x[0-9a-f]+|#\d+|[a-z]+\d*);/gi, (m, e) => {
     if (e[0] === '#') {
       const n = e[1] === 'x' || e[1] === 'X' ? parseInt(e.slice(2), 16) : Number(e.slice(1))
-      return n > 0 && n <= 0x10ffff ? String.fromCodePoint(n) : m
+      return n > 0 && n <= 0x10ffff && !(n >= 0xd800 && n <= 0xdfff) ? String.fromCodePoint(n) : m
     }
     return NAMED[e] ?? NAMED[e.toLowerCase()] ?? m
   })
 }
 
-/** Mail text as a person reads it: no invisible filler (preheader padding, zero-width joiners), no runs of blank lines,
- * no indentation left from the HTML layout. */
+/** Mail text as a person reads it: no invisible filler (preheader padding), no runs of blank lines,
+ * no indentation left from the HTML layout. A ZWNJ/ZWJ between two real characters is part of the text
+ * (emoji sequences, Persian words); between spaces, filler or the edges it is only padding, so it goes. */
 export function tidyText(t) {
+  const real = c => c !== undefined && !/\s/.test(c) && !/[\u200b-\u200f\u00ad\ufeff\u034f\u2060-\u2064\u180e]/.test(c)
   return String(t)
-    .replace(/[\u200b-\u200f\u00ad\ufeff\u034f\u2060-\u2064\u180e]/g, '')
+    .replace(/[\u200b-\u200f\u00ad\ufeff\u034f\u2060-\u2064\u180e]/g, (m, off, s) => ((m === '\u200c' || m === '\u200d') && real(s[off - 1]) && real(s[off + 1]) ? m : ''))
     .replace(/[\u00a0\t ]+/g, ' ')
     .split(/\r?\n/)
     .map(l => l.trim())
@@ -88,25 +139,118 @@ export function tidyText(t) {
     .trim()
 }
 
+// Mail text comes from anyone who can write to the person, and on this computer it is read inside the service: every
+// step here takes time in step with the mail's size. A regex like <x[\s\S]*?<\/x> searches the whole rest of the text
+// again for each opener that is never closed: a crafted mail of 200 KB kept the service busy 12 s.
+
+/** Each block an opener starts and the first `</name>` after it ends goes, any case, as `<name…>[\s\S]*?<\/name>`
+ * with the i flag would take it (`opener(s, from)`: the first opener at or after `from`, as { index, end, name }).
+ * With `nested`, a block ends at its matching close instead: tags of the same name inside it count depth, so
+ * `<div hidden><div>a</div>b</div>` goes whole; an opener without a matching close falls back to the first close.
+ * A block without any close stays. Where each closing tag is (and which opener it matches) comes from one pass over
+ * the text, so an opener never searches the rest of it again. */
+function dropBlocks(s, opener, nested = false) {
+  let closes = null
+  let match = null
+  const next = new Map()
+  let out = ''
+  let cur = 0
+  for (let from = 0, o; (o = opener(s, from)); ) {
+    const name = o.name.toLowerCase()
+    from = o.index + 1
+    if (!closes) {
+      closes = new Map()
+      for (const c of s.matchAll(/<\/(\w+)>/g)) {
+        const k = c[1].toLowerCase()
+        if (!closes.has(k)) closes.set(k, [])
+        closes.get(k).push(c.index)
+      }
+    }
+    if (nested && !match) {
+      // Each close matches the last open tag of its name still open: one stack per name, one pass.
+      match = new Map()
+      const open = new Map()
+      for (const t of s.matchAll(/<(\/?)(\w+)(>?)/g)) {
+        const k = t[2].toLowerCase()
+        if (!t[1]) {
+          if (!open.has(k)) open.set(k, [])
+          open.get(k).push(t.index)
+        } else if (t[3] && open.get(k)?.length) match.set(open.get(k).pop(), t.index)
+      }
+    }
+    const paired = match?.get(o.index)
+    let close
+    if (paired !== undefined && paired >= o.end) close = paired
+    else {
+      const at = closes.get(name) ?? []
+      // Openers come in order, so the first close after this one is never before the one found for the last.
+      let i = next.get(name) ?? 0
+      while (i < at.length && at[i] < o.end) i++
+      next.set(name, i)
+      if (i === at.length) continue
+      close = at[i]
+    }
+    out += s.slice(cur, o.index)
+    cur = from = close + name.length + 3
+  }
+  return out + s.slice(cur)
+}
+
+const BLOCK = /<(head|style|script|title)/gi
+/** The next <head, <style, <script or <title. */
+function blockAt(s, from) {
+  BLOCK.lastIndex = from
+  const m = BLOCK.exec(s)
+  return m && { index: m.index, end: BLOCK.lastIndex, name: m[1] }
+}
+
+/** The next tag whose attributes say display:none, read as `<(\w+)[^>]*display\s*:\s*none[^>]*>` reads it: the tag
+ * ends at the first `>`, and its whole name counts. The tags between two `>` share that `>` and the display:none
+ * found before it, so each stretch of the text is searched once. */
+function hiddenTags() {
+  const tag = /<(?=(\w+))\1/g
+  let gt = -1
+  let last = -1
+  return (s, from) => {
+    tag.lastIndex = from
+    for (let m; (m = tag.exec(s)); ) {
+      const e = tag.lastIndex
+      if (gt < e) {
+        gt = s.indexOf('>', e)
+        if (gt < 0) return null
+        last = -1
+        for (const d of s.slice(e, gt).matchAll(/display\s*:\s*none/gi)) last = e + d.index
+      }
+      if (last >= e) return { index: m.index, end: gt + 1, name: m[1] }
+    }
+    return null
+  }
+}
+
+/** `re` (global) on `s` only up to the last `end`: a match of `re` ends with `end`, so none starts after it. Without the
+ * cut, each opener after the last `end` scans to the end of the text and fails. */
+const upToLast = (s, end, re, to) => {
+  const i = s.lastIndexOf(end)
+  return i < 0 ? s : s.slice(0, i + end.length).replace(re, to) + s.slice(i + end.length)
+}
+
+/** The Inbox keeps MAX_TEXT characters of a mail; HTML past the first 2 MB is never read (a cap on the work, too). */
+const MAX_HTML_READ = 2_000_000
+
 function htmlToText(h) {
-  return decodeEntities(
-    String(h)
-      .replace(/<(head|style|script|title)[\s\S]*?<\/\1>/gi, '')
-      // Hidden preheaders and tracking text (display:none) are not part of what the person sees.
-      .replace(/<(\w+)[^>]*display\s*:\s*none[^>]*>[\s\S]*?<\/\1>/gi, '')
-      .replace(/<!--[\s\S]*?-->/g, '')
-      .replace(/<br\s*\/?>/gi, '\n')
-      .replace(/<\/(p|div|li|tr|table|h\d|blockquote)>/gi, '\n')
-      .replace(/<\/td>/gi, ' ')
-      .replace(/<[^>]+>/g, ''),
-  )
+  // Hidden preheaders and tracking text (display:none) are not part of what the person sees.
+  const t = upToLast(dropBlocks(dropBlocks(String(h).slice(0, MAX_HTML_READ), blockAt), hiddenTags(), true), '-->', /<!--[\s\S]*?-->/g, '')
+    .replace(/<br\s*\/?>/gi, '\n')
+    .replace(/<\/(p|div|li|tr|table|h\d|blockquote)>/gi, '\n')
+    .replace(/<\/td>/gi, ' ')
+  return decodeEntities(upToLast(t, '>', /<[^>]+>/g, ''))
 }
 
 /** The readable body of a Gmail message payload: text/plain first, else text/html as text. */
 export function bodyOf(payload) {
   const walk = (p, type) => {
     if (!p) return null
-    if (p.mimeType === type && p.body?.data) return b64(p.body.data)
+    if (p.mimeType === type && p.body?.data) return partText(p)
     for (const c of p.parts ?? []) {
       const t = walk(c, type)
       if (t) return t
@@ -136,7 +280,12 @@ export function stripQuoted(text) {
 
 const SKIP = ['CATEGORY_PROMOTIONS', 'CATEGORY_SOCIAL'] // automatic mail
 const AUTO_LABELS = ['CATEGORY_UPDATES', 'CATEGORY_FORUMS']
-const AUTO_FROM = /(^|[.+_-])(no-?reply|do-?not-?reply|notifications?|mailer-daemon|bounce|alerts?)([.+_-]|@)/i
+const AUTO_FROM = /(^|[.+_-])(no[-_]?reply|do[-_]?not[-_]?reply|notifications?|mailer-daemon|bounce|alerts?)([.+_-]|@)/i
+// Addresses only machines write from or answer to (GitHub's reply-by-mail and private commit addresses).
+const AUTO_DOMAIN = /@(reply\.github\.com|users\.noreply\.github\.com)$/i
+/** An address only machines write from (noreply, notifications@, GitHub's own): its mail counts as automatic, and New
+ *  mail never suggests it as a recipient (routes/inbox.ts contacts). */
+export const isAutoAddress = email => AUTO_FROM.test(String(email ?? '')) || AUTO_DOMAIN.test(String(email ?? '').trim())
 
 /** One Gmail thread (threads.get, format full) → the Inbox's thread, or null when it is not for the Inbox. */
 export function gmailThread(th, me, { any = false } = {}) {
@@ -151,7 +300,7 @@ export function gmailThread(th, me, { any = false } = {}) {
   const last = others ?? msgs.at(-1)
   const labels = last.labelIds ?? []
   const from = parseAddress(header(last.payload, 'From'))
-  const auto = !!others && (labels.some(l => AUTO_LABELS.includes(l) || SKIP.includes(l)) || AUTO_FROM.test(from.email) || !!header(last.payload, 'List-Unsubscribe'))
+  const auto = !!others && (labels.some(l => AUTO_LABELS.includes(l) || SKIP.includes(l)) || isAutoAddress(from.email) || !!header(last.payload, 'List-Unsubscribe'))
   const messages = msgs.map(m => {
     const f = parseAddress(header(m.payload, 'From'))
     return {
@@ -182,6 +331,13 @@ export function gmailThread(th, me, { any = false } = {}) {
   }
 }
 
+/** Parses a Google token expiry timestamp; naive ISO-8601 values (as written by google-auth) are UTC, not local time. */
+export function parseUtcExpiry(s) {
+  const v = String(s ?? '').trim()
+  if (!v) return NaN
+  return Date.parse(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?$/.test(v) ? `${v}Z` : v)
+}
+
 /** A fresh access token for a Google connector: the cached one, the token file's own, or a refresh. */
 async function googleToken(c, fetcher, dir) {
   const file = tokenFile(c, dir)
@@ -192,7 +348,7 @@ async function googleToken(c, fetcher, dir) {
   const cached = readJson(cacheFile, null)
   const now = Date.now()
   if (cached?.token && cached.exp - now > 120_000) return cached.token
-  const own = Date.parse(t.expiry ?? '')
+  const own = parseUtcExpiry(t.expiry)
   if (t.token && Number.isFinite(own) && own - now > 120_000) return t.token
   const r = await fetcher(t.token_uri || 'https://oauth2.googleapis.com/token', {
     method: 'POST',
@@ -392,7 +548,9 @@ export async function syncGmail(src, c, { fetcher = fetch, dir = CONFIG_DIR, now
   // only when every thread it read is history (applyResults starts no session for `catchup` or `history`).
   const isCatchup = catchup && threads.every(t => t.history)
   const base = { cursor, threads, ...(pending.length ? { pending } : {}), ...(isCatchup ? { catchup: true } : {}) }
-  if (limited) return { ...base, pending, limited: true, note: limited.message }
+  // Quota hit before the queue drained: the cursor stays where the last full run left it, so the threads it did not
+  // read come again (a first run has nothing to defer to and keeps the history id it read).
+  if (limited) return { ...base, ...(src.cursor ? { cursor: src.cursor } : {}), pending, limited: true, note: limited.message }
   // The mirror: which threads are in the Gmail inbox now, which of them unread, and the ones in it the Inbox does not
   // know yet (`src.known`: the conversations it has), read as history (no sessions). `inboxComplete`: the whole inbox
   // was listed, so a known thread missing from it was archived in Gmail. Limited here, the run ends without the mirror
@@ -480,15 +638,15 @@ export const threadTsOf = hit => {
   }
 }
 
-/** The search hits that are for the person: DMs and group DMs, and @mentions; newer than the cursor. Their own
- *  messages only in a conversation the Inbox already has (`known`, its ext keys): an answer written in Slack itself
- *  must show there too (and lets the Inbox see who wrote last). */
+/** DMs, group DMs and @mentions start conversations. In a known thread, replies from either side count
+ *  without another mention: an answer can close the thread and the next incoming message can reopen it. */
 export function slackHits(matches, me, cursor, known = new Set()) {
   return (matches ?? []).filter(m => {
     if (!m?.ts || !m.channel?.id) return false
     if (cursor && Number(m.ts) <= Number(cursor)) return false
     if (!m.user) return false
-    if (m.user === me) return known.has(slackKey(m)) || (Boolean(m.channel.is_im || m.channel.is_mpim) && known.has(m.channel.id))
+    if (known.has(slackKey(m))) return true
+    if (m.user === me) return Boolean(m.channel.is_im || m.channel.is_mpim) && known.has(m.channel.id)
     return Boolean(m.channel.is_im || m.channel.is_mpim || String(m.text ?? '').includes(`<@${me}>`))
   })
 }
@@ -1053,8 +1211,8 @@ export function mailParts(payload) {
       const f = { name: p.filename, size: p.body?.size ?? 0, mime: type, id: p.body?.attachmentId }
       if (cid && type.startsWith('image/') && !disp.startsWith('attachment')) out.inline.push({ ...f, cid })
       else out.files.push(f)
-    } else if (type === 'text/html' && p.body?.data && out.html == null) out.html = b64(p.body.data)
-    else if (type === 'text/plain' && p.body?.data && out.text == null) out.text = b64(p.body.data)
+    } else if (type === 'text/html' && p.body?.data && out.html == null) out.html = partText(p)
+    else if (type === 'text/plain' && p.body?.data && out.text == null) out.text = partText(p)
     for (const c of p.parts ?? []) walk(c)
   }
   walk(payload)
@@ -1101,6 +1259,48 @@ export async function readMail(a, { fetcher = fetch, dir = CONFIG_DIR } = {}) {
     return { ok: true, messages, labels }
   } catch (e) {
     return { ok: false, error: String(e.message ?? e).slice(0, 300) }
+  }
+}
+
+// ---- the calendar pane (docs/inbox.md "Calendar"): one day's events of the account's primary calendar, read only ----
+
+const CALENDAR = 'https://www.googleapis.com/calendar/v3/calendars/primary/events'
+/** Events one read returns at most (a day rarely has more). */
+export const AGENDA_MAX = 100
+const urlsOf = t => [...String(t ?? '').matchAll(/https:\/\/[^\s<>"'()]+/g)].map(m => m[0]).slice(0, 8)
+
+/** The events of a Google account's primary calendar between two instants, trimmed to what the pane shows (no
+ *  description, no attendees: only the web addresses of the description, for its meeting link). Read only.
+ *  {connector, account, from, to} (ISO times) → {ok, events} */
+export async function readAgenda(a, { fetcher = fetch, dir = CONFIG_DIR } = {}) {
+  const c = a.connector ? connectorsOf(dir)[a.connector] : null
+  if (adapterOf({ channel: 'email' }, c) !== 'gmail') return { ok: false, unsupported: true }
+  const from = Date.parse(a.from)
+  const to = Date.parse(a.to)
+  if (!Number.isFinite(from) || !Number.isFinite(to) || to <= from || to - from > 8 * DAY) return { ok: false, error: 'bad time range' }
+  try {
+    const token = await googleToken(c, fetcher, dir)
+    const q = new URLSearchParams({ timeMin: new Date(from).toISOString(), timeMax: new Date(to).toISOString(), singleEvents: 'true', orderBy: 'startTime', maxResults: String(AGENDA_MAX), fields: 'items(id,status,summary,start,end,location,hangoutLink,htmlLink,description,conferenceData/entryPoints,attendees(self,responseStatus))' })
+    const j = await getJson(fetcher, `${CALENDAR}?${q}`, token)
+    const events = (j?.items ?? []).filter(e => e && typeof e.id === 'string').map(e => ({
+      id: e.id,
+      status: e.status,
+      summary: typeof e.summary === 'string' ? e.summary.slice(0, 300) : undefined,
+      start: e.start ? { dateTime: e.start.dateTime, date: e.start.date } : undefined,
+      end: e.end ? { dateTime: e.end.dateTime, date: e.end.date } : undefined,
+      location: typeof e.location === 'string' ? e.location.slice(0, 500) : undefined,
+      hangoutLink: typeof e.hangoutLink === 'string' ? e.hangoutLink : undefined,
+      video: (e.conferenceData?.entryPoints ?? []).filter(p => p?.entryPointType === 'video' && typeof p.uri === 'string').map(p => p.uri).slice(0, 3),
+      urls: urlsOf(e.description),
+      htmlLink: typeof e.htmlLink === 'string' ? e.htmlLink : undefined,
+      self: (e.attendees ?? []).find(x => x?.self)?.responseStatus,
+    }))
+    return { ok: true, events }
+  } catch (e) {
+    const msg = String(e.message ?? e)
+    // A sign-in from before the calendar was part of the connector's scopes.
+    if (e.status === 403 && /insufficient|scope/i.test(msg + (e.reasons ?? []).join(' '))) return { ok: false, error: 'no calendar access: sign in to the connector again' }
+    return { ok: false, error: msg.slice(0, 300) }
   }
 }
 
@@ -1225,6 +1425,7 @@ export async function runSync(input, { fetcher = fetch, dir = CONFIG_DIR, now = 
   if (input?.slack) return (await import('./slackview.mjs')).slackView(input.slack, { fetcher, dir })
   if (input?.search) return searchMail(input.search, { fetcher, dir, clock, sleep })
   if (input?.fetch) return fetchThread(input.fetch, { fetcher, dir })
+  if (input?.agenda) return readAgenda(input.agenda, { fetcher, dir })
   const conns = connectorsOf(dir)
   const results = []
   // One deadline for the whole run, so several Gmail accounts together stay within the server's time for the kit.

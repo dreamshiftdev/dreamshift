@@ -15,6 +15,7 @@
 # replaces the old values in backup.env and does the rest. The secret is never printed.
 #
 # What it backs up (BACKUP_PATHS): /srv/taskdesk/data (tasks, chats, uploads, the server browser's sign-ins, people),
+# /srv/taskdesk/secrets (when present: free vault decryption keys and server-managed tokens),
 # /etc/taskdesk (the env file with tokens and keys, the lists), /home (each person's ~/.claude, ~/.config/taskdesk
 # with connector logins and keys, ~/Source). Rebuildable things stay out (backup-excludes: node_modules, caches,
 # worktrees, browser caches, incognito boxes). The app itself (/srv/taskdesk/app) is not backed up: install-server.sh
@@ -22,7 +23,8 @@
 # read+write, ideally limited to the server's address) and the password outside the server.
 #
 # Restore (SETUP.md "Backups and restore"): install-server.sh on the new server, the same backup.env and restic.pass,
-# then `sudo taskdesk-backup restore latest /` (or `--include` single folders), then install-server.sh again.
+# then `sudo taskdesk-backup restore latest /` (or `--include` single folders; each person's files get the ids that
+# person has on the new server), then install-server.sh again.
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 ROOT="$(cd "$HERE/../.." && pwd)"
@@ -56,7 +58,7 @@ if [ ! -f "$ENVF" ]; then
 RESTIC_REPOSITORY=
 #
 # What and how long (defaults shown):
-# BACKUP_PATHS="/srv/taskdesk/data /etc/taskdesk /home"
+# BACKUP_PATHS="/srv/taskdesk/data /srv/taskdesk/secrets /etc/taskdesk /home"
 # BACKUP_KEEP="--keep-daily 7 --keep-weekly 4 --keep-monthly 6"
 # BACKUP_TIME=03:15
 # With an object lock / bucket lock rule of N days on the repository's data, snapshots, keys and config: a broken-into
@@ -161,11 +163,7 @@ install_copy "$HERE/taskdesk-backup" /usr/local/sbin/taskdesk-backup 0750
 ok "taskdesk-backup, $ETC/backup-excludes"
 
 step "Timer"
-TIME=03:15
-if [ -r "$ENVF" ]; then
-  t="$(sed -n 's/^BACKUP_TIME=//p' "$ENVF" | tail -1 | tr -d '"')"
-  [[ $t =~ ^[0-2][0-9]:[0-5][0-9]$ ]] && TIME="$t"
-fi
+TIME="$(backup_time "$ENVF")"
 u=0
 install_copy "$ROOT/deploy/taskdesk-backup.service" /etc/systemd/system/taskdesk-backup.service
 changed && u=1

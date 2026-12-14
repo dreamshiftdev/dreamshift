@@ -113,3 +113,146 @@ func TestProxyListensAgainOnTheSameAddress(t *testing.T) {
 		t.Fatal("the proxy answered after Close")
 	}
 }
+
+func TestTCPForwardPipesBytesAndStopsOnClose(t *testing.T) {
+	// Echo server standing in for sshd on the mesh.
+	up, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer up.Close()
+	go func() {
+		for {
+			c, err := up.Accept()
+			if err != nil {
+				return
+			}
+			go func(c net.Conn) {
+				defer c.Close()
+				_, _ = io.Copy(c, c)
+			}(c)
+		}
+	}()
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var done atomic.Bool
+	go serveTCP(ln, func(ctx context.Context) (net.Conn, error) {
+		return (&net.Dialer{}).DialContext(ctx, "tcp", up.Addr().String())
+	}, done.Load, t.Logf)
+
+	c, err := net.DialTimeout("tcp", ln.Addr().String(), 2*time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := "SSH-2.0-OpenSSH_9.6\r\n"
+	if _, err := io.WriteString(c, want); err != nil {
+		t.Fatal(err)
+	}
+	closeWrite(c)
+	got, err := io.ReadAll(c)
+	c.Close()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(got) != want {
+		t.Fatalf("got %q, want %q", got, want)
+	}
+	done.Store(true)
+	ln.Close()
+	if _, err := net.DialTimeout("tcp", ln.Addr().String(), 500*time.Millisecond); err == nil {
+		t.Fatal("TCP forward still accepted after Close")
+	}
+}
+
+func TestSSHListenRejectsNonLoopback(t *testing.T) {
+	_, err := Start(context.Background(), Config{
+		ControlURL: "https://mesh.example.com",
+		StateDir:   t.TempDir(),
+		Target:     "taskdesk.mesh.internal:80",
+		SSHListen:  "0.0.0.0:2222",
+	})
+	if err == nil {
+		t.Fatal("expected non-loopback SSHListen to be rejected")
+	}
+}
+
+func TestParseShareLocalHost(t *testing.T) {
+	id, ok := parseShareLocalHost("0123456789abcdef.share.localhost:23456", "23456")
+	if !ok || id != "0123456789abcdef" {
+		t.Fatalf("got (%q, %v), want (0123456789abcdef, true)", id, ok)
+	}
+	for _, bad := range []string{
+		"0123456789abcdef.share.localhost:9999",
+		"short.share.localhost:23456",
+		"not-hex-id-1234.share.localhost:23456",
+		"evil.localhost:23456",
+		"127.0.0.1:23456",
+	} {
+		if _, ok := parseShareLocalHost(bad, "23456"); ok {
+			t.Fatalf("expected %q to be rejected", bad)
+		}
+	}
+}
+
+// Only the app's own page becomes the server's page. Another page of this computer (another port) must not reach the
+// server with its own loopback Origin, which a loopback check could take for one of its own.
+func TestPageHeadersOnlyTheAppsOwnPage(t *testing.T) {
+	self, origin := "http://127.0.0.1:41000", "http://taskdesk.mesh.internal"
+	for _, c := range []struct{ in, want string }{
+		{self, origin},
+		{"http://127.0.0.1:5173", "null"},
+		{"http://localhost:41000", "null"},
+		{"http://127.0.0.1:5270", "null"},
+		{"https://evil.example", "null"},
+		{"", ""},
+	} {
+		in, out := http.Header{}, http.Header{}
+		if c.in != "" {
+			in.Set("Origin", c.in)
+			out.Set("Origin", c.in) // httputil copies the incoming headers before Rewrite
+		}
+		pageHeaders(in, out, self, origin)
+		if got := out.Get("Origin"); got != c.want {
+			t.Fatalf("Origin %q: got %q, want %q", c.in, got, c.want)
+		}
+	}
+	in, out := http.Header{}, http.Header{}
+	in.Set("Referer", self+"/tasks?x=1")
+	pageHeaders(in, out, self, origin)
+	if got := out.Get("Referer"); got != origin+"/tasks?x=1" {
+		t.Fatalf("Referer: got %q", got)
+	}
+}
+
+// A share's own origin goes to the server's own name with ShareHeader: the server's node answers only its own names,
+// so a Host of `<id>.share.<name>` never reached Taskdesk. The app's own page never carries the header, also when a
+// page sets it itself.
+func TestShareGoesToTheServersNameWithItsHeader(t *testing.T) {
+	n := &Node{Addr: "127.0.0.1:41000"}
+	rewrite := n.rewrite("taskdesk.mesh.internal:80")
+	id := "0123456789abcdef"
+	for _, c := range []struct {
+		host, origin, wantShare, wantOrigin string
+	}{
+		{id + ".share.localhost:41000", "http://" + id + ".share.localhost:41000", id, "http://" + id + ".share.taskdesk.mesh.internal"},
+		{"127.0.0.1:41000", "http://127.0.0.1:41000", "", "http://taskdesk.mesh.internal"},
+	} {
+		in := httptest.NewRequest("GET", "http://"+c.host+"/page", nil)
+		in.Host = c.host
+		in.Header.Set("Origin", c.origin)
+		in.Header.Set(ShareHeader, "fedcba9876543210") // a page's own try: replaced or dropped
+		out := in.Clone(context.Background())
+		rewrite(&httputil.ProxyRequest{In: in, Out: out})
+		if out.Host != "taskdesk.mesh.internal" || out.URL.Host != "taskdesk.mesh.internal:80" {
+			t.Fatalf("%s: went to Host %q, URL %q", c.host, out.Host, out.URL.Host)
+		}
+		if got := out.Header.Get(ShareHeader); got != c.wantShare {
+			t.Fatalf("%s: %s %q, want %q", c.host, ShareHeader, got, c.wantShare)
+		}
+		if got := out.Header.Get("Origin"); got != c.wantOrigin {
+			t.Fatalf("%s: Origin %q, want %q", c.host, got, c.wantOrigin)
+		}
+	}
+}

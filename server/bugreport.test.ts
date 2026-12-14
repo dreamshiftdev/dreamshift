@@ -36,6 +36,18 @@ test('mask: secrets, emails, phones, IPs, homes, tailnet hosts and known words',
   assert.equal(br.mask('http://192.0.2.7:80/x', []), 'http://[ip]:80/x');
 });
 
+test('mask: URL passwords, prefixed secret names, Bearer/Basic auth, and quoted values', () => {
+  // private-scan: allow fake test values for the masking
+  assert.equal(br.mask('postgres://app:hunter2xyz@localhost:5432/app', []), 'postgres://app:[secret]@localhost:5432/app');
+  assert.equal(br.mask('postgres://app:hunter2xyz@db.example.com:5432/app', []), 'postgres://app:[secret]@db.example.com:5432/app');
+  assert.equal(br.mask('redis://:s3cr3tPass99@redis:6379', []), 'redis://:[secret]@redis:6379');
+  assert.equal(br.mask('DB_PASSWORD=hunter2xyz PGPASSWORD=hunter2xyz SMTP_PASS=Mail2024pw CLIENT_SECRET=xyz987654', []), 'DB_PASSWORD=[secret] PGPASSWORD=[secret] SMTP_PASS=[secret] CLIENT_SECRET=[secret]');
+  assert.equal(br.mask('Authorization: Bearer abc123def456ghi789', []), 'Authorization: Bearer [secret]');
+  assert.equal(br.mask('Basic dXNlcjpwYXNz', []), 'Basic [secret]');
+  assert.equal(br.mask('password: "correct horse battery staple"', []), 'password: "[secret]"');
+  assert.equal(br.mask("password: 'correct horse battery staple'", []), "password: '[secret]'");
+});
+
 test('trailOf: no chat text, failures and errors kept, repeats folded', () => {
   const at = Date.UTC(2026, 0, 1, 10, 0, 0);
   const evs = [
@@ -69,6 +81,17 @@ test('buildReport: parts can be left out; preview hides the image bytes', () => 
   assert.equal(bare.task, undefined);
   assert.equal(bare.screenshot, undefined);
   assert.equal(br.screenshotOf('data:image/png;base64,AAAA'), null, 'not a PNG');
+});
+
+test('buildReport: the phone\'s performance lines go after its errors, marked, only with errors', () => {
+  const perf = ['day 2026-12-10T00:00:00Z – 2026-12-11T00:00:00Z: scroll hitches 4.2 ms/s, no hangs', 'hang 2026-12-11T08:00:00Z 1200 ms: Taskdesk +0x1a2b < SwiftUI +0x99', ...Array.from({ length: 8 }, (_, i) => `hang ${i}`)];
+  const r = br.buildReport({ person: null, text: 'Slow', clientErrors: ['GET /api/tasks: offline'], clientPerf: perf });
+  const client = r.errors?.client ?? [];
+  assert.equal(client.at(-7), 'GET /api/tasks: offline');
+  assert.equal(client.filter((l) => l.startsWith('perf: ')).length, 6, 'at most six lines');
+  assert.equal(client.at(-1), 'perf: hang 7');
+  const off = br.buildReport({ person: null, text: 'Slow', clientPerf: perf, include: { errors: false } });
+  assert.equal(off.errors, undefined);
 });
 
 test('deliver: sent, refused on 400, kept on anything else', async () => {
@@ -144,4 +167,36 @@ test('githubReportPrompt: the repo, the guide, the masked report, a card before 
   assert.match(githubReportPrompt({ n: 'A', repo: 'r/r', kind: 'idea', note: '', report: '{}' }), /feature request/);
   assert.equal(br.reportRepo({}), 'taskdeskdev/taskdesk');
   assert.equal(br.reportRepo({ TASKDESK_REPORT_REPO: 'me/fork' }), 'me/fork');
+});
+
+test('POST /api/settings/bug-offers reaches the reports route and toggles bugOffers', async () => {
+  const { callApi } = await import('./tools.ts');
+  const { LOCAL_CTX } = await import('./ctx.ts');
+  const off = await callApi(LOCAL_CTX, 'POST', '/api/settings/bug-offers', { on: false });
+  assert.equal(off.status, 200);
+  assert.deepEqual(off.body, { on: false });
+  assert.equal(getSettings(null).bugOffers, false);
+
+  const on = await callApi(LOCAL_CTX, 'POST', '/api/settings/bug-offers', { on: true });
+  assert.equal(on.status, 200);
+  assert.deepEqual(on.body, { on: true });
+  assert.equal(getSettings(null).bugOffers, true);
+
+  const bad = await callApi(LOCAL_CTX, 'POST', '/api/settings/bug-offers', { on: 'no' });
+  assert.equal(bad.status, 400);
+
+  const byAgent = await callApi({ ...LOCAL_CTX, via: 'task-1' }, 'POST', '/api/settings/bug-offers', { on: false });
+  assert.equal(byAgent.status, 403);
+});
+
+test('githubReportPrompt: the person\'s "issue only" wins over the fix step; no check-back card after it', async () => {
+  const { githubReportPrompt } = await import('./prompts.ts');
+  for (const p of [
+    githubReportPrompt({ n: 'Alice', repo: 'r/r', kind: 'bug', note: '', report: '{}' }),
+    githubReportPrompt({ n: 'Alice', repo: 'r/r', kind: 'bug', note: '', report: '{}', approved: { title: 'T', body: 'B' } }),
+  ]) {
+    assert.match(p, /Skip this step when Alice's memory or rules say issue only/);
+    assert.match(p, /no card asking whether to check back on it later/);
+    assert.match(p, /Do not merge/);
+  }
 });

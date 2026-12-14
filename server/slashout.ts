@@ -93,7 +93,7 @@ function contextText(d: SlashData, now: number): string {
   ]));
   const last = d.compactions?.at(-1);
   if (last) out.push('', `Compacted ${d.compactions!.length}× · last ${ago(last.at, now)} ago (${tok(last.before)}${last.after ? ` → ${tok(last.after)}` : ''})`);
-  if (!d.reportedWindow) out.push('', 'Compact now: /compact · Compact at: Settings › Behavior · ⇧K changes this task');
+  if (!d.reportedWindow) out.push('', 'Compact now: /compact · Compact at: Settings › Sessions · ⇧K changes this task');
   return out.join('\n');
 }
 
@@ -127,7 +127,7 @@ function usageText(d: SlashData, now: number): string {
     line('Current week', l.sevenDay);
     if (!l.fiveHour && !l.sevenDay) out.push('No usage known yet for this account.');
   } else {
-    out.push('No Claude account limits for this task (another provider, or not checked yet).');
+    out.push('No plan limits reported for this provider yet.');
   }
   const s = d.spend;
   out.push('', 'This task');
@@ -139,7 +139,7 @@ function usageText(d: SlashData, now: number): string {
       ['Output', tok(s.output)],
     ]));
   } else out.push('No model calls yet.');
-  out.push('', 'All of it: Settings › Usage (⇧Y)');
+  out.push('', 'All of it: Settings › AI cost (⇧Y)');
   return out.join('\n');
 }
 

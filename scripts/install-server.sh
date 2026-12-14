@@ -31,8 +31,8 @@
 #   WITH_LIMITS=1       scripts/server/limits.sh: memory ceilings for Taskdesk, the agents, Docker and each person
 #   WITH_AUTO_REBOOT=1  scripts/server/auto-reboot.sh: reboots for updates in a quiet window, never while agents work
 #   WITH_BACKUP=1       scripts/server/backup.sh: daily restic backup to a bucket (configured in /etc/taskdesk/backup.env)
-# Speech to text is on by default (WITH_DICTATION=0 skips it): whisper.cpp built from a pinned release and its model,
-# checked by SHA-256, so the mic in every app works without any key. A cloud key in the env file is an optional upgrade.
+#   WITH_DICTATION=1    whisper.cpp built from a pinned release and its model (checked by SHA-256). Off by default:
+#                       too slow without a fast GPU; speech to text runs on the person's device or with a cloud key.
 # Always on (CPU_PRIORITY=0 skips it): scripts/server/cpu.sh, CPU and disk weights so the app stays quick while agents
 # build and test.
 # Browser exits (VPN or proxy for the server browser only) are added one by one: scripts/server/browser-exit.sh.
@@ -149,16 +149,20 @@ if [ "$ROOT" != "$APP" ] && git -c safe.directory="$ROOT" -C "$ROOT" rev-parse -
   g() { git -c safe.directory="$ROOT" -c safe.directory="$ROOT/.git" -C "$ROOT" "$@"; }
   DEPLOY_HEAD="$(g rev-parse HEAD)"
   if [ "${DEPLOY_BRANCH:-0}" != 1 ]; then
+    # shellcheck source=scripts/update-channel.sh
+    . "$ROOT/scripts/update-channel.sh"
     TRUNK="$(g symbolic-ref --quiet --short refs/remotes/origin/HEAD 2>/dev/null | sed 's#^origin/##' || true)"
     [ -n "$TRUNK" ] || TRUNK=master
     why=""
     if [ -n "$(g status --porcelain --untracked-files=no 2>/dev/null)" ]; then
       why="the checkout $ROOT has uncommitted changes"
-    elif [ "${TASKDESK_DEPLOY_TRUNK:-0}" != 1 ] && ! g merge-base --is-ancestor HEAD "refs/remotes/origin/$TRUNK" 2>/dev/null; then
-      why="$(g rev-parse --short HEAD) in $ROOT is not on origin/$TRUNK (an unmerged branch, or fetch first)"
+    elif [ "${TASKDESK_DEPLOY_TRUNK:-0}" != 1 ] \
+      && ! g merge-base --is-ancestor HEAD "refs/remotes/origin/$TRUNK" 2>/dev/null \
+      && ! td_on_release_branch g HEAD; then
+      why="$(g rev-parse --short HEAD) in $ROOT is not on origin/$TRUNK or origin/release/X.Y (an unmerged branch, or fetch first)"
     elif [ -f "$DEPLOYED_FILE" ]; then
       live="$(cat "$DEPLOYED_FILE")"
-      if g cat-file -e "$live^{commit}" 2>/dev/null && ! g merge-base --is-ancestor "$live" HEAD; then
+      if g cat-file -e "$live^{commit}" 2>/dev/null && ! td_update_is_forward g "$live" HEAD; then
         why="$(g rev-parse --short HEAD) is older than the live $(g rev-parse --short "$live") (pull first)"
       fi
     fi
@@ -183,8 +187,9 @@ ARCH="$(dpkg --print-architecture)"
 
 if [ "${WITH_HARDEN:-0}" = 1 ]; then
   step "Hardening (WITH_HARDEN=1)"
-  "$ROOT/scripts/server/harden.sh" 2>&1 | sed 's/^/  /'
-  [ "${PIPESTATUS[0]}" = 0 ] || fail "scripts/server/harden.sh failed (see above)"
+  rc=0
+  "$ROOT/scripts/server/harden.sh" 2>&1 | sed 's/^/  /' || rc=${PIPESTATUS[0]}
+  [ "$rc" = 0 ] || fail "scripts/server/harden.sh failed (see above)"
 fi
 
 # Background jobs: downloads that need nothing from each other run side by side with the main steps (the Chrome
@@ -231,7 +236,7 @@ apt_key() {  # apt_key URL FILE: a repository's signing key, swapped in at once
 PKGS=(ca-certificates curl gnupg git jq rsync sudo unzip build-essential python3 ffmpeg procps qrencode xvfb xauth xfonts-base
   libgl1-mesa-dri xdotool openssh-client less fonts-liberation fonts-noto-color-emoji fonts-noto-core)
 # cmake: scripts/server/dictation.sh builds whisper.cpp with it (speech to text, below).
-[ "${WITH_DICTATION:-1}" = 0 ] || PKGS+=(cmake)
+[ "${WITH_DICTATION:-0}" != 1 ] || PKGS+=(cmake)
 have keepassxc-cli || PKGS+=(keepassxc)
 node_ok() { have node && node -e 'const [a,b]=process.versions.node.split(".").map(Number); process.exit(a>22||(a===22&&b>=18)?0:1)'; }
 if ! node_ok; then
@@ -433,9 +438,11 @@ ok "installed and built"
 # scripts/server/dictation.sh, also what "Install local dictation" in the app runs as root, through
 # deploy/taskdesk-dictation.{path,service} below) builds and downloads in the background from here on; started after
 # the app's build, so the two compilers never share the memory of a small server. Its step below waits for it.
-# Older installs wrote TASKDESK_DICTATION=1 into the env file; it is the default now. A 0 an admin set stays.
+# Not by default: on a machine without a fast GPU the model is far too slow (the CPU stays full, voice messages break
+# off). People use speech to text on their own device (Apple Speech on a Mac or iPhone), a cloud key, or a local model
+# that fits this machine from Settings › Voice. WITH_DICTATION=1 builds whisper.cpp as before.
 dictation_job() { TASKDESK_USER="$USER_NAME" TASKDESK_HOME="$HOME_DIR" "$ROOT/scripts/server/dictation.sh" build; }
-[ "${WITH_DICTATION:-1}" = 0 ] || bg_start dictation dictation_job
+[ "${WITH_DICTATION:-0}" != 1 ] || bg_start dictation dictation_job
 # The Codex CLI of that lockfile, shared root-owned, so every person runs Codex as themselves (OpenAI Codex engine).
 "$APP/scripts/install-codex.sh" "$APP" | sed 's/^/  /' || warn "Codex CLI not installed: the OpenAI Codex provider stays off on this server"
 
@@ -569,22 +576,24 @@ bg_wait claude || fail "Claude Code did not install (see above)."
 ok "Claude Code $(as_user "$HOME_DIR/.local/bin/claude" --version 2>/dev/null | head -1)"
 
 step "Speech to text"
-if [ "${WITH_DICTATION:-1}" = 0 ]; then
-  warn "skipped (WITH_DICTATION=0); the apps hide the mic unless a cloud key is set"
+if [ "${WITH_DICTATION:-0}" != 1 ]; then
+  info "skipped: speech to text runs on each person's device or with a cloud key (Settings › Voice); WITH_DICTATION=1 builds whisper.cpp here"
 else
   bg_wait dictation || true
 fi
 
 if [ "${WITH_LIMITS:-0}" = 1 ]; then
   step "Memory limits (WITH_LIMITS=1)"
-  "$APP/scripts/server/limits.sh" 2>&1 | sed 's/^/  /'
-  [ "${PIPESTATUS[0]}" = 0 ] || warn "scripts/server/limits.sh failed (see above)"
+  rc=0
+  "$APP/scripts/server/limits.sh" 2>&1 | sed 's/^/  /' || rc=${PIPESTATUS[0]}
+  [ "$rc" = 0 ] || warn "scripts/server/limits.sh failed (see above)"
 fi
 
 if [ "${CPU_PRIORITY:-1}" != 0 ]; then
   step "CPU priority"
-  "$APP/scripts/server/cpu.sh" 2>&1 | sed 's/^/  /'
-  [ "${PIPESTATUS[0]}" = 0 ] || warn "scripts/server/cpu.sh failed (see above)"
+  rc=0
+  "$APP/scripts/server/cpu.sh" 2>&1 | sed 's/^/  /' || rc=${PIPESTATUS[0]}
+  [ "$rc" = 0 ] || warn "scripts/server/cpu.sh failed (see above)"
 fi
 
 step "Service"
@@ -806,6 +815,24 @@ else
   fi
 fi
 
+step "Adding people from the app"
+# Settings › Team (server/addperson.ts) leaves a request in $DATA/people/request.json; the path unit starts
+# scripts/server/people-request.sh as root from the root-owned deploy checkout (like the updates above), which runs
+# add-person.sh and this script again, and writes /var/lib/taskdesk-people/status.json. Several people only.
+if ! systemd_up; then
+  info "no systemd: add people by hand with scripts/add-person.sh"
+elif [ -n "${UPD_DIR:-}" ] && { [ "${TASKDESK_MULTIPLAYER:-}" = 1 ] || [ -f "$DROPIN" ]; }; then
+  install -d -m 0750 -o root -g taskdesk /var/lib/taskdesk-people
+  user_dir 0750 "$DATA/people"
+  sed -e "s#@CHECKOUT@#$UPD_DIR#g" -e "s#@DATA@#$DATA#g" "$APP/deploy/taskdesk-people.service" >/etc/systemd/system/taskdesk-people.service
+  sed "s#@DATA@#$DATA#g" "$APP/deploy/taskdesk-people.path" >/etc/systemd/system/taskdesk-people.path
+  chmod 0644 /etc/systemd/system/taskdesk-people.service /etc/systemd/system/taskdesk-people.path
+  systemctl daemon-reload
+  systemctl enable --now taskdesk-people.path >/dev/null 2>&1 \
+    && ok "an admin can add people from the app (Settings › Team)" \
+    || warn "could not start taskdesk-people.path: systemctl status taskdesk-people.path"
+fi
+
 step "Security hardening from the app"
 # The setup item "Server security" (and POST /api/server-security) leaves a plain word in $DATA/security/request; the
 # path unit starts scripts/server/secure.sh as root from the root-owned deploy checkout (like the updates above), which
@@ -829,7 +856,7 @@ else
 fi
 
 step "Speech to text from the app"
-# "Install local dictation" (Settings › Behavior, POST /api/server-dictation) leaves the word `install` in
+# "Install local dictation" (Settings › Sessions, POST /api/server-dictation) leaves the word `install` in
 # $DATA/dictation/request; the path unit starts scripts/server/dictation.sh as root from the root-owned deploy checkout,
 # which builds whisper.cpp, downloads the model, sets TASKDESK_DICTATION=1 and writes /var/lib/taskdesk-dictation/status.json.
 if ! systemd_up; then
@@ -842,7 +869,7 @@ elif [ -n "${UPD_DIR:-}" ]; then
   chmod 0644 /etc/systemd/system/taskdesk-dictation.service /etc/systemd/system/taskdesk-dictation.path
   systemctl daemon-reload
   systemctl enable --now taskdesk-dictation.path >/dev/null 2>&1 \
-    && ok "local speech to text can be installed from the app (Settings › Behavior)" \
+    && ok "local speech to text can be installed from the app (Settings › Sessions)" \
     || warn "could not start taskdesk-dictation.path: systemctl status taskdesk-dictation.path"
 else
   info "no root-owned deploy checkout: the app cannot install speech to text; run sudo $ROOT/scripts/server/dictation.sh install by hand"
@@ -855,6 +882,9 @@ fi
 if [ "${WITH_BACKUP:-0}" = 1 ]; then
   step "Backups (WITH_BACKUP=1)"
   "$APP/scripts/server/backup.sh" 2>&1 | sed 's/^/  /' || warn "scripts/server/backup.sh failed (see above)"
+elif [ -f /usr/local/sbin/taskdesk-backup ]; then
+  # Backups set up earlier: the installed taskdesk-backup comes along with every update (fixes to restore, too).
+  install -m 0750 -o root -g root "$ROOT/scripts/server/taskdesk-backup" /usr/local/sbin/taskdesk-backup && ok "taskdesk-backup updated"
 fi
 
 TS_NAME=""

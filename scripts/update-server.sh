@@ -21,7 +21,7 @@
 # FORCE=1 installs again also when nothing changed.
 #
 # --auto: what the timer runs (deploy/taskdesk-update.{service,timer,path}, set up by install-server.sh): every 5
-# minutes, and at once when an admin asks in the app (⇧U, Settings › General, POST /api/server-update; the service
+# minutes, and at once when an admin asks in the app (⇧U, Settings › Maintenance, POST /api/server-update; the service
 # leaves a request in /srv/taskdesk/data/update/, server/serverupdate.ts). It is quiet when nothing changed, and applies the
 # channel and on/off switch asked for in the app. An update that restarts the service (also one run by hand) is bundled:
 # while tasks work, at most one restart every 45 min (TASKDESK_UPDATE_GAP seconds), unless someone asked for it now
@@ -59,7 +59,7 @@ if [ -z "${TD_UPDATE_DETACHED:-}" ] && [ -d /run/systemd/system ] && command -v 
   DENV=(--setenv=TD_UPDATE_DETACHED=1)
   while IFS= read -r -d '' kv; do
     case "${kv%%=*}" in
-      TASKDESK_* | WITH_* | UPDATE_* | DEPLOY_* | SKIP_* | FORCE | RESTART | SUDO_USER | GH_UPDATE_TOKEN | TD_USERS) DENV+=("--setenv=$kv") ;;
+      TASKDESK_* | WITH_* | UPDATE_* | DEPLOY_* | SKIP_* | FORCE | RESTART | RESTART_NOW | SUDO_USER | GH_UPDATE_TOKEN | TD_USERS) DENV+=("--setenv=$kv") ;;
     esac
   done < <(env -0)
   systemd-run --quiet --collect --unit="$DUNIT" "${DENV[@]}" --setenv=TD_LOG="$DLOG" --setenv=TD_RC="$DRC" \
@@ -234,8 +234,10 @@ fi
 NEW="$(git_root rev-parse FETCH_HEAD)"
 WHAT="$REF"
 if [ "$CHANNEL" = stable ] || [ "$CHANNEL" = beta ]; then
-  # The release (and beta) tags of the source (a moved tag cannot take the server back: see td_update_target and install-server.sh).
+  # The release (and beta) tags of the source, plus any hotfix release/X.Y branches (a moved tag cannot take the
+  # server back: see td_update_target and install-server.sh).
   if ! fetch '+refs/tags/v*:refs/tags/v*'; then echo "Could not fetch the release tags from $SRC." >&2; exit 1; fi
+  fetch '+refs/heads/release/*:refs/remotes/origin/release/*' 2>/dev/null || true
   STATUS=0
   TARGET="$(td_update_target git_root "$CHANNEL" "$(git_root rev-parse HEAD)" "$NEW")" || STATUS=$?
   case "$STATUS" in
@@ -314,7 +316,7 @@ fi
 rm -f "$STATE_DIR/waiting"
 
 if [ -n "$BRANCH" ]; then
-  git_root merge --ff-only --quiet "$NEW"
+  git_root merge --ff-only --quiet "$NEW" 2>/dev/null || git_root checkout --quiet --detach "$NEW"
 else
   git_root checkout --quiet --detach "$NEW"
 fi

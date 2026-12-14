@@ -30,6 +30,7 @@ type RunOpts = { stdin?: string; timeoutMs?: number; onStdout?: (chunk: string) 
 
 /** Runs `taskdesk <args>` as the person. Resolves with the exit code and output; rejects on a timeout. */
 function runKit(person: KitPerson, args: string[], opts: RunOpts = {}): Promise<{ code: number | null; stdout: string; stderr: string }> {
+  if (opts.signal?.aborted) return Promise.reject(new KitError('The kit request was cancelled.', null));
   const unit = `td-kit-${person.id}-${randomUUID().slice(0, 8)}`.slice(0, 63);
   return new Promise((resolve, reject) => {
     let child: ReturnType<typeof runAs>;
@@ -47,7 +48,12 @@ function runKit(person: KitPerson, args: string[], opts: RunOpts = {}): Promise<
       child.kill('SIGTERM');
     }, opts.timeoutMs ?? TIMEOUT);
     // Stopped from outside: the whole unit ends (the kit's own SIGTERM handler tidies up).
-    opts.signal?.addEventListener('abort', () => void stopRunAs(child.unit).catch(() => child.kill('SIGTERM')), { once: true });
+    const stop = () => void stopRunAs(child.unit).catch(() => child.kill('SIGTERM'));
+    opts.signal?.addEventListener('abort', stop, { once: true });
+    const cleanup = () => {
+      clearTimeout(timer);
+      opts.signal?.removeEventListener('abort', stop);
+    };
     child.stdout!.on('data', (d: Buffer) => {
       if (stdout.length < MAX_OUT) stdout += d.toString();
       opts.onStdout?.(d.toString());
@@ -56,11 +62,11 @@ function runKit(person: KitPerson, args: string[], opts: RunOpts = {}): Promise<
       if (stderr.length < 64 * 1024) stderr += d.toString();
     });
     child.on('error', (e) => {
-      clearTimeout(timer);
+      cleanup();
       reject(new KitError(`taskdesk could not start: ${e.message}`, null));
     });
     child.on('close', (code) => {
-      clearTimeout(timer);
+      cleanup();
       if (timedOut) reject(new KitError(`taskdesk ${args[0] ?? ''} took too long`, null));
       else resolve({ code, stdout, stderr });
     });
@@ -113,6 +119,10 @@ export type KitConnector = {
   describe?: string;
   email?: string;
   protected?: boolean;
+  /** Level "Never for agents": turned off for agents (kit/lib/connectors.mjs setLevel). */
+  off?: boolean;
+  /** Level "Asks you": a task gets it only after the person approves (server/vaultmcp.ts), not from ~/.claude.json. */
+  asks?: boolean;
   // from `gateway status` (login connectors)
   signedIn?: boolean;
   expiresAt?: string;
@@ -140,19 +150,32 @@ export type GatewayStatus = {
     email?: string;
     /** Its sign-in lives on the person's iPhone (the provider, e.g. google). */
     protected?: string;
+    /** "Never for agents" (turned off for agents) or "Asks you" (kit/lib/connectors.mjs setLevel). */
+    level?: 'never' | 'approval';
     /** A Google account whose sign-in the kit keeps here: Taskdesk can sign it in again (googlesignin.ts). */
     loginable?: boolean;
     /** When it was last signed in through the browser, and for how many days at most (kit/lib/signin.mjs). */
     signedInAt?: string;
     maxAgeDays?: number;
+    /** Its sign-in is sealed to the person's devices (connseal.ts), none in the clear here. */
+    sealed?: boolean;
+    /** A sign-in in the clear at "Asks you": Taskdesk seals it next (connseal.ts sealWaiting). */
+    clear?: boolean;
+    /** Set by Taskdesk (logins.ts withSeal): sealed to devices of which none is linked now. */
+    locked?: boolean;
+    /** Set by Taskdesk (logins.ts withSeal): its unseal to "Fills at once" waits for an approval on a device. */
+    unsealing?: boolean;
   }[];
 };
 /** A stored key (never its value): its service (Keychain style; `taskdesk` for connector keys), when it was stored, its last check. */
-export type SecretItem = { service: string; name: string; updatedAt?: string; checkable?: boolean; check?: { ok: boolean | null; at: string; detail?: string } };
+export type SecretItem = { service: string; name: string; level?: 'free' | 'approval' | 'never'; updatedAt?: string; checkable?: boolean; check?: { ok: boolean | null; at: string; detail?: string } };
 export type SearchHit = { id: string; trust: string; how: string; title: string; description: string };
 
-/** A connector name as the kit makes them (slugs, `notion-work`). */
+/** A connector name as the kit makes them (slugs, `notion-work`). Kept loose for connectors named before
+ *  NEW_CONNECTOR_NAME; a new one is held to that. */
 export const CONNECTOR_NAME = /^[a-z0-9][a-z0-9._-]{0,79}$/i;
+/** The name of a new connector: what the kit takes (kit/lib/connectors.mjs NAME_RULE) and the gateway's path serves. */
+export const NEW_CONNECTOR_NAME = /^[a-z0-9][a-z0-9-]{0,79}$/;
 /** A key name: upper case, digits, underscore. */
 export const KEY_NAME = /^[A-Z][A-Z0-9_]{0,99}$/;
 /** The person's gateway key: their Mac and their agents use it; Taskdesk never changes or deletes it. */
@@ -183,6 +206,7 @@ export async function gatewayStatus(person: KitPerson): Promise<GatewayStatus> {
       ...(Array.isArray(c.keys) ? { keys: c.keys.filter((k): k is string => typeof k === 'string' && KEY_NAME.test(k)) } : {}),
       ...(str(c.email) ? { email: str(c.email)!.slice(0, 200) } : {}),
       ...(c.protected ? { protected: typeof c.protected === 'string' ? c.protected : 'yes' } : {}),
+      ...(c.level === 'never' || c.level === 'approval' ? { level: c.level as 'never' | 'approval' } : {}),
       ...(c.loginable === true ? { loginable: true } : {}),
       ...(str(c.signedInAt) ? { signedInAt: str(c.signedInAt) } : {}),
       ...(typeof c.maxAgeDays === 'number' && c.maxAgeDays > 0 ? { maxAgeDays: c.maxAgeDays } : {}),
@@ -227,6 +251,8 @@ export async function listConnectors(person: KitPerson, withStatus = true): Prom
         ...(str(c.email) ? { email: str(c.email) } : {}),
         // A protected connector is never registered in ~/.claude.json (its sign-in lives on the iPhone): not "Not set up".
         ...(s?.protected ? { protected: true } : {}),
+        ...(c.state === 'off' || c.level === 'never' ? { off: true } : {}),
+        ...(c.state === 'asks' || c.level === 'approval' ? { asks: true } : {}),
         ...(s && kind === 'login'
           ? { signedIn: !!s.signedIn, ...(s.expiresAt ? { expiresAt: s.expiresAt } : {}), ...(s.renews !== undefined ? { renews: s.renews } : {}), ...(s.refreshedAt ? { refreshedAt: s.refreshedAt } : {}) }
           : {}),
@@ -276,7 +302,7 @@ export function addInput(input: string): string | null {
 export async function addConnector(person: KitPerson, input: string, opts: { name?: string } = {}): Promise<string> {
   const what = addInput(input);
   if (!what) throw new KitError('Pick a connector from the search, or give an https address of an MCP server.', null);
-  if (opts.name !== undefined && !CONNECTOR_NAME.test(opts.name)) throw new KitError('A name has letters, digits, dots, dashes and underscores only.', null);
+  if (opts.name !== undefined && !NEW_CONNECTOR_NAME.test(opts.name)) throw new KitError('A name has lower-case letters, digits and dashes only.', null);
   // No terminal: the kit does not ask for keys; the connector waits for them (set them in Keys, it is applied then).
   return kitText(person, ['add', what, ...(opts.name ? ['--name', opts.name] : [])], { timeoutMs: SLOW_TIMEOUT });
 }
@@ -371,6 +397,7 @@ export async function secretItems(person: KitPerson): Promise<SecretItem[]> {
       return {
         service: i.service as string,
         name: i.name as string,
+        ...(i.level === 'free' || i.level === 'approval' || i.level === 'never' ? { level: i.level } : {}),
         ...(str(i.updatedAt) ? { updatedAt: str(i.updatedAt) } : {}),
         ...(typeof i.checkable === 'boolean' ? { checkable: i.checkable } : {}),
         ...(c && str(c.at) ? { check: { ok: c.ok === true ? true : c.ok === false ? false : null, at: str(c.at)!, ...(str(c.detail) ? { detail: str(c.detail)!.slice(0, 200) } : {}) } } : {}),

@@ -2,6 +2,7 @@
 // keys, labels, the board's lanes and the list's order. Tested in server/issues.test.ts.
 
 import type { Issue, IssueFields } from './api.ts';
+import { DAY_TIME, hasTime } from './todos.ts';
 export const ISSUE_STATUSES = ['backlog', 'todo', 'progress', 'review', 'done', 'canceled'] as const;
 export type IssueStatus = (typeof ISSUE_STATUSES)[number];
 // The names stay English here (the server uses them); the web translates them where it shows them.
@@ -144,11 +145,13 @@ export const cleanOrderBy = (v: string | null | undefined): OrderBy => (ORDERING
 export const nextOrderBy = (o: OrderBy): OrderBy => ORDERINGS[(ORDERINGS.findIndex((x) => x.id === o) + 1) % ORDERINGS.length].id;
 
 type Sortable = { priority: number; order?: number; at: number; updatedAt: number; due?: string; text: string };
+/** A due date as it sorts: a day without a time is due at DAY_TIME (web/todos.ts), so it sorts there, not before 06:00. */
+const dueKey = (due: string) => (hasTime(due) ? due : `${due}T${DAY_TIME}`);
 const manualOrder = (a: Sortable, b: Sortable) => (a.order ?? 0) - (b.order ?? 0) || b.at - a.at;
 /** The compare function of an ordering; ties go by priority, then the manual order. */
 export function sorter<T extends Sortable>(o: OrderBy): (a: T, b: T) => number {
   if (o === 'manual') return manualOrder;
-  if (o === 'due') return (a, b) => (a.due && b.due ? a.due.localeCompare(b.due) : a.due ? -1 : b.due ? 1 : 0) || byPriority(a, b);
+  if (o === 'due') return (a, b) => (a.due && b.due ? dueKey(a.due).localeCompare(dueKey(b.due)) : a.due ? -1 : b.due ? 1 : 0) || byPriority(a, b);
   if (o === 'created') return (a, b) => b.at - a.at || manualOrder(a, b);
   if (o === 'updated') return (a, b) => b.updatedAt - a.updatedAt || manualOrder(a, b);
   if (o === 'title') return (a, b) => a.text.localeCompare(b.text, undefined, { sensitivity: 'base', numeric: true }) || byPriority(a, b);
@@ -190,7 +193,7 @@ type Ranked = Sortable & { status?: string };
 /** One key in its natural order (urgent first, soonest first, newest first, A to Z, doing first, your order); 0 on a tie. */
 function fieldCompare(f: OrderField, a: Ranked, b: Ranked): number {
   if (f === 'priority') return a.priority - b.priority;
-  if (f === 'due') return (a.due ?? '').localeCompare(b.due ?? '');
+  if (f === 'due') return dueKey(a.due ?? '').localeCompare(dueKey(b.due ?? ''));
   if (f === 'updated') return b.updatedAt - a.updatedAt;
   if (f === 'created') return b.at - a.at;
   if (f === 'title') return a.text.localeCompare(b.text, undefined, { sensitivity: 'base', numeric: true });
@@ -280,9 +283,16 @@ export function groupIssues<T extends Groupable & { doneAt?: number; updatedAt: 
     .filter((g) => g.items.length || empty || by === 'none');
 }
 
+/** The group of that name (any case), if there is one: making it again would only hand it back (`addGroup`). */
+export function existingGroup<T extends { name: string }>(groups: T[], name: string): T | undefined {
+  const key = name.trim().toLowerCase();
+  return key ? groups.find((g) => g.name.toLowerCase() === key) : undefined;
+}
+
 /** What a drop into another board column changes: its status, priority or group, or for labels the label it came from
- *  swapped for the column's (none for "No label": every label goes). `null`: nothing to change. */
-export function dropFields(i: { labels: string[]; status: IssueStatus; group?: string; priority: number }, by: GroupBy, from: string, to: string): { status?: IssueStatus; priority?: number; group?: string | null; labels?: string[] } | null {
+ *  swapped for the column's (none for "No label": every label goes). `null`: nothing to change. `name`: the column's
+ *  label as it is written ("Bug"); `to` is its lower-case key (groupKeys). */
+export function dropFields(i: { labels: string[]; status: IssueStatus; group?: string; priority: number }, by: GroupBy, from: string, to: string, name = to): { status?: IssueStatus; priority?: number; group?: string | null; labels?: string[] } | null {
   if (from === to) return null;
   if (by === 'status') return { status: to as IssueStatus };
   if (by === 'priority') return { priority: Number(to) };
@@ -290,14 +300,26 @@ export function dropFields(i: { labels: string[]; status: IssueStatus; group?: s
   if (by === 'label') {
     if (to === NO_LABEL) return { labels: [] };
     const rest = i.labels.filter((l) => l.toLowerCase() !== from && l.toLowerCase() !== to.toLowerCase());
-    return { labels: [...rest, to] };
+    return { labels: [...rest, name] };
   }
   return null;
 }
 
-/** Done ones show for 14 days (older on a click on the board's Done column). */
+/** Done ones show for 14 days by default (older on a click on the board's Done column). */
 export const RECENT_DONE_MS = 14 * 86_400_000;
-export const recentEnough = (i: { status: string; doneAt?: number; updatedAt: number }, now: number) => (i.status !== 'done' && i.status !== 'canceled') || now - (i.doneAt ?? i.updatedAt) < RECENT_DONE_MS;
+/** How long done ones stay on the board and in the list (`doneWindow` in the person's settings, #1465). */
+export type DoneWindow = '1d' | '7d' | '14d' | 'all';
+export const DONE_WINDOWS: { id: DoneWindow; ms: number; name: string; hint: string; only: string }[] = [
+  { id: '1d', ms: 86_400_000, name: 'Last day', hint: 'last day', only: 'Only the last day' }, // i18n-ignore: translated where shown
+  { id: '7d', ms: 7 * 86_400_000, name: 'Last 7 days', hint: 'last 7 days', only: 'Only the last 7 days' }, // i18n-ignore: translated where shown
+  { id: '14d', ms: RECENT_DONE_MS, name: 'Last 14 days', hint: 'last 14 days', only: 'Only the last 14 days' }, // i18n-ignore: translated where shown
+  { id: 'all', ms: Infinity, name: 'All', hint: 'all', only: 'All' }, // i18n-ignore: translated where shown
+];
+export const DEFAULT_DONE_WINDOW: DoneWindow = '14d';
+/** The saved window; anything unknown is the default (14 days). */
+export const doneWindowOf = (v: unknown): DoneWindow => (DONE_WINDOWS.some((w) => w.id === v) ? (v as DoneWindow) : DEFAULT_DONE_WINDOW);
+export const doneWindowMs = (w: DoneWindow): number => DONE_WINDOWS.find((x) => x.id === w)!.ms;
+export const recentEnough = (i: { status: string; doneAt?: number; updatedAt: number }, now: number, windowMs: number = RECENT_DONE_MS) => (i.status !== 'done' && i.status !== 'canceled') || now - (i.doneAt ?? i.updatedAt) < windowMs;
 
 /** Display properties: what a row or card shows besides its title (Linear's chips). All on by default. */
 export type Prop = 'priority' | 'status' | 'labels' | 'due' | 'group' | 'assignee' | 'task';

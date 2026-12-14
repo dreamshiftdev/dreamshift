@@ -14,6 +14,7 @@ import { createCipheriv, createECDH, createPrivateKey, hkdfSync, randomBytes, si
 import fs from 'node:fs';
 import path from 'node:path';
 import { DATA_DIR } from './store.ts';
+import { setAside } from './setaside.ts';
 
 /** One browser's subscription (PushSubscription.toJSON()), the person it belongs to (single-user: null). */
 export type WebSub = { endpoint: string; p256dh: string; auth: string; person: string | null; name?: string; at: number };
@@ -53,14 +54,20 @@ export function endpointAllowed(endpoint: string): boolean {
 export function webSubscriptions(): WebSub[] {
   try {
     const list = JSON.parse(fs.readFileSync(SUBS_FILE, 'utf8')) as WebSub[];
-    return Array.isArray(list) ? list.filter((s) => s && typeof s.endpoint === 'string' && endpointAllowed(s.endpoint)) : [];
-  } catch {
+    if (!Array.isArray(list)) throw new Error('not a list');
+    return list.filter((s) => s && typeof s.endpoint === 'string' && endpointAllowed(s.endpoint));
+  } catch (e) {
+    // Only a missing file is no browsers; a file that does not read is kept aside, not saved over.
+    if ((e as NodeJS.ErrnoException).code !== 'ENOENT') setAside(SUBS_FILE, e);
     return [];
   }
 }
 
+// Written whole or not at all: a stop halfway leaves the old list, not half of one.
 function saveSubs(list: WebSub[]) {
-  fs.writeFileSync(SUBS_FILE, JSON.stringify(list, null, 2), { mode: 0o600 });
+  const tmp = `${SUBS_FILE}.${process.pid}.tmp`;
+  fs.writeFileSync(tmp, JSON.stringify(list, null, 2), { mode: 0o600 });
+  fs.renameSync(tmp, SUBS_FILE);
 }
 
 /** A browser subscribed (on every start of the web app: the endpoint can change). One entry per endpoint. */

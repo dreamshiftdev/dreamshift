@@ -8,9 +8,11 @@
 // `<data>/usage/categories.json`. GET /api/usage gives the summary (routes/usage.ts): admins see everyone, others
 // only their own tasks.
 import fs from 'node:fs';
+import type { CodexUsageRow } from '../kit/lib/codexusage.mjs';
 import path from 'node:path';
 import { DATA_DIR, getEvents, getTask, listTasks } from './store.ts';
 import { isClaude, priceFor, priceIn, priceList, type Price } from './prices.ts';
+import { wallOf } from '../web/wallclock.ts';
 
 export type UsageKind = 'task' | 'workflow' | 'subagent' | 'orchestrator' | 'taskdesk' | 'outside';
 export const KINDS: UsageKind[] = ['task', 'workflow', 'subagent', 'orchestrator', 'taskdesk', 'outside'];
@@ -52,7 +54,15 @@ export type UsageRow = {
   c1?: number;
   /** The provider's kind when not a Claude account (openrouter, anthropic, ollama, …): says whether it was paid per use. */
   v?: string;
+  /** Codex response id, scoped to its thread and turn, so a relay replay can skip a receipt already saved. */
+  id?: string;
+  /** Taskdesk supplied an API key for this call. */
+  metered?: true;
 };
+
+/** ACP reports total tokens for a prompt turn, which can contain several model calls. */
+type AntigravityTurn = { t: number; p?: string; antigravityTokens: number };
+type LedgerRow = UsageRow | AntigravityTurn;
 
 export const usageDir = () => path.join(DATA_DIR, 'usage');
 const dayOf = (t: number) => new Date(t).toISOString().slice(0, 10);
@@ -95,7 +105,8 @@ export function costPartsOf(r: Row): { input: number; output: number; cacheRead:
  * A Claude subscription account, a plan (Codex, Antigravity) and a local model cost nothing per call. Rows from before
  * the provider was recorded (`v`): an OpenRouter id (`vendor/model`) was paid, a Claude model ran on an account.
  */
-export function paidPerUse(r: Pick<UsageRow, 'm' | 'v'>): boolean {
+export function paidPerUse(r: Pick<UsageRow, 'm' | 'v' | 'metered'>): boolean {
+  if (r.metered) return true;
   if (r.v) return r.v === 'openrouter' || r.v === 'anthropic';
   return r.m.includes('/');
 }
@@ -103,8 +114,9 @@ export function paidPerUse(r: Pick<UsageRow, 'm' | 'v'>): boolean {
 /** The $ a row really cost: its list price when paid per use, else 0 (the subscription or plan covers it). */
 export const paidOf = (r: UsageRow) => (paidPerUse(r) ? costOf(r) : 0);
 
-/** 00:00–07:00 local: scheduled runs and long agents fill the limits while nobody watches. */
-export const isNight = (t: number) => new Date(t).getHours() < 7;
+/** 00:00–07:00 where the person is (`tz`, else the server's zone): scheduled runs and long agents fill the limits
+ *  while nobody watches. */
+export const isNight = (t: number, tz?: string | null) => new Date(wallOf(t, tz ?? undefined)).getUTCHours() < 7;
 
 export function family(m: string): string {
   if (!isClaude(m)) return 'Other';
@@ -114,8 +126,16 @@ export function family(m: string): string {
 
 // ---- recording ----
 
-type Pending = { row: UsageRow; seen: number };
-const pending = new Map<string, Pending>();
+type Pending = { row: LedgerRow; seen: number };
+const pending = new Map<string | symbol, Pending>();
+/**
+ * The usage of each call written in the last hour, by message id. Every part of one response carries the same usage
+ * (its whole input and cache, and the output Claude Code knew when the response started), and a part can come minutes
+ * after the one before (a long tool input streams that long), so after its row was written: a part with the same input
+ * and cache and no more output is the same call again and adds no row.
+ */
+const written = new Map<string, { i: number; cr: number; cw: number; o: number; at: number }>();
+const WRITTEN_KEEP_MS = 3_600_000;
 let timer: NodeJS.Timeout | null = null;
 
 /** `provider`: the provider's kind (providers.ts); a Claude account ('claude' or none) is not written. */
@@ -125,8 +145,9 @@ type AnyMsg = { type?: string; parent_tool_use_id?: string | null; message?: { i
 
 /**
  * Notes the usage of one SDK message (only assistant messages carry it). One response comes as several messages
- * (one per content block) with the same id: the row with the most output counts, written once the id is quiet.
- * A subagent's message (parent_tool_use_id) counts as kind "subagent".
+ * (one per content block) with the same id: the row with the most output counts, written once the id is quiet; a
+ * part that comes after that (within an hour) with the same usage adds no row. A subagent's message
+ * (parent_tool_use_id) counts as kind "subagent".
  */
 export function observeUsage(ctx: UsageCtx, m: unknown): void {
   const msg = m as AnyMsg;
@@ -149,11 +170,44 @@ export function observeUsage(ctx: UsageCtx, m: unknown): void {
     ...(u.cache_creation?.ephemeral_1h_input_tokens ? { c1: u.cache_creation.ephemeral_1h_input_tokens } : {}),
   };
   const key = msg.message.id ?? `${ctx.task ?? ''}:${row.t}:${Math.random()}`;
+  recordUsageRow(key, row);
+}
+
+function recordUsageRow(key: string, row: UsageRow): void {
   const old = pending.get(key);
-  if (old && old.row.o > row.o) old.seen = Date.now();
-  else pending.set(key, { row: old ? { ...row, t: old.row.t } : row, seen: Date.now() });
+  const done = old ? undefined : written.get(key);
+  if (done && row.i === done.i && row.cr === done.cr && row.cw === done.cw && row.o <= done.o) return;
+  if (old && 'o' in old.row && old.row.o > row.o) old.seen = Date.now();
+  else queueRow(key, old ? { ...row, t: old.row.t } : row);
+}
+
+export function observeAntigravityTurn(person: string | undefined, tokens: unknown): void {
+  if (typeof tokens !== 'number' || !Number.isSafeInteger(tokens) || tokens <= 0) return;
+  queueRow(Symbol(), { t: Date.now(), ...(person ? { p: person } : {}), antigravityTokens: tokens });
+}
+
+function queueRow(key: string | symbol, row: LedgerRow): void {
+  pending.set(key, { row, seen: Date.now() });
   timer ??= setInterval(() => flushUsage(false), 10_000);
   timer.unref?.();
+}
+
+export function recordCodexUsage(ctx: UsageCtx, threadId: string, turnId: string, rows: CodexUsageRow[], opts: { metered?: boolean; replay?: boolean }): void {
+  // An orderly restart can replay a turn after its rows reached disk.
+  const saved = new Set<string>();
+  if (opts.replay) {
+    for (const day of new Set(rows.map(r => dayOf(r.at ?? Date.now())))) {
+      const start = Date.parse(day);
+      for (const r of storedRows(start, start + 86_400_000 - 1)) if (r.task === ctx.task && r.id) saved.add(r.id);
+    }
+  }
+  for (const r of rows) {
+    const id = `codex:${threadId}:${turnId}:${r.id}`;
+    if (!saved.has(id)) recordUsageRow(id, {
+      id, t: r.at ?? Date.now(), p: ctx.person, task: ctx.task, k: ctx.kind, v: 'codex',
+      m: r.model, i: r.input, cr: r.cached, cw: r.written, o: r.output, ...(opts.metered && { metered: true }),
+    });
+  }
 }
 
 /** Writes the rows whose id was quiet for 20 s (all of them with `all`, e.g. when the service stops). */
@@ -163,9 +217,11 @@ export function flushUsage(all = true): void {
   for (const [k, p] of pending) {
     if (!all && now - p.seen < 20_000) continue;
     pending.delete(k);
+    if (typeof k === 'string' && k && 'o' in p.row) written.set(k, { i: p.row.i, cr: p.row.cr, cw: p.row.cw, o: p.row.o, at: now });
     const day = dayOf(p.row.t);
     out.set(day, [...(out.get(day) ?? []), JSON.stringify(p.row)]);
   }
+  for (const [k, w] of written) if (now - w.at > WRITTEN_KEEP_MS) written.delete(k);
   if (!out.size) return;
   try {
     fs.mkdirSync(usageDir(), { recursive: true });
@@ -177,15 +233,16 @@ export function flushUsage(all = true): void {
 
 // ---- reading ----
 
-const fileCache = new Map<string, { mtime: number; size: number; rows: UsageRow[] }>();
+const fileCache = new Map<string, { mtime: number; size: number; rows: LedgerRow[] }>();
 
-export function parseRows(text: string): UsageRow[] {
-  const rows: UsageRow[] = [];
+function parseRows(text: string): LedgerRow[] {
+  const rows: LedgerRow[] = [];
   for (const line of text.split('\n')) {
     if (!line) continue;
     try {
-      const r = JSON.parse(line) as UsageRow;
-      if (typeof r.t === 'number' && typeof r.m === 'string') rows.push(r);
+      const r = JSON.parse(line) as LedgerRow;
+      if (typeof r?.t !== 'number') continue;
+      if ('m' in r ? typeof r.m === 'string' : Number.isSafeInteger(r.antigravityTokens) && r.antigravityTokens > 0) rows.push(r);
     } catch {
       /* a torn last line */
     }
@@ -195,8 +252,23 @@ export function parseRows(text: string): UsageRow[] {
 
 /** The rows from `from` (ms) to now. */
 export function loadRows(from: number, to = Date.now()): UsageRow[] {
-  flushUsage(true);
-  const rows: UsageRow[] = [];
+  return loadLedgerRows(from, to).filter((r) => 'm' in r);
+}
+
+export function loadLedgerRows(from: number, to = Date.now()): LedgerRow[] {
+  flushUsage(false);
+  const rows = storedLedgerRows(from, to);
+  // A read can land between two output counts for the same message.
+  for (const { row } of pending.values()) if (row.t >= from && row.t <= to) rows.push(row);
+  return rows;
+}
+
+function storedRows(from: number, to: number): UsageRow[] {
+  return storedLedgerRows(from, to).filter((r) => 'm' in r);
+}
+
+function storedLedgerRows(from: number, to: number): LedgerRow[] {
+  const rows: LedgerRow[] = [];
   for (let d = Date.parse(dayOf(from)); d <= to; d += 86_400_000) {
     const file = path.join(usageDir(), `${dayOf(d)}.jsonl`);
     let st: fs.Stats;
@@ -289,7 +361,7 @@ function itemOf(taskId: string): { id: string; title: string; folder: string; fi
   if (!t) return null;
   const first = getEvents(taskId).find((e) => e.kind === 'user');
   const text = first && 'text' in first ? String(first.text) : '';
-  return { id: taskId, title: t.title, folder: t.cwd.replace(/^\/home\/[^/]+\//, '~/'), first: text.replace(/\s+/g, ' ').slice(0, 400) };
+  return { id: taskId, title: t.title, folder: t.cwd.replace(/^\/(?:home|Users)\/[^/]+\//, '~/'), first: text.replace(/\s+/g, ' ').slice(0, 400) };
 }
 
 let classifying: Promise<void> | null = null;
@@ -443,7 +515,7 @@ export function whyExpensive(a: Agg & { opus: number; kinds?: Partial<Record<Usa
  * The summary of `rows` (already the rows the person may see). `names`: person id → name; `title`: the title of a
  * task or outside session id.
  */
-export function summarize(rows: UsageRow[], o: { from: number; to: number; names?: (id: string) => string; title?: (id: string) => string | undefined; category?: (id: string) => Category | undefined; now?: number }): UsageSummary {
+export function summarize(rows: UsageRow[], o: { from: number; to: number; names?: (id: string) => string; title?: (id: string) => string | undefined; category?: (id: string) => Category | undefined; now?: number; zoneOf?: (person: string) => string | null | undefined }): UsageSummary {
   const total = blank();
   const people = new Map<string, Agg>();
   const kinds = new Map<string, Agg>();
@@ -470,7 +542,7 @@ export function summarize(rows: UsageRow[], o: { from: number; to: number; names
     parts.output += cp.output;
     parts.cacheRead += cp.cacheRead;
     parts.cacheWrite += cp.cacheWrite;
-    if (isNight(r.t)) night += c;
+    if (isNight(r.t, o.zoneOf?.(r.p ?? 'unknown'))) night += c;
     add(total, r, c);
     const get = (m: Map<string, Agg>, k: string) => m.get(k) ?? (m.set(k, blank()), m.get(k)!);
     add(get(people, r.p ?? 'unknown'), r, c);
@@ -580,3 +652,117 @@ export function unsortedTasks(rows: UsageRow[]): string[] {
 }
 
 export const allTaskIds = () => listTasks().map((t) => t.id);
+
+// ---- what you pay, split (Settings › AI cost) ----
+
+/** The provider kind (providers.ts `Kind`) a row ran on. Rows from before the provider was recorded (`v`): an
+ *  OpenRouter id (`vendor/model`) ran on OpenRouter, anything else on a Claude account. */
+export const providerOfRow = (r: Pick<UsageRow, 'm' | 'v'>): string => r.v || (r.m.includes('/') ? 'openrouter' : 'claude');
+
+/** The subscription vendors (fees.ts) and the provider kind whose plan they pay for. */
+export const VENDOR_KIND: Record<string, string> = { claude: 'claude', openai: 'codex', google: 'antigravity' };
+/** Models on this computer or server: free. */
+export const LOCAL_KINDS: ReadonlySet<string> = new Set(['ollama', 'lmstudio']);
+
+/** How a provider was paid in the period: a plan (`subscription`), per call (`perUse`), both (`mixed`) or not at all
+ *  (`local`). */
+export type PaidAs = 'subscription' | 'perUse' | 'mixed' | 'local';
+/** `cost` = `subscriptions` + `perUse` (what you pay); `value`: the list price of its calls (what they would cost at
+ *  API prices); `share`: of what you pay in total. */
+export type ProviderCost = { kind: string; label: string; paidAs: PaidAs; cost: number; perUse: number; subscriptions: number; share: number; calls: number; value: number };
+export type PaidShare = { id: string; label: string; cost: number; share: number };
+export type CostSplit = {
+  /** One row per provider used or paid for in the period, most expensive first (local ones last). */
+  providers: ProviderCost[];
+  /** Every day of the period: the work done that day per provider kind, in one measure: calls on a plan at their API
+   *  price (what they would cost per token), calls paid per use as charged; local models count nothing. A plan's fee
+   *  is the same every day, so it would say nothing about the day: the API price shows how much was done. */
+  perDay: { day: string; cost: number; byProvider: Record<string, number> }[];
+  /** The same measure per person and per task (the 30 biggest), so the parts agree with Per day; `share` of `work`. */
+  perPerson: PaidShare[];
+  perTask: (PaidShare & { person?: string })[];
+  /** The total of that measure in the period (plans at API prices + pay per use). */
+  work: number;
+};
+
+type FeeLike = { vendor?: string; inPeriod: number };
+type AgTurn = { t: number; p?: string; antigravityTokens: number };
+
+/**
+ * What you pay, split by provider, and the work per day, person and task: one rule for the web and the phone apps.
+ * `fees`: the subscriptions of the period (fees.ts `feeRows`, `inPeriod` already spread over the days); `antigravity`:
+ * the Antigravity turns (tokens only, no price: they count as calls of its row, never in the work).
+ */
+export function costSplit(rows: UsageRow[], fees: FeeLike[], o: { from: number; to: number; antigravity?: AgTurn[]; label?: (kind: string) => string; names?: (id: string) => string; title?: (id: string) => string | undefined }): CostSplit {
+  const label = o.label ?? ((k: string) => k);
+  const subs = new Map<string, number>();
+  for (const f of fees) {
+    const k = VENDOR_KIND[f.vendor ?? 'claude'] ?? f.vendor ?? 'claude';
+    subs.set(k, (subs.get(k) ?? 0) + f.inPeriod);
+  }
+  type P = { perUse: number; calls: number; value: number; paidRows: number; planRows: number };
+  const prov = new Map<string, P>();
+  const getP = (k: string) => prov.get(k) ?? (prov.set(k, { perUse: 0, calls: 0, value: 0, paidRows: 0, planRows: 0 }), prov.get(k)!);
+  const days: string[] = [];
+  for (let d = Date.parse(dayOf(o.from)); d <= o.to; d += 86_400_000) days.push(dayOf(d));
+  if (!days.length) days.push(dayOf(o.to));
+  const perDay = new Map(days.map((d) => [d, {} as Record<string, number>]));
+  const costs = rows.map((r) => {
+    const k = providerOfRow(r);
+    const c = costOf(r);
+    const paid = paidPerUse(r);
+    const p = getP(k);
+    p.calls++;
+    p.value += c;
+    if (paid) {
+      p.perUse += c;
+      p.paidRows++;
+    } else if (!LOCAL_KINDS.has(k)) p.planRows++;
+    // The work of the day: plan calls at their API price, pay per use as charged, local models nothing.
+    const work = LOCAL_KINDS.has(k) ? 0 : c;
+    const day = perDay.get(dayOf(r.t));
+    if (day && work) day[k] = (day[k] ?? 0) + work;
+    return { r, work };
+  });
+  const ag = o.antigravity ?? [];
+  if (ag.length) getP('antigravity').planRows += ag.length;
+  for (const k of subs.keys()) getP(k);
+  const subTotal = [...subs.values()].reduce((a, b) => a + b, 0);
+  const perUseTotal = [...prov.values()].reduce((a, p) => a + p.perUse, 0);
+  const total = subTotal + perUseTotal;
+  const providers: ProviderCost[] = [...prov.entries()]
+    .map(([kind, p]) => {
+      const sub = subs.get(kind) ?? 0;
+      const plan = subs.has(kind) || p.planRows > 0;
+      const paidAs: PaidAs = LOCAL_KINDS.has(kind) ? 'local' : plan && p.paidRows ? 'mixed' : p.paidRows ? 'perUse' : 'subscription';
+      const cost = sub + p.perUse;
+      return { kind, label: label(kind), paidAs, cost, perUse: p.perUse, subscriptions: sub, share: total ? cost / total : 0, calls: p.calls, value: p.value };
+    })
+    .sort((a, b) => Number(a.paidAs === 'local') - Number(b.paidAs === 'local') || b.cost - a.cost || b.calls - a.calls);
+  const people = new Map<string, number>();
+  const tasks = new Map<string, { cost: number; person?: string }>();
+  let work = 0;
+  for (const { r, work: v } of costs) {
+    if (!v) continue;
+    work += v;
+    const who = r.p ?? 'unknown';
+    people.set(who, (people.get(who) ?? 0) + v);
+    const id = r.task ?? (r.s ? `s:${r.s}` : `k:${r.k}`);
+    const t = tasks.get(id) ?? (tasks.set(id, { cost: 0, person: r.p }), tasks.get(id)!);
+    t.cost += v;
+  }
+  const names = o.names ?? ((id: string) => id);
+  return {
+    providers,
+    perDay: days.map((day) => {
+      const byProvider = perDay.get(day)!;
+      return { day, cost: Object.values(byProvider).reduce((a, b) => a + b, 0), byProvider };
+    }),
+    perPerson: [...people.entries()].map(([id, cost]) => ({ id, label: names(id), cost, share: work ? cost / work : 0 })).sort((a, b) => b.cost - a.cost),
+    perTask: [...tasks.entries()]
+      .sort(([, a], [, b]) => b.cost - a.cost)
+      .slice(0, 30)
+      .map(([id, t]) => ({ id, label: o.title?.(id) ?? (id.startsWith('k:') ? `Without a task (${KIND_LABEL[id.slice(2) as UsageKind] ?? id.slice(2)})` : id), ...(t.person ? { person: t.person } : {}), cost: t.cost, share: work ? t.cost / work : 0 })),
+    work,
+  };
+}

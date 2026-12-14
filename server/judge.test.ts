@@ -3,6 +3,7 @@
 // sudo, a fake run-as wrapper and a fake Claude Code that speaks the SDK's stream-json (no root, no systemd, no Claude).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { until as pollUntil } from './testuntil.ts';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -57,6 +58,8 @@ readline.createInterface({ input: process.stdin }).on('line', (line) => {
     const mode = fs.readFileSync(L + '/judge-mode', 'utf8').trim();
     if (mode === 'card') setTimeout(() => out(result(JSON.stringify({ action: 'escalate', message: '', reason: 'Sam decides.', card: true }))), 200);
     if (mode === 'card') setTimeout(() => process.exit(0), 400);
+    if (mode === 'bad-message') setTimeout(() => out(result(JSON.stringify({ action: 'continue', message: ['Go on'], reason: 'not done' }))), 200);
+    if (mode === 'bad-message') setTimeout(() => process.exit(0), 400);
     if (mode === 'slow') setTimeout(() => out(result(JSON.stringify({ action: 'continue', message: 'Go on with the work.', reason: 'not done' }))), 1500);
   }
 }).on('close', () => { if (!judge) process.exit(0); });
@@ -96,11 +99,14 @@ const { unitForTask } = await import('./runas.ts');
 process.on('exit', () => fs.rmSync(dir, { recursive: true, force: true }));
 
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
-const until = async (what: string, ok: () => boolean, ms = 10_000) => {
-  for (const end = Date.now() + ms; Date.now() < end; await wait(50)) if (ok()) return;
-  const dump = store.listTasks().map((t) => [t.id, t.status, t.pending, store.getEvents(t.id).map((e) => [e.kind, (e as { text?: string }).text, (e as { reason?: string }).reason])]);
-  assert.fail(`timed out: ${what} ${JSON.stringify(dump)} ${fs.readdirSync(log)}`);
-};
+const until = (what: string, ok: () => boolean, ms = 10_000) =>
+  pollUntil(what, ok, ms, {
+    poll: 50,
+    detail: () => {
+      const dump = store.listTasks().map((t) => [t.id, t.status, t.pending, store.getEvents(t.id).map((e) => [e.kind, (e as { text?: string }).text, (e as { reason?: string }).reason])]);
+      return `${JSON.stringify(dump)} ${fs.readdirSync(log)}`;
+    },
+  });
 const judgeUnits = () => fs.readdirSync(log).filter((f) => f.startsWith('td-judge-') && f.endsWith('.events')).map((f) => f.slice(0, -'.events'.length));
 const stops = () => (fs.existsSync(path.join(log, 'stop')) ? fs.readFileSync(path.join(log, 'stop'), 'utf8').trim().split('\n') : []);
 const newTask = () => store.createTask({ prompt: 'p', cwd: work, model: 'opus', owner: 'sam', createdBy: { kind: 'person', person: 'sam' } });
@@ -128,6 +134,22 @@ test('a judge that hangs ends after the timeout: the task waits for the person w
   assert.ok(note && note.kind === 'orchestrator' && note.action === 'escalate' && /did not decide within 2 s/.test(note.reason ?? ''), JSON.stringify(note));
   assert.deepEqual(store.getEvents(task.id).filter((e) => e.kind === 'ask'), [], 'no question card from Taskdesk');
   await until('the judge unit is stopped', () => stops().includes(unit));
+  assert.equal(turns(task.id), 1, 'no new turn started');
+});
+
+test('a judge that returns a non-string message escalates: the task waits for the person instead of staying in Working', async () => {
+  fs.writeFileSync(path.join(log, 'judge-mode'), 'bad-message');
+  const before = new Set(judgeUnits());
+  const task = newTask();
+  void send(task.id, 'look at it', 'continue', 'person', undefined, { person: 'sam' });
+  await until('the judge starts', () => judgeUnits().some((u) => !before.has(u)));
+  await until('the task waits for the person', () => store.getTask(task.id)!.status === 'input', 8000);
+  const t = store.getTask(task.id)!;
+  assert.equal(t.status, 'input');
+  assert.equal(t.pending, 'reply');
+  assert.equal(isRunning(task.id), false);
+  const note = store.getEvents(task.id).filter((e) => e.kind === 'orchestrator').at(-1);
+  assert.ok(note && note.kind === 'orchestrator' && note.action === 'escalate', JSON.stringify(note));
   assert.equal(turns(task.id), 1, 'no new turn started');
 });
 
@@ -167,6 +189,17 @@ test('A plain reply that waits for a decision: the agent is sent back once to pu
   const notes = store.getEvents(task.id).filter((e) => e.kind === 'orchestrator').map((e) => (e as { action: string }).action);
   assert.deepEqual(notes, ['continue', 'escalate']);
   assert.equal(store.getTask(task.id)!.pending, 'reply');
+});
+
+test('In the messenger chat a plain question is the message: no card nudge (it would send the question twice)', async () => {
+  fs.writeFileSync(path.join(log, 'judge-mode'), 'card');
+  const task = store.createTask({ prompt: 'p', cwd: work, model: 'opus', owner: 'sam', channel: 'whatsapp', createdBy: { kind: 'person', person: 'sam' } });
+  void send(task.id, 'ship it when CI is green', 'continue', 'person', undefined, { person: 'sam' });
+  await until('the task waits for the person', () => turns(task.id) === 1 && store.getTask(task.id)!.status === 'input' && !isRunning(task.id), 15_000);
+  await wait(1500); // allow: negative check that no second turn (a card nudge) follows
+  assert.equal(turns(task.id), 1, 'not sent back for a card');
+  const notes = store.getEvents(task.id).filter((e) => e.kind === 'orchestrator').map((e) => (e as { action: string }).action);
+  assert.deepEqual(notes, ['escalate']);
 });
 
 test('A plain answer to a question waits under Needs you at once, no orchestrator and no card', async () => {

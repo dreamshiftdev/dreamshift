@@ -1,5 +1,5 @@
 // Telegram: the person talks to their Taskdesk agent through a Telegram bot of their own (channels.ts is the chat).
-// The person makes a bot with @BotFather and pastes its token in Settings › Messengers › Telegram. Taskdesk reads the
+// The person makes a bot with @BotFather and pastes its token in Settings › Chat apps › Telegram. Taskdesk reads the
 // bot's messages by long polling (getUpdates), so nothing needs a public address. Only Telegram users on the person's
 // allowlist reach the agent: a new user joins by opening the bot's link with a one-time code (t.me/<bot>?start=TD-…)
 // or by sending the code. Every other sender, group or channel is ignored without an answer.
@@ -9,12 +9,11 @@
 //
 // Data per person: <data>/channels/telegram/<person>/config.json (allowlist, the chat id, the bot's name) and
 // secret.json (the bot token), 0600 in a 0700 folder. Routes: routes/channels.ts. Plain fetch, no library.
-import fs from 'node:fs';
 import path from 'node:path';
-import { mediaServable } from './routes/media.ts';
+import { MEDIA_MAX, readMediaFor } from './routes/media.ts';
 import { addChannelApi } from './routes/channels.ts';
 import { getPerson, isMultiplayer } from './people.ts';
-import { claimCode, inOrder, inbound, keyOf, linkCode, personOfKey, registerChannel, saveFile, say, store, type Channel } from './channels.ts';
+import { claimCode, inOrder, inbound, keyOf, linkCode, ownWords, personOfKey, registerChannel, saveFile, say, store, type Channel } from './channels.ts';
 
 /** `names`: how each allowed account calls itself ("Ada (@ada)"), shown next to its id in Settings. */
 type Config = { allow: string[]; names?: Record<string, string>; chatId: string | null; bot: string | null; botId: string | null; offset: number };
@@ -54,7 +53,7 @@ const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replac
 /** Markdown as Telegram HTML: bold, italic, strike, code, code blocks, links; everything else escaped. */
 export function toTelegram(md: string): string {
   const blocks: string[] = [];
-  let s = md.replace(/\r/g, '').replace(/```[a-zA-Z0-9]*\n?([\s\S]*?)```/g, (_m, code: string) => `\u0000${blocks.push(`<pre>${esc(code.replace(/\n$/, ''))}</pre>`) - 1}\u0000`);
+  let s = md.replace(/\r/g, '').replace(/```(?:[^\s`]*[ \t]*\n)?([\s\S]*?)```/g, (_m, code: string) => `\u0000${blocks.push(`<pre>${esc(code.replace(/\n$/, ''))}</pre>`) - 1}\u0000`);
   s = s.replace(/`([^`\n]+)`/g, (_m, code: string) => `\u0000${blocks.push(`<code>${esc(code)}</code>`) - 1}\u0000`);
   s = esc(s)
     .replace(/^#{1,6}\s+(.+)$/gm, '<b>$1</b>')
@@ -251,7 +250,7 @@ async function update(person: string | null, token: string, u: TgUpdate) {
     return;
   }
   files.write(person, { chatId: String(m.chat.id) });
-  if (who === 'joined') return say(person, 'Linked. This chat is your Taskdesk agent now. Write or send a voice note to start. /help shows the commands.', [], { via: telegramChannel });
+  if (who === 'joined') return say(person, ownWords(person, 'Linked. This chat is your Taskdesk agent now. Write or send a voice note to start. /help shows the commands.'), [], { via: telegramChannel });
   let audio: Buffer | undefined;
   const got: string[] = [];
   const voice = m.voice ?? m.audio;
@@ -301,12 +300,13 @@ export const telegramChannel: Channel = {
       }
     }
     for (const f of msg.media) {
-      if (!mediaServable(f)) continue;
+      const data = readMediaFor(person, f, MEDIA_MAX);
+      if (!data) continue;
       const ext = path.extname(f).toLowerCase();
       const kind = IMAGE.has(ext) ? 'photo' : ext === '.mp4' ? 'video' : 'document';
       const form = new FormData();
       form.set('chat_id', chat);
-      form.set(kind, new Blob([fs.readFileSync(f)]), path.basename(f));
+      form.set(kind, new Blob([data]), path.basename(f));
       await call(sec.token, kind === 'photo' ? 'sendPhoto' : kind === 'video' ? 'sendVideo' : 'sendDocument', form);
     }
   },

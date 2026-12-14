@@ -30,7 +30,10 @@ struct AccountUsage: Codable, Identifiable {
     }
 
     var id: String { accountId ?? email }
-    var title: String { name ?? email }
+    var title: String {
+        guard let name, !name.isEmpty else { return email }
+        return email.isEmpty || name == email ? name : "\(name) · \(email)"
+    }
     /// The state as a shared server says it; a single-user Mac (no `state`): from the other fields.
     var effectiveState: String {
         if let state { return state }
@@ -48,6 +51,9 @@ struct ProviderUsage: Codable, Identifiable {
     var id: String
     var kind: String
     var name: String
+    /// An ACP provider's agent (its own logo in the model picker).
+    var agent: String?
+    var email: String?
     var ready: Bool
     var status: String
     var usage: [UsageWindow]?
@@ -165,16 +171,40 @@ struct ProviderUsage: Codable, Identifiable {
     }
 }
 
-/// Every AI provider the person's tasks may use, all as equals (Claude accounts, Google Antigravity, OpenAI Codex,
-/// OpenRouter, …): where each stands at its usage limits, when they reset, and whether tasks can use it now.
-struct UsageView: View {
+/// Settings › AI providers: every AI provider the person's tasks may use, all as equals (Claude accounts, Google
+/// Antigravity, OpenAI Codex, OpenRouter, …): where each stands at its usage limits, when they reset, and whether tasks
+/// can use it now. On top, in the spec's order (SettingsTree.Accounts, web/settings.cases.json): Add provider, Preferred
+/// AI model (POST /api/use, as the web's ⇧A), Automatic choice prefers (while Automatic is the default) and Priority of
+/// usage of subscriptions (web/SubscriptionOrder.tsx; with 2 or more ready subscriptions), the last two saved through
+/// /api/settings/personal; at the end Advanced (Compact long chats at, `fullContext`). What the work cost is Settings ›
+/// AI cost (UsageReportView).
+struct AIModelsView: View {
     @EnvironmentObject var store: Store
-    @Environment(\.dismiss) private var dismiss
     @State private var accounts: [AccountUsage]?
     @State private var providers: [ProviderUsage]?
     @State private var loadingProviders = false
     @State private var error: String?
     @State private var adding = false
+    /// GET /api/providers' other parts: the default model (`use`), the subscriptions and their order.
+    @State private var use: ModelRows.Pick?
+    @State private var subs: [String] = []
+    @State private var fallback: PersonalSettings.Fallback?
+    @State private var routeMode: String?
+    /// Compact long chats at 1M (true) or 400k (false); nil: not read yet.
+    @State private var fullContext: Bool?
+    @State private var models: [ModelItem] = []
+    @State private var picking = false
+    private typealias A = SettingsTree.Accounts
+
+    /// Automatic's modes (server/modelroute.ts RouteMode), as web/ModelsPage.tsx `ROUTE_MODE_INFO`.
+    private static let routeModes: [(id: String, label: String)] = [("economy", "Economy"), ("balanced", "Balanced"), ("quality", "Quality")] // i18n-ignore: translated where shown
+
+    private var isAuto: Bool { use == nil || use?.provider == "auto" || use?.model == "auto" }
+
+    /// The ready subscriptions in the server's order (web/SubscriptionOrder.tsx `readySubscriptions`): Claude by its accounts.
+    private var readySubs: [String] {
+        subs.filter { id in id == "claude" ? !shown.isEmpty : (providers ?? []).contains { $0.id == id && $0.ready } }
+    }
 
     private var shown: [AccountUsage] {
         (accounts ?? []).filter { $0.mayUse ?? true }.sorted { ($0.rank ?? Int.max) < ($1.rank ?? Int.max) }
@@ -204,92 +234,237 @@ struct UsageView: View {
     }
 
     var body: some View {
-        NavigationStack {
-            ScrollView {
-                LazyVStack(spacing: 12) {
-                    if let error {
-                        Label(error, systemImage: "wifi.exclamationmark").font(.footnote).foregroundStyle(Palette.danger)
-                            .frame(maxWidth: .infinity, alignment: .leading)
+        ScrollView {
+            LazyVStack(spacing: 12) {
+                if let error {
+                    Label(error, systemImage: "wifi.exclamationmark").font(.footnote).foregroundStyle(Palette.danger)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                if accounts == nil && error == nil {
+                    ProgressView().padding(.top, 40)
+                } else {
+                    topBlock
+                    if shown.isEmpty && vendorSections.isEmpty && !loadingProviders {
+                        Text(ProviderUsage.noProvider).font(.subheadline).foregroundStyle(Palette.inkFaint)
+                            .multilineTextAlignment(.center).padding(.top, 24)
                     }
-                    // The web's Settings › Usage: what the work cost (list price, actually paid, subscriptions, breakdowns).
-                    NavigationLink { UsageReportView() } label: {
-                        HStack(spacing: 10) {
-                            Image(systemName: "chart.bar.xaxis").foregroundStyle(Palette.inkMuted)
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(tr("Cost")).font(.subheadline.weight(.semibold)).foregroundStyle(Palette.ink)
-                                Text(tr("List price, actually paid, subscriptions, per day, kind and task"))
-                                    .font(.caption).foregroundStyle(Palette.inkFaint).multilineTextAlignment(.leading)
-                            }
-                            Spacer(minLength: 4)
-                            Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(.tertiary)
+                    // Claude is a section like the others: shown only with accounts, in the same order (ready first, then by name).
+                    ForEach(sections) { section in
+                        switch section {
+                        case .claude:
+                            SectionHeading(title: tr(A.claude)).padding(.top, 6)
+                            ForEach(shown) { a in UsageCard(account: a) }
+                            Text(tr("Your tasks use the first account in your order that has room. Pull down to check every account now."))
+                                .font(.caption).foregroundStyle(Palette.inkFaint)
+                                .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 4).padding(.top, 4)
+                        case .vendor(let v):
+                            SectionHeading(title: v.label).padding(.top, 6)
+                            ForEach(v.providers) { p in ProviderUsageCard(provider: p) }
                         }
-                        .padding(14)
-                        .raisedCard()
                     }
-                    .buttonStyle(.plain)
-                    if accounts == nil && error == nil {
-                        ProgressView().padding(.top, 40)
-                    } else {
-                        if shown.isEmpty && vendorSections.isEmpty && !loadingProviders {
-                            Text(ProviderUsage.noProvider).font(.subheadline).foregroundStyle(Palette.inkFaint)
-                                .multilineTextAlignment(.center).padding(.top, 40)
+                    if loadingProviders && vendorSections.isEmpty && accounts != nil {
+                        HStack(spacing: 8) {
+                            ProgressView().controlSize(.small)
+                            Text(tr("Checking providers…")).font(.caption).foregroundStyle(Palette.inkFaint)
                         }
-                        // Claude is a section like the others: shown only with accounts, in the same order (ready first, then by name).
-                        ForEach(sections) { section in
-                            switch section {
-                            case .claude:
-                                SectionHeading(title: "Claude").padding(.top, 6)
-                                ForEach(shown) { a in UsageCard(account: a) }
-                                Text(tr("Your tasks use the first account in your order that has room. Pull down to check every account now."))
-                                    .font(.caption).foregroundStyle(Palette.inkFaint)
-                                    .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 4).padding(.top, 4)
-                            case .vendor(let v):
-                                SectionHeading(title: v.label).padding(.top, 6)
-                                ForEach(v.providers) { p in ProviderUsageCard(provider: p) }
-                            }
-                        }
-                        if store.addsAccounts {
-                            Button { adding = true } label: {
-                                HStack(spacing: 10) {
-                                    Image(systemName: "plus.circle").foregroundStyle(Palette.inkMuted)
-                                    Text(tr("Add an account or key")).font(.subheadline.weight(.semibold)).foregroundStyle(Palette.ink)
-                                    Spacer(minLength: 4)
-                                }
-                                .padding(14)
-                                .raisedCard()
-                            }
-                            .buttonStyle(.plain)
-                            .padding(.top, 6)
-                        }
-                        if loadingProviders && vendorSections.isEmpty && accounts != nil {
-                            HStack(spacing: 8) {
-                                ProgressView().controlSize(.small)
-                                Text(tr("Checking providers…")).font(.caption).foregroundStyle(Palette.inkFaint)
-                            }
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .padding(.horizontal, 4).padding(.top, 6)
-                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.horizontal, 4).padding(.top, 6)
+                    }
+                    // A Developer detail, as on the web (`devOn &&` around Compact long chats at).
+                    if fullContext != nil, ListSettings.developer(store.personal) { advancedBlock }
+                }
+            }
+            .padding(16)
+        }
+        .background(Palette.bg)
+        .refreshable { await load(refresh: true) }
+        .task { await load(refresh: false) }
+        .navigationTitle(tr(SettingsTree.entry("accounts").key))
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            // Add an account or a provider key (AddAccountView.swift); a shared server or a single computer.
+            if store.addsAccounts {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button { adding = true } label: { Image(systemName: "plus") }.accessibilityLabel(tr("Add account"))
+                }
+            }
+        }
+        .sheet(isPresented: $adding) {
+            AddAccountsView { Task { await load(refresh: false) } }
+        }
+        .sheet(isPresented: $picking) {
+            if let api = store.api {
+                ModelPicker(current: isAuto ? .init(provider: "auto", model: "auto") : (use ?? .init(provider: "auto", model: "auto")), api: api) { provider, model in
+                    picking = false
+                    Task { await pickDefault(provider: provider, model: model) }
+                }
+            }
+        }
+    }
+
+    // MARK: - The top block: Add provider, Preferred AI model, Automatic choice prefers, Priority of usage of subscriptions
+
+    @ViewBuilder private var topBlock: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            if store.addsAccounts {
+                Button { adding = true } label: {
+                    HStack(spacing: 10) {
+                        Image(systemName: "plus.circle").foregroundStyle(Palette.inkMuted)
+                        Text(tr(A.addProvider)).font(.subheadline.weight(.semibold)).foregroundStyle(Palette.ink)
+                        Spacer(minLength: 4)
                     }
                 }
-                .padding(16)
+                .buttonStyle(.plain)
+                Divider().overlay(Palette.line)
             }
-            .background(Palette.bg)
-            .refreshable { await load(refresh: true) }
-            .task { await load(refresh: false) }
-            .navigationTitle(tr("Usage"))
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                // Add an account or a provider key (AddAccountView.swift); a shared server or a single computer.
-                if store.addsAccounts {
-                    ToolbarItem(placement: .topBarLeading) {
-                        Button { adding = true } label: { Image(systemName: "plus") }.accessibilityLabel(tr("Add account"))
-                    }
+            Button { picking = true } label: {
+                HStack(spacing: 8) {
+                    Text(tr(A.preferredModel)).font(.subheadline).foregroundStyle(Palette.ink)
+                    Spacer(minLength: 4)
+                    Text(defaultName).font(.subheadline).foregroundStyle(Palette.inkMuted).lineLimit(1).truncationMode(.middle)
+                    Image(systemName: "chevron.up.chevron.down").font(.caption).foregroundStyle(Palette.inkFaint)
                 }
-                ToolbarItem(placement: .confirmationAction) { Button(tr("Done")) { dismiss() } }
             }
-            .sheet(isPresented: $adding) {
-                AddAccountsView { Task { await load(refresh: false) } }
+            .buttonStyle(.plain)
+            .disabled(store.api == nil)
+            Text(tr("The model new tasks start on. Automatic picks one for each task by how hard it looks. A model you pick in a task wins there."))
+                .font(.caption).foregroundStyle(Palette.inkFaint).fixedSize(horizontal: false, vertical: true)
+            if isAuto {
+                Divider().overlay(Palette.line)
+                VStack(alignment: .leading, spacing: 8) {
+                    Text(tr(A.automaticPrefers)).font(.subheadline).foregroundStyle(Palette.ink)
+                    Picker(tr(A.automaticPrefers), selection: Binding(get: { routeMode ?? "balanced" }, set: { m in Task { await pickMode(m) } })) {
+                        ForEach(Self.routeModes, id: \.id) { m in Text(tr(m.label)).tag(m.id) }
+                    }
+                    .pickerStyle(.segmented)
+                    Text(tr("How often Automatic takes the strong model. Economy saves usage, Quality runs every task on the strong model."))
+                        .font(.caption).foregroundStyle(Palette.inkFaint).fixedSize(horizontal: false, vertical: true)
+                }
             }
+            if readySubs.count > 1 {
+                Divider().overlay(Palette.line)
+                subscriptionOrder
+            }
+        }
+        .padding(14)
+        .raisedCard()
+    }
+
+    /// Advanced: when a task's conversation gets compacted (the person's own setting, on all their devices).
+    @ViewBuilder private var advancedBlock: some View {
+        SectionHeading(title: tr(A.advanced)).padding(.top, 6)
+        VStack(alignment: .leading, spacing: 8) {
+            Text(tr(A.compactAt)).font(.subheadline).foregroundStyle(Palette.ink)
+            Picker(tr(A.compactAt), selection: Binding(get: { fullContext ?? false }, set: { v in Task { await pickFullContext(v) } })) {
+                Text("400k").tag(false) // i18n-ignore: a size
+                Text("1M").tag(true) // i18n-ignore: a size
+            }
+            .pickerStyle(.segmented)
+            Text(tr("400k is cheaper and faster per request, 1M keeps more context and uses more of the limits. On all your devices."))
+                .font(.caption).foregroundStyle(Palette.inkFaint).fixedSize(horizontal: false, vertical: true)
+        }
+        .padding(14)
+        .raisedCard()
+    }
+
+    private func pickFullContext(_ v: Bool) async {
+        guard let api = store.api, v != fullContext else { return }
+        let was = fullContext
+        fullContext = v
+        do { fullContext = try await api.setPersonal("fullContext", v).fullContext; error = nil } catch {
+            fullContext = was
+            self.error = error.localizedDescription
+        }
+    }
+
+    /// The default model in words: Automatic, else the model's label (GET /api/models), else its id.
+    private var defaultName: String {
+        guard let use, !isAuto else { return tr("Automatic") }
+        if let m = models.first(where: { $0.provider == use.provider && $0.id == use.model }) { return m.name }
+        return use.model
+    }
+
+    @ViewBuilder private var subscriptionOrder: some View {
+        let by = fallback?.by ?? "order"
+        let ready = readySubs
+        VStack(alignment: .leading, spacing: 8) {
+            Text(tr(A.subscriptionOrder)).font(.subheadline).foregroundStyle(Palette.ink)
+            Picker(tr("Which subscription goes next"), selection: Binding(get: { by }, set: { b in Task { await saveFallback(["by": b]) } })) {
+                Text(tr("Your order")).tag("order")
+                Text(tr("Most room left")).tag("room")
+            }
+            .pickerStyle(.segmented)
+            ForEach(Array(ready.enumerated()), id: \.element) { i, id in
+                HStack(spacing: 8) {
+                    Text("\(i + 1)").font(.caption.monospacedDigit()).foregroundStyle(Palette.inkFaint) // i18n-ignore
+                    Text(subName(id)).font(.subheadline).foregroundStyle(Palette.ink).lineLimit(1)
+                    Spacer(minLength: 4)
+                    Button { Task { await move(id, -1) } } label: { Image(systemName: "arrow.up") }
+                        .buttonStyle(.borderless).disabled(i == 0).accessibilityLabel(tr("Move up"))
+                    Button { Task { await move(id, 1) } } label: { Image(systemName: "arrow.down") }
+                        .buttonStyle(.borderless).disabled(i == ready.count - 1).accessibilityLabel(tr("Move down"))
+                }
+            }
+            Text(by == "room"
+                 ? tr("Automatic picks among these, and when one runs out the next takes over: the one with the most usage left (your order breaks ties). Pay-per-use providers and local models only run when you pick them.")
+                 : tr("Automatic picks among these, and when one runs out the next takes over: the first one in this order with room. Pay-per-use providers and local models only run when you pick them."))
+                .font(.caption).foregroundStyle(Palette.inkFaint).fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    private func subName(_ id: String) -> String {
+        id == "claude" ? "Claude" : ((providers ?? []).first { $0.id == id }?.name ?? id) // i18n-ignore: a product name
+    }
+
+    private func pickDefault(provider: String, model: String?) async {
+        guard let api = store.api else { return }
+        let was = use
+        let next = ModelRows.Pick(provider: provider, model: model ?? (provider == "auto" ? "auto" : ""))
+        withAnimation(.snappy) { use = next }
+        do {
+            try await api.setDefaultModel(provider: provider, model: model ?? "auto")
+            error = nil
+        } catch {
+            withAnimation(.snappy) { use = was }
+            self.error = error.localizedDescription
+        }
+    }
+
+    private func pickMode(_ m: String) async {
+        guard let api = store.api, m != (routeMode ?? "balanced") else { return }
+        let was = routeMode
+        routeMode = m
+        do { routeMode = try await api.setPersonal("routeMode", m).routeMode ?? m; error = nil } catch {
+            routeMode = was
+            self.error = error.localizedDescription
+        }
+    }
+
+    /// Moves a subscription one up or down among the ready ones; the others keep their place after them (web `reorder`).
+    private func move(_ id: String, _ delta: Int) async {
+        var ready = readySubs
+        guard let i = ready.firstIndex(of: id), i + delta >= 0, i + delta < ready.count else { return }
+        ready.swapAt(i, i + delta)
+        let order = ready + subs.filter { !ready.contains($0) }
+        let was = subs
+        subs = order
+        let ok = await saveFallback(["order": order])
+        if !ok { subs = was }
+    }
+
+    @discardableResult private func saveFallback(_ change: [String: Any]) async -> Bool {
+        guard let api = store.api else { return false }
+        let was = fallback
+        if let by = change["by"] as? String { fallback = .init(by: by, order: fallback?.order ?? []) }
+        do {
+            let r = try await api.setPersonal("fallback", change)
+            if let f = r.fallback { fallback = f }
+            error = nil
+            return true
+        } catch {
+            fallback = was
+            self.error = error.localizedDescription
+            return false
         }
     }
 
@@ -309,9 +484,15 @@ struct UsageView: View {
             }
             group.addTask {
                 do {
-                    let list = try await api.providers()
+                    let page = try await api.providersPage()
                     await MainActor.run {
-                        withAnimation(.snappy) { providers = list; loadingProviders = false }
+                        withAnimation(.snappy) {
+                            providers = page.providers
+                            loadingProviders = false
+                            use = page.use
+                            if let s = page.subscriptions { subs = s }
+                            if let f = page.fallback { fallback = f }
+                        }
                     }
                 } catch {
                     // Older servers do not expose GET /api/providers to the phone: keep Claude accounts working cleanly.
@@ -321,7 +502,40 @@ struct UsageView: View {
                     }
                 }
             }
+            group.addTask {
+                // The default model's label; Automatic's mode (an older server: none, then Balanced shows).
+                let list = (try? await api.models()) ?? []
+                let personal = try? await api.personalSettings()
+                await MainActor.run {
+                    if !list.isEmpty { models = list }
+                    if let personal {
+                        routeMode = personal.routeMode
+                        fullContext = personal.fullContext
+                        if fallback == nil, let f = personal.fallback { fallback = f }
+                    }
+                }
+            }
         }
+    }
+}
+
+/// GET /api/providers as a whole: the providers, the default model of new tasks (`use`; Automatic is provider "auto")
+/// and the person's subscriptions in their order (server/fallback.ts).
+struct ProvidersPage: Decodable {
+    var providers: [ProviderUsage]
+    var use: ModelRows.Pick?
+    var subscriptions: [String]?
+    var fallback: PersonalSettings.Fallback?
+}
+
+extension API {
+    func providersPage() async throws -> ProvidersPage {
+        try JSONDecoder().decode(ProvidersPage.self, from: await send("/api/providers", timeout: 35))
+    }
+    /// Settings › AI providers › Preferred AI model: the model new tasks start on (POST /api/use, routes/accounts.ts);
+    /// provider "auto" is Automatic. Tasks that wait on a usage limit go on with it.
+    func setDefaultModel(provider: String, model: String) async throws {
+        _ = try await send("/api/use", method: "POST", body: ["provider": provider, "model": model], timeout: 20)
     }
 }
 
@@ -347,6 +561,7 @@ private struct ProviderUsageCard: View {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(provider.name).font(.subheadline.weight(.semibold)).foregroundStyle(Palette.ink).lineLimit(1).truncationMode(.middle)
+                    if let email = provider.email { Text(email).font(.caption).textSelection(.enabled) }
                     if !provider.status.isEmpty {
                         Text(provider.status).font(.caption).foregroundStyle(provider.ready ? Palette.inkFaint : Palette.danger)
                             .fixedSize(horizontal: false, vertical: true)
@@ -468,11 +683,11 @@ private struct UsageCard: View {
                 HStack(spacing: 10) {
                     if let onRelogin {
                         Button(action: onRelogin) { CardButtonLabel(text: tr("Sign in again"), primary: onUse == nil) }
-                            .buttonStyle(PressStyle()).disabled(busy)
+                            .buttonStyle(PressableStyle()).disabled(busy)
                     }
                     if let onUse {
                         Button(action: onUse) { CardButtonLabel(text: busy ? tr("Switching…") : tr("Use this account"), primary: true) }
-                            .buttonStyle(PressStyle()).disabled(busy)
+                            .buttonStyle(PressableStyle()).disabled(busy)
                     }
                     Spacer(minLength: 0)
                 }

@@ -7,7 +7,7 @@
 #      sign-in start (electron/linux.cjs), with an isolated HOME.
 #   3. Its updater (electron/updater.cjs setupLinux, TASKDESK_UPDATE_TEST=1) finds version B, downloads it, checks its
 #      SHA-256 and swaps it in; the swapped AppImage starts with version B. B is a folder with build B's AppImage
-#      (served with a releases list of its own on 127.0.0.1), or `github`: the real releases on GitHub.
+#      (served with a releases list of its own on 127.0.0.1), or `github`: the real rolling release desktop-edge.
 #   4. A wrong SHA-256 is refused and leaves the AppImage as it was (folder B only).
 #   5. The .deb of build A installs (apt), starts, and has the launcher, the menu entry and the setuid sandbox.
 #
@@ -92,6 +92,23 @@ if [ -n "$B" ]; then
   export TASKDESK_UPDATE_CHANNEL=edge
   if [ "$B" = github ]; then
     unset TASKDESK_UPDATE_API
+    # GitHub answers the app's anonymous releases call with 403 once the runner's shared address used up its 60 calls
+    # an hour, which failed this check about every second run. With a token (CI's GH_TOKEN) the real list is fetched
+    # here and served as is on 127.0.0.1; the downloads still come from GitHub.
+    if [ -n "${GH_TOKEN:-}" ]; then
+      srv="$WORK/gh"
+      mkdir -p "$srv"
+      # The edge channel reads the rolling release desktop-edge (electron/updater.cjs); a list of its own holds it.
+      curl -fsS -H "Authorization: Bearer $GH_TOKEN" -H 'Accept: application/vnd.github+json' \
+        "https://api.github.com/repos/${GITHUB_REPOSITORY:-taskdeskdev/taskdesk}/releases/tags/desktop-edge" -o "$srv/edge.json" \
+        || fail "could not read GitHub's release desktop-edge"
+      node -e 'const fs = require("fs"); fs.writeFileSync(process.argv[2], JSON.stringify([JSON.parse(fs.readFileSync(process.argv[1], "utf8"))]))' "$srv/edge.json" "$srv/releases.json"
+      port=$((20000 + RANDOM % 20000))
+      (cd "$srv" && exec python3 -m http.server "$port" --bind 127.0.0.1) >/dev/null 2>&1 &
+      SERVER_PID=$!
+      for _ in $(seq 1 30); do curl -fs "http://127.0.0.1:$port/releases.json" >/dev/null && break; sleep 0.5; done
+      export TASKDESK_UPDATE_API="http://127.0.0.1:$port/releases.json"
+    fi
   else
     # The releases list GitHub would give, for build B in a folder, on 127.0.0.1.
     srv="$WORK/srv"
@@ -100,9 +117,13 @@ if [ -n "$B" ]; then
     (cd "$srv/download" && sha256sum "$IMG" > SHA256SUMS)
     port=$((20000 + RANDOM % 20000))
     base="http://127.0.0.1:$port"
+    # Both shapes, as on GitHub while apps from before are bridged (until LEGACY_UNTIL, electron/updater.cjs): the
+    # rolling release desktop-edge that a new app reads, and a release desktop-v<B> of its own that an app from before
+    # (A from before the change, e.g. in the desktop smoke) reads.
+    assets='[{"name":"'"$IMG"'","browser_download_url":"'"$base/download/$IMG"'"},{"name":"SHA256SUMS","browser_download_url":"'"$base/download/SHA256SUMS"'"}]'
     cat > "$srv/releases.json" <<JSON
-[{"tag_name":"desktop-v$VB","draft":false,"prerelease":false,"html_url":"$base/page",
-  "assets":[{"name":"$IMG","browser_download_url":"$base/download/$IMG"},{"name":"SHA256SUMS","browser_download_url":"$base/download/SHA256SUMS"}]}]
+[{"tag_name":"desktop-edge","draft":false,"prerelease":true,"body":"<!-- desktop: desktop-v$VB -->","html_url":"$base/page","assets":$assets},
+ {"tag_name":"desktop-v$VB","draft":false,"prerelease":false,"body":"<!-- bridge -->","html_url":"$base/page","assets":$assets}]
 JSON
     (cd "$srv" && exec python3 -m http.server "$port" --bind 127.0.0.1) >/dev/null 2>&1 &
     SERVER_PID=$!

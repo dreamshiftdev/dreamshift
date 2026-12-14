@@ -10,7 +10,7 @@ import path from 'node:path';
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'td-terminal-'));
 process.env.TASKDESK_DATA = dir;
 process.env.SHELL = '/bin/bash';
-const { openTerminal, attachTerminal, killTerminal, runningTerminals, setTerminalGrace } = await import('./terminal.ts');
+const { openTerminal, attachTerminal, killTerminal, runningTerminals, setTerminalGrace, clampResize, MAX_COLS, MAX_ROWS } = await import('./terminal.ts');
 const store = await import('./store.ts');
 
 /** A stand-in for the pane's WebSocket. */
@@ -76,4 +76,26 @@ test('archiving or deleting a task kills its terminals, not those of other tasks
   assert.deepEqual(runningTerminals(other.id), [o.id]);
   killTerminal(o.id);
   await within(o.exited, 10_000);
+});
+
+test('the requester can attach to an account sign-in terminal', async () => {
+  const { openAccountTerminal } = await import('./routes/accounts.ts');
+  const { canAttachTerminal } = await import('./authz.ts');
+  const requester = { person: 'alice', actor: { kind: 'person' as const, person: 'alice' } };
+  const id = openAccountTerminal(requester, { cwd: dir, command: 'true' });
+  assert.equal(canAttachTerminal(requester, id), true);
+  assert.equal(canAttachTerminal({ person: 'bob', actor: { kind: 'person', person: 'bob' } }, id), false);
+});
+
+test('clampResize: validates finite positive integers and clamps to safe PTY bounds', () => {
+  assert.deepEqual(clampResize(120, 40), { cols: 120, rows: 40 });
+  assert.deepEqual(clampResize(80.9, 24.7), { cols: 80, rows: 24 });
+  assert.deepEqual(clampResize(10_000, 9_999), { cols: MAX_COLS, rows: MAX_ROWS });
+  assert.equal(clampResize(0, 24), null);
+  assert.equal(clampResize(-5, 24), null);
+  assert.equal(clampResize(0.5, 24), null);
+  assert.equal(clampResize(Number.NaN, 24), null);
+  assert.equal(clampResize(Number.POSITIVE_INFINITY, 24), null);
+  assert.equal(clampResize('80', 24), null);
+  assert.equal(clampResize(80, null), null);
 });

@@ -30,6 +30,10 @@ const ONLY_ON = {
   appleSpeech: ['darwin'],
   setAppleSpeech: ['darwin'],
   appleSpeechTest: ['darwin'],
+  appleSpeechLiveStart: ['darwin'],
+  appleSpeechLiveChunk: ['darwin'],
+  appleSpeechLiveStop: ['darwin'],
+  onAppleSpeechLive: ['darwin'],
 };
 
 const calls = {
@@ -42,8 +46,20 @@ const calls = {
   setAppleSpeech: (on) => ipcRenderer.invoke('speech:apple-set', on === true),
   // Settings › Voice › Test: a recording (WAV bytes) through Apple Speech and the clean-up, as dictation does it.
   appleSpeechTest: (wav) => ipcRenderer.invoke('speech:apple-test', wav instanceof ArrayBuffer ? wav : new ArrayBuffer(0)),
+  // Live on-device Apple Speech preview while recording in a composer box.
+  appleSpeechLiveStart: () => ipcRenderer.invoke('speech:apple-live-start'),
+  appleSpeechLiveChunk: (id, pcm) => ipcRenderer.send('speech:apple-live-chunk', id, pcm),
+  appleSpeechLiveStop: (id) => ipcRenderer.invoke('speech:apple-live-stop', id),
+  onAppleSpeechLive: (cb) => {
+    const on = (_e, d) => cb(d);
+    ipcRenderer.on('speech:apple-live-text', on);
+    return () => ipcRenderer.removeListener('speech:apple-live-text', on);
+  },
   // Settings › Voice › Microphone: the order this computer's dictation uses (labels).
   setMics: (order) => ipcRenderer.invoke('speech:mics', Array.isArray(order) ? order.map(String) : []),
+  // The Needs you sound asks first (web/sound.ts): false on a Mac whose output device is also an input while the
+  // microphone is not granted (soundgate.cjs, #1374); true everywhere else.
+  soundAllowed: () => ipcRenderer.invoke('sound:allowed'),
   // The first-start permissions screen: Taskdesk's own macOS permissions, and ask for one (prompt or System Settings pane).
   permissions: () => ipcRenderer.invoke('permissions:status'),
   askPermission: (kind) => ipcRenderer.invoke('permissions:ask', String(kind)),
@@ -68,16 +84,27 @@ const calls = {
   // The channel this app updates on (stable, beta, edge) and its switch. The page keeps it equal to the server's (web/App.tsx).
   updateChannel: () => ipcRenderer.invoke('update:channel'),
   setUpdateChannel: (channel) => ipcRenderer.invoke('update:set-channel', String(channel)),
-  // Settings › General › Server › Change server… (also File › Change Server…): the start page with the address field.
-  changeServer: () => ipcRenderer.invoke('server:change'),
+  // The saved servers (servers.cjs; Settings › Environments › Connection, ⌘K, the sidebar's switcher, File › Server): the list
+  // {list: [{id, name, host, current}], current}, switch to one (the app starts again on it), remove one (the app asks
+  // first), add one (the start page with Cancel), and the current server's own name (GET /api/setup's hub).
+  servers: () => ipcRenderer.invoke('servers:list'),
+  switchServer: (id) => ipcRenderer.invoke('servers:switch', String(id)),
+  removeServer: (id) => ipcRenderer.invoke('servers:remove', String(id)),
+  addServer: () => ipcRenderer.invoke('server:change'),
+  nameServer: (name) => ipcRenderer.invoke('servers:name', String(name)),
+  onServersChanged: (cb) => {
+    const on = () => cb();
+    ipcRenderer.on('servers:changed', on);
+    return () => ipcRenderer.removeListener('servers:changed', on);
+  },
   // New task › Private: start the task in this computer's own Taskdesk and open the private window (main.cjs).
   privateTask: (task) => ipcRenderer.invoke('private:task', { prompt: String(task?.prompt ?? ''), cwd: String(task?.cwd ?? ''), model: String(task?.model ?? '') }),
   // The welcome tour's "Where should your agents run?": join a server with the pasted code ({ok, error}), or open the
-  // setup page of a new server.
+  // tour's server wizard (older pages; main.cjs openWizard).
   joinServer: (code) => ipcRenderer.invoke('server:join', String(code)),
   setupServer: () => ipcRenderer.invoke('server:setup'),
-  // The tour's "Set one up now" in the tour itself (web/TourWhere.tsx): start or go on with the setup ({active, cloud,
-  // bash, providers, view, …}), read it again, follow its changes, join with the code it got, or forget it.
+  // The tour's server wizard (web/ServerWizard.tsx): start or go on with the setup ({active, cloud, bash, line, providers,
+  // view, made, create, …}), read it again, follow its changes, join with the code it got, or forget it.
   serverSetupStart: () => ipcRenderer.invoke('setup:start'),
   serverSetupState: () => ipcRenderer.invoke('setup:state'),
   onServerSetup: (cb) => {
@@ -87,7 +114,24 @@ const calls = {
   },
   serverSetupJoin: () => ipcRenderer.invoke('setup:join'),
   serverSetupForget: () => ipcRenderer.invoke('setup:forget'),
-  // Create my server (createpage.cjs) with an optional preset {provider, size}: the setup agent's call opens it here.
+  // The wizard opened with cancel=1 (where.html?at=…&cancel=1): Cancel/Back on its first screen goes back to the server.
+  leaveSetup: () => ipcRenderer.invoke('setup:leave'),
+  // Create my server in the tour (electron/createflow.cjs): start it (a running Create keeps its state; never navigates)
+  // and get its view, read the view (or null), follow every change ('create:state'), act on it (returns the view or
+  // 'leave'), hand it the provider's API token (memory only in the app; the view has only `tokenMasked`), and open the
+  // provider's token, buy or console page in the browser.
+  createServerStart: (preset) => ipcRenderer.invoke('create:start', preset && typeof preset === 'object' ? { provider: String(preset.provider || ''), size: String(preset.size || '') } : {}),
+  createServerState: () => ipcRenderer.invoke('create:get'),
+  onCreateServer: (cb) => {
+    const on = (_e, m) => cb(m);
+    ipcRenderer.on('create:state', on);
+    return () => ipcRenderer.removeListener('create:state', on);
+  },
+  createServerAct: (action, params) => ipcRenderer.invoke('create:act', String(action), params && typeof params === 'object' ? Object.fromEntries(Object.entries(params).map(([k, v]) => [String(k), String(v)])) : {}),
+  createServerToken: (token) => ipcRenderer.invoke('create:token', String(token ?? '')),
+  createServerOpenUrl: (which) => ipcRenderer.invoke('create:open-url', { which: String(which) }),
+  // The setup agent's Create my server (web/App.tsx on `create-server`): the tour's server wizard at the hosting list,
+  // preset to {provider, size}.
   openCreateServer: (preset) => ipcRenderer.invoke('create:open', preset && typeof preset === 'object' ? { provider: String(preset.provider || ''), size: String(preset.size || '') } : {}),
   // A task newly needs the person: the window comes to the front (main.cjs 'window:front'); true when it did.
   bringToFront: () => ipcRenderer.invoke('window:front'),
@@ -98,6 +142,8 @@ const calls = {
   capture: () => ipcRenderer.invoke('window:capture'),
   // The server does not answer: check this computer's network (network, DNS, internet, ping, server; netcheck.cjs).
   netCheck: () => ipcRenderer.invoke('net:check'),
+  // SSH over the Taskdesk network: { addr, host, command } of the local loopback forward to the server's port 22, or null.
+  meshSsh: () => ipcRenderer.invoke('mesh:ssh'),
   // Approval cards: open the passkey page of another site in a small window, and close it after the approval.
   openApproval: (url) => ipcRenderer.invoke('approval:open', String(url)),
   closeApproval: (url) => ipcRenderer.invoke('approval:close', String(url)),
@@ -114,6 +160,8 @@ const calls = {
   },
   // The page's language (web/i18n.ts, at start and on every change): the app's menus and dialogs follow it (i18n.cjs).
   setLanguage: (lang) => ipcRenderer.send('app:lang', String(lang)),
+  // The person's own keys (web/keymap.ts, Settings › Keybindings): the menu's accelerators follow them.
+  setKeys: (map) => ipcRenderer.send('app:keys', map && typeof map === 'object' ? { ...map } : {}),
 };
 
 contextBridge.exposeInMainWorld(

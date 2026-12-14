@@ -59,8 +59,13 @@ test('dates for the tools: a day, a time, the end of a day, junk refused', () =>
   assert.equal(parseWhen('2026-12-03'), at('2026-12-03T00:00'));
   assert.equal(parseWhen('2026-12-03 18:30'), at('2026-12-03T18:30'));
   assert.equal(parseWhen('2026-12-03', true), at('2026-12-04T00:00') - 1);
+  assert.equal(parseWhen('2026-12-03T18:30'), at('2026-12-03T18:30'));
   assert.equal(parseWhen(undefined), undefined);
   assert.throws(() => parseWhen('yesterday'), /Not a date/);
+  // Out-of-range fields roll over inside new Date instead of failing; they are refused too.
+  for (const s of ['2026-02-31', '2026-13-01', '2026-12-03 25:10', '2026-12-03 18:60', '0026-12-03']) {
+    assert.throws(() => parseWhen(s), /Not a date/, s);
+  }
 });
 
 test('new session: only on a new chat day (from 04:00) after 4 h quiet', () => {
@@ -87,6 +92,20 @@ test('context of a new session: threads (cut), last two days, hint to the tools'
   assert.match(c, /just compacted/);
   assert.match(c, /hotel for Müller/);
   assert.match(c, /keep threads.md under 3000/);
+});
+
+test('threads.md is read only from inside the home on a shared server', () => {
+  const home = path.join(dir, 'home-dan');
+  const wa = path.join(home, '.claude', 'wa');
+  fs.mkdirSync(wa, { recursive: true });
+  const other = path.join(dir, 'someone-else.md');
+  fs.writeFileSync(other, 'private of someone else');
+  fs.symlinkSync(other, path.join(wa, 'threads.md'));
+  assert.equal(log.readThreads(wa, home), '');
+  assert.equal(log.readThreads(wa), 'private of someone else', 'single-user (no home given): as before');
+  fs.rmSync(path.join(wa, 'threads.md'));
+  fs.writeFileSync(path.join(wa, 'threads.md'), '- own thread');
+  assert.equal(log.readThreads(wa, home), '- own thread');
 });
 
 test('backfill: the chat tasks\' events once, before what the live log has', () => {

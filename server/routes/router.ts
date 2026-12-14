@@ -9,6 +9,7 @@ import { promisify } from 'node:util';
 import zlib from 'node:zlib';
 import type { Ctx } from '../ctx.ts';
 import { isServer, publicHosts } from '../mode.ts';
+import { toWire } from '../publictask.ts';
 
 /** One route module's handler: true when it answered the request, false to let the next module try. */
 export type Route = (ctx: Ctx, req: http.IncomingMessage, res: http.ServerResponse, url: URL) => Promise<boolean> | boolean;
@@ -54,16 +55,27 @@ export function meshName(env = process.env): string | null {
   return isServer() && env.TASKDESK_MESH_CONTROL?.trim() && name && /^[a-z0-9.-]+$/.test(name) ? name : null;
 }
 /**
- * Pages served from this service: localhost, (server mode) the public names over https, and the server's name on its
- * Taskdesk network over plain http (no port): the desktop app's helper (mesh/meshclient) turns its own page's Origin
- * into that one, and the network itself is encrypted end to end. Without it the page's WebSocket is refused and the app
- * stays "offline · view only".
+ * The ports a loopback page of this service is on: the service's own (TASKDESK_PORT) and, outside server mode, the
+ * Vite dev server (`pnpm dev`, port 5271 in vite.config.ts), which proxies /ws and /api here with its page's Origin.
+ * Any other loopback port is another program's page (on a shared server: possibly another person's), never ours.
  */
-export function originAllowed(origin: string, hosts: string[], mesh: string | null): boolean {
-  if (/^http:\/\/(127\.0\.0\.1|localhost|[a-z0-9.-]+\.localhost)(:\d+)?$/.test(origin)) return true;
+export function loopbackPorts(env = process.env, server = isServer()): string[] {
+  const own = String(Number(env.TASKDESK_PORT ?? 5270));
+  return server ? [own] : [own, '5271'];
+}
+const LOOPBACK_PORTS = loopbackPorts();
+/**
+ * Pages served from this service, the whole origin compared: localhost on its own port (`loopbackPorts`), (server
+ * mode) the public names over https on the default port, and the server's name on its Taskdesk network over plain
+ * http (no port): the desktop app's helper (mesh/meshclient) turns its own page's Origin into that one, and the network
+ * itself is encrypted end to end. Without it the page's WebSocket is refused and the app stays "offline · view only".
+ */
+export function originAllowed(origin: string, hosts: string[], mesh: string | null, ports: string[] = LOOPBACK_PORTS): boolean {
+  const local = /^http:\/\/(127\.0\.0\.1|localhost|taskdesk\.localhost)(?::(\d+))?$/.exec(origin);
+  if (local) return ports.includes(local[2] ?? '80');
   const o = origin.toLowerCase();
   if (mesh && (o === `http://${mesh}` || o === `http://${mesh}:80`)) return true;
-  const m = /^https:\/\/([a-z0-9.-]+)(:\d+)?$/.exec(o);
+  const m = /^https:\/\/([a-z0-9.-]+)(?::443)?$/.exec(o);
   return !!m && hosts.includes(m[1]);
 }
 export const allowedOrigin = (origin: string) => originAllowed(origin, PUBLIC_HOSTS, MESH_NAME);
@@ -74,7 +86,7 @@ export const DIST = path.join(ROOT, 'dist');
 /** Always true, so a route can `return json(...)` to say it answered. */
 export function json(res: http.ServerResponse, status: number, body: unknown): true {
   res.writeHead(status, { 'content-type': 'application/json' });
-  res.end(JSON.stringify(body));
+  res.end(toWire(body));
   return true;
 }
 
@@ -83,7 +95,7 @@ const gzip = promisify(zlib.gzip);
 /** Like `json`, but gzips a large body when the client accepts it. A long chat is several MB of JSON; over Tailscale
  *  from a server that is the wait before a task opens (about 10x smaller with gzip). */
 export async function jsonGz(req: http.IncomingMessage, res: http.ServerResponse, status: number, body: unknown): Promise<true> {
-  const text = JSON.stringify(body);
+  const text = toWire(body);
   if (text.length < 16 * 1024 || !/\bgzip\b/.test(String(req.headers['accept-encoding'] ?? ''))) {
     res.writeHead(status, { 'content-type': 'application/json' });
     res.end(text);
@@ -101,7 +113,7 @@ export async function jsonGz(req: http.IncomingMessage, res: http.ServerResponse
  * browser asking every time (it revalidates with If-None-Match by itself); `private`: never a shared cache.
  */
 export async function jsonCached(req: http.IncomingMessage, res: http.ServerResponse, body: unknown): Promise<true> {
-  return sendCached(req, res, cachedText(JSON.stringify(body)));
+  return sendCached(req, res, cachedText(toWire(body)));
 }
 
 /** A body ready to send: its text, ETag and (made once, when a client first takes gzip) its gzipped bytes. */
@@ -151,7 +163,7 @@ export function jsonCachedBy(req: http.IncomingMessage, res: http.ServerResponse
   let body = bodies.get(key);
   if (!body || body.version !== version || now - body.at > CACHED_BODY_MS) {
     if (bodies.size >= 500) bodies.clear();
-    body = { ...cachedText(JSON.stringify(make())), version, at: now };
+    body = { ...cachedText(toWire(make())), version, at: now };
     bodies.set(key, body);
   }
   return sendCached(req, res, body);
@@ -159,16 +171,35 @@ export function jsonCachedBy(req: http.IncomingMessage, res: http.ServerResponse
 
 const BODY_LIMIT = 1024 * 1024;
 
+/** The caller's mistake: answered with 400. */
+class BadRequest extends Error {}
+
+/** Answers a route's error. */
+export const failed = (res: http.ServerResponse, err: unknown) => json(res, err instanceof BadRequest ? 400 : 500, { error: err instanceof Error ? err.message : String(err) });
+
 export async function readBody(req: http.IncomingMessage, limit = BODY_LIMIT): Promise<Record<string, unknown>> {
-  let raw = '';
+  const chunks: Buffer[] = [];
+  let bytes = 0;
   for await (const chunk of req) {
-    raw += chunk;
-    if (raw.length > limit) {
+    const buf = typeof chunk === 'string' ? Buffer.from(chunk, 'utf8') : Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk as Uint8Array);
+    bytes += buf.length;
+    if (bytes > limit) {
       req.destroy();
       throw new Error('The request is too large.');
     }
+    chunks.push(buf);
   }
-  return raw ? JSON.parse(raw) : {};
+  const raw = Buffer.concat(chunks).toString('utf8');
+  if (!raw) return {};
+  let body: unknown;
+  try {
+    body = JSON.parse(raw);
+  } catch {
+    throw new BadRequest('The request is not valid JSON.');
+  }
+  // Arrays pass: the MCP endpoint takes a batch.
+  if (!body || typeof body !== 'object') throw new BadRequest('The request must be a JSON object.');
+  return body as Record<string, unknown>;
 }
 
 export function expandHome(p: string, home = os.homedir()) {

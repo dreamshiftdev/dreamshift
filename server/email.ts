@@ -8,26 +8,29 @@
 //
 // Data per person: <data>/channels/email/<person>/config.json (the address, the allowlist, where to answer, the last
 // mail seen) and secret.json (the password and the servers), 0600 in a 0700 folder. Routes: routes/channels.ts.
-import fs from 'node:fs';
 import path from 'node:path';
 import dns from 'node:dns/promises';
 import { internalAddress } from './netaddr.ts';
 import { ImapFlow } from 'imapflow';
 import { simpleParser, type ParsedMail } from 'mailparser';
 import nodemailer from 'nodemailer';
-import { mediaServable } from './routes/media.ts';
+import { readMediaFor } from './routes/media.ts';
 import { addChannelApi } from './routes/channels.ts';
 import { getPerson, isMultiplayer } from './people.ts';
-import { botTaken, claimCode, dropCodes, inOrder, inbound, keyOf, linkCode, personOfKey, registerChannel, saveFile, say, store, type Channel } from './channels.ts';
+import { botTaken, claimCode, dropCodes, inOrder, inbound, keyOf, linkCode, ownWords, personOfKey, registerChannel, saveFile, say, store, type Channel } from './channels.ts';
 
 type Server = { host: string; port: number; secure: boolean };
-/** `to`: the address that wrote last (answers go there); `thread`: the mail they go under. */
+/**
+ * `to`: the address that wrote last (answers go there); `thread`: the mail they go under; `sent`: the agent's last
+ * mails (id and text), so a quote of one of them in a reply is left out (`splitMail`).
+ */
 type Config = {
   address: string | null;
   allow: string[];
   names?: Record<string, string>;
   to: string | null;
   thread: { id: string; refs: string[]; subject: string } | null;
+  sent?: { id: string; text: string }[];
   uidValidity: string | null;
   lastUid: number;
 };
@@ -98,44 +101,154 @@ export function toEmail(md: string): string {
     .trim();
 }
 
-/** What the person wrote in a reply: without the quoted mail below it and without a signature. */
-export function ownText(text: string): string {
-  const lines = text.replace(/\r/g, '').split('\n');
-  const out: string[] = [];
-  for (let i = 0; i < lines.length; i++) {
-    const l = lines[i];
-    // "On Mon, 7 Dec 2026 at 22:01, Taskdesk <…> wrote:" (may wrap onto the next line), German "Am … schrieb …:",
-    // Outlook's "-----Original Message-----" or "From: …" block, a signature ("-- ").
-    const two = `${l} ${lines[i + 1] ?? ''}`;
-    if (/^On .{4,200} wrote:\s*$/.test(l) || /^On .{4,200}$/.test(l) && /wrote:\s*$/.test(lines[i + 1] ?? '') || /^Am .{4,200} schrieb .{0,200}:\s*$/.test(l) || /^Am .{4,200}$/.test(l) && /schrieb.*:\s*$/.test(two)) break;
-    if (/^-{2,}\s*(Original Message|Ursprüngliche Nachricht)\s*-{2,}\s*$/i.test(l) || /^_{10,}\s*$/.test(l)) break;
-    if (/^-- ?$/.test(l)) break;
-    if (/^>/.test(l)) continue;
-    out.push(l);
+// What reaches the agent is never cut, only marked (#1953): the person's own words first, then the rest of the mail
+// (a quoted mail, a forwarded one, a signature, a P.S. below it) as one marked block. Only a quote of a mail this
+// agent sent in the same thread is left out: the agent wrote it and has it already. Commands and link codes read the
+// own words alone.
+
+/** An address in <…>, also when the line wraps right after the "<" ("Ada <" / "ada@example.com>"). */
+const BRACKETED = /<\s?[^\s<>@]+@[^\s<>]+>/;
+/** A quote header by its shape, in any language: it names the sender's address, a date or time beside it, and ends with ":". */
+const namesSender = (s: string) => s.length <= 400 && BRACKETED.test(s) && /\d/.test(s.replace(BRACKETED, '')) && /:\s*$/.test(s);
+/** The next line with text is a "> " line. */
+const quoteBelow = (lines: string[], i: number) => isQuote(lines.slice(i).find((l) => l.trim()) ?? '');
+
+/**
+ * "On Mon, 7 Dec 2026 at 22:01, Taskdesk <…> wrote:" (may wrap onto the next line), German "Am … schrieb …:": how many lines.
+ * Other languages by the header's shape, right above the quote: "El lun, 7 dic 2026 a las 22:01, Taskdesk (<…>) escribió:",
+ * "Le lun. 7 déc. 2026 à 22:01, Taskdesk <…> a écrit :", "În lun., 7 dec. 2026 la 22:01, Taskdesk <…> a" / "scris:".
+ */
+function attribAt(lines: string[], i: number): number {
+  const l = lines[i] ?? '';
+  const n = lines[i + 1] ?? '';
+  if (/^On .{4,200} wrote:\s*$/.test(l) || /^Am .{4,200} schrieb .{0,200}:\s*$/.test(l)) return 1;
+  if (/^On .{4,200}$/.test(l) && /^[^>].{0,200}wrote:\s*$/.test(n)) return 2;
+  if (/^Am .{4,200}$/.test(l) && /^[^>].{0,200}schrieb.{0,200}:\s*$/.test(n)) return 2;
+  if (isQuote(l)) return 0;
+  if (namesSender(l) && quoteBelow(lines, i + 1)) return 1;
+  if (n.trim() && !isQuote(n) && !/:\s*$/.test(l) && !namesSender(n) && namesSender(`${l} ${n}`) && quoteBelow(lines, i + 2)) return 2;
+  return 0;
+}
+/** A line below which the mail is no longer the person's message: a signature ("-- "), an earlier or forwarded mail. */
+const SIG = /^-- ?$/;
+const SEPARATOR = /^(-{2,}\s*(Original Message|Ursprüngliche Nachricht|Forwarded message|Weitergeleitete Nachricht)\s*-{2,}|_{10,}|Begin forwarded message:|Anfang der weitergeleiteten Nachricht:)\s*$/i;
+const isQuote = (l: string) => /^>/.test(l);
+/** "Sent from my iPhone" and the like, that mail apps add at the end. */
+const SENT_FROM = /^(sent from (my )?|von meinem |gesendet von |get outlook for )/i;
+/** Outlook's header fields of a quoted or forwarded mail. */
+const FIELD = /^(from|sent|to|cc|subject|date|von|gesendet|an|betreff|datum):\s/i;
+/** Whitespace and line wrapping do not count, nor the <…> a mail app puts around links. */
+const norm = (s: string) => s.replace(/[<>]/g, '').replace(/\s+/g, ' ').trim();
+const tidy = (lines: string[]) => lines.join('\n').replace(/\n{3,}/g, '\n\n').trim();
+
+/**
+ * The rest of a mail without a quote of one of `sent` (the agent's own mails this mail answers): from the quote's
+ * first line (an attribution, a separator or a "> " line) to its end, its older quotes included. The quoted text must
+ * be one of them exactly, with "> " prefixes, wrapping and whitespace not counted. Anything else stays.
+ */
+function dropOwnQuote(rest: string[], sent: string[]): string[] {
+  if (!sent.length) return rest;
+  const q = rest.findIndex((l, i) => SEPARATOR.test(l) || attribAt(rest, i) > 0 || isQuote(l));
+  if (q < 0) return rest;
+  let i = q;
+  while (i < rest.length) {
+    const a = attribAt(rest, i);
+    if (a) i += a;
+    else if (SEPARATOR.test(rest[i]) || FIELD.test(rest[i]) || !rest[i].trim()) i++;
+    else break;
   }
-  return cutSignoff(out.join('\n').replace(/\n{3,}/g, '\n\n').trim());
+  const quoted = isQuote(rest[i] ?? '');
+  const body: string[] = [];
+  let end = rest.length;
+  for (let j = i; j < rest.length; j++) {
+    const l = rest[j];
+    if (quoted) {
+      if (!isQuote(l)) {
+        if (!l.trim()) continue;
+        end = j;
+        break;
+      }
+      const inner = l.replace(/^> ?/, '');
+      // An older mail quoted inside ours: part of the same quote, to the end of the "> " lines.
+      if (isQuote(inner) || attribAt([inner, (rest[j + 1] ?? '').replace(/^> ?/, '')], 0)) {
+        while (j < rest.length && (isQuote(rest[j]) || !rest[j].trim())) j++;
+        end = j;
+        break;
+      }
+      body.push(inner);
+    } else {
+      // Outlook quotes without "> ": an older mail below starts with its own separator or From line.
+      if (SEPARATOR.test(l) || /^(from|von):\s/i.test(l)) break;
+      body.push(l);
+    }
+  }
+  const text = norm(body.join('\n'));
+  if (!text || !sent.some((s) => norm(s) === text)) return rest;
+  return [...rest.slice(0, q), ...rest.slice(end)];
+}
+
+/**
+ * A mail split into what the person typed and the rest; nothing is dropped but a quote of the agent's own mail.
+ * `text`: the person's words for the agent, inline quotes kept where they answer them; `own`: the same without any
+ * quote (for commands and link codes); `rest`: everything below (a quoted or forwarded mail, a signature, a P.S.
+ * after it, "Sent from my iPhone"). `sent`: the texts of the agent's mails this one answers.
+ */
+export function splitMail(mail: string, sent: string[] = []): { text: string; own: string; rest: string } {
+  const lines = mail.replace(/\r/g, '').split('\n');
+  const hard = lines.findIndex((l) => SIG.test(l) || SEPARATOR.test(l));
+  const head = hard < 0 ? lines : lines.slice(0, hard);
+  const tail = hard < 0 ? [] : lines.slice(hard);
+  // The person's text ends with its last typed line: quotes and attributions below it belong to the rest, the ones
+  // between typed lines (an inline reply, a "Nachtrag:" below a quote) stay with the text.
+  const typed = (i: number) => !!head[i].trim() && !isQuote(head[i]) && !attribAt(head, i) && !(i > 0 && attribAt(head, i - 1) === 2);
+  let last = -1;
+  for (let i = 0; i < head.length; i++) if (typed(i)) last = i;
+  let body = head.slice(0, last + 1);
+  const below = head.slice(last + 1);
+  // "Sent from my iPhone" at the end of the text: the mail app's, not the person's.
+  let trailer: string[] = [];
+  for (let k = body.length - 1; k > 0; k--) {
+    if (!body[k].trim()) continue;
+    if (!SENT_FROM.test(body[k].trim())) break;
+    trailer = body.slice(k);
+    body = body.slice(0, k);
+  }
+  const attribs = new Set<number>();
+  body.forEach((_l, i) => {
+    const a = attribAt(body, i);
+    for (let k = 0; k < a; k++) attribs.add(i + k);
+  });
+  return {
+    text: tidy(body),
+    own: tidy(body.filter((l, i) => !isQuote(l) && !attribs.has(i))),
+    rest: tidy(dropOwnQuote([...trailer, ...below, ...tail], sent)),
+  };
+}
+
+/** How much of the rest the agent gets: a long forwarded thread is cut at the end, and says so. */
+const REST_MAX = 8000;
+
+/** The message for the agent: the person's words, then the rest of the mail as one marked block. */
+export function withRest(text: string, rest: string): string {
+  if (!rest) return text;
+  const r = rest.length > REST_MAX ? `${rest.slice(0, REST_MAX)}\n… (${rest.length - REST_MAX} more characters)` : rest;
+  return `${text ? `${text}\n\n` : ''}[The rest of the mail, below what they wrote: quoted or forwarded text, signature]\n${r}\n[End of the rest of the mail]`;
 }
 
 /** A sign-off line ("Best regards," "Mit freundlichen Grüßen", "LG"), English and German, alone on its line. */
 const SIGNOFF = /^((with |many |warm |kind |best |warmest |kindest )?(regards|wishes)|best|cheers|thanks( again| a lot)?|thank you|many thanks|all the best|sincerely( yours)?|yours( sincerely| truly)?|take care|(mit )?(freundlichen|besten|herzlichen|lieben|vielen|sonnigen) gr(ü|ue)(ß|ss)en|(viele|beste|liebe|herzliche|schöne) gr(ü|ue)(ß|ss)e|gr(ü|ue)(ß|ss)e|gruß|lg|vg|mfg|bg|danke( dir| euch| schön)?|vielen dank|beste|bis (bald|dann|später))[\s,.!]*$/i;
-/** "Sent from my iPhone" and the like, that mail apps add at the end. */
-const SENT_FROM = /^(sent from (my )?|von meinem |gesendet von |get outlook for )/i;
+const COMMAND = /^\/?(new|neu|stop|help|start)$/i;
 
 /**
- * The text without a sign-off that has no "-- " line: a sign-off line in the last lines, with at most four short
- * lines (name, role, company, phone) after it. Text before it must stay; a mail that is only "Thanks" keeps it.
+ * A command when it is the whole of the person's words ("stop"), also with a sign-off and a name below it
+ * ("stop / Thanks / Ada"): "/stop". Anything more is a message.
  */
-export function cutSignoff(text: string): string {
-  let lines = text.split('\n');
-  while (lines.length > 1 && SENT_FROM.test(lines[lines.length - 1].trim())) lines = lines.slice(0, -1);
-  for (let i = Math.max(1, lines.length - 5); i < lines.length; i++) {
-    if (!SIGNOFF.test(lines[i].trim())) continue;
-    const after = lines.slice(i + 1).filter((x) => x.trim());
-    if (after.length > 4 || after.some((x) => x.trim().length > 60)) continue;
-    const before = lines.slice(0, i).join('\n').trim();
-    if (before) return before;
-  }
-  return lines.join('\n').trim();
+export function commandOf(own: string): string | null {
+  const lines = own.split('\n').map((l) => l.trim()).filter(Boolean);
+  if (!lines.length || !COMMAND.test(lines[0])) return null;
+  const after = lines.slice(1);
+  if (after.length && !(after.length <= 3 && SIGNOFF.test(after[0]) && after.every((l) => l.length <= 40))) return null;
+  return `/${lines[0].replace(/^\//, '').toLowerCase()}`;
 }
 
 /** A header without its RFC 5322 comments, "(…)", which the sender can partly fill. */
@@ -151,6 +264,8 @@ const noComments = (h: string) => {
  * one of `trusted` or a host under it (RFC 8601 says a provider removes such headers that come from outside). Each
  * result counts only with the properties of its own clause: dmarc=pass for header.from, dkim=pass for header.d/i,
  * spf=pass for smtp.mailfrom, each for the From domain or a domain under it.
+ * Of those, only the topmost counts (`headers` are in mail order, top first): the provider adds its verdict above
+ * the headers the mail came with, so one below it that names the provider was written by the sender.
  */
 export function senderVerified(headers: string[], from: string, trusted: string[]): boolean {
   const d = domainOf(from);
@@ -167,6 +282,8 @@ export function senderVerified(headers: string[], from: string, trusted: string[
       if (/^dkim=pass\b/.test(c) && sameOrSub(prop('header.d') ?? prop('header.i') ?? '')) return true;
       if (/^spf=pass\b/.test(c) && sameOrSub(prop('smtp.mailfrom') ?? '')) return true;
     }
+    // Checks on first trusted header did not confirm the sender. headers further down cannot overrule it.
+    return false;
   }
   return false;
 }
@@ -258,7 +375,7 @@ export async function setMailbox(person: string | null, body: Record<string, unk
   files.setSecret(person, sec);
   const was = files.read(person);
   // A new mailbox starts fresh: its old mail is never read as messages.
-  files.write(person, { address, ...(was.address === address ? {} : { uidValidity: null, lastUid: 0, thread: null, to: null }) });
+  files.write(person, { address, ...(was.address === address ? {} : { uidValidity: null, lastUid: 0, thread: null, to: null, sent: [] }) });
   void connect(person);
   await waitUp(person);
   return emailStatus(person);
@@ -284,7 +401,7 @@ export function setEmailAllow(person: string | null, ids: unknown): EmailStatus 
 export function emailUnlink(person: string | null): EmailStatus {
   stop(person);
   files.setSecret(person, null);
-  files.write(person, { address: null, allow: [], names: {}, to: null, thread: null, uidValidity: null, lastUid: 0 });
+  files.write(person, { address: null, allow: [], names: {}, to: null, thread: null, sent: [], uidValidity: null, lastUid: 0 });
   dropCodes(person, 'email');
   conns.delete(keyOf(person));
   return emailStatus(person);
@@ -414,8 +531,6 @@ function allowed(person: string | null, mail: ParsedMail, from: string, text: st
   return 'no';
 }
 
-const asCommand = (t: string) => (/^\/?(new|neu|stop|help|start)$/i.test(t.trim()) ? `/${t.trim().replace(/^\//, '').toLowerCase()}` : t);
-
 async function onMail(person: string | null, mail: ParsedMail) {
   const key = keyOf(person);
   // Exactly one sender: a mail with two From addresses (or two From lines) is not answered.
@@ -424,8 +539,11 @@ async function onMail(person: string | null, mail: ParsedMail) {
   const from = lower(mail.from.value[0].address ?? '');
   if (!from || isAutomatic(mail, from)) return;
   const subject = (mail.subject ?? '').trim();
-  const body = ownText(mail.text ?? '');
-  const who = allowed(person, mail, from, `${subject}\n${body}`);
+  // The agent's own mails this one answers (by In-Reply-To and References): a quote of them is left out.
+  const answers = new Set([mail.inReplyTo ?? '', ...([] as string[]).concat(mail.references ?? [])].filter(Boolean));
+  const sent = (files.read(person).sent ?? []).filter((s) => answers.has(s.id)).map((s) => s.text);
+  const parts = splitMail(mail.text ?? '', sent);
+  const who = allowed(person, mail, from, `${subject}\n${parts.own}`);
   if (who === 'no') {
     console.log(`[email] ${key}: ignored a mail from a sender not on the allowlist or not confirmed by the provider`);
     return;
@@ -433,10 +551,12 @@ async function onMail(person: string | null, mail: ParsedMail) {
   const id = mail.messageId ?? '';
   const refs = [...([] as string[]).concat(mail.references ?? []), ...(id ? [id] : [])].slice(-20);
   files.write(person, { to: from, thread: id ? { id, refs, subject: subject.replace(/^((re|aw|fwd?|wg)\s*:\s*)+/i, '') || 'Taskdesk' } : files.read(person).thread });
-  if (who === 'joined') return say(person, 'Linked. This mail thread is your Taskdesk agent now: write or reply to start. "help" lists the commands.', [], { via: emailChannel });
+  if (who === 'joined') return say(person, ownWords(person, 'Linked. This mail thread is your Taskdesk agent now: write or reply to start. "help" lists the commands.'), [], { via: emailChannel });
   // A new thread's subject is part of what the person says; a reply's "Re: …" is not.
   const fresh = !mail.inReplyTo && subject && !/^TD-[0-9A-F]{8}$/i.test(subject);
-  const text = body || (fresh ? subject : '');
+  const command = commandOf(parts.own) ?? (fresh && !parts.own ? commandOf(subject) : null);
+  const said = parts.text ? (fresh ? `${subject}\n\n${parts.text}` : parts.text) : fresh ? subject : '';
+  const text = command ?? withRest(said, parts.rest);
   const got: string[] = [];
   let audio: Buffer | undefined;
   for (const a of mail.attachments ?? []) {
@@ -445,7 +565,7 @@ async function onMail(person: string | null, mail: ParsedMail) {
     else got.push(saveFile(a.content, a.filename ?? `mail-${Date.now()}`, 'em', person));
   }
   if (!text && !audio && !got.length) return;
-  await inbound(person, 'email', { text: asCommand(fresh && body ? `${subject}\n\n${body}` : text), audio, files: got, native: { id } });
+  await inbound(person, 'email', { text, audio, files: got, native: { id } });
 }
 
 // ---------- the adapter ----------
@@ -465,7 +585,7 @@ export const emailChannel: Channel = {
     if (!sec || !cfg.to || !cfg.address) return;
     let text = msg.parts.join('\n\n');
     if (msg.choices?.length) text += `\n\n${msg.choices.map((c, n) => `${n + 1}. ${c.label}`).join('\n')}\n\nAnswer with the number.`;
-    const attachments = msg.media.map(readAttachment).filter((a): a is { filename: string; content: Buffer } => !!a);
+    const attachments = msg.media.map((f) => readAttachment(person, f)).filter((a): a is { filename: string; content: Buffer } => !!a);
     const t = cfg.thread;
     const info = await (await smtpClient(sec)).sendMail({
       from: cfg.address,
@@ -477,29 +597,19 @@ export const emailChannel: Channel = {
       ...(t ? { inReplyTo: t.id, references: t.refs } : {}),
       headers: { 'Auto-Submitted': 'auto-replied' },
     });
-    if (info.messageId && t) files.write(person, { thread: { ...t, refs: [...t.refs, info.messageId].slice(-20) } });
+    if (!info.messageId) return;
+    // Kept so a reply that quotes this mail does not hand the agent its own words again.
+    const sent = [...(files.read(person).sent ?? []), { id: info.messageId, text: text.slice(0, 20_000) }].slice(-10);
+    files.write(person, { sent, ...(t ? { thread: { ...t, refs: [...t.refs, info.messageId].slice(-20) } } : {}) });
   },
 };
 registerChannel(emailChannel);
 
-/**
- * An outgoing attachment, read once from its real path without following a link, so a file swapped for a link after
- * the check cannot go out instead (nodemailer would open the path again later).
- */
-function readAttachment(f: string): { filename: string; content: Buffer } | null {
-  let fd: number | null = null;
-  try {
-    const real = fs.realpathSync(f);
-    if (!mediaServable(real)) return null;
-    fd = fs.openSync(real, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW);
-    const st = fs.fstatSync(fd);
-    if (!st.isFile() || st.size >= 20_000_000) return null;
-    return { filename: path.basename(f), content: fs.readFileSync(fd) };
-  } catch {
-    return null;
-  } finally {
-    if (fd !== null) fs.closeSync(fd);
-  }
+/** An outgoing attachment of `person`'s chat, read once and checked on what was opened (`readMediaFor`), so a file
+ *  swapped for a link after the check cannot go out instead (nodemailer would open the path again later). */
+function readAttachment(person: string | null, f: string): { filename: string; content: Buffer } | null {
+  const content = readMediaFor(person, f, 20_000_000);
+  return content ? { filename: path.basename(f), content } : null;
 }
 
 /** Watches every saved mailbox (after a restart). */

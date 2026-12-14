@@ -1,7 +1,7 @@
 # Care: Taskdesk keeps itself healthy
 
 Every install, for every person, looks after itself in the background through one process, managed in one place:
-**Settings › Care** (⌘K "Care"). It finds what fails, repairs it at once, runs a nightly care pass and reports
+**Settings › Maintenance** (⌘K "Care"). It finds what fails, repairs it at once, runs a nightly care pass and reports
 problems in Taskdesk itself to the Taskdesk project. Code: `server/care.ts` (the failure log, pure rules),
 `server/routes/care.ts` (the API), `startRepairs`/`careSweep` in `server/runner.ts`, `server/retro.ts` (the nightly
 job), `careRepairPrompt`/`careNightlyNote` in `server/prompts.ts`, `web/care.ts` + the section in `web/App.tsx`.
@@ -32,7 +32,8 @@ money or messages to others; never a looser limit), run it again, resume a pause
 (`POST /api/care/failures/<id>`) and ask the person only when only they can fix it. It ends like a scheduled run: a
 `Quiet: repaired …` end keeps the task in Workflows.
 
-- At most one repair per job per day (`repairs` in the log).
+- At most one repair per job per day, and at most 3 per person per day (`REPAIRS_PER_DAY`; `repairs` in the log).
+  More failures than that wait for the nightly run, which handles them all in one turn.
 - It waits while the task works, waits for a gate, is limited, put away with a reminder or waits for room; after 2 hours
   without a free moment it is dropped and the nightly run picks it up.
 - Usage limits and a Bot's budget apply as for every turn.
@@ -46,6 +47,13 @@ The nightly retro became the nightly care run: one "Nightly care" task per perso
 Its runs follow `kit/retro/NIGHTLY.md` as before, and Taskdesk adds the care steps to the prompt when the run starts
 (`careNightlyNote`):
 
+Cost: it runs on Sonnet on Claude (`NIGHTLY_MODEL`; a task Taskdesk had put on Opus moves once, `sonnetFix`; a model
+the person picks stays). A quiet night costs no model call: before the run Taskdesk checks in code (`nightSignals`,
+`nightWork` in `server/retro.ts`, `quietNight` in `runner.ts`) whether there is anything since the last run:
+interruptions, the person's messages (for the memory step), open failures, a failed or clearly late update. With none,
+the run is skipped and counted like a gate's no; it still runs once a week (`NIGHTLY_MAX_GAP`).
+`TASKDESK_NIGHTLY_ALWAYS=1` runs it every night.
+
 - **A. Updates.** Server: `GET /api/server-update` (behind on its channel, the last update failed) → `POST
   /api/server-update {now: true}`; the root timer does the update, the agent never uses sudo. This reuses the server
   update path (`server/serverupdate.ts`, `scripts/update-server.sh`). Automatic updates that are off are never switched
@@ -55,7 +63,7 @@ Its runs follow `kit/retro/NIGHTLY.md` as before, and Taskdesk adds the care ste
 - **B. Failures.** Every open failure of the log is checked again, repaired when still broken, paused jobs are resumed and
   run once, and each row gets its `cause` (`taskdesk`, `own`, `outside`, `unknown`).
 - **C. Upstream reports** (below).
-- **D.** `POST /api/care/nightly {summary}`: Settings › Care shows what the last run did.
+- **D.** `POST /api/care/nightly {summary}`: Settings › Maintenance shows what the last run did.
 
 Everything that needs the person goes on the same one morning card as the retro. Existing tasks move over without a
 duplicate: a task Taskdesk named "Nightly retro" is renamed "Nightly care", and any job whose prompt runs
@@ -70,7 +78,25 @@ for everyone.
 
 When the cause of a failure is in Taskdesk itself (its code, prompts, kit or an update; not the person's own job or
 script, not a service outside), the nightly run reports it to the Taskdesk project, **on by default**, without a click.
-This is the one exception to "nothing leaves without a click" (docs/bug-reports.md); the manual flows stay as they are.
+This is the one exception to "nothing leaves without a click" ([bug-reports.md](bug-reports.md)); the manual flows stay as they are.
+
+**In short** (the summaries in [bug-reports.md](bug-reports.md) and [security-model.md](security-model.md) point here):
+
+- **Default:** on (`issue`) for every person, on servers and computers alike.
+- **What goes without a click:** only the nightly care run's reports of failures whose cause is in Taskdesk itself. The
+  immediate repair turns report nothing (they only mark the cause for the nightly run). Report a bug (⇧Q), the offer
+  cards and an agent's draft card still wait for the person's click.
+- **Public or private:** with the person's own GitHub login, a **public** issue in `taskdeskdev/taskdesk` (or a comment
+  on the same one) under that login; Issue and fix (`issue+pr`) adds a public pull request. Without a GitHub login,
+  **privately** to the Taskdesk team's report endpoint (`TASKDESK_REPORT_URL`); with `TASKDESK_REPORT_URL=off` nothing
+  goes that way and the failure stays unreported.
+- **Who changes it:** the person, or their own sessions (their agents, through `POST /api/care/settings`, like
+  `/api/settings` and `/api/memory`); never another person of a shared server (403).
+- **Switch it off:** Settings › Maintenance › Send problems to the Taskdesk team › Off (web, desktop app, phone app). Then nothing
+  leaves by itself, neither the issue nor the private report (`POST /api/care/failures/<id>/send` answers 403).
+  Settings › Maintenance › Nightly check-up off pauses the whole nightly run, its reports too. For a whole install:
+  `TASKDESK_RETRO=off` (no nightly care for anyone, so no reports); `TASKDESK_REPORT_URL=off` stops only the private
+  way (manual reports too), not issues posted with a person's own GitHub login.
 
 Setting **Report problems in Taskdesk** (`careReports`, each person's own):
 
@@ -85,12 +111,12 @@ Setting **Report problems in Taskdesk** (`careReports`, each person's own):
 task's technical steps (tool names, failed steps, errors; never what the person or the agent wrote), no screenshot. The
 agent writes the issue from it and leaves out what does not help. **Masked** before anything leaves: keys and tokens,
 `key=value` secrets, email addresses, phone numbers, IP addresses, home folders, the people's names, logins and Linux
-users, this machine's host and tailnet names (`mask` in `server/bugreport.ts`). **Switch it off:** Settings › Care ›
+users, this machine's host and tailnet names (`mask` in `server/bugreport.ts`). **Switch it off:** Settings › Maintenance ›
 Report problems in Taskdesk › Off.
 
 ## On the phone
 
-The iPhone and Android apps have the same page, Settings › Care (`ios/Taskdesk/CareView.swift`, Android
+The iPhone and Android apps have the same page, Settings › Maintenance (`ios/Taskdesk/CareView.swift`, Android
 `ui/CarePage.kt`): the update line (a tap opens the Server page with Update now), Repair failures at once, Nightly care,
 Report problems in Taskdesk, the last nightly run (a tap opens its task), Bug reports and the failures of the last 7 days
 (a tap opens the task, a long press the upstream report). Their words come from the same rules as the web's
