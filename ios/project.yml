@@ -230,6 +230,8 @@ targets:
         buildPhase: resources
       - path: ../web/copyline.cases.json  # copy lines in markdown, the same cases as web/copyline.test.ts
         buildPhase: resources
+      - path: ../web/giveback.cases.json  # text Stop took out goes back to the reply box, the same cases as web/giveback.test.ts
+        buildPhase: resources
       - path: ../web/cardparts.cases.json  # card parts (links, callouts, fields), the same cases as web/cardparts.test.ts
         buildPhase: resources
       - path: ../web/serverinfo.cases.json  # the Server page's words, the same cases as web/serverinfo.test.ts

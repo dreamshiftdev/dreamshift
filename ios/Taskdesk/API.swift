@@ -95,6 +95,9 @@ struct TaskItem: Codable, Identifiable, Equatable {
     var pinned: Double?
     /// When each person last looked at the task (web/unread.ts): -1 marks it unread. Nil on old servers.
     var seen: [String: Double]?
+    /// People whose messages Stop took out wait for their text (server/giveback.ts); "" is the one person of a
+    /// single-user Taskdesk. Nil on old servers.
+    var backFor: [String]?
 
     struct Priority: Codable, Equatable { var at: Double; var until: Double? }
     /// Priority is on: set and not run out (`now` in ms).
@@ -1738,6 +1741,12 @@ struct API {
         if let voice { body["voice"] = voice }
         if voice != nil, voiceText { body["voiceText"] = true }
         _ = try await send("/api/tasks/\(id)/reply", method: "POST", body: body)
+    }
+
+    /// The texts of this person's messages Stop took out (server/giveback.ts), once: for the reply box.
+    func takeBack(_ id: String) async throws -> [String] {
+        struct Back: Decodable { var texts: [String] }
+        return try JSONDecoder().decode(Back.self, from: await send("/api/tasks/\(id)/take-back", method: "POST", body: [:])).texts
     }
 
     func action(_ id: String, _ name: String, body: [String: Any] = [:]) async throws {

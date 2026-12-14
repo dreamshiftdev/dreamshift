@@ -43,6 +43,12 @@ final class AttachmentDraft: ObservableObject {
         upload(item.id, data, api: api)
     }
 
+    /// Files already on Taskdesk come back into the box (text Stop took out, server/giveback.ts): only their paths, no
+    /// upload, as the web's `restore` (web/Attach.tsx).
+    func restore(paths: [String]) {
+        items += paths.map { Item(name: ($0 as NSString).lastPathComponent, size: 0, path: $0) }
+    }
+
     /// Uploads the data of an item that is already in the list (it shows "Uploading…" until then).
     private func upload(_ id: UUID, _ data: Data, api: API?) {
         guard let i = items.firstIndex(where: { $0.id == id }) else { return }

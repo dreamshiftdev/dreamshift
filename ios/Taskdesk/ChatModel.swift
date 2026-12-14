@@ -118,6 +118,9 @@ final class ChatModel: ObservableObject {
     private var voiceDirty = false
     /// What the derived values read from the Store, to work them out again only when one of these changed.
     private var deriveKey: DeriveKey?
+    /// A take-back request is under way (takeBackIfAsked); a change during it asks again after it.
+    private var takingBack = false
+    private var askAgain = false
     private var quotableCache: [String: (text: String?, ok: Bool)] = [:]
     /// The view's link handling, in a box the OpenURLAction holds (not the model itself).
     private final class LinkBox { var handler: ((URL) -> OpenURLAction.Result)? }
@@ -192,6 +195,7 @@ final class ChatModel: ObservableObject {
             let s = self.snapshot()
             let k = self.key()
             guard s != self.seen || k != self.deriveKey else { return }
+            self.takeBackIfAsked()
             // The task on screen needs the person or finished: one tap (never for the first load, never off screen).
             if self.loaded, self.pollTask != nil, Haptics.turnEnded(before: self.seen.task, after: s.task) { Haptics.success() }
             // The Store's own changes come animated (its publish); the chat follows them the same way.
@@ -262,6 +266,38 @@ final class ChatModel: ObservableObject {
                 // The stream says when the chat changed: the poll only catches what it might have missed.
                 if self.store.streaming, Date().timeIntervalSince(self.loadedAt) < ChatModel.chatFallback { continue }
                 await self.turn()
+            }
+        }
+        takeBackIfAsked()
+    }
+
+    /// Stop took out messages this person wrote that no agent read (#3032, server/giveback.ts): the first of their
+    /// devices with the task open takes them back, once. One request at a time; a change during it asks again after it.
+    /// A chat closed meanwhile: the saved draft gets them (Drafts), the files as their lines.
+    func takeBackIfAsked() {
+        guard draftBox.live, GiveBack.asks(store.task(taskId)?.backFor, me: store.me?.person), let api = store.api else { return }
+        if takingBack { askAgain = true; return }
+        takingBack = true
+        let id = taskId
+        Task { @MainActor [weak self] in
+            let texts = (try? await api.takeBack(id)) ?? []
+            guard let self else {
+                if !texts.isEmpty { Drafts.set(id, GiveBack.join(texts, draft: Drafts.get(id))) }
+                return
+            }
+            if !texts.isEmpty {
+                if self.draftBox.live {
+                    let parts = texts.map { Attachments.split($0) }
+                    self.draftBox.text = GiveBack.join(parts.map { $0.body }, draft: self.draftBox.text)
+                    self.files.restore(paths: parts.flatMap { $0.files })
+                } else {
+                    Drafts.set(id, GiveBack.join(texts, draft: Drafts.get(id)))
+                }
+            }
+            self.takingBack = false
+            if self.askAgain {
+                self.askAgain = false
+                self.takeBackIfAsked()
             }
         }
     }
