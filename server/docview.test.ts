@@ -122,6 +122,14 @@ function populatedPreviewRows(page: string): string[][] {
   ).filter((row) => row.length > 0);
 }
 
+test('CSV and TSV previews read the UTF-16 byte order mark before splitting rows and columns', async () => {
+  const csv = Buffer.from('\uFEFFCity;Note\r\nLondon;"£1,200, paid, shipped"\r\n', 'utf16le');
+  const tsv = Buffer.from('\uFEFFCity\tNote\r\nLondon\t£1,200, paid, shipped\r\n', 'utf16le').swap16();
+  const rows = [['City', 'Note'], ['London', '£1,200, paid, shipped']];
+  assert.deepEqual(populatedPreviewRows(await documentPage('csv', 'cities.csv', csv, '')), rows);
+  assert.deepEqual(populatedPreviewRows(await documentPage('tsv', 'cities.tsv', tsv, '')), rows);
+});
+
 test('CSV preview keeps decimal commas in semicolon-separated amounts', async () => {
   const csv = 'Price;Tax;Total\n10,00;1,10;11,10\n20,00;2,20;22,20\n30,00;3,30;33,30\n40,00;4,40;44,40\n';
   assert.equal(guessSep(csv), ';');
