@@ -609,6 +609,13 @@ async function answerProposal(ctx: Ctx, task: Task, card: AskEv, choice: string,
   if (p.kind === 'budget') {
     // Only a person approves money: never an agent, also not the Bot's own (it proposed it).
     if (ctx.actor.kind === 'agent' || ctx.via || (isMultiplayer() && !can(ctx, task, 'reply'))) return { status: 403, body: { error: 'Only a person approves a Bot\'s budget.' } };
+    // Approving raises the Bot's spend: the same right as its settings (POST /bot: 'schedule', or an admin on a Bot).
+    // Anyone who may answer the card can still keep the budget as it is; the card stays open on a refusal.
+    const mayRaise = can(ctx, task, 'schedule') || (!!task.bot && !task.channel && isAdmin(ctx));
+    if (choice === 'budget-yes' && !mayRaise) {
+      const who = task.owner ? (getPerson(task.owner)?.name ?? task.owner) : 'the admin';
+      return { status: 403, body: { error: `Only ${who} or an admin of this server approves this Bot's budget.` } };
+    }
     patchEvent(task.id, card.id, { answered: true });
     const now = getTask(task.id);
     if (choice !== 'budget-yes' || !now?.bot) {
@@ -635,7 +642,7 @@ async function answerProposal(ctx: Ctx, task: Task, card: AskEv, choice: string,
     try {
       // The click approves this one (logged with their name); Always then lets the next ones run without asking.
       const state = approveCardCommand(task.id, card.id, 0, userName(owner ?? currentPerson()));
-      if (choice === 'mac-always') setMacAuto(owner, true);
+      if (choice === 'mac-always') setMacAuto(owner, true, true);
       return { status: 200, body: { mac: state } };
     } catch (e) {
       return { status: 400, body: { error: (e as Error).message } };
@@ -1852,7 +1859,7 @@ export function register(router: Router) {
 
 /**
  * Takes a report to GitHub (docs/bug-reports.md, "On GitHub"): a new task of the person whose agent opens the issue
- * in the Taskdesk repo by its contribution guide and, when it can, a pull request with the fix. The report is the
+ * in the Taskdesk repo by its contribution guide. The report is the
  * masked one, without the screenshot (an issue cannot take it from here). `storedId`: an offered report, now marked.
  */
 export async function startGithubReport(ctx: Ctx, report: Report, from?: Task | null, storedId?: string, note = ''): Promise<{ task: string } | { error: string; status: number }> {
@@ -1948,6 +1955,9 @@ export function replyTaskFromWebhook(
 ): { status: number; body: Record<string, unknown> } {
   const task = getTask(taskId);
   if (!task) return { status: 404, body: { error: 'No such task.' } };
+  // Only the webhook person's own tasks (docs/webhooks.md, the rule of taskForLinks): on a shared server a teammate's
+  // task (a Bot's team, a follower) is not theirs to post outside text into.
+  if ((task.owner ?? null) !== ctx.person) return { status: 403, body: { error: 'An incoming webhook replies only to your own tasks.' } };
   if (!can(ctx, task, 'reply')) return { status: 403, body: { error: deniedMessage(task, 'reply') } };
   if (task.incognito) return { status: 400, body: { error: 'Incoming webhooks cannot send messages to an incognito task.' } };
   if (task.status === 'archived' || task.remindAt) {

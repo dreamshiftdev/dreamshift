@@ -23,11 +23,18 @@ export type PublishedPage = { key: string; title: string; at: number; url: strin
 
 /** Settings › Team: who is on this server, how they sign in and how far adding the last person got. */
 export type PeopleAdmin = {
-  people: { id: string; name: string; admin: boolean; login: string }[];
+  /** `invited`: added here and not joined yet (no sign-in, no device); `setup`: root is still at it (account, gateway,
+   *  invite link), they are not on the server yet; `invite`: their invite link while it is valid (network servers). */
+  people: { id: string; name: string; admin: boolean; login: string; invited?: boolean; setup?: 'account' | 'gateway' | 'invite'; invite?: { code: string; expires: number } }[];
   /** A Taskdesk network server: no login to type, the new person joins with a code. */
   mesh: boolean;
-  status: { installed: boolean; rid?: string; state?: 'running' | 'done' | 'failed'; id?: string; name?: string; code?: string; message?: string; at?: number };
+  /** The admin who looks (their own row has no role change or Remove). */
+  me?: string;
+  /** `kind`: what the last root run did; missing on runs from before removals existed (adding). */
+  status: { installed: boolean; kind?: 'add' | 'remove'; rid?: string; state?: 'running' | 'done' | 'failed'; step?: 'account' | 'gateway' | 'invite'; id?: string; name?: string; code?: string; message?: string; at?: number };
 };
+/** What removing a person did at once (server/removeperson.ts); `rid`: the root part to wait for. */
+export type PersonRemoved = { id: string; name: string; rid?: string; stopped: number; paused: number; devices: number; note?: string };
 
 /** One of my devices on the Taskdesk network (server/mesh.ts). */
 export type MeshDevice = { id: string; name: string; ip: string | null; online: boolean; lastSeen: string | null; /** the place id when the server found this device to be the person's computer running tasks (shown once, as that place) */ place?: string | null };
@@ -455,6 +462,9 @@ export function fitQuery(text: string, keep: 'start' | 'end', max = 4000): strin
   return t;
 }
 
+/** The longest a send waits for the box-aware clean-up of dictated text (api.cleanupDictated). */
+export const CLEANUP_TIMEOUT_MS = 10_000;
+
 async function voice(wav: Blob, draft?: { before: string; after: string }): Promise<{ id: string; seconds: number }> {
   if (viewOnly) throw new Error(VIEW_ONLY);
   // Dictation into a box: the box's text around the cursor goes along for the clean-up.
@@ -593,7 +603,10 @@ const rawApi = {
   upload,
   voice,
   /** Dictated text made on this computer (Apple Speech) cleaned up with the box's text around the cursor. */
-  cleanupDictated: async (text: string, draft: { before: string; after: string }) => (await call<{ text: string }>('POST', '/api/dictate/cleanup', { text, finish: true, ...draft })).text || text,
+  /** The box-aware clean-up of text Apple Speech already wrote down (web/voicetext.ts). Time-limited: the desktop app's own
+   *  clean-up is already there, and a slow model or a dropped connection must not hold the send (2026-12-14: a network
+   *  outage held a voice message for 2 minutes here). */
+  cleanupDictated: async (text: string, draft: { before: string; after: string }) => (await call<{ text: string }>('POST', '/api/dictate/cleanup', { text, finish: true, ...draft }, CLEANUP_TIMEOUT_MS)).text || text,
   /** Shared sounds for "Sound when a task needs you": list, add, the audio, remove. */
   sounds: () => call<SharedSound[]>('GET', '/api/sounds'),
   addSound,
@@ -784,7 +797,7 @@ const rawApi = {
   setBugOffers: (on: boolean) => call<{ on: boolean }>('POST', '/api/settings/bug-offers', { on }),
   /** Settings › Maintenance (docs/care.md): updates, immediate repairs, upstream reports, the nightly care and the failure log. */
   care: () => call<CareStatus>('GET', '/api/care'),
-  /** The person's own care settings: `repair` on/off, `reports` issue | issue+pr | off, `nightly` on/off. */
+  /** The person's own care settings: `repair` on/off, `reports` issue | off, `nightly` on/off. */
   setCare: (body: { repair?: boolean; reports?: CareReports; nightly?: boolean }) => call<CareStatus>('POST', '/api/care/settings', body),
   /** "Explain" under an option of a question card or a next step of a done card: the agent explains it in the chat;
    *  nothing is picked and the card keeps its buttons. */
@@ -997,6 +1010,8 @@ const rawApi = {
   githubApp: () => call<GithubAppState>('GET', '/api/github/app'),
   /** Uses the person's own GitHub App (`null`: back to Taskdesk Agents); another app signs them out (`signedOut`). */
   setGithubApp: (app: { slug: string; clientId: string } | null) => call<GithubAppState>('POST', '/api/github/app', app ?? { reset: true }),
+  /** Signs the person out of GitHub (gh and the app's token); the person's own click, refused for agents. */
+  githubLogout: () => call<{ signedOut: boolean; login: string | null; left: string[] }>('POST', '/api/github/logout', {}),
   /** Removes one computer (its key; none: the one of the phone's pairing): its copies go, the other devices keep theirs. */
   siteLoginsRemoveMac: (publicKey?: string) => call<{ ok: boolean }>('POST', '/api/site-logins/mac/remove', publicKey ? { publicKey } : {}),
   /** Sets up a computer for the vaults (`mac`: which one; its own key); the person's own click. */
@@ -1152,6 +1167,10 @@ const rawApi = {
   // Adding people to a shared server (server/addperson.ts): an admin's own click; root does it (scripts/server/people-request.sh).
   peopleAdmin: () => call<PeopleAdmin>('GET', '/api/people-admin'),
   addPerson: (body: { name: string; login?: string; admin?: boolean }) => call<{ rid: string; id: string }>('POST', '/api/people-admin', body),
+  setPersonAdmin: (id: string, admin: boolean) => call<{ id: string; admin: boolean }>('POST', `/api/people-admin/${encodeURIComponent(id)}`, { admin }),
+  removePerson: (id: string) => call<PersonRemoved>('DELETE', `/api/people-admin/${encodeURIComponent(id)}`),
+  /** A new invite link for a person who has not joined yet (Taskdesk network servers). */
+  newInvite: (id: string) => call<{ code: string; expires: number }>('POST', `/api/people-admin/${encodeURIComponent(id)}/invite`),
   meshRemove: (id: string) => call<{ ok: boolean }>('DELETE', `/api/mesh/devices/${encodeURIComponent(id)}`),
   meshShares: () => call<{ shares: MeshShare[] }>('GET', '/api/mesh/shares'),
   createMeshShare: (body: { port: number; label?: string; people?: string[] }) => call<{ share: MeshShare; path: string; link: string }>('POST', '/api/mesh/shares', body),

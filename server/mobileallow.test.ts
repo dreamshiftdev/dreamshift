@@ -317,6 +317,9 @@ test('Settings › Webhooks, Agent browser and Team on the phone', () => {
     ['POST', '/api/browser/sensitive'],
     ['GET', '/api/people-admin'],
     ['POST', '/api/people-admin'],
+    ['POST', '/api/people-admin/x'],
+    ['DELETE', '/api/people-admin/x'],
+    ['POST', '/api/people-admin/x/invite'],
   ] as const) assert.equal(ok(m, p), true, `${m} ${p}`);
   for (const [m, p] of [
     ['POST', '/api/webhooks/w1'],
@@ -327,7 +330,10 @@ test('Settings › Webhooks, Agent browser and Team on the phone', () => {
     ['POST', '/api/browser/default/import'],
     ['POST', '/api/browser/routes/x'],
     ['DELETE', '/api/people-admin'],
-    ['POST', '/api/people-admin/x'],
+    ['GET', '/api/people-admin/x'],
+    ['DELETE', '/api/people-admin/x/y'],
+    ['POST', '/api/people-admin/x/y'],
+    ['GET', '/api/people-admin/x/invite'],
     ['POST', '/api/people/x'],
   ] as const) assert.equal(ok(m, p), false, `${m} ${p}`);
 });

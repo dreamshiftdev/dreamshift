@@ -108,6 +108,37 @@ export async function joinCode(ctx: Ctx, kind: 'desktop' | 'phone' = 'desktop', 
   return { ok: true, code: `taskdesk://join?${q.toString()}`, control: cfg.control, target, expires: new Date(now + 30 * 60_000).toISOString() };
 }
 
+/**
+ * A new invite link for a person an admin added who has not joined yet (Settings › Team › New invite link; the route
+ * checks the admin's own click and that the person has no device yet). The same one-time desktop code root makes for a
+ * person's first device (mesh.sh --join), so the computer that joins with it is that person's at once, like with root's.
+ */
+export async function inviteCode(personId: string, now = Date.now()): Promise<JoinResult> {
+  const cfg = meshConfig();
+  if (!cfg) return { ok: false, status: 409, error: 'The Taskdesk network is not set up on this server (scripts/server/mesh.sh).' };
+  if (!/^[a-z][a-z0-9-]{0,29}$/.test(personId)) return { ok: false, status: 400, error: 'Forbidden' };
+  const user = meshLogin(personId);
+  const id = await userId(user, true);
+  const key = (await headscale(['preauthkeys', 'create', '--user', String(id), '--expiration', '30m'])) as { key?: string; id?: number | string };
+  if (!key?.key) return { ok: false, status: 502, error: 'Headscale made no key.' };
+  if (key.id != null) rememberKey(String(key.id), { user, kind: 'desktop', at: now });
+  const q = new URLSearchParams({ control: cfg.control, target: cfg.target, key: key.key });
+  return { ok: true, code: `taskdesk://join?${q.toString()}`, control: cfg.control, target: cfg.target, expires: new Date(now + 30 * 60_000).toISOString() };
+}
+
+/** The people (ids) with at least one device on the network: they have joined. No network here: none. */
+export async function peopleWithDevices(): Promise<Set<string>> {
+  if (!meshConfig()) return new Set();
+  const nodes = ((await headscale(['nodes', 'list'])) as HsNode[] | null) ?? [];
+  const out = new Set<string>();
+  for (const n of nodes) {
+    if ((n.tags ?? []).length) continue;
+    const id = personOfMeshLogin(n.user?.name ?? '');
+    if (id) out.add(id);
+  }
+  return out;
+}
+
 // Which keys the person made themselves (key id → user, kind, when; never the key). A computer that joins with one of
 // their desktop keys is theirs by their own click (the code is the person's only, never an agent's), so the channel to
 // it is paired at once instead of asking again (macchannel.ts ownJoin). Kept 30 days, far past a key's 30 minutes.
@@ -187,6 +218,28 @@ export async function removeDevice(ctx: Ctx, id: string): Promise<boolean> {
   if (!mine.some((d) => d.id === id)) return false;
   await headscale(['nodes', 'delete', '--identifier', id]);
   return true;
+}
+
+/**
+ * A person removed from the server (removeperson.ts): every device of theirs leaves the network, then their Headscale
+ * user goes too, with any invite key not used yet. Returns how many devices left. No network here: 0. The caller
+ * (an admin's own click) is checked by the route; the root part (scripts/remove-person.sh) does the same again.
+ */
+export async function removePersonDevices(personId: string): Promise<number> {
+  if (!meshConfig() || !/^[a-z0-9][a-z0-9-]{0,62}$/.test(personId)) return 0;
+  const user = meshLogin(personId);
+  const nodes = ((await headscale(['nodes', 'list'])) as HsNode[] | null) ?? [];
+  let n = 0;
+  for (const node of nodes) {
+    if (node.user?.name !== user || !/^\d+$/.test(String(node.id))) continue;
+    await headscale(['nodes', 'delete', '--identifier', String(node.id)]);
+    n++;
+  }
+  // The user with its keys: an invite link made in the last 30 minutes can no longer join. Best effort (older
+  // Headscale versions name the flag differently); without the person in people.json a device signs in as nobody anyway.
+  const id = await userId(user, false).catch(() => null);
+  if (id) await headscale(['users', 'destroy', '--identifier', id]).catch(() => {});
+  return n;
 }
 
 /** A public SSH host key line we pass on: "<type> <base64>", nothing else (no comment, no options). */
