@@ -60,15 +60,22 @@ test('reads text, flags binary, and refuses a link out of the folder', async () 
 
 test('a file that is not UTF-8 reads as binary, not as lossy text', async () => {
   // Latin-1 "café": the \xe9 byte is not valid UTF-8. Read as text it would come back as U+FFFD and a save
-  // would write the replacement character over the original byte.
-  fs.writeFileSync(path.join(root, 'latin1.txt'), Buffer.from([0x63, 0x61, 0x66, 0xe9, 0x0a]));
-  const l = await readPath(undefined, root, 'latin1.txt');
-  assert.ok(l.kind === 'file' && l.binary && l.text === null);
-  assert.deepEqual([...fs.readFileSync(path.join(root, 'latin1.txt'))], [0x63, 0x61, 0x66, 0xe9, 0x0a]);
-  // The same word in UTF-8 still reads as text.
-  fs.writeFileSync(path.join(root, 'utf8.txt'), 'café\n', 'utf8');
-  const u = await readPath(undefined, root, 'utf8.txt');
-  assert.equal(u.kind === 'file' && u.text, 'café\n');
+  // would write the replacement character over the original byte. In docs/, so the folder listings keep their shape.
+  const latin = path.join(root, 'docs', 'latin1.txt');
+  const utf8 = path.join(root, 'docs', 'utf8.txt');
+  try {
+    fs.writeFileSync(latin, Buffer.from([0x63, 0x61, 0x66, 0xe9, 0x0a]));
+    const l = await readPath(undefined, root, 'docs/latin1.txt');
+    assert.ok(l.kind === 'file' && l.binary && l.text === null);
+    assert.deepEqual([...fs.readFileSync(latin)], [0x63, 0x61, 0x66, 0xe9, 0x0a]);
+    // The same word in UTF-8 still reads as text.
+    fs.writeFileSync(utf8, 'café\n', 'utf8');
+    const u = await readPath(undefined, root, 'docs/utf8.txt');
+    assert.equal(u.kind === 'file' && u.text, 'café\n');
+  } finally {
+    fs.rmSync(latin, { force: true });
+    fs.rmSync(utf8, { force: true });
+  }
 });
 
 test('saves an existing file only, inside the folder', async () => {
