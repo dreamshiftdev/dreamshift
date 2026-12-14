@@ -134,6 +134,8 @@ export function loopGuard(o: { cwd: string; env: Record<string, string>; session
     let changed = false;
     for (const h of hooks) {
       if (!matches(h.matcher, tool)) continue;
+      // Stop during an earlier hook: the abort listener of a hook started now would never fire.
+      if (o.signal?.aborted) return { block: 'Stopped.' };
       const answer = await runHook(h, { session_id: o.sessionId, cwd: o.cwd, hook_event_name: 'PreToolUse', tool_name: tool, tool_input: current }, o);
       if (answer?.block) return { block: answer.block };
       if (answer?.input) (current = answer.input), (changed = true);

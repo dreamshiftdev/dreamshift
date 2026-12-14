@@ -76,7 +76,7 @@ before each of its tool calls (`guard` in `LoopOptions`, `loopGuard`):
   `decision: block`, refuses the call; the model gets the hook's text as the tool's error. `permissionDecision: ask` or
   `defer` refuses it too, since nobody can answer during a loop turn. A JSON answer with
   `hookSpecificOutput.updatedInput` changes the call: the next hooks get the new input, the Bot level is checked on it
-  again, and it is what runs. Other failures let it run.
+  again, and it is what runs. Other failures let it run. Stop kills the running hook and starts none after it.
 - A Bot's level always, also without the team profile: `levelBlock` from `kit/hooks/merge-needs-green.mjs` (below level
   2 no PR merge, below 3 no deploy or publish command).
 - On a Linux server the heavy-job slots wrap a heavy Bash command (`heavyInput`), as for Claude Code.
