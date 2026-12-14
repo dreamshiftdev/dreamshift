@@ -2431,7 +2431,8 @@ export function App() {
             return;
           }
           if (msg.action === "command" && msg.id) {
-            // Commands that leave the open task (next, new, a side chat, …) stay the person's own.
+            // Only view commands (web/stayput.ts AGENT_COMMANDS); settings, approvals and commands that leave the open
+            // task stay the person's own: the window would run them with the person's rights.
             if (agentCommandAllowed(String(msg.id), selectedRef.current))
               window.dispatchEvent(new CustomEvent("taskdesk:cmd", { detail: String(msg.id) }));
           }
@@ -6320,7 +6321,7 @@ export function App() {
               </>
             )}
             <SetGroup title={tr("Bug reports")}>
-              <SetRow label={tr("Report a bug or share an idea")} tip={tr("Best on GitHub: an agent opens the issue and, when it can, the fix as a pull request. Or send it privately to the Taskdesk team; keys, emails, names and addresses are masked")}>
+              <SetRow label={tr("Report a bug or share an idea")} tip={tr("Review a public GitHub issue or send the report privately to the Taskdesk team. Keys, emails, names and addresses are masked.")}>
                 <Button size="sm" onClick={() => void openReport({})} kbd="⇧Q">
                   {tr("Report a bug")}</Button>
               </SetRow>
