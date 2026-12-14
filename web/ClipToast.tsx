@@ -6,6 +6,8 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { api, type Clip } from "./api.ts";
 import { CLIP_EVENT, type ClipMsg, clipAction, clipLine, hereDue, windowClient } from "./clipboard.ts";
 import { useT } from "./i18n.ts";
+import { ariaKeys } from "./keys.ts";
+import { Kbd } from "./ui.tsx";
 
 type DesktopClipboard = { clipboardWrite?: (text: string) => Promise<boolean> };
 const desktop = () => (window as Window & { taskdeskApp?: DesktopClipboard }).taskdeskApp?.clipboardWrite;
@@ -119,8 +121,8 @@ export function ClipToast({ flash }: { flash: (text: string) => void }) {
     <div className="toast clip-toast" role="status">
       {tr("Text from an agent to copy: {what}", { what: clipLine(offer) })}
       {/* design-lint: allow the toast's own buttons (.toast-btn, the same as Toast.tsx) */}
-      <button type="button" className="toast-btn go" onClick={() => void copy()} data-tip={tr("Copy to your clipboard · ⌥⇧C")}>
-        {tr("Copy")} <kbd>⌥⇧C</kbd>
+      <button type="button" className="toast-btn go" onClick={() => void copy()} data-tip={tr("Copy to your clipboard · ⌥⇧C")} aria-keyshortcuts={ariaKeys("⌥⇧C")}>
+        {tr("Copy")} <Kbd hint>⌥⇧C</Kbd>
       </button>
       {/* design-lint: allow the toast's own buttons (.toast-btn, the same as Toast.tsx) */}
       <button type="button" className="toast-btn" onClick={() => setOffer(null)} data-tip={tr("Not now")}>
