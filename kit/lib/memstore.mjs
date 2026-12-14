@@ -107,7 +107,16 @@ const unquote = (v) => {
   if ((v.startsWith('"') && v.endsWith('"')) || (v.startsWith("'") && v.endsWith("'"))) return v.slice(1, -1).replace(/\\"/g, '"')
   return v
 }
-const yamlValue = (v) => (/^[\w./@~ -]*$/.test(v) && !/^\s|\s$/.test(v) && v !== '' ? v : JSON.stringify(v))
+const yamlValue = (v) =>
+  /^[\w./@~ -]*$/.test(v) &&
+  !/^\s|\s$/.test(v) &&
+  v !== '' &&
+  !/^[-@~]/.test(v) &&
+  !/^(?:true|false|yes|no|on|off|y|n|null|~)$/i.test(v) &&
+  !/^-?\d+(?:\.\d+)?$/.test(v) &&
+  !/^\d{4}-\d{2}-\d{2}/.test(v)
+    ? v
+    : JSON.stringify(v)
 
 /** { name, description, type, updated, source, project }, body → the file's text. */
 export function renderNote(meta, body) {
