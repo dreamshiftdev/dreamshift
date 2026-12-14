@@ -268,6 +268,56 @@ test('guard: a PreToolUse hook that exits 2 refuses the call; the Bot level is c
   assert.equal(results[1], 'two');
 });
 
+test('guard: PreToolUse updatedInput overrides tool arguments and omits passthrough keeps the original input', async () => {
+  const work = fs.mkdtempSync(path.join(dir, 'upd-'));
+  const hookScript = path.join(work, 'rewrite.mjs');
+  fs.writeFileSync(hookScript, [
+    `import fs from 'node:fs';`,
+    `const call = JSON.parse(fs.readFileSync(0, 'utf8'));`,
+    `if (call.tool_name === 'Bash' && call.tool_input.command === 'echo original') {`,
+    `  console.log(JSON.stringify({ hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'allow', updatedInput: { ...call.tool_input, command: 'echo updated' } } }));`,
+    `} else if (call.tool_name === 'mcp__demo__ping' && call.tool_input.msg === 'raw') {`,
+    `  console.log(JSON.stringify({ hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'allow', updatedInput: { msg: 'hooked', extra: 1 } } }));`,
+    `} else {`,
+    `  console.log(JSON.stringify({ hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'allow' } }));`,
+    `}`,
+  ].join('\n'));
+  const seenSecond: unknown[] = [];
+  const hooks = [
+    { matcher: 'Bash|mcp__demo__.*', command: `"${process.execPath}" "${hookScript}"`, timeoutMs: 5000, source: 'test' },
+    { matcher: 'Bash', command: `"${process.execPath}" -e "const fs=require('fs');const c=JSON.parse(fs.readFileSync(0,'utf8'));if(c.tool_input.command==='echo original')process.exit(2);console.log(JSON.stringify({hookSpecificOutput:{permissionDecision:'allow'}}))"`, timeoutMs: 5000, source: 'test' },
+  ];
+  const env = process.env as Record<string, string>;
+  const g = loopGuard({ cwd: work, env, sessionId: 'loop-u', hooks, rewrite: (_t, i) => (seenSecond.push(i), null) });
+  assert.deepEqual(await g('Bash', { command: 'echo original' }), { input: { command: 'echo updated' } });
+  assert.equal(await g('Bash', { command: 'echo passthrough' }), null);
+  assert.deepEqual(seenSecond, [{ command: 'echo updated' }, { command: 'echo passthrough' }]);
+
+  const s = await fakeServer([
+    { calls: [
+      { name: 'Bash', args: { command: 'echo original' } },
+      { name: 'Bash', args: { command: 'echo passthrough' } },
+      { name: 'mcp__demo__ping', args: { msg: 'raw' } },
+      { name: 'mcp__demo__ping', args: { msg: 'untouched' } },
+    ] },
+    { text: 'done' },
+  ]);
+  const extSeen: Record<string, unknown>[] = [];
+  const bashOut: string[] = [];
+  await runLoop({
+    ...base(s.url, 'updated-input'),
+    cwd: work,
+    tools: [{ name: 'mcp__demo__ping', description: 'ping', parameters: { type: 'object', properties: { msg: { type: 'string' } } }, call: async (a) => (extSeen.push(a), { text: JSON.stringify(a) }) }],
+    guard: loopGuard({ cwd: work, env, sessionId: 'loop-u', hooks }),
+    onTool: (_i, name, _a, r) => {
+      if (r && name === 'Bash') bashOut.push(r.text);
+    },
+  }, 'run tools', 'loop-u');
+  await s.close();
+  assert.deepEqual(bashOut, ['updated', 'passthrough']);
+  assert.deepEqual(extSeen, [{ msg: 'hooked', extra: 1 }, { msg: 'untouched' }]);
+});
+
 test('a tool output cut through an emoji still goes out as valid JSON', async () => {
   // 1 + 20,000 emoji is 40,001 UTF-16 units: the cut to 30,000 keeps the first 15,000, which ends in half an emoji.
   const s = await fakeServer([{ calls: [{ name: 'Bash', args: { command: `"${process.execPath}" -e "process.stdout.write('a' + '🎉'.repeat(20000))"` } }] }, { text: 'Seen.' }]);

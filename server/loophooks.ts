@@ -62,9 +62,9 @@ export function matches(matcher: string | undefined, tool: string): boolean {
   }
 }
 
-/** Runs one hook command: why it refuses the call, or null. A hook that fails otherwise (exit 1, a timeout) lets the
- *  call run, as in Claude Code. */
-export function runHook(h: HookEntry, payload: Record<string, unknown>, o: { cwd: string; env?: Record<string, string>; signal?: AbortSignal }): Promise<string | null> {
+/** Runs one hook command: refusal reason or updated tool input, else null. A hook that fails otherwise (exit 1, a
+ *  timeout) lets the call run, as in Claude Code. */
+export function runHook(h: HookEntry, payload: Record<string, unknown>, o: { cwd: string; env?: Record<string, string>; signal?: AbortSignal }): Promise<GuardAnswer> {
   return new Promise((resolve) => {
     let out = '';
     let err = '';
@@ -78,19 +78,25 @@ export function runHook(h: HookEntry, payload: Record<string, unknown>, o: { cwd
     child.stdin.end(JSON.stringify(payload));
     child.on('error', () => done(null));
     child.on('close', (code) => {
-      if (code === 2) return done(err.trim() || out.trim() || 'Blocked by a hook.');
+      if (code === 2) return done({ block: err.trim() || out.trim() || 'Blocked by a hook.' });
       if (code === 0) {
         try {
-          const j = JSON.parse(out) as { decision?: string; reason?: string; hookSpecificOutput?: { permissionDecision?: string; permissionDecisionReason?: string } };
-          if (j.hookSpecificOutput?.permissionDecision === 'deny') return done(j.hookSpecificOutput.permissionDecisionReason || 'Blocked by a hook.');
-          if (j.decision === 'block') return done(j.reason || 'Blocked by a hook.');
+          const j = JSON.parse(out) as {
+            decision?: string;
+            reason?: string;
+            hookSpecificOutput?: { permissionDecision?: string; permissionDecisionReason?: string; updatedInput?: unknown };
+          };
+          if (j.hookSpecificOutput?.permissionDecision === 'deny') return done({ block: j.hookSpecificOutput.permissionDecisionReason || 'Blocked by a hook.' });
+          if (j.decision === 'block') return done({ block: j.reason || 'Blocked by a hook.' });
+          const updated = j.hookSpecificOutput?.updatedInput;
+          if (updated && typeof updated === 'object' && !Array.isArray(updated)) return done({ input: updated as Record<string, unknown> });
         } catch {
           /* plain output */
         }
       }
       done(null);
     });
-    function done(v: string | null) {
+    function done(v: GuardAnswer) {
       clearTimeout(timer);
       o.signal?.removeEventListener('abort', stop);
       resolve(v);
@@ -100,8 +106,8 @@ export function runHook(h: HookEntry, payload: Record<string, unknown>, o: { cwd
 
 /**
  * The loop's guard for one session: before each tool call, the Bot level, then every matching hook (in order; the
- * first refusal wins), then `rewrite` (the heavy-job slots) for what may run. `tool` is the name Claude Code would
- * see (Bash, Edit, mcp__server__tool).
+ * first refusal wins and `updatedInput` flows on), then `rewrite` (the heavy-job slots) for what may run. `tool` is
+ * the name Claude Code would see (Bash, Edit, mcp__server__tool).
  */
 export function loopGuard(o: { cwd: string; env: Record<string, string>; sessionId: string; botLevel?: string; hooks?: HookEntry[]; rewrite?: (tool: string, input: Record<string, unknown>) => Record<string, unknown> | null; signal?: AbortSignal }) {
   const hooks = o.hooks ?? preToolHooks(o.cwd);
@@ -109,12 +115,19 @@ export function loopGuard(o: { cwd: string; env: Record<string, string>; session
     const call = { tool_name: tool, tool_input: input, cwd: o.cwd };
     const level = levelBlock(call, o.botLevel ?? '');
     if (level) return { block: `Blocked by taskdesk (merge-needs-green): ${level}` };
+    let cur = input;
+    let changed = false;
     for (const h of hooks) {
       if (!matches(h.matcher, tool)) continue;
-      const why = await runHook(h, { session_id: o.sessionId, cwd: o.cwd, hook_event_name: 'PreToolUse', tool_name: tool, tool_input: input }, o);
-      if (why) return { block: why };
+      const r = await runHook(h, { session_id: o.sessionId, cwd: o.cwd, hook_event_name: 'PreToolUse', tool_name: tool, tool_input: cur }, o);
+      if (r?.block) return { block: r.block };
+      if (r?.input) {
+        cur = r.input;
+        changed = true;
+      }
     }
-    const next = o.rewrite?.(tool, input);
-    return next ? { input: next } : null;
+    const next = o.rewrite?.(tool, cur);
+    if (next) return { input: next };
+    return changed ? { input: cur } : null;
   };
 }
