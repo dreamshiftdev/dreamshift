@@ -3,8 +3,9 @@
 // no-ai-attribution, pinned-installs, merge-needs-green, private-scan, … from `taskdesk setup`); the loop runs the
 // same commands the same way: the call as JSON on stdin, exit 2 (or a JSON "deny"/"block" answer) refuses it with the
 // hook's text; "ask"/"defer" refuse it too, since nobody can answer during a loop turn. On top, a Bot's level is
-// always checked in process (`levelBlock`, the rule merge-needs-green runs as a hook), so a Bot below level 2 or 3 never merges or deploys, also without the team profile. And on a server the
-// heavy-job slots wrap a heavy Bash command (heavy.ts), as for Claude Code. Tests: agentloop.test.ts.
+// always checked in process (`levelBlock`, the rule merge-needs-green runs as a hook), so a Bot below level 2 or 3
+// never merges or deploys, also without the team profile. And on a server the heavy-job slots wrap a heavy Bash
+// command (heavy.ts), as for Claude Code. Tests: agentloop.test.ts.
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
