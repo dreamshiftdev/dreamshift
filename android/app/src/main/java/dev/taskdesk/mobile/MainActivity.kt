@@ -147,6 +147,8 @@ class MainActivity : ComponentActivity() {
                 val issues by store.issues.collectAsState()
                 /** The server's welcome tour: asked once per launch and server after the pairing (GET /api/onboarding). */
                 var tour by rememberSaveable { mutableStateOf(false) }
+                // The tour opened again from Settings › App (a finished tour starts over instead of closing).
+                var tourReplay by rememberSaveable { mutableStateOf(false) }
                 var tourChecked by rememberSaveable { mutableStateOf<String?>(null) }
                 LaunchedEffect(pairing) {
                     val pr = pairing
@@ -340,7 +342,8 @@ class MainActivity : ComponentActivity() {
                         // The server's welcome tour after the pairing (once per launch while it is not finished).
                         tour && pairing != null && !pairing!!.isDemo -> OnboardingScreen(
                             Api(pairing!!), shared = me?.multiplayer == true, adds = me?.let { it.addsAccounts ?: it.multiplayer } ?: true,
-                            onFinish = { task -> tour = false; if (task != null) { store.setTab(Store.Tab.TASKS); store.refresh(); store.open(task) } },
+                            replay = tourReplay,
+                            onFinish = { task -> tour = false; tourReplay = false; if (task != null) { store.setTab(Store.Tab.TASKS); store.refresh(); store.open(task) } },
                         )
                         preview != null && pairing != null && (split == null || open == null) ->
                             dev.taskdesk.mobile.ui.PreviewScreen(preview!!, pairing!!.takeUnless { it.isDemo }?.let { Api(it) }, pairing!!.isDemo) { preview = null }
@@ -578,7 +581,7 @@ class MainActivity : ComponentActivity() {
                                             switchAccount = if (accounts.isNotEmpty()) ({ accountSwitch = "settings" }) else null,
                                             computer = if (pairing?.isDemo != true && (macPage?.side == "server" && macPage?.paired != null || vaultPage?.mac != null)) ({ subpage.value = "mac" }) else null,
                                             askUpdate = if (pairing?.isDemo == true) null else ({ b -> Api(pairing!!).askServerUpdate(b) }),
-                                            tour = { tour = true },
+                                            tour = { tourReplay = true; tour = true },
                                             loadServer = if (pairing?.isDemo == true) null else ({ dev.taskdesk.mobile.ui.loadServer(Api(pairing!!), dev.taskdesk.mobile.ui.appBuild(this@MainActivity), dev.taskdesk.mobile.ui.appVersionName(this@MainActivity)) }),
                                             loadCare = if (pairing?.isDemo == true) null else ({ Api(pairing!!).care() }),
                                             setCare = if (pairing?.isDemo == true) null else ({ body -> Api(pairing!!).setCare(body) }),
