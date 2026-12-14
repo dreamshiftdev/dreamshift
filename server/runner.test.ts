@@ -1050,6 +1050,18 @@ test('all Claude accounts already limited before a turn starts: falls back to a 
     assert.equal(store.getTask(left.id)!.provider, 'codex-fb', 'back on Codex');
     assert.equal(store.getTask(left.id)!.model, 'gpt-test');
     assert.equal(store.getTask(left.id)!.limitFrom, null);
+
+    // A Claude model kept for Codex (a limit that ended while the task went back to Claude stored one): Codex gets its
+    // own default instead, else every turn there fails and the task bounces between providers.
+    const stale = ownTask('sam');
+    store.updateTask(stale.id, { provider: undefined, model: 'opus', limitFrom: { provider: 'codex-fb', model: 'claude-opus-5-5' } });
+    returnFromLimit();
+    assert.equal(store.getTask(stale.id)!.provider, 'codex-fb', 'back on Codex');
+    assert.equal(store.getTask(stale.id)!.model, '', 'the Codex default, not the Claude model');
+    const { fitModel } = await import('./runner.ts');
+    const { getProvider } = await import('./providers.ts');
+    assert.equal(fitModel(getProvider('codex-fb'), 'gpt-test'), 'gpt-test');
+    assert.equal(fitModel(getProvider('claude'), 'claude-opus-5-5'), 'claude-opus-5-5');
   } finally {
     fs.rmSync(path.join(data, 'providers.json'), { force: true });
     delete process.env.TASKDESK_CODEX_SYSTEM_CHECK;

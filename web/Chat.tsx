@@ -40,7 +40,7 @@ import { record } from "./undo.ts";
 import { isServerMode } from "./mode.ts";
 import { WidgetCard } from "./Widget.tsx";
 import { widgetVersions } from "./widget.ts";
-import { appPage, linkChoice, openLink, openLinkAs, previewLink } from "./links.ts";
+import { appPage, linkChoice, openExternal, openLink, openLinkAs, previewLink, safeHref } from "./links.ts";
 import { LinkChoicePopup } from "./LinkChoice.tsx";
 import { Lightbox, isVideo, mediaSrc } from "./Lightbox.tsx";
 import { providerCliName, useModels } from "./Models.tsx";
@@ -609,8 +609,11 @@ export function MediaList({ paths, tiles, picked, captions }: { paths: string[];
 
 export function LinkChips({ links: all }: { links: Link[] }) {
   const tr = useT();
-  // Artifacts get their own card above.
-  const links = all.filter((l) => !isArtifact(l.url));
+  // Artifacts get their own card above; unsafe URL schemes (javascript:, data:, …) are dropped.
+  const links = all.flatMap((l) => {
+    const url = safeHref(l.url);
+    return url && !isArtifact(url) ? [{ label: l.label, url }] : [];
+  });
   if (!links.length) return null;
   // A page of Taskdesk itself (#/settings/connectors, #/todos, …): opens here in the app. As a web link it went to a new
   // window or the server browser, where nothing opened.
@@ -631,8 +634,8 @@ export function LinkChips({ links: all }: { links: Link[] }) {
       </>
     );
   }
-  // Server mode: a click asks where to open the link (the server browser or the browser on this device), unless the
-  // person told it to remember. ⌥-click or a right click always asks.
+  // Server mode: a click asks where to open the link (the server browser, the browser on this device or, in the
+  // desktop app, the preview), unless the person told it to remember. ⌥-click or a right click always asks.
   if (isServerMode()) return <ChoiceChips links={links} />;
   return (
     <div className="links" data-tip={tr("All links of this task · L")}>
@@ -1103,12 +1106,13 @@ function actTime(at: number): string {
 function PageCard({ ev }: { ev: Ev<"activity"> }) {
   const tr = useT();
   const [copied, setCopied] = useState(false);
-  const url = ev.url ?? "";
-  let host = url;
+  const url = safeHref(ev.url) ?? "";
+  let host = url || ev.url || "";
   try {
-    host = new URL(url).host || url;
+    host = new URL(url).host || host;
   } catch {}
   const open = () => {
+    if (!url) return;
     if (ev.where === "browser" && isServerMode()) openLinkAs(url, "server");
     else if (!previewLink({ label: ev.label ?? "", url })) openLink(url);
   };
@@ -1121,9 +1125,11 @@ function PageCard({ ev }: { ev: Ev<"activity"> }) {
           {ev.where === "browser" ? tr("{host}, opened in the browser", { host }) : tr("{host}, opened in the preview", { host })} · {actTime(ev.at)}
         </span>
       </span>
-      <Button size="sm" onClick={open}>
-        {tr("Open")}
-      </Button>
+      {url && (
+        <Button size="sm" onClick={open}>
+          {tr("Open")}
+        </Button>
+      )}
       <span className="pgc-more">
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
@@ -1132,12 +1138,14 @@ function PageCard({ ev }: { ev: Ev<"activity"> }) {
             </IconButton>
           </DropdownMenuTrigger>
           <DropdownMenuContent>
-            <DropdownMenuItem onSelect={() => void navigator.clipboard.writeText(url).then(() => { setCopied(true); setTimeout(() => setCopied(false), 1500); })}>
+            <DropdownMenuItem onSelect={() => void navigator.clipboard.writeText(url || ev.url || "").then(() => { setCopied(true); setTimeout(() => setCopied(false), 1500); })}>
               <I.copy /> {tr("Copy link")}
             </DropdownMenuItem>
-            <DropdownMenuItem onSelect={() => window.open(url, "_blank", "noreferrer")}>
-              <I.external /> {tr("Open in a new tab")}
-            </DropdownMenuItem>
+            {url && (
+              <DropdownMenuItem onSelect={() => void openExternal(url, "noreferrer")}>
+                <I.external /> {tr("Open in a new tab")}
+              </DropdownMenuItem>
+            )}
           </DropdownMenuContent>
         </DropdownMenu>
         {copied && <span className="pgc-copied">{tr("Copied")}</span>}

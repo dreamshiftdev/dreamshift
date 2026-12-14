@@ -103,7 +103,8 @@ export function tierModels(kind: Kind, models: TierModel[]): { strong: string; f
   const def = list.find((m) => m.isDefault);
   const fast =
     (def && def.id !== strong?.id ? def : undefined) ??
-    list.find((m) => /flash|\bcarbon\b|\bmini\b|\blite\b|\bhydrogen\b/i.test(idLabel(m)) && m.id !== strong?.id);
+    list.find((m) => /flash|\bcarbon\b|\bmini\b|\blite\b|\bhydrogen\b/i.test(idLabel(m)) && m.id !== strong?.id) ??
+    list.find((m) => /\bfast\b/i.test(m.description ?? '') && m.id !== strong?.id);
   return { strong: strong?.id ?? def?.id ?? '', fast: fast?.id ?? def?.id ?? strong?.id ?? '' };
 }
 

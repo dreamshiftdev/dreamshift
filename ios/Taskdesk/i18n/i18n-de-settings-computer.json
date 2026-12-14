@@ -66,5 +66,17 @@
   "Working · {n} sessions": "Arbeitet · {n} Sitzungen",
   "Actions": "Aktionen",
   "Switch to": "Wechseln zu",
-  "Map of the environments": "Karte der Umgebungen"
+  "Map of the environments": "Karte der Umgebungen",
+ "Update & reload extension": "Erweiterung aktualisieren und neu laden",
+ "Developer install on your computer": "Entwickler-Installation auf deinem Computer",
+ "Copy connect code": "Verbindungscode kopieren",
+ "Lets agents see and drive your real Chrome tabs in the background through browser_mac (several agents at once, per-tab claims, never steals focus).": "Lässt Agenten deine echten Chrome-Tabs im Hintergrund über browser_mac sehen und steuern (mehrere Agenten gleichzeitig, Tabs pro Agent, nimmt nie den Fokus).",
+ "Install the Taskdesk extension, click its button in Chrome's toolbar and paste this code (valid 10 minutes, once):": "Installiere die Taskdesk-Erweiterung, klicke auf ihren Button in der Chrome-Symbolleiste und füge diesen Code ein (10 Minuten gültig, einmal):",
+ "Click the Taskdesk button in Chrome's toolbar and paste this code (valid 10 minutes, once):": "Klicke auf den Taskdesk-Button in der Chrome-Symbolleiste und füge diesen Code ein (10 Minuten gültig, einmal):",
+ "Extension ready. In the Chrome window that opened: 1) switch on Developer mode (top right), 2) drag the chrome-extension folder from Finder onto the page (or click Load unpacked).": "Erweiterung bereit. Im geöffneten Chrome-Fenster: 1) Entwicklermodus einschalten (oben rechts), 2) den Ordner chrome-extension aus dem Finder auf die Seite ziehen (oder auf „Entpackte Erweiterung laden“ klicken).",
+ "Extension files written. Open chrome://extensions in Chrome, switch on Developer mode (top right), and click Load unpacked on:": "Dateien der Erweiterung geschrieben. Öffne chrome://extensions in Chrome, schalte den Entwicklermodus ein (oben rechts) und klicke auf „Entpackte Erweiterung laden“ für:",
+ "Extension updated and reloaded in Chrome.": "Erweiterung aktualisiert und in Chrome neu geladen.",
+ "Disconnected and rotated the token. Click Connect to link again.": "Getrennt und Token erneuert. Klicke auf Verbinden, um neu zu verknüpfen.",
+ "agent #{id}": "Agent #{id}",
+ "Agents can no longer use your Chrome. Connect it again with Connect.": "Agenten können dein Chrome nicht mehr nutzen. Verbinde es mit Verbinden wieder."
 }

@@ -365,9 +365,11 @@ export function allowed(method: string, parts: string[]): boolean {
   // "Move to a protected vault…" (a free vault's suggested items into a protected one, routes/passwords.ts move-many)
   // reads the suggestions only, never the item list.
   if (parts[1] === 'passwords') return (parts.length === 2 && method === 'GET') || (parts.length === 4 && method === 'GET' && parts[3] === 'suggestions') || (parts.length === 3 && method === 'POST' && ['vault', 'preview', 'import', 'copy', 'stop-sync', 'rename', 'delete-vault', 'move-many'].includes(parts[2]));
-  // Settings › Agent browser › Your Chrome: whether the Chrome extension is connected, Reload and Disconnect (connecting
-  // and installing it happen on the computer).
-  if (parts[1] === 'chromebridge') return (parts.length === 2 && method === 'GET') || (parts.length === 3 && (parts[2] === 'reload' || parts[2] === 'rotate') && method === 'POST');
+  // Settings › Agent browser › Your Chrome: whether the Chrome extension is connected, Reload and Disconnect, a connect
+  // code for the computer's Chrome, and Developer install / Update & reload, which the person's own paired computer runs
+  // (routes/browser.ts: the person only, never an agent; the computer is the person's own, macchannel.ts connFor).
+  // The tabs and the extension's .zip stay off: the tabs are an agent's call, the file is for the computer itself.
+  if (parts[1] === 'chromebridge') return (parts.length === 2 && method === 'GET') || (parts.length === 3 && ['reload', 'rotate', 'code', 'install'].includes(parts[2]) && method === 'POST');
   // Settings › Your computer › Import from your computer: what the computer has (connectors, keys, memory, rules, git),
   // a fresh scan and the import of the parts the person picked (routes/computerimport.ts).
   if (parts[1] === 'import-computer') return (parts.length === 2 && method === 'GET') || (parts.length === 3 && (parts[2] === 'scan' || parts[2] === 'run') && method === 'POST');
@@ -376,8 +378,10 @@ export function allowed(method: string, parts: string[]): boolean {
   // POST: add a provider from the phone (below).
   if (parts[1] === 'providers' && parts.length === 2) return method === 'GET' || method === 'POST';
   // Settings › AI cost: what you pay, by provider, per day, person and task (read only; the route scopes it: admins
-  // see everyone, others their own tasks). Picking an account's plan (POST /api/usage/plan) stays on the web.
+  // see everyone, others their own tasks), and By provider › Pick plan of a Claude account (POST /api/usage/plan; the
+  // route lets only admins, or the single person outside a shared server, set it).
   if (parts[1] === 'usage' && parts.length === 2) return method === 'GET';
+  if (parts[1] === 'usage' && parts.length === 3 && parts[2] === 'plan') return method === 'POST';
   // The models of every provider (ids and labels only): the model picker of a new task and of a task.
   if (parts[1] === 'models' && parts.length === 2) return method === 'GET';
   // The limit row of a task (pending 'limit'): put an account first ("Switch account") and, for a login Claude

@@ -374,7 +374,9 @@ const BEAT_MS = 25_000;
 const SILENT_MS = 75_000;
 /** What the Mac told about itself (hello, then every minute): what it can do, its home folder, memory and load. */
 export type MacInfo = { caps: string[]; home: string | null; /** Its own install's update channel (hello, stats): a Mac's service, or the Windows and Linux desktop app. */ channel?: 'stable' | 'beta' | 'edge'; /** Its service's port and Node (an agent's tool bridges there, cap mcp-relay). */ port?: number; node?: string; guard?: { on: boolean; paired: boolean; phone?: string; mac: string; grants?: string[] }; memTotalMb?: number; memAvailableMb?: number; cpus?: number; load?: number; cpuPct?: number; diskFree?: number; diskTotal?: number; /** Claude Code there (claudefromcomputer.ts `claudeOfConfig`): installed, signed in
- *  with a Claude account (its config names one; no secret is read), and that account's email. Sent with hello and stats. */ claude?: ClaudeThere };
+ *  with a Claude account (its config names one; no secret is read), and that account's email. Sent with hello and stats. */ claude?: ClaudeThere; /** The loopback port of the desktop app's
+ *  Chrome relay there on the Taskdesk network (electron/chromerelay.cjs), so the phone app can make a connect code
+ *  for that computer's Chrome (chromebridge.ts phoneBridgeUrl). Sent with hello and stats. */ chromePort?: number };
 type Conn = { ws: WebSocket; person: string | null; node: MacNode; host: string; version: string; agent: string | null; ready: boolean; procs: Map<string, MacProc>; since: number; info: MacInfo };
 /** Live connections per person (person key → mac node id → Conn). */
 const conns = new Map<string, Map<string, Conn>>();
@@ -1655,8 +1657,16 @@ function macInfo(m: Partial<Record<keyof MacInfo, unknown>>): Partial<MacInfo> {
   for (const k of ['memTotalMb', 'memAvailableMb', 'cpus', 'load', 'cpuPct', 'diskFree', 'diskTotal'] as const) if (num(m[k]) !== undefined) out[k] = num(m[k]);
   const cl = claudeThereOf(m.claude);
   if (cl) out.claude = cl;
+  if (Number.isInteger(m.chromePort) && (m.chromePort as number) >= 1024 && (m.chromePort as number) <= 65535) out.chromePort = m.chromePort as number;
   return out;
 }
+
+/** The Chrome relay port the person's computer (`macId`, else the default one) said, or null: offline, no relay
+ *  (not on the Taskdesk network) or an app too old to say. */
+export const computerChromePort = (person: string | null, macId?: string | null): number | null => {
+  const c = connFor(person, macId ?? undefined);
+  return c?.ready ? (c.info.chromePort ?? null) : null;
+};
 
 /** What Claude Code is on a connected computer (its hello and stats), or null: offline, or an app too old to say. */
 export const computerClaude = (person: string | null, macId: string): ClaudeThere | null => {

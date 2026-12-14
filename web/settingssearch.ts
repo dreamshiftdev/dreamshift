@@ -113,7 +113,7 @@ export const SETTINGS_INDEX: SettingsEntry[] = [
   { section: "app", label: "Sidebar", words: "hidden rows hide show unhide restore navigation" }, // i18n-ignore
   ...SIDE_ROWS.map((row): SettingsEntry => ({ section: "app", label: SIDE_ROW_NAME[row], group: "Sidebar", words: "sidebar hide show unhide restore" })), // i18n-ignore
   { section: "app", label: "Links", words: "open links browser" }, // i18n-ignore
-  { section: "app", label: "Open links in", group: "Links", words: "links browser server browser this device ask", only: ["server"] }, // i18n-ignore
+  { section: "app", label: "Open links in", group: "Links", words: "links browser server browser this device ask in the app preview", only: ["server"] }, // i18n-ignore
   { section: "app", label: "Help" }, // i18n-ignore
   { section: "app", label: "Welcome tour", group: "Help", words: "onboarding intro tutorial start" }, // i18n-ignore
   { section: "app", label: "Privacy policy", group: "Help", words: "privacy data protection gdpr dsgvo policy legal" }, // i18n-ignore

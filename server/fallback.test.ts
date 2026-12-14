@@ -92,6 +92,12 @@ test('tierModels: strong and fast of each subscription from its own list', () =>
     { id: 'gpt-6-luna', description: 'Fast and affordable model for easier tasks.' },
   ];
   assert.deepEqual(tierModels('codex', codex), { strong: 'gpt-6.2-astra', fast: 'gpt-6.2-sol' });
+  const codexDefaultStrong = [
+    { id: 'gpt-6.3-astra', description: 'Our most capable and intuitive model.', isDefault: true },
+    { id: 'gpt-6.2-sol', description: 'Fast, go-to model for coding and everyday work.' },
+    { id: 'gpt-6-luna', description: 'Fast and affordable model for easier tasks.' },
+  ];
+  assert.deepEqual(tierModels('codex', codexDefaultStrong), { strong: 'gpt-6.3-astra', fast: 'gpt-6.2-sol' });
   const gemini = [{ id: 'gemini-4-flash', label: 'Gemini 4 Flash' }, { id: 'gemini-4-pro', label: 'Gemini 4 Pro' }];
   assert.deepEqual(tierModels('antigravity', gemini), { strong: 'gemini-4-pro', fast: 'gemini-4-flash' });
   const gemini4 = [

@@ -315,8 +315,19 @@ async function modelOn(to: Provider, task: Task): Promise<string> {
 /** Where a task that moves because of a limit goes back to: the subscription it was on first (kept across hops); none
  *  when it moves back there now. */
 function backOf(task: Task, from: Provider, to: Provider, until?: number): Task['limitFrom'] {
-  const first = task.limitFrom ?? (subscriptionOf(from, task.owner ?? null) ? { provider: from.id, model: task.model, ...(until ? { until } : {}) } : null);
+  // The task's model belongs to `from` only while the task is still on it: one that moved meanwhile (returnFromLimit
+  // while a limited turn ended) holds the other provider's model, and Codex then got a Claude model on every return.
+  const model = (task.provider || 'claude') === from.id ? task.model : fitModel(from, '');
+  const first = task.limitFrom ?? (subscriptionOf(from, task.owner ?? null) ? { provider: from.id, model, ...(until ? { until } : {}) } : null);
   return first && first.provider !== to.id ? first : null;
+}
+
+/** A model that `p` can run: a Claude model kept for Codex or Antigravity (an older limit race stored one) becomes the
+ *  provider's default, else every turn there fails and the task bounces between providers. */
+export function fitModel(p: Provider, model: string): string {
+  const engine = engineOf(p);
+  if ((engine === 'codex' || engine === 'antigravity') && /^(claude-|opus$|sonnet$|haiku$|fable$)/i.test(model)) return p.models[0] ?? KINDS[p.kind].models[0] ?? '';
+  return model;
 }
 
 /** The Claude Code process ended without a reason we know (a bare "exited with code 1": a crash, an OOM kill, a cut
@@ -4089,8 +4100,16 @@ async function settleTurn(taskId: string, run: Run) {
       if (from.kind !== 'claude') providerLimits.mark(owner, from.id, until);
       const to = transientFallback ?? await pickSubscription(task, from.id);
       if (newerStarted(taskId, run)) return;
+      const cur = getTask(taskId) ?? task;
+      // Moved back to its own provider while this limited turn ended (returnFromLimit): it goes on there, no move.
+      if ((cur.provider || 'claude') !== from.id && cur.status !== 'archived') {
+        const here = getProvider(cur.provider);
+        const text = `${from.name} ran out of quota (${outcome.limit.text.replace(/\.?$/, '')}). This task is back on ${here.name}. Continue where you stopped.`;
+        addEvent(taskId, { kind: 'user', text, by: 'system', mode: 'continue' });
+        await runTurn(cur, text, 'continue', 'system');
+        return;
+      }
       if (to) {
-        const cur = getTask(taskId) ?? task;
         const model = await modelOn(to, cur);
         const back = backOf(cur, from, to, from.kind === 'claude' && !isServer() ? until : undefined);
         updateTask(taskId, { provider: to.id === 'claude' ? undefined : to.id, model, limitResetsAt: null, limitFrom: back ?? null });
@@ -5847,7 +5866,7 @@ export function returnFromLimit(): number {
     const room = back.kind === 'claude' ? (isServer() ? claudeReadyFor(owner) : !!(t.limitFrom.until && Date.now() >= t.limitFrom.until)) : !providerLimits.limited(owner, back.id) && looksReady(back, owner);
     if (!room) continue;
     // updateTask can change `t` in place: read the model before limitFrom is cleared.
-    const model = t.limitFrom.model;
+    const model = fitModel(back, t.limitFrom.model);
     updateTask(t.id, { provider: back.id === 'claude' ? undefined : back.id, model, limitFrom: null });
     activity(t.id, 'provider', `Back on ${back.name}${model ? ` (${model})` : ''}: it has room again`);
     // It waited for a limit on the other provider too: it goes on now.

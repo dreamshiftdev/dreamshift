@@ -2,8 +2,9 @@ import SwiftUI
 
 /// Settings › AI cost of the web (web/Usage.tsx) on the phone: what you pay (plans + pay per use), by provider, and the
 /// work per day (stacked by provider), per person (admins on a shared server) and per task, from GET /api/usage (read only; admins
-/// see everyone, others their own tasks). The split comes from the server (server/usagelog.ts `costSplit`). Picking a
-/// Claude account's plan stays on the web. The pure parts (`UsageReport`) are tested in UsageReportTests.swift.
+/// see everyone, others their own tasks). The split comes from the server (server/usagelog.ts `costSplit`). By provider
+/// has the web's Pick plan for a Claude account whose plan Anthropic does not say (POST /api/usage/plan; admins, or the
+/// single person outside a shared server), and a task of Per task opens it. The pure parts (`UsageReport`) are tested in UsageReportTests.swift.
 struct UsageSummary: Codable {
     struct Total: Codable { var cost: Double; var paid: Double; var perUse: Double?; var subscriptions: Double?; var calls: Double; var tokens: Double? }
     struct Fee: Codable, Identifiable {
@@ -21,7 +22,11 @@ struct UsageSummary: Codable {
         var inPeriod: Double
     }
     /// `stale`: the list is older than 3 days (every refresh failed); its last prices still count, with a note.
-    struct PlanList: Codable { var source: String; var fetched: Double?; var error: String?; var stale: Bool? }
+    struct PlanList: Codable {
+        /// One plan of the vendor's price list (server/fees.ts): what Pick plan offers.
+        struct Plan: Codable, Identifiable { var id: String; var name: String; var monthly: Double }
+        var source: String; var fetched: Double?; var error: String?; var stale: Bool?; var list: [Plan]?
+    }
     /// One provider (server/usagelog.ts `ProviderCost`): `paidAs` subscription, perUse, mixed or local.
     struct Provider: Codable, Identifiable { var kind: String; var label: String; var paidAs: String; var cost: Double; var share: Double; var calls: Double?; var value: Double?; var id: String { kind } }
     struct Day: Codable, Identifiable { var day: String; var cost: Double; var byProvider: [String: Double]; var id: String { day } }
@@ -102,6 +107,16 @@ enum UsageReport {
         kind == "claude" && (s.fees ?? []).contains { ($0.vendor ?? "claude") == "claude" && $0.plan == nil } && s.plans?["claude"]?.error == nil
     }
 
+    /// The Claude accounts whose plan the person may pick here (web Usage.tsx `editable`): only where they may set plans
+    /// and the price list reads, and not those whose plan Anthropic says.
+    static func editable(_ s: UsageSummary) -> [UsageSummary.Fee] {
+        guard s.feesEditable == true, s.plans?["claude"]?.error == nil else { return [] }
+        return (s.fees ?? []).filter { ($0.vendor ?? "claude") == "claude" && $0.source != "api" }
+    }
+
+    /// A task of Per task that opens: a real task id (the demo's and the outside rows have a colon).
+    static func opens(_ t: UsageSummary.Share) -> Bool { !t.id.contains(":") }
+
     /// What may be wrong with the plan prices (web `planNotes`): a vendor's page that can't be read, an old price list,
     /// Claude accounts without a known plan. Empty when all is well: then the page shows no note.
     static func planNotes(_ s: UsageSummary) -> [String] {
@@ -117,8 +132,8 @@ enum UsageReport {
         }
         if planUnknown(s, kind: "claude") {
             notes.append(s.feesEditable == true
-                ? tr("Anthropic doesn't tell Taskdesk the plan of some Claude accounts. Pick it in Settings › AI cost on the web.")
-                : tr("Anthropic doesn't tell Taskdesk the plan of some Claude accounts. An admin can pick it on the web."))
+                ? tr("Anthropic doesn't tell Taskdesk the plan of some Claude accounts. Pick it for each, so the page knows what you pay.")
+                : tr("Anthropic doesn't tell Taskdesk the plan of some Claude accounts. An admin can pick it here."))
         }
         return notes
     }
@@ -247,7 +262,12 @@ struct UsageReportView: View {
         }
         if let providers = s.providers, !providers.isEmpty {
             ReportGroup(title: tr(U.byProvider)) {
-                ForEach(providers) { p in ProviderRow(p: p, unknown: actual && s.plansPending != true && UsageReport.planUnknown(s, kind: p.kind)) }
+                ForEach(providers) { p in
+                    ProviderRow(p: p, unknown: actual && s.plansPending != true && UsageReport.planUnknown(s, kind: p.kind))
+                    if p.kind == "claude" {
+                        ForEach(UsageReport.editable(s)) { f in PlanPick(fee: f, plans: s.plans?["claude"]?.list ?? []) { await load() } }
+                    }
+                }
             }
         }
         if let days = s.perDay, days.contains(where: { $0.cost > 0 }) {
@@ -265,7 +285,16 @@ struct UsageReportView: View {
         let tasks = UsageReport.tasks(s, all: allTasks)
         if !tasks.isEmpty {
             ReportGroup(title: tr(U.perTask)) {
-                ForEach(tasks) { t in ShareRow(name: t.id == "k:unassigned-plan" ? tr("Unassigned subscriptions") : t.label, share: t.share, cost: t.cost) }
+                ForEach(tasks) { t in
+                    let name = t.id == "k:unassigned-plan" ? tr("Unassigned subscriptions") : t.label
+                    if UsageReport.opens(t) {
+                        // A tapped task opens (Settings closes), as on the web and Android.
+                        Button { Push.shared.openTask = t.id } label: { ShareRow(name: name, share: t.share, cost: t.cost) }
+                            .buttonStyle(.plain)
+                    } else {
+                        ShareRow(name: name, share: t.share, cost: t.cost)
+                    }
+                }
                 if UsageReport.tasks(s, all: true).count > UsageReport.tasksFirst {
                     Button(allTasks ? tr("Show less") : tr("Show more")) { withAnimation(.snappy) { allTasks.toggle() } }
                         .font(.subheadline).tint(Palette.inkMuted)
@@ -367,6 +396,50 @@ private struct ProviderRow: View {
         }
         .accessibilityElement(children: .combine)
         .accessibilityValue(tr("{share} of the total", ["share": UsageReport.pct(p.share)]))
+    }
+}
+
+/// By provider › Pick plan: a Claude account's plan, picked by hand where Anthropic does not say it (web `PlanPick`).
+private struct PlanPick: View {
+    @EnvironmentObject var store: Store
+    let fee: UsageSummary.Fee
+    let plans: [UsageSummary.PlanList.Plan]
+    let saved: () async -> Void
+    @State private var error: String?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            HStack(spacing: 8) {
+                Text(fee.label).font(.subheadline).foregroundStyle(Palette.inkMuted).lineLimit(1)
+                Spacer(minLength: 4)
+                Menu {
+                    if fee.plan != nil { Button(tr("Unknown")) { Task { await pick(nil) } } }
+                    ForEach(plans) { p in
+                        Button(tr("{name} · {cost} a month", ["name": p.name, "cost": UsageReport.money(p.monthly)])) { Task { await pick(p.id) } }
+                    }
+                } label: {
+                    Text(fee.planName ?? fee.plan ?? tr("Pick plan")).font(.subheadline.weight(.medium))
+                }
+                .disabled(plans.isEmpty)
+            }
+            if let error { Text(error).font(.caption).foregroundStyle(Palette.danger) }
+            else if fee.plan != nil, let at = fee.setAt {
+                Text(tr("Set by hand on {date}. Anthropic doesn't say which plan this account has, so it may have changed since (an upgrade or downgrade).", ["date": UsageReport.dateText(at)]))
+                    .font(.caption).foregroundStyle(Palette.inkFaint).fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .padding(.leading, 38)
+    }
+
+    private func pick(_ plan: String?) async {
+        guard let api = store.api else { return }
+        do {
+            try await api.setUsagePlan(account: fee.id, plan: plan)
+            error = nil
+            await saved()
+        } catch {
+            self.error = error.localizedDescription
+        }
     }
 }
 

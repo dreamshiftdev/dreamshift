@@ -8,7 +8,7 @@ import { t as tt, useT } from "./i18n.ts";
 import { api, type ProfilePicture } from "./api.ts";
 import { Avatar } from "./Team.tsx";
 import { isMultiplayer, myId } from "./team.ts";
-import { forgetLinkChoice, linkChoice, rememberLinkChoice, type LinkHow } from "./links.ts";
+import { appLinksHere, forgetLinkChoice, linkChoice, rememberLinkChoice, usableHow, type LinkHow } from "./links.ts";
 import { canNotify } from "./notify.ts";
 import { ensureWebPush, stopWebPush, webPushPossible } from "./webpush.ts";
 import { I } from "./icons.tsx";
@@ -703,7 +703,9 @@ export function SetTitle({ title, sub, info, icon, children }: { title: string; 
 /** Server mode: where a link of a card or a message opens. The same choice the link popup remembers (links.ts), kept for good here. */
 export function LinkWhere() {
   const tr = useT();
-  const [how, setHow] = useState<LinkHow | null>(() => linkChoice());
+  // In the app: only in the desktop app (links.ts `appLinksHere`); a stored 'app' shows as This device elsewhere.
+  const inApp = appLinksHere();
+  const [how, setHow] = useState<LinkHow | null>(() => usableHow(linkChoice(), inApp));
   const pick = (h: LinkHow | null) => {
     if (h) rememberLinkChoice(h, "forever");
     else forgetLinkChoice();
@@ -713,6 +715,7 @@ export function LinkWhere() {
     [null, "Ask each time"],
     ["server", "Server browser"],
     ["here", "This device"],
+    ...(inApp ? [["app", "In the app"] as [LinkHow, string]] : []),
   ];
   return (
     <Segmented label={tr("Open links")} value={how ?? "ask"} options={opts.map(([h, label]) => ({ value: h ?? "ask", label: tr(label) }))} onChange={(v) => pick(v === "ask" ? null : (v as LinkHow))} />

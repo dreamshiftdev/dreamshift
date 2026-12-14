@@ -38,6 +38,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -53,6 +54,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.intOrNull
+import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 
@@ -138,34 +140,117 @@ internal fun RetryOnComputerRow(call: SettingsCall, offline: Boolean) {
     }
 }
 
-/** Your Chrome (server/chromebridge.ts): whether the Taskdesk extension is connected, Reload and Disconnect. Connecting
- *  and installing it happen on the computer. */
+/** Your Chrome (server/chromebridge.ts, the web's ChromeBridgeRow): its state and the tabs agents hold (In use); while it
+ *  is not connected Connect (a one-time code to paste into the extension on the computer) and Developer install on the
+ *  paired computer; while it is connected Update & reload extension (on the computer), Reload extension and Disconnect
+ *  Chrome, which asks first. Add to Chrome and the .zip download stay on the computer's app: both are for the browser
+ *  there. */
 @Composable
 internal fun ChromeRow(call: SettingsCall, onNote: (Note) -> Unit) {
     val p = LocalPalette.current
     val scope = rememberCoroutineScope()
+    val clipboard = LocalClipboardManager.current
     var st by remember { mutableStateOf<JsonObject?>(null) }
     var busy by remember { mutableStateOf(false) }
+    var confirmDisconnect by remember { mutableStateOf(false) }
+    // The connect code made last, and after a Developer install the folder on the computer and whether Chrome opened.
+    var pasteCode by remember { mutableStateOf<String?>(null) }
+    var steps by remember { mutableStateOf<JsonObject?>(null) }
+    var copied by remember { mutableStateOf(false) }
     suspend fun load() { st = runCatching { json.parseToJsonElement(call("/api/chromebridge", "GET", null)).jsonObject }.getOrNull() }
     LaunchedEffect(Unit) { load() }
     val o = st ?: return
     val connected = o["connected"]?.jsonPrimitive?.booleanOrNull == true
+    val online = o["macOnline"]?.jsonPrimitive?.booleanOrNull == true
     val tabs = o["tabCount"]?.jsonPrimitive?.intOrNull
-    fun act(path: String) = scope.launch {
+    val claims = runCatching { o["claims"]?.jsonArray?.map { it.jsonObject } }.getOrNull().orEmpty()
+    val storeUrl = o["storeUrl"]?.jsonPrimitive?.contentOrNull.orEmpty()
+    fun act(work: suspend () -> Unit) = scope.launch {
         busy = true
-        runCatching { call(path, "POST", emptyMap()) }.onFailure { onNote(Note(false, it.message ?: tr("Failed."))) }
+        runCatching { work() }.onFailure { onNote(Note(false, it.message ?: tr("Failed."))) }
         load(); busy = false
+    }
+    fun reload() = act {
+        val ok = json.parseToJsonElement(call("/api/chromebridge/reload", "POST", emptyMap())).jsonObject["ok"]?.jsonPrimitive?.booleanOrNull == true
+        onNote(Note(ok, tr(if (ok) "Reload sent to Chrome." else "Chrome extension is not connected.")))
+    }
+    fun disconnect() = act {
+        call("/api/chromebridge/rotate", "POST", emptyMap())
+        pasteCode = null; steps = null
+        onNote(Note(true, tr("Disconnected and rotated the token. Click Connect to link again.")))
+    }
+    fun connectCode() = act {
+        pasteCode = json.parseToJsonElement(call("/api/chromebridge/code", "POST", emptyMap())).jsonObject["pasteCode"]?.jsonPrimitive?.contentOrNull
+        steps = null
+    }
+    fun install() = act {
+        val r = json.parseToJsonElement(call("/api/chromebridge/install", "POST", emptyMap())).jsonObject
+        if (r["reloaded"]?.jsonPrimitive?.booleanOrNull == true) onNote(Note(true, tr("Extension updated and reloaded in Chrome.")))
+        else { steps = r; pasteCode = null }
     }
     Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(tr(SettingsTree.Browser.YOUR_CHROME), color = p.ink, modifier = Modifier.weight(1f))
-            val state = if (connected) listOfNotNull(tr("Connected"), tabs?.let { if (it == 1) tr("{n} tab", "n" to it) else tr("{n} tabs", "n" to it) }).joinToString(" · ") else tr("Not connected")
+            val state = if (connected) listOfNotNull(
+                tr("Connected"),
+                tabs?.let { if (it == 1) tr("{n} tab", "n" to it) else tr("{n} tabs", "n" to it) },
+                claims.size.takeIf { it > 0 }?.let { tr("{n} in use", "n" to it) },
+            ).joinToString(" · ") else tr("Not connected")
             Text(state, style = MaterialTheme.typography.bodySmall, color = if (connected) p.live else p.inkMuted)
         }
-        if (connected) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            TextButton(onClick = { act("/api/chromebridge/reload") }, enabled = !busy) { Text(tr("Reload extension")) }
-            TextButton(onClick = { act("/api/chromebridge/rotate") }, enabled = !busy) { Text(tr("Disconnect Chrome"), color = p.danger) }
+        if (connected && claims.isNotEmpty()) {
+            val list = claims.joinToString(" · ") { c ->
+                val label = c["label"]?.jsonPrimitive?.contentOrNull ?: tr("agent #{id}", "id" to (c["cid"]?.jsonPrimitive?.contentOrNull ?: ""))
+                val title = c["title"]?.jsonPrimitive?.contentOrNull
+                if (title.isNullOrEmpty()) label else "$label ($title)"
+            }
+            Text(tr("In use: {list}", "list" to list), style = MaterialTheme.typography.bodySmall, color = p.inkMuted)
         }
+        if (connected) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (online) TextButton(onClick = { install() }, enabled = !busy) { Text(tr("Update & reload extension")) }
+                TextButton(onClick = { reload() }, enabled = !busy) { Text(tr("Reload extension")) }
+            }
+            TextButton(onClick = { confirmDisconnect = true }, enabled = !busy) { Text(tr("Disconnect Chrome"), color = p.danger) }
+        } else {
+            Text(tr("Lets agents see and drive your real Chrome tabs in the background through browser_mac (several agents at once, per-tab claims, never steals focus)."), style = MaterialTheme.typography.bodySmall, color = p.inkMuted)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(onClick = { connectCode() }, enabled = !busy) { Text(tr("Connect")) }
+                if (online) TextButton(onClick = { install() }, enabled = !busy) { Text(tr("Developer install on your computer")) }
+            }
+            pasteCode?.let { code ->
+                Text(
+                    tr(if (storeUrl.isEmpty()) "Install the Taskdesk extension, click its button in Chrome's toolbar and paste this code (valid 10 minutes, once):" else "Click the Taskdesk button in Chrome's toolbar and paste this code (valid 10 minutes, once):"),
+                    style = MaterialTheme.typography.bodySmall, color = p.ink,
+                )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(code, style = MaterialTheme.typography.bodySmall, fontFamily = FontFamily.Monospace, color = p.ink, maxLines = 3, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                    TextButton(onClick = {
+                        clipboard.setText(AnnotatedString(code))
+                        copied = true
+                        scope.launch { kotlinx.coroutines.delay(1800); copied = false }
+                    }) { Text(tr(if (copied) "Copied" else "Copy connect code")) }
+                }
+            }
+            steps?.let { s ->
+                val opened = s["openedChrome"]?.jsonPrimitive?.booleanOrNull == true
+                Text(
+                    tr(if (opened) "Extension ready. In the Chrome window that opened: 1) switch on Developer mode (top right), 2) drag the chrome-extension folder from Finder onto the page (or click Load unpacked)." else "Extension files written. Open chrome://extensions in Chrome, switch on Developer mode (top right), and click Load unpacked on:"),
+                    style = MaterialTheme.typography.bodySmall, color = p.ink,
+                )
+                val dir = s["dir"]?.jsonPrimitive?.contentOrNull
+                if (!opened && dir != null) Text(dir, style = MaterialTheme.typography.bodySmall, fontFamily = FontFamily.Monospace, color = p.inkMuted)
+            }
+        }
+    }
+    if (confirmDisconnect) {
+        AlertDialog(
+            onDismissRequest = { confirmDisconnect = false },
+            title = { Text(tr("Disconnect Chrome")) },
+            text = { Text(tr("Agents can no longer use your Chrome. Connect it again with Connect.")) },
+            confirmButton = { TextButton(onClick = { confirmDisconnect = false; disconnect() }) { Text(tr("Disconnect Chrome"), color = p.danger) } },
+            dismissButton = { TextButton(onClick = { confirmDisconnect = false }) { Text(tr("Cancel")) } },
+        )
     }
 }
 
