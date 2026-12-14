@@ -80,9 +80,7 @@ function decodeWord(m) {
             w[3].replace(/_/g, ' ').replace(/=([0-9a-f]{2})/gi, (_x, hex) => String.fromCharCode(parseInt(hex, 16))),
             'latin1',
           )
-    const cs = w[1].toLowerCase().replace(/[^a-z0-9]/g, '')
-    if (cs === 'utf8') return raw.toString('utf8')
-    if (cs === 'iso88591' || cs === 'latin1' || cs === 'usascii' || cs === 'ascii') return raw.toString('latin1')
+    return new TextDecoder(w[1]).decode(raw)
   } catch {
     /* undecodable: as it came */
   }
@@ -249,9 +247,10 @@ function htmlToText(h) {
 
 /** The readable body of a Gmail message payload: text/plain first, else text/html as text. */
 export function bodyOf(payload) {
+  const isAttachment = (p) => Boolean(p.filename) || /^\s*attachment\b/i.test(header(p, 'Content-Disposition'))
   const walk = (p, type) => {
     if (!p) return null
-    if (p.mimeType === type && p.body?.data) return partText(p)
+    if (p.mimeType === type && p.body?.data && !isAttachment(p)) return partText(p)
     for (const c of p.parts ?? []) {
       const t = walk(c, type)
       if (t) return t

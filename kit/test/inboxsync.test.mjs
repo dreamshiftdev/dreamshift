@@ -40,6 +40,9 @@ test('isAutoAddress: the no_reply underscore form is automatic (#2307)', () => {
 test('bodyOf: text/plain first, html as text', () => {
   assert.equal(s.bodyOf({ mimeType: 'multipart/alternative', parts: [{ mimeType: 'text/html', body: { data: enc('<p>Hi</p>') } }, { mimeType: 'text/plain', body: { data: enc('Hi plain') } }] }), 'Hi plain')
   assert.equal(s.bodyOf({ mimeType: 'text/html', body: { data: enc('<p>Hi &amp; bye</p><br>x') } }).trim(), 'Hi & bye\n\nx')
+  // A .txt attachment is not the message: the html body wins over it.
+  const mixed = { mimeType: 'multipart/mixed', parts: [{ mimeType: 'text/html', body: { data: enc('<p>Real</p>') } }, { mimeType: 'text/plain', filename: 'notes.txt', body: { data: enc('attached') } }] }
+  assert.equal(s.bodyOf(mixed).trim(), 'Real')
 })
 
 test('bodyOf: a text part reads in the charset its Content-Type names', () => {
@@ -56,9 +59,11 @@ test('decodeWords: RFC 2047 encoded-words in header values read as text', () => 
   assert.equal(s.decodeWords('=?ISO-8859-1?Q?Gr=FC=DFe_aus_K=F6ln?='), 'Grüße aus Köln')
   // Whitespace between two encoded-words belongs to the encoding, not the text.
   assert.equal(s.decodeWords('=?UTF-8?Q?J=C3=BCrgen?= =?UTF-8?Q?_M=C3=BCller?='), 'Jürgen Müller')
+  assert.equal(s.decodeWords('=?windows-1252?Q?Andr=E9?='), 'André')
+  assert.equal(s.decodeWords('=?Shift_JIS?B?k/qWew==?='), '日本')
   // Plain text, a charset we do not read and a malformed word stay as they came.
   assert.equal(s.decodeWords('Jane <j@example.com>'), 'Jane <j@example.com>')
-  assert.equal(s.decodeWords('=?windows-1252?Q?x?='), '=?windows-1252?Q?x?=')
+  assert.equal(s.decodeWords('=?x-unknown?Q?x?='), '=?x-unknown?Q?x?=')
   assert.equal(s.decodeWords('=?UTF-8?X?not-a-word?='), '=?UTF-8?X?not-a-word?=')
 })
 

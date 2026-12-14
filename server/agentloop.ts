@@ -12,6 +12,9 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
 
+/** Lines in a text; a final newline ends the last line and starts none ("a\nb\n" is 2, as git and `wc -l` count). */
+export const lineCount = (t: unknown) => (typeof t === 'string' && t ? t.replace(/\n$/, '').split('\n').length : 0);
+
 export type ToolCall = { id: string; type: 'function'; function: { name: string; arguments: string } };
 export type Msg =
   | { role: 'system'; content: string }
@@ -415,7 +418,7 @@ export async function runBuiltin(name: string, a: Record<string, unknown>, o: { 
       const file = abs(a.file_path);
       fs.mkdirSync(path.dirname(file), { recursive: true });
       fs.writeFileSync(file, str(a.content));
-      return { text: `Wrote ${file} (${str(a.content).split('\n').length} lines).` };
+      return { text: `Wrote ${file} (${lineCount(a.content)} lines).` };
     }
     case 'Edit': {
       const file = abs(a.file_path);

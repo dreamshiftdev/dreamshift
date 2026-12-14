@@ -130,7 +130,8 @@ export function secretIn(text) {
     [/\b(?:sk|rk|pk)-(?:live|test|proj|ant|or)?-?[A-Za-z0-9_-]{20,}/, 'an API key'],
     // Stripe writes its secret and restricted keys with underscores (sk_live_…, rk_test_…), not dashes.
     [/\b[sr]k_(?:live|test)_[A-Za-z0-9]{20,}/, 'a Stripe key'],
-    [/\bgh[pousr]_[A-Za-z0-9]{30,}/, 'a GitHub token'],
+    // Fine-grained tokens (github_pat_…) are GitHub's default now; the classic ones start with ghp_, gho_ and kin.
+    [/\b(?:gh[pousr]_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{30,})/, 'a GitHub token'],
     [/\bxox[abprs]-[A-Za-z0-9-]{10,}/, 'a Slack token'],
     [/\bAKIA[0-9A-Z]{16}\b/, 'an AWS key'],
     [/\bAIza[0-9A-Za-z_-]{30,}/, 'a Google API key'],
