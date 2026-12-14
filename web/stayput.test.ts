@@ -26,3 +26,12 @@ test('the window coming to the front opens the task only when no other task is o
   assert.equal(openOnRaise('b', 'b', has), true);
   assert.equal(openOnRaise('b', 'gone', has), true);
 });
+
+test('an agent binds keys only to view and navigation actions, never to a person-only one', async () => {
+  const { AGENT_KEY_ACTIONS } = await import('./stayput.ts');
+  const { KEYMAP } = await import('./keymap.data.ts');
+  const ids = new Set(KEYMAP.map((a) => a.id));
+  for (const id of AGENT_KEY_ACTIONS) assert.ok(ids.has(id), `${id} is no keymap action`);
+  for (const id of ['taskdesk.computer-auto', 'taskdesk.update', 'task.archive', 'task.stop', 'todos.delete', 'scheduled.delete', 'cards.pick', 'reply.send', 'settings.key-reveal', 'taskdesk.awake'])
+    assert.equal(AGENT_KEY_ACTIONS.has(id), false, id);
+});

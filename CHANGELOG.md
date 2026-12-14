@@ -4,6 +4,7 @@ What changed for the person who uses Taskdesk. Versions follow [semantic version
 
 ## Unreleased
 
+- Security: an agent can no longer bind a key to an action only the person may run (settings, approvals, the Mac guard, updates).
 - Mail from a no-reply address (no-reply@, donotreply@ …) is no longer greeted as "No" in drafts and snippets.
 - Changed files show for a repository whose git config sets diff.noprefix or diff.mnemonicPrefix.
 - Security: every Taskdesk server requires a task's own token when an engine opens its MCP tools, including on a server with one person. Reported by Iyinoluwa Akinpelumi.
