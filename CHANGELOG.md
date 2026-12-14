@@ -4,6 +4,7 @@ What changed for the person who uses Taskdesk. Versions follow [semantic version
 
 ## Unreleased
 
+- A question asked in Ask mode on a finished task shows its answer once: a second text that only points back at the answer ("The answer is above: …") is left out.
 - Security: an agent can no longer bind a key to an action only the person may run (settings, approvals, the Mac guard, updates).
 - Bug reports and ideas sent to GitHub, and Care's upstream reports, now open a precise issue (or a comment on an existing one) and never start a fork or a fix pull request; the old "Issue and fix" Care setting counts as "Issue". Star Taskdesk uses your own stored GitHub sign-in, and when it fails it offers a link to star on GitHub.
 - Mail from a no-reply address (no-reply@, donotreply@ …) is no longer greeted as "No" in drafts and snippets.
