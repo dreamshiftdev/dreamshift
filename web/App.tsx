@@ -3344,6 +3344,9 @@ export function App() {
   // `what` is one key with {title} (the task's quoted title goes in), e.g. "Archived {title}".
   const remember = useCallback((t: Task, what: string, vars: Record<string, string> = {}, reminder = false) => {
     const before = { id: t.id, title: t.title, status: t.status, pending: t.pending, remindAt: t.remindAt ?? null, busy: !!t.busy };
+    // Working between turns (no turn running): the archive's stop ends that, so Undo brings it back stopped, with
+    // Resume, as the service does (routes/tasks.ts restore, #2616).
+    if (before.status === "working" && !before.busy) Object.assign(before, { status: "input", pending: "stopped" });
     // A reminder may rename the task for Later (server runner.ts); taking the reminder back takes that name back too.
     record(tr(what, { ...vars, title: quote(t.title) }), async () => {
       if (!tasksRef.current.some((x) => x.id === before.id)) throw new Error(tr("The task is gone."));
