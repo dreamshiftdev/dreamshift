@@ -204,8 +204,8 @@ test('the phone may read the brief of a Connect, nothing else of the connectors 
   ]) assert.equal(ok(m, p), false, `${m} ${p}`);
 });
 
-test('Settings parity: the phone reads and changes what the web shows on AI models, Passwords, Your computer and Environments', () => {
-  // AI models › Preferred AI model.
+test('Settings parity: the phone reads and changes what the web shows on AI providers, Passwords, Your computer and Environments', () => {
+  // AI providers › Preferred AI model.
   assert.equal(ok('POST', '/api/use'), true);
   assert.equal(ok('GET', '/api/use'), false);
   assert.equal(ok('POST', '/api/use/x'), false);
@@ -286,7 +286,7 @@ test('Settings › Chat apps on the phone: WhatsApp and the other messengers set
   ] as const) assert.equal(ok(m, p), false, `${m} ${p}`);
 });
 
-test('Settings › Keys on the phone: the list and changes, never a value back (no reveal)', () => {
+test('Settings › Passwords and keys › Keys on the phone: the list and changes, never a value back (no reveal)', () => {
   for (const [m, p] of [
     ['GET', '/api/secrets'],
     ['GET', '/api/secrets/needs'],

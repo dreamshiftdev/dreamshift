@@ -64,7 +64,7 @@ import dev.taskdesk.mobile.tr
 import kotlinx.coroutines.launch
 
 /**
- * Settings › Access › Connectors (server/logins.ts, the iPhone's LoginsView.swift): everything your agents
+ * Settings › Connectors (server/logins.ts, the iPhone's LoginsView.swift): everything your agents
  * use on the server, grouped by how it signs in, so whatever broke can be fixed from the phone. "Sign in again" opens
  * the provider's page in an in-app browser tab (a Custom Tab); the server finishes the sign-in and sends the browser to
  * taskdesk://logins, which brings the app back (MainActivity, `Store.loginReturn`). "Replace key" sends a new value
@@ -138,7 +138,7 @@ fun ConnectorsScreen(
         EarlierAccessScreen(vaultPage) { earlier = false }
         return
     }
-    // Connectors › Keys and tokens: every key with its state, Replace key on each (the web's row opens Settings › Keys).
+    // Connectors › Keys and tokens: every key with its state, Replace key on each (the web's row opens Settings › Passwords and keys › Keys).
     if (keysOpen) {
         androidx.activity.compose.BackHandler { keysOpen = false }
         Page(tr(SettingsTree.Connectors.KEYS), { keysOpen = false }) {
