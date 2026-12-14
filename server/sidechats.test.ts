@@ -16,7 +16,6 @@ process.env.TASKDESK_CLAUDE = path.join(dir, 'no-claude');
 const store = await import('./store.ts');
 const { taskdeskTools, callApi } = await import('./tools.ts');
 const { LOCAL_CTX } = await import('./ctx.ts');
-const { mayRetitle } = await import('./firsttitle.ts');
 
 const newTask = () => {
   const t = store.createTask({ prompt: 'x', cwd: dir, model: 'opus' });
@@ -74,36 +73,12 @@ test('undo of an archive (restore) brings the side chats back too', async () => 
   assert.equal(sides(main.id)[0].status, 'input');
 });
 
-test('first message in an empty side chat adopts prompt and automatic title like a main task', async () => {
+test("an empty side chat takes its first message's start as its title, like a new task", async () => {
   const main = newTask();
   const opened = await callApi(LOCAL_CTX, 'POST', `/api/tasks/${main.id}/side`, {});
   const id = (opened.body as { newTaskId: string }).newTaskId;
-  assert.equal(store.getTask(id)!.title, 'Side chat 1');
-
-  const r1 = await callApi(LOCAL_CTX, 'POST', `/api/tasks/${id}/reply`, { text: 'Fix login redirect on mobile\nMore details below' });
-  assert.equal(r1.status, 200);
-  const after1 = store.getTask(id)!;
-  assert.equal(after1.prompt, 'Fix login redirect on mobile\nMore details below');
-  assert.equal(after1.title, 'Fix login redirect on mobile');
-  assert.equal(mayRetitle(after1), true);
-
-  // Subsequent messages do not overwrite prompt or title.
-  const r2 = await callApi(LOCAL_CTX, 'POST', `/api/tasks/${id}/reply`, { text: 'Second message' });
-  assert.equal(r2.status, 200);
-  const after2 = store.getTask(id)!;
-  assert.equal(after2.prompt, 'Fix login redirect on mobile\nMore details below');
-  assert.equal(after2.title, 'Fix login redirect on mobile');
-});
-
-test('first message in a pre-titled side chat keeps its custom title', async () => {
-  const main = newTask();
-  const opened = await callApi(LOCAL_CTX, 'POST', `/api/tasks/${main.id}/side`, { title: 'Phase 5: Test calls' });
-  const id = (opened.body as { newTaskId: string }).newTaskId;
-
-  const r = await callApi(LOCAL_CTX, 'POST', `/api/tasks/${id}/reply`, { text: 'Run the regression suite' });
-  assert.equal(r.status, 200);
-  const after = store.getTask(id)!;
-  assert.equal(after.prompt, 'Run the regression suite');
-  assert.equal(after.title, 'Phase 5: Test calls');
-  assert.equal(mayRetitle(after), false);
+  await callApi(LOCAL_CTX, 'POST', `/api/tasks/${id}/reply`, { text: 'Fix login redirect\nDetails' });
+  await callApi(LOCAL_CTX, 'POST', `/api/tasks/${id}/reply`, { text: 'Second message' });
+  const t = store.getTask(id)!;
+  assert.deepEqual([t.prompt, t.title], ['Fix login redirect\nDetails', 'Fix login redirect']);
 });

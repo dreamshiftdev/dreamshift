@@ -161,26 +161,15 @@ export async function openSideChat(ctx: Ctx, task: Task, p: { title?: string; br
   return { newTaskId: next.id };
 }
 
-const DEFAULT_SIDE_TITLE = /^Side chat \d+$/;
-
 /**
- * An empty side chat gets its title the same way a new main task does (firsttitle.ts): the start of its first
- * message at once (while the title is still the placeholder "Side chat N"), then the small model's short title
- * and brief (`summarize`). A voice-only first message shows `VOICE_TITLE` until the transcript arrives.
+ * An empty side chat's first message is its text, like a new task's (firsttitle.ts): the placeholder "Side chat N"
+ * becomes the start of the message, then `summarize` names it. A title given at opening stays.
  */
-function adoptSidePrompt(task: Task, typed: string, voiceId?: string) {
-  if (!task.sideOf || task.prompt) return;
-  const auto = DEFAULT_SIDE_TITLE.test(task.title);
-  const patch: Partial<Task> = {};
-  if (typed) {
-    patch.prompt = typed;
-    if (auto) patch.title = promptTitle(typed);
-  } else if (voiceId && auto) {
-    patch.title = VOICE_TITLE;
-  }
-  if (Object.keys(patch).length) updateTask(task.id, patch);
-  const told = voiceId ? voicePrompt(task.id, typed, voiceId) : Promise.resolve();
-  void told.then(() => summarize(task.id));
+function sideFirstMessage(task: Task, typed: string, voiceId?: string) {
+  if (!task.sideOf || task.prompt || task.title === VOICE_TITLE) return;
+  const placeholder = /^Side chat \d+$/.test(task.title);
+  updateTask(task.id, { prompt: typed, ...(placeholder ? { title: typed ? promptTitle(typed) : VOICE_TITLE } : {}) });
+  void (voiceId ? voicePrompt(task.id, typed, voiceId) : Promise.resolve()).then(() => summarize(task.id));
 }
 
 /** Archive puts a task's open side chats away with it; unarchive (or undo) brings back the ones it put away. */
@@ -1116,7 +1105,7 @@ export function register(router: Router) {
             if (commandRefused(ctx, task, picked)) return json(res, 403, { error: commandRefused(ctx, task, picked) });
             if (!claimVoice(voice.id, task.id)) return json(res, 200, { ok: true });
             if (task.status === 'archived' || task.remindAt) updateTask(task.id, { status: task.status === 'archived' ? 'input' : task.status, remindAt: null });
-            adoptSidePrompt(task, picked, voice.id);
+            sideFirstMessage(task, picked, voice.id);
             void sendAs(ctx, task.id, picked, mode, typeof body.askId === 'string' && !found0(task.id, body.askId)?.proposal ? body.askId : undefined, undefined, voice);
             return json(res, 200, { ok: true });
           }
@@ -1161,7 +1150,7 @@ export function register(router: Router) {
             void send(task.id, `[A note from the agent of the task "${by.ref?.title ?? 'another task'}", not from ${ownerName(task)}.]\n${text}`, mode, 'system');
             return json(res, 200, { ok: true });
           }
-          adoptSidePrompt(task, text);
+          sideFirstMessage(task, text);
           void sendAs(ctx, task.id, text, mode, typeof body.askId === 'string' && !found?.proposal ? body.askId : undefined);
           return json(res, 200, draftAnswer ?? { ok: true });
         }
