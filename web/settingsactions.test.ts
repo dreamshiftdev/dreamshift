@@ -5,6 +5,7 @@
 import assert from "node:assert/strict";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { test } from "node:test";
 import data from "./settings.actions.json" with { type: "json" };
 import { SETTINGS_SPEC, type Platform } from "./settingstree.ts";
@@ -12,7 +13,7 @@ import { SETTINGS_SPEC, type Platform } from "./settingstree.ts";
 type Action = { id: string; page: string; what: string; find?: string; unchecked?: string; on: Platform[]; why?: string; approved?: boolean };
 const ACTIONS = (data as { actions: Action[] }).actions;
 const ALL: Platform[] = ["web", "ios", "android"];
-const root = new URL("..", import.meta.url).pathname;
+const root = fileURLToPath(new URL("..", import.meta.url));
 
 /** The app's own code: no tests, no translation tables (they hold every English key of every app). */
 function code(dir: string, ext: RegExp, skip: RegExp): string {
