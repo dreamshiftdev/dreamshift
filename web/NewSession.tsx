@@ -1,7 +1,7 @@
 // Start a task like a new session in Claude Code desktop: a big composer in the middle, folder and model in its bar.
 import { type Draft, openDraft, read, saveDraft, shownError, write } from './newdraft.ts';
 import { modKey } from './keys.ts';
-import { RefChips, useAttachments } from './Attach.tsx';
+import { keptKey, RefChips, useAttachments } from './Attach.tsx';
 import { cutLine, dropRef, goneRefs, insertRef, plainRefs, promptFirstLine } from './imagerefs.ts';
 import { type ReactElement, useEffect, useMemo, useRef, useState } from 'react';
 import { api, isViewOnly, onViewOnly, VIEW_ONLY, type GitInfo, type SidebarProject, type Task, type VoiceMeta } from './api.ts';
@@ -30,9 +30,7 @@ import { Input } from "./components/ui/input.tsx";
 import { Textarea } from "./components/ui/textarea.tsx";
 import { chipClass } from "./ui/classes.ts";
 
-// The draft's uploaded files stay with its saved text (newdraft.ts) across a reload or another page, as in the reply
-// box; a failed start's text that comes back (`waiting`) has none.
-const NEW_FILES = 'files:new';
+const NEW_FILES = keptKey('new');
 
 /**
  * Private (⇧⌘I): the Mac app showing a server can start the task in the Mac's own Taskdesk instead, a private session
@@ -156,7 +154,7 @@ export type NewTask = {
 /** `developer` (web/features.ts): folders, branches and places show. Off: the agent picks the folder by itself and the
  *  chips are the person's projects (the sidebar's own folders) instead of folders on disk. */
 export function NewSession({ onCancel, onStart, waiting, onTake, developer = true, projects = [], initialProject = null }: { onCancel: () => void; onStart: (n: NewTask) => void; waiting: Draft[]; onTake: (draft: Draft) => void; developer?: boolean; projects?: SidebarProject[]; initialProject?: string | null }) {
-  const [draft] = useState(() => openDraft(waiting, initialProject));
+  const [draft] = useState(() => openDraft(read(NEW_FILES) ? [] : waiting, initialProject));
   const nextDraft = waiting.find((d) => d !== draft);
   const [prompt, setPrompt] = useState(draft.text);
   // Every new task starts on "Automatic"; a folder picked here is for this task only.
@@ -282,7 +280,7 @@ export function NewSession({ onCancel, onStart, waiting, onTake, developer = tru
       prevPrompt.current = dropRef(prevPrompt.current, n);
       setPrompt((cur) => dropRef(cur, n));
     },
-  }, waiting.includes(draft) ? undefined : NEW_FILES);
+  }, NEW_FILES);
   // A label deleted from the text (select and delete, cut) takes its image out too, like its X does.
   useEffect(() => {
     const gone = goneRefs(prevPrompt.current, prompt);
