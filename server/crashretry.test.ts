@@ -65,6 +65,9 @@ test('stop during a crash-retry countdown cancels the retry and sets status to i
   assert.equal(waiting.status, 'working', 'task stays working during the crash-retry countdown');
   assert.ok(store.getEvents(task.id).some((e) => e.kind === 'status' && /Trying again in \d+ s \(1\/1\)/.test(e.text)));
   assert.equal(fs.readFileSync(path.join(log, 'runs'), 'utf8').trim().split('\n').length, 1);
+  // A message left for the next turn (Task.unread), as keepUnread leaves it.
+  const ev = store.addEvent(task.id, { kind: 'user', text: 'and update the docs', by: 'person', person: 'sam', mode: 'continue', queued: true });
+  store.updateTask(task.id, { unread: [{ text: 'and update the docs', evIds: [ev.id] }] });
 
   stop(task.id);
 
@@ -72,6 +75,11 @@ test('stop during a crash-retry countdown cancels the retry and sets status to i
   assert.equal(stopped.status, 'input');
   assert.equal(stopped.pending, 'stopped');
   assert.ok(store.getEvents(task.id).some((e) => e.kind === 'activity' && e.text === 'Stopped'));
+  // The message leaves the chat, no turn reads it, and it goes back to sam.
+  assert.deepEqual(
+    { inChat: store.getEvents(task.id).some((e) => e.id === ev.id), unread: store.getTask(task.id)?.unread ?? [], backFor: store.getTask(task.id)?.backFor },
+    { inChat: false, unread: [], backFor: ['sam'] },
+  );
 });
 
 

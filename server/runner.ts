@@ -5125,7 +5125,10 @@ function stoppedRow(taskId: string) {
 
 /** Stop (#3032): every message no session read leaves the chat and goes back to its writer (giveback.ts). */
 function giveBackUnread(taskId: string, run: Run | undefined) {
-  dropUnread(taskId, run ? run.inbox.takeAll() : []);
+  // Messages a turn left for the next one (Task.unread: no usable account, a crash retry, #3033): Stop gives them back too.
+  const held = getTask(taskId)?.unread ?? [];
+  if (held.length) updateTask(taskId, { unread: [] });
+  dropUnread(taskId, [...held, ...(run ? run.inbox.takeAll() : [])]);
 }
 
 export function stop(taskId: string, by?: ActBy) {
