@@ -11,6 +11,7 @@ paths:
   - "server/closingflow.test.ts"
   - "server/folderpick.ts"
   - "web/DefaultFolder.tsx"
+  - "web/folderpath.ts"
   - "web/Places.tsx"
   - "web/devicegroups.ts"
 ---
@@ -20,3 +21,5 @@ paths:
 See also (notes that name the same files; read them before you change shared rules): `http-server-routes`, `mac-cleanup`.
 
 Settings › Environments is a list only (the web's `PlacesDialog` in `web/Places.tsx`, the iPhone's `DevicesView.swift`, Android's `DevicesScreen.kt`): Add environment, the server, My devices. A map view (a graph of this device, the server and the other machines) was tried and removed in 2026-12: with two or three machines it repeated the list with more chrome; don't bring it back.
+
+The web's folder picker (`FolderPicker` in `web/NewSession.tsx`, also used by `DefaultFolder.tsx` and Hire a Bot) completes a typed path: for text that starts with `~/` or `/` it asks `GET /api/folders/children?dir=<folder typed so far>&prefix=<start of the name>` (`childFolders` in `server/folderpick.ts`: the folders directly inside, at most 50, sorted, hidden ones only after a dot, a link to a folder counts; on a server with several people only inside the person's own home, like `/api/folders/sub`; a slow disk gives none after 2 s) and shows them under "Use <path>"; Tab opens the active one (or the first) and goes on typing, Enter picks it, and Tab stays in the box while a path is typed (`web/folderpath.ts`, tests `server/folderpick.test.ts`, `web/folderpath.test.ts`). It does not depend on the list of recent folders and repos (`folders()` in `server/routes/system.ts`), so a folder under Desktop, a plain folder without `.git` and a linked folder can be reached. Web only for now: the phone apps and the Projects "Default working folder" text box (`web/SideSort.tsx`) still take a typed path.

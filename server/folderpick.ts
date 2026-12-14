@@ -191,3 +191,27 @@ export function subfolders(dir: string, depth = 4, max = 1500): string[] {
   }
   return out;
 }
+
+/** The folders directly inside `dir` whose name starts with `prefix`, for the folder picker's path completion
+ *  (`~/Des` → `Desktop`): names only, sorted, at most `max`. Hidden folders show only once the prefix starts with a dot,
+ *  a link to a folder counts and a file does not. A folder that cannot be read gives none. */
+export async function childFolders(dir: string, prefix = '', max = 50): Promise<string[]> {
+  let entries: fs.Dirent[];
+  try {
+    entries = await fs.promises.readdir(dir, { withFileTypes: true });
+  } catch {
+    return [];
+  }
+  const want = prefix.toLowerCase();
+  const names = entries
+    .filter((e) => e.name.toLowerCase().startsWith(want) && (want.startsWith('.') || !e.name.startsWith('.')))
+    .sort((a, b) => a.name.localeCompare(b.name));
+  const out: string[] = [];
+  for (const e of names) {
+    if (out.length >= max) break;
+    let isDir = e.isDirectory();
+    if (!isDir && e.isSymbolicLink()) isDir = await fs.promises.stat(path.join(dir, e.name)).then((st) => st.isDirectory(), () => false);
+    if (isDir) out.push(e.name);
+  }
+  return out;
+}

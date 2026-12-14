@@ -11,7 +11,7 @@ import type { Router } from './router.ts';
 import { DEMO, DEMO_CONNECTIONS, DEMO_LOGIN, DIST, ROOT, expandHome, json, readBody, route } from './router.ts';
 import { modelFor } from './accounts.ts';
 import { claudeBin } from '../runner.ts';
-import { recentFolders, subfolders } from '../folderpick.ts';
+import { childFolders, recentFolders, subfolders, within } from '../folderpick.ts';
 import { getProvider, listProviders } from '../providers.ts';
 import { modelsReady } from '../modelready.ts';
 import { claudeInstalled } from '../claudebin.ts';
@@ -390,6 +390,14 @@ export function register(router: Router) {
       const me = ctxPerson(ctx);
       if (!dir || !path.isAbsolute(dir) || !fs.existsSync(dir) || (me && !insideHome(me, dir))) return json(res, 200, { dir, folders: [] });
       return json(res, 200, { dir, folders: subfolders(dir) });
+    }
+    // The new-task folder picker's path completion: the folders directly inside `dir` that start with `prefix`
+    // (on a server with several people only inside the person's own home, like `folders/sub`; a slow disk gives none after 2 s).
+    if (parts[1] === 'folders' && parts[2] === 'children' && method === 'GET') {
+      const dir = expandHome(url.searchParams.get('dir') ?? '', homeOf(ctx));
+      const me = ctxPerson(ctx);
+      if (!dir || !path.isAbsolute(dir) || (me && !insideHome(me, dir))) return json(res, 200, { dir, folders: [] });
+      return json(res, 200, { dir, folders: await within(childFolders(dir, url.searchParams.get('prefix') ?? ''), 2000, []) });
     }
     if (parts[1] === 'folder-info') {
       const dir = expandHome(url.searchParams.get('cwd') ?? '', homeOf(ctx));

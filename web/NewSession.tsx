@@ -24,6 +24,7 @@ import { getCaps } from './caps.ts';
 import { REPEAT_OFF, repeatWords, toCron, type Repeat } from './repeat.ts';
 import { PickPopover, RepeatPicker } from './Repeat.tsx';
 import { useT } from './i18n.ts';
+import { completed, splitTyped } from "./folderpath.ts";
 import { Notice, Empty, Chip, Button, IconButton, Kbd } from "./ui.tsx";
 import { Input } from "./components/ui/input.tsx";
 import { Textarea } from "./components/ui/textarea.tsx";
@@ -66,13 +67,32 @@ export function FolderPicker({ folders, current, onPick, onClose }: { folders: F
   const [q, setQ] = useState('');
   const [active, setActive] = useState(0);
   const listRef = useRef<HTMLDivElement>(null);
+  // Path completion: for a typed path the service lists the folders inside it that start with the typed name.
+  const [kids, setKids] = useState<{ dir: string; prefix: string; names: string[] } | null>(null);
+  const split = useMemo(() => splitTyped(q), [q]);
+  useEffect(() => {
+    if (!split) return setKids(null);
+    let live = true;
+    const t = setTimeout(() => {
+      api.childFolders(split.dir, split.prefix).then(
+        (r) => live && setKids({ ...split, names: r.folders }),
+        () => live && setKids(null),
+      );
+    }, 80);
+    return () => {
+      live = false;
+      clearTimeout(t);
+    };
+  }, [split]);
   const rows = useMemo(() => {
     const needle = q.trim().toLowerCase();
     const match = folders.filter((f) => !needle || f.path.toLowerCase().includes(needle));
-    const typed = /^[~/]/.test(q.trim()) && !folders.some((f) => f.path === q.trim()) ? [{ path: q.trim(), recent: false, typed: true }] : [];
-    const auto = !needle || 'automatic'.includes(needle) ? [{ path: AUTO_FOLDER, recent: false, typed: false }] : [];
-    return [...typed, ...auto, ...match.map((f) => ({ ...f, typed: false }))];
-  }, [folders, q]);
+    const typed = /^[~/]/.test(q.trim()) && !folders.some((f) => f.path === q.trim()) ? [{ path: q.trim(), recent: false, typed: true, kid: false }] : [];
+    const auto = !needle || 'automatic'.includes(needle) ? [{ path: AUTO_FOLDER, recent: false, typed: false, kid: false }] : [];
+    // An answer for an older text is not shown (the list changes with every key).
+    const kid = split && kids && kids.dir === split.dir && kids.prefix === split.prefix ? kids.names.map((n) => ({ path: `${split.dir}${n}`, recent: false, typed: false, kid: true })) : [];
+    return [...typed, ...kid, ...auto, ...match.map((f) => ({ ...f, typed: false, kid: false }))];
+  }, [folders, q, split, kids]);
   useEffect(() => setActive(0), [q]);
   useEffect(() => {
     listRef.current?.querySelector('.pick-row.on')?.scrollIntoView({ block: 'nearest' });
@@ -97,6 +117,14 @@ export function FolderPicker({ folders, current, onPick, onClose }: { folders: F
           } else if (e.key === 'ArrowUp') {
             e.preventDefault();
             setActive((a) => Math.max(0, a - 1));
+          } else if (e.key === 'Tab' && !e.shiftKey) {
+            // Tab opens the folder of the active row, or the first one, and goes on typing inside it.
+            // While a path is typed Tab stays in the box, also before the list has come back (press it again).
+            if (split) {
+              e.preventDefault();
+              const r = rows[active]?.kid ? rows[active] : rows.find((x) => x.kid);
+              if (r) setQ(completed(split.dir, r.path.slice(split.dir.length)));
+            }
           } else if (e.key === 'Enter') {
             e.preventDefault();
             const r = rows[active];
@@ -112,16 +140,17 @@ export function FolderPicker({ folders, current, onPick, onClose }: { folders: F
         {rows.length === 0 && <Empty>{tr('No folder matches.')}</Empty>}
         {rows.map((r, i) => {
           const isAuto = r.path === AUTO_FOLDER;
-          const section = r.typed || isAuto ? '' : r.recent ? 'Recent' : 'Repositories';
+          const section = r.typed || r.kid || isAuto ? '' : r.recent ? 'Recent' : 'Repositories';
           const head = section && section !== lastSection ? section : null;
           lastSection = section || lastSection;
           return (
-            <div key={r.path}>
+            <div key={`${r.kid ? 'kid:' : ''}${r.path}`}>
               {head && <div className="pick-section">{tr(head)}</div>}
               <button type="button" className={`pick-row ${i === active ? 'on' : ''}`} onMouseEnter={() => setActive(i)} onClick={() => onPick(r.path)}>
                 <I.folder />
                 <span className="pick-name">{r.typed ? tr('Use {path}', { path: tildify(r.path) }) : isAuto ? tr('Automatic') : folderName(r.path)}</span>
                 {!r.typed && <span className="pick-path">{isAuto ? tr(AUTO_HINT) : tildify(r.path).split('/').slice(0, -1).join('/')}</span>}
+                {r.kid && i === active && <Kbd>Tab</Kbd>}
                 {r.path === current && (
                   <span className="pick-check">
                     <I.check />

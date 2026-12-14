@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { aboutFolder, defaultFolderOf, facts, freePath, homeRelative, makeRepo, projectsRoot, readChoice, recentFolders, rules, slug, subfolders, within, type Candidate } from './folderpick.ts';
+import { aboutFolder, childFolders, defaultFolderOf, facts, freePath, homeRelative, makeRepo, projectsRoot, readChoice, recentFolders, rules, slug, subfolders, within, type Candidate } from './folderpick.ts';
 
 const root = '/home/p/Source';
 const cands: Candidate[] = [
@@ -145,5 +145,22 @@ test('subfolders: shallow first, relative, no hidden or build folders, capped', 
   assert.deepEqual(subfolders(root, 1), ['docs', 'server', 'web']);
   assert.deepEqual(subfolders(root, 4, 2), ['docs', 'server']);
   assert.deepEqual(subfolders(path.join(root, 'missing')), []);
+  fs.rmSync(root, { recursive: true, force: true });
+});
+
+test('childFolders: only the folders directly inside, starting with the typed name, hidden ones after a dot, links to folders count', async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'td-kids-'));
+  for (const d of ['Desktop/Taskdesk/taskdesk', 'Documents', 'dev', '.config', '.cache', 'build']) fs.mkdirSync(path.join(root, d), { recursive: true });
+  fs.writeFileSync(path.join(root, 'Dock.txt'), '');
+  fs.symlinkSync(path.join(root, 'Desktop'), path.join(root, 'Dlink'));
+  fs.symlinkSync(path.join(root, 'Dock.txt'), path.join(root, 'Dfile'));
+  assert.deepEqual(await childFolders(root), ['build', 'Desktop', 'dev', 'Dlink', 'Documents']);
+  assert.deepEqual(await childFolders(root, 'd'), ['Desktop', 'dev', 'Dlink', 'Documents']);
+  assert.deepEqual(await childFolders(root, 'DES'), ['Desktop']);
+  assert.deepEqual(await childFolders(path.join(root, 'Desktop'), 'T'), ['Taskdesk']);
+  assert.deepEqual(await childFolders(root, '.c'), ['.cache', '.config']);
+  assert.deepEqual(await childFolders(root, 'd', 2), ['Desktop', 'dev']);
+  assert.deepEqual(await childFolders(path.join(root, 'missing')), []);
+  assert.deepEqual(await childFolders(path.join(root, 'Dock.txt')), []);
   fs.rmSync(root, { recursive: true, force: true });
 });
