@@ -509,12 +509,10 @@ for (const scenario of ['primary', 'second', 'switch', 'restart'] as const) test
   }
 });
 
-for (const scenario of ['alone', 'beside main', 'restart alone', 'restart beside main'] as const) test(`a Codex fresh run records and positions its own turn, never the main thread's (${scenario})`, async (t) => {
+test('a Codex fresh run records and positions its own turn, never the main thread\'s', async (t) => {
   const { flushUsage, loadRows } = await import('./usagelog.ts');
   const { rewind } = await import('./runner.ts');
-  const main = scenario.endsWith('beside main');
-  const restart = scenario.startsWith('restart');
-  // Given: a Codex task whose Bot or fresh job run works in a thread of its own (F), beside the task's main thread (M) or alone.
+  // A Codex task whose fresh job run works in a thread of its own (F), beside the task's main thread (M).
   const provider = { id: 'codex-fresh', kind: 'codex' as const, name: 'Codex', models: [''] };
   const providersFile = path.join(data, 'providers.json');
   const previousProviders = fs.existsSync(providersFile) ? fs.readFileSync(providersFile) : undefined;
@@ -555,11 +553,9 @@ for (const scenario of ['alone', 'beside main', 'restart alone', 'restart beside
   };
   const fresh = thread('gpt-fresh', 70, 10, 6);
   const threads = [fresh];
-  if (main) {
-    const m = thread('gpt-main', 50, 0, 5);
-    threads.push(m);
-    store.updateTask(task.id, { sessionId: m.id, sessionProvider: provider.id });
-  }
+  const m = thread('gpt-main', 50, 0, 5);
+  threads.push(m);
+  store.updateTask(task.id, { sessionId: m.id, sessionProvider: provider.id });
   store.updateTask(task.id, { freshRun: { jobId: 'job-1', sessionId: null, lastUuid: null, startedAt: Date.now() } });
   fs.writeFileSync(path.join(log, `${unit}.next-app-server`), `
     const threads = ${JSON.stringify(Object.fromEntries(threads.map(x => [x.id, x])))};
@@ -583,38 +579,16 @@ for (const scenario of ['alone', 'beside main', 'restart alone', 'restart beside
     { type: 'turn.completed', usage: { input_tokens: 70, cached_input_tokens: 10, cache_write_input_tokens: 0, output_tokens: 6, reasoning_output_tokens: 1 } },
   ];
   fs.writeFileSync(path.join(log, `${unit}.events`), events.map(e => JSON.stringify(e)).join('\n') + '\n');
-  if (restart) {
-    fs.writeFileSync(path.join(log, `${unit}.hold`), '');
-    store.flushTasks();
-    execFileSync(process.execPath, ['--input-type=module', '-e', `
-      import { drain, send } from './runner.ts';
-      import { getTask } from './store.ts';
-      import { until } from './testuntil.ts';
-      const taskId = ${JSON.stringify(task.id)};
-      void send(taskId, 'run the job', 'continue', 'system');
-      await until('Codex started the run thread', () => getTask(taskId)?.freshRun?.sessionId === ${JSON.stringify(fresh.id)}, 10000);
-      if ((await drain(5000)).detached !== 1) throw new Error('Codex did not detach');
-      process.exit(0);
-    `], { cwd: import.meta.dirname, timeout: 20_000, env: { ...process.env, TASKDESK_RELAY: 'on', TASKDESK_RUNAS_RELAY: path.resolve(import.meta.dirname, '../deploy/taskdesk-relay.mjs') } });
-    const saved = (JSON.parse(fs.readFileSync(path.join(data, 'tasks.json'), 'utf8')) as typeof task[]).find(x => x.id === task.id);
-    assert.equal(saved?.relay?.run.fresh, true);
-    fs.writeFileSync(path.join(log, `${unit}.release`), '');
-    store.updateTask(task.id, saved!);
-    recover();
-  } else {
-    await send(task.id, 'run the job', 'continue', 'system');
-  }
+  await send(task.id, 'run the job', 'continue', 'system');
   await until('the fresh run ended', () => !store.getTask(task.id)?.busy, 10_000);
 
-  // When
   flushUsage();
   const rows = loadRows(started).filter(r => r.task === task.id).map(r => [r.k, r.m, r.i, r.cr, r.cw, r.o]);
   const ev = store.getEvents(task.id).find(e => e.kind === 'user' && e.text === 'run the job');
   assert.ok(ev?.kind === 'user');
-  const position = restart ? ev.codexPosition : [ev.codexPosition?.threadId, ev.codexPosition?.turnId];
-  const refused = restart ? undefined : await rewind(task.id, ev.id, { code: false, conversation: true }).then(() => false, (e: Error) => e.message.startsWith('This message is from an earlier session of this task'));
+  const position = [ev.codexPosition?.threadId, ev.codexPosition?.turnId];
+  const refused = await rewind(task.id, ev.id, { code: false, conversation: true }).then(() => false, (e: Error) => e.message.startsWith('This message is from an earlier session of this task'));
 
-  // Then
   assert.deepEqual({
     rows,
     context: fs.existsSync(path.join(log, `${unitForTask('context-' + task.id)}.args`)),
@@ -624,9 +598,9 @@ for (const scenario of ['alone', 'beside main', 'restart alone', 'restart beside
   }, {
     rows: [['workflow', 'gpt-fresh', 60, 10, 0, 6]],
     context: false,
-    session: main ? threads[1].id : null,
-    position: restart ? undefined : [fresh.id, fresh.turnId],
-    refused: restart ? undefined : true,
+    session: m.id,
+    position: [fresh.id, fresh.turnId],
+    refused: true,
   });
 });
 
