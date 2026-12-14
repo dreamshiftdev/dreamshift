@@ -6,6 +6,7 @@
 //   - `desktop`: the Desktop client of the open Google connector (workspace-mcp, kit/recipes.json `google`).
 // A self-hosted server has no such file: each install uses a Google Cloud project of its own
 // (kit/docs/connectors.md > Google). The person's own client always wins; TASKDESK_GOOGLE_CLIENT=off turns it off.
+import { fileURLToPath } from 'node:url'
 import { cloudClient } from './cloudclients.mjs'
 
 /** Google's Taskdesk Cloud clients, or null (not Taskdesk Cloud, or turned off). */
@@ -66,7 +67,7 @@ export function cloudScopes(c, env, processEnv = process.env) {
 }
 
 /** The launcher next to this file (google-scopes.py). */
-export const SCOPES_LAUNCHER = new URL('./google-scopes.py', import.meta.url).pathname
+export const SCOPES_LAUNCHER = fileURLToPath(new URL('./google-scopes.py', import.meta.url))
 
 /**
  * uvx's arguments to start workspace-mcp through the launcher, limited to the services the scopes serve:
