@@ -310,6 +310,35 @@ test('Grok Build: xAI\'s agent, full access only in turns (one-shots stay read o
   }
 });
 
+test('Windows: ACP CLI lookup skips extensionless files, finds .exe/.cmd and splits PATH by ;', async () => {
+  const { acpBin, acpCommand } = await import('./acpprobe.ts');
+  const spec = agentSpec('opencode')!;
+  const seen: string[] = [];
+  const files = new Set([
+    'C:\\Users\\ann\\.local\\bin\\opencode', // extensionless hardlink: CreateProcess fails with ENOENT
+    'C:\\Users\\ann\\AppData\\Roaming\\npm\\opencode.cmd',
+  ]);
+  const found = acpBin(spec, {
+    platform: 'win32',
+    home: 'C:\\Users\\ann',
+    env: { PATH: 'C:\\Windows;C:\\Users\\ann\\AppData\\Roaming\\npm' },
+    exists: (p) => (seen.push(p), files.has(p)),
+  });
+  assert.equal(found, 'C:\\Users\\ann\\AppData\\Roaming\\npm\\opencode.cmd');
+  assert.ok(!seen.includes('C:\\Users\\ann\\.local\\bin\\opencode'), 'extensionless file is never returned on Windows');
+  // An .exe beside a .cmd wins.
+  files.add('C:\\Users\\ann\\.local\\bin\\opencode.exe');
+  assert.equal(acpBin(spec, { platform: 'win32', home: 'C:\\Users\\ann', env: { PATH: '' }, exists: (p) => files.has(p) }), 'C:\\Users\\ann\\.local\\bin\\opencode.exe');
+  // .cmd/.bat go through cmd.exe with quoted arguments; .exe and Unix binaries start directly.
+  assert.deepEqual(acpCommand('C:\\npm\\opencode.cmd', ['acp'], 'win32', 'cmd.exe'), {
+    file: 'cmd.exe',
+    args: ['/d', '/s', '/c', '""C:\\npm\\opencode.cmd" "acp""'],
+    verbatim: true,
+  });
+  assert.deepEqual(acpCommand('C:\\npm\\opencode.exe', ['acp'], 'win32'), { file: 'C:\\npm\\opencode.exe', args: ['acp'], verbatim: false });
+  assert.deepEqual(acpCommand('/usr/local/bin/opencode', ['acp'], 'linux'), { file: '/usr/local/bin/opencode', args: ['acp'], verbatim: false });
+});
+
 test('readPlan: Grok Build\'s _x.ai/billing gives the plan and its weekly usage', () => {
   const raw = { config: { creditUsagePercent: 37, currentPeriod: { type: 'USAGE_PERIOD_TYPE_WEEKLY', start: '2026-12-12T14:33:16.225+00:00', end: '2026-12-19T14:33:16.225+00:00' }, prepaidBalance: { val: 0 } }, subscription_tier: 'SuperGrok' };
   assert.deepEqual(readPlan('xai-billing', raw), { tier: 'SuperGrok', usage: [{ group: 'SuperGrok', window: 'week', pct: 37, resetsAt: Date.parse('2026-12-19T14:33:16.225Z') }] });

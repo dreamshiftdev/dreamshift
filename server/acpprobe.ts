@@ -22,14 +22,34 @@ import { acpAuthMethods, type AcpAuthMethod } from './loginmethods.ts';
 const perPerson = () => isMultiplayer();
 
 /** The agent's CLI here: on a shared server the pinned one (the wrapper runs only that); else a person's own install
- *  first (~/.local/bin, the agent's own folders in the home (`homeBins`), Homebrew, the PATH), then the pinned one. TASKDESK_ACP_<ID>_BIN points a test at a stand-in. */
-export function acpBin(spec: AcpAgentSpec): string | null {
-  const override = process.env[`TASKDESK_ACP_${spec.id.toUpperCase().replace(/-/g, '_')}_BIN`];
-  if (override) return fs.existsSync(override) ? override : null;
-  if (perPerson()) return fs.existsSync(spec.system) ? spec.system : null;
-  const dirs = [path.join(os.homedir(), '.local/bin'), ...(spec.homeBins ?? []).map((d) => path.join(os.homedir(), d)), '/opt/homebrew/bin', '/usr/local/bin', ...(process.env.PATH ?? '').split(':').filter(Boolean)];
-  for (const d of dirs) if (fs.existsSync(path.join(d, spec.bin))) return path.join(d, spec.bin);
-  return fs.existsSync(spec.system) ? spec.system : null;
+ *  first (~/.local/bin, the agent's own folders in the home (`homeBins`), Homebrew, the PATH), then the pinned one. TASKDESK_ACP_<ID>_BIN points a test at a stand-in. On Windows the CLI must have an executable extension (.exe, .cmd, .bat,
+ *  .com): an extensionless npm hardlink there fails with ENOENT in CreateProcess. */
+export function acpBin(spec: AcpAgentSpec, o: { platform?: NodeJS.Platform; home?: string; env?: NodeJS.ProcessEnv; exists?: (p: string) => boolean } = {}): string | null {
+  const platform = o.platform ?? process.platform;
+  const env = o.env ?? process.env;
+  const exists = o.exists ?? fs.existsSync;
+  const override = env[`TASKDESK_ACP_${spec.id.toUpperCase().replace(/-/g, '_')}_BIN`];
+  if (override) return exists(override) ? override : null;
+  if (perPerson()) return exists(spec.system) ? spec.system : null;
+  const home = o.home ?? os.homedir();
+  const join = platform === 'win32' ? path.win32.join : path.join;
+  const win = platform === 'win32';
+  const names = win && !/\.(exe|cmd|bat|com)$/i.test(spec.bin) ? ['.exe', '.cmd', '.bat', '.com'].map((ext) => spec.bin + ext) : [spec.bin];
+  const dirs = [
+    join(home, '.local/bin'),
+    ...(spec.homeBins ?? []).map((d) => join(home, d)),
+    ...(win ? [] : ['/opt/homebrew/bin', '/usr/local/bin']),
+    ...(env.PATH ?? '').split(win ? ';' : ':').map((d) => d.trim().replace(/^"|"$/g, '')).filter(Boolean),
+  ];
+  for (const d of dirs) for (const name of names) if (exists(join(d, name))) return join(d, name);
+  return exists(spec.system) ? spec.system : null;
+}
+
+/** How to start the CLI: a Windows .cmd/.bat shim (npm's global install) needs cmd.exe; .exe and Unix binaries start directly. */
+export function acpCommand(bin: string, args: string[], platform: NodeJS.Platform = process.platform, comspec = process.env.ComSpec || 'cmd.exe'): { file: string; args: string[]; verbatim: boolean } {
+  if (platform !== 'win32' || !/\.(cmd|bat)$/i.test(bin)) return { file: bin, args, verbatim: false };
+  const line = [bin, ...args].map((a) => `"${a.replaceAll('"', '\\"')}"`).join(' ');
+  return { file: comspec, args: ['/d', '/s', '/c', `"${line}"`], verbatim: true };
 }
 
 /** The person's home, where a shared server's agent starts when no folder is given. */
@@ -56,7 +76,8 @@ export function acpSpawn(spec: AcpAgentSpec, person: string | null | undefined, 
   const base = Object.fromEntries(Object.entries(cleanEnv()).filter(([k]) => !/^ANTHROPIC_|^OPENROUTER_|^CLAUDE_CODE_OAUTH|^OPENAI_/.test(k))) as Record<string, string>;
   // `o.env`: the provider's own API key (KIRO_API_KEY, …; providers.ts agentKeyEnv).
   const env = { ...base, ...agentEnv(spec, base.PATH ?? ''), ...(o.env ?? {}) };
-  return spawn(bin, args, { cwd: o.cwd ?? os.homedir(), env, stdio: ['pipe', 'pipe', 'pipe'] });
+  const cmd = acpCommand(bin, args);
+  return spawn(cmd.file, cmd.args, { cwd: o.cwd ?? os.homedir(), env, stdio: ['pipe', 'pipe', 'pipe'], ...(cmd.verbatim ? { windowsVerbatimArguments: true } : {}) });
 }
 
 export const notInstalled = (spec: AcpAgentSpec) =>
