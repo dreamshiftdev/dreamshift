@@ -3,7 +3,7 @@
 // account; ← / → (and the arrow buttons) step a day, T goes back to today. Read only. Below a narrow width the pane
 // leaves the row and opens over the list instead (InboxPage.tsx decides; css/inbox-calendar.css). The rules are in
 // inboxcalendar.ts.
-import { useEffect, useState, type CSSProperties } from "react";
+import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { api } from "./api.ts";
 import { I } from "./icons.tsx";
 import { Button, CloseX, IconButton, Shimmer, SkeletonRows } from "./ui.tsx";
