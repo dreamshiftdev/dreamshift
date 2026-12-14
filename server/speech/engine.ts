@@ -162,32 +162,52 @@ export async function speechTier(): Promise<Tier> {
   return (await speechDevices()).some((d) => d.deviceType === 'gpu' || d.deviceType === 'igpu') ? 'accelerated' : 'cpu';
 }
 
-/** 16-bit (or 32-bit float) PCM WAV → mono Float32 at 16 kHz. Other rates are resampled linearly. */
+/** PCM (8/16/24/32-bit int) or 32-bit float WAV (including WAVE_FORMAT_EXTENSIBLE) → mono Float32 at 16 kHz. Other rates are resampled linearly. */
 export function wavToPcm(wav: Buffer): Float32Array {
+  if (wav.length < 12 || wav.toString('ascii', 0, 4) !== 'RIFF' || wav.toString('ascii', 8, 12) !== 'WAVE') {
+    throw new Error('Send a WAV recording.');
+  }
   let i = 12;
   let rate = 16000;
   let bits = 16;
   let channels = 1;
   let format = 1;
+  let hasFmt = false;
   while (i + 8 <= wav.length) {
     const id = wav.toString('ascii', i, i + 4);
     const size = wav.readUInt32LE(i + 4);
     if (id === 'fmt ') {
+      if (size < 16 || i + 8 + 16 > wav.length) throw new Error('Send a WAV recording.');
       format = wav.readUInt16LE(i + 8);
-      channels = wav.readUInt16LE(i + 10) || 1;
-      rate = wav.readUInt32LE(i + 12) || 16000;
-      bits = wav.readUInt16LE(i + 22) || 16;
+      channels = wav.readUInt16LE(i + 10);
+      rate = wav.readUInt32LE(i + 12);
+      bits = wav.readUInt16LE(i + 22);
+      if (format === 0xfffe && size >= 40 && i + 8 + 40 <= wav.length) format = wav.readUInt16LE(i + 32);
+      hasFmt = true;
     } else if (id === 'data') {
+      if (!hasFmt || channels < 1 || rate < 1) throw new Error('Send a WAV recording.');
+      if (format === 1 ? ![8, 16, 24, 32].includes(bits) : !(format === 3 && bits === 32)) {
+        throw new Error('Send a WAV recording.');
+      }
       const start = i + 8;
       const end = size > 0 && start + size <= wav.length ? start + size : wav.length;
-      const step = (bits / 8) * channels;
+      const bytesPerSample = bits / 8;
+      const step = bytesPerSample * channels;
       const n = Math.floor((end - start) / step);
       const mono = new Float32Array(n);
       for (let k = 0; k < n; k++) {
         let sum = 0;
         for (let c = 0; c < channels; c++) {
-          const o = start + k * step + c * (bits / 8);
-          sum += format === 3 && bits === 32 ? wav.readFloatLE(o) : bits === 16 ? wav.readInt16LE(o) / 32768 : bits === 32 ? wav.readInt32LE(o) / 2147483648 : (wav.readUInt8(o) - 128) / 128;
+          const o = start + k * step + c * bytesPerSample;
+          sum += format === 3
+            ? wav.readFloatLE(o)
+            : bits === 16
+              ? wav.readInt16LE(o) / 32768
+              : bits === 24
+                ? wav.readIntLE(o, 3) / 8388608
+                : bits === 32
+                  ? wav.readInt32LE(o) / 2147483648
+                  : (wav.readUInt8(o) - 128) / 128;
         }
         mono[k] = sum / channels;
       }

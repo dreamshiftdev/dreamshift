@@ -273,3 +273,65 @@ test('learnSpeechWords: adds cleaned words, skips builtins, keeps hand-added cas
   assert.deepEqual(r2.added, []);
   assert.equal(speechPrefs(null).words[1]?.term, 'acmecorp');
 });
+
+test('wavToPcm: decodes 24-bit PCM and WAVE_FORMAT_EXTENSIBLE WAVs and rejects malformed headers', async () => {
+  const { wavToPcm } = await import('./engine.ts');
+  const buildWav = (fmtChunk: Buffer, data: Buffer) => {
+    const out = Buffer.alloc(12 + 8 + fmtChunk.length + 8 + data.length);
+    out.write('RIFF', 0);
+    out.writeUInt32LE(out.length - 8, 4);
+    out.write('WAVE', 8);
+    out.write('fmt ', 12);
+    out.writeUInt32LE(fmtChunk.length, 16);
+    fmtChunk.copy(out, 20);
+    const dataOff = 20 + fmtChunk.length;
+    out.write('data', dataOff);
+    out.writeUInt32LE(data.length, dataOff + 4);
+    data.copy(out, dataOff + 8);
+    return out;
+  };
+  const pcmFmt = (format: number, channels: number, rate: number, bits: number) => {
+    const f = Buffer.alloc(16);
+    f.writeUInt16LE(format, 0);
+    f.writeUInt16LE(channels, 2);
+    f.writeUInt32LE(rate, 4);
+    f.writeUInt32LE((rate * channels * bits) / 8, 8);
+    f.writeUInt16LE((channels * bits) / 8, 12);
+    f.writeUInt16LE(bits, 14);
+    return f;
+  };
+  const extFmt = (subFormat: number, channels: number, rate: number, bits: number) => {
+    const f = Buffer.alloc(40);
+    pcmFmt(0xfffe, channels, rate, bits).copy(f, 0);
+    f.writeUInt16LE(22, 16);
+    f.writeUInt16LE(bits, 18);
+    f.writeUInt16LE(subFormat, 24);
+    return f;
+  };
+
+  // 24-bit signed PCM: +0.5 (0x400000), -0.5 (-0x400000), 0.
+  const data24 = Buffer.alloc(9);
+  data24.writeIntLE(0x400000, 0, 3);
+  data24.writeIntLE(-0x400000, 3, 3);
+  data24.writeIntLE(0, 6, 3);
+  const pcm24 = wavToPcm(buildWav(pcmFmt(1, 1, 16000, 24), data24));
+  assert.equal(pcm24.length, 3);
+  assert.ok(Math.abs(pcm24[0]! - 0.5) < 1e-6);
+  assert.ok(Math.abs(pcm24[1]! + 0.5) < 1e-6);
+  assert.equal(pcm24[2], 0);
+
+  // WAVE_FORMAT_EXTENSIBLE with 32-bit IEEE float subformat (stereo downmixed to mono).
+  const dataFloat = Buffer.alloc(8);
+  dataFloat.writeFloatLE(0.75, 0);
+  dataFloat.writeFloatLE(0.25, 4);
+  const pcmExtFloat = wavToPcm(buildWav(extFmt(3, 2, 16000, 32), dataFloat));
+  assert.equal(pcmExtFloat.length, 1);
+  assert.ok(Math.abs(pcmExtFloat[0]! - 0.5) < 1e-6);
+
+  // Non-WAV, truncated fmt, zero channels, unsupported bit depth, or compressed format fail cleanly.
+  assert.throws(() => wavToPcm(Buffer.from('OggS\x00\x02\x00\x00\x00\x00\x00\x00data\x04\x00\x00\x00\x00\x00\x00\x00')), /WAV/);
+  assert.throws(() => wavToPcm(buildWav(Buffer.alloc(8), Buffer.alloc(4))), /WAV/);
+  assert.throws(() => wavToPcm(buildWav(pcmFmt(1, 0, 16000, 16), Buffer.alloc(4))), /WAV/);
+  assert.throws(() => wavToPcm(buildWav(pcmFmt(1, 1, 16000, 12), Buffer.alloc(4))), /WAV/);
+  assert.throws(() => wavToPcm(buildWav(pcmFmt(6, 1, 16000, 8), Buffer.alloc(4))), /WAV/);
+});
