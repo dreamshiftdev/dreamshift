@@ -813,16 +813,38 @@ class Inbox implements AsyncIterable<SDKUserMessage> {
       if (this.taskId) for (const id of evIds) patchEvent(this.taskId, id, { queued: true });
       return null;
     }
-    const uuid = randomUUID();
-    this.unread.set(uuid, { text, evIds });
-    if (this.taskId) for (const id of evIds) patchEvent(this.taskId, id, { uuid, queued });
-    const msg = { type: 'user', message: { role: 'user', content: text }, parent_tool_use_id: null, uuid } as unknown as SDKUserMessage;
+    const msg = this.add(text, evIds, queued);
     if (this.waiter) {
       const w = this.waiter;
       this.waiter = null;
       w({ value: msg, done: false });
     } else this.items.push(msg);
-    return uuid;
+    return msg.uuid!;
+  }
+  /** The turn's opening messages: its own (not queued), then the ones held after a "Send now" (queued). They go in
+   *  front of what came while the turn was starting (routing, uploads, login), so Claude Code reads them first. Runs
+   *  before Claude Code reads the inbox. */
+  open(text: string, evIds: string[]) {
+    const held = this.held.splice(0);
+    if (this.closed) {
+      this.push(text, evIds, false);
+      for (const p of held) this.push(p.text, p.evIds);
+      return;
+    }
+    const older = [...this.unread];
+    const msgs = [this.add(text, evIds, false), ...held.map((p) => this.add(p.text, p.evIds, true))];
+    // unread keeps the order Claude Code reads in: Send now and left() go by it.
+    for (const [uuid, p] of older) {
+      this.unread.delete(uuid);
+      this.unread.set(uuid, p);
+    }
+    this.items.unshift(...msgs);
+  }
+  private add(text: string, evIds: string[], queued: boolean): SDKUserMessage {
+    const uuid = randomUUID();
+    this.unread.set(uuid, { text, evIds });
+    if (this.taskId) for (const id of evIds) patchEvent(this.taskId, id, { uuid, queued });
+    return { type: 'user', message: { role: 'user', content: text }, parent_tool_use_id: null, uuid } as unknown as SDKUserMessage;
   }
   /** The CLI read the message: its events learn where they sit in the session. */
   ack(uuid: string, ref: { parentUuid: string | null | undefined; sessionId: string | null }) {
@@ -2163,9 +2185,9 @@ async function runClaude(task: Task, run: Run, provider: Provider, message: stri
     // "Ultrathink" (web/modeloptions.ts) goes in front of the turn's first message only, never into the chat's events;
     // not in front of a slash command, which must stay first.
     const first = traitRun.prefix && !message.trimStart().startsWith('/') ? traitRun.prefix + message : message;
-    run.inbox.push(first, evIds, false);
-    // Messages queued after a "Send now" one stay queued: the agent reads them at its next step, as before.
-    for (const p of run.inbox.held.splice(0)) run.inbox.push(p.text, p.evIds);
+    // Its own message, then the ones queued after a "Send now" (they stay queued: the agent reads them at its next
+    // step), before any line sent while the turn started.
+    run.inbox.open(first, evIds);
   }
   const toolEvents = run.toolEvents ?? new Map<string, string>();
   run.toolEvents = toolEvents;
@@ -5818,6 +5840,16 @@ function settleCut(t: Task) {
   updateTask(t.id, { status: 'input', pending: openAsks(t.id).length ? 'ask' : 'reply' });
 }
 
+/** The person's message a turn on Taskdesk's own loop never sent to the model: the turn names its session first
+ *  (runLoopTurn), then waits for the tools and the model's window (loopWindow: OpenRouter's model list, Ollama's
+ *  /api/show) before the session file is written. A restart in between leaves a session id without a file, so the
+ *  agent has not read the message; "continue" would reach it without the task. Null in every other case. */
+export function unsentLoopMessage(t: Pick<Task, 'id' | 'sessionId' | 'incognito'>): Extract<ChatEvent, { kind: 'user' }> | null {
+  if (t.incognito || !t.sessionId?.startsWith('loop-') || fs.existsSync(path.join(DATA_DIR, 'loop', `${t.sessionId}.json`))) return null;
+  const last = getEvents(t.id).findLast((e) => e.kind === 'user' || e.kind === 'assistant' || e.kind === 'ask' || e.kind === 'done' || e.kind === 'tool');
+  return last?.kind === 'user' && last.by === 'person' && !last.explain ? last : null;
+}
+
 /** A snapshot this start can attach to: a session (Claude Code, Codex, agy) of a person on this server, of the engine
  *  the task still has, from the last few minutes. */
 function reattachable(t: Task, snap: RelaySnap): boolean {
@@ -5839,9 +5871,12 @@ function resumeAfterRestart(t: Task, waiting: Task['queue'], asked: boolean) {
   // A busy task was in a turn, also when it already asked the person and kept working: it goes on where it stopped.
   if (t.status === 'archived') return;
   const note = `The Taskdesk service restarted while you were working. Check where you stopped and continue.${stillOpen(t.id)}`;
+  const unsent = unsentLoopMessage(t);
   void stale.then(() => {
+    // The agent never got the message that started the turn: it gets that message now, not the note.
+    if (unsent) void deliver(t, unsent, unsent.text, unsent.text + whileWorked(t, queued), unsent.mode ?? 'continue', 'person', undefined, unsent.person ?? null, {});
     // Incognito: only the person's own words (or one neutral line) reach the agent.
-    if (t.incognito) void send(t.id, queued.length ? queued.join('\n\n') : INCOGNITO_CONTINUE, 'continue', 'system', undefined, { verbatim: true });
+    else if (t.incognito) void send(t.id, queued.length ? queued.join('\n\n') : INCOGNITO_CONTINUE, 'continue', 'system', undefined, { verbatim: true });
     else void send(t.id, note + whileWorked(t, queued), 'continue', 'system');
     // Its open question still waits for the person: keep the task under Needs input while it works.
     if (asked) updateTask(t.id, { status: 'input', pending: 'ask' });
