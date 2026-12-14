@@ -150,6 +150,7 @@ export const DE_SETTINGS: Record<string, string> = {
   "Building the new version…": "Neue Version wird gebaut…",
   "Restarting into the new version…": "Neustart in die neue Version…",
   "Building the desktop app again…": "Desktop-App wird neu gebaut…",
+  "Setting up connectors and tools…": "Connectors und Werkzeuge werden eingerichtet…",
   "The new version is installed": "Die neue Version ist installiert",
   "Taskdesk is up to date": "Taskdesk ist aktuell",
   "The update stopped": "Das Update wurde abgebrochen",
