@@ -28,6 +28,7 @@ import androidx.compose.ui.unit.dp
 import dev.taskdesk.mobile.BugReports
 import dev.taskdesk.mobile.CareRules
 import dev.taskdesk.mobile.DeviceRow
+import dev.taskdesk.mobile.ServerInfo
 import dev.taskdesk.mobile.SeenDevice
 import dev.taskdesk.mobile.vault.MacPage
 import androidx.activity.compose.BackHandler
