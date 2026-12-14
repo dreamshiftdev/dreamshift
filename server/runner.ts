@@ -979,6 +979,12 @@ function saveSession(taskId: string, patch: { sessionId?: string; lastUuid?: str
   if (fr) updateTask(taskId, { freshRun: { ...fr, ...patch } });
 }
 
+/** The session (Claude) or thread (Codex) this run works in: a fresh run's own (freshRun), else the task's. saveSession writes it. */
+function runSessionId(taskId: string, run: Run): string | null | undefined {
+  const t = getTask(taskId);
+  return run.fresh ? t?.freshRun?.sessionId : t?.sessionId;
+}
+
 /** The protected connectors (vault.ts) of the task's person, and for a Bot of its manager and team, for a session on
  *  this server: through Taskdesk's own endpoint, which asks the account's person on their phone before any tool call
  *  (vaultmcp.ts); never a gateway directly. */
@@ -2554,8 +2560,8 @@ async function runCodex(task: Task, run: Run, provider: Provider, message: strin
     if (run.abort.signal.aborted) return;
     const { metered, history } = await codexTurn(task, run, provider, message);
     if (!run.outcome.error && !run.outcome.limit && !run.abort.signal.aborted) {
-      await refreshCodexContext(task, provider, history);
-      const threadId = getTask(task.id)?.sessionId;
+      if (!run.fresh) await refreshCodexContext(task, provider, history);
+      const threadId = runSessionId(task.id, run);
       if (threadId && !task.incognito) {
         const turnId = await completedCodexTurn(task, provider, history, threadId, run.fresh || scheduledRuns.has(task.id) ? 'workflow' : 'task', { previous: parentId, metered });
         if (eventId && turnId) patchEvent(task.id, eventId, { codexPosition: { threadId, parentId, turnId } });
@@ -2619,8 +2625,8 @@ async function codexReattach(task: Task, run: Run, provider: Provider, snap: Rel
       if (!run.outcome.error && !run.outcome.limit) {
         // Older snapshots did not record the Codex home. Keep their existing account selection.
         const history = eng.home ? { owner: taskOwner(task), key: null, ...eng.home } : codexAccount(task, provider);
-        await refreshCodexContext(task, provider, history);
-        const threadId = getTask(task.id)?.sessionId;
+        if (!run.fresh) await refreshCodexContext(task, provider, history);
+        const threadId = runSessionId(task.id, run);
         if (threadId) await completedCodexTurn(task, provider, history, threadId, run.fresh || scheduledRuns.has(task.id) ? 'workflow' : 'task', { metered: eng.metered, replay: true });
       }
     } finally {
