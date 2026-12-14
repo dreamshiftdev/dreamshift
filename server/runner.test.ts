@@ -465,7 +465,10 @@ for (const scenario of ['primary', 'second', 'switch', 'restart', 'fresh'] as co
       require('node:readline').createInterface({input: process.stdin}).on('line', line => {
         const {id, method, params} = JSON.parse(line);
         if (method === 'initialize') reply({id, result: {}});
-        if (params?.threadId !== ${JSON.stringify(threadId)}) return;
+        if (params?.threadId !== ${JSON.stringify(threadId)}) {
+          if (params?.threadId && id != null) reply({id, error: {code: -32602, message: 'Unknown thread'}});
+          return;
+        }
         if (method === 'thread/resume') {
           reply({id, result: {thread: {id: params.threadId, path: ${JSON.stringify(file)}}}});
           reply({method: 'thread/tokenUsage/updated', params: {threadId: params.threadId, tokenUsage: {last: {totalTokens: 10}, modelContextWindow: 100}}});
