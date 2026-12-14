@@ -5005,9 +5005,16 @@ export async function forkAt(taskId: string, eventId: string): Promise<{ session
       const newId = `loop-${randomUUID()}`;
       const data = JSON.parse(fs.readFileSync(src, 'utf8')) as { id?: string; messages?: { role?: string; content?: string }[] };
       const msgs = Array.isArray(data.messages) ? data.messages : [];
-      // Cut at the matching user message if found so the fork starts before it, else keep full copy.
-      const cutAt = msgs.findIndex((m) => m.role === 'user' && typeof m.content === 'string' && m.content.includes(ev.text.trim()));
-      const kept = cutAt > 0 ? msgs.slice(0, cutAt) : msgs;
+      // Cut at the chosen message, so the fork starts before it (the route already copied the chat). The message is
+      // found by its place among the person's messages, not by its text: ``same'' twice would cut at the first one.
+      const people = getEvents(task.id).filter((e): e is Extract<ChatEvent, { kind: 'user' }> => e.kind === 'user');
+      const place = people.findIndex((e) => e.id === ev.id);
+      // Which of the identical texts this message is (the 1st, 2nd…): the cut lands on that one in the session, or
+      // before nothing when it is not there, so a later message's text never leaks into the fork.
+      const ord = place < 0 ? -1 : people.slice(0, place + 1).filter((e) => e.text === ev.text).length;
+      let seen = 0;
+      const cutAt = msgs.findIndex((m) => m.role === 'user' && typeof m.content === 'string' && m.content.includes(ev.text.trim()) && ++seen === ord);
+      const kept = cutAt < 0 ? [] : msgs.slice(0, cutAt);
       fs.writeFileSync(path.join(DATA_DIR, 'loop', `${newId}.json`), JSON.stringify({ ...data, id: newId, messages: kept, updatedAt: Date.now() }), { mode: 0o600 });
       return { sessionId: newId, lastUuid: null };
     } catch {
