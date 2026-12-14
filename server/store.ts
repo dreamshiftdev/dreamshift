@@ -457,6 +457,35 @@ function writeEventLines(taskId: string, lines: string) {
     broken.delete(taskId);
     unwritten.delete(taskId);
   } catch (e) {
+    // The failed append may have written complete lines before it stopped. Keep only the lines whose id is not
+    // in the file yet, so a retry does not write an event a second time. A partial last line stays broken and is
+    // skipped by the loader.
+    try {
+      const text = fs.readFileSync(eventsFile(taskId), 'utf8');
+      const have = new Set<string>();
+      for (const line of text.split('\n')) {
+        try {
+          const ev = JSON.parse(line) as { id?: unknown };
+          if (typeof ev?.id === 'string') have.add(ev.id);
+        } catch {
+          // the partial line, or a line from another writer
+        }
+      }
+      const keep = lines.split('\n').filter((line) => {
+        if (!line) return false;
+        try {
+          const ev = JSON.parse(line) as { id?: unknown };
+          return typeof ev?.id !== 'string' || !have.has(ev.id);
+        } catch {
+          return true;
+        }
+      });
+      if (keep.length) unwritten.set(taskId, `${keep.join('\n')}\n`);
+      else unwritten.delete(taskId);
+      if (text.endsWith('\n')) broken.delete(taskId);
+    } catch {
+      // The file itself cannot be read: keep every line for the retry.
+    }
     writeFailed(e);
   }
 }

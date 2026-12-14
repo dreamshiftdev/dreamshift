@@ -57,6 +57,22 @@ test('a disk-full append can be retried without losing either event on reload', 
   assert.deepEqual(store.getEvents(t.id), [first, second]);
 });
 
+test('a retry does not write a complete line a second time', (ctx) => {
+  const t = store.createTask({ prompt: 'p', cwd: dir, model: 'm' });
+  const first = store.addEvent(t.id, { kind: 'assistant', text: 'first' });
+  ctx.mock.method(fs, 'appendFileSync', (file: fs.PathOrFileDescriptor, line: string) => {
+    // The first retry writes its whole line, then fails: that line is already on disk.
+    fs.writeFileSync(file, line, { flag: 'a' });
+    throw Object.assign(new Error('disk full'), { code: 'ENOSPC' });
+  }, { times: 1 });
+  const second = store.addEvent(t.id, { kind: 'assistant', text: 'second' });
+  // The next append is retried together with the line that was already written.
+  const third = store.addEvent(t.id, { kind: 'assistant', text: 'third' });
+  assert.equal(store.flushTasks(), true);
+  store.sweepEvents(0);
+  assert.deepEqual(store.getEvents(t.id), [first, second, third]);
+});
+
 test('a complete last event without a newline can still be patched', () => {
   const t = store.createTask({ prompt: 'p', cwd: dir, model: 'm' });
   const ask = store.addEvent(t.id, card);
