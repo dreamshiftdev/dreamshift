@@ -1217,7 +1217,7 @@ export function App() {
     window.addEventListener("keydown", key);
     return () => window.removeEventListener("keydown", key);
   }, [composing, selected, openComposer]);
-  // A task just started from New task opens with the reply box open and focused, so the next message can follow at once.
+  // A task just started from New task or a newly opened side chat opens with the reply box open and focused.
   const openOnSelect = useRef<string | null>(null);
   useEffect(() => {
     if (selected && openOnSelect.current === selected) {
@@ -3449,6 +3449,7 @@ export function App() {
       record(tr("Opened a side chat"), () => api.action(r.task.id, "archive"));
       setTasks((l) => (l.some((x) => x.id === r.task.id) ? l : [r.task, ...l]));
       setEvents((all) => (all[r.task.id] ? all : { ...all, [r.task.id]: [] }));
+      openOnSelect.current = r.task.id;
       setSelected(r.task.id);
       setPhoneChat(true);
     } catch (e) {
