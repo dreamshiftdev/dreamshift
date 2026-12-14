@@ -1280,7 +1280,11 @@ export type VersionInfo = {
 export type UsageVendor = 'claude' | 'openai' | 'google';
 export type UsagePlanList = { list: { id: string; name: string; monthly: number }[]; fetched: number | null; error: string | null; source: string; stale?: boolean };
 
-/** GET /api/usage (server/usagelog.ts `UsageSummary`). */
+/** One provider of Settings › AI cost (server/usagelog.ts `ProviderCost`): `cost` = `subscriptions` + `perUse`;
+ *  `value`: its calls at API prices; `share`: of what was paid in total. */
+export type UsageProvider = { kind: string; label: string; paidAs: 'subscription' | 'perUse' | 'mixed' | 'local'; cost: number; perUse: number; subscriptions: number; share: number; calls: number; value: number };
+
+/** GET /api/usage (server/usagelog.ts `UsageSummary` and `CostSplit`). */
 export type UsageSummary = {
   from: number;
   to: number;
@@ -1311,6 +1315,14 @@ export type UsageSummary = {
   change: { at: number; beforePerDay: number; afterPerDay: number; afterHours: number } | null;
   unsorted: number;
   classifying: boolean;
+  /** What was paid, split (server/usagelog.ts `costSplit`): per provider, every day of the period per provider kind,
+   *  per person and per task (plans split by use). */
+  providers: UsageProvider[];
+  perDay: { day: string; cost: number; byProvider: Record<string, number> }[];
+  perPerson: { id: string; label: string; cost: number; share: number }[];
+  perTask: { id: string; label: string; person?: string; cost: number; share: number }[];
+  /** ACP agents (Kiro, Cursor, …) tasks ran on in the period: they report no usage, so they are not counted. */
+  otherAgents: string[];
 };
 export type UsageCap = { fiveHour?: number | null; sevenDay?: number | null };
 export type TeamAccount = Account & {

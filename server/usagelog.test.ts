@@ -190,6 +190,45 @@ test('actually paid: calls paid per use at their list price; Claude accounts and
   }
 });
 
+test('what you pay, split: per provider, per day (plans spread evenly), per person and task (plans split by use)', async () => {
+  const { setPriceList, parseOpenRouter } = await import('./prices.ts');
+  setPriceList(parseOpenRouter({ data: [{ id: 'deepseek/deepseek-v4-pro', pricing: { prompt: '0.000001', completion: '0.000002' } }] }, 5));
+  try {
+    const t = Date.parse('2026-12-01T10:00:00Z');
+    const rows: import('./usagelog.ts').UsageRow[] = [
+      { t, p: 'bob', task: 'aaaaaaaa', k: 'task', m: 'claude-opus-5-5', i: 0, o: 1e6, cr: 0, cw: 0 }, // $20 list, on the plan
+      { t, p: 'alice', task: 'bbbbbbbb', k: 'task', m: 'claude-opus-5-5', i: 0, o: 3e6, cr: 0, cw: 0 }, // $60 list, on the plan
+      { t, p: 'bob', task: 'aaaaaaaa', k: 'task', m: 'deepseek/deepseek-v4-pro', v: 'openrouter', i: 1e6, o: 1e6, cr: 0, cw: 0 }, // $3 paid
+      { t, p: 'bob', task: 'aaaaaaaa', k: 'task', m: 'deepseek/deepseek-v4-pro', v: 'ollama', i: 1e6, o: 0, cr: 0, cw: 0 }, // local: free
+    ];
+    const fees = [{ vendor: 'claude', inPeriod: 40 }, { vendor: 'google', inPeriod: 10 }];
+    const antigravity = [{ t, p: 'alice', antigravityTokens: 100 }, { t, p: 'bob', antigravityTokens: 300 }];
+    const s = u.costSplit(rows, fees, { from: t - 86_400_000, to: t + 1000, antigravity, label: (k) => k.toUpperCase(), title: (id) => ({ aaaaaaaa: 'Build it' })[id] });
+    assert.deepEqual(s.providers.map((p) => [p.kind, p.label, p.paidAs, p.cost]), [['claude', 'CLAUDE', 'subscription', 40], ['antigravity', 'ANTIGRAVITY', 'subscription', 10], ['openrouter', 'OPENROUTER', 'perUse', 3], ['ollama', 'OLLAMA', 'local', 0]]);
+    assert.ok(Math.abs(s.providers.reduce((a, p) => a + p.share, 0) - 1) < 1e-9);
+    assert.equal(s.providers[0].value, 80, 'the list price of the calls the plan covered');
+    // Two days in the period: each gets half of every plan; pay per use lands on its own day.
+    assert.deepEqual(s.perDay.map((d) => d.day), ['2026-11-30', '2026-12-01']);
+    assert.deepEqual(s.perDay[0].byProvider, { claude: 20, antigravity: 5 });
+    assert.deepEqual(s.perDay[1].byProvider, { openrouter: 3, claude: 20, antigravity: 5 });
+    assert.equal(s.perDay.reduce((a, d) => a + d.cost, 0), 53);
+    // The Claude plan ($40) splits 1 : 3 by list price; Antigravity's ($10) by tokens, per person only.
+    assert.deepEqual(s.perTask.map((x) => [x.id, x.label, x.cost]), [['bbbbbbbb', 'bbbbbbbb', 30], ['aaaaaaaa', 'Build it', 13]]);
+    assert.deepEqual(s.perPerson.map((x) => [x.id, x.cost]), [['alice', 32.5], ['bob', 20.5]]);
+    // A plan of a provider without a recorded call still counts, at nothing per call.
+    const unused = u.costSplit([], [{ vendor: 'openai', inPeriod: 0 }], { from: t - 3 * 86_400_000, to: t });
+    assert.deepEqual(unused.providers.map((p) => [p.kind, p.paidAs, p.cost]), [['codex', 'subscription', 0]]);
+    assert.equal(unused.perDay.length, 4);
+    // Codex with an API key Taskdesk supplied and a plan: both.
+    const mixed = u.costSplit([{ t, k: 'task', m: 'gpt-x', v: 'codex', metered: true, i: 0, o: 0, cr: 0, cw: 0 }], [{ vendor: 'openai', inPeriod: 5 }], { from: t - 1000, to: t });
+    assert.equal(mixed.providers[0].paidAs, 'mixed');
+    assert.equal(u.providerOfRow({ m: 'claude-opus-5-5' }), 'claude');
+    assert.equal(u.providerOfRow({ m: 'z-ai/glm-5.4' }), 'openrouter', 'an OpenRouter id from before the provider was recorded');
+  } finally {
+    setPriceList(null);
+  }
+});
+
 test('the classifier answer: only known ids and categories count', () => {
   const got = u.parseCategories('Sure: {"aaaaaaaa": "coding", "bbbbbbbb": "Watch", "cccccccc": "dancing", "zzz": "ops"}', ['aaaaaaaa', 'bbbbbbbb', 'cccccccc']);
   assert.deepEqual(got, { aaaaaaaa: 'coding', bbbbbbbb: 'watch' });
