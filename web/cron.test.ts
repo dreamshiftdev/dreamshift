@@ -8,6 +8,9 @@ setLang("en");
 const CASES: [string, string, string?][] = [
   ["*/5 * * * *", "Every 5 min"],
   ["0,30 * * * *", "Every 30 min"],
+  ["15,45 * * * *", "Every 30 min"],
+  ["30,0 * * * *", "Every 30 min"],
+  ["0,15,30,45 * * * *", "Every 15 min"],
   ["0 * * * *", "Every hour"],
   ["20 * * * *", "Every hour", "Hourly at :20"],
   ["0 */2 * * *", "Every 2 hours"],
@@ -36,5 +39,21 @@ test("cronText: plain words, a time only for a fixed day time", () => {
 });
 
 test("cronText: what it cannot say plainly stays the cron line", () => {
-  for (const cron of ["0 9 1,15 * *", "0 9 * * mon", "0 9 1 1-3 *", "*/7 */2 * * *x", "5 9", "garbage"]) assert.equal(cronText(cron), cron, cron);
+  for (const cron of [
+    "0,5 * * * *",
+    "0-5 * * * *",
+    "0,0 * * * *",
+    "0,1,2 * * * *",
+    "0,20,30 * * * *",
+    "0,10,20,30 * * * *",
+    "0 9 1,15 * *",
+    "0 9 * * mon",
+    "0 9 1 1-3 *",
+    "*/7 */2 * * *x",
+    "5 9",
+    "garbage",
+  ]) {
+    assert.equal(cronText(cron), cron, cron);
+    assert.equal(cronText(cron, true), cron, cron);
+  }
 });

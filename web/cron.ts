@@ -1,6 +1,13 @@
 // A cron line in plain words for the schedule pill, the Details panel and the work list (see cronText).
 import { t, uiLocale } from './i18n.ts';
 
+function evenMinuteInterval(mins: number[]): number | null {
+  const unique = [...new Set(mins)].sort((a, b) => a - b);
+  if (unique.length < 2 || 60 % unique.length !== 0) return null;
+  const gap = 60 / unique.length;
+  return unique.every((v, i) => i === 0 || v - unique[i - 1] === gap) ? gap : null;
+}
+
 /** A cron line in plain words: "Every day at 8:00", "Every weekday at 9:00", "Every 20 min", "Monthly on the 1st at 9:00".
  *  `brief`: no minute offset for runs more often than daily ("Every hour", not "Hourly at :20"): only a day time shows its time.
  *  Anything it cannot say plainly comes back as the cron line itself. */
@@ -49,8 +56,12 @@ export function cronText(cron: string, brief = false) {
   if (h === '*') {
     if (everyMin) return t('Every {n} min', { n: everyMin }) + tail;
     if (!m) return cron;
-    const freq = m.length === 1 ? (m[0] === 0 || brief ? t('Every hour') : t('Hourly at :{min}', { min: String(m[0]).padStart(2, '0') })) : t('Every {n} min', { n: Math.round(60 / m.length) });
-    return freq + tail;
+    if (m.length === 1) {
+      const freq = m[0] === 0 || brief ? t('Every hour') : t('Hourly at :{min}', { min: String(m[0]).padStart(2, '0') });
+      return freq + tail;
+    }
+    const interval = evenMinuteInterval(m);
+    return interval ? t('Every {n} min', { n: interval }) + tail : cron;
   }
   const hStep = step(h);
   if (hStep && m?.length === 1) return t('Every {n} hours', { n: hStep }) + tail;
