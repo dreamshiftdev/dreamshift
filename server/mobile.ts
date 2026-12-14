@@ -842,8 +842,9 @@ export function mobileHandler(api: ApiHandler, media: Handler, whois: Whois = ta
         // A send the app repeats after it lost the answer (same Idempotency-Key) gets the first answer again instead of
         // running twice (idempotency.ts; docs/mesh.md "Requests and the connection").
         // A key's value (Keys › Show/Copy) is a read with nothing to repeat: it skips the kept answers, so the value is
-        // never held in memory for a repeat.
-        if (url.pathname === REVEAL_PATH) return allowed(method, parts) ? api(ctx, req, res, url) : json(res, 404, { error: 'Not found' });
+        // never held in memory for a repeat. A trailing slash is the same route (route() splits the path), so it skips
+        // them too.
+        if (url.pathname.replace(/\/+$/, '') === REVEAL_PATH) return allowed(method, parts) ? api(ctx, req, res, url) : json(res, 404, { error: 'Not found' });
         return idempotent(ctx.person ?? '', req, res, () => {
           if (parts[0] === 'api' && parts[1] === 'push' && parts.length <= 3 && method === 'POST') return pushRoute(ctx, req, res, parts[2]);
           if (parts[0] === 'api' && parts[1] === 'vault' && parts.length <= 5) return vaultRoute(ctx, req, res, method, parts);
