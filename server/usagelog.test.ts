@@ -3,6 +3,7 @@
 // classifier's answer.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -71,6 +72,22 @@ test('reading Usage mid-response still counts the message once', () => {
   assert.deepEqual(outputs(), [50]);
   u.flushUsage();
   assert.deepEqual(outputs(), [50]);
+});
+
+test('a stop right after a response keeps its row (#2734)', () => {
+  const data = fs.mkdtempSync(path.join(os.tmpdir(), 'td-usagelog-exit-'));
+  try {
+    // A process of its own: the row is still in the 20 s wait when it exits, as when the service stops right away.
+    execFileSync(process.execPath, ['--input-type=module', '-e', `
+      const u = await import('./usagelog.ts');
+      u.observeUsage({ task: 'stopped', kind: 'task' }, ${JSON.stringify(msg('msg_stop', 42))});
+      process.exit(0);
+    `], { cwd: import.meta.dirname, env: { ...process.env, TASKDESK_DATA: data }, timeout: 30_000 });
+    const lines = fs.readdirSync(path.join(data, 'usage')).flatMap((f) => fs.readFileSync(path.join(data, 'usage', f), 'utf8').split('\n').filter(Boolean));
+    assert.deepEqual(lines.map((l) => [JSON.parse(l).task, JSON.parse(l).o]), [['stopped', 42]]);
+  } finally {
+    fs.rmSync(data, { recursive: true, force: true });
+  }
 });
 
 // Claude Code sends one message per content block of a response, each with the same usage (the response's whole input

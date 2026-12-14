@@ -230,6 +230,9 @@ export function flushUsage(all = true): void {
     console.warn(`taskdesk: usage ledger: ${(e as Error).message}`);
   }
 }
+// Rows still in the 20 s wait go to disk when the process ends: a stop right after a response (the Mac's SIGTERM
+// handler in awake.ts exits at once) must not drop calls the Usage page already counted (#2734).
+process.on('exit', () => flushUsage());
 
 // ---- reading ----
 
