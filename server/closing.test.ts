@@ -7,7 +7,7 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { clearClosing, closingNow, markClosing, parseWip, parseWips, touchedOf, wipAllScript, wipLine, wipLines, wipPrefix, wipScript, worktreeAdds } from './closing.ts';
+import { clearClosing, closeModeOf, closingEstimate, closingNow, continueNote, markClosing, parseWip, parseWips, touchedOf, wipAllScript, wipLine, wipLines, wipPrefix, wipScript, worktreeAdds } from './closing.ts';
 
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'td-closing-'));
 const env = { ...process.env, GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@example.com', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@example.com', GIT_CONFIG_GLOBAL: '/dev/null' };
@@ -283,4 +283,23 @@ test('the phone app may press it (phone listener allowlist); it may also answer 
   assert.equal(allowed('POST', ['api', 'mac', 'refused', 'forget']), true);
   assert.equal(allowed('POST', ['api', 'mac', 'unpair']), false);
   assert.equal(allowed('POST', ['api', 'mac', 'primary']), false);
+});
+
+test('closeModeOf, closingEstimate and continueNote for step vs now', () => {
+  assert.equal(closeModeOf('now'), 'now');
+  assert.equal(closeModeOf('step'), 'step');
+  assert.equal(closeModeOf(undefined), 'step');
+  assert.equal(closeModeOf('other'), 'step');
+
+  const now = 1_700_000_000_000;
+  const cap = 10 * 60_000;
+  const typ = 3 * 60_000;
+  assert.deepEqual(closingEstimate(2, [], now, cap, typ), { moving: 2, working: 0, estimateMin: 0, capMin: 10 });
+  assert.deepEqual(closingEstimate(2, [now], now, cap, typ), { moving: 2, working: 1, estimateMin: 3, capMin: 10 });
+  assert.deepEqual(closingEstimate(2, [now - 2 * 60_000], now, cap, typ), { moving: 2, working: 1, estimateMin: 1, capMin: 10 });
+  assert.deepEqual(closingEstimate(3, [now - 5 * 60_000, now - 60_000], now, cap, typ), { moving: 3, working: 2, estimateMin: 2, capMin: 10 });
+
+  assert.match(continueNote('Ann', 'srv', '', true, 'now', 10), /stopped right away/);
+  assert.match(continueNote('Ann', 'srv', '', true, 'step', 10), /within 10 minutes/);
+  assert.match(continueNote('Ann', 'srv', '', true, 'step', 1), /within a minute/);
 });

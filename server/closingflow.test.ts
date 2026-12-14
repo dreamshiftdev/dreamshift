@@ -250,4 +250,29 @@ test('a working agent hears it, is stopped when it does not end in time, and goe
   runner.stop(t.id);
 });
 
+test('Move now stops a working agent right away without waiting and moves it to the server', async () => {
+  agent.stopMacAgent();
+  await until('offline', () => !mc.macConnected('ann'));
+  agent.startMacAgent();
+  await until('back', () => mc.macCanSpawn('ann'));
+  await until('closing mark cleared on connect', () => !closingFlag());
+  const t = newTask('Build the widget');
+  store.updateTask(t.id, { place: 'my-mac' });
+  void say(t.id, t.prompt);
+  await until('working on the computer', () => runner.isRunning(t.id));
+  const est = runner.closingStatus('ann');
+  assert.ok(est.moving >= 1 && est.working >= 1 && est.estimateMin >= 1);
+  const started = Date.now();
+  const res = await runner.closeComputer('ann', 'now');
+  const mine = res.find((r) => r.taskId === t.id)!;
+  assert.equal(mine.working, true);
+  assert.equal(mine.stopped, true);
+  assert.ok(Date.now() - started < 1500, 'did not wait for CLOSE_WAIT_MS');
+  const evs = store.getEvents(t.id);
+  assert.equal(evs.some((e) => e.kind === 'user' && e.by === 'system' && /is closing the computer now/.test(e.text)), false, 'no closing note sent in now mode');
+  assert.ok(texts(t.id).some((x) => /stopped right away.*goes on here now/.test(x)));
+  assert.equal(store.getTask(t.id)?.place, undefined, 'moved to server');
+  runner.stop(t.id);
+});
+
 const closingFlag = () => closing.closingNow('ann');

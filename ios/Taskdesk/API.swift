@@ -246,8 +246,8 @@ struct IssueList: Codable, Equatable { var issues: [Issue]; var groups: [IssueGr
 /// kind "remind": hides the task until `at`, then it comes back (or the agent goes on with `reply`).
 struct NextStep: Codable, Hashable { var label: String; var description: String?; var kind: String; var reply: String?; var prompt: String?; var at: String? = nil }
 struct LinkItem: Codable, Hashable { var label: String; var url: String }
-/// What "I'm closing my computer" started: tasks moving to the server, and how many of them were working.
-struct MacClosing: Decodable { var moving: Int; var working: Int }
+/// What "I'm closing my computer" started: tasks moving to the server, how many were working, and the mode/estimate.
+struct MacClosing: Decodable { var moving: Int; var working: Int; var mode: String?; var estimateMin: Int?; var capMin: Int? }
 
 /// "Run on my Mac without asking" (commands, shell syntax, file writes, moves to the Mac).
 struct MacAuto: Codable, Equatable { var on: Bool }
@@ -265,7 +265,7 @@ struct PersonalSettings: Decodable, Equatable {
     /// (`by`: order or room). Optional: a server before them does not send them.
     var routeMode: String?
     var fallback: Fallback?
-    /// Settings › Your computer: when new tasks go to the computer (off, busy, prefer), how many at once (nil: no
+    /// Settings › Your computer: when new tasks go to the computer (off, busy, balance, prefer), how many at once (nil: no
     /// limit) and retrying failed server-browser steps there first. `macTasks` null and missing both read as nil.
     var useMac: String?
     var macTasks: Int?
@@ -317,6 +317,7 @@ struct MacPage: Decodable {
     var online: Bool?
     var host: String?
     var auto: MacAuto?
+    var closing: MacClosing?
     /// A computer that asks to be paired (waits for the person's OK) or one the person refused.
     struct Asking: Decodable, Identifiable { var id: String; var name: String?; var hostName: String?; var platform: String?
         var label: String { hostName ?? name ?? tr("A computer") } }
@@ -1351,9 +1352,9 @@ struct API {
     func macForgetRefused(mac: String) async throws {
         _ = try await send("/api/mac/refused/forget", method: "POST", body: ["mac": mac], timeout: 15)
     }
-    /// "I'm closing my computer" (server/closing.ts): every task there moves to the server; the answer says how many.
-    func macClosing() async throws -> MacClosing {
-        try JSONDecoder().decode(MacClosing.self, from: await send("/api/mac/closing", method: "POST", body: [:], timeout: 15))
+    /// "I'm closing my computer" (server/closing.ts): every task there moves to the server; `mode` is "step" (safe) or "now".
+    func macClosing(mode: String = "step") async throws -> MacClosing {
+        try JSONDecoder().decode(MacClosing.self, from: await send("/api/mac/closing", method: "POST", body: ["mode": mode], timeout: 15))
     }
     /// "Working as its own chip", the person's own setting on the server (settings.ts).
     func setWorkingChip(on: Bool) async throws -> Bool {

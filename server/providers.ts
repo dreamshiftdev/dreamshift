@@ -1050,9 +1050,11 @@ export function elsewhereProblem(p: Provider, placeName: string, here: string, s
   return null;
 }
 
-/** May "Auto" pick another place for a task on this provider? Only for the engines that run there with this machine's
- *  own setup (Claude Code); an ACP agent runs there only when the person moves it (that machine has its own sign-in). */
-export const runsElsewhere = (p: Provider) => engineOf(p) === 'claude' && !elsewhereProblem(p, '', '');
+/** May "Auto" or computer placement pick another place for a task on this provider?
+ *  Claude Code engines run there with this machine's own setup; Antigravity and ACP engines run on the person's
+ *  computer when that computer has the engine's CLI installed and signed in (`computerReady`). */
+export const runsElsewhere = (p: Provider, computerReady = false) =>
+  !elsewhereProblem(p, '', '') && (engineOf(p) === 'claude' || (computerReady && can(engineOf(p), 'elsewhere')));
 
 // ---- Models and status ----
 

@@ -9,9 +9,8 @@ import { ACTIONS } from '../macactions.ts';
 import { forgetMacPhone, setMacGuard, unpairQueued } from '../macguard.ts';
 import { removeMacKey } from '../sitelogins.ts';
 import { dismissAllOnMac } from '../loginsonmac.ts';
-import { closeComputer } from '../runner.ts';
-import { MAC_PLACE } from '../macplace.ts';
-import { listTasks } from '../store.ts';
+import { closeComputer, closingStatus } from '../runner.ts';
+import { closeModeOf } from '../closing.ts';
 
 /**
  * The Mac guard as the Mac said (its own setting): on, an iPhone paired, and whether it can switch it with Touch ID.
@@ -31,7 +30,7 @@ export function register(router: Router) {
     if (parts[1] !== 'mac') return false;
     if (!isServer()) return method === 'GET' && parts.length === 2 ? json(res, 200, { side: 'mac', agent: macAgentStatus() }) : json(res, 404, { error: 'Not found' });
     if (method === 'GET' && parts.length === 2) {
-      return json(res, 200, { side: 'server', ...macStatus(ctx.person), guard: guardView(ctx.person), auto: macAuto(ctx.person), log: macLog(ctx.person), actions: Object.entries(ACTIONS).map(([name, d]) => ({ name, about: d.about, args: d.args, writes: d.writes })) });
+      return json(res, 200, { side: 'server', ...macStatus(ctx.person), guard: guardView(ctx.person), auto: macAuto(ctx.person), closing: closingStatus(ctx.person), log: macLog(ctx.person), actions: Object.entries(ACTIONS).map(([name, d]) => ({ name, about: d.about, args: d.args, writes: d.writes })) });
     }
     if (method !== 'POST') return false;
     const body = await readBody(req);
@@ -80,10 +79,10 @@ export function register(router: Router) {
         // The person's own click (the app, the menu, the phone app): it stops agents and pushes their folders.
         if (agent) return json(res, 403, { error: 'Only the person can do this: ⇧D › I\'m closing my computer.' });
         const person = ctx.person;
-        const moving = listTasks().filter((t) => t.place === MAC_PLACE && (t.owner ?? null) === person && t.status !== 'archived' && !t.incognito);
-        const working = moving.filter((t) => t.status === 'working').length;
-        void closeComputer(person).catch((e) => console.error(`[closing] ${String(e)}`));
-        return json(res, 200, { moving: moving.length, working });
+        const mode = closeModeOf(body.mode);
+        const est = closingStatus(person);
+        void closeComputer(person, mode).catch((e) => console.error(`[closing] ${String(e)}`));
+        return json(res, 200, { ...est, mode });
       }
       // A refused computer may ask again (the person's or their agent's click: it pairs nothing).
       if (parts[2] === 'refused' && parts[3] === 'forget') {

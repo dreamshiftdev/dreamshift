@@ -21,6 +21,9 @@ import { getPerson, isMultiplayer } from './people.ts';
 import { runAs } from './runas.ts';
 import { prepareMacFolder } from './macplace.ts';
 import { touchedOf } from './closing.ts';
+import { heavyMarks, heavyOn, heavySlots } from './heavy.ts';
+import { computerEngineReady } from './computerengines.ts';
+import type { Provider } from './providers.ts';
 
 import { type UseMac, useMacOf } from './settings.ts';
 export { type UseMac, useMacOf };
@@ -47,7 +50,23 @@ export const LIMITS = {
 /** How long a task waits for room before it starts on the server anyway (ms). */
 export const placeWaitMs = (env: NodeJS.ProcessEnv = process.env) => (Number(env.TASKDESK_PLACE_WAIT_MIN) || 30) * 60_000;
 
-export type ServerLoad = { cpus: number; cpuPct5: number | null; memAvailableMb: number; memTotalMb: number; psiFull60: number | null };
+export type ServerLoad = { cpus: number; cpuPct5: number | null; load1?: number; memAvailableMb: number; memTotalMb: number; psiFull60: number | null };
+
+export type HeavyState = { inUse: number; waiting: number; slots: number };
+
+/** Current heavy-job slots on this server (running + waiting markers; 0 when heavy-job slots are off). */
+export function heavyState(): HeavyState {
+  if (!heavyOn()) return { inUse: 0, waiting: 0, slots: 0 };
+  const slots = heavySlots();
+  const marks = heavyMarks();
+  let inUse = 0;
+  let waiting = 0;
+  for (const m of marks) {
+    if (m.kind === 'run') inUse++;
+    else if (m.kind === 'wait') waiting++;
+  }
+  return { inUse, waiting, slots };
+}
 
 /** The free memory (MB) under which the server counts as busy: a share of its total, never under the floor. */
 export const serverMemLimit = (memTotalMb: number, lim = LIMITS) => Math.max(lim.serverMemMb, (memTotalMb * lim.serverMemPct) / 100);
@@ -169,13 +188,74 @@ export function holdsRepositories(dir: string): boolean {
   }
 }
 
+export type Capacity = {
+  cpus: number;
+  cpuPct: number | null;
+  memAvailableMb?: number;
+  memTotalMb?: number;
+  tasks: number;
+  heavyInUse?: number;
+  heavyWaiting?: number;
+  heavySlots?: number;
+};
+
+/**
+ * Effective free capacity score for one machine (higher = more room for a new turn). Combines free CPU cores,
+ * free memory share, active/reserved tasks (so bursts spread before CPU averages catch up) and heavy-job slot
+ * contention on the server. Pure, tested.
+ */
+export function freeCapacity(c: Capacity): number {
+  const cpu = c.cpuPct === null ? 0 : Math.min(100, Math.max(0, c.cpuPct));
+  const freeCores = Math.max(0, c.cpus) * (1 - cpu / 100);
+  const memShare =
+    c.memAvailableMb !== undefined && c.memTotalMb
+      ? Math.min(1, Math.max(0, c.memAvailableMb / c.memTotalMb))
+      : c.memAvailableMb !== undefined
+        ? Math.min(1, Math.max(0, c.memAvailableMb / (LIMITS.macMemMb * 4)))
+        : 0.5;
+  const taskFactor = 1 / (1 + Math.max(0, c.tasks) * 0.25);
+  const heavyFactor =
+    c.heavySlots && c.heavySlots > 0
+      ? 1 / (1 + (Math.max(0, c.heavyInUse ?? 0) + Math.max(0, c.heavyWaiting ?? 0)) / c.heavySlots)
+      : 1;
+  return freeCores * (0.5 + 0.5 * memShare) * taskFactor * heavyFactor;
+}
+
+/** Whether the paired computer currently has more free capacity than the server for `useMac: 'balance'`. Pure. */
+export function preferMacByCapacity(server: ServerLoad, serverTasks: number, mac: MacState, heavy?: HeavyState): boolean {
+  const serverCpu = server.cpuPct5 ?? (server.load1 !== undefined && server.cpus > 0 ? Math.min(100, (100 * server.load1) / server.cpus) : null);
+  const s = freeCapacity({
+    cpus: server.cpus,
+    cpuPct: serverCpu,
+    memAvailableMb: server.memAvailableMb,
+    memTotalMb: server.memTotalMb,
+    tasks: serverTasks,
+    heavyInUse: heavy?.inUse,
+    heavyWaiting: heavy?.waiting,
+    heavySlots: heavy?.slots,
+  });
+  const m = freeCapacity({
+    cpus: mac.cpus ?? server.cpus,
+    cpuPct: macCpu(mac),
+    memAvailableMb: mac.memAvailableMb,
+    memTotalMb: mac.memTotalMb,
+    tasks: mac.tasks,
+  });
+  return m > s;
+}
+
 export type Decision = { where: 'server' | 'mac' | 'wait'; reason: string };
 
-/** Where this turn runs. `busy`, `noRoom`, `need`: the reasons above (null = fine). `waited`: ms in the queue so far. */
-export function decide(mode: UseMac, busy: string | null, noRoom: string | null, need: string | null, waited = 0, cap = placeWaitMs()): Decision {
+/** Where this turn runs. `busy`, `noRoom`, `need`: the reasons above (null = fine). `waited`: ms in the queue so far. `preferMac`: for `balance`, whether the computer has more free capacity. */
+export function decide(mode: UseMac, busy: string | null, noRoom: string | null, need: string | null, waited = 0, cap = placeWaitMs(), preferMac = false): Decision {
   if (mode === 'off') return { where: 'server', reason: 'off' };
   if (need) return { where: 'server', reason: need };
   if (mode === 'prefer' && !noRoom) return { where: 'mac', reason: 'you prefer your computer and it has room' };
+  if (mode === 'balance' && !busy && !noRoom) {
+    return preferMac
+      ? { where: 'mac', reason: 'your computer has more free capacity' }
+      : { where: 'server', reason: 'the server has more free capacity' };
+  }
   if (!busy) return { where: 'server', reason: 'the server has room' };
   if (!noRoom) return { where: 'mac', reason: busy };
   if (waited >= cap) return { where: 'server', reason: `waited ${Math.round(waited / 60_000)} min for room` };
@@ -237,7 +317,7 @@ export function serverLoad(): ServerLoad {
   } catch {
     // no PSI
   }
-  return { cpus: os.availableParallelism(), cpuPct5: cpuOver(samples), memAvailableMb: availableMb(), memTotalMb: Math.round(os.totalmem() / 2 ** 20), psiFull60: psi };
+  return { cpus: os.availableParallelism(), cpuPct5: cpuOver(samples), load1: os.loadavg()[0], memAvailableMb: availableMb(), memTotalMb: Math.round(os.totalmem() / 2 ** 20), psiFull60: psi };
 }
 
 // ---- The folder on the server ----
@@ -284,11 +364,14 @@ export async function folderState(person: string | null, cwd: string): Promise<F
 /** What the runner reads (tests put their own in). */
 export const placementDeps = {
   load: () => serverLoad(),
+  heavy: () => heavyState(),
   folder: (person: string | null, cwd: string) => folderState(person, cwd),
   /** What the task did beyond its folder (workOf). */
   work: (person: string | null, task: Pick<Task, 'cwd' | 'sessionId'>, folder: Folder, events: WorkEvent[]) => workOf(person, task, folder, events),
   /** The task's folder on the computer (cloned there when missing): a turn goes there only once this worked. */
   macFolder: (person: string | null, taskId: string, cwd: string, log: (text: string) => void) => prepareMacFolder(person, taskId, cwd, log),
+  /** Whether an `elsewhere` engine (Antigravity, ACP) is installed and signed in on the person's computer. */
+  engineReady: (person: string | null, provider: Provider) => computerEngineReady(person, provider),
 };
 
 /** The line in the chat while a task waits. */

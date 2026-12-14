@@ -68,9 +68,9 @@ export type GithubStar = 'dismissed' | 'starred' | null;
 /** timeZone: the person's current time zone ("America/Los_Angeles"), as their app reports it on start (web/App.tsx):
  *  scheduled jobs without a zone of their own run on its wall clock (cronzone.ts, #1170). null: not known yet (the server's). */
 /** useMac (server mode, placement.ts): when new turns go to the person's paired computer: never, when the server is
- *  busy, or whenever it has room. */
-export type UseMac = 'off' | 'busy' | 'prefer';
-export const useMacOf = (v: unknown): UseMac => (v === 'busy' || v === 'prefer' ? v : 'off');
+ *  busy, balanced by free capacity across server and computer, or whenever it has room. */
+export type UseMac = 'off' | 'busy' | 'balance' | 'prefer';
+export const useMacOf = (v: unknown): UseMac => (v === 'busy' || v === 'balance' || v === 'prefer' ? v : 'off');
 /** macTasks (server mode, placement.ts): how many of the person's tasks may work on their paired computer at once
  *  before new turns stay on the server. 3 by default, 1 to 999, or null for no task-count limit (CPU and memory
  *  checks still apply). */

@@ -3270,3 +3270,19 @@ a.ib-at:hover { text-decoration: underline; }
 .sign-in-link-field { flex-basis: 100%; min-width: 0; width: 100%; padding: 6px 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); color: var(--ink); }
 
 /* Settings › Tasks and replies › Sound: the sounds as chips that wrap (web/SoundPick.tsx). */
+
+/* "I'm closing my computer" two-choice dialog (web/Mac.tsx ClosingDialog). */
+.closing-dialog { max-width: 460px; width: calc(100vw - 32px); padding: 18px 20px 16px; display: flex; flex-direction: column; gap: 12px; }
+.closing-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.closing-head h2 { margin: 0; font-size: var(--fs-md); font-weight: 600; }
+.closing-sub { margin: 0; font-size: var(--fs-sm); color: var(--ink-muted); }
+.closing-choices { display: flex; flex-direction: column; gap: 8px; }
+.closing-choice { display: flex; flex-direction: column; gap: 4px; text-align: left; padding: 12px 14px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface, var(--bg)); color: var(--ink); cursor: pointer; transition: border-color 120ms ease, background 120ms ease; }
+.closing-choice:hover:not(:disabled) { border-color: var(--ink-muted); background: var(--soft, var(--bg-subtle)); }
+.closing-choice.is-primary { border-color: var(--accent, var(--ink)); }
+.closing-choice:disabled { opacity: 0.55; cursor: default; }
+.closing-choice-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.closing-choice-title { display: inline-flex; align-items: center; flex-wrap: wrap; gap: 8px; font-weight: 600; font-size: var(--fs-sm); }
+.closing-est { font-weight: 500; font-size: var(--fs-xs); color: var(--ink-muted); padding: 1px 7px; border-radius: 999px; background: var(--soft, var(--bg-subtle)); border: 1px solid var(--line); }
+.closing-choice-desc { font-size: var(--fs-xs); color: var(--ink-muted); line-height: 1.4; }
+.closing-foot { display: flex; justify-content: flex-end; }

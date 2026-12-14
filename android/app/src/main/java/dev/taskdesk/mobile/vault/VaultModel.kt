@@ -266,19 +266,20 @@ class VaultModel(private val app: Application, private val scope: CoroutineScope
     }
 
     /**
-     * "I'm closing my computer" (server/closing.ts, POST /api/mac/closing): every task there moves to the server; the
-     * answer says how many move and how many of them were working (the iPhone's Your computer page does the same).
+     * "I'm closing my computer" (server/closing.ts, POST /api/mac/closing): every task there moves to the server;
+     * `mode` is "step" (wait for the current step) or "now" (stop agents and move right away).
      */
-    fun closing() {
+    fun closing(mode: String = "step") {
         val a = api ?: return
         if (busy.value == "closing") return
         busy.value = "closing"
         scope.launch {
             try {
-                val r = json.parseToJsonElement(a.call("/api/mac/closing", "POST", emptyMap<String, Any?>(), long = true)).jsonObject
+                val r = json.parseToJsonElement(a.call("/api/mac/closing", "POST", mapOf("mode" to mode), long = true)).jsonObject
                 val moving = r["moving"]?.jsonPrimitive?.intOrNull ?: 0
                 val working = r["working"]?.jsonPrimitive?.intOrNull ?: 0
-                note.value = Note(true, closingText(moving, working))
+                val capMin = r["capMin"]?.jsonPrimitive?.intOrNull ?: 10
+                note.value = Note(true, closingText(moving, working, mode, capMin))
             } catch (e: Exception) {
                 note.value = Note(false, e.message ?: tr("Failed."))
             } finally {
@@ -675,7 +676,9 @@ class VaultModel(private val app: Application, private val scope: CoroutineScope
 }
 
 /** What "I'm closing my computer" started, in the words of the iPhone's Your computer page (MacView.swift `closing`). */
-fun closingText(moving: Int, working: Int): String =
+fun closingText(moving: Int, working: Int, mode: String = "step", capMin: Int = 10): String =
     if (moving == 0) tr("No task runs on your computer: close it whenever you like.")
-    else if (working > 0) (if (moving == 1) tr("Moving 1 task to the server: working ones finish their step, push and go on there (up to a minute).") else tr("Moving {n} tasks to the server: working ones finish their step, push and go on there (up to a minute).", "n" to moving))
-    else if (moving == 1) tr("Moving 1 task to the server.") else tr("Moving {n} tasks to the server.", "n" to moving)
+    else if (working == 0) (if (moving == 1) tr("Moving 1 task to the server.") else tr("Moving {n} tasks to the server.", "n" to moving))
+    else if (mode == "now") (if (moving == 1) tr("Stopping and moving 1 task to this server now.") else tr("Stopping {w} working tasks and moving {n} tasks to this server now.", "n" to moving, "w" to working))
+    else if (moving == 1) tr("Moving 1 task to this server: the working one finishes its step, pushes and goes on here (up to {cap} min).", "cap" to capMin)
+    else tr("Moving {n} tasks to this server: working ones finish their step, push and go on here (up to {cap} min).", "n" to moving, "cap" to capMin)

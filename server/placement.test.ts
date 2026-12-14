@@ -6,8 +6,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { macTasksOf } from './settings.ts';
-import { NO_WORK, busyReason, cpuOver, serverMemLimit, decide, holdsRepositories, macCpu, macRoom, parseFolder, readPsi, readStat, serverNeed, usedBrowser, waitText, workOf, type Folder } from './placement.ts';
+import { macTasksOf, useMacOf } from './settings.ts';
+import { NO_WORK, busyReason, cpuOver, serverMemLimit, decide, freeCapacity, holdsRepositories, macCpu, macRoom, parseFolder, preferMacByCapacity, readPsi, readStat, serverNeed, usedBrowser, waitText, workOf, type Folder } from './placement.ts';
 
 const load = (o: Partial<Parameters<typeof busyReason>[0]> = {}) => ({ cpus: 8, cpuPct5: 30, memAvailableMb: 12_000, memTotalMb: 32_768, psiFull60: 0, ...o });
 
@@ -224,4 +224,28 @@ test('workOf: a folder that holds repositories, the checkouts a session touched'
   assert.equal(c.folder?.changed, 1);
   assert.match(serverNeed(task({ sessionId: 's' }), holder, true, '', w)!, /not pushed/);
   fs.rmSync(root, { recursive: true, force: true });
+});
+
+test('balance mode: useMacOf, freeCapacity (CPU per core, memory, active tasks, heavy-job slots) and decide', () => {
+  assert.equal(useMacOf('balance'), 'balance');
+  assert.equal(useMacOf('other'), 'off');
+  const srv = load({ cpus: 8, cpuPct5: 20, memAvailableMb: 16_000, memTotalMb: 32_768 });
+  const mac = { paired: true, online: true, canSpawn: true, cpus: 11, cpuPct: 20, memAvailableMb: 25_000, memTotalMb: 36_000, tasks: 0 };
+  // 11-core Mac vs 8-core server at same CPU%: Mac has more free capacity.
+  assert.equal(preferMacByCapacity(srv, 0, mac), true);
+  // Once several tasks run on Mac and none on server, server has more free capacity.
+  assert.equal(preferMacByCapacity(srv, 0, { ...mac, tasks: 4 }), false);
+  // Heavy-job slots in use / queued on server steer turns to the computer even when CPU% is equal.
+  const evenSrv = load({ cpus: 8, cpuPct5: 30, memAvailableMb: 16_000, memTotalMb: 32_768 });
+  const evenMac = { paired: true, online: true, canSpawn: true, cpus: 8, cpuPct: 30, memAvailableMb: 16_000, memTotalMb: 32_768, tasks: 0 };
+  assert.equal(preferMacByCapacity(evenSrv, 0, evenMac, { inUse: 0, waiting: 0, slots: 2 }), false);
+  assert.equal(preferMacByCapacity(evenSrv, 0, evenMac, { inUse: 2, waiting: 1, slots: 2 }), true);
+  assert.ok(freeCapacity({ cpus: 8, cpuPct: 30, memAvailableMb: 16_000, memTotalMb: 32_000, tasks: 0, heavyInUse: 2, heavySlots: 2 }) < freeCapacity({ cpus: 8, cpuPct: 30, memAvailableMb: 16_000, memTotalMb: 32_000, tasks: 0, heavyInUse: 0, heavySlots: 2 }));
+  // decide('balance'): picks whichever has more free capacity while both have room, falls back when one is full.
+  assert.deepEqual(decide('balance', null, null, null, 0, 30 * 60_000, true), { where: 'mac', reason: 'your computer has more free capacity' });
+  assert.deepEqual(decide('balance', null, null, null, 0, 30 * 60_000, false), { where: 'server', reason: 'the server has more free capacity' });
+  assert.equal(decide('balance', 'server busy', null, null, 0, 30 * 60_000, false).where, 'mac');
+  assert.equal(decide('balance', null, 'mac full', null, 0, 30 * 60_000, true).where, 'server');
+  assert.equal(decide('balance', 'server busy', 'mac full', null, 0, 30 * 60_000, true).where, 'wait');
+  assert.equal(decide('balance', null, null, 'its model runs only on the server', 0, 30 * 60_000, true).where, 'server');
 });

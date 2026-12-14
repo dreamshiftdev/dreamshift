@@ -6,7 +6,7 @@ import { ariaKeys } from "./keys.ts";
 import { Button, IconButton } from "./ui/parts.tsx";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { record } from "./undo.ts";
-import { api, type ChromeBridgeStatus, type Command, type ChatEvent, type MacGuardState, type MacPage, type SiteLoginsPage, type UseMac } from "./api.ts";
+import { api, type ChromeBridgeStatus, type CloseMode, type ClosingEstimate, type Command, type ChatEvent, type MacGuardState, type MacPage, type SiteLoginsPage, type UseMac } from "./api.ts";
 import { ago } from "./md.tsx";
 import { I } from "./icons.tsx";
 import { CloseButton, Surface, keyAway } from './surface.tsx';
@@ -830,41 +830,175 @@ export function MacDialog({ onClose, onImport, top, thisComputer }: { onClose: (
   );
 }
 
-/** What "I'm closing my computer" says it did. */
-export const closingText = (r: { moving: number; working: number }, cw: string) =>
-  r.moving === 0
-    ? t("No task runs on your {cw}: close it whenever you like.", { cw: t(cw) })
-    : !r.working
-      ? t(r.moving === 1 ? "Moving 1 task to this server." : "Moving {n} tasks to this server.", { n: r.moving })
-      : t(r.working === 1 ? (r.moving === 1 ? "Moving 1 task to this server: the working one finishes its step, pushes and goes on here (up to a minute)." : "Moving {n} tasks to this server: the working one finishes its step, pushes and goes on here (up to a minute).") : "Moving {n} tasks to this server: the {w} working ones finish their step, pushes and goes on here (up to a minute).", { n: r.moving, w: r.working });
+/** Opens the two-choice "I'm closing my computer" dialog from Your computer (⇧D › C), ⌘K or the desktop menu. */
+export const CLOSING_OPEN_EVENT = "taskdesk:closing-open";
+export const openClosingDialog = () => window.dispatchEvent(new Event(CLOSING_OPEN_EVENT));
 
-/** "I'm closing my computer" (server/closing.ts): every task there moves to this server. C. */
+/** What "I'm closing my computer" says it did. */
+export const closingText = (r: { moving: number; working: number; mode?: CloseMode; estimateMin?: number; capMin?: number }, cw: string) => {
+  if (r.moving === 0) return t("No task runs on your {cw}: close it whenever you like.", { cw: t(cw) });
+  if (!r.working) return t(r.moving === 1 ? "Moving 1 task to this server." : "Moving {n} tasks to this server.", { n: r.moving });
+  if (r.mode === "now") {
+    return t(
+      r.working === 1
+        ? r.moving === 1
+          ? "Stopping and moving 1 task to this server now."
+          : "Stopping 1 working task and moving {n} tasks to this server now."
+        : "Stopping {w} working tasks and moving {n} tasks to this server now.",
+      { n: r.moving, w: r.working },
+    );
+  }
+  const cap = r.capMin ?? 10;
+  return t(
+    r.working === 1
+      ? r.moving === 1
+        ? "Moving 1 task to this server: the working one finishes its step, pushes and goes on here (up to {cap} min)."
+        : "Moving {n} tasks to this server: the working one finishes its step, pushes and goes on here (up to {cap} min)."
+      : "Moving {n} tasks to this server: the {w} working ones finish their step, push and go on here (up to {cap} min).",
+    { n: r.moving, w: r.working, cap },
+  );
+};
+
+/** Two-choice dialog for "I'm closing my computer": After the current step (S, safe) vs Move now (N). */
+export function ClosingDialog({ onClose, onDone }: { onClose: () => void; onDone: (msg: string) => void }) {
+  const tr = useT();
+  const cached = useMac();
+  const [est, setEst] = useState<ClosingEstimate | null>(cached?.side === "server" ? (cached.closing ?? null) : null);
+  const [busy, setBusy] = useState<CloseMode | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const cw = computerName(cached?.side === "server" ? cached.macs?.find((m) => m.online)?.platform : undefined);
+
+  useEffect(() => {
+    let live = true;
+    void api
+      .mac()
+      .then((p) => {
+        if (live && p.side === "server" && p.closing) setEst(p.closing);
+      })
+      .catch(() => {});
+    return () => {
+      live = false;
+    };
+  }, []);
+
+  const pick = useCallback(
+    (mode: CloseMode) => {
+      if (busy) return;
+      setBusy(mode);
+      setError(null);
+      api
+        .macClosing(mode)
+        .then((r) => onDone(closingText(r, cw)))
+        .catch((e) => {
+          setBusy(null);
+          setError((e as Error).message);
+        });
+    },
+    [busy, cw, onDone],
+  );
+
+  useEffect(() => {
+    const on = (e: KeyboardEvent) => {
+      if (e.metaKey || e.ctrlKey || e.altKey || e.shiftKey || isTyping(e)) return;
+      const k = e.key.toLowerCase();
+      if (k === "s" || e.key === "Enter") {
+        e.preventDefault();
+        e.stopPropagation();
+        pick("step");
+      } else if (k === "n") {
+        e.preventDefault();
+        e.stopPropagation();
+        pick("now");
+      }
+    };
+    window.addEventListener("keydown", on, true);
+    return () => window.removeEventListener("keydown", on, true);
+  }, [pick]);
+
+  const working = est?.working ?? 0;
+  const moving = est?.moving ?? 0;
+  const estimateMin = est?.estimateMin ?? 0;
+  const capMin = est?.capMin ?? 10;
+  const summary = !est
+    ? tr("Checking tasks on your {cw}…", { cw: tr(cw) })
+    : moving === 0
+      ? tr("No task runs on your {cw}: close it whenever you like.", { cw: tr(cw) })
+      : working === 0
+        ? tr(moving === 1 ? "1 idle task on your {cw} will move to this server." : "{n} idle tasks on your {cw} will move to this server.", { n: moving, cw: tr(cw) })
+        : tr(
+            working === 1
+              ? moving === 1
+                ? "1 task on your {cw} is working right now."
+                : "{n} tasks on your {cw} (1 working)."
+              : "{n} tasks on your {cw} ({w} working).",
+            { n: moving, w: working, cw: tr(cw) },
+          );
+
+  return (
+    <Surface onClose={onClose} className="closing-dialog">
+      <div className="closing-head">
+        <h2>{tr("I'm closing my {cw}", { cw: tr(cw) })}</h2>
+        <CloseButton onClose={onClose} />
+      </div>
+      <p className="closing-sub">{summary}</p>
+      {error && (
+        <Notice tone="danger" inline>
+          {error}
+        </Notice>
+      )}
+      <div className="closing-choices">
+        <button type="button" className="closing-choice is-primary" disabled={!!busy} onClick={() => pick("step")}>
+          <span className="closing-choice-top">
+            <span className="closing-choice-title">
+              {tr("After the current step")}
+              {working > 0 && estimateMin > 0 && <span className="closing-est">{tr("about {m} min", { m: estimateMin })}</span>}
+            </span>
+            <Kbd>S</Kbd>
+          </span>
+          <span className="closing-choice-desc">
+            {working > 0
+              ? tr("Wait for working agents to finish their step and push (up to {cap} min), then move to this server.", { cap: capMin })
+              : tr("Push any unpushed work and move tasks to this server.")}
+          </span>
+        </button>
+        <button type="button" className="closing-choice" disabled={!!busy} onClick={() => pick("now")}>
+          <span className="closing-choice-top">
+            <span className="closing-choice-title">{tr("Move now")}</span>
+            <Kbd>N</Kbd>
+          </span>
+          <span className="closing-choice-desc">
+            {tr("Stop working agents at once, push unpushed work to a wip branch, and continue on this server right away.")}
+          </span>
+        </button>
+      </div>
+      <div className="closing-foot">
+        <Button size="sm" variant="ghost" onClick={onClose} disabled={!!busy}>
+          {tr("Cancel")} <Kbd>Esc</Kbd>
+        </Button>
+      </div>
+    </Surface>
+  );
+}
+
+/** "I'm closing my computer" (server/closing.ts): opens the two-choice close dialog. C. */
 function ClosingRow({ cw }: { cw: string }) {
   const tr = useT();
-  const [note, setNote] = useState<string | null>(null);
-  const close = useCallback(() => {
-    setNote(tr("Moving…"));
-    api
-      .macClosing()
-      .then((r) => setNote(closingText(r, cw)))
-      .catch((e) => setNote((e as Error).message));
-  }, [cw, tr]);
   useEffect(() => {
     const on = (e: KeyboardEvent) => {
       if (keyAway()) return;
       if (e.metaKey || e.ctrlKey || e.altKey || e.shiftKey || isTyping(e) || e.key.toLowerCase() !== "c") return;
       e.preventDefault();
-      close();
+      openClosingDialog();
     };
     window.addEventListener("keydown", on);
     return () => window.removeEventListener("keydown", on);
-  }, [close]);
+  }, []);
   return (
-    <div className="mrow set-row" data-tip={tr("Every task on your {cw} finishes its current step, pushes its work to its branch and goes on on this server. No new tasks go there until it connects again · C", { cw: tr(cw) })}>
+    <div className="mrow set-row" data-tip={tr("Move every task on your {cw} to this server: wait for the current step (safe) or move now. No new tasks go there until it connects again · C", { cw: tr(cw) })}>
       <span className="set-label">
-        {note ?? tr("Closing your {cw}? Move its tasks here first", { cw: tr(cw) })} <Kbd>C</Kbd>
+        {tr("Closing your {cw}? Move its tasks here first", { cw: tr(cw) })} <Kbd>C</Kbd>
       </span>
-      <Button size="sm" onClick={close}>
+      <Button size="sm" onClick={openClosingDialog}>
         {tr("I'm closing my {cw}", { cw: tr(cw) })}
       </Button>
     </div>
@@ -876,6 +1010,8 @@ export const USE_MAC: [UseMac, string, string][] = [
   ["off", "Off", "New tasks always start on this server"], // i18n-ignore: translated at render
   // i18n-ignore: translated at render
   ["busy", "When the server is busy", "A new task or a message to an idle task goes to your computer while the server is busy (CPU over 80 % for 5 min, under 20 % of its memory free) and your computer has room (its CPU and memory under 80 %, fewer tasks there than your limit)"],
+  // i18n-ignore: translated at render
+  ["balance", "Balance", "Send each new turn to whichever machine has more free capacity (CPU per core, free memory, heavy-job slots)"],
   // i18n-ignore: translated at render
   ["prefer", "Prefer my computer", "New tasks and messages to idle tasks go to your computer whenever it has room"],
 ];

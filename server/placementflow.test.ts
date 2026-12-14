@@ -366,3 +366,28 @@ test('a turn that waits for room holds the task: Run now and a due scheduled run
   assert.ok(store.getTask(t.id)?.placeWait, 'still waiting for room');
   runner.stop(t.id);
 });
+
+test('Antigravity moves to the computer when ready there, and stays on the server when not', async () => {
+  const { addProvider } = await import('./providers.ts');
+  const agy = addProvider({ kind: 'antigravity', name: 'Google Antigravity' }, 'ann');
+  agent.startMacAgent();
+  await until('back online', () => mc.macCanSpawn('ann'));
+  asPerson('ann', () => saveSettings({ useMac: 'prefer' }));
+  const origReady = placement.placementDeps.engineReady;
+  try {
+    // Not installed / signed in on the computer: stays on the server with the existing Stays row.
+    placement.placementDeps.engineReady = async () => false;
+    const t1 = store.createTask({ prompt: 'Fix the test', cwd, provider: agy.id, model: 'gemini-2.5-pro', owner: 'ann', createdBy: { kind: 'person', person: 'ann' } } as Parameters<typeof store.createTask>[0]);
+    const d1 = await runner.placeDecision(store.getTask(t1.id)!, t1.prompt);
+    assert.equal(d1?.where, 'server');
+    assert.match(d1?.reason ?? '', /runs only on the server/);
+    assert.ok(store.getEvents(t1.id).some((e) => e.kind === 'activity' && /^Stays on .*: its model runs only on the server/.test(e.text)));
+    // Ready on the computer: moves there.
+    placement.placementDeps.engineReady = async () => true;
+    const t2 = store.createTask({ prompt: 'Fix the other test', cwd, provider: agy.id, model: 'gemini-2.5-pro', owner: 'ann', createdBy: { kind: 'person', person: 'ann' } } as Parameters<typeof store.createTask>[0]);
+    const d2 = await runner.placeDecision(store.getTask(t2.id)!, t2.prompt);
+    assert.equal(d2?.where, 'mac');
+  } finally {
+    placement.placementDeps.engineReady = origReady;
+  }
+});

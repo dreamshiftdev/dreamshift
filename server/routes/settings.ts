@@ -52,7 +52,7 @@ function savePlacement(body: Record<string, unknown>, ctx: Parameters<typeof ctx
     // The person's own click: an agent may move work to the computer only while "without asking" is on, so it may not
     // turn this on for later turns either.
     if (ctx.actor.kind === 'agent' || ctx.via) return { status: 403, body: { error: 'Only the person decides when their computer is used for tasks.' } };
-    if (!['off', 'busy', 'prefer'].includes(body.useMac)) return { status: 400, body: { error: 'useMac must be off, busy or prefer' } };
+    if (!['off', 'busy', 'balance', 'prefer'].includes(body.useMac)) return { status: 400, body: { error: 'useMac must be off, busy, balance or prefer' } };
     return { status: 200, body: saveSettings({ useMac: useMacOf(body.useMac) }) };
   }
   if (body.macTasks !== undefined) {

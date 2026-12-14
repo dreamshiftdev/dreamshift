@@ -544,12 +544,41 @@ export const DE_LOGINS: Record<string, string> = {
   'Moving…': 'Wird verschoben…',
   'Every task on your {cw} finishes its current step, pushes its work to its branch and goes on on this server. No new tasks go there until it connects again · C':
     'Jede Aufgabe auf deinem {cw} beendet ihren aktuellen Schritt, pusht ihre Arbeit auf ihren Branch und macht auf diesem Server weiter. Bis er sich wieder verbindet, gehen keine neuen Aufgaben dorthin · C',
+  'Moving 1 task to this server: the working one finishes its step, pushes and goes on here (up to {cap} min).':
+    '1 Aufgabe wird auf diesen Server verschoben: Die arbeitende beendet ihren Schritt, pusht und macht hier weiter (bis zu {cap} Min.).',
+  'Moving {n} tasks to this server: the working one finishes its step, pushes and goes on here (up to {cap} min).':
+    '{n} Aufgaben werden auf diesen Server verschoben: Die arbeitende beendet ihren Schritt, pusht und macht hier weiter (bis zu {cap} Min.).',
+  'Moving {n} tasks to this server: the {w} working ones finish their step, push and go on here (up to {cap} min).':
+    '{n} Aufgaben werden auf diesen Server verschoben: Die {w} arbeitenden beenden ihren Schritt, pushen und machen hier weiter (bis zu {cap} Min.).',
+  'Stopping and moving 1 task to this server now.': '1 Aufgabe wird gestoppt und sofort auf diesen Server verschoben.',
+  'Stopping 1 working task and moving {n} tasks to this server now.': '1 arbeitende Aufgabe wird gestoppt und {n} Aufgaben werden sofort auf diesen Server verschoben.',
+  'Stopping {w} working tasks and moving {n} tasks to this server now.': '{w} arbeitende Aufgaben werden gestoppt und {n} Aufgaben werden sofort auf diesen Server verschoben.',
+  'Checking tasks on your {cw}…': 'Prüfe Aufgaben auf deinem {cw}…',
+  '1 idle task on your {cw} will move to this server.': '1 ruhende Aufgabe auf deinem {cw} wird auf diesen Server verschoben.',
+  '{n} idle tasks on your {cw} will move to this server.': '{n} ruhende Aufgaben auf deinem {cw} werden auf diesen Server verschoben.',
+  '1 task on your {cw} is working right now.': '1 Aufgabe auf deinem {cw} arbeitet gerade.',
+  '{n} tasks on your {cw} (1 working).': '{n} Aufgaben auf deinem {cw} (1 arbeitet).',
+  '{n} tasks on your {cw} ({w} working).': '{n} Aufgaben auf deinem {cw} ({w} arbeiten).',
+  'After the current step': 'Nach dem aktuellen Schritt',
+  'about {m} min': 'ca. {m} Min.',
+  'Wait for working agents to finish their step and push (up to {cap} min), then move to this server.':
+    'Warten, bis arbeitende Agenten ihren Schritt beenden und pushen (bis zu {cap} Min.), dann auf diesen Server verschieben.',
+  'Push any unpushed work and move tasks to this server.': 'Nicht gepushte Arbeit pushen und Aufgaben auf diesen Server verschieben.',
+  'Move now': 'Sofort verschieben',
+  'Stop working agents at once, push unpushed work to a wip branch, and continue on this server right away.':
+    'Arbeitende Agenten sofort stoppen, nicht gepushte Arbeit auf einen WIP-Branch pushen und sofort auf diesem Server weitermachen.',
+  'Move every task on your {cw} to this server: wait for the current step (safe) or move now. No new tasks go there until it connects again · C':
+    'Alle Aufgaben auf deinem {cw} auf diesen Server verschieben: auf den aktuellen Schritt warten (sicher) oder sofort verschieben. Bis er sich wieder verbindet, gehen keine neuen Aufgaben dorthin · C',
+  'Wait for the current step or move now': 'Auf den aktuellen Schritt warten oder sofort verschieben',
   'Closing your {cw}? Move its tasks here first': 'Klappst du deinen {cw} zu? Verschieb seine Aufgaben zuerst hierher',
   "I'm closing my {cw}": 'Ich klappe meinen {cw} zu',
   'New tasks always start on this server': 'Neue Aufgaben starten immer auf diesem Server',
   'When the server is busy': 'Wenn der Server ausgelastet ist',
   'A new task or a message to an idle task goes to your computer while the server is busy (CPU over 80 % for 5 min, under 20 % of its memory free) and your computer has room (its CPU and memory under 80 %, fewer tasks there than your limit)':
     'Eine neue Aufgabe oder eine Nachricht an eine ruhende Aufgabe geht an deinen Computer, solange der Server ausgelastet ist (CPU 5 Min. über 80 %, unter 20 % Speicher frei) und dein Computer Platz hat (CPU und Speicher unter 80 %, weniger Aufgaben dort als dein Limit)',
+  'Balance': 'Ausgleichen',
+  'Send each new turn to whichever machine has more free capacity (CPU per core, free memory, heavy-job slots)':
+    'Jeden neuen Schritt an das Gerät mit mehr freier Kapazität senden (CPU pro Kern, freier Speicher, Heavy-Job-Slots)',
   'Prefer my computer': 'Meinen Computer bevorzugen',
   'New tasks and messages to idle tasks go to your computer whenever it has room': 'Neue Aufgaben und Nachrichten an ruhende Aufgaben gehen an deinen Computer, wann immer er Platz hat',
   '{tip}. Bots, workflows, browser work and folders with work that is not pushed stay on this server · U':

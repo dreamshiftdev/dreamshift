@@ -58,7 +58,7 @@ import { CUA_CONNECTORS, CUA_OFF_TOOLS, CUA_SERVER_NAMES, localCuaReady } from '
 import { cuaPermissions } from './macperms.ts';
 import { computerUseOn } from '../web/features.ts';
 import { claudeRun, reasoningOf } from '../web/modeloptions.ts';
-import { CLOSE_WAIT_MS, clearClosing, closingNote, closingNow, continueNote, markClosing, parseWips, touchedOf, wipAllScript, wipLines, type WipAt } from './closing.ts';
+import { CLOSE_STEP_WAIT_MS, clearClosing, closingEstimate, closingNote, closingNow, continueNote, markClosing, parseWips, touchedOf, wipAllScript, wipLines, type CloseMode, type ClosingEstimate, type WipAt } from './closing.ts';
 import type { CardQRef } from './store.ts';
 import { fillFromChat } from './cardqaflow.ts';
 import { BROWSER_DIR, browserExpected, browserFor, browserReady, macOnline, onHandBack, profileFor, sensitiveAfterTurn, setCallingTask, taskTab } from './browser.ts';
@@ -86,7 +86,8 @@ import { loopGuard } from './loophooks.ts';
 import { limitIsAccountWide, limitStops, noteRateLimit } from './accounts.ts';
 import { MAC, MIRROR, type Place, type PlaceSecrets, agentSocket, fetchFiles, getPlace, isMacPlace, isRemote, prepareFolder, remoteCwd, remoteHome, remoteAgent, remoteSpawner, sshRun, syncMemory, syncMirror } from './places.ts';
 import { MAC_PLACE, macCwd, macPlace, macSpawner, prepareMacFolder, sendUploadsToMac } from './macplace.ts';
-import { busyReason, decide, macRoom, placementDeps, serverNeed, startLoadSampler, waitText, type Decision as PlaceDecision } from './placement.ts';
+import { busyReason, decide, macRoom, placementDeps, preferMacByCapacity, serverNeed, startLoadSampler, waitText, type Decision as PlaceDecision } from './placement.ts';
+import { cachedComputerEngineReady, clearComputerEngines } from './computerengines.ts';
 import { Codex, type ThreadEvent, type ThreadOptions } from '@openai/codex-sdk';
 import { spawn, type ChildProcess } from 'node:child_process';
 import { Acp, Updates, agyBin, allowPermission, googleModels, bridgeServer, rejectPermission, type AcpChild, type AcpPromptResult } from './antigravity.ts';
@@ -195,7 +196,8 @@ export function fitsPlace(p: Provider, task: Pick<Task, 'place' | 'owner'>): boo
   if (privateMode() || !task.place || task.place === MAC.id) return true;
   const place = getPlace(task.place, task.owner ?? null);
   if (place.id !== task.place) return false;
-  return !(isRemote(place) || isMacPlace(place)) || runsElsewhere(p);
+  if (isMacPlace(place)) return runsElsewhere(p, cachedComputerEngineReady(task.owner ?? null, p) === true);
+  return !isRemote(place) || runsElsewhere(p);
 }
 
 /**
@@ -470,23 +472,37 @@ export async function placeDecision(task: Task, text: string): Promise<PlaceDeci
   if (mode === 'off') return null;
   const mac = macPlace(person);
   if (!mac) return null;
-  const busy = busyReason(placementDeps.load());
+  const load = placementDeps.load();
+  const busy = busyReason(load);
   if (mode === 'busy' && !busy && !task.placeWait) return { where: 'server', reason: 'the server has room' };
   const st = macStatus(person);
-  const there = listTasks().filter((t) => (t.owner ?? null) === person && t.status !== 'archived' &&
+  const all = listTasks().filter((t) => t.status !== 'archived');
+  const there = all.filter((t) => (t.owner ?? null) === person &&
     (placing.get(t.id)?.reserved || (t.place === MAC_PLACE && (t.busy || running.has(t.id))))).length;
-  const noRoom = closingNow(person) ? 'you are closing your computer' : macRoom({ paired: true, online: st.online, canSpawn: macCanSpawn(person), memAvailableMb: st.info?.memAvailableMb, memTotalMb: st.info?.memTotalMb, cpuPct: st.info?.cpuPct, load: st.info?.load, cpus: st.info?.cpus, tasks: there, maxTasks: macTasksOf(settings.macTasks) });
+  const here = all.filter((t) => !t.place && (t.busy || running.has(t.id))).length;
+  const macState = { paired: true, online: st.online, canSpawn: macCanSpawn(person), memAvailableMb: st.info?.memAvailableMb, memTotalMb: st.info?.memTotalMb, cpuPct: st.info?.cpuPct, load: st.info?.load, cpus: st.info?.cpus, tasks: there, maxTasks: macTasksOf(settings.macTasks) };
+  const noRoom = closingNow(person) ? 'you are closing your computer' : macRoom(macState);
+  const preferMac = mode === 'balance' ? preferMacByCapacity(load, here, macState, placementDeps.heavy()) : false;
   // Count this turn before the first await: two folder checks can overlap even with just one slot.
   const attempt = placing.get(task.id);
-  if (attempt && !noRoom) attempt.reserved = true;
-  const folder = await placementDeps.folder(person, task.cwd);
+  if (attempt && !noRoom && (mode === 'prefer' || !!busy || preferMac)) attempt.reserved = true;
+  const provider = getProvider(task.provider);
+  const engine = engineOf(provider);
+  const [folder, computerReady] = await Promise.all([
+    placementDeps.folder(person, task.cwd),
+    engine === 'claude'
+      ? Promise.resolve(true)
+      : !st.online || !macCanSpawn(person)
+        ? Promise.resolve(can(engine, 'elsewhere'))
+        : placementDeps.engineReady(person, provider),
+  ]);
   const work = await placementDeps.work(person, task, folder, getEvents(task.id));
   if (placing.get(task.id) !== attempt) return null;
-  const need = serverNeed(task, folder, runsElsewhere(getProvider(task.provider)), text, work);
-  const d = decide(mode, busy, noRoom, need, task.placeWait ? Date.now() - task.placeWait.since : 0);
-  // It would have gone to the computer (the server is busy, or the person prefers the computer) but must stay: say
-  // why in the task, once per reason, so nobody wonders why the server stays full.
-  if (need && d.where === 'server' && (busy || mode === 'prefer')) noteStay(task.id, need);
+  const need = serverNeed(task, folder, runsElsewhere(provider, computerReady), text, work);
+  const d = decide(mode, busy, noRoom, need, task.placeWait ? Date.now() - task.placeWait.since : 0, undefined, preferMac);
+  // It would have gone to the computer (the server is busy, Prefer my computer, or Balance picked the computer) but
+  // must stay: say why in the task, once per reason, so nobody wonders why the server stays full.
+  if (need && d.where === 'server' && (busy || mode === 'prefer' || (mode === 'balance' && preferMac))) noteStay(task.id, need);
   if (d.where !== 'mac') return d;
   // The folder first (a clone with the computer's own git login): when the computer cannot get it, the turn stays here
   // instead of ending in an error the person never caused.
@@ -591,31 +607,59 @@ const closingHeld = new Map<string, Start[]>();
 const queuedAfter = new Map<string, Pushed[]>();
 /** One close at a time per person: a second request (a double click, the phone and the desktop app) joins it. */
 const closingRuns = new Map<string, Promise<Closed[]>>();
+/** Upgrading an in-flight `'step'` close to `'now'` breaks its wait loop immediately. */
+const closingFlags = new Map<string, { now: boolean }>();
 export type Closed = { taskId: string; title: string; working: boolean; stopped: boolean; moved: boolean; wip: WipAt[] };
 
+/** How many tasks of `person` are on the paired computer right now, and the estimated wait for "After the current step". */
+export function closingStatus(person: string | null): ClosingEstimate {
+  const moving = listTasks().filter((t) => t.place === MAC_PLACE && (t.owner ?? null) === person && t.status !== 'archived' && !t.incognito);
+  const working = moving.filter((t) => running.has(t.id) || t.status === 'working');
+  const startedAts = working.map((t) => {
+    const evs = getEvents(t.id);
+    const lastUser = evs.findLast((e) => e.kind === 'user');
+    return lastUser?.at ?? t.updatedAt ?? t.createdAt;
+  });
+  return closingEstimate(moving.length, startedAts);
+}
+
 /**
- * The person closes their computer: every task of theirs there moves to the server. A working agent is told to
- * finish its step, commit and push (`closingNote`) and gets CLOSE_WAIT_MS for it, else it is stopped; then Taskdesk
- * pushes what is left in every folder it worked in there (`wipAllScript`) and the task goes on on the server at once when it was working
- * (or when a message came meanwhile). A task whose session cannot be ended is not moved.
+ * The person closes their computer: every task of theirs there moves to the server.
+ * - `mode === 'step'` (default, safe): a working agent is told to finish its step, commit and push (`closingNote`) and
+ *   gets CLOSE_STEP_WAIT_MS (default 10 min) for it, else it is stopped.
+ * - `mode === 'now'`: working agents are stopped at once without waiting.
+ * Then Taskdesk pushes what is left in every folder it worked in there (`wipAllScript`) and the task goes on on the
+ * server at once when it was working (or when a message came meanwhile). A task whose session cannot be ended is not moved.
  */
-export function closeComputer(person: string | null): Promise<Closed[]> {
+export function closeComputer(person: string | null, mode: CloseMode = 'step'): Promise<Closed[]> {
   const key = person ?? '';
   const now = closingRuns.get(key);
-  if (now) return now;
-  markClosing(person);
+  if (now) {
+    if (mode === 'now') {
+      const f = closingFlags.get(key);
+      if (f) f.now = true;
+    }
+    return now;
+  }
+  const waitMs = CLOSE_STEP_WAIT_MS;
+  markClosing(person, Math.max(15 * 60_000, waitMs + 5 * 60_000));
   const onMac = listTasks().filter((t) => t.place === MAC_PLACE && (t.owner ?? null) === person && t.status !== 'archived');
   const tasks = onMac.filter((t) => !t.incognito && !closingTasks.has(t.id));
   // Read before any task moves: which folders on the computer each task there works in (a shared checkout).
   const peers = onMac.map((t) => ({ id: t.id, cwd: t.cwd, events: getEvents(t.id) }));
-  const p = Promise.all(tasks.map((t) => closeOne(t.id, person, peers))).finally(() => closingRuns.delete(key));
+  const flag = { now: mode === 'now' };
+  closingFlags.set(key, flag);
+  const p = Promise.all(tasks.map((t) => closeOne(t.id, person, peers, mode, flag, waitMs))).finally(() => {
+    closingRuns.delete(key);
+    closingFlags.delete(key);
+  });
   closingRuns.set(key, p);
   return p;
 }
 
 type Peer = { id: string; cwd: string; events: ChatEvent[] };
 
-async function closeOne(taskId: string, person: string | null, peers: Peer[]): Promise<Closed> {
+async function closeOne(taskId: string, person: string | null, peers: Peer[], mode: CloseMode, flag: { now: boolean }, waitMs: number): Promise<Closed> {
   const t0 = getTask(taskId)!;
   const title = t0.title;
   // Read first: `t0` is the store's own object.
@@ -626,17 +670,22 @@ async function closeOne(taskId: string, person: string | null, peers: Peer[]): P
   const server = hubName();
   closingTasks.add(taskId);
   let stopped = false;
+  let stoppedNow = false;
   let moved = false;
   let wip: WipAt[] = [];
+  const waitMin = Math.max(1, Math.round(waitMs / 60_000));
   // Until the turn's end is settled too (settleTurn clears `busy`), so it starts nothing on the computer.
   const live = () => running.has(taskId) || !!getTask(taskId)?.busy;
   try {
     if (running.has(taskId)) {
-      await send(taskId, closingNote(name, server), 'continue', 'system');
-      const end = Date.now() + CLOSE_WAIT_MS;
-      while (live() && Date.now() < end) await wait(500);
+      if (mode === 'step' && !flag.now) {
+        await send(taskId, closingNote(name, server), 'continue', 'system');
+        const end = Date.now() + waitMs;
+        while (live() && Date.now() < end && !flag.now) await wait(500);
+      }
       if (live()) {
         stopped = true;
+        stoppedNow = mode === 'now' || flag.now;
         stop(taskId);
         const hard = Date.now() + 30_000;
         while (live() && Date.now() < hard) await wait(250);
@@ -673,8 +722,13 @@ async function closeOne(taskId: string, person: string | null, peers: Peer[]): P
     moved = true;
     const line = wipLines(wip);
     const goesOn = working || closingHeld.has(taskId);
+    const stopText = stopped
+      ? stoppedNow
+        ? ' Its step there was stopped right away.'
+        : ` Its step there did not end within ${waitMin === 1 ? 'a minute' : `${waitMin} minutes`} and was stopped.`
+      : '';
     activity(taskId, 'place', `Moved to ${server}: ${name} is closing the computer`);
-    addEvent(taskId, { kind: 'status', text: `${name} is closing the computer, so this task moved to ${server}.${stopped ? ' Its step there did not end within a minute and was stopped.' : ''}${line ? ` ${line}` : ''}${goesOn ? ' It goes on here now.' : ''}` });
+    addEvent(taskId, { kind: 'status', text: `${name} is closing the computer, so this task moved to ${server}.${stopText}${line ? ` ${line}` : ''}${goesOn ? ' It goes on here now.' : ''}` });
   } finally {
     closingTasks.delete(taskId);
   }
@@ -683,7 +737,7 @@ async function closeOne(taskId: string, person: string | null, peers: Peer[]): P
   closingHeld.delete(taskId);
   const now = getTask(taskId);
   if (now && now.status !== 'archived' && !running.has(taskId) && (working || held.length)) {
-    const note = working ? continueNote(name, server, wipLines(wip), stopped) : '';
+    const note = working ? continueNote(name, server, wipLines(wip), stopped, stoppedNow ? 'now' : 'step', waitMin) : '';
     const noteEv = note ? addEvent(taskId, { kind: 'user', text: note, by: 'system', mode: 'continue' }) : null;
     const text = [note, ...held.map((h) => h.text)].filter(Boolean).join('\n\n');
     const last = held[held.length - 1];
@@ -3128,6 +3182,7 @@ async function acpTurnEnd(task: Task, run: Run, provider: Provider, flavor: AcpF
     const acp = t.acp();
     const text = `${(e as Error).message}${acp.stderr ? ` ${acp.stderr.slice(-300)}` : ''}`;
     if (ACP_TURN_SIGNED_OUT.test(text)) {
+      if (task.place === MAC_PLACE) clearComputerEngines(task.owner ?? null);
       // An incognito box holds no sign-in of the person (only Antigravity's copy): an agent there needs its API key.
       const keyOnly = task.incognito && flavor.spec?.keyEnv;
       run.outcome.error = keyOnly ? `${provider.name} is not signed in for this incognito task: its sign-in stays out of the box, so it runs there only with an API key (⇧A → ${provider.name} → API key).` : agySignedOut(provider, ownerName(task));

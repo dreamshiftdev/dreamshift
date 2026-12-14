@@ -228,8 +228,10 @@ export type MacAuto = { on: boolean };
 /** One of several paired Macs (server mode). */
 /** `info`: the Mac's own CPU, memory and disk (sent every minute while it is connected), null while offline. */
 export type PairedMacRow = MacNode & { pairedAt: number; primary: boolean; online: boolean; host: string | null; since: number | null; info?: { memTotalMb?: number; memAvailableMb?: number; cpus?: number; cpuPct?: number; diskFree?: number; diskTotal?: number } | null };
+export type CloseMode = 'step' | 'now';
+export type ClosingEstimate = { moving: number; working: number; estimateMin: number; capMin: number };
 export type MacPage =
-  | { side: 'server'; paired: (MacNode & { pairedAt: number }) | null; online: boolean; host: string | null; since: number | null; pending: (MacNode & { at: number }) | null; guard?: MacGuardState | null; auto: MacAuto; log: MacLogEntry[]; macs?: PairedMacRow[]; pendingList?: (MacNode & { at: number })[]; refused?: (MacNode & { at: number })[]; primaryId?: string | null; actions: { name: string; about: string; args: string[]; writes: boolean }[] }
+  | { side: 'server'; paired: (MacNode & { pairedAt: number }) | null; online: boolean; host: string | null; since: number | null; pending: (MacNode & { at: number }) | null; guard?: MacGuardState | null; auto: MacAuto; closing?: ClosingEstimate; log: MacLogEntry[]; macs?: PairedMacRow[]; pendingList?: (MacNode & { at: number })[]; refused?: (MacNode & { at: number })[]; primaryId?: string | null; actions: { name: string; about: string; args: string[]; writes: boolean }[] }
   | { side: 'mac'; agent: { state: string; server: string | null; error: string | null; since: number | null; runs: number } };
 export type UsageWindow = { pct: number; resetsAt: number | null };
 export type Account = {
@@ -1043,7 +1045,7 @@ const rawApi = {
   macPrimary: (mac: string) => call<MacPage>('POST', '/api/mac/primary', { mac }),
   macAuto: (on: boolean) => call<MacAuto>('POST', '/api/mac/auto', { on }),
   /** "I'm closing my computer": every task there moves to the server (server/closing.ts). */
-  macClosing: () => call<{ moving: number; working: number }>('POST', '/api/mac/closing', {}),
+  macClosing: (mode: CloseMode = 'step') => call<ClosingEstimate & { mode: CloseMode }>('POST', '/api/mac/closing', { mode }),
   /** The Computer guard on or off: the Mac asks for Touch ID and decides; this waits for the person there. */
   /** Mac mode: Cua Driver's own macOS permissions (read-only), and its guide that walks through both switches. */
   macPermissions: () => call<CuaPermissions>('GET', '/api/mac-permissions'),
@@ -1420,7 +1422,7 @@ export type McpRule = { folder: string; servers: string[] };
 export type ConnectorSettings = { rules: McpRule[]; default: string[] | null; servers: { name: string; local: boolean }[] };
 
 /** When new turns go to the person's paired computer (server/placement.ts). */
-export type UseMac = 'off' | 'busy' | 'prefer';
+export type UseMac = 'off' | 'busy' | 'balance' | 'prefer';
 export type MemoryMode = 'taskdesk' | 'native' | 'off';
 export type MemoryType = 'user' | 'feedback' | 'project' | 'reference';
 export type MemoryNoteMeta = { name: string; file: string; description: string; type: string | null; updated: string | null; source: string | null; project: string | null; mtimeMs: number; bytes: number };

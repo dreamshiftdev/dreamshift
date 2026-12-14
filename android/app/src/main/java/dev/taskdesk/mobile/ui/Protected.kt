@@ -644,10 +644,31 @@ fun ComputerScreen(vm: VaultModel, offline: Boolean = false, onBack: () -> Unit)
         if (paired != null) item { SettingsRow(tr(M.IMPORT), onClick = { importing = true }) }
         if (paired?.online == true) {
             item {
+                var showClosing by remember { mutableStateOf(false) }
                 Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text(tr(M.CLOSING))
-                    OutlinedButton(onClick = vm::closing, enabled = busy != "closing") { Text(if (busy == "closing") tr("Moving tasks…") else tr("I'm closing my computer")) }
-                    Text(tr("Every task on your computer finishes its current step, pushes its work to its branch and goes on on the server. No new tasks go there until it connects again."), style = MaterialTheme.typography.bodySmall, color = p.inkFaint)
+                    OutlinedButton(onClick = { showClosing = true }, enabled = busy != "closing") { Text(if (busy == "closing") tr("Moving tasks…") else tr("I'm closing my computer")) }
+                    Text(tr("Wait for working agents to finish their step and push, or stop them and move now. No new tasks go there until it connects again."), style = MaterialTheme.typography.bodySmall, color = p.inkFaint)
+                }
+                if (showClosing) {
+                    val est = paired.closing
+                    val stepLabel = if ((est?.working ?: 0) > 0 && (est?.estimateMin ?: 0) > 0) {
+                        tr("After the current step (about {m} min)", "m" to (est?.estimateMin ?: 1))
+                    } else tr("After the current step")
+                    val cap = est?.capMin ?: 10
+                    AlertDialog(
+                        onDismissRequest = { showClosing = false },
+                        title = { Text(tr("I'm closing my computer")) },
+                        text = {
+                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Text(tr("Wait for working agents to finish their step and push (up to {cap} min), or stop them and move now.", "cap" to cap))
+                                Button(onClick = { showClosing = false; vm.closing("step") }, modifier = Modifier.fillMaxWidth()) { Text(stepLabel) }
+                                OutlinedButton(onClick = { showClosing = false; vm.closing("now") }, modifier = Modifier.fillMaxWidth()) { Text(tr("Move now"), color = p.danger) }
+                            }
+                        },
+                        confirmButton = {},
+                        dismissButton = { TextButton(onClick = { showClosing = false }) { Text(tr("Cancel")) } },
+                    )
                 }
             }
         }

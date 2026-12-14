@@ -10,6 +10,7 @@ import { fileURLToPath } from 'node:url';
 import { Codex } from '@openai/codex-sdk';
 import { ENGINES, ENGINE_IDS, can, unsupported, type EngineCaps } from './engines.ts';
 import { KINDS, LOOP_KINDS, elsewhereProblem, engineOf, runsElsewhere, type Provider } from './providers.ts';
+import { acpProbeScript, agyProbeScript, parseAcpProbe, parseAgyProbe } from './computerengines.ts';
 import { SECRET_KEYS, runAsCommand } from './runas.ts';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -61,14 +62,40 @@ test('other places follow the engine caps, then the address', (t) => {
   assert.equal(can(engineOf(p('codex')), 'ssh'), false);
   assert.match(elsewhereProblem(p('codex'), 'Box', 'Here')!, /runs only on here/);
   assert.match(elsewhereProblem(p('codex'), 'Box', 'Here', true)!, /runs only on here/);
-  // Antigravity runs on both, with that machine's own install and sign-in; "Auto" still keeps it here.
+  // Antigravity runs on both, with that machine's own install and sign-in; auto-placement takes it once ready there.
   assert.equal(elsewhereProblem(p('antigravity'), 'Box', 'Here'), null);
   assert.equal(elsewhereProblem(p('antigravity'), 'Box', 'Here', true), null);
   assert.equal(runsElsewhere(p('antigravity')), false);
+  assert.equal(runsElsewhere(p('antigravity'), true), true);
+  assert.equal(runsElsewhere(p('acp'), false), false);
+  assert.equal(runsElsewhere(p('acp'), true), true);
+  assert.equal(runsElsewhere(p('codex'), true), false);
   assert.equal(runsElsewhere(p('claude')), true);
   // On the own loop OpenRouter runs only here (in the service's process).
   process.env.TASKDESK_OWN_LOOP = '1';
   assert.match(elsewhereProblem(p('openrouter'), 'Box', 'Here')!, /runs only on here/);
+});
+
+test('computer engine probe scripts and parsers for Antigravity and ACP', () => {
+  assert.match(agyProbeScript(false), /agy/);
+  assert.match(agyProbeScript(false), /models/);
+  assert.match(agyProbeScript(true), /echo ready/);
+  assert.equal(parseAgyProbe('ready\n', 0), true);
+  assert.equal(parseAgyProbe('missing\n', 0), false);
+  assert.equal(parseAgyProbe('Fetching available models...\ngemini-2.5-pro\tGemini 2.5 Pro\n', 0), true);
+  assert.equal(parseAgyProbe('Not signed in: please sign in\n', 0), false);
+  assert.equal(parseAgyProbe('', 1), false);
+
+  assert.match(acpProbeScript({ bin: 'kiro-cli', status: ['whoami', '--format', 'json'] }, false), /kiro-cli/);
+  assert.match(acpProbeScript({ bin: 'kiro-cli', status: ['whoami', '--format', 'json'] }, false), /status_ok/);
+  assert.match(acpProbeScript({ bin: 'opencode' }, false), /need_acp/);
+  assert.match(acpProbeScript({ bin: 'opencode' }, true), /echo ready/);
+  assert.equal(parseAcpProbe('ready\n', 0), 'ready');
+  assert.equal(parseAcpProbe('missing\n', 0), 'not_ready');
+  assert.equal(parseAcpProbe('need_acp\n', 0), 'need_acp');
+  assert.equal(parseAcpProbe('status_ok\n{"user":"ann"}\n', 0), 'ready');
+  assert.equal(parseAcpProbe('status_ok\nAuthentication required\n', 0), 'not_ready');
+  assert.equal(parseAcpProbe('status_fail\n', 0), 'not_ready');
 });
 
 test('the run-as wrapper and runas.ts agree on modes and secret keys', () => {

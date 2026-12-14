@@ -29,6 +29,8 @@ struct MacView: View {
     @AppStorage(MacGuardKey.windowKey) private var macWindow = 120
     /// A load is under way: the 3-second poll skips its turn instead of piling up requests behind a slow one.
     @State private var loading = false
+    /// Two-choice confirmation for "I'm closing my computer": After the current step (safe) vs Move now.
+    @State private var showClosingChoices = false
 
     /// The Command history (the `log` of GET /api/mac).
     @State private var log: [MacLogEntry] = []
@@ -86,10 +88,22 @@ struct MacView: View {
                     NavigationLink { ImportComputerView() } label: { Text(tr(M.importFromComputer)) }
                 }
                 if m.online == true {
-                    Button { Task { await closing() } } label: {
+                    Button { showClosingChoices = true } label: {
                         Label(tr(M.closing), systemImage: "laptopcomputer.slash")
                     }
                     .disabled(busy == "closing")
+                    .confirmationDialog(tr("I'm closing my computer"), isPresented: $showClosingChoices, titleVisibility: .visible) {
+                        let est = m.closing
+                        let stepLabel = (est?.working ?? 0) > 0 && (est?.estimateMin ?? 0) > 0
+                            ? tr("After the current step (about {m} min)", ["m": est!.estimateMin!])
+                            : tr("After the current step")
+                        Button(stepLabel) { Task { await closing(mode: "step") } }
+                        Button(tr("Move now"), role: .destructive) { Task { await closing(mode: "now") } }
+                        Button(tr("Cancel"), role: .cancel) {}
+                    } message: {
+                        let cap = m.closing?.capMin ?? 10
+                        Text(tr("Wait for working agents to finish their step and push (up to {cap} min), or stop them and move now.", ["cap": cap]))
+                    }
                 }
             } else {
                 ProgressView()
@@ -489,13 +503,26 @@ struct MacView: View {
         } catch { if !quiet { self.error = error.localizedDescription } }
     }
 
-    private func closing() async {
+    private func closing(mode: String) async {
         guard let api = store.api else { return }
         busy = "closing"
         defer { busy = nil }
         do {
-            let r = try await api.macClosing()
-            note = (true, r.moving == 0 ? tr("No task runs on your computer: close it whenever you like.") : r.working > 0 ? (r.moving == 1 ? tr("Moving 1 task to the server: working ones finish their step, push and go on there (up to a minute).") : tr("Moving {n} tasks to the server: working ones finish their step, push and go on there (up to a minute).", ["n": r.moving])) : (r.moving == 1 ? tr("Moving 1 task to the server.") : tr("Moving {n} tasks to the server.", ["n": r.moving])))
+            let r = try await api.macClosing(mode: mode)
+            let cap = r.capMin ?? 10
+            let msg: String
+            if r.moving == 0 {
+                msg = tr("No task runs on your computer: close it whenever you like.")
+            } else if r.working == 0 {
+                msg = r.moving == 1 ? tr("Moving 1 task to the server.") : tr("Moving {n} tasks to the server.", ["n": r.moving])
+            } else if mode == "now" {
+                msg = r.moving == 1 ? tr("Stopping and moving 1 task to this server now.") : tr("Stopping {w} working tasks and moving {n} tasks to this server now.", ["n": r.moving, "w": r.working])
+            } else {
+                msg = r.moving == 1
+                    ? tr("Moving 1 task to this server: the working one finishes its step, pushes and goes on here (up to {cap} min).", ["cap": cap])
+                    : tr("Moving {n} tasks to this server: working ones finish their step, push and go on here (up to {cap} min).", ["n": r.moving, "cap": cap])
+            }
+            note = (true, msg)
         } catch {
             note = (false, error.localizedDescription)
         }

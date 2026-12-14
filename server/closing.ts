@@ -12,8 +12,43 @@
 import path from 'node:path';
 import { sq } from './places.ts';
 
-/** How long a working agent gets to finish its step and push. */
+/** How to handle working agents when closing the computer: finish the current step (safe), or stop and move now. */
+export type CloseMode = 'step' | 'now';
+export const closeModeOf = (v: unknown): CloseMode => (v === 'now' ? 'now' : 'step');
+
+/** Legacy 60 s wait constant (still honored when TASKDESK_CLOSE_WAIT_MS is set explicitly). */
 export const CLOSE_WAIT_MS = Number(process.env.TASKDESK_CLOSE_WAIT_MS || 60_000);
+/** Upper bound for "After the current step" (default 10 min; TASKDESK_CLOSE_STEP_WAIT_MS or TASKDESK_CLOSE_WAIT_MS overrides). */
+export const CLOSE_STEP_WAIT_MS = Number(process.env.TASKDESK_CLOSE_STEP_WAIT_MS || process.env.TASKDESK_CLOSE_WAIT_MS || 10 * 60_000);
+/** Typical duration of one agent step (ms), used to estimate the wait on "After the current step". */
+export const TYPICAL_STEP_MS = 3 * 60_000;
+
+export type ClosingEstimate = { moving: number; working: number; estimateMin: number; capMin: number };
+
+/**
+ * Estimates how many minutes "After the current step" will take (0 when nothing is working, else clamped to
+ * [1, capMin]) from the running steps' start times and `typicalMs`. Pure, tested.
+ */
+export function closingEstimate(
+  moving: number,
+  workingStartedAt: (number | null | undefined)[],
+  now = Date.now(),
+  capMs = CLOSE_STEP_WAIT_MS,
+  typicalMs = TYPICAL_STEP_MS,
+): ClosingEstimate {
+  const capMin = Math.max(1, Math.round(capMs / 60_000));
+  const working = workingStartedAt.length;
+  if (working === 0) return { moving, working: 0, estimateMin: 0, capMin };
+  let maxRem = 0;
+  for (const at of workingStartedAt) {
+    const age = typeof at === 'number' && Number.isFinite(at) && at <= now ? now - at : 0;
+    const leftToCap = Math.max(0, capMs - age);
+    const rem = age < typicalMs ? Math.min(leftToCap, Math.max(60_000, typicalMs - age)) : Math.min(leftToCap, Math.max(60_000, typicalMs / 2));
+    if (rem > maxRem) maxRem = rem;
+  }
+  const estimateMin = Math.max(1, Math.min(capMin, Math.ceil(maxRem / 60_000)));
+  return { moving, working, estimateMin, capMin };
+}
 
 const closing = new Map<string, number>();
 const keyOf = (person: string | null) => person ?? '';
@@ -280,5 +315,5 @@ export const closingNote = (n: string, server: string) =>
   `[Taskdesk: ${n} is closing the computer now.] Finish the step you are in and start no new one. Commit all your work in progress, also unfinished work (a WIP commit), and push it to its branch (never to the default branch: make a branch first when you are on it). Do this in every folder and worktree you changed; in a folder another task shares, commit only the files you changed. Then end your turn with one line that names the branch. The task then goes on at once on ${server}, from that branch; work that is not pushed stays behind on the computer.`;
 
 /** For the agent on the server, after the move. */
-export const continueNote = (n: string, server: string, wip: string, stopped: boolean) =>
-  `${n} closed the computer, so this task moved to ${server} and goes on here.${stopped ? ' Your last step on the computer did not end within a minute, so Taskdesk stopped it: check what it left.' : ''}${wip ? ` ${wip}` : ''} Get your work from its branch (fetch it here, in a worktree when the folder is shared), check where you stopped and continue.`;
+export const continueNote = (n: string, server: string, wip: string, stopped: boolean, mode: CloseMode = 'step', waitMin = Math.max(1, Math.round(CLOSE_STEP_WAIT_MS / 60_000))) =>
+  `${n} closed the computer, so this task moved to ${server} and goes on here.${stopped ? (mode === 'now' ? ' Your last step on the computer was stopped right away so the task could move immediately: check what it left.' : ` Your last step on the computer did not end within ${waitMin === 1 ? 'a minute' : `${waitMin} minutes`}, so Taskdesk stopped it: check what it left.`) : ''}${wip ? ` ${wip}` : ''} Get your work from its branch (fetch it here, in a worktree when the folder is shared), check where you stopped and continue.`;

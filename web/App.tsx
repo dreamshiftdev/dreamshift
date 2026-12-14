@@ -95,7 +95,7 @@ import { getLang, langOf, serverText, setLang, t as tr, useLang, type Lang, uiLo
 import { ProviderWizard } from "./ProviderWizard.tsx";
 import { LOAD_MACHINE, LoadPage } from "./Load.tsx";
 import { Logins, SIGNIN_CHANNEL, SIGNIN_POPUP, popupFor } from "./Logins.tsx";
-import { CHROME_BRIDGE_EVENT, MAC_EVENT, MacDialog, ComputerPlacement, YourChrome, PendingComputerNotice, SITE_LOGINS_EVENT, closingText, openMacLog, SiteLoginRequests, MAC_TASKS, USE_MAC, refreshMac, useMac } from "./Mac.tsx";
+import { CHROME_BRIDGE_EVENT, CLOSING_OPEN_EVENT, ClosingDialog, MAC_EVENT, MacDialog, ComputerPlacement, YourChrome, PendingComputerNotice, SITE_LOGINS_EVENT, openMacLog, SiteLoginRequests, MAC_TASKS, USE_MAC, refreshMac, useMac } from "./Mac.tsx";
 import { PeoplePage } from "./People.tsx";
 import { BugReport, type ReportOpen } from "./BugReport.tsx";
 import { clientInfo, statusText, takeScreenshot } from "./bugreport.ts";
@@ -865,6 +865,12 @@ export function App() {
   const macOpen = settings === "mac";
   const setMacOpen = useMemo(() => opener("mac"), []); // eslint-disable-line react-hooks/exhaustive-deps
   const macPage = useMac();
+  const [closingOpen, setClosingOpen] = useState(false);
+  useEffect(() => {
+    const on = () => setClosingOpen(true);
+    window.addEventListener(CLOSING_OPEN_EVENT, on);
+    return () => window.removeEventListener(CLOSING_OPEN_EVENT, on);
+  }, []);
   // ⇧I: pair the phone app, iPhone or Android (a QR code of my pairing link), from any browser.
   const pairOpen = settings === "phone";
   const setPairOpen = useMemo(() => opener("phone"), []); // eslint-disable-line react-hooks/exhaustive-deps
@@ -4620,13 +4626,8 @@ export function App() {
               label: tr("I'm closing my computer"),
               group: "Taskdesk",
               keys: "⇧ D, C",
-              hint: tr("Its tasks push their work and go on here"),
-              run: () => {
-                api
-                  .macClosing()
-                  .then((r) => flash(closingText(r, "computer")))
-                  .catch((e) => flash((e as Error).message));
-              },
+              hint: tr("Wait for the current step or move now"),
+              run: () => setClosingOpen(true),
             },
             {
               id: "mac-auto",
@@ -7693,6 +7694,15 @@ export function App() {
         </SidePane>
       )}
       {addingProvider && <ProviderWizard onClose={() => (setAddingProvider(false), void refreshModels())} />}
+      {closingOpen && (
+        <ClosingDialog
+          onClose={() => setClosingOpen(false)}
+          onDone={(msg) => {
+            setClosingOpen(false);
+            flash(msg);
+          }}
+        />
+      )}
       {report && (
         <BugReport
           open={report}

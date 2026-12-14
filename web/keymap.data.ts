@@ -73,6 +73,7 @@ const PREVIEW = 'aside.preview:not([hidden])';
 const LIGHTBOX = '.lightbox';
 const LINKS = '.links-dialog'; // the link picker after L
 const BROWSER = '.browser-pane, .browser-dock';
+const CLOSING = '.closing-dialog';
 const BROWSER_FULL = '.browser-pane';
 const SETTINGS = 'body[data-page="settings"]';
 const ACCOUNTS = 'body[data-settings="accounts"]';
@@ -296,8 +297,10 @@ export const KEYMAP: KeyAction[] = [
   { id: 'taskdesk.usage', group: 'Taskdesk', label: 'AI cost: what the AI work costs', keys: ['⇧Y'] },
   { id: 'taskdesk.computer', group: 'Taskdesk', label: 'Your computer', keys: ['⇧D'], feature: 'mac' },
   { id: 'taskdesk.computer-closing', group: 'Taskdesk', label: "I'm closing my computer: its tasks push their work and go on on this server", keys: ['C'], note: 'in Your computer (⇧D)', where: COMPUTER, feature: 'mac' },
+  { id: 'taskdesk.computer-closing-step', group: 'Taskdesk', label: "I'm closing my computer: move after the current step (safe)", keys: ['S'], note: 'in the close dialog', where: CLOSING, feature: 'mac' },
+  { id: 'taskdesk.computer-closing-now', group: 'Taskdesk', label: "I'm closing my computer: stop agents and move now", keys: ['N'], note: 'in the close dialog', where: CLOSING, feature: 'mac' },
   { id: 'taskdesk.computer-auto', group: 'Taskdesk', label: 'Run on my computer without asking (or ask again)', keys: ['A'], note: 'in Your computer (⇧D)', where: COMPUTER, feature: 'mac' },
-  { id: 'taskdesk.computer-use', group: 'Taskdesk', label: 'Use my computer for tasks: Off, When the server is busy, Prefer my computer', keys: ['U'], note: 'in Your computer (⇧D)', where: COMPUTER, feature: 'mac' },
+  { id: 'taskdesk.computer-use', group: 'Taskdesk', label: 'Use my computer for tasks: Off, When the server is busy, Balance, Prefer my computer', keys: ['U'], note: 'in Your computer (⇧D)', where: COMPUTER, feature: 'mac' },
   { id: 'taskdesk.computer-fewer', group: 'Taskdesk', label: 'Tasks on my computer at once: fewer', keys: ['-'], note: 'in Your computer (⇧D)', where: COMPUTER, feature: 'mac' },
   { id: 'taskdesk.computer-more', group: 'Taskdesk', label: 'Tasks on my computer at once: more', keys: ['+', '='], note: 'in Your computer (⇧D)', where: COMPUTER, feature: 'mac' },
   { id: 'taskdesk.computer-no-limit', group: 'Taskdesk', label: 'Tasks on my computer at once: no limit', keys: ['0'], note: 'in Your computer (⇧D)', where: COMPUTER, feature: 'mac' },

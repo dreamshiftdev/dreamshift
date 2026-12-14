@@ -114,6 +114,7 @@ data class MacPage(
     val online: Boolean? = null,
     val host: String? = null,
     val auto: Switch? = null,
+    val closing: ClosingEstimate? = null,
     /** Computers that wait for the person's OK to be paired, and the ones the person refused. */
     val pendingList: List<Asking> = emptyList(),
     val refused: List<Asking> = emptyList(),
@@ -122,6 +123,12 @@ data class MacPage(
     /** Command history: what ran on the computer, newest first (server/macchannel.ts, the web's MacLogEntry). */
     val log: List<LogEntry> = emptyList(),
 ) {
+    @Serializable data class ClosingEstimate(
+        val moving: Int = 0,
+        val working: Int = 0,
+        val estimateMin: Int = 0,
+        val capMin: Int = 10,
+    )
     @Serializable data class LogEntry(
         val at: Double = 0.0,
         val taskTitle: String? = null,
