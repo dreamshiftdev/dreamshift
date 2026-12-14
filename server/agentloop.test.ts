@@ -450,6 +450,22 @@ test('Read does not count a trailing newline as another line', async () => {
   assert.equal(result.text, '     1\ta\n     2\tb');
 });
 
+test('a CRLF file: Read shows plain line ends, a multi-line Edit written with \\n applies and the file keeps CRLF', async () => {
+  const f = path.join(dir, 'crlf.ini');
+  fs.writeFileSync(f, '[server]\r\nport=80\r\nhost=a\r\n');
+  assert.equal((await runBuiltin('Read', { file_path: f }, { cwd: dir })).text, '     1\t[server]\n     2\tport=80\n     3\thost=a');
+  const r = await runBuiltin('Edit', { file_path: f, old_string: 'port=80\nhost=a', new_string: 'port=8080\nhost=b\ntls=on' }, { cwd: dir });
+  assert.equal(r.isError, undefined, r.text);
+  assert.equal(fs.readFileSync(f, 'utf8'), '[server]\r\nport=8080\r\nhost=b\r\ntls=on\r\n');
+  // An old_string the model copied with \r\n matches too.
+  await runBuiltin('Edit', { file_path: f, old_string: 'host=b\r\ntls=on', new_string: 'host=c' }, { cwd: dir });
+  assert.equal(fs.readFileSync(f, 'utf8'), '[server]\r\nport=8080\r\nhost=c\r\n');
+  // A file with mixed line ends is edited as it is: no line end of it changes.
+  fs.writeFileSync(f, 'a\r\nb\nc\r\n');
+  await runBuiltin('Edit', { file_path: f, old_string: 'b', new_string: 'B' }, { cwd: dir });
+  assert.equal(fs.readFileSync(f, 'utf8'), 'a\r\nB\nc\r\n');
+});
+
 test('a cancelled Grep is not an empty successful search', async () => {
   const r = await runBuiltin('Grep', { pattern: 'example', path: dir }, { cwd: dir, signal: AbortSignal.abort() });
   assert.equal(r.isError, true);

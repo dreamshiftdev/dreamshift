@@ -989,12 +989,23 @@ export async function documentPage(kind: string, name: string, buf: Buffer, shim
   return withMeta(html, name, buf.length);
 }
 
-/** A CSV's separator: comma, or semicolon (Excel in many countries), or tab, whichever the first records use most. */
+/** A CSV's separator: comma, semicolon (Excel in many countries) or tab. */
 export function guessSep(head: string): string {
   // Remove quoted fields before splitting into records, including a field cut short by the sample boundary.
   const unquoted = head.replace(/^\uFEFF/, '').replace(/(^|[,;\t\r\n])"(?:[^"]|"")*(?:"|$)/g, '$1');
-  const line = unquoted.split(/\r\n?|\n/).slice(0, 5).join('\n');
+  const rows = unquoted.split(/\r\n?|\n/).slice(0, 5).filter(Boolean);
+  const line = rows.join('\n');
   const count = (c: string) => line.split(c).length - 1;
-  const best = [',', ';', '\t'].sort((a, b) => count(b) - count(a))[0]!;
+  const separators = [',', ';', '\t'].sort((a, b) => count(b) - count(a));
+  const best = separators[0]!;
+  // Decimal commas can outnumber the separators but be absent from the header.
+  // Only override the frequency guess if one separator gives every record the same width.
+  if (rows.length > 1 && !rows[0]!.includes(best)) {
+    const consistent = separators.filter((sep) => {
+      const width = rows[0]!.split(sep).length;
+      return width > 1 && rows.every((row) => row.split(sep).length === width);
+    });
+    if (consistent.length === 1) return consistent[0]!;
+  }
   return count(best) ? best : ',';
 }

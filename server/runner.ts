@@ -1602,7 +1602,9 @@ async function runTurn(task0: Task, text: string, mode: Mode, by: UserBy, askId?
       const more = [open.trim(), ...kept].filter(Boolean).join('\n\n');
       updateTask(task.id, { freshRun: { ...fr, input: [fr.input, more].filter(Boolean).join('\n\n') } });
     }
-    task = { ...task, sessionId: fr.sessionId, lastUuid: fr.lastUuid, resumeAt: null, ...(fr.model && provider.kind === 'claude' ? { model: fr.model } : {}) };
+    // The run's session is its own, on this provider: a follow-up (a card's answer) resumes it, also when the task's main
+    // session never ran or ran on another provider.
+    task = { ...task, sessionId: fr.sessionId, sessionProvider: fr.sessionId ? provider.id : null, lastUuid: fr.lastUuid, resumeAt: null, ...(fr.model && provider.kind === 'claude' ? { model: fr.model } : {}) };
   } else {
     if (runModel && provider.kind === 'claude') task = { ...task, model: runModel };
     // Messages no session read (a turn that found no usable account, `unreadTurn`): the agent reads them first, e.g. the
@@ -3444,11 +3446,15 @@ export async function handleMcp(taskId: string, msg: { jsonrpc?: string; id?: st
  *  (it timed out or failed), as opposed to a hook that blocked the message on purpose. */
 export type PromptBlock = { kept: boolean; noVerdict: boolean; reason: string };
 
+const HOST_RECONNECTED = /SDK host reconnected before its prompt hook answered/i;
+
 export function promptBlock(m: unknown): PromptBlock | null {
   const s = m as { type?: string; subtype?: string; content?: unknown; prompt_submit_outcome?: { kind?: string; prompt_kept?: boolean } };
   if (s?.type !== 'system' || s.subtype !== 'informational' || !s.prompt_submit_outcome) return null;
   const o = s.prompt_submit_outcome;
-  return { kept: o.prompt_kept !== false, noVerdict: o.kind === 'no_verdict', reason: typeof s.content === 'string' ? s.content : '' };
+  const reason = typeof s.content === 'string' ? s.content : '';
+  // A reconnect of the SDK host (a service restart) is answered by Claude Code itself as a block; no hook refused it.
+  return { kept: o.prompt_kept !== false, noVerdict: o.kind === 'no_verdict' || HOST_RECONNECTED.test(reason), reason };
 }
 
 /** The uuid of a message Claude Code is done with (`command_lifecycle` completed or cancelled), or null. */
@@ -3483,7 +3489,10 @@ export function promptDropped(taskId: string, run: Pick<Run, 'inbox' | 'promptBl
     return true;
   }
   for (const id of p.evIds) patchEvent(taskId, id, { queued: false, sendingNow: false });
-  const why = block?.reason.replace(/^UserPromptSubmit operation blocked by hook:\s*/i, '').trim();
+  const why = block?.reason
+    .replace(/^UserPromptSubmit operation blocked by hook:\s*/i, '')
+    .replace(/\s*Send it again\.?\s*$/i, '')
+    .trim();
   addEvent(taskId, { kind: 'status', text: `The agent did not get your last message${why ? ` (${why})` : ''}. Send it again.` });
   return true;
 }

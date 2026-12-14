@@ -2012,21 +2012,25 @@ export function Chat(props: {
       setDraft((cur) => dropRef(cur, n));
     },
   }, keptKey(task.id));
-  // Edit a queued message (like Claude's desktop app): it leaves the queue and comes back into the reply box, with its
-  // quote above the box and its files as tiles (images renumbered after those already there); text in the box stays below.
+  // A queued or rewound message comes back into the reply box, with its quote above the box and its files as tiles
+  // (images renumbered after those already there); text in the box stays below.
+  const restoreMessage = (raw: string, id?: string) => {
+    const { files: paths, refs } = splitAttachments(raw);
+    const images = [...refs.entries()].sort((a, b) => a[0] - b[0]).map(([, path]) => path);
+    const others = paths.filter((p) => !images.includes(p));
+    const before = paths.length ? files.restore([...images.map((path) => ({ path, image: true })), ...others.map((path) => ({ path, image: false }))]) : 0;
+    const { quote: q, body } = splitQuote(bodyOf(raw));
+    if (q) setQuote({ ...q, id: sourceOf(quotable, q, id)?.id ?? "" });
+    const text = (q ? body.trim() : bodyOf(raw)).replace(/\[image[ \u00A0]#(\d+)\]/g, (_, n: string) => imageRef(Number(n) + before));
+    setDraft((cur) => (cur.trim() ? `${text}\n\n${cur}` : text));
+    onOpenComposer();
+  };
+  // Edit a queued message (like Claude's desktop app): it leaves the queue and comes back into the reply box.
   const editQueued = (ev: Extract<ChatEvent, { kind: "user" }>) => {
     if (ev.local) {
       if (props.onDiscardUnsent?.(ev.id) == null) return;
     } else cancelQueued(ev.id);
-    const { files: paths, refs } = splitAttachments(ev.text);
-    const images = [...refs.entries()].sort((a, b) => a[0] - b[0]).map(([, path]) => path);
-    const others = paths.filter((p) => !images.includes(p));
-    const before = paths.length ? files.restore([...images.map((path) => ({ path, image: true })), ...others.map((path) => ({ path, image: false }))]) : 0;
-    const { quote: q, body } = splitQuote(bodyOf(ev.text));
-    if (q) setQuote({ ...q, id: sourceOf(quotable, q, ev.id)?.id ?? "" });
-    const text = (q ? body.trim() : bodyOf(ev.text)).replace(/\[image[ \u00A0]#(\d+)\]/g, (_, n: string) => imageRef(Number(n) + before));
-    setDraft((cur) => (cur.trim() ? `${text}\n\n${cur}` : text));
-    onOpenComposer();
+    restoreMessage(ev.text, ev.id);
   };
   // A label deleted from the text (select and delete, cut) takes its image out of the strip above, like its X does.
   useEffect(() => {
@@ -2661,13 +2665,8 @@ export function Chat(props: {
           onClose={() => setRewindAt(null)}
           onRestored={(text, conversation) => {
             if (!conversation) return;
-            // The rewound message comes back into the box; text already there stays below it.
-            // A reply's quote comes back above the box, not as text in it (quote.ts).
-            const { quote: q, body } = splitQuote(bodyOf(text));
-            if (q) setQuote({ ...q, id: sourceOf(quotable, q)?.id ?? "" });
-            const restored = q ? body.trim() : bodyOf(text);
-            setDraft((cur) => (cur.trim() ? `${restored}\n\n${cur}` : restored));
-            onOpenComposer();
+            // The rewound message comes back into the box with its files, like editing a queued one.
+            restoreMessage(text);
           }}
         />
       )}

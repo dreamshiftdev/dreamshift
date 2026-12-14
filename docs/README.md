@@ -33,6 +33,8 @@ Let an AI agent install the desktop app from one prompt: [AGENTS-SETUP.md](AGENT
 - [iphone.md](iphone.md): build the iPhone and iPad app with your own Apple ID, pair it, push (optional)
 - [android.md](android.md): the Android app (Google Play coming soon, internal test until then): build it, pair it, push
 - [logins.md](logins.md): website logins, payment cards and SMS codes for agents
+- [secrets.md](secrets.md): the Keys page: API keys, tokens and provider keys for programs and agents
+- [phone-setup.md](phone-setup.md): set Taskdesk up from the phone app alone, without the desktop app
 - [bots.md](bots.md), [whatsapp.md](whatsapp.md), [todos.md](todos.md)
 - [webhooks.md](webhooks.md): incoming webhooks: per-person secret URLs that start a task (or optionally reply to one) from CI, alerts, or forms
 - [channels.md](channels.md): the assistant's own bot or mailbox in Telegram, Slack, Discord or email, next to WhatsApp: how to connect each one, who may write to it, privacy
