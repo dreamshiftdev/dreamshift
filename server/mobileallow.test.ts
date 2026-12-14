@@ -378,7 +378,7 @@ test('Settings parity: Passwords and keys on the phone connects Bitwarden or Kee
   assert.equal(ok('POST', '/api/site-logins/mac/remove'), true);
   // The rest stays the web's (or goes through /api/vault on the phone): reading the page, the setup of a computer,
   // the index, requests and the Mac's dialog.
-  for (const p of ['remove', 'index', 'phone-token', 'computer', 'ask-mac', 'ask-phone', 'deny', 'sync']) assert.equal(ok('POST', `/api/site-logins/${p}`), false, p);
+  for (const p of ['remove', 'index', 'phone-token', 'ask-mac', 'ask-phone', 'deny', 'sync']) assert.equal(ok('POST', `/api/site-logins/${p}`), false, p);
   assert.equal(ok('GET', '/api/site-logins'), false);
   assert.equal(ok('GET', '/api/site-logins/vault'), false);
   assert.equal(ok('POST', '/api/site-logins/mac/approve'), false);
@@ -392,4 +392,9 @@ test('an export file for Import may be as large as the import route reads; other
   assert.equal(bodyLimitOf('/api/passwords/vault'), 1024 * 1024);
   assert.equal(bodyLimitOf('/api/site-logins/vault'), 1024 * 1024);
   assert.equal(bodyLimitOf('/api/upload'), 50 * 1024 * 1024);
+});
+
+test('Settings parity: the phone sets a connected computer up for the vaults', () => {
+  assert.equal(ok('POST', '/api/site-logins/computer'), true);
+  assert.equal(ok('GET', '/api/site-logins/computer'), false);
 });

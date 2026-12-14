@@ -122,5 +122,10 @@
  "Path of the .kdbx on this server": "Pfad der .kdbx auf diesem Server",
  "Database password": "Datenbank-Passwort",
  "Key file path on this server": "Pfad der Schlüsseldatei auf diesem Server",
- "{field} (optional)": "{field} (optional)"
+ "{field} (optional)": "{field} (optional)",
+ "Setting up…": "Wird eingerichtet…",
+ "Keeps the key with Windows' data protection; approves with Windows Hello, or a confirmation where Hello is not set up": "Bewahrt den Schlüssel mit dem Datenschutz von Windows auf; gibt mit Windows Hello frei, oder mit einer Bestätigung, wo Hello nicht eingerichtet ist",
+ "Keeps the key in your keyring (or a file only you can read); approves with a confirmation, as Linux has no Touch ID": "Bewahrt den Schlüssel in deinem Schlüsselbund auf (oder in einer Datei, die nur du lesen kannst); gibt mit einer Bestätigung frei, da Linux kein Touch ID hat",
+ "Keeps the key in its Secure Enclave; approves with Touch ID": "Bewahrt den Schlüssel in seiner Secure Enclave auf; gibt mit Touch ID frei",
+ "{host} is set up for your vaults.": "{host} ist für deine Tresore eingerichtet."
 }

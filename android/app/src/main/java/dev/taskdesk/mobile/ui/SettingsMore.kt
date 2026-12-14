@@ -348,10 +348,13 @@ internal fun ImportComputerPage(vm: VaultModel, onBack: () -> Unit) {
     val vaults: List<Vault> = emptyList(),
     val phone: Boolean = false,
     val computers: List<Computer> = emptyList(),
+    val toSetUp: List<ToSetUp> = emptyList(),
     val connected: List<Connected> = emptyList(),
 ) {
     @Serializable data class Vault(val slug: String = "", val name: String = "", val level: String = "", val from: From? = null)
     @Serializable data class From(val vault: String = "", val sync: Boolean = false, val at: Double? = null, val error: String? = null)
+    /** A connected computer not set up for the vaults yet (`mac`: its channel id). */
+    @Serializable data class ToSetUp(val mac: String = "", val name: String = "", val platform: String? = null)
     /** `mac`: its channel id (which computer Give phone {n} vaults goes to); `toShare`: vaults only it holds. */
     @Serializable data class Computer(val publicKey: String = "", val host: String = "", val mac: String? = null, val online: Boolean = false, val linked: Boolean = false, val toShare: Int = 0)
     @Serializable data class Connected(val slug: String = "", val name: String = "", val manager: String = "", val tier: String = "")
@@ -499,7 +502,7 @@ internal fun LazyListScope.devicesBlock(web: PwWeb?, vm: VaultModel, reload: () 
                 }
                 HorizontalDivider(color = p.line)
                 Text(tr(P.COMPUTERS), color = p.ink)
-                if (web.computers.isEmpty()) Text(tr("None yet"), style = MaterialTheme.typography.bodySmall, color = p.inkFaint)
+                if (web.computers.isEmpty() && web.toSetUp.isEmpty()) Text(tr("None yet"), style = MaterialTheme.typography.bodySmall, color = p.inkFaint)
                 web.computers.forEach { c ->
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(c.host, color = p.ink, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -507,6 +510,7 @@ internal fun LazyListScope.devicesBlock(web: PwWeb?, vm: VaultModel, reload: () 
                     }
                     ComputerActions(vm, c, reload)
                 }
+                web.toSetUp.forEach { t -> SetUpComputer(vm, t, reload) }
             }
         }
         item { Foot(tr("Each device keeps its own key for the vaults that ask you, and works on its own. Set up as many computers as you like; link your phone with each and they show the same vaults. A request goes to all of them, and any one decides.")) }
@@ -681,4 +685,36 @@ private fun ComputerActions(vm: VaultModel, c: PwWeb.Computer, reload: () -> Uni
         },
         dismissButton = { TextButton(onClick = { removing = false }) { Text(tr("Cancel")) } },
     )
+}
+
+/** A connected computer not set up for the vaults yet: Set up starts it there (the computer makes its own key; POST
+ *  /api/site-logins/computer, the web's "Set up" in Your devices), with its progress and the result. */
+@Composable
+private fun SetUpComputer(vm: VaultModel, t: PwWeb.ToSetUp, reload: () -> Unit) {
+    val p = LocalPalette.current
+    val scope = rememberCoroutineScope()
+    var busy by remember { mutableStateOf(false) }
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Text(t.name, color = p.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(when (t.platform) {
+                "windows" -> tr("Keeps the key with Windows' data protection; approves with Windows Hello, or a confirmation where Hello is not set up")
+                "linux" -> tr("Keeps the key in your keyring (or a file only you can read); approves with a confirmation, as Linux has no Touch ID")
+                else -> tr("Keeps the key in its Secure Enclave; approves with Touch ID")
+            }, style = MaterialTheme.typography.bodySmall, color = p.inkFaint)
+        }
+        TextButton(enabled = !busy, onClick = {
+            busy = true
+            scope.launch {
+                runCatching { json.parseToJsonElement(vm.raw("/api/site-logins/computer", "POST", mapOf("replace" to false, "mac" to t.mac), long = true)).jsonObject }
+                    .onSuccess { r -> vm.note.value = Note(true, tr("{host} is set up for your vaults.", "host" to (r["host"]?.jsonPrimitive?.contentOrNull?.ifEmpty { null } ?: t.name))) }
+                    .onFailure { vm.note.value = Note(false, it.message ?: tr("Failed.")) }
+                busy = false
+                reload()
+            }
+        }) {
+            if (busy) { CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp); Text("  " + tr("Setting up…")) } // i18n-ignore: spacing; the text goes through tr()
+            else Text(tr("Set up"))
+        }
+    }
 }

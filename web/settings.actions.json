@@ -26,7 +26,6 @@
     { "id": "accounts.relogin-ios", "page": "accounts", "what": "Claude account: Sign in again and Switch account on this page (the iPhone: only in a task's limit sheet)", "unchecked": "the same calls are on the iPhone, in another place", "on": ["web", "android"], "why": "later" },
     { "id": "accounts.fold", "page": "accounts", "what": "Fold a vendor's section", "unchecked": "a view detail without an API", "on": ["web"], "why": "later" },
     { "id": "accounts.priority-android", "page": "accounts", "what": "Priority of the subscriptions: reorder without Your order first (Android: up and down only with Your order)", "unchecked": "the same call on every app", "on": ["web", "ios"], "why": "later" },
-    { "id": "passwords.computer-setup", "page": "passwords", "what": "Your devices: Set up a computer for website logins", "find": "site-logins/computer[\"'`]", "on": ["web"], "why": "later" },
     { "id": "passwords.bind-key", "page": "passwords", "what": "Your devices: Bind key (to the signed helper on that computer)", "find": "\"Bind key\"", "on": ["web"], "why": "the key is bound to the signed helper on that computer and confirmed with Touch ID there; a phone could only start it", "approved": true },
     { "id": "connectors.check", "page": "connectors", "what": "A connector: Check", "find": "logins/check", "on": ["web"], "why": "later" },
     { "id": "connectors.level", "page": "connectors", "what": "A connector: Level (Fills at once, Asks you, Never for agents)", "find": "logins/level", "on": ["web"], "why": "later" },
