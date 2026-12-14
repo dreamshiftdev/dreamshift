@@ -395,6 +395,11 @@ export function allowed(method: string, parts: string[]): boolean {
   // (routes/browser.ts: the person only, never an agent; the computer is the person's own, macchannel.ts connFor).
   // The tabs and the extension's .zip stay off: the tabs are an agent's call, the file is for the computer itself.
   if (parts[1] === 'chromebridge') return (parts.length === 2 && method === 'GET') || (parts.length === 3 && ['reload', 'rotate', 'code', 'install'].includes(parts[2]) && method === 'POST');
+  // Settings › Agent browser › Taskdesk Chrome (a Chrome profile of its own on the person's Mac, server/macbrowser.ts):
+  // its state, its sites and a site's cookie names (never values), open it, Send login to server, Share with the
+  // server's agents. On a server each call runs on the person's own paired Mac (macchannel.ts macBrowserOnMac; the
+  // route refuses agents); on a single Mac on that Mac itself. The server and SSH addresses (settings) stay on the computer.
+  if (parts[1] === 'macbrowser') return (method === 'GET' && (parts.length === 2 || (parts.length === 3 && (parts[2] === 'sites' || parts[2] === 'preview')))) || (method === 'POST' && parts.length === 3 && ['open', 'send', 'share'].includes(parts[2]));
   // Settings › Your computer › Import from your computer: what the computer has (connectors, keys, memory, rules, git),
   // a fresh scan and the import of the parts the person picked (routes/computerimport.ts).
   if (parts[1] === 'import-computer') return (parts.length === 2 && method === 'GET') || (parts.length === 3 && (parts[2] === 'scan' || parts[2] === 'run') && method === 'POST');

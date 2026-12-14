@@ -9,7 +9,7 @@ import { NO_RELAY_TEXT, PHONE_NO_RELAY_TEXT, RELAY_HEADER, bridgeUrlFor, phoneBr
 import { extFeatureOn, notInStoreText, refreshStoreVersion, storeVersion } from '../chromestore.ts';
 import { getTask } from '../store.ts';
 import { can } from '../authz.ts';
-import { computerChromePort, installChromeOnMac, macStatus } from '../macchannel.ts';
+import { type MacBrowserOp, computerChromePort, installChromeOnMac, macBrowserOnMac, macStatus } from '../macchannel.ts';
 import { viaPhoneListener } from './webhooks.ts';
 
 export function register(router: Router) {
@@ -152,6 +152,31 @@ export function register(router: Router) {
         rotateBridgeToken(ctx.person);
         return json(res, 200, { ok: true, status: chromeBridgeStatus(ctx.person) });
       }
+    }
+    // The same Taskdesk Chrome from the phone app on a server: each call runs on the person's own paired Mac over the
+    // computer channel (macchannel.ts macBrowserOnMac, macagent.ts macBrowserOp). The person only, never an agent.
+    // Changing the server or SSH address stays on the computer itself.
+    if (parts[1] === 'macbrowser' && isServer()) {
+      if (ctx.actor.kind === 'agent' || ctx.via) return json(res, 403, { error: 'Only the person can use the Taskdesk Chrome, in Settings › Agent browser.' });
+      const call = async (op: MacBrowserOp, args: { site?: string; on?: boolean } = {}) => {
+        const r = await macBrowserOnMac(ctx.person, op, args);
+        if (r.exitCode !== 0) return json(res, r.offline ? 409 : 400, { error: r.error || 'The computer could not do it.' });
+        try {
+          return json(res, 200, JSON.parse(r.output));
+        } catch {
+          return json(res, 502, { error: 'The computer answered something else. Update Taskdesk on your computer.' });
+        }
+      };
+      if (method === 'GET' && parts.length === 2) return call('status');
+      if (method === 'GET' && parts[2] === 'sites' && parts.length === 3) return call('sites');
+      if (method === 'GET' && parts[2] === 'preview' && parts.length === 3) return call('preview', { site: url.searchParams.get('site') ?? '' });
+      if (method === 'POST' && parts.length === 3 && (parts[2] === 'open' || parts[2] === 'send' || parts[2] === 'share')) {
+        const body = await readBody(req);
+        if (parts[2] === 'open') return call('open');
+        if (parts[2] === 'send') return call('send', { site: String(body.site ?? '') });
+        return call('share', { on: body.on === true });
+      }
+      if (method === 'POST' && parts[2] === 'settings' && parts.length === 3) return json(res, 400, { error: 'Change the server and the SSH address in Taskdesk on your computer: Settings › Agent browser.' });
     }
     // The Taskdesk Chrome profile (Mac mode): send one site's login to the server, share it over a tunnel.
     if (parts[1] === 'macbrowser' && caps.chromeLocal) {

@@ -19,7 +19,7 @@ import path from 'node:path';
 import { spawn, type ChildProcess } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { WebSocket } from 'ws';
-import { relayPasskey } from './macbrowser.ts';
+import { getConf as macBrowserConf, listSites, macBrowserStatus, openChrome, preview as previewLogin, relayPasskey, sendTarget, sendToServer, startShare, stopShare } from './macbrowser.ts';
 import { hasLoginsHelper, loginsAskHere, loginsDismissHere, loginsKeyFile, loginsKeyForPairing, registerHere, shareHere, canBindHere, refreshBind } from './loginsmac.ts';
 import { dismissAsk, onAsk, onChange, onRead, doneFile, onRun, setConfig, startItems, syncNow, tokensFile, shareWithPhone, configDue, trustedLoginsKey, forgetVault, changeable } from './macitemlogins.ts';
 import { channelServer, meshChromePort, meshHeaders, refusePrivatePath } from './private.ts';
@@ -261,7 +261,42 @@ const chromePortHere = (server: string) => {
   return port ? { chromePort: port } : {};
 };
 
+/** The server this channel is connected to now: a login the phone app sends (macBrowserOp) goes there. */
+let connectedServer = '';
+
+/**
+ * The Taskdesk Chrome for the phone app (Settings › Agent browser, through the server: routes/browser.ts and
+ * macchannel.ts macBrowserOnMac): the same calls as this computer's own Settings (routes/browser.ts `macbrowser`), run
+ * here. A login goes to the server the channel is connected to, never to an address the server names. Changing the
+ * server or SSH address stays on this computer. Exported for the tests.
+ */
+export async function macBrowserOp(m: { op?: unknown; site?: unknown; on?: unknown }, server = connectedServer): Promise<unknown> {
+  const state = async () => ({ ...(await macBrowserStatus()), appServer: true });
+  switch (m.op) {
+    case 'status':
+      return state();
+    case 'sites':
+      return listSites();
+    case 'preview':
+      return previewLogin(typeof m.site === 'string' ? m.site : '');
+    case 'open':
+      await openChrome();
+      return state();
+    case 'send': {
+      if (!server) throw new Error('This computer is not connected to a Taskdesk server.');
+      return sendToServer(typeof m.site === 'string' ? m.site : '', 'default', fetch, sendTarget({ ...macBrowserConf(), server: '' }, server, meshHeaders));
+    }
+    case 'share':
+      if (m.on === true) await startShare();
+      else stopShare();
+      return state();
+    default:
+      throw new Error('Unknown Taskdesk Chrome call. Update Taskdesk on this computer.');
+  }
+}
+
 function connect(server: string) {
+  connectedServer = server;
   status.state = 'connecting';
   // A server on the Taskdesk network: through the Mac app's proxy, with its secret (private.ts meshHeaders).
   const sock = new WebSocket(channelUrl(server), { headers: { 'x-taskdesk': '1', ...meshHeaders(server) }, handshakeTimeout: 15_000, maxPayload: 4 * 1024 * 1024 });
@@ -286,7 +321,7 @@ function connect(server: string) {
     status.error = null;
     // caps "spawn": this Mac runs whole task sessions for the server (procs below). "logins-bind": the logins helper
     // here is the signed bundle (asked first, at most 3 s).
-    void Promise.race([refreshBind().catch(() => false), new Promise((r) => setTimeout(r, 3_000))]).then(() => send({ t: 'hello', host: process.env.TASKDESK_MAC_NAME || os.hostname().replace(/\.local$/, ''), version: process.env.npm_package_version || pkgVersion() || '', commit: running()?.commit.slice(0, 7), channel: computerChannel() ?? 'edge', agent: AGENT, platform: process.platform, caps: ['spawn', 'resume', 'mcp-relay', 'passkey', 'guard', 'guard-ask', 'guard-pair2', 'logins-ask', 'items', 'update-channel', ...(hasHelper() ? ['guard-set'] : []), ...(hasLoginsHelper() ? ['logins-key', 'logins-share'] : []), ...(canBindHere() ? ['logins-bind'] : [])], guard: guardInfo(), home: os.homedir(), port: Number(process.env.TASKDESK_PORT ?? 5270), node: process.execPath, ...machine(), claude: claudeHere(), ...chromePortHere(server) }));
+    void Promise.race([refreshBind().catch(() => false), new Promise((r) => setTimeout(r, 3_000))]).then(() => send({ t: 'hello', host: process.env.TASKDESK_MAC_NAME || os.hostname().replace(/\.local$/, ''), version: process.env.npm_package_version || pkgVersion() || '', commit: running()?.commit.slice(0, 7), channel: computerChannel() ?? 'edge', agent: AGENT, platform: process.platform, caps: ['spawn', 'resume', 'mcp-relay', 'passkey', 'guard', 'guard-ask', 'guard-pair2', 'logins-ask', 'items', 'update-channel', 'macbrowser', ...(hasHelper() ? ['guard-set'] : []), ...(hasLoginsHelper() ? ['logins-key', 'logins-share'] : []), ...(canBindHere() ? ['logins-bind'] : [])], guard: guardInfo(), home: os.homedir(), port: Number(process.env.TASKDESK_PORT ?? 5270), node: process.execPath, ...machine(), claude: claudeHere(), ...chromePortHere(server) }));
     stats = setInterval(() => send({ t: 'stats', ...machine(), channel: computerChannel() ?? 'edge', claude: claudeHere(), ...chromePortHere(server) }), 60_000);
     stats.unref();
   });
@@ -310,7 +345,7 @@ function connect(server: string) {
       for (const [id, j] of jobs) if (j.state === 'done') send({ t: 'result', id, ...j.result });
       // Item vaults (macitemlogins.ts): the phone key from the server, then the sync.
       startItems(sendNow);
-    } else if ((m.t === 'run' || m.t === 'action' || m.t === 'passkey' || m.t === 'chrome-install') && typeof m.id === 'string') onJob(m as Parameters<typeof onJob>[0]);
+    } else if ((m.t === 'run' || m.t === 'action' || m.t === 'passkey' || m.t === 'chrome-install' || m.t === 'macbrowser') && typeof m.id === 'string') onJob(m as Parameters<typeof onJob>[0]);
     // Mac guard (macguardmac.ts): pairing with the iPhone (confirmed here), and the grants it signed.
     // Pairing (v2): first the phone's commitment, answered with this Mac's logins key (made now if there is none) and
     // a nonce; then the pairing itself, whose one code covers both keys (macguardmac.ts).
@@ -515,6 +550,8 @@ export async function execute(m: { t?: string; command?: string; cwd?: string; n
   try {
     // A passkey request of the server browser: confirmed in the Taskdesk Chrome here (macbrowser.ts, passkey.ts).
     if (m.t === 'passkey') return { exitCode: 0, output: await relayPasskey(m, timeoutMs), ms: Date.now() - started };
+    // The Taskdesk Chrome from the phone app (macBrowserOp; the guard asked first for send and share, scopeOf).
+    if (m.t === 'macbrowser') return { exitCode: 0, output: JSON.stringify(await macBrowserOp(m as { op?: unknown; site?: unknown; on?: unknown })), ms: Date.now() - started };
     // One-click Chrome bridge extension install/update (triggered by the person in Settings › Your computer).
     if (m.t === 'chrome-install') {
       const res = installChromeExtension(m.files, m.openChrome === true);

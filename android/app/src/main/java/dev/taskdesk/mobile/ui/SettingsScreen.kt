@@ -227,8 +227,8 @@ fun SettingsScreen(
         "chats" -> chatApps?.takeIf { actions.call != null }?.let { c ->
             (if (!c.assistant) tr("Off") else c.apps.count { it.state == tr("Linked") }.takeIf { it > 0 }?.let { tr("{n} linked", "n" to it) }) to { SettingsNav.page = "chats" }
         }
-        // Agent browser: the server's browser, and Your Chrome on a paired computer.
-        "browser" -> if (actions.call != null && (isServer || actions.computer != null)) null to { SettingsNav.page = "browser" } else null
+        // Agent browser: the server's browser, the Taskdesk Chrome, and Your Chrome on a paired computer.
+        "browser" -> if (actions.call != null) null to { SettingsNav.page = "browser" } else null
         // Team: admins of a shared server only, as on the web.
         "people" -> if (actions.call != null && me?.multiplayer == true && me.admin == true) null to { SettingsNav.page = "people" } else null
         else -> null

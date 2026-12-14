@@ -469,8 +469,8 @@ struct SettingsView: View {
         case "passwords": return store.showProtected || (store.pairing != nil && !isDemo)
         // The pages below talk to the server; the demo has none of their calls.
         case "memory", "webhooks", "chats": return store.pairing != nil && !isDemo
-        // The server browser; a single computer's agents use that computer's own Chrome, set up there.
-        case "browser": return Host.isServer && !isDemo
+        // The server browser; on a single computer only its Taskdesk Chrome (its agents use that computer's own Chrome).
+        case "browser": return store.pairing != nil && !isDemo
         // Admins of a shared server only (GET/POST /api/people-admin refuse everyone else).
         case "people": return store.multiplayer && store.me?.admin == true && !isDemo
         default: return true

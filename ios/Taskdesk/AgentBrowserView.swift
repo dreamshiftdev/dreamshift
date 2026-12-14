@@ -72,6 +72,18 @@ struct AgentBrowserView: View {
 
     var body: some View {
         Form {
+            // A single computer has no server browser: only its Taskdesk Chrome shows (the web's Mac-mode page).
+            if Host.isServer { serverSections }
+            TaskdeskChromeSection()
+        }
+        .navigationTitle(tr(SettingsTree.entry("browser").key))
+        .navigationBarTitleDisplayMode(.inline)
+        .task { if Host.isServer { await load() } }
+        .refreshable { if Host.isServer { await load() } }
+        .fullScreenCover(isPresented: $live) { if let api = store.api { LiveBrowserView(api: api, url: nil) } }
+    }
+
+    @ViewBuilder private var serverSections: some View {
             Section {
                 HStack {
                     VStack(alignment: .leading, spacing: 2) {
@@ -111,12 +123,6 @@ struct AgentBrowserView: View {
                 Text(tr("Production dashboards and other sensitive sites: their sign-ins are deleted when a task's turn ends, so no agent stays signed in."))
             }
             YourChromeSection()
-        }
-        .navigationTitle(tr(SettingsTree.entry("browser").key))
-        .navigationBarTitleDisplayMode(.inline)
-        .task { await load() }
-        .refreshable { await load() }
-        .fullScreenCover(isPresented: $live) { if let api = store.api { LiveBrowserView(api: api, url: nil) } }
     }
 
     private func load() async {
@@ -191,6 +197,146 @@ struct SignOutSitesView: View {
         guard !site.isEmpty, let s = sensitive else { store.show(tr("Type a site such as example.com"), undo: nil, reopen: nil, icon: "exclamationmark.triangle"); return }
         if s.sites.contains(site) { newSensitive = ""; return }
         if await saveSensitive(s.sites + [site]) { newSensitive = "" }
+    }
+}
+
+/// Settings › Agent browser › Taskdesk Chrome (web/Browser.tsx `MacBrowserDialog`): a Chrome profile of its own on the
+/// person's Mac (server/macbrowser.ts). Open it there, send one site's login to the server, share it with the server's
+/// agents. On a server every call runs on the paired Mac over the computer channel (macchannel.ts macBrowserOnMac);
+/// paired with a single Mac, on that Mac. Signing in happens in that Chrome on the computer, and the server and SSH
+/// addresses are set there too: the section says so.
+struct TaskdeskChromeSection: View {
+    @EnvironmentObject var store: Store
+    @State private var st: MacBrowserInfo?
+    @State private var sites: [MacBrowserSites.Site] = []
+    @State private var site = ""
+    @State private var names: [String]?
+    @State private var busy = false
+    @State private var note: (ok: Bool, text: String)?
+    @State private var opened = false
+
+    private var blocked: String? { sites.first { $0.site == site }?.blocked }
+
+    var body: some View {
+        Section {
+            Text(tr("A Chrome profile of its own, never your personal one. Sign in there to sites the server browser cannot sign in to (passkeys, fingerprint), then send that one site’s login to the server."))
+                .font(.caption).foregroundStyle(.secondary)
+            LabeledContent(tr("Server")) {
+                Text(st.map { $0.server?.isEmpty == false ? $0.server! : tr("The server the desktop app shows") } ?? "–") // i18n-ignore: a dash
+                    .foregroundStyle(.secondary).multilineTextAlignment(.trailing)
+            }
+            HStack {
+                Button(tr(st?.running == true ? "Show the Taskdesk Chrome" : "Open the Taskdesk Chrome")) { Task { await open() } }
+                    .buttonStyle(.bordered).disabled(busy || st == nil)
+                Spacer()
+                if let st { Text(tr(st.running ? "Running" : "Not running")).font(.caption).foregroundStyle(.secondary) }
+            }
+            if opened {
+                Text(tr("It opened on your computer. Sign in to the site there, then send its login from here."))
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+            if st?.running == true {
+                TextField(tr("Site to send"), text: $site)
+                    .keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
+                    .onChange(of: site) { _, v in Task { await previewSite(v) } }
+                if !sites.isEmpty && site.isEmpty {
+                    ForEach(sites.prefix(8)) { s in
+                        Button { site = s.site } label: {
+                            HStack { Text(verbatim: s.site); Spacer(); Text(tr("{n} cookies", ["n": s.cookies])).font(.caption).foregroundStyle(.secondary) }
+                        }
+                    }
+                }
+                if let blocked { Text(blocked).font(.caption).foregroundStyle(.red) }
+                if let names, blocked == nil, !site.isEmpty {
+                    Text((names.isEmpty ? tr("No cookies for this site in the Taskdesk Chrome.") : "\(tr("{n} cookies", ["n": names.count])): \(names.prefix(12).joined(separator: ", "))\(names.count > 12 ? ", …" : "")") + " " + tr("Values are never shown or logged.")) // i18n-ignore: parts go through tr()
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+                Button(tr("Send login to server")) { Task { await sendLogin() } }
+                    .buttonStyle(.borderedProminent)
+                    .disabled(busy || site.isEmpty || blocked != nil)
+            }
+        } header: { Text(tr("Taskdesk Chrome")) } footer: {
+            if let note { Text(note.text).foregroundStyle(note.ok ? Color.secondary : Color.red) }
+        }
+        Section {
+            Text(tr("Off by default. While on, agents on the server can use this Taskdesk Chrome on your computer (the computer must stay awake). It ends by itself after 2 hours."))
+                .font(.caption).foregroundStyle(.secondary)
+            LabeledContent(tr("SSH to the server as")) {
+                Text(st?.ssh?.isEmpty == false ? st!.ssh! : tr("Not set")).foregroundStyle(.secondary)
+            }
+            if st != nil, st?.ssh?.isEmpty != false {
+                Text(tr("Set the SSH address in Taskdesk on your computer first: Settings › Agent browser."))
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+            HStack {
+                Button(tr(st?.share.on == true ? "Stop sharing" : "Share with the server")) { Task { await share(!(st?.share.on ?? false)) } }
+                    .buttonStyle(.bordered)
+                    .disabled(busy || st == nil || (st?.share.on != true && st?.ssh?.isEmpty != false))
+                Spacer()
+                Text(shareText).font(.caption).foregroundStyle(st?.share.error != nil && st?.share.on != true ? Color.red : .secondary)
+            }
+        } header: { Text(tr("Share with the server’s agents")) }
+        .task { await load() }
+    }
+
+    private var shareText: String {
+        guard let s = st?.share else { return "" }
+        if s.on, let until = s.until {
+            return tr("On until {time}", ["time": Date(timeIntervalSince1970: until / 1000).formatted(date: .omitted, time: .shortened)])
+        }
+        return s.error ?? tr("Off")
+    }
+
+    private func load() async {
+        guard let api = store.api, store.pairing?.isDemo != true else { return }
+        do {
+            st = try await api.macBrowser()
+            if st?.running == true { sites = (try? await api.macBrowserSites())?.sites ?? [] }
+        } catch { note = (false, error.localizedDescription) }
+    }
+
+    private func previewSite(_ v: String) async {
+        names = nil
+        let s = v.trimmingCharacters(in: .whitespaces)
+        guard !s.isEmpty, let api = store.api else { return }
+        try? await Task.sleep(nanoseconds: 300_000_000)
+        guard s == site.trimmingCharacters(in: .whitespaces) else { return }
+        names = (try? await api.macBrowserPreview(s))?.cookies.map(\.name)
+    }
+
+    private func open() async {
+        guard let api = store.api else { return }
+        busy = true
+        defer { busy = false }
+        do {
+            st = try await api.macBrowserOpen()
+            opened = true
+            note = nil
+            if st?.running == true { sites = (try? await api.macBrowserSites())?.sites ?? [] }
+        } catch { note = (false, error.localizedDescription) }
+    }
+
+    private func sendLogin() async {
+        guard let api = store.api else { return }
+        busy = true
+        defer { busy = false }
+        do {
+            let r = try await api.macBrowserSend(site.trimmingCharacters(in: .whitespaces))
+            note = (true, tr(r.check?.signedOut == true ? "Sent {n} cookies for {site} to the server, but the site still shows a sign-in page there." : "Sent {n} cookies for {site} to the server.", ["n": r.cookies, "site": r.site]))
+        } catch { note = (false, error.localizedDescription) }
+    }
+
+    private func share(_ on: Bool) async {
+        guard let api = store.api else { return }
+        busy = true
+        defer { busy = false }
+        do {
+            st = try await api.macBrowserShare(on)
+            note = nil
+        } catch {
+            note = (false, error.localizedDescription)
+            st = try? await api.macBrowser()
+        }
     }
 }
 

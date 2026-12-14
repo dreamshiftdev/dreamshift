@@ -234,6 +234,16 @@ test('Settings parity: the phone reads and changes what the web shows on AI prov
   assert.equal(ok('GET', '/api/chromebridge/tabs'), false);
   assert.equal(ok('POST', '/api/chromebridge/tabs/1/share'), false);
   assert.equal(ok('POST', '/api/chromebridge/install/x'), false);
+  // Agent browser › Taskdesk Chrome: state, sites, cookie names, open, send, share; never its settings.
+  assert.equal(ok('GET', '/api/macbrowser'), true);
+  assert.equal(ok('GET', '/api/macbrowser/sites'), true);
+  assert.equal(ok('GET', '/api/macbrowser/preview'), true);
+  for (const p of ['open', 'send', 'share']) assert.equal(ok('POST', `/api/macbrowser/${p}`), true, p);
+  assert.equal(ok('POST', '/api/macbrowser/settings'), false);
+  assert.equal(ok('POST', '/api/macbrowser'), false);
+  assert.equal(ok('GET', '/api/macbrowser/send'), false);
+  assert.equal(ok('POST', '/api/macbrowser/sites'), false);
+  assert.equal(ok('POST', '/api/macbrowser/send/x'), false);
   assert.equal(ok('GET', '/api/import-computer'), true);
   assert.equal(ok('POST', '/api/import-computer/scan'), true);
   assert.equal(ok('POST', '/api/import-computer/run'), true);
