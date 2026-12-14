@@ -22,3 +22,35 @@ export function reloadOnReconnect(loaded: string[], open: string | null | undefi
 export function openChatToLoad(open: string | null | undefined, inList: (id: string) => boolean): string | null {
   return open && inList(open) ? open : null;
 }
+
+/** Whether chat version `a` (store.ts eventsVersion: `<process>.<rev>`) is newer than `b`. Versions of another process
+ *  (the service restarted) are never compared: the newer one is the one that came last, `a`. */
+export function newerVersion(a: string | undefined, b: string | undefined): boolean {
+  if (!a) return false;
+  if (!b) return true;
+  const [pa, ra] = a.split(".");
+  const [pb, rb] = b.split(".");
+  return pa !== pb || Number(ra) > Number(rb);
+}
+
+type Ev = { id: string };
+
+/**
+ * A chat with a delta (eventsSince) applied: changed events in place, new ones at the end, hidden ones out. Events that
+ * did not change stay the same objects, and an empty delta gives back the same list, so the chat's row cache keeps
+ * every row it can (web/chatrows.ts).
+ */
+export function applyDelta<E extends Ev>(list: E[], delta: { events: E[]; removed: string[] }): E[] {
+  if (!delta.events.length && !delta.removed.length) return list;
+  const gone = new Set(delta.removed);
+  const byId = new Map(delta.events.map((e) => [e.id, e]));
+  const out: E[] = [];
+  for (const e of list) {
+    if (gone.has(e.id)) continue;
+    const next = byId.get(e.id);
+    if (next) byId.delete(e.id);
+    out.push(next ?? e);
+  }
+  for (const e of delta.events) if (byId.has(e.id)) out.push(e);
+  return out;
+}
