@@ -232,6 +232,11 @@ export function fitsPlace(p: Provider, task: Pick<Task, 'place' | 'owner'>): boo
   return !(isRemote(place) || isMacPlace(place)) || runsElsewhere(p);
 }
 
+/** Can `p` run this task by itself: where the task runs (fitsPlace), and on a shared server only an engine allowed there. */
+function fitsTask(p: Provider, task: Task): boolean {
+  return fitsPlace(p, task) && !(isMultiplayer() && !can(engineOf(p), 'sharedServer'));
+}
+
 /**
  * The subscription a task of this person goes to (fallback.ts): Automatic's pick, and the next one when its provider is
  * out of quota or signed out. Only subscriptions (Claude, ChatGPT, Google; never pay per use or local models) that are
@@ -244,8 +249,7 @@ async function pickSubscription(task: Task, except: string | null): Promise<Prov
   const person = task.owner ?? null;
   const ok = (p: Provider) => {
     if (p.id === except || (task.providerRetryAt?.[p.id] ?? 0) > Date.now() || providerLimits.limited(person, p.id) || probeExhausted.limited(person, p.id)) return false;
-    if (!fitsPlace(p, task)) return false;
-    if (isMultiplayer() && !can(engineOf(p), 'sharedServer')) return false;
+    if (!fitsTask(p, task)) return false;
     return p.kind === 'claude' ? claudeReadyFor(person) : looksReady(p, person);
   };
   let subs = subscriptionsFor(person).filter(ok);
@@ -298,6 +302,15 @@ async function pickSubscription(task: Task, except: string | null): Promise<Prov
     }
   }
   return null;
+}
+
+/**
+ * Is there another subscription of the owner that could take this task over later, once it has room? Limits and the
+ * live status do not count: they pass. Without one, a failed turn has nothing to wait for and shows the error.
+ */
+function couldTakeOver(task: Task, except: string): boolean {
+  const person = task.owner ?? null;
+  return subscriptionsFor(person).some((p) => p.id !== except && fitsTask(p, task) && looksReady(p, person));
 }
 
 /** The model a task runs on after it moved to `to`: the one it had there before (back from a limit), else for an
@@ -4239,7 +4252,7 @@ async function settleTurn(taskId: string, run: Run) {
       return;
     }
     crashTries.delete(taskId);
-    if (failedProviderRetry) {
+    if (failedProviderRetry && couldTakeOver(task, failedProviderRetry.from.id)) {
       updateTask(taskId, { providerRetryAt: failedProviderRetry.providerRetryAt, status: 'input', pending: 'limit', limitResetsAt: null });
       addEvent(taskId, { kind: 'status', text: `${failedProviderRetry.from.name} could not finish the turn: ${failedProviderRetry.reason} Taskdesk will continue when a provider is ready.` });
       run.keepFresh = true;

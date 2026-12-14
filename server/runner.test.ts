@@ -74,6 +74,7 @@ if [ "$mode" = codex ]; then
   fi
 fi
 printf '%s\\n' "$user" "$mode" "$unit" "$@" > "$L/$unit.args"
+echo "$mode" >> "$L/$unit.starts"
 n=0 account= shared=
 while [ $# -gt 0 ] && [ "$1" != -- ]; do
   case "$1" in
@@ -126,7 +127,7 @@ if [ -e "$L/busy-$unit" ]; then
 fi
 # What the session was told (a test that needs it): the SDK's stream on stdin, until it closes or a second passes.
 [ -e "$L/read-stdin" ] && timeout 1 cat >> "$L/$unit.stdin"
-echo "no claude here" >&2
+if [ -f "$L/$unit.fail-text" ]; then cat "$L/$unit.fail-text" >&2; else echo "no claude here" >&2; fi
 exit 1
 `,
   { mode: 0o755 },
@@ -158,6 +159,11 @@ process.on('exit', () => {
 });
 
 const ownTask = (owner: string) => store.createTask({ prompt: 'p', cwd: work, model: 'opus', owner, createdBy: { kind: 'person', person: owner } });
+// How many turns of the task started in this mode (the fake wrapper counts each start).
+const starts = (id: string, mode: string) => {
+  const file = path.join(log, `${unitForTask(id)}.starts`);
+  return fs.existsSync(file) ? fs.readFileSync(file, 'utf8').split('\n').filter((l) => l === mode).length : 0;
+};
 
 test('a turn runs as the owner in the task unit; the token goes on stdin; the account is recorded', async () => {
   const task = ownTask('sam');
@@ -173,7 +179,7 @@ test('a turn runs as the owner in the task unit; the token goes on stdin; the ac
   assert.equal(fs.readFileSync(path.join(log, `${unit}.secrets`), 'utf8'), `TASKDESK_MCP_TOKEN=${mcpTokenFor(task.id)}\nCLAUDE_CODE_OAUTH_TOKEN=tok-test-123\n`);
   const t = store.getTask(task.id)!;
   assert.equal(t.account, 'test', 'the id of the account in the registry (from TASKDESK_ACCOUNT_TEST_TOKEN)');
-  assert.equal(t.pending, 'limit', 'waits for a ready provider after the fake CLI fails');
+  assert.equal(t.pending, 'error', 'the fake Claude Code fails: the task shows the error');
   const ev = store.getEvents(task.id).find((e) => e.kind === 'user');
   assert.ok(ev?.kind === 'user' && ev.by === 'person' && ev.person === 'sam');
 });
@@ -219,7 +225,7 @@ test('an account its organization turned off is skipped: the task goes on with t
   const sw = evs.find((e) => e.kind === 'activity' && e.act === 'account');
   assert.ok(sw?.kind === 'activity');
   assert.equal(sw.text, 'Account switched from kim.org@example.com to team@example.com: Your organization has disabled Claude subscription access for Claude Code');
-  assert.equal(t.pending, 'limit', 'waits for a ready provider after the second account fails');
+  assert.equal(t.pending, 'error', 'the next account\'s turn fails like any other turn here (no Claude Code): a task error, no account problem');
   let list = await accounts.listAccountsFor(kimCtx);
   const xorg = list.find((a) => a.id === 'xorg')!;
   assert.equal(xorg.problem, 'Your organization has disabled Claude subscription access for Claude Code');
@@ -431,6 +437,60 @@ test('recover: a Codex turn attached again records the owner\'s place', async (t
   await until('the reattached Codex turn ended', () => !store.getTask(task.id)?.busy, 10_000);
   assert.equal(store.getTask(task.id)?.sessionPlace, 'lab');
   assert.deepEqual(store.getEvents(task.id).filter(e => e.kind === 'error'), []);
+});
+
+test('a failed turn with no other subscription ends in the error card and never runs again (#2867)', async (t) => {
+  const { resumeOnFallback } = await import('./runner.ts');
+  const { loadCare } = await import('./care.ts');
+  // Given: Claude is Sam's only subscription; its turn fails with a text no other test uses.
+  const task = store.createTask({ prompt: 'p', cwd: work, model: '', owner: 'sam', createdBy: { kind: 'person', person: 'sam' } });
+  fs.writeFileSync(path.join(log, `${unitForTask(task.id)}.fail-text`), 'no claude here (only subscription)\n');
+  // When: the turn fails, then five minutes pass.
+  await send(task.id, 'hi', 'continue');
+  t.mock.timers.enable({ apis: ['Date'], now: Date.now() });
+  t.mock.timers.tick(5 * 60_000 + 1);
+  const moved = await resumeOnFallback();
+  t.mock.timers.reset();
+  // Then
+  assert.equal(moved, 0);
+  assert.equal(starts(task.id, 'claude'), 1);
+  const cur = store.getTask(task.id)!;
+  assert.equal(cur.pending, 'error');
+  const events = store.getEvents(task.id);
+  const errors = events.filter((e) => e.kind === 'error');
+  assert.equal(errors.length, 1);
+  assert.ok(errors[0].kind === 'error' && errors[0].text.includes('no claude here (only subscription)'));
+  assert.equal(events.filter((e) => e.kind === 'ask' && e.proposal?.kind === 'bug').length, 1);
+  assert.equal(loadCare('sam').failures.filter((f) => f.kind === 'turn-error' && f.task === task.id).length, 1);
+});
+
+test('only a pay-per-use provider besides the failed one: the error card with its reason (#2867)', async (t) => {
+  // Given: Sam's Codex bills an API key (pay per use), so no subscription could take over from Claude.
+  const file = path.join(data, 'providers.json');
+  fs.writeFileSync(file, JSON.stringify([{ id: 'codex-key', kind: 'codex', name: 'OpenAI Codex', key: 'OPENAI_API_KEY', models: [''] }]));
+  t.after(() => fs.rmSync(file, { force: true }));
+  const oldSecrets = process.env.TASKDESK_SECRETS_DIR;
+  process.env.TASKDESK_SECRETS_DIR = path.join(dir, 'secrets');
+  t.after(() => {
+    if (oldSecrets === undefined) delete process.env.TASKDESK_SECRETS_DIR;
+    else process.env.TASKDESK_SECRETS_DIR = oldSecrets;
+  });
+  const { writeProviderKey } = await import('./tokenstore.ts');
+  writeProviderKey('sam', 'OPENAI_API_KEY', 'oa-sam-secret');
+  const oldCheck = process.env.TASKDESK_CODEX_SYSTEM_CHECK;
+  process.env.TASKDESK_CODEX_SYSTEM_CHECK = process.execPath;
+  t.after(() => {
+    if (oldCheck === undefined) delete process.env.TASKDESK_CODEX_SYSTEM_CHECK;
+    else process.env.TASKDESK_CODEX_SYSTEM_CHECK = oldCheck;
+  });
+  const task = ownTask('sam');
+  // When
+  await send(task.id, 'hello', 'continue', 'person', undefined, { person: 'sam' });
+  // Then
+  assert.equal(store.getTask(task.id)!.pending, 'error');
+  const errors = store.getEvents(task.id).filter((e) => e.kind === 'error');
+  assert.equal(errors.length, 1);
+  assert.ok(errors[0].kind === 'error' && errors[0].text.includes('no claude here'));
 });
 
 for (const scenario of ['primary', 'second', 'switch', 'restart', 'fresh'] as const) test(`Codex records each model response from the turn's own account (${scenario})`, async (t) => {
