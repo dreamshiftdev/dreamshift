@@ -789,5 +789,17 @@
   "Your order": "Deine Reihenfolge",
   "Most room left": "Am meisten Luft",
   "Tasks on my computer at once": "Aufgaben gleichzeitig auf meinem Computer",
-  "Local ports shared only on this server's network. They do not work outside the network.": "Lokale Ports, die nur im Netzwerk dieses Servers geteilt werden. Außerhalb des Netzwerks funktionieren sie nicht."
+  "Local ports shared only on this server's network. They do not work outside the network.": "Lokale Ports, die nur im Netzwerk dieses Servers geteilt werden. Außerhalb des Netzwerks funktionieren sie nicht.",
+  "Delete {name} and every item in it": "{name} und alle Einträge darin löschen",
+  "Delete {name} for good": "{name} endgültig löschen",
+  "Back to the items": "Zurück zu den Einträgen",
+  "Archive ({n})": "Archiv ({n})",
+  "The archive is empty.": "Das Archiv ist leer.",
+  "Delete for good": "Endgültig löschen",
+  "Delete vault": "Tresor löschen",
+  "Agents and your phone keep using it under its id {id}.": "Agenten und dein Handy nutzen ihn weiter unter seiner ID {id}.",
+  "Delete {name} and every item in it? This cannot be undone.": "{name} und alle Einträge darin löschen? Das lässt sich nicht rückgängig machen.",
+  "Delete {name} for good? This cannot be undone.": "{name} endgültig löschen? Das lässt sich nicht rückgängig machen.",
+  "{old} is now {name}.": "{old} heißt jetzt {name}.",
+  "{name} is back.": "{name} ist wieder da."
 }

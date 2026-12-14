@@ -263,6 +263,9 @@ object Passwords {
 
     val list = MutableStateFlow<PwList?>(null)
     val items = MutableStateFlow<Map<String, PwItems>>(emptyMap())
+    /** Each vault's archive (slug → its archived items), for the vault page's Archive: from the last refresh, in memory
+     *  only (autofill and the cache never see archived items). */
+    val archive = MutableStateFlow<Map<String, List<PwItem>>>(emptyMap())
     val error = MutableStateFlow<String?>(null)
     /** The vaults open now (their keys in memory), for the page to show. */
     val open = MutableStateFlow<Set<String>>(emptySet())
@@ -343,6 +346,11 @@ object Passwords {
         return PwList(available = true, person = page.person, vaults = vaults) to items
     }
 
+    /** The archived items of each vault (the web's Archive (n)), sorted like the items. */
+    fun archivedOf(page: PwPage): Map<String, List<PwItem>> = page.vaults.associate { v ->
+        v.slug to v.items.filter { it.archived }.map { it.copy(has = it.fields.keys.sorted()) }.sortedBy { it.title.lowercase() }
+    }
+
     private fun mine(): String? = if (LoginsKey.supported) LoginsKey.existing()?.let { LoginsKey.code(it) } else null
 
     /** The vaults and all their items from the server; the cache follows. Vaults the server no longer has go. */
@@ -351,9 +359,11 @@ object Passwords {
         // Logins saved from other apps while the server was out of reach go first (sealed, see PwSave).
         runCatching { flushPending(ctx, api) }
         try {
-            val (l, got) = parse(json.decodeFromString(PwPage.serializer(), api.call("/api/vault/passwords")), mine())
+            val page = json.decodeFromString(PwPage.serializer(), api.call("/api/vault/passwords"))
+            val (l, got) = parse(page, mine())
             list.value = l
             items.value = withUsers(got)
+            archive.value = archivedOf(page)
             error.value = null
             withContext(Dispatchers.IO) { save(ctx) }
         } catch (e: Exception) {
@@ -503,6 +513,7 @@ object Passwords {
         lock()
         list.value = null
         items.value = emptyMap()
+        archive.value = emptyMap()
         users = emptyMap()
         loaded = false
     }
@@ -512,6 +523,7 @@ object Passwords {
         lock()
         list.value = null
         items.value = emptyMap()
+        archive.value = emptyMap()
         runCatching { File(ctx.noBackupFilesDir, "passwords").deleteRecursively() }
     }
 

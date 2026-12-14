@@ -562,6 +562,76 @@ class VaultModel(private val app: Application, private val scope: CoroutineScope
         }
     }
 
+    /** A vault's new name (POST /api/passwords/rename, as the web's Rename): its slug stays, so agents and autofill keep using it. */
+    fun renamePasswordVault(v: PwVault, name: String) {
+        val a = api ?: return
+        val n = name.trim()
+        if (busy.value != null || n.isEmpty() || n == v.name) return
+        busy.value = "pwrename:" + v.slug
+        scope.launch {
+            try {
+                a.call("/api/passwords/rename", "POST", mapOf("slug" to v.slug, "name" to n))
+                runCatching { Passwords.refresh(app, a) }
+                note.value = Note(true, tr("{old} is now {name}.", "old" to v.name, "name" to n))
+            } catch (e: Exception) { note.value = Note(false, e.message ?: tr("Failed.")) }
+            finally { busy.value = null }
+        }
+    }
+
+    /**
+     * Deletes a vault with every item in it (POST /api/passwords/delete-vault), after the person's fingerprint, face or
+     * screen lock: it cannot be undone. `done()` once it is gone (the page goes back to the list).
+     */
+    fun deletePasswordVault(v: PwVault, done: () -> Unit) {
+        val a = api ?: return
+        if (busy.value != null) return
+        busy.value = "pwdropvault:" + v.slug
+        scope.launch {
+            try {
+                Auth.confirm(tr("Delete {name} and every item in it", "name" to v.name), tr("Taskdesk passwords on this phone"))
+                a.call("/api/passwords/delete-vault", "POST", mapOf("slug" to v.slug))
+                Passwords.lock()
+                runCatching { Passwords.refresh(app, a) }
+                note.value = Note(true, tr("{name} deleted.", "name" to v.name))
+                done()
+            } catch (_: Cancelled) {
+            } catch (e: Exception) { note.value = Note(false, e.message ?: tr("Failed.")) }
+            finally { busy.value = null }
+        }
+    }
+
+    /** Archive: brings an item back into its vault. */
+    fun restorePassword(v: PwVault, item: PwItem) {
+        val a = api ?: return
+        if (busy.value != null) return
+        busy.value = "pwrestore:" + v.slug
+        scope.launch {
+            try {
+                a.call("/api/vault/passwords/restore", "POST", mapOf("vault" to v.slug, "id" to item.id))
+                runCatching { Passwords.refresh(app, a) }
+                note.value = Note(true, tr("{name} is back.", "name" to item.title.ifEmpty { tr("The item") }))
+            } catch (e: Exception) { note.value = Note(false, e.message ?: tr("Failed.")) }
+            finally { busy.value = null }
+        }
+    }
+
+    /** Archive: deletes an item for good (`archive: false`), after the person's fingerprint, face or screen lock. */
+    fun deletePasswordForGood(v: PwVault, item: PwItem) {
+        val a = api ?: return
+        if (busy.value != null) return
+        busy.value = "pwdrop:" + v.slug
+        scope.launch {
+            try {
+                Auth.confirm(tr("Delete {name} for good", "name" to item.title.ifEmpty { tr("this item") }), tr("Taskdesk passwords on this phone"))
+                a.call("/api/vault/passwords/delete", "POST", mapOf("vault" to v.slug, "id" to item.id, "archive" to false))
+                runCatching { Passwords.refresh(app, a) }
+                note.value = Note(true, tr("{name} deleted.", "name" to item.title.ifEmpty { tr("The item") }))
+            } catch (_: Cancelled) {
+            } catch (e: Exception) { note.value = Note(false, e.message ?: tr("Failed.")) }
+            finally { busy.value = null }
+        }
+    }
+
     /** A vault's new level (less protection hands the vault's key over once, after the approval). */
     fun setPasswordLevel(v: PwVault, to: String) {
         val a = api ?: return
