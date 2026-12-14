@@ -720,18 +720,20 @@ export function migrateTasks(fn: (task: Task) => boolean): number {
 }
 
 export function deleteTask(id: string) {
-  tasks = tasks.filter((t) => t.id !== id);
-  byId = new Map(tasks.map((t) => [t.id, t]));
-  dropEvents(id);
-  // Its chat goes too, also an incognito one; lines still waiting for a write retry must not bring it back.
-  unwritten.delete(id);
-  broken.delete(id);
-  produced.delete(id);
+  // The chat goes first: a task whose chat file cannot be removed stays, instead of leaving private text on disk
+  // without a record that could retry the delete.
   try {
     fs.rmSync(eventsFile(id), { force: true });
   } catch (e) {
-    console.error(`store: cannot remove the chat of deleted task ${id}: ${e instanceof Error ? e.message : e}`);
+    throw new Error(`Could not delete the chat of this task: ${e instanceof Error ? e.message : e}`);
   }
+  tasks = tasks.filter((t) => t.id !== id);
+  byId = new Map(tasks.map((t) => [t.id, t]));
+  dropEvents(id);
+  // Its chat is gone, also an incognito one; lines still waiting for a write retry must not bring it back.
+  unwritten.delete(id);
+  broken.delete(id);
+  produced.delete(id);
   for (const m of [askIndex, lastAt, revs]) m.delete(id);
   taskFile.forget(id);
   // Its published pages (publish.ts) go with it: their links stop working.

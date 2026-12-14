@@ -217,3 +217,19 @@ test('deleting a task removes its chat from disk', () => {
   store.deleteTask(t.id);
   assert.equal(fs.existsSync(file), false);
 });
+
+test('a task whose chat cannot be removed stays, so the delete can be tried again', (ctx) => {
+  const t = store.createTask({ prompt: 'p', cwd: dir, model: 'm' });
+  store.addEvent(t.id, { kind: 'assistant', text: 'secret' });
+  const file = path.join(dir, 'data', 'events', `${t.id}.jsonl`);
+  ctx.mock.method(fs, 'rmSync', () => {
+    throw Object.assign(new Error('EACCES: permission denied'), { code: 'EACCES' });
+  }, { times: 1 });
+  assert.throws(() => store.deleteTask(t.id), /Could not delete the chat of this task/);
+  assert.equal(store.getTask(t.id)?.id, t.id, 'the task is still there');
+  assert.equal(fs.existsSync(file), true, 'and so is its chat');
+  // The failed removal used up the mock; the next try runs the real rmSync.
+  store.deleteTask(t.id);
+  assert.equal(store.getTask(t.id), undefined);
+  assert.equal(fs.existsSync(file), false);
+});
