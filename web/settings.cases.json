@@ -177,10 +177,8 @@
     "browser": [
       { "title": "", "rows": [
         { "label": "Live view" },
-        { "label": "Network exit per site" }
-      ] },
-      { "title": "Sign out after each task", "rows": [
-        { "label": "Add a site" }
+        { "label": "Network exit per site" },
+        { "label": "Sign out after each task" }
       ] },
       { "title": "Your Chrome", "rows": [
         { "label": "Your Chrome" },

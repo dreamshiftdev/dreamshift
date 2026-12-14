@@ -230,6 +230,7 @@ const MacBrowserDialog = lazyPage(() => import("./Browser.tsx").then((m) => m.Ma
 const ServerBrowser = lazyPage(() => import("./Browser.tsx").then((m) => m.ServerBrowser));
 const AgentBrowserPage = lazyPage(() => import("./AgentBrowser.tsx").then((m) => m.AgentBrowserPage));
 const BrowserSitesPage = lazyPage(() => import("./AgentBrowser.tsx").then((m) => m.BrowserSitesPage));
+const SignOutSitesPage = lazyPage(() => import("./AgentBrowser.tsx").then((m) => m.SignOutSitesPage));
 const HireBot = lazyPage(() => import("./HireBot.tsx").then((m) => m.HireBot));
 
 /** The service says my settings changed (a `settings` message over the WebSocket): read them again. */
@@ -6544,8 +6545,11 @@ export function App() {
       // Whether the machine is big enough: a page inside Environments (where agents run), not a cost.
       ...(placesShown ? {} : { usage: [{ id: "load" as const, label: tr("Load"), keys: "G L" }] }),
       places: [...(placesShown ? [{ id: "load" as const, label: tr("Load"), keys: "G L" }] : []), ...(has("iphone", caps) ? [{ id: "phone" as const, label: tr("Phone app"), keys: "⇧I" }] : [])],
-      // The sites that go out through another exit: a list that grows long, so a page of its own inside Agent browser.
-      browser: server && has("browser", caps) ? [{ id: "browser-sites" as const, label: tr("Network exit per site") }] : [],
+      // The sites that go out through another exit and the sites signed out after each task: lists that grow, so each
+      // a page of its own inside Agent browser.
+      browser: server && has("browser", caps)
+        ? [{ id: "browser-sites" as const, label: tr("Network exit per site") }, { id: "browser-signout" as const, label: tr("Sign out after each task") }]
+        : [],
     },
   );
   // Several people have one connector page (as on the phone): ⇧M opens it. Sections merged into another
@@ -7105,7 +7109,7 @@ export function App() {
       case "browser":
         return server ? (
           <>
-            <AgentBrowserPage flash={flash} onOpenLive={() => (closeSettings(), setBrowserOpen({}))} onSites={() => setSettings("browser-sites")} />
+            <AgentBrowserPage onOpenLive={() => (closeSettings(), setBrowserOpen({}))} onSites={() => setSettings("browser-sites")} onSignOut={() => setSettings("browser-signout")} />
             <YourChrome />
           </>
         ) : (
@@ -7113,6 +7117,8 @@ export function App() {
         );
       case "browser-sites":
         return <BrowserSitesPage flash={flash} />;
+      case "browser-signout":
+        return <SignOutSitesPage flash={flash} />;
     }
   })();
   // A page with an address (#/bots/new, #/bots/<id>) takes the main column's place (web/Page.tsx).
@@ -7515,6 +7521,7 @@ export function App() {
         else if (id === "secrets") SecretsPage.preload();
         else if (id === "browser") AgentBrowserPage.preload();
         else if (id === "browser-sites") BrowserSitesPage.preload();
+        else if (id === "browser-signout") SignOutSitesPage.preload();
         else if (id === "webhooks") WebhooksPane.preload();
         else if (id === "places" || id === "network") EnvironmentsPage.preload();
         else if (id === "phone") PairPhone.preload();
