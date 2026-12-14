@@ -63,8 +63,9 @@ export function nextCron(expr: string, from: number, tz?: string | null): number
   const domAny = f[2] === '*';
   const dowAny = f[4] === '*';
   const zone = zoneOrNull(tz) ?? undefined;
-  // Walk the wall clock (a UTC date whose fields are the zone's), then turn the match into an instant.
-  const d = new Date(wallOf(from, zone));
+  // Walk the wall clock (a UTC date whose fields are the zone's), starting 1h earlier so a spring-forward
+  // skipped hour (e.g. 02:30 when `from` is 03:05) is still visited and shifted by `instantOf`.
+  const d = new Date(wallOf(from, zone) - 3_600_000);
   d.setUTCSeconds(0, 0);
   d.setUTCMinutes(d.getUTCMinutes() + 1);
   for (let i = 0; i < 200_000; i++) {
