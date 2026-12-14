@@ -92,6 +92,10 @@ import dev.taskdesk.mobile.Attachments
 import dev.taskdesk.mobile.Quote
 import dev.taskdesk.mobile.Quotes
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.withContext
+import dev.taskdesk.mobile.GiveBack
 import dev.taskdesk.mobile.Cards
 import dev.taskdesk.mobile.Media
 import dev.taskdesk.mobile.Picks
@@ -146,10 +150,11 @@ class TaskActions(
     val loadPlaces: () -> Unit = {},
 )
 
-/** The reply box's side: send (text, files, a voice message) and dictation. */
+/** The reply box's side: send (text, files, a voice message), dictation, and taking back the texts Stop took out. */
 class ReplyActions(
     val send: (text: String, askId: String?, files: List<android.net.Uri>, voice: ByteArray?, failed: (String) -> Unit) -> Unit,
     val dictate: (ByteArray, (String) -> Unit) -> Unit,
+    val takeBack: suspend (taskId: String) -> List<String>,
 )
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -237,6 +242,30 @@ fun ChatScreen(
     var picking by remember { mutableStateOf(false) }
     var working by remember { mutableStateOf(false) }
     var files by remember(task?.id) { mutableStateOf<List<android.net.Uri>>(emptyList()) }
+    // Stop took out messages this person wrote that no agent read (#3032, server/giveback.ts): the first of their devices
+    // with the task open takes them back, once. NonCancellable: Taskdesk gives a text once. Keyed by the task, the
+    // connection and who this phone is: every task change, a reconnect and a late `me` look again. An answer that comes
+    // after this chat closed or showed another task goes into the task's saved draft, its files as their lines.
+    val chatScope = rememberCoroutineScope()
+    val shownId by rememberUpdatedState(task?.id)
+    LaunchedEffect(task, offline, me) {
+        val t = task ?: return@LaunchedEffect
+        val id = t.id
+        if (offline || !GiveBack.asks(t.backFor, me)) return@LaunchedEffect
+        withContext(NonCancellable) {
+            while (true) {
+                val texts = runCatching { reply.takeBack(id) }.getOrDefault(emptyList())
+                if (texts.isEmpty()) break
+                if (!chatScope.isActive || shownId != id) {
+                    Drafts.set(ctx, id, GiveBack.join(texts, Drafts.get(ctx, id)))
+                    continue
+                }
+                val parts = texts.map { Attachments.split(it) }
+                draft = GiveBack.join(parts.map { it.first }, draft)
+                files = files + parts.flatMap { it.second }.map { android.net.Uri.Builder().scheme(GiveBack.FILE_SCHEME).path(it).build() }
+            }
+        }
+    }
     // A share sent into this task: the files attached, the text in the box, ready for my message (like WhatsApp).
     LaunchedEffect(task?.id, sharedIn) {
         val s = sharedIn ?: return@LaunchedEffect

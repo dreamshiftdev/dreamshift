@@ -315,6 +315,11 @@ class Api(private val pairing: Pairing) {
             if (client != null) put("client", client)
         })
 
+    /** The texts Stop took out of the chat that this person wrote (server/giveback.ts, #3032), oldest first; Taskdesk
+     *  gives each once. */
+    suspend fun takeBack(id: String): List<String> =
+        json.decodeFromString(TakeBackPage.serializer(), send("/api/tasks/$id/take-back", "POST", emptyMap())).texts
+
     suspend fun models(): List<Model> = json.decodeFromString(ListSerializer(Model.serializer()), send("/api/models"))
     /** The favourite models of the model picker (the same list on every device) and saving the whole list. */
     suspend fun favorites(): List<dev.taskdesk.mobile.ModelRows.Pick> = json.decodeFromString(FavoritesPage.serializer(), send("/api/settings/favorites")).favorites
@@ -550,4 +555,5 @@ internal fun encode(v: Any?): JsonElement = when (v) {
     else -> JsonPrimitive(v.toString())
 }
 
+@kotlinx.serialization.Serializable internal data class TakeBackPage(val texts: List<String> = emptyList())
 @kotlinx.serialization.Serializable internal data class FavoritesPage(val favorites: List<dev.taskdesk.mobile.ModelRows.Pick> = emptyList())

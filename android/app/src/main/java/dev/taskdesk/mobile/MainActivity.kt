@@ -495,6 +495,7 @@ class MainActivity : ComponentActivity() {
                                     reply = ReplyActions(
                                         send = { text, askId, files, voice, failed -> store.reply(text, askId, files, voice, failed) },
                                         dictate = store::dictate,
+                                        takeBack = store::takeBack,
                                     ),
                                     offline = offline,
                                     voiceOn = voiceOn,

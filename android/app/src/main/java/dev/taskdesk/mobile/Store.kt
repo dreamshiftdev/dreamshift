@@ -636,11 +636,19 @@ class Store(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    /** The texts Stop took out of the chat that this person wrote on the task (Api.takeBack); none while unpaired. */
+    suspend fun takeBack(taskId: String): List<String> {
+        val p = pairing.value ?: return emptyList()
+        return Api(p).takeBack(taskId)
+    }
+
     /** One task's sends, one after the other (a fair Mutex: in the order they were sent), voice messages too (VoiceOutbox). */
     private suspend fun <T> inOrder(taskId: String, block: suspend () -> T): T = SendOrder.run(taskId, block)
 
     /** Saves one shared or picked file on the Taskdesk; its path goes into the message. */
     private suspend fun upload(api: Api, uri: Uri): String {
+        // A file of a text Stop gave back is already on Taskdesk (GiveBack.FILE_SCHEME).
+        if (uri.scheme == GiveBack.FILE_SCHEME) return uri.path!!
         val cr = ctx.contentResolver
         val name = FileNames.of(ctx, uri)
         val bytes = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { cr.openInputStream(uri)?.use { it.readBytes() } }

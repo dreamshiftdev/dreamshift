@@ -28,6 +28,7 @@ on:
       - 'web/Logo.tsx'
       - 'web/multiask.cases.json'
       - 'web/voicebubble.cases.json'
+      - 'web/giveback.cases.json'
       - 'web/serverinfo.cases.json'
       - 'web/care.cases.json'
       - 'web/sharetargets.cases.json'

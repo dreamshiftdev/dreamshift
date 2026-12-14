@@ -52,6 +52,8 @@ data class TaskItem(
     val pinned: Double? = null,
     /** When each person last looked at the task (web/unread.ts, Unread.kt): -1 marks it unread. */
     val seen: Map<String, Double>? = null,
+    /** The people with text Stop took out of the chat (server Task.backFor, #3032): their device takes it back (GiveBack). */
+    val backFor: List<String> = emptyList(),
     /** A Bot's work list (web/worklist.ts): its one-off work; the routines are `workflow`. */
     val work: List<WorkItem>? = null,
     /** The pages an agent opened in the preview (server Task.previews, newest first, at most 8): Previews.kt. */
