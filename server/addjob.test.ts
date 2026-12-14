@@ -12,7 +12,7 @@ fs.mkdirSync(process.env.TASKDESK_DATA, { recursive: true });
 
 const { addJob, checkCron, isOneDateCron } = await import('./addjob.ts');
 const store = await import('./store.ts');
-const { callApi } = await import('./tools.ts');
+const { callApi, taskdeskTools } = await import('./tools.ts');
 const { LOCAL_CTX } = await import('./ctx.ts');
 
 test('a cron is valid, recurring and at most once an hour without a gate', () => {
@@ -80,6 +80,46 @@ test('a person’s job: fresh runs with every connector; the same cron again rep
   assert.equal(again[0].id, j[0].id);
   assert.deepEqual(again[0].connectors, []);
   assert.ok(store.getEvents(t.id).some((e) => e.kind === 'activity' && e.text.startsWith('Scheduled 0 9 * * 1-5')));
+});
+
+test('schedule tool: the same cron updates only what is given and keeps the gate, connectors, model and fresh setting', async () => {
+  const tool = (id: string) => taskdeskTools(id, () => ({ ask: null, done: null }) as never).find((x) => x.name === 'schedule')!;
+  // A new job still gets fresh runs with no connectors by default.
+  const n = store.createTask({ prompt: 'p', cwd: dir, model: 'sonnet' });
+  await tool(n.id).handler({ cron: '0 7 * * *', prompt: 'New' });
+  assert.deepEqual(store.getTask(n.id)!.workflow!.jobs[0].connectors, []);
+  assert.match(store.getEvents(n.id).find((e) => e.kind === 'activity')!.text, /^Scheduled 0 7 \* \* \* \(fresh sessions, no connectors\)/);
+  const t = store.createTask({ prompt: 'p', cwd: dir, model: 'sonnet' });
+  addJob(t.id, { cron: '0 9 * * *', prompt: 'Check', gate: 'echo TASKDESK_SKIP', fresh: true, connectors: ['slack'], model: 'haiku', title: 'Gated' });
+  const ok = await tool(t.id).handler({ cron: '0 9 * * *', prompt: 'Check', connectors: ['slack', 'github'] });
+  assert.notEqual((ok as { isError?: boolean }).isError, true);
+  let job = store.getTask(t.id)!.workflow!.jobs[0];
+  assert.equal(job.gate, 'echo TASKDESK_SKIP', 'omitted gate stays');
+  assert.deepEqual(job.connectors, ['slack', 'github']);
+  assert.equal(job.model, 'haiku', 'omitted model stays');
+  assert.equal(job.fresh, true);
+
+  // An empty gate removes it; the other omitted fields still stay.
+  const removed = await tool(t.id).handler({ cron: '0 9 * * *', prompt: 'Check', gate: '' });
+  assert.notEqual((removed as { isError?: boolean }).isError, true);
+  job = store.getTask(t.id)!.workflow!.jobs[0];
+  assert.equal(job.gate, undefined);
+  assert.deepEqual(job.connectors, ['slack', 'github']);
+
+  // A frequent gated job can get a new connector without repeating its gate.
+  const f = store.createTask({ prompt: 'p', cwd: dir, model: 'sonnet' });
+  addJob(f.id, { cron: '*/15 * * * *', prompt: 'Watch', gate: 'echo TASKDESK_SKIP', fresh: true, connectors: ['slack'], title: 'Watch' });
+  const added = await tool(f.id).handler({ cron: '*/15 * * * *', prompt: 'Watch', connectors: ['slack', 'github'] });
+  assert.notEqual((added as { isError?: boolean }).isError, true, JSON.stringify(added));
+  const frequent = store.getTask(f.id)!.workflow!.jobs[0];
+  assert.equal(frequent.gate, 'echo TASKDESK_SKIP');
+  assert.deepEqual(frequent.connectors, ['slack', 'github']);
+
+  // A non-fresh job stays in its session when another field changes.
+  const s = store.createTask({ prompt: 'p', cwd: dir, model: 'sonnet' });
+  addJob(s.id, { cron: '0 8 * * *', prompt: 'Chat check', fresh: false });
+  await tool(s.id).handler({ cron: '0 8 * * *', prompt: 'Chat check', title: 'Chat' });
+  assert.equal(store.getTask(s.id)!.workflow!.jobs[0].fresh, undefined, 'fresh: false stays false');
 });
 
 // Day of week in a cron: 0 and 7 are both Sunday (crontab(5)). From Monday 7 Dec 2026, 10:00 local time.

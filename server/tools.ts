@@ -666,26 +666,29 @@ function taskdeskToolDefs(taskId: string, outcome: () => ToolOutcome): ToolDef[]
     ),
     def(
       'schedule',
-      `Make this task a recurring workflow: Taskdesk starts a turn on the cron schedule (on the wall clock of ${n}'s time zone, as their app reports it; the server's only when it does not), also after this turn and after restarts. Use this, never CronCreate or /loop. Calling it again with the same cron replaces that job (it keeps its state file). Keep runs cheap: by default each run is a fresh short session (fresh: true) with only the connectors you name in \`connectors\`; a job that runs more than once an hour needs a \`gate\`, so that checks with nothing new cost no agent turn.`,
+      `Make this task a recurring workflow: Taskdesk starts a turn on the cron schedule (on the wall clock of ${n}'s time zone, as their app reports it; the server's only when it does not), also after this turn and after restarts. Use this, never CronCreate or /loop. Calling it again with the same cron changes that job (it keeps its state file and any field you leave out; pass gate: "" to remove its gate). Keep runs cheap: by default each run is a fresh short session (fresh: true) with only the connectors you name in \`connectors\`; a job that runs more than once an hour needs a \`gate\`, so that checks with nothing new cost no agent turn.`,
       {
         cron: z.string().describe(`5-field cron in ${n}'s time zone ("0 9 * * 1-5" is 9:00 where they are), e.g. "7,27,47 * * * *" or "0 9 * * 1-5". Not more often than every 5 minutes. More than once an hour only with a gate.`),
         prompt: z.string().describe('The full instruction for each run. It must stand on its own. Do not put times or changing values in it: the same text every run lets the prompt cache work.'),
-        gate: z.string().optional().describe('Shell command that runs as you before each run (60 s at most). Exit 1, or a line TASKDESK_SKIP in its output: no run and nothing is shown. Exit 0: the run starts and gets its output (run_input). Other exits: the run starts with a note. Required when the job runs more than once an hour; make it pass only when there is really something new (e.g. compare with the last id it saw).'),
-        fresh: z.boolean().optional().describe('Default true: each run starts a new short session with only the prompt and a small state file (not this chat); its cards and done report still land in this task. false only when a run really needs this chat.'),
+        gate: z.string().optional().describe('Shell command that runs as you before each run (60 s at most). Exit 1, or a line TASKDESK_SKIP in its output: no run and nothing is shown. Exit 0: the run starts and gets its output (run_input). Other exits: the run starts with a note. Required when the job runs more than once an hour; make it pass only when there is really something new (e.g. compare with the last id it saw). On an existing job: omitted keeps its gate, empty removes it.'),
+        fresh: z.boolean().optional().describe('Default true for a new job: each run starts a new short session with only the prompt and a small state file (not this chat); its cards and done report still land in this task. false only when a run really needs this chat. On an existing job: omitted keeps its setting.'),
         connectors: z.array(z.string()).optional().describe(`Fresh runs: the connectors the run needs, e.g. ["slack-acme"] or ["google-personal", "browser"] ("browser" = the server browser${computer === 'mac' ? ', "cua_mac" = computer use on the Mac' : computer ? `, "cua_pc" = computer use on the ${cw}` : ''}). Taskdesk's own tools are always there. Default: none (a lean session; every connector's tools cost tokens in every run).`),
         model: z.string().optional().describe('Optional Claude model for the runs, e.g. "haiku" or "sonnet" for simple triage.'),
         title: z.string().optional().describe('A short name for the job, 2-5 words, e.g. "Slack watch" or "Weekly report". The app shows it in the schedule.'),
         about: z.string().optional().describe('One plain sentence for the person: what each run checks or does and when it speaks up, e.g. "Checks Sentry for new errors and opens a fix PR for each new one". Shown on a Bot\'s work list.'),
       },
       async (args) => {
-        const gate = args.gate?.trim() || undefined;
+        // Calling it again with the same cron updates that job: fields not given keep their current values.
+        const old = getTask(taskId)?.workflow?.jobs.find((j) => normalizeCron(j.cron) === normalizeCron(args.cron));
+        const gate = args.gate !== undefined ? args.gate.trim() || undefined : old?.gate;
         const c = checkCron(args.cron, gate);
         if (!c.ok && c.why === 'invalid') return text('Invalid cron. Use 5 fields: minute hour day-of-month month day-of-week.', true);
         if (!c.ok && c.why === 'one-date') return text('Not scheduled: this cron fires on one date only, so it is a one-off timer, not a recurring run. A workflow keeps only recurring runs: set it as a reminder instead (task_action remind with `until` and a `text` that stands on its own); in a workflow task Taskdesk puts it into a task of its own that starts when it is due.', true);
         if (!c.ok) return text(`Not scheduled: this cron runs more than once an hour (every ${Math.round((c.gap ?? 0) / 60_000)} min at times). Add a \`gate\` (a shell command that passes only when there is something new), or run it at most once an hour.`, true);
-        const fresh = args.fresh !== false;
-        const { next, connectors, task: t, tz } = addJob(taskId, { cron: c.cron, prompt: args.prompt, gate, fresh, connectors: fresh ? (jobConnectors(args.connectors) ?? []) : null, model: args.model, title: args.title, about: args.about });
-        return text(`Scheduled. Next run: ${new Date(next).toISOString()}${tz ? ` (${timeLabel(next, tz)} in ${tz})` : ' (the server\'s time zone: the person\'s is not known yet)'}.${fresh ? ` Fresh runs with ${connectors?.length ? `the connectors ${connectors.join(', ')}` : 'no connectors'} (plus Taskdesk's tools).` : ''} ${t?.bot ? ' The Bot waits in the Bots list between runs.' : ' The task waits in the Scheduled list between runs.'}`);
+        const fresh = args.fresh ?? (old ? old.fresh === true : true);
+        const connectors = args.connectors !== undefined ? (jobConnectors(args.connectors) ?? []) : old ? old.connectors : [];
+        const { next, connectors: saved, task: t, tz } = addJob(taskId, { cron: c.cron, prompt: args.prompt, gate, fresh, connectors: fresh ? connectors : null, model: args.model ?? old?.model, title: args.title, about: args.about });
+        return text(`Scheduled. Next run: ${new Date(next).toISOString()}${tz ? ` (${timeLabel(next, tz)} in ${tz})` : ' (the server\'s time zone: the person\'s is not known yet)'}.${fresh ? ` Fresh runs with ${saved?.length ? `the connectors ${saved.join(', ')}` : 'no connectors'} (plus Taskdesk's tools).` : ''} ${t?.bot ? ' The Bot waits in the Bots list between runs.' : ' The task waits in the Scheduled list between runs.'}`);
       },
     ),
     def(
