@@ -379,12 +379,18 @@ export function formatNumber(v: number, code: string | undefined, date1904 = fal
   const sci = /E[+-]/i.test(bare);
   const dec = /\.(0+)/.exec(bare)?.[1]?.length ?? (/\.(#+)/.test(bare) ? -1 : 0);
   const thousands = /[#0],[#0]/.test(bare);
+  // "00000" (a zip code), "000.0": the integer part has at least as many digits as the format has 0s before the point.
+  const minInt = (/^[^.E]*/i.exec(bare)?.[0].match(/0/g) ?? []).length;
   const n = Math.abs(v) * (pct ? 100 : 1);
   let s: string;
   if (sci) s = n.toExponential(Math.max(0, dec)).replace('e', 'E');
   else if (dec < 0) s = String(Number(n.toPrecision(11)));
   else {
     s = n.toFixed(dec);
+    if (minInt > 1) {
+      const [i, f] = s.split('.');
+      s = i!.padStart(minInt, '0') + (f ? `.${f}` : '');
+    }
     if (thousands) {
       const [i, f] = s.split('.');
       s = i!.replace(/\B(?=(\d{3})+(?!\d))/g, ',') + (f ? `.${f}` : '');

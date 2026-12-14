@@ -81,6 +81,13 @@ test('number formats: dates, times, decimals, thousands, percent, currency', () 
   assert.equal(formatNumber(12.5, '#,##0.00 [$€-407]'), '12.50 €');
   assert.equal(formatNumber(12.5, '"$"#,##0.00'), '$12.50');
   assert.equal(formatNumber(-5, '#,##0;(#,##0)'), '(5)');
+  // Leading zeros of the format stay (#2829): a zip code, an invoice number.
+  assert.equal(formatNumber(2134, '00000'), '02134');
+  assert.equal(formatNumber(7, '000'), '007');
+  assert.equal(formatNumber(5.5, '000.0'), '005.5');
+  assert.equal(formatNumber(-7, '0000'), '-0007');
+  assert.equal(formatNumber(123456, '00000'), '123456', 'a longer number is not cut');
+  assert.equal(formatNumber(0.5, '0.00'), '0.50', 'one 0 pads nothing');
   assert.equal(formatNumber(0.1 + 0.2, undefined), '0.3');
   assert.equal(formatNumber(1.5, '[h]:mm'), '36:00');
 });
