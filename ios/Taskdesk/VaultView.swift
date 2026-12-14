@@ -5,8 +5,9 @@ import LocalAuthentication
 import Security
 import SwiftUI
 
-/// Settings › Passwords and keys, in the spec's blocks (SettingsTree.Passwords, web/settings.cases.json): Your vaults
-/// (Taskdesk's own, PasswordSettings.swift), Your devices, Copy a connected vault in, the connected password managers and
+/// Settings › Passwords and keys, in the spec's blocks (SettingsTree.Passwords, web/settings.cases.json): the Passwords
+/// switch (a server's own vaults, FeatureSwitch) and the row to Keys (SecretsView, a page inside this one), Your vaults (Taskdesk's own, PasswordSettings.swift), Your devices
+/// (with the paired computer's Website logins row, ComputerLogins.swift), Copy a connected vault in, the connected password managers and
 /// connecting one (website logins, WebLogins.swift), and at the end the phone's own SMS codes. A connector at "Asks you"
 /// asks for each task's access on Settings › Connectors (LoginsView, ConnectorGrantSections below).
 struct VaultView: View {
@@ -15,6 +16,8 @@ struct VaultView: View {
     @State private var page: VaultPage?
     /// Website logins from 1Password (WebLogins.swift), when the server has them.
     @State private var logins: WebLoginsPage?
+    /// The paired computer (the Mac part of /api/vault), for Your devices › Website logins.
+    @State private var mac: VaultMac?
     /// The vaults as the web lists them, the devices and the connected managers (GET /api/passwords); nil: not loaded,
     /// or a server before the phone could read it.
     @State private var overview: PwOverview?
@@ -26,16 +29,38 @@ struct VaultView: View {
     /// Reload only while this page is on screen: under a vault (pushed from here) the 3 s reload kept re-drawing
     /// the navigation stack the person was tapping in.
     @State private var onScreen = false
+    /// Keys that need you (GET /api/secrets/needs), shown on the Keys row.
+    @State private var keysNeed = 0
+    private var isDemo: Bool { store.pairing?.isDemo == true }
 
     var body: some View {
         List {
             if let error {
                 Section { Text(error).foregroundStyle(.red).font(.subheadline) }
             }
+            // The spec's top block: the Passwords switch (a server's own vaults) and the row to Keys, a page inside
+            // Passwords and keys on every app (web/settings.cases.json `parent`). Keys shows before the rest has loaded.
+            Section {
+                if page != nil, Host.isServer, !isDemo { FeatureSwitch(id: "passwords") }
+                if !isDemo {
+                    NavigationLink { SecretsView() } label: {
+                        LabeledContent {
+                            if keysNeed > 0 { Text(tr("{n} need you", ["n": keysNeed])).font(.caption.weight(.semibold)).foregroundStyle(.red) }
+                        } label: {
+                            Text(tr(SettingsTree.entry("secrets").key))
+                            Text(tr("Keys for programs and connectors"))
+                        }
+                    }
+                }
+            }
             if let page {
                 OwnVaultsSection(s: vaults, overview: overview, reload: { await loadVaults() })
+                let available = overview?.available == true
+                let computerLogins = mac.map(ComputerLoginsRows.shows) == true
+                if available || computerLogins {
+                    PwDevicesSection(overview: available ? overview : nil, mac: computerLogins ? mac : nil, logins: logins, reload: { await load(quiet: true) })
+                }
                 if let o = overview, o.available {
-                    PwDevicesSection(overview: o)
                     PwCopyInSection(overview: o, reload: { await loadVaults() })
                 }
                 if let logins { WebLoginsSections(page: logins, reload: { await load(quiet: true) }) }
@@ -50,6 +75,7 @@ struct VaultView: View {
         // Reads again every 3 s while the page is open: a loop in .task (ends with the page), not a Timer.publish kept in
         // the view, which started over each time the parent drew it again.
         .task {
+            if !isDemo, let api = store.api { keysNeed = (try? await api.secretsNeeds()) ?? 0 }
             async let vaultsLoaded: Void = loadVaults()
             await load()
             await vaultsLoaded
@@ -71,6 +97,7 @@ struct VaultView: View {
             let data = try await api.send("/api/vault", timeout: 20)
             page = try JSONDecoder().decode(VaultPage.self, from: data)
             logins = (try? JSONDecoder().decode(LoginsEnvelope.self, from: data))?.logins
+            mac = (try? JSONDecoder().decode(MacGuardPage.self, from: data))?.mac
             if let logins { ItemVaults.learn(logins) }
             error = nil
         } catch { if !quiet { self.error = error.localizedDescription } }
