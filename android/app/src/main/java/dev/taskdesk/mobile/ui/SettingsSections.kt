@@ -454,6 +454,14 @@ private fun waStateText(state: String, linked: Boolean, number: String?): Pair<S
     else -> tr("Not linked") to false
 }
 
+/** A phone number as WhatsApp keys it (web waNumber, the server's normalizeNumber): digits with the country code, else null. */
+internal fun waNumber(raw: String): String? {
+    var d = raw.filter { it in '0'..'9' || it == '+' }
+    d = if (d.startsWith("+")) d.drop(1) else if (d.startsWith("00")) d.drop(2) else d
+    d = d.filter { it in '0'..'9' }
+    return d.takeIf { Regex("^[1-9][0-9]{6,14}$").matches(it) }
+}
+
 /** What Chat apps shows: whether the personal assistant is on, and the messengers the server offers while it is. */
 internal data class ChatApps(val assistant: Boolean, val apps: List<ChatApp>)
 
@@ -728,6 +736,8 @@ internal fun WhatsAppPage(call: SettingsCall, me: dev.taskdesk.mobile.api.Me?, o
     var phone by remember { mutableStateOf("") }
     var byCode by remember { mutableStateOf(false) }
     var add by remember { mutableStateOf("") }
+    var mine by remember { mutableStateOf("") }
+    var second by remember { mutableStateOf(false) }
     var confirm by remember { mutableStateOf(false) }
     var others by remember { mutableStateOf<List<PersonRef>>(emptyList()) }
     suspend fun load() {
@@ -749,6 +759,17 @@ internal fun WhatsAppPage(call: SettingsCall, me: dev.taskdesk.mobile.api.Me?, o
         }
     }
     fun saveAllow(list: List<String>, after: () -> Unit = {}) = run("/api/whatsapp/allow", mapOf("numbers" to list), tr("Saved who may write to the assistant."), after)
+    fun saveMine() {
+        val n = waNumber(mine)
+        if (n == null) { note = Note(false, tr("Write your number with its country code, e.g. +1 555 0100.")); return }
+        saveAllow(listOf(n)) { mine = "" }
+    }
+    // The person's own WhatsApp (the number they write from) can never be the linked one; the server refuses it too.
+    fun link(allow: List<String>) {
+        val n = if (byCode) waNumber(phone) else null
+        if (n != null && n in allow) { note = Note(false, tr("That is your own WhatsApp number. Link the second WhatsApp with its own number instead.")); return }
+        run("/api/whatsapp/link", mapOf("phone" to if (byCode) phone else null))
+    }
     ColumnPage(SettingsTree.Chats.WHATSAPP, onBack) {
         val s = st ?: run { NoteRow(note); if (note == null) Plain(tr("Loading…")); return@ColumnPage }
         val linked = s.state == "connected" || s.number != null
@@ -767,36 +788,67 @@ internal fun WhatsAppPage(call: SettingsCall, me: dev.taskdesk.mobile.api.Me?, o
                     TextButton(onClick = { confirm = true }, enabled = !busy && !offline) { Text(tr("Unlink")) }
                 }
             }
-            else -> {
-                Head(tr("Link a number"))
-                if (s.state != "linking") {
-                    PickRow(tr("How"), if (byCode) "code" else "qr", listOf("qr" to tr("QR code"), "code" to tr("Code by phone number"))) { byCode = it == "code" }
-                    if (byCode) Field(phone, { phone = it }, tr("The number Taskdesk uses"), "+1 555 0100", keyboard = KeyboardType.Phone)
-                    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)) {
-                        Button(onClick = { run("/api/whatsapp/link", mapOf("phone" to if (byCode) phone else null)) }, enabled = !busy && !offline && (!byCode || phone.isNotBlank())) {
-                            Text(if (busy) tr("Starting…") else if (byCode) tr("Get the code") else tr("Show the QR code"))
-                        }
-                    }
-                } else {
-                    if (s.code != null) {
-                        Steps(listOf(Step(tr("On the phone with the number Taskdesk uses, open WhatsApp › Settings › Linked devices › Link a device.")), Step(tr("Tap “Link with phone number instead” and type this code:"))), {})
-                        CodeBox(s.code) { clip.setText(AnnotatedString(s.code)) }
-                    } else {
-                        dataImage(s.qr)?.let { img ->
-                            Box(Modifier.fillMaxWidth().padding(8.dp), contentAlignment = Alignment.Center) {
-                                androidx.compose.foundation.Image(img, tr("WhatsApp link QR code"), modifier = Modifier.padding(8.dp).fillMaxWidth(0.7f).background(androidx.compose.ui.graphics.Color.White))
-                            }
-                        } ?: Plain(tr("Loading…"))
-                        Steps(listOf(Step(tr("On the phone with the number Taskdesk uses, open WhatsApp.")), Step(tr("Settings › Linked devices › Link a device.")), Step(tr("Scan this code. This page turns to “Linked” by itself."))), {})
-                    }
-                    TextButton(onClick = { run("/api/whatsapp/unlink") }, enabled = !busy, modifier = Modifier.padding(horizontal = 8.dp)) { Text(tr("Cancel")) }
+            s.allow.isEmpty() -> {
+                Head(tr("Step 1: Your own WhatsApp number"))
+                Field(mine, { mine = it }, tr("Your WhatsApp number"), "+1 555 0100", keyboard = KeyboardType.Phone, onDone = { if (mine.isNotBlank()) saveMine() })
+                Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), horizontalArrangement = Arrangement.End) {
+                    Button(onClick = { saveMine() }, enabled = mine.isNotBlank() && !busy && !offline) { Text(tr("Continue")) }
                 }
-                SetFoot(tr("Taskdesk shows up on the phone as a linked device (like WhatsApp Web), named “Taskdesk”. You can remove it there any time: Settings › Linked devices."))
-                s.error?.let { NoteRow(Note(false, it)) }
+                SetFoot(tr("The number you use WhatsApp with every day. You write to the assistant from it, so it stays as it is and is never linked to Taskdesk."))
+            }
+            else -> {
+                val own = s.allow.joinToString(", ") { "+$it" }
+                val linking = s.state == "linking"
+                Head(tr("Step 2: A second WhatsApp for Taskdesk"))
+                Plain(tr("Do not link your own WhatsApp ({number}). A WhatsApp account cannot chat with itself: Taskdesk needs a WhatsApp account of its own, with a second number.", "number" to own))
+                Steps(
+                    listOf(
+                        Step(tr("Get a second number: a second SIM, an eSIM or a prepaid number.")),
+                        Step(tr("Install WhatsApp Business as a second app on your phone. It runs next to your normal WhatsApp.")),
+                        Step(tr("Register WhatsApp Business with the second number. It stays empty: it is the assistant's account.")),
+                        Step(tr("Link that account below, never your own WhatsApp.")),
+                    ),
+                    {},
+                )
+                Row(
+                    Modifier.fillMaxWidth().clickable(enabled = !linking) { second = !second }.padding(horizontal = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    androidx.compose.material3.Checkbox(checked = second || linking, onCheckedChange = { second = it }, enabled = !linking)
+                    Text(tr("I set up a second WhatsApp with another number, not {number}", "number" to own), color = LocalPalette.current.ink, style = MaterialTheme.typography.bodyMedium)
+                }
+                if (!second && !linking) s.error?.let { NoteRow(Note(false, it)) }
+                if (second || linking) {
+                    Head(tr("Step 3: Link the second WhatsApp"))
+                    if (!linking) {
+                        PickRow(tr("How"), if (byCode) "code" else "qr", listOf("qr" to tr("QR code"), "code" to tr("Code by phone number"))) { byCode = it == "code" }
+                        if (byCode) Field(phone, { phone = it }, tr("The second number"), "+1 555 0100", keyboard = KeyboardType.Phone)
+                        Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)) {
+                            Button(onClick = { link(s.allow) }, enabled = !busy && !offline && (!byCode || phone.isNotBlank())) {
+                                Text(if (busy) tr("Starting…") else if (byCode) tr("Get the code") else tr("Show the QR code"))
+                            }
+                        }
+                    } else {
+                        if (s.code != null) {
+                            Steps(listOf(Step(tr("Open the second WhatsApp (WhatsApp Business), not your own: Settings › Linked devices › Link a device.")), Step(tr("Tap “Link with phone number instead” and type this code:"))), {})
+                            CodeBox(s.code) { clip.setText(AnnotatedString(s.code)) }
+                        } else {
+                            dataImage(s.qr)?.let { img ->
+                                Box(Modifier.fillMaxWidth().padding(8.dp), contentAlignment = Alignment.Center) {
+                                    androidx.compose.foundation.Image(img, tr("WhatsApp link QR code"), modifier = Modifier.padding(8.dp).fillMaxWidth(0.7f).background(androidx.compose.ui.graphics.Color.White))
+                                }
+                            } ?: Plain(tr("Loading…"))
+                            Steps(listOf(Step(tr("Open the second WhatsApp (WhatsApp Business), not your own.")), Step(tr("Settings › Linked devices › Link a device.")), Step(tr("Scan this code. This page turns to “Linked” by itself."))), {})
+                        }
+                        TextButton(onClick = { run("/api/whatsapp/unlink") }, enabled = !busy, modifier = Modifier.padding(horizontal = 8.dp)) { Text(tr("Cancel")) }
+                    }
+                    SetFoot(tr("Taskdesk shows up on the phone as a linked device (like WhatsApp Web), named “Taskdesk”. You can remove it there any time: Settings › Linked devices."))
+                    s.error?.let { NoteRow(Note(false, it)) }
+                }
             }
         }
         if (s.line == null && linked && others.isNotEmpty()) ShareLine(call, s.number, others, offline)
-        if (s.line == null) {
+        if (s.line == null && (linked || s.allow.isNotEmpty())) {
             Head(tr("Who may write to the assistant"))
             s.allow.forEach { n ->
                 LabeledRow("+$n", mono = true) { TextButton(onClick = { saveAllow(s.allow - n) }, enabled = !busy && !offline) { Text(tr("Remove")) } }

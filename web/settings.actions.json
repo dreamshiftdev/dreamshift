@@ -52,7 +52,6 @@
     { "id": "browser.disconnect-confirm-android", "page": "browser", "what": "Your Chrome: Disconnect asks first (Android: at once)", "unchecked": "a dialog", "on": ["web", "ios"], "why": "later" },
     { "id": "browser.in-use-android", "page": "browser", "what": "Your Chrome: In use, the tabs agents hold", "unchecked": "a field of the same status", "on": ["web", "ios"], "why": "later" },
     { "id": "browser.taskdesk-chrome", "page": "browser", "what": "A computer without a server: the Taskdesk Chrome profile, Send login to server, Share with the server's agents", "find": "macbrowser/send", "on": ["web"], "why": "later" },
-    { "id": "chats.whatsapp-steps", "page": "chats", "what": "WhatsApp: the guided steps (Step 1: your own number, Step 2) and the own-number check", "find": "Step 1: Your own WhatsApp number", "on": ["web"], "why": "later" },
     { "id": "mac.list", "page": "mac", "what": "Your computer: one row per paired computer, with its state (the phones: one line)", "unchecked": "a list from the same page", "on": ["web"], "why": "later" },
     { "id": "mac.default", "page": "mac", "what": "A computer: Make default", "find": "mac/primary", "on": ["web"], "why": "later" },
     { "id": "mac.forget", "page": "mac", "what": "A computer: Forget this computer", "find": "api/mac/unpair", "on": ["web"], "why": "later" },
