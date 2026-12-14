@@ -1637,6 +1637,7 @@ async function runTurn(task0: Task, text: string, mode: Mode, by: UserBy, askId?
     limitNoModel: null,
     limitSignedOut: null,
     limitFailed: null,
+    limitRemoved: null,
     ...(explain || waitsWhileRun(task.id, by) ? {} : { status: mode === 'continue' ? 'working' : 'input', pending: mode === 'continue' ? null : 'reply', lastMode: mode }),
     ...(by === 'person' ? { autoTurns: 0 } : {}),
   });
@@ -4197,7 +4198,7 @@ async function settleTurn(taskId: string, run: Run) {
   if (outcome.error && REMOVED_PROVIDER.test(outcome.error)) {
     crashTries.delete(taskId);
     addEvent(taskId, { kind: 'status', text: outcome.error });
-    updateTask(taskId, { status: 'input', pending: 'limit' });
+    updateTask(taskId, { status: 'input', pending: 'limit', limitRemoved: task.provider ?? null });
     return;
   }
   // Keep the existing session/image/model-refusal handling for failures we can fix on this engine (or that the person must fix).

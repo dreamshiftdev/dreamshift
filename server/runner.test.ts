@@ -299,6 +299,7 @@ test('a removed provider waits with a hint instead of an error (#1369)', async (
   assert.ok(hint?.kind === 'status' && /was removed/.test(hint.text) && /Pick another model/.test(hint.text), 'plain hint as the status line');
   assert.ok(!evs.some((e) => e.kind === 'error'), 'no red error line');
   assert.ok(!evs.some((e) => e.kind === 'ask' && e.proposal?.kind === 'bug'), 'no bug-report card for a setup state');
+  assert.equal(t.limitRemoved, 'gone-provider');
   store.deleteTask(task.id);
 });
 
