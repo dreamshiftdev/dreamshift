@@ -228,6 +228,7 @@ export const KEYMAP: KeyAction[] = [
 
   // ---------- This task ----------
   { id: 'task.find', group: 'This task', label: 'Find in this task: ↵ older match, ⇧↵ newer', keys: ['⌘F'] },
+  { id: 'task.newest', group: 'This task', label: 'Go to the newest message', keys: ['⌘↓'] },
   { id: 'task.export', group: 'This task', label: 'Export as Markdown', keys: ['M'] },
   { id: 'task.archive', group: 'This task', label: 'Archive / unarchive', keys: ['E'] },
   { id: 'task.undo', group: 'This task', label: 'Undo archive or reminder', keys: ['Z'] },
