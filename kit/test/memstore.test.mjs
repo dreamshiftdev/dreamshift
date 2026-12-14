@@ -72,6 +72,18 @@ test('save: creates a note and its index line; the same name updates; the Why go
   assert.match(store.indexText(), /^- \[Merge without asking\]/)
 })
 
+test('save: a note whose name is not a slug (Claude Code\'s feedback_testing) is updated in place', () => {
+  const { store } = fresh()
+  fs.mkdirSync(store.dir, { recursive: true })
+  const native = { name: 'feedback_testing', type: 'feedback', description: 'Run the integration tests against a real database, never mocks', body: 'Use the real database.\n\n**Why:** a mock hid a broken migration.' }
+  fs.writeFileSync(path.join(store.dir, 'feedback_testing.md'), renderNote({ name: native.name, description: native.description, type: 'feedback' }, native.body))
+  fs.writeFileSync(path.join(store.dir, 'MEMORY.md'), `- [Testing](feedback_testing.md) — ${native.description}\n`)
+  const r = store.save({ ...native, body: 'Use the real database, also for the payment tests.\n\n**Why:** a mock hid a broken migration.' })
+  assert.deepEqual(r, { name: 'feedback_testing', created: false, updated: true })
+  assert.deepEqual(fs.readdirSync(store.dir).filter((f) => f.endsWith('.md')).sort(), ['MEMORY.md', 'feedback_testing.md'], 'no copy next to it')
+  assert.equal(store.indexText(), `- [Testing](feedback_testing.md) — ${native.description}\n`, 'its index line stays')
+})
+
 test('save: a description or name with no Latin letters (Bengali, Japanese) gets a stable note- name', () => {
   const { store } = fresh()
   const bn = { type: 'user', description: 'ছোট উত্তর পছন্দ করে', body: 'Short replies.' }
@@ -133,8 +145,17 @@ test('save refuses: wrong type, no why for feedback, secrets, near duplicates (u
   store.save(fb)
   assert.throws(() => store.save({ ...fb, name: 'other-name', description: 'Merge Taskdesk PRs without asking once CI is green' }), /nearly the same: "merge-taskdesk-prs/)
   assert.equal(store.save({ ...fb, name: 'other-name', description: 'Merge Taskdesk PRs without asking once CI is green', new: true }).created, true)
+  assert.throws(() => store.save({ type: 'reference', description: 'Stripe key', body: 'Billing uses sk_live_' + 'a1B2c3D4'.repeat(3) }), /secret|Stripe key/i)
+  assert.ok(secretIn('restricted key: rk_test_' + 'a1B2c3D4'.repeat(3)))
+  assert.equal(secretIn('the column pk_user_account_relationship is the primary key'), null)
+  assert.equal(secretIn('push with github_pat_' + 'a1B2c3D4'.repeat(4) + '_' + 'e5F6g7H8'.repeat(4)), 'a GitHub token')
   assert.equal(secretIn('Tokens live in 1Password, item "Sentry"'), null)
   assert.ok(secretIn('password: hunter2hunter2'))
+  assert.equal(secretIn('prod db: postgres://app:S3cr3tPass99@db.example.com:5432/app'), 'a password in a connection string')
+  assert.equal(secretIn('cache is redis://:p4ssw0rdX@cache.example.com:6379/0'), 'a password in a connection string')
+  assert.equal(secretIn('DATABASE_URL=postgres://app:${DB_PASSWORD}@db/app'), null)
+  assert.equal(secretIn('local default is postgres://postgres:postgres@localhost:5432'), null)
+  assert.equal(secretIn('see https://example.com/a:b@c and mailto:team@example.com'), null)
 })
 
 test('forget moves to the trash with a tombstone; restore brings it back', () => {
