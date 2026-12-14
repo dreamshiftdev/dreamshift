@@ -815,6 +815,8 @@ export const DE_SETTINGS: Record<string, string> = {
   "Careful": "Vorsichtig",
   "Every site uses the default exit": "Alle Websites nutzen den Standard-Ausgang",
   "{n} sites through {exit}": "{n} Websites über {exit}",
+  "{n} site": "{n} Website",
+  "{n} sites": "{n} Websites",
   "Remove {site}": "{site} entfernen",
   "Find a site": "Website finden",
   "Search {n} sites": "{n} Websites durchsuchen",
