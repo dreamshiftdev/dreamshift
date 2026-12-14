@@ -1510,6 +1510,17 @@ export function App() {
       setUpdFeed(p);
     });
   }, []);
+  // The desktop app saves a download straight into Downloads (electron/downloads.cjs, no Save dialog): say where it went.
+  useEffect(() => {
+    type Done = { state?: string; name?: string; folder?: string };
+    const on = (window as Window & { taskdeskApp?: { onDownloadDone?: (cb: (d: Done) => void) => () => void } }).taskdeskApp?.onDownloadDone;
+    if (!on) return;
+    return on((d) => {
+      if (!d?.name) return;
+      if (d.state === "completed") flashRef.current(tr("Saved to {folder}: {name}", { folder: d.folder || "Downloads", name: d.name }));
+      else if (d.state === "interrupted") flashRef.current(tr("Download failed: {name}", { name: d.name }));
+    });
+  }, []);
   const [srvAsked, setSrvAsked] = useState<number>(() => {
     const at = Number(sessionStorage.getItem(SRV_ASKED_KEY) || 0);
     if (at && Date.now() - at < 30 * 60_000) return at;
@@ -2629,6 +2640,20 @@ export function App() {
     return out;
   }, [tasks, query, archiveFound, now, who, mp]); // eslint-disable-line react-hooks/exhaustive-deps
   // An open Inbox conversation shows its own session's chat on the right (its research, reasoning and your questions).
+  const [inboxHidden, setInboxHidden] = useState<string[]>(() => {
+    try {
+      const v = JSON.parse(store.get("inbox-hidden") ?? "[]");
+      return Array.isArray(v) ? v : [];
+    } catch {
+      return [];
+    }
+  });
+  const hideInbox = (id: string) =>
+    setInboxHidden((h) => {
+      const n = [...h.filter((x) => x !== id), id].slice(-500);
+      store.set("inbox-hidden", JSON.stringify(n));
+      return n;
+    });
   const inboxSessionId = inboxThread ? inbox?.threads.find((t) => t.id === inboxThread)?.task : undefined;
   const inboxSession = inboxSessionId ? tasksAll.find((t) => t.id === inboxSessionId) ?? null : null;
   // An open conversation never borrows the last selected task: without a session of its own it shows InboxNoSession.
@@ -2636,7 +2661,8 @@ export function App() {
   // Side chats (web/sidechats.ts): the open chat's main task has the sidebar row; its tabs are the main chat and these.
   // A session started from an Inbox message is always shown with its message: the thread on the left, the session on
   // the right, however it was opened (the Inbox, a list row, J/K, Next, a push).
-  const taskThread = inboxThread ?? (task?.channel === "inbox" ? inbox?.threads.find((t) => t.task === task.id)?.id ?? null : null);
+  // "Hide Inbox" turns such a session into a normal one in the task list (this device); opened from the Inbox it still shows the message.
+  const taskThread = inboxThread ?? (task?.channel === "inbox" && !inboxHidden.includes(task.id) ? inbox?.threads.find((t) => t.task === task.id)?.id ?? null : null);
   const mainTask = task ? mainOf(task, tasksAll) : null;
   const sideTabs = useMemo(() => (mainTask && !mainTask.channel ? sideChatsOf(mainTask, tasksAll) : []), [mainTask, tasksAll]);
   const rowSel = mainTask?.id ?? selected;
@@ -3266,6 +3292,9 @@ export function App() {
   // `what` is one key with {title} (the task's quoted title goes in), e.g. "Archived {title}".
   const remember = useCallback((t: Task, what: string, vars: Record<string, string> = {}, reminder = false) => {
     const before = { id: t.id, title: t.title, status: t.status, pending: t.pending, remindAt: t.remindAt ?? null, busy: !!t.busy };
+    // Working between turns (no turn running): the archive's stop ends that, so Undo brings it back stopped, with
+    // Resume, as the service does (routes/tasks.ts restore, #2616).
+    if (before.status === "working" && !before.busy) Object.assign(before, { status: "input", pending: "stopped" });
     // A reminder may rename the task for Later (server runner.ts); taking the reminder back takes that name back too.
     record(tr(what, { ...vars, title: quote(t.title) }), async () => {
       if (!tasksRef.current.some((x) => x.id === before.id)) throw new Error(tr("The task is gone."));
@@ -6786,6 +6815,7 @@ export function App() {
       }
       }
       onShell={() => openShell()}
+      shellInPanel={devOn}
       onExport={() => void exportMarkdown(task)}
       onTogglePanel={togglePanel}
       sidePanelOpen={!!panelOpen}
@@ -7694,7 +7724,7 @@ export function App() {
         ) : task ? (
           taskThread && inbox ? (
             <div className="ib-split">
-              <InboxThreadPane id={taskThread} data={inbox} now={now} flash={flash} inList={!inboxThread} asking={!!task && task.status !== "archived" && dockOf(events[task.id] ?? [], true).asks.length > 0} onBack={() => go({ page: "inbox" }, true)} onOpen={(id) => go({ page: "inbox", thread: id }, true)} />
+              <InboxThreadPane id={taskThread} data={inbox} now={now} flash={flash} inList={!inboxThread} onHide={!inboxThread && task ? () => hideInbox(task.id) : undefined} asking={!!task && task.status !== "archived" && dockOf(events[task.id] ?? [], true).asks.length > 0} onBack={() => go({ page: "inbox" }, true)} onOpen={(id) => go({ page: "inbox", thread: id }, true)} />
               <div className="ib-agent">{chatEl}</div>
             </div>
           ) : (

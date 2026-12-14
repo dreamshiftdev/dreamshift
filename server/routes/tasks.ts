@@ -47,7 +47,7 @@ import { purgeBox, purgeTaskTmp, runAs, stopRunAs, tmpKeyForTask, unitForTask, w
 import { boxFor, incognitoAvailable, incognitoEngineProblem, INCOGNITO_ONLY_HERE } from '../incognito.ts';
 import { keepSeparate, keepTogether, mergeMessage, proposeMacMove } from '../streams.ts';
 import { MAC_PLACE } from '../macplace.ts';
-import { AUTO_FOLDER, aboutFolder, defaultFolderOf, facts, makeRepo, projectsRoot, readChoice, rules, within, type Candidate, type FolderChoice } from '../folderpick.ts';
+import { AUTO_FOLDER, aboutFolder, defaultFolderOf, facts, makeRepo, mergeFolderCandidates, projectsRoot, promptFolders, readChoice, rules, within, type Candidate, type FolderChoice } from '../folderpick.ts';
 import os from 'node:os';
 import { CHAT_WINDOW, FULL_WINDOW, compactWindow } from '../env.ts';
 import { SLASH_OUT, slashOutput, type SlashData, type SlashOutName } from '../slashout.ts';
@@ -451,9 +451,8 @@ async function chooseFolder(ctx: Ctx, task: Task, me: Person | undefined): Promi
   const fallback = defaultFolderOf(getSettings(task.owner ?? null).defaultFolder, home) ?? root;
   // Only what each folder is about, no titles of earlier tasks there: a folder is picked when the prompt names it,
   // never because earlier tasks there were on a similar topic.
-  const candidates: Candidate[] = folders(ctx)
-    .filter((f) => f.path !== home)
-    .slice(0, 40)
+  const discovered = folders(ctx).filter((f) => f.path !== home);
+  const candidates: Candidate[] = mergeFolderCandidates(discovered, promptFolders(task.prompt, home))
     .map((f) => ({ path: f.path, recent: f.recent, about: aboutFolder(f.path) }));
   const name = userName(task.owner ?? currentPerson());
   let choice: FolderChoice | null = null;
@@ -1503,12 +1502,16 @@ export function register(router: Router) {
           const STATUSES = ['working', 'input', 'archived'];
           const PENDINGS = ['ask', 'done', 'reply', 'stopped', 'error', 'limit'];
           if (!STATUSES.includes(String(body.status))) return json(res, 400, { error: 'Unknown status' });
-          const pending = PENDINGS.includes(String(body.pending)) ? (body.pending as Task['pending']) : null;
+          // Working between turns (the orchestrator deciding, a retry's countdown, a wait for the computer): the archive's
+          // stop ended that, so nothing goes on by itself; the task comes back in Needs you with Resume (#2616).
+          const stopped = body.status === 'working' && body.resume !== true && !isRunning(task.id);
+          const status = stopped ? 'input' : body.status as Task['status'];
+          const pending = stopped ? 'stopped' : PENDINGS.includes(String(body.pending)) ? (body.pending as Task['pending']) : null;
           const remindAt = Number.isFinite(Number(body.remindAt)) && Number(body.remindAt) > Date.now() ? Number(body.remindAt) : null;
           // The state before the undo, read before updateTask changes the task.
           const was = { status: task.status, remindAt: task.remindAt };
           if (was.status === 'archived' && body.status !== 'archived') archiveSideChats(task, false);
-          updateTask(task.id, { status: body.status as Task['status'], pending, remindAt });
+          updateTask(task.id, { status, pending, remindAt });
           if (body.status === 'archived' && was.status !== 'archived') archiveSideChats(task, true);
           if (was.status === 'archived' && body.status !== 'archived') activity(task.id, 'unarchive', 'Unarchived (undo)', { by: byOf(ctx, task.id) });
           else if (body.status === 'archived' && was.status !== 'archived') activity(task.id, 'archive', 'Archived again (undo)', { by: byOf(ctx, task.id) });
