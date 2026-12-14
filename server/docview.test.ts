@@ -105,6 +105,19 @@ test('number formats: dates, times, decimals, thousands, percent, currency', () 
   assert.equal(formatNumber(12345, '0.00E+00'), '1.23E+04');
   assert.equal(formatNumber(0.000123, '0.00E+00'), '1.23E-04');
   assert.equal(formatNumber(9.995, '0.00E+00'), '1.00E+01');
+  // Only #s after the point (#2829 follow-up): pad and group like fixed decimals, at most as many decimals as #s.
+  assert.equal(formatNumber(5.5, '000.##'), '005.5');
+  assert.equal(formatNumber(5.5678, '000.##'), '005.57');
+  assert.equal(formatNumber(5, '000.##'), '005', 'no decimals left: no point either');
+  assert.equal(formatNumber(1234.5, '#,##0.##'), '1,234.5');
+  assert.equal(formatNumber(2134.5, '00,000.##'), '02,134.5');
+  assert.equal(formatNumber(1234567890123, '0.##'), '1234567890123', 'no rounding to 11 digits');
+  assert.equal(formatNumber(1.5e-7, '000.##'), '000', 'rounds to the #s, so no exponent string');
+  assert.equal(formatNumber(1e21, '#,##0.##'), '1e+21', "JS's exponent form is never padded or grouped");
+  // A format may be 255 characters, but toFixed throws above 100 decimals: one such cell used to fail the whole page.
+  assert.doesNotThrow(() => formatNumber(1.5, `0.${'0'.repeat(120)}`));
+  assert.doesNotThrow(() => formatNumber(1.5, `0.${'#'.repeat(120)}`));
+  assert.doesNotThrow(() => formatNumber(1.5, `0.${'0'.repeat(120)}E+00`));
 });
 
 test('columns, CSV and links', () => {
