@@ -146,6 +146,24 @@ test('what the cost paid for (parts) and the night share (00:00–07:00 local)',
   assert.deepEqual(u.costPartsOf({ m: 'moonshotai/kimi-k3.1-pro', i: 1e6, o: 1e6, cr: 1e6, cw: 1e6 }), { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 });
 });
 
+test('the night share is 00:00-07:00 where each person is, when their zone is known', () => {
+  // 00:30 in Lagos (23:30 UTC) is night there; 07:30 in Lagos (06:30 UTC) is not.
+  assert.equal(u.isNight(Date.parse('2026-12-13T23:30:00Z'), 'Africa/Lagos'), true);
+  assert.equal(u.isNight(Date.parse('2026-12-14T06:30:00Z'), 'Africa/Lagos'), false);
+  assert.equal(u.isNight(Date.parse('2026-12-14T06:30:00Z'), 'America/Los_Angeles'), false, '22:30 the evening before');
+  const t = Date.parse('2026-12-14T06:30:00Z'); // 07:30 in Lagos, 22:30 in Los Angeles, 15:30 in Tokyo
+  const rows: import('./usagelog.ts').UsageRow[] = [
+    { t, p: 'ada', task: 'aaaaaaaa', k: 'workflow', m: 'claude-opus-5-5', i: 0, o: 1e6, cr: 0, cw: 0 },
+    { t: t - 3 * 3_600_000, p: 'kim', task: 'bbbbbbbb', k: 'workflow', m: 'claude-opus-5-5', i: 0, o: 1e6, cr: 0, cw: 0 },
+  ];
+  const zones: Record<string, string> = { ada: 'Africa/Lagos', kim: 'Asia/Tokyo' };
+  const s = u.summarize(rows, { from: t - 86_400_000, to: t + 1000, now: t + 1000, zoneOf: (p) => zones[p] });
+  // ada's call is at 07:30 her time (day), kim's at 12:30 in Tokyo (day): no night share at all.
+  assert.equal(s.stats.night, 0);
+  const lagosNight = u.summarize([{ ...rows[0], t: Date.parse('2026-12-14T02:00:00Z') }], { from: t - 86_400_000, to: t + 1000, now: t + 1000, zoneOf: (p) => zones[p] });
+  assert.equal(lagosNight.stats.night, 1, '03:00 in Lagos');
+});
+
 test('actually paid: calls paid per use at their list price; Claude accounts and local models cost nothing', async () => {
   const { setPriceList, parseOpenRouter } = await import('./prices.ts');
   setPriceList(parseOpenRouter({ data: [{ id: 'deepseek/deepseek-v4-pro', pricing: { prompt: '0.000001', completion: '0.000002' } }] }, 5));
