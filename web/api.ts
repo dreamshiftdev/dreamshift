@@ -1150,6 +1150,8 @@ const rawApi = {
   // Published pages (server/publish.ts, like Conductor's Publish): a widget page made public by the person's click.
   published: (taskId: string) => call<{ available: boolean; pages: PublishedPage[] }>('GET', `/api/tasks/${taskId}/published`),
   publish: (taskId: string, event: string) => call<PublishedPage & { version: number; added: boolean }>('POST', `/api/tasks/${taskId}/publish`, { event }),
+  /** A widget page's preview address (server/widgetpreview.ts), for its Open in preview button. */
+  widgetPreview: (taskId: string, event: string) => call<{ url: string }>('POST', `/api/tasks/${taskId}/widget-preview`, { event }),
   unpublish: (key: string) => call<{ ok: boolean }>('DELETE', `/api/published/${encodeURIComponent(key)}`),
   // Multiplayer: my logins (connector sign-ins and stored keys, names only) from any device.
   logins: () => call<LoginsPage>('GET', '/api/logins'),

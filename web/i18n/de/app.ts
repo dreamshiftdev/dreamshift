@@ -749,6 +749,7 @@ export const DE_APP: Record<string, string> = {
   'No dev servers yet. An agent adds them to .taskdesk/launch.json when it runs one.': 'Noch keine Dev-Server. Ein Agent trägt sie in .taskdesk/launch.json ein, wenn er einen startet.',
   'No pages yet. Pages the agent shows you in the preview stay here.': 'Noch keine Seiten. Seiten, die der Agent dir in der Vorschau zeigt, bleiben hier.',
   'Open in the preview': 'In der Vorschau öffnen',
+  'Open in preview': 'In Vorschau öffnen',
   'Pages': 'Seiten',
   'Start it first': 'Erst starten',
   'Side panel: full screen': 'Seitenbereich: Vollbild',
