@@ -2315,6 +2315,21 @@ export const CODEX_SIGNED_OUT = /401 Unauthorized|Missing bearer or basic authen
 export const codexSignedOut = (p: Provider, name: string) =>
   `${p.name} is not signed in for ${name}. Sign in with ChatGPT once (⇧A → ${p.name} → S, or Settings › AI providers), or add an OpenAI API key; then send the message again.`;
 
+/** Codex reports provider failures in JSONL. Its process can then exit 1 with only its stdin banner on stderr. */
+export function codexStreamFailure(outcome: Pick<TurnOutcome, 'error' | 'limit'>, text: string) {
+  if (LIMIT_TEXT.test(text) || LIMIT_ERROR.test(text) || quotaText(text)) {
+    const ms = resetsIn(text);
+    outcome.limit = { text: text.slice(0, 300), resetsAt: ms ? Date.now() + ms : null };
+    outcome.error = null;
+  } else if (!outcome.limit) outcome.error = text;
+}
+
+export function codexExitFailure(outcome: Pick<TurnOutcome, 'error' | 'limit' | 'codexSignedOut'>, exit: string, provider: Provider, name: string): string | null {
+  if (outcome.limit) return null;
+  if (outcome.codexSignedOut || CODEX_SIGNED_OUT.test(outcome.error ?? '') || CODEX_SIGNED_OUT.test(exit)) return codexSignedOut(provider, name);
+  return outcome.error || exit;
+}
+
 /** Antigravity without a Google sign-in for the task's owner (the turn runs as the owner, so it is their sign-in). */
 export const agySignedOut = (p: Provider, name: string) =>
   `${p.name} is not signed in for ${name}: ${name} signs in once (⇧A → ${p.name} → Sign in), then send the message again.`;
@@ -2392,11 +2407,17 @@ async function codexTurn(task: Task, run: Run, provider: Provider, message: stri
       }
       return metered;
     } catch (e) {
+      if (run.abort.signal.aborted) throw e;
+      const exit = e instanceof Error ? e.message : String(e);
       // The task's unit from the turn before is still stopping (a queued message starts the next turn at once):
       // stop it and start once more, as for Antigravity.
-      if (CODEX_SIGNED_OUT.test((e as Error).message) || run.outcome.codexSignedOut) throw new Error(codexSignedOut(provider, ownerName(task)));
-      if (seen || attempt > 0 || !(shared && UNIT_BUSY.test((e as Error).message))) throw e;
-      await stopRunAs(run.unit).catch(() => {});
+      if (!seen && attempt === 0 && shared && UNIT_BUSY.test(exit)) {
+        await stopRunAs(run.unit).catch(() => {});
+        continue;
+      }
+      const failure = codexExitFailure(run.outcome, exit, provider, ownerName(task));
+      if (failure) throw new Error(failure);
+      return metered;
     }
   }
 }
@@ -2547,11 +2568,16 @@ async function codexReattach(task: Task, run: Run, provider: Provider, snap: Rel
         while (run.detaching && !run.parked) await wait(50);
         if (run.parked) await new Promise<never>(() => {});
         lines++;
-        if (lines <= eng.lines) continue;
         let e: ThreadEvent;
         try {
           e = JSON.parse(line) as ThreadEvent;
         } catch {
+          continue;
+        }
+        if (lines <= eng.lines) {
+          // Rebuild the outcome from the stream without showing chat and tool events a second time.
+          if (e.type === 'error' || e.type === 'turn.failed') codexStreamFailure(run.outcome, e.type === 'error' ? e.message : e.error.message);
+          if (e.type === 'item.completed' && e.item.type === 'error' && CODEX_SIGNED_OUT.test(e.item.message)) run.outcome.codexSignedOut = true;
           continue;
         }
         handleCodexEvent(task.id, provider, e, run.outcome, toolEvents);
@@ -2559,8 +2585,8 @@ async function codexReattach(task: Task, run: Run, provider: Provider, snap: Rel
       const code = await ended;
       if (child.gone || run.abort.signal.aborted) return;
       if (code !== 0) {
-        if (CODEX_SIGNED_OUT.test(stderr) || run.outcome.codexSignedOut) throw new Error(codexSignedOut(provider, ownerName(task)));
-        throw new Error(`Codex Exec exited with code ${code ?? 1}: ${stderr}`);
+        const failure = codexExitFailure(run.outcome, `Codex Exec exited with code ${code ?? 1}: ${stderr}`, provider, ownerName(task));
+        if (failure) throw new Error(failure);
       }
       if (!run.outcome.error && !run.outcome.limit) {
         await refreshCodexContext(task, provider);
@@ -2774,11 +2800,7 @@ function handleCodexEvent(taskId: string, provider: Provider, e: ThreadEvent, ou
     return;
   }
   if (e.type === 'turn.failed' || e.type === 'error') {
-    const text = e.type === 'error' ? e.message : e.error.message;
-    if (LIMIT_TEXT.test(text) || LIMIT_ERROR.test(text)) {
-      const ms = resetsIn(text);
-      outcome.limit = { text: text.slice(0, 300), resetsAt: ms ? Date.now() + ms : null };
-    } else outcome.error = text;
+    codexStreamFailure(outcome, e.type === 'error' ? e.message : e.error.message);
     return;
   }
   if (e.type !== 'item.started' && e.type !== 'item.updated' && e.type !== 'item.completed') return;
