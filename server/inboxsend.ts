@@ -300,6 +300,8 @@ export async function fire(person: string | null, id: string): Promise<OutItem |
     await giveBack(person, item, item.error);
     return item;
   }
+  // Replies share the thread's draft. Leave the next one waiting for a later tick while that draft is in use.
+  if (item.thread && item.body.mode !== 'forward' && data.items.some((i) => i.state === 'sending' && i.thread === item.thread && i.body.mode !== 'forward')) return item;
   firing.add(k);
   let it: OutItem;
   let r: SendResult;
