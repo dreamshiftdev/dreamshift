@@ -193,7 +193,7 @@ export function EnvironmentsPage({ flash, servers, mesh, places: placesOn, serve
       <div className="mpage-head env-head">
         <h2>{tr("Environments")}</h2>
         <span className="mrow-fill" />
-        <AddMenu can={can} onAdd={add} />
+        <AddMenu can={can} busy={!!joiner.working} onAdd={add} />
       </div>
       {joiner.join && <JoinBox join={joiner.join} flash={flash} onClose={joiner.close} />}
       {sshForm && <SshForm onClose={() => setSshForm(false)} onAdded={(p) => (reload(), setSshForm(false), p.status.ok ? flash(tr("Added {name}.", { name: p.name })) : setError(`${p.name}: ${p.status.error}`))} />}
@@ -224,7 +224,7 @@ export function EnvironmentsPage({ flash, servers, mesh, places: placesOn, serve
 }
 
 /** The black Add button and its menu: each item opens a flow that already exists. */
-function AddMenu({ can, onAdd }: { can: Record<AddKind, boolean>; onAdd: (k: AddKind) => void }) {
+function AddMenu({ can, busy, onAdd }: { can: Record<AddKind, boolean>; busy?: boolean; onAdd: (k: AddKind) => void }) {
   const tr = useT();
   const items: { k: AddKind; icon: ReactNode; label: string }[] = [
     { k: "phone", icon: <I.phone />, label: tr("Add phone") },
@@ -237,7 +237,7 @@ function AddMenu({ can, onAdd }: { can: Record<AddKind, boolean>; onAdd: (k: Add
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
-        <Button variant="primary" size="sm" className="env-add" tip={tr("Add a phone, computer, server or SSH environment")} aria-haspopup="menu">
+        <Button variant="primary" size="sm" busy={busy} className="env-add" tip={tr("Add a phone, computer, server or SSH environment")} aria-haspopup="menu">
           <I.plus /> {tr("Add")} <span className="env-chev"><I.chevronDown /></span>
         </Button>
       </DropdownMenuTrigger>
@@ -730,7 +730,7 @@ function EnvAdvanced({ flash, mesh, hubName }: { flash: Flash; mesh: boolean; hu
             <Button size="sm" variant="ghost" onClick={() => void sh.copy(s)}>
               <I.copy /> {tr("Copy link")}
             </Button>
-            <Button size="sm" variant="danger" className="env-remove" onClick={() => void sh.stop(s)}>
+            <Button size="sm" variant="danger" className="env-remove" busy={sh.stopping === s.id} onClick={() => void sh.stop(s)}>
               <I.stop /> {tr("Stop")}
             </Button>
           </span>
