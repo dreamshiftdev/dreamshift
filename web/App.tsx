@@ -1685,6 +1685,7 @@ export function App() {
   // Export as Markdown (M, the ⋯ menu, ⌘K): the server renders the chat (GET /api/tasks/:id/export.md), as for the phone apps.
   const exportMarkdown = useCallback(
     async (t: Task) => {
+      flash(tr("Exporting as Markdown…"));
       try {
         await api.exportMarkdown(t.id);
         flash(tr("Exported as Markdown."));
@@ -3333,8 +3334,11 @@ export function App() {
     async (t: Task) => {
       if (denied(t, "delete")) return;
       try {
-        await api.action(t.id, "stop").catch(() => {});
-        await api.action(t.id, "delete");
+        // The row goes at once (the agent stops first, which can take a moment); a refusal brings it back.
+        await mutate(t.id, patches.delete(), async () => {
+          await api.action(t.id, "stop").catch(() => {});
+          await api.action(t.id, "delete");
+        });
         setTasks((l) => l.filter((x) => x.id !== t.id));
         setSelected((s) => (s === t.id ? null : s));
         flash(tr("Deleted"));
@@ -3342,11 +3346,13 @@ export function App() {
         flash((e as Error).message);
       }
     },
-    [denied, flash],
+    [denied, flash, mutate],
   );
   // N: a new side chat in the open task (web/sidechats.ts). It opens empty, with the reply box ready.
   const newSideChat = useCallback(async () => {
     if (!mainTask || mainTask.channel || mainTask.incognito || mainTask.status === "archived") return;
+    // Starting its session takes a moment: say so at once (the new tab replaces the note).
+    flash(tr("Opening a side chat…"));
     try {
       const r = await api.openSideChat(mainTask.id);
       record(tr("Opened a side chat"), () => api.action(r.task.id, "archive"));
