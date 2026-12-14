@@ -3772,12 +3772,20 @@ export function App() {
       const t = openTaskRef.current;
       const tk = t ? tasksRef.current.find((x) => x.id === t) : undefined;
       if (!tk || tk.incognito || (tk.place && tk.place !== "mac")) return;
-      const hit = chatPath((e as CustomEvent<OpenFileDetail>).detail.text, tk.cwd);
+      const { text, copied } = (e as CustomEvent<OpenFileDetail>).detail;
+      const hit = chatPath(text, tk.cwd);
       if (!hit) return;
       e.preventDefault();
-      const tab = instanceOf(tk.id, "files");
-      openInFiles(instKey(tk.id, tab), hit.path, hit.line);
-      openTool(tab);
+      // Only a file the folder really has opens: `task.id` or `example.com` look like file names too, and copy.
+      api.files(tk.id, hit.path).then(
+        (f) => {
+          if (f.kind !== "file") return copied();
+          const tab = instanceOf(tk.id, "files");
+          openInFiles(instKey(tk.id, tab), hit.path, hit.line);
+          openTool(tab);
+        },
+        () => copied(),
+      );
     };
     window.addEventListener(OPEN_FILE_EVENT, on);
     return () => window.removeEventListener(OPEN_FILE_EVENT, on);
