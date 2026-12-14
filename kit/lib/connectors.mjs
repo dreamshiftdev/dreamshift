@@ -296,12 +296,13 @@ export function renameConnector(from, to) {
   if (!c) throw new Error(`No connector ${from}. See: taskdesk list`)
   if (all[to]) throw new Error(`${to} exists already.`)
   if (!NAME_RULE.test(to)) throw new Error('Use lower-case letters, digits and dashes.')
-  // Taskdesk keeps a sealed sign-in under the connector's name and deletes it when that name is gone.
-  if (c.sealed) throw new Error(`${from}: its sign-in is sealed to your devices under this name. Set it to Fills at once (Taskdesk › Connectors), rename, then set it back.`)
   const logins = savedLogins(from)
   const moved = Object.fromEntries(Object.entries(logins).map(([k, v]) => [`${to}|${k.split('|')[1]}`, v]))
   const base = c.recipe ?? from
   all[to] = { ...c }
+  // A sealed sign-in stays sealed: Taskdesk keeps it under the connector's name and moves it to the new one on its
+  // next read (server/connseal.ts sealWaiting), found by the names the connector had (`was`, newest last).
+  if (c.sealed) all[to].was = [...(c.was ?? []).filter(n => n !== to), from].slice(-5)
   if (!c.account && to.startsWith(`${base}-`)) all[to].account = to.slice(base.length + 1)
   delete all[from]
   save(all)
@@ -364,6 +365,7 @@ export function setLevel(name, level, { load = loadConnectors, store = save, reg
     delete c.level
     // At "Fills at once" nothing is sealed (lib/credseal.mjs): its sign-in is here in the clear, or it needs a new one.
     delete c.sealed
+    delete c.was
   } else c.level = level
   store(all)
   if (level !== 'free') unreg(name)

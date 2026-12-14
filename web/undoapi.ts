@@ -285,7 +285,7 @@ export const AT_CLICK = [
 /** Calls that change nothing a person would take back: they read, check, open or preview something, or keep an edit
  *  that has its own undo (the file editor's ⌘Z). */
 export const NO_STEP = [
-  "saveFile", "rewindPreview", "inboxSession", "inboxSync", "inboxSearch", "inboxOpen", "inboxContacts", "snippets", "inboxOutbox", "passwordPreview", "passwordGenerate", "terminal", "openTerminal",
+  "saveFile", "rewindPreview", "inboxSession", "inboxSync", "inboxSearch", "inboxOpen", "inboxContacts", "snippets", "inboxOutbox", "passwordPreview", "passwordGenerate", "passwordReveal", "terminal", "openTerminal",
   "openClaude", "browserTicket", "macBrowserOpen", "checkLogin", "accountCheck", "addAccountStatus", "retryVoice", "cancelVoice",
   // The tour's answers: each step has its own Back in the tour.
   "onboardingStep",

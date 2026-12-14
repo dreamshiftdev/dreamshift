@@ -27,6 +27,8 @@ object ConnectorRules {
     /** What a button does: sign a connector in again, or store a new value for a key (`add`: it is not stored yet). */
     sealed class Action(val label: String) {
         class SignIn(val name: String) : Action(tr("Sign in again"))
+        /** A Microsoft account: the server gets a code, the page shows it with Microsoft's page (POST /api/logins/device). */
+        class CodeSignIn(val name: String) : Action(tr("Sign in again on the server"))
         class Key(val secret: LoginSecret, label: String, val add: Boolean = false) : Action(label)
     }
 
@@ -56,6 +58,7 @@ object ConnectorRules {
     fun fix(b: LoginBroken, page: LoginsPage): Action? {
         if (b.kind == "secret") return page.secrets.firstOrNull { "secret:${it.id}" == b.id }?.let { Action.Key(it, tr("Replace")) }
         val c = page.connectors.firstOrNull { "connector:${it.name}" == b.id } ?: return null
+        if (c.codeLogin) return Action.CodeSignIn(c.name)
         if (c.canLogin) return Action.SignIn(c.name)
         keysOf(c).firstOrNull { stored(it, page) == null }?.let { return Action.Key(missingSecret(it), tr("Add key"), add = true) }
         return keysOf(c).firstNotNullOfOrNull { stored(it, page) }?.let { Action.Key(it, tr("Replace")) }
@@ -66,6 +69,7 @@ object ConnectorRules {
 
     fun rowActions(c: LoginConnector, page: LoginsPage): RowActions {
         val keys = if (c.group == "key") keysOf(c) else emptyList()
+        if (c.codeLogin) return RowActions(Action.CodeSignIn(c.name), emptyList())
         if (!c.canLogin && keys.isEmpty()) return RowActions(null, emptyList())
         val keyActions = keys.map { k ->
             val s = stored(k, page)
