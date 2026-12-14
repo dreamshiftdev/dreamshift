@@ -104,6 +104,13 @@ export function personZone(owner?: string | null): string | null {
   }
 }
 
+/** What a session's environment needs to date "today" the way the person does: `{TZ: zone}`, else nothing (the
+ *  server's own zone). `owner`: a task's owner. */
+export function sessionTz(owner?: string | null): Record<string, string> {
+  const zone = personZone(owner);
+  return zone ? { TZ: zone } : {};
+}
+
 /** The time zone a job of this task runs in: its own (set when it was made or edited in the app), else the person's
  *  current one, else null (the server's). */
 export function jobZone(task: { owner?: string | null }, job: { tz?: string | null }): string | null {
