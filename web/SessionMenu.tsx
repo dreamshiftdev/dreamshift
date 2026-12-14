@@ -37,7 +37,7 @@ export function PointAnchor({ at, ...rest }: { at: { x: number; y: number } } & 
  *  another row closes this one and opens that one's, as before. */
 export function PointMenu({ at, label, className, onClose, onCloseAutoFocus, children }: { at: { x: number; y: number }; label: string; className?: string; onClose: () => void; onCloseAutoFocus?: (e: Event) => void; children: ReactNode }) {
   return (
-    <DropdownMenu open modal={false} onOpenChange={(o) => !o && onClose()}>
+    <DropdownMenu open onOpenChange={(o) => !o && onClose()}>
       <DropdownMenuTrigger asChild>
         <PointAnchor at={at} />
       </DropdownMenuTrigger>
