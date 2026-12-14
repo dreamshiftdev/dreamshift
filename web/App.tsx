@@ -1217,7 +1217,7 @@ export function App() {
     window.addEventListener("keydown", key);
     return () => window.removeEventListener("keydown", key);
   }, [composing, selected, openComposer]);
-  // A task just started from New task opens with the reply box open and focused, so the next message can follow at once.
+  // A task just started from New task or a newly opened side chat opens with the reply box open and focused.
   const openOnSelect = useRef<string | null>(null);
   useEffect(() => {
     if (selected && openOnSelect.current === selected) {
@@ -3434,6 +3434,7 @@ export function App() {
       record(tr("Opened a side chat"), () => api.action(r.task.id, "archive"));
       setTasks((l) => (l.some((x) => x.id === r.task.id) ? l : [r.task, ...l]));
       setEvents((all) => (all[r.task.id] ? all : { ...all, [r.task.id]: [] }));
+      openOnSelect.current = r.task.id;
       setSelected(r.task.id);
       setPhoneChat(true);
     } catch (e) {
@@ -3873,9 +3874,15 @@ export function App() {
   /** The panel's × at the right: the column goes, its tabs come back with the next open (+, a tool's key). */
   const hideTaskPanel = useCallback(() => {
     const t = openTaskRef.current;
-    if (t) changePanel(t, hidePanel);
+    if (t) {
+      // A panel with no tab of the task's own that shows only the docked browser (it shows on every task): hiding the
+      // task's panel alone changed nothing on screen, so the × closes (parks) the browser too.
+      const own = (panelAllRef.current.get(t) ?? panelDefault(t)).tabs.filter((id) => toolThereRef.current(id));
+      if (!own.length) setBrowserOpen(null);
+      changePanel(t, hidePanel);
+    }
     setLauncher(false);
-  }, [changePanel]);
+  }, [changePanel, panelDefault]);
   /** + (and ⌘K): the launcher. A closed panel opens first, with its tabs or, without any, the launcher in its middle. */
   const openLauncher = useCallback(() => {
     const t = openTaskRef.current;
