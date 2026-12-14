@@ -39,7 +39,7 @@ import { isAgentCommand, shownCommands, type SessionCommand } from '../web/slash
 import { type AskEv, answerNote, cardBeforeAnswer, cardWithoutText, closedNote, asksQuestion, leftNote, stateBefore } from './asks.ts';
 import { asPerson, currentPerson, getSettings, macTasksOf, useMacOf, userName } from './settings.ts';
 import { projectInstructions } from './projectcontext.ts';
-import { jobZone, nextCron, personZone } from './cronzone.ts';
+import { jobZone, nextCron, personZone, zoneEnv } from './cronzone.ts';
 import { RANK_MAX, RANK_SYSTEM, rankPatches, rankPrompt, readRank } from './rank.ts';
 import { viewOf } from '../web/view.ts';
 import { isPriority } from '../web/priority.ts';
@@ -74,7 +74,7 @@ import { caps, hubName, isServer } from './mode.ts';
 import { boxFor, incognitoAvailable, incognitoEngineProblem, INCOGNITO_CONTINUE, INCOGNITO_HOME, INCOGNITO_ONLY_HERE, INCOGNITO_UPLOADS } from './incognito.ts';
 import { privateMacServers, privateMode, privateServers, privateSettings } from './private.ts';
 import { isServerAccount, privateServerLogin, reportServerAccount, serverAccountName } from './privatelogin.ts';
-import { CHAT_WINDOW, FULL_WINDOW, cleanEnv, compactEnv, taskCompactEnv } from './env.ts';
+import { CHAT_WINDOW, FULL_WINDOW, cleanEnv, compactEnv, sessionEnv, taskCompactEnv } from './env.ts';
 import { chatContext, newDaySession } from './chatlog.ts';
 import { chatNotesDir, chatNotesShown } from './whatsapp.ts';
 import { linkedLabels } from './channels.ts';
@@ -1047,7 +1047,7 @@ function toolResultText(content: unknown): string {
 const botLevelEnv = (t: { bot?: { level?: number } | null }): Record<string, string> => (t.bot ? { TASKDESK_BOT_LEVEL: String(t.bot.level ?? 1) } : {});
 // CLAUDE_CODE_ENABLE_TODO_TOOLS: Claude Code's step list (TaskCreate/TaskUpdate) also in SDK sessions, where it is off
 // by default; the web shows it above the reply box and in the details panel (web/plan.ts).
-const sdkEnv = (extra: Record<string, string> = {}) => cleanEnv({ TASKDESK_SESSION: '1', CLAUDE_CODE_ENABLE_TODO_TOOLS: '1', ...compactEnv(), ...extra });
+const sdkEnv = (extra: Record<string, string> = {}) => sessionEnv({ TASKDESK_SESSION: '1', CLAUDE_CODE_ENABLE_TODO_TOOLS: '1', ...compactEnv(), ...extra });
 
 /** Environment of a Claude Code session on this provider: no Anthropic key or token from the service (the key comes through apiKeyHelper).
  * On Claude in server mode the session gets the server's Claude token (the Mac's CLI reads its Keychain instead). */
@@ -2010,7 +2010,7 @@ async function runClaude(task: Task, run: Run, provider: Provider, message: stri
   // TASKDESK_TASK: everything the session starts carries it, so Taskdesk can end what the task leaves behind (cleanup.ts).
   // TASKDESK_TASK_KEY: the task's own key (authz.ts mcpTokenFor): an "Asks you" secret's approval holds only for a
   // program that has it (secrets.ts readSecretFor), not for anyone who knows the task's id.
-  const env = { ...(owner ? sdkEnv() : providerEnv(provider, task.model, login.env)), ...taskCompactEnv(windowOf(task)), TASKDESK_TASK: task.id, TASKDESK_TASK_KEY: mcpTokenFor(task.id), ...botLevelEnv(task), ...(login.plain ?? {}) };
+  const env = { ...(owner ? sdkEnv() : providerEnv(provider, task.model, login.env)), ...taskCompactEnv(windowOf(task)), TASKDESK_TASK: task.id, TASKDESK_TASK_KEY: mcpTokenFor(task.id), ...botLevelEnv(task), ...(incog ? {} : zoneEnv(task.owner)), ...(login.plain ?? {}) };
   // Multiplayer on another provider: endpoint and models through the session's settings, the person's key as a secret.
   // On another place (an SSH machine, the person's Mac) the same, with a guard against that machine's own Claude login.
   const place = placeOf(task);

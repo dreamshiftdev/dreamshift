@@ -14,7 +14,7 @@ process.env.HOME = dir;
 process.env.TASKDESK_MOBILE = '0';
 process.env.TASKDESK_CLAUDE = path.join(dir, 'no-claude');
 
-const { nextCron, jobZone, personZone, zoneOrNull, replanJobs } = await import('./cronzone.ts');
+const { nextCron, jobZone, personZone, zoneEnv, zoneOrNull, replanJobs } = await import('./cronzone.ts');
 const { addJob, checkCron } = await import('./addjob.ts');
 const store = await import('./store.ts');
 const { callApi } = await import('./tools.ts');
@@ -127,6 +127,18 @@ test("a job keeps the app's zone; without one it follows the person's current zo
   assert.equal(job.tz, undefined);
   assert.equal(jobZone(old, job), LA);
   assert.equal(new Intl.DateTimeFormat('en-US', { timeZone: LA, hour: 'numeric', hourCycle: 'h23' }).format(job.nextRunAt), '09');
+});
+
+test('zoneEnv: TZ for a zone name, nothing without one, for a bad one or for an offset', () => {
+  const of = (timeZone: string | null) => (saveSettings({ timeZone }), zoneEnv());
+  try {
+    assert.deepEqual(
+      [of(LA), of(null), of('Mars/Olympus'), of('+05:30')],
+      [{ TZ: LA }, {}, {}, {}],
+    );
+  } finally {
+    saveSettings({ timeZone: null });
+  }
 });
 
 test('a paused job without its own zone follows a new zone too, and Resume runs at that time (#1871)', async (t) => {

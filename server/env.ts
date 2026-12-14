@@ -22,6 +22,14 @@ export function cleanEnv(extra: Record<string, string> = {}): Record<string, str
   return { ...env, ...extra };
 }
 
+/** The env an agent session or a terminal starts from (#2864): its TZ is the person's zone (cronzone.ts `zoneEnv`) or
+ *  none, never the service's own, so no place passes the service's zone on to another machine, the run-as wrapper or
+ *  an incognito box. Dev servers and connectors keep `cleanEnv`. */
+export function sessionEnv(extra: Record<string, string> = {}): Record<string, string> {
+  const { TZ: _, ...env } = cleanEnv();
+  return { ...env, ...extra };
+}
+
 /**
  * When Claude Code compacts a session: at about this many tokens of context (the window minus a small buffer). 400k is
  * Claude Code's own default from 2.1.334 on (Anthropic's choice of quality against cost); versions before it use the

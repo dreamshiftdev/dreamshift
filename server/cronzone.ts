@@ -104,6 +104,17 @@ export function personZone(owner?: string | null): string | null {
   }
 }
 
+/** A zone name as TZ and the run-as wrapper take it (deploy/taskdesk-as `valid_tz`). Node also takes an offset such as
+ *  "+05:30" as a zone, which TZ reads otherwise. */
+const ZONE_NAME = /^[A-Za-z0-9_+-]+(\/[A-Za-z0-9_+-]+)*$/;
+
+/** The person's zone as the TZ of a session they own (#2864), so the engine's "today" and `date` in its shell are
+ *  theirs; nothing without a known zone name (the machine's own zone). `owner`: a task's owner. */
+export function zoneEnv(owner?: string | null): Record<string, string> {
+  const tz = personZone(owner);
+  return tz && ZONE_NAME.test(tz) ? { TZ: tz } : {};
+}
+
 /** The time zone a job of this task runs in: its own (set when it was made or edited in the app), else the person's
  *  current one, else null (the server's). */
 export function jobZone(task: { owner?: string | null }, job: { tz?: string | null }): string | null {
