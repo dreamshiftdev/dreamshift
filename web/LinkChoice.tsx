@@ -80,7 +80,7 @@ export function LinkChoicePopup({ link, rect, onClose, onDone }: { link: Link; r
         </span>
         <Kbd hint>2</Kbd>
       </button>
-      {inApp && (
+      {inApp && ( // design-lint: allow a third option row like the two above (an icon, two lines of text and a key hint)
         <button type="button" className="lch-opt" onClick={() => go("app")} aria-keyshortcuts={ariaKeys("3")}>
           <I.panel />
           <span className="lch-text">
