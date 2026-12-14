@@ -2082,9 +2082,8 @@ button.mrow.team-more { border-top: 1px solid var(--line); }
 .bot-card:hover .bot-gear, .bot-gear:focus-visible { opacity: 1; }
 .bot-job { font-size: var(--fs-xs); color: var(--ink-muted); line-height: 1.45; }
 
-.bot-tiles { position: relative; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)) auto; gap: 10px; align-items: start; padding: 10px 16px; border-bottom: 1px solid var(--line); flex: none; }
-.bot-tiles-gear { padding: 6px 2px; }
-@media (max-width: 900px) { .bot-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)) auto; } }
+.bot-tiles { position: relative; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; align-items: start; padding: 10px 48px 10px 16px; border-bottom: 1px solid var(--line); flex: none; }
+.bot-tiles-gear { position: absolute; top: 8px; right: 16px; padding: 6px 2px; }
 
 .bot-dialog { width: min(680px, calc(100vw - 32px)); max-height: 82vh; overflow-y: auto; }
 .bot-form { display: flex; flex-direction: column; gap: 12px; }
@@ -2220,7 +2219,7 @@ button.mrow.team-more { border-top: 1px solid var(--line); }
 .chat-foot .composer, .chat-foot > * { max-width: 760px; margin-left: auto; margin-right: auto; }
 
 /* Bot chat stat tiles: a 4-column card grid at half the height; the detail line shows on hover */
-.bot-tiles { gap: 8px; padding: 8px 20px; }
+.bot-tiles { gap: 8px; padding: 8px 48px 8px 20px; }
 .bot-tile { display: flex; background: var(--surface); min-width: 0; position: relative; flex-direction: row; align-items: baseline; gap: 8px; padding: 6px 10px; border-radius: var(--radius-sm); box-shadow: none; border: 1px solid var(--line); }
 .bot-tile-k { letter-spacing: 0.05em; text-transform: uppercase; color: var(--ink-faint); flex: none; font-size: var(--fs-2xs); }
 .bot-tile-v { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: var(--fs-sm); min-width: 0; }

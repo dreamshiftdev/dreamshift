@@ -7386,7 +7386,11 @@ export function App() {
         );
         return b || schedStrip || tabs ? (
           <>
-            {b && <BotTiles b={b} now={now} onSettings={() => (b.channel === "inbox" ? openInboxChannels() : b.channel ? setSettings(assistantSection()) : setBotEdit(task.id))} />}
+            {b && (
+              <div className="bot-tiles-wrap">
+                <BotTiles b={b} now={now} onSettings={() => (b.channel === "inbox" ? openInboxChannels() : b.channel ? setSettings(assistantSection()) : setBotEdit(task.id))} />
+              </div>
+            )}
             {schedStrip}
             {tabs}
           </>
