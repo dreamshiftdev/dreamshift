@@ -25,7 +25,7 @@ import { jobZone, personZone, timeLabel, zoneOrNull } from '../cronzone.ts';
 import { askSmall, nextCron, stateFileOf, cancelQueued, runJobNow, sendNow, forkAt, handoverNote, laterTitle, renameForLater, rewind, rewindPreview, retryVoiceMessage, cancelVoiceMessage, send, startHeld, stop, isRunning, summarize } from '../runner.ts';
 import { ownerName } from '../tools.ts';
 import { elsewhereProblem, engineOf, getProvider, runsElsewhere, inferProvider, listProviders, providerModels, providerStatus, label as modelLabel } from '../providers.ts';
-import { hubName } from '../mode.ts';
+import { hubName, isServer } from '../mode.ts';
 import { unsupported } from '../engines.ts';
 import { autoStart, defaultProvider, subscriptionOf } from '../modelready.ts';
 import { afterCardCommand, explainText, withNote } from '../asks.ts';
@@ -1414,9 +1414,9 @@ export function register(router: Router) {
           return json(res, 200, { ok: true, place: p.id });
         }
         if (action === 'start-now') {
-          // Waiting for room (placement.ts): the person starts it on this server now.
+          // Waiting for room (placement.ts): the person starts it here now.
           if (!task.placeWait) return json(res, 400, { error: 'This task is not waiting for room.' });
-          startHeld(task.id, null, `Started now on ${getPlace('mac').name}.`);
+          startHeld(task.id, null, isServer() ? `Started now on ${getPlace('mac').name}.` : 'Started on this computer.');
           return json(res, 200, { ok: true });
         }
         if (action === 'brief') {

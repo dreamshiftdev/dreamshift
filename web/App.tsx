@@ -1974,9 +1974,9 @@ export function App() {
     (t: Task) =>
       api
         .startNow(t.id)
-        .then(() => flash(tr("Started on this server.")))
+        .then(() => flash(server ? tr("Started on this server.") : tr("Started on this computer.")))
         .catch((e) => flash((e as Error).message)),
-    [flash],
+    [flash, server],
   );
   const stopTask = useCallback(
     (t: Task) => mutate(t.id, patches.stop(), () => api.action(t.id, "stop")).catch((e) => flash((e as Error).message)),
@@ -4014,7 +4014,7 @@ export function App() {
         label: tr("Stop the agent"),
         group: "This task",
         keys: "X",
-        when: !!task?.busy,
+        when: !!(task?.busy || task?.placeWait),
         run: () => task && void stopTask(task),
       },
       {
@@ -4028,10 +4028,10 @@ export function App() {
       },
       {
         id: "start-now",
-        label: tr("Start now on this server"),
+        label: server ? tr("Start now on this server") : tr("Start now"),
         group: "This task",
         keys: "S",
-        hint: tr("It waits for room on the server or your computer"),
+        hint: server ? tr("It waits for room on the server or your computer") : tr("Waiting for room"),
         when: !!task?.placeWait,
         run: () => task && void startNow(task),
       },
@@ -5681,7 +5681,7 @@ export function App() {
       else if (sk === "O" && mp) act(toggleOnlyMine);
       else if (k === "o" && mp && !onlyMine) act(() => setWho((w) => nextWho(w)));
       else if (k === "i" && task && task.status !== "archived" && !task.channel) act(() => void setPinned(task, !isPinned(task, pinWho())));
-      else if (k === "x" && task?.busy)
+      else if (k === "x" && task && (task.busy || task.placeWait))
         act(() => void stopTask(task));
       else if (k === "x" && task && canResume(task))
         act(() => void resumeTask(task));

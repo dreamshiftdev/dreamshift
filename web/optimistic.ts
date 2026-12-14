@@ -6,7 +6,7 @@ import { afterPrevious } from "./sendorder.ts";
 import { isMultiplayer, myId } from "./team.ts";
 import { isEcho, isLost, settle, type PendingMsg, type SendState } from "./unsent.ts";
 
-export type TaskPatch = Partial<Pick<Task, "status" | "pending" | "remindAt" | "busy" | "title" | "workflow" | "archivedAt">> & { deleted?: true };
+export type TaskPatch = Partial<Pick<Task, "status" | "pending" | "remindAt" | "busy" | "placeWait" | "title" | "workflow" | "archivedAt">> & { deleted?: true };
 type Local = { patch: TaskPatch; at: number; seq: number };
 
 const KEEP_MS = 15_000;
@@ -17,7 +17,7 @@ export const patches = {
   unarchive: (): TaskPatch => ({ status: "input", pending: "reply", remindAt: null }),
   remind: (t: Task, until: number): TaskPatch => ({ remindAt: until, ...(t.status === "archived" ? { status: "input" } : {}) }),
   unremind: (): TaskPatch => ({ remindAt: null }),
-  stop: (): TaskPatch => ({ busy: false, status: "input", pending: "stopped" }),
+  stop: (): TaskPatch => ({ busy: false, placeWait: null, status: "input", pending: "stopped" }),
   resume: (): TaskPatch => ({ status: "working", pending: null }),
   unschedule: (): TaskPatch => ({ workflow: null }),
   rename: (title: string): TaskPatch => ({ title: title.slice(0, 90) }),

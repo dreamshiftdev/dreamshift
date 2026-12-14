@@ -23,6 +23,8 @@ export type SystemStatus = {
   memUsed: number;
   memTotal: number;
   memLow: boolean;
+  /** Placement only trusts a kernel pressure reading (macOS) or MemAvailable (Linux). */
+  memoryPressure?: boolean;
 };
 
 const GB = 1024 ** 3;
@@ -68,18 +70,26 @@ function sampleCpu() {
 
 // Memory. On macOS free RAM is always near zero (the file cache fills it), so "used" comes from the kernel's
 // free level (what Activity Monitor's memory pressure shows). The warning starts at 80% used (TASKDESK_MEM_WARN).
-async function memory(): Promise<{ memUsed: number; memTotal: number; memLow: boolean }> {
+export function macMemory(stdout: string, memTotal: number) {
+  const [level, pressure] = stdout.trim().split(/\s+/).map(Number);
+  const usedPct = 100 - level;
+  // The second sysctl reports NOTE_MEMORYSTATUS_PRESSURE_NORMAL (1), WARN (2) or CRITICAL (4).
+  return { memUsed: Math.round((memTotal * usedPct) / 100), memTotal, memLow: usedPct >= (MEM_WARN ?? 80), memoryPressure: pressure === 2 || pressure === 4 };
+}
+
+async function memory(): Promise<Pick<SystemStatus, 'memUsed' | 'memTotal' | 'memLow' | 'memoryPressure'>> {
   const memTotal = os.totalmem();
   try {
     if (process.platform === 'darwin') {
       const { stdout } = await run('sysctl', ['-n', 'kern.memorystatus_level', 'kern.memorystatus_vm_pressure_level'], { timeout: 3_000 });
-      const [level] = stdout.trim().split(/\s+/).map(Number);
-      const usedPct = 100 - level;
-      return { memUsed: Math.round((memTotal * usedPct) / 100), memTotal, memLow: usedPct >= (MEM_WARN ?? 80) };
+      return macMemory(stdout, memTotal);
     }
     if (process.platform === 'linux') {
       const avail = Number(/MemAvailable:\s+(\d+)/.exec(fs.readFileSync('/proc/meminfo', 'utf8'))?.[1]) * 1024;
-      if (avail) return { memUsed: memTotal - avail, memTotal, memLow: (MEM_WARN ?? 80) <= (100 * (memTotal - avail)) / memTotal };
+      if (avail) {
+        const memLow = (MEM_WARN ?? 80) <= (100 * (memTotal - avail)) / memTotal;
+        return { memUsed: memTotal - avail, memTotal, memLow, memoryPressure: memLow };
+      }
     }
   } catch {
     /* falls back below */
@@ -99,6 +109,11 @@ async function measure(): Promise<SystemStatus> {
 
 /** The last sample (every 5 s while startSystem runs), without waiting; null before the first one. */
 export const lastSystem = (): SystemStatus | null => current;
+
+/** Admission can use memory pressure immediately. A burst during startup is not a minute of high CPU. */
+export function localLoad(): { cpuAvg?: number; memoryPressure?: boolean } | null {
+  return current && { cpuAvg: samples.length >= WINDOW ? current.cpuAvg : undefined, memoryPressure: current.memoryPressure };
+}
 
 export async function systemStatus(): Promise<SystemStatus> {
   return current ?? (current = await measure());

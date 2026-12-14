@@ -24,6 +24,7 @@ Rules while you work:
 - [6b2. Windows desktop app (optional)](#6b2-windows-desktop-app-optional)
 - [6b3. Linux desktop app (optional)](#6b3-linux-desktop-app-optional)
 - [6c. Keep awake (on by default)](#6c-keep-awake-on-by-default)
+- [6d. Limit simultaneous local tasks (optional)](#6d-limit-simultaneous-local-tasks-optional)
 - [7. First start](#7-first-start)
 - [8. Hand over](#8-hand-over)
 - [Server: Taskdesk on a Linux server (optional)](#server-taskdesk-on-a-linux-server-optional)
@@ -362,6 +363,14 @@ While at least one task is in **Working**, the Mac does not sleep, also with the
 **Person, once:** allow exactly that pmset call: `taskdesk setup --awake` prints the `sudo` command (or run `curl -s -H 'x-taskdesk: 1' http://127.0.0.1:5270/api/awake` and use `command`). With taskdesk's awake hooks on, Taskdesk shares their markers in `~/.claude/awake` (`taskdesk-5270.busy`), so the two never fight; Taskdesk sessions run with `TASKDESK_SESSION=1`, and the kit hooks skip them (a current taskdesk), so `⇧W` off really lets the Mac sleep; other Claude Code sessions still keep it awake through the kit.
 
 Warning: with the lid closed the Mac keeps running, also in a bag. Turn it off with `⇧W` when you do not want that.
+
+## 6d. Limit simultaneous local tasks (optional)
+
+On a standalone computer, set `TASKDESK_LOCAL_TASKS=3` in the service environment to let up to three tasks work at once. Use a whole number from 1 to 999. Leaving it unset keeps the default, with no waiting. Server mode and tasks on remote computers are unaffected.
+
+New tasks, routine checks and Bot turns show **Waiting for room** when all slots are taken, CPU use averages 80% or more, or memory is under pressure. Taskdesk checks again every 20 seconds. A reply to an active session still goes through. Choose **Start now** in the chat (S) to override the wait, or **Stop** (X) to cancel it. A routine keeps its schedule and still checks its gate when admitted. A manual **Run now** still runs immediately.
+
+For a Mac installed with `scripts/install.sh`, run `launchctl setenv TASKDESK_LOCAL_TASKS 3` in Terminal before starting the service for this login. To turn the limit off, run `launchctl unsetenv TASKDESK_LOCAL_TASKS`. If Taskdesk is already running, restart its service after changing the environment. Waiting tasks survive a restart.
 
 ## 7. First start
 

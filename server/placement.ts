@@ -22,7 +22,8 @@ import { runAs } from './runas.ts';
 import { prepareMacFolder } from './macplace.ts';
 import { touchedOf } from './closing.ts';
 
-import { type UseMac, useMacOf } from './settings.ts';
+import { MAC_TASKS, type UseMac, useMacOf } from './settings.ts';
+import { localLoad } from './system.ts';
 export { type UseMac, useMacOf };
 
 export const LIMITS = {
@@ -86,6 +87,19 @@ export function macRoom(m: MacState, lim = LIMITS): string | null {
   const max = m.maxTasks === undefined ? lim.macTasks : m.maxTasks;
   if (max !== null && m.tasks >= max) return `${m.tasks} of ${max} tasks already work on your computer`;
   return null;
+}
+
+/** An explicit local limit only. The paired computer's default must never turn this on. */
+export function localTaskLimit(env: NodeJS.ProcessEnv = process.env): number | null {
+  const raw = env.TASKDESK_LOCAL_TASKS?.trim();
+  if (!raw || !/^\d+$/.test(raw)) return null;
+  const n = Number(raw);
+  return n >= MAC_TASKS.min && n <= MAC_TASKS.max ? n : null;
+}
+
+export function localRoom(tasks: number, maxTasks: number, load: ReturnType<typeof localLoad>): string | null {
+  if (load?.memoryPressure) return 'your computer is under memory pressure';
+  return macRoom({ paired: true, online: true, canSpawn: true, cpuPct: load?.cpuAvg, tasks, maxTasks });
 }
 
 export type Folder = { git: boolean; origin: boolean; changed: number; ahead: number; upstream: boolean };
@@ -283,6 +297,7 @@ export async function folderState(person: string | null, cwd: string): Promise<F
 
 /** What the runner reads (tests put their own in). */
 export const placementDeps = {
+  localLoad,
   load: () => serverLoad(),
   folder: (person: string | null, cwd: string) => folderState(person, cwd),
   /** What the task did beyond its folder (workOf). */
