@@ -13,6 +13,7 @@
 // its result. Run here, those scripts only leave a mark ($TASKDESK_RESTART_MARK); the restart follows once the server
 // acknowledged the result, in a one-shot launchd job of its own (scripts/restart-service.sh --detached).
 import { claudeHere } from './claudethere.ts';
+import { agentsCheck } from './agentready.ts';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -255,6 +256,13 @@ export function stopMacAgent() {
   status.state = 'off';
 }
 
+/** The agent CLIs ready on this computer (electron/agentsready.cjs), for the hello and stats once the server named them. */
+const agents = agentsCheck();
+const agentsNow = () => {
+  const a = agents.now();
+  return a ? { agents: a } : {};
+};
+
 /** The Mac app's Chrome relay port on the Taskdesk network, for the hello and stats (private.ts meshChromePort). */
 const chromePortHere = (server: string) => {
   const port = meshChromePort(server);
@@ -321,8 +329,8 @@ function connect(server: string) {
     status.error = null;
     // caps "spawn": this Mac runs whole task sessions for the server (procs below). "logins-bind": the logins helper
     // here is the signed bundle (asked first, at most 3 s).
-    void Promise.race([refreshBind().catch(() => false), new Promise((r) => setTimeout(r, 3_000))]).then(() => send({ t: 'hello', host: process.env.TASKDESK_MAC_NAME || os.hostname().replace(/\.local$/, ''), version: process.env.npm_package_version || pkgVersion() || '', commit: running()?.commit.slice(0, 7), channel: computerChannel() ?? 'edge', agent: AGENT, platform: process.platform, caps: ['spawn', 'resume', 'mcp-relay', 'passkey', 'guard', 'guard-ask', 'guard-pair2', 'logins-ask', 'items', 'update-channel', 'macbrowser', ...(hasHelper() ? ['guard-set'] : []), ...(hasLoginsHelper() ? ['logins-key', 'logins-share'] : []), ...(canBindHere() ? ['logins-bind'] : [])], guard: guardInfo(), home: os.homedir(), port: Number(process.env.TASKDESK_PORT ?? 5270), node: process.execPath, ...machine(), claude: claudeHere(), ...chromePortHere(server) }));
-    stats = setInterval(() => send({ t: 'stats', ...machine(), channel: computerChannel() ?? 'edge', claude: claudeHere(), ...chromePortHere(server) }), 60_000);
+    void Promise.race([refreshBind().catch(() => false), new Promise((r) => setTimeout(r, 3_000))]).then(() => send({ t: 'hello', host: process.env.TASKDESK_MAC_NAME || os.hostname().replace(/\.local$/, ''), version: process.env.npm_package_version || pkgVersion() || '', commit: running()?.commit.slice(0, 7), channel: computerChannel() ?? 'edge', agent: AGENT, platform: process.platform, caps: ['spawn', 'resume', 'mcp-relay', 'passkey', 'guard', 'guard-ask', 'guard-pair2', 'logins-ask', 'items', 'update-channel', 'macbrowser', ...(hasHelper() ? ['guard-set'] : []), ...(hasLoginsHelper() ? ['logins-key', 'logins-share'] : []), ...(canBindHere() ? ['logins-bind'] : [])], guard: guardInfo(), home: os.homedir(), port: Number(process.env.TASKDESK_PORT ?? 5270), node: process.execPath, ...machine(), claude: claudeHere(), ...agentsNow(), ...chromePortHere(server) }));
+    stats = setInterval(() => send({ t: 'stats', ...machine(), channel: computerChannel() ?? 'edge', claude: claudeHere(), ...agentsNow(), ...chromePortHere(server) }), 60_000);
     stats.unref();
   });
   sock.on('message', (raw) => {
@@ -343,6 +351,9 @@ function connect(server: string) {
       // Results that finished while the channel was down (the server acknowledges each).
       pruneJobs();
       for (const [id, j] of jobs) if (j.state === 'done') send({ t: 'result', id, ...j.result });
+      // The agent commands the server may start here (agentready.ts): checked now, the answer goes out at once.
+      const named = (m as { agents?: unknown }).agents;
+      if (Array.isArray(named)) void agents.setBins(named).then(() => send({ t: 'stats', ...machine(), channel: computerChannel() ?? 'edge', claude: claudeHere(), ...agentsNow(), ...chromePortHere(server) }), () => {});
       // Item vaults (macitemlogins.ts): the phone key from the server, then the sync.
       startItems(sendNow);
     } else if ((m.t === 'run' || m.t === 'action' || m.t === 'passkey' || m.t === 'chrome-install' || m.t === 'macbrowser') && typeof m.id === 'string') onJob(m as Parameters<typeof onJob>[0]);
