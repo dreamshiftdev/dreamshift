@@ -84,6 +84,33 @@ suspend fun Api.connectPrompt(id: String): String =
     (json.parseToJsonElement(call("/api/connectors/prompt?id=" + java.net.URLEncoder.encode(id, "UTF-8"))).jsonObject["prompt"]
         as? kotlinx.serialization.json.JsonPrimitive)?.content ?: error("No brief for $id")
 
+/** Connectors per folder (GET /api/connectors): the rules (the longest matching folder wins), the connectors of every
+ *  other folder (null: all) and the connectors there are (`local`: one process per session). */
+@Serializable data class FolderRule(val folder: String = "", val servers: List<String> = emptyList())
+@Serializable data class FolderServer(val name: String = "", val local: Boolean = false)
+@Serializable data class FolderConnectors(val rules: List<FolderRule> = emptyList(), val default: List<String>? = null, val servers: List<FolderServer> = emptyList())
+
+suspend fun Api.folderConnectors(): FolderConnectors = json.decodeFromString(FolderConnectors.serializer(), call("/api/connectors", long = true))
+
+/** Saves the rules and every other folder's connectors (the person only; the route refuses agents). */
+suspend fun Api.saveFolderConnectors(rules: List<FolderRule>, default: List<String>?): FolderConnectors =
+    json.decodeFromString(FolderConnectors.serializer(), call("/api/connectors", "POST", mapOf("rules" to rules.map { mapOf("folder" to it.folder, "servers" to it.servers) }, "default" to default), long = true))
+
+/** GitHub's own sign-in (one for git, gh and the github connector), by device code: POST /api/github/login starts it,
+ *  GET /api/github/login/<id> gives the code and GitHub's page until it is done (server/ghdevice.ts). */
+@Serializable data class GithubDevice(val code: String? = null, val url: String = "", val done: Boolean = false, val ok: Boolean = false)
+
+suspend fun Api.githubLogin(): String =
+    (json.parseToJsonElement(call("/api/github/login", "POST", mapOf("star" to false), long = true)).jsonObject["terminalId"]
+        as? kotlinx.serialization.json.JsonPrimitive)?.content?.takeIf { it.isNotBlank() } ?: error(tr("The sign-in did not finish. Try again."))
+
+suspend fun Api.githubLoginState(id: String): GithubDevice =
+    json.decodeFromString(GithubDevice.serializer(), call("/api/github/login/" + java.net.URLEncoder.encode(id, "UTF-8")))
+
+/** Whether GitHub is signed in on the server (GET /api/github/app). */
+suspend fun Api.githubSignedIn(): Boolean =
+    (json.parseToJsonElement(call("/api/github/app")).jsonObject["signedIn"] as? kotlinx.serialization.json.JsonPrimitive)?.content == "true"
+
 /** The person's connectors as the kit lists them. */
 suspend fun Api.kitConnectors(): List<KitConnector> =
     json.parseToJsonElement(call("/api/connectors/list", long = true)).jsonObject["connectors"]

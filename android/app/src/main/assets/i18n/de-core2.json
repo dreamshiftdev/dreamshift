@@ -538,5 +538,21 @@
  "A service, or a connector URL": "Ein Dienst oder eine Konnektor-URL",
  "A browser login or a service without sign-in is added at once; one with a key or an account a Taskdesk task connects with you.": "Ein Browser-Login oder ein Dienst ohne Anmeldung kommt sofort dazu; einen mit Schlüssel oder Konto verbindet eine Taskdesk-Aufgabe mit dir.",
  "Every connector in Taskdesk's list, Anthropic's directory and the MCP Registry.": "Jeder Konnektor aus der Liste von Taskdesk, dem Verzeichnis von Anthropic und der MCP Registry.",
- "Your tasks lose it from their next turn. Its level goes with it.": "Deine Aufgaben verlieren ihn ab ihrem nächsten Zug. Seine Stufe geht mit."
+ "Your tasks lose it from their next turn. Its level goes with it.": "Deine Aufgaben verlieren ihn ab ihrem nächsten Zug. Seine Stufe geht mit.",
+ "Sign-ins": "Anmeldungen",
+ "Signed in": "Angemeldet",
+ "Not signed in": "Nicht angemeldet",
+ "~/Code/project (and every folder in it)": "~/Code/project (und jeder Ordner darin)",
+ "Remove this folder": "Diesen Ordner entfernen",
+ "Add folder": "Ordner hinzufügen",
+ "Every other folder": "Jeder andere Ordner",
+ "Give a folder only the connectors it needs; the longest matching folder wins": "Gib einem Ordner nur die Konnektoren, die er braucht; der längste passende Ordner gewinnt",
+ "Connectors saved. Sessions use them from their next turn.": "Konnektoren gespeichert. Sitzungen nutzen sie ab ihrem nächsten Zug.",
+ "Could not save the connectors: {error}": "Konnektoren konnten nicht gespeichert werden: {error}",
+ "all {n} · {local} local": "alle {n} · {local} lokal",
+ "{n} on · {local} local": "{n} an · {local} lokal",
+ "local": "lokal",
+ "gone": "weg",
+ "Per folder": "Pro Ordner",
+ "Which connectors the sessions in a folder get": "Welche Konnektoren die Sitzungen in einem Ordner bekommen"
 }

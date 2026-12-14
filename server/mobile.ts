@@ -467,7 +467,9 @@ export function allowed(method: string, parts: string[]): boolean {
   if (parts[1] === 'mac') return (parts.length === 2 && method === 'GET') || (parts.length === 3 && (parts[2] === 'auto' || parts[2] === 'closing' || parts[2] === 'pairing' || parts[2] === 'update-channel') && method === 'POST') || (parts.length === 4 && parts[2] === 'refused' && parts[3] === 'forget' && method === 'POST');
   // The brief of a task that connects one service of the catalog (Settings › Connectors › Connect a service).
   // Connectors: the brief of a Connect, the person's connectors and a search of every catalog (read), add one (a
-  // catalog name or a URL) and remove one. The route refuses agents for add and remove (server/routes/connectors.ts).
+  // catalog name or a URL) and remove one, and the connectors per folder (read, save). The route refuses agents for
+  // every change (server/routes/connectors.ts).
+  if (parts[1] === 'connectors' && parts.length === 2) return method === 'GET' || method === 'POST';
   if (parts[1] === 'connectors' && parts.length === 3) return ['prompt', 'list', 'search'].includes(parts[2]) ? method === 'GET' : ['add', 'remove'].includes(parts[2]) && method === 'POST';
   // Logins: the person's connector logins and keys (names only), log in again, replace or check a key, a connector's
   // level (the route refuses agents; the phone asks for Face ID before loosening it), and a Microsoft
