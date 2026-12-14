@@ -69,6 +69,7 @@ import dev.taskdesk.mobile.api.PersonRef
 import dev.taskdesk.mobile.api.SecretChecked
 import dev.taskdesk.mobile.api.SecretRow
 import dev.taskdesk.mobile.api.SecretSaved
+import dev.taskdesk.mobile.api.SecretValue
 import dev.taskdesk.mobile.api.SecretsPage
 import dev.taskdesk.mobile.api.SensitiveSites
 import dev.taskdesk.mobile.api.WebhookCreated
@@ -83,6 +84,11 @@ import dev.taskdesk.mobile.tr
 import dev.taskdesk.mobile.vault.Note
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import androidx.compose.ui.platform.LocalContext
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
+import dev.taskdesk.mobile.secure.Auth
+import dev.taskdesk.mobile.secure.Cancelled
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonObject
@@ -90,8 +96,9 @@ import kotlinx.serialization.json.jsonObject
 // Settings › Memory, Chat apps (with WhatsApp, Telegram, Slack, Discord and Email as its pages), Keys, Webhooks, Agent
 // browser and Team, and the module switches on top of their pages: the web's pages (web/App.tsx featureSwitch, Memory.tsx, Messenger.tsx, WhatsApp.tsx,
 // Secrets.tsx, Webhooks.tsx, AgentBrowser.tsx, People.tsx) with their calls (web/api.ts) and blocks in the spec's order
-// (web/settings.cases.json, SettingsTree.kt). Secrets go from the phone to the server only, never back: Keys shows
-// whether a key is set, its level and check, never its value.
+// (web/settings.cases.json, SettingsTree.kt). Keys shows whether a key is set, its level and check; its value only on
+// Show (a key that fills at once, after fingerprint, face or the screen lock: secure/Keys.kt Auth), until Hide or the
+// app leaves the front, and Copy puts it on the clipboard marked sensitive for 60 s (Passwords.kt copySecret).
 
 /** A raw call to the phone listener (SettingsActions.call): the answer's JSON text; throws with the server's words. */
 internal typealias SettingsCall = suspend (String, String, Map<String, Any?>?) -> String
@@ -990,15 +997,33 @@ private fun SecretDetail(call: SettingsCall, r: SecretRow, devices: Boolean, off
     var value by remember(r.id) { mutableStateOf("") }
     var busy by remember(r.id) { mutableStateOf<String?>(null) }
     var drop by remember(r.id) { mutableStateOf(false) }
+    /** The value while it is shown (Show, after the phone's own check); gone with Hide or when the app leaves the front. */
+    var shown by remember(r.id) { mutableStateOf<String?>(null) }
+    val ctx = LocalContext.current
+    LifecycleEventEffect(Lifecycle.Event.ON_STOP) { shown = null }
     val svc = r.service.takeIf { it != "taskdesk" }
     fun act(what: String, block: suspend () -> Unit) {
         busy = what
         scope.launch { runCatching { block() }.onFailure { onNote(failed(it)) }; busy = null }
     }
+    /** Show (fingerprint, face or the screen lock right before the call) or Hide. The person's own No stays silent. */
+    fun reveal() {
+        if (shown != null) { shown = null; return }
+        act("reveal") {
+            try {
+                Auth.confirm(tr("Show the value of {name}", "name" to r.name), r.vaultName ?: r.name)
+            } catch (e: Cancelled) {
+                return@act
+            }
+            shown = call.send<SecretValue>("/api/secrets/reveal", buildMap { put("name", r.name); svc?.let { put("service", it) } }).value
+        }
+    }
     Column(Modifier.fillMaxWidth().padding(bottom = 8.dp)) {
         SetFoot(r.vaultName?.let { tr("Key · vault {vault}", "vault" to it) } ?: tr("A connector waits for this key"))
-        // The value never comes to the phone: only whether it is set.
-        if (r.missing != true) InfoRow(tr("Value"), if (r.level == "free") "•".repeat(12) else tr("Opens only on your phone or computer")) // i18n-ignore: a mask
+        if (r.missing != true && r.level == "free") LabeledRow(tr("Value"), shown ?: "•".repeat(12)) { // i18n-ignore: a mask
+            OutlinedButton(onClick = { reveal() }, enabled = busy == null && !offline) { Text(if (shown != null) tr("Hide") else tr("Show")) }
+            shown?.let { v -> TextButton(onClick = { copySecret(ctx, r.name, v); onNote(Note(true, tr("{what} copied.", "what" to r.name))) }) { Text(tr("Copy")) } }
+        } else if (r.missing != true) InfoRow(tr("Value"), tr("Opens only on your phone or computer"))
         if (r.missing != true) LevelChips(r.level ?: "free", enabled = { to -> !levelLocked(r.level, to, devices) && busy != "level" }) { l ->
             act("level") { val x = call.send<SecretSaved>("/api/secrets/level", mapOf("name" to r.name, "service" to svc, "level" to l)); onNote(Note(true, tr("{name} is in {vault} now.", "name" to r.name, "vault" to x.vault))); reload() }
         }

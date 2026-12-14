@@ -39,7 +39,6 @@
     { "id": "passwords.remove-computer", "page": "passwords", "what": "Your devices and Your computer: Remove this computer from website logins", "find": "site-logins/mac/remove", "on": ["web"], "why": "later" },
     { "id": "passwords.other-managers", "page": "passwords", "what": "Connect a vault: Bitwarden and KeePassXC (the phones: 1Password only)", "find": "siteLoginsAddFreeOther", "on": ["web"], "why": "later" },
     { "id": "passwords.manager-remove", "page": "passwords", "what": "Connected password managers: Remove also while a computer is paired", "unchecked": "the same call; the phones hide it while paired", "on": ["web"], "why": "later" },
-    { "id": "secrets.reveal", "page": "secrets", "what": "Keys: Show and Copy a key's value", "find": "secrets/reveal", "on": ["web"], "why": "a key's value never goes to the phone (server/mobile.ts refuses it)", "approved": false },
     { "id": "connectors.check", "page": "connectors", "what": "A connector: Check", "find": "logins/check", "on": ["web"], "why": "later" },
     { "id": "connectors.level", "page": "connectors", "what": "A connector: Level (Fills at once, Asks you, Never for agents)", "find": "logins/level", "on": ["web"], "why": "later" },
     { "id": "connectors.remove", "page": "connectors", "what": "A connector on the server: Remove", "find": "connectors/remove", "on": ["web"], "why": "later" },

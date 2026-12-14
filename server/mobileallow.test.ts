@@ -291,7 +291,7 @@ test('Settings › Chat apps on the phone: WhatsApp and the other messengers set
   ] as const) assert.equal(ok(m, p), false, `${m} ${p}`);
 });
 
-test('Settings › Passwords and keys › Keys on the phone: the list and changes, never a value back (no reveal)', () => {
+test('Settings › Passwords and keys › Keys on the phone: the list, changes and Show/Copy like the web (the route keeps reveal to the own keys that fill at once)', () => {
   for (const [m, p] of [
     ['GET', '/api/secrets'],
     ['GET', '/api/secrets/needs'],
@@ -300,10 +300,11 @@ test('Settings › Passwords and keys › Keys on the phone: the list and change
     ['POST', '/api/secrets/level'],
     ['POST', '/api/secrets/check'],
     ['POST', '/api/secrets/title'],
+    ['POST', '/api/secrets/reveal'],
   ] as const) assert.equal(ok(m, p), true, `${m} ${p}`);
   for (const [m, p] of [
-    ['POST', '/api/secrets/reveal'],
     ['GET', '/api/secrets/reveal'],
+    ['POST', '/api/secrets/reveal/x'],
     ['POST', '/api/secrets'],
     ['GET', '/api/secrets/set'],
     ['POST', '/api/secrets/set/x'],

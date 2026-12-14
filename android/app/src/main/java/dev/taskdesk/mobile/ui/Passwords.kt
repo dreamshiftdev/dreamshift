@@ -297,8 +297,9 @@ private fun subtitle(i: PwItem): String = when (i.kind) {
     else -> listOfNotNull(i.hosts.firstOrNull(), i.folder).joinToString(" · ").ifEmpty { tr("Login") }
 }
 
-/** Copies a secret: marked sensitive (Android 13+ hides it in the clipboard preview), cleared after a minute. */
-private fun copy(ctx: Context, label: String, value: String) {
+/** Copies a secret: marked sensitive (Android 13+ hides it in the clipboard preview), cleared after a minute. Also
+ *  Settings › Passwords and keys › Keys' Copy (SettingsSections.kt). */
+internal fun copySecret(ctx: Context, label: String, value: String) {
     val cm = ctx.getSystemService(ClipboardManager::class.java) ?: return
     val clip = ClipData.newPlainText(label, value)
     clip.description.extras = PersistableBundle().apply { putBoolean(if (Build.VERSION.SDK_INT >= 33) ClipDescription.EXTRA_IS_SENSITIVE else "android.content.extra.IS_SENSITIVE", true) }
@@ -371,7 +372,7 @@ private fun ItemEditor(vm: VaultModel, v: PwVault, item: PwItem?, busy: Boolean,
                         )
                         Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                             TextButton(onClick = { show = !show }) { Text(if (show) tr("Hide") else tr("Show")) }
-                            TextButton(onClick = { copy(ctx, tr("Password"), password) }, enabled = password.isNotEmpty()) { Text(tr("Copy")) }
+                            TextButton(onClick = { copySecret(ctx, tr("Password"), password) }, enabled = password.isNotEmpty()) { Text(tr("Copy")) }
                         }
                         TextButton(onClick = { password = PwEdit.generate(); show = true }) { Text(tr("Generate a strong password")) }
                         OutlinedTextField(otp, { otp = it }, label = { Text(tr("One-time code secret")) }, singleLine = true, modifier = Modifier.fillMaxWidth())
@@ -554,7 +555,7 @@ private fun Field(label: String, value: String, ctx: Context, copyValue: String 
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(value, fontFamily = if (mono) FontFamily.Monospace else null, modifier = Modifier.weight(1f))
             extra?.invoke()
-            TextButton(onClick = { copy(ctx, label, copyValue) }) { Text(tr("Copy")) }
+            TextButton(onClick = { copySecret(ctx, label, copyValue) }) { Text(tr("Copy")) }
         }
     }
 }

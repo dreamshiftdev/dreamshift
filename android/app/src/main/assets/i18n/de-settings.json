@@ -356,5 +356,6 @@
   "Invite link copied": "Einladungslink kopiert",
   "Invite link for {name} ready": "Einladungslink für {name} bereit",
   "New link": "Neuer Link",
-  "New invite link": "Neuer Einladungslink"
+  "New invite link": "Neuer Einladungslink",
+  "Show the value of {name}": "Den Wert von {name} zeigen"
 }

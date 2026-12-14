@@ -335,6 +335,9 @@ const TASK_ACTIONS = new Set(['reply', 'react', 'send-now', 'cancel-queued', 'ex
   'voice-cancel', 'voice-retry']);
 
 /** Which API calls the phone may make. Everything else (terminals, commands, sharing or removing accounts, editing providers, settings, place setup) stays on the computer. */
+/** Keys › Show and Copy: a key's value (routes/secrets.ts reveal). */
+export const REVEAL_PATH = '/api/secrets/reveal';
+
 export function allowed(method: string, parts: string[]): boolean {
   if (parts[0] !== 'api') return false;
   if (parts[1] === 'folders' && parts.length === 2) return method === 'GET';
@@ -471,10 +474,11 @@ export function allowed(method: string, parts: string[]): boolean {
   // Settings › Chat apps › Telegram, Slack, Discord, Email (routes/channels.ts): the state, connecting the bot (its
   // key goes to the server, never back), a link code, who may write, Disconnect. Person only in the route.
   if (parts[1] === 'channels') return (parts.length === 3 && method === 'GET') || (parts.length === 4 && method === 'POST' && ['setup', 'link', 'allow', 'unlink'].includes(parts[3]));
-  // Settings › Passwords and keys › Keys (routes/secrets.ts): the keys with their state (names, levels, checks; never a value), a new key or
-  // a new value (set), delete, its level, a check and its title. Reveal stays off this list: a key's value never goes
-  // to the phone.
-  if (parts[1] === 'secrets') return (method === 'GET' && (parts.length === 2 || (parts.length === 3 && parts[2] === 'needs'))) || (method === 'POST' && parts.length === 3 && ['set', 'delete', 'level', 'check', 'title'].includes(parts[2]));
+  // Settings › Passwords and keys › Keys (routes/secrets.ts): the keys with their state (names, levels, checks), a new
+  // key or a new value (set), delete, its level, a check, its title, and Show/Copy (reveal) like the web. The route
+  // decides who and what: only the person's own keys, only "Fills at once" ones, never for agents; the phone apps ask
+  // for face, fingerprint or the device code right before they call it. Its answer is never kept for a repeat (below).
+  if (parts[1] === 'secrets') return (method === 'GET' && (parts.length === 2 || (parts.length === 3 && parts[2] === 'needs'))) || (method === 'POST' && parts.length === 3 && ['set', 'delete', 'level', 'check', 'title', 'reveal'].includes(parts[2]));
   // Settings › Webhooks (routes/webhooks.ts): the list, a new one (its URL shown once, as on the web), replies on or
   // off, revoke. The route refuses agents.
   if (parts[1] === 'webhooks') return parts.length === 2 ? method === 'GET' || method === 'POST' : parts.length === 3 && (method === 'PATCH' || method === 'DELETE');
@@ -801,6 +805,9 @@ export function mobileHandler(api: ApiHandler, media: Handler, whois: Whois = ta
         }
         // A send the app repeats after it lost the answer (same Idempotency-Key) gets the first answer again instead of
         // running twice (idempotency.ts; docs/mesh.md "Requests and the connection").
+        // A key's value (Keys › Show/Copy) is a read with nothing to repeat: it skips the kept answers, so the value is
+        // never held in memory for a repeat.
+        if (url.pathname === REVEAL_PATH) return allowed(method, parts) ? api(ctx, req, res, url) : json(res, 404, { error: 'Not found' });
         return idempotent(ctx.person ?? '', req, res, () => {
           if (parts[0] === 'api' && parts[1] === 'push' && parts.length <= 3 && method === 'POST') return pushRoute(ctx, req, res, parts[2]);
           if (parts[0] === 'api' && parts[1] === 'vault' && parts.length <= 5) return vaultRoute(ctx, req, res, method, parts);

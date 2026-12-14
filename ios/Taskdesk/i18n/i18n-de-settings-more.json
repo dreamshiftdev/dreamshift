@@ -359,5 +359,7 @@
  "Invite link copied": "Einladungslink kopiert",
  "Invite link for {name} ready": "Einladungslink für {name} bereit",
  "New link": "Neuer Link",
- "New invite link": "Neuer Einladungslink"
+ "New invite link": "Neuer Einladungslink",
+ "Opens only on your phone or computer": "Öffnet sich nur auf deinem Handy oder Computer",
+ "Show the value of {name}": "Den Wert von {name} zeigen"
 }
