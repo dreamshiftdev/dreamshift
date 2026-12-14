@@ -347,6 +347,17 @@ Releases are verified in five layers so promoting a beta does not depend on one 
 
 ### Server upgrade smoke test
 
+**Server upgrade smoke** runs on a fresh GitHub-hosted Ubuntu 24.04 VM after a service beta
+(`vX.Y.Z-beta.N`) is published. It checks that the tag still points to the published commit.
+The release app and personal tokens trigger the workflow through the published release. When
+Promote uses the default `GITHUB_TOKEN`, GitHub suppresses that event, so Promote calls the
+same workflow directly for a newly created beta. A dry run, an existing release or a skipped
+nightly run starts no upgrade. A new beta tag created alongside a stable release gets its own check.
+
+To repeat a check, run `gh workflow run server-upgrade-smoke.yml --ref master -f beta=v0.4.0-beta.5`.
+By default the baseline is the highest stable service tag strictly before the beta in its history.
+To pick an earlier baseline, add `-f stable=v0.3.2`. The run summary lists both tags and commits.
+
 Use a disposable Ubuntu 24.04 VM with systemd for the upgrade check in the release checklist. Install the previous stable service in single-user mode, with automatic updates off so the baseline stays pinned during the test. Use no real Taskdesk data or provider credentials.
 
 ```sh

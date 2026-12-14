@@ -76,6 +76,11 @@ function publish(p) {
     }
     throw new Error(err)
   }
+  // Only a new beta needs the fallback, including a beta retagged after a stable release.
+  if (p.prerelease && process.env.USING_GITHUB_TOKEN === 'true') {
+    output('smoke_beta', p.tag)
+    output('smoke_sha', p.sha)
+  }
   const line = `Tagged ${p.tag} on ${p.sha.slice(0, 8)} with its GitHub ${p.prerelease ? 'pre-release' : 'release'}: https://github.com/${REPO}/releases/tag/${p.tag}`
   console.log(line)
   summary(`## Service\n\n${line}`)

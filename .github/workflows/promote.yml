@@ -115,6 +115,9 @@ jobs:
     needs: plan
     if: ${{ !inputs.dry_run && needs.plan.outputs.tag != '' }}
     name: Service (tag and GitHub release)
+    outputs:
+      smoke_beta: ${{ steps.publish.outputs.smoke_beta }}
+      smoke_sha: ${{ steps.publish.outputs.smoke_sha }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
@@ -142,11 +145,14 @@ jobs:
           owner: ${{ github.repository_owner }}
           repositories: ${{ github.event.repository.name }}
       - name: Tag and release
+        id: publish
         env:
           # GITHUB_TOKEN may not tag a commit whose workflow files differ from master's (a beta behind master after a
           # workflow change, #524); the release app's token (Contents + Workflows write) can, and RELEASE_TOKEN until
           # the app is set. Without either the step fails with the command to make the tag by hand.
           GH_TOKEN: ${{ steps.app-token.outputs.token || secrets.RELEASE_TOKEN || github.token }}
+          # Only the default token suppresses release: published.
+          USING_GITHUB_TOKEN: ${{ !steps.app-token.outputs.token && !secrets.RELEASE_TOKEN }}
         run: node scripts/promote.mjs release --plan "$RUNNER_TEMP/plan.json"
       - name: Release app token failed
         # RELEASE_APP_CLIENT_ID is set, but no app token could be made (a wrong ID or key, the app not installed on
@@ -156,6 +162,15 @@ jobs:
         run: |
           echo "::error::The release app's token could not be made (step \"Release app token\"): check the variable RELEASE_APP_CLIENT_ID, the secret RELEASE_APP_KEY and the app's installation (docs/RELEASING.md, \"Release token\")."
           exit 1
+
+  # A beta may have shipped even if the release app token check failed afterwards.
+  server-upgrade:
+    needs: release
+    if: ${{ !cancelled() && needs.release.outputs.smoke_beta != '' }}
+    uses: ./.github/workflows/server-upgrade-smoke.yml
+    with:
+      beta: ${{ needs.release.outputs.smoke_beta }}
+      expected_sha: ${{ needs.release.outputs.smoke_sha }}
 
   # Phone jobs require their explicit build in the plan and a published release.
   ios:
