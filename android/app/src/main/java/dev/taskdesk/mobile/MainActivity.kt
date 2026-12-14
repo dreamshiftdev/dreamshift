@@ -137,7 +137,10 @@ class MainActivity : ComponentActivity() {
                 val me by store.me.collectAsState()
                 // The person's language from the server: the same setting the web uses.
                 LaunchedEffect(me?.language) { me?.language?.let { I18n.set(this@MainActivity, it); TaskdeskApp.createChannels(this@MainActivity) } }
-                val who by store.who.collectAsState()
+                val whoPick by store.who.collectAsState()
+                // The person's own list settings (PersonalPrefs.kt): Only my tasks keeps the list on Mine.
+                val personal by store.personal.collectAsState()
+                val who = personal.who(whoPick)
                 val tab by store.tab.collectAsState()
                 val hasBrowser by store.hasBrowser.collectAsState()
                 /** The live view over everything (a card's sign-in page or the chat's globe); "" = what is open. */
@@ -290,6 +293,7 @@ class MainActivity : ComponentActivity() {
                         onNew = { if (pick != null) store.shareToNew() else { store.loadNewTask(); newTask = true } },
                         workingChip = me?.workingChip == true, offline = offline, bots = bots,
                         viewer = Viewer.of(me), who = who, onWho = store::setWho, people = people,
+                        whoShown = personal.whoShown(Viewer.of(me).shared), smartOrder = personal.smartOrder, botsOn = personal.botsOn(me?.caps?.bots),
                         hidden = hiddenRows, updating = updating, refreshing = refreshing,
                         onRefresh = store::pullRefresh, onRowAction = store::listAction, onPin = store::setPin, onSeen = store::markSeen,
                         archiveMore = archiveMore, onArchiveMore = store::loadArchive,
@@ -374,10 +378,10 @@ class MainActivity : ComponentActivity() {
                         usageReport && pairing != null -> {
                             BackHandler { usageReport = false }
                             dev.taskdesk.mobile.ui.UsageReportScreen(
-                                load = { d -> Api(pairing!!).usage(d) },
+                                load = { d, m -> if (m != null) Api(pairing!!).usage(m) else Api(pairing!!).usage(d) },
                                 onBack = { usageReport = false },
                                 onOpenTask = { tid -> usageReport = false; store.setTab(Store.Tab.TASKS); store.open(tid) },
-                                loadAccounts = if (pairing!!.isDemo) null else ({ Api(pairing!!).accounts() }),
+                                onLimits = { usageReport = false; dev.taskdesk.mobile.ui.SettingsNav.page = "accounts" },
                             )
                         }
                         sub != null -> {
@@ -409,6 +413,7 @@ class MainActivity : ComponentActivity() {
                             NewTaskScreen(
                                 folders, places, models, providers, favorites, store::toggleFavorite, sending, error, offline, voiceOn, shared,
                                 incognitoOn = me?.incognito == true,
+                                developer = personal.developer,
                                 onBack = close,
                                 onDictate = store::dictate,
                                 onStart = { n -> store.newTask(n.prompt, n.cwd, n.place, n.provider, n.modelId, n.files, n.voice, n.incognito, n.traits, n.projectId) { newTask = false } },
@@ -467,6 +472,7 @@ class MainActivity : ComponentActivity() {
                                         loadPlaces = store::loadPlaces,
                                     ),
                                     places = places,
+                                    developer = personal.developer,
                                     bot = bots.firstOrNull { it.id == id && it.channel == null },
                                     reply = ReplyActions(
                                         send = { text, askId, files, voice, failed -> store.reply(text, askId, files, voice, failed) },
@@ -588,8 +594,10 @@ class MainActivity : ComponentActivity() {
                                             openUrl = { url -> LinkOpening.open(this@MainActivity, url) },
                                             saveName = { n -> store.saveName(n) },
                                             namesInAppLanguage = store::setNamesInAppLanguage,
-                                            loadPersonal = { Api(pairing!!).personal() },
-                                            savePersonal = { k, v -> Api(pairing!!).savePersonal(k, v) },
+                                            // What Settings reads or saves applies to the list at once (Store.applyPersonal).
+                                            loadPersonal = { Api(pairing!!).personal().also(store::applyPersonal) },
+                                            savePersonal = { k, v -> Api(pairing!!).savePersonal(k, v).also(store::applyPersonal) },
+                                            developer = personal.developer,
                                             folders = { Api(pairing!!).folders() },
                                             loadPicture = { Api(pairing!!).profilePicture() },
                                             savePicture = { b -> Api(pairing!!).setProfilePicture(b) },
@@ -601,7 +609,7 @@ class MainActivity : ComponentActivity() {
                                                 val raw = api.dictate(wav)
                                                 if (raw.isBlank()) raw else runCatching { api.cleanup(raw) }.getOrNull()?.ifBlank { null } ?: raw
                                             },
-                                            call = if (pairing?.isDemo == true) null else ({ path, method, body -> Api(pairing!!).call(path, method, body) }),
+                                            call = if (pairing?.isDemo == true) null else ({ path, method, body -> Api(pairing!!).call(path, method, body).also { if (path == "/api/settings/personal") store.applyPersonalText(it) } }),
                                             models = if (pairing?.isDemo == true) null else ({ Api(pairing!!).models() }),
                                             openBrowser = { store.setTab(Store.Tab.BROWSER) },
                                         ),

@@ -43,7 +43,7 @@ import { widgetVersions } from "./widget.ts";
 import { appPage, linkChoice, openLink, openLinkAs, previewLink } from "./links.ts";
 import { LinkChoicePopup } from "./LinkChoice.tsx";
 import { Lightbox, isVideo, mediaSrc } from "./Lightbox.tsx";
-import { providerCan, providerCliName, useModels } from "./Models.tsx";
+import { providerCliName, useModels } from "./Models.tsx";
 import { creditBalance, creditFallbacks, freeFallbacks } from "./defaultModel.ts";
 import { Md, ago, duration, kTok, tildify } from "./md.tsx";
 import { MacCmd, NotRun, SiteLoginRequests } from "./Mac.tsx";
@@ -2302,15 +2302,6 @@ export function Chat(props: {
     runSlash(s, "");
   };
 
-  // Compact the session now (⇧C, the button): the session summarizes the conversation and goes on from the summary.
-  const compactNow = useCallback(() => {
-    if (task.busy) return flashNote(tr("The agent is working: compact it when it is done"));
-    api
-      .compact(task.id)
-      .then(() => flashNote(tr("Compacting the session…")))
-      .catch((e: Error) => flashNote(e.message));
-  }, [task.id, task.busy]);
-
   // The open cards (docs/cards.md §1) at the end of the chat, and the reply box that answers the focused one.
   const dock = useMemo(() => dockOf(events ?? [], live, myId()), [events, live]);
   // The chat holds still while the person reads above the bottom; a pill counts what came in (ChatScroll.tsx).
@@ -3126,22 +3117,6 @@ export function Chat(props: {
                 {task.chrome && <span className="chip tiny">Chrome</span>}
               </span>
               <span className="composer-btns">
-                {/* Compact the session by hand (Claude Code's /compact): only between turns, the CLI compacts the
-                    conversation and the agent goes on from the summary. */}
-                <IconButton
-                  size="sm"
-                  className="dev-only"
-                  disabled={task.busy || !providerCan(task.provider, "compact") || !!task.incognito}
-                  onClick={() => void compactNow()}
-                  tip={
-                    task.busy
-                      ? tr("Compact: the agent is working; compact it when it is done")
-                      : tr("Compact the session: the agent summarizes and goes on from the summary · ⇧C")
-                  }
-                  label={tr("Compact the session")}
-                >
-                  <I.shrink />
-                </IconButton>
                 {/* Dictation as one pill next to the send button: recording (× · time · wave · ✓), then
                     "Transcribing…" until the text is in the box; ↵ meanwhile sends it once it is ready. */}
                 {voice.recording ? <VoiceBar voice={voice} /> : <DictationState box={task.id} />}

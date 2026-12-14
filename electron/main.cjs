@@ -1610,7 +1610,7 @@ async function startFailed() {
 // updater reports Squirrel's download (updater.cjs).
 let updProgress = null;
 let updManual = false;
-const UPDATE_PHASES = ['starting', 'downloading', 'installing', 'building', 'restarting', 'app', 'ready', 'latest', 'failed'];
+const UPDATE_PHASES = ['starting', 'downloading', 'installing', 'building', 'restarting', 'app', 'finishing', 'ready', 'latest', 'failed'];
 const UPDATE_ENDS = ['ready', 'latest', 'failed'];
 function sendUpdate(p) {
   updProgress = { ...p, at: Date.now() };

@@ -207,7 +207,7 @@ async function pickSubscription(task: Task, except: string | null): Promise<Prov
   if (task.incognito) return null;
   const person = task.owner ?? null;
   const ok = (p: Provider) => {
-    if (p.id === except || providerLimits.limited(person, p.id)) return false;
+    if (p.id === except || (task.providerRetryAt?.[p.id] ?? 0) > Date.now() || providerLimits.limited(person, p.id)) return false;
     if (!fitsPlace(p, task)) return false;
     if (isMultiplayer() && !can(engineOf(p), 'sharedServer')) return false;
     return p.kind === 'claude' ? claudeReadyFor(person) : looksReady(p, person);
@@ -1735,7 +1735,11 @@ async function driveTurn(task: Task, run: Run, provider: Provider, go: () => Pro
       // A refusal of the run-as wrapper (exit 2): its reason, so the error names the cause and is not retried. Any
       // other bare exit gets the last stderr (the SDK adds it only to processes it spawned itself), so it names its cause.
       if (run.stderrEnd && !run.refusal && BARE_EXIT.test(error.trim())) await Promise.race([run.stderrEnd(), new Promise((r) => setTimeout(r, 1000).unref())]);
-      run.outcome.error = turnErrorText(error, run.refusal ?? null, run.stderrTail?.text());
+      // Codex emits the turn failure on stdout before exiting nonzero. Its exit message only contains stderr.
+      const codexExit = run.engineKind === 'codex' && /^Codex Exec exited with code \d+:/.test(error);
+      if (!(codexExit && (run.outcome.error || run.outcome.limit))) {
+        run.outcome.error = turnErrorText(error, run.refusal ?? null, run.stderrTail?.text());
+      }
     }
   } finally {
     // Also after a stop or an error (no result came): the next message's parent is the session's last entry.
@@ -2315,6 +2319,21 @@ export const CODEX_SIGNED_OUT = /401 Unauthorized|Missing bearer or basic authen
 export const codexSignedOut = (p: Provider, name: string) =>
   `${p.name} is not signed in for ${name}. Sign in with ChatGPT once (⇧A → ${p.name} → S, or Settings › AI providers), or add an OpenAI API key; then send the message again.`;
 
+/** Codex reports provider failures in JSONL. Its process can then exit 1 with only its stdin banner on stderr. */
+export function codexStreamFailure(outcome: Pick<TurnOutcome, 'error' | 'limit'>, text: string) {
+  if (LIMIT_TEXT.test(text) || LIMIT_ERROR.test(text) || quotaText(text)) {
+    const ms = resetsIn(text);
+    outcome.limit = { text: text.slice(0, 300), resetsAt: ms ? Date.now() + ms : null };
+    outcome.error = null;
+  } else if (!outcome.limit) outcome.error = text;
+}
+
+export function codexExitFailure(outcome: Pick<TurnOutcome, 'error' | 'limit' | 'codexSignedOut'>, exit: string, provider: Provider, name: string): string | null {
+  if (outcome.limit) return null;
+  if (outcome.codexSignedOut || CODEX_SIGNED_OUT.test(outcome.error ?? '') || CODEX_SIGNED_OUT.test(exit)) return codexSignedOut(provider, name);
+  return outcome.error || exit;
+}
+
 /** Antigravity without a Google sign-in for the task's owner (the turn runs as the owner, so it is their sign-in). */
 export const agySignedOut = (p: Provider, name: string) =>
   `${p.name} is not signed in for ${name}: ${name} signs in once (⇧A → ${p.name} → Sign in), then send the message again.`;
@@ -2392,11 +2411,17 @@ async function codexTurn(task: Task, run: Run, provider: Provider, message: stri
       }
       return metered;
     } catch (e) {
+      if (run.abort.signal.aborted) throw e;
+      const exit = e instanceof Error ? e.message : String(e);
       // The task's unit from the turn before is still stopping (a queued message starts the next turn at once):
       // stop it and start once more, as for Antigravity.
-      if (CODEX_SIGNED_OUT.test((e as Error).message) || run.outcome.codexSignedOut) throw new Error(codexSignedOut(provider, ownerName(task)));
-      if (seen || attempt > 0 || !(shared && UNIT_BUSY.test((e as Error).message))) throw e;
-      await stopRunAs(run.unit).catch(() => {});
+      if (!seen && attempt === 0 && shared && UNIT_BUSY.test(exit)) {
+        await stopRunAs(run.unit).catch(() => {});
+        continue;
+      }
+      const failure = codexExitFailure(run.outcome, exit, provider, ownerName(task));
+      if (failure) throw new Error(failure);
+      return metered;
     }
   }
 }
@@ -2547,11 +2572,16 @@ async function codexReattach(task: Task, run: Run, provider: Provider, snap: Rel
         while (run.detaching && !run.parked) await wait(50);
         if (run.parked) await new Promise<never>(() => {});
         lines++;
-        if (lines <= eng.lines) continue;
         let e: ThreadEvent;
         try {
           e = JSON.parse(line) as ThreadEvent;
         } catch {
+          continue;
+        }
+        if (lines <= eng.lines) {
+          // Rebuild the outcome from the stream without showing chat and tool events a second time.
+          if (e.type === 'error' || e.type === 'turn.failed') codexStreamFailure(run.outcome, e.type === 'error' ? e.message : e.error.message);
+          if (e.type === 'item.completed' && e.item.type === 'error' && CODEX_SIGNED_OUT.test(e.item.message)) run.outcome.codexSignedOut = true;
           continue;
         }
         handleCodexEvent(task.id, provider, e, run.outcome, toolEvents);
@@ -2559,8 +2589,8 @@ async function codexReattach(task: Task, run: Run, provider: Provider, snap: Rel
       const code = await ended;
       if (child.gone || run.abort.signal.aborted) return;
       if (code !== 0) {
-        if (CODEX_SIGNED_OUT.test(stderr) || run.outcome.codexSignedOut) throw new Error(codexSignedOut(provider, ownerName(task)));
-        throw new Error(`Codex Exec exited with code ${code ?? 1}: ${stderr}`);
+        const failure = codexExitFailure(run.outcome, `Codex Exec exited with code ${code ?? 1}: ${stderr}`, provider, ownerName(task));
+        if (failure) throw new Error(failure);
       }
       if (!run.outcome.error && !run.outcome.limit) {
         await refreshCodexContext(task, provider);
@@ -2774,11 +2804,7 @@ function handleCodexEvent(taskId: string, provider: Provider, e: ThreadEvent, ou
     return;
   }
   if (e.type === 'turn.failed' || e.type === 'error') {
-    const text = e.type === 'error' ? e.message : e.error.message;
-    if (LIMIT_TEXT.test(text) || LIMIT_ERROR.test(text)) {
-      const ms = resetsIn(text);
-      outcome.limit = { text: text.slice(0, 300), resetsAt: ms ? Date.now() + ms : null };
-    } else outcome.error = text;
+    codexStreamFailure(outcome, e.type === 'error' ? e.message : e.error.message);
     return;
   }
   if (e.type !== 'item.started' && e.type !== 'item.updated' && e.type !== 'item.completed') return;
@@ -3071,7 +3097,7 @@ async function acpTurnEnd(task: Task, run: Run, provider: Provider, flavor: AcpF
       const keyOnly = task.incognito && flavor.spec?.keyEnv;
       run.outcome.error = keyOnly ? `${provider.name} is not signed in for this incognito task: its sign-in stays out of the box, so it runs there only with an API key (⇧A → ${provider.name} → API key).` : agySignedOut(provider, ownerName(task));
     }
-    else if (LIMIT_TEXT.test(text) || LIMIT_ERROR.test(text) || /quota|limit (reached|exceeded)|RESOURCE_EXHAUSTED/i.test(text)) {
+    else if (LIMIT_TEXT.test(text) || LIMIT_ERROR.test(text) || quotaText(text) || /quota|limit (reached|exceeded)|RESOURCE_EXHAUSTED/i.test(text)) {
       const ms = resetsIn(text);
       run.outcome.limit = { text: text.slice(0, 300), resetsAt: ms ? Date.now() + ms : null };
     } else run.outcome.error = (e as Error).message;
@@ -3227,9 +3253,9 @@ async function acpTurn(task: Task, run: Run, provider: Provider, message: string
     if (task.model) {
       let c = modelCall(sess, sid, migrated?.model ?? task.model);
       let replacement: string | undefined;
-      if (!spec && c && 'error' in c) {
+      if (c && 'error' in c) {
         const { models, current } = sessionModels(sess);
-        const available = googleModels(models);
+        const available = spec ? models : googleModels(models);
         replacement = available.find((m) => m.id === current)?.id ?? available[0]?.id;
         if (replacement) c = modelCall(sess, sid, replacement);
       }
@@ -3741,6 +3767,10 @@ async function settleTurn(taskId: string, run: Run) {
   // A turn on the account worked: a problem noted on it before is over (multiplayer).
   if (!outcome.error && !outcome.limit && !outcome.aborted && isServer() && getProvider(task.provider).kind === 'claude') accountWorked(run.account ?? null);
   if (task.status === 'archived') return;
+  if (task.providerRetryAt && !outcome.error && !outcome.limit && !outcome.aborted) {
+    const active = Object.entries(task.providerRetryAt).filter(([id, until]) => id !== (task.provider || 'claude') && until > Date.now());
+    updateTask(task.id, { providerRetryAt: active.length ? Object.fromEntries(active) : null });
+  }
   // The person closes the computer (closeComputer): it moves the task and lets it go on, on the server; messages
   // that came meanwhile are in the chat it hands over.
   if (closingTasks.has(taskId)) {
@@ -3883,7 +3913,10 @@ async function settleTurn(taskId: string, run: Run) {
       outcome.error = `${getProvider(task.provider).name} refused the key (${refused.replace(/\.$/, '')}). Check the key in Settings › AI providers.`;
     }
   }
-  if (outcome.limit && !outcome.aborted && getProvider(task.provider).kind !== 'claude' && TRANSIENT_LIMIT.test(outcome.limit.text)) {
+  const transientLimit = outcome.limit && !outcome.aborted && getProvider(task.provider).kind !== 'claude' && TRANSIENT_LIMIT.test(outcome.limit.text);
+  const transientFallback = transientLimit ? await pickSubscription(task, getProvider(task.provider).id) : null;
+  if (transientLimit && newerStarted(taskId, run)) return;
+  if (transientLimit && !transientFallback && outcome.limit) {
     const tries = (transientTries.get(taskId) ?? 0) + 1;
     if (tries <= TRANSIENT_RETRIES) {
       transientTries.set(taskId, tries);
@@ -3933,9 +3966,9 @@ async function settleTurn(taskId: string, run: Run) {
     const until = outcome.limit.resetsAt ?? Date.now() + 3_600_000;
     // The Mac has one Claude login: it is out until the reset.
     if (claudeHit && !isServer()) providerLimits.mark(owner, 'claude', until);
-    if (from.kind !== 'claude' || (claudeHit && !claudeReadyFor(owner))) {
+    if (!claudeHit || !claudeReadyFor(owner)) {
       if (from.kind !== 'claude') providerLimits.mark(owner, from.id, until);
-      const to = await pickSubscription(task, from.id);
+      const to = transientFallback ?? await pickSubscription(task, from.id);
       if (newerStarted(taskId, run)) return;
       if (to) {
         const cur = getTask(taskId) ?? task;
@@ -3986,6 +4019,33 @@ async function settleTurn(taskId: string, run: Run) {
     updateTask(taskId, { status: 'input', pending: 'limit' });
     return;
   }
+  // Keep the existing session/image/model-refusal handling for failures we can fix on this engine (or that the person must fix).
+  const modelRefused = !!(outcome.error && /^Claude Code cannot run the model /.test(outcome.error));
+  const canSwitchOnError = !!(outcome.error && images === null && !SESSION_LOST.test(outcome.error) && !modelRefused && !task.incognito
+    && (!isMultiplayer() || (task.owner && getPerson(task.owner))));
+  let failedProviderRetry: { from: Provider; reason: string; providerRetryAt: Record<string, number> } | null = null;
+  if (canSwitchOnError && outcome.error) {
+    const from = getProvider(task.provider);
+    const previousProvider = task.provider;
+    const reason = outcome.error;
+    // A bad turn on one task must not take a provider away from other tasks.
+    const retryAt = Date.now() + 5 * 60_000;
+    const providerRetryAt = { ...task.providerRetryAt, [from.id]: retryAt };
+    const to = await pickSubscription({ ...task, providerRetryAt }, from.id);
+    const model = to && await modelOn(to, task);
+    const cur = getTask(taskId);
+    if (!cur || cur.status === 'archived' || cur.provider !== previousProvider || newerStarted(taskId, run)) return;
+    if (to && model !== null) {
+      crashTries.delete(taskId);
+      updateTask(taskId, { providerRetryAt, provider: to.id === 'claude' ? undefined : to.id, model, limitFrom: backOf(task, from, to, retryAt) });
+      activity(taskId, 'provider', `Moved from ${from.name} to ${to.name} after a failed turn`);
+      const text = `${from.name} could not finish the turn. Continue where you stopped and check which actions already completed.`;
+      addEvent(taskId, { kind: 'user', text, by: 'system', mode: 'continue' });
+      await runTurn(getTask(taskId)!, text, 'continue', 'system');
+      return;
+    }
+    failedProviderRetry = { from, reason, providerRetryAt };
+  }
   if (outcome.error) {
     // The session is gone: the next turn (the retry below, or the person's Resume) starts a new one with the
     // conversation so far (lostSession in runTurn), instead of failing on the same session id again.
@@ -4017,6 +4077,12 @@ async function settleTurn(taskId: string, run: Run) {
       return;
     }
     crashTries.delete(taskId);
+    if (failedProviderRetry) {
+      updateTask(taskId, { providerRetryAt: failedProviderRetry.providerRetryAt, status: 'input', pending: 'limit', limitResetsAt: null });
+      addEvent(taskId, { kind: 'status', text: `${failedProviderRetry.from.name} could not finish the turn: ${failedProviderRetry.reason} Taskdesk will continue when a provider is ready.` });
+      run.keepFresh = true;
+      return;
+    }
     addEvent(taskId, { kind: 'error', text: outcome.error });
     updateTask(taskId, { status: 'input', pending: 'error' });
     // Care (care.ts): into the failure log; a scheduled run's error also starts the repair.
@@ -5581,6 +5647,7 @@ export function resumeLimited(to: { provider: string; model: string }, move = fa
     if (t.pending !== 'limit' || t.status === 'archived' || running.has(t.id)) continue;
     if (person && t.owner !== person) continue;
     // Server multiplayer: only tasks whose owner has a usable account now (else the turn would stop again at once).
+    if (auto && (t.providerRetryAt?.[p.id] ?? 0) > Date.now()) continue;
     if (auto && isMultiplayer() && t.owner && (t.provider || 'claude') === p.id && p.kind === 'claude' && !accountReadyFor(t.owner)) continue;
     const same = (t.provider || 'claude') === p.id;
     if (!same && !move) continue;
@@ -5629,7 +5696,7 @@ export function returnFromLimit(): number {
     }
     // Moved to another place since (the person's computer, an SSH machine) where its own provider does not run by
     // itself: it stays on the fallback and keeps limitFrom, so it goes back once it runs where that provider does (#1682).
-    if (!fitsPlace(back, t)) continue;
+    if (!fitsPlace(back, t) || (t.providerRetryAt?.[back.id] ?? 0) > Date.now()) continue;
     // The Mac goes back to Claude after the reset it was told (`until`); a move by hand there (no `until`) stays.
     const room = back.kind === 'claude' ? (isServer() ? claudeReadyFor(owner) : !!(t.limitFrom.until && Date.now() >= t.limitFrom.until)) : !providerLimits.limited(owner, back.id) && looksReady(back, owner);
     if (!room) continue;
@@ -5651,15 +5718,16 @@ export function returnFromLimit(): number {
  * reset or after a restart). Never onto a pay-per-use provider or a local model: this runs by itself on a timer. */
 const fallbackChecking = new Set<string>();
 export async function resumeOnFallback(): Promise<number> {
-  if (isServer() && !autoSwitchOn()) return 0;
   let n = 0;
   for (const t of listTasks()) {
+    if (!t.providerRetryAt && isServer() && !autoSwitchOn()) continue;
     if (t.pending !== 'limit' || t.status === 'archived' || t.incognito || t.limitLogin || running.has(t.id) || transientTries.has(t.id) || fallbackChecking.has(t.id)) continue;
     // A task whose provider was removed waits for the person to pick another model (#1369): never moved by itself.
     if (t.provider && getProvider(t.provider).id !== t.provider) continue;
     fallbackChecking.add(t.id);
     try {
-      const to = await pickSubscription(t, t.provider || 'claude');
+      const failed = !!t.providerRetryAt?.[t.provider || 'claude'];
+      const to = await pickSubscription(t, failed ? null : t.provider || 'claude');
       const cur = getTask(t.id);
       if (!to || !cur || cur.pending !== 'limit' || cur.status === 'archived' || running.has(cur.id)) continue;
       const from = getProvider(cur.provider);
@@ -5668,7 +5736,7 @@ export async function resumeOnFallback(): Promise<number> {
       updateTask(cur.id, { provider: to.id === 'claude' ? undefined : to.id, model, limitResetsAt: null, limitFrom: back ?? null });
       if (!cur.brief) void summarize(cur.id);
       activity(cur.id, 'provider', `Moved from ${from.name} to ${to.name}${model ? ` (${model})` : ''}: ${to.name} has room${back ? `; back to ${getProvider(back.provider).name} when it has room` : ''}`);
-      void send(cur.id, `${cur.limitNoModel ? `${to.name} is connected now.` : `${to.name} has room while ${from.name} is at its usage limit.`} Taskdesk moved this task to ${to.name}. Continue where you stopped.`, 'continue', 'system');
+      void send(cur.id, failed ? `${to.name} is ready. Continue where you stopped and check which actions already completed.` : `${cur.limitNoModel ? `${to.name} is connected now.` : `${to.name} has room while ${from.name} is at its usage limit.`} Taskdesk moved this task to ${to.name}. Continue where you stopped.`, 'continue', 'system');
       n++;
     } finally {
       fallbackChecking.delete(t.id);

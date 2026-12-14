@@ -4,6 +4,7 @@ What changed for the person who uses Taskdesk. Versions follow [semantic version
 
 ## Unreleased
 
+- Security: on a server with several people, only the person adds or removes connectors, changes their keys, starts their sign-ins and edits their folder rules in Settings › Connectors; a task's agent can no longer do it through the API. Finishing a sign-in by pasting its address is the person's only too, and opens only an address a sign-in came back to (with its code). Reported by Iyinoluwa Akinpelumi.
 - Security: on a server, a connection an agent opens to the service's own unix sockets counts as the agent's, also on a single-user server where agents run as the service's user: it no longer acts as the person on the admin socket, and its own X-Forwarded-For no longer makes it a request from another device. Reported by Iyinoluwa Akinpelumi.
 - Security: the connector gateway refreshes a sign-in only at the token endpoint it signed in with, never where a server's changed metadata points, and sends codes, refresh tokens and client secrets only over https (or to this machine). The secret of your own OAuth app is read from the key store at each refresh, so a rotated one counts, and is no longer copied into the sign-in. `taskdesk secret get` no longer prints the kit's own link to Taskdesk or the gateway's key. Reported by Iyinoluwa Akinpelumi.
 - Security: on a server with several people, an Inbox conversation stays its owner's alone also once they wrote in it: it no longer shows in teammates' task lists or live updates. Reported by Iyinoluwa Akinpelumi.
@@ -19,6 +20,7 @@ What changed for the person who uses Taskdesk. Versions follow [semantic version
 - Shared servers: mail servers and a custom speech address are also refused when an internal address is written in an older IPv6 form (IPv4-compatible, IPv4-translated, NAT64, 6to4, Teredo), and the IPv4 ranges 192.0.0.0/24 and 198.18.0.0/15 count as internal too. Reported by @Devil1716.
 - Security: the Inbox reads an HTML mail in time in step with its size, so a crafted mail can no longer keep the service busy while it syncs. A hidden tracking image no longer hides the text up to the next italic word. Reported by @digvijay2003.
 - Passwords: an item saved through the Passwords API can no longer take the name of a connector's sign-in, of Taskdesk's own services or of the kit's own keys, the same names `taskdesk secret set` refuses. Reported by Ahnaf Samin (github.com/saminista7).
+- Connectors: removing a connector removes its server sign-in too, and a connector added again under the same name at another address starts without a sign-in; the gateway never sends a sign-in to another address than the one it was made at. Reported by @YasserShkeir.
 
 ## 0.4.1 (2026-12-12)
 
