@@ -315,7 +315,8 @@ an older commit.
 A server set up before this existed has no timer yet: run `sudo /opt/taskdesk-deploy/scripts/update-server.sh` (or the
 `update-server.sh` of the checkout you installed from) once. It sets the timer up even when Taskdesk is already up to
 date; after that every update goes through Taskdesk. `TASKDESK_AUTO_UPDATE=0` when you run `install-server.sh` leaves
-the timer off.
+the timer off, also for every later update and install (the choice is kept in `/etc/taskdesk/auto-update`);
+`TASKDESK_AUTO_UPDATE=1` on a later `install-server.sh` turns it on.
 
 ## When something is off
 

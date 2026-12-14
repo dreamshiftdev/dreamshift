@@ -85,6 +85,7 @@ REQ="$DATA_DIR/update"
 STATE_DIR="${TASKDESK_UPDATE_STATE:-/var/lib/taskdesk-update}"   # (overridable for tests)
 CHANNEL_FILE="${TASKDESK_UPDATE_CHANNEL_FILE:-/etc/taskdesk/update-channel}"
 DEPLOYED_FILE="${TASKDESK_DEPLOYED_FILE:-/etc/taskdesk/deployed-commit}"
+AUTO_UPDATE_FILE="${TASKDESK_AUTO_UPDATE_FILE:-/etc/taskdesk/auto-update}"
 STATUS_FILE="$STATE_DIR/status.json"
 
 # --auto keeps the output of a run that did something as last.log (readable for the service: the app shows it to admins).
@@ -170,6 +171,10 @@ git_root() { if [ "$OWNER" = root ]; then git -c safe.directory="$ROOT" -C "$ROO
 
 # shellcheck source=scripts/update-channel.sh
 . "$ROOT/scripts/update-channel.sh"
+# TASKDESK_AUTO_UPDATE=0 at install time (kept in $AUTO_UPDATE_FILE): no update timer, also not from a run by hand below.
+# shellcheck source=scripts/auto-update.sh
+. "$ROOT/scripts/auto-update.sh"
+AUTO_UPDATE="$(td_auto_update "$AUTO_UPDATE_FILE")"
 CHANNEL=""
 if [ -z "${UPDATE_REF:-}" ]; then
   EXISTING=0
@@ -286,7 +291,7 @@ if [ "$(git_root rev-parse "$NEW")" = "$(git_root rev-parse HEAD)" ] && [ "$RETR
   exit 0
 fi
 if [ "$(git_root rev-parse "$NEW")" = "$(git_root rev-parse HEAD)" ] && [ "${FORCE:-0}" != 1 ]; then
-  if [ "$AUTO" = 0 ] && [ ! -f /etc/systemd/system/taskdesk-update.timer ] && [ -d /run/systemd/system ]; then
+  if [ "$AUTO" = 0 ] && [ "$AUTO_UPDATE" = on ] && [ ! -f /etc/systemd/system/taskdesk-update.timer ] && [ -d /run/systemd/system ]; then
     # A server from before automatic updates: install once more, which sets them up (later updates go through the app).
     echo "Up to date ($BEFORE), but automatic updates are not set up yet: installing once to set them up."
     "$ROOT/scripts/install-server.sh"
@@ -297,8 +302,10 @@ if [ "$(git_root rev-parse "$NEW")" = "$(git_root rev-parse HEAD)" ] && [ "${FOR
     status failed "The install of $BEFORE did not finish: it tries again within the hour, or now with Update now. The output: /var/lib/taskdesk-update/last.log."
     exit 0
   fi
-  status current "Up to date."
-  [ "$AUTO" = 1 ] || echo "Already up to date ($BEFORE). FORCE=1 installs again anyway."
+  OFF=""
+  [ "$AUTO_UPDATE" = off ] && OFF=" Automatic updates are off (TASKDESK_AUTO_UPDATE=0)."
+  status current "Up to date.$OFF"
+  [ "$AUTO" = 1 ] || echo "Already up to date ($BEFORE). FORCE=1 installs again anyway.$OFF"
   exit 0
 fi
 
