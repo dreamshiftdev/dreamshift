@@ -4,7 +4,7 @@
  *  person either. */
 import { ATTACHED_HEAD } from './firsttitle.ts';
 import { getTask, patchEvent, rawEvents, updateTask, type ChatEvent } from './store.ts';
-import { joinVoice, typedOf } from './voice.ts';
+import { joinVoice, stopQueuedVoice, typedOf } from './voice.ts';
 
 type UserEv = Extract<ChatEvent, { kind: 'user' }>;
 
@@ -13,7 +13,9 @@ export function dropUnread(taskId: string, msgs: readonly { evIds: readonly stri
   const ids = new Set(msgs.flatMap((m) => m.evIds));
   for (const ev of rawEvents(taskId)) {
     if (ev.kind !== 'user' || ev.hidden || !ids.has(ev.id)) continue;
-    patchEvent(taskId, ev.id, { hidden: 'stopped', queued: false, sendingNow: false });
+    // A recording keeps its bubble, Stopped, with Transcribe again; dictated text with its words comes back like typed text.
+    if (ev.voice && !(ev.voice.asText && ev.voice.state === 'done')) patchEvent(taskId, ev.id, { ...stopQueuedVoice(ev.text, ev.voice), queued: false, sendingNow: false });
+    else patchEvent(taskId, ev.id, { hidden: 'stopped', queued: false, sendingNow: false });
   }
   syncBackFor(taskId);
 }

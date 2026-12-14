@@ -164,7 +164,9 @@ writeProviderKey('sam', 'OPENAI_API_KEY', 'oa-sam-secret');
 
 const store = await import('./store.ts');
 const accounts = await import('./accounts.ts');
-const { send, stop, cancelQueued, sendNow, isRunning } = await import('./runner.ts');
+const { send, stop, cancelQueued, sendNow, isRunning, retryVoiceMessage } = await import('./runner.ts');
+const voice = await import('./voice.ts');
+const { benchWav } = await import('./speech/bench.ts');
 const { unitForTask } = await import('./runas.ts');
 process.on('exit', () => fs.rmSync(dir, { recursive: true, force: true }));
 
@@ -411,6 +413,45 @@ describe('a message queued when the session fails', { concurrency: true }, () =>
     );
     stop(id);
     await until('no turn runs', () => !isRunning(id));
+  });
+});
+
+describe('a queued voice message at Stop', () => {
+  /** A voice message of sam (dictated text when `asText`), transcribed and held queued by the working session. */
+  async function queuedVoice(asText: boolean) {
+    voice._resetVoice(async () => 'please list the build folder');
+    const { id, unit } = await working('claude');
+    const v = voice.saveVoice(benchWav(2), 'sam');
+    voice.claimVoice(v.id, id);
+    await send(id, '', 'continue', 'person', undefined, { ...SAM, voice: asText ? { ...v, asText: true } : v });
+    await until('the session holds it queued', () => fs.readFileSync(path.join(log, `${unit}.0.events`), 'utf8').includes('queued:please list the build folder'));
+    return { id, unit, v };
+  }
+
+  test('claude: a queued voice message keeps its bubble, Stopped, and Transcribe again sends it', async () => {
+    // Given
+    const { id, unit } = await queuedVoice(false);
+    // When
+    stop(id);
+    await until('the stopped turn ended', () => !isRunning(id));
+    const ev = store.getEvents(id).find((e) => e.kind === 'user' && e.voice);
+    assert.ok(ev?.kind === 'user' && ev.voice);
+    const bubble = { text: ev.text, state: ev.voice.state, error: ev.voice.error };
+    retryVoiceMessage(id, ev.id);
+    await until('the next session read it', () => reads('claude', unit, 1).some((r) => r.includes('please list the build folder')));
+    // Then
+    assert.deepEqual(bubble, { text: '', state: 'failed', error: 'Stopped' });
+    await finish('claude', id, unit);
+  });
+
+  test('claude: dictated text sent as a plain message leaves the chat at Stop', async () => {
+    // Given
+    const { id, v } = await queuedVoice(true);
+    // When
+    stop(id);
+    // Then
+    assert.deepEqual({ inChat: store.getEvents(id).some((e) => e.kind === 'user' && e.voice?.id === v.id), backFor: store.getTask(id)?.backFor }, { inChat: false, backFor: ['sam'] });
+    await until('the stopped turn ended', () => !isRunning(id));
   });
 });
 

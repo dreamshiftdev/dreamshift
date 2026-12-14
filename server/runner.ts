@@ -1388,10 +1388,11 @@ export async function send(taskId: string, text: string, mode: Mode, by: UserBy 
     }
     task = getTask(taskId);
     if (!task) return;
-    // Stopped while it was transcribed or waited (`stop` ended the transcription, STOPPED): like the messages a stop
-    // leaves unread in a turn, no session reads it (the chat keeps it; Transcribe again sends it). A task still
-    // Working for it stops now.
+    // Stopped while it was transcribed or waited (`stop` ended the transcription, STOPPED): no session reads it, like
+    // the messages a stop takes out of a turn (dropUnread): a recording keeps its bubble, Stopped (Transcribe again
+    // sends it); typed or dictated text leaves the chat and goes back to its writer. A task still Working for it stops now.
     if (stoppedSince(taskId, ev.at)) {
+      dropUnread(taskId, [{ evIds: [ev.id] }]);
       if (!running.has(taskId) && task.status === 'working' && !task.busy) {
         stoppedRow(taskId);
         updateTask(taskId, { status: 'input', pending: 'stopped' });

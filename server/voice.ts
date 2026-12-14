@@ -200,6 +200,15 @@ export function retryVoice(id: string): boolean {
   return true;
 }
 
+/** A voice message no session read when the task stopped (#3032): it counts as stopped while transcribing (STOPPED),
+ *  so its bubble offers Transcribe again (retryVoice). Returns the event's typed text and voice field. */
+export function stopQueuedVoice(text: string, v: VoiceMeta): { text: string; voice: VoiceMeta } {
+  const r: VoiceResult = { state: 'failed', text: '', error: STOPPED };
+  fs.writeFileSync(metaPath(v.id), JSON.stringify({ ...readSaved(v.id), ...r }));
+  results.delete(v.id);
+  return { text: typedOf(text, v.text ?? ''), voice: voiceMeta(v, r) };
+}
+
 /** What the agent reads when "Transcribe again" worked. `told`: it already read this message (the note that the
  *  transcription failed, or the typed part), so it gets the transcript as a follow-up. */
 export function retriedForAgent(typed: string, r: VoiceResult, id: string, told: boolean): string {
