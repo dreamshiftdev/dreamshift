@@ -5587,7 +5587,7 @@ export function recover() {
     const asked = t.status === 'input' && t.pending === 'ask' && openAsks(t.id).length > 0;
     // The session went on in its relay while the service restarted: attach again, the turn goes on where it is.
     if (snap && reattachable(t, snap)) {
-      void reattach(t, snap, queued, asked).catch((e) => console.error(`[${t.id}] reattach: ${String(e)}`));
+      void asPerson(t.owner ?? null, () => reattach(t, snap, queued, asked)).catch((e) => console.error(`[${t.id}] reattach: ${String(e)}`));
       continue;
     }
     resumeAfterRestart(t, queued, asked);

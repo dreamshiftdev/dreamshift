@@ -369,6 +369,31 @@ test('Codex exit 1 preserves the turn failure and routes workspace credit exhaus
   }
 });
 
+// A Codex turn attached again after a restart runs in its owner's scope: the place it records is the owner's (their
+// places.json), not the server's, where the place is unknown.
+test('recover: a Codex turn attached again records the owner\'s place', async (t) => {
+  const providersFile = path.join(data, 'providers.json');
+  fs.writeFileSync(providersFile, JSON.stringify([{ id: 'codex-reattach', kind: 'codex', name: 'Codex', models: [''] }]));
+  t.after(() => fs.rmSync(providersFile, { force: true }));
+  fs.mkdirSync(path.join(data, 'people', 'sam'), { recursive: true });
+  fs.writeFileSync(path.join(data, 'people', 'sam', 'places.json'), JSON.stringify([{ id: 'lab', name: 'Lab', ssh: 'lab' }]));
+  const task = store.createTask({ prompt: 'p', cwd: work, model: '', provider: 'codex-reattach', owner: 'sam', place: 'lab' });
+  const unit = unitForTask(task.id);
+  const events = [
+    { type: 'thread.started', thread_id: randomUUID() },
+    { type: 'item.completed', item: { type: 'agent_message', id: 'i1', text: 'Done' } },
+    { type: 'turn.completed', usage: { input_tokens: 1, cached_input_tokens: 0, cache_write_input_tokens: 0, output_tokens: 1, reasoning_output_tokens: 0 } },
+  ];
+  fs.writeFileSync(path.join(log, `${unit}.events`), events.map(e => JSON.stringify(e)).join('\n') + '\n');
+  const run = { mode: 'continue', fresh: false, scheduled: false, person: 'sam', tools: [], toolEvents: [], unread: [], outcome: { ask: null, done: null, lastText: '', error: null, aborted: false, limit: null } };
+  // The snapshot before the thread started: its events are all still to handle.
+  store.updateTask(task.id, { busy: true, status: 'working', relay: { unit, offset: 0, pending: [], at: Date.now(), run, engine: { kind: 'codex', lines: 0, metered: false } } as never });
+  recover();
+  await until('the reattached Codex turn ended', () => !store.getTask(task.id)?.busy, 10_000);
+  assert.equal(store.getTask(task.id)?.sessionPlace, 'lab');
+  assert.deepEqual(store.getEvents(task.id).filter(e => e.kind === 'error'), []);
+});
+
 for (const scenario of ['primary', 'second', 'switch', 'restart'] as const) test(`Codex records each model response from the turn's own account (${scenario})`, async (t) => {
   const { flushUsage, loadRows } = await import('./usagelog.ts');
   const { sharedSourceUser } = await import('./providers.ts');

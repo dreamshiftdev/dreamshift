@@ -74,6 +74,8 @@ export function OwnVaults({ flash }: { flash: (text: string) => void }) {
   }, []);
   useEffect(() => {
     const take = () => {
+      // Devices may not be mounted until the passwords request finishes.
+      if (pendingAction === "computer") return;
       if (pendingAction === "new") setCreating(true);
       else if (pendingAction === "import") setImporting(true);
       pendingAction = null;

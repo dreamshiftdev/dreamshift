@@ -434,6 +434,15 @@ test('Bash reports a signal exit as a failed tool call, keeping partial output',
   assert.match(r.text, /partial.*SIGTERM/s);
 });
 
+test('Edit refuses Latin-1 without changing the file', async () => {
+  const file = path.join(dir, 'legacy.ini');
+  const before = Buffer.from('name=café\nenabled=false', 'latin1');
+  fs.writeFileSync(file, before);
+  const result = await runBuiltin('Edit', { file_path: file, old_string: 'false', new_string: 'true' }, { cwd: dir });
+  assert.equal(result.isError, true);
+  assert.deepEqual(fs.readFileSync(file), before);
+});
+
 test('Read does not count a trailing newline as another line', async () => {
   const f = path.join(dir, 'read.txt');
   fs.writeFileSync(f, 'a\nb\n');
