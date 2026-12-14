@@ -450,7 +450,7 @@ test('Codex exit 1 preserves the turn failure and routes workspace credit exhaus
     const task = await failedCodexTurn('codex-exit', { failed: message });
     const events = store.getEvents(task.id);
     if (kind === 'user') assert.ok(events.some(e => e.kind === 'user' && e.text.includes('out of credits')));
-    else assert.ok(events.some(e => e.kind === 'activity' && e.text.includes('Moved from Codex to Claude after a failed turn')));
+    else assert.ok(events.some(e => e.kind === 'activity' && e.text === 'Moved from Codex to Claude after a failed turn: Invalid input for the selected model.'));
     assert.equal(store.getTask(task.id)?.pending, 'limit', 'both engines failed, so wait for recovery');
     assert.ok(!events.some(e => e.kind === 'error'));
 

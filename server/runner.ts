@@ -4158,7 +4158,7 @@ async function settleTurn(taskId: string, run: Run) {
     if (to && model !== null) {
       crashTries.delete(taskId);
       updateTask(taskId, { providerRetryAt, provider: to.id === 'claude' ? undefined : to.id, model, limitFrom: backOf(task, from, to, retryAt) });
-      activity(taskId, 'provider', `Moved from ${from.name} to ${to.name} after a failed turn`);
+      activity(taskId, 'provider', `Moved from ${from.name} to ${to.name} after a failed turn: ${hideSecrets(reason.replace(/\s+/g, ' ').trim())}`);
       const text = `${from.name} could not finish the turn. Continue where you stopped and check which actions already completed.`;
       addEvent(taskId, { kind: 'user', text, by: 'system', mode: 'continue' });
       await runTurn(getTask(taskId)!, text, 'continue', 'system');
