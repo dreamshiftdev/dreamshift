@@ -349,6 +349,24 @@ user_dir 0750 "$BASE" "$DATA" "$BASE/work" "$BASE/repos" "$APP"
 user_dir 0700 "$BASE/run"
 user_dir 0700 "$HOME_DIR/.claude" "$HOME_DIR/.claude/skills" "$HOME_DIR/Source"
 install -d -o root -g root -m 0700 "$ETC"
+# The agent environment: every session on this server gets it, whatever its engine (server/env.ts agentEnv, the
+# wrapper's read_agent_env). Written once with defaults sized to this machine; the admin's edits stay. Outside $ETC
+# (0700): a single-user service reads it as the taskdesk user. Not for secrets (0644).
+AGENT_ENV_FILE=/etc/taskdesk-agent-env
+if [ ! -e "$AGENT_ENV_FILE" ]; then
+  workers=$(( $(nproc) / 2 - 1 )); [ "$workers" -ge 1 ] || workers=1
+  cat >"$AGENT_ENV_FILE" <<AGENTENV
+# Environment for every agent session and terminal Taskdesk starts on this server (Claude Code, Codex, Antigravity,
+# other agents), one K=V per line. Sessions started after a change get it; no restart. Not for secrets: readable by all.
+# Test runners: at most this many workers per run, so git hooks in many tasks at once leave cores for Taskdesk.
+# (Jest has no such variable; agents run at a lower CPU priority than the service, which covers it.)
+VITEST_MAX_WORKERS=$workers
+VITEST_MAX_THREADS=$workers
+VITEST_MAX_FORKS=$workers
+AGENTENV
+  chmod 0644 "$AGENT_ENV_FILE"
+  ok "agent environment $AGENT_ENV_FILE (VITEST_MAX_WORKERS=$workers)"
+fi
 if [ ! -f "$ENV_FILE" ]; then
   cat >"$ENV_FILE" <<'ENV'
 # Taskdesk server secrets. root:root 0600; systemd reads it for taskdesk.service. Restart the service after a change:
