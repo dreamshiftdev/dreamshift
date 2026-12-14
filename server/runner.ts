@@ -1596,7 +1596,9 @@ async function runTurn(task0: Task, text: string, mode: Mode, by: UserBy, askId?
       const more = [open.trim(), ...kept].filter(Boolean).join('\n\n');
       updateTask(task.id, { freshRun: { ...fr, input: [fr.input, more].filter(Boolean).join('\n\n') } });
     }
-    task = { ...task, sessionId: fr.sessionId, lastUuid: fr.lastUuid, resumeAt: null, ...(fr.model && provider.kind === 'claude' ? { model: fr.model } : {}) };
+    // The run's session is its own, on this provider: a follow-up (a card's answer) resumes it, also when the task's main
+    // session never ran or ran on another provider.
+    task = { ...task, sessionId: fr.sessionId, sessionProvider: fr.sessionId ? provider.id : null, lastUuid: fr.lastUuid, resumeAt: null, ...(fr.model && provider.kind === 'claude' ? { model: fr.model } : {}) };
   } else {
     if (runModel && provider.kind === 'claude') task = { ...task, model: runModel };
     // Messages no session read (a turn that found no usable account, `unreadTurn`): the agent reads them first, e.g. the
