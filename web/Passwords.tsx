@@ -6,10 +6,10 @@
 // computer, where their tokens stay sealed.
 import { useRef, useState, type ReactNode } from "react";
 import { api } from "./api.ts";
-import { CopyForm, Devices, hasDevices, ImportFile, loginVaults, NewVault, SyncRows, usePwPage, useVaultAction, VaultPage, VaultsTab } from "./PasswordVaults.tsx";
+import { CopyForm, Devices, hasDevices, ImportFile, loginVaults, NewVault, SyncRows, usePwPage, useVaultAction, VaultPage, VaultList, BackTo } from "./PasswordVaults.tsx";
 import { useSiteLogins } from "./Mac.tsx";
-import { SetAdvanced, SetGroup, SetRow, SetTitle } from "./Settings.tsx";
-import { Notice, Segmented, Button, Kbd, SkeletonRows } from "./ui.tsx";
+import { SetGroup, SetRow, SetTitle, SubpageRow } from "./Settings.tsx";
+import { Notice, Segmented, Button, Card, SkeletonRows } from "./ui.tsx";
 import { Input } from "./components/ui/input.tsx";
 import { useT, useTN } from "./i18n.ts";
 
@@ -71,14 +71,15 @@ export function PasswordsPage({ flash, top }: { flash: (text: string) => void; /
   // Read from the fields when a button is pressed too (an agent's computer use may set a value without an input event).
   const refs = useRef<Record<string, HTMLInputElement | null>>({});
   const [pw, loadPw] = usePwPage();
-  const [tab, setTab] = useState<"vaults" | "connections" | "devices">("vaults");
+  // A page inside Passwords, like Keys: the connected password managers, or the devices that hold the keys.
+  const [sub, setSub] = useState<null | "connections" | "devices">(null);
   const [openSlug, setOpenSlug] = useState<string | null>(null);
   // The Add panel: its four ways in (a new vault, an import, a connected password manager, a copy of one), and the step open.
   const [add, setAdd] = useState<null | "menu" | "new" | "import" | "connect" | "copy">(null);
   useVaultAction((kind) => {
-    if (kind === "computer") return (setOpenSlug(null), setAdd(null), setTab("devices"));
+    if (kind === "computer") return (setOpenSlug(null), setAdd(null), setSub("devices"));
     setOpenSlug(null);
-    setTab("vaults");
+    setSub(null);
     setAdd(kind);
   });
 
@@ -189,10 +190,10 @@ export function PasswordsPage({ flash, top }: { flash: (text: string) => void; /
       {add === "menu" && (
         <div className="pw-add-grid">
           {ways.map((w) => (
-            <button /* design-lint: allow a card-shaped choice, not a command button */ key={w.id} type="button" className="pw-add-card" disabled={w.off} onClick={() => setAdd(w.id)} data-tip={w.off ? tr("Make a vault first") : undefined}>
+            <Card key={w.id} className="pw-add-card" disabled={w.off} onClick={() => setAdd(w.id)} data-tip={w.off ? tr("Make a vault first") : undefined}>
               <b>{w.title}</b>
               <span className="muted small">{w.sub}</span>
-            </button>
+            </Card>
           ))}
         </div>
       )}
@@ -237,6 +238,48 @@ export function PasswordsPage({ flash, top }: { flash: (text: string) => void; /
       )}
     </SetGroup>
   );
+  const connectionsGroup = (
+    <SetGroup
+      foot={tr("Logins stay in that app and Taskdesk reads them from there. Agents never see a password or a card number: Taskdesk types them into the page. Copy a connected vault into one of yours above to stop depending on it.")}
+      actions={
+        <Button size="sm" onClick={() => (setSub(null), setAdd("connect"))} tip={tr("1Password, Bitwarden or KeePassXC, a vault that fills at once")}>
+          {tr("Connect")}
+        </Button>
+      }
+      title={tr("Connected password managers")}
+    >
+      {connected.length === 0 && <SetRow label={tr("None connected")}>{tr("Optional")}</SetRow>}
+      {connected.map((v) => ({ ...v, manager: (v.manager ?? "onepassword") as Manager })).map((v) => (
+        <SetRow key={v.slug} label={v.name} tip={tr(v.tier === "free" ? "Free: agents use these logins without asking you" : "On request: you approve on your phone or computer (fingerprint or face)")}>
+          <span className="muted small">
+            {LABEL[v.manager ?? "onepassword"]} · {tierText(v.tier)}
+            {v.items !== null ? ` · ${tr("{n} logins", { n: v.items })}` : ""}
+          </span>
+          <Button variant={drop === v.slug ? "danger" : "ghost"} size="sm" onClick={() => remove(v.slug, v.name, v.manager ?? "onepassword")} onBlur={() => setDrop(null)}>
+            {tr(drop === v.slug ? "Click again to remove" : "Remove")}
+          </Button>
+        </SetRow>
+      ))}
+      {own && <SyncRows page={own} reload={loadPw} />}
+    </SetGroup>
+  );
+  if (sub === "connections")
+    return (
+      <>
+        <BackTo label={tr("Passwords and keys")} onBack={() => setSub(null)} />
+        <SetTitle title={tr("Connections")} />
+        {connectionsGroup}
+      </>
+    );
+  if (sub === "devices" && own)
+    return (
+      <>
+        <BackTo label={tr("Passwords and keys")} onBack={() => setSub(null)} />
+        <SetTitle title={tr("Devices")} />
+        <Devices page={own} flash={flash} reload={loadPw} />
+      </>
+    );
+  const computers = own?.computers?.length ?? 0;
   return (
     <>
       <SetTitle title={tr("Passwords and keys")}>
@@ -250,50 +293,15 @@ export function PasswordsPage({ flash, top }: { flash: (text: string) => void; /
       {addPanel}
       {!add && (
         <>
-          <Segmented
-            tabs
-            label={tr("Passwords")}
-            value={tab}
-            onChange={setTab}
-            options={[
-              { value: "vaults", label: tr("Vaults"), count: vaults.length },
-              { value: "connections", label: tr("Connections"), count: connected.length },
-              { value: "devices", label: tr("Devices") },
-            ]}
-          />
-          {tab === "vaults" &&
-            (own ? (
-              <VaultsTab page={own} onOpen={setOpenSlug} onAdd={() => setAdd("new")} />
-            ) : pw === null ? (
-              <SetGroup>
-                <SkeletonRows rows={2} label={tr("Loading…")} className="set-skel" />
-              </SetGroup>
-            ) : null)}
-          {tab === "connections" && (
-            <SetGroup
-              foot={tr("Logins stay in that app and Taskdesk reads them from there. Agents never see a password or a card number: Taskdesk types them into the page. Copy a connected vault into one of yours above to stop depending on it.")}
-              actions={
-                <Button size="sm" onClick={() => setAdd("connect")} tip={tr("1Password, Bitwarden or KeePassXC, a vault that fills at once")}>
-                  {tr("Connect")}
-                </Button>
-              }
-            >
-              {connected.length === 0 && <SetRow label={tr("None connected")}>{tr("Optional")}</SetRow>}
-              {connected.map((v) => ({ ...v, manager: (v.manager ?? "onepassword") as Manager })).map((v) => (
-                <SetRow key={v.slug} label={v.name} tip={tr(v.tier === "free" ? "Free: agents use these logins without asking you" : "On request: you approve on your phone or computer (fingerprint or face)")}>
-                  <span className="muted small">
-                    {LABEL[v.manager ?? "onepassword"]} · {tierText(v.tier)}
-                    {v.items !== null ? ` · ${tr("{n} logins", { n: v.items })}` : ""}
-                  </span>
-                  <Button variant={drop === v.slug ? "danger" : "ghost"} size="sm" onClick={() => remove(v.slug, v.name, v.manager ?? "onepassword")} onBlur={() => setDrop(null)}>
-                    {tr(drop === v.slug ? "Click again to remove" : "Remove")}
-                  </Button>
-                </SetRow>
-              ))}
-              {own && <SyncRows page={own} reload={loadPw} />}
+          {own ? (
+            <VaultList page={own} onOpen={setOpenSlug} onAdd={() => setAdd("new")} />
+          ) : pw === null ? (
+            <SetGroup title={tr("Your vaults")}>
+              <SkeletonRows rows={2} label={tr("Loading…")} className="set-skel" />
             </SetGroup>
-          )}
-          {tab === "devices" && own && <Devices page={own} flash={flash} reload={loadPw} />}
+          ) : null}
+          <SubpageRow label={tr("Connections")} status={connected.length ? tr("{n} connected", { n: connected.length }) : tr("1Password, Bitwarden or KeePassXC")} onOpen={() => setSub("connections")} />
+          {own && <SubpageRow label={tr("Devices")} status={[own.phone ? tr("Phone ready") : tr("Phone not set up"), computers ? tr("{n} computers", { n: computers }) : ""].filter(Boolean).join(" · ")} onOpen={() => setSub("devices")} />}
         </>
       )}
     </>

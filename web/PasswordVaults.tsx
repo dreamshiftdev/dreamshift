@@ -9,6 +9,7 @@ import { useCallback, useEffect, useId, useRef, useState, type KeyboardEvent as 
 import { api, type PwComputer, type PwToSetUp, type PwItem, type PwLevel, type PwPage, type PwPreview, type PwSecrets, type PwSplitSuggestion } from "./api.ts";
 import { fold, hasFolded } from "./find.ts";
 import { SetGroup, SetRow, SetTitle } from "./Settings.tsx";
+import { I } from "./icons.tsx";
 import { Select, Notice, Segmented, Badge, Button, Dot, type DotTone, SkeletonRows } from "./ui.tsx";
 import { Input } from "./components/ui/input.tsx";
 import { Textarea } from "./components/ui/textarea.tsx";
@@ -119,12 +120,23 @@ export function useVaultAction(on: (kind: "new" | "import" | "computer") => void
 const counts = (tr: Tr, v: Vault) =>
   [tr("{n} logins", { n: v.logins }), v.cards ? tr("{n} cards", { n: v.cards }) : "", v.passkeys ? tr("{n} passkeys", { n: v.passkeys }) : "", v.notes ? tr("{n} notes", { n: v.notes }) : ""].filter(Boolean).join(" · ");
 
-/** The Vaults tab: one row per vault with its access as a sentence; a click opens the vault's own page. */
-export function VaultsTab({ page, onOpen, onAdd }: { page: PwOpenPage; onOpen: (slug: string) => void; onAdd: () => void }) {
+/** The back link of a page inside Passwords, the same as Settings' own back to a parent section. */
+export function BackTo({ label, onBack }: { label: string; onBack: () => void }) {
+  const tr = useT();
+  return (
+    <Button variant="ghost" size="sm" className="page-back set-parent" onClick={onBack} tip={tr("Back to {section}", { section: label })}>
+      <I.back />
+      <span>{label}</span>
+    </Button>
+  );
+}
+
+/** The person's vaults: one row per vault with its access as a sentence and Open ›, which opens the vault's own page. */
+export function VaultList({ page, onOpen, onAdd }: { page: PwOpenPage; onOpen: (slug: string) => void; onAdd: () => void }) {
   const tr = useT();
   const vaults = loginVaults(page);
   return (
-    <SetGroup note={tr("Stored on this server, every password, code and card sealed to the vault's own key. The level decides who can open a vault: agents at once, only after your approval, or never.")}>
+    <SetGroup title={tr("Your vaults")} note={tr("Stored on this server, every password, code and card sealed to the vault's own key. The level decides who can open a vault: agents at once, only after your approval, or never.")}>
       {vaults.length === 0 && (
         <SetRow label={tr("No vault yet")}>
           <Button variant="primary" size="sm" kbd="N" onClick={onAdd}>
@@ -133,23 +145,15 @@ export function VaultsTab({ page, onOpen, onAdd }: { page: PwOpenPage; onOpen: (
         </SetRow>
       )}
       {vaults.map((v) => (
-        <button /* design-lint: allow a whole settings row that opens its vault */ key={v.slug} type="button" className="mrow set-row pw-vrow" onClick={() => onOpen(v.slug)}>
-          <span className="set-label set-label-2">
-            <span>
-              <span className="set-label-text">{v.name}</span>
-              {v.from?.sync && <span className="live-word"> · {tr("kept in sync")}</span>}
-            </span>
-            <span className="set-sub">
-              <Access level={v.level} />
-            </span>
+        <SetRow key={v.slug} label={v.name} status={<Access level={v.level} />}>
+          <span className="muted small">
+            {counts(tr, v)}
+            {v.from?.sync && <span className="live-word"> · {tr("kept in sync")}</span>}
           </span>
-          <span className="set-value">
-            <span className="muted small">{counts(tr, v)}</span>
-            <span className="pw-chev" aria-hidden>
-              ›
-            </span>
-          </span>
-        </button>
+          <Button variant="outline" size="sm" onClick={() => onOpen(v.slug)}>
+            {tr("Open ›")}
+          </Button>
+        </SetRow>
       ))}
     </SetGroup>
   );
@@ -417,9 +421,7 @@ export function VaultPage({ vault, all, flash, reload, onBack, phone }: { vault:
   const sub = (i: PwItem) => (i.kind === "card" ? `•••• ${i.last4 ?? ""}${i.exp ? ` · ${i.exp}` : ""}` : i.kind === "note" ? tr("Note") : i.kind === "passkey" ? `${tr("Passkey")} · ${i.hosts[0] ?? ""}` : [i.hosts[0], i.user].filter(Boolean).join(" · "));
   return (
     <>
-      <Button variant="ghost" size="sm" className="pw-back" onClick={onBack} tip={tr("Back to all vaults")}>
-        ‹ {tr("Passwords")}
-      </Button>
+      <BackTo label={tr("Passwords")} onBack={onBack} />
       <SetTitle title={vault.name}>
         <Button variant="ghost" size="sm" onClick={() => setRenaming(true)} tip={tr("A new name; agents, login_fill and your phone keep using the vault · R")} kbd="R">
           {tr("Rename")}

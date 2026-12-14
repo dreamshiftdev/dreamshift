@@ -707,4 +707,9 @@ export const DE_LOGINS: Record<string, string> = {
   "The export file of another password manager": "Die Exportdatei eines anderen Passwort-Managers",
   "1Password, Bitwarden or KeePassXC, read live": "1Password, Bitwarden oder KeePassXC, live gelesen",
   "Once, or kept in sync": "Einmal, oder synchron gehalten",
+  "{n} connected": "{n} verbunden",
+  "1Password, Bitwarden or KeePassXC": "1Password, Bitwarden oder KeePassXC",
+  "Phone ready": "Handy bereit",
+  "Phone not set up": "Handy nicht eingerichtet",
+  "{n} computers": "{n} Computer",
 };
