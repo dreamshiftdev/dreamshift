@@ -360,6 +360,41 @@ export function followersOf(owner: string | undefined, createdBy: CreatedBy | un
   return [...new Set(all)].filter((p) => p && p !== owner);
 }
 
+/** The Bot fields that decide who follows the tasks it starts. */
+const followerSource = (b: Task['bot']) => JSON.stringify([b?.manager ?? '', ...(b?.team ?? [])]);
+
+/** Recomputes the followers of the tasks a task started, and theirs: a Bot's new manager/team (or a new owner)
+ *  applies to the tasks it already started too. Stops at tasks whose followers did not change. */
+function syncFollowersFrom(id: string): void {
+  const children = new Map<string, Task[]>();
+  for (const t of tasks) {
+    const by = t.createdBy;
+    if (!by || by.kind === 'person') continue;
+    const list = children.get(by.taskId);
+    if (list) list.push(t);
+    else children.set(by.taskId, [t]);
+  }
+  const seen = new Set([id]);
+  const queue = [id];
+  while (queue.length) {
+    const parentId = queue.shift()!;
+    const parent = byId.get(parentId);
+    if (!parent) continue;
+    for (const child of children.get(parentId) ?? []) {
+      if (seen.has(child.id)) continue;
+      seen.add(child.id);
+      const f = followersOf(child.owner, child.createdBy, parent);
+      const old = child.followers ?? [];
+      if (old.length === f.length && old.every((p, i) => p === f[i])) continue;
+      if (f.length) child.followers = f;
+      else delete child.followers;
+      save(child.id);
+      emit({ type: 'task', task: child });
+      queue.push(child.id);
+    }
+  }
+}
+
 // Tasks Bots started before followers existed: their followers from the Bot, once.
 for (const t of tasks) {
   if (t.followers || t.createdBy?.kind !== 'agent' && t.createdBy?.kind !== 'workflow') continue;
@@ -668,6 +703,8 @@ export function updateTask(id: string, patch: Partial<Task>): Task | undefined {
   if (!task) return undefined;
   const now = Date.now();
   const wasArchived = task.status === 'archived';
+  const wasOwner = task.owner;
+  const wasFollowerSource = followerSource(task.bot);
   // When clearing a due reminder, compare with the view just before it expired.
   const before = 'remindAt' in patch && task.remindAt && !patch.remindAt ? Math.min(now, task.remindAt - 1) : now;
   const viewBefore = viewOf(task, before);
@@ -682,6 +719,16 @@ export function updateTask(id: string, patch: Partial<Task>): Task | undefined {
   if ('pending' in patch && result(patch.pending) && !result(task.pending) && task.remindAt && task.remindAt > now && !('remindAt' in patch) && !followUp) patch = { ...patch, remindAt: null };
   if (Array.isArray(patch.commands) && patch.commands.length) patch = { ...patch, commands: intern(patch.commands) };
   Object.assign(task, patch, { updatedAt: now });
+  const followersMayChange = wasOwner !== task.owner || wasFollowerSource !== followerSource(task.bot);
+  // The task itself may follow its parent (a sub-task of a Bot): its new owner or its parent's Bot decides.
+  if (followersMayChange && task.createdBy && task.createdBy.kind !== 'person') {
+    const parent = byId.get(task.createdBy.taskId);
+    if (parent) {
+      const f = followersOf(task.owner, task.createdBy, parent);
+      if (f.length) task.followers = f;
+      else delete task.followers;
+    }
+  }
   if (typeof patch.sessionId === 'string' && patch.sessionId) rememberOwnSession(patch.sessionId);
   // The agent starts or stops: an open suggestion card no longer (or again) counts for Needs input (waitsOnCard).
   if (('busy' in patch || 'status' in patch) && !('asking' in patch) && task.status !== 'archived') task.asking = waitsOnCard(id, agentWorks(task));
@@ -699,6 +746,7 @@ export function updateTask(id: string, patch: Partial<Task>): Task | undefined {
   if (closing && task.asking) task.asking = false;
   save(id);
   emit({ type: 'task', task });
+  if (followersMayChange) syncFollowersFrom(id);
   if (closing) {
     for (const e of storedEvents(id)) {
       if (e.kind === 'ask' && !e.answered && !e.closed) patchEvent(id, e.id, { answered: true, closed: 'Archived', mac: {} });

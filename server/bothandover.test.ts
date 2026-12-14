@@ -231,6 +231,35 @@ test('an admin has the owner’s rights on every Bot’s settings and routines; 
   assert.equal(store.getTask(t.id)!.bot, null);
 });
 
+test('changing a Bot’s team or manager updates the followers of the tasks it already started', async () => {
+  const t = bot();
+  const child = store.createTask({ prompt: 'c', cwd: t.cwd, model: 'opus', owner: 'ann', createdBy: { kind: 'agent', taskId: t.id } });
+  const grandchild = store.createTask({ prompt: 'g', cwd: t.cwd, model: 'opus', owner: 'ann', createdBy: { kind: 'agent', taskId: child.id } });
+  assert.deepEqual(child.followers, ['bob']);
+  assert.deepEqual(grandchild.followers, ['bob']);
+  assert.equal(needsPerson(child, 'bob'), true);
+
+  // Bob leaves, cid joins as manager and on the team.
+  let r = await callApi(ctx('ann'), 'POST', `/api/tasks/${t.id}/bot`, { team: ['cid'], manager: 'cid' });
+  assert.equal(r.status, 200, JSON.stringify(r.body));
+  assert.deepEqual(store.getTask(child.id)!.followers, ['cid']);
+  assert.deepEqual(store.getTask(grandchild.id)!.followers, ['cid']);
+  assert.equal(needsPerson(store.getTask(child.id)!, 'bob'), false);
+  assert.equal(needsPerson(store.getTask(child.id)!, 'cid'), true);
+
+  // The manager changes back to bob while cid stays on the team.
+  r = await callApi(ctx('ann'), 'POST', `/api/tasks/${t.id}/bot`, { team: ['cid', 'bob'], manager: 'bob' });
+  assert.equal(r.status, 200, JSON.stringify(r.body));
+  assert.deepEqual(store.getTask(child.id)!.followers, ['bob', 'cid']);
+  assert.deepEqual(store.getTask(grandchild.id)!.followers, ['bob', 'cid']);
+
+  // The Bot ends: the tasks it started follow no one from it any more.
+  r = await callApi(ctx('ann'), 'POST', `/api/tasks/${t.id}/bot`, { off: true });
+  assert.equal(r.status, 200, JSON.stringify(r.body));
+  assert.equal(store.getTask(child.id)!.followers, undefined);
+  assert.equal(store.getTask(grandchild.id)!.followers, undefined);
+});
+
 // The offer as a card in the Bot's chat (proposal kind "takeover"): only the person it is offered to sees and answers it.
 const cards = (id: string) => store.getEvents(id).filter((e) => e.kind === 'ask' && e.proposal?.kind === 'takeover') as Extract<ReturnType<typeof store.getEvents>[number], { kind: 'ask' }>[];
 const openCards = (id: string) => cards(id).filter((e) => !e.answered && !e.closed);
