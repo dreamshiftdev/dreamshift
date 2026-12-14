@@ -12,7 +12,7 @@ import { I } from "./icons.tsx";
 import { CloseButton, Surface, keyAway } from './surface.tsx';
 import { RowMenu, rowMenuOpen } from './RowMenu.tsx';
 import { clientOs, computerName } from "./device.ts";
-import { isTyping } from './typing.ts';
+import { inOverlay, isTyping } from './typing.ts';
 import { Badge, Dot, Notice, Segmented, Skeleton, Switch, Kbd, Shimmer } from "./ui.tsx";
 import { getLang, t, useT, useTN } from './i18n.ts';
 import { buttonClass } from './ui/classes.ts';
@@ -642,7 +642,7 @@ export function MacDialog({ onClose, onImport, top, thisComputer }: { onClose: (
   }, []);
   useEffect(() => {
     const on = (e: KeyboardEvent) => {
-      if (keyAway()) return;
+      if (keyAway() || inOverlay(e)) return;
       // An open ⓘ card takes Esc first (it closes only the card).
       if (e.key !== "Escape" || rowMenuOpen() || document.querySelector(".infotip.open")) return;
       e.preventDefault();
