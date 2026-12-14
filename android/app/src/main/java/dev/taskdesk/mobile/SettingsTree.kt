@@ -2,7 +2,7 @@ package dev.taskdesk.mobile
 
 /**
  * Android's Settings as a plain list: the profile entry, the root's groups and sections in their order, and for every
- * page (Profile, Sessions, Notifications, Voice, App, AI providers, Memory, Connectors, Passwords and keys, Keys, Agent
+ * page (Profile, Sessions, Notifications, Voice, App, AI providers, Memory, Connectors, Passwords and keys (Keys inside it), Agent
  * browser, Chat apps, Webhooks, Your computer, Environments, Maintenance, AI cost, Team) their group
  * titles and row labels in order. web/settings.cases.json
  * is the spec (the same Settings on web, iPhone and Android; web/settingstree.ts and ios/Taskdesk/SettingsTree.swift keep
@@ -12,7 +12,8 @@ package dev.taskdesk.mobile
  * Runtime conditions (the demo, a single computer, a paired computer) may hide an entry, never move or rename it.
  */
 object SettingsTree {
-    data class Section(val id: String, val label: String, val group: String) {
+    /** `parent`: a page inside that section (the spec's `parent`, Keys in Passwords and keys), not a row of the list. */
+    data class Section(val id: String, val label: String, val group: String, val parent: String? = null) {
         /** The tr() key of the label: the label itself, or with a context where its plain English key means something
          *  else elsewhere ("Voice" the section, as the web's `labelKey` in web/settingstree.ts). */
         val key: String get() = when (id) {
@@ -40,7 +41,7 @@ object SettingsTree {
         Section("usage", "AI cost", "AI agents"),
         Section("connectors", "Connectors", "Connections"),
         Section("passwords", "Passwords and keys", "Connections"),
-        Section("secrets", "Keys", "Connections"),
+        Section("secrets", "Keys", "Connections", parent = "passwords"),
         Section("browser", "Agent browser", "Connections"),
         Section("chats", "Chat apps", "Connections"),
         Section("webhooks", "Webhooks", "Connections"),
@@ -55,7 +56,11 @@ object SettingsTree {
     val moved = mapOf("general" to "places", "features" to "app", "phone" to "places", "network" to "places")
 
     fun section(id: String): Section = sections.first { it.id == (moved[id] ?: id) }
-    fun sectionsIn(group: String): List<Section> = sections.filter { it.group == group }
+    /** The rows of one group in the list: a page inside another section (`parent`) is not one of them. */
+    fun sectionsIn(group: String): List<Section> = sections.filter { it.group == group && it.parent == null }
+
+    /** The tr() key of a page's row: the label, or the section's key when the row opens a page inside (Keys). */
+    fun rowKey(label: String): String = if (label == Passwords.KEYS) section("secrets").key else label
 
     /** Settings › Profile (ProfilePage): who you are. */
     object Profile {
@@ -204,6 +209,8 @@ object SettingsTree {
     object Passwords {
         /** The module's switch on top (web/features.ts "passwords"), a server only. */
         const val MODULE = "Passwords"
+        /** The row that opens Keys (SecretsPage): a page inside Passwords and keys on every app, under the switch. */
+        const val KEYS = "Keys"
         const val VAULTS = "Your vaults"
         const val CONNECTED_MANAGERS = "Connected password managers"
         const val CONNECT_MANAGER = "Connect a password manager"
@@ -221,7 +228,7 @@ object SettingsTree {
         const val WEBSITE_LOGINS = "Website logins"
         const val COPY_IN = "Copy a connected vault in"
         val groups = listOf(
-            Group("", listOf(MODULE)),
+            Group("", listOf(MODULE, KEYS)),
             Group(VAULTS, listOf(NEW_VAULT, IMPORT)),
             Group(DEVICES, listOf(PHONE, COMPUTERS, WEBSITE_LOGINS)),
             Group(COPY_IN, emptyList()),
@@ -332,7 +339,7 @@ object SettingsTree {
         val groups = listOf(Group("", listOf(ASSISTANT, WHATSAPP, TELEGRAM, SLACK, DISCORD, EMAIL)))
     }
 
-    /** Settings › Keys (SecretsPage). */
+    /** Settings › Passwords and keys › Keys (SecretsPage). */
     object Secrets {
         const val NEW_KEY = "New key"
         const val NEEDS_YOU = "Needs you"
@@ -418,6 +425,6 @@ object SettingsTree {
     /** Every English key of the tree (the test checks each has German). */
     val keys: Set<String> get() = buildSet {
         add(profile.label); if (PROFILE_SUB.isNotEmpty()) add(PROFILE_SUB); addAll(groups); sections.forEach { add(it.key) }
-        pages.values.flatten().forEach { g -> if (g.title.isNotEmpty()) add(g.title); addAll(g.rows) }
+        pages.values.flatten().forEach { g -> if (g.title.isNotEmpty()) add(g.title); g.rows.forEach { add(rowKey(it)) } }
     }
 }

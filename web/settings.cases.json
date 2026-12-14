@@ -1,5 +1,5 @@
 {
-  "about": "One Settings for every Taskdesk app. The desktop/web Settings is the basis: the same groups, sections, order and labels on web, iPhone and Android. Each app keeps its own list in code (web/settingstree.ts, ios/Taskdesk/SettingsTree.swift, android/.../SettingsTree.kt) and a test in each app checks it against this file, so a change here fails every app until all of them follow. `on` lists the apps that show a section or row; one that is left out says why in `why` (`later`: not built there yet, see `.claude/rules/settings-parity.md`). Runtime conditions (shared server, admin, a feature switch, the demo) are not part of this file: an app may hide an entry at runtime, never move or rename it. Labels are the English source texts (tr keys).",
+  "about": "One Settings for every Taskdesk app. The desktop/web Settings is the basis: the same groups, sections, order and labels on web, iPhone and Android. Each app keeps its own list in code (web/settingstree.ts, ios/Taskdesk/SettingsTree.swift, android/.../SettingsTree.kt) and a test in each app checks it against this file, so a change here fails every app until all of them follow. `parent` makes a section a page inside another one: it keeps its id, label and page here, but is not a row of the list; its parent's page has a row that opens it (Keys inside Passwords and keys). `on` lists the apps that show a section or row; one that is left out says why in `why` (`later`: not built there yet, see `.claude/rules/settings-parity.md`). Runtime conditions (shared server, admin, a feature switch, the demo) are not part of this file: an app may hide an entry at runtime, never move or rename it. Labels are the English source texts (tr keys).",
   "groups": ["Preferences", "AI agents", "Connections", "Taskdesk"],
   "profile": { "id": "profile", "label": "Profile settings", "sub": "", "on": ["web", "ios", "android"] },
   "sections": [
@@ -14,7 +14,7 @@
     { "id": "connectors", "label": "Connectors", "group": "Connections", "on": ["web", "ios", "android"] },
     { "id": "connector-github", "label": "GitHub", "group": "Connections", "on": ["web"], "why": "GitHub's sign-in, the GitHub App and its repositories are set up on a computer; the phone apps show GitHub as a row of Connectors" },
     { "id": "passwords", "label": "Passwords and keys", "group": "Connections", "on": ["web", "ios", "android"] },
-    { "id": "secrets", "label": "Keys", "group": "Connections", "on": ["web", "ios", "android"] },
+    { "id": "secrets", "label": "Keys", "group": "Connections", "parent": "passwords", "on": ["web", "ios", "android"] },
     { "id": "browser", "label": "Agent browser", "group": "Connections", "on": ["web", "ios", "android"] },
     { "id": "chats", "label": "Chat apps", "group": "Connections", "on": ["web", "ios", "android"] },
     { "id": "webhooks", "label": "Webhooks", "group": "Connections", "on": ["web", "ios", "android"] },
@@ -137,7 +137,8 @@
     ],
     "passwords": [
       { "title": "", "rows": [
-        { "label": "Passwords" }
+        { "label": "Passwords" },
+        { "label": "Keys" }
       ] },
       { "title": "Your vaults", "on": ["web", "ios", "android"], "rows": [
         { "label": "New vault" },
