@@ -5507,11 +5507,11 @@ export function App() {
   };
   const previewHereRef = useRef(previewHere);
   previewHereRef.current = previewHere;
-  // "In the app" (links.ts `openLinkAs` 'app'): the link opens in the preview next to the open task's chat. Only the
-  // desktop app's webview shows any site (a browser's iframe is refused by most); without an open task it is not
-  // taken and the link opens in a new tab.
+  // "Preview" (links.ts `openLinkAs` 'app'): the link opens in the preview next to the open task's chat. The desktop
+  // app's webview shows any site; a browser's iframe shows only sites that allow framing. Without an open task it is
+  // not taken and the link opens in a new tab.
   const appLinkHere = (url: string) => {
-    if (!task || !inElectron) return false;
+    if (!task) return false;
     setBrowserOpen(null);
     setPreviewFor(task.id, { label: "", url });
     return true;
