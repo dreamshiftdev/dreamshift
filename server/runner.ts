@@ -132,6 +132,24 @@ const judging = new Map<string, AbortController>();
 const stoppedAt = new Map<string, number>();
 /** The task was stopped after `at`: a voice message (or one waiting behind it) sent before that is not read by a session. */
 const stoppedSince = (taskId: string, at: number) => (stoppedAt.get(taskId) ?? 0) > at;
+/** Messages on their way into a turn (#3032): a reply whose files are still copied (deliver), the ones Send now waits for
+ *  the engine to give back (sendNowOne). They sit in no inbox list meanwhile; Stop takes them from here. */
+const onTheWay = new Map<string, Set<{ msgs: readonly Pushed[]; stopped: boolean }>>();
+/** Runs work with these messages on their way; stopped: a Stop took them meanwhile (they left the chat). */
+async function onItsWay<T>(taskId: string, msgs: readonly Pushed[], work: () => Promise<T>): Promise<{ value: T; stopped: boolean }> {
+  const entry = { msgs, stopped: false };
+  const set = onTheWay.get(taskId) ?? new Set();
+  onTheWay.set(taskId, set.add(entry));
+  try {
+    const value = await work();
+    return { value, stopped: entry.stopped };
+  } finally {
+    set.delete(entry);
+    if (!set.size && onTheWay.get(taskId) === set) onTheWay.delete(taskId);
+  }
+}
+/** Messages a Cancel is taking out while the engine answers (cancelQueued): Stop leaves them to it. Event ids. */
+const cancelling = new Set<string>();
 /** The person stopped this turn and it is shutting down. A Send now aborts a turn too, with `sendNow` set. */
 const isStopped = (run: Pick<Run, 'abort' | 'sendNow'>) => run.abort.signal.aborted && !run.sendNow;
 /** Who stopped a task (activity.ts), for its "Stopped" row. */
@@ -1510,7 +1528,10 @@ async function deliver(task: Task, ev: ChatEvent, text: string, agentText: strin
       }
       // Multiplayer: files attached to a reply are copied to the owner, as at the start of a turn.
       const owner = isMultiplayer() && task.owner ? getPerson(task.owner) : undefined;
-      const text2 = await uploadsForSession(task, placeOf(task), owner ?? null, forAgent, incog, [from]);
+      const { value: text2, stopped } = await onItsWay(taskId, [{ text: forAgent, evIds: [ev.id] }], () => uploadsForSession(task, placeOf(task), owner ?? null, forAgent, incog, [from]));
+      // Stop came while the files were copied: the message left the chat (a voice message transcribed again shows
+      // Stopped), and no turn reads it.
+      if (stopped) return;
       // The turn ended while the files were copied: the message goes to the turn running now, or starts the next one.
       // Engines without live messages (Codex, Antigravity, ACP agents) close the inbox when their turn starts: there a
       // closed inbox is a working turn, and the message waits in it for the next turn (`late`). A second turn next to
@@ -5129,7 +5150,10 @@ function giveBackUnread(taskId: string, run: Run | undefined) {
   // Messages a turn left for the next one (Task.unread: no usable account, a crash retry, #3033): Stop gives them back too.
   const held = getTask(taskId)?.unread ?? [];
   if (held.length) updateTask(taskId, { unread: [] });
-  dropUnread(taskId, [...held, ...(run ? run.inbox.takeAll() : [])]);
+  const way = [...(onTheWay.get(taskId) ?? [])];
+  for (const w of way) w.stopped = true;
+  // Not a message a Cancel is taking out: that Cancel stands (cancelQueued).
+  dropUnread(taskId, [...held, ...(run ? run.inbox.takeAll() : []), ...way.flatMap((w) => w.msgs)].filter((p) => !p.evIds.some((id) => cancelling.has(id))));
 }
 
 export function stop(taskId: string, by?: ActBy) {
@@ -5507,8 +5531,15 @@ export async function cancelQueued(taskId: string, eventId: string) {
     } else if (ev.uuid && run.inbox.unpush(ev.uuid)) ok = true;
     else if (ev.uuid && run.inbox.unread.has(ev.uuid) && run.q) {
       const q = run.q as unknown as { cancelAsyncMessage(uuid: string): Promise<boolean> };
-      ok = await cancelOwn(run, q, ev.uuid);
+      cancelling.add(eventId);
+      try {
+        ok = await cancelOwn(run, q, ev.uuid);
+      } finally {
+        cancelling.delete(eventId);
+      }
       if (ok) run.inbox.unread.delete(ev.uuid);
+      // Stop came while the engine answered: no session reads it, and the Cancel stands.
+      if (!ok && isStopped(run)) ok = true;
     }
     // The turn may have waited only for this message: it can end now.
     if (ok) closeWhenSettled(run);
@@ -5674,7 +5705,13 @@ async function sendNowOne(taskId: string, eventId: string) {
   const moved: Pushed[] = [];
   const kept: Pushed[] = [];
   // All at once: during a compaction each answer waits its full time.
-  const back = await Promise.all(list.map(([uuid, p]) => takeBack(taskId, run, q, uuid, p)));
+  const { value: back, stopped } = await onItsWay(
+    taskId,
+    list.map(([, p]) => p),
+    () => Promise.all(list.map(([uuid, p]) => takeBack(taskId, run, q, uuid, p))),
+  );
+  // Stop came while the engine gave the messages back: they left the chat, and no turn reads them.
+  if (stopped) return;
   for (const [i, [uuid, p]] of list.entries()) {
     const ok = back[i];
     if (!ok) {

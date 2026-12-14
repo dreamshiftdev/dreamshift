@@ -67,6 +67,13 @@ const step = () => {
     result('success');
   }, 50);
 };
+const cancel = (m) => {
+  const i = pending.findIndex((p) => p.uuid === m.request.message_uuid);
+  // Like Claude Code: a message taken back ends with a "cancelled" lifecycle before the answer comes.
+  if (i >= 0) { ev('cancel:' + pending[i].message.content); out({ type: 'command_lifecycle', command_uuid: pending[i].uuid, state: 'cancelled', session_id: sid, uuid: 'l-' + Math.random() }); pending.splice(i, 1); }
+  out({ type: 'control_response', response: { subtype: 'success', request_id: m.request_id, response: { cancelled: i >= 0 } } });
+};
+let heldCancel = 0, ended = false;
 readline.createInterface({ input: process.stdin }).on('line', (line) => {
   const m = JSON.parse(line);
   if (m.type === 'control_request' && m.request?.subtype === 'initialize') {
@@ -74,11 +81,13 @@ readline.createInterface({ input: process.stdin }).on('line', (line) => {
   } else if (m.type === 'control_request' && m.request?.subtype === 'cancel_async_message' && fs.existsSync(L + '/' + unit + '.compacting')) {
     // A compaction: Claude Code holds the queued messages and answers only when it is over, without giving them back.
     const t = setInterval(() => { if (fs.existsSync(L + '/' + unit + '.compacting')) return; clearInterval(t); out({ type: 'control_response', response: { subtype: 'success', request_id: m.request_id, response: { cancelled: false } } }); }, 50);
+  } else if (m.type === 'control_request' && m.request?.subtype === 'cancel_async_message' && fs.existsSync(L + '/' + unit + '.holdcancel')) {
+    // <unit>.holdcancel: the answer waits until the file is gone, also after the input closed (a Stop meanwhile).
+    if (!heldCancel) ev('cancel-held');
+    heldCancel++;
+    const t = setInterval(() => { if (fs.existsSync(L + '/' + unit + '.holdcancel')) return; clearInterval(t); cancel(m); if (--heldCancel === 0 && ended) process.exit(0); }, 50);
   } else if (m.type === 'control_request' && m.request?.subtype === 'cancel_async_message') {
-    const i = pending.findIndex((p) => p.uuid === m.request.message_uuid);
-    // Like Claude Code: a message taken back ends with a "cancelled" lifecycle before the answer comes.
-    if (i >= 0) { ev('cancel:' + pending[i].message.content); out({ type: 'command_lifecycle', command_uuid: pending[i].uuid, state: 'cancelled', session_id: sid, uuid: 'l-' + Math.random() }); pending.splice(i, 1); }
-    out({ type: 'control_response', response: { subtype: 'success', request_id: m.request_id, response: { cancelled: i >= 0 } } });
+    cancel(m);
   } else if (m.type === 'control_request' && m.request?.subtype === 'interrupt') {
     out({ type: 'control_response', response: { subtype: 'success', request_id: m.request_id, response: {} } });
     if (stepping) { ev('interrupt-lost'); return; }
@@ -93,7 +102,7 @@ readline.createInterface({ input: process.stdin }).on('line', (line) => {
     else startTurn(m);
   }
 });
-process.stdin.on('end', () => { ev('end'); process.exit(0); });
+process.stdin.on('end', () => { ev('end'); ended = true; if (!heldCancel) process.exit(0); });
 `,
 );
 // The wrapper: start runs the fake Claude Code; each session of a unit gets its own number (FAKE_UNIT = unit.N).
@@ -126,6 +135,7 @@ fs.writeFileSync(path.join(data, 'settings.json'), JSON.stringify({ name: 'Serve
 const store = await import('./store.ts');
 const { send, sendNow, stop, isRunning } = await import('./runner.ts');
 const { unitForTask } = await import('./runas.ts');
+const { giveBack } = await import('./giveback.ts');
 process.on('exit', () => fs.rmSync(dir, { recursive: true, force: true }));
 
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -235,6 +245,44 @@ test('Stop right after Send now: the messages it held back leave the chat', asyn
   // Then
   assert.deepEqual({ shown: ['B', 'C'].filter((m) => !!userEv(t.id, m)), backFor: store.getTask(t.id)?.backFor }, { shown: [], backFor: ['sam'] });
   await until('no turn runs', () => !isRunning(t.id));
+});
+
+test('Stop while Send now waits for the engine: no turn reads the message', async () => {
+  // Given: Send now on A asks the engine to give A, B and C back, and the engine has not answered yet.
+  const t = newTask();
+  const unit = unitForTask(t.id);
+  await queueThree(t, unit);
+  fs.writeFileSync(path.join(log, `${unit}.0.holdcancel`), '');
+  const going = sendNow(t.id, userEv(t.id, 'A').id);
+  await until('Send now asked the engine', () => events(unit, 0).includes('cancel-held'));
+  // When: Stop, then the engine answers.
+  stop(t.id);
+  fs.rmSync(path.join(log, `${unit}.0.holdcancel`));
+  await going;
+  await until('the stopped turn ended, or a next one started', () => !isRunning(t.id) || events(unit, 1).length > 0);
+  await new Promise((r) => setTimeout(r, 500)); // allow: nothing may start
+  // Then
+  assert.deepEqual({ read: [1, 2].flatMap((k) => reads(unit, k)), shown: ['A', 'B', 'C'].filter((m) => !!userEv(t.id, m)) }, { read: [], shown: [] });
+  stop(t.id);
+});
+
+test('Stop while a Cancel waits for the engine: the Cancel stands', async () => {
+  // Given: Cancel on A asks the engine to give it back, and the engine has not answered yet.
+  const t = newTask();
+  const unit = unitForTask(t.id);
+  await queueThree(t, unit);
+  fs.writeFileSync(path.join(log, `${unit}.0.holdcancel`), '');
+  const { cancelQueued } = await import('./runner.ts');
+  const cancelling = cancelQueued(t.id, userEv(t.id, 'A').id).catch((e: Error) => e.message);
+  await until('the Cancel asked the engine', () => events(unit, 0).includes('cancel-held'));
+  // When: Stop, then the engine answers.
+  stop(t.id);
+  const back = giveBack(t.id, 'sam');
+  fs.rmSync(path.join(log, `${unit}.0.holdcancel`));
+  await cancelling;
+  await until('A left the chat', () => !userEv(t.id, 'A'));
+  // Then: A is cancelled, not given back; B and C are.
+  assert.deepEqual({ back, shown: ['A', 'B', 'C'].filter((m) => !!userEv(t.id, m)) }, { back: ['B', 'C'], shown: [] });
 });
 
 test('send now right after a turn started waits for its first step, then stops it', async () => {

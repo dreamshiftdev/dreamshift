@@ -132,7 +132,8 @@ cmd=$1; shift
 if [ "$cmd" = stop ]; then exit 0; fi
 user=$1 mode=$2 unit=$3; shift 3
 # The orchestrator's judge starts as a turn ends: it must write nothing.
-case "$unit" in td-judge-*) exit 0 ;; esac
+# A reply's file copy (td-up-*): it waits while up-hold exists.
+case "$unit" in td-judge-*) exit 0 ;; td-up-*) touch "$L/up-started"; while [ -e "$L/up-hold" ]; do sleep 0.05; done; cat > /dev/null; exit 0 ;; esac
 if [ "$mode" = codex ]; then
   case "$*" in *"login status") echo "Logged in using ChatGPT"; exit 0;; *"mcp list --json") echo '[]'; exit 0;; *app-server*) exit 1;; esac
 fi
@@ -353,6 +354,26 @@ describe('a message after Stop', { concurrency: true }, () => {
       await finish(engine, id, unit);
     });
   }
+
+  test('claude: a reply whose files are still copied at Stop never runs', async () => {
+    // Given: a reply of sam with a file; the copy to the owner waits.
+    const { id, unit } = await working('claude');
+    const file = path.join(data, 'uploads', 'people', 'sam', 'notes.txt');
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, 'notes');
+    fs.writeFileSync(path.join(log, 'up-hold'), '');
+    void send(id, `see the notes\n\nAttached files (open them with the Read tool):\n- ${file}`, 'continue', 'person', undefined, SAM);
+    await until('the copy started', () => fs.existsSync(path.join(log, 'up-started')));
+    // When: Stop, then the copy ends.
+    stop(id);
+    const inChat = store.getEvents(id).some((e) => e.kind === 'user' && e.text.startsWith('see the notes'));
+    fs.rmSync(path.join(log, 'up-hold'));
+    await until('the Stopped row', () => stoppedRows(id) === 1);
+    await new Promise((r) => setTimeout(r, 500)); // allow: nothing may start
+    // Then
+    assert.deepEqual({ inChat, read: allReads('claude', unit).filter((r) => r.includes('see the notes')) }, { inChat: false, read: [] });
+    await finish('claude', id, unit);
+  });
 
   test('codex: answering a card after Stop keeps the Stopped row and runs the answer once', async () => {
     // Given: Stop while a card of the agent is open.
