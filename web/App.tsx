@@ -410,9 +410,11 @@ export function App() {
     return () => clearInterval(t);
   }, []);
   // ?task=<id>: open on that task (the Mac app's private window after New task › Private).
+  const openedTaskUrl = useRef(false);
   const [selected, setSelected] = useState<string | null>(() => {
     const q = new URLSearchParams(location.search).get("task");
     if (q) {
+      openedTaskUrl.current = true;
       history.replaceState(null, "", location.pathname + location.hash);
       return q;
     }
@@ -1034,7 +1036,7 @@ export function App() {
   // Phone width: one page at a time, like the iPhone app. The list (Tasks or To-dos) with a bottom bar, or the open
   // task's chat with a back chevron. `phoneChat`: the chat (or New task) is the page on screen.
   const phone = useMedia("(max-width: 700px)");
-  const [phoneChat, setPhoneChat] = useState(false);
+  const [phoneChat, setPhoneChat] = useState(() => openedTaskUrl.current);
   const [phoneTab, setPhoneTab] = useState<"tasks" | "todos">("tasks");
   const models = useModels();
   // A short note at the bottom; `undo`: it gets an Undo button (the same as Z) and stays a little longer.
@@ -3886,9 +3888,15 @@ export function App() {
   /** The panel's × at the right: the column goes, its tabs come back with the next open (+, a tool's key). */
   const hideTaskPanel = useCallback(() => {
     const t = openTaskRef.current;
-    if (t) changePanel(t, hidePanel);
+    if (t) {
+      // A panel with no tab of the task's own that shows only the docked browser (it shows on every task): hiding the
+      // task's panel alone changed nothing on screen, so the × closes (parks) the browser too.
+      const own = (panelAllRef.current.get(t) ?? panelDefault(t)).tabs.filter((id) => toolThereRef.current(id));
+      if (!own.length) setBrowserOpen(null);
+      changePanel(t, hidePanel);
+    }
     setLauncher(false);
-  }, [changePanel]);
+  }, [changePanel, panelDefault]);
   /** + (and ⌘K): the launcher. A closed panel opens first, with its tabs or, without any, the launcher in its middle. */
   const openLauncher = useCallback(() => {
     const t = openTaskRef.current;
@@ -5853,6 +5861,8 @@ export function App() {
         e.preventDefault();
         fn();
       };
+      // Resolve B here after the G sequences so the stack's Overview does not swallow G B.
+      const stackOverview = sk === "b" ? document.querySelector<HTMLButtonElement>(".stack-overview-toggle") : null;
       // ⇧1–9 ticks an option or next step of the newest card, ⇧↵ sends the ticked ones together (Chat.tsx usePicks).
       // By key position (e.code). Where ⇧7 types "/" (German and other layouts), "/" opens the search first: option 7 is a click there.
       // ⌥1–9 asks the agent to explain an option or next step of the newest card, without picking it (Chat.tsx ExplainBtn).
@@ -5903,11 +5913,12 @@ export function App() {
       else if ((k === "r" || e.key === "Enter") && task && !LIST_PAGES.has(routeRef.current.page)) act(openComposer);
       else if (k === "e") act(() => void archive());
       else if (k === "q" && task) act(() => window.dispatchEvent(new Event("taskdesk:ask")));
+      else if (stackOverview?.getClientRects().length) act(() => stackOverview.click());
       else if (k === "a" && task) act(() => window.dispatchEvent(new Event(QUOTE_MSG)));
       else if (k === "z") act(() => void undo());
       else if (e.shiftKey && (e.key === "ArrowLeft" || e.key === "ArrowRight") && sideTabs.length) act(() => stepSideChat(e.key === "ArrowLeft" ? -1 : 1));
       else if (k === "n" && mainTask && !creating) act(() => void newSideChat());
-      else if (e.key === "ArrowRight" && toastRef.current?.next) act(toastNext);
+      else if (e.key === "ArrowRight" && toastRef.current?.next && !document.querySelector(".stack-card")?.getClientRects().length) act(toastNext);
       else if (k === "h" && task && task.status !== "archived")
         act(() => !denied(task, "remind") && setRemind(true));
       else if (sk === "O" && mp) act(toggleOnlyMine);
@@ -6749,6 +6760,7 @@ export function App() {
       onRetryUnsent={(evId) => void retryUnsent(task.id, evId).catch((e: Error) => !(e instanceof KeptUnsent) && flash(tr("Not sent: {error}", { error: e.message })))}
       onDiscardUnsent={(evId) => discardUnsent(task.id, evId)}
       onArchive={() => void archive()}
+      onUndo={() => void undo()}
       onBack={phone ? () => setPhoneChat(false) : undefined}
       onNext={(i, note) => void pickNext(i, note)}
       onPick={pick}
@@ -6910,6 +6922,8 @@ export function App() {
   ) : designPage ? (
     <DesignGallery onBack={() => closePage("design")} />
   ) : null;
+  const stackOwnsArrows = !!(toast?.next && task && !creating && !pageView && !(botsBoard && botsShown) && (!phone || phoneChat) &&
+    dockOf(events[task.id] ?? [], task.status !== "archived", myId()).stack);
   const sideHere = todosShown && !pageView;
   const sideSplit = sideHere;
   // The right panel: not beside a page (Later, Scheduled, a Bot's settings, …), which takes the chat's place.
@@ -7945,7 +7959,13 @@ export function App() {
         }}
       />
       <ClipToast flash={flash} />
-      {toast && <Toast toast={toast} onUndo={() => { setToast(null); void undo(); }} onOpen={toastOpen} onNext={toastNext} />}
+      {toast && <Toast
+        toast={toast}
+        nextShortcut={!stackOwnsArrows}
+        onUndo={() => { setToast(null); void undo(); }}
+        onOpen={toastOpen}
+        onNext={toastNext}
+      />}
       {updFeed && !updHidden && !(updateReady && updFeed.phase !== "failed") && (
         <UpdatePanel
           feed={updFeed}
