@@ -6,6 +6,7 @@
 import { CATALOG } from "./connectorCatalog.ts";
 import type { SettingsId } from "./Settings.tsx";
 import { t } from "./i18n.ts";
+import { SIDE_ROW_NAME, SIDE_ROWS } from "./sidehide.ts";
 
 /** Where a row shows: only on a server, only on a Mac's own service, only with several people, only alone, only in the desktop app. */
 export type Only = "server" | "mac" | "mp" | "single" | "electron";
@@ -107,6 +108,8 @@ export const SETTINGS_INDEX: SettingsEntry[] = [
   { section: "app", label: "App", words: "app language developer links help tour privacy" }, // i18n-ignore
   { section: "app", label: "Language", words: "english german deutsch sprache ui language translate" }, // i18n-ignore
   { section: "app", label: "Developer tools", words: "developer coding code git folders branches terminal changes places models compact programmer" }, // i18n-ignore
+  { section: "app", label: "Sidebar", words: "hidden rows hide show unhide restore navigation" }, // i18n-ignore
+  ...SIDE_ROWS.map((row): SettingsEntry => ({ section: "app", label: SIDE_ROW_NAME[row], group: "Sidebar", words: "sidebar hide show unhide restore" })), // i18n-ignore
   { section: "app", label: "Links", words: "open links browser" }, // i18n-ignore
   { section: "app", label: "Open links in", group: "Links", words: "links browser server browser this device ask", only: ["server"] }, // i18n-ignore
   { section: "app", label: "Help" }, // i18n-ignore

@@ -6160,6 +6160,11 @@ export function App() {
               </SetRow>
               {featureSwitch("developer")}
             </SetGroup>
+            <SetGroup title={tr("Sidebar")} note={tr("These switches control which rows can appear in the sidebar on this device.")}>
+              {SIDE_ROWS.map((row) => (
+                <SetSwitch key={row} label={SIDE_ROW_NAME[row]} on={sideShown(row)} onChange={(on) => hideSideRow(row, !on)} />
+              ))}
+            </SetGroup>
             {server && (
             <SetGroup title={tr("Links")}>
                 <SetRow label={tr("Open links in")} tip={tr("Where a link on a card or in a message opens; ⌥-click asks again")}>

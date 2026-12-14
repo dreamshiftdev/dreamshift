@@ -17,6 +17,8 @@ export const DE_APP: Record<string, string> = {
   'Hide in the sidebar · ⌘K brings it back': 'In der Seitenleiste ausblenden · ⌘K holt es zurück',
   'Hidden rows': 'Ausgeblendete Zeilen',
   'Show {name} in the sidebar': '{name} in der Seitenleiste einblenden',
+  'Sidebar': 'Seitenleiste',
+  'These switches control which rows can appear in the sidebar on this device.': 'Diese Schalter legen fest, welche Zeilen auf diesem Gerät in der Seitenleiste erscheinen können.',
   'Taskdesk is up to date here': 'Taskdesk ist hier auf dem neuesten Stand',
   'This copy does not update itself: use the AppImage, or the .deb or .rpm': 'Diese Kopie aktualisiert sich nicht selbst: nutze das AppImage oder das .deb oder .rpm',
   'This copy does not update itself: install Taskdesk with TaskdeskSetup.exe': 'Diese Kopie aktualisiert sich nicht selbst: installiere Taskdesk mit TaskdeskSetup.exe',

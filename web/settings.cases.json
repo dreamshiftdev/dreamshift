@@ -80,6 +80,13 @@
         { "label": "Language", "on": ["web", "ios", "android"] },
         { "label": "Developer tools" }
       ] },
+      { "title": "Sidebar", "on": ["web"], "why": "the desktop sidebar and its device-local visibility settings only exist in the web and desktop apps", "rows": [
+        { "label": "Later", "on": ["web"] },
+        { "label": "Scheduled", "on": ["web"] },
+        { "label": "Inbox", "on": ["web"] },
+        { "label": "To-dos", "on": ["web"] },
+        { "label": "Bots", "on": ["web"] }
+      ] },
       { "title": "Links", "rows": [
         { "label": "Open links in", "on": ["web", "ios", "android"] }
       ] },
