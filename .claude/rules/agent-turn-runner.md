@@ -24,4 +24,4 @@ Streamed text: the main thread's `stream_event` text pieces go to the apps as `d
 
 Codex reports a failed turn in its JSON event stream before the CLI exits. Keep that reason across normal and reattached turns. Workspace credit exhaustion follows the provider quota fallback flow.
 
-After an engine failure, an ordinary task switches to the next eligible subscription and continues with its chat history. If all fail, the task waits for automatic recovery. Each failed provider cools down for five minutes for that task. Other tasks can still use it.
+After an engine failure, an ordinary task switches to the next eligible subscription and continues with its chat history. If all fail, the task waits for automatic recovery. Each failed provider cools down for five minutes for that task. Other tasks can still use it. If no configured subscription of the owner fits the task (for example, only API-key providers), the task shows the error at once instead of waiting. Tests: `noaccount.test.ts`, `runner.test.ts`.

@@ -4068,7 +4068,13 @@ async function settleTurn(taskId: string, run: Run) {
       await runTurn(getTask(taskId)!, text, 'continue', 'system');
       return;
     }
-    failedProviderRetry = { from, reason, providerRetryAt };
+    const owner = task.owner ?? null;
+    // Only wait in pending: 'limit' when a configured subscription could later take over via resumeOnFallback()
+    // (looksReady avoids a network call here). Without any eligible subscription (e.g. API-key-only setups), show the error now.
+    const canRecover = subscriptionsFor(owner).some(
+      (p) => fitsPlace(p, task) && (!isMultiplayer() || can(engineOf(p), 'sharedServer')) && looksReady(p, owner),
+    );
+    if (canRecover) failedProviderRetry = { from, reason, providerRetryAt };
   }
   if (outcome.error) {
     // The session is gone: the next turn (the retry below, or the person's Resume) starts a new one with the

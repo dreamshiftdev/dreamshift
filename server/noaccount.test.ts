@@ -143,3 +143,29 @@ test('second user with no account when another user has an unshared private Clau
     if (taskId) store.updateTask(taskId, { status: 'archived' });
   }
 });
+
+test('non-subscription provider error with no eligible subscription shows the error instead of waiting forever', async () => {
+  fs.writeFileSync(path.join(data, 'providers.json'), JSON.stringify([
+    { id: 'or-only', kind: 'openrouter', name: 'OpenRouter', baseUrl: 'http://127.0.0.1:9', key: 'OPENROUTER_API_KEY', models: ['z-ai/glm-5.4'] },
+  ]));
+  const { writeProviderKey } = await import('./tokenstore.ts');
+  writeProviderKey('sam', 'OPENROUTER_API_KEY', 'or-test-key');
+  let taskId: string | undefined;
+  try {
+    const task = store.createTask({ prompt: 'p', cwd: work, model: 'z-ai/glm-5.4', provider: 'or-only', owner: 'sam', createdBy: { kind: 'person', person: 'sam' } });
+    taskId = task.id;
+    await send(task.id, 'hello', 'continue', 'person', undefined, { person: 'sam' });
+    const after = store.getTask(task.id)!;
+    assert.equal(after.provider, 'or-only');
+    assert.equal(after.pending, 'error', 'cannot auto-recover without any subscription, so show the error');
+    assert.equal(after.providerRetryAt ?? null, null, 'no cooldown stored when nothing can recover it');
+    const events = store.getEvents(task.id);
+    const err = events.find((e) => e.kind === 'error');
+    assert.ok(err?.kind === 'error' && /exited with code 1/.test(err.text), `expected turn error event, got: ${JSON.stringify(err)}`);
+    assert.ok(!events.some((e) => e.kind === 'status' && e.text.includes('Taskdesk will continue when a provider is ready')), 'does not promise automatic recovery');
+  } finally {
+    fs.rmSync(path.join(data, 'providers.json'), { force: true });
+    fs.rmSync(path.join(dir, 'secrets', 'providers', 'sam'), { recursive: true, force: true });
+    if (taskId) store.updateTask(taskId, { status: 'archived' });
+  }
+});

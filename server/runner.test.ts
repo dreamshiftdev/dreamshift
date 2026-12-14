@@ -1152,6 +1152,33 @@ test('resumeOnFallback never moves a task whose provider was removed (#1369)', a
   }
 });
 
+test('a failed non-subscription turn still waits for recovery when the owner has a limited subscription', async () => {
+  const accounts = await import('./accounts.ts');
+  fs.writeFileSync(path.join(data, 'providers.json'), JSON.stringify([
+    { id: 'or-limited', kind: 'openrouter', name: 'OpenRouter', baseUrl: 'https://openrouter.ai/api', key: 'OPENROUTER_API_KEY', models: ['z-ai/glm-5.4'] },
+  ]));
+  const { writeProviderKey } = await import('./tokenstore.ts');
+  const beforeSecrets = process.env.TASKDESK_SECRETS_DIR;
+  process.env.TASKDESK_SECRETS_DIR = path.join(dir, 'secrets-limited');
+  writeProviderKey('sam', 'OPENROUTER_API_KEY', 'or-sam-key');
+  accounts.serverLimitHit('test', Date.now() + 3_600_000);
+  try {
+    const task = store.createTask({ prompt: 'p', cwd: work, model: 'z-ai/glm-5.4', provider: 'or-limited', owner: 'sam', createdBy: { kind: 'person', person: 'sam' } });
+    await send(task.id, 'hello', 'continue', 'person', undefined, { person: 'sam' });
+    const after = store.getTask(task.id)!;
+    assert.equal(after.provider, 'or-limited');
+    assert.equal(after.pending, 'limit', 'waits because Sam has a configured Claude subscription that can take over once its limit ends');
+    assert.ok((after.providerRetryAt?.['or-limited'] ?? 0) > Date.now(), 'records cooldown for the failed provider');
+    const statuses = store.getEvents(task.id).filter((e) => e.kind === 'status').map((e) => (e.kind === 'status' ? e.text : ''));
+    assert.ok(statuses.some((t) => t.includes('Taskdesk will continue when a provider is ready.')), `expected recovery wait status, got: ${statuses.join(' | ')}`);
+  } finally {
+    fs.rmSync(path.join(data, 'providers.json'), { force: true });
+    fs.rmSync(path.join(dir, 'secrets-limited'), { recursive: true, force: true });
+    if (beforeSecrets === undefined) delete process.env.TASKDESK_SECRETS_DIR;
+    else process.env.TASKDESK_SECRETS_DIR = beforeSecrets;
+  }
+});
+
 test('imageLimit: a model that takes fewer images than the session holds starts a new session, not a refused model', async () => {
   const { imageLimit } = await import('./runner.ts');
   assert.equal(imageLimit(['API Error: 400 This request has more images than the limit of 4. Send fewer images and try again.', 'Claude Code process exited with code 1']), 4);
