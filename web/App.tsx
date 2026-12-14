@@ -2652,9 +2652,10 @@ export function App() {
     if (creating) leaveListPage(true);
   }, [creating, selected]);
   const myBots = mp ? bots.filter((b) => b.channel || myBot(tasks.find((t) => t.id === b.id) ?? b)) : bots;
+  // The logo: the New task view (also closes any page).
   const goHome = () => {
-    setCreating(false);
     go({ page: "home" });
+    setCreating(true);
   };
   const showBoard = () => {
     (document.activeElement as HTMLElement | null)?.blur?.();
@@ -6912,7 +6913,7 @@ export function App() {
               variant="ghost"
               size="sm"
               className="side-brand"
-              tip={tr("Back to the main chat")}
+              tip={tr("New task")}
               onClick={goHome}
               onKeyDown={(e) => { if (e.key === "Enter") e.stopPropagation(); }}
             >
