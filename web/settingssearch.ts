@@ -45,7 +45,7 @@ const SECTION_WORDS: Partial<Record<SettingsId, string>> = {
   passwords: "passwords keys website logins vaults 1password bitwarden keepass logins credentials cards",
   secrets: "secrets keys api key tokens token oauth client env environment variables credentials bot token app password",
   "connector-github": "github git gh sign in sign out log out logout repositories repos app",
-  mac: "computer mac laptop desktop pc pair run commands keep awake sleep computer use private sessions",
+  mac: "computer mac laptop desktop pc pair run commands keep awake sleep computer use private chats",
   phone: "iphone android mobile phone app pair qr",
   chats: "personal assistant chats chat apps messengers whatsapp telegram slack discord email channel",
   whatsapp: "whatsapp chat messages number assistant",
@@ -74,21 +74,21 @@ export const SETTINGS_INDEX: SettingsEntry[] = [
   { section: "notifications", label: "Bring Taskdesk to the front when a task needs you", words: "focus raise window popup foreground", only: ["electron"] }, // i18n-ignore
   { section: "notifications", label: "Sound when a task needs you", words: "sound chime audio ding beep alert ping own custom mp3 upload" }, // i18n-ignore
   // Sessions
-  { section: "behavior", label: "Session list", words: "list order tabs bots" }, // i18n-ignore
-  { section: "behavior", label: "Working sessions in their own tab", group: "Session list", words: "show working separately working as its own tab active needs you working tabs split list own tab chip" }, // i18n-ignore
-  { section: "behavior", label: "Show Bots", group: "Session list", words: "bots agents hide" }, // i18n-ignore
-  { section: "behavior", label: "Only my sessions", group: "Session list", words: "mine everyone filter team", only: ["mp"] }, // i18n-ignore
+  { section: "behavior", label: "Chat list", words: "list order tabs bots" }, // i18n-ignore
+  { section: "behavior", label: "Working chats in their own tab", group: "Chat list", words: "show working separately working as its own tab active needs you working tabs split list own tab chip" }, // i18n-ignore
+  { section: "behavior", label: "Show Bots", group: "Chat list", words: "bots agents hide" }, // i18n-ignore
+  { section: "behavior", label: "Only my chats", group: "Chat list", words: "mine everyone filter team", only: ["mp"] }, // i18n-ignore
   { section: "behavior", label: "Needs you", words: "needs you urgency next decision scheduled runs quiet" }, // i18n-ignore
   { section: "behavior", label: "Sort by urgency", group: "Needs you", words: "smart order priority sort needs you order important top rank agent" }, // i18n-ignore
-  { section: "behavior", label: "Open the next session after a decision", group: "Needs you", words: "auto next inbox flow archive reminder decision" }, // i18n-ignore
+  { section: "behavior", label: "Open the next chat after a decision", group: "Needs you", words: "auto next inbox flow archive reminder decision" }, // i18n-ignore
   { section: "behavior", label: "Scheduled runs decide what needs you", group: "Needs you", words: "quiet fyi bot workflow wake-up needs input notify interrupt low impact back to workflows" }, // i18n-ignore
-  { section: "behavior", label: "New sessions", words: "new task start folder follow-ups names language" }, // i18n-ignore
-  { section: "behavior", label: "Default folder", group: "New sessions", words: "folder project start automatic source repository working directory cwd standard" }, // i18n-ignore
-  { section: "behavior", label: "Follow-ups in the same session", group: "New sessions", words: "split new task same thread" }, // i18n-ignore
-  { section: "behavior", label: "Session names in the app's language", group: "New sessions", words: "task title name language english german deutsch rename" }, // i18n-ignore
+  { section: "behavior", label: "New chats", words: "new task start folder follow-ups names language" }, // i18n-ignore
+  { section: "behavior", label: "Default folder", group: "New chats", words: "folder project start automatic source repository working directory cwd standard" }, // i18n-ignore
+  { section: "behavior", label: "Follow-ups in the same chat", group: "New chats", words: "split new task same thread" }, // i18n-ignore
+  { section: "behavior", label: "Chat names in the app's language", group: "New chats", words: "task title name language english german deutsch rename" }, // i18n-ignore
   { section: "behavior", label: "Inbox", group: "Inbox", words: "mail triage chats drafts" }, // i18n-ignore
   { section: "behavior", label: "Undo send", group: "Inbox", words: "inbox mail send delay cancel take back seconds undo window gmail" }, // i18n-ignore
-  { section: "behavior", label: "Bring in sessions", group: "Bring in sessions", words: "import sessions claude code codex antigravity take over move history conversations migrate" }, // i18n-ignore
+  { section: "behavior", label: "Bring in chats", group: "Bring in chats", words: "import sessions claude code codex antigravity take over move history conversations migrate" }, // i18n-ignore
   // Voice
   { section: "voice", label: "Voice", words: "dictation voice speech to text transcription dictation whisper parakeet model mic" }, // i18n-ignore
   { section: "voice", label: "Voice input", words: "mic microphone dictation speech voice messages transcribe fn" }, // i18n-ignore
@@ -248,7 +248,7 @@ export const SETTINGS_INDEX: SettingsEntry[] = [
   { section: "mac", label: "Keep the computer awake while tasks work", group: "This computer", words: "sleep awake caffeinate lid closed battery", only: ["mac"] }, // i18n-ignore
   { section: "mac", label: "Also while the server runs tasks here", group: "This computer", words: "keep awake sleep server sessions commands lid", only: ["mac"] }, // i18n-ignore
   { section: "mac", label: "Also while an agent uses this computer", group: "This computer", words: "keep awake sleep computer use cua lock lease chrome", only: ["mac"] }, // i18n-ignore
-  { section: "mac", label: "Private sessions, only on this computer", group: "This computer", words: "private local incognito", only: ["electron", "server"] }, // i18n-ignore
+  { section: "mac", label: "Private chats, only on this computer", group: "This computer", words: "private local incognito", only: ["electron", "server"] }, // i18n-ignore
   { section: "mac", label: "Security", words: "security guard permissions approve without asking", only: ["server"] }, // i18n-ignore
   { section: "mac", label: "Run on my computer without asking", group: "Security", words: "auto approve commands run_on_mac without asking", find: "without asking", only: ["server"] }, // i18n-ignore
   { section: "mac", label: "Approve commands first", group: "Security", words: "computer guard guard touch id approval face id security mac guard", only: ["server"] }, // i18n-ignore

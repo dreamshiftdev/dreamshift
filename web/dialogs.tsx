@@ -579,7 +579,7 @@ export function AccountSwitch({
                         ? tr('No token: remove it and add it again')
                         : tr('↵ sign in again in the browser')
                     : server
-                      ? tr('Usage shows after its first session')
+                      ? tr('Usage shows after its first chat')
                       : tr('Usage not known yet')
             }
             bars={a.usage ? <UsageBars usage={a.usage} /> : undefined}
@@ -776,9 +776,9 @@ export function AccountSwitch({
           <>
             <div className="acct-section pcards-vendor">{tr('From your Taskdesk server')}</div>
             {!fromServer.reachable ? (
-              <p className="acct-note acct-server-note">{tr("The server is not reachable right now. Private sessions use this computer's accounts below until it is back.")}</p>
+              <p className="acct-note acct-server-note">{tr("The server is not reachable right now. Private chats use this computer's accounts below until it is back.")}</p>
             ) : !fromServer.accounts.length ? (
-              <p className="acct-note acct-server-note">{tr("The server has no Claude account for you. Private sessions use this computer's accounts below.")}</p>
+              <p className="acct-note acct-server-note">{tr("The server has no Claude account for you. Private chats use this computer's accounts below.")}</p>
             ) : (
               fromServer.accounts.map((a) => (
                 <ProviderCard
@@ -793,7 +793,7 @@ export function AccountSwitch({
                     </>
                   }
                   sub={a.plan}
-                  note={a.usage ? undefined : tr('Usage shows after its first session')}
+                  note={a.usage ? undefined : tr('Usage shows after its first chat')}
                   bars={a.usage ? <UsageBars usage={a.usage} /> : undefined}
                 />
               ))
@@ -884,7 +884,7 @@ export function TaskModel({ task, onClose, onDone }: { task: Task; onClose: () =
   return (
     <Surface className="acct-dialog" onClose={onClose}>
         <h2>{tr('Model of this task')}</h2>
-        <p className="dialog-lede">{tr('Now: {model}.', { model: task.route && !task.provider ? (task.route.pick === 'pending' ? tr('Automatic') : tr('Automatic ({model})', { model: modelName(models, providers, { provider: 'claude', model: task.model }) })) : modelName(models, providers, { provider: task.provider ?? 'claude', model: task.model }) })} {task.incognito ? tr('An incognito task stays in its box: only agents that have one are listed.') : tr('Another provider starts a new session with a handover of the chat.')}</p>
+        <p className="dialog-lede">{tr('Now: {model}.', { model: task.route && !task.provider ? (task.route.pick === 'pending' ? tr('Automatic') : tr('Automatic ({model})', { model: modelName(models, providers, { provider: 'claude', model: task.model }) })) : modelName(models, providers, { provider: task.provider ?? 'claude', model: task.model }) })} {task.incognito ? tr('An incognito task stays in its box: only agents that have one are listed.') : tr('Another provider starts a new chat with a handover of the chat.')}</p>
         <div className="acct-models static">
           <ModelPicker
             className="pick"

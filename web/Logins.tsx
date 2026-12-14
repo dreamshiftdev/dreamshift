@@ -255,7 +255,7 @@ export function Logins({
       closeHits();
       setQ('');
       setData(await api.logins());
-      setNote({ ok: true, text: tr('Added. Your sessions get it from their next turn; a key or sign-in it needs shows in its row.') });
+      setNote({ ok: true, text: tr('Added. Your chats get it from their next turn; a key or sign-in it needs shows in its row.') });
     });
   // One click on a service of the list: the kit adds it, then what it still needs follows at once: the key field
   // (one key after the other) or the browser sign-in (it comes back here).
@@ -272,7 +272,7 @@ export function Logins({
     }
     if (kc?.kind === 'login' && !kc.signedIn) return signIn(name, popup, e.id);
     popup?.close();
-    setRowNote({ entry: e.id, ok: true, text: tr('{name} is connected. Your sessions get it from their next turn.', { name: e.title }) });
+    setRowNote({ entry: e.id, ok: true, text: tr('{name} is connected. Your chats get it from their next turn.', { name: e.title }) });
   };
   // A Connect that needs more than a click (a key, an own OAuth app, an account), or one that failed here: a task does it.
   const agentFor = (e: CatalogEntry, failed?: string) =>
@@ -414,10 +414,10 @@ export function Logins({
       const { name, ok, error: err } = data ?? {};
       if (!name) return;
       const entry = CATALOG.find((x) => x.id === name) ?? CATALOG.find((x) => connectedAs(x, [name]) === name);
-      const text = ok ? tr('{name} is connected. Your sessions get it from their next turn.', { name: entry?.title ?? name }) : tr('The sign-in did not finish: {why}.', { why: err || tr('no answer') });
+      const text = ok ? tr('{name} is connected. Your chats get it from their next turn.', { name: entry?.title ?? name }) : tr('The sign-in did not finish: {why}.', { why: err || tr('no answer') });
       if (entry) setRowNote({ entry: entry.id, ok: !!ok, text, ...(ok ? {} : { agent: agentFor(entry, text) }) });
       if (!ok) setRowError({ name, text: err || tr('The sign-in did not finish.') });
-      setNote({ ok: !!ok, text: ok ? tr('{name}: signed in. Your sessions use it from their next turn.', { name }) : `${name}: ${err || tr('the sign-in did not finish.')}` });
+      setNote({ ok: !!ok, text: ok ? tr('{name}: signed in. Your chats use it from their next turn.', { name }) : `${name}: ${err || tr('the sign-in did not finish.')}` });
       load();
     };
     const ch = typeof BroadcastChannel !== 'undefined' ? new BroadcastChannel(SIGNIN_CHANNEL) : null;
@@ -653,7 +653,7 @@ export function Logins({
           <I.refresh /> {tr('Refresh')}
         </Button>
         {onFolders && (
-          <Button variant="ghost" size="sm" onClick={onFolders} tip={tr('Which connectors the sessions in a folder get · F')}>
+          <Button variant="ghost" size="sm" onClick={onFolders} tip={tr('Which connectors the chats in a folder get · F')}>
             {tr('Per folder')}
           </Button>
         )}

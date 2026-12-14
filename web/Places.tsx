@@ -265,8 +265,8 @@ export function PlacesDialog({ task, onClose, onDone, title, startAdding = false
               {group === 'server' && <div className="mgroup-head">{isServerMode() ? tr("Server") : tr("This computer")}</div>}
               {group === 'devices' && <div className="mgroup-head">{tr("My devices")}</div>}
               {task && (
-                <div className="mgroup-head" data-tip={tr("A move starts a new session there with a handover of the chat; only pushed work is there")}>
-                  {tr("A move starts a new session with a handover of the chat")}
+                <div className="mgroup-head" data-tip={tr("A move starts a new chat there with a handover of the chat; only pushed work is there")}>
+                  {tr("A move starts a new chat with a handover of the chat")}
                 </div>
               )}
               {places === null && group !== 'devices' && <SkeletonRows rows={2} label={tr("Checking the places…")} className="set-skel" />}

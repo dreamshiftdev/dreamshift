@@ -138,9 +138,9 @@ export function EnvironmentsPage({ flash, servers, mesh, places: placesOn, serve
     if (!p) return;
     const was = places?.find((x) => x.default)?.id ?? "mac";
     const name = d.me ? tr("this device") : d.name;
-    if (was !== p.id) record(tr("New sessions run on {name}", { name }), () => api.defaultPlace(was).then(() => reload()));
+    if (was !== p.id) record(tr("New chats run on {name}", { name }), () => api.defaultPlace(was).then(() => reload()));
     setPlaces((l) => l?.map((x) => ({ ...x, default: x.id === p.id })) ?? l);
-    flash(tr("New sessions run on {name}.", { name }), { undo: was !== p.id });
+    flash(tr("New chats run on {name}.", { name }), { undo: was !== p.id });
     api.defaultPlace(p.id).catch((e) => (setError((e as Error).message), reload()));
   };
   const remove = (d: EnvDevice) => {
@@ -316,7 +316,7 @@ function StateBadge({ d }: { d: EnvDevice }) {
     return (
       <Badge tone="ok">
         <Dot tone="ok" size="sm" pulse />
-        {d.tasks === 1 ? tr("Working · 1 session") : tr("Working · {n} sessions", { n: d.tasks })}
+        {d.tasks === 1 ? tr("Working · 1 chat") : tr("Working · {n} chats", { n: d.tasks })}
       </Badge>
     );
   if (d.state === "online") return <Badge>{tr("Online")}</Badge>;
@@ -333,8 +333,8 @@ function ActionButtons({ d, actions, onAct }: { d: EnvDevice; actions: EnvAction
     <>
       {actions.map((a) =>
         a === "use" ? (
-          <Button key={a} size="sm" disabled={d.isDefault} onClick={() => onAct(d, a)} tip={d.isDefault ? tr("New sessions run here") : undefined}>
-            {d.isDefault ? <I.check /> : <I.arrowRight />} {d.isDefault ? tr("Used for new sessions") : tr("Use for new sessions")}
+          <Button key={a} size="sm" disabled={d.isDefault} onClick={() => onAct(d, a)} tip={d.isDefault ? tr("New chats run here") : undefined}>
+            {d.isDefault ? <I.check /> : <I.arrowRight />} {d.isDefault ? tr("Used for new chats") : tr("Use for new chats")}
           </Button>
         ) : a === "switch" ? (
           <Button key={a} size="sm" onClick={() => onAct(d, a)}>
@@ -421,8 +421,8 @@ function DeviceList({ devices, sel, onSel, ctx, onAct, subOf }: {
                   </div>
                   <div className="env-badges">
                     {d.isDefault && (
-                      <Badge tone="outline" tip={tr("New sessions run here")}>
-                        <I.arrowRight /> {tr("New sessions")}
+                      <Badge tone="outline" tip={tr("New chats run here")}>
+                        <I.arrowRight /> {tr("New chats")}
                       </Badge>
                     )}
                     <StateBadge d={d} />
@@ -456,7 +456,7 @@ function RowActions({ d, actions, onAct }: { d: EnvDevice; actions: EnvAction[];
           a === "use" ? (
             <DropdownMenuItem key={a} disabled={d.isDefault} onSelect={() => onAct(d, a)}>
               {d.isDefault ? <I.check /> : <I.arrowRight />}
-              {d.isDefault ? tr("Used for new sessions") : tr("Use for new sessions")}
+              {d.isDefault ? tr("Used for new chats") : tr("Use for new chats")}
             </DropdownMenuItem>
           ) : a === "switch" ? (
             <DropdownMenuItem key={a} onSelect={() => onAct(d, a)}>
@@ -616,10 +616,10 @@ function EnvMap({ devices, sel, onSel, onFull, full = false }: { devices: EnvDev
               const d = byId.get(id);
               if (!d) return null;
               const name = d.me ? tr("This device") : d.name;
-              const working = d.tasks === 1 ? tr("Working · 1 session") : tr("Working · {n} sessions", { n: d.tasks });
+              const working = d.tasks === 1 ? tr("Working · 1 chat") : tr("Working · {n} chats", { n: d.tasks });
               const sub = d.me ? (d.netName ?? (d.name !== name ? d.name : "")) : d.state === "working" ? working : d.state === "online" ? tr("Online") : tr("Offline");
               const visibleSub = !wide && !d.me && d.state === "working"
-                ? (d.tasks === 1 ? tr("1 session") : tr("{n} sessions", { n: d.tasks }))
+                ? (d.tasks === 1 ? tr("1 chat") : tr("{n} chats", { n: d.tasks }))
                 : sub;
               return (
                 <Card
@@ -629,7 +629,7 @@ function EnvMap({ devices, sel, onSel, onFull, full = false }: { devices: EnvDev
                   className={`env-node ${d.state} ${d.me ? "me" : ""}`}
                   style={{ left: p.x - L.cardW / 2, top: p.y - L.cardH / 2, width: L.cardW, height: L.cardH }}
                   aria-pressed={sel === id}
-                  aria-label={[name, sub, d.isDefault && tr("New sessions run here")].filter(Boolean).join(", ")}
+                  aria-label={[name, sub, d.isDefault && tr("New chats run here")].filter(Boolean).join(", ")}
                   data-tip={d.name}
                   onClick={() => onSel(sel === id ? null : id)}
                 >
