@@ -172,9 +172,20 @@ export function snippetOf(t: Pick<InboxThread, "messages">, words: string[], wid
   for (const m of [...t.messages].reverse()) {
     const text = m.text.replace(/\s+/g, " ").trim();
     const flat = norm(text);
-    const at = Math.min(...words.map((w) => flat.indexOf(w)).filter((i) => i >= 0));
-    if (!Number.isFinite(at)) continue;
-    // Accents can make the normalized text a little longer; the cut only needs to be near the word.
+    const flatAt = Math.min(...words.map((w) => flat.indexOf(w)).filter((i) => i >= 0));
+    if (!Number.isFinite(flatAt)) continue;
+    // Diacritics make `flat` shorter than `text`: map `flatAt` back to `text` so the slice includes the match.
+    let at = flatAt;
+    if (flat.length !== text.length) {
+      let lo = 0;
+      let hi = text.length;
+      while (lo < hi) {
+        const mid = (lo + hi) >> 1;
+        if (norm(text.slice(0, mid)).length < flatAt) lo = mid + 1;
+        else hi = mid;
+      }
+      at = lo;
+    }
     const start = at > 40 ? text.lastIndexOf(" ", at - 30) + 1 || at - 30 : 0;
     return (start > 0 ? "…" : "") + text.slice(start, start + width);
   }
