@@ -21,14 +21,14 @@ Do not check the issues now; I will start the first run myself.
 
 Gate:
 ```sh
-last=$(cat ~/.claude/workflow-state/issues-taskdeskdev-taskdesk.last 2>/dev/null); url="https://api.github.com/search/issues?q=repo:taskdeskdev/taskdesk+is:issue+is:open&sort=created&order=desc&per_page=1"; out=$(curl -fsS -m 6 "$url") || { sleep 45; out=$(curl -fsS -m 6 "$url"); } || exit 2; new=$(printf '%s\n' "$out" | grep -m1 '"number":' | tr -dc 0-9); [ "${new:-0}" -gt "${last:-0}" ]
+last=$(cat ~/.taskdesk/workflow-state/issues-taskdeskdev-taskdesk.last 2>/dev/null); url="https://api.github.com/search/issues?q=repo:taskdeskdev/taskdesk+is:issue+is:open&sort=created&order=desc&per_page=1"; out=$(curl -fsS -m 6 "$url") || { sleep 45; out=$(curl -fsS -m 6 "$url"); } || exit 2; new=$(printf '%s\n' "$out" | grep -m1 '"number":' | tr -dc 0-9); [ "${new:-0}" -gt "${last:-0}" ]
 ```
 
 Prompt:
 ```text
 Report new issues of the GitHub repository taskdeskdev/taskdesk that need me.
 
-The file ~/.claude/workflow-state/issues-taskdeskdev-taskdesk.last holds one number: the
+The file ~/.taskdesk/workflow-state/issues-taskdeskdev-taskdesk.last holds one number: the
 last issue you have dealt with. Find the open issues with a higher number. If the file is
 missing, take the open issues created in the last 2 days instead. Use GitHub's search with
 curl: https://api.github.com/search/issues?q=repo:taskdeskdev/taskdesk+is:issue+is:open&sort=created&order=desc&per_page=100
