@@ -1315,7 +1315,7 @@ export function reactTool(taskId: string, n: string): ToolDef {
 export function clipboardTool(taskId: string, n: string): ToolDef {
   return def(
     'clipboard_set',
-    `Put text into ${n}'s clipboard, on the device ${n} uses right now (the desktop app copies at once, a browser shows a one-tap Copy, the phone app copies while open, else a notification with Copy), without computer use. For text ${n} pastes somewhere else: a command, a message draft, an address, an ID. Text only, at most 32 KB. Never a password, key, code or card: those fill pages with login_fill and card_fill. The chat shows a masked row, so still say in your answer what you copied. Off when ${n} turned "Agents may use the clipboard" off in Settings › Behavior.`,
+    `Put text into ${n}'s clipboard, on the device ${n} uses right now (the desktop app copies at once, a browser shows a one-tap Copy, the phone app copies while open, else a notification with Copy), without computer use. For text ${n} pastes somewhere else: a command, a message draft, an address, an ID. Text only, at most 32 KB. Never a password, key, code or card: those fill pages with login_fill and card_fill. The chat shows a masked row, so still say in your answer what you copied. Off when ${n} turned "Agents may use the clipboard" off in Settings › App.`,
     {
       text: z.string().describe('The exact text to copy.'),
       note: z.string().max(200).optional().describe(`A few words on what it is, shown to ${n} with the Copy button and in the chat (e.g. "Reply to Anna").`),
@@ -1323,7 +1323,7 @@ export function clipboardTool(taskId: string, n: string): ToolDef {
     async (args) => {
       const task = getTask(taskId);
       const person = task?.owner ?? null;
-      if (!getSettings(person).clipboard) return text(`${n} turned the clipboard off for agents (Settings › Behavior › Agents may use the clipboard). Put the text into your answer as a copy line instead.`, true);
+      if (!getSettings(person).clipboard) return text(`${n} turned the clipboard off for agents (Settings › App › Agents may use the clipboard). Put the text into your answer as a copy line instead.`, true);
       const { clipProblem, targetWords } = await import('./clipboard.ts');
       const { heldSecrets } = await import('./sitelogins.ts');
       const { heldCodes } = await import('./smscode.ts');

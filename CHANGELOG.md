@@ -4,6 +4,7 @@ What changed for the person who uses Taskdesk. Versions follow [semantic version
 
 ## Unreleased
 
+- A reply sent while the service restarts reaches the agent by itself once the service is back, instead of asking you to send it again.
 - A question asked in Ask mode on a finished task shows its answer once: a second text that only points back at the answer ("The answer is above: …") is left out.
 - Security: an agent can no longer bind a key to an action only the person may run (settings, approvals, the Mac guard, updates).
 - Reporting a bug or an idea offers two ways everywhere: Report it (via GitHub), an issue only, and Report it (via Email), which goes to support@taskdesk.dev without a mail account of your own. The error card adds Show me how the report will look first and Not now. The report sheet also has Copy report and Open a prefilled GitHub issue in my browser, for when neither way can go.
