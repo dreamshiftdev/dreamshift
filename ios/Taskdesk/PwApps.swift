@@ -45,7 +45,7 @@ struct PwAppLogo: View {
 
     var body: some View {
         ZStack {
-            RoundedRectangle(cornerRadius: size * 0.25, style: .continuous).fill(Color(uiColor: UIColor(hex: app.bg)))
+            RoundedRectangle(cornerRadius: size * 0.25, style: .continuous).fill(Color(uiColor: UIColor(hex: app.bg))) // design-lint: allow the app's own brand colour (the web's PwAppLogo)
             if let logo = app.logo {
                 Image(logo).resizable().renderingMode(.template).scaledToFit().frame(width: size * 0.6, height: size * 0.6)
             } else if let mono = app.mono {
@@ -54,7 +54,7 @@ struct PwAppLogo: View {
                 Image(systemName: "doc.text").font(.system(size: size * 0.5))
             }
         }
-        .foregroundStyle(Color(uiColor: UIColor(hex: app.fg)))
+        .foregroundStyle(Color(uiColor: UIColor(hex: app.fg))) // design-lint: allow the app's own brand colour (the web's PwAppLogo)
         .frame(width: size, height: size)
         .accessibilityHidden(true)
     }
