@@ -1306,7 +1306,7 @@ async function deliver(task: Task, ev: ChatEvent, text: string, agentText: strin
     // note in front, so it does not run (the reply box refuses it while the agent works; this is for other senders).
     const isCommand = !incog && by === 'person' && opts.explain === undefined && isAgentCommand(agentText, task.commands);
     const busyRun = running.get(taskId);
-    const command = isCommand && !(busyRun && !busyRun.parked);
+    const command = isCommand && !(busyRun && !busyRun.parked && !isStopped(busyRun));
     if (isCommand && !command) agentText = `[Taskdesk: ${from ? personName(from) : ownerName(task)} sent this slash command while you worked. It runs only as a message of its own between turns, so it did not run; they can send it again when you are done.]\n${agentText}`;
     const forAgent0 = incog || command ? agentText : from && task.owner && from !== task.owner ? `[${personName(from)} wrote this, not ${ownerName(task)}: ${personName(from)} works with ${ownerName(task)} on this Taskdesk.]\n${agentText}` : agentText;
     const forAgent = incog || command ? agentText : forAgent0 + (opts.explain ?? '');
@@ -1555,7 +1555,8 @@ async function runTurn(task0: Task, text: string, mode: Mode, by: UserBy, askId?
   const resumeCard = !!matchedCard;
   // An answer: from the person, or the last command of a card (a system message with the card's id).
   // A slash command of the session (web/slash.ts) goes alone: no card answered, no notes after it (kept ones wait).
-  const command = !task.incognito && fromPerson && !explain && isAgentCommand(text, task.commands);
+  // Also a message an earlier turn left (`redelivered`): one sent after a Stop goes as typed and runs alone.
+  const command = !task.incognito && by === 'person' && !explain && isAgentCommand(text, task.commands);
   const answers = (fromPerson || (by === 'system' && !!askId)) && !redelivered && !explain && !command;
   const note = answers ? markAnswered(task.id, askId, who, by === 'person' ? ownText(task.id, evIds, text) : null, evIds[0]) : '';
   // Notes Taskdesk kept for this turn (a part split off while the agent was idle).

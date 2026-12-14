@@ -317,6 +317,20 @@ for (const engine of ENGINES) {
       { read: ['do X instead'], sentNow: 0, stopped: 1 },
     );
   });
+
+  test(`${engine}: a slash command sent after Stop goes alone into the next turn`, async () => {
+    // Given: the task works; the session has a /review command and Taskdesk kept a note for the next turn.
+    const { id, unit } = await working(engine);
+    store.updateTask(id, { commands: [{ name: 'review', description: 'Review the code' }], notes: ['[Taskdesk: a kept note]'] });
+    // When
+    stop(id);
+    await send(id, '/review', 'continue', 'person', undefined, SAM);
+    assert.equal(isRunning(id), true);
+    // Then
+    await until('the agent read the next message', () => reads(engine, unit, 1).length > 0);
+    assert.deepEqual(reads(engine, unit, 1), ['/review']);
+    await finish(engine, id, unit);
+  });
 }
 
 test('codex: answering a card after Stop keeps the Stopped row and runs the answer once', async () => {
