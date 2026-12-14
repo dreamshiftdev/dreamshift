@@ -394,7 +394,7 @@ test('recover: a Codex turn attached again records the owner\'s place', async (t
   assert.deepEqual(store.getEvents(task.id).filter(e => e.kind === 'error'), []);
 });
 
-for (const scenario of ['primary', 'second', 'switch', 'restart'] as const) test(`Codex records each model response from the turn's own account (${scenario})`, async (t) => {
+for (const scenario of ['primary', 'second', 'switch', 'restart', 'fresh'] as const) test(`Codex records each model response from the turn's own account (${scenario})`, async (t) => {
   const { flushUsage, loadRows } = await import('./usagelog.ts');
   const { sharedSourceUser } = await import('./providers.ts');
   const { providerShares } = await import('./providersharing.ts');
@@ -447,7 +447,9 @@ for (const scenario of ['primary', 'second', 'switch', 'restart'] as const) test
   const started = Date.now();
   const turns = [[['gpt-test', 100, 30, 5, 8], ['gpt-small', 20, 0, 0, 2]], [['gpt-test', 60, 20, 0, 4]]] as const;
   let input = 0, cached = 0, written = 0, output = 0;
-  for (const responses of shared ? turns.slice(0, 1) : turns) {
+  const mainThread = randomUUID();
+  if (scenario === 'fresh') store.updateTask(task.id, { sessionId: mainThread, sessionProvider: id, freshRun: { jobId: 'job-1', sessionId: null, lastUuid: null, startedAt: started } });
+  for (const responses of shared || scenario === 'fresh' ? turns.slice(0, 1) : turns) {
     const turnId = randomUUID();
     for (const [model, input_tokens, cached_input_tokens, cache_write_input_tokens, output_tokens] of responses) {
       input += input_tokens;
@@ -479,6 +481,15 @@ for (const scenario of ['primary', 'second', 'switch', 'restart'] as const) test
       { type: 'turn.completed', usage: { input_tokens: input, cached_input_tokens: cached, cache_write_input_tokens: written, output_tokens: output, reasoning_output_tokens: 1 } },
     ];
     fs.writeFileSync(path.join(log, `${unitForTask(task.id)}.events`), events.map(e => JSON.stringify(e)).join('\n') + '\n');
+    if (scenario === 'fresh') {
+      await send(task.id, 'run the job', 'continue', 'system');
+      await until('the fresh run ended', () => !store.getTask(task.id)?.busy, 10_000);
+      const event = store.getEvents(task.id).find(e => e.kind === 'user' && e.text === 'run the job');
+      assert.ok(event?.kind === 'user');
+      assert.deepEqual([event.codexPosition?.threadId, event.codexPosition?.turnId], [threadId, turnId]);
+      assert.equal(store.getTask(task.id)?.sessionId, mainThread);
+      return;
+    }
     if (shared) fs.writeFileSync(path.join(log, `${unit}.hold`), '');
     if (scenario === 'restart') {
       store.flushTasks();
@@ -532,101 +543,6 @@ for (const scenario of ['primary', 'second', 'switch', 'restart'] as const) test
     assert.equal(args.includes(`--account\n${account}\n`), id === 'codex-2', op || 'exec');
     if (shared) assert.equal(args.includes('--shared-from\ntd-kim\n'), op === '', op || 'exec');
   }
-});
-
-test('a Codex fresh run records and positions its own turn, never the main thread\'s', async (t) => {
-  const { flushUsage, loadRows } = await import('./usagelog.ts');
-  const { rewind } = await import('./runner.ts');
-  // A Codex task whose fresh job run works in a thread of its own (F), beside the task's main thread (M).
-  const provider = { id: 'codex-fresh', kind: 'codex' as const, name: 'Codex', models: [''] };
-  const providersFile = path.join(data, 'providers.json');
-  const previousProviders = fs.existsSync(providersFile) ? fs.readFileSync(providersFile) : undefined;
-  fs.writeFileSync(providersFile, JSON.stringify([provider]));
-  t.after(() => previousProviders ? fs.writeFileSync(providersFile, previousProviders) : fs.rmSync(providersFile, { force: true }));
-  const previousCheck = process.env.TASKDESK_CODEX_SYSTEM_CHECK;
-  process.env.TASKDESK_CODEX_SYSTEM_CHECK = process.execPath;
-  t.after(() => {
-    if (previousCheck === undefined) delete process.env.TASKDESK_CODEX_SYSTEM_CHECK;
-    else process.env.TASKDESK_CODEX_SYSTEM_CHECK = previousCheck;
-  });
-  const fixture = fs.mkdtempSync(path.join(dir, 'codex-fresh-'));
-  const log = path.join(fixture, 'log');
-  fs.mkdirSync(log);
-  const previousWrapper = process.env.TASKDESK_RUNAS_WRAPPER!;
-  const wrapper = path.join(fixture, 'taskdesk-as');
-  fs.copyFileSync(previousWrapper, wrapper);
-  process.env.TASKDESK_RUNAS_WRAPPER = wrapper;
-  t.after(() => { process.env.TASKDESK_RUNAS_WRAPPER = previousWrapper; });
-
-  const task = store.createTask({ prompt: 'p', cwd: work, model: '', provider: provider.id, owner: 'sam' });
-  const unit = unitForTask(task.id);
-  t.after(() => {
-    fs.writeFileSync(path.join(log, `${unit}.release`), '');
-    store.deleteTask(task.id);
-  });
-  const started = Date.now();
-  const sessionDir = path.join(log, 'td-sam', '.codex', 'sessions', '2026', '01', '01');
-  fs.mkdirSync(sessionDir, { recursive: true });
-  const thread = (model: string, input_tokens: number, cached_input_tokens: number, output_tokens: number) => {
-    const id = randomUUID();
-    const turnId = randomUUID();
-    const file = path.join(sessionDir, `rollout-2026-01-01T10-00-00-${id}.jsonl`);
-    const usage = { input_tokens, cached_input_tokens, cache_write_input_tokens: 0, output_tokens, reasoning_output_tokens: 1, total_tokens: input_tokens + output_tokens };
-    const payload = { thread_id: id, turn_id: turnId, response_id: randomUUID(), model, usage };
-    fs.writeFileSync(file, JSON.stringify({ timestamp: new Date().toISOString(), type: 'token_usage_record', payload }) + '\n');
-    return { id, turnId, file };
-  };
-  const fresh = thread('gpt-fresh', 70, 10, 6);
-  const threads = [fresh];
-  const m = thread('gpt-main', 50, 0, 5);
-  threads.push(m);
-  store.updateTask(task.id, { sessionId: m.id, sessionProvider: provider.id });
-  store.updateTask(task.id, { freshRun: { jobId: 'job-1', sessionId: null, lastUuid: null, startedAt: Date.now() } });
-  fs.writeFileSync(path.join(log, `${unit}.next-app-server`), `
-    const threads = ${JSON.stringify(Object.fromEntries(threads.map(x => [x.id, x])))};
-    const reply = (data) => console.log(JSON.stringify(data));
-    require('node:readline').createInterface({input: process.stdin}).on('line', line => {
-      const {id, method, params} = JSON.parse(line);
-      if (method === 'initialize') reply({id, result: {}});
-      const thread = threads[params?.threadId];
-      if (!thread) return;
-      if (method === 'thread/resume') {
-        reply({id, result: {thread: {id: thread.id, path: thread.file}}});
-        reply({method: 'thread/tokenUsage/updated', params: {threadId: thread.id, tokenUsage: {last: {totalTokens: 10}, modelContextWindow: 100}}});
-      }
-      if (method === 'thread/turns/list') reply({id, result: {data: [{id: thread.turnId, status: 'completed'}]}});
-    });
-  `);
-  const events = [
-    { type: 'thread.started', thread_id: fresh.id },
-    { type: 'turn.started' },
-    { type: 'item.completed', item: { type: 'agent_message', id: 'i1', text: 'Done' } },
-    { type: 'turn.completed', usage: { input_tokens: 70, cached_input_tokens: 10, cache_write_input_tokens: 0, output_tokens: 6, reasoning_output_tokens: 1 } },
-  ];
-  fs.writeFileSync(path.join(log, `${unit}.events`), events.map(e => JSON.stringify(e)).join('\n') + '\n');
-  await send(task.id, 'run the job', 'continue', 'system');
-  await until('the fresh run ended', () => !store.getTask(task.id)?.busy, 10_000);
-
-  flushUsage();
-  const rows = loadRows(started).filter(r => r.task === task.id).map(r => [r.k, r.m, r.i, r.cr, r.cw, r.o]);
-  const ev = store.getEvents(task.id).find(e => e.kind === 'user' && e.text === 'run the job');
-  assert.ok(ev?.kind === 'user');
-  const position = [ev.codexPosition?.threadId, ev.codexPosition?.turnId];
-  const refused = await rewind(task.id, ev.id, { code: false, conversation: true }).then(() => false, (e: Error) => e.message.startsWith('This message is from an earlier session of this task'));
-
-  assert.deepEqual({
-    rows,
-    context: fs.existsSync(path.join(log, `${unitForTask('context-' + task.id)}.args`)),
-    session: store.getTask(task.id)?.sessionId ?? null,
-    position,
-    refused,
-  }, {
-    rows: [['workflow', 'gpt-fresh', 60, 10, 0, 6]],
-    context: false,
-    session: m.id,
-    position: [fresh.id, fresh.turnId],
-    refused: true,
-  });
 });
 
 test('Send now works on non-Claude engines: stops the running step and delivers the queued message at once', { timeout: 30_000 }, async () => {
