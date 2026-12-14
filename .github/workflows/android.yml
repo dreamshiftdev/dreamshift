@@ -127,5 +127,7 @@ jobs:
         if: always()
         with:
           name: taskdesk-android-shots
-          path: shots/*.png
+          path: |
+            shots/*.png
+            shots/ui.xml
           retention-days: 14
