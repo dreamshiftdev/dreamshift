@@ -22,10 +22,10 @@ import { listAccounts } from '../accounts.ts';
 import { folders, gitInfoAs } from './system.ts';
 import { FileError, allFiles, changesOf, grepFiles, readPath, writePath } from '../taskfiles.ts';
 import { jobZone, personZone, timeLabel, zoneOrNull } from '../cronzone.ts';
-import { askSmall, nextCron, stateFileOf, cancelQueued, runJobNow, sendNow, forkAt, handoverNote, laterTitle, renameForLater, rewind, rewindPreview, retryVoiceMessage, cancelVoiceMessage, send, startHeld, stop, isRunning, summarize, transcript, HANDOVER_CHARS } from '../runner.ts';
+import { askSmall, nextCron, stateFileOf, cancelQueued, runJobNow, sendNow, forkAt, handoverNote, laterTitle, renameForLater, rewind, rewindPreview, retryVoiceMessage, cancelVoiceMessage, send, startHeld, stop, isRunning, summarize, transcript, HANDOVER_CHARS, backOf } from '../runner.ts';
 import { ownerName } from '../tools.ts';
 import { elsewhereProblem, engineOf, getProvider, runsElsewhere, inferProvider, listProviders, providerModels, providerStatus, label as modelLabel } from '../providers.ts';
-import { hubName } from '../mode.ts';
+import { hubName, isServer } from '../mode.ts';
 import { unsupported } from '../engines.ts';
 import { autoStart, defaultProvider, subscriptionOf } from '../modelready.ts';
 import { afterCardCommand, explainText, withNote } from '../asks.ts';
@@ -62,6 +62,7 @@ import { remindAtOf } from '../../web/when.ts';
 import { priorityFor, priorityLeft } from '../../web/priority.ts';
 import { claimVoice, joinVoice, voiceOf, voiceResult, voiceTask, type VoiceRef } from '../voice.ts';
 import { claudeCodeReply } from '../movedsignin.ts';
+import { clip } from '../../web/imagerefs.ts';
 
 /** What a request to /api/tasks/<id>/<action> does, for authz.ts. */
 /** A reminder time for an activity row: "Mon 21 Nov, 09:00", in the time zone of the app that set it (`tz`), else
@@ -108,7 +109,7 @@ export function resolveRemind(task: Task, body: Record<string, unknown>, now = D
       })
     : Number(at);
   if (until === null || !Number.isFinite(until) || until <= now) return { error: 'Pick a time in the future.' };
-  return { until, then: reply ? { reply, ...(askId ? { askId } : {}) } : null, ...(title ? { title: title.slice(0, 90) } : {}) };
+  return { until, then: reply ? { reply, ...(askId ? { askId } : {}) } : null, ...(title ? { title: clip(title, 90) } : {}) };
 }
 
 /**
@@ -388,12 +389,13 @@ function track(ctx: Ctx, id: string) {
 /** Multiplayer: tasks run on this server only (another place would run with the service's SSH login, not the person's). */
 const LOCAL_ONLY = 'On a shared server tasks run on this server only.';
 
-/** Move a task to another provider and/or model. The next turn starts a new session on it (with a handover). */
-function setTaskModel(ctx: Ctx, task: Task, provider: string, model: string) {
+/** Move a task to another provider and/or model. The next turn starts a new session on it (with a handover). `back`:
+ *  the name of the subscription it goes back to once that has room (a move at a usage limit). */
+function setTaskModel(ctx: Ctx, task: Task, provider: string, model: string, back?: string) {
   const p = getProvider(provider);
   // A model picked by hand (or by the task's agent) wins: Automatic routing ends for this task.
   updateTask(task.id, { provider: p.id === 'claude' ? undefined : p.id, model, route: null });
-  activity(task.id, 'provider', `Model: ${modelLabel(p, model)}`, { by: byOf(ctx, task.id) });
+  activity(task.id, 'provider', `Model: ${modelLabel(p, model)}${back ? `; back to ${back} when it has room` : ''}`, { by: byOf(ctx, task.id) });
 }
 
 /** Run a command in the embedded terminal. `card`: the question card it belongs to; the card stays open until all its commands ran. */
@@ -644,6 +646,13 @@ async function answerProposal(ctx: Ctx, task: Task, card: AskEv, choice: string,
     if (choice !== 'budget-yes' || !now?.bot) {
       activity(task.id, 'schedule', `Budget stays $${now?.bot?.budget ?? p.from}/month`, { by: byOf(ctx, task.id) });
       void send(task.id, `${userName()} keeps your budget at $${now?.bot?.budget ?? p.from}/month (not $${p.usd}). Go on within it.`, 'continue', 'system');
+      return { status: 200, body: { ok: true } };
+    }
+    // A card can have waited while the person raised the budget by hand: approving it never lowers the budget.
+    const current = now.bot.budget;
+    if (p.usd <= current) {
+      activity(task.id, 'schedule', `Budget stays $${current}/month (the card asked for $${p.usd}/month)`, { by: byOf(ctx, task.id) });
+      void send(task.id, `${userName()} approved the old budget card, but your budget is already $${current}/month (it asked for $${p.usd}/month), so it stays $${current}/month. Go on within it.`, 'continue', 'system');
       return { status: 200, body: { ok: true } };
     }
     updateTask(task.id, { bot: { ...now.bot, budget: p.usd } });
@@ -955,8 +964,8 @@ export function register(router: Router) {
         const again = asked ? getTask(asked) : undefined;
         if (again) return again.prompt === prompt && again.owner === origin(ctx).owner ? json(res, 200, again) : json(res, 409, { error: 'This task id is taken.' });
         // The WhatsApp chat (whatsapp.ts) starts its task here too: it is marked, so the agent knows where it writes.
-        const channel = body.channel === 'whatsapp' ? ({ channel: 'whatsapp', title: typeof body.title === 'string' && body.title.trim() ? body.title.trim().slice(0, 60) : 'WhatsApp' } as const) : {};
-        const task = createTask({ id: asked, prompt, cwd, provider, model, traits, ...(auto ? { route: { pick: 'pending' } as const } : {}), ...(place === AUTO ? {} : { place }), ...(voice && !prompt ? { title: VOICE_TITLE } : {}), ...(fromTodo ? { title: fromTodo.todo.text.slice(0, 90) } : {}), ...channel, ...origin(ctx) });
+        const channel = body.channel === 'whatsapp' ? ({ channel: 'whatsapp', title: typeof body.title === 'string' && body.title.trim() ? clip(body.title.trim(), 60) : 'WhatsApp' } as const) : {};
+        const task = createTask({ id: asked, prompt, cwd, provider, model, traits, ...(auto ? { route: { pick: 'pending' } as const } : {}), ...(place === AUTO ? {} : { place }), ...(voice && !prompt ? { title: VOICE_TITLE } : {}), ...(fromTodo ? { title: clip(fromTodo.todo.text, 90) } : {}), ...channel, ...origin(ctx) });
         if (project) {
           const sidebar = getSettings(ctx.person).sidebar;
           try {
@@ -1358,10 +1367,12 @@ export function register(router: Router) {
           }
           const model = await modelFor(p, body.model);
           if (model === null) return json(res, 400, { error: `Pick a model for ${p.name} first.` });
-          // A move off Claude (or off a flat-rate fallback of Claude) at a usage limit is for the limit only: the task comes back when an account has room.
-          const atLimit = task.pending === 'limit' && (getProvider(current).kind === 'claude' || !!task.limitFrom) && p.kind !== 'claude';
-          const from = atLimit ? (task.limitFrom ?? { provider: current, model: task.model }) : null;
-          setTaskModel(ctx, task, p.id, model);
+          // A move at a usage limit is for the limit only: the task goes back to the subscription it left once that has room (backOf, as the automatic moves).
+          const leaving = getProvider(current);
+          const until = task.pending === 'limit' && leaving.kind === 'claude' && !isServer() ? (task.limitResetsAt ?? Date.now() + 3_600_000) : undefined;
+          // A removed provider reads as Claude (getProvider): it is no home.
+          const from = task.pending === 'limit' && leaving.id === current ? backOf(task, leaving, p, until) : null;
+          setTaskModel(ctx, task, p.id, model, from ? getProvider(from.provider).name : undefined);
           updateTask(task.id, { limitFrom: from });
           // A task that waits for a usage limit goes on at once on the new model.
           if (task.pending === 'limit' && !isRunning(task.id)) {
@@ -1705,7 +1716,7 @@ export function register(router: Router) {
           const job = jobs.find((j) => j.id === body.jobId);
           if (!job) return json(res, 404, { error: 'No such scheduled run.' });
           const patch: Partial<typeof job> = {};
-          if (body.title !== undefined) patch.title = typeof body.title === 'string' && body.title.trim() ? body.title.trim().slice(0, 48) : undefined;
+          if (body.title !== undefined) patch.title = typeof body.title === 'string' && body.title.trim() ? clip(body.title.trim(), 48) : undefined;
           // One plain sentence on what the job checks or does (a Bot's work list shows it).
           if (body.about !== undefined) patch.about = typeof body.about === 'string' && body.about.trim() ? body.about.replace(/\s+/g, ' ').trim().slice(0, 200) : undefined;
           if (body.gate !== undefined) {
@@ -1825,7 +1836,7 @@ export function register(router: Router) {
           return json(res, 200, { ok: true });
         }
         if (action === 'rename') {
-          const title = String(body.title ?? task.title).slice(0, 90);
+          const title = clip(String(body.title ?? task.title), 90);
           if (title !== task.title) activity(task.id, 'rename', `Renamed to “${title}”`, { by: byOf(ctx, task.id) });
           updateTask(task.id, { title });
           return json(res, 200, { ok: true });

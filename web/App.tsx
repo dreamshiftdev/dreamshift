@@ -230,6 +230,7 @@ const MacBrowserDialog = lazyPage(() => import("./Browser.tsx").then((m) => m.Ma
 const ServerBrowser = lazyPage(() => import("./Browser.tsx").then((m) => m.ServerBrowser));
 const AgentBrowserPage = lazyPage(() => import("./AgentBrowser.tsx").then((m) => m.AgentBrowserPage));
 const BrowserSitesPage = lazyPage(() => import("./AgentBrowser.tsx").then((m) => m.BrowserSitesPage));
+const SignOutSitesPage = lazyPage(() => import("./AgentBrowser.tsx").then((m) => m.SignOutSitesPage));
 const HireBot = lazyPage(() => import("./HireBot.tsx").then((m) => m.HireBot));
 
 /** The service says my settings changed (a `settings` message over the WebSocket): read them again. */
@@ -641,6 +642,13 @@ export function App() {
     (id: SettingsId | null) => (id ? go({ page: "settings", section: id }, routeRef.current.page === "settings") : closePage("settings")),
     [go, closePage],
   );
+  /** Settings (or the tour) gives way to a task or a terminal: go to the main view. Never `history.back()` there: the
+   *  step before Settings may be any page (Hire a Bot, To-dos, …), which would then open instead of the task. Back
+   *  from the task still returns to Settings. */
+  const leaveForTask = useCallback((replace = false) => {
+    const page = routeRef.current.page;
+    if (page === "settings" || page === "welcome") go({ page: "home" }, replace);
+  }, [go]);
   const opener = (id: SettingsId) => (v: boolean) => setSettings(v ? id : null);
   // Settings beside the chat (⇧⌘,, the button in Settings' top bar): in the column right of the chat instead of over
   // the whole window, so the task stays readable while a setting changes. Only for one opening: an agent that opens
@@ -1231,6 +1239,8 @@ export function App() {
   }, [previews]);
   // Tasks whose open preview did not load: closing it forgets it (a chip to a dead page helps nobody).
   const deadPreviews = useRef(new Set<string>());
+  // Previews shown at least once since the app started (App's render below mounts only these).
+  const shownPreviews = useRef(new Set<string>());
   const previewsRef = useRef(previews);
   previewsRef.current = previews;
   const panelRef = useRef(panel);
@@ -1952,7 +1962,7 @@ export function App() {
   // Taken to GitHub (docs/bug-reports.md): the new task that opens the issue and the fix opens at once.
   const openGithubTask = useCallback((id: string) => {
     setReport(null);
-    setSettings(null);
+    leaveForTask();
     setTab("working");
     setSelected(id);
     flash(tr("Taken to GitHub: this task opens the issue and, when it can, the fix"));
@@ -2049,9 +2059,11 @@ export function App() {
     [flash],
   );
   const openCareTask = useCallback((id: string) => {
-    setSettings(null);
+    leaveForTask();
+    const t = tasksRef.current.find((x) => x.id === id);
+    if (t) setTab(viewOf(t));
     setSelected(id);
-  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [leaveForTask]); // eslint-disable-line react-hooks/exhaustive-deps
   const toggleNamesInAppLang = useCallback(() => {
     const on = !namesInAppLang;
     setNamesInAppLang(on);
@@ -6472,13 +6484,13 @@ export function App() {
           onTerminal={(id, label) => {
             // Key or sign-in in the terminal; when it ends, the dialog comes back with the new status.
             reopenAccounts.current = true;
-            setSettings(null);
+            leaveForTask();
             setTerm({ id, label, autoClose: true });
           }}
           onStartTerminal={(label, call) => {
             // The dialog closes at once; the terminal shows "Starting…" until the service has it.
             reopenAccounts.current = true;
-            setSettings(null);
+            leaveForTask();
             void startTerm(label, call, true);
           }}
           onSwitched={(m) => {
@@ -6495,7 +6507,7 @@ export function App() {
     return api
       .create({ prompt: connectPrompt(e, { shared: mp, failed }), cwd: "~", model: "" })
       .then((t) => {
-        setSettings(null);
+        leaveForTask();
         setTasks((l) => (l.some((x) => x.id === t.id) ? l : [t, ...l]));
         setTab("working");
         setSelected(t.id);
@@ -6570,8 +6582,11 @@ export function App() {
       // Whether the machine is big enough: a page inside Environments (where agents run), not a cost.
       ...(placesShown ? {} : { usage: [{ id: "load" as const, label: tr("Load"), keys: "G L" }] }),
       places: [...(placesShown ? [{ id: "load" as const, label: tr("Load"), keys: "G L" }] : []), ...(has("iphone", caps) ? [{ id: "phone" as const, label: tr("Phone app"), keys: "⇧I" }] : [])],
-      // The sites that go out through another exit: a list that grows long, so a page of its own inside Agent browser.
-      browser: server && has("browser", caps) ? [{ id: "browser-sites" as const, label: tr("Network exit per site") }] : [],
+      // The sites that go out through another exit and the sites signed out after each task: lists that grow, so each
+      // a page of its own inside Agent browser.
+      browser: server && has("browser", caps)
+        ? [{ id: "browser-sites" as const, label: tr("Network exit per site") }, { id: "browser-signout" as const, label: tr("Sign out after each task") }]
+        : [],
     },
   );
   // Several people have one connector page (as on the phone): ⇧M opens it. Sections merged into another
@@ -6584,7 +6599,7 @@ export function App() {
   // A provider's sign-in from the Models page: the terminal takes the window, and when it ends the page comes back.
   const modelsSignIn = (label: string, call: () => Promise<{ terminalId: string }>) => {
     reopenAccounts.current = true;
-    setSettings(null);
+    leaveForTask();
     void startTerm(label, call, true);
   };
   // Pages inside a section open from a row under its title (never tabs over the title): Load in Environments, Keys
@@ -6968,7 +6983,7 @@ export function App() {
             onOpenTask={(id) => {
               const t = tasksRef.current.find((x) => x.id === id);
               if (!t) return;
-              setSettings(null);
+              leaveForTask();
               setTab(viewOf(t));
               setSelected(id);
             }}
@@ -7037,7 +7052,6 @@ export function App() {
           <Logins
             notice={connectorNotice}
             onAgent={(e, failed) => connectByAgent(e, failed)}
-            onStartTerm={(label, open) => void startTerm(label, open, true)}
             openLevel={loginsLevel}
             onGithub={() => setSettings("connector-github")}
             onGithubSignIn={githubSignIn}
@@ -7132,7 +7146,7 @@ export function App() {
       case "browser":
         return server ? (
           <>
-            <AgentBrowserPage flash={flash} onOpenLive={() => (closeSettings(), setBrowserOpen({}))} onSites={() => setSettings("browser-sites")} />
+            <AgentBrowserPage onOpenLive={() => (closeSettings(), setBrowserOpen({}))} onSites={() => setSettings("browser-sites")} onSignOut={() => setSettings("browser-signout")} />
             <YourChrome />
           </>
         ) : (
@@ -7140,6 +7154,8 @@ export function App() {
         );
       case "browser-sites":
         return <BrowserSitesPage flash={flash} />;
+      case "browser-signout":
+        return <SignOutSitesPage flash={flash} />;
     }
   })();
   // A page with an address (#/bots/new, #/bots/<id>) takes the main column's place (web/Page.tsx).
@@ -7542,6 +7558,7 @@ export function App() {
         else if (id === "secrets") SecretsPage.preload();
         else if (id === "browser") AgentBrowserPage.preload();
         else if (id === "browser-sites") BrowserSitesPage.preload();
+        else if (id === "browser-signout") SignOutSitesPage.preload();
         else if (id === "webhooks") WebhooksPane.preload();
         else if (id === "places" || id === "network") EnvironmentsPage.preload();
         else if (id === "phone") PairPhone.preload();
@@ -8753,15 +8770,20 @@ export function App() {
         full={panelFullHere}
         onFull={() => setPanelFull((f) => !f)}
       >
-        {/* One page per Preview tab (`instKey`: a task can have several), each kept mounted while another shows. */}
+        {/* One page per Preview tab (`instKey`: a task can have several), each kept mounted while another shows.
+            A page loads only once it was shown since the app started: kept previews of other tasks do not all load
+            (and play their sound) hidden at start. */}
         {Object.entries(previews).filter(([, link]) => !link.closed).map(([key, link]) => {
           const { taskId: id, n } = splitKey(key);
           const tab = instId("preview", n);
+          const hidden = !(panelHere && panelActive === tab && task?.id === id && !previewLists[key]);
+          if (!hidden) shownPreviews.current.add(key);
+          if (!shownPreviews.current.has(key)) return null;
           return (
             <ArtifactPane
               key={key}
               taskId={id}
-              hidden={!(panelHere && panelActive === tab && task?.id === id && !previewLists[key])}
+              hidden={hidden}
               preview={link}
               onList={() => setPreviewList(key, true)}
               onClose={() => setPreviewFor(id, null, tab)}
@@ -8863,7 +8885,9 @@ export function App() {
         <Onboarding
           firstRun={firstStart.current}
           onFinish={(then, task) => {
-            setTour(false);
+            // Into a task: the main view (Back could land on any page); a plain finish goes back where the tour began.
+            if (then === "task" || then === "agent") leaveForTask(true);
+            else setTour(false);
             firstStart.current = false;
             if (then === "task") return setCreating(true);
             if (then !== "agent") return;

@@ -30,6 +30,7 @@ export const DE_SERVER: Record<string, string> = {
   'No more bug report offers (⌘K turns them on again)': 'Keine Angebote für Fehlerberichte mehr (⌘K schaltet sie wieder ein)',
   'Model: Automatic': 'Modell: Automatisch',
   'Model: {model}': 'Modell: {model}',
+  'Model: {model}; back to {home} when it has room': 'Modell: {model}; zurück zu {home}, sobald dort Platz ist',
   'Priority: pinned at the top, its questions pop up': 'Priorität: oben angeheftet, ihre Fragen springen auf',
   'Priority for {left}: pinned at the top, its questions pop up': 'Priorität für {left}: oben angeheftet, ihre Fragen springen auf',
   'Priority off': 'Priorität aus',

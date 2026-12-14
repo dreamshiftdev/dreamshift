@@ -148,8 +148,9 @@ export type Task = {
   /** Providers that failed a turn of this task, skipped by every automatic move: until a time after an error that can
    * pass, null (for good) after one that cannot or in the failed-turn wait, until a turn runs there again. */
   providerRetryAt?: Record<string, number | null> | null;
-  /** The Claude model this task ran on before it moved to another provider because of a usage limit: it goes back to
-   * it as soon as a Claude account has room again (returnFromLimit in runner.ts). A model the person picks later clears it. */
+  /** The subscription (provider and model) the task ran on before it moved because of a usage limit: it goes back as
+   * soon as that subscription has room again (returnFromLimit in runner.ts). `until` is Claude's reset on a single-user
+   * computer. A model picked when the task is not at a limit clears it. */
   limitFrom?: { provider: string; model: string; until?: number } | null;
   /** Automatic model routing (modelroute.ts): on while set. A model the person picks by hand clears it. */
   route?: Route | null;
@@ -688,7 +689,9 @@ export function updateTask(id: string, patch: Partial<Task>): Task | undefined {
   // the agent wakes up as planned then, the person is not needed.
   const result = (p: Task['pending'] | undefined) => p === 'done' || p === 'error';
   const followUp = patch.pending === 'done' && !!task.remindThen?.reply && !('remindThen' in patch);
-  if ('pending' in patch && result(patch.pending) && !result(task.pending) && task.remindAt && task.remindAt > now && !('remindAt' in patch) && !followUp) patch = { ...patch, remindAt: null };
+  // An error is new unless the task already shows one: one after the same turn's done report needs the person too.
+  const isNew = patch.pending === 'error' ? task.pending !== 'error' : !result(task.pending);
+  if ('pending' in patch && result(patch.pending) && isNew && task.remindAt && task.remindAt > now && !('remindAt' in patch) && !followUp) patch = { ...patch, remindAt: null };
   if (Array.isArray(patch.commands) && patch.commands.length) patch = { ...patch, commands: intern(patch.commands) };
   Object.assign(task, patch, { updatedAt: now });
   if (typeof patch.sessionId === 'string' && patch.sessionId) rememberOwnSession(patch.sessionId);

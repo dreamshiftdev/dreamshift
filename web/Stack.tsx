@@ -262,7 +262,7 @@ export function StackDock({ task, stack, onUndo }: { task: Task; stack: StackEv;
       </div>
       {overview ? (
         <Overview stack={stack} onGo={(id) => (setOverview(false), go(id))} />
-      ) : finishing ? (
+      ) : finishing && at === null ? (
         <div className="stack-empty stack-finishing" role="status" aria-live="polite">
           {finishing === "sending" ? (
             <Shimmer>{tr("All decided. Sending your answers to the agent…")}</Shimmer>
@@ -360,7 +360,7 @@ export function StackDock({ task, stack, onUndo }: { task: Task; stack: StackEv;
                   <button
                     type="button"
                     className={`dock-opt${k === 0 ? " first" : ""}`}
-                    disabled={!can || sendingComment}
+                    disabled={!can || sendingComment || !!finishing}
                     onClick={() => void pick(k)}
                     aria-keyshortcuts={ariaKeys(k < 9 && k + 1)}
                   >

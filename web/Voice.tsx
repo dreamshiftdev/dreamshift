@@ -163,6 +163,8 @@ export function useVoice(onToggleStop: (r: Recording | null) => void): Voice {
     rec.current = r;
     try {
       await r.start();
+      // Cancelled or stopped while the mic opened: the recorder closed it again.
+      if (rec.current !== r) return;
       setStarted(r.started);
       setRecording(true);
       if (canLive) {
@@ -181,8 +183,9 @@ export function useVoice(onToggleStop: (r: Recording | null) => void): Voice {
           .catch(() => {});
       }
     } catch (e) {
-      rec.current = null;
       r.cancel();
+      if (rec.current !== r) return;
+      rec.current = null;
       void stopLive();
       setError(micErrorHere(e, (s) => translate(getLang(), s)));
     }

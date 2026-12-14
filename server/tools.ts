@@ -69,6 +69,7 @@ const prRefused = new Map<string, Set<string>>();
 const scheduleRefused = new Map<string, string>();
 import { memoryChanged, memoryMode, memoryOp, whoOf } from './memory.ts';
 import { meshNet, notDoneWhilePrOpen, pagesByUrl } from './prompts.ts';
+import { clip } from '../web/imagerefs.ts';
 
 /** What a tool call changes of the running turn: the card it showed, or the done report. */
 
@@ -588,7 +589,7 @@ function taskdeskToolDefs(taskId: string, outcome: () => ToolOutcome): ToolDef[]
         const same = getSettings(getTask(taskId)?.owner ?? null).sameTask;
         const steps: NextStep[] = (args.next_steps ?? [])
           .map((s) => (same && s.kind === 'new' && s.prompt?.trim() ? { ...s, kind: 'here' as const, reply: s.prompt.trim(), prompt: undefined } : s))
-          .map((s) => ({ label: s.label, description: s.description, kind: s.kind, reply: s.reply, prompt: s.prompt?.trim(), ...(s.kind === 'remind' ? { at: s.at?.trim(), ...(s.title?.trim() ? { title: s.title.trim().slice(0, 90) } : {}) } : {}) }))
+          .map((s) => ({ label: s.label, description: s.description, kind: s.kind, reply: s.reply, prompt: s.prompt?.trim(), ...(s.kind === 'remind' ? { at: s.at?.trim(), ...(s.title?.trim() ? { title: clip(s.title.trim(), 90) } : {}) } : {}) }))
           .filter((s) => s.kind === 'here' || (s.kind === 'new' && !!s.prompt) || (s.kind === 'remind' && !!s.at && reminderTime(s.at) !== null));
         // A to-do with a group or a due date gets the same fields as one edited in the to-do list (group by name).
         const todos: Todo[] = [];
@@ -741,7 +742,9 @@ function taskdeskToolDefs(taskId: string, outcome: () => ToolOutcome): ToolDef[]
         const home = os.homedir();
         const lines = rows.map((t) => {
           const owner = multi && typeof t.owner === 'string' ? ` · ${getPerson(t.owner)?.name ?? t.owner}` : '';
-          const extra = [t.workflow ? 'workflow' : '', t.remindAt ? `reminder ${new Date(Number(t.remindAt)).toISOString().slice(0, 16)}` : ''].filter(Boolean).join(', ');
+          // The reminder on the owner's clock, as agents write it (AT_HELP), not a UTC time that reads as theirs.
+          const remind = t.remindAt ? `reminder ${timeLabel(Number(t.remindAt), personZone(typeof t.owner === 'string' ? t.owner : null))}` : '';
+          const extra = [t.workflow ? 'workflow' : '', remind].filter(Boolean).join(', ');
           const cwd = tildePath(typeof t.cwd === 'string' ? t.cwd : undefined, home);
           return `${t.id} · ${t.status}${t.pending ? `/${t.pending}` : ''} · ${String(t.title ?? '').slice(0, 90)} · ${cwd}${owner}${extra ? ` · ${extra}` : ''}`;
         });
@@ -1008,7 +1011,7 @@ function taskdeskToolDefs(taskId: string, outcome: () => ToolOutcome): ToolDef[]
     def('set_title', `Name the task (3-5 words, at most 38 characters, so it fits the sidebar in one line) when it has no name yet. A task is named once: when it already has one (Taskdesk names new tasks by itself), this does nothing; only ${n} renames it.`, { title: z.string() }, async (args) => {
       const t = getTask(taskId);
       if (t && !mayRetitle(t)) return text(`The task already has its name ("${t.title}"); it stays.`);
-      updateTask(taskId, { title: args.title.slice(0, 90) });
+      updateTask(taskId, { title: clip(args.title, 90) });
       return text('Title set.');
     }),
   ];

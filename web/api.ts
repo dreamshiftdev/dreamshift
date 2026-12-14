@@ -459,9 +459,19 @@ async function call<T>(method: string, url: string, body?: unknown, timeoutMs?: 
   })();
   if (method === 'GET' && !body && !timeoutMs) {
     inFlightGets.set(url, run);
-    run.finally(() => {
+    const forget = () => {
       if (inFlightGets.get(url) === run) inFlightGets.delete(url);
-    });
+    };
+    // Both ways: a failed GET is its callers' to handle, never an unhandled rejection of this cleanup (web/errors.ts
+    // would report every 404 or offline read as a bug, and fill its few reports per page load with them).
+    run.then(forget, forget);
+  } else if (method !== 'GET') {
+    // A write makes the reads started before it stale: a GET after it (a reload once it is saved) asks again.
+    inFlightGets.clear();
+    run.then(
+      () => inFlightGets.clear(),
+      () => inFlightGets.clear(),
+    );
   }
   return run;
 }
@@ -1247,8 +1257,10 @@ const rawApi = {
   loginAgain: (name: string, redirect?: string) => call<{ url: string; expiresAt?: string; loopback?: boolean }>('POST', '/api/logins/login', { name, ...(redirect ? { redirect } : {}) }),
   checkLogin: (target: { connector: string } | { service: string; name: string }) => call<LoginsPage & { result: { ok: boolean | null; error?: string; detail?: string } }>('POST', '/api/logins/check', target),
   replaceSecret: (service: string, name: string, value: string) => call<LoginsPage & { ok: boolean; result?: { ok: boolean | null; detail: string } }>('POST', '/api/logins/secret', { service, name, value }),
-  /** A Microsoft account's sign-in on the server: a device code in an app terminal (a phone-held one moves first). */
+  /** A Microsoft account's sign-in on the server: a device code the server gets (a phone-held one moves first). */
   loginDevice: (name: string) => call<{ terminalId: string }>('POST', '/api/logins/device', { name }),
+  /** That Microsoft sign-in's code and Microsoft's page while it waits, then done (server/msdevice.ts). */
+  loginDeviceState: (id: string) => call<{ code: string | null; url: string; done: boolean; ok: boolean; error?: string }>('GET', `/api/logins/device/${encodeURIComponent(id)}`),
   setConnectorLevel: (name: string, level: ConnectorLevel) => call<LoginsPage & { ok: boolean; pending?: boolean }>('POST', '/api/logins/level', { name, level }),
   // Multiplayer: Claude accounts with owners and sharing.
   teamAccounts: (refresh = false) => list<TeamAccount>(refresh ? '/api/accounts?refresh=1' : '/api/accounts', 'account list'),
@@ -1296,7 +1308,7 @@ export type KitConnector = {
 export type KitSearchHit = { id: string; trust: string; how: string; title: string; description: string };
 export type KitKeys = { backend: string; names: string[] };
 export type LoginState = 'ok' | 'error' | 'expired' | 'needs-login';
-export type LoginConnector = { name: string; kind: string; state: LoginState; error?: string; errorAt?: string; expiresAt?: string; refreshedAt?: string; canLogin: boolean; group?: LoginGroup; keys?: string[]; email?: string; maxAgeDays?: number; provider?: string; level?: ConnectorLevel; levels?: ConnectorLevel[]; /** why a level is not offered (no device for “Asks you”) */ levelWhy?: string; /** its sign-in is sealed to your devices (server/connseal.ts) */ sealed?: boolean; /** back to “Fills at once” waits for your approval on a device */ unsealing?: boolean };
+export type LoginConnector = { name: string; kind: string; state: LoginState; error?: string; errorAt?: string; expiresAt?: string; refreshedAt?: string; canLogin: boolean; group?: LoginGroup; keys?: string[]; email?: string; maxAgeDays?: number; provider?: string; /** "Sign in again on the server" goes with a code (a Microsoft account) */ codeLogin?: boolean; level?: ConnectorLevel; levels?: ConnectorLevel[]; /** why a level is not offered (no device for “Asks you”) */ levelWhy?: string; /** its sign-in is sealed to your devices (server/connseal.ts) */ sealed?: boolean; /** back to “Fills at once” waits for your approval on a device */ unsealing?: boolean };
 /** A connector's level, the same three as passwords and secrets (server/logins.ts `levelOf`). */
 export type ConnectorLevel = 'free' | 'approval' | 'never';
 /** How a connector signs in (server/logins.ts `groupOf`). */

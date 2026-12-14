@@ -351,6 +351,12 @@ const TASK_ACTIONS = new Set(['reply', 'react', 'send-now', 'cancel-queued', 'ex
 /** Keys › Show and Copy: a key's value (routes/secrets.ts reveal). */
 export const REVEAL_PATH = '/api/secrets/reveal';
 
+/** Whether a request goes to the reveal. Compared in parts, as the routes read the path, so a trailing or doubled slash
+ * ("/api/secrets/reveal/") is the reveal too and cannot slip into the kept answers. */
+export function isRevealPath(parts: string[]): boolean {
+  return parts.join('/') === REVEAL_PATH.slice(1);
+}
+
 export function allowed(method: string, parts: string[]): boolean {
   if (parts[0] !== 'api') return false;
   if (parts[1] === 'folders' && parts.length === 2) return method === 'GET';
@@ -461,8 +467,13 @@ export function allowed(method: string, parts: string[]): boolean {
   if (parts[1] === 'mac') return (parts.length === 2 && method === 'GET') || (parts.length === 3 && (parts[2] === 'auto' || parts[2] === 'closing' || parts[2] === 'pairing' || parts[2] === 'update-channel') && method === 'POST') || (parts.length === 4 && parts[2] === 'refused' && parts[3] === 'forget' && method === 'POST');
   // The brief of a task that connects one service of the catalog (Settings › Connectors › Connect a service).
   if (parts[1] === 'connectors' && parts.length === 3 && parts[2] === 'prompt') return method === 'GET';
-  // Logins: the person's connector logins and keys (names only), log in again, replace or check a key.
-  if (parts[1] === 'logins') return (parts.length === 2 && method === 'GET') || (parts.length === 3 && (parts[2] === 'summary' ? method === 'GET' : ['login', 'check', 'secret'].includes(parts[2]) && method === 'POST'));
+  // Logins: the person's connector logins and keys (names only), log in again, replace or check a key, a connector's
+  // level (the route refuses agents; the phone asks for Face ID before loosening it), and a Microsoft
+  // account's sign-in with a code (start it, read its code; the route refuses agents and answers only its person).
+  if (parts[1] === 'logins') {
+    if (parts.length === 4) return parts[2] === 'device' && method === 'GET';
+    return (parts.length === 2 && method === 'GET') || (parts.length === 3 && (parts[2] === 'summary' ? method === 'GET' : ['login', 'check', 'secret', 'device', 'level'].includes(parts[2]) && method === 'POST'));
+  }
   // Attachments for a new task or a reply (photos, files): saved like the Mac's, the message names their paths.
   if (parts[1] === 'upload' && parts.length === 2) return method === 'POST';
   if (parts[1] === 'tasks' && parts.length === 4 && method === 'POST') return TASK_ACTIONS.has(parts[3]);
@@ -844,7 +855,7 @@ export function mobileHandler(api: ApiHandler, media: Handler, whois: Whois = ta
         // running twice (idempotency.ts; docs/mesh.md "Requests and the connection").
         // A key's value (Keys › Show/Copy) is a read with nothing to repeat: it skips the kept answers, so the value is
         // never held in memory for a repeat.
-        if (url.pathname === REVEAL_PATH) return allowed(method, parts) ? api(ctx, req, res, url) : json(res, 404, { error: 'Not found' });
+        if (isRevealPath(parts)) return allowed(method, parts) ? api(ctx, req, res, url) : json(res, 404, { error: 'Not found' });
         return idempotent(ctx.person ?? '', req, res, () => {
           if (parts[0] === 'api' && parts[1] === 'push' && parts.length <= 3 && method === 'POST') return pushRoute(ctx, req, res, parts[2]);
           if (parts[0] === 'api' && parts[1] === 'vault' && parts.length <= 5) return vaultRoute(ctx, req, res, method, parts);

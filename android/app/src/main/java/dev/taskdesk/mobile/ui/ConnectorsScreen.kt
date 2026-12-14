@@ -39,7 +39,9 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -57,10 +59,15 @@ import dev.taskdesk.mobile.api.LoginSecret
 import dev.taskdesk.mobile.api.LoginsPage
 import dev.taskdesk.mobile.api.connectPrompt
 import dev.taskdesk.mobile.api.loginAgain
+import dev.taskdesk.mobile.api.checkLogin
+import dev.taskdesk.mobile.api.loginDevice
+import dev.taskdesk.mobile.api.setConnectorLevel
+import dev.taskdesk.mobile.api.loginDeviceState
 import dev.taskdesk.mobile.api.logins
 import dev.taskdesk.mobile.api.replaceSecret
 import dev.taskdesk.mobile.vault.Note
 import dev.taskdesk.mobile.tr
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /**
@@ -96,6 +103,10 @@ fun ConnectorsScreen(
     var busy by remember { mutableStateOf<String?>(null) }
     var replacing by remember { mutableStateOf<Pair<LoginSecret, Boolean>?>(null) }
     var keysOpen by remember { mutableStateOf(false) }
+    // A Microsoft account's sign-in with a code (POST /api/logins/device): whose, its id, and the code once it is there.
+    // The connector whose level choice is open.
+    var leveling by remember { mutableStateOf<LoginConnector?>(null) }
+    var codeSignIn by remember { mutableStateOf<Triple<String, String, dev.taskdesk.mobile.api.CodeSignIn?>?>(null) }
     val ago = { iso: String -> runCatching { ago(java.time.Instant.parse(iso).toEpochMilli()) }.getOrDefault("").replaceFirstChar { it.lowercase() } }
 
     suspend fun load() {
@@ -119,6 +130,34 @@ fun ConnectorsScreen(
         busy = null
     }
 
+    // A Microsoft account: the server gets a code; it shows on top until the sign-in ends (every 2 s), then the list again.
+    fun codeLogin(name: String) = scope.launch {
+        if (codeSignIn != null) return@launch
+        busy = name
+        runCatching { api.loginDevice(name) }
+            .onSuccess { codeSignIn = Triple(name, it, null) }
+            .onFailure { note = Note(false, "$name: ${it.message}") }
+        busy = null
+    }
+    LaunchedEffect(codeSignIn?.second) {
+        val (name, id) = codeSignIn ?: return@LaunchedEffect
+        // A failed read is tried again (a moment offline); five in a row (the sign-in is gone) end it.
+        var misses = 0
+        while (true) {
+            val s = runCatching { api.loginDeviceState(id) }.getOrNull()
+            misses = if (s == null) misses + 1 else 0
+            if (s != null && !s.done) codeSignIn = Triple(name, id, s)
+            else if (s != null || misses >= 5) {
+                // The list first: clearing the sign-in ends this effect (its key changes).
+                note = Note(s?.ok == true, ConnectorRules.returnNote(name, s?.ok == true, s?.error))
+                load()
+                codeSignIn = null
+                return@LaunchedEffect
+            }
+            delay(2_000)
+        }
+    }
+
     // Connect a service: the same task as the web's Connect; it opens at once.
     fun connect(e: LoginCatalogItem) = scope.launch {
         busy = "connect:" + e.id
@@ -128,8 +167,53 @@ fun ConnectorsScreen(
         busy = null
     }
 
+    // Check (the web's): the connector, then each key it uses where a check is known; the result as a note.
+    fun check(name: String) = scope.launch {
+        val c = page?.connectors?.firstOrNull { it.name == name } ?: return@launch
+        busy = name
+        runCatching {
+            val (r, pg) = api.checkLogin(mapOf("connector" to name))
+            page = pg
+            if (r?.ok == false) return@runCatching Note(false, "$name: ${r.error ?: tr("the check failed")}")
+            val results = mutableListOf<String>()
+            var ok = true
+            for (k in ConnectorRules.keysOf(c)) {
+                val s = page?.secrets?.firstOrNull { it.id == k } ?: continue
+                if (s.checkable == false) continue
+                val (kr, kp) = api.checkLogin(mapOf("service" to s.service, "name" to s.name))
+                page = kp
+                if (kr?.ok == false) ok = false
+                results += kr?.detail ?: if (kr?.ok == true) tr("{name} works", "name" to s.name) else tr("{name} not checked", "name" to s.name)
+            }
+            Note(ok, ConnectorRules.checkNote(c, results))
+        }
+            .onSuccess { note = it; page?.let { p -> onBroken(p.broken.size) } }
+            .onFailure { note = Note(false, "$name: ${it.message}") }
+        busy = null
+    }
+
+    // A connector's level. Loosening it (toward "Fills at once") asks for fingerprint or face first.
+    fun setLevel(c: LoginConnector, level: String) = scope.launch {
+        if (level == c.levelNow) return@launch
+        if (ConnectorRules.loosens(c.levelNow, level)) {
+            val confirmed = runCatching {
+                dev.taskdesk.mobile.secure.Auth.confirm(tr("Change the level"), tr("Let agents use {name} with less asking: {level}", "name" to c.name, "level" to tr(ConnectorRules.levelText(level))))
+            }
+            confirmed.exceptionOrNull()?.let { if (it !is dev.taskdesk.mobile.secure.Cancelled) note = Note(false, it.message ?: "") }
+            if (confirmed.getOrNull() != true) return@launch
+        }
+        busy = c.name
+        runCatching { api.setConnectorLevel(c.name, level) }
+            .onSuccess { (pending, pg) -> page = pg; onBroken(pg.broken.size); note = Note(true, ConnectorRules.levelNote(c.name, level, pending)) }
+            .onFailure { note = Note(false, "${c.name}: ${it.message}") }
+        busy = null
+    }
+
     fun run(a: Action) = when (a) {
         is Action.SignIn -> { signIn(a.name); Unit }
+        is Action.CodeSignIn -> { codeLogin(a.name); Unit }
+        is Action.Check -> { check(a.name); Unit }
+        is Action.Level -> leveling = page?.connectors?.firstOrNull { it.name == a.name }
         is Action.Key -> replacing = a.secret to a.add
     }
 
@@ -160,6 +244,7 @@ fun ConnectorsScreen(
     } else Page(tr(SettingsTree.section("connectors").key), onBack) {
         note?.let { n -> item { NoteRow(n) } }
         error?.let { e -> item { Text(e, color = p.danger, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(16.dp)) } }
+        codeSignIn?.let { (name, _, s) -> item { CodeSignInPanel(name, s) } }
         val pg = page
         when {
             pg == null -> if (error == null) item { CircularProgressIndicator(Modifier.padding(16.dp).size(20.dp), strokeWidth = 2.dp) }
@@ -236,6 +321,27 @@ fun ConnectorsScreen(
     }
     removingAccount?.let { a -> if (vault != null) AsksYouRemoveDialog(vault, a) { removingAccount = null } }
 
+    // Level: the levels it can have, the current one ticked (the web's level form).
+    leveling?.let { c ->
+        val close = { leveling = null }
+        AlertDialog(
+            onDismissRequest = close,
+            title = { Text(tr("Level")) },
+            text = {
+                Column {
+                    Text(c.name, style = MaterialTheme.typography.bodySmall, color = p.inkMuted)
+                    ConnectorRules.LEVELS.filter { it in c.levelChoices }.forEach { l ->
+                        Row(Modifier.fillMaxWidth().clickable { close(); setLevel(c, l) }.padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Text(tr(ConnectorRules.levelText(l)), Modifier.weight(1f), color = p.ink, fontWeight = if (l == c.levelNow) FontWeight.SemiBold else FontWeight.Normal)
+                            if (l == c.levelNow) Text("✓", color = p.live) // i18n-ignore: a tick
+                        }
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = close) { Text(tr("Cancel")) } },
+        )
+    }
+
     replacing?.let { (s, add) ->
         var value by remember(s.id) { mutableStateOf("") }
         val close = { replacing = null }
@@ -276,7 +382,8 @@ fun ConnectorsScreen(
 private fun ConnectorRow(c: LoginConnector, page: LoginsPage, busy: Boolean, offline: Boolean, ago: (String) -> String, run: (Action) -> Unit) {
     val p = LocalPalette.current
     val bad = ConnectorRules.isBad(c, page)
-    val actions = ConnectorRules.rowActions(c, page)
+    val base = ConnectorRules.rowActions(c, page)
+    val actions = base.copy(menu = base.menu + ConnectorRules.moreActions(c))
     Row(verticalAlignment = Alignment.CenterVertically) {
         StatusDot(if (bad) DotTone.bad else DotTone.ok)
         Column(Modifier.weight(1f)) {
@@ -296,6 +403,32 @@ private fun ConnectorRow(c: LoginConnector, page: LoginsPage, busy: Boolean, off
                         actions.menu.forEach { a -> DropdownMenuItem(text = { Text(a.label) }, onClick = { open = false; run(a) }) }
                     }
                 }
+            }
+        }
+    }
+}
+
+/** A Microsoft account's sign-in: the code from the server (a copy line) and Microsoft's page, until it ends. */
+@Composable
+private fun CodeSignInPanel(name: String, s: dev.taskdesk.mobile.api.CodeSignIn?) {
+    val p = LocalPalette.current
+    val ctx = LocalContext.current
+    val clip = LocalClipboardManager.current
+    var copied by remember(s?.code) { mutableStateOf(false) }
+    val url = s?.url.orEmpty()
+    Column {
+        Head(name)
+        Panel {
+            val code = s?.code
+            if (code == null) Row(verticalAlignment = Alignment.CenterVertically) { Spinner(); Text(tr("Getting a code from Microsoft…"), color = p.inkMuted) }
+            else Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(tr("Enter this code at Microsoft:"), style = MaterialTheme.typography.bodySmall, color = p.inkMuted)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(code, Modifier.weight(1f), fontFamily = FontFamily.Monospace, fontWeight = FontWeight.SemiBold, color = p.ink)
+                    TextButton(onClick = { clip.setText(AnnotatedString(code)); copied = true }) { Text(if (copied) tr("Copied") else tr("Copy")) }
+                }
+                TextButton(onClick = { dev.taskdesk.mobile.setup.openUrl(ctx, url) }) { Text(tr("Open Microsoft"), fontWeight = FontWeight.SemiBold) }
+                Row(verticalAlignment = Alignment.CenterVertically) { Spinner(); Text(tr("Waiting for Microsoft…"), style = MaterialTheme.typography.bodySmall, color = p.inkMuted) }
             }
         }
     }
