@@ -29,7 +29,7 @@ import { pickName, splitPicks, type PickedShown } from "./picker.ts";
 import { ArtifactCards, artifactsIn, isArtifact, PICK_NOTE_EVENT, PICKED_EVENT, type PickedDetail, type PickNoteDetail } from "./Artifact.tsx";
 import { SHOT_EVENT, type ShotDetail } from "./shot.ts";
 import { I } from "./icons.tsx";
-import { Badge, Button, Chip, Dialog, IconButton, Kbd } from "./ui.tsx";
+import { Badge, Button, Chip, Dialog, IconButton, Kbd, Select } from "./ui.tsx";
 import { Button as UiButton } from "./components/ui/button.tsx";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "./components/ui/collapsible.tsx";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "./components/ui/dropdown-menu.tsx";
@@ -50,7 +50,7 @@ import { MacCmd, NotRun, SiteLoginRequests } from "./Mac.tsx";
 import { proposalShown } from "./takeover.ts";
 import { stickToEnd } from "./stickend.ts";
 import { NewMessagesPill, useChatScroll } from "./ChatScroll.tsx";
-import { answeredBy, authorOf, canDo, isMine, isMultiplayer, myId, nameOrYou, onlyText, personName, type OwnerAction } from "./team.ts";
+import { answeredBy, authorOf, canDo, getMe, isMine, isMultiplayer, myId, nameOrYou, onlyText, personName, type OwnerAction } from "./team.ts";
 import { Avatar } from "./Team.tsx";
 import { askIsOpen, letGoOfBox, cardAnswers, cardFolded, foldLineText, NO_FOLD, openCardOf, sentAfterCard, type CardFold, dockOf, doneAnswers, replyArchiveOf, answeredBelow, wantsText, type CardAnswer, type DoneAnswer } from "./dock.ts";
 import { archiveKey } from "./view.ts";
@@ -1634,6 +1634,7 @@ export function Chat(props: {
 }) {
   const tr = useT();
   const { task, events, composerRef } = props;
+  const [handoverOpen, setHandoverOpen] = useState(false);
   const actions = useContext(TaskActions);
   const { providers } = useModels();
   const [switchingTo, setSwitchingTo] = useState<string | null>(null);
@@ -2598,7 +2599,7 @@ export function Chat(props: {
         </div>
       );
     case "ask":
-      // A Bot takeover card is only for the person it is offered to (takeover.ts); the others see its activity rows.
+      // A task takeover card is only for the person it is offered to (takeover.ts); the others see its activity rows.
       if (!proposalShown(ev.proposal, myId())) return null;
       // An open card shows at the end of the chat (OpenCards); a past one stays here, whole.
       if (live && askIsOpen(ev) && !byMsg.has(ev.id)) return null;
@@ -2866,6 +2867,20 @@ export function Chat(props: {
                 run: props.onArchive,
                 off: !canDo(task, task.status === "archived" ? "unarchive" : "archive"),
               },
+              ...(isMultiplayer() && task.owner === myId() && !task.bot && !task.incognito && !task.channel && !task.ownerOffer?.taken
+                ? [{
+                    icon: I.people,
+                    label: task.ownerOffer ? tr("Cancel handover offer") : tr("Hand over to…"),
+                    run: () => {
+                      if (task.ownerOffer && task.owner) {
+                        void api.handoverTask(task.id, task.owner).then(
+                          () => flashNote(tr("Handover offer cancelled.")),
+                          (e: Error) => flashNote(e.message),
+                        );
+                      } else setHandoverOpen(true);
+                    },
+                  }]
+                : []),
               { icon: I.panel, label: props.panelOpen ? tr("Hide details") : tr("Details: folder, model, files"), keys: "⌘\\", run: props.onTogglePanel },
               ...(props.onToggleSidePanel ? [{ icon: I.sidePanel, label: props.sidePanelOpen ? tr("Hide the side panel") : tr("Side panel: preview, changes, files, terminal"), keys: "⇧⌘\\", run: props.onToggleSidePanel }] : []),
               // An incognito task has no folder on the server: no terminal, no CLI TUI (server/incognito.ts).
@@ -2884,6 +2899,7 @@ export function Chat(props: {
           />
         </div>
       </header>
+      {handoverOpen && <TaskHandoverDialog task={task} onClose={() => setHandoverOpen(false)} />}
       {props.top}
 
       <div className="chat-row">
@@ -3193,6 +3209,46 @@ export function Chat(props: {
       </div>
       </div>
     </div>
+  );
+}
+
+function TaskHandoverDialog({ task, onClose }: { task: Task; onClose: () => void }) {
+  const tr = useT();
+  const people = (getMe().people ?? []).filter((p) => p.id !== task.owner);
+  const [to, setTo] = useState(people[0]?.id ?? "");
+  const [busy, setBusy] = useState(false);
+  const offer = async () => {
+    if (!to) return;
+    setBusy(true);
+    try {
+      await api.handoverTask(task.id, to);
+      flashNote(tr("Handover offered to {name}. They can accept it in this task.", { name: personName(to) }));
+      onClose();
+    } catch (e) {
+      flashNote((e as Error).message);
+      setBusy(false);
+    }
+  };
+  return (
+    <Dialog aria-label={tr("Hand over task")} onClose={() => !busy && onClose()}>
+      <h2>{tr("Hand over task")}</h2>
+      <p className="dialog-lede">{tr("Choose a person on this shared Taskdesk. Ownership changes only after they accept. If the task is running, it moves when the turn ends. Scheduled jobs pause until they review them.")}</p>
+      {people.length ? (
+        <Select
+          value={to}
+          ariaLabel={tr("Person")}
+          withIcon
+          onChange={setTo}
+          options={people.map((p) => ({ value: p.id, label: p.name, icon: <Avatar person={p.id} size={18} /> }))}
+        />
+      ) : (
+        <p className="muted">{tr("There is no one else on this Taskdesk to hand the task to.")}</p>
+      )}
+      <div className="flex justify-end gap-2">
+        <Button variant="ghost" disabled={busy} onClick={onClose}>{tr("Cancel")}</Button>
+        <Button variant="primary" busy={busy} disabled={!to || !people.length} onClick={() => void offer()}>{tr("Offer handover")}</Button>
+      </div>
+    </Dialog>
   );
 }
 

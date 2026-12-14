@@ -147,7 +147,7 @@ export type Task = {
   subagents?: Subagent[];
   /** Multiplayer: the person the task belongs to; absent in single-user mode. */
   owner?: string;
-  /** Multiplayer: a Bot its owner offered to someone on its team (server/handover.ts). */
+  /** Multiplayer: a task or Bot its owner offered to another person (server/handover.ts). */
   ownerOffer?: { to: string; from: string; at: number; taken?: boolean; bot?: boolean } | null;
   /** Multiplayer: people who follow a task a Bot started (its manager and team; server store.ts). */
   followers?: string[];
@@ -843,6 +843,8 @@ const rawApi = {
   /** Make a task a Bot or change it (only the fields given): name, face (emoji), job, budget (USD a month of company spend, 0 = every payment is a card),
    *  level (0 watch and tell, 1 propose, 2 merge on green, 3 deploy), metric (the Bot's own status line). */
   setBot: (id: string, bot: { name?: string; face?: string; job?: string; company?: string; unit?: string; budget?: number; level?: number; metric?: string; team?: string[]; manager?: string | null; notify?: 'manager' | 'team'; owner?: string }) => call<{ ok: boolean; bot: Bot }>('POST', `/api/tasks/${id}/bot`, bot),
+  /** Offer a task or Bot to another person, or take an outstanding offer back by choosing its current owner. */
+  handoverTask: (id: string, to: string) => call<{ ok: boolean; offered: string | null }>('POST', `/api/tasks/${id}/handover`, { to }),
   /** The task is no longer a Bot (its workflow stays). */
   takeBot: (id: string, no = false) => call<{ ok: boolean; waits?: boolean }>('POST', `/api/tasks/${id}/take-bot`, no ? { no: true } : {}),
   endBot: (id: string) => call<{ ok: boolean }>('POST', `/api/tasks/${id}/bot`, { off: true }),

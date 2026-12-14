@@ -1,4 +1,4 @@
-// A Bot takeover offer as a card in the Bot's chat (server handover.ts, proposal kind "takeover"): only the person it
+// A task or Bot takeover offer as a card in its chat (server handover.ts, proposal kind "takeover"): only the person it
 // is offered to sees it and answers it (Take it over / No); the owner and the rest of the team only see the activity
 // row. Pure; the cases are in takeover.cases.json (also run by the iPhone's TakeoverTests and Android's TakeoverTest).
 

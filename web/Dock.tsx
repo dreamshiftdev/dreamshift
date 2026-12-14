@@ -700,7 +700,7 @@ function DockProposal({ p, ask }: { p: DockProps; ask: AskEv }) {
     if (o) pick(o);
   });
   const b = proposalButtons(opts);
-  // A bug offer and a Bot takeover say what it means in their first line of context.
+  // A bug offer and a task handover say what it means in their first line of context.
   const why = (ask.proposal?.kind === "bug" || ask.proposal?.kind === "takeover") && ask.context ? ask.context.split("\n\n")[0] : "";
   const btn = (x: { o: (typeof opts)[number]; key: number }, cls: "primary" | "outline" | "ghost") => (
     <Button key={x.o.label} size="sm" variant={cls} onClick={() => pick(x.o)} busy={sending === (x.o.reply || x.o.label)} disabled={!!sending} tip={x.o.description} kbd={x.key <= 9 ? String(x.key) : undefined}>

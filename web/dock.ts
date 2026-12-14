@@ -59,7 +59,7 @@ export function answeredBelow(events: ChatEvent[]): Set<string> {
 }
 
 /** The open cards. `live`: the task is not archived (an archived task has none). `me`: the viewer (null: single-user);
- *  a Bot takeover card shows only to the person it is offered to (takeover.ts). */
+ *  a task takeover card shows only to the person it is offered to (takeover.ts). */
 export function dockOf(events: ChatEvent[], live: boolean, me: string | null = null): Dock {
   if (!live) return { asks: [], proposal: null, done: null };
   const byMsg = answeredBelow(events);

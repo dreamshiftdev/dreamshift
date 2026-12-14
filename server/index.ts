@@ -747,7 +747,7 @@ server.listen(PORT, '127.0.0.1', () => {
   if (isServer() && !DEMO) planBrowsers();
   recover();
   startTimers();
-  // A Bot offered before the takeover card existed gets its card now (handover.ts syncOfferCard; a no-op otherwise).
+  // An offer made before the takeover card existed gets its card now (handover.ts syncOfferCard; a no-op otherwise).
   for (const t of listTasks()) if (t.ownerOffer && !t.ownerOffer.taken) syncOfferCard(t.id);
   // GitHub App tokens last 8 hours: renewed every 30 minutes for every person (github.ts).
   if (!DEMO) startGithubRefresh();

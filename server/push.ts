@@ -596,7 +596,7 @@ export async function notifyPerson(person: string, title: string, body: string):
   return sent;
 }
 
-/** A message about one task to one person (a Bot offered to them, handover.ts): a tap opens that task's chat, on the
+/** A message about one task to one person (a task or Bot offered to them, handover.ts): a tap opens that task's chat, on the
  *  phone and in the browser. Not the task's own push (notifyTask goes to whoever its Needs you is for). */
 export async function notifyPersonTask(person: string, taskId: string, title: string, body: string): Promise<number> {
   title = inLang(person, title);
