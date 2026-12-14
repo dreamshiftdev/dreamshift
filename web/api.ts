@@ -735,6 +735,8 @@ const rawApi = {
   info: (id: string) => call<GitInfo>('GET', `/api/tasks/${id}/info`),
   // Dev servers of the task's .taskdesk/launch.json (server/devservers.ts, docs/devservers.md): Taskdesk runs them.
   devServers: (id: string) => call<DevServerList>('GET', `/api/tasks/${id}/devservers`),
+  /** Whether a site may show in the preview's frame (server/framecheck.ts). */
+  frameCheck: (url: string) => call<{ ok: boolean }>('GET', `/api/frame-check?url=${encodeURIComponent(url)}`),
   devServerStart: (id: string, name: string) => call<DevServerStart>('POST', `/api/tasks/${id}/devservers/${encodeURIComponent(name)}/start`, {}, 60_000),
   devServerRestart: (id: string, name: string) => call<DevServerStart>('POST', `/api/tasks/${id}/devservers/${encodeURIComponent(name)}/restart`, {}, 60_000),
   devServerStop: (id: string, name: string) => call<{ ok: boolean }>('POST', `/api/tasks/${id}/devservers/${encodeURIComponent(name)}/stop`, {}),
@@ -891,7 +893,7 @@ const rawApi = {
   inboxSetRules: (rules: string) => call<{ rules: string }>('POST', '/api/inbox/rules', { rules }),
   inboxSetAuto: (fields: { on?: boolean; provider?: string; model?: string }) => call<InboxAuto>('POST', '/api/inbox/auto', fields),
   inboxResearch: (threadId: string) => call<{ task: string | null }>('POST', `/api/inbox/threads/${threadId}/research`),
-  inboxSession: (threadId: string) => call<{ task: string }>('POST', `/api/inbox/threads/${threadId}/session`),
+  inboxSession: (threadId: string, text?: string) => call<{ task: string }>('POST', `/api/inbox/threads/${threadId}/session`, text ? { text } : undefined),
   inboxThread: (threadId: string) => call<InboxThread>('GET', `/api/inbox/threads/${threadId}`),
   inboxConnectors: () => call<{ connectors: { connector: string; channel: 'email' | 'slack'; account: string; label: string }[] }>('GET', '/api/inbox/connectors'),
   inboxSync: () => call<{ ok: boolean }>('POST', '/api/inbox/sync'),
