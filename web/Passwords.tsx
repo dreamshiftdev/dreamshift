@@ -12,6 +12,7 @@ import { SetGroup, SetRow, SetTitle, SubpageRow } from "./Settings.tsx";
 import { Notice, Segmented, Button, Card, SkeletonRows } from "./ui.tsx";
 import { Input } from "./components/ui/input.tsx";
 import { useT, useTN } from "./i18n.ts";
+import { useConfirm } from "./ConfirmDialog.tsx";
 
 type Manager = "onepassword" | "bitwarden" | "keepassxc";
 const LABEL: Record<Manager, string> = { onepassword: "1Password", bitwarden: "Bitwarden", keepassxc: "KeePassXC" };
@@ -67,7 +68,7 @@ export function PasswordsPage({ flash, top }: { flash: (text: string) => void; /
   const [vals, setVals] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const [drop, setDrop] = useState<string | null>(null);
+  const [confirmUi, ask] = useConfirm();
   // Read from the fields when a button is pressed too (an agent's computer use may set a value without an input event).
   const refs = useRef<Record<string, HTMLInputElement | null>>({});
   const [pw, loadPw] = usePwPage();
@@ -146,9 +147,8 @@ export function PasswordsPage({ flash, top }: { flash: (text: string) => void; /
         setBusy(false);
       });
   };
-  const remove = (slug: string, vault: string, m: Manager) => {
-    if (drop !== slug) return setDrop(slug);
-    setDrop(null);
+  const remove = async (slug: string, vault: string, m: Manager) => {
+    if (!(await ask({ title: tr("Remove {name}?", { name: vault }), body: tr("Taskdesk forgets this vault and its key. Nothing in the password manager is deleted."), action: tr("Remove") }))) return;
     api
       .siteLoginsRemove(slug)
       .then(() => (flash(m === "onepassword" ? tr("{name} removed. Delete its service account in 1Password too.", { name: vault }) : m === "bitwarden" ? tr("{name} removed. Rotate the API key in Bitwarden too.", { name: vault }) : tr("{name} removed.", { name: vault })), reload()))
@@ -248,6 +248,7 @@ export function PasswordsPage({ flash, top }: { flash: (text: string) => void; /
       }
       title={tr("Connected password managers")}
     >
+      {confirmUi}
       {connected.length === 0 && <SetRow label={tr("None connected")}>{tr("Optional")}</SetRow>}
       {connected.map((v) => ({ ...v, manager: (v.manager ?? "onepassword") as Manager })).map((v) => (
         <SetRow key={v.slug} label={v.name} tip={tr(v.tier === "free" ? "Free: agents use these logins without asking you" : "On request: you approve on your phone or computer (fingerprint or face)")}>
@@ -255,8 +256,8 @@ export function PasswordsPage({ flash, top }: { flash: (text: string) => void; /
             {LABEL[v.manager ?? "onepassword"]} · {tierText(v.tier)}
             {v.items !== null ? ` · ${tr("{n} logins", { n: v.items })}` : ""}
           </span>
-          <Button variant={drop === v.slug ? "danger" : "ghost"} size="sm" onClick={() => remove(v.slug, v.name, v.manager ?? "onepassword")} onBlur={() => setDrop(null)}>
-            {tr(drop === v.slug ? "Click again to remove" : "Remove")}
+          <Button variant="ghost" size="sm" onClick={() => void remove(v.slug, v.name, v.manager ?? "onepassword")}>
+            {tr("Remove")}
           </Button>
         </SetRow>
       ))}

@@ -5,6 +5,7 @@
 // bind its key to the signed helper),
 // / search the open vault, Esc closes the open item.
 import { keyAway } from "./surface.tsx";
+import { useConfirm } from "./ConfirmDialog.tsx";
 import { useCallback, useEffect, useId, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from "react";
 import { api, type PwComputer, type PwToSetUp, type PwItem, type PwLevel, type PwPage, type PwPreview, type PwSecrets, type PwSplitSuggestion } from "./api.ts";
 import { fold, hasFolded } from "./find.ts";
@@ -202,7 +203,7 @@ export function Devices({ page, flash, reload }: { page: Extract<PwPage, { avail
   const tr = useT();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const [removing, setRemoving] = useState<string | null>(null);
+  const [confirmUi, ask] = useConfirm();
   const computers = page.computers ?? [];
   const toSetUp = page.toSetUp ?? [];
   const run = (p: Promise<unknown>, done: string) => {
@@ -218,10 +219,9 @@ export function Devices({ page, flash, reload }: { page: Extract<PwPage, { avail
   // (the new key cannot open the old key's copies; the phone gives its own again after a new pairing).
   const canBind = (c: PwComputer) => !c.bound && !!c.canBind && !c.onlyHere;
   const bind = (c: PwComputer) => run(api.computerSetUp(true, c.mac), tr("The key of {host} is bound to Taskdesk's signed helper now.", { host: c.host }));
-  // Removing asks a second click on the same row: its copies go, the other devices keep theirs.
-  const remove = (c: PwComputer) => {
-    if (removing !== c.publicKey) return setRemoving(c.publicKey);
-    setRemoving(null);
+  // Removing asks first: its copies go, the other devices keep theirs.
+  const remove = async (c: PwComputer) => {
+    if (!(await ask({ title: tr("Remove {host}?", { host: c.host }), body: tr("Its copies of your vaults are deleted. Your other devices keep theirs."), action: tr("Remove") }))) return;
     run(api.siteLoginsRemoveMac(c.publicKey), tr("{host} removed: its copies are gone, your other devices keep approving.", { host: c.host }));
   };
   // C: set up a computer, give the linked phone a computer's vaults, or bind a key (also ⌘K "Set up this computer for passwords").
@@ -254,6 +254,7 @@ export function Devices({ page, flash, reload }: { page: Extract<PwPage, { avail
       <SetRow label={tr("Phone")} status={page.phone ? tr("Set up: opens your vaults with Face ID and approves") : tr("Not set up: open Passwords in the phone app")}>
         <Badge tone={page.phone ? "neutral" : "outline"}>{tr(page.phone ? "Ready" : "Not set up")}</Badge>
       </SetRow>
+      {confirmUi}
       {computers.map((c) => (
         <SetRow key={c.publicKey} label={c.host} status={computerSub(tr, c)}>
           {c.linked && c.toShare > 0 && (
@@ -266,8 +267,8 @@ export function Devices({ page, flash, reload }: { page: Extract<PwPage, { avail
               {tr("Bind key")}
             </Button>
           )}
-          <Button size="sm" variant={removing === c.publicKey ? "danger" : "ghost"} disabled={busy} onClick={() => remove(c)} onBlur={() => setRemoving(null)} tip={tr("Remove this computer: its copies of your vaults go, your other devices keep theirs")}>
-            {tr(removing === c.publicKey ? "Click again to remove" : "Remove")}
+          <Button size="sm" variant="ghost" disabled={busy} onClick={() => void remove(c)} tip={tr("Remove this computer: its copies of your vaults go, your other devices keep theirs")}>
+            {tr("Remove")}
           </Button>
           <Badge>{tr("Ready")}</Badge>
         </SetRow>
@@ -377,7 +378,7 @@ export function VaultPage({ vault, all, flash, reload, onBack, phone }: { vault:
   const [sel, setSel] = useState<string | null>(null);
   const [edit, setEdit] = useState<PwItem | "new" | null>(null);
   const [archive, setArchive] = useState(false);
-  const [drop, setDrop] = useState(false);
+  const [confirmUi, ask] = useConfirm();
   const [renaming, setRenaming] = useState(false);
   const search = useRef<HTMLInputElement | null>(null);
   const load = useCallback(
@@ -407,8 +408,8 @@ export function VaultPage({ vault, all, flash, reload, onBack, phone }: { vault:
       .passwordLevel(vault.slug, l)
       .then(() => (flash(`${vault.name}: ${tr(ACCESS[l].sentence)}.`), reload()))
       .catch((e) => flash((e as Error).message));
-  const del = () => {
-    if (!drop) return setDrop(true);
+  const del = async () => {
+    if (!(await ask({ title: tr("Delete the vault {name}?", { name: vault.name }), body: tr("Every item in it is deleted for good."), action: tr("Delete vault") }))) return;
     api
       .passwordDeleteVault(vault.slug)
       .then(() => (flash(tr("{name} deleted.", { name: vault.name })), onBack(), reload()))
@@ -426,9 +427,10 @@ export function VaultPage({ vault, all, flash, reload, onBack, phone }: { vault:
         <Button variant="ghost" size="sm" onClick={() => setRenaming(true)} tip={tr("A new name; agents, login_fill and your phone keep using the vault · R")} kbd="R">
           {tr("Rename")}
         </Button>
-        <Button variant={drop ? "danger" : "ghost"} size="sm" onClick={del} onBlur={() => setDrop(false)}>
-          {tr(drop ? "Click again: delete the vault and every item" : "Delete vault")}
+        <Button variant="ghost" size="sm" onClick={() => void del()}>
+          {tr("Delete vault")}
         </Button>
+        {confirmUi}
       </SetTitle>
       {renaming && (
         <SetGroup>
@@ -671,15 +673,17 @@ function ItemEditor({ vault, item, all, onClose, flash }: { vault: Vault; item: 
   const [kind, setKind] = useState<PwItem["kind"]>(item?.kind ?? "login");
   const [v, setV] = useState<Record<string, string>>({ title: item?.title ?? "", url: item?.urls.join(" ") ?? "", folder: item?.folder ?? "", username: item?.user ?? "" });
   const [secrets, setSecrets] = useState<PwSecrets | null>(null);
+  // Fields the person typed in: one they emptied again is removed, not left as it was.
+  const [touched, setTouched] = useState<Set<string>>(new Set());
   const [error, setError] = useState("");
-  const [drop, setDrop] = useState(false);
+  const [confirmUi, ask] = useConfirm();
   const free = vault.level === "free";
   useEffect(() => {
     const k = (e: KeyboardEvent) => !keyAway() && !inOverlay(e) && e.key === "Escape" && onClose(false);
     window.addEventListener("keydown", k);
     return () => window.removeEventListener("keydown", k);
   }, [onClose]);
-  const set = (k: string, x: string) => setV({ ...v, [k]: x });
+  const set = (k: string, x: string) => (setV({ ...v, [k]: x }), setTouched(new Set(touched).add(k)));
   const reveal = () =>
     item &&
     api
@@ -691,7 +695,7 @@ function ItemEditor({ vault, item, all, onClose, flash }: { vault: Vault; item: 
       })
       .catch((e) => setError((e as Error).message));
   const save = () => {
-    // Only what was typed (or shown and kept): an empty secret field of a protected vault stays as it is.
+    // Only what was typed (or shown and kept): a secret field left untouched and empty stays as it is; one emptied by hand is removed.
     const body: Record<string, unknown> = { ...(item ? { id: item.id } : {}), kind, title: v.title, urls: v.url, folder: v.folder };
     // A passkey keeps its site (the relying party) and its key; only the title, the notes and the folder change here.
     if (kind === "passkey") {
@@ -700,7 +704,7 @@ function ItemEditor({ vault, item, all, onClose, flash }: { vault: Vault; item: 
       api.passwordItem(vault.slug, body).then(() => onClose(true)).catch((e) => setError((e as Error).message));
       return;
     }
-    for (const f of ["username", "password", "otp", "notes"]) if (v[f] !== undefined && (v[f] !== "" || secrets || !item)) body[f] = v[f];
+    for (const f of ["username", "password", "otp", "notes"]) if (v[f] !== undefined && (v[f] !== "" || secrets || !item || touched.has(f))) body[f] = v[f];
     if (!item && kind === "login" && v.username === "") delete body.username;
     if (kind === "card" && v.number) {
       const [m, y] = (v.exp ?? "").split("/");
@@ -711,9 +715,10 @@ function ItemEditor({ vault, item, all, onClose, flash }: { vault: Vault; item: 
       .then(() => onClose(true))
       .catch((e) => setError((e as Error).message));
   };
-  const remove = () => {
+  const remove = async () => {
     if (!item) return;
-    if (!drop) return setDrop(true);
+    // To the archive needs no ask (it comes back from there); for good asks first.
+    if (item.archived && !(await ask({ title: tr("Delete {name} for good?", { name: item.title }), body: tr("It cannot be brought back."), action: tr("Delete for good") }))) return;
     api.passwordDeleteItem(vault.slug, item.id, !item.archived).then(() => (flash(item.archived ? tr("{name} deleted.", { name: item.title }) : tr("{name} is in the archive.", { name: item.title })), onClose(true)));
   };
   const move = (to: string) =>
@@ -795,10 +800,11 @@ function ItemEditor({ vault, item, all, onClose, flash }: { vault: Vault; item: 
           <Select value="" placeholder={tr("Move to…")} onChange={(v) => v && move(v)} ariaLabel={tr("Move to")} options={all.filter((x) => x.slug !== vault.slug).map((x) => ({ value: x.slug, label: x.name }))} />
         )}
         {item && (
-          <Button variant={drop ? "danger" : "ghost"} size="sm" onClick={remove} onBlur={() => setDrop(false)}>
-            {tr(drop ? (item.archived ? "Click again: delete for good" : "Click again") : item.archived ? "Delete for good" : "Delete")}
+          <Button variant="ghost" size="sm" onClick={() => void remove()}>
+            {tr(item.archived ? "Delete for good" : "Delete")}
           </Button>
         )}
+        {confirmUi}
         {item && item.versions > 0 && <span className="muted small">{tr("{n} older versions kept", { n: item.versions })}</span>}
         <span className="mrow-fill" />
         <Button variant="ghost" size="sm" onClick={() => onClose(false)} kbd="Esc">

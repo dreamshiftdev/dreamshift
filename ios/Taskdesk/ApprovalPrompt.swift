@@ -327,9 +327,9 @@ struct ApprovalPrompt: View {
     @FocusState private var codeFocus: Bool
     @State private var drag: CGFloat = 0
 
-    /// Tap outside or swipe down: never while Face ID or a call is under way.
+    /// Tap outside or swipe down: always closes, also while a call is under way (an approval that finishes after it
+    /// still shows its outcome, which closes the same way).
     private func close() {
-        guard !busy else { return }
         if center.result != nil { center.dismissResult() }
         else if let a = center.shown.first { center.putOff(a.id) }
     }
@@ -350,7 +350,7 @@ struct ApprovalPrompt: View {
                             .onChanged { v in drag = max(0, v.translation.height) }
                             .onEnded { v in
                                 // A swipe down closes it the same way; a short pull springs back.
-                                if !busy, v.translation.height > 80 || v.predictedEndTranslation.height > 200 { close() }
+                                if v.translation.height > 80 || v.predictedEndTranslation.height > 200 { close() }
                                 withAnimation(.spring(duration: 0.3)) { drag = 0 }
                             }
                     )

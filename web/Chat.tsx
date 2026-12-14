@@ -81,6 +81,7 @@ import { FIRST_PAINT, MORE, countFor, moreCount, openCount, rowOf, wantsMore } f
 import { cachedRows, newRowCache, type RowCache } from "./chatrows.ts";
 import { useHasStream, useStream } from "./streamstore.ts";
 import { StackRow } from "./Stack.tsx";
+import { EmbeddedChat, owns, useOwns } from "./chatowner.ts";
 
 /** An "Explain" click as a short message: only what it asks about, not the whole instruction to the agent. */
 function explainText(text: string): string {
@@ -700,6 +701,7 @@ export const PICK_SEND = "taskdesk:pick-send";
 /** `offset`: how many numbered rows come before the first tickable one (the commands of a question card). */
 export function usePicks(keys: boolean, onSend: (picked: number[]) => void, offset = 0) {
   const [picked, setPicked] = useState<number[]>([]);
+  const mine = useOwns();
   const toggle = useCallback((i: number) => setPicked((p) => (p.includes(i) ? p.filter((x) => x !== i) : [...p, i].sort((a, b) => a - b))), []);
   const send = useCallback(() => {
     setPicked((p) => {
@@ -711,13 +713,14 @@ export function usePicks(keys: boolean, onSend: (picked: number[]) => void, offs
     if (!keys) return;
     const t = (e: Event) => {
       const i = (e as CustomEvent<number>).detail - offset;
-      if (i >= 0) toggle(i);
+      if (i >= 0 && mine()) toggle(i);
     };
+    const go = () => mine() && send();
     window.addEventListener(PICK_TOGGLE, t);
-    window.addEventListener(PICK_SEND, send);
+    window.addEventListener(PICK_SEND, go);
     return () => {
       window.removeEventListener(PICK_TOGGLE, t);
-      window.removeEventListener(PICK_SEND, send);
+      window.removeEventListener(PICK_SEND, go);
     };
   }, [keys, toggle, send, offset]);
   return { picked, toggle, send, clear: () => setPicked([]) };
@@ -746,9 +749,10 @@ export function PickBox({ on, n, keys, onToggle }: { on: boolean; n: number; key
  *  the index). */
 export const EXPLAIN = "taskdesk:explain";
 export function useExplainKey(keys: boolean, onExplain: (i: number) => void) {
+  const mine = useOwns();
   useEffect(() => {
     if (!keys) return;
-    const f = (e: Event) => onExplain((e as CustomEvent<number>).detail);
+    const f = (e: Event) => mine() && onExplain((e as CustomEvent<number>).detail);
     window.addEventListener(EXPLAIN, f);
     return () => window.removeEventListener(EXPLAIN, f);
   }, [keys, onExplain]);
@@ -1641,9 +1645,16 @@ export function Chat(props: {
   onOpenTask?: (id: string) => boolean | void;
   /** Shown right under the header: a Bot's stat tiles (web/Bots.tsx). */
   top?: ReactNode;
+  /** A side chat in the side panel's Side chat tab (App.tsx): no header (the tab strip above names it), its own reply
+   *  box, and the app's chat keys only while the person works in it (chatowner.ts). */
+  embedded?: boolean;
 }) {
   const tr = useT();
   const { task, events, composerRef } = props;
+  // The side chat in the side panel (`embedded`) and the main chat can both be on screen: the app's chat keys and
+  // events reach the one that has the input now (chatowner.ts).
+  const embedded = !!props.embedded;
+  const mine = () => owns(embedded);
   const actions = useContext(TaskActions);
   const { providers } = useModels();
   const [switchingTo, setSwitchingTo] = useState<string | null>(null);
@@ -1789,6 +1800,7 @@ export function Chat(props: {
   // A (App) and ⌘K: quote the agent's last message (else the last message at all).
   useEffect(() => {
     const on = () => {
+      if (!mine()) return;
       const all = quotableRef.current;
       const last = [...all].reverse().find((e) => e.kind === "assistant") ?? all[all.length - 1];
       if (last) startQuoteRef.current(last);
@@ -1800,6 +1812,7 @@ export function Chat(props: {
   // ⌃⌥T and ⌘K "Transcribe the voice message again": the newest voice message whose transcription failed.
   useEffect(() => {
     const retry = () => {
+      if (!mine()) return;
       const ev = retryableVoice(eventsRef.current ?? []);
       if (!ev) return flashNote(tr("No voice message to transcribe again"));
       api
@@ -1808,7 +1821,7 @@ export function Chat(props: {
         .catch((e: Error) => flashNote(e.message));
     };
     const key = (e: KeyboardEvent) => {
-      if (!isVoiceRetryKey(e)) return;
+      if (!isVoiceRetryKey(e) || !mine()) return;
       e.preventDefault();
       e.stopPropagation();
       retry();
@@ -1823,12 +1836,13 @@ export function Chat(props: {
   // ⌃⌥X and ⌘K "Cancel the transcription": the newest voice message still transcribing (#1238).
   useEffect(() => {
     const cancel = () => {
+      if (!mine()) return;
       const ev = cancelableVoice(eventsRef.current ?? []);
       if (!ev) return flashNote(tr("No voice message is being transcribed"));
       api.cancelVoice(task.id, ev.id).catch((e: Error) => flashNote(e.message));
     };
     const key = (e: KeyboardEvent) => {
-      if (!isVoiceCancelKey(e)) return;
+      if (!isVoiceCancelKey(e) || !mine()) return;
       e.preventDefault();
       e.stopPropagation();
       cancel();
@@ -1864,6 +1878,7 @@ export function Chat(props: {
       if ((e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "l" && quoteSelection()) e.preventDefault();
     };
     const onEvent = () => {
+      if (!mine()) return;
       if (!quoteSelection()) flashNote(tr("Select text in one message first"));
     };
     window.addEventListener("keydown", onKey);
@@ -1882,7 +1897,7 @@ export function Chat(props: {
   };
   useEffect(() => {
     const on = (e: Event) => {
-      if (dropQuoteRef.current()) e.preventDefault();
+      if (mine() && dropQuoteRef.current()) e.preventDefault();
     };
     window.addEventListener(DROP_QUOTE, on);
     return () => window.removeEventListener(DROP_QUOTE, on);
@@ -1980,7 +1995,7 @@ export function Chat(props: {
   // ⌘F: the find bar over this chat (App sends OPEN_FIND; a second ⌘F focuses the open bar again).
   const [finding, setFinding] = useState(false);
   useEffect(() => {
-    const open = () => setFinding(true);
+    const open = () => mine() && setFinding(true);
     window.addEventListener(OPEN_FIND, open);
     return () => window.removeEventListener(OPEN_FIND, open);
   }, []);
@@ -1990,7 +2005,7 @@ export function Chat(props: {
     if (finding) setCount((c) => Math.max(c, itemsLenRef.current));
   }, [finding]);
   useEffect(() => {
-    const on = () => setRewindAt((r) => r ?? "");
+    const on = () => mine() && setRewindAt((r) => r ?? "");
     window.addEventListener("taskdesk:rewind", on);
     return () => window.removeEventListener("taskdesk:rewind", on);
   }, []);
@@ -2229,6 +2244,7 @@ export function Chat(props: {
   // ⌃⌥R anywhere in the chat: open the reply box and record; again: send.
   useEffect(() => {
     const on = (e: KeyboardEvent) => {
+      if (!mine()) return;
       const v = voiceRef.current;
       // While recording: ↵ is the pill's ✓ (the text comes into the box), esc deletes the recording.
       if (v.recording && (e.key === "Enter" || e.key === "Escape") && !e.metaKey && !e.ctrlKey && !e.altKey) {
@@ -2246,7 +2262,7 @@ export function Chat(props: {
     };
     // ⌘K "Record a voice message".
     const fromPalette = () => {
-      if (!voiceRef.current.available) return;
+      if (!mine() || !voiceRef.current.available) return;
       if (!composing) onOpenComposer();
       if (!voiceRef.current.recording) void voiceRef.current.start();
     };
@@ -2346,9 +2362,10 @@ export function Chat(props: {
     requestAnimationFrame(() => composerRef.current?.focus());
   }, [onOpenComposer, composerRef]);
   useEffect(() => {
-    window.addEventListener(ASK_KEY, openAsk);
-    return () => window.removeEventListener(ASK_KEY, openAsk);
-  }, [openAsk]);
+    const on = () => mine() && openAsk();
+    window.addEventListener(ASK_KEY, on);
+    return () => window.removeEventListener(ASK_KEY, on);
+  }, [openAsk]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Slash commands (slash.ts): "/" and a name opens the menu; Taskdesk's own run here, the rest go to the agent.
   const slashes = useMemo(() => slashList(task.commands), [task.commands]);
@@ -2408,7 +2425,7 @@ export function Chat(props: {
   // A number key on the folded line opens the card first (no pick of an option the person cannot see).
   useEffect(() => {
     if (!folded) return;
-    const h = () => unfold();
+    const h = () => mine() && unfold();
     window.addEventListener(DOCK_KEY, h);
     return () => window.removeEventListener(DOCK_KEY, h);
   }, [folded, unfold]);
@@ -2733,7 +2750,8 @@ export function Chat(props: {
   );
 
   return (
-    <div className="chat" {...files.dropProps}>
+    <EmbeddedChat.Provider value={embedded}>
+    <div className={`chat${embedded ? " chat-embedded" : ""}`} {...files.dropProps}>
       {rewindAt !== null && (
         <RewindDialog
           task={task}
@@ -2748,7 +2766,7 @@ export function Chat(props: {
         />
       )}
       {files.overlay}
-      <header className="chat-head">
+      {!embedded && <header className="chat-head">
         {props.onBack && (
           <Button variant="ghost" className="phone-back" onClick={props.onBack} aria-label={tr("Back to the tasks")}>
             <I.back />
@@ -2924,8 +2942,8 @@ export function Chat(props: {
             ]}
           />
         </div>
-      </header>
-      {props.top}
+      </header>}
+      {!embedded && props.top}
 
       <div className="chat-row">
       <div className="chat-col">
@@ -3251,6 +3269,7 @@ export function Chat(props: {
       </div>
       </div>
     </div>
+    </EmbeddedChat.Provider>
   );
 }
 
