@@ -29,8 +29,8 @@ import { kitText } from './kit.ts';
 import { CRED_SERVICE, findSecret, secretsVault, setSecretLevel } from './secrets.ts';
 import { type StoredVault, createVault, deleteItem, hasDevice, putItem, storedVaults } from './pwstore.ts';
 import { isSealed } from './sealed.ts';
-import { type Cred, type Grant, approve, deny, end, fail, getGrant, grantsOf, kitAccountId, onGrantChange, renewCred, setKitAsk, setLinker, tokenOk } from './vault.ts';
-import { type LoginGrant, boxFor, computersOf, endLogin, getLoginGrant, loginGrantsOf, onLoginGrantChange, phoneKeyOf, requestSecret, takeSecretValues, vaultsOf } from './sitelogins.ts';
+import { type Cred, type Grant, approve, closeRequest, deny, end, fail, getGrant, grantsOf, kitAccountId, onGrantChange, renewCred, setKitAsk, setLinker, tokenOk } from './vault.ts';
+import { type LoginGrant, boxFor, closeLoginRequest, computersOf, endLogin, getLoginGrant, loginGrantsOf, onLoginGrantChange, phoneKeyOf, requestSecret, takeSecretValues, vaultsOf } from './sitelogins.ts';
 import { setAside } from './setaside.ts';
 
 /** Why "Asks you" is not offered to a person without a device (the level form, the level route). */
@@ -293,18 +293,24 @@ function onKeyRequest(lg: LoginGrant) {
     }
     return;
   }
+  // Only a denial on a device is a denial: a key request that closed with its task or for a newer (or too many) keeps
+  // that reason on the task request, so the agent is not told "denied" and an archived task stays archived.
   for (const g of waiting) {
-    if (lg.state === 'denied') deny(g.person, g.id);
+    if (lg.state === 'expired' && (lg.endedBy === 'task' || lg.endedBy === 'replaced')) closeRequest(g.id, lg.endedBy);
+    else if (lg.state === 'denied') deny(g.person, g.id);
     else if (lg.endedBy === 'error') fail(g.person, g.id, lg.error ?? 'The approval failed.');
     else end(g.person, g.id);
   }
 }
 
-/** A task request that closes (denied on the phone, ended with the task) closes its open key request too. */
+/** A task request that closes closes its open key request too: denied (or ended) as a denial, one that closed with its
+ *  task or for too many requests (`expired`) with that reason, not as a denial on the phone. */
 function onTaskRequest(g: Grant) {
   if (!g.linked || g.state === 'pending' || g.state === 'active') return;
   const lg = getLoginGrant(g.linked);
-  if (lg && (lg.state === 'pending' || lg.state === 'approving')) endLogin(lg.person, lg.id);
+  if (!lg || (lg.state !== 'pending' && lg.state !== 'approving')) return;
+  if (g.state === 'expired') closeLoginRequest(lg.id, g.endedBy === 'task' || g.endedBy === 'replaced' ? g.endedBy : undefined);
+  else endLogin(lg.person, lg.id);
 }
 
 /**

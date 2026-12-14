@@ -1448,6 +1448,12 @@ export function endTaskLogins(taskId: string): number {
   if (open.length) save();
   return open.length;
 }
+/** An open request closes for a reason that is not the person's (a sealed connector's task request closed with its
+ *  task or for too many requests, connseal.ts): it ends `expired` with that reason, never `denied`. */
+export function closeLoginRequest(grantId: string, by?: 'task' | 'replaced') {
+  const g = getLoginGrant(grantId);
+  if (g && (g.state === 'pending' || (g.state === 'approving' && !g.sentAt))) (finish(g, 'expired', by), save());
+}
 export function endLogin(person: string, grantId: string, by: 'phone' | 'mac' = 'phone'): LoginGrant {
   const g = getLoginGrant(grantId);
   if (!g || g.person !== person) throw new Error('No such access.');

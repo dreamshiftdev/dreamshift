@@ -705,6 +705,13 @@ export function endTaskGrants(taskId: string): number {
   return open.length;
 }
 
+/** An open request closes for a reason that is not the person's (its task ended, a newer or too many requests; a
+ *  sealed connector's key request closed so, connseal.ts): it keeps that reason, it is not denied. */
+export function closeRequest(grantId: string, by: 'task' | 'replaced') {
+  const g = getGrant(grantId);
+  if (g?.state === 'pending') (finish(g, 'expired', by), save());
+}
+
 /** The provider refused the token: the grant is over. */
 export function revokeGrant(grantId: string) {
   const g = getGrant(grantId);

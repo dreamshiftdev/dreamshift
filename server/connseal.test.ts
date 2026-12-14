@@ -203,7 +203,144 @@ test('a denial on the device denies the task request; closing the task request c
   assert.equal(v.getGrant(g.id)!.state, 'denied');
   const g2 = v.request({ person: 'ann', taskId: t.id, taskTitle: 'x', account: v.kitAccountsOf('ann').find((a) => a.connector === 'gmail')!, mode: 'write', reason: 'send mail' });
   v.endTaskGrants(t.id);
-  assert.equal(sl.getLoginGrant(g2.linked!)!.state, 'denied');
+  // Closed with its task, not by the person: the key request keeps that reason (no "denied on the phone").
+  assert.deepEqual([sl.getLoginGrant(g2.linked!)!.state, sl.getLoginGrant(g2.linked!)!.endedBy], ['expired', 'task']);
+});
+
+const gmailOf = (who: string) => v.kitAccountsOf(who).find((a) => a.connector === 'gmail')!;
+const texts = (id: string) => store.getEvents(id).map((e) => (e as { kind: string; text?: string }).kind + ': ' + ((e as { text?: string }).text ?? ''));
+
+test('archiving the task while its sealed request is open closes both requests with the task: no denial, no message, it stays archived', async () => {
+  // The listener that writes the activity rows and tells the agent (tools.ts), and the watch that closes a task's requests.
+  await import('./tools.ts');
+  const { watchTaskApprovals } = await import('./taskapprovals.ts');
+  watchTaskApprovals();
+  const t = store.createTask({ prompt: 'p', cwd: '/tmp', model: 'm', owner: 'ann', title: 'Mail sweep' } as Parameters<typeof store.createTask>[0]);
+  store.updateTask(t.id, { status: 'input', pending: 'ask' });
+  const g = v.request({ person: 'ann', taskId: t.id, taskTitle: 'Mail sweep', account: gmailOf('ann'), reason: 'read mail' });
+  assert.ok(g.linked, 'linked to a key request');
+  store.updateTask(t.id, { status: 'archived', pending: null });
+  const lg = sl.getLoginGrant(g.linked!)!;
+  assert.deepEqual([lg.state, lg.endedBy], ['expired', 'task'], 'the key request closed with the task');
+  const now = v.getGrant(g.id)!;
+  assert.deepEqual([now.state, now.endedBy], ['expired', 'task'], 'the person never denied it');
+  await until('the activity row', () => texts(t.id).find((x) => /Request for .*gmail.* closed with the task/.test(x)), 5000);
+  // A message to the agent would come from the same listener call, after the row: give it a turn, then check it is not there.
+  await new Promise((r) => setImmediate(r));
+  assert.ok(!texts(t.id).some((x) => /denied/.test(x)), `no denial in the chat: ${texts(t.id).join(' | ')}`);
+  assert.ok(!store.getEvents(t.id).some((e) => e.kind === 'user'), 'no message to the agent');
+  assert.equal(store.getTask(t.id)?.status, 'archived', 'the archived task stays archived');
+});
+
+test('a key request closed by too many open ones of the task closes its task request as replaced, not denied', async () => {
+  const t = store.createTask({ prompt: 'p', cwd: '/tmp', model: 'm', owner: 'ann' } as Parameters<typeof store.createTask>[0]);
+  const g = v.request({ person: 'ann', taskId: t.id, taskTitle: 'x', account: gmailOf('ann'), reason: 'read mail' });
+  const lg = sl.getLoginGrant(g.linked!)!;
+  // More open key requests of the same task than MAX_OPEN_PER_TASK: the oldest (the connector's) closes. Each one
+  // later than the last by more than 10 minutes, so the limit on requests per 10 minutes does not refuse them.
+  const t0 = Date.now();
+  for (let k = 1; k <= sl.MAX_OPEN_PER_TASK; k++) sl.requestSecret({ person: 'ann', taskId: t.id, taskTitle: 'x', reason: 'a key', item: { vault: 'v-none', id: `key-${k}`, name: `KEY_${k}` } }, t0 + k * 11 * 60_000);
+  assert.deepEqual([lg.state, lg.endedBy], ['expired', 'replaced']);
+  const now = v.getGrant(g.id)!;
+  assert.deepEqual([now.state, now.endedBy], ['expired', 'replaced'], 'not a denial on the phone');
+  await until('the activity row', () => texts(t.id).find((x) => /closed: too many open requests of this task/.test(x)), 5000);
+  assert.ok(!texts(t.id).some((x) => /denied/.test(x)));
+  for (const x of sl.loginGrantsOf('ann').filter((x) => x.taskId === t.id && x.state === 'pending')) sl.denyLogin('ann', x.id);
+});
+
+test('a task request closed by too many open ones of the task closes its key request as replaced, not denied', () => {
+  const t = store.createTask({ prompt: 'p', cwd: '/tmp', model: 'm', owner: 'ann' } as Parameters<typeof store.createTask>[0]);
+  const first = v.request({ person: 'ann', taskId: t.id, taskTitle: 'x', account: gmailOf('ann'), reason: 'read mail' });
+  const lg = sl.getLoginGrant(first.linked!)!;
+  for (let k = 1; k < v.MAX_OPEN_PER_TASK; k++) v.request({ person: 'ann', taskId: t.id, taskTitle: 'x', account: gmailOf('ann'), reason: `read mail ${k}` });
+  assert.equal(lg.state, 'pending', 'still open at the limit');
+  const newest = v.request({ person: 'ann', taskId: t.id, taskTitle: 'x', account: gmailOf('ann'), reason: 'read mail once more' });
+  assert.deepEqual([v.getGrant(first.id)!.state, v.getGrant(first.id)!.endedBy], ['expired', 'replaced']);
+  assert.deepEqual([lg.state, lg.endedBy], ['expired', 'replaced'], 'the key request is not denied');
+  assert.ok(!v.grantsOf('ann').some((x) => x.taskId === t.id && x.state === 'denied'), 'no task request of it is denied');
+  // The newest asks on a key request of its own.
+  assert.ok(newest.linked && newest.linked !== lg.id);
+  assert.equal(sl.getLoginGrant(newest.linked)!.state, 'pending');
+  v.endTaskGrants(t.id);
+});
+
+// Every state a task's requests pass through, both kinds. The agent is told only of an approval, a denial or a failed
+// approval (tools.ts), so a history without those shows that no message went out, without waiting for one.
+const passed: { task: string; what: string }[] = [];
+v.onGrantChange((g) => passed.push({ task: g.taskId, what: `access ${g.state}${g.endedBy ? `/${g.endedBy}` : ''}` }));
+sl.onLoginGrantChange((g) => passed.push({ task: g.taskId, what: `key ${g.state}${g.endedBy ? `/${g.endedBy}` : ''}` }));
+const passedOf = (id: string) => passed.filter((x) => x.task === id).map((x) => x.what).sort();
+
+test('archiving the task while a device still opens the sign-in for two requests that share it: both close with the task, nothing opens, the agent is told nothing', async () => {
+  await import('./tools.ts');
+  const { watchTaskApprovals } = await import('./taskapprovals.ts');
+  watchTaskApprovals();
+  const t = store.createTask({ prompt: 'p', cwd: '/tmp', model: 'm', owner: 'ann', title: 'Invoices' } as Parameters<typeof store.createTask>[0]);
+  store.updateTask(t.id, { status: 'input', pending: 'ask' });
+  const a = v.request({ person: 'ann', taskId: t.id, taskTitle: 'Invoices', account: gmailOf('ann'), reason: 'read mail' });
+  const b = v.request({ person: 'ann', taskId: t.id, taskTitle: 'Invoices', account: gmailOf('ann'), reason: 'read more mail' });
+  assert.ok(a.linked && a.linked === b.linked, 'one key request for both');
+  const lg = sl.getLoginGrant(a.linked)!;
+  const it = cs.credItem('ann', 'gmail')!;
+  // The phone approved; Taskdesk is still opening the sign-in when the task goes into the archive.
+  const approving = sl.approveLogin('ann', lg.id, { [it.vault.slug]: release('ann', it.vault.slug, 'phone') }, lg.rev);
+  assert.equal(lg.state, 'approving');
+  store.updateTask(t.id, { status: 'archived', pending: null });
+  for (const g of [a, b]) assert.deepEqual([v.getGrant(g.id)!.state, v.getGrant(g.id)!.endedBy], ['expired', 'task']);
+  assert.deepEqual([lg.state, lg.endedBy], ['expired', 'task']);
+  // The approval finishes into nothing: no access, no values, and a second approval is refused.
+  const done = await approving;
+  assert.deepEqual([done.state, done.endedBy], ['expired', 'task']);
+  for (const g of [a, b]) assert.equal(v.accessOf(g.id), null);
+  assert.equal(sl.activeSecretValue(t.id, it.vault.slug, it.item.id), null);
+  await assert.rejects(sl.approveLogin('ann', lg.id, { [it.vault.slug]: release('ann', it.vault.slug, 'phone') }, lg.rev), /expired already/);
+  assert.throws(() => v.approve('ann', a.id, undefined, undefined), /expired already/);
+  // Never denied, never approved: the listener had nothing to tell the agent.
+  assert.deepEqual(passedOf(t.id), ['access expired/task', 'access expired/task', 'access pending', 'access pending', 'key expired/task', 'key pending']);
+  const rows = texts(t.id);
+  assert.equal(rows.filter((x) => x === 'activity: Request for gmail closed with the task').length, 2, rows.join(' | '));
+  assert.ok(!rows.some((x) => /denied/.test(x)), rows.join(' | '));
+  assert.ok(!store.getEvents(t.id).some((e) => e.kind === 'user'), 'no message to the agent');
+  assert.equal(store.getTask(t.id)?.status, 'archived');
+});
+
+test('deleting the task while its sealed request is open closes both with the task, not as a denial', async () => {
+  const { watchTaskApprovals } = await import('./taskapprovals.ts');
+  watchTaskApprovals();
+  const t = store.createTask({ prompt: 'p', cwd: '/tmp', model: 'm', owner: 'ann' } as Parameters<typeof store.createTask>[0]);
+  const g = v.request({ person: 'ann', taskId: t.id, taskTitle: 'x', account: gmailOf('ann'), reason: 'read mail' });
+  store.deleteTask(t.id);
+  assert.deepEqual([v.getGrant(g.id)!.state, v.getGrant(g.id)!.endedBy], ['expired', 'task']);
+  assert.deepEqual([sl.getLoginGrant(g.linked!)!.state, sl.getLoginGrant(g.linked!)!.endedBy], ['expired', 'task']);
+  assert.deepEqual(passedOf(t.id), ['access expired/task', 'access pending', 'key expired/task', 'key pending']);
+});
+
+test('a sealed request closed by a team or level change closes its key request without a reason: no denial row, no message', async () => {
+  await import('./tools.ts');
+  const t = store.createTask({ prompt: 'p', cwd: '/tmp', model: 'm', owner: 'ann', title: 'Team mail' } as Parameters<typeof store.createTask>[0]);
+  store.updateTask(t.id, { status: 'input', pending: 'ask' });
+  const read = v.request({ person: 'ann', taskId: t.id, taskTitle: 'Team mail', account: gmailOf('ann'), reason: 'read mail' });
+  // The person left the Bot's team (dropStaleGrants).
+  v.endForTask(t.id, () => false);
+  assert.deepEqual([v.getGrant(read.id)!.state, v.getGrant(read.id)!.endedBy], ['expired', 'team']);
+  assert.deepEqual([sl.getLoginGrant(read.linked!)!.state, sl.getLoginGrant(read.linked!)!.endedBy], ['expired', undefined]);
+  const write = v.request({ person: 'ann', taskId: t.id, taskTitle: 'Team mail', account: gmailOf('ann'), mode: 'write', reason: 'send mail' });
+  // Its level changed (no longer "Asks you"), then back.
+  v.setKitAsk('ann', 'gmail', false);
+  try {
+    assert.deepEqual([v.getGrant(write.id)!.state, v.getGrant(write.id)!.endedBy], ['expired', 'level']);
+    assert.deepEqual([sl.getLoginGrant(write.linked!)!.state, sl.getLoginGrant(write.linked!)!.endedBy], ['expired', undefined]);
+  } finally {
+    v.setKitAsk('ann', 'gmail', true);
+  }
+  assert.deepEqual(passedOf(t.id), ['access expired/level', 'access expired/team', 'access pending', 'access pending', 'key expired', 'key expired', 'key pending', 'key pending']);
+  const rows = await until('both rows of the key requests', () => {
+    const r = texts(t.id);
+    return r.includes('activity: Login request for gmail (read only) closed') && r.includes('activity: Login request for gmail (read and write) closed') && r;
+  }, 5000);
+  assert.ok(!rows.some((x) => /denied/.test(x)), rows.join(' | '));
+  assert.ok(!store.getEvents(t.id).some((e) => e.kind === 'user'), 'no message to the agent');
+  assert.equal(store.getTask(t.id)?.status, 'input');
 });
 
 test('the computer approves the same way (Touch ID, its own copy); a renewal is sealed again at once', async () => {
