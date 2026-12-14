@@ -5177,6 +5177,8 @@ async function sendNowOne(taskId: string, eventId: string) {
   if ((ev as SessionRef).sendingNow) return; // pressed twice (or on two devices): it is on its way already
   const run = running.get(taskId);
   if (!run) throw new Error('The agent is not working: the message starts its next turn by itself.');
+  // A stopped turn: the message starts the next turn after the "Stopped" row by itself.
+  if (isStopped(run)) return;
   const inbox = run.inbox;
   const has = (p: Pushed) => p.evIds.includes(eventId);
   const mark = (ps: Pushed[]) => {

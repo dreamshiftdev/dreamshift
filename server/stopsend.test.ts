@@ -155,7 +155,7 @@ writeProviderKey('sam', 'OPENAI_API_KEY', 'oa-sam-secret');
 
 const store = await import('./store.ts');
 const accounts = await import('./accounts.ts');
-const { send, stop, cancelQueued, isRunning } = await import('./runner.ts');
+const { send, stop, cancelQueued, sendNow, isRunning } = await import('./runner.ts');
 const { unitForTask } = await import('./runas.ts');
 process.on('exit', () => fs.rmSync(dir, { recursive: true, force: true }));
 
@@ -300,7 +300,41 @@ for (const engine of ENGINES) {
     assert.deepEqual({ read: reads(engine, unit, 1), stopped: stoppedRows(id) }, { read: ['do X instead'], stopped: 1 });
     await finish(engine, id, unit);
   });
+
+  test(`${engine}: Send now on the waiting message: no Sent now row, the message runs once`, async () => {
+    // Given: Stop, then a message during the shutdown.
+    const { id, unit } = await working(engine);
+    stop(id);
+    await send(id, 'do X instead', 'continue', 'person', undefined, SAM);
+    // When
+    await sendNow(id, userEv(id, 'do X instead')!.id);
+    assert.equal(isRunning(id), true, 'sent now while the stopped turn still shuts down');
+    // Then
+    await until('the agent read "do X instead"', () => allReads(engine, unit).some((r) => r.includes('do X instead')));
+    await finish(engine, id, unit);
+    assert.deepEqual(
+      { read: allReads(engine, unit).filter((r) => r.includes('do X instead')), sentNow: store.getEvents(id).filter((e) => e.kind === 'activity' && /^Sent now/.test(e.text)).length, stopped: stoppedRows(id) },
+      { read: ['do X instead'], sentNow: 0, stopped: 1 },
+    );
+  });
 }
+
+test('codex: answering a card after Stop keeps the Stopped row and runs the answer once', async () => {
+  // Given: Stop while a card of the agent is open.
+  const { id, unit } = await working('codex');
+  const card = store.addEvent(id, { kind: 'ask', question: 'Keep it or archive it?', options: [{ label: 'Keep' }, { label: 'Archive' }], links: [], commands: [] });
+  stop(id);
+  // When: the person answers the card while the stopped turn still shuts down.
+  await send(id, 'Keep', 'continue', 'person', card.id, SAM);
+  assert.equal(isRunning(id), true);
+  // Then
+  await until('the agent read the answer', () => reads('codex', unit, 1).length > 0);
+  await finish('codex', id, unit);
+  assert.deepEqual(
+    { startsWithKeep: reads('codex', unit, 1)[0].startsWith('Keep'), sentNow: store.getEvents(id).filter((e) => e.kind === 'activity' && /^Sent now/.test(e.text)).length, stopped: stoppedRows(id), sessions: sessions('codex', unit) },
+    { startsWithKeep: true, sentNow: 0, stopped: 1, sessions: 2 },
+  );
+});
 
 // Last: the account limit stays for the rest of the file.
 for (const engine of ENGINES) {
