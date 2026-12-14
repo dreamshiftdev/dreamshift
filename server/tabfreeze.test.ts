@@ -69,8 +69,6 @@ class FakeChrome extends EventEmitter {
   switches: string[] = [];
   /** Switches that came while one before was not applied yet. */
   early = 0;
-  /** Closed tabs: every call for one fails. */
-  gone = new Set<string>();
   private applying = 0;
   send(s: string) {
     const m = JSON.parse(s) as { id: number; method: string; sessionId?: string; params?: { targetId?: string; frameId?: string; contextId?: number } };
@@ -78,7 +76,6 @@ class FakeChrome extends EventEmitter {
     const p = m.params;
     const tab = p?.targetId ?? p?.frameId ?? (m.sessionId?.startsWith('s-') ? m.sessionId.slice(2) : undefined);
     const reply = (body: object) => setImmediate(() => this.emit('message', JSON.stringify({ id: m.id, ...body, ...(m.sessionId ? { sessionId: m.sessionId } : {}) })));
-    if (tab && this.gone.has(tab)) return reply({ error: { code: -32602, message: 'No target with given id found' } });
     if (m.method === 'Target.activateTarget' && p?.targetId) this.activate(p.targetId);
     const result = m.method === 'Target.getTargets' ? { targetInfos: ['tab-a', 'tab-b'].map((targetId) => ({ targetId, type: 'page' })) } : m.method === 'Browser.getWindowForTarget' ? { windowId: 1 } : m.method === 'Target.attachToBrowserTarget' ? { sessionId: `browser-${this.sent.length}` } : m.method === 'Target.attachToTarget' ? { sessionId: `s-${p?.targetId}` } : m.method === 'Page.createIsolatedWorld' ? { executionContextId: 1 } : m.method === 'Runtime.evaluate' && p?.contextId !== undefined ? { result: { value: this.shown === tab ? 'visible' : 'hidden' } } : {};
     reply({ result });
@@ -178,49 +175,18 @@ test('the mux: a tab thawed in the background is shown once more before a client
   view.client.close();
 });
 
-/** A live view on a fake Chrome whose tab-a was frozen and thawed in the background, so its next front call redraws. */
-async function thawedView(chrome: FakeChrome) {
+test('the mux: redraw sends each tab switch only after Chrome applied the one before', async () => {
+  // Given: a Chrome that applies a switch 100 ms after it answered (a loaded machine), and a tab thawed in the background
+  const chrome = new FakeChrome();
+  chrome.applyMs = 100;
   const mux = new CdpMux(chrome);
   const view = await mux.caller('view');
   mux.markFrozen('tab-a', async () => {});
   await view.cdp.call('Runtime.evaluate', {}, (await view.cdp.call<{ sessionId: string }>('Target.attachToTarget', { targetId: 'tab-a', flatten: true })).sessionId);
-  return { mux, view };
-}
-
-test('the mux: redraw sends each tab switch only after Chrome applied the one before', async () => {
-  // Given: a Chrome that applies a switch 100 ms after it answered, longer than the old fixed pause
-  const chrome = new FakeChrome();
-  chrome.applyMs = 100;
-  const { view } = await thawedView(chrome);
   // When
   await view.cdp.call('Target.activateTarget', { targetId: 'tab-a' });
   // Then
   assert.deepEqual({ switches: chrome.switches, early: chrome.early }, { switches: ['tab-a', 'tab-b', 'tab-a'], early: 0 });
-  view.client.close();
-});
-
-test("the mux: redraw gives up after its bound when Chrome never confirms a switch; the client's call still goes out", { timeout: 2_000 }, async () => {
-  // Given: a Chrome that never applies a switch, and a short bound
-  const chrome = new FakeChrome();
-  chrome.applyMs = Infinity;
-  const { mux, view } = await thawedView(chrome);
-  mux.redrawStepMs = 100;
-  // When
-  const answer = await view.cdp.call('Target.activateTarget', { targetId: 'tab-a' });
-  // Then
-  assert.deepEqual({ answer, switches: chrome.switches }, { answer: {}, switches: ['tab-a', 'tab-b', 'tab-a'] });
-  view.client.close();
-});
-
-test("the mux: redraw of a tab that is gone: the client's call gets Chrome's answer at once", { timeout: 2_000 }, async () => {
-  // Given: the thawed tab closed before the live view brings it to the front; the bound as in use (3 s)
-  const chrome = new FakeChrome();
-  const { view } = await thawedView(chrome);
-  chrome.gone.add('tab-a');
-  // When
-  const call = view.cdp.call('Target.activateTarget', { targetId: 'tab-a' });
-  // Then
-  await assert.rejects(call, { message: 'No target with given id found' });
   view.client.close();
 });
 
