@@ -134,7 +134,7 @@ user=$1 mode=$2 unit=$3; shift 3
 # The orchestrator's judge starts as a turn ends: it must write nothing.
 case "$unit" in td-judge-*) exit 0 ;; esac
 if [ "$mode" = codex ]; then
-  case "$*" in *"login status") echo "Logged in using ChatGPT"; exit 0;; *app-server*) exit 1;; esac
+  case "$*" in *"login status") echo "Logged in using ChatGPT"; exit 0;; *"mcp list --json") echo '[]'; exit 0;; *app-server*) exit 1;; esac
 fi
 n=0
 while [ $# -gt 0 ] && [ "$1" != -- ]; do [ "$1" = --secrets ] && n=$2; shift; done

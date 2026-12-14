@@ -376,7 +376,7 @@ struct LoginsView: View {
             let back = try await webAuth.authenticate(using: url, callbackURLScheme: start.callbackScheme ?? "taskdesk", preferredBrowserSession: .shared)
             let q = URLComponents(url: back, resolvingAgainstBaseURL: false)?.queryItems ?? []
             if q.first(where: { $0.name == "ok" })?.value == "1" {
-                note = (true, "\(name): " + tr("signed in again. Your sessions use it from their next turn."))
+                note = (true, "\(name): " + tr("signed in again. Your chats use it from their next turn."))
             } else {
                 note = (false, "\(name): \(q.first(where: { $0.name == "error" })?.value ?? tr("the sign-in did not finish"))")
             }
