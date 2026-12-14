@@ -355,9 +355,11 @@ export function allowed(method: string, parts: string[]): boolean {
   // Settings › AI providers › Preferred AI model: the model new tasks start on, or Automatic (routes/accounts.ts).
   if (parts[1] === 'use' && parts.length === 2) return method === 'POST';
   // Settings › Passwords and keys: the person's own vaults as the web lists them (no secrets: those stay sealed), a
-  // new vault, an import from an export file (its preview first), and copying a connected vault in (and stopping that
-  // sync). Revealing a password or a code stays off this list: the phone opens its own sealed copy (/api/vault/passwords).
-  if (parts[1] === 'passwords') return (parts.length === 2 && method === 'GET') || (parts.length === 3 && method === 'POST' && ['vault', 'preview', 'import', 'copy', 'stop-sync'].includes(parts[2]));
+  // new vault, an import from an export file (its preview first), copying a connected vault in (and stopping that
+  // sync), and a vault's Rename and Delete vault (routes/passwords.ts acts only on the person's own vaults). Revealing a
+  // password or a code stays off this list: the phone opens its own sealed copy (/api/vault/passwords), and an item's
+  // archive, restore and delete for good go through that copy's own calls (/api/vault/passwords/delete|restore).
+  if (parts[1] === 'passwords') return (parts.length === 2 && method === 'GET') || (parts.length === 3 && method === 'POST' && ['vault', 'preview', 'import', 'copy', 'stop-sync', 'rename', 'delete-vault'].includes(parts[2]));
   // Settings › Agent browser › Your Chrome: whether the Chrome extension is connected, Reload and Disconnect (connecting
   // and installing it happen on the computer).
   if (parts[1] === 'chromebridge') return (parts.length === 2 && method === 'GET') || (parts.length === 3 && (parts[2] === 'reload' || parts[2] === 'rotate') && method === 'POST');

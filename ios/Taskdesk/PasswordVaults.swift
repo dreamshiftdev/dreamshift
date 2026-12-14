@@ -156,6 +156,76 @@ import SwiftUI
         } catch { self.error = error.localizedDescription }
     }
 
+    /// A change that cannot be undone (Delete vault, Delete for good) asks for {biometry} or the passcode first, like
+    /// the other protected actions of this app. The person's own Cancel stays silent.
+    func confirmOwner(_ reason: String) async -> Bool {
+        let ctx = LAContext()
+        do {
+            try await ctx.evaluatePolicy(.deviceOwnerAuthentication, localizedReason: reason)
+            return true
+        } catch {
+            let code = (error as? LAError)?.code
+            if code != .userCancel && code != .systemCancel && code != .appCancel { self.error = error.localizedDescription }
+            return false
+        }
+    }
+
+    /// A vault's new name (POST /api/passwords/rename, as the web's Rename): its slug stays, so agents, login_fill and
+    /// AutoFill keep using it. True once it is saved (or nothing changed).
+    func renameVault(_ api: API?, vault v: PwVault, name: String) async -> Bool {
+        guard let api else { return false }
+        let n = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !n.isEmpty, n != v.name else { return true }
+        error = nil
+        do {
+            _ = try await api.send("/api/passwords/rename", method: "POST", body: ["slug": v.slug, "name": n], timeout: 20)
+            await load(api)
+            return true
+        } catch {
+            self.error = error.localizedDescription
+            return false
+        }
+    }
+
+    /// Deletes a vault with every item in it (POST /api/passwords/delete-vault), after {biometry}. True once it is gone.
+    func deleteVault(_ api: API?, vault v: PwVault) async -> Bool {
+        guard let api else { return false }
+        error = nil
+        guard await confirmOwner(tr("Delete {name} and every item in it", ["name": v.name])) else { return false }
+        do {
+            _ = try await api.send("/api/passwords/delete-vault", method: "POST", body: ["slug": v.slug], timeout: 20)
+            opened[v.slug] = nil
+            await load(api)
+            publishAutoFill()
+            return true
+        } catch {
+            self.error = error.localizedDescription
+            return false
+        }
+    }
+
+    /// Archive: brings an item back into the vault (the server's restore of the phone's own vault calls).
+    func restore(_ api: API?, vault v: PwVault, item: PwItem) async {
+        guard let api else { return }
+        error = nil
+        do {
+            _ = try await api.send("/api/vault/passwords/restore", method: "POST", body: ["vault": v.slug, "id": item.id])
+            await load(api)
+            publishAutoFill()
+        } catch { self.error = error.localizedDescription }
+    }
+
+    /// Archive: deletes an item for good (`archive: false`), after {biometry}.
+    func deleteForGood(_ api: API?, vault v: PwVault, item: PwItem) async {
+        guard let api else { return }
+        error = nil
+        guard await confirmOwner(tr("Delete {name} for good", ["name": item.title.isEmpty ? tr("this item") : item.title])) else { return }
+        do {
+            _ = try await api.send("/api/vault/passwords/delete", method: "POST", body: ["vault": v.slug, "id": item.id, "archive": false])
+            await load(api)
+        } catch { self.error = error.localizedDescription }
+    }
+
     /// A new level. Up works without the key; down hands the key this phone opened over for this one change.
     func setLevel(_ api: API?, vault v: PwVault, level: String) async {
         guard let api else { return }
@@ -185,11 +255,20 @@ enum PwLevel {
 
 struct PwVaultView: View {
     @EnvironmentObject var store: Store
+    @Environment(\.dismiss) private var dismiss
     @ObservedObject var s: PwSession
     let slug: String
     @State private var query = ""
     @State private var editing: PwItem?
     @State private var adding = false
+    /// The vault's archive instead of its items (the web's "Archive (n)" / "Back to the items").
+    @State private var archive = false
+    @State private var renaming = false
+    @State private var newName = ""
+    @State private var confirmDelete = false
+    /// An archived item tapped: Restore or Delete for good.
+    @State private var archived: PwItem?
+    @State private var confirmForGood: PwItem?
 
     private var vault: PwVault? { s.page?.vaults.first { $0.slug == slug } }
 
@@ -203,13 +282,20 @@ struct PwVaultView: View {
                         ForEach(PwLevel.all, id: \.self) { l in Label(PwLevel.name(l), systemImage: PwLevel.icon(l)).tag(l) }
                     } label: { Text(tr("Agents")) }
                 } footer: { Text(PwLevel.detail(v.level) + (s.unlocked ? "" : " " + tr("Making it less protected needs the vault open."))) }
-                let items = v.items.filter { !$0.archived && (query.isEmpty || $0.title.localizedCaseInsensitiveContains(query) || (s.user(v, $0)?.localizedCaseInsensitiveContains(query) ?? false) || $0.hosts.contains { $0.localizedCaseInsensitiveContains(query) }) }.sorted {
+                let inArchive = v.items.filter(\.archived).count
+                if inArchive > 0 || archive {
+                    Section {
+                        Button(archive ? tr("Back to the items") : tr("Archive ({n})", ["n": inArchive])) { archive.toggle() }
+                    }
+                }
+                let items = v.items.filter { $0.archived == archive && (query.isEmpty || $0.title.localizedCaseInsensitiveContains(query) || (s.user(v, $0)?.localizedCaseInsensitiveContains(query) ?? false) || $0.hosts.contains { $0.localizedCaseInsensitiveContains(query) }) }.sorted {
                     let t = $0.title.localizedCaseInsensitiveCompare($1.title)
                     return t != .orderedSame ? t == .orderedAscending : (s.user(v, $0) ?? "").localizedCaseInsensitiveCompare(s.user(v, $1) ?? "") == .orderedAscending
                 }
                 Section {
+                    if archive && items.isEmpty { Text(query.isEmpty ? tr("The archive is empty.") : tr("Nothing matches.")).foregroundStyle(.secondary) }
                     ForEach(items) { it in
-                        Button { editing = it } label: {
+                        Button { if archive { archived = it } else { editing = it } } label: {
                             HStack {
                                 VStack(alignment: .leading, spacing: 2) {
                                     Text(it.title).font(.subheadline.weight(.medium)).foregroundStyle(.primary)
@@ -220,9 +306,21 @@ struct PwVaultView: View {
                                 if it.fields["otp"] != nil { PwCodeChip(s: s, vault: v, item: it) }
                             }
                         }
-                        .swipeActions { Button(tr("Delete"), role: .destructive) { Task { await s.delete(store.api, vault: v, item: it) } } }
+                        .swipeActions {
+                            if archive {
+                                Button(tr("Delete for good"), role: .destructive) { confirmForGood = it }
+                                Button(tr("Restore")) { Task { await s.restore(store.api, vault: v, item: it) } }.tint(.accentColor)
+                            } else {
+                                Button(tr("Delete"), role: .destructive) { Task { await s.delete(store.api, vault: v, item: it) } }
+                            }
+                        }
                     }
                 }
+                // The vault itself, as on the web's vault page: Rename and Delete vault.
+                Section {
+                    Button(tr("Rename")) { newName = v.name; renaming = true }
+                    Button(tr("Delete vault"), role: .destructive) { confirmDelete = true }
+                } footer: { Text(tr("Agents and your phone keep using it under its id {id}.", ["id": v.slug])) }
             }
         }
         .searchable(text: $query)
@@ -237,6 +335,27 @@ struct PwVaultView: View {
                 Button { Task { await s.unlock() } } label: { Image(systemName: Biometry.name == "Touch ID" ? "touchid" : "faceid") }
                     .accessibilityLabel(tr("Open with {biometry}", ["biometry": Biometry.name]))
             }
+        }
+        .alert(tr("Rename"), isPresented: $renaming) {
+            TextField(tr("New vault name"), text: $newName)
+            Button(tr("Cancel"), role: .cancel) {}
+            Button(tr("Rename")) { if let v = vault { Task { _ = await s.renameVault(store.api, vault: v, name: newName) } } }
+        }
+        .confirmationDialog(tr("Delete {name} and every item in it? This cannot be undone.", ["name": vault?.name ?? ""]), isPresented: $confirmDelete, titleVisibility: .visible) {
+            Button(tr("Delete vault"), role: .destructive) {
+                if let v = vault { Task { if await s.deleteVault(store.api, vault: v) { dismiss() } } }
+            }
+            Button(tr("Cancel"), role: .cancel) {}
+        }
+        .confirmationDialog(archived?.title ?? "", isPresented: Binding(get: { archived != nil }, set: { if !$0 { archived = nil } }), titleVisibility: .visible, presenting: archived) { it in
+            Button(tr("Restore")) { if let v = vault { Task { await s.restore(store.api, vault: v, item: it) } } }
+            // This dialog is the confirmation; {biometry} follows.
+            Button(tr("Delete for good"), role: .destructive) { if let v = vault { Task { await s.deleteForGood(store.api, vault: v, item: it) } } }
+            Button(tr("Cancel"), role: .cancel) {}
+        }
+        .confirmationDialog(tr("Delete {name} for good? This cannot be undone.", ["name": confirmForGood?.title ?? ""]), isPresented: Binding(get: { confirmForGood != nil }, set: { if !$0 { confirmForGood = nil } }), titleVisibility: .visible, presenting: confirmForGood) { it in
+            Button(tr("Delete for good"), role: .destructive) { if let v = vault { Task { await s.deleteForGood(store.api, vault: v, item: it) } } }
+            Button(tr("Cancel"), role: .cancel) {}
         }
         .sheet(item: $editing) { it in if let v = vault { PwItemEditor(s: s, vault: v, item: it).environmentObject(store) } }
         .sheet(isPresented: $adding) { if let v = vault { PwItemEditor(s: s, vault: v, item: nil).environmentObject(store) } }

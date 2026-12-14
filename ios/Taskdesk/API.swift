@@ -486,6 +486,11 @@ struct MeshDevice: Decodable, Identifiable, Hashable {
     var lastSeen: String?
     /// The place id when the server found this device to be the person's computer running tasks (shown once, as that place; DeviceGroups.swift).
     var place: String?
+    /// "phone", "computer" or "server" (newer servers; nil: a computer). Settings › Environments groups by it (EnvMap.swift).
+    var kind: String? = nil
+    /// The device that asked (`GET /api/mesh?self=<the phone's own network address>`): this phone.
+    var isSelf: Bool? = nil
+    private enum CodingKeys: String, CodingKey { case id, name, ip, online, lastSeen, place, kind, isSelf = "self" }
 }
 /// GET /api/tasks/<id>/devservers (server/devservers.ts): the dev servers of the task's .taskdesk/launch.json and their state.
 struct DevServerList: Decodable { var servers: [DevServer] = [] }
@@ -1420,7 +1425,12 @@ struct API {
     func defaultPlace(_ id: String) async throws { _ = try await send("/api/places/default", method: "POST", body: ["place": id], timeout: 15) }
 
     // The Taskdesk network (server/routes/mesh.ts): the person's devices, a one-time code for a new one, removing one.
-    func mesh() async throws -> MeshPage { try JSONDecoder().decode(MeshPage.self, from: await send("/api/mesh", timeout: 15)) }
+    /// `selfIP`: this phone's own address on the Taskdesk network (MeshNet's endpoint): the server marks that device
+    /// `self` (its requests come through a local forward, so the server cannot see the phone's address itself).
+    func mesh(selfIP: String? = nil) async throws -> MeshPage {
+        let ip = (selfIP ?? "").addingPercentEncoding(withAllowedCharacters: .alphanumerics.union(CharacterSet(charactersIn: ".:"))) ?? ""
+        return try JSONDecoder().decode(MeshPage.self, from: await send(ip.isEmpty ? "/api/mesh" : "/api/mesh?self=\(ip)", timeout: 15))
+    }
     /// `kind`: "desktop" (a code to paste into the desktop app) or "phone" (a QR code another phone app scans).
     func meshJoin(_ kind: String) async throws -> MeshJoin { try JSONDecoder().decode(MeshJoin.self, from: await send("/api/mesh/join", method: "POST", body: ["kind": kind], timeout: 20)) }
     func meshRemove(_ id: String) async throws { _ = try await send("/api/mesh/devices/\(id)", method: "DELETE", timeout: 20) }

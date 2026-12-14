@@ -36,7 +36,7 @@ const SECTION_WORDS: Partial<Record<SettingsId, string>> = {
   accounts: "claude anthropic login subscription models providers api key llm ai",
   providers: "claude anthropic models providers",
   import: "import move bring setup from my computer connectors keys memory rules claude.md git export-to migrate",
-  places: "environments places servers devices where agents run map machines ssh hosts remote placement load capacity network server address join add phone add computer shared links mesh connect switch",
+  places: "environments places servers devices computers phones where agents run map machines ssh hosts remote placement load capacity network server address join add phone add computer add server shared links mesh connect switch",
   usage: "ai cost costs usage spend tokens price money billing pay paid",
   load: "cpu memory ram disk busy slow server size upgrade bigger cores capacity performance history",
   logins: "connectors integrations mcp tools sign in keys apps services",
@@ -93,6 +93,7 @@ export const SETTINGS_INDEX: SettingsEntry[] = [
   { section: "voice", label: "Voice", words: "dictation voice speech to text transcription dictation whisper parakeet model mic" }, // i18n-ignore
   { section: "voice", label: "Voice input", words: "mic microphone dictation speech voice messages transcribe fn" }, // i18n-ignore
   { section: "voice", label: "Speech service", words: "transcribe with engine local model apple speech openai openrouter gemini google xai grok elevenlabs custom whisper server cloud off download parakeet canary api key add change check recommended better transcripts paid free" }, // i18n-ignore
+  { section: "voice", label: "Address", words: "custom whisper server address url endpoint speech service" }, // i18n-ignore
   { section: "voice", label: "Free tier", words: "gemini google ai studio free key no card training" }, // i18n-ignore
   { section: "voice", label: "Apple Speech", words: "apple speech mac on device local siri dictation", find: "Speech service" }, // i18n-ignore
   { section: "voice", label: "Test dictation", words: "test it test try record transcription check speech microphone" }, // i18n-ignore
@@ -159,19 +160,19 @@ export const SETTINGS_INDEX: SettingsEntry[] = [
   { section: "accounts", label: "Custom endpoint", group: "Providers", words: "custom anthropic compatible endpoint base url proxy", find: "Add" }, // i18n-ignore
   { section: "accounts", label: "Compact long chats at", group: "Advanced", words: "compact at context window compaction 400k 1m tokens compact summary" }, // i18n-ignore
   // Places
-  { section: "places", label: "Add environment", words: "where agents run environments places map list ssh machine host add a place default" }, // i18n-ignore
-  { section: "places", label: "Server", words: "this server where new tasks run default place" }, // i18n-ignore
-  { section: "places", label: "My devices", words: "my devices computers phones machines remove device network runs agents" }, // i18n-ignore
+  { section: "places", label: "Add phone", words: "add phone pair qr code invite phone app iphone android add a device network", find: "Add" }, // i18n-ignore
+  { section: "places", label: "Add computer", words: "add computer invite link join code desktop app mac windows linux add a device network", find: "Add" }, // i18n-ignore
+  { section: "places", label: "Add server", words: "add server join another taskdesk server address connect servers saved list switch", find: "Add" }, // i18n-ignore
+  { section: "places", label: "Add SSH environment", words: "add environment ssh machine host user@host remote place where agents run", find: "Add" }, // i18n-ignore
+  { section: "places", label: "Servers", words: "server servers this server where new tasks run default place switch forget remove address connection your servers" }, // i18n-ignore
+  { section: "places", label: "Computers", words: "computers my devices this device laptop desktop mac windows linux remove device network runs agents" }, // i18n-ignore
+  { section: "places", label: "Phones", words: "phones iphone android phone app remove device network" }, // i18n-ignore
+  { section: "places", label: "SSH environments", words: "ssh environments machines hosts remote places remove gpu" }, // i18n-ignore
   { section: "places", label: "Where new tasks run", words: "placement where tasks run server computer", only: ["server"] }, // i18n-ignore
   { section: "places", label: "Use my computer for tasks", group: "Where new tasks run", words: "placement server busy prefer my computer offload", find: "for tasks", only: ["server"] }, // i18n-ignore
   { section: "places", label: "Tasks on my computer at once", group: "Where new tasks run", words: "limit max maximum unlimited no limit how many tasks parallel computer placement", find: "at once", only: ["server"] }, // i18n-ignore
-  { section: "places", label: "Add a phone", group: "Taskdesk network", words: "invite link join code connect add phone qr add a device", find: "Taskdesk network" }, // i18n-ignore
-  { section: "places", label: "Add a computer", group: "Taskdesk network", words: "invite link join code connect add computer desktop app add a device", find: "Taskdesk network" }, // i18n-ignore
-  { section: "places", label: "Connection", words: "server connection network address connect disconnect sign out log out switch change tailscale network" }, // i18n-ignore
-  { section: "places", label: "Address", group: "Connection", words: "server address connect disconnect sign out log out switch change url host" }, // i18n-ignore
-  { section: "places", label: "Your servers", group: "Connection", words: "servers saved list switch change another several multiple add remove forget server picker" }, // i18n-ignore
-  { section: "places", label: "SSH over the Taskdesk network", words: "ssh port 22 lockdown mesh terminal" }, // i18n-ignore
   { section: "places", label: "Shared links", words: "share links port preview network" }, // i18n-ignore
+  { section: "places", label: "SSH over the Taskdesk network", words: "ssh port 22 lockdown mesh terminal" }, // i18n-ignore
   // Network
   // Memory
   { section: "memory", label: "Memory", words: "remember notes facts what agents know about me" }, // i18n-ignore
