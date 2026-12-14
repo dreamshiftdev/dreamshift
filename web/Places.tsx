@@ -276,8 +276,8 @@ export function PlacesDialog({ task, onClose, onDone, title, startAdding = false
                 const i = p ? list.indexOf(p) : -1;
                 const items: Item[] = [
                   ...(p && task && !p.default && !p.mac && admin ? [{ label: tr('Default for new tasks'), keys: 'D', run: () => void makeDefault(p) }] : []),
-                  ...(p?.ssh && p.tasks === 0 && admin ? [{ label: tr('Remove'), danger: true, confirm: tr('Click again to remove'), run: () => void remove(p) }] : []),
-                  ...(d ? [{ label: tr('Remove from the network'), danger: true, confirm: tr('Click again to remove'), run: () => void removeDevice(d) }] : []),
+                  ...(p?.ssh && p.tasks === 0 && admin ? [{ label: tr('Remove'), danger: true, confirm: true, run: () => void remove(p) }] : []),
+                  ...(d ? [{ label: tr('Remove from the network'), danger: true, confirm: true, run: () => void removeDevice(d) }] : []),
                 ];
                 const sub = p?.ssh ? `ssh ${p.ssh}` : p?.mac ? tr('Your computer') : '';
                 const ok = p ? p.status.ok : !!d?.online;
