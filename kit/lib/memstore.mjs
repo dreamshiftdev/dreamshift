@@ -149,7 +149,18 @@ export function secretIn(text) {
 // ---------- similarity ----------
 
 const STOP = new Set('the a an and or of to in on for with is are be it this that as at by from not no use when what how into only'.split(' '))
-const words = (s) => new Set(String(s ?? '').toLowerCase().normalize('NFKD').replace(/[̀-ͯ]/g, '').split(/[^\p{L}\p{M}\p{N}]+/u).filter((w) => w.length > 2 && !STOP.has(w)))
+const words = (s) => {
+  const out = new Set()
+  for (const w of String(s ?? '').toLowerCase().normalize('NFKD').replace(/[̀-ͯ]/g, '').split(/[^\p{L}\p{M}\p{N}]+/u)) {
+    // Chinese, Japanese and Korean write no spaces between words, so a whole sentence arrives as one token and
+    // two wordings of the same fact share nothing. Their character pairs are the words: a near duplicate keeps
+    // most of its pairs, an unrelated note shares few. The whole token itself is not a word then.
+    const runs = w.match(/[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]+/gu) ?? []
+    if (!runs.length && w.length > 2 && !STOP.has(w)) out.add(w)
+    for (const run of runs) for (let i = 0; i + 1 < run.length; i++) out.add(run.slice(i, i + 2))
+  }
+  return out
+}
 /** Word overlap of two texts, 0..1 (Jaccard). */
 export function similarity(a, b) {
   const A = words(a)

@@ -131,6 +131,12 @@ test('save: text in another script with Latin words or digits never replaces a d
 test('similarity reads words of every script, so near duplicates in Bengali or Japanese are found', () => {
   assert.ok(similarity('ছোট উত্তর পছন্দ করে', 'ছোট উত্তর পছন্দ করে!') > 0.9)
   assert.ok(similarity('GitHub-এ PR খোলার আগে টেস্ট চালাও', 'GitHub-এ PR রিভিউতে ছোট মন্তব্য দাও') < 0.5, 'shared Latin words alone are not the same fact')
+  // No spaces between words: the same fact worded a little differently still reads as a near duplicate,
+  // and an unrelated note does not.
+  assert.ok(similarity('用户喜欢早上喝咖啡，不加糖', '用户喜欢早上喝咖啡不加糖') > 0.9)
+  assert.ok(similarity('用户喜欢早上喝咖啡不加糖', '用户早上喜欢喝不加糖的咖啡') > 0.3)
+  assert.ok(similarity('用户喜欢早上喝咖啡不加糖', '用户下周要去东京出差开会') < 0.3)
+  assert.ok(similarity('毎朝コーヒーを飲むのが好き', '毎朝コーヒーを飲むのが好きだ') > 0.8)
   const { store } = fresh()
   store.save({ type: 'user', description: 'ছোট উত্তর পছন্দ করে সবসময়', body: 'Short replies.' })
   assert.throws(() => store.save({ type: 'user', description: 'ছোট উত্তর পছন্দ করে সবসময়!', body: 'Short replies always.' }), /nearly the same/)
