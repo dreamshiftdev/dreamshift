@@ -198,18 +198,21 @@ export function layoutMap(devices: EnvDevice[], wide: boolean): MapLayout {
     const span = (rows - 1) * spacing;
     const areaH = Math.max(144, span + 168, (ssh.length - 1) * 76 + CARD_H + 24);
     const c = { x: 316, y: 16 + areaH / 2 };
-    const top = c.y - span / 2;
+    const columnY = (index: number, count: number) => c.y + (index - (count - 1) / 2) * spacing;
     // Three rows or more put a card level with this device: the columns move out to keep a gap.
     const [lx, rx] = rows > 2 ? [110, 522] : [130, 502];
-    left.forEach((d, i) => (nodes[d.id] = { x: lx, y: top + i * spacing }));
-    right.forEach((d, i) => (nodes[d.id] = { x: rx, y: top + i * spacing }));
+    left.forEach((d, i) => (nodes[d.id] = { x: lx, y: columnY(i, left.length) }));
+    right.forEach((d, i) => (nodes[d.id] = { x: rx, y: columnY(i, right.length) }));
     const sTop = c.y - ((ssh.length - 1) * 76) / 2;
     ssh.forEach((d, i) => (nodes[d.id] = { x: 770, y: sTop + i * 76 }));
     if (me) nodes[me.id] = c;
-    for (const d of [...seq, ...ssh]) line(d, c);
+    for (const d of seq) line(d, c);
     for (const d of ssh) {
       const p = nodes[d.id];
-      pills.push({ id: d.id, x: 649, y: c.y + ((p.y - c.y) * (649 - c.x)) / (p.x - c.x) });
+      const yAt = (x: number) => c.y + ((p.y - c.y) * (x - c.x)) / (p.x - c.x);
+      // The SSH connection starts at the network border so it can clear the right column.
+      line(d, { x: 616, y: yAt(616) });
+      pills.push({ id: d.id, x: 649, y: yAt(649) });
     }
     return { w: ssh.length ? 880 : 632, h: areaH + 32, area: { x: 16, y: 16, w: 600, h: areaH, r: 36 }, label: { x: 36, y: 28 }, cardW: 176, cardH: CARD_H, nodes, lines, pills };
   }
@@ -219,7 +222,7 @@ export function layoutMap(devices: EnvDevice[], wide: boolean): MapLayout {
   left.forEach((d, i) => (nodes[d.id] = { x: 96, y: rowY(i) }));
   right.forEach((d, i) => (nodes[d.id] = { x: 284, y: rowY(i) }));
   const areaBottom = Math.max(c.y, rowY(rows - 1)) + CARD_H / 2 + 8;
-  ssh.forEach((d, i) => (nodes[d.id] = { x: 190, y: areaBottom + 55 + i * 76 }));
+  ssh.forEach((d, i) => (nodes[d.id] = { x: 190, y: areaBottom + 67 + i * 76 }));
   if (me) nodes[me.id] = c;
   for (const d of [...seq, ...ssh]) line(d, c);
   // The SSH cards share the same vertical connection in the narrow map.

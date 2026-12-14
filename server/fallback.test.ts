@@ -23,6 +23,13 @@ test('resetsIn reads Antigravity, Codex and general API reset durations', () => 
   assert.equal(resetsIn('quota reached'), null);
 });
 
+test('resetsIn reads milliseconds and decimal seconds, as OpenAI-compatible APIs word a short rate limit', () => {
+  // "820ms" is not 820 minutes: the task would wait for 13.7 hours instead of a second.
+  assert.equal(resetsIn('Rate limit reached for gpt-4o-mini on requests per min (RPM): Limit 3, Used 3, Requested 1. Please try again in 820ms.'), 820);
+  assert.equal(resetsIn('Please try again in 1.5s.'), 1500);
+  assert.equal(resetsIn('Please try again in 6m0s.'), 6 * 60_000);
+});
+
 test('quotaText: the short quota note counts, the agent work does not', () => {
   assert.equal(quotaText('⚠ Third-party quota reached. Please switch to Gemini models or upgrade your subscription to increase your limits. Resets in 4h55m16s.'), true);
   assert.equal(quotaText('Now the App edits.'), false);
@@ -92,6 +99,12 @@ test('tierModels: strong and fast of each subscription from its own list', () =>
     { id: 'gpt-6-luna', description: 'Fast and affordable model for easier tasks.' },
   ];
   assert.deepEqual(tierModels('codex', codex), { strong: 'gpt-6.2-astra', fast: 'gpt-6.2-sol' });
+  const codexDefaultStrong = [
+    { id: 'gpt-6.3-astra', description: 'Our most capable and intuitive model.', isDefault: true },
+    { id: 'gpt-6.2-sol', description: 'Fast, go-to model for coding and everyday work.' },
+    { id: 'gpt-6-luna', description: 'Fast and affordable model for easier tasks.' },
+  ];
+  assert.deepEqual(tierModels('codex', codexDefaultStrong), { strong: 'gpt-6.3-astra', fast: 'gpt-6.2-sol' });
   const gemini = [{ id: 'gemini-4-flash', label: 'Gemini 4 Flash' }, { id: 'gemini-4-pro', label: 'Gemini 4 Pro' }];
   assert.deepEqual(tierModels('antigravity', gemini), { strong: 'gemini-4-pro', fast: 'gemini-4-flash' });
   const gemini4 = [

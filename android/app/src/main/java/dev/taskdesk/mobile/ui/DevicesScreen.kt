@@ -53,7 +53,7 @@ import dev.taskdesk.mobile.ServerInfo
 import dev.taskdesk.mobile.tr
 import kotlinx.coroutines.launch
 
-/** Settings › Environments, with the same devices in the map and the list. */
+/** Settings › Environments, with the same devices in the map and the list, plus Load. */
 @Composable
 fun DevicesScreen(
     api: Api, pairing: Pairing, me: Me? = null, windowsOnly: Boolean = false,
@@ -94,7 +94,13 @@ fun DevicesScreen(
     LaunchedEffect(error) { if (error != null) list.animateScrollToItem(0) }
 
     val P = dev.taskdesk.mobile.SettingsTree.Places
+    // Load (LoadScreen.kt): is this server big enough for its agents; opened from its row below, back returns here.
+    var showLoad by remember { mutableStateOf(false) }
     val isServer = pairing.isDemo || (net.isServerNow ?: (me?.multiplayer == true))
+    if (showLoad) {
+        LoadScreen(api, isServer, onBack = { showLoad = false })
+        return
+    }
     val mapServers = servers?.entries.orEmpty().map { EnvMap.MapServer(it.id, it.label, it.host, it.id == servers?.current) }
     val devices = EnvMap.envDevices(EnvMap.EnvInput(places.orEmpty(), mesh?.devices.orEmpty(), mapServers,
         if (isServer) "server" else "computer", servers?.currentLabel ?: tr("This server"), EnvMap.Client("phone", tr("This phone"))))
@@ -128,6 +134,8 @@ fun DevicesScreen(
                     if (mesh?.on == true) {
                         DropdownMenuItem(text = { Text(tr("Add phone")) }, onClick = { addMenu = false; net.add("phone") })
                         DropdownMenuItem(text = { Text(tr("Add computer")) }, onClick = { addMenu = false; net.add("desktop") })
+                    } else if (mesh != null && !pairing.isDemo) {
+                        DropdownMenuItem(text = { Text(tr("Add phone")) }, onClick = { addMenu = false; net.pairPhone() })
                     }
                     if (servers != null) DropdownMenuItem(text = { Text(tr("Add server")) },
                         onClick = { addMenu = false; servers.onAdd() })
@@ -163,6 +171,12 @@ fun DevicesScreen(
         if (places?.any { it.mac == true } == true && !windowsOnly) {
             item { Head(tr(P.WHERE_NEW_TASKS)) }
             item { PlacementRows({ path, method, body -> api.call(path, method, body) }, windowsOnly) }
+        }
+
+        // Load: is this server big enough for its agents (the web's row under Where new tasks run, web/Load.tsx).
+        if (!pairing.isDemo) {
+            item { Spacer8() }
+            item { SettingsRow(tr("Load"), value = if (isServer) tr("Is this server big enough for its agents?") else tr("Is this computer big enough for its agents?")) { showLoad = true } }
         }
 
         networkAdvanced(net, api, pairing, onDisconnect)

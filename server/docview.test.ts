@@ -90,6 +90,10 @@ test('number formats: dates, times, decimals, thousands, percent, currency', () 
   assert.equal(formatNumber(0.5, '0.00'), '0.50', 'one 0 pads nothing');
   assert.equal(formatNumber(0.1 + 0.2, undefined), '0.3');
   assert.equal(formatNumber(1.5, '[h]:mm'), '36:00');
+  // Elapsed times count on past a day, whatever the brackets' unit and whatever comes before it (a timesheet's total).
+  assert.equal(formatNumber(1.5, '[hh]:mm'), '36:00');
+  assert.equal(formatNumber(1.5, '[Red][h]:mm'), '36:00');
+  assert.equal(formatNumber(1.5, '[mm]:ss'), '2160:00');
   // Rounded as Excel shows it: the number read to 15 significant digits, a half up (toFixed rounded the binary number,
   // and 1.005 is 1.00499999999999989… there). Optional decimals and the exponent's digits as the format says.
   assert.equal(formatNumber(1.005, '0.00'), '1.01');
@@ -121,6 +125,14 @@ function populatedPreviewRows(page: string): string[][] {
     Array.from(row!.matchAll(/<td\b[^>]*>([^<]+)<\/td>/g), ([, cell]) => cell!),
   ).filter((row) => row.length > 0);
 }
+
+test('CSV and TSV previews read the UTF-16 byte order mark before splitting rows and columns', async () => {
+  const csv = Buffer.from('\uFEFFCity;Note\r\nLondon;"£1,200, paid, shipped"\r\n', 'utf16le');
+  const tsv = Buffer.from('\uFEFFCity\tNote\r\nLondon\t£1,200, paid, shipped\r\n', 'utf16le').swap16();
+  const rows = [['City', 'Note'], ['London', '£1,200, paid, shipped']];
+  assert.deepEqual(populatedPreviewRows(await documentPage('csv', 'cities.csv', csv, '')), rows);
+  assert.deepEqual(populatedPreviewRows(await documentPage('tsv', 'cities.tsv', tsv, '')), rows);
+});
 
 test('CSV preview keeps decimal commas in semicolon-separated amounts', async () => {
   const csv = 'Price;Tax;Total\n10,00;1,10;11,10\n20,00;2,20;22,20\n30,00;3,30;33,30\n40,00;4,40;44,40\n';

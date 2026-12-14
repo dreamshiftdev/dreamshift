@@ -10,6 +10,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import { until } from './testuntil.ts';
 import path from 'node:path';
+import { uploadCopyName } from './uploadpaths.ts';
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'td-runner-'));
 const data = path.join(dir, 'data');
@@ -41,6 +42,12 @@ L="$(dirname "$0")/log"
 cmd=$1; shift
 if [ "$cmd" = attach ]; then
   echo "$2" >> "$L/$1.attached"
+  if [ -f "$L/$1.failure" ]; then
+    cat "$L/$1.events"
+    printf 'Reading prompt from stdin...\\n' >&2
+    printf '\\0x 1\\n'
+    exit 0
+  fi
   exec cat "$L/$1.events"
 fi
 if [ "$cmd" = stop ]; then echo "$*" >> "$L/stop"; exit 0; fi
@@ -52,6 +59,8 @@ if [ "$mode" = incognito-put ]; then
 fi
 if [ "$mode" = pty ]; then
   while [ "$1" != -- ]; do shift; done; shift
+  # hold-upload: an upload copy waits for release-upload, so a turn's start holds there (#2946).
+  case "$unit" in td-up-*) if [ -e "$L/hold-upload" ]; then touch "$L/upload-held"; while [ ! -e "$L/release-upload" ]; do sleep 0.05; done; fi ;; esac
   mkdir -p "$L/$user"; HOME="$L/$user" exec /bin/bash "$@"
 fi
 if [ "$mode" = codex ]; then
@@ -92,14 +101,20 @@ if [ "$mode" = codex ] && [ "$2" = app-server ] && [ -f "$L/$user/app-server.cjs
   exec '${process.execPath}' "$L/$user/app-server.cjs"
 fi
 if [ "$mode" = codex ] && [ -f "$L/$unit.events" ]; then
-  cat > /dev/null
+  cat > "$L/$unit.codex-stdin"
+  echo start >> "$L/$unit.codex-starts"
   if [ -f "$L/$unit.failure" ]; then
+    if [ -f "$L/$unit.fail-once" ]; then rm "$L/$unit.failure"; fi
     cat "$L/$unit.events"
     echo 'Reading prompt from stdin...' >&2
+    echo '2026-12-14T01:12:42.466370Z WARN codex_mcp_startup: MCP server unavailable (401 Unauthorized)' >&2
+    cat "$L/$unit.stderr" 2>/dev/null
     exit 1
   fi
-  mv "$L/$unit.next-app-server" "$L/$user/app-server.cjs"
-  if [ -f "$L/$unit.hold" ]; then
+  if [ -f "$L/$unit.next-app-server" ]; then mv "$L/$unit.next-app-server" "$L/$user/app-server.cjs"; fi
+  if [ -f "$L/$unit.success-events" ]; then
+    cat "$L/$unit.success-events"
+  elif [ -f "$L/$unit.hold" ]; then
     head -n 1 "$L/$unit.events"
     while [ ! -f "$L/$unit.release" ]; do sleep 0.05; done
     tail -n +2 "$L/$unit.events"
@@ -368,9 +383,91 @@ test('Codex exit 1 preserves the turn failure and routes workspace credit exhaus
 
     if (kind === 'user') assert.ok(events.some(e => e.kind === 'activity' && e.text.includes('Moved from Codex to Claude')));
     assert.ok(!events.some(e => e.kind === 'error' && e.text.includes('Reading prompt')));
+    assert.ok(!events.some(e => e.kind === 'status' && e.text.includes('Trying again.')));
     store.deleteTask(task.id);
   }
 });
+
+test('the startup retry window uses the Taskdesk process uptime', async () => {
+  const { inRestartWindow } = await import('./runner.ts');
+  assert.equal(inRestartWindow(30_000), true);
+  assert.equal(inRestartWindow(120_000), true);
+  assert.equal(inRestartWindow(120_001), false);
+});
+
+test('a bare Codex exit shortly after startup retries once on the same provider', async (t) => {
+  const file = path.join(data, 'providers.json');
+  fs.writeFileSync(file, JSON.stringify([{ id: 'codex-restart', kind: 'codex', name: 'Codex', models: [''] }]));
+  t.after(() => fs.rmSync(file, { force: true }));
+  const oldCheck = process.env.TASKDESK_CODEX_SYSTEM_CHECK;
+  process.env.TASKDESK_CODEX_SYSTEM_CHECK = process.execPath;
+  t.after(() => {
+    if (oldCheck === undefined) delete process.env.TASKDESK_CODEX_SYSTEM_CHECK;
+    else process.env.TASKDESK_CODEX_SYSTEM_CHECK = oldCheck;
+  });
+  const reply = { type: 'item.completed', item: { id: 'reply', type: 'agent_message', text: 'Recovered.' } };
+  for (const [scenario, starts, retries] of [
+    ['recovers on retry', 2, 1],
+    ['exits again', 2, 1],
+    ['reports a real error', 1, 0],
+  ] as const) {
+    await t.test(scenario, async () => {
+      const task = store.createTask({ prompt: 'p', cwd: work, model: '', provider: 'codex-restart', owner: 'sam' });
+      const prefix = path.join(log, unitForTask(task.id));
+      fs.writeFileSync(prefix + '.events', '');
+      fs.writeFileSync(prefix + '.failure', '');
+      if (scenario === 'recovers on retry') {
+        fs.writeFileSync(prefix + '.fail-once', '');
+        fs.writeFileSync(prefix + '.success-events', JSON.stringify(reply) + '\n');
+      }
+      if (scenario === 'reports a real error') fs.writeFileSync(prefix + '.stderr', '2026-12-14T01:12:43.000000Z ERROR codex_exec: stream disconnected\n');
+
+      await send(task.id, 'Original test instruction.', 'wait');
+
+      const events = store.getEvents(task.id);
+      assert.equal(fs.readFileSync(prefix + '.codex-starts', 'utf8').trim().split('\n').length, starts);
+      assert.equal(events.filter(e => e.kind === 'status' && e.text === 'Codex stopped shortly after Taskdesk started. Trying again.').length, retries);
+      if (scenario === 'recovers on retry') {
+        assert.match(fs.readFileSync(prefix + '.codex-stdin', 'utf8'), /Original test instruction\./);
+        assert.ok(events.some(e => e.kind === 'assistant' && e.text === 'Recovered.'));
+        assert.ok(!events.some(e => e.kind === 'error'));
+        assert.equal(store.getTask(task.id)?.provider, 'codex-restart');
+        assert.equal(store.getTask(task.id)?.pending, 'reply');
+      } else {
+        assert.ok(events.some(e => e.kind === 'activity' && e.text.includes('Moved from Codex to Claude after a failed turn')));
+      }
+    });
+  }
+});
+
+for (const failureAlreadyRead of [false, true]) {
+  test(`recover: Codex routes workspace credit exhaustion after reattach (failure already read: ${failureAlreadyRead})`, async (t) => {
+    const id = failureAlreadyRead ? 'codex-credits-replayed' : 'codex-credits-live';
+    const providersFile = path.join(data, 'providers.json');
+    fs.writeFileSync(providersFile, JSON.stringify([{ id, kind: 'codex', name: 'Codex', models: [''] }]));
+    t.after(() => fs.rmSync(providersFile, { force: true }));
+    const task = store.createTask({ prompt: 'p', cwd: work, model: '', provider: id, owner: 'sam' });
+    const unit = unitForTask(task.id);
+    const message = 'Your workspace is out of credits. Ask your workspace owner to refill in order to continue.';
+    const events = [
+      { type: 'turn.started' },
+      { type: 'error', message },
+      { type: 'turn.failed', error: { message } },
+    ];
+    fs.writeFileSync(path.join(log, `${unit}.events`), events.map(e => JSON.stringify(e)).join('\n') + '\n');
+    fs.writeFileSync(path.join(log, `${unit}.failure`), '');
+    const run = { mode: 'continue', fresh: false, scheduled: false, tools: [], toolEvents: [], unread: [], outcome: { ask: null, done: null, lastText: '', error: null, aborted: false, limit: null } };
+    store.updateTask(task.id, { busy: true, status: 'working', relay: { unit, offset: 0, pending: [], at: Date.now(), run, engine: { kind: 'codex', lines: failureAlreadyRead ? events.length : 1, metered: false } } as never });
+    recover();
+    await until('the reattached Codex turn routes the limit', () => {
+      const current = store.getTask(task.id);
+      return !!current && !current.busy && current.status === 'input';
+    }, 10_000);
+    const chat = store.getEvents(task.id);
+    assert.ok(chat.some(e => (e.kind === 'user' || e.kind === 'status') && e.text.includes(message.replace(/\.$/, ''))));
+    assert.deepEqual(chat.filter(e => e.kind === 'error'), []);
+  });
+}
 
 // A Codex turn attached again after a restart runs in its owner's scope: the place it records is the owner's (their
 // places.json), not the server's, where the place is unknown.
@@ -648,8 +745,10 @@ test('rewindPreview and rewind work on Antigravity (conversation rewind via sess
 });
 
 test('stop on a task that is not running does nothing', () => {
-  stop('nope');
-  assert.ok(!fs.existsSync(path.join(log, 'stop')));
+  const taskId = randomUUID();
+  stop(taskId);
+  const stopLog = path.join(log, 'stop');
+  assert.ok(!fs.existsSync(stopLog) || !fs.readFileSync(stopLog, 'utf8').includes(unitForTask(taskId)));
 });
 
 test('settings and places are per person in scope; the name comes from people.json', () => {
@@ -717,8 +816,8 @@ test('old sessions of the service user start fresh as the owner; uploads are cop
   await send(task.id, `look at ${path.join(up, 'note.txt')} and ${path.join(other, 'theirs.txt')} please`, 'continue');
   const argv = fs.readFileSync(path.join(log, `${unitForTask(task.id)}.args`), 'utf8');
   assert.ok(!argv.includes('old-session'), 'no --resume of a session the owner cannot read');
-  assert.equal(fs.readFileSync(path.join(log, 'td-sam', 'tmp', 'taskdesk-uploads', '2026-11-19-note.txt'), 'utf8'), 'secret note');
-  assert.ok(!fs.existsSync(path.join(log, 'td-sam', 'tmp', 'taskdesk-uploads', '2026-11-19-theirs.txt')), "another person's upload is not copied");
+  assert.equal(fs.readFileSync(path.join(log, 'td-sam', 'tmp', 'taskdesk-uploads', uploadCopyName(path.join(up, 'note.txt'))), 'utf8'), 'secret note');
+  assert.ok(!fs.existsSync(path.join(log, 'td-sam', 'tmp', 'taskdesk-uploads', uploadCopyName(path.join(other, 'theirs.txt')))), "another person's upload is not copied");
 });
 
 test('back on Claude from another provider: a new session with a handover, never --resume of that provider\'s session', async () => {
@@ -953,7 +1052,7 @@ test('an incognito task runs in its box: no Taskdesk prompt, tools or name; Task
   assert.ok(!/report_done|ask_user|Taskdesk|taskdesk|Sam\b/.test(args.slice(7).join('\n').replace(/TASKDESK_|taskdesk-as/g, '')), 'nothing of Taskdesk or the person on the command line');
   assert.ok(!raw.includes(work), 'not the folder of the task on the server');
   assert.ok(!/setting-sources=\w/.test(raw), 'no settings, CLAUDE.md or memory of the person');
-  assert.equal(fs.readFileSync(path.join(log, 'box', 'u1-note.txt'), 'utf8'), 'file text', 'the upload went into the box');
+  assert.equal(fs.readFileSync(path.join(log, 'box', uploadCopyName(path.join(up, 'note.txt'))), 'utf8'), 'file text', 'the upload went into the box');
   assert.equal(fs.readFileSync(path.join(log, `${unit}.secrets`), 'utf8'), 'CLAUDE_CODE_OAUTH_TOKEN=tok-test-123\n');
   // What Taskdesk says by itself: one neutral line in the chat (and so to the agent).
   await send(task.id, 'The Taskdesk service restarted while you were working. Check where you stopped and continue.', 'continue', 'system');
@@ -963,6 +1062,27 @@ test('an incognito task runs in its box: no Taskdesk prompt, tools or name; Task
   for (const action of ['place', 'terminal', 'fork', 'command']) {
     const r = await settings.asPerson('sam', () => callApi(agentCtx(task), 'POST', `/api/tasks/${task.id}/${action}`, { place: 'mac' }));
     assert.equal(r.status, 400, action);
+  }
+});
+
+test("a line sent while a turn starts reaches Claude Code after the task's text (#2946)", async () => {
+  // The turn's start holds at its upload copy while the second line comes.
+  const file = path.join(data, 'uploads', 'people', 'sam', 'd', 'hold.txt');
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, 'x');
+  const task = ownTask('sam');
+  const [hold, held, release] = ['hold-upload', 'upload-held', 'release-upload'].map((m) => path.join(log, m));
+  for (const m of ['read-stdin', 'hold-upload']) fs.writeFileSync(path.join(log, m), '');
+  try {
+    const first = send(task.id, `fix the login, see ${file}`, 'continue', 'person', undefined, { person: 'sam' });
+    await until('the start holds', () => fs.existsSync(held));
+    await send(task.id, 'also check the tests', 'continue', 'person', undefined, { person: 'sam' });
+    fs.writeFileSync(release, '');
+    await first;
+    const told = fs.readFileSync(path.join(log, `${unitForTask(task.id)}.stdin`), 'utf8');
+    assert.ok(told.indexOf('fix the login') >= 0 && told.indexOf('fix the login') < told.indexOf('also check the tests'), told);
+  } finally {
+    for (const m of [hold, held, release, path.join(log, 'read-stdin')]) fs.rmSync(m, { force: true });
   }
 });
 
@@ -1050,6 +1170,18 @@ test('all Claude accounts already limited before a turn starts: falls back to a 
     assert.equal(store.getTask(left.id)!.provider, 'codex-fb', 'back on Codex');
     assert.equal(store.getTask(left.id)!.model, 'gpt-test');
     assert.equal(store.getTask(left.id)!.limitFrom, null);
+
+    // A Claude model kept for Codex (a limit that ended while the task went back to Claude stored one): Codex gets its
+    // own default instead, else every turn there fails and the task bounces between providers.
+    const stale = ownTask('sam');
+    store.updateTask(stale.id, { provider: undefined, model: 'opus', limitFrom: { provider: 'codex-fb', model: 'claude-opus-5-5' } });
+    returnFromLimit();
+    assert.equal(store.getTask(stale.id)!.provider, 'codex-fb', 'back on Codex');
+    assert.equal(store.getTask(stale.id)!.model, '', 'the Codex default, not the Claude model');
+    const { fitModel } = await import('./runner.ts');
+    const { getProvider } = await import('./providers.ts');
+    assert.equal(fitModel(getProvider('codex-fb'), 'gpt-test'), 'gpt-test');
+    assert.equal(fitModel(getProvider('claude'), 'claude-opus-5-5'), 'claude-opus-5-5');
   } finally {
     fs.rmSync(path.join(data, 'providers.json'), { force: true });
     delete process.env.TASKDESK_CODEX_SYSTEM_CHECK;
@@ -1119,7 +1251,7 @@ test('uploads are copied to the owner for Codex and Antigravity turns too', asyn
   try {
     const cx = store.createTask({ prompt: 'p', cwd: work, model: '', provider: 'codex-up', owner: 'sam', createdBy: { kind: 'person', person: 'sam' } });
     await send(cx.id, `see ${cxFile} (image #1)`, 'continue');
-    const cxCopied = path.join(log, 'td-sam', 'tmp', 'taskdesk-uploads', '2026-12-11-cx1-shot_1.png');
+    const cxCopied = path.join(log, 'td-sam', 'tmp', 'taskdesk-uploads', uploadCopyName(cxFile));
     assert.equal(fs.readFileSync(cxCopied, 'utf8'), 'codex-img');
     const cxStdin = fs.readFileSync(path.join(log, `${unitForTask(cx.id)}.stdin`), 'utf8');
     assert.ok(cxStdin.includes(cxCopied), 'Codex receives the copied upload path');
@@ -1127,7 +1259,7 @@ test('uploads are copied to the owner for Codex and Antigravity turns too', asyn
 
     const agy = store.createTask({ prompt: 'p', cwd: work, model: 'gemini-4-neon', provider: 'agy-up', owner: 'sam', createdBy: { kind: 'person', person: 'sam' } });
     await send(agy.id, `see ${agyFile} (image #1)`, 'continue');
-    const agyCopied = path.join(log, 'td-sam', 'tmp', 'taskdesk-uploads', '2026-12-11-agy1-shot_2.png');
+    const agyCopied = path.join(log, 'td-sam', 'tmp', 'taskdesk-uploads', uploadCopyName(agyFile));
     assert.equal(fs.readFileSync(agyCopied, 'utf8'), 'agy-img');
   } finally {
     fs.rmSync(readStdin, { force: true });
@@ -1207,6 +1339,15 @@ test('toolStats: "+N −M" counts lines as git does; a final newline starts no l
   assert.deepEqual(toolStats('Write', { file_path: '/p/a.ts', content: 'a\nb\n' }), { file: '/p/a.ts', added: 2, removed: 0 });
   assert.deepEqual(toolStats('Edit', { file_path: '/p/a.ts', old_string: 'a', new_string: 'a\nb' }), { file: '/p/a.ts', added: 2, removed: 1 });
   assert.deepEqual(toolStats('MultiEdit', { file_path: '/p/a.ts', edits: [{ old_string: 'x\n', new_string: 'y\nz\n' }, { old_string: 'q', new_string: '' }] }), { file: '/p/a.ts', added: 2, removed: 2 });
+});
+
+test('toolStats: lines an edit only sends to find its place are not counted, as in git diff', async () => {
+  const { toolStats } = await import('./runner.ts');
+  const stats = (old_string: string, new_string: string) => { const r = toolStats('Edit', { file_path: '/p/a.ts', old_string, new_string }); return [r.added, r.removed]; };
+  // A new import under an existing one: +1, not +2 -1.
+  assert.deepEqual(stats('import a from "a";\n', 'import a from "a";\nimport b from "b";\n'), [1, 0]);
+  // One line changed in a block of four: +1 -1, not +4 -4.
+  assert.deepEqual(stats('function f() {\n  const x = 1;\n  return x;\n}', 'function f() {\n  const x = 2;\n  return x;\n}'), [1, 1]);
 });
 
 test('freshRun: moving to another provider starts a new session instead of resuming the old provider session', async () => {

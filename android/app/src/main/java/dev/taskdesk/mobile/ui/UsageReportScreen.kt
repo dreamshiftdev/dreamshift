@@ -22,6 +22,8 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
@@ -39,6 +41,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -54,10 +57,12 @@ import androidx.compose.ui.unit.sp
 import dev.taskdesk.mobile.UsageRules
 import dev.taskdesk.mobile.api.UsageSummary
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.launch
 
 /** Settings › AI cost of the web (web/Usage.tsx) on the phone: what you pay (plans + pay per use), by provider, per day
  *  (stacked by provider), per person (admins on a shared server) and per task, from GET /api/usage (read only; the split
- *  comes from the server's `costSplit`). Picking a Claude account's plan stays on the web. */
+ *  comes from the server's `costSplit`). By provider has the web's Pick plan for a Claude account whose plan Anthropic
+ *  does not say (POST /api/usage/plan; admins, or the single person outside a shared server). */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun UsageReportScreen(
@@ -65,6 +70,8 @@ fun UsageReportScreen(
     load: suspend (days: Int, month: String?, waitPlans: Boolean) -> UsageSummary,
     onBack: () -> Unit,
     onOpenTask: (String) -> Unit,
+    /** Pick plan: sets a Claude account's plan (null: unknown again); null hides it (the demo). */
+    setPlan: (suspend (account: String, plan: String?) -> Unit)? = null,
     /** "Limits are on AI providers ›": Settings › AI providers. */
     onLimits: (() -> Unit)? = null,
 ) {
@@ -149,7 +156,14 @@ fun UsageReportScreen(
                 }
             }
             if (sum.providers.isNotEmpty()) item {
-                Section(tr(U.BY_PROVIDER)) { sum.providers.forEach { ProviderLine(it, actual && !sum.plansPending && UsageRules.planUnknown(sum, it.kind)) } }
+                Section(tr(U.BY_PROVIDER)) {
+                    sum.providers.forEach { pv ->
+                        ProviderLine(pv, actual && !sum.plansPending && UsageRules.planUnknown(sum, pv.kind))
+                        if (pv.kind == "claude" && setPlan != null) UsageRules.editable(sum).forEach { f ->
+                            PlanPick(f, sum.plans["claude"]?.list.orEmpty(), setPlan) { retry++ }
+                        }
+                    }
+                }
             }
             if (sum.perDay.any { it.cost > 0 }) item {
                 val note = if (actual && sum.actual != null) {
@@ -228,6 +242,38 @@ private fun ProviderLine(pv: UsageSummary.Provider, unknown: Boolean) {
             }
             if (pv.paidAs != "local") ShareBar(pv.share, providerColor(pv.kind), Modifier.fillMaxWidth())
         }
+    }
+}
+
+/** By provider › Pick plan: a Claude account's plan, picked by hand where Anthropic does not say it (web `PlanPick`). */
+@Composable
+private fun PlanPick(f: UsageSummary.Fee, plans: List<UsageSummary.Plan>, setPlan: suspend (String, String?) -> Unit, saved: () -> Unit) {
+    val p = LocalPalette.current
+    val scope = rememberCoroutineScope()
+    var open by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+    fun pick(plan: String?) {
+        open = false
+        scope.launch { runCatching { setPlan(f.id, plan) }.onSuccess { error = null; saved() }.onFailure { error = it.message ?: tr("Did not work") } }
+    }
+    Column(Modifier.padding(start = 38.dp)) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text(f.label, color = p.inkMuted, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+            Box {
+                TextButton(onClick = { open = true }, enabled = plans.isNotEmpty()) { Text(f.planName ?: f.plan ?: tr("Pick plan")) }
+                DropdownMenu(open, onDismissRequest = { open = false }) {
+                    if (f.plan != null) DropdownMenuItem(text = { Text(tr("Unknown")) }, onClick = { pick(null) })
+                    plans.forEach { pl ->
+                        DropdownMenuItem(text = { Text(tr("{name} · {cost} a month", "name" to pl.name, "cost" to UsageRules.money(pl.monthly)), fontWeight = if (pl.id == f.plan) FontWeight.SemiBold else null) }, onClick = { pick(pl.id) })
+                    }
+                }
+            }
+        }
+        error?.let { Text(it, color = p.danger, style = MaterialTheme.typography.bodySmall) }
+            ?: f.setAt?.takeIf { f.plan != null }?.let { at ->
+                Text(tr("Set by hand on {date}. Anthropic doesn't say which plan this account has, so it may have changed since (an upgrade or downgrade).", "date" to UsageRules.dateText(at)),
+                    color = p.inkFaint, style = MaterialTheme.typography.bodySmall)
+            }
     }
 }
 

@@ -21,6 +21,8 @@ test('numbers: country code kept, formats normalized, junk refused', () => {
   assert.equal(wa.normalizeNumber('+1 555 0123'), '15550123');
   assert.equal(wa.normalizeNumber('001 555 0123'), '15550123');
   assert.equal(wa.normalizeNumber('15550123'), '15550123');
+  assert.equal(wa.normalizeNumber('+49 (0) 170 1234567'), '491701234567'); // private-scan: allow made-up number
+  assert.equal(wa.normalizeNumber('0049 (0)170 1234567'), '491701234567');
   assert.equal(wa.normalizeNumber('12'), null);
   assert.equal(wa.normalizeNumber('abc'), null);
 });

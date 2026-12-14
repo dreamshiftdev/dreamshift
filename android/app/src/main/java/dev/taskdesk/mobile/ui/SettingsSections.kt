@@ -274,11 +274,15 @@ private val MEMORY_MODES = listOf(
 )
 private val MEMORY_TYPES = listOf("user", "feedback", "project", "reference")
 
-/** The notes that match the search words (all words, in name, description or type), newest first (web filterNotes). */
-internal fun filterNotes(notes: List<MemoryNoteMeta>, q: String): List<MemoryNoteMeta> {
+/** The notes that match the search words (all words, in name, description or type) and the type filter ("all" or a
+ *  type), newest first (web filterNotes). */
+internal fun filterNotes(notes: List<MemoryNoteMeta>, q: String, type: String = "all"): List<MemoryNoteMeta> {
     val words = q.lowercase().split(Regex("\\s+")).filter { it.isNotEmpty() }
-    return notes.filter { n -> words.all { w -> "${n.name} ${n.description} ${n.type ?: ""}".lowercase().contains(w) } }.sortedByDescending { it.mtimeMs }
+    return notes.filter { n -> (type == "all" || n.type == type) && words.all { w -> "${n.name} ${n.description} ${n.type ?: ""}".lowercase().contains(w) } }.sortedByDescending { it.mtimeMs }
 }
+
+/** The type filter shows from this many notes on, as on the web (web/Memory.tsx NOTES_PAGE). */
+internal const val MEMORY_FILTER_FROM = 12
 
 private fun kb(b: Long): String = if (b < 1024) "$b B" else if (b < 10240) String.format(I18n.locale, "%.1f KB", b / 1024.0) else "${b / 1024} KB"
 
@@ -299,6 +303,7 @@ internal fun MemoryPage(call: SettingsCall, offline: Boolean, onBack: () -> Unit
     var state by remember { mutableStateOf<MemoryState?>(null) }
     var note by remember { mutableStateOf<Note?>(null) }
     var q by remember { mutableStateOf("") }
+    var type by remember { mutableStateOf("all") }
     var open by remember { mutableStateOf<String?>(null) }
     var adding by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
@@ -330,9 +335,16 @@ internal fun MemoryPage(call: SettingsCall, offline: Boolean, onBack: () -> Unit
             }
         }
 
-        val shown = filterNotes(s.notes, q)
-        Head(if (q.isNotBlank()) tr("Notes · {n} of {total}", "n" to shown.size, "total" to s.notes.size) else tr(M.NOTES))
+        val shown = filterNotes(s.notes, q, type)
+        Head(if (q.isNotBlank() || type != "all") tr("Notes · {n} of {total}", "n" to shown.size, "total" to s.notes.size) else tr(M.NOTES))
         Field(q, { q = it }, tr("Search notes"))
+        // The type filter (web mem-filter): All and each type that has notes, with its count.
+        if (s.notes.size > MEMORY_FILTER_FROM) {
+            val types = listOf("all" to "${tr("All")} (${s.notes.size})") + MEMORY_TYPES.mapNotNull { t ->
+                s.notes.count { it.type == t }.takeIf { it > 0 }?.let { c -> t to "${tr(t).replaceFirstChar { it.uppercase(I18n.locale) }} ($c)" }
+            }
+            PickRow(tr("Type"), type, types) { type = it }
+        }
         SetFoot("${s.lint.notes} · ${kb(s.lint.bytes)} · ${tr("index {size}", "size" to kb(s.lint.indexBytes))} · ${s.dir}") // i18n-ignore: sizes and a path
         gone?.let { g ->
             LabeledRow(tr("Forgot “{name}”.", "name" to g)) {
@@ -1389,6 +1401,8 @@ internal fun AgentBrowserPage(call: SettingsCall, admin: Boolean, offline: Boole
             SettingsRow(tr(B.SIGN_OUT), value = when (senCount) { null -> tr("Loading…"); 0 -> tr("No sites yet"); 1 -> tr("{n} site", "n" to 1); else -> tr("{n} sites", "n" to senCount) }) { signOutOpen = true }
             SetFoot(tr("Production dashboards and other sensitive sites: their sign-ins are deleted when a task's turn ends, so no agent stays signed in."))
         }
+        // Taskdesk Chrome: a Chrome profile of its own on the person's computer (a single computer: the only part here).
+        TaskdeskChromeRows(call, offline)
         // Your Chrome: the person's own Chrome on their computer (server/chromebridge.ts) and the retry there.
         if (computer) {
             if (!server) NoteRow(note)

@@ -219,3 +219,21 @@ test('the kept answers stay under MAX_BYTES', async () => {
   }
   assert.ok(keptBytes() <= MAX_BYTES, String(keptBytes()));
 });
+
+test('a replay keeps the headers the handler gave to writeHead (the JSON content type, a gzip encoding)', async () => {
+  const server = http.createServer((req, res) => void idempotent('u1', req, res, () => {
+    res.writeHead(200, { 'content-type': 'application/json' });
+    res.end('{"a":1}');
+  }));
+  await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
+  const url = `http://127.0.0.1:${(server.address() as { port: number }).port}/x`;
+  const send = () => fetch(url, { method: 'POST', headers: { 'idempotency-key': 'test:write-head' } });
+  try {
+    await (await send()).text();
+    const again = await send();
+    assert.equal(again.headers.get('idempotent-replay'), 'true');
+    assert.equal(again.headers.get('content-type'), 'application/json');
+  } finally {
+    server.close();
+  }
+});

@@ -162,6 +162,26 @@ test('a Windows PC with Cua Driver: cua_pc only with "without asking", and it st
   pc.stop();
 });
 
+test('the desktop app says its Chrome relay port, so the phone app can make a connect code for that Chrome', async () => {
+  from = '100.64.0.211';
+  let port = 0;
+  const pc = computer.createAgent({ server: `ws+unix://${sock}:`, platform: 'windows', host: 'ANNS-PC', home: dir, WebSocketImpl: WebSocket, confirm: async () => true, chromePort: () => port });
+  agents.push(pc);
+  pc.start();
+  await until('pending', () => pc.status().state === 'waiting-for-ok');
+  mc.answerPairing('ann', true, 'nPC');
+  await until('connected', () => pc.status().state === 'connected');
+  assert.equal(mc.computerChromePort('ann'), null, 'not on the Taskdesk network: no relay');
+  port = 41000;
+  pc.refresh();
+  await until('relay port', () => mc.computerChromePort('ann') === 41000);
+  assert.equal(mc.computerChromePort('ann', 'nPC'), 41000);
+  assert.equal(mc.computerChromePort('bob'), null, 'only the person\'s own computer');
+  mc.unpair('ann', 'nPC');
+  pc.stop();
+  assert.equal(mc.computerChromePort('ann'), null, 'offline: none');
+});
+
 test('a Linux desktop runs a command after its own local OK, which names the task; auto skips it', async () => {
   from = '100.64.0.212';
   const asked: { task: { id: string; title: string }; command: string }[] = [];

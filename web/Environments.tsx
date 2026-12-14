@@ -619,7 +619,7 @@ function EnvMap({ devices, sel, onSel, onFull, full = false }: { devices: EnvDev
               ))}
             </svg>
             <span className="env-area-label" style={{ left: L.label.x, top: L.label.y }}>
-              <I.network /> {tr("Taskdesk network")}
+              <I.shield /> {tr("Taskdesk network")}
             </span>
             {L.pills.map((p) => (
               <span key={p.id} className="env-pill" style={{ left: p.x, top: p.y }}>

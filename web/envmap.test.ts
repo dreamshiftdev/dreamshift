@@ -71,6 +71,21 @@ test("map: the network's devices inside the area, SSH outside with a pill, no ca
   }
 });
 
+test("wide map: a shorter column stays centered on either side", () => {
+  const devices = full().filter((d) => d.where === "net");
+  const me = devices.find((d) => d.me)!;
+  const [server, computer, phone, ...rest] = devices.filter((d) => !d.me);
+
+  for (const peers of [[server, computer, phone], [server, computer, phone, ...rest, { ...phone, id: "another-phone" }]]) {
+    const { nodes } = layoutMap([me, ...peers], true);
+    const center = nodes[me.id];
+    const otherCards = peers.map((d) => nodes[d.id]);
+    for (const column of [otherCards.filter((p) => p.x < center.x), otherCards.filter((p) => p.x > center.x)]) {
+      assert.equal((column[0].y + column.at(-1)!.y) / 2, center.y);
+    }
+  }
+});
+
 test("fit: never above 1:1 in the page, the whole map full size, centred", () => {
   for (const f of C.fit) {
     const got = fitView(f.view, f.world, f.full);

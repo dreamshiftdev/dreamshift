@@ -263,18 +263,22 @@ enum EnvMap {
             let span = Double(rows - 1) * spacing
             let areaH = max(144, span + 168, Double(ssh.count - 1) * 76 + cardH + 24)
             let c = Pt(x: 316, y: 16 + areaH / 2)
-            let top = c.y - span / 2
+            func columnY(_ index: Int, _ count: Int) -> Double {
+                c.y + (Double(index) - Double(count - 1) / 2) * spacing
+            }
             // Three rows or more put a card level with this device: the columns move out to keep a gap.
             let (lx, rx): (Double, Double) = rows > 2 ? (110, 522) : (130, 502)
-            for (i, d) in left.enumerated() { nodes[d.id] = Pt(x: lx, y: top + Double(i) * spacing) }
-            for (i, d) in right.enumerated() { nodes[d.id] = Pt(x: rx, y: top + Double(i) * spacing) }
+            for (i, d) in left.enumerated() { nodes[d.id] = Pt(x: lx, y: columnY(i, left.count)) }
+            for (i, d) in right.enumerated() { nodes[d.id] = Pt(x: rx, y: columnY(i, right.count)) }
             let sTop = c.y - (Double(ssh.count - 1) * 76) / 2
             for (i, d) in ssh.enumerated() { nodes[d.id] = Pt(x: 770, y: sTop + Double(i) * 76) }
             if let me { nodes[me.id] = c }
-            for d in seq + ssh { line(d, c) }
+            for d in seq { line(d, c) }
             for d in ssh {
                 guard let p = nodes[d.id] else { continue }
-                pills.append(Pill(id: d.id, x: 649, y: c.y + ((p.y - c.y) * (649 - c.x)) / (p.x - c.x)))
+                func yAt(_ x: Double) -> Double { c.y + ((p.y - c.y) * (x - c.x)) / (p.x - c.x) }
+                line(d, Pt(x: 616, y: yAt(616)))
+                pills.append(Pill(id: d.id, x: 649, y: yAt(649)))
             }
             return Layout(w: ssh.isEmpty ? 632 : 880, h: areaH + 32, area: Area(x: 16, y: 16, w: 600, h: areaH, r: 36), label: Pt(x: 36, y: 28), cardW: 176, cardH: cardH, nodes: nodes, lines: lines, pills: pills)
         }
@@ -286,7 +290,7 @@ enum EnvMap {
         for (i, d) in left.enumerated() { nodes[d.id] = Pt(x: 96, y: rowY(i)) }
         for (i, d) in right.enumerated() { nodes[d.id] = Pt(x: 284, y: rowY(i)) }
         let areaBottom = max(c.y, rowY(rows - 1)) + cardH / 2 + 8
-        for (i, d) in ssh.enumerated() { nodes[d.id] = Pt(x: 190, y: areaBottom + 55 + Double(i) * 76) }
+        for (i, d) in ssh.enumerated() { nodes[d.id] = Pt(x: 190, y: areaBottom + 67 + Double(i) * 76) }
         if let me { nodes[me.id] = c }
         for d in seq + ssh { line(d, c) }
         if let first = ssh.first {

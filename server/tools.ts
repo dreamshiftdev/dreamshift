@@ -49,14 +49,15 @@ import { type ComputerPlatform, computerName } from '../web/device.ts';
 import { actionLabel, actionNames, actionsHelp, checkAction } from './macactions.ts';
 import { remindAtOf } from '../web/when.ts';
 import { AGENT_COMMANDS } from '../web/stayput.ts';
+import { safeHref } from '../web/links.ts';
 import { cardTodoFields, listTodos } from './todos.ts';
 import { issuesDone } from './issues.ts';
 import { type Grant, accountLabel, allAccountsOf, grantWaited, onGrantChange, waitFor } from './vault.ts';
 import { askAhead, taskVaults } from './vaultmcp.ts';
 import { type MacGrant, macGrantWaited, onMacGrantChange } from './macguard.ts';
 import { notifyVault } from './push.ts';
-import { type LoginGrant, getLoginGrant, hasVaults, onLoginGrantChange, vaultsOf } from './sitelogins.ts';
-import { cardFill, cardList, loginFill, loginChange, loginList, loginWaited, endedText } from './loginflow.ts';
+import { type LoginGrant, getLoginGrant, hasVaults, loginWaited, onLoginGrantChange, vaultsOf } from './sitelogins.ts';
+import { cardFill, cardList, loginFill, loginChange, loginList, endedText } from './loginflow.ts';
 import { getSms, onSmsChange } from './smscode.ts';
 import { smsCode, smsWaited } from './smsflow.ts';
 import { openPrs, prRefs } from './prcheck.ts';
@@ -91,6 +92,12 @@ const NOT_NOW: Option = { label: 'Not now', reply: 'Not now.' };
 const text = (t: string, isError = false): ToolResult => ({ content: [{ type: 'text', text: t }], ...(isError ? { isError: true } : {}) });
 
 const linkSchema = z.object({ label: z.string(), url: z.string() });
+/** Drops agent-supplied links whose URL fails `safeHref` (e.g. `javascript:`, `data:`, `vbscript:`). */
+const cleanLinks = (links?: Link[]): Link[] =>
+  (links ?? []).flatMap((l) => {
+    const url = safeHref(l.url);
+    return url ? [{ label: l.label, url }] : [];
+  });
 /** Card links that open in the preview next to the chat (web/links.ts `previewable`). */
 const PREVIEW_LINKS = (n: string) =>
   meshNet()
@@ -471,7 +478,7 @@ function taskdeskToolDefs(taskId: string, outcome: () => ToolOutcome): ToolDef[]
           ...(args.offer && args.options?.length ? { offer: true } : {}),
           ...(args.input ? { input: { ...(args.input.placeholder ? { placeholder: args.input.placeholder } : {}) } } : {}),
           ...(args.fields?.length ? { fields: args.fields.map((f) => ({ label: f.label, ...(f.placeholder ? { placeholder: f.placeholder } : {}), ...(f.value ? { value: f.value } : {}), ...(f.kind && f.kind !== 'text' ? { kind: f.kind } : {}) })) } : {}),
-          links: (args.links ?? []) as Link[],
+          links: cleanLinks(args.links as Link[] | undefined),
           commands: ((args.commands ?? []) as (Command & { where?: string })[]).map(({ where, ...c }) => (where === 'mac' ? { ...c, where: 'mac' as const } : c)),
           media,
           ...freshMark(taskId),
@@ -638,7 +645,7 @@ function taskdeskToolDefs(taskId: string, outcome: () => ToolOutcome): ToolDef[]
         const ev = addEvent(taskId, {
           kind: 'done',
           summary: args.summary,
-          links: (args.links ?? []) as Link[],
+          links: cleanLinks(args.links as Link[] | undefined),
           media,
           ...(steps.length ? { nextSteps: steps } : {}),
           ...(todos.length ? { todos } : {}),
@@ -918,6 +925,13 @@ function taskdeskToolDefs(taskId: string, outcome: () => ToolOutcome): ToolDef[]
             return text((e as Error).message, true);
           }
           if (!args.label) args.label = path.basename(file.replace(/\/$/, ''));
+        }
+        // Reject unsafe schemes (javascript:, data:, vbscript:, …) before storing or broadcasting.
+        if ((args.action === 'open_artifact' || args.action === 'open_browser') && args.url) {
+          const safe = safeHref(args.url);
+          if (!safe || (args.action === 'open_browser' && !/^https?:\/\//i.test(safe)))
+            return text(`Refused unsafe URL "${args.url}". Use an https:, http:, taskdesk: or #/settings/… address.`, true);
+          args.url = safe;
         }
         // Taskdesk's own Settings (`#/settings/<section>`) opens beside the chat: no preview to keep, no page card.
         const ownSettings = args.action === 'open_artifact' && !!args.url?.startsWith('#/settings');
@@ -1401,8 +1415,13 @@ export function decisionsTool(taskId: string, n: string): ToolDef {
         .describe('What you did with decided cards.'),
     },
     async (args) => {
-      // Media: paths checked like a card's (cardMedia); stored as media + captions.
-      for (const c of [...(args.add ?? []), ...(args.update ?? [])] as { id: string; media?: (string | { path: string; caption?: string })[]; captions?: string[] }[]) {
+      // Media: paths checked like a card's (cardMedia); stored as media + captions. Also strip unsafe URLs.
+      for (const c of [...(args.add ?? []), ...(args.update ?? [])] as { id: string; links?: Link[]; items?: { label: string; url?: string }[]; media?: (string | { path: string; caption?: string })[]; captions?: string[] }[]) {
+        if (c.links) c.links = cleanLinks(c.links);
+        if (c.items) c.items = c.items.map((it) => {
+          const url = it.url ? safeHref(it.url) : null;
+          return url ? { label: it.label, url } : { label: it.label };
+        });
         if (!c.media) continue;
         const paths = c.media.map((m) => (typeof m === 'string' ? m : m.path));
         const placed = paths.length ? await cardMedia(taskId, paths) : [];
@@ -1410,6 +1429,13 @@ export function decisionsTool(taskId: string, n: string): ToolDef {
         const captions = c.media.map((m) => (typeof m === 'string' ? '' : (m.caption ?? '')));
         (c as { media?: unknown }).media = placed;
         if (captions.some(Boolean)) c.captions = captions;
+      }
+      for (const s of args.status ?? []) {
+        if (s.link) {
+          const url = safeHref(s.link.url);
+          if (url) s.link = { label: s.link.label, url };
+          else delete s.link;
+        }
       }
       const any = args.add?.length || args.update?.length || args.withdraw?.length || args.order?.length || args.status?.length;
       if (!any && !args.title) {
@@ -1625,6 +1651,11 @@ onLoginGrantChange((g, change) => {
     void send(g.taskId, `[Taskdesk: ${endedText({ name }, g, g.kind === 'card' ? 'card_fill' : 'login_fill')}]`, 'continue', 'system');
     return;
   }
+  if (g.kind === 'secret') {
+    // A key (`taskdesk secret get`): a read that waits gets the decision itself; otherwise the command runs again.
+    if (!loginWaited(g.id) && (g.state === 'active' || g.state === 'denied')) void send(g.taskId, g.state === 'active' ? `[Taskdesk: ${name} approved ${sitesText(g)} for this task. Run the command that asked for it again now.]` : `[Taskdesk: ${name} said no to ${sitesText(g)} for this task. Do not try another way to get it.]`, 'continue', 'system');
+    return;
+  }
   if (!loginWaited(g.id) && (g.state === 'active' || g.state === 'denied'))
     void send(g.taskId, g.state === 'active' ? (g.kind === 'card' ? `[Taskdesk: ${name} approved the card for ${sitesText(g)}. Call card_fill again now (same card, same amount, same submit).]` : `[Taskdesk: ${name} approved the login for ${sitesText(g)}. Call login_fill again now.]`) : g.kind === 'card' ? `[Taskdesk: ${name} denied the payment on ${sitesText(g)}. Do not try another way to pay.]` : `[Taskdesk: ${name} denied the login for ${sitesText(g)}. Do not try another way to sign in there.]`, 'continue', 'system');
 });
@@ -1734,7 +1765,7 @@ onSmsChange((r, change) => {
     t.unref?.();
     return;
   }
-  if (change === 'used') return;
+  if (change === 'used' || change === 'returned') return;
   activity(r.taskId, 'access', r.state === 'approved' ? `SMS code for ${r.site} sent from the phone${r.sender ? ` (SMS from ${r.sender})` : ''}` : r.state === 'denied' ? `SMS code for ${r.site} denied` : r.endedBy === 'task' ? `SMS code request for ${r.site} closed with the task` : r.endedBy === 'replaced' ? `SMS code request for ${r.site} closed: too many open requests of this task` : `SMS code for ${r.site} not typed in time (it holds 5 minutes)`);
   if (smsWaited(r.id)) return;
   if (r.state === 'approved') void send(r.taskId, `[Taskdesk: ${name} sent the SMS code for ${r.site}. Call sms_code again now (the code page open); it holds for 5 minutes.]`, 'continue', 'system');
