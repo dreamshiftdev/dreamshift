@@ -10,7 +10,7 @@ import { isAuto, ROUTE_START } from '../modelroute.ts';
 import { dropStaleGrants } from '../vaultmcp.ts';
 import { cardTodoFields, getTodo } from '../todos.ts';
 import { issueForTask, issueOfCard, startedByAgent } from '../issues.ts';
-import { todoTaskPrompt } from '../prompts.ts';
+import { sideChatNote, todoTaskPrompt } from '../prompts.ts';
 import fs from 'node:fs';
 import { answerOffer, buildReport, getStored, mask, previewOf, reportRepo, reportUrl, saveStored, sendReport, SUPPORT_EMAIL, type BuildInput, type ClientInfo, type Report } from '../bugreport.ts';
 import { githubReportPrompt } from '../prompts.ts';
@@ -22,7 +22,7 @@ import { listAccounts } from '../accounts.ts';
 import { folders, gitInfoAs } from './system.ts';
 import { FileError, allFiles, changesOf, grepFiles, readPath, writePath } from '../taskfiles.ts';
 import { jobZone, personZone, timeLabel, zoneOrNull } from '../cronzone.ts';
-import { askSmall, nextCron, stateFileOf, cancelQueued, runJobNow, sendNow, forkAt, handoverNote, laterTitle, renameForLater, rewind, rewindPreview, retryVoiceMessage, cancelVoiceMessage, send, startHeld, stop, isRunning, summarize } from '../runner.ts';
+import { askSmall, nextCron, stateFileOf, cancelQueued, runJobNow, sendNow, forkAt, handoverNote, laterTitle, renameForLater, rewind, rewindPreview, retryVoiceMessage, cancelVoiceMessage, send, startHeld, stop, isRunning, summarize, transcript, HANDOVER_CHARS } from '../runner.ts';
 import { ownerName } from '../tools.ts';
 import { elsewhereProblem, engineOf, getProvider, runsElsewhere, inferProvider, listProviders, providerModels, providerStatus, label as modelLabel } from '../providers.ts';
 import { hubName } from '../mode.ts';
@@ -152,7 +152,8 @@ export async function openSideChat(ctx: Ctx, task: Task, p: { title?: string; br
   const title = p.title?.trim().slice(0, 90) || (brief ? '' : `Side chat ${count + 1}`);
   const next = createTask({ prompt: brief, cwd: main.cwd, provider: m.want, model: m.model, title, place: main.place, sideOf: main.id, ...(m.routed ? { route: { pick: 'pending' } as const } : {}), ...origin(ctx, main.owner) });
   // The agent hears what it is with its first message, also when the person writes that one.
-  updateTask(next.id, { notes: [`[Taskdesk: this is a side chat of the task “${main.title}” (${main.id}), in the same folder. Its chat has the background: read it with the Taskdesk API (api GET /api/tasks/${main.id}/events) when you need it. Do only this side chat's part; other side chats and the main chat may work in the same checkout at the same time.]`] });
+  // It starts empty on screen, but its agent gets the main chat's conversation so far (as a task moved to a new session).
+  updateTask(next.id, { notes: [sideChatNote(main, transcript(main.id, HANDOVER_CHARS))] });
   if (brief) {
     void sendAs(ctx, next.id, brief, 'continue');
     void summarize(next.id);

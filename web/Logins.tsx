@@ -566,7 +566,7 @@ export function Logins({
       ...(g.id === 'key' ? keys.map((k) => ({ label: keyLabel(k), run: () => (setReplacing(k), setValue('')) })) : []),
       ...(isGithub(c) && onGithub ? [{ label: tr('GitHub App and repositories'), run: onGithub }] : []),
       ...((c.canLogin || gh) && !loginFix ? [{ label: gh ? tr('Sign in to GitHub') : signInLabel, run: login }] : []),
-      { label: tr('Remove'), danger: true, confirm: tr('Click again to remove'), run: () => remove(c.name) },
+      { label: tr('Remove'), danger: true, confirm: true, run: () => remove(c.name) },
     ];
     const fix = bad && (loginFix ? (
       <Button variant="primary" size="sm" icon={gh ? <I.github /> : undefined} busy={busy === `login:${c.name}`} disabled={!!busy} onClick={login} tip={gh ? tr('A one-time code in a terminal here, typed on github.com') : device ? tr('A one-time code in a terminal here, typed at Microsoft; it keeps its name and stays at “Asks you”') : phone ? tr('Signs it in on the server; it keeps its name and stays at “Asks you”') : tr("Opens the provider's sign-in; it comes back here")}>
