@@ -4,7 +4,7 @@ Thanks for your interest. Bug reports, ideas and pull requests are welcome.
 
 You do not need to write code to help: **an issue is enough.** The Taskdesk team reads every issue and fixes the bugs and builds the ideas we agree on. A pull request is welcome when you (or your agent) can make the change, but never required.
 
-- **Questions and setup help:** [Discussions](https://github.com/taskdeskdev/taskdesk/discussions).
+- **Questions and setup help:** [Discussions](https://github.com/taskdeskdev/taskdesk/discussions) or the [Discord server](https://discord.gg/2MFMbFEd).
 - **Bugs and ideas:** open an issue with the templates.
 - **Security issues:** do not open a public issue. See [SECURITY.md](SECURITY.md).
 - **Bigger changes:** open an issue first, so we can agree on the approach before you spend time on it.

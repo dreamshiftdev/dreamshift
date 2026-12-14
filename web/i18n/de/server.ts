@@ -453,6 +453,7 @@ export const DE_SERVER: Record<string, string> = {
   'OK, the next message starts a fresh chat.': 'OK, die nächste Nachricht startet einen neuen Chat.',
   'Stopped.': 'Gestoppt.',
   'That question is closed already.': 'Diese Frage ist schon geschlossen.',
+  '⚠️ Taskdesk could not load a file from your message (a bot gets files up to 20 MB).': '⚠️ Taskdesk konnte eine Datei aus deiner Nachricht nicht laden (ein Bot bekommt Dateien bis 20 MB).',
   '⚠️ Taskdesk could not take this message ({error}).': '⚠️ Taskdesk konnte diese Nachricht nicht annehmen ({error}).',
   '⚠️ Taskdesk could not start the chat ({error}).': '⚠️ Taskdesk konnte den Chat nicht starten ({error}).',
   'Linked. This chat is your Taskdesk agent now. Write to start. /help shows the commands.': 'Verknüpft. Dieser Chat ist jetzt dein Taskdesk-Agent. Schreib, um zu starten. /help zeigt die Befehle.',

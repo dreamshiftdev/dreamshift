@@ -154,10 +154,23 @@ export async function openSideChat(ctx: Ctx, task: Task, p: { title?: string; br
   // The agent hears what it is with its first message, also when the person writes that one.
   // It starts empty on screen, but its agent gets the main chat's conversation so far (as a task moved to a new session).
   updateTask(next.id, { notes: [sideChatNote(main, transcript(main.id, HANDOVER_CHARS))] });
-  if (brief) void sendAs(ctx, next.id, brief, 'continue');
-  else updateTask(next.id, { status: 'input', pending: null });
+  if (brief) {
+    void sendAs(ctx, next.id, brief, 'continue');
+    void summarize(next.id);
+  } else updateTask(next.id, { status: 'input', pending: null });
   activity(main.id, 'split', 'Side chat opened', { ref: refOf(next.id) });
   return { newTaskId: next.id };
+}
+
+/**
+ * An empty side chat's first message is its text, like a new task's (firsttitle.ts): the placeholder "Side chat N"
+ * becomes the start of the message, then `summarize` names it. A title given at opening stays.
+ */
+function sideFirstMessage(task: Task, typed: string, voiceId?: string) {
+  if (!task.sideOf || task.prompt || task.title === VOICE_TITLE) return;
+  const placeholder = /^Side chat \d+$/.test(task.title);
+  updateTask(task.id, { prompt: typed, ...(placeholder ? { title: typed ? promptTitle(typed) : VOICE_TITLE } : {}) });
+  void (voiceId ? voicePrompt(task.id, typed, voiceId) : Promise.resolve()).then(() => summarize(task.id));
 }
 
 /** Archive puts a task's open side chats away with it; unarchive (or undo) brings back the ones it put away. */
@@ -1093,6 +1106,7 @@ export function register(router: Router) {
             if (commandRefused(ctx, task, picked)) return json(res, 403, { error: commandRefused(ctx, task, picked) });
             if (!claimVoice(voice.id, task.id)) return json(res, 200, { ok: true });
             if (task.status === 'archived' || task.remindAt) updateTask(task.id, { status: task.status === 'archived' ? 'input' : task.status, remindAt: null });
+            sideFirstMessage(task, picked, voice.id);
             void sendAs(ctx, task.id, picked, mode, typeof body.askId === 'string' && !found0(task.id, body.askId)?.proposal ? body.askId : undefined, undefined, voice);
             return json(res, 200, { ok: true });
           }
@@ -1137,6 +1151,7 @@ export function register(router: Router) {
             void send(task.id, `[A note from the agent of the task "${by.ref?.title ?? 'another task'}", not from ${ownerName(task)}.]\n${text}`, mode, 'system');
             return json(res, 200, { ok: true });
           }
+          sideFirstMessage(task, text);
           void sendAs(ctx, task.id, text, mode, typeof body.askId === 'string' && !found?.proposal ? body.askId : undefined);
           return json(res, 200, draftAnswer ?? { ok: true });
         }
