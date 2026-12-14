@@ -1,0 +1,14 @@
+/* "I'm closing my computer" two-choice dialog (web/Mac.tsx ClosingDialog). */
+.closing-dialog { max-width: 460px; width: calc(100vw - 32px); padding: 18px 20px 16px; display: flex; flex-direction: column; gap: 12px; }
+.closing-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.closing-head h2 { margin: 0; font-size: var(--fs-md); font-weight: 600; }
+.closing-sub { margin: 0; font-size: var(--fs-sm); color: var(--ink-muted); }
+.closing-choices { display: flex; flex-direction: column; gap: 8px; }
+.closing-choice { height: auto; width: 100%; display: flex; flex-direction: column; align-items: stretch; gap: 4px; text-align: left; padding: 12px 14px; border: 1px solid var(--line); border-radius: var(--radius-lg); background: var(--surface); color: var(--ink); white-space: normal; }
+.closing-choice:hover:not(:disabled) { border-color: var(--ink-muted); background: var(--surface-hover); }
+.closing-choice.is-primary { border-color: var(--ink); }
+.closing-choice-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.closing-choice-title { display: inline-flex; align-items: center; flex-wrap: wrap; gap: 8px; font-weight: 600; font-size: var(--fs-sm); }
+.closing-est { font-weight: 500; font-size: var(--fs-xs); color: var(--ink-muted); padding: 1px 7px; border-radius: var(--radius-full); background: var(--surface-hover); border: 1px solid var(--line); }
+.closing-choice-desc { font-size: var(--fs-xs); color: var(--ink-muted); line-height: 1.4; font-weight: 400; }
+.closing-foot { display: flex; justify-content: flex-end; }

@@ -21,6 +21,7 @@ import { Input } from "./components/ui/input.tsx";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "./components/ui/collapsible.tsx";
 import { Label } from "./components/ui/label.tsx";
 import { SetGroup } from "./Settings.tsx";
+import "./css/closing-dialog.css";
 
 type Ev<K extends ChatEvent["kind"]> = Extract<ChatEvent, { kind: K }>;
 export const MAC_EVENT = "taskdesk:mac";
@@ -947,7 +948,7 @@ export function ClosingDialog({ onClose, onDone }: { onClose: () => void; onDone
         </Notice>
       )}
       <div className="closing-choices">
-        <button type="button" className="closing-choice is-primary" disabled={!!busy} onClick={() => pick("step")}>
+        <Button variant="ghost" className="closing-choice is-primary" disabled={!!busy} onClick={() => pick("step")}>
           <span className="closing-choice-top">
             <span className="closing-choice-title">
               {tr("After the current step")}
@@ -960,8 +961,8 @@ export function ClosingDialog({ onClose, onDone }: { onClose: () => void; onDone
               ? tr("Wait for working agents to finish their step and push (up to {cap} min), then move to this server.", { cap: capMin })
               : tr("Push any unpushed work and move tasks to this server.")}
           </span>
-        </button>
-        <button type="button" className="closing-choice" disabled={!!busy} onClick={() => pick("now")}>
+        </Button>
+        <Button variant="ghost" className="closing-choice" disabled={!!busy} onClick={() => pick("now")}>
           <span className="closing-choice-top">
             <span className="closing-choice-title">{tr("Move now")}</span>
             <Kbd>N</Kbd>
@@ -969,7 +970,7 @@ export function ClosingDialog({ onClose, onDone }: { onClose: () => void; onDone
           <span className="closing-choice-desc">
             {tr("Stop working agents at once, push unpushed work to a wip branch, and continue on this server right away.")}
           </span>
-        </button>
+        </Button>
       </div>
       <div className="closing-foot">
         <Button size="sm" variant="ghost" onClick={onClose} disabled={!!busy}>
