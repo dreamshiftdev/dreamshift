@@ -9,7 +9,8 @@
 //   (`open <url>`, `open -a <browser>`, AppleScript `activate`; the same rule as Taskdesk's run_on_mac). A command
 //   the person asked to see on their screen right now passes with `TASKDESK_FRONT=1` in it.
 // A hit exits 2: the call does not run, and stderr tells Claude how to stay in the background. Everything else exits 0.
-// Turned on by a profile that lists "cua-background" under "hooks" (profiles/team).
+// Turned on by a profile that lists "cua-background" under "hooks" (profiles/team). Its Bash and chrome-devtools
+// matcher is registered only on a Mac (cuaBackgroundMatcher in lib/hooks.mjs).
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
