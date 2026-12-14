@@ -286,6 +286,20 @@ for (const engine of ENGINES) {
     // Then
     assert.deepEqual({ state: taskState(id), stopped: stoppedRows(id), sessions: sessions(engine, unit) }, { state: { status: 'input', pending: 'stopped' }, stopped: 1, sessions: 1 });
   });
+
+  test(`${engine}: a second Stop keeps the message sent after the first`, async () => {
+    // Given: Stop, then a message during the shutdown.
+    const { id, unit } = await working(engine);
+    stop(id);
+    await send(id, 'do X instead', 'continue', 'person', undefined, SAM);
+    // When: Stop again while the stopped turn still shuts down.
+    assert.equal(isRunning(id), true);
+    stop(id);
+    // Then
+    await until('the agent read "do X instead"', () => reads(engine, unit, 1).length > 0);
+    assert.deepEqual({ read: reads(engine, unit, 1), stopped: stoppedRows(id) }, { read: ['do X instead'], stopped: 1 });
+    await finish(engine, id, unit);
+  });
 }
 
 // Last: the account limit stays for the rest of the file.

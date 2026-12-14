@@ -4721,6 +4721,8 @@ export function stop(taskId: string, by?: ActBy) {
     }
     return;
   }
+  // A second Stop: the turn is shutting down already; messages sent after the first Stop still start the next turn.
+  if (isStopped(run)) return;
   run.inbox.settle();
   run.inbox.unread.clear();
   run.inbox.late.length = 0;
