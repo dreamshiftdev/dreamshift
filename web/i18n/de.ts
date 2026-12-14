@@ -134,6 +134,7 @@ export const DE_CORE: Record<string, string> = {
   'Default folder': 'Standardordner',
   'No default folder': 'Kein Standardordner',
   'Could not save the default folder': 'Der Standardordner ließ sich nicht speichern',
+  'Hold phone notifications while you use Taskdesk on a computer': 'Handy-Benachrichtigungen zurückhalten, solange du Taskdesk an einem Computer nutzt',
   'New sessions with the Automatic folder start here when your message names no project; a project you name still wins. None: your Source folder': 'Neue Sitzungen mit automatischem Ordner starten hier, wenn deine Nachricht kein Projekt nennt; ein genanntes Projekt hat Vorrang. Ohne: dein Source-Ordner',
   'How': 'Wie',
   'How agents remember': 'Wie Agenten sich erinnern',

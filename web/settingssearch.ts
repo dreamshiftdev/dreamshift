@@ -73,6 +73,7 @@ export const SETTINGS_INDEX: SettingsEntry[] = [
   { section: "notifications", label: "With no tab open", words: "web push notifications background closed tab phone android service worker test", find: "With no tab open" }, // i18n-ignore
   { section: "notifications", label: "Bring Taskdesk to the front when a task needs you", words: "focus raise window popup foreground", only: ["electron"] }, // i18n-ignore
   { section: "notifications", label: "Sound when a task needs you", words: "sound chime audio ding beep alert ping own custom mp3 upload" }, // i18n-ignore
+  { section: "notifications", label: "Hold phone notifications while you use Taskdesk on a computer", words: "phone iphone android push quiet silent mute hold wait away active desktop computer twice double both" }, // i18n-ignore
   // Sessions
   { section: "behavior", label: "Session list", words: "list order tabs bots" }, // i18n-ignore
   { section: "behavior", label: "Working sessions in their own tab", group: "Session list", words: "show working separately working as its own tab active needs you working tabs split list own tab chip" }, // i18n-ignore

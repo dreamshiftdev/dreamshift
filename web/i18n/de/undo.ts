@@ -258,6 +258,7 @@ export const DE_UNDO: Record<string, string> = {
   "Open the next session after a decision": "Nach einer Entscheidung die nächste Sitzung öffnen",
   "Bug report offers": "Angebote für Fehlerberichte",
   "Bring Taskdesk to the front": "Taskdesk nach vorne holen",
+  "Hold phone notifications": "Handy-Benachrichtigungen zurückhalten",
   "Keep awake for the server": "Wach halten für den Server",
   "Keep awake for computer use": "Wach halten für Computersteuerung",
   "Renamed {old} to {title}": "{old} in {title} umbenannt",

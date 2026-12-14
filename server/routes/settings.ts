@@ -287,6 +287,8 @@ export function register(router: Router) {
         if (typeof body.smartOrder === 'boolean' && Object.keys(body).length === 1) return json(res, 200, saveSettings({ smartOrder: body.smartOrder }));
         // "Bring the Mac app to the front" is each person's own too.
         if (typeof body.bringToFront === 'boolean' && Object.keys(body).length === 1) return json(res, 200, saveSettings({ bringToFront: body.bringToFront }));
+        // "Hold phone notifications while you use Taskdesk on a computer" (phonehold.ts) is each person's own too.
+        if (typeof body.phoneHold === 'boolean' && Object.keys(body).length === 1) return json(res, 200, saveSettings({ phoneHold: body.phoneHold }));
         // How Automatic picks, the order of the subscriptions, when tasks go to the person's computer, how many at once
         // and the browser retry there: each person's own (savePlacement, the phone saves them through /personal too).
         if (Object.keys(body).length === 1) {

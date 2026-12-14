@@ -27,6 +27,8 @@ import { clip } from './channels.ts';
 import { chatLive } from './channels.ts';
 import { FCM_TOKEN_RE, fcmConfig, fcmData, fcmSend, type FcmConfig } from './fcm.ts';
 import { notifyBrowsers, type WebSub } from './webpush.ts';
+import { windowsOf } from './clipboard.ts';
+import { DESK_IDLE, heldOf, holdLeft, holdPlan, mayHold, type Held } from './phonehold.ts';
 import { keyOf, relayBody, relayBundle, relayFcmProject, relayRegister, relaySend, relayUnregister, relayUrl, tokenHash } from './pushrelay.ts';
 
 export type ApnsEnv = 'development' | 'production';
@@ -533,10 +535,12 @@ export function inLang(person: string | null, text: string): string {
   }
 }
 
-export async function notifyTask(task: Task, before?: View): Promise<number> {
+/** `part`: one part of a task's notification, for phones that wait (phonehold.ts): `phones` picks the phones that get it
+ *  now (default: all of them), `browsers: false` leaves the browsers out (they got theirs when the task landed). */
+export async function notifyTask(task: Task, before?: View, part: { phones?: (d: Device) => boolean; browsers?: boolean } = {}): Promise<number> {
   const events = getEvents(task.id);
   const kind = kindOf(task, events, before);
-  const devices = pushConfigured() ? devicesFor(task).filter((d) => wants(d, kind)) : [];
+  const devices = pushConfigured() ? devicesFor(task).filter((d) => wants(d, kind) && (part.phones?.(d) ?? true)) : [];
   const said = message(task, events);
   // A priority task (web/priority.ts) gets through Focus: time-sensitive on iOS, `urgent` and `priority` on Android.
   const prio = isPriority(task);
@@ -546,7 +550,7 @@ export async function notifyTask(task: Task, before?: View): Promise<number> {
     const title = inLang(person ?? task.owner ?? null, said.title);
     return { title: prio ? `⚡ ${title}` : title, body: inLang(person ?? task.owner ?? null, said.body) };
   };
-  const web = notifyBrowsers(browsersFor(task), (s) => ({ ...say(s.person), tag: task.id, taskId: task.id, urgent: prio || kind === 'approval' }));
+  const web = part.browsers === false ? Promise.resolve(0) : notifyBrowsers(browsersFor(task), (s) => ({ ...say(s.person), tag: task.id, taskId: task.id, urgent: prio || kind === 'approval' }));
   if (!devices.length) return web;
   const card = cardOf(task, events);
   let sent = await web;
@@ -666,10 +670,52 @@ export async function notifyTest(person: string | null): Promise<{ sent: number;
   return { sent, devices: devices.length, configured: true };
 }
 
+// ---------- phones that wait (phonehold.ts) ----------
+
+const HELD_FILE = path.join(DATA_DIR, 'push-held.json');
+const loadHeld = (): Record<string, Held> => {
+  try {
+    return heldOf(JSON.parse(fs.readFileSync(HELD_FILE, 'utf8')));
+  } catch {
+    return {};
+  }
+};
+function saveHeld(all: Map<string, Held>) {
+  try {
+    fs.writeFileSync(HELD_FILE, JSON.stringify(Object.fromEntries(all)), { mode: 0o600 });
+  } catch (e) {
+    console.error(`[push] ${HELD_FILE}: ${(e as Error).message}`);
+  }
+}
+
+/** The person's switch "Hold phone notifications while you use Taskdesk on a computer" (settings.ts `phoneHold`,
+ *  off by default). Someone whose settings do not read (a phone of a person who left the server) is not held: their phone gets it. */
+function holdOn(person: string | null): boolean {
+  try {
+    return getSettings(person).phoneHold;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * The people whose phones get this task's notification, each with how long their phones still wait because they use
+ * Taskdesk on a computer right now (phonehold.ts; 0: they get it now). `only`: the people left from an earlier look.
+ * `env`: the time, the phones and the switch, for tests.
+ */
+export function holdWaits(task: Task, before?: View, only?: (string | null)[], env: { now?: number; devices?: Device[]; on?: (person: string | null) => boolean } = {}): [string | null, number][] {
+  const { now = Date.now(), devices = pushConfigured() ? devicesFor(task) : [], on = holdOn } = env;
+  const kind = kindOf(task, getEvents(task.id), before);
+  const prio = isPriority(task);
+  const people = [...new Set(devices.filter((d) => wants(d, kind)).map((d) => d.person))].filter((p) => !only || only.includes(p));
+  return people.map((p) => [p, mayHold(on(p), kind, prio) ? holdLeft(windowsOf(p), now) : 0]);
+}
+
 // ---------- watch the tasks ----------
 
 let started = false;
-export function startPush() {
+/** `send`: what sends a task's notification (a test gives its own). */
+export function startPush(send: typeof notifyTask = notifyTask) {
   if (started || process.env.TASKDESK_PUSH === '0') return;
   started = true;
   if (!config()) {
@@ -680,6 +726,38 @@ export function startPush() {
   for (const t of listTasks()) views.set(t.id, viewOf(t));
   const due = new Map<string, NodeJS.Timeout>();
   const gone = new Map<string, NodeJS.Timeout>();
+  // The notifications that wait while their person uses Taskdesk on a computer (phonehold.ts), by task.
+  const held = new Map(Object.entries(loadHeld()));
+  const setHeld = (id: string, h: Held | null) => {
+    if (!h && !held.has(id)) return;
+    if (h) held.set(id, h);
+    else held.delete(id);
+    saveHeld(held);
+  };
+  /** Whether a task that came into Needs input still gets its notification. */
+  const stillWaits = (now: Task) => {
+    if (viewOf(now) !== 'input') return false;
+    // The assistant chat (channels.ts) already reached the person in their messenger: no second notification.
+    if (now.channel === 'whatsapp' && chatLive(now.owner ?? null)) return false;
+    // An Inbox conversation's session (inbox.ts): the Inbox shows its draft; no notification per session.
+    if (now.channel === 'inbox') return false;
+    // The nightly care task (retro.ts): only an open card or a failure is worth a notification.
+    return !quietAway(now, 'input');
+  };
+  /** Sends a task's notification if it still waits. `waiting`: a look again, for the people whose phones waited. */
+  const deliver = (id: string, from: View | undefined, waiting?: (string | null)[]) => {
+    due.delete(id);
+    const now = getTask(id);
+    if (!now || !stillWaits(now)) return setHeld(id, null);
+    const plan = holdPlan(holdWaits(now, from, waiting));
+    // The browsers get theirs when the task lands; a look again is only for the phones that waited.
+    if (!waiting || plan.now.length) send(now, from, { phones: (d) => plan.now.includes(d.person), browsers: !waiting }).catch((e) => console.error(`[push] ${(e as Error).message}`));
+    setHeld(id, plan.later.length ? { ...(from ? { from } : {}), people: plan.later } : null);
+    if (plan.later.length) due.set(id, setTimeout(() => deliver(id, from, plan.later), plan.again).unref());
+  };
+  // What waited when the service stopped. A restart forgets who uses a window, so each is looked at again once the
+  // windows had DESK_IDLE to report use: still at the computer, it waits on; else the phones get it.
+  for (const [id, h] of held) due.set(id, setTimeout(() => deliver(id, h.from as View | undefined, h.people), DESK_IDLE).unref());
   onChange((msg) => {
     const m = msg as { type?: string; task?: Task; id?: string };
     if (m.type === 'task-deleted' && m.id) {
@@ -697,6 +775,7 @@ export function startPush() {
     if (shouldRetract(before, after)) {
       clearTimeout(due.get(t.id));
       due.delete(t.id);
+      setHeld(t.id, null);
       clearTimeout(gone.get(t.id));
       gone.set(
         t.id,
@@ -714,20 +793,6 @@ export function startPush() {
     clearTimeout(gone.get(t.id));
     // Wait a moment: the turn may go on at once (a message that came in late). Then only if it still waits.
     clearTimeout(due.get(t.id));
-    due.set(
-      t.id,
-      setTimeout(() => {
-        due.delete(t.id);
-        const now = getTask(t.id);
-        if (!now || viewOf(now) !== 'input') return;
-        // The assistant chat (channels.ts) already reached the person in their messenger: no second notification.
-        if (now.channel === 'whatsapp' && chatLive(now.owner ?? null)) return;
-        // An Inbox conversation's session (inbox.ts): the Inbox shows its draft; no notification per session.
-        if (now.channel === 'inbox') return;
-        // The nightly care task (retro.ts): only an open card or a failure is worth a notification.
-        if (quietAway(now, 'input')) return;
-        notifyTask(now, from).catch((e) => console.error(`[push] ${(e as Error).message}`));
-      }, 2000).unref(),
-    );
+    due.set(t.id, setTimeout(() => deliver(t.id, from), 2000).unref());
   });
 }

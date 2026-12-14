@@ -844,6 +844,9 @@ export function App() {
   // "Bring Taskdesk to the front" (the person's own setting, on by default): the Mac app comes forward when a task
   // newly lands in Needs you.
   const [bringToFront, setBringToFront] = useState(false);
+  // "Hold phone notifications while you use Taskdesk on a computer" (the person's own setting, off by default;
+  // server/phonehold.ts): the phones wait while a Taskdesk window is in use.
+  const [phoneHold, setPhoneHold] = useState(false);
   const [voiceOn, setVoiceOn] = useState(true);
   const [clipboardOn, setClipboardOn] = useState(true);
   const [showBots, setShowBots] = useState(true);
@@ -946,6 +949,7 @@ export function App() {
         setGitSeen(s.gitSeen === true);
         setFullContext(s.fullContext === true);
         setBringToFront(s.bringToFront === true);
+        setPhoneHold(s.phoneHold === true);
         setVoiceOn(s.voice !== false);
         setClipboardOn(s.clipboard !== false);
         setShowBots(s.bots !== false);
@@ -1932,6 +1936,21 @@ export function App() {
       });
   }, [bringToFront, flash]);
 
+  const togglePhoneHold = useCallback(() => {
+    const on = !phoneHold;
+    record(tr(on ? "{name} on" : "{name} off", { name: tr("Hold phone notifications") }), () => togglesRef.current.togglePhoneHold());
+    // Taken back by Z: the toast says "Undone: …", not this switch's own note.
+    const say: typeof flash = isMuted() ? () => {} : flash;
+    setPhoneHold(on);
+    api
+      .saveSettings({ phoneHold: on })
+      .then(() => say(on ? tr("Your phone waits while you use Taskdesk on a computer.") : tr("Your phone gets every notification at once.")))
+      .catch((e) => {
+        setPhoneHold(!on);
+        flash((e as Error).message);
+      });
+  }, [phoneHold, flash]);
+
   // Voice input (the mic, ⌃⌥R, hold fn in the Mac app, the iPhone's mic): each person's own. Off for someone who
   // dictates with another tool; the caps and the mic ask again at once, the Mac app within a few seconds.
   const toggleVoice = useCallback(() => {
@@ -2001,7 +2020,7 @@ export function App() {
   hideSideRowRef.current = hideSideRow;
   const sideShown = (row: SideRow) => !sideHidden.includes(row);
 
-  togglesRef.current = { toggleAwake, toggleOnlyMine, toggleAutoNext, toggleKeyHints, toggleSound, toggleBugOffers, toggleSameTask, toggleQuietFyi, toggleBringToFront, toggleVoice, toggleClipboard, toggleShowBots, toggleWorkingTab };
+  togglesRef.current = { toggleAwake, toggleOnlyMine, toggleAutoNext, toggleKeyHints, toggleSound, toggleBugOffers, toggleSameTask, toggleQuietFyi, toggleBringToFront, togglePhoneHold, toggleVoice, toggleClipboard, toggleShowBots, toggleWorkingTab };
   const startNow = useCallback(
     (t: Task) =>
       api
@@ -4908,6 +4927,13 @@ export function App() {
         run: toggleBringToFront,
       },
       {
+        id: "phone-hold",
+        label: phoneHold ? tr("Hold phone notifications: off") : tr("Hold phone notifications: on"),
+        group: "Taskdesk",
+        hint: tr("Your phone waits with a task's notification while you use Taskdesk on a computer"),
+        run: togglePhoneHold,
+      },
+      {
         id: "awake",
         label: keepAwake ? tr("Keep awake: off") : tr("Keep awake: on"),
         group: "Taskdesk",
@@ -5351,6 +5377,8 @@ export function App() {
     toggleSound,
     soundOn,
     toggleBringToFront,
+    togglePhoneHold,
+    phoneHold,
     toggleVoice,
     voiceOn,
     bringToFront,
@@ -6170,6 +6198,12 @@ export function App() {
               {inElectron && <SetSwitch label={tr("Bring Taskdesk to the front when a task needs you")} on={bringToFront} onChange={toggleBringToFront} />}
               <SetSwitch label={tr("Sound when a task needs you")} on={soundOn} onChange={toggleSound} />
               {soundOn && <SoundPick flash={flash} />}
+              <SetSwitch
+                label={tr("Hold phone notifications while you use Taskdesk on a computer")}
+                on={phoneHold}
+                onChange={togglePhoneHold}
+                tip={tr("While you click or type in Taskdesk, in the desktop app or a browser, your phone waits with a task's notification. It comes once you have not used Taskdesk for 2 minutes and the task still needs you. Approvals and priority tasks always come at once.")}
+              />
             </SetGroup>
           </>
         );
