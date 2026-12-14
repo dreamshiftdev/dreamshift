@@ -462,6 +462,9 @@ export function fitQuery(text: string, keep: 'start' | 'end', max = 4000): strin
   return t;
 }
 
+/** The longest a send waits for the box-aware clean-up of dictated text (api.cleanupDictated). */
+export const CLEANUP_TIMEOUT_MS = 10_000;
+
 async function voice(wav: Blob, draft?: { before: string; after: string }): Promise<{ id: string; seconds: number }> {
   if (viewOnly) throw new Error(VIEW_ONLY);
   // Dictation into a box: the box's text around the cursor goes along for the clean-up.
@@ -600,7 +603,10 @@ const rawApi = {
   upload,
   voice,
   /** Dictated text made on this computer (Apple Speech) cleaned up with the box's text around the cursor. */
-  cleanupDictated: async (text: string, draft: { before: string; after: string }) => (await call<{ text: string }>('POST', '/api/dictate/cleanup', { text, finish: true, ...draft })).text || text,
+  /** The box-aware clean-up of text Apple Speech already wrote down (web/voicetext.ts). Time-limited: the desktop app's own
+   *  clean-up is already there, and a slow model or a dropped connection must not hold the send (2026-12-14: a network
+   *  outage held a voice message for 2 minutes here). */
+  cleanupDictated: async (text: string, draft: { before: string; after: string }) => (await call<{ text: string }>('POST', '/api/dictate/cleanup', { text, finish: true, ...draft }, CLEANUP_TIMEOUT_MS)).text || text,
   /** Shared sounds for "Sound when a task needs you": list, add, the audio, remove. */
   sounds: () => call<SharedSound[]>('GET', '/api/sounds'),
   addSound,

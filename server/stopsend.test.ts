@@ -90,7 +90,9 @@ const out = (m) => process.stdout.write(JSON.stringify(m) + '\\n');
 let prompt = '';
 process.stdin.on('data', (d) => (prompt += d));
 process.stdin.on('end', () => {
-  fs.writeFileSync(L + '/' + unit + '.prompt', prompt);
+  // Written whole in one rename: the test polls for the file and must never read it half written (empty).
+  fs.writeFileSync(L + '/' + unit + '.prompt.tmp', prompt);
+  fs.renameSync(L + '/' + unit + '.prompt.tmp', L + '/' + unit + '.prompt');
   out({ type: 'thread.started', thread_id: 'th-' + unit.split('.')[0] });
   out({ type: 'turn.started' });
   if (first) {
@@ -186,6 +188,8 @@ async function working(engine: Engine) {
   const unit = unitForTask(t.id);
   void send(t.id, 'start the long job', 'continue', 'person', undefined, SAM);
   await until('the engine read the first message', () => reads(engine, unit, 0).some((r) => r.includes('start the long job')));
+  // Codex: Stop only after the runner saved the thread, or the next turn has nothing to resume and starts a new one.
+  if (engine === 'codex') await until('the runner saved the Codex thread', () => store.getTask(t.id)?.sessionId === `th-${unit}`);
   return { id: t.id, unit };
 }
 
