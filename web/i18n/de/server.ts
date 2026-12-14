@@ -30,6 +30,7 @@ export const DE_SERVER: Record<string, string> = {
   'No more bug report offers (⌘K turns them on again)': 'Keine Angebote für Fehlerberichte mehr (⌘K schaltet sie wieder ein)',
   'Model: Automatic': 'Modell: Automatisch',
   'Model: {model}': 'Modell: {model}',
+  'Model: {model}; back to {home} when it has room': 'Modell: {model}; zurück zu {home}, sobald dort Platz ist',
   'Priority: pinned at the top, its questions pop up': 'Priorität: oben angeheftet, ihre Fragen springen auf',
   'Priority for {left}: pinned at the top, its questions pop up': 'Priorität für {left}: oben angeheftet, ihre Fragen springen auf',
   'Priority off': 'Priorität aus',
@@ -37,7 +38,7 @@ export const DE_SERVER: Record<string, string> = {
   'Context window: 1M, compacts only near it from the next message': 'Kontextfenster: 1M, komprimiert erst kurz davor, ab der nächsten Nachricht',
   'Context window: {k}k': 'Kontextfenster: {k}k',
   'Context window: {k}k from the next message': 'Kontextfenster: {k}k ab der nächsten Nachricht',
-  'Conversation cleared: the next message starts a new session': 'Unterhaltung geleert: die nächste Nachricht startet eine neue Sitzung',
+  'Conversation cleared: the next message starts a new chat': 'Unterhaltung geleert: die nächste Nachricht startet einen neuen Chat',
   'Archived': 'Archiviert',
   'Unarchived': 'Aus dem Archiv geholt',
   'Unarchived (undo)': 'Aus dem Archiv geholt (rückgängig)',
@@ -206,7 +207,7 @@ export const DE_SERVER: Record<string, string> = {
   'Taskdesk chose the folder {dir}: {reason}.': 'Taskdesk hat den Ordner {dir} gewählt: {reason}.',
   'Taskdesk chose {place}: {reason}.': 'Taskdesk hat {place} gewählt: {reason}.',
   'Forked from “{title}” before “{text}”.': 'Abgezweigt von „{title}“ vor „{text}“.',
-  "Private session: without the server's connectors ({list})": 'Private Sitzung: ohne die Konnektoren des Servers ({list})',
+  "Private chat: without the server's connectors ({list})": 'Private Chat: ohne die Konnektoren des Servers ({list})',
   'Same work stream as “{title}”? {reason}. Taskdesk asks there whether to merge the two.': 'Derselbe Arbeitsstrang wie „{title}“? {reason}. Taskdesk fragt dort, ob die beiden zusammengeführt werden.',
 
   // Orchestrator reasons (server/runner.ts)
