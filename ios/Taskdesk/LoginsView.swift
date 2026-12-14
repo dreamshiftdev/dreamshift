@@ -196,7 +196,7 @@ struct LoginsView: View {
             if let s, !s.done {
                 githubCode = (id, s)
             } else if s != nil || misses >= 5 {
-                note = s?.ok == true ? (true, tr("GitHub is connected")) : (false, tr("The sign-in did not finish. Try again."))
+                if s?.ok == true { note = (true, tr("GitHub is connected")) } else { note = (false, tr("The sign-in did not finish. Try again.")) }
                 githubCode = nil
                 await load()
                 return
@@ -621,7 +621,9 @@ struct LoginsView: View {
             let before = (page?.connectors ?? []).map(\.name)
             let after = try await api.kitAdd(input, name: e.id).map(\.name)
             await load()
-            guard let name = after.contains(e.id) ? e.id : (after.first { !before.contains($0) } ?? page?.catalog?.first { $0.id == e.id }?.connected) else {
+            let added: String? = after.contains(e.id) ? e.id : after.first(where: { !before.contains($0) })
+            let listed: String? = page?.catalog?.first(where: { $0.id == e.id })?.connected
+            guard let name = added ?? listed else {
                 throw APIError.http(0, tr("{name} was added, but its name is not clear; it shows in the list below.", ["name": e.title]))
             }
             let kc = try await api.kitConnectors().first { $0.name == name }
