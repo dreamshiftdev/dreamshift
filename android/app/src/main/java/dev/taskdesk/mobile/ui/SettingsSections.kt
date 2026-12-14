@@ -1401,6 +1401,8 @@ internal fun AgentBrowserPage(call: SettingsCall, admin: Boolean, offline: Boole
             SettingsRow(tr(B.SIGN_OUT), value = when (senCount) { null -> tr("Loading…"); 0 -> tr("No sites yet"); 1 -> tr("{n} site", "n" to 1); else -> tr("{n} sites", "n" to senCount) }) { signOutOpen = true }
             SetFoot(tr("Production dashboards and other sensitive sites: their sign-ins are deleted when a task's turn ends, so no agent stays signed in."))
         }
+        // Taskdesk Chrome: a Chrome profile of its own on the person's computer (a single computer: the only part here).
+        TaskdeskChromeRows(call, offline)
         // Your Chrome: the person's own Chrome on their computer (server/chromebridge.ts) and the retry there.
         if (computer) {
             if (!server) NoteRow(note)

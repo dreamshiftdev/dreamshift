@@ -1499,6 +1499,75 @@ export async function installChromeOnMac(
   return r;
 }
 
+/** The calls of the Taskdesk Chrome the phone app makes on the person's Mac (macagent.ts macBrowserOp). */
+export const MAC_BROWSER_OPS = ['status', 'sites', 'preview', 'open', 'send', 'share'] as const;
+export type MacBrowserOp = (typeof MAC_BROWSER_OPS)[number];
+const MAC_BROWSER_WORDS: Record<MacBrowserOp, string> = { status: 'read', sites: 'list the sites of', preview: 'read the cookie names of a site in', open: 'open', send: 'send a login from', share: 'share' };
+
+/**
+ * One call of the Taskdesk Chrome (a Chrome profile of its own on the person's Mac, server/macbrowser.ts) from the phone
+ * app, run on the person's own paired Mac over this channel: its state, its sites, open it, Send login to server, Share
+ * with the server's agents. Only a computer whose own Taskdesk service says it can (cap `macbrowser`). Sending a login and starting to share
+ * need the Computer guard's approval when it is on (scopeOf), as a command does; the rest runs at once. The person's
+ * click only: routes/browser.ts refuses agents. Resolves the Mac's answer (JSON) or an error.
+ */
+export async function macBrowserOnMac(person: string | null, op: MacBrowserOp, args: { site?: string; on?: boolean } = {}, macId?: string | null, timeoutMs = 60_000): Promise<MacResult> {
+  const conn = connFor(person, macId);
+  const started = Date.now();
+  let r: MacResult;
+  const site = typeof args.site === 'string' ? args.site.slice(0, 300) : undefined;
+  const label = `${op === 'share' && args.on === false ? 'stop sharing' : MAC_BROWSER_WORDS[op]} the Taskdesk Chrome${site && (op === 'send' || op === 'preview') ? ` (${site})` : ''}`;
+  if (!conn?.ready) r = { exitCode: null, output: '', ms: 0, error: 'Your computer is not connected.', offline: true };
+  // Cap `macbrowser`: the computer's own Taskdesk service says it can (macagent.ts); the desktop app on Windows and
+  // Linux has no Taskdesk Chrome, and an older service cannot do it yet.
+  else if (!conn.info.caps?.includes('macbrowser')) r = { exitCode: null, output: '', ms: 0, mac: conn.host, error: (conn.node.platform ?? 'mac') === 'mac' ? 'Update Taskdesk on your Mac, then try again: this version cannot do it from the phone yet.' : 'The Taskdesk Chrome is on a Mac only.' };
+  else {
+    const id = randomUUID();
+    const key = keyOf(person);
+    const cid = conn.node.id;
+    const msg = { t: 'macbrowser', id, op, ...(site !== undefined ? { site } : {}), ...(op === 'share' ? { on: args.on === true } : {}) };
+    const scope = macGuardOf(person, cid)?.on ? scopeOf(msg) : null;
+    let grant: string | null = null;
+    let refused: string | null = null;
+    if (scope) {
+      try {
+        grant = await grantProvider(person, 'browser', scope, `Settings: ${label}`, cid);
+      } catch (e) {
+        refused = (e as Error).message;
+      }
+    }
+    if (refused) r = { exitCode: null, output: '', ms: Date.now() - started, mac: conn.host, error: refused };
+    else if (!conn.ready || conn.ws.readyState !== conn.ws.OPEN) r = { exitCode: null, output: '', ms: Date.now() - started, mac: conn.host, error: 'Your computer went offline.', offline: true };
+    else {
+      const sent = { ...msg, ...(grant ? { grant } : {}) };
+      r = await new Promise<MacResult>((resolve) => {
+        const timer = setTimeout(() => {
+          jobsOf(key, cid).delete(id);
+          resolve({ exitCode: null, output: '', ms: Date.now() - started, mac: conn.host, error: `No answer from the computer after ${Math.round(timeoutMs / 1000)} s.` });
+        }, timeoutMs);
+        const job: Job = { resolve, timer, away: null, msg: sent, started, timeoutMs, sentTo: conn.agent };
+        jobsOf(key, cid).set(id, job);
+        conn.ws.send(JSON.stringify({ ...sent, timeoutMs }));
+      });
+    }
+  }
+  // Reads are not logged (the page asks for the state each time it opens); what changes something is.
+  if (op === 'open' || op === 'send' || op === 'share') {
+    log({
+      at: started,
+      person: keyOf(person),
+      taskId: 'browser',
+      command: label,
+      ...(conn?.host ? { mac: conn.host } : {}),
+      approvedBy: 'the person, in the phone app',
+      exitCode: r.exitCode,
+      ms: r.ms || Date.now() - started,
+      ...(r.error ? { error: r.error } : {}),
+    });
+  }
+  return r;
+}
+
 // ---------------------------------------------------------------------------------------------------------------
 // Cards: a command with where "mac" on a question card
 

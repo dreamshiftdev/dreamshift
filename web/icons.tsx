@@ -582,12 +582,9 @@ export const I = {
       <path d="M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.7-1.7" />
     </Svg>
   ),
-  network: () => (
+  shield: () => (
     <Svg size={14}>
-      <circle cx="12" cy="5" r="2.2" />
-      <circle cx="5" cy="18" r="2.2" />
-      <circle cx="19" cy="18" r="2.2" />
-      <path d="M12 7.2V12m0 0-5.4 4.4M12 12l5.4 4.4" />
+      <path d="M12 22c4-2 8-5.5 8-11V6c-3 0-6-2-8-4-2 2-5 4-8 4v5c0 5.5 4 9 8 11Z" />
     </Svg>
   ),
   console: () => (

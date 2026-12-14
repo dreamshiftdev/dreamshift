@@ -161,7 +161,7 @@ function Connectors({ task, onEdit }: { task: Task; onEdit: () => void }) {
       <dt>{tr('Connectors')}</dt>
       <dd>
         <Button variant="ghost" size="sm" className="link-btn model-btn warn-text" data-tip={`${broken.map((s) => `${s.name}: ${s.status}`).join(', ')} · ${why} · ⇧M`} onClick={onEdit}>
-          {broken.length === 1 ? tr('{n} needs attention', { n: 1 }) : tr('{n} need attention', { n: broken.length })}
+          <span className="model-text">{broken.length === 1 ? tr('{n} needs attention', { n: 1 }) : tr('{n} need attention', { n: broken.length })}</span>
         </Button>
       </dd>
     </>
@@ -652,9 +652,10 @@ function Scheduled({ task }: { task: Task }) {
 function PlaceLabel({ task }: { task: Task }) {
   const tr = useT();
   const { places } = usePlaces();
+  const name = placeName(places, task.place);
   return (
-    <Button variant="ghost" size="sm" className="link-btn model-btn" data-tip={tr('Where the agent runs · ⇧P')} onClick={() => window.dispatchEvent(new CustomEvent('taskdesk:cmd', { detail: 'place' }))}>
-      {placeName(places, task.place)}
+    <Button variant="ghost" size="sm" className="link-btn model-btn" data-tip={`${name} · ${tr('Where the agent runs · ⇧P')}`} onClick={() => window.dispatchEvent(new CustomEvent('taskdesk:cmd', { detail: 'place' }))}>
+      <span className="model-text">{name}</span>
     </Button>
   );
 }
