@@ -280,12 +280,16 @@ describe('a message after Stop', { concurrency: true }, () => {
       const { id, unit } = await working(engine);
       await send(id, 'queued before', 'continue', 'person', undefined, SAM);
       if (engine === 'claude') await until('the session holds it queued', () => fs.readFileSync(path.join(log, `${unit}.0.events`), 'utf8').includes('queued:queued before'));
-      // When
+      // When: Stop; the message is out of the chat and back to sam while the engine still shuts down.
       stop(id);
+      const atStop = { inChat: !!userEv(id, 'queued before'), running: isRunning(id), backFor: store.getTask(id)?.backFor };
       await until('the stopped turn ended', () => !isRunning(id));
       await new Promise((r) => setTimeout(r, 500)); // allow: nothing may start
       // Then
-      assert.deepEqual({ read: allReads(engine, unit).filter((r) => r.includes('queued before')), state: taskState(id) }, { read: [], state: { status: 'input', pending: 'stopped' } });
+      assert.deepEqual(
+        { atStop, read: allReads(engine, unit).filter((r) => r.includes('queued before')), state: taskState(id) },
+        { atStop: { inChat: false, running: true, backFor: ['sam'] }, read: [], state: { status: 'input', pending: 'stopped' } },
+      );
     });
 
     test(`${engine}: no message after Stop: the task stays Stopped`, async () => {
@@ -295,8 +299,11 @@ describe('a message after Stop', { concurrency: true }, () => {
       stop(id);
       await until('the stopped turn ended', () => !isRunning(id));
       await new Promise((r) => setTimeout(r, 500)); // allow: nothing may start
-      // Then
-      assert.deepEqual({ state: taskState(id), stopped: stoppedRows(id), sessions: sessions(engine, unit) }, { state: { status: 'input', pending: 'stopped' }, stopped: 1, sessions: 1 });
+      // Then: the message the agent read stays in the chat, and nothing waits for sam.
+      assert.deepEqual(
+        { state: taskState(id), stopped: stoppedRows(id), sessions: sessions(engine, unit), first: !!userEv(id, 'start the long job'), backFor: store.getTask(id)?.backFor ?? [] },
+        { state: { status: 'input', pending: 'stopped' }, stopped: 1, sessions: 1, first: true, backFor: [] },
+      );
     });
 
     test(`${engine}: a second Stop keeps the message sent after the first`, async () => {

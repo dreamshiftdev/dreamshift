@@ -115,6 +115,7 @@ import {
   updateTask,
 } from './store.ts';
 import { uploadMayGo } from './routes/media.ts';
+import { dropUnread, syncBackFor } from './giveback.ts';
 import { STOPPED, cancelVoice, joinVoice, retriedForAgent, retryVoice, taskVoiceFiles, voiceForAgent, voiceGate, voiceMeta, type VoiceRef } from './voice.ts';
 import { approvedNote, checkApprovals, POLL_MS, type ApprovalDeps } from './approval.ts';
 import { resolveClaude } from './claudebin.ts';
@@ -900,6 +901,17 @@ class Inbox implements AsyncIterable<SDKUserMessage> {
   left(except?: string): Pushed[] {
     return [...[...this.unread].filter(([uuid]) => uuid !== except).map(([, p]) => p), ...this.late, ...this.held];
   }
+  /** Stop and park: every message no session will read now, taken out of the inbox (also the ones the SDK has not
+   *  taken: it takes none of them after this); the inbox closes. */
+  takeAll(): Pushed[] {
+    const out = this.left();
+    this.items.length = 0;
+    this.unread.clear();
+    this.late.length = 0;
+    this.held.length = 0;
+    this.close();
+    return out;
+  }
   /** Takes out the messages the SDK has not taken yet (a detach: they wait in the task's queue). */
   takeUnsent(): Pushed[] {
     const out: Pushed[] = [];
@@ -915,10 +927,10 @@ class Inbox implements AsyncIterable<SDKUserMessage> {
   restore(uuid: string, p: Pushed) {
     this.unread.set(uuid, p);
   }
-  /** The messages no session will read (a stop, an error): they lose their "Queued" mark. */
-  settle() {
+  /** The messages no session will read (an error; park): they lose their "Queued" mark. */
+  settle(list: readonly Pushed[] = this.left()) {
     if (!this.taskId) return;
-    for (const p of this.left()) for (const id of p.evIds) patchEvent(this.taskId, id, { queued: false, sendingNow: false });
+    for (const p of list) for (const id of p.evIds) patchEvent(this.taskId, id, { queued: false, sendingNow: false });
   }
   close() {
     this.closed = true;
@@ -5111,10 +5123,13 @@ function stoppedRow(taskId: string) {
   activity(taskId, 'stop', 'Stopped', { by });
 }
 
+/** Stop (#3032): every message no session read leaves the chat and goes back to its writer (giveback.ts). */
+function giveBackUnread(taskId: string, run: Run | undefined) {
+  dropUnread(taskId, run ? run.inbox.takeAll() : []);
+}
+
 export function stop(taskId: string, by?: ActBy) {
   dropHeld(taskId);
-  for (const p of queuedAfter.get(taskId) ?? []) for (const id of p.evIds) patchEvent(taskId, id, { queued: false });
-  queuedAfter.delete(taskId);
   if (by) stoppedBy.set(taskId, by);
   else stoppedBy.delete(taskId);
   // After a turn the orchestrator may be deciding (no run then): the stop ends it and afterTurn respects it.
@@ -5130,6 +5145,9 @@ export function stop(taskId: string, by?: ActBy) {
   crashTries.delete(taskId);
   judging.get(taskId)?.abort();
   const run = running.get(taskId);
+  // A second Stop: the turn is shutting down already; messages sent after the first Stop still start the next turn.
+  if (run && isStopped(run)) return;
+  giveBackUnread(taskId, run);
   if (!run) {
     // Also stop a task waiting on a crash-retry countdown or a disconnected Mac (no active run).
     if (!judging.has(taskId) && getTask(taskId)?.status === 'working') {
@@ -5138,14 +5156,8 @@ export function stop(taskId: string, by?: ActBy) {
     }
     return;
   }
-  // A second Stop: the turn is shutting down already; messages sent after the first Stop still start the next turn.
-  if (isStopped(run)) return;
-  run.inbox.settle();
-  run.inbox.unread.clear();
-  run.inbox.late.length = 0;
-  run.inbox.held.length = 0;
-  // A stopped turn takes no new messages: from now on they go to `late` and start the next turn (settleTurn).
-  run.inbox.close();
+  // A stopped turn takes no new messages (takeAll closed the inbox): from now on they go to `late` and start the next
+  // turn (settleTurn).
   run.sendNow = false;
   run.onStep = undefined;
   run.abort.abort();
@@ -5763,13 +5775,9 @@ async function park(taskId: string, run: Run): Promise<void> {
   if (run.parked) return;
   run.parked = true;
   const t = getTask(taskId);
-  const pending = run.inbox.left();
+  const pending = run.inbox.takeAll();
   if (t) updateTask(taskId, { busy: true, queue: [...t.queue, ...pending.map((p) => ({ text: p.text, mode: run.mode }))] });
-  run.inbox.settle();
-  run.inbox.unread.clear();
-  run.inbox.late.length = 0;
-  run.inbox.held.length = 0;
-  run.inbox.close();
+  run.inbox.settle(pending);
   run.abort.abort();
   if (run.unit) await stopRunAs(run.unit).catch((e) => console.error(String(e)));
 }
@@ -5960,6 +5968,8 @@ export function cutBetweenTurns(t: Pick<Task, 'status' | 'busy' | 'sessionId' | 
 export function recover() {
   // A card changed while the service was down: the lists need Task.asking right.
   for (const t of listTasks()) if (t.status !== 'archived') syncAsking(t.id);
+  // A Stop's marks reach disk before the task's backFor (store.ts SAVE_EVERY): work it out again.
+  for (const t of listTasks()) if (t.status !== 'archived') syncBackFor(t.id);
   // Voice messages the agent had not read yet (their transcript was not ready): they go out when it is.
   const voiced = new Set<string>();
   for (const t of listTasks()) {

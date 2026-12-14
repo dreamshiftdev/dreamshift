@@ -124,7 +124,7 @@ fs.writeFileSync(path.join(data, 'people.json'), JSON.stringify({ people: [perso
 fs.writeFileSync(path.join(data, 'settings.json'), JSON.stringify({ name: 'Server' }));
 
 const store = await import('./store.ts');
-const { send, sendNow, stop } = await import('./runner.ts');
+const { send, sendNow, stop, isRunning } = await import('./runner.ts');
 const { unitForTask } = await import('./runas.ts');
 process.on('exit', () => fs.rmSync(dir, { recursive: true, force: true }));
 
@@ -222,6 +222,19 @@ test('cancel a message held behind a send now', async () => {
   assert.deepEqual(reads(unit, 1).slice(1), ['read:B'], 'C was taken back');
   assert.ok(!dropNotes(t.id).length, 'no "did not get your last message" for messages Taskdesk took back');
   stop(t.id);
+});
+
+test('Stop right after Send now: the messages it held back leave the chat', async () => {
+  // Given: Send now on A; B and C wait behind it in the stopping turn.
+  const t = newTask();
+  const unit = unitForTask(t.id);
+  await queueThree(t, unit);
+  await sendNow(t.id, userEv(t.id, 'A').id);
+  // When
+  stop(t.id);
+  // Then
+  assert.deepEqual({ shown: ['B', 'C'].filter((m) => !!userEv(t.id, m)), backFor: store.getTask(t.id)?.backFor }, { shown: [], backFor: ['sam'] });
+  await until('no turn runs', () => !isRunning(t.id));
 });
 
 test('send now right after a turn started waits for its first step, then stops it', async () => {
