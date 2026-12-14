@@ -145,10 +145,11 @@ export type Task = {
   commands?: SessionCommand[];
   /** Set while the task waits for the usage limit (pending 'limit'). */
   limitResetsAt?: number | null;
+  /** Providers that failed a turn of this task, skipped by every automatic move: until a time after an error that can
+   * pass, null (for good) after one that cannot or in the failed-turn wait, until a turn runs there again. */
+  providerRetryAt?: Record<string, number | null> | null;
   /** The Claude model this task ran on before it moved to another provider because of a usage limit: it goes back to
    * it as soon as a Claude account has room again (returnFromLimit in runner.ts). A model the person picks later clears it. */
-  /** Per-task cool-down after a provider failed to run a turn. */
-  providerRetryAt?: Record<string, number> | null;
   limitFrom?: { provider: string; model: string; until?: number } | null;
   /** Automatic model routing (modelroute.ts): on while set. A model the person picks by hand clears it. */
   route?: Route | null;

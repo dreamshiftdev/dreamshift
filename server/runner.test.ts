@@ -507,6 +507,122 @@ test('a failed turn while another subscription is busy waits, offers a bug repor
   assert.equal(loadCare('sam').failures.filter((f) => f.kind === 'turn-error' && f.task === task.id).length, 1);
 });
 
+// A Codex turn that works, for the task's next Codex start.
+const codexWorks = (id: string) =>
+  fs.writeFileSync(path.join(log, `${unitForTask(id)}.events`), [
+    { type: 'thread.started', thread_id: `th-${id}` },
+    { type: 'turn.started' },
+    { type: 'item.completed', item: { type: 'agent_message', id: 'i1', text: 'Done' } },
+    { type: 'turn.completed', usage: { input_tokens: 1, cached_input_tokens: 0, output_tokens: 1 } },
+  ].map((e) => JSON.stringify(e)).join('\n') + '\n');
+
+test('the failed-turn wait never runs the failed provider by itself (#2867)', async (t) => {
+  const { resumeOnFallback, resumeOnServerAccount } = await import('./runner.ts');
+  // Given: five minutes after the failed turn, Codex still out.
+  const task = await failedWait(t, 'no claude here (no rerun)');
+  t.mock.timers.enable({ apis: ['Date'], now: Date.now() });
+  t.mock.timers.tick(5 * 60_000 + 1);
+  // When
+  const resumed = resumeOnServerAccount();
+  const moved = await resumeOnFallback();
+  t.mock.timers.reset();
+  // Then
+  assert.equal(resumed, 0);
+  assert.equal(moved, 0);
+  assert.equal(starts(task.id, 'claude'), 1);
+  assert.equal(store.getTask(task.id)!.pending, 'limit');
+});
+
+test('the failed-turn wait moves on once the other subscription has room (#2867)', async (t) => {
+  const { resumeOnFallback } = await import('./runner.ts');
+  // Given: ten minutes after the failed turn, Codex has room again.
+  const task = await failedWait(t, 'no claude here (moves on)');
+  codexWorks(task.id);
+  t.mock.timers.enable({ apis: ['Date'], now: Date.now() });
+  t.mock.timers.tick(10 * 60_000 + 1);
+  // When
+  const moved = await resumeOnFallback();
+  t.mock.timers.reset();
+  await until('the Codex turn settles', () => starts(task.id, 'codex') === 1 && !store.getTask(task.id)!.busy);
+  // Then
+  assert.equal(moved, 1);
+  const cur = store.getTask(task.id)!;
+  assert.equal(cur.provider, 'codex-fb');
+  assert.ok(cur.pending !== 'limit' && cur.pending !== 'error', `pending ${cur.pending}`);
+  assert.equal(store.getEvents(task.id).filter((e) => e.kind === 'error').length, 0);
+});
+
+test('the failed-turn wait keeps waiting when the other subscription goes away (#2867)', async (t) => {
+  const { resumeOnFallback } = await import('./runner.ts');
+  // Given: Codex is removed, and ten minutes pass.
+  const task = await failedWait(t, 'no claude here (codex gone)');
+  fs.rmSync(path.join(data, 'providers.json'));
+  t.mock.timers.enable({ apis: ['Date'], now: Date.now() });
+  t.mock.timers.tick(10 * 60_000 + 1);
+  // When
+  const moved = await resumeOnFallback();
+  t.mock.timers.reset();
+  // Then
+  assert.equal(moved, 0);
+  const cur = store.getTask(task.id)!;
+  assert.equal(cur.pending, 'limit');
+  assert.equal(cur.limitFailed, 'Claude');
+  assert.equal(starts(task.id, 'claude'), 1);
+});
+
+test('a failed-turn wait goes on only through the live check, never by the way back (#2867)', async (t) => {
+  const { returnFromLimit } = await import('./runner.ts');
+  // Given: the task came to Claude from Codex at its limit; ten minutes pass.
+  const task = await failedWait(t, 'no claude here (way back)');
+  store.updateTask(task.id, { limitFrom: { provider: 'codex-fb', model: '' } });
+  t.mock.timers.enable({ apis: ['Date'], now: Date.now() });
+  t.mock.timers.tick(10 * 60_000 + 1);
+  // When
+  const back = returnFromLimit();
+  t.mock.timers.reset();
+  // Then
+  assert.equal(back, 0);
+  assert.equal(store.getTask(task.id)!.provider, undefined);
+});
+
+test('a reply that fails for good during an in-flight-credit wait still lets the task move on (#2867)', async (t) => {
+  const { resumeOnFallback } = await import('./runner.ts');
+  // Given: a Codex task; Claude failed it a moment ago with an error that can pass. Codex runs out of in-flight credits.
+  codexFallback(t);
+  const task = store.createTask({ prompt: 'p', cwd: work, model: '', provider: 'codex-fb', owner: 'sam', createdBy: { kind: 'person', person: 'sam' } });
+  store.updateTask(task.id, { providerRetryAt: { claude: Date.now() + 10 * 60_000 } });
+  const prefix = path.join(log, unitForTask(task.id));
+  fs.writeFileSync(prefix + '.events', JSON.stringify({ type: 'turn.failed', error: { message: '402 Retry after in-flight requests' } }) + '\n');
+  fs.writeFileSync(prefix + '.failure', '');
+  // When: the in-flight wait starts; the reply then fails for good; ten minutes pass.
+  await send(task.id, 'hello', 'continue', 'person', undefined, { person: 'sam' });
+  fs.writeFileSync(prefix + '.events', JSON.stringify({ type: 'turn.failed', error: { message: 'Invalid input for the selected model.' } }) + '\n');
+  await send(task.id, 'go on', 'continue', 'person', undefined, { person: 'sam' });
+  const failed = store.getTask(task.id)!.limitFailed;
+  t.mock.timers.enable({ apis: ['Date'], now: Date.now() });
+  t.mock.timers.tick(10 * 60_000 + 1);
+  const moved = await resumeOnFallback();
+  t.mock.timers.reset();
+  await until('the Claude turn settles', () => !store.getTask(task.id)!.busy);
+  // Then
+  assert.equal(failed, 'OpenAI Codex');
+  assert.equal(moved, 1);
+  assert.equal(store.getTask(task.id)!.provider, undefined);
+});
+
+test('a reply that fails again waits again (#2867)', async (t) => {
+  // Given
+  const task = await failedWait(t, 'no claude here (fails again)');
+  // When
+  await send(task.id, 'go on', 'continue', 'person', undefined, { person: 'sam' });
+  // Then
+  assert.equal(starts(task.id, 'claude'), 2);
+  const cur = store.getTask(task.id)!;
+  assert.equal(cur.pending, 'limit');
+  assert.equal(cur.limitFailed, 'Claude');
+  assert.equal(cur.providerRetryAt?.claude, null);
+});
+
 test('only a pay-per-use provider besides the failed one: the error card with its reason (#2867)', async (t) => {
   // Given: Sam's Codex bills an API key (pay per use), so no subscription could take over from Claude.
   const file = path.join(data, 'providers.json');

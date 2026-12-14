@@ -248,7 +248,7 @@ async function pickSubscription(task: Task, except: string | null): Promise<Prov
   if (task.incognito) return null;
   const person = task.owner ?? null;
   const ok = (p: Provider) => {
-    if (p.id === except || (task.providerRetryAt?.[p.id] ?? 0) > Date.now() || providerLimits.limited(person, p.id) || probeExhausted.limited(person, p.id)) return false;
+    if (p.id === except || skips(task, p.id) || providerLimits.limited(person, p.id) || probeExhausted.limited(person, p.id)) return false;
     if (!fitsTask(p, task)) return false;
     return p.kind === 'claude' ? claudeReadyFor(person) : looksReady(p, person);
   };
@@ -310,7 +310,7 @@ async function pickSubscription(task: Task, except: string | null): Promise<Prov
  */
 function couldTakeOver(task: Task, except: string): boolean {
   const person = task.owner ?? null;
-  return subscriptionsFor(person).some((p) => p.id !== except && fitsTask(p, task) && looksReady(p, person));
+  return subscriptionsFor(person).some((p) => p.id !== except && fitsTask(p, task) && looksReady(p, person) && task.providerRetryAt?.[p.id] !== null);
 }
 
 /** The model a task runs on after it moved to `to`: the one it had there before (back from a limit), else for an
@@ -323,6 +323,12 @@ async function modelOn(to: Provider, task: Task): Promise<string> {
   }
   if (to.kind === 'claude') return 'opus';
   return to.models[0] ?? KINDS[to.kind].models[0] ?? '';
+}
+
+/** Do automatic moves leave `id` out for this task: skipped for good (null), or until a time still ahead? */
+function skips(task: Pick<Task, 'providerRetryAt'>, id: string): boolean {
+  const until = task.providerRetryAt?.[id];
+  return until === null || (until !== undefined && until > Date.now());
 }
 
 /** Where a task that moves because of a limit goes back to: the subscription it was on first (kept across hops); none
@@ -3924,7 +3930,7 @@ async function settleTurn(taskId: string, run: Run) {
   if (!outcome.error && !outcome.limit && !outcome.aborted && isServer() && getProvider(task.provider).kind === 'claude') accountWorked(run.account ?? null);
   if (task.status === 'archived') return;
   if (task.providerRetryAt && !outcome.error && !outcome.limit && !outcome.aborted) {
-    const active = Object.entries(task.providerRetryAt).filter(([id, until]) => id !== (task.provider || 'claude') && until > Date.now());
+    const active = Object.entries(task.providerRetryAt).filter(([id]) => id !== (task.provider || 'claude') && skips(task, id));
     updateTask(task.id, { providerRetryAt: active.length ? Object.fromEntries(active) : null });
   }
   // The person closes the computer (closeComputer): it moves the task and lets it go on, on the server; messages
@@ -4088,7 +4094,7 @@ async function settleTurn(taskId: string, run: Run) {
       run.keepFresh = true;
       setTimeout(() => {
         const t = getTask(taskId);
-        if (!t || t.status === 'archived' || running.has(taskId) || t.pending !== 'limit' || t.provider !== task.provider) return;
+        if (!t || t.status === 'archived' || running.has(taskId) || t.pending !== 'limit' || t.provider !== task.provider || transientTries.get(taskId) !== tries) return;
         updateTask(taskId, { limitResetsAt: null });
         void send(taskId, `The ${getProvider(t.provider).name} request failed for a short time (in-flight credits). Continue where you stopped.`, 'continue', 'system');
       }, secs * 1000).unref();
@@ -4199,7 +4205,7 @@ async function settleTurn(taskId: string, run: Run) {
   const modelRefused = !!(outcome.error && /^Claude Code cannot run the model /.test(outcome.error));
   const canSwitchOnError = !!(outcome.error && images === null && !SESSION_LOST.test(outcome.error) && !modelRefused && !task.incognito
     && (!isMultiplayer() || (task.owner && getPerson(task.owner))));
-  let failedProviderRetry: { from: Provider; reason: string; providerRetryAt: Record<string, number> } | null = null;
+  let failedProviderRetry: { from: Provider; reason: string } | null = null;
   if (canSwitchOnError && outcome.error) {
     const from = getProvider(task.provider);
     const previousProvider = task.provider;
@@ -4220,7 +4226,7 @@ async function settleTurn(taskId: string, run: Run) {
       await runTurn(getTask(taskId)!, text, 'continue', 'system');
       return;
     }
-    failedProviderRetry = { from, reason, providerRetryAt };
+    failedProviderRetry = { from, reason };
   }
   if (outcome.error) {
     // The session is gone: the next turn (the retry below, or the person's Resume) starts a new one with the
@@ -4268,7 +4274,9 @@ async function settleTurn(taskId: string, run: Run) {
     };
     if (failedProviderRetry && couldTakeOver(task, failedProviderRetry.from.id)) {
       const { from, reason } = failedProviderRetry;
-      updateTask(taskId, { providerRetryAt: failedProviderRetry.providerRetryAt, status: 'input', pending: 'limit', limitResetsAt: null, limitFailed: from.name });
+      // Skips the failed provider for good, and ends an in-flight-credit series before it (its timer, resumeOnFallback).
+      updateTask(taskId, { providerRetryAt: { ...task.providerRetryAt, [from.id]: null }, status: 'input', pending: 'limit', limitResetsAt: null, limitFailed: from.name });
+      transientTries.delete(taskId);
       addEvent(taskId, { kind: 'status', text: `${from.name} could not finish the turn: ${reason} Taskdesk goes on when another subscription has room.` });
       run.keepFresh = true;
       report(outcome.error);
@@ -5850,7 +5858,7 @@ export function resumeLimited(to: { provider: string; model: string }, move = fa
     if (t.pending !== 'limit' || t.status === 'archived' || running.has(t.id)) continue;
     if (person && t.owner !== person) continue;
     // Server multiplayer: only tasks whose owner has a usable account now (else the turn would stop again at once).
-    if (auto && (t.providerRetryAt?.[p.id] ?? 0) > Date.now()) continue;
+    if (auto && skips(t, p.id)) continue;
     if (auto && isMultiplayer() && t.owner && (t.provider || 'claude') === p.id && p.kind === 'claude' && !accountReadyFor(t.owner)) continue;
     const same = (t.provider || 'claude') === p.id;
     if (!same && !move) continue;
@@ -5890,7 +5898,9 @@ export function resumeOnServerAccount(): number {
 export function returnFromLimit(): number {
   let n = 0;
   for (const t of listTasks()) {
-    if (!t.limitFrom || t.status === 'archived' || running.has(t.id)) continue;
+    // A failed-turn wait moves on only through resumeOnFallback, which asks the subscription live (pickSubscription);
+    // looksReady here would send it to one that is signed out.
+    if (!t.limitFrom || t.status === 'archived' || running.has(t.id) || t.limitFailed) continue;
     const owner = t.owner ?? null;
     const back = getProvider(t.limitFrom.provider);
     if (back.id !== t.limitFrom.provider || !subscriptionOf(back, owner)) {
@@ -5899,7 +5909,7 @@ export function returnFromLimit(): number {
     }
     // Moved to another place since (the person's computer, an SSH machine) where its own provider does not run by
     // itself: it stays on the fallback and keeps limitFrom, so it goes back once it runs where that provider does (#1682).
-    if (!fitsPlace(back, t) || (t.providerRetryAt?.[back.id] ?? 0) > Date.now()) continue;
+    if (!fitsPlace(back, t) || skips(t, back.id)) continue;
     // The Mac goes back to Claude after the reset it was told (`until`); a move by hand there (no `until`) stays.
     const room = back.kind === 'claude' ? (isServer() ? claudeReadyFor(owner) : !!(t.limitFrom.until && Date.now() >= t.limitFrom.until)) : !providerLimits.limited(owner, back.id) && looksReady(back, owner);
     if (!room) continue;
@@ -5923,14 +5933,13 @@ const fallbackChecking = new Set<string>();
 export async function resumeOnFallback(): Promise<number> {
   let n = 0;
   for (const t of listTasks()) {
-    if (!t.providerRetryAt && isServer() && !autoSwitchOn()) continue;
+    if (!t.limitFailed && isServer() && !autoSwitchOn()) continue;
     if (t.pending !== 'limit' || t.status === 'archived' || t.incognito || t.limitLogin || running.has(t.id) || transientTries.has(t.id) || fallbackChecking.has(t.id)) continue;
     // A task whose provider was removed waits for the person to pick another model (#1369): never moved by itself.
     if (t.provider && getProvider(t.provider).id !== t.provider) continue;
     fallbackChecking.add(t.id);
     try {
-      const failed = !!t.providerRetryAt?.[t.provider || 'claude'];
-      const to = await pickSubscription(t, failed ? null : t.provider || 'claude');
+      const to = await pickSubscription(t, t.provider || 'claude');
       const cur = getTask(t.id);
       if (!to || !cur || cur.pending !== 'limit' || cur.status === 'archived' || running.has(cur.id)) continue;
       const from = getProvider(cur.provider);
@@ -5939,7 +5948,7 @@ export async function resumeOnFallback(): Promise<number> {
       updateTask(cur.id, { provider: to.id === 'claude' ? undefined : to.id, model, limitResetsAt: null, limitFrom: back ?? null });
       if (!cur.brief) void summarize(cur.id);
       activity(cur.id, 'provider', `Moved from ${from.name} to ${to.name}${model ? ` (${model})` : ''}: ${to.name} has room${back ? `; back to ${getProvider(back.provider).name} when it has room` : ''}`);
-      void send(cur.id, failed ? `${to.name} is ready. Continue where you stopped and check which actions already completed.` : `${cur.limitNoModel ? `${to.name} is connected now.` : `${to.name} has room while ${from.name} is at its usage limit.`} Taskdesk moved this task to ${to.name}. Continue where you stopped.`, 'continue', 'system');
+      void send(cur.id, cur.limitFailed ? `${to.name} is ready. Continue where you stopped and check which actions already completed.` : `${cur.limitNoModel ? `${to.name} is connected now.` : `${to.name} has room while ${from.name} is at its usage limit.`} Taskdesk moved this task to ${to.name}. Continue where you stopped.`, 'continue', 'system');
       n++;
     } finally {
       fallbackChecking.delete(t.id);
