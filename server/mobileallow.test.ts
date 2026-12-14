@@ -371,3 +371,25 @@ test('Settings › Environments: Load (read only) and the pairing link (GET only
     assert.equal(allowed(m, ['api', ...p.split('/')]), false, `${m} ${p}`);
   }
 });
+
+test('Settings parity: Passwords and keys on the phone connects Bitwarden or KeePassXC, gives the phone a computer\'s vaults and removes a computer', () => {
+  assert.equal(ok('POST', '/api/site-logins/vault'), true);
+  assert.equal(ok('POST', '/api/site-logins/computer/share'), true);
+  assert.equal(ok('POST', '/api/site-logins/mac/remove'), true);
+  // The rest stays the web's (or goes through /api/vault on the phone): reading the page, the setup of a computer,
+  // the index, requests and the Mac's dialog.
+  for (const p of ['remove', 'index', 'phone-token', 'computer', 'ask-mac', 'ask-phone', 'deny', 'sync']) assert.equal(ok('POST', `/api/site-logins/${p}`), false, p);
+  assert.equal(ok('GET', '/api/site-logins'), false);
+  assert.equal(ok('GET', '/api/site-logins/vault'), false);
+  assert.equal(ok('POST', '/api/site-logins/mac/approve'), false);
+  assert.equal(ok('POST', '/api/site-logins/computer/other'), false);
+});
+
+test('an export file for Import may be as large as the import route reads; other bodies stay small', async () => {
+  const { bodyLimitOf } = await import('./mobile.ts');
+  assert.equal(bodyLimitOf('/api/passwords/import'), 45 * 1024 * 1024);
+  assert.equal(bodyLimitOf('/api/passwords/preview'), 45 * 1024 * 1024);
+  assert.equal(bodyLimitOf('/api/passwords/vault'), 1024 * 1024);
+  assert.equal(bodyLimitOf('/api/site-logins/vault'), 1024 * 1024);
+  assert.equal(bodyLimitOf('/api/upload'), 50 * 1024 * 1024);
+});

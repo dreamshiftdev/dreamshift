@@ -456,7 +456,15 @@ class VaultModel(private val app: Application, private val scope: CoroutineScope
         val person = page.value?.logins?.person.orEmpty()
         scope.launch {
             runCatching { a.call("/api/vault/logins/remove", "POST", mapOf("vault" to v.slug)) }
-                .onSuccess { KnownLists.drop(app, person, v.slug); note.value = Note(true, tr("{name} is removed.", "name" to v.name)) }
+                .onSuccess {
+                    KnownLists.drop(app, person, v.slug)
+                    // What is left to do in the password manager itself, as the web says it.
+                    note.value = Note(true, when (v.manager ?: "onepassword") {
+                        "onepassword" -> tr("{name} removed. Delete its service account in 1Password too.", "name" to v.name)
+                        "bitwarden" -> tr("{name} removed. Rotate the API key in Bitwarden too.", "name" to v.name)
+                        else -> tr("{name} removed.", "name" to v.name)
+                    })
+                }
                 .onFailure { note.value = Note(false, it.message ?: tr("Failed.")) }
             load()
         }
@@ -468,6 +476,17 @@ class VaultModel(private val app: Application, private val scope: CoroutineScope
         if (vs.size != 1) throw IllegalStateException(if (vs.isEmpty()) tr("This token reads no vault.") else tr("This token reads {n} vaults. Make a service account for one vault only.", "n" to vs.size))
         if (page.value?.logins?.vaults.orEmpty().any { it.slug == Slug.of(vs[0]) }) throw IllegalStateException(tr("{name} is set up already.", "name" to vs[0]))
         return vs[0]
+    }
+
+    /** Connect a Bitwarden (or Vaultwarden) or KeePassXC vault that fills at once (the web's siteLoginsAddFreeOther):
+     *  `fields` go straight to the server, which makes the manager's token of them, checks that it reads the vault and
+     *  keeps it there; nothing of them is stored or logged on the phone. */
+    suspend fun siteLoginsAddFreeOther(manager: String, name: String, account: String, fields: Map<String, String>): Note {
+        val a = api ?: throw IllegalStateException(tr("Not paired."))
+        val r = kotlinx.serialization.json.Json.parseToJsonElement(a.call("/api/site-logins/vault", "POST", mapOf("name" to name, "account" to account, "tier" to "free", "manager" to manager, "fields" to fields), long = true)).jsonObject["vault"]?.jsonObject
+        val shown = r?.get("name")?.jsonPrimitive?.contentOrNull ?: name
+        load()
+        return Note(true, tr("{name} added: {n} logins agents can use.", "name" to shown, "n" to (r?.get("items")?.jsonPrimitive?.intOrNull ?: 0)))
     }
 
     /** Adds a vault on this phone (no computer paired): the token sealed to this phone's key; for a free vault also a
