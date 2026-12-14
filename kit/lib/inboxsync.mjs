@@ -263,13 +263,21 @@ export function bodyOf(payload) {
   return html ? tidyText(htmlToText(html)) : ''
 }
 
+const QUOTE_HEAD = /^\s*(On .{4,200} wrote:|Am .{4,200} schrieb .{1,200}:)\s*$/
+
 /** Cuts the quoted earlier mail off a reply ("On … wrote:", "Am … schrieb …:", "> " lines, Outlook's "From:" block). */
 export function stripQuoted(text) {
   const lines = String(text).split('\n')
   const out = []
   for (let i = 0; i < lines.length; i++) {
     const l = lines[i]
-    if (/^\s*(On .{4,200} wrote:|Am .{4,200} schrieb .{1,200}:)\s*$/.test(l)) break
+    if (QUOTE_HEAD.test(l)) break
+    // Gmail wraps its plain text at about 76 characters, so a long "On … Jane Weber <jane@…>" ends on the next line
+    // ("wrote:"). Only with an address in it: "On second thought," then "I wrote:" is the person's own text. And not
+    // when the next line is itself quoted ("> wrote:"): that line goes, and the one before it stays.
+    const next = (lines[i + 1] ?? '').trim()
+    const two = `${l.trimEnd()} ${next}`
+    if (/^\s*(On|Am)\s/.test(l) && !next.startsWith('>') && /@/.test(two) && QUOTE_HEAD.test(two)) break
     if (/^\s*-{2,}\s*(Original Message|Ursprüngliche Nachricht)\s*-{2,}/i.test(l)) break
     if (/^\s*(From|Von):\s/.test(l) && /^\s*(Sent|Gesendet|Date|Datum):\s/.test(lines[i + 1] ?? '')) break
     if (/^\s*>/.test(l)) continue

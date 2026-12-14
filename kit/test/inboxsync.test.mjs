@@ -33,6 +33,14 @@ test('parseAddress and stripQuoted', () => {
   assert.equal(s.stripQuoted('a\n> quoted\nb'), 'a\nb')
 })
 
+test('stripQuoted: a quote line that Gmail wrapped onto two lines goes with the quote', () => {
+  assert.equal(s.stripQuoted('Thanks, that works for me.\n\nOn Tue, Nov 18, 2026 at 10:15 AM Jane Weber <jane.weber@example.com>\nwrote:\n\n> Does Thursday work?'), 'Thanks, that works for me.')
+  assert.equal(s.stripQuoted('Passt.\n\nAm Di., 18. Nov. 2026 um 10:15 Uhr schrieb Jane Weber <\njane.weber@example.com>:\n\n> Geht Donnerstag?'), 'Passt.')
+  assert.equal(s.stripQuoted('On second thought, the draft\nI wrote: needs a day more.'), 'On second thought, the draft\nI wrote: needs a day more.')
+  // The next line is a quoted one, so it is not the end of a wrapped attribution
+  assert.equal(s.stripQuoted('On Monday I emailed jane@example.com\n> wrote:\nPlease keep this.'), 'On Monday I emailed jane@example.com\nPlease keep this.')
+})
+
 test('isAutoAddress: the no_reply underscore form is automatic (#2307)', () => {
   assert.equal(s.isAutoAddress('no_reply@example.com'), true)
 })
