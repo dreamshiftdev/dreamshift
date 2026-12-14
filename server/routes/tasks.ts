@@ -1881,12 +1881,10 @@ export function register(router: Router) {
             if (bot.level > (task.bot?.level ?? 1)) return json(res, 403, { error: 'Only the person can raise a Bot\'s autonomy level.' });
           }
           // A higher budget from an agent is only a proposal: the budget stays and the person gets a card (answerProposal).
+          // The proposal is made after the checks below, so a rejected change leaves no budget card behind.
           let budgetAsk: string | null = null;
-          if (byAgent && raisesBudget(task.bot, bot)) {
-            const want = bot.budget;
-            bot.budget = task.bot?.budget ?? 0;
-            budgetAsk = proposeBudget(task, bot, want, typeof body.why === 'string' ? body.why.trim().slice(0, 400) : '');
-          }
+          const want = byAgent && raisesBudget(task.bot, bot) ? bot.budget : null;
+          if (want !== null) bot.budget = task.bot?.budget ?? 0;
           const peopleError = normalizeBotPeople(bot, task.owner);
           if (peopleError) return json(res, 400, { error: peopleError });
           const was = task.bot;
@@ -1900,6 +1898,8 @@ export function register(router: Router) {
             Object.assign(bot, change.fields);
             jobs = change.jobs;
           }
+          // Only after every check above passed: a rejected Bot change leaves no budget card behind.
+          if (want !== null) budgetAsk = proposeBudget(task, bot, want, typeof body.why === 'string' ? body.why.trim().slice(0, 400) : '');
           // Someone who left the team: the Bot's access to their protected connectors ends now.
           dropStaleGrants({ ...task, bot });
           const workflow = jobs && (body.goal !== undefined || jobs.some((j) => !j.fresh))
