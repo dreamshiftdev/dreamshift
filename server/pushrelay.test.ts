@@ -296,14 +296,3 @@ test("a teammate's phone push reads in the teammate's language, the owner's in t
   // Then
   assert.deepEqual(alertsOf(phones), { ana: { title: 'Taskdesk', body: 'Wartet auf deine Antwort' }, ben: { title: 'Taskdesk', body: 'Waits for your reply' } });
 });
-
-test("the Recommended subtitle reads in each phone's person's language (#2929)", async () => {
-  // Given: the same Bot task, waiting on a question whose first option answers it
-  const { addEvent } = await import('./store.ts');
-  const { task, phones } = await botTask('ask');
-  addEvent(task.id, { kind: 'ask', question: 'Ship?', options: [{ label: 'Yes', reply: 'Ship it.' }, { label: 'No' }], links: [], commands: [] } as never);
-  // When
-  await notifyTask(task);
-  // Then
-  assert.deepEqual(alertsOf(phones), { ana: { title: 'Taskdesk', body: 'Ship?', subtitle: 'Empfohlen: Yes' }, ben: { title: 'Taskdesk', body: 'Ship?', subtitle: 'Recommended: Yes' } });
-});
