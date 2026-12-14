@@ -4498,7 +4498,7 @@ export function App() {
       },
       {
         id: "usage",
-        label: tr("Usage: where the limits go…"),
+        label: tr("AI cost: what the AI work costs…"),
         group: "Taskdesk",
         keys: "⇧ Y",
         hint: undefined,
@@ -5932,7 +5932,7 @@ export function App() {
     setSettings(null);
     void startTerm(label, call, true);
   };
-  // Pages inside a section open from a row under its title (never tabs over the title): Load in Usage and costs, Keys
+  // Pages inside a section open from a row under its title (never tabs over the title): Load in Environments, Keys
   // in Passwords and keys, the phone app in Environments. Each page has a back link to its section (`parent`).
   const loadRow = <SubpageRow label={tr("Load")} status={server ? tr("Is this server big enough for its agents?") : tr("Is this computer big enough for its agents?")} keys="G L" onOpen={() => setSettings("load")} />;
   const phoneRow = has("iphone", caps) && (placesShown || caps.mesh) && <SubpageRow label={tr("Phone app")} status={tr("Pair your phone: tasks, cards and approvals on the go")} keys="⇧I" onOpen={() => setSettings("phone")} />;
@@ -6332,7 +6332,7 @@ export function App() {
         return (
           <>
           <UsagePage
-            top={placesShown ? undefined : loadRow}
+            onLimits={() => setSettings("accounts")}
             onOpenTask={(id) => {
               const t = tasksRef.current.find((x) => x.id === id);
               if (!t) return;

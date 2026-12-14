@@ -10,7 +10,7 @@
     { "id": "keybindings", "label": "Keybindings", "group": "Preferences", "on": ["web"], "why": "keys on a keyboard" },
     { "id": "accounts", "label": "AI providers", "group": "AI agents", "on": ["web", "ios", "android"] },
     { "id": "memory", "label": "Memory", "group": "AI agents", "on": ["web", "ios", "android"] },
-    { "id": "usage", "label": "Usage and costs", "group": "AI agents", "on": ["web", "ios", "android"] },
+    { "id": "usage", "label": "AI cost", "group": "AI agents", "on": ["web", "ios", "android"] },
     { "id": "connectors", "label": "Connectors", "group": "Connections", "on": ["web", "ios", "android"] },
     { "id": "connector-github", "label": "GitHub", "group": "Connections", "on": ["web"], "why": "GitHub's sign-in, the GitHub App and its repositories are set up on a computer; the phone apps show GitHub as a row of Connectors" },
     { "id": "passwords", "label": "Passwords and keys", "group": "Connections", "on": ["web", "ios", "android"] },
@@ -263,18 +263,11 @@
       ] }
     ],
     "usage": [
-      { "title": "Limits", "rows": [] },
+      { "title": "What you pay", "on": ["web", "ios", "android"], "rows": [] },
+      { "title": "By provider", "on": ["web", "ios", "android"], "rows": [] },
       { "title": "Per day", "on": ["web", "ios", "android"], "rows": [] },
       { "title": "Per person", "on": ["web", "ios", "android"], "rows": [] },
-      { "title": "Subscriptions", "on": ["web", "ios", "android"], "rows": [] },
-      { "title": "Pay-per-use costs", "on": ["web", "ios", "android"], "rows": [] },
-      { "title": "Most expensive tasks", "on": ["web", "ios", "android"], "rows": [] },
-      { "title": "Details", "on": ["web", "ios", "android"], "rows": [
-        { "label": "Per kind", "on": ["web", "ios", "android"] },
-        { "label": "Per category", "on": ["web", "ios", "android"] },
-        { "label": "Why the limits fill fast", "on": ["web", "ios", "android"] },
-        { "label": "What the cost pays for", "on": ["web", "ios", "android"] }
-      ] }
+      { "title": "Per task", "on": ["web", "ios", "android"], "rows": [] }
     ],
     "people": [
       { "title": "People on this server", "rows": [] },
