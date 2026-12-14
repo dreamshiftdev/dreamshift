@@ -5755,11 +5755,19 @@ export async function resumeOnFallback(): Promise<number> {
       const cur = getTask(t.id);
       if (!to || !cur || cur.pending !== 'limit' || cur.status === 'archived' || running.has(cur.id)) continue;
       const from = getProvider(cur.provider);
-      const model = await modelOn(to, cur);
-      const back = backOf(cur, from, to);
-      updateTask(cur.id, { provider: to.id === 'claude' ? undefined : to.id, model, limitResetsAt: null, limitFrom: back ?? null });
+      const same = to.id === from.id;
+      const model = same ? cur.model : await modelOn(to, cur);
+      const now = Date.now();
+      const until = Math.max(cur.providerRetryAt?.[from.id] ?? 0, providerLimitedUntil(cur.owner, from.id) ?? 0);
+      const back = same ? cur.limitFrom : backOf(cur, from, to, until > now ? until : undefined);
+      if (same) {
+        const remaining = Object.entries(cur.providerRetryAt ?? {}).filter(([id, at]) => id !== from.id && at > now);
+        updateTask(cur.id, { limitResetsAt: null, providerRetryAt: remaining.length ? Object.fromEntries(remaining) : null });
+      } else {
+        updateTask(cur.id, { provider: to.id === 'claude' ? undefined : to.id, model, limitResetsAt: null, limitFrom: back ?? null });
+      }
       if (!cur.brief) void summarize(cur.id);
-      activity(cur.id, 'provider', `Moved from ${from.name} to ${to.name}${model ? ` (${model})` : ''}: ${to.name} has room${back ? `; back to ${getProvider(back.provider).name} when it has room` : ''}`);
+      if (!same) activity(cur.id, 'provider', `Moved from ${from.name} to ${to.name}${model ? ` (${model})` : ''}: ${to.name} has room${back ? `; back to ${getProvider(back.provider).name} when it has room` : ''}`);
       void send(cur.id, failed ? `${to.name} is ready. Continue where you stopped and check which actions already completed.` : `${cur.limitNoModel ? `${to.name} is connected now.` : `${to.name} has room while ${from.name} is at its usage limit.`} Taskdesk moved this task to ${to.name}. Continue where you stopped.`, 'continue', 'system');
       n++;
     } finally {

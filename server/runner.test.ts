@@ -369,6 +369,104 @@ test('Codex exit 1 preserves the turn failure and routes workspace credit exhaus
   }
 });
 
+test('resumeOnFallback keeps the chosen model and avoids a self-move note when a failed provider recovers', async () => {
+  const { resumeOnFallback } = await import('./runner.ts');
+  const task = store.createTask({ prompt: 'p', cwd: work, model: 'sonnet', owner: 'sam', createdBy: { kind: 'person', person: 'sam' } });
+  const priorLimit = { provider: 'codex-fb', model: 'gpt-test' };
+  fs.writeFileSync(path.join(data, 'providers.json'), JSON.stringify([
+    { id: 'codex-fb', kind: 'codex', name: 'OpenAI Codex', key: 'OPENAI_API_KEY', models: [''] },
+  ]));
+  const prevCheck = process.env.TASKDESK_CODEX_SYSTEM_CHECK;
+  process.env.TASKDESK_CODEX_SYSTEM_CHECK = path.join(dir, 'no-such-codex');
+  try {
+    // While the cooldown is still active and no other subscription is ready, nothing resumes.
+    store.updateTask(task.id, {
+      status: 'input',
+      pending: 'limit',
+      providerRetryAt: { claude: Date.now() + 60_000 },
+      limitFrom: priorLimit,
+    });
+    assert.equal(await resumeOnFallback(), 0, 'waits while the failed provider is still cooling down');
+
+    // Once the cooldown has expired, recovery stays on Claude with the chosen model and no self-move note.
+    store.updateTask(task.id, {
+      providerRetryAt: { claude: Date.now() - 1_000 },
+    });
+    const resumed = await resumeOnFallback();
+    assert.equal(resumed, 1);
+    await until('same-provider recovery turn started and settled', () => {
+      const t = store.getTask(task.id);
+      return !!t?.turnStartedAt && !t.busy;
+    });
+    const after = store.getTask(task.id)!;
+    assert.equal(after.provider, undefined, 'stays on Claude');
+    assert.equal(after.model, 'sonnet', 'keeps the explicitly chosen model instead of resetting to opus');
+    assert.deepEqual(after.limitFrom, priorLimit, 'preserves prior limitFrom across same-provider recovery');
+    const providerNotes = store.getEvents(task.id).filter((e) => e.kind === 'activity' && e.act === 'provider').map((e) => (e.kind === 'activity' ? e.text : ''));
+    assert.deepEqual(providerNotes, [], `no self-move activity note when staying on the same provider: ${providerNotes.join(' | ')}`);
+  } finally {
+    fs.rmSync(path.join(data, 'providers.json'), { force: true });
+    if (prevCheck === undefined) delete process.env.TASKDESK_CODEX_SYSTEM_CHECK;
+    else process.env.TASKDESK_CODEX_SYSTEM_CHECK = prevCheck;
+  }
+});
+
+test('resumeOnFallback carries only a future providerRetryAt into limitFrom.until when moving off a failed provider', async () => {
+  fs.writeFileSync(path.join(data, 'providers.json'), JSON.stringify([
+    { id: 'codex-fb', kind: 'codex', name: 'OpenAI Codex', key: 'OPENAI_API_KEY', models: [''] },
+  ]));
+  const beforeSecrets = process.env.TASKDESK_SECRETS_DIR;
+  const prevCheck = process.env.TASKDESK_CODEX_SYSTEM_CHECK;
+  process.env.TASKDESK_SECRETS_DIR = path.join(dir, 'empty-secrets');
+  process.env.TASKDESK_CODEX_SYSTEM_CHECK = process.execPath;
+  try {
+    const { resumeOnFallback } = await import('./runner.ts');
+    const retryAt = Date.now() + 5 * 60_000;
+    const task = store.createTask({ prompt: 'p', cwd: work, model: 'sonnet', owner: 'sam', createdBy: { kind: 'person', person: 'sam' } });
+    store.updateTask(task.id, {
+      status: 'input',
+      pending: 'limit',
+      providerRetryAt: { claude: retryAt },
+    });
+    assert.equal(await resumeOnFallback(), 1);
+    await until('fallback recovery turn started and settled', () => {
+      const t = store.getTask(task.id);
+      return !!t?.turnStartedAt && !t.busy;
+    });
+    const after = store.getTask(task.id)!;
+    assert.equal(after.provider, 'codex-fb');
+    assert.deepEqual(after.limitFrom, { provider: 'claude', model: 'sonnet', until: retryAt });
+
+    // A stale (already expired) providerRetryAt must not become a past limitFrom.until when moving off a limited provider.
+    const accounts = await import('./accounts.ts');
+    const stale = store.createTask({ prompt: 'p', cwd: work, model: 'sonnet', owner: 'sam', createdBy: { kind: 'person', person: 'sam' } });
+    store.updateTask(stale.id, {
+      status: 'input',
+      pending: 'limit',
+      providerRetryAt: { claude: Date.now() - 60_000 },
+    });
+    accounts.serverLimitHit('test', Date.now() + 400);
+    try {
+      assert.equal(await resumeOnFallback(), 1);
+      await until('stale-retry fallback turn started and settled', () => {
+        const t = store.getTask(stale.id);
+        return !!t?.turnStartedAt && !t.busy;
+      });
+      const staleAfter = store.getTask(stale.id)!;
+      assert.equal(staleAfter.provider, 'codex-fb');
+      assert.deepEqual(staleAfter.limitFrom, { provider: 'claude', model: 'sonnet' }, 'expired providerRetryAt is not copied as a past until');
+    } finally {
+      await until('temporary account limit expires', () => accounts.accountReadyFor('sam'), 2_000);
+    }
+  } finally {
+    fs.rmSync(path.join(data, 'providers.json'), { force: true });
+    if (prevCheck === undefined) delete process.env.TASKDESK_CODEX_SYSTEM_CHECK;
+    else process.env.TASKDESK_CODEX_SYSTEM_CHECK = prevCheck;
+    if (beforeSecrets === undefined) delete process.env.TASKDESK_SECRETS_DIR;
+    else process.env.TASKDESK_SECRETS_DIR = beforeSecrets;
+  }
+});
+
 for (const scenario of ['primary', 'second', 'switch', 'restart'] as const) test(`Codex records each model response from the turn's own account (${scenario})`, async (t) => {
   const { flushUsage, loadRows } = await import('./usagelog.ts');
   const { sharedSourceUser } = await import('./providers.ts');
