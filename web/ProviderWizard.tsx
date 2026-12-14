@@ -263,7 +263,6 @@ export function ProviderWizard({ initialKind, existing, onClose, onAdded }: { in
                   <span className="wiz-card-name">{tr(e.label)}</span>
                   {i < 9 && <Kbd hint>{i + 1}</Kbd>}
                 </span>
-                <span className="wiz-card-hint">{serverText(e.hint)}</span>
                 {(added(e) || e.installed === false) && (
                   <span className="wiz-card-badges">
                     {added(e) && <Badge tone="ok">{tr('Added')}</Badge>}
