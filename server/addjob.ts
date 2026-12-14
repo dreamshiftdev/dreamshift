@@ -66,7 +66,17 @@ export function addJob(taskId: string, args: JobArgs) {
   const fresh = args.fresh !== false;
   const connectors = fresh && args.connectors ? args.connectors : null;
   // The same cron again: the same job (its id names its state file), resumed if it was paused.
-  jobs.push({ id: old?.id ?? randomUUID().slice(0, 8), ...(old?.stateTaskId ? { stateTaskId: old.stateTaskId } : {}), cron, prompt: args.prompt, ...(title ? { title } : {}), ...(about ? { about } : {}), ...(old?.last ? { last: old.last } : {}), nextRunAt: next, ...(tz ? { tz } : {}), ...(args.ranNow ? { lastRunAt: Date.now() } : {}), ...(gate ? { gate } : {}), ...(fresh ? { fresh: true } : {}), ...(model ? { model } : {}), ...(connectors ? { connectors } : {}) });
+  const lastRunAt = args.ranNow ? Date.now() : old?.lastRunAt;
+  jobs.push({
+    id: old?.id ?? randomUUID().slice(0, 8), ...(old?.stateTaskId ? { stateTaskId: old.stateTaskId } : {}),
+    cron, prompt: args.prompt, ...(title ? { title } : {}), ...(about ? { about } : {}),
+    ...(old?.last ? { last: old.last } : {}), ...(old?.tally ? { tally: old.tally } : {}),
+    ...(lastRunAt != null ? { lastRunAt } : {}),
+    // Only the gate that did the checks owns its streak of skips.
+    ...(old && old.gate === gate ? { lastCheckAt: old.lastCheckAt, skips: old.skips } : {}),
+    nextRunAt: next, ...(tz ? { tz } : {}), ...(gate ? { gate } : {}),
+    ...(fresh ? { fresh: true } : {}), ...(model ? { model } : {}), ...(connectors ? { connectors } : {}),
+  });
   updateTask(taskId, { workflow: { jobs } });
   if (!title) void nameJobs(taskId).catch(() => {});
   const extras = [gate && 'with a gate', fresh && 'fresh sessions', connectors && (connectors.length ? `connectors: ${connectors.join(', ')}` : 'no connectors'), model].filter(Boolean).join(', ');

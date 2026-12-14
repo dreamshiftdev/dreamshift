@@ -82,6 +82,27 @@ test('a person’s job: fresh runs with every connector; the same cron again rep
   assert.ok(store.getEvents(t.id).some((e) => e.kind === 'activity' && e.text.startsWith('Scheduled 0 9 * * 1-5')));
 });
 
+test('replacing a schedule keeps its run history and resumes a paused job', () => {
+  const { id } = store.createTask({ prompt: 'Check', cwd: dir, model: 'sonnet' });
+  const args = { cron: '0 9 * * *', prompt: 'Check', title: 'Daily check', gate: 'echo TASKDESK_SKIP' };
+  const job = () => store.getTask(id)!.workflow!.jobs[0];
+  addJob(id, args);
+  const history = { lastRunAt: 100, lastCheckAt: 200, skips: 1, tally: { checks: 5, runs: 4, quiet: 2, since: 10 } };
+  store.updateTask(id, { workflow: { jobs: [{ ...job(), ...history, paused: 300, failures: 3 }] } });
+
+  addJob(id, { ...args, prompt: 'Check for updates' });
+  const { lastRunAt, lastCheckAt, skips, tally } = job();
+  assert.deepEqual({ lastRunAt, lastCheckAt, skips, tally }, history);
+  assert.equal(job().paused, undefined);
+  assert.equal(job().failures, undefined);
+  assert.equal(job().prompt, 'Check for updates');
+
+  addJob(id, { ...args, gate: 'test -f changed' });
+  assert.equal(job().skips, undefined, 'a different gate starts its own skip count');
+  assert.equal(job().lastCheckAt, undefined);
+  assert.deepEqual(job().tally, history.tally);
+});
+
 // Day of week in a cron: 0 and 7 are both Sunday (crontab(5)). From Monday 7 Dec 2026, 10:00 local time.
 const { nextCron } = await import('./runner.ts');
 const MONDAY = new Date(2026, 11, 7, 10, 0).getTime();
