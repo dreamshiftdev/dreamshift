@@ -58,7 +58,7 @@ import { Connectors } from "./Connectors.tsx";
 import { PlacesDialog } from "./Places.tsx";
 import { APP_LINK, LINK_EVENT, PREVIEW_LINK, linkChoice, linksInServerBrowser, localhostIsMac, openExternal, openLinkAs, previewable, safeHref, serverBrowserUrl, forgetLinkChoice } from "./links.ts";
 import { LinkChoicePopup } from "./LinkChoice.tsx";
-import { ArtifactPane, DEV_RESTART, ELEMENT_PICK, PREVIEW_FULL, PREVIEW_SHOT } from "./Artifact.tsx";
+import { ArtifactPane, outsideFramed, DEV_RESTART, ELEMENT_PICK, PREVIEW_FULL, PREVIEW_SHOT } from "./Artifact.tsx";
 import { isFilePreview } from "./framehost.ts";
 import { routeLink, shareLink } from "./netlinks.ts";
 import { Dividers, resetWidths } from "./Dividers.tsx";
@@ -410,9 +410,11 @@ export function App() {
     return () => clearInterval(t);
   }, []);
   // ?task=<id>: open on that task (the Mac app's private window after New task › Private).
+  const openedTaskUrl = useRef(false);
   const [selected, setSelected] = useState<string | null>(() => {
     const q = new URLSearchParams(location.search).get("task");
     if (q) {
+      openedTaskUrl.current = true;
       history.replaceState(null, "", location.pathname + location.hash);
       return q;
     }
@@ -1034,7 +1036,7 @@ export function App() {
   // Phone width: one page at a time, like the iPhone app. The list (Tasks or To-dos) with a bottom bar, or the open
   // task's chat with a back chevron. `phoneChat`: the chat (or New task) is the page on screen.
   const phone = useMedia("(max-width: 700px)");
-  const [phoneChat, setPhoneChat] = useState(false);
+  const [phoneChat, setPhoneChat] = useState(() => openedTaskUrl.current);
   const [phoneTab, setPhoneTab] = useState<"tasks" | "todos">("tasks");
   const models = useModels();
   // A short note at the bottom; `undo`: it gets an Undo button (the same as Z) and stays a little longer.
@@ -1215,7 +1217,7 @@ export function App() {
     window.addEventListener("keydown", key);
     return () => window.removeEventListener("keydown", key);
   }, [composing, selected, openComposer]);
-  // A task just started from New task opens with the reply box open and focused, so the next message can follow at once.
+  // A task just started from New task or a newly opened side chat opens with the reply box open and focused.
   const openOnSelect = useRef<string | null>(null);
   useEffect(() => {
     if (selected && openOnSelect.current === selected) {
@@ -3432,6 +3434,7 @@ export function App() {
       record(tr("Opened a side chat"), () => api.action(r.task.id, "archive"));
       setTasks((l) => (l.some((x) => x.id === r.task.id) ? l : [r.task, ...l]));
       setEvents((all) => (all[r.task.id] ? all : { ...all, [r.task.id]: [] }));
+      openOnSelect.current = r.task.id;
       setSelected(r.task.id);
       setPhoneChat(true);
     } catch (e) {
@@ -3758,12 +3761,20 @@ export function App() {
       const t = openTaskRef.current;
       const tk = t ? tasksRef.current.find((x) => x.id === t) : undefined;
       if (!tk || tk.incognito || (tk.place && tk.place !== "mac")) return;
-      const hit = chatPath((e as CustomEvent<OpenFileDetail>).detail.text, tk.cwd);
+      const { text, copied } = (e as CustomEvent<OpenFileDetail>).detail;
+      const hit = chatPath(text, tk.cwd);
       if (!hit) return;
       e.preventDefault();
-      const tab = instanceOf(tk.id, "files");
-      openInFiles(instKey(tk.id, tab), hit.path, hit.line);
-      openTool(tab);
+      // Only a file the folder really has opens: `task.id` or `example.com` look like file names too, and copy.
+      api.files(tk.id, hit.path).then(
+        (f) => {
+          if (f.kind !== "file") return copied();
+          const tab = instanceOf(tk.id, "files");
+          openInFiles(instKey(tk.id, tab), hit.path, hit.line);
+          openTool(tab);
+        },
+        () => copied(),
+      );
     };
     window.addEventListener(OPEN_FILE_EVENT, on);
     return () => window.removeEventListener(OPEN_FILE_EVENT, on);
@@ -3871,9 +3882,15 @@ export function App() {
   /** The panel's × at the right: the column goes, its tabs come back with the next open (+, a tool's key). */
   const hideTaskPanel = useCallback(() => {
     const t = openTaskRef.current;
-    if (t) changePanel(t, hidePanel);
+    if (t) {
+      // A panel with no tab of the task's own that shows only the docked browser (it shows on every task): hiding the
+      // task's panel alone changed nothing on screen, so the × closes (parks) the browser too.
+      const own = (panelAllRef.current.get(t) ?? panelDefault(t)).tabs.filter((id) => toolThereRef.current(id));
+      if (!own.length) setBrowserOpen(null);
+      changePanel(t, hidePanel);
+    }
     setLauncher(false);
-  }, [changePanel]);
+  }, [changePanel, panelDefault]);
   /** + (and ⌘K): the launcher. A closed panel opens first, with its tabs or, without any, the launcher in its middle. */
   const openLauncher = useCallback(() => {
     const t = openTaskRef.current;
@@ -5515,9 +5532,22 @@ export function App() {
   previewHereRef.current = previewHere;
   // "Preview" (links.ts `openLinkAs` 'app'): the link opens in the preview next to the open task's chat. The desktop
   // app's webview shows any site; a browser's iframe shows only sites that allow framing. Without an open task it is
-  // not taken and the link opens in a new tab.
+  // not taken and the link opens in a new tab. Server mode in a browser: a site that refuses frames goes straight to
+  // the server browser in the panel (server/framecheck.ts), so no empty preview is left behind.
   const appLinkHere = (url: string) => {
     if (!task) return false;
+    if (server && outsideFramed(url)) {
+      const id = task.id;
+      void api
+        .frameCheck(url)
+        .then((r) => r.ok, () => false)
+        .then((ok) => {
+          if (!ok) return setBrowserOpen({ url, seq: Date.now() });
+          setBrowserOpen(null);
+          setPreviewFor(id, { label: "", url });
+        });
+      return true;
+    }
     setBrowserOpen(null);
     setPreviewFor(task.id, { label: "", url });
     return true;
@@ -5838,6 +5868,8 @@ export function App() {
         e.preventDefault();
         fn();
       };
+      // Resolve B here after the G sequences so the stack's Overview does not swallow G B.
+      const stackOverview = sk === "b" ? document.querySelector<HTMLButtonElement>(".stack-overview-toggle") : null;
       // ⇧1–9 ticks an option or next step of the newest card, ⇧↵ sends the ticked ones together (Chat.tsx usePicks).
       // By key position (e.code). Where ⇧7 types "/" (German and other layouts), "/" opens the search first: option 7 is a click there.
       // ⌥1–9 asks the agent to explain an option or next step of the newest card, without picking it (Chat.tsx ExplainBtn).
@@ -5888,11 +5920,12 @@ export function App() {
       else if ((k === "r" || e.key === "Enter") && task && !LIST_PAGES.has(routeRef.current.page)) act(openComposer);
       else if (k === "e") act(() => void archive());
       else if (k === "q" && task) act(() => window.dispatchEvent(new Event("taskdesk:ask")));
+      else if (stackOverview?.getClientRects().length) act(() => stackOverview.click());
       else if (k === "a" && task) act(() => window.dispatchEvent(new Event(QUOTE_MSG)));
       else if (k === "z") act(() => void undo());
       else if (e.shiftKey && (e.key === "ArrowLeft" || e.key === "ArrowRight") && sideTabs.length) act(() => stepSideChat(e.key === "ArrowLeft" ? -1 : 1));
       else if (k === "n" && mainTask && !creating) act(() => void newSideChat());
-      else if (e.key === "ArrowRight" && toastRef.current?.next) act(toastNext);
+      else if (e.key === "ArrowRight" && toastRef.current?.next && !document.querySelector(".stack-card")?.getClientRects().length) act(toastNext);
       else if (k === "h" && task && task.status !== "archived")
         act(() => !denied(task, "remind") && setRemind(true));
       else if (sk === "O" && mp) act(toggleOnlyMine);
@@ -6734,6 +6767,7 @@ export function App() {
       onRetryUnsent={(evId) => void retryUnsent(task.id, evId).catch((e: Error) => !(e instanceof KeptUnsent) && flash(tr("Not sent: {error}", { error: e.message })))}
       onDiscardUnsent={(evId) => discardUnsent(task.id, evId)}
       onArchive={() => void archive()}
+      onUndo={() => void undo()}
       onBack={phone ? () => setPhoneChat(false) : undefined}
       onNext={(i, note) => void pickNext(i, note)}
       onPick={pick}
@@ -6895,6 +6929,8 @@ export function App() {
   ) : designPage ? (
     <DesignGallery onBack={() => closePage("design")} />
   ) : null;
+  const stackOwnsArrows = !!(toast?.next && task && !creating && !pageView && !(botsBoard && botsShown) && (!phone || phoneChat) &&
+    dockOf(events[task.id] ?? [], task.status !== "archived", myId()).stack);
   const sideHere = todosShown && !pageView;
   const sideSplit = sideHere;
   // The right panel: not beside a page (Later, Scheduled, a Bot's settings, …), which takes the chat's place.
@@ -7930,7 +7966,13 @@ export function App() {
         }}
       />
       <ClipToast flash={flash} />
-      {toast && <Toast toast={toast} onUndo={() => { setToast(null); void undo(); }} onOpen={toastOpen} onNext={toastNext} />}
+      {toast && <Toast
+        toast={toast}
+        nextShortcut={!stackOwnsArrows}
+        onUndo={() => { setToast(null); void undo(); }}
+        onOpen={toastOpen}
+        onNext={toastNext}
+      />}
       {updFeed && !updHidden && !(updateReady && updFeed.phase !== "failed") && (
         <UpdatePanel
           feed={updFeed}
