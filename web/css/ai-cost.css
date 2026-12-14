@@ -50,14 +50,15 @@
 .aic-plan-row { display: flex; align-items: center; gap: var(--space-2); font-size: var(--fs-sm); }
 .aic-plan-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
-/* Per day: slim bars, no axis; the day's split on hover (the whole column is the target). */
-.aic-days { display: flex; align-items: stretch; gap: 4px; height: 132px; padding: var(--space-2) var(--space-4) var(--space-3); }
+/* Per day: slim bars, no axis; the day's split on hover (the whole column is the target). The bars stand in their own
+   plot area (bottom-aligned on the baseline) above the day numbers, so a bar's height is a share of the plot only. */
+.aic-days { display: flex; align-items: stretch; gap: 4px; height: 148px; padding: var(--space-2) var(--space-4) var(--space-3); }
 .aic-days.dense { gap: 2px; }
-.aic-day { flex: 1; min-width: 0; display: flex; flex-direction: column; justify-content: flex-end; align-items: center; gap: var(--space-1); }
+.aic-day { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: center; gap: var(--space-1); }
+.aic-plot { flex: 1; min-height: 0; width: 100%; display: flex; align-items: flex-end; justify-content: center; border-bottom: 1px solid var(--line); }
 .aic-day:hover .aic-stack { opacity: 0.85; }
-.aic-stack { display: flex; flex-direction: column-reverse; gap: 2px; width: 100%; max-width: 28px; min-height: 2px; }
-.aic-stack > span { min-height: 0; }
-.aic-stack > span:last-child { border-top-left-radius: var(--radius-2xs); border-top-right-radius: var(--radius-2xs); }
+.aic-stack { display: flex; flex-direction: column-reverse; gap: 2px; width: 100%; max-width: 28px; min-height: 2px; overflow: hidden; border-top-left-radius: var(--radius-2xs); border-top-right-radius: var(--radius-2xs); }
+.aic-stack > span { flex: 1 1 0; min-height: 1px; }
 .aic-day-n { height: 14px; font-size: var(--fs-2xs); line-height: 14px; color: var(--ink-faint); font-variant-numeric: tabular-nums; white-space: nowrap; }
 
 /* Per person and per task: name, a thin share bar, the cost. */

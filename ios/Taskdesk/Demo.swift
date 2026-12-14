@@ -526,7 +526,7 @@ enum Demo {
         }
     }
 
-    /// Settings › AI cost in the demo: a week of sample numbers (one person, a Claude account on Max, a little
+    /// Settings › AI cost in the demo: a week of sample numbers (three people, a Claude account on Max, a little
     /// OpenRouter pay per use and a local model).
     private static func usage(_ now: Double) -> Data {
         let f = DateFormatter()
@@ -534,9 +534,11 @@ enum Demo {
         f.timeZone = TimeZone(identifier: "UTC")
         let days = (0 ..< 8).reversed().map { f.string(from: Date(timeIntervalSince1970: now / 1000 - Double($0) * 86_400)) }
         let perUse = [0.2, 0.6, 0.0, 0.9, 0.4, 0.8, 0.3, 0.2]
-        func share(_ id: String, _ label: String, _ cost: Double) -> Obj { ["id": id, "label": label, "cost": cost, "share": cost / 50] }
+        // The work per day at API prices: it moves with what was done (the plan's fee would be flat).
+        let claude = [31.0, 44.5, 27.2, 52.8, 38.1, 61.4, 22.9, 18.1]
+        func share(_ id: String, _ label: String, _ cost: Double) -> Obj { ["id": id, "label": label, "cost": cost, "share": cost / 299.4] }
         return encode([
-            "from": now - 7 * 86_400_000, "to": now, "days": 7, "scope": "mine",
+            "from": now - 7 * 86_400_000, "to": now, "days": 7, "scope": "all",
             "total": ["cost": 278.0, "paid": 50.0, "perUse": 3.4, "subscriptions": 46.6, "calls": 3120, "tokens": 0],
             "fees": [["id": "a1", "vendor": "claude", "label": "Claude subscription", "plan": "max_20x", "planName": "Max 20x", "source": "api", "monthly": 200.0, "inPeriod": 46.6]],
             "feesEditable": true,
@@ -546,10 +548,11 @@ enum Demo {
                 ["kind": "openrouter", "label": "OpenRouter", "paidAs": "perUse", "cost": 3.4, "perUse": 3.4, "subscriptions": 0.0, "share": 0.068, "calls": 180, "value": 3.4],
                 ["kind": "ollama", "label": "Ollama", "paidAs": "local", "cost": 0.0, "perUse": 0.0, "subscriptions": 0.0, "share": 0.0, "calls": 40, "value": 0.0],
             ],
-            "perDay": days.enumerated().map { i, d -> Obj in ["day": d, "cost": 5.825 + perUse[i], "byProvider": ["claude": 5.825, "openrouter": perUse[i]]] },
-            "perPerson": [Any](),
-            "perTask": [share("demo:1", "Fix the login redirect", 21.4), share("demo:2", "Nightly dependency check", 12.9), share("demo:3", "Weekly report for Alex", 8.2),
-                        share("demo:4", "Release notes 0.4", 4.1), share("demo:5", "Translate the onboarding", 2.3), share("demo:6", "Research vector stores", 1.1)],
+            "perDay": days.enumerated().map { i, d -> Obj in ["day": d, "cost": claude[i] + perUse[i], "byProvider": ["claude": claude[i], "openrouter": perUse[i]]] },
+            "perPerson": [share("alex", "Alex", 160.0), share("sam", "Sam", 95.4), share("robin", "Robin", 44.0)],
+            "perTask": [share("demo:1", "Fix the login redirect", 120.0), share("demo:2", "Nightly dependency check", 70.0), share("demo:3", "Weekly report for Alex", 50.0),
+                        share("demo:4", "Release notes 0.4", 30.0), share("demo:5", "Translate the onboarding", 20.0), share("demo:6", "Research vector stores", 9.4)],
+            "work": 299.4,
             "otherAgents": [Any](),
         ])
     }

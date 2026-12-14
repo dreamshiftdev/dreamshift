@@ -674,21 +674,24 @@ export type PaidShare = { id: string; label: string; cost: number; share: number
 export type CostSplit = {
   /** One row per provider used or paid for in the period, most expensive first (local ones last). */
   providers: ProviderCost[];
-  /** Every day of the period: what was paid that day per provider kind (plans spread evenly, pay per use on its day). */
+  /** Every day of the period: the work done that day per provider kind, in one measure: calls on a plan at their API
+   *  price (what they would cost per token), calls paid per use as charged; local models count nothing. A plan's fee
+   *  is the same every day, so it would say nothing about the day: the API price shows how much was done. */
   perDay: { day: string; cost: number; byProvider: Record<string, number> }[];
-  /** What was paid per person and per task (the 30 most expensive): pay per use as charged, each plan split by how
-   *  much of it each one used (the list price of its calls; Antigravity by tokens, per person only). */
+  /** The same measure per person and per task (the 30 biggest), so the parts agree with Per day; `share` of `work`. */
   perPerson: PaidShare[];
   perTask: (PaidShare & { person?: string })[];
+  /** The total of that measure in the period (plans at API prices + pay per use). */
+  work: number;
 };
 
 type FeeLike = { vendor?: string; inPeriod: number };
 type AgTurn = { t: number; p?: string; antigravityTokens: number };
 
 /**
- * What you pay, split by provider, day, person and task: one rule for the web and the phone apps. `fees`: the
- * subscriptions of the period (fees.ts `feeRows`, `inPeriod` already spread over the days); `antigravity`: the token
- * totals of Antigravity turns (no cost of their own: they split the Google plan between people).
+ * What you pay, split by provider, and the work per day, person and task: one rule for the web and the phone apps.
+ * `fees`: the subscriptions of the period (fees.ts `feeRows`, `inPeriod` already spread over the days); `antigravity`:
+ * the Antigravity turns (tokens only, no price: they count as calls of its row, never in the work).
  */
 export function costSplit(rows: UsageRow[], fees: FeeLike[], o: { from: number; to: number; antigravity?: AgTurn[]; label?: (kind: string) => string; names?: (id: string) => string; title?: (id: string) => string | undefined }): CostSplit {
   const label = o.label ?? ((k: string) => k);
@@ -700,8 +703,6 @@ export function costSplit(rows: UsageRow[], fees: FeeLike[], o: { from: number; 
   type P = { perUse: number; calls: number; value: number; paidRows: number; planRows: number };
   const prov = new Map<string, P>();
   const getP = (k: string) => prov.get(k) ?? (prov.set(k, { perUse: 0, calls: 0, value: 0, paidRows: 0, planRows: 0 }), prov.get(k)!);
-  // The list price of the calls each plan covered, per kind: the weights that split a plan between people and tasks.
-  const planUse = new Map<string, number>();
   const days: string[] = [];
   for (let d = Date.parse(dayOf(o.from)); d <= o.to; d += 86_400_000) days.push(dayOf(d));
   if (!days.length) days.push(dayOf(o.to));
@@ -716,19 +717,16 @@ export function costSplit(rows: UsageRow[], fees: FeeLike[], o: { from: number; 
     if (paid) {
       p.perUse += c;
       p.paidRows++;
-      const day = perDay.get(dayOf(r.t));
-      if (day) day[k] = (day[k] ?? 0) + c;
-    } else if (!LOCAL_KINDS.has(k)) {
-      p.planRows++;
-      planUse.set(k, (planUse.get(k) ?? 0) + c);
-    }
-    return { r, k, c, paid };
+    } else if (!LOCAL_KINDS.has(k)) p.planRows++;
+    // The work of the day: plan calls at their API price, pay per use as charged, local models nothing.
+    const work = LOCAL_KINDS.has(k) ? 0 : c;
+    const day = perDay.get(dayOf(r.t));
+    if (day && work) day[k] = (day[k] ?? 0) + work;
+    return { r, work };
   });
   const ag = o.antigravity ?? [];
   if (ag.length) getP('antigravity').planRows += ag.length;
   for (const k of subs.keys()) getP(k);
-  // Plans spread evenly over the days shown.
-  for (const [k, s] of subs) if (s) for (const d of perDay.values()) d[k] = (d[k] ?? 0) + s / days.length;
   const subTotal = [...subs.values()].reduce((a, b) => a + b, 0);
   const perUseTotal = [...prov.values()].reduce((a, p) => a + p.perUse, 0);
   const total = subTotal + perUseTotal;
@@ -741,23 +739,18 @@ export function costSplit(rows: UsageRow[], fees: FeeLike[], o: { from: number; 
       return { kind, label: label(kind), paidAs, cost, perUse: p.perUse, subscriptions: sub, share: total ? cost / total : 0, calls: p.calls, value: p.value };
     })
     .sort((a, b) => Number(a.paidAs === 'local') - Number(b.paidAs === 'local') || b.cost - a.cost || b.calls - a.calls);
-  // Each plan split by use: a row's part = the plan's cost × the row's share of the plan's list price.
-  const rate = (k: string) => (planUse.get(k) ? (subs.get(k) ?? 0) / planUse.get(k)! : 0);
   const people = new Map<string, number>();
   const tasks = new Map<string, { cost: number; person?: string }>();
-  for (const { r, k, c, paid } of costs) {
-    const v = paid ? c : LOCAL_KINDS.has(k) ? 0 : c * rate(k);
+  let work = 0;
+  for (const { r, work: v } of costs) {
     if (!v) continue;
+    work += v;
     const who = r.p ?? 'unknown';
     people.set(who, (people.get(who) ?? 0) + v);
     const id = r.task ?? (r.s ? `s:${r.s}` : `k:${r.k}`);
     const t = tasks.get(id) ?? (tasks.set(id, { cost: 0, person: r.p }), tasks.get(id)!);
     t.cost += v;
   }
-  // Antigravity reports only tokens per turn (no task): its plan splits between people by tokens.
-  const agTokens = ag.reduce((n, a) => n + a.antigravityTokens, 0);
-  const agSub = subs.get('antigravity') ?? 0;
-  if (agTokens && agSub && !planUse.get('antigravity')) for (const a of ag) people.set(a.p ?? 'unknown', (people.get(a.p ?? 'unknown') ?? 0) + (agSub * a.antigravityTokens) / agTokens);
   const names = o.names ?? ((id: string) => id);
   return {
     providers,
@@ -765,10 +758,11 @@ export function costSplit(rows: UsageRow[], fees: FeeLike[], o: { from: number; 
       const byProvider = perDay.get(day)!;
       return { day, cost: Object.values(byProvider).reduce((a, b) => a + b, 0), byProvider };
     }),
-    perPerson: [...people.entries()].map(([id, cost]) => ({ id, label: names(id), cost, share: total ? cost / total : 0 })).sort((a, b) => b.cost - a.cost),
+    perPerson: [...people.entries()].map(([id, cost]) => ({ id, label: names(id), cost, share: work ? cost / work : 0 })).sort((a, b) => b.cost - a.cost),
     perTask: [...tasks.entries()]
       .sort(([, a], [, b]) => b.cost - a.cost)
       .slice(0, 30)
-      .map(([id, t]) => ({ id, label: o.title?.(id) ?? (id.startsWith('k:') ? `Without a task (${KIND_LABEL[id.slice(2) as UsageKind] ?? id.slice(2)})` : id), ...(t.person ? { person: t.person } : {}), cost: t.cost, share: total ? t.cost / total : 0 })),
+      .map(([id, t]) => ({ id, label: o.title?.(id) ?? (id.startsWith('k:') ? `Without a task (${KIND_LABEL[id.slice(2) as UsageKind] ?? id.slice(2)})` : id), ...(t.person ? { person: t.person } : {}), cost: t.cost, share: work ? t.cost / work : 0 })),
+    work,
   };
 }

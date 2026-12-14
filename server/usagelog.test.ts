@@ -190,7 +190,7 @@ test('actually paid: calls paid per use at their list price; Claude accounts and
   }
 });
 
-test('what you pay, split: per provider, per day (plans spread evenly), per person and task (plans split by use)', async () => {
+test('what you pay, split: per provider; the work per day, person and task (plans at API prices, pay per use as paid)', async () => {
   const { setPriceList, parseOpenRouter } = await import('./prices.ts');
   setPriceList(parseOpenRouter({ data: [{ id: 'deepseek/deepseek-v4-pro', pricing: { prompt: '0.000001', completion: '0.000002' } }] }, 5));
   try {
@@ -207,14 +207,17 @@ test('what you pay, split: per provider, per day (plans spread evenly), per pers
     assert.deepEqual(s.providers.map((p) => [p.kind, p.label, p.paidAs, p.cost]), [['claude', 'CLAUDE', 'subscription', 40], ['antigravity', 'ANTIGRAVITY', 'subscription', 10], ['openrouter', 'OPENROUTER', 'perUse', 3], ['ollama', 'OLLAMA', 'local', 0]]);
     assert.ok(Math.abs(s.providers.reduce((a, p) => a + p.share, 0) - 1) < 1e-9);
     assert.equal(s.providers[0].value, 80, 'the list price of the calls the plan covered');
-    // Two days in the period: each gets half of every plan; pay per use lands on its own day.
+    // Two days in the period: the work lands on the day it was done (plan calls at API prices, pay per use as paid,
+    // local nothing); a day without work is empty, not a slice of the plan.
     assert.deepEqual(s.perDay.map((d) => d.day), ['2026-11-30', '2026-12-01']);
-    assert.deepEqual(s.perDay[0].byProvider, { claude: 20, antigravity: 5 });
-    assert.deepEqual(s.perDay[1].byProvider, { openrouter: 3, claude: 20, antigravity: 5 });
-    assert.equal(s.perDay.reduce((a, d) => a + d.cost, 0), 53);
-    // The Claude plan ($40) splits 1 : 3 by list price; Antigravity's ($10) by tokens, per person only.
-    assert.deepEqual(s.perTask.map((x) => [x.id, x.label, x.cost]), [['bbbbbbbb', 'bbbbbbbb', 30], ['aaaaaaaa', 'Build it', 13]]);
-    assert.deepEqual(s.perPerson.map((x) => [x.id, x.cost]), [['alice', 32.5], ['bob', 20.5]]);
+    assert.deepEqual(s.perDay[0].byProvider, {});
+    assert.deepEqual(s.perDay[1].byProvider, { claude: 80, openrouter: 3 });
+    assert.equal(s.work, 83);
+    // Per task and per person in the same measure: the parts add up to the days.
+    assert.deepEqual(s.perTask.map((x) => [x.id, x.label, x.cost]), [['bbbbbbbb', 'bbbbbbbb', 60], ['aaaaaaaa', 'Build it', 23]]);
+    assert.deepEqual(s.perPerson.map((x) => [x.id, x.cost]), [['alice', 60], ['bob', 23]]);
+    assert.equal(s.perPerson.reduce((a, x) => a + x.cost, 0), s.perDay.reduce((a, d) => a + d.cost, 0));
+    assert.ok(Math.abs(s.perTask.reduce((a, x) => a + x.share, 0) - 1) < 1e-9);
     // A plan of a provider without a recorded call still counts, at nothing per call.
     const unused = u.costSplit([], [{ vendor: 'openai', inPeriod: 0 }], { from: t - 3 * 86_400_000, to: t });
     assert.deepEqual(unused.providers.map((p) => [p.kind, p.paidAs, p.cost]), [['codex', 'subscription', 0]]);

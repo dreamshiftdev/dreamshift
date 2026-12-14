@@ -597,14 +597,16 @@ object Demo {
         }
     }
 
-    /** Settings › AI cost in the demo: a week of sample numbers (one person, a Claude account on Max, a little
+    /** Settings › AI cost in the demo: a week of sample numbers (three people, a Claude account on Max, a little
      *  OpenRouter pay per use and a local model). */
     private fun usage(now: Long): String {
         val days = (7 downTo 0).map { i -> java.time.LocalDate.now(java.time.ZoneOffset.UTC).minusDays(i.toLong()).toString() }
         val perUse = listOf(0.2, 0.6, 0.0, 0.9, 0.4, 0.8, 0.3, 0.2)
-        fun share(id: String, label: String, cost: Double) = mapOf("id" to id, "label" to label, "cost" to cost, "share" to cost / 50.0)
+        // The work per day at API prices: it moves with what was done (the plan's fee would be flat).
+        val claude = listOf(31.0, 44.5, 27.2, 52.8, 38.1, 61.4, 22.9, 18.1)
+        fun share(id: String, label: String, cost: Double) = mapOf("id" to id, "label" to label, "cost" to cost, "share" to cost / 299.4)
         return encode(mapOf(
-            "from" to now - 7 * 86_400_000L, "to" to now, "days" to 7, "scope" to "mine",
+            "from" to now - 7 * 86_400_000L, "to" to now, "days" to 7, "scope" to "all",
             "total" to mapOf("cost" to 278.0, "paid" to 50.0, "perUse" to 3.4, "subscriptions" to 46.6, "calls" to 3120, "tokens" to 0),
             "fees" to listOf(mapOf("id" to "a1", "vendor" to "claude", "label" to "Claude subscription", "plan" to "max_20x", "planName" to "Max 20x", "source" to "api", "monthly" to 200.0, "inPeriod" to 46.6)),
             "feesEditable" to true,
@@ -614,10 +616,11 @@ object Demo {
                 mapOf("kind" to "openrouter", "label" to "OpenRouter", "paidAs" to "perUse", "cost" to 3.4, "perUse" to 3.4, "subscriptions" to 0.0, "share" to 0.068, "calls" to 180, "value" to 3.4),
                 mapOf("kind" to "ollama", "label" to "Ollama", "paidAs" to "local", "cost" to 0.0, "perUse" to 0.0, "subscriptions" to 0.0, "share" to 0.0, "calls" to 40, "value" to 0.0),
             ),
-            "perDay" to days.mapIndexed { i, d -> mapOf("day" to d, "cost" to 5.825 + perUse[i], "byProvider" to mapOf("claude" to 5.825, "openrouter" to perUse[i])) },
-            "perPerson" to listOf<Any>(),
-            "perTask" to listOf(share("demo:1", "Fix the login redirect", 21.4), share("demo:2", "Nightly dependency check", 12.9), share("demo:3", "Weekly report for Alex", 8.2),
-                share("demo:4", "Release notes 0.4", 4.1), share("demo:5", "Translate the onboarding", 2.3), share("demo:6", "Research vector stores", 1.1)),
+            "perDay" to days.mapIndexed { i, d -> mapOf("day" to d, "cost" to claude[i] + perUse[i], "byProvider" to mapOf("claude" to claude[i], "openrouter" to perUse[i])) },
+            "perPerson" to listOf(share("alex", "Alex", 160.0), share("sam", "Sam", 95.4), share("robin", "Robin", 44.0)),
+            "perTask" to listOf(share("demo:1", "Fix the login redirect", 120.0), share("demo:2", "Nightly dependency check", 70.0), share("demo:3", "Weekly report for Alex", 50.0),
+                share("demo:4", "Release notes 0.4", 30.0), share("demo:5", "Translate the onboarding", 20.0), share("demo:6", "Research vector stores", 9.4)),
+            "work" to 299.4,
             "otherAgents" to listOf<Any>(),
         ))
     }

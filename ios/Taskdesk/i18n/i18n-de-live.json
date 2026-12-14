@@ -469,5 +469,6 @@
  "Value at API prices": "Wert zu API-Preisen",
  "Limits are on AI providers ›": "Die Limits stehen unter KI-Anbieter ›",
  "Not counted: {agents}. They report no usage.": "Nicht gezählt: {agents}. Sie melden keine Nutzung.",
- "{share} of what you pay": "{share} deiner Kosten"
+ "{share} of what you pay": "{share} deiner Kosten",
+ "Plans count at API prices here, so each day shows how much was done; pay per use counts as paid.": "Tarife zählen hier zu API-Preisen, so zeigt jeder Tag, wie viel getan wurde; Kosten nach Nutzung zählen wie bezahlt."
 }

@@ -2,8 +2,10 @@
 // (GET /api/usage). Top to bottom: what you pay (plans + pay per use), by provider (one row per provider used or paid
 // for, with its plan picker where the plan is unknown), per day (stacked by provider), per person (admins on a shared
 // server) and per task. The split itself comes from the server (server/usagelog.ts `costSplit`), so the web and the
-// phone apps show the same numbers. Plans are each plan's list price spread over the days shown (server/fees.ts);
-// pay per use is the list price of those calls (OpenRouter, an API key, a custom endpoint); local models are free.
+// phone apps show the same numbers. What you pay: each plan's list price spread over the days shown (server/fees.ts)
+// plus pay per use (OpenRouter, an API key, a custom endpoint); local models are free. Per day, person and task show
+// the work in one measure instead: plan calls at their API price, pay per use as paid (a plan's fee is the same every
+// day and would say nothing about the day).
 import { keyAway } from "./surface.tsx";
 import { useEffect, useState, type ReactNode } from "react";
 import { api, type UsagePlanList, type UsageProvider, type UsageSummary, type UsageVendor } from "./api.ts";
@@ -40,9 +42,10 @@ const VENDOR_OF: Record<string, UsageVendor> = { claude: "claude", codex: "opena
 const COLORED = new Set(["claude", "codex", "antigravity", "openrouter", "anthropic", "ollama", "lmstudio"]);
 const pvColor = (kind: string) => (COLORED.has(kind) ? `var(--pv-${kind})` : "var(--ink-faint)"); // design-lint: allow the provider colours of web/css/ai-cost.css, one per kind
 
-const PAID_AS: Record<UsageProvider["paidAs"], { label: string; tone: "neutral" | "outline" | "ok" }> = {
+/** One badge style for all (neutral); only Local is green (free, on this computer or server). */
+const PAID_AS: Record<UsageProvider["paidAs"], { label: string; tone: "neutral" | "ok" }> = {
   subscription: { label: "Subscription", tone: "neutral" }, // i18n-ignore: translated where shown
-  perUse: { label: "Pay per use", tone: "outline" }, // i18n-ignore: translated where shown
+  perUse: { label: "Pay per use", tone: "neutral" }, // i18n-ignore: translated where shown
   mixed: { label: "Plan + per use", tone: "neutral" }, // i18n-ignore: translated where shown
   local: { label: "Local", tone: "ok" }, // i18n-ignore: translated where shown
 };
@@ -134,26 +137,32 @@ function ProviderRow({ p, s, onChange }: { p: UsageProvider; s: UsageSummary; on
   );
 }
 
-/** One bar per day, stacked by provider in the providers' order (biggest at the bottom); the day's split on hover. */
+/** One bar per day: the work of the day, stacked by provider in the providers' order (biggest at the bottom); the
+ *  day's split on hover. The bars stand in a plot area of their own above the day numbers, with 10 % headroom, so the
+ *  tallest day never touches the top and no bar reaches below the baseline. */
 function PerDay({ s }: { s: UsageSummary }) {
   const tr = useT();
   const rows = s.perDay;
   const order = s.providers.map((p) => p.kind);
   const label = (k: string) => s.providers.find((p) => p.kind === k)?.label ?? k;
-  const max = Math.max(...rows.map((d) => d.cost), 0) || 1;
+  const max = (Math.max(...rows.map((d) => d.cost), 0) || 1) * 1.1;
   const dense = rows.length > 14;
   return (
-    <div className={`aic-days ${dense ? "dense" : ""}`} role="img" aria-label={tr("What you paid per day, by provider")}>
+    <div className={`aic-days ${dense ? "dense" : ""}`} role="img" aria-label={tr("The work per day, by provider")}>
       {rows.map((d, i) => {
         const parts = order.filter((k) => (d.byProvider[k] ?? 0) > 0);
         const tip = [`${dayName(d.day)}: ${money(d.cost)}`, ...parts.map((k) => `${label(k)} ${money(d.byProvider[k])}`)].join(" · ");
         const n = Number(d.day.slice(8));
         return (
           <div key={d.day} className="aic-day" data-tip={tip}>
-            <span className="aic-stack" style={{ height: `${(d.cost / max) * 100}%` }}>
-              {parts.map((k) => (
-                <span key={k} style={{ flex: d.byProvider[k], background: pvColor(k) }} />
-              ))}
+            <span className="aic-plot">
+              {d.cost > 0 && (
+                <span className="aic-stack" style={{ height: `${(d.cost / max) * 100}%` }}>
+                  {parts.map((k) => (
+                    <span key={k} style={{ flexGrow: d.byProvider[k], background: pvColor(k) }} />
+                  ))}
+                </span>
+              )}
             </span>
             <span className="aic-day-n">{!dense || n === 1 || n % 7 === 1 || i === rows.length - 1 ? n : ""}</span>
           </div>
@@ -169,7 +178,7 @@ function ShareRow({ name, lead, share, cost, color, onOpen }: { name: string; le
     <>
       {lead}
       <span className="aic-row-name">{name}</span>
-      <Progress className="aic-row-bar" size="xs" value={share * 100} color={color} label={tr("{share} of what you pay", { share: pct(share) })} tip={tr("{share} of what you pay", { share: pct(share) })} />
+      <Progress className="aic-row-bar" size="xs" value={share * 100} color={color} label={tr("{share} of the work", { share: pct(share) })} tip={tr("{share} of the work", { share: pct(share) })} />
       <b className="aic-cost">{money(cost)}</b>
     </>
   );
@@ -233,6 +242,9 @@ export function UsagePage({ onOpenTask, onLimits }: { onOpenTask?: (id: string) 
   const notes = s ? planNotes(s) : [];
   const tasks = s?.perTask.filter((x) => x.cost > 0) ?? [];
   const people = s && s.scope === "all" && s.perPerson.length > 1 ? s.perPerson : [];
+  const work = s?.perDay.reduce((a, d) => a + d.cost, 0) ?? 0;
+  // One measure for Per day, Per person and Per task; this tip says which.
+  const workTip = tr("Plans count at API prices here, so each day shows how much was done; pay per use counts as paid.");
   const read = s ? [...new Set(s.fees.map((f) => f.vendor ?? "claude"))].map((v) => (s.plans[v]?.fetched ? tr("{source} (read {ago})", { source: s.plans[v].source, ago: ago(s.plans[v].fetched!) }) : s.plans[v]?.source ?? "")).filter(Boolean).join(", ") : "";
   return (
     <div className="aic">
@@ -293,20 +305,20 @@ export function UsagePage({ onOpenTask, onLimits }: { onOpenTask?: (id: string) 
               ))}
             </SetGroup>
           )}
-          {s.total.paid > 0 && (
-            <SetGroup title={tr("Per day")} tip={tr("Plans are spread evenly over the days; pay per use shows on the day of the call.")}>
+          {work > 0 && (
+            <SetGroup title={tr("Per day")} tip={workTip}>
               <PerDay s={s} />
             </SetGroup>
           )}
           {people.length > 0 && (
-            <SetGroup title={tr("Per person")}>
+            <SetGroup title={tr("Per person")} tip={workTip}>
               {people.map((p) => (
                 <ShareRow key={p.id} name={p.label} lead={<Avatar person={p.id === "unknown" ? null : p.id} size={20} />} share={p.share} cost={p.cost} color="var(--ink-muted)" />
               ))}
             </SetGroup>
           )}
           {tasks.length > 0 && (
-            <SetGroup title={tr("Per task")} tip={tr("Each task's part of what you pay: pay per use as charged, each plan split by how much of it the task used.")}>
+            <SetGroup title={tr("Per task")} tip={workTip}>
               {(allTasks ? tasks : tasks.slice(0, TASKS_FIRST)).map((x) => (
                 <ShareRow key={x.id} name={x.label} share={x.share} cost={x.cost} color="var(--ink-muted)" lead={s.scope === "all" && people.length > 0 && x.person ? <Avatar person={x.person} size={16} title={personName(x.person)} /> : undefined} onOpen={onOpenTask && !x.id.includes(":") ? () => onOpenTask(x.id) : undefined} />
               ))}

@@ -120,7 +120,11 @@ fun UsageReportScreen(
             if (sum.providers.isNotEmpty()) item {
                 Section(tr(U.BY_PROVIDER)) { sum.providers.forEach { ProviderLine(it, UsageRules.planUnknown(sum, it.kind)) } }
             }
-            if (sum.perDay.isNotEmpty() && sum.total.paid > 0) item { Section(tr(U.PER_DAY)) { DayChart(sum) } }
+            // Per day, Per person and Per task show the work in one measure (plan calls at API prices, pay per use as
+            // paid): a plan's fee is the same every day and would say nothing about the day.
+            if (sum.perDay.sumOf { it.cost } > 0) item {
+                Section(tr(U.PER_DAY), note = tr("Plans count at API prices here, so each day shows how much was done; pay per use counts as paid.")) { DayChart(sum) }
+            }
             val people = UsageRules.people(sum)
             if (people.isNotEmpty()) item { Section(tr(U.PER_PERSON)) { people.forEach { ShareLine(it) } } }
             val tasks = UsageRules.tasks(sum, allTasks)
@@ -212,7 +216,8 @@ private fun ShareLine(r: UsageSummary.Share, onClick: (() -> Unit)? = null) {
 @Composable
 private fun DayChart(s: UsageSummary) {
     val p = LocalPalette.current
-    val max = s.perDay.maxOfOrNull { it.cost }?.takeIf { it > 0 } ?: 1.0
+    // 10 % headroom: the tallest day never touches the top.
+    val max = (s.perDay.maxOfOrNull { it.cost }?.takeIf { it > 0 } ?: 1.0) * 1.1
     val order = s.providers.map { it.kind }
     val dense = s.perDay.size > 14
     Row(Modifier.fillMaxWidth().height(120.dp), horizontalArrangement = Arrangement.spacedBy(if (dense) 2.dp else 5.dp), verticalAlignment = Alignment.Bottom) {

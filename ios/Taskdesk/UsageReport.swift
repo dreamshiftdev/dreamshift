@@ -1,7 +1,7 @@
 import SwiftUI
 
-/// Settings › AI cost of the web (web/Usage.tsx) on the phone: what you pay (plans + pay per use), by provider, per day
-/// (stacked by provider), per person (admins on a shared server) and per task, from GET /api/usage (read only; admins
+/// Settings › AI cost of the web (web/Usage.tsx) on the phone: what you pay (plans + pay per use), by provider, and the
+/// work per day (stacked by provider), per person (admins on a shared server) and per task, from GET /api/usage (read only; admins
 /// see everyone, others their own tasks). The split comes from the server (server/usagelog.ts `costSplit`). Picking a
 /// Claude account's plan stays on the web. The pure parts (`UsageReport`) are tested in UsageReportTests.swift.
 struct UsageSummary: Codable {
@@ -213,8 +213,10 @@ struct UsageReportView: View {
                 ForEach(providers) { p in ProviderRow(p: p, unknown: UsageReport.planUnknown(s, kind: p.kind)) }
             }
         }
-        if let days = s.perDay, s.total.paid > 0, !days.isEmpty {
-            ReportGroup(title: tr(U.perDay)) { DayChart(s: s, days: days) }
+        // Per day, Per person and Per task show the work in one measure (plan calls at API prices, pay per use as paid):
+        // a plan's fee is the same every day and would say nothing about the day.
+        if let days = s.perDay, days.reduce(0, { $0 + $1.cost }) > 0 {
+            ReportGroup(title: tr(U.perDay), tip: tr("Plans count at API prices here, so each day shows how much was done; pay per use counts as paid.")) { DayChart(s: s, days: days) }
         }
         let people = UsageReport.people(s)
         if !people.isEmpty {
@@ -254,7 +256,10 @@ struct UsageReportView: View {
 
 private struct ReportGroup<Content: View>: View {
     let title: String
+    /// Something to check (plan prices): in the warn colour.
     var note: String? = nil
+    /// How to read the block, when it is not obvious: quiet.
+    var tip: String? = nil
     @ViewBuilder let content: Content
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -264,6 +269,7 @@ private struct ReportGroup<Content: View>: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .raisedCard()
             if let note { Label(note, systemImage: "exclamationmark.triangle").font(.caption).foregroundStyle(Palette.warn).fixedSize(horizontal: false, vertical: true) }
+            if let tip { Text(tip).font(.caption).foregroundStyle(Palette.inkFaint).fixedSize(horizontal: false, vertical: true) }
         }
     }
 }
@@ -328,7 +334,8 @@ private struct DayChart: View {
     let s: UsageSummary
     let days: [UsageSummary.Day]
     var body: some View {
-        let max = days.map(\.cost).max().flatMap { $0 > 0 ? $0 : nil } ?? 1
+        // 10 % headroom: the tallest day never touches the top.
+        let max = (days.map(\.cost).max().flatMap { $0 > 0 ? $0 : nil } ?? 1) * 1.1
         let order = (s.providers ?? []).map(\.kind)
         let dense = days.count > 14
         HStack(alignment: .bottom, spacing: dense ? 2 : 5) {
