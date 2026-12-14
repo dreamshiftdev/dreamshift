@@ -203,3 +203,12 @@ export function verifyPackageVersion(pkg, { technical, version, build }) {
   }
   return errors;
 }
+
+/** Verify an updated macOS app only when the updater completed, never after its explicit no-verdict exit. */
+export function verifyMacUpdate(result, verifyInstalled) {
+  if (result.error) throw result.error;
+  if (result.status === 77) return false;
+  if (result.status !== 0) throw new Error(`macOS auto-update check failed (exit ${result.status ?? result.signal})`);
+  verifyInstalled();
+  return true;
+}

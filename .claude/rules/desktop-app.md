@@ -35,3 +35,5 @@ The Windows app's first screen (no service of its own, no server set): the welco
 See also `multi-server` (the saved servers in `server.json`, File › Server, switching and removing).
 
 The Needs you sound (#1374): on a Mac whose default output device is also an input (a VM's virtual audio device, some USB interfaces and headsets), any sound Taskdesk or a program it starts plays (Web Audio, an `<audio>` element, `afplay`) makes macOS ask for the microphone. So `web/sound.ts` asks `taskdeskApp.soundAllowed()` first, and `electron/soundgate.cjs` says no there while the microphone is not granted (`system_profiler SPAudioDataType -json`, kept 30 s; every other computer: yes).
+
+The macOS smoke caller passes `--report-inconclusive` to `mac-update-check.sh`: GitHub rate limiting without a staged update exits 77, so only the updated-app checks are skipped with a warning. The target app was already checked. Standalone update workflows still get a warning and exit 0; real update failures and version mismatches after a completed update still fail (`verifyMacUpdate`, tested, #2726).

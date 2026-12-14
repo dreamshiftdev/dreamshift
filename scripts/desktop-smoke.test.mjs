@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
@@ -14,6 +14,7 @@ import {
   parseVersionTuple,
   releaseArch,
   selectReleasePair,
+  verifyMacUpdate,
   verifyPackageVersion,
   verifySmokeResult,
 } from './desktop-smoke-lib.mjs';
@@ -235,4 +236,59 @@ test('a bridge release is its own kind: its app follows the v… releases', asyn
   const bridge = parseReleaseInfo({ tag_name: 'desktop-v0.5.230', name: 'Taskdesk desktop bridge (0.5.230)', body: 'For apps from before.\n\n<!-- bridge -->\n', assets: [] });
   assert.equal(bridge.kind, 'bridge');
   assert.equal(parseReleaseInfo({ tag_name: 'desktop-v0.5.198', name: 'Taskdesk desktop 0.5.0 (build 198)', body: 'Notes', assets: [] }).kind, 'legacy');
+});
+
+
+test('macOS rate limiting leaves an old install inconclusive, not a version mismatch (#2726)', () => {
+  const target = { technical: '0.5.218', version: '0.5.0', build: 218 };
+  const old = { version: '0.5.210', taskdesk: { version: '0.5.0', build: 210 } };
+  let verified = 0;
+  const verify = (pkg) => () => {
+    verified++;
+    const errors = verifyPackageVersion(pkg, target);
+    if (errors.length) throw new Error(errors.join('; '));
+  };
+  assert.equal(verifyMacUpdate({ status: 77 }, verify(old)), false);
+  assert.equal(verified, 0, 'the old app must not be checked as an updated app');
+  assert.throws(() => verifyMacUpdate({ status: 0 }, verify(old)), /version .* !==/);
+  assert.equal(verifyMacUpdate({ status: 0 }, verify({ ...old, version: '0.5.218', taskdesk: { version: '0.5.0', build: 218 } })), true);
+  assert.equal(verified, 2);
+});
+
+test('macOS update failures, signals and launch errors still fail the smoke check', () => {
+  const verify = () => assert.fail('must not verify an app after a failed update check');
+  assert.throws(() => verifyMacUpdate({ status: 1 }, verify), /exit 1/);
+  assert.throws(() => verifyMacUpdate({ status: null, signal: 'SIGTERM' }, verify), /SIGTERM/);
+  const error = new Error('could not start bash');
+  assert.throws(() => verifyMacUpdate({ error, status: null }, verify), (err) => err === error);
+});
+
+
+test('the updater reports no verdict only for an unstaged, rate-limited check', { skip: process.platform === 'win32' }, (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'desktop-verdict-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const script = readFileSync(new URL('./mac-update-check.sh', import.meta.url), 'utf8');
+  // Run only the log-verdict branch: the full script installs into /Applications and belongs on CI runners.
+  const start = script.indexOf('  if ! grep -q "Detected this as an install request"');
+  const end = script.indexOf('  ok "update downloaded"', start);
+  assert.ok(start > 0 && end > start);
+  const branch = script.slice(start, end);
+  const probe = (log, report = '1', staged = '') => {
+    writeFileSync(join(dir, 'app.log'), log);
+    writeFileSync(join(dir, 'ShipIt_stderr.log'), staged);
+    return spawnSync('bash', ['-c', `set -euo pipefail
+HOLDER=""
+fail() { echo "FAIL: $*" >&2; exit 1; }
+${branch}`], {
+      env: { ...process.env, APPLOG: join(dir, 'app.log'), CACHE: dir, REPORT_INCONCLUSIVE: report },
+      encoding: 'utf8',
+    });
+  };
+  const limited = probe('GitHub answered 403');
+  assert.equal(limited.status, 77, limited.stderr);
+  assert.match(limited.stdout, /no verdict/);
+  assert.equal(probe('GitHub answered 403', '0').status, 0, 'standalone workflows keep warning-only success');
+  assert.equal(probe('network timeout').status, 1);
+  assert.equal(probe('GitHub answered 403\n[update] new version').status, 1);
+  assert.equal(probe('GitHub answered 403', '1', 'Detected this as an install request').status, 0);
 });

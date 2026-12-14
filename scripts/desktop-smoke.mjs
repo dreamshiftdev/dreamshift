@@ -25,6 +25,7 @@ import {
   parseSmokeOutput,
   releaseArch,
   selectReleasePair,
+  verifyMacUpdate,
   verifyPackageVersion,
   verifySmokeResult,
 } from './desktop-smoke-lib.mjs';
@@ -198,12 +199,15 @@ async function runMac({ target, previous, serverUrl, workDir }) {
 
   if (!SKIP_UPDATE && previous) {
     console.log(`--- macOS auto-update: ${previous.tag} → ${target.tag} (${CHANNEL})`);
-    run('bash', [path.join(ROOT, 'scripts', 'mac-update-check.sh'), previous.tag, CHANNEL, '--expect', target.technical], {
+    const update = spawnSync('bash', [path.join(ROOT, 'scripts', 'mac-update-check.sh'), previous.tag, CHANNEL, '--expect', target.technical, '--report-inconclusive'], {
       stdio: 'inherit',
     });
-    const updatedApp = '/Applications/Taskdesk.app';
-    checkInstalledPkg(path.join(updatedApp, 'Contents', 'Resources', 'app', 'package.json'), target, 'macOS updated');
-    smokeAgainstServer(path.join(updatedApp, 'Contents', 'MacOS', 'Taskdesk'), [], { serverUrl, target, workDir, label: 'macOS updated' });
+    const completed = verifyMacUpdate(update, () => {
+      const updatedApp = '/Applications/Taskdesk.app';
+      checkInstalledPkg(path.join(updatedApp, 'Contents', 'Resources', 'app', 'package.json'), target, 'macOS updated');
+      smokeAgainstServer(path.join(updatedApp, 'Contents', 'MacOS', 'Taskdesk'), [], { serverUrl, target, workDir, label: 'macOS updated' });
+    });
+    if (!completed) console.log('::warning::macOS auto-update inconclusive; target app smoke passed, updated app checks skipped');
   }
 }
 
