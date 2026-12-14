@@ -96,12 +96,13 @@ before(() => {
   fs.writeFileSync(
     path.join(dir, 'taskdesk-as'),
     `#!/bin/bash
+# valid_tz: a wrapper that takes --env TZ (runas.ts wrapperHasTz)
 L='${log}'
 cmd=$1; shift
 if [ "$cmd" = stop ]; then echo "$*" >> "$L/stop"; exit 0; fi
 user=$1 mode=$2 unit=$3; shift 3
 n=0 cwd=
-while [ "$1" != -- ]; do case "$1" in --secrets) n=$2; shift 2 ;; --cwd) cwd=$2; shift 2 ;; *) shift 2 ;; esac; done
+while [ "$1" != -- ]; do case "$1" in --secrets) n=$2; shift 2 ;; --cwd) cwd=$2; shift 2 ;; --env) echo "$2" >> "$L/env"; shift 2 ;; *) shift 2 ;; esac; done
 shift
 printf '%s\\n' "$user" "$mode" "$unit" "$cwd" > "$L/who"
 : > "$L/secrets"
@@ -137,6 +138,7 @@ test('the Codex SDK runs a turn as the owner through codexas.ts and the wrapper'
     TASKDESK_CODEX_UNIT: 'td-task-abc',
     TASKDESK_CODEX_CWD: '/home/td-alice/project',
     TASKDESK_MCP_TOKEN: 'mcp-task-token',
+    TZ: 'America/Los_Angeles',
   };
   const codex = new Codex({ codexPathOverride: path.join(here, 'codexas.ts'), apiKey: 'sk-owner', env });
   const thread = codex.startThread({ workingDirectory: '/home/td-alice/project', skipGitRepoCheck: true, model: 'gpt-test' });
@@ -151,6 +153,8 @@ test('the Codex SDK runs a turn as the owner through codexas.ts and the wrapper'
   assert.match(argv, /^exec$/m);
   assert.match(argv, /^gpt-test$/m);
   assert.ok(!argv.includes('sk-owner') && !argv.includes('mcp-task-token'));
+  // The person's zone (#2864) goes on to the wrapper.
+  assert.equal(fs.readFileSync(path.join(log, 'env'), 'utf8'), 'TZ=America/Los_Angeles\n');
 });
 
 test('codexas.ts refuses without a person to run as', async () => {

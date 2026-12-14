@@ -24,11 +24,13 @@ const secrets: Record<string, string> = {
   ...(env.CODEX_API_KEY ? { CODEX_API_KEY: env.CODEX_API_KEY } : {}),
   ...(env.TASKDESK_MCP_TOKEN ? { TASKDESK_MCP_TOKEN: env.TASKDESK_MCP_TOKEN } : {}),
 };
+// The person's zone (#2864, runner.ts codexEnv), never into an incognito box; an older wrapper drops it (runas.ts).
+const tzEnv: Record<string, string> = env.TZ && !box ? { TZ: env.TZ } : {};
 
 if (env.TASKDESK_CODEX_RELAY === '1' && unit && !box) {
   let rc: ReturnType<typeof engineRelay>;
   try {
-    rc = engineRelay({ linuxUser: user }, 'codex', process.argv.slice(2), { cwd, unit, secrets, ...(account ? { account } : {}), ...(sharedFrom ? { sharedFrom } : {}), onStderr: (d) => process.stderr.write(d) });
+    rc = engineRelay({ linuxUser: user }, 'codex', process.argv.slice(2), { cwd, unit, env: tzEnv, secrets, ...(account ? { account } : {}), ...(sharedFrom ? { sharedFrom } : {}), onStderr: (d) => process.stderr.write(d) });
   } catch (e) {
     process.stderr.write(`codexas: ${(e as Error).message}\n`);
     process.exit(2);
@@ -66,7 +68,7 @@ function start() {
   try {
     child = box
       ? runAs({ linuxUser: user }, 'incognito', process.argv.slice(2), { cwd, unit, secrets, box, engine: 'codex' })
-      : runAs({ linuxUser: user }, 'codex', process.argv.slice(2), { cwd, unit, secrets, ...(account ? { account } : {}), ...(sharedFrom ? { sharedFrom } : {}) });
+      : runAs({ linuxUser: user }, 'codex', process.argv.slice(2), { cwd, unit, env: tzEnv, secrets, ...(account ? { account } : {}), ...(sharedFrom ? { sharedFrom } : {}) });
   } catch (e) {
     process.stderr.write(`codexas: ${(e as Error).message}\n`);
     process.exit(2);
