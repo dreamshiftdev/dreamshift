@@ -107,7 +107,12 @@ const unquote = (v) => {
   if ((v.startsWith('"') && v.endsWith('"')) || (v.startsWith("'") && v.endsWith("'"))) return v.slice(1, -1).replace(/\\"/g, '"')
   return v
 }
-const yamlValue = (v) => (/^[\w./@~ -]*$/.test(v) && !/^\s|\s$/.test(v) && v !== '' ? v : JSON.stringify(v))
+// Plain scalars YAML would read as something else: indicators at the start, null/booleans, numbers and dates.
+const YAML_AMBIGUOUS = /^(?:[-@`]|~$|null$|true$|false$|yes$|no$|on$|off$|\.{3}$|[+-]?(?:\d|\.\d))/i
+const yamlValue = (v) => {
+  const s = String(v)
+  return /^[\w./@~ -]*$/.test(s) && !/^\s|\s$/.test(s) && s !== '' && !YAML_AMBIGUOUS.test(s) ? s : JSON.stringify(s)
+}
 
 /** { name, description, type, updated, source, project }, body → the file's text. */
 export function renderNote(meta, body) {

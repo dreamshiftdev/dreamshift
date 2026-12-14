@@ -56,6 +56,15 @@ test('a backslash reads back as it was saved, so saving a note as read never dou
   assert.equal(parseNote('---\nname: x\ndescription: "C:\\Users\\x"\n---\nB').meta.description, 'C:\\Users\\x')
 })
 
+test('frontmatter quotes values a YAML reader would take for something else', () => {
+  for (const description of ['@home', '- check the logs', 'yes', 'null', '2026-12-14', '~', '123']) {
+    const text = renderNote({ name: 'a', description, type: 'reference' }, 'Body')
+    assert.match(text, /^description: "/m, description)
+    assert.equal(parseNote(text).meta.description, description)
+  }
+  assert.match(renderNote({ name: 'a', description: 'plain words', type: 'reference' }, 'Body'), /^description: plain words$/m)
+})
+
 test('save: creates a note and its index line; the same name updates; the Why goes in', () => {
   const { store } = fresh()
   const r = store.save(fb, { now: Date.parse('2026-12-07T10:00:00Z') })
