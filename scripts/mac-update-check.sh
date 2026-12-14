@@ -187,7 +187,7 @@ while time.time() < end:
 ' "$MESH_PORT" &
   HOLDER=$!
 fi
-if [ $UPDATE_NOW = 1 ]; then
+if [ $UPDATE_NOW = 1 ] && [ "$UPDATE" = yes ]; then
   # Update Now from the app's own menu (Taskdesk › Update Now, ⇧U: with a downloaded update quitAndInstall), as the person does.
   clicked=$(osascript <<'APPLESCRIPT' 2>&1 || true
 tell application "System Events"
@@ -210,6 +210,9 @@ APPLESCRIPT
   [ "$clicked" = clicked ] || fail "could not pick Update Now in the app's menu: $clicked"
   ok "picked Update Now"
 else
+  if [ $UPDATE_NOW = 1 ]; then
+    echo "::warning::Update Now restart not exercised: no newer build is available to this app; checking it with a normal quit"
+  fi
   osascript -e "tell application id \"$ID\" to quit" || true
 fi
 for _ in $(seq 1 60); do [ "$(running)" = 0 ] && break; sleep 0.5; done

@@ -292,3 +292,30 @@ ${branch}`], {
   assert.equal(probe('GitHub answered 403\n[update] new version').status, 1);
   assert.equal(probe('GitHub answered 403', '1', 'Detected this as an install request').status, 0);
 });
+
+
+test('Update Now requires a newer build; an unchanged app gets the normal quit check', { skip: process.platform === 'win32' }, () => {
+  const script = readFileSync(new URL('./mac-update-check.sh', import.meta.url), 'utf8');
+  const start = script.indexOf('if [ $UPDATE_NOW = 1 ]', script.indexOf('# 2. Quit'));
+  const end = script.indexOf('for _ in $(seq 1 60);', start);
+  assert.ok(start > 0 && end > start);
+  const branch = script.slice(start, end);
+  const probe = (update, updateNow) => spawnSync('bash', ['-c', `set -euo pipefail
+# Stub UI automation: this test never opens or quits an actual app.
+osascript() {
+  if [ "\${1:-}" = -e ]; then echo plain-quit; else cat >/dev/null; echo clicked; fi
+}
+ok() { echo "ok: $*"; }
+fail() { echo "FAIL: $*" >&2; exit 1; }
+${branch}`], {
+    env: { ...process.env, UPDATE: update, UPDATE_NOW: updateNow, ID: 'test.app' },
+    encoding: 'utf8',
+  });
+  for (const [update, updateNow, menu] of [['yes', '1', true], ['no', '1', false], ['yes', '0', false], ['no', '0', false]]) {
+    const result = probe(update, updateNow);
+    assert.equal(result.status, 0, result.stderr);
+    assert.equal(result.stdout.includes('picked Update Now'), menu, `${update}/${updateNow}`);
+    assert.equal(result.stdout.includes('plain-quit'), !menu, `${update}/${updateNow}`);
+    if (update === 'no' && updateNow === '1') assert.match(result.stdout, /not exercised/);
+  }
+});
