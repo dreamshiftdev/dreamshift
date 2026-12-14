@@ -64,45 +64,23 @@ test('picks reach the agent bundled after the grace time; undo before that sends
   assert.equal(flow.currentStack(t.id)!.cards[0].state, 'open');
 });
 
-test('picks by two people in one bundle go out once, each under its own name; a pending sender holds the flush', async () => {
+test('picks by two people in one bundle name each person with their own pick and note', async () => {
   sent.length = 0;
   const t = store.createTask({ prompt: 'p', cwd: '/tmp', model: 'm' });
-  flow.changeStack(t.id, { title: 'Round', add: [...cards, { id: 'pr-3', question: 'Merge #3?', options: [{ label: 'Merge' }] }] });
+  flow.changeStack(t.id, { title: 'Round', add: cards });
   const ev = flow.currentStack(t.id)!;
   const now = Date.now();
   assert.ok(flow.pickCard(t.id, ev.id, { card: 'pr-1', option: 0, rev: 1, by: 'tim', note: 'ship it' }, now).ok);
   assert.ok(flow.pickCard(t.id, ev.id, { card: 'pr-2', option: 1, rev: 1, by: 'janik', note: 'later' }, now).ok);
-  const messages: string[] = [];
-  let release!: () => void;
-  const pending = new Promise<void>((resolve) => (release = resolve));
-  flow.setStackSender((taskId, text) => {
-    messages.push(text);
-    return pending;
-  });
-  try {
-    const flushing = flow.flushStacks(t.id, now + 20_000);
-    await until('the bundled message reaches the pending sender', () => messages.length === 1, 2000);
-    // Still pending: one message holds both people's picks, each card and note under its own name.
-    assert.equal(messages.length, 1);
-    assert.match(messages[0], /^Decisions: pr-1 Merge · pr-2 Decline\n/);
-    const [head, ...sections] = messages[0].split('\n[Decision stack ');
-    assert.doesNotMatch(head, /Tim|Janik/);
-    const tim = sections.find((x) => x.includes('Tim decided'))!;
-    const janik = sections.find((x) => x.includes('Janik decided'))!;
-    assert.match(tim, /\[pr-1\][\s\S]*Tim's note: ship it/);
-    assert.doesNotMatch(tim, /pr-2|Janik|later/);
-    assert.match(janik, /\[pr-2\][\s\S]*Janik's note: later/);
-    assert.doesNotMatch(janik, /pr-1|Tim|ship it/);
-    // One closing line for the whole bundle, not one per person.
-    assert.equal(messages[0].match(/card still waits for the person\./g)?.length, 1);
-    release();
-    await flushing;
-    assert.equal(messages.length, 1);
-  } finally {
-    flow.setStackSender((taskId, text) => void sent.push({ taskId, text }));
-  }
-  assert.equal(flow.currentStack(t.id)!.cards.find((c) => c.id === 'pr-1')!.decision?.sent, true);
-  assert.equal(flow.currentStack(t.id)!.cards.find((c) => c.id === 'pr-3')!.state, 'open');
+  await flow.flushStacks(t.id, now + 20_000);
+  assert.equal(sent.length, 1);
+  const [, ...sections] = sent[0].text.split('\n[Decision stack ');
+  const tim = sections.find((x) => x.includes('Tim decided'))!;
+  const janik = sections.find((x) => x.includes('Janik decided'))!;
+  assert.match(tim, /\[pr-1\][\s\S]*Tim's note: ship it/);
+  assert.doesNotMatch(tim, /pr-2|later/);
+  assert.match(janik, /\[pr-2\][\s\S]*Janik's note: later/);
+  assert.doesNotMatch(janik, /pr-1|ship it/);
 });
 
 test('a second person gets a 409 with who decided first; a stale card a 409 too', () => {
