@@ -744,11 +744,23 @@ export async function syncSlack(src, c, { fetcher = fetch, now = Date.now() } = 
 /** One conversation's messages as the sync reads them: a thread's replies, or a DM's newest messages with the
  *  sub-thread replies of its newest messages (Slack's history leaves them out), so an answer given in a thread shows
  *  under its message and the DM counts as answered. */
+async function slackReplies(fetcher, token, channel, ts) {
+  const out = []
+  let cursor
+  for (let page = 0; page < 10; page++) {
+    const r = await slackCall(fetcher, token, 'conversations.replies', { channel, ts, limit: 50, ...(cursor ? { cursor } : {}) })
+    out.push(...(r.messages ?? []))
+    cursor = r.response_metadata?.next_cursor
+    if (!cursor) break
+  }
+  return out
+}
+
 async function slackMessages(fetcher, token, cv) {
-  const r = cv.thread
-    ? await slackCall(fetcher, token, 'conversations.replies', { channel: cv.channel.id, ts: cv.thread, limit: 50 })
-    : await slackCall(fetcher, token, 'conversations.history', { channel: cv.channel.id, limit: 20 })
-  const msgs = (r.messages ?? []).filter(m => m.ts && (m.text || m.files || m.attachments?.length))
+  const raw = cv.thread
+    ? await slackReplies(fetcher, token, cv.channel.id, cv.thread)
+    : ((await slackCall(fetcher, token, 'conversations.history', { channel: cv.channel.id, limit: 20 })).messages ?? [])
+  const msgs = raw.filter(m => m.ts && (m.text || m.files || m.attachments?.length))
   if (!cv.thread)
     for (const root of msgs.filter(m => Number(m.reply_count) > 0).sort((a, b) => Number(b.ts) - Number(a.ts)).slice(0, DM_THREADS)) {
       const rr = await slackCall(fetcher, token, 'conversations.replies', { channel: cv.channel.id, ts: root.ts, limit: 50 })
