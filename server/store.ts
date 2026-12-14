@@ -449,30 +449,14 @@ function writeFailed(e: unknown) {
 export const writeProblem = () => lastWriteError || null;
 
 function writeEventLines(taskId: string, lines: string) {
-  const file = eventsFile(taskId);
-  let sizeBefore: number | null = null;
   try {
-    try {
-      sizeBefore = fs.statSync(file).size;
-    } catch {
-      sizeBefore = 0;
-    }
     // A failed append may have left half a line: start on a new line, the loader skips the broken one.
     const text = broken.has(taskId) ? `\n${lines}` : lines;
     broken.add(taskId);
-    fs.appendFileSync(file, text);
+    fs.appendFileSync(eventsFile(taskId), text);
     broken.delete(taskId);
     unwritten.delete(taskId);
   } catch (e) {
-    // Roll back any partial write so the next retry does not leave duplicate lines on disk.
-    if (sizeBefore !== null) {
-      try {
-        fs.truncateSync(file, sizeBefore);
-        broken.delete(taskId);
-      } catch {
-        // If truncate fails too, broken keeps the next retry on a fresh line and loadEvents deduplicates by id.
-      }
-    }
     writeFailed(e);
   }
 }
@@ -842,9 +826,10 @@ function storedEvents(taskId: string): ChatEvent[] {
         if (ev) Object.assign(ev, rec.fields);
         // A field patched to undefined is left out of the JSON line: `unset` names it, so it goes on reading too.
         if (ev && Array.isArray(rec.unset)) for (const k of rec.unset) delete (ev as unknown as Record<string, unknown>)[k];
-      } else if (!rec.id || !seen.has(rec.id)) {
+      } else if (!seen.has(rec.id)) {
+        // A failed append's retry writes lines that already reached the disk again: the first copy wins.
         list.push(rec);
-        if (rec.id) seen.set(rec.id, rec);
+        seen.set(rec.id, rec);
       }
     }
   }
