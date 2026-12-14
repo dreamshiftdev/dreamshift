@@ -138,6 +138,10 @@ export const UNDO_TABLE: Record<string, Entry> = {
   usagePlan: { what: () => t("Set an account's plan"), why: () => t("Pick the plan again on the Usage page.") },
   // Server
   setServerUpdate: { what: () => t("Changed server updates"), why: () => t("An update cannot be taken back; change the setting again.") },
+  // Team changes server access or issues a one-time credential.
+  setPersonAdmin: { what: () => t("Changed a person's role"), why: SECURITY },
+  removePerson: { what: () => t("Removed a person from the server"), why: SECURITY },
+  newInvite: { what: () => t("Made an invite link"), why: SECURITY },
   // WhatsApp
   whatsappLink: { what: () => t("Linked WhatsApp"), why: () => t("Unlink it in Settings › Chat apps › WhatsApp.") },
   whatsappUnlink: { what: () => t("Unlinked WhatsApp"), why: () => t("Link it again with a new QR code.") },
@@ -197,6 +201,7 @@ export const UNDO_TABLE: Record<string, Entry> = {
   loginAgain: { what: () => t("Signed in again"), why: SECRET },
   loginDevice: { what: () => t("Signed in again"), why: SECRET },
   setConnectorLevel: { what: () => t("Changed a connector's level"), why: () => t("Set it again in Connectors.") },
+  githubLogout: { what: () => t("Signed out of GitHub"), why: () => t("Sign in again in Settings › Connectors › GitHub.") },
   // The GitHub App of the sign-in: a change drops the old app's token, so going back needs a new sign-in too.
   setGithubApp: { what: () => t("Changed the GitHub App"), why: () => t("Set the other app again in Settings › Connectors › GitHub and sign in again.") },
   // Server browser

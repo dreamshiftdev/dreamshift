@@ -236,12 +236,11 @@ export async function cancelSend(person: string | null, id: string): Promise<Out
   if (!item) throw new Error('No such send');
   if (item.state === 'cancelled') return item;
   if (item.state !== 'waiting') throw new Error(item.state === 'sending' ? 'It is going out right now.' : 'It went out already.');
-  // One synchronous step from the check to the write: the clock cannot fire it in between.
-  item.state = 'cancelled';
-  item.cancelledAt = clock();
-  save(person, data);
-  await giveBack(person, item);
-  return item;
+  // Keep the cached waiting item intact if persisting the cancellation fails, and update it atomically before the clock can fire.
+  const cancelled: OutItem = { ...item, state: 'cancelled', cancelledAt: clock() };
+  save(person, { ...data, items: data.items.map((i) => (i === item ? cancelled : i)) });
+  await giveBack(person, cancelled);
+  return cancelled;
 }
 
 /** Undo of a Cancel (a send later only): it waits again, at its time (a time that passed: now). */

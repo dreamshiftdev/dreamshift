@@ -90,6 +90,17 @@ test('number formats: dates, times, decimals, thousands, percent, currency', () 
   assert.equal(formatNumber(0.5, '0.00'), '0.50', 'one 0 pads nothing');
   assert.equal(formatNumber(0.1 + 0.2, undefined), '0.3');
   assert.equal(formatNumber(1.5, '[h]:mm'), '36:00');
+  // Rounded as Excel shows it: the number read to 15 significant digits, a half up (toFixed rounded the binary number,
+  // and 1.005 is 1.00499999999999989… there). Optional decimals and the exponent's digits as the format says.
+  assert.equal(formatNumber(1.005, '0.00'), '1.01');
+  assert.equal(formatNumber(2.675, '#,##0.00'), '2.68');
+  assert.equal(formatNumber(-2.675, '"$"#,##0.00'), '-$2.68');
+  assert.equal(formatNumber(0.285, '0%'), '29%');
+  assert.equal(formatNumber(1.25, '0.0#'), '1.25');
+  assert.equal(formatNumber(1.5, '0.0#'), '1.5');
+  assert.equal(formatNumber(12345, '0.00E+00'), '1.23E+04');
+  assert.equal(formatNumber(0.000123, '0.00E+00'), '1.23E-04');
+  assert.equal(formatNumber(9.995, '0.00E+00'), '1.00E+01');
 });
 
 test('columns, CSV and links', () => {
@@ -294,4 +305,18 @@ test('a picture on every slide goes into the page once', () => {
 
 test('docx: embedded HTML (altChunk) is not rendered', () => {
   assert.ok(docxPage('a.docx', '/L/', '').includes('renderAltChunks:false'));
+});
+
+test('pptx: a chart frame is drawn from its chart part as an SVG', () => {
+  const C = 'xmlns:c="c" xmlns:a="a"';
+  const buf = zip({
+    'ppt/presentation.xml': `<p:presentation xmlns:p="p" xmlns:r="${R}"><p:sldIdLst><p:sldId id="256" r:id="rId2"/></p:sldIdLst><p:sldSz cx="12192000" cy="6858000"/></p:presentation>`,
+    'ppt/_rels/presentation.xml.rels': `<Relationships><Relationship Id="rId2" Type="${R}/slide" Target="slides/slide1.xml"/></Relationships>`,
+    'ppt/slides/slide1.xml': `<p:sld xmlns:p="p" xmlns:a="a" xmlns:r="${R}" xmlns:c="c"><p:cSld><p:spTree><p:graphicFrame><p:xfrm><a:off x="0" y="0"/><a:ext cx="6096000" cy="3429000"/></p:xfrm><a:graphic><a:graphicData><c:chart r:id="rId5"/></a:graphicData></a:graphic></p:graphicFrame></p:spTree></p:cSld></p:sld>`,
+    'ppt/slides/_rels/slide1.xml.rels': `<Relationships><Relationship Id="rId5" Type="${R}/chart" Target="../charts/chart1.xml"/></Relationships>`,
+    'ppt/charts/chart1.xml': `<c:chartSpace ${C}><c:chart><c:plotArea><c:lineChart><c:ser><c:val><c:numRef><c:numCache><c:ptCount val="3"/><c:pt idx="0"><c:v>1</c:v></c:pt><c:pt idx="1"><c:v>3</c:v></c:pt><c:pt idx="2"><c:v>2</c:v></c:pt></c:numCache></c:numRef></c:val></c:ser></c:lineChart></c:plotArea></c:chart></c:chartSpace>`,
+  });
+  const html = pptxPage('d.pptx', buf, '');
+  assert.ok(html.includes('class="sh chart" style="left:0%;top:0%;width:50%;height:50%"'));
+  assert.ok(html.includes('<svg class="chart"') && html.includes('<path d="M'), 'the line of the series');
 });

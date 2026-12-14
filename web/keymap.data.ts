@@ -289,7 +289,7 @@ export const KEYMAP: KeyAction[] = [
   { id: 'taskdesk.clipboard-copy', group: 'Taskdesk', label: 'Copy the text an agent sent to your clipboard', keys: [], fixed: '⌥⇧C', note: 'the Copy offer at the top, in a browser' },
   { id: 'taskdesk.settings-search', group: 'Taskdesk', label: 'Search all settings (in Settings; / too)', keys: ['⌘F', '/'], where: SETTINGS },
   { id: 'taskdesk.mine', group: 'Taskdesk', label: 'Mine / Everyone', keys: ['O'], when: 'multiplayer' },
-  { id: 'taskdesk.only-mine', group: 'Taskdesk', label: 'Only my tasks', keys: ['⇧O'], when: 'multiplayer' },
+  { id: 'taskdesk.only-mine', group: 'Taskdesk', label: 'Only my sessions', keys: ['⇧O'], when: 'multiplayer' },
   { id: 'taskdesk.providers', group: 'Taskdesk', label: 'AI providers', keys: ['⇧A'] },
   { id: 'taskdesk.connectors', group: 'Taskdesk', label: 'Connectors', keys: ['⇧M'] },
   { id: 'taskdesk.places', group: 'Taskdesk', label: 'Places: {here} or another machine', keys: ['⇧P'], params: { here: 'here' } },

@@ -684,6 +684,8 @@ export function placeClaudeToken(): Promise<string | null> {
 }
 
 let ghCache: { at: number; token: string | null } | null = null;
+/** After a GitHub sign-in or sign-out: new sessions read gh's token again instead of a copy from before. */
+export const forgetGhToken = () => void (ghCache = null);
 /** The GitHub CLI login of this Mac (null without one). */
 export function placeGhToken(): string | null {
   if (ghCache && Date.now() - ghCache.at < 10 * 60_000) return ghCache.token;

@@ -391,3 +391,19 @@ test('a failed restore leaves a cancelled send cancelled', async () => {
   assert.equal(sent.length, before);
   assert.equal(out.readOut(null).items.find((i) => i.id === key)?.state, 'cancelled');
 });
+
+test('a failed cancel leaves the send waiting, so the retry saves the cancellation (#2446)', async () => {
+  const key = 'cancel-retry-failure';
+  const id = await thread('cancel-retry');
+  await out.createSend(null, { key, kind: 'reply', thread: id, body: { text: 'Cancel me on retry.' }, sendAt: now + 60_000 });
+  const tmp = path.join(dir, 'data', `inbox-out.json.${process.pid}.tmp`);
+  fs.mkdirSync(tmp); // the save cannot write
+  try {
+    assert.equal((await api('POST', `/api/inbox/outbox/${key}/cancel`)).status, 400);
+  } finally {
+    fs.rmdirSync(tmp);
+  }
+  assert.equal((await api('POST', `/api/inbox/outbox/${key}/cancel`)).status, 200);
+  out.resetOutboxCache();
+  assert.equal(out.readOut(null).items.find((i) => i.id === key)?.state, 'cancelled');
+});
