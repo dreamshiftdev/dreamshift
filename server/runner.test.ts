@@ -394,7 +394,7 @@ test('recover: a Codex turn attached again records the owner\'s place', async (t
   assert.deepEqual(store.getEvents(task.id).filter(e => e.kind === 'error'), []);
 });
 
-for (const scenario of ['primary', 'second', 'switch', 'restart'] as const) test(`Codex records each model response from the turn's own account (${scenario})`, async (t) => {
+for (const scenario of ['primary', 'second', 'switch', 'restart', 'fresh'] as const) test(`Codex records each model response from the turn's own account (${scenario})`, async (t) => {
   const { flushUsage, loadRows } = await import('./usagelog.ts');
   const { sharedSourceUser } = await import('./providers.ts');
   const { providerShares } = await import('./providersharing.ts');
@@ -447,7 +447,9 @@ for (const scenario of ['primary', 'second', 'switch', 'restart'] as const) test
   const started = Date.now();
   const turns = [[['gpt-test', 100, 30, 5, 8], ['gpt-small', 20, 0, 0, 2]], [['gpt-test', 60, 20, 0, 4]]] as const;
   let input = 0, cached = 0, written = 0, output = 0;
-  for (const responses of shared ? turns.slice(0, 1) : turns) {
+  const mainThread = randomUUID();
+  if (scenario === 'fresh') store.updateTask(task.id, { sessionId: mainThread, sessionProvider: id, freshRun: { jobId: 'job-1', sessionId: null, lastUuid: null, startedAt: started } });
+  for (const responses of shared || scenario === 'fresh' ? turns.slice(0, 1) : turns) {
     const turnId = randomUUID();
     for (const [model, input_tokens, cached_input_tokens, cache_write_input_tokens, output_tokens] of responses) {
       input += input_tokens;
@@ -463,7 +465,10 @@ for (const scenario of ['primary', 'second', 'switch', 'restart'] as const) test
       require('node:readline').createInterface({input: process.stdin}).on('line', line => {
         const {id, method, params} = JSON.parse(line);
         if (method === 'initialize') reply({id, result: {}});
-        if (params?.threadId !== ${JSON.stringify(threadId)}) return;
+        if (params?.threadId !== ${JSON.stringify(threadId)}) {
+          if (params?.threadId && id != null) reply({id, error: {code: -32602, message: 'Unknown thread'}});
+          return;
+        }
         if (method === 'thread/resume') {
           reply({id, result: {thread: {id: params.threadId, path: ${JSON.stringify(file)}}}});
           reply({method: 'thread/tokenUsage/updated', params: {threadId: params.threadId, tokenUsage: {last: {totalTokens: 10}, modelContextWindow: 100}}});
@@ -479,6 +484,15 @@ for (const scenario of ['primary', 'second', 'switch', 'restart'] as const) test
       { type: 'turn.completed', usage: { input_tokens: input, cached_input_tokens: cached, cache_write_input_tokens: written, output_tokens: output, reasoning_output_tokens: 1 } },
     ];
     fs.writeFileSync(path.join(log, `${unitForTask(task.id)}.events`), events.map(e => JSON.stringify(e)).join('\n') + '\n');
+    if (scenario === 'fresh') {
+      await send(task.id, 'run the job', 'continue', 'system');
+      await until('the fresh run ended', () => !store.getTask(task.id)?.busy, 10_000);
+      const event = store.getEvents(task.id).find(e => e.kind === 'user' && e.text === 'run the job');
+      assert.ok(event?.kind === 'user');
+      assert.deepEqual([event.codexPosition?.threadId, event.codexPosition?.turnId], [threadId, turnId]);
+      assert.equal(store.getTask(task.id)?.sessionId, mainThread);
+      return;
+    }
     if (shared) fs.writeFileSync(path.join(log, `${unit}.hold`), '');
     if (scenario === 'restart') {
       store.flushTasks();
