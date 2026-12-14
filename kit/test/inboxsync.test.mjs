@@ -56,9 +56,11 @@ test('decodeWords: RFC 2047 encoded-words in header values read as text', () => 
   assert.equal(s.decodeWords('=?ISO-8859-1?Q?Gr=FC=DFe_aus_K=F6ln?='), 'Grüße aus Köln')
   // Whitespace between two encoded-words belongs to the encoding, not the text.
   assert.equal(s.decodeWords('=?UTF-8?Q?J=C3=BCrgen?= =?UTF-8?Q?_M=C3=BCller?='), 'Jürgen Müller')
+  assert.equal(s.decodeWords('=?windows-1252?Q?Andr=E9?='), 'André')
+  assert.equal(s.decodeWords('=?Shift_JIS?B?k/qWew==?='), '日本')
   // Plain text, a charset we do not read and a malformed word stay as they came.
   assert.equal(s.decodeWords('Jane <j@example.com>'), 'Jane <j@example.com>')
-  assert.equal(s.decodeWords('=?windows-1252?Q?x?='), '=?windows-1252?Q?x?=')
+  assert.equal(s.decodeWords('=?x-unknown?Q?x?='), '=?x-unknown?Q?x?=')
   assert.equal(s.decodeWords('=?UTF-8?X?not-a-word?='), '=?UTF-8?X?not-a-word?=')
 })
 
