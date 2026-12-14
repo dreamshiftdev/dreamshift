@@ -1070,18 +1070,20 @@ export function App() {
   // The tab strip names a Files tab by its file (`tabOf`): redraw when a Files tab opens another one.
   useOpenFiles("");
   const panelAllRef = useRef(panelTabs);
-  panelAllRef.current = panelTabs;
   // The tab of each tool shown last per task (set where the tab on screen is known): the agent's open_artifact and
   // a path in the chat go there while it is open (paneltabs.ts `instanceFor`).
   const lastInst = useRef<Record<string, Partial<Record<Tool, TabId>>>>({});
   /** The tab of `tool` a key, the agent or a link acts on in a task (one tool can be open in several tabs). */
   const instanceOf = useCallback((taskId: string, tool: Tool): TabId => instanceFor(panelAllRef.current.get(taskId) ?? panelDefault(taskId), tool, lastInst.current[taskId]?.[tool]), [panelDefault]);
   const changePanel = useCallback((taskId: string, fn: (s: PanelTabs) => PanelTabs) => {
-    setPanelTabs((all) => {
-      const was = all.get(taskId) ?? panelDefault(taskId);
-      const next = fn(was);
-      return next === was && all.has(taskId) ? all : setOne(all, taskId, next);
-    });
+    const all = panelAllRef.current;
+    const was = all.get(taskId) ?? panelDefault(taskId);
+    const next = fn(was);
+    if (next === was && all.has(taskId)) return;
+    // Reserve new tab ids immediately, including when several opens arrive before React renders.
+    const updated = setOne(all, taskId, next);
+    panelAllRef.current = updated;
+    setPanelTabs(updated);
   }, [panelDefault]);
   // The task open now (the right panel's tools act on it). Set further down, where the open task is known.
   const openTaskRef = useRef<string | null>(null);
@@ -1090,13 +1092,17 @@ export function App() {
   const [previewLists, setPreviewLists] = useState<Record<string, boolean>>({});
   const setPreviewList = useCallback((key: string, on: boolean) => setPreviewLists((m) => (!!m[key] === on ? m : { ...m, [key]: on })), []);
   /** A task's preview opens a page or closes. `tab`: which Preview tab (a task can have several, each with its own
-   *  page); none: the one on screen, else the one shown last, else the first (the agent's open_artifact, a link). */
+   *  page). Opening without a tab creates a new one, even when the link is already open. */
   const setPreviewFor = useCallback((taskId: string, link: Link | null, tab?: TabId) => {
-    const at = tab ?? instanceOf(taskId, "preview");
+    const at = tab ?? (link
+      ? nextInstance(panelAllRef.current.get(taskId) ?? panelDefault(taskId), "preview")
+      : instanceOf(taskId, "preview"));
     const key = instKey(taskId, at);
     if (link) setPreviewList(key, false);
     const dead = !link && deadPreviews.current.has(key);
     deadPreviews.current.delete(key);
+    const here = taskId === openTaskRef.current;
+    changePanel(taskId, (s) => (link ? openTab(s, at) : here ? keepOnly(closeTab(s, at), toolThereRef.current) : closeTab(s, at)));
     setPreviews((p) => {
       const n = { ...p };
       if (link) n[key] = { label: link.label, url: link.url };
@@ -1105,12 +1111,9 @@ export function App() {
       else if (n[key]) n[key] = { ...n[key], closed: true };
       return n;
     });
-    // The preview is a tab: a new page opens or focuses it (also the agent's open_artifact), closing it closes the tab.
-    const here = taskId === openTaskRef.current;
-    changePanel(taskId, (s) => (link ? openTab(s, at) : here ? keepOnly(closeTab(s, at), toolThereRef.current) : closeTab(s, at)));
     // The To-dos beside the task share the column: the one opened last shows.
     if (link && taskId === openTaskRef.current) setSide(false);
-  }, [changePanel, setPreviewList, instanceOf]);
+  }, [changePanel, setPreviewList, instanceOf, panelDefault]);
   const [query, setQuery] = useState("");
   const composerRef = useRef<HTMLTextAreaElement>(null);
   const searchRef = useRef<HTMLInputElement>(null);
@@ -2442,9 +2445,8 @@ export function App() {
           if (from && from !== selectedRef.current) {
             if (msg.action === "open_artifact" && msg.taskId && msg.url && !String(msg.url).startsWith("#/settings")) {
               const safe = safeHref(msg.url);
-              if (safe) setPreviewFor(msg.taskId, { label: msg.label ?? "", url: safe });
-            }
-            else if (msg.action === "close_artifact" && msg.taskId) setPreviewFor(msg.taskId, null);
+              if (safe) setPreviewFor(msg.taskId, { label: msg.label ?? "", url: safe }, instanceOf(msg.taskId, "preview"));
+            } else if (msg.action === "close_artifact" && msg.taskId) setPreviewFor(msg.taskId, null);
             if (["select_task", "open_artifact", "open_browser"].includes(msg.action)) {
               const title = tasksRef.current.find((t) => t.id === from)?.title;
               flashRef.current(title ? tr("“{title}” wants to show you something: open it to see it", { title }) : tr("Another task wants to show you something: open it to see it"));
@@ -2479,7 +2481,7 @@ export function App() {
             // A preview for another task waits there: the open task stays open (web/stayput.ts).
             const safe = safeHref(msg.url);
             if (!safe) return;
-            setPreviewFor(msg.taskId, { label: msg.label ?? "", url: safe });
+            setPreviewFor(msg.taskId, { label: msg.label ?? "", url: safe }, instanceOf(msg.taskId, "preview"));
             const show = agentTarget(String(msg.taskId), selectedRef.current);
             if (show) {
               setSelected(show);
