@@ -4749,7 +4749,7 @@ function nameLanguage(task: Task): string | undefined {
  */
 export async function summarize(taskId: string, o: { force?: boolean } = {}) {
   const task = getTask(taskId);
-  if (!task || (task.brief && !o.force) || briefing.has(taskId)) return;
+  if (!task || !task.prompt.trim() || (task.brief && !o.force) || briefing.has(taskId)) return;
   briefing.add(taskId);
   const prompt = briefTitlePrompt(ownerName(task), task.prompt, nameLanguage(task));
   const ask = (t: Task) => oneShot(t, { system: BRIEF_TITLE_SYSTEM, prompt, small: true, maxTurns: 1 }).catch(() => '');
