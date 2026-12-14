@@ -20,6 +20,7 @@ import { ariaKeys, modKey } from "./keys.ts";
 import { stepOf, stepText } from "./keymap.ts";
 import { STACK_INSTRUCTIONS_KEY } from "./keymap.data.ts";
 import { askingCard, countsOf, currentOf, nextAfter, positionOf, shownCards, stackLine, STATE_WORD, undoKind, waitingCard, waitsFor, type StackEv } from "./stack.ts";
+import { pickInFlight } from "./stackpick.ts";
 
 /** A number key (1–9) for the open card (App.tsx sends it; Dock.tsx exports the same name). */
 const DOCK_KEY = "taskdesk:dock-key";
@@ -145,7 +146,7 @@ export function StackDock({ task, stack, onUndo }: { task: Task; stack: StackEv;
   };
 
   const pick = async (k: number) => {
-    if (!card || !waitingCard(card) || !can || sending.current.has(card.id) || finishing || sendingComment) return;
+    if (!card || !waitingCard(card) || !can || pickInFlight(sending.current) || finishing || sendingComment) return;
     const o = card.options[k];
     if (!o) return;
     sending.current.add(card.id);
