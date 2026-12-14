@@ -7,7 +7,7 @@ import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import { chatUrl, complete, loadSession, repair, runLoop, askOnce, runCommand, runBuiltin, LoopHttpError, type LoopUsage, type Msg } from './agentloop.ts';
-import { loopEndpoint, loopFunctionName, loopInstructions, loopIntro, ollamaWindow, OLLAMA_DEFAULT_WINDOW, INSTRUCTIONS_MAX } from './loopturn.ts';
+import { loopEndpoint, loopFunctionName, loopInstructions, loopIntro, loopWindow, _resetLoopWindowCache, ollamaWindow, OLLAMA_DEFAULT_WINDOW, INSTRUCTIONS_MAX } from './loopturn.ts';
 import { loopGuard, matches, preToolHooks } from './loophooks.ts';
 import { until } from './testuntil.ts';
 
@@ -479,6 +479,94 @@ test('Ollama: the window it runs the model with, not the trained length', () => 
   assert.equal(ollamaWindow({ model_info: { 'llama.context_length': 131072 }, parameters: 'stop "<|eot|>"\nnum_ctx                        32768' }), 32768);
   assert.equal(ollamaWindow({ model_info: { 'qwen.context_length': 4096 }, parameters: 'num_ctx 32768' }), 4096);
   assert.equal(ollamaWindow({}), OLLAMA_DEFAULT_WINDOW);
+});
+
+test('loopWindow does not cache failed OpenRouter or Ollama lookups for 12 hours (#3253)', async (t) => {
+  const prevEnv = process.env.TASKDESK_LOOP_CONTEXT;
+  delete process.env.TASKDESK_LOOP_CONTEXT;
+  _resetLoopWindowCache();
+  t.after(_resetLoopWindowCache);
+  const HOUR = 3_600_000;
+  const MIN = 60_000;
+  const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
+  t.mock.timers.enable({ apis: ['Date'], now: Date.parse('2026-01-01T00:00:00Z') });
+  try {
+    // OpenRouter: HTTP error, missing data array, and empty list are not cached for 12 h.
+    const model = 'acme/only-in-the-good-list';
+    const or = { id: 'or-window-3253', kind: 'openrouter' } as never;
+    let orCalls = 0;
+    let orAnswer = () => json({ error: { message: 'rate limited', code: 429 } }, 500);
+    const orFetch = (async () => (++orCalls, orAnswer())) as unknown as typeof fetch;
+
+    assert.equal(await loopWindow(or, model, 'k', orFetch), 128_000, 'falls back to 128k while the list fails');
+    assert.equal(orCalls, 1);
+    t.mock.timers.tick(MIN - 1);
+    assert.equal(await loopWindow(or, model, 'k', orFetch), 128_000, 'brief 60 s cooldown avoids hammering immediately');
+    assert.equal(orCalls, 1);
+
+    // HTTP 200 with missing data array also counts as a failed lookup.
+    t.mock.timers.tick(1);
+    orAnswer = () => json({ unexpected: true }, 200);
+    assert.equal(await loopWindow(or, model, 'k', orFetch), 128_000);
+    assert.equal(orCalls, 2);
+
+    // HTTP 200 with empty data array also counts as a failed lookup.
+    t.mock.timers.tick(MIN);
+    orAnswer = () => json({ data: [] }, 200);
+    assert.equal(await loopWindow(or, model, 'k', orFetch), 128_000);
+    assert.equal(orCalls, 3);
+
+    // Once OpenRouter recovers, the real window is fetched and kept for 12 h.
+    orAnswer = () => json({ data: [{ id: model, context_length: 200_000 }] });
+    t.mock.timers.tick(MIN);
+    assert.equal(await loopWindow(or, model, 'k', orFetch), 200_000, 'real window looked up after recovery');
+    assert.equal(orCalls, 4);
+    t.mock.timers.tick(12 * HOUR - 1);
+    assert.equal(await loopWindow(or, model, 'k', orFetch), 200_000);
+    assert.equal(orCalls, 4, 'a good lookup stays cached for 12 h');
+
+    // When a 12 h refresh fails, keep the stale real window instead of dropping to 128k, and retry after 60 s.
+    t.mock.timers.tick(1);
+    orAnswer = () => json({ error: { message: 'upstream down' } }, 500);
+    assert.equal(await loopWindow(or, model, 'k', orFetch), 200_000, 'keeps stale OpenRouter window on failed refresh');
+    assert.equal(orCalls, 5);
+    t.mock.timers.tick(MIN - 1);
+    assert.equal(await loopWindow(or, model, 'k', orFetch), 200_000);
+    assert.equal(orCalls, 5);
+    t.mock.timers.tick(1);
+    orAnswer = () => json({ data: [{ id: model, context_length: 256_000 }] });
+    assert.equal(await loopWindow(or, model, 'k', orFetch), 256_000, 'picks up updated OpenRouter window after retry');
+    assert.equal(orCalls, 6);
+
+    // Ollama: network failure and non-OK response are not kept for 12 h.
+    const ol = { id: 'ol-window-3253', kind: 'ollama', baseUrl: 'http://127.0.0.1:11434' } as never;
+    let olCalls = 0;
+    let olAnswer = (): Response => {
+      throw new TypeError('fetch failed');
+    };
+    const olFetch = (async () => (++olCalls, olAnswer())) as unknown as typeof fetch;
+
+    assert.equal(await loopWindow(ol, 'qwen3:8b', null, olFetch), 32_768, 'falls back to 32k while Ollama is unreachable');
+    assert.equal(olCalls, 1);
+    t.mock.timers.tick(MIN - 1);
+    assert.equal(await loopWindow(ol, 'qwen3:8b', null, olFetch), 32_768);
+    assert.equal(olCalls, 1);
+    t.mock.timers.tick(1);
+    olAnswer = () => json({ error: 'model not found' }, 404);
+    assert.equal(await loopWindow(ol, 'qwen3:8b', null, olFetch), 32_768, 'non-OK Ollama response is treated as failure, not 8192');
+    assert.equal(olCalls, 2);
+
+    olAnswer = () => json({ parameters: 'num_ctx 16384', model_info: { 'qwen3.context_length': 40_960 } });
+    t.mock.timers.tick(MIN);
+    assert.equal(await loopWindow(ol, 'qwen3:8b', null, olFetch), 16_384, 'real Ollama window looked up after recovery');
+    assert.equal(olCalls, 3);
+    t.mock.timers.tick(12 * HOUR - 1);
+    assert.equal(await loopWindow(ol, 'qwen3:8b', null, olFetch), 16_384);
+    assert.equal(olCalls, 3, 'good Ollama window stays cached for 12 h');
+  } finally {
+    if (prevEnv === undefined) delete process.env.TASKDESK_LOOP_CONTEXT;
+    else process.env.TASKDESK_LOOP_CONTEXT = prevEnv;
+  }
 });
 
 test('the loop prompt names today where the person is, not the UTC date', () => {

@@ -116,7 +116,8 @@ a cut file says so and names the file to read for the rest.
 - The window: `TASKDESK_LOOP_CONTEXT`, else OpenRouter's model list (`context_length`), else for Ollama the `num_ctx` it
   runs the model with (`/api/show` parameters; else 8192, `OLLAMA_DEFAULT_WINDOW`; never above the trained length:
   Ollama's OpenAI endpoint takes no `num_ctx` per request and cuts a longer prompt silently), else 32k for LM Studio and
-  128k for others.
+  128k for others. A looked-up window is kept 12 h; a fallback after a failed lookup (no answer, an error answer) only a
+  minute.
 - Before a step, when the last call used more than 75 % of it and the messages (the call minus the system prompt and
   the tools) are what fills it (over 20 % of the window), at most once per step and again only after the messages grew a
   tenth of the window (also after a summary that came back empty): the older part (up to the current turn's person message)
