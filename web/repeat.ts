@@ -114,6 +114,6 @@ export function cronProblem(cron: string): string | null {
   if (f.length !== 5) return "Use 5 fields: minute hour day-of-month month day-of-week.";
   if (!f.every((x) => /^[\d*,/-]+$/.test(x))) return "Use only numbers, *, commas, - and /.";
   if (!/^\d+$/.test(f[0]) || Number(f[0]) > 59) return "Give one minute (0-59): a task repeats at most once an hour.";
-  if (/^\d+$/.test(f[2]) && /^\d+$/.test(f[3])) return "This runs on one date only. Set a reminder instead.";
+  if (/^\d+$/.test(f[2]) && /^\d+$/.test(f[3]) && f[4] === '*') return "This runs on one date only. Set a reminder instead.";
   return null;
 }
