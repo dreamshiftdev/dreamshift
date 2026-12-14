@@ -385,7 +385,7 @@ class MainActivity : ComponentActivity() {
                             if (sub == "mac") dev.taskdesk.mobile.ui.ComputerScreen(store.vault, offline) { subpage.value = null }
                             // Environments, with the network blocks (the old pages Network and "server", Updates and system, open it too).
                             else if (sub == "devices" || sub == "network" || sub == "server") dev.taskdesk.mobile.ui.DevicesScreen(
-                                Api(pairing!!), pairing!!, me, EnvMap.routeLabel(pairing!!.mesh != null, pairing!!.host), windowsOnly = store.vault.computerPlatform == "windows",
+                                Api(pairing!!), pairing!!, me, windowsOnly = store.vault.computerPlatform == "windows",
                                 offline = offline, onDisconnect = { if (servers.size <= 1) subpage.value = null; store.unpair() },
                                 servers = dev.taskdesk.mobile.ui.ServerChoice.of(servers, serverKey, onSwitch = { store.switchServer(it) }, onAdd = { store.addingServer.value = true }),
                                 onRemove = { store.removeServer(it) },
