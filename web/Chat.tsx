@@ -634,8 +634,8 @@ export function LinkChips({ links: all }: { links: Link[] }) {
       </>
     );
   }
-  // Server mode: a click asks where to open the link (the server browser or the browser on this device), unless the
-  // person told it to remember. ⌥-click or a right click always asks.
+  // Server mode: a click asks where to open the link (the server browser, the browser on this device or, in the
+  // desktop app, the preview), unless the person told it to remember. ⌥-click or a right click always asks.
   if (isServerMode()) return <ChoiceChips links={links} />;
   return (
     <div className="links" data-tip={tr("All links of this task · L")}>
