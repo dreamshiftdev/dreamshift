@@ -1306,7 +1306,7 @@ async function deliver(task: Task, ev: ChatEvent, text: string, agentText: strin
     // note in front, so it does not run (the reply box refuses it while the agent works; this is for other senders).
     const isCommand = !incog && by === 'person' && opts.explain === undefined && isAgentCommand(agentText, task.commands);
     const busyRun = running.get(taskId);
-    const command = isCommand && !(busyRun && !busyRun.parked);
+    const command = isCommand && !(busyRun && !busyRun.parked && !busyRun.abort.signal.aborted);
     if (isCommand && !command) agentText = `[Taskdesk: ${from ? personName(from) : ownerName(task)} sent this slash command while you worked. It runs only as a message of its own between turns, so it did not run; they can send it again when you are done.]\n${agentText}`;
     const forAgent0 = incog || command ? agentText : from && task.owner && from !== task.owner ? `[${personName(from)} wrote this, not ${ownerName(task)}: ${personName(from)} works with ${ownerName(task)} on this Taskdesk.]\n${agentText}` : agentText;
     const forAgent = incog || command ? agentText : forAgent0 + (opts.explain ?? '');
@@ -1340,9 +1340,20 @@ async function deliver(task: Task, ev: ChatEvent, text: string, agentText: strin
       // it would find its unit busy and stop that turn's process mid-step (a killed agy session then fails with 404).
       if (run.inbox.closed || running.get(taskId) !== run) {
         const now = running.get(taskId);
+        const stopping = run.abort.signal.aborted || !!now?.abort.signal.aborted;
+        const full = incog || command ? text2 : text2 + note + (by === 'orchestrator' ? '' : stillOpen(taskId));
+        if (stopping) {
+          if (now && !now.parked && now.inbox.closed) {
+            now.inbox.push(full, ids);
+            return;
+          }
+          if (run.inbox.closed) {
+            run.inbox.push(full, ids);
+            return;
+          }
+        }
         // Check the running turn's own engine (not the task's next provider, which may already have been switched).
         const betweenTurns = !can(now?.engineKind ?? engineOf(getProvider(getTask(taskId)?.provider ?? task.provider)), 'liveMessages');
-        const full = incog || command ? text2 : text2 + note + (by === 'orchestrator' ? '' : stillOpen(taskId));
         if (now && !now.parked && (!now.inbox.closed || betweenTurns)) {
           now.inbox.push(full, ids);
           // A non-Claude engine (Antigravity, Codex, ACP, Loop) already showed a card (`ask_user` / `report_done`)
@@ -3816,12 +3827,13 @@ async function settleTurn(taskId: string, run: Run) {
   // a session that fails before it reads anything (Claude Code missing, the run-as wrapper refusing) would start
   // again and again; the messages stay in the chat and the error card offers to go on.
   // After "Send now" only the messages sent now start the turn; the ones queued after them stay queued in it.
+  const afterStopLate = outcome.aborted ? run.inbox.late.splice(0) : [];
   const pending = sentNow && !outcome.aborted ? [...run.inbox.late] : run.inbox.left();
   const queuedLater = sentNow && !outcome.aborted ? [...run.inbox.held, ...run.inbox.unread.values()] : [];
   // No session started (no usable account): the agent read nothing of this turn. Its message and the ones that came
   // meanwhile wait for the turn that goes on after the limit (runTurn reads them first), never only in the chat.
   if (unreadTurn(outcome)) keepUnread(taskId, [...(run.first ? [run.first] : []), ...pending]);
-  if (pending.length && (outcome.aborted || outcome.error)) run.inbox.settle();
+  if (pending.length && !outcome.aborted && outcome.error) run.inbox.settle();
   // A rewind point the CLI could not go on from (not in the session any more): the next turn goes on from the end.
   if (outcome.error && getTask(taskId)?.resumeAt) {
     updateTask(taskId, { resumeAt: null });
@@ -3834,6 +3846,10 @@ async function settleTurn(taskId: string, run: Run) {
   }
   if (outcome.aborted) {
     stoppedRow(taskId);
+    if (afterStopLate.length) {
+      await runTurn(getTask(taskId) ?? task, afterStopLate.map((p) => p.text).join('\n\n'), run.mode, 'person', undefined, true, undefined, afterStopLate.flatMap((p) => p.evIds));
+      return;
+    }
     updateTask(taskId, { status: 'input', pending: 'stopped' });
     return;
   }
@@ -4714,10 +4730,13 @@ export function stop(taskId: string, by?: ActBy) {
     }
     return;
   }
-  run.inbox.settle();
-  run.inbox.unread.clear();
-  run.inbox.late.length = 0;
-  run.inbox.held.length = 0;
+  if (!run.inbox.closed) {
+    run.inbox.settle();
+    run.inbox.unread.clear();
+    run.inbox.late.length = 0;
+    run.inbox.held.length = 0;
+    run.inbox.close();
+  }
   run.sendNow = false;
   run.onStep = undefined;
   run.abort.abort();
@@ -5159,6 +5178,7 @@ async function sendNowOne(taskId: string, eventId: string) {
   if ((ev as SessionRef).sendingNow) return; // pressed twice (or on two devices): it is on its way already
   const run = running.get(taskId);
   if (!run) throw new Error('The agent is not working: the message starts its next turn by itself.');
+  if (run.abort.signal.aborted) return;
   const inbox = run.inbox;
   const has = (p: Pushed) => p.evIds.includes(eventId);
   const mark = (ps: Pushed[]) => {

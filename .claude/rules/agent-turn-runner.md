@@ -25,3 +25,5 @@ Streamed text: the main thread's `stream_event` text pieces go to the apps as `d
 Codex reports a failed turn in its JSON event stream before the CLI exits. Keep that reason across normal and reattached turns. Workspace credit exhaustion follows the provider quota fallback flow.
 
 After an engine failure, an ordinary task switches to the next eligible subscription and continues with its chat history. If all fail, the task waits for automatic recovery. Each failed provider cools down for five minutes for that task. Other tasks can still use it.
+
+A stopped turn takes no new messages: `stop()` closes its inbox so messages sent while the turn exits wait in `late` as queued and start the next turn right after the `Stopped` row in `settleTurn`.
