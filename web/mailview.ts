@@ -4,7 +4,7 @@
 
 export type Addr = { name: string; email: string };
 
-/** Split on recipient separators, keeping the unfinished entry after the last comma. */
+/** Split on recipient separators, keeping the unfinished entry after the last separator. */
 export function splitAddressList(value: string): string[] {
   const entries: string[] = [];
   let start = 0;
@@ -20,7 +20,7 @@ export function splitAddressList(value: string): string[] {
     if (quoted) continue;
     if (ch === "<") angle = true;
     if (ch === ">") angle = false;
-    if (ch === "," && !angle) {
+    if ((ch === "," || ch === ";") && !angle) {
       entries.push(value.slice(start, i));
       start = i + 1;
     }
