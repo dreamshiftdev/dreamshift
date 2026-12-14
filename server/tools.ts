@@ -13,6 +13,7 @@ import { activity } from './activity.ts';
 import { noteToolCall } from './toolcalls.ts';
 import { getPlace, isMacPlace, isRemote, listPlaces } from './places.ts';
 import { fileTarget, previewUrlFor } from './preview.ts';
+import { widgetPreview } from './widgetpreview.ts';
 import { createShare, deleteShare, shareDeepLink, sharePath } from './meshshare.ts';
 import { getProvider } from './providers.ts';
 import type http from 'node:http';
@@ -155,6 +156,7 @@ async function api(): Promise<Router> {
     import('./routes/media.ts'),
     import('./routes/accounts.ts'),
     import('./routes/places.ts'),
+    import('./routes/clipboard.ts'),
     import('./routes/settings.ts'),
     import('./routes/mac.ts'),
     import('./routes/connectors.ts'),
@@ -521,6 +523,7 @@ function taskdeskToolDefs(taskId: string, outcome: () => ToolOutcome): ToolDef[]
     decisionsTool(taskId, n),
     cardAnswerTool(taskId, n),
     reactTool(taskId, n),
+    clipboardTool(taskId, n),
     ...(computer ? [runOnMacTool(taskId, n, outcome, computer)] : []),
     def(
       'report_done',
@@ -767,9 +770,9 @@ function taskdeskToolDefs(taskId: string, outcome: () => ToolOutcome): ToolDef[]
     ),
     def(
       'task_action',
-      `Do to a task what ${n} can do with its buttons. Defaults to this task. archive (${n} must have said yes; archiving your own task stops you), unarchive, stop, resume, rename (title), delete, remind (until = ms epoch; optional text: the message you get when it is due, without it the task only comes back to ${n}; title: the task's new title while it waits, why to look at it again; without it Taskdesk writes one; on a workflow task text is required and Taskdesk puts the reminder into a task of its own), unremind, unschedule (end its workflow), reply (text, mode continue|wait: sends a message to that task's agent), restore (status, pending: undo), command (label, command, cwd, secret: run in the embedded terminal), terminal (open a terminal in the task folder), open-claude.${multi ? ` Tasks of other people: only what ${n} may do there (read, reply, stop, resume).` : ''}`,
+      `Do to a task what ${n} can do with its buttons. Defaults to this task, except archive, delete, stop and unschedule, which need \`taskId\` (\`self\` for this task). archive (${n} must have said yes; archiving your own task stops you), unarchive, stop, resume, rename (title), delete, remind (until = ms epoch; optional text: the message you get when it is due, without it the task only comes back to ${n}; title: the task's new title while it waits, why to look at it again; without it Taskdesk writes one; on a workflow task text is required and Taskdesk puts the reminder into a task of its own), unremind, unschedule (end its workflow), reply (text, mode continue|wait: sends a message to that task's agent), restore (status, pending: undo), command (label, command, cwd, secret: run in the embedded terminal), terminal (open a terminal in the task folder), open-claude.${multi ? ` Tasks of other people: only what ${n} may do there (read, reply, stop, resume).` : ''}`,
       {
-        taskId: z.string().optional().describe('Task id from list_tasks; default: this task'),
+        taskId: z.string().optional().describe('Task id from list_tasks, or self; default: this task (archive, delete, stop and unschedule need it named)'),
         action: z.enum(['archive', 'unarchive', 'stop', 'resume', 'rename', 'delete', 'remind', 'unremind', 'unschedule', 'reply', 'restore', 'command', 'terminal', 'open-claude']),
         title: z.string().optional(),
         until: z.number().optional(),
@@ -785,7 +788,9 @@ function taskdeskToolDefs(taskId: string, outcome: () => ToolOutcome): ToolDef[]
       },
       async (args) => {
         const { taskId: id, action, ...body } = args;
-        const target = id ?? taskId;
+        // Ending or removing a task never happens by default: a misnamed id field (`task`) would else end this task itself.
+        if (!id && ['archive', 'delete', 'stop', 'unschedule'].includes(action)) return text(`${action} needs \`taskId\`: the other task's id, or \`self\` for this task.`, true);
+        const target = !id || id === 'self' ? taskId : id;
         if (!/^[A-Za-z0-9_-]{1,80}$/.test(target)) return text('Unknown task id.', true);
         if (action === 'remind' && getTask(target)?.workflow?.jobs?.length) {
           // A workflow task keeps only its recurring runs: later work goes into a task of its own (splitReminder).
@@ -957,7 +962,7 @@ function taskdeskToolDefs(taskId: string, outcome: () => ToolOutcome): ToolDef[]
     ...memoryTools(taskId, n),
     def(
       'widget',
-      `Show an artifact inline in the chat, right where you write about it, like Conductor's artifacts: a small visual (a diagram, a chart, a calculator with a slider) or a whole page (design options to choose from, a mockup, a report, slides). Use it when a picture, a page or a control explains faster than text. It shows as a card at the chat's width with its title, Download and Full screen; in full screen ${n} can click any element and comment on it, and the comments go into ${n}'s reply box. Two kinds: a fragment (no <html> tag) grows to its height, up to 640 px, and gets the app's font and button look; a whole page (starts with <!doctype html>) keeps its own styles and shows in a fixed shape that scrolls inside: \`aspect\` 16:9 by default, 4:3 for a taller page, 2:1 for a short strip, 1:1 for a tall diagram. Everything inline: <style> and <script> only, no network (no external scripts, images or fetch: they are blocked; only Google Fonts load, so a design can use its product's real font), SVG and data: images are fine. It runs in a sandbox and never sees Taskdesk or ${n}'s data. The app's colors are CSS variables --ink, --muted, --line, --surface, --soft, --accent, --add, --del (it follows light and dark mode); a mockup of another product uses that product's own look instead. A button that should ask you something calls taskdesk.prompt("the text"): that only puts the text into ${n}'s reply box, ${n} sends it. Max 200 KB. To change it, call widget again with the same title and the whole new version: it becomes the next version (v1, v2, … Latest), and the full screen lets ${n} switch between them. ${n} can also Publish a page there, a public link anyone can open (only ${n}'s click does that; you cannot), so never put private data into a page meant to be shared. Design options (${n} asks for designs, variants or versions to pick from): one whole HTML page (\`<!doctype html>\`) shown inline with the \`widget\` tool, like a Conductor artifact (or Claude Design); not in the preview, not as screenshots, not several widgets. ${n} opens it full screen, so design it for a wide window (1200 to 1500 px) that still works narrow. Make it look finished, like the real product: read its code first and use its real colors, font (Google Fonts load), logo, navigation labels, components and wording. The page: a title and one line of sample data, then 3 to 5 numbered tabs (1, 2, 3 … and a short name; the tab bar scrolls sideways when narrow), each a really different idea (place, form or concept, not colour tweaks). Each tab: the option at its real size inside a frame of the product (a browser bar with the page's address, the product's own sidebar, grey placeholder bars for content that does not matter, the option in focus), where it helps its states below it (e.g. normal, warning, used up), and beside it a column: a heading, one or two sentences, Strengths, Weaknesses and Effort (with the code it touches). Sample data only, never ${n}'s real customer data. Write in ${n}'s language. Say which one you recommend and why, on the page and in one sentence of chat. Use \`aspect\` 4:3 when it is taller than wide. Above it in the chat: one or two sentences; below it: \`ask_user\` with the question and one option per tab ("1 · Corner card", …), nothing that repeats the page. ${n} can comment on elements in full screen and send the comments; then show the changed page with \`widget\` and the same title (it becomes the next version).`,
+      `Show an artifact in the chat, right where you write about it, like Conductor's artifacts (on a wide screen it also opens in the preview next to the chat by itself, and it stays in the task's Preview list; no open_artifact needed): a small visual (a diagram, a chart, a calculator with a slider) or a whole page (design options to choose from, a mockup, a report, slides). Use it when a picture, a page or a control explains faster than text. It shows as a card at the chat's width with its title, Open in preview, Download and Full screen; in full screen ${n} can click any element and comment on it, and the comments go into ${n}'s reply box. Two kinds: a fragment (no <html> tag) grows to its height, up to 640 px, and gets the app's font and button look; a whole page (starts with <!doctype html>) keeps its own styles and shows in a fixed shape that scrolls inside: \`aspect\` 16:9 by default, 4:3 for a taller page, 2:1 for a short strip, 1:1 for a tall diagram. Everything inline: <style> and <script> only, no network (no external scripts, images or fetch: they are blocked; only Google Fonts load, so a design can use its product's real font), SVG and data: images are fine. It runs in a sandbox and never sees Taskdesk or ${n}'s data. The app's colors are CSS variables --ink, --muted, --line, --surface, --soft, --accent, --add, --del (it follows light and dark mode); a mockup of another product uses that product's own look instead. A button that should ask you something calls taskdesk.prompt("the text"): that only puts the text into ${n}'s reply box, ${n} sends it. Max 200 KB. To change it, call widget again with the same title and the whole new version: it becomes the next version (v1, v2, … Latest), and the full screen lets ${n} switch between them. ${n} can also Publish a page there, a public link anyone can open (only ${n}'s click does that; you cannot), so never put private data into a page meant to be shared. Design options (${n} asks for designs, variants or versions to pick from): one whole HTML page (\`<!doctype html>\`) shown with the \`widget\` tool, like a Conductor artifact (or Claude Design): in the chat and in the preview beside it; not as screenshots, not several widgets. ${n} opens it full screen, so design it for a wide window (1200 to 1500 px) that still works narrow. Make it look finished, like the real product: read its code first and use its real colors, font (Google Fonts load), logo, navigation labels, components and wording. The page: a title and one line of sample data, then 3 to 5 numbered tabs (1, 2, 3 … and a short name; the tab bar scrolls sideways when narrow), each a really different idea (place, form or concept, not colour tweaks). Each tab: the option at its real size inside a frame of the product (a browser bar with the page's address, the product's own sidebar, grey placeholder bars for content that does not matter, the option in focus), where it helps its states below it (e.g. normal, warning, used up), and beside it a column: a heading, one or two sentences, Strengths, Weaknesses and Effort (with the code it touches). Sample data only, never ${n}'s real customer data. Write in ${n}'s language. Say which one you recommend and why, on the page and in one sentence of chat. Use \`aspect\` 4:3 when it is taller than wide. Above it in the chat: one or two sentences; below it: \`ask_user\` with the question and one option per tab ("1 · Corner card", …), nothing that repeats the page. ${n} can comment on elements in full screen and send the comments; then show the changed page with \`widget\` and the same title (it becomes the next version).`,
       {
         title: z.string().describe('Short label above it, e.g. "Calls per month" or "How a turn flows"'),
         html: z.string().describe('The HTML fragment (inline style and script)'),
@@ -969,8 +974,14 @@ function taskdeskToolDefs(taskId: string, outcome: () => ToolOutcome): ToolDef[]
         if (!html.trim()) return text('The widget has no html.', true);
         if (Buffer.byteLength(html) > 200 * 1024) return text('The widget is bigger than 200 KB: make it smaller.', true);
         const title = (args.title ?? '').trim().slice(0, 120) || 'Visual';
-        addEvent(taskId, { kind: 'activity', act: 'widget', text: `Made a visual: ${title}`, title, html, ...(args.folded ? { folded: true } : {}), ...(args.aspect ? { aspect: args.aspect } : {}) });
-        return text('Shown in the chat.');
+        const ev = addEvent(taskId, { kind: 'activity', act: 'widget', text: `Made a visual: ${title}`, title, html, ...(args.folded ? { folded: true } : {}), ...(args.aspect ? { aspect: args.aspect } : {}) });
+        // Its own address, kept in the Preview list (widgetpreview.ts), so it opens in the side panel like a file.
+        const t = getTask(taskId);
+        const url = widgetPreview(taskId, ev.id);
+        if (!t || !url) return text('Shown in the chat.');
+        // Also opens beside the chat on a wide screen (a phone or a narrow window keeps it in the chat only, App.tsx).
+        broadcast({ type: 'ui', action: 'open_artifact', url, label: title, widget: true, taskId, from: taskId, ...(isMultiplayer() && t.owner ? { person: t.owner } : {}) });
+        return text('Shown in the chat and in the preview next to the chat (on a phone only in the chat), and kept in the Preview list.');
       },
     ),
     // A task is named once (like Claude Code's sessions): the agent may name it only while the title is still the
@@ -1291,6 +1302,32 @@ export function reactTool(taskId: string, n: string): ToolDef {
       if (!target) return text(args.message ? `No message of ${n} contains "${args.message}".` : `${n} has written no message yet.`, true);
       patchEvent(taskId, target.id, { reactions: toggleReaction(target.reactions, { emoji: args.emoji, by: 'agent' }, !args.remove, Date.now()) });
       return text(`${args.remove ? 'Took back' : 'Reacted with'} ${args.emoji} on "${('text' in target ? target.text : '').slice(0, 60)}".`);
+    },
+  );
+}
+
+/** `clipboard_set` (clipboard.ts, TAS-225): text into the person's clipboard on the device they use right now. */
+export function clipboardTool(taskId: string, n: string): ToolDef {
+  return def(
+    'clipboard_set',
+    `Put text into ${n}'s clipboard, on the device ${n} uses right now (the desktop app copies at once, a browser shows a one-tap Copy, the phone app copies while open, else a notification with Copy), without computer use. For text ${n} pastes somewhere else: a command, a message draft, an address, an ID. Text only, at most 32 KB. Never a password, key, code or card: those fill pages with login_fill and card_fill. The chat shows a masked row, so still say in your answer what you copied. Off when ${n} turned "Agents may use the clipboard" off in Settings › Behavior.`,
+    {
+      text: z.string().describe('The exact text to copy.'),
+      note: z.string().max(200).optional().describe(`A few words on what it is, shown to ${n} with the Copy button and in the chat (e.g. "Reply to Anna").`),
+    },
+    async (args) => {
+      const task = getTask(taskId);
+      const person = task?.owner ?? null;
+      if (!getSettings(person).clipboard) return text(`${n} turned the clipboard off for agents (Settings › Behavior › Agents may use the clipboard). Put the text into your answer as a copy line instead.`, true);
+      const { clipProblem, targetWords } = await import('./clipboard.ts');
+      const { heldSecrets } = await import('./sitelogins.ts');
+      const { heldCodes } = await import('./smscode.ts');
+      const { secretIn } = await import('../kit/lib/memstore.mjs');
+      const problem = clipProblem(args.text, [...heldSecrets(), ...heldCodes()], (t) => secretIn(t));
+      if (problem) return text(problem, true);
+      const { deliverClip } = await import('./clipsend.ts');
+      const clip = deliverClip({ person, taskId, text: args.text, ...(args.note?.trim() ? { note: args.note.trim() } : {}) });
+      return text(targetWords(clip.target, n));
     },
   );
 }

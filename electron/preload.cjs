@@ -135,6 +135,9 @@ const calls = {
   openCreateServer: (preset) => ipcRenderer.invoke('create:open', preset && typeof preset === 'object' ? { provider: String(preset.provider || ''), size: String(preset.size || '') } : {}),
   // A task newly needs the person: the window comes to the front (main.cjs 'window:front'); true when it did.
   bringToFront: () => ipcRenderer.invoke('window:front'),
+  // clipboard_set (server/clipboard.ts): an agent's text into this computer's clipboard (Electron's clipboard, the same
+  // on the Mac, Windows and Linux). Text only, at most 32 KB; main.cjs checks both again. True when it was written.
+  clipboardWrite: (text) => ipcRenderer.invoke('clipboard:write', typeof text === 'string' ? text : ''),
   // A picture of this window for a bug report (main.cjs 'window:capture'): a JPEG data URL, or null.
   capture: () => ipcRenderer.invoke('window:capture'),
   // The server does not answer: check this computer's network (network, DNS, internet, ping, server; netcheck.cjs).
@@ -157,6 +160,8 @@ const calls = {
   },
   // The page's language (web/i18n.ts, at start and on every change): the app's menus and dialogs follow it (i18n.cjs).
   setLanguage: (lang) => ipcRenderer.send('app:lang', String(lang)),
+  // The person's own keys (web/keymap.ts, Settings › Keybindings): the menu's accelerators follow them.
+  setKeys: (map) => ipcRenderer.send('app:keys', map && typeof map === 'object' ? { ...map } : {}),
 };
 
 contextBridge.exposeInMainWorld(

@@ -372,8 +372,8 @@ export const DE_SERVER: Record<string, string> = {
   'Sign in again: no linked device opens its sign-in': 'Erneut anmelden: Kein verknüpftes Gerät öffnet seine Anmeldung',
   'The last check failed': 'Die letzte Prüfung ist fehlgeschlagen',
   // The app's note of a login that broke (web/App.tsx, the `logins` message): the same reasons, translated again
-  'Login needs you: {name}: {reason} · ⇧L': 'Login braucht dich: {name}: {reason} · ⇧L',
-  'Login needs you: {name}: {reason} (and {n} more) · ⇧L': 'Login braucht dich: {name}: {reason} (und {n} weitere) · ⇧L',
+  'Login needs you: {name}: {reason} · ⇧M': 'Login braucht dich: {name}: {reason} · ⇧M',
+  'Login needs you: {name}: {reason} (and {n} more) · ⇧M': 'Login braucht dich: {name}: {reason} (und {n} weitere) · ⇧M',
   '{name} to Fills at once?': '{name} zurück auf „Füllt sofort aus“?',
   'Its sign-in goes back to the server, readable by it. Approve with Face ID or Touch ID.': 'Seine Anmeldung geht zurück an den Server, für ihn lesbar. Gib sie mit Face ID oder Touch ID frei.',
 
@@ -432,6 +432,8 @@ export const DE_SERVER: Record<string, string> = {
   'Answer with one or more numbers (e.g. 1, 3), or write.': 'Antworte mit einer oder mehreren Zahlen (z. B. 1, 3) oder schreib.',
   'Tap a choice, or write.': 'Tippe auf eine Auswahl oder schreib.',
   'Answer with a number, or write.': 'Antworte mit einer Zahl oder schreib.',
+  'Answer 1 to send it, 2 to drop it, or write what to change.': 'Antworte 1, um es abzuschicken, 2, um es zu verwerfen, oder schreib, was du ändern willst.',
+  'Tap Send to post it, Not now to drop it, or write what to change.': 'Tippe auf Send, um es zu posten, auf Not now, um es zu verwerfen, oder schreib, was du ändern willst.',
   'Commands run from the Taskdesk app.': 'Befehle laufen aus der Taskdesk-App.',
   'A passkey approval waits in the Taskdesk app.': 'Eine Passkey-Freigabe wartet in der Taskdesk-App.',
   '{label} waits in the Taskdesk app.': '{label} wartet in der Taskdesk-App.',

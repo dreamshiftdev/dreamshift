@@ -27,6 +27,7 @@ import type { Duplex } from 'node:stream';
 import { WebSocketServer, type WebSocket } from 'ws';
 import type { Ctx } from './ctx.ts';
 import { isMultiplayer, personByLogin } from './people.ts';
+import { agentPeer } from './localcaller.ts';
 import { viaSocket as viaServe } from './routes/router.ts';
 import { DATA_DIR, addEvent, broadcast, getEvents, getTask, listTasks, patchEvent, type Command } from './store.ts';
 import { turnMcpTokenOk } from './authz.ts';
@@ -316,7 +317,7 @@ export async function identify(req: http.IncomingMessage, ctx: Ctx): Promise<Mac
     return { id: 'test-mac', name: process.env.TASKDESK_DEMO_MAC_NAME || 'test-mac' };
   }
   // Only serve's socket (TASKDESK_SOCKET): there X-Forwarded-For is serve's. Not the TCP port, not the admin socket.
-  if (!viaServe(req)) return 'Connect through the server’s private network (the Taskdesk network or its Tailscale address).';
+  if (!viaServe(req) || agentPeer(req.socket)) return 'Connect through the server’s private network (the Taskdesk network or its Tailscale address).';
   const ip = forwardedFor(req);
   if (!ip) return 'No client address.';
   const w = await whois(ip);
@@ -687,6 +688,7 @@ function attach(ws: WebSocket, person: string | null, node: MacNode) {
     } catch {
       return;
     }
+    if (!m) return; // the JSON `null`: reading a field of it here would end the service
     if (m.t === 'hello' || m.t === 'stats') {
       conn.info = { ...conn.info, ...macInfo(m) };
       if (m.t === 'stats') rememberGuard(key, conn);

@@ -109,9 +109,13 @@ export function safeRel(p: string): boolean {
 /** One shell word. */
 export const shq = (s: string) => `'${s.replace(/'/g, `'\\''`)}'`;
 
-/** The bash script of a dev server: tailnet step (best effort, before custom env), into its folder, its env and PORT, then the server. */
-export function devScript(c: DevConfig, port: number | undefined, opts: { expose?: string } = {}): string {
+/** The bash script of a dev server: into the project (`root`), tailnet step (best effort, before custom env), into its
+ *  folder, its env and PORT, then the server. The script runs in a login shell (`bash -l`), whose profile may change
+ *  folder (a GitHub Codespace's /etc/profile.d goes to the workspace): the `cd` to the root comes first, so the server
+ *  always starts in its own project. */
+export function devScript(c: DevConfig, port: number | undefined, opts: { expose?: string; root?: string } = {}): string {
   const lines: string[] = [];
+  if (opts.root) lines.push(`cd -- ${shq(opts.root)} || exit 1`);
   if (port && opts.expose) lines.push(`( ${opts.expose.replaceAll('<port>', String(port))} ) >/dev/null 2>&1 </dev/null || true`);
   if (c.cwd) lines.push(`cd -- ${shq(c.cwd)} || exit 1`);
   for (const [k, v] of Object.entries(c.env)) if (ENV_KEY.test(k)) lines.push(`export ${k}=${shq(v)}`);
@@ -401,7 +405,7 @@ export async function startDevServer(task: Task, name: string, waitMs = 45_000):
     // The tailnet step only where the tailnet is (or the server names its own command): a server with only the
     // Taskdesk network has no `tailscale serve` to run.
     const expose = isServer() && port && (!shared || host || process.env.TASKDESK_PREVIEW_COMMAND?.trim()) ? previewCommand() : undefined;
-    const script = devScript(c, port, { expose });
+    const script = devScript(c, port, { expose, root: launch.root });
     const entry: DevEntry = { taskId: task.id, name, unit, port, url, root: launch.root, startedAt: Date.now() };
     if (owner) {
       const code = await new Promise<number | null>((resolve) => {

@@ -121,10 +121,18 @@ function providerState(p: ProviderStatus, limit: { resetsAt: number | null } | n
   return { text: t('Ready'), tone: 'ok' };
 }
 
-/** A provider that cannot run: one short line with a warning sign ("Not signed in"); the full text (what to do) on hover. */
-function NotReady({ status }: { status: string }) {
+/** A provider that cannot run: one short line with a warning sign; the full text (what to do) on hover. Signed out
+ *  with a sign-in of its own (Codex, Antigravity): the line is the Sign in again button itself. */
+function NotReady({ status, onSignIn }: { status: string; onSignIn?: () => void }) {
+  const signedOut = /^not signed in/i.test(status);
+  if (signedOut && onSignIn)
+    return (
+      <Button size="sm" variant="outline" className="pcard-warn pcard-signin" icon={<I.warn />} onClick={onSignIn} tip={status}>
+        {t('Sign in again')}
+      </Button>
+    );
   const head = status.split(':')[0].trim();
-  const text = /^not signed in/i.test(status) ? t('Not signed in') : head.length <= 40 ? head : `${head.slice(0, 40)}…`;
+  const text = signedOut ? t('Not signed in') : head.length <= 40 ? head : `${head.slice(0, 40)}…`;
   return (
     <span className="pcard-warn" data-tip={status} aria-label={status}>
       <I.warn />
@@ -540,6 +548,7 @@ export function ModelsPage({ onClose, onSaved, onSignIn }: { onClose: () => void
     api.providerAccountOrder(p.id, [grant.id, ...others]).then(loadProviders, fail);
   };
   const providerRow = (p: ProviderStatus) => {
+    const canSignIn = !!(onSignIn && p.loginCommand && signsIn(p));
     const vendorSubs = order.ready.filter((id) => id !== 'claude' && vendorOfSub(id) === vendorOf(p.kind, p.agent));
     const subPos = vendorSubs.indexOf(p.id);
     const editing = edit?.id === p.id;
@@ -565,7 +574,7 @@ export function ModelsPage({ onClose, onSaved, onSignIn }: { onClose: () => void
         : []),
       ...(p.key && p.kind !== 'claude' ? [{ label: tr('Key {name}', { name: p.key }), run: () => openSecret(`taskdesk/${p.key}`) }] : []),
       // A provider with a sign-in of its own (Codex, Antigravity): sign in with the person's own subscription, no key.
-      ...(onSignIn && p.loginCommand && signsIn(p) ? [{ label: p.ready ? tr('Sign in again') : p.signIn ? tr('Sign in with {with}', { with: p.signIn }) : tr('Sign in'), run: () => signIn(p) }] : []),
+      ...(canSignIn ? [{ label: p.ready ? tr('Sign in again') : p.signIn ? tr('Sign in with {with}', { with: p.signIn }) : tr('Sign in'), run: () => signIn(p) }] : []),
       ...(admin ? [{ label: tr('Edit'), run: () => setEdit({ id: p.id, name: p.name, baseUrl: p.baseUrl ?? '', key: p.key ?? '', keyless: !!p.keyless, models: p.models.join(' ') }) }] : []),
       ...(p.key ? [{ label: p.ready ? tr('Replace key') : tr('Enter key'), run: () => (setKeyFor(p.id), setKeyValue('')) }] : []),
       ...(admin ? [{ label: tr('Remove'), danger: true, confirm: tr('Click again to remove'), run: () => removeProvider(p) }] : []),
@@ -587,7 +596,7 @@ export function ModelsPage({ onClose, onSaved, onSignIn }: { onClose: () => void
             </>
           )
         }
-        note={checking ? <Shimmer>{tr('Sign-in complete. Checking your connection…')}</Shimmer> : !p.ready ? <NotReady status={p.status} /> : undefined}
+        note={checking ? <Shimmer>{tr('Sign-in complete. Checking your connection…')}</Shimmer> : !p.ready ? <NotReady status={p.status} onSignIn={canSignIn ? () => signIn(p) : undefined} /> : undefined}
         noteBad={!p.ready && !checking}
         bars={p.ready ? <OneBar wins={providerWins(p.usage)} /> : undefined}
         items={items}
