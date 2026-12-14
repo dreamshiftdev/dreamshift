@@ -62,6 +62,21 @@ test('a save shows in the next index for other engines, and their prompt explain
   settings.saveSettings({ memory: 'taskdesk' });
 });
 
+test('a save and an import write the day where the person is, not the server\'s UTC day', async () => {
+  // A zone whose day is not the UTC day right now: 11 hours behind before 10:00 UTC, 14 hours ahead from then on.
+  const tz = new Date().getUTCHours() < 10 ? 'Pacific/Pago_Pago' : 'Pacific/Kiritimati';
+  settings.saveSettings({ timeZone: tz });
+  const day = new Intl.DateTimeFormat('en-CA', { timeZone: tz }).format(new Date());
+  const r = await mem.memoryOp(who, 'save', { type: 'user', description: 'Tim reads mail in the morning', body: 'Mornings.' });
+  assert.equal((await mem.memoryOp(who, 'get', { name: r.name }))?.updated, day);
+  const legacy = path.join(dir, '.claude', 'memory');
+  fs.mkdirSync(legacy, { recursive: true });
+  fs.writeFileSync(path.join(legacy, 'standup.md'), '---\nname: standup\ndescription: The standup is at nine\nmetadata:\n  type: reference\n---\nx\n');
+  await mem.memoryOp(who, 'import');
+  assert.equal((await mem.memoryOp(who, 'get', { name: 'standup' }))?.updated, day);
+  settings.saveSettings({ timeZone: null });
+});
+
 test('import brings Claude Code memory in and points Claude Code at the store', async () => {
   const legacy = path.join(dir, '.claude', 'memory');
   fs.mkdirSync(legacy, { recursive: true });

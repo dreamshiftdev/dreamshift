@@ -72,6 +72,30 @@ test('save: creates a note and its index line; the same name updates; the Why go
   assert.match(store.indexText(), /^- \[Merge without asking\]/)
 })
 
+test('save and import write the day where the person is, not the UTC day', () => {
+  const { home, store } = fresh()
+  const evening = Date.parse('2026-12-13T04:14:00Z') // 20:14 on 12 Dec in Los Angeles
+  const r = store.save(fb, { now: evening, tz: 'America/Los_Angeles' })
+  assert.equal(store.get(r.name).updated, '2026-12-12')
+  // No zone of the person, or one this computer does not know: this computer's own day (here Los Angeles too).
+  const was = process.env.TZ
+  process.env.TZ = 'America/Los_Angeles'
+  try {
+    store.save({ ...fb, name: r.name, body: 'Merge after green CI.' }, { now: evening, tz: 'Not/AZone' })
+  } finally {
+    if (was === undefined) delete process.env.TZ
+    else process.env.TZ = was
+  }
+  assert.equal(store.get(r.name).updated, '2026-12-12')
+  // A Claude Code note without a day takes its file's day where the person is.
+  const folder = path.join(home, '.claude', 'memory')
+  fs.mkdirSync(folder, { recursive: true })
+  fs.writeFileSync(path.join(folder, 'tado.md'), '---\nname: tado\ndescription: tado CLI controls the heating\nmetadata:\n  type: reference\n---\nx\n')
+  fs.utimesSync(path.join(folder, 'tado.md'), new Date(evening), new Date(evening))
+  runOp('import', { tz: 'America/Los_Angeles' }, { home })
+  assert.equal(store.get('tado').updated, '2026-12-12')
+})
+
 test('save: a note whose name is not a slug (Claude Code\'s feedback_testing) is updated in place', () => {
   const { store } = fresh()
   fs.mkdirSync(store.dir, { recursive: true })
