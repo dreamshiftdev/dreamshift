@@ -515,12 +515,17 @@ enum Demo {
         for (id, until) in s.workUntil where until <= now {
             s.workUntil[id] = nil
             guard let i = s.index(id), s.tasks[i]["busy"] as? Bool == true else { continue }
+            let isBugReport = s.tasks[i]["title"] as? String == "Bug report on GitHub"
+            let nextSteps: [[String: String]] = isBugReport ? [] : [
+                ["label": "Open a pull request", "kind": "here"],
+                ["label": "Check it again tomorrow", "kind": "remind", "at": "tomorrow 9:00"],
+            ]
             s.n += 1
             s.events[id, default: []].append([
                 "id": "r\(s.n)", "at": now, "kind": "done",
                 "summary": "**Done.** This is the demo, so nothing ran. On your own Taskdesk an agent does the work on your computer or server and reports back here.",
                 "links": [Any](), "todos": [Any](),
-                "nextSteps": t["title"] as? String == "Bug report on GitHub" ? [] : [["label": "Open a pull request", "kind": "here"], ["label": "Check it again tomorrow", "kind": "remind", "at": "tomorrow 9:00"]],
+                "nextSteps": nextSteps,
             ])
             s.tasks[i].merge(["busy": false, "status": "input", "pending": "done", "now": NSNull(), "preview": "Done.", "updatedAt": now]) { _, x in x }
         }
