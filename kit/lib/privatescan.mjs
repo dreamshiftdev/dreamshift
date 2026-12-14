@@ -72,6 +72,10 @@ const TOKEN_RES = [
   /\b[rs]k_live_[A-Za-z0-9]{20,}/,
   /\bops_[A-Za-z0-9_-]{40,}/,
   /\bnpm_[A-Za-z0-9]{36}\b/,
+  /\bGOCSPX-[A-Za-z0-9_-]{10,}/,
+  /\bhf_[A-Za-z0-9]{30,}\b/,
+  /\btskey-(?:auth|api|client)-[A-Za-z0-9_-]{20,}/,
+  /\beyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}/,
 ]
 
 /** The generic rules. Each finds candidates on one line and says which are hits. */
@@ -131,7 +135,7 @@ export const RULES = [
   {
     id: 'private-key',
     about: 'private key block',
-    re: /-----BEGIN (?:[A-Z0-9]+ )*PRIVATE KEY-----/g,
+    re: /-----BEGIN (?:[A-Z0-9]+ )*PRIVATE KEY(?: BLOCK)?-----/g,
     hit: () => true,
     value: m => m[0],
   },
