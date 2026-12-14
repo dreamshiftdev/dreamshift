@@ -230,6 +230,7 @@ test('phone builds in the stores can still reach their core routes', () => {
     ['GET', '/api/server-update'],
     ['POST', '/api/tasks'],
     ['POST', '/api/tasks/task-1/seen'],
+    ['POST', '/api/tasks/task-1/take-back'],
     ['POST', '/api/voice'],
     ['POST', '/api/upload'],
   ]) assert.equal(ok(method, path), true, `${method} ${path}`);

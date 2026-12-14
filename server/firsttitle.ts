@@ -6,8 +6,10 @@
 import { cutLine } from '../web/imagerefs.ts';
 
 const IMAGE_REF = /\[image[ \u00A0]#\d+\]/gi;
-const ATTACHED_MARKERS = ['\n\nAttached files (open them with the Read tool):', '\n\nElements picked in the preview'];
-const LEADING_MARKERS = ['Attached files (open them with the Read tool):', 'Elements picked in the preview'];
+/** The heading of the file list a message carries (Attach): the apps read the lines after it as the message's files. */
+export const ATTACHED_HEAD = 'Attached files (open them with the Read tool):';
+const ATTACHED_MARKERS = [`\n\n${ATTACHED_HEAD}`, '\n\nElements picked in the preview'];
+const LEADING_MARKERS = [ATTACHED_HEAD, 'Elements picked in the preview'];
 
 /** Strips attached-file footers and inline `[image #n]` markers from a prompt before deriving a display title. */
 export function cleanPromptText(prompt: string): string {

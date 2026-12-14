@@ -2,7 +2,11 @@
  *  'stopped'), and the person who wrote it takes its text back into a reply box, once (giveBack, POST
  *  /api/tasks/:id/take-back). Who wrote it: the event's person, '' in a single-user Taskdesk, where requests have no
  *  person either. */
-import { getTask, patchEvent, rawEvents, updateTask } from './store.ts';
+import { ATTACHED_HEAD } from './firsttitle.ts';
+import { getTask, patchEvent, rawEvents, updateTask, type ChatEvent } from './store.ts';
+import { joinVoice, typedOf } from './voice.ts';
+
+type UserEv = Extract<ChatEvent, { kind: 'user' }>;
 
 /** Stop found these messages unread: each leaves the chat; then backFor follows. */
 export function dropUnread(taskId: string, msgs: readonly { evIds: readonly string[] }[]) {
@@ -12,6 +16,26 @@ export function dropUnread(taskId: string, msgs: readonly { evIds: readonly stri
     patchEvent(taskId, ev.id, { hidden: 'stopped', queued: false, sendingNow: false });
   }
   syncBackFor(taskId);
+}
+
+/** The texts of the messages Stop took out that who wrote and no device took back yet, oldest first. Marks them given;
+ *  backFor follows. One synchronous step: of two devices that ask at once, only the first gets them. */
+export function giveBack(taskId: string, who: string): string[] {
+  const evs = rawEvents(taskId).filter((ev): ev is UserEv => ev.kind === 'user' && ev.hidden === 'stopped' && ev.by === 'person' && (ev.person ?? '') === who && !ev.givenBack);
+  for (const ev of evs) patchEvent(taskId, ev.id, { givenBack: true });
+  syncBackFor(taskId);
+  return evs.map(backText);
+}
+
+/** A message's text for the reply box. */
+function backText(ev: UserEv): string {
+  if (!ev.voice?.asText) return ev.text;
+  const said = ev.voice.text ?? '';
+  const typed = typedOf(ev.text, said);
+  const at = typed.indexOf(ATTACHED_HEAD);
+  if (at < 0) return ev.text;
+  // The apps keep only file lines after "Attached files" (web/imagerefs.ts splitAttachments): a transcript after the list would be lost.
+  return `${joinVoice(typed.slice(0, at), said)}\n\n${typed.slice(at)}`;
 }
 
 /** Task.backFor from the chat, like Task.asking (store.ts syncAsking): the writers of person messages Stop took out that

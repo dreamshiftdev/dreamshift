@@ -241,6 +241,14 @@ export function joinVoice(typed: string, said: string): string {
   return [typed.slice(0, i).trim(), said.trim(), typed.slice(i).trim()].filter(Boolean).join('\n\n');
 }
 
+/** The typed part of a voice message's text: joinVoice undone (the transcript said, and the blank line before it, off its end). */
+export function typedOf(text: string, said: string): string {
+  const s = said.trim();
+  const t = text.trimEnd();
+  if (!s || !t.endsWith(s)) return text.trim();
+  return t.slice(0, t.length - s.length).trim();
+}
+
 /** What the agent reads for a voice message. `asText`: dictated text the person sent before it was ready. */
 export function voiceForAgent(typed: string, r: VoiceResult, id: string, asText = false): string {
   if (r.state === 'done' && asText) return `${joinVoice(typed, r.text)}\n\n[Taskdesk: dictated and sent before the person read it; a word may be misheard.]`;

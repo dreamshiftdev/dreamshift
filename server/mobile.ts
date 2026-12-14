@@ -344,6 +344,8 @@ const TASK_ACTIONS = new Set(['reply', 'react', 'send-now', 'cancel-queued', 'ex
   'pin',
   // Mark a task read or unread (bold title in the list).
   'seen',
+  // Text Stop took out of the chat goes back to its writer's box (giveback.ts).
+  'take-back',
   // A voice bubble: Cancel while it transcribes, Transcribe again once it failed or heard nothing (#1254, as on the web).
   'voice-cancel', 'voice-retry']);
 

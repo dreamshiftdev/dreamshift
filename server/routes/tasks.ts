@@ -6,6 +6,7 @@ import { projectChats } from '../projectcontext.ts';
 import { pinsAfter } from '../../web/pins.ts';
 import { tailParam } from '../../web/chattail.ts';
 import { promptTitle } from '../firsttitle.ts';
+import { giveBack } from '../giveback.ts';
 import { isAuto, ROUTE_START } from '../modelroute.ts';
 import { dropStaleGrants } from '../vaultmcp.ts';
 import { cardTodoFields, getTodo } from '../todos.ts';
@@ -312,6 +313,7 @@ function actionOf(method: string, action: string | undefined, body: Record<strin
       return action;
     case 'pin': // pinned in the sidebar: each person's own view, so everyone who may read the task may pin it
     case 'seen': // read or unread for the person who asks: their own view too
+    case 'take-back': // the person's own texts that Stop took out (giveback.ts): everyone who may read the task asks for their own
       return 'read';
     case 'side': // a side chat: a new session in the task, like a message into it
       return 'reply';
@@ -1405,6 +1407,12 @@ export function register(router: Router) {
           const pins = pinsAfter(task, ctx.person ?? '', on, Date.now());
           updateTask(task.id, { pins, pinned: null });
           return json(res, 200, { ok: true, pins });
+        }
+        // Stop took out messages this person wrote that no agent read (giveback.ts): their texts, once, for the reply box
+        // of the device that asks first. Never an agent's: it would read what the person took back.
+        if (action === 'take-back') {
+          if (byAgent(ctx)) return json(res, 403, { error: 'Only a person takes back their own messages.' });
+          return json(res, 200, { texts: giveBack(task.id, ctx.person ?? '') });
         }
         if (action === 'seen') {
           // Read (default) or marked unread for the person who asks (web/unread.ts): a view setting, no activity row.
