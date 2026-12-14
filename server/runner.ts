@@ -86,7 +86,7 @@ import { loopGuard } from './loophooks.ts';
 import { limitIsAccountWide, limitStops, noteRateLimit } from './accounts.ts';
 import { MAC, MIRROR, type Place, type PlaceSecrets, agentSocket, fetchFiles, getPlace, isMacPlace, isRemote, prepareFolder, remoteCwd, remoteHome, remoteAgent, remoteSpawner, sshRun, syncMemory, syncMirror } from './places.ts';
 import { MAC_PLACE, macCwd, macPlace, macSpawner, prepareMacFolder, sendUploadsToMac } from './macplace.ts';
-import { busyReason, decide, macRoom, placementDeps, serverNeed, startLoadSampler, waitText, type Decision as PlaceDecision } from './placement.ts';
+import { busyReason, decide, localRoom, localTaskLimit, macRoom, placementDeps, serverNeed, startLoadSampler, waitText, type Decision as PlaceDecision } from './placement.ts';
 import { Codex, type ThreadEvent, type ThreadOptions } from '@openai/codex-sdk';
 import { spawn, type ChildProcess } from 'node:child_process';
 import { Acp, Updates, agyBin, allowPermission, googleModels, bridgeServer, rejectPermission, type AcpChild, type AcpPromptResult } from './antigravity.ts';
@@ -459,9 +459,33 @@ const placing = new Map<string, Placement>();
 /** A turn of the task waits for its place (being placed now, or waiting for room): it has not started yet. */
 export const isPlacing = (taskId: string): boolean => placing.has(taskId) || placeStarts.has(taskId) || !!getTask(taskId)?.placeWait;
 
-/** Where this turn should run, or null when the placement does not apply (setting off, no computer, not on the server). */
+const localTask = (t: Task) => !t.place || t.place === MAC.id;
+
+/** Count each slot once, including turns between deciding and starting and jobs still checking their gate. */
+function localWait(task: Task): string | null {
+  const max = localTaskLimit();
+  if (!max || !localTask(task) || running.has(task.id)) return null;
+  const slots = new Set([...running.keys(), ...gating, ...scheduledRuns]);
+  for (const [id, attempt] of placing) if (attempt.reserved) slots.add(id);
+  slots.delete(task.id);
+  let count = 0;
+  for (const id of slots) {
+    const t = getTask(id);
+    if (t && localTask(t)) count++;
+  }
+  return localRoom(count, max, placementDeps.localLoad());
+}
+
+/** Where this turn should run, or null to run it here without moving it. */
 export async function placeDecision(task: Task, text: string): Promise<PlaceDecision | null> {
-  if (!isServer() || task.place || task.incognito || task.macWait || scheduledRuns.has(task.id)) return null;
+  if (!isServer()) {
+    const reason = localWait(task);
+    if (reason) return { where: 'wait', reason };
+    const attempt = placing.get(task.id);
+    if (attempt && localTask(task)) attempt.reserved = true;
+    return null;
+  }
+  if (task.place || task.incognito || task.macWait || scheduledRuns.has(task.id)) return null;
   const person = task.owner ?? null;
   const settings = getSettings(person);
   const mode = useMacOf(settings.useMac);
@@ -514,6 +538,11 @@ function moveToMac(taskId: string, reason: string): Task | undefined {
   return getTask(taskId);
 }
 
+const localWaitText = (reason: string) => `Waiting for room: ${reason}. This task starts as soon as your computer has room. You can also choose Start now in the chat.`;
+// Simultaneous starts can share a millisecond. Keep their order even after a restart (listTasks is newest first).
+let lastLocalWait = 0;
+const localWaitSince = () => (lastLocalWait = Math.max(Date.now(), lastLocalWait + 1));
+
 /** The turn waits for room: kept (merged with what came before) until `retryPlaceWaits` or Start now starts it. */
 function holdStart(task: Task, start: Start, reason?: string) {
   const prev = placeStarts.get(task.id) ?? fromPlaceWait(task);
@@ -521,19 +550,26 @@ function holdStart(task: Task, start: Start, reason?: string) {
   placeStarts.set(task.id, s);
   // Read before updateTask: `task` is the store's own object.
   const first = !task.placeWait;
-  const since = task.placeWait?.since ?? Date.now();
+  const since = task.placeWait?.since ?? (isServer() ? Date.now() : localWaitSince());
   const why = reason ?? task.placeWait?.reason ?? 'the server is busy';
-  updateTask(task.id, { placeWait: { since, reason: why, text: s.text, mode: s.mode, askId: s.askId ?? null, evIds: s.evIds }, status: 'working', pending: null });
-  if (first) addEvent(task.id, { kind: 'status', text: waitText(why) });
+  updateTask(task.id, { placeWait: { since, reason: why, text: s.text, mode: s.mode, ...(s.by !== 'person' && { by: s.by }), askId: s.askId ?? null, evIds: s.evIds }, status: 'working', pending: null });
+  if (first) addEvent(task.id, { kind: 'status', text: isServer() ? waitText(why) : localWaitText(why) });
 }
 
-const fromPlaceWait = (t: Task): Start | null => (t.placeWait ? { text: t.placeWait.text, mode: t.placeWait.mode, by: 'person', askId: t.placeWait.askId ?? undefined, who: ownerName(t), evIds: t.placeWait.evIds ?? [] } : null);
+const fromPlaceWait = (t: Task): Start | null => (t.placeWait ? { text: t.placeWait.text, mode: t.placeWait.mode, by: t.placeWait.by ?? 'person', askId: t.placeWait.askId ?? undefined, who: ownerName(t), evIds: t.placeWait.evIds ?? [] } : null);
 
 /** A waiting turn starts now: on the computer (`toMac`: the reason) or here. */
 export function startHeld(taskId: string, toMac: string | null = null, note?: string) {
   const t = getTask(taskId);
   if (!t?.placeWait || running.has(taskId)) return false;
   placing.delete(taskId); // Start now supersedes an in-flight retry.
+  if (t.placeWait.jobId) {
+    const jobId = t.placeWait.jobId;
+    updateTask(taskId, { placeWait: null });
+    if (note) addEvent(taskId, { kind: 'status', text: note });
+    tickJobs([t], Date.now(), jobId);
+    return true;
+  }
   const s = placeStarts.get(taskId) ?? fromPlaceWait(t)!;
   placeStarts.delete(taskId);
   updateTask(taskId, { placeWait: null });
@@ -559,17 +595,21 @@ export async function retryPlaceWaits() {
   retrying = true;
   try {
     const waiting = listTasks()
-      .filter((t) => t.placeWait && t.status !== 'archived' && !running.has(t.id))
+      .filter((t) => t.placeWait && (t.status !== 'archived' || t.placeWait.jobId) && !running.has(t.id))
       .sort((a, b) => a.placeWait!.since - b.placeWait!.since);
     for (const t of waiting) {
       if (!t.placeWait) continue;
+      if (t.placeWait.jobId && !t.workflow?.jobs.some((j) => j.id === t.placeWait?.jobId && !j.paused && j.nextRunAt <= Date.now())) {
+        dropHeld(t.id);
+        continue;
+      }
       const attempt: Placement = {};
       placing.set(t.id, attempt);
       const d = await placeDecision(t, t.placeWait.text).catch(() => null);
       if (placing.get(t.id) !== attempt) continue;
       placing.delete(t.id);
       if (!getTask(t.id)?.placeWait) continue;
-      if (!d) startHeld(t.id, null, 'Starting on this server: the setting changed or no computer is paired any more.');
+      if (!d) startHeld(t.id, null, isServer() ? 'Starting on this server: the setting changed or no computer is paired any more.' : undefined);
       else if (d.where === 'mac') startHeld(t.id, d.reason);
       else if (d.where === 'server') startHeld(t.id, null, `Starting on this server: ${d.reason}.`);
       else if (d.reason !== t.placeWait!.reason) updateTask(t.id, { placeWait: { ...t.placeWait!, reason: d.reason } });
@@ -1479,14 +1519,18 @@ async function runTurn(task0: Task, text: string, mode: Mode, by: UserBy, askId?
     const along = placing.get(task0.id)?.more;
     if (along) return void along.push({ text, mode, by, askId, who, evIds });
   }
-  if (by === 'person' && !redelivered && !explain && !placeOk.delete(task0.id)) {
+  // A scheduled job already took its slot in tickJobs. A message for an idle Bot can also start a session.
+  const localBot = !isServer() && task0.bot && !scheduledRuns.has(task0.id) && by !== 'orchestrator' && localTaskLimit() !== null;
+  if (!redelivered && !explain && !placeOk.delete(task0.id) && (by === 'person' || localBot)) {
+    // A message takes priority. The routine stays due, with no gate or run recorded yet.
+    if (task0.placeWait?.jobId) dropHeld(task0.id);
     if (placeStarts.has(task0.id) || task0.placeWait) return holdStart(task0, { text, mode, by, askId, who, evIds });
     const more: Start[] = [];
     const attempt = { more };
     placing.set(task0.id, attempt);
     // The decision can take seconds (a clone on the computer): the task shows at work meanwhile, as the turn will set
     // it, never still as the stop before (a "Done" row right after the person sent something).
-    if (mode === 'continue' && task0.status !== 'archived' && !running.has(task0.id)) updateTask(task0.id, { status: 'working', pending: null });
+    if (by === 'person' && mode === 'continue' && task0.status !== 'archived' && !running.has(task0.id)) updateTask(task0.id, { status: 'working', pending: null });
     const d = await placeDecision(task0, text).catch((e) => (console.error(`[${task0.id}] placement: ${String(e)}`), null));
     if (placing.get(task0.id) !== attempt) return; // stopped or restarted meanwhile
     placing.delete(task0.id);
@@ -4597,6 +4641,7 @@ function stoppedRow(taskId: string) {
 }
 
 export function stop(taskId: string, by?: ActBy) {
+  const waitingJob = getTask(taskId)?.placeWait?.jobId;
   dropHeld(taskId);
   for (const p of queuedAfter.get(taskId) ?? []) for (const id of p.evIds) patchEvent(taskId, id, { queued: false });
   queuedAfter.delete(taskId);
@@ -4617,7 +4662,7 @@ export function stop(taskId: string, by?: ActBy) {
   const run = running.get(taskId);
   if (!run) {
     // Also stop a task waiting on a crash-retry countdown or a disconnected Mac (no active run).
-    if (!judging.has(taskId) && getTask(taskId)?.status === 'working') {
+    if (!judging.has(taskId) && (getTask(taskId)?.status === 'working' || waitingJob)) {
       stoppedRow(taskId);
       updateTask(taskId, { status: 'input', pending: 'stopped', macWait: null });
     }
@@ -5712,21 +5757,36 @@ export function tick() {
   void resumeOnFallback();
   fireReminders(now);
   startRepairs(now);
-  for (const t of listTasks()) {
+  tickJobs(listTasks(), now);
+}
+
+function tickJobs(tasks: Task[], now: number, admittedJob?: string) {
+  for (const t of tasks) {
     const jobs = t.workflow?.jobs;
     // Archived tasks run too: Archive only puts a done card away; "End this workflow" (unschedule) stops it.
-    if (!jobs?.length) continue;
+    if (!jobs?.length || t.placeWait?.jobId) continue;
     const due = jobs.filter((j) => j.nextRunAt <= now && !j.paused);
-    if (!due.length) continue;
+    const job = admittedJob ? due.find((j) => j.id === admittedJob) : due[0];
+    if (!job) continue;
     // Busy, or stopped on something only the person can fix (limit, error, stop, a reminder): skip this run, plan the
     // next one. A question card does not stop it: the run goes on in the background and the card stays (waitsWhileRun).
     const checkingGate = gating.has(t.id);
     const free = freeForRun(t) && !checkingGate;
+    if (!isServer() && !admittedJob && localTask(t) && localTaskLimit()) {
+      // A message may have taken priority over a waiting routine. Leave it due through the person's turn.
+      if (isPlacing(t.id) || running.has(t.id) || scheduledRuns.has(t.id) || checkingGate) continue;
+      const reason = free && localWait(t);
+      if (reason) {
+        // Keep the schedule, status and open questions intact. Retry checks the current job and runs its gate once.
+        updateTask(t.id, { placeWait: { since: localWaitSince(), reason, text: '', mode: 'continue', jobId: job.id } });
+        addEvent(t.id, { kind: 'status', text: localWaitText(reason) });
+        continue;
+      }
+    }
     // One run at a time: the first due job runs now. Other jobs due at the same time wait for the next free tick
     // (up to 2 h) while this task's gate or scheduled run is going; busy for another reason, they are skipped.
-    const job = due[0];
     const lastRun = job.lastRunAt ?? undefined;
-    const waits = (j: (typeof jobs)[number]) => (free ? j.id !== job.id : checkingGate || scheduledRuns.has(t.id)) && now - j.nextRunAt < 2 * 3_600_000;
+    const waits = (j: (typeof jobs)[number]) => (free ? j.id !== job.id : checkingGate || scheduledRuns.has(t.id)) && (!!admittedJob || now - j.nextRunAt < 2 * 3_600_000);
     const next = jobs.map((j) => (j.nextRunAt <= now && !j.paused && !waits(j) ? { ...j, nextRunAt: nextCron(j.cron, Math.max(now, now + MIN_GAP - 60_000), jobZone(t, j)) ?? now + 3_600_000, lastRunAt: free && !j.gate ? now : j.lastRunAt } : j));
     updateTask(t.id, { workflow: { jobs: next } });
     if (!free) continue;
@@ -5992,9 +6052,10 @@ export function startTimers() {
   // Server first, then the person's computer (placement.ts): the server's load, and turns that wait for room.
   if (isServer()) {
     startLoadSampler();
-    setInterval(() => void retryPlaceWaits(), 20_000).unref();
     onMacReady(() => setTimeout(() => void retryPlaceWaits(), 5000).unref());
   }
+  // Drain saved waits even if the local limit was removed before restarting.
+  if (isServer() || localTaskLimit() || listTasks().some((t) => t.placeWait)) setInterval(() => void retryPlaceWaits(), 20_000).unref();
   // Taskdesk memory: Claude Code's own memory folders into the store, at start and every 6 hours (memory.ts).
   startMemoryImport();
   // Smart order of Needs you (rank.ts): quietly, every 2 minutes, only for people who turned it on.

@@ -233,7 +233,7 @@ export const KEYMAP: KeyAction[] = [
   { id: 'task.undo', group: 'This task', label: 'Undo archive or reminder', keys: ['Z'] },
   { id: 'task.remind', group: 'This task', label: 'Remind: hide until a time', keys: ['H'] },
   { id: 'task.stop', group: 'This task', label: 'Stop the agent, or resume it when it stopped', keys: ['X'] },
-  { id: 'task.start-now', group: 'This task', label: 'Start now on this server (a task waiting for room)', keys: ['S'] },
+  { id: 'task.start-now', group: 'This task', label: 'Start now (a task waiting for room)', keys: ['S'] },
   { id: 'task.rewind', group: 'This task', label: 'Rewind: code, conversation or both', keys: ['⇧R'] },
   { id: 'task.steps', group: 'This task', label: "Show or hide the agent's steps above the reply box", keys: ['⌃T'] },
   { id: 'task.model', group: 'This task', label: 'Model of this task: the model picker', keys: ['⇧⌘M'] },

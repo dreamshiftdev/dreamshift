@@ -40,7 +40,8 @@ import { notifyPerson, notifyTodo, startPush } from './push.ts';
 import { startWhatsApp } from './whatsapp.ts';
 import { notifyChat, startChannels } from './channels.ts';
 import { startAwake } from './awake.ts';
-import { startSystem } from './system.ts';
+import { startSystem, systemStatus } from './system.ts';
+import { localTaskLimit } from './placement.ts';
 import { computerSample, setComputerSource, startLoadHistory } from './loadhistory.ts';
 import { startCleanup } from './cleanup.ts';
 import { isServer } from './mode.ts';
@@ -711,6 +712,8 @@ try {
 
 // Mac mode: what tasks left behind ends; sessions left from the last run end before recover() resumes them (cleanup.ts).
 if (!isServer() && !DEMO) await startCleanup();
+// Have a pressure reading before recover() and the first tick can start a batch of local sessions.
+if (!isServer() && !DEMO && localTaskLimit()) await systemStatus();
 
 // A busy port: one clear line and exit 1 instead of a raw stack trace.
 server.once('error', (e: NodeJS.ErrnoException) => {

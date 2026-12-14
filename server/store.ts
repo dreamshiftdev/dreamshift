@@ -158,9 +158,8 @@ export type Task = {
   limitSignedOut?: boolean | null;
   /** On the person's Mac: since when the task waits for the Mac to connect again (runner.ts `waitForMac`). */
   macWait?: number | null;
-  /** Server first, then the person's computer (placement.ts): the turn a person's message started waits for room on
-   *  the server or their computer; `text` etc. are that turn (for a restart). Null or absent: not waiting. */
-  placeWait?: { since: number; reason: string; text: string; mode: 'wait' | 'continue'; askId?: string | null; evIds?: string[] } | null;
+  /** A turn waiting for room (placement.ts). A local scheduled job stays due until admitted; only its id waits. */
+  placeWait?: { since: number; reason: string; text: string; mode: 'wait' | 'continue'; by?: UserBy; askId?: string | null; evIds?: string[]; jobId?: string } | null;
   /** A command of its agent waits for one of the server's heavy-job slots (heavy.ts); null or absent: none waits. */
   heavyWait?: { since: number; label: string; inUse: number; slots: number } | null;
   /** Hidden until this time (Remind), then back in Needs input. */

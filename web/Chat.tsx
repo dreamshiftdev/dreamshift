@@ -2733,9 +2733,9 @@ export function Chat(props: {
             );
           })()}
           {task.placeWait && (
-            <span className="chip wait-chip" title={tr("Waiting for room: {reason}", { reason: task.placeWait.reason })}>
+            <span className="chip wait-chip" title={tr("Waiting for room: {reason}", { reason: serverText(task.placeWait.reason) })}>
               <span className="chip-text">{tr("Waiting for room")}</span>
-              <Button variant="ghost" size="sm" className="wait-start" onClick={() => void api.startNow(task.id).catch(() => {})} tip={tr("Start now on this server · S")}>
+              <Button variant="ghost" size="sm" className="wait-start" onClick={() => void api.startNow(task.id).catch(() => {})} tip={isServerMode() ? tr("Start now on this server · S") : tr("Start now · S")}>
                 {tr("Start now")}
               </Button>
             </span>
@@ -3147,7 +3147,7 @@ export function Chat(props: {
                 {voice.recording ? <VoiceBar voice={voice} /> : <DictationState box={task.id} />}
                 {/* The mic sits next to the send button; while its text is written down the pill takes its place. */}
                 {!dictation.working && <VoiceMic voice={voice} />}
-                {voice.recording ? null : task.busy && !draft.trim() && !files.items.length && !dictation.working ? (
+                {voice.recording ? null : (task.busy || task.placeWait) && !draft.trim() && !files.items.length && !dictation.working ? (
                   <IconButton className="send stop" onClick={() => actions.stop(task)} tip={tr("Stop · X")} data-hint="stop" label={tr("Stop")}>
                     <I.stop />
                   </IconButton>
