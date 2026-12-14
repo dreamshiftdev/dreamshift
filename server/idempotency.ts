@@ -29,7 +29,7 @@ export const MAX_BODY = 512 * 1024;
 /** How long a handler that returned may still take to end its answer before the request counts as unanswered. */
 const END_GRACE_MS = 120_000;
 
-type Answer = { status: number; headers: Record<string, string | string[]>; body: Buffer };
+type Answer = { status: number; headers: Record<string, string>; body: Buffer };
 type Entry = { at: number; answer?: Answer; body?: string; waiting: Promise<Answer | null> };
 
 const kept = new Map<string, Entry>();
@@ -173,32 +173,6 @@ function replay(res: http.ServerResponse, a: Answer) {
   res.end(a.body);
 }
 
-const SKIPPED_HEADERS = new Set(['content-length', 'date', 'connection', 'keep-alive', 'transfer-encoding']);
-
-function collectHeaders(target: Record<string, string | string[]>, source: http.OutgoingHttpHeaders | readonly string[] | undefined): void {
-  if (!source) return;
-  if (Array.isArray(source)) {
-    const grouped = new Map<string, string[]>();
-    for (let i = 0; i + 1 < source.length; i += 2) {
-      const key = String(source[i]).toLowerCase();
-      if (SKIPPED_HEADERS.has(key)) continue;
-      const list = grouped.get(key) ?? [];
-      list.push(String(source[i + 1]));
-      grouped.set(key, list);
-    }
-    for (const [key, values] of grouped) {
-      target[key] = values.length === 1 ? values[0] : values;
-    }
-    return;
-  }
-  for (const [rawKey, value] of Object.entries(source)) {
-    if (value === undefined) continue;
-    const key = rawKey.toLowerCase();
-    if (SKIPPED_HEADERS.has(key)) continue;
-    target[key] = Array.isArray(value) ? value.map(String) : String(value);
-  }
-}
-
 /**
  * What the handler writes into `res`. It is captured until the handler ends it, also after the phone left: that answer
  * is what its repeat must get. `after()`, once the handler returned: the answer, or null when it is too big or does not
@@ -209,7 +183,6 @@ function capture(res: http.ServerResponse): { after: () => Promise<Answer | null
   const result = new Promise<Answer | null>((r) => (ended = r));
   let got: Answer | null | undefined;
   const chunks: Buffer[] = [];
-  const explicitHeaders: Record<string, string | string[]> = {};
   let size = 0;
   let tooBig = false;
   const writeHead = res.writeHead.bind(res) as (...a: unknown[]) => http.ServerResponse;
@@ -222,21 +195,12 @@ function capture(res: http.ServerResponse): { after: () => Promise<Answer | null
     if (size > MAX_BODY) tooBig = true;
     else chunks.push(b);
   };
-  res.writeHead = ((statusCode: number, arg2?: unknown, arg3?: unknown) => {
-    const alreadySent = res.headersSent;
-    const out =
-      arg3 !== undefined
-        ? writeHead(statusCode, arg2, arg3)
-        : arg2 !== undefined
-          ? writeHead(statusCode, arg2)
-          : writeHead(statusCode);
-    if (!alreadySent) {
-      const raw = typeof arg2 === 'string' ? arg3 : arg2;
-      if (raw && typeof raw === 'object') {
-        collectHeaders(explicitHeaders, raw as http.OutgoingHttpHeaders | readonly string[]);
-      }
-    }
-    return out;
+  // Headers given to writeHead are not in getHeaders(): set them first, so the kept answer has them too (the JSON
+  // content type, a gzipped answer's encoding).
+  res.writeHead = ((status: number, ...rest: unknown[]) => {
+    const h = rest.find((x) => x && typeof x === 'object' && !Array.isArray(x)) as http.OutgoingHttpHeaders | undefined;
+    if (h && !res.headersSent) for (const [k, v] of Object.entries(h)) if (v !== undefined) res.setHeader(k, v);
+    return writeHead(status, ...rest.filter((x) => typeof x === 'string'));
   }) as typeof res.writeHead;
   res.write = ((chunk: unknown, ...rest: unknown[]) => {
     add(chunk, rest[0]);
@@ -246,9 +210,12 @@ function capture(res: http.ServerResponse): { after: () => Promise<Answer | null
     add(chunk, rest[0]);
     const out = end(chunk, ...rest);
     if (got !== undefined) return out;
-    const headers: Record<string, string | string[]> = {};
-    collectHeaders(headers, res.getHeaders());
-    Object.assign(headers, explicitHeaders);
+    const headers: Record<string, string> = {};
+    for (const [k, v] of Object.entries(res.getHeaders())) {
+      // The length is set again for the kept body; an encoding stays (the body is kept as it was sent).
+      if (v === undefined || k === 'content-length' || k === 'date' || k === 'connection' || k === 'keep-alive') continue;
+      headers[k] = Array.isArray(v) ? v.join(', ') : String(v);
+    }
     got = tooBig ? null : { status: res.statusCode, headers, body: Buffer.concat(chunks) };
     ended(got);
     return out;
