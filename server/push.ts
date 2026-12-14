@@ -23,6 +23,7 @@ import path from 'node:path';
 import { createHash, createPrivateKey, sign, type KeyObject } from 'node:crypto';
 import { DATA_DIR, getEvents, getTask, listTasks, isTakeover, onChange, type Task } from './store.ts';
 import { setAside } from './setaside.ts';
+import { clip } from './channels.ts';
 import { chatLive } from './channels.ts';
 import { FCM_TOKEN_RE, fcmConfig, fcmData, fcmSend, type FcmConfig } from './fcm.ts';
 import { notifyBrowsers, type WebSub } from './webpush.ts';
@@ -303,7 +304,7 @@ export function message(task: Task, events = getEvents(task.id)): { title: strin
     body = `${n} decision${n === 1 ? '' : 's'} wait${n === 1 ? 's' : ''}: ${stack.title}`;
   }
   body = body.replace(/[*_`#>]/g, '').replace(/\s+/g, ' ').trim();
-  return { title: task.title || 'Taskdesk', body: body.length > 240 ? `${body.slice(0, 239)}…` : body };
+  return { title: task.title || 'Taskdesk', body: body.length > 240 ? `${clip(body, 239)}…` : body };
 }
 
 /** What a task's notification is about: a reminder that came due, else by why the task waits. */
