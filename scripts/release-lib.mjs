@@ -319,6 +319,19 @@ export const thanksLines = (logins) => {
   return [thanks, 'If this release helped you, [star Taskdesk on GitHub](https://github.com/taskdeskdev/taskdesk) so others can find it.'].filter(Boolean).join('\n\n')
 }
 
+/** Bind the approved text to the exact candidate and keep its machine-read metadata in the publisher. */
+export function reviewedReleaseNotes(plan, review) {
+  const text = review?.text?.trim()
+  if (!text) throw new Error('Provide the reviewed release notes from the approved dry run.')
+  if (review.tag !== plan.tag || review.sha !== plan.sha) {
+    throw new Error(`The reviewed release must match ${plan.tag} on ${plan.sha}. Run a new dry run and review its notes.`)
+  }
+  if (/iPhone build:|Android:\s*[\d.]+\s*\(\d+\)|^Platforms:|<!--\s*desktop:/im.test(text)) {
+    throw new Error('Remove the build and platform metadata from the reviewed notes. The workflow adds it.')
+  }
+  return text
+}
+
 export const hoursSince = (iso, now = Date.now()) => iso ? Math.round((now - Date.parse(iso)) / 36e5) : null
 
 /** The short text of scripts/release-status.mjs for the promotion agent. */
