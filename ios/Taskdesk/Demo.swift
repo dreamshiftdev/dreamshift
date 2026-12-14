@@ -332,7 +332,10 @@ enum Demo {
         case "/api/settings/bug-offers": s.bugOffers = b["on"] as? Bool == true; return encode(["on": s.bugOffers])
         case "/api/bug-reports/preview":
             var r = b; r["screenshot"] = nil; r["schema"] = "taskdesk.bug-report/1"
-            return encode(["report": r, "sending": false])
+            let text = (b["text"] as? String) ?? ""
+            let title = text.split(separator: "\n").first.map(String.init) ?? "Bug" // i18n-ignore: demo data
+            let issueURL = "https://github.com/taskdeskdev/taskdesk/issues/new?title=" + (title.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? "")
+            return encode(["report": r, "sending": false, "issue": ["title": title, "body": text, "url": issueURL]])
         case "/api/bug-reports/github":
             let text = b["text"] as? String ?? ""
             let t = githubTask(s, now, text)

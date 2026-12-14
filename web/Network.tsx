@@ -24,9 +24,11 @@ export function useMeshJoin(flash: (text: string) => void) {
   const tr = useT();
   const [join, setJoin] = useState<Join | null>(null);
   const [error, setError] = useState("");
+  const [working, setWorking] = useState<Join["kind"] | null>(null);
   const add = useCallback(
     async (kind: Join["kind"]) => {
       setError("");
+      setWorking(kind);
       try {
         const r = await api.meshJoin(kind);
         const qr = kind === "phone" ? await QRCode.toDataURL(r.code, { errorCorrectionLevel: "M", margin: 2, width: 240 }) : undefined;
@@ -35,11 +37,13 @@ export function useMeshJoin(flash: (text: string) => void) {
         if (kind === "desktop") navigator.clipboard.writeText(r.code).then(() => flash(tr("Code copied")), () => {});
       } catch (e) {
         setError((e as Error).message);
+      } finally {
+        setWorking(null);
       }
     },
     [flash, tr],
   );
-  return { join, error, add, close: () => (setJoin(null), setError("")) };
+  return { join, error, working, add, close: () => (setJoin(null), setError("")) };
 }
 
 /** The code of a new device in a box of its own, under the page's head. */
@@ -85,6 +89,7 @@ export function useMeshShares(flash: (text: string) => void, on: boolean) {
   const tr = useT();
   const [shares, setShares] = useState<MeshShare[] | null>(null);
   const [error, setError] = useState("");
+  const [stopping, setStopping] = useState<string | null>(null);
   const load = useCallback(() => {
     api
       .meshShares()
@@ -95,12 +100,15 @@ export function useMeshShares(flash: (text: string) => void, on: boolean) {
     if (on) load();
   }, [on, load]);
   const stop = async (s: MeshShare) => {
+    setStopping(s.id);
     try {
       await api.deleteMeshShare(s.id);
       flash(tr("Stopped sharing {label}", { label: s.label }));
       load();
     } catch (e) {
       setError((e as Error).message);
+    } finally {
+      setStopping(null);
     }
   };
   const open = (s: MeshShare) => {
@@ -115,7 +123,7 @@ export function useMeshShares(flash: (text: string) => void, on: boolean) {
     await navigator.clipboard.writeText(s.link);
     flash(tr("Link copied"));
   };
-  return { shares, error, open, copy, stop };
+  return { shares, error, stopping, open, copy, stop };
 }
 
 /** The desktop app's SSH command over the network (null outside the desktop app or without the network). */

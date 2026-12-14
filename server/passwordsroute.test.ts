@@ -148,3 +148,19 @@ test("a vault's Rename, Delete vault and its archive from the phone app: the per
   const page = (await callApi(LOCAL_CTX, 'GET', '/api/passwords')).body as { vaults: { slug: string }[] };
   assert.ok(!page.vaults.some((v) => v.slug === slug));
 });
+
+test("Move to a protected vault… from the phone app: the suggestions (not the item list) and move-many", async () => {
+  const { allowed } = await import('./mobile.ts');
+  const from = ((await callApi(LOCAL_CTX, 'POST', '/api/passwords/vault', { name: 'Imported', level: 'free' })).body as { vault: { slug: string } }).vault.slug;
+  const to = ((await callApi(LOCAL_CTX, 'POST', '/api/passwords/vault', { name: 'Later protected', level: 'free' })).body as { vault: { slug: string } }).vault.slug;
+  const card = ((await callApi(LOCAL_CTX, 'POST', '/api/passwords/item', { slug: from, kind: 'card', title: 'Visa', card: { number: '4242424242424242', expMonth: '12', expYear: '2030' } })).body as { item: { id: string } }).item.id;
+  await callApi(LOCAL_CTX, 'POST', '/api/passwords/item', { slug: from, title: 'Blog', urls: ['https://blog.example.com'], username: 'me', password: 'x-1-y-2-z-3' });
+  assert.ok(allowed('GET', ['api', 'passwords', from, 'suggestions']) && allowed('POST', ['api', 'passwords', 'move-many']));
+  assert.equal(allowed('GET', ['api', 'passwords', from, 'items']), false);
+  const s = (await callApi(LOCAL_CTX, 'GET', `/api/passwords/${from}/suggestions`)).body as { suggestions: { id: string; category: string }[] };
+  assert.deepEqual(s.suggestions.map((x) => [x.id, x.category]), [[card, 'card']]);
+  const moved = await callApi(LOCAL_CTX, 'POST', '/api/passwords/move-many', { slug: from, ids: [card], to });
+  assert.equal(moved.status, 200, JSON.stringify(moved.body));
+  assert.equal((moved.body as { moved: number }).moved, 1);
+  assert.deepEqual(((await callApi(LOCAL_CTX, 'GET', `/api/passwords/${from}/suggestions`)).body as { suggestions: unknown[] }).suggestions, []);
+});
