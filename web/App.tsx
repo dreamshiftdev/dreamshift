@@ -58,7 +58,7 @@ import { Connectors } from "./Connectors.tsx";
 import { PlacesDialog } from "./Places.tsx";
 import { APP_LINK, LINK_EVENT, PREVIEW_LINK, linkChoice, linksInServerBrowser, localhostIsMac, openExternal, openLinkAs, previewable, safeHref, serverBrowserUrl, forgetLinkChoice } from "./links.ts";
 import { LinkChoicePopup } from "./LinkChoice.tsx";
-import { ArtifactPane, DEV_RESTART, ELEMENT_PICK, PREVIEW_FULL, PREVIEW_SHOT } from "./Artifact.tsx";
+import { ArtifactPane, outsideFramed, DEV_RESTART, ELEMENT_PICK, PREVIEW_FULL, PREVIEW_SHOT } from "./Artifact.tsx";
 import { isFilePreview } from "./framehost.ts";
 import { routeLink, shareLink } from "./netlinks.ts";
 import { Dividers, resetWidths } from "./Dividers.tsx";
@@ -5524,9 +5524,22 @@ export function App() {
   previewHereRef.current = previewHere;
   // "Preview" (links.ts `openLinkAs` 'app'): the link opens in the preview next to the open task's chat. The desktop
   // app's webview shows any site; a browser's iframe shows only sites that allow framing. Without an open task it is
-  // not taken and the link opens in a new tab.
+  // not taken and the link opens in a new tab. Server mode in a browser: a site that refuses frames goes straight to
+  // the server browser in the panel (server/framecheck.ts), so no empty preview is left behind.
   const appLinkHere = (url: string) => {
     if (!task) return false;
+    if (server && outsideFramed(url)) {
+      const id = task.id;
+      void api
+        .frameCheck(url)
+        .then((r) => r.ok, () => false)
+        .then((ok) => {
+          if (!ok) return setBrowserOpen({ url, seq: Date.now() });
+          setBrowserOpen(null);
+          setPreviewFor(id, { label: "", url });
+        });
+      return true;
+    }
     setBrowserOpen(null);
     setPreviewFor(task.id, { label: "", url });
     return true;
