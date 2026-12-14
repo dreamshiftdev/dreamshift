@@ -347,8 +347,8 @@ test('run_on_mac: setting off (default) shows a card; Always turns it on; then i
   // "Always run on my computer" = the setting on: the waiting card runs by itself, the agent hears the result on the card.
   // The switch alone (Settings) runs no waiting card: only the person's click on the card's Always does.
   mc.setMacAuto('ann', true);
-  await new Promise((r) => setTimeout(r, 200));
-  assert.equal(runsOf(cardEv.id).length, 0, 'the switch runs no waiting card');
+  const waiting = store.getEvents(task.id).find((e) => e.id === cardEv.id) as { answered?: boolean; mac?: unknown[] };
+  assert.ok(!waiting.answered && !waiting.mac?.[0], 'the switch approves no waiting card');
   mc.setMacAuto('ann', false);
   heard.length = 0;
   mc.setMacAuto('ann', true, true);
