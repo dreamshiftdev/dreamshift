@@ -133,6 +133,10 @@ test('changes: files and the diff against HEAD; no repository says so', async ()
   assert.equal(c.repo, true);
   assert.deepEqual(c.files.map((f) => f.path).sort(), ['README.md', 'new.txt']);
   assert.match(c.diff, /\+# Changed/);
+  // A repository whose config drops or renames the a/ and b/ prefixes still gives them to the pane.
+  execFileSync('git', ['-C', root, 'config', 'diff.noprefix', 'true']);
+  assert.match((await changesOf(undefined, root)).diff, /^diff --git a\/README\.md b\/README\.md$/m);
+  execFileSync('git', ['-C', root, 'config', '--unset', 'diff.noprefix']);
 });
 
 test('a save is refused when the file changed since it was read, both sides; the mode stays', async () => {
@@ -168,4 +172,17 @@ test('a FIFO is refused without blocking', async () => {
   await rejects(readPath(undefined, root, 'pipe'), 400);
   await rejects(writePath(undefined, root, 'pipe', 'x'), 400);
   fs.rmSync(fifo);
+});
+
+test('parseAll: NUL paths to a sorted list without ./ and doubles', async () => {
+  const { parseAll } = await import('./taskfiles.ts');
+  assert.deepEqual(parseAll('b.ts\0./a/x.md\0b.ts\0\0'), { paths: ['a/x.md', 'b.ts'], more: false });
+});
+
+test('parseHits: git grep -z and grep -Z lines', async () => {
+  const { parseHits } = await import('./taskfiles.ts');
+  assert.deepEqual(parseHits('src/a.ts\x0012\x00const x = 1;\n./b.md\x003:has: colon\nbroken line\n'), {
+    hits: [{ path: 'src/a.ts', line: 12, text: 'const x = 1;' }, { path: 'b.md', line: 3, text: 'has: colon' }],
+    more: false,
+  });
 });

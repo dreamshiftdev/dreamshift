@@ -1,4 +1,5 @@
 // Tasks and their chat events, kept as plain files in ~/.taskdesk.
+import type { CardQuestion } from './cardqa.ts';
 import type { Stack } from './stack.ts';
 import { stackWaits } from './stack.ts';
 import type { Traits } from '../web/modeloptions.ts';
@@ -21,6 +22,7 @@ import { doneTodosOf, isPlanTool, nowOf, openTodosOf, planOf, type PlanItem } fr
 
 import type { SessionCommand } from '../web/slash.ts';
 import { fromDisk, intern, keepOnly, listsKey, TaskFileCache } from './taskfile.ts';
+import { setAside } from './setaside.ts';
 
 export const DATA_DIR = process.env.TASKDESK_DATA ?? path.join(os.homedir(), '.taskdesk');
 import type { Reaction } from '../web/reactions.ts';
@@ -44,8 +46,8 @@ export type Task = {
   prompt: string;
   /** One sentence on what the task is, for the details panel. */
   brief?: string;
-  /** Pages the agent opened in the preview next to the chat (`ui` open_artifact), newest first, at most 8: the
-   *  Artifacts tab at the top of the details panel opens them again (web/Artifacts.tsx). */
+  /** Pages the agent opened in the preview next to the chat (`ui` open_artifact), newest first, at most 30 (`MAX_PREVIEWS`; the lists show 8 and
+   *  "Show more"): the Artifacts tab at the top of the details panel opens them again (web/Artifacts.tsx). */
   previews?: TaskPreview[];
   cwd: string;
   model: string;
@@ -145,6 +147,8 @@ export type Task = {
   limitResetsAt?: number | null;
   /** The Claude model this task ran on before it moved to another provider because of a usage limit: it goes back to
    * it as soon as a Claude account has room again (returnFromLimit in runner.ts). A model the person picks later clears it. */
+  /** Per-task cool-down after a provider failed to run a turn. */
+  providerRetryAt?: Record<string, number> | null;
   limitFrom?: { provider: string; model: string; until?: number } | null;
   /** Automatic model routing (modelroute.ts): on while set. A model the person picks by hand clears it. */
   route?: Route | null;
@@ -277,6 +281,8 @@ export type Command = { label: string; command: string; cwd?: string; secret?: b
  *  web/when.ts); picking it hides the task until then, and `reply`, if set, goes to the agent when it is due. `title`:
  *  the task's new title while it waits in Later (why to look at it again; laterTitle in runner.ts writes one without). */
 /** `more`: a rare choice of a "Taskdesk suggests" card; the web shows it in the card's ⋯ menu (its key 1–9 still works). */
+/** A question on a card (cardqa.ts): the event (an ask or done card, or a decision stack) and, on a stack, the card. */
+export type CardQRef = { card: string; stackCard?: string; q: string };
 export type Option = { label: string; reply?: string; description?: string; kind?: 'remind'; at?: string; title?: string; more?: boolean };
 /** A button on the done card: "here" sends `reply` to this session; "new" starts a new task with `prompt` (this one
  *  stays open); "remind" hides the task until `at` and then brings it back (and sends `reply` to the agent, if set), with
@@ -313,13 +319,13 @@ export type CardField = { label: string; placeholder?: string; value?: string; k
 
 export type ChatEvent = { id: string; at: number; hidden?: 'rewound' | 'cancelled' | 'replaced'; /** emoji reactions (web/reactions.ts) */ reactions?: Reaction[] } & (
   /** Events written before multiplayer say `by: 'tim'` for 'person'; getEvents reads them through normalizeEvent. */
-  | ({ kind: 'user'; text: string; codexPosition?: { threadId: string; parentId?: string; turnId?: string }; by: UserBy; mode: 'wait' | 'continue'; person?: string; fromTask?: string; fromOwner?: string; hop?: number; /** an "Explain this option" click (asks.ts explainText): answers no card */ explain?: boolean; /** the turn it started only answered a question (runner.ts: asked): the open done card stays, as after an Explain */ asks?: boolean; /** Taskdesk's note of a person's act that hands this task new work (a merge, streams.ts mergeMessage): it moves the work on like the person's own message, so an open done card closes (web/dock.ts movesOn) */ handover?: boolean; /** a voice message (voice.ts): text is the typed part plus the transcript once it is ready */ voice?: VoiceMeta } & SessionRef)
+  | ({ kind: 'user'; text: string; codexPosition?: { threadId: string; parentId?: string; turnId?: string }; by: UserBy; mode: 'wait' | 'continue'; person?: string; fromTask?: string; fromOwner?: string; hop?: number; /** an "Explain this option" click (asks.ts explainText): answers no card */ explain?: boolean; /** a question on a card (cardqa.ts): the card shows it with the answer, the chat leaves the bubble out */ cardQ?: CardQRef; /** the turn it started only answered a question (runner.ts: asked): the open done card stays, as after an Explain */ asks?: boolean; /** Taskdesk's note of a person's act that hands this task new work (a merge, streams.ts mergeMessage): it moves the work on like the person's own message, so an open done card closes (web/dock.ts movesOn) */ handover?: boolean; /** a voice message (voice.ts): text is the typed part plus the transcript once it is ready */ voice?: VoiceMeta } & SessionRef)
   | { kind: 'assistant'; text: string }
   | { kind: 'tool'; name: string; summary: string; input: string; result?: string; isError?: boolean; file?: string; added?: number; removed?: number; /** edits: the branch the file's checkout was on at the edit (null: detached or unknown; streams.ts) */ branch?: string | null }
   /** A decision stack (stack.ts, docs/cards.md "Decision stack"): many prepared decisions the person goes through one after the other. */
   | ({ kind: 'stack' } & Stack)
-  | { kind: 'ask'; question: string; context?: string; options: Option[]; /** the person may tick several options and send them together (else one choice) */ multi?: boolean; /** more questions on the same card, one page each (web/multiask.ts) */ more?: { question: string; options: Option[]; multi?: boolean }[]; /** a small next-step box: one action and Not now (ask_user `offer`) */ offer?: boolean; /** the card asks for a written answer: a text field first, options below as suggestions */ input?: { placeholder?: string }; /** a small form in the card: values only the person has (ask_user `fields`) */ fields?: CardField[]; links: Link[]; commands: Command[]; media?: string[]; answered?: boolean; /** the orchestrator answered it, not the person (they never saw it): the card says "Answered by Taskdesk" */ byOrchestrator?: boolean; /** server mode: a sign-in page for the live view */ browser?: string; /** a passkey OK on a page of another site, opened in-app (approval.ts) */ approval?: Approval; /** Taskdesk checks by itself whether the step worked and then answers the card (cardwatch.ts) */ watch?: CardWatch; proposal?: Proposal; /** An agent's issue text for GitHub (bugreport.ts offerDraft): Taskdesk answers its Send (the person's approval) */ report?: string; /** ask_user: the orchestrator still decides whether it answers in the person's place; not shown as waiting yet */ deciding?: boolean; /** The agent closed it because it no longer applies (close_question, a done report): why */ closed?: string; /** Mac commands approved but not done: index → queued (waits for the Mac) or running */ mac?: Record<number, { state: 'queued' | 'running'; by: string }>; /** run_on_mac's "Waits for your computer" card: its one job's result answers it, whatever the exit code */ macJob?: boolean; /** Put up by a fresh scheduled run (WorkflowJob.fresh): its session; an answer goes on there (Task.freshCards) */ freshSession?: string; /** The sign-ins Taskdesk itself started after the move from the person's computer (movedsignin.ts): the card's text field takes Claude's code, GitHub finishes by itself */ signIn?: MovedSignIn }
-  | { kind: 'done'; summary: string; links: Link[]; media?: string[]; nextSteps?: NextStep[]; todos?: Todo[]; chosen?: number; /** Remind steps (indices) already set from this card: they are not offered again and a second click makes no second reminder. */ reminded?: number[]; /** Several next steps picked at once (chosen is the first of them). */ chosenMany?: number[]; newTaskIds?: string[]; newTaskId?: string }
+  | { kind: 'ask'; question: string; context?: string; options: Option[]; /** the person may tick several options and send them together (else one choice) */ multi?: boolean; /** more questions on the same card, one page each (web/multiask.ts) */ more?: { question: string; options: Option[]; multi?: boolean }[]; /** a small next-step box: one action and Not now (ask_user `offer`) */ offer?: boolean; /** the card asks for a written answer: a text field first, options below as suggestions */ input?: { placeholder?: string }; /** a small form in the card: values only the person has (ask_user `fields`) */ fields?: CardField[]; links: Link[]; commands: Command[]; media?: string[]; /** questions on the card and their answers (cardqa.ts) */ qa?: CardQuestion[]; answered?: boolean; /** the orchestrator answered it, not the person (they never saw it): the card says "Answered by Taskdesk" */ byOrchestrator?: boolean; /** server mode: a sign-in page for the live view */ browser?: string; /** a passkey OK on a page of another site, opened in-app (approval.ts) */ approval?: Approval; /** Taskdesk checks by itself whether the step worked and then answers the card (cardwatch.ts) */ watch?: CardWatch; proposal?: Proposal; /** An agent's issue text for GitHub (bugreport.ts offerDraft): Taskdesk answers its Send (the person's approval) */ report?: string; /** ask_user: the orchestrator still decides whether it answers in the person's place; not shown as waiting yet */ deciding?: boolean; /** The agent closed it because it no longer applies (close_question, a done report): why */ closed?: string; /** Mac commands approved but not done: index → queued (waits for the Mac) or running */ mac?: Record<number, { state: 'queued' | 'running'; by: string }>; /** run_on_mac's "Waits for your computer" card: its one job's result answers it, whatever the exit code */ macJob?: boolean; /** Put up by a fresh scheduled run (WorkflowJob.fresh): its session; an answer goes on there (Task.freshCards) */ freshSession?: string; /** The sign-ins Taskdesk itself started after the move from the person's computer (movedsignin.ts): the card's text field takes Claude's code, GitHub finishes by itself */ signIn?: MovedSignIn }
+  | { kind: 'done'; summary: string; links: Link[]; media?: string[]; /** questions on the next steps and their answers (cardqa.ts) */ qa?: CardQuestion[]; nextSteps?: NextStep[]; todos?: Todo[]; chosen?: number; /** Remind steps (indices) already set from this card: they are not offered again and a second click makes no second reminder. */ reminded?: number[]; /** Several next steps picked at once (chosen is the first of them). */ chosenMany?: number[]; newTaskIds?: string[]; newTaskId?: string }
   | { kind: 'orchestrator'; action: 'continue' | 'answer' | 'escalate'; text: string; reason?: string }
   /** `askId`/`index`: the question card and the command on it that this run belongs to. */
   | { kind: 'command'; label: string; command: string; exitCode: number | null; secret?: boolean; output?: string; askId?: string; index?: number; where?: 'mac'; approvedBy?: string }
@@ -377,63 +383,24 @@ type Listener = (msg: unknown) => void;
 const listeners = new Set<Listener>();
 
 function load(): Task[] {
-  let text: string;
+  let list: Task[];
   try {
-    text = fs.readFileSync(TASKS_FILE, 'utf8');
+    list = JSON.parse(fs.readFileSync(TASKS_FILE, 'utf8')) as Task[];
+    if (!Array.isArray(list)) throw new Error('not a list');
   } catch (e) {
-    // Only a missing file starts empty; any other read error must not start empty and overwrite tasks.json.
-    if ((e as NodeJS.ErrnoException).code === 'ENOENT') return [];
-    throw new Error(`tasks.json could not be read: ${(e as Error).message}`);
-  }
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(text);
-  } catch {
-    const aside = `${TASKS_FILE}.broken-${Date.now()}`;
-    fs.renameSync(TASKS_FILE, aside);
-    console.error(`[store] tasks.json did not read as JSON; kept as ${path.basename(aside)}`);
+    // Only a missing file starts empty; a file that does not read is kept aside, never saved over.
+    if ((e as NodeJS.ErrnoException).code !== 'ENOENT') setAside(TASKS_FILE, e);
     return [];
   }
-  if (!Array.isArray(parsed)) {
-    const aside = `${TASKS_FILE}.broken-${Date.now()}`;
-    fs.renameSync(TASKS_FILE, aside);
-    console.error(`[store] tasks.json is not a list; kept as ${path.basename(aside)}`);
-    return [];
-  }
-  const list = parsed as Task[];
-  let commands: Record<string, unknown[]> | null = null;
-  let cmdText: string | null = null;
+  let commands: Record<string, unknown[]> = {};
   try {
-    cmdText = fs.readFileSync(COMMANDS_FILE, 'utf8');
+    commands = JSON.parse(fs.readFileSync(COMMANDS_FILE, 'utf8')) as Record<string, unknown[]>;
+    if (!commands || typeof commands !== 'object' || Array.isArray(commands)) throw new Error('not an object');
   } catch (e) {
-    if ((e as NodeJS.ErrnoException).code !== 'ENOENT') {
-      throw new Error(`task-commands.json could not be read: ${(e as Error).message}`);
-    }
-    // No file yet (or a broken one was moved aside): do not write an empty `{}` file until commands exist.
-    commandsKey = '';
+    if ((e as NodeJS.ErrnoException).code !== 'ENOENT') setAside(COMMANDS_FILE, e);
+    commands = {};
   }
-  if (cmdText !== null) {
-    let parsedCmd: unknown;
-    try {
-      parsedCmd = JSON.parse(cmdText);
-    } catch {
-      const aside = `${COMMANDS_FILE}.broken-${Date.now()}`;
-      fs.renameSync(COMMANDS_FILE, aside);
-      console.error(`[store] task-commands.json did not read as JSON; kept as ${path.basename(aside)}`);
-      commandsKey = '';
-    }
-    if (parsedCmd !== undefined) {
-      if (!parsedCmd || typeof parsedCmd !== 'object' || Array.isArray(parsedCmd)) {
-        const aside = `${COMMANDS_FILE}.broken-${Date.now()}`;
-        fs.renameSync(COMMANDS_FILE, aside);
-        console.error(`[store] task-commands.json is not an object; kept as ${path.basename(aside)}`);
-        commandsKey = '';
-      } else {
-        commands = parsedCmd as Record<string, unknown[]>;
-        commandsKey = listsKey(commands);
-      }
-    }
-  }
+  commandsKey = listsKey(commands);
   const out = fromDisk(list as (Task & { commandsRef?: string })[], commands);
   // freshCards was a single FreshRun before #1812; a tasks.json from before that still has one as an object. Read
   // as a one-item list so its card still resolves instead of silently never matching again.
@@ -606,8 +573,12 @@ export const listTasks = () => tasks;
  *  conversation sessions (inbox.ts), which show in the Inbox page. Agents still see all. */
 export const isHiddenTask = (t: Pick<Task, 'channel' | 'listed'> | undefined) => t?.channel === 'whatsapp' || (t?.channel === 'inbox' && !t.listed);
 export const shownTasks = () => tasks.filter((t) => !isHiddenTask(t));
-/** The tasks a person's app gets: all but someone else's WhatsApp chat (its owner opens it from Bots). */
-export const tasksFor = (person: string | null) => tasks.filter((t) => !isHiddenTask(t) || person === null || t.owner === person);
+/** A task only its owner sees, in lists and live updates too: the WhatsApp chat, and any channel task with an owner
+ *  (an Inbox conversation, listed or not), as authz.ts `can` says for reading it. */
+export const ownerOnlyTask = (t: Pick<Task, 'channel' | 'listed' | 'owner'> | undefined) => isHiddenTask(t) || (!!t?.channel && !!t.owner);
+/** The tasks a person's app gets: all but someone else's WhatsApp chat (its owner opens it from Bots) and Inbox
+ *  conversations. */
+export const tasksFor = (person: string | null) => tasks.filter((t) => !ownerOnlyTask(t) || person === null || t.owner === person);
 export const getTask = (id: string): Task | undefined => byId.get(id);
 
 /** A task id as the service makes them: 8 hex digits. */
@@ -755,6 +726,7 @@ export function deleteTask(id: string) {
   // Its chat goes too, also an incognito one; lines still waiting for a write retry must not bring it back.
   unwritten.delete(id);
   broken.delete(id);
+  produced.delete(id);
   try {
     fs.rmSync(eventsFile(id), { force: true });
   } catch (e) {
@@ -953,6 +925,7 @@ export function addEvent(taskId: string, input: EventInput): ChatEvent {
   if (ev.kind === 'done' || ev.kind === 'user') plans.delete(taskId);
   if (ev.kind === 'tool') syncNow(taskId, ev);
   syncPrs(taskId, JSON.stringify(input));
+  if (AGENT_KINDS.has(ev.kind)) syncLinks(taskId, JSON.stringify(input));
   return ev;
 }
 
@@ -984,6 +957,48 @@ function syncPrs(taskId: string, text: string) {
   task.prs = next;
   save(taskId);
   emit({ type: 'task', task });
+}
+
+/** The events whose links the task's agent produced: its text, its tools' input and output, its done card. */
+const AGENT_KINDS = new Set<ChatEvent['kind']>(['assistant', 'tool', 'done']);
+const LINK = /https:\/\/[^\s"'`<>()[\]{}\\|^]+/gi;
+const LINKS_MAX = 1000;
+/** Per task, the https links its agent produced (linksIn): incoming webhooks send a delivery that names one into that
+ *  task (taskForLinks in webhooks.ts). Memory only: built from the events on the first ask, kept in step after that. */
+const produced = new Map<string, Set<string>>();
+
+/** The https links in a text, each once: lower case, without the #fragment, trailing punctuation or slash. */
+export function linksIn(text: string): string[] {
+  if (!text.includes('https://')) return [];
+  const out = new Set<string>();
+  for (const m of text.matchAll(LINK)) {
+    const u = m[0].replace(/#.*$/, '').replace(/[.,;:!?*_'"]+$/, '').replace(/\/+$/, '').toLowerCase();
+    if (u.length > 12) out.add(u);
+  }
+  return [...out];
+}
+
+function syncLinks(taskId: string, text: string) {
+  const set = produced.get(taskId);
+  if (!set) return; // not asked for yet: built from the events when it is
+  for (const u of linksIn(text)) {
+    set.delete(u);
+    set.add(u);
+  }
+  for (const u of set) {
+    if (set.size <= LINKS_MAX) break;
+    set.delete(u);
+  }
+}
+
+/** The links the task's agent produced (see `produced`). */
+export function producedLinks(taskId: string): ReadonlySet<string> {
+  let set = produced.get(taskId);
+  if (!set) {
+    produced.set(taskId, (set = new Set()));
+    for (const ev of storedEvents(taskId)) if (!ev.hidden && AGENT_KINDS.has(ev.kind)) syncLinks(taskId, JSON.stringify(ev));
+  }
+  return set;
 }
 
 /** Tasks from before Task.prs: their PRs from their events, once (`prs-indexed` in the data folder), in the background
@@ -1034,6 +1049,7 @@ export function patchEvent(taskId: string, eventId: string, fields: Record<strin
   for (const k of unset) delete (ev as unknown as Record<string, unknown>)[k];
   appendEventLine(taskId, `${JSON.stringify(unset.length ? { patch: eventId, fields, unset } : { patch: eventId, fields })}\n`);
   syncPrs(taskId, JSON.stringify(fields));
+  if (AGENT_KINDS.has(ev.kind)) syncLinks(taskId, JSON.stringify(fields));
   // `patch`: an update of an event already sent (a card answered or closed), not a new one (channels.ts sends only new ones).
   emit({ type: 'event', taskId, event: ev, patch: true });
   if (ev.kind === 'ask' || ev.kind === 'stack') syncAsking(taskId);
@@ -1156,9 +1172,12 @@ export function setMailDelivered(taskId: string, eventId: string, delivered: Mai
   patchEvent(taskId, eventId, { delivered });
 }
 
-/** A page the agent showed in the preview: newest first, one entry per address, at most 8. */
+/** How many pages a task keeps. The lists show the newest 8 and "Show more" (web/PreviewList.tsx, the phone apps). */
+export const MAX_PREVIEWS = 30;
+
+/** A page the agent showed in the preview: newest first, one entry per address, at most `MAX_PREVIEWS`. */
 export function addPreview(list: TaskPreview[] | undefined, url: string, label: string, at = Date.now(), file?: string): TaskPreview[] {
   const old = (list ?? []).find((p) => p.url === url);
   const where = file ?? old?.path;
-  return [{ url, label: label || old?.label || '', at, ...(where ? { path: where } : {}) }, ...(list ?? []).filter((p) => p.url !== url)].slice(0, 8);
+  return [{ url, label: label || old?.label || '', at, ...(where ? { path: where } : {}) }, ...(list ?? []).filter((p) => p.url !== url)].slice(0, MAX_PREVIEWS);
 }

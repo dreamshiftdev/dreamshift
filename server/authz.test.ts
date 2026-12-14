@@ -376,7 +376,7 @@ async function startService(name: string, multiplayer: boolean, extraEnv: Record
   });
   const td = path.join(dir, 'data');
   fs.mkdirSync(td);
-  fs.writeFileSync(path.join(td, 'tasks.json'), JSON.stringify([task('annt', 'ann'), task('bobt', 'bob'), task('oldt'), { ...task('incb', 'bob'), incognito: true }]));
+  fs.writeFileSync(path.join(td, 'tasks.json'), JSON.stringify([task('annt', 'ann'), task('bobt', 'bob'), task('oldt'), { ...task('incb', 'bob'), incognito: true }, { ...task('bobi', 'bob'), channel: 'inbox', listed: true }]));
   if (multiplayer) fs.writeFileSync(path.join(td, 'people.json'), JSON.stringify(PEOPLE));
   // No keep-awake (it would change this machine's sleep setting) and a fixed name.
   fs.writeFileSync(path.join(td, 'settings.json'), JSON.stringify({ name: 'Alex', keepAwake: false, onboardedAt: 1 }));
@@ -478,11 +478,17 @@ describe('service: multiplayer', () => {
     assert.deepEqual(list.json().map((t: { id: string }) => t.id).sort(), ['annt', 'bobt', 'incb', 'oldt']);
   });
 
+  test('an Inbox conversation is its owner\'s alone, also once it is listed', async () => {
+    assert.ok((await as('bob@example.com', 'GET', '/api/tasks')).json().some((t: { id: string }) => t.id === 'bobi'));
+    assert.ok(!(await as('ann@example.com', 'GET', '/api/tasks')).json().some((t: { id: string }) => t.id === 'bobi'));
+    assert.equal((await as('ann@example.com', 'GET', '/api/tasks/bobi')).status, 404);
+  });
+
   test('/api/me', async () => {
     // incognito: whether this server can run incognito tasks (the test wrapper has no box).
     const { people, caps: annCaps, ...ann } = (await as('ann@example.com', 'GET', '/api/me')).json();
     // `tailscale`: a real Tailscale login over serve's socket gets the banner of the release before it goes (TAS-298).
-    assert.deepEqual(ann, { tailscale: true, person: 'ann', name: 'Ann', admin: true, multiplayer: true, addsAccounts: true, incognito: false, workingChip: false, voice: true, language: 'en' });
+    assert.deepEqual(ann, { tailscale: true, person: 'ann', name: 'Ann', admin: true, multiplayer: true, addsAccounts: true, incognito: false, workingChip: false, voice: true, language: 'en', namesInAppLanguage: false });
     // What is set up here (caps.ts), per person: the admin flag is theirs.
     assert.equal(annCaps.multiplayer, true);
     assert.equal(annCaps.admin, true);
@@ -490,7 +496,7 @@ describe('service: multiplayer', () => {
     assert.deepEqual(people.map((p: Record<string, unknown>) => Object.keys(p).filter((k) => k !== 'color').sort()), [['admin', 'id', 'name'], ['admin', 'id', 'name']]);
     assert.deepEqual(people.map((p: { id: string }) => p.id).sort(), ['ann', 'bob']);
     const { people: _p, caps: bobCaps, ...bob } = (await as('BOB@example.com', 'GET', '/api/me')).json();
-    assert.deepEqual(bob, { tailscale: true, person: 'bob', name: 'Bob', admin: false, multiplayer: true, addsAccounts: true, incognito: false, workingChip: false, voice: true, language: 'en' });
+    assert.deepEqual(bob, { tailscale: true, person: 'bob', name: 'Bob', admin: false, multiplayer: true, addsAccounts: true, incognito: false, workingChip: false, voice: true, language: 'en', namesInAppLanguage: false });
     assert.equal(bobCaps.admin, false);
   });
 
@@ -547,6 +553,9 @@ describe('service: multiplayer', () => {
     assert.equal(r.json().error, 'Only Bob can rename this task.');
     for (const a of ['archive', 'delete', 'remind', 'unschedule', 'model', 'place', 'restore']) assert.equal((await as('ann@example.com', 'POST', `/api/tasks/bobt/${a}`, {})).status, 403, a);
     assert.equal((await as('ann@example.com', 'POST', '/api/tasks/bobt/terminal', {})).status, 403);
+    // Dev servers (also reachable from the phone apps): only the task's owner lists, starts or stops them.
+    assert.equal((await as('ann@example.com', 'GET', '/api/tasks/bobt/devservers')).status, 403);
+    for (const a of ['start', 'restart', 'stop']) assert.equal((await as('ann@example.com', 'POST', `/api/tasks/bobt/devservers/web/${a}`, {})).status, 403, a);
     assert.equal((await as('bob@example.com', 'POST', '/api/tasks/bobt/rename', { title: 'Mine' })).status, 200);
     // Terminals run as the person through the run-as wrapper: the task's for its owner, a plain one in their home.
     assert.equal((await as('bob@example.com', 'POST', '/api/tasks/bobt/terminal', {})).status, 200);
@@ -839,8 +848,10 @@ describe('service: server mode refuses requests from this machine', () => {
     const wrong = await req({ port: svc.port }, 'POST', '/mcp/bobt', { host: '127.0.0.1', 'x-taskdesk': '1', 'x-taskdesk-token': 'x'.repeat(43) }, ping);
     assert.equal(wrong.status, 403);
     assert.match(wrong.json().error, /task token/);
-    // Single-user: /mcp on 127.0.0.1 answers as before.
-    assert.notEqual((await req({ port: su.port }, 'POST', '/mcp/bobt', { host: '127.0.0.1', 'x-taskdesk': '1' }, ping)).status, 403);
+    // Both server configurations require a task token.
+    const missing = await req({ port: su.port }, 'POST', '/mcp/bobt', h, ping);
+    assert.equal(missing.status, 403);
+    assert.match(missing.json().error, /task token/);
   });
 
   test('/oauth/cb: a sign-in finished in the server browser still reaches the connectors route', async () => {
@@ -870,7 +881,7 @@ describe('service: single-user stays as before', () => {
   test('TCP works, /api/me says single-user, every action allowed', async () => {
     const h = { host: '127.0.0.1', 'x-taskdesk': '1' };
     const { caps, name, ...me } = (await req({ port: svc.port }, 'GET', '/api/me', h)).json();
-    assert.deepEqual(me, { person: null, multiplayer: false, addsAccounts: true, workingChip: false, voice: true, language: 'en' });
+    assert.deepEqual(me, { person: null, multiplayer: false, addsAccounts: true, workingChip: false, voice: true, language: 'en', namesInAppLanguage: false });
     assert.equal(typeof name, 'string', 'the sidebar names the single person too');
     assert.equal(caps.admin, true);
     assert.equal(caps.multiplayer, false);

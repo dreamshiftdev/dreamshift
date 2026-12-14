@@ -1,5 +1,5 @@
 // Telegram: the person talks to their Taskdesk agent through a Telegram bot of their own (channels.ts is the chat).
-// The person makes a bot with @BotFather and pastes its token in Settings › Messengers › Telegram. Taskdesk reads the
+// The person makes a bot with @BotFather and pastes its token in Settings › Chat apps › Telegram. Taskdesk reads the
 // bot's messages by long polling (getUpdates), so nothing needs a public address. Only Telegram users on the person's
 // allowlist reach the agent: a new user joins by opening the bot's link with a one-time code (t.me/<bot>?start=TD-…)
 // or by sending the code. Every other sender, group or channel is ignored without an answer.
@@ -13,7 +13,7 @@ import path from 'node:path';
 import { MEDIA_MAX, readMediaFor } from './routes/media.ts';
 import { addChannelApi } from './routes/channels.ts';
 import { getPerson, isMultiplayer } from './people.ts';
-import { claimCode, inOrder, inbound, keyOf, linkCode, personOfKey, registerChannel, saveFile, say, store, type Channel } from './channels.ts';
+import { claimCode, inOrder, inbound, keyOf, linkCode, ownWords, personOfKey, registerChannel, saveFile, say, store, type Channel } from './channels.ts';
 
 /** `names`: how each allowed account calls itself ("Ada (@ada)"), shown next to its id in Settings. */
 type Config = { allow: string[]; names?: Record<string, string>; chatId: string | null; bot: string | null; botId: string | null; offset: number };
@@ -250,7 +250,7 @@ async function update(person: string | null, token: string, u: TgUpdate) {
     return;
   }
   files.write(person, { chatId: String(m.chat.id) });
-  if (who === 'joined') return say(person, 'Linked. This chat is your Taskdesk agent now. Write or send a voice note to start. /help shows the commands.', [], { via: telegramChannel });
+  if (who === 'joined') return say(person, ownWords(person, 'Linked. This chat is your Taskdesk agent now. Write or send a voice note to start. /help shows the commands.'), [], { via: telegramChannel });
   let audio: Buffer | undefined;
   const got: string[] = [];
   const voice = m.voice ?? m.audio;

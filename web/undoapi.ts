@@ -52,11 +52,11 @@ export const UNDO_TABLE: Record<string, Entry> = {
     what: (a) => (a[2] ? t("Ticked a to-do") : t("Unticked a to-do")),
     inverse: (api, a) => () => api.todo(...([a[0], a[1], !a[2]] as never[])),
   },
-  // Settings › Dictation: the choices record at the click (VoiceSettings.tsx); a model's use too.
+  // Settings › Voice: the choices record at the click (VoiceSettings.tsx); a model's use too.
   speechModel: {
     what: (a) => (a[1] === "download" ? t("Downloaded a speech model") : a[1] === "delete" ? t("Deleted a speech model") : t("Stopped a model download")),
     skip: (a) => a[1] === "use",
-    why: (a) => (a[1] === "download" ? t("Delete it in Settings › Dictation.") : t("Download it again in Settings › Dictation.")),
+    why: (a) => (a[1] === "download" ? t("Delete it in Settings › Voice.") : t("Download it again in Settings › Voice.")),
     inverse: (api, a) => (a[1] === "cancel" ? () => api.speechModel(...([a[0], "download"] as never[])) : null),
   },
   speechKey: { what: () => t("Saved a speech to text key"), why: SECRET },
@@ -65,6 +65,7 @@ export const UNDO_TABLE: Record<string, Entry> = {
   command: { what: () => t("Ran a command"), why: () => t("It already ran.") },
   replyVoice: { what: () => t("Sent a voice message"), why: MESSAGE },
   explain: { what: () => t("Asked the agent to explain an option"), why: MESSAGE },
+  stackAsk: { what: () => t("Asked the agent about a card"), why: MESSAGE },
   next: { what: () => t("Picked a next step"), why: MESSAGE },
   nextMany: { what: () => t("Picked next steps"), why: MESSAGE },
   compact: { what: () => t("Compacted the session"), why: () => t("The summary already replaced the conversation.") },
@@ -164,11 +165,11 @@ export const UNDO_TABLE: Record<string, Entry> = {
   passwordImport: { what: () => t("Imported passwords"), why: () => t("Delete them in Passwords.") },
   passwordCopy: { what: () => t("Copied a vault"), why: () => t("Delete the copy in Passwords.") },
   passwordStopSync: { what: () => t("Stopped a vault's sync"), why: () => t("Copy it in again to sync.") },
-  // Settings › Keys (docs/secrets.md): a key went to the server; a level is a security setting.
+  // Settings › Passwords and keys › Keys (docs/secrets.md): a key went to the server; a level is a security setting.
   secretSet: { what: () => t("Saved a key"), why: SECRET },
   secretLevel: { what: () => t("Changed a key's level"), why: SECURITY },
-  secretDelete: { what: () => t("Deleted a key"), why: () => t("It is in its vault's archive; store it again on Settings › Keys.") },
-  secretTitle: { what: () => t("Renamed a key"), why: () => t("Rename it again on Settings › Keys.") },
+  secretDelete: { what: () => t("Deleted a key"), why: () => t("It is in its vault's archive; store it again on Settings › Passwords and keys › Keys.") },
+  secretTitle: { what: () => t("Renamed a key"), why: () => t("Rename it again on Settings › Passwords and keys › Keys.") },
   // Your computer and the phone
   macPairing: { what: () => t("Paired a computer"), why: SECURITY },
   macUnpair: { what: () => t("Unpaired a computer"), why: SECURITY },
@@ -273,6 +274,8 @@ export const AT_CLICK = [
   "inboxOutSend", "inboxOutCancel", "inboxOutRestore", "inboxFollowUpCancel", "inboxUndoWindow",
   // Decision stack (Stack.tsx): a pick records its undo (stackUndo); stackUndo itself is the way back.
   "stackPick", "stackUndo",
+  // Keybindings (Keybindings.tsx): a changed key and "Reset all" record their step, whose undo saves the keys as they were.
+  "setKeybinding", "resetKeybindings",
 ];
 /** Calls that change nothing a person would take back: they read, check, open or preview something, or keep an edit
  *  that has its own undo (the file editor's ⌘Z). */
@@ -281,21 +284,23 @@ export const NO_STEP = [
   "openClaude", "browserTicket", "macBrowserOpen", "checkLogin", "accountCheck", "addAccountStatus", "retryVoice", "cancelVoice",
   // The tour's answers: each step has its own Back in the tour.
   "onboardingStep",
+  // A widget page's preview address: only adds the page to the task's Preview list, like opening it.
+  "widgetPreview",
   // The profile picture (Settings › Updates and system): the row itself is the way back (Use initials, Use account picture, Upload…).
   "setProfilePicture",
   // A dev server (web/devservers.ts): starting it again is its own undo; nothing of the person's data changes.
   "devServerStart", "devServerRestart", "devServerStop",
-  // The desktop app reports its own version (Settings › Updates and system › Versions); nothing the person changed.
+  // The desktop app reports its own version (Settings › Maintenance › Versions); nothing the person changed.
   "deviceSeen",
   // The app reports the person's time zone on start (App.tsx): no click of the person's.
   "setTimeZone",
-  // Learned dictionary words from edits to dictated text (web/dictlearn.ts): automatic background learning, removable in Settings › Dictation › Dictionary.
+  // Learned dictionary words from edits to dictated text (web/dictlearn.ts): automatic background learning, removable in Settings › Voice › Dictionary.
   "speechLearn",
   // Bring in sessions (web/ImportSessions.tsx): the new tasks are the result; archive one to take it back.
   "importSessions",
   // Add a person (Settings › Team): makes a Linux user on the server; a person is removed by an admin on the server, not by Undo.
   "addPerson",
-  // Settings › Keys: showing a value and checking a key change nothing.
+  // Settings › Passwords and keys › Keys: showing a value and checking a key change nothing.
   "secretReveal", "secretCheck",
 ];
 

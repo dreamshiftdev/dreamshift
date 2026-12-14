@@ -89,6 +89,17 @@ test('a short line right after an open question does not go out; a real text doe
   assert.equal(sent.at(-1)!.parts[0], 'Pasta it is.');
 });
 
+test('the question once more in the agent’s own words after the card does not go out either', async () => {
+  sent.length = 0;
+  const ask = store.addEvent(task.id, { kind: 'ask', question: 'Which humidifier?', options: [{ label: 'Send details' }, { label: 'Later' }] } as never);
+  store.addEvent(task.id, { kind: 'orchestrator', action: 'escalate', text: '' } as never);
+  store.addEvent(task.id, { kind: 'assistant', text: 'I asked you how to go on with the humidifier. Answer with the number or in your own words:\n\n1. You send me the room size and budget, then I pick one.\n2. Later.' } as never);
+  await settle();
+  assert.equal(sent.length, 1, 'only the question itself');
+  assert.match(sent[0].parts.join(''), /Which humidifier\?/);
+  store.patchEvent(task.id, ask.id, { answered: 'Later' });
+});
+
 test('cardAsk: callouts read as signs, fields as lines to fill in', () => {
   const text = ch.cardAsk({ id: 'a', at: 1, kind: 'ask', question: 'Delete them?', context: '> [!WARNING]\n> This cannot be undone.', options: [], links: [], commands: [], fields: [{ label: 'VAT ID', placeholder: 'DE123456789' }, { label: 'Code', kind: 'code' }] } as never);
   assert.match(text, /> ⚠️\n> This cannot be undone\./);
@@ -169,4 +180,29 @@ test('repeatsAsk: the question or every choice in the text; the repeat hint in t
   assert.equal(ch.repeatsAsk(ev, 'Morning briefing is set.'), false, 'one choice alone is no copy');
   assert.equal(ch.cardAsk(ev, false, 'en', true), '_Answer with a number, or write._');
   assert.equal(ch.cardAsk({ ...ev, multi: true }, false, 'de', true), '_Antworte mit einer oder mehreren Zahlen (z. B. 1, 3) oder schreib._');
+});
+
+test('Taskdesk’s own replies in the chat follow the person’s language: a command, a closed question, a login notice', async () => {
+  const { saveSettings } = await import('./settings.ts');
+  const { chatText } = await import('./logins.ts');
+  const closed = store.addEvent(task.id, { kind: 'ask', question: 'Done?', options: [{ label: 'Yes' }] } as never);
+  store.patchEvent(task.id, closed.id, { answered: 'Yes' });
+  await settle();
+  sent.length = 0;
+  saveSettings({ language: 'de' }, null);
+  try {
+    await ch.inbound(null, 'email', { text: '/help' });
+    await ch.inbound(null, 'email', { text: '1', pick: true, card: closed.id });
+    await ch.notifyChat(null, chatText([{ kind: 'connector', id: 'connector:files', name: 'files', reason: 'Not signed in' }]));
+  } finally {
+    saveSettings({ language: 'en' }, null);
+  }
+  assert.deepEqual(
+    sent.map((m) => m.parts.join('\n')),
+    [
+      'Schreib oder sprich mit mir wie in jedem Chat. Mit Zahlen beantwortest du meine Fragen und wählst nächste Schritte.\n/new: einen neuen Chat starten\n/stop: stoppen, was ich gerade tue',
+      'Diese Frage ist schon geschlossen.',
+      '🔑 files: Nicht angemeldet. Melde dich unter Einstellungen › Konnektoren erneut an.',
+    ],
+  );
 });

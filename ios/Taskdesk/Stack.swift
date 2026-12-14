@@ -3,7 +3,9 @@ import SwiftUI
 // The decision stack on the phone (docs/cards.md "Decision stack"): many prepared decisions, one card at a time. The
 // rules are web/stack.ts ported one to one; StackTests runs every case of web/stack.cases.json (change them together).
 // The card: tap an option to pick (the next card shows at once), swipe left or Skip to decide later, Back for the card
-// before (also a decided one, to change it), the header's Overview for every card with its state.
+// before (also a decided one, to change it), the header's Overview for every card with its state. Its media (before and
+// after) and the person's questions with the agent's answers (CardQA.swift): "?" next to an option or Ask in the foot
+// sends one, and the next card shows while this one waits for the answer at the end of the queue.
 
 struct StackItem: Codable, Equatable { var label: String; var url: String? }
 struct StackDecision: Codable, Equatable {
@@ -17,6 +19,12 @@ struct StackCard: Codable, Equatable, Identifiable {
     var options: [Option]
     var explain: String?
     var risks: [String]?
+    /// Screenshots or videos (a UI change: before and after) with a caption each, in the same order ("" for none).
+    var media: [String]?
+    var captions: [String]?
+    /// The person's questions on the card and the agent's answers (CardQA.swift); an open one moves it to the end of
+    /// the queue.
+    var qa: [CardQuestion]?
     var after: [String]?
     var items: [StackItem]?
     var rev: Int
@@ -41,11 +49,18 @@ enum Stacks {
         events.last { $0.kind == "stack" && ($0.closed ?? "").isEmpty && ($0.cards ?? []).contains(where: waiting) }
     }
 
-    /// The waiting cards in the order the person goes through them; skipped ones at the end, in skip order.
+    /// A card with a question the agent has not answered yet (server/cardqa.ts): it waits at the end of the queue and
+    /// comes back with the answer.
+    static func asking(_ c: StackCard) -> Bool { CardQA.hasOpen(c.qa) }
+
+    /// The waiting cards in the order the person goes through them: the stack's order, the skipped ones after them (in
+    /// skip order), and last the ones with an open question (in the stack's order).
     static func queue(_ cards: [StackCard], skipped: [String] = []) -> [String] {
-        let wait = cards.filter(waiting).map(\.id)
+        let waitCards = cards.filter(waiting)
+        let askingIds = waitCards.filter(asking).map(\.id)
+        let wait = waitCards.map(\.id).filter { !askingIds.contains($0) }
         let later = skipped.filter { wait.contains($0) }
-        return wait.filter { !later.contains($0) } + later
+        return wait.filter { !later.contains($0) } + later + askingIds
     }
 
     static func current(_ cards: [StackCard], skipped: [String] = [], at: String? = nil) -> StackCard? {
@@ -141,9 +156,20 @@ struct StackDockCard: View {
     let event: ChatEvent
     let pick: (StackCard, Int, String?, [Int]) async throws -> Void
     let undo: (StackCard) async throws -> Void
+    /// A question on a card (the text; the option's index, nil for the whole card): the agent answers into the card.
+    let ask: (StackCard, String, Int?) async throws -> Void
+
+    /// Where the question field is open: the whole card or one option.
+    enum AskOn: Equatable { case card, option(Int) }
 
     @State private var skipped: [String] = []
     @State private var at: String?
+    /// The card on screen stays there while the stack changes under it (an answer brings another card back to its
+    /// place in the queue): the waiting card shown last, until the person moves on.
+    @State private var pin: String?
+    @State private var askOn: AskOn?
+    /// "Asked about b. It comes back with the answer.", shown on the next card.
+    @State private var info: (card: String, text: String)?
     @State private var plain = false
     @State private var overview = false
     @State private var note = ""
@@ -152,7 +178,8 @@ struct StackDockCard: View {
     @State private var error: String?
 
     private var cards: [StackCard] { event.cards ?? [] }
-    private var card: StackCard? { Stacks.current(cards, skipped: skipped, at: at) }
+    private var pinned: String? { pin.flatMap { p in (cards.contains { $0.id == p && Stacks.waiting($0) }) ? p : nil } }
+    private var card: StackCard? { Stacks.current(cards, skipped: skipped, at: at ?? pinned) }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -173,7 +200,8 @@ struct StackDockCard: View {
             guard !overview, abs(v.translation.width) > abs(v.translation.height) else { return }
             if v.translation.width < -60 { skip() } else if v.translation.width > 60 { back() }
         })
-        .onChange(of: card?.id) { _, _ in note = ""; noteOpen = false; leftOut = []; plain = false }
+        .onChange(of: card?.id) { _, _ in note = ""; noteOpen = false; leftOut = []; plain = false; askOn = nil; pinShown() }
+        .onAppear { pinShown() }
     }
 
     private var header: some View {
@@ -212,10 +240,17 @@ struct StackDockCard: View {
         if waits, let ch = c.changed { banner("↻ " + tr("Changed by the agent") + (ch.why.map { ": " + $0 } ?? ""), Palette.infoSoft) }
         let blocked = Stacks.waitsFor(cards, c)
         if !blocked.isEmpty { banner("⏸ " + tr("Waits for {ids}. You can still decide it now.", ["ids": blocked.joined(separator: ", ")]), Palette.surfaceHover) }
+        if Stacks.asking(c) { banner("? " + tr("Your question is with the agent. The answer shows here; decide the other cards meanwhile."), Palette.infoSoft) }
+        if let info, info.card != c.id { banner(info.text, Palette.surfaceHover) }
         if let error { banner(error, Palette.dangerSoft) }
         Markdown(text: c.question).font(.callout.weight(.semibold))
         if let ctx = c.context, !ctx.isEmpty { Markdown(text: ctx).font(.callout).foregroundStyle(Palette.inkMuted) }
+        if let media = c.media, !media.isEmpty { MediaList(paths: media, captions: c.captions) }
         if let links = c.links, !links.isEmpty { LinkChips(links: links) }
+        QuestionThread(qa: c.qa, option: nil)
+        if askOn == .card {
+            AskField(placeholder: tr("Your question on this card"), emptyOk: false, onSend: { text in askNow(c, text, nil) }, onClose: { askOn = nil })
+        }
         if let items = c.items, !items.isEmpty {
             VStack(alignment: .leading, spacing: 6) {
                 ForEach(Array(items.enumerated()), id: \.offset) { i, it in
@@ -232,10 +267,19 @@ struct StackDockCard: View {
         if waits {
             VStack(spacing: 0) {
                 ForEach(Array(c.options.enumerated()), id: \.offset) { k, o in
-                    DockOption(label: o.label, description: o.description, primary: k == 0, tag: k == 0 ? tr("Recommended") : nil, note: !note.isEmpty) {
-                        choose(c, k)
+                    HStack(spacing: 4) {
+                        DockOption(label: o.label, description: o.description, primary: k == 0, tag: k == 0 ? tr("Recommended") : nil, note: !note.isEmpty) {
+                            choose(c, k)
+                        }
+                        ExplainButton(onDark: k == 0, asked: !CardQA.questions(c.qa, option: k).isEmpty) {
+                            withAnimation(Motion.tap) { askOn = askOn == .option(k) ? nil : .option(k) }
+                        }
                     }
                     .background(k == 0 ? Palette.ink : Color.clear)
+                    if askOn == .option(k) {
+                        AskField(onSend: { text in askNow(c, text, k) }, onClose: { askOn = nil })
+                    }
+                    QuestionThread(qa: c.qa, option: k)
                     if k < c.options.count - 1 { Divider() }
                 }
             }
@@ -258,6 +302,7 @@ struct StackDockCard: View {
         }
         HStack(spacing: 16) {
             Button(plain ? tr("Hide plain words") : tr("Plain words")) { withAnimation(Motion.tap) { plain.toggle() } }
+            Button(tr("Ask")) { withAnimation(Motion.tap) { askOn = askOn == .card ? nil : .card } }
             Button(tr("Skip")) { skip() }
             Button(tr("Back")) { back() }
             if waits, !noteOpen { Button(tr("Note")) { noteOpen = true } }
@@ -284,7 +329,36 @@ struct StackDockCard: View {
             .background(fill, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
     }
 
-    private func go(_ id: String?) { error = nil; at = id }
+    private func go(_ id: String?) {
+        error = nil
+        at = id
+        if id == nil { pin = nil }
+    }
+    /// Keeps the waiting card on screen as the pinned one (web Stack.tsx `pin`).
+    private func pinShown() {
+        if let c = card, Stacks.waiting(c), c.id != pin { pin = c.id }
+    }
+
+    /// A question on the card or one of its options: it goes to the agent and the person goes on with the next card;
+    /// this one comes back with the answer (Stacks.queue).
+    private func askNow(_ c: StackCard, _ text: String, _ index: Int?) {
+        error = nil
+        let next = Stacks.waiting(c) ? Stacks.next(cards, skipped: skipped, from: c.id) : nil
+        Task {
+            do {
+                try await ask(c, text, index)
+                if let next, next != c.id {
+                    info = (c.id, tr("Asked about {card}. It comes back with the answer.", ["card": c.id]))
+                    withAnimation(Motion.tap) { go(next) }
+                } else {
+                    info = nil
+                }
+            } catch {
+                Haptics.error()
+                self.error = error.localizedDescription
+            }
+        }
+    }
     private func skip() {
         guard let c = card else { return }
         let next = Stacks.next(cards, skipped: skipped.filter { $0 != c.id } + [c.id], from: c.id)

@@ -42,7 +42,7 @@ final class Push: NSObject, ObservableObject {
     struct Kind: Identifiable { let id: String; let title: String; let detail: String }
     static var kinds: [Kind] { [
         Kind(id: "question", title: tr("Questions"), detail: tr("A task asks you something or waits for your reply")),
-        Kind(id: "approval", title: tr("Approvals"), detail: tr("Face ID requests: protected accounts, your computer, logins, cards, SMS codes, passkeys")),
+        Kind(id: "approval", title: tr("Approvals"), detail: tr("{biometry} requests: protected accounts, your computer, logins, cards, SMS codes, passkeys", ["biometry": Biometry.name])),
         Kind(id: "done", title: tr("Done"), detail: tr("A task finished and shows its result")),
         Kind(id: "problem", title: tr("Errors and limits"), detail: tr("A task stopped with an error or hit a usage limit")),
         Kind(id: "reminder", title: tr("Back from Later"), detail: tr("A task you put away comes back")),

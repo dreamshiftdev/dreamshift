@@ -4,6 +4,7 @@ import path from 'node:path';
 import { claudeOptions, parseTraits, triggerDetail, type OptionDescriptor, type Traits } from '../../web/modeloptions.ts';
 import { projectChats } from '../projectcontext.ts';
 import { pinsAfter } from '../../web/pins.ts';
+import { chatTail, tailParam } from '../../web/chattail.ts';
 import { promptTitle } from '../firsttitle.ts';
 import { isAuto, ROUTE_START } from '../modelroute.ts';
 import { dropStaleGrants } from '../vaultmcp.ts';
@@ -19,15 +20,16 @@ import { archivePage, archiveQuery, listOf, slimTask } from '../tasklist.ts';
 import { modelFor } from './accounts.ts';
 import { listAccounts } from '../accounts.ts';
 import { folders, gitInfoAs } from './system.ts';
-import { FileError, changesOf, readPath, writePath } from '../taskfiles.ts';
+import { FileError, allFiles, changesOf, grepFiles, readPath, writePath } from '../taskfiles.ts';
 import { jobZone, personZone, timeLabel, zoneOrNull } from '../cronzone.ts';
 import { askSmall, nextCron, stateFileOf, cancelQueued, runJobNow, sendNow, forkAt, handoverNote, laterTitle, renameForLater, rewind, rewindPreview, retryVoiceMessage, cancelVoiceMessage, send, startHeld, stop, isRunning, summarize } from '../runner.ts';
 import { ownerName } from '../tools.ts';
 import { elsewhereProblem, engineOf, getProvider, runsElsewhere, inferProvider, listProviders, providerModels, providerStatus, label as modelLabel } from '../providers.ts';
-import { hubName, isServer } from '../mode.ts';
+import { hubName } from '../mode.ts';
 import { unsupported } from '../engines.ts';
 import { autoStart, defaultProvider, subscriptionOf } from '../modelready.ts';
 import { afterCardCommand, explainText, withNote } from '../asks.ts';
+import { askOnCard } from '../cardqaflow.ts';
 import { approveCardCommand, autoBy, log as logMac, macAuto, setMacAuto, setMacNotify } from '../macchannel.ts';
 import { addEvent, copyEvents, createTask, getEvents, getTask, listTasks, tasksFor, tasksVersion, patchEvent, updateTask, deleteTask, type ChatEvent, type Command, type CreatedBy, type Task } from '../store.ts';
 import { isEmoji, toggleReaction, reactTarget } from '../../web/reactions.ts';
@@ -39,6 +41,8 @@ import { AUTO, choosePlace } from '../auto.ts';
 import { byAgent, type Ctx } from '../ctx.ts';
 import { actorPerson, can, ctxPerson, deniedMessage, dropMcpToken, insideHome, isAdmin, personHome, trackTerminal, type Action } from '../authz.ts';
 import { getPerson, isMultiplayer, type Person } from '../people.ts';
+import { eventsToMarkdown, exportDisposition } from '../../web/exportmd.ts';
+import type { ChatEvent as WebChatEvent } from '../../web/api.ts';
 import { purgeBox, purgeTaskTmp, runAs, stopRunAs, tmpKeyForTask, unitForTask, wrapperHasTaskTmp } from '../runas.ts';
 import { boxFor, incognitoAvailable, incognitoEngineProblem, INCOGNITO_ONLY_HERE } from '../incognito.ts';
 import { keepSeparate, keepTogether, mergeMessage, proposeMacMove } from '../streams.ts';
@@ -264,7 +268,7 @@ function actionOf(method: string, action: string | undefined, body: Record<strin
   if (action === 'voice-cancel' && method === 'POST') return 'reply';
   // The folder's files and changes (side pane): they live in the owner's home, so the owner's alone, like the terminal.
   if (action === 'files' || action === 'changes' || action === 'file') return 'terminal';
-  if (method === 'GET') return action === 'events' || action === 'info' || action === 'bot' || action === 'work' ? 'read' : action === 'linear' ? 'linear' : null;
+  if (method === 'GET') return action === 'events' || action === 'export.md' || action === 'info' || action === 'bot' || action === 'work' ? 'read' : action === 'linear' ? 'linear' : null;
   switch (action) {
     case 'card-command':
       return 'command';
@@ -315,6 +319,7 @@ function actionOf(method: string, action: string | undefined, body: Record<strin
     case 'cancel-queued':
     case 'send-now':
     case 'explain':
+    case 'stack-ask': // a question on a stack card (cardqa.ts): like a question on a card's option
       return 'reply';
     case 'stack-pick': // a decision on a card of a decision stack (stackflow.ts): like answering a card
     case 'stack-undo':
@@ -529,11 +534,9 @@ export async function answerDraft(ctx: Ctx, task: Task, card: AskEv, post: boole
     return { status: 200, body: { ok: true } };
   }
   if (!s?.draft) return { status: 410, body: { error: 'This text is gone (older than 7 days). Ask the agent to put it up again.' } };
-  // Taken in the same tick as the check: two Sends at once (web and phone, a double tap) start one task, not two.
-  if (s.status !== 'offered' || posting.has(s.id)) return { status: 409, body: { error: 'This text was already sent.' } };
-  posting.add(s.id);
+  if (s.status !== 'offered') return { status: 409, body: { error: 'This text was already sent.' } };
   // The note is the person's own text, but it goes into a public issue: masked like the draft.
-  const g = await startGithubReport(ctx, s.report, task, s.id, mask(note)).finally(() => posting.delete(s.id));
+  const g = await startGithubReport(ctx, s.report, task, s.id, mask(note));
   if ('error' in g) return { status: g.status, body: { error: g.error } };
   activity(task.id, 'report', 'Taken to GitHub', { ref: refOf(g.task) });
   updateTask(task.id, { notes: [...(getTask(task.id)?.notes ?? notes), `${ownerName(task)} approved your GitHub card with Send. Taskdesk started the task ${g.task} that posts exactly that text${note ? ' with their note' : ''} on GitHub; do not post it yourself.`] });
@@ -936,9 +939,7 @@ export function register(router: Router) {
         }
         if (repeat) {
           // The app sends its time zone (`tz`), like a reminder (#949): "Every day 9:00" is 9:00 where the person is (#1170).
-          const added = addJob(task.id, { cron: repeat.cron, prompt, fresh: true, connectors: null, about: repeat.about, by: byOf(ctx, task.id), tz: body.tz, ranNow: true });
-          if (added.error !== undefined) return json(res, 409, { error: added.error });
-          const { tz } = added;
+          const { tz } = addJob(task.id, { cron: repeat.cron, prompt, fresh: true, connectors: null, about: repeat.about, by: byOf(ctx, task.id), tz: body.tz, ranNow: true });
           updateTask(task.id, { notes: [`[Taskdesk: ${userName(task.owner ?? currentPerson())} set this task to repeat (cron "${repeat.cron}", ${tz ? `time zone ${tz}` : 'the server\'s time zone'}). This first run is now; later runs start by themselves as fresh sessions with the same message. Do not call schedule for it again.]`] });
         }
         if (voice) claimVoice(voice.id, task.id);
@@ -997,7 +998,22 @@ export function register(router: Router) {
       if (task.incognito && method !== 'GET' && ['place', 'fork', 'command', 'terminal', 'open-claude'].includes(action)) return json(res, 400, { error: action === 'place' ? INCOGNITO_ONLY_HERE : 'Not for an incognito task: it has no folder on this server.' });
       // The whole task (the list leaves out its session details, tasklist.ts): the open task's chat and panel.
       if (method === 'GET' && action === undefined && parts.length === 3) return can(ctx, task, 'read') ? json(res, 200, task) : json(res, 404, { error: 'No such task' });
-      if (method === 'GET' && action === 'events') return jsonCached(req, res, getEvents(task.id)); // ETag: a poll of an unchanged chat gets a 304
+      if (method === 'GET' && action === 'events') {
+        // `?tail=N`: only the chat's end, for loading a chat ahead (web/chattail.ts); the open task loads it whole.
+        const tail = tailParam(url.searchParams.get('tail'));
+        return jsonCached(req, res, tail ? chatTail(getEvents(task.id), tail) : getEvents(task.id)); // ETag: a poll of an unchanged chat gets a 304
+      }
+      // The chat as a Markdown file (web/exportmd.ts): what the chat shows, for the web, the desktop app and the phone apps alike.
+      if (method === 'GET' && action === 'export.md' && parts.length === 4) {
+        const md = eventsToMarkdown(task, getEvents(task.id) as unknown as WebChatEvent[], { personName: (id) => getPerson(id)?.name ?? id });
+        res.writeHead(200, {
+          'content-type': 'text/markdown; charset=utf-8',
+          'content-disposition': exportDisposition(task.title),
+          'cache-control': 'no-store',
+        });
+        res.end(md);
+        return true;
+      }
       if (method === 'GET' && action === 'info') {
         const g = await gitInfoAs(task.owner ? getPerson(task.owner) : undefined, task.cwd);
         // A task in a git folder turns Developer on for its owner (web/features.ts).
@@ -1012,6 +1028,8 @@ export function register(router: Router) {
         // Several people: always as the owner, never with the service's own rights (a task without an owner has none).
         if (isMultiplayer() && !owner) return json(res, 403, { error: 'This task has no owner on this server.' });
         try {
+          if (method === 'GET' && action === 'files' && url.searchParams.has('grep')) return json(res, 200, await grepFiles(owner, task.cwd, url.searchParams.get('grep')));
+          if (method === 'GET' && action === 'files' && url.searchParams.get('all') === '1') return json(res, 200, await allFiles(owner, task.cwd));
           if (method === 'GET' && action === 'files') return json(res, 200, await readPath(owner, task.cwd, url.searchParams.get('path') ?? ''));
           if (method === 'GET' && action === 'changes') return json(res, 200, await changesOf(owner, task.cwd));
           if (method === 'POST' && action === 'file') return json(res, 200, await writePath(owner, task.cwd, body.path, body.text, body.since));
@@ -1116,15 +1134,28 @@ export function register(router: Router) {
           if (r.ok && (task.status === 'archived' || task.remindAt)) updateTask(task.id, { status: task.status === 'archived' ? 'input' : task.status, remindAt: null });
           return r.ok ? json(res, 200, r) : json(res, r.status, r);
         }
-        if (action === 'explain') {
-          // "Explain" under an option or a next step: the agent explains it in the chat; nothing is picked and
-          // every card keeps its buttons (send with `explain`, asks.ts explainText).
-          const who = userName(actorPerson(ctx) ?? task.owner ?? currentPerson());
-          const ex = explainText(getEvents(task.id), String(body.cardId ?? ''), Number(body.index), who);
-          if (!ex) return json(res, 400, { error: 'No such option.' });
+        if (action === 'explain' || action === 'stack-ask') {
+          // A question on a card (cardqa.ts; docs/cards.md "Questions on a card"): "?" under an option or a next step
+          // (no text: the default "Explain …"), or the person's own question on an option or the whole card. It is
+          // stored on the card, the agent answers into it (card_answer); nothing is picked and every card keeps its
+          // buttons (send with `explain`).
+          const person = actorPerson(ctx) ?? task.owner ?? undefined;
+          const who = userName(person ?? currentPerson());
+          const index = body.index === undefined || body.index === null || body.index === '' ? undefined : Number(body.index);
+          const text = typeof body.text === 'string' ? body.text.slice(0, 2000) : undefined;
+          const target = action === 'stack-ask' ? { stack: String(body.stack ?? ''), card: String(body.card ?? ''), index } : { cardId: String(body.cardId ?? ''), index };
+          const asked = task.incognito ? null : askOnCard(task.id, target, text, who, person);
+          if (!asked) {
+            // Incognito (no taskdesk tools) and old cards: the plain Explain message, answered in the chat.
+            const ex = action === 'explain' && index !== undefined ? explainText(getEvents(task.id), String(body.cardId ?? ''), index, who) : null;
+            if (!ex) return json(res, 400, { error: 'No such card or option.' });
+            if (task.status === 'archived' || task.remindAt) updateTask(task.id, { status: task.status === 'archived' ? 'input' : task.status, remindAt: null });
+            void sendAs(ctx, task.id, ex.text, 'wait', undefined, ex.note);
+            return json(res, 200, { ok: true });
+          }
           if (task.status === 'archived' || task.remindAt) updateTask(task.id, { status: task.status === 'archived' ? 'input' : task.status, remindAt: null });
-          void sendAs(ctx, task.id, ex.text, 'wait', undefined, ex.note);
-          return json(res, 200, { ok: true });
+          void send(task.id, asked.chat, 'wait', 'person', undefined, { person: actorPerson(ctx) ?? null, explain: asked.note, cardQ: asked.ref });
+          return json(res, 200, { ok: true, question: asked.question });
         }
         if (action === 'next') {
           // A next-step button on the done card: go on here, or start a new task in the same folder. A new task never
@@ -1258,7 +1289,7 @@ export function register(router: Router) {
           if (task.place && task.place !== 'mac') {
             const place = getPlace(task.place, task.owner ?? currentPerson());
             const placeName = place.id === task.place ? place.name : task.place;
-            const elsewhere = elsewhereProblem(p, placeName, isServer() ? hubName() : 'This Mac', isRemote(place));
+            const elsewhere = elsewhereProblem(p, placeName, hubName(), isRemote(place));
             if (elsewhere) return json(res, 400, { error: elsewhere });
           }
           const model = await modelFor(p, body.model);
@@ -1319,7 +1350,7 @@ export function register(router: Router) {
         }
         if (action === 'context') {
           // `full`: the model's whole 1M window for this task; `default` (or anything else): back to 400k.
-          // The person's own default (Settings › Tasks and replies › Compact at, fullContext) holds when the task has none.
+          // The person's own default (Settings › AI providers › Advanced, fullContext) holds when the task has none.
           const full = body.window === 'full' || body.window === FULL_WINDOW;
           const personFull = task.channel !== 'whatsapp' && getSettings(task.owner ?? currentPerson()).fullContext;
           const isFull = task.contextWindow ? task.contextWindow >= FULL_WINDOW : personFull;
@@ -1474,7 +1505,7 @@ export function register(router: Router) {
             return json(res, 200, { ok: true, bot: null });
           }
           if (task.incognito || task.channel) return json(res, 400, { error: 'This task cannot be a Bot.' });
-          if (!task.bot && !botsShown(ctx.person)) return json(res, 403, { error: 'Bots are turned off for you (Settings › Tasks and replies › Show Bots, or TASKDESK_BOTS on the server).' });
+          if (!task.bot && !botsShown(ctx.person)) return json(res, 403, { error: 'Bots are turned off for you (Settings › Sessions › Show Bots, or TASKDESK_BOTS on the server).' });
           // Hand the Bot over (`owner`): an offer to someone on its team; it changes hands only when they take it
           // (take-bot). Only the owner's own click: never an agent (a text an agent reads must not give a Bot away).
           const wantOwner = typeof body.owner === 'string' && body.owner ? body.owner : null;
@@ -1598,7 +1629,8 @@ export function register(router: Router) {
             // Check the resulting schedule. Clearing a gate sets patch.gate to undefined, unlike omitting the field.
             const cron = body.cron === undefined ? job.cron : body.cron;
             const gate = body.gate === undefined ? job.gate : patch.gate;
-            const tz = (body.cron !== undefined ? zoneOrNull(body.tz) : null) ?? jobZone(task, job);
+            const followPerson = body.cron !== undefined && body.tz === null;
+            const tz = followPerson ? personZone(task.owner) : (body.cron !== undefined ? zoneOrNull(body.tz) : null) ?? jobZone(task, job);
             const c = checkCron(typeof cron === 'string' ? cron : '', gate, tz);
             if (!c.ok && c.why === 'often') return json(res, 400, { error: 'This cron runs more than once an hour: give the job a gate first.' });
             if (!c.ok) return json(res, 400, { error: c.why === 'one-date' ? 'This cron fires on one date only: a job repeats.' : 'Invalid cron. Use 5 fields: minute hour day-of-month month day-of-week.' });
@@ -1606,7 +1638,8 @@ export function register(router: Router) {
               if (jobs.some((j) => j.id !== job.id && normalizeCron(j.cron) === c.cron)) return json(res, 409, { error: `This task already has a job at ${c.cron}.` });
               patch.cron = c.cron;
               patch.nextRunAt = c.next;
-              if (tz) patch.tz = tz;
+              if (followPerson) patch.tz = undefined;
+              else if (tz) patch.tz = tz;
             }
           }
           updateTask(task.id, { workflow: { jobs: jobs.map((j) => (j.id === job.id ? { ...j, ...patch } : j)) } });
@@ -1799,6 +1832,19 @@ export function register(router: Router) {
  * masked one, without the screenshot (an issue cannot take it from here). `storedId`: an offered report, now marked.
  */
 export async function startGithubReport(ctx: Ctx, report: Report, from?: Task | null, storedId?: string, note = ''): Promise<{ task: string } | { error: string; status: number }> {
+  const offered = storedId ? getStored(storedId) : null;
+  // An offered report goes to GitHub once, taken in the same tick as the check: two clicks at once (web and phone, a
+  // double tap, the card and the report dialog) or a retry start one task, not two (the card, answerDraft, the dialog).
+  if (offered && (offered.status === 'github' || posting.has(offered.id))) return { error: 'This report was already taken to GitHub.', status: 409 };
+  if (offered) posting.add(offered.id);
+  try {
+    return await githubTask(ctx, report, from, storedId, note);
+  } finally {
+    if (offered) posting.delete(offered.id);
+  }
+}
+
+async function githubTask(ctx: Ctx, report: Report, from: Task | null | undefined, storedId: string | undefined, note: string): Promise<{ task: string } | { error: string; status: number }> {
   const owner = from?.owner ?? ctx.person ?? undefined;
   const me = owner ? getPerson(owner) : undefined;
   const home = me ? personHome(me) : os.homedir();
@@ -1884,7 +1930,8 @@ export function replyTaskFromWebhook(
     updateTask(task.id, { status: task.status === 'archived' ? 'input' : task.status, remindAt: null });
   }
   activity(task.id, 'reply', `Incoming webhook “${opts.webhookName}”`);
-  void sendAs(ctx, task.id, opts.prompt, 'continue');
+  // As Taskdesk, not as the person: an external tool's text must not answer a card the person has open.
+  void send(task.id, opts.prompt, 'continue', 'system');
   return { status: 200, body: { ok: true, taskId: task.id, created: false } };
 }
 

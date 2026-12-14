@@ -5,7 +5,8 @@ import SwiftUI
 /// so whatever broke can be fixed from the phone. Every row has the same menu (⋯) with what fits it: "Sign in again"
 /// opens the provider's page in an in-app browser (ASWebAuthenticationSession; the server finishes the sign-in and
 /// sends the browser to taskdesk://logins, which closes it); "Replace key" sends a new value straight into the key
-/// store on the server. Values never show here. Protected connectors live only on their own page (Settings › Protected), not in this list.
+/// store on the server. Values never show here. "Connectors that ask you" (the level "Asks you", from GET /api/vault) has
+/// its own section here, also on a computer for one person; their approvals are on Settings › Passwords and keys (VaultView).
 struct LoginsView: View {
     @EnvironmentObject var store: Store
     @Environment(\.webAuthenticationSession) private var webAuth
@@ -15,17 +16,18 @@ struct LoginsView: View {
     @State private var busy: String?
     @State private var replacing: LoginSecret?
     @State private var value = ""
+    /// The connectors at "Asks you" (GET /api/vault); nil: not loaded or the server has none to tell.
+    @State private var vault: VaultPage?
+    @State private var confirmRemove: VaultAccount?
 
-    /// The groups in their order, with a title and one line of what they are.
-    struct LoginGroup: Identifiable { let id: String; let title: String; let about: String }
-    static let groups: [LoginGroup] = [
-        LoginGroup(id: "login", title: "Browser logins", about: "You signed in once in the browser; the server renews the login by itself. When one breaks: Sign in again."), // i18n-ignore: translated where shown
-        LoginGroup(id: "key", title: "API keys", about: "Sign in with a key you made at the service. When it expires or was revoked: Replace key, with a new one from the service."), // i18n-ignore: translated where shown
-        LoginGroup(id: "account", title: "Google and Microsoft accounts", about: "The connector keeps the account's sign-in on the server. When it runs out, an agent signs in again and sends you the link."), // i18n-ignore: translated where shown
-        LoginGroup(id: "server", title: "Without sign-in", about: "Run on the server and need no login."), // i18n-ignore: translated where shown
-    ]
+    private typealias C = SettingsTree.Connectors
+    /// Keys and tokens (pushed from Connected): every stored key with Replace key.
+    @State private var keysOpen = false
 
     var body: some View {
+        // The spec's blocks (SettingsTree.Connectors, web/settings.cases.json): Needs you, Connected (with Keys and
+        // tokens), Connect a service, then the phone's own: the requests of connectors at "Asks you", the accesses now
+        // and earlier (ConnectorGrantSections in VaultView.swift).
         List {
             if let note {
                 Section { Label(note.text, systemImage: note.ok ? "checkmark.circle.fill" : "exclamationmark.triangle.fill").foregroundStyle(note.ok ? Color.green : Color.red).font(.subheadline) }
@@ -36,56 +38,122 @@ struct LoginsView: View {
             if let page, !page.available {
                 Section { Text(tr("Connectors are per person on a shared server. This Taskdesk uses the computer's own sign-ins.")).foregroundStyle(.secondary) }
             } else if let page {
-                statusSection(page)
+                if !page.broken.isEmpty { needsYouSection(page) }
+                connectedSection(page)
                 if let catalog = page.catalog, !catalog.isEmpty { connectSection(catalog) }
-                ForEach(Self.groups) { g in
-                    let rows = page.connectors.filter { $0.how == g.id }
-                    if !rows.isEmpty {
-                        Section {
-                            ForEach(rows) { c in connectorRow(c, page) }
-                        } header: { Text(tr(g.title)) } footer: { Text(tr(g.about)) }
-                    }
-                }
-                let other = otherKeys(page)
-                if !other.isEmpty {
-                    Section {
-                        ForEach(other) { s in secretRow(s, page) }
-                    } header: { Text(tr("Other keys")) } footer: {
-                        Text(tr("Keys your agents use in scripts and deploys, not through a connector. Only names show; a new value goes straight into your key store on the server."))
-                    }
-                }
             } else {
                 Section { ProgressView() }
             }
+            if let vault { ConnectorGrantSections(page: vault, reload: { await load() }) { asksSection(vault) } }
         }
-        .navigationTitle(tr("Connectors"))
+        .navigationTitle(tr(SettingsTree.entry("connectors").key))
         .navigationBarTitleDisplayMode(.inline)
         .refreshable { await load() }
         .task { await load() }
         .sheet(item: $replacing) { s in replaceSheet(s) }
+        .navigationDestination(isPresented: $keysOpen) { keysPage }
+        .confirmationDialog(tr("Remove {name}?", ["name": confirmRemove?.email ?? ""]), isPresented: Binding(get: { confirmRemove != nil }, set: { if !$0 { confirmRemove = nil } }), titleVisibility: .visible) {
+            Button(tr("Remove"), role: .destructive) { if let a = confirmRemove { Task { await remove(a) } } }
+        } message: { Text(tr("The sign-in is deleted from this phone and agents can no longer ask for it. To revoke it at the provider too, remove Taskdesk in the account's app permissions.")) }
+    }
+
+    /// Connected: every connector that works now, by name, each row saying how it gets in, and Keys and tokens.
+    @ViewBuilder private func connectedSection(_ page: LoginsPage?) -> some View {
+        let broken = Set((page?.broken ?? []).map(\.id))
+        let rows = (page?.connectors ?? []).filter { !broken.contains("connector:\($0.name)") }.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+        Section {
+            if let page {
+                ForEach(rows) { c in connectorRow(c, page) }
+            }
+            if rows.isEmpty { Text(tr("None yet")).foregroundStyle(.secondary) }
+            if let page, !page.secrets.isEmpty {
+                Button { keysOpen = true } label: {
+                    HStack {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(tr(C.keysAndTokens)).foregroundStyle(Palette.ink)
+                            Text(tr("Every key, with its level and what uses it")).font(.caption).foregroundStyle(.secondary)
+                        }
+                        Spacer()
+                        Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(.tertiary)
+                    }
+                }
+            }
+        } header: { Text(tr(C.connected)) } footer: {
+            Text(tr("Connectors give your agents access to services: mail, payments, code, files. Each row says how it signs in."))
+        }
+    }
+
+    /// Connectors that ask you: the connectors at the level "Asks you"; every task needs the person's approval first
+    /// (the blocks around it). A Google or Microsoft account an older version kept on this phone still works until
+    /// PHONE_ACCOUNTS_UNTIL in server/vault.ts (2027-06-30); its row says to sign it in again on the server.
+    @ViewBuilder private func asksSection(_ v: VaultPage) -> some View {
+        if !v.accounts.isEmpty { Section {
+            ForEach(v.accounts) { a in
+                HStack {
+                    let ok = a.isServerConnector || (VaultKeychain.has(a) && a.connector != nil)
+                    Image(systemName: ok ? "lock.fill" : "lock.slash").foregroundStyle(ok ? Color.green : Color.red)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(a.connector ?? a.email).font(.subheadline.weight(.medium))
+                        Text(accountLine(a)).font(.caption).foregroundStyle(.secondary)
+                    }
+                }
+                .swipeActions { if !a.isServerConnector { Button(tr("Remove"), role: .destructive) { confirmRemove = a } } }
+            }
+        } header: { Text(tr(C.asksYou)) } footer: {
+            Text(tr("A lock: every task needs your approval first ({biometry}), on this page. Their sign-in stays on the server.", ["biometry": Biometry.name]))
+        } }
+    }
+
+    /// Keys and tokens: every key the person stored (connectors' and the ones agents use in scripts), names only; a new
+    /// value goes straight into the key store on the server.
+    private var keysPage: some View {
+        List {
+            if let page {
+                Section {
+                    ForEach(page.secrets) { s in secretRow(s, page) }
+                } footer: {
+                    Text(tr("Keys your agents use in connectors, scripts and deploys. Only names show; a new value goes straight into your key store on the server."))
+                }
+            }
+        }
+        .navigationTitle(tr(C.keysAndTokens))
+        .navigationBarTitleDisplayMode(.inline)
+    }
+
+    private func accountLine(_ a: VaultAccount) -> String {
+        // A connector whose key or sign-in stays on the server: only the approval happens on the phone.
+        if a.isServerConnector { return tr("Key or sign-in on the server · asks you here") }
+        // Its sign-in on this phone works until 2027-06-30 (server/vault.ts PHONE_ACCOUNTS_UNTIL); then only the server's.
+        // One without a connector (from before connector names) has no row above to move it from.
+        return a.connector == nil ? a.email : "\(a.email) · " + tr("sign in again on the server (Needs you above)")
+    }
+
+    private func remove(_ a: VaultAccount) async {
+        guard let api = store.api else { return }
+        VaultKeychain.delete(a)
+        do {
+            _ = try await api.send("/api/vault/accounts/remove", method: "POST", body: ["id": a.id], timeout: 20)
+        } catch { note = (false, error.localizedDescription) }
+        confirmRemove = nil
+        await load()
     }
 
     // MARK: - Sections
 
-    @ViewBuilder private func statusSection(_ page: LoginsPage) -> some View {
+    /// Needs you: what does not work now, each with the one button that fixes it (the badge on Settings counts these).
+    @ViewBuilder private func needsYouSection(_ page: LoginsPage) -> some View {
         Section {
-            if page.broken.isEmpty {
-                Label(tr("Everything works"), systemImage: "checkmark.seal").foregroundStyle(.green)
-            } else {
-                ForEach(page.broken, id: \.id) { b in
-                    HStack(spacing: 10) {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(b.name).font(.subheadline.weight(.semibold))
-                            Text(b.reason).font(.caption).foregroundStyle(.secondary)
-                        }
-                        Spacer()
-                        fixButton(b, page)
+            ForEach(page.broken, id: \.id) { b in
+                HStack(spacing: 10) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(b.name).font(.subheadline.weight(.semibold))
+                        Text(b.reason).font(.caption).foregroundStyle(.secondary)
                     }
+                    Spacer()
+                    fixButton(b, page)
                 }
             }
-        } header: { Text(page.broken.isEmpty ? tr("Status") : tr("Needs you")) } footer: {
-            Text(tr("Connectors give your agents access to services: mail, payments, code, files. Each signs in one of the ways below."))
-        }
+        } header: { Text(tr(C.needsYou)) }
     }
 
     /// Connect a service (the same words as the web's Connectors page): a Taskdesk task connects it with you and opens.
@@ -109,7 +177,7 @@ struct LoginsView: View {
                     }
                 }
             }
-        } header: { Text(tr("Connect a service")) } footer: {
+        } header: { Text(tr(C.connectService)) } footer: {
             Text(tr("A Taskdesk task connects it with you and opens right away. Every other service: Settings › Connectors on the web or in the desktop app."))
         }
     }
@@ -228,11 +296,6 @@ struct LoginsView: View {
         let parts = id.split(separator: "/", maxSplits: 1).map(String.init)
         return LoginSecret(service: parts.count == 2 ? parts[0] : "taskdesk", name: parts.last ?? id, updatedAt: nil, check: nil)
     }
-    /// Keys no "API keys" connector shows already.
-    private func otherKeys(_ page: LoginsPage) -> [LoginSecret] {
-        let shown = Set(page.connectors.filter { $0.how == "key" }.flatMap { $0.keys ?? [] })
-        return page.secrets.filter { !shown.contains($0.id) }
-    }
 
     // MARK: - Text
 
@@ -285,6 +348,8 @@ struct LoginsView: View {
             store.brokenLogins = p.broken.count
             error = nil
         } catch { self.error = error.localizedDescription }
+        // Connectors that ask you: an older server or one without them answers with an error, then the section stays away.
+        if let d = try? await api.send("/api/vault", timeout: 20), let v = try? JSONDecoder().decode(VaultPage.self, from: d) { vault = v }
     }
 
     /// Starts the same task as the web's Connect and opens it (the task list closes Settings, like a tapped notification).

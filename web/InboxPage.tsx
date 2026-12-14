@@ -63,8 +63,8 @@ import { INBOX_ACT, INBOX_COMPOSE, queueAct, setInboxSel, takeAct, THREAD_ACTS, 
 import { addQuerySplit, canRemoveSplit, currentSplit, moveSplit, removeSplit, renameSplit, splitLabel, splitLists, splitsOf, stepSplit, type InboxSplit } from "./inboxsplits.ts";
 import { SnippetBox } from "./Snippets.tsx";
 import { addRecipients } from "./snippets.ts";
-import { INBOX_RESTORE, RemindControl, ScheduledView, sendTimed, setRestoreThreadHook, takeRestore, ThreadTiming, TimePicker, useOutbox } from "./SendTiming.tsx";
-import { noReplyFirst, noReplyIds, type Remind } from "./sendlater.ts";
+import { INBOX_RESTORE, RemindControl, ScheduledView, sendTimed, setRestoreThreadHook, takeRestore, ThreadTiming, TimePicker, useOutbox, type Snapshot } from "./SendTiming.tsx";
+import { givenBackText, noReplyFirst, noReplyIds, type OutBody, type Remind } from "./sendlater.ts";
 
 /** A part that opens and closes (shadcn's Collapsible, instead of <details>): a quiet button with a chevron, and its
  *  panel under it. */
@@ -817,7 +817,7 @@ export function InboxList(props: {
         if (k === "Escape") return take(), closeSearch();
         if (k === "j" || k === "ArrowDown") return take(), stepSearch(1);
         if (k === "k" || k === "ArrowUp") return take(), stepSearch(-1);
-        if (k === "Enter" || k === "o") return take(), openKey(scurKey);
+        if (k === "Enter") return take(), openKey(scurKey);
         const t = found.local.find((x) => x.id === scurKey);
         if (!t) return;
         if (k === "e") return take(), done(t);
@@ -835,7 +835,7 @@ export function InboxList(props: {
       if (k === "j" || k === "ArrowDown") return take(), setCursor(live[Math.min(live.length - 1, i + 1)]?.id ?? null);
       if (k === "k" || k === "ArrowUp") return take(), setCursor(live[Math.max(0, i - 1)]?.id ?? null);
       if (!cur) return;
-      if (k === "Enter" || k === "o") return take(), props.onOpen(cur.id);
+      if (k === "Enter") return take(), props.onOpen(cur.id);
       if (k === "e") return take(), done(cur);
       if (k === "h") return take(), setSnoozing(cur.id);
       if (k === "a") return take(), askRow(cur);
@@ -1486,6 +1486,18 @@ export function InboxThreadPane(props: {
   const outbox = useOutbox();
   // The thread's Gmail labels (STARRED, Label_…) from the mail read, changed at once by S and L; and their names.
   const [labels, setLabels] = useState<Set<string> | null>(null);
+  // The conversation on screen: a star or label that changes later (Z, a failure) after J/K changes only its own.
+  const shownId = useRef(id);
+  shownId.current = id;
+  const toggleLabel = useCallback((thread: string, lid: string, on: boolean) => {
+    if (shownId.current !== thread) return;
+    setLabels((l) => {
+      const n = new Set(l ?? []);
+      if (on) n.add(lid);
+      else n.delete(lid);
+      return n;
+    });
+  }, []);
   const [labelNames, setLabelNames] = useState<MailLabel[]>([]);
   const [labeling, setLabeling] = useState(false);
   const [details, setDetails] = useState<string | null>(null);
@@ -1530,19 +1542,13 @@ export function InboxThreadPane(props: {
     setRemindOpen(false);
     setLaterOpen(false);
   }, [id]);
-  // Undo of a send (Z, the toast's Undo, Edit of a send later): the compose comes back exactly as it was at Send.
+  // Undo of a send (Z, the toast's Undo, Edit of a send later, a failure): the compose comes back as it was at Send.
+  // It waits for the conversation to load, so a newer draft (or text typed since) is known and kept (`givenBack` below).
+  const [back, setBack] = useState<{ id: string; body: OutBody; snap?: Snapshot } | null>(null);
   useEffect(() => {
     const restore = () => {
       const r = takeRestore(id);
-      if (!r) return;
-      const snap = (r.snap ?? {}) as { compose?: Compose; text?: string; fwdText?: string; remind?: Remind | null; broadcast?: boolean };
-      const c: Compose = snap.compose ?? { mode: r.body.mode ?? "all", msg: r.body.msg, ...(r.body.to || r.body.cc ? { to: r.body.to, cc: r.body.cc, edited: true } : {}) };
-      setCompose(c);
-      if (c.mode === "forward") setFwdText(snap.fwdText ?? r.body.text ?? "");
-      else (setDraft(snap.text ?? r.body.text ?? ""), setDirty(true));
-      setRemind(snap.remind ?? null);
-      setBroadcast(!!snap.broadcast);
-      window.setTimeout(() => box.current?.focus(), 0);
+      if (r) setBack({ id, ...r });
     };
     restore();
     window.addEventListener(INBOX_RESTORE, restore);
@@ -1636,6 +1642,21 @@ export function InboxThreadPane(props: {
   useEffect(() => {
     if (!dirty) setDraft(full?.draft?.text ?? "");
   }, [full?.draft?.text, full?.draft?.at, dirty]);
+  // After the effect above, so the text given back is the last word in this render.
+  useEffect(() => {
+    if (!back || back.id !== id || (full?.id !== id && !error)) return;
+    setBack(null);
+    const snap = (back.snap ?? {}) as { compose?: Compose; text?: string; fwdText?: string; remind?: Remind | null; broadcast?: boolean };
+    const b = back.body;
+    const c: Compose = snap.compose ?? { mode: b.mode ?? "all", msg: b.msg, ...(b.to || b.cc ? { to: b.to, cc: b.cc, edited: true } : {}) };
+    setCompose(c);
+    // What the box holds now (text typed since, or a newer draft) stays under the text given back (givenBackText).
+    if (c.mode === "forward") setFwdText(givenBackText(snap.fwdText ?? b.text ?? "", fwdText));
+    else (setDraft(givenBackText(snap.text ?? b.text ?? "", dirty ? draft : (full?.draft?.text ?? ""))), setDirty(true));
+    setRemind(snap.remind ?? null);
+    setBroadcast(!!snap.broadcast);
+    window.setTimeout(() => box.current?.focus(), 0);
+  }, [back, id, full, error, dirty, draft, fwdText]);
   // Opening marks it read.
   useEffect(() => {
     if (brief?.unread) void api.inboxEditThread(id, { unread: false }).catch(() => {});
@@ -1748,20 +1769,14 @@ export function InboxThreadPane(props: {
   const star = useCallback(() => {
     if (!t || !labels) return;
     const on = !labels.has("STARRED");
-    const set = (v: boolean) =>
-      setLabels((l) => {
-        const n = new Set(l ?? []);
-        if (v) n.add("STARRED");
-        else n.delete("STARRED");
-        return n;
-      });
+    const set = (v: boolean) => toggleLabel(t.id, "STARRED", v);
     set(on);
     const name = quote(t.subject || who(t));
     flash(on ? tr("Starred") : tr("Star removed"), { undo: true });
     undoable(on ? tr("Starred {name}", { name }) : tr("Unstarred {name}", { name }), () => api.inboxGmail(t.id, on ? "star" : "unstar"), () => (set(!on), api.inboxGmail(t.id, on ? "unstar" : "star"))).catch(
       (e: Error) => (set(!on), flash(e.message)),
     );
-  }, [t, labels, flash, tr]);
+  }, [t, labels, flash, tr, toggleLabel]);
   // #: into Gmail's trash and out of the Inbox (Z brings it back from the trash).
   const trash = useCallback(() => {
     if (!t) return;
@@ -1780,13 +1795,7 @@ export function InboxThreadPane(props: {
   const setLabel = useCallback(
     (lid: string, add: boolean) => {
       if (!t) return;
-      const set = (v: boolean) =>
-        setLabels((l) => {
-          const n = new Set(l ?? []);
-          if (v) n.add(lid);
-          else n.delete(lid);
-          return n;
-        });
+      const set = (v: boolean) => toggleLabel(t.id, lid, v);
       set(add);
       const name = labelNames.find((l) => l.id === lid)?.name ?? "";
       undoable(
@@ -1795,7 +1804,7 @@ export function InboxThreadPane(props: {
         () => (set(!add), api.inboxGmail(t.id, "labels", add ? { remove: [lid] } : { add: [lid] })),
       ).catch((e: Error) => (set(!add), flash(e.message)));
     },
-    [t, flash, tr, labelNames],
+    [t, flash, tr, labelNames, toggleLabel],
   );
   const openLabels = useCallback(() => {
     setLabeling(true);

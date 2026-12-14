@@ -218,6 +218,8 @@ targets:
       - path: ../web/plan.cases.json  # the step list's cases (web/plan.test.ts)
       - path: ../web/quote.cases.json  # reply quotes, the same cases as web/quote.test.ts
         buildPhase: resources
+      - path: ../web/chatscroll.cases.json  # the chat holds still while scrolled up, the same cases as web/chatscroll.test.ts
+        buildPhase: resources
       - path: ../web/stack.cases.json  # the decision stack, the same cases as web/stack.test.ts
         buildPhase: resources
       - path: ../web/modelpicker.cases.json  # the model picker's rows, the same cases as web/modelpicker.test.ts
@@ -248,6 +250,8 @@ targets:
         buildPhase: resources
       - path: ../web/netlinks.cases.json  # where a link opens on the Taskdesk network, the same cases as web/netlinks.test.ts
         buildPhase: resources
+      - path: ../web/devicegroups.cases.json  # the server and My devices on Settings › Environments, the same cases as web/devicegroups.test.ts
+        buildPhase: resources
       - path: ../web/servers.cases.json  # the saved servers (key, add, remove, labels), the same cases as web/servers.test.ts
         buildPhase: resources
       - path: ../web/projects.cases.json  # the list in projects and a project page's chats, the same cases as web/projects.test.ts
@@ -263,6 +267,10 @@ targets:
       - path: ../server/pwfield.cases.json  # a vault field the phone opens (server/pwstore.test.ts)
         buildPhase: resources
       - path: ../server/passkey.cases.json  # a passkey and the WebAuthn vectors (server/webauthn.test.ts)
+        buildPhase: resources
+      - path: ../web/settings.cases.json  # one Settings tree for every app: SettingsTreeTests checks SettingsTree.swift against it
+        buildPhase: resources
+      - path: ../web/setupflow.cases.json  # one setup wizard for every app: SetupFlowTests replays its phone paths against SetupFlow.swift
         buildPhase: resources
     dependencies:
       - target: Taskdesk

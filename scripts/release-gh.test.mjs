@@ -1,5 +1,5 @@
-// The glue of the nightly beta (scripts/release-gh.mjs planNightly) against a fake `gh`: answers come from a fixture of
-// API paths (already in the shape the --jq filters give), so the skip paths run end to end without GitHub.
+// The glue of the promotion plans (scripts/release-gh.mjs planBeta, planStable) against a fake `gh`: answers come from a
+// fixture of API paths (already in the shape the --jq filters give), so the plans run end to end without GitHub.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
@@ -21,56 +21,12 @@ process.env.PATH = `${dir}:${process.env.PATH}`
 process.env.FAKE_GH_FIXTURE = fixture
 process.env.GITHUB_REPOSITORY = 'acme/app'
 process.env.RELEASE_BRANCH = 'master'
-const { planBeta, planNightly, planStable } = await import('./release-gh.mjs')
+const { planBeta, planStable } = await import('./release-gh.mjs')
 test.after(() => rmSync(dir, { recursive: true, force: true }))
 
 const R = 'repos/acme/app'
 const sha = (c) => c.repeat(40)
 const hoursAgo = (h) => new Date(Date.now() - h * 36e5).toISOString()
-/** A repository with a beta on A, a newer commit B and the iPhone build of the beta on A. */
-function repo({ beta = true, betaHours = 30, regressions = [], desktopRuns = [{ status: 'in_progress', conclusion: null }] } = {}) {
-  const refs = [
-    { ref: 'refs/tags/v0.3.2', sha: sha('a'), type: 'commit' },
-    { ref: 'refs/tags/ios-b2100', sha: sha('a'), type: 'commit' },
-    ...(beta ? [{ ref: 'refs/tags/v0.3.3-beta.1', sha: sha('a'), type: 'commit' }] : []),
-  ]
-  const f = {
-    [`${R}/git/matching-refs/tags/?per_page=100`]: refs,
-    [`${R}/commits/master`]: [{ sha: sha('b'), date: hoursAgo(1), subject: 'B' }],
-    [`${R}/commits?sha=master&per_page=100`]: [{ sha: sha('b'), date: hoursAgo(1), subject: 'B' }, { sha: sha('a'), date: hoursAgo(40), subject: 'A' }],
-    [`${R}/issues?labels=regression&state=open&per_page=100`]: regressions,
-    [`${R}/releases/tags/v0.3.3-beta.1`]: { published_at: hoursAgo(betaHours), assets: [] },
-    [`${R}/actions/workflows/desktop-release.yml/runs?head_sha=${sha('b')}&per_page=5`]: desktopRuns,
-  }
-  writeFileSync(fixture, JSON.stringify(f))
-}
-
-test('a night with a beta less than 20 h old makes none and leaves phones alone', async () => {
-  repo({ betaHours: 5 })
-  const p = await planNightly()
-  assert.match(p.skip, /only 5 h old/)
-  assert.equal(p.ios, undefined)
-  assert.equal(p.since, 'v0.3.3-beta.1')
-})
-
-test('an open regression skips the night', async () => {
-  repo({ regressions: [{ number: 7, title: 'x', url: '', createdAt: hoursAgo(2) }] })
-  assert.match((await planNightly()).skip, /regression.*#7/)
-})
-
-test('the newest commit\'s desktop build still runs and nothing older is new: skip, with the reason', async () => {
-  repo()
-  const p = await planNightly()
-  assert.match(p.skip, /no commit since the last beta has a complete desktop build.*running/)
-})
-
-test('with no beta tag yet a skipped night submits nothing (never the stable\'s iPhone build)', async () => {
-  repo({ beta: false })
-  const p = await planNightly()
-  assert.ok(p.skip)
-  assert.equal(p.ios, undefined)
-})
-
 // A commit's files as the contents API gives them.
 const file = (text) => ({ content: Buffer.from(text).toString('base64') })
 const pkg = (version) => file(JSON.stringify({ name: 'taskdesk', version }))
@@ -189,6 +145,7 @@ test('hotfix from release/X.Y: beta ignores newer-minor master betas and pre-sta
     [`${R}/compare/${sha('a')}...${sha('h')}?per_page=100`]: [{ sha: sha('h'), subject: 'Hotfix 0.4.1' }],
     [`${R}/releases/tags/v0.4.0`]: { body: 'iPhone build: 2150. Android: 0.4.0 (250).' },
     [`${R}/releases/tags/desktop-v0.4.211`]: { published_at: hoursAgo(3), assets: [{ name: 'Taskdesk-arm64.dmg' }] },
+    [`${R}/git/ref/tags/desktop-v0.4.211`]: { object: { type: 'commit', sha: 'x' } }, // a build from before: its release has the files
     [`${R}/contents/package.json?ref=${sha('h')}`]: pkg('0.4.1'),
     [`${R}/contents/ios/project.yml?ref=${sha('h')}`]: yml('0.4.1'),
     [`${R}/contents/CHANGELOG.md?ref=${sha('h')}`]: file('# Changelog\n\n## Unreleased\n\n## 0.4.1 (2026-12-10)\n\n- Fix stable crash.\n'),
@@ -261,7 +218,9 @@ test('a master beta after a hotfix beta: the hotfix beta (release/0.4, not on ma
     [`${R}/compare/${sha('a')}...${sha('m')}?per_page=1`]: [{ status: 'ahead' }],
     [`${R}/compare/${sha('a')}...${sha('m')}?per_page=100`]: [{ sha: sha('m'), subject: 'M' }],
     [`${R}/releases/tags/v0.4.0`]: { body: 'iPhone build: 2150. Android: 0.4.0 (250).' },
-    [`${R}/releases/tags/desktop-v0.5.300`]: { published_at: hoursAgo(1), assets: [{ name: 'Taskdesk-arm64.dmg' }] },
+    // A build tag of desktop-release.yml (no release): its message says the macOS files are there.
+    [`${R}/git/ref/tags/desktop-v0.5.300`]: { object: { type: 'tag', sha: 'tagobj300' } },
+    [`${R}/git/tags/tagobj300`]: { message: 'Taskdesk desktop 0.5.0 (build 300)\n\nCommit: x\nRun: 300\nFingerprint: f\nmacOS: yes\n', object: { sha: 'x' } },
     [`${R}/contents/package.json?ref=${sha('m')}`]: pkg('0.5.0'),
   }
   writeFileSync(fixture, JSON.stringify(fx))

@@ -399,7 +399,7 @@ export function removeProvider(id: string) {
 const KIT_LINK = path.join(os.homedir(), '.local/bin/taskdesk');
 const KIT = fs.existsSync(KIT_LINK) ? KIT_LINK : undefined;
 
-/** A provider key on a computer or a one-person server: from the person's vaults (secrets.ts, Settings › Keys),
+/** A provider key on a computer or a one-person server: from the person's vaults (secrets.ts, Settings › Passwords and keys › Keys),
  *  else where it was kept before (the Keychain, the kit's store, the env file) while those are still read. Never logged,
  *  never sent to the app. */
 export function readKey(name: string | undefined): string | null {
@@ -427,7 +427,7 @@ export function keyHelperCommand(o: { platform: NodeJS.Platform; key: string; no
 
 export const keyCommand = (name: string) => {
   if (!KEY_NAME.test(name)) throw new Error('Bad key name.');
-  // Into the person's vaults (Settings › Keys) through the kit, on every platform.
+  // Into the person's vaults (Settings › Passwords and keys › Keys) through the kit, on every platform.
   if (process.platform !== 'darwin' || !caps.keychain) return `${kitCommand()} secret set ${name}`;
   return KIT ? `taskdesk secret set ${name}` : `security add-generic-password -U -s taskdesk -a ${name} -w`;
 };
@@ -1037,8 +1037,10 @@ export const isLocalAddress = (p: Provider) => p.kind !== 'claude' && LOCAL.test
  */
 export function elsewhereProblem(p: Provider, placeName: string, here: string, ssh = false): string | null {
   if (p.kind === 'claude') return null;
-  if (!can(engineOf(p), ssh ? 'ssh' : 'elsewhere')) return `${p.name} runs only on ${here}, not on ${placeName}. Move this task to ${here} (⌘K → Run this task on…), or pick another model.`;
-  if (isLocalAddress(p)) return `${p.name} listens at ${p.baseUrl ?? KINDS[p.kind].baseUrl} on ${here}, which ${placeName} cannot reach. Move this task to ${here} (⌘K → Run this task on…), or pick another model.`;
+  // The place's name ("This server") stands in the middle of a sentence here.
+  const at = here.charAt(0).toLowerCase() + here.slice(1);
+  if (!can(engineOf(p), ssh ? 'ssh' : 'elsewhere')) return `${p.name} runs only on ${at}, not on ${placeName}. Move this task to ${at} (⌘K → Run this task on…), or pick another model.`;
+  if (isLocalAddress(p)) return `${p.name} listens at ${p.baseUrl ?? KINDS[p.kind].baseUrl} on ${at}, which ${placeName} cannot reach. Move this task to ${at} (⌘K → Run this task on…), or pick another model.`;
   return null;
 }
 
@@ -1293,7 +1295,7 @@ export async function providerStatus(p: Provider, person?: string | null): Promi
         ...(usage.length ? { usage } : {}),
       };
     } catch (e) {
-      // Refused (401/403): the key's check on Settings › Keys says so too; a network error says nothing about it.
+      // Refused (401/403): the key's check on Settings › Passwords and keys › Keys says so too; a network error says nothing about it.
       const msg = (e as Error).message;
       if (!keySharedFrom && p.key && /\b40[13]\b/.test(msg)) noteSecretCheck(perPerson() ? person ?? '' : '', p.key, 'taskdesk', { ok: false, detail: `OpenRouter refused it (${msg})` });
       return { ...base, ready: false, status: `Key does not work (${msg})` };
@@ -1370,13 +1372,16 @@ export async function providerStatus(p: Provider, person?: string | null): Promi
     refreshSignInModels(p, person);
     return { ...base, ready: false, status: NOT_SIGNED_IN.test(r.out) || !r.ok ? 'Not signed in: sign in with your Google account' : r.out.split('\n')[0].slice(0, 160), loginCommand: login };
   }
-  // Local servers and custom endpoints: is the server up?
+  // Local servers and custom endpoints: is the server up? A local server also needs a model: without one no task can start.
   const url = p.baseUrl ?? info.baseUrl ?? '';
   try {
+    // A local server's list must be the live one, not the picker's cached list with the favourites.
+    if (p.kind === 'ollama' || p.kind === 'lmstudio') modelCache.delete(p.id);
     const models = (await providerModels({ ...p, models: [] })).length;
     if (p.kind === 'ollama') await getJson(`${url}/api/version`);
     else if (p.kind === 'lmstudio') await getJson(`${url}/v1/models`);
     if (p.kind === 'anthropic') return { ...base, ...(keySharedFrom ? { sharedFrom: keySharedFrom } : {}), ready: !p.key || !!key, status: p.key && !key ? `Key missing: ${p.key}` : url };
+    if (!models) return { ...base, ready: false, status: `Running, but no model yet: add one in ${info.label}` };
     return { ...base, ready: true, status: `Running · ${models} model${models === 1 ? '' : 's'}` };
   } catch {
     return { ...base, ready: false, status: p.kind === 'anthropic' ? url : `Not running at ${url}` };
