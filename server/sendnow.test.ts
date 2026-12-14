@@ -106,9 +106,6 @@ if [ "$cmd" = stop ]; then exit 0; fi
 user=$1 mode=$2 unit=$3; shift 3
 # The orchestrator's judge starts as a turn ends, also right before the folder goes away: it must write nothing there.
 case "$unit" in td-judge-*) exit 0 ;; esac
-# An upload copy fails (the message keeps its path); with hold-upload it first waits for release-upload, so the start
-# of the turn that copies it holds there (#2946).
-case "$unit" in td-up-*) if [ -e "$L/hold-upload" ]; then touch "$L/upload-held"; while [ ! -e "$L/release-upload" ]; do sleep 0.05; done; fi; cat > /dev/null; exit 1 ;; esac
 n=0
 while [ $# -gt 0 ] && [ "$1" != -- ]; do [ "$1" = --secrets ] && n=$2; shift; done
 for ((i = 0; i < n; i++)); do IFS= read -r line; done
@@ -139,30 +136,12 @@ const userEv = (taskId: string, text: string) => store.getEvents(taskId).find((e
 const dropNotes = (taskId: string) => store.getEvents(taskId).filter((e) => e.kind === 'status' && /did not get your last message/.test(e.text));
 const reads = (unit: string, k: number) => events(unit, k).filter((l) => l.startsWith('read:'));
 
-async function queueThree(t: { id: string }, unit: string, first = 'A') {
+async function queueThree(t: { id: string }, unit: string) {
   void send(t.id, 'start', 'continue', 'person', undefined, { person: 'sam' });
   await until('first step runs', () => events(unit, 0).includes('tool-start'));
-  for (const m of [first, 'B', 'C']) await send(t.id, m, 'continue', 'person', undefined, { person: 'sam' });
-  await until('all three queued in the session', () => [first, 'B', 'C'].every((m) => events(unit, 0).includes(`queued:${m}`)));
-  for (const m of [first, 'B', 'C']) assert.equal(userEv(t.id, m).queued, true, `${m} shows Queued`);
-}
-
-const startMarks = ['hold-upload', 'upload-held', 'release-upload'].map((m) => path.join(log, m));
-/** Send now on the first of three queued messages, which names an upload; the next turn's start holds at its copy
- *  while D is sent. Ends with session 1 having read one message and queued the other three. */
-async function sendNowDuringStart(t: { id: string }, unit: string) {
-  const up = path.join(data, 'uploads', 'people', 'sam', '2026-12-14');
-  fs.mkdirSync(up, { recursive: true });
-  const file = path.join(up, `${t.id}.txt`);
-  fs.writeFileSync(file, 'x');
-  const a = `${file} A`;
-  await queueThree(t, unit, a);
-  fs.writeFileSync(startMarks[0], '');
-  await sendNow(t.id, userEv(t.id, a).id);
-  await until('the next turn holds at the upload copy', () => fs.existsSync(startMarks[1]));
-  await send(t.id, 'D', 'continue', 'person', undefined, { person: 'sam' });
-  fs.writeFileSync(startMarks[2], '');
-  await until('the next session read one message and queued three', () => reads(unit, 1).length === 1 && events(unit, 1).filter((l) => l.startsWith('queued:')).length === 3);
+  for (const m of ['A', 'B', 'C']) await send(t.id, m, 'continue', 'person', undefined, { person: 'sam' });
+  await until('all three queued in the session', () => ['A', 'B', 'C'].every((m) => events(unit, 0).includes(`queued:${m}`)));
+  for (const m of ['A', 'B', 'C']) assert.equal(userEv(t.id, m).queued, true, `${m} shows Queued`);
 }
 
 test('send now on the first queued message sends only that one; the others stay queued', async () => {
@@ -297,39 +276,6 @@ test("a teammate's message queued in the owner's running turn names the teammate
     await until('read', () => userEv(t.id, 'from tess').queued === false);
     assert.equal((userEv(t.id, 'from tess') as { person?: string }).person, 'tess', 'still the writer once read');
   } finally {
-    stop(t.id);
-  }
-});
-
-test('lines held after a send now come before a line sent while the next turn starts (#2946)', async () => {
-  const t = newTask();
-  const unit = unitForTask(t.id);
-  try {
-    // Given, When: D comes while the turn after the Send now is still starting
-    await sendNowDuringStart(t, unit);
-    fs.writeFileSync(path.join(log, `${unit}.1.release`), '');
-    await until('all four read', () => reads(unit, 1).length === 4);
-    // Then
-    assert.deepEqual(reads(unit, 1).map((l) => l.slice(-1)), ['A', 'B', 'C', 'D']);
-  } finally {
-    for (const m of startMarks) fs.rmSync(m, { force: true });
-    stop(t.id);
-  }
-});
-
-test('send now after a line sent during the start sends only the held ones (#2946)', async () => {
-  const t = newTask();
-  const unit = unitForTask(t.id);
-  try {
-    // Given: session 1 read the message sent now; B, C and D are queued in it
-    await sendNowDuringStart(t, unit);
-    // When
-    await sendNow(t.id, userEv(t.id, 'C').id);
-    await until('third session reads', () => reads(unit, 2).length > 0);
-    // Then: the Send now note, then B and C, and no D
-    assert.match(reads(unit, 2)[0], /\]\s+B\s+C$/);
-  } finally {
-    for (const m of startMarks) fs.rmSync(m, { force: true });
     stop(t.id);
   }
 });

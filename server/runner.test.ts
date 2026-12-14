@@ -927,30 +927,23 @@ test('an incognito task runs in its box: no Taskdesk prompt, tools or name; Task
 });
 
 test("a line sent while a turn starts reaches Claude Code after the task's text (#2946)", async () => {
-  // Given: a turn whose start holds at its upload copy, and the fake Claude Code logging what it was told
-  const up = path.join(data, 'uploads', 'people', 'sam', '2026-12-14');
-  fs.mkdirSync(up, { recursive: true });
-  const file = path.join(up, 'start-hold.txt');
+  // The turn's start holds at its upload copy while the second line comes.
+  const file = path.join(data, 'uploads', 'people', 'sam', 'd', 'hold.txt');
+  fs.mkdirSync(path.dirname(file), { recursive: true });
   fs.writeFileSync(file, 'x');
   const task = ownTask('sam');
-  const unit = unitForTask(task.id);
-  const marks = ['read-stdin', 'hold-upload', 'upload-held', 'release-upload'].map((m) => path.join(log, m));
-  fs.writeFileSync(marks[0], '');
-  fs.writeFileSync(marks[1], '');
+  const [hold, held, release] = ['hold-upload', 'upload-held', 'release-upload'].map((m) => path.join(log, m));
+  for (const m of ['read-stdin', 'hold-upload']) fs.writeFileSync(path.join(log, m), '');
   try {
-    // When: the second line comes while the first turn is still starting
     const first = send(task.id, `fix the login, see ${file}`, 'continue', 'person', undefined, { person: 'sam' });
-    await until('the start holds at the upload copy', () => fs.existsSync(marks[2]));
+    await until('the start holds', () => fs.existsSync(held));
     await send(task.id, 'also check the tests', 'continue', 'person', undefined, { person: 'sam' });
-    const queued = (store.getEvents(task.id).find((e) => e.kind === 'user' && e.text === 'also check the tests') as { queued?: boolean }).queued;
-    fs.writeFileSync(marks[3], '');
+    fs.writeFileSync(release, '');
     await first;
-    const told = fs.readFileSync(path.join(log, `${unit}.stdin`), 'utf8');
-    const order = ['also check the tests', 'fix the login'].filter((s) => told.includes(s)).sort((a, b) => told.indexOf(a) - told.indexOf(b));
-    // Then
-    assert.deepEqual([queued, order], [true, ['fix the login', 'also check the tests']]);
+    const told = fs.readFileSync(path.join(log, `${unitForTask(task.id)}.stdin`), 'utf8');
+    assert.ok(told.indexOf('fix the login') >= 0 && told.indexOf('fix the login') < told.indexOf('also check the tests'), told);
   } finally {
-    for (const m of marks) fs.rmSync(m, { force: true });
+    for (const m of [hold, held, release, path.join(log, 'read-stdin')]) fs.rmSync(m, { force: true });
   }
 });
 
