@@ -3284,7 +3284,13 @@ async function acpTurnEnd(task: Task, run: Run, provider: Provider, flavor: AcpF
     }
     const acp = t.acp();
     const text = `${(e as Error).message}${acp.stderr ? ` ${acp.stderr.slice(-300)}` : ''}`;
-    if (ACP_TURN_SIGNED_OUT.test(text)) {
+    const place = placeOf(task);
+    const signedOut = ACP_TURN_SIGNED_OUT.test(text);
+    const missing = /\bexit 127\b|\bspawn .+ ENOENT\b/.test(text);
+    if (isMacPlace(place) && (signedOut || missing)) {
+      run.outcome.placeSetup = true;
+      run.outcome.error = `${provider.name} is not ${signedOut ? 'signed in' : 'installed'} on ${place.name}. Install it and sign in on that computer, then press Resume, or move this task to ${hubName()} (⌘K → Run this task on…).`;
+    } else if (signedOut) {
       // An incognito box holds no sign-in of the person (only Antigravity's copy): an agent there needs its API key.
       const keyOnly = task.incognito && flavor.spec?.keyEnv;
       run.outcome.error = keyOnly ? `${provider.name} is not signed in for this incognito task: its sign-in stays out of the box, so it runs there only with an API key (⇧A → ${provider.name} → API key).` : agySignedOut(provider, ownerName(task));

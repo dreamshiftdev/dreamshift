@@ -50,6 +50,11 @@ It never retries a partial response, since the tool may already have run. Respon
 share a per-attempt completion guard; other calls keep working and stdin EOF still drains pending calls.
 Regression coverage uses the real bridge process in `server/antigravity.test.ts`.
 
+An ACP agent missing or signed out on a paired computer stops with a setup error naming that
+machine and how to install/sign in there or move the task through Run this task on…. It never marks the server's
+provider as limited or schedules a provider retry. The task stays where it is so unpushed work is not left behind.
+Tests in `server/acpcomputer.test.ts` exercise both failures through the paired-computer channel.
+
 - Provider keys: `readKey`/`readKeyFor` = `serverSecret` (Fills at once), stored with `storeKeyFor` (the vaults); the `apiKeyHelper` is always `taskdesk secret get NAME`, which reads the vaults at the key's level (`.claude/rules/secrets.md`).
 
 Sign in on the paired computer (server mode): Codex's device-code sign-in, Antigravity's Google sign-in and OpenRouter's PKCE sign-in keep running on the server exactly as above; "Sign in on {computer}" only opens their page in the default browser of the person's paired computer through the computer channel (`server/signinoncomputer.ts`; nothing is copied from the computer, their logins rotate or are pay-per-use keys). Details in the `claude-accounts` note.
