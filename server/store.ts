@@ -659,7 +659,7 @@ function rememberOwnSession(id: string) {
   ownSessions = [...ownSessions!, id].slice(-20_000);
   try {
     fs.mkdirSync(DATA_DIR, { recursive: true });
-    fs.writeFileSync(OWN_SESSIONS, JSON.stringify(ownSessions));
+    writeAtomic(OWN_SESSIONS, JSON.stringify(ownSessions));
   } catch {}
 }
 

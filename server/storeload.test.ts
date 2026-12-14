@@ -39,3 +39,23 @@ test('corrupt tasks.json is preserved as tasks.json.broken-* before any subseque
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('remembering a session id keeps the earlier ids and leaves no temp file', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'td-storeload-'));
+  try {
+    fs.writeFileSync(path.join(dir, 'own-sessions.json'), JSON.stringify(['earlier-session']));
+    const r = runStore(
+      dir,
+      `import * as store from ${JSON.stringify(STORE)};
+       const task = store.createTask({ prompt: 'new', cwd: ${JSON.stringify(dir)}, model: 'm' });
+       store.updateTask(task.id, { sessionId: 'new-session' });
+       console.log(JSON.stringify([...store.ownSessionIds()]));`,
+    );
+    assert.equal(r.status, 0, r.stderr);
+    assert.deepEqual(JSON.parse(r.stdout.trim()), ['earlier-session', 'new-session']);
+    assert.deepEqual(JSON.parse(fs.readFileSync(path.join(dir, 'own-sessions.json'), 'utf8')), ['earlier-session', 'new-session']);
+    assert.equal(fs.existsSync(path.join(dir, 'own-sessions.json.tmp')), false);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
