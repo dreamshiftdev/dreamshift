@@ -374,6 +374,19 @@ const mtime = (f) => {
   }
 }
 
+/** Newest first, each session once: the same Claude Code session can sit in several project folders (the desktop
+ *  app's scratch workspaces copy it), and only its newest copy counts. Pure. */
+export function newestOnce(list) {
+  const sorted = [...list].sort((a, b) => b.at - a.at)
+  const seen = new Set()
+  return sorted.filter((s) => {
+    const key = `${s.engine}:${s.id}`
+    if (seen.has(key)) return false
+    seen.add(key)
+    return true
+  })
+}
+
 /** Every session of the last `days` days on this computer, newest first (at most 300). */
 export async function listSessions({ home = os.homedir(), days = 90, now = Date.now() } = {}) {
   const since = now - days * 864e5
@@ -389,8 +402,7 @@ export async function listSessions({ home = os.homedir(), days = 90, now = Date.
     if (r) out.push({ ...r.meta, at: Math.max(r.meta.at, mtime(f)), messages: undefined })
   }
   out.push(...(await agyList(home, since)))
-  out.sort((a, b) => b.at - a.at)
-  return out.slice(0, MAX_LIST)
+  return newestOnce(out).slice(0, MAX_LIST)
 }
 
 /** One session with its messages (the last 80, each cut at 6000 characters); null when it is not there. */
@@ -398,7 +410,10 @@ export async function showSession(engine, id, { home = os.homedir() } = {}) {
   if (!/^[\w-]{8,80}$/.test(id ?? '')) return null
   let r = null
   if (engine === 'claude') {
-    const f = claudeFiles(home).find((x) => path.basename(x, '.jsonl') === id)
+    // The newest copy, when the desktop app copied the session into several folders.
+    const f = claudeFiles(home)
+      .filter((x) => path.basename(x, '.jsonl') === id)
+      .sort((a, b) => mtime(b) - mtime(a))[0]
     r = f ? readClaude(readLines(f), id) : null
   } else if (engine === 'codex') {
     const f = codexFiles(home, 0).find((x) => rolloutStem(x).endsWith(id))

@@ -27,6 +27,12 @@ object ConnectorRules {
     /** What a button does: sign a connector in again, or store a new value for a key (`add`: it is not stored yet). */
     sealed class Action(val label: String) {
         class SignIn(val name: String) : Action(tr("Sign in again"))
+        /** A Microsoft account: the server gets a code, the page shows it with Microsoft's page (POST /api/logins/device). */
+        class CodeSignIn(val name: String) : Action(tr("Sign in again on the server"))
+        /** Check (the web's): the connector's handshake, then each key it uses where a check is known. */
+        class Check(val name: String) : Action(tr("Check"))
+        /** Level: opens the choice of the levels it can have. */
+        class Level(val name: String, now: String) : Action(tr("Level: {level}", "level" to tr(levelText(now))))
         class Key(val secret: LoginSecret, label: String, val add: Boolean = false) : Action(label)
     }
 
@@ -56,9 +62,44 @@ object ConnectorRules {
     fun fix(b: LoginBroken, page: LoginsPage): Action? {
         if (b.kind == "secret") return page.secrets.firstOrNull { "secret:${it.id}" == b.id }?.let { Action.Key(it, tr("Replace")) }
         val c = page.connectors.firstOrNull { "connector:${it.name}" == b.id } ?: return null
+        if (c.codeLogin) return Action.CodeSignIn(c.name)
         if (c.canLogin) return Action.SignIn(c.name)
         keysOf(c).firstOrNull { stored(it, page) == null }?.let { return Action.Key(missingSecret(it), tr("Add key"), add = true) }
         return keysOf(c).firstNotNullOfOrNull { stored(it, page) }?.let { Action.Key(it, tr("Replace")) }
+    }
+
+    /** A connector's levels, in the web's order (web/Logins.tsx `LEVELS`) and words. */
+    val LEVELS = listOf("free", "approval", "never")
+    fun levelText(l: String): String = when (l) { "free" -> "Fills at once"; "approval" -> "Asks you"; else -> "Never for agents" }
+
+    /** Toward "Fills at once": agents get it with less asking, so the phone asks for fingerprint or face first. */
+    fun loosens(from: String, to: String): Boolean {
+        val rank = mapOf("never" to 0, "approval" to 1, "free" to 2)
+        return (rank[to] ?: 0) > (rank[from] ?: 0)
+    }
+
+    /** Check and Level, in every connector's menu (a phone-held account has no check: it runs on the phone). */
+    fun moreActions(c: LoginConnector): List<Action> =
+        (if (c.group != "protected") listOf<Action>(Action.Check(c.name)) else emptyList()) +
+            (if (c.levelChoices.size > 1) listOf<Action>(Action.Level(c.name, c.levelNow)) else emptyList())
+
+    /** The note after a check, in the web's words: the key checks' results, else what the connector's start says. */
+    fun checkNote(c: LoginConnector, keyResults: List<String>): String {
+        val what = when {
+            keyResults.isNotEmpty() -> keyResults.joinToString("; ")
+            c.group == "login" -> tr("the service accepted the sign-in")
+            c.group == "account" -> tr("it starts; the account itself is only reached when an agent uses it")
+            keysOf(c).isNotEmpty() -> tr("it starts; there is no check for its key")
+            else -> tr("it starts")
+        }
+        return "${c.name}: $what."
+    }
+
+    /** The note after a level change. */
+    fun levelNote(name: String, level: String, pending: Boolean): String = when {
+        pending -> tr("Approve on your phone or computer: {name} goes back to “Fills at once” then.", "name" to name)
+        level == "never" -> tr("{name} is turned off for agents. Tasks get it again once you set another level.", "name" to name)
+        else -> tr("{name}: {level}. Tasks get it from their next turn.", "name" to name, "level" to tr(levelText(level)))
     }
 
     /** A connector row's actions: the button itself when there is one clear action, else a menu (⋯). */
@@ -66,6 +107,7 @@ object ConnectorRules {
 
     fun rowActions(c: LoginConnector, page: LoginsPage): RowActions {
         val keys = if (c.group == "key") keysOf(c) else emptyList()
+        if (c.codeLogin) return RowActions(Action.CodeSignIn(c.name), emptyList())
         if (!c.canLogin && keys.isEmpty()) return RowActions(null, emptyList())
         val keyActions = keys.map { k ->
             val s = stored(k, page)
@@ -121,7 +163,7 @@ object ConnectorRules {
 
     /** The note after the sign-in page sent the browser back (taskdesk://logins?connectorLogin=…&ok=1 or &error=…). */
     fun returnNote(name: String, ok: Boolean, error: String?): String =
-        if (ok) tr("{name}: signed in again. Your sessions use it from their next turn.", "name" to name)
+        if (ok) tr("{name}: signed in again. Your chats use it from their next turn.", "name" to name)
         else "$name: ${error?.takeIf { it.isNotBlank() } ?: tr("the sign-in did not finish")}"
 }
 
@@ -149,9 +191,11 @@ object AccountRules {
         else tr("The Claude account hit its usage limit. Use another account and the task goes on.")
 
     /** The chat's row of a task that waits on a limit (pending "limit"), with its button. */
-    fun limitRow(login: Boolean, noModel: Boolean = false): Pair<String, String> =
+    fun limitRow(login: Boolean, noModel: Boolean = false, failed: String? = null, removed: String? = null): Pair<String, String> =
         if (noModel) tr("No AI model is connected yet. Connect one (a Claude account, Codex, OpenRouter or a local model), then reply to go on.") to tr("Connect a model")
         else if (login) tr("The Claude login expired. Sign in again (or switch the account), then reply to go on.") to tr("Sign in again")
+        else if (removed != null) tr("{provider} was removed. Pick another model to go on.", "provider" to removed) to tr("Switch account")
+        else if (failed != null) tr("{provider} could not finish the turn. Taskdesk goes on when another subscription has room.", "provider" to failed) to tr("Switch account")
         else tr("The Claude account hit its usage limit. Switch the account and the task goes on.") to tr("Switch account")
 }
 
