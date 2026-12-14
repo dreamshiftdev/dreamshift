@@ -64,6 +64,7 @@ if [ "$mode" = pty ]; then
   mkdir -p "$L/$user"; HOME="$L/$user" exec /bin/bash "$@"
 fi
 if [ "$mode" = codex ]; then
+  case "$*" in *"mcp list --json") echo '[]'; exit 0;; esac
   case "$*" in *"login status")
     if [ -e "$L/fail-login-once" ]; then rm -f "$L/fail-login-once"; exit 1; fi
     echo "Logged in using ChatGPT"; exit 0;;
@@ -1427,4 +1428,18 @@ test('instant fallback: transient probe failure is retried once and noteProvider
     else process.env.TASKDESK_SECRETS_DIR = beforeSecrets;
     accounts.accountWorked('test');
   }
+});
+
+test('Codex leaves out the connectors the person\'s own Codex loads, listed once per session', async () => {
+  const { codexConnectors, cachedServerNames } = await import('./runner.ts');
+  // Given: the person's Codex loads playwright and names Taskdesk's own servers too.
+  const own = new Set(['playwright', 'connectors', 'taskdesk']);
+  // Then: playwright stays theirs, Taskdesk's own always go in; without a list, all go in.
+  assert.deepEqual(codexConnectors(['connectors', 'playwright', 'github', 'browser'], own), ['connectors', 'github', 'browser']);
+  assert.deepEqual(codexConnectors(['playwright'], null), ['playwright']);
+  // And: the list read before the first turn holds for that session, not for a new one.
+  const cache = new Map([['t1', { session: undefined as string | undefined, names: own }]]);
+  assert.equal(cachedServerNames(cache, 't1', 's1'), own);
+  assert.equal(cachedServerNames(cache, 't1', 's1'), own);
+  assert.equal(cachedServerNames(cache, 't1', 's2'), undefined);
 });

@@ -2537,8 +2537,13 @@ async function codexTurn(task: Task, run: Run, provider: Provider, message: stri
   run.inbox.close();
   // Incognito (incognito.ts): no connectors, no taskdesk tools, no instructions; the box's home is the folder.
   const incog = !!task.incognito;
-  // The same connectors as a Claude Code session of this task, through Taskdesk's endpoint.
-  const names = incog ? [] : await engineServers(task, run);
+  const selected = codexAccount(task, provider);
+  const home = codexTurnHome(selected);
+  // History is in the task owner's home. It can be read without copying any current shared credentials.
+  const history = incog ? selected : { owner: selected.owner, key: null, ...home };
+  // The same connectors as a Claude Code session of this task, through Taskdesk's endpoint, but for the names the
+  // person's own Codex already loads (codexConnectors; listed once per session, codexServerNames).
+  const [names, own] = await Promise.all([incog ? [] : engineServers(task, run), incog ? null : codexServerNames(task, provider, history)]);
   // The SDK hands its config to the CLI as `--config` arguments, which every local user can read (ps, the unit's
   // ExecStart). So nothing private goes there on a shared server: the task's token reaches Codex as an env variable
   // (env_http_headers; codexas.ts passes it to the unit as a secret on stdin), and the instructions go into the first
@@ -2546,7 +2551,7 @@ async function codexTurn(task: Task, run: Run, provider: Provider, message: stri
   const shared = isMultiplayer();
   const auth = requiresMcpToken() ? { env_http_headers: { [MCP_TOKEN_HEADER]: 'TASKDESK_MCP_TOKEN' } } : {};
   const headers = { 'x-taskdesk': '1' };
-  const connectors = Object.fromEntries(names.map((n) => [n, { url: engineUrl(task.id, n), http_headers: headers, ...auth, tool_timeout_sec: 3600, startup_timeout_sec: 30, default_tools_approval_mode: 'approve' }]));
+  const connectors = Object.fromEntries(codexConnectors(names, own).map((n) => [n, { url: engineUrl(task.id, n), http_headers: headers, ...auth, tool_timeout_sec: 3600, startup_timeout_sec: 30, default_tools_approval_mode: 'approve' }]));
   run.unit = unitForTask(task.id);
   const instructions = agentAppend(ownerName(task), agentDevices(task), CODEX_WORDS) + (task.channel === 'whatsapp' ? whatsappNote(ownerName(task), chatNotesShown(task.owner ?? null, homeOf(task)), agentDevices(task), linkedLabels(task.owner ?? null)) : '') + (task.bot && !task.channel ? botChatNote({ id: task.id, bot: task.bot }, ownerName(task)) : !run.fresh ? nonBotScheduleNote(task, ownerName(task)) : '') + inboxAppend(task) + projectAppend(task) + (await memoryText(task, whoOf(task))) + CODEX_NOTE;
   if (shared && !task.sessionId && !incog) message = `<developer_instructions>\n${instructions}\n</developer_instructions>\n\n${message}`;
@@ -2561,10 +2566,6 @@ async function codexTurn(task: Task, run: Run, provider: Provider, message: stri
     if (reasoning?.type === 'select') reasoningEffort = pick(reasoning.options.find(o => o.isDefault)?.id);
   }
   const serviceTier = pick(task.traits?.serviceTier);
-  const selected = codexAccount(task, provider);
-  const home = codexTurnHome(selected);
-  // History is in the task owner's home. It can be read without copying any current shared credentials.
-  const history = incog ? selected : { owner: selected.owner, key: null, ...home };
   const { client: codex, metered } = codexClient(task, provider, {
     ...(shared ? {} : { developer_instructions: instructions }),
     ...(serviceTier && serviceTier !== 'default' ? { service_tier: serviceTier } : {}),
@@ -2629,12 +2630,18 @@ function endEngineTurn(task: Task, run: Run) {
 }
 
 function codexAppServer(task: Task, provider: Provider, operation = 'context', selected = codexAccount(task, provider)) {
-  // A task owner on a shared server runs the root-owned CLI through the wrapper (codexCli), not the vendored copy.
-  const bin = isMultiplayer() && task.owner ? codexCli() : codexBin();
-  if (!bin) return;
   const args = ['app-server', '--listen', 'stdio://', '-c', 'mcp_servers={}'];
   if (provider.baseUrl) args.push('-c', `openai_base_url=${JSON.stringify(provider.baseUrl)}`);
   if (task.model) args.push('-c', `model=${JSON.stringify(task.model)}`);
+  return codexProcess(task, provider, args, operation, selected);
+}
+
+/** The Codex CLI with `args` for a task: as its owner on a shared server (in the unit `<operation>-<task>`), else as
+ *  this user, in the task's folder and the Codex home of `selected`. */
+function codexProcess(task: Task, provider: Provider, args: string[], operation: string, selected: CodexAccount) {
+  // A task owner on a shared server runs the root-owned CLI through the wrapper (codexCli), not the vendored copy.
+  const bin = isMultiplayer() && task.owner ? codexCli() : codexBin();
+  if (!bin) return;
   const { owner, key, account, sharedFrom } = selected;
   const credentials: Record<string, string> = key ? { CODEX_API_KEY: key } : {};
   // Incognito: in the task's box, where its threads are (incognito.ts).
@@ -2642,6 +2649,69 @@ function codexAppServer(task: Task, provider: Provider, operation = 'context', s
   return owner
     ? runAs(owner, 'codex', args, { cwd: task.cwd, unit: unitForTask(`${operation}-${task.id}`), secrets: credentials, tmp: tmpKeyForTask(task.id), account, sharedFrom })
     : spawn(bin, args, { cwd: task.cwd, env: { ...codexEnv(!key), ...codexAccountEnv(account), ...credentials }, stdio: ['pipe', 'pipe', 'pipe'] });
+}
+
+/** The names of the MCP servers a `codex mcp list --json` child prints (every entry, enabled or not: a disabled one
+ *  still breaks a same-named override). Null when it fails, prints no list, or takes longer than `ms`. */
+function serverNamesFrom(child: Pick<ChildProcess, 'stdin' | 'stdout' | 'kill' | 'on'>, ms = 10_000): Promise<Set<string> | null> {
+  return new Promise((resolve) => {
+    let done = false;
+    const settle = (names: Set<string> | null) => {
+      if (done) return;
+      done = true;
+      clearTimeout(timer);
+      resolve(names);
+    };
+    const timer = setTimeout(() => {
+      settle(null);
+      child.kill('SIGTERM');
+    }, ms);
+    let out = '';
+    child.stdin?.end();
+    child.stdout?.on('data', (d: Buffer | string) => (out += d));
+    child.on('error', () => settle(null));
+    child.on('close', (code: number | null) => {
+      if (code !== 0) return settle(null);
+      try {
+        const list: unknown = JSON.parse(out);
+        settle(Array.isArray(list) ? new Set(list.flatMap((s) => (typeof s?.name === 'string' ? [s.name as string] : []))) : null);
+      } catch {
+        settle(null);
+      }
+    });
+  });
+}
+
+/** Per task: the names its person's own Codex loads and the session they were read for (undefined until the first
+ *  turn names one). Read once per session, not every turn; a new session (or a failed list) reads them again. */
+const codexServerCache = new Map<string, { session?: string; names: Set<string> }>();
+
+/** The cached entry for this task's session, if any: an entry read before the session had an id adopts it. */
+export function cachedServerNames(cache: Map<string, { session?: string; names: Set<string> }>, taskId: string, session: string | undefined) {
+  const hit = cache.get(taskId);
+  if (!hit || (hit.session !== undefined && hit.session !== session)) return undefined;
+  hit.session = session;
+  return hit.names;
+}
+
+/** The MCP servers the person's own Codex loads, read in the turn's own Codex home and folder (`history` of codexTurn). */
+async function codexServerNames(task: Task, provider: Provider, selected: CodexAccount): Promise<Set<string> | null> {
+  const hit = cachedServerNames(codexServerCache, task.id, task.sessionId ?? undefined);
+  if (hit) return hit;
+  const child = codexProcess(task, provider, ['mcp', 'list', '--json'], 'servers', selected);
+  const names = child ? await serverNamesFrom(child) : null;
+  if (names) codexServerCache.set(task.id, { session: task.sessionId ?? undefined, names });
+  else codexServerCache.delete(task.id);
+  return names;
+}
+
+/** Taskdesk's own servers: they reach Codex whatever the person's Codex lists. */
+const TASKDESK_SERVERS = new Set(['taskdesk', CALLER, 'browser']);
+
+/** The task's connectors Codex gets. Codex merges a `-c mcp_servers.<name>.url=…` override into the person's own entry
+ *  of that name and refuses a stdio entry with a url, so a name the person's Codex has stays theirs. `own` null: all. */
+export function codexConnectors(names: string[], own: Set<string> | null): string[] {
+  return own ? names.filter((n) => TASKDESK_SERVERS.has(n) || !own.has(n)) : names;
 }
 
 async function refreshCodexContext(task: Task, provider: Provider, selected?: CodexAccount) {
