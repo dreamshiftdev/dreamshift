@@ -34,9 +34,13 @@ export const HERE = 'here';
 const ENGINE_NAMES: Record<Engine, string> = { claude: 'Claude Code', codex: 'Codex', antigravity: 'Antigravity' };
 const DAYS = 90;
 
-/** The sessions not to offer: Taskdesk's own and the ones already brought in. */
+// Reserve each id across the asynchronous session and model lookups.
+const importing = new Set<string>();
+
+/** Exclude Taskdesk's own sessions and completed or pending imports. */
 function taken(): Set<string> {
   const ids = ownSessionIds();
+  for (const id of importing) ids.add(id);
   for (const t of listTasks()) {
     if (t.sessionId) ids.add(t.sessionId);
     if (t.freshRun?.sessionId) ids.add(t.freshRun.sessionId);
@@ -127,7 +131,6 @@ export function localFolder(cwd: string | null, fromHome: string | null, home: s
 
 /** One picked session → a task. Returns the task, or why not. */
 async function importOne(person: string | null, pick: Pick, sources: Map<string, string>, createdBy?: CreatedBy): Promise<{ task?: Task; error?: string }> {
-  if (taken().has(pick.id)) return { error: 'already in Taskdesk' };
   const computer = pick.from !== HERE;
   let s: SessionFull | null = null;
   try {
@@ -171,9 +174,18 @@ export async function importSessions(person: string | null, picks: Pick[], creat
   const imported: { id: string; taskId: string }[] = [];
   const failed: { id: string; error: string }[] = [];
   for (const p of picks.slice(0, MAX_PICKS)) {
-    const r = await importOne(person, p, names, createdBy);
-    if (r.task) imported.push({ id: p.id, taskId: r.task.id });
-    else failed.push({ id: p.id, error: r.error ?? 'failed' });
+    if (taken().has(p.id)) {
+      failed.push({ id: p.id, error: 'already in Taskdesk' });
+      continue;
+    }
+    importing.add(p.id);
+    try {
+      const r = await importOne(person, p, names, createdBy);
+      if (r.task) imported.push({ id: p.id, taskId: r.task.id });
+      else failed.push({ id: p.id, error: r.error ?? 'failed' });
+    } finally {
+      importing.delete(p.id);
+    }
   }
   for (const p of picks.slice(MAX_PICKS)) failed.push({ id: p.id, error: `not brought in: at most ${MAX_PICKS} per request` });
   return { imported, failed };
