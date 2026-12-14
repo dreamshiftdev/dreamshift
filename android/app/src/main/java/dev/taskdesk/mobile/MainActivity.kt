@@ -383,6 +383,7 @@ class MainActivity : ComponentActivity() {
                                 onBack = { usageReport = false },
                                 onOpenTask = { tid -> usageReport = false; store.setTab(Store.Tab.TASKS); store.open(tid) },
                                 onLimits = { usageReport = false; dev.taskdesk.mobile.ui.SettingsNav.page = "accounts" },
+                                people = people,
                             )
                         }
                         sub != null -> {

@@ -500,5 +500,10 @@
  "Next month": "Nächster Monat",
  "This month": "Dieser Monat",
  "{share} of what you pay": "{share} deiner Kosten",
- "Plans count at API prices here, so each day shows how much was done; pay per use counts as paid.": "Tarife zählen hier zu API-Preisen, so zeigt jeder Tag, wie viel getan wurde; Kosten nach Nutzung zählen wie bezahlt."
+ "Plans count at API prices here, so each day shows how much was done; pay per use counts as paid.": "Tarife zählen hier zu API-Preisen, so zeigt jeder Tag, wie viel getan wurde; Kosten nach Nutzung zählen wie bezahlt.",
+ "Tokens per person and day": "Tokens pro Person und Tag",
+ "{day} · {person}: {tokens} tokens · {cost} at API prices": "{day} · {person}: {tokens} Tokens · {cost} zu API-Preisen",
+ "{day} · {person}: nothing": "{day} · {person}: nichts",
+ "{tokens} tokens on {n} of {days} days · {cost} at API prices, {share} of the work": "{tokens} Tokens an {n} von {days} Tagen · {cost} zu API-Preisen, {share} der Arbeit",
+ "Who worked when: the darker a day, the more tokens. On the right each person's tokens and their work at API prices.": "Wer wann gearbeitet hat: je dunkler ein Tag, desto mehr Tokens. Rechts die Tokens jeder Person und ihre Arbeit zu API-Preisen."
 }
