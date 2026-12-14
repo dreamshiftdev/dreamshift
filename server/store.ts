@@ -158,6 +158,8 @@ export type Task = {
   limitNoModel?: boolean | null;
   /** The wait is for another provider's sign-in (Codex, Antigravity, an ACP agent): signed out, not out of quota. */
   limitSignedOut?: boolean | null;
+  /** The wait follows a failed turn (settleTurn): the name of the provider that could not finish it, for the banner. */
+  limitFailed?: string | null;
   /** On the person's Mac: since when the task waits for the Mac to connect again (runner.ts `waitForMac`). */
   macWait?: number | null;
   /** Server first, then the person's computer (placement.ts): the turn a person's message started waits for room on

@@ -1627,6 +1627,7 @@ async function runTurn(task0: Task, text: string, mode: Mode, by: UserBy, askId?
     limitLogin: null,
     limitNoModel: null,
     limitSignedOut: null,
+    limitFailed: null,
     ...(explain || waitsWhileRun(task.id, by) ? {} : { status: mode === 'continue' ? 'working' : 'input', pending: mode === 'continue' ? null : 'reply', lastMode: mode }),
     ...(by === 'person' ? { autoTurns: 0 } : {}),
   });
@@ -4252,25 +4253,30 @@ async function settleTurn(taskId: string, run: Run) {
       return;
     }
     crashTries.delete(taskId);
+    const report = (error: string) => {
+      // Care (care.ts): into the failure log; a scheduled run's error also starts the repair.
+      if (!notABug(error)) {
+        const job = scheduled && jobId ? task.workflow?.jobs.find((j) => j.id === jobId) : undefined;
+        careFailure(task, { kind: 'turn-error', text: error, ...(job ? { job: job.id, cron: job.cron } : {}) });
+      }
+      // Offer a bug report to the Taskdesk team (bugreport.ts: not for limits, sign-ins or offers turned off).
+      try {
+        offerReport(taskId, 'error', error);
+      } catch (e) {
+        console.error(`bug report offer for ${taskId} failed:`, (e as Error).message);
+      }
+    };
     if (failedProviderRetry && couldTakeOver(task, failedProviderRetry.from.id)) {
-      updateTask(taskId, { providerRetryAt: failedProviderRetry.providerRetryAt, status: 'input', pending: 'limit', limitResetsAt: null });
-      addEvent(taskId, { kind: 'status', text: `${failedProviderRetry.from.name} could not finish the turn: ${failedProviderRetry.reason} Taskdesk will continue when a provider is ready.` });
+      const { from, reason } = failedProviderRetry;
+      updateTask(taskId, { providerRetryAt: failedProviderRetry.providerRetryAt, status: 'input', pending: 'limit', limitResetsAt: null, limitFailed: from.name });
+      addEvent(taskId, { kind: 'status', text: `${from.name} could not finish the turn: ${reason} Taskdesk goes on when another subscription has room.` });
       run.keepFresh = true;
+      report(outcome.error);
       return;
     }
     addEvent(taskId, { kind: 'error', text: outcome.error });
     updateTask(taskId, { status: 'input', pending: 'error' });
-    // Care (care.ts): into the failure log; a scheduled run's error also starts the repair.
-    if (!notABug(outcome.error)) {
-      const job = scheduled && jobId ? task.workflow?.jobs.find((j) => j.id === jobId) : undefined;
-      careFailure(task, { kind: 'turn-error', text: outcome.error, ...(job ? { job: job.id, cron: job.cron } : {}) });
-    }
-    // Offer a bug report to the Taskdesk team (bugreport.ts: not for limits, sign-ins or offers turned off).
-    try {
-      offerReport(taskId, 'error', outcome.error);
-    } catch (e) {
-      console.error(`bug report offer for ${taskId} failed:`, (e as Error).message);
-    }
+    report(outcome.error);
     return;
   }
   // One conversation's session in the Inbox (inbox.ts): its result is in the thread (a draft, or what it waits for)
