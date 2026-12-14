@@ -43,8 +43,6 @@ On shared servers each ready non-Claude provider account has an immutable source
 
 To resolve an account without starting a task, call POST /api/providers/:id/select-account with an optional account ID in pin. The service uses this member’s saved /account-order, then eligible owned and shared accounts. It checks grants again after the live provider and limit check. It returns account metadata or null.
 
-The built-in Edit tool refuses files with invalid UTF-8 before rewriting them. It preserves a UTF-8 BOM and line endings outside the replacement (`server/agentloop.test.ts`).
-
 The loop command runner checks for Stop before spawning (including after the first Grep probe). Bash and Grep treat a signal exit as a failed tool call and keep partial output. Tests in `server/agentloop.test.ts`.
 - Provider keys: `readKey`/`readKeyFor` = `serverSecret` (Fills at once), stored with `storeKeyFor` (the vaults); the `apiKeyHelper` is always `taskdesk secret get NAME`, which reads the vaults at the key's level (`.claude/rules/secrets.md`).
 
