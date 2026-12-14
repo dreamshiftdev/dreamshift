@@ -4,8 +4,9 @@ import SwiftUI
 /// for websites. Its live view (the phone's own `LiveBrowserView`), one row that opens Network exit per site (its own page,
 /// `BrowserSitesView`, like the web's `browser-sites`: GET/POST /api/browser/routes, server/browsernet.ts; an admin
 /// changes it) and the sites whose sign-ins are wiped after each task (GET/POST /api/browser/sensitive,
-/// server/sensitive.ts; only who may edit that list changes it). A single computer has
-/// no server browser (its agents use the computer's own Chrome profile, set up there), so the row shows on a server only.
+/// server/sensitive.ts; only who may edit that list changes it), then Your Chrome (the person's own Chrome on the paired
+/// computer and the retry there, `YourChromeSection`). A single computer has no server browser (its agents use the
+/// computer's own Chrome profile, set up there), so the row shows on a server only.
 
 struct BrowserRoutes: Decodable, Equatable {
     var defaultExit: String
@@ -51,8 +52,6 @@ struct AgentBrowserView: View {
     @State private var routes: BrowserRoutes?
     @State private var sensitive: SensitiveSites?
     @State private var error: String?
-    @State private var newSensitive = ""
-    @State private var busy = ""
     @State private var live = false
     private typealias B = SettingsTree.Browser
 
@@ -63,6 +62,12 @@ struct AgentBrowserView: View {
         for x in routes.sites.values { counts[x, default: 0] += 1 }
         if counts.isEmpty { return tr("Every site uses the default exit") }
         return counts.sorted { $0.key < $1.key }.map { tr("{n} sites through {exit}", ["n": $0.value, "exit": BrowserSites.exitName($0.key, short: true)]) }.joined(separator: " · ")
+    }
+
+    /// One line for the sign-out row: how many sites are signed out after each task.
+    private var sensitiveSummary: String {
+        guard let sensitive else { return tr("Loading…") }
+        return sensitive.sites.isEmpty ? tr("No sites yet") : (sensitive.sites.count == 1 ? tr("{n} site", ["n": 1]) : tr("{n} sites", ["n": sensitive.sites.count]))
     }
 
     var body: some View {
@@ -94,6 +99,46 @@ struct AgentBrowserView: View {
                 }
             }
             Section {
+                NavigationLink {
+                    SignOutSitesView(sensitive: $sensitive)
+                } label: {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(tr(B.signOut))
+                        Text(sensitiveSummary).font(.caption).foregroundStyle(.secondary)
+                    }
+                }
+            } footer: {
+                Text(tr("Production dashboards and other sensitive sites: their sign-ins are deleted when a task's turn ends, so no agent stays signed in."))
+            }
+            YourChromeSection()
+        }
+        .navigationTitle(tr(SettingsTree.entry("browser").key))
+        .navigationBarTitleDisplayMode(.inline)
+        .task { await load() }
+        .refreshable { await load() }
+        .fullScreenCover(isPresented: $live) { if let api = store.api { LiveBrowserView(api: api, url: nil) } }
+    }
+
+    private func load() async {
+        guard let api = store.api else { return }
+        error = nil
+        do { routes = try await api.browserRoutes() } catch { self.error = error.localizedDescription }
+        sensitive = (try? await api.sensitiveSites()) ?? SensitiveSites(sites: [], canEditSites: false)
+    }
+}
+
+/// Settings › Agent browser › Sign out after each task (its own page, like Network exit per site): the sites whose
+/// sign-ins are deleted when a task's turn ends; Remove and Add a site only for who may edit the list.
+struct SignOutSitesView: View {
+    @EnvironmentObject var store: Store
+    @Binding var sensitive: SensitiveSites?
+    @State private var newSensitive = ""
+    @State private var busy = ""
+    private typealias B = SettingsTree.Browser
+
+    var body: some View {
+        Form {
+            Section {
                 if let sensitive {
                     if sensitive.sites.isEmpty { Text(tr("No sites yet")).foregroundStyle(.secondary) }
                     ForEach(sensitive.sites, id: \.self) { site in
@@ -120,22 +165,12 @@ struct AgentBrowserView: View {
                 } else {
                     Text(tr("Loading…")).foregroundStyle(.secondary)
                 }
-            } header: { Text(tr(B.signOut)) } footer: {
+            } footer: {
                 Text(tr("Production dashboards and other sensitive sites: their sign-ins are deleted when a task's turn ends, so no agent stays signed in.") + (sensitive.map { $0.canEditSites ? "" : " " + tr("Only an admin changes this list.") } ?? ""))
             }
         }
-        .navigationTitle(tr(SettingsTree.entry("browser").key))
+        .navigationTitle(tr(B.signOut))
         .navigationBarTitleDisplayMode(.inline)
-        .task { await load() }
-        .refreshable { await load() }
-        .fullScreenCover(isPresented: $live) { if let api = store.api { LiveBrowserView(api: api, url: nil) } }
-    }
-
-    private func load() async {
-        guard let api = store.api else { return }
-        error = nil
-        do { routes = try await api.browserRoutes() } catch { self.error = error.localizedDescription }
-        sensitive = (try? await api.sensitiveSites()) ?? SensitiveSites(sites: [], canEditSites: false)
     }
 
     @discardableResult private func saveSensitive(_ sites: [String]) async -> Bool {
@@ -156,6 +191,114 @@ struct AgentBrowserView: View {
         guard !site.isEmpty, let s = sensitive else { store.show(tr("Type a site such as example.com"), undo: nil, reopen: nil, icon: "exclamationmark.triangle"); return }
         if s.sites.contains(site) { newSensitive = ""; return }
         if await saveSensitive(s.sites + [site]) { newSensitive = "" }
+    }
+}
+
+/// Settings › Agent browser › Your Chrome (web/Mac.tsx `YourChrome`): the Taskdesk extension in the person's own Chrome
+/// on the paired computer (its state, Reload and Disconnect while it is connected; connecting it happens on the
+/// computer) and Retry failed browser steps on my computer. Only with a paired computer (GET /api/mac).
+struct YourChromeSection: View {
+    @EnvironmentObject var store: Store
+    @State private var mac: MacPage?
+    /// GET /api/chromebridge; nil: not read (yet) or the server has none.
+    @State private var chrome: ChromeBridgeInfo?
+    /// The person's own switch captchaOnComputer (GET /api/settings/personal).
+    @State private var personal: PersonalSettings?
+    @State private var busy = false
+    @State private var note: (ok: Bool, text: String)?
+    @State private var confirmDisconnect = false
+    private typealias B = SettingsTree.Browser
+
+    var body: some View {
+        Group {
+            if let m = mac, m.paired != nil {
+                Section {
+                    chromeRow
+                    if personal?.captchaOnComputer != nil || personal?.useMac != nil {
+                        Toggle(tr(B.retryBrowser), isOn: Binding(get: { personal?.captchaOnComputer ?? true }, set: { on in Task { await setRetry(on) } }))
+                            .tint(Palette.live)
+                    }
+                } header: { Text(tr(B.yourChrome)) } footer: {
+                    Text(note?.text ?? tr("Retry: when the server browser hits a captcha, a bot check or anything else that fails there and your computer is online, agents try it on your computer before asking you."))
+                        .foregroundStyle(note.map { $0.ok ? Color.secondary : Color.red } ?? Color.secondary)
+                }
+            }
+        }
+        .confirmationDialog(tr("Disconnect Chrome"), isPresented: $confirmDisconnect, titleVisibility: .visible) {
+            Button(tr("Disconnect Chrome"), role: .destructive) { Task { await disconnectChrome() } }
+        } message: { Text(tr("Agents can no longer use your Chrome. Connect it again in Taskdesk on your computer.")) }
+        .task { await load() }
+    }
+
+    /// Your Chrome (web ChromeBridgeRow): its state, and Reload and Disconnect while it is connected.
+    @ViewBuilder private var chromeRow: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            LabeledContent(tr(B.yourChrome)) {
+                Text(chromeText).foregroundStyle(chrome?.connected == true ? Color.green : .secondary)
+            }
+            if let c = chrome, c.connected, let claims = c.claims, !claims.isEmpty {
+                Text(tr("In use: {list}", ["list": claims.map { c in (c.label ?? c.cid ?? "") + (c.title.map { t in " (\(t))" } ?? "") }.joined(separator: " · ")])) // i18n-ignore
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+            if chrome?.connected == true {
+                HStack {
+                    Button(tr("Reload extension")) { Task { await reloadChrome() } }.buttonStyle(.bordered)
+                    Button(tr("Disconnect Chrome"), role: .destructive) { confirmDisconnect = true }.buttonStyle(.bordered)
+                }
+                .disabled(busy)
+            } else if chrome != nil {
+                Text(tr("Lets agents use your real Chrome tabs in the background. Connect it in Taskdesk on your computer: Settings › Agent browser › Your Chrome."))
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+        }
+        .padding(.vertical, 2)
+    }
+
+    private var chromeText: String {
+        guard let c = chrome else { return "–" } // i18n-ignore
+        guard c.connected else { return tr("Not connected") }
+        var parts = [tr("Connected")]
+        if let n = c.tabCount { parts.append(n == 1 ? tr("{n} tab", ["n": n]) : tr("{n} tabs", ["n": n])) }
+        if let n = c.claims?.count, n > 0 { parts.append(tr("{n} in use", ["n": n])) }
+        return parts.joined(separator: " · ")
+    }
+
+    private func load() async {
+        guard let api = store.api, store.pairing?.isDemo != true else { return }
+        mac = try? await api.mac()
+        guard mac?.paired != nil else { return }
+        if let p = try? await api.personalSettings() { personal = p }
+        chrome = try? await api.chromeBridge()
+    }
+
+    private func setRetry(_ on: Bool) async {
+        guard let api = store.api else { return }
+        do {
+            personal = try await api.setPersonal("captchaOnComputer", on)
+            note = nil
+        } catch { note = (false, error.localizedDescription) }
+    }
+
+    private func reloadChrome() async {
+        guard let api = store.api else { return }
+        busy = true
+        defer { busy = false }
+        do {
+            let ok = try await api.chromeBridgeReload()
+            note = (ok, ok ? tr("Reload sent to Chrome.") : tr("Chrome extension is not connected."))
+        } catch { note = (false, error.localizedDescription) }
+        chrome = try? await api.chromeBridge()
+    }
+
+    private func disconnectChrome() async {
+        guard let api = store.api else { return }
+        busy = true
+        defer { busy = false }
+        do {
+            try await api.chromeBridgeRotate()
+            note = (true, tr("Chrome is disconnected. Connect it again in Taskdesk on your computer."))
+        } catch { note = (false, error.localizedDescription) }
+        chrome = try? await api.chromeBridge()
     }
 }
 

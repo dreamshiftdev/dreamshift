@@ -2,10 +2,10 @@ package dev.taskdesk.mobile.api
 
 import kotlinx.serialization.Serializable
 
-// The answers of the Settings pages Optional features, Memory, Chat apps, Keys, Webhooks, Agent browser and Team, the same
+// The answers of the Settings pages Memory, Chat apps (and the module switches on top of their pages), Keys, Webhooks, Agent browser and Team, the same
 // calls as the web (web/api.ts). Secrets never come back to the phone: Keys lists names, levels and checks only.
 
-/** GET/POST /api/settings/personal: the part Optional features and Memory read (`features`: the person's own switches;
+/** GET/POST /api/settings/personal: the part the module switches and Memory read (`features`: the person's own switches;
  *  `gitSeen`: Developer on by itself; `inboxUsed`: the Inbox on by itself; `memory`: how agents remember). */
 @Serializable data class FeatureSettingsView(
     val features: Map<String, Boolean> = emptyMap(), val gitSeen: Boolean? = null, val inboxUsed: Boolean? = null, val memory: String? = null,
@@ -56,7 +56,7 @@ import kotlinx.serialization.Serializable
 @Serializable data class WhatsAppInvite(val code: String = "", val until: Double = 0.0)
 @Serializable data class PersonRef(val id: String = "", val name: String = "")
 
-/** Settings › Keys (GET /api/secrets, server/routes/secrets.ts): names, levels and checks, never a value. */
+/** Settings › Passwords and keys › Keys (GET /api/secrets, server/routes/secrets.ts): names, levels and checks, never a value. */
 @Serializable data class SecretUse(val kind: String = "", val label: String = "", val to: String = "", val id: String? = null)
 @Serializable data class SecretCheck(val ok: Boolean? = null, val at: Double = 0.0, val detail: String? = null)
 @Serializable data class SecretLastUse(val at: Double = 0.0, val by: String = "", val taskTitle: String? = null)
