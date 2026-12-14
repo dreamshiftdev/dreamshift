@@ -2940,7 +2940,7 @@ function agyProcess(task: Task, run: Run | null, unit = unitForTask(task.id)): A
     const account = accountOf(provider);
     // Shared Antigravity sign-in from another member: the wrapper copies only the OAuth token into the owner's unit.
     const sharedFrom = !secrets ? sharedSourceUser(provider, owner.id) : undefined;
-    const extra = { ...(secrets ? { secrets } : {}), ...(account ? { account } : {}), ...(sharedFrom ? { sharedFrom } : {}) };
+    const extra = { env: zoneEnv(task.owner), ...(secrets ? { secrets } : {}), ...(account ? { account } : {}), ...(sharedFrom ? { sharedFrom } : {}) };
     if (run && engineRelayOn()) {
       const rc = engineRelay(owner, 'agy', args, { cwd: task.cwd, unit, ...extra });
       run.relay = rc;

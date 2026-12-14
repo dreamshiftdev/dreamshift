@@ -8,7 +8,7 @@ import path from 'node:path';
 import { type ChildProcess, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import type { Options } from '@anthropic-ai/claude-agent-sdk';
-import { attachCommand, claudeSpawnerFor, freeUnit, runAs, runAsCommand, stopRunAs, tmpKeyForTask, tmpKeyOfUnit, unitForTask, withRefusal, wrapperHasAccounts, wrapperHasAgentKeys, wrapperHasEngineRelay, wrapperHasRelay, wrapperHasTaskTmp, wrapperRefusal } from './runas.ts';
+import { attachCommand, claudeSpawnerFor, freeUnit, runAs, runAsCommand, stopRunAs, tmpKeyForTask, tmpKeyOfUnit, unitForTask, withRefusal, wrapperHasAccounts, wrapperHasAgentKeys, wrapperHasEngineRelay, wrapperHasRelay, wrapperHasTaskTmp, wrapperHasTz, wrapperRefusal } from './runas.ts';
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'td-runas-'));
 const log = path.join(dir, 'log');
@@ -166,7 +166,7 @@ test('claudeSpawnerFor: fits the SDK, only allowed env goes along, tokens move t
   const child = spawner({
     command: '/usr/local/bin/claude',
     args: ['sleep'],
-    env: { CLAUDE_CODE_OAUTH_TOKEN: 'tok', CLAUDE_CODE_ENTRYPOINT: 'sdk-ts', TASKDESK_SECRET_X: 'no', TASKDESK_DATA: '/srv', HOME: '/home/taskdesk', MAX_THINKING_TOKENS: '9', NOPE: undefined, TASKDESK_TASK_KEY: 'task-key' },
+    env: { CLAUDE_CODE_OAUTH_TOKEN: 'tok', CLAUDE_CODE_ENTRYPOINT: 'sdk-ts', TZ: 'America/Los_Angeles', TASKDESK_SECRET_X: 'no', TASKDESK_DATA: '/srv', HOME: '/home/taskdesk', MAX_THINKING_TOKENS: '9', NOPE: undefined, TASKDESK_TASK_KEY: 'task-key' },
     signal: ac.signal,
   });
   const exit = done(child);
@@ -388,6 +388,31 @@ test('task /tmp: runAsCommand passes --tmp only to a wrapper that knows it, neve
   }
   assert.equal(wrapperHasTaskTmp(fileURLToPath(new URL('../deploy/taskdesk-as', import.meta.url))), true, 'the wrapper of this checkout has it');
   assert.equal(wrapperHasTaskTmp('/nonexistent/taskdesk-as'), false);
+});
+
+test('TZ: runAsCommand passes --env TZ only to a wrapper that knows it', () => {
+  // Given: the file's fake wrapper is an older one (no valid_tz); a new one has it (#2864)
+  const old = process.env.TASKDESK_RUNAS_WRAPPER;
+  const w = path.join(dir, 'taskdesk-as-tz');
+  fs.writeFileSync(w, '#!/bin/bash\nvalid_tz() { :; }\n', { mode: 0o755 });
+  const args = () => runAsCommand(person, 'claude', ['x'], { cwd: '/', env: { TZ: 'America/Los_Angeles', CLAUDE_CODE_ENTRYPOINT: 'sdk-ts' } }).args;
+  try {
+    // When
+    const older = args();
+    process.env.TASKDESK_RUNAS_WRAPPER = w;
+    const newer = args();
+    const tz = newer.indexOf('TZ=America/Los_Angeles');
+    // Then: the older one gets the rest but no TZ; the new one gets `--env TZ=…` before `--`
+    assert.deepEqual(
+      [older.includes('CLAUDE_CODE_ENTRYPOINT=sdk-ts'), older.includes('TZ=America/Los_Angeles'), newer[tz - 1], tz < newer.indexOf('--')],
+      [true, false, '--env', true],
+    );
+  } finally {
+    process.env.TASKDESK_RUNAS_WRAPPER = old;
+    fs.rmSync(w, { force: true });
+  }
+  assert.equal(wrapperHasTz(fileURLToPath(new URL('../deploy/taskdesk-as', import.meta.url))), true, 'the wrapper of this checkout has it');
+  assert.equal(wrapperHasTz('/nonexistent/taskdesk-as'), false);
 });
 
 test('accounts: another Codex or Antigravity sign-in goes to the wrapper as --account, only for codex, agy and pty', () => {
