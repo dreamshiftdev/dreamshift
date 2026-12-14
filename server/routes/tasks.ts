@@ -12,7 +12,7 @@ import { cardTodoFields, getTodo } from '../todos.ts';
 import { issueForTask, issueOfCard, startedByAgent } from '../issues.ts';
 import { todoTaskPrompt } from '../prompts.ts';
 import fs from 'node:fs';
-import { answerOffer, buildReport, getStored, mask, previewOf, reportRepo, saveStored, type BuildInput, type ClientInfo, type Report } from '../bugreport.ts';
+import { answerOffer, buildReport, getStored, mask, previewOf, reportRepo, reportUrl, saveStored, sendReport, SUPPORT_EMAIL, type BuildInput, type ClientInfo, type Report } from '../bugreport.ts';
 import { githubReportPrompt } from '../prompts.ts';
 import type { Router } from './router.ts';
 import { expandHome, json, jsonCached, jsonCachedBy, readBody, route } from './router.ts';
@@ -153,10 +153,23 @@ export async function openSideChat(ctx: Ctx, task: Task, p: { title?: string; br
   const next = createTask({ prompt: brief, cwd: main.cwd, provider: m.want, model: m.model, title, place: main.place, sideOf: main.id, ...(m.routed ? { route: { pick: 'pending' } as const } : {}), ...origin(ctx, main.owner) });
   // The agent hears what it is with its first message, also when the person writes that one.
   updateTask(next.id, { notes: [`[Taskdesk: this is a side chat of the task “${main.title}” (${main.id}), in the same folder. Its chat has the background: read it with the Taskdesk API (api GET /api/tasks/${main.id}/events) when you need it. Do only this side chat's part; other side chats and the main chat may work in the same checkout at the same time.]`] });
-  if (brief) void sendAs(ctx, next.id, brief, 'continue');
-  else updateTask(next.id, { status: 'input', pending: null });
+  if (brief) {
+    void sendAs(ctx, next.id, brief, 'continue');
+    void summarize(next.id);
+  } else updateTask(next.id, { status: 'input', pending: null });
   activity(main.id, 'split', 'Side chat opened', { ref: refOf(next.id) });
   return { newTaskId: next.id };
+}
+
+/**
+ * An empty side chat's first message is its text, like a new task's (firsttitle.ts): the placeholder "Side chat N"
+ * becomes the start of the message, then `summarize` names it. A title given at opening stays.
+ */
+function sideFirstMessage(task: Task, typed: string, voiceId?: string) {
+  if (!task.sideOf || task.prompt || task.title === VOICE_TITLE) return;
+  const placeholder = /^Side chat \d+$/.test(task.title);
+  updateTask(task.id, { prompt: typed, ...(placeholder ? { title: typed ? promptTitle(typed) : VOICE_TITLE } : {}) });
+  void (voiceId ? voicePrompt(task.id, typed, voiceId) : Promise.resolve()).then(() => summarize(task.id));
 }
 
 /** Archive puts a task's open side chats away with it; unarchive (or undo) brings back the ones it put away. */
@@ -524,8 +537,8 @@ function proposeBudget(task: Task, bot: { name: string; face: string; budget: nu
  */
 const posting = new Set<string>();
 
-export async function answerDraft(ctx: Ctx, task: Task, card: AskEv, post: boolean, note: string): Promise<{ status: number; body: unknown }> {
-  if (ctx.actor.kind === 'agent' || ctx.via || (isMultiplayer() && (task.owner ?? null) !== ctx.person)) return { status: 403, body: { error: 'Only the owner of this task approves what goes to GitHub.' } };
+export async function answerDraft(ctx: Ctx, task: Task, card: AskEv, post: 'github' | 'email' | false, note: string): Promise<{ status: number; body: unknown }> {
+  if (ctx.actor.kind === 'agent' || ctx.via || (isMultiplayer() && (task.owner ?? null) !== ctx.person)) return { status: 403, body: { error: 'Only the owner of this task approves what goes to the Taskdesk team.' } };
   const s = getStored(card.report!);
   const notes = getTask(task.id)?.notes ?? [];
   if (!post) {
@@ -535,6 +548,16 @@ export async function answerDraft(ctx: Ctx, task: Task, card: AskEv, post: boole
   }
   if (!s?.draft) return { status: 410, body: { error: 'This text is gone (older than 7 days). Ask the agent to put it up again.' } };
   if (s.status !== 'offered') return { status: 409, body: { error: 'This text was already sent.' } };
+  if (post === 'email') {
+    // Report it (via Email): exactly the approved text (and the person's note) to the team's receiver, which mails it
+    // to support; kept and tried again hourly when the receiver does not answer.
+    if (!reportUrl()) return { status: 409, body: { error: 'Sending by email is off on this server (TASKDESK_REPORT_URL=off).' } };
+    const text = [`${s.draft.title}\n\n${s.draft.body}`, mask(note.trim())].filter(Boolean).join('\n\n');
+    const sent = await sendReport({ person: s.person, offerId: s.id, kind: s.report.kind, text, task: null, include: { system: true, errors: false, steps: false, screenshot: false } });
+    activity(task.id, 'report', sent.status === 'sent' ? `Sent to ${SUPPORT_EMAIL}` : `Kept: Taskdesk sends it to ${SUPPORT_EMAIL} when the team's server answers`);
+    updateTask(task.id, { notes: [...notes, `${ownerName(task)} sent your card's text by email to ${SUPPORT_EMAIL} (${sent.status === 'sent' ? 'sent' : 'kept, Taskdesk retries hourly'}). Nothing goes to GitHub; do not post it yourself.`] });
+    return { status: 200, body: { ok: true, report: { id: sent.id, status: sent.status } } };
+  }
   // The note is the person's own text, but it goes into a public issue: masked like the draft.
   const g = await startGithubReport(ctx, s.report, task, s.id, mask(note));
   if ('error' in g) return { status: g.status, body: { error: g.error } };
@@ -609,6 +632,13 @@ async function answerProposal(ctx: Ctx, task: Task, card: AskEv, choice: string,
   if (p.kind === 'budget') {
     // Only a person approves money: never an agent, also not the Bot's own (it proposed it).
     if (ctx.actor.kind === 'agent' || ctx.via || (isMultiplayer() && !can(ctx, task, 'reply'))) return { status: 403, body: { error: 'Only a person approves a Bot\'s budget.' } };
+    // Approving raises the Bot's spend: the same right as its settings (POST /bot: 'schedule', or an admin on a Bot).
+    // Anyone who may answer the card can still keep the budget as it is; the card stays open on a refusal.
+    const mayRaise = can(ctx, task, 'schedule') || (!!task.bot && !task.channel && isAdmin(ctx));
+    if (choice === 'budget-yes' && !mayRaise) {
+      const who = task.owner ? (getPerson(task.owner)?.name ?? task.owner) : 'the admin';
+      return { status: 403, body: { error: `Only ${who} or an admin of this server approves this Bot's budget.` } };
+    }
     patchEvent(task.id, card.id, { answered: true });
     const now = getTask(task.id);
     if (choice !== 'budget-yes' || !now?.bot) {
@@ -635,7 +665,7 @@ async function answerProposal(ctx: Ctx, task: Task, card: AskEv, choice: string,
     try {
       // The click approves this one (logged with their name); Always then lets the next ones run without asking.
       const state = approveCardCommand(task.id, card.id, 0, userName(owner ?? currentPerson()));
-      if (choice === 'mac-always') setMacAuto(owner, true);
+      if (choice === 'mac-always') setMacAuto(owner, true, true);
       return { status: 200, body: { mac: state } };
     } catch (e) {
       return { status: 400, body: { error: (e as Error).message } };
@@ -1075,6 +1105,7 @@ export function register(router: Router) {
             if (commandRefused(ctx, task, picked)) return json(res, 403, { error: commandRefused(ctx, task, picked) });
             if (!claimVoice(voice.id, task.id)) return json(res, 200, { ok: true });
             if (task.status === 'archived' || task.remindAt) updateTask(task.id, { status: task.status === 'archived' ? 'input' : task.status, remindAt: null });
+            sideFirstMessage(task, picked, voice.id);
             void sendAs(ctx, task.id, picked, mode, typeof body.askId === 'string' && !found0(task.id, body.askId)?.proposal ? body.askId : undefined, undefined, voice);
             return json(res, 200, { ok: true });
           }
@@ -1089,10 +1120,10 @@ export function register(router: Router) {
           // An agent's issue text for GitHub (bugreport.ts offerDraft): the person's Send is the approval and Taskdesk
           // starts the task that posts it; then the pick goes to the agent like any answer to its card.
           let draftAnswer: unknown;
-          if (found?.report && !found.proposal && /^report-(send|no)$/.test(picked.split('\n\n')[0])) {
+          if (found?.report && !found.proposal && /^report-(send|email|no)$/.test(picked.split('\n\n')[0])) {
             // A second click (another device, a double tap) or a card already closed: nothing goes to the agent.
             if (found.answered) return json(res, 409, { error: found.closed ? 'This card is closed.' : 'This card was already answered.' });
-            const r = await answerDraft(ctx, task, found, picked.split('\n\n')[0] === 'report-send', [picked.split('\n\n').slice(1).join('\n\n'), note].filter(Boolean).join('\n\n'));
+            const r = await answerDraft(ctx, task, found, ({ 'report-send': 'github', 'report-email': 'email' } as const)[picked.split('\n\n')[0]] ?? false, [picked.split('\n\n').slice(1).join('\n\n'), note].filter(Boolean).join('\n\n'));
             if (r.status >= 400) return json(res, r.status, r.body);
             draftAnswer = r.body;
           }
@@ -1119,6 +1150,7 @@ export function register(router: Router) {
             void send(task.id, `[A note from the agent of the task "${by.ref?.title ?? 'another task'}", not from ${ownerName(task)}.]\n${text}`, mode, 'system');
             return json(res, 200, { ok: true });
           }
+          sideFirstMessage(task, text);
           void sendAs(ctx, task.id, text, mode, typeof body.askId === 'string' && !found?.proposal ? body.askId : undefined);
           return json(res, 200, draftAnswer ?? { ok: true });
         }
@@ -1532,6 +1564,7 @@ export function register(router: Router) {
             const added = (bot.team ?? []).some((p) => p !== task.owner && !had.has(p));
             const manager = bot.manager && bot.manager !== task.owner ? bot.manager : null;
             if (added || (manager && manager !== (task.bot?.manager ?? null))) return json(res, 403, { error: 'Only the person adds people to a Bot\'s team or makes someone its manager.' });
+            if (bot.level > (task.bot?.level ?? 1)) return json(res, 403, { error: 'Only the person can raise a Bot\'s autonomy level.' });
           }
           // A higher budget from an agent is only a proposal: the budget stays and the person gets a card (answerProposal).
           let budgetAsk: string | null = null;
@@ -1852,7 +1885,7 @@ export function register(router: Router) {
 
 /**
  * Takes a report to GitHub (docs/bug-reports.md, "On GitHub"): a new task of the person whose agent opens the issue
- * in the Taskdesk repo by its contribution guide and, when it can, a pull request with the fix. The report is the
+ * in the Taskdesk repo by its contribution guide. The report is the
  * masked one, without the screenshot (an issue cannot take it from here). `storedId`: an offered report, now marked.
  */
 export async function startGithubReport(ctx: Ctx, report: Report, from?: Task | null, storedId?: string, note = ''): Promise<{ task: string } | { error: string; status: number }> {
@@ -1948,6 +1981,9 @@ export function replyTaskFromWebhook(
 ): { status: number; body: Record<string, unknown> } {
   const task = getTask(taskId);
   if (!task) return { status: 404, body: { error: 'No such task.' } };
+  // Only the webhook person's own tasks (docs/webhooks.md, the rule of taskForLinks): on a shared server a teammate's
+  // task (a Bot's team, a follower) is not theirs to post outside text into.
+  if ((task.owner ?? null) !== ctx.person) return { status: 403, body: { error: 'An incoming webhook replies only to your own tasks.' } };
   if (!can(ctx, task, 'reply')) return { status: 403, body: { error: deniedMessage(task, 'reply') } };
   if (task.incognito) return { status: 400, body: { error: 'Incoming webhooks cannot send messages to an incognito task.' } };
   if (task.status === 'archived' || task.remindAt) {

@@ -5,7 +5,8 @@ import { once } from 'node:events';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { devScript, devUnit, devUrl, parseLaunch, readLaunch, safeRel, shq } from './devservers.ts';
+import net from 'node:net';
+import { devScript, devUnit, devUrl, parseLaunch, portAnswers, readLaunch, safeRel, shq } from './devservers.ts';
 
 test('parseLaunch reads the configurations', () => {
   const r = parseLaunch(JSON.stringify({
@@ -186,4 +187,15 @@ test('agent texts: the Taskdesk network gets share links, a tailnet server the t
   assert.match(pagesByUrl('Alex', mesh), /taskdesk:\/\/netshare/);
   assert.match(serverPagesNote({}), /tailscale serve/);
   assert.match(pagesByUrl('Alex', {}), /ts\.net/);
+});
+
+test('portAnswers finds a server that listens on ::1 only', async () => {
+  const server = net.createServer().listen(0, '::1');
+  await once(server, 'listening').catch(() => {});
+  if (!server.listening) return; // this machine has no IPv6 loopback
+  try {
+    assert.equal(await portAnswers((server.address() as net.AddressInfo).port), true);
+  } finally {
+    server.close();
+  }
 });

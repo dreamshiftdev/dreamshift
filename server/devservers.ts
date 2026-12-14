@@ -259,15 +259,17 @@ export async function readLaunch(task: Task): Promise<{ root: string; configs: D
   return { root, ...parseLaunch(rest.slice(nl + 1)) };
 }
 
-/** Whether something accepts connections on 127.0.0.1:port. */
-export function portAnswers(port: number, timeout = 1000): Promise<boolean> {
-  return new Promise((resolve) => {
-    const s = net.connect({ host: '127.0.0.1', port });
-    const end = (v: boolean) => (s.destroy(), resolve(v));
-    s.setTimeout(timeout, () => end(false));
-    s.once('connect', () => end(true));
-    s.once('error', () => end(false));
-  });
+/** Whether something accepts connections on port, on 127.0.0.1 or ::1 (Vite may listen on ::1 only). */
+export async function portAnswers(port: number, timeout = 1000): Promise<boolean> {
+  const at = (host: string) =>
+    new Promise<boolean>((resolve) => {
+      const s = net.connect({ host, port });
+      const end = (v: boolean) => (s.destroy(), resolve(v));
+      s.setTimeout(timeout, () => end(false));
+      s.once('connect', () => end(true));
+      s.once('error', () => end(false));
+    });
+  return (await at('127.0.0.1')) || (await at('::1'));
 }
 
 async function freePort(from: number): Promise<number | null> {
