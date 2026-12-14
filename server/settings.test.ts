@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { Readable } from 'node:stream';
 import type http from 'node:http';
 
 const data = fs.mkdtempSync(path.join(os.tmpdir(), 'td-settings-'));
@@ -20,7 +21,7 @@ const people = await import('./people.ts');
 people.reloadPeople();
 const settings = await import('./settings.ts');
 const accounts = await import('./serveraccounts.ts');
-const { requestUrl } = await import('./routes/router.ts');
+const { readBody, requestUrl } = await import('./routes/router.ts');
 
 test('saving a setting keeps the account order of the same file', () => {
   accounts.writePersonOrder('ana', ['work', 'private']);
@@ -54,6 +55,23 @@ test('requestUrl: a bad request line gives null instead of throwing', () => {
   const req = (url: string) => ({ url }) as http.IncomingMessage;
   assert.equal(requestUrl(req('//a:b')), null);
   assert.equal(requestUrl(req('/api/tasks?x=1'))?.pathname, '/api/tasks');
+});
+
+test('readBody: preserves multi-byte UTF-8 split across chunks and enforces byte limit', async () => {
+  const text = 'Größe Déjà مرحبا 🚀 €';
+  const payload = Buffer.from(JSON.stringify({ text }), 'utf8');
+  // Split directly inside the 2-byte UTF-8 sequence for 'ö' (0xC3 0xB6) and across every byte.
+  const split = payload.indexOf(0xc3) + 1;
+  assert.deepEqual(await readBody(Readable.from([payload.subarray(0, split), payload.subarray(split)]) as unknown as http.IncomingMessage), { text });
+  assert.deepEqual(await readBody(Readable.from([...payload].map((b) => Buffer.from([b]))) as unknown as http.IncomingMessage), { text });
+  assert.deepEqual(await readBody(Readable.from([]) as unknown as http.IncomingMessage), {});
+
+  // 50 '€' chars = 61 UTF-16 code units, but 161 UTF-8 bytes: must be rejected at a 100-byte limit.
+  const multiByte = Buffer.from(JSON.stringify({ text: '€'.repeat(50) }), 'utf8');
+  assert.ok(multiByte.length > 100);
+  const big = Readable.from([multiByte]);
+  await assert.rejects(() => readBody(big as unknown as http.IncomingMessage, 100), /too large/);
+  assert.equal(big.destroyed, true);
 });
 
 test('fullContext: off by default, each person their own', () => {
@@ -96,4 +114,11 @@ test('the time zone report updates only the caller’s time zone', async () => {
   assert.equal(settings.getSettings(null).timeZone, serverZone);
   assert.equal((await callApi(caller, 'POST', '/api/settings', { timeZone: 'Asia/Tokyo' })).status, 200);
   assert.equal(settings.getSettings('ana').timeZone, 'Asia/Tokyo');
+});
+
+test("keybindingsOf keeps only well-formed keys of the person (Settings › Keybindings)", async () => {
+  const { keybindingsOf } = await import("./settings.ts");
+  assert.deepEqual(keybindingsOf({ "task.archive": "⇧E", "tasks.palette": "", bad: "X", "Task.Up": "X", "task.long": "x".repeat(41), "task.num": 3 }), { "task.archive": "⇧E", "tasks.palette": "" });
+  assert.deepEqual(keybindingsOf(null), {});
+  assert.deepEqual(keybindingsOf(["task.archive"]), {});
 });

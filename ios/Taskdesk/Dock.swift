@@ -56,7 +56,7 @@ struct DockOption: View {
             .foregroundStyle(primary ? Palette.onInk : Palette.ink)
             .contentShape(Rectangle())
         }
-        .buttonStyle(PressStyle())
+        .buttonStyle(PressableStyle())
     }
 }
 
@@ -83,7 +83,7 @@ struct BellChips: View {
                         .frame(minWidth: 44, minHeight: 44)
                         .contentShape(Rectangle())
                     }
-                    .buttonStyle(PressStyle())
+                    .buttonStyle(PressableStyle())
                     .disabled(tap == nil)
                     .accessibilityLabel(tr("{label}, remind {when}", ["label": item.label, "when": when]))
                 }
@@ -105,7 +105,8 @@ struct DockAskCard: View {
     let pick: (Int) -> Void
     /// Several options (a `multi` card).
     let pickMany: ([Int]) -> Void
-    var explain: ((Int) -> Void)? = nil
+    /// A question on an option (its index; the text, nil or empty: "Explain this option"): the answer shows in the card.
+    var explain: ((Int, String?) -> Void)? = nil
     var remindOption: ((Int) -> Void)? = nil
     /// Runs a command of the card (`card-command`); returns what happened, or throws.
     var run: ((Int) async throws -> String)? = nil
@@ -113,6 +114,8 @@ struct DockAskCard: View {
     var answer: ((String) -> Void)? = nil
     @State private var picked: [Int] = Picks.demo
     @State private var ran: [Int: String] = [:]
+    /// The option whose question field is open ("?").
+    @State private var asking: Int?
 
     private var options: [Indexed<Option>] { (event.options ?? []).enumerated().filter { !$0.element.isRemind }.map { Indexed(id: $0.offset, value: $0.element) } }
     private var reminds: [RemindItem] { (event.options ?? []).enumerated().filter { $0.element.isRemind }.map { RemindItem(id: $0.offset, label: $0.element.label, at: $0.element.at) } }
@@ -130,7 +133,7 @@ struct DockAskCard: View {
             if let c = event.context, !c.isEmpty {
                 Markdown(text: c, card: true).font(.subheadline).foregroundStyle(Palette.inkMuted)
             }
-            if let fields = event.fields, !fields.isEmpty, let answer { CardForm(fields: fields, send: answer) }
+            if let fields = event.fields, !fields.isEmpty, let answer { CardForm(cardId: event.id, fields: fields, send: answer) }
             MediaList(paths: event.mediaPaths)
             if let page = event.browser, !page.isEmpty { LiveBrowserButton(url: page) }
             if let a = event.approval { ApprovalButton(approval: a, open: event.answered != true && event.closed == nil) }
@@ -155,7 +158,7 @@ struct DockAskCard: View {
                                     if multi { withAnimation(.snappy) { Picks.toggle(i, in: &picked) } } else { pick(i) }
                                 }
                                 .contextMenu {
-                                    if let explain { Button(tr("Explain"), systemImage: "questionmark.bubble") { explain(i) } }
+                                    if let explain { Button(tr("Explain"), systemImage: "questionmark.bubble") { explain(i, nil) } }
                                 }
                                 if multi {
                                     Button { withAnimation(.snappy) { Picks.toggle(i, in: &picked) } } label: {
@@ -164,12 +167,16 @@ struct DockAskCard: View {
                                             .foregroundStyle(first ? Palette.onInk : (picked.contains(i) ? Palette.ink : Palette.inkFaint))
                                             .frame(minWidth: 40, minHeight: 40).contentShape(Rectangle())
                                     }
-                                    .buttonStyle(PressStyle())
+                                    .buttonStyle(PressableStyle())
                                     .accessibilityLabel(picked.contains(i) ? tr("Picked") : tr("Pick"))
                                 }
-                                if let explain { ExplainButton(onDark: first) { explain(i) } }
+                                if explain != nil { ExplainButton(onDark: first, asked: !CardQA.questions(event.qa, option: i).isEmpty) { withAnimation(Motion.tap) { asking = asking == i ? nil : i } } }
                             }
                             .background(first ? Palette.ink : (picked.contains(i) ? Palette.surfaceHover : Color.clear))
+                            if asking == i, let explain {
+                                AskField(onSend: { text in explain(i, text) }, onClose: { asking = nil })
+                            }
+                            QuestionThread(qa: event.qa, option: i)
                         }
                     }
                     .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
@@ -186,7 +193,7 @@ struct DockAskCard: View {
                                 .background(Palette.ink, in: Capsule())
                                 .foregroundStyle(Palette.onInk)
                         }
-                        .buttonStyle(PressStyle())
+                        .buttonStyle(PressableStyle())
                     }
                 }
             }
@@ -227,7 +234,7 @@ struct DockAskCard: View {
                         .foregroundStyle(Palette.onInk)
                         .fixedSize()
                 }
-                .buttonStyle(PressStyle())
+                .buttonStyle(PressableStyle())
                 .disabled(ran[i] != nil)
             }
         }
@@ -249,9 +256,12 @@ struct DockDoneCard: View {
     let next: (Int) -> Void
     let nextMany: ([Int]) -> Void
     let tick: (Int, Bool) -> Void
-    var explain: ((Int) -> Void)? = nil
+    /// A question on a next step (its index; the text, nil or empty: "Explain this next step"): the answer shows in the card.
+    var explain: ((Int, String?) -> Void)? = nil
     var remind: ((Int) -> Void)? = nil
     @State private var picked: [Int] = Picks.demo
+    /// The next step whose question field is open ("?").
+    @State private var asking: Int?
 
     private var steps: [Indexed<NextStep>] { (event.nextSteps ?? []).enumerated().filter { $0.element.kind != "remind" }.map { Indexed(id: $0.offset, value: $0.element) } }
     private var reminds: [RemindItem] { (event.nextSteps ?? []).enumerated().filter { $0.element.kind == "remind" }.map { RemindItem(id: $0.offset, label: $0.element.label, at: $0.element.at) } }
@@ -297,7 +307,7 @@ struct DockDoneCard: View {
                             HStack(spacing: 4) {
                                 DockOption(label: s.label, description: s.description, primary: first,
                                            tag: s.kind == "new" ? tr("New task") : nil, tagIcon: s.kind == "new" ? "plus" : nil, note: note) { next(i) }
-                                    .contextMenu { if let explain { Button(tr("Explain"), systemImage: "questionmark.bubble") { explain(i) } } }
+                                    .contextMenu { if let explain { Button(tr("Explain"), systemImage: "questionmark.bubble") { explain(i, nil) } } }
                                 if steps.count > 1 {
                                     Button { withAnimation(.snappy) { Picks.toggle(i, in: &picked) } } label: {
                                         Image(systemName: picked.contains(i) ? "checkmark.square.fill" : "square")
@@ -305,12 +315,16 @@ struct DockDoneCard: View {
                                             .foregroundStyle(first ? Palette.onInk : (picked.contains(i) ? Palette.ink : Palette.inkFaint))
                                             .frame(minWidth: 40, minHeight: 40).contentShape(Rectangle())
                                     }
-                                    .buttonStyle(PressStyle())
+                                    .buttonStyle(PressableStyle())
                                     .accessibilityLabel(picked.contains(i) ? tr("Picked") : tr("Pick"))
                                 }
-                                if let explain { ExplainButton(onDark: first) { explain(i) } }
+                                if explain != nil { ExplainButton(onDark: first, step: true, asked: !CardQA.questions(event.qa, option: i).isEmpty) { withAnimation(Motion.tap) { asking = asking == i ? nil : i } } }
                             }
                             .background(first ? Palette.ink : (picked.contains(i) ? Palette.surfaceHover : Color.clear))
+                            if asking == i, let explain {
+                                AskField(placeholder: tr("Your question on this next step. Empty asks for an explanation"), onSend: { text in explain(i, text) }, onClose: { asking = nil })
+                            }
+                            QuestionThread(qa: event.qa, option: i)
                         }
                     }
                     .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
@@ -327,7 +341,7 @@ struct DockDoneCard: View {
                                 .background(Palette.ink, in: Capsule())
                                 .foregroundStyle(Palette.onInk)
                         }
-                        .buttonStyle(PressStyle())
+                        .buttonStyle(PressableStyle())
                     }
                 }
             }
@@ -344,7 +358,7 @@ struct DockDoneCard: View {
                                 .background(Palette.ink, in: Capsule())
                                 .foregroundStyle(Palette.onInk)
                         }
-                        .buttonStyle(PressStyle())
+                        .buttonStyle(PressableStyle())
                         .disabled(remind == nil)
                     }
                     if canArchive {
@@ -355,7 +369,7 @@ struct DockDoneCard: View {
                                 .overlay(Capsule().strokeBorder(archiveMain ? .clear : Palette.line, lineWidth: 1))
                                 .foregroundStyle(archiveMain ? Palette.onInk : Palette.ink)
                         }
-                        .buttonStyle(PressStyle())
+                        .buttonStyle(PressableStyle())
                         if openTodos > 0 { Text(tr("Open to-dos stay in Your to-dos.")).font(.caption).foregroundStyle(Palette.inkFaint) }
                     }
                 }
@@ -429,7 +443,7 @@ struct SuggestBar: View {
                             .overlay(Capsule().strokeBorder(i == 0 ? .clear : Palette.line, lineWidth: 1))
                             .foregroundStyle(i == 0 ? Palette.onInk : Palette.ink)
                     }
-                    .buttonStyle(PressStyle())
+                    .buttonStyle(PressableStyle())
                 }
             }
         }
@@ -542,7 +556,7 @@ struct FoldedCard: View {
                 .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Palette.line, lineWidth: 1))
                 .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(PressableStyle())
             .accessibilityHint(tr("Shows the card"))
         }
     }
@@ -568,7 +582,7 @@ struct FoldedCard: View {
                 .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Palette.line, lineWidth: 1))
                 .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(PressableStyle())
             .accessibilityHint(tr("Shows the card"))
         }
     }
@@ -612,7 +626,7 @@ struct ApprovalButton: View {
                 .background(Palette.ink, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
                 .contentShape(Rectangle())
             }
-            .buttonStyle(PressStyle())
+            .buttonStyle(PressableStyle())
             .disabled(!open || gone || URL(string: approval.url) == nil)
             .opacity(gone ? 0.45 : 1)
             if gone {
@@ -641,6 +655,8 @@ struct PastAnswerLine: View {
         } else if event.approval?.done != nil {
             (Text(Image(systemName: "checkmark")).font(.caption2.weight(.bold)) + Text(" " + tr("Approved with your passkey")).font(.footnote.weight(.semibold)))
                 .foregroundStyle(Palette.ink)
+        } else if event.byOrchestrator == true {
+            Text(tr("Answered by Taskdesk")).font(.footnote).foregroundStyle(Palette.inkMuted)
         } else if let a = answer, !a.picked.isEmpty {
             let labels = a.picked.compactMap { opts[safe: $0]?.label }.joined(separator: " · ")
             (Text(Image(systemName: "checkmark")).font(.caption2.weight(.bold)) + Text(" " + labels).font(.footnote.weight(.semibold))
@@ -727,22 +743,27 @@ struct DockLine: View {
             .background(Palette.surface, in: RoundedRectangle(cornerRadius: 14))
             .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(Palette.line))
         }
-        .buttonStyle(.plain)
+        .buttonStyle(PressableStyle())
     }
 }
 
-/// The "?" next to an option or a next step: the agent explains it before the person decides (also on long-press).
+/// The "?" next to an option or a next step: opens the field for a question on it (CardQA.swift); the answer shows
+/// under it in the card. A long-press on the option still asks for the plain explanation at once.
 struct ExplainButton: View {
     var onDark = false
+    /// Next to a done card's next step (else an option): the words of its label.
+    var step = false
+    /// It has questions already: the icon is filled.
+    var asked = false
     let action: () -> Void
     var body: some View {
         Button(action: action) {
-            Image(systemName: "questionmark").font(.system(size: 13, weight: .semibold))
+            Image(systemName: asked ? "questionmark.bubble.fill" : "questionmark").font(.system(size: 13, weight: .semibold))
                 .foregroundStyle(onDark ? Palette.onInk.opacity(0.75) : Palette.inkFaint)
                 .frame(minWidth: 40, minHeight: 40).contentShape(Rectangle())
         }
-        .buttonStyle(PressStyle())
-        .accessibilityLabel(tr("Explain this"))
+        .buttonStyle(PressableStyle())
+        .accessibilityLabel(step ? tr("Ask about this next step") : tr("Ask about this option"))
     }
 }
 
@@ -754,8 +775,9 @@ enum CardFold {
     /// said; the phone's events leave out rewound ones).
     static func sentAfter(_ events: [ChatEvent], card: String) -> Int {
         guard let at = events.firstIndex(where: { $0.id == card }) else { return 0 }
+        // A question on a card (`cardQ`, CardQA.swift) shows inside the card with its answer: it folds nothing.
         return events[(at + 1)...].filter { e in
-            e.kind == "user" && (e.by == "person" || e.by == "coordinator") && e.voice?.state != "empty"
+            e.kind == "user" && (e.by == "person" || e.by == "coordinator") && e.voice?.state != "empty" && e.cardQ == nil
         }.count
     }
 
@@ -767,9 +789,19 @@ enum CardFold {
     }
 }
 
+/// The open done card (web/dock.ts `movesOn`): a person's message after it moves the work on, unless it is a question
+/// only ("wait"), an Explain, one the agent only answered, or a voice message in which nothing was said (the service
+/// gives it to nobody). The phone's events leave out rewound ones.
+enum DockRules {
+    static func movesOn(_ e: ChatEvent) -> Bool {
+        e.kind == "user" && (e.handover == true || (e.by != "system" && e.by != "orchestrator")) && e.explain != true && e.asks != true && e.mode != "wait" && e.voice?.state != "empty"
+    }
+}
+
 /// A card's small form (ask_user `fields`): one field per value, one Send for all. The message says "label: value"
 /// per line (CardParts.fieldsReply), like the web's CardFields.
 struct CardForm: View {
+    let cardId: String
     let fields: [CardFieldItem]
     let send: (String) -> Void
     @State private var values: [String] = []
@@ -809,10 +841,18 @@ struct CardForm: View {
                         .background(ready ? Palette.ink : Palette.surfaceStrong, in: Capsule())
                         .foregroundStyle(ready ? Palette.onInk : Palette.inkFaint)
                 }
-                .buttonStyle(PressStyle())
+                .buttonStyle(PressableStyle())
                 .disabled(!ready)
             }
         }
-        .onAppear { if values.count != fields.count { values = fields.map { $0.value ?? "" } } }
+        .onAppear {
+            guard values.count != fields.count else { return }
+            // What was typed stays as a draft of this card (CardDrafts): leaving the task never loses it.
+            if let kept = CardDrafts.load(cardId, "fields", as: [String].self), kept.count == fields.count { values = kept } else { values = fields.map { $0.value ?? "" } }
+        }
+        .onChange(of: values) { _, v in
+            guard v.count == fields.count else { return }
+            CardDrafts.save(cardId, "fields", v.contains { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty } ? v : nil)
+        }
     }
 }

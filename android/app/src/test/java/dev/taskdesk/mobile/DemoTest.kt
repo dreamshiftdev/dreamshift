@@ -17,6 +17,15 @@ class DemoTest {
 
     @Before fun reset() = Demo.reset()
 
+    @Test fun projectsGroupTheList() {
+        val info = json.decodeFromString(ProjectsInfo.serializer(), Demo.handle("/api/projects", "GET", null))
+        org.junit.Assert.assertTrue(Projects.showsProjects(info))
+        val launch = json.decodeFromString(ListSerializer(TaskItem.serializer()), Demo.handle("/api/tasks?project=p-launch", "GET", null))
+        org.junit.Assert.assertTrue(launch.isNotEmpty() && launch.all { info.taskProjects[it.id] == "p-launch" })
+        val sections = Projects.projectSections(tasks(), info, emptyList(), true)
+        org.junit.Assert.assertEquals(listOf("p-launch", "p-company", null), sections.map { it.projectId })
+    }
+
     @Test fun samplesDecodeLikeTheServersJson() {
         val list = tasks()
         assertEquals(15, list.size)
@@ -100,6 +109,19 @@ class DemoTest {
         val t = tasks().first { it.id == "t10" }
         assertEquals(null, t.placeWait)
         assertTrue(t.busy)
+    }
+
+    @Test fun aQuestionOnACardIsAnsweredInTheCard() {
+        Demo.answerMs = 0
+        try {
+            Demo.handle("/api/tasks/t1/explain", "POST", """{"cardId":"a3","index":0}""")
+            val q = events("t1").first { it.id == "a3" }.qa.orEmpty().single()
+            assertEquals("Explain \"US · Virginia (Recommended)\" before I decide.", q.q)
+            assertEquals(0, q.option)
+            assertTrue(q.a.orEmpty().isNotEmpty())
+            assertTrue("no chat message", events("t1").none { it.kind == "assistant" && it.text.orEmpty().startsWith("In the demo nothing runs") })
+            assertEquals(null, events("t1").first { it.id == "a3" }.answered)
+        } finally { Demo.answerMs = 2_500L }
     }
 
     @Test fun aReplySetsTheTaskToWork() {

@@ -5,7 +5,6 @@
 // fn comes from a small Swift helper (taskdesk-fn); speech is turned into text by the Taskdesk service
 // (whisper.cpp on this Mac). In Taskdesk the live text streams straight into the text box at the cursor; for other
 // apps a small overlay at the bottom of the screen shows it, and the text is pasted at the end.
-const { BrowserWindow, app, clipboard, globalShortcut, ipcMain, screen, shell, systemPreferences } = require('electron');
 const appleSpeech = require('./applespeech.cjs');
 const { execFile } = require('node:child_process');
 const { PASTE_SCRIPT, powershellArgs } = require('./platform.cjs');
@@ -22,8 +21,8 @@ const RATE = 16000;
 const TAP_MS = 300; // a shorter fn press is a tap: nothing (hold to talk, by holding a key; hands-free is the toggle key)
 const PARTIAL_MS = 650; // how often the live text updates while the person speaks
 const TICK_MS = 100; // how often a finished piece or a pause is looked for (dictsegments.cjs)
-const SHOW_AFTER_MS = 200;
-const END_WAIT_MS = 250; // after release: wait at most this long for the last audio chunk // the bar shows after this; a shortcut (⌥ + L, fn + ←) cancels before it appears
+const SHOW_AFTER_MS = 200; // the bar shows after this; a shortcut (⌥ + L, fn + ←) cancels before it appears
+const END_WAIT_MS = 250; // after release: wait at most this long for the last audio chunk
 const CONFIG = path.join(os.homedir(), '.taskdesk', 'dictation.json');
 
 /** The dictation bar's sentence when the microphone does not start (the overlay's getUserMedia error name): what to do,
@@ -83,6 +82,7 @@ function wav(samples) {
 
 // `deliver` and `askMic` are for tests only.
 function setup({ serviceUrl, serviceHeaders = () => ({}), getMainWindow, helperPath, log = () => {}, deliver, askMic = true, onChange = () => {}, apple = appleSpeech.create() }) {
+  const { BrowserWindow, app, clipboard, globalShortcut, ipcMain, screen, shell, systemPreferences } = require('electron');
   let config = loadConfig();
   // The person's dictation languages (GET /api/dictate): Apple Speech needs one.
   let languages = [];
@@ -104,7 +104,7 @@ function setup({ serviceUrl, serviceHeaders = () => ({}), getMainWindow, helperP
     sendKeys();
     onChange();
   }
-  // The person's voice input switch (Settings › Behavior, `voice`): off, the keys are let go (another tool such as
+  // The person's voice input switch (Settings › Sessions, `voice`): off, the keys are let go (another tool such as
   // another dictation tool can have fn) and nothing starts. Read from GET /api/dictate (`off`); an unreachable service keeps the last.
   let voiceOff = false;
   // Also read right before Apple Speech writes something down (`fresh`), so a language just added in Settings › Voice
@@ -765,6 +765,8 @@ function setup({ serviceUrl, serviceHeaders = () => ({}), getMainWindow, helperP
   let liveApple = null;
   let liveSeq = 0;
   const stopLiveApple = async (id) => {
+    // A stop while a start is still in flight: the start then stops the session it gets.
+    if (id == null || id === liveSeq) liveSeq++;
     if (!liveApple || (id != null && liveApple.id !== id)) return;
     const s = liveApple.session;
     liveApple = null;
@@ -821,7 +823,7 @@ function setup({ serviceUrl, serviceHeaders = () => ({}), getMainWindow, helperP
     setMics: (order) => saveConfig({ mics: Array.isArray(order) ? order.filter((x) => typeof x === 'string').slice(0, 50) : [] }),
     /** Menu items for View › Dictation. */
     menu: () => [
-      ...(voiceOff ? [{ label: L('Voice input is off (Settings › Behavior)'), enabled: false }, { type: 'separator' }] : []),
+      ...(voiceOff ? [{ label: L('Voice input is off (Settings › Sessions)'), enabled: false }, { type: 'separator' }] : []),
       ...(helperState === 'noperm'
         ? [
             {

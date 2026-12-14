@@ -1,6 +1,7 @@
 // The rules of "Bring in sessions" (ImportSessions.tsx): the rows to pick from, what "Recent" ticks, the words.
 // Pure, tested in sessionpick.test.ts.
 import type { OutsideSession, SessionEngine, SessionPick, SessionSource } from './api.ts';
+import { t, uiLocale } from './i18n.ts';
 
 export const ENGINE_LABEL: Record<SessionEngine, string> = { claude: 'Claude Code', codex: 'Codex', antigravity: 'Antigravity' };
 
@@ -23,38 +24,42 @@ export function recentKeys(rows: Row[], now = Date.now(), days = 3): Set<string>
 
 export const picksOf = (rows: Row[], keys: Set<string>): SessionPick[] => rows.filter((r) => keys.has(r.key)).map((r) => ({ from: r.from, engine: r.engine, id: r.id }));
 
-/** "5 min ago", "3 h ago", "2 days ago", else the date. */
+/** Count local dates for both the heading and the row, even when a day lasts 23 or 25 hours. */
+function daysAgo(at: number, now: number): number {
+  const midnight = (ms: number) => new Date(ms).setHours(0, 0, 0, 0);
+  return Math.round((midnight(now) - midnight(at)) / 864e5);
+}
+
+/** "5 min ago", "3 h ago", "2 days ago", else the date. In the UI language (web/i18n.ts). */
 export function ago(at: number, now = Date.now()): string {
   const m = Math.max(0, Math.round((now - at) / 60_000));
-  if (m < 60) return m <= 1 ? 'just now' : `${m} min ago`;
+  if (m < 60) return m <= 1 ? t('just now') : t('{n} min ago', { n: m });
   const h = Math.round(m / 60);
-  if (h < 24) return `${h} h ago`;
-  // Calendar days, like the list's day groups (dayGroup).
-  const midnight = (t: number) => new Date(t).setHours(0, 0, 0, 0);
-  const d = Math.round((midnight(now) - midnight(at)) / 864e5);
-  if (d < 14) return d <= 1 ? 'yesterday' : `${d} days ago`;
-  return new Date(at).toLocaleDateString(undefined, { day: 'numeric', month: 'short' });
+  if (h < 24) return t('{n} h ago', { n: h });
+  const d = daysAgo(at, now);
+  // Rounded hours can reach 24 before midnight. Show only completed hours while it is still today.
+  if (d === 0) return t('{n} h ago', { n: Math.floor((now - at) / 3600_000) });
+  if (d < 14) return d === 1 ? t('yesterday') : t('{n} days ago', { n: d });
+  return new Date(at).toLocaleDateString(uiLocale(), { day: 'numeric', month: 'short' });
 }
 
 /** The folder's last part, for the row (the whole path is its tooltip). */
 export const folderName = (cwd: string | null) => (cwd ? cwd.replace(/\/+$/, '').split('/').pop() || cwd : '');
 
-/** Which engines were found, in words: "Claude Code and Codex". */
+/** Which engines were found, in words: "Claude Code and Codex" ("und" in German). */
 export function enginesFound(rows: Row[]): string {
   const names = [...new Set(rows.map((r) => ENGINE_LABEL[r.engine]))];
-  return names.length <= 1 ? (names[0] ?? '') : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`;
+  return names.length <= 1 ? (names[0] ?? '') : t('{list} and {last}', { list: names.slice(0, -1).join(', '), last: names[names.length - 1] });
 }
 
 
 /** The heading a row sits under in the pick list: Today, Yesterday, This week, This month, Older. */
 export function dayGroup(at: number, now = Date.now()): string {
-  const start = new Date(now);
-  start.setHours(0, 0, 0, 0);
-  const day = start.getTime();
-  if (at >= day) return 'Today';
-  if (at >= day - 864e5) return 'Yesterday';
-  if (at >= day - 6 * 864e5) return 'This week';
-  if (at >= day - 29 * 864e5) return 'This month';
+  const d = daysAgo(at, now);
+  if (d <= 0) return 'Today';
+  if (d === 1) return 'Yesterday';
+  if (d <= 6) return 'This week';
+  if (d <= 29) return 'This month';
   return 'Older';
 }
 

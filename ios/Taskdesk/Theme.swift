@@ -30,6 +30,21 @@ enum Palette {
     /// Swipe actions: iOS always draws their label white, so these stay dark in both modes (ink is near white in dark).
     static let swipe = Color(hex: 0x09090B, dark: 0x52525B)
     static let swipeQuiet = Color(hex: 0x52525B, dark: 0x3F3F46)
+
+    /// Settings › AI cost: each provider keeps one colour on its share bar and the day chart (web/css/ai-cost.css
+    /// `--pv-*`, the same set, validated for colour vision deficiencies in light and dark). Never a status colour.
+    static func provider(_ kind: String) -> Color {
+        switch kind {
+        case "claude": return Color(hex: 0xF47230, dark: 0xE76624)
+        case "codex": return Color(hex: 0x257DE0, dark: 0x338CED)
+        case "antigravity": return Color(hex: 0x00B894, dark: 0x00A888)
+        case "openrouter": return Color(hex: 0x6A4CE2, dark: 0x9887EF)
+        case "anthropic": return Color(hex: 0xF2A600, dark: 0xD28E05)
+        case "ollama": return Color(hex: 0xEE7FAC, dark: 0xE24D8B)
+        case "lmstudio": return Color(hex: 0x008A17, dark: 0x0AAC23)
+        default: return inkFaint
+        }
+    }
 }
 
 extension Color {
@@ -164,16 +179,32 @@ enum Readable {
     static let width: CGFloat = 820
 }
 
-struct PressStyle: ButtonStyle {
+/// The app's motion for what follows a tap or a finger: a short spring without overshoot.
+enum Motion {
+    static let tap = Animation.spring(duration: 0.25, bounce: 0)
+}
+
+/// The name before the feel pack. Branches made before it still write `PressStyle()`; this keeps them building.
+typealias PressStyle = PressableStyle
+
+/// The pressed look of every tappable card, card button, dock chip and tile: a touch smaller and a little dimmer
+/// while the finger is down, springing back on release. Reduce Motion: only the dim, no size change.
+struct PressableStyle: ButtonStyle {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
     func makeBody(configuration: Configuration) -> some View {
-        configuration.label.opacity(configuration.isPressed ? 0.7 : 1).scaleEffect(configuration.isPressed ? 0.99 : 1)
+        let down = configuration.isPressed
+        configuration.label
+            .opacity(down ? 0.75 : 1)
+            .scaleEffect(down && !reduceMotion ? 0.97 : 1)
+            .animation(reduceMotion ? nil : Motion.tap, value: down)
             // iPad with a pointer: a soft highlight under it.
             .hoverEffect(.highlight)
     }
 }
 
 /// Link chips like the Mac app.
-/// A card's links. A tap follows Settings › Behavior › Open links (the root's openURL, InAppBrowser.swift).
+/// A card's links. A tap follows Settings › App › Links › Open links in (the root's openURL, InAppBrowser.swift).
 struct LinkChips: View {
     let links: [LinkItem]
     var body: some View {
@@ -191,7 +222,7 @@ struct LinkChips: View {
                             .overlay(Capsule().strokeBorder(Palette.line, lineWidth: 1))
                             .foregroundStyle(Palette.ink)
                         }
-                        .contextMenu { LinkMenu(url: u) } // the other way than Settings › Behavior › Open links, or Copy
+                        .contextMenu { LinkMenu(url: u) } // the other way than Settings › App › Links › Open links in, or Copy
                     }
                 }
             }
@@ -295,6 +326,20 @@ struct OfflineNote: View {
     var body: some View {
         Label(since.map { tr("Offline · view only. Showing the list from {time}; sending works again when {host} is reachable.", ["time": listTime($0), "host": Host.name]) }
               ?? tr("Offline · view only. Showing the last copy; sending works again when {host} is reachable.", ["host": Host.name]), systemImage: "wifi.slash")
+            .font(.footnote).foregroundStyle(Palette.inkMuted)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 12).padding(.vertical, 8)
+            .background(Palette.surfaceStrong, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+    }
+}
+
+/// Transition banner: this phone reaches the server over Tailscale, which the next release drops; says to join the
+/// Taskdesk network (ServerInfo.tailscaleNotice). In a box like OfflineNote, at the top of the task list and of
+/// Settings › Environments. Remove with the Tailscale code (TAS-298).
+struct TailscaleNote: View {
+    var text: String
+    var body: some View {
+        Label(text, systemImage: "exclamationmark.triangle")
             .font(.footnote).foregroundStyle(Palette.inkMuted)
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.horizontal, 12).padding(.vertical, 8)
@@ -460,7 +505,7 @@ struct Chip<Label: View>: View {
                 .overlay(Capsule().strokeBorder(PartColor.of(on ? onc.fill : off.border) ?? Palette.line, lineWidth: 1))
                 .contentShape(Capsule())
         }
-        .buttonStyle(PressStyle())
+        .buttonStyle(PressableStyle())
         .accessibilityAddTraits(on ? .isSelected : [])
     }
 }

@@ -288,6 +288,40 @@ test('done-card to-dos are issues of the task\'s person: once each, ticked both 
   assert.equal(kept.card, undefined);
 });
 
+test('an unreadable card history keeps the existing board items', () => {
+  issues.watchTasks();
+  const task = store.createTask({ prompt: 'Trip', cwd: dir, model: 'm', owner: 'ann' } as Parameters<typeof store.createTask>[0]);
+  const card = store.addEvent(task.id, { kind: 'done', summary: 'Trip booked', links: [], todos: [{ text: 'Pack' }, { text: 'Pay deposit' }] });
+  const pack = issues.issueOfCard(task.id, 0)!;
+  const pay = issues.issueOfCard(task.id, 1)!;
+  issues.updateIssue(ann, pay.id, { priority: 1, notes: 'Pay on Friday' });
+  const linked = () => issues.listIssues('ann').issues
+    .filter((i) => i.card?.task === task.id)
+    .map(({ id, status, priority, notes, card }) => ({ id, status, priority, notes, card }));
+  const before = structuredClone(linked());
+  assert.equal(before.length, 2);
+
+  store.sweepEvents(0);
+  assert.equal(store.eventsLoaded(task.id), false);
+  const file = path.join(data, 'events', task.id + '.jsonl');
+  fs.renameSync(file, file + '.saved');
+  fs.mkdirSync(file); // EISDIR, as in storeevents.test.ts
+  try {
+    issues.syncCardTodos(task.id);
+    assert.deepEqual(linked(), before, 'a failed read keeps both card links and the manual edit');
+  } finally {
+    fs.rmdirSync(file);
+    fs.renameSync(file + '.saved', file);
+  }
+  issues.syncCardTodos(task.id);
+  assert.deepEqual(linked(), before, 'a healthy read keeps the original issue IDs');
+
+  store.patchEvent(task.id, card.id, { hidden: true });
+  assert.equal(issues.findIssue('ann', pack.id)!.status, 'canceled');
+  assert.equal(issues.findIssue('ann', pay.id)!.status, 'todo');
+  assert.equal(linked().length, 0, 'rewinding the only card detaches both issues');
+});
+
 const issueOnCard = (taskId: string, i: number) => (store.getEvents(taskId).findLast((e) => e.kind === 'done') as { todos?: { done?: boolean }[] } | undefined)?.todos?.[i];
 
 test('the Linear import: statuses, keys, labels, people by email; again only the new ones', () => {
@@ -367,66 +401,16 @@ test('addFieldsFor: direct + in each board lane and list section lands in the ri
   assert.deepEqual(rules.addFieldsFor({ kind: 'who', who: 'bob' }, 'ann'), { status: 'todo', assignee: 'bob' });
 });
 
-test('claim before work: closeness of words, the related issues with who works on them, claim and its refusal', async () => {
-  // Words: stems, plurals, iPhone, stop words; fewer than two shared words is 0.
-  assert.ok(issues.closeness('Phone apps: smoother chat scrolling and typing', 'Make the iPhone app smoother, scrolling is janky') >= 0.5);
-  assert.equal(issues.closeness('Fix the login page', 'Book a table for dinner'), 0);
-  assert.equal(issues.closeness('Fix the login page', 'Login for the phone app'), 0, 'one shared word is not enough');
-
-  const { callApi } = await import('./tools.ts');
-  const cwd = path.join(dir, 'Source', 'taskdesk');
-  // Bob's task works on the phone apps; Ann starts a task on the same thing.
-  const bobTask = store.createTask({ prompt: 'Phone apps: smoother chat scrolling and typing', cwd, model: 'm', owner: 'bob' } as Parameters<typeof store.createTask>[0]);
-  const bobIssue = issues.issueForTask('bob', bobTask)!;
-  const free = issues.addIssue(bob, { title: 'Dark mode for the settings page', group: 'Taskdesk', assignee: null });
-  const annTask = store.createTask({ prompt: 'Make the iPhone app smoother: chat scrolling is janky', cwd, model: 'm', owner: 'ann' } as Parameters<typeof store.createTask>[0]);
-  const annIssue = issues.issueForTask('ann', annTask)!;
-  const ctx = { person: 'ann', actor: { kind: 'agent' as const, taskId: annTask.id, person: 'ann' }, via: annTask.id };
-
-  const r = await callApi(ctx, 'GET', `/api/issues/related?task=${annTask.id}`);
-  assert.equal(r.status, 200);
-  const body = r.body as ReturnType<typeof issues.relatedIssues>;
-  assert.equal(body.own, annIssue.key);
-  const hit = body.related.find((x) => x.key === bobIssue.key)!;
-  assert.ok(hit, "Bob's issue is related");
-  assert.deepEqual([hit.busy, hit.who, hit.task?.id], [true, 'Bob', bobTask.id]);
-  assert.ok(!body.related.some((x) => x.key === annIssue.key), "the task's own issue is not listed");
-  const { busyIssuesNote } = await import('./prompts.ts');
-  const note = busyIssuesNote('Ann', [hit]);
-  assert.match(note, new RegExp(`${bobIssue.key} .*\\(Bob, task .*${bobTask.id}\\).*ask_user card`), 'the first turn hears who works on it');
-
-  // Search by words, open only.
-  const q = await callApi(ctx, 'GET', '/api/issues?q=dark%20mode&open=1');
-  assert.deepEqual((q.body as { issues: { id: string }[] }).issues.map((x) => x.id), [free.id]);
-
-  // Claiming Bob's busy issue is refused with who works on it; claiming a free one replaces the task's own issue.
-  const no = await callApi(ctx, 'POST', `/api/issues/${bobIssue.key}/claim?task=${annTask.id}`);
-  assert.equal(no.status, 409);
-  assert.match((no.body as { error: string }).error, /Bob's task/);
-  const yes = await callApi(ctx, 'POST', `/api/issues/${free.key}/claim?task=${annTask.id}`);
-  assert.equal(yes.status, 200);
-  const got = issues.findIssue('ann', free.id)!;
-  assert.deepEqual([got.status, got.assignee, got.agentTask], ['progress', 'agent', annTask.id]);
-  assert.equal(issues.findIssue('ann', annIssue.id), undefined, 'the issue made for the task goes: one issue per task');
-  assert.deepEqual(issues.issuesOfTask(annTask.id).map((i) => i.id), [free.id]);
-  // Bob's task is archived: his issue is done, nobody works on it any more.
-  store.updateTask(bobTask.id, { status: 'archived' });
-  assert.equal(issues.relatedIssues('ann', annTask.id).related.some((x) => x.key === bobIssue.key), false, 'a done issue is not open');
-  // A task another agent started has no issue: its agent makes one for itself with agentTask "self".
-  const spawned = store.createTask({ prompt: 'Spawned by an agent', cwd, model: 'm', owner: 'ann' } as Parameters<typeof store.createTask>[0]);
-  const sctx = { person: 'ann', actor: { kind: 'agent' as const, taskId: spawned.id, person: 'ann' }, via: spawned.id };
-  const made = await callApi(sctx, 'POST', '/api/issues', { title: 'Spawned work', group: 'Taskdesk', assignee: 'agent', agentTask: 'self' });
-  assert.deepEqual([(made.body as { status: string }).status, (made.body as { agentTask: string }).agentTask], ['progress', spawned.id]);
-  // Another person's task cannot claim for Ann's.
-  const bobCtx = { person: 'bob', actor: { kind: 'person' as const, person: 'bob' } };
-  assert.equal((await callApi(bobCtx as never, 'POST', `/api/issues/${free.key}/claim?task=${annTask.id}`)).status, 404);
-});
-
-test('claim before work is off by default: no rule in the prompt unless TASKDESK_CLAIM_WORK is on', async () => {
-  const { agentAppend } = await import('./prompts.ts');
-  delete process.env.TASKDESK_CLAIM_WORK;
-  assert.doesNotMatch(agentAppend('Ann'), /issues\/related/);
-  process.env.TASKDESK_CLAIM_WORK = 'on';
-  assert.match(agentAppend('Ann'), /GET \/api\/issues\/related\?task=self/);
-  delete process.env.TASKDESK_CLAIM_WORK;
+test('changing only the assignee re-arms a reminder still ahead in their zone', async (t) => {
+  const { saveSettings } = await import('./settings.ts');
+  const { dueFires } = await import('../web/todos.ts');
+  t.mock.method(Date, 'now', () => Date.parse('2026-12-12T09:00Z'));
+  saveSettings({ timeZone: 'Asia/Tokyo' }, 'ann');
+  saveSettings({ timeZone: 'America/Los_Angeles' }, 'bob');
+  const due = '2026-12-12T10:00';
+  const issue = issues.addIssue(ann, { title: 'Call', due });
+  assert.deepEqual(issue.fired, ['0@' + due]);
+  const moved = issues.updateIssue(ann, issue.id, { assignee: 'bob' });
+  const { send } = dueFires(due, [], moved.fired ?? [], Date.parse('2026-12-12T18:00Z'), issues.issueZone(moved));
+  assert.deepEqual(send.map((f) => f.before), [0]);
 });

@@ -1,0 +1,192 @@
+// The right panel's tabs (RightPanel.tsx), like Claude's desktop app: each open tool is a tab; several stay open at
+// once and keep their state while another one shows. Kept per task (`panelTabs` in local storage). Pure, tested in
+// paneltabs.test.ts.
+import type { Pane } from "./sidepane.ts";
+
+/** The tools of the panel. `file:<path>`: a file tab of older versions (files now open inside Files); read as Files.
+ *  A tool can be open in several tabs, each with its own state: the first is the tool's own id (`preview`), the next
+ *  ones `preview~2`, `preview~3`, … ("+" always opens a new one). */
+export type Tool = "preview" | "browser" | "changes" | "files" | "terminal" | "jobs" | "details";
+export type TabId = Tool | `${Tool}~${number}` | `file:${string}`;
+/** One task's panel. `open` with no tab: the panel shows the launcher in its middle (the "+" key on a closed panel);
+ *  not `open` with tabs: the person hid the panel (its × at the right), and its tabs come back with the next open. */
+export type PanelTabs = { tabs: TabId[]; active: TabId | null; open: boolean };
+
+export const TOOLS: Tool[] = ["preview", "browser", "changes", "files", "terminal", "jobs", "details"];
+export const CLOSED: PanelTabs = { tabs: [], active: null, open: false };
+
+export const fileTab = (path: string): TabId => `file:${path}`;
+export const filePath = (id: TabId): string | null => (id.startsWith("file:") ? id.slice(5) : null);
+const INSTANCE = /^([a-z]+)~([1-9]\d{0,2})$/;
+const isTab = (v: unknown): v is TabId => {
+  if (typeof v !== "string") return false;
+  if ((TOOLS as string[]).includes(v) || (v.startsWith("file:") && v.length > 5)) return true;
+  const m = INSTANCE.exec(v);
+  return !!m && (TOOLS as string[]).includes(m[1]) && Number(m[2]) >= 2;
+};
+
+/** The tool a tab shows (an old file tab: Files). */
+export function toolOf(id: TabId): Tool {
+  if (id.startsWith("file:")) return "files";
+  const at = id.indexOf("~");
+  return (at < 0 ? id : id.slice(0, at)) as Tool;
+}
+/** Which of the tool's tabs it is: 1 for the tool's own id, n for `tool~n`. */
+export function instOf(id: TabId): number {
+  const at = id.indexOf("~");
+  return at < 0 || id.startsWith("file:") ? 1 : Number(id.slice(at + 1)) || 1;
+}
+/** The tab id of the tool's n-th tab. */
+export const instId = (tool: Tool, n: number): TabId => (n <= 1 ? tool : `${tool}~${n}`);
+/**
+ * Where a tab keeps its own state (a preview's page, Files' open files, a shell): the task's id for the tool's first
+ * tab (so what was kept before several tabs stays valid), `<task>~n` for the n-th.
+ */
+export const instKey = (taskId: string, id: TabId): string => (instOf(id) <= 1 ? taskId : `${taskId}~${instOf(id)}`);
+/** The task and the tab number of such a key. */
+export function splitKey(key: string): { taskId: string; n: number } {
+  const at = key.indexOf("~");
+  return at < 0 ? { taskId: key, n: 1 } : { taskId: key.slice(0, at), n: Number(key.slice(at + 1)) || 1 };
+}
+
+/** The id a new tab of the tool gets: the lowest free number (a closed tab's number comes free again). */
+export function nextInstance(s: PanelTabs, tool: Tool): TabId {
+  for (let n = 1; ; n++) if (!s.tabs.includes(instId(tool, n))) return instId(tool, n);
+}
+/** "+": a new tab of the tool, at the end of the strip, on screen; one already open stays as it is. */
+export const newTab = (s: PanelTabs, tool: Tool): PanelTabs => openTab(s, nextInstance(s, tool));
+
+/**
+ * The tab of the tool a key or the agent acts on: the one on screen when it is one of the tool's, else the one of
+ * the tool shown last (`last`) while it is still open, else the tool's first open tab, else the tool's own id.
+ */
+export function instanceFor(s: PanelTabs, tool: Tool, last?: TabId | null): TabId {
+  if (s.active && toolOf(s.active) === tool && s.tabs.includes(s.active)) return s.active;
+  if (last && toolOf(last) === tool && s.tabs.includes(last)) return last;
+  return s.tabs.find((t) => !t.startsWith("file:") && toolOf(t) === tool) ?? tool;
+}
+
+/** Tools that need little room (a list, not a page): the panel takes the details panel's width for them. */
+export const isNarrow = (id: TabId | null) => !!id && (toolOf(id) === "details" || toolOf(id) === "jobs");
+
+/** Open a tab, or focus it when it is open already. A new tab goes to the end of the strip. */
+export function openTab(s: PanelTabs, id: TabId): PanelTabs {
+  const tabs = s.tabs.includes(id) ? s.tabs : [...s.tabs, id];
+  return { tabs, active: id, open: true };
+}
+
+/** Close a tab. When it was the active one, its right neighbour shows, else its left one. The last tab closes the panel. */
+export function closeTab(s: PanelTabs, id: TabId): PanelTabs {
+  const at = s.tabs.indexOf(id);
+  if (at < 0) return s;
+  const tabs = s.tabs.filter((t) => t !== id);
+  if (!tabs.length) return { tabs, active: null, open: false };
+  const active = s.active === id ? tabs[Math.min(at, tabs.length - 1)] : s.active;
+  return { tabs, active, open: true };
+}
+
+/** A key (V, D, F, T, ⌘\\): closes its tab when that one shows, else opens or focuses it. `shown`: the tab on screen.
+ *  A key names the tool: while one of the tool's other tabs shows, it acts on that one. */
+export function toggleTab(s: PanelTabs, id: TabId, shown: TabId | null): PanelTabs {
+  const target = shown && !id.startsWith("file:") && !shown.startsWith("file:") && toolOf(shown) === toolOf(id) ? shown : id;
+  return shown === target ? closeTab(s, target) : openTab(s, target);
+}
+
+/** The panel open with its launcher in the middle (no tab yet), or its tabs as they were. */
+export const showPanel = (s: PanelTabs): PanelTabs => ({ ...s, open: true });
+/** Hide the panel; its tabs stay for the next open. */
+export const hidePanel = (s: PanelTabs): PanelTabs => ({ ...s, open: false });
+
+/** Only the tabs whose tool is there now (`avail`): a panel whose last real tab closes, closes, and "+" on it shows
+ *  the launcher, not tabs that cannot show (Details in a narrow window, a closed browser). */
+export function keepOnly(s: PanelTabs, avail: (id: TabId) => boolean): PanelTabs {
+  const tabs = s.tabs.filter(avail);
+  if (tabs.length === s.tabs.length) return s;
+  const active = s.active && tabs.includes(s.active) ? s.active : tabs[tabs.length - 1] ?? null;
+  return { tabs, active, open: s.open && tabs.length > 0 };
+}
+
+/**
+ * The tabs that show: the task's own, in their order, only those whose tool is there now (`avail`: a closed preview,
+ * an ended terminal or a closed browser has no tab); then `extra` ones the task does not have yet (the docked browser
+ * shows on every task).
+ */
+export function visibleTabs(s: PanelTabs, avail: (id: TabId) => boolean, extra: TabId[] = []): TabId[] {
+  const own = s.tabs.filter(avail);
+  return [...own, ...extra.filter((id) => !own.includes(id) && avail(id))];
+}
+
+/** The tab on screen: the active one when it shows, else the last one that shows (the newest), else none. */
+export function activeTab(s: PanelTabs, visible: TabId[]): TabId | null {
+  if (s.active && visible.includes(s.active)) return s.active;
+  return visible.length ? visible[visible.length - 1] : null;
+}
+
+/** What the panel shows: its tabs, the launcher alone (open with none), or nothing (no column; also while hidden). */
+export function panelMode(s: PanelTabs, visible: TabId[]): "tabs" | "empty" | null {
+  if (!s.open && s.tabs.length) return null;
+  if (visible.length) return "tabs";
+  return s.open && !s.tabs.length ? "empty" : null;
+}
+
+/**
+ * A task without a kept panel: what it had open before the tabs, so nothing is lost. The preview (open), the side
+ * pane's Changes, Files and opened files (in their order), and the details panel when it is on (the person's own
+ * pick per device). The preview shows when it is there (it was on top before), else the side pane's tab, else details.
+ */
+export function restore(had: { preview?: boolean; pane?: Pane | null; details?: boolean }): PanelTabs {
+  const tabs: TabId[] = [];
+  if (had.preview) tabs.push("preview");
+  // An opened file now shows inside Files (its own strip there): an old file tab becomes the Files tab.
+  const paneTabs = [...new Set((had.pane?.tabs ?? []).map((t): TabId => (t.kind === "file" ? "files" : t.kind)))];
+  for (const id of paneTabs) if (!tabs.includes(id)) tabs.push(id);
+  if (had.details) tabs.push("details");
+  if (!tabs.length) return CLOSED;
+  const paneActive = had.pane ? paneTabs[had.pane.active] ?? paneTabs[0] : undefined;
+  const active = had.preview ? "preview" : paneActive ?? tabs[0];
+  return { tabs, active, open: true };
+}
+
+/** At most this many tasks keep their panel in local storage (the oldest go first). */
+export const KEEP = 300;
+
+/** The kept panels from local storage; anything broken is dropped, never thrown. */
+export function readAll(raw: string | null): Map<string, PanelTabs> {
+  const out = new Map<string, PanelTabs>();
+  if (!raw) return out;
+  let data: unknown;
+  try {
+    data = JSON.parse(raw);
+  } catch {
+    return out;
+  }
+  if (!data || typeof data !== "object") return out;
+  const entries: unknown[] = Array.isArray(data) ? data : Object.entries(data as Record<string, unknown>);
+  for (const entry of entries) {
+    if (!Array.isArray(entry) || entry.length < 2) continue;
+    const [id, v] = entry;
+    if (typeof id !== "string" || !v || typeof v !== "object") continue;
+    const o = v as Record<string, unknown>;
+    // A file tab from before the Files tab held its open files: it becomes the Files tab.
+    const asFiles = (t: TabId): TabId => (filePath(t) !== null ? "files" : t);
+    const tabs = Array.isArray(o.tabs) ? [...new Set(o.tabs.filter(isTab).map(asFiles))] : [];
+    const act = isTab(o.active) ? asFiles(o.active) : null;
+    const active = act && tabs.includes(act) ? act : tabs[tabs.length - 1] ?? null;
+    out.set(id, { tabs, active, open: typeof o.open === "boolean" ? o.open : tabs.length > 0 });
+  }
+  return out;
+}
+
+/** For local storage: the newest `keep` tasks as an ordered list (so all-digit ids keep their place). */
+export function writeAll(all: Map<string, PanelTabs>, keep = KEEP): string {
+  const entries = [...all.entries()];
+  return JSON.stringify(entries.slice(Math.max(0, entries.length - keep)));
+}
+
+/** One task's panel changed: it moves to the end, so `writeAll` keeps the newest. */
+export function setOne(all: Map<string, PanelTabs>, id: string, s: PanelTabs): Map<string, PanelTabs> {
+  const next = new Map(all);
+  next.delete(id);
+  next.set(id, s);
+  return next;
+}

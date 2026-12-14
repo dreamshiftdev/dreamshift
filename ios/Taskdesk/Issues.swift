@@ -82,11 +82,15 @@ enum IssueRules {
     private static let statusRank = ["progress": 0, "review": 1, "todo": 2, "backlog": 3, "done": 4, "canceled": 5]
     private static func missing(_ f: OrderBy, _ x: Issue) -> Bool { f == .priority ? x.priority == 0 : f == .due ? (x.due ?? "").isEmpty : false }
     private static func sign<T: Comparable>(_ a: T, _ b: T) -> Int { a < b ? -1 : a > b ? 1 : 0 }
+    /// A due date as it sorts: a day without a time is due at `TodoRules.dayTime` (9:00), so it sorts there (#1440).
+    private static func dueKey(_ due: String) -> String {
+        due.isEmpty || TodoRules.hasTime(due) ? due : due + String(format: "T%02d:%02d", TodoRules.dayTime.0, TodoRules.dayTime.1)
+    }
     /// One key in its natural order (urgent first, soonest first, newest first, A to Z, doing first, your order).
     private static func field(_ f: OrderBy, _ a: Issue, _ b: Issue) -> Int {
         switch f {
         case .priority: return sign(a.priority, b.priority)
-        case .due: return sign(a.due ?? "", b.due ?? "")
+        case .due: return sign(dueKey(a.due ?? ""), dueKey(b.due ?? ""))
         case .updated: return sign(b.updatedAt, a.updatedAt)
         case .created: return sign(b.at, a.at)
         case .title:
@@ -174,7 +178,8 @@ enum IssueRules {
         case .group: return unique(ctx.groups + seen.filter { !$0.isEmpty }) + [""]
         case .label:
             let all = unique(ctx.labels.map { $0.lowercased() } + seen.filter { $0 != noLabel })
-            return all.sorted { $0.compare($1, options: [.caseInsensitive, .numeric]) == .orderedAscending } + [noLabel]
+            // The web's localeCompare(…, { sensitivity: 'base', numeric: true }): case and accents do not matter.
+            return all.sorted { $0.compare($1, options: [.caseInsensitive, .diacriticInsensitive, .numeric]) == .orderedAscending } + [noLabel]
         case .none: return ["all"]
         }
     }
@@ -416,7 +421,7 @@ struct IssuesView: View {
         List {
             Section {
                 if lanes {
-                    Picker(tr("Lane"), selection: $lane) {
+                    Picker(tr("Lane"), selection: Haptics.ticking($lane)) {
                         ForEach(IssueRules.Lane.allCases) { Text($0.name).tag($0.rawValue) }
                     }
                     .pickerStyle(.segmented)
@@ -679,7 +684,7 @@ struct IssuesView: View {
                 .padding(.vertical, 10)
                 .background(Color.clear.raisedCard())
         }
-            .buttonStyle(.plain)
+            .buttonStyle(PressableStyle())
             .listRowInsets(EdgeInsets(top: 0, leading: 16, bottom: 0, trailing: 16))
             .listRowBackground(Color.clear)
             .listRowSeparator(.hidden)
@@ -702,7 +707,7 @@ struct IssuesView: View {
     }
 
     private func done(_ i: Issue) {
-        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+        Haptics.selection()
         Task { _ = await store.editIssue(i, ["status": "done"]) }
     }
 }
@@ -1010,7 +1015,7 @@ struct IssueEditor: View {
             .frame(minHeight: 46)
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(PressableStyle())
     }
 
     private func fill() {

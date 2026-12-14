@@ -23,14 +23,17 @@ Taskdesk can also send a report privately to the team (Send privately); use that
 
 ## First run (Linux or macOS, about 5 minutes)
 
-You need Node 22.18 or newer and pnpm. With nvm, run `nvm install` before `nvm use`: `.nvmrc` selects major version 22, and `nvm use` on its own can pick an older installed 22.x that is below 22.18. Check `node -v` reports 22.18 or higher. On Windows use WSL.
+You need Node 22.18 or newer and pnpm. With nvm, run `nvm install` before `nvm use`: `.nvmrc` selects major version 22, and `nvm use` on its own can pick an older installed 22.x that is below 22.18. Check `node -v` reports 22.18 or higher. On Windows use WSL: [docs/windows-wsl.md](docs/windows-wsl.md) walks you through it.
 
 ```bash
 git clone https://github.com/taskdeskdev/taskdesk && cd taskdesk
+corepack enable pnpm            # pnpm in the version package.json names
 pnpm install
 pnpm build                      # the web UI into dist/
 env -u TASKDESK_SOCKET -u TASKDESK_ADMIN_SOCKET TASKDESK_DATA=/tmp/td-dev TASKDESK_PORT=5271 TASKDESK_MOBILE=0 node server/index.ts
 ```
+
+On Linux, `pnpm install` builds `node-pty` from source (it ships no Linux build), so it needs Python 3, make and a C++ compiler: `sudo apt install build-essential python3` on Debian and Ubuntu.
 
 Open http://127.0.0.1:5271. The UI, settings and most pages work at once; agents need a model account (a Claude Code login, or another provider in Settings). `/tmp/td-dev` holds all data of this instance: delete it to start fresh. `pnpm typecheck` and `pnpm test` (about a minute) need nothing else: most issues need no Mac and no model login.
 
@@ -60,7 +63,7 @@ env -u TASKDESK_SOCKET -u TASKDESK_ADMIN_SOCKET TASKDESK_DATA=/tmp/td-test TASKD
 
 - Before starting on an issue, check its comments and open pull requests first, and leave a short comment saying you take it so nobody else duplicates the work. A claim with no PR after ~3 days is free again.
 - One topic per pull request. Describe what changes for the person who uses Taskdesk, and how you checked it.
-- Before you push: `pnpm typecheck` and `pnpm test`. CI runs both and a build, plus `pnpm licenses:check` (run it when you change dependencies) and `shellcheck -S warning scripts/*.sh` (when you change a shell script).
+- Before you push: `pnpm typecheck` and `pnpm test`. `pnpm test` gives every test file a data folder of its own under the tmp folder, never your real `~/.taskdesk`; to run one file by hand: `node --import ./server/testenv.ts --test server/x.test.ts`. CI runs both and a build, plus `pnpm licenses:check` (run it when you change dependencies) and `shellcheck -S warning` on every shell script (when you change one: `shellcheck -S warning <file>`; CI finds the scripts itself, every `*.sh` and every file with a sh or bash shebang).
 - UI changes: add a screenshot or a short video. Build with the shared parts and tokens ([docs/design-system.md](docs/design-system.md), the gallery at `#/design`); `pnpm design:check` runs in CI, and the "Design audit" workflow checks every page in a browser.
 - Keyboard first: every new action gets a key, shows it in its tooltip and is listed in the `?` help and the ⌘K palette.
 - No keys, tokens or personal data in code, tests or fixtures.

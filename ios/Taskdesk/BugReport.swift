@@ -2,7 +2,7 @@ import SwiftUI
 import UIKit
 
 // Bug reports to the Taskdesk team (docs/bug-reports.md, server/routes/reports.ts): the report sheet, the app's own
-// last errors, the screenshot, and the list of sent reports. Entry points: Settings › Report a bug, a task's menu (…),
+// last errors, the screenshot, and the list of sent reports. Entry points: Settings › Maintenance › Report a bug or share an idea, a task's menu (…),
 // and an offer card's "See it first" (TaskDetailView pickBug).
 
 // MARK: - Models
@@ -16,7 +16,7 @@ struct BugReportsPage: Codable, Equatable {
     var github: String?
     var reports: [BugReportRow]
 
-    /// Settings › Bug reports, the GitHub row.
+    /// Settings › Maintenance › Advanced, the GitHub row.
     var githubText: String {
         if let g = github, !g.isEmpty { return tr("Signed in as {name}", ["name": g]) }
         return tr("Not signed in (the agent asks when needed)")
@@ -207,6 +207,8 @@ struct BugReportSheet: View {
     @State private var showPreview = false
     @State private var busy = false
     @State private var error: String?
+    /// The phone's own performance numbers and hangs (Perf.swift, MetricKit): sent with "Errors and logs".
+    @State private var perf: [String] = []
     @FocusState private var textFocused: Bool
 
     private var image: UIImage? { request.shot.flatMap { UIImage(data: $0) } }
@@ -274,6 +276,15 @@ struct BugReportSheet: View {
                         : Host.isServer ? tr("Sending is off on the server: the report is kept there.") : tr("Sending is off in Taskdesk: the report is kept there.")))
                         .foregroundStyle(error == nil ? Color.secondary : Palette.danger)
                 }
+                if withErrors && !perf.isEmpty {
+                    Section {
+                        ForEach(perf, id: \.self) { line in
+                            Text(line).font(.caption.monospaced()).foregroundStyle(.secondary).lineLimit(4)
+                        }
+                    } header: { Text(tr("Performance")) } footer: {
+                        Text(tr("Measured by this phone, at most once a day. Goes along with Errors and logs."))
+                    }
+                }
                 Section {
                     Button { Task { await takeToGithub() } } label: {
                         Label(tr("Take it to GitHub"), systemImage: "arrow.up.forward.square")
@@ -318,6 +329,7 @@ struct BugReportSheet: View {
 
     /// Whether sending is on, and the offered report's summary and text.
     private func load() async {
+        perf = await Task.detached(priority: .userInitiated) { PerfStore.lines }.value
         guard let api = store.api else { return }
         if let data = try? await api.send("/api/bug-reports", timeout: 10),
            let page = try? JSONDecoder().decode(BugReportsPage.self, from: data) {
@@ -353,6 +365,7 @@ struct BugReportSheet: View {
         ]
         if let t = request.task { b["task"] = t }
         if withErrors { b["clientErrors"] = ErrorLog.lines }
+        if withErrors && !perf.isEmpty { b["clientPerf"] = perf }
         if let screenshot { b["screenshot"] = screenshot }
         return b
     }
@@ -453,39 +466,34 @@ struct BugReportPreview: View {
 
 // MARK: - Settings: Report a bug and the sent reports
 
-/// Settings › Bug reports: the Report a bug row, GitHub, and one row that opens the person's sent reports.
+/// Settings › Maintenance › Bug reports: the Report a bug or share an idea row, and one row that opens the person's sent
+/// reports.
 struct BugReportsSection: View {
     @EnvironmentObject var store: Store
     @State private var page: BugReportsPage?
     @State private var request: BugReportRequest?
+    private typealias C = SettingsTree.Care
 
     var body: some View {
         Section {
             Button { request = BugReportRequest(task: nil, offer: nil, shot: Screenshot.capture()) } label: {
                 HStack {
-                    Label(tr("Report a bug"), systemImage: "ladybug")
+                    Label(tr(C.report), systemImage: "ladybug")
                     Spacer()
                     Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(.tertiary)
                 }
             }
             .foregroundStyle(Palette.ink)
-            if let page {
-                HStack {
-                    Text("GitHub")
-                    Spacer()
-                    Text(page.githubText).foregroundStyle(.secondary).multilineTextAlignment(.trailing)
-                }
-            }
             if let reports = page?.reports, !reports.isEmpty {
                 NavigationLink { BugReportsList(reports: reports) } label: {
                     HStack {
-                        Text(tr("Show all reported bugs"))
+                        Text(tr(C.showReports))
                         Spacer()
                         Text("\(reports.count)").foregroundStyle(.secondary)
                     }
                 }
             }
-        } header: { Text(tr("Bug reports")) } footer: {
+        } header: { Text(tr(C.bugReports)) } footer: {
             Text(tr("A bug or an idea: best taken to GitHub, where an agent opens the issue and, when it can, the fix. Or sent privately to the Taskdesk team. You see what leaves before it does."))
         }
         .task { await load() }
@@ -547,24 +555,24 @@ struct BugReportsList: View {
     }
 }
 
-// MARK: - Behavior: offers on errors
+// MARK: - Care › Advanced: offers on errors
 
-/// Settings › Behavior: "Offer bug reports on errors" (the person's own setting on the server, `bugOffers`).
-struct BugOffersSection: View {
+/// Settings › Maintenance › Advanced: "Offer a report when Taskdesk hits an error" (the person's own setting on the
+/// server, `bugOffers`). Rows only: they sit in Care's Advanced section.
+struct BugOfferRows: View {
     @EnvironmentObject var store: Store
-    @State private var on: Bool?
-    @State private var error: String?
+    @Binding var error: String?
+    @State private var page: BugReportsPage?
+    private typealias C = SettingsTree.Care
 
     var body: some View {
-        Section {
-            if let on {
-                Toggle(tr("Offer bug reports on errors"), isOn: Binding(get: { on }, set: { v in Task { await set(v) } }))
+        Group {
+            if let page {
+                Toggle(tr(C.offerReport), isOn: Binding(get: { page.offers }, set: { v in Task { await set(v) } }))
                     .tint(Palette.live)
             } else {
-                HStack { Text(tr("Offer bug reports on errors")); Spacer(); ProgressView().controlSize(.small) }
+                HStack { Text(tr(C.offerReport)); Spacer(); ProgressView().controlSize(.small) }
             }
-        } header: { Text(tr("Bug reports")) } footer: {
-            Text(error ?? tr("On (default): when a task ends in an error of Taskdesk itself, a card asks whether to send a report to the Taskdesk team. Nothing leaves without your tap. Your own setting, on all your devices."))
         }
         .task { await load() }
     }
@@ -572,20 +580,19 @@ struct BugOffersSection: View {
     private func load() async {
         guard let api = store.api, let data = try? await api.send("/api/bug-reports", timeout: 10),
               let p = try? JSONDecoder().decode(BugReportsPage.self, from: data) else { return }
-        on = p.offers
+        page = p
     }
 
     /// Instant: the switch moves at once; a failed call moves it back and shows the error.
     private func set(_ v: Bool) async {
-        guard let api = store.api else { return }
-        let before = on
-        on = v
+        guard let api = store.api, let before = page?.offers else { return }
+        page?.offers = v
         error = nil
         do {
             let data = try await api.send("/api/settings/bug-offers", method: "POST", body: ["on": v], timeout: 15)
-            if let r = try? JSONSerialization.jsonObject(with: data) as? [String: Any], let now = r["on"] as? Bool { on = now }
+            if let r = try? JSONSerialization.jsonObject(with: data) as? [String: Any], let now = r["on"] as? Bool { page?.offers = now }
         } catch {
-            on = before
+            page?.offers = before
             self.error = error.localizedDescription
         }
     }

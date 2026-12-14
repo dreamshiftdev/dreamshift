@@ -16,9 +16,11 @@ data class Dock(
     val proposal: ChatEvent? = null,
     /** The open done card, only when nothing else is open. */
     val done: ChatEvent? = null,
+    /** The decision stack whose cards wait (Stack.kt), only when no question is open. */
+    val stack: ChatEvent? = null,
 ) {
     /** The one card the dock draws. */
-    val card: ChatEvent? get() = ask ?: proposal ?: done
+    val card: ChatEvent? get() = ask ?: stack ?: proposal ?: done
 }
 
 object Cards {
@@ -27,9 +29,10 @@ object Cards {
     fun askIsOpen(e: ChatEvent): Boolean =
         e.kind == "ask" && e.answered != true && e.closed == null && e.hidden == null && e.deciding != true
 
-    /** A person's message that moves the work on: not a question only (wait), not an Explain, not one the agent only answered. */
+    /** A person's message that moves the work on: not a question only (wait), not an Explain, not one the agent only answered,
+     *  not a voice message in which nothing was said (the service gives it to nobody). */
     fun movesOn(e: ChatEvent): Boolean =
-        e.kind == "user" && e.hidden == null && (e.by == "person" || e.by == "coordinator" || e.handover == true) && e.explain != true && e.asks != true && e.mode != "wait"
+        e.kind == "user" && e.hidden == null && (e.by == "person" || e.by == "coordinator" || e.handover == true) && e.explain != true && e.asks != true && e.mode != "wait" && e.voice?.state != "empty"
 
     fun openDoneOf(events: List<ChatEvent>): ChatEvent? {
         for (e in events.asReversed()) {
@@ -67,6 +70,7 @@ object Cards {
         val byVoice = voiceAnswered(events)
         val open = events.filter { askIsOpen(it) && it.id !in byVoice }
         open.lastOrNull { it.proposal == null }?.let { return Dock(ask = it) }
+        Stacks.openStack(events)?.let { return Dock(stack = it) }
         open.lastOrNull { it.proposal != null && proposalShown(it.proposal, me) }?.let { return Dock(proposal = it) }
         return Dock(done = openDoneOf(events))
     }
@@ -144,7 +148,7 @@ object Cards {
         val waiting = mutableListOf<ChatEvent>()
         for (e in events) {
             if (e.hidden != null) continue
-            if (e.kind == "ask" && e.answered == true && e.closed == null && e.proposal == null) waiting += e
+            if (e.kind == "ask" && e.answered == true && e.byOrchestrator != true && e.closed == null && e.proposal == null) waiting += e
             else if (byPerson(e) && waiting.isNotEmpty()) {
                 // A side question the card stayed open for (stamped `asks`) answers no card: the pick after it does.
                 val left = mutableListOf<ChatEvent>()
@@ -209,7 +213,8 @@ object Cards {
     fun sentAfterCard(events: List<ChatEvent>, cardId: String): Int {
         val at = events.indexOfFirst { it.id == cardId }
         if (at < 0) return 0
-        return events.drop(at + 1).count { it.kind == "user" && it.hidden == null && (it.by == "person" || it.by == "coordinator") && it.voice?.state != "empty" }
+        // A question on a card (`cardQ`, CardQA.kt) shows inside the card with its answer: it folds nothing.
+        return events.drop(at + 1).count { it.kind == "user" && it.hidden == null && (it.by == "person" || it.by == "coordinator") && it.voice?.state != "empty" && it.cardQ == null }
     }
 
     /** Whether the open card shows as its folded line. `fold`: a card folded at once by a tap on this phone (an

@@ -7,6 +7,7 @@
 // everything edits in place, no dialogs. Keys on this page: C new issue, J/K move, ↵ open, S status, P priority,
 // A start with an agent, M give it to me, F Mine/All/Agents, X done, ⌫ delete (Z undo), V board/list, / search, Esc close.
 // The open to-dos of done cards are issues assigned to me (server/issues.ts `syncCardTodos`): ticking one ticks its card.
+import { ariaKeys } from "./keys.ts";
 import { DatePick, TimePick } from "./DatePick.tsx";
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type DragEvent, type ReactNode } from "react";
 import { agoText } from "./ago.ts";
@@ -22,7 +23,7 @@ import { RadioGroup, RadioGroupItem } from "./components/ui/radio-group.tsx";
 import { Popover, PopoverAnchor, PopoverContent, PopoverTrigger } from "./components/ui/popover.tsx";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger, menuItem } from "./components/ui/dropdown-menu.tsx";
 import { needsYou } from "./view.ts";
-import { LANES, STATUS_NAMES, PRIORITY_NAMES, WHO, NO_LABEL, ORDER_FIELDS, PROPS, DEFAULT_GROUP, FIXED_KEYS, addFieldsFor, byDone, cleanGroupBy, cleanHidden, cleanOrderDir, cleanOrderField, cleanWho, displayChanged, doneLast, dropFields, groupingsFor, groupIssues, hasDirection, nextGroupBy, orderSorter, recentEnough, uniqueOrder, DONE_WINDOWS, DEFAULT_DONE_WINDOW, doneWindowMs, doneWindowOf, type DoneWindow, type GroupBy, type Layout, type OrderDir, type OrderField, type Prop, dropInto, issueBack, issueChangeText, laneOf, lanesFor, matches, nextWho, quickAddHow, shownFor, type AddTarget, type LaneId, type Who } from "./issues.ts";
+import { LANES, STATUS_NAMES, PRIORITY_NAMES, WHO, NO_LABEL, ORDER_FIELDS, PROPS, DEFAULT_GROUP, FIXED_KEYS, addFieldsFor, byDone, cleanGroupBy, cleanHidden, cleanOrderDir, cleanOrderField, cleanWho, displayChanged, doneLast, dropFields, existingGroup, groupingsFor, groupIssues, hasDirection, nextGroupBy, orderSorter, recentEnough, uniqueOrder, DONE_WINDOWS, DEFAULT_DONE_WINDOW, doneWindowMs, doneWindowOf, type DoneWindow, type GroupBy, type Layout, type OrderDir, type OrderField, type Prop, dropInto, issueBack, issueChangeText, laneOf, lanesFor, matches, nextWho, quickAddHow, shownFor, type AddTarget, type LaneId, type Who } from "./issues.ts";
 import { GROUP_COLORS, REMIND_STEPS, dueLabel, hasTime, remindLabel } from "./todos.ts";
 import { NEW_TODO, TODOS_EVENT } from "./Todos.tsx";
 import { record, undoable } from "./undo.ts";
@@ -548,6 +549,7 @@ export function IssuesPage({ tasks, multi, onOpenTask, flash, onBack, side = fal
   useEffect(() => {
     const typing = () => isTyping();
     const on = (e: KeyboardEvent) => {
+      if (e.isComposing) return;
       // Display's own keys while it is open (each shows in its row's tooltip): G grouping, O ordering, R direction, 0 back
       // to the defaults; V, F and D as on the page, also with the focus inside it (Esc: Radix closes it). Not while one
       // of its dropdowns is open or the focus is in a field.
@@ -608,7 +610,7 @@ export function IssuesPage({ tasks, multi, onOpenTask, flash, onBack, side = fal
       if (k === "/") return take(), searchRef.current?.focus();
       if (k === "v") return take(), setView((v) => (v === "board" ? "list" : "board"));
       if (k === "f") return take(), setWho(nextWho);
-      if (k === "d" || k === "o") return take(), setOrderOpen((o) => !o);
+      if (k === "d") return take(), setOrderOpen((o) => !o);
       if (!i) return;
       if (k === "Enter") return take(), setOpen(i.id);
       if (k === "s") return take(), void edit(i, { status: STATUS_ORDER[(STATUS_ORDER.indexOf(i.status) + 1) % 5] });
@@ -656,12 +658,13 @@ export function IssuesPage({ tasks, multi, onOpenTask, flash, onBack, side = fal
   /** A drop on a board grouped by status, priority, label or group: the card takes the column's value (a label column
    *  swaps the label it came from); inside its own column it only moves under Ordering › Manual. */
   const dropInCol = (i: Issue, col: string, before: string | null) => {
-    const list = (cols.find((c) => c.id === col)?.items ?? []).filter((x) => x.id !== i.id);
+    const column = cols.find((c) => c.id === col);
+    const list = (column?.items ?? []).filter((x) => x.id !== i.id);
     const at = before ? list.findIndex((x) => x.id === before) : list.length;
     const prev = list[at - 1]?.order;
     const next = list[at]?.order;
     const ord = prev === undefined && next === undefined ? i.order : prev === undefined ? next! - 1 : next === undefined ? prev + 1 : (prev + next) / 2;
-    const f = dragFrom === null ? null : dropFields(i, boardBy, dragFrom, col);
+    const f = dragFrom === null ? null : dropFields(i, boardBy, dragFrom, col, column?.target.kind === "label" ? column.target.label : col);
     if (!f) {
       if (orderBy !== "manual") return flash(tr("To drag into your own order, pick Display › Ordering › Manual · D"));
       return void edit(i, { order: ord });
@@ -1079,8 +1082,8 @@ export function IssuesPage({ tasks, multi, onOpenTask, flash, onBack, side = fal
         {/* A click anywhere on the box puts the focus into its field. */}
         <div className="is-search" onMouseDown={(e) => e.target !== searchRef.current && (e.preventDefault(), searchRef.current?.focus())}>
           <I.search />
-          <Input bare ref={searchRef} value={q} onChange={(e) => setQ(e.target.value)} placeholder={tr("Search")} aria-label={tr("Search to-dos")} />
-          {!q && <Kbd>/</Kbd>}
+          <Input bare ref={searchRef} value={q} onChange={(e) => setQ(e.target.value)} placeholder={tr("Search")} aria-label={tr("Search to-dos")} aria-keyshortcuts={ariaKeys("/")} />
+          {!q && <Kbd hint>/</Kbd>}
         </div>
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
@@ -1122,7 +1125,7 @@ export function IssuesPage({ tasks, multi, onOpenTask, flash, onBack, side = fal
         ))}
         {(data?.issues ?? []).some((i) => !i.group) && <GroupChip on={group === "none"} onClick={() => setGroup("none")} label={tr("No group")} />}
         </div>
-        <NewGroup onDone={(g) => g && setGroup(g.id)} onError={flash} multi={multi} />
+        <NewGroup groups={groups} onDone={(g) => g && setGroup(g.id)} onError={flash} multi={multi} />
       </div>
       <QuickAdd inputRef={addRef} onAdd={add} groupName={groupOf(group)?.name} />
       <div className="is-body">
@@ -1260,7 +1263,7 @@ function GroupChip({ on, onClick, label, color, tip }: { on: boolean; onClick: (
   );
 }
 
-function NewGroup({ onDone, onError, multi }: { onDone: (g: IssueGroup | null) => void; onError: (m: string) => void; multi: boolean }) {
+function NewGroup({ groups, onDone, onError, multi }: { groups: IssueGroup[]; onDone: (g: IssueGroup | null) => void; onError: (m: string) => void; multi: boolean }) {
   const tr = useT();
   const [on, setOn] = useState(false);
   const [name, setName] = useState("");
@@ -1275,6 +1278,8 @@ function NewGroup({ onDone, onError, multi }: { onDone: (g: IssueGroup | null) =
     setOn(false);
     setName("");
     if (!n) return onDone(null);
+    const existing = existingGroup(groups, n);
+    if (existing) return onDone(existing);
     undoable(tr("Made the group “{name}”", { name: n }), () => api.addIssueGroup({ name: n }), (g) => api.deleteIssueGroup(g.id).then(reloadTodos)).then(onDone, (e: Error) => onError(e.message));
   };
   return (
@@ -1287,6 +1292,7 @@ function NewGroup({ onDone, onError, multi }: { onDone: (g: IssueGroup | null) =
       onChange={(e) => setName(e.target.value)}
       onBlur={save}
       onKeyDown={(e) => {
+        if (e.nativeEvent.isComposing) return;
         if (e.key === "Enter") {
           // Handled here: the app must not also take this Enter (it would open a reply box behind this page).
           e.preventDefault();
@@ -1320,7 +1326,9 @@ function QuickAdd({ inputRef, onAdd, groupName }: { inputRef: React.RefObject<HT
         onChange={(e) => setV(e.target.value)}
         placeholder={groupName ? tr("New to-do in {group}… we sort and tag it for you", { group: groupName }) : tr("New to-do… we sort and tag it for you")}
         aria-label={tr("New to-do")}
+        aria-keyshortcuts={ariaKeys("C")}
         onKeyDown={(e) => {
+          if (e.nativeEvent.isComposing) return;
           if (e.key === "Enter") {
             e.preventDefault();
             go(e.metaKey || e.ctrlKey ? "agent" : e.shiftKey ? "me" : "backlog");
@@ -1340,7 +1348,7 @@ function QuickAdd({ inputRef, onAdd, groupName }: { inputRef: React.RefObject<HT
           </Button>
         </span>
       ) : (
-        <Kbd className="is-add-key">C</Kbd>
+        <Kbd hint className="is-add-key">C</Kbd>
       )}
     </div>
   );
@@ -1543,16 +1551,21 @@ function Detail({
                 onBlur={(e) => {
                   setNewGroup(false);
                   const n = e.target.value.trim();
-                  if (n)
-                    undoable(tr("Made the group “{name}”", { name: n }), () => api.addIssueGroup({ name: n }), (g) => api.deleteIssueGroup(g.id).then(reloadTodos)).then(
-                      (ng) => {
-                        onReload();
-                        void onEdit({ group: ng.id });
-                      },
-                      (err: Error) => flash(err.message),
-                    );
+                  if (n) {
+                    const existing = existingGroup(data.groups, n);
+                    if (existing) void onEdit({ group: existing.id });
+                    else
+                      undoable(tr("Made the group “{name}”", { name: n }), () => api.addIssueGroup({ name: n }), (g) => api.deleteIssueGroup(g.id).then(reloadTodos)).then(
+                        (ng) => {
+                          onReload();
+                          void onEdit({ group: ng.id });
+                        },
+                        (err: Error) => flash(err.message),
+                      );
+                  }
                 }}
                 onKeyDown={(e) => {
+                  if (e.nativeEvent.isComposing) return;
                   if (e.key === "Enter") (e.preventDefault(), (e.target as HTMLInputElement).blur());
                   if (e.key === "Escape") {
                     e.stopPropagation();

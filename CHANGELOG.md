@@ -4,7 +4,45 @@ What changed for the person who uses Taskdesk. Versions follow [semantic version
 
 ## Unreleased
 
+- Mail from a no-reply address (no-reply@, donotreply@ …) is no longer greeted as "No" in drafts and snippets.
+- Changed files show for a repository whose git config sets diff.noprefix or diff.mnemonicPrefix.
+- Security: every Taskdesk server requires a task's own token when an engine opens its MCP tools, including on a server with one person. Reported by Iyinoluwa Akinpelumi.
+- Security: on a server with several people, only the person adds or removes connectors, changes their keys, starts their sign-ins and edits their folder rules in Settings › Connectors; a task's agent can no longer do it through the API. Finishing a sign-in by pasting its address is the person's only too, and opens only an address a sign-in came back to (with its code). Reported by Iyinoluwa Akinpelumi.
+- Security: on a server, a connection an agent opens to the service's own unix sockets counts as the agent's, also on a single-user server where agents run as the service's user: it no longer acts as the person on the admin socket, and its own X-Forwarded-For no longer makes it a request from another device. Reported by Iyinoluwa Akinpelumi.
+- Security: the connector gateway refreshes a sign-in only at the token endpoint it signed in with, never where a server's changed metadata points, and sends codes, refresh tokens and client secrets only over https (or to this machine). The secret of your own OAuth app is read from the key store at each refresh, so a rotated one counts, and is no longer copied into the sign-in. `taskdesk secret get` no longer prints the kit's own link to Taskdesk or the gateway's key. Reported by Iyinoluwa Akinpelumi.
+- Security: on a server with several people, an Inbox conversation stays its owner's alone also once they wrote in it: it no longer shows in teammates' task lists or live updates. Reported by Iyinoluwa Akinpelumi.
+- Security: an Excel or PowerPoint file shown in a file preview is read in time in step with its size, so a crafted file can no longer keep the service busy. Reported by @digvijay2003.
+- Backups: restoring a server's backup on a new server gives each person's home and the service's folders the user ids they have there, so a home can no longer end up owned by another person when people were added in another order. A home whose person is not on the new server yet stays locked until they are added. Reported by Deepanshu Udhwani (@deepanshu1422).
+- A task whose session was lost just before a restart picks up where it was, instead of sending its first message again.
+- A scheduled run or Run now no longer starts while the task's own turn waits for room on a computer.
+- Night use, a Bot's weekly budget and month totals count in each person's own time zone, not the server's.
+- Cards name sites like gmx.de, web.de, abc.net.au or u-tokyo.ac.jp by their own name, on the web, iPhone and Android.
+- A connector name with capitals, dots or underscores is refused when it is added, instead of being saved and then refused by the gateway.
+- The phone app sets Taskdesk up on its own, like the desktop app: a fresh app asks whether you have a server, creates one at Hetzner, DigitalOcean, Vultr or Akamai with your API token, shows the install live and joins it. Any Taskdesk code pairs the phone now, also the setup code of a new server. Then the welcome tour (name, model, GitHub by device code) and the setup session with its checklist run on the phone; what only a computer can do says so and shows a join code for the desktop app.
+- Tailscale goes: this is the last release that supports it. From the next release on the Taskdesk network is the only way your computers and phones reach a server. A device that still connects over Tailscale shows a banner now; join the Taskdesk network on it with a code from Settings › Places › Taskdesk network on a device that is in already (on the server: `sudo taskdesk-join`). `doctor-server.sh` warns on a server Taskdesk still reaches over Tailscale. Tailscale itself may stay on your machine for anything else (SSH, other services).
+- A task no longer stays stuck in Working when the orchestrator returns a malformed decision or fails after a turn; it settles into Needs you so you can see the reply and continue.
+- iPhone: Settings › Profile shows your name in its field also when the page opens before the app has heard back from the server.
+- Shared servers: mail servers and a custom speech address are also refused when an internal address is written in an older IPv6 form (IPv4-compatible, IPv4-translated, NAT64, 6to4, Teredo), and the IPv4 ranges 192.0.0.0/24 and 198.18.0.0/15 count as internal too. Reported by @Devil1716.
+- Security: the Inbox reads an HTML mail in time in step with its size, so a crafted mail can no longer keep the service busy while it syncs. A hidden tracking image no longer hides the text up to the next italic word. Reported by @digvijay2003.
+- Passwords: an item saved through the Passwords API can no longer take the name of a connector's sign-in, of Taskdesk's own services or of the kit's own keys, the same names `taskdesk secret set` refuses. Reported by Ahnaf Samin (github.com/saminista7).
+- Connectors: removing a connector removes its server sign-in too, and a connector added again under the same name at another address starts without a sign-in; the gateway never sends a sign-in to another address than the one it was made at. Reported by @YasserShkeir.
+
+## 0.4.1 (2026-12-12)
+
 - Shared servers: folder checks (new task, terminal, webhook, folder picker) follow symlinks to where a folder really is, so a link in your home that points out of it counts as outside. The WhatsApp chat reads its threads.md only from inside your home. Reported by @PowerTonic.
+- Security: a task's internal session state, including the token its agent uses to reach Taskdesk, is no longer part of any answer or live update the service sends; on a server with several people, others who could read a task could see it before. Reported by Mohamed Elwan.
+- Shared servers: files a person controls (a folder's README for the Auto folder pick, media and attachments the messengers send, git metadata, uploads a message names, a bug report's screenshot) are read by the service without following a link out of place and without hanging on a special file. An upload named in a message reaches a task only when it belongs to the task's owner or to the person who wrote it.
+- Shared servers: only the person approves a command for their computer, moves a task there or turns on "Use my computer for tasks"; agents can no longer do it for them. Agents can no longer add people to a Bot's team. A note another task's agent sends with a next step is labelled as its note, and that agent cannot open side chats in someone's task. Inbox conversations show only to their owner.
+- Settings, providers, Claude accounts, protected connectors and the phone/browser notification lists keep a file that does not read (cut off, damaged) aside instead of saving over it and starting over.
+- Passwords: a vault whose name gives another vault's id is refused instead of replacing it.
+- The chat keeps the next event after an interrupted log write.
+- Codex and Antigravity: files dropped into a message are copied to the owner too, and a reply while such a turn works waits for the next turn.
+- A long sentence right after a file path no longer ends the turn.
+- An agent's request no longer becomes invalid when a tool's output is cut in the middle of an emoji.
+- Server browser: an out-of-memory kill ends one tab, not every Chrome.
+- Backups: `/srv/taskdesk/secrets` is backed up by default, and BACKUP_TIME accepts '07:30' and 7:30.
+- Inbox: Gmail threads a sync could not finish within its quota are kept for the next run.
+- Connectors: a fixed header of a catalog connector stays as it is; only secret ones become placeholders.
 
 ## 0.4.0 (2026-12-11)
 

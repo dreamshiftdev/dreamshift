@@ -41,7 +41,7 @@ struct Markdown: View {
     static func blocks(_ text: String) -> [Block] {
         let key = text as NSString
         if let hit = parsed.object(forKey: key) { return hit.value }
-        let b = parse(text)
+        let b = Perf.interval("markdown") { parse(text) }
         parsed.setObject(Box(b), forKey: key)
         return b
     }
@@ -166,7 +166,7 @@ struct Markdown: View {
     static func inline(_ s: String) -> AttributedString {
         let key = s as NSString
         if let hit = inlined.object(forKey: key) { return hit.value }
-        let a = renderInline(s)
+        let a = Perf.interval("markdown inline") { renderInline(s) }
         inlined.setObject(Box(a), forKey: key)
         return a
     }
@@ -298,7 +298,7 @@ private struct CopyLineView: View {
 
     private func copy() {
         UIPasteboard.general.string = line.code
-        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+        Haptics.light()
         copied = true
         Task { try? await Task.sleep(for: .seconds(1.2)); copied = false }
     }
@@ -334,7 +334,7 @@ private struct CodeBlock: View {
 
     private func copy() {
         UIPasteboard.general.string = text
-        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+        Haptics.light()
         copied = true
         Task { try? await Task.sleep(for: .seconds(1.2)); copied = false }
     }
@@ -613,7 +613,7 @@ private struct CardQuote: View {
                 BlocksView(blocks: blocks).foregroundStyle(Palette.ink)
                 Button {
                     UIPasteboard.general.string = plain
-                    UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                    Haptics.light()
                     copied = true
                     Task { try? await Task.sleep(for: .seconds(1.2)); copied = false }
                 } label: {

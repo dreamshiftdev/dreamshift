@@ -38,8 +38,12 @@ export function linkPlace(url: string): string {
   }
 }
 
+/** Second-level labels that are part of a country's suffix (co.uk, com.au, ac.jp), not a site's name. A short name
+ *  alone is not enough: web.de, gmx.de and x.ai are sites. The same list is in the iPhone and Android apps. */
+const SUFFIX_SECOND = new Set(['ac', 'co', 'com', 'edu', 'gob', 'gov', 'ltd', 'mil', 'ne', 'net', 'nhs', 'or', 'org', 'plc', 'sch']);
+
 /** The site's own name for a link row's icon and its label when the link has none: "stripe" for
- *  dashboard.stripe.com, "bbc" for www.bbc.co.uk. */
+ *  dashboard.stripe.com, "bbc" for www.bbc.co.uk, "gmx" for mail.gmx.de. */
 export function siteOf(url: string): string {
   let host = '';
   try {
@@ -49,7 +53,7 @@ export function siteOf(url: string): string {
   }
   const parts = host.split('.');
   if (parts.length < 2 || /^\d+$/.test(parts[parts.length - 1])) return host;
-  const i = parts.length >= 3 && parts[parts.length - 2].length <= 3 && parts[parts.length - 1].length === 2 ? parts.length - 3 : parts.length - 2;
+  const i = parts.length >= 3 && SUFFIX_SECOND.has(parts[parts.length - 2]) && parts[parts.length - 1].length === 2 ? parts.length - 3 : parts.length - 2;
   return parts[i];
 }
 
@@ -72,6 +76,15 @@ export function fieldsReply(fields: { label: string }[], values: string[]): stri
       return v.includes('\n') ? `${f.label}:\n${v.split('\n').map((l) => `  ${l}`).join('\n')}` : `${f.label}: ${v}`;
     })
     .join('\n');
+}
+
+/** An option's reply with the card's filled-in fields in front (ask_user `fields` + `options`): a value the person typed
+ *  must reach the agent whichever button they press. Empty fields are left out; no filled field: the reply as it is. */
+export function replyWithFields(fields: { label: string }[] | undefined, values: string[], reply: string): string {
+  if (!fields?.length) return reply;
+  const filled = fields.map((f, i) => ({ f, v: values[i] ?? '' })).filter((x) => x.v.trim());
+  if (!filled.length) return reply;
+  return `${fieldsReply(filled.map((x) => x.f), filled.map((x) => x.v))}\n${reply}`;
 }
 
 /** URLs already shown as link rows in a card's markdown (trailing slash stripped), so LinkChips does not repeat them. */

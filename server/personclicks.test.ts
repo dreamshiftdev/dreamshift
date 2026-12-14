@@ -38,7 +38,7 @@ const work = (title: string) => store.createTask({ prompt: `Do: ${title}`, cwd: 
 const reply = (c: Ctx, id: string, text: string, askId: string) => callApi(c, 'POST', `/api/tasks/${id}/reply`, { text, mode: 'continue', askId });
 const settle = () => new Promise((r) => setTimeout(r, 80));
 
-test('a Mac card: the agent cannot approve it (once or always), nor run its command; the person can', async () => {
+test('a Mac card: the agent cannot answer it (once, always or no), nor run its command; the person can', async () => {
   const t = work('Mac step');
   const own = agent(t.id);
   const c = mc.askMacCard(t.id, 'Check macOS', { label: 'Command', command: 'sw_vers', where: 'mac' }, true);
@@ -53,11 +53,13 @@ test('a Mac card: the agent cannot approve it (once or always), nor run its comm
   assert.equal(r.status, 200, JSON.stringify(r.body));
   assert.equal(mc.macAuto('ann').on, true);
   mc.setMacAuto('ann', false);
-  // The person's click on a card command still works; an agent may still say no on the person's behalf.
+  // The person's click on a card command still works; saying no is the person's click too (master refuses every
+  // agent answer on a Mac card).
   const c2 = mc.askMacCard(t.id, 'Check macOS', { label: 'Command', command: 'sw_vers', where: 'mac' }, true);
   assert.equal((await callApi(ann, 'POST', `/api/tasks/${t.id}/card-command`, { askId: c2.id, index: 0 })).status, 200);
   const c3 = mc.askMacCard(t.id, 'Check macOS', { label: 'Command', command: 'sw_vers', where: 'mac' }, true);
-  assert.equal((await reply(own, t.id, 'mac-no', c3.id)).status, 200);
+  assert.equal((await reply(own, t.id, 'mac-no', c3.id)).status, 403);
+  assert.equal((await reply(ann, t.id, 'mac-no', c3.id)).status, 200);
   await settle();
 });
 
@@ -127,7 +129,7 @@ test('an Inbox conversation is only its owner’s, listed or not', async () => {
   const ids = (p: string | null) => store.tasksFor(p).map((x) => x.id);
   assert.ok(!ids('bob').includes(t.id));
   store.updateTask(t.id, { listed: true });
-  assert.ok(store.isOwnerOnly(store.getTask(t.id)));
+  assert.ok(store.ownerOnlyTask(store.getTask(t.id)));
   assert.ok(ids('ann').includes(t.id), 'its owner sees it once listed');
   assert.ok(!ids('bob').includes(t.id), 'nobody else, also once listed');
   const bob: Ctx = { person: 'bob', actor: { kind: 'person', person: 'bob' } };

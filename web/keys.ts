@@ -34,6 +34,9 @@ export function keyText(text: string, mac = IS_MAC): string {
 }
 
 const ATTRS = ['data-tip', 'title', 'aria-label', 'placeholder'];
+const MAC_KEY = /[⌃⌘⌥⇧]/;
+/** Text that is the person's or an agent's own (Markdown, code, fields): never translated. */
+const SKIP = '.md, .markdown, pre, code, textarea, [contenteditable]';
 
 function fixAttrs(el: Element) {
   for (const a of ATTRS) {
@@ -76,23 +79,54 @@ function fixTree(root: Element) {
  */
 export function localizeKeys(root: Element = document.body, mac = IS_MAC): () => void {
   if (mac || typeof MutationObserver === 'undefined') return () => {};
-  const skip = (n: Node) => !!(n instanceof Element ? n : n.parentElement)?.closest('.md, .markdown, pre, code, textarea, [contenteditable]');
+  const skip = (n: Node) => !!(n instanceof Element ? n : n.parentElement)?.closest(SKIP);
   fixTree(root);
+  // Cheap tests first: most records (streamed chat text, React's attribute updates) carry no Mac key symbol at all, and
+  // a parent with many added children is looked up once per batch, not once per child.
   const obs = new MutationObserver((list) => {
+    const skipped = new Map<Node, boolean>();
+    const skipOf = (n: Node) => {
+      let v = skipped.get(n);
+      if (v === undefined) skipped.set(n, (v = skip(n)));
+      return v;
+    };
     for (const m of list) {
-      if (skip(m.target)) continue;
-      if (m.type === 'attributes') fixAttrs(m.target as Element);
-      else if (m.type === 'characterData') {
-        if (inKbd(m.target)) fixText(m.target as Text);
-      } else {
+      if (m.type === 'attributes') {
+        const v = (m.target as Element).getAttribute(m.attributeName ?? '');
+        if (v && MAC_KEY.test(v) && !skipOf(m.target)) fixAttrs(m.target as Element);
+      } else if (m.type === 'characterData') {
+        if (MAC_KEY.test((m.target as Text).data) && inKbd(m.target) && !skipOf(m.target)) fixText(m.target as Text);
+      } else if (m.addedNodes.length && !skipOf(m.target)) {
         for (const n of m.addedNodes) {
           if (n instanceof Element) {
-            if (!skip(n)) fixTree(n);
-          } else if (n instanceof Text && inKbd(n)) fixText(n);
+            if (!n.matches(SKIP)) fixTree(n);
+          } else if (n instanceof Text && MAC_KEY.test(n.data) && inKbd(n)) fixText(n);
         }
       }
     }
   });
   obs.observe(root, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ATTRS });
   return () => obs.disconnect();
+}
+
+const ARIA_MOD: Record<string, (mac: boolean) => string> = { '⌃': () => 'Control', '⌘': (mac) => (mac ? 'Meta' : 'Control'), '⌥': () => 'Alt', '⇧': () => 'Shift' };
+const ARIA_MOD_ORDER = ['Control', 'Alt', 'Shift', 'Meta'];
+const ARIA_KEY: Record<string, string> = { '↵': 'Enter', esc: 'Escape', '↑': 'ArrowUp', '↓': 'ArrowDown', '←': 'ArrowLeft', '→': 'ArrowRight', '⌫': 'Backspace', '⇥': 'Tab', space: 'Space' };
+
+/**
+ * A key hint the app shows ("⇧⌘I", "⌘↵", "esc", "E", 3) as the value of aria-keyshortcuts ("Shift+Meta+I" on the
+ * Mac, "Control+Shift+I" elsewhere; "Escape", "E", "3"), so a control whose key cap is hidden from screen readers
+ * (`<Kbd hint>`) still tells them its key. Modifiers first (Control, Alt, Shift, Meta), then the key as
+ * KeyboardEvent.key names it. Nothing (undefined) for no hint (false, null, ""), a modifier alone or text that is no
+ * single key ("1–9", a sequence like the palette's "G T" or "⇧ D, I"): then the attribute is left out. Modifiers
+ * may stand apart ("⇧ ⌘ E", the palette's way). Tested in keys.test.ts.
+ */
+export function ariaKeys(hint: string | number | false | null | undefined, mac = IS_MAC): string | undefined {
+  if (hint === false || hint === null || hint === undefined) return undefined;
+  const m = /^((?:(?:[⌃⌘⌥⇧]|Ctrl\+) ?)*)(.+)$/.exec(String(hint).trim());
+  if (!m) return undefined;
+  const mods = [...new Set([...m[1].replace(/Ctrl\+/g, '⌃').replace(/ /g, '')].map((c) => ARIA_MOD[c](mac)))].sort((a, b) => ARIA_MOD_ORDER.indexOf(a) - ARIA_MOD_ORDER.indexOf(b));
+  const raw = m[2];
+  const key = ARIA_KEY[raw] ?? ARIA_KEY[raw.toLowerCase()] ?? ([...raw].length === 1 && !/[⌃⌘⌥⇧\s–-]/.test(raw) ? raw.toUpperCase() : /^F(?:[1-9]|1[0-2])$/.test(raw) ? raw : '');
+  return key ? [...mods, key].join('+') : undefined;
 }

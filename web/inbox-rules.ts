@@ -269,14 +269,20 @@ export const sourceName = (s: Pick<InboxSource, "channel" | "account" | "label">
 export type ShownMessage = InboxMessage & { depth: 0 | 1 };
 export function threadOrder(messages: InboxMessage[]): ShownMessage[] {
   const ids = new Set(messages.map((m) => m.id));
+  const byTime = (a: InboxMessage, b: InboxMessage) => a.at - b.at;
   const roots = messages.filter((m) => !m.reply || !ids.has(m.reply) || m.reply === m.id);
   const kids = new Map<string, InboxMessage[]>();
   for (const m of messages) if (m.reply && ids.has(m.reply) && m.reply !== m.id) kids.set(m.reply, [...(kids.get(m.reply) ?? []), m]);
   const out: ShownMessage[] = [];
-  for (const r of [...roots].sort((a, b) => a.at - b.at)) {
-    out.push({ ...r, depth: 0 });
-    for (const k of (kids.get(r.id) ?? []).sort((a, b) => a.at - b.at)) out.push({ ...k, depth: 1 });
-  }
+  const seen = new Set<string>();
+  const visit = (m: InboxMessage, depth: 0 | 1) => {
+    if (seen.has(m.id)) return;
+    seen.add(m.id);
+    out.push({ ...m, depth });
+    for (const k of [...(kids.get(m.id) ?? [])].sort(byTime)) visit(k, 1);
+  };
+  for (const r of [...roots].sort(byTime)) visit(r, 0);
+  for (const m of [...messages].sort(byTime)) visit(m, 0);
   return out;
 }
 
@@ -363,20 +369,23 @@ export function styleStudyPrompt(s: Pick<InboxSource, "id" | "channel" | "accoun
   ].join("\n");
 }
 
-/** Text as a person reads it: character references decoded, invisible filler (mail preheaders, zero-width joiners) gone,
+/** Text as a person reads it: character references decoded, invisible filler (mail preheaders) gone,
  * no runs of blank lines or layout indentation. The sync stores mail this way (kit/lib/inboxsync.mjs `tidyText`); this
- * also cleans what was stored before and what other sources post. */
+ * also cleans what was stored before and what other sources post. A ZWNJ/ZWJ between two real characters is part of
+ * the text (emoji sequences, Persian words), as in `tidyText`; between spaces, filler or the edges it is padding. */
 export function readable(t: string): string {
-  const named: Record<string, string> = { nbsp: " ", amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", zwnj: "", zwj: "", shy: "" };
+  const named: Record<string, string> = { nbsp: " ", amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", zwnj: "\u200c", zwj: "\u200d", shy: "" };
+  const real = (c: string | undefined) => c !== undefined && !/\s/.test(c) && !/[\u200b-\u200f\u00ad\ufeff\u034f\u2060-\u2064\u180e]/.test(c);
   return t
     .replace(/&(#x[0-9a-f]+|#\d+|[a-z]+);/gi, (m, e: string) => {
       if (e[0] === "#") {
         const n = e[1] === "x" || e[1] === "X" ? parseInt(e.slice(2), 16) : Number(e.slice(1));
-        return n > 0 && n <= 0x10ffff ? String.fromCodePoint(n) : m;
+        return n > 0 && n <= 0x10ffff && !(n >= 0xd800 && n <= 0xdfff) ? String.fromCodePoint(n) : m;
       }
-      return named[e] ?? m;
+      const key = e.toLowerCase();
+      return Object.hasOwn(named, key) ? named[key] : m;
     })
-    .replace(/[\u200b-\u200f\u00ad\ufeff\u034f\u2060-\u2064\u180e]/g, "")
+    .replace(/[\u200b-\u200f\u00ad\ufeff\u034f\u2060-\u2064\u180e]/g, (m, off: number, s: string) => ((m === "\u200c" || m === "\u200d") && real(s[off - 1]) && real(s[off + 1]) ? m : ""))
     .replace(/[\u00a0\t ]+/g, " ")
     .split(/\r?\n/)
     .map((l) => l.trim())

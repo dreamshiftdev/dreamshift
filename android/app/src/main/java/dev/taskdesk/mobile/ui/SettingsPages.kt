@@ -34,7 +34,11 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -47,6 +51,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.text.font.FontWeight
@@ -61,6 +66,7 @@ import dev.taskdesk.mobile.Lang
 import dev.taskdesk.mobile.LinkOpening
 import dev.taskdesk.mobile.RemindTimes
 import dev.taskdesk.mobile.SettingsRules
+import dev.taskdesk.mobile.SettingsTree
 import dev.taskdesk.mobile.TaskdeskApp
 import dev.taskdesk.mobile.api.AccountUsage
 import dev.taskdesk.mobile.api.BugReportRow
@@ -69,6 +75,11 @@ import dev.taskdesk.mobile.api.Me
 import dev.taskdesk.mobile.api.ProviderUsage
 import dev.taskdesk.mobile.push.Push
 import kotlinx.coroutines.launch
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 
 /** Whether Android shows this app's notifications, read again each time the app comes back (from system settings). */
 @Composable
@@ -84,48 +95,153 @@ internal fun rememberSystemNotifications(): Boolean {
     return on
 }
 
-/** Settings › Behavior, like the iPhone's BehaviorView: every switch of how Taskdesk acts, on one page. */
+/** Settings › Profile, like the web's and the iPhone's ProfileView: who you are. Your name, your picture (a shared
+ *  server) and who is signed in. */
 @Composable
-internal fun BehaviorPage(me: Me?, autoNext: Boolean, offline: Boolean, bugReports: BugReportsPage?, actions: SettingsActions, onBack: () -> Unit) {
+internal fun ProfilePage(me: Me?, offline: Boolean, actions: SettingsActions, onBack: () -> Unit) {
+    val scope = rememberCoroutineScope()
+    val focus = androidx.compose.ui.platform.LocalFocusManager.current
+    var name by remember(me?.name) { mutableStateOf(me?.name.orEmpty()) }
+    var note by remember { mutableStateOf<dev.taskdesk.mobile.vault.Note?>(null) }
+    fun save() {
+        val n = name.trim()
+        val saveName = actions.saveName ?: return
+        if (n.isEmpty() || n == me?.name) return
+        scope.launch {
+            runCatching { saveName(n) }
+                .onSuccess { note = dev.taskdesk.mobile.vault.Note(true, tr("Agents call you {name} from their next turn.", "name" to it)) }
+                .onFailure { note = dev.taskdesk.mobile.vault.Note(false, it.message ?: tr("Did not work")) }
+        }
+    }
+    SettingsPage(tr(SettingsTree.profile.label), onBack) { pad ->
+        LazyColumn(Modifier.padding(pad).fillMaxSize()) {
+            note?.let { n -> item { NoteRow(n) } }
+            item { Spacer8() }
+            item {
+                OutlinedTextField(
+                    value = name, onValueChange = { name = it },
+                    label = { Text(tr(SettingsTree.Profile.NAME)) },
+                    singleLine = true, enabled = me != null && !offline && actions.saveName != null,
+                    keyboardOptions = KeyboardOptions(imeAction = androidx.compose.ui.text.input.ImeAction.Done),
+                    keyboardActions = androidx.compose.foundation.text.KeyboardActions(onDone = { focus.clearFocus() }),
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp)
+                        .onFocusChanged { if (!it.isFocused) save() },
+                )
+            }
+            // A shared server only (the web's): the picture everyone sees next to your tasks and messages.
+            if (me?.multiplayer == true) item {
+                ProfilePictureRow(actions.loadPicture, actions.savePicture, offline) { note = it }
+            }
+            if (me?.multiplayer == true && me.name != null) item {
+                InfoRow(tr(SettingsTree.Profile.SIGNED_IN_AS), if (me.admin == true) "${me.name} · ${tr("admin")}" else me.name)
+            }
+            item { SetFoot(tr("Your name is what agents call you.")) }
+            item { Spacer8() }
+        }
+    }
+}
+
+/** Settings › Notifications: this phone's push (the switch, its status and a test) and the kinds that reach it. */
+@Composable
+internal fun NotificationsPage(demo: Boolean, onBack: () -> Unit) {
+    SettingsPage(tr(SettingsTree.section("notifications").key), onBack) { pad ->
+        LazyColumn(Modifier.padding(pad).fillMaxSize()) {
+            item { NotificationsSection(demo) }
+            item { Spacer8() }
+        }
+    }
+}
+
+/** Settings › Sessions, like the iPhone's BehaviorView: the task list, what needs you, and how new tasks start. */
+@Composable
+internal fun BehaviorPage(me: Me?, autoNext: Boolean, offline: Boolean, actions: SettingsActions, onBack: () -> Unit) {
+    val b = SettingsTree.Behavior
+    val personal = rememberPersonalSettings(actions)
+    SettingsPage(tr(SettingsTree.section("behavior").key), onBack) { pad ->
+        LazyColumn(Modifier.padding(pad).fillMaxSize()) {
+            item { NoteRow(personal.note) }
+            item { Head(tr(b.TASK_LIST)) }
+            if (me != null) item { SwitchRow(tr(b.WORKING_SEPARATELY), tr("On: the chips Needs you and Working. Off: one chip, Active. On all your devices."), me.workingChip, !offline, actions.workingChip) }
+            item { PersonalSwitch(personal, "bots", true, tr(b.SHOW_BOTS), tr("Bots: tasks with a job that wake up on their own; off hides them for you, your Bots keep waking up"), offline) }
+            // A shared server only (the web's): hides the Mine / Everyone switch.
+            if (me?.multiplayer == true) item { PersonalSwitch(personal, "onlyMine", false, tr(b.ONLY_MINE), tr("Hides the Mine / Everyone switch; your own setting"), offline) }
+
+            item { Head(tr(b.NEEDS_YOU)) }
+            item { PersonalSwitch(personal, "smartOrder", false, tr(b.SORT_URGENCY), tr("Quietly puts the most important tasks in Needs you at the top"), offline) }
+            item { SwitchRow(tr(b.NEXT_TASK), tr("Off: the chat stays open and its note has a Next button. This device only."), autoNext, true, actions.autoNext) }
+            item { PersonalSwitch(personal, "quietFyi", true, tr(b.QUIET_FYI), tr("On (default): a workflow run or a Bot's wake-up with only a low-impact report (an FYI, routine work) goes back to Scheduled or Bots; the report stays in its chat"), offline) }
+
+            item { Head(tr(b.NEW_TASKS)) }
+            item { DefaultFolderRow(personal, actions.folders, offline) }
+            item { SetFoot(tr("New tasks with the Automatic folder start here when your message names no project; a project you name still wins. None: your Source folder")) }
+            item { PersonalSwitch(personal, "sameTask", false, tr(b.SAME_TASK), tr("Agents start no new task for a follow-up and propose no splits"), offline) }
+            // An older server does not say it and has no phone route for it: no switch.
+            me?.namesInAppLanguage?.let { on ->
+                item { SwitchRow(tr(b.NAMES_IN_APP_LANGUAGE), tr("On all your devices."), on, !offline, actions.namesInAppLanguage) }
+            }
+            item { Spacer8() }
+        }
+    }
+}
+
+/** Settings › Voice: the mic on or off, who makes the final text of a dictation, a test, the languages you speak, the
+ *  phone's live preview while you speak, and your dictionary and snippets. */
+@Composable
+internal fun VoicePage(me: Me?, isServer: Boolean, offline: Boolean, actions: SettingsActions, onBack: () -> Unit) {
+    val ctx = LocalContext.current
+    val liveLang by dev.taskdesk.mobile.LiveText.language.collectAsState()
+    val v = SettingsTree.Voice
+    val speech = rememberSpeechSettings(actions)
+    SettingsPage(tr(SettingsTree.section("voice").key), onBack) { pad ->
+        LazyColumn(Modifier.padding(pad).fillMaxSize()) {
+            item { Spacer8() }
+            if (me != null) item { SwitchRow(tr(v.VOICE_INPUT), tr("The mic in the reply box and in New task. Off when you dictate with another tool. On all your devices."), me.voice != false, !offline, actions.voice) }
+            // Android has one engine: Taskdesk makes the final text (on the server or your computer).
+            item { InfoRow(tr(v.TRANSCRIBE_WITH), if (isServer) tr("Taskdesk (server)") else tr("Taskdesk (your computer)")) }
+            item { Column { TestDictationRow(actions.testDictation, offline) } }
+            item { Column { LanguagesRow(speech, offline) } }
+            item { LanguageRow(liveLang) { dev.taskdesk.mobile.LiveText.set(ctx, it) } }
+            item { SetFoot(tr("Live text: while you speak, this phone shows a quick preview; the final text from Taskdesk replaces it. This device only.")) }
+            item { NoteRow(speech.note) }
+            item { Column { DictionaryBlock(speech, offline) } }
+            item { Column { SnippetsBlock(speech, offline) } }
+            item { Spacer8() }
+        }
+    }
+}
+
+/** Settings › App: the app's language and Developer tools, where links open, this device (wide screen, haptics, the
+ *  quick link) and help (the welcome tour, the privacy policy). */
+@Composable
+internal fun AppPage(offline: Boolean, demo: Boolean, actions: SettingsActions, onBack: () -> Unit) {
     val ctx = LocalContext.current
     val inApp by LinkOpening.inApp.collectAsState()
     val quick by LinkOpening.quickLink.collectAsState()
-    val liveLang by dev.taskdesk.mobile.LiveText.language.collectAsState()
-    SettingsPage(tr("Behavior"), onBack) { pad ->
+    val haptics by dev.taskdesk.mobile.Haptics.on.collectAsState()
+    val full by dev.taskdesk.mobile.Wide.fullWidth(ctx).collectAsState()
+    val a = SettingsTree.App
+    SettingsPage(tr(SettingsTree.section("app").key), onBack) { pad ->
         LazyColumn(Modifier.padding(pad).fillMaxSize()) {
-            // The app's language, the person's own setting (the web's Settings › Language): here at once, then on the server.
-            item { Head(tr("Language")) }
+            item { Spacer8() }
+            // The app's language, the person's own setting (the web's): here at once, then on the server.
+            item { Text(tr(a.LANGUAGE), color = LocalPalette.current.ink, modifier = Modifier.padding(start = 16.dp, top = 12.dp)) }
             item { RadioRow("English", I18n.lang == Lang.EN) { setLanguage(ctx, "en") } } // i18n-ignore: language names stay as written
             item { RadioRow("Deutsch", I18n.lang == Lang.DE) { setLanguage(ctx, "de") } } // i18n-ignore: language names stay as written
-            item { SetFoot(tr("The language of this app and of Taskdesk on the web. Your own setting, on all your devices.")) }
-            item { Head(tr("After a decision")) }
-            item { SwitchRow(tr("Open the next task after a decision"), null, autoNext, true, actions.autoNext) }
-            item { SetFoot(tr("Off (default): after an answer, Archive or a reminder the chat stays open, and the note has a Next button. On: the next task that needs you opens by itself. This phone only.")) }
-            // Wide screen (WideFrame.kt): this device's own setting, kept by Wide.kt like the iPhone's chatFullscreen.
-            item { Head(tr("Wide screen")) }
-            item {
-                val full by dev.taskdesk.mobile.Wide.fullWidth(ctx).collectAsState()
-                SwitchRow(tr("Chat full width by default"), null, full, true) { dev.taskdesk.mobile.Wide.setFullWidth(ctx, it) }
-            }
-            item { SetFoot(tr("On a wide screen (a tablet, an opened foldable, your phone turned) a task opens with the chat over the full width and the list hidden. The button at the top left of the chat shows the list again. Off (default): list and chat side by side. This device only.")) }
-            if (me != null) {
-                item { Head(tr("List")) }
-                item { SwitchRow(tr("Working as its own chip"), null, me.workingChip, !offline, actions.workingChip) }
-                item { SetFoot(tr("On: the list has the chips Needs you and Working. Off (default): one chip, Active, with Working below Needs you. Your own setting, on all your devices.")) }
-                item { Head(tr("Voice")) }
-                item { SwitchRow(tr("Voice input"), null, me.voice != false, !offline, actions.voice) }
-                if (me.voice != false) item { LanguageRow(liveLang) { dev.taskdesk.mobile.LiveText.set(ctx, it) } }
-                item { SetFoot(if (me.multiplayer == true) tr("The mic in the reply box and in New task, ⌃⌥R and hold fn in the desktop app. Off when you dictate with another tool, e.g. the keyboard's own mic. Your own setting, on all your devices. Live text: while you speak, this phone shows a quick preview in this language; the final text from the server replaces it.")
-                    else tr("The mic in the reply box and in New task, ⌃⌥R and hold fn in the desktop app. Off when you dictate with another tool, e.g. the keyboard's own mic. Your own setting, on all your devices. Live text: while you speak, this phone shows a quick preview in this language; the final text from Taskdesk replaces it.")) }
-                item { Head(tr("Bug reports")) }
-                item { SwitchRow(tr("Offer bug reports on errors"), null, bugReports?.offers != false, bugReports != null && !offline, actions.bugOffers) }
-                item { SetFoot(tr("On (default): when a task ends in an error of Taskdesk itself, a card asks whether to send a report to the Taskdesk team. Nothing leaves without your tap. Your own setting, on all your devices.")) }
-            }
-            item { Head(tr("Links")) }
+            // Developer tools: the module's switch (web/features.ts "developer"); not in the demo.
+            actions.call?.let { c -> item { Column { FeatureSwitch(c, "developer", offline) } } }
+            item { SetFoot(tr("On all your devices.")) }
+
+            item { Head(tr(a.LINKS)) }
+            item { Text(tr(a.OPEN_LINKS), color = LocalPalette.current.ink, modifier = Modifier.padding(start = 16.dp, top = 12.dp)) }
             item { RadioRow(tr("In your browser"), !inApp) { LinkOpening.setInApp(ctx, false) } }
             item { RadioRow(tr("In the app"), inApp) { LinkOpening.setInApp(ctx, true) } }
-            item { SetFoot(tr("Links on cards and in messages. In your browser (default): they open in your default browser, e.g. Chrome. In the app: they open above the chat, with an X at the top to close them again. Hold a link on a card to open it the other way once. This phone only.")) }
-            item { Head(tr("Quick link")) }
+            item { SetFoot(tr("Links on cards and in messages. Hold a link on a card to open it the other way once. This device only.")) }
+
+            item { Head(tr(a.THIS_DEVICE)) }
+            // Wide screen (WideFrame.kt): kept by Wide.kt like the iPhone's chatFullscreen.
+            item { SwitchRow(tr(a.FULL_WIDTH), tr("A tablet, an opened foldable or the phone turned: the chat over the full width, the list hidden."), full, true) { dev.taskdesk.mobile.Wide.setFullWidth(ctx, it) } }
+            item { SwitchRow(tr(a.HAPTICS), tr("A light tick when you send, and on a long press."), haptics, true) { dev.taskdesk.mobile.Haptics.set(ctx, it) } }
+            item { Text(tr(a.QUICK_LINK), color = LocalPalette.current.ink, modifier = Modifier.padding(start = 16.dp, top = 12.dp, bottom = 6.dp)) }
             item {
                 var text by remember { mutableStateOf(quick) }
                 OutlinedTextField(
@@ -135,7 +251,12 @@ internal fun BehaviorPage(me: Me?, autoNext: Boolean, offline: Boolean, bugRepor
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
                 )
             }
-            item { SetFoot(tr("A page one tap away in the task list (the building icon), e.g. your intranet. It opens here in the app, not in the server browser. Empty: no button.")) }
+            item { SetFoot(tr("Quick link: a page one tap away in the task list (the building icon), e.g. your intranet. Empty: no button.") + " " + tr("This device only.")) }
+
+            item { Head(tr(a.HELP)) }
+            // The server's welcome tour again (its name, use, model and GitHub steps, then the setup); not in the demo.
+            if (!demo) actions.tour?.let { t -> item { SettingsRow(tr(a.WELCOME_TOUR), value = tr("Start##verb"), chevron = false, onClick = t) } }
+            item { SettingsRow(tr(a.PRIVACY), chevron = false, onClick = { openPrivacy(ctx) }) }
             item { Spacer8() }
         }
     }
@@ -149,33 +270,32 @@ private fun RadioRow(title: String, selected: Boolean, onClick: () -> Unit) {
     }
 }
 
-/** Settings › Usage, like the iPhone's UsageView: every AI provider as an equal, Claude accounts and the others by vendor. */
+/** Settings › AI providers, like the iPhone's: every AI provider as an equal, Claude accounts and the others by vendor, then
+ *  Advanced (Compact long chats at). */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun UsagePage(me: Me?, accounts: List<AccountUsage>, providers: List<ProviderUsage>, offline: Boolean, refreshing: Boolean, actions: SettingsActions, onBack: () -> Unit) {
+internal fun AiModelsPage(me: Me?, accounts: List<AccountUsage>, providers: List<ProviderUsage>, offline: Boolean, refreshing: Boolean, actions: SettingsActions, onBack: () -> Unit) {
     val p = LocalPalette.current
     LaunchedEffect(Unit) { actions.loadUsage() }
     val shown = SettingsRules.shownAccounts(accounts)
     val sections = SettingsRules.usageSections(shown, providers)
-    SettingsPage(tr("Usage"), onBack, actions = {
-        actions.addAccount?.let { a -> IconButton(onClick = a) { Icon(Icons.Filled.Add, tr("Add account")) } }
-    }) { pad ->
+    val personal = rememberPersonalSettings(actions)
+    SettingsPage(tr(SettingsTree.section("accounts").key), onBack) { pad ->
         PullToRefreshBox(isRefreshing = refreshing, onRefresh = { if (!offline) actions.refreshUsage() }, modifier = Modifier.padding(pad).fillMaxSize()) {
             LazyColumn(Modifier.fillMaxSize().padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 item { Box(Modifier.height(4.dp)) }
-                actions.usageReport?.let { u ->
-                    item {
-                        UsageCardBox(Modifier.clickable(onClick = u)) {
+                // The spec's first block: Add provider (a Claude account or a provider's key), as the web's head.
+                actions.addAccount?.let { a ->
+                    item(key = "add") {
+                        UsageCardBox(Modifier.clickable(onClick = a)) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
-                                Column(Modifier.weight(1f)) {
-                                    Text(tr("Cost"), fontWeight = FontWeight.SemiBold, color = p.ink)
-                                    Text(tr("List price, actually paid, subscriptions, per day, kind and task"), style = MaterialTheme.typography.bodySmall, color = p.inkFaint)
-                                }
-                                Icon(androidx.compose.material.icons.Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = p.inkFaint)
+                                Icon(Icons.Filled.Add, null, tint = p.inkMuted, modifier = Modifier.padding(end = 10.dp))
+                                Text(tr(SettingsTree.Accounts.ADD_PROVIDER), fontWeight = FontWeight.SemiBold, color = p.ink)
                             }
                         }
                     }
                 }
+                if (actions.call != null) item(key = "top") { AiModelsTop(actions, accounts, providers, offline) }
                 if (accounts.isEmpty() && providers.isEmpty()) {
                     item { Box(Modifier.fillMaxWidth().padding(top = 40.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator(color = p.inkFaint) } }
                 } else {
@@ -210,20 +330,118 @@ internal fun UsagePage(me: Me?, accounts: List<AccountUsage>, providers: List<Pr
                                 items(section.vendor.providers, key = { "p-" + it.id }) { pr -> ProviderCard(pr) }
                         }
                     }
-                    actions.addAccount?.let { a ->
-                        item(key = "add") {
-                            UsageCardBox(Modifier.clickable(onClick = a)) {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Icon(Icons.Filled.Add, null, tint = p.inkMuted, modifier = Modifier.padding(end = 10.dp))
-                                    Text(tr("Add an account or key"), fontWeight = FontWeight.SemiBold, color = p.ink)
-                                }
-                            }
-                        }
-                    }
+                }
+                // Advanced: Compact long chats at, the person's own setting for all their tasks.
+                // A Developer detail, as on the web (`devOn &&` around Compact long chats at).
+                if (actions.loadPersonal != null && actions.developer) {
+                    item(key = "advanced") { SectionHeading(tr(SettingsTree.Accounts.ADVANCED)) }
+                    item(key = "compact") { UsageCardBox { CompactRow(personal, offline) } }
                 }
                 item { Box(Modifier.height(16.dp)) }
             }
         }
+    }
+}
+
+/** Settings › AI providers, the rest of the first block (the web's ModelsPage head): Preferred AI model, Automatic choice
+ *  prefers (only with Automatic) and Priority of usage of subscriptions (with two or more ready). The same calls as the
+ *  web: POST /api/use, and routeMode and fallback through /api/settings/personal; the state from /api/providers?fast=1. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun AiModelsTop(actions: SettingsActions, accounts: List<AccountUsage>, providers: List<ProviderUsage>, offline: Boolean) {
+    val p = LocalPalette.current
+    val call = actions.call ?: return
+    val scope = rememberCoroutineScope()
+    val A = SettingsTree.Accounts
+    var use by remember { mutableStateOf<Pair<String, String>?>(null) }
+    var mode by remember { mutableStateOf("balanced") }
+    var subs by remember { mutableStateOf<List<String>>(emptyList()) }
+    var by by remember { mutableStateOf("order") }
+    var models by remember { mutableStateOf<List<dev.taskdesk.mobile.api.Model>>(emptyList()) }
+    var picking by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+    suspend fun load() {
+        runCatching { dev.taskdesk.mobile.api.json.parseToJsonElement(call("/api/providers?fast=1", "GET", null)).jsonObject }.onSuccess { o ->
+            use = (o["use"] as? JsonObject)?.let { u -> (u["provider"]?.jsonPrimitive?.contentOrNull ?: "auto") to (u["model"]?.jsonPrimitive?.contentOrNull ?: "auto") } ?: ("auto" to "auto")
+            o["routeMode"]?.jsonPrimitive?.contentOrNull?.let { mode = it }
+            (o["subscriptions"] as? JsonArray)?.let { a -> subs = a.mapNotNull { it.jsonPrimitive.contentOrNull } }
+            (o["fallback"] as? JsonObject)?.let { f -> f["by"]?.jsonPrimitive?.contentOrNull?.let { by = it } }
+        }.onFailure { error = it.message }
+    }
+    LaunchedEffect(Unit) {
+        load()
+        actions.models?.let { m -> runCatching { m() }.onSuccess { models = it } }
+    }
+    fun save(block: suspend () -> Unit) = scope.launch {
+        runCatching { block() }.onSuccess { error = null }.onFailure { error = it.message }
+        load()
+    }
+    val auto = use?.let { it.first == "auto" || it.second == "auto" } ?: true
+    val claudeReady = accounts.any { it.expired != true }
+    val ready = subs.filter { id -> (id == "claude" && claudeReady) || providers.any { it.id == id && it.ready } }
+    val nameOf = { id: String -> if (id == "claude") "Claude" else providers.firstOrNull { it.id == id }?.name ?: id } // i18n-ignore: a product name
+    val pickable = models.filter { m -> m.provider == "claude" || providers.any { it.id == m.provider && it.ready } }
+    val current = use?.takeIf { !auto }?.let { (pr, mo) -> pickable.firstOrNull { it.provider == pr && it.id == mo }?.label ?: mo }
+    UsageCardBox {
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Box {
+                Row(Modifier.fillMaxWidth().clickable(enabled = !offline) { picking = true }, verticalAlignment = Alignment.CenterVertically) {
+                    Text(tr(A.PREFERRED_MODEL), color = p.ink, modifier = Modifier.weight(1f))
+                    Text(if (use == null) "…" else current ?: tr("Automatic"), style = MaterialTheme.typography.bodySmall, color = p.inkMuted) // i18n-ignore: loading
+                    Icon(androidx.compose.material.icons.Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = p.inkFaint, modifier = Modifier.size(18.dp))
+                }
+                androidx.compose.material3.DropdownMenu(picking, { picking = false }) {
+                    androidx.compose.material3.DropdownMenuItem(text = { Text(tr("Automatic"), fontWeight = if (auto) FontWeight.SemiBold else null) }, onClick = {
+                        picking = false; use = "auto" to "auto"; save { call("/api/use", "POST", mapOf("provider" to "auto", "model" to "auto")) }
+                    })
+                    pickable.forEach { m ->
+                        val on = !auto && use?.first == m.provider && use?.second == m.id
+                        androidx.compose.material3.DropdownMenuItem(text = { Text("${nameOf(m.provider)} · ${m.label}", fontWeight = if (on) FontWeight.SemiBold else null) }, onClick = { // i18n-ignore: names
+                            picking = false; use = m.provider to m.id; save { call("/api/use", "POST", mapOf("provider" to m.provider, "model" to m.id)) }
+                        })
+                    }
+                }
+            }
+            Text(tr("The model new tasks start on. Automatic picks one for each task by how hard it looks. A model you pick in a task wins there."), style = MaterialTheme.typography.bodySmall, color = p.inkFaint)
+        }
+        if (auto) Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text(tr(A.AUTOMATIC_PREFERS), color = p.ink)
+            val modes = listOf("economy" to "Economy", "balanced" to "Balanced", "quality" to "Quality") // i18n-ignore: translated below
+            SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+                modes.forEachIndexed { i, (id, label) ->
+                    SegmentedButton(mode == id, { if (mode != id) { mode = id; save { actions.savePersonal?.invoke("routeMode", id) } } }, SegmentedButtonDefaults.itemShape(i, modes.size), enabled = !offline) { Text(tr(label), maxLines = 1) }
+                }
+            }
+            Text(tr("How often Automatic takes the strong model. Economy saves usage, Quality runs every task on the strong model."), style = MaterialTheme.typography.bodySmall, color = p.inkFaint)
+        }
+        if (ready.size > 1) Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text(tr(A.SUBSCRIPTION_ORDER), color = p.ink)
+            val ways = listOf("order" to "Your order", "room" to "Most room left") // i18n-ignore: translated below
+            SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+                ways.forEachIndexed { i, (id, label) ->
+                    SegmentedButton(by == id, { if (by != id) { by = id; save { actions.savePersonal?.invoke("fallback", mapOf("by" to id)) } } }, SegmentedButtonDefaults.itemShape(i, ways.size), enabled = !offline) { Text(tr(label), maxLines = 1) }
+                }
+            }
+            ready.forEachIndexed { i, id ->
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("${i + 1}. ${nameOf(id)}", color = p.ink, modifier = Modifier.weight(1f)) // i18n-ignore: a number and a name
+                    if (by == "order") {
+                        fun move(d: Int) {
+                            val l = ready.toMutableList(); val j = i + d
+                            if (j !in l.indices) return
+                            l[i] = l[j].also { l[j] = l[i] }
+                            val order = l + subs.filter { it !in l }
+                            subs = order
+                            save { actions.savePersonal?.invoke("fallback", mapOf("order" to order)) }
+                        }
+                        TextButton(onClick = { move(-1) }, enabled = !offline && i > 0) { Text(tr("Move up")) }
+                        TextButton(onClick = { move(1) }, enabled = !offline && i < ready.size - 1) { Text(tr("Move down")) }
+                    }
+                }
+            }
+            Text(if (by == "room") tr("Automatic picks among these, and when one runs out the next takes over: the one with the most usage left (your order breaks ties). Pay-per-use providers and local models only run when you pick them.") else tr("Automatic picks among these, and when one runs out the next takes over: the first one in this order with room. Pay-per-use providers and local models only run when you pick them."), style = MaterialTheme.typography.bodySmall, color = p.inkFaint)
+        }
+        error?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = p.danger) }
     }
 }
 
@@ -272,11 +490,11 @@ internal fun AccountCard(a: AccountUsage, onUse: (() -> Unit)? = null, onRelogin
         if (state == "limited") a.limitedUntil?.let { Text(tr("Usable again {when}", "when" to RemindTimes.text(it.toLong())), style = MaterialTheme.typography.bodySmall, color = p.inkMuted) }
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             if (a.usage?.noFiveHour == true) {
-                Bar(tr("Week"), a.usage.sevenDay?.pct, a.usage.sevenDay?.resetsAt)
+                UsageBar(tr("Week"), a.usage.sevenDay?.pct, a.usage.sevenDay?.resetsAt)
                 Text(tr("Claude reports no 5-hour limit"), style = MaterialTheme.typography.bodySmall, color = p.inkFaint)
             } else {
-                Bar(tr("5 hours"), a.usage?.fiveHour?.pct, a.usage?.fiveHour?.resetsAt)
-                Bar(tr("Week"), a.usage?.sevenDay?.pct, a.usage?.sevenDay?.resetsAt)
+                UsageBar(tr("5 hours"), a.usage?.fiveHour?.pct, a.usage?.fiveHour?.resetsAt)
+                UsageBar(tr("Week"), a.usage?.sevenDay?.pct, a.usage?.sevenDay?.resetsAt)
             }
         }
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -303,7 +521,7 @@ private fun ProviderCard(pr: ProviderUsage) {
             Badge(if (!pr.ready) tr("Not ready") else if (limit != null) tr("Limited") else tr("Ready"), bad = !pr.ready || limit != null)
         }
         limit?.resetsAt?.let { Text(tr("Usable again {when}", "when" to RemindTimes.text(it.toLong())), style = MaterialTheme.typography.bodySmall, color = p.inkMuted) }
-        if (groups.size == 1) groups[0].windows.forEach { w -> Bar(w.label, w.pct, w.resetsAt) }
+        if (groups.size == 1) groups[0].windows.forEach { w -> UsageBar(w.label, w.pct, w.resetsAt) }
         else groups.forEachIndexed { i, g ->
             if (i > 0) androidx.compose.material3.HorizontalDivider(color = p.line)
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -311,13 +529,13 @@ private fun ProviderCard(pr: ProviderUsage) {
                 if (g.limited) Badge(tr("Limited"), true)
             }
             if (g.limited) g.limitedUntil?.let { Text(tr("Usable again {when}", "when" to RemindTimes.text(it.toLong())), style = MaterialTheme.typography.bodySmall, color = p.inkMuted) }
-            g.windows.forEach { w -> Bar(w.label, w.pct, w.resetsAt) }
+            g.windows.forEach { w -> UsageBar(w.label, w.pct, w.resetsAt) }
         }
     }
 }
 
 @Composable
-private fun Bar(label: String, pct: Double?, resetsAt: Double?) {
+internal fun UsageBar(label: String, pct: Double?, resetsAt: Double?) {
     val p = LocalPalette.current
     Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -333,7 +551,7 @@ private fun Bar(label: String, pct: Double?, resetsAt: Double?) {
     }
 }
 
-/** Settings › Bug reports › Show all reported bugs (the iPhone's BugReportsList). */
+/** Settings › Maintenance › Bug reports › Show all reported bugs (the iPhone's BugReportsList). */
 @Composable
 internal fun BugReportsListPage(reports: List<BugReportRow>, openTask: (String) -> Unit, onBack: () -> Unit) {
     SettingsPage(tr("Bug reports"), onBack) { pad ->
@@ -363,7 +581,7 @@ private fun ReportRow(r: BugReportRow, onOpen: (() -> Unit)?) {
     Divider()
 }
 
-/** Settings › Behavior › Quick link: its button in the task list's bar, the page in a Custom Tab (it keeps its sign-ins). */
+/** Settings › App › This device › Quick link: its button in the task list's bar, the page in a Custom Tab (it keeps its sign-ins). */
 @Composable
 internal fun QuickLinkButton() {
     val ctx = LocalContext.current
@@ -373,7 +591,7 @@ internal fun QuickLinkButton() {
 }
 
 
-/** Settings › Behavior › Language: Store.setLanguage of this activity (the same Store MainActivity holds). */
+/** Settings › App › Language: Store.setLanguage of this activity (the same Store MainActivity holds). */
 private fun setLanguage(ctx: android.content.Context, code: String) {
     var c: android.content.Context? = ctx
     while (c is android.content.ContextWrapper) {

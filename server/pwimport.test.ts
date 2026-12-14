@@ -251,6 +251,22 @@ test('generic CSV: recognisable columns in any order', () => {
   assert.deepEqual(r.items[0], { kind: 'login', title: 'example.com', urls: ['example.com'], username: 'alice@example.com', password: 'fake-pw-18', notes: 'hi' });
 });
 
+test('CSV parsers handle missing optional columns and explicit bad headers without TypeError', () => {
+  const robo = read('robo.csv', lines('Name,Url,Login,Pwd', 'Example,https://example.com,alice,fake-pw-19'), 'roboform-csv');
+  assert.equal(robo.items.length, 1);
+  assert.equal(robo.items[0].username, 'alice');
+  assert.equal(robo.items[0].folder, undefined);
+
+  const nord = read('nord.csv', lines('name,url,additional_urls,username,password,note', 'Example,https://example.com,,alice,fake-pw-20,hi'), 'nordpass-csv');
+  assert.equal(nord.items.length, 1);
+  assert.equal(nord.items[0].username, 'alice');
+
+  assert.throws(() => parseImport('bad.csv', lines('foo,bar', '1,2'), 'generic-csv'), /password column/i);
+  for (const f of ['lastpass-csv', 'keepassxc-csv', 'protonpass-csv'] as const) {
+    assert.doesNotThrow(() => parseImport('bad.csv', lines('foo,bar', '1,2'), f));
+  }
+});
+
 // ---------- JSON ----------
 
 test('Bitwarden JSON: logins, notes, cards, folders; identities skipped', () => {
@@ -509,4 +525,10 @@ test('the format can be given instead of detected, and every format has a label 
   assert.equal(r.items[0].username, 'alice');
   assert.equal(new Set(FORMATS.map((f) => f.id)).size, 18);
   for (const f of FORMATS) { assert.ok(f.label); assert.match(f.how, /\.$/); }
+});
+
+test('CSV: a comma inside an address stays, a comma before a new address splits', () => {
+  const urls = (cell: string) => parseImport('1p.csv', Buffer.from(`Title,Url,Username,Password,Archived\nW,"${cell}",jane@example.com,fake-pw,\n`)).items[0].urls;
+  assert.deepEqual(urls('https://example.com/a?scope=openid,profile&ids=1,2'), ['https://example.com/a?scope=openid,profile&ids=1,2']);
+  assert.deepEqual(urls('https://example.com,example.org/login'), ['https://example.com', 'example.org/login']);
 });

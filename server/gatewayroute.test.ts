@@ -41,13 +41,16 @@ test('proxyGateway passes the bearer key and the body on, streams the answer, ne
   await new Promise<void>((r) => front.listen(0, '127.0.0.1', () => r()));
   const fport = (front.address() as AddressInfo).port;
   try {
-    const r = await fetch(`http://127.0.0.1:${fport}/gateway/u/alice/mcp/linear`, { method: 'POST', headers: { authorization: 'Bearer k', cookie: 'c=1', 'x-taskdesk-net': 's', 'tailscale-user-login': 'x' }, body: '{"jsonrpc":"2.0"}' });
+    const r = await fetch(`http://127.0.0.1:${fport}/gateway/u/alice/mcp/linear`, { method: 'POST', headers: { authorization: 'Bearer k', cookie: 'c=1', 'x-taskdesk-net': 's', 'tailscale-user-login': 'x', 'x-taskdesk-grant': 'g_forged', 'x-taskdesk-grant-token': 'not-an-approval' }, body: '{"jsonrpc":"2.0"}' });
     assert.equal(r.status, 200);
     assert.equal(await r.text(), 'data: one\n\ndata: two\n\n');
     assert.equal(seen.authorization, 'Bearer k');
     assert.equal(seen.cookie, undefined);
     assert.equal(seen['x-taskdesk-net'], undefined);
     assert.equal(seen['tailscale-user-login'], undefined);
+    // An approval's headers come only from Taskdesk itself, never from a client through this route.
+    assert.equal(seen['x-taskdesk-grant'], undefined);
+    assert.equal(seen['x-taskdesk-grant-token'], undefined);
     assert.equal(seen.host, `127.0.0.1:${gport}`);
     assert.equal(body, '{"jsonrpc":"2.0"}');
   } finally {
@@ -113,5 +116,29 @@ test('/gateway/ end to end: the real Host check, only the caller\'s own gateway,
   } finally {
     await new Promise<void>((r) => web.close(() => r()));
     await new Promise<void>((r) => gw.close(() => r()));
+  }
+});
+
+test('proxyGateway: an upstream that breaks after the header breaks the answer, no 502 text appended', async () => {
+  const gw = http.createServer((req, res) => {
+    res.writeHead(200, { 'content-type': 'text/event-stream' });
+    res.write('data: one\n\n', () => req.socket.destroy());
+  });
+  await new Promise<void>((r) => gw.listen(0, '127.0.0.1', () => r()));
+  const front = http.createServer((req, res) => proxyGateway(req, res, { port: (gw.address() as AddressInfo).port, path: '/u/alice/mcp/linear' }));
+  await new Promise<void>((r) => front.listen(0, '127.0.0.1', () => r()));
+  try {
+    const got = await new Promise<{ status: number; body: string; complete: boolean }>((resolve) => {
+      http.get({ host: '127.0.0.1', port: (front.address() as AddressInfo).port, path: '/gateway/u/alice/mcp/linear' }, (res) => {
+        let body = '';
+        res.on('data', (c) => (body += c));
+        res.on('error', () => {});
+        res.on('close', () => resolve({ status: res.statusCode ?? 0, body, complete: res.complete }));
+      }).on('error', () => {});
+    });
+    assert.deepEqual(got, { status: 200, body: 'data: one\n\n', complete: false });
+  } finally {
+    front.close();
+    gw.close();
   }
 });

@@ -141,6 +141,55 @@ describe('payload parsing & untrusted framing', () => {
     assert.equal(webhooks.parseWebhookPayload('{"text":"ok"}', 'application/xml').ok, false);
   });
 
+  test('takes GitHub, Sentry and Linear deliveries as they are sent', () => {
+    const gh = webhooks.webhookEvent({ 'x-github-event': 'workflow_run', 'x-github-delivery': '72d3162e-cc78-11e3-81ab-4c9367dc0958' });
+    assert.deepEqual(gh, { sender: 'GitHub', event: 'workflow_run', delivery: '72d3162e-cc78-11e3-81ab-4c9367dc0958' });
+    assert.equal(webhooks.webhookEvent({ 'content-type': 'application/json' }), null);
+
+    // As GitHub sends it: every object has its API link as `url` next to the web link, and the delivery names who did it.
+    const who = { login: 'rev', url: 'https://api.github.com/users/rev', html_url: 'https://github.com/rev' };
+    const run = { action: 'completed', workflow_run: { name: 'CI', conclusion: 'failure', url: 'https://api.github.com/repos/o/r/actions/runs/1', html_url: 'https://github.com/o/r/actions/runs/1', jobs_url: 'https://api.github.com/x', actor: who }, sender: who };
+    const json = webhooks.parseWebhookPayload(JSON.stringify(run), 'application/json', gh);
+    assert.equal(json.ok, true);
+    if (json.ok) {
+      assert.equal(json.payload.title, 'GitHub workflow_run completed: CI');
+      assert.equal(json.payload.source, 'GitHub');
+      assert.match(json.payload.text, /"conclusion": "failure"/);
+      assert.match(json.payload.text, /actions\/runs\/1/);
+      assert.doesNotMatch(json.payload.text, /api\.github\.com/);
+      assert.match(json.payload.text, /"login": "rev"/);
+      assert.deepEqual(webhooks.deliveryLinks(json.payload.text), ['https://github.com/o/r/actions/runs/1'], 'the run, not the page of who started it');
+    }
+    // GitHub's default content type: the same JSON in the form field `payload`.
+    const form = webhooks.parseWebhookPayload(`payload=${encodeURIComponent(JSON.stringify(run))}`, 'application/x-www-form-urlencoded', gh);
+    assert.equal(form.ok && form.payload.title, 'GitHub workflow_run completed: CI');
+    // A form post without a sender's header is still refused.
+    assert.equal(webhooks.parseWebhookPayload('payload=%7B%7D', 'application/x-www-form-urlencoded').ok, false);
+
+    const sentry = webhooks.parseWebhookPayload(JSON.stringify({ action: 'created', data: { issue: { title: 'TypeError: x is undefined' } } }), 'application/json', { sender: 'Sentry', event: 'issue' });
+    assert.equal(sentry.ok && sentry.payload.title, 'Sentry issue created: TypeError: x is undefined');
+
+    // A Sentry alert's link to its page (`web_url`) stays; its `*_url` API links are still left out.
+    const alert = {
+      action: 'triggered',
+      data: { event: { title: 'ReferenceError: heck is not defined', api_url: 'https://sentry.io/api/0/projects/test-org/front-end/events/e4874d66/', web_url: 'https://sentry.io/organizations/test-org/issues/1117540176/events/e4874d66/' } },
+    };
+    const sentryAlert = webhooks.parseWebhookPayload(JSON.stringify(alert), 'application/json', { sender: 'Sentry', event: 'event_alert' });
+    assert.equal(sentryAlert.ok, true);
+    if (sentryAlert.ok) {
+      assert.match(sentryAlert.payload.text, /issues\/1117540176\/events\/e4874d66/);
+      assert.doesNotMatch(sentryAlert.payload.text, /api\/0\/projects/);
+    }
+    const linear = webhooks.parseWebhookPayload(JSON.stringify({ action: 'update', data: { title: 'Fix login' } }), 'application/json', { sender: 'Linear', event: 'Issue' });
+    assert.equal(linear.ok && linear.payload.title, 'Linear Issue update: Fix login');
+
+    // A huge payload is cut, not refused; a delivery that does send `text` is read as before.
+    const big = webhooks.parseWebhookPayload(JSON.stringify({ commits: 'x'.repeat(40_000) }), 'application/json', gh);
+    assert.ok(big.ok && big.payload.text.length <= webhooks.WEBHOOK_MAX_TEXT && big.payload.text.endsWith('(cut: the payload was longer)'));
+    const own = webhooks.parseWebhookPayload('{"text":"my own text"}', 'application/json', gh);
+    assert.equal(own.ok && own.payload.text, 'my own text');
+  });
+
   test('frames webhook text as untrusted input with origin', () => {
     const prompt = webhooks.formatWebhookPrompt('Sentry', {
       title: 'TypeError in checkout',
@@ -159,6 +208,31 @@ describe('payload parsing & untrusted framing', () => {
 });
 
 describe('HTTP trigger & management routes', () => {
+  test("a request's cwd never replaces the webhook's own folder", async () => {
+    const started: Array<string | undefined> = [];
+    const pinned = webhooks.createWebhook(null, { name: 'Pinned', cwd: tmpDir });
+    const open = webhooks.createWebhook(null, { name: 'Open' });
+    await withServer(
+      (req, res) => {
+        void routes.handleIncomingWebhook(req, res, new URL(req.url ?? '/', 'http://127.0.0.1'), {
+          startTask: async (_ctx, opts) => {
+            started.push(opts.cwd);
+            return { status: 201, body: {} };
+          },
+        });
+      },
+      async (baseUrl) => {
+        for (const { token } of [pinned, open])
+          await fetch(`${baseUrl}/webhook/${token}`, {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ text: 'hello', cwd: '/elsewhere' }),
+          });
+      },
+    );
+    assert.deepEqual(started, [tmpDir, '/elsewhere']);
+  });
+
   test('POST /webhook/<token> starts a task, Bearer replies to an existing task, enforces limits & guards', async () => {
     const started: Array<{ title?: string; prompt: string; cwd?: string; note: string; webhookName: string }> = [];
     const replied: Array<{ taskId: string; prompt: string; webhookName: string }> = [];
@@ -261,6 +335,48 @@ describe('HTTP trigger & management routes', () => {
     );
   });
 
+  test('GitHub: a ping starts nothing, a redelivery gets the first answer instead of a second task', async () => {
+    const started: string[] = [];
+    const { token } = webhooks.createWebhook(null, { name: 'GitHub' });
+    await withServer(
+      (req, res) => {
+        const url = new URL(req.url ?? '/', 'http://127.0.0.1');
+        void routes.handleIncomingWebhook(req, res, url, {
+          startTask: async (_ctx, opts) => {
+            started.push(opts.title ?? '');
+            return { status: 201, body: { ok: true, taskId: `task-${started.length}`, created: true } };
+          },
+        });
+      },
+      async (baseUrl) => {
+        const send = (event: string, delivery: string, body: unknown) =>
+          fetch(`${baseUrl}/webhook/${token}`, {
+            method: 'POST',
+            headers: { 'content-type': 'application/json', 'x-github-event': event, 'x-github-delivery': delivery },
+            body: JSON.stringify(body),
+          });
+
+        const ping = await send('ping', 'd0000000-0000-0000-0000-000000000001', { zen: 'Keep it logically awesome.' });
+        assert.equal(ping.status, 200);
+        assert.equal(started.length, 0);
+
+        const issue = { action: 'opened', issue: { title: 'Login fails on Safari' } };
+        const first = await send('issues', 'd0000000-0000-0000-0000-000000000002', issue);
+        assert.equal(first.status, 201);
+        assert.equal((await first.json()).taskId, 'task-1');
+        const again = await send('issues', 'd0000000-0000-0000-0000-000000000002', issue);
+        assert.equal(again.status, 201);
+        assert.equal(again.headers.get('idempotent-replay'), 'true');
+        assert.equal((await again.json()).taskId, 'task-1');
+        assert.deepEqual(started, ['GitHub issues opened: Login fails on Safari']);
+
+        const next = await send('issues', 'd0000000-0000-0000-0000-000000000003', issue);
+        assert.equal((await next.json()).taskId, 'task-2');
+        assert.equal(started.length, 2);
+      },
+    );
+  });
+
   test('management API blocks agents from creating or revoking webhooks and allows the person', async () => {
     const router = new Router();
     routes.register(router);
@@ -338,6 +454,16 @@ describe('HTTP trigger & management routes', () => {
         currentCtx = { person: null, actor: { kind: 'system' } };
         const rDel = await fetch(`${baseUrl}/api/webhooks/${body.webhook.id}`, { method: 'DELETE' });
         assert.equal(rDel.status, 200);
+
+        // Malformed percent-encoding in :id returns 400 instead of throwing URIError
+        const rBadPatch = await fetch(`${baseUrl}/api/webhooks/%E0%A4%A`, {
+          method: 'PATCH',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ allowReply: true }),
+        });
+        assert.equal(rBadPatch.status, 400);
+        const rBadDel = await fetch(`${baseUrl}/api/webhooks/%ZZ`, { method: 'DELETE' });
+        assert.equal(rBadDel.status, 400);
       },
     );
   });
@@ -355,4 +481,45 @@ test('webhook base: a tailnet or Taskdesk network name is never offered as publi
   assert.equal(pick({ server: true, publicHosts: [], requestHost: '100.64.0.5', rawHost: null }).public, false);
   assert.deepEqual(pick({ server: false, publicHosts: [], requestHost: null, rawHost: '127.0.0.1:5270' }), { url: 'http://127.0.0.1:5270', public: false });
   assert.equal(pick({ server: true, publicHosts: [], requestHost: 'taskdesk.example.com', rawHost: null }).public, true);
+});
+
+test('a delivery goes to the open task whose agent produced one of its links', async () => {
+  const store = await import('./store.ts');
+  const mk = (title: string, extra: Record<string, unknown> = {}) => store.createTask({ prompt: title, cwd: tmpDir, model: 'sonnet', title, ...extra }).id;
+  const tool = (id: string, result: string) => store.addEvent(id, { kind: 'tool', name: 'Bash', summary: 'gh pr create', input: 'gh pr create --fill', result });
+  const pr = 'https://github.com/acme/app/pull/12';
+  // A GitHub review: the PR (with a #fragment), its repository and the reviewer's profile.
+  const delivery = JSON.stringify({ review: { html_url: `${pr}#pullrequestreview-1` }, pull_request: { html_url: pr }, repository: { html_url: 'https://github.com/acme/app' }, sender: { html_url: 'https://github.com/rev' } });
+  const links = webhooks.deliveryLinks(delivery);
+  assert.deepEqual(links, [pr, 'https://github.com/rev'], 'the repository is context, not the subject');
+
+  tool(mk('other PR'), 'https://github.com/acme/app/pull/123');
+  const repoOnly = mk('named the repo');
+  store.addEvent(repoOnly, { kind: 'assistant', text: 'Cloned https://github.com/acme/app.' });
+  store.addEvent(mk('person pasted it'), { kind: 'user', text: `look at ${pr}`, by: 'person', mode: 'wait' });
+  const archived = mk('archived');
+  tool(archived, pr);
+  store.updateTask(archived, { status: 'archived' });
+  assert.equal(webhooks.taskForLinks(null, links), null, 'only links the agent produced in an open task, exact');
+
+  const opened = mk('opened it');
+  tool(opened, `Creating pull request\n\n${pr.replace('acme', 'ACME')}\n`);
+  assert.deepEqual(webhooks.taskForLinks(null, links), { taskId: opened, link: pr });
+  assert.equal(webhooks.taskForLinks('bob', links), null, "never another person's task");
+
+  const main = mk('main');
+  const side = mk('side', { sideOf: main });
+  store.addEvent(side, { kind: 'done', summary: 'Opened the PR.', links: [{ label: 'PR', url: pr }] } as never);
+  assert.deepEqual(webhooks.taskForLinks(null, links), { taskId: main, link: pr }, 'the newest wins; a side chat counts for its main task');
+  store.flushTasks(); // before after() removes the data folder
+});
+
+test('webhook base: a request through the phone listener is told apart (its address is not the web address)', () => {
+  const at = (localPort: number) => ({ socket: { localPort }, headers: {} }) as unknown as import('node:http').IncomingMessage;
+  assert.equal(routes.viaPhoneListener(at(5272)), true);
+  assert.equal(routes.viaPhoneListener(at(5270)), false);
+  // Through the phone listener the phone's own address never becomes the URL: the fallback is marked private.
+  const base = routes.webhookBase({ socket: { localPort: 5272 }, headers: { host: '100.64.0.9:5272' } } as unknown as import('node:http').IncomingMessage);
+  assert.ok(!base.url.includes('100.64.0.9'), base.url);
+  assert.equal(base.public, false);
 });

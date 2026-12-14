@@ -194,6 +194,7 @@ async function doFill(ctx: FlowCtx, tab: TaskTab, c: Candidate, s: ItemSecrets, 
     log(r.error === 'host' ? 'refused' : 'error', r.error);
     if (r.error === 'host') return { text: `The tab moved to ${r.host} meanwhile, which is not ${c.meta.title}'s site. Nothing was filled.`, isError: true };
     const want = kind === 'otp' ? 'a one-time-code field' : 'a username or password field';
+    if (r.blocked) return { text: `The sign-in form on ${host} is in a frame of ${r.blocked}, which is not allowed for "${c.meta.title}". Nothing was filled. Ask ${ctx.name} to sign in there by hand (ask_user).`, isError: true };
     return { text: `No ${want} found on ${host} (${tab.title}). Open the sign-in form (click "Sign in", accept cookies) and call again.`, isError: true };
   }
   log('ok');

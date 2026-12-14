@@ -15,7 +15,7 @@ import path from 'node:path';
 import { MEDIA_MAX, readMediaFor } from './routes/media.ts';
 import { addChannelApi } from './routes/channels.ts';
 import { getPerson, isMultiplayer } from './people.ts';
-import { botTaken, claimCode, dropCodes, inOrder, inbound, keyOf, linkCode, personOfKey, registerChannel, saveFile, say, store, type Channel } from './channels.ts';
+import { botTaken, claimCode, dropCodes, inOrder, inbound, keyOf, linkCode, ownWords, personOfKey, registerChannel, saveFile, say, store, type Channel } from './channels.ts';
 
 /** `names`: how each allowed user is called ("Ada"), shown next to their id in Settings. */
 type Config = { allow: string[]; names?: Record<string, string>; chatId: string | null; bot: string | null; botUserId: string | null; appId: string | null };
@@ -228,10 +228,12 @@ async function connect(person: string | null) {
         const ws = new WebSocket(`${session?.url ?? GATEWAY()}/?v=10&encoding=json`);
         conn.ws = ws;
         let beat: NodeJS.Timeout | undefined;
+        let firstBeat: NodeJS.Timeout | undefined;
         let done = false;
         const finish = () => {
           if (done) return;
           done = true;
+          clearTimeout(firstBeat);
           clearInterval(beat);
           clearTimeout(hello);
           resolve();
@@ -267,9 +269,12 @@ async function connect(person: string | null) {
           if (f.op === 10) {
             clearTimeout(hello);
             const every = (f.d as { heartbeat_interval: number }).heartbeat_interval;
+            clearTimeout(firstBeat);
             clearInterval(beat);
-            setTimeout(heartbeat, Math.floor(every * Math.random()));
-            beat = setInterval(heartbeat, every);
+            firstBeat = setTimeout(() => {
+              heartbeat();
+              beat = setInterval(heartbeat, every);
+            }, Math.floor(every * Math.random()));
             if (session) send({ op: 6, d: { token: sec.token, session_id: session.id, seq: session.seq } });
             else send({ op: 2, d: { token: sec.token, intents: INTENTS, properties: { os: 'linux', browser: 'taskdesk', device: 'taskdesk' } } });
           } else if (f.op === 11) acked = true;
@@ -381,7 +386,7 @@ async function onMessage(person: string | null, token: string, msg: Message) {
     return;
   }
   if (cfg.chatId !== msg.channel_id) files.write(person, { chatId: msg.channel_id });
-  if (who === 'joined') return say(person, 'Linked. This chat is your Taskdesk agent now. Write to start. /help shows the commands.', [], { via: discordChannel });
+  if (who === 'joined') return say(person, ownWords(person, 'Linked. This chat is your Taskdesk agent now. Write to start. /help shows the commands.'), [], { via: discordChannel });
   let audio: Buffer | undefined;
   const got: string[] = [];
   for (const a of msg.attachments ?? []) {

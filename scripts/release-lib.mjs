@@ -49,6 +49,20 @@ export const newestStable = (tags) => releaseTags(tags).find((t) => t.beta === n
 export const newestBeta = (tags) => releaseTags(tags).find((t) => t.beta !== null) ?? null
 
 /**
+ * The release tags of the trunk whose package.json says `version`: a beta or stable of an older minor (0.4.1-beta.1
+ * once master is on 0.5.0) was made on its release/X.Y hotfix branch and is not on the trunk, so it is never the
+ * trunk's last beta (planBeta's "older than the last beta" check). Other tags pass unchanged.
+ */
+export function trunkTags(tags, version) {
+  const cur = parseVersion(version)
+  if (!cur) return tags
+  return tags.filter((t) => {
+    const v = /^v/.test(t) ? parseVersion(t) : null
+    return !v || v.major > cur.major || (v.major === cur.major && v.minor >= cur.minor)
+  })
+}
+
+/**
  * Why package.json's version may not get a beta, or null when it may: it must be newer than the newest stable release
  * (a beta sorts after the stable the installs have, and every build of the commit shows package.json's version, so the
  * tag can never name another one). After a stable vX.Y.Z, package.json moves on only with the version bump pull request
@@ -302,7 +316,7 @@ export const notesFromCommits = (subjects) => subjects.length ? subjects.map((s)
 export const thanksLines = (logins) => {
   const people = [...new Set(logins.filter((l) => l && !/\[bot\]$|-bot$/i.test(l)))].sort((a, b) => a.localeCompare(b))
   const thanks = people.length ? `Thanks to everyone who contributed to this release: ${people.map((l) => `@${l}`).join(', ')}.` : ''
-  return [thanks, 'If Taskdesk is useful to you, a star helps other people find it.'].filter(Boolean).join('\n\n')
+  return [thanks, 'If this release helped you, [star Taskdesk on GitHub](https://github.com/taskdeskdev/taskdesk) so others can find it.'].filter(Boolean).join('\n\n')
 }
 
 export const hoursSince = (iso, now = Date.now()) => iso ? Math.round((now - Date.parse(iso)) / 36e5) : null
@@ -358,74 +372,8 @@ export function playBuildFor(tracks, track, code) {
   return older.length ? pick(older[0], true) : null
 }
 
-/**
- * Files no person who uses Taskdesk notices: docs/ and top-level Markdown, CI, tests and the release scripts themselves.
- * Markdown elsewhere ships and is read at run time (kit profiles' CLAUDE.md, kit/retro/*.md, skills' SKILL.md), so it
- * counts. A nightly beta needs at least one changed file outside QUIET since the last beta (userVisible).
- */
-const QUIET = [
-  /^docs\//, /^[^/]+\.md$/, /^\.github\//, /^\.githooks\//, /^\.private-scan\.json$/, /^LICENSE/, /(^|\/)test\//, /\.test\.[cm]?[jt]sx?$/,
-  /\.cases\.json$/, /^ios\/TaskdeskTests\//, /^android\/app\/src\/test\//, /^scripts\/(release-|promote|play-promote|testflight-public|appstore-release)/,
-]
-/** Whether a list of changed file names holds a change people notice (anything outside QUIET). */
-export const userVisible = (files) => (files ?? []).some((f) => !QUIET.some((re) => re.test(f)))
-
-/**
- * The nightly beta (promote.yml on schedule, docs/RELEASING.md "Nightly beta"): which commit, or why none tonight.
- * `commits`: master's commits newer than the last beta, newest first, each { sha, desktop, ci }: desktop is 'complete'
- * (a desktop build of that very commit with its macOS files), else 'none', 'running', 'failed' or 'incomplete'; ci
- * (ciState) only matters for a commit with a complete desktop build. A commit without one is passed over for the newest
- * older commit that has one (the newest merge's desktop build still runs or failed, or the merge did not change the
- * app); a commit with one whose checks are not green ends the night. Gates: an open `regression` issue, and a
- * user-visible change since the last beta (`filesSince(sha)`: the changed files between the last beta and that commit).
- * Returns { pick, passed: [{ sha, desktop }] } or { skip: <reason> }.
- */
-export function pickNightly({ commits, regressions = [], filesSince = () => [], lastBetaHours = null, tagOk = () => true }) {
-  // Duplicate fire guard: GitHub may start a scheduled run very late or twice; one beta a night is enough.
-  if (lastBetaHours !== null && lastBetaHours < NIGHTLY_GAP_HOURS) return { skip: `the last beta is only ${lastBetaHours} h old (a nightly beta waits ${NIGHTLY_GAP_HOURS} h after the last one)` }
-  if (regressions.length) return { skip: `an open regression blocks the beta: ${regressions.map((r) => `#${r.number}`).join(', ')}` }
-  if (!commits?.length) return { skip: 'no new commit on master since the last beta' }
-  const passed = []
-  for (const c of commits) {
-    if (c.desktop !== 'complete') { passed.push({ sha: c.sha, desktop: c.desktop }); continue }
-    if (!isGreen(c.ci)) return { skip: `the checks of ${c.sha.slice(0, 8)} (the newest commit with its own desktop build) are ${c.ci ?? 'unknown'}` }
-    if (!userVisible(filesSince(c.sha))) return { skip: `no user-visible change since the last beta (up to ${c.sha.slice(0, 8)}: only docs, CI or tests)` }
-    const why = tagOk(c.sha)
-    if (why !== true) return { skip: why }
-    return { pick: c, passed }
-  }
-  const why = [...new Set(passed.map((p) => p.desktop))].join(', ')
-  return { skip: `no commit since the last beta has a complete desktop build of its own (${passed.length} commit(s): ${why})` }
-}
-
-/** Hours a nightly beta waits after the last beta (a late or doubled scheduled run makes no second beta). */
-export const NIGHTLY_GAP_HOURS = 20
-
-/** Whether the repository variable NIGHTLY_BETA pauses the nightly beta: off, false or 0, in any case. */
-export const nightlyPaused = (value) => ['off', 'false', '0', 'no'].includes(String(value ?? '').trim().toLowerCase())
-
-/**
- * A commit's CI state for the nightly beta: like ciState, but while one of its own required checks on master is still
- * running it is 'pending', even when its pull request's checks passed ('green-pr' alone is not enough at night).
- */
-export function nightlyCi(own, pr = null, required = REQUIRED_CHECKS) {
-  if ((own ?? []).some((r) => required.includes(r.name) && r.status !== 'completed')) return 'pending'
-  return ciState(own, pr, required)
-}
-
-/**
- * Whether a nightly schedule run goes on: Actions cron is UTC and Berlin has summer time, so promote.yml runs at 02:00
- * and 03:00 UTC and only the one that is 04:00 in Berlin goes on. `schedule` is the run's cron line
- * (github.event.schedule), `offset` Berlin's UTC offset now (TZ=Europe/Berlin date +%z: +0100 or +0200). The cron line,
- * not the clock, decides, so a run GitHub starts late still counts for its own hour (and never twice a night).
- */
-export function nightlyHour(schedule, offset) {
-  const utc = /^\s*\d+\s+(\d+)\s/.exec(schedule ?? '')?.[1]
-  const off = /^([+-])(\d\d)(\d\d)$/.exec(offset ?? '')
-  if (utc === undefined || !off) return false
-  const hours = (off[1] === '-' ? -1 : 1) * Number(off[2])
-  return (Number(utc) + hours + 24) % 24 === 4
-}
+/** Whether a repository variable that holds a release (STABLE_PROMOTE, PLAY_PROMOTE) is set: off, false, 0 or no, in any case. */
+export const isOff = (value) => ['off', 'false', '0', 'no'].includes(String(value ?? '').trim().toLowerCase())
 
 /**
  * The beta a stable release takes (Monday and Thursday train, docs/RELEASING.md): the newest beta that is at least
@@ -443,7 +391,7 @@ export function pickStableBeta({ betas, stable = null, regressions = [], now = D
 }
 
 /**
- * After a stable vX.Y.Z made from an older beta of the same version (betas X.Y.Z-beta.N+1… came later, every night),
+ * After a stable vX.Y.Z made from an older beta of the same version (betas X.Y.Z-beta.N+1… came later),
  * the beta channel would install the stable, older code (a release sorts after all its betas). The promotion may tag
  * the newest beta's commit again as the first beta of the next minor, X.(Y+1).0-beta.1, right after the stable, but
  * only when that commit's package.json says X.(Y+1).0: a tag never names another version than the builds of its commit
@@ -463,8 +411,8 @@ export function retagAfterStable({ betas, version, sha, names, versionAt = () =>
 
 /**
  * What Apple's answer to a beta review submission means (scripts/testflight-public.mjs): Apple reviews one build of an
- * app at a time, so ANOTHER_BUILD_IN_REVIEW is 'waiting' (a warning: the build stays in the group and the next nightly
- * run submits it again); another 409/422 is 'done' (submitted or approved already); anything else 'error'.
+ * app at a time, so ANOTHER_BUILD_IN_REVIEW is 'waiting' (a warning: the build stays in the group and the next
+ * promotion submits it again); another 409/422 is 'done' (submitted or approved already); anything else 'error'.
  */
 export function reviewOutcome(status, body = '') {
   if (status !== 409 && status !== 422) return 'error'
@@ -476,8 +424,64 @@ export function reviewOutcome(status, body = '') {
 export function betaDownloadNotes(repo, site = 'https://taskdesk.dev') {
   return [
     '**Downloads**',
-    `- Beta (this build): desktop app ${site}/download.html?channel=beta (files: https://github.com/${repo}/releases/tag/desktop-beta); iPhone: https://testflight.apple.com/join/5MjGPRa6 (TestFlight); Android: https://play.google.com/apps/testing/dev.taskdesk.mobile (open testing).`,
+    `- Beta (this build): desktop app ${site}/download.html?channel=beta (the files are attached to this release, with the Chrome extension); iPhone: https://testflight.apple.com/join/5MjGPRa6 (TestFlight); Android: https://play.google.com/apps/testing/dev.taskdesk.mobile (open testing).`,
     `- Stable: ${site}/download.html; iPhone: the App Store; Android: Google Play.`,
-    '- Edge (every merge): no download; switch an install in Settings › Care › Channel.',
+    '- Edge (every merge): no download; switch an install in Settings › Maintenance › Channel.',
   ].join('\n')
+}
+
+/**
+ * The Chrome extension (chrome-extension/extension, docs/RELEASING.md "The Chrome extension") rides on the release
+ * train by itself: a promotion takes it along when the commit's manifest version is newer than the last one sent to
+ * the Chrome Web Store (the tag chrome-v<version> on the commit it came from). Its version counts on its own
+ * (1.2.0, …), not with package.json.
+ */
+export const chromeTagOf = (name) => /^chrome-v(\d+\.\d+\.\d+)$/.exec(name)?.[1] ?? null
+
+/** The newest chrome-v<version> tag among `tags` ({ name, sha }), or null. */
+export function newestChromeTag(tags) {
+  return tags.map((t) => ({ ...t, version: chromeTagOf(t.name) })).filter((t) => t.version)
+    .sort((a, b) => compareVersions(b.version, a.version))[0] ?? null
+}
+
+/**
+ * Whether a promotion takes the extension: { version } to send, or null. `changed` says whether files of the
+ * extension changed since the last sent version's commit. A change without a new manifest version cannot go to the
+ * store (it refuses the same version twice): a beta warns, a stable refuses, so the change is never lost quietly.
+ */
+export function chromeChoice({ manifestVersion, last, changed, to, warnings = [] }) {
+  if (!parseVersion(manifestVersion ?? '')) throw new Error(`The Chrome extension's manifest.json has no version like 1.2.0 (found ${manifestVersion ?? 'none'}).`)
+  if (!last) return { version: manifestVersion }
+  const order = compareVersions(manifestVersion, last.version)
+  if (order > 0) return { version: manifestVersion }
+  if (order < 0) throw new Error(`The Chrome extension's manifest.json says ${manifestVersion}, older than ${last.name}, which went to the Chrome Web Store already.`)
+  if (changed) {
+    const line = `The Chrome extension changed since ${last.name} but chrome-extension/extension/manifest.json still says ${manifestVersion}: raise its version (the Chrome Web Store takes each version once).`
+    if (to === 'stable') throw new Error(`${line} Then make a new beta.`)
+    warnings.push(`${line} It stays out of this beta.`)
+  }
+  return null
+}
+
+/**
+ * What the Chrome Web Store job does (scripts/chrome-store.mjs), from the store's state (fetchStatus):
+ *   beta    upload and submit for review as STAGED_PUBLISH: approved early, it waits there until the stable.
+ *           Skipped when this very package is already submitted (same version, same file), so a later beta does not
+ *           restart a running review.
+ *   stable  publish: the staged version goes live at once; a version still in review is resubmitted to go live on
+ *           approval; else upload and submit (goes live on approval).
+ * `status`: { published: version|null, submitted: { version, state }|null }. `samePackage`: the package of this
+ * version that was submitted is this one (its sha256 matches the previous beta's file).
+ */
+export function chromeStoreSteps({ channel, version, status, samePackage }) {
+  const sub = status.submitted
+  const subActive = sub && ['PENDING_REVIEW', 'STAGED'].includes(sub.state)
+  if (status.published === version) return { steps: [], note: `${version} is live in the Chrome Web Store already.` }
+  if (sub?.version === version && sub.state === 'REJECTED') throw new Error(`The Chrome Web Store rejected ${version}: see the item's Status in the developer dashboard, fix it, raise the version and make a new beta.`)
+  if (channel === 'beta') {
+    if (sub?.version === version && subActive && samePackage) return { steps: [], note: `${version} is ${sub.state === 'STAGED' ? 'approved and staged' : 'in review'} already with this package.` }
+    return { steps: [...(subActive ? ['cancel'] : []), 'upload', 'publish:STAGED_PUBLISH'], note: `${version} goes to review; once approved it waits (staged) for the stable.` }
+  }
+  if (sub?.version === version && sub.state === 'STAGED') return { steps: ['publish:DEFAULT_PUBLISH'], note: `${version} was approved: it goes live now.` }
+  return { steps: [...(subActive ? ['cancel'] : []), 'upload', 'publish:DEFAULT_PUBLISH'], note: `${version} goes to review and goes live once approved.` }
 }

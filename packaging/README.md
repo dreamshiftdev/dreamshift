@@ -4,7 +4,10 @@ Package manager manifests for the Taskdesk desktop app, kept here so the release
 `desktop-v*` release (its `SHA256SUMS` lists every file). Nothing here is used by the build; submitting to an outside
 repository is a separate step per target, listed below with its gate.
 
-Current version in all manifests: 0.3.51 (`desktop-v0.3.51`).
+Current version in all manifests: 0.3.51 (`desktop-v0.3.51`, a release from before). Since the release scheme with one
+version (docs/RELEASING.md, "The desktop app") the files of a version are on the stable release `vX.Y.Z` itself and no
+longer on a `desktop-v*` release: the next bump points the URLs at `releases/download/v<version>/` and uses the
+`X.Y.Z` people see as the package version (the build number stays in the `<!-- desktop: … -->` line of the notes).
 
 | Target | Files | Status | Gate |
 |---|---|---|---|
@@ -42,11 +45,13 @@ the release. An `aur` install kind that stays quiet (pacman updates it) would be
 
 ## Homebrew
 
-The cask is a draft. Since `desktop-v0.3.60` each `desktop-v*` release ships the Mac app: `Taskdesk-arm64.dmg` and
-`Taskdesk-x64.dmg` with `Taskdesk-darwin-arm64.zip` and `Taskdesk-darwin-x64.zip` (one build per architecture, signed with a
-Developer ID, notarized and stapled, listed in SHA256SUMS; the moving `desktop` release keeps only the dmgs, at fixed
-links for the website). Releases before the split (up to desktop-v0.3.70) had one universal zip. The cask points at the
-zip of each architecture (`arch arm: "arm64", intel: "x64"`). Still needed before it can go to Homebrew/homebrew-cask:
+The cask is a draft. Since `desktop-v0.3.74` each `desktop-v*` release ships one Mac build per architecture:
+`Taskdesk-arm64.dmg` and `Taskdesk-x64.dmg` with `Taskdesk-darwin-arm64.zip` and `Taskdesk-darwin-x64.zip` (signed with a
+Developer ID, notarized and stapled, listed in SHA256SUMS), next to a `Taskdesk-darwin-universal.zip`. From
+`desktop-v0.3.60` to `desktop-v0.3.72` releases had only `Taskdesk.dmg` and the universal zip; `desktop-v0.3.73` has no Mac
+files. The moving `desktop` release keeps only the dmgs, at fixed links for the website. The cask points at the zip of
+each architecture (`arch arm: "arm64", intel: "x64"`), so it needs `desktop-v0.3.74` or later. Still needed before it can go
+to Homebrew/homebrew-cask:
 
 - the repository 30 days old (from 2027-01-02);
 - notability for a self-submission: 225 stars, 90 forks or 90 watchers. Until then a tap (`taskdeskdev/homebrew-tap`)

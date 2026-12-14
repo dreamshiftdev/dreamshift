@@ -89,10 +89,26 @@ test('a short line right after an open question does not go out; a real text doe
   assert.equal(sent.at(-1)!.parts[0], 'Pasta it is.');
 });
 
+test('the question once more in the agent’s own words after the card does not go out either', async () => {
+  sent.length = 0;
+  const ask = store.addEvent(task.id, { kind: 'ask', question: 'Which humidifier?', options: [{ label: 'Send details' }, { label: 'Later' }] } as never);
+  store.addEvent(task.id, { kind: 'orchestrator', action: 'escalate', text: '' } as never);
+  store.addEvent(task.id, { kind: 'assistant', text: 'I asked you how to go on with the humidifier. Answer with the number or in your own words:\n\n1. You send me the room size and budget, then I pick one.\n2. Later.' } as never);
+  await settle();
+  assert.equal(sent.length, 1, 'only the question itself');
+  assert.match(sent[0].parts.join(''), /Which humidifier\?/);
+  store.patchEvent(task.id, ask.id, { answered: 'Later' });
+});
+
 test('cardAsk: callouts read as signs, fields as lines to fill in', () => {
   const text = ch.cardAsk({ id: 'a', at: 1, kind: 'ask', question: 'Delete them?', context: '> [!WARNING]\n> This cannot be undone.', options: [], links: [], commands: [], fields: [{ label: 'VAT ID', placeholder: 'DE123456789' }, { label: 'Code', kind: 'code' }] } as never);
   assert.match(text, /> ⚠️\n> This cannot be undone\./);
   assert.match(text, /VAT ID: \(e\.g\. DE123456789\)\nCode: …/);
+});
+
+test('cardAsk: a command is a code block of its own, so no messenger reads its first word as the language', () => {
+  const text = ch.cardAsk({ id: 'a', at: 1, kind: 'ask', question: 'Restart it?', options: [], links: [], commands: [{ label: 'Restart', command: 'sudo systemctl restart nginx' }] } as never);
+  assert.match(text, /▶ Restart:\n```\nsudo systemctl restart nginx\n```\n/);
 });
 
 test('messengerLink: share links become the app deep link, server and tailnet pages are left out, public links stay', async () => {
@@ -114,4 +130,79 @@ test('a card link the phone cannot open from a messenger says where to open it',
   const text = cardDone({ summary: 'Done', links: [{ label: 'Preview', url: 'https://box.tailxxxx.ts.net:5173/' }, { label: 'PR', url: 'https://github.com/example/repo/pull/1' }] } as never);
   assert.match(text, /🔗 Preview \(open it in the Taskdesk app\)/);
   assert.match(text, /🔗 PR: https:\/\/github.com\/example\/repo\/pull\/1/);
+});
+
+test('cards: the hints follow the person’s language, the agent’s words stay as they are', () => {
+  const ask = (more: object, buttons = false, lang: 'en' | 'de' = 'de') =>
+    ch.cardAsk({ id: 'a', at: 1, kind: 'ask', question: 'Welche Routinen?', options: [{ label: 'Morgenbriefing' }, { label: 'Abendcheck' }], links: [], commands: [], ...more } as never, buttons, lang);
+  // The footer of a multi-pick card: German, the choices as the agent wrote them (issue #1435).
+  const multi = ask({ multi: true });
+  assert.match(multi, /1\. Morgenbriefing\n2\. Abendcheck/);
+  assert.match(multi, /_Antworte mit einer oder mehreren Zahlen \(z\. B\. 1, 3\) oder schreib\._$/);
+  assert.doesNotMatch(multi, /Answer with/);
+  assert.match(ask({ multi: true }, true), /_Tippe auf eine, oder schreib mehrere Zahlen \(z\. B\. 1, 3\)\._$/);
+  assert.match(ask({}), /_Antworte mit einer Zahl oder schreib\._$/);
+  assert.match(ask({ input: true }, true), /_Tippe auf eine Auswahl oder antworte in eigenen Worten\._$/);
+  const fields = ask({ options: [], fields: [{ label: 'USt-IdNr.', placeholder: 'DE123456789' }] });
+  assert.match(fields, /✏️ Antworte mit je einer Zeile:\nUSt-IdNr\.: \(z\. B\. DE123456789\)/);
+  assert.match(ask({ approval: { label: 'Die Zahlung' } }), /🔑 Die Zahlung wartet in der Taskdesk-App\./);
+  assert.match(ask({ approval: {} }), /🔑 Eine Passkey-Freigabe wartet in der Taskdesk-App\./);
+  assert.match(ask({ links: [{ label: 'Vorschau', url: 'http://localhost:5173/' }] }), /🔗 Vorschau \(in der Taskdesk-App öffnen\)/);
+  const done = ch.cardDone({ id: 'd', at: 1, kind: 'done', summary: 'Gebucht.', links: [], nextSteps: [{ label: 'Alice Bescheid geben' }] } as never, false, 'de');
+  assert.match(done, /\*\*Weiter:\*\*\n1\. Alice Bescheid geben\n\n_Antworte mit einer Zahl \(oder mehreren\), um weiterzumachen\._/);
+  // English (the default) stays word for word as before.
+  assert.match(ask({ multi: true }, false, 'en'), /_Answer with one or more numbers \(e\.g\. 1, 3\), or write\._$/);
+  assert.match(ch.cardDone({ id: 'd', at: 1, kind: 'done', summary: 'Booked.', links: [], nextSteps: [{ label: 'Tell Alice' }] } as never, true), /\*\*Next:\*\*\n1\. Tell Alice\n\n_Tap a step to go on\._/);
+});
+
+test('outgoingMd: a card goes out in the language it is given', () => {
+  const ev = { id: 'm', at: 1, kind: 'ask', question: 'Welche?', options: [{ label: 'A' }, { label: 'B' }], links: [], commands: [], multi: true } as never;
+  assert.match(ch.outgoingMd(ev, false, 'de')!.text, /Antworte mit einer oder mehreren Zahlen/);
+  assert.match(ch.outgoingMd(ev)!.text, /Answer with one or more numbers/);
+});
+
+test('a question the agent text just asked goes out once: the card adds only its hint and buttons', async () => {
+  sent.length = 0;
+  store.addEvent(task.id, { kind: 'assistant', text: 'Hi! Which routines should I set up? You can pick several:\n1. Morning briefing\n2. Evening check' } as never);
+  const ask = store.addEvent(task.id, { kind: 'ask', question: 'Which routines should I set up?', multi: true, options: [{ label: 'Morning briefing' }, { label: 'Evening check' }] } as never);
+  await settle();
+  assert.equal(sent.length, 2);
+  assert.equal(sent[1].parts.join(''), '_Tap one, or write several numbers (e.g. 1, 3)._');
+  assert.deepEqual(sent[1].choices, [{ label: 'Morning briefing' }, { label: 'Evening check' }], 'the buttons still pick');
+  store.patchEvent(task.id, ask.id, { answered: 'Evening check' });
+});
+
+test('repeatsAsk: the question or every choice in the text; the repeat hint in the person’s language', () => {
+  const ev = { id: 'q', at: 1, kind: 'ask', question: 'Which routines should I set up?', options: [{ label: 'Morning briefing' }, { label: 'Mail follow-ups' }] } as Parameters<typeof ch.repeatsAsk>[0];
+  assert.equal(ch.repeatsAsk(ev, '**Which routines should I set up?** Pick several.'), true);
+  assert.equal(ch.repeatsAsk(ev, 'I can do:\n1. *Morning briefing* (7:30)\n2. Mail follow-ups'), true);
+  assert.equal(ch.repeatsAsk(ev, 'Booked your train for Friday.'), false);
+  assert.equal(ch.repeatsAsk(ev, 'Morning briefing is set.'), false, 'one choice alone is no copy');
+  assert.equal(ch.cardAsk(ev, false, 'en', true), '_Answer with a number, or write._');
+  assert.equal(ch.cardAsk({ ...ev, multi: true }, false, 'de', true), '_Antworte mit einer oder mehreren Zahlen (z. B. 1, 3) oder schreib._');
+});
+
+test('Taskdesk’s own replies in the chat follow the person’s language: a command, a closed question, a login notice', async () => {
+  const { saveSettings } = await import('./settings.ts');
+  const { chatText } = await import('./logins.ts');
+  const closed = store.addEvent(task.id, { kind: 'ask', question: 'Done?', options: [{ label: 'Yes' }] } as never);
+  store.patchEvent(task.id, closed.id, { answered: 'Yes' });
+  await settle();
+  sent.length = 0;
+  saveSettings({ language: 'de' }, null);
+  try {
+    await ch.inbound(null, 'email', { text: '/help' });
+    await ch.inbound(null, 'email', { text: '1', pick: true, card: closed.id });
+    await ch.notifyChat(null, chatText([{ kind: 'connector', id: 'connector:files', name: 'files', reason: 'Not signed in' }]));
+  } finally {
+    saveSettings({ language: 'en' }, null);
+  }
+  assert.deepEqual(
+    sent.map((m) => m.parts.join('\n')),
+    [
+      'Schreib oder sprich mit mir wie in jedem Chat. Mit Zahlen beantwortest du meine Fragen und wählst nächste Schritte.\n/new: einen neuen Chat starten\n/stop: stoppen, was ich gerade tue',
+      'Diese Frage ist schon geschlossen.',
+      '🔑 files: Nicht angemeldet. Melde dich unter Einstellungen › Konnektoren erneut an.',
+    ],
+  );
 });

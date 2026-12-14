@@ -13,6 +13,8 @@ import { WebSocketServer, type WebSocket } from 'ws';
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'td-dc-'));
 fs.mkdirSync(path.join(dir, 'data', 'events'), { recursive: true });
 process.env.TASKDESK_DATA = path.join(dir, 'data');
+// Bot tokens are vault secrets (docs/secrets.md): a vault's token file goes here, never to the server's /srv path.
+process.env.TASKDESK_SECRETS_DIR = path.join(dir, 'secrets');
 process.env.HOME = dir;
 process.env.TASKDESK_MOBILE = '0';
 
@@ -210,4 +212,34 @@ test('markdown out, readable text in', () => {
   assert.equal(dc.fromDiscord(`hi <@${ADA}> and <@!${ZED}>`, { [ADA]: 'Ada Lovelace' }), `hi @Ada Lovelace and @${ZED}`);
   assert.ok(dc.isBotToken(TOKEN));
   assert.ok(!dc.isBotToken('xoxb-1'));
+});
+
+test('heartbeat interval starts after initial jitter so high jitter does not double-beat and drop', async () => {
+  const realRandom = Math.random;
+  Math.random = () => 0.95;
+  try {
+    await dc.setToken(null, TOKEN);
+    await until('gateway socket open', () => !!sock && sock.readyState === 1, 3000);
+    const beatTimes: number[] = [];
+    const origListeners = sock!.listeners('message');
+    sock!.removeAllListeners('message');
+    sock!.on('message', (m) => {
+      const f = JSON.parse(String(m)) as { op: number };
+      if (f.op === 1) {
+        beatTimes.push(Date.now());
+        setTimeout(() => {
+          if (sock && sock.readyState === 1) sock.send(JSON.stringify({ op: 11 }));
+        }, 25);
+        return;
+      }
+      for (const fn of origListeners) (fn as (d: unknown) => void)(m);
+    });
+    sock!.send(JSON.stringify({ op: 10, d: { heartbeat_interval: 80 } }));
+    await until('two heartbeats sent', () => beatTimes.length >= 2, 1000);
+    assert.ok(beatTimes[1] - beatTimes[0] >= 55, `expected >= 55ms between beats, got ${beatTimes[1] - beatTimes[0]}ms`);
+    assert.equal(sock!.readyState, 1);
+  } finally {
+    Math.random = realRandom;
+    dc.discordUnlink(null);
+  }
 });

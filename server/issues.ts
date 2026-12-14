@@ -10,9 +10,11 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
-import { DATA_DIR, broadcast, getEvents, getTask, listTasks, onChange, patchEvent, type ChatEvent, type Task } from './store.ts';
+import { DATA_DIR, broadcast, eventsLoaded, getEvents, getTask, listTasks, onChange, patchEvent, type ChatEvent, type Task } from './store.ts';
+import { setAside } from './setaside.ts';
 import { isMultiplayer, listPeople } from './people.ts';
-import { cleanDue, cleanGroupName, cleanRemind, nextColor, pastFires } from '../web/todos.ts';
+import { dueZone, personZone } from './cronzone.ts';
+import { cleanDue, cleanGroupName, cleanRemind, nextColor, pastFires, type Zone } from '../web/todos.ts';
 import { cleanLabel, groupKeyFor, ISSUE_STATUSES, type IssueStatus } from '../web/issues.ts';
 
 export type { IssueStatus } from '../web/issues.ts';
@@ -69,6 +71,11 @@ let cache: File | null = null;
 /** A person's id in issues: their id, or 'me' on a single-person install. */
 export const meOf = (person: string | null) => person ?? 'me';
 
+/** Whom an issue reminds: the person who does it; one an agent does (or nobody yet) reminds the person who made it. */
+export const remindsWhom = (i: Pick<Issue, 'assignee' | 'creator'>): string => (i.assignee && i.assignee !== 'agent' ? i.assignee : i.creator);
+/** Its due date is that person's wall-clock time: their zone (Settings `timeZone`), else the server's. */
+export const issueZone = (i: Pick<Issue, 'assignee' | 'creator'>): Zone | undefined => dueZone(personZone(remindsWhom(i)));
+
 function load(): File {
   if (cache) return cache;
   let text: string | null = null;
@@ -87,11 +94,9 @@ function load(): File {
   let raw: Partial<File>;
   try {
     raw = JSON.parse(text) as Partial<File>;
-  } catch {
-    // A broken file stays next to it (never overwritten); the tracker starts again from the old to-dos.
-    const aside = `${FILE()}.broken-${Date.now()}`;
-    fs.renameSync(FILE(), aside);
-    console.error(`[issues] issues.json did not read as JSON; kept as ${path.basename(aside)}`);
+  } catch (e) {
+    // Kept aside; the tracker starts again from the old to-dos.
+    setAside(FILE(), e);
     return load();
   }
   cache = { version: 1, issues: Array.isArray(raw.issues) ? raw.issues : [], groups: Array.isArray(raw.groups) ? raw.groups : [], labels: Array.isArray(raw.labels) ? raw.labels : [], seq: raw.seq ?? {} };
@@ -351,6 +356,7 @@ function apply(f: File, i: Issue, set: Partial<Issue>, by: string) {
     if (set.status === 'done') Object.assign(i, { done: true, doneAt: now });
     else delete i.done, delete i.doneAt;
   }
+  const previousRecipient = remindsWhom(i);
   if ('assignee' in set && (set.assignee ?? null) !== i.assignee) {
     i.assignee = set.assignee ?? null;
     log(i, by, i.assignee === 'agent' ? 'gave it to an agent' : i.assignee ? `gave it to ${personName(i.assignee)}` : 'took it off everyone');
@@ -371,7 +377,7 @@ function apply(f: File, i: Issue, set: Partial<Issue>, by: string) {
     if (v == null || (Array.isArray(v) && !v.length)) delete (i as Record<string, unknown>)[k];
     else (i as Record<string, unknown>)[k] = v;
   }
-  if (timing) i.fired = i.due ? pastFires(i.due, i.remind ?? [], now) : [];
+  if (timing || previousRecipient !== remindsWhom(i)) i.fired = i.due ? pastFires(i.due, i.remind ?? [], now, issueZone(i)) : [];
   i.updatedAt = now;
 }
 
@@ -766,8 +772,9 @@ export function issueOfCard(taskId: string, index: number): Issue | undefined {
 export function syncCardTodos(taskId: string): boolean {
   const task = getTask(taskId);
   if (!task || task.incognito) return false;
-  const f = load();
   const card = newestDone(taskId);
+  if (!eventsLoaded(taskId)) return false; // A failed history read leaves the existing card links alone.
+  const f = load();
   const todos = card?.todos ?? [];
   const mine = f.issues.filter((i) => i.card?.task === taskId);
   if (!todos.length && !mine.length) return false;
@@ -792,7 +799,7 @@ export function syncCardTodos(taskId: string): boolean {
       n.key = nextKey(f, n.group);
       if (t.due) {
         n.due = t.due;
-        n.fired = t.fired ?? pastFires(t.due, t.remind ?? [], now);
+        n.fired = t.fired ?? pastFires(t.due, t.remind ?? [], now, issueZone(n));
       }
       if (t.remind?.length) n.remind = t.remind;
       if (t.agentTask) n.agentTask = t.agentTask;
@@ -916,7 +923,7 @@ export function importIssues(person: string | null, list: ImportedIssue[]): { ad
     if (x.due && cleanDue(x.due)) {
       i.due = x.due;
       // Already past: no late "due now" push for every imported issue.
-      i.fired = pastFires(x.due, [], now);
+      i.fired = pastFires(x.due, [], now, issueZone(i));
     }
     if (x.status === 'done') Object.assign(i, { done: true, doneAt: now });
     f.issues.push(i);
@@ -936,118 +943,3 @@ function ensureGroupWithKey(f: File, me: string, name: string, key: string): Gro
   }
   return addGroupTo(f, me, name, { shared: true, key });
 }
-
-// ---------- claim before work (docs/todos.md "Claim before work") ----------
-// Two people's agents must not do the same work twice. Before an agent starts, it looks at the open issues closest to
-// its task (`relatedIssues`, `GET /api/issues/related`): one in progress in another task (`busy`) means someone is on
-// it already: the agent tells its person and waits; one nobody works on, it takes over (`claimIssue`, `POST
-// /api/issues/<key>/claim`), which replaces the issue Taskdesk made for its task: one issue per task. A new task also
-// hears at once of a close match that is busy (`busyNote` in routes/tasks.ts), so the check does not hang on the
-// agent's reading alone. Engine-agnostic: plain API calls through the `api` tool.
-
-const STOP = new Set(
-  'the and for with that this from into onto fix add update check build show test change remove improve support work task issue bug your our you are was were will would should could can not but all any some please make made let lets also then than when what which who why how its it’s just more most less only same new old get got use used using want need needs have has had does did done there here they them their about after before again over under via per out off yes now first last one two three der die das und mit für von auf ist ein eine einen dem den des zu im in am an bitte noch auch nicht wir ihr sie es bei aus nach wie was oder dass'.split(' '),
-);
-
-/** The words of a text that say what it is about: lower case, no stop words, cut to a stem of 5 letters (smoother,
- *  smoothness → smoot), plurals and the i of iPhone/iPad dropped. */
-export function topicWords(s: string): Set<string> {
-  const out = new Set<string>();
-  for (let w of s.toLowerCase().split(/[^\p{L}\p{N}]+/u)) {
-    if (w.length < 3 || STOP.has(w) || /^\d+$/.test(w)) continue;
-    if (/^i(phone|pad)/.test(w)) w = w.slice(1);
-    if (w.length > 4 && w.endsWith('s') && !w.endsWith('ss')) w = w.slice(0, -1);
-    out.add(w.slice(0, 5));
-  }
-  return out;
-}
-
-/** How close two texts are, 0 to 1: the shared topic words over the smaller set; fewer than two shared is 0. */
-export function closeness(a: string | Set<string>, b: string | Set<string>): number {
-  const A = typeof a === 'string' ? topicWords(a) : a;
-  const B = typeof b === 'string' ? topicWords(b) : b;
-  let shared = 0;
-  for (const w of A) if (B.has(w)) shared++;
-  if (shared < 2) return 0;
-  return Math.round((shared / Math.min(A.size, B.size)) * 100) / 100;
-}
-
-const live = (t: Task | undefined) => !!t && t.status !== 'archived';
-
-/** Who works on an open issue right now: the live task it is linked to (its owner), else a person who set it in
- *  progress themselves. Null when nobody does. */
-function holderOf(i: Issue): { person: string | null; task?: Task } | null {
-  if (closed(i.status)) return null;
-  const t = i.agentTask ? getTask(i.agentTask) : undefined;
-  if (live(t)) return { person: t!.owner ?? (i.creator === 'me' ? null : i.creator), task: t };
-  if ((i.status === 'progress' || i.status === 'review') && i.assignee && i.assignee !== 'agent') return { person: i.assignee === 'me' ? null : i.assignee };
-  return null;
-}
-
-export type Related = {
-  key: string;
-  title: string;
-  status: IssueStatus;
-  /** 0 to 1 (`closeness`). */
-  score: number;
-  /** Someone works on it in another task (or set it in progress themselves): do not start it without the person. */
-  busy: boolean;
-  /** Who works on it (a name), when someone does. */
-  who: string | null;
-  task: { id: string; title: string; status: string; updatedAt?: number } | null;
-};
-
-/** The open issues closest to a task's own words (title and first message), everyone's the person sees, closest
- *  first; the task's own issue left out. */
-export function relatedIssues(person: string | null, taskId: string, limit = 8): { own: string | null; related: Related[] } {
-  const task = getTask(taskId);
-  if (!task) throw new Error('No such task.');
-  const about = topicWords(`${task.title ?? ''} ${task.prompt ?? ''}`.slice(0, 3000));
-  const own = load().issues.find((i) => i.agentTask === taskId && !closed(i.status));
-  const out: Related[] = [];
-  for (const i of listIssues(person).issues) {
-    if (closed(i.status) || i.agentTask === taskId) continue;
-    const score = closeness(about, topicWords(`${i.text} ${(i.notes ?? '').slice(0, 400)}`));
-    if (!score) continue;
-    const h = holderOf(i);
-    const busy = !!h && h.task?.id !== taskId;
-    const t = h?.task;
-    out.push({ key: i.key, title: i.text, status: i.status, score, busy, who: h ? (h.person ? personName(h.person) : 'you') : null, task: t ? { id: t.id, title: t.title || t.prompt.slice(0, 80), status: t.status, updatedAt: t.updatedAt } : null });
-  }
-  out.sort((a, b) => b.score - a.score || Number(b.busy) - Number(a.busy));
-  return { own: own?.key ?? null, related: out.slice(0, limit) };
-}
-
-/** Open issues with these words (each word in the key, title or notes), for an agent's own search (`?q=`). */
-export function matchesQuery(i: Issue, q: string): boolean {
-  const hay = `${i.key} ${i.text} ${i.notes ?? ''}`.toLowerCase();
-  return q.toLowerCase().split(/\s+/).filter(Boolean).every((w) => hay.includes(w));
-}
-
-/** A task's agent takes an issue over: the task does it (in progress), and the issue Taskdesk made for the task goes,
- *  so the task keeps one issue. Refused while someone works on it in another task: the person decides first. */
-export function claimIssue(actor: Actor, ref: string, taskId: string): Issue {
-  const f = load();
-  const i = findIssue(actor.person, ref);
-  if (!i) throw new Error('No such issue.');
-  const task = getTask(taskId);
-  if (!task) throw new Error('No such task.');
-  if (i.agentTask === taskId && i.status === 'progress') return i;
-  if (closed(i.status)) throw new Error(`${i.key} is ${STATUS_NAME[i.status].toLowerCase()}: make a new issue or keep this task's own.`);
-  const h = holderOf(i);
-  if (h && h.task?.id !== taskId) {
-    const who = h.person ? personName(h.person) : 'you';
-    throw new ClaimConflict(`${i.key} "${i.text}" is in progress${h.task ? ` in ${who}'s task "${h.task.title || h.task.prompt.slice(0, 80)}" (${h.task.id})` : ` with ${who}`}. Do not start it: tell the person on a card and wait for their choice.`);
-  }
-  const by = byOf(actor);
-  for (const own of f.issues.filter((x) => x !== i && x.agentTask === taskId && x.auto && !closed(x.status))) f.issues.splice(f.issues.indexOf(own), 1);
-  apply(f, i, { agentTask: taskId, assignee: 'agent', status: 'progress' }, by);
-  // Its title no longer follows a task (the one it was made for, or this one).
-  delete i.auto;
-  log(i, by, `took it over in the task "${(task.title || task.prompt).slice(0, 80)}"`);
-  save(f);
-  pushToCard(i);
-  return i;
-}
-
-export class ClaimConflict extends Error {}

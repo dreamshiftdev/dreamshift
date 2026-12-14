@@ -37,7 +37,7 @@ taskdesk gateway login <name> --finish '<the address the browser was sent to>'
 # {"connector":"…","ok":true}    on failure: {"ok":false,"error":"…"} and exit 1
 ```
 
-`--start` registers a client for that redirect when needed (dynamic client registration; reused for the same redirect), keeps the PKCE verifier in `gateway-pending.json` (600, 15 minutes, by `state`) and prints only what the browser needs. `--redirect` must be `https`, or `http` on `localhost`/`127.0.0.1`; without it the redirect is `http://localhost:53682/callback`. The app sends the browser to `url`, receives the redirect, and passes its full address to `--finish`, which checks the state, exchanges the code and saves the login for the gateway. No token or verifier is ever printed.
+`--start` registers a client for that redirect when needed (dynamic client registration; reused for the same redirect), keeps the PKCE verifier and the token endpoint it found in `gateway-pending.json` (600, 15 minutes, by `state`) and prints only what the browser needs. `--redirect` must be `https`, or `http` on `localhost`/`127.0.0.1`; without it the redirect is `http://localhost:53682/callback`. The app sends the browser to `url`, receives the redirect, and passes its full address to `--finish`, which checks the state, exchanges the code at that token endpoint and saves the login for the gateway. No token or verifier is ever printed. The login keeps that token endpoint: its refreshes go there, never where the server's metadata points later, and a code, refresh token or client secret goes only to an `https` token endpoint (or `http` on this machine). The secret of an OAuth app of the person's own (`--client-id`) stays in the key store and is read there at each refresh, so a rotated one counts; it is not copied into the login.
 
 ### JSON for tools
 
@@ -53,6 +53,8 @@ taskdesk secret check <NAME> [--service s] --json   # {"ok":true|false|null,"det
 
 `gateway status --json` also gives each login connector a `state` (`ok`, `error`: the last renewal or call failed, `expired`, `needs-login`) and the last `error` (no token). The gateway keeps that error on the login until a renewal, a call or a new login works.
 
+A login belongs to the address it was made at: `taskdesk remove <name>` deletes it with the connector, and `taskdesk add` over a name keeps it only when the address stays the same. Another address under that name starts without a login, and the gateway never sends (or renews) a login made at another address than the connector's: `gateway status` shows it as `needs-login`.
+
 Keys of other services (the Keychain style `service`/`account` of the Mac, e.g. a deploy token) live in the same store: `taskdesk secret set <account> --service <service> --stdin`, read with `"$(taskdesk secret get <account> --service <service>)"` (refuses to print on a terminal without `--show`). `secret-checks.json` next to the store says how to check a key that has no well-known prefix: `{ "<service>/<account>": { "url": "https://…", "auth": "bearer|basic|raw|header:<name>", "method": "GET|POST" } }` (https only; the value only goes into that header). Built in: Stripe, GitHub, Linear, Slack, Resend by prefix.
 
 ## Memory: the server is the main copy
@@ -63,7 +65,7 @@ The agents on the server write memory all day, so the server's Taskdesk memory (
 - **`MEMORY.md` is merged**, not copied: the server's lines in the server's order (for a file whose line differs, the newer side's line), then the lines only the Mac has, appended. No line twice for the same file.
 - **A forgotten note goes on both sides.** A note forgotten in Taskdesk (Settings › Memory, `memory_forget`, the nightly run) leaves a tombstone; the sync moves the other side's copy to its trash too, unless that copy changed after the forget (then it is copied back, so no edit is lost). A file deleted by hand without a tombstone is only logged once (`deleted on the Mac, NOT deleted on the other side …`) and stays on the other side.
 - **Server not reachable** (no network, Tailscale off, the desktop app not running on the Taskdesk network): skipped quietly; the next run catches up.
-- **On the Taskdesk network** (no Tailscale, [docs/mesh.md](../../docs/mesh.md)): give the server's name on that network as the host (Settings › Places › Taskdesk network shows it, e.g. `td-alice@taskdesk.mesh.internal`). While the desktop app runs, ssh goes through its loopback SSH forward (`lib/meshlive.mjs` reads the app's `mesh-live.json` and trusts it only while that app still runs; the forward's port changes per start, so the name is the known_hosts alias). The server's own host keys come with it and are pinned in `~/.config/taskdesk/mesh-known-hosts` (`StrictHostKeyChecking=yes`, never on first use). A Host block of yours for that name that sends it elsewhere (HostName, ProxyJump, ProxyCommand) wins; otherwise your User, IdentityFile … still apply. The person needs an SSH key on the server, as over Tailscale.
+- **On the Taskdesk network** (no Tailscale, [docs/mesh.md](../../docs/mesh.md)): give the server's name on that network as the host (Settings › Environments › Taskdesk network shows it, e.g. `td-alice@taskdesk.mesh.internal`). While the desktop app runs, ssh goes through its loopback SSH forward (`lib/meshlive.mjs` reads the app's `mesh-live.json` and trusts it only while that app still runs; the forward's port changes per start, so the name is the known_hosts alias). The server's own host keys come with it and are pinned in `~/.config/taskdesk/mesh-known-hosts` (`StrictHostKeyChecking=yes`, never on first use). A Host block of yours for that name that sends it elsewhere (HostName, ProxyJump, ProxyCommand) wins; otherwise your User, IdentityFile … still apply. The person needs an SSH key on the server, as over Tailscale.
 - The server side needs no kit update: memsync sends [`lib/memory-io.mjs`](../lib/memory-io.mjs) to `node -e` over ssh, as the server user (`sudo -u`).
 - State (known files, last sync, deletions already logged) in `~/.config/taskdesk/memory-sync-state.json` on the Mac; the log is the sync job's (`~/Library/Logs/taskdesk-sync.log`, lines `memory: …`).
 
@@ -137,7 +139,7 @@ Taskdesk multiplayer: each person has a Linux user `td-<person>` on the server, 
 
 ## Keys on Linux
 
-On Linux (or with `TASKDESK_KIT_SECRETS=file`) every `secret` command uses the file store instead of the Keychain: `secrets.json` (600) in the kit's folder; `taskdesk headers`, `run` and `apply` read it the same way.
+With Taskdesk running, every `secret` command reads and stores keys in the person's vaults (Settings › Passwords and keys › Keys, [docs/secrets.md](../../docs/secrets.md)) over the kit's link to the service, at the key's level. The kit's own store holds the link, the gateway key and the keys from before the move (read only until 2027-06-30): on Linux (or with `TASKDESK_KIT_SECRETS=file`) `secrets.json` (600) in the kit's folder instead of the Keychain; `taskdesk headers`, `run` and `apply` read through the same function.
 
 ```bash
 taskdesk secret where                     # where the keys are

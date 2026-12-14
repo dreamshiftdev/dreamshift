@@ -1,7 +1,15 @@
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
 import http from 'node:http';
+import os from 'node:os';
+import path from 'node:path';
 import { after, beforeEach, test } from 'node:test';
-import {
+
+// A data folder of its own, set before the imports read it: the default one (~/.taskdesk) holds the person's real
+// share links, and every test here starts by deleting all shares.
+const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'td-meshshare-'));
+process.env.TASKDESK_DATA = dataDir;
+const {
   canAccessShare,
   canManageShare,
   checkPortOwnership,
@@ -19,11 +27,12 @@ import {
   servePhoneShare,
   shareTailnetRedirect,
   shareDeepLink,
+  shareIdOf,
   shareOriginUrl,
   sharePath,
   validSharePort,
-} from './meshshare.ts';
-import { originAllowed } from './routes/router.ts';
+} = await import('./meshshare.ts');
+const { originAllowed } = await import('./routes/router.ts');
 
 beforeEach(() => {
   resetShareCache();
@@ -32,6 +41,12 @@ beforeEach(() => {
 
 after(() => {
   for (const s of listShares(null, false)) deleteShare(s.id, null, false, true);
+  fs.rmSync(dataDir, { recursive: true, force: true });
+});
+
+test('the shares live in the test data folder, never in the default ~/.taskdesk', () => {
+  createShare({ port: 5173, label: 'Vite', owner: 'alice' });
+  assert.ok(fs.existsSync(path.join(dataDir, 'mesh-shares.json')));
 });
 
 test('port validation rejects privileged and blocked Taskdesk ports', () => {
@@ -55,6 +70,15 @@ test('share path, per-share host, origin URL and deep link parsing', () => {
   assert.equal(parseShareHost('taskdesk.localhost:5270', null), null);
   assert.equal(parseShareHost('127.0.0.1:5270', null), null);
   assert.equal(parseShareHost('bad!id.share.localhost:5270', null), null);
+
+  // The desktop app's network proxy names the share in a header (the server's node answers only its own names).
+  const mesh = 'taskdesk.mesh.internal';
+  assert.equal(shareIdOf(mesh, id, mesh), id);
+  assert.equal(shareIdOf(mesh, id.toUpperCase(), mesh), id);
+  assert.equal(shareIdOf(`${id}.share.${mesh}`, undefined, mesh), id);
+  assert.equal(shareIdOf(mesh, undefined, mesh), null);
+  assert.equal(shareIdOf(mesh, 'bad!id', mesh), null);
+  assert.equal(shareIdOf(mesh, [id, id], mesh), null);
 
   assert.equal(shareOriginUrl(id, '127.0.0.1:5270', null), `http://${id}.share.localhost:5270`);
   assert.equal(shareOriginUrl(id, 'localhost:23456', null), `http://${id}.share.localhost:23456`);
@@ -267,6 +291,25 @@ test('servePhoneShare: the page at its root for the people who may open it, 404 
     // A shared server: only the owner and the people named on the share.
     assert.equal((await get(`/s/${share.id}/`, 'td-bob', true)).status, 403);
     assert.equal((await get('/s/aaaaaaaaaaaaaaaa/', 'td-alice')).status, 404);
+  } finally {
+    front.close();
+    upstream.close();
+  }
+});
+
+test('proxyShare: an upstream that breaks after the header breaks the response, it does not end cleanly', async () => {
+  const upstream = http.createServer((req, res) => {
+    res.writeHead(200, { 'content-type': 'text/plain' });
+    res.write('partial', () => req.socket.destroy());
+  });
+  await new Promise<void>((r) => upstream.listen(0, '127.0.0.1', r));
+  const share = createShare({ port: (upstream.address() as { port: number }).port, label: 'Stream', owner: 'alice' });
+  const front = http.createServer((req, res) => proxyShare(req, res, share, '/', '', { prefix: false }));
+  await new Promise<void>((r) => front.listen(0, '127.0.0.1', r));
+  try {
+    const res = await fetch(`http://127.0.0.1:${(front.address() as { port: number }).port}/`);
+    assert.equal(res.status, 200);
+    await assert.rejects(res.text());
   } finally {
     front.close();
     upstream.close();

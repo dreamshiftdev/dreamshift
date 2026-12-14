@@ -12,6 +12,7 @@ import crypto from 'node:crypto'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+import { spellLetters } from './letters.mjs'
 
 export const INDEX = 'MEMORY.md'
 export const TYPES = ['user', 'feedback', 'project', 'reference']
@@ -34,8 +35,7 @@ export const storeDir = (home = os.homedir(), env = process.env) => expand(env.T
 
 /** A note's name from free text: lower-case kebab, at most 60 characters. */
 export const slugOf = (s) =>
-  String(s ?? '')
-    .replace(/ß/g, 'ss')
+  spellLetters(String(s ?? ''))
     .normalize('NFKD')
     .replace(/[̀-ͯ]/g, '')
     .toLowerCase()
@@ -44,11 +44,19 @@ export const slugOf = (s) =>
     .slice(0, 60)
     .replace(/-+$/, '')
 
-/** A note's name: its slug, or for text with no Latin letter or digit (Bengali, Japanese, …) `note-` and a short
- *  hash of that text, so saving the same text again updates the same note. */
+/** A letter of a script other than Latin (Bengali, Japanese, Cyrillic, …): the slug drops it. */
+const OTHER_SCRIPT = /(?!\p{Script=Latin})\p{L}/u
+
+/** A note's name. Text in Latin letters and digits is its slug. Text with letters of another script loses them in
+ *  the slug, so two different notes could get one name ("会議は毎週10時から" and "締め切りは毎月10日" are both
+ *  `10`) and the second would replace the first. It gets what is left of the slug, or `note`, and a short hash of
+ *  the text with case, Unicode form and spaces folded, so the same text keeps its note. */
 const noteName = (s) => {
   const t = String(s ?? '').trim()
-  return slugOf(t) || (t ? `note-${crypto.createHash('sha1').update(t).digest('hex').slice(0, 8)}` : '')
+  const slug = slugOf(t)
+  if (!t || (slug && !OTHER_SCRIPT.test(t))) return slug
+  const hash = crypto.createHash('sha1').update(t.normalize('NFKC').toLowerCase().replace(/\s+/g, ' ')).digest('hex').slice(0, 8)
+  return `${slug.slice(0, 51).replace(/-+$/, '') || 'note'}-${hash}`
 }
 
 // ---------- one note ----------
@@ -89,6 +97,13 @@ export function parseNote(text) {
 
 const unquote = (v) => {
   v = v.trim()
+  // renderNote writes a quoted value with JSON.stringify (YAML's double quotes escape the same way): read it back so,
+  // or every save of what was read doubles its backslashes. What JSON cannot read (hand-written YAML) goes on below.
+  if (v.startsWith('"') && v.endsWith('"')) {
+    try {
+      return JSON.parse(v)
+    } catch {}
+  }
   if ((v.startsWith('"') && v.endsWith('"')) || (v.startsWith("'") && v.endsWith("'"))) return v.slice(1, -1).replace(/\\"/g, '"')
   return v
 }
@@ -127,7 +142,7 @@ export function secretIn(text) {
 // ---------- similarity ----------
 
 const STOP = new Set('the a an and or of to in on for with is are be it this that as at by from not no use when what how into only'.split(' '))
-const words = (s) => new Set(String(s ?? '').toLowerCase().normalize('NFKD').replace(/[̀-ͯ]/g, '').split(/[^a-z0-9]+/).filter((w) => w.length > 2 && !STOP.has(w)))
+const words = (s) => new Set(String(s ?? '').toLowerCase().normalize('NFKD').replace(/[̀-ͯ]/g, '').split(/[^\p{L}\p{M}\p{N}]+/u).filter((w) => w.length > 2 && !STOP.has(w)))
 /** Word overlap of two texts, 0..1 (Jaccard). */
 export function similarity(a, b) {
   const A = words(a)
@@ -272,10 +287,14 @@ export class Store {
     const secret = secretIn(`${description}\n${text}`)
     if (secret) throw new Error(`the note seems to hold ${secret}. Secrets never go into memory: keep them in the password manager or the key store and note only where they are`)
     const from = input.name || description
-    const name = noteName(from)
+    const all = this.notes()
+    // A note that exists keeps its own file name: Claude Code writes names like `feedback_testing.md` into the store,
+    // the import renames a clash to `<name>--<project>`, and the slug of such a name is another note (a second copy,
+    // or a near-duplicate refusal that names the note it cannot reach). Only a new note's name is made from the text.
+    const given = typeof input.name === 'string' ? input.name.trim().replace(/\.md$/, '') : ''
+    const name = given && all.some((n) => n.name === given) ? given : noteName(from)
     if (!name) throw new Error('name is required')
     const existing = this.get(name)
-    const all = this.notes()
     if (!existing) {
       if (!input.new) {
         const twin = all.map((n) => ({ n, s: sameFact(n, { description, body: text }) })).filter((x) => x.s >= DUPLICATE).sort((a, b) => b.s - a.s)[0]
@@ -296,10 +315,10 @@ export class Store {
     const lines = this.indexLines()
     const f = `${name}.md`
     if (input.title || !lines.has(f)) {
-      // A hashed name says nothing: the index line keeps the words it came from.
-      const line = indexLine({ ...meta, file: f, title: input.title || (slugOf(from) ? undefined : oneLine(from).slice(0, 80)) })
+      // A hashed name says little: the index line keeps the words it came from.
+      const line = indexLine({ ...meta, file: f, title: input.title || (name === given || name === slugOf(from) ? undefined : [...oneLine(from)].slice(0, 80).join('')) })
       const idx = this.indexText()
-      const next = lines.has(f) ? idx.replace(lines.get(f), line) : `${idx.replace(/\n*$/, idx ? '\n' : '')}${line}\n`
+      const next = lines.has(f) ? idx.replace(lines.get(f), () => line) : `${idx.replace(/\n*$/, idx ? '\n' : '')}${line}\n`
       writeAtomic(path.join(this.dir, INDEX), next)
     }
     const stones = this.tombstones()
@@ -480,7 +499,7 @@ const excerpt = (body, q) => {
 
 export const indexLine = (n) => {
   const title = oneLine(n.title || titleOf(n.name))
-  return `- [${title}](${n.file ?? `${n.name}.md`}) — ${oneLine(n.description).slice(0, 150)}`
+  return `- [${title}](${n.file ?? `${n.name}.md`}) — ${[...oneLine(n.description)].slice(0, 150).join('')}`
 }
 const titleOf = (name) => {
   const t = String(name).replace(/[-_]+/g, ' ').trim()

@@ -15,6 +15,7 @@
   <a href="LICENSE"><img alt="MIT license" src="https://img.shields.io/badge/license-MIT-blue"></a>
   <a href="https://github.com/taskdeskdev/taskdesk/releases/latest"><img alt="Latest stable release" src="https://img.shields.io/github/v/release/taskdeskdev/taskdesk?label=stable&color=brightgreen"></a>
   <img alt="Runs on Linux, Windows, macOS, iOS and Android" src="https://img.shields.io/badge/runs%20on-Linux%20%7C%20Windows%20%7C%20macOS%20%7C%20iOS%20%7C%20Android-lightgrey">
+  <a href="https://github.com/taskdeskdev/taskdesk/stargazers"><img alt="GitHub stars" src="https://img.shields.io/github/stars/taskdeskdev/taskdesk?style=flat&logo=github"></a>
 </p>
 
 <p align="center">
@@ -23,6 +24,10 @@
   <a href="docs/README.md">Docs</a> ·
   <a href="docs/security-model.md">Security model</a> ·
   <a href="https://github.com/taskdeskdev/taskdesk/discussions">Discussions</a>
+</p>
+
+<p align="center">
+  <sub>Using Taskdesk, or just curious? <a href="https://github.com/taskdeskdev/taskdesk">A ⭐ on GitHub</a> helps other people find it.</sub>
 </p>
 
 <picture>
@@ -57,7 +62,7 @@ These are the **stable** builds. The **beta** gets each release a few days earli
 [TaskdeskSetup.exe](https://github.com/taskdeskdev/taskdesk/releases/download/desktop-beta/TaskdeskSetup.exe),
 [AppImage](https://github.com/taskdeskdev/taskdesk/releases/download/desktop-beta/Taskdesk-x86_64.AppImage)
 ([arm64](https://github.com/taskdeskdev/taskdesk/releases/download/desktop-beta/Taskdesk-aarch64.AppImage)); an app
-installed from them stays on beta. Switch any time in Settings › Care › Channel: Stable, Beta, or Edge (every merge).
+installed from them stays on beta. Switch any time in Settings › Maintenance › Channel: Stable, Beta, or Edge (every merge).
 
 ### 2. Or let your AI agent install it
 
@@ -74,8 +79,7 @@ Do every step yourself; stop only for my clicks, my sign-ins and my passwords. N
 Agents keep working around the clock, also while your computer sleeps. You need an Ubuntu 24.04 machine (4 vCPU and
 8 GB RAM is a good start; Hetzner, DigitalOcean, Vultr, AWS, Google Cloud or your own box), nothing else: no account anywhere. The
 server brings its own private network ([docs/mesh.md](docs/mesh.md)); you open it with the desktop app or the phone app
-and the join code it shows at the end (and on every SSH login until your first device joined). The web UI is never on the public internet. Already on Tailscale? It can use
-your tailnet instead ([docs/deploy.md](docs/deploy.md)). The setup session of a desktop-app install offers the same
+and the invite link it shows at the end (and on every SSH login until your first device joined). The web UI is never on the public internet. The setup session of a desktop-app install offers the same
 step by step, and the desktop app can create the machine for you (File › Set Up a New Server…).
 
 On a fresh server, as root:
@@ -88,7 +92,7 @@ That installs the newest stable release. To start on the beta instead:
 `curl -fsSL https://taskdesk.dev/install.sh | sudo env TASKDESK_UPDATE_CHANNEL=beta bash`.
 
 Or paste [deploy/cloud-init.yaml](deploy/cloud-init.yaml) into the "user data" field when you create the server, and
-it sets itself up on first boot. Then join with that code; the same welcome tour and setup session follow. Step by step, per hosting provider: [docs/deploy.md](docs/deploy.md).
+it sets itself up on first boot. Then connect with the invite link it gives you; the same welcome tour and setup session follow. Step by step, per hosting provider: [docs/deploy.md](docs/deploy.md).
 
 From source on a Mac: `git clone https://github.com/taskdeskdev/taskdesk.git && cd taskdesk && ./scripts/install.sh`
 (macOS, Node 22.18+, pnpm, Claude Code). Every step and option: [SETUP.md](SETUP.md).
@@ -148,7 +152,7 @@ local model at no cost. Several at once work too: tasks move between them when o
 **Does it need a Mac?** No. A Linux server with the web app, the Windows or Linux desktop app or the phones works on its own. A Mac
 adds the macOS app, computer use and Touch ID approvals.
 
-**Can my team use it?** Yes: one server, each person with their own join code (or their own Tailscale login). See "Several people" in
+**Can my team use it?** Yes: one server, each person with their own invite link. See "Several people" in
 [SETUP.md](SETUP.md#several-people).
 
 **Where does my data go?** Tasks, chats and keys stay on your machine. Taskdesk talks only to the model providers and
@@ -174,8 +178,6 @@ Found a bug or want a feature? Open an [issue](https://github.com/taskdeskdev/ta
 `pnpm typecheck && pnpm test` before you commit. See [CONTRIBUTING.md](CONTRIBUTING.md). Questions and ideas:
 [Discussions](https://github.com/taskdeskdev/taskdesk/discussions). Security issues: [SECURITY.md](SECURITY.md).
 
-If Taskdesk is useful to you, a star helps other people find it.
-
 ## License
 
 [MIT](LICENSE) © Sauerbier & Gutberlet GmbH and contributors. The name and logo are covered by [TRADEMARK.md](TRADEMARK.md). <!-- private-scan: allow copyright holder -->
@@ -185,3 +187,5 @@ Third-party packages keep their own licenses. One to know: the WhatsApp chat use
 Taskdesk is not affiliated with Anthropic or OpenAI. It uses the Claude Agent SDK and the Codex SDK, which have their own terms; you need your own Claude (or other provider) account to use it.
 
 Also from the Taskdesk team: [Linedesk](https://github.com/linedesk/linedesk), the open-source AI receptionist.
+
+<sub>Psst, you made it to the end. If Taskdesk saved you some time, <a href="https://github.com/taskdeskdev/taskdesk">a star on GitHub</a> helps others find it.</sub>

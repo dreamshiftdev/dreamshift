@@ -38,6 +38,9 @@ const PER_HOUR = 10;
 const OFFER_GAP = 24 * 3600_000;
 const RETRY_DAYS = 7;
 const KEEP_DAYS = 90;
+/** A client's performance lines in a report: a summary of the last day and a few hang stacks. */
+const PERF_LINES = 6;
+const PERF_LINE_MAX = 2000;
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
 export type ReportKind = 'bug' | 'idea';
@@ -84,7 +87,9 @@ const OCTET = '(?:25[0-5]|2[0-4]\\d|[01]?\\d\\d?)';
 // Not a version after a name (a browser version after its name).
 const IPV4 = new RegExp(`(?<![A-Za-z0-9.])(?<![A-Za-z]/)(?:${OCTET}\\.){3}${OCTET}(?!\\.?[A-Za-z0-9])`, 'g');
 const IPV6 = /(?<![A-Za-z0-9:.])(?:[0-9a-f]{1,4}:){7}[0-9a-f]{1,4}(?![\w:])|(?<![A-Za-z0-9:.])(?:[0-9a-f]{1,4}:){1,6}:[0-9a-f]{0,4}(?::[0-9a-f]{1,4}){0,5}(?![\w:])/gi;
-const KEY_VALUE = /\b((?:api[_-]?key|token|secret|password|passwd|authorization|bearer|cookie|session)["']?\s*[:=]\s*["']?)([^\s"',;]{6,})/gi;
+const URL_PASSWORD = /([a-zA-Z][a-zA-Z0-9+.-]*:\/\/[^:\s/@"']*:)(?!\[secret\])([^\s/@"']+)@/g;
+const AUTH_SCHEME = /\b((?:[Bb]earer|Basic)\s+)(?!\[secret\])([^\s"',;]{8,})/g;
+const KEY_VALUE = /\b([A-Za-z0-9_-]*?(?:api[_-]?key|token|secret|password|passwd|pass|authorization|cookie|session)["']?\s*[:=]\s*(?:(?:Bearer|Basic)\s+)?)(?:"([^"\r\n]+)"|'([^'\r\n]+)'|([^\s"',;]{6,}))/gi;
 const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 /** The words this install knows that would name someone or something: people, logins, Linux users, homes, hosts. */
@@ -128,7 +133,9 @@ export function mask(text: string, known: string[] = knownWords()): string {
   }
   return t
     .replace(/\/(?:home|Users)\/[^/\s'"]+/g, '~')
-    .replace(KEY_VALUE, '$1[secret]')
+    .replace(URL_PASSWORD, '$1[secret]@')
+    .replace(KEY_VALUE, (_, prefix: string, dq?: string, sq?: string) => (dq !== undefined ? `${prefix}"[secret]"` : sq !== undefined ? `${prefix}'[secret]'` : `${prefix}[secret]`))
+    .replace(AUTH_SCHEME, '$1[secret]')
     .replace(/[\w.+-]+@[\w-]+\.[\w.-]+/g, '[email]')
     .replace(/\b[\w-]+(?:\.[\w-]+)*\.ts\.net\b/gi, '[host].ts.net')
     .replace(TOKEN_RUN, replaceToken)
@@ -280,6 +287,8 @@ export type BuildInput = {
   client?: ClientInfo;
   /** The client's own last errors (the phone apps keep theirs; the web's are already on the server). */
   clientErrors?: string[];
+  /** The client's performance lines (the iPhone app: MetricKit's last day and hangs); go with `errors`. */
+  clientPerf?: string[];
   screenshot?: string | null;
   id?: string;
   now?: number;
@@ -362,7 +371,9 @@ export function buildReport(input: BuildInput): Report {
     };
   }
   if (include.errors) {
-    const client = [...clientErrorsOf(input.person), ...(input.clientErrors ?? []).filter((x) => typeof x === 'string').slice(-10).map((x) => x.slice(0, 2000))].map(m);
+    // The client's performance lines go after its errors, each marked `perf:` (the schema stays as the receiver knows it).
+    const perf = (input.clientPerf ?? []).filter((x) => typeof x === 'string' && x.trim()).slice(-PERF_LINES).map((x) => `perf: ${x.slice(0, PERF_LINE_MAX)}`);
+    const client = [...clientErrorsOf(input.person), ...(input.clientErrors ?? []).filter((x) => typeof x === 'string').slice(-10).map((x) => x.slice(0, 2000)), ...perf].map(m);
     const service = serviceLinesFor(task?.id).map(m);
     if (client.length || service.length) report.errors = { ...(client.length ? { client } : {}), ...(service.length ? { service } : {}) };
   }
@@ -490,9 +501,10 @@ export function startReportTimers() {
 
 // ---------- offers ----------
 
-/** Errors that are not Taskdesk's bugs: limits, the person's own stop, a computer that went away, sign-ins. */
+/** Errors that are not Taskdesk's bugs: limits, the person's own stop, a computer that went away, sign-ins, a model
+ *  the provider cannot run (#1600), a removed provider (#1369). */
 export function notABug(text: string): boolean {
-  return /usage limit|rate.?limit|quota|out of (?:credits|quota)|stopped by|you stopped|not logged in|not signed in|please run \/login|invalid api key|refused the key|overloaded|credit balance|went offline|is offline|not connected|is not installed/i.test(text);
+  return /usage limit|rate.?limit|quota|out of (?:credits|quota)|stopped by|you stopped|not logged in|not signed in|please run \/login|invalid api key|refused the key|overloaded|credit balance|went offline|is offline|not connected|is not installed|Claude Code (?:\d[\d.]* )?is too old|runs only on |cannot reach\. Move this task to |cannot run the model|Pick another model/i.test(text);
 }
 
 const offered = new Map<string, number>();

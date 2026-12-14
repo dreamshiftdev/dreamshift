@@ -3,11 +3,12 @@ import UIKit
 import WebKit
 
 // The preview on the phone: the pages an agent opened "in the preview next to the chat" (`ui` open_artifact). The
-// server keeps them on the task (`previews`, newest first, at most 8; server/store.ts addPreview); the desktop app
-// shows them in its pane (web/Artifact.tsx, web/Previews.tsx). Here a toolbar button in the chat opens them: on two
-// pages (the open iPhone Duo, an iPad) in the right page next to the chat (`PreviewPane`, like the desktop app's
-// pane), else full screen (`PreviewsSheet`): the one page, or a list when there are several. A page the agent opens
-// while the chat is open shows beside it at once on two pages, else as a banner over the chat (TaskDetailView).
+// server keeps them on the task (`previews`, newest first; server/store.ts addPreview); the desktop app shows them in
+// its pane (web/Artifact.tsx, web/PreviewList.tsx). Here a toolbar button in the chat opens them: on two pages (the
+// open iPhone Duo, an iPad) in the right page next to the chat (`PreviewPane`, like the desktop app's pane), else full
+// screen (`PreviewsSheet`): the list of the pages and the task's dev servers (`PreviewsList`), a single page at once.
+// A page the agent opens while the chat is open shows beside it at once on two pages, else as a banner over the chat
+// (TaskDetailView).
 //
 // Where a page can load from the phone (`PreviewLink.resolve`, tested in PreviewLinkTests):
 // - `/preview/<token>/…`: a task's files Taskdesk serves itself (server/preview.ts). The web view asks for them at
@@ -237,40 +238,159 @@ enum PreviewLink: Equatable {
 
 // MARK: - The sheet, the pane beside the chat
 
-/// Full screen (one page: an iPhone, the closed Duo): the one page, or the list of the task's pages (newest first)
-/// that opens one.
+/// Full screen (one page: an iPhone, the closed Duo): the list of the task's pages (newest first) and its dev servers,
+/// which opens one. A single page (or the page named in `start`) shows at once, with the list one step back.
 struct PreviewsSheet: View {
     let previews: [TaskPreview]
     let api: API?
+    /// The task, for its dev servers (nil: no Dev servers section).
+    var taskId: String? = nil
     /// The page to show at once (its url; the list stays one step back); nil: the only page, or the list.
     var start: String? = nil
     @Environment(\.dismiss) private var dismiss
-    @State private var path: [TaskPreview] = []
+    @State private var path: [TaskPreview]
+
+    init(previews: [TaskPreview], api: API?, taskId: String? = nil, start: String? = nil) {
+        self.previews = previews
+        self.api = api
+        self.taskId = taskId
+        self.start = start
+        var first: [TaskPreview] = []
+        if let start, let p = previews.first(where: { $0.url == start }) { first = [p] }
+        else if previews.count == 1, let p = previews.first { first = [p] }
+        #if DEBUG
+        // Screenshots: `-demoPreviewPage <n>` opens the n-th page of the list at once.
+        if previews.count > 1, let n = Int(UserDefaults.standard.string(forKey: "demoPreviewPage") ?? ""), previews.indices.contains(n) { first = [previews[n]] }
+        #endif
+        _path = State(initialValue: first)
+    }
 
     var body: some View {
         NavigationStack(path: $path) {
-            Group {
-                if previews.count == 1, let p = previews.first {
-                    PreviewPage(preview: p, api: api, close: { dismiss() })
-                } else {
-                    List(previews, id: \.self) { p in NavigationLink(value: p) { PreviewRow(preview: p, api: api) } }
-                        .navigationTitle(tr("Previews"))
-                        .navigationBarTitleDisplayMode(.inline)
-                        .toolbar {
-                            ToolbarItem(placement: .cancellationAction) {
-                                Button { dismiss() } label: { Label(tr("Close"), systemImage: "xmark") }.keyboardShortcut(.cancelAction)
-                            }
+            PreviewsList(previews: previews, api: api, taskId: taskId) { p in path.append(p) }
+                .navigationTitle(tr("Previews"))
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .cancellationAction) {
+                        Button { dismiss() } label: { Label(tr("Close"), systemImage: "xmark") }.keyboardShortcut(.cancelAction)
+                    }
+                }
+                .navigationDestination(for: TaskPreview.self) { p in PreviewPage(preview: p, api: api, close: { dismiss() }) }
+        }
+    }
+}
+
+/// The list of a task's pages (newest first; the newest 8, then Show more adds 8 at a time) and, below them, its dev
+/// servers (web/PreviewList.tsx): each with its state, Start, or Restart and Stop; a running one opens in the preview
+/// like a page. The servers load again every 5 s while the list shows. The sheet and the pane beside the chat share it.
+struct PreviewsList: View {
+    let previews: [TaskPreview]
+    let api: API?
+    let taskId: String?
+    var open: (TaskPreview) -> Void
+    @State private var shown = PreviewsList.step
+    @State private var servers: [DevServer] = []
+    @State private var busy: [String: String] = [:]
+    @State private var failed: [String: String] = [:]
+    @Environment(\.scenePhase) private var phase
+
+    static let step = 8
+
+    var body: some View {
+        if previews.isEmpty && servers.isEmpty {
+            ContentUnavailableView(tr("No previews"), systemImage: "macwindow", description: Text(tr("Pages the agent opens show here.")))
+                .task(id: taskId) { await poll() }
+        } else {
+            List {
+                if !previews.isEmpty {
+                    Section {
+                        ForEach(previews.prefix(shown), id: \.self) { p in
+                            Button { open(p) } label: { PreviewRow(preview: p, api: api) }
+                                .foregroundStyle(Palette.ink)
                         }
+                        if previews.count > shown {
+                            Button(tr("Show more")) { shown += PreviewsList.step }
+                                .font(.subheadline)
+                        }
+                    } header: {
+                        if !servers.isEmpty { Text(tr("Pages")) }
+                    }
+                }
+                if !servers.isEmpty {
+                    Section(tr("Dev servers")) {
+                        ForEach(servers) { s in serverRow(s) }
+                    }
                 }
             }
-            .navigationDestination(for: TaskPreview.self) { p in PreviewPage(preview: p, api: api, close: { dismiss() }) }
+            .task(id: taskId) { await poll() }
         }
-        .onAppear {
-            if previews.count > 1, let start, let p = previews.first(where: { $0.url == start }) { path = [p] }
-            #if DEBUG
-            // Screenshots: `-demoPreviewPage <n>` opens the n-th page of the list at once.
-            if previews.count > 1, let n = Int(UserDefaults.standard.string(forKey: "demoPreviewPage") ?? ""), previews.indices.contains(n) { path = [previews[n]] }
-            #endif
+    }
+
+    private func serverRow(_ s: DevServer) -> some View {
+        let doing = busy[s.name]
+        return VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 12) {
+                Circle().fill(s.running ? Palette.live : Palette.inkFaint).frame(width: 8, height: 8).frame(width: 24)
+                    .accessibilityLabel(s.running ? tr("Running") : tr("Stopped"))
+                Button {
+                    if s.running, let u = s.url { open(TaskPreview(url: u, label: s.name, at: Date().timeIntervalSince1970 * 1000)) }
+                } label: {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(s.name).font(.body).foregroundStyle(Palette.ink).lineLimit(1)
+                        Text(s.running ? (s.port.map { ":\($0)" } ?? s.url ?? "") : tr("Stopped")) // i18n-ignore: a port
+                            .font(.caption).foregroundStyle(Palette.inkFaint).lineLimit(1).truncationMode(.middle).monospacedDigit()
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .disabled(!s.running || s.url == nil)
+                if doing != nil {
+                    ProgressView().controlSize(.small)
+                } else if s.running {
+                    Button(tr("Restart")) { run(s, "restart") }.buttonStyle(.bordered).controlSize(.small)
+                    Button(tr("Stop")) { run(s, "stop") }.buttonStyle(.borderless).controlSize(.small)
+                } else {
+                    Button(tr("Start")) { run(s, "start") }.buttonStyle(.bordered).controlSize(.small).disabled(!s.configured)
+                }
+            }
+            if let e = failed[s.name] {
+                Text(e).font(.caption).foregroundStyle(Palette.danger).lineLimit(3)
+            }
+        }
+        .padding(.vertical, 2)
+    }
+
+    /// The dev servers now, then again every 5 s while the list shows and the app is in front.
+    private func poll() async {
+        while !Task.isCancelled {
+            if phase == .active { await load() }
+            try? await Task.sleep(nanoseconds: 5_000_000_000)
+        }
+    }
+
+    private func load() async {
+        guard let api, let taskId else { return }
+        guard let list = try? await api.devServers(taskId) else { return }
+        servers = list.servers.filter { $0.configured || $0.running }
+    }
+
+    private func run(_ s: DevServer, _ action: String) {
+        guard let api, let taskId, busy[s.name] == nil else { return }
+        busy[s.name] = action
+        failed[s.name] = nil
+        Task {
+            do {
+                let r = try await api.devServer(taskId, s.name, action)
+                if action != "stop" {
+                    if !r.ok { failed[s.name] = r.error ?? tr("The server did not start.") }
+                    else if let u = r.url { open(TaskPreview(url: u, label: s.name, at: Date().timeIntervalSince1970 * 1000)) }
+                }
+            } catch {
+                failed[s.name] = error.localizedDescription
+            }
+            busy[s.name] = nil
+            await load()
         }
     }
 }
@@ -292,22 +412,14 @@ struct PreviewPane: View {
     var body: some View {
         Group {
             if !list, let p = open ?? pick(start) {
-                PreviewPage(preview: p, api: store.api, close: onClose, inline: true,
-                            back: previews.count > 1 ? { list = true } : nil)
+                PreviewPage(preview: p, api: store.api, close: onClose, inline: true, back: { list = true })
                     .id(p)
             } else {
                 VStack(spacing: 0) {
                     PreviewHead(title: tr("Previews"), back: nil, close: onClose) { EmptyView() }
                     Divider()
-                    if previews.isEmpty {
-                        ContentUnavailableView(tr("No previews"), systemImage: "macwindow", description: Text(tr("Pages the agent opens show here.")))
-                    } else {
-                        List(previews, id: \.self) { p in
-                            Button { open = p; list = false } label: { PreviewRow(preview: p, api: store.api) }
-                                .foregroundStyle(Palette.ink)
-                        }
-                        .listStyle(.plain)
-                    }
+                    PreviewsList(previews: previews, api: store.api, taskId: taskId) { p in open = p; list = false }
+                        .listStyle(.insetGrouped)
                 }
             }
         }
@@ -616,11 +728,14 @@ struct PreviewPage: View {
     /// A page's <video> or <audio> with sound holds the app's audio session while it plays, so it is heard also with
     /// the silent switch on (the web view plays through the app's session; MediaAudio, #1271).
     private let sound: VideoSound
+    /// Which frames of the page play with sound, as their scripts tell it.
+    private let media: MediaMessages
 
     override init() {
         let c = WKWebViewConfiguration()
         c.allowsInlineMediaPlayback = true
         let media = MediaMessages()
+        self.media = media
         // In a world of its own: the page cannot see or fake the handler; the DOM and its events are shared.
         c.userContentController.addUserScript(WKUserScript(source: PreviewWeb.mediaScript, injectionTime: .atDocumentStart,
                                                            forMainFrameOnly: false, in: .defaultClient))
@@ -677,22 +792,36 @@ struct PreviewPage: View {
 
     func webView(_ w: WKWebView, didFail n: WKNavigation!, withError e: Error) { fail(e) }
     func webView(_ w: WKWebView, didFailProvisionalNavigation n: WKNavigation!, withError e: Error) { fail(e) }
-    func webView(_ w: WKWebView, didCommit n: WKNavigation!) { failed = nil; sound.set(false) } // a new page plays nothing yet
-    func webViewWebContentProcessDidTerminate(_ w: WKWebView) { sound.set(false) }
+    func webView(_ w: WKWebView, didCommit n: WKNavigation!) { failed = nil; silence() } // a new page plays nothing yet
+    func webViewWebContentProcessDidTerminate(_ w: WKWebView) { silence() }
 
-    /// Tells the app whether any <video>/<audio> of the page (or its frames) plays with sound: play, pause, end,
-    /// mute and volume changes (media events do not bubble, so on the document in the capture phase).
+    private func silence() {
+        media.reset()
+        sound.set(false)
+    }
+
+    /// Tells the app whether any <video>/<audio> of a frame plays with sound: play, pause, end, mute and volume changes
+    /// (media events do not bubble, so on the document in the capture phase). Every frame runs it and tells only its
+    /// own state, with an id of its own (`PlayingFrames`). Each element seen also gets listeners of its own: one taken
+    /// out of the page pauses, but that pause no longer passes the document.
     static let mediaScript = """
     (() => {
+      const frame = Math.random().toString(36).slice(2, 12);
+      const kinds = ['play', 'playing', 'pause', 'ended', 'volumechange', 'emptied'];
       const seen = new Set();
       let last = false;
       const tell = () => {
         let now = false;
         for (const m of seen) if (m.isConnected && !m.paused && !m.ended && !m.muted && m.volume > 0) now = true;
-        if (now !== last) { last = now; window.webkit.messageHandlers.taskdeskMedia.postMessage(now); }
+        if (now !== last) { last = now; window.webkit.messageHandlers.taskdeskMedia.postMessage({ frame, playing: now }); }
       };
-      const on = (e) => { if (e.target instanceof HTMLMediaElement) { seen.add(e.target); tell(); } };
-      for (const t of ['play', 'playing', 'pause', 'ended', 'volumechange', 'emptied']) document.addEventListener(t, on, true);
+      const on = (e) => {
+        const m = e.target;
+        if (!(m instanceof HTMLMediaElement)) return;
+        if (!seen.has(m)) { seen.add(m); for (const t of kinds) m.addEventListener(t, on); }
+        tell();
+      };
+      for (const t of kinds) document.addEventListener(t, on, true);
       window.addEventListener('pagehide', () => { seen.clear(); tell(); });
     })();
     """
@@ -715,10 +844,36 @@ struct PreviewPage: View {
 /// The page's media messages, without the web view's controller keeping PreviewWeb alive (it holds its handlers).
 private final class MediaMessages: NSObject, WKScriptMessageHandler {
     var onChange: ((Bool) -> Void)?
+    private var frames = PlayingFrames()
+
     func userContentController(_ c: WKUserContentController, didReceive m: WKScriptMessage) {
-        guard let playing = m.body as? Bool else { return }
-        MainActor.assumeIsolated { onChange?(playing) }
+        let body = m.body
+        MainActor.assumeIsolated {
+            guard frames.take(body) else { return }
+            onChange?(frames.any)
+        }
     }
+
+    /// A new page or a crashed web process: no frame plays any more.
+    func reset() { frames.reset() }
+}
+
+/// Which frames of the preview's page play a <video>/<audio> with sound. Each frame's script tells only its own state,
+/// so the page plays while any frame does: a frame that stops does not end the sound of another that still plays.
+/// Tested in PreviewMediaTests.
+struct PlayingFrames {
+    private(set) var frames: Set<String> = []
+    var any: Bool { !frames.isEmpty }
+
+    /// A frame's message, `{frame: <id>, playing: <bool>}`. false for a message of another shape (nothing changes).
+    mutating func take(_ body: Any) -> Bool {
+        guard let b = body as? [String: Any], let f = b["frame"] as? String, !f.isEmpty, f.count <= 16,
+              let on = b["playing"] as? Bool else { return false }
+        if on { frames.insert(f) } else { frames.remove(f) }
+        return true
+    }
+
+    mutating func reset() { frames = [] }
 }
 
 private struct PreviewWebView: UIViewRepresentable {

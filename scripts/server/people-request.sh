@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Adds the person an admin asked for in the app (Settings › People, POST /api/people-admin), run as root by
+# Adds the person an admin asked for in the app (Settings › Team, POST /api/people-admin), run as root by
 # deploy/taskdesk-people.service when the service leaves <data>/people/request.json (server/addperson.ts has the
 # other half). The file comes from the unprivileged service, so nothing in it is trusted: it is read without following
 # a link, deleted at once, and every field is checked here again with the rules of scripts/add-person.sh.
@@ -8,7 +8,7 @@
 #
 # What it does: scripts/add-person.sh (Linux user, people.json, gateway), then scripts/install-server.sh with
 # TASKDESK_MULTIPLAYER=1 (the new home becomes writable for the service, which restarts once; working tasks resume),
-# and on a Taskdesk network server scripts/server/mesh.sh --join (the person's first join code, valid 30 minutes).
+# and on a Taskdesk network server scripts/server/mesh.sh --join (the person's first invite link, valid 30 minutes).
 # The result for the app: /var/lib/taskdesk-people/status.json {rid, state: running|done|failed, id, name, code?,
 # message?, at} and the run's output in last.log next to it.
 #
@@ -36,7 +36,7 @@ RESERVED=" company agent all me owner nobody system taskdesk admin "
 
 # The service owns $DATA/people: never through a link (a link in its place could point root anywhere).
 { [ ! -L "$DATA" ] && [ -d "$DATA/people" ] && [ ! -L "$DATA/people" ]; } || die "$DATA/people is missing or a link: refused"
-# The status holds a join code: only root and the service's group may read it (never the people's own Linux users).
+# The status holds an invite link: only root and the service's group may read it (never the people's own Linux users).
 if [ -n "$TEST" ]; then GRP=""; else GRP="taskdesk"; fi
 install -d -m 0750 ${GRP:+-o root -g "$GRP"} "$STATE"
 exec 9>"$STATE/lock"
@@ -113,8 +113,8 @@ TASKDESK_MULTIPLAYER=1 "$INSTALL" >>"$LOG" 2>&1 || fail "install-server.sh faile
 CODE=""
 if [ "$SERVER_MESH" = true ]; then
   echo "== mesh.sh --join $ID --raw" >>"$LOG"
-  CODE="$("$MESH" --join "$ID" --raw 2>>"$LOG" | tail -n 1)" || fail "could not make the join code"
-  case "$CODE" in taskdesk://join\?*) ;; *) fail "mesh.sh made no join code" ;; esac
+  CODE="$("$MESH" --join "$ID" --raw 2>>"$LOG" | tail -n 1)" || fail "could not make the invite link"
+  case "$CODE" in taskdesk://join\?*) ;; *) fail "mesh.sh made no invite link" ;; esac
 fi
-status done "$ID" "$NAME" "" "$CODE"
+status "done" "$ID" "$NAME" "" "$CODE"
 ok "$NAME added ($ID)"

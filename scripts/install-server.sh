@@ -187,8 +187,9 @@ ARCH="$(dpkg --print-architecture)"
 
 if [ "${WITH_HARDEN:-0}" = 1 ]; then
   step "Hardening (WITH_HARDEN=1)"
-  "$ROOT/scripts/server/harden.sh" 2>&1 | sed 's/^/  /'
-  [ "${PIPESTATUS[0]}" = 0 ] || fail "scripts/server/harden.sh failed (see above)"
+  rc=0
+  "$ROOT/scripts/server/harden.sh" 2>&1 | sed 's/^/  /' || rc=${PIPESTATUS[0]}
+  [ "$rc" = 0 ] || fail "scripts/server/harden.sh failed (see above)"
 fi
 
 # Background jobs: downloads that need nothing from each other run side by side with the main steps (the Chrome
@@ -583,14 +584,16 @@ fi
 
 if [ "${WITH_LIMITS:-0}" = 1 ]; then
   step "Memory limits (WITH_LIMITS=1)"
-  "$APP/scripts/server/limits.sh" 2>&1 | sed 's/^/  /'
-  [ "${PIPESTATUS[0]}" = 0 ] || warn "scripts/server/limits.sh failed (see above)"
+  rc=0
+  "$APP/scripts/server/limits.sh" 2>&1 | sed 's/^/  /' || rc=${PIPESTATUS[0]}
+  [ "$rc" = 0 ] || warn "scripts/server/limits.sh failed (see above)"
 fi
 
 if [ "${CPU_PRIORITY:-1}" != 0 ]; then
   step "CPU priority"
-  "$APP/scripts/server/cpu.sh" 2>&1 | sed 's/^/  /'
-  [ "${PIPESTATUS[0]}" = 0 ] || warn "scripts/server/cpu.sh failed (see above)"
+  rc=0
+  "$APP/scripts/server/cpu.sh" 2>&1 | sed 's/^/  /' || rc=${PIPESTATUS[0]}
+  [ "$rc" = 0 ] || warn "scripts/server/cpu.sh failed (see above)"
 fi
 
 step "Service"
@@ -813,7 +816,7 @@ else
 fi
 
 step "Adding people from the app"
-# Settings › People (server/addperson.ts) leaves a request in $DATA/people/request.json; the path unit starts
+# Settings › Team (server/addperson.ts) leaves a request in $DATA/people/request.json; the path unit starts
 # scripts/server/people-request.sh as root from the root-owned deploy checkout (like the updates above), which runs
 # add-person.sh and this script again, and writes /var/lib/taskdesk-people/status.json. Several people only.
 if ! systemd_up; then
@@ -826,7 +829,7 @@ elif [ -n "${UPD_DIR:-}" ] && { [ "${TASKDESK_MULTIPLAYER:-}" = 1 ] || [ -f "$DR
   chmod 0644 /etc/systemd/system/taskdesk-people.service /etc/systemd/system/taskdesk-people.path
   systemctl daemon-reload
   systemctl enable --now taskdesk-people.path >/dev/null 2>&1 \
-    && ok "an admin can add people from the app (Settings › People)" \
+    && ok "an admin can add people from the app (Settings › Team)" \
     || warn "could not start taskdesk-people.path: systemctl status taskdesk-people.path"
 fi
 
@@ -853,7 +856,7 @@ else
 fi
 
 step "Speech to text from the app"
-# "Install local dictation" (Settings › Behavior, POST /api/server-dictation) leaves the word `install` in
+# "Install local dictation" (Settings › Sessions, POST /api/server-dictation) leaves the word `install` in
 # $DATA/dictation/request; the path unit starts scripts/server/dictation.sh as root from the root-owned deploy checkout,
 # which builds whisper.cpp, downloads the model, sets TASKDESK_DICTATION=1 and writes /var/lib/taskdesk-dictation/status.json.
 if ! systemd_up; then
@@ -866,7 +869,7 @@ elif [ -n "${UPD_DIR:-}" ]; then
   chmod 0644 /etc/systemd/system/taskdesk-dictation.service /etc/systemd/system/taskdesk-dictation.path
   systemctl daemon-reload
   systemctl enable --now taskdesk-dictation.path >/dev/null 2>&1 \
-    && ok "local speech to text can be installed from the app (Settings › Behavior)" \
+    && ok "local speech to text can be installed from the app (Settings › Sessions)" \
     || warn "could not start taskdesk-dictation.path: systemctl status taskdesk-dictation.path"
 else
   info "no root-owned deploy checkout: the app cannot install speech to text; run sudo $ROOT/scripts/server/dictation.sh install by hand"
@@ -879,6 +882,9 @@ fi
 if [ "${WITH_BACKUP:-0}" = 1 ]; then
   step "Backups (WITH_BACKUP=1)"
   "$APP/scripts/server/backup.sh" 2>&1 | sed 's/^/  /' || warn "scripts/server/backup.sh failed (see above)"
+elif [ -f /usr/local/sbin/taskdesk-backup ]; then
+  # Backups set up earlier: the installed taskdesk-backup comes along with every update (fixes to restore, too).
+  install -m 0750 -o root -g root "$ROOT/scripts/server/taskdesk-backup" /usr/local/sbin/taskdesk-backup && ok "taskdesk-backup updated"
 fi
 
 TS_NAME=""

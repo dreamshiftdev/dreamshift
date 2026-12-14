@@ -4,6 +4,7 @@
 // TASKDESK_SOCKET: also listen on this unix socket (for `tailscale serve` to a socket); the host checks there use X-Forwarded-Host.
 // TASKDESK_ADMIN_SOCKET: one more unix socket (0600) for the service's own scripts (doctor, smoke tests, cutover):
 // there, and only there, X-Taskdesk-Person (a person id) or Tailscale-User-Login names the person a request acts as.
+// A connection an agent opens (localcaller.ts unixCallerOf) is the agent's on both sockets, never a person's.
 // The API itself is in routes/: one module per topic, each registers its handlers on the router.
 //
 // Multiplayer (people.json, see people.ts): every request of a person must come over the unix socket with the
@@ -14,7 +15,8 @@ import { AVATAR_PATH, serveAvatar } from './avatars.ts';
 import './cltshim.ts';
 import { startOpenModelRefresh } from './openmodels.ts';
 import { toWire } from './publictask.ts';
-import { handleMacUpgrade } from './macchannel.ts';
+import { handleMacUpgrade, macStatusOf } from './macchannel.ts';
+import { MAC_PLACE } from './macplace.ts';
 import { setMcpDispatch } from './mcpdispatch.ts';
 import { handleChromeBridgePair, handleChromeBridgeUpgrade } from './chromebridge.ts';
 import { handleGateway, singleGatewayPort } from './gatewayroute.ts';
@@ -30,9 +32,9 @@ import { startGithubRefresh } from './github.ts';
 import { handleVaultMcp } from './vaultmcp.ts';
 import { handleEngineMcp } from './enginemcp.ts';
 import { runMigrations } from './migrate.ts';
-import { DATA_DIR, broadcast, getTask, indexPrs, isHiddenTask, isOwnerOnly, listTasks, onChange } from './store.ts';
+import { DATA_DIR, broadcast, getTask, indexPrs, listTasks, onChange, ownerOnlyTask } from './store.ts';
 import { syncOfferCard } from './handover.ts';
-import { attachTerminal } from './terminal.ts';
+import { attachTerminal, isPersonTerminal, personTerminalPids } from './terminal.ts';
 import { startMobile } from './mobile.ts';
 import { startSigninReturn } from './signinreturn.ts';
 import { notifyPerson, notifyTodo, startPush } from './push.ts';
@@ -40,18 +42,20 @@ import { startWhatsApp } from './whatsapp.ts';
 import { notifyChat, startChannels } from './channels.ts';
 import { startAwake } from './awake.ts';
 import { startSystem } from './system.ts';
-import { startLoadHistory } from './loadhistory.ts';
+import { computerSample, setComputerSource, startLoadHistory } from './loadhistory.ts';
 import { startCleanup } from './cleanup.ts';
 import { isServer } from './mode.ts';
 import { handleLiveView, planBrowsers, startBrowsers, stopBrowsers } from './browser.ts';
-import { LOCAL_CTX, type Ctx } from './ctx.ts';
-import { forwardedHost, fromThisMachine, localRefused, resolveCtx, viaUnixSocket } from './identity.ts';
+import { LOCAL_CTX, byAgent, type Ctx } from './ctx.ts';
+import { checksLocalCaller, ctxOfCaller, forwardedHost, fromThisMachine, localRefused, resolveCtx, viaUnixSocket, withLocalCaller } from './identity.ts';
+import { callerOf, ownCgroup, type Rules, unixCallerKnown, unixCallerOf } from './localcaller.ts';
+import { profileDir as macChromeProfile } from './macbrowser.ts';
 import { getPerson, isMultiplayer, listPeople, personByLogin } from './people.ts';
 import { asPerson } from './settings.ts';
 import { MCP_TOKEN_HEADER, can, canAttachTerminal, isAdmin, mcpAllowed, visibleTo } from './authz.ts';
 import { PREVIEW_PREFIX, servePreview } from './preview.ts';
-import { SHARE_PREFIX, canAccessShare, getShare, parseShareHost, parseSharePath, proxyShare, proxyShareUpgrade, shareOriginUrl, shareTailnetRedirect } from './meshshare.ts';
-import { DEMO, DIST, Router, allowedHost, allowedOrigin, json, markSocketConn, meshName, readBody, requestHost, requestUrl, viaSocket } from './routes/router.ts';
+import { SHARE_HEADER, SHARE_PREFIX, canAccessShare, getShare, parseSharePath, shareIdOf, proxyShare, proxyShareUpgrade, shareOriginUrl, shareTailnetRedirect } from './meshshare.ts';
+import { DEMO, DIST, Router, allowedHost, allowedOrigin, failed, json, markSocketConn, meshName, readBody, requestHost, requestUrl, viaSocket } from './routes/router.ts';
 import { serveMedia, sendMedia } from './routes/media.ts';
 import { MAIL_IMG, serveMailImage } from './mailimg.ts';
 import * as tasks from './routes/tasks.ts';
@@ -59,6 +63,9 @@ import * as accounts from './routes/accounts.ts';
 import * as connectors from './routes/connectors.ts';
 import * as logins from './routes/logins.ts';
 import { setLoginsIo, startLogins } from './logins.ts';
+import { handleKitApi } from './kitlink.ts';
+import * as secretRoutes from './routes/secrets.ts';
+import { startSecretMoves } from './secretmigrate.ts';
 import { startComputerKeys } from './computerkey.ts';
 import * as places from './routes/places.ts';
 import * as browser from './routes/browser.ts';
@@ -139,7 +146,7 @@ if (SOCKET && (await probeSocket(SOCKET)) === 'live') {
 }
 
 const router = new Router();
-for (const m of [publishRoutes, devServerRoutes, tasks, system, speechRoutes, media, accounts, places, settings, mac, connectors, logins, browser, agents, notify, mobilePair, siteLogins, passwordRoutes, todosRoutes, soundRoutes, inboxSendRoutes, inboxRoutes, snippetRoutes, issuesRoutes, whatsappRoutes, channelRoutes, usageRoutes, botRoutes, setupRoutes, updateRoutes, errorRoutes, peopleAdminRoutes, reportRoutes, meshRoutes, memoryRoutes, careRoutes, computerImportRoutes, joinHandoverRoutes, webhookRoutes, sessionImportRoutes]) m.register(router);
+for (const m of [publishRoutes, devServerRoutes, tasks, system, speechRoutes, media, accounts, places, settings, mac, connectors, logins, browser, agents, notify, mobilePair, siteLogins, passwordRoutes, todosRoutes, soundRoutes, inboxSendRoutes, inboxRoutes, snippetRoutes, issuesRoutes, whatsappRoutes, channelRoutes, usageRoutes, botRoutes, setupRoutes, updateRoutes, errorRoutes, peopleAdminRoutes, reportRoutes, meshRoutes, memoryRoutes, careRoutes, computerImportRoutes, joinHandoverRoutes, webhookRoutes, sessionImportRoutes, secretRoutes]) m.register(router);
 
 /** Server-wide changes that are the admin's in multiplayer (in route modules that do not check it themselves). */
 const adminOnly = (method: string, parts: string[]) => parts[1] === 'places' && method !== 'GET';
@@ -167,11 +174,15 @@ function oneHeader(req: http.IncomingMessage, name: string): string | null {
   return values.length === 1 && values[0].trim() ? values[0].trim() : null;
 }
 
-/** Who sent a request. The admin socket (only the service's user can connect): the person named in
- *  X-Taskdesk-Person, else in Tailscale-User-Login (multiplayer), the local person otherwise. Everywhere else:
- *  identity.ts, where X-Taskdesk-Person is never read and the Tailscale login only on the serve socket. */
+/** Who sent a request. The admin socket (only the service's user and root can connect): the person named in
+ *  X-Taskdesk-Person, else in Tailscale-User-Login (multiplayer), the local person otherwise. But a process of the
+ *  service's own user that Taskdesk started or that carries a task (an agent on a single-user server, which runs as
+ *  that user) is an agent there too, like on the TCP port (localcaller.ts unixCallerOf): never a person. Everywhere
+ *  else: identity.ts, where X-Taskdesk-Person is never read and the Tailscale login only on the serve socket. */
 function ctxOf(req: http.IncomingMessage, opts: { allowLocal?: boolean } = {}): Ctx | 'forbidden' {
   if (viaAdmin(req)) {
+    const peer = unixCallerKnown(req.socket);
+    if (peer?.kind === 'agent') return isMultiplayer() ? 'forbidden' : ctxOfCaller(peer);
     if (!isMultiplayer()) return LOCAL_CTX;
     const id = oneHeader(req, PERSON_HEADER);
     const login = id ? null : oneHeader(req, 'tailscale-user-login');
@@ -180,6 +191,17 @@ function ctxOf(req: http.IncomingMessage, opts: { allowLocal?: boolean } = {}): 
   }
   return resolveCtx(req, opts);
 }
+
+/** Who is a local caller (identity.ts withLocalCaller, localcaller.ts). Browsers Taskdesk runs for agents keep their
+ *  profiles in its data folder (the server browser, the re-login Chrome) or in the Taskdesk Chrome profile. */
+const AGENT_DIRS = [DATA_DIR, macChromeProfile()];
+let agentCgroups: string[] = [];
+void ownCgroup().then((cg) => {
+  // The service's own unit, and the browser host's next to it (its Chromes are the agents' server browser).
+  if (cg) agentCgroups = [cg, path.posix.join(path.posix.dirname(cg), 'taskdesk-browser.service')];
+});
+const callerRules = (): Rules => ({ self: process.pid, personTerminals: personTerminalPids(), knownTask: (id) => !!getTask(id), agentDirs: AGENT_DIRS, agentCgroups });
+const exactCtx = (req: http.IncomingMessage, ctx: Ctx) => withLocalCaller(req, ctx, callerRules);
 
 const isLoopback = (req: http.IncomingMessage) => ['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(req.socket.remoteAddress ?? '');
 
@@ -198,7 +220,8 @@ const MIME: Record<string, string> = {
 // While `vite build` rewrites dist/ (pnpm watch, install.sh), index.html is gone for a moment: a short page that
 // tries again, never a blank window.
 const BUILDING_PAGE = `<!doctype html><meta charset="utf-8"><meta http-equiv="refresh" content="1"><title>Taskdesk</title>
-<body style="font:14px -apple-system,sans-serif;background:#fafaf8;color:#645d57;display:grid;place-items:center;height:100vh;margin:0">Loading the new version…</body>`;
+<meta name="color-scheme" content="light dark"><style>body{background:#ffffff;color:#52525b}@media (prefers-color-scheme:dark){body{background:#09090b;color:#a1a1aa}}</style>
+<body style="font:14px -apple-system,sans-serif;display:grid;place-items:center;height:100vh;margin:0">Loading the new version…</body>`;
 
 function serveStatic(res: http.ServerResponse, pathname: string) {
   let file = path.join(DIST, pathname);
@@ -231,6 +254,11 @@ const onRequest: http.RequestListener = (req, res) => {
   if (url.pathname.startsWith('/mcp/')) return handleMcpRequest(req, res, url);
   if (url.pathname.startsWith('/vaultmcp/')) return handleMcpRequest(req, res, url, true);
   if (url.pathname.startsWith('/servermcp/')) return handleServerMcpRequest(req, res, url);
+  // The kit's reads and writes of the person's secrets (kitlink.ts): loopback only, the person's kit key.
+  if (url.pathname.startsWith('/kitapi/')) {
+    void handleKitApi(req, res, url).catch(() => res.headersSent || json(res, 500, { error: 'Kit call failed.' }));
+    return;
+  }
   // Incoming webhooks (routes/webhooks.ts): authenticated by per-person secret token so external tools can trigger
   // tasks over Tailscale Funnel or a reverse proxy where Tailscale-User-Login is absent. Off by default.
   if (url.pathname === '/webhook' || url.pathname.startsWith(WEBHOOK_PREFIX)) {
@@ -255,7 +283,7 @@ const onRequest: http.RequestListener = (req, res) => {
       return;
     }
     // Multiplayer: not over the socket of `tailscale serve`, or a login that is not in people.json.
-    // On the Taskdesk network the way in is a join code, not a Tailscale login (notAPersonText).
+    // On the Taskdesk network the way in is an invite link, not a Tailscale login (notAPersonText).
     if (url.pathname.startsWith('/api/')) json(res, 403, { error: notAPersonText(true, !!meshConfig()) });
     else {
       res.writeHead(403, { 'content-type': 'text/plain; charset=utf-8' });
@@ -265,7 +293,7 @@ const onRequest: http.RequestListener = (req, res) => {
   }
   // Per-share origin (`<id>.share.localhost` / `<id>.share.<meshname>`, #1240): isolated from Taskdesk's own origin
   // so shared page scripts can never call `/api` or open `/ws`. Routes every path directly to the shared port.
-  const shareHostId = parseShareHost(requestHost(req), meshName());
+  const shareHostId = shareIdOf(requestHost(req), req.headers[SHARE_HEADER], meshName());
   if (shareHostId) {
     const share = getShare(shareHostId);
     if (!share) {
@@ -360,7 +388,7 @@ const onRequest: http.RequestListener = (req, res) => {
       res.end('Forbidden');
       return;
     }
-    api(ctx, req, res, url).catch((err) => json(res, 500, { error: err instanceof Error ? err.message : String(err) }));
+    api(ctx, req, res, url).catch((err) => failed(res, err));
     return;
   }
   // The Chrome extension's confirm page trades a one-time connect code for the bridge token (chromebridge.ts). It
@@ -387,7 +415,10 @@ const onRequest: http.RequestListener = (req, res) => {
       json(res, 403, { error: 'Forbidden' });
       return;
     }
-    api(ctx, req, res, url).catch((err) => json(res, 500, { error: err instanceof Error ? err.message : String(err) }));
+    // A local process (a computer, a single-user server) acts as the person only when it is theirs (identity.ts).
+    exactCtx(req, ctx)
+      .then((c) => api(c, req, res, url))
+      .catch((err) => failed(res, err));
     return;
   }
   // Server mode: the UI too only under a known name (the Mac serves it to any Host, as before).
@@ -482,6 +513,12 @@ function handleMcpRequest(req: http.IncomingMessage, res: http.ServerResponse, u
     .catch((err) => json(res, 400, { jsonrpc: '2.0', id: null, error: { code: -32700, message: err instanceof Error ? err.message : String(err) } }));
 }
 const server = http.createServer(onRequest);
+// Each connection on the TCP port is looked up once, starting as it opens (localcaller.ts); keep-alive spares new ones.
+server.on('connection', (sock: net.Socket) => {
+  if (checksLocalCaller({ socket: sock } as http.IncomingMessage)) void callerOf(sock, callerRules);
+});
+server.keepAliveTimeout = 60_000;
+server.headersTimeout = 65_000;
 
 const wss = new WebSocketServer({ noServer: true });
 const browserWss = new WebSocketServer({ noServer: true, maxPayload: 1024 * 1024 });
@@ -508,11 +545,10 @@ function liveTask(msg: unknown): unknown {
   return now ? msg : { ...m, task: { ...m.task, commands: [] } };
 }
 onChange((msg) => {
-  // The WhatsApp chat's and the Inbox conversations' tasks and events reach only their owner's app (isOwnerOnly,
-  // the same rule as `can`), listed or not.
+  // The WhatsApp chat's and an Inbox conversation's task and events reach only its owner's app.
   const m = msg as { taskId?: string; task?: { id?: string }; id?: string };
   const hidden = getTask(m.taskId ?? m.task?.id ?? m.id ?? '');
-  const privateTo = isHiddenTask(hidden) || isOwnerOnly(hidden) ? (hidden?.owner ?? null) : undefined;
+  const privateTo = ownerOnlyTask(hidden) ? (hidden?.owner ?? null) : undefined;
   if (!clients.size) return;
   const data = toWire(liveTask(msg));
   for (const [c, ctx] of clients) if (visibleTo(ctx, msg, ownerOf) && (privateTo === undefined || privateTo === null || ctx.person === null || ctx.person === privateTo)) sendLive(c, data);
@@ -546,18 +582,28 @@ function flushBatches() {
 }
 
 const onUpgrade = (req: http.IncomingMessage, socket: import('node:stream').Duplex, head: Buffer) => {
+  // Node takes its own error listener off an upgraded socket: without one, a client that drops during the caller
+  // lookup (or before a refusal is written) ends the whole service.
+  socket.on('error', () => {});
   const url = requestUrl(req);
   if (!url) {
     socket.destroy();
     return;
   }
-  const ctx = ctxOf(req);
-  if (ctx === 'forbidden') {
+  const first = ctxOf(req);
+  if (first === 'forbidden') {
     socket.end('HTTP/1.1 403 Forbidden\r\nconnection: close\r\ncontent-length: 0\r\n\r\n');
     return;
   }
+  // A local process acts as the person only when it is theirs (identity.ts), here too.
+  exactCtx(req, first)
+    .then((ctx) => upgradeAs(ctx, req, socket, head, url))
+    .catch(() => socket.destroy());
+};
+
+function upgradeAs(ctx: Ctx, req: http.IncomingMessage, socket: import('node:stream').Duplex, head: Buffer, url: URL) {
   // Per-share origin WebSocket upgrades (`<id>.share.*`): route strictly to the shared port, never Taskdesk's `/ws`.
-  const shareHostId = parseShareHost(requestHost(req), meshName());
+  const shareHostId = shareIdOf(requestHost(req), req.headers[SHARE_HEADER], meshName());
   if (shareHostId) {
     const share = getShare(shareHostId);
     if (!share) {
@@ -633,12 +679,13 @@ const onUpgrade = (req: http.IncomingMessage, socket: import('node:stream').Dupl
       });
     } else if (url.pathname.startsWith('/pty/')) {
       const id = url.pathname.slice(5);
-      // A terminal runs code as its owner: only they see its output and type into it.
-      if (!canAttachTerminal(ctx, id)) ws.close(4403, 'forbidden');
+      // A terminal runs code as its owner: only they see its output and type into it. One the person opened runs as
+      // the person (localcaller.ts): an agent may not type into it.
+      if (!canAttachTerminal(ctx, id) || (byAgent(ctx) && isPersonTerminal(id))) ws.close(4403, 'forbidden');
       else attachTerminal(id, ws);
     } else ws.close();
   });
-};
+}
 server.on('upgrade', onUpgrade);
 
 // Heartbeat of the app windows' sockets. A window whose network went away (sleep, Wi-Fi switch, VPN down) leaves a
@@ -695,7 +742,7 @@ server.listen(PORT, '127.0.0.1', () => {
   // Older tasks' PR links for the search (Task.prs, web/prs.ts), once, in the background.
   setTimeout(() => void indexPrs().catch((e) => console.error('[prs] index failed', e)), 30_000);
   inboxRoutes.startInboxTimer();
-  // Model prices for Settings › Usage, fetched again every 12 hours (prices.ts).
+  // Model prices for Settings › AI cost, fetched again every 12 hours (prices.ts).
   startPrices(DATA_DIR);
   startPlanPrices(DATA_DIR);
   // A fresh server with no speech to text downloads the recommended local model once (dictate.ts speechFirstRun).
@@ -743,6 +790,7 @@ server.listen(PORT, '127.0.0.1', () => {
   if (!DEMO) {
     setLoginsIo({ push: notifyPerson, chat: notifyChat });
     startLogins();
+    startSecretMoves(PORT);
     // The person's computer as a device of its own for their vaults: once linked, its vaults go to the phone too.
     if (isServer()) startComputerKeys();
   }
@@ -750,6 +798,17 @@ server.listen(PORT, '127.0.0.1', () => {
   // Mac mode: the channel to the Taskdesk server, when one is set (macagent.ts).
   if (!isServer() && !DEMO) startMacAgent();
   if (!DEMO) startSystem(); // the demo keeps its made-up numbers
+  // Server mode: each person's paired computer, while online, gets its own history (the page's "Your computer").
+  if (isServer() && !DEMO)
+    setComputerSource(() =>
+      (isMultiplayer() ? listPeople().map((p) => p.id) : [null]).flatMap((person) => {
+        const st = macStatusOf(person);
+        if (!st.online || !st.info) return [];
+        const there = listTasks().filter((t) => t.place === MAC_PLACE && (t.owner ?? null) === person && t.status === 'working').length;
+        const sample = computerSample(st.info, there);
+        return sample ? [{ person, sample }] : [];
+      }),
+    );
   if (!DEMO) startLoadHistory(); // one sample a minute for Settings › Load (loadhistory.ts)
   if (isServer() && !DEMO) void startBrowsers().catch((e) => {
     planBrowsers(false);
@@ -788,6 +847,16 @@ if (isServer()) {
   process.on('SIGINT', onStop);
 }
 
+/** Runs `go` once the process on the other end of a unix socket connection is known (at once off Linux). */
+function afterPeer(req: http.IncomingMessage, go: () => void) {
+  const p = unixCallerOf(req.socket, callerRules);
+  if (!p || unixCallerKnown(req.socket)) return go();
+  void p.then((c) => {
+    if (c.kind === 'agent' && c.failed) console.log(`[callers] a connection on a unix socket acts as an agent: ${c.why}`);
+    go();
+  });
+}
+
 /** The unix sockets this process listens on: the server and the socket file it bound (device + inode). */
 const boundSockets = new Map<string, { admin: boolean; server: http.Server | null; id: SocketId | null }>();
 
@@ -811,9 +880,17 @@ async function listenSocket(file: string, admin = false): Promise<boolean> {
     entry.server = null;
     entry.id = null;
   }
-  const sock = http.createServer(onRequest);
-  sock.on('connection', admin ? (c: net.Socket) => void adminConns.add(c) : markSocketConn);
-  sock.on('upgrade', onUpgrade);
+  // Who connected (unixCallerOf) is known before the first request of a connection is looked at.
+  const sock = http.createServer((req, res) => afterPeer(req, () => onRequest(req, res)));
+  sock.on('connection', (c: net.Socket) => {
+    if (admin) adminConns.add(c);
+    else markSocketConn(c);
+    void unixCallerOf(c, callerRules);
+  });
+  sock.on('upgrade', (req: http.IncomingMessage, s: import('node:stream').Duplex, head: Buffer) => {
+    s.on('error', () => {});
+    afterPeer(req, () => onUpgrade(req, s, head));
+  });
   return new Promise((resolve) => {
     sock.once('error', (e) => {
       console.error(`[socket] cannot listen on ${file}: ${(e as Error).message}`);

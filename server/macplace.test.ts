@@ -78,13 +78,18 @@ test('no paired Mac: no place; paired and online: "my-mac" for its owner only', 
   const st = await asPerson('ann', () => places.placeStatus(mine)); // as in a request of hers
   assert.equal(st.ok, true);
   assert.ok((st.memTotalMb ?? 0) > 0);
+  // The same computer on the Taskdesk network (its mesh name) is that place, one row in the apps; another device is not.
+  assert.equal(mp.placeOfDevice('ann', 'anns-mac'), mp.MAC_PLACE);
+  assert.equal(mp.placeOfDevice('ann', 'anns-iphone'), null);
+  assert.equal(mp.placeOfDevice('bob', 'anns-mac'), null, 'another person has no Mac place');
 });
 
 test('a session runs on the Mac: argv, token, a clean environment, stdin and stdout streamed, the exit code', async () => {
   const cwd = path.join(dir, 'work');
   fs.mkdirSync(cwd, { recursive: true });
   const ac = new AbortController();
-  const spawn = mp.macSpawner('ann', 't1', cwd, 'tok-123');
+  let handed = '';
+  const spawn = mp.macSpawner('ann', 't1', cwd, 'tok-123', null, (d) => (handed += d));
   const p = spawn({ command: '/server/claude', args: ['--model', 'opus', 'a b'], cwd: '/server/cwd', env: { CLAUDE_CODE_ENTRYPOINT: 'sdk-ts', SERVER_ONLY: 'x', PATH: '/server/bin' }, signal: ac.signal });
   const out = read(p.stdout);
   const err = read((p as unknown as { stderr: NodeJS.ReadableStream }).stderr);
@@ -101,6 +106,7 @@ test('a session runs on the Mac: argv, token, a clean environment, stdin and std
   assert.match(out(), /^got:\{"type":"user"\}$/m);
   assert.ok(out().includes(`got:${'x'.repeat(1_500_000)}`), 'a large write arrives whole');
   assert.match(err(), /bye/);
+  assert.match(handed, /bye/, 'its stderr goes to the turn too: the reason of a bare exit (stderrtail.ts)');
   assert.equal(mc.macLog('ann')[0].command, 'Claude Code session');
   assert.equal(JSON.stringify(mc.macLog('ann')).includes('tok-123'), false, 'the token is never logged');
 });

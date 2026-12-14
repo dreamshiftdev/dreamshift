@@ -14,7 +14,8 @@
 //   #/bots/<task id>         a Bot's settings (⇧G)
 //   #/design                 the design system: tokens and shared parts (G D, docs/design-system.md)
 //
-// Old links (#settings=iphone) still open their section; renamed sections (iphone → phone) keep their old address.
+// Old links (#settings=iphone) still open their section; renamed sections (iphone → phone, github → connector-github)
+// keep their old address.
 
 export type Route =
   | { page: "home" }
@@ -28,11 +29,17 @@ export type Route =
   | { page: "bots" }
   | { page: "hire"; template?: string }
   | { page: "bot"; id: string }
+  | { page: "project"; id: string }
   | { page: "design" };
 
 const HOME: Route = { page: "home" };
 /** Settings sections that got a new id: the old one still opens them (links in docs, chats and older servers). */
-const RENAMED: Record<string, string> = { iphone: "phone" };
+const RENAMED: Record<string, string> = {
+  iphone: "phone",
+  // Settings › GitHub became the GitHub row's detail inside Connectors (2026-12). Its old address goes after 2027-06-30
+  // (CLAUDE.md "Renames keep the old name working"; tested in route.test.ts).
+  github: "connector-github",
+};
 const section = (s: string) => RENAMED[s] ?? s;
 const word = /^[A-Za-z0-9_-]+$/;
 
@@ -55,6 +62,7 @@ export function parseRoute(hash: string): Route {
   if (a === "inbox" && b === "snippets" && !c) return { page: "snippets" };
   if (a === "inbox" && !c) return b ? { page: "inbox", thread: b } : { page: "inbox" };
   if (a === "later" && !b) return { page: "later" };
+  if (a === "projects" && b && parts.length === 2) return { page: "project", id: b };
   if (a === "design" && !b) return { page: "design" };
   // The page was "Workflows" until 2026-12: its old address still opens it (links in chats and docs).
   if ((a === "scheduled" || a === "workflows") && !b) return { page: "workflows" };
@@ -84,6 +92,8 @@ export function routeHash(r: Route): string {
       return "#/later";
     case "design":
       return "#/design";
+    case "project":
+      return `#/projects/${r.id}`;
     case "workflows":
       return "#/scheduled";
     case "bots":
@@ -114,6 +124,8 @@ export function routeTitle(r: Route): string | null {
       return "Later";
     case "design":
       return "Design system";
+    case "project":
+      return "Project";
     case "workflows":
       return "Scheduled";
     case "bots":
