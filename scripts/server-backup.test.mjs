@@ -227,11 +227,14 @@ function runNetworkBackup({ brokenSqlite = false } = {}) {
   const db = path.join(hs, 'db.sqlite');
   const writer = spawnSync('python3', ['-I', '-c', `
 import sqlite3, os, sys, time
-c = sqlite3.connect(sys.argv[1]); c.execute('pragma journal_mode=wal'); c.execute('create table n (id integer primary key, k blob)'); c.commit()
+c = sqlite3.connect(sys.argv[1]); c.execute('pragma journal_mode=wal'); c.execute('create table n (id integer primary key, k blob)'); c.commit(); c.close()
 if os.fork() == 0:
     os.setsid()
     nul = os.open(os.devnull, os.O_RDWR)
     for fd in (0, 1, 2): os.dup2(nul, fd)
+    # A connection of its own: one carried across fork() loses its file locks when the parent exits, and the
+    # dump then copies pages mid-write (a malformed copy about one run in three).
+    c = sqlite3.connect(sys.argv[1])
     end = time.time() + 1.5
     while time.time() < end:
         c.execute('insert into n (k) values (randomblob(4096))'); c.commit()
