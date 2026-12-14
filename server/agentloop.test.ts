@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
-import { chatUrl, loadSession, repair, runLoop, askOnce, runCommand, runBuiltin, LoopHttpError, type LoopUsage, type Msg } from './agentloop.ts';
+import { chatUrl, complete, loadSession, repair, runLoop, askOnce, runCommand, runBuiltin, LoopHttpError, type LoopUsage, type Msg } from './agentloop.ts';
 import { loopEndpoint, loopFunctionName, loopInstructions, loopIntro, ollamaWindow, OLLAMA_DEFAULT_WINDOW, INSTRUCTIONS_MAX } from './loopturn.ts';
 import { loopGuard, matches, preToolHooks } from './loophooks.ts';
 import { until } from './testuntil.ts';
@@ -592,4 +592,170 @@ test('Glob: an absolute pattern lists the files where they are, not under the fo
   assert.equal((await runBuiltin('Glob', { pattern: 'src/*.ts' }, { cwd: base })).text, want);
   assert.equal((await runBuiltin('Glob', { pattern: path.join(base, 'src', '*.ts') }, { cwd: base })).text, want);
   assert.equal((await runBuiltin('Glob', { pattern: path.join(base, 'src', '*.ts'), path: os.tmpdir() }, { cwd: base })).text, want);
+});
+
+test('complete retries a connection drop mid-stream up to 3 attempts, without retrying API errors, invalid JSON or aborts (#3251)', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const run = <T,>(p: Promise<T>) => {
+    let done = false;
+    p.finally(() => (done = true)).catch(() => {});
+    return (async () => {
+      while (!done) {
+        await new Promise((r) => setImmediate(r));
+        t.mock.timers.tick(1000);
+      }
+      return p;
+    })();
+  };
+  const enc = new TextEncoder();
+  const sse = (parts: string[]) =>
+    new Response(
+      new ReadableStream<Uint8Array>({
+        start(c) {
+          for (const p of parts) c.enqueue(enc.encode(p));
+          c.close();
+        },
+      }),
+      { status: 200, headers: { 'content-type': 'text/event-stream' } },
+    );
+  const broken = () =>
+    new Response(
+      new ReadableStream<Uint8Array>({
+        start(c) {
+          c.enqueue(enc.encode('data: {"choices":[{"delta":{"content":"Hel"}}]}\n\n'));
+          c.error(new TypeError('terminated'));
+        },
+      }),
+      { status: 200, headers: { 'content-type': 'text/event-stream' } },
+    );
+
+  // Mid-stream drop on the first try succeeds on retry without keeping partial text from the failed stream.
+  let calls = 0;
+  const ans = await run(
+    complete(
+      {
+        baseUrl: 'http://127.0.0.1:1/v1',
+        model: 'fake/model',
+        fetch: (async () => (++calls === 1 ? broken() : sse(['data: {"choices":[{"delta":{"content":"Hello"}}]}\n\n', 'data: {"choices":[{"delta":{},"finish_reason":"stop"}]}\n\n', 'data: [DONE]\n\n']))) as unknown as typeof fetch,
+      },
+      [{ role: 'user', content: 'hi' }],
+      [],
+    ),
+  );
+  assert.equal(ans.content, 'Hello');
+  assert.equal(ans.finish, 'stop');
+  assert.equal(calls, 2);
+
+  // Mixed failures (mid-stream drop -> HTTP 500 -> OK) share the same 3-attempt budget.
+  let mixedCalls = 0;
+  const mixed = await run(
+    complete(
+      {
+        baseUrl: 'http://127.0.0.1:1/v1',
+        model: 'fake/model',
+        fetch: (async () => {
+          mixedCalls++;
+          if (mixedCalls === 1) return broken();
+          if (mixedCalls === 2) return new Response('upstream error', { status: 500 });
+          return sse(['data: {"choices":[{"delta":{"content":"Recovered"}}]}\n\n', 'data: {"choices":[{"delta":{},"finish_reason":"stop"}]}\n\n', 'data: [DONE]\n\n']);
+        }) as unknown as typeof fetch,
+      },
+      [{ role: 'user', content: 'hi' }],
+      [],
+    ),
+  );
+  assert.equal(mixed.content, 'Recovered');
+  assert.equal(mixedCalls, 3);
+
+  // An error sent by the API inside the stream is not retried.
+  let apiCalls = 0;
+  await assert.rejects(
+    run(
+      complete(
+        {
+          baseUrl: 'http://127.0.0.1:1/v1',
+          model: 'fake/model',
+          fetch: (async () => (++apiCalls, sse(['data: {"error":{"message":"Rate limit exceeded","code":429}}\n\n']))) as unknown as typeof fetch,
+        },
+        [{ role: 'user', content: 'hi' }],
+        [],
+      ),
+    ),
+    /Rate limit exceeded/,
+  );
+  assert.equal(apiCalls, 1);
+
+  // Non-JSON 200 body (e.g. a proxy HTML page) throws SyntaxError at once without retrying.
+  let htmlCalls = 0;
+  await assert.rejects(
+    run(
+      complete(
+        {
+          baseUrl: 'http://127.0.0.1:1/v1',
+          model: 'fake/model',
+          fetch: (async () => (++htmlCalls, new Response('<html>error</html>', { status: 200, headers: { 'content-type': 'text/html' } }))) as unknown as typeof fetch,
+        },
+        [{ role: 'user', content: 'hi' }],
+        [],
+      ),
+    ),
+    SyntaxError,
+  );
+  assert.equal(htmlCalls, 1);
+
+  // An abort during stream reading is not retried.
+  let abortCalls = 0;
+  const ac = new AbortController();
+  const midAbort = () =>
+    new Response(
+      new ReadableStream<Uint8Array>({
+        start(c) {
+          c.enqueue(enc.encode('data: {"choices":[{"delta":{"content":"Hel"}}]}\n\n'));
+        },
+        pull(c) {
+          return new Promise<void>((r) =>
+            setImmediate(() => {
+              ac.abort();
+              c.error(ac.signal.reason);
+              r();
+            }),
+          );
+        },
+      }),
+      { status: 200, headers: { 'content-type': 'text/event-stream' } },
+    );
+  await assert.rejects(
+    run(
+      complete(
+        {
+          baseUrl: 'http://127.0.0.1:1/v1',
+          model: 'fake/model',
+          signal: ac.signal,
+          fetch: (async () => (++abortCalls, midAbort())) as unknown as typeof fetch,
+        },
+        [{ role: 'user', content: 'hi' }],
+        [],
+      ),
+    ),
+    { name: 'AbortError' },
+  );
+  assert.equal(abortCalls, 1);
+
+  // Persistent mid-stream drops stop after 3 attempts.
+  let failCalls = 0;
+  await assert.rejects(
+    run(
+      complete(
+        {
+          baseUrl: 'http://127.0.0.1:1/v1',
+          model: 'fake/model',
+          fetch: (async () => (++failCalls, broken())) as unknown as typeof fetch,
+        },
+        [{ role: 'user', content: 'hi' }],
+        [],
+      ),
+    ),
+    /terminated/,
+  );
+  assert.equal(failCalls, 3);
 });
