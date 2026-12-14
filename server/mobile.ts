@@ -853,8 +853,21 @@ let bound: string | null = null;
  *  caps.ts `has('iphone')`, `phoneItemFor`). */
 export const mobileListening = () => bound !== null;
 
+/** Whether this instance opens the phone listener. A second instance (a test or a branch, `TASKDESK_PORT` other than
+ *  5270) must not: on a server it would take the tailnet phone port before the real service gets it back after a
+ *  restart, and the phones would talk to the test instance (2026-12-14: a test instance held it for 14 hours).
+ *  `TASKDESK_MOBILE_PORT` set, or the desktop app's own service (which may move off 5270), still opens it. Pure. */
+export function phoneListenerWanted(env: NodeJS.ProcessEnv = process.env): boolean {
+  if (env.TASKDESK_MOBILE === '0') return false;
+  if (env.TASKDESK_MOBILE === '1' || env.TASKDESK_MOBILE_PORT || env.TASKDESK_DESKTOP) return true;
+  return !env.TASKDESK_PORT || Number(env.TASKDESK_PORT) === 5270;
+}
+
 export function startMobile(api: ApiHandler, media: Handler, liveView?: LiveViewUpgrade) {
-  if (process.env.TASKDESK_MOBILE === '0') return;
+  if (!phoneListenerWanted()) {
+    if (process.env.TASKDESK_MOBILE !== '0') console.log(`No phone listener: a second instance (TASKDESK_PORT=${process.env.TASKDESK_PORT}); set TASKDESK_MOBILE_PORT for one`);
+    return;
+  }
   // Make the tokens now, the pairing script reads them. Single-user: the shared one. Multiplayer: one per person
   // (people.json is read once at startup, so a new person gets theirs on the next restart).
   if (isMultiplayer()) ensureMobileTokens();
@@ -862,8 +875,18 @@ export function startMobile(api: ApiHandler, media: Handler, liveView?: LiveView
   const server = http.createServer(mobileHandler(api, media));
   if (liveView) server.on('upgrade', mobileUpgrade(liveView));
 
+  // One 'listening' and one 'error' handler for every try: a callback per listen() would pile up while the port is
+  // taken (a retry every minute), and the same error is logged once, not every minute.
+  let trying: string | null = null;
+  let lastError = '';
+  server.on('listening', () => {
+    bound = trying;
+    lastError = '';
+    console.log(`Taskdesk for the phone app (iPhone, Android) on http://${bound}:${MOBILE_PORT} (Tailscale only)`);
+  });
   server.on('error', (err) => {
-    console.error(`Mobile listener on port ${MOBILE_PORT} failed: ${err.message}`);
+    if (err.message !== lastError) console.error(`Mobile listener on port ${MOBILE_PORT} failed: ${err.message} (tried again every minute)`);
+    lastError = err.message;
     bound = null;
   });
   const bind = () => {
@@ -873,10 +896,8 @@ export function startMobile(api: ApiHandler, media: Handler, liveView?: LiveView
       server.close();
       server.closeAllConnections();
     }
-    server.listen(MOBILE_PORT, ip, () => {
-      bound = ip;
-      console.log(`Taskdesk for the phone app (iPhone, Android) on http://${ip}:${MOBILE_PORT} (Tailscale only)`);
-    });
+    trying = ip;
+    server.listen(MOBILE_PORT, ip);
   };
   bind();
   // Tailscale may start after the service, or the address may change: check again every minute.
