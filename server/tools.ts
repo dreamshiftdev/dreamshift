@@ -768,9 +768,9 @@ function taskdeskToolDefs(taskId: string, outcome: () => ToolOutcome): ToolDef[]
     ),
     def(
       'task_action',
-      `Do to a task what ${n} can do with its buttons. Defaults to this task. archive (${n} must have said yes; archiving your own task stops you), unarchive, stop, resume, rename (title), delete, remind (until = ms epoch; optional text: the message you get when it is due, without it the task only comes back to ${n}; title: the task's new title while it waits, why to look at it again; without it Taskdesk writes one; on a workflow task text is required and Taskdesk puts the reminder into a task of its own), unremind, unschedule (end its workflow), reply (text, mode continue|wait: sends a message to that task's agent), restore (status, pending: undo), command (label, command, cwd, secret: run in the embedded terminal), terminal (open a terminal in the task folder), open-claude.${multi ? ` Tasks of other people: only what ${n} may do there (read, reply, stop, resume).` : ''}`,
+      `Do to a task what ${n} can do with its buttons. Defaults to this task, except archive, delete, stop and unschedule, which need \`taskId\` (\`self\` for this task). archive (${n} must have said yes; archiving your own task stops you), unarchive, stop, resume, rename (title), delete, remind (until = ms epoch; optional text: the message you get when it is due, without it the task only comes back to ${n}; title: the task's new title while it waits, why to look at it again; without it Taskdesk writes one; on a workflow task text is required and Taskdesk puts the reminder into a task of its own), unremind, unschedule (end its workflow), reply (text, mode continue|wait: sends a message to that task's agent), restore (status, pending: undo), command (label, command, cwd, secret: run in the embedded terminal), terminal (open a terminal in the task folder), open-claude.${multi ? ` Tasks of other people: only what ${n} may do there (read, reply, stop, resume).` : ''}`,
       {
-        taskId: z.string().optional().describe('Task id from list_tasks; default: this task'),
+        taskId: z.string().optional().describe('Task id from list_tasks, or self; default: this task (archive, delete, stop and unschedule need it named)'),
         action: z.enum(['archive', 'unarchive', 'stop', 'resume', 'rename', 'delete', 'remind', 'unremind', 'unschedule', 'reply', 'restore', 'command', 'terminal', 'open-claude']),
         title: z.string().optional(),
         until: z.number().optional(),
@@ -786,7 +786,9 @@ function taskdeskToolDefs(taskId: string, outcome: () => ToolOutcome): ToolDef[]
       },
       async (args) => {
         const { taskId: id, action, ...body } = args;
-        const target = id ?? taskId;
+        // Ending or removing a task never happens by default: a misnamed id field (`task`) would else end this task itself.
+        if (!id && ['archive', 'delete', 'stop', 'unschedule'].includes(action)) return text(`${action} needs \`taskId\`: the other task's id, or \`self\` for this task.`, true);
+        const target = !id || id === 'self' ? taskId : id;
         if (!/^[A-Za-z0-9_-]{1,80}$/.test(target)) return text('Unknown task id.', true);
         if (action === 'remind' && getTask(target)?.workflow?.jobs?.length) {
           // A workflow task keeps only its recurring runs: later work goes into a task of its own (splitReminder).
