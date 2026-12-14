@@ -16,6 +16,7 @@ import { isAdmin } from '../authz.ts';
 import { getPerson, isMultiplayer, listPeople } from '../people.ts';
 import { readKeyFor } from '../providers.ts';
 import { userName } from '../settings.ts';
+import { personZone } from '../cronzone.ts';
 import { categoryFor, classifyMissing, loadLedgerRows, summarize, titleOf, unsortedTasks } from '../usagelog.ts';
 
 const KEY = 'OPENROUTER_API_KEY';
@@ -113,6 +114,8 @@ export function register(router: Router) {
       names: (id) => getPerson(id)?.name ?? (id === 'unknown' ? (isMultiplayer() ? 'Unknown' : userName()) : id),
       title: titleOf,
       category: categoryFor,
+      // The night share in each person's own zone (Settings `timeZone`), else the server's.
+      zoneOf: (p) => personZone(p === 'unknown' ? null : p),
     });
     const accounts = feeAccounts(ctx, all);
     const [detected, engines] = await Promise.all([

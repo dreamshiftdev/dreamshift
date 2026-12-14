@@ -28,6 +28,8 @@ Mail text comes from anyone who can write to the person, and on a computer with 
 
 Slack follow-ups: `slackHits` accepts replies from either side in a thread already in this source's `known` keys. The other person's reply can reopen an answered thread without another mention. Match the whole thread key, never the channel alone (`server/inbox.test.ts`).
 
+On a shared server an Inbox conversation's session is its owner's alone, listed or not (`ownerOnlyTask` in `store.ts`, used by `tasksFor` and the WebSocket in `index.ts`, as `can` in `authz.ts` says for reading it; test in `server/authz.test.ts`).
+
 See also (notes that name the same files; read them before you change shared rules): `cards-web`.
 
 Send timing (`server/inboxsend.ts`): the clock reads the cached outbox. Creating or restoring a waiting send publishes it to that cache only after the atomic write succeeds. A rejected request must never send later. Tests in `server/inboxsend.test.ts`.
