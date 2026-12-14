@@ -144,7 +144,10 @@ const unitMs = { minute: 60_000, hour: 3_600_000, day: DAY, week: 7 * DAY };
 
 function relativeReminder({ amount, unit }: Quantity, time?: ClockTime): Reminder | null {
   if (!Number.isFinite(amount)) return null;
-  if (unit === 'month') return { kind: 'wall', day: { kind: 'month', months: Math.round(amount) }, time };
+  if (unit === 'month') {
+    if (!Number.isInteger(amount)) return { kind: 'wall', day: { kind: 'day', days: Math.round(amount * 30) }, time };
+    return { kind: 'wall', day: { kind: 'month', months: amount }, time };
+  }
   const milliseconds = amount * unitMs[unit];
   if (!time) return { kind: 'elapsed', milliseconds };
   if (unit === 'minute' || unit === 'hour') return null;
