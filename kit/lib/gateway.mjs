@@ -171,7 +171,18 @@ export async function authServer(serverUrl, f = fetch) {
   for (const p of [`/.well-known/oauth-protected-resource${u.pathname.replace(/\/$/, '')}`, '/.well-known/oauth-protected-resource']) {
     const j = await lookup(new URL(p, u.origin))
     if (!j) continue
-    if (j.authorization_servers?.[0]) issuer = j.authorization_servers[0]
+    const validAuth = Array.isArray(j.authorization_servers)
+      ? j.authorization_servers.find((a) => {
+          if (typeof a !== 'string') return false
+          try {
+            const parsed = new URL(a)
+            return parsed.protocol === 'http:' || parsed.protocol === 'https:'
+          } catch {
+            return false
+          }
+        })
+      : undefined
+    if (validAuth) issuer = validAuth
     scopes = j.scopes_supported
     if (typeof j.resource === 'string' && j.resource) resource = j.resource
     break
