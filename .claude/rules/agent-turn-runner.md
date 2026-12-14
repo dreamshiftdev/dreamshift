@@ -26,4 +26,6 @@ Streamed text: the main thread's `stream_event` text pieces go to the apps as `d
 
 Codex reports a failed turn in its JSON event stream before the CLI exits. Keep that reason across normal and reattached turns. Workspace credit exhaustion follows the provider quota fallback flow.
 
+Codex and the person's own Codex servers: at the start of each Codex turn, Taskdesk asks Codex which MCP servers it will load (`codex mcp list --json`; on a shared server it runs as the task's owner through `codexas.ts`). Taskdesk then leaves out each task connector that has the same name, so Codex uses the person's own copy. Sending both would break Codex: a `-c mcp_servers.<name>.url=…` override merges into the person's stdio entry of that name, and Codex then refuses its config ("url is not supported for stdio"). A `-c` override cannot remove a key, and `mcp_servers={}` does not clear the table. Taskdesk never leaves out its own servers (`taskdesk`, `connectors`, `browser`). If the list fails or takes longer than 10 s, the turn gets the full list as before.
+
 After an engine failure, an ordinary task switches to the next eligible subscription and continues with its chat history. If all fail, the task waits for automatic recovery. Each failed provider cools down for five minutes for that task. Other tasks can still use it.

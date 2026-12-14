@@ -2,7 +2,7 @@
 // a turn runs as the task's owner in the task's unit, the token goes in on stdin (never argv), the account is
 // recorded, a teammate's reply is labelled, per-person settings and places, the agent tools in process, and the
 // single-user paths (normalized 'bob' events, LOCAL_CTX) stay as they were.
-import { test, afterEach } from 'node:test';
+import { test, afterEach, mock } from 'node:test';
 import { execFileSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import assert from 'node:assert/strict';
@@ -55,7 +55,15 @@ if [ "$mode" = pty ]; then
   mkdir -p "$L/$user"; HOME="$L/$user" exec /bin/bash "$@"
 fi
 if [ "$mode" = codex ]; then
-  case "$*" in *"login status") echo "Logged in using ChatGPT"; exit 0;; esac
+  case "$*" in
+    *"login status") echo "Logged in using ChatGPT"; exit 0;;
+    # The servers the person's own Codex loads (codex-mcp.json, else none); codex-mcp.fail: the list fails.
+    *"mcp list --json")
+      printf '%s\\n' "$user" "$mode" "$unit" "$@" > "$L/$unit.args"
+      [ -e "$L/$user/codex-mcp.fail" ] && exit 1
+      if [ -f "$L/$user/codex-mcp.json" ]; then cat "$L/$user/codex-mcp.json"; else echo '[]'; fi
+      exit 0;;
+  esac
   # A Codex turn that works until the test lets it go (hang-codex): each start is counted.
   if [ -e "$L/hang-codex" ]; then
     echo "$unit" >> "$L/codex-starts"
@@ -80,6 +88,9 @@ if [ ! -f "$L/$unit.first.args" ]; then
   cp "$L/$unit.args" "$L/$unit.first.args"
   cp "$L/$unit.secrets" "$L/$unit.first.secrets"
 fi
+# The person's kit connectors, only for a test that writes kit-connectors.json.
+if [ "$mode" = kit ] && [ "$2" = list ] && [ -f "$L/$user/kit-connectors.json" ]; then exec cat "$L/$user/kit-connectors.json"; fi
+if [ "$mode" = kit ] && [ "$2" = headers ] && [ -f "$L/$user/kit-connectors.json" ]; then echo '{}'; exit 0; fi
 if [ "$mode" = kit ] && [ "$2" = codex-usage ]; then
   shift
   HOME="$L/$user" CODEX_HOME="$L/$user/.codex" exec '${process.execPath}' '${path.resolve(import.meta.dirname, '../kit/bin/taskdesk')}' "$@"
@@ -295,11 +306,79 @@ test('a shared server: OpenRouter and Codex run as the owner with their own key 
     assert.match(fs.readFileSync(path.join(log, `${cxUnit}.first.secrets`), 'utf8'), /^TASKDESK_MCP_TOKEN=/m);
     assert.ok(!cxArgs.some((a) => a.startsWith('developer_instructions')), 'no instructions in argv');
     assert.ok(cxArgs.some((a) => /env_http_headers/.test(a)), 'the token header comes from the env');
+    // The person's own Codex servers are listed as sam, so the list holds sam's Codex settings.
+    const listUnit = unitForTask(`servers-${cx.id}`);
+    const listArgs = fs.readFileSync(path.join(log, `${listUnit}.args`), 'utf8').split('\n');
+    assert.deepEqual(listArgs.slice(0, 3), ['td-sam', 'codex', listUnit]);
+    assert.deepEqual(listArgs.slice(listArgs.indexOf('--') + 1).filter(Boolean), ['mcp', 'list', '--json']);
   } finally {
     fs.rmSync(path.join(data, 'providers.json'), { force: true });
     delete process.env.TASKDESK_CODEX_SYSTEM_CHECK;
     if (before === undefined) delete process.env.TASKDESK_SECRETS_DIR;
     else process.env.TASKDESK_SECRETS_DIR = before;
+  }
+});
+
+test('a Codex turn leaves out the connectors the person\'s own Codex loads, and keeps all when its list fails', async () => {
+  // Given: sam's kit has playwright and github; sam's own Codex loads playwright and lists Taskdesk's own names too.
+  fs.writeFileSync(path.join(data, 'providers.json'), JSON.stringify([{ id: 'codex-own', kind: 'codex', name: 'OpenAI Codex', key: 'OPENAI_API_KEY', models: [''] }]));
+  const { writeProviderKey } = await import('./tokenstore.ts');
+  const { forgetPersonServers } = await import('./mcp.ts');
+  const before = process.env.TASKDESK_SECRETS_DIR;
+  process.env.TASKDESK_SECRETS_DIR = path.join(dir, 'secrets');
+  writeProviderKey('sam', 'OPENAI_API_KEY', 'oa-sam-secret');
+  process.env.TASKDESK_CODEX_SYSTEM_CHECK = process.execPath;
+  const home = path.join(log, 'td-sam');
+  fs.mkdirSync(home, { recursive: true });
+  const files = ['kit-connectors.json', 'codex-mcp.json', 'codex-mcp.fail'].map((f) => path.join(home, f));
+  fs.writeFileSync(files[0], JSON.stringify({ connectors: [{ name: 'playwright', state: 'registered' }, { name: 'github', state: 'registered' }] }));
+  fs.writeFileSync(files[1], JSON.stringify([{ name: 'playwright', enabled: true }, { name: 'connectors', enabled: true }, { name: 'taskdesk', enabled: true }]));
+  const execArgs = async () => {
+    forgetPersonServers('sam');
+    const cx = store.createTask({ prompt: 'p', cwd: work, model: '', provider: 'codex-own', owner: 'sam', createdBy: { kind: 'person', person: 'sam' } });
+    // When
+    await send(cx.id, 'hi', 'continue');
+    return fs.readFileSync(path.join(log, `${unitForTask(cx.id)}.first.args`), 'utf8').split('\n');
+  };
+  const has = (args: string[], prefix: string) => args.some((a) => a.startsWith(prefix));
+  try {
+    // Then, row 1: the list answers.
+    const own = await execArgs();
+    assert.deepEqual(
+      ['mcp_servers.github.url=', 'mcp_servers.connectors.url=', 'mcp_servers.taskdesk.url=', 'mcp_servers.playwright.'].map((p) => has(own, p)),
+      [true, true, true, false],
+    );
+    // Then, row 2: the list fails.
+    fs.writeFileSync(files[2], '');
+    const all = await execArgs();
+    assert.deepEqual(['mcp_servers.playwright.url=', 'mcp_servers.github.url='].map((p) => has(all, p)), [true, true]);
+  } finally {
+    for (const f of files) fs.rmSync(f, { force: true });
+    forgetPersonServers('sam');
+    fs.rmSync(path.join(data, 'providers.json'), { force: true });
+    delete process.env.TASKDESK_CODEX_SYSTEM_CHECK;
+    if (before === undefined) delete process.env.TASKDESK_SECRETS_DIR;
+    else process.env.TASKDESK_SECRETS_DIR = before;
+  }
+});
+
+test('the server list gives up at 10 s on a Codex that never closes', async () => {
+  const { serverNamesFrom } = await import('./runner.ts');
+  // Given: a child that never closes; only setTimeout runs on the fake clock.
+  const { EventEmitter } = await import('node:events');
+  const { PassThrough } = await import('node:stream');
+  const signals: unknown[] = [];
+  const child = Object.assign(new EventEmitter(), { stdin: new PassThrough(), stdout: new PassThrough(), kill: (s?: unknown) => (signals.push(s), true) });
+  mock.timers.enable({ apis: ['setTimeout'] });
+  try {
+    // When
+    const p = serverNamesFrom(child as never);
+    mock.timers.tick(10_000);
+    const got = await Promise.race([p, new Promise((r) => setImmediate(() => r('pending')))]);
+    // Then
+    assert.deepEqual([got, signals], [null, ['SIGTERM']]);
+  } finally {
+    mock.timers.reset();
   }
 });
 
