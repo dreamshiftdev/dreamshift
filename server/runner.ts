@@ -2440,7 +2440,26 @@ export function codexStreamFailure(outcome: Pick<TurnOutcome, 'error' | 'limit'>
 export function codexExitFailure(outcome: Pick<TurnOutcome, 'error' | 'limit' | 'codexSignedOut'>, exit: string, provider: Provider, name: string): string | null {
   if (outcome.limit) return null;
   if (outcome.codexSignedOut || CODEX_SIGNED_OUT.test(outcome.error ?? '') || CODEX_SIGNED_OUT.test(exit)) return codexSignedOut(provider, name);
-  return outcome.error || exit;
+  return outcome.error || codexExitText(exit);
+}
+
+/** Codex's stderr lines that never name why it exited: its stdin banner and its own log lines below ERROR
+ *  ("2026-01-01T00:00:00.000000Z  WARN codex_mcp_startup: MCP server unavailable …"; a connector that did not start
+ *  is no reason for the exit). */
+const CODEX_NOISE = /^(Reading prompt from stdin\.*|\d{4}-\d\d-\d\dT[\d:.]+Z?\s+(WARN|INFO|DEBUG|TRACE)\b.*)$/;
+
+/** The exit of a Codex turn that sent no failure of its own: its stderr without the noise, or a plain sentence when
+ *  nothing is left (the error card then showed only the banner and unrelated connector warnings). */
+export function codexExitText(exit: string): string {
+  const m = /^Codex Exec exited with code (\d+):/.exec(exit);
+  if (!m) return exit;
+  const rest = exit
+    .slice(m[0].length)
+    .replace(/\x1b\[[0-9;]*m/g, '')
+    .split('\n')
+    .map((l) => l.trim())
+    .filter((l) => l && !CODEX_NOISE.test(l));
+  return rest.length ? `Codex Exec exited with code ${m[1]}: ${rest.join('\n')}` : `Codex stopped (exit code ${m[1]}) without saying why. Send the message again to go on.`;
 }
 
 /** Antigravity without a Google sign-in for the task's owner (the turn runs as the owner, so it is their sign-in). */

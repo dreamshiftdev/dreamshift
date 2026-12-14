@@ -61,6 +61,12 @@ extension API {
         let o = try JSONSerialization.jsonObject(with: await send("/api/site-logins/computer/share", method: "POST", body: mac.map { ["mac": $0] } ?? [:], timeout: 330)) as? [String: Any]
         return (o?["shared"] as? Int ?? 0, o?["error"] as? String)
     }
+    /// Your devices › Set up: the computer makes its own key for the vaults (in its Secure Enclave, keyring or Windows'
+    /// data protection), over the computer channel (routes/sitelogins.ts computer; it answers within 30 s).
+    func computerSetUp(mac: String) async throws -> String {
+        let o = try JSONSerialization.jsonObject(with: await send("/api/site-logins/computer", method: "POST", body: ["replace": false, "mac": mac], timeout: 60)) as? [String: Any]
+        return o?["host"] as? String ?? ""
+    }
     /// Your devices › Remove: the computer's copies of the vaults go; the other devices keep theirs.
     func siteLoginsRemoveMac(publicKey: String) async throws { _ = try await send("/api/site-logins/mac/remove", method: "POST", body: ["publicKey": publicKey], timeout: 20) }
 }
@@ -327,7 +333,7 @@ struct PwImportView: View {
 /// Your devices: the devices that hold the vaults' keys (the web's Your devices; `overview` nil: the server has no vaults
 /// of its own), then the paired computer as an approver of website logins (`mac`: only on the phone it paired with).
 /// Per computer, as on the web: Give phone {n} vaults (the computer seals the vaults only it holds to this phone; it asks
-/// there first) and Remove (its copies go; asked here, then {biometry}). Setting a computer up happens on that computer.
+/// there first) and Remove (its copies go; asked here, then {biometry}); a connected computer not set up yet: Set up.
 struct PwDevicesSection: View {
     @EnvironmentObject var store: Store
     let overview: PwOverview?
@@ -347,9 +353,7 @@ struct PwDevicesSection: View {
                 let computers = overview.computers ?? []
                 let toSetUp = overview.toSetUp ?? []
                 ForEach(computers) { c in computerRow(c) }
-                ForEach(toSetUp) { t in
-                    LabeledContent(t.name, value: tr("Set it up in Taskdesk on this computer"))
-                }
+                ForEach(toSetUp) { t in setUpRow(t) }
                 if computers.isEmpty && toSetUp.isEmpty {
                     LabeledContent(tr(P.computers), value: overview.anyComputer == true ? tr("Open Taskdesk on your computer to set it up") : tr("Connect a computer first"))
                 }
@@ -386,6 +390,44 @@ struct PwDevicesSection: View {
                 Text(tr("{host} is offline: open Taskdesk there to give your phone its vaults.", ["host": c.host])).font(.caption).foregroundStyle(.orange)
             }
         }
+    }
+
+    /// A connected computer not set up yet: Set up starts it there (the web's "Set up" in Your devices).
+    private func setUpRow(_ t: PwOverview.ToSetUp) -> some View {
+        HStack {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(t.name).font(.subheadline.weight(.medium))
+                Text(setUpSub(t.platform)).font(.caption).foregroundStyle(.secondary)
+            }
+            Spacer()
+            Button { Task { await setUp(t) } } label: {
+                if busy == "setup-" + t.mac { HStack(spacing: 6) { ProgressView(); Text(tr("Setting up…")) } } else { Text(tr("Set up")) }
+            }
+            .font(.caption.weight(.semibold))
+            .buttonStyle(.borderless)
+            .disabled(busy != nil)
+        }
+    }
+
+    /// How that computer keeps its key and asks (the web's setUpSub).
+    private func setUpSub(_ platform: String?) -> String {
+        switch platform {
+        case "windows": return tr("Keeps the key with Windows' data protection; approves with Windows Hello, or a confirmation where Hello is not set up")
+        case "linux": return tr("Keeps the key in your keyring (or a file only you can read); approves with a confirmation, as Linux has no Touch ID")
+        default: return tr("Keeps the key in its Secure Enclave; approves with Touch ID")
+        }
+    }
+
+    private func setUp(_ t: PwOverview.ToSetUp) async {
+        guard let api = store.api else { return }
+        busy = "setup-" + t.mac
+        note = nil
+        defer { busy = nil }
+        do {
+            let host = try await api.computerSetUp(mac: t.mac)
+            note = (true, tr("{host} is set up for your vaults.", ["host": host.isEmpty ? t.name : host]))
+            await reload()
+        } catch { note = (false, error.localizedDescription) }
     }
 
     private func share(_ c: PwOverview.Computer) async {

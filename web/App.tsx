@@ -667,16 +667,21 @@ export function App() {
   const changeLanguageRef = useRef(changeLanguage);
   changeLanguageRef.current = changeLanguage;
   useEffect(() => {
-    api.settings().then(
-      (s) => {
-        setAppsClosed(s.appsBoxClosed === true);
-        setOnboardedAt(s.onboardedAt ?? null);
-        // The person's time zone for their scheduled jobs ("Every day 9:00" is 9:00 here, server/cronzone.ts).
-        const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
-        if (tz && s.timeZone !== tz) api.setTimeZone(tz).catch(() => {});
-      },
-      () => {},
-    );
+    const load = () =>
+      api.settings().then(
+        (s) => {
+          setAppsClosed(s.appsBoxClosed === true);
+          setOnboardedAt(s.onboardedAt ?? null);
+          // The person's time zone for their scheduled jobs ("Every day 9:00" is 9:00 here, server/cronzone.ts).
+          const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
+          if (tz && s.timeZone !== tz) api.setTimeZone(tz).catch(() => {});
+        },
+        () => {},
+      );
+    load();
+    // Again when they change and after every (re)connect (the WebSocket's onopen sends SETTINGS_EVENT).
+    window.addEventListener(SETTINGS_EVENT, load);
+    return () => window.removeEventListener(SETTINGS_EVENT, load);
   }, []);
   const firstStart = useRef(false);
   // Keep awake (⇧W): the Mac does not sleep, lid closed too, while a task is in Working.
@@ -934,10 +939,14 @@ export function App() {
   }, []);
   useEffect(() => {
     if (!mp) return;
-    api
-      .loginsSummary()
-      .then((r) => setBrokenLogins(r.broken))
-      .catch(() => {});
+    const load = () =>
+      api
+        .loginsSummary()
+        .then((r) => setBrokenLogins(r.broken))
+        .catch(() => {});
+    load();
+    window.addEventListener("taskdesk:connected", load);
+    return () => window.removeEventListener("taskdesk:connected", load);
   }, [mp]);
   // The one "needs you" count of Passwords, Secrets and Connectors (server/routes/secrets.ts needsOf: each thing once),
   // read again when keys or logins change.
@@ -959,11 +968,14 @@ export function App() {
     return () => window.removeEventListener(OPEN_PASSWORDS, on);
   }, []);
   // The person's settings, read at start and again whenever the service says they changed (`settings` over the WebSocket).
+  const settingsRead = useRef(false);
   const loadSettings = useCallback((first: boolean) => {
     api
       .settings()
       .then((s) => {
-        if (first) {
+        // The first load that works decides the welcome tour, also when the very first one failed (a restart).
+        if (first || !settingsRead.current) {
+          settingsRead.current = true;
           firstStart.current = !s.onboardedAt;
           if (!s.onboardedAt) setTour(true);
         }
@@ -2357,6 +2369,9 @@ export function App() {
         document.body.classList.remove("view-only");
         // Changes made while the connection was down (a restart) sent no live message: read the Inbox again.
         window.dispatchEvent(new Event(INBOX_EVENT));
+        // The same for everything read once at start (settings, feature switches, keys): a start or reload while the
+        // service restarted (a deploy) left them at their defaults until the app restarted.
+        window.dispatchEvent(new Event(SETTINGS_EVENT));
         setConnected(true);
         window.dispatchEvent(new Event("taskdesk:connected"));
         api.system().then(setSys).catch(() => {});
