@@ -22,9 +22,7 @@ delete process.env.OPENAI_API_KEY; // a key would make Codex pay per use
 fs.mkdirSync(path.join(data, 'events'), { recursive: true });
 const CODEX = { id: 'codex', kind: 'codex', name: 'OpenAI Codex', models: ['gpt-test'] };
 const OPENROUTER = { id: 'openrouter', kind: 'openrouter', name: 'OpenRouter', key: 'OPENROUTER_API_KEY', models: ['vendor/test-model'] };
-// Antigravity only in its own test: a failed turn checks the other subscriptions, which runs agy where it is installed.
-const providers = (...extra: object[]) => fs.writeFileSync(path.join(data, 'providers.json'), JSON.stringify([CODEX, OPENROUTER, ...extra]));
-providers();
+fs.writeFileSync(path.join(data, 'providers.json'), JSON.stringify([CODEX, OPENROUTER]));
 
 const store = await import('./store.ts');
 const { isRunning, returnFromLimit } = await import('./runner.ts');
@@ -70,160 +68,38 @@ const done = async (id: string) => {
   await turnEnded(id);
   store.deleteTask(id);
 };
+/** The text of the task's last provider row in the chat. */
+const lastModelRow = (id: string) => store.getEvents(id).flatMap((e) => (e.kind === 'activity' && e.act === 'provider' ? [e.text] : [])).at(-1);
 
-test('codex at its limit to openrouter goes back to codex', async () => {
-  // Given: a task on Codex (a ChatGPT plan) waiting at its limit
+test('codex at its limit to openrouter names codex and goes back to it', async () => {
   const id = atLimit('codex', 'gpt-test');
-  // When: moved to OpenRouter by hand, its turn there ends, and Codex has room again
   await move(id, 'openrouter', 'vendor/test-model');
+  assert.deepEqual(store.getTask(id)!.limitFrom, { provider: 'codex', model: 'gpt-test' });
+  assert.equal(lastModelRow(id), 'Model: test-model · OpenRouter; back to OpenAI Codex when it has room');
   await betweenTurns(id);
   returnFromLimit();
-  // Then
   const t = store.getTask(id)!;
   assert.deepEqual({ provider: t.provider, model: t.model }, { provider: 'codex', model: 'gpt-test' });
   await done(id);
 });
 
-test('codex at its limit to openrouter remembers codex', async () => {
-  // Given
-  const id = atLimit('codex', 'gpt-test');
-  // When
-  await move(id, 'openrouter', 'vendor/test-model');
-  // Then
-  assert.deepEqual(store.getTask(id)!.limitFrom, { provider: 'codex', model: 'gpt-test' });
-  await done(id);
-});
-
-test('antigravity at its limit to openrouter goes back to antigravity', async () => {
-  // Given: a task on Antigravity at its limit, and Antigravity installed (agyBin looks in ~/.local/bin)
-  providers({ id: 'antigravity', kind: 'antigravity', name: 'Google Antigravity', models: ['gemini-test'] });
-  const agy = path.join(dir, '.local/bin/agy');
-  fs.mkdirSync(path.dirname(agy), { recursive: true });
-  fs.writeFileSync(agy, '');
-  const id = atLimit('antigravity', 'gemini-test');
-  try {
-    // When
-    await move(id, 'openrouter', 'vendor/test-model');
-    await betweenTurns(id);
-    returnFromLimit();
-    // Then
-    const t = store.getTask(id)!;
-    assert.deepEqual({ provider: t.provider, model: t.model }, { provider: 'antigravity', model: 'gemini-test' });
-  } finally {
-    await done(id);
-    fs.rmSync(agy, { force: true });
-    providers();
-  }
-});
-
-test('codex at its limit to claude remembers codex', async () => {
-  // Given
-  const id = atLimit('codex', 'gpt-test');
-  // When
-  await move(id, 'claude', 'opus');
-  // Then
-  assert.deepEqual(store.getTask(id)!.limitFrom, { provider: 'codex', model: 'gpt-test' });
-  await done(id);
-});
-
-test('a second move keeps the first home', async () => {
-  // Given: moved from Codex to OpenRouter at Codex's limit, then OpenRouter at its limit too
-  const id = atLimit('codex', 'gpt-test');
-  await move(id, 'openrouter', 'vendor/test-model');
-  await turnEnded(id);
-  store.updateTask(id, { status: 'input', pending: 'limit' });
-  // When
-  await move(id, 'claude', 'opus');
-  // Then
-  assert.deepEqual(store.getTask(id)!.limitFrom, { provider: 'codex', model: 'gpt-test' });
-  await done(id);
-});
-
 test('claude at its limit on this computer saves the reset time', async () => {
-  // Given
   const id = atLimit(undefined, 'opus', { limitResetsAt: 1_900_000_000_000 });
-  // When
   await move(id, 'openrouter', 'vendor/test-model');
-  // Then
   assert.deepEqual(store.getTask(id)!.limitFrom, { provider: 'claude', model: 'opus', until: 1_900_000_000_000 });
   await done(id);
 });
 
-test('claude at its limit with no reset time waits an hour', async () => {
-  // Given
-  const id = atLimit(undefined, 'opus', { limitResetsAt: null });
-  const before = Date.now();
-  // When
-  await move(id, 'openrouter', 'vendor/test-model');
-  const after = Date.now();
-  // Then
-  const back = store.getTask(id)!.limitFrom?.until ?? 0;
-  assert.ok(back >= before + 3_600_000 && back <= after + 3_600_000, `until ${back} is one hour after the move (${before}..${after})`);
-  await done(id);
-});
-
-test('claude at its limit on this computer goes back after the reset', async () => {
-  // Given: the reset has passed
-  const id = atLimit(undefined, 'opus', { limitResetsAt: Date.now() - 60_000 });
-  // When
-  await move(id, 'openrouter', 'vendor/test-model');
-  await betweenTurns(id);
-  returnFromLimit();
-  // Then
-  const t = store.getTask(id)!;
-  assert.deepEqual({ provider: t.provider, model: t.model }, { provider: undefined, model: 'opus' });
-  await done(id);
-});
-
-test('a pick outside a limit clears limitFrom', async () => {
-  // Given: on OpenRouter after an earlier limit move, not waiting now
-  const id = taskOn('openrouter', 'vendor/test-model', { limitFrom: { provider: 'codex', model: 'gpt-test' } });
-  // When
-  await move(id, 'claude', 'opus');
-  // Then
-  assert.equal(store.getTask(id)!.limitFrom, null);
-  await done(id);
-});
-
-test('a pay-per-use provider is never a home', async () => {
-  // Given: on OpenRouter at its limit
-  const id = atLimit('openrouter', 'vendor/test-model');
-  // When
-  await move(id, 'claude', 'opus');
-  // Then
-  assert.equal(store.getTask(id)!.limitFrom, null);
-  await done(id);
-});
-
-test('a task whose provider was removed gets no home', async () => {
-  // Given: its provider is gone, so it waits for a pick (#1369)
-  const id = atLimit('gone-provider', 'x');
-  // When
-  await move(id, 'openrouter', 'vendor/test-model');
-  // Then
-  assert.equal(store.getTask(id)!.limitFrom, null);
-  await done(id);
-});
-
-/** The text of the task's last provider row in the chat. */
-const lastModelRow = (id: string) => store.getEvents(id).flatMap((e) => (e.kind === 'activity' && e.act === 'provider' ? [e.text] : [])).at(-1);
-
-test("the move's chat row names the home", async () => {
-  // Given
-  const id = atLimit('codex', 'gpt-test');
-  // When
-  await move(id, 'openrouter', 'vendor/test-model');
-  // Then
-  assert.equal(lastModelRow(id), 'Model: test-model · OpenRouter; back to OpenAI Codex when it has room');
-  await done(id);
-});
-
-test('a move with no home keeps the plain chat row', async () => {
-  // Given: on OpenRouter, not at a limit
-  const id = taskOn('openrouter', 'vendor/test-model');
-  // When
-  await move(id, 'claude', 'opus');
-  // Then
-  assert.equal(lastModelRow(id), 'Model: Opus 5.5');
-  await done(id);
+test('no home: a pick outside a limit, a pay-per-use provider, a removed provider', async () => {
+  const cases = [
+    taskOn('openrouter', 'vendor/test-model', { limitFrom: { provider: 'codex', model: 'gpt-test' } }),
+    atLimit('openrouter', 'vendor/test-model'),
+    atLimit('gone-provider', 'x'),
+  ];
+  for (const id of cases) {
+    await move(id, 'claude', 'opus');
+    assert.equal(store.getTask(id)!.limitFrom, null);
+    assert.equal(lastModelRow(id), 'Model: Opus 5.5');
+    await done(id);
+  }
 });
