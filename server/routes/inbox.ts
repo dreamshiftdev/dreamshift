@@ -81,7 +81,7 @@ async function startSession(person: string | null, title: string, text: string):
   return task;
 }
 
-/** Message the thread's own session, or start it. Only for the person's own Open a chat (and what goes to that chat
+/** Message the thread's own session, or start it. Only for the person's own asks (A, Shorter, More formal) (and what goes to that chat
  *  once it is there): new messages, drafts and style studies go to the Inbox manager (inboxmanager.ts). */
 async function toThread(person: string | null, t: InboxThread, text: string): Promise<string> {
   // A session put away with its conversation (Done) comes back with it: same chat, same history.
