@@ -305,7 +305,7 @@ function UserMsg({ text, author, label, voice, onVoiceRetry, onVoiceCancel, chil
     (e.currentTarget.parentElement?.querySelectorAll<HTMLElement>(".media-tiles > .media-tile")[i])?.click();
   };
   const other = files.filter((f) => !media.includes(f) && !shots.has(f));
-  // A teammate's message reads like the agent's (no bubble, a small name above); only my own keeps the bubble.
+  // A teammate's message is a bubble too, on the left with a small name on top (mine stay on the right).
   const fromOther = !!author && author !== myId();
   // Dictated text sent before it was ready (voicetext.ts): a plain message, "Transcribing…" until the text is there.
   // While it is written down it looks like a voice message (mic, wave, "Transcribing…", lines where the text comes);

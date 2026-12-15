@@ -690,7 +690,8 @@ private fun ReplyMenu(text: String, onReply: (() -> Unit)?, content: @Composable
 private fun EventRow(e: ChatEvent, author: String? = null, onQuote: (Quote) -> Unit = {}, onReply: (() -> Unit)? = null) {
     val p = LocalPalette.current
     when (e.kind) {
-        "user" -> Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
+        // A teammate's message (author set) sits on the left with its name on top; mine stay on the right (web/Chat.tsx).
+        "user" -> Box(Modifier.fillMaxWidth(), contentAlignment = if (author == null) Alignment.CenterEnd else Alignment.CenterStart) {
             val (whole, attached) = Attachments.split(e.text.orEmpty())
             // A reply to an earlier message (web/quote.ts): the quote shows as a block above the text.
             val (quote, rest) = remember(whole) { Quotes.split(whole) }
@@ -698,7 +699,7 @@ private fun EventRow(e: ChatEvent, author: String? = null, onQuote: (Quote) -> U
             val (unpicked, picked) = remember(rest) { Picks.split(rest) }
             val body = if (quote != null) unpicked.trim() else unpicked
             val refs = remember(e.text) { Attachments.imageRefs(e.text.orEmpty()) }
-            Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Column(horizontalAlignment = if (author == null) Alignment.End else Alignment.Start, verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 author?.let { Text(it, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold, color = p.inkMuted) }
                 ReplyMenu(body, onReply) {
                 Column(Modifier.widthIn(max = 320.dp).background(p.bubble, RoundedCornerShape(16.dp)).padding(horizontal = 12.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
