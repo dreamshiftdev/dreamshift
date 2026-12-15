@@ -20,7 +20,7 @@ const netcheck = require('./netcheck.cjs');
 const dictation = require('./dictation.cjs');
 const lifecycle = require('./lifecycle.cjs');
 const server = require('./server.cjs');
-const { mainWindowOptions, windowBackground } = require('./window.cjs');
+const { mainWindowOptions, showMainWindow, windowBackground } = require('./window.cjs');
 const approval = require('./approval.cjs');
 const launchd = require('./launchd.cjs');
 const perms = require('./permissions.cjs');
@@ -1364,8 +1364,7 @@ function createWindow() {
   win = new BrowserWindow(mainWindowOptions(startBounds(), path.join(__dirname, 'preload.cjs'), undefined, undefined, nativeTheme.shouldUseDarkColors));
   taskbarDetails(win);
   win.once('ready-to-show', () => {
-    win.setBounds(startBounds());
-    win.show();
+    showMainWindow(win, startBounds());
   });
   win.webContents.setWindowOpenHandler(({ url }) => {
     if (url === 'taskdesk://private') { openPrivate(); return { action: 'deny' }; }

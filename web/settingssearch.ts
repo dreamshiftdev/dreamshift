@@ -256,6 +256,7 @@ export const SETTINGS_INDEX: SettingsEntry[] = [
   { section: "mac", label: "Security", words: "security guard permissions approve without asking", only: ["server"] }, // i18n-ignore
   { section: "mac", label: "Run on my computer without asking", group: "Security", words: "auto approve commands run_on_mac without asking", find: "without asking", only: ["server"] }, // i18n-ignore
   { section: "mac", label: "Approve commands first", group: "Security", words: "computer guard guard touch id approval face id security mac guard", only: ["server"] }, // i18n-ignore
+  { section: "mac", label: "One approval on the computer lasts", group: "Security", words: "approval lasts duration hours minutes window how long", only: ["server"] }, // i18n-ignore
   { section: "mac", label: "Command history", words: "what ran log history commands ran", only: ["server"] }, // i18n-ignore
   // Import from your computer
   { section: "import", label: "Connect your computer", group: "Import from your computer", words: "pair desktop app connect", only: ["server"] }, // i18n-ignore

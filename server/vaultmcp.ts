@@ -207,11 +207,13 @@ export function toolMode(account: Pick<Account, 'provider'>, tool: string, readO
 }
 
 /** A short, readable line of a tool call for the person's phone: its name and its first arguments. */
+const cut = (s: string, n: number) => (s.length > n ? `${s.slice(0, n - 1)}…` : s);
 export function callSummary(tool: string, args: unknown): string {
   const parts = Object.entries((args && typeof args === 'object' ? args : {}) as Record<string, unknown>)
     .filter(([k]) => !/^user_google_email$|^account$/.test(k))
     .slice(0, 3)
-    .map(([k, v]) => `${k}: ${typeof v === 'string' ? v.slice(0, 60) : JSON.stringify(v)?.slice(0, 60)}`);
+    // Short enough for a Touch ID sheet or a notification: a list says how many, a long value is cut.
+    .map(([k, v]) => `${k}: ${Array.isArray(v) && v.length > 1 ? `${v.length} items` : typeof v === 'string' ? cut(v, 40) : cut(JSON.stringify(v) ?? '', 40)}`);
   return `${tool}${parts.length ? ` (${parts.join(', ')})` : ''}`;
 }
 
