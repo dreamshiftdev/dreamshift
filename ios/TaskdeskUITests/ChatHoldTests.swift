@@ -59,6 +59,35 @@ final class ChatHoldTests: XCTestCase {
         holdsStill(args: ["-demoTallCard", "1"], drag: 0.15)
     }
 
+    /// Opened and left alone at the newest message: the chat follows what comes in (no pill), the newest row shows
+    /// above the reply box. Right after opening the chat used to settle a little above its exact end and count as
+    /// scrolled up, so every new message showed the pill instead (TAS-527).
+    func testOpenedChatFollowsNewMessages() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-demoApp", "1", "-demoLong", "1", "-demoIncoming", "40"]
+        app.launch()
+        let row = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH %@", title + ",")).firstMatch
+        XCTAssertTrue(until(row, "hittable == true", timeout: 30), "the long demo task is in the list")
+        row.tap()
+        let line = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", chatLine)).firstMatch
+        XCTAssertTrue(line.waitForExistence(timeout: 20), "the chat opened")
+        let state = app.staticTexts["chatScrollState"]
+        let stateBefore = state.exists ? state.label : "?"
+        attach(app, "opened")
+        // The newest of the three rows that come in 40, 44 and 48 s after the start.
+        let newest = app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'Added it to the notes'")).firstMatch
+        XCTAssertTrue(newest.waitForExistence(timeout: 80), "the new rows came in")
+        sleep(3)
+        attach(app, "after")
+        let why = "state when opened: \(stateBefore), now: \(state.exists ? state.label : "?")"
+        let pill = app.buttons.matching(NSPredicate(format: "label CONTAINS 'new message'")).firstMatch
+        XCTAssertFalse(pill.exists, "\(why); the pill shows instead of following")
+        let reply = app.textViews.firstMatch
+        let replyTop = reply.exists ? reply.frame.minY : app.windows.firstMatch.frame.maxY
+        XCTAssertTrue(newest.frame.minY > 100 && newest.frame.maxY <= replyTop + 2, "\(why); the newest row is not in view (at \(Int(newest.frame.minY))–\(Int(newest.frame.maxY)), reply box at \(Int(replyTop)))")
+        XCTAssertTrue(state.label.contains("atEnd=true"), why)
+    }
+
     private func holdsStill(args: [String], drag: CGFloat) {
         let app = XCUIApplication()
         app.launchArguments = ["-demoApp", "1", "-demoLong", "1", "-demoIncoming", "40"] + args
