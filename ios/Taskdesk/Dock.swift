@@ -76,10 +76,10 @@ struct BellChips: View {
                     Button { tap?(item.id) } label: {
                         HStack(spacing: 4) {
                             Image(systemName: "bell").font(.system(size: 10, weight: .semibold))
-                            Text(when.isEmpty ? item.label : when).lineLimit(1)
+                            Text(when.isEmpty ? item.label : when).fixedSize(horizontal: false, vertical: true)
                         }
                         .font(.caption.weight(.medium))
-                        .padding(.horizontal, 10).frame(height: 28)
+                        .padding(.horizontal, 10).padding(.vertical, 4).frame(minHeight: 28)
                         .background(Palette.surfaceHover, in: Capsule())
                         .overlay(Capsule().strokeBorder(Palette.line, lineWidth: 1))
                         .foregroundStyle(Palette.ink)
@@ -353,15 +353,15 @@ struct DockDoneCard: View {
             let remindMain = steps.isEmpty && !reminds.isEmpty
             let archiveMain = steps.isEmpty && reminds.isEmpty
             if remindMain || canArchive {
-                // The buttons wrap onto a new line where the card is narrow (an iPhone, the iPad's split view); each
-                // keeps one line. The to-dos note gets its own line under them.
+                // The buttons wrap onto a new line where the card is narrow (an iPhone, the iPad's split view).
+                // Large text can wrap within a button too. The to-dos note gets its own line under them.
                 VStack(alignment: .leading, spacing: 6) {
                     FlowLayout(spacing: 10) {
                         if remindMain, let first = reminds.first {
                             Button { remind?(first.id) } label: {
                                 Label(RemindTime.when(first.at, atMs: first.atMs).map { tr("Remind me {when}", ["when": RemindTime.text($0)]) } ?? first.label, systemImage: "bell")
-                                    .font(.subheadline.weight(.semibold)).lineLimit(1)
-                                    .padding(.horizontal, 16).frame(height: 38)
+                                    .font(.subheadline.weight(.semibold)).fixedSize(horizontal: false, vertical: true)
+                                    .padding(.horizontal, 16).padding(.vertical, 6).frame(minHeight: 38)
                                     .background(Palette.ink, in: Capsule())
                                     .foregroundStyle(Palette.onInk)
                             }
@@ -371,8 +371,8 @@ struct DockDoneCard: View {
                         }
                         if canArchive {
                             Button(action: archive) {
-                                Label(ArchiveWord.shown(archiveLabel), systemImage: "archivebox").font(.subheadline.weight(.semibold)).lineLimit(1)
-                                    .padding(.horizontal, 16).frame(height: 38)
+                                Label(ArchiveWord.shown(archiveLabel), systemImage: "archivebox").font(.subheadline.weight(.semibold)).fixedSize(horizontal: false, vertical: true)
+                                    .padding(.horizontal, 16).padding(.vertical, 6).frame(minHeight: 38)
                                     .background(archiveMain ? Palette.ink : Palette.surfaceHover, in: Capsule())
                                     .overlay(Capsule().strokeBorder(archiveMain ? .clear : Palette.line, lineWidth: 1))
                                     .foregroundStyle(archiveMain ? Palette.onInk : Palette.ink)

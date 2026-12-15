@@ -2630,7 +2630,12 @@ enum RemindTime {
 
     /// The time of an agent's remind button: its `at` read here ("+2h", ISO), else the time the server read when the
     /// card went up (`atMs`: "tomorrow 9:00", "fri 14:00" and other words only web/when.ts reads).
-    static func when(_ at: String?, atMs: Double?) -> Double? { at.flatMap { of($0) } ?? atMs }
+    static func when(_ at: String?, atMs: Double?) -> Double? {
+        if let local = at.flatMap({ of($0) }) { return local }
+        // An old card can outlive its preview. Let the server resolve the words again at tap time.
+        guard let atMs, atMs > Date().timeIntervalSince1970 * 1000 else { return nil }
+        return atMs
+    }
 }
 
 

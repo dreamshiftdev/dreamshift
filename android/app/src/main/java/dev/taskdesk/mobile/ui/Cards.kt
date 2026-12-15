@@ -39,6 +39,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import dev.taskdesk.mobile.RemindTimes
 import androidx.compose.ui.unit.dp
@@ -177,7 +178,7 @@ fun OpenAskCard(card: ChatEvent, a: CardActions) {
             reminds.forEach { i ->
                 val o = opts[i]
                 val tag = o.atMs?.let { RemindTimes.text(it.toLong()) } ?: o.at?.takeIf { it.isNotBlank() } ?: o.label
-                AssistChip(onClick = { a.remindOption(card, i) }, label = { Text(tag, maxLines = 1, overflow = TextOverflow.Ellipsis) }, leadingIcon = { Icon(Icons.Filled.Notifications, null, Modifier.size(16.dp)) })
+                AssistChip(onClick = { a.remindOption(card, i) }, label = { Text(tag) }, leadingIcon = { Icon(Icons.Filled.Notifications, null, Modifier.size(16.dp)) })
             }
         }
         card.commands.orEmpty().forEachIndexed { i, c ->
@@ -380,17 +381,17 @@ fun OpenDoneCard(card: ChatEvent, a: CardActions) {
             chips.forEach { i ->
                 val st = steps[i]
                 val tag = st.atMs?.let { RemindTimes.text(it.toLong()) } ?: st.at?.takeIf { it.isNotBlank() } ?: st.label
-                AssistChip(onClick = { a.remindStep(i) }, label = { Text(tag, maxLines = 1, overflow = TextOverflow.Ellipsis) }, leadingIcon = { Icon(Icons.Filled.Notifications, null, Modifier.size(16.dp)) })
+                AssistChip(onClick = { a.remindStep(i) }, label = { Text(tag) }, leadingIcon = { Icon(Icons.Filled.Notifications, null, Modifier.size(16.dp)) })
             }
         }
-        // The buttons wrap onto a new line where the card is narrow; each keeps one line.
+        // Wrap between buttons first. At large font sizes the reminder itself can grow taller.
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             if (ticked.isNotEmpty()) Button(onClick = { a.next(card, ticked); ticked = emptyList() }) { Text(if (ticked.size == 1) tr("Go on") else tr("Go on with {n}", "n" to ticked.size)) }
             if (remindMain) Button(onClick = { a.remindStep(s.remind[0]) }) {
                 Icon(Icons.Filled.Notifications, null, Modifier.size(16.dp))
                 // The time the server read when the card went up ("Remind me tomorrow 9:00"), else the agent's label.
                 val first = steps[s.remind[0]]
-                Text(" " + (first.atMs?.let { tr("Remind me {when}", "when" to RemindTimes.text(it.toLong())) } ?: first.label), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(" " + (first.atMs?.let { tr("Remind me {when}", "when" to RemindTimes.text(it.toLong())) } ?: first.label), textAlign = TextAlign.Center)
             }
             OutlinedButton(onClick = a.archive) { Text(tr("Archive##verb")) }
         }

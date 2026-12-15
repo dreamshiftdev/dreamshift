@@ -121,7 +121,7 @@ cat > "$DATA/events/demo-remind-done.jsonl" <<JSON
 {"id":"r2","at":$NOW,"kind":"done","summary":"Re-sent the signed LOA to Telnyx support. Their review window ends **Monday**.","links":[],"nextSteps":[{"label":"Check Telnyx again Monday","kind":"remind","at":"mon 9:00","reply":"Check the Telnyx ticket again.","description":"When their review ends, I look at the ticket and go on."},{"label":"Write to their sales contact","kind":"here","reply":"Write to the Telnyx sales contact."}]}
 JSON
 # A done card with only a remind step, a long label and a time in words ("tomorrow 9:00", the time the server read in
-# atMs): the main button says "Remind me tomorrow 9:00" and wraps under Archive on a narrow card.
+# atMs): the main button says "Remind me tomorrow 9:00" and lets Archive wrap below it on a narrow card.
 TOMORROW9=$(python3 -c 'import datetime as d; t=d.datetime.now()+d.timedelta(days=1); print(int(t.replace(hour=9,minute=0,second=0,microsecond=0).timestamp()*1000))')
 cat > "$DATA/events/demo-remind-only.jsonl" <<JSON
 {"id":"ro1","at":$((NOW - 60000)),"kind":"user","by":"person","text":"Leg den Screenshot unter Legal ab."}
@@ -560,6 +560,14 @@ if [ "${SHOTS_ONLY:-}" = remind ]; then
   shot 13-remind-done 10 -demoOpen demo-remind-done
   shot 14-remind-ask 10 -demoOpen demo-remind-ask
   shot 15-remind-only 10 -demoOpen demo-remind-only
+  # The iPad's split view can give a card less space than a phone. Check both using the same server.
+  if [ -z "${SHOTS_DEVICE:-}" ]; then
+    DEV="$(xcrun simctl list devices available -j | python3 -c 'import json,sys; print(next(x["udid"] for k,v in json.load(sys.stdin)["devices"].items() if "iOS" in k for x in v if x["name"].startswith("iPad")))')"
+    xcrun simctl bootstatus "$DEV" -b
+    xcrun simctl install "$DEV" "$APP"
+    shot 16-remind-ipad 15 -demoOpen demo-remind-only
+    xcrun simctl shutdown "$DEV"
+  fi
   kill %1 2>/dev/null || true
   exit 0
 fi
