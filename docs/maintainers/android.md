@@ -261,7 +261,7 @@ scopes. (The sealed box's AAD names its purpose since 06.12.2026, docs/logins.md
   `TASKDESK_UPLOAD_KEY_ALIAS` and `TASKDESK_UPLOAD_KEY_PASSWORD` are set; forks and debug builds build unsigned.
   `-Ptaskdesk.versionCode=` / `-Ptaskdesk.versionName=` set the version.
 - `.github/workflows/android-release.yml` releases to internal testing (the `edge` channel, docs/RELEASING.md
-  "Channels and promotion") every hour (at :17 UTC) when something in `android/` or `mesh/` changed on `master` since the last release tag
+  "Channels and promotion") every hour (at :27 UTC) when something in `android/` or `mesh/` changed on `master` since the last release tag
   (not at every merge: one upload per merge piled up), on `release/*` pushes, by hand (track, default `internal`; status `completed`, or `draft` while the
   app itself is still a draft in Play). versionCode = 100 + the run number (1 was the first bundle, uploaded by hand),
   the counter; versionName = `package.json`'s version, the same on every platform (docs/RELEASING.md, "Version
