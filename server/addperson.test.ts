@@ -313,3 +313,29 @@ test('add-person.sh: grants the service the home by ACL and bind (no restart), i
   assert.doesNotMatch(out, /person-gateway\.sh td-zed-test/, '--no-gateway leaves the gateway to people-request.sh');
   assert.deepEqual(fs.readdirSync(dropins), [], 'a dry run writes nothing');
 });
+
+// Step 4 of add-person.sh reads people.json, then writes it back with the new person. The service writes the same file
+// (a role change, a rename); one that lands in between must not be undone. A stand-in for `ss` (called while the script
+// picks the gateway port, between its read and its write) plays the service and demotes kim; the dry run prints
+// what the script would write.
+test('add-person.sh: a role change the service writes during step 4 is kept', { skip: noJq || (process.platform === 'win32' && 'bash stand-ins need a Linux shell') }, () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'td-addrace-'));
+  const file = path.join(dir, 'people.json');
+  const entry = (id: string, admin: boolean, port: number) => ({ id, name: id, logins: [`${id}@example.com`], linuxUser: `td-${id}`, admin, git: { name: id, email: `${id}@example.com` }, gateway: { port }, accountOrder: [], allowAgentWake: 'notify' });
+  fs.writeFileSync(file, `${JSON.stringify({ people: [entry('tim', true, 7391), entry('kim', true, 7392)] }, null, 2)}\n`);
+  const bin = path.join(dir, 'bin');
+  fs.mkdirSync(bin);
+  const demoted = `${JSON.stringify({ people: [entry('tim', true, 7391), entry('kim', false, 7392)] }, null, 2)}\n`;
+  fs.writeFileSync(path.join(dir, 'demoted.json'), demoted);
+  fs.writeFileSync(path.join(bin, 'ss'), `#!/bin/sh\ncp "${path.join(dir, 'demoted.json')}" "${file}"\n`, { mode: 0o755 });
+  const dry = spawnSync('bash', [ADD_SCRIPT, 'zed-test', '--login', 'zed@example.com', '--no-gateway', '--dry-run'], {
+    encoding: 'utf8',
+    env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, SKIP_SYSTEMD: '1', TASKDESK_DROPIN_DIR: dir, TASKDESK_PEOPLE_FILE: file },
+  });
+  fs.rmSync(dir, { recursive: true, force: true });
+  assert.equal(dry.status, 0, dry.stderr + dry.stdout);
+  const diff = dry.stdout.slice(dry.stdout.indexOf(`would change ${file}`));
+  assert.match(diff, /would change/, dry.stdout);
+  assert.match(diff, /\+\s+"id": "zed-test"/);
+  assert.doesNotMatch(diff, /^\s*-\s+"admin": false/m, "kim's demotion stays as the service wrote it");
+});

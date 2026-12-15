@@ -1009,6 +1009,8 @@ enum ListCache {
     struct Saved: Codable { var key: String; var at: Date; var tasks: [TaskItem] }
     private static let file = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent("task-list.json")
     private static let atKey = "listCacheAt"
+    /// Saves and the clear in order: a save queued before `clear()` never writes the list of the server before after it.
+    private static let disk = DispatchQueue(label: "dev.taskdesk.list-cache", qos: .utility)
 
     static func load(for key: String) -> Saved? {
         guard let data = try? Data(contentsOf: file), var s = try? JSONDecoder().decode(Saved.self, from: data), s.key == key else { return nil }
@@ -1019,7 +1021,7 @@ enum ListCache {
 
     static func save(_ tasks: [TaskItem], for key: String) {
         let s = Saved(key: key, at: Date(), tasks: tasks), url = file
-        Task.detached(priority: .utility) {
+        disk.async {
             guard let data = try? JSONEncoder().encode(s) else { return }
             try? data.write(to: url, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
         }
@@ -1029,7 +1031,11 @@ enum ListCache {
     static func touch() { UserDefaults.standard.set(Date().timeIntervalSince1970, forKey: atKey) }
 
     static func clear() {
-        try? FileManager.default.removeItem(at: file)
+        let url = file
+        disk.async { try? FileManager.default.removeItem(at: url) }
         UserDefaults.standard.removeObject(forKey: atKey)
     }
+
+    /// Waits for the saves queued so far (tests).
+    static func flush() { disk.sync {} }
 }
