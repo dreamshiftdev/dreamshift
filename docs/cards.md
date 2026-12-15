@@ -263,6 +263,9 @@ Answer cards are gone):
 - the agent answers questions, Explain clicks and replies in plain chat text, like Claude Code itself; cards only for
   Needs you (`ask_user`) and Done (`report_done`) (`agentAppend` in `server/prompts.ts`). Old `answer` events read as
   plain agent text (`normalizeEvent` in `server/store.ts`);
+- a card is the final answer of its turn: the agent writes no chat text before it that the card repeats, only what the
+  card does not hold (often nothing). A question the person asked is answered in the chat first; the card then holds
+  only what comes next;
 - a plain-text turn after a message that asked something (a `?`, or an Explain click) waits under Needs you at once,
   with no orchestrator: its open question or done card stays, else as a reply (`runner.ts`);
 - any other plain-text stop still goes to the orchestrator, which is told that plain text is a normal reply: it sends
