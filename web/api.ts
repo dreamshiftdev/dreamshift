@@ -226,7 +226,7 @@ export type MacLogEntry = { at: number; taskId: string; taskTitle?: string; comm
 /** The Computer guard as the connected Mac says (its own setting, switched there with Touch ID): on, an iPhone paired, and
  *  whether this Mac can switch it (its Touch ID helper); null while the Mac is offline. */
 /** `live: false`: the Mac is offline and this is what it said last. */
-export type MacGuardState = { on: boolean; paired: boolean; live?: boolean; setOnMac: boolean; unpairQueued: boolean };
+export type MacGuardState = { on: boolean; paired: boolean; live?: boolean; setOnMac: boolean; unpairQueued: boolean; /** minutes one Touch ID approval on the computer lasts (0: one step) */ window?: number; /** the computer can change it (newer Taskdesk there) */ setWindow?: boolean };
 /** "Run on my Mac without asking" (commands, shell syntax, file writes, moves to the Mac). */
 export type MacAuto = { on: boolean };
 /** One of several paired Macs (server mode). */
@@ -1124,6 +1124,7 @@ const rawApi = {
   cuaGrant: () => call<CuaPermissions>('POST', '/api/mac-permissions/cua', {}),
   macGuard: (on: boolean) => call<{ ok: boolean; guard: MacGuardState | null }>('POST', '/api/mac/guard', { on }),
   /** Forget the paired iPhone on the Mac (Touch ID there). */
+  macGuardWindow: (minutes: number) => call<{ ok: boolean; guard: MacGuardState | null }>('POST', '/api/mac/guard/window', { minutes }),
   macGuardForget: () => call<{ ok: boolean; guard: MacGuardState | null }>('POST', '/api/mac/guard/forget', {}),
   terminal: (id: string) => call<{ terminalId: string }>('POST', `/api/tasks/${id}/terminal`, {}),
   setup: () => call<SetupInfo>('GET', '/api/setup'),

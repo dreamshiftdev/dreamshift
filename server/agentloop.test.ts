@@ -324,6 +324,17 @@ test('guard: a PreToolUse hook that answers updatedInput changes the call, as in
   assert.match((await loopGuard({ cwd: work, env, sessionId: 'loop-u', hooks: [toMerge], botLevel: '1' })('Bash', { command: 'ls' }))!.block!, /merging needs level 2/);
 });
 
+test('guard: hook matchers as in Claude Code: "Edit, Write" is a list of names, any other matcher a regex tested anywhere in the name', async () => {
+  assert.ok(matches('Edit, Write', 'Write') && matches('Write | Edit', 'Edit') && matches('Edit|Write', 'Edit'));
+  assert.ok(!matches('Edit, Write', 'NotebookEdit') && !matches('Bash', 'BashOutput') && matches('*', 'Read'));
+  assert.ok(matches('^mcp__github', 'mcp__github__merge_pull_request') && matches('mcp__.*__merge', 'mcp__github__merge_pull_request'));
+  assert.ok(matches('Edit.*', 'NotebookEdit') && !matches('^Edit$', 'NotebookEdit'));
+  // A hook that refuses writes, with a list matcher, refuses a Write in the loop.
+  const work = fs.mkdtempSync(path.join(dir, 'work-'));
+  const g = loopGuard({ cwd: work, env: process.env as Record<string, string>, sessionId: 'loop-m', hooks: [{ matcher: 'Write, Edit', command: 'echo "no writes here" >&2; exit 2', timeoutMs: 5000, source: 'test' }] });
+  assert.deepEqual(await g('Write', { file_path: 'a.txt', content: 'x' }), { block: 'no writes here' });
+});
+
 test('a tool output cut through an emoji still goes out as valid JSON', async () => {
   // 1 + 20,000 emoji is 40,001 UTF-16 units: the cut to 30,000 keeps the first 15,000, which ends in half an emoji.
   const s = await fakeServer([{ calls: [{ name: 'Bash', args: { command: `"${process.execPath}" -e "process.stdout.write('a' + '🎉'.repeat(20000))"` } }] }, { text: 'Seen.' }]);

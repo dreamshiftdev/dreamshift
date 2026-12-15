@@ -542,31 +542,45 @@ export function removeGroup(person: string | null, id: string) {
   save(f);
 }
 
-export function setLabel(body: Record<string, unknown>): Label {
+/** Labels are one list for the whole server, but a person changes them only on the issues they see: a rename or a
+ *  removal leaves the label on everyone else's issues, and a label someone else's issue still carries keeps its colour. */
+const hiddenUse = (f: File, me: string, name: string) => f.issues.some((i) => !sees(f, me, i) && i.labels.includes(name));
+
+export function setLabel(person: string | null, body: Record<string, unknown>): Label {
   const f = load();
+  const me = meOf(person);
   const n = cleanLabel(body.name);
   if (!n) throw new Error('A label needs a name.');
   const was = typeof body.was === 'string' ? f.labels.find((l) => l.name.toLowerCase() === String(body.was).toLowerCase()) : undefined;
-  let l = was ?? f.labels.find((x) => x.name.toLowerCase() === n.toLowerCase());
+  const color = typeof body.color === 'string' && /^#[0-9a-f]{6}$/i.test(body.color) ? body.color.toLowerCase() : undefined;
+  // `was` itself becomes the label only when nobody else's issue keeps its old name (also a change of case only).
+  const free = was && !hiddenUse(f, me, was.name);
+  const same = f.labels.find((x) => x.name.toLowerCase() === n.toLowerCase());
+  let l = same && (same !== was || free || was.name === n) ? same : free ? was : undefined;
+  if (was && was.name !== n) {
+    for (const i of f.issues) if (sees(f, me, i)) i.labels = i.labels.map((x) => (x === was.name ? n : x));
+    if (l === was) was.name = n;
+    else if (!hiddenUse(f, me, was.name)) f.labels.splice(f.labels.indexOf(was), 1);
+  }
   if (!l) {
-    l = { name: n, color: nextColor(f.labels.map((x) => x.color)) };
+    l = { name: n, color: was?.color ?? nextColor(f.labels.map((x) => x.color)) };
     f.labels.push(l);
   }
-  if (was && was.name !== n) {
-    for (const i of f.issues) i.labels = i.labels.map((x) => (x === was.name ? n : x));
-    was.name = n;
+  if (color && color !== l.color) {
+    if (hiddenUse(f, me, l.name)) throw new Error(`"${l.name}" is also on issues you do not see, so its colour stays.`);
+    l.color = color;
   }
-  if (typeof body.color === 'string' && /^#[0-9a-f]{6}$/i.test(body.color)) l.color = body.color.toLowerCase();
   save(f);
   return l;
 }
 
-export function removeLabel(name: string) {
+export function removeLabel(person: string | null, name: string) {
   const f = load();
+  const me = meOf(person);
   const l = f.labels.find((x) => x.name.toLowerCase() === name.toLowerCase());
   if (!l) throw new Error('No such label.');
-  f.labels.splice(f.labels.indexOf(l), 1);
-  for (const i of f.issues) i.labels = i.labels.filter((x) => x !== l.name);
+  for (const i of f.issues) if (sees(f, me, i)) i.labels = i.labels.filter((x) => x !== l.name);
+  if (!hiddenUse(f, me, l.name)) f.labels.splice(f.labels.indexOf(l), 1);
   save(f);
 }
 

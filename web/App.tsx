@@ -8853,7 +8853,9 @@ export function App() {
         onClose={closeToolTab}
         onHide={task && !creating ? hideTaskPanel : undefined}
         full={panelFullHere}
-        onFull={() => setPanelFull((f) => !f)}
+        // Full screen only with a tool on screen: the launcher alone has nothing to enlarge (the button did nothing there,
+        // since `panelFullHere` needs a tab, and left `panelFull` on for the next tool).
+        onFull={panelHere === "tabs" ? () => setPanelFull((f) => !f) : undefined}
       >
         {/* One page per Preview tab (`instKey`: a task can have several), each kept mounted while another shows.
             A page loads only once it was shown since the app started: kept previews of other tasks do not all load
