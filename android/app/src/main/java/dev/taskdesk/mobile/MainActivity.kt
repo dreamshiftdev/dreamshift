@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
@@ -471,6 +472,7 @@ class MainActivity : ComponentActivity() {
                             val chat: @Composable () -> Unit = {
                                 ChatScreen(
                                     tasks.firstOrNull { it.id == id }, events, sending, error,
+                                    boxId = id,
                                     chatLoaded = chatLoaded,
                                     loadError = chatLoadError,
                                     onRetryLoad = store::reloadChat,
@@ -685,12 +687,27 @@ class MainActivity : ComponentActivity() {
                         }
                     }
                     if (pairing != null) dev.taskdesk.mobile.ui.ApprovalPopup(store.vault)
-                    // A priority task entered Needs you while its chat is not open: the banner at the top.
-                    headsUp?.let { t ->
-                        if (pairing != null && liveUrl == null) dev.taskdesk.mobile.ui.PriorityBanner(
-                            t, Modifier.align(Alignment.TopCenter),
-                            onOpen = { newTask = false; subpage.value = null; usageReport = false; store.setTab(Store.Tab.TASKS); store.open(t.id) },
-                            onLater = store::laterHeadsUp,
+                    // A priority task entered Needs you while its chat is not open: the banner at the top. Below it, a voice
+                    // recording whose box no screen shows (another task, the list, New task closed): it goes on until the
+                    // person ends it (Recordings).
+                    androidx.compose.foundation.layout.Column(Modifier.align(Alignment.TopCenter).fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+                        val banner = headsUp?.takeIf { pairing != null && liveUrl == null }
+                        banner?.let { t ->
+                            dev.taskdesk.mobile.ui.PriorityBanner(
+                                t,
+                                onOpen = { newTask = false; subpage.value = null; usageReport = false; store.setTab(Store.Tab.TASKS); store.open(t.id) },
+                                onLater = store::laterHeadsUp,
+                            )
+                        }
+                        if (pairing != null) dev.taskdesk.mobile.ui.RecordingPill(
+                            title = { box -> if (box == RecordOwner.NEW_TASK) tr("New task") else tasks.firstOrNull { it.id == box }?.title?.ifBlank { null } ?: tr("Reply") },
+                            modifier = if (banner == null) Modifier.statusBarsPadding() else Modifier,
+                            onOpen = { box ->
+                                subpage.value = null; usageReport = false; liveUrl = null
+                                store.setTab(Store.Tab.TASKS)
+                                if (box == RecordOwner.NEW_TASK) { if (!newTask) store.loadNewTask(); newTask = true } else { newTask = false; store.open(box) }
+                            },
+                            send = { box, wav -> VoiceOutbox.send(this@MainActivity, box, wav, "") },
                         )
                     }
                     toast?.let { t -> ToastBar(t, Modifier.align(Alignment.BottomCenter), onNext = { n -> store.toast.value = null; store.open(n) }, onDone = { if (store.toast.value === t) store.toast.value = null }) }

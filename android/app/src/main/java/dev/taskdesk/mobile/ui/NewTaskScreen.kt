@@ -101,7 +101,9 @@ fun NewTaskScreen(
     // The picked model's options (reasoning, speed, …); a new model starts with its defaults.
     var traits by remember { mutableStateOf<Map<String, JsonPrimitive>>(emptyMap()) }
     var picking by rememberSaveable { mutableStateOf(false) }
-    val rec = rememberRecording()
+    // New task's recording lives in Recordings, not here: leaving this screen never ends it (the RecordingPill shows it).
+    ShowsRecordingBox(dev.taskdesk.mobile.RecordOwner.NEW_TASK)
+    val rec = Recordings.of(dev.taskdesk.mobile.RecordOwner.NEW_TASK)
     // "auto": Taskdesk picks the folder from the task, or makes a new one. The default for every new task.
     var cwd by rememberSaveable { mutableStateOf(NewTask.AUTO) }
     var place by rememberSaveable { mutableStateOf<String?>(null) }
@@ -136,11 +138,12 @@ fun NewTaskScreen(
                     androidx.compose.material3.TextButton(onClick = { dev.taskdesk.mobile.VoiceOutbox.discard(o.id) }) { Text(tr("Delete")) }
                 }
             }
-            val r = rec.recorder
-            if (r != null) {
-                RecordingBar(r, rec.level, onCancel = rec::done,
-                    onText = { wav -> rec.done(); onDictate(wav) { t -> if (t.isNotBlank()) prompt = if (prompt.isBlank()) t else prompt.trimEnd() + " " + t } },
-                    onSend = { wav -> rec.done(); onStart(NewTask(prompt, sendCwd, place, sendModel, files, wav, incognito && incognitoOn && project == null, sendTraits, project?.id)) }, live = rec.live)
+            val r = rec?.recorder
+            if (rec != null && r != null) {
+                RecordingBar(r, rec.level, onCancel = Recordings::end,
+                    onText = { wav -> Recordings.end(); onDictate(wav) { t -> if (t.isNotBlank()) prompt = if (prompt.isBlank()) t else prompt.trimEnd() + " " + t } },
+                    onSend = { wav -> Recordings.end(); onStart(NewTask(prompt, sendCwd, place, sendModel, files, wav, incognito && incognitoOn && project == null, sendTraits, project?.id)) },
+                    live = rec.live, started = rec.started)
             } else {
                 OutlinedTextField(
                     value = prompt,
@@ -150,7 +153,7 @@ fun NewTaskScreen(
                 )
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     AttachButton(files, { files = it }, enabled = !offline)
-                    if (voiceOn) MicButton(!offline && !sending, false, rec::start)
+                    if (voiceOn) MicButton(!offline && !sending && Recordings.owner.mayStart(dev.taskdesk.mobile.RecordOwner.NEW_TASK), false) { Recordings.start(ctx, dev.taskdesk.mobile.RecordOwner.NEW_TASK) }
                 }
                 FileChips(files) { files = it }
             }

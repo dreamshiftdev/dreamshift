@@ -37,7 +37,7 @@ import {
 } from "./dialogs.tsx";
 import { AddServerDialog, SERVER_PICK_KEY, serverCommands, serverKeyLabel, useServers } from "./ServerSwitch.tsx";
 import { here, hubLabel, isServerMode, setMode } from "./mode.ts";
-import { VOICE_CANCEL, VOICE_RETRY, VOICE_SETTING } from "./Voice.tsx";
+import { RecordingPill, VOICE_CANCEL, VOICE_RETRY, VOICE_SETTING } from "./Voice.tsx";
 import { getCaps, has, setCaps, type Caps, type ServerCaps } from "./caps.ts";
 import { canNotify, newInNeedsInput, notifyNew, notifyTeammate } from "./notify.ts";
 import { chime, SOUND_OFF_KEY } from "./sound.ts";
@@ -3202,6 +3202,18 @@ export function App() {
     const t = tasks.find((x) => x.id === id) ?? made;
     if (t) setTab(viewOf(t, Date.now()));
     setSelected(id);
+    setPhoneChat(true);
+  };
+  // The recording pill's name (Voice.tsx RecordingPill): back to the box the recording is for.
+  const openRecordingBox = (box: string) => {
+    if (box === "new") return setCreating(true);
+    if (box === "hire") return setHire({});
+    const t = tasks.find((x) => x.id === box);
+    if (!t) return;
+    setCreating(false);
+    leaveListPage();
+    setTab(viewOf(t, Date.now()));
+    setSelected(t.id);
     setPhoneChat(true);
   };
   // Hire a Bot: the new task's agent drafts what the person left open, makes the task a Bot and sets it up.
@@ -9232,6 +9244,7 @@ export function App() {
       {reconnect && <ReconnectBanner key={reconnect.since} state={reconnect} onRetry={() => retryNowRef.current()} />}
       <StarPrompt />
       <KeyHint below={!!toast} />
+      <RecordingPill onOpen={openRecordingBox} />
       <Peek
         tasks={filterTasks(tasks, who)}
         selected={selected}

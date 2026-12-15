@@ -40,6 +40,10 @@ final class VoiceNote: ObservableObject {
     @Published var started = Date()
     @Published var hint = false
     let live = VoiceLive()
+    /// The box it records for: a task id, or `DictationJobs.newTask` (VoiceRecorder holds one per box).
+    let box: String
+
+    init(box: String = "") { self.box = box }
 
     static let cancelAt: CGFloat = -110
     static let lockAt: CGFloat = -70
@@ -90,6 +94,8 @@ struct VoiceMicButton: View {
                 if let send { send() } else { stop() }
             } else {
                 guard !dictation.busy else { return }
+                // The mic is one: while another box records (its pill shows), this one waits.
+                guard VoiceRecorder.shared.mayStart(voice.box) else { Haptics.warning(); return }
                 Haptics.medium()
                 prepare()
                 withAnimation(.spring(response: 0.22, dampingFraction: 0.7)) { voice.begin(); voice.phase = .locked }
@@ -278,7 +284,7 @@ private struct LiveWaveform: View {
 }
 
 /// Red dot that blinks once a second and the time since the start, as m:ss.
-private struct RecordClock: View {
+struct RecordClock: View {
     let started: Date
 
     var body: some View {
