@@ -1808,15 +1808,17 @@ async function runTurn(task0: Task, text: string, mode: Mode, by: UserBy, askId?
     }
     // Messages no engine read (no usable account, or a session that failed before it read them; settleTurn): the agent
     // reads them first, e.g. a message queued before a crash, before "Continue where you stopped". One cancelled or
-    // rewound meanwhile (its events hidden) is left out.
-    const unread = command || explain ? [] : heldMessages(task.id);
-    if (unread.length || getTask(task.id)?.unread?.length) updateTask(task.id, { unread: [] });
-    taken = unread;
-    if (unread.length) {
-      const first = unread.map((u) => u.text).join('\n\n');
+    // rewound meanwhile (its events hidden) is left out. A slash command or Explain reads none: they wait, still
+    // "Queued", for the next turn that does (#3365).
+    if (!command && !explain && getTask(task.id)?.unread?.length) {
+      taken = heldMessages(task.id);
+      updateTask(task.id, { unread: [] });
+    }
+    if (taken.length) {
+      const first = taken.map((u) => u.text).join('\n\n');
       message = [first, message].filter(Boolean).join('\n\n');
       own = [first, own].filter(Boolean).join('\n\n');
-      evIds = [...unread.flatMap((u) => u.evIds), ...evIds];
+      evIds = [...taken.flatMap((u) => u.evIds), ...evIds];
     }
     const since = getTask(task.id)?.freshSince;
     if (since && !task.incognito) {
