@@ -38,6 +38,7 @@ enum SettingsTree {
         Entry(id: "notifications", label: "Notifications", group: "Preferences", icon: "bell"), // i18n-ignore
         Entry(id: "voice", label: "Voice", group: "Preferences", icon: "mic"), // i18n-ignore
         Entry(id: "app", label: "App", group: "Preferences", icon: "square.grid.2x2"), // i18n-ignore
+        Entry(id: "keybindings", label: "Keybindings", group: "Preferences", icon: "keyboard"), // i18n-ignore
         Entry(id: "accounts", label: "AI providers", group: "AI agents", icon: "sparkles"), // i18n-ignore
         Entry(id: "memory", label: "Memory", group: "AI agents", icon: "brain"), // i18n-ignore
         Entry(id: "usage", label: "AI cost", group: "AI agents", icon: "gauge.with.dots.needle.50percent"), // i18n-ignore
@@ -148,6 +149,14 @@ enum SettingsTree {
             Group(title: links, rows: [openLinks]),
             Group(title: thisDevice, rows: [fullWidth, haptics]),
             Group(title: help, rows: [welcomeTour, privacy]),
+        ]
+    }
+
+    /// Settings › Keybindings (`KeybindingsView`, PhoneKeys.swift): listed while a keyboard is connected.
+    enum Keys {
+        static let hints = "Shortcut hints" // i18n-ignore
+        static let groups = [
+            Group(title: "", rows: [hints]),
         ]
     }
 
@@ -410,6 +419,7 @@ enum SettingsTree {
         "notifications": Notifications.groups,
         "voice": Voice.groups,
         "app": App.groups,
+        "keybindings": Keys.groups,
         "accounts": Accounts.groups,
         "memory": Memory.groups,
         "connectors": Connectors.groups,

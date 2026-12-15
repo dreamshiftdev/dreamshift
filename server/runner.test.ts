@@ -635,6 +635,38 @@ const codexWorks = (id: string) =>
     { type: 'turn.completed', usage: { input_tokens: 1, cached_input_tokens: 0, output_tokens: 1 } },
   ].map((e) => JSON.stringify(e)).join('\n') + '\n');
 
+test('a waiting Codex re-login skips the target login and can resume on a different Codex account', async (t) => {
+  const { resumeLimited, resumeOnFallback, returnFromLimit } = await import('./runner.ts');
+  codexFallback(t); // This provider uses the default Codex login folder, even with its own id.
+  const task = ownTask('sam');
+  store.updateTask(task.id, {
+    codexReloginTargets: ['codex'],
+    status: 'input',
+    pending: 'limit',
+    limitFailed: 'Claude',
+    brief: 'Codex recovery',
+  });
+  assert.equal(await resumeOnFallback(), 0);
+  assert.equal(resumeLimited({ provider: 'codex-fb', model: '' }, true), 0);
+  assert.equal(task.provider, undefined);
+  assert.equal(task.pending, 'limit');
+
+  const file = path.join(data, 'providers.json');
+  const providers = JSON.parse(fs.readFileSync(file, 'utf8'));
+  providers.push({ id: 'codex-2', kind: 'codex', name: 'Another Codex account', models: [''] });
+  fs.writeFileSync(file, JSON.stringify(providers));
+  codexWorks(task.id);
+  assert.equal(await resumeOnFallback(), 1);
+  await until('the recovery turn on the other login settles', () => starts(task.id, 'codex') === 1 && !task.busy);
+  assert.equal(task.provider, 'codex-2');
+  const args = fs.readFileSync(path.join(log, `${unitForTask(task.id)}.args`), 'utf8');
+  assert.match(args, /--account\ncodex-2\n/);
+
+  store.updateTask(task.id, { limitFrom: { provider: 'codex-fb', model: '' } });
+  assert.equal(returnFromLimit(), 0);
+  assert.equal(task.limitFrom, null);
+});
+
 test('the failed-turn wait never runs the failed provider by itself (#2867)', async (t) => {
   const { resumeOnFallback, resumeOnServerAccount } = await import('./runner.ts');
   // Given: five minutes after the failed turn, Codex still out.

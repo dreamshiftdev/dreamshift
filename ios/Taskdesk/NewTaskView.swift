@@ -434,6 +434,8 @@ struct SettingsView: View {
     @State private var facts: FeatureFacts?
     /// Keys that need the person (a missing value, a failed check), for the Keys row.
     @State private var keysNeed = 0
+    /// Settings › Keybindings shows while a keyboard is connected.
+    @ObservedObject private var keyboard = HardwareKeyboard.shared
     @Environment(\.dismiss) private var dismiss
 
     /// In the Settings tab of the list (its own stack is the list's): a large title and no Done.
@@ -490,6 +492,8 @@ struct SettingsView: View {
         case "browser": return store.pairing != nil && !isDemo
         // Admins of a shared server only (GET/POST /api/people-admin refuse everyone else).
         case "people": return store.multiplayer && store.me?.admin == true && !isDemo
+        // Keys on a keyboard: only while one is connected (PhoneKeys.swift).
+        case "keybindings": return keyboard.connected
         default: return true
         }
     }
@@ -504,6 +508,8 @@ struct SettingsView: View {
             NavigationLink { VoiceView() } label: { rowLabel(e, value: store.me?.voice == false ? tr("Off") : nil) }
         case "app":
             NavigationLink { AppView() } label: { rowLabel(e) }
+        case "keybindings":
+            NavigationLink { KeybindingsView() } label: { rowLabel(e) }
         case "accounts":
             NavigationLink { AIModelsView() } label: { rowLabel(e) }
         case "connectors":
