@@ -78,7 +78,10 @@ import { CHAT_WINDOW, FULL_WINDOW, cleanEnv, compactEnv, taskCompactEnv } from '
 import { chatContext, newDaySession } from './chatlog.ts';
 import { chatNotesDir, chatNotesShown } from './whatsapp.ts';
 import { linkedLabels } from './channels.ts';
-import { kitHome, kitJson, kitText } from './kit.ts';
+import { gatewayStatus, kitHome, kitJson, kitText } from './kit.ts';
+import { findSecret, pw } from './secrets.ts';
+import { summarize as summarizeLogins, withSeal, withVaultLevels } from './logins.ts';
+import { accountsOf } from './vault.ts';
 import { CALLER, dropEngineServers, handleEngineMcp, registerEngineServers, setTaskdeskHandler, type SdkServer } from './enginemcp.ts';
 import { LoopHttpError, askOnce, lineCount, runLoop, type ExternalTool, type LoopOptions, type LoopUsage } from './agentloop.ts';
 import { loopFunctionName, loopEndpoint, loopInstructions, loopWindow, LOOP_NOTE, loopIntro } from './loopturn.ts';
@@ -6639,6 +6642,32 @@ export const watchDeps: WatchDeps = {
     void send(taskId, note, 'continue', 'system', ask.id);
   },
   who: (taskId) => ownerName(getTask(taskId)),
+  // Derived watches (cardwatch.ts deriveWatch): read as the task's owner, names and states only, never a key's value.
+  secretSince: (taskId, name, since) => {
+    const t = getTask(taskId);
+    if (!t || t.place) return null;
+    if (isMultiplayer() && !(t.owner && getPerson(t.owner))) return null;
+    const f = findSecret(pw(t.owner), name);
+    return !!f && Math.max(f.item.updatedAt ?? 0, f.item.createdAt ?? 0) >= since;
+  },
+  // A person's connectors live in their own kit on a shared server (Settings › Connectors); elsewhere: cannot tell.
+  connectors: async (taskId) => {
+    const t = getTask(taskId);
+    const p = isMultiplayer() && t?.owner && !t.place ? getPerson(t.owner) : null;
+    if (!p) return null;
+    const status = await gatewayStatus(p).catch(() => null);
+    if (!status) return null;
+    return summarizeLogins(withSeal(withVaultLevels(status, accountsOf(p.id)), p.id), []).connectors.map((c) => ({ name: c.name, ok: c.state === 'ok', ...(c.keys?.length ? { keys: c.keys.filter((k) => k.startsWith('taskdesk/')).map((k) => k.slice('taskdesk/'.length)) } : {}) }));
+  },
+  providers: () => listProviders().map((p) => ({ id: p.id, names: [...new Set([p.name, KINDS[p.kind].label])] })),
+  provider: async (taskId, id) => {
+    const t = getTask(taskId);
+    const p = listProviders().find((x) => x.id === id);
+    if (!t || t.place || !p) return null;
+    if (isMultiplayer() && !(t.owner && getPerson(t.owner))) return null;
+    const s = await providerStatus(p, t.owner ?? null).catch(() => null);
+    return s ? { ready: s.ready, commands: [s.loginCommand, ...s.loginMethods.map((m) => m.command)].filter((c): c is string => !!c) } : null;
+  },
 };
 
 export const approvalDeps: ApprovalDeps = {

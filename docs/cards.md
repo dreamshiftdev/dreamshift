@@ -191,6 +191,17 @@ come back and click "Signed in" or "Done" (`server/cardwatch.ts`). The card's ow
 - `browser` (ask_user, server): Taskdesk watches the task's server-browser tab. Once it showed the card's page or a
   sign-in page (identity providers, login, consent and 2FA pages) and then stays off them for two checks in a row (a
   callback or "success" page counts as off), the sign-in is through.
+- Neither given: Taskdesk derives a watch from the card itself for steps it can check, and only fires on a positive
+  check (never for a card with a form, several pages, a text field or an approval):
+  - a `taskdesk secret set NAME` command on the card: the key is stored or replaced after the card came up (seen in
+    the key store's list; the value is never read);
+  - a connector sign-in or key (a link to Settings › Connectors, `taskdesk login <name>`, or a sign-in card that names
+    a connector; shared servers): the connector was seen not working while the card was open and works now, or its
+    key was stored since;
+  - an AI provider sign-in (its sign-in command on the card, a link to Settings › AI providers, or a sign-in card that
+    names it): the provider was seen not ready while the card was open and is ready now;
+  - a sign-in link on the card (server): the task's server-browser tab was on that site's sign-in page and then left
+    the sign-in pages, as with `browser`.
 - Either way the card is answered and the agent gets a message that says what Taskdesk saw; it checks the result and
   goes on, or puts the card up again.
 
