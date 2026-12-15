@@ -32,13 +32,19 @@ const SCRIPTS = String.raw`(?:pnpm|npm|yarn|bun)(?:\s+-[-\w=]+)*\s+(?:run\s+|-w\
 const HEAVY = new RegExp(String.raw`(?:^|[\s;&|(\`/]|\bnpx\s+|\bexec\s+)(?:${TOOLS}|${SCRIPTS})(?=\s|$|[;&|)\`])`, 'm');
 const LIGHT = /(?:^|\s)(?:--version|-v|--help|-h|--init|--showConfig|--watch|watch|\S+:watch)(?=\s|$)/;
 
-/** Is this Bash command one of the heavy ones? */
+// Commands that only mention a tool.
+const MENTIONS = /^[\s({]*(?:echo|printf|cat|grep|rg|git\s+(?:log|show|diff|grep|commit))\b/;
+// A heredoc's body is text for a file or a message, not a command (the rest of its first line is one).
+const HEREDOC = /(?<!<)<<(?!<)-?[ \t]*(['"]?)([A-Za-z_]\w*)\1([^\n]*)\n[\s\S]*?\n[ \t]*\2(?=\n|$)/g;
+// Where one command of a line ends: `&&`, `||`, `;`, `|`, a new line, a `&` that is no redirect (`2>&1`).
+const NEXT_COMMAND = /&&|\|\||[;|\n]|(?<![<>])&(?![<>])/;
+
+/** Is this Bash command one of the heavy ones? Each command of the line counts for itself: the `-v` of a `grep -v`
+ *  behind a test run does not make the run light, and a `cat` before it does not hide it. */
 export function isHeavy(command: string): boolean {
-  const cmd = command.replace(/(['"]).*?\1/gs, ' ');
-  if (!HEAVY.test(cmd)) return false;
-  if (/^\s*(?:echo|printf|cat|grep|rg|git\s+(?:log|show|diff|grep|commit))\b/.test(cmd)) return false;
   if (/(?:^|[\s/])heavy-slot\b/.test(command)) return false;
-  return !LIGHT.test(cmd);
+  const cmd = command.replace(/\\\n/g, ' ').replace(HEREDOC, ' $3').replace(/(['"]).*?\1/gs, ' ');
+  return cmd.split(NEXT_COMMAND).some((c) => HEAVY.test(c) && !MENTIONS.test(c) && !LIGHT.test(c));
 }
 
 // `git commit` and `git push` run the repo's pre-commit / pre-push hook, and those often run the type check and the

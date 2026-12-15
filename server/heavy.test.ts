@@ -41,6 +41,31 @@ test('heavy commands: type checks, linters, test runners, builds, browser tests'
     assert.equal(isHeavy(c), true, c);
 });
 
+test('each command of a line counts for itself: a light or a mentioning one next to it does not hide a heavy one', () => {
+  for (const c of [
+    'pnpm test 2>&1 | grep -v node_modules',
+    'npx tsc --noEmit | grep -v "^ " | head',
+    'command -v pnpm && pnpm build',
+    'pnpm build && du -h dist',
+    'cat package.json; pnpm test',
+    'git log -1 --oneline && pnpm typecheck',
+    'git commit -qm wip && pnpm test',
+    'echo start && npx vitest run',
+    'mkdir -v dist && next build',
+    'grep -rn foo src || pnpm lint',
+    'tsc --version && tsc --noEmit',
+    'cat > .env.test <<EOF\nCI=1\nEOF\npnpm test',
+  ])
+    assert.equal(isHeavy(c), true, c);
+  for (const c of [
+    "cat > ci.yml <<'EOF'\n- run: pnpm test\nEOF",
+    'git commit -F - <<-MSG\n\tfix: pnpm build\n\tMSG',
+    'pnpm vitest run \\\n  --help',
+    'pnpm dev | grep -E "build|test"',
+  ])
+    assert.equal(isHeavy(c), false, c);
+});
+
 test('light commands stay as they are', () => {
   for (const c of [
     'ls',
