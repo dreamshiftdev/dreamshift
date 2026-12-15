@@ -4,7 +4,7 @@ import { withFace } from "./botface.ts";
 import { BotFace, parseFace } from "./BotFace.tsx";
 import { deferSend, keptKey, RefChips, useAttachments } from "./Attach.tsx";
 import { dropRef, goneRefs, imageRef, insertRef, refParts, splitAttachments } from "./imagerefs.ts";
-import { DictationState, useDictationBox, useVoice, VoiceBar, VoiceError, VoiceHead, VoiceLive, VoiceMic, VOICE_CANCEL, VOICE_RETRY, isVoiceCancelKey, isVoiceRetryKey } from "./Voice.tsx";
+import { DictationState, HoldLive, useDictationBox, useHoldMark, useVoice, VoiceBar, VoiceError, VoiceHead, VoiceLive, VoiceMic, VOICE_CANCEL, VOICE_RETRY, isVoiceCancelKey, isVoiceRetryKey } from "./Voice.tsx";
 import { around, dictate, takeWorking, type Dictated } from "./voicetext.ts";
 import { cancelableVoice, retryableVoice, type Recording } from "./voice.ts";
 import { Fragment, useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
@@ -2179,6 +2179,7 @@ export function Chat(props: {
   };
   const voice = useVoice(task.id, toBox, { label: task.title });
   const dictation = useDictationBox(task.id, composerRef, setDraft);
+  const hold = useHoldMark(composerRef);
   const liveText = [dictation.preview, voice.live].map((s) => s.trim()).filter(Boolean).join(" ");
   // Only files, and an upload failed: they are back in the box, the error shows (#2971).
   const notSent = (e: Error) => flashNote(tr("Not sent: {error}", { error: e.message }));
@@ -3033,7 +3034,7 @@ export function Chat(props: {
         {composing && strip}
         {composing && (
           // Its state as classes, not `:has()` in the CSS (the box changes on every key; styles.css).
-          <div className={`composer${voice.recording ? " voicing" : ""}${canSend || dictation.working ? " can-send" : ""}`}>
+          <div className={`composer${voice.recording ? " voicing" : ""}${canSend || dictation.working ? " can-send" : ""}${hold === "dictating" ? " holding" : ""}${hold === "polishing" ? " hold-polish" : ""}`}>
             {quote && (
               <QuoteBlock
                 quote={quote}
@@ -3059,7 +3060,7 @@ export function Chat(props: {
             <Textarea
               bare
               ref={composerRef}
-              className={liveText && !draft ? "has-live" : undefined}
+              className={[liveText && !draft ? "has-live" : "", hold === "dictating" ? "dictating" : "", hold === "polishing" ? "polishing" : ""].filter(Boolean).join(" ") || undefined}
               // On a phone the box is always there: no keyboard until it is tapped.
               autoFocus={!props.onBack}
               // A reopened draft continues at its end, not before the old text.
@@ -3161,6 +3162,7 @@ export function Chat(props: {
                 {/* Dictation as one pill next to the send button: recording (× · time · wave · ✓), then
                     "Transcribing…" until the text is in the box; ↵ meanwhile sends it once it is ready. */}
                 {voice.recording ? <VoiceBar voice={voice} /> : <DictationState box={task.id} />}
+                {!voice.recording && <HoldLive phase={hold} />}
                 {/* The mic sits next to the send button; while its text is written down the pill takes its place. */}
                 {!dictation.working && <VoiceMic voice={voice} />}
                 {voice.recording ? null : task.busy && !draft.trim() && !files.items.length && !dictation.working ? (

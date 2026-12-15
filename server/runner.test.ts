@@ -667,6 +667,63 @@ test('a waiting Codex re-login skips the target login and can resume on a differ
   assert.equal(task.limitFrom, null);
 });
 
+test('a signed-out Codex account resumes itself after signing in again', async (t) => {
+  const { resumeOnFallback } = await import('./runner.ts');
+  const accounts = await import('./accounts.ts');
+  codexFallback(t);
+  const oldRelogin = process.env.TASKDESK_RELOGIN;
+  process.env.TASKDESK_RELOGIN = 'off';
+  accounts.accountProblemHit('xorg', { reason: 'Test: no Claude account for Kim', auth: false }, 'kim');
+  accounts.accountProblemHit('test', { reason: 'Test: no Claude account for Kim', auth: false }, 'sam');
+  t.after(() => {
+    if (oldRelogin === undefined) delete process.env.TASKDESK_RELOGIN;
+    else process.env.TASKDESK_RELOGIN = oldRelogin;
+    accounts.accountWorked('xorg');
+    accounts.accountWorked('test');
+  });
+  const task = store.createTask({ prompt: 'p', cwd: work, model: '', provider: 'codex-fb', owner: 'kim', createdBy: { kind: 'person', person: 'kim' } });
+  const prefix = path.join(log, unitForTask(task.id));
+  fs.writeFileSync(prefix + '.events', JSON.stringify({ type: 'turn.failed', error: { message: '401 Unauthorized' } }) + '\n');
+  fs.writeFileSync(prefix + '.failure', '');
+  await send(task.id, 'hello', 'continue', 'person', undefined, { person: 'sam' });
+  assert.equal(store.getTask(task.id)!.limitSignedOut, true);
+  assert.equal(starts(task.id, 'codex'), 1);
+
+  // Local login status already says signed in, while the actual account request still returns 401.
+  const home = path.join(log, 'td-kim');
+  const appServer = path.join(home, 'app-server.cjs');
+  const restored = path.join(home, 'codex-login-restored');
+  fs.mkdirSync(home, { recursive: true });
+  fs.writeFileSync(appServer, `
+    require('node:readline').createInterface({ input: process.stdin }).on('line', line => {
+      const { id, method } = JSON.parse(line);
+      if (!id) return;
+      const denied = method === 'account/rateLimits/read' && !require('node:fs').existsSync(${JSON.stringify(restored)});
+      console.log(JSON.stringify(denied ? { id, error: { code: 401, message: 'Unauthorized' } } : { id, result: {} }));
+    });
+  `);
+  t.after(() => {
+    fs.rmSync(appServer, { force: true });
+    fs.rmSync(restored, { force: true });
+  });
+  assert.equal(await resumeOnFallback(), 0);
+  assert.equal(starts(task.id, 'codex'), 1);
+
+  // The re-login restored the same account; no other subscription has room.
+  fs.writeFileSync(restored, '');
+  codexWorks(task.id);
+  fs.rmSync(prefix + '.failure');
+  const moved = await resumeOnFallback();
+  await until('the Codex retry settles', () => starts(task.id, 'codex') === 2 && !store.getTask(task.id)!.busy);
+
+  assert.equal(moved, 1);
+  const current = store.getTask(task.id)!;
+  assert.equal(current.provider, 'codex-fb');
+  assert.notEqual(current.pending, 'limit');
+  assert.equal(current.limitSignedOut, null);
+  assert.equal(store.getEvents(task.id).filter((e) => e.kind === 'error').length, 0);
+});
+
 test('the failed-turn wait never runs the failed provider by itself (#2867)', async (t) => {
   const { resumeOnFallback, resumeOnServerAccount } = await import('./runner.ts');
   // Given: five minutes after the failed turn, Codex still out.
@@ -1835,4 +1892,49 @@ test('Codex leaves out the connectors the person\'s own Codex loads, listed once
   assert.equal(cachedServerNames(cache, 't1', 's1'), own);
   assert.equal(cachedServerNames(cache, 't1', 's1'), own);
   assert.equal(cachedServerNames(cache, 't1', 's2'), undefined);
+});
+
+test('a verified account resumes its owner’s signed-out chat once and leaves other waits alone', async () => {
+  const { resumeAfterSignIn } = await import('./runner.ts');
+  const { getProvider } = await import('./providers.ts');
+  const p = getProvider('claude');
+  const stopped = (owner: string, signedOut: boolean, provider = p.id) => {
+    const t = ownTask(owner);
+    store.updateTask(t.id, { provider, pending: 'limit', status: 'input', limitSignedOut: signedOut });
+    return t.id;
+  };
+  const id = stopped('sam', true);
+  const others = [stopped('bob', true), stopped('sam', false), stopped('sam', true, 'codex')];
+  resumeAfterSignIn(p, 'sam', [{ pct: 100 }]);
+  assert.equal(store.getTask(id)?.limitSignedOut, true);
+  resumeAfterSignIn(p, 'sam');
+  resumeAfterSignIn(p, 'sam');
+  const continuations = () => store.getEvents(id).filter(e => e.kind === 'user' && e.text.startsWith('The account is signed in again.'));
+  await until('the chat resumes', () => continuations().length > 0);
+  assert.equal(continuations().length, 1);
+  for (const other of others) assert.equal(store.getTask(other)?.pending, 'limit');
+  await until('the test turn ends', () => !store.getTask(id)?.busy);
+});
+
+test('external verification resumes after the exact subscription becomes ready, even with no dialog open', async () => {
+  const { checkWaitingSignIns } = await import('./runner.ts');
+  const { addProvider, removeProvider } = await import('./providers.ts');
+  const p = addProvider({ kind: 'antigravity' });
+  const t = ownTask('sam');
+  store.updateTask(t.id, { provider: p.id, pending: 'limit', status: 'input', limitSignedOut: true });
+  const check = (ready: boolean, sharedFrom?: string) => checkWaitingSignIns(async (provider, person) => {
+    const own = provider.id === p.id && person === 'sam';
+    return { ...provider, ready: own && ready, sharedFrom, status: 'test' };
+  });
+  try {
+    await check(true);
+    await check(false);
+    await check(true, 'kim');
+    assert.equal(store.getTask(t.id)?.limitSignedOut, true);
+    await check(true);
+    assert.ok(!store.getTask(t.id)?.limitSignedOut);
+    await until('the test turn ends', () => !store.getTask(t.id)?.busy);
+  } finally {
+    removeProvider(p.id);
+  }
 });
