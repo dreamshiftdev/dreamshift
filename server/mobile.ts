@@ -15,7 +15,8 @@ import { randomBytes, timingSafeEqual } from 'node:crypto';
 import type { Duplex } from 'node:stream';
 import { isPlanTool } from '../web/plan.ts';
 import { cut, toolArgs, toolItem } from '../web/toolitem.ts';
-import { DATA_DIR, eventsVersion, getEvents, getTask, listTasks, ownerOnlyTask, shownTasks, tasksVersion, type ChatEvent, type Task } from './store.ts';
+import { DATA_DIR, eventsVersion, getEvents, getTask, isHiddenTask, listTasks, ownerOnlyTask, shownTasks, tasksVersion, type ChatEvent, type Task } from './store.ts';
+import { fixedBotShown } from './fixedbots.ts';
 import { archivePage, archiveQuery, listOf, slimTask } from './tasklist.ts';
 import { can } from './authz.ts';
 import { LOCAL_CTX, byAgent, type Ctx } from './ctx.ts';
@@ -276,10 +277,11 @@ export function phoneTokenReply(ctx: Ctx, mobileTarget: string | null): { status
   return { status: 200, body: { token: r.token, target: mobileTarget } };
 }
 
-/** The pairing link for the person of a web UI request (GET /api/mobile/pair, routes/mobile.ts): their own token
- *  (multiplayer) or the shared one (single-user), with this machine's Tailscale address. Refused for an agent and for
- *  a request that is not a person in multiplayer (nobody). The phone listener does not allow it (`allowed`): phones
- *  add phones only through the Taskdesk network (TAS-298). Never logs the token. */
+/** The pairing link for the person of a web UI or phone request (GET /api/mobile/pair, routes/mobile.ts): their own
+ *  token (multiplayer) or the shared one (single-user), with this machine's Tailscale address. Refused for an agent and
+ *  for a request that is not a person in multiplayer (nobody). The phone listener allows it too (`allowed`): a paired
+ *  phone shows the same QR code to pair another phone of the same person while the Taskdesk network is off; its
+ *  bearer token is that person's, so the link never carries anyone else's. Never logs the token. */
 export type PairResult = { ok: true; url: string; host: string; port: number } | { ok: false; status: number; error: string };
 export function pairLink(ctx: Ctx, host: string | null = tailscaleIp()): PairResult {
   // Never for an agent (also in single-user mode, where its actor is 'system' with `via`): only the person's own click.
@@ -355,7 +357,7 @@ const TASK_ACTIONS = new Set(['reply', 'react', 'send-now', 'cancel-queued', 'ex
   'take-bot',
   // The model of a task (the phone apps' model picker; the route checks the provider, as on the web), and its options
   // (reasoning, speed, …; the route checks them with parseTraits).
-  'model', 'traits',
+  'model', 'traits', 'route-mode',
   // Priority on or off (pinned at the top, a pop-up and a time-sensitive push for its cards).
   'priority',
   // Pinned on or off (a Pinned group on top of the lists).
@@ -391,8 +393,10 @@ export function allowed(method: string, parts: string[]): boolean {
   // The phone is the person's own (its bearer token), never an agent: mesh.ts refuses agents for both.
   // Shares: a link to the server's own page on another port opens by sharing that port first (web/netlinks.ts `port`).
   // Settings › Environments › Shared links: the list (GET /api/mesh/shares) and Stop (DELETE /api/mesh/shares/<id>).
-  // No /api/mobile here: the Tailscale pairing link (GET /api/mobile/pair) is the web's ⇧I only. Tailscale leaves
-  // Taskdesk (TAS-298), so a phone adds another phone only with the Taskdesk network's join code (POST /api/mesh/join).
+  // Settings › Environments › Taskdesk network while it is off: pair another phone of the person with their own
+  // Tailscale pairing link (routes/mobile.ts, pairLink: the token of the person this phone's bearer token names, never
+  // another's; agents never reach this listener and pairLink refuses them anyway). Only GET; POST /api/mobile/token stays off.
+  if (parts[1] === 'mobile' && parts.length === 3 && parts[2] === 'pair') return method === 'GET';
   // Settings › Environments › Load: the last 1 to 30 days of this server's (or the person's paired computer's)
   // one-minute samples, read only (routes/system.ts). The rest of /api/system (fixes, folders) stays on the computer.
   if (parts[1] === 'system' && parts.length === 3 && parts[2] === 'history') return method === 'GET';
@@ -477,7 +481,7 @@ export function allowed(method: string, parts: string[]): boolean {
   // computer's app).
   if (parts[1] === 'projects' && parts.length === 2) return method === 'GET';
   // The phone can write specific personal settings through their dedicated routes.
-  if (parts[1] === 'settings' && parts.length === 3 && (parts[2] === 'working-chip' || parts[2] === 'chat-steps' || parts[2] === 'voice' || parts[2] === 'bug-offers' || parts[2] === 'language' || parts[2] === 'time-zone' || parts[2] === 'name' || parts[2] === 'names-in-app-language')) return method === 'POST';
+  if (parts[1] === 'settings' && parts.length === 3 && (parts[2] === 'working-chip' || parts[2] === 'voice' || parts[2] === 'bug-offers' || parts[2] === 'language' || parts[2] === 'time-zone' || parts[2] === 'name' || parts[2] === 'names-in-app-language')) return method === 'POST';
   // Settings › Sessions: the person's own switches and default folder (routes/settings.ts), one lean route.
   if (parts[1] === 'settings' && parts.length === 3 && parts[2] === 'personal') return method === 'GET' || method === 'POST';
   // Settings › Voice (routes/speech.ts), as on the web: the status (engines, models, cloud services, clean-up models),
@@ -867,7 +871,8 @@ export function mobileHandler(api: ApiHandler, media: Handler, whois: Whois = ta
         // previews follow the task's changes too (push.ts previewOf, cached by updatedAt).
         // A project's chats (`?project=`, Projects): the web's route below, scoped to the person's own chats there.
         // An Inbox conversation the person wrote into is shown, but only to its owner (ownerOnlyTask): hence one list per person.
-        const phoneTasks = () => shownTasks().filter((t) => !ownerOnlyTask(t) || ctx.person === null || t.owner === ctx.person);
+        // A fixed Bot (the assistant, the Inbox manager) joins while it works or needs the person (fixedbots.ts), its owner's only.
+        const phoneTasks = () => [...shownTasks(), ...listTasks().filter((t) => isHiddenTask(t) && fixedBotShown(t))].filter((t) => !ownerOnlyTask(t) || ctx.person === null || t.owner === ctx.person);
         if (url.pathname === '/api/tasks' && method === 'GET' && !url.searchParams.has('project')) return void jsonCachedBy(req, res, `phone|${ctx.person ?? ''}|${url.searchParams.get('archived') ?? ''}`, tasksVersion(), () => listOf(phoneTasks().filter((t) => !quietAway(t, viewOf(t))), url).map(listed));
         if (url.pathname === '/api/tasks/archive' && method === 'GET') {
           const page = archivePage(phoneTasks(), archiveQuery(url));

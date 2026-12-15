@@ -113,6 +113,7 @@ import * as joinHandoverRoutes from './routes/joinhandover.ts';
 import * as devServerRoutes from './routes/devservers.ts';
 import { watchDevServers } from './devservers.ts';
 import * as webhookRoutes from './routes/webhooks.ts';
+import * as approvalRoutes from './routes/approvals.ts';
 import { WEBHOOK_PREFIX } from './webhooks.ts';
 import { flushUsage } from './usagelog.ts';
 import { startPrices } from './prices.ts';
@@ -125,7 +126,7 @@ import { ensureRetro } from './retro.ts';
 import { startTaskTmpSweep } from './tasktmp.ts';
 import { requestRelogin } from './relogin.ts';
 import { onAccountRejected, setReloginStarter } from './accounts.ts';
-import { send as sendToTask } from './runner.ts';
+import { send as sendToTask, chatContextFor, CHAT_CONTEXT } from './runner.ts';
 import { noteClient } from './setupitems.ts';
 import { dropWindow, noteWindow } from './desktopwindows.ts';
 import { endOpStrays } from './onepass.ts';
@@ -149,7 +150,7 @@ if (SOCKET && (await probeSocket(SOCKET)) === 'live') {
 }
 
 const router = new Router();
-for (const m of [publishRoutes, devServerRoutes, tasks, system, speechRoutes, media, accounts, places, clipboardRoutes, settings, mac, connectors, logins, browser, agents, notify, mobilePair, siteLogins, passwordRoutes, todosRoutes, soundRoutes, inboxSendRoutes, inboxRoutes, snippetRoutes, issuesRoutes, whatsappRoutes, channelRoutes, usageRoutes, botRoutes, setupRoutes, updateRoutes, errorRoutes, peopleAdminRoutes, reportRoutes, meshRoutes, memoryRoutes, careRoutes, computerImportRoutes, joinHandoverRoutes, webhookRoutes, sessionImportRoutes, secretRoutes]) m.register(router);
+for (const m of [publishRoutes, devServerRoutes, tasks, system, speechRoutes, media, accounts, places, clipboardRoutes, settings, mac, connectors, logins, browser, agents, notify, mobilePair, siteLogins, passwordRoutes, todosRoutes, soundRoutes, inboxSendRoutes, inboxRoutes, snippetRoutes, issuesRoutes, whatsappRoutes, channelRoutes, usageRoutes, botRoutes, setupRoutes, updateRoutes, errorRoutes, peopleAdminRoutes, reportRoutes, meshRoutes, memoryRoutes, careRoutes, computerImportRoutes, joinHandoverRoutes, webhookRoutes, sessionImportRoutes, secretRoutes, approvalRoutes]) m.register(router);
 
 /** Server-wide changes that are the admin's in multiplayer (in route modules that do not check it themselves). */
 const adminOnly = (method: string, parts: string[]) => parts[1] === 'places' && method !== 'GET';
@@ -508,6 +509,13 @@ function handleMcpRequest(req: http.IncomingMessage, res: http.ServerResponse, u
   }
   if (req.method !== 'POST') {
     res.writeHead(405, { allow: 'POST' }).end();
+    return;
+  }
+  // A chat task's Codex after a compaction (kit/hooks/chat-context.mjs): its context, like Claude Code's chatHooks.
+  if (!vault && connector === CHAT_CONTEXT) {
+    req.resume();
+    const context = chatContextFor(taskId);
+    json(res, context === null ? 404 : 200, context === null ? { error: 'Not a chat task' } : { context });
     return;
   }
   readBody(req)

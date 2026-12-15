@@ -10,7 +10,6 @@ import { Button, IconButton } from "./ui/parts.tsx";
 import { askSpeechAgain, clock, micErrorHere, Recorder, voiceBubble, type Recording } from "./voice.ts";
 import { clearError, dropWorking, errorOf, insertAt, previewOf, showBox, watch as watchDictation, working } from "./voicetext.ts";
 import { getLang, translate, useT } from "./i18n.ts";
-import { installLive, liveLocale, liveStatus, loadLiveLanguage, localRecognition, LivePreview } from "./livetext.ts";
 
 /** Speech to text for this person: works (`ready`), not set up anywhere yet (`setup`: the mic leads to Settings › Voice),
  *  or voice input turned off (`off`: no mic). Apple Speech in the desktop app on a Mac counts as ready even when the
@@ -98,8 +97,7 @@ export type Voice = {
   recording: boolean;
   started: number;
   levels: number[];
-  /** Live text while recording (grey preview in the box): Apple Speech in the desktop app on a Mac, else the browser's
-   *  own recognition when it runs on this computer (web/livetext.ts). */
+  /** Live on-device Apple Speech partial transcription while recording (grey preview in the box). */
   live: string;
   error: string | null;
   start: () => Promise<void>;
@@ -121,7 +119,6 @@ export function useVoice(onToggleStop: (r: Recording | null) => void): Voice {
   const liveIdRef = useRef<number | null>(null);
   const liveGenRef = useRef(0);
   const liveBufRef = useRef<ArrayBuffer[]>([]);
-  const browserLiveRef = useRef<LivePreview | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [started, setStarted] = useState(0);
   const stopRef = useRef(onToggleStop);
@@ -139,8 +136,6 @@ export function useVoice(onToggleStop: (r: Recording | null) => void): Voice {
 
   const stopLive = useCallback(async () => {
     liveGenRef.current += 1;
-    browserLiveRef.current?.stop();
-    browserLiveRef.current = null;
     const id = liveIdRef.current;
     liveIdRef.current = null;
     liveBufRef.current = [];
@@ -186,24 +181,6 @@ export function useVoice(onToggleStop: (r: Recording | null) => void): Voice {
             liveBufRef.current = [];
           })
           .catch(() => {});
-      } else {
-        // Settings › Voice › Live text: the browser's on-device recognition. A language not downloaded yet is fetched
-        // now (this click started it) and shows from the next recording; nothing goes to a speech server.
-        const C = localRecognition();
-        const lang = liveLocale(loadLiveLanguage(), navigator.language || "en");
-        const gen = ++liveGenRef.current;
-        if (C)
-          void liveStatus(lang, C).then((st) => {
-            if (st === "downloadable") void installLive(lang, C);
-            if (st !== "available" || liveGenRef.current !== gen || rec.current !== r) return;
-            const p = new LivePreview(C, lang, (text) => {
-              if (browserLiveRef.current !== p) return;
-              liveRef.current = text;
-              setLive(text);
-            });
-            browserLiveRef.current = p;
-            p.start(r.track);
-          });
       }
     } catch (e) {
       r.cancel();
@@ -558,8 +535,7 @@ export function DictationState({ box }: { box: string }) {
       <IconButton size="sm" onMouseDown={(e) => e.preventDefault()} onClick={() => dropWorking(box)} label={tr("Drop the dictated text")}>
         <I.close />
       </IconButton>
-      <span className="spin" aria-hidden="true" />
-      <span className="voice-pill-text">{tr("Transcribing…")}</span>
+      <span className="voice-pill-text td-shimmer-text">{tr("Transcribing…")}</span>
     </div>
   );
 }

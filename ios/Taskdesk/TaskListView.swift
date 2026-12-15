@@ -50,6 +50,9 @@ struct TaskListView: View {
     /// Where the person was is opened again once per launch (LastOpen), not each time this view comes back.
     private static var reopenTried = false
     @State private var section: Section4 = .input
+    /// Back from a tile page (Later, Scheduled, Archived) to Chats: Chats comes back scrolled to the tiles at its end,
+    /// where the person left it, instead of at its top (the tile pages share Chats' list, so its place is lost).
+    @State private var backToTiles = false
     @State private var showNew = false
     /// New task in a project (a project's header menu or its page): New task opens preset to it.
     @State private var newProject: ProjectsInfo.Project?
@@ -433,6 +436,11 @@ struct TaskListView: View {
                         guard got, UserDefaults.standard.bool(forKey: "demoScrollTiles") else { return }
                         DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { proxy.scrollTo(Self.tilesId, anchor: .bottom) }
                     }
+                    .onChange(of: section) { _, s in
+                        guard s == .input, backToTiles else { return }
+                        backToTiles = false
+                        DispatchQueue.main.async { proxy.scrollTo(Self.tilesId, anchor: .bottom) }
+                    }
             })
                 // The list's status (old copy, offline, an error, a slow update) stays out of the rows, so they never move.
                 .safeAreaInset(edge: .bottom, spacing: 0) { statusBar }
@@ -473,17 +481,13 @@ struct TaskListView: View {
                                         .keyboardShortcut("[", modifiers: .command)
                                 }
                             }
-                            if split {
-                                ToolbarItem(placement: .topBarLeading) {
-                                    Button {
-                                        withAnimation(.snappy) { columns = columns == .detailOnly ? .all : .detailOnly }
-                                    } label: {
-                                        Label(columns == .detailOnly ? tr("Show the list") : tr("Chat full width"),
-                                              systemImage: columns == .detailOnly ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right")
-                                    }
-                                    // ⌃⌘S, the shortcut iPad apps use to show and hide the sidebar.
-                                    .keyboardShortcut("s", modifiers: [.control, .command])
-                                }
+                            // Chat full width: a bar button on an iPad; on the open iPhone Duo an item of the chat's ⋯
+                            // menu, since the side strip holds every bar button and the tabs and has no room for one
+                            // more capsule (with a Live Activity in the strip they lay over the tab bar).
+                            if split && UIDevice.current.userInterfaceIdiom == .phone {
+                                ToolbarItemGroup(placement: .secondaryAction) { fullWidthButton }
+                            } else if split {
+                                ToolbarItem(placement: .topBarLeading) { fullWidthButton }
                             }
                         }
                 } else {
@@ -495,6 +499,18 @@ struct TaskListView: View {
             .environment(\.previewBeside, split ? { url in beside = Beside(url: url, fromTask: true, preview: true) } : nil)
             .transition(.move(edge: .leading))
         }
+    }
+
+    /// Chat full width / Show the list, on two columns.
+    private var fullWidthButton: some View {
+        Button {
+            withAnimation(.snappy) { columns = columns == .detailOnly ? .all : .detailOnly }
+        } label: {
+            Label(columns == .detailOnly ? tr("Show the list") : tr("Chat full width"),
+                  systemImage: columns == .detailOnly ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right")
+        }
+        // ⌃⌘S, the shortcut iPad apps use to show and hide the sidebar.
+        .keyboardShortcut("s", modifiers: [.control, .command])
     }
 
     /// Your to-dos: the To-dos tab.
@@ -828,7 +844,7 @@ struct TaskListView: View {
     /// The end of the Archive while more pages wait: it loads the next one when it scrolls into view.
     @ViewBuilder private var archiveMore: some View {
         if section == .archived && store.archiveMore {
-            HStack { Spacer(); ProgressView(); Spacer() }
+            VStack(alignment: .leading, spacing: 10) { SkeletonRows(count: 2) }
                 .listRowBackground(Color.clear).listRowSeparator(.hidden)
                 .onAppear { Task { await store.loadArchive() } }
         }
@@ -893,17 +909,21 @@ struct TaskListView: View {
             Haptics.selection()
             withAnimation(.snappy) { section = s }
         } label: {
-            VStack(spacing: 5) {
+            VStack(spacing: 4) {
                 Image(systemName: icon).font(.body.weight(.medium)).foregroundStyle(Palette.inkMuted)
                 HStack(spacing: 4) {
                     Text(name).font(.footnote.weight(.semibold)).foregroundStyle(Palette.ink)
                         .lineLimit(1).minimumScaleFactor(0.8)
-                    if count > 0 { Text("\(count)").font(.footnote.monospacedDigit()).foregroundStyle(Palette.inkFaint) }
                     // Something on that page needs the person (a scheduled task with an open card).
                     if dot { Circle().fill(Palette.ink).frame(width: 6, height: 6) }
                 }
+                // The count sits under the name, so a big number never crowds the label. At 0 it hides but keeps
+                // its line, so the three tiles stay aligned.
+                Text("\(count)").font(.footnote.monospacedDigit()).foregroundStyle(Palette.inkFaint)
+                    .lineLimit(1).minimumScaleFactor(0.7)
+                    .opacity(count > 0 ? 1 : 0)
             }
-            .frame(maxWidth: .infinity, minHeight: 68)
+            .frame(maxWidth: .infinity, minHeight: 84)
             .contentShape(Rectangle())
         }
         .buttonStyle(.borderless)
@@ -1101,6 +1121,7 @@ struct TaskListView: View {
                     ToolbarItem(placement: .topBarLeading) {
                         Button {
                             Haptics.selection()
+                            backToTiles = true
                             withAnimation(.snappy) { section = .input }
                         } label: { Label(tr("Chats"), systemImage: "chevron.backward") }
                     }

@@ -55,7 +55,6 @@ test('the phone may set its own Working chip and language', () => {
   assert.equal(ok('POST', '/api/settings/lean'), false, 'Lean mode is gone: it is the only mode');
   assert.equal(ok('POST', '/api/settings/working-chip'), true);
   assert.equal(ok('GET', '/api/settings/working-chip'), false);
-  assert.equal(ok('POST', '/api/settings/chat-steps'), true, 'Steps in the chat from the phones');
   assert.equal(ok('POST', '/api/settings/language'), true);
   assert.equal(ok('POST', '/api/settings/name'), true);
   assert.equal(ok('POST', '/api/settings/names-in-app-language'), true);
@@ -455,9 +454,10 @@ test('Settings › Maintenance parity: the phone reads every device version and 
   assert.equal(ok('POST', '/api/update-channel'), false);
 });
 
-test('Settings › Environments: Load (read only); the rest of /api/system and all of /api/mobile (the Tailscale pairing link, TAS-298) stay off', () => {
+test('Settings › Environments: Load (read only) and the pairing link (GET only); the rest of /api/system and /api/mobile stays off', () => {
   assert.equal(allowed('GET', ['api', 'system', 'history']), true);
-  for (const [m, p] of [['POST', 'system/history'], ['GET', 'system'], ['POST', 'system/fix'], ['GET', 'system/history/x'], ['GET', 'mobile/pair'], ['POST', 'mobile/pair'], ['POST', 'mobile/token'], ['GET', 'mobile/token'], ['GET', 'mobile/pair/x']] as const) {
+  assert.equal(allowed('GET', ['api', 'mobile', 'pair']), true);
+  for (const [m, p] of [['POST', 'system/history'], ['GET', 'system'], ['POST', 'system/fix'], ['GET', 'system/history/x'], ['POST', 'mobile/pair'], ['POST', 'mobile/token'], ['GET', 'mobile/token'], ['GET', 'mobile/pair/x']] as const) {
     assert.equal(allowed(m, ['api', ...p.split('/')]), false, `${m} ${p}`);
   }
 });

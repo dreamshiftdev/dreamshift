@@ -37,9 +37,6 @@
         { "label": "Show Bots" },
         { "label": "Only my chats" }
       ] },
-      { "title": "In the chat", "rows": [
-        { "label": "Steps in the chat" }
-      ] },
       { "title": "Needs you", "rows": [
         { "label": "Sort by urgency" },
         { "label": "Open the next chat after a decision", "on": ["web", "ios", "android"] },
@@ -64,7 +61,7 @@
         { "label": "Sound when a task needs you", "on": ["web"], "why": "a phone uses its own notification sound" },
         { "label": "Notifications", "on": ["ios", "android"], "why": "push to this phone" }
       ] },
-      { "title": "What reaches this device", "rows": [] }
+      { "title": "What reaches this device", "on": ["ios", "android"], "why": "the kinds of push for this phone", "rows": [] }
     ],
     "voice": [
       { "title": "", "rows": [
@@ -72,8 +69,9 @@
         { "label": "Speech service", "on": ["web", "ios", "android"] },
         { "label": "Test dictation" },
         { "label": "Languages" },
-        { "label": "Live text" }
+        { "label": "Live text", "on": ["ios", "android"], "why": "the phone's own quick preview while you speak" }
       ] },
+      { "title": "Shortcuts", "on": ["web"], "why": "keys on a keyboard: the desktop app and the browser", "rows": [{ "label": "Hold to talk" }, { "label": "Hands-free" }, { "label": "Voice message in a task" }] },
       { "title": "Microphone", "on": ["web"], "why": "the phone picks the connected headset or its own microphone by itself", "rows": [] },
       { "title": "Your dictionary", "rows": [] },
       { "title": "Your snippets", "rows": [] },
@@ -146,7 +144,7 @@
       ] },
       { "title": "Connect a service", "on": ["web", "ios", "android"], "rows": [] },
       { "title": "Asks for access", "on": ["ios", "android"], "why": "approvals happen on the phone", "rows": [] },
-      { "title": "Account access now", "on": ["ios", "android"], "why": "approvals happen on the phone", "rows": [] },
+      { "title": "Account access now", "on": ["web", "ios", "android"], "rows": [] },
       { "title": "Connectors that ask you", "on": ["ios", "android"], "why": "approvals happen on the phone", "rows": [] },
       { "title": "Earlier", "on": ["ios", "android"], "why": "approvals happen on the phone", "rows": [
         { "label": "Earlier accesses" }
@@ -170,7 +168,7 @@
       { "title": "Connected password managers", "on": ["web", "ios", "android"], "rows": [] },
       { "title": "Connect a password manager", "on": ["web", "ios", "android"], "rows": [] },
       { "title": "Asks for a website login", "on": ["ios", "android"], "why": "approvals happen on the phone", "rows": [] },
-      { "title": "Website logins now", "on": ["ios", "android"], "why": "approvals happen on the phone", "rows": [] },
+      { "title": "Website logins now", "on": ["web", "ios", "android"], "rows": [] },
       { "title": "Asks for an SMS code", "on": ["ios", "android"], "why": "approvals happen on the phone", "rows": [] },
       { "title": "SMS codes", "on": ["ios", "android"], "why": "approvals happen on the phone", "rows": [] },
       { "title": "Fill in other apps", "on": ["android"], "why": "the phone's own autofill service", "rows": [] }
@@ -233,7 +231,7 @@
         { "label": "One approval on the computer lasts", "on": ["web"], "why": "the computer's own Touch ID setting; each phone has its own" }
       ] },
       { "title": "Asks for your computer", "on": ["ios", "android"], "why": "approvals happen on the phone", "rows": [] },
-      { "title": "Computer access now", "on": ["ios", "android"], "why": "approvals happen on the phone", "rows": [] },
+      { "title": "Computer access now", "on": ["web", "ios", "android"], "rows": [] },
       { "title": "Command history", "rows": [] }
     ],
     "places": [

@@ -1,8 +1,8 @@
+import { baseIdOf } from '../providers.ts';
 import { addProjectFile, projectFileList, PROJECT_FILE_BYTES, removeProjectFile } from '../projectfiles.ts';
 import { sidebarOf } from '../../web/sidesort.ts';
 // The person's settings: name, the welcome tour, keep awake.
 import { DONE_WINDOWS, doneWindowOf } from '../../web/issues.ts';
-import { chatStepsMode, chatStepsOf } from '../../web/turnfold.ts';
 import { featuresOf } from '../../web/features.ts';
 import type { Router } from './router.ts';
 import { json, readBody, route } from './router.ts';
@@ -47,7 +47,9 @@ function savePlacement(body: Record<string, unknown>, ctx: Parameters<typeof ctx
   if (body.fallback && typeof body.fallback === 'object') {
     const by = (body.fallback as { by?: unknown }).by;
     if (by !== undefined && by !== 'order' && by !== 'room') return { status: 400, body: { error: 'fallback.by must be order or room' } };
-    return { status: 200, body: saveSettings({ fallback: fallbackOf({ ...getSettings().fallback, ...(body.fallback as object) }) }) };
+    const next = fallbackOf({ ...getSettings().fallback, ...(body.fallback as object) });
+    // One entry per agent: an account named by an older app counts for its agent (providers.ts baseIdOf).
+    return { status: 200, body: saveSettings({ fallback: { ...next, order: [...new Set(next.order.map(baseIdOf))] } }) };
   }
   if (typeof body.useMac === 'string') {
     // The person's own click: an agent may move work to the computer only while "without asking" is on, so it may not
@@ -121,14 +123,6 @@ export function register(router: Router) {
         broadcast(ctx.person ? { type: 'settings', person: ctx.person } : { type: 'settings' });
         return json(res, 200, projectFileList(ctx.person, id));
       }
-    }
-    // "Steps in the chat" (web/turnfold.ts) from the phones (mobile.ts allows it): each person's own; null = the default.
-    if (parts[1] === 'settings' && parts[2] === 'chat-steps' && parts.length === 3 && method === 'POST') {
-      const body = await readBody(req);
-      if (body.mode !== null && !chatStepsOf(body.mode)) return json(res, 400, { error: 'mode must be fold, all, hide or null' });
-      const s = saveSettings({ chatSteps: chatStepsOf(body.mode) });
-      broadcast(ctx.person ? { type: 'settings', person: ctx.person } : { type: 'settings' });
-      return json(res, 200, { mode: s.chatSteps, effective: chatStepsMode(s.chatSteps, s.features.developer) });
     }
     // The phone's switch for "Working as its own chip" (mobile.ts allows it): each person's own.
     if (parts[1] === 'settings' && parts[2] === 'working-chip' && parts.length === 3 && method === 'POST') {
@@ -319,11 +313,6 @@ export function register(router: Router) {
         if (typeof body.doneWindow === 'string' && Object.keys(body).length === 1) {
           if (!DONE_WINDOWS.some((w) => w.id === body.doneWindow)) return json(res, 400, { error: 'doneWindow must be 1d, 7d, 14d or all' });
           return json(res, 200, saveSettings({ doneWindow: doneWindowOf(body.doneWindow) }));
-        }
-        // "Steps in the chat" (web/turnfold.ts) is each person's own too; null goes back to the default.
-        if ('chatSteps' in body && Object.keys(body).length === 1) {
-          if (body.chatSteps !== null && !chatStepsOf(body.chatSteps)) return json(res, 400, { error: 'chatSteps must be fold, all, hide or null' });
-          return json(res, 200, saveSettings({ chatSteps: chatStepsOf(body.chatSteps) }));
         }
         // Closing the apps box is each person's own too.
         if (typeof body.appsBoxClosed === 'boolean' && Object.keys(body).length === 1) return json(res, 200, saveSettings({ appsBoxClosed: body.appsBoxClosed }));

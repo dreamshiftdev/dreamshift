@@ -77,7 +77,7 @@ struct NewTaskView: View {
                                     VoiceRecordingBar(voice: voice, dictation: dictation, done: stopToBox)
                                 }
                                 if dictation.busy && voice.phase == .idle {
-                                    ProgressView().frame(width: 34, height: 34)
+                                    ShimmerMark(size: 20).frame(width: 34, height: 34)
                                 } else if store.me?.micShown != false && voice.phase == .idle {
                                     VoiceMicButton(voice: voice, dictation: dictation, prepare: { focused = false; dictation.prefix = prompt },
                                                    stop: stopToBox)
@@ -238,7 +238,7 @@ struct NewTaskView: View {
         let m = pick.flatMap { p in models.first { $0.provider == p.provider && $0.id == p.model } }
         let name = pick == nil ? tr("Default") : pick?.provider == "auto" ? tr("Automatic") : (m?.label.flatMap { $0.isEmpty ? nil : $0 } ?? pick?.model ?? "")
         let detail = pick.map { ModelOptions.detail(ModelPicker.options(models, $0), traits).split(separator: " · ").map { tr(String($0)) }.joined(separator: " · ") } ?? ""
-        let provider = pick.flatMap { p in providers.first { $0.id == p.provider } }
+        let provider = pick.flatMap { p in ProviderUsage.agent(of: p.provider, in: providers) }
         return Button { pickingModel = true } label: {
             HStack(spacing: 8) {
                 Text(tr("Model")).foregroundStyle(Palette.ink)
@@ -422,6 +422,9 @@ struct SettingsView: View {
     @State private var mac: MacPage?
     /// The server's updates, for the Maintenance row's short state (ServerInfo.summary).
     @State private var serverUpdate: ServerUpdate?
+    /// The first answers for the rows' states came (or failed): until then those rows shimmer, never a wrong "Offline".
+    @State private var macLoaded = false
+    @State private var updateLoaded = false
     /// SERVER = DESKTOP = MOBILE: set when this app is not on the server's channel (server/track.ts).
     @State private var track: TrackReport?
     /// The side products' switches and use: the Chat apps row's state (Off while the personal assistant is off).
@@ -457,8 +460,8 @@ struct SettingsView: View {
             }
         }
         .navigationTitle(tr("Settings"))
-        .task { if Host.isServer, let api = store.api { mac = try? await api.mac() } }
-        .task { if Host.isServer, !isDemo, let api = store.api { serverUpdate = try? await api.serverUpdate() } }
+        .task { if Host.isServer, let api = store.api { mac = try? await api.mac() }; macLoaded = true }
+        .task { if Host.isServer, !isDemo, let api = store.api { serverUpdate = try? await api.serverUpdate() }; updateLoaded = true }
         .task { if !isDemo, let api = store.api { track = try? await api.track() } }
         .task { if !isDemo, let api = store.api { facts = try? await FeatureFacts.load(api) } }
         .task { if !isDemo, let api = store.api { keysNeed = (try? await api.secretsNeeds()) ?? 0 } }
@@ -518,7 +521,7 @@ struct SettingsView: View {
                 }
             }
         case "mac":
-            NavigationLink { MacView() } label: { rowLabel(e, value: mac?.online == true ? tr("Connected") : tr("Offline")) }
+            NavigationLink { MacView() } label: { rowLabel(e, value: !macLoaded ? nil : mac?.online == true ? tr("Connected") : tr("Offline"), loading: !macLoaded) }
         case "places":
             NavigationLink { DevicesView() } label: { rowLabel(e) }
         case "usage":
@@ -530,6 +533,8 @@ struct SettingsView: View {
                     Spacer()
                     if track?.mismatch == true {
                         Text(tr("Not on the server's channel")).font(.caption).foregroundStyle(Color.orange).lineLimit(1)
+                    } else if !isDemo, store.pairing != nil, !updateLoaded {
+                        Skeleton(width: 64, height: 11)
                     } else if !isDemo, store.pairing != nil {
                         Text(ServerInfo.summary(offline: store.offline, update: serverUpdate, behind: serverUpdate?.version?.behind))
                             .font(.caption).foregroundStyle(.secondary).lineLimit(1)
@@ -566,11 +571,12 @@ struct SettingsView: View {
         }
     }
 
-    private func rowLabel(_ e: SettingsTree.Entry, value: String? = nil) -> some View {
+    private func rowLabel(_ e: SettingsTree.Entry, value: String? = nil, loading: Bool = false) -> some View {
         HStack {
             Label(tr(e.key), systemImage: e.icon)
             Spacer()
-            if let value { Text(value).font(.caption).foregroundStyle(.secondary).lineLimit(1) }
+            if loading { Skeleton(width: 64, height: 11) }
+            else if let value { Text(value).font(.caption).foregroundStyle(.secondary).lineLimit(1) }
         }
     }
 
@@ -833,7 +839,6 @@ struct BehaviorView: View {
     @EnvironmentObject var store: Store
     @AppStorage(Store.autoNextKey) private var autoNext = false
     @State private var chipError: String?
-    @State private var stepsError: String?
     @State private var namesError: String?
     /// The person's own switches on the server (urgency, Bots, only my tasks, default folder, follow-ups, runs).
     @State private var personal: PersonalSettings?
@@ -858,16 +863,6 @@ struct BehaviorView: View {
                 }
             } header: { Text(tr(B.taskList)) } footer: {
                 Text(chipError ?? tr("Working: its own chip next to Needs you. Bots: off hides them for you, your Bots keep waking up. Only my chats: no Mine / Everyone switch. On all your devices."))
-            }
-            // "Steps in the chat" (web/turnfold.ts): an older server does not send it, then the section stays hidden.
-            if let mode = store.me?.chatSteps {
-                Section {
-                    Picker(tr(B.chatSteps), selection: Binding(get: { ChatSteps(rawValue: mode) ?? .fold }, set: { m in Task { await setChatSteps(m) } })) {
-                        ForEach(ChatSteps.allCases, id: \.self) { Text(tr($0.label)).tag($0) }
-                    }
-                } header: { Text(tr(B.inChat)) } footer: {
-                    Text(stepsError ?? tr("How much of the agent's work the chat shows: a finished turn as one line, every step, or only messages and cards"))
-                }
             }
             Section {
                 if personal != nil {
@@ -933,22 +928,6 @@ struct BehaviorView: View {
         } catch {
             personal = before
             personalError = error.localizedDescription
-        }
-    }
-
-    /// "Steps in the chat", the person's own setting on the server. Instant like the language: a failed call moves it back.
-    private func setChatSteps(_ next: ChatSteps) async {
-        guard let api = store.api, let before = store.me?.chatSteps, next.rawValue != before else { return }
-        let beforeSet = store.me?.chatStepsSet
-        stepsError = nil
-        store.me?.chatSteps = next.rawValue
-        store.me?.chatStepsSet = next.rawValue
-        do {
-            store.me?.chatSteps = try await api.setChatSteps(next.rawValue)
-        } catch {
-            store.me?.chatSteps = before
-            store.me?.chatStepsSet = beforeSet
-            stepsError = error.localizedDescription
         }
     }
 

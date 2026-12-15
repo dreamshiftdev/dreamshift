@@ -112,7 +112,7 @@ export function OpenCards(p: DockProps) {
 }
 
 /** The open card folded to one line at the end of the chat: the person sent something while it stays open (an Explain
- *  click, a question with Q), so their message and the agent's answer show right above it (dock.ts sentAfterCard). A
+ *  click, a question the agent only answers), so their message and the agent's answer show right above it (dock.ts sentAfterCard). A
  *  click (or a number key) shows the card whole again. */
 export function FoldedOpenCard({ card, onOpen }: { card: AskEv | DoneEv; onOpen: () => void }) {
   const tr = useT();
