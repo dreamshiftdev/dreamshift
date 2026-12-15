@@ -202,6 +202,7 @@ fun SettingsScreen(
             "chats/telegram", "chats/slack", "chats/discord", "chats/email" -> actions.call?.let { MessengerPage(it, page.removePrefix("chats/"), offline, actions.openUrl, onChanged = { chatAppsSeq++ }) { SettingsNav.page = "chats" } } ?: close()
             "secrets" -> actions.call?.let { SecretsPage(it, offline, close) } ?: close()
             "webhooks" -> actions.call?.let { WebhooksPage(it, offline, close) } ?: close()
+            "connector-github" -> actions.call?.let { GithubPage(it, offline, actions.openUrl, close) } ?: close()
             "browser" -> actions.call?.let { AgentBrowserPage(it, admin, offline, actions.openBrowser?.let { o -> { close(); o() } }, server = isServer, computer = actions.computer != null, onBack = close) } ?: close()
             "people" -> actions.call?.let { PeoplePage(it, offline, close) } ?: close()
             else -> close()
@@ -235,7 +236,7 @@ fun SettingsScreen(
         // Maintenance: the updates' short state first (the server's), then nothing.
         "care" -> serverState.let { st -> if (demo || st == null) null else if (st.track?.mismatch == true) tr("Not on the server's channel") else ServerInfo.summary(offline, st.update, st.behind) } to { SettingsNav.page = "care" }
         // The sections that read and save through the phone listener (SettingsSections.kt): not in the demo (no `call`).
-        "memory", "secrets", "webhooks" -> actions.call?.let { null to { SettingsNav.page = id } }
+        "memory", "secrets", "webhooks", "connector-github" -> actions.call?.let { null to { SettingsNav.page = id } }
         // Chat apps: also while the personal assistant is off, its switch sits on top of the page (the web's `chatApps`).
         "chats" -> chatApps?.takeIf { actions.call != null }?.let { c ->
             (if (!c.assistant) tr("Off") else c.apps.count { it.state == tr("Linked") }.takeIf { it > 0 }?.let { tr("{n} linked", "n" to it) }) to { SettingsNav.page = "chats" }
