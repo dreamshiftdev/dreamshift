@@ -104,7 +104,7 @@ import { Acp, Updates, agyBin, allowPermission, guardedPermission, googleModels,
 import { agentSpec, wrapperMode, antigravityModel, fullAccessCalls, lowReasoningCalls, modelCall, readOnlyCalls, resumeWay, sessionModels, traitCalls, withConfig, withInstructions, type AcpAgentSpec, type AcpCall, type AcpSession } from './acpagents.ts';
 import { acpSpawn, remember } from './acpprobe.ts';
 import { type Provider, KINDS, accountOf, baseIdOf, orderedAccountsOf, agentKeyEnv, cannotRunText, claudeCannotRun, refusedModel, codexAccountEnv, agyRun, needsKey, providerStatus, providerModels, loginCommandsOf, signedInQuiet, tierModelsFor, claudeEnv, claudeSettings, codexBin, codexCli, credentialToUse, elsewhereProblem, engineOf, getProvider, runsElsewhere, listProviders, ownerSession, portableSession, readKey, readKeyFor, readSharedKeyFor } from './providers.ts';
-import { requestCodexRelogin } from './relogin.ts';
+import { blocksReloginProvider, codexReloginTargets, reloginRunner, requestCodexRelogin } from './relogin.ts';
 import { LimitBook, byRoom, exhaustedUntil, quotaText, resetsIn, roomOf, sameKindFirst, signedOutError } from './fallback.ts';
 import { looksReady, smallAskProvider, subscriptionOf, subscriptionsFor } from './modelready.ts';
 import {
@@ -217,7 +217,7 @@ function sharedLinux(p: Provider, person: string): string | undefined {
  * the provider has room again, and immediately wakes waiting limited tasks of `person` if a ready subscription has room
  * (instead of waiting for the 30 s `tick()` timer while the UI already offers "Continue on <provider>").
  */
-export function noteProviderStatus(person: string | null | undefined, st: Provider & { ready: boolean; usage?: { pct: number; resetsAt?: number | null }[] }) {
+export function noteProviderStatus(person: string | null | undefined, st: Provider & { ready: boolean; codexSessionVerified?: boolean; usage?: { pct: number; resetsAt?: number | null }[] }) {
   const who = person ?? null;
   if (!st.ready || st.kind === 'claude') return;
   const until = exhaustedUntil(st.usage);
@@ -238,7 +238,7 @@ export function noteProviderStatus(person: string | null | undefined, st: Provid
       !transientTries.has(t.id) &&
       !fallbackChecking.has(t.id) &&
       (t.owner ?? null) === who &&
-      (t.provider || 'claude') !== st.id,
+      ((t.provider || 'claude') !== st.id || (st.kind === 'codex' && !!t.limitSignedOut && !!st.codexSessionVerified)),
   );
   if (waiting) void resumeOnFallback();
 }
@@ -284,13 +284,17 @@ function fitsTask(p: Provider, task: Task): boolean {
  * out of quota or signed out. Only subscriptions (Claude, ChatGPT, Google; never pay per use or local models) that are
  * ready for the owner, can run where the task runs and are not limited, in the person's order or most room left first
  * (Settings › AI providers), and only one whose live check passes (signed in, no window at 100 %). `except`: the provider it
- * leaves. Null when none fits; the task then waits as before.
+ * leaves. `retrySignedOut`: recovery may live-probe the current provider again after its sign-in was restored.
+ * Null when none fits; the task then waits as before.
  */
-async function pickSubscription(task: Task, except: string | null): Promise<Provider | null> {
+async function pickSubscription(task: Task, except: string | null, retrySignedOut = false): Promise<Provider | null> {
   if (task.incognito) return null;
   const person = task.owner ?? null;
+  const retry = (p: Provider) => retrySignedOut && p.id === except && p.kind === 'codex';
   const ok = (p: Provider) => {
-    if (p.id === except || skips(task, p.id) || providerLimits.limited(accountSource(p, person), p.id) || probeExhausted.limited(accountSource(p, person), p.id)) return false;
+    // A restored sign-in is the one exception to the cooldown: the live check below must be allowed to retry the same
+    // account, or a task with no other subscription would wait for a message even after its automatic re-login worked.
+    if ((p.id === except && !retry(p)) || blocksReloginProvider(task, p) || skips(task, p.id) || (!retry(p) && providerLimits.limited(accountSource(p, person), p.id)) || probeExhausted.limited(accountSource(p, person), p.id)) return false;
     if (!fitsTask(p, task)) return false;
     return p.kind === 'claude' ? claudeReadyFor(person) : looksReady(p, person);
   };
@@ -298,6 +302,7 @@ async function pickSubscription(task: Task, except: string | null): Promise<Prov
   if (!subs.length) return null;
   const status = new Map<string, Promise<Awaited<ReturnType<typeof providerStatus>> | null>>();
   const statusOf = (p: Provider, fresh = false) => {
+    if (blocksReloginProvider(task, p)) return Promise.resolve(null);
     if (fresh || !status.has(p.id)) status.set(p.id, orElse(providerStatus(p, person), 40_000, null));
     return status.get(p.id)!;
   };
@@ -315,7 +320,8 @@ async function pickSubscription(task: Task, except: string | null): Promise<Prov
   for (const p of subs) {
     if (p.kind === 'claude') return p;
     const st = await statusOf(p);
-    if (st?.ready) {
+    if (blocksReloginProvider(task, p)) continue;
+    if (st?.ready && (!retry(p) || st.codexSessionVerified)) {
       const who = st.limitOn ?? person;
       for (const hit of st.limitHits ?? []) probeExhausted.mark(hit.person, p.id, hit.until);
       const until = exhaustedUntil(st.usage);
@@ -334,7 +340,8 @@ async function pickSubscription(task: Task, except: string | null): Promise<Prov
     for (const p of failed) void statusOf(p, true);
     for (const p of failed) {
       const st = await statusOf(p);
-      if (st?.ready) {
+      if (blocksReloginProvider(task, p)) continue;
+      if (st?.ready && (!retry(p) || st.codexSessionVerified)) {
         const who = st.limitOn ?? person;
         for (const hit of st.limitHits ?? []) probeExhausted.mark(hit.person, p.id, hit.until);
         const until = exhaustedUntil(st.usage);
@@ -365,7 +372,7 @@ function pickAccount(task: Task): Task {
   if (accounts.length < 2) return task;
   const fr = getTask(task.id)?.freshRun;
   if ((task.sessionId && (task.sessionProvider ?? '') === current.id) || (fr?.sessionId && (fr.sessionProvider ?? '') === current.id)) return task;
-  const next = accounts.find((a) => !providerLimits.limited(accountSource(a, person), a.id) && !probeExhausted.limited(accountSource(a, person), a.id) && !skips(task, a.id) && fitsTask(a, task) && looksReady(a, person));
+  const next = accounts.find((a) => !blocksReloginProvider(task, a) && !providerLimits.limited(accountSource(a, person), a.id) && !probeExhausted.limited(accountSource(a, person), a.id) && !skips(task, a.id) && fitsTask(a, task) && looksReady(a, person));
   if (!next || next.id === current.id) return task;
   updateTask(task.id, { provider: next.id });
   activity(task.id, 'account', `${getProvider(baseIdOf(next.id)).name} account ${next.name}`);
@@ -378,7 +385,7 @@ function pickAccount(task: Task): Task {
  */
 function couldTakeOver(task: Task, except: string): boolean {
   const person = task.owner ?? null;
-  return subscriptionsFor(person).some((p) => p.id !== except && fitsTask(p, task) && looksReady(p, person) && task.providerRetryAt?.[p.id] !== null);
+  return subscriptionsFor(person).some((p) => p.id !== except && !blocksReloginProvider(task, p) && fitsTask(p, task) && looksReady(p, person) && task.providerRetryAt?.[p.id] !== null);
 }
 
 /** The model a task runs on after it moved to `to`: the one it had there before (back from a limit), else for an
@@ -406,7 +413,7 @@ export function backOf(task: Task, from: Provider, to: Provider, until?: number)
   // while a limited turn ended) holds the other provider's model, and Codex then got a Claude model on every return.
   const model = (task.provider || 'claude') === from.id ? task.model : fitModel(from, '');
   const first = task.limitFrom ?? (subscriptionOf(from, task.owner ?? null) && task.providerRetryAt?.[from.id] !== null ? { provider: from.id, model, ...(until ? { until } : {}) } : null);
-  return first && first.provider !== to.id ? first : null;
+  return first && first.provider !== to.id && !blocksReloginProvider(task, getProvider(first.provider)) ? first : null;
 }
 
 /** A model that `p` can run: a Claude model kept for Codex or Antigravity (an older limit race stored one) becomes the
@@ -1899,6 +1906,12 @@ async function runTurn(task0: Task, text: string, mode: Mode, by: UserBy, askId?
   const turnText = own;
   const ownIds = evIds;
   let taken: Pushed[] = [];
+  if (blocksReloginProvider(task, getProvider(task.provider))) {
+    const safe = reloginRunner(codexReloginTargets(task), task.owner);
+    const patch = { provider: safe.provider === 'claude' ? undefined : safe.provider, model: safe.model };
+    updateTask(task.id, patch);
+    task = { ...task, ...patch };
+  }
   task = pickAccount(task);
   const provider = getProvider(task.provider);
   const removed = !!task.provider && provider.id !== task.provider;
@@ -2707,6 +2720,8 @@ function codexTurnHome({ account, sharedFrom }: CodexAccount): CodexTurnHome {
 /** The Codex SDK for a task. On a shared server the CLI runs as the task's owner (codexas.ts through the run-as
  *  wrapper, in the unit `unit`), with the selected key or ChatGPT sign-in; elsewhere as this user. */
 function codexClient(task: Task, p: Provider, extra: Record<string, unknown> = {}, unit = unitForTask(task.id), relay = false, selected = codexAccount(task, p), broker?: { path: string; token: string }) {
+  // The target may have changed while a turn or a one-shot was preparing its prompt.
+  if (blocksReloginProvider(task, p)) throw new Error(`${p.name} is being repaired by this re-login task. The task needs another provider.`);
   const { owner, key, sharedFrom, account } = selected;
   const env = codexEnv(!owner && !key, task);
   if (broker) {
@@ -2752,7 +2767,7 @@ function codexClient(task: Task, p: Provider, extra: Record<string, unknown> = {
  *  API key, a sign-in shared from someone else or an incognito task. */
 function codexRelogin(task: Task) {
   const p = getProvider(task.provider);
-  if (p.kind !== 'codex' || task.incognito) return;
+  if (p.kind !== 'codex' || task.incognito || codexReloginTargets(task).length) return;
   const { owner, key, sharedFrom } = codexAccount(task, p);
   if (key || sharedFrom) return;
   requestCodexRelogin({ id: p.id, name: p.name, account: accountOf(p) }, owner?.id ?? null, (id, text) => send(id, text, 'continue', 'system'));
@@ -6432,6 +6447,7 @@ export function unsentLoopMessage(t: Pick<Task, 'id' | 'sessionId' | 'incognito'
  *  the task still has, from the last few minutes. */
 function reattachable(t: Task, snap: RelaySnap): boolean {
   if (!isMultiplayer() || !t.owner || t.incognito || t.status === 'archived') return false;
+  if (blocksReloginProvider(t, getProvider(t.provider))) return false;
   if (engineOf(getProvider(t.provider)) !== (snap.engine?.kind ?? 'claude') || snap.unit !== unitForTask(t.id)) return false;
   // A generic ACP agent: only the same agent the provider still names (it may have changed while the service was down).
   if (snap.engine?.kind === 'acp' && snap.engine.agent !== getProvider(t.provider)?.agent) return false;
@@ -6532,6 +6548,7 @@ export function resumeLimited(to: { provider: string; model: string }, move = fa
   for (const t of listTasks()) {
     if (t.pending !== 'limit' || t.status === 'archived' || running.has(t.id)) continue;
     if (person && t.owner !== person) continue;
+    if (blocksReloginProvider(t, p)) continue;
     // Server multiplayer: only tasks whose owner has a usable account now (else the turn would stop again at once).
     if (auto && skips(t, p.id)) continue;
     if (auto && isMultiplayer() && t.owner && (t.provider || 'claude') === p.id && p.kind === 'claude' && !accountReadyFor(t.owner)) continue;
@@ -6579,7 +6596,7 @@ export function returnFromLimit(): number {
     if (!t.limitFrom || t.status === 'archived' || running.has(t.id) || t.limitFailed) continue;
     const owner = t.owner ?? null;
     const back = getProvider(t.limitFrom.provider);
-    if (back.id !== t.limitFrom.provider || !subscriptionOf(back, owner)) {
+    if (back.id !== t.limitFrom.provider || blocksReloginProvider(t, back) || !subscriptionOf(back, owner)) {
       updateTask(t.id, { limitFrom: null });
       continue;
     }
@@ -6615,11 +6632,24 @@ export async function resumeOnFallback(): Promise<number> {
     if (t.provider && getProvider(t.provider).id !== t.provider) continue;
     fallbackChecking.add(t.id);
     try {
-      const to = await pickSubscription(t, t.provider || 'claude');
+      const provider = t.provider || 'claude';
+      const to = await pickSubscription(t, provider, !!t.limitSignedOut);
       const cur = getTask(t.id);
-      if (!to || !cur || cur.pending !== 'limit' || cur.status === 'archived' || running.has(cur.id)) continue;
+      if (!to || !cur || cur.pending !== 'limit' || cur.status === 'archived' || running.has(cur.id) || blocksReloginProvider(cur, to)) continue;
       const from = getProvider(cur.provider);
+      if (to.id === provider) {
+        if (from.id !== provider || !cur.limitSignedOut) continue;
+        // The automatic re-login fixed the provider the task already uses. Keep its model and its way back to the
+        // provider it came from; only the sign-in cooldown and the waiting state end.
+        providerLimits.clear(cur.owner ?? null, to.id);
+        updateTask(cur.id, { limitResetsAt: null });
+        activity(cur.id, 'account', `${to.name} is signed in again`);
+        void send(cur.id, `${to.name} is signed in again. Continue where you stopped.`, 'continue', 'system');
+        n++;
+        continue;
+      }
       const model = await modelOn(to, cur);
+      if (blocksReloginProvider(cur, to)) continue;
       const back = backOf(cur, from, to);
       updateTask(cur.id, { provider: to.id === 'claude' ? undefined : to.id, model, limitResetsAt: null, limitFrom: back ?? null });
       if (!cur.brief) void summarize(cur.id);

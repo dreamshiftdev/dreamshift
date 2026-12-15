@@ -94,6 +94,8 @@ export type ProviderStatus = Provider & {
   loginMethods: LoginMethod[];
   /** The provider's own docs (the wizard's "Open docs"). */
   docs?: string;
+  /** The ChatGPT rate-limit request succeeded with this Codex sign-in. */
+  codexSessionVerified?: boolean;
   usage?: UsageWindow[];
   limitedUntil?: number | null;
 };
@@ -768,10 +770,10 @@ export async function codexPlan(person: string | null | undefined, account?: str
 }
 
 /** Reads the signed-in ChatGPT plan's rate limits from Codex's own app-server over stdio (no model call, ~100 ms). */
-async function readCodexUsage(bin: string, person: string | null | undefined, timeout = 6_000, account?: string): Promise<UsageWindow[]> {
+async function readCodexUsage(bin: string, person: string | null | undefined, timeout = 6_000, account?: string): Promise<UsageWindow[] | null> {
   const raw = await readCodexLimits(bin, person, timeout, account);
   if (raw !== undefined) codexPlans.set(planKey(person, account), { plan: codexPlanOf(raw), at: Date.now() });
-  return raw ? parseCodexRateLimits(raw) : [];
+  return raw ? parseCodexRateLimits(raw) : null;
 }
 
 /** Codex app-server's `account/rateLimits/read` result; null when it answered with an error (no ChatGPT sign-in),
@@ -1547,15 +1549,16 @@ async function computeProviderStatus(p: Provider, person?: string | null): Promi
     const checked = await firstWorking(loginCredentials(p, person), person, async (source) => {
       const r = await cliRun('codex', bin, ['login', 'status'], source, 15_000, undefined, account);
       const signedIn = r.ok && !/not logged in/i.test(r.out);
-      if (!signedIn) return { ok: false, usage: [] as UsageWindow[], out: r.out };
+      if (!signedIn) return { ok: false as const, usage: [] as UsageWindow[], out: r.out, verified: false };
       const usage = await readCodexUsage(bin, source, 6_000, account);
-      return { ok: true, usage, out: r.out };
+      return { ok: true as const, usage: usage ?? [], out: r.out, verified: usage != null };
     });
     if (checked.result.ok && checked.source) {
       const identity = await codexRpc(bin, checked.source, 'account/read', 6_000, account);
       const email = providerEmail((identity as { account?: { email?: unknown } } | null)?.account?.email);
       const from = checked.shared ? { sharedFrom: checked.source } : {};
-      return { ...base, ...from, limitOn: checked.source, email, ready: true, status: checked.result.out.split('\n')[0], loginCommand: login, ...(checked.result.usage.length ? { usage: checked.result.usage } : {}), ...(checked.hits.length ? { limitHits: checked.hits } : {}) };
+      const usage = checked.result.usage;
+      return { ...base, ...from, limitOn: checked.source, email, ready: true, status: checked.result.out.split('\n')[0], loginCommand: login, ...(checked.result.verified ? { codexSessionVerified: true } : {}), ...(usage.length ? { usage } : {}), ...(checked.hits.length ? { limitHits: checked.hits } : {}) };
     }
     return { ...base, ready: false, status: 'Not signed in: sign in with ChatGPT, or enter an API key', loginCommand: login };
   }
