@@ -280,6 +280,11 @@ export type ProviderAccountGrant = { id: string; source: string; owner: string; 
 export type ProviderStatus = {
   accountGrants?: ProviderAccountGrant[];
   accountOrder?: string[];
+  /** One provider per agent (server/routes/accounts.ts foldAccounts): an agent with more than one sign-in (Codex,
+   *  Antigravity) carries every account's own status, itself first, in the person's order, and their ids. A task's
+   *  `provider` may name one of them (provideraccount.ts providerOf). */
+  accounts?: ProviderStatus[];
+  accountIds?: string[];
   sharedFrom?: string;
   email?: string;
   emailReported?: boolean;
@@ -319,7 +324,7 @@ export type ProviderStatus = {
   limitedUntil?: number | null;
 };
 /** Fast metadata of a configured provider (GET /api/providers?fast=1), before its live status is checked. */
-export type ProviderStub = { id: string; kind: ProviderKind; name: string; agent?: string };
+export type ProviderStub = { id: string; kind: ProviderKind; name: string; agent?: string; /** The agent's accounts when it has more than one (`?fast=1`). */ accountIds?: string[] };
 /** One way a provider signs in (server/loginmethods.ts): a link from a sign-in command (browser), a one-time code
  *  (device), a command the person runs in the app terminal (terminal), or an API key typed into a field (key). */
 export type LoginMethod = { id: string; label: string; kind: 'terminal' | 'key' | 'browser' | 'device'; command?: string; keyName?: string; hint?: string; link?: string; /** The link came from the agent itself (ACP authMethods). */ linkFromAgent?: boolean };

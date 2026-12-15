@@ -74,6 +74,7 @@ import { TerminalPane } from "./TerminalLazy.tsx";
 import type { TermSpec } from "./Terminal.tsx";
 import { ChangesView, FilesView, dropFiles, openFilesOf, openInFiles, useOpenFiles } from "./SidePane.tsx";
 import { PreviewList } from "./PreviewList.tsx";
+import { previewKind, previewName, previewTabName } from "./previews.ts";
 import { OPEN_FILE_EVENT, chatPath, type OpenFileDetail } from "./filetree.ts";
 import { baseName } from "./sidepane.ts";
 import { RightPanel, useChangeCounts, type LauncherItem, type PanelTab } from "./RightPanel.tsx";
@@ -1374,6 +1375,9 @@ export function App() {
   // The Preview tab's list of pages and dev servers (PreviewList.tsx), per Preview tab (`instKey`: the task's id for
   // its first one, `<task>~n` for the n-th): on while it shows instead of the page.
   const [previewLists, setPreviewLists] = useState<Record<string, boolean>>({});
+  // Where a Preview tab's page went after it opened (a link, the address bar; the desktop app's webview), per Preview
+  // tab, so the tab is named by the page it shows now (tabOf).
+  const [previewWhere, setPreviewWhere] = useState<Record<string, string>>({});
   const setPreviewList = useCallback((key: string, on: boolean) => setPreviewLists((m) => (!!m[key] === on ? m : { ...m, [key]: on })), []);
   /** A task's preview opens a page or closes. `tab`: which Preview tab (a task can have several, each with its own
    *  page). Opening without a tab creates a new one, even when the link is already open. */
@@ -7656,13 +7660,18 @@ export function App() {
     const n = instOf(id);
     const key = task ? instKey(task.id, id) : "";
     // Its own name: the page a Preview tab shows, the file a Files tab shows.
-    const page = tool === "preview" && previews[key] && !previews[key].closed && !previewLists[key] ? previews[key].label : "";
+    // A Preview tab is named by the page it shows, short like a browser tab ("Google", "report"; previewTabName), with a
+    // globe for a web page; its list of pages keeps the tool's name.
+    const shown = tool === "preview" && previews[key] && !previews[key].closed && !previewLists[key] ? previews[key] : null;
+    const moved = shown && previewWhere[key] && previewWhere[key].split("#")[0] !== shown.url.split("#")[0] ? previewWhere[key] : "";
+    const page = shown ? previewTabName(moved ? { url: moved, label: "" } : shown) : "";
     const file = tool === "files" && key ? openFilesOf(key).active : null;
-    const own = page || (file ? baseName(file) : "");
-    // A tool open in several tabs: each is named by what it shows, else numbered ("Preview 2"); one alone keeps the tool's name.
+    // A Files tab open in several tabs: each is named by its file, else numbered ("Files 2"); one alone keeps the tool's name.
     const several = panelVisible.filter((x) => !x.startsWith("file:") && toolOf(x) === tool).length > 1;
-    const label = several ? own || (n > 1 ? tr("{tool} {n}", { tool: tr(look.label), n: String(n) }) : tr(look.label)) : tr(look.label);
-    return { id, label, icon: look.icon, title: page || file || (n > 1 ? label : undefined) };
+    const numbered = n > 1 ? tr("{tool} {n}", { tool: tr(look.label), n: String(n) }) : tr(look.label);
+    const label = page || (several ? (file ? baseName(file) : numbered) : tr(look.label));
+    const icon = shown ? (previewKind(shown.url) === "file" ? <I.artifact /> : <I.globe />) : look.icon;
+    return { id, label, icon, title: shown ? `${previewName(shown)} · ${shown.url}` : file || (n > 1 ? label : undefined) };
   };
   const counts = changeCounts && changeCounts.files ? (
     <>
@@ -8998,6 +9007,7 @@ export function App() {
               hidden={hidden}
               preview={link}
               onList={() => setPreviewList(key, true)}
+              onWhere={(url) => setPreviewWhere((m) => (m[key] === url ? m : { ...m, [key]: url }))}
               onClose={() => setPreviewFor(id, null, tab)}
               onFail={(failed) => {
                 if (failed) deadPreviews.current.add(key);

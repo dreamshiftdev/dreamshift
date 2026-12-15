@@ -24,7 +24,7 @@ import { FileError, allFiles, changesOf, grepFiles, readPath, writePath } from '
 import { jobZone, personZone, timeLabel, zoneOrNull } from '../cronzone.ts';
 import { askSmall, nextCron, stateFileOf, cancelQueued, runJobNow, sendNow, setTaskRouteMode, forkAt, handoverNote, laterTitle, renameForLater, rewind, rewindPreview, retryVoiceMessage, cancelVoiceMessage, send, startHeld, stop, isRunning, summarize, transcript, HANDOVER_CHARS, backOf } from '../runner.ts';
 import { ownerName } from '../tools.ts';
-import { elsewhereProblem, engineOf, getProvider, runsElsewhere, inferProvider, listProviders, providerModels, providerStatus, label as modelLabel } from '../providers.ts';
+import { baseIdOf, elsewhereProblem, engineOf, getProvider, runsElsewhere, inferProvider, listProviders, providerModels, providerStatus, label as modelLabel } from '../providers.ts';
 import { hubName, isServer } from '../mode.ts';
 import { unsupported } from '../engines.ts';
 import { autoStart, defaultProvider, looksReady, subscriptionOf } from '../modelready.ts';
@@ -1367,7 +1367,9 @@ export function register(router: Router) {
             return json(res, 200, { ok: true });
           }
           const current = task.provider ?? 'claude';
-          const want = body.provider ? String(body.provider) : inferProvider(body.model, current);
+          const asked = body.provider ? String(body.provider) : inferProvider(body.model, current);
+          // One provider per agent (providers.ts baseIdOf): picking the agent keeps the account the task is on.
+          const want = asked === baseIdOf(current) ? current : asked;
           if (!listProviders().some((x) => x.id === want)) return json(res, 400, { error: `No provider "${want}".` });
           const p = getProvider(want);
           const noIncog = task.incognito ? (unsupported(engineOf(p), 'incognito', p.name) ?? incognitoEngineProblem(engineOf(p), p.name)) : null;

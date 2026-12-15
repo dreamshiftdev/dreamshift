@@ -238,7 +238,7 @@ struct NewTaskView: View {
         let m = pick.flatMap { p in models.first { $0.provider == p.provider && $0.id == p.model } }
         let name = pick == nil ? tr("Default") : pick?.provider == "auto" ? tr("Automatic") : (m?.label.flatMap { $0.isEmpty ? nil : $0 } ?? pick?.model ?? "")
         let detail = pick.map { ModelOptions.detail(ModelPicker.options(models, $0), traits).split(separator: " · ").map { tr(String($0)) }.joined(separator: " · ") } ?? ""
-        let provider = pick.flatMap { p in providers.first { $0.id == p.provider } }
+        let provider = pick.flatMap { p in ProviderUsage.agent(of: p.provider, in: providers) }
         return Button { pickingModel = true } label: {
             HStack(spacing: 8) {
                 Text(tr("Model")).foregroundStyle(Palette.ink)
