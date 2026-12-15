@@ -118,6 +118,8 @@ struct TaskChat: View {
     /// Bumped by the line above the reply box: the chat scrolls to the card's top.
     @State private var cardJump = 0
     @State private var showRemindPicker = false
+    /// H on a keyboard: Later's times as a dialog.
+    @State private var laterByKey = false
     /// The ⋯ menu's Model… (ModelPicker) and Rename (an alert with the title), as Android's chat menu.
     @State private var showModels = false
     @State private var renaming = false
@@ -208,8 +210,12 @@ struct TaskChat: View {
     /// Only the newest rows render; older ones come in pages (small ones: a page is built at once in this plain VStack).
     private static let pageSize = 25
     @State private var shown = TaskChat.pageSize
-    private var hiddenRows: Int { max(0, rows.count - shown) }
-    private var visibleRows: ArraySlice<ChatRow> { rows.suffix(shown) }
+    // While reading, grow the page with incoming rows. A moving suffix would evict rows above the
+    // viewport and shift everything by their height, even with a perfectly stable scroll offset.
+    @State private var rowsAtLeave: Int?
+    private var pageLength: Int { shown + max(0, rows.count - (rowsAtLeave ?? rows.count)) }
+    private var hiddenRows: Int { max(0, rows.count - pageLength) }
+    private var visibleRows: ArraySlice<ChatRow> { rows.suffix(pageLength) }
 
     /// Shared server: the owner of a teammate's task (nil for my own tasks).
     private var teammate: PersonItem? { task.flatMap { store.teammate($0) } }
@@ -283,7 +289,7 @@ struct TaskChat: View {
                     }
                     // Scrolled up to the oldest shown row: the next page loads by itself, and the chat stays where it was.
                     // (Where it really is on screen, not onAppear: in this plain VStack every row "appears" at once.)
-                    if allRows.count > shown {
+                    if allRows.count > pageLength {
                         VStack(alignment: .leading, spacing: 10) { SkeletonRows(count: 2) }.padding(.vertical, 6)
                             .onGeometryChange(for: Bool.self, of: { $0.frame(in: .scrollView).maxY > -300 }) { near in
                                 layout.spinnerNear = near
@@ -293,7 +299,7 @@ struct TaskChat: View {
                     let answers = d.answeredBy
                     let asked = d.askAnswers
                     let dones = d.doneAnswers
-                    ForEach(allRows.suffix(shown)) { r in
+                    ForEach(allRows.suffix(pageLength)) { r in
                         switch r {
                         case let .event(e) where (e.kind == "ask" || e.kind == "done") && !e.id.hasPrefix(Self.localPrefix):
                             // Answered and closed cards (and older done cards) fold to one line.
@@ -410,12 +416,12 @@ struct TaskChat: View {
                     DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { layout.earlierAnchor = nil; loadEarlierIfNear() }
                 }
             }
-            .onChange(of: cardJump) { _, _ in withAnimation(.snappy) { proxy.scrollTo("card", anchor: .top) } }
+            .onChange(of: cardJump) { _, _ in withAnimation(.snappy) { proxy.scrollTo("card", anchor: .top) }; settleAtEnd() }
             // A tap on a quote: the quoted message in the middle of the screen (an older page loads first).
             .onChange(of: quoteJump?.n) { _, _ in
                 guard let id = quoteJump?.id else { return }
-                if let i = rows.firstIndex(where: { $0.id == id }), rows.count - i > shown { shown = rows.count - i + 5 }
-                DispatchQueue.main.async { withAnimation(.snappy) { proxy.scrollTo(id, anchor: .center) } }
+                if let i = rows.firstIndex(where: { $0.id == id }), i < hiddenRows { shown += hiddenRows - i + 5 }
+                DispatchQueue.main.async { withAnimation(.snappy) { proxy.scrollTo(id, anchor: .center) }; settleAtEnd() }
             }
             // Earlier pages may load once the chat from Taskdesk is in and laid out at its newest part; they load only
             // when the person scrolls up to the oldest shown row.
@@ -492,6 +498,7 @@ struct TaskChat: View {
                     .overlay {
                         if let f = store.flash {
                             FlashBar(flash: f, undo: {
+                                HardwareKeyboard.shared.tapped("undo")
                                 store.flash = nil
                                 f.undo?()
                                 if let id = f.reopen, id != taskId { openTask(id) }
@@ -536,7 +543,7 @@ struct TaskChat: View {
                         Button { Task { await store.run(taskId, "unarchive") } } label: { Label(tr("Unarchive"), systemImage: "tray.and.arrow.up") }
                             .keyboardShortcut("a", modifiers: [.control, .command])
                     } else {
-                        Button { archive() } label: { Label(ArchiveWord.shown(t.archiveLabel), systemImage: "archivebox") }
+                        Button { HardwareKeyboard.shared.tapped("archive"); archive() } label: { Label(ArchiveWord.shown(t.archiveLabel), systemImage: "archivebox") }
                             .keyboardShortcut("a", modifiers: [.control, .command])
                     }
                 }
@@ -589,6 +596,17 @@ struct TaskChat: View {
             TextField(tr("Title"), text: $newTitle)
             Button(tr("Cancel"), role: .cancel) {}
             Button(tr("Rename")) { rename(newTitle) }
+        }
+        // The chat's keys with a keyboard (PhoneKeys.swift): reply, a card's number, Archive, Later.
+        .background { KeyCommands(ids: ["reply.open", "cards.pick", "task.archive", "task.remind"]) { id, n in key(id, n) } }
+        // H: Later's times (the top bar's menu cannot be opened from a key).
+        .confirmationDialog(tr("Later"), isPresented: $laterByKey, titleVisibility: .visible) {
+            Button(tr("In 1 hour")) { setReminder(remindIn(hours: 1)) }
+            Button(tr("In 3 hours")) { setReminder(remindIn(hours: 3)) }
+            Button(tr("Tomorrow 9:00")) { setReminder(tomorrowMorning()) }
+            Button(tr("Monday 9:00")) { setReminder(RemindTime.nextMonday()) }
+            Button(tr("At…")) { showRemindPicker = true }
+            Button(tr("Cancel"), role: .cancel) {}
         }
         // "Remind at…": any day and time.
         .sheet(isPresented: $showRemindPicker) {
@@ -870,7 +888,15 @@ struct TaskChat: View {
         layout.atEnd = v
         guard atEnd != v else { return }
         atEnd = v
+        rowsAtLeave = v ? nil : rows.count
         seenAtLeave = v ? nil : events.count
+    }
+
+    /// After a jump the app makes for the person (to a card's top, to a quoted message): whether the chat is still at
+    /// its end. Only the person's own scroll leaves the end by itself (ChatScroll.bottomChange), so a jump says it here,
+    /// once its animation is over (the chat's end close to the top of the reply box, as on iOS 17).
+    private func settleAtEnd() {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) { setAtEnd(layout.bottomY < layout.sightLine + 24) }
     }
 
     /// A card that just opened: its top when it is taller than the visible chat, else the end (ChatScroll.cardTop on
@@ -896,7 +922,7 @@ struct TaskChat: View {
         // top: a tall card already open sent the chat back up to its top on every new row, the agent stopping or the
         // person's own send, far away from the bottom the person was reading (as on the web and Android).
         if !new.dock.isEmpty, new.dock != old.dock {
-            DispatchQueue.main.async { withAnimation { scrollToNewest(proxy) } }
+            DispatchQueue.main.async { withAnimation { scrollToNewest(proxy) }; settleAtEnd() }
         } else {
             withAnimation { proxy.scrollTo("bottom", anchor: .bottom) }
         }
@@ -923,7 +949,7 @@ struct TaskChat: View {
     @ViewBuilder private var dockContent: some View {
         if let a = focusedAsk {
             DockAskCard(event: a, owner: teammate?.name, note: hasNote,
-                        pick: { i in pickOption(a, i) }, pickMany: { idx in pickOptions(a, idx) },
+                        pick: { i in HardwareKeyboard.shared.tapped("option"); pickOption(a, i) }, pickMany: { idx in pickOptions(a, idx) },
                         explain: { i, text in explain(a.id, i, text) },
                         remindOption: own ? { i in remindFrom(["askId": a.id, "option": i], at: a.options?[safe: i]?.at) } : nil,
                         run: { i in try await runCommand(a, i) },
@@ -939,7 +965,7 @@ struct TaskChat: View {
             SuggestBar(event: p) { i in pickProposal(p, i) }
         } else if let d = dockDone {
             DockDoneCard(event: d, canArchive: own && task?.status != "archived", archiveLabel: task?.archiveLabel ?? "Archive", note: hasNote, // i18n-ignore: the English key; DockDoneCard shows it through ArchiveWord.shown
-                         archive: { archive() }, next: { i in pickNext(i, d) }, nextMany: { idx in pickNextMany(idx, d) },
+                         archive: { HardwareKeyboard.shared.tapped("archive"); archive() }, next: { i in pickNext(i, d) }, nextMany: { idx in pickNextMany(idx, d) },
                          tick: { i, done in tickTodo(i, done) }, explain: { i, text in explain(d.id, i, text) },
                          remind: own ? { i in remindFrom(["step": i], at: d.nextSteps?[safe: i]?.at) } : nil)
                 .id(d.id)
@@ -1368,10 +1394,11 @@ struct TaskChat: View {
             Button { Task { await store.run(taskId, "unremind") } } label: { Label(tr("Unremind"), systemImage: "bell.slash") }
         } else {
             Menu {
-                Button(tr("In 1 hour"), systemImage: "clock") { setReminder(remindIn(hours: 1)) }
-                Button(tr("In 3 hours"), systemImage: "clock") { setReminder(remindIn(hours: 3)) }
-                Button(tr("Tomorrow 9:00"), systemImage: "sunrise") { setReminder(tomorrowMorning()) }
-                Button(tr("Monday 9:00"), systemImage: "calendar") { setReminder(RemindTime.nextMonday()) }
+                // A tap here may show H's hint (PhoneKeys.swift).
+                Button(tr("In 1 hour"), systemImage: "clock") { HardwareKeyboard.shared.tapped("later"); setReminder(remindIn(hours: 1)) }
+                Button(tr("In 3 hours"), systemImage: "clock") { HardwareKeyboard.shared.tapped("later"); setReminder(remindIn(hours: 3)) }
+                Button(tr("Tomorrow 9:00"), systemImage: "sunrise") { HardwareKeyboard.shared.tapped("later"); setReminder(tomorrowMorning()) }
+                Button(tr("Monday 9:00"), systemImage: "calendar") { HardwareKeyboard.shared.tapped("later"); setReminder(RemindTime.nextMonday()) }
                 Button(tr("At…"), systemImage: "calendar.badge.clock") { showRemindPicker = true }
             } label: { Label(tr("Later"), systemImage: "clock") }
         }
@@ -1596,6 +1623,33 @@ struct TaskChat: View {
         Task {
             await st.run(id, "todo", body: ["index": i, "done": done])
             await load()
+        }
+    }
+
+    /// A key of the chat's (PhoneKeys): ↵/R the reply box, 1–9 the open card's option or next step (the numbers the
+    /// card shows: reminders are chips, not numbered), E Archive, H Later.
+    private func key(_ id: String, _ n: Int) {
+        switch id {
+        case "reply.open":
+            focused = true
+        case "cards.pick":
+            let i = n - 1
+            if let a = focusedAsk {
+                let opts = (a.options ?? []).enumerated().filter { !$0.element.isRemind }.map(\.offset)
+                if opts.indices.contains(i) { pickOption(a, opts[i]) }
+            } else if let p = dockProposal {
+                if p.options?[safe: i] != nil { pickProposal(p, i) }
+            } else if let d = dockDone {
+                let steps = (d.nextSteps ?? []).enumerated().filter { $0.element.kind != "remind" }.map(\.offset)
+                if steps.indices.contains(i) { pickNext(steps[i], d) }
+            }
+        case "task.archive":
+            guard own, let t = task else { return }
+            if t.status == "archived" { Task { await store.run(taskId, "unarchive") } } else { archive() }
+        case "task.remind":
+            guard own, let t = task, t.status != "archived" else { return }
+            if t.isReminded { Task { await store.run(taskId, "unremind") } } else { laterByKey = true }
+        default: break
         }
     }
 

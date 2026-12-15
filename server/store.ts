@@ -69,6 +69,8 @@ export type Task = {
   model: string;
   /** Provider id (providers.ts); missing = Claude. */
   provider?: string;
+  /** Codex login folders this recovery task is repairing. The default folder is identified by "codex". */
+  codexReloginTargets?: string[];
   /** The provider the current session (sessionId) belongs to; another provider starts a new session. */
   sessionProvider?: string | null;
   /** An incognito task (incognito.ts): its agent runs in a box of its own and knows nothing of the person or this server. */

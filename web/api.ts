@@ -215,10 +215,10 @@ export type PwSecrets = { username?: string; password?: string; otp?: string; no
  *  `store` where it is kept, `presence` how it asks; electron/devicekey.cjs). `trusted`: its approvals count now. */
 /** One of the person's computers set up for their vaults (any number; server/routes/passwords.ts). `mac`: its computer
  *  channel id (null for a key the server cannot place). */
-export type PwComputer = { publicKey: string; host: string; mac: string | null; online: boolean; linked: boolean; toShare: number; bound?: boolean; onlyHere?: number; platform?: "mac" | "windows" | "linux"; store?: "dpapi" | "keyring" | "file" | null; presence?: "hello" | "dialog" | null; trusted?: boolean; canBind?: boolean };
+export type PwComputer = { publicKey: string; host: string; mac: string | null; online: boolean; linked: boolean; toShare: number; bound?: boolean; onlyHere?: number; platform?: "mac" | "windows" | "linux"; store?: "dpapi" | "keyring" | "file" | null; presence?: "hello" | "dialog" | null; trusted?: boolean; canBind?: boolean; /** the request came from this computer */ here?: boolean; /** it still needs the one-time switch to the bound key (web/bindswitch.ts) */ switchKey?: boolean };
 /** A connected computer that can be set up now. */
 export type PwToSetUp = { mac: string; name: string; platform: "mac" | "windows" | "linux" };
-export type PwPage = { available: false } | { available: true; vaults: PwVault[]; formats: { id: string; label: string; how: string }[]; phone: boolean; computers?: PwComputer[]; toSetUp?: PwToSetUp[]; anyComputer?: boolean; connected: { slug: string; name: string; manager: string; tier: string; items: number | null }[] };
+export type PwPage = { available: false } | { available: true; vaults: PwVault[]; formats: { id: string; label: string; how: string }[]; phone: boolean; computers?: PwComputer[]; toSetUp?: PwToSetUp[]; anyComputer?: boolean; /** the server could tell which device asked (`here`) */ viewer?: boolean; connected: { slug: string; name: string; manager: string; tier: string; items: number | null }[] };
 export type PwPreview = { format: string; label: string; logins: number; cards: number; notes: number; skipped: number; warnings: string[]; folders: string[] };
 /** `where: 'mac'`: runs on the person's Mac over the Mac channel after their click (server mode). */
 export type Command = { label: string; command: string; cwd?: string; secret?: boolean; where?: 'mac'; action?: { name: string; args?: Record<string, string> } };
@@ -1049,6 +1049,8 @@ const rawApi = {
   siteLoginsRemove: (slug: string) => call<{ ok: boolean }>('POST', '/api/site-logins/remove', { slug }),
   /** Taskdesk's own vaults (Settings › Passwords and keys). */
   passwords: () => call<PwPage>('GET', '/api/passwords'),
+  /** The one-time switch of a computer to the bound key (web/bindswitch.ts); `available: false` without a server. */
+  passwordSwitch: () => call<{ available?: false; phone?: boolean; viewer?: boolean; computers?: PwComputer[] }>('GET', '/api/passwords/switch'),
   // Settings › Passwords and keys › Keys (server/routes/secrets.ts, docs/secrets.md): never a value but from reveal.
   secrets: () => call<SecretsPage>('GET', '/api/secrets'),
   secretsNeeds: () => call<SecretsNeeds>('GET', '/api/secrets/needs'),
