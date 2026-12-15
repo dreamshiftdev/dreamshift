@@ -173,13 +173,13 @@ export function useVoice(box: string, onToggleStop: (r: Recording | null) => voi
   return { box, available, setup: speechNow === "setup", recording: !!rec, elsewhere, started: rec?.started ?? 0, levels: rec?.levels ?? NO_LEVELS, live: rec?.live ?? "", error, start, stop, cancel, toggle };
 }
 
-export { isVoiceKey, isVoiceRetryKey, isVoiceCancelKey } from "./voice.ts";
+export { isVoiceRetryKey, isVoiceCancelKey } from "./voice.ts";
 /** ⌘K "Transcribe the voice message again". */
 export const VOICE_RETRY = "taskdesk:voice-retry";
 /** ⌘K "Cancel the transcription". */
 export const VOICE_CANCEL = "taskdesk:voice-cancel";
 
-/** The mic in the box's bar: starts a voice message. `onStart`: what must happen first, e.g. the closed reply box
+/** The mic in the box's bar: starts dictation into the box. `onStart`: what must happen first, e.g. the closed reply box
  *  opens (and takes the focus) so one click on its mic dictates, no click into the field first (#24). */
 export function VoiceMic({ voice, onStart }: { voice: Voice; onStart?: () => void }) {
   const tr = useT();
@@ -202,13 +202,12 @@ export function VoiceMic({ voice, onStart }: { voice: Voice; onStart?: () => voi
     <IconButton
       size="sm"
       className="voice-mic"
-      data-hint="voice"
       onMouseDown={(e) => e.preventDefault()}
       onClick={() => {
         onStart?.();
         void voice.start();
       }}
-      tip={voice.error ?? tr("Dictate: talk, the text comes into the box to edit · ⌃⌥R")}
+      tip={voice.error ?? tr("Dictate: talk, the text comes into the box to edit")}
       label={tr("Dictate")}
     >
       <I.mic />

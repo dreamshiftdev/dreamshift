@@ -11,7 +11,7 @@ import { ModelPicker, optionsOf } from './ModelPicker.tsx';
 import { triggerDetail, validTraits, type Traits } from './modeloptions.ts';
 import { stickyTraits } from './modelpicker.ts';
 import { I } from './icons.tsx';
-import { DictationState, useDictationBox, useVoice, VoiceBar, VoiceError, VoiceLive, VoiceMic, isVoiceKey } from './Voice.tsx';
+import { DictationState, useDictationBox, useVoice, VoiceBar, VoiceError, VoiceLive, VoiceMic } from './Voice.tsx';
 import { around, dictate, joinSaid, takeWorking } from './voicetext.ts';
 import type { Recording } from './voice.ts';
 import { folderName, tildify } from './md.tsx';
@@ -342,12 +342,7 @@ export function NewSession({ onCancel, onStart, waiting, onTake, developer = tru
         // ↵ is the pill's ✓: the text comes into the box.
         if (e.key === 'Enter') v.toggle();
         else v.cancel();
-        return;
       }
-      if (!isVoiceKey(e) || !v.available) return;
-      e.preventDefault();
-      e.stopPropagation();
-      v.toggle();
     };
     window.addEventListener('keydown', on, true);
     return () => window.removeEventListener('keydown', on, true);
