@@ -318,7 +318,7 @@ object SettingsTree {
         const val NEW_NOTE = "New note"
         const val NOTES = "Notes"
         const val ADVANCED = "Advanced"
-        const val IMPORT = "Import from Claude Code"
+        const val IMPORT = "Import the models' own memories"
         const val CLEAN_UP = "Notes to clean up"
         const val TRASH = "Trash"
         val groups = listOf(

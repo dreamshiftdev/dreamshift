@@ -16,6 +16,11 @@ test('a sender counts only when the provider confirmed the From domain', () => {
   assert.equal(senderVerified(['mx.google.com; dmarc=pass header.from=evil.test'], from, G), false);
   assert.equal(senderVerified([], from, G), false, 'no header: not confirmed');
   assert.equal(senderVerified(['mx.google.com; dkim=pass header.d=notexample.com'], from, G), false, 'a domain that only ends the same');
+  for (const h of ['dkim=pass header.d=example.com_x.evil.test', 'dkim=pass header.i=@example.com_x.evil.test', 'spf=pass smtp.mailfrom=ada@example.com/evil.test', 'dmarc=pass header.from=example.com%evil.test', 'dkim=pass header.d="example.com_x.evil.test"'])
+    assert.equal(senderVerified([`mx.google.com; ${h}`], from, G), false, `only the whole value counts: ${h}`);
+  assert.equal(senderVerified(['mx.google.com; dkim=pass header.d="example.com"'], from, G), true, 'a quoted value');
+  assert.equal(senderVerified(['mx.google.com; dkim=pass header.d=evil_x.test header.i=@example.com'], from, G), false, 'a header.d that is no domain does not fall back to header.i');
+  assert.equal(senderVerified(['mx.google.com; spf=pass smtp.mailfrom=x@y@mail.example.com'], from, G), true, 'the domain after the last @');
   assert.equal(senderVerified(['mx.evil.test; dmarc=pass header.from=example.com'], from, G), false, 'a header the provider did not add');
   assert.equal(senderVerified(['mx.evil.test; dmarc=pass header.from=example.com', 'mx.google.com; dmarc=fail header.from=example.com'], from, G), false, 'a forged header on top');
   assert.equal(senderVerified(['mx.evil.test; dmarc=pass header.from=example.com', 'mx.google.com; dmarc=pass header.from=example.com'], from, G), true, 'the provider\'s own header further down');

@@ -3317,6 +3317,8 @@ export function Chat(props: {
               <span className="reply-stub-text">{draft.trim() ? draft.trim().split("\n")[0] : dock?.done ? tr("Reply to keep going") : task.status === "archived" ? tr("Reply to reopen this task") : tr("Reply")}</span>
             </Button>
             </div>
+            {/* The mic is there while the box is closed too: one click opens the box and dictates (#24). */}
+            {!dictation.working && <VoiceMic voice={voice} onStart={onOpenComposer} />}
             <Button variant="ghost" className="reply-stub-ask" data-hint="ask" onClick={openAsk} tip={tr("Ask about this task: the agent only answers, the task stays where it is · Q")} kbd="Q">
               {tr("Ask")}
             </Button>

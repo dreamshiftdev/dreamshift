@@ -94,9 +94,11 @@ final class VoiceSpeech: ObservableObject {
     // MARK: The web's rules (web/VoiceSettings.tsx, web/speech.ts)
 
     static let recommendedCloud = "gemini"
-    static func roleName(_ role: String?) -> String? {
+    /// A local model's role in words. Where Apple Speech runs (`apple`: the service's Mac or this iPhone) it is the
+    /// recommended pick, so no local model is called Recommended there (web/speech.ts shownRole).
+    static func roleName(_ role: String?, apple: Bool = false) -> String? {
         switch role {
-        case "recommended": return tr("Recommended")
+        case "recommended": return apple ? nil : tr("Recommended")
         case "faster": return tr("Faster")
         case "accurate": return tr("More accurate")
         default: return nil
@@ -139,10 +141,11 @@ final class VoiceSpeech: ObservableObject {
     }
     var loading: SpeechStatus.Model? { status?.models.first { $0.active && ($0.state == "downloading" || $0.state == "verifying") } }
     var failed: SpeechStatus.Model? { status?.models.first { $0.active && $0.error != nil } }
-    /// No cloud service transcribes yet: the cloud is more accurate, and Gemini's free tier needs no card.
+    /// No cloud service transcribes yet: the cloud is more accurate, and Gemini's free tier needs no card. Not while
+    /// Apple Speech transcribes (the recommended default on a Mac, web/VoiceSettings.tsx).
     var recommend: Bool {
         guard let s = status else { return false }
-        return s.route.engine != "cloud" && s.cloud.contains { $0.id == Self.recommendedCloud }
+        return s.route.engine != "cloud" && s.route.engine != "apple" && s.cloud.contains { $0.id == Self.recommendedCloud }
     }
     /// The line under the Speech service: a download, a failure, too slow, or what it is.
     var sub: String {
@@ -245,7 +248,7 @@ struct SpeechServiceView: View {
                         SpeechOption(title: VoiceSpeech.apple, sub: tr("On this Mac"), selected: !onDevice && speech.value == "apple") { pick("apple") }
                     }
                     ForEach(speech.localModels) { m in
-                        SpeechOption(title: m.name, sub: modelLine(m), selected: !onDevice && speech.value == "local:\(m.id)", disabled: m.state != "installed" && !s.canDownload) { pick("local:\(m.id)") }
+                        SpeechOption(title: m.name, sub: modelLine(m, apple: s.apple?.available == true || SpeechToText.deviceAvailable), selected: !onDevice && speech.value == "local:\(m.id)", disabled: m.state != "installed" && !s.canDownload) { pick("local:\(m.id)") }
                     }
                 } header: { Text(Host.isServer ? tr("Taskdesk (server)") : tr("Taskdesk (your computer)")) } footer: {
                     Text(speech.sub)
@@ -285,10 +288,10 @@ struct SpeechServiceView: View {
         }
     }
 
-    private func modelLine(_ m: SpeechStatus.Model) -> String {
+    private func modelLine(_ m: SpeechStatus.Model, apple: Bool) -> String {
         if m.state == "downloading" { return tr("Downloading {name}… {p}%", ["name": m.name, "p": VoiceSpeech.percent(m.downloaded ?? 0, m.size)]) }
         if m.state == "verifying" { return tr("Checking {name}…", ["name": m.name]) }
-        return [VoiceSpeech.roleName(m.role), VoiceSpeech.size(m.size)].compactMap { $0 }.joined(separator: " · ")
+        return [VoiceSpeech.roleName(m.role, apple: apple), VoiceSpeech.size(m.size)].compactMap { $0 }.joined(separator: " · ")
     }
 
     /// The web's pick: a cloud service without a key asks for the key first (switching only once it works); a custom

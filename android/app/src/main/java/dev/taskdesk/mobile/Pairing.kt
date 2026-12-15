@@ -70,6 +70,16 @@ data class Pairing(val host: String, val port: Int, val token: String, val mesh:
             return Join(Pairing(name, port, token, MeshLink(control.trimEnd('/'), target)), key)
         }
 
+        /**
+         * A pairing or invite link opened from outside the app (a web page, another app, a preview): the Taskdesk it
+         * would connect to, for "Connect to this Taskdesk?" (MainActivity), or null when it is no such link. Such a link
+         * never pairs by itself, like the iPhone (`Pairing.label` in ios/Taskdesk/API.swift).
+         */
+        fun offer(link: String): String? {
+            parseJoin(link)?.let { j -> return "${URI(j.pairing.mesh!!.control).host} (Taskdesk network)" } // i18n-ignore: as the iPhone shows it
+            return parse(link)?.let { "${it.host}:${it.port}" }
+        }
+
         /** "<name>:<port>" with a plain host name and a port, or null. */
         fun splitTarget(target: String): Pair<String, Int>? {
             val i = target.lastIndexOf(':')

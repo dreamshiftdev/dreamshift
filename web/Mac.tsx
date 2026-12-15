@@ -12,6 +12,7 @@ import { I } from "./icons.tsx";
 import { CloseButton, Surface, keyAway } from './surface.tsx';
 import { RowMenu, rowMenuOpen } from './RowMenu.tsx';
 import { clientOs, computerName } from "./device.ts";
+import { approvalWays } from "./approvalways.ts";
 import { inOverlay, isTyping } from './typing.ts';
 import { Badge, Dot, Notice, Segmented, Select, Skeleton, Switch, Kbd, Shimmer } from "./ui.tsx";
 import { getLang, t, useT, useTN } from './i18n.ts';
@@ -37,14 +38,20 @@ export function useSiteLogins(): [SiteLoginsPage | null, () => void] {
   useEffect(() => {
     load();
     window.addEventListener(SITE_LOGINS_EVENT, load);
-    return () => window.removeEventListener(SITE_LOGINS_EVENT, load);
+    // The computer connected, left or switched its guard: whether it can approve (`onMac`) changed with it. Without
+    // this a request made while the computer was still connecting kept "Open on phone" after its Touch ID came up.
+    window.addEventListener(MAC_EVENT, load);
+    return () => {
+      window.removeEventListener(SITE_LOGINS_EVENT, load);
+      window.removeEventListener(MAC_EVENT, load);
+    };
   }, [load]);
   return [p, load];
 }
 
 /** The app's card for open approvals (website logins, cards, 1Password changes, protected accounts, SMS codes). Each
- *  has a button that opens the approval itself: "Approve with Touch ID" shows the Mac's Touch ID dialog (when the Mac
- *  can approve it), "Open on iPhone" sends the iPhone a push that opens its Face ID approval. The web app itself cannot
+ *  has a button that opens the approval itself: "Approve with Touch ID" shows the computer's own dialog (when it can
+ *  approve it; Windows Hello on Windows), "Open on phone" sends the phone a push that opens its Face ID approval. The web app itself cannot
  *  approve (only the two devices can open the tokens). */
 export function SiteLoginRequests({ taskId }: { taskId?: string } = {}) {
   const tr = useT();
@@ -84,6 +91,7 @@ export function SiteLoginRequests({ taskId }: { taskId?: string } = {}) {
   const head = (id: string, title: string) => (
     <span className="login-request-head"><b>{title}</b>{dismissButton(id)}</span>
   );
+  const ways = (onMac?: boolean) => approvalWays(!!onMac, inElectron, clientOs());
   const status = (id: string) => note?.id === id && (note.ok ? <div className="hint">{note.text}</div> : <Notice tone="danger" inline>{note.text}</Notice>);
   return (
     <div className={`login-requests${taskId ? " in-chat" : ""}`} aria-label={tr("Approvals")}>
@@ -94,13 +102,13 @@ export function SiteLoginRequests({ taskId }: { taskId?: string } = {}) {
             {detail(r.id, `${r.taskTitle} · ${r.items.join(", ")} · ${r.reason}`)}
           </span>
           <span className="login-request-actions">
-            {r.onMac && (
+            {ways(r.onMac).computer && (
               <Button variant="primary" size="sm" busy={working === `${r.id}:mac`} tip={tr("Approve with fingerprint or face: shows the unlock dialog on your computer now")} onClick={() => run(r.id, () => api.siteLoginsAskMac(r.id), tr("Sent to your computer: the unlock dialog opens there in a moment."), tr("Your computer is not connected or cannot approve this: use the phone."), "mac")}>
-                <I.fingerprint /> {tr("Approve")}
+                <I.fingerprint /> {tr(ways(r.onMac).computer!)}
               </Button>
             )}
-            {/* In the desktop app, Touch ID is the way: no iPhone button next to it. */}
-            {!(inElectron && r.onMac) && phoneButton(r.id)}
+            {/* In the desktop app, the computer's own dialog is the way: no phone button next to it (approvalways.ts). */}
+            {ways(r.onMac).phone && phoneButton(r.id)}
           </span>
           {r.macError ? <Notice tone="danger" inline>{r.macError}</Notice> : status(r.id)}
         </div>
