@@ -131,7 +131,7 @@
       { "title": "New note", "rows": [] },
       { "title": "Notes", "rows": [] },
       { "title": "Advanced", "rows": [
-        { "label": "Import from Claude Code" },
+        { "label": "Import the models' own memories" },
         { "label": "Notes to clean up" },
         { "label": "Trash" }
       ] }

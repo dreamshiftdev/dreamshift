@@ -208,7 +208,7 @@ struct MemoryView: View {
                         }
                     }
                 } header: { Text(tr(M.advanced)) } footer: {
-                    Text(tr("Bring in what Claude Code saved in its own memory folders (also runs every 6 hours)") + (state.trash.isEmpty ? "" : ". " + tr("Forgotten notes: bring one back with Restore. The trash keeps the last 200 for 180 days.")))
+                    Text(tr("Bring in what Claude Code, Codex and Antigravity kept in their own memories (also runs every 6 hours)") + (state.trash.isEmpty ? "" : ". " + tr("Forgotten notes: bring one back with Restore. The trash keeps the last 200 for 180 days.")))
                 }
             } else if error == nil {
                 ProgressView()
@@ -258,7 +258,7 @@ struct MemoryView: View {
         defer { busy = false }
         do {
             let n = try await api.importMemory()
-            store.show(n == 0 ? tr("Nothing new in Claude Code's memory.") : n == 1 ? tr("{n} note from Claude Code imported.", ["n": n]) : tr("{n} notes from Claude Code imported.", ["n": n]), undo: nil, reopen: nil)
+            store.show(n == 0 ? tr("Nothing new in the models' own memories.") : n == 1 ? tr("{n} note imported from the models' own memories.", ["n": n]) : tr("{n} notes imported from the models' own memories.", ["n": n]), undo: nil, reopen: nil)
             await load()
         } catch {
             store.show(error.localizedDescription, undo: nil, reopen: nil, icon: "exclamationmark.triangle")

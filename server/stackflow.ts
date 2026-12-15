@@ -153,3 +153,19 @@ export function stackUnfinished(taskId: string): string[] {
 export function closeStacks(taskId: string, why: string) {
   for (const ev of stacksOf(taskId)) if (!ev.closed) patchEvent(taskId, ev.id, { closed: clip(why, 200) });
 }
+
+/** The person closes one open stack without deciding the rest (or reopens it on Undo). */
+export function closeStack(taskId: string, stackId: string, who: string, reopen = false): { ok: true; already?: boolean; reopened?: boolean } | { ok: false; status: number; error: string } {
+  const ev = stackById(taskId, stackId);
+  if (!ev) return { ok: false, status: 404, error: 'No such stack in this task.' };
+  if (reopen) {
+    if (!ev.closed) return { ok: true, already: true };
+    patchEvent(taskId, ev.id, { closed: undefined });
+    scheduleFlush(taskId);
+    return { ok: true, reopened: true };
+  }
+  if (ev.closed) return { ok: true, already: true };
+  patchEvent(taskId, ev.id, { closed: `Closed by ${who}`.slice(0, 200) });
+  scheduleFlush(taskId);
+  return { ok: true };
+}
