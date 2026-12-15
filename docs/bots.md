@@ -51,7 +51,7 @@ So a Bot is mostly **a workflow task with a face, a folder, a budget and the rig
 - **Desk:** the Bot's one chat with you. Talk to it like a colleague ("why did you skip the flaky test?"). Built like the WhatsApp chat: a new session per day, `threads.md` and the last journal days injected.
 - **Folder:** `~/.claude/bots/<name>-<first 6 of the task id>` in the owner's home (`bot.dir`, `botDirOf` in `web/botdir.ts`; it stays when the Bot is renamed) with `bot.md`, `memory.md`, `journal.md` (one line per wake-up), `threads.md` (open work). Taskdesk makes the folder when the task becomes a Bot (as the owner on a shared server; on another place the agent makes it). Hire a Bot's first message names it, every wake-up note names it, and the agent reads it any time with `GET /api/tasks/self/bot` (`{"bot": {..., "dir": "~/.claude/bots/..."}}`, `null` when the task is no Bot).
 - **Workers:** normal tasks that the Bot starts, with `parent: <bot>`. They run in their own worktree, report back to the Bot (not to you), and their cost counts to the Bot. You can open any of them.
-- **Budget:** $ per month of real company spend (domains, mailboxes, tools), not Claude use. The Bot records each payment (`{"spend": {usd, what}}`); within what is left it may start a payment (card_fill still asks the person), above it a card first. Claude use shows on the Bot page as information and is never capped.
+- **Budget:** $ per month of real company spend (domains, mailboxes, tools), not AI use. The Bot records each payment (`{"spend": {usd, what}}`); within what is left it may start a payment (card_fill still asks the person), above it a card first. AI use shows on the Bot page as information and is never capped.
 - **Autonomy level:** 0 watch and tell, 1 propose (PR, draft), 2 merge on green, 3 deploy. Everything above the level becomes a card. You raise it when the Bot has earned it. The level is enforced too: a Bot's session gets `TASKDESK_BOT_LEVEL`, and the kit's merge-needs-green hook refuses a PR merge below level 2 (`gh pr merge` also by a full path or with `-R` before `merge`, the REST merge call by `gh api` or `curl`, the GitHub MCP merge tool) and a deploy or publish command (update-server.sh, public-publish.sh, wrangler/fly/kamal deploy, vercel --prod, a deploy script or workflow) below level 3. A level change applies from the Bot's next session. The hook is a guard, not a sandbox (a script file that runs gh still passes): a Bot below level 2 should hold a GitHub token without merge rights.
 - **Stats line:** metric · shipped (PRs, fixes) · spent/budget · stuck since · next wake-up.
 
@@ -68,7 +68,7 @@ So a Bot is mostly **a workflow task with a face, a folder, a budget and the rig
 
 - **Fresh session per wake-up, not one endless session.** Same as Devin's Recycle and our cheap workflow runs: a long session costs the whole context at every turn (see `kit/docs/token-budget.md`). The continuity lives in files (journal, threads, memory), not in the context.
 - **Workers are tasks, not subagents.** They survive restarts, have their own worktree, can run on another place, and you can open them. The Bot judges their result like the orchestrator judges a turn.
-- **Fresh wake-ups keep Claude use low.** Claude use is shown per Bot, not capped; the budget is for money the Bot spends.
+- **Fresh wake-ups keep AI use low.** AI use is shown per Bot, not capped; the budget is for money the Bot spends.
 - **Quiet by default.** The Taskdesk promise is "you hear only when it matters". A Bot that reports every wake-up fails it.
 - **Owner = the person who made it**, plus a team (below): the owner or the manager answers its cards.
 - **Only a person raises a Bot's budget.** Agents can do everything Bot settings (⇧G) can, also a Bot on itself through the `api` tool: name, face, job, level, taking people off its team, who it asks, its status line (`metric`), spend (`spend`), lowering its budget, ending it. Adding someone to its team or making someone else its manager is the person's own click (403 for agents): they would see the Bot and lend it their protected connectors. A higher budget from an agent is a proposal: the budget stays, and the person gets a card "Raise the budget to $X/month?" (Approve / Keep; the agent may add `why`). Only a person's click applies it; the agent cannot answer that card. Approve needs the same right as Bot settings: the Bot's owner or an admin of the server (others, also people on its team, get 403 and the card stays open); Keep is open to anyone who may answer the card. So a text the Bot reads during a wake-up (a mail, an issue) can never give it more money.
@@ -102,7 +102,7 @@ One list per Bot of what it works on, so the person sees at one glance what it d
 
 ## Open questions
 
-- Budget unit (decided): the budget is real company spend in $ (domains, mailboxes, tools). Claude use is shown per Bot, never capped (see "Budget" and "Fresh wake-ups keep Claude use low" above).
+- Budget unit (decided): the budget is real company spend in $ (domains, mailboxes, tools). AI use is shown per Bot, never capped (see "Budget" and "Fresh wake-ups keep AI use low" above).
 - How does a Bot wait for workers: a wake-up when a worker finishes (event) or the next scheduled wake-up? Proposal: the worker's done card wakes the Bot.
 - Where may workers run: always on this server, or Auto places? Proposal: same rules as tasks.
 - Do Bots replace workflows fully? Proposal: yes in the end; a workflow is a Bot without workers at level 0.
@@ -115,7 +115,7 @@ Each scheduled job has a short `title` (2-5 words) that the panel, the Bot's rou
 
 ## The Personal Assistant (WhatsApp)
 
-The WhatsApp chat (docs/whatsapp.md) is a Bot too: one that lives in WhatsApp. `GET /api/bots` lists it last with `channel: "whatsapp"` (`assistantStats` in `server/bots.ts`): messages this week, the last message, who can write, its routines and its Claude use. It has a row in the sidebar's Bots list and a card on All Bots; a click opens its chat like any Bot's, with WhatsApp tiles on top (the gear opens WhatsApp's settings, ⇧H). You can read and write there: a message typed in Taskdesk goes into the chat log and to WhatsApp too. The chat never shows in the task lists or Needs you (its cards are answered in WhatsApp), and only its owner sees it.
+The WhatsApp chat (docs/whatsapp.md) is a Bot too: one that lives in WhatsApp. `GET /api/bots` lists it last with `channel: "whatsapp"` (`assistantStats` in `server/bots.ts`): messages this week, the last message, who can write, its routines and its AI use. It has a row in the sidebar's Bots list and a card on All Bots; a click opens its chat like any Bot's, with WhatsApp tiles on top (the gear opens WhatsApp's settings, ⇧H). You can read and write there: a message typed in Taskdesk goes into the chat log and to WhatsApp too. The chat never shows in the task lists or Needs you (its cards are answered in WhatsApp), and only its owner sees it.
 
 ## The Inbox manager
 

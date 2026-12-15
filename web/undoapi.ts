@@ -84,6 +84,7 @@ export const UNDO_TABLE: Record<string, Entry> = {
     },
   },
   // Bots and workflows
+  handoverTask: { what: () => t("Changed the handover offer"), why: () => t("Take an offer back with Hand over to… (⇧L).") },
   takeBot: { what: () => t("Answered the Bot offer"), why: () => t("The answer is already sent.") },
   endBot: { what: () => t("Ended a Bot"), why: () => t("Make it a Bot again in Hire a Bot (⇧N).") },
   unscheduleJob: { what: () => t("Ended a workflow job"), why: () => t("Ask the task's agent to schedule it again.") },

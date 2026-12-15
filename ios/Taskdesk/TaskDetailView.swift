@@ -315,7 +315,7 @@ struct TaskChat: View {
                                                       reply: d.quotable.contains(e.id) ? { startQuote(e) } : nil,
                                                       showQuote: { q in showQuoted(q, reply: e.id) })
                             .equatable()
-                        case let .tools(list): ToolGroup(tools: list)
+                        case let .tools(list): ToolGroup(tools: list, live: isWorking && r.id == allRows.last?.id)
                         }
                     }
                     // The agent's text while it writes (the push stream's `delta`): where its message will be. Only the
@@ -783,7 +783,7 @@ struct TaskChat: View {
     /// The task waits for a usage limit or an expired Claude login: the same row as the web's, with the account switch.
     private func limitRow(login: Bool, noModel: Bool = false, failed: String? = nil, removed: String? = nil) -> some View {
         Notice(tone: .danger) { VStack(alignment: .leading, spacing: 10) {
-            Label(noModel ? tr("No AI model is connected yet. Connect one (a Claude account, Codex, OpenRouter or a local model), then reply to go on.")
+            Label(noModel ? tr("No AI model is connected yet. Connect one, then reply to go on.")
                   : login ? tr("The Claude login expired. Sign in again (or switch the account), then reply to go on.")
                   : removed.map { tr("{provider} was removed. Pick another model to go on.", ["provider": $0]) }
                         ?? failed.map { tr("{provider} could not finish the turn. Taskdesk goes on when another subscription has room.", ["provider": $0]) }
@@ -1272,9 +1272,9 @@ struct TaskChat: View {
                 } else {
                     Button(tr("Resume"), systemImage: "play.circle") { Task { await store.run(taskId, "resume") } }
                 }
-                // A Claude session that got long: summarize it now and go on from the summary (/compact in Claude Code).
+                // A session that got long: summarize it now and go on from the summary (every engine can, server/engines.ts).
                 // Developer detail, as on the web (its Compact button is `dev-only`).
-                if store.developer, (t.provider ?? "claude") == "claude", t.incognito != true, !t.busy, t.status != "working" {
+                if store.developer, t.incognito != true, !t.busy, t.status != "working" {
                     Button(tr("Compact session"), systemImage: "arrow.down.right.and.arrow.up.left") { Task { await store.run(taskId, "compact") } }
                 }
                 if store.me?.caps?.bots == true, own, let b = store.bot(taskId), !b.isAssistant {
@@ -1967,40 +1967,6 @@ extension EventView: Equatable {
             && (a.voiceCancel == nil) == (b.voiceCancel == nil) && (a.voiceRetry == nil) == (b.voiceRetry == nil)
             && (a.retry == nil) == (b.retry == nil) && (a.discard == nil) == (b.discard == nil)
             && (a.reply == nil) == (b.reply == nil) && (a.showQuote == nil) == (b.showQuote == nil)
-    }
-}
-
-/// Tool calls in a row as one quiet line ("4 steps · Edited SlotGrid.tsx"); tap to see each step.
-struct ToolGroup: View {
-    let tools: [ChatEvent]
-    @State private var open = false
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Button { withAnimation(.snappy) { open.toggle() } } label: {
-                HStack(spacing: 6) {
-                    Image(systemName: "chevron.right").font(.system(size: 9, weight: .bold)).rotationEffect(.degrees(open ? 90 : 0))
-                    Text(title).font(.callout).lineLimit(1)
-                    if tools.contains(where: { $0.isError == true }) { Dot(tone: .bad, size: .sm) }
-                }
-                .foregroundStyle(Palette.inkFaint)
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            if open {
-                VStack(alignment: .leading, spacing: 3) {
-                    ForEach(tools) { t in
-                        Text(t.summary ?? t.name ?? "").font(.callout).foregroundStyle(t.isError == true ? Palette.danger : Palette.inkMuted).lineLimit(2)
-                    }
-                }
-                .padding(.leading, 15)
-            }
-        }
-    }
-
-    private var title: String {
-        let last = tools.last?.summary ?? tools.last?.name ?? ""
-        return tools.count == 1 ? last : tr("{n} steps · {last}", ["n": tools.count, "last": last])
     }
 }
 

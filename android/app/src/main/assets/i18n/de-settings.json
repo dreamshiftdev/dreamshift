@@ -274,7 +274,7 @@
   "Taskdesk memory": "Taskdesk-Gedächtnis",
   "Each model its own": "Jedes Modell sein eigenes",
   "One memory for every model: Claude Code, Codex, Antigravity and local models read and write the same notes, also after a switch": "Ein Gedächtnis für jedes Modell: Claude Code, Codex, Antigravity und lokale Modelle lesen und schreiben dieselben Notizen, auch nach einem Wechsel",
-  "Claude Code keeps its own memory; the other models get none from Taskdesk": "Claude Code behält sein eigenes Gedächtnis; die anderen Modelle bekommen keins von Taskdesk",
+  "Each agent keeps its own memory, if it has one; Taskdesk adds none": "Jeder Agent behält sein eigenes Gedächtnis, falls er eins hat; Taskdesk fügt keins hinzu",
   "No memory: agents start every session without notes": "Kein Gedächtnis: Agenten starten jede Sitzung ohne Notizen",
   "user": "Person",
   "feedback": "Feedback",

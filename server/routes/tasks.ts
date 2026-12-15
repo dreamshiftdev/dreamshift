@@ -350,7 +350,8 @@ function actionOf(method: string, action: string | undefined, body: Record<strin
       return 'schedule';
     case 'work': // a Bot's work list: whoever may write in its thread (owner, team, its own agent)
       return 'reply';
-    case 'take-bot': // the person a Bot is offered to takes it over (or says no): checked in the handler
+    case 'take-bot': // the person a task or Bot is offered to takes it over (or says no): checked in the handler
+    case 'handover': // a task's owner offers it to someone; handover.ts checks the person's own click
       return 'reply';
     default:
       return null;
@@ -575,7 +576,7 @@ const personOnly = (ctx: Ctx) => ctx.actor.kind === 'agent' || !!ctx.via;
 
 async function answerProposal(ctx: Ctx, task: Task, card: AskEv, choice: string, reportNote = '', client?: unknown): Promise<{ status: number; body: unknown }> {
   const p = card.proposal!;
-  // A Bot offered to the person (handover.ts): their own click takes it over or says no; the card closes with the offer.
+  // A task or Bot offered to the person (handover.ts): their own click takes it over or says no; the card closes with the offer.
   if (p.kind === 'takeover') return answerTakeover(ctx, task, card.id, choice);
   const owner = task.owner ?? null;
   const notOwner = isMultiplayer() && owner !== ctx.person;
@@ -1586,8 +1587,13 @@ export function register(router: Router) {
           if (gone.length) activity(task.id, 'unschedule', left.length ? `Scheduled run ${gone.map((j) => j.cron).join(', ')} removed` : 'Workflow ended', { by: byOf(ctx, task.id) });
           return json(res, 200, { ok: true });
         }
+        if (action === 'handover') {
+          if (typeof body.to !== 'string' || !body.to.trim()) return json(res, 400, { error: 'Choose a person to hand this task to.' });
+          const r = handoverOffer(ctx, task, body.to.trim());
+          return 'error' in r ? json(res, r.status, { error: r.error }) : json(res, 200, { ok: true, ...r });
+        }
         if (action === 'take-bot') {
-          // The person a Bot was offered to (Bot settings › Owner) takes it over, or says no (`no: true`).
+          // The person a task or Bot was offered to takes it over, or says no (`no: true`).
           const r = body.no === true ? declineHandover(ctx, task) : takeHandover(ctx, task);
           return 'error' in r ? json(res, r.status, { error: r.error }) : json(res, 200, { ok: true, ...r });
         }

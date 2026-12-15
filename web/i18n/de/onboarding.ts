@@ -259,7 +259,7 @@ export const DE_ONBOARDING: Record<string, string> = {
   "{name}: runs on {where}, one process per chat": "{name}: läuft lokal ({where}), ein Prozess pro Chat",
   "{name}: remote, no process on {where}": "{name}: entfernt, kein Prozess lokal ({where})",
   "local": "lokal",
-  "{name} is not in Claude Code any more": "{name} ist nicht mehr in Claude Code",
+  "{name} is no longer set up": "{name} ist nicht mehr eingerichtet",
   "gone": "weg",
   "Sign in to a connector": "Bei einem Konnektor anmelden",
   "Easiest: the Connectors page ({key}), then Sign in or Sign in again on the connector. Or in a terminal:": "Am einfachsten: die Konnektoren-Seite ({key}), dann „Anmelden“ oder „Erneut anmelden“ beim Konnektor. Oder in einem Terminal:",

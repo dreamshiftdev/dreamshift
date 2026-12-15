@@ -60,9 +60,10 @@ export const AUTO_FOLDER = 'auto';
 /** A task id like the service makes (8 hex digits): the app shows a new task before the service has it. */
 export const newTaskId = () => Array.from(crypto.getRandomValues(new Uint8Array(4)), (b) => b.toString(16).padStart(2, '0')).join('');
 const AUTO_HINT = 'Picks the folder from the task, or makes one';
-/** The prompt "Add instructions" puts in the box: the agent writes the folder's CLAUDE.md. */
+/** The prompt "Add instructions" puts in the box: the agent writes the folder's AGENTS.md, and a CLAUDE.md that imports it, so
+ * every engine reads the same file (Claude Code reads CLAUDE.md, the others AGENTS.md). */
 const INSTRUCTIONS_PROMPT =
-  'Write a short CLAUDE.md for this folder: what the project is, how to build, test and run it, and the rules an agent must follow here. Read the code first; keep it under 60 lines.';
+  'Write a short AGENTS.md for this folder: what the project is, how to build, test and run it, and the rules an agent must follow here. Read the code first; keep it under 60 lines. Then add a CLAUDE.md that holds only the line @AGENTS.md, so every agent reads the same instructions.';
 
 export function FolderPicker({ folders, current, onPick, onClose }: { folders: Folder[]; current: string; onPick: (p: string) => void; onClose: () => void }) {
   const tr = useT();
@@ -446,7 +447,7 @@ export function NewSession({ onCancel, onStart, waiting, onTake, developer = tru
   type Starter = { id: string; icon: () => ReactElement; title: string; sub: string; on?: boolean; run: () => void };
   const starters: Starter[] = [
     ...(!incognito && !privateOn && cwd !== AUTO_FOLDER && info?.exists && info.instructions === false
-      ? [{ id: 'instructions', icon: I.pencil, title: tr('Add instructions'), sub: tr('The agent writes a CLAUDE.md it reads every time'), run: () => { setPrompt(INSTRUCTIONS_PROMPT); textRef.current?.focus(); } }]
+      ? [{ id: 'instructions', icon: I.pencil, title: tr('Add instructions'), sub: tr('The agent writes instructions it reads every time'), run: () => { setPrompt(INSTRUCTIONS_PROMPT); textRef.current?.focus(); } }]
       : []),
     ...(canIncognito ? [{ id: 'incognito', icon: I.incognito, title: tr('Incognito'), sub: tr('An agent that knows nothing of you · ⇧⌘U'), on: incognito, run: toggleIncognito }] : []),
     ...(canPrivate() ? [{ id: 'private', icon: I.eyeOff, title: tr('Private'), sub: tr('Only on this computer · ⇧⌘I'), on: privateOn, run: togglePrivate }] : []),

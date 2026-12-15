@@ -993,6 +993,20 @@ export function claudeConfigured(person: string | null): boolean {
 }
 
 /**
+ * Like claudeConfigured, for a card watch (cardwatch.ts): from the account list only, never a token read. A shared
+ * server: an account the person may use that Claude has not rejected; a single-user server: its env accounts or Claude
+ * Code's login file being there.
+ */
+export function claudeSignedInQuiet(person: string | null): boolean {
+  if (process.env.TASKDESK_DEMO === '1') return true;
+  // Names only: Claude Code's login entry in ~/.claude.json, or the active account of the account list; never the
+  // Keychain token (activeAccount would read it).
+  if (!isServer()) return !!cliLogin() || !!activeEmail();
+  if (!mp()) return srv().accounts.length > 0 || fs.existsSync(CRED_FILE);
+  return !!person && registry().accounts.some((a) => mayUse(a, person) && !a.rejected);
+}
+
+/**
  * Has this person any Claude account at all on a shared server (also one that is limited, broken or rejected)? False
  * on a fresh server before anyone added one: a task then says "no model connected", not "hit its usage limit" (#1336).
  */

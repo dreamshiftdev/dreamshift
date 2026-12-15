@@ -35,7 +35,7 @@ import { type AskEv, answerFirst, commandNotShown, writeTextNow, leftOutOfCard, 
 import { type ChatEvent, type Command, type Link, type NextStep, type Option, type Task, type Todo, addEvent, addPreview, broadcast, getEvents, getTask, listTasks, patchEvent, updateTask } from './store.ts';
 import { isEmoji, reactTarget, toggleReaction } from '../web/reactions.ts';
 import { approvedOption, parseApproval, renewOption } from './approval.ts';
-import { parseWatch, type CardWatch } from './cardwatch.ts';
+import { deriveWatch, parseWatch, type CardWatch, type DerivedWatch } from './cardwatch.ts';
 import { askBeforeAnswer, cardNeedsText, closableAsks, questionOnlyDone, closeAsk, openAsks, orchestrate, placeMedia, send } from './runner.ts';
 import { jobConnectors } from './schedgate.ts';
 import { addJob, checkCron, normalizeCron } from './addjob.ts';
@@ -136,6 +136,17 @@ async function cardMedia(taskId: string, media: string[]): Promise<string[] | st
   if (locked.length)
     return `Taskdesk may not read ${locked.map((f) => `"${f}"`).join(', ')} (mode 600, e.g. a copy of a tool result), so the card would show a broken image. Run \`chmod g+r ${locked.map((f) => `'${f}'`).join(' ')}\` and call this tool again.`;
   return placed;
+}
+
+/** What a derived watch looks for, in words for the agent (ask_user's answer). */
+function derivedWhat(d: DerivedWatch): string {
+  const parts = [
+    d.secrets?.length ? `the key${d.secrets.length === 1 ? '' : 's'} ${d.secrets.map((x) => `\`${x.service ? `${x.service}/${x.name}` : x.name}\``).join(', ')} to be stored` : '',
+    d.connectors ? (d.connectors.length ? `the connector${d.connectors.length === 1 ? '' : 's'} ${d.connectors.map((x) => `\`${x}\``).join(', ')} to work` : 'a connector the card names to work again') : '',
+    d.providers ? 'the AI provider whose sign-in the card shows to be signed in' : '',
+    d.page ? `the sign-in on ${new URL(d.page).hostname} in your server-browser tab to finish` : '',
+  ].filter(Boolean);
+  return parts.length > 1 ? `${parts.slice(0, -1).join(', ')} or ${parts[parts.length - 1]}` : parts[0];
 }
 
 /** The Ctx a task's agent acts with: its owner in multiplayer, LOCAL_CTX in single-user mode. */
@@ -423,7 +434,7 @@ function taskdeskToolDefs(taskId: string, outcome: () => ToolOutcome): ToolDef[]
         watch: z
           .string()
           .optional()
-          .describe(`A shell command that exits 0 once the step on this card worked (a sign-in, an OAuth consent, a CLI login, a key stored), e.g. \`gh auth status\`, \`test -s ~/.config/x/token.json\`, \`curl -sf https://api.example.com/me -H "Authorization: Bearer $(taskdesk secret get X)"\`. Taskdesk runs it as ${n} in this task's folder every few seconds while the card is open (20 s at most per run, no output to the card) and, once it exits 0, answers the card and sends you a message to go on, so ${n} need not come back to click. Give one whenever a command can tell the step worked; it must exit non-0 before. Leave it out when nothing can tell.`),
+          .describe(`A shell command that exits 0 once the step on this card worked (a sign-in, an OAuth consent, a CLI login, a key stored), e.g. \`gh auth status\`, \`test -s ~/.config/x/token.json\`, \`curl -sf https://api.example.com/me -H "Authorization: Bearer $(taskdesk secret get X)"\`. Taskdesk runs it as ${n} in this task's folder every few seconds while the card is open (20 s at most per run, no output to the card) and, once it exits 0, answers the card and sends you a message to go on, so ${n} need not come back to click. Give one whenever a command can tell the step worked (a CLI login, a token file, an API call with the new key, a 2FA step another tool can see); it must exit non-0 before. Without it Taskdesk watches by itself only for a few steps it knows (a \`taskdesk secret set\` command on the card, a connector or AI provider sign-in, a sign-in link in the server browser). Leave it out when nothing can tell.`),
       },
       async (args) => {
         const badAt = (args.options ?? []).find((o) => o.kind === 'remind' && (!o.at || reminderTime(o.at) === null));
@@ -465,7 +476,12 @@ function taskdeskToolDefs(taskId: string, outcome: () => ToolOutcome): ToolDef[]
         if (watchCmd && typeof watchCmd === 'object') return text(`${watchCmd.error} Call ask_user again.`, true);
         // The command runs on this machine: a task on another place (SSH, the person's computer) would check the wrong one.
         if (watchCmd && getTask(taskId)?.place) return text(`watch runs only for tasks on this ${isServer() ? 'server' : 'computer'}; this task runs elsewhere. Leave watch out (check the state yourself later and close the card with close_question) and call ask_user again.`, true);
-        const cardWatch: CardWatch | null = watchCmd || login ? { ...(watchCmd ? { command: watchCmd, owner: getTask(taskId)?.owner ?? null } : {}), ...(login ? { browser: true } : {}) } : null;
+        // No watch from the agent: Taskdesk keeps one by itself when the card waits for a step it can check (a key
+        // stored, a connector or AI provider signed in, a sign-in link in the server browser; cardwatch.ts deriveWatch).
+        // Only for tasks on this machine, like a watch command.
+        const derived: DerivedWatch | null = watchCmd || login || getTask(taskId)?.place ? null : deriveWatch({ question: args.question, context: args.context, links: args.links as Link[] | undefined, commands: args.commands as { command: string; where?: string }[] | undefined, options: args.options, more: args.more, fields: args.fields, input: args.input, offer: args.offer, multi: args.multi, approval: args.approval }, { server: isServer(), connectors: isMultiplayer() });
+        const cardWatch: CardWatch | null =
+          watchCmd || login || derived ? { ...(watchCmd || derived ? { owner: getTask(taskId)?.owner ?? null } : {}), ...(watchCmd ? { command: watchCmd } : {}), ...(login ? { browser: true } : {}), ...(derived ? { derived } : {}) } : null;
         const ev = addEvent(taskId, {
           kind: 'ask',
           question: args.question,
@@ -514,6 +530,7 @@ function taskdeskToolDefs(taskId: string, outcome: () => ToolOutcome): ToolDef[]
         const selfWatch = [
           watchCmd ? ` Taskdesk runs your watch \`${watchCmd.length > 120 ? `${watchCmd.slice(0, 120)}…` : watchCmd}\` every few seconds and, once it exits 0, closes the card and sends you a message to go on.` : '',
           login ? ` Taskdesk watches your server-browser tab: once ${n}'s sign-in left the sign-in pages, it closes the card and sends you a message to check it and go on.` : '',
+          derived ? ` You gave no \`watch\`, so Taskdesk watches by itself for ${derivedWhat(derived)} and, once it sees that, closes the card and sends you a message to go on. For any other step a command can check, give \`watch\` next time.` : '',
         ].join('');
         const watch = selfWatch + (approval?.check ? ` Taskdesk asks ${approval.check} while the card is open and sends you a message as soon as it answers 2xx (the card then closes by itself).` : approval ? ` There is no \`check\` address, so nothing closes the card by itself: when you see the approval went through, close the card with close_question.` : '');
         const life = approval
