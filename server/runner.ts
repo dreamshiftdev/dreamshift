@@ -7059,8 +7059,10 @@ export async function nameJobs(taskId?: string): Promise<void> {
  *  subscription): a throwaway task in the home folder, owned by `person`, read-only, one turn. */
 export async function askProviderOnce(provider: string, model: string, system: string, prompt: string, person: string | null | undefined): Promise<string> {
   const p = getProvider(provider);
+  const owner = isMultiplayer() && person ? getPerson(person) : null;
+  const cwd = owner ? personHome(owner) : os.homedir();
   const now = Date.now();
-  const scratch = { id: `small-${randomUUID().slice(0, 8)}`, title: '', prompt, cwd: os.homedir(), createdAt: now, updatedAt: now, provider: p.id, model: model || (p.models.find(Boolean) ?? ''), ...(person ? { owner: person } : {}) } as unknown as Task;
+  const scratch = { id: `small-${randomUUID().slice(0, 8)}`, title: '', prompt, cwd, createdAt: now, updatedAt: now, provider: p.id, model: model || (p.models.find(Boolean) ?? ''), ...(person ? { owner: person } : {}) } as unknown as Task;
   const ac = new AbortController();
   const timer = setTimeout(() => ac.abort(), 20_000);
   try {
