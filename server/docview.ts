@@ -389,8 +389,13 @@ export function formatNumber(v: number, code: string | undefined, date1904 = fal
     const hasDate = /[dy]/i.test(bare) || (/m/i.test(bare) && !/[hs]/i.test(bare));
     const hasTime = /[hs]/i.test(bare);
     const date = `${d.getUTCFullYear()}-${pad(d.getUTCMonth() + 1)}-${pad(d.getUTCDate())}`;
-    const secs = /s/i.test(bare);
-    const time = `${pad(d.getUTCHours())}:${pad(d.getUTCMinutes())}${secs ? `:${pad(d.getUTCSeconds())}` : ''}`;
+    const hour = d.getUTCHours();
+    const amPm = /(\s*)AM\/PM/i.exec(bare);
+    const hours = amPm ? pad(hour % 12 || 12, /hh/i.test(bare) ? 2 : 1) : pad(hour);
+    const minutes = !amPm || /h[^a-z]*m/i.test(bare) ? `:${pad(d.getUTCMinutes())}` : '';
+    const seconds = /s/i.test(bare) ? `:${pad(d.getUTCSeconds())}` : '';
+    const period = amPm ? amPm[1] + (hour < 12 ? 'AM' : 'PM') : '';
+    const time = hours + minutes + seconds + period;
     return hasDate && hasTime ? `${date} ${time}` : hasTime ? time : date;
   }
   const pct = bare.includes('%');

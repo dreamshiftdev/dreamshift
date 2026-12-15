@@ -18,6 +18,7 @@ import { hubName, isServer } from './mode.ts';
 import { privateMode } from './private.ts';
 import { currentPerson, personDir } from './settings.ts';
 import { serverLabel } from './servername.ts';
+import { writeUnique } from './routes/media.ts';
 
 export type Place = {
   id: string;
@@ -456,8 +457,17 @@ export async function fetchFiles(p: Place, files: string[], taskId: string, pers
       (f) =>
         new Promise<string>((resolve) => {
           if (fs.existsSync(f)) return resolve(f);
-          const to = path.join(dir, `${Date.now().toString(36)}-${path.basename(f)}`);
-          execFile('scp', ['-q', '-o', 'BatchMode=yes', `${p.ssh}:${f}`, to], { timeout: 120_000 }, (e) => resolve(e ? f : to));
+          // The name is taken before the copy starts: files of one name are copied at the same time.
+          let to: string;
+          try {
+            to = writeUnique(dir, `${Date.now().toString(36)}-${path.basename(f)}`, Buffer.alloc(0));
+          } catch {
+            return resolve(f); // A name too long or a full disk: this file keeps its path, the others still come.
+          }
+          execFile('scp', ['-q', '-o', 'BatchMode=yes', `${p.ssh}:${f}`, to], { timeout: 120_000 }, (e) => {
+            if (e) fs.rmSync(to, { force: true });
+            resolve(e ? f : to);
+          });
         }),
     ),
   );
