@@ -101,6 +101,9 @@ valid_person() { [[ $1 =~ ^td-[a-z][a-z0-9-]{0,30}$ ]]; }
 TASK_TMP=/var/lib/taskdesk-tmp
 # Folders the sweep keeps when they were used within this many minutes (a task that just started has no row yet).
 TMP_SWEEP_MIN=1440
+# Heavy-job slots (server/heavy.ts, kit/bin/heavy-slot): the folder agents lock slots in, made root-owned under
+# /run/lock by install-server.sh. ProtectSystem=strict makes /run read-only, so sandboxed units mount it writable below.
+HEAVY_DIR=/run/lock/taskdesk-heavy
 # Incognito boxes. The name says nothing: the path shows in the box's own /proc/self/mountinfo.
 BOXES=/var/lib/tdx
 BOX_UID_MIN=50000 BOX_UID_MAX=59999
@@ -608,6 +611,11 @@ fi
   -p "BindPaths=$home" -p "BindReadOnlyPaths=-/run/user/$uid" "${tmp_props[@]}" -p PrivateDevices=yes
   -p ProtectKernelTunables=yes -p ProtectKernelModules=yes -p ProtectKernelLogs=yes -p ProtectControlGroups=yes
   -p ProtectClock=yes -p ProtectHostname=yes -p RestrictSUIDSGID=yes -p LockPersonality=yes)
+# Heavy-job slots: without a writable mount heavy-slot's `[ -w ]` check sees EROFS and takes no slot. Only a plain
+# root-owned folder (/run/lock is world-writable): a link or another user's folder is never mounted writable.
+if [ "$sandbox" = 1 ] && [ -d "$HEAVY_DIR" ] && [ ! -L "$HEAVY_DIR" ] && [ "$(stat -c %u -- "$HEAVY_DIR")" = 0 ]; then
+  run+=(-p "ReadWritePaths=$HEAVY_DIR")
+fi
 run+=(-E "HOME=$home" -E "USER=$person" -E "LOGNAME=$person" -E SHELL=/bin/bash
   -E "PATH=$agent_path$home/.local/bin:/usr/local/bin:/usr/bin:/bin" -E "TMPDIR=$home/tmp" -E LANG=C.UTF-8 -E "TERM=$term"
   -E "XDG_RUNTIME_DIR=/run/user/$uid" -E "DOCKER_HOST=unix:///run/user/$uid/docker.sock" "${agent_env[@]}")

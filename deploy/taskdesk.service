@@ -41,12 +41,12 @@ LimitNOFILE=65536
 TasksMax=8192
 
 # Hardening. Agents run as the same user (M1: the VM is the isolation boundary); they may write to their home,
-# /srv/taskdesk and /tmp, and use Docker through the docker group.
+# /srv/taskdesk, /tmp and the heavy-job slot folder, and use Docker through the docker group.
 # Several people (TASKDESK_MULTIPLAYER=1): install-server.sh adds taskdesk.service.d/multiplayer.conf, which turns
 # NoNewPrivileges off (sudo for the run-as wrapper), adds the td-* homes to ReadWritePaths and creates /run/taskdesk.
 NoNewPrivileges=yes
 ProtectSystem=strict
-ReadWritePaths=/srv/taskdesk /home/taskdesk
+ReadWritePaths=/srv/taskdesk /home/taskdesk -/run/lock/taskdesk-heavy
 PrivateTmp=yes
 PrivateDevices=yes
 ProtectKernelTunables=yes

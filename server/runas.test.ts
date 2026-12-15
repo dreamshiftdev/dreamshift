@@ -446,3 +446,77 @@ test('BASH_ENV (heavy-job slots): only the kit\'s heavy-env, only to a wrapper t
   const src = fs.readFileSync(fileURLToPath(new URL('../deploy/taskdesk-as', import.meta.url)), 'utf8');
   assert.match(src, /BASH_ENV\) \[ "\$v" = \/opt\/taskdesk\/kit\/bin\/heavy-env \] \|\| die/);
 });
+
+test('heavy-job slots: sandboxed units mount /run/lock/taskdesk-heavy writable only for a plain root folder, never a box', () => {
+  const src = fs.readFileSync(new URL('../deploy/taskdesk-as', import.meta.url), 'utf8');
+  assert.match(src, /^HEAVY_DIR=\/run\/lock\/taskdesk-heavy$/m);
+  const lines = src.split('\n');
+  const add = lines.findIndex((l) => /^[ \t]*run\+=\(-p "ReadWritePaths=\$HEAVY_DIR"\)[ \t]*$/.test(l));
+  assert.ok(add > 0, 'heavy-job slot ReadWritePaths line not found');
+  let from = add;
+  let to = add;
+  while (from >= 0 && !/^[ \t]*if\b/.test(lines[from])) from--;
+  while (to < lines.length && !/^[ \t]*fi\b/.test(lines[to])) to++;
+  assert.ok(from >= 0 && to < lines.length, 'heavy-job slot ReadWritePaths block not wrapped in if/fi');
+  const block = lines.slice(from, to + 1).join('\n');
+  const cond = lines.slice(from, add).join('\n');
+  assert.match(cond, /\[\s*"\$sandbox"\s*=\s*1\s*\]/);
+  assert.match(cond, /\[\s+-d\s+"\$HEAVY_DIR"\s*\]/);
+  assert.match(cond, /\[\s+!\s+-L\s+"\$HEAVY_DIR"\s*\]/);
+  assert.match(cond, /\[\s*"\$\(stat\s+-c\s+%u\s+--\s+"\$HEAVY_DIR"\)"\s*=\s*0\s*\]/);
+  assert.match(block, /^[ \t]*run\+=\(-p "ReadWritePaths=\$HEAVY_DIR"\)[ \t]*$/m);
+  // It belongs to the non-incognito path, after the incognito branch has exec'd (a box hides /run and never mounts it).
+  const incognitoStart = src.indexOf('# ---- incognito');
+  const normalStart = src.indexOf('# People in $SUDO_LIST');
+  assert.ok(incognitoStart >= 0 && normalStart > incognitoStart);
+  const box = src.slice(incognitoStart, normalStart);
+  assert.match(box, /^if \[ "\$incognito" = 1 \]; then$/m);
+  assert.match(box, /^[ \t]*exec "\$\{run\[@\]\}"/m);
+  assert.doesNotMatch(box, /HEAVY_DIR|ReadWritePaths/);
+  assert.ok(src.indexOf(block) > normalStart, 'the heavy slot mount is outside the incognito branch');
+  // Run the real check on both macOS (BSD stat) and Linux: stub stat's GNU owner query only.
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'td-heavy-rw-'));
+  try {
+    const plain = path.join(tmp, 'taskdesk-heavy');
+    const link = path.join(tmp, 'link');
+    fs.mkdirSync(plain);
+    fs.symlinkSync(plain, link);
+    const props = (sandbox: 0 | 1, heavyDir: string, owner = 0) =>
+      spawnSync('/bin/bash', ['-c', `set -u
+run=()
+sandbox=$1
+HEAVY_DIR=$2
+FAKE_UID=$3
+stat() {
+  if [ "$1" = -c ] && [ "$2" = %u ] && [ "$3" = -- ]; then echo "$FAKE_UID"; return 0; fi
+  command stat "$@"
+}
+${block}
+if [ \${#run[@]} -gt 0 ]; then printf '%s\\n' "\${run[@]}"; fi
+`, 'x', String(sandbox), heavyDir, String(owner)], { encoding: 'utf8' });
+    const rw = (sandbox: 0 | 1, heavyDir: string, owner = 0) => {
+      const r = props(sandbox, heavyDir, owner);
+      assert.equal(r.stderr, '');
+      assert.equal(r.status, 0);
+      return r.stdout.split('\n').filter(Boolean);
+    };
+    assert.deepEqual(rw(1, plain), ['-p', `ReadWritePaths=${plain}`]);
+    assert.deepEqual(rw(1, link), [], 'a link is not mounted writable');
+    assert.deepEqual(rw(1, plain, 1000), [], 'a folder not owned by root is not mounted writable');
+    assert.deepEqual(rw(1, path.join(tmp, 'missing')), [], 'a missing folder is not mounted');
+    assert.deepEqual(rw(0, plain), [], 'units without the sandbox are not changed');
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test('heavy-job slots: taskdesk.service mounts /run/lock/taskdesk-heavy writable and the multiplayer drop-in appends', () => {
+  const unit = fs.readFileSync(new URL('../deploy/taskdesk.service', import.meta.url), 'utf8');
+  assert.match(unit, /^ProtectSystem=strict$/m);
+  const paths = [...unit.matchAll(/^ReadWritePaths=(.*)$/gm)].flatMap((m) => m[1].split(/\s+/).filter(Boolean));
+  assert.ok(paths.includes('-/run/lock/taskdesk-heavy'), 'the leading - skips it when install-server.sh has not made it yet');
+  // The multiplayer drop-in writes a non-empty ReadWritePaths=, which systemd appends to the unit's list (an empty
+  // assignment would reset it and drop this path).
+  const install = fs.readFileSync(new URL('../scripts/install-server.sh', import.meta.url), 'utf8');
+  assert.match(install, /^[ \t]*\$\{RW:\+[^\n]*ReadWritePaths=[^\n]*\}[ \t]*$/m);
+});
