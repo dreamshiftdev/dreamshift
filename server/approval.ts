@@ -14,6 +14,7 @@
 // is on every approval card, also without `expires` or `check`: the person sees a page with nothing to approve and
 // taps it.
 import type { ChatEvent } from './store.ts';
+import { clip } from '../web/imagerefs.ts';
 
 export type Approval = {
   /** The approval page (https), opened in-app on the person's device. */
@@ -59,7 +60,7 @@ export function parseApproval(raw: unknown, now = Date.now()): Approval | string
   if (!url) return 'approval.url must be the https address of the approval page (not localhost).';
   const check = r.check === undefined || r.check === '' ? undefined : httpsUrl(r.check);
   if (check === null) return 'approval.check must be an https address (not localhost) that answers 2xx once the approval is given, or left out.';
-  const label = typeof r.label === 'string' && r.label.trim() ? r.label.trim().slice(0, 120) : undefined;
+  const label = typeof r.label === 'string' && r.label.trim() ? clip(r.label.trim(), 120) : undefined;
   const expires = parseExpires(r.expires, r.minutes, now);
   if (typeof expires === 'string') return expires;
   return { url, ...(label ? { label } : {}), ...(check ? { check } : {}), ...(expires ? { expires } : {}) };

@@ -3,6 +3,7 @@ package dev.taskdesk.mobile
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.boolean
+import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.double
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
@@ -31,6 +32,7 @@ class EnvMapTest {
                     state = d.getValue("state").jsonPrimitive.content,
                     me = d.getValue("me").jsonPrimitive.boolean,
                     where = d.getValue("where").jsonPrimitive.content,
+                    place = d.getValue("place").jsonPrimitive.contentOrNull,
                 )
             }
             for ((variant, wide) in listOf("narrow" to false, "wide" to true)) {

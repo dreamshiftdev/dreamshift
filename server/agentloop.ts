@@ -145,7 +145,7 @@ type Answer = { content: string; toolCalls: ToolCall[]; usage: LoopUsage | null;
 const LONE_SURROGATE = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g;
 const wellFormed = (_key: string, v: unknown) => (typeof v === 'string' ? v.replace(LONE_SURROGATE, '\uFFFD') : v);
 
-/** One streamed chat completion. Network errors and 5xx are tried again (3 times); other errors throw. */
+/** One streamed chat completion. Network errors (also a stream that drops mid-answer) and 5xx are tried again (3 times); in-stream API errors, invalid JSON and aborts throw at once. */
 export async function complete(o: Pick<LoopOptions, 'baseUrl' | 'apiKey' | 'headers' | 'model' | 'signal' | 'maxTokens' | 'fetch' | 'extraBody'>, messages: Msg[], tools: { type: 'function'; function: { name: string; description: string; parameters: Record<string, unknown> } }[]): Promise<Answer> {
   const f = o.fetch ?? fetch;
   const body = JSON.stringify({
@@ -179,14 +179,20 @@ export async function complete(o: Pick<LoopOptions, 'baseUrl' | 'apiKey' | 'head
       }
       throw new LoopHttpError(res.status, text);
     }
-    return readStream(res, o.model);
+    try {
+      return await readStream(res, o.model);
+    } catch (e) {
+      if (e instanceof LoopHttpError || e instanceof SyntaxError || o.signal?.aborted || attempt >= 2) throw e;
+      await sleep(1000 * 2 ** attempt, o.signal);
+    }
   }
 }
 
 function sleep(ms: number, signal?: AbortSignal) {
   return new Promise<void>((resolve, reject) => {
-    const t = setTimeout(resolve, ms);
-    signal?.addEventListener('abort', () => (clearTimeout(t), reject(new Error('aborted'))), { once: true });
+    const on = () => (clearTimeout(t), reject(new Error('aborted')));
+    const t = setTimeout(() => (signal?.removeEventListener('abort', on), resolve()), ms);
+    signal?.addEventListener('abort', on, { once: true });
   });
 }
 

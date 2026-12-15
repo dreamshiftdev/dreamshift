@@ -6,22 +6,31 @@ import { copyLine } from './copyline.ts';
 import { calloutOf, linkLine, linkPlace, siteOf } from './cardparts.ts';
 import { t as tr, useLang } from './i18n.ts';
 import { appPage } from './links.ts';
+import { FORBID_ATTR, FORBID_TAGS, keptClasses, keptInput } from './mdclean.ts';
 import { SHARE_HREF } from './netlinks.ts';
 import { OPEN_FILE_EVENT, chatPath, type OpenFileDetail } from './filetree.ts';
 
 marked.setOptions({ gfm: true, breaks: true });
 DOMPurify.addHook('afterSanitizeAttributes', (node) => {
   // A link to a Taskdesk page (#/settings/…) stays in this window, like a card's link chip; every other one opens apart.
-  if (node.tagName === 'A' && !appPage(node.getAttribute('href'))) {
+  // An SVG link too: its tagName is "a", lower case, and without a target it would replace the app's page.
+  if (node.nodeName.toUpperCase() === 'A' && !appPage(node.getAttribute('href'))) {
     node.setAttribute('target', '_blank');
     node.setAttribute('rel', 'noreferrer');
   }
+  // Markup in a message stays inside its message (mdclean.ts): of the form controls only a task list's check box.
+  if (node.tagName === 'INPUT' && !keptInput(node.getAttribute('type'))) node.remove();
 });
 
 // A share link of the server (taskdesk://netshare/<id>, web/netlinks.ts) stays a link: a click opens it in the preview
 // (App's link handler). DOMPurify drops every other address of an app's own scheme.
 DOMPurify.addHook('uponSanitizeAttribute', (node, data) => {
   if (node.tagName === 'A' && data.attrName === 'href' && SHARE_HREF.test(data.attrValue)) data.forceKeepAttr = true;
+  // The app's own class names stay the app's: markup with `class="lightbox"` would cover the window (mdclean.ts).
+  if (data.attrName === 'class') {
+    data.attrValue = keptClasses(data.attrValue);
+    if (!data.attrValue) data.keepAttr = false;
+  }
 });
 
 // A copy button on every code block. Added after sanitizing (our own fixed markup), clicks are handled on the wrapper.
@@ -227,7 +236,7 @@ export function Md({ text, className, onRun, card }: { text: string; className?:
   const html = useMemo(
     () => {
       // Add the copy button to the sanitized DOM, not to the HTML string (a "<pre>" inside text stays text).
-      const frag = DOMPurify.sanitize(marked.parse(text, { async: false }) as string, { RETURN_DOM_FRAGMENT: true }) as DocumentFragment;
+      const frag = DOMPurify.sanitize(marked.parse(text, { async: false }) as string, { RETURN_DOM_FRAGMENT: true, FORBID_TAGS, FORBID_ATTR }) as DocumentFragment;
       for (const pre of frag.querySelectorAll('pre')) {
         const code = pre.querySelector('code');
         const shell = !!code && SHELL_LANGS.has(langOf(code.getAttribute('class')));

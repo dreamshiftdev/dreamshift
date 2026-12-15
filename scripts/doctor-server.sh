@@ -156,6 +156,13 @@ else
     CHROME_PORTS="$(ss -Hltnp 2>/dev/null | grep -E '"(chrome|chromium|chrome_crashpad|headless_shell)"' || true)"
     [ -z "$CHROME_PORTS" ] && ok "no Chrome process listens on a TCP port" || bad "Chrome listens on a TCP port: $CHROME_PORTS"
     WIDE="$(ss -Hltnp 2>/dev/null | grep -E 'users:\(\("(node|chrome)' | awk '{print $4}' | grep -Ev '^(127\.0\.0\.1|\[::1\]|100\.[0-9.]+|\[fd7a:115c:a1e0:[0-9a-f:]*\]):[0-9]+$' || true)"
+    # Public on purpose: the sign-in address (mesh.sh step 5) and the published pages (pages.sh, its own service).
+    SIGNIN="$(envval TASKDESK_SIGNIN_PORT)"
+    case "$SIGNIN" in '' | *[!0-9]*) ;; *) WIDE="$(printf '%s\n' "$WIDE" | grep -Ev ":$SIGNIN\$" || true)" ;; esac
+    if [ -f /etc/taskdesk/pages.conf ]; then
+      PAGES="$(sed -n 's/^TASKDESK_PAGES_PORT=\([0-9]*\).*/\1/p' /etc/taskdesk/pages.conf | tail -1)"
+      WIDE="$(printf '%s\n' "$WIDE" | grep -Ev ":${PAGES:-8443}\$" || true)"
+    fi
     [ -z "$WIDE" ] && ok "Taskdesk and Chrome listen on loopback (and the Tailscale address) only" || bad "Taskdesk or Chrome listens on: $WIDE"
   fi
   check "$(dirname "$DATA")/run is $USER_NAME 0700 (Mac browser tunnel)" "[ \"\$(stat -c '%U %a' $(dirname "$DATA")/run)\" = '$USER_NAME 700' ]" "run install-server.sh again"

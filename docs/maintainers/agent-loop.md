@@ -40,8 +40,9 @@ and its caps, so the UI hides what the engine cannot do.
 - One OpenAI-compatible `POST …/v1/chat/completions` per step, `stream: true` with `stream_options.include_usage`,
   `tools` as functions. OpenRouter, Ollama, LM Studio and most gateways speak it (the Anthropic API too, through its
   OpenAI-compatible endpoint). Key as `Authorization: Bearer`; custom endpoints also get `x-api-key`. Only OpenRouter
-  gets `usage: {include: true}` (`extraBody`; other servers may refuse a field they do not know). Network errors and
-  5xx are tried 3 times.
+  gets `usage: {include: true}` (`extraBody`; other servers may refuse a field they do not know). Network errors (also a
+  connection that drops while the answer streams) and 5xx are tried 3 times; an error the API sends inside the stream is
+  not.
 - An answer without text and tool calls is not saved (APIs refuse an assistant message without content; `repair`
   drops such messages from older sessions). An answer cut at the output limit (`finish_reason: length`) says so in the
   chat. OpenRouter's `reasoning_details` (thought signatures; streamed pieces merged, `mergeDetail`) go back with the

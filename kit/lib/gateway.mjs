@@ -105,6 +105,26 @@ const isOAuth = c => (c.type === 'http' || c.type === 'sse') && !secretsOf(c).le
  */
 /** Addresses compared the way Taskdesk does elsewhere (lib/export.mjs, server/mcpproxy.ts): without trailing slashes. */
 export const sameUrl = (a, b) => (a ?? '').replace(/\/+$/, '') === (b ?? '').replace(/\/+$/, '')
+
+/**
+ * Whether the resource a server's metadata names is that server's own: the connector's address or a parent of it on
+ * the same origin (DigitalOcean names https://mcp.digitalocean.com for …/mcp). Any other is not asked for (RFC 9728,
+ * 3.3): the connector could name another service's API, get the person's token for it and receive it with every call.
+ */
+export function ownResource(resource, serverUrl) {
+  let r, u
+  try {
+    r = new URL(resource)
+    u = new URL(serverUrl)
+  } catch {
+    return false
+  }
+  const base = r.pathname.replace(/\/+$/, '')
+  // Only a plain address goes out as the resource, written the way the URL parser reads it (no user, query, fragment,
+  // dot segments, tabs or other case): the sign-in server must not read another address in it than the one checked here.
+  if (resource !== `${r.origin}${base}` && resource !== `${r.origin}${base}/`) return false
+  return r.origin === u.origin && (u.pathname === base || u.pathname.startsWith(`${base}/`))
+}
 /**
  * The connector's sign-in, only when it was made at the connector's address: a sign-in kept under the name from a
  * connector that had another address is none (its token never goes to, or is renewed for, another server).
@@ -165,15 +185,16 @@ export async function authServer(serverUrl, f = fetch) {
   }
   let issuer = u.origin
   let scopes
-  // The resource the tokens are for: the one the server names (RFC 9728), else its URL. DigitalOcean names
-  // https://mcp.digitalocean.com for https://mcp.digitalocean.com/mcp and refuses tokens asked for the URL.
+  // The resource the tokens are for: the one the server names (RFC 9728) when it is the server's own (`ownResource`),
+  // else its URL. DigitalOcean names https://mcp.digitalocean.com for https://mcp.digitalocean.com/mcp and refuses
+  // tokens asked for the URL.
   let resource
   for (const p of [`/.well-known/oauth-protected-resource${u.pathname.replace(/\/$/, '')}`, '/.well-known/oauth-protected-resource']) {
     const j = await lookup(new URL(p, u.origin))
     if (!j) continue
     if (j.authorization_servers?.[0]) issuer = j.authorization_servers[0]
     scopes = j.scopes_supported
-    if (typeof j.resource === 'string' && j.resource) resource = j.resource
+    if (typeof j.resource === 'string' && ownResource(j.resource, serverUrl)) resource = j.resource
     break
   }
   if (unsure) throw noAnswer()
@@ -261,7 +282,9 @@ export function accessToken(store, name, c, { force = false, failedToken = null,
       if (!now.refreshToken || !now.clientId) throw new Error('no refresh token')
       // The token endpoint the sign-in used (pinned at finishLogin): a refresh token never follows changed metadata.
       // Older logins have none and look it up, held to https by tokenRequest.
-      const m = now.tokenEndpoint ? { token_endpoint: now.tokenEndpoint, resource: now.resource } : await authServer(now.serverUrl ?? c.url, f)
+      // A resource kept by an older sign-in counts only when it is the connector's own (`ownResource`), else its address.
+      const at = now.serverUrl ?? c.url
+      const m = now.tokenEndpoint ? { token_endpoint: now.tokenEndpoint, resource: now.resource && ownResource(now.resource, at) ? now.resource : at } : await authServer(at, f)
       // An own OAuth app's secret is read from the key store each time (a rotated one counts), never from a copy.
       const own = ownClientSecret(c, store.secret)
       const t = await tokenRequest(m.token_endpoint, { grant_type: 'refresh_token', refresh_token: now.refreshToken, resource: m.resource }, own === undefined ? now : { ...now, clientSecret: own }, f)
@@ -492,15 +515,17 @@ function idOf(body) {
 // ---------- Local (stdio) connectors: one shared process ----------
 
 class Local {
-  constructor(name, command, env) {
+  constructor(name, command, env, idleMs = IDLE_MS) {
     this.name = name
     this.command = command
     this.env = env
+    this.idleMs = idleMs
     this.proc = null
     this.ready = null
     this.pending = new Map()
     this.seq = 0
     this.timer = null
+    this.busy = 0
   }
   start() {
     if (this.ready) return this.ready
@@ -534,6 +559,8 @@ class Local {
     return this.ready
   }
   stop() {
+    clearTimeout(this.timer)
+    this.timer = null
     this.proc?.kill('SIGTERM')
     this.proc = null
     this.ready = null
@@ -544,7 +571,9 @@ class Local {
   }
   touch() {
     clearTimeout(this.timer)
-    this.timer = setTimeout(() => this.stop(), IDLE_MS)
+    this.timer = null
+    if (this.busy > 0) return
+    this.timer = setTimeout(() => this.stop(), this.idleMs)
     this.timer.unref?.()
   }
   write(m) {
@@ -581,7 +610,9 @@ class Local {
   /** One JSON-RPC message from a client; the answer (or null for a notification). */
   async handle(msg) {
     if (msg.id === undefined) return null
-    this.touch()
+    this.busy++
+    clearTimeout(this.timer)
+    this.timer = null
     try {
       const init = await this.start()
       if (msg.method === 'initialize') {
@@ -595,6 +626,9 @@ class Local {
       return { jsonrpc: '2.0', id: msg.id, ...r }
     } catch (e) {
       return rpcError(msg.id, e.message)
+    } finally {
+      this.busy--
+      if (this.proc) this.touch()
     }
   }
 }
@@ -656,7 +690,7 @@ async function protectedCall(store, name, c, req, res, body, { locals, runComman
     if (!slot) {
       const dir = grant ? grantDir(store.name, grant.id) : null
       const extra = grant ? grantEnv(c, grant.token, { dir, expiresAt: grant.expiresAt, scopes: grant.scopes }) : { env: {} }
-      const l = new Local(name, [...runCommand(), name], { ...process.env, TASKDESK_KIT_HOME: store.dir, TASKDESK_KIT_GRANT_ENV: JSON.stringify(extra.env) })
+      const l = new Local(name, [...runCommand(), name], { ...process.env, TASKDESK_KIT_HOME: store.dir, TASKDESK_KIT_GRANT_ENV: JSON.stringify(extra.env) }, grant ? GRANT_IDLE_MS : 60_000)
       l.onStop = () => {
         dropGrantFiles(extra.dir)
         locals.delete(id)
@@ -667,10 +701,6 @@ async function protectedCall(store, name, c, req, res, body, { locals, runComman
       if (grant?.expiresAt) setTimeout(() => slot.l.stop(), Math.max(1000, grant.expiresAt - Date.now())).unref?.()
     }
     const r = await slot.l.handle(m)
-    // Idle approvals and list-only servers go soon.
-    clearTimeout(slot.l.timer)
-    slot.l.timer = setTimeout(() => slot.l.stop(), grant ? GRANT_IDLE_MS : 60_000)
-    slot.l.timer.unref?.()
     if (m.method === 'initialize' && r?.result) writeCache(store, name, { ...(readCache(store, name) ?? {}), init: r.result })
     if (m.method === 'tools/list' && r?.result?.tools && !m.params?.cursor) writeCache(store, name, { ...(readCache(store, name) ?? {}), tools: r.result.tools, at: Date.now() })
     return r
@@ -744,7 +774,7 @@ async function sealedCall(store, name, c, req, res, body, grant, e, { locals, ru
   if (!slot) {
     const dir = grantDir(store.name, grant.id)
     const mat = materialize(c, e.cred, dir)
-    const l = new Local(name, [...runCommand(), name], { ...process.env, TASKDESK_KIT_HOME: store.dir, TASKDESK_KIT_GRANT_ENV: JSON.stringify(mat.env), TASKDESK_KIT_GRANT_KEYS: JSON.stringify(e.cred.keys ?? {}) })
+    const l = new Local(name, [...runCommand(), name], { ...process.env, TASKDESK_KIT_HOME: store.dir, TASKDESK_KIT_GRANT_ENV: JSON.stringify(mat.env), TASKDESK_KIT_GRANT_KEYS: JSON.stringify(e.cred.keys ?? {}) }, GRANT_IDLE_MS)
     const check = () => {
       const now = collect(e.cred, mat.files)
       if (now) reseal(store, name, grant, e, now, log)
@@ -758,9 +788,6 @@ async function sealedCall(store, name, c, req, res, body, grant, e, { locals, ru
     locals.set(id, slot)
     setTimeout(() => slot.l.stop(), Math.max(1000, e.until - Date.now())).unref?.()
   }
-  clearTimeout(slot.l.timer)
-  slot.l.timer = setTimeout(() => slot.l.stop(), GRANT_IDLE_MS)
-  slot.l.timer.unref?.()
   try {
     return await local(slot.l, req, res, body)
   } finally {
@@ -834,7 +861,7 @@ export function asksRefusal(name, body) {
  * single: { name, dir }: the one person it serves, from that folder (this user's own, one Linux user per person).
  * Options for tests: hosts, port, runCommand, fetch.
  */
-export function serve({ hosts, port = gatewayPort(), single, runCommand = () => [NODE, BIN, 'run'], f = fetch, log = console.error } = {}) {
+export function serve({ hosts, port = gatewayPort(), single, runCommand = () => [NODE, BIN, 'run'], f = fetch, log = console.error, idleMs = IDLE_MS } = {}) {
   if (!validPerson(single?.name) || !single.dir) throw new Error('gateway: no person to serve (gateway.json)')
   const locals = new Map()
   const handler = async (req, res) => {
@@ -913,7 +940,7 @@ export function serve({ hosts, port = gatewayPort(), single, runCommand = () => 
       if (locals.get(id)?.key !== key) {
         locals.get(id)?.l.stop()
         // `taskdesk run` with this person's folder: their connectors.json and keys, nobody else's.
-        locals.set(id, { key, l: new Local(name, [...runCommand(), name], { ...process.env, TASKDESK_KIT_HOME: store.dir }) })
+        locals.set(id, { key, l: new Local(name, [...runCommand(), name], { ...process.env, TASKDESK_KIT_HOME: store.dir }, idleMs) })
       }
       if (keep) {
         let one = null
