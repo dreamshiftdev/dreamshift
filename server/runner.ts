@@ -3225,7 +3225,8 @@ async function compactCodex(task: Task, run: Run, provider: Provider, instructio
     run.outcome.error = 'Send a message to Codex before compacting this conversation.';
     return;
   }
-  const child = await codexAppServer(task, provider, 'compact');
+  const selected = codexAccount(task, provider);
+  const child = await codexAppServer(task, provider, 'compact', selected);
   const result = child && await compactCodexThread(child, current.sessionId, run.abort.signal);
   if (run.abort.signal.aborted) return;
   if (!result) {
@@ -3239,6 +3240,12 @@ async function compactCodex(task: Task, run: Run, provider: Provider, instructio
   run.compact = { before, after, manual: true, row: row.id };
   // Codex's app server compacts with its own summary prompt: it takes no instructions. Say so, so they are not lost silently.
   if (instructions) addEvent(task.id, { kind: 'status', text: 'Codex compacted the conversation in its own way: it takes no instructions for what to keep, so the text after /compact was not used. Send it as a message if it still matters.' });
+  // The compaction is a Codex turn of its own: its model calls count like a message's. `replay` skips rows already saved,
+  // should Codex still name the turn before it.
+  if (!task.incognito) {
+    const history = { owner: selected.owner, key: null, ...codexTurnHome(selected) };
+    await completedCodexTurn(task, provider, history, current.sessionId, run.fresh || scheduledRuns.has(task.id) ? 'workflow' : 'task', { metered: !!selected.key, replay: true });
+  }
 }
 
 async function runCodex(task: Task, run: Run, provider: Provider, message: string, evIds: string[]) {
