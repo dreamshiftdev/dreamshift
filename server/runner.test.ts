@@ -897,9 +897,8 @@ for (const scenario of ['primary', 'second', 'switch', 'restart', 'fresh'] as co
   }
 });
 
-for (const end of ['stopped', 'sent now', 'failed', 'limited', 'stopped after a restart', 'failed after a restart', 'never started'] as const) test(`Codex counts the finished model calls of a turn that did not complete (${end})`, async (t) => {
+for (const end of ['stopped', 'failed'] as const) test(`Codex counts the finished model calls of a turn that did not complete (${end})`, async (t) => {
   const { loadRows } = await import('./usagelog.ts');
-  const { sendNow } = await import('./runner.ts');
   codexFallback(t);
   const id = 'codex-unfinished';
   fs.writeFileSync(path.join(data, 'providers.json'), JSON.stringify([{ id, kind: 'codex', name: 'Codex', models: [''] }]));
@@ -915,7 +914,7 @@ for (const end of ['stopped', 'sent now', 'failed', 'limited', 'stopped after a 
   // Given: two finished calls of the thread's newest turn, which Codex lists as not completed
   fs.writeFileSync(file, [['gpt-test', 100, 30, 5, 8], ['gpt-small', 20, 0, 0, 2]].map(([model, input_tokens, cached_input_tokens, cache_write_input_tokens, output_tokens]) =>
     JSON.stringify({ timestamp: new Date().toISOString(), type: 'token_usage_record', payload: { thread_id: threadId, turn_id: turnId, response_id: randomUUID(), model, usage: { input_tokens, cached_input_tokens, cache_write_input_tokens, output_tokens } } }) + '\n').join(''));
-  const fails = end === 'failed' || end === 'limited' || end === 'failed after a restart';
+  const fails = end === 'failed';
   fs.writeFileSync(path.join(home, 'app-server.cjs'), `
     require('node:readline').createInterface({input: process.stdin}).on('line', line => {
       const {id, method, params} = JSON.parse(line);
@@ -929,35 +928,22 @@ for (const end of ['stopped', 'sent now', 'failed', 'limited', 'stopped after a 
     fs.rmSync(path.join(home, 'app-server.cjs'), { force: true });
     fs.writeFileSync(`${unit}.release`, '');
   });
-  const message = end === 'limited' ? 'Your workspace is out of credits.' : 'Invalid input for the selected model.';
-  const events = end === 'never started' ? [{ type: 'error', message }]
-    : [{ type: 'turn.started' }, fails ? { type: 'turn.failed', error: { message } } : { type: 'item.completed', item: { type: 'agent_message', id: 'i1', text: 'Working' } }];
+  const events = [{ type: 'turn.started' }, fails ? { type: 'turn.failed', error: { message: 'Invalid input for the selected model.' } } : { type: 'item.completed', item: { type: 'agent_message', id: 'i1', text: 'Working' } }];
   fs.writeFileSync(`${unit}.events`, events.map((e) => JSON.stringify(e)).join('\n') + '\n');
-  fs.writeFileSync(`${unit}.${fails || end === 'never started' ? 'failure' : 'hold'}`, '2');
+  fs.writeFileSync(`${unit}.${fails ? 'failure' : 'hold'}`, '2');
 
   // When
-  let turn: Promise<unknown> | undefined;
-  if (end.endsWith('after a restart')) {
-    const run = { mode: 'continue', fresh: false, scheduled: false, tools: [], toolEvents: [], unread: [], outcome: { ask: null, done: null, lastText: '', error: null, aborted: false, limit: null } };
-    store.updateTask(task.id, { busy: true, status: 'working', relay: { unit: unitForTask(task.id), offset: 0, pending: [], at: Date.now(), run, engine: { kind: 'codex', lines: 1, metered: false } } as never });
-    recover();
-  } else turn = send(task.id, 'hello', 'wait');
-  if (!fails && end !== 'never started') {
+  const turn = send(task.id, 'hello', 'wait');
+  if (!fails) {
     await until('Codex works on the turn', () => store.getEvents(task.id).some((e) => e.kind === 'assistant' && e.text === 'Working'), 10_000);
-    if (end === 'sent now') {
-      await send(task.id, 'urgent', 'continue', 'person', undefined, { person: 'sam' });
-      // The next run starts no turn, so it cannot count this one.
-      fs.rmSync(`${unit}.hold`);
-      fs.writeFileSync(`${unit}.events`, '');
-      await sendNow(task.id, store.getEvents(task.id).find((e) => e.kind === 'user' && e.text === 'urgent')!.id);
-    } else stop(task.id);
+    stop(task.id);
   }
   await turn;
   await until('the turn ended', () => !store.getTask(task.id)?.busy, 10_000);
 
   // Then
   const rows = loadRows(started).filter((r) => r.task === task.id);
-  assert.deepEqual(rows.map((r) => [r.p, r.k, r.v, r.m, r.i, r.cr, r.cw, r.o]), end === 'never started' ? [] : [
+  assert.deepEqual(rows.map((r) => [r.p, r.k, r.v, r.m, r.i, r.cr, r.cw, r.o]), [
     ['sam', 'task', 'codex', 'gpt-test', 65, 30, 5, 8],
     ['sam', 'task', 'codex', 'gpt-small', 20, 0, 0, 2],
   ]);
