@@ -64,7 +64,7 @@
         { "label": "Sound when a task needs you", "on": ["web"], "why": "a phone uses its own notification sound" },
         { "label": "Notifications", "on": ["ios", "android"], "why": "push to this phone" }
       ] },
-      { "title": "What reaches this device", "on": ["ios", "android"], "why": "the kinds of push for this phone", "rows": [] }
+      { "title": "What reaches this device", "rows": [] }
     ],
     "voice": [
       { "title": "", "rows": [
