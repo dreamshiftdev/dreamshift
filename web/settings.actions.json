@@ -8,6 +8,9 @@
     { "id": "places.leave-demo", "page": "places", "what": "Leave the demo", "unchecked": "the demo", "on": ["ios", "android"], "why": "the demo exists only in the phone apps", "approved": true },
     { "id": "notifications.shared-sounds", "page": "notifications", "what": "Sound: Add a sound… (an audio file shared with everyone on this Taskdesk), remove a shared sound, and pick one; the built-in sounds are on every app", "find": "\"Add a sound…\"", "on": ["web"], "why": "later" },
     { "id": "notifications.system-sound", "page": "notifications", "what": "Sound: System sound, the phone's own notification sound, as one more choice", "find": "\"System sound\"", "on": ["ios", "android"], "why": "a push on the phone can play the phone's own notification sound; a browser or the desktop app has no such sound to pick", "approved": false },
+    { "id": "keybindings.change", "page": "keybindings", "what": "Change the key of an action (your own keys, POST /api/keybindings; the phones list their keys read only and use the defaults)", "find": "/api/keybindings", "on": ["web"], "why": "later" },
+    { "id": "keybindings.reset", "page": "keybindings", "what": "Reset all your own keys", "find": "resetKeybindings", "on": ["web"], "why": "later" },
+    { "id": "keybindings.search", "page": "keybindings", "what": "Search keys (the filter above the list)", "find": "\"Search keys\"", "on": ["web"], "why": "later" },
     { "id": "care.update-computer", "page": "care", "what": "Update now on a computer's own install, Restart to update, Load it now", "unchecked": "restarts the desktop app or reloads the page", "on": ["web"], "why": "it restarts the desktop app or reloads the web page; the phones update through their store", "approved": true }
   ]
 }

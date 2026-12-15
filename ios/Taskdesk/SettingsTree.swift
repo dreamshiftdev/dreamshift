@@ -38,6 +38,7 @@ enum SettingsTree {
         Entry(id: "notifications", label: "Notifications", group: "Preferences", icon: "bell"), // i18n-ignore
         Entry(id: "voice", label: "Voice", group: "Preferences", icon: "mic"), // i18n-ignore
         Entry(id: "app", label: "App", group: "Preferences", icon: "square.grid.2x2"), // i18n-ignore
+        Entry(id: "keybindings", label: "Keybindings", group: "Preferences", icon: "keyboard"), // i18n-ignore
         Entry(id: "accounts", label: "AI providers", group: "AI agents", icon: "sparkles"), // i18n-ignore
         Entry(id: "memory", label: "Memory", group: "AI agents", icon: "brain"), // i18n-ignore
         Entry(id: "usage", label: "AI cost", group: "AI agents", icon: "gauge.with.dots.needle.50percent"), // i18n-ignore
@@ -80,8 +81,8 @@ enum SettingsTree {
         static let workingSeparately = "Working chats in their own tab" // i18n-ignore
         static let showBots = "Show Bots" // i18n-ignore
         static let onlyMine = "Only my chats" // i18n-ignore
-        static let inChat = "In the chat" // i18n-ignore
-        static let chatSteps = "Steps in the chat" // i18n-ignore
+        static let todos = "To-dos" // i18n-ignore
+        static let todoStyle = "To-do style" // i18n-ignore
         static let needsYou = "Needs you" // i18n-ignore
         static let sortByUrgency = "Sort by urgency" // i18n-ignore
         static let nextTask = "Open the next chat after a decision" // i18n-ignore
@@ -92,7 +93,7 @@ enum SettingsTree {
         static let namesInAppLanguage = "Chat names in the app's language" // i18n-ignore
         static let groups = [
             Group(title: taskList, rows: [workingSeparately, showBots, onlyMine]),
-            Group(title: inChat, rows: [chatSteps]),
+            Group(title: todos, rows: [todoStyle]),
             Group(title: needsYou, rows: [sortByUrgency, nextTask, quietFyi]),
             Group(title: newTasks, rows: [defaultFolder, sameTask, namesInAppLanguage]),
         ]
@@ -151,6 +152,14 @@ enum SettingsTree {
             Group(title: links, rows: [openLinks]),
             Group(title: thisDevice, rows: [fullWidth, haptics, quickLink]),
             Group(title: help, rows: [welcomeTour, privacy]),
+        ]
+    }
+
+    /// Settings › Keybindings (`KeybindingsView`, PhoneKeys.swift): listed while a keyboard is connected.
+    enum Keys {
+        static let hints = "Shortcut hints" // i18n-ignore
+        static let groups = [
+            Group(title: "", rows: [hints]),
         ]
     }
 
@@ -219,7 +228,8 @@ enum SettingsTree {
         ]
     }
 
-    /// Settings › Passwords and keys (`VaultView`). SMS codes at the end is the phone's own (codes from its messages).
+    /// Settings › Passwords and keys (`VaultView`). SMS codes and Fill in other apps at the end are the phone's own (codes
+    /// from its messages, Taskdesk as its AutoFill provider).
     enum Passwords {
         /// The Passwords module's own switch (Taskdesk's own vaults), on top of the page.
         static let passwords = "Passwords" // i18n-ignore
@@ -240,6 +250,8 @@ enum SettingsTree {
         static let loginsNow = "Website logins now" // i18n-ignore
         static let asksForSMS = "Asks for an SMS code" // i18n-ignore
         static let smsCodes = "SMS codes" // i18n-ignore
+        /// Taskdesk as the phone's AutoFill provider (FillOtherApps.swift), turned on in iOS Settings.
+        static let fillOtherApps = "Fill in other apps" // i18n-ignore
         static let groups = [
             Group(title: "", rows: [passwords, keys]),
             Group(title: vaults, rows: [newVault, importItems]),
@@ -251,6 +263,7 @@ enum SettingsTree {
             Group(title: loginsNow, rows: []),
             Group(title: asksForSMS, rows: []),
             Group(title: smsCodes, rows: []),
+            Group(title: fillOtherApps, rows: []),
         ]
     }
 
@@ -409,6 +422,7 @@ enum SettingsTree {
         "notifications": Notifications.groups,
         "voice": Voice.groups,
         "app": App.groups,
+        "keybindings": Keys.groups,
         "accounts": Accounts.groups,
         "memory": Memory.groups,
         "connectors": Connectors.groups,
