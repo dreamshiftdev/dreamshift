@@ -260,6 +260,37 @@ function fitsTask(p: Provider, task: Task): boolean {
   return fitsPlace(p, task) && !(isMultiplayer() && !can(engineOf(p), 'sharedServer'));
 }
 
+/** Is `p` currently known to be out of quota for `person` (Claude: no usable account; others: active limit/exhaustion)? */
+const providerUnavailable = (p: Provider, person: string | null): boolean =>
+  p.kind === 'claude' ? !claudeReadyFor(person) : providerLimits.limited(person, p.id) || probeExhausted.limited(person, p.id);
+
+/**
+ * When a task on another place (the person's computer, an SSH machine) cannot fall back there, returns the first ready,
+ * non-limited subscription that can run on this server along with why it cannot run on `task.place`. Null when none
+ * exists or the task is already on this server / incognito.
+ */
+export function serverOnlyFallback(
+  task: Pick<Task, 'place' | 'owner' | 'providerRetryAt' | 'incognito'>,
+  fromId: string | null,
+): { provider: Provider; reason: string } | null {
+  if (!isServer() || privateMode() || task.incognito || !task.place || task.place === MAC.id) return null;
+  const person = task.owner ?? null;
+  const place = getPlace(task.place, person);
+  if (place.id !== task.place) return null;
+  for (const p of subscriptionsFor(person)) {
+    if (p.id === fromId || skips(task, p.id) || providerLimits.limited(person, p.id) || probeExhausted.limited(person, p.id)) continue;
+    if (!(p.kind === 'claude' ? claudeReadyFor(person) : looksReady(p, person))) continue;
+    if (isMultiplayer() && !can(engineOf(p), 'sharedServer')) continue;
+    if (fitsPlace(p, task)) continue;
+    const reason =
+      (isMacPlace(place) ? macAgentProblem(p, person) : null) ??
+      elsewhereProblem(p, place.name, serverLabel(), isRemote(place)) ??
+      `${p.name} runs only on ${serverLabel()}.`;
+    return { provider: p, reason };
+  }
+  return null;
+}
+
 /**
  * The subscription a task of this person goes to (fallback.ts): Automatic's pick, and the next one when its provider is
  * out of quota or signed out. Only subscriptions (Claude, ChatGPT, Google; never pay per use or local models) that are
@@ -629,7 +660,23 @@ export async function placeDecision(task: Task, text: string): Promise<PlaceDeci
   const work = await placementDeps.work(person, task, folder, getEvents(task.id));
   if (placing.get(task.id) !== attempt) return null;
   const provider = getProvider(task.provider);
-  const need = serverNeed(task, folder, runsElsewhere(provider), text, work, macAgentProblem(provider, person));
+  let agentProblem = macAgentProblem(provider, person);
+  if (!agentProblem && providerUnavailable(provider, person)) {
+    const macFallback = subscriptionsFor(person).some(
+      (p) =>
+        p.id !== provider.id &&
+        !skips(task, p.id) &&
+        !providerLimits.limited(person, p.id) &&
+        !probeExhausted.limited(person, p.id) &&
+        fitsTask(p, { ...task, place: MAC_PLACE }) &&
+        (p.kind === 'claude' ? claudeReadyFor(person) : looksReady(p, person)),
+    );
+    if (!macFallback) {
+      const srv = serverOnlyFallback({ ...task, place: MAC_PLACE }, provider.id);
+      if (srv) agentProblem = `${provider.name} is at its usage limit; ${srv.reason}`;
+    }
+  }
+  const need = serverNeed(task, folder, runsElsewhere(provider), text, work, agentProblem);
   const d = decide(mode, busy, noRoom, need, task.placeWait ? Date.now() - task.placeWait.since : 0);
   // It would have gone to the computer (the server is busy, or the person prefers the computer) but must stay: say
   // why in the task, once per reason, so nobody wonders why the server stays full.
@@ -4664,7 +4711,15 @@ async function settleTurn(taskId: string, run: Run) {
       }
     }
     const noModel = noAccount || !!failure?.noModel;
-    addEvent(taskId, { kind: 'status', text: noModel ? outcome.limit.text : `${outcome.limit.text} Switch the account or provider (⇧A) to go on.` });
+    const srvFallback = !noModel ? serverOnlyFallback(task, from.id) : null;
+    addEvent(taskId, {
+      kind: 'status',
+      text: noModel
+        ? outcome.limit.text
+        : srvFallback
+          ? `${outcome.limit.text} ${srvFallback.provider.name} has room on ${serverLabel()}, but cannot run here (${srvFallback.reason.replace(/\.$/, '')}). Move this task to ${serverLabel()} (⌘K → Run this task on…) to go on now, or switch the account or provider (⇧A).`
+          : `${outcome.limit.text} Switch the account or provider (⇧A) to go on.`,
+    });
     updateTask(taskId, { status: 'input', pending: 'limit', limitResetsAt: outcome.limit.resetsAt, limitLogin: loginFailed && !noModel, limitNoModel: noModel, limitSignedOut: !!outcome.limit.signedOut && !noModel });
     run.keepFresh = true;
     goOn();
@@ -4798,7 +4853,13 @@ async function settleTurn(taskId: string, run: Run) {
       // Skips the failed provider for good, and ends an in-flight-credit series before it (its timer, resumeOnFallback).
       updateTask(taskId, { providerRetryAt: { ...task.providerRetryAt, [from.id]: null }, status: 'input', pending: 'limit', limitResetsAt: null, limitFailed: from.name });
       transientTries.delete(taskId);
-      addEvent(taskId, { kind: 'status', text: `${from.name} could not finish the turn: ${reason} Taskdesk goes on when another subscription has room.` });
+      const srvFallback = serverOnlyFallback(task, from.id);
+      addEvent(taskId, {
+        kind: 'status',
+        text: srvFallback
+          ? `${from.name} could not finish the turn: ${reason} ${srvFallback.provider.name} has room on ${serverLabel()}, but cannot run here (${srvFallback.reason.replace(/\.$/, '')}). Move this task to ${serverLabel()} (⌘K → Run this task on…) to go on now.`
+          : `${from.name} could not finish the turn: ${reason} Taskdesk goes on when another subscription has room.`,
+      });
       run.keepFresh = true;
       goOn();
       report(outcome.error);

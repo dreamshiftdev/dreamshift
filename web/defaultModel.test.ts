@@ -11,6 +11,7 @@ import {
   parseSavedDefault,
   resolveSessionModel,
   serializeSavedDefault,
+  serverOnlyFallbacks,
 } from './defaultModel.ts';
 
 test('saved default round-trip and validation', () => {
@@ -176,5 +177,22 @@ test('fallbacks on another place skip server-only and local providers (#1551)', 
   // Antigravity runs on the person's computer too, so it is the free offer there; without it, the credit ones.
   const credit = providers.filter((p) => p.id !== 'antigravity');
   assert.deepEqual(creditFallbacks(credit, undefined, now, true).map((p) => p.id), ['openrouter', 'remote-custom'], 'without caps a provider is not offered elsewhere');
+
+  // A provider that has a place-specific problem (e.g. Antigravity not signed in on the Mac) is not offered directly
+  // on that place, and is instead surfaced by serverOnlyFallbacks with the exact reason.
+  const agyNotSignedInOnMac = providers.map((p) =>
+    p.id === 'antigravity' ? { ...p, places: { 'my-mac': 'Google Antigravity is not signed in on Mac: sign in there.' } } : p,
+  );
+  assert.deepEqual(freeFallbacks(agyNotSignedInOnMac, undefined, now, 'my-mac'), []);
+  assert.deepEqual(
+    serverOnlyFallbacks(agyNotSignedInOnMac, undefined, 'my-mac', now).map((x) => ({ id: x.provider.id, reason: x.reason })),
+    [
+      { id: 'codex-plan', reason: null },
+      { id: 'antigravity', reason: 'Google Antigravity is not signed in on Mac: sign in there.' },
+      { id: 'ollama', reason: null },
+    ],
+  );
+  assert.deepEqual(serverOnlyFallbacks(agyNotSignedInOnMac, undefined, 'mac', now), []);
+  assert.deepEqual(serverOnlyFallbacks(agyNotSignedInOnMac, undefined, undefined, now), []);
 });
 

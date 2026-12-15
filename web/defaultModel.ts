@@ -104,7 +104,7 @@ export function createModelFields(picked: ModelPick | null, defaultModel: ModelP
   return { model: m.model, provider: m.provider };
 }
 
-type FallbackProvider = Pick<ProviderStatus, 'id' | 'kind' | 'name' | 'ready' | 'status' | 'baseUrl' | 'limitedUntil' | 'usage' | 'caps'> & { accountIds?: string[] };
+type FallbackProvider = Pick<ProviderStatus, 'id' | 'kind' | 'name' | 'ready' | 'status' | 'baseUrl' | 'limitedUntil' | 'usage' | 'caps' | 'places'> & { accountIds?: string[] };
 
 const providerExhausted = (p: FallbackProvider, now: number) =>
   (!!p.limitedUntil && p.limitedUntil > now) || !!p.usage?.some((u) => u.pct >= 100 && (!u.resetsAt || u.resetsAt > now));
@@ -118,25 +118,50 @@ const LOCAL_URL = /^https?:\/\/(127\.0\.0\.1|localhost|\[::1\])(?::\d+)?(?:\/|$)
  *  engine's caps (server/engines.ts) say so, and it does not listen on an address of this machine only. */
 const runsElsewhere = (p: FallbackProvider) => !!p.caps?.elsewhere && !(p.baseUrl && LOCAL_URL.test(p.baseUrl.trim()));
 
+/** Why `p` cannot run on `away` (true = any non-server place, or a specific place id like `my-mac`), or null when it can. */
+const awayProblem = (p: FallbackProvider, away: boolean | string): string | null => {
+  if (!away || away === 'mac') return null;
+  if (typeof away === 'string' && p.places?.[away]) return p.places[away];
+  if (!runsElsewhere(p)) return '';
+  return null;
+};
+
 /** Ready, non-exhausted resetting/flat-rate providers other than Claude and `current` (Codex plan, Antigravity, local). */
-export function freeFallbacks(providers: FallbackProvider[], current: string | undefined, now = Date.now(), away = false): FallbackProvider[] {
+export function freeFallbacks(providers: FallbackProvider[], current: string | undefined, now = Date.now(), away: boolean | string = false): FallbackProvider[] {
   // A task on one of an agent's accounts (`codex-3`) is on that agent: it is never offered to itself.
   const cur = agentIdOf(current, providers);
   const rank = (k: ProviderKind) => (k === 'codex' ? 0 : k === 'antigravity' ? 1 : 2);
   return providers
-    .filter((p) => p.id !== cur && p.kind !== 'claude' && p.ready && !providerExhausted(p, now) && !isCreditProvider(p) && (!away || runsElsewhere(p)))
+    .filter((p) => p.id !== cur && p.kind !== 'claude' && p.ready && !providerExhausted(p, now) && !isCreditProvider(p) && awayProblem(p, away) === null)
     .sort((a, b) => rank(a.kind) - rank(b.kind));
+}
+
+/** Ready, non-exhausted resetting/flat-rate providers that can run on the server but NOT on `place` (e.g. Antigravity
+ *  not signed in on the Mac), with the place-specific reason when known. */
+export function serverOnlyFallbacks(
+  providers: FallbackProvider[],
+  current: string | undefined,
+  place: string | undefined,
+  now = Date.now(),
+): { provider: FallbackProvider; reason: string | null }[] {
+  if (!place || place === 'mac') return [];
+  const cur = agentIdOf(current, providers);
+  const rank = (k: ProviderKind) => (k === 'codex' ? 0 : k === 'antigravity' ? 1 : 2);
+  return providers
+    .filter((p) => p.id !== cur && p.kind !== 'claude' && p.ready && !providerExhausted(p, now) && !isCreditProvider(p) && awayProblem(p, place) !== null)
+    .sort((a, b) => rank(a.kind) - rank(b.kind))
+    .map((p) => ({ provider: p, reason: p.places?.[place] ?? null }));
 }
 
 /** Ready, non-limited pay-per-use providers the person can click to continue a limited task.
  * Only offered once no resetting/flat-rate fallback (Codex plan, Antigravity, local) is available. */
-export function creditFallbacks(providers: FallbackProvider[], current: string | undefined, now = Date.now(), away = false): FallbackProvider[] {
+export function creditFallbacks(providers: FallbackProvider[], current: string | undefined, now = Date.now(), away: boolean | string = false): FallbackProvider[] {
   if (freeFallbacks(providers, current, now, away).length > 0) return [];
   // A task on one of an agent's accounts (`codex-3`) is on that agent: it is never offered to itself.
   const cur = agentIdOf(current, providers);
   const rank = (k: ProviderKind) => (k === 'openrouter' ? 0 : k === 'anthropic' ? 1 : 2);
   return providers
-    .filter((p) => p.id !== cur && p.ready && !providerExhausted(p, now) && isCreditProvider(p) && (!away || runsElsewhere(p)))
+    .filter((p) => p.id !== cur && p.ready && !providerExhausted(p, now) && isCreditProvider(p) && awayProblem(p, away) === null)
     .sort((a, b) => rank(a.kind) - rank(b.kind));
 }
 

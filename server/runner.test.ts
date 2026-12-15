@@ -1747,3 +1747,24 @@ test('Codex leaves out the connectors the person\'s own Codex loads, listed once
   assert.equal(cachedServerNames(cache, 't1', 's1'), own);
   assert.equal(cachedServerNames(cache, 't1', 's2'), undefined);
 });
+
+test('serverOnlyFallback finds a ready server-only subscription for a Mac task and explains why it cannot run there', async () => {
+  const { serverOnlyFallback } = await import('./runner.ts');
+  fs.writeFileSync(path.join(data, 'providers.json'), JSON.stringify([
+    { id: 'codex-fb', kind: 'codex', name: 'OpenAI Codex', key: 'OPENAI_API_KEY', models: [''] },
+  ]));
+  pairSamsMac();
+  process.env.TASKDESK_CODEX_SYSTEM_CHECK = process.execPath;
+  try {
+    const res = serverOnlyFallback({ place: 'my-mac', owner: 'sam' }, 'claude');
+    assert.ok(res, 'finds codex-fb as a server-only fallback');
+    assert.equal(res.provider.id, 'codex-fb');
+    assert.match(res.reason, /runs only on|not signed in|cannot run/i);
+    assert.equal(serverOnlyFallback({ place: undefined, owner: 'sam' }, 'claude'), null, 'not needed when already on the server');
+    assert.equal(serverOnlyFallback({ place: 'my-mac', owner: 'sam', incognito: true }, 'claude'), null, 'incognito tasks never move');
+  } finally {
+    fs.rmSync(path.join(data, 'providers.json'), { force: true });
+    fs.rmSync(path.join(data, 'mac.json'), { force: true });
+    delete process.env.TASKDESK_CODEX_SYSTEM_CHECK;
+  }
+});

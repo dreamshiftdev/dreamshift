@@ -249,6 +249,12 @@ export const DE_CHAT: Record<string, string> = {
   'Switched to {name}': 'Gewechselt zu {name}',
   'Switching to {name}…': 'Wechsle zu {name}…',
   'Continue on {name}': 'Mit {name} weitermachen',
+  '{provider} has room on the server, but cannot run here ({reason}). Move this task to the server to go on now.':
+    '{provider} hat auf dem Server Luft, läuft hier aber nicht ({reason}). Verschiebe diese Aufgabe auf den Server, um direkt weiterzumachen.',
+  '{provider} has room on the server, but runs only on the server. Move this task to the server to go on now.':
+    '{provider} hat auf dem Server Luft, läuft aber nur auf dem Server. Verschiebe diese Aufgabe auf den Server, um direkt weiterzumachen.',
+  'Moving to server…': 'Verschiebe auf den Server…',
+  'Move to server & continue on {name}': 'Auf Server verschieben & mit {name} weitermachen',
   'Sign in again': 'Erneut anmelden',
   'Connect a model': 'Modell verbinden',
   'No AI model is connected yet. Connect one, then reply to go on.':

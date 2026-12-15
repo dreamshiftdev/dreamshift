@@ -45,7 +45,7 @@ import { LinkChoicePopup } from "./LinkChoice.tsx";
 import { Lightbox, isVideo, mediaSrc } from "./Lightbox.tsx";
 import { useModels } from "./Models.tsx";
 import { providerOf } from "./provideraccount.ts";
-import { creditBalance, creditFallbacks, freeFallbacks } from "./defaultModel.ts";
+import { creditBalance, creditFallbacks, freeFallbacks, serverOnlyFallbacks } from "./defaultModel.ts";
 import { Md, ago, duration, kTok, tildify } from "./md.tsx";
 import { MacCmd, NotRun, SiteLoginRequests } from "./Mac.tsx";
 import { HANDOVER_EVENT, handoverShown, proposalShown } from "./takeover.ts";
@@ -1557,10 +1557,14 @@ export function Chat(props: {
     setSwitchingTo(null);
   }, [task.id, task.pending, task.provider]);
   const canSwitchModel = task.pending === "limit" && task.status === "input" && !task.incognito && !task.limitLogin && canDo(task, "model");
-  const awayPlace = !!task.place && task.place !== "mac";
+  const awayPlace = task.place && task.place !== "mac" ? task.place : false;
   const freeOffers = useMemo(() => (canSwitchModel ? freeFallbacks(providers, task.provider, undefined, awayPlace) : []), [canSwitchModel, providers, task.provider, awayPlace]);
   const creditOffers = useMemo(() => (canSwitchModel ? creditFallbacks(providers, task.provider, undefined, awayPlace) : []), [canSwitchModel, providers, task.provider, awayPlace]);
   const fallbackOffers = freeOffers.length > 0 ? freeOffers : creditOffers;
+  const serverOffers = useMemo(
+    () => (canSwitchModel && awayPlace && fallbackOffers.length === 0 ? serverOnlyFallbacks(providers, task.provider, awayPlace) : []),
+    [canSwitchModel, awayPlace, fallbackOffers.length, providers, task.provider],
+  );
   const currentProviderName = useMemo(
     () => providerOf(task.provider, providers)?.name ?? (task.provider || "Claude"),
     [providers, task.provider],
@@ -2976,6 +2980,10 @@ export function Chat(props: {
                   ? tr("The Claude login expired. Sign in again (or switch the account), then reply to go on.")
                   : task.limitRemoved
                   ? tr("{provider} was removed. Pick another model to go on.", { provider: task.limitRemoved })
+                  : serverOffers.length > 0
+                  ? serverOffers[0].reason
+                    ? tr("{provider} has room on the server, but cannot run here ({reason}). Move this task to the server to go on now.", { provider: serverOffers[0].provider.name, reason: serverOffers[0].reason.replace(/\.$/, "") })
+                    : tr("{provider} has room on the server, but runs only on the server. Move this task to the server to go on now.", { provider: serverOffers[0].provider.name })
                   : task.limitFailed
                   ? tr("{provider} could not finish the turn. Taskdesk goes on when another subscription has room.", { provider: task.limitFailed })
                   : creditOffers.length > 0
@@ -3010,8 +3018,24 @@ export function Chat(props: {
                     </Button>
                   );
                 })}
+                {serverOffers.length > 0 && canDo(task, "place") && serverOffers.map(({ provider: p }, i) => (
+                  <Button
+                    key={`srv-${p.id}`}
+                    variant={i === 0 ? "primary" : "outline"}
+                    disabled={switchingTo !== null}
+                    onClick={() => {
+                      setSwitchingTo(p.id);
+                      void api.setModel(task.id, p.id, "", "mac").catch((e) => {
+                        setSwitchingTo(null);
+                        flashNote((e as Error).message);
+                      });
+                    }}
+                  >
+                    {switchingTo === p.id ? tr("Moving to server…") : tr("Move to server & continue on {name}", { name: p.name })}
+                  </Button>
+                ))}
                 <Button
-                  variant={fallbackOffers.length > 0 ? "outline" : "primary"}
+                  variant={fallbackOffers.length > 0 || (serverOffers.length > 0 && canDo(task, "place")) ? "outline" : "primary"}
                   disabled={switchingTo !== null}
                   onClick={props.onSwitchAccount}
                   kbd="⇧A"

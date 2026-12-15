@@ -22,7 +22,7 @@ import { listAccounts } from '../accounts.ts';
 import { folders, gitInfoAs } from './system.ts';
 import { FileError, allFiles, changesOf, grepFiles, readPath, writePath } from '../taskfiles.ts';
 import { jobZone, personZone, timeLabel, zoneOrNull } from '../cronzone.ts';
-import { askSmall, nextCron, stateFileOf, cancelQueued, runJobNow, sendNow, setTaskRouteMode, forkAt, handoverNote, laterTitle, renameForLater, rewind, rewindPreview, retryVoiceMessage, cancelVoiceMessage, send, startHeld, stop, takeUnread, isRunning, summarize, transcript, HANDOVER_CHARS, backOf } from '../runner.ts';
+import { askSmall, nextCron, stateFileOf, cancelQueued, runJobNow, sendNow, setTaskRouteMode, forkAt, handoverNote, laterTitle, renameForLater, rewind, rewindPreview, retryVoiceMessage, cancelVoiceMessage, send, startHeld, stop, takeUnread, isRunning, summarize, transcript, HANDOVER_CHARS, backOf, resumeOnFallback } from '../runner.ts';
 import { ownerName } from '../tools.ts';
 import { baseIdOf, elsewhereProblem, engineOf, getProvider, runsElsewhere, inferProvider, listProviders, providerModels, providerStatus, label as modelLabel } from '../providers.ts';
 import { hubName, isServer } from '../mode.ts';
@@ -1373,7 +1373,11 @@ export function register(router: Router) {
           const p = getProvider(want);
           const noIncog = task.incognito ? (unsupported(engineOf(p), 'incognito', p.name) ?? incognitoEngineProblem(engineOf(p), p.name)) : null;
           if (noIncog) return json(res, 400, { error: noIncog });
-          if (task.place && task.place !== 'mac') {
+          const moveToServer = body.place === 'mac' && !!task.place && task.place !== 'mac';
+          if (moveToServer) {
+            if (task.incognito) return json(res, 400, { error: INCOGNITO_ONLY_HERE });
+            if (!can(ctx, task, 'place')) return json(res, 403, { error: 'You cannot move this task to another place.' });
+          } else if (task.place && task.place !== 'mac') {
             const place = getPlace(task.place, task.owner ?? currentPerson());
             const placeName = place.id === task.place ? place.name : task.place;
             const elsewhere = elsewhereProblem(p, placeName, hubName(), isRemote(place)) ?? (place.mac ? macAgentProblem(p, task.owner ?? currentPerson()) : null);
@@ -1381,6 +1385,10 @@ export function register(router: Router) {
           }
           const model = await modelFor(p, body.model);
           if (model === null) return json(res, 400, { error: `Pick a model for ${p.name} first.` });
+          if (moveToServer) {
+            updateTask(task.id, { place: undefined, macWait: null });
+            activity(task.id, 'place', `Moved to ${getPlace('mac').name}${isRunning(task.id) ? ' from the next message' : ''}`, { by: byOf(ctx, task.id) });
+          }
           // A move at a usage limit is for the limit only: the task goes back to the subscription it left once that has room (backOf, as the automatic moves).
           const leaving = getProvider(current);
           const until = task.pending === 'limit' && leaving.kind === 'claude' && !isServer() ? (task.limitResetsAt ?? Date.now() + 3_600_000) : undefined;
@@ -1520,7 +1528,8 @@ export function register(router: Router) {
           }
           updateTask(task.id, { place: p.id === 'mac' ? undefined : p.id });
           activity(task.id, 'place', `Moved to ${p.name}${isRunning(task.id) ? ' from the next message' : ''}`, { by: byOf(ctx, task.id) });
-          // Every place runs with this Mac's account, so a move does not help at a usage limit: the task still waits.
+          // Moving a limited task back to this server may unlock a server-only subscription (e.g. Antigravity not signed in on the Mac).
+          if (p.id === 'mac' && task.pending === 'limit' && !isRunning(task.id)) void resumeOnFallback();
           return json(res, 200, { ok: true, place: p.id });
         }
         if (action === 'start-now') {
