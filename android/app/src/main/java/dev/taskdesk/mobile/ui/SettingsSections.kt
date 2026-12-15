@@ -359,12 +359,12 @@ internal fun MemoryPage(call: SettingsCall, offline: Boolean, onBack: () -> Unit
         }
 
         Head(tr(M.ADVANCED))
-        LabeledRow(tr(M.IMPORT), tr("Bring in what Claude Code saved in its own memory folders (also runs every 6 hours)")) {
+        LabeledRow(tr(M.IMPORT), tr("Bring in what Claude Code, Codex and Antigravity kept in their own memories (also runs every 6 hours)")) {
             OutlinedButton(onClick = {
                 busy = true
                 scope.launch {
                     runCatching { call.send<MemoryImport>("/api/memory/import") }
-                        .onSuccess { r -> val k = r.imported.size + r.updated.size; note = Note(true, if (k == 0) tr("Nothing new in Claude Code's memory.") else if (k == 1) tr("{n} note from Claude Code imported.", "n" to k) else tr("{n} notes from Claude Code imported.", "n" to k)); load() }
+                        .onSuccess { r -> val k = r.imported.size + r.updated.size; note = Note(true, if (k == 0) tr("Nothing new in the models' own memories.") else if (k == 1) tr("{n} note imported from the models' own memories.", "n" to k) else tr("{n} notes imported from the models' own memories.", "n" to k)); load() }
                         .onFailure { note = failed(it) }
                     busy = false
                 }
@@ -1127,11 +1127,21 @@ private fun SecretDetail(call: SettingsCall, r: SecretRow, devices: Boolean, off
                 Button(onClick = { replacing = true }, enabled = !offline) { Text(tr("Replace")) }
             }
             Box(Modifier.weight(1f))
-            if (r.missing != true) TextButton(onClick = {
-                if (!drop) drop = true
-                else act("delete") { call("/api/secrets/delete", "POST", mapOf("name" to r.name, "service" to svc)); onNote(Note(true, tr("{name} deleted (in the archive of its vault).", "name" to r.name))); onClose(); reload() }
-            }, enabled = busy == null && !offline) { Text(if (drop) tr("Click again to delete") else tr("Delete"), color = if (drop) LocalPalette.current.danger else LocalPalette.current.ink) }
+            if (r.missing != true) TextButton(onClick = { drop = true }, enabled = busy == null && !offline) { Text(tr("Delete")) }
         }
+        // Delete asks first in a dialog (the web's confirm dialog): Cancel or the red Delete.
+        if (drop) AlertDialog(
+            onDismissRequest = { drop = false },
+            title = { Text(tr("Delete {name}?", "name" to r.name)) },
+            text = { Text(tr("Agents can no longer use it. It stays in the archive of its vault.")) },
+            confirmButton = {
+                TextButton(onClick = {
+                    drop = false
+                    act("delete") { call("/api/secrets/delete", "POST", mapOf("name" to r.name, "service" to svc)); onNote(Note(true, tr("{name} deleted (in the archive of its vault).", "name" to r.name))); onClose(); reload() }
+                }) { Text(tr("Delete"), color = LocalPalette.current.danger) }
+            },
+            dismissButton = { TextButton(onClick = { drop = false }) { Text(tr("Cancel")) } },
+        )
         if (r.missing == true) SetFoot(tr("Connectors that need it connect once it is stored"))
         Divider()
     }
@@ -1251,7 +1261,7 @@ internal fun siteOf(text: String): String {
 }
 
 /**
- * Settings › Agent browser (web AgentBrowserPage): on a server the live view (the app's own, the Browser tab), one row
+ * Settings › Agent browser (web AgentBrowserPage): on a server the live view (the app's own, also behind the Chats screen's globe), one row
  * that opens Network exit per site (its own page, like the web's `browser-sites`) and the sites signed out after each
  * task (only an admin changes the two lists); with a paired computer, Your Chrome there (the Taskdesk extension, and
  * retrying failed browser steps on the computer). `server` false: a single computer, only Your Chrome.

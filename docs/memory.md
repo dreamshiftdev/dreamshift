@@ -54,15 +54,22 @@ The four tools are taskdesk tools (`server/tools.ts`), so every engine has them,
 
 A forgotten note goes to `.trash/` (restore in Settings › Memory; the last 200 for 180 days) and leaves a tombstone in `.tombstones.json`. A restored note gets a time newer than its tombstone, so the sync keeps it and brings it back on the other side too.
 
-## Claude Code's own memory comes in
+## Each model's own memory comes in
 
-Claude Code keeps memory of its own in `~/.claude/memory`, in `autoMemoryDirectory` and in every project's `~/.claude/projects/<project>/memory`. Taskdesk imports them into the store at start, every 6 hours, before every sync from the person's computer, and with Import from Claude Code (Settings › Memory, `POST /api/memory/import`):
+Claude Code keeps memory of its own in `~/.claude/memory`, in `autoMemoryDirectory` and in every project's `~/.claude/projects/<project>/memory`. Taskdesk imports them into the store at start, every 6 hours, before every sync from the person's computer, and with Import the models' own memories (Settings › Memory, `POST /api/memory/import`), together with Codex's and Antigravity's (below):
 
 - a note that is new or changed since the last import comes in (`.imported.json` keeps what came in and which file each note came from); a note from a project's folder says which project in its `source` and is scoped to that folder (`project`, when the folder still exists), so it only shows there;
 - two folders with a note of the same name (two projects' `user_role.md`) keep both: the second one comes in as `<name>--<project>`;
 - the newer copy wins when the store has the same name from the same place (the older one goes to the trash); a note the store forgot after it last changed stays forgotten;
 - a note with a secret (a key, token or password written out) never comes in: the store goes to every model, Claude Code's own folder only to Anthropic. `lint.secrets` names such notes in the store (Claude Code can write them natively), and the nightly run takes the secret out;
 - Claude Code outside Taskdesk (a terminal) is pointed at the store too: `~/.claude/settings.json` gets `autoMemoryDirectory: ~/.taskdesk/memory` (or `TASKDESK_MEMORY_DIR`), only when it was unset or one of Claude Code's own folders (never a folder the person chose; the file before is kept as `settings.json.before-taskdesk-memory`; a settings file that is a link stays a link, the change goes to the file it points at). Only the service does this, by the person's mode; the sync from the computer only imports.
+
+Codex and Antigravity come in the same way (`importOthers` in `kit/lib/memstore.mjs`; same state file, tombstones, secret check and "newer wins"), so the three models are treated alike. Neither keeps notes in the store's format, so each item becomes one note:
+
+- **Codex** (its memories feature, off by default in Codex): `$CODEX_HOME` (else `~/.codex`) `/memories_v2/` or `/memories/`. Each `# Task Group:` of its `MEMORY.md` becomes a `project` note `codex-<title>` (description: its `scope:` line; scoped to the `applies_to: cwd=` folder); the `## User Profile` and `## User preferences` sections of `memory_summary.md` and `MEMORY.md` become `codex-user-profile` (`user`) and `codex-user-preferences` (`feedback`). Its intake files (`raw_memories.md`, `rollout_summaries/`, the sqlite queue) stay out.
+- **Antigravity**: its Knowledge Items, `~/.gemini/antigravity/knowledge/<item>/` (and `~/.gemini/antigravity-cli/knowledge/` once the CLI keeps them): one `reference` note `antigravity-<title>` per item, description from `metadata.json` (`summary`, else `description` or the title), body the item's `artifacts/*.md`. Rules files (`GEMINI.md`, `AGENTS.md`) are instructions, not memory, and stay out like `CLAUDE.md`.
+
+Both formats are read defensively (Codex documents only the folders, Antigravity neither): an item that does not parse is skipped. A body over the store's limit is shortened.
 
 ## Modes
 

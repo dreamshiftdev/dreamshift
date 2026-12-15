@@ -143,6 +143,8 @@ export function FolderPicker({ folders, current, onPick, onClose }: { folders: F
 export type NewTask = {
   task: Task;
   text: string;
+  /** Only an explicit pick. The optimistic task uses "~" for Automatic too. */
+  folder?: string;
   create: () => Promise<Task>;
   /** started with a voice message: its bubble shows at once */
   voice?: VoiceMeta;
@@ -157,8 +159,8 @@ export function NewSession({ onCancel, onStart, waiting, onTake, developer = tru
   const [draft] = useState(() => openDraft(read(NEW_FILES) ? [] : waiting, initialProject));
   const nextDraft = waiting.find((d) => d !== draft);
   const [prompt, setPrompt] = useState(draft.text);
-  // Every new task starts on "Automatic"; a folder picked here is for this task only.
-  const [cwdPicked, setCwd] = useState(AUTO_FOLDER);
+  // A folder belongs to this draft. The next new task still starts on Automatic.
+  const [cwdPicked, setCwd] = useState(draft.folder ?? AUTO_FOLDER);
   // Developer off: always the automatic folder.
   const cwd = developer ? cwdPicked : AUTO_FOLDER;
   const startProject = initialProject ?? draft.project;
@@ -182,6 +184,8 @@ export function NewSession({ onCancel, onStart, waiting, onTake, developer = tru
   // The default for new tasks (⇧A, "New tasks use"; Automatic unless the person picked another). A model picked here is
   // for this task only: a pick of OpenRouter at a usage limit must not stay the default after the limit is over.
   const { models, providers, use: defaultModel, label: modelLabelOf } = useModels();
+  // The set-up providers in the app's order (Claude first): where an incognito task goes when its pick cannot run there.
+  const readyOrder = providers.filter((p) => p.ready).map((p) => p.id);
   const [picked, setPicked] = useState<Pick | null>(null);
   // Reasoning and the other options of the model (T3's picker; web/modeloptions.ts). null = this model's last picks.
   const [traits, setTraits] = useState<Traits | null>(null);
@@ -200,6 +204,7 @@ export function NewSession({ onCancel, onStart, waiting, onTake, developer = tru
   const [canIncognito, setCanIncognito] = useState(() => getCaps().incognito);
   const [incognitoOn, setIncognitoOn] = useState(false);
   const incognito = incognitoOn && canIncognito;
+  const folder = !incognito && cwd !== AUTO_FOLDER ? cwd : undefined;
   const [privateError, setPrivateError] = useState<string | null>(null);
   // Follows the live connection (api.ts setViewOnly), so an "Offline" refusal goes once Taskdesk is back.
   const [viewOnly, setViewOnlyState] = useState(isViewOnly);
@@ -207,7 +212,8 @@ export function NewSession({ onCancel, onStart, waiting, onTake, developer = tru
     setViewOnlyState(isViewOnly());
     return onViewOnly(setViewOnlyState);
   }, []);
-  const error = shownError(privateError ?? draft.error, viewOnly, VIEW_ONLY);
+  const folderChecked = !!draft.folder && (draft.folder !== folder || info !== null);
+  const error = shownError(privateError ?? draft.error, viewOnly, VIEW_ONLY, folderChecked);
   const textRef = useRef<HTMLTextAreaElement>(null);
   // Enter or R on the New task page while its text field lost focus (App's key handler sends it).
   useEffect(() => {
@@ -233,17 +239,32 @@ export function NewSession({ onCancel, onStart, waiting, onTake, developer = tru
     // Confirm the person's default model (fast settings read, no slow provider checks).
     void syncDefaultModel();
   }, []);
-  useEffect(() => saveDraft(prompt, project), [prompt, project]);
+  // A draft that waits from a start that may have gone through keeps its task id while its text is unchanged.
+  const sameStart = draft.id && prompt.trim() === draft.text.trim() ? draft.id : undefined;
+  useEffect(() => saveDraft(prompt, project, folder, sameStart), [prompt, project, folder, sameStart]);
   useEffect(() => {
     if (waiting.includes(draft)) onTake(draft);
   }, [draft, waiting, onTake]);
+  // Closing the picker also checks a folder picked again at the same path.
+  const pickingFolder = picker === 'folder';
   useEffect(() => {
-    if (!cwd || cwd === AUTO_FOLDER) return setInfo(null);
-    api
-      .folderInfo(cwd)
-      .then(setInfo)
-      .catch(() => setInfo(null));
-  }, [cwd]);
+    if (pickingFolder) return;
+    setInfo(null);
+    if (!folder) return;
+    let current = true;
+    const check = async () => {
+      const result = await api.folderInfo(folder).catch(() => null);
+      if (!current) return;
+      setInfo(result);
+      // The person may have switched away to restore the missing checkout.
+      if (!result?.exists) window.addEventListener('focus', check, { once: true });
+    };
+    void check();
+    return () => {
+      current = false;
+      window.removeEventListener('focus', check);
+    };
+  }, [folder, viewOnly, pickingFolder]);
 
   // The pickers open at the composer box (their frame), below it, as before.
   const composerRef = useRef<HTMLDivElement>(null);
@@ -330,8 +351,10 @@ export function NewSession({ onCancel, onStart, waiting, onTake, developer = tru
       // Files are uploaded to the server; a private task must not take that way.
       if (files.items.length > 0) return setPrivateError(tr('A private task cannot take attachments yet: remove them, or turn Private off.'));
       // The Mac app starts it in the Mac's own Taskdesk (a folder of the same name under ~/Source there) and opens the private window.
+      // The private side has only Claude accounts (server/privatelogin.ts): a Claude pick stays, any other one runs on
+      // Automatic there, the normal order's first choice, not one fixed model.
       const pm = picked ?? defaultModel;
-      const task = { prompt: text, cwd, model: pm ? (pm.provider === 'claude' || isAutoPick(pm) ? pm.model : 'opus') : '' };
+      const task = { prompt: text, cwd, model: pm ? (pm.provider === 'claude' || isAutoPick(pm) ? pm.model : 'auto') : '' };
       const app = (window as Window & { taskdeskApp?: { privateTask?: (t: typeof task) => Promise<boolean> } }).taskdeskApp;
       // The desktop app's own call; an app from before it still takes the link.
       if (app?.privateTask) void app.privateTask(task);
@@ -346,8 +369,9 @@ export function NewSession({ onCancel, onStart, waiting, onTake, developer = tru
     if (cron && said) return setPrivateError(tr('A task that repeats needs written words: wait for the dictated text, or turn Repeat off.'));
     const take = takeWorking('new');
     // Incognito runs on a provider whose engine has a box (caps.incognito).
-    const useModel = resolveSessionModel(picked, defaultModel, incognito, incognitoOk);
-    const id = newTaskId();
+    const useModel = resolveSessionModel(picked, defaultModel, incognito, incognitoOk, readyOrder);
+    // Start again on a draft whose start may have gone through: the same id, so the service never starts it twice (#2973).
+    const id = sameStart ?? newTaskId();
     const compose = files.settled();
     const now = Date.now();
     const firstLine = promptFirstLine(text);
@@ -371,7 +395,7 @@ export function NewSession({ onCancel, onStart, waiting, onTake, developer = tru
       updatedAt: now,
       queue: [],
     };
-    const modelFields = createModelFields(picked, defaultModel, incognito, incognitoOk);
+    const modelFields = createModelFields(picked, defaultModel, incognito, incognitoOk, readyOrder);
     const pickedTraits = shownModel && !isAutoPick(shownModel) ? validTraits(optionsOf(models, providers, shownModel), traits ?? stickyTraits(shownModel)) : {};
     if (Object.keys(pickedTraits).length) Object.assign(modelFields, { traits: pickedTraits });
     const about = cutLine(firstLine, 120);
@@ -383,12 +407,11 @@ export function NewSession({ onCancel, onStart, waiting, onTake, developer = tru
       write('last-place', placeId);
     }
     saveDraft();
+    const start = { task, text, folder, ...(project && !incognito ? { project, projectId } : {}) };
     if (take) {
       setPrompt('');
       onStart({
-        task,
-        text,
-        ...(project && !incognito ? { project, projectId } : {}),
+        ...start,
         voice: { id: 'local', seconds: take?.seconds ?? 0, state: 'pending', asText: true },
         // With Taskdesk transcribing, the service waits for the text (voiceText); with Apple Speech here, the app does.
         create: async () => {
@@ -401,7 +424,7 @@ export function NewSession({ onCancel, onStart, waiting, onTake, developer = tru
       });
       return;
     }
-    onStart({ task, text, ...(project && !incognito ? { project, projectId } : {}), create: async () => api.create({ ...body, prompt: await compose(text) }) });
+    onStart({ ...start, create: async () => api.create({ ...body, prompt: await compose(text) }) });
   };
 
   const submitRef = useRef(submit);
@@ -430,7 +453,7 @@ export function NewSession({ onCancel, onStart, waiting, onTake, developer = tru
     ...(getCaps().bots && !incognito && !privateOn ? [{ id: 'bot', icon: I.user, title: tr('Hire a Bot'), sub: tr('A teammate with a job and its own schedule · ⇧N'), run: () => { location.hash = '#/bots/new'; } }] : []),
   ];
 
-  const shownModel = resolveSessionModel(picked, defaultModel, incognito, incognitoOk);
+  const shownModel = resolveSessionModel(picked, defaultModel, incognito, incognitoOk, readyOrder);
   const shownTraits = shownModel && !isAutoPick(shownModel) ? traits ?? stickyTraits(shownModel) : {};
   const shownDetail = shownModel ? triggerDetail(optionsOf(models, providers, shownModel), shownTraits) : '';
   const modelLabel = shownModel ? `${modelLabelOf(shownModel)}${shownDetail ? ` · ${tr(shownDetail)}` : ''}` : tr('Model');
@@ -737,6 +760,7 @@ export function NewSession({ onCancel, onStart, waiting, onTake, developer = tru
                         models={models}
                         providers={providers}
                         incognito={incognito}
+                        place={place ?? undefined}
                         current={shownModel ?? AUTO_PICK}
                         auto
                         docked

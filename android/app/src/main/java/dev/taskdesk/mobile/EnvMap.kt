@@ -8,9 +8,9 @@ import kotlin.math.ceil
  * Settings › Environments (ui/DevicesScreen.kt, ui/EnvMapView.kt): the pure parts, a port of web/envmap.ts. The web
  * (envmap.test.ts), the iPhone (EnvMapTests) and EnvMapTest run the same cases, web/envmap.cases.json: change them
  * together. One list of every machine the person has: the server, their computers and phones on the Taskdesk network,
- * and the machines agents reach over SSH. The map draws the Taskdesk network as one soft area around this device and
- * everything in it; an SSH environment sits outside it, its line marked "SSH". The list under the map groups the same
- * devices. Kinds, states and places are the web's words ("server", "working", "net", …), so the cases compare as they are.
+ * and the machines agents reach over SSH. The map centres the Taskdesk service host inside the network area. An SSH
+ * environment sits outside it with an "SSH" line. The list under the map groups the same devices. Kinds, states and
+ * places are the web's words ("server", "working", "net", …), so the cases compare as they are.
  */
 object EnvMap {
     /** A server this device keeps in its list (the saved servers, ServerChoice). */
@@ -152,7 +152,7 @@ object EnvMap {
     data class Line(val id: String, val x1: Double, val y1: Double, val x2: Double, val y2: Double, val state: String)
     data class Pill(val id: String, val x: Double, val y: Double)
 
-    /** The world: its size, the network's area and label, each card's centre (`nodes`), the lines from this device and
+    /** The world: its size, the network's area and label, each card's centre (`nodes`), the connection lines and
      *  "SSH" on each line that leaves the area (`pills`). */
     data class MapLayout(
         val w: Double, val h: Double, val area: Area, val label: Pt, val cardW: Double, val cardH: Double,
@@ -162,19 +162,17 @@ object EnvMap {
     const val CARD_H = 56.0
 
     /**
-     * Where everything goes. Wide (a desktop's settings pane, kept for the cases): this device in the middle of the area,
-     * servers and computers in a column on its left, phones on its right, the SSH machines outside on the right. Narrow
-     * (the phones): the devices in two columns, this device between the top and the bottom rows, the SSH machines below
-     * the area. The world scales to fit the view (fitView).
+     * The Taskdesk service host sits at the centre, with network devices in columns on either side.
+     * SSH environments sit outside the network area, on the right when wide and below when narrow.
      */
     fun layoutMap(devices: List<EnvDevice>, wide: Boolean): MapLayout {
-        val me = devices.find { it.me && it.where == "net" } ?: devices.find { it.me }
-        val inNet = devices.filter { it.where == "net" && it !== me }
+        val hub = devices.find { it.place == HUB }
+        val inNet = devices.filter { it.where == "net" && it !== hub }
         val seq = listOf("server", "computer", "phone").flatMap { k -> inNet.filter { it.kind == k } }
         val half = (seq.size + 1) / 2
         val left = seq.take(half)
         val right = seq.drop(half)
-        val ssh = devices.filter { it.where == "ssh" && it !== me }
+        val ssh = devices.filter { it.where == "ssh" }
         val rows = maxOf(1, left.size, right.size)
         val nodes = LinkedHashMap<String, Pt>()
         val lines = mutableListOf<Line>()
@@ -189,13 +187,13 @@ object EnvMap {
             val areaH = maxOf(144.0, span + 168, (ssh.size - 1) * 76 + CARD_H + 24)
             val c = Pt(316.0, 16 + areaH / 2)
             fun columnY(index: Int, count: Int) = c.y + (index - (count - 1) / 2.0) * spacing
-            // Three rows or more put a card level with this device: the columns move out to keep a gap.
+            // Three rows or more put a card level with the host: the columns move out to keep a gap.
             val (lx, rx) = if (rows > 2) 110.0 to 522.0 else 130.0 to 502.0
             left.forEachIndexed { i, d -> nodes[d.id] = Pt(lx, columnY(i, left.size)) }
             right.forEachIndexed { i, d -> nodes[d.id] = Pt(rx, columnY(i, right.size)) }
             val sTop = c.y - ((ssh.size - 1) * 76.0) / 2
             ssh.forEachIndexed { i, d -> nodes[d.id] = Pt(770.0, sTop + i * 76) }
-            if (me != null) nodes[me.id] = c
+            if (hub != null) nodes[hub.id] = c
             for (d in seq) line(d, c)
             for (d in ssh) {
                 val p = nodes.getValue(d.id)
@@ -212,7 +210,7 @@ object EnvMap {
         right.forEachIndexed { i, d -> nodes[d.id] = Pt(284.0, rowY(i)) }
         val areaBottom = maxOf(c.y, rowY(rows - 1)) + CARD_H / 2 + 8
         ssh.forEachIndexed { i, d -> nodes[d.id] = Pt(190.0, areaBottom + 67 + i * 76) }
-        if (me != null) nodes[me.id] = c
+        if (hub != null) nodes[hub.id] = c
         for (d in seq + ssh) line(d, c)
         ssh.firstOrNull()?.let { pills += Pill(it.id, c.x, areaBottom + 16) }
         val h = if (ssh.isNotEmpty()) nodes.getValue(ssh.last().id).y + 41 else areaBottom + 8

@@ -1,7 +1,7 @@
 // Settings › Environments (web/Environments.tsx): the pure parts, tested in envmap.test.ts with envmap.cases.json; the
 // iPhone (ios/Taskdesk/EnvMap.swift, EnvMapTests) and Android (android/…/EnvMap.kt, EnvMapTest) run the same cases.
 // One list of every machine you have: the server, your computers and phones on the Taskdesk network, and the machines
-// agents reach over SSH. The map draws the Taskdesk network as one soft area around this device and everything in it;
+// agents reach over SSH. The map draws the Taskdesk network as one area with the Taskdesk service host at its centre;
 // an SSH environment sits outside it, its line marked "SSH". The list under the map groups the same devices.
 
 /** A place where agents run, as GET /api/places has it (web/api.ts Place). */
@@ -171,20 +171,18 @@ export type MapLayout = {
 export const CARD_H = 56;
 
 /**
- * Where everything goes. Wide (a desktop's settings pane): this device in the middle of the area, servers and
- * computers in a column on its left, phones on its right, the SSH machines outside on the right. Narrow (under
- * 600 px, the phones): the devices in two columns, this device between the top and the bottom rows, the SSH
- * machines below the area. The world scales to fit the view (fitView).
+ * The Taskdesk service host sits at the centre, with network devices in columns on either side.
+ * SSH environments sit outside the network area, on the right when wide and below when narrow.
  */
 export function layoutMap(devices: EnvDevice[], wide: boolean): MapLayout {
-  const me = devices.find((d) => d.me && d.where === "net") ?? devices.find((d) => d.me);
-  const inNet = devices.filter((d) => d.where === "net" && d !== me);
+  const hub = devices.find((d) => d.place === HUB);
+  const inNet = devices.filter((d) => d.where === "net" && d !== hub);
   const order: EnvKind[] = ["server", "computer", "phone"];
   const seq = order.flatMap((k) => inNet.filter((d) => d.kind === k));
   const half = Math.ceil(seq.length / 2);
   const left = seq.slice(0, half);
   const right = seq.slice(half);
-  const ssh = devices.filter((d) => d.where === "ssh" && d !== me);
+  const ssh = devices.filter((d) => d.where === "ssh");
   const rows = Math.max(1, left.length, right.length);
   const nodes: Record<string, Pt> = {};
   const lines: MapLayout["lines"] = [];
@@ -199,13 +197,13 @@ export function layoutMap(devices: EnvDevice[], wide: boolean): MapLayout {
     const areaH = Math.max(144, span + 168, (ssh.length - 1) * 76 + CARD_H + 24);
     const c = { x: 316, y: 16 + areaH / 2 };
     const columnY = (index: number, count: number) => c.y + (index - (count - 1) / 2) * spacing;
-    // Three rows or more put a card level with this device: the columns move out to keep a gap.
+    // Three rows or more put a card level with the host: the columns move out to keep a gap.
     const [lx, rx] = rows > 2 ? [110, 522] : [130, 502];
     left.forEach((d, i) => (nodes[d.id] = { x: lx, y: columnY(i, left.length) }));
     right.forEach((d, i) => (nodes[d.id] = { x: rx, y: columnY(i, right.length) }));
     const sTop = c.y - ((ssh.length - 1) * 76) / 2;
     ssh.forEach((d, i) => (nodes[d.id] = { x: 770, y: sTop + i * 76 }));
-    if (me) nodes[me.id] = c;
+    if (hub) nodes[hub.id] = c;
     for (const d of seq) line(d, c);
     for (const d of ssh) {
       const p = nodes[d.id];
@@ -223,7 +221,7 @@ export function layoutMap(devices: EnvDevice[], wide: boolean): MapLayout {
   right.forEach((d, i) => (nodes[d.id] = { x: 284, y: rowY(i) }));
   const areaBottom = Math.max(c.y, rowY(rows - 1)) + CARD_H / 2 + 8;
   ssh.forEach((d, i) => (nodes[d.id] = { x: 190, y: areaBottom + 67 + i * 76 }));
-  if (me) nodes[me.id] = c;
+  if (hub) nodes[hub.id] = c;
   for (const d of [...seq, ...ssh]) line(d, c);
   // The SSH cards share the same vertical connection in the narrow map.
   if (ssh.length) pills.push({ id: ssh[0].id, x: c.x, y: areaBottom + 16 });

@@ -120,3 +120,27 @@ test('cancelling a run is refused unless it is a named emergency', () => {
   assert.equal(cancelBlock({ tool_name: 'mcp__github__actions_run_trigger', tool_input: { method: 'rerun_workflow_run', run_id: 1 } }), null)
   assert.equal(cancelBlock({ tool_name: 'Read', tool_input: {} }), null)
 })
+
+test('merges by a full path, \\gh, -R before merge or the REST merge call are found too', () => {
+  const t = (command) => mergeTarget({ tool_name: 'Bash', tool_input: { command } })
+  assert.deepEqual(t('/usr/bin/gh pr merge 5'), { target: '5', repo: null })
+  assert.deepEqual(t('\\gh pr merge 5 --squash'), { target: '5', repo: null })
+  assert.deepEqual(t('sudo /usr/local/bin/gh pr merge 7 -R a/b'), { target: '7', repo: 'a/b' })
+  assert.deepEqual(t('gh pr -R o/r merge 5'), { target: '5', repo: 'o/r' })
+  assert.deepEqual(t('gh pr --repo=o/r merge 5 --squash'), { target: '5', repo: 'o/r' })
+  assert.deepEqual(t('bash -c "/usr/bin/gh pr merge 5"'), { target: '5', repo: null })
+  assert.deepEqual(t('gh api -X PUT repos/o/r/pulls/5/merge'), { target: '5', repo: 'o/r' })
+  assert.deepEqual(t('cd x && gh api --method PUT /repos/o/r/pulls/5/merge -f merge_method=squash'), { target: '5', repo: 'o/r' })
+  assert.deepEqual(t('curl -sS -X PUT -H "Authorization: Bearer $T" https://api.github.com/repos/o/r/pulls/5/merge'), { target: '5', repo: 'o/r' })
+  assert.deepEqual(t('curl https://api.github.com/repos/o/r/pulls/5/merge --request PUT'), { target: '5', repo: 'o/r' })
+  // Reads are no merges: a GET on the merge address, other PR calls, a grep for the words.
+  assert.equal(t('gh api repos/o/r/pulls/5/merge'), null)
+  assert.equal(t('gh api repos/o/r/pulls/5'), null)
+  assert.equal(t('gh api -X PUT repos/o/r/pulls/5/merges'), null)
+  assert.equal(t('gh pr view 5'), null)
+  assert.equal(t('git log | grep gh pr merge'), null)
+  assert.equal(t('ls ~/bin/gh'), null)
+  for (const c of ['/usr/bin/gh pr merge 5', '\\gh pr merge 5', 'gh pr -R o/r merge 5', 'gh api -X PUT repos/o/r/pulls/5/merge', 'curl -X PUT https://api.github.com/repos/o/r/pulls/5/merge']) {
+    assert.ok(levelBlock({ tool_name: 'Bash', tool_input: { command: c } }, '1'), c)
+  }
+})

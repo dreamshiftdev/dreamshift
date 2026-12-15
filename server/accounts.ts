@@ -6,13 +6,14 @@
 // /etc/taskdesk/env; each new Claude session gets the active one (serveraccounts.ts picks it and switches at a limit).
 // Multiplayer (server mode with people.json): the accounts are in a registry with owners (serveraccounts.ts), their
 // tokens in the token store (tokenstore.ts); loginFor(person, task) picks one per turn. See the end of this file.
-import { actingPerson } from './authz.ts';
+import { actingPerson, can } from './authz.ts';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { execFile, execFileSync } from 'node:child_process';
 import { cleanEnv } from './env.ts';
-import { caps, hubName, isServer } from './mode.ts';
+import { caps, isServer } from './mode.ts';
+import { serverLabel } from './servername.ts';
 import { type Person, getPerson, isMultiplayer, listPeople } from './people.ts';
 import type { Ctx } from './ctx.ts';
 import { listTasks } from './store.ts';
@@ -324,7 +325,7 @@ async function listServerAccounts(refresh = false): Promise<Account[]> {
     return {
       n: i + 1,
       email: a.email,
-      org: a.org || (accounts.length > 1 ? a.label.toLowerCase() : hubName()),
+      org: a.org || (accounts.length > 1 ? a.label.toLowerCase() : serverLabel()),
       plan: a.plan,
       active: a.id === active?.id,
       expired: !!state.rejected[a.id],
@@ -355,7 +356,7 @@ const hasRoom = (u: Usage) => !!(u.fiveHour || u.sevenDay) && [u.fiveHour, u.sev
  * minutes). One run at a time: two refreshes of one token would break the login. */
 export function listAccounts(refresh = false): Promise<Account[]> {
   if (isServer()) {
-    inflight ??= (srvAccounts().length ? listServerAccounts(refresh) : Promise.resolve([{ n: 1, email: 'server token', org: hubName(), plan: '', active: true, expired: true, usage: null, source: 'none' as const }])).finally(() => {
+    inflight ??= (srvAccounts().length ? listServerAccounts(refresh) : Promise.resolve([{ n: 1, email: 'server token', org: serverLabel(), plan: '', active: true, expired: true, usage: null, source: 'none' as const }])).finally(() => {
       inflight = null;
     });
     return inflight;
@@ -432,7 +433,7 @@ export function cliLogin(): { email: string; org: string; plan: string } | null 
   if (isServer()) {
     const { accounts, state } = srv();
     const a = activeOf(accounts, state);
-    return a ? { email: a.email, org: a.org || (accounts.length > 1 ? a.label.toLowerCase() : hubName()), plan: a.plan } : null;
+    return a ? { email: a.email, org: a.org || (accounts.length > 1 ? a.label.toLowerCase() : serverLabel()), plan: a.plan } : null;
   }
   const o = claudeJson().oauthAccount as { emailAddress?: string; organizationName?: string; planDisplayName?: string } | undefined;
   return o?.emailAddress ? { email: o.emailAddress, org: o.organizationName ?? '', plan: o.planDisplayName ?? '' } : null;
@@ -1238,7 +1239,9 @@ export async function listAccountsFor(ctx: Ctx, opts: { refresh?: boolean } = {}
   const askUsage = !/^(0|off|false|no)$/i.test(process.env.TASKDESK_ACCOUNT_USAGE ?? '');
   const checked = askUsage ? await checkAccounts(r, opts.refresh) : new Set<string>();
   const active = accountFor(person);
-  const working = listTasks().filter((t) => t.status === 'working' && t.account);
+  // Only the tasks the asker may read: someone else's Inbox conversation or WhatsApp chat is its owner's alone, and its
+  // title (a mail's subject) must not show here either (`can` in authz.ts, as `tasksFor` does for the list).
+  const working = listTasks().filter((t) => t.status === 'working' && t.account && can(ctx, t, 'read'));
   const order = person ? orderFor(r, person, accountOrderOf(person)).map((a) => a.id) : [];
   const hasTok = r.accounts.map((a) => !!tokenOf(a));
   return r.accounts.map((a, i) => {
@@ -1440,7 +1443,7 @@ export async function startAddAccount(ctx: Ctx, body: { account?: unknown; email
   let sharedWith: string[] = ['*'];
   if (opts.own) {
     owner = p.id;
-    sharedWith = ['*'];
+    sharedWith = [];
   } else if (body.owner !== undefined || body.sharedWith !== undefined) {
     if (!p.admin) throw new Forbidden('Only an admin can add an account for someone else or share it.');
     const o = str(body.owner).toLowerCase() || COMPANY;
@@ -1564,7 +1567,7 @@ export async function adoptMovedAccount(personId: string, a: { email: string; pl
   const r = registry();
   if (r.accounts.some((x) => x.id === id || x.email.toLowerCase() === email)) return 'known';
   writeToken(id, a.token.trim());
-  r.accounts.push({ id, label: id.toUpperCase().replace(/-/g, '_'), email, plan: String(a.plan ?? '').slice(0, 40), org: '', owner: personId, sharedWith: ['*'] });
+  r.accounts.push({ id, label: id.toUpperCase().replace(/-/g, '_'), email, plan: String(a.plan ?? '').slice(0, 40), org: '', owner: personId, sharedWith: [] });
   if (r.removed?.includes(id)) r.removed = r.removed.filter((x) => x !== id);
   regSave();
   return 'added';

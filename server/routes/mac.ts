@@ -8,7 +8,7 @@ import { answerPairing, forgetRefused, macAuto, macGuardShown, macLog, macStatus
 import { channelOf } from '../serverupdate.ts';
 import { macAgentStatus } from '../macagent.ts';
 import { ACTIONS } from '../macactions.ts';
-import { forgetMacPhone, setMacGuard, unpairQueued } from '../macguard.ts';
+import { forgetMacPhone, setMacGuard, setMacWindow, unpairQueued } from '../macguard.ts';
 import { removeMacKey } from '../sitelogins.ts';
 import { dismissAllOnMac } from '../loginsonmac.ts';
 import { closeComputer } from '../runner.ts';
@@ -24,7 +24,7 @@ function guardView(person: string | null) {
   const g = macGuardShown(person);
   if (!g) return null;
   const queued = unpairQueued(person);
-  return { on: g.on, paired: g.paired && !(queued && !g.live), live: g.live, setOnMac: !!info?.caps.includes('guard-set'), unpairQueued: queued };
+  return { on: g.on, paired: g.paired && !(queued && !g.live), live: g.live, setOnMac: !!info?.caps.includes('guard-set'), unpairQueued: queued, window: g.window ?? 120, setWindow: !!info?.caps.includes('guard-window') };
 }
 
 export function register(router: Router) {
@@ -42,6 +42,9 @@ export function register(router: Router) {
       // (an agent could otherwise pair a machine it controls as "your computer").
       const agent = ctx.actor.kind === 'agent' || !!ctx.via;
       if (agent && ((parts[2] === 'pairing' && body.allow === true) || (parts[2] === 'auto' && body.on === true))) return json(res, 403, { error: 'Only the person can do this, in Settings › Your computer.' });
+      // Turning the guard off and forgetting the phone weaken it: an agent never even asks the computer for them (the
+      // computer's Touch ID would still decide, but a dialog an agent raised must not be what the person confirms).
+      if (agent && parts[2] === 'guard' && (body.on === false || parts[3] === 'forget')) return json(res, 403, { error: 'Only the person can do this, in Settings › Your computer.' });
       if (parts[2] === 'pairing') {
         answerPairing(ctx.person, body.allow === true, typeof body.mac === 'string' ? body.mac : undefined);
         return json(res, 200, macStatus(ctx.person));
@@ -56,6 +59,13 @@ export function register(router: Router) {
       if (parts[2] === 'guard' && parts.length === 3) {
         if (typeof body.on !== 'boolean') return json(res, 400, { error: 'on must be true or false' });
         const r = await setMacGuard(ctx.person, body.on);
+        return json(res, r.ok ? 200 : 400, r.ok ? { ok: true, guard: guardView(ctx.person) } : { error: r.error ?? 'Not changed.' });
+      }
+      // How long one approval on the computer lasts: the person's own pick (a longer time weakens the guard).
+      if (parts[2] === 'guard' && parts[3] === 'window') {
+        if (agent) return json(res, 403, { error: 'Only the person can do this, in Settings › Your computer.' });
+        if (typeof body.minutes !== 'number') return json(res, 400, { error: 'minutes must be a number' });
+        const r = await setMacWindow(ctx.person, body.minutes);
         return json(res, r.ok ? 200 : 400, r.ok ? { ok: true, guard: guardView(ctx.person) } : { error: r.error ?? 'Not changed.' });
       }
       // Forget the paired iPhone on the Mac (Touch ID there): the server's copy of that pairing goes too.
