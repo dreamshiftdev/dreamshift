@@ -172,7 +172,7 @@
       { "title": "Website logins now", "on": ["web", "ios", "android"], "rows": [] },
       { "title": "Asks for an SMS code", "on": ["ios", "android"], "why": "approvals happen on the phone", "rows": [] },
       { "title": "SMS codes", "on": ["ios", "android"], "why": "approvals happen on the phone", "rows": [] },
-      { "title": "Fill in other apps", "on": ["android"], "why": "the phone's own autofill service", "rows": [] }
+      { "title": "Fill in other apps", "on": ["ios", "android"], "why": "the phone's own autofill service", "rows": [] }
     ],
     "secrets": [
       { "title": "", "rows": [
