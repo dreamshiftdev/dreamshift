@@ -39,7 +39,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import dev.taskdesk.mobile.RemindTimes
 import androidx.compose.ui.unit.dp
 import dev.taskdesk.mobile.Cards
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
@@ -175,7 +177,11 @@ fun OpenAskCard(card: ChatEvent, a: CardActions) {
         if (multi && ticked.isNotEmpty()) Button(onClick = { a.pick(card, ticked); ticked = emptyList() }) { Text(if (ticked.size == 1) tr("Send") else tr("Send {n}", "n" to ticked.size)) }
         val reminds = opts.indices.filter { opts[it].isRemind }
         if (reminds.isNotEmpty()) FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            reminds.forEach { i -> AssistChip(onClick = { a.remindOption(card, i) }, label = { Text(opts[i].label) }, leadingIcon = { Icon(Icons.Filled.Notifications, null, Modifier.size(16.dp)) }) }
+            reminds.forEach { i ->
+                val o = opts[i]
+                val tag = RemindTimes.preview(o.at, o.atMs) ?: o.label
+                AssistChip(onClick = { a.remindOption(card, i) }, label = { Text(tag) }, leadingIcon = { Icon(Icons.Filled.Notifications, null, Modifier.size(16.dp)) })
+            }
         }
         card.commands.orEmpty().forEachIndexed { i, c ->
             Row(
@@ -375,13 +381,20 @@ fun OpenDoneCard(card: ChatEvent, a: CardActions) {
         val remindMain = s.primary == null && s.remind.isNotEmpty()
         val chips = if (remindMain) s.remind.drop(1) else s.remind
         if (chips.isNotEmpty()) FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            chips.forEach { i -> AssistChip(onClick = { a.remindStep(i) }, label = { Text(steps[i].label) }, leadingIcon = { Icon(Icons.Filled.Notifications, null, Modifier.size(16.dp)) }) }
+            chips.forEach { i ->
+                val st = steps[i]
+                val tag = RemindTimes.preview(st.at, st.atMs) ?: st.label
+                AssistChip(onClick = { a.remindStep(i) }, label = { Text(tag) }, leadingIcon = { Icon(Icons.Filled.Notifications, null, Modifier.size(16.dp)) })
+            }
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        // Wrap between buttons first. At large font sizes the reminder itself can grow taller.
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             if (ticked.isNotEmpty()) Button(onClick = { a.next(card, ticked); ticked = emptyList() }) { Text(if (ticked.size == 1) tr("Go on") else tr("Go on with {n}", "n" to ticked.size)) }
             if (remindMain) Button(onClick = { a.remindStep(s.remind[0]) }) {
                 Icon(Icons.Filled.Notifications, null, Modifier.size(16.dp))
-                Text(" " + steps[s.remind[0]].label)
+                // The time the server read when the card went up ("Remind me tomorrow 9:00"), else the agent's label.
+                val first = steps[s.remind[0]]
+                Text(" " + (RemindTimes.preview(first.at, first.atMs)?.let { tr("Remind me {when}", "when" to it) } ?: first.label), textAlign = TextAlign.Center)
             }
             OutlinedButton(onClick = a.archive) { Text(tr("Archive##verb")) }
         }
