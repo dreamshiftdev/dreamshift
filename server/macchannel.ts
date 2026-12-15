@@ -895,7 +895,8 @@ function attach(ws: WebSocket, person: string | null, node: MacNode) {
       w?.(m as Record<string, unknown>);
       return;
     }
-    if (m.t === 'logins-local' && conn.ready) {
+    // logins-claim, logins-minted, logins-mint-failed: a sealed connector's mint request (loginsonmac.ts).
+    if ((m.t === 'logins-local' || m.t === 'logins-claim' || m.t === 'logins-minted' || m.t === 'logins-mint-failed') && conn.ready) {
       if (!isDefault()) return;
       loginsEvent(conn.person, m as Record<string, unknown>, conn.node.id);
       return;

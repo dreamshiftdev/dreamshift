@@ -248,6 +248,9 @@ class Api(private val pairing: Pairing) {
         if (seen["status"] == "304") return null to (seen["etag"] ?: etag)
         return json.decodeFromString(ListSerializer(TaskItem.serializer()), text) to seen["etag"]
     }
+    /** A notification may reference an archived task outside the pages loaded on this phone. */
+    suspend fun task(id: String): TaskItem = json.decodeFromString(TaskItem.serializer(), send("/api/tasks/${enc(id)}"))
+
     /** One page of the archive, newest first (`before`: the last page's `next`). */
     suspend fun archive(before: String? = null): ArchivePage =
         json.decodeFromString(ArchivePage.serializer(), send("/api/tasks/archive" + (before?.let { "?before=" + java.net.URLEncoder.encode(it, "UTF-8") } ?: "")))

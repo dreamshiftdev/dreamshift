@@ -401,6 +401,13 @@ struct DockDoneCard: View {
 /// is offered to sees it and answers it (Take it over / No); the owner and the rest of the team only see the activity
 /// row. The same rule as web/takeover.ts `proposalShown`; both run web/takeover.cases.json (TakeoverTests).
 enum Takeover {
+    /// A handover offered to `me` that waits for their answer (web/takeover.ts offeredToMe; takeover.cases.json
+    /// `offered`): it heads my list with its own mark.
+    static func offered(_ o: TaskItem.OwnerOffer?, status: String?, me: String?) -> Bool {
+        guard let me, let o else { return false }
+        return o.to == me && o.taken != true && status != "archived"
+    }
+
     /// The replies of the card's two buttons (server routes/tasks.ts answerProposal).
     static let yes = "takeover-yes"
     static let no = "takeover-no"
