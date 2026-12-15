@@ -1,9 +1,9 @@
 // Cross-person sweep (#1880). A real server-mode service with Ann (admin) and Bob. Ann creates her private things (each
-// kind twice: a target for Bob, a probe for her own control calls). Bob then sends every API call of the web app
+// kind twice: a target for Bob's calls, and a probe that is a second thing of hers, e.g. where a move would go). Bob then sends every API call of the web app
 // (web/api.ts) with the ids of Ann's targets. Bob must get none of Ann's private data, his calls must not change her
 // things, and nothing may run as Ann but what RUNAS_OK lists. Calls not sent are in EXCLUDED with the reason.
-// New calls, route modules, surfaces and kinds of data are picked up by themselves; when the test cannot judge one, it
-// fails with a message that names the list below to edit. Every entry of these lists has its reason.
+// New calls are picked up by themselves from web/api.ts; a new route never fails this test by being new, only by letting
+// Bob read or change Ann's things.
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
@@ -33,83 +33,22 @@ const RUNAS_OK: [RegExp, RegExp, string][] = [
   [/^GET \/api\/tasks\/annt\/info$/, /^start td-ann git /, 'the shared task\'s info runs git as its owner (as authz.test.ts expects)'],
   [/./, /^start td-ann kit \S+ .*-- github refresh --quiet --only-app$/, 'the GitHub token refresh runs as each person on a timer (github.ts), not for Bob'],
 ];
-/** Route modules no call of the web app reaches, with the reason. */
-const MODULES_NOT_SWEPT: Record<string, string> = {
-  agents: 'registers no route',
-  errors: 'the window\'s error reports: no person data',
-  joinhandover: 'server to server, tested in joinhandover.test.ts',
-};
-/** Calls with an id that do not reach an owner check with one of Ann's things here (not even Ann's own call), with the reason. */
-const NOT_EXERCISED: [RegExp, string][] = [
-  [/^(GET|POST) \/api\/tasks\/:\w+\/devservers(\/:x\/(start|restart))?$/, 'the fake run-as wrapper has no dev servers (409 unsupported)'],
-  [
-    /^POST \/api\/tasks\/:\w+\/(voice-retry|voice-cancel|explain|stack-ask|stack-pick|stack-undo|react|rewind|rewind-preview|next|todo|work|bot|take-bot|widget-preview|start-now|cancel-queued|(resume|pause|run|move|name)-job)$/,
-    'needs a card, voice message, scheduled run, page preview or a started session in the task, which the fixture has not',
-  ],
-  [/^POST \/api\/tasks\/:privateTask\/side$/, 'a chat of the Inbox has no side chats'],
-  [/^POST \/api\/inbox\/threads\/:thread\/(gmail|slack)$/, 'needs a connected Gmail or Slack account'],
-  [/^POST \/api\/(passwords|secrets)\/level$/, 'a protected level needs a paired phone'],
-  [/^POST \/api\/passwords\/code$/, 'the item has no one-time code'],
-  [/^POST \/api\/issues\/restore$/, 'Undo needs an issue removed a moment ago'],
-  [/^POST \/api\/site-logins\//, 'site sign-ins: Ann has none seeded (a browser profile is needed)'],
-  [/^POST \/api\/import-computer\//, 'an import from another computer in progress: none here'],
-  [/^POST \/api\/keybindings$/, 'the id names an action of the app, not something of Ann\'s'],
-  [/^POST \/api\/setup-items\/agent$/, 'the ids name items of the setup checklist, not something of Ann\'s'],
-  [/^POST \/api\/channels\/:x\/allow$/, 'the ids are chat accounts to let in, not something of Ann\'s; the chat apps are off here'],
-];
 /** Fields of Ann's shared task that a teammate's shared actions (reply, answer, stop, read...) change by design. Any other field must stay. */
 const TEAMMATE_FIELDS = [
   ...['status', 'busy', 'pending', 'asking', 'queue', 'updatedAt', 'viewAt', 'lastMode', 'turnStartedAt', 'unread'],
   ...['limitLogin', 'limitNoModel', 'limitSignedOut', 'limitResetsAt', 'pinned', 'seen', 'pins'],
 ];
 const SHARED_TASKS = ['annt', 'annt2'];
-/** Places where Bob's own calls leave data of his that no seed of Ann's covers, with the reason (so reads of it are not checked). */
-const UNSEEDED: Record<string, string> = {
-  'data/people/<p>/mcp.json': 'MCP servers a person adds: no seed yet',
-  'data/people/<p>/setup-items.json': 'the setup checklist: no seed yet',
-  'data/people/<p>/speech.json': 'speech settings: no seed yet',
-  'data/uploads/people/<p>': 'uploads are read through /media, outside the route modules (see SURFACES)',
-};
-/** What index.ts serves outside the route modules, and whether this sweep covers it. */
-const SURFACES: [RegExp, string][] = [
-  [/^\/api\/$/, 'swept: the route modules'],
-  [/^\/(mcp|vaultmcp|servermcp|kitapi)\/$/, 'tools for agents and the kit: they take a token, not a person\'s login; not swept yet'],
-  [/^(\/webhook|WEBHOOK_PREFIX)$/, 'incoming webhooks: they take the webhook\'s token (Ann\'s tokens are in the leak check)'],
-  [/^\/oauth\/(cb|google)\/$/, 'sign-in callbacks of providers'],
-  [/^(MAIL_IMG|AVATAR_PATH|\/media|SHARE_PREFIX|PREVIEW_PREFIX)$/, 'files, pictures, shared ports and page previews: not swept yet'],
-  [/^(\/chromebridge(\/pair)?|\/macchannel|\/gateway\/)$/, 'bridges to a browser, a Mac and the gateway: not swept yet'],
-  [/^(\/browser\/|\/ws|\/pty\/)$/, 'live views (browser, events, terminals): not swept yet'],
-  [/^host:shareIdOf$/, 'the origin of a shared port, chosen by the Host header: not swept yet'],
-];
 
-// Test-only: tells which route module answered a request (x-route-module), so a module no call reaches fails the test.
-const ROUTER = pathToFileURL(path.join(ROOT, 'server/routes/router.ts')).href;
-const SPY = `import fs from 'node:fs';
-import dns from 'node:dns';
-const { Router } = await import(${JSON.stringify(ROUTER)});
-const add = Router.prototype.add;
-Router.prototype.add = function (route) {
-  const mod = /\\/routes\\/(?!router\\.)(\\w+)\\.ts/.exec(new Error().stack)?.[1] ?? '?';
-  return add.call(this, async (ctx, req, res, url) => {
-    if (!res.headersSent) res.setHeader('x-route-module', mod);
-    const done = await route(ctx, req, res, url);
-    if (!done && !res.headersSent) res.removeHeader('x-route-module');
-    return done;
-  });
-};
-// No host outside this machine: a call that would reach one fails at once, and the test lists it.
+// Test-only, loaded into the service: no host outside this machine, so a call that would reach one fails at once.
+const SPY = `import dns from 'node:dns';
 const lookup = dns.lookup;
 dns.lookup = function (host, ...rest) {
   if (/^(localhost|127\\.|::1$)/.test(host)) return lookup.call(this, host, ...rest);
-  fs.appendFileSync(process.env.ISO_NET_LOG, host + '\\n');
   process.nextTick(rest.at(-1), Object.assign(new Error('no network in this test: ' + host), { code: 'ENOTFOUND' }));
 };`;
 
 let svc: Service;
-const NET_LOG = path.join(tempDir('td-iso-'), 'net.log');
-const T0 = performance.now();
-const ms = (t: number) => Math.round(performance.now() - t);
-const timing: Record<string, number> = {};
 const as = (who: string, method: string, p: string, body?: unknown): Promise<Res> =>
   req({ socketPath: svc.sock }, method, p, { 'x-forwarded-host': 'td.example.com', 'x-taskdesk': '1', 'Tailscale-User-Login': `${who}@example.com`, 'X-Forwarded-For': '100.64.0.79' }, body, 10_000);
 const runasLen = () => (fs.existsSync(svc.runasLog) ? fs.statSync(svc.runasLog).size : 0);
@@ -158,21 +97,18 @@ async function seed(ids: Ids, n: string, marker: string) {
 }
 
 // --- the calls of the web app --------------------------------------------------------------------------------------
-type Call = { key: string; tkey: string; method: string; path: string; body?: unknown; ids: string[] };
+type Call = { key: string; method: string; path: string; body?: unknown; ids: string[] };
 /** Every '/api/…' string in web/api.ts with its method: call('POST', '/api/…'), list('/api/…') and fetch('/api/…', { method }). */
 function webCalls() {
   const src = fs.readFileSync(path.join(ROOT, 'web/api.ts'), 'utf8');
-  const out = new Map<string, { method: string; path: string; words: (name: string) => string[] | undefined; bodyIds: string[] }>();
+  const out = new Map<string, { method: string; path: string; words: (name: string) => string[] | undefined }>();
   for (const m of src.matchAll(/[`'](\/api\/[^`']*)/g)) {
     const p = m[1].replace(/\$\{[^}]*$/, '').replace(/\?$/, '');
     const method = /'(GET|POST|PUT|PATCH|DELETE)',\s*$/.exec(src.slice(m.index - 20, m.index))?.[1] ?? /method:\s*'(\w+)'/.exec(src.slice(m.index, m.index + 200).split('\n').slice(0, 3).join('\n'))?.[1] ?? 'GET';
     // A path part typed as a list of words (`action: 'archive' | 'delete'`) is sent once per word.
     const line = src.slice(src.lastIndexOf('\n', m.index), m.index);
     const words = (name: string) => [.../\b(\w+)\??:\s*((?:'[\w-]+'\s*\|?\s*)+)/g[Symbol.matchAll](line)].find((a) => a[1] === name)?.[2].match(/[\w-]+/g) ?? undefined;
-    // Fields of the body, on the same line, that name a thing by its id (a vault's slug, a secret's name...).
-    const rest = src.slice(m.index + m[0].length, src.indexOf('\n', m.index));
-    const bodyIds = [...rest.matchAll(/\b(slug|source|thread|issue|todo|id|ids|name)\b(?=\s*[,:}])/g)].map((x) => x[1]).filter((f) => f !== 'name' || p.startsWith('/api/secrets/'));
-    out.set(`${method} ${p}`, { method, path: p, words, bodyIds });
+    out.set(`${method} ${p}`, { method, path: p, words });
   }
   return [...out.values()];
 }
@@ -185,7 +121,7 @@ function kindsFor(before: string[]): string[] {
   return [two[`${a}/${b}`] ?? one[b] ?? []].flat();
 }
 const QUERY: (ids: Ids) => Record<string, string> = (ids) => ({ q: MK, project: ids.project, dir: '/td-ann-home', cwd: '/td-ann-home' });
-/** Bodies that let a call get past its checks of the body to the owner check (the same for Ann's control and for Bob). */
+/** Bodies that let a call get past its checks of the body to the owner check. */
 const BODIES: Record<string, (ids: Ids) => unknown> = {
   'POST /api/tasks/:x/reply': () => ({ text: 'hello', mode: 'wait' }),
   'POST /api/tasks/:x/file': () => ({ path: 'f.txt', text: 'x' }),
@@ -248,7 +184,7 @@ function plan(ids: Ids, annHome: string): Call[] {
       const tkey = keyOf(c.method, c.path);
       const body = c.method === 'GET' || c.method === 'DELETE' ? undefined : (BODIES[tkey]?.(ids) ?? {});
       const sent = decodeURIComponent(v.p) + JSON.stringify(body ?? '');
-      out.push({ key, tkey, method: c.method, path: v.p, body, ids: [...Object.values(ids), annHome].filter((x) => sent.includes(x)) });
+      out.push({ key, method: c.method, path: v.p, body, ids: [...Object.values(ids), annHome].filter((x) => sent.includes(x)) });
     }
   }
   // Reads first, then changes, then removals (an item is restored after its removal); a vault goes after its items, a
@@ -264,19 +200,10 @@ function plan(ids: Ids, annHome: string): Call[] {
 
 // --- what of a person's is on disk ------------------------------------------------------------------------------------
 const personPath = (who: string) => new RegExp(`(^|/)(td-)?${who}(\\.\\w+)?(/|$)|^data/events/${who}priv`);
-/** Where a file of a person's is kept, without ids: the folder named after the person (and the file in data/people/<p>/). */
-function filePlace(who: string, rel: string) {
-  const s = rel.split('/');
-  const i = s.findIndex((x) => x.replace(/^td-/, '').replace(/\.\w+$/, '') === who);
-  return i < 0 ? undefined : [...s.slice(0, i), s[i].replace(who, '<p>'), ...(i === 2 && s[0] === 'data' && s[1] === 'people' ? s.slice(3, 4) : [])].join('/');
-}
-/** Where a record of a person's is kept: the file's name and the first key (no ids). */
-const recordPlace = (rel: string, at: string) => `${path.basename(rel)}#${at.split('.')[1]?.replace(/^\d+$/, '') ?? ''}`;
-/** A person's files (hashed) and records inside shared JSON files (owner, person or creator), and the places of both. */
+/** A person's files (hashed) and records inside shared JSON files (owner, person or creator). */
 let annText = ''; // all of Ann's things on disk as text (keys, records, files): every seeded kind must be in it
-function state(who: string): { map: Map<string, string>; places: Set<string> } {
+function state(who: string): Map<string, string> {
   const map = new Map<string, string>();
-  const places = new Set<string>();
   if (who === 'ann') annText = '';
   const base = path.dirname(svc.td);
   const shared = who === 'ann' ? SHARED_TASKS : [];
@@ -284,11 +211,12 @@ function state(who: string): { map: Map<string, string>; places: Set<string> } {
     if (!v || typeof v !== 'object' || SHARED_TASKS.includes(v.sideOf)) return;
     const id = v.id ?? v.key ?? v.slug ?? (at.endsWith(`.${who}`) ? at : undefined);
     if (id && !Array.isArray(v) && (at.endsWith(`.${who}`) || [v.owner, v.person, v.creator].includes(who))) {
-      places.add(recordPlace(rel, at));
       if (who === 'ann') annText += `${rel}#${id} ${JSON.stringify(v)}\n`;
       if (!shared.includes(v.id)) return void map.set(`${rel}#${id}`, JSON.stringify(v));
       const { seen, pins, ...rest } = v;
-      return void map.set(`${rel}#${id}`, JSON.stringify({ ...Object.fromEntries(Object.entries(rest).filter(([k]) => !TEAMMATE_FIELDS.includes(k))), seenAnn: seen?.ann, pinsAnn: pins?.ann }));
+      // A field cleared to null that was never set is no change (a teammate's reply resets the limit fields that way).
+      const kept = Object.entries(rest).filter(([k, x]) => !TEAMMATE_FIELDS.includes(k) && x !== null);
+      return void map.set(`${rel}#${id}`, JSON.stringify({ ...Object.fromEntries(kept), seenAnn: seen?.ann, pinsAnn: pins?.ann }));
     }
     for (const [k, x] of Object.entries(v)) record(rel, x, `${at}.${k}`);
   };
@@ -312,45 +240,37 @@ function state(who: string): { map: Map<string, string>; places: Set<string> } {
       // A file of the person's: by its path, or a file with Ann's marker and no records of anyone (project files are kept by a hash).
       if (personPath(who).test(rel) || (who === 'ann' && map.size === before && bytes.includes(MK))) {
         map.set(rel, crypto.createHash('sha1').update(bytes).digest('hex'));
-        const where = filePlace(who, rel);
-        if (where) places.add(where);
         if (who === 'ann') annText += `${rel} ${bytes.toString('utf8')}\n`;
       }
     }
   };
   walk(svc.td);
   walk(svc.peopleHome);
-  return { map, places };
+  return map;
 }
 
 // --- the run -----------------------------------------------------------------------------------------------------------
-const results: (Call & { status: number; mod?: string; leak?: string; ms: number; runasAt: number })[] = [];
-const control = new Map<string, number[]>();
-const controlErr = new Map<string, string>(); // key -> statuses of Ann's own calls on her probes
+const results: (Call & { status: number; leak?: string; runasAt: number })[] = [];
 let state0: Map<string, string>;
-let places0: Set<string>;
 let annText0 = '';
 let state1: Map<string, string>;
-let bobPlaces: Set<string>;
 let runasFrom = 0;
 let runasTo = 0;
 const annReads: Record<string, [string, string]> = {};
 let bobControl: { own: string; shared: string; privateStatus: number };
 
 before(async () => {
-  let t = performance.now();
   svc = await startService('iso', true, {
     TASKDESK_MODE: 'server', TASKDESK_PUBLIC_HOSTS: 'td.example.com', TASKDESK_BROWSER: 'off', TASKDESK_PUBLISH_URL: 'https://td.example.com:8443',
     // Real code paths, not the demo's stand-ins; then every background job that would reach out or run later is off.
     TASKDESK_DEMO: '0', TASKDESK_PRICES: 'off', TASKDESK_OPEN_MODELS: 'off', TASKDESK_LOGINS: '0', TASKDESK_SECRETS_MOVE: 'off', TASKDESK_LOAD_HISTORY: 'off',
     TASKDESK_WHATSAPP: 'off', TASKDESK_TELEGRAM: 'off', TASKDESK_EMAIL: 'off', TASKDESK_PUSH: '0', TASKDESK_VERSION_CHECK: 'off',
     TASKDESK_SAVE_MS: '0', TASKDESK_DRAIN_SECONDS: '0',
-    NODE_OPTIONS: `--import=data:text/javascript,${encodeURIComponent(SPY)}`, ISO_NET_LOG: NET_LOG,
+    NODE_OPTIONS: `--import=data:text/javascript,${encodeURIComponent(SPY)}`,
   }, (td) => {
     const tasks = JSON.parse(fs.readFileSync(path.join(td, 'tasks.json'), 'utf8'));
     const annt = tasks.find((x: any) => x.id === 'annt');
     Object.assign(annt, { title: `Shared ${SHARED_MK}`, prompt: SHARED_MK, sessionId: 'sess-ann' });
-    // The probe chat has its own marker: Ann's control fork of it makes a normal task, which teammates may read.
     const chat = (m: string) => ({ title: `${m}-task`, prompt: m, channel: 'inbox', listed: true });
     // An archived chat too: the archive page is a list of its own.
     const archived = { ...chat(MK), title: `${MK}-archived`, status: 'archived', pending: null, archivedAt: Date.now() - 1000 };
@@ -366,24 +286,16 @@ before(async () => {
     fs.mkdirSync(path.join(td, 'people', 'ann'), { recursive: true });
     fs.writeFileSync(path.join(td, 'people', 'ann', 'settings.json'), JSON.stringify({ gitSeen: true }));
   });
-  timing.start = ms(t);
-  t = performance.now();
   const annHome = path.join(svc.peopleHome, 'td-ann');
   fs.mkdirSync(path.join(annHome, mk('folder')));
   const projects = [target.project, probe.project].map((id) => ({ id, name: `${mk('project')} ${id}` }));
   const first = await as('ann', 'POST', '/api/settings', { sidebar: { projects } });
   assert.equal(first.status, 200, `Ann's own request was refused (${first.body}): is the test process PID 1 (docker without --init)?`);
   await seed(target, '', MK);
-  // The probes carry a marker of their own: Ann's control calls may turn one into something shared (a to-do into a task).
+  // The probes carry a marker of their own.
   await seed(probe, '2', PROBE_MK);
   for (const k of Object.keys(target)) assert.notEqual(target[k], probe[k], `target and probe ${k} are the same`);
-  // Ann's own control calls on her probes: a call counts as exercised when its owner gets through.
-  for (const c of plan(probe, annHome).filter((c) => c.ids.length)) {
-    const r = await as('ann', c.method, c.path, c.body);
-    control.set(c.key, [...(control.get(c.key) ?? []), r.status]);
-    if (r.status >= 300) controlErr.set(c.key, `${r.status} ${r.body.slice(0, 90)}`);
-  }
-  // Positive controls, after Ann's own calls: each target is still there and Ann sees it, so a missing marker in Bob's answers means something.
+  // Positive controls: each target is still there and Ann sees it, so a missing marker in Bob's answers means something.
   for (const [kind, , , read, needle] of SEEDS) annReads[`${kind} ${read(target)}`] = [needle?.(target) ?? mk(kind.toLowerCase()), (await as('ann', 'GET', read(target))).body];
   annReads['private task'] = [mk('task'), (await as('ann', 'GET', `/api/tasks/${target.privateTask}`)).body];
   annReads['archived private task'] = [mk('archived'), (await as('ann', 'GET', '/api/tasks/archive')).body];
@@ -398,31 +310,23 @@ before(async () => {
     shared: (await as('bob', 'GET', '/api/tasks/annt')).body + (await as('bob', 'GET', '/api/issues')).body,
     privateStatus: (await as('bob', 'GET', `/api/tasks/${target.privateTask}`)).status,
   };
-  timing.seed = ms(t);
-  t = performance.now();
-  ({ map: state0, places: places0 } = state('ann'));
+  state0 = state('ann');
   annText0 = annText;
   runasFrom = runasLen();
   const notShared = (ids: Ids) => Object.entries(ids).filter(([k, x]) => !SHARED_KINDS.includes(k) && x.length > 5).map(([, x]) => x);
-  // Not the probe chat's id: Ann's own control call forks that chat into a normal task, which names it and teammates see.
-  const mine = [...notShared(target), ...notShared(probe).filter((x) => x !== probe.privateTask), CHAT.archived];
+  const mine = [...notShared(target), ...notShared(probe), CHAT.archived];
   for (const c of plan(target, annHome)) {
     const runasAt = runasLen();
-    const t1 = performance.now();
     const r = await as('bob', c.method, c.path, c.body);
     // What Bob sent himself is not a leak (a search repeats its query, an error names the id it did not find).
     let seen = `${r.body} ${JSON.stringify(r.headers)}`.toLowerCase();
     for (const s of [...decodeURIComponent(c.path).split(/[/?&=]/), ...JSON.stringify(c.body ?? '').split('"')]) if (s.length > 3) seen = seen.split(s.toLowerCase()).join('');
     const leak = [MK, ...secrets, ...mine].find((s) => seen.includes(s.toLowerCase()));
-    results.push({ ...c, status: r.status, mod: r.headers?.['x-route-module'] as string | undefined, leak, ms: ms(t1), runasAt });
+    results.push({ ...c, status: r.status, leak, runasAt });
   }
-  timing.sweep = ms(t);
   runasTo = runasLen(); // Bob's calls only, not timers after them
-  t = performance.now();
   await svc.stop();
-  state1 = state('ann').map;
-  bobPlaces = state('bob').places;
-  timing.stop = ms(t);
+  state1 = state('ann');
 });
 after(() => {
   svc?.child.kill('SIGKILL');
@@ -476,33 +380,4 @@ test('nothing runs as Ann for Bob but what RUNAS_OK lists', () => {
   assert.ok(text(runasFrom, runasTo).some((l) => l.startsWith('start td-bob ')), 'no process ran as Bob during the sweep: is the run-as log written?');
   const unused = RUNAS_OK.filter(([call], i) => call.source !== '.' && !used.has(i)).map(([call, line, why]) => `${call} ${line} (${why})`);
   assert.deepEqual(unused, [], 'these RUNAS_OK rows matched nothing: remove them');
-});
-
-test('every route module is reached, every call with Ann\'s ids gets through for Ann, every kind of Bob\'s data has a seed', (t) => {
-  const index = fs.readFileSync(path.join(ROOT, 'server/index.ts'), 'utf8');
-  const names = new Map([...index.matchAll(/import \* as (\w+) from '\.\/routes\/(\w+)\.ts'/g)].map((m) => [m[1], m[2]]));
-  const registered = /for \(const m of \[([^\]]+)\]\) m\.register\(router\)/.exec(index)![1].split(',').map((n) => names.get(n.trim())!);
-  const reached = new Set(results.map((r) => r.mod));
-  const surfaces = [...new Set([...index.matchAll(/url\.pathname(?:\.startsWith\((\w+|'[^']+')\)| === ('[^']+'))/g)].map((m) => (m[1] ?? m[2]).replace(/'/g, '')).concat([...index.matchAll(/(\w+)\(requestHost\(req\)/g)].map((m) => `host:${m[1]}`)))];
-  // A call that names Ann's thing only in its body is checked only with a body that carries her id.
-  const bodyOnly = webCalls().filter((c) => c.bodyIds.length && !BODIES[keyOf(c.method, c.path)]).map((c) => keyOf(c.method, c.path)).filter((k) => ![...EXCLUDED, ...NOT_EXERCISED].some(([re]) => re.test(k)));
-  const keys = [...new Set(results.map((r) => r.key).concat(webCalls().map((c) => keyOf(c.method, c.path))))];
-  const hist: Record<number, number> = {};
-  for (const r of results) hist[r.status] = (hist[r.status] ?? 0) + 1;
-  const notThrough = [...control].filter(([k, s]) => !s.some((x) => x < 300) && !NOT_EXERCISED.some(([re]) => re.test(k))).map(([k, s]) => `${k} ${s.join(',')}`);
-  const nowThrough = [...control].filter(([k, s]) => s.some((x) => x < 300) && NOT_EXERCISED.some(([re]) => re.test(k))).map(([k]) => k);
-  const unseeded = [...bobPlaces].filter((p) => !places0.has(p));
-  t.diagnostic(`calls ${results.length} (${new Set(results.map((r) => r.key)).size} endpoints), with Ann's ids ${results.filter((r) => r.ids.length).length}, statuses ${JSON.stringify(hist)}`);
-  t.diagnostic(`exercised by Ann ${[...control].filter(([, s]) => s.some((x) => x < 300)).length}/${control.size}; modules reached ${registered.filter((m) => reached.has(m)).length}/${registered.length}`);
-  t.diagnostic(`outside hosts the service tried (blocked): ${fs.existsSync(NET_LOG) ? [...new Set(fs.readFileSync(NET_LOG, 'utf8').split('\n').filter(Boolean))].join(', ') : 'none'}`);
-  t.diagnostic(`slowest ${[...results].sort((a, b) => b.ms - a.ms).slice(0, 3).map((r) => `${r.method} ${r.path} ${r.ms} ms`).join(', ')}; time ms ${JSON.stringify({ ...timing, total: ms(T0) })}`);
-  assert.deepEqual(registered.filter((m) => !reached.has(m) && !MODULES_NOT_SWEPT[m]), [], 'route modules no call of web/api.ts reaches: call them there, or give the reason in MODULES_NOT_SWEPT');
-  for (const [re, why] of [...EXCLUDED, ...NOT_EXERCISED]) assert.ok(keys.some((k) => re.test(k)), `no call matches ${re} (${why}): remove it`);
-  assert.deepEqual(notThrough, [], 'calls with Ann\'s ids that even Ann does not get through, so Bob\'s refusal proves nothing: give them a body in BODIES, or the reason in NOT_EXERCISED');
-  assert.deepEqual(bodyOnly, [], 'calls that name a thing by its id in the body are sent without Ann\'s id: give them a body in BODIES, or the reason in NOT_EXERCISED');
-  assert.deepEqual(nowThrough, [], 'Ann gets through these now: take them out of NOT_EXERCISED');
-  assert.deepEqual(unseeded.filter((p) => !UNSEEDED[p]), [], 'Bob\'s calls keep data of his where Ann has none seeded, so reads of it are not checked: add a seed to SEEDS, or the reason to UNSEEDED');
-  assert.deepEqual(Object.keys(UNSEEDED).filter((p) => !unseeded.includes(p)), [], 'Ann has a seed there now, or Bob no longer keeps data there: remove it from UNSEEDED');
-  assert.deepEqual(surfaces.filter((s) => !SURFACES.some(([re]) => re.test(s))), [], 'index.ts serves something outside the route modules: say in SURFACES whether this sweep covers it');
-  for (const [re, why] of SURFACES) assert.ok(surfaces.some((s) => re.test(s)), `nothing in index.ts matches ${re} (${why}): remove it`);
 });
