@@ -168,6 +168,14 @@ enum Demo {
                     long.append(k % 3 == 0 ? user("l\(k)u", "Good. Keep it short for \(area).") : said("l\(k)n", "Section \(k + 1) of 16 is written."))
                 }
                 long.append(said("lend", "That is the whole release, ready for a read."))
+                // `-demoTallCard 1` (ChatHoldTests): the long chat ends with an open card taller than the screen.
+                if UserDefaults.standard.bool(forKey: "demoTallCard") {
+                    let parts = areas.map { "**\($0.prefix(1).uppercased() + $0.dropFirst()):** the notes for \($0) are written and checked against the merged pull requests. Nothing in them needs a decision from you." }
+                    long.append(["id": "ltall", "at": 3, "kind": "ask", "question": "Publish the v2.5 release notes now?",
+                                 "context": parts.joined(separator: "\n\n"),
+                                 "options": [option("Publish now", ["description": "The notes go live on the changelog page"]),
+                                             option("Wait for the migration notes", ["description": "They come tomorrow"])]])
+                }
                 events["t9"] = long
                 let wait = UserDefaults.standard.double(forKey: "demoIncoming")
                 if wait > 0 { incoming = [now + wait * 1000, now + (wait + 4) * 1000, now + (wait + 8) * 1000] }

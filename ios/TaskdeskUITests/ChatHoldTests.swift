@@ -40,9 +40,20 @@ final class ChatHoldTests: XCTestCase {
         add(a)
     }
 
-    func testReadingInTheMiddleHoldsStill() {
+    /// Up in the older messages: new rows come in below, the text in view stays.
+    func testReadingOlderMessagesHoldsStill() {
+        holdsStill(args: [], drag: 0.40)
+    }
+
+    /// In the middle of the open card at the chat's end (taller than the screen): new rows come in above the card,
+    /// and the card's text in view stays (it was pushed away before).
+    func testReadingInTheMiddleOfTheCardHoldsStill() {
+        holdsStill(args: ["-demoTallCard", "1"], drag: 0.15)
+    }
+
+    private func holdsStill(args: [String], drag: CGFloat) {
         let app = XCUIApplication()
-        app.launchArguments = ["-demoApp", "1", "-demoLong", "1", "-demoIncoming", "40"]
+        app.launchArguments = ["-demoApp", "1", "-demoLong", "1", "-demoIncoming", "40"] + args
         app.launch()
         let row = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH %@", title + ",")).firstMatch
         XCTAssertTrue(until(row, "hittable == true", timeout: 30), "the long demo task is in the list")
@@ -50,10 +61,10 @@ final class ChatHoldTests: XCTestCase {
         let line = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", chatLine)).firstMatch
         XCTAssertTrue(line.waitForExistence(timeout: 20), "the chat opened")
         sleep(2)
-        // Up into the older messages, slowly (no fling), and let it settle.
+        // Up a little (into the card) or further (older messages), slowly (no fling), and let it settle.
         let w = app.windows.firstMatch
         w.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.35))
-            .press(forDuration: 0.05, thenDragTo: w.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.75)), withVelocity: .slow, thenHoldForDuration: 0.3)
+            .press(forDuration: 0.05, thenDragTo: w.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.35 + drag)), withVelocity: .slow, thenHoldForDuration: 0.3)
         sleep(2)
         let before = visibleTexts(app)
         XCTAssertFalse(before.isEmpty, "texts on screen")
