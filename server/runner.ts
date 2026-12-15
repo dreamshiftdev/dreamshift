@@ -739,7 +739,7 @@ const placeStarts = new Map<string, Start>();
 const placeOk = new Set<string>();
 /** Each placement owns its slot until the caller starts the turn or drops it. During a retry,
  *  later messages still go to holdStart, so only a new turn collects them here. */
-type Placement = { more?: Start[]; reserved?: boolean };
+type Placement = { first?: Start; more?: Start[]; reserved?: boolean };
 const placing = new Map<string, Placement>();
 /** A turn of the task waits for its place (being placed now, or waiting for room): it has not started yet. */
 export const isPlacing = (taskId: string): boolean => placing.has(taskId) || placeStarts.has(taskId) || !!getTask(taskId)?.placeWait;
@@ -800,6 +800,18 @@ function moveToMac(taskId: string, reason: string): Task | undefined {
   return getTask(taskId);
 }
 
+/** The messages a turn is made of, one by one (`note`: Taskdesk's own). */
+const partsOf = (s: Start): Pushed[] => s.parts ?? [{ text: s.text, evIds: s.evIds, note: s.by === 'system' }];
+
+/** What the person wrote for a turn that has not started (being placed, or waiting for room): a Stop keeps it. */
+function waitingMessages(taskId: string): Pushed[] {
+  const t = getTask(taskId);
+  const attempt = placing.get(taskId);
+  const held = placeStarts.get(taskId) ?? (t && fromPlaceWait(t));
+  const starts = [...(held ? [held] : []), ...(attempt?.first ? [attempt.first] : []), ...(attempt?.more ?? [])];
+  return starts.flatMap((s) => [...(s.explain ? [] : partsOf(s)), ...(s.after ?? [])]).filter((p) => !p.note);
+}
+
 /** The turn waits for room: kept (merged with what came before) until `retryPlaceWaits` or Start now starts it. */
 function holdStart(task: Task, start: Start, reason?: string) {
   const prev = placeStarts.get(task.id) ?? fromPlaceWait(task);
@@ -808,9 +820,9 @@ function holdStart(task: Task, start: Start, reason?: string) {
   let s = start;
   if (prev) {
     if (prev.redelivered || prev.explain || prev.by !== 'person' || prev.after?.length) {
-      s = { ...prev, after: [...(prev.after ?? []), { text: start.text, evIds: start.evIds }, ...(start.after ?? [])] };
+      s = { ...prev, after: [...(prev.after ?? []), ...partsOf(start), ...(start.after ?? [])] };
     } else {
-      s = { ...prev, after: start.after, text: `${prev.text}\n\n${start.text}`, mode: start.mode, askId: start.askId ?? prev.askId, evIds: [...prev.evIds, ...start.evIds] };
+      s = { ...prev, after: start.after, text: `${prev.text}\n\n${start.text}`, mode: start.mode, askId: start.askId ?? prev.askId, evIds: [...prev.evIds, ...start.evIds], parts: [...partsOf(prev), ...partsOf(start)] };
     }
   }
   placeStarts.set(task.id, s);
@@ -843,7 +855,7 @@ export function startHeld(taskId: string, toMac: string | null = null, note?: st
   return true;
 }
 
-/** Stop or archive of a waiting task: the turn is dropped. */
+/** Stop or archive of a waiting task: the turn is dropped (its messages: `waitingMessages`, kept by `stop`). */
 export function dropHeld(taskId: string) {
   if (getTask(taskId)?.placeWait?.jobId) {
     scheduledRuns.delete(taskId);
@@ -1962,7 +1974,7 @@ async function runTurn(task0: Task, text: string, mode: Mode, by: UserBy, askId?
   if (placeStarts.has(task0.id) || task0.placeWait) return holdStart(task0, start());
   if (!admission && by === 'person' && !redelivered && !explain && !placeOk.delete(task0.id)) {
     const more: Start[] = [];
-    const attempt = { more };
+    const attempt = { first: start(), more };
     placing.set(task0.id, attempt);
     // The decision can take seconds (a clone on the computer): the task shows at work meanwhile, as the turn will set
     // it, never still as the stop before (a "Done" row right after the person sent something).
@@ -1971,6 +1983,7 @@ async function runTurn(task0: Task, text: string, mode: Mode, by: UserBy, askId?
     if (placing.get(task0.id) !== attempt) return; // stopped or restarted meanwhile
     placing.delete(task0.id);
     if (more.length) {
+      parts = [start(), ...more].flatMap(partsOf);
       text = [text, ...more.map((m) => m.text)].join('\n\n');
       evIds = [...evIds, ...more.flatMap((m) => m.evIds)];
       mode = more[more.length - 1].mode;
@@ -6428,10 +6441,11 @@ function stoppedRow(taskId: string) {
 }
 
 export function stop(taskId: string, by?: ActBy) {
+  const waiting = waitingMessages(taskId);
   dropHeld(taskId);
   // Messages the agent has not read stay "Queued" (Task.unread, #3032): the next message or Resume hands them to the
   // agent first; Cancel and Send now work on them as on every held message.
-  const after = queuedAfter.get(taskId) ?? [];
+  const after = [...waiting, ...(queuedAfter.get(taskId) ?? [])];
   queuedAfter.delete(taskId);
   if (by) stoppedBy.set(taskId, by);
   else stoppedBy.delete(taskId);
