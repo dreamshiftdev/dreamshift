@@ -326,7 +326,7 @@ fun ChatScreen(
     val sentAfter = dock.card?.let { c -> Cards.sentAfterCard(events, c.id) } ?: 0
     val folded = dock.card?.let { Cards.cardFolded(it.id, sent = sentAfter, fold = cardFold, opened = cardOpened, openedAt = cardOpenedAt) } ?: false
     val openCards = remember(cards, chatLinks) {
-        CardActions(cards.pick, cards.explain, cards.remindOption, cards.remindStep, cards.run, cards.next, cards.todo, cards.archive, { url -> if (PreviewTap.of(url, task?.effectiveLocalBrowserPages.orEmpty()) == PreviewTap.Result.Other) cards.openUrl(url) else chatLinks.openUri(url) }, cards.openBrowser, cards.answer, cards.stackPick, cards.stackUndo, cards.stackAsk)
+        CardActions(cards.pick, cards.explain, cards.remindOption, cards.remindStep, cards.run, cards.next, cards.todo, cards.archive, { url -> if (PreviewTap.of(url, task?.effectiveLocalBrowserPages.orEmpty()) == PreviewTap.Result.Other) cards.openUrl(url) else chatLinks.openUri(url) }, cards.openBrowser, cards.answer, cards.stackPick, cards.stackUndo, cards.stackAsk, cards.stackClose)
     }
     val total = rows.size + (if (dock.card != null) 1 else 0)
     // The chat holds still while the person reads (ChatScroll.kt, web/chatscroll.ts): only at the very bottom does it
@@ -619,7 +619,7 @@ fun ChatScreen(
                         MediaList(Media.of(c))
                         when (c.kind) {
                             "done" -> OpenDoneCard(c, openCards)
-                            "stack" -> StackDockCard(c, StackActions(openCards.stackPick, openCards.stackUndo, openCards.openUrl, openCards.stackAsk))
+                            "stack" -> StackDockCard(c, StackActions(openCards.stackPick, openCards.stackUndo, openCards.openUrl, openCards.stackAsk, openCards.stackClose))
                             else -> OpenAskCard(c, openCards)
                         }
                     }

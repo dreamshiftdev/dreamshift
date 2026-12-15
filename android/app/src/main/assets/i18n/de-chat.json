@@ -408,5 +408,9 @@
   "Open local browser": "Lokalen Browser öffnen",
   "New in the local browser": "Neu im lokalen Browser",
   "Opened in the local browser": "Im lokalen Browser geöffnet",
-  "Close the local browser": "Lokalen Browser schließen"
+  "Close the local browser": "Lokalen Browser schließen",
+  "Close decision stack": "Entscheidungsstapel schließen",
+  "Closed by you": "Von dir geschlossen",
+  "Closed {title}": "{title} geschlossen",
+  "Not closed: {error}": "Nicht geschlossen: {error}"
 }

@@ -141,6 +141,10 @@ class Store(app: Application) : AndroidViewModel(app) {
     val segment: StateFlow<Segment> = _segment
 
     private var poller: Job? = null
+    /** Decision stacks closed on this phone while `stack-close` is in flight: keyed by (taskId, stackId) to reason. */
+    private var closedStacks = mapOf<Pair<String, String>, String>()
+    private fun closedFor(taskId: String): Map<String, String> =
+        closedStacks.entries.filter { it.key.first == taskId }.associate { it.key.second to it.value }
 
     /** The in-app banner of a priority task that just entered Needs you while its chat is not open (Priority.headsUp). */
     val headsUp = MutableStateFlow<TaskItem?>(null)
@@ -447,7 +451,7 @@ class Store(app: Application) : AndroidViewModel(app) {
         // marked by the next list load after its create answered (refreshNow, Unread.seeOpen).
         id?.takeIf { it !in starting }?.let { i -> tasks.value.firstOrNull { it.id == i }?.let { markSeen(it, false) } }
         if (id != null && headsUp.value?.id == id) headsUp.value = null
-        events.value = id?.let { cache.events(it) }.orEmpty()
+        events.value = id?.let { Stacks.applyingClosed(cache.events(it), closedFor(it)) }.orEmpty()
         refresh()
     }
 
@@ -553,7 +557,7 @@ class Store(app: Application) : AndroidViewModel(app) {
                 if (ev != null && pairing.value == p) {
                     VoiceOutbox.settle(id, ev)
                     if (openTask.value == id) {
-                        events.value = ev
+                        events.value = Stacks.applyingClosed(ev, closedFor(id))
                         chatLoaded.value = true
                         chatLoadError.value = null
                         chatLoggedError = null
@@ -979,6 +983,47 @@ class Store(app: Application) : AndroidViewModel(app) {
 
     fun stackUndo(id: String, stack: ChatEvent, card: dev.taskdesk.mobile.api.StackCard) {
         viewModelScope.launch { call { it.action(id, "stack-undo", mapOf("stack" to stack.id, "card" to card.id)) } }
+    }
+
+    /** Close a decision stack without deciding the rest: patches it closed at once so it leaves the dock immediately;
+     *  `stack-close` runs behind, and a refusal rolls the patch back with the reason as a toast. */
+    fun stackClose(id: String, stack: ChatEvent) {
+        val reason = tr("Closed by you")
+        val title = stack.title ?: tr("Decisions")
+        closedStacks = closedStacks + ((id to stack.id) to reason)
+        if (openTask.value == id) events.value = Stacks.applyingClosed(events.value, mapOf(stack.id to reason))
+        viewModelScope.launch {
+            val p = pairing.value
+            if (p == null) {
+                rollbackStackClose(id, stack.id, tr("Did not go through."))
+                return@launch
+            }
+            try {
+                Api(p).action(id, "stack-close", mapOf("stack" to stack.id))
+                toast.value = Toast(tr("Closed {title}", "title" to title), undo = { stackReopen(id, stack) })
+                refreshNow()
+                closedStacks = closedStacks - (id to stack.id)
+            } catch (e: ApiException) {
+                val msg = if (e.code == 403) e.message.takeUnless { it.isNullOrBlank() } ?: tr("Only the owner can do this.") else (e.message ?: tr("Did not go through."))
+                rollbackStackClose(id, stack.id, msg)
+            } catch (e: Exception) {
+                ErrorLog.add("Call failed", e)
+                rollbackStackClose(id, stack.id, e.message ?: tr("Did not go through."))
+            }
+        }
+    }
+
+    private fun rollbackStackClose(id: String, stackId: String, msg: String) {
+        closedStacks = closedStacks - (id to stackId)
+        if (openTask.value == id) {
+            events.value = events.value.map { e -> if (e.id == stackId && e.kind == "stack") e.copy(closed = null) else e }
+        }
+        toast.value = Toast(tr("Not closed: {error}", "error" to msg))
+    }
+
+    private fun stackReopen(id: String, stack: ChatEvent) {
+        closedStacks = closedStacks - (id to stack.id)
+        viewModelScope.launch { call { it.action(id, "stack-close", mapOf("stack" to stack.id, "reopen" to true)) } }
     }
 
     /** A card's form sent, or all answers of a card with several questions (`more`, MultiAsk.text): one answer to that card. */
