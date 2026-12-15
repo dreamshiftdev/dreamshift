@@ -2810,7 +2810,7 @@ details[open] > summary::before { transform: rotate(90deg); }
 /* Badges: one size, three tones. */
 
 /* ---- Inbox (web/InboxPage.tsx, docs/inbox.md): the list like Superhuman; a conversation next to the agent's chat ---- */
-.ib-page { display: flex; flex-direction: column; min-height: 0; height: 100%; }
+.ib-page { display: flex; flex-direction: column; min-height: 0; height: 100%; container: inbox / inline-size; }
 .ib-head { height: var(--bar-h); flex: none; display: flex; align-items: center; gap: 10px; padding: 0 18px; border-bottom: 1px solid var(--line); -webkit-app-region: drag; }
 .ib-head > * { -webkit-app-region: no-drag; }
 .ib-head h1 { margin: 0; font-size: var(--fs-xl); font-weight: 600; }
@@ -2819,6 +2819,8 @@ details[open] > summary::before { transform: rotate(90deg); }
 .ib-sp { flex: 1; }
 /* A narrow window: the header keeps one line, Channels and style shows as its gear only. */
 @media (max-width: 560px) { .ib-head { gap: 6px; padding: 0 12px; } .ib-views { margin-left: 4px; } .ib-chan-label { display: none; } }
+/* The Inbox column with the sidebar open (e.g. an 800 px window): hide the button label. */
+@container inbox (max-width: 540px) { .ib-chan-label { display: none; } }
 .ib-views { margin: 0 0 0 10px; }
 .ib-filter { overflow-x: auto; display: flex; gap: 6px; padding: 10px 18px; border-bottom: 1px solid var(--line); flex-wrap: nowrap; }
 .ib-n { font-size: var(--fs-2xs); font-weight: 600; background: var(--surface-strong); color: var(--ink-muted); border-radius: 8px; padding: 0 5px; line-height: 16px; }
@@ -2847,6 +2849,7 @@ details[open] > summary::before { transform: rotate(90deg); }
 .ib-tag.urg { background: var(--danger-soft); color: var(--danger); }
 .ib-keys { flex: none; margin-top: auto; display: flex; align-items: center; box-sizing: border-box; height: var(--foot-h); gap: 16px; padding: 0 18px; border-top: 1px solid var(--line); font-size: var(--fs-xs); overflow: hidden; }
 .ib-keys span { display: inline-flex; gap: 3px; align-items: center; flex: none; white-space: nowrap; }
+@container inbox (max-width: 960px) { .ib-keys { flex-wrap: wrap; height: auto; min-height: var(--foot-h); padding-top: 8px; padding-bottom: 8px; row-gap: 4px; } }
 .ib-setup { max-width: 620px; margin: 48px auto; padding: 24px 28px; background: var(--surface); border-radius: var(--radius-lg); box-shadow: var(--shadow-card); }
 .ib-setup h2 { margin: 0 0 8px; font-size: var(--fs-2xl); }
 .ib-setup p { line-height: 22px; }
