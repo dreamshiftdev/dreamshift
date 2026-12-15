@@ -690,7 +690,7 @@ export function attachBridgeClient(person: string | null, ws: WebSocket, opts: {
     }
     if (!m) return;
     if (!b.ext || b.ext.readyState !== WebSocket.OPEN) {
-      fail(m.id, 'Your Chrome extension is not connected. Open Settings › Your computer to connect Chrome.');
+      fail(m.id, 'Your Chrome extension is not connected. Open Settings › Agent browser › Your Chrome to connect Chrome.');
       return;
     }
 
@@ -776,7 +776,7 @@ function ctlRequest<T>(b: PersonBridge, req: Record<string, unknown>): Promise<T
   return new Promise<T>((resolve, reject) => {
     const timer = setTimeout(() => {
       b.ctl.delete(n);
-      reject(new Error('Your Chrome extension did not answer. Update it to version 1.1.0 or newer (Settings › Your computer).'));
+      reject(new Error('Your Chrome extension did not answer. Update it to version 1.1.0 or newer (Settings › Agent browser › Your Chrome).'));
     }, CTL_TIMEOUT_MS);
     timer.unref?.();
     b.ctl.set(n, { resolve: resolve as (v: unknown) => void, reject, timer });
@@ -784,7 +784,7 @@ function ctlRequest<T>(b: PersonBridge, req: Record<string, unknown>): Promise<T
   });
 }
 
-const NOT_CONNECTED = 'Your Chrome extension is not connected. Open Settings › Your computer to connect Chrome.';
+const NOT_CONNECTED = 'Your Chrome extension is not connected. Open Settings › Agent browser › Your Chrome to connect Chrome.';
 
 function replayShares(b: PersonBridge, c: ClientEntry) {
   const map = c.taskId ? b.shares.get(c.taskId) : undefined;
