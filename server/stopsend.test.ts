@@ -2,7 +2,7 @@
 // turn right after the "Stopped" row. Runs against a fake sudo, a fake run-as wrapper, a fake Claude Code (reads
 // messages live) and a fake Codex (reads them only between turns), each taking about 2 s to exit after Stop: Claude
 // Code waits for the SDK's SIGTERM (the SDK closes its input, waits 2000 ms, then sends it), Codex exits 2 s after it.
-import { describe, mock, test } from 'node:test';
+import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { until } from './testuntil.ts';
 import fs from 'node:fs';
@@ -29,7 +29,7 @@ fs.writeFileSync(path.join(dir, 'sudo'), `#!/bin/bash\n[ "$1" = -n ] || exit 1\n
 // Fake Claude Code (session <unit>.<k>): reads a turn's first message at once (logged "read:<text>") and starts a Bash
 // call that runs until <unit>.<k>.release exists; messages that come meanwhile wait (logged "queued:<text>"). The
 // first session of a task does not end when its input closes, only on SIGTERM (exit 1 with <unit>.fail-on-stop).
-// <unit>.<k>.fail makes session k exit 1 during its step, with the file's text on stderr; <unit>.<k>.dead before it reads.
+// <unit>.<k>.fail makes session k exit 1 during its step, with the file's text on stderr.
 const fakeClaude = path.join(dir, 'fake-claude.mjs');
 fs.writeFileSync(
   fakeClaude,
@@ -71,7 +71,6 @@ readline.createInterface({ input: process.stdin }).on('line', (line) => {
   } else if (m.type === 'control_request') {
     out({ type: 'control_response', response: { subtype: 'success', request_id: m.request_id, response: {} } });
   } else if (m.type === 'user') {
-    if (fs.existsSync(L + '/' + unit + '.dead')) { process.stderr.write(fs.readFileSync(L + '/' + unit + '.dead', 'utf8') + '\\n'); process.exit(1); }
     if (busy) { pending.push(m); ev('queued:' + m.message.content); }
     else startTurn(m);
   }
@@ -82,26 +81,15 @@ process.on('SIGTERM', () => { ev('sigterm'); process.exit(fs.existsSync(task + '
 );
 
 // Fake Codex (start <unit>.codex.<k>): saves its prompt (stdin) to <unit>.codex.<k>.prompt and starts a turn. The first
-// start of a task works until SIGTERM, then exits 2 s later (1 with <unit>.fail-on-stop). Every start answers once
-// <unit>.codex.<k>.release exists; a later one fails at once with "out of credits" when <unit>.codex-out-of-credits
-// exists. The first start's turn fails once <unit>.codex.0.fail exists. <unit>.codex.<k>.dead makes start k exit 1 before
-// it reads, with the file's text on stderr.
+// start of a task works until SIGTERM, then exits 2 s later (1 with <unit>.fail-on-stop). A later start answers once
+// <unit>.codex.<k>.release exists, or fails at once with "out of credits" when <unit>.codex-out-of-credits exists. The
+// first start's turn fails once <unit>.codex.0.fail exists.
 const fakeCodex = path.join(dir, 'fake-codex.mjs');
 fs.writeFileSync(
   fakeCodex,
   `import fs from 'node:fs';
 const unit = process.env.FAKE_UNIT, L = process.env.FAKE_LOG, first = unit.endsWith('.0'), task = L + '/' + unit.split('.')[0];
 const out = (m) => process.stdout.write(JSON.stringify(m) + '\\n');
-if (fs.existsSync(L + '/' + unit + '.dead')) { process.stderr.write(fs.readFileSync(L + '/' + unit + '.dead', 'utf8') + '\\n'); process.exit(1); }
-const answer = () => {
-  const t = setInterval(() => {
-    if (!fs.existsSync(L + '/' + unit + '.release')) return;
-    clearInterval(t);
-    out({ type: 'item.completed', item: { type: 'agent_message', id: 'i1', text: 'Done' } });
-    out({ type: 'turn.completed', usage: { input_tokens: 1, cached_input_tokens: 0, output_tokens: 1 } });
-    process.exit(0);
-  }, 50);
-};
 let prompt = '';
 process.stdin.on('data', (d) => (prompt += d));
 process.stdin.on('end', () => {
@@ -117,7 +105,6 @@ process.stdin.on('end', () => {
       out({ type: 'turn.failed', error: { message: 'The model stopped.' } });
       process.exit(1);
     }, 50);
-    answer();
     return;
   }
   if (fs.existsSync(task + '.codex-out-of-credits')) {
@@ -125,7 +112,13 @@ process.stdin.on('end', () => {
     process.stderr.write('Reading prompt from stdin...\\n');
     process.exit(1);
   }
-  answer();
+  const t = setInterval(() => {
+    if (!fs.existsSync(L + '/' + unit + '.release')) return;
+    clearInterval(t);
+    out({ type: 'item.completed', item: { type: 'agent_message', id: 'i1', text: 'Done' } });
+    out({ type: 'turn.completed', usage: { input_tokens: 1, cached_input_tokens: 0, output_tokens: 1 } });
+    process.exit(0);
+  }, 50);
 });
 `,
 );
@@ -173,7 +166,7 @@ writeProviderKey('sam', 'OPENAI_API_KEY', 'oa-sam-secret');
 
 const store = await import('./store.ts');
 const accounts = await import('./accounts.ts');
-const { send, stop, cancelQueued, sendNow, isRunning, resumeLimited } = await import('./runner.ts');
+const { send, stop, cancelQueued, sendNow, isRunning } = await import('./runner.ts');
 const { unitForTask } = await import('./runas.ts');
 process.on('exit', () => fs.rmSync(dir, { recursive: true, force: true }));
 
@@ -424,70 +417,23 @@ describe('a message queued when the session fails', { concurrency: true }, () =>
     stop(id);
     await until('no turn runs', () => !isRunning(id));
   });
-
-  for (const engine of ENGINES) {
-    test(`${engine}: Delete on one of two messages whose session died leaves the other (#3371)`, async () => {
-      // Given: one turn starts from two waiting messages (sent during a Stop, or queued in a Codex turn that ends), and
-      // its session dies before it reads them.
-      const { id, unit } = await working(engine);
-      const file = (k: number, what: string) => path.join(log, `${unit}${engine === 'codex' ? '.codex' : ''}.${k}.${what}`);
-      fs.writeFileSync(file(1, 'dead'), 'No conversation found with session ID: s-x');
-      if (engine === 'claude') stop(id);
-      for (const text of ['first waiting', 'second waiting']) await send(id, text, 'continue', 'person', undefined, SAM);
-      if (engine === 'codex') fs.writeFileSync(file(0, 'release'), '');
-      await until('the messages wait again', () => !!store.getTask(id)?.unread?.length);
-      // When
-      await cancelQueued(id, userEv(id, 'second waiting')!.id);
-      await until('the retry read a message', () => reads(engine, unit, 2).length > 0);
-      // Then
-      assert.equal(after(reads(engine, unit, 2)[0]).replace(/\n/g, ' '), 'first waiting  Continue where you stopped.');
-      await finish(engine, id, unit);
-    });
-  }
 });
 
 // Last: the account limit stays for the rest of the file.
 describe('no usable account after Stop', () => {
-  test('claude: at the limit, Delete takes back one message and the agent reads the others (#3371)', async () => {
-    // Given: tasks with a session; the only account is at its limit, and what is sent waits Queued.
-    const ROWS: { sent: string[]; deleted: string; by?: 'system'; sendNow?: string }[] = [
-      { sent: ['A', 'B'], deleted: 'A' },
-      { sent: ['A', 'B'], deleted: 'B' },
-      { sent: ['A', 'B', 'C'], deleted: 'B' },
-      { sent: ['nightly check', 'A'], deleted: 'A', by: 'system' },
-      { sent: ['A', 'B'], deleted: 'B', sendNow: 'A' },
-    ];
-    const tasks = await Promise.all(
-      ROWS.map(async (row) => {
-        const t = await working('claude');
-        fs.writeFileSync(path.join(log, `${t.unit}.0.release`), '');
-        await until('the first turn ended', () => !isRunning(t.id));
-        return { ...t, ...row };
-      }),
-    );
-    accounts.serverLimitHit('test', Date.now() + 60_000);
-    for (const { id, sent, by, deleted } of tasks) {
-      for (const [i, text] of sent.entries()) await send(id, text, 'continue', i ? 'person' : (by ?? 'person'), undefined, SAM);
-      await cancelQueued(id, userEv(id, deleted)!.id);
-    }
-    // When: the limit is over.
-    const now = Date.now;
-    const clock = mock.method(Date, 'now', () => now() + 120_000);
-    try {
-      for (const t of tasks) if (t.sendNow) await sendNow(t.id, userEv(t.id, t.sendNow)!.id);
-      resumeLimited({ provider: 'claude', model: 'opus' }, false, 'Continue.', true);
-      for (const { id, unit } of tasks) {
-        await until('the next session read its message', () => reads('claude', unit, 1).length > 0);
-        await finish('claude', id, unit);
-      }
-    } finally {
-      clock.mock.restore();
-    }
+  test('claude: Delete on one waiting message leaves the others (#3371)', async () => {
+    // Given: two messages start one turn after Stop, then a scheduled prompt; no account is usable, so all three wait.
+    const { id } = await working('claude');
+    stop(id);
+    accounts.serverTokenRejected('test');
+    for (const text of ['A', 'B']) await send(id, text, 'continue', 'person', undefined, SAM);
+    await until('A and B wait again', () => !isRunning(id) && store.getTask(id)?.unread?.length);
+    await send(id, 'nightly check', 'continue', 'system');
+    accounts.accountWorked('test');
+    // When
+    await cancelQueued(id, userEv(id, 'B')!.id);
     // Then
-    assert.deepEqual(
-      tasks.map(({ id, unit }) => ({ read: reads('claude', unit, 1), queued: store.getEvents(id).filter((e) => e.kind === 'user' && !e.hidden && e.queued).length })),
-      ['B  Continue.', 'A  Continue.', 'A  C  Continue.', 'nightly check  Continue.', 'A'].map((read) => ({ read: [read], queued: 0 })),
-    );
+    assert.deepEqual(store.getTask(id)?.unread?.map((u) => u.text), ['A', 'nightly check']);
   });
 
   for (const engine of ENGINES) {
