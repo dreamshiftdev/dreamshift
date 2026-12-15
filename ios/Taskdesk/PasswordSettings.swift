@@ -21,6 +21,8 @@ struct PwOverview: Decodable {
         var linked: Bool
         var toShare: Int
         var platform: String?
+        /// It still needs the one-time switch to the bound key (web/bindswitch.ts); done on that computer, not here.
+        var switchKey: Bool?
         var id: String { publicKey }
     }
     struct ToSetUp: Decodable, Identifiable { var mac: String; var name: String; var platform: String?; var id: String { mac } }
@@ -388,6 +390,10 @@ struct PwDevicesSection: View {
             .buttonStyle(.borderless)
             if c.linked && c.toShare > 0 && !c.online {
                 Text(tr("{host} is offline: open Taskdesk there to give your phone its vaults.", ["host": c.host])).font(.caption).foregroundStyle(.orange)
+            }
+            // The one-time switch to the bound key runs on that computer (Touch ID there); the phone only says so.
+            if c.switchKey == true {
+                Label(tr("{host} needs a one-time security switch; open Taskdesk on it", ["host": c.host]), systemImage: "lock.shield").font(.caption).foregroundStyle(.orange)
             }
         }
     }
