@@ -4816,7 +4816,7 @@ export function App() {
         group: "This task",
         keys: "⇧ C",
         hint: task?.busy ? tr("The agent is working: compact it when it is done") : tr("The agent summarizes the conversation and goes on from the summary"),
-        when: !!task && !task.incognito && (task.provider ?? "claude") === "claude",
+        when: !!task && !task.incognito && providerCan(task.provider, "compact"),
         run: () => task && void compactTask(task),
       },
       {
@@ -5612,7 +5612,8 @@ export function App() {
         label: tr("Get more Claude usage…"),
         group: "AI",
         keys: undefined,
-        when: true,
+        // Only with a working Claude account: Taskdesk points no one to one provider's site.
+        when: models.providers.some((p) => p.id === "claude" && p.ready),
         hint: tr("claude.ai › Settings › Usage: extra usage and limit resets"),
         run: () => void window.open("https://claude.ai/settings/usage", "_blank", "noreferrer"),
       },

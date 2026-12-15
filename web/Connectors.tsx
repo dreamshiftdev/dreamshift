@@ -32,7 +32,7 @@ function Chips({ all, on, onToggle }: { all: ConnectorSettings['servers']; on: s
         </Chip>
       ))}
       {missing.map((n) => (
-        <Chip on className="missing" key={n} title={tr('{name} is not in Claude Code any more', { name: n })} onClick={() => onToggle(n)}>
+        <Chip on className="missing" key={n} title={tr('{name} is no longer set up', { name: n })} onClick={() => onToggle(n)}>
           {n} <span className="mcp-local">{tr('gone')}</span>
         </Chip>
       ))}

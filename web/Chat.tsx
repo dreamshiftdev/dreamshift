@@ -3095,7 +3095,7 @@ export function Chat(props: {
             <div className="limit-banner">
               <span>
                 {task.limitNoModel
-                  ? tr("No AI model is connected yet. Connect one (a Claude account, Codex, OpenRouter or a local model), then reply to go on.")
+                  ? tr("No AI model is connected yet. Connect one, then reply to go on.")
                   : task.limitLogin
                   ? tr("The Claude login expired. Sign in again (or switch the account), then reply to go on.")
                   : task.limitRemoved

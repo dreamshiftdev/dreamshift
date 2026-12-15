@@ -547,7 +547,7 @@ data class ChatEvent(
     val stuck: Stuck? = null,
     val working: Boolean = false,
     val channel: String? = null,
-    /** Claude use this week, information only. */
+    /** AI use this week, information only. */
     val aiCost: Double? = null,
 ) {
     /** `company` and `unit` (its team in the org, "Engineering / Platform") group the Bots; on a shared server `team`

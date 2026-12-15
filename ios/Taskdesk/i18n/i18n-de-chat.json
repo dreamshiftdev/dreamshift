@@ -260,7 +260,7 @@
  "Model": "Modell",
  "Could not load the models: {error}": "Die Modelle ließen sich nicht laden: {error}",
  "Connect a model": "Modell verbinden",
- "No AI model is connected yet. Connect one (a Claude account, Codex, OpenRouter or a local model), then reply to go on.": "Noch ist kein KI-Modell verbunden. Verbinde eins (ein Claude-Konto, Codex, OpenRouter oder ein lokales Modell), dann antworte, damit es weitergeht.",
+ "No AI model is connected yet. Connect one, then reply to go on.": "Noch ist kein KI-Modell verbunden. Verbinde eins, dann antworte, damit es weitergeht.",
  "The transcription failed.": "Die Transkription ist fehlgeschlagen.",
  "The transcription takes too long.": "Die Transkription dauert zu lange.",
  "↑ sends it when ready": "↑ sendet ihn, sobald fertig",

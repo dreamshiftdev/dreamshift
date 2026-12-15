@@ -835,11 +835,11 @@ struct BotStats: Codable, Identifiable, Equatable {
     let id: String
     var title: String
     var bot: Info
-    /// Company spend this month (not Claude use) against the monthly budget.
+    /// Company spend this month (not AI use) against the monthly budget.
     var spent: Double
     var budget: Double
     var budgetState: String // ok | near | over
-    /// Claude use this week, information only.
+    /// AI use this week, information only.
     var aiCost: Double?
     var shipped: Int
     var lastWake: Double?
