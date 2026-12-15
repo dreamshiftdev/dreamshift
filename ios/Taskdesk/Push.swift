@@ -125,6 +125,8 @@ final class Push: NSObject, ObservableObject {
         // The bundle and this server's own sealing key: a server without Apple's key for this bundle sends through the
         // Taskdesk push relay, end to end encrypted (PushSeal.swift, server/pushrelay.ts).
         if let bundle = Bundle.main.bundleIdentifier { body["bundle"] = bundle }
+        // The extension finds each server's own key through the saved servers' list: write it for an install from before that list.
+        if PushBadges.knownIds() == nil { PushBadges.setKnown(Servers.all.map(\.id)) }
         let sealKey = PushSeal.keyForServer(sid: sid)
         if let sealKey { body["key"] = sealKey }
         let api = API(pairing: pairing)
