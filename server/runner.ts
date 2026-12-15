@@ -88,6 +88,7 @@ import { codexHooks } from './codexhooks.ts';
 import { kitDir } from './github.ts';
 import { limitIsAccountWide, limitStops, noteRateLimit } from './accounts.ts';
 import { MAC, MIRROR, type Place, type PlaceSecrets, agentSocket, fetchFiles, getPlace, isMacPlace, isRemote, prepareFolder, remoteCwd, remoteHome, remoteAgent, remoteSpawner, sshRun, syncMemory, syncMirror } from './places.ts';
+import { serverLabel } from './servername.ts';
 import { MAC_PLACE, macAgentProblem, macCwd, macPlace, macSpawner, prepareMacFolder, sendUploadsToMac } from './macplace.ts';
 import { busyReason, decide, macRoom, placementDeps, serverNeed, startLoadSampler, waitText, type Decision as PlaceDecision } from './placement.ts';
 import { Codex, type ThreadEvent, type ThreadOptions } from '@openai/codex-sdk';
@@ -493,7 +494,7 @@ export function macFailover(taskId: string) {
   if (left > 0) return armFailover(taskId, left); // after a service restart the Mac gets the full grace too
   moveToServer(taskId);
   macResuming.add(taskId);
-  void send(taskId, `Your computer went offline, so this task moved to ${hubName()}. Files that were not committed and pushed there are not here. Check where you stopped and continue.`, 'continue', 'system').finally(() => macResuming.delete(taskId));
+  void send(taskId, `Your computer went offline, so this task moved to ${serverLabel()}. Files that were not committed and pushed there are not here. Check where you stopped and continue.`, 'continue', 'system').finally(() => macResuming.delete(taskId));
 }
 
 function armFailover(taskId: string, ms: number) {
@@ -520,7 +521,7 @@ function waitForMac(taskId: string, person: string | null): boolean {
     addEvent(taskId, {
       kind: 'status',
       text: failover
-        ? `Your computer is not connected right now (a restart, sleep or a network drop). This task goes on there as soon as it connects again, or on ${hubName()} if it is not back within ${Math.round(macGraceMs() / 1000)} s.`
+        ? `Your computer is not connected right now (a restart, sleep or a network drop). This task goes on there as soon as it connects again, or on ${serverLabel()} if it is not back within ${Math.round(macGraceMs() / 1000)} s.`
         : 'Your computer is not connected right now (a restart, sleep or a network drop). This task goes on by itself as soon as it connects again.',
     });
   updateTask(taskId, { status: 'working', pending: null, macWait: task.macWait ?? Date.now() });
@@ -612,13 +613,13 @@ export async function placeDecision(task: Task, text: string): Promise<PlaceDeci
   );
   if (placing.get(task.id) !== attempt) return null;
   if (!failed) return d;
-  addEvent(task.id, { kind: 'status', text: `Your computer could not take this task (${failed}), so it goes on on ${hubName()}.` });
+  addEvent(task.id, { kind: 'status', text: `Your computer could not take this task (${failed}), so it goes on on ${serverLabel()}.` });
   return { where: 'server', reason: `${mac.name} could not get the folder` };
 }
 
 /** "Stays on <server>: <reason>" as an activity row, unless the task's last placement row says the same. */
 function noteStay(taskId: string, reason: string) {
-  const text = `Stays on ${hubName()}: ${reason}`;
+  const text = `Stays on ${serverLabel()}: ${reason}`;
   const last = getEvents(taskId).findLast((e) => e.kind === 'activity' && (e as { act?: string }).act === 'place');
   if ((last as { text?: string } | undefined)?.text !== text) activity(taskId, 'place', text);
 }
@@ -628,7 +629,7 @@ function moveToMac(taskId: string, reason: string): Task | undefined {
   const name = macPlace(getTask(taskId)?.owner ?? null)?.name ?? 'your computer';
   updateTask(taskId, { place: MAC_PLACE });
   activity(taskId, 'place', `Moved to ${name}: ${reason}`);
-  addEvent(taskId, { kind: 'status', text: `This task runs on your computer ${name}: ${reason}. It moves back to ${hubName()} by itself when your computer goes offline (work that is not pushed stays there), or with ⌘K › Run this task on….` });
+  addEvent(taskId, { kind: 'status', text: `This task runs on your computer ${name}: ${reason}. It moves back to ${serverLabel()} by itself when your computer goes offline (work that is not pushed stays there), or with ⌘K › Run this task on….` });
   return getTask(taskId);
 }
 
