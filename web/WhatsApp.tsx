@@ -6,11 +6,12 @@ import { api, type WhatsAppStatus } from "./api.ts";
 import { SetGroup, SetRow, SetTitle } from "./Settings.tsx";
 import { AssistantNote } from "./Messenger.tsx";
 import { getMe } from "./team.ts";
-import { Badge, Button, Notice, Segmented, Select, Skeleton, SkeletonRows } from "./ui.tsx";
+import { Badge, Button, Notice, Segmented, Select, SkeletonRows } from "./ui.tsx";
 import { Input } from "./components/ui/input.tsx";
 import { Checkbox } from "./components/ui/checkbox.tsx";
 import { serverText, uiLocale, t, useT, useTN } from "./i18n.ts";
 import { useConfirm } from "./ConfirmDialog.tsx";
+import { QrCode } from "./QrCode.tsx";
 
 /** A phone number as WhatsApp keys it (the server's normalizeNumber): digits with the country code, else null. */
 export function waNumber(raw: string): string | null {
@@ -266,7 +267,9 @@ export function WhatsAppPage({ onChanged, flash }: { onChanged: () => void; flas
                   </div>
                 ) : (
                   <div className="mrow wa-qr-box">
-                    <div className="pair-qr">{st.qr ? <img src={st.qr} width={220} height={220} alt={tr("WhatsApp link QR code")} /> : <Skeleton shape="block" className="pair-qr-skel-lg" />}</div>
+                    <div className="pair-qr">
+                      <QrCode text={st.qrText} src={st.qr} size={220} skeleton="pair-qr-skel-lg" alt={tr("WhatsApp link QR code")} />
+                    </div>
                     <ol className="wa-steps">
                       <li>{tr("Open the second WhatsApp (WhatsApp Business), not your own.")}</li>
                       <li>{tr("Settings › Linked devices › Link a device.")}</li>

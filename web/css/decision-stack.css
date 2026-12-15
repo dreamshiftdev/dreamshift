@@ -31,6 +31,8 @@
 
 .stack-plain { padding: 10px 12px; border-radius: var(--radius-sm); background: var(--surface-hover); font-size: var(--fs-sm); }
 .stack-plain-h { font-size: var(--fs-xs); font-weight: 600; color: var(--ink-muted); margin: 4px 0 2px; }
+.stack-plain-wait { color: var(--ink-muted); font-size: var(--fs-sm); }
+.stack-plain-more { margin-top: 6px; padding-inline: 4px; }
 .stack-plain ul { margin: 2px 0 0; padding-left: 18px; }
 
 .stack-decided { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; font-size: var(--fs-sm); }
