@@ -192,7 +192,7 @@ object Demo {
                 mutableMapOf("url" to "/preview/demo/checkout.html", "label" to "Pricing page", "at" to now - 4 * 60_000),
                 mutableMapOf("url" to "http://localhost:5173/pricing", "label" to "Pricing dev server", "at" to now - 50 * 60_000),
             )
-            // The Issues tab: a small product's tracker, with agents on some issues (their tasks above).
+            // The To-dos tab: a small product's tracker (to-dos are things people do: none is an agent's).
             val today = java.time.LocalDate.now()
             var order = 0
             fun issue(key: String, text: String, status: String, priority: Int, assignee: String?, labels: List<String>, ago: Long, vararg extra: Pair<String, Any?>) =
@@ -206,13 +206,13 @@ object Demo {
             issue("CO-12", "Meet the tax advisor", "progress", 3, "me", emptyList(), 20 * 3_600_000L)
             issue("CO-13", "Post the signed contract to Acme", "todo", 3, "me", listOf("post"), 30 * 3_600_000L)
             issue("CO-14", "Collect the registered letter at the post office", "todo", 4, "me", listOf("post"), 2 * 86_400_000L)
-            issue("API-10", "Upgrade to Postgres 17", "review", 2, "agent", listOf("infra"), 2 * 3_600_000L, "agentTask" to "t1")
-            issue("API-12", "Fix the flaky login test", "progress", 2, "agent", listOf("bug"), 40 * 60_000L, "agentTask" to "t4")
-            issue("API-9", "Rate limit the public API", "progress", 3, "agent", emptyList(), 50 * 60_000L, "agentTask" to "t5")
+            issue("API-10", "Upgrade to Postgres 17", "review", 2, "me", listOf("infra"), 2 * 3_600_000L)
+            issue("API-12", "Fix the flaky login test", "progress", 2, "me", listOf("bug"), 40 * 60_000L, "due" to today.plusDays(5).toString())
+            issue("API-9", "Rate limit the public API", "todo", 3, "me", emptyList(), 50 * 60_000L)
             issue("API-11", "Dark mode for the settings page", "backlog", 3, null, listOf("ui"), 3 * 86_400_000L)
             issue("API-8", "Retry webhooks with backoff", "backlog", 0, null, emptyList(), 5 * 86_400_000L)
             issue("API-7", "Export invoices as CSV", "backlog", 4, null, emptyList(), 6 * 86_400_000L)
-            issue("CO-8", "Register the company for VAT", "done", 2, "agent", emptyList(), 86_400_000L, "agentTask" to "t2", "doneAt" to now - 3_600_000L)
+            issue("CO-8", "Register the company for VAT", "done", 2, "me", emptyList(), 86_400_000L, "doneAt" to now - 3_600_000L)
             issue("API-6", "Rotate the staging keys", "done", 3, "me", listOf("infra"), 3 * 86_400_000L, "doneAt" to now - 2 * 86_400_000L)
             issue("CO-4", "Sign the bank's account forms", "done", 0, "me", listOf("in person"), 40 * 86_400_000L, "doneAt" to now - 30 * 86_400_000L)
             issue("API-5", "Drop the v1 endpoints", "canceled", 4, null, emptyList(), 30 * 86_400_000L, "doneAt" to now - 20 * 86_400_000L)
@@ -419,9 +419,7 @@ object Demo {
                 return encode(i)
             }
             url == "/api/tasks" -> {
-                // "Start with an agent" on an issue (`todo: {id}`): the agent's task does it.
-                @Suppress("UNCHECKED_CAST") val issue = ((b["todo"] as? Map<String, Any?>)?.get("id"))?.let { id -> s.issues.firstOrNull { it["id"] == id } }
-                val prompt = (b["prompt"] as? String).orEmpty().ifBlank { (issue?.get("text") as? String) ?: "New task" } // i18n-ignore: demo data, English like the demo's other tasks
+                val prompt = (b["prompt"] as? String).orEmpty().ifBlank { "New task" } // i18n-ignore: demo data, English like the demo's other tasks
                 // The app picks the id (it opens the task at once); the same id again is the same task.
                 (b["id"] as? String)?.let { want -> s.tasks.firstOrNull { it["id"] == want }?.let { return encode(it) } }
                 val cwd = (b["cwd"] as? String)?.takeIf { it.isNotBlank() && it != "auto" } ?: s.projects.firstOrNull { it["id"] == b["projectId"] }?.get("cwd") as? String ?: (S + "api")
@@ -431,7 +429,6 @@ object Demo {
                 (b["projectId"] as? String)?.takeIf { want -> s.projects.any { it["id"] == want } }?.let { s.taskProjects[t["id"] as String] = it }
                 s.events[t["id"] as String] = mutableListOf(mutableMapOf("id" to "u${s.n}", "at" to now, "kind" to "user", "text" to prompt, "by" to "person", "mode" to "continue"))
                 s.workUntil[t["id"] as String] = now + WORK_MS
-                issue?.putAll(mapOf("assignee" to "agent", "status" to "progress", "agentTask" to t["id"], "updatedAt" to now))
                 return encode(t)
             }
         }

@@ -167,7 +167,6 @@ class MainActivity : ComponentActivity() {
                     onDispose { if (LinkOpening.live === hook) LinkOpening.live = null }
                 }
                 val todos by store.todos.collectAsState()
-                val handingTodo by store.handingTodo.collectAsState()
                 val issues by store.issues.collectAsState()
                 /** The server's welcome tour: asked once per launch and server after the pairing (GET /api/onboarding). */
                 var tour by rememberSaveable { mutableStateOf(false) }
@@ -182,7 +181,6 @@ class MainActivity : ComponentActivity() {
                     }
                 }
                 val issueView by store.issueView.collectAsState()
-                val startingAgent by store.startingAgent.collectAsState()
                 val bots by store.bots.collectAsState()
                 val hiddenRows by store.hidden.collectAsState()
                 val refreshing by store.refreshing.collectAsState()
@@ -591,27 +589,24 @@ class MainActivity : ComponentActivity() {
                                             tick = { e -> if (e.ownId != null) store.setTodoDone(e.ownId, true) else if (e.taskId != null && e.index != null) store.action(e.taskId, "todo", mapOf("index" to e.index, "done" to true)) },
                                             delete = store::deleteTodo,
                                             openTask = { tid -> store.setTab(Store.Tab.TASKS); store.open(tid) },
-                                            handOff = store::todoToAgent,
                                             untick = { d -> if (d.ownId != null) store.setTodoDone(d.ownId, false) else if (d.taskId != null && d.index != null) store.action(d.taskId, "todo", mapOf("index" to d.index, "done" to false)) },
                                             addGroup = store::addTodoGroup,
                                             removeGroup = { store.deleteTodoGroup(it) },
                                         ),
-                                        agentStatus = { id -> tasks.firstOrNull { it.id == id }?.status },
-                                        handing = handingTodo,
                                         done = { f -> TodoRules.done(todos.todos, tasks, me?.person, f) },
                                         loading = !todosLoaded,
                                     )
                                     Store.Tab.ISSUES -> issues?.let { list ->
                                         dev.taskdesk.mobile.ui.IssuesScreen(
-                                            list, tasks, issueView, offline, startingAgent,
+                                            list, tasks, issueView, offline, personal.todoSimple,
                                             dev.taskdesk.mobile.ui.IssueActions(
                                                 view = store::setIssueView,
                                                 edit = { i, f -> store.editIssue(i, f) },
                                                 done = store::issueDone,
                                                 add = store::addIssue,
-                                                startAgent = { i -> store.startAgent(i) },
                                                 openTask = { tid -> store.setTab(Store.Tab.TASKS); store.open(tid) },
                                                 refresh = store::loadIssues,
+                                                setStyle = store::setTodoStyle,
                                             ),
                                         )
                                     }
