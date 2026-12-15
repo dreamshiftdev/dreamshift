@@ -26,7 +26,7 @@ import { RadioGroup, RadioGroupItem } from "./components/ui/radio-group.tsx";
 import { Popover, PopoverAnchor, PopoverContent, PopoverTrigger } from "./components/ui/popover.tsx";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger, menuItem } from "./components/ui/dropdown-menu.tsx";
 import { needsYou } from "./view.ts";
-import { LANES, STATUS_NAMES, whoShown, todoStyleOf, dueSections, othersShown, type TodoStyle, PRIORITY_NAMES, WHO, NO_LABEL, ORDER_FIELDS, PROPS, DEFAULT_GROUP, FIXED_KEYS, addFieldsFor, byDone, cleanGroupBy, cleanHidden, cleanOrderDir, cleanOrderField, cleanWho, displayChanged, doneLast, dropFields, existingGroup, groupingsFor, groupIssues, hasDirection, nextGroupBy, orderSorter, recentEnough, uniqueOrder, DONE_WINDOWS, DEFAULT_DONE_WINDOW, doneWindowMs, doneWindowOf, type DoneWindow, type GroupBy, type Layout, type OrderDir, type OrderField, type Prop, dropInto, issueBack, issueChangeText, laneOf, lanesFor, matches, nextWho, quickAddHow, shownFor, type AddTarget, type LaneId, type Who } from "./issues.ts";
+import { LANES, STATUS_NAMES, whoShown, todoStyleOf, dueSections, othersShown, type TodoStyle, PRIORITY_NAMES, WHO, NO_LABEL, ORDER_FIELDS, PROPS, DEFAULT_GROUP, FIXED_KEYS, addFieldsFor, byDone, cleanGroupBy, cleanHidden, cleanOrderDir, cleanOrderField, cleanWho, displayChanged, doneLast, dropFields, existingGroup, groupingsFor, groupIssues, hasDirection, nextGroupBy, orderSorter, recentEnough, uniqueOrder, DONE_WINDOWS, DEFAULT_DONE_WINDOW, doneWindowMs, doneWindowOf, type DoneWindow, type GroupBy, type Layout, type OrderDir, type OrderField, type Prop, dropInto, issueBack, issueChangeText, laneOf, lanesFor, matches, nextWho, quickAddHow, shownFor, visibleGroupIds, type AddTarget, type LaneId, type Who } from "./issues.ts";
 import { GROUP_COLORS, REMIND_STEPS, dueLabel, hasTime, remindLabel } from "./todos.ts";
 import { NEW_TODO, TODOS_EVENT } from "./Todos.tsx";
 import { record, undoable } from "./undo.ts";
@@ -379,10 +379,6 @@ export function IssuesPage({ tasks, multi, onOpenTask, flash, onBack, side = fal
   const team = whoShown(people);
   const groups = data?.groups ?? [];
   const taskOf = useCallback((id?: string) => (id ? tasks.find((t) => t.id === id) : undefined), [tasks]);
-  // A group that is gone (removed, or made private by someone else): back to all.
-  useEffect(() => {
-    if (data && group !== "all" && group !== "none" && !groups.some((g) => g.id === group)) setGroup("all");
-  }, [data, group, groups]);
 
   /** Change an issue at once on screen, then on the server; on an error load the truth again. */
   const edit = useCallback(
@@ -431,15 +427,16 @@ export function IssuesPage({ tasks, multi, onOpenTask, flash, onBack, side = fal
     [flash, load, open, tr],
   );
 
-  // What shows: the group filter, Mine · Everyone (with several people), the search; never what agents do.
-  const shown = useMemo(() => {
-    const all = data?.issues ?? [];
-    return all.filter((i) => {
-      if (group === "none" ? !!i.group : group !== "all" && i.group !== group) return false;
-      if (!shownFor(i, who, me, team, simple)) return false;
-      return matches(i, q);
-    });
-  }, [data, group, who, me, q, team, simple]);
+  // Build Mine's tabs before applying the group filter so sibling groups stay reachable.
+  const scoped = useMemo(() => (data?.issues ?? []).filter((i) => shownFor(i, who, me, team, simple) && matches(i, q)), [data, who, me, team, simple, q]);
+  const showOlder = !simple && view === "board" && allDone;
+  const mineGroups = useMemo(() => team && who === "mine" ? visibleGroupIds(scoped, Date.now(), showOlder ? Infinity : doneWindowMs(doneWindow)) : null, [team, who, scoped, showOlder, doneWindow]);
+  const tabs = useMemo(() => mineGroups ? groups.filter((g) => mineGroups.has(g.id)) : groups, [groups, mineGroups]);
+  const noGroup = mineGroups ? mineGroups.has("none") : data?.issues.some((i) => !i.group);
+  useEffect(() => {
+    if (data && group !== "all" && !(group === "none" ? noGroup : tabs.some((g) => g.id === group))) setGroup("all");
+  }, [data, group, tabs, noGroup]);
+  const shown = useMemo(() => group === "all" ? scoped : scoped.filter((i) => (i.group || "none") === group), [scoped, group]);
   const shownLanes = useMemo(() => LANES.filter((l) => lanesFor(team ? who : "all").includes(l.id)), [who, team]);
   // The board's lanes, in order.
   const lanes = useMemo(() => {
@@ -1208,10 +1205,10 @@ export function IssuesPage({ tasks, multi, onOpenTask, flash, onBack, side = fal
       {(!simple || groups.length > 0) && <div className="is-filters">
         <div className="is-tabs" role="tablist" aria-label={tr("Groups")}>
         <GroupChip on={group === "all"} onClick={() => setGroup("all")} label={tr("All")} />
-        {groups.map((g) => (
+        {tabs.map((g) => (
           <GroupChip key={g.id} on={group === g.id} onClick={() => setGroup(g.id)} label={g.name} color={g.color} tip={g.shared ? (multi ? tr("Shared with the team") : g.name) : tr("Only you")} />
         ))}
-        {(data?.issues ?? []).some((i) => !i.group) && <GroupChip on={group === "none"} onClick={() => setGroup("none")} label={tr("No group")} />}
+        {noGroup && <GroupChip on={group === "none"} onClick={() => setGroup("none")} label={tr("No group")} />}
         </div>
         <NewGroup groups={groups} onDone={(g) => g && setGroup(g.id)} onError={flash} multi={multi} />
       </div>}
