@@ -76,6 +76,7 @@ L='${log}'
 cmd=$1; shift
 if [ "$cmd" = attach ]; then
   echo "attach $*" >> "$L/calls"
+  while [ -e "$L/hold-attach" ]; do sleep 0.05; done
   if [ -e "$L/gone" ]; then echo "taskdesk-relay: the session is gone" >&2; exit 75; fi
   FAKE_LOG=$L exec '${process.execPath}' '${fakeAttach}'
 fi
@@ -100,7 +101,7 @@ fs.writeFileSync(path.join(data, 'settings.json'), JSON.stringify({ name: 'Serve
 fs.writeFileSync(path.join(data, 'providers.json'), JSON.stringify([{ id: 'kiro', kind: 'acp', agent: 'kiro', name: 'Kiro', models: [''] }]));
 
 const store = await import('./store.ts');
-const { recover, send, sendNow } = await import('./runner.ts');
+const { recover, send, sendNow, stop } = await import('./runner.ts');
 const { unitForTask } = await import('./runas.ts');
 process.on('exit', () => fs.rmSync(dir, { recursive: true, force: true }));
 
@@ -265,4 +266,27 @@ test('recover: Send now before an ACP agent is attached again ends the step', as
   assert.ok(!calls().includes(`attach ${unit}`), calls());
   assert.match(fs.readFileSync(path.join(log, 'prompts'), 'utf8'), /do this first/);
   assert.ok(!store.getEvents(t.id).some((e) => e.kind === 'activity' && e.text === 'Stopped'));
+});
+
+test('recover: Stop while an ACP agent is attached again does not start it again', async () => {
+  // Given: the attach still connects, and finds the unit gone after the Stop.
+  const [hold, gone] = ['hold-attach', 'gone'].map((f) => path.join(log, f));
+  for (const f of [hold, gone]) fs.writeFileSync(f, '');
+  try {
+    const t = newTask();
+    const unit = unitForTask(t.id);
+    store.updateTask(t.id, { busy: true, status: 'working', sessionId: 'kiro-1', sessionProvider: 'kiro', relay: snapOf(unit) as never });
+    recover();
+    await until('the attach', () => calls().includes(`attach ${unit}`));
+    // When
+    stop(t.id);
+    fs.rmSync(hold);
+    await until('the turn ended', () => !store.getTask(t.id)?.busy && store.getTask(t.id)?.status === 'input', 20_000);
+    // Then
+    assert.equal(store.getTask(t.id)?.pending, 'stopped');
+    assert.equal(store.getEvents(t.id).filter((e) => e.kind === 'activity' && e.text === 'Stopped').length, 1);
+    assert.ok(!calls().includes(`start td-sam acp-kiro ${unit}`), calls());
+  } finally {
+    for (const f of [hold, gone]) fs.rmSync(f, { force: true });
+  }
 });

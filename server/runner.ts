@@ -6204,6 +6204,7 @@ async function reattach(t: Task, snap: RelaySnap, queued: Task['queue'], asked: 
       throw e;
     }
     if (!run.lastMsgAt && run.relay?.gone) {
+      if (run.abort.signal.aborted) throw new Error('aborted');
       console.error(`[${t.id}] reattach: relay is gone, resuming the session instead`);
       fellBack = true;
       run.parked = true;
