@@ -15,6 +15,8 @@ export type ServerCaps = {
   voice: boolean;
   logins: boolean;
   vault: boolean;
+  /** This computer can keep awake (macOS local service): ⇧W and Settings › Your computer. An older server has none: on. */
+  awake: boolean;
   awakeReady: boolean;
   incognito: boolean;
   /** Bots for this person (feature flag, server/bots.ts botsOn). An older server has none. */
@@ -42,6 +44,7 @@ const ALL: ServerCaps = {
   voice: true,
   logins: true,
   vault: true,
+  awake: true,
   awakeReady: true,
   incognito: false,
   bots: false,
@@ -60,7 +63,7 @@ export const getCaps = () => current;
 
 /** Things the UI offers only with their prerequisite. */
 export type Feature =
-  | 'awake' // ⇧W keep awake: the computer
+  | 'awake' // ⇧W keep awake: a macOS local service
   | 'mac' // ⇧D your computer: a server
   | 'private' // ⌥⌘P private sessions: the desktop app showing a server
   | 'iphone' // ⇧I Connect phone: the phone listener, the linked server, or the Taskdesk network
@@ -76,7 +79,7 @@ export type Feature =
 export function has(f: Feature, c: Caps): boolean {
   switch (f) {
     case 'awake':
-      return !c.server;
+      return !c.server && c.awake;
     case 'mac':
       return c.server;
     case 'private':

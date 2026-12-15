@@ -240,7 +240,7 @@ export function Settings({
   const [q, setQ] = useState("");
   const [active, setActive] = useState(0);
   const [target, setTarget] = useState<{ find: string; at: number } | null>(null);
-  const rows = useMemo(() => settingsRows(sections, ctx, catalogEntries(ctx.mp)), [sections, ctx.server, ctx.mp, ctx.electron]); // eslint-disable-line react-hooks/exhaustive-deps
+  const rows = useMemo(() => settingsRows(sections, ctx, catalogEntries(ctx.mp)), [sections, ctx.server, ctx.mp, ctx.electron, ctx.awake]); // eslint-disable-line react-hooks/exhaustive-deps
   const hits = useMemo(() => searchSettings(q, rows), [q, rows]);
   useEffect(() => setActive(0), [q]);
   useEffect(() => {

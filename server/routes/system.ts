@@ -141,6 +141,7 @@ export function capsFor(ctx: Ctx) {
     voice: getSettings().voice,
     loginVaults: isServer() && hasVaults(mp ? (p?.id ?? '') : ''),
     vaultProviders: isServer() ? vaultProviders().length : 0,
+    macOS: process.platform === 'darwin',
     sudoersReady,
     incognito: incognitoAvailable(),
     bots: botsShown(mp ? (p?.id ?? null) : null),

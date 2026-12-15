@@ -13,6 +13,7 @@ const base: CapsInput = {
   voice: true,
   loginVaults: false,
   vaultProviders: 0,
+  macOS: true,
   sudoersReady: () => false,
   incognito: false,
   bots: false,
@@ -21,7 +22,7 @@ const base: CapsInput = {
 test('a plain Mac without anything set up: only what needs nothing', () => {
   assert.deepEqual(uiCaps(base), {
     multiplayer: false, admin: true, serverLinked: false, mobile: false, push: false, dictation: false, voice: true,
-    logins: false, vault: false, awakeReady: false, incognito: false, bots: false, mesh: false,
+    logins: false, vault: false, awake: true, awakeReady: false, incognito: false, bots: false, mesh: false,
   });
 });
 
@@ -40,6 +41,14 @@ test('keep awake: ready only on a Mac with the sudoers rule; a server never asks
   assert.equal(asked, false);
 });
 
+test('keep awake: a local service on Windows or Linux has no keep awake and never asks sudo', () => {
+  let asked = false;
+  const c = uiCaps({ ...base, macOS: false, sudoersReady: () => ((asked = true), true) });
+  assert.equal(c.awake, false);
+  assert.equal(c.awakeReady, false);
+  assert.equal(asked, false);
+});
+
 test('a shared server with everything set up (our own setup)', () => {
   const c = uiCaps({
     ...base, mode: 'server', multiplayer: true, person: { admin: true }, linkedServer: 'https://x.example', mobileListening: true,
@@ -47,7 +56,7 @@ test('a shared server with everything set up (our own setup)', () => {
   });
   assert.deepEqual(c, {
     multiplayer: true, admin: true, serverLinked: false, mobile: true, push: true, dictation: true, voice: true,
-    logins: true, vault: true, awakeReady: false, incognito: true, bots: false, mesh: false,
+    logins: true, vault: true, awake: false, awakeReady: false, incognito: true, bots: false, mesh: false,
   });
 });
 

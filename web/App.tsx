@@ -5743,7 +5743,7 @@ export function App() {
         id: "awake",
         label: keepAwake ? tr("Keep awake: off") : tr("Keep awake: on"),
         group: "Taskdesk",
-        when: !server,
+        when: has("awake", caps),
         keys: "⇧ W",
         hint: tr("No sleep while a task works"),
         run: toggleAwake,
@@ -6661,7 +6661,7 @@ export function App() {
       else if (sk === "N" && botsShown) act(() => setHire({}));
       else if (sk === "G" && botsShown && task?.bot && !botsBoard) act(() => setBotEdit(task.id));
       else if (sk === "E" && task?.bot && !task.channel) act(() => openWork("backlog", true));
-      else if (sk === "W" && !server) act(toggleAwake);
+      else if (sk === "W" && has("awake", caps)) act(toggleAwake);
       else if (sk === "P" && placesShown) act(() => (task?.incognito ? flash(tr("An incognito task stays in its box on this server.")) : task ? !(!isMine(task) && denied(task, "place")) && setPlacesOpen(true) : setSettings("places")));
       else if (sk === "R" && task) act(() => window.dispatchEvent(new Event("taskdesk:rewind")));
       else if (sk === "K" && kt) act(() => void toggleContext(kt));
@@ -7026,10 +7026,10 @@ export function App() {
             </SetAdvanced>
   );
   // Your computer › This computer: its power, and the private side of the desktop app.
-  const thisComputer = (!server || (inElectron && server)) && (
+  const thisComputer = (has("awake", caps) || (inElectron && server)) && (
             <SetGroup title={tr("This computer")}>
-              {!server && <SetSwitch label={tr("Keep the computer awake while tasks work")} keys="⇧W" tip={tr("No sleep, lid closed too, while a task works")} status={caps.awakeReady ? undefined : tr("This computer does not allow it yet: SETUP.md, “Keep awake”, has the one-time step")} on={keepAwake} onChange={toggleAwake} />}
-              {!server && keepAwake && (
+              {has("awake", caps) && <SetSwitch label={tr("Keep the computer awake while tasks work")} keys="⇧W" tip={tr("No sleep, lid closed too, while a task works")} status={caps.awakeReady ? undefined : tr("This computer does not allow it yet: SETUP.md, “Keep awake”, has the one-time step")} on={keepAwake} onChange={toggleAwake} />}
+              {has("awake", caps) && keepAwake && (
                 <>
                   <SetSwitch
                     label={tr("Also while the server runs tasks here")}
@@ -7855,7 +7855,7 @@ export function App() {
         // Side chats (N): the tab when the task has some, else a new one.
         ...(!phone && !task.channel && !task.incognito && task.status !== "archived" ? [{ id: "chat" as const, keys: "N", run: () => (sideTabs.length ? openTool("chat") : void newSideChat()) }] : []),
       ] as Omit<LauncherItem, "label" | "icon">[]).map((it) => ({ ...it, label: tr(TOOL_LOOK[it.id].label), icon: TOOL_LOOK[it.id].icon }));
-  const searchCtx = { server, mp, electron: inElectron };
+  const searchCtx = { server, mp, electron: inElectron, awake: has("awake", caps) };
   // ⌘K finds settings rows too (web/settingssearch.ts): typed only, below the commands.
   const settingRows = settingsRows(settingsSections, searchCtx, catalogEntries(mp));
   const settingCommands = (q: string): PaletteCommand[] =>

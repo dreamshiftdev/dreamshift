@@ -22,7 +22,9 @@ export type UiCaps = {
   logins: boolean;
   /** Protected connectors (TASKDESK_VAULT_*_CLIENT_ID) are configured on this server. */
   vault: boolean;
-  /** Mac mode: keep awake may switch pmset (the sudoers rule is there). */
+  /** Mac mode on macOS: keep awake exists here (Settings › Your computer, ⇧W). */
+  awake: boolean;
+  /** Mac mode on macOS: keep awake may switch pmset (the sudoers rule is there). */
   awakeReady: boolean;
   /** Incognito tasks (the incognito box). */
   incognito: boolean;
@@ -46,7 +48,9 @@ export type CapsInput = {
   voice: boolean;
   loginVaults: boolean;
   vaultProviders: number;
-  /** Asked only in Mac mode (it runs `sudo -n -l`). */
+  /** Whether this machine is macOS: keep awake uses pmset and only exists there. */
+  macOS: boolean;
+  /** Asked only in Mac mode on macOS (it runs `sudo -n -l`). */
   sudoersReady: () => boolean;
   incognito: boolean;
   bots: boolean;
@@ -56,6 +60,7 @@ export type CapsInput = {
 export function uiCaps(i: CapsInput): UiCaps {
   const mac = i.mode === 'mac';
   const serverLinked = mac && !!i.linkedServer;
+  const awake = mac && i.macOS;
   return {
     multiplayer: i.multiplayer,
     admin: !i.multiplayer || i.person?.admin === true,
@@ -66,7 +71,8 @@ export function uiCaps(i: CapsInput): UiCaps {
     voice: i.voice,
     logins: !mac && i.loginVaults,
     vault: !mac && i.vaultProviders > 0,
-    awakeReady: mac && i.sudoersReady(),
+    awake,
+    awakeReady: awake && i.sudoersReady(),
     incognito: !mac && i.incognito,
     bots: i.bots,
     mesh: !mac && i.mesh === true,

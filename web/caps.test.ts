@@ -25,6 +25,12 @@ test('a plain Mac in a browser: no iPhone, no Taskdesk Chrome, no voice, no upda
   assert.equal(helpRowShown('⌘K', c), true);
 });
 
+test('a local service on Windows or Linux (awake: false) hides keep awake and ⇧W', () => {
+  const c = make({ ...serverCaps({ awake: false, awakeReady: false }) });
+  assert.equal(has('awake', c), false);
+  assert.equal(helpRowShown('⇧W', c), false);
+});
+
 test('our shared server: everything it has shows', () => {
   const c = make({ server: true, electron: true, updater: true, multiplayer: true, incognito: true });
   for (const k of ['⇧I', '⇧B', '⇧V', '⌃⌥T', '⇧U', '⌥⌘P', '⇧D']) assert.equal(helpRowShown(k, c), true, k);

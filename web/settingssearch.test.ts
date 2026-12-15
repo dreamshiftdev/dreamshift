@@ -101,6 +101,13 @@ test("rows of a section or a mode not shown here stay out", () => {
   assert.ok(!rows.some((r) => r.label === "Keep the computer awake while tasks work"));
 });
 
+test("keep awake rows are hidden on a local service that is not macOS", () => {
+  const c = settingsRows(SECTIONS.filter((s) => s.id !== "passwords"), { server: false, mp: false, electron: false, awake: false });
+  assert.ok(!c.some((r) => r.label === "Keep the computer awake while tasks work"));
+  assert.ok(!c.some((r) => r.label === "Also while the server runs tasks here"));
+  assert.ok(!c.some((r) => r.label === "Also while an agent uses this computer"));
+});
+
 test("markParts marks what was typed, at a word's start first", () => {
   assert.deepEqual(markParts("Voice input", "inp"), [["Voice ", false], ["inp", true], ["ut", false]]);
   assert.deepEqual(markParts("Show Bots", ""), [["Show Bots", false]]);
