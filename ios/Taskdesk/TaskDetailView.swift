@@ -380,15 +380,18 @@ struct TaskChat: View {
                                 if let id = openCardId { cardPlace = .init(id: id, y: y) }
                             }
                     }
-                    // Where the chat ends: whether the person is at the newest part (auto-scroll only then).
-                    Color.clear.frame(height: 1).id("bottom")
+                    // Where the chat ends: whether the person is at the newest part (auto-scroll only then). It is the
+                    // content's very end (it holds the bottom margin): scrolling to it reaches the exact bottom; with
+                    // the margin below it, the chat stopped 12 pt short, never counted as at the bottom, did not follow
+                    // and showed the pill for every new message.
+                    Color.clear.frame(height: 13).id("bottom")
                         .onGeometryChange(for: CGFloat.self, of: { $0.frame(in: .scrollView).minY }) { y in
                             layout.bottomY = y
                             // iOS 17 has no scroll geometry: the chat's end close to the top of the reply box.
                             if #unavailable(iOS 18) { setAtEnd(y < layout.sightLine + 24) }
                         }
                 }
-                .padding(.horizontal, 16).padding(.vertical, 12)
+                .padding(.horizontal, 16).padding(.top, 12)
                 .coordinateSpace(.named(ChatFollow.content))
                 // A wide screen (iPad, the chat full width): the chat keeps a readable line length in the middle.
                 .frame(maxWidth: Readable.width).frame(maxWidth: .infinity)
