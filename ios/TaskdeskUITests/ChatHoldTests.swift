@@ -16,7 +16,7 @@ final class ChatHoldTests: XCTestCase {
     }
 
     /// The chat's texts on screen with their place, by label (only labels that show once), from one snapshot: inside
-    /// the chat's scroll view (the tallest one), between the top bar and the reply box.
+    /// the chat's scroll view (the tallest one), between the top bar and the area covered by the new-message pill and reply box.
     private func visibleTexts(_ app: XCUIApplication) -> [String: CGFloat] {
         guard let root = try? app.snapshot() else { return [:] }
         let screen = root.frame
@@ -30,7 +30,7 @@ final class ChatHoldTests: XCTestCase {
         var seen: [String: CGFloat] = [:]
         var twice = Set<String>()
         func walk(_ e: XCUIElementSnapshot) {
-            if e.elementType == .staticText, !e.label.isEmpty, e.frame.minY > screen.minY + 120, e.frame.maxY < screen.maxY - 160 {
+            if e.elementType == .staticText, !e.label.isEmpty, e.frame.minY > screen.minY + 120, e.frame.maxY < screen.maxY - 220 {
                 if seen[e.label] != nil { twice.insert(e.label) }
                 seen[e.label] = e.frame.minY
             }

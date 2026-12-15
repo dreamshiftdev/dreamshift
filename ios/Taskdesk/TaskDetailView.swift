@@ -208,8 +208,12 @@ struct TaskChat: View {
     /// Only the newest rows render; older ones come in pages (small ones: a page is built at once in this plain VStack).
     private static let pageSize = 25
     @State private var shown = TaskChat.pageSize
-    private var hiddenRows: Int { max(0, rows.count - shown) }
-    private var visibleRows: ArraySlice<ChatRow> { rows.suffix(shown) }
+    // While reading, grow the page with incoming rows. A moving suffix would evict rows above the
+    // viewport and shift everything by their height, even with a perfectly stable scroll offset.
+    @State private var rowsAtLeave: Int?
+    private var pageLength: Int { shown + max(0, rows.count - (rowsAtLeave ?? rows.count)) }
+    private var hiddenRows: Int { max(0, rows.count - pageLength) }
+    private var visibleRows: ArraySlice<ChatRow> { rows.suffix(pageLength) }
 
     /// Shared server: the owner of a teammate's task (nil for my own tasks).
     private var teammate: PersonItem? { task.flatMap { store.teammate($0) } }
@@ -283,7 +287,7 @@ struct TaskChat: View {
                     }
                     // Scrolled up to the oldest shown row: the next page loads by itself, and the chat stays where it was.
                     // (Where it really is on screen, not onAppear: in this plain VStack every row "appears" at once.)
-                    if allRows.count > shown {
+                    if allRows.count > pageLength {
                         ProgressView().controlSize(.small).frame(maxWidth: .infinity).padding(.vertical, 6)
                             .onGeometryChange(for: Bool.self, of: { $0.frame(in: .scrollView).maxY > -300 }) { near in
                                 layout.spinnerNear = near
@@ -293,7 +297,7 @@ struct TaskChat: View {
                     let answers = d.answeredBy
                     let asked = d.askAnswers
                     let dones = d.doneAnswers
-                    ForEach(allRows.suffix(shown)) { r in
+                    ForEach(allRows.suffix(pageLength)) { r in
                         switch r {
                         case let .event(e) where (e.kind == "ask" || e.kind == "done") && !e.id.hasPrefix(Self.localPrefix):
                             // Answered and closed cards (and older done cards) fold to one line.
@@ -414,7 +418,7 @@ struct TaskChat: View {
             // A tap on a quote: the quoted message in the middle of the screen (an older page loads first).
             .onChange(of: quoteJump?.n) { _, _ in
                 guard let id = quoteJump?.id else { return }
-                if let i = rows.firstIndex(where: { $0.id == id }), rows.count - i > shown { shown = rows.count - i + 5 }
+                if let i = rows.firstIndex(where: { $0.id == id }), i < hiddenRows { shown += hiddenRows - i + 5 }
                 DispatchQueue.main.async { withAnimation(.snappy) { proxy.scrollTo(id, anchor: .center) }; settleAtEnd() }
             }
             // Earlier pages may load once the chat from Taskdesk is in and laid out at its newest part; they load only
@@ -869,6 +873,7 @@ struct TaskChat: View {
         layout.atEnd = v
         guard atEnd != v else { return }
         atEnd = v
+        rowsAtLeave = v ? nil : rows.count
         seenAtLeave = v ? nil : events.count
     }
 
