@@ -1,5 +1,7 @@
 // A start can fail (or be undone) long after the next New task has opened.
-export type Draft = { text: string; project: string | null; folder?: string; error?: string };
+// `id`: the task id of a start whose answer got lost (or that a reload cut off): Start again sends the same id, so a
+// task that did start is not started twice (#2973, #2976; routes/tasks.ts: "the same id again is the same request").
+export type Draft = { text: string; project: string | null; folder?: string; error?: string; id?: string };
 
 // Keep edits in this tab if the browser blocks storage or runs out of space.
 const unsaved = new Map<string, string | null>();
@@ -20,10 +22,11 @@ export const write = (k: string, v: string | null) => {
     unsaved.set(k, v);
   }
 };
-export const saveDraft = (text = '', project: string | null = null, folder?: string) => {
+export const saveDraft = (text = '', project: string | null = null, folder?: string, id?: string) => {
   write('new-draft', text || null);
   write('new-draft:project', text ? project : null);
   write('new-draft:folder', text && folder ? folder : null);
+  write('new-draft:id', text && id ? id : null);
 };
 
 // Choose once, on opening. A late failure never changes the text, selection or project under the cursor.
@@ -31,7 +34,8 @@ export function openDraft(waiting: Draft[], project: string | null = null): Draf
   const text = read('new-draft');
   if (text) {
     const folder = read('new-draft:folder');
-    return { text, project: project ?? read('new-draft:project'), ...(folder && { folder }) };
+    const id = read('new-draft:id');
+    return { text, project: project ?? read('new-draft:project'), ...(folder && { folder }), ...(id ? { id } : {}) };
   }
   return waiting.find((d) => !project || d.project === project) ?? { text: '', project };
 }
@@ -43,7 +47,7 @@ export function readWaiting(): Draft[] {
     const rows = JSON.parse(read(key) ?? '[]');
     return rows
       .filter((d: Draft) => d && typeof d.text === 'string' && d.text && (d.project === null || typeof d.project === 'string'))
-      .map(({ text, project, folder }: Draft) => ({ text, project, ...(typeof folder === 'string' && folder && { folder }) }));
+      .map(({ text, project, folder, id }: Draft) => ({ text, project, ...(typeof folder === 'string' && folder && { folder }), ...(typeof id === 'string' && id ? { id } : {}) }));
   } catch {
     return [];
   }
@@ -51,7 +55,20 @@ export function readWaiting(): Draft[] {
 
 export function saveWaiting(drafts: Draft[]) {
   // Only persist the draft, never the service's error.
-  write(key, drafts.length ? JSON.stringify(drafts, ['text', 'project', 'folder']) : null);
+  write(key, drafts.length ? JSON.stringify(drafts, ['text', 'project', 'folder', 'id']) : null);
+}
+
+/** A start the page left before it went through (a reload while it waited for uploads or its answer): its text waits
+ *  under New task with its id, once (#2976). Never under the reply box of a task that may never exist. */
+export function rescueStart(drafts: Draft[], d: Draft): Draft[] {
+  if (!d.text.trim() || drafts.some((x) => x.text.trim() === d.text.trim() && x.project === d.project)) return drafts;
+  return [...drafts, d];
+}
+
+/** Drafts whose task started after all (its answer was lost, it shows in the list now): they wait no more. */
+export function notStarted(drafts: Draft[], started: (id: string) => boolean): Draft[] {
+  const left = drafts.filter((d) => !d.id || !started(d.id));
+  return left.length === drafts.length ? drafts : left;
 }
 
 // The error a failed start left on its draft, as shown now. The offline refusal (api.ts VIEW_ONLY) is about the

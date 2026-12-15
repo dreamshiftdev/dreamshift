@@ -438,7 +438,15 @@ export function isViewOnly() {
 
 const inFlightGets = new Map<string, Promise<unknown>>();
 
-async function call<T>(method: string, url: string, body?: unknown, timeoutMs?: number): Promise<T> {
+/**
+ * A send's Idempotency-Key (server/idempotency.ts, the same the phone apps send): made once per message, and the
+ * same again on Retry, so a send whose answer got lost (a proxy's 502, a dropped connection) never runs twice (#2979).
+ */
+export const sendKey = () => `web-${Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, '0')).join('')}`;
+/** A new task's key: from its id, the same on every try (the phone apps' `new-task:<id>`, #2973). */
+export const newTaskKey = (id: string) => `new-task:${id}`;
+
+async function call<T>(method: string, url: string, body?: unknown, timeoutMs?: number, key?: string): Promise<T> {
   if (method !== 'GET' && viewOnly) throw new Error(VIEW_ONLY);
   // Coalesce identical concurrent GET requests (e.g. startup calls to /api/settings, /api/setup, /api/account)
   // so they share one HTTP round-trip instead of saturating the browser's connection pool.
@@ -449,7 +457,7 @@ async function call<T>(method: string, url: string, body?: unknown, timeoutMs?: 
   const run = (async () => {
     const res = await fetch(url, {
       method,
-      headers: { 'x-taskdesk': '1', ...(body ? { 'content-type': 'application/json' } : {}) },
+      headers: { 'x-taskdesk': '1', ...(body ? { 'content-type': 'application/json' } : {}), ...(key ? { 'idempotency-key': key } : {}) },
       body: body ? JSON.stringify(body) : undefined,
       ...(timeoutMs ? { signal: AbortSignal.timeout(timeoutMs) } : {}),
     });
@@ -682,7 +690,7 @@ const rawApi = {
   speechKey: (provider: SpeechCloudId, value: string, url?: string) => call<{ hasKey: boolean }>('POST', '/api/speech/key', { provider, value, ...(url ? { url } : {}) }),
   speechOpenRouterModels: () => call<{ models: { id: string; name: string }[] }>('GET', '/api/speech/openrouter-models'),
   speechTest,
-  replyVoice: (id: string, text: string, mode: 'wait' | 'continue', askId: string | undefined, voice: string, asText = false) => call('POST', `/api/tasks/${id}/reply`, { text, mode, askId, voice, ...(asText ? { voiceText: true } : {}) }, SEND_TIMEOUT_MS),
+  replyVoice: (id: string, text: string, mode: 'wait' | 'continue', askId: string | undefined, voice: string, asText = false, key?: string) => call('POST', `/api/tasks/${id}/reply`, { text, mode, askId, voice, ...(asText ? { voiceText: true } : {}) }, SEND_TIMEOUT_MS, key),
   /** A recording's text for the reply box (dictation, web/voicetext.ts): waits up to 50 s on the service. */
   voiceText: (rec: string) => call<{ state: VoiceMeta['state']; text: string; error?: string }>('GET', `/api/voice/${encodeURIComponent(rec)}/text`, undefined, 70_000),
   /** "Transcribe again" on a voice message whose transcription failed (`event`: its chat row). */
@@ -852,12 +860,13 @@ const rawApi = {
   clear: (id: string) => call<{ ok: boolean; already?: boolean }>('POST', `/api/tasks/${id}/clear`, {}),
   /** A task that waits for room starts on this server now (server/placement.ts). */
   startNow: (id: string) => call<{ ok: boolean }>('POST', `/api/tasks/${id}/start-now`, {}),
-  create: (body: { prompt: string; cwd: string; model: string; projectId?: string; provider?: string; place?: string; id?: string; incognito?: boolean; voice?: string; /** the voice is dictated text sent before it was ready (a plain message) */ voiceText?: boolean; /** repeat on this schedule (web/repeat.ts); the first run is now */ repeat?: { cron: string; about?: string }; /** the model's options (web/modeloptions.ts) */ traits?: Traits }) => call<Task>('POST', '/api/tasks', body),
+  create: (body: { prompt: string; cwd: string; model: string; projectId?: string; provider?: string; place?: string; id?: string; incognito?: boolean; voice?: string; /** the voice is dictated text sent before it was ready (a plain message) */ voiceText?: boolean; /** repeat on this schedule (web/repeat.ts); the first run is now */ repeat?: { cron: string; about?: string }; /** the model's options (web/modeloptions.ts) */ traits?: Traits }) => call<Task>('POST', '/api/tasks', body, undefined, body.id ? newTaskKey(body.id) : undefined),
   /** Hands a to-do to a new task: an own one (`id`) or one of a done card (`task` + `index`). The agent does it and ticks it. */
   todoTask: (todo: { id: string } | { task: string; index: number }, note?: string) => call<Task>('POST', '/api/tasks', { todo, ...(note?.trim() ? { prompt: note.trim() } : {}) }),
   /** `note`: the person's own text along with a picked option ("option + note", docs/cards.md). */
   // The service answers a reply at once: one that hangs (a restart, a dead connection) counts as not sent (unsent.ts).
-  reply: (id: string, text: string, mode: 'wait' | 'continue', askId?: string, note?: string) => call('POST', `/api/tasks/${id}/reply`, { text, mode, askId, ...(note?.trim() ? { note } : {}) }, SEND_TIMEOUT_MS),
+  // `key`: the message's Idempotency-Key (sendKey), the same on Retry.
+  reply: (id: string, text: string, mode: 'wait' | 'continue', askId?: string, note?: string, key?: string) => call('POST', `/api/tasks/${id}/reply`, { text, mode, askId, ...(note?.trim() ? { note } : {}) }, SEND_TIMEOUT_MS, key),
   /** A bug report card's option (docs/bug-reports.md): `open: 'report'` asks the client to open its report dialog. */
   replyBugCard: (id: string, text: string, askId: string, client: unknown) => call<{ ok?: boolean; open?: 'report' | 'github'; newTaskId?: string; report?: string | { id: string; status: string } }>('POST', `/api/tasks/${id}/reply`, { text, mode: 'continue', askId, client }),
   bugReports: () => call<{ sending: boolean; offers: boolean; reports: BugReportRow[]; repo?: string; github?: string | null }>('GET', '/api/bug-reports'),
@@ -927,7 +936,7 @@ const rawApi = {
   setWork: (id: string, item: { id?: string; title?: string; status?: WorkStatus; note?: string; from?: string; url?: string; remove?: boolean }) => call<{ ok: boolean; item: WorkItem | null }>('POST', `/api/tasks/${id}/work`, item),
   /** One plain sentence on what a scheduled job checks or does. */
   aboutJob: (id: string, jobId: string, about: string) => call('POST', `/api/tasks/${id}/name-job`, { jobId, about }),
-  next: (id: string, index: number, note?: string) => call<{ ok: boolean; newTaskId?: string }>('POST', `/api/tasks/${id}/next`, { index, ...(note?.trim() ? { note } : {}) }),
+  next: (id: string, index: number, note?: string, key?: string) => call<{ ok: boolean; newTaskId?: string }>('POST', `/api/tasks/${id}/next`, { index, ...(note?.trim() ? { note } : {}) }, undefined, key),
   /** Several next steps at once: the "here" ones go to this task as one message, each "new" one starts its own task. */
   nextMany: (id: string, indices: number[], note?: string) => call<{ ok: boolean; newTaskIds?: string[]; archived?: boolean }>('POST', `/api/tasks/${id}/next`, { indices, ...(note?.trim() ? { note } : {}) }),
   todo: (id: string, index: number, done: boolean) => call<{ ok: boolean }>('POST', `/api/tasks/${id}/todo`, { index, done }),
