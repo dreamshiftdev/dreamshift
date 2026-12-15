@@ -8,8 +8,8 @@
 // `TASKDESK_PREVIEW_WATCH=off` turns it off.
 import fs from 'node:fs';
 import path from 'node:path';
-import { resolvePreview } from './preview.ts';
-import { bumpPreview, getTask, listTasks, updateTask } from './store.ts';
+import { isLocalBrowserPath, resolveLocalBrowser } from './localbrowser.ts';
+import { bumpLocalBrowserPage, getTask, listTasks, updateTask } from './store.ts';
 
 const POLL_MS = 1000;
 /** A write in several steps (a rewrite, an editor's save) counts once, after it settled. */
@@ -20,9 +20,31 @@ export const MAX_WATCHED = 200;
 /** At startup: previews of tasks touched within this time are watched again. */
 const KEEP_MS = 3 * 86_400_000;
 
-type Watch = { task: string; url: string; file: string; mtime: number; since: number; timer?: NodeJS.Timeout; listener: (cur: fs.Stats) => void };
+type Watch = { task: string; url: string; file: string; mtime: number; pending?: number; since: number; timer?: NodeJS.Timeout };
 const watched = new Map<string, Watch>();
 const keyOf = (task: string, url: string) => `${task}\0${url}`;
+let poll: NodeJS.Timeout | undefined;
+
+function tickWatch(w: Watch) {
+  const m = Math.round(safeMtime(w.file) ?? 0);
+  // Deleted (mtime 0) or the same: nothing new to show. A file written again shows once it settled.
+  if (!m || m <= (w.pending ?? w.mtime)) return;
+  w.pending = m;
+  clearTimeout(w.timer);
+  w.timer = setTimeout(() => {
+    w.pending = undefined;
+    changed(w, Math.round(safeMtime(w.file) ?? m));
+  }, SETTLE_MS);
+  w.timer.unref?.();
+}
+
+function ensurePoll() {
+  if (poll || watched.size === 0) return;
+  poll = setInterval(() => {
+    for (const w of [...watched.values()]) tickWatch(w);
+  }, POLL_MS);
+  poll.unref?.();
+}
 
 export function previewWatchOn(): boolean {
   return process.env.TASKDESK_PREVIEW_WATCH !== 'off';
@@ -32,8 +54,8 @@ export function previewWatchOn(): boolean {
  *  null for any other address. */
 export function previewFile(url: string): { file: string; mtime: number } | null {
   const pathname = url.split(/[?#]/)[0] ?? '';
-  if (!pathname.startsWith('/preview/')) return null;
-  const r = resolvePreview(pathname);
+  if (!isLocalBrowserPath(pathname)) return null;
+  const r = resolveLocalBrowser(pathname);
   try {
     if (r.kind === 'file') return { file: r.file, mtime: Math.round(fs.fstatSync(r.fd).mtimeMs) };
     if (r.kind === 'dir') {
@@ -52,8 +74,11 @@ function unwatch(key: string) {
   const w = watched.get(key);
   if (!w) return;
   clearTimeout(w.timer);
-  fs.unwatchFile(w.file, w.listener);
   watched.delete(key);
+  if (watched.size === 0) {
+    clearInterval(poll);
+    poll = undefined;
+  }
 }
 
 /** The file changed: the task's preview entry gets its time as rev (once the write settled). */
@@ -61,10 +86,10 @@ function changed(w: Watch, mtime: number) {
   const task = getTask(w.task);
   if (!task || task.status === 'archived') return unwatch(keyOf(w.task, w.url));
   w.mtime = mtime;
-  const next = bumpPreview(task.previews, w.url, mtime);
-  if (next && next !== task.previews) updateTask(task.id, { previews: next });
+  const next = bumpLocalBrowserPage(task.localBrowserPages, w.url, mtime);
+  if (next && next !== task.localBrowserPages) updateTask(task.id, { localBrowserPages: next });
   // The entry is gone (more than MAX_PREVIEWS pages since): nothing shows it any more.
-  if (!task.previews?.some((p) => p.url === w.url)) unwatch(keyOf(w.task, w.url));
+  if (!task.localBrowserPages?.some((p) => p.url === w.url)) unwatch(keyOf(w.task, w.url));
 }
 
 /** Watches the file behind a task's preview address (the agent opened it, or it is one of the newest at startup).
@@ -80,17 +105,9 @@ export function watchPreview(taskId: string, url: string, now = Date.now()): num
     had.since = now;
   } else {
     unwatch(key);
-    const w: Watch = { task: taskId, url, file: f.file, mtime: f.mtime, since: now, listener: () => {} };
-    w.listener = (cur) => {
-      const m = Math.round(cur.mtimeMs);
-      // Deleted (mtime 0) or the same: nothing new to show. A file written again shows once it settled.
-      if (!m || m <= w.mtime) return;
-      clearTimeout(w.timer);
-      w.timer = setTimeout(() => changed(w, Math.round(safeMtime(w.file) ?? m)), SETTLE_MS);
-      w.timer.unref?.();
-    };
-    fs.watchFile(f.file, { interval: POLL_MS, persistent: false }, w.listener);
+    const w: Watch = { task: taskId, url, file: f.file, mtime: f.mtime, since: now };
     watched.set(key, w);
+    ensurePoll();
   }
   // Only the newest few of a task, and a cap for the machine: the oldest go first.
   const mine = [...watched.values()].filter((w) => w.task === taskId).sort((a, b) => b.since - a.since);
@@ -129,7 +146,7 @@ export function startPreviewWatch(now = Date.now()) {
   if (!previewWatchOn()) return;
   for (const t of listTasks()) {
     if (t.status === 'archived' || now - (t.updatedAt ?? 0) > KEEP_MS) continue;
-    for (const p of (t.previews ?? []).filter((p) => p.url.startsWith('/preview/')).slice(0, PER_TASK).reverse()) watchPreview(t.id, p.url, p.at);
+    for (const p of (t.localBrowserPages ?? []).filter((p) => isLocalBrowserPath(p.url)).slice(0, PER_TASK).reverse()) watchPreview(t.id, p.url, p.at);
   }
   clearInterval(sweep);
   sweep = setInterval(() => {
