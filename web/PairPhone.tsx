@@ -9,7 +9,6 @@
 // Settings › Environments › Taskdesk network › Add a phone; one scan connects and pairs, no Tailscale on the phone). When the
 // server runs Tailscale too, its code stays one click away ("Use Tailscale instead").
 import { useEffect, useState } from 'react';
-import QRCode from 'qrcode';
 import { api } from './api.ts';
 import { here } from './mode.ts';
 import { CloseButton, Surface, keyAway } from './surface.tsx';
@@ -28,7 +27,6 @@ export function PairPhone({ onClose, serverHost }: { onClose: () => void; server
   const tn = useTN();
   const [showLocal, setShowLocal] = useState(!serverHost);
   const [link, setLink] = useState<{ url: string; host: string; port: number } | null>(null);
-  const [qr, setQr] = useState('');
   const [error, setError] = useState('');
   // The Taskdesk network: its phone invite link (expires) and whether Tailscale's code is offered beside it.
   const [mesh, setMesh] = useState<{ expires: string; tailscale: boolean } | null>(null);
@@ -44,19 +42,15 @@ export function PairPhone({ onClose, serverHost }: { onClose: () => void; server
       if (r.mesh && !useTailscale) {
         // The person's own click (⇧I) makes the code; the server refuses an agent.
         const j = await api.meshJoin('phone');
-        const img = await QRCode.toDataURL(j.code, { errorCorrectionLevel: 'M', margin: 2, width: 240 });
         if (!live) return;
         setMesh({ expires: j.expires, tailscale: !!ts });
         setLink({ url: j.code, host: '', port: 0 });
-        setQr(img);
         return;
       }
       if (!ts) throw new Error(tr('Tailscale is not running on {where}, so the phone cannot reach it.', { where: tr(here()) }));
-      const img = await QRCode.toDataURL(ts.url, { errorCorrectionLevel: 'M', margin: 2, width: 240 });
       if (!live) return;
       setMesh(null);
       setLink(ts);
-      setQr(img);
     })().catch((e) => live && setError((e as Error).message));
     return () => {
       live = false;
@@ -66,8 +60,8 @@ export function PairPhone({ onClose, serverHost }: { onClose: () => void; server
   useEffect(() => {
     const on = (e: KeyboardEvent) => {
       if (keyAway()) return;
-      // An open ⓘ card takes Esc first (it closes only the card).
-      if (e.key !== 'Escape' || document.querySelector('.infotip.open')) return;
+      // An open ⓘ card takes Esc first (it closes only the card), so does a QR code shown full screen (QrCode.tsx).
+      if (e.key !== 'Escape' || document.querySelector('.infotip.open, .qr-full')) return;
       e.preventDefault();
       e.stopImmediatePropagation();
       onClose();
@@ -131,7 +125,7 @@ export function PairPhone({ onClose, serverHost }: { onClose: () => void; server
           ) : (
             <div className="mrow qr-tiles">
               <GetAppTile step={tr("1. Get the phone app")} />
-              <QrTile step={tr("2. Scan this in the app")} img={qr} alt={tr("Connection code for the Taskdesk phone app")} />
+              <QrTile step={tr("2. Scan this in the app")} text={link?.url} alt={tr("Connection code for the Taskdesk phone app")} />
             </div>
           )}
           {!error && <p className="mgroup-note pair-warn">{tr("Keep this code private: whoever scans it controls your tasks.")}</p>}

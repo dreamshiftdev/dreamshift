@@ -1754,12 +1754,14 @@ label.set-row { cursor: pointer; }
 /* Only the Mac app has the window buttons in the page's corner; Windows and Linux keep the system's title bar. */
 .electron.mac-app { --mac-buttons: 84px; --mac-titlebar: 40px; }
 .electron .lightbox-bar,
+.electron .qr-full-bar,
 .electron .settings-top,
 .electron .wdg-full-head,
 .electron .rpanel.full > .rp-strip,
 .electron .browser-pane .bp-bar { padding-left: var(--mac-buttons); -webkit-app-region: drag; }
 .electron .browser-pane .bp-bar { min-height: var(--bar-h); }
 .electron .lightbox-bar > *,
+.electron .qr-full-bar > *,
 .electron .settings-top > button,
 .electron .wdg-full-head > *,
 .electron .browser-pane .bp-bar > * { -webkit-app-region: no-drag; }

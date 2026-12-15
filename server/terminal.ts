@@ -150,6 +150,15 @@ export function terminalOutput(id: string): { output: string; exitCode: number |
   return { output: term.buffer, exitCode: term.exitCode };
 }
 
+/** Types into a running terminal, for a reader without a WebSocket (the phone apps' provider sign-in sends the code
+ *  Google shows, routes/accounts.ts; the caller checks who may). false: no such terminal, or it ended. */
+export function writeTerminal(id: string, data: string): boolean {
+  const term = terms.get(id);
+  if (!term || term.exitCode !== null) return false;
+  term.proc.write(data);
+  return true;
+}
+
 export function killTerminal(id: string) {
   const term = terms.get(id);
   if (!term || term.exitCode !== null) return;

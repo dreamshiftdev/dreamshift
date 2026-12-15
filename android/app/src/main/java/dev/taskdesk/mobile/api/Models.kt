@@ -404,13 +404,20 @@ data class ChatEvent(
     val name: String = "",
     /** An ACP provider's agent (its own logo in the model picker). */
     val agent: String? = null,
+    val email: String? = null,
+    val emailReported: Boolean? = null,
+    val baseUrl: String? = null,
+    val keyless: Boolean? = null,
+    val models: List<String> = emptyList(),
+    val editableUrl: Boolean? = null,
+    val loginCommand: String? = null,
     val ready: Boolean = false,
     val status: String = "",
     val usage: List<Window>? = null,
     val limitedUntil: Double? = null,
     /** The name of its key (OpenRouter, an API endpoint); null: it needs none. */
     val key: String? = null,
-    /** Signs in with an account of its own ("ChatGPT", "Google") in a terminal instead of a key. */
+    /** Signs in with an account of its own ("ChatGPT", "Google") instead of a key. */
     val signIn: String? = null,
     /** A shared server: the people's own accounts of this provider and who may use each (Sharing, admins only). */
     val accountGrants: List<AccountGrant>? = null,
@@ -424,6 +431,46 @@ data class ChatEvent(
     @Serializable data class Window(val group: String = "", val window: String = "", val pct: Double = 0.0, val resetsAt: Double? = null)
 }
 @Serializable data class ProvidersPage(val providers: List<ProviderUsage> = emptyList())
+
+@Serializable data class CatalogEntry(
+    val kind: String = "",
+    val agent: String? = null,
+    val label: String = "",
+    val hint: String = "",
+    val vendor: String? = null,
+    val docs: String? = null,
+    val installed: Boolean? = null,
+    val install: String? = null,
+    val multi: Boolean = false,
+    val account: Boolean? = null,
+) {
+    val entryId: String get() = if (kind == "acp") "acp:${agent.orEmpty()}" else kind
+}
+
+@Serializable data class ProviderStub(
+    val id: String = "",
+    val kind: String = "",
+    val name: String = "",
+    val agent: String? = null,
+)
+
+@Serializable data class ProviderCatalog(
+    val entries: List<CatalogEntry> = emptyList(),
+    val existing: List<ProviderStub> = emptyList(),
+    val admin: Boolean = false,
+    val canEdit: Boolean = true,
+    val server: Boolean = false,
+    val shared: Boolean = false,
+)
+
+@Serializable data class ProviderSignInState(
+    val url: String? = null,
+    val code: String? = null,
+    val pasteCode: Boolean = false,
+    val done: Boolean = false,
+    val ok: Boolean = false,
+    val error: String? = null,
+)
 
 /** One "add a Claude account" sign-in on a shared server (accounts.ts `SetupView`, the web's `AddFlow`).
  *  `state`: starting | url | code-sent | done | failed | cancelled. */
