@@ -195,6 +195,7 @@ test('a slash command from the owner shows as their line and runs', async () => 
 
 test('direct messages sent while Taskdesk was away run on the next session, in order and once', async () => {
   calls.length = 0;
+  sock!.terminate();
   const HOUR = 3_600_000;
   const missed = (from: string, content: string, age: number) => {
     const m = { id: String(800000000000000000n + BigInt(history.length)), channel_id: DM, author: { id: from, bot: from === BOT_ID }, content, type: 0, timestamp: new Date(Date.now() - age).toISOString() };

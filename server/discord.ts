@@ -167,6 +167,9 @@ export function setDiscordAllow(person: string | null, ids: unknown): DiscordSta
   // The place in a removed user's DM goes: what they write until they are allowed again must not run then.
   const dms = Object.fromEntries(Object.entries(files.read(person).dms ?? {}).filter(([user]) => list.includes(user)));
   files.write(person, { allow: [...new Set(list)], dms });
+  // A user added now gets their place at once, so their first message counts also when Taskdesk is away then.
+  const sec = files.secret(person);
+  if (sec && conns.get(keyOf(person))?.state === 'connected') queueCatchUp(person, sec.token);
   return discordStatus(person);
 }
 
@@ -301,7 +304,7 @@ async function connect(person: string | null) {
               if (d.user?.username && d.user.username !== files.read(person).bot) files.write(person, { bot: d.user.username });
               console.log(`[discord] ${key}: connected as @${d.user?.username}`);
               // A new session replays nothing: what came since the last one is fetched, before any message of this one.
-              void inOrder(`discord:${key}`, () => catchUp(person, sec.token)).catch((e) => console.error(`[discord] ${key}: ${(e as Error).message}`));
+              queueCatchUp(person, sec.token);
             } else if (f.t === 'RESUMED') {
               conn.state = 'connected';
               conn.error = undefined;
@@ -399,7 +402,6 @@ async function onMessage(person: string | null, token: string, msg: Message) {
   }
   if (handled.has(msg.id)) return;
   handled.add(msg.id);
-  if (handled.size > 2000) handled.delete(handled.values().next().value!);
   // Before the message runs: after a crash in the middle it does not run a second time.
   keepPlace(person, msg.author.id, msg.channel_id, msg.id);
   if (cfg.chatId !== msg.channel_id) files.write(person, { chatId: msg.channel_id });
@@ -437,34 +439,42 @@ function keepPlace(person: string | null, user: string, channel: string, last: s
   files.write(person, { dms: { ...dms, [user]: { channel, last } } });
 }
 
-/** Runs what the allowed users wrote since the last message handled, each in their own DM. */
+const queueCatchUp = (person: string | null, token: string) =>
+  void inOrder(`discord:${keyOf(person)}`, () => catchUp(person, token)).catch((e) => console.error(`[discord] ${keyOf(person)}: ${(e as Error).message}`));
+
+/** Runs what the allowed users wrote since the last message handled in their DM, all in the order they were sent
+ *  (every user writes to the same chat). */
 async function catchUp(person: string | null, token: string) {
   const fail = (e: unknown) => console.error(`[discord] ${keyOf(person)}: missed messages: ${(e as Error).message}`);
-  for (const user of files.read(person).allow) await catchUpDm(person, token, user, fail).catch(fail);
+  const missed: { user: string; msg: Message }[] = [];
+  for (const user of files.read(person).allow) await fetchMissed(person, token, user, (msg) => missed.push({ user, msg })).catch(fail);
+  missed.sort((a, b) => (BigInt(a.msg.id) < BigInt(b.msg.id) ? -1 : 1));
+  const told = new Set<string>();
+  for (const { user, msg } of missed) {
+    keepPlace(person, user, msg.channel_id, msg.id);
+    if (Date.now() - Date.parse(msg.timestamp) <= MISSED_MAX) await onMessage(person, token, msg).catch(fail);
+    else if (msg.author.id === user && !told.has(user)) {
+      told.add(user);
+      const content = ownWords(person, 'Taskdesk was away. Your messages from more than 24 hours ago did not run: send them again if you still need them.');
+      await call(token, 'POST', `/channels/${msg.channel_id}/messages`, { content }).catch(fail);
+    }
+  }
 }
 
-async function catchUpDm(person: string | null, token: string, user: string, fail: (e: unknown) => void) {
+/** The messages in the user's DM after their place. Without a place (linked before Taskdesk kept one, or just added)
+ *  there are none: the place starts at the newest one. */
+async function fetchMissed(person: string | null, token: string, user: string, add: (msg: Message) => void) {
   const dm = files.read(person).dms?.[user];
   if (!dm) {
-    // No place yet (linked before Taskdesk kept one): from now on, nothing older runs.
     const d = await call<{ id: string; last_message_id?: string | null }>(token, 'POST', '/users/@me/channels', { recipient_id: user });
     return keepPlace(person, user, d.id, d.last_message_id ?? '0');
   }
-  let told = false;
   for (let after = dm.last; ; ) {
+    // At most 100, newest first.
     const page = await call<Message[]>(token, 'GET', `/channels/${dm.channel}/messages?after=${after}&limit=100`);
-    // Discord sends the newest first.
-    for (const msg of page.reverse()) {
-      keepPlace(person, user, dm.channel, msg.id);
-      if (Date.now() - Date.parse(msg.timestamp) <= MISSED_MAX) await onMessage(person, token, msg).catch(fail);
-      else if (!told && msg.author.id === user) {
-        told = true;
-        const content = ownWords(person, 'Taskdesk was away. Your messages from more than 24 hours ago did not run: send them again if you still need them.');
-        await call(token, 'POST', `/channels/${dm.channel}/messages`, { content }).catch(fail);
-      }
-    }
+    page.forEach(add);
     if (page.length < 100) return;
-    after = page[page.length - 1].id;
+    after = page[0].id;
   }
 }
 
