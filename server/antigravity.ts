@@ -94,6 +94,7 @@ export function bridgeServer(node: string, url: string, token: string | null, na
 
 import { lineCount } from './agentloop.ts';
 import { splitMcpTool } from './enginemcp.ts';
+import { toolItem } from '../web/toolitem.ts';
 
 // ---- ACP client ----
 
@@ -223,6 +224,42 @@ export function allowPermission(params: Record<string, unknown>) {
   return pick?.optionId ? { outcome: { outcome: 'selected', optionId: pick.optionId } } : { outcome: { outcome: 'cancelled' } };
 }
 
+/** The call an ACP permission request asks for, as Claude Code would name it (Bash with its command, Edit/Write with
+ *  the file, mcp__server__tool with its arguments), for the guard (loophooks.ts); null for the taskdesk tools (pure). */
+export function permissionCall(params: Record<string, unknown>, servers: string[] = []): { tool: string; input: Record<string, unknown> } | null {
+  const tc = (params.toolCall ?? {}) as Record<string, unknown>;
+  const ev = toolEvent(tc, servers);
+  if (!ev) return null;
+  const raw = ((tc.rawInput ?? tc.args ?? {}) as Record<string, unknown>) || {};
+  if (ev.name === 'Bash') return { tool: 'Bash', input: { command: str(raw.CommandLine) || str(raw.command) || str(tc.title) } };
+  if (ev.name === 'Edit' || ev.name === 'Write') return { tool: ev.name, input: { ...raw, file_path: ev.file ?? '' } };
+  return { tool: ev.name, input: raw };
+}
+
+/** A turn's answer to a permission request with Taskdesk's checks (the Bot's level, the PreToolUse hooks): reject with
+ *  the reason (`onBlock` tells the chat; ACP's answer carries no text) when the guard refuses, else allow. */
+export async function guardedPermission(params: Record<string, unknown>, guard: (tool: string, input: Record<string, unknown>) => Promise<{ block?: string } | null>, servers: string[] = [], onBlock: (tool: string, why: string) => void = () => {}) {
+  const call = permissionCall(params, servers);
+  if (call) {
+    const answer = await guard(call.tool, call.input).catch(() => null);
+    if (answer?.block) {
+      onBlock(call.tool, answer.block);
+      return rejectPermission(params);
+    }
+    // Allow this call only: an "allow always" would stop the agent from asking again for calls of the same kind, and
+    // the next one (a merge after a harmless gh call) would then skip the guard.
+    return allowOncePermission(params);
+  }
+  return allowPermission(params);
+}
+
+/** Allow one call: allow_once, else allow_always when the agent offers nothing else (pure). */
+export function allowOncePermission(params: Record<string, unknown>) {
+  const options = (Array.isArray(params.options) ? params.options : []) as { optionId?: string; kind?: string }[];
+  const pick = options.find((o) => o.kind === 'allow_once') ?? options.find((o) => o.kind === 'allow_always');
+  return pick?.optionId ? { outcome: { outcome: 'selected', optionId: pick.optionId } } : allowPermission(params);
+}
+
 /** A read-only session's answer to a permission request (the orchestrator, summaries, the status probe): reject once,
  *  else reject always, else cancelled; never an allow option (pure, tested). */
 export function rejectPermission(params: Record<string, unknown>) {
@@ -298,7 +335,7 @@ export function toolEvent(u: Record<string, unknown>, servers: string[] = []): T
     const args = (input.tool_input ?? {}) as Record<string, unknown>;
     const cut = tool.indexOf('__');
     const full = cut > 0 ? `mcp__${tool.slice(0, cut)}__${tool.slice(cut + 2)}` : tool;
-    return finish({ kind: 'tool', name: full, summary: oneLine(JSON.stringify(args).slice(0, 160)), input: json(args) });
+    return finish({ kind: 'tool', name: full, summary: toolItem({ name: full, input: args }).label, input: json(args) });
   }
   if (name === 'update_steps') return { kind: 'tool', name: 'TodoWrite', summary: `${todos(input).filter((t) => t.status === 'completed').length}/${todos(input).length} done`, input: json({ todos: todos(input) }, 20000) };
   if (kind === 'execute' || name === 'run_command') {
@@ -311,7 +348,7 @@ export function toolEvent(u: Record<string, unknown>, servers: string[] = []): T
     return finish({ kind: 'tool', name: name === 'write_file' ? 'Write' : 'Edit', summary: file, input: json(input), ...(file ? { file } : {}) });
   }
   const mcp = splitMcpTool(name, servers);
-  if (mcp) return finish({ kind: 'tool', name: `mcp__${mcp.server}__${mcp.tool}`, summary: oneLine(str(input.toolSummary) || JSON.stringify(input).slice(0, 160)), input: json(input) });
+  if (mcp) return finish({ kind: 'tool', name: `mcp__${mcp.server}__${mcp.tool}`, summary: oneLine(str(input.toolSummary)) || toolItem({ name: `mcp__${mcp.server}__${mcp.tool}`, input }).label, input: json(input) });
   const label = name || str(u.title) || 'tool';
   return finish({ kind: 'tool', name: label, summary: oneLine(str(input.toolSummary) || str(u.title) || ''), input: json(input) });
 }

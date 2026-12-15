@@ -183,6 +183,8 @@ data class ChatEvent(
     val chosen: Int? = null,
     val chosenMany: List<Int>? = null,
     val action: String? = null,
+    /** orchestrator notes: why it acted (shown only when the note is opened) */
+    val reason: String? = null,
     val label: String? = null,
     val command: String? = null,
     val exitCode: Int? = null,
@@ -215,7 +217,32 @@ data class ChatEvent(
     val qa: List<CardQuestion>? = null,
     /** user rows: a question on a card (server/cardqa.ts); the card shows it with its answer, the chat leaves it out. */
     val cardQ: CardQ? = null,
+    /** A tool call's item model (web/toolitem.ts, set by the server; ToolGroups.kt): its label as an i18n key with its
+     *  vars (`labelSub` fills `{sub}`), the icon's name and the integration it came from. `label` and `act` above. */
+    val labelKey: String? = null,
+    val labelVars: Map<String, String>? = null,
+    val labelSub: LabelPart? = null,
+    val icon: String? = null,
+    val source: ToolSource? = null,
+    /** An opened step (server/mobile.ts slimEvents): its arguments as lines (ArgRow), its command, and whether it still runs. */
+    val kv: List<ArgRow>? = null,
+    val cmd: String? = null,
+    val running: Boolean? = null,
+    /** Lines an edit added and removed. */
+    val added: Int? = null,
+    val removed: Int? = null,
+    /** command rows: where it ran ("mac": on the person's computer) and what it printed. */
+    val where: String? = null,
+    val output: String? = null,
 )
+
+/** An i18n key with its vars (web/toolitem.ts LabelPart). */
+@Serializable data class LabelPart(val key: String = "", val vars: Map<String, String>? = null)
+/** One line of an opened step (web/toolitem.ts ArgRow): `d` its depth, `label` a sub-step's own label. */
+@Serializable data class ArgRow(val k: String = "", val v: String = "", val d: Int? = null, val label: RowLabel? = null)
+@Serializable data class RowLabel(val key: String = "", val vars: Map<String, String>? = null, val sub: LabelPart? = null)
+/** The integration a tool call came from ("Linear", "Computer"). */
+@Serializable data class ToolSource(val name: String = "")
 
 /** A question on a card and the agent's answer (server/cardqa.ts): `option` the option (or next step) it is about, null
  *  the whole card; `a` null while the agent has not answered. */
@@ -404,13 +431,20 @@ data class ChatEvent(
     val name: String = "",
     /** An ACP provider's agent (its own logo in the model picker). */
     val agent: String? = null,
+    val email: String? = null,
+    val emailReported: Boolean? = null,
+    val baseUrl: String? = null,
+    val keyless: Boolean? = null,
+    val models: List<String> = emptyList(),
+    val editableUrl: Boolean? = null,
+    val loginCommand: String? = null,
     val ready: Boolean = false,
     val status: String = "",
     val usage: List<Window>? = null,
     val limitedUntil: Double? = null,
     /** The name of its key (OpenRouter, an API endpoint); null: it needs none. */
     val key: String? = null,
-    /** Signs in with an account of its own ("ChatGPT", "Google") in a terminal instead of a key. */
+    /** Signs in with an account of its own ("ChatGPT", "Google") instead of a key. */
     val signIn: String? = null,
     /** A shared server: the people's own accounts of this provider and who may use each (Sharing, admins only). */
     val accountGrants: List<AccountGrant>? = null,
@@ -424,6 +458,46 @@ data class ChatEvent(
     @Serializable data class Window(val group: String = "", val window: String = "", val pct: Double = 0.0, val resetsAt: Double? = null)
 }
 @Serializable data class ProvidersPage(val providers: List<ProviderUsage> = emptyList())
+
+@Serializable data class CatalogEntry(
+    val kind: String = "",
+    val agent: String? = null,
+    val label: String = "",
+    val hint: String = "",
+    val vendor: String? = null,
+    val docs: String? = null,
+    val installed: Boolean? = null,
+    val install: String? = null,
+    val multi: Boolean = false,
+    val account: Boolean? = null,
+) {
+    val entryId: String get() = if (kind == "acp") "acp:${agent.orEmpty()}" else kind
+}
+
+@Serializable data class ProviderStub(
+    val id: String = "",
+    val kind: String = "",
+    val name: String = "",
+    val agent: String? = null,
+)
+
+@Serializable data class ProviderCatalog(
+    val entries: List<CatalogEntry> = emptyList(),
+    val existing: List<ProviderStub> = emptyList(),
+    val admin: Boolean = false,
+    val canEdit: Boolean = true,
+    val server: Boolean = false,
+    val shared: Boolean = false,
+)
+
+@Serializable data class ProviderSignInState(
+    val url: String? = null,
+    val code: String? = null,
+    val pasteCode: Boolean = false,
+    val done: Boolean = false,
+    val ok: Boolean = false,
+    val error: String? = null,
+)
 
 /** One "add a Claude account" sign-in on a shared server (accounts.ts `SetupView`, the web's `AddFlow`).
  *  `state`: starting | url | code-sent | done | failed | cancelled. */
@@ -547,7 +621,7 @@ data class ChatEvent(
     val stuck: Stuck? = null,
     val working: Boolean = false,
     val channel: String? = null,
-    /** Claude use this week, information only. */
+    /** AI use this week, information only. */
     val aiCost: Double? = null,
 ) {
     /** `company` and `unit` (its team in the org, "Engineering / Platform") group the Bots; on a shared server `team`

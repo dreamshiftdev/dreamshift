@@ -110,8 +110,9 @@ export function remember(spec: AcpAgentSpec, s: AcpSession, model: string, perso
 }
 export const learnedModels = (agent: string, person: string | null | undefined): { id: string; label: string }[] => load(person)[agent]?.models ?? [];
 
-/** A short command of the agent's CLI as the person (its sign-in check): exit 0 and the output. */
-export function acpRun(spec: AcpAgentSpec, person: string | null | undefined, args: string[], timeout = 15_000, env?: Record<string, string>): Promise<{ ok: boolean; out: string }> {
+/** A short command of the agent's CLI as the person (its sign-in check): exit 0 and the output, and how it ended
+ *  (the code, the signal, the output cap, the timeout), so a caller can tell a check that answered from one that never ran. */
+export function acpRun(spec: AcpAgentSpec, person: string | null | undefined, args: string[], timeout = 15_000, env?: Record<string, string>): Promise<{ ok: boolean; out: string; code?: number | null; signal?: NodeJS.Signals | null; over?: boolean; timedOut?: boolean }> {
   return new Promise((resolve) => {
     let child: AcpProcess;
     try {
@@ -121,10 +122,14 @@ export function acpRun(spec: AcpAgentSpec, person: string | null | undefined, ar
     }
     child.stdin?.end();
     const out = capOutput(child, [child.stdout, child.stderr], STATUS_OUT_CAP);
-    const timer = setTimeout(() => child.kill('SIGTERM'), timeout);
-    child.on('exit', (code: number | null) => {
+    let timedOut = false;
+    const timer = setTimeout(() => {
+      timedOut = true;
+      child.kill('SIGTERM');
+    }, timeout);
+    child.on('exit', (code: number | null, signal: NodeJS.Signals | null) => {
       clearTimeout(timer);
-      resolve({ ok: code === 0 && !out.over, out: out.text.trim().slice(0, 2000) });
+      resolve({ ok: code === 0 && !out.over, out: out.text.trim().slice(0, 2000), code, signal, over: out.over, timedOut });
     });
     child.on('error', (e: Error) => {
       clearTimeout(timer);
@@ -176,7 +181,12 @@ async function probeNow(spec: AcpAgentSpec, person: string | null | undefined, k
   if (spec.status && !env) {
     const st = await acpRun(spec, person, spec.status);
     if (!st.ok) {
-      const r = { ok: false, signedOut: true, error: st.out.split('\n')[0]?.slice(0, 200), models: learnedModels(spec.id, person) };
+      // Only a check that ends by itself with an error code means signed out. One that cannot start, is killed,
+      // times out or prints past the cap is an error with its own words, not "Not signed in".
+      const signedOut = typeof st.code === 'number' && st.code !== 0 && !st.signal && !st.over && !st.timedOut;
+      const said = st.out.split('\n')[0]?.slice(0, 200);
+      const error = said || (st.timedOut ? 'the sign-in check timed out' : st.signal ? `the sign-in check was killed (${st.signal})` : 'the sign-in check did not answer');
+      const r = { ok: false, signedOut, error, models: learnedModels(spec.id, person) };
       if (isFresh()) probes.set(key, { at: Date.now(), r });
       return r;
     }

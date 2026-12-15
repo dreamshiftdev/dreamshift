@@ -359,12 +359,12 @@ export function AccountSwitch({
     const was = accounts?.find((x) => x.active && x.email !== a.email);
     const wasUse = use;
     if (a.active ? wasUse : was)
-      record(a.active ? tr('New tasks back on Claude') : tr('Switched to {email}', { email: a.email }), () =>
+      record(a.active ? tr('New tasks back on Automatic') : tr('Switched to {email}', { email: a.email }), () =>
         a.active && wasUse ? api.use(wasUse.provider, wasUse.model) : was ? api.switchAccount(was.email, chrome && !server) : undefined,
       );
-    else recordCant(a.active ? tr('New tasks back on Claude') : tr('Switched to {email}', { email: a.email }), tr('The account before it is not known here; switch with ⇧A.'));
-    const req = a.active ? api.use('auto', 'auto').then((r) => ({ message: tr('New tasks run on Claude again, Automatic ({email}).', { email: a.email }), resumed: r.resumed })) : api.switchAccount(a.email, chrome && !server);
-    onSwitched(a.active ? tr('Switching new tasks back to Claude…') : tr('Switching to {email}…', { email: a.email }));
+    else recordCant(a.active ? tr('New tasks back on Automatic') : tr('Switched to {email}', { email: a.email }), tr('The account before it is not known here; switch with ⇧A.'));
+    const req = a.active ? api.use('auto', 'auto').then((r) => ({ message: tr('New tasks run on Automatic again ({email}).', { email: a.email }), resumed: r.resumed })) : api.switchAccount(a.email, chrome && !server);
+    onSwitched(a.active ? tr('Switching new tasks back to Automatic…') : tr('Switching to {email}…', { email: a.email }));
     onClose();
     req
       .then((r) => (void refreshModels(), onSwitched(r.resumed ? `${r.message} ${tr(r.resumed > 1 ? '{n} tasks go on.' : '{n} task goes on.', { n: r.resumed })}` : r.message)))
@@ -745,8 +745,8 @@ export function AccountSwitch({
         sub={
           noModel && noModel === waiting
             ? waiting > 1
-              ? tr('No AI model is connected yet, so {n} tasks wait. Connect one below (a Claude account, Codex, OpenRouter or a local model), then reply to go on.', { n: waiting })
-              : tr('No AI model is connected yet, so 1 task waits. Connect one below (a Claude account, Codex, OpenRouter or a local model), then reply to go on.')
+              ? tr('No AI model is connected yet, so {n} tasks wait. Connect one below, then reply to go on.', { n: waiting })
+              : tr('No AI model is connected yet, so 1 task waits. Connect one below, then reply to go on.')
             : loginExpired && loginExpired === waiting
               ? waiting > 1
                 ? tr('The Claude login expired, so {n} tasks wait. Sign in again (S on the account) or pick another account, then reply to go on.', { n: waiting })
@@ -756,7 +756,7 @@ export function AccountSwitch({
                   ? tr('{n} tasks wait for a usage limit. Pick an account or a model and they go on.', { n: waiting })
                   : tr('{n} task waits for a usage limit. Pick an account or a model and it goes on.', { n: waiting })
                 : providersOnly
-                  ? tr('Google Antigravity, OpenAI Codex, OpenRouter, local models or any Anthropic-compatible endpoint. Pick one and new tasks run on it.')
+                  ? tr('Google Antigravity, OpenAI Codex, OpenRouter, local models or a custom endpoint. Pick one and new tasks run on it.')
                   : tr('New tasks run on the account or provider you pick.')
         }
       >

@@ -196,9 +196,12 @@ function DockAsk({ p, ask }: { p: DockProps; ask: AskEv }) {
     if (x) p.onPick(withFields(x.o.reply || x.o.label), ask.id, note);
   };
   useDockKey(on && !paged, (n) => pick(n - 1));
+  // ⌘↵ (Ctrl+↵) takes the proposed answer: the ticked options of a multi card, else the first (recommended) option.
+  // Not on a passkey card (its first option is no proposal), a card with a form or pages (there ⌘↵ sends those).
+  const modEnter = !paged && !approval && !ask.fields?.length && opts.length > 0;
+  useModEnter(on && modEnter, () => (multi && picks.picked.length ? picks.send() : pick(cmds)));
   const text = !paged && wantsText(ask);
   // A card that wants text does not open or focus the reply box by itself: after a send the next card must not steal the focus (↵ or a click opens it).
-  const recommendedTag = !approval && opts.length > 1 && !/recommend/i.test(opts[0].o.label + (opts[0].o.description ?? ""));
   const an = ask.commands.length + 1;
   return (
     <div className={`dock-card ask${approval ? " approval" : ""}`}>
@@ -316,14 +319,14 @@ function DockAsk({ p, ask }: { p: DockProps; ask: AskEv }) {
                   data-hint={on && cmds + k < 9 ? "option" : undefined}
                   data-hint-key={String(cmds + k + 1)}
                   data-tip={note ? tr("Sends this option with your text from the reply box as a note") : undefined}
-                  aria-keyshortcuts={ariaKeys(on && cmds + k < 9 && cmds + k + 1)}
+                  aria-keyshortcuts={[ariaKeys(on && cmds + k < 9 && cmds + k + 1), k === 0 && modEnter ? ariaKeys("⌘↵") : undefined].filter(Boolean).join(" ") || undefined}
                 >
                   {on && cmds + k < 9 && <Kbd hint>{cmds + k + 1}</Kbd>}
                   <span className="opt-text">
                     <span className="opt-label">{noteLabel(tr, o.label, note)}</span>
                     {o.description && <span className="opt-desc">{o.description}</span>}
                   </span>
-                  {k === 0 && recommendedTag && <span className="dock-rec">{tr("Recommended")}</span>}
+                  {k === 0 && modEnter && <Kbd className="dock-mod">⌘↵</Kbd>}
                 </button>
                 {multi && <PickBox on={picks.picked.includes(k)} n={cmds + k + 1} keys={on} onToggle={() => picks.toggle(k)} />}
                 <ExplainBtn n={cmds + k + 1} keys={on} what="option" asked={questionsFor(ask.qa, i).length > 0} onExplain={() => setAsking((a) => (a === i ? null : i))} />
@@ -705,7 +708,7 @@ function DockProposal({ p, ask }: { p: DockProps; ask: AskEv }) {
     if (o) pick(o);
   });
   const b = proposalButtons(opts);
-  // A bug offer and a Bot takeover say what it means in their first line of context.
+  // A bug offer and a task handover say what it means in their first line of context.
   const why = (ask.proposal?.kind === "bug" || ask.proposal?.kind === "takeover") && ask.context ? ask.context.split("\n\n")[0] : "";
   const btn = (x: { o: (typeof opts)[number]; key: number }, cls: "primary" | "outline" | "ghost") => (
     <Button key={x.o.label} size="sm" variant={cls} onClick={() => pick(x.o)} busy={sending === (x.o.reply || x.o.label)} disabled={!!sending} tip={x.o.description} kbd={x.key <= 9 ? String(x.key) : undefined}>
@@ -785,6 +788,8 @@ function DockDone({ p, done }: { p: DockProps; done: DoneEv }) {
   useExplainKey(true, (k) => k < s.keys.length && setAsking(s.keys[k]));
   // With only reminders, 1 sets the first one (the card's main button).
   const firstRemind = s.main === "remind" ? remindAtOf(steps[s.remind[0]].at ?? "") : null;
+  // ⌘↵ (Ctrl+↵) takes the proposed next step: the ticked ones, else the first (recommended) one.
+  useModEnter(s.keys.length > 0, () => (picks.picked.length ? picks.send() : p.onNext(s.keys[0], note)));
   useDockKey(true, (n) => {
     const i = s.keys[n - 1];
     if (i !== undefined) p.onNext(i, note);
@@ -824,7 +829,7 @@ function DockDone({ p, done }: { p: DockProps; done: DoneEv }) {
                   className={`dock-opt${k === 0 ? " first" : ""}`}
                   onClick={() => p.onNext(i, note)}
                   data-tip={steps[i].kind === "new" ? `${tr("Starts a new task in the same folder; this one stays open")} · ${k + 1}` : `${tr("The agent goes on with this here")} · ${k + 1}`}
-                  aria-keyshortcuts={ariaKeys(k < 9 && k + 1)}
+                  aria-keyshortcuts={[ariaKeys(k < 9 && k + 1), k === 0 ? ariaKeys("⌘↵") : undefined].filter(Boolean).join(" ") || undefined}
                 >
                   {k < 9 && <Kbd hint>{k + 1}</Kbd>}
                   <span className="opt-text">
@@ -832,6 +837,7 @@ function DockDone({ p, done }: { p: DockProps; done: DoneEv }) {
                     {stepText(steps[i]) && <span className="opt-desc">{stepText(steps[i])}</span>}
                   </span>
                   {kindTag(steps[i].kind)}
+                  {k === 0 && <Kbd className="dock-mod">⌘↵</Kbd>}
                 </button>
                 {s.keys.length > 1 && <PickBox on={picks.picked.includes(k)} n={k + 1} keys onToggle={() => picks.toggle(k)} />}
                 <ExplainBtn n={k + 1} keys what="next step" asked={questionsFor(done.qa, i).length > 0} onExplain={() => setAsking((a) => (a === i ? null : i))} />

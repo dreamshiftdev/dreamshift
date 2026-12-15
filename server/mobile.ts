@@ -14,12 +14,13 @@ import { execFile, execFileSync } from 'node:child_process';
 import { randomBytes, timingSafeEqual } from 'node:crypto';
 import type { Duplex } from 'node:stream';
 import { isPlanTool } from '../web/plan.ts';
+import { cut, toolArgs, toolItem } from '../web/toolitem.ts';
 import { DATA_DIR, eventsVersion, getEvents, getTask, listTasks, ownerOnlyTask, shownTasks, tasksVersion, type ChatEvent, type Task } from './store.ts';
 import { archivePage, archiveQuery, listOf, slimTask } from './tasklist.ts';
 import { can } from './authz.ts';
 import { LOCAL_CTX, byAgent, type Ctx } from './ctx.ts';
 import { getPerson, isMultiplayer, listPeople, personByLogin } from './people.ts';
-import { PREVIEW_PREFIX, servePreview } from './preview.ts';
+import { PREVIEW_PREFIX, previewAccess, servePreview } from './preview.ts';
 import { AVATAR_PATH, serveAvatar } from './avatars.ts';
 import { isServer } from './mode.ts';
 import { meshConfig } from './mesh.ts';
@@ -317,19 +318,37 @@ function json(res: http.ServerResponse, status: number, body: unknown) {
   res.end(toWire(body));
 }
 
-/** Chat events for the phone: tool calls without their (large) input and output. The step list's tools keep theirs
- *  (small) as `args` and `result`, so the phone apps build the same steps (web/plan.ts, web/plan.cases.json). */
+/** Chat events for the phone: tool calls without their (large) input and output. Each keeps the item model (act,
+ *  label, icon, source; web/toolitem.ts) and, for the opened step, its arguments as short `kv` lines ({k, v, d, label}: nested values indented, a step list's steps as labels), its command
+ *  (`cmd`) and the start of its output (`result`); `running` while it has no result yet. The step list's tools keep
+ *  their input (small) as `args`, so the phone apps build the same steps (web/plan.ts, web/plan.cases.json). */
 export function slimEvents(list: ChatEvent[]) {
   // Rewound events (`hidden`) are gone from the conversation: the web hides them too.
   return list.filter((e) => !(e as { hidden?: boolean }).hidden).map((e) => {
     if (e.kind !== 'tool') return e;
-    const slim = { id: e.id, at: e.at, kind: e.kind, name: e.name, summary: e.summary, isError: e.isError };
-    if (!isPlanTool(e.name)) return slim;
-    return { ...slim, args: e.input.slice(0, 4000), ...(typeof e.result === 'string' ? { result: e.result.slice(0, 300) } : {}) };
+    const item = e.labelKey ? e : { ...e, ...toolItem(e) };
+    const slim = {
+      id: e.id, at: e.at, kind: e.kind, name: e.name, summary: e.summary, isError: e.isError,
+      act: item.act, label: item.label, labelKey: item.labelKey, labelVars: item.labelVars, labelSub: item.labelSub, icon: item.icon, source: item.source,
+      ...(e.added ? { added: e.added } : {}), ...(e.removed ? { removed: e.removed } : {}),
+      ...(e.result === undefined ? { running: true } : {}),
+    };
+    if (isPlanTool(e.name)) return { ...slim, args: e.input.slice(0, 4000), ...(typeof e.result === 'string' ? { result: e.result.slice(0, 300) } : {}) };
+    const a = toolArgs(e);
+    return {
+      ...slim,
+      kv: a.args.slice(0, KV_MAX).map((r) => ({ ...r, v: cut(r.v, KV_VALUE_MAX) })),
+      ...(a.command ? { cmd: cut(a.command, 1000) } : {}),
+      ...(typeof e.result === 'string' ? { result: cut(e.result, RESULT_MAX) } : {}),
+    };
   });
 }
+/** What a phone gets of an opened step: at most this many arguments, each cut, and the start of the output. */
+const KV_MAX = 30;
+const KV_VALUE_MAX = 240;
+const RESULT_MAX = 1500;
 
-const TASK_ACTIONS = new Set(['reply', 'react', 'send-now', 'cancel-queued', 'explain', 'next', 'todo', 'archive', 'unarchive', 'stop', 'resume', 'start-now', 'compact', 'clear', 'remind', 'unremind', 'place', 'card-command', 'stack-pick', 'stack-undo', 'stack-ask',
+const TASK_ACTIONS = new Set(['reply', 'react', 'send-now', 'cancel-queued', 'explain', 'next', 'todo', 'archive', 'unarchive', 'stop', 'resume', 'start-now', 'compact', 'clear', 'remind', 'unremind', 'place', 'card-command', 'stack-pick', 'stack-undo', 'stack-close', 'stack-ask',
   // A Bot from the phone (docs/bots.md): its settings and End Bot, a rename, and its routines (pause, resume, run now).
   'bot', 'rename', 'pause-job', 'resume-job', 'run-job',
   // Take a Bot over that its owner offered to the person, or say no (handover.ts checks it is their own click; the
@@ -431,6 +450,16 @@ export function allowed(method: string, parts: string[]): boolean {
   if (parts[1] === 'accounts' && parts.length === 4 && parts[2] !== 'add' && ['check', 'cap', 'sharing', 'delete'].includes(parts[3])) return method === 'POST';
   // A provider's account sharing on a shared server (Codex or Antigravity accounts of its people): a signed-in admin only.
   if (parts[1] === 'providers' && parts.length === 4 && parts[3] === 'sharing') return method === 'POST';
+  // Settings › AI providers, a provider's menu and Add provider as on the web (ModelsPage.tsx, ProviderWizard.tsx): the
+  // add list (GET /api/providers/catalog), one provider's live status, Edit (POST /api/providers/<id>) and Remove (an
+  // admin only on a shared server, routes/accounts.ts `editsProviders`), the person's account email, which shared
+  // account their tasks use first, and the sign-in of Codex or Antigravity without a terminal: start it, follow its page
+  // and one-time code, and send the code Google shows (providersignin.ts; only the person who started it).
+  if (parts[1] === 'providers' && parts.length === 3) return parts[2] === 'catalog' ? method === 'GET' : method === 'POST';
+  if (parts[1] === 'providers' && parts.length === 4 && parts[3] === 'status') return method === 'GET';
+  if (parts[1] === 'providers' && parts.length === 4 && ['delete', 'email', 'login', 'account-order'].includes(parts[3])) return method === 'POST';
+  if (parts[1] === 'providers' && parts.length === 5 && parts[3] === 'login') return method === 'GET';
+  if (parts[1] === 'providers' && parts.length === 6 && parts[3] === 'login' && parts[5] === 'code') return method === 'POST';
   // Adding a Claude account (or signing one in again) from the phone, as on the web's Team page: start the sign-in,
   // ask for its state, send the code Claude's page shows, cancel. On a shared server and on a single computer
   // (accounts.ts startAddAccount, startAddAccountLocal); the routes check who may add or manage.
@@ -809,11 +838,8 @@ export function mobileHandler(api: ApiHandler, media: Handler, whois: Whois = ta
       void previewCtx(req, whois).then((ctx) => {
         if (!ctx) return json(res, 404, { error: 'Not found' });
         // Another person's task (or their WhatsApp chat) answers like a missing token: nothing to probe.
-        servePreview(req, res, url, (root) => {
-          if (ctx === 'token' || ctx.person === null) return true;
-          const t = getTask(root.task);
-          return !!t && can(ctx, t, 'read');
-        });
+        // No login known (loopback, no whois): the token alone shows only what the agent opened, never the folder.
+        servePreview(req, res, url, (root) => (ctx === 'token' ? 'opened' : ctx.person === null ? true : previewAccess(ctx, root)));
       });
       return;
     }

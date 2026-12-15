@@ -73,7 +73,7 @@ extension API {
 enum MemoryWords {
     static let modes: [(id: String, label: String, tip: String)] = [
         ("taskdesk", "Taskdesk memory", "One memory for every model: Claude Code, Codex, Antigravity and local models read and write the same notes, also after a switch"), // i18n-ignore: tr() where shown
-        ("native", "Each model its own", "Claude Code keeps its own memory; the other models get none from Taskdesk"), // i18n-ignore: tr() where shown
+        ("native", "Each model its own", "Each agent keeps its own memory, if it has one; Taskdesk adds none"), // i18n-ignore: tr() where shown
         ("off", "Off", "No memory: agents start every session without notes"), // i18n-ignore: tr() where shown
     ]
     static let types = ["user", "feedback", "project", "reference"] // i18n-ignore: ids, tr() where shown
@@ -126,7 +126,7 @@ struct MemoryView: View {
                         }
                     }
                 } footer: {
-                    Text(tr(MemoryWords.modes.first { $0.id == state.setting }?.tip ?? "") + ". " + tr("Taskdesk memory: one store in your home folder (~/.taskdesk/memory) that every model uses. Claude Code reads it as its own memory; the other models through Taskdesk's memory tools."))
+                    Text(tr(MemoryWords.modes.first { $0.id == state.setting }?.tip ?? "") + ". " + tr("Taskdesk memory: one store in your home folder (~/.taskdesk/memory) that every model reads and writes through Taskdesk."))
                 }
                 if adding {
                     Section(tr(M.newNote)) {
@@ -208,7 +208,7 @@ struct MemoryView: View {
                         }
                     }
                 } header: { Text(tr(M.advanced)) } footer: {
-                    Text(tr("Bring in what Claude Code saved in its own memory folders (also runs every 6 hours)") + (state.trash.isEmpty ? "" : ". " + tr("Forgotten notes: bring one back with Restore. The trash keeps the last 200 for 180 days.")))
+                    Text(tr("Bring in what Claude Code, Codex and Antigravity kept in their own memories (also runs every 6 hours)") + (state.trash.isEmpty ? "" : ". " + tr("Forgotten notes: bring one back with Restore. The trash keeps the last 200 for 180 days.")))
                 }
             } else if error == nil {
                 ProgressView()
@@ -258,7 +258,7 @@ struct MemoryView: View {
         defer { busy = false }
         do {
             let n = try await api.importMemory()
-            store.show(n == 0 ? tr("Nothing new in Claude Code's memory.") : n == 1 ? tr("{n} note from Claude Code imported.", ["n": n]) : tr("{n} notes from Claude Code imported.", ["n": n]), undo: nil, reopen: nil)
+            store.show(n == 0 ? tr("Nothing new in the models' own memories.") : n == 1 ? tr("{n} note imported from the models' own memories.", ["n": n]) : tr("{n} notes imported from the models' own memories.", ["n": n]), undo: nil, reopen: nil)
             await load()
         } catch {
             store.show(error.localizedDescription, undo: nil, reopen: nil, icon: "exclamationmark.triangle")

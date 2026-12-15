@@ -335,8 +335,37 @@ class Api(private val pairing: Pairing) {
         json.decodeFromString(AddAccountFlow.serializer(), sendRaw("/api/accounts/add/${enc(id)}/code", "POST", encode(mapOf("code" to code)).toString().toRequestBody(JSON_TYPE), slow = true))
     suspend fun addAccountCancel(id: String) { send("/api/accounts/add/${enc(id)}/cancel", "POST", emptyMap()) }
     /** The first provider of a fixed kind with its default address and key name (the route's `addsDefault`). */
-    suspend fun addProvider(kind: String): ProviderUsage =
-        json.decodeFromString(ProviderUsage.serializer(), sendRaw("/api/providers", "POST", encode(mapOf("kind" to kind)).toString().toRequestBody(JSON_TYPE), slow = true))
+    suspend fun addProvider(kind: String): ProviderUsage = addProvider(mapOf("kind" to kind))
+    /** Adds a provider with custom fields (POST /api/providers). */
+    suspend fun addProvider(body: Map<String, Any?>): ProviderUsage =
+        json.decodeFromString(ProviderUsage.serializer(), sendRaw("/api/providers", "POST", encode(body).toString().toRequestBody(JSON_TYPE), slow = true))
+    /** Add-provider wizard catalog (GET /api/providers/catalog). */
+    suspend fun providerCatalog(): ProviderCatalog =
+        json.decodeFromString(ProviderCatalog.serializer(), send("/api/providers/catalog"))
+    /** One provider's live status (GET /api/providers/<id>/status). */
+    suspend fun providerStatus(id: String): ProviderUsage =
+        json.decodeFromString(ProviderUsage.serializer(), sendRaw("/api/providers/${enc(id)}/status", "GET", null, slow = true))
+    /** Edits a provider's name, address, key name, keyless flag, or favourite models (POST /api/providers/<id>). */
+    suspend fun updateProvider(id: String, body: Map<String, Any?>): ProviderUsage =
+        json.decodeFromString(ProviderUsage.serializer(), sendRaw("/api/providers/${enc(id)}", "POST", encode(body).toString().toRequestBody(JSON_TYPE), slow = true))
+    /** Removes a provider (POST /api/providers/<id>/delete). */
+    suspend fun removeProvider(id: String) { send("/api/providers/${enc(id)}/delete", "POST", emptyMap()) }
+    /** Sets the account email shown for a provider (POST /api/providers/<id>/email). */
+    suspend fun providerEmail(id: String, email: String) { send("/api/providers/${enc(id)}/email", "POST", mapOf("email" to email)) }
+    /** Sets the person's preferred order among shared accounts of a provider (POST /api/providers/<id>/account-order). */
+    suspend fun providerAccountOrder(id: String, order: List<String>) { send("/api/providers/${enc(id)}/account-order", "POST", mapOf("order" to order)) }
+    /** Starts a Codex or Antigravity sign-in without a terminal (POST /api/providers/<id>/login). */
+    suspend fun providerLogin(id: String): String {
+        val raw = send("/api/providers/${enc(id)}/login", "POST", emptyMap())
+        return org.json.JSONObject(raw).optString("terminalId", "")
+    }
+    /** Polls a terminal-less provider sign-in (GET /api/providers/<id>/login/<terminalId>). */
+    suspend fun providerLoginStatus(id: String, terminalId: String): ProviderSignInState =
+        json.decodeFromString(ProviderSignInState.serializer(), send("/api/providers/${enc(id)}/login/${enc(terminalId)}"))
+    /** Sends the pasted code to an Antigravity sign-in (POST /api/providers/<id>/login/<terminalId>/code). */
+    suspend fun providerLoginCode(id: String, terminalId: String, code: String) {
+        send("/api/providers/${enc(id)}/login/${enc(terminalId)}/code", "POST", mapOf("code" to code))
+    }
     /** The person's own key for a provider on a shared server (the token store; never sent back). */
     suspend fun setProviderKey(id: String, value: String): ProviderUsage =
         json.decodeFromString(ProviderUsage.serializer(), sendRaw("/api/providers/${enc(id)}/key", "POST", encode(mapOf("value" to value)).toString().toRequestBody(JSON_TYPE), slow = true))

@@ -139,6 +139,8 @@ fi
 n=0
 while [ $# -gt 0 ] && [ "$1" != -- ]; do [ "$1" = --secrets ] && n=$2; shift; done
 for ((i = 0; i < n; i++)); do IFS= read -r line; done
+# A script as the person (the code snapshot before a turn, gitsnap.ts): plain bash.
+if [ "$mode" = pty ]; then [ "$1" = -- ] && shift; exec bash "$@"; fi
 if [ "$mode" = codex ]; then
   k=$(ls "$L" | grep -c "^$unit\\.codex\\.[0-9]*\\.start$")
   touch "$L/$unit.codex.$k.start"
@@ -176,7 +178,8 @@ const SAM = { person: 'sam' };
 function reads(engine: Engine, unit: string, k: number): string[] {
   if (engine === 'codex') {
     const f = path.join(log, `${unit}.codex.${k}.prompt`);
-    return fs.existsSync(f) ? [fs.readFileSync(f, 'utf8')] : [];
+    // Without the step list's rule Taskdesk puts in front of a message for engines without a prompt hook (runner.ts).
+    return fs.existsSync(f) ? [fs.readFileSync(f, 'utf8').replace(/^\[Taskdesk: Step list:[\s\S]*?\]\n\n/, '')] : [];
   }
   const f = path.join(log, `${unit}.${k}.events`);
   if (!fs.existsSync(f)) return [];

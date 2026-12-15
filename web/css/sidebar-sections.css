@@ -44,6 +44,9 @@
 .srow:hover .srow-when { height: 22px; padding: 0 6px; border-radius: var(--radius-xs); background: var(--surface); color: var(--ink-muted); }
 .srow .srow-when:hover { background: var(--surface-hover); color: var(--ink); }
 .side-drawer .srow:has(.srow-when):hover .srow-acts { display: none; }
+/* A Scheduled row's next run is information only: no button look on hover. */
+.srow-when.srow-when-run { cursor: inherit; color: var(--ink-muted); }
+.srow:hover .srow-when.srow-when-run { height: auto; padding: 2px 4px; background: none; color: var(--ink-muted); }
 .seg-row[hidden] { display: none; }
 .side-drawer-n { min-width: 20px; text-align: right; font-size: var(--fs-xs); font-variant-numeric: tabular-nums; color: var(--ink-muted); }
 .side-drawer-n.thin { font-weight: 300; color: var(--ink-disabled); }

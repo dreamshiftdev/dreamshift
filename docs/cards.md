@@ -160,8 +160,10 @@ On the iPhone, the one place in a task that needs the person: pinned between the
 
 - Head: "Needs you" (iPhone; the web has no head line: the question is the head). Then question (bold), context (muted, 3 lines, "more").
 - **Options are single choice** unless the card has `multi: true`. A click or the number key (1–9, web) sends at once.
-  The first option is the recommendation: drawn dark, with a small "Recommended" tag only when the label does not say
-  so already. A "?" next to each option explains it; checkboxes only with `multi`.
+  The first option is the recommendation: drawn dark (the iPhone app adds a small "Recommended" tag when the label does
+  not say so already; the web shows its ⌘↵ key instead). A "?" next to each option explains it; checkboxes only with `multi`. ⌘↵ (Ctrl+↵) on the web takes it
+  (the ticked ones on a `multi` card) and the option shows that key; the same for a done card's first next step. Not on
+  a passkey card, a card with `fields` or pages (there ⌘↵ sends those), nor while the reply box holds text.
 - **Option + note** (off: a pick never takes the reply box's text; it stays until it is sent or deleted. The server still reads `note`): when the reply box had text, the options read "EU + note"; a click sends `{ text: reply, note }`
   and empties the box. Without text a click sends the reply alone.
 - `multi: true`: checkboxes next to the options and "Send N" (⇧1–9, ⇧↵ on the web), as before.
@@ -191,6 +193,20 @@ come back and click "Signed in" or "Done" (`server/cardwatch.ts`). The card's ow
 - `browser` (ask_user, server): Taskdesk watches the task's server-browser tab. Once it showed the card's page or a
   sign-in page (identity providers, login, consent and 2FA pages) and then stays off them for two checks in a row (a
   callback or "success" page counts as off), the sign-in is through.
+- Neither given: Taskdesk derives a watch from the card itself for steps it can check, and only fires on a positive
+  check. Never for a card that asks for a choice or values: one with options, a form (`fields`), several pages
+  (`more`), a request for a written answer (`input`), a next-step offer, tick boxes (`multi`) or an approval.
+  - `taskdesk secret set [--service S] NAME` as every command on the card: the key is stored or replaced after the
+    card came up (seen in the key store's list; the value is never read);
+  - a connector sign-in or key (shared servers; a link to Settings › Connectors, `taskdesk login <name>`, or a card
+    with a sign-in phrase that names a connector): the connector was seen signed out, expired or missing (or failing
+    two reads in a row) while the card was open and works now, or its key was stored since;
+  - an AI provider sign-in (its own sign-in command on the card, or a link to Settings › AI providers and its name):
+    the provider was seen not signed in while the card was open and is now, read from Taskdesk's account and key
+    lists only (no key value, no network). Sign-ins Taskdesk cannot see that way (Codex with ChatGPT, Antigravity
+    with Google, ACP agents) need the agent's own `watch`;
+  - a sign-in link on the card (server): the task's server-browser tab was on that site's sign-in page and then left
+    the sign-in pages, as with `browser`.
 - Either way the card is answered and the agent gets a message that says what Taskdesk saw; it checks the result and
   goes on, or puts the card up again.
 
@@ -263,6 +279,9 @@ Answer cards are gone):
 - the agent answers questions, Explain clicks and replies in plain chat text, like Claude Code itself; cards only for
   Needs you (`ask_user`) and Done (`report_done`) (`agentAppend` in `server/prompts.ts`). Old `answer` events read as
   plain agent text (`normalizeEvent` in `server/store.ts`);
+- a card is the final answer of its turn: the agent writes no chat text before it that the card repeats, only what the
+  card does not hold (often nothing). A question the person asked is answered in the chat first; the card then holds
+  only what comes next;
 - a plain-text turn after a message that asked something (a `?`, or an Explain click) waits under Needs you at once,
   with no orchestrator: its open question or done card stays, else as a reply (`runner.ts`);
 - any other plain-text stop still goes to the orchestrator, which is told that plain text is a normal reply: it sends

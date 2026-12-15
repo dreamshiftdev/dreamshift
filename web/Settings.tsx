@@ -193,8 +193,8 @@ export function Settings({
   // with a back button to the list. Beside the chat keeps its strip of sections above the page.
   const narrow = useNarrow();
   const phone = narrow && !beside;
-  // Wide screens: Settings is a window over the app (the app stays visible behind a dimmed backdrop; esc or a click
-  // on the backdrop closes it); a phone keeps the full screen.
+  // Wide screens: Settings fills the whole app window, edge to edge, over the app (esc or the close button closes it;
+  // web/css/settings-popup.css); a phone keeps its own full screen with a list first.
   const popup = !beside && !phone;
   // The window keeps Tab inside it (the app behind is not reachable while it is open) and gives the focus back to
   // where it was when it closes. A dialog over Settings (`.scrim`) keeps its own focus.
@@ -383,7 +383,6 @@ export function Settings({
   }
   return (
     <>
-    {popup && <div className="settings-scrim" aria-hidden="true" onMouseDown={(e) => e.target === e.currentTarget && onClose()} />}
     <div ref={rootRef} className={`${beside ? "settings beside preview" : "settings"}${phone ? (paged ? " phone-page" : " phone-list") : ""}${popup ? " popup" : ""}`} role={beside ? "complementary" : "dialog"} aria-modal={popup || undefined} aria-label={tr("Settings")}>
       <div className="settings-top">
         {/* A phone's page: the bar's back goes up one level (the parent page, or the list), as in a phone's settings. */}

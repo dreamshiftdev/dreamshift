@@ -61,6 +61,15 @@ test('mask: URL passwords, prefixed secret names, Bearer/Basic auth, and quoted 
   assert.equal(br.mask("password: 'correct horse battery staple'", []), "password: '[secret]'");
 });
 
+test('mask: secret flags with a space before the value, and curl -u (#2260)', () => {
+  // private-scan: allow fake test values for the masking
+  assert.equal(br.mask('mysql -u app --password hunter2xyz -e "select 1"', []), 'mysql -u app --password [secret] -e "select 1"');
+  assert.equal(br.mask('gh auth login --with-token abc12345', []), 'gh auth login --with-token [secret]');
+  const pw = ['s3cr3t', 'Pass99'].join(''); // made at run time: a literal trips the secret scan
+  assert.equal(br.mask(`curl -fsS -u deploy:${pw} https://ci.example.com/api`, []), 'curl -fsS -u deploy:[secret] https://ci.example.com/api');
+  for (const keep of ['--max-tokens 4096', '--password --verbose', 'docker run -u 1000:1000 img']) assert.equal(br.mask(keep, []), keep, keep);
+});
+
 test('trailOf: no chat text, failures and errors kept, repeats folded', () => {
   const at = Date.UTC(2026, 0, 1, 10, 0, 0);
   const evs = [

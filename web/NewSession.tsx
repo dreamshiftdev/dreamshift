@@ -1,5 +1,5 @@
 // Start a task like a new session in Claude Code desktop: a big composer in the middle, folder and model in its bar.
-import { type Draft, openDraft, read, saveDraft, shownError, write } from './newdraft.ts';
+import { type Draft, type DraftFile, openDraft, read, saveDraft, shownError, write } from './newdraft.ts';
 import { modKey } from './keys.ts';
 import { keptKey, RefChips, useAttachments } from './Attach.tsx';
 import { cutLine, dropRef, goneRefs, insertRef, plainRefs, promptFirstLine } from './imagerefs.ts';
@@ -60,9 +60,10 @@ export const AUTO_FOLDER = 'auto';
 /** A task id like the service makes (8 hex digits): the app shows a new task before the service has it. */
 export const newTaskId = () => Array.from(crypto.getRandomValues(new Uint8Array(4)), (b) => b.toString(16).padStart(2, '0')).join('');
 const AUTO_HINT = 'Picks the folder from the task, or makes one';
-/** The prompt "Add instructions" puts in the box: the agent writes the folder's CLAUDE.md. */
+/** The prompt "Add instructions" puts in the box: the agent writes the folder's AGENTS.md, and a CLAUDE.md that imports it, so
+ * every engine reads the same file (Claude Code reads CLAUDE.md, the others AGENTS.md). */
 const INSTRUCTIONS_PROMPT =
-  'Write a short CLAUDE.md for this folder: what the project is, how to build, test and run it, and the rules an agent must follow here. Read the code first; keep it under 60 lines.';
+  'Write a short AGENTS.md for this folder: what the project is, how to build, test and run it, and the rules an agent must follow here. Read the code first; keep it under 60 lines. Then add a CLAUDE.md that holds only the line @AGENTS.md, so every agent reads the same instructions.';
 
 export function FolderPicker({ folders, current, onPick, onClose }: { folders: Folder[]; current: string; onPick: (p: string) => void; onClose: () => void }) {
   const tr = useT();
@@ -151,6 +152,8 @@ export type NewTask = {
   /** Developer off: the project (a sidebar folder, sidesort.ts) the new task goes into; App files it there. */
   project?: string;
   projectId?: string;
+  /** its uploaded files: a failed or undone start brings them back with the text */
+  files?: Promise<DraftFile[]>;
 };
 
 /** `developer` (web/features.ts): folders, branches and places show. Off: the agent picks the folder by itself and the
@@ -239,7 +242,9 @@ export function NewSession({ onCancel, onStart, waiting, onTake, developer = tru
     // Confirm the person's default model (fast settings read, no slow provider checks).
     void syncDefaultModel();
   }, []);
-  useEffect(() => saveDraft(prompt, project, folder), [prompt, project, folder]);
+  // A draft that waits from a start that may have gone through keeps its task id while its text is unchanged.
+  const sameStart = draft.id && prompt.trim() === draft.text.trim() ? draft.id : undefined;
+  useEffect(() => saveDraft(prompt, project, folder, sameStart), [prompt, project, folder, sameStart]);
   useEffect(() => {
     if (waiting.includes(draft)) onTake(draft);
   }, [draft, waiting, onTake]);
@@ -300,6 +305,13 @@ export function NewSession({ onCancel, onStart, waiting, onTake, developer = tru
       setPrompt((cur) => dropRef(cur, n));
     },
   }, NEW_FILES);
+  // A failed start's draft brings its files back; its text already names the images. Not over files the box kept.
+  const restored = useRef(false);
+  useEffect(() => {
+    if (restored.current || !draft.files?.length || !waiting.includes(draft) || files.items.length) return;
+    restored.current = true;
+    files.restore(draft.files);
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
   // A label deleted from the text (select and delete, cut) takes its image out too, like its X does.
   useEffect(() => {
     const gone = goneRefs(prevPrompt.current, prompt);
@@ -368,8 +380,10 @@ export function NewSession({ onCancel, onStart, waiting, onTake, developer = tru
     const take = takeWorking('new');
     // Incognito runs on a provider whose engine has a box (caps.incognito).
     const useModel = resolveSessionModel(picked, defaultModel, incognito, incognitoOk, readyOrder);
-    const id = newTaskId();
+    // Start again on a draft whose start may have gone through: the same id, so the service never starts it twice (#2973).
+    const id = sameStart ?? newTaskId();
     const compose = files.settled();
+    const sentFiles = files.settledFiles();
     const now = Date.now();
     const firstLine = promptFirstLine(text);
     const task: Task = {
@@ -404,7 +418,7 @@ export function NewSession({ onCancel, onStart, waiting, onTake, developer = tru
       write('last-place', placeId);
     }
     saveDraft();
-    const start = { task, text, folder, ...(project && !incognito ? { project, projectId } : {}) };
+    const start = { task, text, folder, files: sentFiles, ...(project && !incognito ? { project, projectId } : {}) };
     if (take) {
       setPrompt('');
       onStart({
@@ -443,7 +457,7 @@ export function NewSession({ onCancel, onStart, waiting, onTake, developer = tru
   type Starter = { id: string; icon: () => ReactElement; title: string; sub: string; on?: boolean; run: () => void };
   const starters: Starter[] = [
     ...(!incognito && !privateOn && cwd !== AUTO_FOLDER && info?.exists && info.instructions === false
-      ? [{ id: 'instructions', icon: I.pencil, title: tr('Add instructions'), sub: tr('The agent writes a CLAUDE.md it reads every time'), run: () => { setPrompt(INSTRUCTIONS_PROMPT); textRef.current?.focus(); } }]
+      ? [{ id: 'instructions', icon: I.pencil, title: tr('Add instructions'), sub: tr('The agent writes instructions it reads every time'), run: () => { setPrompt(INSTRUCTIONS_PROMPT); textRef.current?.focus(); } }]
       : []),
     ...(canIncognito ? [{ id: 'incognito', icon: I.incognito, title: tr('Incognito'), sub: tr('An agent that knows nothing of you · ⇧⌘U'), on: incognito, run: toggleIncognito }] : []),
     ...(canPrivate() ? [{ id: 'private', icon: I.eyeOff, title: tr('Private'), sub: tr('Only on this computer · ⇧⌘I'), on: privateOn, run: togglePrivate }] : []),

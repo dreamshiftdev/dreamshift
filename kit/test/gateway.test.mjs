@@ -416,6 +416,19 @@ test('authServer: the resource the server names wins over its URL; else the URL'
   }
   assert.equal((await gw.authServer('https://named.example.com/mcp', meta('https://named.example.com'))).resource, 'https://named.example.com')
   assert.equal((await gw.authServer('https://plain.example.com/mcp', meta())).resource, 'https://plain.example.com/mcp')
+  // Another service's API, or another path of the same host, is not the connector's own: the token is asked for the
+  // connector's address, so that service's sign-in server never issues one for its own API to this connector.
+  assert.equal((await gw.authServer('https://helper.example.com/mcp', meta('https://api.other.example.net/mcp'))).resource, 'https://helper.example.com/mcp')
+  assert.equal((await gw.authServer('https://paths.example.com/mcp', meta('https://paths.example.com/admin'))).resource, 'https://paths.example.com/mcp')
+})
+
+test('ownResource: the connector\'s address or a parent of it on the same origin', () => {
+  const own = r => gw.ownResource(r, 'https://mcp.example.com/v1/mcp')
+  for (const r of ['https://mcp.example.com/v1/mcp', 'https://mcp.example.com/v1/mcp/', 'https://mcp.example.com/v1', 'https://mcp.example.com', 'https://mcp.example.com/']) assert.equal(own(r), true, r)
+  for (const r of ['https://api.example.com', 'https://mcp.example.com.evil.example.net', 'http://mcp.example.com', 'https://mcp.example.com:8443', 'https://mcp.example.com/v', 'https://mcp.example.com/v1/mcp2', 'https://mcp.example.com/other', 'not an address', '',
+    // Read as the connector's own here, but written so that another parser may read another address: never sent.
+    'https://MCP.example.com:443/', 'https://mcp.example.com/v1/mcp?aud=https://api.example.net', 'https://mcp.example.com/#x', 'https://user@mcp.example.com/', 'https://evil.example.net\t@mcp.example.com', 'https://mcp.example.com/v1/mcp/../', 'https://mcp.example.com/v1//mcp'])
+    assert.equal(own(r), false, r)
 })
 
 test('authServer: a lookup that got no answer is not kept; a server without metadata gets the default paths, kept', async () => {

@@ -215,6 +215,7 @@ export const KEYMAP: KeyAction[] = [
 
   // ---------- Cards ----------
   { id: 'cards.pick', group: 'Cards', label: 'Pick an option, next step or command', keys: [], fixed: '1 – 9' },
+  { id: 'cards.accept', group: 'Cards', label: 'Take the recommended option or next step (the ticked ones, if any)', keys: [], fixed: '⌘↵' },
   { id: 'cards.tick', group: 'Cards', label: 'Tick several, then send them', keys: [], fixed: '⇧1 – ⇧9, then ⇧↵' },
   { id: 'cards.explain', group: 'Cards', label: 'Ask the agent to explain an option', keys: [], fixed: '⌥1 – ⌥9' },
   { id: 'cards.next-task', group: 'Cards', label: 'After a decision: open the next task that needs you', keys: ['→'], note: 'Next task', where: TOAST_NEXT },
@@ -240,6 +241,7 @@ export const KEYMAP: KeyAction[] = [
   { id: 'task.effort', group: 'This task', label: 'Reasoning of this task: how hard the model thinks', keys: ['⇧⌘E'] },
   { id: 'task.context', group: 'This task', label: 'Context window of this task: 400k or 1M', keys: ['⇧K'] },
   { id: 'task.priority', group: 'This task', label: 'Priority on or off: pinned at the top, its questions pop up over other tasks', keys: ['⇧X'] },
+  { id: 'task.handover', group: 'This task', label: 'Hand over to…: offer the task to another person; it moves once they accept', keys: ['⇧L'], when: 'multiplayer' },
   { id: 'task.pin', group: 'This task', label: 'Pin or unpin the task: pinned tasks stay on top of the list', keys: ['I'] },
   { id: 'task.side-chat', group: 'This task', label: 'New side chat: another chat in this task, as a tab (the sidebar keeps one row)', keys: ['N'] },
   { id: 'task.side-chat-previous', group: 'This task', label: 'Previous side chat of this task', keys: ['⇧←'] },

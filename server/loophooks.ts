@@ -5,118 +5,13 @@
 // hook's text; "ask"/"defer" refuse it too, since nobody can answer during a loop turn. On top, a Bot's level is
 // always checked in process (`levelBlock`, the rule merge-needs-green runs as a hook), so a Bot below level 2 or 3
 // never merges or deploys, also without the team profile. And on a server the heavy-job slots wrap a heavy Bash
-// command (heavy.ts), as for Claude Code. Tests: agentloop.test.ts.
-import fs from 'node:fs';
-import os from 'node:os';
-import path from 'node:path';
-import { spawn } from 'node:child_process';
+// command (heavy.ts), as for Claude Code. Tests: agentloop.test.ts, loophooks.test.ts.
 import { levelBlock } from '../kit/hooks/merge-needs-green.mjs';
+import { matches, preToolHooks, runHook, type GuardAnswer, type HookEntry } from '../kit/lib/pretool.mjs';
 
-export type HookEntry = { matcher?: string; command: string; timeoutMs: number; source: string };
-export type GuardAnswer = { block?: string; input?: Record<string, unknown> } | null;
-
-type SettingsHooks = { hooks?: Record<string, { matcher?: string; hooks?: { type?: string; command?: string; timeout?: number }[] }[]> };
-
-/** The PreToolUse command hooks to run in `cwd`: the person's settings, then the project's (from `cwd` up to the
- *  repository root: .taskdesk/ and .claude/ settings.json + settings.local.json); a hook found twice runs once. */
-export function preToolHooks(cwd: string, home = os.homedir()): HookEntry[] {
-  const files = [path.join(home, '.taskdesk', 'settings.json'), path.join(home, '.claude', 'settings.json')];
-  for (let d = path.resolve(cwd); ; d = path.dirname(d)) {
-    if (d !== home) {
-      files.push(
-        path.join(d, '.taskdesk', 'settings.json'),
-        path.join(d, '.taskdesk', 'settings.local.json'),
-        path.join(d, '.claude', 'settings.json'),
-        path.join(d, '.claude', 'settings.local.json'),
-      );
-    }
-    if (fs.existsSync(path.join(d, '.git')) || d === home || path.dirname(d) === d) break;
-  }
-  const out: HookEntry[] = [];
-  const seen = new Set<string>();
-  for (const f of files) {
-    let s: SettingsHooks;
-    try {
-      s = JSON.parse(fs.readFileSync(f, 'utf8')) as SettingsHooks;
-    } catch {
-      continue;
-    }
-    for (const m of s.hooks?.PreToolUse ?? [])
-      for (const h of m.hooks ?? []) {
-        if ((h.type ?? 'command') !== 'command' || !h.command) continue;
-        const key = `${m.matcher ?? ''}\0${h.command}`;
-        if (seen.has(key)) continue;
-        seen.add(key);
-        // Claude Code's default: a command hook may run 600 s (a test gate before a commit takes minutes).
-        out.push({ matcher: m.matcher, command: h.command, timeoutMs: Math.min(Math.max((h.timeout ?? 600) * 1000, 1000), 600_000), source: f });
-      }
-  }
-  return out;
-}
-
-/** Claude Code's matcher ("Matcher patterns" in its hooks reference): empty or `*` matches every tool; only letters,
- *  digits, `_`, `-`, spaces, `,` and `|` is a tool name or a list of them (`Edit|Write`, `Edit, Write`); anything else
- *  is a regular expression tested anywhere in the name (`^mcp__github`; `Edit.*` matches NotebookEdit too). */
-export function matches(matcher: string | undefined, tool: string): boolean {
-  if (!matcher || matcher === '*') return true;
-  if (/^[\w ,|-]+$/.test(matcher)) return matcher.split(/[|,]/).some((name) => name.trim() === tool);
-  try {
-    return new RegExp(matcher).test(tool);
-  } catch {
-    return matcher === tool;
-  }
-}
-
-/** Runs one hook command: why it refuses the call (`block`), the input it changed (`input`, Claude Code's
- *  `hookSpecificOutput.updatedInput`), or null. A hook that fails otherwise (exit 1, a timeout) lets the call run, as
- *  in Claude Code. The timeout and Stop end its whole process group: a child it started (the test run of a gate)
- *  would else keep the pipes open and the guard waiting. */
-export function runHook(h: HookEntry, payload: Record<string, unknown>, o: { cwd: string; env?: Record<string, string>; signal?: AbortSignal }): Promise<GuardAnswer> {
-  return new Promise((resolve) => {
-    let out = '';
-    let err = '';
-    const child = spawn('bash', ['-c', h.command], { cwd: o.cwd, env: { ...(o.env ?? (process.env as Record<string, string>)), CLAUDE_PROJECT_DIR: o.cwd }, detached: true, stdio: ['pipe', 'pipe', 'pipe'] });
-    const stop = () => {
-      try {
-        if (child.pid) process.kill(-child.pid, 'SIGKILL');
-      } catch {
-        child.kill('SIGKILL');
-      }
-    };
-    const timer = setTimeout(stop, h.timeoutMs);
-    o.signal?.addEventListener('abort', stop, { once: true });
-    child.stdout.setEncoding('utf8').on('data', (d: string) => (out += d));
-    child.stderr.setEncoding('utf8').on('data', (d: string) => (err += d));
-    child.stdin.on('error', () => {});
-    child.stdin.end(JSON.stringify(payload));
-    child.on('error', () => done(null));
-    child.on('close', (code) => {
-      if (code === 2) return done({ block: err.trim() || out.trim() || 'Blocked by a hook.' });
-      if (code === 0) {
-        try {
-          const j = JSON.parse(out) as { decision?: string; reason?: string; hookSpecificOutput?: { permissionDecision?: string; permissionDecisionReason?: string; updatedInput?: unknown } };
-          const d = j.hookSpecificOutput?.permissionDecision;
-          const why = j.hookSpecificOutput?.permissionDecisionReason;
-          if (d === 'deny') return done({ block: why || 'Blocked by a hook.' });
-          // "ask"/"defer": nobody can answer in the middle of a loop turn, so the call is refused like "deny".
-          if (d === 'ask' || d === 'defer') return done({ block: `Refused: a hook wants the person's OK first${why ? ` (${why})` : ''}, and nobody can answer during this turn. Ask the person in your reply instead.` });
-          if (j.decision === 'block') return done({ block: j.reason || 'Blocked by a hook.' });
-          // The hook rewrote the call (a wrapper around a command, a path made safe): it runs as the hook says.
-          const u = j.hookSpecificOutput?.updatedInput;
-          if (u && typeof u === 'object' && !Array.isArray(u)) return done({ input: u as Record<string, unknown> });
-        } catch {
-          /* plain output */
-        }
-      }
-      done(null);
-    });
-    function done(v: GuardAnswer) {
-      clearTimeout(timer);
-      o.signal?.removeEventListener('abort', stop);
-      resolve(v);
-    }
-  });
-}
+// The hooks themselves live in the kit (kit/lib/pretool.mjs), so the hook Codex runs (kit/hooks/engine-guard.mjs) reads
+// and runs them the same way.
+export { matches, preToolHooks, runHook, type GuardAnswer, type HookEntry };
 
 /** Unwraps a `connectors.call_tool` invocation into the target MCP tool call it forwards to, or null when listing tools. */
 export function unwrapCallTool(tool: string, input: Record<string, unknown>): { tool: string; input: Record<string, unknown> } | null {

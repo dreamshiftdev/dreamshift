@@ -27,6 +27,10 @@ final class ApprovalCenter: ObservableObject {
     /// Its ETag (an unchanged answer is a 304, server mobile.ts) and when it was last asked.
     private var vaultEtag: String?
     private var loadedAt: Date?
+    /// The server `items` came from: a decision goes only there. `round` counts `reset()`s, so an answer that was under
+    /// way during a server switch (also there and back) never shows.
+    private var source: Pairing?
+    private var round = 0
 
     var shown: [PendingApproval] { items.filter { !later.contains($0.id) } }
 
@@ -36,6 +40,7 @@ final class ApprovalCenter: ObservableObject {
         // Simulator shots: `-demoApproval login|card|mac|sms|connector` shows that request with demo data.
         if let k = UserDefaults.standard.string(forKey: "demoApproval") {
             items = Self.demo(k)
+            source = Pairing.load()
             update()
             return
         }
@@ -51,6 +56,8 @@ final class ApprovalCenter: ObservableObject {
 
     /// Another server became current (Store.connect), or the last one went: nothing of the old server's requests stays.
     func reset() {
+        round += 1
+        source = nil
         vaultEtag = nil
         loadedAt = nil
         if vault != nil { vault = nil }
@@ -71,7 +78,10 @@ final class ApprovalCenter: ObservableObject {
         loading = true
         defer { loading = false }
         // A forced read takes the whole answer: a request put off with Later comes back even when nothing changed.
+        let asked = round
         guard let r = try? await API(pairing: pairing).exchange("/api/vault", timeout: 10, ifNoneMatch: force ? nil : vaultEtag) else { return }
+        // Another server became current while this read ran (Store.connect → reset): its requests are not this server's.
+        guard Self.fits(asked: pairing, round: asked, current: Pairing.load(), now: round) else { return }
         loadedAt = Date()
         vaultEtag = r.etag
         if r.notModified { return }
@@ -89,7 +99,23 @@ final class ApprovalCenter: ObservableObject {
         later.formIntersection(list.map(\.id))
         // A request on screen keeps its object while the person looks at it (only its decided state ends it).
         items = list
+        source = pairing
         update()
+    }
+
+    /// May an answer read from `asked` in `round` show? Only while that server is still current and no reset ran since.
+    nonisolated static func fits(asked: Pairing, round: Int, current: Pairing?, now: Int) -> Bool {
+        round == now && asked == current
+    }
+
+    /// The server a request on screen came from, which its decision goes to; nil when the request is gone (a server
+    /// switch reset the list), so nothing is opened with Face ID or sent to another server.
+    nonisolated static func server(of id: String, items: [String], failed: String?, source: Pairing?) -> Pairing? {
+        items.contains(id) || failed == id ? source : nil
+    }
+
+    func server(of id: String) -> Pairing? {
+        Self.server(of: id, items: items.map(\.id), failed: result?.failed?.id, source: source)
     }
 
     /// For a reader that polls too (ApprovalsCard): reads again only when the copy here is older than `age` seconds.
@@ -148,7 +174,7 @@ final class ApprovalCenter: ObservableObject {
         guard let r = result, let a = r.failed else { return }
         switch a {
         case .login, .connector:
-            guard let pairing = Pairing.load() else { return }
+            guard let pairing = server(of: a.id) else { return }
             switch await ApproveActions.retry(api: API(pairing: pairing), path: a.path) {
             case .success(let id):
                 result = nil
@@ -524,7 +550,7 @@ struct ApprovalPrompt: View {
     }
 
     private func approve(_ a: PendingApproval) async {
-        guard let pairing = Pairing.load() else { return }
+        guard let pairing = center.server(of: a.id) else { return }
         let api = API(pairing: pairing)
         busy = true
         defer { busy = false }
@@ -542,7 +568,7 @@ struct ApprovalPrompt: View {
     }
 
     private func deny(_ a: PendingApproval) async {
-        guard let pairing = Pairing.load() else { return }
+        guard let pairing = center.server(of: a.id) else { return }
         busy = true
         defer { busy = false }
         let failed = await ApproveActions.deny(api: API(pairing: pairing), path: a.path)

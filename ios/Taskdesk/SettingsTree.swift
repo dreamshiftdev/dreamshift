@@ -319,7 +319,7 @@ enum SettingsTree {
         static let newNote = "New note" // i18n-ignore
         static let notes = "Notes" // i18n-ignore
         static let advanced = "Advanced" // i18n-ignore
-        static let importClaude = "Import from Claude Code" // i18n-ignore
+        static let importClaude = "Import the models' own memories" // i18n-ignore
         static let cleanUp = "Notes to clean up" // i18n-ignore
         static let trash = "Trash" // i18n-ignore
         static let groups = [
