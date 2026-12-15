@@ -1,4 +1,4 @@
-// Documents in the preview (preview.ts): PDF, Word, Excel, PowerPoint and CSV files open as a page, the same in the
+// Documents in the local browser (preview.ts): PDF, Word, Excel, PowerPoint and CSV files open as a page, the same in the
 // desktop app, a browser and the phone apps, with no viewer of the platform needed (Android's web view has none for
 // PDF, and none of them shows Office files).
 //
@@ -81,7 +81,7 @@ addEventListener("keydown",(e)=>{if(e.metaKey||e.ctrlKey||e.altKey||/^(SELECT|IN
 addEventListener("wheel",(e)=>{if(!e.ctrlKey&&!e.metaKey)return;e.preventDefault();zoom(scale*Math.exp(-e.deltaY/300));},{passive:false});
 zoom(fitScale(),true);return ()=>scale;}`;
 
-/** The viewers' own browser libraries, served under the preview's token (`/preview/<token>/_taskdesk/<lib>/<file>`):
+/** The viewers' own browser libraries, served under the local browser's token (`/preview/<token>/_taskdesk/<lib>/<file>`):
  *  only these packages and, in each, only the files a viewer page loads. */
 const LIBS: Record<string, { pkg: string; files: RegExp }> = {
   pdfjs: { pkg: 'pdfjs-dist', files: /^(build\/pdf(\.worker)?\.min\.mjs|web\/pdf_viewer\.css|web\/images\/[\w.-]+\.(svg|png|gif)|wasm\/[\w.-]+\.(wasm|js)|standard_fonts\/[\w.-]+\.(pfb|ttf)|cmaps\/[\w.-]+\.bcmap)$/ },
@@ -137,7 +137,7 @@ const PDF_CSS = `body{background:#e9e9ee}.pages{padding:12px 0 40px;display:flex
 .bar .num{font-variant-numeric:tabular-nums;white-space:nowrap}#err{display:none}
 @media (prefers-color-scheme:dark){body{background:#111113}}`;
 
-/** The pdf.js viewer page for a PDF. `lib` is the absolute address of the viewer libraries (with the preview's token). */
+/** The pdf.js viewer page for a PDF. `lib` is the absolute address of the viewer libraries (with the local browser's token). */
 export function pdfPage(name: string, lib: string, shim: string, size?: number): string {
   const tools = `<span class="num" id="num">…</span>${ZOOM_UI}`;
   const script = `<script type="module">

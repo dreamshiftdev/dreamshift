@@ -19,13 +19,13 @@
 .rp-tab { display: inline-flex; align-items: center; flex: none; height: 30px; border: 1px solid transparent; border-radius: var(--radius-md); color: var(--ink-muted); -webkit-app-region: no-drag; }
 .rp-tab:hover { background: var(--surface-hover); }
 .rp-tab.on { background: var(--bg); border-color: var(--line); box-shadow: var(--shadow-xs); color: var(--ink); }
-/* Only a newly displayed preview tab has a starting style. Selecting a mounted tab is immediate. */
+/* Only a newly displayed local-browser tab has a starting style. Selecting a mounted tab is immediate. */
 @media (prefers-reduced-motion: no-preference) {
-  .rp-tab[data-tool="preview"].on {
+  .rp-tab[data-tool="local-browser"].on {
     transition: transform 200ms cubic-bezier(.2, .8, .2, 1), opacity 150ms ease-out;
   }
   @starting-style {
-    .rp-tab[data-tool="preview"].on { transform: translateY(8px); opacity: 0; }
+    .rp-tab[data-tool="local-browser"].on { transform: translateY(8px); opacity: 0; }
   }
 }
 .rp-tab-name { display: inline-flex; align-items: center; gap: 6px; height: 28px; max-width: 180px; padding: 0 4px 0 9px; border: 0; background: none; color: inherit; font: inherit; font-size: var(--fs-sm); font-weight: 400; }

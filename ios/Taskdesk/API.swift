@@ -115,8 +115,12 @@ struct TaskItem: Codable, Identifiable, Equatable {
     }
     /// A Bot's work list (web/worklist.ts): its one-off work, Backlog · In progress · Done; the routines are `workflow`.
     var work: [WorkItem]?
-    /// The pages an agent opened in the preview (`ui` open_artifact), newest first, at most 8 (Previews.swift).
+    /// The pages an agent opened in the local browser (`ui` open_local_browser), newest first (LocalBrowser.swift).
+    var localBrowserPages: [TaskPreview]?
+    /// Legacy key from servers before `localBrowserPages`; kept so older servers still decode.
     var previews: [TaskPreview]?
+    /// All local browser pages of this task, preferring `localBrowserPages` and falling back to legacy `previews`.
+    var effectiveLocalBrowserPages: [TaskPreview] { localBrowserPages ?? previews ?? [] }
     /// Waiting for room (server/placement.ts): neither the server nor the person's computer has room; Start now
     /// (POST /api/tasks/:id/start-now) starts it on the server.
     var placeWait: PlaceWait?
@@ -1296,10 +1300,10 @@ struct API {
     }
 
 
-    /// A file of a task's preview (`/preview/…`, server/preview.ts) for the preview's web view (PreviewScheme): through
+    /// A file of a task's local browser (`/local-browser/…` or legacy `/preview/…`, server/localbrowser.ts) for the web view (PreviewScheme): through
     /// the app's own connection (the bearer token; on the Taskdesk network the node's proxy and secret). The answer as
     /// it is, any status, redirects not followed (the web view must see them to keep its relative links right).
-    func previewFile(_ path: String, headers: [String: String]) async throws -> (Data, HTTPURLResponse) {
+    func localBrowserFile(_ path: String, headers: [String: String]) async throws -> (Data, HTTPURLResponse) {
         try await ready()
         guard var r = request(path) else { throw APIError.notPaired }
         r = fresh(r)
