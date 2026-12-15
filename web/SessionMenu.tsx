@@ -22,6 +22,7 @@ export type SessionMenuProps = {
   onRename: (title: string) => void;
   onArchive: () => void;
   onDelete: () => void;
+  onExport: () => void;
   onFolder: (() => void) | null;
   onClose: () => void;
 };
@@ -101,6 +102,10 @@ export function SessionMenu(p: SessionMenuProps) {
           <span>{tr('Move to project…')}</span>
         </DropdownMenuItem>
       )}
+      <DropdownMenuItem onSelect={p.onExport}>
+        <I.download />
+        <span>{tr('Export as Markdown')}</span>
+      </DropdownMenuItem>
       <DropdownMenuSeparator />
       <DropdownMenuItem disabled={!p.can.archive} onSelect={p.onArchive}>
         {p.archived ? <I.unarchive /> : <I.archive />}

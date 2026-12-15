@@ -7277,6 +7277,7 @@ export function App() {
               onPin={t.status !== "archived" && !t.channel ? () => void setPinned(t, !isPinned(t, pinWho())) : null}
               onRename={(title) => void renameTask(t, title)}
               onArchive={() => archiveRow(t)}
+              onExport={() => void exportMarkdown(t)}
               onDelete={() => void deleteRow(t)}
               onFolder={folderSort ? () => setFolderPick({ x: rowMenu.x, y: rowMenu.y, taskId: t.id }) : null}
               onClose={() => setRowMenu(null)}
