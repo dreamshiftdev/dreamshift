@@ -939,4 +939,7 @@ test('a site that locks server sign-ins (Meta): a warning card first, the fill o
   const { riskyOf } = await import('./riskylogins.ts');
   assert.equal(riskyOf('github.com'), null);
   assert.equal(riskyOf('instagram.com'), 'Meta');
+  assert.equal(riskyOf('linkedin.com'), 'LinkedIn');
+  assert.equal(riskyOf('paypal.com'), 'PayPal');
+  assert.equal(riskyOf('whatsapp.com'), null);
 });

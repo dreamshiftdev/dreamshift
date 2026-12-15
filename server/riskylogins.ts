@@ -10,6 +10,16 @@ export const RISKY_SITES: Record<string, string> = {
   'facebook.com': 'Meta', // also business.facebook.com (Meta Business Suite)
   'instagram.com': 'Meta',
   'meta.com': 'Meta',
+  'threads.net': 'Meta',
+  'threads.com': 'Meta',
+  'messenger.com': 'Meta',
+  'linkedin.com': 'LinkedIn',
+  'tiktok.com': 'TikTok',
+  'x.com': 'X',
+  'twitter.com': 'X',
+  'amazon.com': 'Amazon',
+  'amazon.de': 'Amazon',
+  'paypal.com': 'PayPal',
 };
 
 export const riskyOf = (site: string): string | null => RISKY_SITES[site.toLowerCase()] ?? null;
@@ -30,7 +40,7 @@ export function proposeRiskyLogin(taskId: string, site: string, host: string, na
     addEvent(taskId, {
       kind: 'ask',
       question: `Sign in to ${host} from the server browser anyway? ${owner} may lock the account.`,
-      context: `${owner} often treats a sign-in from a server (a datacenter address, a new browser) as a hijack and locks a personal account at once. Unlocking it then needs a device ${owner} already knows. Safer: sign in on your own computer, or use ${owner}'s API tokens.`,
+      context: `${owner} often treats a sign-in from a server (a datacenter address, a new browser) as a hijack and locks a personal account at once. Unlocking it then needs a device ${owner} already knows. Safer: sign in on your own computer, or use ${owner}'s API where it has one.`,
       options: [
         { label: 'Sign in anyway', reply: 'risky-yes' },
         { label: 'Not from the server', reply: 'risky-no' },

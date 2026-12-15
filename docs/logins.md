@@ -134,9 +134,13 @@ is then the provider's account, so it is the one to keep in a vault:
 > profile as a suspected hijack and locks the personal account immediately, requiring recovery from a previously trusted
 > device. Use your own computer's browser instead (or Meta API tokens / system users where supported).
 
-Taskdesk warns before it happens: `login_fill` and `login_otp` do not fill these sites (`facebook.com` with
-`business.facebook.com`, `instagram.com`, `meta.com`; the list is `RISKY_SITES` in `server/riskylogins.ts`) in the server
-browser until the person saw a warning card in the task and chose **Sign in anyway**. Only the person can pick it (an
+Other sites do the same: LinkedIn, TikTok and X restrict or lock accounts, Amazon and PayPal can put the whole account
+(orders, money) on hold for review.
+
+Taskdesk warns before it happens: `login_fill` and `login_otp` do not fill these sites (Meta: `facebook.com` with
+`business.facebook.com`, `instagram.com`, `meta.com`, `threads.net`, `threads.com`, `messenger.com`; `linkedin.com`,
+`tiktok.com`, `x.com`, `twitter.com`, `amazon.com`, `amazon.de`, `paypal.com`; the list is `RISKY_SITES` in
+`server/riskylogins.ts`) in the server browser until the person saw a warning card in the task and chose **Sign in anyway**. Only the person can pick it (an
 agent's click gets 403), and it holds for that site in that task. **Not from the server** allows nothing; the agent is
 told to use `browser_mac` or ask the person to do the step in their own browser. Fills in the person's own Chrome
 (`browser_mac`) get no warning.
