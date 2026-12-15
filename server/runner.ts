@@ -2574,7 +2574,13 @@ async function readSession(task: Task, run: Run, provider: Provider, q: ReturnTy
     const ended = commandEnded(m);
     if (ended && promptDropped(task.id, run, ended)) closeWhenSettled(run);
     if (m.type === 'user' && 'isReplay' in m && m.isReplay && m.uuid) {
-      if (m.uuid === run.firstUuid) run.outcome.read = true;
+      if (m.uuid === run.firstUuid) {
+        run.outcome.read = true;
+        // A scheduled run in the task's own session has its prompt now: its job stays on the task while it works, so a
+        // restart that cuts it off goes on with it as the job's run (Task.runOn, as goOn; settleTurn clears it).
+        const job = !run.fresh && scheduledRuns.has(task.id) ? runJobs.get(task.id) : undefined;
+        if (job && getTask(task.id)?.runOn?.jobId !== job) updateTask(task.id, { runOn: { jobId: job, ...(run.prior ? { prior: run.prior } : {}) } });
+      }
       run.inbox.ack(m.uuid, { parentUuid: run.lastUuid, sessionId: m.session_id || runSessionId(task.id, run) || null });
       run.lastUuid = m.uuid;
       // The rewind took effect: the message went in after the rewind point.
@@ -4503,6 +4509,7 @@ async function settleTurn(taskId: string, run: Run) {
     for (const p of left) newer.inbox.push(p.text, p.evIds);
     scheduledRuns.delete(taskId);
     runJobs.delete(taskId);
+    if (getTask(taskId)?.runOn) updateTask(taskId, { runOn: null });
     return;
   }
   const { outcome, mode } = run;
@@ -4515,7 +4522,8 @@ async function settleTurn(taskId: string, run: Run) {
   const goOn = () => {
     if (scheduled && jobId && !run.fresh) updateTask(taskId, { runOn: { jobId, ...(run.prior ? { prior: run.prior } : {}) } });
   };
-  updateTask(taskId, { busy: false, queue: [] });
+  // The run ended: the job runClaude kept on the task leaves it (goOn below puts it back for a retry).
+  updateTask(taskId, { busy: false, queue: [], ...(scheduled && !run.fresh && getTask(taskId)?.runOn ? { runOn: null } : {}) });
   broadcast({ type: 'delta-clear', taskId });
   // A turn on the account worked: a problem noted on it before is over (multiplayer).
   if (!outcome.error && !outcome.limit && !outcome.aborted && isServer() && getProvider(task.provider).kind === 'claude') accountWorked(run.account ?? null);
@@ -7045,7 +7053,8 @@ function startRun(taskId: string, job: WorkflowJob, gateNote: string) {
     // A Bot works like a normal session: every connector (browser, Mac, the person's own), whatever its job names.
     const connectors = t.bot ? null : jobConnectors(job.connectors);
     const input = [gateNote.trim(), t.bot ? budgetLine(t.bot, Date.now(), personZone(t.owner)) : ''].filter(Boolean).join('\n\n');
-    updateTask(taskId, { freshRun: { jobId: job.id, sessionId: null, lastUuid: null, ...(model ? { model } : {}), startedAt: Date.now(), ...(input ? { input } : {}), ...(connectors ? { connectors } : {}) }, freshSince: t.freshSince ?? Date.now() });
+    // A run in the task's own session that is not going on (Task.runOn) stays no job's run after this one.
+    updateTask(taskId, { freshRun: { jobId: job.id, sessionId: null, lastUuid: null, ...(model ? { model } : {}), startedAt: Date.now(), ...(input ? { input } : {}), ...(connectors ? { connectors } : {}) }, freshSince: t.freshSince ?? Date.now(), ...(t.runOn ? { runOn: null } : {}) });
     const state = statePathOf(t, job.id, job.stateTaskId);
     const kept = t.bot && fs.existsSync(stateFileOf(t, job.id, job.stateTaskId)) ? `This routine also has its own state file from before it joined you: ${state}. Read it first and keep it current.\n\n` : '';
     prompt = (t.bot ? botNote({ id: t.id, title: t.title, bot: t.bot }, ownerName(t), connectors, botNames(t), botPeers(t)) + kept : freshRunNote(t.title, state, ownerName(t), connectors)) + job.prompt + quietNote(ownerName(t), getSettings(t.owner ?? null).quietFyi) + care;

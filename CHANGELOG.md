@@ -4,6 +4,8 @@ What changed for the person who uses Taskdesk. Versions follow [semantic version
 
 ## Unreleased
 
+- A scheduled run in the task's own session on Claude Code, like Nightly care, that a restart cuts off after Claude Code got its prompt is still the job's run when it goes on: its result counts for the job, and a quiet end stays in Scheduled instead of landing in Needs you.
+
 - Send now skips a ten-second shutdown delay on shared servers and includes a correction in the first prompt when a chat is still starting, even while an upload is being copied. Later replies stay queued.
 
 - Add Codex and Antigravity subscriptions by email. Hiding the sign-in terminal keeps the login open, and completing verification resumes chats waiting for that account.
