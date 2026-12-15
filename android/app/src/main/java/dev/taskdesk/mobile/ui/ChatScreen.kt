@@ -202,6 +202,10 @@ fun ChatScreen(
     wide: WideToggle? = null,
     /** Counts up when Ctrl+R asks for the reply box (a hardware keyboard, Wide.kt `Shortcuts`). */
     replyFocus: Int = 0,
+    /** Counts up when H asks for Later's times (a hardware keyboard, PhoneKeys.kt): the ⋯ menu opens. */
+    keyLater: Int = 0,
+    /** A card's number pressed (PhoneKeys.kt): (a count that goes up, the number 1…9). */
+    keyPick: Pair<Int, Int>? = null,
     /** Shared into this task from another app ("Share to…", SharePickerScreen.kt): its text and files go into the reply box. */
     sharedIn: dev.taskdesk.mobile.Store.Shared? = null,
     onSharedTaken: () -> Unit = {},
@@ -282,6 +286,23 @@ fun ChatScreen(
     var focusAsk by remember { mutableStateOf(0) }
     LaunchedEffect(focusAsk) { if (focusAsk > 0) runCatching { boxFocus.requestFocus() } }
     LaunchedEffect(replyFocus) { if (replyFocus > 0) focusAsk++ }
+    // H: the ⋯ menu with Later's times on top; a pick there then shows no shortcut hint.
+    var menuByKey by remember { mutableStateOf(false) }
+    LaunchedEffect(keyLater) { if (keyLater > 0 && task != null && !archived) { menuByKey = true; menu = true } }
+    // 1…9: the open card's option or next step, as the card numbers them (reminders are chips, not numbered).
+    LaunchedEffect(keyPick) {
+        val i = (keyPick ?: return@LaunchedEffect).second - 1
+        dock.ask?.let { a ->
+            val opts = a.options.orEmpty()
+            opts.indices.filter { !opts[it].isRemind }.getOrNull(i)?.let { cards.pick(a, listOf(it)) }
+            return@LaunchedEffect
+        }
+        dock.proposal?.let { pr -> if (i in pr.options.orEmpty().indices) cards.pick(pr, listOf(i)); return@LaunchedEffect }
+        dock.done?.let { d ->
+            val st = d.nextSteps.orEmpty()
+            st.indices.filter { !st[it].isRemind }.getOrNull(i)?.let { cards.next(d, listOf(it)) }
+        }
+    }
     // A tap on a quote: the chat scrolls to the message it quotes (by id, else the newest with that excerpt before the
     // reply `reply` that carries it).
     fun showQuoted(q: Quote, id: String = "", reply: String? = null) {
@@ -343,7 +364,7 @@ fun ChatScreen(
     val sentAfter = dock.card?.let { c -> Cards.sentAfterCard(events, c.id) } ?: 0
     val folded = dock.card?.let { Cards.cardFolded(it.id, sent = sentAfter, fold = cardFold, opened = cardOpened, openedAt = cardOpenedAt) } ?: false
     val openCards = remember(cards, chatLinks) {
-        CardActions(cards.pick, cards.explain, cards.remindOption, cards.remindStep, cards.run, cards.next, cards.todo, cards.archive, { url -> if (PreviewTap.of(url, task?.previews.orEmpty()) == PreviewTap.Result.Other) cards.openUrl(url) else chatLinks.openUri(url) }, cards.openBrowser, cards.answer, cards.stackPick, cards.stackUndo, cards.stackAsk)
+        CardActions({ c, i -> dev.taskdesk.mobile.KeyHints.tapped(ctx, "option"); cards.pick(c, i) }, cards.explain, cards.remindOption, cards.remindStep, cards.run, cards.next, cards.todo, { dev.taskdesk.mobile.KeyHints.tapped(ctx, "archive"); cards.archive() }, { url -> if (PreviewTap.of(url, task?.previews.orEmpty()) == PreviewTap.Result.Other) cards.openUrl(url) else chatLinks.openUri(url) }, cards.openBrowser, cards.answer, cards.stackPick, cards.stackUndo, cards.stackAsk)
     }
     val total = shown.size + (if (dock.card != null) 1 else 0)
     // The chat holds still while the person reads (ChatScroll.kt, web/chatscroll.ts): only at the very bottom does it
@@ -425,12 +446,12 @@ fun ChatScreen(
                     openBrowser?.let { IconButton(onClick = it) { Icon(Glyphs.Globe, tr("Server browser")) } }
                     if (task != null) {
                         if (task.placeWait != null && !archived) TextButton(onClick = actions.startNow, enabled = !offline) { Text(tr("Start now")) }
-                        if (archived) TextButton(onClick = actions.unarchive) { Text(tr("Unarchive")) } else IconButton(onClick = actions.archive) { Icon(Glyphs.Archive, tr("Archive##verb")) }
+                        if (archived) TextButton(onClick = actions.unarchive) { Text(tr("Unarchive")) } else IconButton(onClick = { dev.taskdesk.mobile.KeyHints.tapped(ctx, "archive"); actions.archive() }) { Icon(Glyphs.Archive, tr("Archive##verb")) }
                         Box {
-                            IconButton(onClick = { menu = true; actions.loadPlaces() }) { Icon(Icons.Filled.MoreVert, tr("More")) }
+                            IconButton(onClick = { menuByKey = false; menu = true; actions.loadPlaces() }) { Icon(Icons.Filled.MoreVert, tr("More")) }
                             DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                                 if (!archived) RemindTimes.presets().forEach { pr ->
-                                    DropdownMenuItem(text = { Text(tr("Later: {when}", "when" to tr(pr.label))) }, onClick = { menu = false; actions.later(pr.at) })
+                                    DropdownMenuItem(text = { Text(tr("Later: {when}", "when" to tr(pr.label))) }, onClick = { menu = false; if (!menuByKey) dev.taskdesk.mobile.KeyHints.tapped(ctx, "later"); actions.later(pr.at) })
                                 }
                                 if (!archived) DropdownMenuItem(text = { Text(tr("Later: At…")) }, onClick = { menu = false; remindAt = true })
                                 if ((task.remindAt ?: 0.0) > System.currentTimeMillis()) DropdownMenuItem(
