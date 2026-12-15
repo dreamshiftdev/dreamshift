@@ -136,3 +136,12 @@ test('unfinished: waiting, running and unsent picks keep the task from done', ()
   assert.equal(unfinished(s).length, 0);
   assert.equal(unfinished({ ...made(['x']), closed: 'Archived' }).length, 0);
 });
+
+test('a card text cut at its limit never ends in half an emoji (the iPhone cannot read a lone surrogate)', () => {
+  const label = `${'a'.repeat(59)}🚀 now`;
+  const r = applyChange(empty, { add: [card('e', { question: `${'q'.repeat(399)}🚀?`, options: [{ label }, { label: 'Later' }] })] });
+  assert.ok(r.stack, r.error);
+  const c = r.stack.cards[0];
+  assert.equal(c.options[0].label, 'a'.repeat(59));
+  assert.equal(c.question, 'q'.repeat(399));
+});

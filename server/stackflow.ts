@@ -3,6 +3,7 @@
 // never waits for the agent: the next card shows at once, and the agent gets the answers while the person goes on.
 import { addEvent, getEvents, getTask, listTasks, patchEvent, setStackDue, type ChatEvent } from './store.ts';
 import { applyChange, stackWaits, decisionsLine, decisionsText, decisionsTextMany, flushAt, pick, undo, unsent, type Change, type PickInput, type Stack, type StackCard } from './stack.ts';
+import { clip } from '../web/imagerefs.ts';
 
 export type StackEv = Extract<ChatEvent, { kind: 'stack' }>;
 
@@ -28,8 +29,8 @@ export function changeStack(taskId: string, ch: Change & { title?: string; fresh
   if (ev && named.length && !ch.add?.length && !ch.order?.length) ev = stacksOf(taskId).findLast((e) => !e.closed && named.every((id) => e.cards.some((c) => c.id === id))) ?? ev;
   const any = ch.add?.length || ch.update?.length || ch.withdraw?.length || ch.order?.length || ch.status?.length;
   if (!ev && !ch.add?.length) return any ? { text: 'No open stack. Start one with `add` (and a `title`).', error: true } : { text: 'No decision stack in this task yet. Start one with `add` and a `title`.' };
-  const base: Stack = ev ? asStack(ev) : { title: (ch.title ?? '').trim().slice(0, 80) || 'Decisions', cards: [] };
-  if (ev && ch.title?.trim()) base.title = ch.title.trim().slice(0, 80);
+  const base: Stack = ev ? asStack(ev) : { title: clip((ch.title ?? '').trim(), 80) || 'Decisions', cards: [] };
+  if (ev && ch.title?.trim()) base.title = clip(ch.title.trim(), 80);
   const r = applyChange(base, ch);
   if (r.error !== undefined) return { text: `${r.error} Nothing changed; call decisions again.`, error: true };
   if (ev) patchEvent(taskId, ev.id, { title: r.stack.title, cards: r.stack.cards });
@@ -150,7 +151,7 @@ export function stackUnfinished(taskId: string): string[] {
 
 /** A stack closes when the agent is done with it (or the person archived a workflow task). */
 export function closeStacks(taskId: string, why: string) {
-  for (const ev of stacksOf(taskId)) if (!ev.closed) patchEvent(taskId, ev.id, { closed: why.slice(0, 200) });
+  for (const ev of stacksOf(taskId)) if (!ev.closed) patchEvent(taskId, ev.id, { closed: clip(why, 200) });
 }
 
 /** The person closes one open stack without deciding the rest (or reopens it on Undo). */

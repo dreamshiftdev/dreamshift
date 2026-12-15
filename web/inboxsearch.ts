@@ -22,7 +22,9 @@ export type InboxSearch = {
   unread?: boolean;
   starred?: boolean;
   attachment?: boolean;
-  in?: "inbox" | "done" | "snoozed" | "not_snoozed";
+  in?: "inbox" | "done" | "snoozed";
+  /** -in:later can accompany a view such as in:done in either order. */
+  excludeLater?: boolean;
   /** The tokens as typed (the channels' own search gets them). */
   tokens: Token[];
 };
@@ -75,7 +77,10 @@ export function parseSearch(q: string): InboxSearch {
     else if (t.key === "has" && (v === "attachment" || v === "attachments")) s.attachment = !t.neg;
     else if (t.key === "in" && v === "inbox") s.in = t.neg ? "done" : "inbox";
     else if (t.key === "in" && (v === "done" || v === "archive" || v === "archived")) s.in = t.neg ? "inbox" : "done";
-    else if (t.key === "in" && (v === "later" || v === "snoozed")) s.in = t.neg ? "not_snoozed" : "snoozed";
+    else if (t.key === "in" && (v === "later" || v === "snoozed")) {
+      if (t.neg) s.excludeLater = true;
+      else s.in = "snoozed";
+    }
     // Anything else (after:, label:, in:anywhere, …) only Gmail's own search reads.
   }
   return s;
@@ -83,7 +88,7 @@ export function parseSearch(q: string): InboxSearch {
 
 /** Whether the query asks for anything the Inbox can check itself. */
 export const searchesLocally = (s: InboxSearch) =>
-  !!(s.terms.length || s.not.length || s.from.length || s.notFrom.length || s.to.length || s.notTo.length || s.subject.length || s.notSubject.length || s.unread !== undefined || s.starred !== undefined || s.attachment !== undefined || s.in);
+  !!(s.terms.length || s.not.length || s.from.length || s.notFrom.length || s.to.length || s.notTo.length || s.subject.length || s.notSubject.length || s.unread !== undefined || s.starred !== undefined || s.attachment !== undefined || s.in || s.excludeLater);
 
 const has = (hay: string, v: string) => norm(hay).includes(v);
 /** A from:/to: value. A bare domain matches only an address's own domain or a subdomain of it (not
@@ -99,7 +104,7 @@ export function matchThread(t: InboxThread & { starred?: boolean }, s: InboxSear
   if (!searchesLocally(s)) return false;
   const snoozed = !!t.snoozeUntil && t.snoozeUntil > now;
   if (s.in === "snoozed" && !snoozed) return false;
-  if (s.in === "not_snoozed" && snoozed) return false;
+  if (s.excludeLater && snoozed) return false;
   if (s.in === "done" && (t.state !== "done" || snoozed)) return false;
   if (s.in === "inbox" && (t.state === "done" || snoozed)) return false;
   if (s.unread !== undefined && !!t.unread !== s.unread) return false;
