@@ -104,7 +104,7 @@ import dev.taskdesk.mobile.Priority
 import dev.taskdesk.mobile.api.ChatEvent
 import dev.taskdesk.mobile.api.TaskItem
 
-/** The rows the phone shows; the orchestrator's own notes and empty rows stay out, as on the iPhone. */
+/** The rows the phone shows; empty rows stay out. Orchestrator notes show as one short step line (OrchestratorRow). */
 fun shownEvents(events: List<ChatEvent>): List<ChatEvent> =
     events.filter { e ->
         when (e.kind) {
@@ -112,7 +112,7 @@ fun shownEvents(events: List<ChatEvent>): List<ChatEvent> =
             // card with its answer, not as a bubble (while it waits in the queue it stays, to take it back).
             "user" -> (!e.text.isNullOrBlank() || e.voice != null) && (e.cardQ == null || e.queued == true)
             "assistant" -> !e.text.isNullOrBlank()
-            "orchestrator" -> false
+            "orchestrator" -> true
             // The step list's own tool calls: the steps line above the reply box shows them (Steps.kt).
             "tool" -> e.name !in PlanRules.TOOLS
             else -> true
@@ -726,13 +726,14 @@ private fun EventRow(e: ChatEvent, author: String? = null, onQuote: (Quote) -> U
         }
         "tool" -> Text(
             listOfNotNull(e.name, e.summary?.takeIf { it.isNotBlank() }).joinToString(" · "),
-            style = MaterialTheme.typography.labelMedium,
+            style = MaterialTheme.typography.bodyLarge,
             color = if (e.isError == true) p.danger else p.inkFaint,
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,
         )
         "error" -> Text(e.text.orEmpty(), color = p.danger, style = MaterialTheme.typography.bodyMedium)
-        "command" -> Text("$ " + (e.label ?: e.command.orEmpty()) + (e.exitCode?.let { " · " + tr("exit {code}", "code" to it) } ?: ""), style = MaterialTheme.typography.labelMedium, color = p.inkFaint)
+        "command" -> Text("$ " + (e.label ?: e.command.orEmpty()) + (e.exitCode?.let { " · " + tr("exit {code}", "code" to it) } ?: ""), style = MaterialTheme.typography.bodyLarge, color = p.inkFaint)
+        "orchestrator" -> OrchestratorRow(e)
         else -> {
             val text = e.text ?: e.summary ?: return
             Text(text, style = MaterialTheme.typography.labelMedium, color = p.inkFaint, maxLines = 3, overflow = TextOverflow.Ellipsis)

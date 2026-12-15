@@ -183,6 +183,8 @@ data class ChatEvent(
     val chosen: Int? = null,
     val chosenMany: List<Int>? = null,
     val action: String? = null,
+    /** orchestrator notes: why it acted (shown only when the note is opened) */
+    val reason: String? = null,
     val label: String? = null,
     val command: String? = null,
     val exitCode: Int? = null,

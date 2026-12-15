@@ -267,5 +267,9 @@
   "1 new message": "1 neue Nachricht",
   "{n} new messages": "{n} neue Nachrichten",
   "Goes to the newest message": "Springt zur neuesten Nachricht",
-  "Copied to your clipboard": "In deine Zwischenablage kopiert"
+  "Copied to your clipboard": "In deine Zwischenablage kopiert",
+  "Orchestrator: went on": "Orchestrator: weitergemacht",
+  "Orchestrator answered for you": "Orchestrator hat für dich geantwortet",
+  "Orchestrator: needs you": "Orchestrator: braucht dich",
+  "Shows why": "Zeigt den Grund"
 }
