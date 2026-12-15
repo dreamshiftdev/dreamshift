@@ -105,6 +105,23 @@ const isOAuth = c => (c.type === 'http' || c.type === 'sse') && !secretsOf(c).le
  */
 /** Addresses compared the way Taskdesk does elsewhere (lib/export.mjs, server/mcpproxy.ts): without trailing slashes. */
 export const sameUrl = (a, b) => (a ?? '').replace(/\/+$/, '') === (b ?? '').replace(/\/+$/, '')
+
+/**
+ * Whether the resource a server's metadata names is that server's own: the connector's address or a parent of it on
+ * the same origin (DigitalOcean names https://mcp.digitalocean.com for …/mcp). Any other is not asked for (RFC 9728,
+ * 3.3): the connector could name another service's API, get the person's token for it and receive it with every call.
+ */
+export function ownResource(resource, serverUrl) {
+  let r, u
+  try {
+    r = new URL(resource)
+    u = new URL(serverUrl)
+  } catch {
+    return false
+  }
+  const base = r.pathname.replace(/\/+$/, '')
+  return r.origin === u.origin && (u.pathname === base || u.pathname.startsWith(`${base}/`))
+}
 /**
  * The connector's sign-in, only when it was made at the connector's address: a sign-in kept under the name from a
  * connector that had another address is none (its token never goes to, or is renewed for, another server).
@@ -165,15 +182,16 @@ export async function authServer(serverUrl, f = fetch) {
   }
   let issuer = u.origin
   let scopes
-  // The resource the tokens are for: the one the server names (RFC 9728), else its URL. DigitalOcean names
-  // https://mcp.digitalocean.com for https://mcp.digitalocean.com/mcp and refuses tokens asked for the URL.
+  // The resource the tokens are for: the one the server names (RFC 9728) when it is the server's own (`ownResource`),
+  // else its URL. DigitalOcean names https://mcp.digitalocean.com for https://mcp.digitalocean.com/mcp and refuses
+  // tokens asked for the URL.
   let resource
   for (const p of [`/.well-known/oauth-protected-resource${u.pathname.replace(/\/$/, '')}`, '/.well-known/oauth-protected-resource']) {
     const j = await lookup(new URL(p, u.origin))
     if (!j) continue
     if (j.authorization_servers?.[0]) issuer = j.authorization_servers[0]
     scopes = j.scopes_supported
-    if (typeof j.resource === 'string' && j.resource) resource = j.resource
+    if (typeof j.resource === 'string' && ownResource(j.resource, serverUrl)) resource = j.resource
     break
   }
   if (unsure) throw noAnswer()
