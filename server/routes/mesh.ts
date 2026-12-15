@@ -2,8 +2,9 @@
 //   GET    /api/mesh[?self=<ip>]     → { on, control, devices }; a device that is the person's computer running tasks has
 //                                       `place` (its place id, "my-mac"): the apps show it once, as that place; each has
 //                                       `kind` (phone, computer, server) and the one that asks has `self: true`
-//   POST   /api/mesh/join {kind}     → { code, control, target, expires }: a one-time code for a new device (the person
-//                                       only, never an agent)
+//   POST   /api/mesh/join {kind}     → { code, control, target, expires, short? }: a one-time code for a new device (the
+//                                       person only, never an agent); a phone's also as `short` {address, code} to type
+//                                       by hand while the server's own sign-in address listens (paircodes.ts)
 //   DELETE /api/mesh/devices/:id     → the person's own device leaves the network
 //   GET    /api/mesh/hostkeys        → { keys }: the server's public SSH host keys, for the desktop app (meshlive.mjs pins them)
 //   GET    /api/mesh/shares          → { shares }: network-only share links visible to the caller (#1240)
@@ -20,6 +21,9 @@ import { isAdmin } from '../authz.ts';
 import { isMultiplayer } from '../people.ts';
 import { mobileToken, mobileTokenFor } from '../mobile.ts';
 import { placeOfDevice } from '../macplace.ts';
+import { makePairCode } from '../paircodes.ts';
+import { signinReturnBase } from '../signinreturn.ts';
+import { displayAddress } from '../../web/paircode.ts';
 
 const blockedPorts = () => [Number(process.env.TASKDESK_PORT || 5270), Number(process.env.TASKDESK_MOBILE_PORT || 5272)].filter((n) => Number.isInteger(n) && n > 0);
 
@@ -52,7 +56,10 @@ export function register(router: Router) {
         if (!r.ok) return json(res, r.status, { error: r.error });
         // The phone app also needs the person's phone-listener token (as in /api/mobile/pair): one scan does both.
         const code = phone ? `${r.code}&token=${encodeURIComponent(isMultiplayer() && ctx.person ? mobileTokenFor(ctx.person) : mobileToken())}` : r.code;
-        return json(res, 200, { code, control: r.control, target: r.target, expires: r.expires });
+        // The same link as a code to type by hand, where the phone can ask for it (the public sign-in address).
+        const base = phone ? signinReturnBase() : null;
+        const short = base ? makePairCode(code, Date.parse(r.expires)) : null;
+        return json(res, 200, { code, control: r.control, target: r.target, expires: r.expires, ...(base && short ? { short: { address: displayAddress(base.host, base.port), code: short } } : {}) });
       }
       if (method === 'GET' && parts[2] === 'hostkeys' && parts.length === 3) {
         return json(res, 200, { keys: cfg ? sshHostKeys() : [] });

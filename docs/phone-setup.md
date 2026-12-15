@@ -79,6 +79,25 @@ web UI, where the network names the person), asks for its own token with `POST /
 (`phoneTokenReply` in `server/mobile.ts`: the person only, never an agent; `{token, target}`), then talks to the phone
 listener on `target` (5272) with that token. The node's state folder is per control host, so the node keeps its keys.
 
+## Type the code
+
+When the phone cannot scan (no camera, camera denied, a blurry screen), Add phone (Settings › Environments ›
+Taskdesk network, ⇧I) also shows the server's address and a short one-time code under its QR code, each with Copy:
+`192.0.2.10` and `ABCD-EFGH-JKMN`. On the pairing screen and the setup's J1, "Type the code instead" takes both.
+
+- The code is 12 signs of Crockford's base32 (no I, L, O or U; typed any case, with or without dashes or spaces,
+  O read as 0 and I or L as 1): 60 random bits. The address is the server's public network name (the bare IP for the
+  default `<ip>.sslip.io`, which the phone adds back) and its port when it is not 8444. Shared rules:
+  `web/paircode.ts` with `web/paircode.cases.json` (web test and Android `PairCodeTest`).
+- The server keeps the code in memory next to the phone's invite link (`server/paircodes.ts`), valid as long as the
+  link (30 minutes) and used once. Only while the server's own sign-in address listens (`server/signinreturn.ts`,
+  `TASKDESK_SIGNIN_PORT`, 8444 by default) does `POST /api/mesh/join` with kind phone return `short` {address, code}.
+- The phone asks `GET https://<address>/pair/<code>` there and gets `{link}` (404 JSON: wrong, used or expired; 429:
+  more than 10 wrong tries from one address, or 300 in all, in 10 minutes). It uses the link only when its control
+  host is the address typed, then pairs as with a scanned code. A server without the route answers a plain 404: the
+  app says to scan or paste the link instead.
+- The iPhone app does not take a typed code yet (it scans or pastes the link).
+
 ## The tour and the checklist
 
 After the join the app runs the server's welcome tour (`GET`/`POST /api/onboarding`, above): it registers its steps

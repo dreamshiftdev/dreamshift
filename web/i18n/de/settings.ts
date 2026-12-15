@@ -375,6 +375,7 @@ export const DE_SETTINGS: Record<string, string> = {
   "iPhone: the Camera app opens the code too. Android: scan it on the app's own start screen, not with the camera app.": "iPhone: Die Kamera-App öffnet den Code auch. Android: Scanne ihn auf dem Startbildschirm der App, nicht mit der Kamera-App.",
   "Connection code for the Taskdesk phone app": "Verbindungscode für die Taskdesk-Handy-App",
   "Keep this code private: whoever scans it controls your tasks.": "Halte diesen Code privat: Wer ihn scannt, steuert deine Aufgaben.",
+  "Cannot scan? In the app tap “Type the code instead” and enter:": "Scannen klappt nicht? Tippe in der App auf „Code stattdessen eingeben“ und gib ein:",
   "Code copied": "Code kopiert",
   "Remove {name} from the Taskdesk network? It can no longer reach this server until you add it again.": "{name} aus dem Taskdesk-Netzwerk entfernen? Es kann diesen Server dann nicht mehr erreichen, bis du es wieder hinzufügst.",
   "{name} removed": "{name} entfernt",

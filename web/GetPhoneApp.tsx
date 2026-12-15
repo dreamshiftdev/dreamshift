@@ -5,7 +5,8 @@ import { useEffect, useState, type ReactNode } from 'react';
 import QRCode from 'qrcode';
 import { TESTFLIGHT_PUBLIC } from './phoneapp.ts';
 import { useT } from './i18n.ts';
-import { Skeleton } from './ui.tsx';
+import { Button, Skeleton } from './ui.tsx';
+import { I } from './icons.tsx';
 
 /** A QR code of `text` as an image address ('' until it is made). */
 export function useQr(text: string | null | undefined): string {
@@ -45,5 +46,36 @@ export function GetAppTile({ step }: { step?: string }) {
         {tr('Open the TestFlight link')}
       </a>
     </QrTile>
+  );
+}
+
+/** Beside the QR code to scan: the server's address and a short one-time code to type in the phone app by hand
+ *  (web/paircode.ts; the phone app's "Type the code instead"), each with Copy. */
+export function TypeCodeRow({ short }: { short: { address: string; code: string } }) {
+  const tr = useT();
+  const [copied, setCopied] = useState<'address' | 'code' | null>(null);
+  const copy = (what: 'address' | 'code') =>
+    navigator.clipboard.writeText(short[what]).then(
+      () => {
+        setCopied(what);
+        setTimeout(() => setCopied((c) => (c === what ? null : c)), 1500);
+      },
+      () => {},
+    );
+  const cell = (what: 'address' | 'code', label: string) => (
+    <div className="pair-type-cell">
+      <span className="pair-type-label">{label}</span>
+      <code className="mono pair-type-value">{short[what]}</code>
+      <Button size="sm" variant="ghost" onClick={() => void copy(what)} tip={tr('Copy')}>
+        <I.copy /> {copied === what ? tr('Copied') : tr('Copy')}
+      </Button>
+    </div>
+  );
+  return (
+    <div className="mrow pair-type">
+      <span className="pair-type-head">{tr("Cannot scan? In the app tap “Type the code instead” and enter:")}</span>
+      {cell('address', tr('Server'))}
+      {cell('code', tr('Code'))}
+    </div>
   );
 }
