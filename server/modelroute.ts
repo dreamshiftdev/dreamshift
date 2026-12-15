@@ -193,8 +193,10 @@ export const upText = (provider: string, model: string, why: string) => `Automat
 
 /**
  * How the SDK hands MCP servers and inline settings to Claude Code (SDK 0.3.333 / 0.3.345). The default (initialize
- * request) needs Claude Code 2.1.326+ / 2.1.327+. The server's own Claude Code is pinned (deploy/claude-code-version);
- * the person's Mac and SSH places run their own (a Mac had 2.1.278): there the command-line flags, which every version reads.
+ * request) needs Claude Code 2.1.326+ / 2.1.327+. A server's own Claude Code is pinned (deploy/claude-code-version);
+ * the person's Mac and SSH places run their own (a Mac had 2.1.278): there the command-line flags, which every version
+ * reads. A local Claude Code that is older anyway (a person's own on a shared server) ends with "Claude Code is too old"
+ * (runner.ts ENGINE_MISSING).
  */
 export const deliveryOptions = (ownBinary: boolean) =>
   ownBinary ? { mcpServersDelivery: 'argv' as const, settingsDelivery: 'argv' as const } : { mcpServersDelivery: 'initialize' as const, settingsDelivery: 'initialize' as const };

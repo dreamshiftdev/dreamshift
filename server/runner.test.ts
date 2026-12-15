@@ -1132,7 +1132,8 @@ test('a missing or too old engine reads as one plain sentence: no retry, no bug 
   for (const [sdk, start] of [
     ['Claude Code native binary not found at claude. Please ensure Claude Code is installed via native installer.', /^Claude Code is not installed/],
     ['Unable to locate Codex CLI binaries for aarch64-unknown-linux-musl. Ensure @openai/codex is installed.', /^The Codex CLI is not installed/],
-    ['This Claude Code is too old to read MCP servers over stdin, which is how this SDK sends them by default.', /^Claude Code is too old, Taskdesk needs 2\.1\.326/],
+    ['This Claude Code is too old to read MCP servers over stdin, which is how this SDK sends them by default.', /^Claude Code is too old, Taskdesk needs 2\.1\.327/],
+    ['Claude Code did not confirm the settings sent in the initialize request, so the session was ended and no further prompt was sent.', /^Claude Code is too old, Taskdesk needs 2\.1\.327/],
   ] as const) {
     const text = turnErrorText(sdk, null);
     assert.match(text, start);
@@ -1140,6 +1141,8 @@ test('a missing or too old engine reads as one plain sentence: no retry, no bug 
     assert.equal(crashRetryDelay(text, 1, 2), null);
   }
   assert.equal(turnErrorText('Claude Code process exited with code 1', null), 'Claude Code process exited with code 1');
+  // An older Claude Code refuses the flag of settings on stdin at startup: only its stderr names it.
+  assert.match(turnErrorText('Claude Code process exited with code 1', null, "error: unknown option '--await-initialize'"), /^Claude Code is too old, Taskdesk needs 2\.1\.327/);
 });
 
 test('keyRefused: another provider refusing its key, not ordinary text or other errors (#875)', async () => {
