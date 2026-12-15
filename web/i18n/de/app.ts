@@ -425,6 +425,8 @@ export const DE_APP: Record<string, string> = {
   'Person': 'Person',
   'There is no one else on this Taskdesk to hand the task to.': 'Auf diesem Taskdesk gibt es niemanden sonst, an den du die Aufgabe übergeben kannst.',
   'Offer handover': 'Übergabe anbieten',
+  'Changed the handover offer': 'Übergabe-Angebot geändert',
+  'Take an offer back with Hand over to… (⇧L).': 'Ein Angebot ziehst du mit Übergeben an… (⇧L) zurück.',
   'Restart the desktop app into the new version · ⇧U': 'Desktop-App mit der neuen Version neu starten · ⇧U',
   'The desktop app downloaded its new version; it is applied when the app restarts': 'Die Desktop-App hat ihre neue Version geladen; sie wird beim nächsten Neustart der App übernommen',
   "The desktop app's new version is downloaded": 'Die neue Version der Desktop-App ist geladen',
