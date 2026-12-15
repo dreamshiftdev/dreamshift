@@ -2625,7 +2625,7 @@ button.mrow.team-more { border-top: 1px solid var(--line); }
 .hire-link { height: auto; border: 0; background: none; padding: 0; color: var(--ink-muted); font: inherit; font-size: var(--fs-xs); font-weight: 400; text-decoration: underline; cursor: pointer; }
 .hire-link:hover { color: var(--ink); }
 .hire-change { align-self: flex-start; }
-.hire-job { width: 100%; box-sizing: border-box; border: 0; border-radius: var(--radius-md); box-shadow: 0 0 0 1px var(--line); background: var(--surface); padding: 12px 14px; font: inherit; font-size: var(--fs-base); line-height: 1.5; color: var(--ink); outline: none; resize: vertical; min-height: 96px; }
+.hire-job { width: 100%; box-sizing: border-box; border: 0; border-radius: var(--radius-md); box-shadow: 0 0 0 1px var(--line); background: var(--surface); padding: 12px 14px; font: inherit; font-size: var(--fs-base); line-height: 1.5; color: var(--ink); outline: none; resize: vertical; min-height: 96px; max-height: 30vh; }
 .hire-job:focus { box-shadow: 0 0 0 1.5px var(--ink-muted); }
 .hire-field { display: flex; flex-direction: column; gap: 5px; font-size: var(--fs-xs); color: var(--ink-muted); flex: 1; min-width: 0; }
 .hire-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 8px; }
