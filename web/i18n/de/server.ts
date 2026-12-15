@@ -59,6 +59,7 @@ export const DE_SERVER: Record<string, string> = {
   'Made a visual: {title}': 'Grafik erstellt: {title}',
   'Opened {host} in the browser': '{host} im Browser geöffnet',
   'Opened {host} in the preview': '{host} in der Vorschau geöffnet',
+  'Opened {host} in the local browser': '{host} im lokalen Browser geöffnet',
   'Closed “{question}”: {reason}': '„{question}“ geschlossen: {reason}',
 
   // Activity rows: places, accounts and providers (server/runner.ts, server/tools.ts)

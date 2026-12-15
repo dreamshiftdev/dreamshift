@@ -53,7 +53,7 @@ import { profileDir as macChromeProfile } from './macbrowser.ts';
 import { getPerson, isMultiplayer, listPeople, onPersonRemoved, personByLogin } from './people.ts';
 import { asPerson } from './settings.ts';
 import { MCP_TOKEN_HEADER, can, canAttachTerminal, isAdmin, mcpAllowed, visibleTo } from './authz.ts';
-import { PREVIEW_PREFIX, previewAccess, servePreview } from './preview.ts';
+import { isLocalBrowserPath, localBrowserAccess, serveLocalBrowser } from './localbrowser.ts';
 import { SHARE_HEADER, SHARE_PREFIX, canAccessShare, getShare, parseSharePath, shareIdOf, proxyShare, proxyShareUpgrade, shareOriginUrl, shareTailnetRedirect } from './meshshare.ts';
 import { DEMO, DIST, Router, allowedHost, allowedOrigin, failed, json, markSocketConn, meshName, readBody, requestHost, requestUrl, viaSocket } from './routes/router.ts';
 import { serveMedia, sendMedia } from './routes/media.ts';
@@ -369,16 +369,16 @@ const onRequest: http.RequestListener = (req, res) => {
     proxyShare(req, res, share, parsed.rest, url.search, { prefix: true, sandbox: true, multi: isMultiplayer() });
     return;
   }
-  if (url.pathname.startsWith(PREVIEW_PREFIX)) {
-    // A task's files in the preview (preview.ts): the token is the key, the page runs in a sandbox. Only the Host
+  if (isLocalBrowserPath(url.pathname)) {
+    // A task's files in the local browser (localbrowser.ts): the token is the key, the page runs in a sandbox. Only the Host
     // check here: an <iframe> or webview cannot send the x-taskdesk header.
     if (!allowedHost(req)) {
       res.writeHead(403).end();
       return;
     }
     // Whoever may read the task (everyone of a shared server, except another person's WhatsApp chat): a teammate
-    // only the files the agent opened, the owner the whole folder (previewAccess).
-    servePreview(req, res, url, (root) => previewAccess(ctx, root));
+    // only the files the agent opened, the owner the whole folder (localBrowserAccess).
+    serveLocalBrowser(req, res, url, (root) => localBrowserAccess(ctx, root));
     return;
   }
   if (url.pathname.startsWith('/oauth/cb/') || url.pathname.startsWith('/oauth/google/')) {

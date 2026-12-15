@@ -149,14 +149,14 @@ it names, behind the same login as Taskdesk itself, never public.
 
 - **The link** is `taskdesk://netshare/<id>` (the older `taskdesk://share/<id>` still opens; the iPhone share
   extension's `taskdesk://share?id=…` has no id in its path, so the two never meet). Agents give it on cards and open
-  it with `ui` open_artifact; every app opens it in its preview.
+  it with `ui` open_local_browser; every app opens it in its local browser.
 - **Dev servers** (`server/devservers.ts`): on a server with the Taskdesk network the start call shares the server's
   port by itself and answers with the share link (the same link across restarts; it ends when the task is archived).
   With Tailscale on the server too, the share keeps the page's tailnet address (`https://<host>.ts.net:<port>`, set up
   as before), and `/s/<id>/` on a `*.ts.net` host sends a Tailscale device there; without it a Tailscale device gets
   the page in a sandbox on Taskdesk's origin (pages that load files from `/` then miss them).
 - **The desktop app** opens it at the share's own origin on its proxy, `http://<id>.share.localhost:<port>` (the
-  preview's webview gets the secret for those origins only, `withShareSecret` in `electron/mesh.cjs`). The proxy sends
+  local browser's webview gets the secret for those origins only, `withShareSecret` in `electron/mesh.cjs`). The proxy sends
   such a request to the server's own name with `X-Taskdesk-Share: <id>` (the server's node answers only its own names,
   `tailscale serve` has no wildcard), and the server routes it like the `<id>.share.<name>` Host (`shareIdOf`); a browser on
   Tailscale opens `/s/<id>/` on its own origin (`web/netlinks.ts` `shareUrlHere`).
@@ -167,15 +167,15 @@ it names, behind the same login as Taskdesk itself, never public.
   `/s/<id>/<page>` to requests with the phone's bearer token (`servePhoneShare`), at the page's root and never on
   Taskdesk's origin. Their WebSockets (a dev server's live reload) do not go through that loader.
 - **Links in cards and chat** follow one rule (`web/netlinks.ts` `routeLink`, cases `web/netlinks.cases.json`, run by
-  the web, iOS and Android): a share link opens in the preview; on a phone paired over the Taskdesk network every
-  `*.ts.net` address counts as the server's: a task's files (`/preview/…`) open in the preview, another port is shared
+  the web, iOS and Android): a share link opens in the local browser; on a phone paired over the Taskdesk network every
+  `*.ts.net` address counts as the server's: a task's files (`/local-browser/…`) open in the local browser, another port is shared
   first (`POST /api/mesh/shares`, then the share), and any other page of the server says it opens in the desktop app.
   Open in browser and Share are gone for such pages there.
 - **Messengers** (WhatsApp, Telegram, Slack, Discord, email; `messengerLink` in `server/channels.ts`): a share link goes
   out as its deep link (it opens the phone app), a page of the server, its tailnet or network name or localhost is
   left out with "open it in the Taskdesk app", public links stay.
 
-What only a real phone shows: the share page loads and works in the in-app preview over the Taskdesk network, a form
+What only a real phone shows: the share page loads and works in the in-app local browser over the Taskdesk network, a form
 that posts (Android's loader has no request body), and the deep link from a messenger opening the app.
 
 ## Server setup

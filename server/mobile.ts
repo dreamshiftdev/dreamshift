@@ -21,7 +21,7 @@ import { archivePage, archiveQuery, listOf, slimTask } from './tasklist.ts';
 import { can } from './authz.ts';
 import { LOCAL_CTX, byAgent, type Ctx } from './ctx.ts';
 import { getPerson, isMultiplayer, listPeople, personByLogin } from './people.ts';
-import { PREVIEW_PREFIX, previewAccess, servePreview } from './preview.ts';
+import { isLocalBrowserPath, localBrowserAccess, serveLocalBrowser } from './localbrowser.ts';
 import { AVATAR_PATH, serveAvatar } from './avatars.ts';
 import { isServer } from './mode.ts';
 import { meshConfig } from './mesh.ts';
@@ -806,14 +806,14 @@ export async function vaultRoute(ctx: Ctx, req: http.IncomingMessage, res: http.
   }
 }
 
-/** Who opens this /preview/ address on the phone listener (the person whose task's files these are, or a person who
+/** Who opens this /local-browser/ (or legacy /preview/) address on the phone listener (the person whose task's files these are, or a person who
  *  may read that task, like the web: `can(ctx, task, 'read')` in index.ts).
  *  - With the bearer token (the app's own requests: its web view's scheme handler on iOS, `shouldInterceptRequest` on
  *    Android, also over the Taskdesk network's proxy): that person, the same check as the API.
  *  - Without it (a web view that loads the tailnet address straight): single-user the local person; multiplayer the
- *    person whois names. No whois here (no Tailscale): `'token'`, the preview's own token alone, as before.
+ *    person whois names. No whois here (no Tailscale): `'token'`, the page's own token alone, as before.
  *  null: refused (a wrong bearer token, a login that is no person of this server). */
-export async function previewCtx(req: http.IncomingMessage, whois: Whois): Promise<Ctx | 'token' | null> {
+export async function localBrowserCtx(req: http.IncomingMessage, whois: Whois): Promise<Ctx | 'token' | null> {
   if (req.headers.authorization) return mobileCtxFor(req, whois);
   if (!isMultiplayer()) return LOCAL_CTX;
   const ip = (req.socket.remoteAddress ?? '').replace(/^::ffff:/, '');
@@ -832,15 +832,15 @@ export function mobileHandler(api: ApiHandler, media: Handler, whois: Whois = ta
     if (req.headers['idempotency-key']) tapBody(req);
     const url = requestUrl(req);
     if (!url) return void res.writeHead(400).end();
-    // A task's files in the phone's web view (preview.ts): a web view cannot send the bearer token with a page's
-    // pictures and scripts, so the preview's own token is the key here, as on the web. On a shared server the phone's
+    // A task's files in the phone's web view (localbrowser.ts): a web view cannot send the bearer token with a page's
+    // pictures and scripts, so the page's own token is the key here, as on the web. On a shared server the phone's
     // Tailscale login must be a person of this server, when whois knows it.
-    if (url.pathname.startsWith(PREVIEW_PREFIX)) {
-      void previewCtx(req, whois).then((ctx) => {
+    if (isLocalBrowserPath(url.pathname)) {
+      void localBrowserCtx(req, whois).then((ctx) => {
         if (!ctx) return json(res, 404, { error: 'Not found' });
         // Another person's task (or their WhatsApp chat) answers like a missing token: nothing to probe.
         // No login known (loopback, no whois): the token alone shows only what the agent opened, never the folder.
-        servePreview(req, res, url, (root) => (ctx === 'token' ? 'opened' : ctx.person === null ? true : previewAccess(ctx, root)));
+        serveLocalBrowser(req, res, url, (root) => (ctx === 'token' ? 'opened' : ctx.person === null ? true : localBrowserAccess(ctx, root)));
       });
       return;
     }

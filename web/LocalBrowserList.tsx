@@ -1,6 +1,6 @@
-// The Preview tab's list: the pages this task showed in the preview (Task.previews, newest first: the newest 8, then
+// The Local browser tab's list: the pages this task showed in the local browser (Task.localBrowserPages, newest first: the newest 8, then
 // "Show more") and the dev servers of its .taskdesk/launch.json (server/devservers.ts), each with Open, and the
-// servers with Start, Restart and Stop. It shows when the Preview tab opens without a page, and from the list button
+// servers with Start, Restart and Stop. It shows when the Local browser tab opens without a page, and from the list button
 // in the page's head. One line per row, so it stays short in a narrow side panel.
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { api, type Task } from "./api.ts";
@@ -8,18 +8,18 @@ import { logTail, type DevServer, type DevServerList } from "./devservers.ts";
 import { I } from "./icons.tsx";
 import { ago } from "./md.tsx";
 import { useT } from "./i18n.ts";
-import { PAGE_STEP, previewDetail, previewKind, previewName, previewThumb } from "./previews.ts";
+import { PAGE_STEP, localBrowserDetail, localBrowserKind, localBrowserName, localBrowserThumb } from "./localbrowser.ts";
 import { frameSrc, isFilePreview } from "./framehost.ts";
 import { Omnibox } from "./Omnibox.tsx";
 import { addressOrSearch, matches } from "./omnibox.ts";
 import { forgetPreview, previewHistory } from "./Artifact.tsx";
 import { Button, Dot, IconButton, Shimmer, SkeletonRows } from "./ui.tsx";
 
-export type PreviewLink = { url: string; label: string };
+export type LocalBrowserLink = { url: string; label: string };
 
-export function PreviewList({ task, current, onOpen, onBack }: { task: Task; current: string | null; onOpen: (l: PreviewLink) => void; onBack: (() => void) | null }) {
+export function LocalBrowserList({ task, current, onOpen, onBack }: { task: Task; current: string | null; onOpen: (l: LocalBrowserLink) => void; onBack: (() => void) | null }) {
   const tr = useT();
-  const pages = useMemo(() => [...(task.previews ?? [])].sort((a, b) => b.at - a.at), [task.previews]);
+  const pages = useMemo(() => [...(task.localBrowserPages ?? [])].sort((a, b) => b.at - a.at), [task.localBrowserPages]);
   const [count, setCount] = useState(PAGE_STEP);
   const [dev, setDev] = useState<DevServerList | null>(null);
   const [busy, setBusy] = useState<Record<string, string>>({});
@@ -62,11 +62,11 @@ export function PreviewList({ task, current, onOpen, onBack }: { task: Task; cur
   const servers = dev?.servers.filter((s) => s.configured || s.running) ?? [];
   const shown = pages.slice(0, count);
   const name = (p: { url: string; label: string }) => {
-    const n = previewName(p);
+    const n = localBrowserName(p);
     return !p.label.trim() && n.startsWith("Shared page") ? tr("Shared page") + n.slice("Shared page".length) : n;
   };
   const detail = (url: string) => {
-    const d = previewDetail(url);
+    const d = localBrowserDetail(url);
     return d === "Shared page" ? tr("Shared page") : d === "Files of this task" ? tr("Files of this task") : d === "Page" ? tr("Page") : d;
   };
   return (
@@ -77,7 +77,7 @@ export function PreviewList({ task, current, onOpen, onBack }: { task: Task; cur
             <I.back />
           </IconButton>
         )}
-        {/* The address bar, as on a page: an address opens in the preview, words search Google. */}
+        {/* The address bar, as on a page: an address opens in the local browser, words search Google. */}
         <Omnibox
           className="preview-address"
           value=""
@@ -100,14 +100,14 @@ export function PreviewList({ task, current, onOpen, onBack }: { task: Task; cur
           {pages.length > 0 && <span className="pl-count">{pages.length}</span>}
         </h3>
         {!pages.length ? (
-          <p className="pl-note">{tr("No pages yet. Pages the agent shows you in the preview stay here.")}</p>
+          <p className="pl-note">{tr("No pages yet. Pages the agent shows you in the local browser stay here.")}</p>
         ) : (
           <div className="pl-group">
             {shown.map((p) => {
-              const kind = previewKind(p.url);
-              const thumb = previewThumb(p.url);
+              const kind = localBrowserKind(p.url);
+              const thumb = localBrowserThumb(p.url);
               return (
-                <Button variant="outline" size="sm" key={p.url} className={`pl-row pl-page${p.url === current ? " on" : ""}`} onClick={() => onOpen({ url: p.url, label: previewName(p) })} tip={`${tr("Open in the preview")}: ${p.url}`}>
+                <Button variant="outline" size="sm" key={p.url} className={`pl-row pl-page${p.url === current ? " on" : ""}`} onClick={() => onOpen({ url: p.url, label: localBrowserName(p) })} tip={`${tr("Open in the local browser")}: ${p.url}`}>
                   <span className="pl-ic">{thumb === "image" ? <I.image /> : kind === "file" ? <I.artifact /> : <I.globe />}</span>
                   <span className="pl-name">{name(p)}</span>
                   <span className="pl-sub">{detail(p.url)}</span>
@@ -139,7 +139,7 @@ export function PreviewList({ task, current, onOpen, onBack }: { task: Task; cur
           <div className="pl-group">
             {servers.map((s) => (
               <div key={s.name} className="pl-srv">
-                <Button variant="ghost" size="sm" className="pl-row" disabled={!s.running || !s.url} onClick={() => s.url && onOpen({ url: s.url, label: s.name })} tip={s.running ? tr("Open in the preview") : tr("Start it first")}>
+                <Button variant="ghost" size="sm" className="pl-row" disabled={!s.running || !s.url} onClick={() => s.url && onOpen({ url: s.url, label: s.name })} tip={s.running ? tr("Open in the local browser") : tr("Start it first")}>
                   <span className="pl-ic">
                     <Dot size="sm" tone={s.running ? "ok" : "muted"} />
                   </span>
