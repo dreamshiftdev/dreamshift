@@ -586,6 +586,24 @@ test('recover: a Codex turn attached again records the owner\'s place', async (t
   assert.deepEqual(store.getEvents(task.id).filter(e => e.kind === 'error'), []);
 });
 
+test('recover: Stop before the session is attached again ends the agent', async (t) => {
+  codexFallback(t);
+  for (const provider of ['claude', 'codex-fb']) {
+    const task = store.createTask({ prompt: 'p', cwd: work, model: '', provider, owner: 'sam' });
+    const unit = unitForTask(task.id);
+    fs.writeFileSync(path.join(log, `${unit}.events`), '');
+    const run = { mode: 'continue', fresh: false, scheduled: false, person: 'sam', tools: [], toolEvents: [], unread: [], outcome: { ask: null, done: null, lastText: '', error: null, aborted: false, limit: null } };
+    const engine = provider === 'claude' ? undefined : { kind: 'codex', lines: 0, metered: false };
+    store.updateTask(task.id, { busy: true, status: 'working', relay: { unit, offset: 0, pending: [], at: Date.now(), run, engine } as never });
+    recover();
+    stop(task.id);
+    await until('the turn ended', () => !store.getTask(task.id)?.busy);
+    assert.ok(fs.existsSync(path.join(log, 'stop')) && fs.readFileSync(path.join(log, 'stop'), 'utf8').includes(unit), `${provider}: the unit is stopped`);
+    assert.equal(store.getTask(task.id)?.pending, 'stopped');
+    assert.equal(store.getEvents(task.id).filter((e) => e.kind === 'activity' && e.text === 'Stopped').length, 1);
+  }
+});
+
 test('a failed turn with no other subscription ends in the error card and never runs again (#2867)', async (t) => {
   const { resumeOnFallback } = await import('./runner.ts');
   const { loadCare } = await import('./care.ts');
