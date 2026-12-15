@@ -343,6 +343,7 @@ function pickAccount(task: Task): Task {
   const next = accounts.find((a) => !providerLimits.limited(person, a.id) && !probeExhausted.limited(person, a.id) && !skips(task, a.id) && fitsTask(a, task) && looksReady(a, person));
   if (!next || next.id === current.id) return task;
   updateTask(task.id, { provider: next.id });
+  activity(task.id, 'account', `${getProvider(baseIdOf(next.id)).name} account ${next.name}`);
   return { ...task, provider: next.id };
 }
 
