@@ -169,8 +169,6 @@ export type Task = {
   sideOf?: string | null;
   /** The nightly care task: its idle row stays out of Needs you and Working (web/view.ts quietAway). */
   quiet?: boolean;
-  /** How many agent mails led to this task. */
-  mailHop?: number;
 };
 export type CreatedBy = { kind: 'person'; person: string } | { kind: 'agent'; taskId: string } | { kind: 'workflow'; taskId: string };
 export type Subagent = {
@@ -386,8 +384,7 @@ export type IssueList = { issues: Issue[]; groups: IssueGroup[]; labels: IssueLa
 export type IssueFields = { title?: string; notes?: string; status?: IssueStatus; priority?: number; labels?: string[]; group?: string | null; assignee?: string | null; due?: string | null; remind?: number[]; order?: number; taskId?: string | null; tidy?: boolean };
 export type TodoFields = { text?: string; notes?: string; group?: string | null; due?: string | null; remind?: number[]; done?: boolean; taskId?: string | null };
 /** 'coordinator': the removed Coordinator session wrote it (old chats only). */
-export type UserBy = 'person' | 'orchestrator' | 'system' | 'agent' | 'coordinator';
-export type MailDelivery = 'live' | 'woke' | 'queued' | 'refused';
+export type UserBy = 'person' | 'orchestrator' | 'system' | 'coordinator';
 /** Where a user message sits in the Claude Code session (server/store.ts): set once it went in; `queued` while the agent has not read it. */
 export type SessionRef = { uuid?: string; parentUuid?: string | null; sessionId?: string; queued?: boolean; /** Send now was pressed: the agent's step is stopping, it reads this at once */ sendingNow?: boolean; /** web only: shown at once, the service does not have it yet */ local?: true; /** web only, with `local`: `sent` the service answered OK (its copy is on the way), `failed` it did not get through (Retry) (unsent.ts) */ sendState?: 'sent' | 'failed' };
 export type Act = 'split' | 'kept' | 'merge' | 'closed' | 'account' | 'provider' | 'place' | 'schedule' | 'unschedule' | 'remind' | 'unremind' | 'reminded' | 'archive' | 'unarchive' | 'reply' | 'stop' | 'resume' | 'rename' | 'access' | 'report' | 'priority' | 'page' | 'widget' | 'clipboard';
@@ -395,7 +392,7 @@ export type Act = 'split' | 'kept' | 'merge' | 'closed' | 'account' | 'provider'
 export type CardField = { label: string; placeholder?: string; value?: string; kind?: 'long' | 'code' };
 
 export type ChatEvent = { id: string; at: number; hidden?: 'rewound' | 'cancelled' | 'replaced'; /** emoji reactions (reactions.ts) */ reactions?: Reaction[] } & (
-  | ({ kind: 'user'; text: string; codexPosition?: { threadId: string; parentId?: string; turnId?: string }; by: UserBy; mode: 'wait' | 'continue'; person?: string; fromTask?: string; fromOwner?: string; hop?: number; explain?: boolean; /** a question on a card (server/cardqa.ts): the card shows it with its answer, the chat leaves the bubble out */ cardQ?: { card: string; stackCard?: string; q: string }; /** the turn it started only answered a question (server runner.ts): the done card stays open */ asks?: boolean; /** Taskdesk's note of a person's act that hands this task new work (a merge): moves on like the person's own message (dock.ts movesOn) */ handover?: boolean; /** a voice message (server/voice.ts): text is the typed part plus the transcript once ready */ voice?: VoiceMeta } & SessionRef)
+  | ({ kind: 'user'; text: string; codexPosition?: { threadId: string; parentId?: string; turnId?: string }; by: UserBy; mode: 'wait' | 'continue'; person?: string; explain?: boolean; /** a question on a card (server/cardqa.ts): the card shows it with its answer, the chat leaves the bubble out */ cardQ?: { card: string; stackCard?: string; q: string }; /** the turn it started only answered a question (server runner.ts): the done card stays open */ asks?: boolean; /** Taskdesk's note of a person's act that hands this task new work (a merge): moves on like the person's own message (dock.ts movesOn) */ handover?: boolean; /** a voice message (server/voice.ts): text is the typed part plus the transcript once ready */ voice?: VoiceMeta } & SessionRef)
   | { kind: 'assistant'; text: string }
   /** act, label, labelKey, labelVars, labelSub, icon, source: the one item model the server sets (web/toolitem.ts). */
   | ({ kind: 'tool'; name: string; summary: string; input: string; result?: string; isError?: boolean; file?: string; added?: number; removed?: number } & Partial<ToolItem>)
@@ -414,7 +411,6 @@ export type ChatEvent = { id: string; at: number; hidden?: 'rewound' | 'cancelle
   /** The printed result of a slash command Taskdesk answers itself (/context, /status, /usage, /todos, /agents; server/slashout.ts). */
   | { kind: 'slash'; name: string; text: string }
   /** A message between two tasks' agents. Not rendered yet: the chat skips kinds it does not know. */
-  | { kind: 'mail'; dir: 'out' | 'in'; toTask: string; toOwner?: string; fromTask?: string; text: string; delivered: MailDelivery }
 );
 
 /**

@@ -544,7 +544,10 @@ struct TaskChat: View {
             }
             // The pages the agent opened in the preview: their button is in the topic line below (`PreviewButton`),
             // always in sight; this bar folds its buttons into ⋯ where it has no room (#1413).
-            if store.hasBrowser {
+            // On two columns the list's bar has the globe already: there it sits in ⋯ (`menuItems`). On the open iPhone
+            // Duo every bar button and the tabs share the side strip, which the system does not fold when it runs out
+            // of height (a Live Activity in the strip): the chat's buttons then lay over the tab bar.
+            if store.hasBrowser, browserBeside == nil {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button { if let browserBeside { browserBeside(nil) } else { showBrowser = true } } label: { Label(tr("Server browser"), systemImage: "globe") }
                 }
@@ -1298,6 +1301,10 @@ struct TaskChat: View {
                 // Developer detail, as on the web (its Compact button is `dev-only`).
                 if store.developer, t.incognito != true, !t.busy, t.status != "working" {
                     Button(tr("Compact session"), systemImage: "arrow.down.right.and.arrow.up.left") { Task { await store.run(taskId, "compact") } }
+                }
+                // Two columns: the server browser here instead of a bar button (see the toolbar).
+                if store.hasBrowser, let browserBeside {
+                    Button(tr("Server browser"), systemImage: "globe") { browserBeside(nil) }
                 }
                 if store.me?.caps?.bots == true, own, let b = store.bot(taskId), !b.isAssistant {
                     Button(tr("Bot settings and routines"), systemImage: "person.crop.circle.badge.clock") { showBot = true }
