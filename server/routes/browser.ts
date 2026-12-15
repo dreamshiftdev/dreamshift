@@ -95,7 +95,7 @@ export function register(router: Router) {
         return true;
       }
       if (method === 'POST' && parts[2] === 'install' && parts.length === 3) {
-        if (agent) return json(res, 403, { error: 'Only the person can install the Chrome extension, in Settings › Your computer.' });
+        if (agent) return json(res, 403, { error: 'Only the person can install the Chrome extension, in Settings › Agent browser › Your Chrome.' });
         if (!wssUrl) return json(res, 409, { error: noRelay });
         const body = await readBody(req);
         const token = getOrCreateBridgeToken(ctx.person);
@@ -120,7 +120,7 @@ export function register(router: Router) {
         });
       }
       if (method === 'POST' && parts[2] === 'code' && parts.length === 3) {
-        if (agent) return json(res, 403, { error: 'Only the person can connect Chrome, in Settings › Your computer.' });
+        if (agent) return json(res, 403, { error: 'Only the person can connect Chrome, in Settings › Agent browser › Your Chrome.' });
         if (!wssUrl) return json(res, 409, { error: noRelay });
         // Connect pairs the store extension: never hand it an address its live store version refuses (a developer
         // install, or a newer extension already connected, is fine). chromestore.ts, "the rule".
@@ -131,7 +131,7 @@ export function register(router: Router) {
         return json(res, 200, pairOffer(ctx.person, wssUrl));
       }
       if (method === 'POST' && parts[2] === 'reload' && parts.length === 3) {
-        if (agent) return json(res, 403, { error: 'Only the person can reload the Chrome extension, in Settings › Your computer.' });
+        if (agent) return json(res, 403, { error: 'Only the person can reload the Chrome extension, in Settings › Agent browser › Your Chrome.' });
         return json(res, 200, { ok: reloadBridgeExtension(ctx.person) });
       }
       // The person's own tabs, opt-in per tab (an agent asks when it needs one): list them, share one with a task's
@@ -155,7 +155,7 @@ export function register(router: Router) {
         }
       }
       if (method === 'POST' && parts[2] === 'rotate' && parts.length === 3) {
-        if (agent) return json(res, 403, { error: 'Only the person can disconnect Chrome, in Settings › Your computer.' });
+        if (agent) return json(res, 403, { error: 'Only the person can disconnect Chrome, in Settings › Agent browser › Your Chrome.' });
         rotateBridgeToken(ctx.person);
         return json(res, 200, { ok: true, status: chromeBridgeStatus(ctx.person) });
       }

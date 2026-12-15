@@ -1,5 +1,5 @@
 // Start a task like a new session in Claude Code desktop: a big composer in the middle, folder and model in its bar.
-import { type Draft, openDraft, read, saveDraft, shownError, write } from './newdraft.ts';
+import { type Draft, type DraftFile, openDraft, read, saveDraft, shownError, write } from './newdraft.ts';
 import { modKey } from './keys.ts';
 import { keptKey, RefChips, useAttachments } from './Attach.tsx';
 import { cutLine, dropRef, goneRefs, insertRef, plainRefs, promptFirstLine } from './imagerefs.ts';
@@ -152,6 +152,8 @@ export type NewTask = {
   /** Developer off: the project (a sidebar folder, sidesort.ts) the new task goes into; App files it there. */
   project?: string;
   projectId?: string;
+  /** its uploaded files: a failed or undone start brings them back with the text */
+  files?: Promise<DraftFile[]>;
 };
 
 /** `developer` (web/features.ts): folders, branches and places show. Off: the agent picks the folder by itself and the
@@ -303,6 +305,13 @@ export function NewSession({ onCancel, onStart, waiting, onTake, developer = tru
       setPrompt((cur) => dropRef(cur, n));
     },
   }, NEW_FILES);
+  // A failed start's draft brings its files back; its text already names the images. Not over files the box kept.
+  const restored = useRef(false);
+  useEffect(() => {
+    if (restored.current || !draft.files?.length || !waiting.includes(draft) || files.items.length) return;
+    restored.current = true;
+    files.restore(draft.files);
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
   // A label deleted from the text (select and delete, cut) takes its image out too, like its X does.
   useEffect(() => {
     const gone = goneRefs(prevPrompt.current, prompt);
@@ -374,6 +383,7 @@ export function NewSession({ onCancel, onStart, waiting, onTake, developer = tru
     // Start again on a draft whose start may have gone through: the same id, so the service never starts it twice (#2973).
     const id = sameStart ?? newTaskId();
     const compose = files.settled();
+    const sentFiles = files.settledFiles();
     const now = Date.now();
     const firstLine = promptFirstLine(text);
     const task: Task = {
@@ -408,7 +418,7 @@ export function NewSession({ onCancel, onStart, waiting, onTake, developer = tru
       write('last-place', placeId);
     }
     saveDraft();
-    const start = { task, text, folder, ...(project && !incognito ? { project, projectId } : {}) };
+    const start = { task, text, folder, files: sentFiles, ...(project && !incognito ? { project, projectId } : {}) };
     if (take) {
       setPrompt('');
       onStart({

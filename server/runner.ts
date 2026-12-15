@@ -26,6 +26,7 @@ import { botChatNote, botTitle, botNote, budgetLine, familyOf, spentOf, statsOf,
 import { nonBotScheduleNote } from './straycron.ts';
 import { agentAppend, engineWords, type EngineWords, cardNudge, careNightlyNote, careRepairPrompt, claudeMemoryNote, freshRunNote, inboxManagerNote, inboxThreadNote, memoryNote, openStepsNote, orchestratorSystem, otherEngineNote, privateNote, STEP_LIST_NOTE, stepListReminder, whatsappNote } from './prompts.ts';
 import { planOf } from '../web/plan.ts';
+import { toolItem } from '../web/toolitem.ts';
 import { claudeMemoryEnv, claudeMemorySettings, memoryBrief, startMemoryImport, whoOf, type MemoryWho } from './memory.ts';
 import { markResearching, readInbox, threadOfTask } from './inbox.ts';
 import { isManagerTask, managerTurnEnded } from './inboxmanager.ts';
@@ -1168,11 +1169,8 @@ function summarizeInput(name: string, input: Record<string, unknown>): string {
   const s =
     pick('description') || pick('command') || pick('file_path') || pick('pattern') || pick('url') || pick('query') || pick('prompt') || pick('skill');
   if (s) return s.split('\n')[0].slice(0, 160);
-  // Browser tools: the tab id says nothing; show the rest, or nothing.
-  const rest = Object.fromEntries(Object.entries(input).filter(([k]) => !['tabId', 'createIfEmpty'].includes(k)));
-  if (!Object.keys(rest).length) return '';
-  const json = JSON.stringify(rest);
-  return json.length > 160 ? `${json.slice(0, 157)}…` : json;
+  // No field says it: the item model's label (web/toolitem.ts), never the input as JSON (older phone apps show this).
+  return toolItem({ name, input }).label;
 }
 
 /** Lines one edit adds and removes, as git counts them. Agents send a few unchanged lines with old_string to find the
@@ -1809,15 +1807,17 @@ async function runTurn(task0: Task, text: string, mode: Mode, by: UserBy, askId?
     }
     // Messages no engine read (no usable account, or a session that failed before it read them; settleTurn): the agent
     // reads them first, e.g. a message queued before a crash, before "Continue where you stopped". One cancelled or
-    // rewound meanwhile (its events hidden) is left out.
-    const unread = command || explain ? [] : heldMessages(task.id);
-    if (unread.length || getTask(task.id)?.unread?.length) updateTask(task.id, { unread: [] });
-    taken = unread;
-    if (unread.length) {
-      const first = unread.map((u) => u.text).join('\n\n');
+    // rewound meanwhile (its events hidden) is left out. A slash command or Explain reads none: they wait, still
+    // "Queued", for the next turn that does (#3365).
+    if (!command && !explain && getTask(task.id)?.unread?.length) {
+      taken = heldMessages(task.id);
+      updateTask(task.id, { unread: [] });
+    }
+    if (taken.length) {
+      const first = taken.map((u) => u.text).join('\n\n');
       message = [first, message].filter(Boolean).join('\n\n');
       own = [first, own].filter(Boolean).join('\n\n');
-      evIds = [...unread.flatMap((u) => u.evIds), ...evIds];
+      evIds = [...taken.flatMap((u) => u.evIds), ...evIds];
     }
     const since = getTask(task.id)?.freshSince;
     if (since && !task.incognito) {
@@ -2025,9 +2025,13 @@ function heldMessages(taskId: string): Pushed[] {
 }
 const shownIds = (taskId: string) => new Set(getEvents(taskId).filter((e) => !e.hidden).map((e) => e.id));
 
-/** The conversation so far for a new session, without the messages its first message carries: the agent reads each
- *  once, as the new message (a held message, the turn's own). */
-const conversationFor = (taskId: string, run: Run, maxChars = HANDOVER_CHARS, since = 0) => transcript(taskId, maxChars, since, new Set(run.first?.evIds));
+/** The events "the conversation so far" leaves out: the ones the turn's message carries (`evIds`) and the messages that
+ *  still wait (Task.unread) while a turn runs that reads none, like a slash command. The agent reads each once, as a
+ *  message of its own. */
+const undelivered = (taskId: string, evIds: string[] = []) => new Set([...evIds, ...(getTask(taskId)?.unread ?? []).flatMap((m) => m.evIds)]);
+
+/** The conversation so far for a new session. */
+const conversationFor = (taskId: string, run: Run, maxChars = HANDOVER_CHARS, since = 0) => transcript(taskId, maxChars, since, undelivered(taskId, run.first?.evIds));
 
 /** The login of a turn as env (single-user: into the session's env as today) and the account id. */
 /** `plain`: env that is no secret (a full login's CLAUDE_CODE_OAUTH_SCOPES, claudelogin.ts); `env` holds the secrets. */
@@ -3553,7 +3557,7 @@ async function acpTurn(task: Task, run: Run, provider: Provider, message: string
   if (compact && spec) {
     // Generic ACP agents have no standard /compact command: summarize the conversation so far into a compact
     // handover and start a fresh session on the next turn.
-    const conv = transcript(task.id, HANDOVER_CHARS * 2);
+    const conv = conversationFor(task.id, run, HANDOVER_CHARS * 2);
     if (!conv.trim()) {
       run.outcome.error = `Send a message to ${provider.name} before compacting this conversation.`;
       return;
@@ -4028,8 +4032,10 @@ function handleMessage(taskId: string, m: SDKMessage, run: Run, toolEvents: Map<
     return;
   }
   if (m.type === 'assistant' && !m.parent_tool_use_id) {
+    // Claude Code marks its own limit with an error; a spend limit does not always say rate_limit, so its words count
+    // too. Without an error the same words are the answer ("Stripe says usage limit reached …").
     const limitText = m.message.content.flatMap((b) => (b.type === 'text' && LIMIT_TEXT.test(b.text) && b.text.length < 300 ? [{ text: b.text }] : []))[0];
-    if (m.error === 'rate_limit' || limitText) {
+    if (m.error === 'rate_limit' || (m.error && limitText)) {
       // Not a chat message: the task shows the limit state instead.
       broadcast({ type: 'delta-clear', taskId });
       outcome.limit = { text: limitText?.text ?? outcome.limit?.text ?? 'Usage limit reached.', resetsAt: outcome.limit?.resetsAt ?? null, ...(outcome.limit?.partial ? { partial: true } : {}) };
@@ -4920,7 +4926,7 @@ export function transcript(taskId: string, maxChars = 14000, since = 0, skip?: S
  *  message of a task whose first turn never ran (no account was free) before it moved to another provider. Empty
  *  when there is nothing before the turn's own messages. */
 export function unseenConversation(taskId: string, evIds: string[], text: string, maxChars = HANDOVER_CHARS): string {
-  const own = new Set(evIds);
+  const own = undelivered(taskId, evIds);
   const said = text.trim();
   const before = getEvents(taskId).some((e) => !e.hidden && !own.has(e.id) && (e.kind === 'assistant' || e.kind === 'ask' || e.kind === 'done' || (e.kind === 'user' && e.text.trim() !== said && !said.endsWith(e.text.trim()))));
   return before ? transcript(taskId, maxChars, 0, own) : '';

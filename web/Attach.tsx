@@ -204,6 +204,14 @@ export function useAttachments(hooks: RefHooks = {}, keep?: string) {
     };
   };
 
+  /** The files once they are uploaded (failed ones left out), in their order: a New task whose start fails gets them
+   *  back with its text (`restore`). Call it before `clear`. */
+  const settledFiles = () => {
+    const live = items.filter((it) => !it.error && !it.pickOnly);
+    const pending = live.map((it) => Promise.resolve(it.upload ?? uploads.current.get(it.key) ?? null));
+    return Promise.all(pending).then((got) => live.flatMap((it, i) => (got[i] ? [{ path: got[i]!.path, image: !!it.preview }] : [])));
+  };
+
   const hasFiles = (e: React.DragEvent) => Array.from(e.dataTransfer.types).includes('Files');
   const dropProps = {
     onDragEnter: (e: React.DragEvent) => {
@@ -316,7 +324,7 @@ export function useAttachments(hooks: RefHooks = {}, keep?: string) {
   const previews = images.map((it) => it.preview!);
   // Per image number: the short name of the element it shows, when it is a pick (RefChips draws it as an element).
   const pickNames = images.map((it) => (it.pick ? (it.pick.area ? tr("area") : pickName(it.pick.selector, 12)) : undefined));
-  return { add, addPick, commentPick, restore, putBack, items, ready, uploading, compose, settled, clear, removeImages, dropProps, onPaste, pick, picker, chips, overlay, previews, pickNames };
+  return { add, addPick, commentPick, restore, putBack, items, ready, uploading, compose, settled, settledFiles, clear, removeImages, dropProps, onPaste, pick, picker, chips, overlay, previews, pickNames };
 }
 
 /**

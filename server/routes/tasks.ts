@@ -1610,7 +1610,7 @@ export function register(router: Router) {
             return json(res, 200, { ok: true, bot: null });
           }
           if (task.incognito || task.channel) return json(res, 400, { error: 'This task cannot be a Bot.' });
-          if (!task.bot && !botsShown(ctx.person)) return json(res, 403, { error: 'Bots are turned off for you (Settings › Sessions › Show Bots, or TASKDESK_BOTS on the server).' });
+          if (!task.bot && !botsShown(ctx.person)) return json(res, 403, { error: 'Bots are turned off for you (Settings › Chats › Show Bots, or TASKDESK_BOTS on the server).' });
           // Hand the Bot over (`owner`): an offer to someone on its team; it changes hands only when they take it
           // (take-bot). Only the owner's own click: never an agent (a text an agent reads must not give a Bot away).
           const wantOwner = typeof body.owner === 'string' && body.owner ? body.owner : null;

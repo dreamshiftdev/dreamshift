@@ -94,6 +94,7 @@ export function bridgeServer(node: string, url: string, token: string | null, na
 
 import { lineCount } from './agentloop.ts';
 import { splitMcpTool } from './enginemcp.ts';
+import { toolItem } from '../web/toolitem.ts';
 
 // ---- ACP client ----
 
@@ -334,7 +335,7 @@ export function toolEvent(u: Record<string, unknown>, servers: string[] = []): T
     const args = (input.tool_input ?? {}) as Record<string, unknown>;
     const cut = tool.indexOf('__');
     const full = cut > 0 ? `mcp__${tool.slice(0, cut)}__${tool.slice(cut + 2)}` : tool;
-    return finish({ kind: 'tool', name: full, summary: oneLine(JSON.stringify(args).slice(0, 160)), input: json(args) });
+    return finish({ kind: 'tool', name: full, summary: toolItem({ name: full, input: args }).label, input: json(args) });
   }
   if (name === 'update_steps') return { kind: 'tool', name: 'TodoWrite', summary: `${todos(input).filter((t) => t.status === 'completed').length}/${todos(input).length} done`, input: json({ todos: todos(input) }, 20000) };
   if (kind === 'execute' || name === 'run_command') {
@@ -347,7 +348,7 @@ export function toolEvent(u: Record<string, unknown>, servers: string[] = []): T
     return finish({ kind: 'tool', name: name === 'write_file' ? 'Write' : 'Edit', summary: file, input: json(input), ...(file ? { file } : {}) });
   }
   const mcp = splitMcpTool(name, servers);
-  if (mcp) return finish({ kind: 'tool', name: `mcp__${mcp.server}__${mcp.tool}`, summary: oneLine(str(input.toolSummary) || JSON.stringify(input).slice(0, 160)), input: json(input) });
+  if (mcp) return finish({ kind: 'tool', name: `mcp__${mcp.server}__${mcp.tool}`, summary: oneLine(str(input.toolSummary)) || toolItem({ name: `mcp__${mcp.server}__${mcp.tool}`, input }).label, input: json(input) });
   const label = name || str(u.title) || 'tool';
   return finish({ kind: 'tool', name: label, summary: oneLine(str(input.toolSummary) || str(u.title) || ''), input: json(input) });
 }
@@ -390,6 +391,9 @@ export class Updates {
   on(u: Record<string, unknown>) {
     switch (u.sessionUpdate) {
       case 'agent_message_chunk': {
+        // pi-acp tags extension notifications (`ctx.ui.notify`, extension errors) with `_meta.piAcp.notify`
+        // so ACP clients do not concatenate them into the assistant's reply text.
+        if ((u._meta as { piAcp?: { notify?: unknown } } | undefined)?.piAcp?.notify) return;
         const c = u.content as { type?: string; text?: string } | undefined;
         if (c?.type === 'text' && c.text) this.text += c.text;
         return;

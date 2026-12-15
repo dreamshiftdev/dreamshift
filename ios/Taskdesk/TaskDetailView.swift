@@ -315,7 +315,7 @@ struct TaskChat: View {
                                                       reply: d.quotable.contains(e.id) ? { startQuote(e) } : nil,
                                                       showQuote: { q in showQuoted(q, reply: e.id) })
                             .equatable()
-                        case let .tools(list): ToolGroup(tools: list)
+                        case let .tools(list): ToolGroup(tools: list, live: isWorking && r.id == allRows.last?.id)
                         }
                     }
                     // The agent's text while it writes (the push stream's `delta`): where its message will be. Only the
@@ -1967,40 +1967,6 @@ extension EventView: Equatable {
             && (a.voiceCancel == nil) == (b.voiceCancel == nil) && (a.voiceRetry == nil) == (b.voiceRetry == nil)
             && (a.retry == nil) == (b.retry == nil) && (a.discard == nil) == (b.discard == nil)
             && (a.reply == nil) == (b.reply == nil) && (a.showQuote == nil) == (b.showQuote == nil)
-    }
-}
-
-/// Tool calls in a row as one quiet line ("4 steps · Edited SlotGrid.tsx"); tap to see each step.
-struct ToolGroup: View {
-    let tools: [ChatEvent]
-    @State private var open = false
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Button { withAnimation(.snappy) { open.toggle() } } label: {
-                HStack(spacing: 6) {
-                    Image(systemName: "chevron.right").font(.system(size: 9, weight: .bold)).rotationEffect(.degrees(open ? 90 : 0))
-                    Text(title).font(.callout).lineLimit(1)
-                    if tools.contains(where: { $0.isError == true }) { Dot(tone: .bad, size: .sm) }
-                }
-                .foregroundStyle(Palette.inkFaint)
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            if open {
-                VStack(alignment: .leading, spacing: 3) {
-                    ForEach(tools) { t in
-                        Text(t.summary ?? t.name ?? "").font(.callout).foregroundStyle(t.isError == true ? Palette.danger : Palette.inkMuted).lineLimit(2)
-                    }
-                }
-                .padding(.leading, 15)
-            }
-        }
-    }
-
-    private var title: String {
-        let last = tools.last?.summary ?? tools.last?.name ?? ""
-        return tools.count == 1 ? last : tr("{n} steps · {last}", ["n": tools.count, "last": last])
     }
 }
 

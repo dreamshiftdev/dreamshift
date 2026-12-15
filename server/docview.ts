@@ -396,10 +396,11 @@ export function formatNumber(v: number, code: string | undefined, date1904 = fal
   const pct = bare.includes('%');
   const sci = /E[+-]/i.test(bare);
   // Decimals: as many as the format has 0s after the point; `#`s after them are shown only when not zero ("0.0#":
-  // 1.25 is 1.25, 1.5 is 1.5).
+  // 1.25 is 1.25, 1.5 is 1.5; "000.##": 5.5678 is 005.57, 5 is 005). Capped at 100: toFixed throws above, and one such
+  // cell would fail the whole workbook.
   const frac = /\.([0#]+)/.exec(bare)?.[1] ?? '';
-  const dec = /^0+/.exec(frac)?.[0].length ?? (frac ? -1 : 0);
-  const maxDec = dec < 0 ? dec : Math.max(dec, frac.length);
+  const dec = Math.min(100, /^0+/.exec(frac)?.[0].length ?? 0);
+  const maxDec = Math.min(100, Math.max(dec, frac.length));
   const thousands = /[#0],[#0]/.test(bare);
   // "00000" (a zip code), "000.0": the integer part has at least as many digits as the format has 0s before the point.
   const minInt = (/^[^.E]*/i.exec(bare)?.[0].match(/0/g) ?? []).length;
@@ -416,10 +417,9 @@ export function formatNumber(v: number, code: string | undefined, date1904 = fal
     }
     const expDigits = /E[+-](0+)/i.exec(bare)?.[1]?.length ?? 1;
     s = `${mant.toFixed(Math.max(0, dec))}E${exp < 0 ? '-' : /E\+/i.test(bare) ? '+' : ''}${pad(Math.abs(exp), expDigits)}`;
-  } else if (dec < 0) s = String(Number(n.toPrecision(11)));
-  else {
+  } else {
     s = roundShown(n, maxDec).toFixed(maxDec);
-    if (maxDec > dec) s = s.replace(new RegExp(`(\\.\\d{${dec}}\\d*?)0+$`), '$1');
+    if (maxDec > dec) s = s.replace(new RegExp(`(\\.\\d{${dec}}\\d*?)0+$`), '$1').replace(/\.$/, '');
     if (minInt > 1) {
       const [i, f] = s.split('.');
       s = i!.padStart(minInt, '0') + (f ? `.${f}` : '');

@@ -96,6 +96,7 @@ import dev.taskdesk.mobile.Cards
 import dev.taskdesk.mobile.Media
 import dev.taskdesk.mobile.Picks
 import dev.taskdesk.mobile.PlanRules
+import dev.taskdesk.mobile.ToolGroups
 import dev.taskdesk.mobile.api.Model
 import dev.taskdesk.mobile.RemindTimes
 import dev.taskdesk.mobile.View
@@ -224,7 +225,10 @@ fun ChatScreen(
     val picks = answers.values.filter { it.picked.isNotEmpty() }.map { it.evId }.toSet() + doneAnswers.values.map { it.evId }
     var cancelled by remember(task?.id) { mutableStateOf(emptySet<String>()) }
     // A Bot takeover card is only for the person it is offered to (Cards.proposalShown); for everyone else it is not shown.
-    val rows = shownEvents(events).filter { it.id != dock.card?.id && it.id !in picks && it.hidden == null && it.id !in cancelled && (it.kind != "ask" || Cards.proposalShown(it.proposal, me)) }
+    val rowsAll = shownEvents(events).filter { it.id != dock.card?.id && it.id !in picks && it.hidden == null && it.id !in cancelled && (it.kind != "ask" || Cards.proposalShown(it.proposal, me)) }
+    // Tool calls and commands in a row show as one group (ToolGroups.kt, ui/ToolSteps.kt): the run's first row stands for it.
+    val toolRuns = remember(rowsAll) { ToolGroups.runs(rowsAll) }
+    val rows = remember(rowsAll, toolRuns) { ToolGroups.collapse(rowsAll, toolRuns) }
     val archiveUnder = if (task == null) null else Cards.replyArchive(events, dock, task.busy, task.status)
     val steps = remember(events) { PlanRules.ofChat(events) }
     // One scroll state per chat, never kept from another task or an earlier visit: a chat always opens at its bottom.
@@ -532,6 +536,7 @@ fun ChatScreen(
                     "ask" -> Column(verticalArrangement = Arrangement.spacedBy(8.dp)) { PastAskCard(e, answers[e.id]); MediaList(Media.of(e)) }
                     "done" -> Column(verticalArrangement = Arrangement.spacedBy(8.dp)) { PastDoneCard(e, doneAnswers[e.id]); MediaList(Media.of(e)) }
                     "stack" -> StackRow(e)
+                    "tool", "command" -> ToolGroup(toolRuns[e.id] ?: listOf(e), live = task != null && (task.busy || task.status == "working") && e.id == rows.lastOrNull()?.id)
                     else -> EventRow(
                         e,
                         // Shared server: the name above a message someone else typed.
@@ -724,13 +729,7 @@ private fun EventRow(e: ChatEvent, author: String? = null, onQuote: (Quote) -> U
             ReplyMenu(e.text.orEmpty(), onReply) { Markdown(e.text.orEmpty(), Modifier.fillMaxWidth()) }
             MediaList(Media.of(e))
         }
-        "tool" -> Text(
-            listOfNotNull(e.name, e.summary?.takeIf { it.isNotBlank() }).joinToString(" · "),
-            style = MaterialTheme.typography.bodyLarge,
-            color = if (e.isError == true) p.danger else p.inkFaint,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
-        )
+        "tool" -> ToolGroup(listOf(e))
         "error" -> Text(e.text.orEmpty(), color = p.danger, style = MaterialTheme.typography.bodyMedium)
         "command" -> Text("$ " + (e.label ?: e.command.orEmpty()) + (e.exitCode?.let { " · " + tr("exit {code}", "code" to it) } ?: ""), style = MaterialTheme.typography.bodyLarge, color = p.inkFaint)
         "orchestrator" -> OrchestratorRow(e)

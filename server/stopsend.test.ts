@@ -300,6 +300,21 @@ describe('a message after Stop', { concurrency: true }, () => {
       await finish(engine, id, unit);
     });
 
+    // #3365. The command starts a new session here, so this also checks that the conversation so far leaves the message out.
+    test(`${engine}: a message queued before Stop waits through a slash command; the next turn reads it, once`, async () => {
+      const { id, unit } = await working(engine);
+      await send(id, 'queued before', 'continue', 'person', undefined, SAM);
+      stop(id);
+      await until('the stopped turn ended', () => !isRunning(id));
+      store.updateTask(id, { commands: [{ name: 'review', description: 'Review the code' }], sessionId: null, lostSession: true });
+      for (const [i, text] of ['/review', 'and the next one'].entries()) {
+        void send(id, text, 'continue', 'person', undefined, SAM);
+        await until(`the agent read ${text}`, () => reads(engine, unit, i + 1).length > 0);
+        await finish(engine, id, unit);
+      }
+      assert.deepEqual([1, 2].map((k) => reads(engine, unit, k).join('\n').split('queued before').length - 1), [0, 1]);
+    });
+
     test(`${engine}: no message after Stop: the task stays Stopped`, async () => {
       // Given
       const { id, unit } = await working(engine);
