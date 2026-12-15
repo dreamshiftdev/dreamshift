@@ -10,4 +10,4 @@ paths:
 
 Extra usage is no limit: a refused limit that extra usage pays for (rate_limit_event with `isUsingOverage`, or `overageStatus` allowed / allowed_warning; a check's response with `anthropic-ratelimit-unified-overage-status: allowed…`) does not mark the account limited and does not stop the turn, since Claude Code goes on with it (`limitStops` in `accounts.ts`, `checkResult` in `serveraccounts.ts`). Company accounts whose organization pays past the included allowance were shown "Limited · resets …" at 1 % weekly use. Tests: `mode.test.ts`, `serveraccounts.test.ts`.
 
-The list (`listAccountsFor`, `GET /api/accounts`) names each account's working tasks (id, title, owner), but never another person's owner-only task (an Inbox conversation, the WhatsApp chat: `ownerOnlyTask`, as `tasksFor`); test in `usage.test.ts`.
+The list (`listAccountsFor`, `GET /api/accounts`) names each account's working tasks (id, title, owner), only those the asker may read (`can(ctx, t, 'read')` in `authz.ts`: never another person's Inbox conversation or WhatsApp chat); tests in `usage.test.ts`.

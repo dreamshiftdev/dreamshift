@@ -809,7 +809,8 @@ export function mobileHandler(api: ApiHandler, media: Handler, whois: Whois = ta
       void previewCtx(req, whois).then((ctx) => {
         if (!ctx) return json(res, 404, { error: 'Not found' });
         // Another person's task (or their WhatsApp chat) answers like a missing token: nothing to probe.
-        servePreview(req, res, url, (root) => (ctx === 'token' || ctx.person === null ? true : previewAccess(ctx, root)));
+        // No login known (loopback, no whois): the token alone shows only what the agent opened, never the folder.
+        servePreview(req, res, url, (root) => (ctx === 'token' ? 'opened' : ctx.person === null ? true : previewAccess(ctx, root)));
       });
       return;
     }

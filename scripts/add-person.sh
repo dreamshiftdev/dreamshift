@@ -266,8 +266,9 @@ else
   now='{"people":[]}'
   if [ -f "$PEOPLE" ]; then now="$(cat "$PEOPLE")"; fi
   # shellcheck disable=SC2016  # jq program
-  printf '%s' "$now" | jq --indent 2 --arg id "$ID" --argjson p "$entry" 'if any(.people[]; .id == $id) then . else .people += [$p] end' |
-    write_file "$PEOPLE" 0640 taskdesk:taskdesk
+  new="$(printf '%s' "$now" | jq -e --indent 2 --arg id "$ID" --argjson p "$entry" 'if (.people | type) != "array" then error("bad") elif any(.people[]; .id == $id) then . else .people += [$p] end')" ||
+    die "$PEOPLE changed into something that is not {\"people\": [...]}: fix it first"
+  printf '%s\n' "$new" | write_file "$PEOPLE" 0640 taskdesk:taskdesk
   ok "$ID added to $PEOPLE (admin: $ADMIN, gateway port $PORT)"
 fi
 
