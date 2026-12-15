@@ -28,7 +28,7 @@ for (const [label, token, email, owner] of [
 }
 process.env.TASKDESK_ACCOUNT_ULTRA_PLAN = 'Ultra';
 const person = (id: string, admin: boolean) => ({ id, name: id, logins: [`${id}@example.com`], linuxUser: `td-${id}`, admin, git: { name: id, email: `${id}@example.com` }, gateway: { port: 1 }, accountOrder: [], allowAgentWake: 'notify' });
-fs.writeFileSync(path.join(data, 'people.json'), JSON.stringify({ people: [person('sam', true)] }));
+fs.writeFileSync(path.join(data, 'people.json'), JSON.stringify({ people: [person('sam', true), person('kim', false)] }));
 
 const NOW = Date.now();
 const H5 = Math.floor(NOW / 1000) + 3 * 3600;
@@ -165,4 +165,18 @@ test('removing an account during refresh does not apply its check result to the 
   } finally {
     globalThis.fetch = old;
   }
+});
+
+test("another person's owner-only working task (an Inbox conversation) is not listed on the account", async () => {
+  const mine = store.createTask({ prompt: 'p', cwd: dir, model: 'opus', owner: 'sam', createdBy: { kind: 'person', person: 'sam' } });
+  store.updateTask(mine.id, { status: 'working', account: 'ok' });
+  const inbox = store.createTask({ prompt: 'p', cwd: dir, model: 'opus', title: 'Re: salary review', channel: 'inbox', owner: 'sam', createdBy: { kind: 'person', person: 'sam' } });
+  store.updateTask(inbox.id, { status: 'working', account: 'ok' });
+  const kim = { person: 'kim', actor: { kind: 'person' as const, person: 'kim' } };
+  const theirs = (await accounts.listAccountsFor(kim)).find((a) => a.id === 'ok')!.tasks.map((x) => x.id);
+  assert.ok(theirs.includes(mine.id), 'a shared task still shows');
+  assert.ok(!theirs.includes(inbox.id), "sam's Inbox conversation is not in kim's list");
+  assert.ok(!JSON.stringify(await accounts.listAccountsFor(kim)).includes('salary'));
+  const own = (await accounts.listAccountsFor(ctx)).find((a) => a.id === 'ok')!.tasks.map((x) => x.id);
+  assert.ok(own.includes(inbox.id), 'its owner still sees it');
 });

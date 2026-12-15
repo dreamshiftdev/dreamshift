@@ -15,7 +15,7 @@ import { cleanEnv } from './env.ts';
 import { caps, hubName, isServer } from './mode.ts';
 import { type Person, getPerson, isMultiplayer, listPeople } from './people.ts';
 import type { Ctx } from './ctx.ts';
-import { listTasks } from './store.ts';
+import { listTasks, ownerOnlyTask } from './store.ts';
 import { claudeInstalled } from './claudebin.ts';
 import { cancelFullFlow, freshToken, getFullFlow, isFullFlow, scopesOf, startFullLogin, submitFullCode } from './claudelogin.ts';
 import { type SetupView, cancelSetupFlow, deleteFullLogin, writeFullLogin, claudeForSetup, deleteToken, getSetupFlow, isClaudeToken, readToken, startSetupToken, submitSetupCode, writeToken } from './tokenstore.ts';
@@ -1238,7 +1238,8 @@ export async function listAccountsFor(ctx: Ctx, opts: { refresh?: boolean } = {}
   const askUsage = !/^(0|off|false|no)$/i.test(process.env.TASKDESK_ACCOUNT_USAGE ?? '');
   const checked = askUsage ? await checkAccounts(r, opts.refresh) : new Set<string>();
   const active = accountFor(person);
-  const working = listTasks().filter((t) => t.status === 'working' && t.account);
+  // Someone else's owner-only task (an Inbox conversation, the WhatsApp chat) stays out, as in tasksFor.
+  const working = listTasks().filter((t) => t.status === 'working' && t.account && (!ownerOnlyTask(t) || person === null || t.owner === person));
   const order = person ? orderFor(r, person, accountOrderOf(person)).map((a) => a.id) : [];
   const hasTok = r.accounts.map((a) => !!tokenOf(a));
   return r.accounts.map((a, i) => {
