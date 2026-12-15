@@ -157,7 +157,6 @@ import { BrowserNotify, WebPushKinds, WebPushRow, LinkWhere, NameField, ProfileP
 import { appendStream, clearStream } from "./streamstore.ts";
 import { watchDictationEdits } from "./dictlearn.ts";
 import { history as undoHistory, isMuted, quote, record, recordCant, undoLast } from "./undo.ts";
-import { SideHiddenRows, SideHide } from "./SideHide.tsx";
 import { readHidden, setHidden, SIDE_HIDDEN_KEY, SIDE_ROW_NAME, SIDE_ROWS, type SideRow } from "./sidehide.ts";
 import { canResume, KeptUnsent, patches, TaskActions, useOptimisticEvents, useOptimisticTasks } from "./optimistic.ts";
 import { doneInInbox, stepFromLeft, upNext } from "./inbox.ts";
@@ -8239,7 +8238,6 @@ export function App() {
                   </span>
                 )}
               </button>
-              {!phone && <SideHide name={tr(TAB_NAME[t.id])} onHide={() => hideSideRow(row)} />}
               </div>
             );
           })}
@@ -8248,7 +8246,6 @@ export function App() {
             <span>{tr("Inbox")}</span>
             {!!inbox && inboxNeeds(inbox.threads, now) > 0 && <span className="count strong">{inboxNeeds(inbox.threads, now)}</span>}
           </button>
-          {!phone && <SideHide name={tr("Inbox")} onHide={() => hideSideRow("inbox")} />}
           </div>}
           {(phone || sideShown("todos")) && <YourTodos
             {...todoProps}
@@ -8256,12 +8253,10 @@ export function App() {
             onPage={showTodos}
             sel={todosPage && !creating}
             listen={(!todosPage || (phone && phoneTab === "todos")) && !sideSplit}
-            onHide={phone ? undefined : () => hideSideRow("todos")}
           />}
         </div>
         {false && !phone && botsShown && sideShown("bots") && (
           <BotsSide
-            onHide={() => hideSideRow("bots")}
             bots={myBots}
             selected={selected}
             board={botsBoard && !creating}
@@ -8819,7 +8814,6 @@ export function App() {
             </button>
           );
         })()}
-        {!phone && <SideHiddenRows rows={sideHidden} onShow={(row) => hideSideRow(row, false)} />}
         {/* In developer mode the machine list (one short line per machine) shows while the
             pointer is on it or it has focus; a red notice shows for everyone when something is near its limit (`sysProblem`). */}
         <div className="side-bottom">
