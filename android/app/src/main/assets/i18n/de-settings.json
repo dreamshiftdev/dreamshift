@@ -698,5 +698,6 @@
   "App slug": "App-Slug",
   "Client ID": "Client-ID",
   "Back to Taskdesk Agents": "Zurück zu Taskdesk Agents",
+  "{host} needs a one-time security switch; open Taskdesk on it": "{host} braucht eine einmalige Sicherheitsumstellung; öffne Taskdesk dort",
   "Use first": "Zuerst verwenden"
 }
