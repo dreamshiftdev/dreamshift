@@ -117,6 +117,19 @@ Keep requests and responses compatible, and check for server capabilities before
 existing routes in the mobile listener's allowlist and test them. Remove an old route only after the replacement
 phone app has reached every supported store track and one full stable cycle has passed.
 
+### Coupled server and app changes
+
+Servers on `edge` auto-update from `master` every 5 minutes, and `stable` servers update right after a release tag, while phone store reviews take a day or more. Therefore `master` must stay safe to deploy at all times:
+
+- **Default (Expand → Switch → Contract):** keep the server compatible with both the old and the new protocol, gated per device capability (such as computer-channel `hello.caps` or `EXT_NEEDS` for Chrome), until the new apps are live on every active store track and one full stable cycle has passed; then remove the old path in a cleanup PR.
+- **Hard security cutovers (no lasting fallback, e.g. device-minted connector tokens):**
+  1. **On `master`:** new apps remain compatible with the previous server; the new server refuses outdated apps with a clear "Update the Taskdesk app on this device" message while keeping the request open, and migrates stored data lazily on first access by a capable device.
+  2. **Before promoting the stable server tag:**
+     - **iPhone TestFlight:** the build with the client side must be live on TestFlight **at least 24 hours before** the stable server tag.
+     - **iPhone App Store:** submit, get approved, and release the App Store version **before** publishing the stable server tag, so no stable iPhone user is locked out waiting for Apple's review.
+     - **Android Google Play:** once a public Play Store production version is live, apply the same rule (Play production live before the stable server tag). While no public Play Store production version exists yet, Play does not block the stable server tag.
+     - **Desktop app:** ships on the same release (`promote.yml` requires the commit's desktop build).
+
 The release notes list the included platforms and keep the last build of each unselected phone on that channel.
 The server uses these build numbers to report the phone's channel.
 
