@@ -59,13 +59,13 @@ export const STATES = [
   ['settings-search', '#/settings/app', [{ click: '.settings-search input' }, { type: 'language' }]],
   ['design-setup-open', '#/design', [{ click: '.dg-rail .sr-head' }]],
   // The open cards of the demo tasks (DEMO_TASKS), each opened with ?task=: the tick boxes, "?" Explain buttons and
-  // reminder chips only show on a card (cards-web.md, issue #1108). On a phone ?task= only selects the row in the
-  // list, so a click on it opens the chat (on the desktop the same click keeps it open).
+  // reminder chips only show on a card (cards-web.md, issue #1108). ?task= opens the chat in every view (on a phone
+  // the list, and its selected row, is hidden then), so the audit only waits for the card's own control.
   ...[
     ['card-multi', 'audit-multi', '.dock [role="checkbox"]'],
     ['card-remind', 'audit-remind', '.dock-reminds button'],
     ['card-done', 'audit-done', '.dock .opt-explain'],
-  ].map(([id, task, sel]) => [id, '#/', [{ until: '.srow.sel' }, { click: '.srow.sel' }, { until: sel }], `&task=${task}`]),
+  ].map(([id, task, sel]) => [id, '#/', [{ until: sel }], `&task=${task}`]),
 ]
 
 export const VIEWS = [

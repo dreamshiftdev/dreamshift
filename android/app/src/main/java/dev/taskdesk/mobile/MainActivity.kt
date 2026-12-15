@@ -137,6 +137,7 @@ class MainActivity : ComponentActivity() {
                 val places by store.places.collectAsState()
                 val models by store.models.collectAsState()
                 val todosLoaded by store.todosLoaded.collectAsState()
+                val handingTodo by store.handingTodo.collectAsState()
                 val modelsLoaded by store.modelsLoaded.collectAsState()
                 val newTaskLoading by store.newTaskLoading.collectAsState()
                 val offline by store.offline.collectAsState()
@@ -643,7 +644,10 @@ class MainActivity : ComponentActivity() {
                                             untick = { d -> if (d.ownId != null) store.setTodoDone(d.ownId, false) else if (d.taskId != null && d.index != null) store.action(d.taskId, "todo", mapOf("index" to d.index, "done" to false)) },
                                             addGroup = store::addTodoGroup,
                                             removeGroup = { store.deleteTodoGroup(it) },
+                                            handOff = store::todoToAgent,
                                         ),
+                                        agentStatus = { id -> tasks.firstOrNull { it.id == id }?.status },
+                                        handing = handingTodo,
                                         done = { f -> TodoRules.done(todos.todos, tasks, me?.person, f) },
                                         loading = !todosLoaded,
                                     )
@@ -658,7 +662,9 @@ class MainActivity : ComponentActivity() {
                                                 openTask = { tid -> store.setTab(Store.Tab.TASKS); store.open(tid) },
                                                 refresh = store::loadIssues,
                                                 setStyle = store::setTodoStyle,
+                                                handOff = store::issueToAgent,
                                             ),
+                                            handing = handingTodo,
                                         )
                                     }
                                     Store.Tab.BOTS -> dev.taskdesk.mobile.ui.BotsScreen(
