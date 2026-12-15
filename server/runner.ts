@@ -2095,6 +2095,13 @@ function heldMessages(taskId: string): Pushed[] {
   const shown = shownIds(taskId);
   return (getTask(taskId)?.unread ?? []).filter((m) => !m.evIds.length || m.evIds.some((id) => shown.has(id)));
 }
+/** The texts of the held messages, for another task that reads them in this one's place (a merge): they wait here no more. */
+export function takeUnread(taskId: string): string[] {
+  const held = heldMessages(taskId);
+  if (getTask(taskId)?.unread?.length) updateTask(taskId, { unread: [] });
+  for (const m of held) for (const id of m.evIds) patchEvent(taskId, id, { queued: false, sendingNow: false });
+  return held.map((m) => m.text);
+}
 const shownIds = (taskId: string) => new Set(getEvents(taskId).filter((e) => !e.hidden).map((e) => e.id));
 
 /** The events "the conversation so far" leaves out: the ones the turn's message carries (`evIds`) and the messages that
