@@ -1976,7 +1976,7 @@ button.mrow.team-more { border-top: 1px solid var(--line); }
 .usum > .card { flex: 1 1 130px; min-width: 0; gap: 2px; padding: 10px 14px; }
 .usum b { font-size: var(--fs-xl); font-weight: 600; font-variant-numeric: tabular-nums; }
 .usum .muted { font-size: var(--fs-xs); }
-.umonth { display: flex; align-items: center; gap: 10px; margin: 0 0 12px; }
+.umonth { display: flex; align-items: center; justify-content: center; gap: 10px; margin: 0 0 12px; }
 .umonth b { min-width: 9em; text-align: center; font-weight: 600; }
 .umonth button:disabled { opacity: 0.3; pointer-events: none; }
 
