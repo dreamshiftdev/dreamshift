@@ -160,8 +160,8 @@ enum Demo {
                     let parts = areas.map { "**\($0.prefix(1).uppercased() + $0.dropFirst()):** the notes for \($0) are written and checked against the merged pull requests. Nothing in them needs a decision from you." }
                     long.append(["id": "ltall", "at": 3, "kind": "ask", "question": "Publish the v2.5 release notes now?",
                                  "context": parts.joined(separator: "\n\n"),
-                                 "options": [option("Publish now", ["description": "The notes go live on the changelog page"]),
-                                             option("Wait for the migration notes", ["description": "They come tomorrow"])]])
+                                 "options": [["label": "Publish now", "description": "The notes go live on the changelog page"],
+                                             ["label": "Wait for the migration notes", "description": "They come tomorrow"]]])
                 }
                 events["t9"] = long
                 let wait = UserDefaults.standard.double(forKey: "demoIncoming")
