@@ -27,9 +27,9 @@ export type SettingsHit = { key: string; section: SettingsId; sectionLabel: stri
 /** Words for a whole section, so "claude" finds Models and "phone" finds Phone app before its rows. */
 const SECTION_WORDS: Partial<Record<SettingsId, string>> = {
   profile: "me my name account picture avatar personal",
-  behavior: "sessions tasks task list needs you new tasks inbox behavior behaviour replies preferences import sessions",
+  behavior: "sessions tasks task list needs you new tasks behavior behaviour replies preferences import sessions",
   notifications: "notifications alerts push bell attention notify",
-  app: "app language general help tour privacy developer links features modules optional",
+  app: "app language general help tour privacy developer links features modules optional inbox experimental beta advanced",
   keybindings: "keys keyboard shortcuts hotkeys keybindings rebind change key cheat sheet",
   people: "team people members users add person invite colleague teammate join admin login",
   care: "care health bugs repair failures nightly updates update version channel server updates self heal maintenance bug report issue feedback idea github problem system",
@@ -97,8 +97,6 @@ export const SETTINGS_INDEX: SettingsEntry[] = [
   { section: "behavior", label: "Default folder", group: "New chats", words: "folder project start automatic source repository working directory cwd standard" }, // i18n-ignore
   { section: "behavior", label: "Follow-ups in the same chat", group: "New chats", words: "split new task same thread" }, // i18n-ignore
   { section: "behavior", label: "Chat names in the app's language", group: "New chats", words: "task title name language english german deutsch rename" }, // i18n-ignore
-  { section: "behavior", label: "Inbox", group: "Inbox", words: "mail triage chats drafts" }, // i18n-ignore
-  { section: "behavior", label: "Undo send", group: "Inbox", words: "inbox mail send delay cancel take back seconds undo window gmail" }, // i18n-ignore
   { section: "behavior", label: "Bring in chats", group: "Bring in chats", words: "import sessions claude code codex antigravity take over move history conversations migrate" }, // i18n-ignore
   // Voice
   { section: "voice", label: "Voice", words: "dictation voice speech to text transcription dictation whisper parakeet model mic" }, // i18n-ignore
@@ -132,6 +130,8 @@ export const SETTINGS_INDEX: SettingsEntry[] = [
   { section: "app", label: "Help" }, // i18n-ignore
   { section: "app", label: "Welcome tour", group: "Help", words: "onboarding intro tutorial start" }, // i18n-ignore
   { section: "app", label: "Privacy policy", group: "Help", words: "privacy data protection gdpr dsgvo policy legal" }, // i18n-ignore
+  { section: "app", label: "Inbox", group: "Advanced", words: "mail triage chats drafts experimental beta not ready" }, // i18n-ignore
+  { section: "app", label: "Undo send", group: "Advanced", words: "inbox mail send delay cancel take back seconds undo window gmail" }, // i18n-ignore
   // Keybindings (web/keymap.ts)
   { section: "keybindings", label: "Keybindings", words: "keys keyboard shortcuts hotkeys keybindings rebind change key cheat sheet" }, // i18n-ignore
   { section: "keybindings", label: "Shortcut hints", words: "key hints tips keyboard" }, // i18n-ignore

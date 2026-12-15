@@ -75,8 +75,8 @@ enum SettingsTree {
         ]
     }
 
-    /// Settings › Chats (`BehaviorView`): how the task list, Needs you and new tasks act. The Inbox and Bring in
-    /// sessions blocks are the computer's (web only).
+    /// Settings › Chats (`BehaviorView`): how the task list, Needs you and new tasks act. Bring in
+    /// sessions is the computer's (web only). The Inbox switch is Settings › App › Advanced (web only).
     enum Behavior {
         static let taskList = "Chat list" // i18n-ignore
         static let workingSeparately = "Working chats in their own tab" // i18n-ignore
