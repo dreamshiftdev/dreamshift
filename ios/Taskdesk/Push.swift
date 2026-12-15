@@ -307,7 +307,7 @@ final class Push: NSObject, ObservableObject {
     }
 
     /// A button run while the app stays in the background started the Taskdesk network's node: end it again.
-    private nonisolated static func stopNetInBackground() async {
+    nonisolated static func stopNetInBackground() async {
         await MainActor.run { if UIApplication.shared.applicationState == .background { MeshNet.stop() } }
     }
 
@@ -460,6 +460,20 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
         let sid = userInfo["sid"] as? String
         // A server no longer saved (removed while it could not be told): its pushes are dropped.
         guard PushBadges.known(sid) else { return .noData }
+        if let id = userInfo["mintForget"] as? String {
+            await MintHolder.shared.forget(id)
+            return .newData
+        }
+        if let id = userInfo["mintRemint"] as? String {
+            let named = sid.map { !$0.isEmpty } ?? false
+            if let pairing = named ? Pairing.load(id: sid!) : Pairing.load() {
+                var api = API(pairing: pairing)
+                api.direct = true
+                await MintHolder.shared.remint(id: id, api: api)
+                await Push.stopNetInBackground()
+            }
+            return .newData
+        }
         if let ids = userInfo["clear"] as? [String] { await Push.clear(ids, sid: sid) }
         // Each server sends its own count (with several servers in the payload, also as a silent push of its own): the
         // badge is the sum over every saved server.

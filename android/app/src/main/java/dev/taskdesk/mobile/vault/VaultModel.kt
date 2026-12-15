@@ -119,6 +119,9 @@ class VaultModel(private val app: Application, private val scope: CoroutineScope
             val p = json.decodeFromString(VaultPage.serializer(), text)
             p.logins?.let { l ->
                 ItemVaults.add(app, l.person, l.vaults.filter { it.tier == "item" }.map { it.slug } + l.listTokens.orEmpty().keys + l.grants.flatMap { it.itemTokens.orEmpty().keys })
+                // Sealed connector approvals held on this phone: answer any remint ask and drop ended ones.
+                MintHolder.prune(l.grants.filter { it.state == "active" || it.state == "approving" }.map { it.id }.toSet())
+                l.grants.filter { it.remint == true }.forEach { g -> scope.launch(kotlinx.coroutines.Dispatchers.IO) { MintHolder.remint(g.id, a) } }
             }
             page.value = p
             if (onPage) mac.value = runCatching { json.decodeFromString(MacPage.serializer(), a.call("/api/mac")) }.getOrNull() ?: mac.value
