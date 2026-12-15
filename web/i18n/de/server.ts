@@ -41,6 +41,11 @@ export const DE_SERVER: Record<string, string> = {
   'Context window: 1M, compacts only near it from the next message': 'Kontextfenster: 1M, komprimiert erst kurz davor, ab der nächsten Nachricht',
   'Context window: {k}k': 'Kontextfenster: {k}k',
   'Context window: {k}k from the next message': 'Kontextfenster: {k}k ab der nächsten Nachricht',
+  // The reasoning level and Automatic's mode picked in the reply box (routes/tasks.ts): the level or mode is translated again
+  'Reasoning: {what}': 'Denkaufwand: {what}',
+  'Reasoning: {what} from the next message': 'Denkaufwand: {what} ab der nächsten Nachricht',
+  'Automatic: {what}': 'Automatisch: {what}',
+  'Automatic: {what} from the next message': 'Automatisch: {what} ab der nächsten Nachricht',
   'Conversation cleared: the next message starts a new chat': 'Unterhaltung geleert: die nächste Nachricht startet einen neuen Chat',
   'Archived': 'Archiviert',
   'Unarchived': 'Aus dem Archiv geholt',
