@@ -448,56 +448,62 @@ export function betaDownloadNotes(repo, site = 'https://taskdesk.dev') {
 
 /**
  * The Chrome extension (chrome-extension/extension, docs/RELEASING.md "The Chrome extension") rides on the release
- * train by itself: a promotion takes it along when the commit's manifest version is newer than the last one sent to
- * the Chrome Web Store (the tag chrome-v<version> on the commit it came from). Its version counts on its own
- * (1.2.0, …), not with package.json.
+ * train and carries Taskdesk's version: people see it as is (version_name "0.5.1-beta.2"), the store gets four numbers
+ * that only grow (chromeStoreVersion). Two store items: "Taskdesk" (stable, CHROME_STORE_ID in server/chromestore.ts)
+ * and "Taskdesk Beta" (unlisted, CHROME_BETA_ID). A promotion sends a new package to an item only when the extension's
+ * files changed since the one it has (the tag chrome-<item>-v<store version> on the commit it came from).
  */
-export const chromeTagOf = (name) => /^chrome-v(\d+\.\d+\.\d+)$/.exec(name)?.[1] ?? null
+export function chromeStoreVersion(v) {
+  const m = /^v?(\d+)\.(\d+)\.(\d+)(?:-beta\.(\d+))?$/.exec(v ?? '')
+  if (!m) throw new Error(`Taskdesk version ${v}: X.Y.Z or X.Y.Z-beta.N`)
+  if (m[4] !== undefined && (Number(m[4]) < 1 || Number(m[4]) > 998)) throw new Error(`Taskdesk version ${v}: beta 1 to 998`)
+  return `${m[1]}.${m[2]}.${m[3]}.${m[4] ?? 999}`
+}
 
-/** The newest chrome-v<version> tag among `tags` ({ name, sha }), or null. */
-export function newestChromeTag(tags) {
-  return tags.map((t) => ({ ...t, version: chromeTagOf(t.name) })).filter((t) => t.version)
-    .sort((a, b) => compareVersions(b.version, a.version))[0] ?? null
+const fourParts = (v) => v.split('.').map(Number)
+const compareFour = (a, b) => { const x = fourParts(a); const y = fourParts(b); for (let i = 0; i < 4; i++) if (x[i] !== y[i]) return x[i] - y[i]; return 0 }
+
+/** The store item and version of a tag chrome-<item>-v<W.X.Y.Z>, or null. */
+export function chromeTagOf(name) {
+  const m = /^chrome-(stable|beta)-v(\d+\.\d+\.\d+\.\d+)$/.exec(name)
+  return m ? { item: m[1], version: m[2] } : null
+}
+
+/** The newest chrome-<item>-v<version> tag of an item among `tags` ({ name, sha }), or null. */
+export function newestChromeTag(tags, item) {
+  return tags.map((t) => ({ ...t, ...chromeTagOf(t.name) })).filter((t) => t.item === item)
+    .sort((a, b) => compareFour(b.version, a.version))[0] ?? null
 }
 
 /**
- * Whether a promotion takes the extension: { version } to send, or null. `changed` says whether files of the
- * extension changed since the last sent version's commit. A change without a new manifest version cannot go to the
- * store (it refuses the same version twice): a beta warns, a stable refuses, so the change is never lost quietly.
+ * The items a promotion sends the extension to: [{ item, version, since }]. A beta promotion goes to the beta item; a
+ * stable one to the stable item and the beta item (so beta people are never below stable). An item gets it only when
+ * it exists (`betaItem`: CHROME_BETA_ID is set), the extension changed since its last tag (`changedSince(sha)`) and
+ * the new store version is higher than that tag's.
  */
-export function chromeChoice({ manifestVersion, last, changed, to, warnings = [] }) {
-  if (!parseVersion(manifestVersion ?? '')) throw new Error(`The Chrome extension's manifest.json has no version like 1.2.0 (found ${manifestVersion ?? 'none'}).`)
-  if (!last) return { version: manifestVersion }
-  const order = compareVersions(manifestVersion, last.version)
-  if (order > 0) return { version: manifestVersion }
-  if (order < 0) throw new Error(`The Chrome extension's manifest.json says ${manifestVersion}, older than ${last.name}, which went to the Chrome Web Store already.`)
-  if (changed) {
-    const line = `The Chrome extension changed since ${last.name} but chrome-extension/extension/manifest.json still says ${manifestVersion}: raise its version (the Chrome Web Store takes each version once).`
-    if (to === 'stable') throw new Error(`${line} Then make a new beta.`)
-    warnings.push(`${line} It stays out of this beta.`)
-  }
-  return null
+export function chromeItems({ to, taskdeskVersion, tags, changedSince, betaItem = true }) {
+  const version = chromeStoreVersion(taskdeskVersion)
+  const items = to === 'stable' ? ['stable', 'beta'] : ['beta']
+  return items.filter((item) => item === 'stable' || betaItem).flatMap((item) => {
+    const last = newestChromeTag(tags, item)
+    if (last && (compareFour(version, last.version) <= 0 || !changedSince(last.sha))) return []
+    return [{ item, version, since: last?.name ?? null }]
+  })
 }
 
 /**
- * What the Chrome Web Store job does (scripts/chrome-store.mjs), from the store's state (fetchStatus):
- *   beta    upload and submit for review as STAGED_PUBLISH: approved early, it waits there until the stable.
- *           Skipped when this very package is already submitted (same version, same file), so a later beta does not
- *           restart a running review.
- *   stable  publish: the staged version goes live at once; a version still in review is resubmitted to go live on
- *           approval; else upload and submit (goes live on approval).
- * `status`: { published: version|null, submitted: { version, state }|null }. `samePackage`: the package of this
- * version that was submitted is this one (its sha256 matches the previous beta's file).
+ * What the Chrome Web Store job does for one item (scripts/chrome-store.mjs), from its state (fetchStatus):
+ * nothing when the version is live or in review already (a re-run), publish a version the store approved and staged,
+ * else upload and submit it (it goes live once approved; a running older review is cancelled first).
+ * `status`: { published: version|null, submitted: { version, state }|null }.
  */
-export function chromeStoreSteps({ channel, version, status, samePackage }) {
+export function chromeStoreSteps({ item, version, status }) {
   const sub = status.submitted
   const subActive = sub && ['PENDING_REVIEW', 'STAGED'].includes(sub.state)
-  if (status.published === version) return { steps: [], note: `${version} is live in the Chrome Web Store already.` }
-  if (sub?.version === version && sub.state === 'REJECTED') throw new Error(`The Chrome Web Store rejected ${version}: see the item's Status in the developer dashboard, fix it, raise the version and make a new beta.`)
-  if (channel === 'beta') {
-    if (sub?.version === version && subActive && samePackage) return { steps: [], note: `${version} is ${sub.state === 'STAGED' ? 'approved and staged' : 'in review'} already with this package.` }
-    return { steps: [...(subActive ? ['cancel'] : []), 'upload', 'publish:STAGED_PUBLISH'], note: `${version} goes to review; once approved it waits (staged) for the stable.` }
-  }
-  if (sub?.version === version && sub.state === 'STAGED') return { steps: ['publish:DEFAULT_PUBLISH'], note: `${version} was approved: it goes live now.` }
-  return { steps: [...(subActive ? ['cancel'] : []), 'upload', 'publish:DEFAULT_PUBLISH'], note: `${version} goes to review and goes live once approved.` }
+  const name = item === 'beta' ? 'Taskdesk Beta' : 'Taskdesk'
+  if (status.published === version) return { steps: [], note: `${name}: ${version} is live already.` }
+  if (sub?.version === version && sub.state === 'REJECTED') throw new Error(`The Chrome Web Store rejected ${version} of ${name}: see its Status in the developer dashboard, fix it and make a new release.`)
+  if (sub?.version === version && sub.state === 'STAGED') return { steps: ['publish:DEFAULT_PUBLISH'], note: `${name}: ${version} was approved: it goes live now.` }
+  if (sub?.version === version && sub.state === 'PENDING_REVIEW') return { steps: [], note: `${name}: ${version} is in review already.` }
+  return { steps: [...(subActive ? ['cancel'] : []), 'upload', 'publish:DEFAULT_PUBLISH'], note: `${name}: ${version} goes to review and goes live once approved.` }
 }

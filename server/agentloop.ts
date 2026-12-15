@@ -419,14 +419,17 @@ export async function runBuiltin(name: string, a: Record<string, unknown>, o: { 
     case 'Read': {
       const file = abs(a.file_path);
       const text = fs.readFileSync(file, 'utf8');
+      if (!text) return { text: '(empty file)' };
       // The newline that ends the last line starts no line of its own (cat -n, Claude Code's Read). A CRLF line end
       // shows as a plain one: the model writes \n, and Edit matches that in a CRLF file.
       const lines = text.replace(/\r?\n$/, '').split(/\r?\n/);
       const from = Math.max(1, Number(a.offset) || 1);
+      // Past the end is no empty file: a model told so may write over the file.
+      if (from > lines.length) return { text: `offset ${from} is past the end of ${file}: it has ${lines.length} line${lines.length === 1 ? '' : 's'}.`, isError: true };
       const n = Math.max(1, Number(a.limit) || 2000);
       const shown = lines.slice(from - 1, from - 1 + n).map((l, i) => `${String(from + i).padStart(6)}\t${l.length > 2000 ? `${l.slice(0, 2000)}…` : l}`);
       const more = from - 1 + n < lines.length ? `\n[${lines.length - (from - 1 + n)} more lines: read on with offset ${from + n}]` : '';
-      return { text: cut(shown.join('\n') + more) || '(empty file)' };
+      return { text: cut(shown.join('\n') + more) };
     }
     case 'Write': {
       const file = abs(a.file_path);

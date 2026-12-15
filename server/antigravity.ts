@@ -391,6 +391,9 @@ export class Updates {
   on(u: Record<string, unknown>) {
     switch (u.sessionUpdate) {
       case 'agent_message_chunk': {
+        // pi-acp tags extension notifications (`ctx.ui.notify`, extension errors) with `_meta.piAcp.notify`
+        // so ACP clients do not concatenate them into the assistant's reply text.
+        if ((u._meta as { piAcp?: { notify?: unknown } } | undefined)?.piAcp?.notify) return;
         const c = u.content as { type?: string; text?: string } | undefined;
         if (c?.type === 'text' && c.text) this.text += c.text;
         return;

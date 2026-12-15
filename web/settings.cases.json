@@ -71,7 +71,8 @@
         { "label": "Languages" },
         { "label": "Live text", "on": ["ios", "android"], "why": "the phone's own quick preview while you speak" }
       ] },
-      { "title": "Microphone", "on": ["web"], "why": "the phone has one microphone", "rows": [] },
+      { "title": "Shortcuts", "on": ["web"], "why": "keys on a keyboard: the desktop app and the browser", "rows": [{ "label": "Hold to talk" }, { "label": "Hands-free" }, { "label": "Voice message in a task" }] },
+      { "title": "Microphone", "on": ["web"], "why": "the phone picks the connected headset or its own microphone by itself", "rows": [] },
       { "title": "Your dictionary", "rows": [] },
       { "title": "Your snippets", "rows": [] },
       { "title": "Advanced", "rows": [
@@ -85,7 +86,7 @@
       { "title": "", "rows": [
         { "label": "Language", "on": ["web", "ios", "android"] },
         { "label": "Developer tools" },
-        { "label": "Agents may use the clipboard", "on": ["web"], "why": "later" }
+        { "label": "Agents may use the clipboard", "on": ["web", "ios", "android"] }
       ] },
       { "title": "Sidebar", "on": ["web"], "why": "the desktop sidebar and its device-local visibility settings only exist in the web and desktop apps", "rows": [
         { "label": "Later", "on": ["web"] },
@@ -143,7 +144,7 @@
       ] },
       { "title": "Connect a service", "on": ["web", "ios", "android"], "rows": [] },
       { "title": "Asks for access", "on": ["ios", "android"], "why": "approvals happen on the phone", "rows": [] },
-      { "title": "Account access now", "on": ["ios", "android"], "why": "approvals happen on the phone", "rows": [] },
+      { "title": "Account access now", "on": ["web", "ios", "android"], "rows": [] },
       { "title": "Connectors that ask you", "on": ["ios", "android"], "why": "approvals happen on the phone", "rows": [] },
       { "title": "Earlier", "on": ["ios", "android"], "why": "approvals happen on the phone", "rows": [
         { "label": "Earlier accesses" }
@@ -167,7 +168,7 @@
       { "title": "Connected password managers", "on": ["web", "ios", "android"], "rows": [] },
       { "title": "Connect a password manager", "on": ["web", "ios", "android"], "rows": [] },
       { "title": "Asks for a website login", "on": ["ios", "android"], "why": "approvals happen on the phone", "rows": [] },
-      { "title": "Website logins now", "on": ["ios", "android"], "why": "approvals happen on the phone", "rows": [] },
+      { "title": "Website logins now", "on": ["web", "ios", "android"], "rows": [] },
       { "title": "Asks for an SMS code", "on": ["ios", "android"], "why": "approvals happen on the phone", "rows": [] },
       { "title": "SMS codes", "on": ["ios", "android"], "why": "approvals happen on the phone", "rows": [] },
       { "title": "Fill in other apps", "on": ["android"], "why": "the phone's own autofill service", "rows": [] }
@@ -230,7 +231,7 @@
         { "label": "One approval on the computer lasts", "on": ["web"], "why": "the computer's own Touch ID setting; each phone has its own" }
       ] },
       { "title": "Asks for your computer", "on": ["ios", "android"], "why": "approvals happen on the phone", "rows": [] },
-      { "title": "Computer access now", "on": ["ios", "android"], "why": "approvals happen on the phone", "rows": [] },
+      { "title": "Computer access now", "on": ["web", "ios", "android"], "rows": [] },
       { "title": "Command history", "rows": [] }
     ],
     "places": [
