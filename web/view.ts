@@ -82,6 +82,12 @@ export type PeopleTask = {
 /** A standing offer of this task (or Bot) to `person` that they have not taken yet (server handover.ts). */
 export const offeredTo = (t: PeopleTask, person: string) => !!t.ownerOffer && t.ownerOffer.to === person && !t.ownerOffer.taken;
 
+/** The list a task is in for `person` (null: single-user): a teammate's task offered to them is in their Needs you,
+ *  wherever it is for its owner (archived, a reminder, working): it waits for their Take it over or No. The same in
+ *  the phone apps (`TeamRule.viewFor`, `Store.viewFor`) and the server's badge (push.ts). */
+export const viewFor = (t: ViewTask & PeopleTask, person: string | null, now = Date.now()): View =>
+  person && t.owner !== person && offeredTo(t, person) ? 'input' : viewOf(t, now);
+
 /** A task a Bot started follows the Bot's manager and team (server store.ts `followersOf`): it is theirs to watch too. */
 export const follows = (t: PeopleTask, person: string) => !!t.followers?.includes(person);
 

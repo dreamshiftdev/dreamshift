@@ -45,6 +45,13 @@ object TeamRule {
     /** A teammate's task or Bot offered to me that I have not taken yet (web/view.ts `offeredTo`). */
     fun offeredTo(t: PeopleTask, person: String): Boolean = t.offerTo == person
 
+    /** The list a task is in for me: a teammate's task offered to me is in my Needs you, wherever it is for its owner
+     *  (web/view.ts `viewFor`). */
+    fun <T> viewFor(t: T, v: Viewer, now: Double = System.currentTimeMillis().toDouble()): View where T : PeopleTask, T : ViewTask {
+        val p = v.person
+        return if (v.shared && p != null && t.owner != p && offeredTo(t, p)) View.INPUT else ViewRule.viewOf(t, now)
+    }
+
     /** Whose Bot this is: the owner and the people on its team. */
     fun inBotTeam(t: PeopleTask, person: String): Boolean =
         t.owner == null || t.owner == person || t.botTeam?.contains(person) == true

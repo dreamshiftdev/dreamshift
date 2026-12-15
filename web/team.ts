@@ -46,7 +46,8 @@ export function isMine(t: Pick<Task, 'owner'>): boolean {
 /** Things only the owner of a task may do (server/authz.ts). Reply, answer, next step, stop and resume are shared. */
 export type OwnerAction = 'archive' | 'unarchive' | 'delete' | 'rename' | 'remind' | 'schedule' | 'model' | 'place' | 'command' | 'terminal' | 'open-claude' | 'browser';
 
-export const canDo = (t: Pick<Task, 'owner'> | null | undefined, _action: OwnerAction): boolean => !t || isMine(t);
+export const canDo = (t: (Pick<Task, 'owner'> & PeopleTask) | null | undefined, action: OwnerAction): boolean =>
+  !t || isMine(t) || ((action === 'unarchive' || action === 'remind') && !!me.person && offeredTo(t, me.person));
 
 // One sentence per action (one key each, so German can order the words its own way).
 const ONLY: Record<OwnerAction, string> = {
@@ -73,8 +74,8 @@ export const nextWho = (w: Who): Who => (w === 'mine' ? 'all' : 'mine');
 /**
  * The task list for the filter. Single-user: all. "Everyone": all, also the Bots a teammate works with.
  * "Mine": only the tasks I own; a teammate's Bot only in Needs you,
- * and only when it asks me (view.ts `needsPerson`). A teammate's task or Bot offered to me (handover.ts) shows too
- * until I take it or say no: its takeover card is only for me, so Mine is where I find it.
+ * and only when it asks me (view.ts `needsPerson`). A teammate's task or Bot offered to me (handover.ts) too, until I
+ * take it or say no: its takeover card is only for me.
  */
 export const filterTasks = <T extends Pick<Task, 'owner'> & PeopleTask & ViewTask>(tasks: T[], who: Who): T[] => {
   if (!me.multiplayer || who === 'all') return tasks;

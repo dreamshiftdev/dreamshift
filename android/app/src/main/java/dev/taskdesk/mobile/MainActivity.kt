@@ -344,7 +344,7 @@ class MainActivity : ComponentActivity() {
                             // The rows as the list shows them: Pinned on top, then the segment's order.
                             val viewer = Viewer.of(listMe)
                             val shown = TeamRule.filter(listTasks, who, viewer).filter { it.id !in hiddenRows }
-                            val rows = dev.taskdesk.mobile.ui.listFor(shown, segment, workingChip = me?.workingChip == true, smartOrder = personal.smartOrder, botsOn = botsOn)
+                            val rows = dev.taskdesk.mobile.ui.listFor(shown, segment, workingChip = me?.workingChip == true, smartOrder = personal.smartOrder, botsOn = botsOn, viewer = viewer)
                             val ids = dev.taskdesk.mobile.ui.sectionsWithPins(rows, shown, segment, viewer.person ?: "").flatMap { it.rows }.map { it.second.id }.distinct()
                             PhoneKeys.step(ids, open, if (id == "tasks.next") 1 else -1)?.let { to ->
                                 newTask = false; store.setTab(Store.Tab.TASKS); store.open(to); true

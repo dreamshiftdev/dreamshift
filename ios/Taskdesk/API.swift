@@ -180,6 +180,9 @@ struct TaskItem: Codable, Identifiable, Equatable {
     var view: Section4 { view(now: Date().timeIntervalSince1970 * 1000) }
 
     func view(now: Double) -> Section4 {
+        // A teammate's task offered to me waits for my Take it over or No: in my Needs you, wherever it is for its owner
+        // (web/view.ts viewFor).
+        if let p = Host.person, owner != p, let o = ownerOffer, o.to == p, o.taken != true { return .input }
         if status == "archived" && !isWorkflow { return .archived }
         if asking != true && (busy || status == "working") { return .working }
         if let remindAt, remindAt > now { return .reminders }
@@ -924,6 +927,12 @@ struct PersonItem: Codable, Hashable, Identifiable {
 /// Saved, so an error right after the app opens already uses the right words.
 enum Host {
     private static let key = "hostIsServer"
+    /// Who I am on a shared server (GET /api/me), nil on a single-user Taskdesk: the lists put a task offered to me in
+    /// my Needs you (TaskItem.view).
+    static var person: String? {
+        get { UserDefaults.standard.string(forKey: "hostPerson") }
+        set { UserDefaults.standard.set(newValue, forKey: "hostPerson") }
+    }
     static var isServer: Bool {
         get { UserDefaults.standard.bool(forKey: key) }
         set { UserDefaults.standard.set(newValue, forKey: key) }

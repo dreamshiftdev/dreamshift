@@ -116,7 +116,7 @@ final class Store: ObservableObject {
         server = saved.tasks
         if listAt == nil { listAt = saved.at }
         // Who the app acted as when it saved the list: the list opens on Mine at once, not on everyone's tasks.
-        if me == nil, let m = saved.me { me = m; Host.isServer = m.multiplayer }
+        if me == nil, let m = saved.me { me = m; Host.isServer = m.multiplayer; Host.person = m.multiplayer ? m.person : nil }
         listIn = true
         markFetched()
         publish()
@@ -396,6 +396,7 @@ final class Store: ObservableObject {
             Pairing.deleteAllTokens()
             PwShared.clear()  // the vaults as last seen, waiting saves and the extension's server go with the last pairing
             Host.isServer = false
+            Host.person = nil
             ApprovalCenter.shared.stop()
             ApprovalCenter.shared.reset()
             pairing = nil
@@ -444,6 +445,7 @@ final class Store: ObservableObject {
             if let p = pairing, !p.isDemo, !server.isEmpty { ListCache.save(server, for: p.label, me: m) }
             if let l = m.language, let lang = Lang(rawValue: l) { L10n.shared.set(lang) }
             Host.isServer = m.multiplayer
+            Host.person = m.multiplayer ? m.person : nil
             if m.multiplayer, let list = try? await api.people() { people = Dictionary(list.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a }) }
             if m.multiplayer { await loadLogins() }
             if let p = try? await api.personalSettings(), pairing == api.pairing, p != personal { personal = p }

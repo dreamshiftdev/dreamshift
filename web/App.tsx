@@ -68,7 +68,7 @@ import { SLASH_RUN, type SlashRunDetail } from "./SlashMenu.tsx";
 import type { BotStats, ChatSummary, Link, MacPage, Place, RemindFrom, SecretsNeeds, Sidebar, SystemStatus, WhatsAppSummary } from "./api.ts";
 import { nowLine, setViewOnly } from "./api.ts";
 import { remindAtOf, whenText } from "./when.ts";
-import { archiveKey, botAway, fixedBotListed, needsYou, needsYouShown, quietAway, viewOf, type View } from "./view.ts";
+import { archiveKey, botAway, fixedBotListed, needsYou, needsYouShown, quietAway, viewFor, viewOf, type View } from "./view.ts";
 import { LinkPicker, taskLinks } from "./LinkPicker.tsx";
 import { TerminalPane } from "./TerminalLazy.tsx";
 import type { TermSpec } from "./Terminal.tsx";
@@ -2963,7 +2963,7 @@ export function App() {
     };
     for (const t of filterTasks(tasks, who)) {
       if (!match(t)) continue;
-      const v = viewOf(t, now);
+      const v = viewFor(t, mp ? myId() : null, now);
       // A Bot lives in the Bots section; between its wake-ups it leaves Workflows. Whenever it needs the person (a card,
       // a result, a problem) it shows in Needs you like every task (web/Bots.tsx).
       if (!q && botAway(t, v, !!getCaps().bots)) continue;
@@ -3909,7 +3909,7 @@ export function App() {
     const now = Date.now();
     // A conversation's session whose conversation is done in the Inbox is skipped unless a card of it waits (#1597).
     const done = doneInInbox(inboxRef.current?.threads, now);
-    const next = upNext(filterTasks(tasksRef.current, whoRef.current).filter((t) => viewOf(t, now) === "input" && (t.asking || !done.has(t.id))), from.id);
+    const next = upNext(filterTasks(tasksRef.current, whoRef.current).filter((t) => viewFor(t, isMultiplayer() ? myId() : null, now) === "input" && (t.asking || !done.has(t.id))), from.id);
     if (next && away && autoNextRef.current) {
       // Straight on to the next task; Undo (Z) brings the decided one back.
       setTab("input");

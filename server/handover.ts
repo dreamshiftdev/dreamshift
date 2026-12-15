@@ -21,6 +21,11 @@ type Fail = { error: string; status: number };
 const fail = (status: number, error: string): Fail => ({ status, error });
 /** Only a person's own click (the app, the phone): no agent, also not one acting for the person. */
 const byHand = (ctx: Ctx) => ctx.actor.kind === 'person' && !ctx.via;
+/** The recipient's own click, or an agent of one of the recipient's own tasks acting for them (the person asked it to
+ *  take the offer). An offer still needs the owner's own click, so an agent never moves a task nobody offered; and the
+ *  moved task runs nothing of the old owner's by itself (jobs pause, a reminder's follow-up ends, queued messages wait). */
+const byRecipient = (ctx: Ctx, to: string) =>
+  ctx.person === to && (byHand(ctx) || (ctx.actor.kind === 'agent' && ctx.actor.person === to));
 
 /** The owner offers the task to `to` (any server person; for a Bot, someone on its team), or takes the offer back. */
 export function handoverOffer(ctx: Ctx, task: Task, to: string): { offered: string | null } | Fail {
@@ -57,7 +62,7 @@ export function handoverOffer(ctx: Ctx, task: Task, to: string): { offered: stri
 export function declineHandover(ctx: Ctx, task: Task): { declined: true } | Fail {
   const o = task.ownerOffer;
   if (!o) return fail(400, 'This task is not offered to anyone.');
-  if (!byHand(ctx) || (ctx.person !== o.to && ctx.person !== task.owner)) return fail(403, 'Only the recipient can decline the handover; the owner can take it back.');
+  if (!(byRecipient(ctx, o.to) || (byHand(ctx) && ctx.person === task.owner))) return fail(403, 'Only the recipient can decline the handover; the owner can take it back.');
   updateTask(task.id, { ownerOffer: null });
   syncOfferCard(task.id);
   activity(task.id, 'schedule', `${getPerson(ctx.person!)?.name ?? ctx.person} said no to the handover`, { by: byOf(ctx, task.id) });
@@ -83,7 +88,7 @@ export function handoverCwd(cwd: string, from: string, to: string): string {
 export function takeHandover(ctx: Ctx, task: Task): { owner: string; cwd: string; tasks: number; later: number; waits: boolean } | Fail {
   const o = task.ownerOffer;
   if (!o || !task.owner) return fail(400, 'This task is not offered to anyone.');
-  if (!byHand(ctx) || ctx.person !== o.to) return fail(403, 'Only the person it was offered to takes it over, with their own click.');
+  if (!byRecipient(ctx, o.to)) return fail(403, 'Only the person it was offered to (or their own agent) takes it over.');
   if (o.from !== task.owner) {
     updateTask(task.id, { ownerOffer: null });
     syncOfferCard(task.id);
@@ -176,6 +181,11 @@ function moveTask(task: Task, from: string, to: string, ctx: Ctx | null): string
   // The new owner resumes them after a look.
   const at = Date.now();
   const jobs = task.workflow?.jobs;
+  // A reminder's follow-up is the old owner's instruction to the agent: like a job, it never runs as the new owner
+  // unseen. The reminder stays and brings the task back to Needs you. An archived task comes back to Needs you now:
+  // the new owner took it to work on it.
+  const followUp = !!task.remindThen?.reply;
+  const archived = task.status === 'archived' && !task.bot;
   // A place is the old owner's (their Mac): the new owner's turns run here on the server.
   const place = task.place && task.place !== MAC_PLACE && listPlaces(to).some((p) => p.id === task.place) ? task.place : undefined;
   updateTask(task.id, {
@@ -194,6 +204,8 @@ function moveTask(task: Task, from: string, to: string, ctx: Ctx | null): string
     runOn: null,
     accountPin: null,
     ...(jobs?.length ? { workflow: { jobs: jobs.map((j) => (j.paused ? j : { ...j, paused: at })) } } : {}),
+    ...(followUp ? { remindThen: null } : {}),
+    ...(archived ? { status: 'input' as const, pending: 'reply' as const, remindAt: null } : {}),
   });
   // The open to-dos of its done cards go with it to the new owner (a to-do someone else took stays theirs).
   moveCardTodos(task.id, from, to);
@@ -203,7 +215,9 @@ function moveTask(task: Task, from: string, to: string, ctx: Ctx | null): string
   // What the old owner approved for it (logins, cards, protected connectors, SMS codes, the Mac guard) ends now, and
   // their open requests close.
   endTaskApprovals(task.id);
-  const text = `${getPerson(to)?.name ?? to} took it over from ${getPerson(from)?.name ?? from}${jobs?.some((j) => !j.paused) ? '; its scheduled jobs are paused until they review them' : ''}`;
+  const paused = jobs?.some((j) => !j.paused) ? '; its scheduled jobs are paused until they review them' : '';
+  const reminder = followUp ? `; ${getPerson(from)?.name ?? from}'s reminder only brings it back to Needs you` : '';
+  const text = `${getPerson(to)?.name ?? to} took it over from ${getPerson(from)?.name ?? from}${paused}${reminder}`;
   if (ctx) activity(task.id, 'schedule', text, { by: byOf(ctx, task.id) });
   else activity(task.id, 'schedule', text);
   return cwd;

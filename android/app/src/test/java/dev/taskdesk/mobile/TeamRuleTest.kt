@@ -32,6 +32,15 @@ class TeamRuleTest {
     }
 
     @Test
+    fun offeredToMeIsInMyNeedsYou() {
+        val offered = task("o", "ana", status = "archived").copy(ownerOffer = TaskItem.OwnerOffer(to = "ben", at = 1.0))
+        assertEquals(View.INPUT, TeamRule.viewFor(offered, ben))
+        assertEquals(View.ARCHIVED, TeamRule.viewFor(offered, ana))
+        assertEquals(View.ARCHIVED, TeamRule.viewFor(offered.copy(ownerOffer = TaskItem.OwnerOffer(to = "ben", at = 1.0, taken = true)), ben))
+        assertEquals(View.ARCHIVED, TeamRule.viewFor(offered, Viewer.SINGLE))
+    }
+
+    @Test
     fun singleUserEverythingIsMine() {
         val list = listOf(task("a", "ana"), task("b", "ben"), task("c"))
         assertTrue(TeamRule.isMine(task("a", "ben"), Viewer.SINGLE))
