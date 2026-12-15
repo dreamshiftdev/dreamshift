@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import http from 'node:http';
+import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { after, beforeEach, test } from 'node:test';
@@ -23,6 +24,7 @@ const {
   parseShareHost,
   parseSharePath,
   proxyShare,
+  proxyShareUpgrade,
   resetShareCache,
   servePhoneShare,
   shareTailnetRedirect,
@@ -311,6 +313,66 @@ test('proxyShare: an upstream that breaks after the header breaks the response, 
     assert.equal(res.status, 200);
     await assert.rejects(res.text());
   } finally {
+    front.close();
+    upstream.close();
+  }
+});
+
+test('proxyShare and proxyShareUpgrade reach an upstream listening only on ::1', async () => {
+  const upstream = http.createServer((req, res) => {
+    const chunks: Buffer[] = [];
+    req.on('data', (c) => chunks.push(c));
+    req.on('end', () => {
+      res.writeHead(200, { 'content-type': 'text/plain' });
+      res.end(`${req.method} ${req.url} ${Buffer.concat(chunks).toString('utf8')}`);
+    });
+  });
+  upstream.on('upgrade', (_req, sock, head) => {
+    sock.write('HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n\r\n');
+    if (head.length) sock.write(head);
+    sock.pipe(sock);
+  });
+  await new Promise<void>((r) => upstream.listen(0, '::1', r));
+  const upPort = (upstream.address() as { port: number }).port;
+  const share = createShare({ port: upPort, label: 'Vite v6', owner: 'alice' });
+
+  const front = http.createServer((req, res) => proxyShare(req, res, share, req.url || '/', '', { prefix: false }));
+  front.on('upgrade', (req, sock, head) => proxyShareUpgrade(req, sock, head, share));
+  await new Promise<void>((r) => front.listen(0, '127.0.0.1', r));
+  const frontPort = (front.address() as { port: number }).port;
+
+  let sock: net.Socket | undefined;
+  try {
+    const res = await fetch(`http://127.0.0.1:${frontPort}/v6`, { method: 'POST', body: 'hello-v6' });
+    assert.equal(res.status, 200);
+    assert.equal(await res.text(), 'POST /v6 hello-v6');
+
+    const echoed = await new Promise<string>((resolve, reject) => {
+      sock = net.connect(frontPort, '127.0.0.1', () => {
+        sock!.write(`GET /ws HTTP/1.1\r\nHost: 127.0.0.1:${frontPort}\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n\r\n`);
+      });
+      let headDone = false;
+      let buf = '';
+      sock.on('error', reject);
+      sock.on('data', (d) => {
+        buf += d.toString('utf8');
+        if (!headDone) {
+          const end = buf.indexOf('\r\n\r\n');
+          if (end < 0) return;
+          const statusLine = buf.slice(0, end).split('\r\n')[0];
+          if (!statusLine.startsWith('HTTP/1.1 101')) return reject(new Error(`Unexpected upgrade response: ${statusLine}`));
+          headDone = true;
+          buf = buf.slice(end + 4);
+          sock!.write('ping');
+        }
+        if (headDone && buf.includes('ping')) resolve(buf);
+      });
+    });
+    assert.equal(echoed, 'ping');
+  } finally {
+    sock?.destroy();
+    front.closeAllConnections?.();
+    upstream.closeAllConnections?.();
     front.close();
     upstream.close();
   }

@@ -351,8 +351,44 @@ export function forwardHeaders(
   return out;
 }
 
+function dialLoopback(host: '127.0.0.1' | '::1', port: number, timeoutMs: number): Promise<net.Socket> {
+  return new Promise((resolve, reject) => {
+    const sock = net.connect({ host, port });
+    const cleanup = () => {
+      clearTimeout(timer);
+      sock.off('connect', onConnect);
+      sock.off('error', onError);
+    };
+    const onConnect = () => {
+      cleanup();
+      resolve(sock);
+    };
+    const onError = (err: Error) => {
+      cleanup();
+      sock.destroy();
+      reject(err);
+    };
+    const timer = setTimeout(() => {
+      onError(Object.assign(new Error('Upstream timed out'), { code: 'ETIMEDOUT' }));
+    }, timeoutMs);
+    sock.once('connect', onConnect);
+    sock.once('error', onError);
+  });
+}
+
+/** Connects to a local server on 127.0.0.1, falling back to ::1 for IPv6-only listeners (e.g. Vite). */
+async function connectLoopback(port: number, timeoutMs = 5_000): Promise<net.Socket> {
+  try {
+    return await dialLoopback('127.0.0.1', port, timeoutMs);
+  } catch (err) {
+    const code = (err as NodeJS.ErrnoException).code;
+    if (code !== 'ECONNREFUSED' && code !== 'EHOSTUNREACH' && code !== 'ENETUNREACH') throw err;
+    return dialLoopback('::1', port, timeoutMs);
+  }
+}
+
 /**
- * Proxies an authenticated HTTP request to `127.0.0.1:<share.port>`.
+ * Proxies an authenticated HTTP request to `127.0.0.1:<share.port>` (or `[::1]:<share.port>`).
  * - `prefix: false` (default on `<id>.share.*` origins): forwards paths directly at `/`.
  * - `prefix: true` (fallback `/s/<id>/`): rewrites root-relative redirects under `/s/<id>/`.
  * - `sandbox: true` (same-origin fallback on hosts without share subdomains): applies a strict CSP sandbox without
@@ -378,61 +414,80 @@ export function proxyShare(
     }
   }
   const upstreamPath = `${rest.startsWith('/') ? rest : `/${rest}`}${search}`;
-  const up = http.request(
-    {
-      hostname: '127.0.0.1',
-      port: share.port,
-      method: req.method,
-      path: upstreamPath,
-      headers: forwardHeaders(req.headers, share.port),
-      timeout: 30_000,
-    },
-    (upRes) => {
-      const headers: http.OutgoingHttpHeaders = { ...upRes.headers };
-      for (const h of HOP_BY_HOP) delete headers[h];
-      // Rewrite root-relative redirects back under /s/<id>/ when serving on the prefixed fallback path.
-      if (opts.prefix && typeof headers.location === 'string' && headers.location.startsWith('/') && !headers.location.startsWith('//')) {
-        headers.location = `${SHARE_PREFIX}${share.id}${headers.location}`;
-      }
-      if (opts.sandbox) {
-        // Same-origin fallback: isolate in an opaque origin so the page can never reach Taskdesk's /api or /ws.
-        headers['content-security-policy'] = 'sandbox allow-forms allow-scripts';
-      }
-      headers['cache-control'] = headers['cache-control'] ?? 'no-store';
-      res.writeHead(upRes.statusCode ?? 502, headers);
-      upRes.on('error', () => {
-        if (!res.destroyed) res.destroy();
-      });
-      upRes.on('close', () => {
-        if (!upRes.complete && !res.writableEnded && !res.destroyed) res.destroy();
-      });
-      upRes.pipe(res);
-    },
-  );
+  let aborted = false;
+  let up: http.ClientRequest | null = null;
+  let sock: net.Socket | null = null;
+  const abortUp = () => {
+    aborted = true;
+    up?.destroy();
+    sock?.destroy();
+  };
   req.on('error', () => {
-    up.destroy();
+    abortUp();
     if (!res.destroyed) res.destroy();
   });
   req.on('close', () => {
-    if (!req.complete) up.destroy();
+    if (!req.complete) abortUp();
   });
   res.on('close', () => {
-    if (!res.writableEnded) up.destroy();
+    if (!res.writableEnded) abortUp();
   });
-  up.on('timeout', () => up.destroy(new Error('Upstream timed out')));
-  up.on('error', () => {
-    if (res.destroyed) return;
+  const sendBadGateway = () => {
+    if (aborted || res.destroyed) return;
     if (!res.headersSent) {
       res.writeHead(502, { 'content-type': 'text/plain; charset=utf-8' });
       res.end(`Nothing is listening on port ${share.port}.`);
     } else {
       res.destroy();
     }
-  });
-  req.pipe(up);
+  };
+  void connectLoopback(share.port).then(
+    (connected) => {
+      if (aborted || res.destroyed) {
+        connected.destroy();
+        return;
+      }
+      sock = connected;
+      up = http.request(
+        {
+          createConnection: () => connected,
+          method: req.method,
+          path: upstreamPath,
+          headers: forwardHeaders(req.headers, share.port),
+          setHost: false,
+          timeout: 30_000,
+        },
+        (upRes) => {
+          const headers: http.OutgoingHttpHeaders = { ...upRes.headers };
+          for (const h of HOP_BY_HOP) delete headers[h];
+          // Rewrite root-relative redirects back under /s/<id>/ when serving on the prefixed fallback path.
+          if (opts.prefix && typeof headers.location === 'string' && headers.location.startsWith('/') && !headers.location.startsWith('//')) {
+            headers.location = `${SHARE_PREFIX}${share.id}${headers.location}`;
+          }
+          if (opts.sandbox) {
+            // Same-origin fallback: isolate in an opaque origin so the page can never reach Taskdesk's /api or /ws.
+            headers['content-security-policy'] = 'sandbox allow-forms allow-scripts';
+          }
+          headers['cache-control'] = headers['cache-control'] ?? 'no-store';
+          res.writeHead(upRes.statusCode ?? 502, headers);
+          upRes.on('error', () => {
+            if (!res.destroyed) res.destroy();
+          });
+          upRes.on('close', () => {
+            if (!upRes.complete && !res.writableEnded && !res.destroyed) res.destroy();
+          });
+          upRes.pipe(res);
+        },
+      );
+      up.on('timeout', () => up?.destroy(new Error('Upstream timed out')));
+      up.on('error', sendBadGateway);
+      req.pipe(up);
+    },
+    sendBadGateway,
+  );
 }
 
-/** Proxies a WebSocket upgrade on a per-share origin (`<id>.share.*`) to `127.0.0.1:<share.port>` (e.g. Vite HMR). */
+/** Proxies a WebSocket upgrade on a per-share origin (`<id>.share.*`) to `127.0.0.1` or `::1` (e.g. Vite HMR). */
 export function proxyShareUpgrade(
   req: http.IncomingMessage,
   socket: import('node:stream').Duplex,
@@ -457,18 +512,38 @@ export function proxyShareUpgrade(
     if (Array.isArray(v)) for (const item of v) lines.push(`${k}: ${item}`);
     else lines.push(`${k}: ${v}`);
   }
-  const up = net.connect(share.port, '127.0.0.1', () => {
-    up.write(`${lines.join('\r\n')}\r\n\r\n`);
-    if (head.length) up.write(head);
-    up.pipe(socket);
-    socket.pipe(up);
-  });
-  up.on('error', () => {
-    if (!socket.destroyed) socket.end('HTTP/1.1 502 Bad Gateway\r\nconnection: close\r\ncontent-length: 0\r\n\r\n');
-  });
-  socket.on('error', () => up.destroy());
-  socket.on('close', () => up.destroy());
-  up.on('close', () => socket.destroy());
+  let closed = false;
+  let up: net.Socket | null = null;
+  socket.pause();
+  const stop = () => {
+    closed = true;
+    up?.destroy();
+  };
+  socket.on('error', stop);
+  socket.on('close', stop);
+  void connectLoopback(share.port).then(
+    (sock) => {
+      if (closed || socket.destroyed || socket.writableEnded) {
+        sock.destroy();
+        return;
+      }
+      up = sock;
+      sock.on('error', () => {
+        if (!socket.destroyed) socket.destroy();
+      });
+      sock.on('close', () => socket.destroy());
+      sock.write(`${lines.join('\r\n')}\r\n\r\n`);
+      if (head.length) sock.write(head);
+      sock.pipe(socket);
+      socket.pipe(sock);
+      socket.resume();
+    },
+    () => {
+      if (!closed && !socket.destroyed && !socket.writableEnded) {
+        socket.end('HTTP/1.1 502 Bad Gateway\r\nconnection: close\r\ncontent-length: 0\r\n\r\n');
+      }
+    },
+  );
 }
 
 /** Where `/s/<id>/<rest>` sends a device that reached the server on its tailnet name (`*.ts.net`): the share's own
