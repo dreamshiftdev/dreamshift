@@ -70,6 +70,9 @@ final class ChatHoldTests: XCTestCase {
             row.tap()
             let line = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", chatLine)).firstMatch
             XCTAssertTrue(line.waitForExistence(timeout: 20), "the chat opened")
+            sleep(3)
+            let opened = app.staticTexts["chatScrollState"].exists ? app.staticTexts["chatScrollState"].label : "?"
+            XCTAssertTrue(opened.hasPrefix("atEnd=true"), "the chat opens at its bottom (\(args.isEmpty ? "no card" : "tall card"); \(opened))")
             let newest = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "Added it to the notes")).firstMatch
             XCTAssertTrue(newest.waitForExistence(timeout: 80), "the newest message came in")
             sleep(3)

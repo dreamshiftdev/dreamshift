@@ -398,7 +398,7 @@ struct TaskChat: View {
             #if DEBUG
             .overlay(alignment: .topLeading) {
                 // ChatHoldTests reads how the chat holds still (never shown: no size, no colour).
-                Text(verbatim: "atEnd=\(atEnd) readingCard=\(readingCard) inSight=\(cardInSight)")
+                Text(verbatim: "atEnd=\(atEnd) readingCard=\(readingCard) inSight=\(cardInSight) gap=\(Int(layout.bottomY - layout.sightLine))")
                     .font(.system(size: 1)).opacity(0.01).frame(width: 1, height: 1)
                     .accessibilityIdentifier("chatScrollState")
             }
