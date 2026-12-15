@@ -10,7 +10,6 @@
 //   and nowhere else (no log, no file). One dialog at a time; "logins-dismiss" (the iPhone answered first) closes it.
 import fs from 'node:fs';
 import os from 'node:os';
-import { displayNameHere } from './computername.ts';
 import path from 'node:path';
 import { spawn, type ChildProcess } from 'node:child_process';
 import { slugOf } from './onepass.ts';
@@ -213,7 +212,7 @@ export async function registerHere(rebind = false): Promise<{ ok: boolean; publi
   if (!hasLoginsHelper()) return { ok: false, error: 'The Touch ID helper is missing on this computer (scripts/install.sh builds it; it needs a Mac with Touch ID or a password).' };
   const r = await helper(rebind ? ['key', '--rebind'] : ['key'], null, () => {});
   if (typeof r.publicKey !== 'string') return { ok: false, error: typeof r.error === 'string' ? r.error : 'The Secure Enclave made no key.' };
-  return { ok: true, publicKey: r.publicKey, host: displayNameHere() || os.hostname().replace(/\.local$/, ''), bound: r.bound === true };
+  return { ok: true, publicKey: r.publicKey, host: os.hostname().replace(/\.local$/, ''), bound: r.bound === true };
 }
 
 export type ShareVault = { slug: string; name: string; level: 'free' | 'approval' | 'never'; keepMac: Sealed };

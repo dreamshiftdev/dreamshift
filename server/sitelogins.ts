@@ -37,6 +37,7 @@ import { type ItemChange, CHANGE_SIGNED_MS, SIGNED_MS, changeJson, changeLines, 
 export { isMacKeyText };
 import { PAUSE_MS, limited, readableVaultError } from './vaulterrors.ts';
 import { readLoginToken, writeLoginToken, deleteLoginToken } from './tokenstore.ts';
+import { pairedComputers } from './macchannel.ts';
 import { computerLabel } from '../web/device.ts';
 
 export type Tier = 'free' | 'request' | 'item';
@@ -502,7 +503,7 @@ export function registerComputerKey(person: string, input: { publicKey: unknown;
   // before several computers has none and stands for the default computer) only with `replace`: its copies go.
   // A key without a node is the one computer of before several computers: "Set up again" there (replace) swaps it.
   const before = list.find((m) => (node && m.node === node) || (!m.node && (input.node === undefined || replace)));
-  if (before && !replace) throw new Error(`${before.host} is set up for passwords already with another key. Remove it first (Settings › Passwords and keys), then set up this computer.`);
+  if (before && !replace) throw new Error(`${vaultComputerLabel(person, before)} is set up for passwords already with another key. Remove it first (Settings › Passwords and keys), then set up this computer.`);
   if (before) dropComputer(person, c, before.publicKey);
   const m: MacKey = { publicKey, host, requestedAt: now, at: now, by: 'computer', ...bound, ...computerFacts(input), ...(node ? { node } : {}) };
   c.computers = [...(c.computers ?? []), m];
@@ -1712,12 +1713,18 @@ export async function checkFreeToken(token: string, vault: string, run: OpRunner
 
 // ---------- views ----------
 
+// Keep the hostname used by older key records separate from the current display name.
+function vaultComputerLabel(person: string, m: { host: string; node?: string }) {
+  const paired = pairedComputers(person || null).find((x) => m.node ? x.id === m.node : x.primary);
+  return paired?.label ?? computerLabel({ host: m.host });
+}
+
 /** The computer the phone should link again after the security switch: its key is bound, no phone signed it yet, and
  *  the phone holds the vaults' key (without one there is nothing to link). `mac`: its computer channel id, if known. */
 export function relinkOf(person: string): { host: string; label: string; mac: string | null } | null {
   if (!phoneKeyOf(person)) return null;
   const m = computersOf(person).find((x) => x.bound === true && !x.signature);
-  return m ? { host: m.host, label: computerLabel({ host: m.host }), mac: m.node ?? null } : null;
+  return m ? { host: m.host, label: vaultComputerLabel(person, m), mac: m.node ?? null } : null;
 }
 
 /** For the person (web, setup script): vaults without tokens, the phone key's code. */
@@ -1732,7 +1739,7 @@ export function overview(person: string) {
     computers: computersOf(person).map((m) => computerView(person, m)),
     // The pairing covered a logins key the phone has not signed yet (it does so right after the pairing, Face ID): also
     // when the computer set up that key itself before (the phone then seals its own vaults to it).
-    macToAdd: c?.paired?.loginsKey && !computersOf(person).some((m) => m.publicKey === c.paired!.loginsKey && m.signature) ? { host: c.paired.host, label: computerLabel({ host: c.paired.host }) } : null,
+    macToAdd: c?.paired?.loginsKey && !computersOf(person).some((m) => m.publicKey === c.paired!.loginsKey && m.signature) ? { host: c.paired.host, label: vaultComputerLabel(person, c.paired) } : null,
     // A computer whose key is new and bound to the signed helper (the one-time security switch, web/bindswitch.ts) and
     // not linked with the phone yet: the phone apps ask on their own to link it again (one tap: the pairing, then Face ID).
     relink: relinkOf(person),
@@ -1744,7 +1751,7 @@ export function overview(person: string) {
  *  Hello after the app's dialog, `dialog` the app's dialog alone). */
 function computerView(person: string, m: MacKey) {
   const platform = m.platform ?? 'mac';
-  return { publicKey: m.publicKey, host: m.host, label: computerLabel({ host: m.host }), text: m.text ?? null, signature: m.signature ?? null, code: keyCode(m.publicKey), at: m.at ?? null, by: m.by ?? 'phone', linked: macLinked(person, m.publicKey), platform, presence: platform === 'mac' ? 'touchid' : (m.presence ?? 'dialog') };
+  return { publicKey: m.publicKey, host: m.host, label: vaultComputerLabel(person, m), text: m.text ?? null, signature: m.signature ?? null, code: keyCode(m.publicKey), at: m.at ?? null, by: m.by ?? 'phone', linked: macLinked(person, m.publicKey), platform, presence: platform === 'mac' ? 'touchid' : (m.presence ?? 'dialog') };
 }
 
 /** One vault for an answer (no token). */
