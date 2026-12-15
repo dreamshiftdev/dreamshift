@@ -1146,7 +1146,7 @@ struct AIModelsView: View {
             accounts = []
             providers = [ProviderUsage(runningTasks: 2, checkedAt: now, id: grok ? "grok-build" : kind,
                 kind: kind, name: name, agent: grok ? "grok-build" : nil, email: "alex@example.com",
-                plan: plan, ready: true, status: "Signed in",
+                plan: plan, ready: true, status: tr("Signed in"),
                 usage: [.init(group: "", window: "5h", pct: kind == "codex" ? 85 : 35, resetsAt: now + 7200000)],
                 cap: .init(fiveHour: 80), subscription: true)]
             return
