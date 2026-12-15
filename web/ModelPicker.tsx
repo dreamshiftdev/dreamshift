@@ -132,7 +132,7 @@ export function ModelPicker({
   /** Automatic's mode for this one task (Task.route.mode; none: the person's setting). With onAutoMode, the right
    *  column shows Economy, Balanced and Quality while Automatic is picked. */
   autoMode?: RouteMode;
-  onAutoMode?: (m: RouteMode) => void;
+  onAutoMode?: (m: RouteMode, was: RouteMode) => void;
 }) {
   const tr = useT();
   const providers = useMemo(() => forPlace(allProviders, place), [allProviders, place]);
@@ -218,7 +218,7 @@ export function ModelPicker({
   const shownTraits = autoCol ? { [ROUTE_MODE_ID]: autoMode ?? personMode } : validTraits(opts, traits);
   const setTrait = (id: string, v: string | boolean) => {
     if (autoCol) {
-      if (id === ROUTE_MODE_ID && typeof v === 'string') onAutoMode?.(v as RouteMode);
+      if (id === ROUTE_MODE_ID && typeof v === 'string') onAutoMode?.(v as RouteMode, autoMode ?? personMode);
       return;
     }
     const next = nextTraits(opts, shownTraits, id, v);
@@ -509,7 +509,7 @@ export function ModelTrigger({ task, align = 'end' }: { task: Task; align?: 'sta
               current={current}
               traits={task.traits}
               autoMode={task.route?.mode}
-              onAutoMode={(m) => void api.setRouteMode(task.id, m).catch(() => {})}
+              onAutoMode={(m, was) => void api.setRouteMode(task.id, m, was).catch(() => {})}
               onClose={() => setOpen(false)}
               onPick={(p, t) => {
                 if (p.provider !== current.provider || p.model !== current.model) void api.setModel(task.id, p.provider, p.model).catch(() => {});
