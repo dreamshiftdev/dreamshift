@@ -145,7 +145,7 @@ export type Task = {
   /** Hidden until this time, then back in Needs you. */
   remindAt?: number | null;
   /** When the reminder is due the agent goes on with this reply (a "remind" step or option of a card). */
-  remindThen?: { reply: string; askId?: string } | null;
+  remindThen?: { reply: string; askId?: string; by?: string } | null;
   /** Recurring runs Taskdesk starts in this session. */
   workflow?: { jobs: WorkflowJob[] } | null;
   /** A Bot (server/bots.ts, docs/bots.md): a task with a job instead of an end. */
