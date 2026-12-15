@@ -472,6 +472,7 @@ export function NewSession({ onCancel, onStart, waiting, onTake, developer = tru
   // Repeat (web/repeat.ts): a chip in both rows, folders (Developer) and projects.
   const repeatChip = !privateOn && (
                 <PickPopover
+                  below
                   open={picker === 'repeat'}
                   onOpenChange={(o) => (o ? setPicker('repeat') : closePicker())}
                   label={tr('Repeat')}
@@ -549,6 +550,7 @@ export function NewSession({ onCancel, onStart, waiting, onTake, developer = tru
                   the row stays one line however many projects there are. Its last row makes a new project. */}
               {newProject === null ? (
                 <PickPopover
+                  below
                   open={picker === 'project'}
                   onOpenChange={(o) => (o ? setPicker('project') : closePicker())}
                   label={tr('Project')}
@@ -689,6 +691,7 @@ export function NewSession({ onCancel, onStart, waiting, onTake, developer = tru
                   </IconButton>
                   {!incognito && developer && (
                     <PickPopover
+                      below
                       open={picker === 'folder'}
                       onOpenChange={(o) => (o ? setPicker('folder') : closePicker())}
                       frame={frame}
@@ -725,6 +728,7 @@ export function NewSession({ onCancel, onStart, waiting, onTake, developer = tru
                 <span className="bar-right">
                   {!privateOn && !incognito && developer && places && places.length > 1 && (
                     <PickPopover
+                      below
                       open={picker === 'place'}
                       onOpenChange={(o) => (o ? setPicker('place') : closePicker())}
                       frame={frame}
@@ -753,6 +757,7 @@ export function NewSession({ onCancel, onStart, waiting, onTake, developer = tru
                   {/* Developer off: every task on the default (Automatic); the model picker is Developer detail. */}
                   {developer && (
                     <PickPopover
+                      below
                       open={picker === 'model'}
                       onOpenChange={(o) => (o ? setPicker('model') : closePicker())}
                       frame={frame}
