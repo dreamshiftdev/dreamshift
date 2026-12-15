@@ -2,7 +2,7 @@
 // iPhone's Settings. Left the sections, right the open one. The heavy sections are the existing dialogs
 // (accounts, connectors, Your Mac, places, iPhone pairing, Taskdesk Chrome), drawn inside <Embedded> so they keep
 // their own state and calls; App passes them in `panes`. The small switches live here and call App's toggles.
-import { ariaKeys } from "./keys.ts";
+import { ariaKeys, keyText } from "./keys.ts";
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from "react";
 import { t as tt, useT } from "./i18n.ts";
 import { api, type ProfilePicture } from "./api.ts";
@@ -11,7 +11,6 @@ import { isMultiplayer, myId } from "./team.ts";
 import { forgetLinkChoice, linkChoice, rememberLinkChoice, type LinkHow } from "./links.ts";
 import { canNotify } from "./notify.ts";
 import { ensureWebPush, stopWebPush, webPushPossible } from "./webpush.ts";
-import { NOTIFY_KINDS, withKind } from "./notifykinds.ts";
 import { I } from "./icons.tsx";
 import { Embedded, keyAway } from "./surface.tsx";
 import { catalogEntries, findRow, hitWhere, markParts, searchSettings, settingsRows, type SearchCtx } from "./settingssearch.ts";
@@ -493,12 +492,12 @@ export function Settings({
                   onMouseEnter={() => onPreload?.(s.id)}
                   onFocus={() => onPreload?.(s.id)}
                   onClick={() => pick(s.id)}
-                  tip={s.keys ? `${tr(s.label)} · ${s.keys}` : undefined}
+                  tip={s.keys ? `${tr(s.label)} · ${keyText(s.keys)}` : undefined}
                 >
                   <Tile id={s.id} group={s.group} />
                   <span className="settings-item-label">{tr(s.label)}</span>
                   {s.state && <span className={`settings-item-state ${s.warn ? "warn" : ""}`}>{tr(s.state)}</span>}
-                  {s.keys && !s.state && <span className="settings-item-keys" aria-hidden="true">{s.keys}</span>}
+                  {s.keys && !s.state && <span className="settings-item-keys" aria-hidden="true">{keyText(s.keys)}</span>}
                 </Button>
               ))}
             </div>
@@ -714,7 +713,7 @@ export function LinkWhere() {
   };
   const opts: [LinkHow | null, string][] = [
     [null, "Ask each time"],
-    ["app", "Preview"],
+    ["app", "Local browser (integrated)"],
     ["server", "Server browser"],
     ["here", "Standard Browser on Device"],
   ];
@@ -769,13 +768,9 @@ export function BrowserNotify({ onChange }: { onChange: (on: boolean) => void })
 
 /** Web Push of this browser (web/webpush.ts): notifications also with no Taskdesk tab open. Shown once the browser's
  *  notifications are on. */
-export function WebPushRow({ onEndpoint }: { /** this browser's subscription as it changes (null: none) */ onEndpoint?: (endpoint: string | null) => void } = {}) {
+export function WebPushRow() {
   const tr = useT();
-  const [endpoint, setEndpointHere] = useState<string | null | undefined>(undefined);
-  const setEndpoint = (ep: string | null) => {
-    setEndpointHere(ep);
-    onEndpoint?.(ep);
-  };
+  const [endpoint, setEndpoint] = useState<string | null | undefined>(undefined);
   // A short state ("Sending…") shows as text; a failure as a warning sign with the reason on hover, so the row keeps
   // one line and its button stays on the right.
   const [note, setNote] = useState<{ text: string; warn?: boolean } | null>(null);
@@ -832,46 +827,6 @@ export function WebPushRow({ onEndpoint }: { /** this browser's subscription as 
         </Button>
       )}
     </SetRow>
-  );
-}
-
-/** What reaches this browser (like the phones' Settings › Notifications): one switch per kind of notification
- *  (web/notifykinds.ts, server/push.ts `wants`), kept by the server with this browser's Web Push subscription, so each
- *  browser has its own. Shown only while this browser has a subscription. */
-export function WebPushKinds({ endpoint }: { endpoint: string }) {
-  const tr = useT();
-  const [off, setOff] = useState<string[] | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  useEffect(() => {
-    let live = true;
-    api
-      .webPush(endpoint)
-      .then((r) => live && setOff(r.off ?? []))
-      .catch((e) => live && setError((e as Error).message));
-    return () => {
-      live = false;
-    };
-  }, [endpoint]);
-  const flip = (id: string, on: boolean) => {
-    if (!off) return;
-    const before = off;
-    const next = withKind(off, id, on);
-    setOff(next);
-    setError(null);
-    api
-      .webPushKinds(endpoint, next)
-      .then((r) => setOff(r.off))
-      .catch((e) => {
-        setOff(before);
-        setError((e as Error).message);
-      });
-  };
-  return (
-    <SetGroup title={tr("What reaches this device")} foot={error ?? tr("What you turn off still waits in the app. This browser only.")}>
-      {NOTIFY_KINDS.map((k) => (
-        <SetSwitch key={k.id} label={k.title} tip={k.detail} on={!!off && !off.includes(k.id)} disabled={!off} onChange={(on) => flip(k.id, on)} />
-      ))}
-    </SetGroup>
   );
 }
 

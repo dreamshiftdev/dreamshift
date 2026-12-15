@@ -85,7 +85,7 @@ const DE = {
   'Search Tasks': 'Aufgaben suchen',
   'To-dos': 'To-dos',
   'Details Panel': 'Detailbereich',
-  Preview: 'Vorschau',
+  'Local Browser': 'Lokaler Browser',
   'Private Chats (Only This Computer)': 'Private Chats (nur dieser Computer)',
   'Report a Bug…': 'Fehler melden …',
   'Taskdesk · Private': 'Taskdesk · Privat',

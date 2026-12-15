@@ -4,7 +4,7 @@ import { withFace } from "./botface.ts";
 import { BotFace, parseFace } from "./BotFace.tsx";
 import { deferSend, keptKey, RefChips, useAttachments } from "./Attach.tsx";
 import { dropRef, goneRefs, imageRef, insertRef, refParts, splitAttachments } from "./imagerefs.ts";
-import { DictationState, useDictationBox, useVoice, VoiceBar, VoiceError, VoiceHead, VoiceLive, VoiceMic, VOICE_CANCEL, VOICE_RETRY, isVoiceCancelKey, isVoiceKey, isVoiceRetryKey } from "./Voice.tsx";
+import { DictationState, useDictationBox, useVoice, VoiceBar, VoiceError, VoiceHead, VoiceLive, VoiceMic, VOICE_CANCEL, VOICE_RETRY, isVoiceCancelKey, isVoiceRetryKey } from "./Voice.tsx";
 import { around, dictate, takeWorking, type Dictated } from "./voicetext.ts";
 import { cancelableVoice, retryableVoice, type Recording } from "./voice.ts";
 import { Fragment, useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
@@ -44,6 +44,7 @@ import { appPage, linkChoice, openExternal, openLink, openLinkAs, previewLink, s
 import { LinkChoicePopup } from "./LinkChoice.tsx";
 import { Lightbox, isVideo, mediaSrc } from "./Lightbox.tsx";
 import { useModels } from "./Models.tsx";
+import { providerOf } from "./provideraccount.ts";
 import { creditBalance, creditFallbacks, freeFallbacks } from "./defaultModel.ts";
 import { Md, ago, duration, kTok, tildify } from "./md.tsx";
 import { MacCmd, NotRun, SiteLoginRequests } from "./Mac.tsx";
@@ -73,8 +74,7 @@ import { DROP_QUOTE, QUOTE_MSG, QUOTE_SELECTION, excerptOf, excerptOfEvent, sour
 /** Tooltip for an owner-only button: its own text, or (a teammate's task) who may use it. */
 const tipFor = (task: Task, action: OwnerAction, tip: string) => (canDo(task, action) ? tip : onlyText(task, action));
 
-import { foldItems, toItems, type ChatItem, type Ev, type Item } from "./chatitems.ts";
-import { foldLabel, type ChatSteps } from "./turnfold.ts";
+import { toItems, type Ev, type Item } from "./chatitems.ts";
 import { ToolGroup } from "./ToolSteps.tsx";
 import { FIRST_PAINT, MORE, countFor, firstId, grownInFront, liveCount, moreCount, openCount, rowOf, wantsMore } from "./chatwindow.ts";
 import { useOlder } from "./eventstore.ts";
@@ -89,7 +89,7 @@ function explainText(text: string): string {
   return m ? translate(getLang(), "Explain “{text}”", { text: m[1] }) : translate(getLang(), "Explain");
 }
 
-const itemKey = (it: ChatItem) => (it.type === "event" ? it.ev.id : it.id);
+const itemKey = (it: Item) => (it.type === "tools" ? it.id : it.ev.id);
 /** Kinds of rows an older copy may stand in for (cachedRows): they show only their own event. */
 const REUSABLE = new Set(["assistant", "user", "status", "activity", "compact", "slash", "error", "orchestrator"]);
 
@@ -160,7 +160,7 @@ const mediaLoaded = () => window.dispatchEvent(new Event("taskdesk:media"));
 const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]!);
 
 /** The body with each "[image #n]" of an attached image as a chip (its thumbnail and label; a click opens it). An image
- *  that is an element picked in the preview (`picks`) reads as that element: its name next to the screenshot. */
+ *  that is an element picked in the local browser (`picks`) reads as that element: its name next to the screenshot. */
 // The pick icon of icons.tsx as markup (the chips are HTML inside Md): an element, not an image, at a glance.
 const PICK_SVG = '<svg class="pick-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 3H5a2 2 0 0 0-2 2v4M3 13v2M13 3h2M19 3a2 2 0 0 1 2 2v2M3 19a2 2 0 0 0 2 2h4"/><path d="M12 12l3.6 9 1.4-3.9 3.9-1.4z"/></svg>';
 
@@ -173,7 +173,7 @@ function withRefChips(body: string, refs: Map<number, string>, picks: Map<number
       if (!f) return `[image #${p.n}]`;
       const pick = picks.get(p.n);
       if (pick) {
-        const tip = esc(`${translate(getLang(), "Element from the preview: {selector}", { selector: pick.selector || pick.what })}${pick.source ? ` · ${pick.source}` : ""} · ${translate(getLang(), "Click to see it")}`);
+        const tip = esc(`${translate(getLang(), "Element from the local browser: {selector}", { selector: pick.selector || pick.what })}${pick.source ? ` · ${pick.source}` : ""} · ${translate(getLang(), "Click to see it")}`);
         return `<span class="img-ref pick-ref" data-n="${p.n}" data-tip="${tip}">${PICK_SVG}${esc(pickName(pick.selector || pick.what))}</span>`;
       }
       return `<span class="img-ref" data-n="${p.n}" data-tip="${esc(translate(getLang(), "Open image #{n}", { n: p.n }))}"><img src="${mediaSrc(f)}" alt="">${esc(translate(getLang(), "image #{n}", { n: p.n }))}</span>`;
@@ -261,7 +261,7 @@ function AgentCites({ ev, events, onJump }: { ev: ChatEvent & { text: string }; 
   );
 }
 
-/** The elements a message picked in the preview: one row each (its image number, the element, where it is written). */
+/** The elements a message picked in the local browser: one row each (its image number, the element, where it is written). */
 function PickedList({ picks }: { picks: PickedShown[] }) {
   const tr = useT();
   return (
@@ -282,7 +282,7 @@ function PickedList({ picks }: { picks: PickedShown[] }) {
 function UserMsg({ text, author, label, voice, onVoiceRetry, onVoiceCancel, children, onQuote, quoteSource }: { text: string; author?: string; label?: string; voice?: VoiceMeta; onVoiceRetry?: () => Promise<unknown>; onVoiceCancel?: () => Promise<unknown>; children?: ReactNode; onQuote?: (q: Quote) => void; quoteSource?: (q: Quote) => string | undefined }) {
   useT(); // re-render on a language change (the image chips' texts)
   const { body: withPicks, files, refs } = splitAttachments(text);
-  // Elements picked in the preview (picker.ts): a short list under the text, never the block the agent reads.
+  // Elements picked in the local browser (picker.ts): a short list under the text, never the block the agent reads.
   const { body: whole, picks } = splitPicks(withPicks);
   // A reply to an earlier message (quote.ts): the quote shows as a block above the text; a click jumps to that message.
   const { quote, body: rest } = splitQuote(whole);
@@ -305,7 +305,7 @@ function UserMsg({ text, author, label, voice, onVoiceRetry, onVoiceCancel, chil
     (e.currentTarget.parentElement?.querySelectorAll<HTMLElement>(".media-tiles > .media-tile")[i])?.click();
   };
   const other = files.filter((f) => !media.includes(f) && !shots.has(f));
-  // A teammate's message reads like the agent's (no bubble, a small name above); only my own keeps the bubble.
+  // A teammate's message is a bubble too, on the left with a small name on top (mine stay on the right).
   const fromOther = !!author && author !== myId();
   // Dictated text sent before it was ready (voicetext.ts): a plain message, "Transcribing…" until the text is there.
   // While it is written down it looks like a voice message (mic, wave, "Transcribing…", lines where the text comes);
@@ -404,7 +404,7 @@ function SharpImg({ src, alt, onOpen }: { src: string; alt: string; onOpen: (fro
 }
 
 /** `tiles`: the person's own attachments, a row of small previews (like the composer's) instead of full-width ones.
- * `picked`: the message has elements from the preview; their screenshots (element-<n>.png) show whole, not cut. */
+ * `picked`: the message has elements from the local browser; their screenshots (element-<n>.png) show whole, not cut. */
 /** `captions`: a caption per file instead of its name (a decision stack card's "Before" / "After"); with two or more
  *  they stand side by side where there is room. */
 export function MediaList({ paths, tiles, picked, captions }: { paths: string[]; tiles?: boolean; picked?: boolean; captions?: string[] }) {
@@ -604,7 +604,9 @@ export function combineReplies(replies: string[]): string {
   return replies.length === 1 ? replies[0] : `I pick several of the options:\n${replies.map((r) => `- ${r}`).join("\n")}`;
 }
 
-export function PickBox({ on, n, keys, onToggle }: { on: boolean; n: number; keys: boolean; onToggle: () => void }) {
+/** The tick box next to an option or a next step. Its name says which one it ticks (`label`): a screen reader moves
+ *  from box to box and would otherwise hear the same sentence at each. */
+export function PickBox({ on, n, keys, label, onToggle }: { on: boolean; n: number; keys: boolean; label: string; onToggle: () => void }) {
   const tr = useT();
   return (
     <Checkbox
@@ -612,7 +614,7 @@ export function PickBox({ on, n, keys, onToggle }: { on: boolean; n: number; key
       checked={on}
       onCheckedChange={onToggle}
       data-tip={`${tr("Pick several, then send them together")}${keys && n <= 9 ? ` · ⇧${n}` : ""}`}
-      aria-label={tr("Pick several, then send them together")}
+      aria-label={tr("Pick “{label}”", { label })}
     />
   );
 }
@@ -631,11 +633,12 @@ export function useExplainKey(keys: boolean, onExplain: (i: number) => void) {
   }, [keys, onExplain]);
 }
 
-export function ExplainBtn({ n, keys, what, asked, onExplain }: { n: number; keys: boolean; what: "option" | "next step"; asked: boolean; onExplain: () => void }) {
+/** `label` names the option or step in the button's accessible name, like the tick box next to it (PickBox). */
+export function ExplainBtn({ n, keys, what, label, asked, onExplain }: { n: number; keys: boolean; what: "option" | "next step"; label: string; asked: boolean; onExplain: () => void }) {
   const tr = useT();
   const tip = `${asked ? tr("Ask again. The answers show under it") : what === "option" ? tr("Ask about this option before you decide. Nothing is picked") : tr("Ask about this next step before you decide. Nothing is picked")}${keys && n <= 9 ? ` · ⌥${n}` : ""}`;
   return (
-    <IconButton className={`opt-explain${asked ? " asked" : ""}`} onClick={onExplain} tip={tip} label={what === "option" ? tr("Ask about this option") : tr("Ask about this next step")}>
+    <IconButton className={`opt-explain${asked ? " asked" : ""}`} onClick={onExplain} tip={tip} label={what === "option" ? tr("Ask about the option “{label}”", { label }) : tr("Ask about the next step “{label}”", { label })}>
       <I.question />
     </IconButton>
   );
@@ -998,7 +1001,7 @@ function PageCard({ ev }: { ev: Ev<"activity"> }) {
       <span className="pgc-main">
         <span className="pgc-title">{ev.label || host}</span>
         <span className="pgc-sub">
-          {ev.where === "browser" ? tr("{host}, opened in the browser", { host }) : tr("{host}, opened in the preview", { host })} · {actTime(ev.at)}
+          {ev.where === "browser" ? tr("{host}, opened in the browser", { host }) : tr("{host}, opened in the local browser", { host })} · {actTime(ev.at)}
         </span>
       </span>
       {url && (
@@ -1054,24 +1057,6 @@ function ActivityRow({ ev, onOpenTask, taskId, events }: { ev: Ev<"activity">; o
         {actTime(ev.at)}
       </time>
     </div>
-  );
-}
-
-/** A finished turn as one line, "Worked for 2m 3s" (web/turnfold.ts): its steps and the texts before its answer,
- *  shown again on a click. */
-function TurnFold({ turn, children }: { turn: Extract<ChatItem, { type: "turn" }>; children: (items: Item[]) => ReactNode }) {
-  const tr = useT();
-  const [open, setOpen] = useState(false);
-  return (
-    <Collapsible open={open} onOpenChange={setOpen} className={`tgroup turn-fold ${open ? "open" : ""}`}>
-      <CollapsibleTrigger className="tgroup-line">
-        <span>{foldLabel(turn, tr)}</span>
-        <span className="chev">
-          <I.chevron />
-        </span>
-      </CollapsibleTrigger>
-      <CollapsibleContent className="tgroup-body turn-fold-body">{open && children(turn.items)}</CollapsibleContent>
-    </Collapsible>
   );
 }
 
@@ -1474,8 +1459,6 @@ export function Chat(props: {
   /** Loads the next older page of a chat loaded in part (App.tsx loadOlder); `all`: every page. */
   onOlder?: (all?: boolean) => Promise<void>;
   setupSession?: boolean;
-  /** "Steps in the chat" (web/turnfold.ts): fold finished turns, show all steps or hide steps. */
-  stepsMode?: ChatSteps;
   info: GitInfo | null;
   panelOpen: boolean;
   composerRef: React.RefObject<HTMLTextAreaElement | null>;
@@ -1506,6 +1489,8 @@ export function Chat(props: {
   onDiscardUnsent?: (eventId: string) => string | null;
   onArchive: () => void;
   onUndo: () => void;
+  /** Close a decision stack (Dock.tsx `onCloseStack`). */
+  onCloseStack: (stackId: string) => Promise<unknown>;
   /** Phone width: the chat is a page of its own; this goes back to the list (the back chevron). */
   onBack?: () => void;
   /** `note`: the reply box's text along with the step ("option + note"). */
@@ -1579,7 +1564,7 @@ export function Chat(props: {
   const creditOffers = useMemo(() => (canSwitchModel ? creditFallbacks(providers, task.provider, undefined, awayPlace) : []), [canSwitchModel, providers, task.provider, awayPlace]);
   const fallbackOffers = freeOffers.length > 0 ? freeOffers : creditOffers;
   const currentProviderName = useMemo(
-    () => providers.find((p) => p.id === (task.provider || "claude"))?.name ?? (task.provider || "Claude"),
+    () => providerOf(task.provider, providers)?.name ?? (task.provider || "Claude"),
     [providers, task.provider],
   );
   const [draft, setDraft] = useState(() => {
@@ -1636,10 +1621,7 @@ export function Chat(props: {
 
 
   // One stream: every event shows in the chat where it happened, also the person's questions and the agent's answers.
-  // A setup session shows every step; else the person's "Steps in the chat" (a finished turn folds, or no steps).
-  const stepsMode: ChatSteps = props.setupSession ? "all" : (props.stepsMode ?? "fold");
-  const liveTurn = task.busy || task.status === "working";
-  const items = useMemo(() => foldItems(toItems(events ?? []), { mode: stepsMode, live: liveTurn, liveSince: task.turnStartedAt }), [events, stepsMode, liveTurn, task.turnStartedAt]);
+  const items = useMemo(() => toItems(events ?? []), [events]);
   // The "New" divider (web/newmark.ts): fixed at what was new when the chat opened; the time is saved on leaving.
   const [seenAtOpen] = useState(() => readSeen(task.id));
   const markKey = useMemo(() => {
@@ -2136,7 +2118,7 @@ export function Chat(props: {
     window.addEventListener(PICK_NOTE_EVENT, on);
     return () => window.removeEventListener(PICK_NOTE_EVENT, on);
   }, [task.id, commentPick, onOpenComposer]); // eslint-disable-line react-hooks/exhaustive-deps
-  // A screenshot from the preview or the server browser ("Attach to chat"): an image chip like a pasted one.
+  // A screenshot from the local browser or the server browser ("Attach to chat"): an image chip like a pasted one.
   useEffect(() => {
     const on = (e: Event) => {
       const d = (e as CustomEvent<ShotDetail>).detail;
@@ -2189,13 +2171,13 @@ export function Chat(props: {
     );
   };
 
-  // Dictation (voicetext.ts): the mic (or ⌃⌥R) records; stopping it (mic, ✓, ⌃⌥R) puts the text into the box at the
+  // Dictation (voicetext.ts): the mic records; stopping it (mic, ✓, ↵) puts the text into the box at the
   // cursor once it is written down. Send (↵) while recording or transcribing sends the box with the text when it is ready.
   const toBox = (rec: Recording | null) => {
     const el = composerRef.current;
     if (rec) dictate(task.id, rec, around(el, document.activeElement === el));
   };
-  const voice = useVoice(toBox);
+  const voice = useVoice(task.id, toBox, { label: task.title });
   const dictation = useDictationBox(task.id, composerRef, setDraft);
   const liveText = [dictation.preview, voice.live].map((s) => s.trim()).filter(Boolean).join(" ");
   // Only files, and an upload failed: they are back in the box, the error shows (#2971).
@@ -2211,7 +2193,6 @@ export function Chat(props: {
   };
   const voiceRef = useRef(voice);
   voiceRef.current = voice;
-  // ⌃⌥R anywhere in the chat: open the reply box and record; again: send.
   useEffect(() => {
     const on = (e: KeyboardEvent) => {
       if (!mine()) return;
@@ -2222,13 +2203,7 @@ export function Chat(props: {
         e.stopPropagation();
         if (e.key === "Enter") v.toggle();
         else v.cancel();
-        return;
       }
-      if (!isVoiceKey(e) || !voiceRef.current.available) return;
-      e.preventDefault();
-      e.stopPropagation();
-      if (!composing) onOpenComposer();
-      voiceRef.current.toggle();
     };
     // ⌘K "Record a voice message".
     const fromPalette = () => {
@@ -2243,10 +2218,15 @@ export function Chat(props: {
       window.removeEventListener("taskdesk:voice", fromPalette);
     };
   }, [composing, onOpenComposer]);
-  // The box closed (esc, another task): the recording goes, also one whose mic is still opening.
+  // A recording is never stopped by the box closing or this chat going away (recorder.ts): only the person stops it.
+  // Back on its task, the box opens again with its recording bar (the app's recording pill showed it meanwhile).
+  // After App's own reset for a newly selected task (its effects run after this one).
   useEffect(() => {
-    if (!composing) voiceRef.current.cancel();
-  }, [composing]);
+    const t = setTimeout(() => {
+      if (voiceRef.current.recording && !composingNow.current) onOpenComposer();
+    }, 0);
+    return () => clearTimeout(t);
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   const send = async () => {
     // Offline (view only): the reply box still takes text, kept as this task's draft; it goes out only when the
@@ -2398,7 +2378,8 @@ export function Chat(props: {
   useEffect(() => {
     const before = cardBefore.current;
     cardBefore.current = openCard;
-    if (!letGoOfBox(before, openCard, draft)) return;
+    // A recording or a text still being written down holds the box like typed text: the card never takes it (#3590).
+    if (!letGoOfBox(before, openCard, draft, voiceRef.current.recording || dictation.working > 0)) return;
     keepTimers.current.forEach(clearTimeout);
     keepTimers.current = [];
     if (document.activeElement === composerRef.current) composerRef.current?.blur();
@@ -2472,7 +2453,7 @@ export function Chat(props: {
     editQueued, cancelQueued, jumpToQuote, react, scrollToEvent, sendNow, startQuote, fork,
     onCommand: props.onCommand, onRetryUnsent: props.onRetryUnsent, onArchive: props.onArchive, onOpenTask: props.onOpenTask,
   };
-  const withMark = (it: ChatItem): ReactNode =>
+  const withMark = (it: Item): ReactNode =>
     !props.setupSession && itemKey(it) === markKey ? (
       <Fragment key={`new-${itemKey(it)}`}>
         <div className="new-mark" role="separator" aria-label={tr("New since you last looked")}>
@@ -2483,8 +2464,7 @@ export function Chat(props: {
     ) : (
       renderItem(it)
     );
-  const renderItem = (it: ChatItem): ReactNode => {
-  if (it.type === "turn") return <TurnFold key={it.id} turn={it}>{(inner) => inner.map(renderItem)}</TurnFold>;
+  const renderItem = (it: Item): ReactNode => {
   if (it.type === "tools")
     return (
       <ToolGroup
@@ -2665,7 +2645,7 @@ export function Chat(props: {
     () =>
       cachedRows(rowCache.current, shown, withMark, {
         slow: [task.id, markKey, props.setupSession, canReact, replyArchiveId, dock.done?.id, tr, !!runBlock, !!props.onOpenTask],
-        keep: (it) => it.type !== "event" || (REUSABLE.has(it.ev.kind) && !(it.ev as { queued?: boolean }).queued && !(it.ev as { local?: boolean }).local && !replies[it.ev.id] && !byMsg.has(it.ev.id)),
+        keep: (it) => it.type === "tools" || (REUSABLE.has(it.ev.kind) && !(it.ev as { queued?: boolean }).queued && !(it.ev as { local?: boolean }).local && !replies[it.ev.id] && !byMsg.has(it.ev.id)),
         // A row reads whether its own message was a pick and whether it can be quoted: part of its stamp, so a new
         // message redraws only the rows whose state changed (a joined key of all ids threw the whole cache away).
         stamp: (it) => (it.type === "event" ? `${it.ev.kind === "assistant" ? ago(it.ev.at) : ""}|${picks.has(it.ev.id) ? 1 : 0}${quoteIds.has(it.ev.id) ? 1 : 0}` : ""),
@@ -2827,11 +2807,11 @@ export function Chat(props: {
             <Chip
               className="chip chip-link preview-chip"
               onClick={props.onReopenPreview}
-              data-tip={tr("Open the preview again · V")}
-              aria-label={tr("Open the preview again")}
+              data-tip={tr("Open the local browser again · V")}
+              aria-label={tr("Open the local browser again")}
             >
               <I.artifact />
-              <span className="chip-text">{props.closedPreview.label || tr("Preview")}</span>
+              <span className="chip-text">{props.closedPreview.label || tr("Local browser")}</span>
             </Chip>
           )}
           {/* Later and Archive stay one click away when the quick actions are hidden (a narrow header, a phone): an idle
@@ -2969,6 +2949,7 @@ export function Chat(props: {
               onRemind={props.onRemind}
               onArchive={props.onArchive}
               onUndo={props.onUndo}
+              onCloseStack={props.onCloseStack}
               onNext={(i, note) => {
                 if (note) {
                   setDraft("");

@@ -22,9 +22,9 @@ import { listAccounts } from '../accounts.ts';
 import { folders, gitInfoAs } from './system.ts';
 import { FileError, allFiles, changesOf, grepFiles, readPath, writePath } from '../taskfiles.ts';
 import { jobZone, personZone, timeLabel, zoneOrNull } from '../cronzone.ts';
-import { askSmall, nextCron, stateFileOf, cancelQueued, runJobNow, sendNow, setTaskRouteMode, forkAt, handoverNote, laterTitle, renameForLater, rewind, rewindPreview, retryVoiceMessage, cancelVoiceMessage, send, startHeld, stop, isRunning, summarize, transcript, HANDOVER_CHARS, backOf } from '../runner.ts';
+import { askSmall, nextCron, stateFileOf, cancelQueued, runJobNow, sendNow, setTaskRouteMode, forkAt, handoverNote, laterTitle, renameForLater, rewind, rewindPreview, retryVoiceMessage, cancelVoiceMessage, send, startHeld, stop, takeUnread, isRunning, summarize, transcript, HANDOVER_CHARS, backOf } from '../runner.ts';
 import { ownerName } from '../tools.ts';
-import { elsewhereProblem, engineOf, getProvider, runsElsewhere, inferProvider, listProviders, providerModels, providerStatus, label as modelLabel } from '../providers.ts';
+import { baseIdOf, elsewhereProblem, engineOf, getProvider, runsElsewhere, inferProvider, listProviders, providerModels, providerStatus, label as modelLabel } from '../providers.ts';
 import { hubName, isServer } from '../mode.ts';
 import { unsupported } from '../engines.ts';
 import { autoStart, defaultProvider, looksReady, subscriptionOf } from '../modelready.ts';
@@ -174,16 +174,13 @@ function sideFirstMessage(task: Task, typed: string, voiceId?: string) {
   void (voiceId ? voicePrompt(task.id, typed, voiceId) : Promise.resolve()).then(() => summarize(task.id));
 }
 
-/** Archive and Merge put a task's open side chats away with it; unarchive (or undo) brings back the ones it put away. */
-export function archiveSideChats(main: Task, on: boolean) {
+/** Archive and Merge put a task's open side chats away with it. Bringing them back is `updateTask`'s: it does it
+ *  whenever the main task leaves Archive. */
+export function archiveSideChats(main: Task) {
   for (const s of listTasks()) {
-    if (s.sideOf !== main.id) continue;
-    if (on && s.status !== 'archived') {
-      stop(s.id);
-      updateTask(s.id, { status: 'archived', pending: null, remindAt: null });
-    } else if (!on && s.status === 'archived' && main.archivedAt && (s.archivedAt ?? 0) >= main.archivedAt) {
-      updateTask(s.id, { status: 'input', pending: null });
-    }
+    if (s.sideOf !== main.id || s.status === 'archived') continue;
+    stop(s.id);
+    updateTask(s.id, { status: 'archived', pending: null, remindAt: null });
   }
 }
 
@@ -732,11 +729,12 @@ async function answerProposal(ctx: Ctx, task: Task, card: AskEv, choice: string,
     }
     patchEvent(task.id, card.id, { answered: true });
     // This task hands over and is archived with its chat and side chats; the other one goes on with both.
-    const message = mergeMessage(task, into);
+    // Stop first: what its agent had not read yet waits in the task then, and goes along.
     stop(task.id);
+    const message = mergeMessage(task, into, undefined, takeUnread(task.id));
     activity(task.id, 'merge', 'Merged into', { ref: refOf(into.id) });
     updateTask(task.id, { status: 'archived', pending: null, remindAt: null, workflow: null });
-    archiveSideChats(task, true);
+    archiveSideChats(task);
     activity(into.id, 'merge', 'Merged in', { ref: refOf(task.id) });
     // Archive no longer stops a workflow: its schedule goes with the chat into the other task.
     if (jobs.length) {
@@ -1177,12 +1175,13 @@ export function register(router: Router) {
             return json(res, r.status, r.body);
           }
           const text = withNote(picked, note);
-          if (task.status === 'archived' || task.remindAt) updateTask(task.id, { status: task.status === 'archived' ? 'input' : task.status, remindAt: null });
           const by = byOf(ctx, task.id);
           if (by.foreign && task.incognito) return json(res, 400, { error: 'An incognito task reads only what its person writes.' });
           // A message that starts with a command ("/compact", a skill) runs it in the session: only who may change the
           // task's model may do that (its owner), not a teammate who only writes in a Bot's thread.
           if (!by.foreign && commandRefused(ctx, task, text)) return json(res, 403, { error: commandRefused(ctx, task, text) });
+          // A reply that is refused above reopens nothing: the task and its side chats stay in Archive.
+          if (task.status === 'archived' || task.remindAt) updateTask(task.id, { status: task.status === 'archived' ? 'input' : task.status, remindAt: null });
           if (by.foreign) {
             // Another task's agent: a note, not the person's answer. It answers none of the person's cards (their run
             // buttons and options stay) and does not count as the person's message.
@@ -1367,7 +1366,9 @@ export function register(router: Router) {
             return json(res, 200, { ok: true });
           }
           const current = task.provider ?? 'claude';
-          const want = body.provider ? String(body.provider) : inferProvider(body.model, current);
+          const asked = body.provider ? String(body.provider) : inferProvider(body.model, current);
+          // One provider per agent (providers.ts baseIdOf): picking the agent keeps the account the task is on.
+          const want = asked === baseIdOf(current) ? current : asked;
           if (!listProviders().some((x) => x.id === want)) return json(res, 400, { error: `No provider "${want}".` });
           const p = getProvider(want);
           const noIncog = task.incognito ? (unsupported(engineOf(p), 'incognito', p.name) ?? incognitoEngineProblem(engineOf(p), p.name)) : null;
@@ -1541,12 +1542,11 @@ export function register(router: Router) {
         if (action === 'archive') {
           stop(task.id);
           updateTask(task.id, { status: 'archived', pending: null, remindAt: null });
-          archiveSideChats(task, true);
+          archiveSideChats(task);
           activity(task.id, 'archive', 'Archived', { by: byOf(ctx, task.id) });
           return json(res, 200, { ok: true });
         }
         if (action === 'unarchive') {
-          archiveSideChats(task, false);
           updateTask(task.id, { status: 'input', pending: 'reply', remindAt: null });
           activity(task.id, 'unarchive', 'Unarchived', { by: byOf(ctx, task.id) });
           return json(res, 200, { ok: true });
@@ -1575,9 +1575,8 @@ export function register(router: Router) {
           const remindAt = Number.isFinite(Number(body.remindAt)) && Number(body.remindAt) > Date.now() ? Number(body.remindAt) : null;
           // The state before the undo, read before updateTask changes the task.
           const was = { status: task.status, remindAt: task.remindAt };
-          if (was.status === 'archived' && body.status !== 'archived') archiveSideChats(task, false);
           updateTask(task.id, { status, pending, remindAt });
-          if (body.status === 'archived' && was.status !== 'archived') archiveSideChats(task, true);
+          if (body.status === 'archived' && was.status !== 'archived') archiveSideChats(task);
           if (was.status === 'archived' && body.status !== 'archived') activity(task.id, 'unarchive', 'Unarchived (undo)', { by: byOf(ctx, task.id) });
           else if (body.status === 'archived' && was.status !== 'archived') activity(task.id, 'archive', 'Archived again (undo)', { by: byOf(ctx, task.id) });
           else if (was.remindAt && !remindAt) activity(task.id, 'unremind', 'Reminder removed (undo)', { by: byOf(ctx, task.id) });

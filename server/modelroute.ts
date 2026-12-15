@@ -188,23 +188,21 @@ export function runModelOf(job: { model?: string; fresh?: boolean }, _routed: bo
  *  (`fast`, tierModelsFor), else the task's model. */
 export const judgeModel = (kind: string, taskModel: string, fast = '') => (kind === 'claude' ? 'sonnet' : fast || taskModel);
 
-/** A scheduled run's model on the task's provider: Claude takes it as it is; another provider takes Claude's "sonnet"
- *  (the fast tier, runModelOf) as its own fast model (`fast`). Null: the task's model. */
-export const runModelFor = (kind: string, runModel: string | null | undefined, fast = ''): string | null =>
-  !runModel ? null : kind === 'claude' ? runModel : runModel === 'sonnet' ? fast || null : null;
+/** Claude's own model names: they mean nothing on another provider. */
+const CLAUDE_NAMES = /^(claude-|haiku|sonnet|opus|fable)/i;
+/** A scheduled run's model on the task's provider: Claude takes it as it is; another provider takes Claude's quick
+ *  tiers ("sonnet", "haiku": runModelOf's default, a job's simple triage) as its own fast model (`fast`), keeps one of
+ *  its own model ids (a job set to "gpt-…-mini"), and runs on the task's model for any other Claude name. Null: the
+ *  task's model. */
+export const runModelFor = (kind: string, runModel: string | null | undefined, fast = ''): string | null => {
+  if (!runModel) return null;
+  if (kind === 'claude') return runModel;
+  if (runModel === 'sonnet' || runModel === 'haiku') return fast || null;
+  return CLAUDE_NAMES.test(runModel) ? null : runModel;
+};
 
 /** How a model shows in an activity row: Claude's by name, others by id ('' = the provider's default model). */
 export const modelWords = (model: string) => ({ opus: 'Opus 5.5', sonnet: 'Sonnet 5.5', haiku: 'Haiku 5.5' })[model] ?? (model || 'default model');
 /** The activity row of a pick: the subscription and its model. */
 export const pickText = (provider: string, model: string, reason: string) => `Automatic: ${provider} · ${modelWords(model)} · ${reason.replace(/\.?$/, '.')}`;
 export const upText = (provider: string, model: string, why: string) => `Automatic: moved up to ${provider} · ${modelWords(model)} · ${why.replace(/^./, (c) => c.toUpperCase()).replace(/\.?$/, '.')}`;
-
-/**
- * How the SDK hands MCP servers and inline settings to Claude Code (SDK 0.3.333 / 0.3.345). The default (initialize
- * request) needs Claude Code 2.1.326+ / 2.1.327+. A server's own Claude Code is pinned (deploy/claude-code-version);
- * the person's Mac and SSH places run their own (a Mac had 2.1.278): there the command-line flags, which every version
- * reads. A local Claude Code that is older anyway (a person's own on a shared server) ends with "Claude Code is too old"
- * (runner.ts ENGINE_MISSING).
- */
-export const deliveryOptions = (ownBinary: boolean) =>
-  ownBinary ? { mcpServersDelivery: 'argv' as const, settingsDelivery: 'argv' as const } : { mcpServersDelivery: 'initialize' as const, settingsDelivery: 'initialize' as const };

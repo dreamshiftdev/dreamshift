@@ -39,7 +39,16 @@ final class ApprovalCenter: ObservableObject {
         #if DEBUG
         // Simulator shots: `-demoApproval login|card|mac|sms|connector` shows that request with demo data.
         if let k = UserDefaults.standard.string(forKey: "demoApproval") {
-            items = Self.demo(k)
+            if k == "login-used" || k == "login-error" {
+                let ok = k == "login-used"
+                let reply = LoginApprovalResult(
+                    grant: .init(state: "ended", endedBy: ok ? "used" : "error"),
+                    connectors: [.init(name: "Google Drive", mode: "read", state: ok ? "active" : "ended")])
+                let request = Self.demo("secret")[0]
+                result = (request.id, reply.note(kind: "secret", minutes: 120), false, ok ? nil : request)
+            } else {
+                items = Self.demo(k)
+            }
             source = Pairing.load()
             update()
             return
@@ -151,7 +160,7 @@ final class ApprovalCenter: ObservableObject {
         update()
         guard failed == nil else { return }
         Task { @MainActor [weak self] in
-            try? await Task.sleep(for: .seconds(note.ok ? 1.4 : 3.5))
+            try? await Task.sleep(for: .seconds(note.ok && !note.text.contains("\n") ? 1.4 : 3.5))
             guard let self, self.result?.id == id, self.result?.failed == nil else { return }
             self.result = nil
             self.update()
@@ -245,7 +254,8 @@ extension ApprovalCenter {
             let page: VaultPage = decode(#"{"providers":[],"accounts":[{"id":"a","provider":"google","email":"demo@example.com","connector":"google-private"}],"grants":[{"id":"d4","taskId":"t","taskTitle":"Find the flight booking","account":"a","reason":"Search the mail for the Lufthansa booking of next week","minutes":30,"mode":"read","state":"pending","calls":[]}]}"#)
             return [.connector(page.grants[0], page)]
         default:
-            let g: LoginGrantItem = decode(#"{"id":"d5","taskTitle":"Check the electricity bill","reason":"Sign in to download the November invoice","sites":["energy.example"],"items":[{"vault":"private","id":"y","title":"Energy","host":"energy.example"}],"vaults":["private"],"vaultNames":{"private":"Private"},"minutes":120,"state":"pending","fills":[]}"#)
+            var g: LoginGrantItem = decode(#"{"id":"d5","taskTitle":"Check the electricity bill","reason":"Sign in to download the November invoice","sites":["energy.example"],"items":[{"vault":"private","id":"y","title":"Energy","host":"energy.example"}],"vaults":["private"],"vaultNames":{"private":"Private"},"minutes":120,"state":"pending","fills":[]}"#)
+            if kind == "secret" { g.kind = "secret"; return [.login(g, logins)] }
             return [.login(g, logins), .sms(decode("{\"id\":\"d6\",\"taskId\":\"t\",\"taskTitle\":\"x\",\"reason\":\"x\",\"site\":\"x\",\"host\":\"x\",\"state\":\"pending\",\"createdAt\":\(now),\"until\":\(now)}"))]
         }
     }
@@ -457,7 +467,11 @@ struct ApprovalPrompt: View {
             Image(systemName: !n.ok ? "xmark.octagon.fill" : denied ? "hand.raised.fill" : "checkmark.circle.fill")
                 .font(.system(size: 64)).foregroundStyle(!n.ok ? Palette.danger : denied ? Palette.inkMuted : Palette.live)
                 .symbolEffect(.bounce, value: n.text)
-            Text(failed != nil ? tr("Approval failed") : !n.ok ? tr("Not done") : denied ? tr("Denied") : tr("Approved")).font(.title2.weight(.bold))
+            if case .login(let g, _)? = failed, g.kind == "secret" {
+                Text(tr("Approval results")).font(.title2.weight(.bold))
+            } else {
+                Text(failed != nil ? tr("Approval failed") : !n.ok ? tr("Not done") : denied ? tr("Denied") : tr("Approved")).font(.title2.weight(.bold))
+            }
             Text(n.text).font(.callout).foregroundStyle(Palette.inkMuted).multilineTextAlignment(.center)
             if let a = failed {
                 // Not a denial: the agent is told what failed and may ask again.
@@ -467,12 +481,13 @@ struct ApprovalPrompt: View {
                     if canRetry(a) {
                         Button { Task { busy = true; await center.tryAgain(); busy = false } } label: {
                             HStack {
-                                if busy { ProgressView().tint(Palette.onInk) } else { Image(systemName: "arrow.clockwise") }
+                                Image(systemName: "arrow.clockwise")
                                 Text(tr("Try again"))
                             }
                             .font(.headline).frame(maxWidth: .infinity, minHeight: 52)
                             .foregroundStyle(Palette.onInk)
                             .background(Palette.ink, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                            .shimmer(busy)
                         }
                         .disabled(busy)
                     }
@@ -552,12 +567,13 @@ struct ApprovalPrompt: View {
             VStack(spacing: 10) {
                 Button { Task { await approve(a) } } label: {
                     HStack {
-                        if busy { ProgressView().tint(Palette.onInk) } else { Image(systemName: Biometry.name == "Touch ID" ? "touchid" : "faceid") }
+                        Image(systemName: Biometry.name == "Touch ID" ? "touchid" : "faceid")
                         Text(approveLabel(a))
                     }
                     .font(.headline).frame(maxWidth: .infinity, minHeight: 52)
                     .foregroundStyle(Palette.onInk)
                     .background(Palette.ink, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                    .shimmer(busy)
                 }
                 .disabled(busy || f.cannot != nil || (a.isSMS && SMSCode.clean(code).count < 3))
                 .opacity(busy || f.cannot != nil || (a.isSMS && SMSCode.clean(code).count < 3) ? 0.5 : 1)
