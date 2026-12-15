@@ -844,7 +844,7 @@ struct TaskListView: View {
     /// The end of the Archive while more pages wait: it loads the next one when it scrolls into view.
     @ViewBuilder private var archiveMore: some View {
         if section == .archived && store.archiveMore {
-            HStack { Spacer(); ProgressView(); Spacer() }
+            VStack(alignment: .leading, spacing: 10) { SkeletonRows(count: 2) }
                 .listRowBackground(Color.clear).listRowSeparator(.hidden)
                 .onAppear { Task { await store.loadArchive() } }
         }

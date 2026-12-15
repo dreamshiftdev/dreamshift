@@ -286,7 +286,11 @@ struct UsageReportView: View {
                     Button(tr("Retry")) { retry += 1 }
                 }
                 if loading {
-                    ProgressView().frame(maxWidth: .infinity).padding(.top, 40)
+                    VStack(alignment: .leading, spacing: 12) {
+                        Skeleton(height: 90, radius: 12)
+                        SkeletonRows(count: 4)
+                    }
+                    .padding(.top, 16)
                 } else if let s = summary {
                     content(s.showing(actual: actual))
                 }
