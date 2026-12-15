@@ -518,3 +518,15 @@ test('Settings › Maintenance › Your computers: the phone starts Update now o
   assert.equal(ok('GET', '/api/mac/update'), false);
   assert.equal(ok('POST', '/api/mac/update/x'), false);
 });
+
+test('Settings parity: Settings › GitHub on the phone reads and changes the GitHub App and signs out (the routes refuse agents)', () => {
+  assert.equal(ok('GET', '/api/github/app'), true);
+  assert.equal(ok('POST', '/api/github/app'), true);
+  assert.equal(ok('POST', '/api/github/logout'), true);
+  for (const [m, p] of [
+    ['GET', '/api/github/logout'],
+    ['DELETE', '/api/github/app'],
+    ['POST', '/api/github/app/x'],
+    ['POST', '/api/github/logout/x'],
+  ] as const) assert.equal(ok(m, p), false, `${m} ${p}`);
+});
