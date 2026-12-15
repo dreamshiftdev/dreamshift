@@ -208,6 +208,7 @@ async function api(): Promise<Router> {
     import('./routes/joinhandover.ts'),
     import('./routes/sessionimport.ts'),
     import('./routes/secrets.ts'),
+    import('./routes/approvals.ts'),
   ]);
   for (const m of mods) m.register(r);
   router = r;
@@ -1518,7 +1519,7 @@ onMacGrantChange((g) => {
   if (g.state === 'ended' && g.endedBy === 'used') return;
   const open = g.state === 'active' || g.state === 'covered';
   const reach = g.once ? 'for this step' : g.allTasks || g.state === 'covered' ? `for all tasks until ${hhmm(g.until, task.owner)}` : `until ${hhmm(g.until, task.owner)}`;
-  activity(g.taskId, 'access', open ? `Access to ${what} ${reach}, signed on the phone` : g.state === 'denied' ? `Access to ${what} denied on the phone` : g.state === 'expired' ? `Request for ${what} closed${g.endedBy === 'task' ? ' with the task' : g.endedBy === 'mac' ? ': the computer is no longer paired' : ''}` : `Access to ${what} ended${g.endedBy === 'phone' ? ' on the phone' : ''}`);
+  activity(g.taskId, 'access', open ? `Access to ${what} ${reach}, signed on the phone` : g.state === 'denied' ? `Access to ${what} denied on the phone` : g.state === 'expired' ? `Request for ${what} closed${g.endedBy === 'task' ? ' with the task' : g.endedBy === 'mac' ? ': the computer is no longer paired' : ''}` : `Access to ${what} ended${g.endedBy === 'phone' ? ' on the phone' : g.endedBy === 'app' ? ' in the app' : ''}`);
   if (!macGrantWaited(g.id) && (open || g.state === 'denied')) {
     const n = ownerName(task);
     void send(g.taskId, open ? `[Taskdesk: ${n} approved ${what} ${reach}. Try the Mac step again now.]` : `[Taskdesk: ${n} denied the use of the Mac. Do not try another way.]`, 'continue', 'system');
@@ -1550,7 +1551,7 @@ onGrantChange((g) => {
     void notifyVault(isMultiplayer() ? g.person || (task.owner ?? null) : null, `${g.mode === 'write' ? 'Write access' : 'Access'} to ${acc?.connector ?? 'a connector that asks you'}?`, `${g.taskTitle}: ${g.reason} · ${how}, ${g.minutes} min`, g.id).then((n) => console.log(`[vault] ${g.id}: request pushed to ${n} phone(s)`));
     return;
   }
-  const line = g.endedBy === 'team' ? `Access to ${whose}${what} ended: ${name} is no longer on the team` : g.endedBy === 'off' ? `Access to ${whose}${what} ended: set to Never for agents` : g.endedBy === 'level' ? `Access to ${whose}${what} ended: its level changed` : g.endedBy === 'moved' ? `Access to ${whose}${what} ended: signed in again on the server` : g.state === 'active' ? `Access to ${whose}${what} until ${hhmm(g.until, task.owner)}, ${how}, approved on the phone` : g.state === 'denied' ? `Access to ${whose}${what} denied on the phone` : g.state === 'expired' ? `Request for ${whose}${what} ${g.endedBy === 'replaced' ? 'closed: too many open requests of this task' : 'closed with the task'}` : g.endedBy === 'task' ? `Access to ${whose}${what} ended with the task` : g.endedBy === 'error' ? `Access to ${whose}${what} failed on the phone: ${g.error ?? 'unknown error'}` : `Access to ${whose}${what} ended${g.endedBy === 'phone' ? ' on the phone' : g.endedBy === 'restart' ? ' (Taskdesk restarted)' : ''}`;
+  const line = g.endedBy === 'team' ? `Access to ${whose}${what} ended: ${name} is no longer on the team` : g.endedBy === 'off' ? `Access to ${whose}${what} ended: set to Never for agents` : g.endedBy === 'level' ? `Access to ${whose}${what} ended: its level changed` : g.endedBy === 'moved' ? `Access to ${whose}${what} ended: signed in again on the server` : g.state === 'active' ? `Access to ${whose}${what} until ${hhmm(g.until, task.owner)}, ${how}, approved on the phone` : g.state === 'denied' ? `Access to ${whose}${what} denied on the phone` : g.state === 'expired' ? `Request for ${whose}${what} ${g.endedBy === 'replaced' ? 'closed: too many open requests of this task' : 'closed with the task'}` : g.endedBy === 'task' ? `Access to ${whose}${what} ended with the task` : g.endedBy === 'error' ? `Access to ${whose}${what} failed on the phone: ${g.error ?? 'unknown error'}` : `Access to ${whose}${what} ended${g.endedBy === 'phone' ? ' on the phone' : g.endedBy === 'app' ? ' in the app' : g.endedBy === 'restart' ? ' (Taskdesk restarted)' : ''}`;
   activity(g.taskId, 'access', line);
   // A failed approval on the phone: not a denial.
   if (!grantWaited(g.id) && g.state === 'ended' && g.endedBy === 'error') {
@@ -1652,7 +1653,7 @@ onLoginGrantChange((g, change) => {
     if (!loginWaited(g.id) && g.state !== 'approving') void send(g.taskId, `[Taskdesk: 1Password change "${head}": ${g.state === 'denied' ? `${name} denied it. Do not try it another way.` : g.state === 'expired' ? 'it ran out (the Mac stayed away).' : g.result?.ok ? `done${g.result.item ? ` (item_id ${g.result.item})` : ''}.` : `${g.by === 'phone' ? 'the phone could not make it' : g.by ? 'the Mac could not make it' : 'it could not be made'}: ${g.result?.error ?? g.error ?? 'unknown error'}.`}]`, 'continue', 'system');
     return;
   }
-  const on = (by: string | undefined) => (by === 'mac' ? ' on the Mac' : by === 'phone' ? ' on the phone' : '');
+  const on = (by: string | undefined) => (by === 'mac' ? ' on the Mac' : by === 'phone' ? ' on the phone' : by === 'app' ? ' in the app' : '');
   const what = g.kind === 'card' ? `The card for ${sitesText(g)}` : '';
   const line = what
     ? g.state === 'active'
@@ -1670,7 +1671,7 @@ onLoginGrantChange((g, change) => {
         ? `Login for ${sitesText(g)} denied${on(g.by)}`
         : g.state === 'expired'
           ? `Login request for ${sitesText(g)} closed`
-          : `Logins for ${sitesText(g)} ${g.failedOn ? `failed${on(g.failedOn)}` : 'ended'}${g.endedBy === 'phone' || g.endedBy === 'mac' ? on(g.endedBy) : g.endedBy === 'restart' ? ' (Taskdesk restarted)' : g.endedBy === 'error' ? `: ${g.error ?? 'nothing fetched'}` : ''}`;
+          : `Logins for ${sitesText(g)} ${g.failedOn ? `failed${on(g.failedOn)}` : 'ended'}${g.endedBy === 'phone' || g.endedBy === 'mac' || g.endedBy === 'app' ? on(g.endedBy) : g.endedBy === 'restart' ? ' (Taskdesk restarted)' : g.endedBy === 'error' ? `: ${g.error ?? 'nothing fetched'}` : ''}`;
   activity(g.taskId, 'access', line);
   // A failed approval (Face ID passed, the device could not fetch it): not a denial, the agent may ask again.
   if (!loginWaited(g.id) && g.state === 'ended' && g.failedOn) {
