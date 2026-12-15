@@ -63,7 +63,7 @@ import { CLOSE_WAIT_MS, clearClosing, closingNote, closingNow, continueNote, mar
 import type { CardQRef } from './store.ts';
 import { fillFromChat } from './cardqaflow.ts';
 import { BROWSER_DIR, browserExpected, browserFor, browserReady, macOnline, onHandBack, profileFor, sensitiveAfterTurn, setCallingTask, taskTab } from './browser.ts';
-import { checkWatches, COMMAND_TIMEOUT_MS, WATCH_POLL_MS, type WatchDeps } from './cardwatch.ts';
+import { checkWatches, COMMAND_TIMEOUT_MS, seenConnectors, WATCH_POLL_MS, type ConnectorSeen, type WatchDeps } from './cardwatch.ts';
 import { MCP_TOKEN_HEADER, issuedMcpToken, mcpTokenFor, openTurnMcpToken, personHome, requiresMcpToken, restoreMcpToken } from './authz.ts';
 import { openMcpForward } from './mcpforward.ts';
 import { afterTurnHandover } from './handover.ts';
@@ -79,7 +79,10 @@ import { CHAT_WINDOW, FULL_WINDOW, cleanEnv, compactEnv, taskCompactEnv } from '
 import { chatContext, newDaySession } from './chatlog.ts';
 import { chatNotesDir, chatNotesShown } from './whatsapp.ts';
 import { linkedLabels } from './channels.ts';
-import { kitHome, kitJson, kitText } from './kit.ts';
+import { gatewayStatus, kitHome, kitJson, kitText } from './kit.ts';
+import { findSecret, pw } from './secrets.ts';
+import { summarize as summarizeLogins, withSeal, withVaultLevels } from './logins.ts';
+import { accountsOf } from './vault.ts';
 import { CALLER, dropEngineServers, handleEngineMcp, registerEngineServers, setTaskdeskHandler, type SdkServer } from './enginemcp.ts';
 import { LoopHttpError, askOnce, lineCount, runLoop, type ExternalTool, type LoopOptions, type LoopUsage } from './agentloop.ts';
 import { loopFunctionName, loopEndpoint, loopInstructions, loopWindow, LOOP_NOTE, loopIntro } from './loopturn.ts';
@@ -96,7 +99,7 @@ import { spawn, type ChildProcess } from 'node:child_process';
 import { Acp, Updates, agyBin, allowPermission, guardedPermission, googleModels, bridgeServer, rejectPermission, type AcpChild, type AcpPromptResult } from './antigravity.ts';
 import { agentSpec, wrapperMode, antigravityModel, fullAccessCalls, lowReasoningCalls, modelCall, readOnlyCalls, resumeWay, sessionModels, traitCalls, withConfig, withInstructions, type AcpAgentSpec, type AcpCall, type AcpSession } from './acpagents.ts';
 import { acpSpawn, remember } from './acpprobe.ts';
-import { type Provider, KINDS, accountOf, agentKeyEnv, cannotRunText, claudeCannotRun, refusedModel, codexAccountEnv, agyRun, needsKey, providerStatus, providerModels, tierModelsFor, claudeEnv, claudeSettings, codexBin, codexCli, elsewhereProblem, engineOf, getProvider, runsElsewhere, listProviders, ownerSession, portableSession, readKey, readKeyFor, readSharedKeyFor, sharedSourceUser } from './providers.ts';
+import { type Provider, KINDS, accountOf, agentKeyEnv, cannotRunText, claudeCannotRun, refusedModel, codexAccountEnv, agyRun, needsKey, providerStatus, providerModels, loginCommandsOf, signedInQuiet, tierModelsFor, claudeEnv, claudeSettings, codexBin, codexCli, elsewhereProblem, engineOf, getProvider, runsElsewhere, listProviders, ownerSession, portableSession, readKey, readKeyFor, readSharedKeyFor, sharedSourceUser } from './providers.ts';
 import { LimitBook, byRoom, exhaustedUntil, quotaText, resetsIn, roomOf, sameKindFirst, signedOutError } from './fallback.ts';
 import { looksReady, smallAskProvider, subscriptionOf, subscriptionsFor } from './modelready.ts';
 import {
@@ -6698,6 +6701,20 @@ async function rankTick() {
   }
 }
 
+// Reads the card watches share within one round (a few seconds): one kit call per person, not one per card.
+const READ_MS = WATCH_POLL_MS / 2;
+const connectorReads = new Map<string, { at: number; p: Promise<ConnectorSeen[] | null> }>();
+const providerReads = new Map<string, { at: number; p: Promise<boolean | null> }>();
+function cachedRead<T>(cache: Map<string, { at: number; p: Promise<T> }>, key: string, read: () => Promise<T>): Promise<T> {
+  const now = Date.now();
+  const hit = cache.get(key);
+  if (hit && now - hit.at < READ_MS) return hit.p;
+  for (const [k, v] of cache) if (now - v.at >= READ_MS) cache.delete(k);
+  const p = read().catch(() => null as T);
+  cache.set(key, { at: now, p });
+  return p;
+}
+
 /** Approval cards (approval.ts): Taskdesk asks each open card's `check`; a yes answers the card and the agent goes on. */
 export const watchDeps: WatchDeps = {
   tasks: listTasks,
@@ -6724,6 +6741,36 @@ export const watchDeps: WatchDeps = {
     void send(taskId, note, 'continue', 'system', ask.id);
   },
   who: (taskId) => ownerName(getTask(taskId)),
+  // Derived watches (cardwatch.ts deriveWatch): read as the task's owner, names and states only, never a key's value.
+  secretSince: (taskId, name, since, service = 'taskdesk') => {
+    const t = getTask(taskId);
+    if (!t || t.place) return null;
+    if (isMultiplayer() && !(t.owner && getPerson(t.owner))) return null;
+    const f = findSecret(pw(t.owner), name, service);
+    return !!f && Math.max(f.item.updatedAt ?? 0, f.item.createdAt ?? 0) >= since;
+  },
+  // A person's connectors live in their own kit on a shared server (Settings › Connectors); elsewhere: cannot tell.
+  // One kit read per person within a few seconds, for all their cards.
+  connectors: (taskId) => {
+    const t = getTask(taskId);
+    const p = isMultiplayer() && t?.owner && !t.place ? getPerson(t.owner) : null;
+    if (!p) return Promise.resolve(null);
+    return cachedRead(connectorReads, p.id, async () => {
+      const status = await gatewayStatus(p).catch(() => null);
+      return status ? seenConnectors(summarizeLogins(withSeal(withVaultLevels(status, accountsOf(p.id)), p.id), []).connectors) : null;
+    });
+  },
+  providers: (taskId) => {
+    const owner = getTask(taskId)?.owner ?? null;
+    return listProviders().map((p) => ({ id: p.id, names: [...new Set([p.name, KINDS[p.kind].label])], commands: loginCommandsOf(p, owner) }));
+  },
+  provider: (taskId, id) => {
+    const t = getTask(taskId);
+    const p = listProviders().find((x) => x.id === id);
+    if (!t || t.place || !p) return Promise.resolve(null);
+    if (isMultiplayer() && !(t.owner && getPerson(t.owner))) return Promise.resolve(null);
+    return cachedRead(providerReads, `${t.owner ?? ''}\0${id}`, async () => signedInQuiet(p, t.owner ?? null));
+  },
 };
 
 export const approvalDeps: ApprovalDeps = {
