@@ -64,6 +64,10 @@ export type ProviderStatus = Provider & {
   emailReported?: boolean;
   accountGrants?: ProviderAccountGrant[];
   accountOrder?: string[];
+  /** A provider with further accounts (Codex, Antigravity; providers.ts accountsOf): every account's own status, the
+   *  provider itself first, in the person's order, and their ids. Tasks may name an account's id as their provider. */
+  accounts?: ProviderStatus[];
+  accountIds?: string[];
   /** When ready through another member's shared account on a shared server, that member's id. */
   sharedFrom?: string;
   engine: Engine;
@@ -469,7 +473,9 @@ function eligibleGrants(p: Provider, person: string | null | undefined): Provide
   if (!perPerson() || !person || p.kind === 'claude') return [];
   const viewer = getPerson(person);
   if (!viewer) return [];
-  const order = getSettings(person).providerAccountOrder?.[p.id] ?? [];
+  const orders = getSettings(person).providerAccountOrder ?? {};
+  const base = baseIdOf(p.id);
+  const order = [...(orders[base] ?? []), ...(base !== p.id ? orders[p.id] ?? [] : [])];
   return providerShares.orderedFor(p.id, viewer, listPeople(), order);
 }
 
@@ -577,6 +583,43 @@ export const claudeSystemInstalled = (): boolean => fs.existsSync(process.env.TA
 export function accountOf(p: { id: string; kind: string }): string | undefined {
   // Only the ids the add call makes for a further one (`codex-2`); any other id keeps the person's own sign-in.
   return (p.kind === 'codex' || p.kind === 'antigravity') && p.id.startsWith(`${p.kind}-`) && /^\d+$/.test(p.id.slice(p.kind.length + 1)) && ACCOUNT_ID.test(p.id) ? p.id : undefined;
+}
+
+/** The provider an account belongs to: `codex-3` → `codex` (accountOf), any other id itself. One provider per agent shows in
+ *  the pickers, lists and the fallback order; its accounts sit under it (`accounts` of its status), like Claude's. */
+export function baseIdOf(id: string): string {
+  const m = /^(codex|antigravity)-\d+$/.exec(id);
+  return m && accountOf({ id, kind: m[1] }) ? m[1] : id;
+}
+
+/** The accounts of provider `base` in the saved order: the provider itself first, then its further accounts by number. */
+export function accountsOf(base: string, list: Provider[] = listProviders()): Provider[] {
+  const num = (id: string) => (id === base ? 0 : Number(id.slice(base.length + 1)));
+  return list.filter((p) => p.id === base || (baseIdOf(p.id) === base && p.id !== base)).sort((a, b) => num(a.id) - num(b.id));
+}
+
+/** The providers as the pickers and lists show them: one per agent, its further accounts folded in (an account whose
+ *  provider is gone shows by itself). */
+export function shownProviders(list: Provider[] = listProviders()): Provider[] {
+  return list.filter((p) => baseIdOf(p.id) === p.id || !list.some((x) => x.id === baseIdOf(p.id)));
+}
+
+/** An account's place in the person's order of provider `base`'s accounts (`providerAccountOrder[base]`: account ids,
+ *  or on a shared server the ids of the grants each account has; the first named wins), else after them by number. */
+export function accountRank(order: string[], account: string, grants: string[] = []): number {
+  const at = [account, ...grants].map((id) => order.indexOf(id)).filter((i) => i >= 0);
+  return at.length ? Math.min(...at) : order.length;
+}
+
+/** Provider `base`'s accounts in `person`'s order (accountRank; a shared server also ranks by the grants of each). */
+export function orderedAccountsOf(base: string, person: string | null | undefined, list: Provider[] = listProviders()): Provider[] {
+  const accounts = accountsOf(base, list);
+  if (accounts.length < 2) return accounts;
+  const order = getSettings(person).providerAccountOrder?.[base] ?? [];
+  const viewer = person && perPerson() ? getPerson(person) : undefined;
+  const grants = (id: string) => (viewer ? providerShares.list(id, viewer, listPeople()).map((g) => g.id) : []);
+  const rank = new Map(accounts.map((a, i) => [a.id, accountRank(order, a.id, grants(a.id)) * 1000 + i]));
+  return [...accounts].sort((a, b) => rank.get(a.id)! - rank.get(b.id)!);
 }
 
 /** Why another account cannot run here (null: it can): Antigravity's needs a shared server's wrapper, and both need a
@@ -1210,7 +1253,7 @@ async function acpStatus(p: Provider, spec: AcpAgentSpec, base: Omit<ProviderSta
 }
 
 export async function allModels(person?: string | null): Promise<Model[]> {
-  const lists = await Promise.all(listProviders().map((p) => providerModels(p, person)));
+  const lists = await Promise.all(shownProviders().map((p) => providerModels(p, person)));
   return lists.flat();
 }
 
