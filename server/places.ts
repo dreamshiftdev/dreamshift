@@ -17,6 +17,7 @@ import { placeGhToken } from './accounts.ts';
 import { hubName, isServer } from './mode.ts';
 import { privateMode } from './private.ts';
 import { currentPerson, personDir } from './settings.ts';
+import { serverLabel } from './servername.ts';
 
 export type Place = {
   id: string;
@@ -49,8 +50,14 @@ export type PlaceStatus = {
   checkedAt: number;
 };
 
-/** The machine the service runs on (id 'mac' also in server mode, so stored tasks keep working). */
-export const MAC: Place = { id: 'mac', name: hubName() };
+/** The machine the service runs on (id 'mac' also in server mode, so stored tasks keep working). Its name is read each
+ *  time: "This computer", or on a server "Server by <name>" (servername.ts; GET /api/places gives it in the person's language). */
+export const MAC: Place = {
+  id: 'mac',
+  get name() {
+    return serverLabel();
+  },
+};
 
 /** The machine Taskdesk runs on as the owner inside a sentence: "this computer's" outside server mode, "<host>'s" on a server. */
 const hubOwns = () => (isServer() ? `${hubName()}'s` : "this computer's");
@@ -226,7 +233,7 @@ export async function prepareFolder(p: Place, localCwd: string, log: (text: stri
     `${placeGhToken() ?? ''}\n`,
   );
   if (r.code !== 0) {
-    throw new Error(`Could not clone ${origin} on ${p.name}: ${r.err.trim().slice(0, 300)}\nCheck that ${hubOwns()} GitHub login (\`gh auth status\`) can read it, or move this task back to ${hubName()}.`);
+    throw new Error(`Could not clone ${origin} on ${p.name}: ${r.err.trim().slice(0, 300)}\nCheck that ${hubOwns()} GitHub login (\`gh auth status\`) can read it, or move this task back to ${serverLabel()}.`);
   }
   return dir;
 }
