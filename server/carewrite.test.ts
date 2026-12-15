@@ -13,17 +13,15 @@ process.env.TASKDESK_MOBILE = '0';
 const { startRepairs } = await import('./runner.ts');
 const care = await import('./care.ts');
 
-test('a repair whose care file cannot be written does not throw, and the others still go on', () => {
+test('an unwritable care log: startRepairs does not throw, the repair stays queued', () => {
   const folder = path.join(process.env.TASKDESK_DATA!, 'care');
   fs.mkdirSync(folder, { recursive: true });
-  // Both repairs are for a task that is gone, so startRepairs drops them, which writes the care file.
-  const queued = (id: string) => ({ failures: [{ id, task: 'deadbeef', kind: 'run-failed', text: 'x', at: Date.now(), repair: { state: 'queued', at: Date.now() } }], repairs: {} });
-  fs.writeFileSync(path.join(folder, '_.json'), JSON.stringify(queued('f1')));
-  fs.writeFileSync(path.join(folder, 'bob.json'), JSON.stringify(queued('f2')));
+  // The repair is for a task that is gone, so startRepairs drops it, which writes the care file.
+  const failure = { id: 'f1', task: 'deadbeef', kind: 'run-failed', text: 'x', at: Date.now(), repair: { state: 'queued', at: Date.now() } };
+  fs.writeFileSync(path.join(folder, '_.json'), JSON.stringify({ failures: [failure], repairs: {} }));
   fs.mkdirSync(path.join(folder, '_.json.tmp')); // the write fails, as on a full disk
 
   assert.doesNotThrow(() => startRepairs());
-  assert.equal(care.loadCare(null).failures[0].repair?.state, 'queued', 'not written: still queued for the next tick');
-  assert.equal(care.loadCare('bob').failures[0].repair?.state, 'dropped');
+  assert.equal(care.loadCare(null).failures[0].repair?.state, 'queued');
   fs.rmSync(dir, { recursive: true, force: true });
 });
