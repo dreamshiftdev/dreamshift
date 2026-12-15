@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { nextCron } from "../server/cronzone.ts";
 import { REPEAT_OFF, cronProblem, cronWords, fromCron, repeatWords, toCron, type Repeat } from "./repeat.ts";
 
 const r = (x: Partial<Repeat>): Repeat => ({ ...REPEAT_OFF, ...x });
@@ -59,4 +60,18 @@ test("a custom cron runs at most once an hour and on more than one date", () => 
   assert.match(cronProblem("0 9 1 1 *")!, /one date/);
   assert.equal(cronProblem("0 9 1 12 1"), null, "December 1 and every Monday in December");
   assert.match(cronProblem("0 9 * * mon")!, /numbers/);
+});
+
+test("a custom cron the server refuses never passes the picker", () => {
+  assert.match(cronProblem("0 25 * * *")!, /hours 0-23/);
+  assert.match(cronProblem("0 9 0 * *")!, /days of the month 1-31/);
+  assert.match(cronProblem("0 9 * 13 *")!, /months 1-12/);
+  assert.match(cronProblem("0 9 * * 8")!, /days of the week 0-7/);
+  assert.match(cronProblem("0 */0 * * *")!, /steps of 1 or more/);
+  assert.match(cronProblem("0 9 * * 5-2")!, /low to high/);
+  assert.match(cronProblem("0 9 31 2,4 *")!, /never comes/);
+  assert.match(cronProblem("0 9 30 2 */2")!, /never comes/);
+  // The same lines, and lines that pass, against the server's own reading of them.
+  const lines = ["0 25 * * *", "0 9 0 * *", "0 9 * 13 *", "0 9 * * 8", "0 */0 * * *", "0 9 * * 5-2", "0 9 31 2,4 *", "0 9 30 2 */2", "0 9 29 2,3 *", "0 9 31 * *", "0 9 31 2 1", "0 9 * * 6-7", "0 9 * * 0-7", "0 9 * * 7-1", "0 9 * * 7/2", "0 */6 1-15/2 */3 *", "0 9,17 * * 1-5"];
+  for (const line of lines) assert.equal(cronProblem(line) === null, nextCron(line, Date.UTC(2026, 11, 15)) !== null, line);
 });

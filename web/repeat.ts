@@ -112,14 +112,52 @@ export function isOneDateCron(cron: string): boolean {
 }
 
 /**
- * A quick check of a custom cron before the server sees it: 5 fields, and a single minute (so it runs at most once an
- * hour; a person's job has no gate). Null when fine, else what is wrong in plain words.
+ * The numbers one cron field names, read the way server/cronzone.ts reads it (comma parts of `*`, `n`, `a-b`, each with
+ * an optional `/step`). "form": a step below 1 or a range that runs backwards; "range": a number outside min-max.
+ * `open`: where `*` and "1/2" stop; `sunday7`: the day of week, where 7 is Sunday too.
+ */
+function cronField(field: string, min: number, max: number, open = max, sunday7 = false): number[] | "range" | "form" {
+  const out: number[] = [];
+  for (const part of field.split(",")) {
+    const m = part.match(/^(\*|\d+(?:-\d+)?)(?:\/(\d+))?$/);
+    if (!m) return "form";
+    const step = m[2] ? Number(m[2]) : 1;
+    let lo = min;
+    let hi = open;
+    if (m[1] !== "*") {
+      const [a, b] = m[1].split("-").map(Number);
+      lo = a;
+      hi = b ?? (m[2] ? open : a);
+      if (sunday7 && lo === 7 && hi < 7) lo = 0;
+    }
+    if (step < 1 || lo > hi) return "form";
+    if (lo < min || hi > max) return "range";
+    for (let v = lo; v <= hi; v += step) out.push(v);
+  }
+  return out;
+}
+
+/**
+ * A quick check of a custom cron before the server sees it: 5 fields, a single minute (so it runs at most once an
+ * hour; a person's job has no gate), each field in its range the way server/cronzone.ts reads it, and a day that
+ * comes. Null when fine, else what is wrong in plain words.
  */
 export function cronProblem(cron: string): string | null {
   const f = cron.trim().split(/\s+/).filter(Boolean);
   if (f.length !== 5) return "Use 5 fields: minute hour day-of-month month day-of-week.";
   if (!f.every((x) => /^[\d*,/-]+$/.test(x))) return "Use only numbers, *, commas, - and /.";
   if (!/^\d+$/.test(f[0]) || Number(f[0]) > 59) return "Give one minute (0-59): a task repeats at most once an hour.";
+  const fields = [
+    { v: cronField(f[1], 0, 23), range: "Use hours 0-23." },
+    { v: cronField(f[2], 1, 31), range: "Use days of the month 1-31." },
+    { v: cronField(f[3], 1, 12), range: "Use months 1-12." },
+    { v: cronField(f[4], 0, 7, 6, true), range: "Use days of the week 0-7 (0 and 7 are Sunday)." },
+  ];
+  for (const { v } of fields) if (v === "form") return "Use steps of 1 or more and ranges that run low to high.";
+  for (const { v, range } of fields) if (v === "range") return range;
   if (isOneDateCron(cron)) return "This runs on one date only. Set a reminder instead.";
+  // With the day of week a star field, the day of the month must come in a month picked (31 February never does).
+  const [days, months] = [fields[1].v as number[], fields[2].v as number[]];
+  if (f[4].startsWith("*") && !months.some((mo) => days.some((d) => d <= new Date(Date.UTC(2024, mo, 0)).getUTCDate()))) return "This day never comes in the months picked.";
   return null;
 }
