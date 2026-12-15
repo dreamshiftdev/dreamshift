@@ -75,11 +75,11 @@ import { TerminalPane } from "./TerminalLazy.tsx";
 import type { TermSpec } from "./Terminal.tsx";
 import { ChangesView, FilesView, dropFiles, openFilesOf, openInFiles, useOpenFiles } from "./SidePane.tsx";
 import { LocalBrowserList } from "./LocalBrowserList.tsx";
-import { localBrowserKind, localBrowserName, localBrowserTabName, pageToOpen } from "./localbrowser.ts";
+import { localBrowserKind, localBrowserName, localBrowserTabName, mergeSeen, pageToOpen } from "./localbrowser.ts";
 import { OPEN_FILE_EVENT, chatPath, type OpenFileDetail } from "./filetree.ts";
 import { baseName } from "./sidepane.ts";
 import { RightPanel, useChangeCounts, type LauncherItem, type PanelTab } from "./RightPanel.tsx";
-import { CLOSED, activeTab, closeTab, keepOnly, filePath, hidePanel, instKey, instOf, instanceFor, instId, isNarrow, nextInstance, openTab, panelMode, readAll, restore, setOne, showPanel, splitKey, toggleTab, toolOf, visibleTabs, writeAll, type PanelTabs, type TabId, type Tool } from "./paneltabs.ts";
+import { CLOSED, activeTab, closeTab, keepOnly, filePath, hidePanel, instKey, instOf, instanceFor, instId, isNarrow, nextInstance, openTab, panelMode, readAll, setOne, showPanel, splitKey, toggleTab, toolOf, visibleTabs, writeAll, type PanelTabs, type TabId, type Tool } from "./paneltabs.ts";
 import { providerCan, refreshModels, useModels } from "./Models.tsx";
 import { triggerDetail } from "./modeloptions.ts";
 import { OPEN_MODEL_EFFORT, OPEN_MODEL_PICKER, optionsOf } from "./ModelPicker.tsx";
@@ -1322,8 +1322,8 @@ export function App() {
   // Closing one keeps its address (`closed`), so V, ⌘K "Local browser" or the header's Local browser chip opens it again;
   // only the agent's next open_artifact replaces it.
   // The right panel's tabs per task (RightPanel.tsx, paneltabs.ts): which tools are open and which one shows. Kept over
-  // a reload. A task without its own entry shows what it had before the tabs (`panelDefault`): its open preview, and
-  // the details panel when the person keeps it on (`panel`, per device).
+  // a reload. A task without its own entry (never opened here, or no longer among the kept ones) starts closed
+  // (`panelDefault`): a page the person once hid never comes back by itself; only a new page of the agent opens it.
   const [panelTabs, setPanelTabs] = useState<Map<string, PanelTabs>>(() => readAll(store.get("panelTabs")));
   useEffect(() => store.set("panelTabs", writeAll(panelTabs)), [panelTabs]);
   // The launcher ("+" at the end of the tab strip, the + key).
@@ -1368,11 +1368,9 @@ export function App() {
   previewsRef.current = previews;
   const panelRef = useRef(panel);
   panelRef.current = panel;
-  /** A task's panel before it has an entry of its own: what it had open before the tabs (paneltabs.ts `restore`). */
-  const panelDefault = useCallback((taskId: string): PanelTabs => {
-    const p = previewsRef.current[taskId];
-    return restore({ preview: !!p && !p.closed });
-  }, []);
+  /** A task's panel before it has an entry of its own: closed. Its kept preview address stays for V and the chip, but
+   *  it does not open the panel (it did, and a page hidden with the panel's × kept coming back). */
+  const panelDefault = useCallback((_taskId: string): PanelTabs => CLOSED, []);
   // The tab strip names a Files tab by its file (`tabOf`): redraw when a Files tab opens another one.
   useOpenFiles("");
   const panelAllRef = useRef(panelTabs);
@@ -4414,7 +4412,9 @@ export function App() {
   const newPage = task && !creating && !task.incognito ? pageToOpen(task.localBrowserPages, widgetSeen.current[task.id], widgetSince) : null;
   useEffect(() => {
     if (!task || !newPage) return;
-    widgetSeen.current = { ...widgetSeen.current, [task.id]: newPage.at };
+    // Merged with what other windows of this app wrote meanwhile: a whole-object write of this window's copy would
+    // drop their entries, and their pages would open again after the next reload.
+    widgetSeen.current = mergeSeen(widgetSeen.current, store.get("widgetSeen"), task.id, newPage.at);
     store.set("widgetSeen", JSON.stringify(widgetSeen.current));
     const safe = safeHref(newPage.url);
     if (!safe) return;
