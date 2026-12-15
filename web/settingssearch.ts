@@ -182,7 +182,7 @@ export const SETTINGS_INDEX: SettingsEntry[] = [
   { section: "memory", label: "How agents remember", words: "mode taskdesk memory native own off claude code codex antigravity" }, // i18n-ignore
   { section: "memory", label: "New note", words: "add remember write note" }, // i18n-ignore
   { section: "memory", label: "Notes", words: "search edit forget import claude code memory" }, // i18n-ignore
-  { section: "memory", label: "Import from Claude Code", group: "Advanced", words: "import claude code memory folders" }, // i18n-ignore
+  { section: "memory", label: "Import the models' own memories", group: "Advanced", words: "import claude code codex antigravity memory folders knowledge" }, // i18n-ignore
   { section: "memory", label: "Notes to clean up", group: "Advanced", words: "to tidy duplicates clean up lint stale" }, // i18n-ignore
   { section: "memory", label: "Trash", group: "Advanced", words: "restore forgotten deleted undo" }, // i18n-ignore
   // Usage
