@@ -11,6 +11,7 @@
 // Tailscale login (identity.ts); anything else gets 403. Only /mcp stays on 127.0.0.1, with a token per task (authz.ts).
 // What a person may do to a task is in authz.ts.
 // First: on a Mac without Apple's Command Line Tools, no module may reach /usr/bin/git (its install dialog).
+import { startPreviewWatch } from './previewwatch.ts';
 import { AVATAR_PATH, serveAvatar } from './avatars.ts';
 import './cltshim.ts';
 import { startOpenModelRefresh } from './openmodels.ts';
@@ -759,6 +760,8 @@ server.listen(PORT, '127.0.0.1', () => {
   if (isServer() && !DEMO) planBrowsers();
   recover();
   startTimers();
+  // Open previews reload when the agent writes their file again (server/previewwatch.ts).
+  startPreviewWatch();
   // An offer made before the takeover card existed gets its card now (handover.ts syncOfferCard; a no-op otherwise).
   for (const t of listTasks()) if (t.ownerOffer && !t.ownerOffer.taken) syncOfferCard(t.id);
   // GitHub App tokens last 8 hours: renewed every 30 minutes for every person (github.ts).

@@ -63,7 +63,9 @@ export type Task = {
   prompt: string;
   brief?: string;
   /** Pages the agent opened in the preview (server store.ts `previews`), newest first. */
-  previews?: { url: string; label: string; at: number }[];
+  /** `rev` grows when the agent opens the same page again or its file changes (server/previewwatch.ts): an open preview
+   *  of it loads again. */
+  previews?: { url: string; label: string; at: number; rev?: number }[];
   cwd: string;
   model: string;
   /** Provider id; missing = Claude. */
