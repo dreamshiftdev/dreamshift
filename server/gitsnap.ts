@@ -5,11 +5,16 @@
 // HEAD, the branch, the person's index and the working tree stay as they are. A rewind with "restore code" brings every
 // file back to that snapshot: changed and deleted files come back, files made since then go (only files git sees, so
 // ignored ones are never touched), HEAD stays. The scripts run as the task's owner (runner.ts); this file is pure and
-// tested in gitsnap.test.ts with real git.
+// tested in gitsnap.test.ts with real git. Untracked files over LARGE_UNTRACKED_MB are left out of a snapshot, so a
+// rewind neither restores nor removes them.
 import { sq } from './places.ts';
 
 /** How many snapshots a task keeps per checkout (older refs are dropped at each new one). */
 export const KEEP_SNAPSHOTS = 50;
+/** An untracked file above this size (MiB) is not part of a snapshot: `add -A` would read and hash it at every turn (data,
+ *  dumps, media next to the code), and incompressible ones also grow .git each time. Tracked files have no limit (the
+ *  real index's stat cache skips them while they stay as they are). */
+export const LARGE_UNTRACKED_MB = 5;
 /** Lines of these scripts start with this, so a login shell's own output (bash -l profiles) is skipped. */
 const MARK = 'TDSNAP';
 
@@ -24,10 +29,12 @@ const head = (dir: string) => [
   `top=$(git rev-parse --show-toplevel) && cd "$top" || { echo "${MARK} nogit"; exit 0; }`,
   `export GIT_TERMINAL_PROMPT=0 GIT_OPTIONAL_LOCKS=0`,
   `idx=$(mktemp) || exit 1`,
-  `trap 'rm -f "$idx" "$idx.snap"' EXIT`,
+  `trap 'rm -f "$idx" "$idx.snap" "$idx.big"' EXIT`,
   `real=$(git rev-parse --git-path index)`,
   `if [ -f "$real" ]; then cp "$real" "$idx"; else rm -f "$idx"; fi`,
-  `GIT_INDEX_FILE="$idx" git add -A . >/dev/null 2>&1 || { echo "${MARK} failed add"; exit 0; }`,
+  // shortcut: a name that starts with "-" or an old xargs without -r makes find fail, then nothing is left out (the old behaviour).
+  `git ls-files -o --exclude-standard -z 2>/dev/null | xargs -0 -r sh -c 'find "$@" -type f -size +${LARGE_UNTRACKED_MB}M -print0' sh 2>/dev/null > "$idx.big" || true`,
+  `{ printf '.\\0'; while IFS= read -r -d '' f; do printf ':(exclude,literal)%s\\0' "$f"; done < "$idx.big"; } | GIT_INDEX_FILE="$idx" git add -A --pathspec-from-file=- --pathspec-file-nul >/dev/null 2>&1 || { echo "${MARK} failed add"; exit 0; }`,
   `cur=$(GIT_INDEX_FILE="$idx" git write-tree) || { echo "${MARK} failed tree"; exit 0; }`,
 ];
 

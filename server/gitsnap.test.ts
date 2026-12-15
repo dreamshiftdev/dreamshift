@@ -4,7 +4,7 @@ import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { KEEP_SNAPSHOTS, parseRestore, parseSnapshot, pruneScript, restoreScript, snapshotRefs, snapshotScript } from './gitsnap.ts';
+import { KEEP_SNAPSHOTS, LARGE_UNTRACKED_MB, parseRestore, parseSnapshot, pruneScript, restoreScript, snapshotRefs, snapshotScript } from './gitsnap.ts';
 
 const sh = (script: string, cwd = os.tmpdir()) => execFileSync('bash', ['-c', script], { cwd, encoding: 'utf8' });
 const git = (dir: string, ...args: string[]) => execFileSync('git', args, { cwd: dir, encoding: 'utf8', env: { ...process.env, GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@example.com', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@example.com' } }).trim();
@@ -91,4 +91,26 @@ test('no git checkout, a gone snapshot, and pruning', () => {
   // A login shell's own lines around the answer are skipped.
   assert.deepEqual(parseSnapshot(`Welcome!\r\nTDSNAP ok ${'b'.repeat(40)} /x y\r\n`), { commit: 'b'.repeat(40), top: '/x y' });
   assert.deepEqual(parseRestore('TDSNAP n a.txt\r\nTDSNAP stat 1 2\r\nTDSNAP done\r\n'), { canRewind: true, filesChanged: ['a.txt'], insertions: 1, deletions: 2 });
+});
+
+test('an untracked file over the size limit is left out of the snapshot and left alone by a restore; a tracked one is not', () => {
+  const dir = repo();
+  const big = Buffer.alloc((LARGE_UNTRACKED_MB + 1) * 1024 * 1024, 7);
+  fs.writeFileSync(path.join(dir, 'tracked-big.bin'), big);
+  git(dir, 'add', 'tracked-big.bin');
+  git(dir, 'commit', '-q', '-m', 'big tracked');
+  fs.writeFileSync(path.join(dir, 'tracked-big.bin'), Buffer.concat([big, Buffer.from('x')])); // changed
+  fs.writeFileSync(path.join(dir, 'untracked-big.bin'), big);
+  fs.mkdirSync(path.join(dir, 'data'));
+  fs.writeFileSync(path.join(dir, 'data', 'dump big.bin'), big); // a space in the name, in an untracked folder
+  fs.writeFileSync(path.join(dir, 'small.md'), 'notes\n');
+  const snap = parseSnapshot(sh(snapshotScript(dir, 't-large', 1)))!;
+  assert.deepEqual(git(dir, 'ls-tree', '-r', '--name-only', snap.commit).split('\n').sort(), ['.gitignore', 'a.txt', 'small.md', 'src/b.ts', 'tracked-big.bin']);
+  fs.writeFileSync(path.join(dir, 'small.md'), 'changed\n');
+  fs.rmSync(path.join(dir, 'untracked-big.bin'));
+  const preview = parseRestore(sh(restoreScript(snap.top, snap.commit, true)));
+  assert.deepEqual(preview.filesChanged, ['small.md']);
+  assert.equal(parseRestore(sh(restoreScript(snap.top, snap.commit, false))).canRewind, true);
+  assert.equal(fs.readFileSync(path.join(dir, 'small.md'), 'utf8'), 'notes\n');
+  assert.ok(fs.existsSync(path.join(dir, 'data', 'dump big.bin')), 'a large untracked file is never removed');
 });
