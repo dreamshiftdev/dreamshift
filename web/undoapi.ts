@@ -293,6 +293,8 @@ export const NO_STEP = [
   "onboardingStep",
   // The bug report preview (web/BugReport.tsx): it only builds the report to show; nothing is sent or saved.
   "bugPreview",
+  // A closed Add phone box drops its typed phone code (server/paircodes.ts): a code shown again is a new one.
+  "meshJoinDrop",
   // A widget page's preview address: only adds the page to the task's Preview list, like opening it.
   "widgetPreview",
   // The profile picture (Settings › Updates and system): the row itself is the way back (Use initials, Use account picture, Upload…).
