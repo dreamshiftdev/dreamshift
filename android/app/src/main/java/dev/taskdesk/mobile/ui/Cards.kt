@@ -177,7 +177,7 @@ fun OpenAskCard(card: ChatEvent, a: CardActions) {
         if (reminds.isNotEmpty()) FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             reminds.forEach { i ->
                 val o = opts[i]
-                val tag = o.atMs?.let { RemindTimes.text(it.toLong()) } ?: o.at?.takeIf { it.isNotBlank() } ?: o.label
+                val tag = RemindTimes.preview(o.at, o.atMs) ?: o.label
                 AssistChip(onClick = { a.remindOption(card, i) }, label = { Text(tag) }, leadingIcon = { Icon(Icons.Filled.Notifications, null, Modifier.size(16.dp)) })
             }
         }
@@ -380,7 +380,7 @@ fun OpenDoneCard(card: ChatEvent, a: CardActions) {
         if (chips.isNotEmpty()) FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             chips.forEach { i ->
                 val st = steps[i]
-                val tag = st.atMs?.let { RemindTimes.text(it.toLong()) } ?: st.at?.takeIf { it.isNotBlank() } ?: st.label
+                val tag = RemindTimes.preview(st.at, st.atMs) ?: st.label
                 AssistChip(onClick = { a.remindStep(i) }, label = { Text(tag) }, leadingIcon = { Icon(Icons.Filled.Notifications, null, Modifier.size(16.dp)) })
             }
         }
@@ -391,7 +391,7 @@ fun OpenDoneCard(card: ChatEvent, a: CardActions) {
                 Icon(Icons.Filled.Notifications, null, Modifier.size(16.dp))
                 // The time the server read when the card went up ("Remind me tomorrow 9:00"), else the agent's label.
                 val first = steps[s.remind[0]]
-                Text(" " + (first.atMs?.let { tr("Remind me {when}", "when" to RemindTimes.text(it.toLong())) } ?: first.label), textAlign = TextAlign.Center)
+                Text(" " + (RemindTimes.preview(first.at, first.atMs)?.let { tr("Remind me {when}", "when" to it) } ?: first.label), textAlign = TextAlign.Center)
             }
             OutlinedButton(onClick = a.archive) { Text(tr("Archive##verb")) }
         }
