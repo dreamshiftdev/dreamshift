@@ -14,7 +14,9 @@
 // files open as a page too (docview.ts).
 //
 // Multiplayer: a task's files are its owner's. A file is served only when that person's Linux user owns it, so a
-// token can never show another person's file (the service can read some through the people's shared groups).
+// token can never show another person's file (the service can read some through the people's shared groups). The
+// whole folder is the owner's alone, like Files and Changes: a teammate who may read the task gets only the files the
+// agent opened (`opened`), no listing and nothing next to them (`previewAccess`).
 
 import crypto from 'node:crypto';
 import fs from 'node:fs';
@@ -25,9 +27,10 @@ import { Marked } from 'marked';
 import { pickInPage } from '../web/picker.ts';
 import { quietInPage } from '../web/quiet.ts';
 import { DOC_KINDS, LIB_SEGMENT, MAX_DOC, docxPage, documentPage, libFile, pdfPage } from './docview.ts';
-import { personHome } from './authz.ts';
+import { can, personHome } from './authz.ts';
+import type { Ctx } from './ctx.ts';
 import { getPerson, isMultiplayer } from './people.ts';
-import { DATA_DIR, getEvents } from './store.ts';
+import { DATA_DIR, getEvents, getTask } from './store.ts';
 import { WIDGET_CSP, widgetDoc, type WidgetTheme } from '../web/widget.ts';
 
 export const PREVIEW_PREFIX = '/preview/';
@@ -43,8 +46,18 @@ export function fileTarget(url?: string, p?: string): string | undefined {
   return undefined;
 }
 
-/** `widget`: the root is not a folder but the task's `widget` pages (chat events); its files are `<event id>.widget.html`. */
-export type PreviewRoot = { token: string; task: string; owner?: string; root: string; at: number; widget?: true };
+/** `widget`: the root is not a folder but the task's `widget` pages (chat events); its files are `<event id>.widget.html`.
+ *  `opened`: the paths under the root the agent opened (`''` the root itself), all a teammate may see of it. */
+export type PreviewRoot = { token: string; task: string; owner?: string; root: string; at: number; widget?: true; opened?: string[] };
+
+/** What the asker may see of a root: everything (the task's owner, or single-user), only the opened files (a teammate
+ *  who may read the task; the folder's other files are the owner's, like Files), or nothing. */
+export type PreviewAccess = boolean | 'opened';
+export function previewAccess(ctx: Ctx, root: PreviewRoot): PreviewAccess {
+  const t = getTask(root.task);
+  if (!t || !can(ctx, t, 'read')) return false;
+  return can(ctx, t, 'terminal') ? true : 'opened';
+}
 
 const MIME: Record<string, string> = {
   '.html': 'text/html', '.htm': 'text/html', '.svg': 'image/svg+xml', '.xml': 'application/xml', '.xhtml': 'application/xhtml+xml',
@@ -103,6 +116,7 @@ export function resetPreviews() {
 }
 
 const MAX_ROOTS = 500;
+const MAX_OPENED = 100;
 
 /**
  * The preview address of a file or folder for a task: `/preview/<token>/<path>`. A file's folder becomes the root,
@@ -138,8 +152,10 @@ export function previewUrlFor(task: { id: string; owner?: string; cwd: string; h
     hit = { token: crypto.randomBytes(16).toString('base64url'), task: task.id, ...(task.owner ? { owner: task.owner } : {}), root, at: Date.now() };
     list.push(hit);
   } else hit.at = Date.now();
-  save(list.sort((a, b) => b.at - a.at).slice(0, MAX_ROOTS));
   const tail = root === real && !st.isDirectory() ? '' : rel.split('/').map(encodeURIComponent).join('/');
+  const opened = root === real && !st.isDirectory() ? '' : rel;
+  hit.opened = [opened, ...(hit.opened ?? []).filter((o) => o !== opened)].slice(0, MAX_OPENED);
+  save(list.sort((a, b) => b.at - a.at).slice(0, MAX_ROOTS));
   return `${PREVIEW_PREFIX}${hit.token}/${tail}`;
 }
 
@@ -364,7 +380,7 @@ function documentPageTooBig(name: string, shim: string): string {
 
 /** Answers a /preview/ request. The caller has checked the Host; `allow` says whether the asker may see the
  *  task's files (the web: whoever may read the task; the phone listener checks its own way). */
-export function servePreview(req: http.IncomingMessage, res: http.ServerResponse, url: URL, allow: (root: PreviewRoot) => boolean = () => true) {
+export function servePreview(req: http.IncomingMessage, res: http.ServerResponse, url: URL, allow: (root: PreviewRoot) => PreviewAccess = () => true) {
   if (req.method !== 'GET' && req.method !== 'HEAD') {
     res.writeHead(405, { allow: 'GET, HEAD' }).end();
     return;
@@ -400,7 +416,9 @@ export function servePreview(req: http.IncomingMessage, res: http.ServerResponse
     return;
   }
   let r = resolvePreview(url.pathname);
-  if (r.kind !== 'missing' && !allow(r.root)) {
+  const access = r.kind === 'missing' ? false : allow(r.root);
+  // A teammate: only what the agent opened (a folder's index page, never its list), nothing next to it.
+  if (r.kind !== 'missing' && (!access || (access === 'opened' && !(r.root.opened ?? []).includes(r.rel.replace(/\/$/, ''))))) {
     if (r.kind === 'file') fs.closeSync(r.fd);
     r = { kind: 'missing' };
   }
@@ -422,6 +440,7 @@ export function servePreview(req: http.IncomingMessage, res: http.ServerResponse
       const index = resolvePreview(url.pathname + n);
       if (index.kind === 'file') return sendFile(req, res, index, shim);
     }
+    if (access === 'opened') return void notFound();
     let names: { name: string; dir: boolean }[] = [];
     try {
       names = fs
