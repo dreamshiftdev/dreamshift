@@ -283,6 +283,8 @@ async function extensionNavigation(agent: Awaited<ReturnType<typeof cdpClient>>,
     last = await agent.call('Runtime.evaluate', { expression: 'typeof chrome.tabs + " " + location.href', returnByValue: true }, sid).catch(() => ({ error: { message: 'gone' } }));
     return !!last.error;
   }), `the agent still runs code on the extension page: ${JSON.stringify(last)}`);
+  // And it is really detached: Chrome sends no more of that page's events to the agent.
+  assert.ok(await until(() => agent.events.some((e) => e.method === 'Target.detachedFromTarget' && e.params.sessionId === sid)), 'the agent session on the extension page was not detached');
 }
 
 test("the server browser: an agent can attach to no extension's worker or page, the live video's neither", { skip }, async () => {

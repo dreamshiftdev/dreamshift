@@ -73,7 +73,7 @@ test('the Mac tunnel: an auto-attach to an extension is detached again and never
 
 test("the Mac tunnel: a tab that turns into an extension's page loses the agent's session at once", () => {
   const g = new MacTunnelGuard();
-  const attach = msg({ id: 4, method: 'Target.attachToTarget', params: { targetId: 'T', flatten: true } });
+  const attach = msg({ id: 4, method: 'Target.attachToTarget', sessionId: 'B', params: { targetId: 'T', flatten: true } });
   g.fromAgent(attach);
   g.checked(attach, 'https://example.com/');
   assert.equal(g.fromChrome(msg({ id: 4, result: { sessionId: 'S' } })).pass, true);
@@ -81,6 +81,10 @@ test("the Mac tunnel: a tab that turns into an extension's page loses the agent'
   assert.equal(g.fromAgent(ev).forward, ev);
   const detach = g.fromWatch(msg({ method: 'Target.targetInfoChanged', params: { targetInfo: { targetId: 'T', url: EXT } } }));
   assert.deepEqual(detach.map((d) => JSON.parse(d).params), [{ sessionId: 'S' }]);
+  // On the session the attach went on: Chrome refuses a detach anywhere else.
+  assert.equal(JSON.parse(detach[0]).sessionId, 'B');
+  // The agent learns that it lost the session.
+  assert.equal(g.fromChrome(msg({ method: 'Target.detachedFromTarget', sessionId: 'B', params: { sessionId: 'S' } })).pass, true);
   assert.ok(JSON.parse(g.fromAgent(ev).reply!).error);
   // Another tab's session is not touched.
   assert.deepEqual(g.fromWatch(msg({ method: 'Target.targetInfoChanged', params: { targetInfo: { targetId: 'U', url: EXT } } })), []);

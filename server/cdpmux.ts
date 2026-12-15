@@ -392,7 +392,9 @@ export class CdpMux extends EventEmitter {
   private nextClient = 1;
   private readonly clients = new Set<MuxClient>();
   /** our id → who asked and with which id (null client = the mux itself). */
-  private readonly pending = new Map<number, { client: MuxClient | null; id: number | undefined; method: string; target?: string; tab?: string; resolve?: (m: Raw) => void }>();
+  private readonly pending = new Map<number, { client: MuxClient | null; id: number | undefined; method: string; target?: string; parent?: string; tab?: string; resolve?: (m: Raw) => void }>();
+  /** A client's session → the session it was made on (a detach goes there: Chrome refuses it on the root connection). */
+  private readonly parents = new Map<string, string>();
   /** sessionId → owning client. */
   private readonly owners = new Map<string, MuxClient>();
   /** sessionId → targetId (pages the sessions are attached to). */
@@ -502,7 +504,10 @@ export class CdpMux extends EventEmitter {
     if (c.closed) return;
     c.closed = true;
     this.clients.delete(c);
-    for (const s of c.sessions) this.owners.delete(s);
+    for (const s of c.sessions) {
+      this.owners.delete(s);
+      this.parents.delete(s);
+    }
     this.owners.delete(c.browserSession);
     // Detaching the browser session drops its auto-attach (no tab waits for a debugger that left) and its child sessions.
     if (!this.dead) {
@@ -742,11 +747,12 @@ export class CdpMux extends EventEmitter {
     const target = m.method === 'Target.attachToTarget' && typeof m.params?.targetId === 'string' ? (m.params.targetId as string) : undefined;
     const tab = c.exempt ? undefined : this.tabOf(sessionId === c.browserSession ? undefined : sessionId, m.params);
     if (tab) this.inFlight.set(tab, (this.inFlight.get(tab) ?? 0) + 1);
-    this.pending.set(id, { client: c, id: m.id, method: m.method as string, target, tab });
+    this.pending.set(id, { client: c, id: m.id, method: m.method as string, target, parent: sessionId, tab });
     this.transport.send(JSON.stringify({ ...m, id, sessionId }));
   }
 
-  private own(c: MuxClient, sessionId: string, targetId?: string) {
+  private own(c: MuxClient, sessionId: string, targetId?: string, parent?: string) {
+    if (parent) this.parents.set(sessionId, parent);
     c.sessions.add(sessionId);
     this.owners.set(sessionId, c);
     if (targetId) this.targets.set(sessionId, targetId);
@@ -772,7 +778,7 @@ export class CdpMux extends EventEmitter {
       const c = p.client;
       if (c.closed) return;
       // Sessions a client made itself (attachToTarget, flatten) are its own.
-      if (!m.error && typeof m.result?.sessionId === 'string' && p.method === 'Target.attachToTarget') this.own(c, m.result.sessionId, p.target);
+      if (!m.error && typeof m.result?.sessionId === 'string' && p.method === 'Target.attachToTarget') this.own(c, m.result.sessionId, p.target, p.parent);
       // A tab an agent opens is its own (tabs per task).
       if (!m.error && c.kind === 'agent' && p.method === 'Target.createTarget' && typeof m.result?.targetId === 'string') this.emit('agentTouch', m.result.targetId);
       const out: Raw = { ...m, id: p.id };
@@ -791,7 +797,7 @@ export class CdpMux extends EventEmitter {
         void this.root('Target.detachFromTarget', { sessionId: m.params.sessionId }, m.sessionId);
         return;
       }
-      this.own(c, m.params.sessionId, m.params.targetInfo?.targetId);
+      this.own(c, m.params.sessionId, m.params.targetInfo?.targetId, m.sessionId);
       // A frame or worker attached under a page's session belongs to that page (its tab).
       const page = m.sessionId !== c.browserSession ? this.tabOf(m.sessionId) : undefined;
       if (page) this.pageOf.set(m.params.sessionId, page);
@@ -813,6 +819,7 @@ export class CdpMux extends EventEmitter {
       c.sessions.delete(m.params.sessionId);
       this.owners.delete(m.params.sessionId);
       this.targets.delete(m.params.sessionId);
+      this.parents.delete(m.params.sessionId);
       this.pageOf.delete(m.params.sessionId);
     }
   }
@@ -820,14 +827,15 @@ export class CdpMux extends EventEmitter {
   /**
    * Target discovery on the root connection: the url of every target. A tab or frame that turns into an extension's
    * page (a page may open an extension's web-accessible page) loses every agent session on it at once, and an agent's
-   * later call on such a session is refused in fromClient.
+   * later call on such a session is refused in fromClient. Between the navigation and this event a call already sent
+   * may still run in the new page: the server browser has no extension with such pages (only the live video's).
    */
   private rootEvent(m: Raw) {
     const info = m.params?.targetInfo as { targetId?: string; url?: string } | undefined;
     if ((m.method === 'Target.targetCreated' || m.method === 'Target.targetInfoChanged') && typeof info?.targetId === 'string') {
       this.urls.set(info.targetId, String(info.url ?? ''));
       if (!extensionTarget(info.url)) return;
-      for (const [sid, t] of this.targets) if (t === info.targetId && this.owners.get(sid)?.kind === 'agent') void this.root('Target.detachFromTarget', { sessionId: sid });
+      for (const [sid, t] of this.targets) if (t === info.targetId && this.owners.get(sid)?.kind === 'agent') void this.root('Target.detachFromTarget', { sessionId: sid }, this.parents.get(sid));
     } else if (m.method === 'Target.targetDestroyed' && typeof m.params?.targetId === 'string') this.urls.delete(m.params.targetId);
   }
 

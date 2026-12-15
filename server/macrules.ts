@@ -49,22 +49,32 @@ const refusal = (m: Msg, message: string) => JSON.stringify({ id: m.id, error: {
  * permission). The tunnel's watcher connection (target discovery) reports every target's url (`fromWatch`); an attach
  * is checked first (`fromAgent` returns `check`, the caller asks the watcher, `checked` decides); an auto-attach to
  * one is detached again unseen (`fromChrome`); a tab that turns into an extension's page loses the agent's sessions on
- * it (`fromWatch` returns the detach calls) and every later call on them is refused. Tested in macrules.test.ts.
+ * it (`fromWatch` returns the detach calls, each on the session it was made on) and every later call on them is refused.
+ * A call the agent sent between the page's navigation and the watcher's event may still run in the extension's page:
+ * events cannot close that window (an agent on the person's Chrome by the extension, chromebridge.ts, has none).
+ * Tested in macrules.test.ts.
  */
 export class MacTunnelGuard {
   /** targetId → url (the watcher's discovery, and each check). */
   readonly urls = new Map<string, string>();
   /** The agent's session → its target. */
   private readonly sessions = new Map<string, string>();
-  /** The agent's attach calls in flight: request id → target. */
-  private readonly attaching = new Map<unknown, string>();
+  /** The agent's attach calls in flight: request id → target and the session it was sent on. */
+  private readonly attaching = new Map<unknown, { target: string; parent?: string }>();
+  /** The agent's session → the session it was made on (a detach goes there: Chrome refuses it elsewhere). */
+  private readonly parents = new Map<string, string>();
   /** Sessions detached by the tunnel: their detach event stays here. */
   private readonly hidden = new Set<string>();
+  /** Sessions the tunnel detached because their tab became an extension's page: calls on them are refused. */
+  private readonly gone = new Set<string>();
   private nextOwn = MAC_OWN_ID;
 
-  private detach(sessionId: string, parent?: unknown): string {
-    this.hidden.add(sessionId);
+  /** A detach call for Chrome; `hide` keeps its detach event from the agent (a session the agent never saw). */
+  private detach(sessionId: string, parent?: unknown, hide = true): string {
+    if (hide) this.hidden.add(sessionId);
+    else this.gone.add(sessionId);
     this.sessions.delete(sessionId);
+    this.parents.delete(sessionId);
     if (this.nextOwn >= Number.MAX_SAFE_INTEGER) this.nextOwn = MAC_OWN_ID;
     return JSON.stringify({ id: this.nextOwn++, method: 'Target.detachFromTarget', params: { sessionId }, ...(parent !== undefined ? { sessionId: parent } : {}) });
   }
@@ -75,10 +85,10 @@ export class MacTunnelGuard {
     if (!m || typeof m.method !== 'string') return { forward: raw };
     if (typeof m.sessionId === 'string') {
       const t = this.sessions.get(m.sessionId);
-      if (this.hidden.has(m.sessionId) || (t && extensionTarget(this.urls.get(t)))) return { reply: refusal(m, 'This tab shows an extension now: it is not open to agents.') };
+      if (this.hidden.has(m.sessionId) || this.gone.has(m.sessionId) || (t && extensionTarget(this.urls.get(t)))) return { reply: refusal(m, 'This tab shows an extension now: it is not open to agents.') };
     }
     if (m.method === 'Target.attachToTarget' && typeof m.params?.targetId === 'string') {
-      if (m.id !== undefined) this.attaching.set(m.id, m.params.targetId);
+      if (m.id !== undefined) this.attaching.set(m.id, { target: m.params.targetId, ...(typeof m.sessionId === 'string' ? { parent: m.sessionId } : {}) });
       return { forward: raw, check: m.params.targetId };
     }
     return { forward: raw };
@@ -100,9 +110,12 @@ export class MacTunnelGuard {
     if (!m) return { pass: true };
     if (typeof m.id === 'number' && m.id >= MAC_OWN_ID) return { pass: false };
     if (m.id !== undefined && this.attaching.has(m.id)) {
-      const t = this.attaching.get(m.id)!;
+      const a = this.attaching.get(m.id)!;
       this.attaching.delete(m.id);
-      if (typeof m.result?.sessionId === 'string') this.sessions.set(m.result.sessionId, t);
+      if (typeof m.result?.sessionId === 'string') {
+        this.sessions.set(m.result.sessionId, a.target);
+        if (a.parent) this.parents.set(m.result.sessionId, a.parent);
+      }
       return { pass: true };
     }
     const sid = m.params?.sessionId;
@@ -111,11 +124,13 @@ export class MacTunnelGuard {
       if (extensionTarget(info.url)) return { pass: false, detach: this.detach(sid, m.sessionId) };
       if (typeof info.targetId === 'string') {
         this.sessions.set(sid, info.targetId);
+        if (typeof m.sessionId === 'string') this.parents.set(sid, m.sessionId);
         this.urls.set(info.targetId, String(info.url ?? ''));
       }
     }
     if (m.method === 'Target.detachedFromTarget' && typeof sid === 'string') {
       this.sessions.delete(sid);
+      this.parents.delete(sid);
       if (this.hidden.delete(sid)) return { pass: false };
     }
     return { pass: true };
@@ -128,7 +143,7 @@ export class MacTunnelGuard {
     if ((m?.method === 'Target.targetCreated' || m?.method === 'Target.targetInfoChanged') && typeof info?.targetId === 'string') {
       this.urls.set(info.targetId, String(info.url ?? ''));
       if (!extensionTarget(info.url)) return [];
-      return [...this.sessions].filter(([, t]) => t === info.targetId).map(([sid]) => this.detach(sid));
+      return [...this.sessions].filter(([, t]) => t === info.targetId).map(([sid]) => this.detach(sid, this.parents.get(sid), false));
     }
     if (m?.method === 'Target.targetDestroyed' && typeof m.params?.targetId === 'string') this.urls.delete(m.params.targetId);
     return [];
