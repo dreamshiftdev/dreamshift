@@ -25,10 +25,10 @@ import { chatOf as storedChat, hasChat, liveEvent, loadedChats, olderOf, partSta
 import { applyDelta, chatLoadError, chatsToTrim, newerVersion, openChatToLoad, prependPage, reloadOnReconnect, trimChat } from "./chatload.ts";
 import { CHAT_CAP, CHAT_PAGE, CHAT_TAIL } from "./chattail.ts";
 import { reportError } from "./errors.ts";
-import { OPEN_FIND, fold, hasFolded } from "./find.ts";
+import { OPEN_FIND, fold } from "./find.ts";
 import { TO_NEWEST } from "./ChatScroll.tsx";
 import { hasPr, prQuery } from "./prs.ts";
-import { askArchive, foundInArchive, type ArchiveFound } from "./tasksearch.ts";
+import { askArchive, foundInArchive, taskMatches, type ArchiveFound } from "./tasksearch.ts";
 import {
   AccountSwitch,
   TaskModel,
@@ -2930,9 +2930,7 @@ export function App() {
     const match = (t: Task) =>
       !q ||
       foundInArchive(t, query, archiveFound) ||
-      hasFolded(t.title, q) ||
-      hasFolded(t.cwd, q) ||
-      hasFolded(t.prompt, q) ||
+      taskMatches(t, q) ||
       (!!pr && hasPr(t.prs, pr));
     // Newest in its list on top; a task keeps its place while it stays in a list (viewAt, server store.ts).
     const sort = (a: Task, b: Task) => (b.viewAt ?? b.updatedAt) - (a.viewAt ?? a.updatedAt);
