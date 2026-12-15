@@ -88,3 +88,17 @@ export function nextRun(steps: Step[]): "give" | "bind" | null {
 
 /** Every step is done (or not needed). */
 export const switchDone = (steps: Step[]): boolean => steps.every((s) => s.state === "done" || s.state === "skip");
+
+/** The computer's name as a person says it: the hostname without the network's suffix ("Janiks-MacBook-Pro-2.fritz.box"
+ *  → "Janiks-MacBook-Pro-2"). An IP address stays whole. */
+export function shortHost(host: string): string {
+  const h = host.trim();
+  if (!h || /^[\d.]+$/.test(h) || h.includes(":")) return h;
+  return h.split(".")[0] || h;
+}
+
+/** The steps the dialog shows: the vault step only when vaults must move (else it is noise). */
+export const shownSteps = (steps: Step[]): Step[] => steps.filter((s) => s.id !== "give" || (s.n ?? 0) > 0);
+
+/** Whether the dialog tells the phone now: once the pairing is the step that waits (the push opens it on the phone). */
+export const phoneTurn = (steps: Step[]): boolean => steps.some((s) => s.id === "pair" && s.state === "now");

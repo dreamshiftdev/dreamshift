@@ -105,7 +105,7 @@ import { PeoplePage } from "./People.tsx";
 import { BugReport, type ReportOpen } from "./BugReport.tsx";
 import { clientInfo, statusText, takeScreenshot } from "./bugreport.ts";
 import type { BugReportRow, PairedMacRow, PwComputer, ServerUpdate, UpdateChannel, VersionInfo } from "./api.ts";
-import { promptFor, switchNotice, type SwitchComputer } from "./bindswitch.ts";
+import { promptFor, shortHost, switchNotice, type SwitchComputer } from "./bindswitch.ts";
 import { BIND_SWITCH, BIND_SWITCH_CLOSED, BindSwitchDialog } from "./BindSwitch.tsx";
 import { CHANNEL_CHOICES, channelName, failureState, kindLabel, nightlyLine, REPORT_CHOICES, trackWarning, updateLine, type CareReports, type CareStatus } from "./care.ts";
 import { behindNotice, UPDATE_COMMAND } from "./behind.ts";
@@ -8939,12 +8939,12 @@ export function App() {
           </div>
         )}
         {switchNote && (
-          <div className="disk-warn behind-warn" role="status" data-tip={tr("The key for your vaults moves into the Mac's Secure Enclave, bound to Taskdesk's signed helper: Touch ID once there, then pair your phone again")}>
-            <span className="disk-warn-title">{tr("{host} needs a one-time security switch", { host: switchNote.computer.host })}</span>
-            <span className="disk-warn-meta">{switchNote.act ? tr("Passwords: one Touch ID, then pair your phone again") : tr("Open Taskdesk on {host} to switch it", { host: switchNote.computer.host })}</span>
+          <div className="disk-warn behind-warn" role="status" data-tip={tr("The key for your vaults moves into the Mac's Secure Enclave, so no other program there can use it: Touch ID once, then confirm on your phone")}>
+            <span className="disk-warn-title">{tr("Make your passwords safer on {host}", { host: shortHost(switchNote.computer.host) })}</span>
+            <span className="disk-warn-meta">{switchNote.act ? tr("One minute: Touch ID, then confirm on your phone") : tr("Open Taskdesk on {host} to do it", { host: shortHost(switchNote.computer.host) })}</span>
             {switchNote.act && (
               <Button variant="ghost" size="sm" className="disk-warn-fix" onClick={() => openSwitch(switchNote.computer)} data-tip={tr("Switch now · ⌘K “Security switch”")}>
-                {tr("Switch now")}
+                {tr("Start")}
               </Button>
             )}
           </div>

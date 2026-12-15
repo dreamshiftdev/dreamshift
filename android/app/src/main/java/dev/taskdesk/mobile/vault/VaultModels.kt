@@ -269,6 +269,8 @@ object ComputerCheck {
     }
 }
 @Serializable data class LoginMacToAdd(val host: String = "")
+/** A computer with a new, safer key (the security switch, web/bindswitch.ts) that waits for this phone to link it again. */
+@Serializable data class LoginRelink(val host: String = "", val mac: String? = null)
 
 @Serializable
 data class LoginsPage(
@@ -279,6 +281,8 @@ data class LoginsPage(
     /** Every computer set up for passwords (several Macs, PCs, Linux desktops); older servers send only `mac`. */
     val computers: List<LoginMacInfo>? = null,
     val macToAdd: LoginMacToAdd? = null,
+    /** A computer to link again after its security switch (server sitelogins.ts relinkOf): Your computer asks by itself. */
+    val relink: LoginRelink? = null,
     val macSeal: Map<String, Sealed?>? = null,
     /** This phone's keep copy of each Taskdesk vault the linked computer has none of yet: sealed to the computer here,
      *  so both devices show and open the same vaults (server/pwstore.ts macKeepNeeds). */

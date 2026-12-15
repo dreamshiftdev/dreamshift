@@ -693,6 +693,36 @@ fun ComputerScreen(vm: VaultModel, offline: Boolean = false, onBack: () -> Unit)
     Page(tr(dev.taskdesk.mobile.SettingsTree.section("mac").key), onBack) {
         item { NoteRow(note) }
         error?.let { e -> item { Text(e, color = p.danger, modifier = Modifier.padding(16.dp)) } }
+        // The security switch's last step (web/BindSwitch.tsx): the computer made a new, safer key and waits for this
+        // phone. One block on top with one button; the code to compare and the confirmation follow right here.
+        val relink = page?.logins?.relink
+        val rg = page?.mac
+        if (relink != null && rg != null) item(key = "relink") {
+            val confirm by vm.confirmLogins.collectAsState()
+            val name = shortHost(relink.host)
+            Panel {
+                Text(tr("Link {host} again", "host" to name), fontWeight = FontWeight.SemiBold)
+                HelpText(tr("{host} has a new, safer key for your passwords. Link this phone once more so both open the same vaults.", "host" to name))
+                val c = confirm
+                val shown = code
+                if (c != null) {
+                    Text(tr("Did your computer show exactly {code}, and did you click Trust there?", "code" to c.second))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Button(onClick = { vm.confirmPairing(true) }, modifier = Modifier.weight(1f)) { Text(tr("Yes, the same code")) }
+                        OutlinedButton(onClick = { vm.confirmPairing(false) }) { Text(tr("No"), color = p.danger) }
+                    }
+                } else if (shown != null) {
+                    Text(tr("Your computer shows a code now:"))
+                    Text(shown, style = MaterialTheme.typography.titleLarge, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.SemiBold)
+                    HelpText(tr("Click Trust on your computer if it shows exactly this code."))
+                } else {
+                    Button(onClick = vm::pair, enabled = busy == null && rg.connected, modifier = Modifier.fillMaxWidth()) {
+                        Text(tr("Link again"), modifier = Modifier.busy(busy == "pair"))
+                    }
+                    if (!rg.connected) Text(tr("Your computer must be online for this."), style = MaterialTheme.typography.bodySmall, color = p.inkFaint)
+                }
+            }
+        }
         mac?.pendingList?.takeIf { it.isNotEmpty() }?.let { asking ->
             asking.forEach { c ->
                 item(key = "mp-" + c.id) {
@@ -1100,4 +1130,11 @@ fun ApprovalsCard(items: List<Pending>, onShow: (String) -> Unit) {
             }
         }
     }
+}
+
+/** The computer's name as a person says it ("Janiks-MacBook-Pro-2.fritz.box" → "Janiks-MacBook-Pro-2"; web/bindswitch.ts shortHost). */
+internal fun shortHost(host: String): String {
+    val h = host.trim()
+    if (h.isEmpty() || h.contains(':') || h.all { it.isDigit() || it == '.' }) return h
+    return h.substringBefore('.').ifEmpty { h }
 }

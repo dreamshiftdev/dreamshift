@@ -1702,6 +1702,14 @@ export async function checkFreeToken(token: string, vault: string, run: OpRunner
 
 // ---------- views ----------
 
+/** The computer the phone should link again after the security switch: its key is bound, no phone signed it yet, and
+ *  the phone holds the vaults' key (without one there is nothing to link). `mac`: its computer channel id, if known. */
+export function relinkOf(person: string): { host: string; mac: string | null } | null {
+  if (!phoneKeyOf(person)) return null;
+  const m = computersOf(person).find((x) => x.bound === true && !x.signature);
+  return m ? { host: m.host, mac: m.node ?? null } : null;
+}
+
 /** For the person (web, setup script): vaults without tokens, the phone key's code. */
 export function overview(person: string) {
   const c = load().people[person];
@@ -1715,6 +1723,9 @@ export function overview(person: string) {
     // The pairing covered a logins key the phone has not signed yet (it does so right after the pairing, Face ID): also
     // when the computer set up that key itself before (the phone then seals its own vaults to it).
     macToAdd: c?.paired?.loginsKey && !computersOf(person).some((m) => m.publicKey === c.paired!.loginsKey && m.signature) ? { host: c.paired.host } : null,
+    // A computer whose key is new and bound to the signed helper (the one-time security switch, web/bindswitch.ts) and
+    // not linked with the phone yet: the phone apps ask on their own to link it again (one tap: the pairing, then Face ID).
+    relink: relinkOf(person),
     vaults: (c?.vaults ?? []).map((v) => ({ slug: v.slug, name: v.name, account: v.account, tier: v.tier, items: v.index?.length ?? null, indexedAt: v.indexedAt ?? null, sealed: !!v.sealed, sealedTo: v.sealed?.kid ?? null, sealedMac: !!v.sealedComputers?.length, cards: v.cards?.length ?? 0, addedAt: v.addedAt, manager: v.manager ?? 'onepassword' })),
   };
 }

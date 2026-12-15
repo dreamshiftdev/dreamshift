@@ -237,6 +237,8 @@ struct LoginKeyInfo: Codable { var publicKey: String; var code: String }
 struct LoginMacInfo: Codable { var publicKey: String; var host: String; var code: String; var platform: String?; var presence: String? }
 /// The pairing covered a Mac logins key the server does not have yet (MacView.swift adds it with Face ID).
 struct LoginMacToAdd: Codable { var host: String }
+/// A computer with a new, safer key (the security switch, web/bindswitch.ts) that waits for this phone to link it again.
+struct LoginRelink: Codable { var host: String; var mac: String? }
 struct WebLoginsPage: Codable {
     var person: String
     var minutes: Int
@@ -245,6 +247,8 @@ struct WebLoginsPage: Codable {
     /// Every computer set up for passwords (several Macs, PCs, Linux desktops); older servers send only `mac`.
     var computers: [LoginMacInfo]?
     var macToAdd: LoginMacToAdd?
+    /// A computer to link again after its security switch (server sitelogins.ts relinkOf): Your computer asks by itself.
+    var relink: LoginRelink?
     /// This iPhone's own sealed copy of each on-request token, to seal to the paired Mac's logins key (MacView.swift).
     var macSeal: [String: SealedToken?]?
     /// This iPhone's keep copy of each Taskdesk vault the linked computer has none of yet: sealed to the computer here,

@@ -577,5 +577,10 @@
   "On. Apps and Safari suggest your Taskdesk logins, passkeys and codes; each fill asks for {biometry}.": "An. Apps und Safari schlagen deine Taskdesk-Logins, Passkeys und Codes vor; jedes Ausfüllen fragt nach {biometry}.",
   "Apps and Safari can fill logins, passkeys and codes from your Taskdesk vaults. Each fill asks for {biometry}.": "Apps und Safari können Logins, Passkeys und Codes aus deinen Taskdesk-Tresoren ausfüllen. Jedes Ausfüllen fragt nach {biometry}.",
   "In iOS Settings: General › AutoFill & Passwords, then turn on Taskdesk.": "In den iOS-Einstellungen: Allgemein › Automatisch ausfüllen & Passwörter, dann Taskdesk einschalten.",
-  "In iOS Settings: Passwords › Password Options, then turn on Taskdesk.": "In den iOS-Einstellungen: Passwörter › Passwortoptionen, dann Taskdesk einschalten."
+  "In iOS Settings: Passwords › Password Options, then turn on Taskdesk.": "In den iOS-Einstellungen: Passwörter › Passwortoptionen, dann Taskdesk einschalten.",
+  "Link {host} again": "{host} erneut verbinden",
+  "{host} has a new, safer key for your passwords. Link this phone once more so both open the same vaults.": "{host} hat einen neuen, sichereren Schlüssel für deine Passwörter. Verbinde dieses Handy noch einmal, damit beide dieselben Tresore öffnen.",
+  "Your computer shows a code now:": "Dein Computer zeigt jetzt einen Code:",
+  "Click Trust on your computer if it shows exactly this code.": "Klicke am Computer auf Vertrauen, wenn er genau diesen Code zeigt.",
+  "Link again": "Erneut verbinden"
 }

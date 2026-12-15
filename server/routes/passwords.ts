@@ -1,6 +1,8 @@
 // Taskdesk's own password manager (server/pwstore.ts, docs/passwords.md): Settings › Passwords and keys.
 //   GET  /api/passwords                     { available, vaults, formats, phone, computers, viewer, connected }
 //   GET  /api/passwords/switch              { phone, viewer, computers }: the one-time switch to the bound key
+//   POST /api/passwords/switch-phone        { mac }: a push to the person's phone that opens linking that computer again
+//                                           (the switch's last step; the person only)
 //   GET  /api/passwords/<slug>/items        the items of a vault, no secrets (a free vault's usernames)
 //   GET  /api/passwords/<slug>/suggestions  a free vault's items that look like banking, shopping or cards (Move to a protected vault…)
 //   POST /api/passwords/vault               { name, level }: a new vault
@@ -222,6 +224,16 @@ export function register(router: Router) {
       if (what === 'item' && byAgent(ctx) && body.id !== undefined) return json(res, 403, { error: 'Change an item with login_change: it keeps the old values in the history.' });
       if ((what === 'reveal' || what === 'code') && isMultiplayer() && fromThisMachine(req)) return json(res, 403, { error: 'Passwords are shown in the app only.' });
       switch (what) {
+        // The security switch's last step (web/BindSwitch.tsx): the phone gets a notification whose tap opens linking
+        // that computer again at once (Settings › Your computer starts it by itself, relinkOf in sitelogins.ts).
+        case 'switch-phone': {
+          const c = computersView(p, []).find((x) => x.mac === body.mac) ?? null;
+          if (!c) return json(res, 404, { error: 'No such computer.' });
+          if (!phoneKeyOf(p)) return json(res, 200, { sent: 0, phone: false });
+          const { notifyVault } = await import('../push.ts');
+          const sent = await notifyVault(p || null, `Link ${c.host} again`, 'Tap to finish the security switch: one tap here, then Trust on your computer.', `relink-${c.mac}`, 'mac');
+          return json(res, 200, { sent, phone: true });
+        }
         case 'vault': {
           // An agent makes only the person's first vault (the setup agent, after a yes on its card); more are the person's.
           if (byAgent(ctx) && storedVaults(p).length > 0) return json(res, 403, { error: `There is a vault already (${storedVaults(p).map((v) => v.name).join(', ')}): import into it, or the person makes another one in Settings › Passwords and keys.` });

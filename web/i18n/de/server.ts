@@ -376,6 +376,9 @@ export const DE_SERVER: Record<string, string> = {
   '{from} hands this task over to you. Open its chat to take it over or say no.': '{from} übergibt dir diese Aufgabe. Öffne ihren Chat, um sie zu übernehmen oder abzulehnen.',
   '{name} wants to connect': '{name} möchte sich verbinden',
   'Allow it to run your tasks, or refuse it.': 'Erlaube ihm, deine Aufgaben auszuführen, oder lehne ab.',
+  // The security switch's last step (routes/passwords.ts switch-phone)
+  'Link {host} again': '{host} erneut verbinden',
+  'Tap to finish the security switch: one tap here, then Trust on your computer.': 'Tippe, um die Sicherheitsumstellung abzuschließen: ein Tipp hier, dann Vertrauen am Computer.',
   // A text an agent put into the clipboard while no window is open (clipsend.ts); the phone's action is "Kopieren"
   'Copy: {title}': 'Kopieren: {title}',
   'Tap Copy to put the text into your clipboard. {preview} ({n} characters)': 'Tippe auf „Kopieren“, um den Text in deine Zwischenablage zu legen. {preview} ({n} Zeichen)',

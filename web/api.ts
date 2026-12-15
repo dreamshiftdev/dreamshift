@@ -1051,6 +1051,8 @@ const rawApi = {
   passwords: () => call<PwPage>('GET', '/api/passwords'),
   /** The one-time switch of a computer to the bound key (web/bindswitch.ts); `available: false` without a server. */
   passwordSwitch: () => call<{ available?: false; phone?: boolean; viewer?: boolean; computers?: PwComputer[] }>('GET', '/api/passwords/switch'),
+  /** The switch's last step: a notification on the person's phone that opens linking that computer again. */
+  passwordSwitchPhone: (mac: string) => call<{ sent: number; phone: boolean }>('POST', '/api/passwords/switch-phone', { mac }),
   // Settings › Passwords and keys › Keys (server/routes/secrets.ts, docs/secrets.md): never a value but from reveal.
   secrets: () => call<SecretsPage>('GET', '/api/secrets'),
   secretsNeeds: () => call<SecretsNeeds>('GET', '/api/secrets/needs'),
