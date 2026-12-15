@@ -48,10 +48,6 @@
         { "label": "Follow-ups in the same chat" },
         { "label": "Chat names in the app's language", "on": ["web", "ios", "android"] }
       ] },
-      { "title": "Inbox", "on": ["web"], "why": "the Inbox is on the computer only", "rows": [
-        { "label": "Inbox" },
-        { "label": "Undo send" }
-      ] },
       { "title": "Bring in chats", "on": ["web"], "why": "sessions on the computer", "rows": [] }
     ],
     "notifications": [
@@ -107,6 +103,10 @@
       { "title": "Help", "rows": [
         { "label": "Welcome tour" },
         { "label": "Privacy policy", "on": ["web", "ios", "android"] }
+      ] },
+      { "title": "Advanced", "on": ["web"], "why": "the Inbox is on the computer only", "rows": [
+        { "label": "Inbox" },
+        { "label": "Undo send" }
       ] }
     ],
     "keybindings": [
