@@ -9,6 +9,7 @@ import path from 'node:path';
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'td-cardwatch-'));
 fs.mkdirSync(path.join(dir, 'data', 'events'), { recursive: true });
 process.env.TASKDESK_DATA = path.join(dir, 'data');
+process.env.TASKDESK_SECRETS_DIR = path.join(dir, 'secrets');
 process.env.HOME = dir;
 process.env.TASKDESK_MOBILE = '0';
 process.env.TASKDESK_CLAUDE = path.join(dir, 'no-claude');
