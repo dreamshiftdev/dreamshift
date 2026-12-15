@@ -139,6 +139,8 @@ fi
 n=0
 while [ $# -gt 0 ] && [ "$1" != -- ]; do [ "$1" = --secrets ] && n=$2; shift; done
 for ((i = 0; i < n; i++)); do IFS= read -r line; done
+# A script as the person (the code snapshot before a turn, gitsnap.ts): plain bash.
+if [ "$mode" = pty ]; then [ "$1" = -- ] && shift; exec bash "$@"; fi
 if [ "$mode" = codex ]; then
   k=$(ls "$L" | grep -c "^$unit\\.codex\\.[0-9]*\\.start$")
   touch "$L/$unit.codex.$k.start"

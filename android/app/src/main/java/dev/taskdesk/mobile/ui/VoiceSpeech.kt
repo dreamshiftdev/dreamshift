@@ -118,7 +118,7 @@ internal fun SpeechServicePage(s: SpeechSettings, isServer: Boolean, offline: Bo
             item { OptionRow(tr("Off"), null, value == "off", !offline) { pick("off") } }
             if (st.apple?.available == true) item { OptionRow(SpeechRules.APPLE, tr("On this Mac"), value == "apple", !offline) { pick("apple") } }
             items(SpeechRules.localModels(st), key = { it.id }) { m ->
-                OptionRow(m.name, SpeechRules.modelLine(m), value == "local:" + m.id, !offline && (m.state == "installed" || st.canDownload)) { pick("local:" + m.id) }
+                OptionRow(m.name, SpeechRules.modelLine(m, st.apple?.available == true), value == "local:" + m.id, !offline && (m.state == "installed" || st.canDownload)) { pick("local:" + m.id) }
             }
             item { SetFoot(SpeechRules.sub(st, prefs, isServer)) }
 

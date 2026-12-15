@@ -649,6 +649,173 @@ export function importClaude({ home = os.homedir(), store = new Store(storeDir(h
   store.reindex()
   return res
 }
+// ---------- Codex and Antigravity: import ----------
+// Their own memories come into the same store as Claude Code's, so the three are treated alike. Neither keeps notes in
+// the store's format: each item is turned into one note here. Both formats are read defensively (Codex documents the
+// folders, not the files; Antigravity documents neither), and an item that does not parse is skipped, never an error.
+
+/** Codex's memory folders (CODEX_HOME, else ~/.codex): memories_v2 for a fresh home, memories when that already exists. */
+export function codexFolders(home = os.homedir(), env = process.env) {
+  const base = env.CODEX_HOME ? expand(env.CODEX_HOME, home) : path.join(home, '.codex')
+  return ['memories_v2', 'memories'].map((d) => path.join(base, d)).filter((d) => fs.existsSync(path.join(d, INDEX)) || fs.existsSync(path.join(d, 'memory_summary.md')))
+}
+
+/** Antigravity's Knowledge Items folders (the IDE's, and the CLI's when it gets one). */
+export function antigravityFolders(home = os.homedir()) {
+  return [path.join(home, '.gemini', 'antigravity', 'knowledge'), path.join(home, '.gemini', 'antigravity-cli', 'knowledge')].filter((d) => fs.existsSync(d))
+}
+
+const clip = (body) => (body.length > LIMITS.body ? `${body.slice(0, LIMITS.body - 20).trimEnd()}\n\n(shortened)` : body)
+const sectionOf = (text, heading) => {
+  const m = new RegExp(`^## ${heading}\\s*$([\\s\\S]*?)(?=^#{1,2} |(?![\\s\\S]))`, 'mi').exec(text)
+  return m ? m[1].trim() : ''
+}
+
+/** Codex: one note per "# Task Group" of MEMORY.md, and the profile and preferences of memory_summary.md / MEMORY.md. */
+export function codexItems(dir) {
+  const items = []
+  const read = (f) => {
+    try {
+      const p = path.join(dir, f)
+      return { text: fs.readFileSync(p, 'utf8'), mtime: Math.floor(fs.statSync(p).mtimeMs), src: p }
+    } catch {
+      return null
+    }
+  }
+  const mem = read(INDEX)
+  const sum = read('memory_summary.md')
+  if (mem) {
+    for (const block of mem.text.split(/^(?=# Task Group:)/m)) {
+      const title = /^# Task Group:\s*(.+)$/m.exec(block)?.[1]?.trim()
+      if (!title) continue
+      const scope = /^scope:\s*(.+)$/m.exec(block)?.[1]?.trim()
+      const cwd = /^applies_to:.*?cwd=([^;\s]+)/m.exec(block)?.[1]
+      const body = block.replace(/^# Task Group:.*\n?/, '').replace(/^### rollout_summary_files[\s\S]*?(?=^#{1,3} |(?![\s\S]))/gm, '').trim()
+      items.push({ key: `${mem.src}#${title}`, name: `codex-${slugOf(title)}`, type: 'project', description: scope || title, body, mtime: mem.mtime, project: cwd && path.isAbsolute(cwd) ? cwd : null })
+    }
+  }
+  const profile = [sum && sectionOf(sum.text, 'User Profile'), mem && sectionOf(mem.text, 'User Profile')].filter(Boolean).join('\n')
+  if (profile) items.push({ key: `${dir}#profile`, name: 'codex-user-profile', type: 'user', description: 'Who the user is, as Codex learned it', body: profile, mtime: Math.max(sum?.mtime ?? 0, mem?.mtime ?? 0), project: null })
+  const prefs = [sum && sectionOf(sum.text, 'User preferences'), mem && sectionOf(mem.text, 'User preferences')].filter(Boolean).join('\n')
+  if (prefs) items.push({ key: `${dir}#preferences`, name: 'codex-user-preferences', type: 'feedback', description: 'How the user wants agents to work, as Codex learned it', body: prefs, mtime: Math.max(sum?.mtime ?? 0, mem?.mtime ?? 0), project: null })
+  return items
+}
+
+/** Antigravity: one note per Knowledge Item folder (metadata.json + artifacts/*.md). */
+export function antigravityItems(dir) {
+  const items = []
+  for (const id of fs.readdirSync(dir).sort()) {
+    const ki = path.join(dir, id)
+    try {
+      if (!fs.lstatSync(ki).isDirectory()) continue
+    } catch {
+      continue
+    }
+    const meta = readJson(path.join(ki, 'metadata.json'), {})
+    const art = path.join(ki, 'artifacts')
+    const files = fs.existsSync(art) ? fs.readdirSync(art).filter((f) => f.endsWith('.md')).sort() : []
+    let mtime = 0
+    const parts = []
+    for (const f of files) {
+      const p = path.join(art, f)
+      try {
+        if (!fs.lstatSync(p).isFile()) continue
+        parts.push(fs.readFileSync(p, 'utf8').trim())
+        mtime = Math.max(mtime, Math.floor(fs.statSync(p).mtimeMs))
+      } catch {}
+    }
+    const body = parts.filter(Boolean).join('\n\n')
+    const str = (...k) => k.map((x) => meta[x]).find((v) => typeof v === 'string' && v.trim())?.trim()
+    const title = str('title', 'name') ?? id
+    if (!body && !str('summary', 'description')) continue
+    try {
+      mtime = Math.max(mtime, Math.floor(fs.statSync(path.join(ki, 'metadata.json')).mtimeMs))
+    } catch {}
+    items.push({ key: ki, name: `antigravity-${slugOf(title) || slugOf(id)}`, type: 'reference', description: str('summary', 'description') ?? title, body: body || str('summary', 'description'), mtime: mtime || Date.now(), project: null })
+  }
+  return items
+}
+
+/**
+ * Brings Codex's and Antigravity's own memories into the store, like importClaude: a new or changed item becomes or
+ * updates its note, a note forgotten after the item last changed stays forgotten, a secret never comes in, and a note the
+ * store has with a newer change wins. State in .imported.json under each item's key.
+ */
+export function importOthers({ home = os.homedir(), store = new Store(storeDir(home), home), env = process.env, now = Date.now(), tz = null } = {}) {
+  const sources = [
+    ...codexFolders(home, env).map((d) => ({ from: d, source: 'codex', items: () => codexItems(d) })),
+    ...antigravityFolders(home).map((d) => ({ from: d, source: 'antigravity', items: () => antigravityItems(d) })),
+  ]
+  const res = { imported: [], updated: [], skipped: 0, secrets: [], renamed: [], from: sources.map((s) => s.from) }
+  if (!sources.length) return res
+  fs.mkdirSync(store.dir, { recursive: true, mode: 0o700 })
+  const stateFile = path.join(store.dir, '.imported.json')
+  const state = readJson(stateFile, {})
+  const stones = store.tombstones()
+  const lines = store.indexLines()
+  let index = store.indexText()
+  for (const s of sources) {
+    let items = []
+    try {
+      items = s.items()
+    } catch {
+      continue
+    }
+    for (const it of items) {
+      if (!it.name || !NOTE_FILE.test(`${it.name}.md`)) continue
+      const text = `${it.description}\n${it.body}`
+      const sha = sha1(`${it.name}\n${text}`)
+      const key = `${s.source}:${it.key}`
+      if (state[key] === sha) {
+        res.skipped++
+        continue
+      }
+      state[key] = sha
+      if (secretIn(text)) {
+        res.secrets.push(it.key)
+        continue
+      }
+      const fname = `${it.name}.md`
+      if (stones[fname] && stones[fname] >= it.mtime) {
+        res.skipped++
+        continue
+      }
+      const dest = path.join(store.dir, fname)
+      const have = fs.existsSync(dest) ? { text: fs.readFileSync(dest, 'utf8'), mtime: Math.floor(fs.statSync(dest).mtimeMs) } : null
+      if (have && have.mtime >= it.mtime) {
+        res.skipped++
+        continue
+      }
+      if (have) {
+        const trash = path.join(store.dir, '.trash')
+        fs.mkdirSync(trash, { recursive: true })
+        fs.copyFileSync(dest, path.join(trash, `${now}-${fname}`))
+      }
+      const description = oneLine(it.description).slice(0, LIMITS.description)
+      writeAtomic(dest, renderNote({ name: it.name, description, type: it.type, updated: today(it.mtime, tz), source: s.source, project: it.project }, clip(it.body.trim())), it.mtime)
+      if (stones[fname]) delete stones[fname]
+      ;(have ? res.updated : res.imported).push(it.name)
+      if (!lines.has(fname)) {
+        const line = indexLine({ name: it.name, file: fname, description })
+        index = `${index.replace(/\n*$/, index ? '\n' : '')}${line}\n`
+        lines.set(fname, line)
+      }
+    }
+  }
+  if (index !== store.indexText()) writeAtomic(path.join(store.dir, INDEX), index)
+  writeAtomic(stateFile, JSON.stringify(state, null, 2))
+  writeAtomic(path.join(store.dir, '.tombstones.json'), JSON.stringify(stones, null, 2))
+  store.reindex()
+  return res
+}
+
+/** Every model's own memory into the store: Claude Code's, Codex's and Antigravity's (results added up). */
+export function importAll({ home = os.homedir(), store = new Store(storeDir(home), home), env = process.env, now = Date.now(), tz = null } = {}) {
+  const a = importClaude({ home, store, now, tz })
+  const b = importOthers({ home, store, env, now, tz })
+  return { imported: [...a.imported, ...b.imported], updated: [...a.updated, ...b.updated], skipped: a.skipped + b.skipped, secrets: [...a.secrets, ...b.secrets], renamed: [...a.renamed, ...b.renamed], from: [...a.from, ...b.from] }
+}
+
 /**
  * The folder of a Claude Code project from its folder name in ~/.claude/projects (the path with every "/" and "." made
  * "-"): walks the disk from / and takes the parts that exist. null when no folder fits (then the note stays for all).
@@ -745,7 +912,7 @@ export function runOp(op, input = {}, { home = os.homedir(), dir = null } = {}) 
     case 'lint':
       return store.lint({ home })
     case 'import': {
-      const res = importClaude({ home, store, tz: input.tz ?? null })
+      const res = importAll({ home, store, tz: input.tz ?? null })
       if (input.adopt) res.adopt = adoptClaude({ home, store: storeSetting() })
       return res
     }

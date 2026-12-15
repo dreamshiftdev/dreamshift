@@ -189,8 +189,9 @@ same `GET /api/vault/passwords` and changes the level with the same `POST /api/v
   never fills the old one). Unpairing deletes the copy.
 - Filling other apps: an `AutofillService` and, from Android 14, a Credential Manager `CredentialProviderService`.
   Suggestions come from the cache without opening anything and are locked; picking one opens the fill screen, which
-  asks for the approval and only then opens the vault. A page's address counts only from a known browser (any other
-  app could name any site in its views); an app fits only a login that names it as `androidapp://<package>`.
+  asks for the approval and only then opens the vault. A page's address counts only from a known browser signed
+  with its own key (the privileged browsers list passkeys use; any other app could name any site in its views, or take
+  a browser's package name); an app fits only a login that names it as `androidapp://<package>`.
   Everything else is the person's own pick from the list, which names the app. Same host rule as `login_fill`: the
   same host, a subdomain, then the same registrable domain. A lone email field (a contact form) offers nothing. All
   levels fill (they are the person's own devices; "never" is about agents). New logins can be saved from other
