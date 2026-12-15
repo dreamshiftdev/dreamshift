@@ -303,7 +303,7 @@ describe('phone tokens (mobile.ts)', () => {
       assert.equal(tooLarge, 413);
       // A chat reads like on the web (authz.ts `can`): a teammate's task yes, someone else's WhatsApp chat never,
       // and the task list leaves it out for everyone.
-      const { createTask } = await import('./store.ts');
+      const { createTask, updateTask } = await import('./store.ts');
       const shared = createTask({ prompt: 'shared work', cwd: data, model: 'm', owner: 'ann' });
       const chat = createTask({ prompt: 'whatsapp', cwd: data, model: 'm', owner: 'ann', channel: 'whatsapp' });
       assert.equal(await get(`/api/tasks/${shared.id}/events`), 200);
@@ -317,9 +317,16 @@ describe('phone tokens (mobile.ts)', () => {
       assert.ok(etag);
       const again = await fetch(`http://127.0.0.1:${port}/api/tasks/${chat.id}/events`, { headers: { authorization: `Bearer ${mobileTokenFor('ann')}`, 'if-none-match': etag } });
       assert.equal(again.status, 304);
-      // The phone apps read the chat from /api/bots (the Personal Assistant), never in the task list, also its owner.
-      const annIds = (await (await fetch(`http://127.0.0.1:${port}/api/tasks`, { headers: { authorization: `Bearer ${mobileTokenFor('ann')}` } })).json()).map((t: { id: string }) => t.id);
-      assert.ok(annIds.includes(shared.id) && !annIds.includes(chat.id));
+      // The phone apps read the chat from /api/bots (the Personal Assistant): in the task list only while it works or
+      // needs its owner (server/fixedbots.ts), never someone else's.
+      const listIds = async (who: string) => (await (await fetch(`http://127.0.0.1:${port}/api/tasks`, { headers: { authorization: `Bearer ${mobileTokenFor(who)}` } })).json()).map((t: { id: string }) => t.id) as string[];
+      updateTask(chat.id, { status: 'input', busy: false, pending: 'reply' });
+      const annIds = await listIds('ann');
+      assert.ok(annIds.includes(shared.id) && !annIds.includes(chat.id), 'idle with a reply read in WhatsApp');
+      updateTask(chat.id, { status: 'working', busy: true, pending: null });
+      assert.ok((await listIds('ann')).includes(chat.id), 'at work: in Working');
+      assert.ok(!(await listIds('bob')).includes(chat.id), 'never in a teammate\'s list');
+      updateTask(chat.id, { status: 'input', busy: false, pending: 'reply' });
       // The approval popup's poll of the protected accounts (vault route, phone listener only): a 304 while unchanged.
       const vault = await fetch(`http://127.0.0.1:${port}/api/vault`, { headers: { authorization: `Bearer ${mobileTokenFor('bob')}` } });
       assert.equal(vault.status, 200);
