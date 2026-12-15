@@ -352,6 +352,21 @@ export async function changesOf(person: RunAsPerson | undefined, cwd: string): P
   return { repo: true, files, diff: d.out.subarray(0, MAX_DIFF).toString('utf8'), cut };
 }
 
+/** The Files tree's marks (what git says about each file): the folder's changed files, each path relative to the task's
+ *  folder and only those inside it. A task can work in a subfolder of its repository, and git names the paths from the
+ *  repository's root, so the folder's own prefix is cut off here (Changes keeps the root's names). No diff: the tree
+ *  only needs the names. */
+export type FileMarks = { repo: boolean; files: FileChange[]; more: boolean };
+export const MAX_MARKS = 5000;
+export async function marksOf(person: RunAsPerson | undefined, cwd: string): Promise<FileMarks> {
+  const git = (args: string[]) => (person ? runPerson(person, 'git', [...SAFE_GIT, ...args], cwd) : gitHere(cwd, [...SAFE_GIT, ...args]));
+  const [st, pre] = await Promise.all([git(['status', '--porcelain=v1', '-z', '--untracked-files=all']), git(['rev-parse', '--show-prefix'])]);
+  if (st.code !== 0) return { repo: false, files: [], more: false };
+  const prefix = pre.code === 0 ? pre.out.toString('utf8').trim() : '';
+  const here = parseStatus(st.out.toString('utf8')).flatMap((f) => (f.path.startsWith(prefix) ? [{ ...f, path: f.path.slice(prefix.length) }] : []));
+  return { repo: true, files: here.slice(0, MAX_MARKS), more: here.length > MAX_MARKS };
+}
+
 /** NUL-separated paths (git ls-files -z, find -print0) to a sorted list, at most MAX_ALL. */
 export function parseAll(out: string): AllFiles {
   const paths = out.split('\0').map((p) => p.replace(/^\.\//, '')).filter(Boolean);

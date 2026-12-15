@@ -17,6 +17,16 @@
 .fv-row { display: flex; align-items: center; gap: 6px; width: 100%; height: 26px; padding-right: 8px; border: 0; border-radius: var(--radius-sm); background: none; color: var(--ink); font: inherit; font-size: var(--fs-sm); text-align: left; }
 .fv-row:hover { background: var(--surface-hover); }
 .fv-row.on { background: var(--sidebar-sel); }
+/* What git says about a file (FilesView marks): changed amber, new green, with the letter at the end; a folder that holds a change gets the changed colour and a dot. The name colours too, so a changed file shows in a glance. */
+.fv-mark { margin-left: auto; flex: none; font-size: var(--fs-xs); font-weight: 600; line-height: 1; }
+.fv-m-M .sp-name, .fv-m-M .fv-mark { color: var(--warn); }
+.fv-m-N .sp-name, .fv-m-N .fv-mark { color: var(--add); }
+.fv-m-D .sp-name, .fv-m-D .fv-mark { color: var(--danger); }
+.fv-m-C .sp-name, .fv-m-C .fv-mark { color: var(--danger); }
+.fv-m-dir .sp-name { color: var(--warn); }
+.fv-m-dirC .sp-name { color: var(--danger); }
+.fv-m-dirC .fv-dot { background: var(--danger); }
+.fv-dot { margin-left: auto; flex: none; width: 6px; height: 6px; border-radius: 50%; background: var(--warn); }
 .fv-row svg { width: 14px; height: 14px; flex: none; color: var(--ink-muted); }
 .fv-twist { display: inline-grid; place-items: center; width: 12px; flex: none; }
 .fv-twist svg { width: 10px; height: 10px; transition: transform .12s; }

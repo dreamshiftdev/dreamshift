@@ -193,6 +193,8 @@ export type FileText = { kind: 'file'; path: string; size: number; text: string 
 export type AllFiles = { paths: string[]; more: boolean };
 export type FileHit = { path: string; line: number; text: string };
 export type Changes = { repo: boolean; files: { path: string; status: string }[]; diff: string; cut: boolean };
+/** What git says about the folder's files, for the Files tree (server/taskfiles.ts marksOf): paths relative to the folder, no diff. */
+export type FileMarks = { repo: boolean; files: { path: string; status: string }[]; more: boolean };
 
 export type GitInfo = { branch: string | null; changed: number; ahead: number };
 export type Link = { label: string; url: string };
@@ -802,6 +804,7 @@ const rawApi = {
   allFiles: (id: string) => call<AllFiles>('GET', `/api/tasks/${id}/files?all=1`),
   grepFiles: (id: string, q: string) => call<{ hits: FileHit[]; more: boolean }>('GET', `/api/tasks/${id}/files?grep=${encodeURIComponent(q)}`),
   changes: (id: string) => call<Changes>('GET', `/api/tasks/${id}/changes`),
+  fileMarks: (id: string) => call<FileMarks>('GET', `/api/tasks/${id}/filestatus`),
   saveFile: (id: string, path: string, text: string, since?: number) => call<{ size: number; mtime: number }>('POST', `/api/tasks/${id}/file`, { path, text, since }),
   linear: (id: string) => call<{ issues: LinearIssue[]; error?: string }>('GET', `/api/tasks/${id}/linear`),
   brief: (id: string) => call<{ ok: boolean }>('POST', `/api/tasks/${id}/brief`),

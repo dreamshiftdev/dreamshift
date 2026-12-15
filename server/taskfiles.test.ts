@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { SCRIPTS, afterMark, changesOf, cleanRel, inside, parseListing, parseStatus, readPath, writePath, FileError } from './taskfiles.ts';
+import { SCRIPTS, afterMark, changesOf, cleanRel, inside, marksOf, parseListing, parseStatus, readPath, writePath, FileError } from './taskfiles.ts';
 
 const base = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'td-files-')));
 const root = path.join(base, 'repo');
@@ -151,6 +151,33 @@ test('changes: files and the diff against HEAD; no repository says so', async ()
   execFileSync('git', ['-C', root, 'config', 'diff.noprefix', 'true']);
   assert.match((await changesOf(undefined, root)).diff, /^diff --git a\/README\.md b\/README\.md$/m);
   execFileSync('git', ['-C', root, 'config', '--unset', 'diff.noprefix']);
+});
+
+test('marksOf: the changed files for the Files tree, named from the task folder, not from the repository root', async () => {
+  // Not a repository: nothing to mark.
+  const none = await marksOf(undefined, fs.mkdtempSync(path.join(base, 'plain-')));
+  assert.deepEqual(none, { repo: false, files: [], more: false });
+  const r = fs.mkdtempSync(path.join(base, 'marks-'));
+  const g = (...a: string[]) => execFileSync('git', ['-C', r, '-c', 'user.name=t', '-c', 'user.email=t@example.com', ...a], { stdio: 'ignore' });
+  fs.mkdirSync(path.join(r, 'web'));
+  fs.mkdirSync(path.join(r, 'api'));
+  fs.writeFileSync(path.join(r, 'web', 'a.txt'), 'a\n');
+  fs.writeFileSync(path.join(r, 'api', 'b.txt'), 'b\n');
+  g('init', '-q');
+  g('add', '.');
+  g('commit', '-qm', 'init');
+  fs.appendFileSync(path.join(r, 'web', 'a.txt'), 'more\n');
+  fs.appendFileSync(path.join(r, 'api', 'b.txt'), 'more\n');
+  fs.writeFileSync(path.join(r, 'web', 'new.txt'), 'n\n');
+  // The task's folder is the repository's root: every path as git names it.
+  const top = await marksOf(undefined, r);
+  assert.equal(top.repo, true);
+  assert.deepEqual(top.files.map((f) => `${f.status} ${f.path}`).sort(), ['?? web/new.txt', 'M api/b.txt', 'M web/a.txt']);
+  // The task's folder is a subfolder: paths start at it (what the tree's rows are named by), and a change outside it is left out.
+  const sub = await marksOf(undefined, path.join(r, 'web'));
+  assert.equal(sub.repo, true);
+  assert.deepEqual(sub.files.map((f) => `${f.status} ${f.path}`).sort(), ['?? new.txt', 'M a.txt']);
+  assert.equal(sub.more, false);
 });
 
 test('a save is refused when the file changed since it was read, both sides; the mode stays', async () => {

@@ -2,7 +2,7 @@
 // markdown file shows rendered or as source; Edit saves by itself while typing. The rules are in sidepane.ts.
 import { useCallback, useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { api, type AllFiles, type Changes, type FileHit, type FileList, type FileText } from "./api.ts";
-import { NO_FILES, closeFile, filterPaths, foldersTo, groupHits, openFile, readOpen, readQuery, type OpenFiles } from "./filetree.ts";
+import { NO_FILES, NO_MARKS, closeFile, filterPaths, foldersTo, groupHits, marksFrom, openFile, readOpen, readQuery, type Mark, type Marks, type OpenFiles } from "./filetree.ts";
 import { Input } from "./components/ui/input.tsx";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "./components/ui/dropdown-menu.tsx";
 import { I } from "./icons.tsx";
@@ -195,6 +195,9 @@ export const openFilesOf = (key: string): OpenFiles => (loadOpen(), opened.get(k
 
 
 /** `store`: where this tab keeps its open files (several Files tabs of one task each have their own). */
+// The word each tree mark stands for (its tooltip); the mark is its letter. The words are the Changes pane's (statusWord).
+const MARK_WORD: Record<Mark, string> = { M: "Changed", N: "New", D: "Deleted", C: "Conflict" };
+
 export function FilesView({ taskId, folder, store = taskId }: { taskId: string; folder: string; store?: string }) {
   const tr = useT();
   const files = useOpenFiles(store);
@@ -206,6 +209,7 @@ export function FilesView({ taskId, folder, store = taskId }: { taskId: string; 
   const [all, setAll] = useState<AllFiles | { error: string } | null>(null);
   const [hits, setHits] = useState<{ q: string; hits: FileHit[]; more: boolean } | { q: string; error: string } | null>(null);
   const [seq, setSeq] = useState(0);
+  const [marks, setMarks] = useState<Marks>(NO_MARKS);
   const filterRef = useRef<HTMLInputElement>(null);
 
   // A breadcrumb in the open file (or an older "show this folder") opens the tree down to that folder.
@@ -235,6 +239,15 @@ export function FilesView({ taskId, folder, store = taskId }: { taskId: string; 
     setKids(new Map());
     setAll(null);
     setHits(null);
+  }, [taskId, seq]);
+  // What git says about the folder's files: the changed ones are marked in the tree; again after Reload. A folder that is no
+  // repository, or a failed read, marks nothing.
+  useEffect(() => {
+    let live = true;
+    api.fileMarks(taskId).then((r) => live && setMarks(r.repo ? marksFrom(r.files) : NO_MARKS), () => live && setMarks(NO_MARKS));
+    return () => {
+      live = false;
+    };
   }, [taskId, seq]);
   // The whole file list, once, for the name filter and the list view.
   const wantAll = view === "list" || query.kind === "name";
@@ -275,16 +288,20 @@ export function FilesView({ taskId, folder, store = taskId }: { taskId: string; 
     setRaw("");
   };
 
-  const fileRow = (path: string, label: string, depth: number, extra?: ReactNode) => (
-    <li key={path}>
-      <Button variant="ghost" size="sm" className={`fv-row${files.active === path ? " on" : ""}`} style={{ paddingLeft: 8 + depth * 14 }} onClick={() => open(path)} title={path}>
-        <span className="fv-twist" />
-        <I.code />
-        <span className="sp-name">{label}</span>
-        {extra}
-      </Button>
-    </li>
-  );
+  const fileRow = (path: string, label: string, depth: number, extra?: ReactNode) => {
+    const m = marks.files.get(path);
+    return (
+      <li key={path}>
+        <Button variant="ghost" size="sm" className={`fv-row${files.active === path ? " on" : ""}${m ? ` fv-m-${m}` : ""}`} style={{ paddingLeft: 8 + depth * 14 }} onClick={() => open(path)} title={path}>
+          <span className="fv-twist" />
+          <I.code />
+          <span className="sp-name">{label}</span>
+          {m && <span className="fv-mark" title={tr(MARK_WORD[m])}>{m === "C" ? "!" : m}</span>}
+          {extra}
+        </Button>
+      </li>
+    );
+  };
   const tree = (dir: string, depth: number): ReactNode => {
     const l = kids.get(dir);
     if (!l) return <li className="fv-wait"><Shimmer>{tr("Loading…")}</Shimmer></li>;
@@ -298,12 +315,13 @@ export function FilesView({ taskId, folder, store = taskId }: { taskId: string; 
           const on = expanded.has(p);
           return (
             <li key={p}>
-              <Button variant="ghost" size="sm" className="fv-row" style={{ paddingLeft: 8 + depth * 14 }} onClick={() => toggle(p)} aria-expanded={on} title={p}>
+              <Button variant="ghost" size="sm" className={`fv-row${marks.conflicts.has(p) ? " fv-m-dirC" : marks.folders.has(p) ? " fv-m-dir" : ""}`} style={{ paddingLeft: 8 + depth * 14 }} onClick={() => toggle(p)} aria-expanded={on} title={p}>
                 <span className="fv-twist">
                   <I.chevron />
                 </span>
                 <I.folder />
                 <span className="sp-name">{e.name}</span>
+                {marks.folders.has(p) && <span className="fv-dot" aria-hidden="true" />}
               </Button>
               {on && <ul className="fv-tree">{tree(p, depth + 1)}</ul>}
             </li>

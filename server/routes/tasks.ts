@@ -20,7 +20,7 @@ import { archivePage, archiveQuery, listOf, slimTask } from '../tasklist.ts';
 import { modelFor } from './accounts.ts';
 import { listAccounts } from '../accounts.ts';
 import { folders, gitInfoAs } from './system.ts';
-import { FileError, allFiles, changesOf, grepFiles, readPath, writePath } from '../taskfiles.ts';
+import { FileError, allFiles, changesOf, grepFiles, marksOf, readPath, writePath } from '../taskfiles.ts';
 import { jobZone, personZone, timeLabel, zoneOrNull } from '../cronzone.ts';
 import { askSmall, nextCron, stateFileOf, cancelQueued, runJobNow, sendNow, forkAt, handoverNote, laterTitle, renameForLater, rewind, rewindPreview, retryVoiceMessage, cancelVoiceMessage, send, startHeld, stop, isRunning, summarize, transcript, HANDOVER_CHARS, backOf } from '../runner.ts';
 import { ownerName } from '../tools.ts';
@@ -282,7 +282,7 @@ function actionOf(method: string, action: string | undefined, body: Record<strin
   // Cancel on a voice message still transcribing: like a reply too (the agent gets the audio's path).
   if (action === 'voice-cancel' && method === 'POST') return 'reply';
   // The folder's files and changes (side pane): they live in the owner's home, so the owner's alone, like the terminal.
-  if (action === 'files' || action === 'changes' || action === 'file') return 'terminal';
+  if (action === 'files' || action === 'changes' || action === 'filestatus' || action === 'file') return 'terminal';
   if (method === 'GET') return action === 'events' || action === 'export.md' || action === 'info' || action === 'bot' || action === 'work' ? 'read' : action === 'linear' ? 'linear' : null;
   switch (action) {
     case 'card-command':
@@ -1094,7 +1094,7 @@ export function register(router: Router) {
         return json(res, 200, g);
       }
       // The side pane's Files and Changes (taskfiles.ts): the task's folder on this server, read and saved as its owner.
-      if (action === 'files' || action === 'changes' || action === 'file') {
+      if (action === 'files' || action === 'changes' || action === 'filestatus' || action === 'file') {
         if (task.incognito) return json(res, 400, { error: 'Not for an incognito task: it has no folder on this server.' });
         if (task.place && task.place !== 'mac') return json(res, 409, { error: 'This task runs on another computer: its files are there.' });
         const owner = task.owner && isMultiplayer() ? getPerson(task.owner) : undefined;
@@ -1105,6 +1105,7 @@ export function register(router: Router) {
           if (method === 'GET' && action === 'files' && url.searchParams.get('all') === '1') return json(res, 200, await allFiles(owner, task.cwd));
           if (method === 'GET' && action === 'files') return json(res, 200, await readPath(owner, task.cwd, url.searchParams.get('path') ?? ''));
           if (method === 'GET' && action === 'changes') return json(res, 200, await changesOf(owner, task.cwd));
+          if (method === 'GET' && action === 'filestatus') return json(res, 200, await marksOf(owner, task.cwd));
           if (method === 'POST' && action === 'file') return json(res, 200, await writePath(owner, task.cwd, body.path, body.text, body.since));
         } catch (e) {
           if (e instanceof FileError) return json(res, e.code, { error: e.message });

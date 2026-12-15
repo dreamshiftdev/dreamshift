@@ -43,6 +43,33 @@ export function foldersTo(path: string): string[] {
   return parts.slice(0, -1).map((_, i) => parts.slice(0, i + 1).join("/"));
 }
 
+/** How a file differs from the last commit, as the tree shows it: M changed (also renamed), N new (not committed yet:
+ *  untracked or added), D deleted, C in conflict (shown as "!"). Git's two-letter codes (statusWord in sidepane.ts) fold
+ *  into these. */
+export type Mark = "M" | "N" | "D" | "C";
+export function markOf(status: string): Mark {
+  if (status.includes("U") || status === "AA" || status === "DD") return "C";
+  if (status === "??" || status.includes("A")) return "N";
+  if (status.includes("D")) return "D";
+  return "M";
+}
+
+/** The tree's marks: the mark of each changed file, and the folders that hold a change (they show a dot). A deleted file
+ *  is not in the tree and does not mark its folder: the same as in VS Code, where a deletion does not reach the parents. */
+export type Marks = { files: Map<string, Mark>; folders: Set<string>; conflicts: Set<string> };
+export const NO_MARKS: Marks = { files: new Map(), folders: new Set(), conflicts: new Set() };
+export function marksFrom(files: { path: string; status: string }[]): Marks {
+  const m: Marks = { files: new Map(), folders: new Set(), conflicts: new Set() };
+  for (const f of files) {
+    const path = f.path.replace(/\/+$/, "");
+    if (!path) continue;
+    const mark = markOf(f.status);
+    m.files.set(path, mark);
+    if (mark !== "D") for (const d of foldersTo(path)) { m.folders.add(d); if (mark === "C") m.conflicts.add(d); }
+  }
+  return m;
+}
+
 /** One task's open files: their paths in tab order, the one on screen, and a line to scroll to once. */
 export type OpenFiles = { open: string[]; active: string | null; line?: number };
 export const NO_FILES: OpenFiles = { open: [], active: null };

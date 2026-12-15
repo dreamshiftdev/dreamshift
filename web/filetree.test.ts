@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { NO_FILES, chatPath, closeFile, filterPaths, foldersTo, groupHits, openFile, readOpen, readQuery } from "./filetree.ts";
+import { NO_FILES, chatPath, closeFile, filterPaths, foldersTo, groupHits, markOf, marksFrom, openFile, readOpen, readQuery } from "./filetree.ts";
 
 test("readQuery: names by words, ? for text, empty for nothing", () => {
   assert.deepEqual(readQuery("  "), { kind: "none" });
@@ -86,4 +86,36 @@ test("shortUrl: folder files, preview files and web pages", async () => {
   assert.equal(shortUrl("/home/u/p/docs/a.md", "/home/u/p"), "docs/a.md");
   assert.equal(shortUrl("/preview/abc-1/docs/a%20b.md", "/home/u/p"), "docs/a b.md");
   assert.equal(shortUrl("http://localhost:5173/x", "/home/u/p"), "localhost:5173/x");
+});
+
+test("markOf: new, deleted, changed and in conflict", () => {
+  assert.equal(markOf("??"), "N");
+  assert.equal(markOf("A"), "N");
+  assert.equal(markOf("D"), "D");
+  assert.equal(markOf("M"), "M");
+  assert.equal(markOf("R"), "M");
+  assert.equal(markOf("AM"), "N");
+  // A conflict is its own mark, whatever letters it holds (AA has an A, DD a D, UU a U).
+  assert.equal(markOf("AA"), "C");
+  assert.equal(markOf("DD"), "C");
+  assert.equal(markOf("UU"), "C");
+  assert.equal(markOf("DU"), "C");
+});
+
+test("marksFrom: each file's mark, and every folder that leads to a change", () => {
+  const m = marksFrom([{ path: "src/a/x.ts", status: "M" }, { path: "src/new.md", status: "??" }, { path: "gone.txt", status: "D" }]);
+  assert.deepEqual([...m.files], [["src/a/x.ts", "M"], ["src/new.md", "N"], ["gone.txt", "D"]]);
+  assert.deepEqual([...m.folders].sort(), ["src", "src/a"]);
+  // A deleted file marks no folder: it is not in the tree, and a deletion does not reach the parents (as in VS Code).
+  assert.equal(marksFrom([{ path: "docs/old.md", status: "D" }]).folders.size, 0);
+  // A file at the top holds no folder, and no change holds none.
+  assert.equal(marksFrom([{ path: "README.md", status: "M" }]).folders.size, 0);
+  assert.equal(marksFrom([]).files.size, 0);
+  // A conflict reaches its folders and marks them apart from an ordinary change.
+  const c = marksFrom([{ path: "a/b/x.ts", status: "UU" }, { path: "a/y.ts", status: "M" }, { path: "z/w.ts", status: "M" }]);
+  assert.equal(c.files.get("a/b/x.ts"), "C");
+  assert.deepEqual([...c.conflicts].sort(), ["a", "a/b"]);
+  assert.deepEqual([...c.folders].sort(), ["a", "a/b", "z"]);
+  // A stray trailing slash or an empty path does not make a mark of its own.
+  assert.deepEqual([...marksFrom([{ path: "dir/", status: "??" }, { path: "", status: "M" }]).files], [["dir", "N"]]);
 });
