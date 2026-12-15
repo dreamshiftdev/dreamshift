@@ -86,7 +86,7 @@ export function PreviewList({ task, current, onOpen, onBack }: { task: Task; cur
           searchLabel={(q) => tr("Search Google for “{q}”", { q })}
           onGo={(text) => {
             const url = addressOrSearch(text);
-            if (text.trim()) onOpen({ url, label: url });
+            if (text.trim()) onOpen({ url, label: "" });
           }}
           onForget={forgetPreview}
         />

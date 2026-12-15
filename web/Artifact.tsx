@@ -260,7 +260,7 @@ async function shotOf(wv: WebviewEl, p: Picked, n: number): Promise<File | null>
 
 
 /** `onFail`: whether the page failed to load (App forgets such a preview on close, so no chip points to a dead page). */
-export function ArtifactPane({ preview: given, onClose, hidden, onFail, taskId, onList }: { preview: Preview; onClose: () => void; hidden?: boolean; onFail?: (failed: boolean) => void; taskId: string; /** Shows the task's list of pages and dev servers (PreviewList.tsx). */ onList?: () => void }) {
+export function ArtifactPane({ preview: given, onClose, hidden, onFail, taskId, onList, onWhere }: { preview: Preview; onClose: () => void; hidden?: boolean; onFail?: (failed: boolean) => void; taskId: string; /** Shows the task's list of pages and dev servers (PreviewList.tsx). */ onList?: () => void; /** The address the desktop app's webview moved to (a link, the address bar), so the tab is named by it. */ onWhere?: (url: string) => void }) {
   // A share link (taskdesk://netshare/<id>, web/netlinks.ts) shows at this client's own address for it.
   const preview = useMemo(() => ({ ...given, url: previewUrlHere(given.url, location.origin) }), [given]);
   const tr = useT();
@@ -307,6 +307,11 @@ export function ArtifactPane({ preview: given, onClose, hidden, onFail, taskId, 
   const [nav, setNav] = useState({ back: false, forward: false, away: false });
   // The address bar (like a browser's): the page's address, or what the person types until ↵ or Esc.
   const [here, setHere] = useState("");
+  const onWhereRef = useRef(onWhere);
+  onWhereRef.current = onWhere;
+  useEffect(() => {
+    onWhereRef.current?.(here);
+  }, [here]);
   // The page did not load (its server is down, a wrong port): say so instead of a blank pane.
   const [failed, setFailed] = useState("");
   // Electron throws when reload() runs before the webview emitted dom-ready. Each new webview (a new address) starts
@@ -569,6 +574,7 @@ export function ArtifactPane({ preview: given, onClose, hidden, onFail, taskId, 
   useEffect(() => {
     setReady(false);
     setFailed("");
+    setHere("");
     pending.current = false;
     if (framed) {
       setFrameUrl("");
