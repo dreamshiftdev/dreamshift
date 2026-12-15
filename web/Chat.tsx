@@ -74,11 +74,7 @@ import { DROP_QUOTE, QUOTE_MSG, QUOTE_SELECTION, excerptOf, excerptOfEvent, sour
 /** Tooltip for an owner-only button: its own text, or (a teammate's task) who may use it. */
 const tipFor = (task: Task, action: OwnerAction, tip: string) => (canDo(task, action) ? tip : onlyText(task, action));
 
-/** Q or ⌘K "Ask a question" (App.tsx): the reply box opens as a question field. */
-const ASK_KEY = "taskdesk:ask";
-
-import { foldItems, toItems, type ChatItem, type Ev, type Item } from "./chatitems.ts";
-import { foldLabel, type ChatSteps } from "./turnfold.ts";
+import { toItems, type Ev, type Item } from "./chatitems.ts";
 import { ToolGroup } from "./ToolSteps.tsx";
 import { FIRST_PAINT, MORE, countFor, firstId, grownInFront, liveCount, moreCount, openCount, rowOf, wantsMore } from "./chatwindow.ts";
 import { useOlder } from "./eventstore.ts";
@@ -93,7 +89,7 @@ function explainText(text: string): string {
   return m ? translate(getLang(), "Explain “{text}”", { text: m[1] }) : translate(getLang(), "Explain");
 }
 
-const itemKey = (it: ChatItem) => (it.type === "event" ? it.ev.id : it.id);
+const itemKey = (it: Item) => (it.type === "tools" ? it.id : it.ev.id);
 /** Kinds of rows an older copy may stand in for (cachedRows): they show only their own event. */
 const REUSABLE = new Set(["assistant", "user", "status", "activity", "compact", "slash", "error", "orchestrator"]);
 
@@ -1061,24 +1057,6 @@ function ActivityRow({ ev, onOpenTask, taskId, events }: { ev: Ev<"activity">; o
   );
 }
 
-/** A finished turn as one line, "Worked for 2m 3s" (web/turnfold.ts): its steps and the texts before its answer,
- *  shown again on a click. */
-function TurnFold({ turn, children }: { turn: Extract<ChatItem, { type: "turn" }>; children: (items: Item[]) => ReactNode }) {
-  const tr = useT();
-  const [open, setOpen] = useState(false);
-  return (
-    <Collapsible open={open} onOpenChange={setOpen} className={`tgroup turn-fold ${open ? "open" : ""}`}>
-      <CollapsibleTrigger className="tgroup-line">
-        <span>{foldLabel(turn, tr)}</span>
-        <span className="chev">
-          <I.chevron />
-        </span>
-      </CollapsibleTrigger>
-      <CollapsibleContent className="tgroup-body turn-fold-body">{open && children(turn.items)}</CollapsibleContent>
-    </Collapsible>
-  );
-}
-
 function OrchestratorNote({ ev }: { ev: Ev<"orchestrator"> }) {
   const tr = useT();
   const [open, setOpen] = useState(false);
@@ -1478,8 +1456,6 @@ export function Chat(props: {
   /** Loads the next older page of a chat loaded in part (App.tsx loadOlder); `all`: every page. */
   onOlder?: (all?: boolean) => Promise<void>;
   setupSession?: boolean;
-  /** "Steps in the chat" (web/turnfold.ts): fold finished turns, show all steps or hide steps. */
-  stepsMode?: ChatSteps;
   info: GitInfo | null;
   panelOpen: boolean;
   composerRef: React.RefObject<HTMLTextAreaElement | null>;
@@ -1640,10 +1616,7 @@ export function Chat(props: {
 
 
   // One stream: every event shows in the chat where it happened, also the person's questions and the agent's answers.
-  // A setup session shows every step; else the person's "Steps in the chat" (a finished turn folds, or no steps).
-  const stepsMode: ChatSteps = props.setupSession ? "all" : (props.stepsMode ?? "fold");
-  const liveTurn = task.busy || task.status === "working";
-  const items = useMemo(() => foldItems(toItems(events ?? []), { mode: stepsMode, live: liveTurn, liveSince: task.turnStartedAt }), [events, stepsMode, liveTurn, task.turnStartedAt]);
+  const items = useMemo(() => toItems(events ?? []), [events]);
   // The "New" divider (web/newmark.ts): fixed at what was new when the chat opened; the time is saved on leaving.
   const [seenAtOpen] = useState(() => readSeen(task.id));
   const markKey = useMemo(() => {
@@ -2211,9 +2184,7 @@ export function Chat(props: {
     setDraft("");
     setQuote(null);
     scroll.follow();
-    const mode = asking ? "wait" : "continue";
-    const askId = asking ? undefined : focused?.id;
-    deferSend(files, typed, (t, full) => props.onDictated(take, t, mode, askId, full), notSent);
+    deferSend(files, typed, (t, full) => props.onDictated(take, t, "continue", focused?.id, full), notSent);
   };
   const voiceRef = useRef(voice);
   voiceRef.current = voice;
@@ -2265,10 +2236,10 @@ export function Chat(props: {
     const take = takeWorking(task.id);
     if (take) return sendDictated(take);
     if (!canSend) return;
-    const own = asking ? null : slashAction(draft.trim(), slashes);
+    const own = slashAction(draft.trim(), slashes);
     if (own) return runSlash(own.slash, own.args);
     // A command for the agent's Claude Code runs only between turns and answers no card.
-    const command = !asking && isAgentCommand(draft.trim(), task.commands);
+    const command = isAgentCommand(draft.trim(), task.commands);
     if (command && task.busy) return flashNote(tr("The agent is working: send the command when it is done"));
     const typed = withQuote(draft.trim(), quote);
     // Sending keeps the reply box open and focused, so the next message can follow at once; esc leaves it. A reply that
@@ -2277,9 +2248,7 @@ export function Chat(props: {
     setDraft("");
     setQuote(null);
     scroll.follow();
-    // A question (Q) only gets an answer: the task stays where it is. Else the reply answers the focused card, never
-    // silently the newest one.
-    if (asking) return deferSend(files, typed, (t, full) => void props.onReply(t, "wait", undefined, full), notSent);
+    // The reply answers the focused card, never silently the newest one.
     const askId = command ? undefined : focused?.id;
     deferSend(files, typed, (t, full) => void props.onReply(t, "continue", askId, full), notSent);
   };
@@ -2326,26 +2295,9 @@ export function Chat(props: {
     return !!last?.explain;
   }, [events]);
 
-  // Q: the reply box as a question field. The agent only answers (mode "wait"); the task stays where it is. The
-  // question and its answer show in the chat like every other message.
-  const [asking, setAsking] = useState(false);
-  useEffect(() => {
-    if (!composing) setAsking(false);
-  }, [composing]);
-  const openAsk = useCallback(() => {
-    setAsking(true);
-    onOpenComposer();
-    requestAnimationFrame(() => composerRef.current?.focus());
-  }, [onOpenComposer, composerRef]);
-  useEffect(() => {
-    const on = () => mine() && openAsk();
-    window.addEventListener(ASK_KEY, on);
-    return () => window.removeEventListener(ASK_KEY, on);
-  }, [openAsk]); // eslint-disable-line react-hooks/exhaustive-deps
-
   // Slash commands (slash.ts): "/" and a name opens the menu; Taskdesk's own run here, the rest go to the agent.
   const slashes = useMemo(() => slashList(task.commands), [task.commands]);
-  const slashQ = composing && !asking ? slashQuery(draft) : null;
+  const slashQ = composing ? slashQuery(draft) : null;
   const [slashOff, setSlashOff] = useState<string | null>(null);
   const slashItems = useMemo(() => (slashQ === null || slashOff === draft ? null : matchSlash(slashQ, slashes)), [slashQ, slashOff, draft, slashes]);
   const [slashSel, setSlashSel] = useState(0);
@@ -2389,7 +2341,7 @@ export function Chat(props: {
   const replyArchiveId = live && canDo(task, "archive") ? replyArchiveOf(events ?? [], dock, task, openAsks.length) : null;
   const focused = dock.asks[0] ?? null;
   // The open card folds to one line once the person sends something while it stays open (an Explain click, a question
-  // with Q): their message and the agent's answer show right above it (dock.ts sentAfterCard, docs/cards.md).
+  // the agent only answers): their message and the agent's answer show right above it (dock.ts sentAfterCard, docs/cards.md).
   const openCard = openCardOf(dock);
   const sentAfter = useMemo(() => (openCard ? sentAfterCard(events ?? [], openCard.id) : 0), [events, openCard]);
   const [fold, setFold] = useState<CardFold>(NO_FOLD);
@@ -2497,7 +2449,7 @@ export function Chat(props: {
     editQueued, cancelQueued, jumpToQuote, react, scrollToEvent, sendNow, startQuote, fork,
     onCommand: props.onCommand, onRetryUnsent: props.onRetryUnsent, onArchive: props.onArchive, onOpenTask: props.onOpenTask,
   };
-  const withMark = (it: ChatItem): ReactNode =>
+  const withMark = (it: Item): ReactNode =>
     !props.setupSession && itemKey(it) === markKey ? (
       <Fragment key={`new-${itemKey(it)}`}>
         <div className="new-mark" role="separator" aria-label={tr("New since you last looked")}>
@@ -2508,8 +2460,7 @@ export function Chat(props: {
     ) : (
       renderItem(it)
     );
-  const renderItem = (it: ChatItem): ReactNode => {
-  if (it.type === "turn") return <TurnFold key={it.id} turn={it}>{(inner) => inner.map(renderItem)}</TurnFold>;
+  const renderItem = (it: Item): ReactNode => {
   if (it.type === "tools")
     return (
       <ToolGroup
@@ -2690,7 +2641,7 @@ export function Chat(props: {
     () =>
       cachedRows(rowCache.current, shown, withMark, {
         slow: [task.id, markKey, props.setupSession, canReact, replyArchiveId, dock.done?.id, tr, !!runBlock, !!props.onOpenTask],
-        keep: (it) => it.type !== "event" || (REUSABLE.has(it.ev.kind) && !(it.ev as { queued?: boolean }).queued && !(it.ev as { local?: boolean }).local && !replies[it.ev.id] && !byMsg.has(it.ev.id)),
+        keep: (it) => it.type === "tools" || (REUSABLE.has(it.ev.kind) && !(it.ev as { queued?: boolean }).queued && !(it.ev as { local?: boolean }).local && !replies[it.ev.id] && !byMsg.has(it.ev.id)),
         // A row reads whether its own message was a pick and whether it can be quoted: part of its stamp, so a new
         // message redraws only the rows whose state changed (a joined key of all ids threw the whole cache away).
         stamp: (it) => (it.type === "event" ? `${it.ev.kind === "assistant" ? ago(it.ev.at) : ""}|${picks.has(it.ev.id) ? 1 : 0}${quoteIds.has(it.ev.id) ? 1 : 0}` : ""),
@@ -3089,7 +3040,6 @@ export function Chat(props: {
               />
             )}
             {slashItems && <SlashMenu items={slashItems} selected={slashSel} onPick={pickSlash} onHover={setSlashSel} />}
-            {files.picker}
             {folderPick && (
               <FolderRefPicker
                 base={task.cwd}
@@ -3114,9 +3064,7 @@ export function Chat(props: {
               onPaste={files.onPaste}
               value={draft}
               placeholder={
-                asking
-                  ? tr("Ask about this task (the agent only answers)")
-                  : task.status === "archived"
+                task.status === "archived"
                   ? tr("Reply to reopen this task")
                   : focused
                     ? wantsText(focused)
@@ -3218,7 +3166,7 @@ export function Chat(props: {
                     className="send"
                     disabled={!canSend && !dictation.working}
                     onClick={() => void send()}
-                    tip={dictation.working ? tr("Send: the dictated text goes once it is written down · ↵") : asking ? tr("Ask · ↵ (⇧↵ new line, esc closes)") : focused ? tr("Answer this card · ↵ (⇧↵ new line, esc closes)") : tr("Send · ↵ (⇧↵ new line, esc closes)")}
+                    tip={dictation.working ? tr("Send: the dictated text goes once it is written down · ↵") : focused ? tr("Answer this card · ↵ (⇧↵ new line, esc closes)") : tr("Send · ↵ (⇧↵ new line, esc closes)")}
                     label={tr("Send")}
                   >
                     <I.arrowUp />
@@ -3228,22 +3176,37 @@ export function Chat(props: {
             </div>
           </div>
         )}
+        {/* The file input stays mounted open or closed, so a pick from the closed box still lands. */}
+        {files.picker}
         {!composing && (
-          // Closed, the reply box is one quiet field: a click or ↵ opens it, Q opens it as a question.
-          // The other keys (E, H, J/K, ?) are in the header's tooltips and the ? help.
+          // Closed, the reply box is one quiet field: a click or ↵ opens it. Attach (left) and the mic (right) sit in it
+          // and work at once; the model picker shows only in the open box. The other keys (E, H, J/K, ?) are in the
+          // header's tooltips and the ? help.
           <div className="reply-stub">
             {/* The steps' tab sits on the field only, so it joins it as it joins the open reply box. */}
             <div className="reply-stub-main">
             {strip}
-            <Button variant="ghost" className="reply-stub-field" data-hint="reply" onClick={onOpenComposer} tip={tr("Write · ↵")} kbd="↵">
-              <span className="reply-stub-text">{draft.trim() ? draft.trim().split("\n")[0] : dock?.done ? tr("Reply to keep going") : task.status === "archived" ? tr("Reply to reopen this task") : tr("Reply")}</span>
-            </Button>
+            <div className="reply-stub-box">
+              <IconButton
+                size="sm"
+                className="reply-stub-attach"
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={() => {
+                  files.pick();
+                  onOpenComposer();
+                }}
+                tip={tr("Attach files · or drop or paste them")}
+                label={tr("Attach files")}
+              >
+                <I.clip />
+              </IconButton>
+              <Button variant="ghost" className="reply-stub-field" data-hint="reply" onClick={onOpenComposer} tip={tr("Write · ↵")} kbd="↵">
+                <span className="reply-stub-text">{draft.trim() ? draft.trim().split("\n")[0] : dock?.done ? tr("Reply to keep going") : task.status === "archived" ? tr("Reply to reopen this task") : tr("Reply")}</span>
+              </Button>
+              {/* One click on the mic opens the box and dictates (#24). */}
+              {!dictation.working && <VoiceMic voice={voice} onStart={onOpenComposer} />}
             </div>
-            {/* The mic is there while the box is closed too: one click opens the box and dictates (#24). */}
-            {!dictation.working && <VoiceMic voice={voice} onStart={onOpenComposer} />}
-            <Button variant="ghost" className="reply-stub-ask" data-hint="ask" onClick={openAsk} tip={tr("Ask about this task: the agent only answers, the task stays where it is · Q")} kbd="Q">
-              {tr("Ask")}
-            </Button>
+            </div>
           </div>
         )}
       </div>

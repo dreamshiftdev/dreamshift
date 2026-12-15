@@ -297,6 +297,8 @@ class Api(private val pairing: Pairing) {
     /** `kind`: "desktop" (a code to paste into the desktop app) or "phone" (a QR code another phone app scans). */
     suspend fun meshJoin(kind: String): MeshJoin = json.decodeFromString(MeshJoin.serializer(), send("/api/mesh/join", "POST", mapOf("kind" to kind)))
     suspend fun meshRemove(id: String) { send("/api/mesh/devices/$id", "DELETE") }
+    /** Add a phone while the Taskdesk network is off: the person's own pairing link (only theirs; the server refuses agents). */
+    suspend fun mobilePair(): MobilePair = json.decodeFromString(MobilePair.serializer(), send("/api/mobile/pair"))
     /** Settings › Environments › Load: `computer` for the paired computer's history. */
     suspend fun loadHistory(days: Int, computer: Boolean): LoadHistory =
         json.decodeFromString(LoadHistory.serializer(), send("/api/system/history?days=$days" + if (computer) "&machine=computer" else ""))
@@ -404,8 +406,6 @@ class Api(private val pairing: Pairing) {
     suspend fun clipboardPending(): Clip? = json.decodeFromString(ClipOne.serializer(), send("/api/clipboard")).clip
     suspend fun clipboard(id: String): Clip? = json.decodeFromString(ClipOne.serializer(), send("/api/clipboard/" + java.net.URLEncoder.encode(id, "UTF-8"))).clip
     suspend fun clipboardCopied(id: String) { send("/api/clipboard/" + java.net.URLEncoder.encode(id, "UTF-8") + "/copied", "POST", mapOf("on" to "android")) }
-    /** "Steps in the chat", the person's own setting (settings.ts); null: back to the default. Answers the mode in effect. */
-    suspend fun setChatSteps(mode: String?): String = json.decodeFromString(ChatStepsAnswer.serializer(), send("/api/settings/chat-steps", "POST", mapOf("mode" to mode))).effective
     suspend fun setVoice(on: Boolean): Boolean = json.decodeFromString(Switch.serializer(), send("/api/settings/voice", "POST", mapOf("on" to on))).on
     /** The UI language, the person's own setting on the server (settings.ts), the same one the web uses. */
     /** Settings › Profile › Your name (POST /api/settings/name {name}): what agents call the person; the saved name back. */
@@ -579,5 +579,4 @@ internal fun encode(v: Any?): JsonElement = when (v) {
     else -> JsonPrimitive(v.toString())
 }
 
-@kotlinx.serialization.Serializable internal data class ChatStepsAnswer(val effective: String = "fold")
 @kotlinx.serialization.Serializable internal data class FavoritesPage(val favorites: List<dev.taskdesk.mobile.ModelRows.Pick> = emptyList())

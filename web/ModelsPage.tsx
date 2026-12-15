@@ -11,6 +11,7 @@ import { useAntigravitySignIn } from './AntigravitySignIn.tsx';
 import { I } from './icons.tsx';
 import { Fragment, type KeyboardEvent, type ReactNode, useCallback, useEffect, useId, useRef, useState } from 'react';
 import { record } from './undo.ts';
+import { ROUTE_MODE_INFO } from './modelpicker.ts';
 import { api, logoKey, signsIn, urlEditable, type Fallback, type Model, type ProviderKind, type ProviderStatus, type ProviderStub, type ProviderAccountGrant, type RouteMode, type TeamAccount, type Use } from './api.ts';
 import { Skeleton } from './components/ui/skeleton.tsx';
 import { OrderChoice, TopLabel, useSubscriptionOrder } from './SubscriptionOrder.tsx';
@@ -40,12 +41,6 @@ import { Checkbox } from './components/ui/checkbox.tsx';
 import { Label } from './components/ui/label.tsx';
 import { Popover, PopoverContent, PopoverTrigger } from './components/ui/popover.tsx';
 
-/** Automatic's modes (server/modelroute.ts, RouteMode). */
-const ROUTE_MODE_INFO: Record<RouteMode, { label: string; tip: string }> = {
-  economy: { label: 'Economy', tip: 'More tasks on the fast model (Sonnet, the Codex default, Gemini Flash): only clearly hard work gets the strong one' }, // i18n-ignore: translated where shown
-  balanced: { label: 'Balanced', tip: 'The fast model only when the router is sure the task is small; in doubt the strong one (Opus, the most capable GPT, Gemini Pro)' }, // i18n-ignore: translated where shown
-  quality: { label: 'Quality', tip: 'Every task on the strong model (Opus, the most capable GPT, Gemini Pro)' }, // i18n-ignore: translated where shown
-};
 
 /** claude.ai's usage page: extra usage and, when the plan has them, free limit resets (no API has either). */
 const CLAUDE_USAGE_URL = 'https://claude.ai/settings/usage';

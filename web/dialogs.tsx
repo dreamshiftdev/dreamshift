@@ -120,23 +120,25 @@ export function UsageBars({ usage }: { usage: NonNullable<Account['usage']> }) {
   );
 }
 
-/** Two bars for an account or provider: the short limit (5 h or day) and the long one (week or month), each the fullest
- *  of its kind (a model group's week counts as a week), so both the 5-hour and the weekly limit are in sight. An account
- *  with only one kind (Claude Ultra: no 5 h) shows one bar. Each bar says when it resets on a line of its own, also
- *  while the account is far from its limit; every window with its reset time is the tooltip of both.
- *  Nothing when it reports none. */
+/** Two columns for an account or provider: the short limit (5 h or day) left, the long one (week or month) right, each
+ *  the fullest of its kind (a model group's week counts as a week), so both the 5-hour and the weekly limit are in sight.
+ *  The columns stay put: an account with only one kind (Claude Ultra: no 5 h; an OpenRouter key with a daily cap) shows
+ *  a quiet "No … limit" in the other column, so every row's week sits under every other row's week. Each bar says when
+ *  it resets on a line of its own, also while the account is far from its limit; every window with its reset time is
+ *  the tooltip of both. Nothing when it reports none. */
 export function LimitBars({ wins }: { wins: Win[] }) {
   const tr = useT();
   const fullest = (list: Win[]) => list.reduce<Win | null>((best, x) => (!best || x.pct > best.pct ? x : best), null);
-  const shown = [fullest(wins.filter((x) => !x.long)), fullest(wins.filter((x) => x.long))].filter((x): x is Win => !!x);
-  if (!shown.length) return null;
+  const short = fullest(wins.filter((x) => !x.long));
+  const long = fullest(wins.filter((x) => x.long));
+  if (!short && !long) return null;
   const cap = (n: string) => n[0].toUpperCase() + n.slice(1);
   const tip = wins.map((x) => `${cap(x.name)}: ${tr('{n}% used', { n: Math.round(x.pct) })}${x.resetsAt ? ` · ${resetText(x.resetsAt)}` : ''}`).join('\n');
+  const bar = (w: Win) => <Bar label={cap(w.name)} w={{ pct: w.pct, resetsAt: w.resetsAt }} tip={tip} resetBelow />;
   return (
     <span className="acct-bars">
-      {shown.map((w) => (
-        <Bar key={w.name} label={cap(w.name)} w={{ pct: w.pct, resetsAt: w.resetsAt }} tip={tip} resetBelow />
-      ))}
+      {short ? bar(short) : <span className="ubar-nolimit">{tr('No 5-hour limit')}</span>}
+      {long ? bar(long) : <span className="ubar-nolimit">{tr('No weekly limit')}</span>}
     </span>
   );
 }

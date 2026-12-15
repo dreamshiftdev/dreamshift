@@ -6,12 +6,12 @@
 // on this device (like T3's sticky options) and go with the next pick of that model. Pure rules in modelpicker.ts.
 import { ariaKeys } from './keys.ts';
 import { useEffect, useMemo, useRef, useState, type ButtonHTMLAttributes } from 'react';
-import { api, logoKey, type Model, type ProviderStatus, type Task } from './api.ts';
+import { api, logoKey, type Model, type ProviderStatus, type RouteMode, type Task } from './api.ts';
 import { I } from './icons.tsx';
 import { useT } from './i18n.ts';
 import { Logo } from './Logo.tsx';
 import { barOptions, claudeOptions, columnOptions, currentValue, nextTraits, reasoningOf, triggerDetail, validTraits, type OptionDescriptor, type Traits } from './modeloptions.ts';
-import { FAV, favKey, foldAccounts, foldPicks, forPlace, initialTab, kindTags, readRecents, rowsFor, saveRecent, stickyTraits, saveSticky, type Fav, type PickRow } from './modelpicker.ts';
+import { FAV, favKey, foldAccounts, foldPicks, forPlace, initialTab, kindTags, readRecents, routeModeOption, rowsFor, ROUTE_MODE_ID, ROUTE_MODE_INFO, saveRecent, stickyTraits, saveSticky, type Fav, type PickRow } from './modelpicker.ts';
 import { AUTO_PICK, isAutoPick, useModels, type Pick } from './Models.tsx';
 import { Badge, Chip, Segmented, Kbd } from './ui.tsx';
 import { accountLabel, accountOf, agentIdOf, providerOf } from './provideraccount.ts';
@@ -40,6 +40,16 @@ const Flow = () => (
     <rect x="13" y="13" width="8" height="8" rx="2" />
   </svg>
 );
+/** The person's Automatic mode (Settings › AI providers): what an Automatic task without its own mode runs in. */
+let modeCache: RouteMode | null = null;
+function usePersonRouteMode(): RouteMode {
+  const [mode, setMode] = useState<RouteMode>(modeCache ?? 'balanced');
+  useEffect(() => {
+    api.settings().then((s) => setMode((modeCache = s.routeMode ?? 'balanced')), () => {});
+  }, []);
+  return mode;
+}
+
 /** The person's favourite models (Settings: `favorites`, the same on every device). */
 let favCache: Fav[] | null = null;
 const favSubs = new Set<() => void>();
@@ -98,6 +108,8 @@ export function ModelPicker({
   traits,
   onTraits,
   focusEffort,
+  autoMode,
+  onAutoMode,
 }: {
   models: Model[];
   providers: ProviderStatus[];
@@ -119,6 +131,10 @@ export function ModelPicker({
   onTraits?: (t: Traits) => void;
   /** Open with the focus on the Reasoning column (⌘⇧E). */
   focusEffort?: boolean;
+  /** Automatic's mode for this one task (Task.route.mode; none: the person's setting). With onAutoMode, the right
+   *  column shows Economy, Balanced and Quality while Automatic is picked. */
+  autoMode?: RouteMode;
+  onAutoMode?: (m: RouteMode, was: RouteMode) => void;
 }) {
   const tr = useT();
   const providers = useMemo(() => forPlace(allProviders, place), [allProviders, place]);
@@ -201,9 +217,15 @@ export function ModelPicker({
 
   const toggleMore = (provider: string) => setOpen((s) => { const n = new Set(s); if (n.has(provider)) n.delete(provider); else n.add(provider); return n; });
 
-  const opts = optionsOf(models, providers, current);
-  const shownTraits = validTraits(opts, traits);
+  const personMode = usePersonRouteMode();
+  const autoCol = isAutoPick(current) && !!onAutoMode;
+  const opts = autoCol ? [routeModeOption(personMode)] : optionsOf(models, providers, current);
+  const shownTraits = autoCol ? { [ROUTE_MODE_ID]: autoMode ?? personMode } : validTraits(opts, traits);
   const setTrait = (id: string, v: string | boolean) => {
+    if (autoCol) {
+      if (id === ROUTE_MODE_ID && typeof v === 'string') onAutoMode?.(v as RouteMode, autoMode ?? personMode);
+      return;
+    }
     const next = nextTraits(opts, shownTraits, id, v);
     saveSticky(current, next);
     onTraits?.(next);
@@ -360,7 +382,7 @@ function EffortColumn({ refEl, options, traits, modelLabel, onSet, onBack }: { r
       .map((o) => (
         <Btn key={o.id} className={`mp-level${o.id === v ? ' sel' : ''}`} data-tip={o.description} onClick={() => onSet(d.id, o.id)}>
           <span>{tr(o.label)}</span>
-          {o.isDefault && <Badge size="sm" className="mp-level-rec">{tr('Recommended')}</Badge>}
+          {o.isDefault && <Badge size="sm" className="mp-level-rec">{d.id === ROUTE_MODE_ID ? tr('Default') : tr('Recommended')}</Badge>}
           {o.id === v && <span className="mp-level-check"><I.check /></span>}
         </Btn>
       ));
@@ -435,7 +457,9 @@ export function ModelTrigger({ task, align = 'end' }: { task: Task; align?: 'sta
   const real: Pick = { provider: agentIdOf(task.provider, providers), model: task.model };
   const account = accountOf(task.provider, providers);
   const opts = optionsOf(models, providers, real);
-  const detail = triggerDetail(opts, task.traits);
+  // An Automatic task with its own mode shows the mode ("Quality") instead of the routed model's reasoning level.
+  const ownMode = task.route && !task.provider ? task.route.mode : undefined;
+  const detail = ownMode ? ROUTE_MODE_INFO[ownMode].label : triggerDetail(opts, task.traits);
   const detailParts = detail?.split(' · ') ?? [];
   const iconOnlyDetails = new Set(['Fast', 'Ultracode']);
   const visibleDetail = detailParts.filter((w) => !iconOnlyDetails.has(w)).map((w) => tr(w)).join(' · ');
@@ -491,6 +515,8 @@ export function ModelTrigger({ task, align = 'end' }: { task: Task; align?: 'sta
               providers={providers}
               current={current}
               traits={task.traits}
+              autoMode={task.route?.mode}
+              onAutoMode={(m, was) => void api.setRouteMode(task.id, m, was).catch(() => {})}
               onClose={() => setOpen(false)}
               onPick={(p, t) => {
                 if (p.provider !== (isAutoPick(current) ? current.provider : real.provider) || p.model !== current.model) void api.setModel(task.id, p.provider, p.model).catch(() => {});

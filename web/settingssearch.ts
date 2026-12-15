@@ -74,21 +74,11 @@ export const SETTINGS_INDEX: SettingsEntry[] = [
   { section: "notifications", label: "With no tab open", words: "web push notifications background closed tab phone android service worker test", find: "With no tab open" }, // i18n-ignore
   { section: "notifications", label: "Bring Taskdesk to the front when a task needs you", words: "focus raise window popup foreground", only: ["electron"] }, // i18n-ignore
   { section: "notifications", label: "Sound when a task needs you", words: "sound chime audio ding beep alert ping own custom mp3 upload" }, // i18n-ignore
-  { section: "notifications", label: "What reaches this device", words: "kinds types which notifications push filter mute some only questions done errors this browser web push" }, // i18n-ignore
-  { section: "notifications", label: "Questions", group: "What reaches this device", words: "notification push question ask reply waits" }, // i18n-ignore
-  { section: "notifications", label: "Approvals", group: "What reaches this device", words: "notification push approve approval request passkey login card sms protected" }, // i18n-ignore
-  { section: "notifications", label: "Done", group: "What reaches this device", words: "notification push done finished result report" }, // i18n-ignore
-  { section: "notifications", label: "Errors and limits", group: "What reaches this device", words: "notification push error errors limit usage failed problem" }, // i18n-ignore
-  { section: "notifications", label: "Back from Later", group: "What reaches this device", words: "notification push later reminder snooze back" }, // i18n-ignore
-  { section: "notifications", label: "To-do reminders", group: "What reaches this device", words: "notification push todo to-do reminder due" }, // i18n-ignore
-  { section: "notifications", label: "Logins and handovers", group: "What reaches this device", words: "notification push login connector broken handover bot" }, // i18n-ignore
   // Sessions
   { section: "behavior", label: "Chat list", words: "list order tabs bots" }, // i18n-ignore
   { section: "behavior", label: "Working chats in their own tab", group: "Chat list", words: "show working separately working as its own tab active needs you working tabs split list own tab chip" }, // i18n-ignore
   { section: "behavior", label: "Show Bots", group: "Chat list", words: "bots agents hide" }, // i18n-ignore
   { section: "behavior", label: "Only my chats", group: "Chat list", words: "mine everyone filter team", only: ["mp"] }, // i18n-ignore
-  { section: "behavior", label: "In the chat", words: "steps fold turns worked for hide show all" }, // i18n-ignore
-  { section: "behavior", label: "Steps in the chat", group: "In the chat", words: "steps tool calls fold folded turns worked for hide show all grey lines orchestrator notes chat details" }, // i18n-ignore
   { section: "behavior", label: "Needs you", words: "needs you urgency next decision scheduled runs quiet" }, // i18n-ignore
   { section: "behavior", label: "Sort by urgency", group: "Needs you", words: "smart order priority sort needs you order important top rank agent" }, // i18n-ignore
   { section: "behavior", label: "Open the next chat after a decision", group: "Needs you", words: "auto next inbox flow archive reminder decision" }, // i18n-ignore
@@ -109,7 +99,6 @@ export const SETTINGS_INDEX: SettingsEntry[] = [
   { section: "voice", label: "Apple Speech", words: "apple speech mac on device local siri dictation", find: "Speech service" }, // i18n-ignore
   { section: "voice", label: "Test dictation", words: "test it test try record transcription check speech microphone" }, // i18n-ignore
   { section: "voice", label: "Languages", words: "language languages english german deutsch spoken dictation detect multilingual" }, // i18n-ignore
-  { section: "voice", label: "Live text", words: "live text preview while you speak words realtime real-time on device on-device local browser speech recognition interim" }, // i18n-ignore
   { section: "voice", label: "Microphone", words: "mic microphone input headset airpods usb order", find: "Voice input uses the first" }, // i18n-ignore
   { section: "voice", label: "Your dictionary", words: "dictionary custom words names vocabulary spelling learn corrections" }, // i18n-ignore
   { section: "voice", label: "Your snippets", words: "snippets text expansion shortcut cue saved text" }, // i18n-ignore
@@ -216,6 +205,7 @@ export const SETTINGS_INDEX: SettingsEntry[] = [
   { section: "logins", label: "Google accounts that ask you", group: "Server setup", words: "google oauth client id server admin protected phone", only: ["mp"] }, // i18n-ignore
   { section: "logins", label: "GitHub", group: "Connectors", words: "github sign in repositories git gh", only: ["mp"] }, // i18n-ignore
   { section: "logins", label: "Other keys", group: "Connectors", words: "secrets env keys key store scripts deploys", only: ["mp"] }, // i18n-ignore
+  { section: "logins", label: "Account access now", words: "end now access live approved protected connector google microsoft revoke stop take back", find: "Account access now", only: ["mp"] }, // i18n-ignore
   { section: "folders", label: "Per folder", words: "connectors per folder project", only: ["mp"] }, // i18n-ignore
   { section: "connectors", label: "Per folder", group: "Connectors per folder", words: "connectors per folder project", only: ["single"] }, // i18n-ignore
   // GitHub: the GitHub row's detail inside Connectors (the sign-in and its GitHub App)
@@ -246,6 +236,7 @@ export const SETTINGS_INDEX: SettingsEntry[] = [
   { section: "passwords", label: "Connect a password manager", words: "connect a vault that fills at once 1password bitwarden vaultwarden keepassxc password manager service account token connect free", find: "Connected password managers", only: ["server"] }, // i18n-ignore
   { section: "passwords", label: "More", group: "Website logins", words: "more options", only: ["server"] }, // i18n-ignore
   { section: "passwords", label: "Sites with “Sign in with Google”", group: "More", words: "google sign in sso microsoft apple", only: ["server"] }, // i18n-ignore
+  { section: "passwords", label: "Website logins now", words: "end now approved logins card key live revoke stop take back", find: "Website logins now", only: ["server"] }, // i18n-ignore
   // Secrets (every mode)
   { section: "secrets", label: "New key", words: "add key token api key store save new secret", find: "New key" }, // i18n-ignore
   { section: "secrets", label: "Needs you", words: "missing key failed check broken no value", find: "Needs you" }, // i18n-ignore
@@ -268,6 +259,7 @@ export const SETTINGS_INDEX: SettingsEntry[] = [
   { section: "mac", label: "Run on my computer without asking", group: "Security", words: "auto approve commands run_on_mac without asking", find: "without asking", only: ["server"] }, // i18n-ignore
   { section: "mac", label: "Approve commands first", group: "Security", words: "computer guard guard touch id approval face id security mac guard", only: ["server"] }, // i18n-ignore
   { section: "mac", label: "One approval on the computer lasts", group: "Security", words: "approval lasts duration hours minutes window how long", only: ["server"] }, // i18n-ignore
+  { section: "mac", label: "Computer access now", words: "end now approved grant live revoke stop take back", find: "Computer access now", only: ["server"] }, // i18n-ignore
   { section: "mac", label: "Command history", words: "what ran log history commands ran", only: ["server"] }, // i18n-ignore
   // Import from your computer
   { section: "import", label: "Connect your computer", group: "Import from your computer", words: "pair desktop app connect", only: ["server"] }, // i18n-ignore
