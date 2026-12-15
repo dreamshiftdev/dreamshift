@@ -221,9 +221,10 @@ struct ServerUpdatesSections: View {
                 Button {
                     Task { await updateComputer(m) }
                 } label: {
-                    if updatingMac == m.id { ProgressView() } else { Text(running ? tr("Updating…") : upToDate ? tr("Up to date") : tr("Update now")) }
+                    Text(running ? tr("Updating…") : upToDate ? tr("Up to date") : tr("Update now"))
                 }
                 .buttonStyle(.bordered)
+                .busy(updatingMac == m.id)
                 .disabled(busy || store.offline || running || upToDate || updatingMac != nil)
             }
             if let f = feed, running {

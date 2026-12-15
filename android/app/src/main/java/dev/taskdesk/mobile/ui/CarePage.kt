@@ -326,16 +326,16 @@ private fun ComputerUpdateRow(m: MacPage.Paired, enabled: Boolean, asking: Boole
                     upToDate -> Text(tr("Taskdesk there is up to date"), color = p.inkFaint)
                 }
             }
-            if (asking) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
-            else androidx.compose.material3.OutlinedButton(onClick = update, enabled = enabled && !running && !upToDate) {
-                Text(if (running) tr("Updating…") else if (upToDate) tr("Up to date") else tr("Update now"))
+            androidx.compose.material3.OutlinedButton(onClick = update, enabled = enabled && !asking && !running && !upToDate) {
+                Text(if (running) tr("Updating…") else if (upToDate) tr("Up to date") else tr("Update now"), modifier = Modifier.busy(asking))
             }
         }
         if (v != null && running) {
-            androidx.compose.material3.LinearProgressIndicator(
-                progress = { (v.percent / 100).toFloat() },
-                color = if (v.tone == "failed") p.danger else p.live,
-                modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+            Progress(
+                value = v.percent,
+                tone = if (v.tone == "failed") ProgressTone.bad else ProgressTone.ok,
+                label = tr("Update progress"),
+                modifier = Modifier.padding(top = 8.dp),
             )
         }
     }
