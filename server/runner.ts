@@ -2035,6 +2035,8 @@ async function driveTurn(task: Task, run: Run, provider: Provider, go: () => Pro
   run.engineKind = engineOf(provider);
   try {
     await go();
+    // An engine may also return without an error after a stop (the Codex lookups, a turn attached again).
+    if (run.abort.signal.aborted) run.outcome.aborted = !run.sendNow;
   } catch (err) {
     // A Send now that had to end the session (sendNowWatchdog) is no stop: the messages sent now start the next turn.
     if (run.abort.signal.aborted) run.outcome.aborted = !run.sendNow;
