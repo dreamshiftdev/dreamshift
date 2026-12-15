@@ -812,7 +812,7 @@ const rawApi = {
   /** Names the task again with the small model, over any title (a one-time rename). */
   retitle: (id: string) => call<{ ok: boolean; title?: string; brief?: string }>('POST', `/api/tasks/${id}/retitle`),
   folders: () => list<{ path: string; recent: boolean }>('/api/folders', 'folder list'),
-  subfolders: (dir: string) => call<{ dir: string; folders: string[] }>('GET', `/api/folders/sub?dir=${encodeURIComponent(dir)}`),
+  subfolders: (dir: string, depth?: number) => call<{ dir: string; folders: string[] }>('GET', `/api/folders/sub?dir=${encodeURIComponent(dir)}${depth ? `&depth=${depth}` : ''}`),
   folderInfo: (cwd: string) => call<GitInfo & { exists: boolean; instructions?: boolean }>('GET', `/api/folder-info?cwd=${encodeURIComponent(cwd)}`),
   build: () => call<{ build: string }>('GET', '/api/build'),
   accounts: () => list<Account>('/api/accounts', 'account list'),

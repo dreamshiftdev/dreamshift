@@ -208,6 +208,12 @@ export function within<T>(p: Promise<T>, ms: number, fallback: T): Promise<T> {
 /** Folders that are never worth referencing: tool output, caches, dependencies. */
 const SKIP_DIRS = new Set(['node_modules', 'dist', 'build', 'out', 'target', 'vendor', 'coverage', '__pycache__', 'venv', 'DerivedData', 'Pods', 'tmp']);
 
+/** The `depth` a client asks `/api/folders/sub` for: a whole number from 1 to 4; anything else is 4. */
+export function subDepth(v: string | null | undefined): number {
+  const n = Number(v);
+  return Number.isInteger(n) && n >= 1 && n <= 4 ? n : 4;
+}
+
 /** The subfolders of `dir` for the reply box's folder picker (Chat.tsx `FolderRefPicker`): paths relative to `dir`,
  *  breadth first (shallow folders first), at most `depth` levels and `max` folders; hidden folders and the ones in
  *  SKIP_DIRS are left out. */

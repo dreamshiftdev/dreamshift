@@ -11,7 +11,7 @@ import type { Router } from './router.ts';
 import { DEMO, DEMO_CONNECTIONS, DEMO_LOGIN, DIST, ROOT, expandHome, json, readBody, route } from './router.ts';
 import { modelFor } from './accounts.ts';
 import { claudeBin } from '../runner.ts';
-import { recentFolders, subfolders } from '../folderpick.ts';
+import { recentFolders, subDepth, subfolders } from '../folderpick.ts';
 import { getProvider, listProviders } from '../providers.ts';
 import { defaultProvider, modelsReady } from '../modelready.ts';
 import { claudeInstalled } from '../claudebin.ts';
@@ -385,12 +385,13 @@ export function register(router: Router) {
       return json(res, 200, { id: p.id, name: p.name });
     }
     if (parts[1] === 'folders' && parts.length === 2) return json(res, 200, folders(ctx));
-    // The reply box's folder picker: the subfolders of a task's folder (only inside the person's own home).
+    // The reply box's folder picker: the subfolders of a task's folder (only inside the person's own home). `depth`
+    // (1 to 4, default 4): the New task picker's Browse view asks for one level at a time.
     if (parts[1] === 'folders' && parts[2] === 'sub' && method === 'GET') {
       const dir = expandHome(url.searchParams.get('dir') ?? '', homeOf(ctx));
       const me = ctxPerson(ctx);
       if (!dir || !path.isAbsolute(dir) || !fs.existsSync(dir) || (me && !insideHome(me, dir))) return json(res, 200, { dir, folders: [] });
-      return json(res, 200, { dir, folders: subfolders(dir) });
+      return json(res, 200, { dir, folders: subfolders(dir, subDepth(url.searchParams.get('depth'))) });
     }
     if (parts[1] === 'folder-info') {
       const dir = expandHome(url.searchParams.get('cwd') ?? '', homeOf(ctx));

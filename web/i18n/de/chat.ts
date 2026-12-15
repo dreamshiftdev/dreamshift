@@ -442,6 +442,14 @@ export const DE_CHAT: Record<string, string> = {
   'Choose a folder': 'Ordner wählen',
   'Search folders, or type a path': 'Ordner suchen oder Pfad eingeben',
   'Use {path}': '{path} verwenden',
+  'Browse…': 'Durchsuchen…',
+  'Any folder in your home': 'Jeder Ordner in deinem Home-Ordner',
+  'Search in {folder}': 'In {folder} suchen',
+  'Back to the folder list': 'Zurück zur Ordnerliste',
+  'Back to the folder list · Esc': 'Zurück zur Ordnerliste · Esc',
+  'Use this folder': 'Diesen Ordner verwenden',
+  'Up one folder · ⌫': 'Einen Ordner nach oben · ⌫',
+  'Open · →': 'Öffnen · →',
   'Automatic': 'Automatisch',
   'Recent': 'Zuletzt',
   'Repositories': 'Repositorys',
@@ -513,6 +521,8 @@ export const DE_CHAT: Record<string, string> = {
   'start': 'starten',
   'new line': 'neue Zeile',
   'back': 'zurück',
+  'open folder': 'Ordner öffnen',
+  'up': 'nach oben',
 
   // Sounds (SoundPick.tsx, sound.ts)
   'Chime': 'Glocke',

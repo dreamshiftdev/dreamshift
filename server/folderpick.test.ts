@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { aboutFolder, defaultFolderOf, facts, freePath, homeRelative, makeRepo, mergeFolderCandidates, projectsRoot, promptFolders, readChoice, recentFolders, rules, slug, subfolders, within, type Candidate } from './folderpick.ts';
+import { aboutFolder, defaultFolderOf, facts, freePath, homeRelative, makeRepo, mergeFolderCandidates, projectsRoot, promptFolders, readChoice, recentFolders, rules, slug, subDepth, subfolders, within, type Candidate } from './folderpick.ts';
 
 const root = '/home/p/Source';
 const cands: Candidate[] = [
@@ -177,4 +177,10 @@ test('mergeFolderCandidates prioritizes explicit paths, deduplicates, and readCh
   ]);
   const choice = readChoice('{"folder":"/home/p/open-source/td-test-zeta","reason":"named in prompt"}', merged, root, none);
   assert.deepEqual(choice, { cwd: '/home/p/open-source/td-test-zeta', reason: 'named in prompt' });
+});
+
+test('subDepth: 1 to 4 as asked, anything else the full 4', () => {
+  assert.equal(subDepth('1'), 1);
+  assert.equal(subDepth('4'), 4);
+  for (const v of [null, undefined, '', '0', '5', '2.5', 'x', '-1']) assert.equal(subDepth(v), 4);
 });
