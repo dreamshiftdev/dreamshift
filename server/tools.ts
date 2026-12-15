@@ -995,7 +995,7 @@ function taskdeskToolDefs(taskId: string, outcome: () => ToolOutcome): ToolDef[]
         const html = args.html ?? '';
         if (!html.trim()) return text('The widget has no html.', true);
         if (Buffer.byteLength(html) > 200 * 1024) return text('The widget is bigger than 200 KB: make it smaller.', true);
-        const title = (args.title ?? '').trim().slice(0, 120) || 'Visual';
+        const title = clip((args.title ?? '').trim(), 120) || 'Visual';
         const ev = addEvent(taskId, { kind: 'activity', act: 'widget', text: `Made a visual: ${title}`, title, html, ...(args.folded ? { folded: true } : {}), ...(args.aspect ? { aspect: args.aspect } : {}) });
         // Its own address, kept in the Preview list (widgetpreview.ts), so it opens in the side panel like a file.
         const t = getTask(taskId);
@@ -1037,7 +1037,7 @@ export function pageRow(taskId: string, url: string, label: string, where: 'prev
   } catch {}
   const last = getEvents(taskId).at(-1);
   if (last?.kind === 'activity' && last.act === 'page' && last.url === url) return;
-  addEvent(taskId, { kind: 'activity', act: 'page', text: `Opened ${host} in the ${where === 'browser' ? 'browser' : 'preview'}`, url, label: label.slice(0, 120), where });
+  addEvent(taskId, { kind: 'activity', act: 'page', text: `Opened ${host} in the ${where === 'browser' ? 'browser' : 'preview'}`, url, label: clip(label, 120), where });
 }
 
 /** "2026-12-03" or "2026-12-03 18:30" on the clock of `tz` (the person's zone; the server's without one) as ms; a bare
@@ -1372,7 +1372,7 @@ export function closeQuestionTool(taskId: string, n: string, outcome: () => Tool
       if (!hit.length) return text(open.length ? `No open card matches. Open: ${open.map((a) => `"${a.question}"`).join(', ')}` : 'No question card is open.', true);
       for (const a of hit) {
         closeAsk(taskId, a.id, args.reason);
-        activity(taskId, 'closed', `Closed “${a.question.slice(0, 80)}”: ${args.reason}`);
+        activity(taskId, 'closed', `Closed “${clip(a.question, 80)}”: ${args.reason}`);
       }
       const left = closableAsks(taskId);
       const o = outcome();

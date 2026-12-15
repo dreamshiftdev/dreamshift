@@ -130,6 +130,10 @@ const calls = {
   createServerAct: (action, params) => ipcRenderer.invoke('create:act', String(action), params && typeof params === 'object' ? Object.fromEntries(Object.entries(params).map(([k, v]) => [String(k), String(v)])) : {}),
   createServerToken: (token) => ipcRenderer.invoke('create:token', String(token ?? '')),
   createServerOpenUrl: (which) => ipcRenderer.invoke('create:open-url', { which: String(which) }),
+  // Taskdesk Cloud, the hosted version (electron/cloudsignin.cjs): whether the wizard offers it (edge channel only), and
+  // its page with "Sign in to Taskdesk" (main.cjs openCloud).
+  cloudAvailable: () => ipcRenderer.invoke('cloud:available'),
+  openCloud: () => ipcRenderer.invoke('cloud:open'),
   // The setup agent's Create my server (web/App.tsx on `create-server`): the tour's server wizard at the hosting list,
   // preset to {provider, size}.
   openCreateServer: (preset) => ipcRenderer.invoke('create:open', preset && typeof preset === 'object' ? { provider: String(preset.provider || ''), size: String(preset.size || '') } : {}),

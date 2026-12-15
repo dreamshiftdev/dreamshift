@@ -95,6 +95,8 @@ class MainActivity : ComponentActivity() {
     /** A page to open in the preview from a link of the server or a share link (`openNet`), taken by the UI below. */
     private val netPreview = kotlinx.coroutines.flow.MutableStateFlow<dev.taskdesk.mobile.api.TaskItem.PreviewRef?>(null)
     private val netHook: (String) -> Boolean = { url -> openNet(url) }
+    /** A pairing or invite link opened from outside, waiting for the person's Connect (handle). */
+    private val linkOffer = kotlinx.coroutines.flow.MutableStateFlow<String?>(null)
     /** Android's "may Taskdesk read this one SMS?" screen (SMS User Consent). */
     private val smsConsent = registerForActivityResult(androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult()) { r ->
         dev.taskdesk.mobile.vault.SmsConsent.result(r.resultCode, r.data)
@@ -242,6 +244,22 @@ class MainActivity : ComponentActivity() {
                 // Something shared from another app: "Share to…" first (below), then New task opens with it when picked.
                 LaunchedEffect(shared) { if (shared != null && pairing != null) { store.loadNewTask(); newTask = true } }
                 LaunchedEffect(sharePick) { if (sharePick != null && pairing != null) store.setTab(Store.Tab.TASKS) }
+                // A pairing or invite link from outside: connect only after the person says so (Pairing.offer).
+                val offer by linkOffer.collectAsState()
+                offer?.let { link ->
+                    androidx.compose.material3.AlertDialog(
+                        onDismissRequest = { linkOffer.value = null },
+                        title = { Text(tr("Connect to this Taskdesk?")) },
+                        text = { Text(tr("Taskdesk at {address}. Connect only to your own Taskdesk or your team's server.", "address" to (Pairing.offer(link) ?: ""))) },
+                        confirmButton = { TextButton(onClick = {
+                            linkOffer.value = null
+                            // An invite link shows its progress and error in the pairing screen (Store.join).
+                            val ok = store.pair(link)
+                            if (link.startsWith("taskdesk://pair")) Toast.makeText(this@MainActivity, if (ok) tr("Connected.") else tr("Not a Taskdesk connection link."), Toast.LENGTH_LONG).show()
+                        }) { Text(tr("Connect")) } },
+                        dismissButton = { TextButton(onClick = { linkOffer.value = null }) { Text(tr("Cancel")) } },
+                    )
+                }
                 // A new task that did not start (like the iPhone): its text and files go back into New task on a tap.
                 val notStarted by store.notStarted.collectAsState()
                 notStarted?.let { ns ->
@@ -766,15 +784,14 @@ class MainActivity : ComponentActivity() {
             }
         }
         val data = intent?.dataString
-        if (data != null && data.startsWith("taskdesk://pair")) {
-            val ok = store.pair(data)
-            Toast.makeText(this, if (ok) tr("Connected.") else tr("Not a Taskdesk connection link."), Toast.LENGTH_LONG).show()
-        }
-        // A Taskdesk network invite link (Settings › Environments › Taskdesk network › Add a phone): the pairing screen shows the progress.
-        // Show the error in the pairing screen (or in-app ToastBar when already paired) instead of a system Toast,
-        // which Android truncates after two lines (#1358).
-        if (data != null && data.startsWith("taskdesk://join")) {
-            if (!store.pair(data)) {
+        // A pairing or invite link from outside (a web page, another app, a preview) never pairs by itself: "Connect to
+        // this Taskdesk?" names the server first (like the iPhone), so a link cannot switch the phone to another server.
+        if (data != null && (data.startsWith("taskdesk://pair") || data.startsWith("taskdesk://join"))) {
+            if (Pairing.offer(data) != null) linkOffer.value = data
+            else if (data.startsWith("taskdesk://pair")) Toast.makeText(this, tr("Not a Taskdesk connection link."), Toast.LENGTH_LONG).show()
+            else {
+                // Show the error in the pairing screen (or in-app ToastBar when already paired) instead of a system Toast,
+                // which Android truncates after two lines (#1358).
                 val msg = Pairing.joinLinkError(data)
                 if (store.pairing.value == null) store.joinError.value = msg
                 else store.toast.value = Store.Toast(msg)

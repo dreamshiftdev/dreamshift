@@ -176,7 +176,8 @@ const SAM = { person: 'sam' };
 function reads(engine: Engine, unit: string, k: number): string[] {
   if (engine === 'codex') {
     const f = path.join(log, `${unit}.codex.${k}.prompt`);
-    return fs.existsSync(f) ? [fs.readFileSync(f, 'utf8')] : [];
+    // Without the step list's rule Taskdesk puts in front of a message for engines without a prompt hook (runner.ts).
+    return fs.existsSync(f) ? [fs.readFileSync(f, 'utf8').replace(/^\[Taskdesk: Step list:[\s\S]*?\]\n\n/, '')] : [];
   }
   const f = path.join(log, `${unit}.${k}.events`);
   if (!fs.existsSync(f)) return [];

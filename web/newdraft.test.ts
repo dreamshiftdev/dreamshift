@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { openDraft, readWaiting, saveDraft, saveWaiting, shownError } from './newdraft.ts';
+import { notStarted, openDraft, readWaiting, rescueStart, saveDraft, saveWaiting, shownError } from './newdraft.ts';
 import { onViewOnly, setViewOnly, VIEW_ONLY } from './api.ts';
 
 test('a failed start waits across a reopen and further edits to another draft', () => {
@@ -55,4 +55,22 @@ test('view-only changes reach listeners, once per change', () => {
   setViewOnly(true);
   setViewOnly(false);
   assert.deepEqual(seen, [true, false]);
+});
+
+test('a reload during a start keeps its text under New task with its id; a start that went through leaves it once (#2976, #2973)', () => {
+  saveDraft();
+  saveWaiting([]);
+  // Start cleared the box; the page goes before the task was made: the text waits under New task, not as draft:<id>.
+  const d = { text: 'Upload the big log', project: null, id: 'abcd1234' };
+  saveWaiting(rescueStart(readWaiting(), d));
+  saveWaiting(rescueStart(readWaiting(), d));
+  assert.deepEqual(readWaiting(), [d]);
+  assert.deepEqual(openDraft(readWaiting()), d);
+  // Opened, its id stays with the unchanged text (Start again sends the same id).
+  saveDraft(d.text, null, undefined, d.id);
+  assert.equal(openDraft([]).id, 'abcd1234');
+  // The task did start after all: it shows in the list, and its text does not wait a second time.
+  assert.deepEqual(notStarted(readWaiting(), (id) => id === 'abcd1234'), []);
+  saveDraft();
+  saveWaiting([]);
 });

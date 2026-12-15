@@ -306,6 +306,7 @@ final class ChatModel: ObservableObject {
         }
         do {
             // Only once the model has the server's chat: an etag of its own (a copy from the cache has none).
+            let cacheRound = ChatCache.round
             let got = try await api.events(taskId, etag: loaded && !events.isEmpty ? etag : nil)
             // A newer load started meanwhile: its answer counts, not this older one.
             guard gen == generation else { return }
@@ -335,7 +336,8 @@ final class ChatModel: ObservableObject {
                 live.settle(list, loadStarted: started)
             }
             VoiceOutbox.shared.settle(taskId: taskId, events: list)
-            ChatCache.set(taskId, list, updatedAt: store.task(taskId)?.updatedAt)
+            // A server switch or Disconnect (ChatCache.clear) ran meanwhile: the old server's chat is not cached again.
+            if ChatCache.current(cacheRound) { ChatCache.set(taskId, list, updatedAt: store.task(taskId)?.updatedAt) }
             if error != nil { error = nil }
             if loadError != nil { loadError = nil }
         } catch {
