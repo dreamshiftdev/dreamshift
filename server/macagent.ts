@@ -29,7 +29,8 @@ import { availableMb } from './places.ts';
 import { setChannelBusy } from './awake.ts';
 import { isToolSpawn, Leases } from './awakelease.ts';
 import { lastSystem } from './system.ts';
-import { pkgVersion, running } from './serverversion.ts';
+import { pkgVersion, running, versionInfo } from './serverversion.ts';
+import { cleanFeed, type ComputerFeed } from './computerupdate.ts';
 import { channelOf, computerChannel, setComputerChannel } from './serverupdate.ts';
 import { addGrant, allowed, askHere, dismissHere, endGrantHere, forgetPhoneHere, guardFile, guardInfo, hasHelper, pair, pairBegin, revokeGrant, setGuardHere, setWindowHere, unpair } from './macguardmac.ts';
 
@@ -63,6 +64,90 @@ export function channelHere(input: unknown): { ok: true; channel: string } | { o
   setComputerChannel(channel);
   return { ok: true, channel: computerChannel() ?? channel };
 }
+
+/**
+ * How this Mac updates its own Taskdesk (computerupdate.ts): `script` = the service runs ~/.taskdesk/app (update-mac.sh);
+ * `app` = the Mac app carries the service (TASKDESK_DESKTOP, electron/localservice.cjs) and its updater updates both;
+ * null = a checkout run by hand (TASKDESK_INSTALL_HERE), which never updates itself.
+ */
+export function updateKind(env: NodeJS.ProcessEnv = process.env, repo = REPO, home = os.homedir()): 'script' | 'app' | null {
+  if (env.TASKDESK_DESKTOP) return 'app';
+  const appDir = env.TASKDESK_APP_DIR || path.join(home, '.taskdesk', 'app');
+  return samePath(repo, appDir) && fs.existsSync(path.join(repo, 'scripts', 'update-mac.sh')) ? 'script' : null;
+}
+/** update-mac.sh's steps (and the Mac app's, electron/main.cjs), read by the open app and passed on to the server here. */
+export const progressFile = (home = os.homedir()) => path.join(home, '.taskdesk', 'update-progress.json');
+/** Update now for the Mac app that carries this service: the app takes the request (electron/main.cjs). */
+export const requestFile = (home = os.homedir()) => path.join(home, '.taskdesk', 'update-request.json');
+
+/** The step of an update that runs (or just ended) on this Mac, from the progress file; null when none is fresh. */
+export function progressHere(home = os.homedir(), now = Date.now()): ComputerFeed | null {
+  try {
+    return cleanFeed(JSON.parse(fs.readFileSync(progressFile(home), 'utf8')), now);
+  } catch {
+    return null;
+  }
+}
+
+/** Whether a newer version of this install's channel is out (the service's own version check, serverversion.ts);
+ *  undefined when it cannot say (the Mac app's updater knows, not this service; no check yet). */
+function availableHere(): boolean | undefined {
+  if (updateKind() !== 'script') return undefined;
+  const b = versionInfo(computerChannel()).behind;
+  return b ? b.commits > 0 : undefined;
+}
+
+/**
+ * Update now, asked by the person from their phone or the web (the named action taskdesk.update; the Mac guard asked
+ * first when it is on). Starts the same update as the Mac's own Update Now and answers at once; the steps follow
+ * through the progress file. Exported for the tests.
+ */
+export async function updateHere(o: { env?: NodeJS.ProcessEnv; repo?: string; home?: string; waitMs?: number; run?: (script: string) => Promise<{ code: number | null; out: string }> } = {}): Promise<RunResult> {
+  const started = Date.now();
+  const home = o.home ?? os.homedir();
+  const kind = updateKind(o.env ?? process.env, o.repo ?? REPO, home);
+  if (!kind) return { exitCode: 1, output: '', ms: 0, error: 'Taskdesk on this computer runs a checkout by hand, which does not update itself: pull it there.' };
+  if (kind === 'app') {
+    // The app polls for the request every 2 s and removes it when it starts the update.
+    const file = requestFile(home);
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, JSON.stringify({ at: Date.now() }));
+    const until = Date.now() + (o.waitMs ?? 10_000);
+    while (Date.now() < until) {
+      await new Promise((r) => setTimeout(r, 250));
+      if (!fs.existsSync(file)) return { exitCode: 0, output: JSON.stringify({ state: 'started' }), ms: Date.now() - started };
+    }
+    fs.rmSync(file, { force: true });
+    return { exitCode: 1, output: '', ms: Date.now() - started, error: 'The Taskdesk app on this computer is not open: open it there, it updates itself.' };
+  }
+  const script = path.join(o.repo ?? REPO, 'scripts', 'update-mac.sh');
+  const run =
+    o.run ??
+    ((sc: string) =>
+      new Promise<{ code: number | null; out: string }>((resolve) => {
+        // --now hands the update to a launchd job of its own and returns: the service's restart cannot end it halfway.
+        const p = spawn('/bin/bash', [sc, '--now'], { cwd: home, stdio: ['ignore', 'pipe', 'pipe'] });
+        let out = '';
+        p.stdout.setEncoding('utf8').on('data', (d: string) => (out = (out + d).slice(-4000)));
+        p.stderr.setEncoding('utf8').on('data', (d: string) => (out = (out + d).slice(-4000)));
+        const t = setTimeout(() => p.kill('SIGTERM'), 60_000);
+        p.on('error', (e) => (clearTimeout(t), resolve({ code: null, out: e.message })));
+        p.on('close', (code) => (clearTimeout(t), resolve({ code, out })));
+      }));
+  const r = await run(script);
+  if (r.code !== 0) return { exitCode: r.code, output: r.out.slice(-2000), ms: Date.now() - started, error: 'The update did not start on this computer.' };
+  return { exitCode: 0, output: JSON.stringify({ state: 'started' }), ms: Date.now() - started };
+}
+
+/** The update fields of the hello and the stats: the step of an update that runs, and whether a newer version is out. */
+const availableNow = () => {
+  const a = availableHere();
+  return a === undefined ? {} : { available: a };
+};
+const updateNow = () => {
+  const f = progressHere();
+  return { ...(f ? { update: f } : {}), ...availableNow() };
+};
 
 /** ws(s)://host/macchannel for the server address. */
 export { channelServer };
@@ -304,6 +389,8 @@ function connect(server: string) {
   ws = sock;
   const send = (m: unknown) => sock.readyState === sock.OPEN && sock.send(JSON.stringify(m));
   let stats: NodeJS.Timeout | null = null;
+  let progress: NodeJS.Timeout | null = null;
+  let lastFeed = '';
   // Heartbeat: a server restart behind `tailscale serve` can leave this socket open with nobody behind it, and no
   // close ever comes. Nothing from the server within 30 s ends it, so the reconnect below runs. Anything counts: a
   // WebSocket pong, or any message (the server sends its own `ping` message every 25 s). `tailscale serve` does not
@@ -322,8 +409,18 @@ function connect(server: string) {
     status.error = null;
     // caps "spawn": this Mac runs whole task sessions for the server (procs below). "logins-bind": the logins helper
     // here is the signed bundle (asked first, at most 3 s).
-    void Promise.race([refreshBind().catch(() => false), new Promise((r) => setTimeout(r, 3_000))]).then(() => send({ t: 'hello', host: process.env.TASKDESK_MAC_NAME || os.hostname().replace(/\.local$/, ''), version: process.env.npm_package_version || pkgVersion() || '', commit: running()?.commit.slice(0, 7), channel: computerChannel() ?? 'edge', agent: AGENT, platform: process.platform, caps: ['spawn', 'resume', 'mcp-relay', 'passkey', 'guard', 'guard-ask', 'guard-end', 'guard-pair2', 'guard-window', 'logins-ask', 'items', 'update-channel', 'macbrowser', 'chrome-store', ...(hasHelper() ? ['guard-set'] : []), ...(hasLoginsHelper() ? ['logins-key', 'logins-share'] : []), ...(canBindHere() ? ['logins-bind'] : [])], guard: guardInfo(), home: os.homedir(), port: Number(process.env.TASKDESK_PORT ?? 5270), node: process.execPath, ...machine(), claude: claudeHere(), ...agentsNow(), ...chromePortHere(server) }));
-    stats = setInterval(() => send({ t: 'stats', ...machine(), channel: computerChannel() ?? 'edge', claude: claudeHere(), ...agentsNow(), ...chromePortHere(server) }), 60_000);
+    void Promise.race([refreshBind().catch(() => false), new Promise((r) => setTimeout(r, 3_000))]).then(() => send({ t: 'hello', host: process.env.TASKDESK_MAC_NAME || os.hostname().replace(/\.local$/, ''), version: process.env.npm_package_version || pkgVersion() || '', commit: running()?.commit.slice(0, 7), channel: computerChannel() ?? 'edge', agent: AGENT, platform: process.platform, caps: ['spawn', 'resume', 'mcp-relay', 'passkey', 'guard', 'guard-ask', 'guard-end', 'guard-pair2', 'guard-window', 'logins-ask', 'items', 'update-channel', 'macbrowser', 'chrome-store', ...(updateKind() ? ['update-now'] : []), ...(hasHelper() ? ['guard-set'] : []), ...(hasLoginsHelper() ? ['logins-key', 'logins-share'] : []), ...(canBindHere() ? ['logins-bind'] : [])], guard: guardInfo(), home: os.homedir(), port: Number(process.env.TASKDESK_PORT ?? 5270), node: process.execPath, ...machine(), claude: claudeHere(), ...agentsNow(), ...chromePortHere(server), ...updateNow() }));
+    stats = setInterval(() => send({ t: 'stats', ...machine(), channel: computerChannel() ?? 'edge', claude: claudeHere(), ...agentsNow(), ...chromePortHere(server), ...updateNow() }), 60_000);
+    // An update's steps (started here, from the phone, or by the Mac's own Update Now) go to the server as they come.
+    lastFeed = JSON.stringify(progressHere());
+    progress = setInterval(() => {
+      const f = progressHere();
+      const k = JSON.stringify(f);
+      if (k === lastFeed) return;
+      lastFeed = k;
+      send({ t: 'update-progress', update: f, ...availableNow() });
+    }, 2_000);
+    progress.unref();
     stats.unref();
   });
   sock.on('message', (raw) => {
@@ -436,6 +533,7 @@ function connect(server: string) {
   });
   sock.on('close', (code) => {
     if (stats) clearInterval(stats);
+    if (progress) clearInterval(progress);
     if (beat) clearInterval(beat);
     // Nothing runs on without the server: every process it started ends (the session can be resumed later).
     endProcs();
@@ -615,6 +713,8 @@ export async function execute(m: { t?: string; command?: string; cwd?: string; n
       fs.writeFileSync(file, a.args!.content);
       return { exitCode: 0, output: `Wrote ${Buffer.byteLength(a.args!.content)} bytes to ${file}`, ms: Date.now() - started };
     }
+    // Update now from the person's phone or the web (POST /api/mac/update): this install's own update, no shell.
+    if (a.name === 'taskdesk.update') return await updateHere();
     const argv = actionArgv(a);
     if (!argv || !ACTIONS[a.name]) return { exitCode: null, output: '', ms: 0, error: 'unknown action' };
     return await run(path.join(KIT_BIN, 'taskdesk'), argv, os.homedir(), timeoutMs, started, outputMaxOf(a.name));
