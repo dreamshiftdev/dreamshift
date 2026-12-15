@@ -4,9 +4,9 @@ import NaturalLanguage
 import Speech
 
 /// Settings › Voice › Speech service (this device only): who makes the final text of a dictation.
-/// - Taskdesk (default): the server or the computer (POST /api/dictate).
-/// - This device: Apple's on-device speech to text (SpeechAnalyzer, iOS 26). The audio never leaves the phone; the AI
+/// - This device (the default where the phone has it, `standard`): Apple's on-device speech to text (SpeechAnalyzer, iOS 26). The audio never leaves the phone; the AI
 ///   clean-up (POST /api/dictate/cleanup) still runs in Taskdesk. Voice messages stay with Taskdesk either way.
+/// - Taskdesk (the default before iOS 26): the server or the computer (POST /api/dictate).
 enum SpeechToText {
     static let key = "speechToText"
     static let taskdesk = "taskdesk"

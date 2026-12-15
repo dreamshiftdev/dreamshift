@@ -338,7 +338,7 @@ class Store(app: Application) : AndroidViewModel(app) {
             SavedServers.remove(ctx, id)
             moveTo(nextId, next)
         } else SavedServers.remove(ctx, id)
-        // Only this server stops pushing; its notifications go (the seal key stays for the others).
+        // Only this server stops pushing; its notifications and its own seal key go.
         if (p != null) viewModelScope.launch { Push.stop(ctx, p); p.mesh?.let { m -> MeshNode.forget(m) } }
         Push.clearShown(ctx, id)
         ServerFiles.drop(ctx, id)

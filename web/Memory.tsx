@@ -94,7 +94,7 @@ export function MemoryPage({ flash }: { flash: (text: string) => void }) {
       .importMemory()
       .then((r) => {
         const n = r.imported.length + r.updated.length;
-        flash(n ? (n === 1 ? tr("{n} note from Claude Code imported.", { n }) : tr("{n} notes from Claude Code imported.", { n })) : tr("Nothing new in Claude Code's memory."));
+        flash(n ? (n === 1 ? tr("{n} note imported from the models' own memories.", { n }) : tr("{n} notes imported from the models' own memories.", { n })) : tr("Nothing new in the models' own memories."));
         return load();
       })
       .catch((e) => flash((e as Error).message))
@@ -229,7 +229,7 @@ export function MemoryPage({ flash }: { flash: (text: string) => void }) {
         )}
       </SetGroup>
       <SetAdvanced>
-        <SetRow label={tr("Import from Claude Code")} tip={tr("Bring in what Claude Code saved in its own memory folders (also runs every 6 hours)")}>
+        <SetRow label={tr("Import the models' own memories")} tip={tr("Bring in what Claude Code, Codex and Antigravity kept in their own memories (also runs every 6 hours)")}>
           <Button busy={busy} size="sm" onClick={importNow} disabled={busy}>
             {busy ? tr("Importing…") : tr("Import")}
           </Button>

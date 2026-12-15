@@ -13,6 +13,7 @@ paths:
   - "server/agentloop.ts"
   - "server/loopturn.ts"
   - "server/loophooks.ts"
+  - "server/loophooks.test.ts"
   - "server/agentloop.test.ts"
   - "server/unsentloop.test.ts"
   - "web/vendors.ts"

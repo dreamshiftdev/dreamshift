@@ -5,7 +5,7 @@
 // every card with its state. The rules (which card, which order) are web/stack.ts; the server checks every pick.
 import { Fragment, useEffect, useRef, useState } from "react";
 import { api, type StackCard, type Task } from "./api.ts";
-import { Badge, Button, Kbd, Shimmer } from "./ui.tsx";
+import { Badge, Button, CloseX, Kbd, Shimmer } from "./ui.tsx";
 import { Md } from "./md.tsx";
 import { Checkbox } from "./components/ui/checkbox.tsx";
 import { Textarea } from "./components/ui/textarea.tsx";
@@ -55,6 +55,7 @@ export function StackDock({ task, stack, onUndo }: { task: Task; stack: StackEv;
   const [comment, setComment] = useState("");
   const [commentOpen, setCommentOpen] = useState(false);
   const [sendingComment, setSendingComment] = useState(false);
+  const [closing, setClosing] = useState(false);
   const commentButton = useRef<HTMLButtonElement>(null);
   const [leftOut, setLeftOut] = useState<number[]>([]);
   const [error, setError] = useState<string | null>(null);
@@ -205,6 +206,19 @@ export function StackDock({ task, stack, onUndo }: { task: Task; stack: StackEv;
     if (undoHistory.size() === 0 && card && undoKind(card)) void undo();
     else onUndo();
   };
+  const closeStack = async () => {
+    if (closing || finishing) return;
+    setClosing(true);
+    setError(null);
+    try {
+      await api.stackClose(task.id, stack.id);
+      record(tr("Closed {title}", { title: stack.title }), () => api.stackClose(task.id, stack.id, true));
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setClosing(false);
+    }
+  };
   const keys = useRef({ pick, navigate, toggleComment, closeComment, commentOpen, plain: () => setPlain((v) => !v) });
   keys.current = { pick, navigate, toggleComment, closeComment, commentOpen, plain: () => setPlain((v) => !v) };
   useExplainKey(!overview && !!card, (k) => card && k < card.options.length && setAsking(k));
@@ -260,6 +274,15 @@ export function StackDock({ task, stack, onUndo }: { task: Task; stack: StackEv;
           {pos ? tr("{n} of {of}", { n: pos.n, of: pos.of }) : ""} · {tr("{n} wait", { n: counts.waiting })}
           {counts.running ? ` · ${tr("{n} running", { n: counts.running })}` : ""}
         </span>
+        {!finishing && (
+          <CloseX
+            className="stack-close"
+            disabled={closing}
+            label={tr("Close decision stack")}
+            tip={tr("Close without deciding the rest")}
+            onClick={() => void closeStack()}
+          />
+        )}
       </div>
       {overview ? (
         <Overview stack={stack} onGo={(id) => (setOverview(false), go(id))} />
