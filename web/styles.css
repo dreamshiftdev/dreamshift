@@ -2679,6 +2679,7 @@ details[open] > summary::before { transform: rotate(90deg); }
 .ib-setup { max-width: 620px; margin: 48px auto; padding: 24px 28px; background: var(--surface); border-radius: var(--radius-lg); box-shadow: var(--shadow-card); }
 .ib-setup h2 { margin: 0 0 8px; font-size: var(--fs-2xl); }
 .ib-setup p { line-height: 22px; }
+.ib-setup .ib-keep { white-space: nowrap; }
 .ib-offers { display: flex; flex-wrap: wrap; gap: 8px; margin: 16px 0 8px; }
 .ib-offers .btn { display: inline-flex; align-items: center; gap: 8px; }
 .ib-offers .btn .muted { font-size: var(--fs-xs); }
