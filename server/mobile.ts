@@ -431,6 +431,16 @@ export function allowed(method: string, parts: string[]): boolean {
   if (parts[1] === 'accounts' && parts.length === 4 && parts[2] !== 'add' && ['check', 'cap', 'sharing', 'delete'].includes(parts[3])) return method === 'POST';
   // A provider's account sharing on a shared server (Codex or Antigravity accounts of its people): a signed-in admin only.
   if (parts[1] === 'providers' && parts.length === 4 && parts[3] === 'sharing') return method === 'POST';
+  // Settings › AI providers, a provider's menu and Add provider as on the web (ModelsPage.tsx, ProviderWizard.tsx): the
+  // add list (GET /api/providers/catalog), one provider's live status, Edit (POST /api/providers/<id>) and Remove (an
+  // admin only on a shared server, routes/accounts.ts `editsProviders`), the person's account email, which shared
+  // account their tasks use first, and the sign-in of Codex or Antigravity without a terminal: start it, follow its page
+  // and one-time code, and send the code Google shows (providersignin.ts; only the person who started it).
+  if (parts[1] === 'providers' && parts.length === 3) return parts[2] === 'catalog' ? method === 'GET' : method === 'POST';
+  if (parts[1] === 'providers' && parts.length === 4 && parts[3] === 'status') return method === 'GET';
+  if (parts[1] === 'providers' && parts.length === 4 && ['delete', 'email', 'login', 'account-order'].includes(parts[3])) return method === 'POST';
+  if (parts[1] === 'providers' && parts.length === 5 && parts[3] === 'login') return method === 'GET';
+  if (parts[1] === 'providers' && parts.length === 6 && parts[3] === 'login' && parts[5] === 'code') return method === 'POST';
   // Adding a Claude account (or signing one in again) from the phone, as on the web's Team page: start the sign-in,
   // ask for its state, send the code Claude's page shows, cancel. On a shared server and on a single computer
   // (accounts.ts startAddAccount, startAddAccountLocal); the routes check who may add or manage.

@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 /// One Claude account with its usage (GET /api/accounts). A shared server sends all fields; a single-user Mac only
 /// the email, plan and usage, so everything else is optional.
@@ -72,6 +73,12 @@ struct ProviderUsage: Codable, Identifiable {
     /// An ACP provider's agent (its own logo in the model picker).
     var agent: String?
     var email: String?
+    var emailReported: Bool?
+    var baseUrl: String?
+    var keyless: Bool?
+    var models: [String]?
+    var editableUrl: Bool?
+    var loginCommand: String?
     var ready: Bool
     var status: String
     var usage: [UsageWindow]?
@@ -230,8 +237,13 @@ struct AIModelsView: View {
     /// "provider:<id>" for a provider's grants), the account asked to be removed, the sign-in sheet.
     @State private var capFor: String?
     @State private var sharingFor: String?
+    @State private var emailFor: String?
+    @State private var keyFor: String?
+    @State private var editFor: String?
     @State private var removing: AccountUsage?
+    @State private var removingProvider: ProviderUsage?
     @State private var signIn: SignInSheet?
+    @State private var providerSignIn: ProviderUsage?
     @State private var switching = false
     @State private var note: String?
     /// The sections folded on this device (the web's `models-folded`: the same ids, claude, google, openai, open, …).
@@ -379,10 +391,25 @@ struct AIModelsView: View {
             }
         }
         .sheet(isPresented: $adding) {
-            AddAccountsView { Task { await load(refresh: false) } }
+            ProviderWizardView { Task { await load(refresh: false) } }
         }
         .sheet(isPresented: $switching, onDismiss: { Task { await load(refresh: false) } }) {
             AccountSwitchView(login: false)
+        }
+        .sheet(item: $providerSignIn, onDismiss: { Task { await load(refresh: false) } }) { p in
+            NavigationStack {
+                ScrollView {
+                    ProviderSignInCard(provider: p) { updated in
+                        note = tr("{name} is ready.", ["name": updated.name])
+                        error = nil
+                        providerSignIn = nil
+                    }
+                    .padding(16)
+                }
+                .background(Palette.bg)
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar { ToolbarItem(placement: .cancellationAction) { Button(tr("Close")) { providerSignIn = nil } } }
+            }
         }
         .sheet(item: $signIn, onDismiss: { Task { await load(refresh: false) } }) { s in
             NavigationStack {
@@ -404,6 +431,12 @@ struct AIModelsView: View {
                             titleVisibility: .visible, presenting: removing) { a in
             Button(tr("Remove"), role: .destructive) { remove(a) }
             Button(tr("Cancel"), role: .cancel) { removing = nil }
+        }
+        .confirmationDialog(tr("Remove {name}?", ["name": removingProvider?.name ?? ""]),
+                            isPresented: Binding(get: { removingProvider != nil }, set: { if !$0 { removingProvider = nil } }),
+                            titleVisibility: .visible, presenting: removingProvider) { p in
+            Button(tr("Remove"), role: .destructive) { removeProvider(p) }
+            Button(tr("Cancel"), role: .cancel) { removingProvider = nil }
         }
         .sheet(isPresented: $picking) {
             if let api = store.api {
@@ -502,24 +535,177 @@ struct AIModelsView: View {
         UsageCard(account: a, menu: items, onMenu: { act($0, a) }, below: below)
     }
 
-    /// A provider's card; an admin's ⋯ menu has Sharing for the people's own accounts of it (`accountGrants`).
+    /// A provider's card and its ⋯ menu (ProviderMenu.items): Sharing, Move up / down within its vendor, Account email,
+    /// Use … first, Sign in / Sign in again, Edit, Replace / Enter key, Remove.
     @ViewBuilder private func providerCard(_ p: ProviderUsage) -> some View {
         let grants = p.accountGrants ?? []
         let canShare = viewer.admin && !grants.isEmpty
         let key = "provider:\(p.id)" // i18n-ignore: an id
-        let below: AnyView? = canShare && sharingFor == key ? AnyView(VStack(alignment: .leading, spacing: 14) {
-            ForEach(grants) { g in
-                VStack(alignment: .leading, spacing: 6) {
-                    if grants.count > 1 {
-                        Text("\(g.email.flatMap { $0.isEmpty ? nil : $0 } ?? personName(g.source)) · \(personName(g.owner))")
-                            .font(.caption.weight(.semibold)).foregroundStyle(Palette.inkMuted)
+        let vendorId = ProviderUsage.vendorId(for: p.kind)
+        let vendorSubs = readySubs.filter { id in
+            guard id != "claude", let match = (providers ?? []).first(where: { $0.id == id }) else { return false }
+            return ProviderUsage.vendorId(for: match.kind) == vendorId
+        }
+        let items = ProviderMenu.items(p, vendorSubs: vendorSubs, viewer: viewer, personName: personName)
+        let below: AnyView? = {
+            if canShare && sharingFor == key {
+                return AnyView(VStack(alignment: .leading, spacing: 14) {
+                    ForEach(grants) { g in
+                        VStack(alignment: .leading, spacing: 6) {
+                            if grants.count > 1 {
+                                Text("\(g.email.flatMap { $0.isEmpty ? nil : $0 } ?? personName(g.source)) · \(personName(g.owner))")
+                                    .font(.caption.weight(.semibold)).foregroundStyle(Palette.inkMuted)
+                            }
+                            SharingEditor(shares: AccountMenu.Shares(owner: g.owner, sharedWith: g.sharedWith), people: people, name: personName,
+                                          onChange: { c in shareGrant(p, g, c) }, onClose: { sharingFor = nil })
+                        }
                     }
-                    SharingEditor(shares: AccountMenu.Shares(owner: g.owner, sharedWith: g.sharedWith), people: people, name: personName,
-                                  onChange: { c in shareGrant(p, g, c) }, onClose: { sharingFor = nil })
-                }
+                })
             }
-        }) : nil
-        ProviderUsageCard(provider: p, onSharing: canShare ? { sharingFor = sharingFor == key ? nil : key } : nil, below: below)
+            if emailFor == p.id {
+                return AnyView(ProviderEmailFormView(initial: p.email ?? "", onCancel: { emailFor = nil }) { mail in
+                    saveProviderEmail(p, email: mail)
+                })
+            }
+            if keyFor == p.id {
+                return AnyView(ProviderKeyFormView(name: p.name, onCancel: { keyFor = nil }) { val in
+                    saveProviderKey(p, value: val)
+                })
+            }
+            if editFor == p.id {
+                return AnyView(ProviderEditFormView(provider: p, onCancel: { editFor = nil }) { body in
+                    saveProviderEdit(p, body: body)
+                })
+            }
+            return nil
+        }()
+        ProviderUsageCard(provider: p, menu: items, onMenu: { actProvider($0, p, vendorSubs: vendorSubs) }, below: below)
+    }
+
+    private func actProvider(_ item: ProviderMenu.Item, _ p: ProviderUsage, vendorSubs: [String]) {
+        let key = "provider:\(p.id)" // i18n-ignore: an id
+        switch item {
+        case .sharing:
+            withAnimation(.snappy) {
+                sharingFor = sharingFor == key ? nil : key
+                emailFor = nil; keyFor = nil; editFor = nil
+            }
+        case .moveUp:
+            Task { await moveInVendor(vendorSubs, p.id, -1) }
+        case .moveDown:
+            Task { await moveInVendor(vendorSubs, p.id, 1) }
+        case .email(let current, let editable):
+            if editable {
+                withAnimation(.snappy) {
+                    emailFor = emailFor == p.id ? nil : p.id
+                    sharingFor = nil; keyFor = nil; editFor = nil
+                }
+            } else if let current, !current.isEmpty {
+                UIPasteboard.general.string = current
+                withAnimation(.snappy) { note = tr("Copied") }
+            }
+        case .preferGrant(let grantId, _):
+            preferGrant(p, grantId: grantId)
+        case .signIn:
+            providerSignIn = p
+        case .edit:
+            withAnimation(.snappy) {
+                editFor = editFor == p.id ? nil : p.id
+                sharingFor = nil; emailFor = nil; keyFor = nil
+            }
+        case .key:
+            withAnimation(.snappy) {
+                keyFor = keyFor == p.id ? nil : p.id
+                sharingFor = nil; emailFor = nil; editFor = nil
+            }
+        case .remove:
+            removingProvider = p
+        }
+    }
+
+    private func moveInVendor(_ vendorSubs: [String], _ id: String, _ delta: Int) async {
+        guard let i = vendorSubs.firstIndex(of: id), i + delta >= 0, i + delta < vendorSubs.count else { return }
+        let other = vendorSubs[i + delta]
+        var ready = readySubs
+        guard let a = ready.firstIndex(of: id), let b = ready.firstIndex(of: other) else { return }
+        ready.swapAt(a, b)
+        let order = ready + subs.filter { !ready.contains($0) }
+        let was = subs
+        subs = order
+        let ok = await saveFallback(["order": order])
+        if !ok { subs = was }
+    }
+
+    private func preferGrant(_ p: ProviderUsage, grantId: String) {
+        guard let api = store.api else { return }
+        let order = ProviderMenu.preferOrder(p, grantId: grantId, me: viewer.me)
+        Task {
+            do {
+                try await api.providerAccountOrder(p.id, order: order)
+                error = nil
+            } catch {
+                self.error = error.localizedDescription
+            }
+            await load(refresh: false)
+        }
+    }
+
+    private func saveProviderEmail(_ p: ProviderUsage, email: String) {
+        guard let api = store.api else { return }
+        Task {
+            do {
+                try await api.providerEmail(p.id, email: email)
+                withAnimation(.snappy) { emailFor = nil; error = nil }
+            } catch {
+                self.error = error.localizedDescription
+            }
+            await load(refresh: false)
+        }
+    }
+
+    private func saveProviderKey(_ p: ProviderUsage, value: String) {
+        guard let api = store.api else { return }
+        Task {
+            do {
+                let st = try await api.setProviderKey(p.id, value: value)
+                withAnimation(.snappy) {
+                    keyFor = nil
+                    if st.ready { note = tr("{name}: key saved.", ["name": st.name]); error = nil }
+                    else { error = "\(st.name): \(st.status)" }
+                }
+            } catch {
+                self.error = error.localizedDescription
+            }
+            await load(refresh: false)
+        }
+    }
+
+    private func saveProviderEdit(_ p: ProviderUsage, body: [String: Any]) {
+        guard let api = store.api else { return }
+        Task {
+            do {
+                _ = try await api.updateProvider(p.id, body: body)
+                withAnimation(.snappy) { editFor = nil; error = nil }
+            } catch {
+                self.error = error.localizedDescription
+            }
+            await load(refresh: false)
+        }
+    }
+
+    private func removeProvider(_ p: ProviderUsage) {
+        guard let api = store.api else { return }
+        removingProvider = nil
+        withAnimation(.snappy) { providers = providers?.filter { $0.id != p.id } }
+        Task {
+            do {
+                try await api.removeProvider(p.id)
+                withAnimation(.snappy) { note = tr("{name} removed.", ["name": p.name]); error = nil }
+            } catch {
+                self.error = error.localizedDescription
+            }
+            await load(refresh: false)
+        }
     }
 
     private func act(_ item: AccountMenu.Item, _ a: AccountUsage) {
@@ -846,6 +1032,47 @@ extension API {
         body["accountId"] = accountId
         _ = try await send("/api/providers/\(API.pathPart(provider))/sharing", method: "POST", body: body, timeout: 20)
     }
+    /// Add-provider wizard catalog (GET /api/providers/catalog).
+    func providerCatalog() async throws -> ProviderCatalog {
+        try JSONDecoder().decode(ProviderCatalog.self, from: await send("/api/providers/catalog", timeout: 25))
+    }
+    /// One provider's live status (GET /api/providers/<id>/status).
+    func providerStatus(_ id: String) async throws -> ProviderUsage {
+        try JSONDecoder().decode(ProviderUsage.self, from: await send("/api/providers/\(API.pathPart(id))/status", timeout: 35))
+    }
+    /// Adds a provider with custom fields (POST /api/providers).
+    func addProvider(_ body: [String: Any]) async throws -> ProviderUsage {
+        try JSONDecoder().decode(ProviderUsage.self, from: await send("/api/providers", method: "POST", body: body, timeout: 35))
+    }
+    /// Edits a provider's name, address, key name, keyless flag, or favourite models (POST /api/providers/<id>).
+    func updateProvider(_ id: String, body: [String: Any]) async throws -> ProviderUsage {
+        try JSONDecoder().decode(ProviderUsage.self, from: await send("/api/providers/\(API.pathPart(id))", method: "POST", body: body, timeout: 35))
+    }
+    /// Removes a provider (POST /api/providers/<id>/delete).
+    func removeProvider(_ id: String) async throws {
+        _ = try await send("/api/providers/\(API.pathPart(id))/delete", method: "POST", body: [:], timeout: 20)
+    }
+    /// Sets the account email shown for a provider (POST /api/providers/<id>/email).
+    func providerEmail(_ id: String, email: String) async throws {
+        _ = try await send("/api/providers/\(API.pathPart(id))/email", method: "POST", body: ["email": email], timeout: 20)
+    }
+    /// Sets the person's preferred order among shared accounts of a provider (POST /api/providers/<id>/account-order).
+    func providerAccountOrder(_ id: String, order: [String]) async throws {
+        _ = try await send("/api/providers/\(API.pathPart(id))/account-order", method: "POST", body: ["order": order], timeout: 20)
+    }
+    /// Starts a Codex or Antigravity sign-in without a terminal (POST /api/providers/<id>/login).
+    func providerLogin(_ id: String) async throws -> String {
+        struct R: Decodable { var terminalId: String }
+        return try JSONDecoder().decode(R.self, from: await send("/api/providers/\(API.pathPart(id))/login", method: "POST", body: [:], timeout: 25)).terminalId
+    }
+    /// Polls a terminal-less provider sign-in (GET /api/providers/<id>/login/<terminalId>).
+    func providerLoginStatus(_ id: String, terminalId: String) async throws -> ProviderSignInState {
+        try JSONDecoder().decode(ProviderSignInState.self, from: await send("/api/providers/\(API.pathPart(id))/login/\(API.pathPart(terminalId))", timeout: 20))
+    }
+    /// Sends the pasted code to an Antigravity sign-in (POST /api/providers/<id>/login/<terminalId>/code).
+    func providerLoginCode(_ id: String, terminalId: String, code: String) async throws {
+        _ = try await send("/api/providers/\(API.pathPart(id))/login/\(API.pathPart(terminalId))/code", method: "POST", body: ["code": code], timeout: 20)
+    }
 }
 
 private struct SectionHeading: View {
@@ -882,8 +1109,8 @@ private struct SectionHeading: View {
 
 private struct ProviderUsageCard: View {
     let provider: ProviderUsage
-    /// An admin's ⋯ menu: Sharing of the people's own accounts of it; `below`: the open editor.
-    var onSharing: (() -> Void)? = nil
+    var menu: [ProviderMenu.Item] = []
+    var onMenu: ((ProviderMenu.Item) -> Void)? = nil
     var below: AnyView? = nil
 
     var body: some View {
@@ -902,9 +1129,14 @@ private struct ProviderUsageCard: View {
                 }
                 Spacer(minLength: 4)
                 ProviderStateBadge(ready: provider.ready, limited: limit != nil)
-                if let onSharing {
+                if !menu.isEmpty {
                     Menu {
-                        Button(action: onSharing) { Text(tr("Sharing")) }
+                        ForEach(menu, id: \.self) { item in
+                            Button(role: item.isDestructive ? ButtonRole.destructive : nil) { onMenu?(item) } label: {
+                                Text(ProviderMenu.label(item))
+                            }
+                            .disabled(item.disabled)
+                        }
                     } label: { MoreIcon() }
                     .accessibilityLabel(tr("More for {label}", ["label": provider.name]))
                 }
@@ -950,7 +1182,126 @@ private struct ProviderUsageCard: View {
         }
         .padding(14)
         .raisedCard()
-        .accessibilityElement(children: onSharing == nil ? .combine : .contain)
+        .accessibilityElement(children: menu.isEmpty ? .combine : .contain)
+    }
+}
+
+private struct ProviderEmailFormView: View {
+    let initial: String
+    let onCancel: () -> Void
+    let onSave: (String) -> Void
+    @State private var email = ""
+    @State private var started = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Divider().overlay(Palette.line)
+            Text(tr("Account email")).font(.caption).foregroundStyle(Palette.inkMuted)
+            TextField(tr("Account email"), text: $email)
+                .keyboardType(.emailAddress).textContentType(.emailAddress)
+                .textInputAutocapitalization(.never).autocorrectionDisabled()
+                .padding(10).overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Palette.line))
+            HStack(spacing: 10) {
+                Spacer(minLength: 0)
+                Button(action: onCancel) { CardButtonLabel(text: tr("Cancel"), primary: false) }.buttonStyle(PressableStyle())
+                Button { onSave(email.trimmingCharacters(in: .whitespacesAndNewlines)) } label: { CardButtonLabel(text: tr("Save"), primary: true) }
+                    .buttonStyle(PressableStyle())
+            }
+        }
+        .onAppear {
+            guard !started else { return }
+            started = true
+            email = initial
+        }
+    }
+}
+
+private struct ProviderKeyFormView: View {
+    let name: String
+    let onCancel: () -> Void
+    let onSave: (String) -> Void
+    @State private var value = ""
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Divider().overlay(Palette.line)
+            SecureField(tr("Your {name} key", ["name": name]), text: $value)
+                .textInputAutocapitalization(.never).autocorrectionDisabled()
+                .padding(10).overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Palette.line))
+            HStack(spacing: 10) {
+                Spacer(minLength: 0)
+                Button(action: onCancel) { CardButtonLabel(text: tr("Cancel"), primary: false) }.buttonStyle(PressableStyle())
+                Button { onSave(value.trimmingCharacters(in: .whitespacesAndNewlines)) } label: { CardButtonLabel(text: tr("Save"), primary: true) }
+                    .buttonStyle(PressableStyle()).disabled(value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            }
+        }
+    }
+}
+
+private struct ProviderEditFormView: View {
+    let provider: ProviderUsage
+    let onCancel: () -> Void
+    let onSave: ([String: Any]) -> Void
+    @State private var name = ""
+    @State private var baseUrl = ""
+    @State private var key = ""
+    @State private var keyless = false
+    @State private var models = ""
+    @State private var started = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Divider().overlay(Palette.line)
+            VStack(alignment: .leading, spacing: 4) {
+                Text(tr("Name")).font(.caption).foregroundStyle(Palette.inkMuted)
+                TextField(tr("Name"), text: $name)
+                    .autocorrectionDisabled()
+                    .padding(10).overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Palette.line))
+            }
+            if provider.editableUrl == true {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(tr("Address")).font(.caption).foregroundStyle(Palette.inkMuted)
+                    TextField("https://…", text: $baseUrl) // i18n-ignore: placeholder
+                        .keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
+                        .padding(10).overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Palette.line))
+                }
+            }
+            if provider.kind == "anthropic" {
+                Toggle(tr("No key (keyless server)"), isOn: $keyless).font(.subheadline).tint(Palette.ink)
+                if !keyless {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(tr("Key name")).font(.caption).foregroundStyle(Palette.inkMuted)
+                        TextField("MY_GATEWAY_KEY", text: Binding(get: { key }, set: { key = $0.uppercased() })) // i18n-ignore: key placeholder
+                            .textInputAutocapitalization(.characters).autocorrectionDisabled()
+                            .padding(10).overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Palette.line))
+                    }
+                }
+            }
+            VStack(alignment: .leading, spacing: 4) {
+                Text(tr("Models shown first in the model picker (space-separated)")).font(.caption).foregroundStyle(Palette.inkMuted)
+                TextField("model-id", text: $models, axis: .vertical) // i18n-ignore: model placeholder
+                    .textInputAutocapitalization(.never).autocorrectionDisabled()
+                    .lineLimit(2...4)
+                    .padding(10).overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Palette.line))
+            }
+            HStack(spacing: 10) {
+                Spacer(minLength: 0)
+                Button(action: onCancel) { CardButtonLabel(text: tr("Cancel"), primary: false) }.buttonStyle(PressableStyle())
+                Button {
+                    onSave(ProviderMenu.editBody(name: name, baseUrl: baseUrl, key: key, keyless: keyless, models: models, provider: provider))
+                } label: { CardButtonLabel(text: tr("Save"), primary: true) }
+                    .buttonStyle(PressableStyle())
+            }
+        }
+        .onAppear {
+            guard !started else { return }
+            started = true
+            name = provider.name
+            baseUrl = provider.baseUrl ?? ""
+            key = provider.key ?? ""
+            keyless = provider.keyless == true
+            models = (provider.models ?? []).joined(separator: " ")
+        }
     }
 }
 

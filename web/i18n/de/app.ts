@@ -821,4 +821,5 @@ export const DE_APP: Record<string, string> = {
   'Your projects and companies; drag a chat onto a project': 'Deine Projekte und Firmen; zieh einen Chat auf ein Projekt',
   'Back to the chats': 'Zurück zu den Chats',
   'More lists': 'Weitere Listen',
+  'Next run {when}': 'Nächster Lauf {when}',
 };
