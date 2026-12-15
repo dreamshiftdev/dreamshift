@@ -998,7 +998,9 @@ export function claudeConfigured(person: string | null): boolean {
  */
 export function claudeSignedInQuiet(person: string | null): boolean {
   if (process.env.TASKDESK_DEMO === '1') return true;
-  if (!isServer()) return !!(cliLogin() ?? activeAccount());
+  // Names only: Claude Code's login entry in ~/.claude.json, or the active account of the account list; never the
+  // Keychain token (activeAccount would read it).
+  if (!isServer()) return !!cliLogin() || !!activeEmail();
   if (!mp()) return srv().accounts.length > 0 || fs.existsSync(CRED_FILE);
   return !!person && registry().accounts.some((a) => mayUse(a, person) && !a.rejected);
 }

@@ -19,6 +19,8 @@ const { taskdeskTools } = await import('./tools.ts');
 const { watchDeps } = await import('./runner.ts');
 const { putSecret } = await import('./secrets.ts');
 const { signedInQuiet } = await import('./providers.ts');
+const { claudeSignedInQuiet } = await import('./accounts.ts');
+const { isServer } = await import('./mode.ts');
 
 type Ask = Extract<ReturnType<typeof store.getEvents>[number], { kind: 'ask' }>;
 const newTask = (over: Partial<Parameters<typeof store.createTask>[0]> = {}) => {
@@ -92,4 +94,11 @@ test('signedInQuiet: a key provider from the key list, account sign-ins it canno
   assert.equal(signedInQuiet(or, null), true);
   assert.equal(signedInQuiet({ id: 'cx', kind: 'codex', name: 'Codex', models: [] }, null), null);
   assert.equal(signedInQuiet({ id: 'ol', kind: 'ollama', name: 'Ollama', models: [] }, null), null);
+});
+
+test('claudeSignedInQuiet: from names only (no login yet: false; a Claude Code login entry: true)', () => {
+  assert.equal(claudeSignedInQuiet(null), false);
+  if (isServer()) return;
+  fs.writeFileSync(path.join(dir, '.claude.json'), JSON.stringify({ oauthAccount: { emailAddress: 'alex@example.com' } }));
+  assert.equal(claudeSignedInQuiet(null), true);
 });
