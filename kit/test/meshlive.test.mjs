@@ -15,7 +15,7 @@ const { appDir, liveFiles, readLive, sshDest, sshConfigOf, pinHostKeys, proxyHea
 const { gatewayUrl } = await import('../lib/export.mjs')
 const { gatewayHeaders } = await import('../lib/connectors.mjs')
 const { sshRemote } = await import('../lib/memsync.mjs')
-const { hasTailscale } = await import('../lib/gateway.mjs')
+const { hasTailscale, meshWithoutTailscale } = await import('../lib/gateway.mjs')
 const appMesh = createRequire(import.meta.url)('../../electron/mesh.cjs')
 
 const SECRET = 'ab'.repeat(32)
@@ -142,4 +142,15 @@ test('memory sync reaches the server through the forward, read at every call', (
 test('the gateway waits for a Tailscale address only where Tailscale is', () => {
   assert.equal(hasTailscale(() => false), false)
   assert.equal(hasTailscale(f => f === '/usr/bin/tailscale'), true)
+})
+
+// install-server.sh installs the tailscale package on every server (the Taskdesk network's node runs on it), so
+// hasTailscale alone made every gateway there wait 5 minutes after each start.
+test('gateway: a Taskdesk-network server whose Tailscale was never signed in does not wait for its address', () => {
+  const mesh = f => f === '/etc/systemd/system/taskdesk-mesh.service'
+  const state = s => () => JSON.stringify({ BackendState: s })
+  assert.equal(meshWithoutTailscale(mesh, state('NeedsLogin')), true)
+  for (const s of ['Running', 'Starting', 'NoState', 'Stopped']) assert.equal(meshWithoutTailscale(mesh, state(s)), false, s)
+  assert.equal(meshWithoutTailscale(mesh, () => { throw new Error('tailscaled is not up yet') }), false)
+  assert.equal(meshWithoutTailscale(() => false, state('NeedsLogin')), false, 'a tailnet server before `tailscale up` still waits')
 })

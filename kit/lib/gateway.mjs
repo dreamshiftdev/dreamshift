@@ -11,7 +11,7 @@
 //   Only the gateway refreshes those tokens, so no other machine ever holds a refresh token that could go stale.
 // It listens on 127.0.0.1 and the Tailscale address only, never on a public interface (on the Taskdesk network the
 // computer reaches it through Taskdesk, server/gatewayroute.ts). Zero dependencies.
-import { spawn } from 'node:child_process'
+import { execFileSync, spawn } from 'node:child_process'
 import crypto from 'node:crypto'
 import fs from 'node:fs'
 import http from 'node:http'
@@ -985,12 +985,27 @@ export function hasTailscale(exists = fs.existsSync) {
   return ['/usr/bin/tailscale', '/usr/sbin/tailscale', '/usr/local/bin/tailscale'].some(f => exists(f))
 }
 
+/** A server on the Taskdesk network (it has that network's node unit) whose Tailscale was never signed in: the package
+ * is only there as the engine of that node, so no Tailscale address will come. */
+export function meshWithoutTailscale(
+  exists = fs.existsSync,
+  status = () => execFileSync('tailscale', ['status', '--json'], { encoding: 'utf8', timeout: 5000, stdio: ['ignore', 'pipe', 'ignore'] }),
+) {
+  if (!exists('/etc/systemd/system/taskdesk-mesh.service')) return false
+  try {
+    return JSON.parse(status()).BackendState === 'NeedsLogin'
+  } catch {
+    return false // tailscaled not up yet: ask again
+  }
+}
+
 /** For the systemd unit: waits for the Tailscale address (tailscaled may come up later), then serves. Without Tailscale
  * (a server only on the Taskdesk network) at once on loopback. */
-export async function serveWhenReady({ port = gatewayPort(), tailscale = hasTailscale() } = {}) {
+export async function serveWhenReady({ port = gatewayPort(), tailscale = hasTailscale(), signedOut = meshWithoutTailscale } = {}) {
   if (tailscale) {
-    if (!tailnetAddresses().length) console.error('gateway: waiting up to 5 minutes for a Tailscale address')
-    for (let i = 0; !tailnetAddresses().length && i < 60; i++) await new Promise(r => setTimeout(r, 5000))
+    const wait = () => !tailnetAddresses().length && !signedOut()
+    if (wait()) console.error('gateway: waiting up to 5 minutes for a Tailscale address')
+    for (let i = 0; i < 60 && wait(); i++) await new Promise(r => setTimeout(r, 5000))
     if (!tailnetAddresses().length) console.error('gateway: no Tailscale address; serving on 127.0.0.1 only')
   }
   const me = ownPerson()
