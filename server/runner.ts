@@ -1960,8 +1960,9 @@ async function runTurn(task0: Task, text: string, mode: Mode, by: UserBy, askId?
 
   // The step list's rule before each message, as Claude Code gets it from its prompt hook (stepListHooks): the other
   // engines have no such hook, so it goes in front of the message the engine reads (not the one the chat shows).
+  // Not in front of a slash command: the engines find `/compact` only at the start of the message.
   const planTool = PLAN_TOOL[engineOf(provider)];
-  if (planTool && !isChat(task) && !task.incognito) message = `[Taskdesk: ${stepListNote(task.id, planTool)}]\n\n${message}`;
+  if (planTool && !command && !isChat(task) && !task.incognito) message = `[Taskdesk: ${stepListNote(task.id, planTool)}]\n\n${message}`;
 
   await driveTurn(task, run, provider, async () => {
     providerOf(task);
@@ -2092,6 +2093,13 @@ function keepUnread(taskId: string, msgs: Pushed[]) {
 function heldMessages(taskId: string): Pushed[] {
   const shown = shownIds(taskId);
   return (getTask(taskId)?.unread ?? []).filter((m) => !m.evIds.length || m.evIds.some((id) => shown.has(id)));
+}
+/** The texts of the held messages, for another task that reads them in this one's place (a merge): they wait here no more. */
+export function takeUnread(taskId: string): string[] {
+  const held = heldMessages(taskId);
+  if (getTask(taskId)?.unread?.length) updateTask(taskId, { unread: [] });
+  for (const m of held) for (const id of m.evIds) patchEvent(taskId, id, { queued: false, sendingNow: false });
+  return held.map((m) => m.text);
 }
 const shownIds = (taskId: string) => new Set(getEvents(taskId).filter((e) => !e.hidden).map((e) => e.id));
 
@@ -7029,11 +7037,6 @@ export async function nameJobs(taskId?: string): Promise<void> {
   }
 }
 
-/**
- * One short answer from a small Claude model (Taskdesk's own decisions). Single-user: on this machine with its login.
- * Multiplayer: about a task it runs as the task's owner on their account (like the orchestrator); without a task it
- * uses the first usable account the company owns or shares with everyone, and gives no answer when there is none.
- */
 /** One quick answer from a given provider and model without a task (the dictation clean-up on a Codex or Antigravity
  *  subscription): a throwaway task in the home folder, owned by `person`, read-only, one turn. */
 export async function askProviderOnce(provider: string, model: string, system: string, prompt: string, person: string | null | undefined): Promise<string> {
@@ -7049,7 +7052,13 @@ export async function askProviderOnce(provider: string, model: string, system: s
   }
 }
 
-export async function askSmall(system: string, prompt: string, task?: Task, opts: { model?: string } = {}): Promise<string> {
+/**
+ * One short answer from a small Claude model (Taskdesk's own decisions). Single-user: on this machine with its login.
+ * Multiplayer: about a task it runs as the task's owner on their account (like the orchestrator); without a task it
+ * uses the first usable account the company owns or shares with everyone; with none, `opts.person`'s own other
+ * provider (Codex, Gemini, OpenRouter, …), else no answer.
+ */
+export async function askSmall(system: string, prompt: string, task?: Task, opts: { model?: string; person?: string | null } = {}): Promise<string> {
   // The Claude model: haiku for Taskdesk's own quick decisions; a caller may ask for another (the dictation clean-up: sonnet).
   const small = opts.model ?? 'haiku';
   const other = async (t: Task) => {
@@ -7087,7 +7096,12 @@ export async function askSmall(system: string, prompt: string, task?: Task, opts
     env = sdkEnv();
   } else if (mp) {
     const login = sharedLogin();
-    if (!login) return '';
+    if (!login) {
+      // No shared Claude account: the person's own other provider, as their throwaway one-shot (a server where people
+      // use ChatGPT or Gemini). No person known: no answer.
+      const use = opts.person ? smallAskProvider(opts.person) : null;
+      return use ? askProviderOnce(use.provider, use.model ?? '', system, prompt, opts.person) : '';
+    }
     env = providerEnv(p, small, login.secrets);
   } else {
     env = providerEnv(p, small, fromServer?.env);

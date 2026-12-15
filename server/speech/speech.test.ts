@@ -173,7 +173,7 @@ test('clean-up choices: every subscription offers its fast and strong model', as
   const { cleanupChoices } = await import('./llm.ts');
   const prov = (id: string, kind: string, models: string[] = []) => ({ id, name: id, kind, models }) as never;
   const tiers = async (p: { kind: string }) => (p.kind === 'codex' ? { strong: 'gpt-big', fast: 'gpt-mini' } : { strong: '', fast: '' });
-  const out = await cleanupChoices(null, [prov('claude', 'claude'), prov('cx', 'codex'), prov('ag', 'antigravity'), prov('kiro', 'acp')], tiers);
+  const out = await cleanupChoices(null, [prov('claude', 'claude'), prov('cx', 'codex'), prov('codex-2', 'codex'), prov('ag', 'antigravity'), prov('kiro', 'acp')], tiers);
   assert.deepEqual(
     out.map((c) => [c.provider, c.models]),
     [
