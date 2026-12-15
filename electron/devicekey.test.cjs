@@ -508,7 +508,7 @@ test('a sealed connector: the computer claims, refreshes the sign-in itself and 
   assert.ok(d.ask(ask('login_cccccccccccc'), () => assert.fail('answered'), send));
   await until('the second claim', () => sent.find((m) => m.t === 'logins-claim' && m.id === 'login_cccccccccccc'));
   d.mintMessage({ t: 'logins-claimed', id: 'login_cccccccccccc', ok: false, error: 'Approved on another device.' }, send);
-  await new Promise((r) => setTimeout(r, 30));
+  await until('dialog closes after refused claim', () => d._state().showing === null);
   assert.equal(sent.filter((m) => m.t === 'logins-local').length, 1);
   assert.equal(calls.length, 2);
   assert.ok(dk.DEVICE_CAPS.includes('logins-mint'));
