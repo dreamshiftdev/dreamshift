@@ -4472,16 +4472,20 @@ async function afterTurn(taskId: string, run: Run) {
   // A question on a card the agent answered in the chat instead of with card_answer: that text goes into the card.
   if (!run.outcome.error) fillFromChat(taskId);
   await settleTurn(taskId, run);
-  // A fresh run that ended (quiet, with a card, done, an error): the task's next turn is its own session again.
-  const fr = getTask(taskId)?.freshRun;
-  if (run.fresh && !run.keepFresh && !running.has(taskId) && fr) {
-    // Its card still waits: the answer goes on in this session. Added onto freshCards, not overwriting it (#1812):
-    // another fresh run's card from earlier may still be open and waiting for its own answer.
-    const card = fr.sessionId && openAsks(taskId).some((a) => a.freshSession === fr.sessionId);
-    const prior = (getTask(taskId)?.freshCards ?? []).filter((c) => c.sessionId !== fr.sessionId);
-    updateTask(taskId, { freshRun: null, freshCards: card ? [...prior, fr] : prior.length ? prior : null });
-  }  // Taken over with its Bot while it worked (handover.ts): it moves to the new owner now.
+  if (run.fresh && !run.keepFresh && !running.has(taskId)) endFreshRun(taskId);
+  // Taken over with its Bot while it worked (handover.ts): it moves to the new owner now.
   afterTurnHandover(taskId);
+}
+
+/** A fresh run that ended (quiet, with a card, done, an error, a Stop): the task's next turn is its own session again. */
+function endFreshRun(taskId: string) {
+  const fr = getTask(taskId)?.freshRun;
+  if (!fr) return;
+  // Its card still waits: the answer goes on in this session. Added onto freshCards, not overwriting it (#1812):
+  // another fresh run's card from earlier may still be open and waiting for its own answer.
+  const card = fr.sessionId && openAsks(taskId).some((a) => a.freshSession === fr.sessionId);
+  const prior = (getTask(taskId)?.freshCards ?? []).filter((c) => c.sessionId !== fr.sessionId);
+  updateTask(taskId, { freshRun: null, freshCards: card ? [...prior, fr] : prior.length ? prior : null });
 }
 
 /** A newer turn of the task started while this one was ending (a message came during an await of afterTurn): that
@@ -6194,13 +6198,15 @@ export function questionOnlyDone(taskId: string, summary: string): 'no-answer' |
 /** The service stops: no new sessions; running ones end after their current tool call (drain). */
 let draining = false;
 export const isDraining = () => draining;
-/** The ends of the sessions parked by the drain, or stopped meanwhile (their processes stop). */
+/** The ends of the sessions parked by the drain (their processes stop). */
 const ends: Promise<void>[] = [];
+/** The ends of the units a Stop asked for while the service shuts down. */
+const stops: Promise<void>[] = [];
 /** Before the exit: a Stop may come after the drain, and its wrapper call would end with the service. */
-export async function sessionsEnded() {
-  for (let n = -1; n !== ends.length; ) {
-    n = ends.length;
-    await Promise.all(ends);
+export async function stopsDone() {
+  for (let n = -1; n !== stops.length; ) {
+    n = stops.length;
+    await Promise.all(stops);
   }
 }
 
@@ -6256,10 +6262,11 @@ function stopInDrain(taskId: string, after: Pushed[] = []) {
     run.inbox.close();
     run.abort.abort();
   }
-  if (unit) ends.push(stopRunAs(unit).catch(() => {}));
+  if (unit) stops.push(stopRunAs(unit).catch(() => {}));
   updateTask(taskId, { busy: false, relay: null, queue: [] });
   keepUnread(taskId, unread);
   endSubagents(taskId);
+  if ((run ?? snap?.run)?.fresh) endFreshRun(taskId);
   if (t.status === 'archived') return;
   stoppedRow(taskId);
   updateTask(taskId, { status: 'input', pending: 'stopped', macWait: null });

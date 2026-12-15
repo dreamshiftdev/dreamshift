@@ -202,21 +202,24 @@ test('Stop while the service shuts down ends the agent for good', () => {
   execFileSync(process.execPath, ['--input-type=module', '-e', `
     import assert from 'node:assert/strict';
     import fs from 'node:fs';
-    import { send, stop, drain, recover, sessionsEnded } from './runner.ts';
+    import { send, stop, drain, recover, runJobNow, stopsDone } from './runner.ts';
     import * as store from './store.ts';
     import { unitForTask } from './runas.ts';
     import { until } from './testuntil.ts';
     const held = ${JSON.stringify(path.join(log, 'held'))};
     const calls = () => fs.readFileSync(${JSON.stringify(path.join(log, 'calls'))}, 'utf8');
-    const working = async () => {
+    const working = async (job) => {
       const t = store.createTask({ prompt: 'p', cwd: ${JSON.stringify(work)}, model: '', provider: 'kiro', owner: 'sam' });
-      void send(t.id, 'hold until restart', 'continue', 'person', undefined, { person: 'sam' });
+      if (job) {
+        store.updateTask(t.id, { workflow: { jobs: [{ id: 'watch', cron: '0 * * * *', prompt: 'hold until restart', nextRunAt: Date.now() + 3600000, fresh: true }] } });
+        runJobNow(t.id, 'watch');
+      } else void send(t.id, 'hold until restart', 'continue', 'person', undefined, { person: 'sam' });
       await until('the prompt', () => fs.existsSync(held), 20_000);
       fs.rmSync(held);
       return t.id;
     };
-    // Given: agents at work, a message that waits for the third, and two whose task was deleted or archived just now.
-    const [before, during, after, deleted, archived] = [await working(), await working(), await working(), await working(), await working()];
+    // Given: agents at work (the second in a scheduled run's own session), a message that waits for the third, and two whose task was deleted or archived just now.
+    const [before, during, after, deleted, archived] = [await working(), await working(true), await working(), await working(), await working()];
     await send(after, 'and also this', 'continue', 'person', undefined, { person: 'sam' });
     stop(deleted);
     store.deleteTask(deleted);
@@ -229,14 +232,14 @@ test('Stop while the service shuts down ends the agent for good', () => {
     await drained;
     await send(after, 'one more', 'continue', 'person', undefined, { person: 'sam' });
     stop(after);
-    await sessionsEnded();
+    await stopsDone();
     const stopped = calls();
     recover();
     // Then
     for (const [when, id] of Object.entries({ before, during, after })) {
-      const { busy, status, pending, relay, queue } = store.getTask(id);
+      const { busy, status, pending, relay, queue, freshRun = null } = store.getTask(id);
       const rows = store.getEvents(id).filter((e) => e.kind === 'activity' && e.text === 'Stopped').length;
-      assert.deepEqual({ busy, status, pending, relay, queue, rows }, { busy: false, status: 'input', pending: 'stopped', relay: null, queue: [], rows: 1 }, when);
+      assert.deepEqual({ busy, status, pending, relay, queue, freshRun, rows }, { busy: false, status: 'input', pending: 'stopped', relay: null, queue: [], freshRun: null, rows: 1 }, when);
       assert.ok(stopped.includes('stop ' + unitForTask(id)), 'the unit stopped before the exit: ' + when);
     }
     assert.equal(store.getTask(archived).status, 'archived');
