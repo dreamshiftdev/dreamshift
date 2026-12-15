@@ -120,7 +120,8 @@ export function resolveRemind(task: Task, body: Record<string, unknown>, now = D
 async function remindTask(ctx: Ctx, task: Task, until: number, then: Task['remindThen'], title?: string, tz?: unknown): Promise<{ newTaskId?: string; error?: string }> {
   tz = zoneOrNull(tz) ?? personZone(task.owner);
   if (task.workflow?.jobs?.length && then?.reply) return splitReminder(ctx, task, until, then, title, tz);
-  updateTask(task.id, { remindAt: until, remindThen: then ?? null, status: task.status === 'archived' ? 'input' : task.status });
+  // Who set a follow-up: fireReminders names them (a teammate in a Bot's thread, or the person before a handover).
+  updateTask(task.id, { remindAt: until, remindThen: then ? { ...then, ...(ctx.person ? { by: ctx.person } : {}) } : null, status: task.status === 'archived' ? 'input' : task.status });
   activity(task.id, 'remind', `Reminder set for ${remindLabel(until, tz)}${then ? ', then the agent goes on' : ''}`, { by: byOf(ctx, task.id) });
   if (title) renameForLater(task.id, title);
   else void laterTitle(task.id, then?.reply);
@@ -210,7 +211,7 @@ async function splitReminder(ctx: Ctx, task: Task, until: number, then: NonNulla
   }
   const next = createTask({ prompt, cwd: task.cwd, provider: want, model, title: title || then.reply.split('\n')[0].slice(0, 80), place: task.place, parentTaskId: task.id, ...(routed ? { route: { pick: 'pending' } as const } : {}), ...origin(ctx, task.owner) });
   // No turn now: it waits in Later, and when it is due its first message starts the session (fireReminders).
-  updateTask(next.id, { status: 'input', pending: null, remindAt: until, remindThen: { reply: prompt } });
+  updateTask(next.id, { status: 'input', pending: null, remindAt: until, remindThen: { reply: prompt, ...(ctx.person ? { by: ctx.person } : {}) } });
   if (then.askId) patchEvent(task.id, then.askId, { answered: true });
   activity(next.id, 'remind', `Reminder set for ${remindLabel(until, tz)}, then the agent starts`, { by: byOf(ctx, task.id) });
   activity(task.id, 'split', `Reminder for ${remindLabel(until, tz)} split off`, { ref: refOf(next.id) });
