@@ -929,6 +929,27 @@ async function probeAgyCatalog(p: Provider, person?: string | null): Promise<Agy
   }
 }
 
+/** Runs `agy models` first and only then `agy -p /usage`, so two processes never race to refresh
+ *  `~/.gemini/antigravity-cli/antigravity-oauth-token` when the 1-hour access token is stale. */
+export async function probeAntigravity(
+  exec: (args: string[]) => Promise<{ ok: boolean; out: string }>,
+): Promise<{ ok: true; usage: UsageWindow[] } | { ok: false; out: string }> {
+  const r = await exec(['models']);
+  const models = googleModels(parseModels(r.out));
+  if (!r.ok || !models.length) return { ok: false, out: r.out };
+  const u = await exec(['-p', '/usage']);
+  return { ok: true, usage: u.ok ? googleUsage(parseUsage(u.out)) : [] };
+}
+
+/** Status text when `agy models` fails: only report "Not signed in" when agy actually says so (or printed nothing),
+ *  otherwise surface the first real error line (e.g. reauth/network/timeout). */
+export function antigravityErrorStatus(out: string): string {
+  const lines = out.split('\n').map((l) => l.trim()).filter(Boolean);
+  if (!lines.length || NOT_SIGNED_IN.test(out)) return 'Not signed in: sign in with your Google account';
+  const meaningful = lines.find((l) => !/^fetching available models\b/i.test(l)) ?? lines[0];
+  return meaningful.slice(0, 160);
+}
+
 /** Runs a short agy command as the person (multiplayer: through the run-as wrapper, mode agy; else this user). */
 export function agyRun(args: string[], person: string | null | undefined, timeout = 20_000, env?: Record<string, string>, account?: string): Promise<{ ok: boolean; out: string }> {
   return cliRun('agy', agyBin(), args, person, timeout, env, account);
@@ -1451,25 +1472,20 @@ async function computeProviderStatus(p: Provider, person?: string | null): Promi
     // The plan's limits: agy's own read-only /usage (no model call, about a second). Another account: its own folder.
     const keyEnv = agentKeyEnv(p, person);
     const account = accountOf(p);
-    const [r, u] = await Promise.all([agyRun(['models'], person, 30_000, keyEnv, account), agyRun(['-p', '/usage'], person, 30_000, keyEnv, account)]);
-    // Only Google's models: Claude runs through Taskdesk's own Claude accounts (googleModels).
-    const models = googleModels(parseModels(r.out));
-    if (r.ok && models.length) {
-      const usage = u.ok ? googleUsage(parseUsage(u.out)) : [];
-      return { ...base, email: key ? undefined : await googleAccountEmail(person, account), ready: true, status: 'Signed in with Google', loginCommand: login, ...(usage.length ? { usage } : {}) };
+    const own = await probeAntigravity((args) => agyRun(args, person, 30_000, keyEnv, account));
+    if (own.ok) {
+      return { ...base, email: key ? undefined : await googleAccountEmail(person, account), ready: true, status: 'Signed in with Google', loginCommand: login, ...(own.usage.length ? { usage: own.usage } : {}) };
     }
     const shared = wrapperHasSharedFrom() ? sharedGrantFor(p, person) : null;
     if (shared) {
       const sKeyEnv = agentKeyEnv(p, shared.source);
-      const [sr, su] = await Promise.all([agyRun(['models'], shared.source, 30_000, sKeyEnv, account), agyRun(['-p', '/usage'], shared.source, 30_000, sKeyEnv, account)]);
-      const smodels = googleModels(parseModels(sr.out));
-      if (sr.ok && smodels.length) {
-        const usage = su.ok ? googleUsage(parseUsage(su.out)) : [];
-        return { ...base, email: sKeyEnv ? undefined : await googleAccountEmail(shared.source, account), ready: true, sharedFrom: shared.source, status: 'Signed in with Google', loginCommand: login, ...(usage.length ? { usage } : {}) };
+      const granted = await probeAntigravity((args) => agyRun(args, shared.source, 30_000, sKeyEnv, account));
+      if (granted.ok) {
+        return { ...base, email: sKeyEnv ? undefined : await googleAccountEmail(shared.source, account), ready: true, sharedFrom: shared.source, status: 'Signed in with Google', loginCommand: login, ...(granted.usage.length ? { usage: granted.usage } : {}) };
       }
     }
     refreshSignInModels(p, person);
-    return { ...base, ready: false, status: NOT_SIGNED_IN.test(r.out) || !r.ok ? 'Not signed in: sign in with your Google account' : r.out.split('\n')[0].slice(0, 160), loginCommand: login };
+    return { ...base, ready: false, status: antigravityErrorStatus(own.out), loginCommand: login };
   }
   // Local servers and custom endpoints: is the server up? A local server also needs a model: without one no task can start.
   const url = p.baseUrl ?? info.baseUrl ?? '';
