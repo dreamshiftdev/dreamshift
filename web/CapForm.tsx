@@ -51,4 +51,3 @@ export function CapForm({ a, onSave, onCancel }: { a: { cap?: UsageCap | null };
     </div>
   );
 }
-

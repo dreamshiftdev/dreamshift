@@ -1135,6 +1135,23 @@ struct AIModelsView: View {
     }
 
     private func load(refresh: Bool) async {
+        #if targetEnvironment(simulator)
+        // Give each subscription its own screenshot without needing a live sign-in on CI.
+        if let kind = UserDefaults.standard.string(forKey: "demoAccounts") {
+            let now = Date().timeIntervalSince1970 * 1000
+            let grok = kind == "acp"
+            let google = kind == "antigravity"
+            let name = grok ? "Grok Build" : (google ? "Antigravity" : "Codex")
+            let plan = grok ? "SuperGrok" : (google ? "Google AI Pro" : "ChatGPT Plus")
+            accounts = []
+            providers = [ProviderUsage(runningTasks: 2, checkedAt: now, id: grok ? "grok-build" : kind,
+                kind: kind, name: name, agent: grok ? "grok-build" : nil, email: "alex@example.com",
+                plan: plan, ready: true, status: "Signed in",
+                usage: [.init(group: "", window: "5h", pct: kind == "codex" ? 85 : 35, resetsAt: now + 7200000)],
+                cap: .init(fiveHour: 80), subscription: true)]
+            return
+        }
+        #endif
         guard let api = store.api else { return }
         loadingProviders = true
         await withTaskGroup(of: Void.self) { group in

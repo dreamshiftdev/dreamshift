@@ -546,6 +546,9 @@ quote_shots() { shot 41-reply-quote 10 -demoOpen demo-quote -demoQuote q4; }
 if [ "${SHOTS_ONLY:-}" = quote ]; then quote_shots; kill %1 2>/dev/null || true; exit 0; fi
 if [ "${SHOTS_ONLY:-}" = cards ]; then cards_shots; kill %1 2>/dev/null || true; exit 0; fi
 model_shots() { # the model picker (ModelPicker.swift): ♥, then the Claude tab
+  for kind in codex antigravity acp; do
+    shot "84-accounts-$kind" 10 -demoSettings 1 -demoAccounts "$kind"
+  done
   shot 85-model-picker 16 -demoOpen demo-ask -demoModels 1 -demoModelTab fav
   shot 86-model-picker-claude 16 -demoOpen demo-ask -demoModels 1 -demoModelTab claude
   # New task (NewTaskView.swift): the Model row with a model and its options, then its picker.
