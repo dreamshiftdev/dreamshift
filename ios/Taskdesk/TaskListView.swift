@@ -893,17 +893,21 @@ struct TaskListView: View {
             Haptics.selection()
             withAnimation(.snappy) { section = s }
         } label: {
-            VStack(spacing: 5) {
+            VStack(spacing: 4) {
                 Image(systemName: icon).font(.body.weight(.medium)).foregroundStyle(Palette.inkMuted)
                 HStack(spacing: 4) {
                     Text(name).font(.footnote.weight(.semibold)).foregroundStyle(Palette.ink)
                         .lineLimit(1).minimumScaleFactor(0.8)
-                    if count > 0 { Text("\(count)").font(.footnote.monospacedDigit()).foregroundStyle(Palette.inkFaint) }
                     // Something on that page needs the person (a scheduled task with an open card).
                     if dot { Circle().fill(Palette.ink).frame(width: 6, height: 6) }
                 }
+                // The count sits under the name, so a big number never crowds the label.
+                if count > 0 {
+                    Text("\(count)").font(.footnote.monospacedDigit()).foregroundStyle(Palette.inkFaint)
+                        .lineLimit(1).minimumScaleFactor(0.7)
+                }
             }
-            .frame(maxWidth: .infinity, minHeight: 68)
+            .frame(maxWidth: .infinity, minHeight: 84)
             .contentShape(Rectangle())
         }
         .buttonStyle(.borderless)
