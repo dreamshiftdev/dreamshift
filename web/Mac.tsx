@@ -13,7 +13,7 @@ import { CloseButton, Surface, keyAway } from './surface.tsx';
 import { RowMenu, rowMenuOpen } from './RowMenu.tsx';
 import { clientOs, computerName } from "./device.ts";
 import { inOverlay, isTyping } from './typing.ts';
-import { Badge, Dot, Notice, Segmented, Skeleton, Switch, Kbd, Shimmer } from "./ui.tsx";
+import { Badge, Dot, Notice, Segmented, Select, Skeleton, Switch, Kbd, Shimmer } from "./ui.tsx";
 import { getLang, t, useT, useTN } from './i18n.ts';
 import { buttonClass } from './ui/classes.ts';
 import { Button as UiButton } from "./components/ui/button.tsx";
@@ -561,16 +561,32 @@ export function MacCmd({
   );
 }
 
+/** How long one Touch ID approval on the computer lasts (native/macguard.swift's list). */
+const GUARD_WINDOWS = [0, 15, 60, 120, 240, 480, 1440];
+const windowLabel = (m: number, tr: ReturnType<typeof useT>) => (m === 0 ? tr("Only this step") : m < 60 ? tr("{n} minutes", { n: m }) : m === 60 ? tr("1 hour") : tr("{n} hours", { n: m / 60 }));
+
 /** The Computer guard, a setting of the Mac: switched there, each time with Touch ID (the server only asks). */
 function MacGuard({ guard, online }: { guard: MacGuardState | null; online: boolean }) {
   const tr = useT();
-  const [busy, setBusy] = useState<"on" | "off" | "forget" | null>(null);
+  const [busy, setBusy] = useState<"on" | "off" | "forget" | "window" | null>(null);
   const [error, setError] = useState("");
   const go = async (what: "on" | "off" | "forget") => {
     setBusy(what);
     setError("");
     try {
       await (what === "forget" ? api.macGuardForget() : api.macGuard(what === "on"));
+      await refreshMac();
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy(null);
+    }
+  };
+  const setWindow = async (minutes: number) => {
+    setBusy("window");
+    setError("");
+    try {
+      await api.macGuardWindow(minutes);
       await refreshMac();
     } catch (e) {
       setError((e as Error).message);
@@ -595,7 +611,20 @@ function MacGuard({ guard, online }: { guard: MacGuardState | null; online: bool
         )}
         <RowMenu label={tr("Approve commands first")} items={can && guard.paired ? [{ label: tr("Forget the phone"), run: () => void go("forget") }] : []} />
       </div>
-      {busy && <div className="mrow-note">{tr("Confirm on your computer (fingerprint, face or password)…")}</div>}
+      {guard?.on && can && guard.setWindow && (
+        <div className="mrow-main">
+          <span className="set-label">{tr("One approval on the computer lasts")}</span>
+          <Select
+            value={String(guard.window ?? 120)}
+            ariaLabel={tr("One approval on the computer lasts")}
+            tip={tr("The Touch ID sheet on your computer says this time, so you see what you approve")}
+            disabled={!!busy}
+            onChange={(v) => void setWindow(Number(v))}
+            options={GUARD_WINDOWS.map((m) => ({ value: String(m), label: windowLabel(m, tr) }))}
+          />
+        </div>
+      )}
+      {busy && busy !== "window" && <div className="mrow-note">{tr("Confirm on your computer (fingerprint, face or password)…")}</div>}
       {error && <div className="mrow-note bad">{error}</div>}
       {guard && online && !guard.setOnMac && <div className="mrow-note">{tr("Update Taskdesk on your computer to switch the guard there.")}</div>}
     </div>

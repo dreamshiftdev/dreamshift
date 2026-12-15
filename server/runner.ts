@@ -5113,7 +5113,9 @@ function stoppedRow(taskId: string) {
 
 export function stop(taskId: string, by?: ActBy) {
   dropHeld(taskId);
-  for (const p of queuedAfter.get(taskId) ?? []) for (const id of p.evIds) patchEvent(taskId, id, { queued: false });
+  // Messages the agent has not read stay "Queued" (Task.unread, #3032): the next message or Resume hands them to the
+  // agent first; Cancel and Send now work on them as on every held message.
+  const after = queuedAfter.get(taskId) ?? [];
   queuedAfter.delete(taskId);
   if (by) stoppedBy.set(taskId, by);
   else stoppedBy.delete(taskId);
@@ -5131,6 +5133,7 @@ export function stop(taskId: string, by?: ActBy) {
   judging.get(taskId)?.abort();
   const run = running.get(taskId);
   if (!run) {
+    keepUnread(taskId, after);
     // Also stop a task waiting on a crash-retry countdown or a disconnected Mac (no active run).
     if (!judging.has(taskId) && getTask(taskId)?.status === 'working') {
       stoppedRow(taskId);
@@ -5140,7 +5143,8 @@ export function stop(taskId: string, by?: ActBy) {
   }
   // A second Stop: the turn is shutting down already; messages sent after the first Stop still start the next turn.
   if (isStopped(run)) return;
-  run.inbox.settle();
+  // The turn's own first message is the turn's, not a queued one: it is not sent again.
+  keepUnread(taskId, [...after, ...run.inbox.left(run.firstUuid ?? undefined)]);
   run.inbox.unread.clear();
   run.inbox.late.length = 0;
   run.inbox.held.length = 0;
@@ -6417,26 +6421,32 @@ export function startRepairs(now = Date.now()) {
     return;
   }
   for (const { person, failure: f } of queued) {
-    const t = getTask(f.task);
-    if (!t || t.incognito) {
-      setRepair(person, f.id, 'dropped', 'the task is gone');
-      continue;
+    // A care log that cannot be written (disk full) must not throw out of tick(): in its timer that ends the service.
+    // A repair whose 'started' was not written does not start; it stays queued for the next tick.
+    try {
+      const t = getTask(f.task);
+      if (!t || t.incognito) {
+        setRepair(person, f.id, 'dropped', 'the task is gone');
+        continue;
+      }
+      if (!getSettings(t.owner ?? null).careRepair || process.env.TASKDESK_CARE_REPAIR === 'off') {
+        setRepair(person, f.id, 'dropped', 'repairs are off');
+        continue;
+      }
+      if (now - (f.repair?.at ?? now) > REPAIR_WAIT_MS) {
+        setRepair(person, f.id, 'dropped', 'the task was not free in time');
+        continue;
+      }
+      if (running.has(t.id) || t.busy || gating.has(t.id) || scheduledRuns.has(t.id) || t.pending === 'limit' || t.remindAt || isPlacing(t.id) || t.macWait) continue;
+      const job = t.workflow?.jobs.find((j) => j.id === f.job);
+      setRepair(person, f.id, 'started');
+      activity(t.id, 'schedule', `Care: repairing ${job?.title ?? f.cron ?? 'the job'} after a failure`);
+      // It ends like a scheduled run (settleTurn): a "Quiet:" end leaves the task in Workflows.
+      if (job) scheduledRuns.add(t.id);
+      void send(t.id, careRepairPrompt({ n: ownerName(t), id: f.id, kind: f.kind, text: f.text, cron: job?.cron ?? f.cron, jobId: job?.id, gate: job?.gate, prompt: job?.prompt, paused: !!job?.paused }), 'continue', 'system');
+    } catch (e) {
+      console.error(`care: repair ${f.id}:`, (e as Error).message);
     }
-    if (!getSettings(t.owner ?? null).careRepair || process.env.TASKDESK_CARE_REPAIR === 'off') {
-      setRepair(person, f.id, 'dropped', 'repairs are off');
-      continue;
-    }
-    if (now - (f.repair?.at ?? now) > REPAIR_WAIT_MS) {
-      setRepair(person, f.id, 'dropped', 'the task was not free in time');
-      continue;
-    }
-    if (running.has(t.id) || t.busy || gating.has(t.id) || scheduledRuns.has(t.id) || t.pending === 'limit' || t.remindAt || isPlacing(t.id) || t.macWait) continue;
-    const job = t.workflow?.jobs.find((j) => j.id === f.job);
-    setRepair(person, f.id, 'started');
-    activity(t.id, 'schedule', `Care: repairing ${job?.title ?? f.cron ?? 'the job'} after a failure`);
-    // It ends like a scheduled run (settleTurn): a "Quiet:" end leaves the task in Workflows.
-    if (job) scheduledRuns.add(t.id);
-    void send(t.id, careRepairPrompt({ n: ownerName(t), id: f.id, kind: f.kind, text: f.text, cron: job?.cron ?? f.cron, jobId: job?.id, gate: job?.gate, prompt: job?.prompt, paused: !!job?.paused }), 'continue', 'system');
   }
 }
 

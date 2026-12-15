@@ -147,7 +147,7 @@ import { Input } from "./components/ui/input.tsx";
 import { FolderHead, MAX_FOLDER_DEPTH } from "./BotFolders.tsx";
 import { builderPrompt } from "./botdir.ts";
 import { emptyNav, visit as navVisit, step as navStep, canBack as navCanBack, canForward as navCanForward, type NavStack } from "./navstack.ts";
-import { parseRoute, routeHash, sameRoute, type Route } from "./route.ts";
+import { parseRoute, routeHash, sameRoute, settingsSection, type Route } from "./route.ts";
 import { catalogEntries, hitWhere, searchSettings, settingsRows } from "./settingssearch.ts";
 import { PRIVACY_URL, webSettingsSections } from "./settingstree.ts";
 import { BrowserNotify, WebPushRow, LinkWhere, NameField, ProfilePictureField, Settings, SetAdvanced, SetGroup, SetRow, SetSwitch, SetTitle, SubpageRow, type SettingsId, type SettingsSection } from "./Settings.tsx";
@@ -1266,6 +1266,11 @@ export function App() {
   const [launcher, setLauncher] = useState(false);
   // A task's shell (T): a Terminal tab of its own, kept while other tabs show. The sign-in terminals stay `term`.
   const [shells, setShells] = useState<Record<string, TermSpec>>({});
+  // Taskdesk's own Settings an agent opened for the person (`ui` open_artifact "#/settings/<section>", issue #1127),
+  // per task: it waits in its task while another task (or none) is open and opens beside the chat when the person
+  // comes to it; `closed` once it was shown, so the Preview chip and V open it again. Never a page in the preview.
+  // A newer page in the task's preview takes its place (`setPreviewFor`).
+  const [settingsAsks, setSettingsAsks] = useState<Record<string, Link & { closed?: boolean }>>({});
   const [previews, setPreviews] = useState<Record<string, Link & { closed?: boolean }>>(() => {
     try {
       return JSON.parse(store.get("previews") ?? "{}") as Record<string, Link & { closed?: boolean }>;
@@ -1321,6 +1326,7 @@ export function App() {
       : instanceOf(taskId, "preview"));
     const key = instKey(taskId, at);
     if (link) setPreviewList(key, false);
+    if (link) setSettingsAsks((m) => (m[taskId] ? (({ [taskId]: _, ...rest }) => rest)(m) : m));
     const dead = !link && deadPreviews.current.has(key);
     deadPreviews.current.delete(key);
     const here = taskId === openTaskRef.current;
@@ -1835,15 +1841,15 @@ export function App() {
   }, [flash]);
   // New task: it shows, opens and has its message at once; the service makes it in the background (instant UI).
   const startTask = useCallback(
-    ({ task: t, text, create, voice, project }: NewTask) => {
+    ({ task: t, text, create, voice, project, folder }: NewTask) => {
       setCreating(false);
       if (!hasChat(t.id)) storeChat(t.id, []);
       setTab("working");
       openOnSelect.current = t.id;
       setSelected(t.id);
       noteSent();
-      const bringBack = (error?: string) => {
-        if (text) setWaiting((list) => [...list, { text, project: project ?? null, error }]);
+      const bringBack = (error?: string, pickedFolder?: string) => {
+        if (text) setWaiting((list) => [...list, { text, project: project ?? null, folder: pickedFolder, error }]);
         else if (error) flash(error); // Voice only: there are no words to recover.
         setCreating(true);
       };
@@ -1862,7 +1868,7 @@ export function App() {
       made.catch((e: Error) => {
         // Failed: the task goes, the draft comes back in the composer with the error (no "Not sent" bubble left behind).
         if (e instanceof KeptUnsent) forgetUnsent(t.id);
-        bringBack(e.message);
+        bringBack(e.message, folder);
       });
       return made;
     },
@@ -2682,7 +2688,11 @@ export function App() {
           // note, no switch of the side panel (widgets come often and unasked, unlike the agent's open_artifact).
           if (msg.widget && (window.matchMedia("(max-width: 700px)").matches || String(msg.from ?? msg.taskId ?? "") !== selectedRef.current)) return;
           if (from && from !== selectedRef.current) {
-            if (msg.action === "open_artifact" && msg.taskId && msg.url && !String(msg.url).startsWith("#/settings")) {
+            if (msg.action === "open_artifact" && msg.taskId && settingsSection(String(msg.url ?? ""))) {
+              // Taskdesk's own Settings waits in its task and opens beside the chat when the person comes to it.
+              const id = String(msg.taskId);
+              setSettingsAsks((m) => ({ ...m, [id]: { label: msg.label ?? "", url: String(msg.url) } }));
+            } else if (msg.action === "open_artifact" && msg.taskId && msg.url) {
               const safe = safeHref(msg.url);
               if (safe) setPreviewFor(msg.taskId, { label: msg.label ?? "", url: safe }, instanceOf(msg.taskId, "preview"));
             } else if (msg.action === "close_artifact" && msg.taskId) setPreviewFor(msg.taskId, null);
@@ -2708,11 +2718,15 @@ export function App() {
           }
           else if (msg.action === "open_artifact" && typeof msg.url === "string" && msg.url.startsWith("#/settings")) {
             // Taskdesk's own Settings (`#/settings/<section>`): beside the chat, so the person reads the task while
-            // they change it. Only for the open task (checked above).
-            const r = parseRoute(msg.url);
-            if (r.page === "settings") {
+            // they change it. Only for the open task (checked above). Kept as shown, so the chip and V open it again.
+            const section = settingsSection(msg.url);
+            if (section) {
               setSettingsBesideRef.current(true);
-              setSettingsRef.current(r.section as SettingsId);
+              setSettingsRef.current(section as SettingsId);
+              if (msg.taskId) {
+                const id = String(msg.taskId);
+                setSettingsAsks((m) => ({ ...m, [id]: { label: msg.label ?? "", url: String(msg.url), closed: true } }));
+              }
             }
           }
           else if (msg.action === "open_artifact" && msg.taskId && msg.url) {
@@ -4152,7 +4166,18 @@ export function App() {
   const previewKey = task ? instKey(task.id, previewTab) : "";
   const kept = task ? previews[previewKey] : undefined;
   const preview = kept && !kept.closed ? kept : undefined;
-  const closedPreview = kept?.closed ? kept : undefined;
+  // An agent's Settings page for this task (issue #1127): opens beside the chat once the person is in the task, then
+  // waits as closed for the Preview chip and V.
+  const settingsAsk = task && !creating ? settingsAsks[task.id] : undefined;
+  useEffect(() => {
+    const section = task && settingsAsk && !settingsAsk.closed ? settingsSection(settingsAsk.url) : null;
+    if (!task || !section) return;
+    setSettingsBeside(true);
+    setSettings(section as SettingsId);
+    setSettingsAsks((m) => (m[task.id] ? { ...m, [task.id]: { ...m[task.id], closed: true } } : m));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [task?.id, settingsAsk, creating]);
+  const closedPreview = settingsAsk && !preview ? settingsAsk : kept?.closed ? kept : undefined;
   const browserDocked = browserDockMode && panelActive === "browser";
   // Details is a column of its own, shown while the tabbed side panel is closed (either one, never both): opening the
   // side panel hides it, closing the side panel brings it back while Details is on (`panel`, ⌘\\).
@@ -4319,11 +4344,17 @@ export function App() {
   const togglePreview = useCallback(() => {
     if (!task) return;
     if (showPreview) return setPreviewFor(task.id, null, previewTab);
+    // The agent's Settings page (issue #1127) opens again beside the chat.
+    const section = settingsAsk ? settingsSection(settingsAsk.url) : null;
+    if (section) {
+      setSettingsBeside(true);
+      return setSettings(section as SettingsId);
+    }
     if (preview) return openTool(previewTab);
     // No page open: the list of the task's pages and dev servers, to open or start one.
     setPreviewList(previewKey, true);
     openTool(previewTab);
-  }, [showPreview, preview, task, setPreviewFor, openTool, setPreviewList, previewTab, previewKey]);
+  }, [showPreview, preview, task, setPreviewFor, openTool, setPreviewList, previewTab, previewKey, settingsAsk, setSettings]);
   /** A tab's ×, or − for the tab on screen. The preview keeps its page for V, the terminal's session ends, and the
    *  browser closes on every task (it is one browser), as ⇧B does. */
   const closeToolTab = useCallback((id: TabId) => {
@@ -7959,13 +7990,22 @@ export function App() {
             </span>
           )}
         </div>
+        {phone && phoneTab === "tasks" && (tab === "reminders" || tab === "workflows" || tab === "archived") && (
+          // Later, Scheduled or Archived opened from the tiles below the chats: a page with a way back.
+          <header className="phone-new-head phone-view-head">
+            <Button variant="ghost" size="sm" className="phone-back" onClick={() => switchTab("input")} aria-label={tr("Back to the chats")}>
+              <I.back />
+              <span>{tr("Chats")}</span>
+            </Button>
+          </header>
+        )}
         {phone && (
           <div className="phone-head">
-            <h1>{tr(phoneTab === "todos" ? "To-dos" : phoneTab === "bots" ? "Bots" : "Chats")}</h1>
+            <h1>{tr(phoneTab === "todos" ? "To-dos" : phoneTab === "bots" ? "Bots" : tab === "reminders" || tab === "workflows" || tab === "archived" ? tabName(tab) : "Chats")}</h1>
             {(phoneTab === "tasks" || phoneTab === "bots") && (phoneTab === "bots" ? <SideSort sidebar={{ ...sidebarSort, sort: botSort }} onChange={(x) => setBotSort(x.sort)} who={who} onWho={setWho} showWho={mp && !onlyMine} bots /> : <SideSort sidebar={sidebarSort} onChange={saveSidebar} who={who} onWho={setWho} showWho={mp && !onlyMine} />)}
           </div>
         )}
-        {phone && phoneTab === "tasks" && (
+        {phone && phoneTab === "tasks" && workingTab && (tab === "input" || tab === "working") && (
           <Segmented
             tabs
             as="nav"
@@ -7973,13 +8013,12 @@ export function App() {
             label={tr("Views")}
             value={tab}
             onChange={switchTab}
-            options={TABS.filter((t) => (t.id !== "workflows" || byTab.workflows.length > 0 || tab === "workflows") && (t.id !== "working" || workingTab)).map((t) => ({
+            options={TABS.filter((t) => t.id === "input" || t.id === "working").map((t) => ({
               value: t.id,
               label: (
                 <>
-                  {TAB_ICON[t.id] && (() => { const Ic = I[TAB_ICON[t.id]!]; return <Ic />; })()}
                   {tr(tabName(t.id))}
-                  {t.id !== "archived" && byTab[t.id].length > 0 && <span className="n">{byTab[t.id].length}</span>}
+                  {byTab[t.id].length > 0 && <span className="n">{byTab[t.id].length}</span>}
                 </>
               ),
             }))}
@@ -8494,6 +8533,26 @@ export function App() {
           )}
           {loaded && phone && !botsMode && tab === "archived" && archiveNext && !query.trim() && <ArchiveMore key={archiveNext} onMore={() => loadArchive(archiveNext)} />}
         </div>
+        {phone && phoneTab === "tasks" && loaded && !query.trim() && (tab === "input" || tab === "working") && (
+          // The phone's Chats: Later, Scheduled and Archived as one row of tiles under the list; each opens its list.
+          <nav className="phone-tiles" aria-label={tr("More lists")}>
+            {([
+              ["reminders", "Later", "clock", byTab.reminders.length], // i18n-ignore
+              ["workflows", "Scheduled", "calendar", byTab.workflows.length], // i18n-ignore
+              ["archived", "Archived", "archive", Math.max(archiveTotal, byTab.archived.length)], // i18n-ignore
+            ] as const).map(([id, label, icon, n]) => {
+              const Ic = I[icon];
+              return (
+                // design-lint: allow one third of the tile row, styled as a Settings-card cell (css/phone-tiles.css)
+                <button key={id} type="button" className="phone-tile" onClick={() => switchTab(id)}>
+                  <Ic />
+                  <span className="phone-tile-label">{tr(label)}</span>
+                  {n > 0 && <span className="phone-tile-n">{n}</span>}
+                </button>
+              );
+            })}
+          </nav>
+        )}
         {!loaded && (botsMode || !phone) && (
           <div className="side-drawers skeleton-drawers" aria-hidden="true">
             <div className="skeleton-drawer" />
@@ -8649,22 +8708,22 @@ export function App() {
               </span>
               {tr("Chats")}
             </button>
-            <button type="button" className={phoneTab === "todos" ? "on" : ""} onClick={() => setPhoneTab("todos")}>
-              <span className="pt-icon">
-                <I.check />
-                {todoCount > 0 && <span className="pt-badge">{todoCount}</span>}
-              </span>
-              To-dos
-            </button>
-            <button type="button" className="pt-new" onClick={() => setCreating(true)} aria-label={tr("New chat")}>
-              <span><I.plus /></span>
-            </button>
             <button type="button" className={phoneTab === "bots" ? "on" : ""} onClick={() => setPhoneTab("bots")}>
               <span className="pt-icon">
                 <I.bot />
                 {loaded && botsNeedCount > 0 && <span className="pt-badge">{botsNeedCount}</span>}
               </span>
               {tr("Bots")}
+            </button>
+            <button type="button" className="pt-new" onClick={() => setCreating(true)} aria-label={tr("New chat")}>
+              <span><I.plus /></span>
+            </button>
+            <button type="button" className={phoneTab === "todos" ? "on" : ""} onClick={() => setPhoneTab("todos")}>
+              <span className="pt-icon">
+                <I.check />
+                {todoCount > 0 && <span className="pt-badge">{todoCount}</span>}
+              </span>
+              To-dos
             </button>
             <button type="button" onClick={() => setSettings("general")}>
               <span className="pt-icon">
@@ -8793,7 +8852,9 @@ export function App() {
         onClose={closeToolTab}
         onHide={task && !creating ? hideTaskPanel : undefined}
         full={panelFullHere}
-        onFull={() => setPanelFull((f) => !f)}
+        // Full screen only with a tool on screen: the launcher alone has nothing to enlarge (the button did nothing there,
+        // since `panelFullHere` needs a tab, and left `panelFull` on for the next tool).
+        onFull={panelHere === "tabs" ? () => setPanelFull((f) => !f) : undefined}
       >
         {/* One page per Preview tab (`instKey`: a task can have several), each kept mounted while another shows.
             A page loads only once it was shown since the app started: kept previews of other tasks do not all load

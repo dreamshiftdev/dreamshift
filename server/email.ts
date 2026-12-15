@@ -122,12 +122,13 @@ function attribAt(lines: string[], i: number): number {
 }
 /** A line below which the mail is no longer the person's message: a signature ("-- "), an earlier or forwarded mail. */
 const SIG = /^-- ?$/;
-const SEPARATOR = /^(-{2,}\s*(Original Message|Ursprüngliche Nachricht|Forwarded message|Weitergeleitete Nachricht)\s*-{2,}|_{10,}|Begin forwarded message:|Anfang der weitergeleiteten Nachricht:)\s*$/i;
+/** In any language a phrase between dashes is one too: "-----Mensaje original-----", "---------- Mesaj redirecționat ---------". */
+const SEPARATOR = /^(-{2,}\s*(Original Message|Ursprüngliche Nachricht|Forwarded message|Weitergeleitete Nachricht)\s*-{2,}|-{4,}\s*\p{L}[^-]{0,60}?\s*-{4,}|_{10,}|Begin forwarded message:|Anfang der weitergeleiteten Nachricht:)\s*$/iu;
 const isQuote = (l: string) => /^>/.test(l);
 /** "Sent from my iPhone" and the like, that mail apps add at the end. */
 const SENT_FROM = /^(sent from (my )?|von meinem |gesendet von |get outlook for )/i;
-/** Outlook's header fields of a quoted or forwarded mail. */
-const FIELD = /^(from|sent|to|cc|subject|date|von|gesendet|an|betreff|datum):\s/i;
+/** Outlook's header fields of a quoted or forwarded mail, in any language by their shape: a short label and ":" ("From:", "Asunto:", "De :"). */
+const FIELD = /^\p{L}[\p{L} ]{0,20}\s?:\s/u;
 /** Whitespace and line wrapping do not count, nor the <…> a mail app puts around links. */
 const norm = (s: string) => s.replace(/[<>]/g, '').replace(/\s+/g, ' ').trim();
 const tidy = (lines: string[]) => lines.join('\n').replace(/\n{3,}/g, '\n\n').trim();
@@ -351,6 +352,7 @@ export async function setMailbox(person: string | null, body: Record<string, unk
   let c: ImapFlow | null = null;
   try {
     c = await imapClient(sec);
+    c.on('error', () => {});
     await c.connect();
   } catch (e) {
     throw why(e, 'IMAP');

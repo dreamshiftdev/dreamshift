@@ -151,9 +151,10 @@ export function StackDock({ task, stack, onUndo }: { task: Task; stack: StackEv;
     if (!o) return;
     sending.current.add(card.id);
     // The next card shows at once; a refused pick brings this one back with the reason. After the last one the card
-    // says the answers go to the agent.
-    const next = nextAfter(stack, skipped, card.id);
-    const last = !next || next === card.id;
+    // says the answers go to the agent. Cards whose pick is still on its way count as done, so a quick second pick
+    // never jumps back to them.
+    const next = nextAfter(stack, [...skipped, ...sending.current], card.id);
+    const last = !next || next === card.id || sending.current.has(next);
     if (last) setFinishing("sending");
     go(last ? null : next);
     setSkipped((s) => s.filter((x) => x !== card.id));

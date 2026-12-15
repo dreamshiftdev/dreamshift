@@ -275,17 +275,26 @@ describe('a message after Stop', { concurrency: true }, () => {
       await finish(engine, id, unit);
     });
 
-    test(`${engine}: messages queued before Stop are still dropped`, async () => {
+    test(`${engine}: a message queued before Stop stays Queued and reaches the agent with the next message (#3032)`, async () => {
       // Given: a message queued while the task works.
       const { id, unit } = await working(engine);
       await send(id, 'queued before', 'continue', 'person', undefined, SAM);
       if (engine === 'claude') await until('the session holds it queued', () => fs.readFileSync(path.join(log, `${unit}.0.events`), 'utf8').includes('queued:queued before'));
-      // When
+      // When: Stop, then (once stopped) the next message.
       stop(id);
       await until('the stopped turn ended', () => !isRunning(id));
       await new Promise((r) => setTimeout(r, 500)); // allow: nothing may start
-      // Then
-      assert.deepEqual({ read: allReads(engine, unit).filter((r) => r.includes('queued before')), state: taskState(id) }, { read: [], state: { status: 'input', pending: 'stopped' } });
+      const stopped = { queued: userEv(id, 'queued before')?.queued, read: allReads(engine, unit).filter((r) => r.includes('queued before')), state: taskState(id) };
+      void send(id, 'and the next one', 'continue', 'person', undefined, SAM);
+      await until('the agent read the next message', () => reads(engine, unit, 1).length > 0);
+      // Then: still Queued after Stop; the next turn reads it first, once, with the next message.
+      const next = reads(engine, unit, 1).join('\n');
+      assert.deepEqual(
+        { stopped, before: next.indexOf('queued before') < next.indexOf('and the next one'), once: next.split('queued before').length - 1 },
+        { stopped: { queued: true, read: [], state: { status: 'input', pending: 'stopped' } }, before: true, once: 1 },
+      );
+      await until('the read message is no longer queued', () => userEv(id, 'queued before')?.queued === false);
+      await finish(engine, id, unit);
     });
 
     test(`${engine}: no message after Stop: the task stays Stopped`, async () => {
