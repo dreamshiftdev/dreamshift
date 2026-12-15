@@ -15,3 +15,4 @@
 .pair-type-label { font-size: var(--fs-xs); color: var(--ink-muted); text-align: right; }
 .pair-type-value { font-size: var(--fs-md); letter-spacing: 0.06em; color: var(--ink); user-select: all; }
 .pair-type-cell > button { justify-self: start; }
+.pair-type-hint { text-align: center; }

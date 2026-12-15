@@ -169,6 +169,9 @@ object PairCode {
         return Address(s, port)
     }
 
+    /** No redirects: the link must come from the typed address itself. */
+    private val client by lazy { dev.taskdesk.mobile.api.Api.http.newBuilder().followRedirects(false).followSslRedirects(false).build() }
+
     fun url(a: Address, code: String): String = "https://${a.host}${if (a.port == 443) "" else ":${a.port}"}/pair/$code"
 
     /** The invite link behind a typed code, or why there is none in the person's words. */
@@ -183,7 +186,7 @@ object PairCode {
         val code = normalize(codeText) ?: return@withContext Result.Problem(tr("The code has 12 letters and digits, like ABCD-EFGH-JKMN."))
         val req = okhttp3.Request.Builder().url(url(a, code)).header("Accept", "application/json").build()
         val (status, body) = try {
-            dev.taskdesk.mobile.api.Api.http.newCall(req).execute().use { it.code to (it.body?.string() ?: "") }
+            client.newCall(req).execute().use { it.code to (it.body?.string() ?: "") }
         } catch (e: java.io.IOException) {
             return@withContext Result.Problem(tr("Cannot reach {host}. Check the address and that the phone is online.", "host" to displayAddress(a.host, a.port)))
         }

@@ -48,5 +48,7 @@ class PairCodeTest {
         assertEquals(PairCode.Result.Problem("This code is wrong, used or expired. Make a new one on the computer."), PairCode.answer(a, 404, """{"error":"x"}"""))
         assertEquals(PairCode.Result.Problem("This server cannot take typed codes yet. Scan the QR code or paste the link."), PairCode.answer(a, 404, "Not found.\n"))
         assertEquals(PairCode.Result.Problem("Too many wrong codes. Wait 10 minutes, then try again."), PairCode.answer(a, 429, """{"error":"x"}"""))
+        // A redirect is not followed (the client does not) and gives no link.
+        assertTrue(PairCode.answer(a, 302, "") is PairCode.Result.Problem)
     }
 }

@@ -1242,7 +1242,9 @@ const rawApi = {
   mobilePair: () => call<{ url?: string; host?: string; port?: number; mesh?: boolean }>('GET', '/api/mobile/pair'),
   // The Taskdesk network (server/mesh.ts): my devices, and a one-time invite link for a new one (the person only).
   mesh: () => call<{ on: boolean; control: string | null; devices: MeshDevice[] }>('GET', '/api/mesh'),
-  meshJoin: (kind: 'desktop' | 'phone') => call<{ code: string; control: string; target: string; expires: string; short?: { address: string; code: string } }>('POST', '/api/mesh/join', { kind }),
+  meshJoin: (kind: 'desktop' | 'phone') => call<{ code: string; control: string; target: string; expires: string; short?: { address: string; code: string }; shortPort?: number }>('POST', '/api/mesh/join', { kind }),
+  /** The typed phone code goes (the box that showed it closed). */
+  meshJoinDrop: () => call<{ ok: boolean }>('DELETE', '/api/mesh/join'),
   // Adding people to a shared server (server/addperson.ts): an admin's own click; root does it (scripts/server/people-request.sh).
   peopleAdmin: () => call<PeopleAdmin>('GET', '/api/people-admin'),
   addPerson: (body: { name: string; login?: string; admin?: boolean }) => call<{ rid: string; id: string }>('POST', '/api/people-admin', body),

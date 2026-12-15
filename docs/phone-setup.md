@@ -89,13 +89,18 @@ Taskdesk network, ⇧I) also shows the server's address and a short one-time cod
   O read as 0 and I or L as 1): 60 random bits. The address is the server's public network name (the bare IP for the
   default `<ip>.sslip.io`, which the phone adds back) and its port when it is not 8444. Shared rules:
   `web/paircode.ts` with `web/paircode.cases.json` (web test and Android `PairCodeTest`).
-- The server keeps the code in memory next to the phone's invite link (`server/paircodes.ts`), valid as long as the
-  link (30 minutes) and used once. Only while the server's own sign-in address listens (`server/signinreturn.ts`,
-  `TASKDESK_SIGNIN_PORT`, 8444 by default) does `POST /api/mesh/join` with kind phone return `short` {address, code}.
-- The phone asks `GET https://<address>/pair/<code>` there and gets `{link}` (404 JSON: wrong, used or expired; 429:
-  more than 10 wrong tries from one address, or 300 in all, in 10 minutes). It uses the link only when its control
-  host is the address typed, then pairs as with a scanned code. A server without the route answers a plain 404: the
-  app says to scan or paste the link instead.
+- The server keeps the code in memory next to the phone's invite link and its one-time network key
+  (`server/paircodes.ts`): valid at most as long as the link (30 minutes), used once, and gone once that key was used
+  (the QR code was scanned; checked before every answer), when the same person makes a new phone code (one open code
+  per person) and when the box or dialog that shows it closes (`DELETE /api/mesh/join`). `POST /api/mesh/join` with
+  kind phone returns `short` {address, code} only while the server's own sign-in address (`server/signinreturn.ts`,
+  `TASKDESK_SIGNIN_PORT`, 8444 by default) listens and was reached from outside; listening but never reached, it
+  returns `shortPort` and the page asks to open that port instead.
+- The phone asks `GET https://<address>/pair/<code>` there (no redirects followed) and gets `{link}` (404 JSON: wrong,
+  used or expired; 429 with Retry-After: 10 wrong tries from one address, IPv6 counted per /64, in 10 minutes; there
+  is no limit for all addresses together, so nobody can lock typed codes for others). It uses the link only when its
+  control host is the address typed, then pairs as with a scanned code. A server without the route answers a plain
+  404: the app says to scan or paste the link instead.
 - The iPhone app does not take a typed code yet (it scans or pastes the link).
 
 ## The tour and the checklist

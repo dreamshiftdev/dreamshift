@@ -49,6 +49,12 @@ export function GetAppTile({ step }: { step?: string }) {
   );
 }
 
+/** No typed code: the server's own sign-in address was not reached from outside yet, so a phone could not ask it. */
+export function TypeCodeHint({ port }: { port: number }) {
+  const tr = useT();
+  return <p className="mgroup-note pair-type-hint">{tr("To type a code instead of scanning, open port {port}/tcp on the server's firewall.", { port })}</p>;
+}
+
 /** Beside the QR code to scan: the server's address and a short one-time code to type in the phone app by hand
  *  (web/paircode.ts; the phone app's "Type the code instead"), each with Copy. */
 export function TypeCodeRow({ short }: { short: { address: string; code: string } }) {
