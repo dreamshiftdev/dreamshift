@@ -115,6 +115,11 @@ test('agentEnv: fixed env and PATH folders first', () => {
   assert.deepEqual(agentEnv(agentSpec('opencode')!, '/usr/bin'), {});
 });
 
+test('pi-acp is marked as not supporting Taskdesk MCP yet', () => {
+  assert.equal(agentSpec('pi-acp')?.taskdeskMcp, false);
+  assert.equal(agentSpec('kiro')?.taskdeskMcp, undefined);
+});
+
 /** A session as Kiro V3 reports one (model, effort, agent mode, autopilot). */
 const KIRO: AcpSession = {
   sessionId: 's1',

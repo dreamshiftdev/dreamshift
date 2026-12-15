@@ -56,6 +56,9 @@ export type AcpAgentSpec = {
   /** The agent tells the sign-in's plan and its usage over an ACP extension call (`method`, answer read by
    *  `readPlan(format, …)`). Such an agent signed in without an API key counts as a subscription (fallback.ts). */
   plan?: { method: string; format: 'xai-billing' };
+  /** false: this ACP adapter does not pass Taskdesk MCP servers (ask_user/report_done/connectors) through to the
+   *  agent, so Taskdesk cannot run normal tasks on it. Default true. */
+  taskdeskMcp?: boolean;
 };
 
 /** A plan's usage window, the same shape as the other providers' (antigravity.ts `UsageWindow`). */
@@ -188,6 +191,8 @@ export const AGENTS: AcpAgentSpec[] = [
     login: [],
     hint: 'The Pi coding agent through its ACP adapter (start pi and type /login).',
     docs: 'https://github.com/svkozak/pi-acp',
+    // svkozak/pi-acp#153/#159: session/new mcpServers are stored but never wired into the pi subprocess.
+    taskdeskMcp: false,
   },
   {
     id: 'muse-code',
@@ -232,6 +237,9 @@ export const AGENTS: AcpAgentSpec[] = [
 const BY_ID = new Map(AGENTS.map((a) => [a.id, a]));
 export const agentSpec = (id: string | undefined): AcpAgentSpec | undefined => (id ? BY_ID.get(id) : undefined);
 export const AGENT_ID = /^[a-z0-9][a-z0-9-]{0,39}$/;
+
+/** Whether this ACP agent receives Taskdesk MCP servers (ask_user/report_done/connectors). Default true. */
+export const acpSupportsTaskdeskMcp = (spec: Pick<AcpAgentSpec, 'taskdeskMcp'> | undefined) => spec?.taskdeskMcp !== false;
 
 /** The run-as wrapper's mode for an agent (deploy/taskdesk-as maps each to its fixed `system` file). */
 export const wrapperMode = (id: string) => `acp-${id}` as const;

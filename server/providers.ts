@@ -32,7 +32,7 @@ import { agentEnvOf, agentKeyNames, agentStoreKey, loginMethodsOf, type LoginMet
 import { tierModels, type TierModel } from './fallback.ts';
 import { openModel } from './openmodels.ts';
 import { claudeOptions, codexOptions, type OptionDescriptor } from '../web/modeloptions.ts';
-import { AGENTS, agentSpec, learnedOptions, sessionModels, sessionOptions, type AcpSession, type AcpAgentSpec } from './acpagents.ts';
+import { AGENTS, acpSupportsTaskdeskMcp, agentSpec, learnedOptions, sessionModels, sessionOptions, type AcpSession, type AcpAgentSpec } from './acpagents.ts';
 import { acpBin, acpLoginCommand, authMethodsOf, learnedAll, mayProbe, notInstalled, probe } from './acpprobe.ts';
 
 import { ENGINES, can, type Engine, type EngineCaps } from './engines.ts';
@@ -1201,6 +1201,10 @@ async function acpStatus(p: Provider, spec: AcpAgentSpec, base: Omit<ProviderSta
   if (!mayProbe(spec, person)) return { ...base, loginMethods, ready: false, status: `Not checked yet: sign in to ${spec.label} first`, ...(loginCommand ? { loginCommand } : {}) };
   const r = await probe(spec, person, undefined, agentKeyEnv(p, person));
   dropModels(p.id);
+  if (r.ok && !acpSupportsTaskdeskMcp(spec)) {
+    const models = r.models.length ? ` · ${r.models.length} model${r.models.length === 1 ? '' : 's'}` : '';
+    return { ...base, loginMethods, ready: false, status: `${spec.label} is signed in${models}, but its ACP adapter does not pass Taskdesk tools (ask_user/report_done) through to the agent yet (svkozak/pi-acp#153). Use another provider for now.`, ...(loginCommand ? { loginCommand } : {}) };
+  }
   if (r.ok) {
     const models = r.models.length ? ` · ${r.models.length} model${r.models.length === 1 ? '' : 's'}` : '';
     const usage = r.plan?.usage ?? [];
@@ -1306,7 +1310,11 @@ async function computeProviderStatus(p: Provider, person?: string | null): Promi
   const docs = spec?.docs ?? KIND_DOCS[p.kind];
   const base = { ...p, engine, caps: ENGINES[engine], editableUrl: !info.fixedUrl, loginMethods: loginMethodsOf(p, place(), commandsOf(p, spec, person)), ...(docs ? { docs } : {}), ...(signIn ? { signIn } : {}), ...(p.key && KEY_NAME.test(p.key) ? { keyCommand: keyCommand(p.key) } : {}) };
   if (demoPending(p.id)) return { ...base, ready: false, status: p.kind === 'ollama' || p.kind === 'lmstudio' ? `Not running at ${p.baseUrl ?? info.baseUrl ?? ''}` : p.key && !base.loginMethods.some((m) => m.kind !== 'key') ? `Key missing: ${p.key}` : 'Not signed in' };
-  if (DEMO && p.kind === 'acp') return { ...base, ready: true, status: `Signed in · ${acpModelsOf(p, person).length} models` };
+  if (DEMO && p.kind === 'acp') {
+    const spec = agentSpec(p.agent);
+    if (spec && !acpSupportsTaskdeskMcp(spec)) return { ...base, ready: false, status: `${spec.label} is signed in · ${acpModelsOf(p, person).length} models, but its ACP adapter does not pass Taskdesk tools (ask_user/report_done) through to the agent yet (svkozak/pi-acp#153). Use another provider for now.` };
+    return { ...base, ready: true, status: `Signed in · ${acpModelsOf(p, person).length} models` };
+  }
   if (DEMO && p.kind !== 'claude') {
     const h = 3_600_000;
     const usage: UsageWindow[] | undefined =
