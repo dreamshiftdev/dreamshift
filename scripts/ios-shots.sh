@@ -557,15 +557,41 @@ if [ "${SHOTS_ONLY:-}" = connect ]; then
   exit 0
 fi
 if [ "${SHOTS_ONLY:-}" = remind ]; then
-  shot 13-remind-done 10 -demoOpen demo-remind-done
-  shot 14-remind-ask 10 -demoOpen demo-remind-ask
-  shot 15-remind-only 10 -demoOpen demo-remind-only
+  # A busy simulator sometimes shows only the status bar at capture time. Check for ink
+  # below it and retry the capture without restarting the app.
+  rendered() {
+    (cd "$ROOT" && node --input-type=module - "$1" <<'JS'
+import { readFileSync } from 'node:fs';
+import { decodePng } from './scripts/pngdiff.mjs';
+const { width, height, data } = decodePng(readFileSync(process.argv[2]));
+let ink = 0;
+for (let i = width * Math.floor(height * 0.15); i < width * Math.floor(height * 0.9); i++) {
+  if (data[i * 4] < 128) ink++;
+}
+process.exitCode = ink < width * height * 0.001 ? 1 : 0;
+JS
+    )
+  }
+  reminder_shot() {
+    local file="$OUT/$1.png"
+    shot "$@"
+    for _ in 1 2 3 4; do
+      rendered "$file" && return 0
+      sleep 5
+      xcrun simctl io "$DEV" screenshot "$file"
+    done
+    rendered "$file" || { echo "Blank reminder screenshot: $file" >&2; return 1; }
+  }
+  reminder_shot 13-remind-done 10 -demoOpen demo-remind-done
+  reminder_shot 14-remind-ask 10 -demoOpen demo-remind-ask
+  reminder_shot 15-remind-only 10 -demoOpen demo-remind-only
   # The iPad's split view can give a card less space than a phone. Check both using the same server.
   if [ -z "${SHOTS_DEVICE:-}" ]; then
     DEV="$(xcrun simctl list devices available -j | python3 -c 'import json,sys; print(next(x["udid"] for k,v in json.load(sys.stdin)["devices"].items() if "iOS" in k for x in v if x["name"].startswith("iPad")))')"
     xcrun simctl bootstatus "$DEV" -b
     xcrun simctl install "$DEV" "$APP"
-    shot 16-remind-ipad 15 -demoOpen demo-remind-only
+    shot _ipad_warmup 15; rm -f "$OUT/_ipad_warmup.png"
+    reminder_shot 16-remind-ipad 15 -demoOpen demo-remind-only
     xcrun simctl shutdown "$DEV"
   fi
   kill %1 2>/dev/null || true
