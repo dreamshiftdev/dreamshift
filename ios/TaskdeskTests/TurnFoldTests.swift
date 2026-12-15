@@ -49,7 +49,7 @@ final class TurnFoldTests: XCTestCase {
         XCTAssertEqual(folded.map(\.id), ["u1", "fold-a1", "a2"])
         guard case let .turn(_, inner, ms, stopped) = folded[1] else { return XCTFail("no fold") }
         XCTAssertEqual(inner.map(\.id), ["a1", "tools-t1"])
-        XCTAssertEqual(ms, 8000)
+        XCTAssertEqual(ms, 9000, "from the message to the answer")
         XCTAssertFalse(stopped)
         XCTAssertEqual(TurnFold.rows(rows, mode: .fold, live: true, liveSince: nil), rows, "a running turn never folds")
         XCTAssertEqual(TurnFold.rows(rows, mode: .hide, live: false, liveSince: nil).map(\.id), ["u1", "a1", "a2"])

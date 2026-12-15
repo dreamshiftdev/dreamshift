@@ -69,7 +69,7 @@ class TurnFoldTest {
         assertEquals(listOf("u1", "fold-a1", "a2"), folded.map { it.id })
         val turn = folded[1] as TurnFold.Shown.Turn
         assertEquals(listOf("a1", "t1"), turn.events.map { it.id })
-        assertEquals(8000.0, turn.ms)
+        assertEquals("from the message to the answer", 9000.0, turn.ms)
         assertEquals(listOf("u1", "a1", "t1", "a2"), TurnFold.shown(rows, runs, TurnFold.Mode.FOLD, live = true, liveSince = null).map { it.id })
         assertEquals(listOf("u1", "a1", "a2"), TurnFold.shown(rows, runs, TurnFold.Mode.HIDE, live = false, liveSince = null).map { it.id })
     }
