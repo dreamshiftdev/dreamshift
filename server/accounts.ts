@@ -72,7 +72,9 @@ import {
 
 const LIVE = 'Claude Code-credentials';
 const SAVED = 'taskdesk-accounts';
-const INDEX = path.join(os.homedir(), '.config/taskdesk/accounts.json');
+/** The kit's saved accounts, where the kit keeps them (kit/lib/accounts.mjs): in its folder, TASKDESK_KIT_HOME or else
+ *  ~/.config/taskdesk (CONFIG_DIR in kit/lib/util.mjs). */
+const INDEX = path.join(process.env.TASKDESK_KIT_HOME ?? path.join(os.homedir(), '.config/taskdesk'), 'accounts.json');
 /** Last known usage per account, in this instance's data folder (a test instance never shares the real one). */
 const usageFile = () => path.join(process.env.TASKDESK_DATA ?? path.join(os.homedir(), '.taskdesk'), 'usage.json');
 const USAGE_URL = 'https://api.anthropic.com/api/oauth/usage';
@@ -124,12 +126,14 @@ function decodeG(stderr: string): string | null {
 
 /** Claude Code on Linux keeps its login (and MCP logins) in this file instead of the Keychain. */
 const CRED_FILE = path.join(os.homedir(), '.claude/.credentials.json');
+/** Outside server mode with TASKDESK_KIT_SECRETS=file (the file store every test uses), the items are where the kit keeps
+ *  them then (kit/lib/secrets.mjs: this login in CRED_FILE, the saved ones in its secrets.json), and `security` never runs. */
+const kitFileStore = () => process.env.TASKDESK_KIT_SECRETS === 'file';
 
 function readItem(service: string, account: string): Record<string, unknown> | null {
   if (!caps.keychain) return service === LIVE ? readJson<Record<string, unknown> | null>(CRED_FILE, null) : null;
   try {
-    const out = execFileSync('/bin/sh', ['-c', 'security find-generic-password -s "$1" -a "$2" -g 2>&1 >/dev/null', '_', service, account], { encoding: 'utf8' });
-    const raw = decodeG(out);
+    const raw = kitFileStore() ? keychainRead(service, account) : decodeG(execFileSync('/bin/sh', ['-c', 'security find-generic-password -s "$1" -a "$2" -g 2>&1 >/dev/null', '_', service, account], { encoding: 'utf8' }));
     return raw ? (JSON.parse(raw) as Record<string, unknown>) : null;
   } catch {
     return null;
@@ -145,6 +149,7 @@ function writeItem(service: string, account: string, value: Record<string, unkno
     fs.renameSync(`${CRED_FILE}.tmp`, CRED_FILE);
     return;
   }
+  if (kitFileStore()) return keychainWrite(service, account, text);
   execFileSync('security', ['add-generic-password', '-U', '-s', service, '-a', account, '-X', Buffer.from(text, 'utf8').toString('hex')], { stdio: 'ignore' });
   const back = readItem(service, account);
   if (JSON.stringify(back) !== text) throw new Error('Keychain write could not be verified.');

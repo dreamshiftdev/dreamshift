@@ -4,6 +4,7 @@ What changed for the person who uses Taskdesk. Versions follow [semantic version
 
 ## Unreleased
 
+- With `TASKDESK_KIT_SECRETS=file` (the kit's file store) on your computer, the service reads and writes Claude Code's login and the saved Claude accounts where the kit keeps them then: the login in `~/.claude/.credentials.json`, the saved ones in the kit's `secrets.json`. On Linux, Claude Code keeps its login in that file, so with this setting the accounts list and the login's refresh now use it, and sessions on other places get its access token (only that: the refresh token stays on your computer; an active account added in the app with setup-token still comes first). On a Mac, Claude Code keeps its login in the Keychain, which the service then no longer reads (the kit did not either). With `TASKDESK_KIT_HOME`, the service reads the list of saved accounts from that folder, as the kit does.
 - A reply sent while the service restarts reaches the agent by itself once the service is back, instead of asking you to send it again.
 - A question asked in Ask mode on a finished task shows its answer once: a second text that only points back at the answer ("The answer is above: …") is left out.
 - Security: an agent can no longer bind a key to an action only the person may run (settings, approvals, the Mac guard, updates).
