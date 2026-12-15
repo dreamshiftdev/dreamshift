@@ -394,6 +394,8 @@ approval_shots() { # the approval popup (ApprovalPrompt.swift), one per kind, de
   shot 72-approval-mac 8 -demoApproval mac
   shot 73-approval-sms 8 -demoApproval sms
   shot 74-approval-connector 8 -demoApproval connector
+  shot 74-approval-used 8 -demoApproval login-used
+  shot 74-approval-error 8 -demoApproval login-error
 }
 if [ "${SHOTS_ONLY:-}" = approval ]; then
   approval_shots
