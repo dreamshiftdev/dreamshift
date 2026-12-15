@@ -224,8 +224,6 @@ export const DE_CHAT: Record<string, string> = {
   'Hide details': 'Details ausblenden',
   'Details: folder, model, files': 'Details: Ordner, Modell, Dateien',
   'Terminal in the task folder': 'Terminal im Ordner der Aufgabe',
-  'Open in {cli}': 'In {cli} öffnen',
-  'stops the background run': 'stoppt den Lauf im Hintergrund',
   'More actions': 'Weitere Aktionen',
 
   // Usage limit banner

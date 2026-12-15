@@ -7368,10 +7368,6 @@ export function App() {
         return p ? { id: p.id, title: p.title } : undefined;
       })()}
       onOpenTask={openLinkedTask}
-      onOpenClaude={() => {
-        if (denied(task, "open-claude") || task.incognito) return;
-        void startTerm("Claude Code", () => api.openClaude(task.id));
-      }}
     />
   ) : null;
   // The side panel's Side chat tab (wide screens): one tab per side chat on top, the chat picked there below it. It is a
@@ -7421,10 +7417,6 @@ export function App() {
       onTogglePanel={togglePanel}
       onSwitchAccount={() => setAccounts(true)}
       onOpenTask={openLinkedTask}
-      onOpenClaude={() => {
-        if (denied(sideChat, "open-claude") || sideChat.incognito) return;
-        void startTerm("Claude Code", () => api.openClaude(sideChat.id));
-      }}
     />
   ) : null;
   const sideChatPane = mainTask && sideChat ? (
