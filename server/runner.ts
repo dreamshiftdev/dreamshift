@@ -6762,7 +6762,9 @@ export function fireReminders(now = Date.now(), deliver: typeof send = send) {
       // A reminder with a follow-up (a "remind" step or option the agent offered): the agent goes on with it.
       activity(t.id, 'reminded', 'Reminder: the agent goes on');
       updateTask(t.id, { remindAt: null, remindThen: null });
-      void deliver(t.id, `[The reminder ${ownerName(t)} set on this task is due.]\n${then.reply}`, 'continue', 'system', then.askId);
+      // Named by who set it (`by`), not by who owns the task now; older reminders without it: the owner.
+      const who = then.by ? (getPerson(then.by)?.name ?? then.by) : ownerName(t);
+      void deliver(t.id, `[The reminder ${who} set on this task is due.]\n${then.reply}`, 'continue', 'system', then.askId);
     } else {
       activity(t.id, 'reminded', 'Reminder: back in Needs input');
       updateTask(t.id, { remindAt: null, remindThen: null, status: t.status === 'archived' ? 'input' : t.status, pending: t.pending ?? 'reply' });

@@ -8610,7 +8610,7 @@ export function App() {
         )}
         <div className="side-list" ref={sideListRef} onScroll={checkListCut}>
           {!loaded ? (
-            <div className="skeleton-rows" aria-label={tr("Loading")}>
+            <div className="skeleton-rows" role="status" aria-label={tr("Loading")} aria-busy="true">
               <div />
               <div />
               <div />
