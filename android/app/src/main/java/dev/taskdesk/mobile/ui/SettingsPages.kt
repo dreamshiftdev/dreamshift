@@ -268,6 +268,7 @@ internal fun AppPage(offline: Boolean, demo: Boolean, actions: SettingsActions, 
     val quick by LinkOpening.quickLink.collectAsState()
     val haptics by dev.taskdesk.mobile.Haptics.on.collectAsState()
     val full by dev.taskdesk.mobile.Wide.fullWidth(ctx).collectAsState()
+    val hiddenSections by dev.taskdesk.mobile.SideHide.hidden.collectAsState()
     val a = SettingsTree.App
     SettingsPage(tr(SettingsTree.section("app").key), onBack) { pad ->
         LazyColumn(Modifier.padding(pad).fillMaxSize()) {
@@ -281,6 +282,16 @@ internal fun AppPage(offline: Boolean, demo: Boolean, actions: SettingsActions, 
             // Agents may use the clipboard (clipboard_set): the person's own, on all their devices; this phone copies while open.
             actions.call?.let { c -> item { ClipboardRow(c, offline) } }
             item { SetFoot(tr("On all your devices.")) }
+
+            item { Head(tr(a.SIDEBAR)) }
+            dev.taskdesk.mobile.SideRow.entries.forEach { row ->
+                item(key = "side-${row.id}") {
+                    SwitchRow(tr(row.label), null, dev.taskdesk.mobile.SideHide.isShown(hiddenSections, row), true) { on ->
+                        dev.taskdesk.mobile.SideHide.setHidden(ctx, row, !on)
+                    }
+                }
+            }
+            item { SetFoot(tr("These switches control which sections appear on this device.")) }
 
             item { Head(tr(a.LINKS)) }
             item { Text(tr(a.OPEN_LINKS), color = LocalPalette.current.ink, modifier = Modifier.padding(start = 16.dp, top = 12.dp)) }
@@ -690,13 +701,11 @@ private fun ProviderKeyForm(name: String, onCancel: () -> Unit, onSave: (String)
 @Composable
 private fun ProviderEditForm(pr: ProviderUsage, onCancel: () -> Unit, onSave: (Map<String, Any?>) -> Unit) {
     val p = LocalPalette.current
-    var name by remember(pr.id) { mutableStateOf(pr.name) }
     var baseUrl by remember(pr.id) { mutableStateOf(pr.baseUrl.orEmpty()) }
     var key by remember(pr.id) { mutableStateOf(pr.key.orEmpty()) }
     var keyless by remember(pr.id) { mutableStateOf(pr.keyless == true) }
     var models by remember(pr.id) { mutableStateOf(pr.models.joinToString(" ")) }
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        OutlinedTextField(name, { name = it }, Modifier.fillMaxWidth(), singleLine = true, label = { Text(tr("Name")) })
         if (pr.editableUrl == true) {
             OutlinedTextField(
                 baseUrl, { baseUrl = it }, Modifier.fillMaxWidth(), singleLine = true,
@@ -723,7 +732,7 @@ private fun ProviderEditForm(pr: ProviderUsage, onCancel: () -> Unit, onSave: (M
             label = { Text(tr("Models shown first in the model picker (space-separated)")) },
         )
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Button(onClick = { onSave(ProviderMenu.editBody(name, baseUrl, key, keyless, models, pr)) }) { Text(tr("Save")) }
+            Button(onClick = { onSave(ProviderMenu.editBody(baseUrl, key, keyless, models, pr)) }) { Text(tr("Save")) }
             OutlinedButton(onClick = onCancel) { Text(tr("Cancel")) }
         }
     }

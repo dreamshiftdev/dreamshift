@@ -51,6 +51,8 @@ export type AcpAgentSpec = {
   docs?: string;
   /** An API key the agent reads from this environment variable instead of a sign-in (KIRO_API_KEY, CURSOR_API_KEY, …). */
   keyEnv?: string;
+  /** Sign-in files under the home. The run-as wrapper copies only these for `--shared-from` (deploy/taskdesk-as). */
+  authFiles?: string[];
   /** `_meta` of a turn's session/new, session/load and session/resume (Grok: `yoloMode`, full access without asking for
    *  each tool). Never sent by a one-shot, which stays read only. */
   turnMeta?: Record<string, unknown>;
@@ -122,6 +124,7 @@ export const AGENTS: AcpAgentSpec[] = [
     hint: 'The open-source OpenCode agent with the providers you connect in it (opencode auth login).',
     docs: 'https://opencode.ai/docs/',
     limitMark: 'none',
+    authFiles: ['.local/share/opencode/auth.json'],
   },
   {
     id: 'cursor',
@@ -151,6 +154,7 @@ export const AGENTS: AcpAgentSpec[] = [
     docs: 'https://geminicli.com',
     keyEnv: 'GEMINI_API_KEY',
     limitMark: 'none',
+    authFiles: ['.gemini/oauth_creds.json'],
   },
   {
     id: 'github-copilot-cli',
@@ -183,6 +187,7 @@ export const AGENTS: AcpAgentSpec[] = [
     docs: 'https://x.ai/cli',
     keyEnv: 'XAI_API_KEY',
     limitMark: 'none',
+    authFiles: ['.grok/auth.json'],
   },
   {
     id: 'pi-acp',
@@ -242,6 +247,7 @@ export const AGENTS: AcpAgentSpec[] = [
     hint: 'Alibaba\'s Qwen Code agent: sign in with Qwen OAuth or an API key (start qwen).',
     docs: 'https://qwenlm.github.io/qwen-code-docs/en/users/overview',
     limitMark: 'none',
+    authFiles: ['.qwen/oauth_creds.json'],
   },
 ];
 
