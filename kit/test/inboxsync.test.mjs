@@ -1042,7 +1042,7 @@ test('parseUtcExpiry and googleToken: naive UTC expiry from google-auth refreshe
   `
   try {
     execFileSync(process.execPath, ['--input-type=module', '-e', script], {
-      env: { ...process.env, TZ: 'America/New_York', HOME: tmp, TASKDESK_KIT_HOME: kitDir },
+      env: { ...process.env, TZ: 'America/New_York', HOME: tmp, USERPROFILE: tmp, TASKDESK_KIT_HOME: kitDir },
       stdio: 'pipe',
     })
   } finally {
