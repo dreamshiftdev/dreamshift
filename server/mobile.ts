@@ -550,7 +550,10 @@ export function allowed(method: string, parts: string[]): boolean {
   if (parts[1] === 'onboarding' && parts.length === 2) return method === 'GET' || method === 'POST';
   if (parts[1] === 'setup-items') return (parts.length === 2 && method === 'GET') || (parts.length === 3 && method === 'POST');
   if (parts[1] === 'github' && parts[2] === 'login') return (parts.length === 3 && method === 'POST') || (parts.length === 4 && method === 'GET');
-  if (parts[1] === 'github' && parts[2] === 'app' && parts.length === 3) return method === 'GET';
+  // Settings › GitHub on the phone (the web's connector-github page): which GitHub App the sign-in goes through (read,
+  // the person's own app or back to Taskdesk Agents) and Sign out. Both changes refuse agents in routes/setup.ts.
+  if (parts[1] === 'github' && parts[2] === 'app' && parts.length === 3) return method === 'GET' || method === 'POST';
+  if (parts[1] === 'github' && parts[2] === 'logout' && parts.length === 3) return method === 'POST';
   // Settings › Memory (routes/memory.ts): the notes and the trash, one note, saving one (new or edited), forgetting one
   // (to the trash) and bringing it back, and the import of Claude Code's own memory. The mode goes through
   // /api/settings/personal. The route lets only the person (or their own agents) at their memory.
