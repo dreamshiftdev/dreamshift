@@ -59,4 +59,13 @@ class StackRuleTest {
             assertEquals(name, o["want"], got)
         }
     }
+
+    @Test
+    fun navigateWraps() {
+        val cards = listOf("a", "b", "c").map { StackCard(id = it, question = it, rev = 1, state = "open") }
+        assertEquals("b", Stacks.navigate(cards, "a", 1))
+        assertEquals("a", Stacks.navigate(cards, "c", 1))
+        assertEquals("c", Stacks.navigate(cards, "a", -1))
+        assertEquals("a", Stacks.navigate(cards, "b", -1))
+    }
 }
