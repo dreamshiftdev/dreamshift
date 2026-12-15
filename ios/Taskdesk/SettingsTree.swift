@@ -140,14 +140,13 @@ enum SettingsTree {
         static let thisDevice = "This device" // i18n-ignore
         static let fullWidth = "Chat full width on a wide screen" // i18n-ignore
         static let haptics = "Haptics" // i18n-ignore
-        static let quickLink = "Quick link" // i18n-ignore
         static let help = "Help" // i18n-ignore
         static let welcomeTour = "Welcome tour" // i18n-ignore
         static let privacy = "Privacy policy" // i18n-ignore
         static let groups = [
             Group(title: "", rows: [language, developer, clipboard]),
             Group(title: links, rows: [openLinks]),
-            Group(title: thisDevice, rows: [fullWidth, haptics, quickLink]),
+            Group(title: thisDevice, rows: [fullWidth, haptics]),
             Group(title: help, rows: [welcomeTour, privacy]),
         ]
     }

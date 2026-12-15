@@ -138,14 +138,13 @@ object SettingsTree {
         const val THIS_DEVICE = "This device"
         const val FULL_WIDTH = "Chat full width on a wide screen"
         const val HAPTICS = "Haptics"
-        const val QUICK_LINK = "Quick link"
         const val HELP = "Help"
         const val WELCOME_TOUR = "Welcome tour"
         const val PRIVACY = "Privacy policy"
         val groups = listOf(
             Group("", listOf(LANGUAGE, DEVELOPER, CLIPBOARD)),
             Group(LINKS, listOf(OPEN_LINKS)),
-            Group(THIS_DEVICE, listOf(FULL_WIDTH, HAPTICS, QUICK_LINK)),
+            Group(THIS_DEVICE, listOf(FULL_WIDTH, HAPTICS)),
             Group(HELP, listOf(WELCOME_TOUR, PRIVACY)),
         )
     }
