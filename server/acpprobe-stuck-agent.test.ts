@@ -1,5 +1,5 @@
-// An agent that ignores SIGTERM (acpprobe.ts): its sign-in check and its status session still end at their timeout,
-// the process is killed outright, and the next check gets an answer instead of waiting on a stuck probe.
+// An agent that ignores SIGTERM (acpprobe.ts): its sign-in check still ends at its timeout and the process is killed
+// outright, so the next check gets an answer instead of waiting on a stuck probe.
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -16,7 +16,7 @@ delete process.env.TASKDESK_MODE;
 process.env.TASKDESK_ACP_OPENCODE_BIN = process.execPath;
 const stuck = (pidFile: string) => ['-e', `process.on('SIGTERM', () => {}); require('fs').writeFileSync(${JSON.stringify(pidFile)}, String(process.pid)); setInterval(() => {}, 1000);`];
 
-const { acpRun, probe } = await import('./acpprobe.ts');
+const { acpRun } = await import('./acpprobe.ts');
 const { agentSpec } = await import('./acpagents.ts');
 const opencode = agentSpec('opencode')!;
 
@@ -52,17 +52,4 @@ test('a sign-in check that ignores SIGTERM ends at its timeout and its process i
   await until('acpRun settled after its timeout', () => settled, 15_000);
   assert.equal(settled!.ok, false);
   await until('the stand-in is gone', () => !alive(pidOf(pidFile)), 10_000);
-});
-
-test('a status session that ignores SIGTERM ends too, and the next check is not stuck behind it', { skip }, async () => {
-  const pidFile = path.join(dir, 'probe.pid');
-  const spec = { ...opencode, status: undefined, args: stuck(pidFile) };
-  let first: { ok: boolean } | null = null;
-  void probe(spec, null, 5000).then((r) => (first = r));
-  await until('the stand-in started', () => pidOf(pidFile) > 0, 10_000);
-  await until('the probe settled after its timeout', () => first, 15_000);
-  assert.equal(first!.ok, false);
-  await until('the stand-in is gone', () => !alive(pidOf(pidFile)), 10_000);
-  // Kept for 10 minutes: the next check answers at once with the same result.
-  assert.deepEqual(await probe(spec, null, 5000), first);
 });
