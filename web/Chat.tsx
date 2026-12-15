@@ -1188,29 +1188,29 @@ function ActivityRow({ ev, onOpenTask, taskId, events }: { ev: Ev<"activity">; o
 function OrchestratorNote({ ev }: { ev: Ev<"orchestrator"> }) {
   const tr = useT();
   const [open, setOpen] = useState(false);
+  // One short muted step line; the reason and the text only when opened.
   const label =
     ev.action === "continue"
-      ? tr("Orchestrator told the agent to go on")
+      ? tr("Orchestrator: went on")
       : ev.action === "answer"
         ? tr("Orchestrator answered for you")
-        : tr("Orchestrator: this needs you");
+        : tr("Orchestrator: needs you");
+  const more = !!(ev.reason || ev.text);
   return (
-    <Collapsible open={open} onOpenChange={setOpen} disabled={!ev.text} className={`orch ${ev.action}`}>
+    <Collapsible open={open} onOpenChange={setOpen} disabled={!more} className={`orch ${ev.action}`}>
       <CollapsibleTrigger className="orch-line">
         <I.orchestrator />
-        <span className="orch-words">
-          <span className="orch-label">{label}</span>
-          {ev.reason && <span className="orch-reason"> · {serverText(ev.reason)}</span>}
-        </span>
-        {ev.text && (
+        <span className="orch-label">{label}</span>
+        {more && (
           <span className={`chev ${open ? "down" : ""}`}>
             <I.chevron />
           </span>
         )}
       </CollapsibleTrigger>
-      {ev.text && (
-        <CollapsibleContent>
-          <Md text={ev.text} className="orch-text" />
+      {more && (
+        <CollapsibleContent className="orch-open">
+          {ev.reason && <span className="orch-reason">{serverText(ev.reason)}</span>}
+          {ev.text && <Md text={ev.text} />}
         </CollapsibleContent>
       )}
     </Collapsible>

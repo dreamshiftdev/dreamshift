@@ -103,9 +103,9 @@ export const DE_CHAT: Record<string, string> = {
   'This time has passed: pick another one in Remind me': 'Diese Zeit ist vorbei: wähle eine andere unter „Erinnern“',
   'Hides this task until {when}; then the agent goes on by itself': 'Blendet diese Aufgabe bis {when} aus; dann macht der Agent von selbst weiter',
   'Hides this task until {when}; then it comes back to Needs you': 'Blendet diese Aufgabe bis {when} aus; dann kommt sie zurück zu „Braucht dich“',
-  'Orchestrator told the agent to go on': 'Orchestrator hat den Agenten weitermachen lassen',
+  'Orchestrator: went on': 'Orchestrator: weitergemacht',
   'Orchestrator answered for you': 'Orchestrator hat für dich geantwortet',
-  'Orchestrator: this needs you': 'Orchestrator: das braucht dich',
+  'Orchestrator: needs you': 'Orchestrator: braucht dich',
 
   // Reactions, read aloud
   'Add a reaction': 'Reaktion hinzufügen',
