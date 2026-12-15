@@ -348,3 +348,11 @@ test('permissionCall names the call as Claude Code would; guardedPermission reje
   // A guard that fails lets the call run (as a failing hook does in Claude Code).
   assert.deepEqual(await guardedPermission(bash, async () => { throw new Error('x'); }), { outcome: { outcome: 'selected', optionId: 'yes' } });
 });
+
+test('guardedPermission allows a checked call once, so the next one is asked (and checked) again', async () => {
+  const opts = [{ optionId: 'always', kind: 'allow_always' }, { optionId: 'once', kind: 'allow_once' }, { optionId: 'no', kind: 'reject_once' }];
+  const bash = { options: opts, toolCall: { kind: 'execute', title: 'gh pr view 1', rawInput: { CommandLine: 'gh pr view 1' } } };
+  assert.deepEqual(await guardedPermission(bash, async () => null), { outcome: { outcome: 'selected', optionId: 'once' } });
+  // Only "always" offered: it is taken, the call is allowed.
+  assert.deepEqual(await guardedPermission({ ...bash, options: [{ optionId: 'always', kind: 'allow_always' }] }, async () => null), { outcome: { outcome: 'selected', optionId: 'always' } });
+});

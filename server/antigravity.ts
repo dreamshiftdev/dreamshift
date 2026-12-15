@@ -245,8 +245,18 @@ export async function guardedPermission(params: Record<string, unknown>, guard: 
       onBlock(call.tool, answer.block);
       return rejectPermission(params);
     }
+    // Allow this call only: an "allow always" would stop the agent from asking again for calls of the same kind, and
+    // the next one (a merge after a harmless gh call) would then skip the guard.
+    return allowOncePermission(params);
   }
   return allowPermission(params);
+}
+
+/** Allow one call: allow_once, else allow_always when the agent offers nothing else (pure). */
+export function allowOncePermission(params: Record<string, unknown>) {
+  const options = (Array.isArray(params.options) ? params.options : []) as { optionId?: string; kind?: string }[];
+  const pick = options.find((o) => o.kind === 'allow_once') ?? options.find((o) => o.kind === 'allow_always');
+  return pick?.optionId ? { outcome: { outcome: 'selected', optionId: pick.optionId } } : allowPermission(params);
 }
 
 /** A read-only session's answer to a permission request (the orchestrator, summaries, the status probe): reject once,
