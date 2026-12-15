@@ -510,7 +510,8 @@ export function allowed(method: string, parts: string[]): boolean {
   // with its own Touch ID (routes/mac.ts, macguard.ts setMacGuard, forgetMacPhone). The phone's own signed way to turn
   // the guard off is /api/vault/mac/unpair (vaultRoute).
   // Settings › Maintenance › Update settings: the update channel of a paired computer (the route refuses agents).
-  if (parts[1] === 'mac') return (parts.length === 2 && method === 'GET') || (parts.length === 3 && ['auto', 'closing', 'pairing', 'primary', 'unpair', 'guard', 'update-channel'].includes(parts[2]) && method === 'POST') || (parts.length === 4 && ((parts[2] === 'refused' && parts[3] === 'forget') || (parts[2] === 'guard' && parts[3] === 'forget')) && method === 'POST');
+  // Settings › Maintenance › Your computers › Update now (POST /api/mac/update; the route refuses agents).
+  if (parts[1] === 'mac') return (parts.length === 2 && method === 'GET') || (parts.length === 3 && ['auto', 'closing', 'pairing', 'primary', 'unpair', 'guard', 'update-channel', 'update'].includes(parts[2]) && method === 'POST') || (parts.length === 4 && ((parts[2] === 'refused' && parts[3] === 'forget') || (parts[2] === 'guard' && parts[3] === 'forget')) && method === 'POST');
   // The brief of a task that connects one service of the catalog (Settings › Connectors › Connect a service).
   // Connectors: the brief of a Connect, the person's connectors and a search of every catalog (read), add one (a
   // catalog name or a URL) and remove one, and the connectors per folder (read, save). The route refuses agents for
