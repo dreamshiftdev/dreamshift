@@ -226,7 +226,7 @@ test('probeAntigravity runs models before /usage sequentially and skips /usage o
     calls.push(args);
     inFlight++;
     maxInFlight = Math.max(maxInFlight, inFlight);
-    await new Promise((r) => setTimeout(r, 15));
+    await Promise.resolve();
     inFlight--;
     if (args[0] === 'models') {
       return { ok: true, out: 'Fetching available models...\ngemini-4-neon-high\tGemini 4 Neon (High)\n' };
