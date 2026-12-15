@@ -883,15 +883,5 @@
   "Linux computer": "Linux-Computer",
   "computer": "Computer",
   "Default": "Standard",
-  "Agents can no longer run anything on it": "Agenten können dort nichts mehr ausführen",
-  "This step only": "Nur dieser Schritt",
-  "All tasks, {time}": "Alle Aufgaben, {time}",
-  "Account": "Konto",
-  "Read and write": "Lesen und schreiben",
-  "Read only": "Nur lesen",
-  "SMS code": "SMS-Code",
-  "Payment": "Zahlung",
-  "One payment, Taskdesk presses pay": "Eine Zahlung, Taskdesk drückt auf Bezahlen",
-  "One payment": "Eine Zahlung",
-  "Run on your computer": "Auf deinem Computer ausführen"
+  "Agents can no longer run anything on it": "Agenten können dort nichts mehr ausführen"
 }

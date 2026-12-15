@@ -5,8 +5,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -65,7 +63,6 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import dev.taskdesk.mobile.secure.Crypto
 import dev.taskdesk.mobile.tr
 import dev.taskdesk.mobile.secure.LoginsKey
@@ -992,7 +989,6 @@ private fun MacActive(vm: VaultModel, r: MacGrant, now: Long) {
  * one at a time, with what it is, who asks and why: Approve (fingerprint, face or screen lock) and Deny. Later hides it
  * here; it stays on Settings › Connectors, Passwords or Your computer until it is decided or runs out.
  */
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun ApprovalPopup(vm: VaultModel) {
     val page by vm.page.collectAsState()
@@ -1030,31 +1026,39 @@ fun ApprovalPopup(vm: VaultModel) {
     }
     AlertDialog(
         onDismissRequest = {},
-        // The site (or account, or computer) first and biggest, since that is what the person checks; who asks and
-        // why stay small, how long and from where as chips (ios ApprovalPrompt).
+        title = { Text(item.title) },
         text = {
-            val f = approvalFace(item, window)
-            Column(Modifier.verticalScroll(rememberScrollState())) {
-                Text(f.kind, style = MaterialTheme.typography.labelMedium, color = if (f.danger) p.danger else p.inkMuted)
-                f.big?.takeIf { it.isNotEmpty() }?.let { Text(it, fontSize = 36.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 10.dp)) }
-                Text(f.headline, fontSize = if (f.big == null) 26.sp else 20.sp, lineHeight = if (f.big == null) 31.sp else 25.sp, fontWeight = FontWeight.Bold, maxLines = 3, modifier = Modifier.padding(top = if (f.big == null) 10.dp else 2.dp))
-                f.lines.forEach { Text(it, style = MaterialTheme.typography.bodySmall, color = p.inkMuted, modifier = Modifier.padding(top = 2.dp)) }
-                f.command?.let { Text(it, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodyMedium, maxLines = 6, modifier = Modifier.padding(top = 8.dp).fillMaxWidth().background(p.bubble, RoundedCornerShape(10.dp)).padding(10.dp)) }
-                Text(f.task, style = MaterialTheme.typography.bodyLarge, color = p.inkMuted, modifier = Modifier.padding(top = 6.dp))
-                if (f.reason.isNotBlank()) Text(f.reason, style = MaterialTheme.typography.bodyMedium, color = p.inkFaint, modifier = Modifier.padding(top = 8.dp))
-                if (f.chips.isNotEmpty() || f.source != null) {
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.padding(top = 14.dp)) {
-                        f.chips.forEachIndexed { n, c ->
-                            val red = f.danger && n == 0
-                            Text(c, style = MaterialTheme.typography.labelMedium, color = if (red) p.danger else p.inkMuted, modifier = Modifier.background(if (red) p.dangerSoft else p.bubble, RoundedCornerShape(7.dp)).padding(horizontal = 8.dp, vertical = 4.dp))
-                        }
-                        f.source?.let { Text("🔒 $it", style = MaterialTheme.typography.labelMedium, color = p.inkFaint, modifier = Modifier.padding(vertical = 4.dp)) } // i18n-ignore: an icon and a vault name
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                when (item) {
+                    is Pending.Mac -> {
+                        Text(item.g.scopeText, color = p.danger, style = MaterialTheme.typography.labelMedium)
+                        Text(item.g.reason, fontFamily = FontFamily.Monospace)
+                        if (window > 0) Text(tr("Opens every kind of access (commands, sessions, tools) for all tasks, not only this one."), color = p.danger, style = MaterialTheme.typography.bodySmall)
+                        Text("${item.g.taskTitle} · ${if (window == 0) tr("this step only") else tr("all tasks for {time}", "time" to Signed.windowText(window))}", style = MaterialTheme.typography.bodySmall, color = p.inkFaint) // i18n-ignore: its parts go through tr()
                     }
-                }
-                if (item is Pending.Login && Approve.loginCannotShow(item.g)) Text(tr("This change cannot be shown as it would be signed. Update Taskdesk on the server."), color = p.danger, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 10.dp))
-                if (item is Pending.Sms) {
-                    OutlinedTextField(code, { code = it; auto = false }, singleLine = true, label = { Text(tr("Code from the SMS")) }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.padding(top = 12.dp))
-                    if (auto) SmsConsent.newest(SmsConsent.seen(item.r.id))?.snippet?.let { Text(tr("From the SMS: “{text}”", "text" to it), style = MaterialTheme.typography.bodySmall, color = p.inkFaint) }
+                    is Pending.Login -> {
+                        val s = item.g.shown
+                        if (s != null && s.kind == "logins-change") Approve.changeLines(s).orEmpty().forEach { Text(it, style = MaterialTheme.typography.bodySmall) }
+                        else if (s != null) s.items.orEmpty().forEach { i ->
+                            val manager = item.page.vaults.firstOrNull { it.slug == i.vault }?.manager
+                            val title = if (Approve.repeatsSite(i.title, s.sites.orEmpty() + i.host)) null else i.label
+                            Text(listOfNotNull(title, s.vaultName(i.vault), Approve.managerName(manager)).joinToString(" · "), style = MaterialTheme.typography.bodySmall) // i18n-ignore: names joined
+                        }
+                        Text(s?.reason ?: item.g.reason)
+                        Text(s?.task ?: item.g.taskTitle, style = MaterialTheme.typography.bodySmall, color = p.inkFaint)
+                        if (Approve.loginCannotShow(item.g)) Text(tr("This change cannot be shown as it would be signed. Update Taskdesk on the server."), color = p.danger, style = MaterialTheme.typography.bodySmall)
+                    }
+                    is Pending.Connector -> {
+                        Text("${item.page.name(item.g.account)} · ${if (item.g.mode == "write") tr("READ AND WRITE") else tr("read only")}", color = if (item.g.mode == "write") p.danger else p.inkMuted, style = MaterialTheme.typography.labelMedium) // i18n-ignore: its parts go through tr()
+                        Text(item.g.reason)
+                        Text(tr("{task} · {n} min", "task" to item.g.taskTitle, "n" to item.g.minutes), style = MaterialTheme.typography.bodySmall, color = p.inkFaint)
+                    }
+                    is Pending.Sms -> {
+                        Text(item.r.reason)
+                        Text(item.r.taskTitle, style = MaterialTheme.typography.bodySmall, color = p.inkFaint)
+                        OutlinedTextField(code, { code = it; auto = false }, singleLine = true, label = { Text(tr("Code from the SMS")) }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
+                        if (auto) SmsConsent.newest(SmsConsent.seen(item.r.id))?.snippet?.let { Text(tr("From the SMS: “{text}”", "text" to it), style = MaterialTheme.typography.bodySmall, color = p.inkFaint) }
+                    }
                 }
                 r?.takeIf { it.first == item.id && !it.second.ok }?.let { Text(it.second.text, color = p.danger, style = MaterialTheme.typography.bodySmall) }
             }
@@ -1070,59 +1074,6 @@ fun ApprovalPopup(vm: VaultModel) {
             }
         },
     )
-}
-
-/** What the popup shows of a request (ios ApprovalFace): the site first, then who asks and why, the facts as chips. */
-private class ApprovalFace(
-    val kind: String,
-    val headline: String,
-    val task: String,
-    val reason: String,
-    val big: String? = null,
-    val command: String? = null,
-    val lines: List<String> = emptyList(),
-    val chips: List<String> = emptyList(),
-    val source: String? = null,
-    val danger: Boolean = false,
-)
-
-private fun approvalFace(item: Pending, window: Int): ApprovalFace = when (item) {
-    is Pending.Mac -> ApprovalFace(tr("Your computer"), tr("Run on your computer"), item.g.taskTitle, "", command = item.g.reason,
-        chips = listOf(if (window == 0) tr("This step only") else tr("All tasks, {time}", "time" to Signed.windowText(window)), item.g.scopeText), danger = true)
-    is Pending.Connector -> {
-        val write = item.g.mode == "write"
-        ApprovalFace(tr("Account"), item.page.name(item.g.account), item.g.taskTitle, item.g.reason,
-            chips = listOf(if (write) tr("Read and write") else tr("Read only"), "${item.g.minutes} min"), danger = write) // i18n-ignore: a number and its unit
-    }
-    is Pending.Sms -> ApprovalFace(tr("SMS code"), item.r.site, item.r.taskTitle, item.r.reason, chips = listOfNotNull(item.r.from?.let { tr("SMS from {sender}", "sender" to it) }))
-    is Pending.Login -> {
-        val g = item.g
-        val s = g.shown
-        val manager = { slug: String -> item.page.vaults.firstOrNull { it.slug == slug }?.manager }
-        if (s != null) {
-            val sites = s.sites.orEmpty()
-            val from = Approve.source(s.items.orEmpty().map { it.vault }.distinct().sorted().map { s.vaultName(it) to manager(it) })
-            val c = s.card
-            when {
-                s.kind == "logins-change" -> {
-                    val lines = Approve.changeLines(s).orEmpty()
-                    ApprovalFace(tr("Change in 1Password"), lines.firstOrNull() ?: tr("Change"), s.task, s.reason, lines = lines.drop(1))
-                }
-                c != null -> ApprovalFace(tr("Payment"), sites.joinToString(", "), s.task, s.reason, big = c.amount.ifEmpty { null },
-                    chips = listOf(if (c.submit) tr("One payment, Taskdesk presses pay") else tr("One payment"), s.items?.firstOrNull()?.label ?: tr("Card")), source = from, danger = true)
-                else -> ApprovalFace(tr("Login"), sites.joinToString(", "), s.task, s.reason,
-                    lines = s.items.orEmpty().filter { !Approve.repeatsSite(it.title, sites + it.host) }.map { it.label },
-                    chips = listOf(tr("{n} h", "n" to (s.minutes ?: 120) / 60)), source = from)
-            }
-        } else {
-            val card = g.kind == "card"
-            ApprovalFace(if (card) tr("Payment") else if (g.kind == "change") tr("Change in 1Password") else tr("Login"), g.sites.joinToString(", "), g.taskTitle, g.reason,
-                big = if (card) g.amount else null,
-                lines = g.items.filter { it.id != null && !Approve.repeatsSite(it.title, g.sites + it.host) }.map { it.title },
-                chips = listOf(if (card) tr("One payment") else tr("{n} h", "n" to g.minutes / 60)),
-                source = Approve.source(g.vaults.map { (g.vaultNames?.get(it) ?: it) to manager(it) }), danger = card)
-        }
-    }
 }
 
 /** A task's open approvals as a card in its chat (ios ApprovalsCard): its button brings the request to the popup. */

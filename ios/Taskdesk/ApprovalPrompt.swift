@@ -282,28 +282,16 @@ enum PendingApproval: Identifiable {
 }
 
 /// What the popup shows of a request: all of it from the request itself (for a login: from the signed text, the same
-/// text Face ID signs). The site (or account, or computer) comes first and biggest, since that is what the person
-/// checks; who asks and why stay small, and how long and from where as chips. No explanations the person has read
-/// before (who types the login, what the agent sees, which token opens).
+/// text Face ID signs).
 struct ApprovalFace {
     var symbol: String
-    /// The kind of request, the small word top left (Login, Payment, …).
     var kind: String
-    /// The site, account or computer: the biggest line.
     var headline: String
-    /// A payment's amount, shown above the site.
     var big: String?
-    /// A command on the computer, in a mono box under the headline.
-    var command: String?
-    /// The task that asks.
-    var task: String
-    var reason: String
-    /// Extra lines under the headline (a change's old → new, logins that do not just repeat the site).
     var lines: [String] = []
-    /// Short facts as chips: how long, read or write, which card; `danger` tints the first one.
-    var chips: [String] = []
-    /// Where a login comes from: vault and password manager.
-    var source: String?
+    var rows: [(String, String)] = []
+    var reason: String
+    var warning: String?
     var danger = false
     var cannot: String?
 
@@ -312,41 +300,42 @@ struct ApprovalFace {
         switch a {
         case .connector(let g, let page):
             let write = g.mode == "write"
-            return ApprovalFace(symbol: "lock.shield.fill", kind: tr("Account"), headline: page.name(g.account), task: g.taskTitle, reason: g.reason,
-                                chips: [write ? tr("Read and write") : tr("Read only"), "\(g.minutes) min"], danger: write)
+            return ApprovalFace(symbol: "lock.shield.fill", kind: tr("Protected account"), headline: page.name(g.account),
+                                rows: [(tr("Access"), write ? tr("Read and write") : tr("Read only")), (tr("Task"), g.taskTitle), (tr("Lasts"), "\(g.minutes) min")],
+                                reason: g.reason, warning: write ? tr("The agent can also send, change and delete.") : nil, danger: write)
         case .mac(let g):
             let window = MacGuardKey.window
-            return ApprovalFace(symbol: "laptopcomputer", kind: tr("Your computer"), headline: tr("Run on your computer"), command: g.reason, task: g.taskTitle, reason: "",
-                                chips: [window == 0 ? tr("This step only") : tr("All tasks, {time}", ["time": MacGuardKey.windowText(window)]), g.scopeText], danger: true)
+            return ApprovalFace(symbol: "laptopcomputer", kind: tr("Your computer"), headline: g.scopeText.prefix(1).uppercased() + g.scopeText.dropFirst(),
+                                rows: [(tr("Task"), g.taskTitle), (tr("Lasts"), window == 0 ? tr("This step only") : tr("All tasks, {time}", ["time": MacGuardKey.windowText(window)]))],
+                                reason: g.reason, danger: true)
         case .sms(let r):
-            return ApprovalFace(symbol: "message.fill", kind: tr("SMS code"), headline: r.site, task: r.taskTitle, reason: r.reason,
-                                chips: r.from.map { [tr("SMS from {sender}", ["sender": $0])] } ?? [])
+            return ApprovalFace(symbol: "message.fill", kind: tr("SMS code"), headline: r.site,
+                                rows: [(tr("Task"), r.taskTitle)] + (r.from.map { [(tr("SMS from"), $0)] } ?? []),
+                                reason: r.reason)
         case .login(let g, let page):
             var f: ApprovalFace
             if let s = g.shown {
                 let sites = (s.sites ?? []).joined(separator: ", ")
-                let from = ApprovalFace.source(Set((s.items ?? []).map(\.vault)).sorted().map { (s.vaultName($0), page.manager(of: $0)) })
                 if s.kind == "logins-change" {
                     let lines = ShownChange.lines(s) ?? []
-                    f = ApprovalFace(symbol: "square.and.pencil", kind: tr("Change in 1Password"), headline: lines.first ?? tr("Change"), task: s.task, reason: s.reason,
-                                     lines: Array(lines.dropFirst()))
+                    f = ApprovalFace(symbol: "square.and.pencil", kind: tr("Change in 1Password"), headline: lines.first ?? tr("Change"), lines: Array(lines.dropFirst()),
+                                     rows: [(tr("Task"), s.task)], reason: s.reason)
                 } else if let c = s.card {
-                    f = ApprovalFace(symbol: "creditcard.fill", kind: tr("Payment"), headline: sites, big: c.amount.isEmpty ? nil : c.amount, task: s.task, reason: s.reason,
-                                     chips: [c.submit ? tr("One payment, Taskdesk presses pay") : tr("One payment"), s.items?.first.map(itemLabel) ?? tr("Card")],
-                                     source: from, danger: true)
+                    f = ApprovalFace(symbol: "creditcard.fill", kind: tr("Payment"), headline: sites, big: c.amount.isEmpty ? nil : c.amount,
+                                     rows: [(tr("Card"), s.items?.first.map(itemLabel) ?? tr("Card")), (tr("Task"), s.task), (tr("Valid for"), c.submit ? tr("One payment, Taskdesk presses pay") : tr("One payment"))],
+                                     reason: s.reason, danger: true)
                 } else {
-                    f = ApprovalFace(symbol: "key.fill", kind: tr("Login"), headline: sites, task: s.task, reason: s.reason,
-                                     lines: (s.items ?? []).filter { !ApprovalFace.repeatsSite($0.title, hosts: (s.sites ?? []) + [$0.host]) }.map(itemLabel),
-                                     chips: [tr("{n} h", ["n": (s.minutes ?? 120) / 60])], source: from)
+                    f = ApprovalFace(symbol: "key.fill", kind: tr("Website login"), headline: sites,
+                                     lines: (s.items ?? []).map { ApprovalFace.itemLine(ApprovalFace.repeatsSite($0.title, hosts: (s.sites ?? []) + [$0.host]) ? nil : itemLabel($0), vault: s.vaultName($0.vault), manager: page.manager(of: $0.vault)) },
+                                     rows: [(tr("Task"), s.task), (tr("Lasts"), tr("{n} h, only these logins", ["n": (s.minutes ?? 120) / 60]))], reason: s.reason)
                 }
             } else {
                 let card = g.kind == "card"
-                let from = ApprovalFace.source(g.vaults.map { (g.vaultNames?[$0] ?? $0, page.manager(of: $0)) })
                 f = ApprovalFace(symbol: card ? "creditcard.fill" : g.kind == "change" ? "square.and.pencil" : "key.fill",
-                                 kind: card ? tr("Payment") : g.kind == "change" ? tr("Change in 1Password") : tr("Login"),
-                                 headline: g.sites.joined(separator: ", "), big: card ? g.amount : nil, task: g.taskTitle, reason: g.reason,
-                                 lines: g.items.filter { $0.id != nil && !ApprovalFace.repeatsSite($0.title, hosts: g.sites + [$0.host]) }.map(\.title),
-                                 chips: [card ? tr("One payment") : tr("{n} h", ["n": g.minutes / 60])], source: from, danger: card)
+                                 kind: card ? tr("Payment") : g.kind == "change" ? tr("Change in 1Password") : tr("Website login"),
+                                 headline: g.sites.joined(separator: ", "), big: card ? g.amount : nil,
+                                 lines: g.items.map { ApprovalFace.itemLine($0.id == nil ? tr("Any login for {host}", ["host": $0.host]) : ApprovalFace.repeatsSite($0.title, hosts: g.sites + [$0.host]) ? nil : $0.title, vault: g.vaultNames?[$0.vault] ?? $0.vault, manager: page.manager(of: $0.vault)) },
+                                 rows: [(tr("Task"), g.taskTitle), (tr("Lasts"), card ? tr("One payment") : "\(g.minutes / 60) h")], reason: g.reason, danger: card)
             }
             if ApproveActions.loginCannotShow(g) { f.cannot = tr("This change cannot be shown as it would be signed. Update Taskdesk on the server, then look again.") }
             return f
@@ -363,6 +352,11 @@ struct ApprovalFace {
             let name = (host.split(separator: ".").dropLast().last.map(String.init) ?? host).filter { $0.isLetter || $0.isNumber }
             return t == whole || t == name
         }
+    }
+
+    /// One login's line under the site: its title (left out when it only repeats the site), vault and password manager.
+    nonisolated static func itemLine(_ title: String?, vault: String, manager: String?) -> String {
+        [title, vault, managerName(manager)].compactMap { $0 }.joined(separator: " · ")
     }
 
     /// "Work · 1Password": each vault once, with its password manager when known.
@@ -499,40 +493,46 @@ struct ApprovalPrompt: View {
         let f = ApprovalFace.of(a)
         return VStack(spacing: 0) {
             HStack {
-                Label(f.kind, systemImage: f.symbol).font(.footnote.weight(.semibold)).foregroundStyle(f.danger ? Palette.danger : Palette.inkMuted)
+                Label(tr("Taskdesk approval"), systemImage: "checkmark.shield.fill").font(.footnote.weight(.semibold)).foregroundStyle(Palette.inkMuted)
                 Spacer()
                 if count > 1 { Text(tr("1 of {n}", ["n": count])).font(.footnote.monospacedDigit()).foregroundStyle(Palette.inkFaint) }
                 Button(tr("Later")) { center.putOff(a.id) }.font(.footnote.weight(.semibold)).padding(.leading, 10).disabled(busy)
             }
             .padding(.horizontal, 20).padding(.top, 10)
 
-            // The site first and biggest (what the person checks), then who asks, why, and the facts as chips.
             ScrollView {
-                VStack(alignment: .leading, spacing: 0) {
-                    if let big = f.big, !big.isEmpty {
-                        Text(big).font(.system(size: 40, weight: .bold).monospacedDigit()).padding(.top, 12)
+                VStack(spacing: 14) {
+                    ZStack {
+                        Circle().fill(f.danger ? Palette.dangerSoft : Palette.infoSoft).frame(width: 72, height: 72)
+                        Image(systemName: f.symbol).font(.system(size: 30, weight: .semibold)).foregroundStyle(f.danger ? Palette.danger : Palette.info)
                     }
-                    Text(f.headline).font(.system(size: f.big == nil ? 28 : 22, weight: .bold)).lineLimit(3)
-                        .padding(.top, f.big == nil ? 14 : 2)
-                    ForEach(Array(f.lines.enumerated()), id: \.offset) { _, l in
-                        Text(l).font(.subheadline).foregroundStyle(Palette.inkMuted).padding(.top, 2)
+                    .padding(.top, 14)
+                    VStack(spacing: 4) {
+                        Text(f.kind.uppercased()).font(.caption.weight(.bold)).tracking(0.8).foregroundStyle(Palette.inkFaint)
+                        if let big = f.big, !big.isEmpty { Text(big).font(.system(size: 40, weight: .bold).monospacedDigit()) }
+                        Text(f.headline).font(f.big == nil ? .title2.weight(.bold) : .headline).multilineTextAlignment(.center)
+                            .lineLimit(a.isMac ? 6 : 3).fontDesign(a.isMac ? .monospaced : .default)
+                        ForEach(Array(f.lines.enumerated()), id: \.offset) { _, l in
+                            Text(l).font(.subheadline).foregroundStyle(Palette.inkMuted).multilineTextAlignment(.center)
+                        }
                     }
-                    if let c = f.command {
-                        Text(c).font(.system(.subheadline, design: .monospaced)).lineLimit(6)
-                            .frame(maxWidth: .infinity, alignment: .leading).padding(10)
-                            .background(Palette.bubble, in: RoundedRectangle(cornerRadius: 10, style: .continuous)).padding(.top, 8)
+                    Text(f.reason).font(.body).multilineTextAlignment(.center).frame(maxWidth: .infinity)
+                        .padding(12).background(Palette.bubble, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                    VStack(spacing: 0) {
+                        ForEach(Array(f.rows.enumerated()), id: \.offset) { n, row in
+                            HStack(alignment: .firstTextBaseline) {
+                                Text(row.0).foregroundStyle(Palette.inkMuted)
+                                Spacer(minLength: 16)
+                                Text(row.1).multilineTextAlignment(.trailing).fontWeight(.medium)
+                            }
+                            .font(.subheadline).padding(.vertical, 8)
+                            if n < f.rows.count - 1 { Divider() }
+                        }
                     }
-                    Text(f.task).font(.body).foregroundStyle(Palette.inkMuted).padding(.top, 6)
-                    if !f.reason.isEmpty {
-                        Text(f.reason).font(.subheadline).foregroundStyle(Palette.inkFaint).padding(.top, 8)
-                    }
-                    if !f.chips.isEmpty || f.source != nil {
-                        WrapChips(chips: f.chips.filter { !$0.isEmpty }, source: f.source, danger: f.danger).padding(.top, 14)
-                    }
-                    if let c = f.cannot { Text(c).font(.footnote).foregroundStyle(Palette.danger).padding(.top, 10) }
-                    if case .sms = a { smsField.padding(.top, 14) }
+                    if let w = f.warning { Label(w, systemImage: "exclamationmark.triangle.fill").font(.footnote).foregroundStyle(f.danger ? Palette.danger : .orange) }
+                    if let c = f.cannot { Text(c).font(.footnote).foregroundStyle(Palette.danger) }
+                    if case .sms = a { smsField }
                 }
-                .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.horizontal, 20)
             }
             .scrollBounceBehavior(.basedOnSize)
@@ -614,56 +614,6 @@ struct ApprovalPrompt: View {
         defer { busy = false }
         let failed = await ApproveActions.deny(api: API(pairing: pairing), path: a.path)
         center.finished(a.id, failed ?? (true, tr("The agent is told.")), denied: failed == nil)
-    }
-}
-
-/// The popup's facts as small chips in a row that wraps: the first one tinted for a payment, a command or writing,
-/// the source (vault · password manager) last and quiet.
-private struct WrapChips: View {
-    var chips: [String]
-    var source: String?
-    var danger: Bool
-
-    var body: some View {
-        FlowRow(spacing: 6) {
-            ForEach(Array(chips.enumerated()), id: \.offset) { n, c in
-                Text(c).font(.footnote.weight(.medium)).padding(.horizontal, 8).padding(.vertical, 4)
-                    .foregroundStyle(danger && n == 0 ? Palette.danger : Palette.inkMuted)
-                    .background(danger && n == 0 ? Palette.dangerSoft : Palette.bubble, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
-            }
-            if let s = source {
-                Label(s, systemImage: "lock.fill").font(.footnote).foregroundStyle(Palette.inkFaint).padding(.vertical, 4)
-            }
-        }
-    }
-}
-
-/// Lays its children out left to right and wraps to a new line when the width runs out.
-private struct FlowRow: Layout {
-    var spacing: CGFloat
-
-    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
-        let width = proposal.width ?? .infinity
-        var x: CGFloat = 0, y: CGFloat = 0, line: CGFloat = 0, widest: CGFloat = 0
-        for v in subviews {
-            let s = v.sizeThatFits(ProposedViewSize(width: width, height: nil))
-            if x > 0, x + s.width > width { y += line + spacing; x = 0; line = 0 }
-            x += s.width + spacing
-            line = max(line, s.height)
-            widest = max(widest, x - spacing)
-        }
-        return CGSize(width: min(widest, width), height: y + line)
-    }
-
-    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
-        var x = bounds.minX, y = bounds.minY, line: CGFloat = 0
-        for v in subviews {
-            let s = v.sizeThatFits(ProposedViewSize(width: bounds.width, height: nil))
-            if x > bounds.minX, x + s.width > bounds.maxX { y += line + spacing; x = bounds.minX; line = 0 }
-            v.place(at: CGPoint(x: x, y: y), proposal: ProposedViewSize(width: min(s.width, bounds.width), height: s.height))
-            x += s.width + spacing
-            line = max(line, s.height)
-        }
     }
 }
 

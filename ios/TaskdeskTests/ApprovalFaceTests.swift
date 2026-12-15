@@ -21,4 +21,9 @@ final class ApprovalFaceTests: XCTestCase {
         XCTAssertEqual(ApprovalFace.source([("Old", nil)]), "Old")
         XCTAssertNil(ApprovalFace.source([]))
     }
+
+    func testItemLineLeavesOutARepeatedTitle() {
+        XCTAssertEqual(ApprovalFace.itemLine(nil, vault: "Work", manager: "onepassword"), "Work · 1Password")
+        XCTAssertEqual(ApprovalFace.itemLine("Admin", vault: "Work", manager: nil), "Admin · Work")
+    }
 }
