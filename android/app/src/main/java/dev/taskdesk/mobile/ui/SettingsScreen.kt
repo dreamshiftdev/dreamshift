@@ -61,8 +61,6 @@ class SettingsActions(
     val autoNext: (Boolean) -> Unit,
     val workingChip: (Boolean) -> Unit,
     val voice: (Boolean) -> Unit,
-    /** Settings › Chats › Steps in the chat: the person's choice (TurnFold.kt); the page reads the mode from Me.chatSteps. */
-    val setChatSteps: (String) -> Unit = {},
     val refreshUsage: () -> Unit,
     val unpair: () -> Unit,
     val reportBug: () -> Unit = {},
@@ -156,6 +154,8 @@ fun SettingsScreen(
     pairing: Pairing? = null,
     /** Your computer's connection (the row's hint); null: not known. */
     computerOnline: Boolean? = null,
+    /** False until the first usage load answered: AI models shows a skeleton until then. */
+    usageLoaded: Boolean = true,
 ) {
     val demo = pairing?.isDemo ?: server.contains(dev.taskdesk.mobile.Demo.HOST)
     var serverState by remember { mutableStateOf<ServerState?>(null) }
@@ -182,7 +182,7 @@ fun SettingsScreen(
             "voice" -> VoicePage(me, serverState?.isServer ?: (me?.multiplayer == true), offline, actions, close)
             "app" -> AppPage(offline, demo, actions, close)
             "keybindings" -> KeybindingsPage(close)
-            "accounts" -> AiModelsPage(me, accounts, providers, offline, usageRefreshing, actions, close)
+            "accounts" -> AiModelsPage(me, accounts, providers, offline, usageRefreshing, actions, close, loaded = usageLoaded)
             "care" -> CarePage(
                 actions.loadCare, actions.setCare, offline, bugReports, actions.reportBug,
                 showBugs = { SettingsNav.page = "care/bugs" },
@@ -330,7 +330,7 @@ internal fun Plain(text: String) {
 
 /** A row that opens something: its title, a short state on the right (`value`) and a chevron. */
 @Composable
-internal fun SettingsRow(title: String, value: String? = null, danger: Boolean = false, chevron: Boolean = true, enabled: Boolean = true, onClick: () -> Unit) {
+internal fun SettingsRow(title: String, value: String? = null, danger: Boolean = false, chevron: Boolean = true, enabled: Boolean = true, loading: Boolean = false, onClick: () -> Unit) {
     val p = LocalPalette.current
     Row(
         Modifier.fillMaxWidth().clickable(enabled = enabled, onClick = onClick).padding(start = 16.dp, end = 12.dp, top = 14.dp, bottom = 14.dp),
@@ -339,7 +339,7 @@ internal fun SettingsRow(title: String, value: String? = null, danger: Boolean =
         Text(title, color = if (danger) p.danger else if (enabled) p.ink else p.inkFaint, modifier = if (value == null) Modifier.weight(1f) else Modifier)
         if (value != null) Text(
             value, style = MaterialTheme.typography.bodySmall, color = p.inkFaint, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.End,
-            modifier = Modifier.weight(1f).padding(start = 12.dp),
+            modifier = Modifier.weight(1f).padding(start = 12.dp).shimmer(loading),
         )
         if (chevron) Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = p.inkFaint, modifier = Modifier.padding(start = 4.dp).size(20.dp))
     }
@@ -359,11 +359,11 @@ internal fun SwitchRow(title: String, sub: String?, on: Boolean, enabled: Boolea
 
 /** A line that only says how something is (no action). */
 @Composable
-internal fun InfoRow(title: String, value: String) {
+internal fun InfoRow(title: String, value: String, loading: Boolean = false) {
     val p = LocalPalette.current
     Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
         Text(title, color = p.ink, modifier = Modifier.padding(end = 12.dp))
-        Text(value, style = MaterialTheme.typography.bodySmall, color = p.inkFaint, modifier = Modifier.weight(1f), textAlign = TextAlign.End)
+        Text(value, style = MaterialTheme.typography.bodySmall, color = p.inkFaint, modifier = Modifier.weight(1f).shimmer(loading), textAlign = TextAlign.End)
     }
 }
 

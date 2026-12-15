@@ -154,22 +154,45 @@ struct KeyCommands: View {
     let run: (String, Int) -> Void
     @ObservedObject private var kb = HardwareKeyboard.shared
 
+    private struct Entry: Identifiable {
+        let id: String
+        let action: String
+        let title: String
+        let press: String
+    }
+
+    private var entries: [Entry] {
+        PhoneKeys.all
+            .filter { ids.contains($0.id) }
+            .flatMap { k in
+                let label = tr(k.label)
+                return k.keys
+                    .filter { !except.contains($0) }
+                    .map { press in
+                        let title = k.id == "cards.pick" ? "\(label) \(press)" : label
+                        return Entry(id: "\(k.id):\(press)", action: k.id, title: title, press: press)
+                    }
+            }
+    }
+
     var body: some View {
         Group {
-            ForEach(PhoneKeys.all.filter { ids.contains($0.id) }, id: \.id) { k in
-                ForEach(k.keys.filter { !except.contains($0) }, id: \.self) { press in
-                    Button(k.id == "cards.pick" ? tr(k.label) + " " + press : tr(k.label)) {
-                        guard PhoneKeys.match(press, typing: kb.typing) == k.id else { return }
-                        kb.used(k.id)
-                        run(k.id, Int(press) ?? 0)
-                    }
-                    .keyboardShortcut(PhoneKeys.shortcut(press))
-                    // Typing: a plain key is a letter for the text field, never ours.
-                    .disabled(kb.typing && !press.hasPrefix("⌘"))
-                }
+            ForEach(entries) { entry in
+                keyButton(entry)
             }
         }
         .opacity(0).allowsHitTesting(false).accessibilityHidden(true)
+    }
+
+    private func keyButton(_ entry: Entry) -> some View {
+        Button(entry.title) {
+            guard PhoneKeys.match(entry.press, typing: kb.typing) == entry.action else { return }
+            kb.used(entry.action)
+            run(entry.action, Int(entry.press) ?? 0)
+        }
+        .keyboardShortcut(PhoneKeys.shortcut(entry.press))
+        // Typing: a plain key is a letter for the text field, never ours.
+        .disabled(kb.typing && !entry.press.hasPrefix("⌘"))
     }
 }
 

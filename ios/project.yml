@@ -127,6 +127,7 @@ targets:
       - Taskdesk/Sealing.swift
       - Taskdesk/PasswordShared.swift
       - Taskdesk/Passkeys.swift
+      - Taskdesk/Loading.swift  # the one loading look (shimmer), system colours and tr() only
       - Taskdesk/I18n.swift  # tr(): the app's language, without the App Group: the phone's own language (L10n)
       - path: Taskdesk/i18n  # the German (i18n-de-*.json), copied flat into the extension's bundle like the app's
         buildPhase: resources
@@ -219,8 +220,6 @@ targets:
       - path: ../web/toolgroup.cases.json  # the chat's step groups, the same cases as web/toolgroup.test.ts
         buildPhase: resources
       - path: ../web/toolargs.cases.json  # the lines of an opened step, the same cases as web/toolitem.test.ts
-        buildPhase: resources
-      - path: ../web/turnfold.cases.json  # the fold of finished turns, the same cases as web/turnfold.test.ts
         buildPhase: resources
       - path: ../web/quote.cases.json  # reply quotes, the same cases as web/quote.test.ts
         buildPhase: resources
