@@ -5,7 +5,7 @@ import { AUTO_MODEL, AUTO_PROVIDER, isAuto } from '../modelroute.ts';
 import os from 'node:os';
 import type { Router } from './router.ts';
 import { DEMO, DEMO_CONNECTIONS, DEMO_LOGIN, allowedOrigin, json, readBody, route } from './router.ts';
-import { noteProviderStatus, providerLimitedUntil, resumeAfterSignIn, resumeLimited, resumeOnServerAccount } from '../runner.ts';
+import { googleVerificationAt, noteProviderStatus, providerLimitedUntil, resumeAfterSignIn, resumeLimited, resumeOnServerAccount } from '../runner.ts';
 import { agentSpec } from '../acpagents.ts';
 import { type Provider, type ProviderStatus, KINDS, accountsOf, orderedAccountsOf, shownProviders, baseIdOf, accountOf as providerAccount, addProvider, allModels, catalogExisting, demoPending, demoSignIn, getProvider, providerCatalog, providerModels, keyCommand, listProviders, providerEmail, providerStatus, refreshSignInModels, removeProvider, updateProvider } from '../providers.ts';
 import { forgetProbe, openAgent } from '../acpprobe.ts';
@@ -92,6 +92,7 @@ function completedLogin(p: Provider, person?: string | null) {
 }
 
 const withLimit = (st: ProviderStatus, person: string | null | undefined): ProviderStatus => {
+  if (st.ready && googleVerificationAt(st, person ?? null)) st = { ...st, ready: false, status: 'Verify your Google account to continue.' };
   // A shared credential's limit is stored on its source, so every member who uses it is blocked together.
   const who = st.limitOn ?? person ?? null;
   noteProviderStatus(who, st);

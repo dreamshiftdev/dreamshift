@@ -31,6 +31,7 @@ import { listPlaces } from '../places.ts';
 import { securityDone, serverSecurity } from '../serversecurity.ts';
 import { linkedServer } from '../linkedserver.ts';
 import { macGuardShown, macStatus } from '../macchannel.ts';
+import { computerLabel } from '../../web/device.ts';
 import { phoneSeen, phonesOf } from '../push.ts';
 import { summary, whatsappAvailable } from '../whatsapp.ts';
 import { vaultsOf } from '../sitelogins.ts';
@@ -125,7 +126,7 @@ async function detect(ctx: Ctx): Promise<Partial<Record<ItemId, Detected>>> {
     const sec = serverSecurity();
     out.security = !sec.installed ? { ok: false, na: 'Comes with the next server update' } : securityDone(sec) ? { ok: true, detail: `Firewall on, SSH ${sec.ssh === 'private' ? 'only over the private network' : sec.ssh === 'public' ? 'public with keys only' : 'off'}` } : { ok: false };
     const mac = macStatus(person);
-    out.mac = mac.online ? { ok: true, detail: 'Online' } : mac.macs.length || macGuardShown(person) ? { ok: true, detail: 'Paired, offline now' } : mac.pending ? { ok: false, detail: `${mac.pending.hostName ?? mac.pending.name} waits for your OK (⇧D)` } : { ok: false };
+    out.mac = mac.online ? { ok: true, detail: 'Online' } : mac.macs.length || macGuardShown(person) ? { ok: true, detail: 'Paired, offline now' } : mac.pending ? { ok: false, detail: `${computerLabel(mac.pending)} waits for your OK (⇧D)` } : { ok: false };
     // Computer use on the person's computer (a yes in the tour comes back here as an open item the agent installs).
     out.cua = serverCuaState({ allowed: getSettings(ctx.person ?? null).features.computerUse === true, computer: mac.macs.length > 0, cua: mac.macs.some((m) => m.online && !!m.info?.caps.includes('cua')) });
   } else {

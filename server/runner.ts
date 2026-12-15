@@ -98,7 +98,7 @@ import { MAC_PLACE, macAgentProblem, macCwd, macPlace, macSpawner, prepareMacFol
 import { highMemoryPressure, MEMORY_WAIT, busyReason, decide, macRoom, placementDeps, serverNeed, startLoadSampler, waitText, type Decision as PlaceDecision } from './placement.ts';
 import { Codex, type ThreadEvent, type ThreadOptions } from '@openai/codex-sdk';
 import { spawn, type ChildProcess } from 'node:child_process';
-import { Acp, Updates, GOOGLE_VERIFICATION, agyBin, allowPermission, guardedPermission, googleModels, bridgeServer, BRIDGE, rejectPermission, type AcpChild, type AcpPromptResult } from './antigravity.ts';
+import { Acp, Updates, GOOGLE_VERIFICATION, agyLoginArgs, agyBin, allowPermission, guardedPermission, googleModels, bridgeServer, BRIDGE, rejectPermission, type AcpChild, type AcpPromptResult } from './antigravity.ts';
 import { agentSpec, wrapperMode, antigravityModel, fullAccessCalls, lowReasoningCalls, modelCall, readOnlyCalls, resumeWay, sessionModels, traitCalls, withConfig, withInstructions, type AcpAgentSpec, type AcpCall, type AcpSession } from './acpagents.ts';
 import { acpSpawn, remember } from './acpprobe.ts';
 import { type Provider, KINDS, accountOf, baseIdOf, orderedAccountsOf, agentKeyEnv, cannotRunText, claudeCannotRun, refusedModel, codexAccountEnv, agyRun, needsKey, providerStatus, providerModels, loginCommandsOf, signedInQuiet, tierModelsFor, claudeEnv, claudeSettings, codexBin, codexCli, credentialToUse, elsewhereProblem, engineOf, getProvider, runsElsewhere, listProviders, ownerSession, portableSession, readKey, readKeyFor, readSharedKeyFor } from './providers.ts';
@@ -162,6 +162,7 @@ type TurnOutcome = {
   aborted: boolean;
   /** Codex reported a 401 (signed out) in its event stream: its stderr then holds only transport errors. */
   codexSignedOut?: boolean;
+  googleVerification?: boolean;
   /** The turn could not start on its place (another machine's setup: the agent not installed or signed in there): no
    *  provider fault, so no usage limit, no provider retry and no move. */
   placeSetup?: boolean;
@@ -1873,6 +1874,7 @@ async function runTurn(task0: Task, text: string, mode: Mode, by: UserBy, askId?
     limitLogin: null,
     limitNoModel: null,
     limitSignedOut: null,
+    googleVerificationAt: null,
     limitFailed: null,
     limitRemoved: null,
     ...(explain || waitsWhileRun(task.id, by) ? {} : { status: mode === 'continue' ? 'working' : 'input', pending: mode === 'continue' ? null : 'reply', lastMode: mode }),
@@ -3797,6 +3799,7 @@ async function acpTurnEnd(task: Task, run: Run, provider: Provider, flavor: AcpF
       run.outcome.placeSetup = true;
       run.outcome.error = `${provider.name} is not ${signedOut ? 'signed in' : 'installed'} on ${place.name}. Install it and sign in on that computer, then press Resume, or move this task to ${hubName()} (⌘K → Run this task on…).`;
     } else if (signedOut) {
+      run.outcome.googleVerification = flavor === AGY && GOOGLE_VERIFICATION.test(text);
       // An incognito box holds no sign-in of the person (only Antigravity's copy): an agent there needs its API key.
       const keyOnly = task.incognito && flavor.spec?.keyEnv;
       run.outcome.error = keyOnly ? `${provider.name} is not signed in for this incognito task: its sign-in stays out of the box, so it runs there only with an API key (⇧A → ${provider.name} → API key).` : agySignedOut(provider, ownerName(task));
@@ -4715,7 +4718,7 @@ async function settleTurn(taskId: string, run: Run) {
     }
     const noModel = noAccount || !!failure?.noModel;
     addEvent(taskId, { kind: 'status', text: noModel ? outcome.limit.text : `${outcome.limit.text} Switch the account or provider (⇧A) to go on.` });
-    updateTask(taskId, { status: 'input', pending: 'limit', limitResetsAt: outcome.limit.resetsAt, limitLogin: loginFailed && !noModel, limitNoModel: noModel, limitSignedOut: !!outcome.limit.signedOut && !noModel });
+    updateTask(taskId, { status: 'input', pending: 'limit', limitResetsAt: outcome.limit.resetsAt, limitLogin: loginFailed && !noModel, limitNoModel: noModel, limitSignedOut: !!outcome.limit.signedOut && !noModel, googleVerificationAt: outcome.googleVerification && !noModel && !task.incognito ? Date.now() : null });
     run.keepFresh = true;
     goOn();
     // Capture a pending verification now, even if it finishes before the next timer tick.
@@ -6578,8 +6581,8 @@ export function whileWorked(t: Pick<Task, 'workflow' | 'owner'>, queued: string[
 }
 
 /** A completed sign-in and fresh status check for this exact account. A quota stop or a person's card stays put. */
-export function resumeAfterSignIn(p: Provider, person: string | null, usage?: { pct: number; resetsAt?: number | null }[]) {
-  if (exhaustedUntil(usage) !== null) return;
+export function resumeAfterSignIn(p: Provider, person: string | null, usage?: { pct: number; resetsAt?: number | null }[], verifiedThrough = 0) {
+  if (exhaustedUntil(usage) !== null || googleVerificationAt(p, person) > verifiedThrough) return;
   // The stop is stored on the credential that failed. For a shared sign-in that is the source, not the viewer.
   for (const id of new Set([person, accountSource(p, person)])) {
     if (!signedOutLimits.limited(id, p.id)) continue;
@@ -6589,7 +6592,7 @@ export function resumeAfterSignIn(p: Provider, person: string | null, usage?: { 
   for (const t of listTasks()) {
     if ((t.owner ?? null) !== person || (t.provider || 'claude') !== p.id || t.status !== 'input' || t.pending !== 'limit') continue;
     if (!(t.limitSignedOut || t.limitLogin) || running.has(t.id) || !fitsTask(p, t) || t.incognito) continue;
-    updateTask(t.id, { limitSignedOut: null, limitLogin: null, limitResetsAt: null });
+    updateTask(t.id, { limitSignedOut: null, googleVerificationAt: null, limitLogin: null, limitResetsAt: null });
     void send(t.id, 'The account is signed in again. Continue where you stopped.', 'continue', 'system');
   }
 }
@@ -6754,7 +6757,26 @@ export function fireReminders(now = Date.now(), deliver: typeof send = send) {
 // successful one before retrying: some CLIs still report ready while a model call rejects their login.
 const failedSignInChecks = new Set<string>();
 const logSignInCheckError = (e: unknown) => console.warn('Sign-in check failed', (e as Error).message);
-export async function checkWaitingSignIns(probe: (p: Provider, person: string | null) => Promise<Pick<Awaited<ReturnType<typeof providerStatus>>, 'ready' | 'sharedFrom' | 'usage'>> = providerStatus) {
+export function googleVerificationAt(p: Provider, person: string | null) {
+  if (p.kind !== 'antigravity') return 0;
+  let latest = 0;
+  for (const t of listTasks()) {
+    if (t.provider === p.id && (t.owner ?? null) === person && t.limitSignedOut && t.status === 'input' && t.pending === 'limit' && !t.incognito && fitsTask(p, t))
+      latest = Math.max(latest, t.googleVerificationAt ?? 0);
+  }
+  return latest;
+}
+
+// Only an explicit Google verification challenge warrants a model check. Reuse the sign-in
+// prompt, never a task message or an API key. Back off while the challenge remains open.
+async function confirmGoogle(p: Provider, person: string | null) {
+  if (agentKeyEnv(p, person)) return false;
+  const r = await agyRun(agyLoginArgs, person, 25_000, undefined, accountOf(p));
+  return r.ok && !GOOGLE_VERIFICATION.test(r.out) && /^Signed in to Antigravity\.\s*$/m.test(r.out);
+}
+const verificationAttempts = new Map<string, { at: number; next: number; delay: number }>();
+const checkingSignIns = new Set<string>();
+export async function checkWaitingSignIns(probe: (p: Provider, person: string | null) => Promise<Pick<Awaited<ReturnType<typeof providerStatus>>, 'ready' | 'sharedFrom' | 'usage'>> = providerStatus, confirm = confirmGoogle) {
   const waiting = new Map<string, { provider: Provider; person: string | null }>();
   for (const t of listTasks()) {
     if (!t.limitSignedOut || t.status !== 'input' || t.pending !== 'limit' || t.incognito || running.has(t.id)) continue;
@@ -6764,11 +6786,30 @@ export async function checkWaitingSignIns(probe: (p: Provider, person: string | 
     waiting.set(JSON.stringify([person, provider.id]), { person, provider });
   }
   for (const key of failedSignInChecks) if (!waiting.has(key)) failedSignInChecks.delete(key);
+  for (const key of verificationAttempts.keys()) if (!waiting.has(key)) verificationAttempts.delete(key);
   await Promise.all([...waiting].map(async ([key, { person, provider }]) => {
-    const st = await probe(provider, person);
-    if (!st.ready || st.sharedFrom) failedSignInChecks.add(key);
-    else if (exhaustedUntil(st.usage) === null && failedSignInChecks.delete(key)) {
-      asPerson(person, () => resumeAfterSignIn(provider, person, st.usage));
+    if (checkingSignIns.has(key)) return;
+    checkingSignIns.add(key);
+    try {
+      const at = googleVerificationAt(provider, person);
+      const old = verificationAttempts.get(key);
+      if (at && old?.at === at && Date.now() < old.next) return;
+      const st = await probe(provider, person);
+      if (!st.ready || st.sharedFrom) {
+        failedSignInChecks.add(key);
+        return;
+      }
+      if (exhaustedUntil(st.usage) !== null) return;
+      if (at) {
+        const delay = old?.at === at ? Math.min(old.delay * 2, 300_000) : 30_000;
+        verificationAttempts.set(key, { at, next: Date.now() + delay, delay });
+        if (!(await confirm(provider, person)) || googleVerificationAt(provider, person) !== at) return;
+      } else if (!failedSignInChecks.has(key)) return;
+      failedSignInChecks.delete(key);
+      verificationAttempts.delete(key);
+      asPerson(person, () => resumeAfterSignIn(provider, person, st.usage, at));
+    } finally {
+      checkingSignIns.delete(key);
     }
   }));
 }
