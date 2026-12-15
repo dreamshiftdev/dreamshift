@@ -19,6 +19,11 @@ final class Push: NSObject, ObservableObject {
     @Published var approveNow: String?
     /// A tap on a Mac guard request: open Settings › Your Mac.
     @Published var openMac = false
+    /// A tap on "Link <computer> again" (the security switch's last step, routes/passwords.ts switch-phone): Your
+    /// computer opens and starts linking at once (MacView takes it back to false).
+    @Published var relinkNow = false
+    /// When the app last opened Your computer by itself for a computer to link again (at most every 10 minutes).
+    private var relinkAskedAt: Date?
     /// A tap on a to-do reminder: open the To-dos list.
     @Published var openTodos = false
     /// A priority task's card came in while the app is open (`priority: true` in the push): the list loads again at
@@ -194,7 +199,13 @@ final class Push: NSObject, ObservableObject {
         guard ApprovalCenter.shared.shown.isEmpty, let data = ApprovalCenter.shared.vault,
               let o = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return }
         let logins = o["logins"] as? [String: Any]
-        if logins?["macToAdd"] is [String: Any] && MacGuardKey.pairedLoginsKey != nil { openMac = true }
+        if logins?["macToAdd"] is [String: Any] && MacGuardKey.pairedLoginsKey != nil { openMac = true; return }
+        // A computer made its new, safer key (the security switch) and waits for this phone to link it again: the
+        // phone asks by itself, so nobody has to find the page (MacView's "Link … again").
+        if logins?["relink"] is [String: Any], relinkAskedAt.map({ Date().timeIntervalSince($0) > 600 }) ?? true {
+            relinkAskedAt = Date()
+            openMac = true
+        }
     }
 
     /// A test notification to this person's phones. Returns what to show.
@@ -405,6 +416,11 @@ extension Push: UNUserNotificationCenterDelegate {
         // A computer that asks to be paired (grant "pair-<id>", server macchannel.ts): Your computer, where Allow decides.
         if info["open"] as? String == "mac", (info["grant"] as? String)?.hasPrefix("pair-") == true {
             await MainActor.run { Push.shared.openMac = true }
+            return
+        }
+        // "Link <computer> again" (the security switch, routes/passwords.ts switch-phone): Your computer, linking at once.
+        if info["open"] as? String == "mac", (info["grant"] as? String)?.hasPrefix("relink-") == true {
+            await MainActor.run { Push.shared.relinkNow = true; Push.shared.openMac = true }
             return
         }
         if ["vault", "mac"].contains(info["open"] as? String) {

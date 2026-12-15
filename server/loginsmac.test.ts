@@ -105,7 +105,7 @@ test('adding the Mac: only the key the pairing covered, only signed by that pair
   sl.notePairing('alice', { phoneKey: phoneGuard.pub, loginsKey: null, host: 'alices-mac' });
   assert.throws(() => sl.setMacKey('alice', { publicKey: macKey.pub, text, signature: phoneGuard.sign(text), sealed: {} }), /Pair this phone/);
   sl.notePairing('alice', { phoneKey: phoneGuard.pub, loginsKey: macKey.pub, host: 'alices-mac' });
-  assert.deepEqual(sl.overview('alice').macToAdd, { host: 'alices-mac' });
+  assert.deepEqual(sl.overview('alice').macToAdd, { host: 'alices-mac', label: 'alices-mac' });
   const other = key();
   // A key the pairing did not cover (an agent on the Mac, or the server, swapped one in) is refused, even signed.
   assert.throws(() => sl.setMacKey('alice', { publicKey: other.pub, text: sl.macKeyText(other.pub), signature: phoneGuard.sign(sl.macKeyText(other.pub)), sealed: {} }), /not the logins key/);

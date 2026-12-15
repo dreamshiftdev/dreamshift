@@ -217,7 +217,7 @@ import { dockOf, withNote } from "./dock.ts";
 import { DOCK_KEY } from "./Dock.tsx";
 import { appVersionLabel, behindLabel, serverVersionLabel, tailscaleNotice, updateLabel } from "./serverinfo.ts";
 import { desktopReporter, deviceId, deviceRows, type SeenDevice } from "./devices.ts";
-import { clientOs, computerName } from "./device.ts";
+import { clientOs, computerLabel, computerName } from "./device.ts";
 import { isTyping, inOverlay } from "./typing.ts";
 import { badgeClass } from "./ui/classes.ts";
 import { lazyPage } from "./lazypage.tsx";
@@ -1662,20 +1662,20 @@ export function App() {
     return () => clearInterval(t);
   }, [server, loadPwSwitch]);
   const [switchLater, setSwitchLater] = useState<string[]>([]);
-  const [switchOpen, setSwitchOpen] = useState<{ mac: string | null; host: string; flow: boolean } | null>(null);
+  const [switchOpen, setSwitchOpen] = useState<{ mac: string | null; host: string; label?: string; flow: boolean } | null>(null);
   const switchOpenRef = useRef(false);
   switchOpenRef.current = !!switchOpen;
   const switchPrompt = pwSwitch && !tour ? promptFor({ computers: pwSwitch.computers, viewerKnown: pwSwitch.viewer, desktopMac: inElectron && clientOs() === "mac", later: switchLater }) : null;
   const switchNote = pwSwitch ? switchNotice(pwSwitch.computers, pwSwitch.viewer) : null;
   useEffect(() => {
-    if (switchPrompt && !switchOpen) setSwitchOpen({ mac: switchPrompt.mac, host: switchPrompt.host, flow: false });
+    if (switchPrompt && !switchOpen) setSwitchOpen({ mac: switchPrompt.mac, host: switchPrompt.host, label: switchPrompt.label, flow: false });
   }, [switchPrompt?.mac, switchPrompt?.host]); // eslint-disable-line react-hooks/exhaustive-deps
   /** Opens the switch (the sidebar notice, ⌘K): straight to the steps. */
-  const openSwitch = useCallback((c: SwitchComputer) => setSwitchOpen({ mac: c.mac, host: c.host, flow: true }), []);
+  const openSwitch = useCallback((c: SwitchComputer) => setSwitchOpen({ mac: c.mac, host: c.host, label: c.label, flow: true }), []);
   useEffect(() => {
     const on = (e: Event) => {
-      const d = (e as CustomEvent<{ mac: string | null; host: string }>).detail;
-      if (d) setSwitchOpen({ mac: d.mac, host: d.host, flow: true });
+      const d = (e as CustomEvent<{ mac: string | null; host: string; label?: string }>).detail;
+      if (d) setSwitchOpen({ mac: d.mac, host: d.host, label: d.label, flow: true });
     };
     window.addEventListener(BIND_SWITCH, on);
     return () => window.removeEventListener(BIND_SWITCH, on);
@@ -2215,7 +2215,7 @@ export function App() {
         .then(() => {
           void refreshMac();
           api.devices().then((r) => setDevices(r.devices)).catch(() => {});
-          flash(tr("{computer} follows {channel} from its next update (never back to an older version)", { computer: m.hostName ?? m.name, channel: tr(channelName(c)) }));
+          flash(tr("{computer} follows {channel} from its next update (never back to an older version)", { computer: computerLabel(m), channel: tr(channelName(c)) }));
         })
         .catch((e) => flash((e as Error).message)),
     [flash],
@@ -2225,7 +2225,7 @@ export function App() {
   const [computerUpdating, setComputerUpdating] = useState<string | null>(null);
   const updateComputer = useCallback(
     (m: PairedMacRow) => {
-      const name = m.hostName ?? m.name;
+      const name = computerLabel(m);
       setComputerUpdating(m.id);
       api
         .updateComputer(m.id)
@@ -5342,7 +5342,7 @@ export function App() {
               ? [
                   {
                     id: "vault-switch",
-                    label: tr("Security switch for {host}", { host: switchNote.computer.host }),
+                    label: tr("Security switch for {host}", { host: computerLabel(switchNote.computer) }),
                     group: "Taskdesk",
                     hint: tr("The one-time switch of its passwords' key to the Secure Enclave, bound to Taskdesk's signed helper: Touch ID there, then pair your phone again"),
                     run: () => openSwitch(switchNote.computer),
@@ -9008,12 +9008,12 @@ export function App() {
           </div>
         )}
         {switchNote && (
-          <div className="disk-warn behind-warn" role="status" data-tip={tr("The key for your vaults moves into the Mac's Secure Enclave, bound to Taskdesk's signed helper: Touch ID once there, then pair your phone again")}>
-            <span className="disk-warn-title">{tr("{host} needs a one-time security switch", { host: switchNote.computer.host })}</span>
-            <span className="disk-warn-meta">{switchNote.act ? tr("Passwords: one Touch ID, then pair your phone again") : tr("Open Taskdesk on {host} to switch it", { host: switchNote.computer.host })}</span>
+          <div className="disk-warn behind-warn" role="status" data-tip={tr("The key for your vaults moves into the Mac's Secure Enclave, so no other program there can use it: Touch ID once, then confirm on your phone")}>
+            <span className="disk-warn-title">{tr("Make your passwords safer on {host}", { host: computerLabel(switchNote.computer) })}</span>
+            <span className="disk-warn-meta">{switchNote.act ? tr("One minute: Touch ID, then confirm on your phone") : tr("Open Taskdesk on {host} to do it", { host: computerLabel(switchNote.computer) })}</span>
             {switchNote.act && (
               <Button variant="ghost" size="sm" className="disk-warn-fix" onClick={() => openSwitch(switchNote.computer)} data-tip={tr("Switch now · ⌘K “Security switch”")}>
-                {tr("Switch now")}
+                {tr("Start")}
               </Button>
             )}
           </div>
@@ -9353,7 +9353,7 @@ export function App() {
           onGithub={openGithubTask}
         />
       )}
-      {switchOpen && <BindSwitchDialog key={switchOpen.mac ?? switchOpen.host} mac={switchOpen.mac} host={switchOpen.host} flow={switchOpen.flow} onClose={closeSwitch} flash={flash} />}
+      {switchOpen && <BindSwitchDialog key={switchOpen.mac ?? switchOpen.host} mac={switchOpen.mac} host={switchOpen.host} label={switchOpen.label} flow={switchOpen.flow} onClose={closeSwitch} flash={flash} />}
       {tour && startKnown && (
         <Onboarding
           firstRun={firstStart.current}
@@ -9593,7 +9593,7 @@ function sidebarHosts(places: Place[], mac: MacPage | null): Place[] {
     const i = m.online ? m.info ?? null : null;
     return {
       id: `mac:${m.id}`,
-      name: m.name,
+      name: computerLabel(m),
       mac: true,
       default: m.primary,
       tasks: 0,
@@ -9657,7 +9657,7 @@ function ChannelPicker({ value, onPick }: { value?: UpdateChannel; onPick: (c: U
 
 /** One paired computer in Update settings › Your computers: its channel to pick, or why it cannot be picked now. */
 function ComputerChannelRow({ m, onPick, onUpdate, busy }: { m: PairedMacRow; onPick: (c: UpdateChannel) => void; onUpdate: () => void; busy: boolean }) {
-  const name = m.hostName ?? m.name;
+  const name = computerLabel(m);
   if (!m.online) return <SetRow label={name} status={tr("Offline: open Taskdesk there to switch its channel")} />;
   if (!m.info?.caps?.includes("update-channel")) return <SetRow label={name} status={tr("Taskdesk there is too old to switch its channel from here: update it there first")} />;
   const cur = CHANNEL_CHOICES.find((c) => c.id === (m.info?.channel ?? "stable")) ?? CHANNEL_CHOICES[0];
