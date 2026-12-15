@@ -79,7 +79,7 @@ object Demo {
         /** The demo person (web/demo.json `person`). */
         var person = "demo"
         var personName = "Alice"
-        val me: Obj = mutableMapOf("person" to "demo", "name" to "Alice", "multiplayer" to false, "workingChip" to false, "voice" to false, "incognito" to true, "namesInAppLanguage" to false, "chatSteps" to "fold")
+        val me: Obj = mutableMapOf("person" to "demo", "name" to "Alice", "multiplayer" to false, "workingChip" to false, "voice" to false, "incognito" to true, "namesInAppLanguage" to false)
         /** How long a task works after a reply or a picked step, the done card it then comes back with, the Now lines and
          *  the sample answer to an option's "?" (web/demo.json `workMs`, `done`, `workingNow`, `newTaskNow`, `explain`). */
         var workMs = 6_000L
@@ -330,7 +330,6 @@ object Demo {
             }
             url == "/api/settings/working-chip" -> { s.me["workingChip"] = b["on"] == true; return encode(mapOf("on" to s.me["workingChip"])) }
             url == "/api/settings/voice" -> return encode(mapOf("on" to false))
-            url == "/api/settings/chat-steps" -> { val m = b["mode"] as? String; s.me["chatSteps"] = m ?: "fold"; s.me["chatStepsSet"] = m; return encode(mapOf("mode" to m, "effective" to s.me["chatSteps"])) }
             url == "/api/settings/personal" -> { b.forEach { (k, v) -> s.me[k] = v }; return encode(personal(s)) }
             url == "/api/speech/prefs" -> { b.forEach { (k, v) -> s.me["speech." + k] = v }; return encode(mapOf("prefs" to speechPrefs(s))) }
             url == "/api/settings/favorites" -> { s.me["favorites"] = b["favorites"] ?: emptyList<Any>(); return encode(mapOf("favorites" to s.me["favorites"])) }
@@ -403,9 +402,7 @@ object Demo {
                 return encode(i)
             }
             url == "/api/tasks" -> {
-                // "Start with an agent" on an issue (`todo: {id}`): the agent's task does it.
-                @Suppress("UNCHECKED_CAST") val issue = ((b["todo"] as? Map<String, Any?>)?.get("id"))?.let { id -> s.issues.firstOrNull { it["id"] == id } }
-                val prompt = (b["prompt"] as? String).orEmpty().ifBlank { (issue?.get("text") as? String) ?: "New task" } // i18n-ignore: demo data, English like the demo's other tasks
+                val prompt = (b["prompt"] as? String).orEmpty().ifBlank { "New task" } // i18n-ignore: demo data, English like the demo's other tasks
                 // The app picks the id (it opens the task at once); the same id again is the same task.
                 (b["id"] as? String)?.let { want -> s.tasks.firstOrNull { it["id"] == want }?.let { return encode(it) } }
                 val cwd = (b["cwd"] as? String)?.takeIf { it.isNotBlank() && it != "auto" } ?: s.projects.firstOrNull { it["id"] == b["projectId"] }?.get("cwd") as? String ?: (S + "api")
@@ -415,7 +412,6 @@ object Demo {
                 (b["projectId"] as? String)?.takeIf { want -> s.projects.any { it["id"] == want } }?.let { s.taskProjects[t["id"] as String] = it }
                 s.events[t["id"] as String] = mutableListOf(mutableMapOf("id" to "u${s.n}", "at" to now, "kind" to "user", "text" to prompt, "by" to "person", "mode" to "continue"))
                 s.workUntil[t["id"] as String] = now + s.workMs
-                issue?.putAll(mapOf("assignee" to "agent", "status" to "progress", "agentTask" to t["id"], "updatedAt" to now))
                 return encode(t)
             }
         }
@@ -601,6 +597,10 @@ object Demo {
         // The work per day at API prices: it moves with what was done (the plan's fee would be flat).
         val claude = listOf(31.0, 44.5, 27.2, 52.8, 38.1, 61.4, 22.9, 18.1)
         fun share(id: String, label: String, cost: Double) = mapOf("id" to id, "label" to label, "cost" to cost, "share" to cost / 299.4)
+        // Who worked when: each day's work split over the three people, their tokens about 45K per dollar at API prices.
+        val split = mapOf("alex" to listOf(0.6, 0.5, 0.0, 0.55, 0.6, 0.5, 0.7, 0.5), "sam" to listOf(0.4, 0.3, 0.6, 0.3, 0.25, 0.35, 0.0, 0.5), "robin" to listOf(0.0, 0.2, 0.4, 0.15, 0.15, 0.15, 0.3, 0.0))
+        fun work(id: String, i: Int) = (claude[i] + perUse[i]) * (split[id]?.get(i) ?: 0.0)
+        fun person(id: String, label: String, cost: Double) = share(id, label, cost) + ("tokens" to days.indices.sumOf { work(id, it) * 45_000 })
         return encode(mapOf(
             "from" to now - 7 * 86_400_000L, "to" to now, "days" to 7, "scope" to "all",
             "total" to mapOf("cost" to 278.0, "paid" to 50.0, "perUse" to 3.4, "subscriptions" to 46.6, "calls" to 3120, "tokens" to 0),
@@ -612,8 +612,12 @@ object Demo {
                 mapOf("kind" to "openrouter", "label" to "OpenRouter", "paidAs" to "perUse", "cost" to 3.4, "perUse" to 3.4, "subscriptions" to 0.0, "share" to 0.068, "calls" to 180, "value" to 3.4),
                 mapOf("kind" to "ollama", "label" to "Ollama", "paidAs" to "local", "cost" to 0.0, "perUse" to 0.0, "subscriptions" to 0.0, "share" to 0.0, "calls" to 40, "value" to 0.0),
             ),
-            "perDay" to days.mapIndexed { i, d -> mapOf("day" to d, "cost" to claude[i] + perUse[i], "byProvider" to mapOf("claude" to claude[i], "openrouter" to perUse[i])) },
-            "perPerson" to listOf(share("alex", "Alex", 160.0), share("sam", "Sam", 95.4), share("robin", "Robin", 44.0)),
+            "perDay" to days.mapIndexed { i, d ->
+                val ids = split.keys.filter { work(it, i) > 0 }
+                mapOf("day" to d, "cost" to claude[i] + perUse[i], "byProvider" to mapOf("claude" to claude[i], "openrouter" to perUse[i]),
+                    "byPerson" to ids.associateWith { work(it, i) }, "tokensByPerson" to ids.associateWith { work(it, i) * 45_000 })
+            },
+            "perPerson" to listOf(person("alex", "Alex", 160.0), person("sam", "Sam", 95.4), person("robin", "Robin", 44.0)),
             "perTask" to listOf(share("demo:1", "Fix the login redirect", 120.0), share("demo:2", "Nightly dependency check", 70.0), share("demo:3", "Weekly report for Alex", 50.0),
                 share("demo:4", "Release notes 0.4", 30.0), share("demo:5", "Translate the onboarding", 20.0), share("demo:6", "Research vector stores", 9.4)),
             "work" to 299.4,

@@ -226,12 +226,6 @@ export function handle(s: DemoState, method: string, path: string, body: unknown
   }
   if (url === '/api/tasks' && method === 'POST') {
     const todo = b.todo as Obj | undefined;
-    const issue = todo?.id ? s.issues.find((i) => i.id === todo.id) : undefined;
-    if (issue) {
-      const t = newTask(s, now, String(issue.text), b.cwd, d);
-      Object.assign(issue, { assignee: 'agent', status: 'progress', agentTask: t.id, updatedAt: now });
-      return ok(t);
-    }
     const own = todo?.id ? s.todos.find((x) => x.id === todo.id) : undefined;
     return ok(newTask(s, now, String(own?.text ?? (typeof b.prompt === 'string' && b.prompt.trim() ? b.prompt : 'New task')), b.cwd, d));
   }

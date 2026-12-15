@@ -83,9 +83,7 @@ test('new tasks, archive, later, to-dos and issues change the demo; unknown call
   assert.ok(s.todos.some((t) => t.text === 'Call the bank'));
   post(s, '/api/issues/API-11', { status: 'done' });
   assert.equal(s.issues.find((i) => i.key === 'API-11')!.doneAt, NOW);
-  const fromIssue = post(s, '/api/tasks', { todo: { id: 'i-API-8' } }).body as { id: string; title: string };
-  assert.equal(fromIssue.title, 'Retry webhooks with backoff');
-  assert.equal(s.issues.find((i) => i.id === 'i-API-8')!.agentTask, fromIssue.id);
+  assert.ok(s.issues.every((i) => i.assignee !== 'agent' && !i.agentTask));
   assert.equal(handle(s, 'GET', '/api/terminals', null, NOW).status, 404);
   assert.equal(post(s, '/api/tasks/nope/reply', { text: 'x' }).status, 404);
 });
