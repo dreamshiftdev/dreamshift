@@ -280,7 +280,9 @@ export const DE_CHAT: Record<string, string> = {
   // Open cards (Dock.tsx)
   '{label} + note': '{label} + Notiz',
   'Taskdesk suggests': 'Taskdesk schlägt vor',
+  'Taskdesk warns': 'Taskdesk warnt',
   'Taskdesk suggests · {text}': 'Taskdesk schlägt vor · {text}',
+  'Taskdesk warns · {text}': 'Taskdesk warnt · {text}',
   'Done · {text}': 'Fertig · {text}',
   'Show card': 'Karte zeigen',
   'Show the whole card · 1': 'Ganze Karte zeigen · 1',

@@ -615,6 +615,16 @@ async function answerProposal(ctx: Ctx, task: Task, card: AskEv, choice: string,
     void send(task.id, `${userName()} approved: ${card.question} It runs now (\`${p.action}\`); wait for \`GET /api/server-security\` to say done and report it in one line.`, 'continue', 'system');
     return { status: 200, body: { ok: true } };
   }
+  if (p.kind === 'risky-login') {
+    // A sign-in that may lock the person's account (riskylogins.ts): only the owner goes on, by their own click.
+    if (personOnly(ctx) || notOwner) return { status: 403, body: { error: 'Only the owner of this task decides this, by their own click.' } };
+    const ok = choice === 'risky-yes';
+    patchEvent(task.id, card.id, { answered: true, proposal: { ...p, ok } });
+    void send(task.id, ok
+      ? `[Taskdesk: ${userName()} chose Sign in anyway for ${p.host} after the warning that it may lock the account. Call login_fill again now.]`
+      : `[Taskdesk: ${userName()} chose not to sign in to ${p.host} from the server browser (it may lock the account). Do not sign in there from the server browser in any other way. If you still need the site, use browser_mac when you have it, or ask ${userName()} with ask_user to do that step in their own browser.]`, 'continue', 'system');
+    return { status: 200, body: { ok: true } };
+  }
   if (p.kind === 'dictation') {
     // Installing local speech to text as root: an admin's own click, never an agent.
     if (ctx.actor.kind === 'agent' || ctx.via || !isAdmin(ctx)) return { status: 403, body: { error: 'Only an admin of this server decides this, by their own click.' } };
