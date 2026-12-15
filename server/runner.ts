@@ -30,8 +30,8 @@ import { toolItem } from '../web/toolitem.ts';
 import { claudeMemoryEnv, claudeMemorySettings, memoryBrief, startMemoryImport, whoOf, type MemoryWho } from './memory.ts';
 import { markResearching, readInbox, threadOfTask } from './inbox.ts';
 import { isManagerTask, managerTurnEnded } from './inboxmanager.ts';
-import { combinePicks, earlyCheckDue, earlyPrompt, earlySystem, judgeModel, parseEarly, parsePickIn, pickText, routeCalls, routePrompt, routeSystemFor, runModelFor, runModelOf, sessionOptions, taskRouteMode, upgradeReason, upText } from './modelroute.ts';
-import type { RouteMode } from './modelroute.ts';
+import { clampEffort, combinePicks, earlyCheckDue, earlyPrompt, earlySystem, failSafePick, judgeModel, parseEarly, parsePickIn, pickText, routeCalls, routePrompt, routeSystemFor, runModelFor, runModelOf, sessionOptions, stepUpEffort, taskRouteMode, upgradeReason, upText } from './modelroute.ts';
+import type { RouteMode, RoutePick } from './modelroute.ts';
 import { logRoute } from './routelog.ts';
 import { streamedLine, type Streamed } from './streamed.ts';
 import { afterRun, doneBackToWorkflows, gateDecision, gateFailure, isFailedEnd, isQuietEnd, jobConnectors, quietLineToHide, limitServers, quietNote, runGate, statePath, legacyStatePath, workflowEnd } from './schedgate.ts';
@@ -2470,7 +2470,7 @@ async function runClaude(task: Task, run: Run, provider: Provider, message: stri
   const memSettings = !incog && !remote && !onMac ? claudeMemorySettings(memWho) : null;
   const memText = incog ? '' : remote || onMac ? await memoryText(task, memWho) : memSettings ? claudeMemoryNote(ownerName(task)) : '';
   if (!incog) Object.assign(env, claudeMemoryEnv(memWho));
-  const { advisorModel, ...sessionOpts } = sessionOptions(provider.kind, taskRouteMode(task.route, getSettings().routeMode), task.model, !!task.route);
+  const { advisorModel, ...sessionOpts } = sessionOptions(provider.kind, taskRouteMode(task.route, getSettings(task.owner ?? undefined).routeMode), task.model, !!task.route, task.route?.effort);
   if (run.abort.signal.aborted) throw new Error('aborted');
   if (!attach) {
     // "Ultrathink" (web/modeloptions.ts) goes in front of the turn's first message only, never into the chat's events;
@@ -2916,11 +2916,17 @@ async function codexTurn(task: Task, run: Run, provider: Provider, message: stri
   // The person's picks of the model's options (web/modeloptions.ts codexOptions): reasoning level and service tier.
   // Plain words only: the SDK puts the level into a `--config` argument as it is.
   const pick = (v: unknown) => (typeof v === 'string' && /^[a-z][a-z0-9_-]{0,39}$/i.test(v) ? v : undefined);
+  const routedEffort = task.route?.effort ? clampEffort(taskRouteMode(task.route, getSettings(task.owner ?? undefined).routeMode), task.route.effort) : undefined;
   let reasoningEffort = pick(task.traits?.reasoningEffort);
   if (!reasoningEffort) {
     const models = await providerModels(provider, task.owner);
     const reasoning = reasoningOf(models.find(m => m.id === (task.model || ''))?.options ?? []);
-    if (reasoning?.type === 'select') reasoningEffort = pick(reasoning.options.find(o => o.isDefault)?.id);
+    if (reasoning?.type === 'select') {
+      const wanted = routedEffort && reasoning.options.some(o => o.id === routedEffort) ? routedEffort : reasoning.options.find(o => o.isDefault)?.id;
+      reasoningEffort = pick(wanted);
+    } else if (routedEffort) {
+      reasoningEffort = pick(routedEffort);
+    }
   }
   const serviceTier = pick(task.traits?.serviceTier);
   const { client: codex, metered } = codexClient(task, provider, {
@@ -3969,8 +3975,9 @@ async function acpTurn(task: Task, run: Run, provider: Provider, message: string
         throw new Error(`${provider.name} has no model "${task.model}"${spec ? '' : ' for this Google account'} (${(e as Error).message}). Pick another one: ⌘⇧M (⌘K → Model…).`);
       }
     }
-    // The person's picks of the model's options: only values this live session lists.
-    for (const c of traitCalls(sess, sid, traits, spec ?? undefined)) await call(c).catch((e) => console.error(`${spec?.id ?? 'antigravity'} option ${task.id}: ${(e as Error).message}`));
+    // The person's picks of the model's options (or Automatic's routed effort): only values this live session lists.
+    const routedEffort = task.route?.effort ? clampEffort(taskRouteMode(task.route, getSettings(task.owner ?? undefined).routeMode), task.route.effort) : undefined;
+    for (const c of traitCalls(sess, sid, traits, spec ?? undefined, routedEffort)) await call(c).catch((e) => console.error(`${spec?.id ?? 'antigravity'} option ${task.id}: ${(e as Error).message}`));
     // What this session offers for its model: the picker shows it next time (acpprobe.ts).
     // Only what this machine's install offers: another machine's sign-in may offer other models.
     if (spec && !away) remember(spec, sess, task.model ?? '', task.owner);
@@ -5175,8 +5182,9 @@ export function unseenConversation(taskId: string, evIds: string[], text: string
 
 const ROUTE_TIMEOUT_MS = 25_000;
 
-/** The start pick, by the person's mode (modelroute.ts): Quality: the strong model, no call. Economy: one small-model
- *  call, doubt is the fast model. Balanced: two calls at once, the fast model only when both pick it. Fail safe: strong.
+/** The start pick, by the person's mode (modelroute.ts): Quality: the strong model + 1 call for medium/high effort.
+ *  Economy: 1 small-model call, doubt is fast + low/medium effort. Balanced: 2 calls at once, fast only when both pick
+ *  it, effort low/medium/high (disagreement → medium). Fail safe: strong + mode's fallback effort.
  *  The subscription at the same time (pickSubscription: the person's order or most room left); none ready: it stays. */
 /** `first`: the text of the turn that starts the task: the pick reads it when the task has no text of its own yet
  *  (a task started by a voice message gets its text from the transcript). */
@@ -5184,59 +5192,57 @@ async function routeStart(taskId: string, first = '') {
   const t0 = getTask(taskId);
   const t = t0 && !t0.prompt.trim() && first.trim() ? { ...t0, prompt: first } : t0;
   if (!t || t.route?.pick !== 'pending') return;
-  const mode = taskRouteMode(t.route, getSettings().routeMode);
+  const mode = taskRouteMode(t.route, getSettings(t.owner ?? undefined).routeMode);
   const calls = routeCalls(mode);
   // A slow status check (Antigravity can take seconds) never holds the first turn long: then it stays where it started.
   const where = orElse(pickSubscription(t, null), 20_000, null);
   const startProvider = getProvider(t.provider);
   const startReady = startProvider.kind !== 'claude' || (isServer() ? claudeReadyFor(t.owner ?? null) : claudeConfigured(null));
-  const askOn = async (target: Task) => {
-    let text = '';
-    let late = false;
+  const askOn = async (target: Task): Promise<{ pick: RoutePick | null; late: boolean }> => {
     try {
-      const ask = () => askSmall(routeSystemFor(mode), routePrompt(t), target).catch(() => '');
+      const ask = () => askSmall(routeSystemFor(mode), routePrompt(t, mode), target).catch(() => '');
       const answers = await within(Promise.all(Array.from({ length: calls }, ask)), ROUTE_TIMEOUT_MS);
       const got = answers.filter(Boolean);
-      // One answer alone counts as it is.
-      text = got.length > 1 ? JSON.stringify(combinePicks(parsePickIn(mode, got[0]), parsePickIn(mode, got[1]))) : (got[0] ?? '');
+      if (!got.length) return { pick: null, late: false };
+      const pick = got.length > 1 ? combinePicks(parsePickIn(mode, got[0]), parsePickIn(mode, got[1])) : parsePickIn(mode, got[0]);
+      return { pick, late: false };
     } catch (e) {
-      late = (e as Error).message === 'timeout';
+      return { pick: null, late: (e as Error).message === 'timeout' };
     }
-    return { text, late };
   };
   let to: Provider;
-  let p: { model: 'opus' | 'sonnet'; reason: string };
+  let p: RoutePick;
   if (!calls) {
     to = (await where) ?? startProvider;
-    p = { model: 'opus', reason: 'Quality mode runs every task on the strong model.' };
+    p = { model: 'opus', effort: 'high', reason: 'Quality mode runs every task on the strong model.' };
   } else if (!startReady) {
     // Placeholder provider (e.g. Claude when all accounts are limited) cannot answer: wait for the picked subscription
     // and ask it directly instead of failing on the placeholder.
     to = (await where) ?? startProvider;
-    const { text, late } = to.id === startProvider.id ? { text: '', late: false } : await askOn({ ...t, provider: to.id === 'claude' ? undefined : to.id, model: '' });
-    p = late ? { model: 'opus', reason: 'The router did not answer in time, so the task runs on the strong model.' } : text ? parsePickIn(mode, text) : { model: 'opus', reason: 'The router gave no answer, so the task runs on the strong model.' };
+    const { pick, late } = to.id === startProvider.id ? { pick: null, late: false } : await askOn({ ...t, provider: to.id === 'claude' ? undefined : to.id, model: '' });
+    p = late ? failSafePick(mode, 'The router did not answer in time, so the task runs on the strong model.') : pick ?? failSafePick(mode, 'The router gave no answer, so the task runs on the strong model.');
   } else {
-    let { text, late } = await askOn(t);
+    let { pick, late } = await askOn(t);
     to = (await where) ?? startProvider;
     // If the placeholder provider gave no answer and pickSubscription chose another ready subscription, ask that one.
-    if (!text && !late && to.id !== startProvider.id) {
-      ({ text, late } = await askOn({ ...t, provider: to.id === 'claude' ? undefined : to.id, model: '' }));
+    if (!pick && !late && to.id !== startProvider.id) {
+      ({ pick, late } = await askOn({ ...t, provider: to.id === 'claude' ? undefined : to.id, model: '' }));
     }
-    p = late ? { model: 'opus', reason: 'The router did not answer in time, so the task runs on the strong model.' } : text ? parsePickIn(mode, text) : { model: 'opus', reason: 'The router gave no answer, so the task runs on the strong model.' };
+    p = late ? failSafePick(mode, 'The router did not answer in time, so the task runs on the strong model.') : pick ?? failSafePick(mode, 'The router gave no answer, so the task runs on the strong model.');
   }
   const tiers = await tierModelsFor(to, t.owner ?? null).catch(() => ({ strong: '', fast: '' }));
   const model = p.model === 'opus' ? tiers.strong : tiers.fast;
   const now = getTask(taskId);
   // The person picked a model by hand meanwhile (route cleared): theirs wins.
   if (!now || now.route?.pick !== 'pending') return;
-  updateTask(taskId, { provider: to.id === 'claude' ? undefined : to.id, model, route: { pick: p.model, reason: p.reason, errors: 0, turns: 0, ...(now.route.mode ? { mode: now.route.mode } : {}) } });
+  updateTask(taskId, { provider: to.id === 'claude' ? undefined : to.id, model, route: { pick: p.model, effort: p.effort, reason: p.reason, errors: 0, turns: 0, ...(now.route.mode ? { mode: now.route.mode } : {}) } });
   if (!now.brief) void summarize(taskId);
-  activity(taskId, 'provider', pickText(to.name, model, p.reason));
-  logRoute({ task: taskId, owner: now.owner ?? null, event: 'pick', model: p.model, provider: to.id, mode, reason: p.reason, title: now.title });
+  activity(taskId, 'provider', pickText(to.name, model, p.reason, p.effort));
+  logRoute({ task: taskId, owner: now.owner ?? null, event: 'pick', model: p.model, effort: p.effort, provider: to.id, mode, reason: p.reason, title: now.title });
 }
 
-/** A routed task on the fast model moves up to its subscription's strong model for the rest of the task. False when it
- *  is not one (or not on a subscription now). */
+/** A routed task on the fast model moves up to its subscription's strong model (and steps effort up) for the rest of
+ *  the task. False when it is not one (or not on a subscription now). */
 async function routeUp(taskId: string, why: string): Promise<boolean> {
   const t = getTask(taskId);
   const p = getProvider(t?.provider);
@@ -5244,19 +5250,27 @@ async function routeUp(taskId: string, why: string): Promise<boolean> {
   const model = (await tierModelsFor(p, t.owner ?? null).catch(() => ({ strong: p.kind === 'claude' ? 'opus' : '' }))).strong;
   const now = getTask(taskId);
   if (!now || now.route?.pick !== 'sonnet' || now.provider !== t.provider) return false;
-  updateTask(taskId, { model, route: { ...now.route, pick: 'opus', up: true, errors: 0 } });
-  activity(taskId, 'provider', upText(p.name, model, why));
-  logRoute({ task: taskId, owner: t.owner ?? null, event: 'up', model: 'opus', provider: p.id, mode: taskRouteMode(t.route, getSettings().routeMode), reason: why, title: t.title });
+  const mode = taskRouteMode(now.route, getSettings(now.owner ?? undefined).routeMode);
+  const effort = stepUpEffort(mode, now.route.effort);
+  updateTask(taskId, { model, route: { ...now.route, pick: 'opus', effort, up: true, errors: 0 } });
+  activity(taskId, 'provider', upText(p.name, model, why, effort));
+  logRoute({ task: taskId, owner: t.owner ?? null, event: 'up', model: 'opus', effort, provider: p.id, mode, reason: why, title: t.title });
   return true;
 }
 
 /** This task's own Automatic mode (the reply box's model picker), from its next turn. Quality on a task that runs on
- *  the fast model moves it up to the strong one (Quality runs every task there). False: not an Automatic task. */
+ *  the fast model moves it up to the strong one; an existing routed effort is clamped into the new mode's window.
+ *  False: not an Automatic task. */
 export async function setTaskRouteMode(taskId: string, mode: RouteMode): Promise<boolean> {
   const t = getTask(taskId);
   if (!t?.route) return false;
-  updateTask(taskId, { route: { ...t.route, mode } });
-  if (mode === 'quality' && t.route.pick === 'sonnet') await routeUp(taskId, 'you picked Quality for this task');
+  if (mode === 'quality' && t.route.pick === 'sonnet') {
+    updateTask(taskId, { route: { ...t.route, mode } });
+    await routeUp(taskId, 'you picked Quality for this task');
+    return true;
+  }
+  const effort = t.route.effort ? clampEffort(mode, t.route.effort) : undefined;
+  updateTask(taskId, { route: { ...t.route, mode, ...(effort ? { effort } : {}) } });
   return true;
 }
 
@@ -5274,7 +5288,7 @@ async function routeTurnDone(taskId: string) {
   const now = getTask(taskId);
   if (!now?.route || now.route.pick !== 'sonnet') return;
   if (r.up) await routeUp(taskId, `early check: ${r.reason}`);
-  else if (text) logRoute({ task: taskId, owner: now.owner ?? null, event: 'early-keep', model: 'sonnet', provider: now.provider || 'claude', mode: taskRouteMode(now.route, getSettings().routeMode), reason: 'early check kept the fast model', title: now.title });
+  else if (text) logRoute({ task: taskId, owner: now.owner ?? null, event: 'early-keep', model: 'sonnet', effort: now.route.effort, provider: now.provider || 'claude', mode: taskRouteMode(now.route, getSettings(now.owner ?? undefined).routeMode), reason: 'early check kept the fast model', title: now.title });
 }
 
 /** Counts turn errors in a row on a routed Sonnet task; two in a row move it up to Opus (the retry runs there). */
