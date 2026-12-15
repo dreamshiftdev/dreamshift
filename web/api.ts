@@ -1597,7 +1597,7 @@ export type RewindPreview = { files: FilesPreview; conversation: { ok: boolean; 
 
 export type SensitiveSites = { sites: string[]; canEditSites: boolean };
 
-export type WhatsAppStatus = { available: boolean; state: 'off' | 'linking' | 'connecting' | 'connected'; number: string | null; allow: string[]; taskId: string | null; notes: string; line?: string | null; qr?: string; qrFile?: string; code?: string; error?: string };
+export type WhatsAppStatus = { available: boolean; state: 'off' | 'linking' | 'connecting' | 'connected'; number: string | null; allow: string[]; taskId: string | null; notes: string; line?: string | null; qr?: string; qrText?: string; qrFile?: string; code?: string; error?: string };
 /** GET /api/whatsapp: the cheap state (sidebar, setup checklist); the own number masked. */
 /** The messengers of the assistant chat (server/channels.ts). */
 export type ChannelId = 'whatsapp' | 'telegram' | 'slack' | 'discord' | 'email' | 'imessage';

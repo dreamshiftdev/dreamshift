@@ -374,6 +374,9 @@ export const DE_SETTINGS: Record<string, string> = {
   "Scan it on the phone app's start screen, then confirm in the app": "Scanne ihn auf dem Startbildschirm der Handy-App und bestätige dann in der App",
   "iPhone: the Camera app opens the code too. Android: scan it on the app's own start screen, not with the camera app.": "iPhone: Die Kamera-App öffnet den Code auch. Android: Scanne ihn auf dem Startbildschirm der App, nicht mit der Kamera-App.",
   "Connection code for the Taskdesk phone app": "Verbindungscode für die Taskdesk-Handy-App",
+  // QR codes (web/QrCode.tsx): a click opens the code full screen
+  "Show larger": "Größer anzeigen",
+  "Show larger: {name}": "Größer anzeigen: {name}",
   "Keep this code private: whoever scans it controls your tasks.": "Halte diesen Code privat: Wer ihn scannt, steuert deine Aufgaben.",
   "Code copied": "Code kopiert",
   "Remove {name} from the Taskdesk network? It can no longer reach this server until you add it again.": "{name} aus dem Taskdesk-Netzwerk entfernen? Es kann diesen Server dann nicht mehr erreichen, bis du es wieder hinzufügst.",
