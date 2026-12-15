@@ -814,10 +814,11 @@ async function closeOne(taskId: string, person: string | null, peers: Peer[]): P
   return { taskId, title, working, stopped, moved, wip };
 }
 
-/** A message for the session and the chat events (user messages) it carries. `keep`: a turn's first message, what of
- *  it waits for the next turn when no engine read it (the messages it carried, and its own text unless that is
- *  Taskdesk's own note, which the next turn writes again). */
-type Pushed = { text: string; evIds: string[]; keep?: Pushed[] };
+/** A message for the session and the chat events (user messages) it carries. `keep`: a turn's first message, the
+ *  messages it is made of, in order: each waits on its own for the next turn when no engine read them, so Delete on one
+ *  leaves the others (#3371). `note`: Taskdesk's own message, which waits only when no session started (else the next
+ *  turn writes it again). */
+type Pushed = { text: string; evIds: string[]; keep?: Pushed[]; note?: boolean };
 
 /** Messages for a running session. The person's replies go in while the agent works; the CLI acknowledges each one it reads. */
 class Inbox implements AsyncIterable<SDKUserMessage> {
@@ -1003,8 +1004,7 @@ type Run = {
   /** The drain is letting go of this session (detach): it goes on in its relay and here after the restart. */
   detaching?: boolean;
   /** The turn's own message for the agent (with the messages no session read before it), without the cards still
-   *  open: kept for the next turn when no engine read it (settleTurn; whole when no session started, `unreadTurn`,
-   *  else by its `keep`). */
+   *  open: kept for the next turn, by its `keep`, when no engine read it (settleTurn). */
   first?: Pushed;
   /** Claude Code: the uuid of the turn's first message in the inbox (its acknowledgement sets `outcome.read`). */
   firstUuid?: string | null;
@@ -1826,7 +1826,7 @@ async function runTurn(task0: Task, text: string, mode: Mode, by: UserBy, askId?
     }
   }
   if (!command && !explain && (!fresh || engineOf(provider) === 'codex')) {
-    run.first = { text: own, evIds, keep: [...taken, ...(by === 'system' ? [] : [{ text: turnText, evIds: ownIds }])] };
+    run.first = { text: own, evIds, keep: [...taken, { text: turnText, evIds: ownIds, note: by === 'system' }] };
   }
   const messageBefore = message;
   // A session belongs to one provider. On another one the agent starts a new session with the conversation so far.
@@ -4232,12 +4232,12 @@ async function settleTurn(taskId: string, run: Run) {
   // After an error, a message counts as delivered only when the engine confirmed it read it (outcome.read, the CLI's
   // acknowledgement). Every other one waits in Task.unread, "Queued", and the next turn of any engine (the crash
   // retry, the move to another provider, the person's reply or Resume) reads it first, once. The turn's first message
-  // waits whole when no session started (no usable account), else by its parts (Pushed.keep: Taskdesk's own retry
-  // note is not kept, the next turn writes its own).
+  // waits by its parts (Pushed.keep). Taskdesk's own note waits only when no session started (no usable account, e.g. a
+  // scheduled run's prompt); else the next turn writes its own.
   if (outcome.error && !outcome.aborted) {
     // A fresh scheduled run's own message is not the task's: its own retry sends it again (below), never the task.
     const started = !unreadTurn(outcome);
-    const first = !run.first || outcome.read || (run.fresh && started) ? [] : started ? (run.first.keep ?? [run.first]) : [{ text: run.first.text, evIds: run.first.evIds }];
+    const first = !run.first || outcome.read || (run.fresh && started) ? [] : (run.first.keep ?? [run.first]).filter((p) => !started || !p.note);
     keepUnread(taskId, [...first, ...run.inbox.left(run.firstUuid ?? undefined)]);
   }
   // A rewind point the CLI could not go on from (not in the session any more): the next turn goes on from the end.

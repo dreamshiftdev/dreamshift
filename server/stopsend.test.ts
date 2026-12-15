@@ -2,7 +2,7 @@
 // turn right after the "Stopped" row. Runs against a fake sudo, a fake run-as wrapper, a fake Claude Code (reads
 // messages live) and a fake Codex (reads them only between turns), each taking about 2 s to exit after Stop: Claude
 // Code waits for the SDK's SIGTERM (the SDK closes its input, waits 2000 ms, then sends it), Codex exits 2 s after it.
-import { describe, test } from 'node:test';
+import { describe, mock, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { until } from './testuntil.ts';
 import fs from 'node:fs';
@@ -166,7 +166,7 @@ writeProviderKey('sam', 'OPENAI_API_KEY', 'oa-sam-secret');
 
 const store = await import('./store.ts');
 const accounts = await import('./accounts.ts');
-const { send, stop, cancelQueued, sendNow, isRunning } = await import('./runner.ts');
+const { send, stop, cancelQueued, sendNow, isRunning, resumeLimited } = await import('./runner.ts');
 const { unitForTask } = await import('./runas.ts');
 process.on('exit', () => fs.rmSync(dir, { recursive: true, force: true }));
 
@@ -421,6 +421,48 @@ describe('a message queued when the session fails', { concurrency: true }, () =>
 
 // Last: the account limit stays for the rest of the file.
 describe('no usable account after Stop', () => {
+  test('claude: at the limit, Delete takes back one message and the agent reads the others (#3371)', async () => {
+    // Given: tasks with a session; the only account is at its limit, and what is sent waits Queued.
+    const ROWS: { sent: string[]; deleted: string; by?: 'system'; sendNow?: string }[] = [
+      { sent: ['A', 'B'], deleted: 'A' },
+      { sent: ['A', 'B'], deleted: 'B' },
+      { sent: ['A', 'B', 'C'], deleted: 'B' },
+      { sent: ['nightly check', 'A'], deleted: 'A', by: 'system' },
+      { sent: ['A', 'B'], deleted: 'B', sendNow: 'A' },
+    ];
+    const tasks = await Promise.all(
+      ROWS.map(async (row) => {
+        const t = await working('claude');
+        fs.writeFileSync(path.join(log, `${t.unit}.0.release`), '');
+        await until('the first turn ended', () => !isRunning(t.id));
+        return { ...t, ...row };
+      }),
+    );
+    accounts.serverLimitHit('test', Date.now() + 60_000);
+    for (const { id, sent, by, deleted } of tasks) {
+      for (const [i, text] of sent.entries()) await send(id, text, 'continue', i ? 'person' : (by ?? 'person'), undefined, SAM);
+      await cancelQueued(id, userEv(id, deleted)!.id);
+    }
+    // When: the limit is over.
+    const now = Date.now;
+    const clock = mock.method(Date, 'now', () => now() + 120_000);
+    try {
+      for (const t of tasks) if (t.sendNow) await sendNow(t.id, userEv(t.id, t.sendNow)!.id);
+      resumeLimited({ provider: 'claude', model: 'opus' }, false, 'Continue.', true);
+      for (const { id, unit } of tasks) {
+        await until('the next session read its message', () => reads('claude', unit, 1).length > 0);
+        await finish('claude', id, unit);
+      }
+    } finally {
+      clock.mock.restore();
+    }
+    // Then
+    assert.deepEqual(
+      tasks.map(({ id, unit }) => ({ read: reads('claude', unit, 1), queued: store.getEvents(id).filter((e) => e.kind === 'user' && !e.hidden && e.queued).length })),
+      ['B  Continue.', 'A  Continue.', 'A  C  Continue.', 'nightly check  Continue.', 'A'].map((read) => ({ read: [read], queued: 0 })),
+    );
+  });
+
   for (const engine of ENGINES) {
     test(`${engine}: the next turn finds no usable account: the task waits at the limit`, async () => {
       // Given: the task works on its first message; no Claude account can be used once it is stopped, and Codex is out of credits.
