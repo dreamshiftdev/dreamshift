@@ -88,7 +88,8 @@ need_root
 
 ETC=/etc/taskdesk
 DATA=/srv/taskdesk/data
-PEOPLE="$DATA/people.json"
+# TASKDESK_PEOPLE_FILE: tests only (server/addperson.test.ts), like TASKDESK_DROPIN_DIR.
+PEOPLE="${TASKDESK_PEOPLE_FILE:-$DATA/people.json}"
 ALLOW="$ETC/people.allow"
 SUDO_LIST="$ETC/people.sudo"
 id taskdesk >/dev/null 2>&1 || dry || die "no user taskdesk: run scripts/install-server.sh first"
@@ -254,12 +255,18 @@ else
   logins_json="$(printf '%s\n' "${LOGINS[@]}" | jq -R . | jq -s .)"
   accounts_json="$(tr ', ' '\n\n' <<<"$ACCOUNTS" | sed '/^$/d' | jq -R . | jq -s .)"
   # shellcheck disable=SC2016  # jq program
-  printf '%s' "$cur" | jq --indent 2 --arg id "$ID" --arg name "$NAME" --arg user "$U" --argjson admin "$ADMIN" \
+  entry="$(jq -n --arg id "$ID" --arg name "$NAME" --arg user "$U" --argjson admin "$ADMIN" \
     --arg color "$COLOR" --arg gn "$GIT_NAME" --arg ge "$GIT_EMAIL" --argjson port "$PORT" --arg wake "$WAKE" \
     --argjson logins "$logins_json" --argjson accounts "$accounts_json" \
-    '.people += [{id: $id, name: $name, logins: $logins, linuxUser: $user, admin: $admin}
+    '{id: $id, name: $name, logins: $logins, linuxUser: $user, admin: $admin}
        + (if $color == "" then {} else {color: $color} end)
-       + {git: {name: $gn, email: $ge}, gateway: {port: $port}, accountOrder: $accounts, allowAgentWake: $wake}]' |
+       + {git: {name: $gn, email: $ge}, gateway: {port: $port}, accountOrder: $accounts, allowAgentWake: $wake}')"
+  # Added to the file as it is now, not to the copy read above: the service writes people.json too (a role change, a
+  # rename, a removal), and one that came in between must stay.
+  now='{"people":[]}'
+  if [ -f "$PEOPLE" ]; then now="$(cat "$PEOPLE")"; fi
+  # shellcheck disable=SC2016  # jq program
+  printf '%s' "$now" | jq --indent 2 --arg id "$ID" --argjson p "$entry" 'if any(.people[]; .id == $id) then . else .people += [$p] end' |
     write_file "$PEOPLE" 0640 taskdesk:taskdesk
   ok "$ID added to $PEOPLE (admin: $ADMIN, gateway port $PORT)"
 fi
