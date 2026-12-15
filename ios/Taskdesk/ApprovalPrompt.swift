@@ -539,7 +539,7 @@ struct ApprovalPrompt: View {
                         }
                     }
                     .padding(.top, a.isSMS && codeFocus ? 14 : 0)
-                    Text(f.reason).font(a.isMac ? .system(.subheadline, design: .monospaced) : .body).lineLimit(a.isMac ? 8 : nil).multilineTextAlignment(.center).frame(maxWidth: .infinity)
+                    Text(f.reason).font(a.isMac ? .system(.subheadline, design: .monospaced) : .body).multilineTextAlignment(.center).frame(maxWidth: .infinity)
                         .padding(12).background(Palette.bubble, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
                     VStack(spacing: 0) {
                         ForEach(Array(f.rows.enumerated()), id: \.offset) { n, row in
