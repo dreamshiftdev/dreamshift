@@ -27,7 +27,7 @@ import { ownerName } from '../tools.ts';
 import { elsewhereProblem, engineOf, getProvider, runsElsewhere, inferProvider, listProviders, providerModels, providerStatus, label as modelLabel } from '../providers.ts';
 import { hubName, isServer } from '../mode.ts';
 import { unsupported } from '../engines.ts';
-import { autoStart, defaultProvider, subscriptionOf } from '../modelready.ts';
+import { autoStart, defaultProvider, looksReady, subscriptionOf } from '../modelready.ts';
 import { afterCardCommand, explainText, withNote } from '../asks.ts';
 import { askOnCard } from '../cardqaflow.ts';
 import { approveCardCommand, autoBy, log as logMac, macAuto, setMacAuto, setMacNotify } from '../macchannel.ts';
@@ -902,13 +902,18 @@ export function register(router: Router) {
         // provider whose engine has an incognito box (engines.ts) when the server's wrapper has it.
         if (body.incognito === true) {
           if (!me || !incognitoAvailable()) return json(res, 400, { error: 'Incognito tasks need a shared Taskdesk server with the incognito box.' });
-          const other = typeof body.provider === 'string' && body.provider && body.provider !== 'claude' && body.provider !== 'auto' && !isAuto(body) ? body.provider : null;
+          const picked = typeof body.provider === 'string' && body.provider && body.provider !== 'claude' && body.provider !== 'auto' && !isAuto(body) ? body.provider : null;
+          // Automatic (or no pick) without a working Claude: the first set-up provider whose engine has a box, in the
+          // normal order, instead of a Claude that cannot run.
+          const wantsAuto = !picked && (body.provider === 'auto' || isAuto(body) || !body.model);
+          const boxed = wantsAuto && !looksReady(getProvider('claude'), me.id) ? listProviders().find((x) => x.kind !== 'claude' && looksReady(x, me.id) && !unsupported(engineOf(x), 'incognito', x.name) && !incognitoEngineProblem(engineOf(x), x.name)) : undefined;
+          const other = picked ?? boxed?.id ?? null;
           if (other) {
             if (!listProviders().some((x) => x.id === other)) return json(res, 400, { error: `No provider "${other}".` });
             const p = getProvider(other);
             const no = unsupported(engineOf(p), 'incognito', p.name) ?? incognitoEngineProblem(engineOf(p), p.name);
             if (no) return json(res, 400, { error: no });
-            const model = await modelFor(p, typeof body.model === 'string' ? body.model : undefined);
+            const model = await modelFor(p, !boxed && typeof body.model === 'string' ? body.model : undefined);
             if (model === null) return json(res, 400, { error: `Pick a model for ${p.name} first.` });
             const asked = typeof body.id === 'string' ? body.id : undefined;
             const again = asked ? getTask(asked) : undefined;

@@ -441,6 +441,8 @@ function writeAtomic(file: string, text: string | Buffer) {
   fs.renameSync(tmp, file);
 }
 const unwritten = new Map<string, string>();
+/** Tasks deleted while the service runs: a turn still shutting down (stop only aborts) must not write their chat again. */
+const deleted = new Set<string>();
 const broken = new Set<string>();
 let retryTimer: NodeJS.Timeout | null = null;
 let lastWriteError = '';
@@ -522,6 +524,7 @@ export function saveStats() {
 
 /** Events of a task go to disk in order: a line waits behind the ones that could not be written yet. */
 function appendEventLine(taskId: string, line: string) {
+  if (deleted.has(taskId)) return;
   if (eventsSize.has(taskId)) {
     eventsSize.set(taskId, (eventsSize.get(taskId) ?? 0) + line.length);
     loadedSize += line.length;
@@ -635,6 +638,7 @@ export function createTask(input: { id?: string; prompt: string; cwd: string; mo
   if (followers.length) task.followers = followers;
   tasks.unshift(task);
   byId.set(task.id, task);
+  deleted.delete(task.id);
   save(task.id);
   emit({ type: 'task', task });
   return task;
@@ -739,7 +743,9 @@ export function deleteTask(id: string) {
   byId = new Map(tasks.map((t) => [t.id, t]));
   dropEvents(id);
   changed.delete(id);
-  // Its chat goes too, also an incognito one; lines still waiting for a write retry must not bring it back.
+  // Its chat goes too, also an incognito one; lines still waiting for a write retry must not bring it back, nor the
+  // last stream lines of a turn that is still shutting down (`deleted`).
+  deleted.add(id);
   unwritten.delete(id);
   broken.delete(id);
   produced.delete(id);
@@ -935,6 +941,7 @@ export function addEvent(taskId: string, input: EventInput): ChatEvent {
     if (branch !== undefined) input = { ...input, branch };
   }
   const ev = { id: randomUUID().slice(0, 12), at: Date.now(), ...input } as ChatEvent;
+  if (deleted.has(taskId)) return ev;
   storedEvents(taskId).push(ev);
   noteEvent(taskId, ev);
   appendEventLine(taskId, `${JSON.stringify(ev)}\n`);
@@ -1129,6 +1136,7 @@ export function eventsSince(taskId: string, since: string): { events: ChatEvent[
 
 
 export function patchEvent(taskId: string, eventId: string, fields: Record<string, unknown>) {
+  if (deleted.has(taskId)) return;
   const ev = storedEvents(taskId).find((e) => e.id === eventId);
   if (!ev) return;
   patchCount.set(taskId, eventPatches(taskId) + 1);
