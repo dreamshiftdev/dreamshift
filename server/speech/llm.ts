@@ -2,7 +2,7 @@
 // (a small call on their Claude login), Codex (ChatGPT) and Antigravity (Gemini) as a read-only one-shot on their fast
 // model, or an Anthropic-compatible endpoint (OpenRouter, Ollama, LM Studio, a custom endpoint) asked directly. ACP
 // agents are whole agents without a quick call, so they are not offered.
-import { KINDS, listProviders, readKeyFor, tierModelsFor, type Provider } from '../providers.ts';
+import { KINDS, accountOf, listProviders, readKeyFor, tierModelsFor, type Provider } from '../providers.ts';
 import { defaultProvider } from '../modelready.ts';
 import { openModel } from '../openmodels.ts';
 
@@ -18,7 +18,8 @@ const tiersOf = (person: string | null | undefined): Tiers => (p) => tierModelsF
 export async function cleanupChoices(person?: string | null, providers: Provider[] = listProviders(), tiers: Tiers = tiersOf(person)): Promise<{ provider: string; name: string; kind: string; models: string[] }[]> {
   const out = await Promise.all(
     providers
-      .filter((p) => QUICK_KINDS.has(p.kind))
+      // One entry per subscription: its further accounts (`codex-2`) are the same models.
+      .filter((p) => QUICK_KINDS.has(p.kind) && !accountOf(p))
       .map(async (p) => {
         if (p.kind === 'claude') return { provider: p.id, name: p.name, kind: p.kind, models: ['haiku', 'sonnet'] };
         if (AGENT_KINDS.has(p.kind)) {
@@ -76,7 +77,7 @@ export async function providerCleanup(choice: { provider: string; model: string 
   if (p.kind === 'claude') {
     // Imported here: runner.ts imports this module's callers.
     const { askSmall } = await import('../runner.ts');
-    out = await askSmall(system, user, undefined, { model: choice.model || 'haiku' });
+    out = await askSmall(system, user, undefined, { model: choice.model || 'haiku', person });
   } else if (AGENT_KINDS.has(p.kind)) {
     const { askProviderOnce } = await import('../runner.ts');
     out = await askProviderOnce(p.id, choice.model, system, user, person);
