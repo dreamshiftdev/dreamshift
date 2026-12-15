@@ -348,6 +348,13 @@ export const doneWindowOf = (v: unknown): DoneWindow => (DONE_WINDOWS.some((w) =
 export const doneWindowMs = (w: DoneWindow): number => DONE_WINDOWS.find((x) => x.id === w)!.ms;
 export const recentEnough = (i: { status: string; doneAt?: number; updatedAt: number }, now: number, windowMs: number = RECENT_DONE_MS) => (i.status !== 'done' && i.status !== 'canceled') || now - (i.doneAt ?? i.updatedAt) < windowMs;
 
+/** Groups with a matching row in Mine, including Done only while it is visible. */
+export function visibleGroupIds(items: (Parameters<typeof recentEnough>[0] & { group?: string })[], now: number, windowMs: number): Set<string> {
+  const ids = new Set<string>();
+  for (const i of items) if (recentEnough(i, now, windowMs)) ids.add(i.group || 'none');
+  return ids;
+}
+
 /** Display properties: what a row or card shows besides its title (Linear's chips). All on by default. */
 export type Prop = 'priority' | 'status' | 'labels' | 'due' | 'group' | 'assignee' | 'task';
 export const PROPS: { id: Prop; name: string }[] = [
