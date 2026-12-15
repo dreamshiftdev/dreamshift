@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { byVendor, fullest, vendorOrder, providerGroups, providerLimit, providerWins, vendorOf } from './vendors.ts';
+import { byVendor, fullest, minutesText, vendorOrder, providerGroups, providerLimit, providerWins, vendorOf } from './vendors.ts';
 
 test('providers group by vendor: Google, OpenAI, open source; empty sections are left out', () => {
   assert.equal(vendorOf('antigravity'), 'google');
@@ -104,4 +104,8 @@ test('Claude first, ready or not; then ready sections, then the rest, each by na
   );
   // The same on every platform: no spaces, lower case, so OpenAI comes before Open source.
   assert.deepEqual(order([{ id: 'open', label: 'Open source', ready: false }, { id: 'openai', label: 'OpenAI', ready: false }]), ['openai', 'open']);
+});
+
+test('minutesText: the time until a reset, short enough for a bar', () => {
+  assert.deepEqual([130, 120, 45, 0].map(minutesText), ['2h 10m', '2h', '45m', '0m']);
 });

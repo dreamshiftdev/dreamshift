@@ -56,6 +56,13 @@ export function vendorOrder<S extends Section>(sections: S[]): S[] {
 /** The text a list shows while no AI provider is set up: every provider named, none first. */
 export const NO_PROVIDER = 'No AI provider yet. Add one: Claude, Google Antigravity, OpenAI Codex, OpenRouter, Ollama, LM Studio or any endpoint.';
 
+/** Minutes until a reset as a bar shows it: "2h 10m", "2h", "45m". */
+export const minutesText = (mins: number) => {
+  const h = Math.floor(mins / 60);
+  const m = mins % 60;
+  return `${h ? `${h}h` : ''}${h && m ? ' ' : ''}${m || !h ? `${m}m` : ''}`;
+};
+
 /** A plan window as the usage bar shows it: `name` "5 h", "day", "week" or "month", with the model group when flattened;
  *  `long` for a week or month window (the second bar of LimitBars), short ones (5 h, day) are the first. */
 export type Win = { name: string; pct: number; resetsAt: number | null; long?: boolean };

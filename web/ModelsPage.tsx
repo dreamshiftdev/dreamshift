@@ -6,7 +6,7 @@ import { useAntigravitySignIn } from './AntigravitySignIn.tsx';
 // one list (Claude accounts, Google, OpenAI, open source; vendors.ts): the ranked vendors first, in the order Automatic
 // tries them, then the rest (`vendorOrder`), each a big title and one box of low rows. Each provider and account is a
 // ProviderCard, the same card as on a computer (AccountSwitch): its status badge, plan, status line, two usage bars (the
-// 5-hour and the weekly limit, all windows in their tooltip; LimitBars) and ⋯ menu (order, cap, sharing, key, edit, remove). Add
+// 5-hour and the weekly limit, each with its reset time under it, all windows in their tooltip; LimitBars) and ⋯ menu (order, cap, sharing, key, edit, remove). Add
 // provider opens the wizard (ProviderWizard.tsx), Claude among the others.
 import { I } from './icons.tsx';
 import { type KeyboardEvent, useCallback, useEffect, useId, useRef, useState } from 'react';
