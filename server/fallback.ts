@@ -149,7 +149,7 @@ export function quotaText(text: string | undefined): boolean {
 
 /**
  * How an agent's own limit shows in the chat when the turn ends without an error: never (`none`: it fails the turn),
- * on a line that starts with the agent's mark ("⚠ Third-party quota reached. …", "Error: 402 You have run out of
+ * on a last line that starts with the agent's mark ("⚠ Third-party quota reached. …", "Error: 402 You have run out of
  * credits."), or not known (`unmarked`: the whole last text counts).
  */
 export type LimitMark = 'none' | 'unmarked' | '⚠ ' | 'Error: ';
@@ -162,8 +162,9 @@ export const limitMarkOf = (engine: Engine, agent?: string): LimitMark =>
 export function limitNote(lastText: string | undefined, mark: LimitMark): string | null {
   if (mark === 'none') return null;
   const t = (lastText ?? '').trim();
-  const at = mark === 'unmarked' ? 0 : `\n${t}`.lastIndexOf(`\n${mark}`);
-  return at >= 0 && quotaText(t.slice(at)) ? t.slice(at) : null;
+  if (mark === 'unmarked') return quotaText(t) ? t : null;
+  const line = t.slice(t.lastIndexOf('\n') + 1);
+  return line.startsWith(mark) && quotaText(line) ? line : null;
 }
 
 /**

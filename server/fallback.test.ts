@@ -55,6 +55,8 @@ test('limitNote: an agent\'s own error line counts, its answer about a quota doe
   assert.equal(limitNote(copilot, mark('github-copilot-cli')), copilot);
   assert.equal(limitNote(`Let me read the comments:\n\n${cursor}`, mark('cursor')), cursor);
   for (const m of [limitMarkOf('antigravity'), mark('github-copilot-cli'), mark('cursor'), mark('grok-build'), limitMarkOf('codex'), limitMarkOf('loop'), limitMarkOf('claude')]) assert.equal(limitNote(answer, m), null, m);
+  const log = `${'x'.repeat(600)}\nThe log says:\nError: Storage quota exceeded\nDelete old files or raise the limit.`;
+  assert.equal(limitNote(log, mark('cursor')), null, 'an error the answer quotes is not its own: that one is the last line');
   // How Kiro ends a turn at a limit is not known: any short text with the words counts.
   assert.equal(limitNote('Quota exceeded.', mark('kiro')), 'Quota exceeded.');
 });
