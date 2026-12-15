@@ -106,6 +106,12 @@ struct TaskChat: View {
     /// the chat again; `seenAtLeave` is how many rows there were when the person left the bottom (the pill counts on).
     @State private var atEnd = true
     @State private var seenAtLeave: Int?
+    /// The person reads the open card at the chat's end: its top is in the upper half of the visible chat or above it.
+    /// New rows come in above the card, so the chat then holds its bottom still, not its top (ChatFollow).
+    @State private var readingCard = false
+    /// Where the open card starts in the chat's content (not on screen): it changes only when something above it
+    /// changes, never by scrolling (ChatFollow holds the card still with it).
+    @State private var cardPlace: ChatFollow.CardPlace?
     /// Any part of the card is in the visible chat (above the reply box). Kept as a yes/no, not the card's position:
     /// a position changes on every frame while the chat scrolls, and each change built the whole chat again (lag).
     @State private var cardInSight = true
@@ -360,6 +366,9 @@ struct TaskChat: View {
                         .id("card")
                         .onGeometryChange(for: CGFloat.self, of: { $0.size.height }) { layout.dockHeight = $0 }
                         .onGeometryChange(for: CGFloat.self, of: { $0.frame(in: .scrollView).minY }) { layout.cardTop = $0; updateCardInSight() }
+                            .onGeometryChange(for: CGFloat.self, of: { $0.frame(in: .named(ChatFollow.content)).minY }) { y in
+                                if let id = openCardId { cardPlace = .init(id: id, y: y) }
+                            }
                     } else if !dockIds.isEmpty {
                         dockContent
                             .disabled(store.offline)
@@ -367,6 +376,9 @@ struct TaskChat: View {
                             .id("card")
                             .onGeometryChange(for: CGFloat.self, of: { $0.size.height }) { layout.dockHeight = $0 }
                             .onGeometryChange(for: CGFloat.self, of: { $0.frame(in: .scrollView).minY }) { layout.cardTop = $0; updateCardInSight() }
+                            .onGeometryChange(for: CGFloat.self, of: { $0.frame(in: .named(ChatFollow.content)).minY }) { y in
+                                if let id = openCardId { cardPlace = .init(id: id, y: y) }
+                            }
                     }
                     // Where the chat ends: whether the person is at the newest part (auto-scroll only then).
                     Color.clear.frame(height: 1).id("bottom")
@@ -377,11 +389,20 @@ struct TaskChat: View {
                         }
                 }
                 .padding(.horizontal, 16).padding(.vertical, 12)
+                .coordinateSpace(.named(ChatFollow.content))
                 // A wide screen (iPad, the chat full width): the chat keeps a readable line length in the middle.
                 .frame(maxWidth: Readable.width).frame(maxWidth: .infinity)
             }
             // Opens at the newest message, no visible scroll; holds still while the person reads above the bottom.
-            .modifier(ChatFollow(atEnd: atEnd) { setAtEnd($0) })
+            .modifier(ChatFollow(atEnd: atEnd, readingCard: readingCard, card: dockIds.isEmpty ? nil : cardPlace) { setAtEnd($0) })
+            #if DEBUG
+            .overlay(alignment: .topLeading) {
+                // ChatHoldTests reads how the chat holds still (never shown: no size, no colour).
+                Text(verbatim: "atEnd=\(atEnd) readingCard=\(readingCard) inSight=\(cardInSight)")
+                    .font(.system(size: 1)).opacity(0.01).frame(width: 1, height: 1)
+                    .accessibilityIdentifier("chatScrollState")
+            }
+            #endif
             .overlay(alignment: .bottom) {
                 if !atEnd, let seen = seenAtLeave {
                     let n = ChatScroll.newSince(events.dropFirst(seen).map(\.kind), seen: 0)
@@ -861,6 +882,8 @@ struct TaskChat: View {
     private func updateCardInSight() {
         let v = layout.cardTop < layout.sightLine
         if cardInSight != v { cardInSight = v }
+        let r = !dockIds.isEmpty && ChatScroll.readingCard(cardTop: layout.cardTop, sightLine: layout.sightLine)
+        if readingCard != r { readingCard = r }
     }
 
     /// The person reached or left the very bottom of the chat (ChatScroll.atBottom).

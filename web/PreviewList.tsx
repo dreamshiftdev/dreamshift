@@ -9,7 +9,10 @@ import { I } from "./icons.tsx";
 import { ago } from "./md.tsx";
 import { useT } from "./i18n.ts";
 import { PAGE_STEP, previewDetail, previewKind, previewName, previewThumb } from "./previews.ts";
-import { frameSrc } from "./framehost.ts";
+import { frameSrc, isFilePreview } from "./framehost.ts";
+import { Omnibox } from "./Omnibox.tsx";
+import { addressOrSearch, matches } from "./omnibox.ts";
+import { forgetPreview, previewHistory } from "./Artifact.tsx";
 import { Button, Dot, IconButton, Shimmer, SkeletonRows } from "./ui.tsx";
 
 export type PreviewLink = { url: string; label: string };
@@ -74,8 +77,19 @@ export function PreviewList({ task, current, onOpen, onBack }: { task: Task; cur
             <I.back />
           </IconButton>
         )}
-        <span className="pl-title">{tr("Preview")}</span>
-        <span className="sp-fill" />
+        {/* The address bar, as on a page: an address opens in the preview, words search Google. */}
+        <Omnibox
+          className="preview-address"
+          value=""
+          placeholder={tr("Search Google or type an address")}
+          history={(q) => matches(previewHistory().filter((e) => !isFilePreview(e.url)), q, Date.now())}
+          searchLabel={(q) => tr("Search Google for “{q}”", { q })}
+          onGo={(text) => {
+            const url = addressOrSearch(text);
+            if (text.trim()) onOpen({ url, label: url });
+          }}
+          onForget={forgetPreview}
+        />
         <IconButton size="sm" onClick={load} tip={tr("Reload")} label={tr("Reload")}>
           <I.reload />
         </IconButton>
