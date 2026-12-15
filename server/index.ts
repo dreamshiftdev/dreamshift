@@ -125,7 +125,7 @@ import { ensureRetro } from './retro.ts';
 import { startTaskTmpSweep } from './tasktmp.ts';
 import { requestRelogin } from './relogin.ts';
 import { onAccountRejected, setReloginStarter } from './accounts.ts';
-import { send as sendToTask } from './runner.ts';
+import { send as sendToTask, chatContextFor, CHAT_CONTEXT } from './runner.ts';
 import { noteClient } from './setupitems.ts';
 import { dropWindow, noteWindow } from './desktopwindows.ts';
 import { endOpStrays } from './onepass.ts';
@@ -508,6 +508,13 @@ function handleMcpRequest(req: http.IncomingMessage, res: http.ServerResponse, u
   }
   if (req.method !== 'POST') {
     res.writeHead(405, { allow: 'POST' }).end();
+    return;
+  }
+  // A chat task's Codex after a compaction (kit/hooks/chat-context.mjs): its context, like Claude Code's chatHooks.
+  if (!vault && connector === CHAT_CONTEXT) {
+    req.resume();
+    const context = chatContextFor(taskId);
+    json(res, context === null ? 404 : 200, context === null ? { error: 'Not a chat task' } : { context });
     return;
   }
   readBody(req)

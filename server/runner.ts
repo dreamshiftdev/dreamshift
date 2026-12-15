@@ -1075,13 +1075,29 @@ function chatHooks(task: Task, fresh: boolean): Options['hooks'] | undefined {
         matcher: 'compact',
         hooks: [
           async () => ({
-            hookSpecificOutput: { hookEventName: 'SessionStart', additionalContext: chatContext(task.owner ?? null, chatNotesDir(task.owner ?? null, homeOf(task)), ownerName(task), 'compact', Date.now(), isMultiplayer() ? homeOf(task) : undefined, personZone(task.owner)) },
+            hookSpecificOutput: { hookEventName: 'SessionStart', additionalContext: compactChatContext(task) },
           }),
         ],
       },
     ],
   };
 }
+
+/** What a chat task's session gets after a compaction: its open threads and the last two days (chatlog.ts). Claude Code
+ *  through chatHooks, Codex through its own SessionStart hook (kit/hooks/chat-context.mjs → `chatContextFor`). */
+function compactChatContext(task: Task): string {
+  return chatContext(task.owner ?? null, chatNotesDir(task.owner ?? null, homeOf(task)), ownerName(task), 'compact', Date.now(), isMultiplayer() ? homeOf(task) : undefined, personZone(task.owner));
+}
+
+/** The chat context for the Codex hook's request (index.ts, `/mcp/<task>/.chat-context`, task token checked there);
+ *  null for a task that is no chat. */
+export function chatContextFor(taskId: string): string | null {
+  const task = getTask(taskId);
+  return task && isChat(task) ? compactChatContext(task) : null;
+}
+
+/** The address of that request for a Codex turn (codexHooks). */
+export const CHAT_CONTEXT = '.chat-context';
 
 /** The step list's rule next to each message: the same rule in the long system prompt (`agentAppend`) alone was not
  *  enough, Sonnet made no list for any of four messages with 2–3 tasks; with this line beside the message it did. */
@@ -2789,7 +2805,8 @@ async function codexTurn(task: Task, run: Run, provider: Provider, message: stri
     ...(incog ? {} : { project_doc_fallback_filenames: ['CLAUDE.md'] }),
     // The checks Claude Code runs before a tool call (the Bot's level, the person's and the project's PreToolUse hooks):
     // Codex runs them as its own hook (codexhooks.ts, kit/hooks/engine-guard.mjs). Not in an incognito box.
-    ...(incog || away ? {} : { hooks: codexHooks(process.execPath, kitDir(), task.bot ? (task.bot.level ?? 1) : null) }),
+    // A chat task (WhatsApp) also gets its context back after Codex compacts, like Claude Code's chatHooks.
+    ...(incog || away ? {} : { hooks: codexHooks(process.execPath, kitDir(), task.bot ? (task.bot.level ?? 1) : null, isChat(task) && !run.fresh ? `http://127.0.0.1:${PORT}/mcp/${task.id}/${CHAT_CONTEXT}` : undefined) }),
     // Heavy-job slots (heavy.ts): Codex has no hook that can change a command, so its shell reads kit/bin/heavy-env
     // (BASH_ENV), which takes a slot for a heavy command. Set through its own config, so it reaches every shell. Not on
     // another place: its shell has no kit and its commands use that machine, not this one.
