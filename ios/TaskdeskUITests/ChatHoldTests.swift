@@ -1,0 +1,73 @@
+import XCTest
+
+/// The chat holds still while the person reads (.claude/rules/chat-scroll.md): scrolled up into the middle of a long
+/// message, new rows that come in (a tool step, the agent's messages; `-demoIncoming`, Demo.swift) never move the text
+/// in view. Real touches in the simulator; the long demo chat (`-demoLong 1`) has more rows than one page, so the
+/// oldest shown row would drop out at the top with each new one.
+final class ChatHoldTests: XCTestCase {
+    private let title = "Write the v2.5 release notes"
+    private let chatLine = "Keep it short for settings"
+
+    override func setUpWithError() throws { continueAfterFailure = false }
+
+    private func until(_ e: XCUIElement, _ format: String, timeout: TimeInterval = 10) -> Bool {
+        let done = XCTNSPredicateExpectation(predicate: NSPredicate(format: format), object: e)
+        return XCTWaiter().wait(for: [done], timeout: timeout) == .completed
+    }
+
+    /// The texts on screen with their place, by label (only labels that show once).
+    private func visibleTexts(_ app: XCUIApplication) -> [String: CGFloat] {
+        let screen = app.windows.firstMatch.frame
+        var seen: [String: CGFloat] = [:]
+        var twice = Set<String>()
+        for t in app.staticTexts.allElementsBoundByIndex {
+            let f = t.frame
+            guard f.minY > screen.minY + 120, f.maxY < screen.maxY - 160, !t.label.isEmpty else { continue }
+            if seen[t.label] != nil { twice.insert(t.label) }
+            seen[t.label] = f.minY
+        }
+        for l in twice { seen[l] = nil }
+        return seen
+    }
+
+    private func attach(_ app: XCUIApplication, _ name: String) {
+        let a = XCTAttachment(screenshot: app.screenshot())
+        a.name = name
+        a.lifetime = .keepAlways
+        add(a)
+    }
+
+    func testReadingInTheMiddleHoldsStill() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-demoApp", "1", "-demoLong", "1", "-demoIncoming", "40"]
+        app.launch()
+        let row = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH %@", title + ",")).firstMatch
+        XCTAssertTrue(until(row, "hittable == true", timeout: 30), "the long demo task is in the list")
+        row.tap()
+        let line = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", chatLine)).firstMatch
+        XCTAssertTrue(line.waitForExistence(timeout: 20), "the chat opened")
+        sleep(2)
+        // Up into the older messages, slowly (no fling), and let it settle.
+        let w = app.windows.firstMatch
+        w.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.35))
+            .press(forDuration: 0.05, thenDragTo: w.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.75)), withVelocity: .slow, thenHoldForDuration: 0.3)
+        sleep(2)
+        let before = visibleTexts(app)
+        XCTAssertFalse(before.isEmpty, "texts on screen")
+        attach(app, "before")
+        // The three new rows come in 40, 44 and 48 s after the start: the pill shows with the first message.
+        let pill = app.buttons.matching(NSPredicate(format: "label CONTAINS 'new message'")).firstMatch
+        XCTAssertTrue(pill.waitForExistence(timeout: 80), "the pill shows")
+        sleep(8)
+        attach(app, "after")
+        let after = visibleTexts(app)
+        var moved: [String] = []
+        var same = 0
+        for (label, y) in before {
+            guard let y2 = after[label] else { moved.append("\(label.prefix(40)): gone"); continue }
+            if abs(y2 - y) > 2 { moved.append("\(label.prefix(40)): \(Int(y)) → \(Int(y2))") } else { same += 1 }
+        }
+        XCTAssertTrue(moved.isEmpty, "the text in view moved: \(moved.joined(separator: "; "))")
+        XCTAssertGreaterThan(same, 0)
+    }
+}
