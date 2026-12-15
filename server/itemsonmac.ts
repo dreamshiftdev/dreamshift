@@ -105,6 +105,11 @@ const macNotes = new Map<string, string>();
 const noteListeners = new Set<(person: string) => void>();
 export const macNoteOf = (id: string) => macNotes.get(id);
 export const onMacNote = (fn: (person: string) => void) => void noteListeners.add(fn);
+/** Notes why the computer's approval of an open request did not count (loginsonmac.ts); the app's card shows it. */
+export function setMacNote(person: string, id: string, text: string) {
+  macNotes.set(id, text);
+  for (const fn of noteListeners) fn(person);
+}
 onLoginGrantChange((g) => {
   if (g.state !== 'pending') macNotes.delete(g.id);
 });

@@ -11,9 +11,10 @@
 // one code on both that also covers the Mac's logins key (macguardsig.ts pairCode); right after it the iPhone signs that
 // key with its Mac guard key and seals each on-request token to it on the phone itself (phone listener, `setMacKey`).
 // So a key the server swapped in would show another code, and a Mac is never added without the iPhone.
-import { type LoginGrant, type MacKey, approveLogin, computerByNode, computersOf, denyLogin, getLoginGrant, loginGrantsOf, macAskOf, onLoginGrantChange, openLoginGrants } from './sitelogins.ts';
+import { type LoginGrant, type MacKey, approveLogin, computerByNode, computersOf, denyLogin, getLoginGrant, loginGrantsOf, macAskOf, onLoginGrantChange, openLoginGrants, vaultsOf } from './sitelogins.ts';
 import { guardNotify, macGuardOf, onMacReady, setLoginsEvent } from './macchannel.ts';
 import { runOp, type OpRunner } from './onepass.ts';
+import { setMacNote } from './itemsonmac.ts';
 
 /** The Mac channel names the single user null, the logins the single user "". */
 const macPerson = (person: string) => person || null;
@@ -97,6 +98,17 @@ export async function onMacLoginsEvent(person: string | null, m: Record<string, 
   // before.
   if (!from || !computerTrusted(p, from)) {
     console.log(`[logins] ${g.id}: an approval from the computer was refused (no computer set up, or neither the Computer guard nor a bound key)`);
+    return;
+  }
+  // The helper skips a box it cannot open (sealed to a key this computer no longer holds, e.g. after "Set up again"
+  // bound a new key while the old key's entry and copies stayed) and still says yes. Approving with a token missing
+  // would end the request with "<vault>: no token"; keep it open for the phone or another computer and say why.
+  const given = m.tokens && typeof m.tokens === 'object' ? (m.tokens as Record<string, unknown>) : {};
+  const missing = g.vaults.filter((slug) => vaultsOf(p).find((v) => v.slug === slug)?.tier === 'request' && typeof given[slug] !== 'string');
+  if (missing.length) {
+    const names = missing.map((slug) => vaultsOf(p).find((v) => v.slug === slug)?.name ?? slug);
+    console.log(`[logins] ${g.id}: the computer approved but could not open its copy of ${missing.join(', ')}; the request stays open`);
+    setMacNote(p, g.id, `Your computer could not open its copy of ${names.join(', ')}: it holds another key now. Approve on your phone, or set this computer up again in Settings › Passwords and keys.`);
     return;
   }
   try {

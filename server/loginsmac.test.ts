@@ -156,6 +156,21 @@ test('approved on the Mac: the Mac opens its copy, the grant is active, the iPho
   assert.ok(!fs.readFileSync(sl._file, 'utf8').includes(TOKEN) && !fs.readFileSync(sl._file, 'utf8').includes(PASSWORD));
 });
 
+test('a computer that cannot open its copy (its key changed) approves nothing: the request stays open for the phone', async () => {
+  setup();
+  const g = ask();
+  const { a } = macOpens(g);
+  // The helper skips a box sealed to a key it no longer holds and still answers ok, without that vault's token.
+  await onMac.onMacLoginsEvent('alice', { t: 'logins-local', id: g.id, rev: a.rev, ok: true, tokens: {} });
+  const now = sl.getLoginGrant(g.id)!;
+  assert.equal(now.state, 'pending');
+  assert.equal(now.error, undefined);
+  const items = await import('./itemsonmac.ts');
+  assert.match(items.macNoteOf(g.id) ?? '', /could not open its copy/);
+  await sl.approveLogin('alice', g.id, phoneOpens(g), g.rev, fakeOp);
+  assert.equal(sl.getLoginGrant(g.id)!.state, 'active');
+});
+
 test('first approval wins: the iPhone first, the Mac later changes nothing', async () => {
   setup();
   const g = ask();
