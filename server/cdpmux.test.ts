@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { PassThrough } from 'node:stream';
 import type { Socket } from 'node:net';
+import { until } from './testuntil.ts';
 import { PipeTransport, SocketTransport } from './cdpmux.ts';
 
 test('the Chrome pipe preserves UTF-8 across arbitrary byte boundaries and multiple frames', () => {
@@ -72,14 +73,14 @@ test('an agent opens only web pages: file:, chrome:, devtools:, view-source: and
     mux.fromClient(agent, JSON.stringify({ id: ++id, method: 'Target.createTarget', params: { url } }));
   }
   mux.fromClient(agent, JSON.stringify({ id: ++id, method: 'Fetch.continueRequest', params: { requestId: 'r' }, sessionId: 's-1' }));
-  await new Promise((r) => setTimeout(r, 30));
-  const reached = chrome.sent.filter((s) => s.method !== 'Target.attachToBrowserTarget').map((s) => String(s.params?.url ?? ''));
+  const sentNow = () => chrome.sent.filter((s) => s.method !== 'Target.attachToBrowserTarget');
+  await until('the allowed calls reached Chrome and the refused ones were answered', () => sentNow().length >= good.length * 2 + 1 && answers.filter((a) => a.error).length >= bad.length * 3);
+  const reached = sentNow().map((s) => String(s.params?.url ?? ''));
   for (const url of bad) assert.ok(!reached.includes(url), `${url} reached Chrome`);
   assert.equal(answers.filter((a) => a.error).length, bad.length * 3, 'each refused call is answered with an error');
   assert.equal(reached.length, good.length * 2 + 1, 'web pages and blank tabs still go through');
   // Taskdesk's own clients are not checked here (the address bar has navUrl).
   own.sessions.add('s-2');
   mux.fromClient(own, JSON.stringify({ id: 99, method: 'Page.navigate', params: { url: 'file:///x' }, sessionId: 's-2' }));
-  await new Promise((r) => setTimeout(r, 10));
-  assert.ok(chrome.sent.some((s) => s.params?.url === 'file:///x'));
+  await until("Taskdesk's own call reached Chrome", () => chrome.sent.some((s) => s.params?.url === 'file:///x'));
 });
