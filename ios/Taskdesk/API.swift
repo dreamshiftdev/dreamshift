@@ -1368,6 +1368,13 @@ struct API {
     func addTodo(_ body: [String: Any]) async throws { _ = try await send("/api/todos", method: "POST", body: body) }
     func editTodo(_ id: String, _ body: [String: Any]) async throws { _ = try await send("/api/todos/\(id)", method: "POST", body: body) }
     func deleteTodo(_ id: String) async throws { _ = try await send("/api/todos/\(id)", method: "DELETE") }
+    /// "Let an agent do it": a new task does the to-do and ticks it (`todo`: `["id": …]` for an own to-do or an issue,
+    /// `["task": …, "index": …]` for one of a done card). `note`: the person's own text along with it.
+    func todoTask(_ todo: [String: Any], note: String? = nil) async throws -> TaskItem {
+        var body: [String: Any] = ["todo": todo]
+        if let note, !note.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { body["prompt"] = note.trimmingCharacters(in: .whitespacesAndNewlines) }
+        return try JSONDecoder().decode(TaskItem.self, from: await send("/api/tasks", method: "POST", body: body))
+    }
     // Issues (routes/issues.ts): the list with groups, labels and people; a new issue; changes by id (or key).
     func issues() async throws -> IssueList { try JSONDecoder().decode(IssueList.self, from: await send("/api/issues", timeout: 6)) }
     func issues(etag: String?) async throws -> (value: IssueList?, etag: String?) { try await polled("/api/issues", IssueList.self, etag: etag) }
