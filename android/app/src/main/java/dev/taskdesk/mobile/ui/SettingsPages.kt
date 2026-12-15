@@ -277,6 +277,8 @@ internal fun AppPage(offline: Boolean, demo: Boolean, actions: SettingsActions, 
             item { RadioRow("Deutsch", I18n.lang == Lang.DE) { setLanguage(ctx, "de") } } // i18n-ignore: language names stay as written
             // Developer tools: the module's switch (web/features.ts "developer"); not in the demo.
             actions.call?.let { c -> item { Column { FeatureSwitch(c, "developer", offline) } } }
+            // Agents may use the clipboard (clipboard_set): the person's own, on all their devices; this phone copies while open.
+            actions.call?.let { c -> item { ClipboardRow(c, offline) } }
             item { SetFoot(tr("On all your devices.")) }
 
             item { Head(tr(a.LINKS)) }

@@ -78,7 +78,10 @@ function personalView(person: string | null) {
     // Settings › Memory (how agents remember) and the feature switches on the phone: the person's own switches
     // (a missing feature is automatic), and what turns Developer and the Inbox on by themselves (web/features.ts; the
     // phone reads the assistant's and the passwords' use from /api/chat, /api/whatsapp and /api/passwords, like the web).
-    memory: s.memory, features: s.features, gitSeen: s.gitSeen, inboxUsed: inboxUsed(person) };
+    memory: s.memory, features: s.features, gitSeen: s.gitSeen, inboxUsed: inboxUsed(person),
+    // Settings › App › Agents may use the clipboard: read here, changed only through POST /api/settings/clipboard
+    // (routes/clipboard.ts), which refuses agents.
+    clipboard: s.clipboard };
 }
 
 /** The Inbox is in use (Settings › Sessions › Inbox shows it on by itself): a conversation or a connected channel. */

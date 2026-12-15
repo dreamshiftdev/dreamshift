@@ -26,6 +26,8 @@ struct NewTaskView: View {
     @State private var error: String?
     /// The project of a draft that did not start and came back here (when New task opened outside a project).
     @State private var draftProject: String?
+    /// The waiting draft this New task took: it waits again when New task closes without Start (#3123).
+    @State private var took: WaitingDraft?
     @FocusState private var focused: Bool
     // Held, not observed (see TaskDetailView): only the voice row below observes them.
     @State private var dictation = Dictation()
@@ -169,7 +171,13 @@ struct NewTaskView: View {
             .onChange(of: store.shared) { _, _ in takeShared() }
             // A dictated text that is ready goes into the box while New task shows (DictationJobs).
             .onAppear { DictationJobs.shared.show(DictationJobs.newTask) { said in prompt = LiveSpeech.join(prompt, said) } }
-            .onDisappear { DictationJobs.shared.hide(DictationJobs.newTask) }
+            .onDisappear {
+                DictationJobs.shared.hide(DictationJobs.newTask)
+                if let w = took?.back(text: prompt, newId: String(format: "%08x", UInt32.random(in: .min ... .max))) {
+                    store.waitingDrafts.insert(w, at: 0)
+                }
+                took = nil
+            }
             .task {
                 // Chosen once, on opening: a start that fails later never changes the text being typed.
                 if prompt.isEmpty {
@@ -181,6 +189,7 @@ struct NewTaskView: View {
                         kept = (w.id, w.text)
                         draftProject = w.projectId
                         error = w.error
+                        took = w
                     }
                 }
                 takeShared()
@@ -342,6 +351,7 @@ struct NewTaskView: View {
         if let projectId, !incognito { store.projects?.taskProjects[id] = projectId }
         if let file {
             let st = store
+            took = nil
             store.add(t)
             dismiss()
             onCreated(id)
@@ -355,6 +365,7 @@ struct NewTaskView: View {
             return
         }
         guard let api = store.api else { return }
+        took = nil
         store.add(t)
         dismiss()
         onCreated(id)
@@ -724,6 +735,8 @@ struct AppView: View {
     @AppStorage(Haptics.key) private var haptics = true
     @State private var showTour = false
     @State private var error: String?
+    /// Agents may use the clipboard: the person's own, read from /api/settings/personal; nil until read (or an older server).
+    @State private var clipboard: Bool?
     private typealias A = SettingsTree.App
 
     var body: some View {
@@ -734,6 +747,11 @@ struct AppView: View {
                     Text("Deutsch").tag(Lang.de) // i18n-ignore
                 }
                 if store.pairing != nil, store.pairing?.isDemo != true { FeatureSwitch(id: "developer") }
+                // clipboard_set (server/clipboard.ts): on all the person's devices; this phone copies while the app is open.
+                if let on = clipboard {
+                    Toggle(tr(A.clipboard), isOn: Binding(get: { on }, set: { v in Task { await setClipboard(v) } }))
+                        .tint(Palette.live)
+                }
             } footer: {
                 Text(error ?? tr("Language: on all your devices."))
             }
@@ -770,6 +788,23 @@ struct AppView: View {
         .navigationTitle(tr(SettingsTree.entry("app").key))
         .navigationBarTitleDisplayMode(.inline)
         .fullScreenCover(isPresented: $showTour) { OnboardingView(replay: true) { showTour = false }.environmentObject(store) }
+        .task {
+            guard store.pairing?.isDemo != true else { return }
+            clipboard = (try? await store.api?.personalSettings())?.clipboard
+        }
+    }
+
+    /// Instant: the switch moves at once; a failed call moves it back and shows the error.
+    private func setClipboard(_ on: Bool) async {
+        guard let api = store.api, let before = clipboard else { return }
+        clipboard = on
+        error = nil
+        do {
+            clipboard = try await api.setClipboard(on: on)
+        } catch {
+            clipboard = before
+            self.error = error.localizedDescription
+        }
     }
 
     /// The app's language, the person's own setting on the server (the same as the web's). Instant: the app switches
