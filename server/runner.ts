@@ -128,7 +128,7 @@ import { uploadMayGo } from './routes/media.ts';
 import { STOPPED, cancelVoice, joinVoice, retriedForAgent, retryVoice, taskVoiceFiles, voiceForAgent, voiceGate, voiceMeta, type VoiceRef } from './voice.ts';
 import { approvedNote, checkApprovals, POLL_MS, type ApprovalDeps } from './approval.ts';
 import { resolveClaude } from './claudebin.ts';
-import { heavyHooks, heavyInput, heavyOn, heavyPoll } from './heavy.ts';
+import { heavyEngineEnv, heavyHooks, heavyInput, heavyOn, heavyPoll } from './heavy.ts';
 
 /** Claude Code for the sessions: the one shared resolver (claudebin.ts), else the name on the PATH. */
 export const claudeBin = () => resolveClaude() ?? 'claude';
@@ -2790,6 +2790,10 @@ async function codexTurn(task: Task, run: Run, provider: Provider, message: stri
     // The checks Claude Code runs before a tool call (the Bot's level, the person's and the project's PreToolUse hooks):
     // Codex runs them as its own hook (codexhooks.ts, kit/hooks/engine-guard.mjs). Not in an incognito box.
     ...(incog || away ? {} : { hooks: codexHooks(process.execPath, kitDir(), task.bot ? (task.bot.level ?? 1) : null) }),
+    // Heavy-job slots (heavy.ts): Codex has no hook that can change a command, so its shell reads kit/bin/heavy-env
+    // (BASH_ENV), which takes a slot for a heavy command. Set through its own config, so it reaches every shell. Not on
+    // another place: its shell has no kit and its commands use that machine, not this one.
+    ...(incog || away || !heavyOn() ? {} : { shell_environment_policy: { set: heavyEngineEnv(task.id) } }),
     mcp_servers: incog ? {} : {
       ...connectors,
       taskdesk: away ? codexBridge(away, away.url(), 20) : { url: `http://127.0.0.1:${PORT}/mcp/${task.id}`, http_headers: headers, ...auth, tool_timeout_sec: 3600, startup_timeout_sec: 20, default_tools_approval_mode: 'approve' },
@@ -3432,7 +3436,8 @@ function agyProcess(task: Task, run: Run | null, unit = unitForTask(task.id)): A
     // Shared Antigravity sign-in from another member: the wrapper copies only the OAuth token into the owner's unit.
     const sharedFrom = !secrets ? sharedSourceUser(provider, owner.id) : undefined;
     // The person's zone as TZ (#2864); runas.ts drops it for an older wrapper.
-    const extra = { env: sessionZoneEnv(task), ...(secrets ? { secrets } : {}), ...(account ? { account } : {}), ...(sharedFrom ? { sharedFrom } : {}) };
+    // A turn's shell takes heavy-job slots through BASH_ENV (heavyEngineEnv; runas.ts drops it for an older wrapper).
+    const extra = { env: { ...sessionZoneEnv(task), ...(run ? heavyEngineEnv(task.id) : {}) }, ...(secrets ? { secrets } : {}), ...(account ? { account } : {}), ...(sharedFrom ? { sharedFrom } : {}) };
     if (run && engineRelayOn()) {
       const rc = engineRelay(owner, 'agy', args, { cwd: task.cwd, unit, ...extra });
       run.relay = rc;
@@ -3444,7 +3449,7 @@ function agyProcess(task: Task, run: Run | null, unit = unitForTask(task.id)): A
   const bin = agyBin();
   if (!bin) throw new Error('Google Antigravity is not installed on this machine (scripts/install-agy.sh, or Antigravity\'s own install).');
   // The provider's own Gemini API key, when it keeps one (agentKeyEnv).
-  const env = { ...Object.fromEntries(Object.entries(cleanEnv(sessionZoneEnv(task))).filter(([k]) => !/^ANTHROPIC_|^OPENROUTER_|^CLAUDE_CODE_OAUTH/.test(k))), ...(agentKeyEnv(getProvider(task.provider), task.owner ?? null) ?? {}) } as NodeJS.ProcessEnv;
+  const env = { ...Object.fromEntries(Object.entries(cleanEnv(sessionZoneEnv(task))).filter(([k]) => !/^ANTHROPIC_|^OPENROUTER_|^CLAUDE_CODE_OAUTH/.test(k))), ...(run ? heavyEngineEnv(task.id) : {}), ...(agentKeyEnv(getProvider(task.provider), task.owner ?? null) ?? {}) } as NodeJS.ProcessEnv;
   return spawn(bin, args, { cwd: task.cwd, env, stdio: ['pipe', 'pipe', 'pipe'] });
 }
 
@@ -3476,7 +3481,7 @@ function acpFlavor(spec: AcpAgentSpec): AcpFlavor {
       if (isMultiplayer() && run) run.unit = unit;
       const env = agentKeyEnv(getProvider(task.provider), task.owner ?? null);
       const relay = !!run && engineRelayOn() && wrapperHasAcpRelay();
-      const child = acpSpawn(spec, task.owner ?? null, { cwd: task.cwd, zone: sessionZoneEnv(task), ...(isMultiplayer() ? { unit } : {}), ...(env ? { env } : {}), ...(relay ? { relay } : {}) });
+      const child = acpSpawn(spec, task.owner ?? null, { cwd: task.cwd, zone: { ...sessionZoneEnv(task), ...(run ? heavyEngineEnv(task.id) : {}) }, ...(isMultiplayer() ? { unit } : {}), ...(env ? { env } : {}), ...(relay ? { relay } : {}) });
       if (relay && run) run.relay = child as unknown as RelayChild;
       return child;
     },
