@@ -45,7 +45,7 @@ import { SoundPick } from "./SoundPick.tsx";
 import { agentCommandAllowed, agentTarget, openOnRaise } from "./stayput.ts";
 import { clearShown, ensureWebPush, onWebPushOpen } from "./webpush.ts";
 import { PROJECT_SETTINGS, ProjectPage } from "./ProjectPage.tsx";
-import { type Draft, readWaiting, saveWaiting } from "./newdraft.ts";
+import { type Draft, notStarted, readWaiting, rescueStart, saveWaiting } from "./newdraft.ts";
 import { NEW_TASK_FOCUS, NewSession, newTaskId, openRepeat, type NewTask } from "./NewSession.tsx";
 import { cancelableVoice, retryableVoice, type Recording } from "./voice.ts";
 import { joinSaid, type Dictated } from "./voicetext.ts";
@@ -605,6 +605,11 @@ export function App() {
   // A late failure or Undo must not write over the next task's draft.
   const [waiting, setWaiting] = useState(readWaiting);
   useEffect(() => saveWaiting(waiting), [waiting]);
+  // A start whose answer got lost but that did start shows in the list: its draft waits no more (#2973).
+  useEffect(() => setWaiting((list) => notStarted(list, (id) => serverTasks.some((t) => t.id === id))), [serverTasks]);
+  // Starts not through yet (their project): a reload now puts the text back under New task, not under a task that
+  // may never exist (keepDraft, #2976).
+  const starting = useRef(new Map<string, string | null>());
   const takeDraft = useCallback((draft: Draft) => {
     setWaiting((list) => list.filter((d) => d !== draft));
   }, []);
@@ -1848,8 +1853,10 @@ export function App() {
       openOnSelect.current = t.id;
       setSelected(t.id);
       noteSent();
-      const bringBack = (error?: string, pickedFolder?: string) => {
-        if (text) setWaiting((list) => [...list, { text, project: project ?? null, folder: pickedFolder, error }]);
+      starting.current.set(t.id, project ?? null);
+      // `id`: the start may have gone through (its answer got lost): Start again sends the same id (#2973).
+      const bringBack = (error?: string, pickedFolder?: string, id?: string) => {
+        if (text) setWaiting((list) => [...list, { text, project: project ?? null, folder: pickedFolder, error, ...(id ? { id } : {}) }]);
         else if (error) flash(error); // Voice only: there are no words to recover.
         setCreating(true);
       };
@@ -1865,11 +1872,25 @@ export function App() {
         if (text.trim()) bringBack();
       });
       made = sendNow(t.id, text, "continue", undefined, () => addNow(t, create), voice);
-      made.catch((e: Error) => {
-        // Failed: the task goes, the draft comes back in the composer with the error (no "Not sent" bubble left behind).
-        if (e instanceof KeptUnsent) forgetUnsent(t.id);
-        bringBack(e.message, folder);
-      });
+      made.then(
+        () => starting.current.delete(t.id),
+        async (e: Error) => {
+          starting.current.delete(t.id);
+          // Failed: the task goes, the draft comes back in the composer with the error (no "Not sent" bubble left behind).
+          if (e instanceof KeptUnsent) {
+            forgetUnsent(t.id);
+            return bringBack(e.message, folder, t.id);
+          }
+          // Refused, but a start of the same id went through before (Start again after a lost answer, with other
+          // text or files): that task is the one, never a second.
+          const there = await api.task(t.id).catch(() => null);
+          if (there?.id === t.id) {
+            setTasks((l) => (l.some((x) => x.id === t.id) ? l : [there, ...l]));
+            return;
+          }
+          bringBack(e.message, folder);
+        },
+      );
       return made;
     },
     [sendNow, addNow, forgetUnsent, flash],
@@ -3653,6 +3674,14 @@ export function App() {
   const keepDraft = useCallback((taskId: string, text?: string) => {
     const t = text?.trim();
     if (!t) return;
+    if (starting.current.has(taskId)) {
+      // A start still on its way (the page goes): under New task, with its id. Written now, the page may not draw again.
+      const project = starting.current.get(taskId) ?? null;
+      const d: Draft = { text: t, project, id: taskId };
+      saveWaiting(rescueStart(readWaiting(), d));
+      setWaiting((list) => rescueStart(list, d));
+      return;
+    }
     try {
       const k = `draft:${taskId}`;
       const now = localStorage.getItem(k)?.trim();
@@ -3962,7 +3991,7 @@ export function App() {
       }
       decided(task, step.kind === "new" ? tr("New task started") : tr("Sent"), false);
       // A step for this task shows as my message at once (the service sends its reply or label, routes/tasks.ts).
-      const call = () => api.next(task.id, index, note);
+      const call = (key?: string) => api.next(task.id, index, note, key);
       await mutate(task.id, step.kind === "new" ? {} : patches.reply("continue"), () =>
         step.kind === "new" ? call() : sendNow(task.id, withNote(step.reply?.trim() || step.label, note), "continue", undefined, call),
       ).catch((e) => {
@@ -4022,7 +4051,7 @@ export function App() {
       // Files still uploading: the typed text shows now, the reply with the file list goes when they are up.
       recordSent(task.id, text, card?.kind === "ask" ? `Answered “${card.question.slice(0, 40)}”` : "Sent a message");
       const p = mutate(task.id, patches.reply(mode), () =>
-        sendNow(task.id, text, mode, askId, async () => api.reply(task.id, full ? await full() : text, mode, askId)),
+        sendNow(task.id, text, mode, askId, async (key) => api.reply(task.id, full ? await full() : text, mode, askId, undefined, key)),
       );
       noteSent();
       if (mode === "continue" && task.status === "input") decided(task, tr("Sent"), false, false, true);
@@ -4058,13 +4087,13 @@ export function App() {
           text,
           mode,
           askId,
-          async () => {
+          async (key) => {
             const typed = full ? await full() : text;
             const rec = await take.rec;
-            if (rec) return api.replyVoice(id, typed, mode, askId, rec, true);
+            if (rec) return api.replyVoice(id, typed, mode, askId, rec, true, key);
             const all = joinSaid(typed, await take.text());
             if (!all) throw new Error(tr("Nothing heard"));
-            return api.reply(id, all, mode, askId);
+            return api.reply(id, all, mode, askId, undefined, key);
           },
           { id: "local", seconds: take.seconds, state: "pending", asText: true },
         ),
@@ -4088,7 +4117,7 @@ export function App() {
       decided(task, tr("Sent"), false);
       recordSent(task.id, text, `Picked “${reply.slice(0, 40)}”`);
       void mutate(task.id, patches.reply("continue"), () =>
-        sendNow(task.id, text, "continue", askId, () => api.reply(task.id, reply, "continue", askId, note)),
+        sendNow(task.id, text, "continue", askId, (key) => api.reply(task.id, reply, "continue", askId, note, key)),
       ).catch((e) => {
         if (e instanceof KeptUnsent) return;
         keepDraft(task.id, note);

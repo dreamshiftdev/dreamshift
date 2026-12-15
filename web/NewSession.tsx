@@ -237,7 +237,9 @@ export function NewSession({ onCancel, onStart, waiting, onTake, developer = tru
     // Confirm the person's default model (fast settings read, no slow provider checks).
     void syncDefaultModel();
   }, []);
-  useEffect(() => saveDraft(prompt, project, folder), [prompt, project, folder]);
+  // A draft that waits from a start that may have gone through keeps its task id while its text is unchanged.
+  const sameStart = draft.id && prompt.trim() === draft.text.trim() ? draft.id : undefined;
+  useEffect(() => saveDraft(prompt, project, folder, sameStart), [prompt, project, folder, sameStart]);
   useEffect(() => {
     if (waiting.includes(draft)) onTake(draft);
   }, [draft, waiting, onTake]);
@@ -364,7 +366,8 @@ export function NewSession({ onCancel, onStart, waiting, onTake, developer = tru
     const take = takeWorking('new');
     // Incognito runs on a provider whose engine has a box (caps.incognito).
     const useModel = resolveSessionModel(picked, defaultModel, incognito, incognitoOk);
-    const id = newTaskId();
+    // Start again on a draft whose start may have gone through: the same id, so the service never starts it twice (#2973).
+    const id = sameStart ?? newTaskId();
     const compose = files.settled();
     const now = Date.now();
     const firstLine = promptFirstLine(text);

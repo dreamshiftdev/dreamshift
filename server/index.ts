@@ -35,7 +35,7 @@ import { runMigrations } from './migrate.ts';
 import { DATA_DIR, broadcast, getTask, indexPrs, listTasks, onChange, ownerOnlyTask } from './store.ts';
 import { syncOfferCard } from './handover.ts';
 import { attachTerminal, isPersonTerminal, personTerminalPids } from './terminal.ts';
-import { startMobile } from './mobile.ts';
+import { isRevealPath, startMobile } from './mobile.ts';
 import { startSigninReturn } from './signinreturn.ts';
 import { notifyPerson, notifyTodo, startPush } from './push.ts';
 import { startWhatsApp } from './whatsapp.ts';
@@ -130,6 +130,7 @@ import { noteClient } from './setupitems.ts';
 import { dropWindow, noteWindow } from './desktopwindows.ts';
 import { endOpStrays } from './onepass.ts';
 import { stopConnectors } from './mcpproxy.ts';
+import { idempotent, IDEMPOTENCY_HEADER, tapBody } from './idempotency.ts';
 import { claimSocketPath, probeSocket, socketFileState, socketIdOf, statOrNull, type SocketId } from './unixsocket.ts';
 
 // Many calls start work in the background (`void send(…)`, `void summarize(…)`). One that rejects must not end the
@@ -417,9 +418,14 @@ const onRequest: http.RequestListener = (req, res) => {
       json(res, 403, { error: 'Forbidden' });
       return;
     }
+    // A send the web repeats after it lost the answer (Retry on "Not sent", Start again; same Idempotency-Key) gets
+    // the first answer again instead of running twice, as on the phone listener (idempotency.ts, #2979, #2973). The
+    // body's hash starts now, before anything awaits.
+    if (req.headers[IDEMPOTENCY_HEADER]) tapBody(req);
     // A local process (a computer, a single-user server) acts as the person only when it is theirs (identity.ts).
     exactCtx(req, ctx)
-      .then((c) => api(c, req, res, url))
+      // A key's value (Keys › Show/Copy) is never kept for a repeat (mobile.ts isRevealPath).
+      .then((c) => (isRevealPath(url.pathname.split('/').filter(Boolean)) ? api(c, req, res, url) : idempotent(c.person ?? '', req, res, () => api(c, req, res, url))))
       .catch((err) => failed(res, err));
     return;
   }
