@@ -10,7 +10,7 @@
 // (macbrowser.ts starts it on the Mac). Agents reach it as `browser_mac` through the same loopback endpoint.
 // Nothing here logs typed text, pasted keys, cookie values or storage values.
 import { hide, suggestFor } from './browserhistory.ts';
-import { macAgentFilter, macHideExtension } from './macrules.ts';
+import { MacTunnelGuard, macAgentFilter } from './macrules.ts';
 import { attachBridgeClient, bridgeFill, bridgeTaskSig, bridgeTaskTab, chromeBridgeOnline, onChromeBridgeChange, verifyBridgeTaskSig } from './chromebridge.ts';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
@@ -21,7 +21,7 @@ import path from 'node:path';
 import { spawn, execFileSync, type ChildProcess } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { WebSocketServer, WebSocket } from 'ws';
-import { CdpMux, extensionTarget, PipeTransport, SocketTransport, webUrl, type CdpCaller, type MuxClient } from './cdpmux.ts';
+import { CdpCaller, CdpMux, PipeTransport, SocketTransport, webUrl, type MuxClient } from './cdpmux.ts';
 import { blockedSite, cookiesForSite, normSite, storageForSite, type Cookie, type StorageEntry } from './sitefilter.ts';
 import { isMultiplayer, listPeople, type Person, type PersonId } from './people.ts';
 import type { Ctx } from './ctx.ts';
@@ -517,24 +517,39 @@ async function attachMac(ws: WebSocket, sock: string, person: PersonId | null = 
   let up: WebSocket | null = null;
   const early: string[] = [];
   // The agents' rules on the person's Chrome (macrules.ts): no file:, chrome: or extension pages, no local files, no
-  // download folder, never its window to the front. An attach to an extension's worker or page (a password manager's,
-  // Taskdesk's own) is refused too: it holds the extension's chrome.* powers. That needs Chrome's list of targets, so
-  // the messages go in order, each after the one before it.
+  // download folder, never its window to the front, and never a session on an extension's worker or page (a password
+  // manager's, Taskdesk's own: MacTunnelGuard). A second connection of the tunnel's own (`watch`, target discovery)
+  // knows every target's url; an attach waits for its answer, so the messages go in order, each after the one before.
+  const guard = new MacTunnelGuard();
+  let watch: CdpCaller | null = null;
   let order: Promise<void> = Promise.resolve();
-  const hidden = new Set<string>();
+  const toAgent = (t: string) => ws.readyState === WebSocket.OPEN && ws.send(t);
   const send = (t: string) => {
     if (up?.readyState === WebSocket.OPEN) up.send(t);
     else early.push(t);
   };
+  let readyOk: () => void = () => {};
+  let readyFail: (e: Error) => void = () => {};
+  const ready = new Promise<void>((r, j) => ((readyOk = r), (readyFail = j)));
+  ready.catch(() => {});
   ws.on('message', (d) => {
-    const f = macAgentFilter(d.toString());
-    order = order.then(async () => {
-      if (f.reply) return void (ws.readyState === WebSocket.OPEN && ws.send(f.reply));
-      if (f.forward === undefined) return;
-      const refuse = await macExtensionAttach(sock, f.forward);
-      if (refuse) return void (ws.readyState === WebSocket.OPEN && ws.send(refuse));
-      send(f.forward);
-    });
+    const raw = d.toString();
+    order = order
+      .then(async () => {
+        const f = macAgentFilter(raw);
+        if (f.reply) return void toAgent(f.reply);
+        if (f.forward === undefined) return;
+        const g = guard.fromAgent(f.forward);
+        if (g.reply) return void toAgent(g.reply);
+        if (g.check === undefined) return send(g.forward!);
+        await ready;
+        const info = await watch!.call<{ targetInfo: { url: string } }>('Target.getTargetInfo', { targetId: g.check }).catch(() => null);
+        if (info) guard.urls.set(g.check, info.targetInfo.url);
+        const c = guard.checked(g.forward!, info ? info.targetInfo.url : null);
+        if (c.reply) toAgent(c.reply);
+        else send(c.forward!);
+      })
+      .catch(() => ws.close(1011, 'Mac browser check failed'));
   });
   ws.on('error', () => {
     ws.terminate();
@@ -544,46 +559,42 @@ async function attachMac(ws: WebSocket, sock: string, person: PersonId | null = 
     const info = await macVersion(sock);
     if (ws.readyState !== WebSocket.OPEN) return;
     const u = new URL(info.webSocketDebuggerUrl);
-    up = new WebSocket(`ws+unix://${sock}:${u.pathname}`, { headers: { host: '127.0.0.1' }, maxPayload: 256 * 1024 * 1024 });
+    const open = () => new WebSocket(`ws+unix://${sock}:${u.pathname}`, { headers: { host: '127.0.0.1' }, maxPayload: 256 * 1024 * 1024 });
+    // The watcher first: no agent message reaches Chrome before the tunnel knows the targets.
+    const w = open();
+    const caller = new CdpCaller((t) => w.send(t));
+    w.on('message', (d) => {
+      const t = d.toString();
+      caller.receive(t);
+      for (const detach of guard.fromWatch(t)) send(detach);
+    });
+    await new Promise<void>((r, j) => (w.once('open', r), w.once('error', j)));
+    await caller.call('Target.setDiscoverTargets', { discover: true });
+    watch = caller;
+    readyOk();
+    up = open();
     up.on('open', () => {
       for (const d of early.splice(0)) up!.send(d);
     });
     up.on('message', (d) => {
       const t = d.toString();
-      const r = macHideExtension(t, hidden);
+      const r = guard.fromChrome(t);
       if (r.detach) up!.send(r.detach);
-      if (r.pass && ws.readyState === WebSocket.OPEN) ws.send(t);
+      if (r.pass) toAgent(t);
     });
     const end = () => {
       if (ws.readyState === WebSocket.OPEN) ws.close(1001, 'Mac browser gone');
-      if (up && (up.readyState === WebSocket.OPEN || up.readyState === WebSocket.CONNECTING)) up.terminate();
+      for (const s of [up, w]) if (s && (s.readyState === WebSocket.OPEN || s.readyState === WebSocket.CONNECTING)) s.terminate();
     };
     up.on('close', end);
     up.on('error', end);
+    w.on('close', end);
+    w.on('error', end);
     ws.on('close', end);
-  } catch {
+  } catch (e) {
+    readyFail(e as Error);
     ws.close(1013, 'Mac browser offline');
   }
-}
-
-/**
- * The answer for an agent's Target.attachToTarget to an extension's worker or page in the Mac's Chrome (its url from
- * Chrome's /json/list over the tunnel), or null to let the message go. A target Chrome does not list goes on (Chrome
- * answers it), and so does any other message.
- */
-export async function macExtensionAttach(sock: string, raw: string): Promise<string | null> {
-  let m: { id?: unknown; method?: unknown; params?: { targetId?: unknown }; sessionId?: unknown };
-  try {
-    m = JSON.parse(raw);
-  } catch {
-    return null;
-  }
-  if (m?.method !== 'Target.attachToTarget' || typeof m.params?.targetId !== 'string') return null;
-  const list = await macJson<{ id: string; url: string }[]>(sock, '/json/list').catch(() => null);
-  // No list, no attach: the check could not run.
-  const url = list ? list.find((t) => t.id === m.params!.targetId)?.url : 'chrome-extension:';
-  if (!extensionTarget(url)) return null;
-  return JSON.stringify({ id: m.id, error: { code: -32000, message: 'Target.attachToTarget: an extension is not open to agents here.' }, ...(m.sessionId !== undefined ? { sessionId: m.sessionId } : {}) });
 }
 
 /** /json/version of the Mac's Chrome over the tunnel socket. */

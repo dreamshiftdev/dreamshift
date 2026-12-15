@@ -171,6 +171,10 @@ const AGENT_NAV = new Set(['Page.navigate', 'Target.createTarget', 'Fetch.contin
  */
 export function agentRule(method: string, params: Record<string, unknown> | undefined): { error: string } | { result: Record<string, never> } | null {
   if (AGENT_BLOCKED.has(method) || method.startsWith('Extensions.')) return { error: `${method} is not allowed here: Taskdesk owns this browser.` };
+  // Flat sessions only: a non-flat one carries its calls inside Target.sendMessageToTarget, where none of these rules
+  // look. Puppeteer, Playwright and chrome-devtools-mcp use flat sessions anyway.
+  if (method === 'Target.sendMessageToTarget') return { error: `${method} is not allowed here: use flat sessions (flatten: true).` };
+  if ((method === 'Target.attachToTarget' || (method === 'Target.setAutoAttach' && params?.autoAttach !== false)) && params?.flatten !== true) return { error: `${method}: only flat sessions here (flatten: true).` };
   if (AGENT_DOWNLOAD_SETTING.has(method)) return { result: {} };
   const url = params?.url;
   if (AGENT_NAV.has(method) && typeof url === 'string' && url !== '' && !webUrl(url)) return { error: `${method}: only http(s) pages and about:blank open in this browser.` };
@@ -412,6 +416,9 @@ export class CdpMux extends EventEmitter {
   readonly inFlight = new Map<string, number>();
   /** Sessions of an agent's auto-attach to an extension, detached at once: their detach event is not passed on. */
   private readonly hidden = new Set<string>();
+  /** targetId → its url, from Chrome's target discovery (on once the first agent connects): a tab that becomes an extension's page loses its agents. */
+  private readonly urls = new Map<string, string>();
+  private discovering = false;
   paused = false;
   dead = false;
   /** Values Taskdesk filled into pages (website logins, loginfill.ts, cardfill.ts): scrubbed from everything agents get. */
@@ -475,6 +482,10 @@ export class CdpMux extends EventEmitter {
     c.browserSession = r.result.sessionId as string;
     this.owners.set(c.browserSession, c);
     this.clients.add(c);
+    if (kind === 'agent' && !this.discovering) {
+      this.discovering = true;
+      void this.root('Target.setDiscoverTargets', { discover: true });
+    }
     return c;
   }
 
@@ -664,6 +675,7 @@ export class CdpMux extends EventEmitter {
     let sessionId = m.sessionId;
     if (!sessionId) sessionId = c.browserSession;
     else if (sessionId !== c.browserSession && !c.sessions.has(sessionId)) return answer('Session not found');
+    if (c.kind === 'agent' && sessionId !== c.browserSession && extensionTarget(this.urls.get(this.targets.get(sessionId) ?? ''))) return answer('This tab shows an extension now: it is not open to agents.');
     // A frozen tab is made active before a message that needs it running reaches it (tabfreeze.ts); the client's later
     // messages keep their order behind it.
     const tab = c.exempt || NO_THAW.test(m.method) ? undefined : this.tabOf(sessionId === c.browserSession ? undefined : sessionId, m.params);
@@ -769,7 +781,7 @@ export class CdpMux extends EventEmitter {
       return;
     }
     if (!m.method) return;
-    if (!m.sessionId) return; // root events: only for the mux (it subscribes to none)
+    if (!m.sessionId) return this.rootEvent(m); // root events: only for the mux (target discovery)
     const c = this.owners.get(m.sessionId);
     if (!c || c.closed) return;
     if (m.method === 'Target.attachedToTarget' && m.params?.sessionId) {
@@ -803,6 +815,20 @@ export class CdpMux extends EventEmitter {
       this.targets.delete(m.params.sessionId);
       this.pageOf.delete(m.params.sessionId);
     }
+  }
+
+  /**
+   * Target discovery on the root connection: the url of every target. A tab or frame that turns into an extension's
+   * page (a page may open an extension's web-accessible page) loses every agent session on it at once, and an agent's
+   * later call on such a session is refused in fromClient.
+   */
+  private rootEvent(m: Raw) {
+    const info = m.params?.targetInfo as { targetId?: string; url?: string } | undefined;
+    if ((m.method === 'Target.targetCreated' || m.method === 'Target.targetInfoChanged') && typeof info?.targetId === 'string') {
+      this.urls.set(info.targetId, String(info.url ?? ''));
+      if (!extensionTarget(info.url)) return;
+      for (const [sid, t] of this.targets) if (t === info.targetId && this.owners.get(sid)?.kind === 'agent') void this.root('Target.detachFromTarget', { sessionId: sid });
+    } else if (m.method === 'Target.targetDestroyed' && typeof m.params?.targetId === 'string') this.urls.delete(m.params.targetId);
   }
 
   shutdown(reason: string) {
