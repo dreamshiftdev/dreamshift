@@ -10,6 +10,8 @@ export const DE_LOGINS: Record<string, string> = {
   'Refused': 'Abgelehnt',
   'Default': 'Standard',
   'Approve': 'Freigeben',
+  'Approve with Touch ID': 'Mit Touch ID freigeben',
+  'Approve with Windows Hello': 'Mit Windows Hello freigeben',
   'Value': 'Wert',
   'Not connected': 'Nicht verbunden',
   'Removed.': 'Entfernt.',
