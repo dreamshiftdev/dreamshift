@@ -610,6 +610,10 @@ export async function notifyPersonTask(person: string, taskId: string, title: st
   return sent;
 }
 
+/** The body of an approval push: the task's title and the reason, at most 220 characters, never half an emoji (a lone
+ *  surrogate makes the phone's notification extension fail to open the sealed payload, and the push shows no request). */
+export const approvalBody = (taskTitle: string, reason: string) => clip(`${taskTitle}: ${reason}`, 220);
+
 /** A protected-account request (vault.ts) or a Mac guard request (open "mac", macguard.ts): to the person's phones
  *  only (single-user: every phone); a tap opens the request on the phone (Protected or Your Mac), where Face ID decides. Time-sensitive, so a Focus mode lets it through when allowed. */
 export async function notifyVault(person: string | null, title: string, body: string, grantId: string, open: 'vault' | 'mac' = 'vault'): Promise<number> {
