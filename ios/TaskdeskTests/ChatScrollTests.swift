@@ -39,4 +39,12 @@ final class ChatScrollTests: XCTestCase {
             XCTAssertEqual(ChatScroll.cardTop(offsetTop: c.offsetTop, height: c.height, clientHeight: c.clientHeight).map { Double($0) }, c.want, c.name)
         }
     }
+
+    /// iPhone only (the web keeps the first row in view in place, the card included; Android's list keeps its first
+    /// visible item): reading the open card at the chat's end holds the bottom still.
+    func testReadingCard() {
+        XCTAssertTrue(ChatScroll.readingCard(cardTop: -400, sightLine: 700), "the card's top scrolled past: reading it")
+        XCTAssertTrue(ChatScroll.readingCard(cardTop: 120, sightLine: 700), "the card fills most of the chat")
+        XCTAssertFalse(ChatScroll.readingCard(cardTop: 500, sightLine: 700), "the card only peeks in: reading the messages above")
+    }
 }

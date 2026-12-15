@@ -15,10 +15,18 @@ final class ChatHoldTests: XCTestCase {
         return XCTWaiter().wait(for: [done], timeout: timeout) == .completed
     }
 
-    /// The texts on screen with their place, by label (only labels that show once), from one snapshot of the screen.
+    /// The chat's texts on screen with their place, by label (only labels that show once), from one snapshot: inside
+    /// the chat's scroll view (the tallest one), between the top bar and the reply box.
     private func visibleTexts(_ app: XCUIApplication) -> [String: CGFloat] {
         guard let root = try? app.snapshot() else { return [:] }
         let screen = root.frame
+        var scrolls: [XCUIElementSnapshot] = []
+        func find(_ e: XCUIElementSnapshot) {
+            if e.elementType == .scrollView { scrolls.append(e) }
+            e.children.forEach(find)
+        }
+        find(root)
+        guard let chat = scrolls.max(by: { $0.frame.height < $1.frame.height }) else { return [:] }
         var seen: [String: CGFloat] = [:]
         var twice = Set<String>()
         func walk(_ e: XCUIElementSnapshot) {
@@ -28,7 +36,7 @@ final class ChatHoldTests: XCTestCase {
             }
             e.children.forEach(walk)
         }
-        walk(root)
+        walk(chat)
         for l in twice { seen[l] = nil }
         return seen
     }

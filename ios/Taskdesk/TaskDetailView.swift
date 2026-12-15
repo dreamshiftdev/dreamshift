@@ -106,6 +106,9 @@ struct TaskChat: View {
     /// the chat again; `seenAtLeave` is how many rows there were when the person left the bottom (the pill counts on).
     @State private var atEnd = true
     @State private var seenAtLeave: Int?
+    /// The person reads the open card at the chat's end: its top is in the upper half of the visible chat or above it.
+    /// New rows come in above the card, so the chat then holds its bottom still, not its top (ChatFollow).
+    @State private var readingCard = false
     /// Any part of the card is in the visible chat (above the reply box). Kept as a yes/no, not the card's position:
     /// a position changes on every frame while the chat scrolls, and each change built the whole chat again (lag).
     @State private var cardInSight = true
@@ -381,7 +384,7 @@ struct TaskChat: View {
                 .frame(maxWidth: Readable.width).frame(maxWidth: .infinity)
             }
             // Opens at the newest message, no visible scroll; holds still while the person reads above the bottom.
-            .modifier(ChatFollow(atEnd: atEnd) { setAtEnd($0) })
+            .modifier(ChatFollow(atEnd: atEnd, readingCard: readingCard) { setAtEnd($0) })
             .overlay(alignment: .bottom) {
                 if !atEnd, let seen = seenAtLeave {
                     let n = ChatScroll.newSince(events.dropFirst(seen).map(\.kind), seen: 0)
@@ -858,6 +861,8 @@ struct TaskChat: View {
     private func updateCardInSight() {
         let v = layout.cardTop < layout.sightLine
         if cardInSight != v { cardInSight = v }
+        let r = !dockIds.isEmpty && ChatScroll.readingCard(cardTop: layout.cardTop, sightLine: layout.sightLine)
+        if readingCard != r { readingCard = r }
     }
 
     /// The person reached or left the very bottom of the chat (ChatScroll.atBottom).

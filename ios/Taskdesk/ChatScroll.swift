@@ -28,6 +28,14 @@ enum ChatScroll {
         n == 1 ? tr("1 new message") : tr("{n} new messages", ["n": n])
     }
 
+    /// The person reads the open card at the chat's end: its top is in the upper half of the visible chat, or already
+    /// scrolled past (`cardTop` and `sightLine` in the scroll view: the card's top, the top of the reply box). Everything
+    /// new comes in above the card, so the chat then keeps the card where it is (the bottom holds still); reading the
+    /// messages above a card that only peeks in at the bottom, the top holds still as everywhere else.
+    static func readingCard(cardTop: CGFloat, sightLine: CGFloat) -> Bool {
+        cardTop < sightLine / 2
+    }
+
     /// A card that just opened while the chat follows the bottom: the scroll position that shows it from its top when
     /// it is taller than the chat (nil: it fits, the bottom stays).
     static func cardTop(offsetTop: CGFloat, height: CGFloat, clientHeight: CGFloat, gap: CGFloat = 12) -> CGFloat? {
@@ -38,10 +46,12 @@ enum ChatScroll {
 
 /// Where the chat's scroll position sits when sizes change. At the bottom it stays at the bottom (new rows, the
 /// keyboard); scrolled up, the top stays, so the text in view never moves (iOS 18: a scroll anchor per role, and the
-/// exact bottom from the scroll geometry). iOS 17 keeps the plain bottom anchor; there TaskDetailView reads the bottom
-/// from the end row's place.
+/// exact bottom from the scroll geometry). Reading the open card at the chat's end (`readingCard`), the bottom stays
+/// too: new rows come in above the card, and holding the top pushed the card's text away under the person's eyes.
+/// iOS 17 keeps the plain bottom anchor; there TaskDetailView reads the bottom from the end row's place.
 struct ChatFollow: ViewModifier {
     let atEnd: Bool
+    var readingCard = false
     let changed: (Bool) -> Void
 
     func body(content: Content) -> some View {
@@ -49,7 +59,7 @@ struct ChatFollow: ViewModifier {
             content
                 .defaultScrollAnchor(.bottom, for: .initialOffset)
                 .defaultScrollAnchor(.bottom, for: .alignment)
-                .defaultScrollAnchor(atEnd ? .bottom : .top, for: .sizeChanges)
+                .defaultScrollAnchor(atEnd || readingCard ? .bottom : .top, for: .sizeChanges)
                 .onScrollGeometryChange(for: Bool.self, of: { g in
                     ChatScroll.atBottom(scrollHeight: g.contentSize.height + g.contentInsets.top + g.contentInsets.bottom,
                                         scrollTop: g.contentOffset.y + g.contentInsets.top,
