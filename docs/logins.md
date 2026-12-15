@@ -127,6 +127,13 @@ is then the provider's account, so it is the one to keep in a vault:
 - 1Password's own "Sign in with" records (saved by its browser extension) hold no password and are not shown to the
   CLI as such: they are not used. Save the provider's login itself instead.
 
+### Sites that lock accounts on server sign-in
+
+> **Warning:** Do not sign in to personal **Facebook / Meta** accounts (`facebook.com`, `business.facebook.com`,
+> `instagram.com`, `meta.com`) from the server browser. Meta treats sign-ins from a datacenter IP and new browser
+> profile as a suspected hijack and locks the personal account immediately, requiring recovery from a previously trusted
+> device. Use your own computer's browser instead (or Meta API tokens / system users where supported).
+
 ## On-request vaults
 
 - At setup the token is sealed to the iPhone's key for the purpose `release` ("Sealed tokens" below). The server
