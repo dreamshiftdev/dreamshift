@@ -158,7 +158,7 @@ import { emptyNav, visit as navVisit, step as navStep, canBack as navCanBack, ca
 import { parseRoute, routeHash, sameRoute, settingsSection, type Route } from "./route.ts";
 import { catalogEntries, hitWhere, searchSettings, settingsRows } from "./settingssearch.ts";
 import { PRIVACY_URL, webSettingsSections } from "./settingstree.ts";
-import { BrowserNotify, WebPushRow, LinkWhere, NameField, ProfilePictureField, Settings, SetAdvanced, SetGroup, SetRow, SetSwitch, SetTitle, SubpageRow, type SettingsId, type SettingsSection } from "./Settings.tsx";
+import { BrowserNotify, WebPushKinds, WebPushRow, LinkWhere, NameField, ProfilePictureField, Settings, SetAdvanced, SetGroup, SetRow, SetSwitch, SetTitle, SubpageRow, type SettingsId, type SettingsSection } from "./Settings.tsx";
 import { closePageForTerm, reopenPageForTerm } from "./termsettings.ts";
 import { appendStream, clearStream } from "./streamstore.ts";
 import { watchDictationEdits } from "./dictlearn.ts";
@@ -1492,7 +1492,7 @@ export function App() {
     const mark = (el: Field | null, cls: string | null) => {
       el?.classList.remove("dictating", "polishing");
       if (el && cls) el.classList.add(cls);
-      // The reply box paints its Listening pill from this. A class on the textarea alone is not enough:
+      // The reply box paints its recording pill from this. A class on the textarea alone is not enough:
       // the composer re-renders on each live word and would drop it, and :has() restyles the box on every key.
       window.dispatchEvent(new CustomEvent("taskdesk:hold-mark", { detail: { el, cls } }));
     };
@@ -1575,11 +1575,11 @@ export function App() {
       const l: Live = { el: null, start: 0, sep: "", text: "", pending: null, off: false };
       live = l;
       if (id) byId.set(id, l);
+      // Hold to talk and hands-free type only into the reply box. Another field (New task, Settings, search) is left alone.
+      const composer = composerRef.current;
       const a = document.activeElement;
-      if (isField(a)) return void (attach(l, a), report(`field:${a.tagName}`));
-      // The New task form is open: its text box, not the reply box of the task behind it.
-      const fresh = document.querySelector<HTMLTextAreaElement>(".new-inner textarea");
-      if (fresh) return void (fresh.focus(), attach(l, fresh), report("new-task"));
+      if (document.querySelector(".new-inner") || (isField(a) && a !== composer)) return void (done(l), report("not-chat"));
+      if (composer) return void (a !== composer && composer.focus(), attach(l, composer), report("composer"));
       if (!selected) return void (done(l), report("no-task"));
       openComposer();
       report("opening");
@@ -3540,6 +3540,8 @@ export function App() {
   // In a browser (server mode, or the web UI on the Mac): a system notification when a task newly needs the person
   // and the tab is in the background. The Mac app does not use it.
   const [notifyOn, setNotifyOn] = useState(() => canNotify() === "on");
+  // This browser's Web Push subscription (Settings › Notifications shows its kinds only while there is one).
+  const [pushEndpoint, setPushEndpoint] = useState<string | null>(null);
   // The task that needs the person, opened from outside (the window came to the front for it, or a click on its
   // notification): Needs you, its chat, off any page.
   const openNeedsYou = useRef((_id: string) => {});
@@ -7086,11 +7088,13 @@ export function App() {
             <SetTitle title={tr("Notifications")} />
             <SetGroup>
               {!inElectron && <BrowserNotify onChange={setNotifyOn} />}
-              {!inElectron && notifyOn && <WebPushRow />}
+              {!inElectron && notifyOn && <WebPushRow onEndpoint={setPushEndpoint} />}
               {inElectron && <SetSwitch label={tr("Bring Taskdesk to the front when a task needs you")} on={bringToFront} onChange={toggleBringToFront} />}
               <SetSwitch label={tr("Sound when a task needs you")} on={soundOn} onChange={toggleSound} />
               {soundOn && <SoundPick flash={flash} />}
             </SetGroup>
+            {/* The kinds of notifications, like the phones' page: only while this browser has a Web Push subscription. */}
+            {!inElectron && notifyOn && pushEndpoint && <WebPushKinds endpoint={pushEndpoint} />}
           </>
         );
       case "behavior":
