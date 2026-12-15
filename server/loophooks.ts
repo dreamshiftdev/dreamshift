@@ -47,7 +47,8 @@ export function preToolHooks(cwd: string, home = os.homedir()): HookEntry[] {
         const key = `${m.matcher ?? ''}\0${h.command}`;
         if (seen.has(key)) continue;
         seen.add(key);
-        out.push({ matcher: m.matcher, command: h.command, timeoutMs: Math.min(Math.max((h.timeout ?? 60) * 1000, 1000), 600_000), source: f });
+        // Claude Code's default: a command hook may run 600 s (a test gate before a commit takes minutes).
+        out.push({ matcher: m.matcher, command: h.command, timeoutMs: Math.min(Math.max((h.timeout ?? 600) * 1000, 1000), 600_000), source: f });
       }
   }
   return out;
@@ -68,14 +69,21 @@ export function matches(matcher: string | undefined, tool: string): boolean {
 
 /** Runs one hook command: why it refuses the call (`block`), the input it changed (`input`, Claude Code's
  *  `hookSpecificOutput.updatedInput`), or null. A hook that fails otherwise (exit 1, a timeout) lets the call run, as
- *  in Claude Code. */
+ *  in Claude Code. The timeout and Stop end its whole process group: a child it started (the test run of a gate)
+ *  would else keep the pipes open and the guard waiting. */
 export function runHook(h: HookEntry, payload: Record<string, unknown>, o: { cwd: string; env?: Record<string, string>; signal?: AbortSignal }): Promise<GuardAnswer> {
   return new Promise((resolve) => {
     let out = '';
     let err = '';
-    const child = spawn('bash', ['-c', h.command], { cwd: o.cwd, env: { ...(o.env ?? (process.env as Record<string, string>)), CLAUDE_PROJECT_DIR: o.cwd }, stdio: ['pipe', 'pipe', 'pipe'] });
-    const timer = setTimeout(() => child.kill('SIGKILL'), h.timeoutMs);
-    const stop = () => child.kill('SIGKILL');
+    const child = spawn('bash', ['-c', h.command], { cwd: o.cwd, env: { ...(o.env ?? (process.env as Record<string, string>)), CLAUDE_PROJECT_DIR: o.cwd }, detached: true, stdio: ['pipe', 'pipe', 'pipe'] });
+    const stop = () => {
+      try {
+        if (child.pid) process.kill(-child.pid, 'SIGKILL');
+      } catch {
+        child.kill('SIGKILL');
+      }
+    };
+    const timer = setTimeout(stop, h.timeoutMs);
     o.signal?.addEventListener('abort', stop, { once: true });
     child.stdout.setEncoding('utf8').on('data', (d: string) => (out += d));
     child.stderr.setEncoding('utf8').on('data', (d: string) => (err += d));
