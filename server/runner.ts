@@ -3251,7 +3251,7 @@ async function codexReattach(task: Task, run: Run, provider: Provider, snap: Rel
   try {
     // The connectors at /mcp/<task>/<name> again: Codex still calls them.
     await engineServers(task, run);
-    run.unit = snap.unit;
+    if (run.abort.signal.aborted) throw new Error('aborted');
     let stderr = '';
     const child = engineRelay(taskOwner(task), 'codex', [], { cwd: task.cwd, unit: snap.unit, attach: { from: 0 }, onStderr: (d) => (stderr = (stderr + d).slice(-4000)) });
     run.relay = child;
@@ -4056,7 +4056,7 @@ async function acpReattach(task: Task, run: Run, provider: Provider, snap: Relay
   try {
     // The connectors at /mcp/<task>/<name> again: agy's bridges still call them.
     const names = await engineServers(task, run);
-    run.unit = snap.unit;
+    if (run.abort.signal.aborted) throw new Error('aborted');
     const child = engineRelay(taskOwner(task), spec ? wrapperMode(spec.id) : 'agy', [], { cwd: task.cwd, unit: snap.unit, attach: { from: snap.offset, replay: snap.pending } });
     run.relay = child;
     // Only bytes that came from the live relay count (replayed snap.pending lines keep child.offset at snap.offset).
@@ -5697,7 +5697,7 @@ async function snapshotRestore(task: Task, ev: UserEv, dry: boolean): Promise<Fi
   if (!ev.snapshot) return { canRewind: false, error: `There is no snapshot of the code for this message (the folder is not in git, it ran on another place, or it is from before ${provider.name} tasks kept them), so only the conversation can go back.` };
   const place = placeOf(task);
   if (isRemote(place) || isMacPlace(place)) return { canRewind: false, error: 'The snapshot of the code is on this machine, but the task now runs on another place.' };
-  return parseRestore(await readSessionFile(task, restoreScript(ev.snapshot.top, ev.snapshot.commit, dry), dry ? 'taskdesk-rewind-preview' : 'taskdesk-rewind'));
+  return parseRestore(await readSessionFile(task, restoreScript(ev.snapshot.top, ev.snapshot.commit, dry, task.cwd), dry ? 'taskdesk-rewind-preview' : 'taskdesk-rewind'));
 }
 
 /** What going back to a message would do: the files that would change, and whether the conversation can go back. */
@@ -6542,6 +6542,7 @@ function resumeAfterRestart(t: Task, waiting: Task['queue'], asked: boolean) {
 async function reattach(t: Task, snap: RelaySnap, queued: Task['queue'], asked: boolean) {
   const run = runFromSnap(t.id, snap.run);
   run.reattached = true;
+  run.unit = snap.unit;
   if (snap.run.scheduled) {
     scheduledRuns.add(t.id);
     if (snap.run.jobId) runJobs.set(t.id, snap.run.jobId);
@@ -6561,6 +6562,8 @@ async function reattach(t: Task, snap: RelaySnap, queued: Task['queue'], asked: 
       else if (snap.engine?.kind === 'antigravity' || snap.engine?.kind === 'acp') await acpReattach(task, run, provider, snap);
       else await runClaude(task, run, provider, '', [], snap);
     } catch (e) {
+      // Send now only aborts the run, and the next turn starts in the same unit name.
+      if (run.abort.signal.aborted) await stopRunAs(snap.unit).catch(() => {});
       if (!run.lastMsgAt && !run.abort.signal.aborted) {
         console.error(`[${t.id}] reattach failed, resuming the session instead: ${String(e)}`);
         fellBack = true;
@@ -6570,6 +6573,7 @@ async function reattach(t: Task, snap: RelaySnap, queued: Task['queue'], asked: 
       throw e;
     }
     if (!run.lastMsgAt && run.relay?.gone) {
+      if (run.abort.signal.aborted) throw new Error('aborted');
       console.error(`[${t.id}] reattach: relay is gone, resuming the session instead`);
       fellBack = true;
       run.parked = true;
@@ -6755,7 +6759,9 @@ export function fireReminders(now = Date.now(), deliver: typeof send = send) {
       // A reminder with a follow-up (a "remind" step or option the agent offered): the agent goes on with it.
       activity(t.id, 'reminded', 'Reminder: the agent goes on');
       updateTask(t.id, { remindAt: null, remindThen: null });
-      void deliver(t.id, `[The reminder ${ownerName(t)} set on this task is due.]\n${then.reply}`, 'continue', 'system', then.askId);
+      // Named by who set it (`by`), not by who owns the task now; older reminders without it: the owner.
+      const who = then.by ? (getPerson(then.by)?.name ?? then.by) : ownerName(t);
+      void deliver(t.id, `[The reminder ${who} set on this task is due.]\n${then.reply}`, 'continue', 'system', then.askId);
     } else {
       activity(t.id, 'reminded', 'Reminder: back in Needs input');
       updateTask(t.id, { remindAt: null, remindThen: null, status: t.status === 'archived' ? 'input' : t.status, pending: t.pending ?? 'reply' });
