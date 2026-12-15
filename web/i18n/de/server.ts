@@ -254,6 +254,9 @@ export const DE_SERVER: Record<string, string> = {
 
   // Place names and provider statuses (server/places.ts, server/mode.ts, server/providers.ts)
   'This computer': 'Dieser Computer',
+  // The server's default name (server/servername.ts).
+  'Server by {name}': 'Server von {name}',
+  'Your server': 'Dein Server',
   'This Mac': 'Dieser Mac',
   'Claude account': 'Claude-Konto',
   'Signed in with ChatGPT': 'Mit ChatGPT angemeldet',
