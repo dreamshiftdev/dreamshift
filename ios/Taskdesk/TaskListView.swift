@@ -473,17 +473,13 @@ struct TaskListView: View {
                                         .keyboardShortcut("[", modifiers: .command)
                                 }
                             }
-                            if split {
-                                ToolbarItem(placement: .topBarLeading) {
-                                    Button {
-                                        withAnimation(.snappy) { columns = columns == .detailOnly ? .all : .detailOnly }
-                                    } label: {
-                                        Label(columns == .detailOnly ? tr("Show the list") : tr("Chat full width"),
-                                              systemImage: columns == .detailOnly ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right")
-                                    }
-                                    // ⌃⌘S, the shortcut iPad apps use to show and hide the sidebar.
-                                    .keyboardShortcut("s", modifiers: [.control, .command])
-                                }
+                            // Chat full width: a bar button on an iPad; on the open iPhone Duo an item of the chat's ⋯
+                            // menu, since the side strip holds every bar button and the tabs and has no room for one
+                            // more capsule (with a Live Activity in the strip they lay over the tab bar).
+                            if split && UIDevice.current.userInterfaceIdiom == .phone {
+                                ToolbarItemGroup(placement: .secondaryAction) { fullWidthButton }
+                            } else if split {
+                                ToolbarItem(placement: .topBarLeading) { fullWidthButton }
                             }
                         }
                 } else {
@@ -495,6 +491,18 @@ struct TaskListView: View {
             .environment(\.previewBeside, split ? { url in beside = Beside(url: url, fromTask: true, preview: true) } : nil)
             .transition(.move(edge: .leading))
         }
+    }
+
+    /// Chat full width / Show the list, on two columns.
+    private var fullWidthButton: some View {
+        Button {
+            withAnimation(.snappy) { columns = columns == .detailOnly ? .all : .detailOnly }
+        } label: {
+            Label(columns == .detailOnly ? tr("Show the list") : tr("Chat full width"),
+                  systemImage: columns == .detailOnly ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right")
+        }
+        // ⌃⌘S, the shortcut iPad apps use to show and hide the sidebar.
+        .keyboardShortcut("s", modifiers: [.control, .command])
     }
 
     /// Your to-dos: the To-dos tab.
