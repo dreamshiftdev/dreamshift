@@ -59,6 +59,14 @@ test('German: exact texts, templates and translated parts', () => {
   assert.equal(serverTextIn('de', 'Use api.stripe.com?'), 'api.stripe.com nutzen?');
   assert.equal(serverTextIn('de', 'Release: needs a fix · read only, 15 min'), 'Release: needs a fix · nur lesen, 15 Min.');
   assert.equal(serverTextIn('de', 'Release: needs a fix · read and write, 15 min'), 'Release: needs a fix · lesen und schreiben, 15 Min.');
+  // The lines of a task that moved over to the server, and the two sign-ins that follow.
+  assert.equal(serverTextIn('de', 'Moved over from Mac mini: the chat so far came along'), 'Von Mac mini herübergezogen: der bisherige Chat ist mitgekommen');
+  assert.equal(serverTextIn('de', 'Claude connected on this server'), 'Claude auf diesem Server verbunden');
+  assert.equal(serverTextIn('de', 'GitHub connected on this server'), 'GitHub auf diesem Server verbunden');
+  assert.equal(serverTextIn('de', 'GitHub sign-in ended without a login'), 'Die GitHub-Anmeldung endete ohne Login');
+  assert.equal(serverTextIn('de', 'Claude sign-in: no code came back'), 'Claude-Anmeldung: no code came back');
+  assert.equal(serverTextIn('de', 'Claude sign-in did not start: spawn taskdesk ENOENT'), 'Claude-Anmeldung konnte nicht gestartet werden: spawn taskdesk ENOENT');
+  assert.equal(serverTextIn('de', 'GitHub sign-in did not start: spawn taskdesk ENOENT'), 'GitHub-Anmeldung konnte nicht gestartet werden: spawn taskdesk ENOENT');
   // The push of a text an agent put into the clipboard (server/clipsend.ts).
   assert.equal(serverTextIn('de', 'Copy: Wifi password'), 'Kopieren: Wifi password');
   assert.equal(serverTextIn('de', 'Tap Copy to put the text into your clipboard. hunt… (24 characters)'), 'Tippe auf „Kopieren“, um den Text in deine Zwischenablage zu legen. hunt… (24 Zeichen)');
