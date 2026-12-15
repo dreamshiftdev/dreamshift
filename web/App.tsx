@@ -127,7 +127,7 @@ import { liveLine, liveName } from "./liveaccess.ts";
 import { SETUP_ITEMS_EVENT, progress, setupBoxShown, showSetup } from "./setupItems.ts";
 import { connectPrompt, type CatalogEntry } from "./connectorCatalog.ts";
 import { NEW_TODO, TODOS_EVENT, YourTodos } from "./Todos.tsx";
-import { DONE_WINDOWS, GROUPINGS, ORDER_FIELDS, WHO } from "./issues.ts";
+import { DONE_WINDOWS, GROUPINGS, ORDER_FIELDS, WHO, todoStyleOf, type TodoStyle } from "./issues.ts";
 import { FolderPick, SideSort } from "./SideSort.tsx";
 import { SessionMenu } from "./SessionMenu.tsx";
 import { boldRow, isUnread } from "./unread.ts";
@@ -157,6 +157,7 @@ import { parseRoute, routeHash, sameRoute, settingsSection, type Route } from ".
 import { catalogEntries, hitWhere, searchSettings, settingsRows } from "./settingssearch.ts";
 import { PRIVACY_URL, webSettingsSections } from "./settingstree.ts";
 import { BrowserNotify, WebPushRow, LinkWhere, NameField, ProfilePictureField, Settings, SetAdvanced, SetGroup, SetRow, SetSwitch, SetTitle, SubpageRow, type SettingsId, type SettingsSection } from "./Settings.tsx";
+import { closePageForTerm, reopenPageForTerm } from "./termsettings.ts";
 import { appendStream, clearStream } from "./streamstore.ts";
 import { watchDictationEdits } from "./dictlearn.ts";
 import { history as undoHistory, isMuted, quote, record, recordCant, undoLast } from "./undo.ts";
@@ -1030,6 +1031,8 @@ export function App() {
   const [namesInAppLang, setNamesInAppLang] = useState(false);
   // Compact at (Settings › Tasks and replies): the person's tasks compact at 400k (default) or only near Claude's 1M.
   const [fullContext, setFullContext] = useState(false);
+  // To-dos: simple checklist (default) or advanced (board, status, priority): the person's own (`todoStyle`).
+  const [todoStyle, setTodoStyle] = useState<TodoStyle>("simple");
   // "Open the next chat after a decision" (this device, off by default): when a task is put away (Archive, a
   // merge, a reminder) the session in Needs you that waits longest opens at once. A task that goes on (an option, a next
   // step, a reply) stays open.
@@ -1153,6 +1156,7 @@ export function App() {
         setFeaturesLoaded(true);
         setGitSeen(s.gitSeen === true);
         setFullContext(s.fullContext === true);
+        setTodoStyle(todoStyleOf(s.todoStyle));
         setBringToFront(s.bringToFront === true);
         setVoiceOn(s.voice !== false);
         setClipboardOn(s.clipboard !== false);
@@ -1174,6 +1178,9 @@ export function App() {
   const limitSeen = useRef<Set<string> | null>(null);
   const [term, setTerm] = useState<TermSpec | null>(null);
   const reopenAccounts = useRef(false);
+  /** The full-screen Settings page a terminal was started from (GitHub's sign-in): it comes back when the terminal
+   *  ends, one shot (see `startTermFromSettings`). Beside the chat the page never closes, so nothing is remembered. */
+  const reopenSettings = useRef<SettingsId | null>(null);
   const [taskModel, setTaskModel] = useState(false);
   const [placesOpen, setPlacesOpen] = useState(false);
   /** ⇧B: server mode the live view (url = where it opens), Mac mode the Taskdesk Chrome dialog. */
@@ -3685,6 +3692,14 @@ export function App() {
     },
     [task, flash, denied],
   );
+  /** The page a terminal was started from comes back when it ends (or never started). One shot, and never over a
+   *  Settings the person opened meanwhile (their page wins, like `reopenAccounts`). */
+  const endTermFromSettings = useCallback(() => {
+    const back = reopenSettings.current;
+    reopenSettings.current = null;
+    const onSettings = routeRef.current.page === "settings";
+    if (reopenPageForTerm(back, onSettings)) setSettings(back);
+  }, [setSettings]);
   /** A terminal opens at once ("Starting…") and connects when the service has started it; a failure closes it with a note. */
   const startTerm = useCallback(
     async (label: string, call: () => Promise<{ terminalId: string }>, autoClose?: boolean) => {
@@ -3695,11 +3710,23 @@ export function App() {
         setTerm((t) => (t?.token === token ? { id: terminalId, label, autoClose } : t));
       } catch (e) {
         setTerm((t) => (t?.token === token ? null : t));
+        // The page the terminal was started from comes back first: a failed sign-in must not leave the person on a
+        // closed page with only a toast.
+        endTermFromSettings();
         flash((e as Error).message);
       }
     },
-    [flash],
+    [flash, endTermFromSettings],
   );
+  /** A sign-in terminal started from a full-screen Settings page: the page would cover the sheet that prints the
+   *  one-time code (and keep Tab inside itself), so it closes at once and comes back when the terminal ends, like the
+   *  account dialog (`reopenAccounts`). Beside the chat the sheet shows in the chat column: the page
+   *  stays (`closePageForTerm`). `besideSettings` is read when the sign-in is clicked (declared further down). */
+  const startTermFromSettings = (label: string, call: () => Promise<{ terminalId: string }>) => {
+    reopenSettings.current = closePageForTerm(settings, besideSettings);
+    if (reopenSettings.current) setSettings(null);
+    void startTerm(label, call, true);
+  };
   // T: the task's shell in a Terminal tab of the right panel. Open already: its tab gets the focus. It starts at once
   // ("Starting…") and connects when the service has started it; a failure closes the tab with a note.
   const shellsRef = useRef(shells);
@@ -4627,7 +4654,7 @@ export function App() {
       // it when it shows already.
       ...WHO.map((w) => ({
         id: `todos-${w.id}`,
-        label: tr(w.id === "mine" ? "To-dos: only mine" : w.id === "all" ? "To-dos: everything" : "To-dos: what agents do"),
+        label: tr(w.id === "mine" ? "To-dos: only mine" : "To-dos: everyone's"),
         group: "Tasks",
         run: () => {
           store.set("issues:who", w.id);
@@ -6742,7 +6769,8 @@ export function App() {
       .catch((err) => flash((err as Error).message));
   };
   // GitHub's sign-in (device code in an app terminal): the GitHub row of Connectors, its detail page and the tour.
-  const githubSignIn = () => void startTerm(tr("GitHub: sign in"), () => api.githubLogin(starOnSignIn), true);
+  // Started from a full-screen Settings page, that page closes for the sheet with the code and returns when it ends.
+  const githubSignIn = () => startTermFromSettings(tr("GitHub: sign in"), () => api.githubLogin(starOnSignIn));
   const folderConnectors = (
         <Connectors
           server={server && !mp}
@@ -6750,6 +6778,8 @@ export function App() {
           onGithubSignIn={githubSignIn}
           onConnect={mp ? undefined : (e) => connectByAgent(e)}
           onTerminal={(id, label) => {
+            // The page closes for the terminal's sheet (it would cover it), like `startTermFromSettings` does;
+            // this one is a terminal that already exists, so there is nothing to bring back.
             setSettings(null);
             setTerm({ id, label, autoClose: true });
           }}
@@ -7006,6 +7036,24 @@ export function App() {
               <SetSwitch label={tr("Working chats in their own tab")} tip={tr("On: the list has the tabs Needs you and Working. Off (default): one Active tab with Working below Needs you. Your own setting, on all your devices")} on={workingTab} onChange={toggleWorkingTab} />
               <SetSwitch label={tr("Show Bots")} tip={tr("Bots: chats with a scheduled job that wake up on their own; off hides them for you, your Bots keep waking up")} on={showBots} onChange={toggleShowBots} />
               {mp && <SetSwitch label={tr("Only my chats")} keys="⇧O" tip={tr("Hides the Mine / Everyone switch; your own setting")} on={onlyMine} onChange={toggleOnlyMine} />}
+            </SetGroup>
+            <SetGroup title={tr("To-dos")}>
+              <SetRow label={tr("To-do style")} tip={tr("Simple: a plain checklist by due date. Advanced: like Linear, with a board, status, priority and tags. Your own setting, on all your devices")}>
+                <Segmented
+                  as="span"
+                  label={tr("To-do style")}
+                  value={todoStyle}
+                  options={[{ value: "simple", label: tr("Simple") }, { value: "advanced", label: tr("Advanced") }]}
+                  onChange={(v) => {
+                    const was = todoStyle;
+                    setTodoStyle(v);
+                    api.saveSettings({ todoStyle: v }).then(
+                      () => window.dispatchEvent(new Event("taskdesk:settings")),
+                      (e: Error) => (setTodoStyle(was), flash(e.message)),
+                    );
+                  }}
+                />
+              </SetRow>
             </SetGroup>
             <SetGroup title={tr("Needs you")}>
               <SetSwitch label={tr("Sort by urgency")} tip={tr("Quietly puts the most important chats in Needs you at the top")} on={smartOrder} onChange={(on: boolean) => { record(tr(on ? "{name} on" : "{name} off", { name: tr("Sort by urgency") }), () => (setSmartOrder(!on), api.saveSettings({ smartOrder: !on }))); setSmartOrder(on); void api.saveSettings({ smartOrder: on }); }} />
@@ -7336,7 +7384,7 @@ export function App() {
               serverHost={location.hostname}
               onOpen={(what) => {
                 if (what === "accounts") setAccounts(true);
-                else if (what === "github") void startTerm(tr("GitHub: sign in"), () => api.githubLogin(starOnSignIn), true);
+                else if (what === "github") startTermFromSettings(tr("GitHub: sign in"), () => api.githubLogin(starOnSignIn));
                 else setSettings(what === "passwords" ? "passwords" : "mac");
               }}
             />
@@ -8994,6 +9042,7 @@ export function App() {
                 </Button>
               </header>
             )}
+            {!loaded ? <SkeletonRows rows={4} label={tr("Loading…")} className="center-skeleton" /> : <>
             <h2>{tr(EMPTY[listTab][0])}</h2>
             <p className="muted">{tr(EMPTY[tab][1])}</p>
             {(tab === "input" || tab === "working") && (
@@ -9003,6 +9052,7 @@ export function App() {
                kbd="C">
                 <I.plus /> {tr("New task")}</Button>
             )}
+            </>}
           </div>
         )}
         {term && (
@@ -9015,6 +9065,9 @@ export function App() {
                 void refreshModels();
                 setAccounts(true);
               }
+              // A sign-in started from a full-screen Settings page: the page comes back (manual Close, and the
+              // auto-close after a successful exit).
+              endTermFromSettings();
             }}
           />
         )}

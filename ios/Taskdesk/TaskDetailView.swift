@@ -284,7 +284,7 @@ struct TaskChat: View {
                     // Scrolled up to the oldest shown row: the next page loads by itself, and the chat stays where it was.
                     // (Where it really is on screen, not onAppear: in this plain VStack every row "appears" at once.)
                     if allRows.count > shown {
-                        ProgressView().controlSize(.small).frame(maxWidth: .infinity).padding(.vertical, 6)
+                        VStack(alignment: .leading, spacing: 10) { SkeletonRows(count: 2) }.padding(.vertical, 6)
                             .onGeometryChange(for: Bool.self, of: { $0.frame(in: .scrollView).maxY > -300 }) { near in
                                 layout.spinnerNear = near
                                 loadEarlierIfNear()
@@ -1899,10 +1899,11 @@ struct EventView: View {
     var body: some View {
         switch event.kind {
         case "user":
+            // A teammate's message (author set) sits on the left with its name on top; mine stay on the right (web/Chat.tsx).
             HStack(alignment: .bottom, spacing: 6) {
-                Spacer(minLength: 48)
+                if author == nil { Spacer(minLength: 48) }
                 if sending { Image(systemName: "clock").font(.caption2).foregroundStyle(Palette.inkFaint).padding(.bottom, 10) }
-                VStack(alignment: .trailing, spacing: 3) {
+                VStack(alignment: author == nil ? .trailing : .leading, spacing: 3) {
                     if event.by == "orchestrator" { Text(tr("Orchestrator")).font(.caption).foregroundStyle(Palette.inkFaint) }
                     if event.by == "coordinator" { Label(tr("from Coordinator"), systemImage: "safari").font(.caption.weight(.semibold)).foregroundStyle(Palette.info) }
                     if let author { Text(author).font(.caption.weight(.semibold)).foregroundStyle(Palette.inkMuted) }
@@ -1943,6 +1944,7 @@ struct EventView: View {
                     if event.queued == true, !sending { QueuedBar(sendingNow: sendingNow || event.sendingNow == true, sendNow: sendNow, cancel: cancelQueued) }
                 }
                 .opacity(sending ? 0.55 : 1)
+                if author != nil { Spacer(minLength: 48) }
             }
         case "assistant":
             VStack(alignment: .leading, spacing: 10) {
@@ -2465,7 +2467,7 @@ struct MediaView: View {
                                 .accessibilityLabel(tr("Full screen"))
                             }
                     } else {
-                        Palette.surfaceHover.aspectRatio(aspect, contentMode: .fit).overlay { ProgressView() }
+                        Palette.surfaceHover.aspectRatio(aspect, contentMode: .fit).shimmer()
                     }
                 } else if let image {
                     Image(uiImage: image).resizable().interpolation(.high).antialiased(true).scaledToFit()
@@ -2474,7 +2476,7 @@ struct MediaView: View {
                         .accessibilityAddTraits(.isButton)
                         .accessibilityHint(tr("Opens the image full screen"))
                 } else {
-                    Palette.surfaceHover.aspectRatio(aspect, contentMode: .fit).overlay { failed ? AnyView(Image(systemName: "photo").foregroundStyle(Palette.inkFaint)) : AnyView(ProgressView()) }
+                    Palette.surfaceHover.aspectRatio(aspect, contentMode: .fit).overlay { if failed { Image(systemName: "photo").foregroundStyle(Palette.inkFaint) } }.shimmer(!failed)
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: 420)
@@ -2637,8 +2639,7 @@ struct QueuedBar: View {
     var body: some View {
         if sendingNow {
             HStack(spacing: 6) {
-                ProgressView().controlSize(.mini)
-                Text(tr("Sending now…")).font(.caption.weight(.medium)).foregroundStyle(Palette.inkMuted)
+                Text(tr("Sending now…")).font(.caption.weight(.medium)).foregroundStyle(Palette.inkMuted).shimmer()
             }
             .padding(.vertical, 5)
             .accessibilityLabel(tr("Sending now: the agent's current step is being stopped"))

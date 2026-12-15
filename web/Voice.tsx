@@ -173,15 +173,9 @@ export function useVoice(box: string, onToggleStop: (r: Recording | null) => voi
   return { box, available, setup: speechNow === "setup", recording: !!rec, elsewhere, started: rec?.started ?? 0, levels: rec?.levels ?? NO_LEVELS, live: rec?.live ?? "", error, start, stop, cancel, toggle };
 }
 
-/** ⌃⌥R in a box: start a voice message, again: send it. */
-export const isVoiceKey = (e: { ctrlKey: boolean; altKey: boolean; metaKey: boolean; code: string }) => e.ctrlKey && e.altKey && !e.metaKey && e.code === "KeyR";
-
-/** ⌃⌥T in a task: transcribe its newest failed voice message again (Chat.tsx). */
-export const isVoiceRetryKey = (e: { ctrlKey: boolean; altKey: boolean; metaKey: boolean; code: string }) => e.ctrlKey && e.altKey && !e.metaKey && e.code === "KeyT";
+export { isVoiceKey, isVoiceRetryKey, isVoiceCancelKey } from "./voice.ts";
 /** ⌘K "Transcribe the voice message again". */
 export const VOICE_RETRY = "taskdesk:voice-retry";
-/** ⌃⌥X in a task: cancel the transcription of its newest voice message still transcribing (Chat.tsx, #1238). */
-export const isVoiceCancelKey = (e: { ctrlKey: boolean; altKey: boolean; metaKey: boolean; code: string }) => e.ctrlKey && e.altKey && !e.metaKey && e.code === "KeyX";
 /** ⌘K "Cancel the transcription". */
 export const VOICE_CANCEL = "taskdesk:voice-cancel";
 
@@ -516,8 +510,7 @@ export function DictationState({ box }: { box: string }) {
       <IconButton size="sm" onMouseDown={(e) => e.preventDefault()} onClick={() => dropWorking(box)} label={tr("Drop the dictated text")}>
         <I.close />
       </IconButton>
-      <span className="spin" aria-hidden="true" />
-      <span className="voice-pill-text">{tr("Transcribing…")}</span>
+      <span className="voice-pill-text td-shimmer-text">{tr("Transcribing…")}</span>
     </div>
   );
 }
