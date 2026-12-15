@@ -847,6 +847,9 @@ final class Store: ObservableObject {
     /// The viewer's Pinned group (web/pins.ts): on top of every view but Archive, out of the lists below it.
     var pinnedTasks: [TaskItem] { memo(\.pinnedTasks) { Pins.group(tasks.filter { shown($0) }, pinWho) } }
     func isPinned(_ t: TaskItem) -> Bool { Pins.isPinned(t, pinWho) }
+    /// Handovers offered to me (web/takeover.ts withOffers): on top of every view but Archive, above the pins.
+    var offeredTasks: [TaskItem] { tasks.filter { $0.offered(to: me?.person) && shown($0) } }
+    func isOffered(_ t: TaskItem) -> Bool { t.offered(to: me?.person) }
     /// Pin or unpin a task for me (anyone who can read it may; it changes only my own pin).
     func setPin(_ t: TaskItem, _ on: Bool) async {
         let patch = TaskPatch(setPins: true, pins: Pins.after(t, pinWho, on: on, now: Date().timeIntervalSince1970 * 1000), pinWho: pinWho)
@@ -871,6 +874,8 @@ final class Store: ObservableObject {
         guard me != nil else { return false }
         guard multiplayer, who != .all else { return true }
         let person = me?.person
+        // A handover offered to me shows in Mine too: the task is still its old owner's until I take it over.
+        if t.offered(to: person) { return true }
         let inTeam = t.owner == nil || t.owner == person || (person.map { t.bot?.team?.contains($0) } ?? false) == true
         let asksMe: Bool = {
             guard let b = t.bot, let o = t.owner else { return t.owner == nil || t.owner == person }
@@ -919,9 +924,10 @@ final class Store: ObservableObject {
     func listed(_ v: Section4) -> [TaskItem] {
         if let l = freshLists().listed[v] { return l }
         let l = Perf.interval("lists") { () -> [TaskItem] in
-            let pins = v == .archived || v == .todos ? [] : pinnedTasks
+            let offers = v == .archived || v == .todos ? [] : offeredTasks
+            let pins = v == .archived || v == .todos ? [] : pinnedTasks.filter { !isOffered($0) }
             let rest = v == .input && me?.workingChip != true ? needsInput + working : list(v)
-            return pins + (pins.isEmpty ? rest : rest.filter { !isPinned($0) })
+            return offers + pins + rest.filter { !isPinned($0) && !isOffered($0) }
         }
         if lists == nil { lists = Lists() }
         lists?.listed[v] = l

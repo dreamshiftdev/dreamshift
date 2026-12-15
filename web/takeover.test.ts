@@ -25,3 +25,6 @@ test('withOffers: offers to me come first, whatever list they are in', () => {
   assert.deepEqual(withOffers([a, b], [a, b, o], true, 'tim').map((t) => t.id), ['a', 'b']);
   assert.deepEqual(withOffers([a, b], [a, b, o], false, 'ann').map((t) => t.id), ['a', 'b']);
 });
+
+const { offered } = JSON.parse(fs.readFileSync(new URL('./takeover.cases.json', import.meta.url), 'utf8'));
+for (const c of offered) test(`offeredToMe: ${c.name}`, () => assert.equal(offeredToMe({ ownerOffer: c.ownerOffer, status: c.status }, c.me), c.offered));

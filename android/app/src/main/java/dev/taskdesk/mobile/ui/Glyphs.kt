@@ -12,6 +12,8 @@ object Glyphs {
         .addPath(addPathNodes(d), fill = SolidColor(Color.Black)).build()
 
     val Minus = icon("Minus", "M19,13H5v-2h14v2z")
+    /** Filled arrow in a circle (arrow_circle_right): a handover offered to me in the task list. */
+    val Handover = icon("Handover", "M12,2C6.48,2 2,6.48 2,12s4.48,10 10,10 10,-4.48 10,-10S17.52,2 12,2zM12,16l-1.41,-1.41L12.17,13H8v-2h4.17l-1.59,-1.59L12,8l4,4 -4,4z")
     /** Outlined calendar (event): the Chats screen's Scheduled tile. */
     val Event = icon("Event", "M17,12h-5v5h5v-5zM16,1v2H8V1H6v2H5c-1.11,0 -1.99,0.9 -1.99,2L3,19c0,1.1 0.89,2 2,2h14c1.1,0 2,-0.9 2,-2V5c0,-1.1 -0.9,-2 -2,-2h-1V1h-2zM19,19H5V8h14v11z")
     /** Outlined folder: a project or team folder on the Bots screen. */
