@@ -1443,7 +1443,7 @@ body.has-netbar .app { height: calc(100% - var(--netbar-h)); }
 .dock-opt.first:hover { background: color-mix(in srgb, var(--action) 92%, var(--surface)); }
 .dock-opt.first kbd { background: transparent; color: inherit; border-color: color-mix(in srgb, var(--on-action) 30%, transparent); }
 .dock-opt.first .step-kind { background: color-mix(in srgb, var(--on-action) 16%, transparent); color: inherit; }
-.dock-rec { flex: none; align-self: center; font-size: var(--fs-2xs); opacity: 0.75; }
+.dock-opt .dock-mod { flex: none; align-self: center; }
 .dock-opt-wrap.picked > .dock-opt { box-shadow: 0 0 0 1.5px var(--action); }
 /* Explain: a "?" that shows on hover at the option's right end (⌥1–9 works without it). */
 .dock-reminds { display: flex; flex-wrap: wrap; gap: 6px; }
