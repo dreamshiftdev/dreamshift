@@ -218,6 +218,19 @@ test('deleting a task removes its chat from disk', () => {
   assert.equal(fs.existsSync(file), false);
 });
 
+test('a turn that goes on after Delete writes no chat again (an incognito task leaves nothing on disk)', () => {
+  const t = store.createTask({ prompt: 'p', cwd: dir, model: 'm', incognito: true });
+  const tool = store.addEvent(t.id, { kind: 'tool', name: 'Bash', summary: 'ls', input: '{}' });
+  const file = path.join(dir, 'data', 'events', `${t.id}.jsonl`);
+  store.deleteTask(t.id);
+  // The stopped engine's last stream lines still arrive.
+  store.addEvent(t.id, { kind: 'assistant', text: 'late secret' });
+  store.patchEvent(t.id, tool.id, { result: 'late result' });
+  store.flushTasks();
+  assert.equal(fs.existsSync(file), false);
+  assert.deepEqual(store.getEvents(t.id), []);
+});
+
 test('a retried append whose first try wrote part of it shows each event once (#2894)', (ctx) => {
   const t = store.createTask({ prompt: 'p', cwd: dir, model: 'm' });
   let calls = 0;

@@ -160,8 +160,10 @@ On the iPhone, the one place in a task that needs the person: pinned between the
 
 - Head: "Needs you" (iPhone; the web has no head line: the question is the head). Then question (bold), context (muted, 3 lines, "more").
 - **Options are single choice** unless the card has `multi: true`. A click or the number key (1–9, web) sends at once.
-  The first option is the recommendation: drawn dark, with a small "Recommended" tag only when the label does not say
-  so already. A "?" next to each option explains it; checkboxes only with `multi`.
+  The first option is the recommendation: drawn dark (the iPhone app adds a small "Recommended" tag when the label does
+  not say so already; the web shows its ⌘↵ key instead). A "?" next to each option explains it; checkboxes only with `multi`. ⌘↵ (Ctrl+↵) on the web takes it
+  (the ticked ones on a `multi` card) and the option shows that key; the same for a done card's first next step. Not on
+  a passkey card, a card with `fields` or pages (there ⌘↵ sends those), nor while the reply box holds text.
 - **Option + note** (off: a pick never takes the reply box's text; it stays until it is sent or deleted. The server still reads `note`): when the reply box had text, the options read "EU + note"; a click sends `{ text: reply, note }`
   and empties the box. Without text a click sends the reply alone.
 - `multi: true`: checkboxes next to the options and "Send N" (⇧1–9, ⇧↵ on the web), as before.
@@ -305,11 +307,12 @@ alert (iPhone) or a toast (web).
 ## 6. Lists
 
 - Web sidebar: **Needs you · Working · Later · Archive · Scheduled** (+ the To-dos row).
-- iPhone: the standard tab bar **Tasks · To-dos · Browser · Settings** (a SwiftUI `TabView`, so the system places it:
+- iPhone: the standard tab bar **Chats · Bots · To-dos · Settings** (a SwiftUI `TabView`, so the system places it:
   at the bottom of an iPhone, in the side strip at the right edge of the iPhone Duo, together with the navigation bar's
   buttons; Apple's Duo guidelines adapt only standard bars). New task is the compose button in the Tasks page's bar
-  (with the quick link), as in Mail and Notes. On Tasks, a segmented control **Active · Later · Archive · Flows** over
-  grouped rows (swipe: Archive, Remind 1h). Active is Needs you with Working below it (a section head over each when both have
+  (with the quick link), as in Mail and Notes. On Chats, the list of
+  grouped rows with one row of three tiles below it, **Later · Scheduled · Archived**, each opening its list with a
+  way back (swipe: Archive, Remind 1h). Active is Needs you with Working below it (a section head over each when both have
   tasks), so nobody switches between two tabs; its count is what needs the person. Settings › "Working tasks in their own tab"
   (each person's own, `workingChip` in settings.ts, off by default) shows **Needs you · Working** as two segments
   instead of Active. An open task: back chevron, Later (clock) and Archive as small buttons in the top bar, and at the
