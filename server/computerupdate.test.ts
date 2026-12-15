@@ -6,6 +6,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { answerOf, cleanFeed, FEED_FRESH_MS, feedEnded, shownFeed } from './computerupdate.ts';
+import { until } from './testuntil.ts';
 
 const now = 1_800_000_000_000;
 
@@ -63,8 +64,7 @@ test('a Mac updates the way it runs: its update copy (update-mac.sh --now), the 
 
   // The Mac app: a request file the app takes (main.cjs); a closed app does not, and the request goes again.
   const taking = updateHere({ env: { TASKDESK_DESKTOP: '1.0.0' }, repo: app, home, waitMs: 3000 });
-  await new Promise((r) => setTimeout(r, 300));
-  assert.ok(fs.existsSync(requestFile(home)));
+  await until('update request file created', () => fs.existsSync(requestFile(home)), 2000);
   fs.rmSync(requestFile(home));
   assert.equal((await taking).exitCode, 0);
   const closed = await updateHere({ env: { TASKDESK_DESKTOP: '1.0.0' }, repo: app, home, waitMs: 500 });
