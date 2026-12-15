@@ -3317,7 +3317,9 @@ type AcpFlavor = {
 /** agy acp for this task: as the owner through the run-as wrapper (their own Google sign-in), else as this user. A
  *  turn's agy (`run`) runs under the relay where the server has it: the turn outlives a restart of the service. */
 function agyProcess(task: Task, run: Run | null, unit = unitForTask(task.id)): AcpProc {
-  const args = ['acp', '--dangerously-skip-permissions'];
+  // No --dangerously-skip-permissions: agy then asks before each shell command and file edit (session/request_permission),
+  // and the turn answers through guardedPermission, so the Bot level and the PreToolUse hooks hold for agy too.
+  const args = ['acp'];
   if (task.incognito) return incognitoAgent(task, run, unit, 'agy', args);
   if (isMultiplayer()) {
     const owner = taskOwner(task);
@@ -3400,7 +3402,7 @@ async function remoteAcp(task: Task, place: Place, flavor: AcpFlavor, provider: 
 function agentCommand(task: Task, flavor: AcpFlavor, provider: Provider) {
   const key = { ...sessionZoneEnv(task), ...(agentKeyEnv(provider, task.owner ?? null) ?? {}) };
   const spec = flavor.spec;
-  return spec ? { bin: spec.bin, args: spec.args, env: { ...(spec.env ?? {}), ...key } } : { bin: 'agy', args: ['acp', '--dangerously-skip-permissions'], env: key };
+  return spec ? { bin: spec.bin, args: spec.args, env: { ...(spec.env ?? {}), ...key } } : { bin: 'agy', args: ['acp'], env: key };
 }
 
 /**
