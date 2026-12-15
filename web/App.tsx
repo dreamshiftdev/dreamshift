@@ -3704,8 +3704,8 @@ export function App() {
     [flash, endTermFromSettings],
   );
   /** A sign-in terminal started from a full-screen Settings page: the page would cover the sheet that prints the
-   *  one-time code (and keep Tab inside itself), so it closes at once and comes back when the terminal ends — the
-   *  pattern of the account dialog (`reopenAccounts`). Beside the chat the sheet shows in the chat column: the page
+   *  one-time code (and keep Tab inside itself), so it closes at once and comes back when the terminal ends, like the
+   *  account dialog (`reopenAccounts`). Beside the chat the sheet shows in the chat column: the page
    *  stays (`closePageForTerm`). `besideSettings` is read when the sign-in is clicked (declared further down). */
   const startTermFromSettings = (label: string, call: () => Promise<{ terminalId: string }>) => {
     reopenSettings.current = closePageForTerm(settings, besideSettings);
