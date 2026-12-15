@@ -12,7 +12,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { execFile, execFileSync } from 'node:child_process';
 import { cleanEnv } from './env.ts';
-import { caps, hubName, isServer } from './mode.ts';
+import { caps, isServer } from './mode.ts';
+import { serverLabel } from './servername.ts';
 import { type Person, getPerson, isMultiplayer, listPeople } from './people.ts';
 import type { Ctx } from './ctx.ts';
 import { listTasks } from './store.ts';
@@ -324,7 +325,7 @@ async function listServerAccounts(refresh = false): Promise<Account[]> {
     return {
       n: i + 1,
       email: a.email,
-      org: a.org || (accounts.length > 1 ? a.label.toLowerCase() : hubName()),
+      org: a.org || (accounts.length > 1 ? a.label.toLowerCase() : serverLabel()),
       plan: a.plan,
       active: a.id === active?.id,
       expired: !!state.rejected[a.id],
@@ -355,7 +356,7 @@ const hasRoom = (u: Usage) => !!(u.fiveHour || u.sevenDay) && [u.fiveHour, u.sev
  * minutes). One run at a time: two refreshes of one token would break the login. */
 export function listAccounts(refresh = false): Promise<Account[]> {
   if (isServer()) {
-    inflight ??= (srvAccounts().length ? listServerAccounts(refresh) : Promise.resolve([{ n: 1, email: 'server token', org: hubName(), plan: '', active: true, expired: true, usage: null, source: 'none' as const }])).finally(() => {
+    inflight ??= (srvAccounts().length ? listServerAccounts(refresh) : Promise.resolve([{ n: 1, email: 'server token', org: serverLabel(), plan: '', active: true, expired: true, usage: null, source: 'none' as const }])).finally(() => {
       inflight = null;
     });
     return inflight;
@@ -432,7 +433,7 @@ export function cliLogin(): { email: string; org: string; plan: string } | null 
   if (isServer()) {
     const { accounts, state } = srv();
     const a = activeOf(accounts, state);
-    return a ? { email: a.email, org: a.org || (accounts.length > 1 ? a.label.toLowerCase() : hubName()), plan: a.plan } : null;
+    return a ? { email: a.email, org: a.org || (accounts.length > 1 ? a.label.toLowerCase() : serverLabel()), plan: a.plan } : null;
   }
   const o = claudeJson().oauthAccount as { emailAddress?: string; organizationName?: string; planDisplayName?: string } | undefined;
   return o?.emailAddress ? { email: o.emailAddress, org: o.organizationName ?? '', plan: o.planDisplayName ?? '' } : null;
