@@ -4023,8 +4023,10 @@ function handleMessage(taskId: string, m: SDKMessage, run: Run, toolEvents: Map<
     return;
   }
   if (m.type === 'assistant' && !m.parent_tool_use_id) {
+    // Claude Code marks its own limit with an error; a spend limit does not always say rate_limit, so its words count
+    // too. Without an error the same words are the answer ("Stripe says usage limit reached …").
     const limitText = m.message.content.flatMap((b) => (b.type === 'text' && LIMIT_TEXT.test(b.text) && b.text.length < 300 ? [{ text: b.text }] : []))[0];
-    if (m.error === 'rate_limit' || limitText) {
+    if (m.error === 'rate_limit' || (m.error && limitText)) {
       // Not a chat message: the task shows the limit state instead.
       broadcast({ type: 'delta-clear', taskId });
       outcome.limit = { text: limitText?.text ?? outcome.limit?.text ?? 'Usage limit reached.', resetsAt: outcome.limit?.resetsAt ?? null, ...(outcome.limit?.partial ? { partial: true } : {}) };
