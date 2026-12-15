@@ -1065,7 +1065,7 @@ export function ArtifactPane({ preview: given, onClose, hidden, onFail, taskId, 
           ref={frameRef}
           key={`${preview.url}#${frameLoad.key}`}
           src={frameLoad.source === preview.url ? frameLoad.src : frameSrc(preview.url)}
-          className="preview-view preview-frame"
+          className={`preview-view preview-frame${loading ? " is-loading" : ""}`}
           title={title}
           sandbox={outside ? "allow-scripts allow-same-origin allow-forms allow-popups allow-popups-to-escape-sandbox allow-downloads" : undefined}
           allow="clipboard-write; fullscreen"
