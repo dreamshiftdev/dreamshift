@@ -21,11 +21,21 @@ type Fail = { error: string; status: number };
 const fail = (status: number, error: string): Fail => ({ status, error });
 /** Only a person's own click (the app, the phone): no agent, also not one acting for the person. */
 const byHand = (ctx: Ctx) => ctx.actor.kind === 'person' && !ctx.via;
-/** The recipient's own click, or an agent of one of the recipient's own tasks acting for them (the person asked it to
- *  take the offer). An offer still needs the owner's own click, so an agent never moves a task nobody offered; and the
- *  moved task runs nothing of the old owner's by itself (jobs pause, a reminder's follow-up ends, queued messages wait). */
-const byRecipient = (ctx: Ctx, to: string) =>
-  ctx.person === to && (byHand(ctx) || (ctx.actor.kind === 'agent' && ctx.actor.person === to));
+/** The recipient's own click, or an agent of one of the recipient's own tasks in a turn their own message started (they
+ *  asked it to take the offer). Teammates may write in each other's tasks, so a turn a teammate's message, a card of
+ *  another task, a reminder or a scheduled run started never takes an offer: else a teammate could offer a task and
+ *  then ask the recipient's agent to take it. An offer still needs the owner's own click; and the moved task runs
+ *  nothing of the old owner's by itself (jobs pause, a reminder's follow-up ends). */
+const byRecipient = (ctx: Ctx, to: string) => ctx.person === to && (byHand(ctx) || recipientsTurn(ctx, to));
+function recipientsTurn(ctx: Ctx, to: string): boolean {
+  const a = ctx.actor;
+  if (a.kind !== 'agent' || a.person !== to) return false;
+  const caller = getTask(a.taskId);
+  if (!caller || caller.owner !== to || caller.channel) return false;
+  // The message that started the caller's current turn: its newest message that is not hidden.
+  const last = getEvents(caller.id).findLast((e) => e.kind === 'user' && !e.hidden);
+  return !!last && last.kind === 'user' && last.by === 'person' && (last.person ?? caller.owner) === to;
+}
 
 /** The owner offers the task to `to` (any server person; for a Bot, someone on its team), or takes the offer back. */
 export function handoverOffer(ctx: Ctx, task: Task, to: string): { offered: string | null } | Fail {
@@ -217,7 +227,8 @@ function moveTask(task: Task, from: string, to: string, ctx: Ctx | null): string
   endTaskApprovals(task.id);
   const paused = jobs?.some((j) => !j.paused) ? '; its scheduled jobs are paused until they review them' : '';
   const reminder = followUp ? `; ${getPerson(from)?.name ?? from}'s reminder only brings it back to Needs you` : '';
-  const text = `${getPerson(to)?.name ?? to} took it over from ${getPerson(from)?.name ?? from}${paused}${reminder}`;
+  const agent = ctx?.actor.kind === 'agent' ? ` (asked their agent to)` : '';
+  const text = `${getPerson(to)?.name ?? to} took it over from ${getPerson(from)?.name ?? from}${agent}${paused}${reminder}`;
   if (ctx) activity(task.id, 'schedule', text, { by: byOf(ctx, task.id) });
   else activity(task.id, 'schedule', text);
   return cwd;

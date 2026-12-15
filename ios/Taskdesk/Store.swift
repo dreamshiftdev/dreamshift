@@ -650,7 +650,8 @@ final class Store: ObservableObject {
         guard changed || badgeDue else { return ok }
         badgeDue = false
         // The badge counts what waits for me: on a shared server my own tasks only.
-        let waiting = tasks.filter { $0.view == .input && !isTeammates($0) }
+        // A teammate's task offered to me counts too (TaskItem.view puts it in my Needs you; server push.ts badgeFor).
+        let waiting = tasks.filter { $0.view == .input && (!isTeammates($0) || $0.ownerOffer.map { $0.to == me?.person && $0.taken != true } == true) }
         // Every saved server sends its own count (docs/multi-server-push.md): the badge is the sum, this one's from its list.
         let sid = api.pairing.id
         try? await UNUserNotificationCenter.current().setBadgeCount(api.pairing.isDemo ? waiting.count : PushBadges.set(sid, waiting.count))

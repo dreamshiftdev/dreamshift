@@ -395,7 +395,13 @@ test('the recipient’s own agent may take an offer for them; the moved task run
   assert.equal((await offerTask(agentOf('bob', 'bobs-task'), t.id, 'bob')).status, 403, 'an agent still never offers');
   assert.equal((await offerTask(ctx('ann'), t.id, 'bob')).status, 200);
   assert.equal((await take(agentOf('ann', 'anns-task'), t.id)).status, 403, 'not the old owner’s agent');
-  const r = await take(agentOf('bob', 'bobs-task'), t.id);
+  const bobs = store.createTask({ prompt: 'take it', cwd: dir, model: 'opus', owner: 'bob' });
+  store.addEvent(bobs.id, { kind: 'user', text: 'Ann asks you to take it', by: 'person', person: 'ann', mode: 'continue' });
+  assert.equal((await take(agentOf('bob', bobs.id), t.id)).status, 403, 'a turn a teammate’s message started');
+  store.addEvent(bobs.id, { kind: 'user', text: 'reminder', by: 'system', mode: 'continue' });
+  assert.equal((await take(agentOf('bob', bobs.id), t.id)).status, 403, 'a turn Taskdesk started');
+  store.addEvent(bobs.id, { kind: 'user', text: 'take Ann’s task', by: 'person', person: 'bob', mode: 'continue' });
+  const r = await take(agentOf('bob', bobs.id), t.id);
   assert.equal(r.status, 200, JSON.stringify(r.body));
   const now = store.getTask(t.id)!;
   assert.equal(now.owner, 'bob');
@@ -427,4 +433,6 @@ test('a task taken over while it works takes no new messages until it moves', as
   const sent = await callApi(ctx('ann'), 'POST', `/api/tasks/${t.id}/reply`, { text: 'one more thing', mode: 'continue' });
   assert.equal(sent.status, 409, JSON.stringify(sent.body));
   assert.equal((await callApi(ctx('bob'), 'POST', `/api/tasks/${t.id}/reply`, { text: 'hi', mode: 'continue' })).status, 409);
+  assert.equal((await callApi(ctx('ann'), 'POST', `/api/tasks/${t.id}/next`, { step: 0 })).status, 409, 'a next step too');
+  assert.equal((await callApi(ctx('ann'), 'POST', `/api/tasks/${t.id}/resume`, {})).status, 409, 'a resume too');
 });

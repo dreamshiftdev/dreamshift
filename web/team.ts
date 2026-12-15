@@ -47,7 +47,7 @@ export function isMine(t: Pick<Task, 'owner'>): boolean {
 export type OwnerAction = 'archive' | 'unarchive' | 'delete' | 'rename' | 'remind' | 'schedule' | 'model' | 'place' | 'command' | 'terminal' | 'open-claude' | 'browser';
 
 export const canDo = (t: (Pick<Task, 'owner'> & PeopleTask) | null | undefined, action: OwnerAction): boolean =>
-  !t || isMine(t) || ((action === 'unarchive' || action === 'remind') && !!me.person && offeredTo(t, me.person));
+  !t || isMine(t) || (action === 'unarchive' && !!me.person && offeredTo(t, me.person));
 
 // One sentence per action (one key each, so German can order the words its own way).
 const ONLY: Record<OwnerAction, string> = {

@@ -89,5 +89,5 @@ object TeamRule {
     /** The tasks in Needs you that wait for me: the badge on the Tasks tab (server push.ts badge count). */
     fun <T> needsMe(tasks: List<T>, v: Viewer, now: Double = System.currentTimeMillis().toDouble()): List<T>
         where T : PeopleTask, T : ViewTask =
-        tasks.filter { ViewRule.viewOf(it, now) == View.INPUT && (!v.shared || needsPerson(it, v.person!!)) }
+        tasks.filter { (v.shared && v.person != null && it.owner != v.person && offeredTo(it, v.person)) || (ViewRule.viewOf(it, now) == View.INPUT && (!v.shared || needsPerson(it, v.person!!))) }
 }
