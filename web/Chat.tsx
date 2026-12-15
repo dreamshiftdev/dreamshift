@@ -1346,7 +1346,7 @@ export function CopyBtn({ text, tip = "Copy" }: { text: string; tip?: string }) 
 
 type UserEv = Ev<"user">;
 const isPersonMsg = (e: ChatEvent): e is UserEv => e.kind === "user" && e.by === "person" && !e.hidden;
-/** A message I can rewind to: Claude Code uses its uuid checkpoint; other engines rewind conversation history. */
+/** A message I can rewind to: Claude Code uses its uuid checkpoint; other engines rewind the conversation and restore the code from Taskdesk's git snapshot (server/gitsnap.ts). */
 export const canRewind = (task: Task, e: ChatEvent): e is UserEv =>
   isPersonMsg(e) && !e.hidden && !e.queued && !e.local && isMine(task) &&
   (!!e.uuid || (!!task.provider && task.provider !== "claude") || (!!e.codexPosition?.turnId && e.codexPosition.threadId === task.sessionId));
@@ -3317,6 +3317,8 @@ export function Chat(props: {
               <span className="reply-stub-text">{draft.trim() ? draft.trim().split("\n")[0] : dock?.done ? tr("Reply to keep going") : task.status === "archived" ? tr("Reply to reopen this task") : tr("Reply")}</span>
             </Button>
             </div>
+            {/* The mic is there while the box is closed too: one click opens the box and dictates (#24). */}
+            {!dictation.working && <VoiceMic voice={voice} onStart={onOpenComposer} />}
             <Button variant="ghost" className="reply-stub-ask" data-hint="ask" onClick={openAsk} tip={tr("Ask about this task: the agent only answers, the task stays where it is · Q")} kbd="Q">
               {tr("Ask")}
             </Button>

@@ -9,12 +9,9 @@ import { Avatar } from "./Team.tsx";
 import { personName } from "./team.ts";
 import { isTyping } from "./typing.ts";
 import { I } from "./icons.tsx";
-import { getLang, langLocale, t, uiLocale, useT } from "./i18n.ts";
+import { t, uiLocale, useT } from "./i18n.ts";
+import { loc, money } from "./aicost.ts";
 
-// English keeps its "en" number format; German uses de-DE.
-const loc = () => (getLang() === "en" ? "en" : langLocale());
-
-const money = (x: number) => (x >= 1000 ? `$${Math.round(x).toLocaleString(loc())}` : Number.isInteger(x) ? `$${x}` : `$${x.toFixed(2)}`);
 const pct = (x: number) => `${Math.round(x * 100)} %`;
 const ago = (at: number) => {
   const h = (Date.now() - at) / 3_600_000;

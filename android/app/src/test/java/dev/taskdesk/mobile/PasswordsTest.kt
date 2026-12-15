@@ -227,6 +227,25 @@ class PasswordsTest {
     }
 
     @Test
+    fun aPageIsTrustedOnlyFromABrowserWithItsOwnSigningKey() {
+        // A package name proves nothing: any app can be installed as com.yandex.browser where that browser is not. A
+        // page's address counts only when the app carries a signing key of the privileged browsers list (the same list
+        // Credential Manager uses for passkeys, res/raw/privileged_browsers.json).
+        val list = PwMatch.browserCerts(File("src/main/res/raw/privileged_browsers.json").readText())
+        val chrome = "F0:FD:6C:5B:41:0F:25:CB:25:C3:B5:33:46:C8:97:2F:AE:30:F8:EE:74:11:DF:91:04:80:AD:6B:2D:60:DB:83"
+        val other = "AA:".repeat(31) + "AA"
+        assertTrue(PwMatch.signedBrowser("com.android.chrome", listOf(chrome), list))
+        assertTrue(PwMatch.signedBrowser("com.android.chrome", listOf(chrome.lowercase().replace(":", "")), list))
+        assertFalse(PwMatch.signedBrowser("com.yandex.browser", listOf(other), list))
+        assertFalse(PwMatch.signedBrowser("com.yandex.browser", listOf(chrome), list))
+        assertFalse(PwMatch.signedBrowser("com.android.chrome", emptyList(), list))
+        assertFalse(PwMatch.signedBrowser("com.evil.app", listOf(chrome), list))
+        assertFalse(PwMatch.signedBrowser(null, listOf(chrome), list))
+        // A browser name without a key on the list: its page is not trusted, the app is named instead.
+        assertFalse(PwMatch.signedBrowser("com.huawei.browser", listOf(other), list))
+    }
+
+    @Test
     fun fieldKinds() {
         val text = InputType.TYPE_CLASS_TEXT
         assertEquals(Fields.Kind.PASSWORD, Fields.kindOf(listOf("password"), emptyMap(), text, ""))

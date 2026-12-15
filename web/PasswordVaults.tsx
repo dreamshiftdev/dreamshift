@@ -19,6 +19,7 @@ import { Label } from "./components/ui/label.tsx";
 import { MacLogins, SITE_LOGINS_EVENT } from "./Mac.tsx";
 import { PW_APPS, PwAppLogo, type PwApp } from "./pwapps.tsx";
 import { isTyping, inOverlay } from "./typing.ts";
+import { cardProblem } from "./pwcard.ts";
 import { t, uiLocale, useT, useTN } from "./i18n.ts";
 
 // English here; translated where it shows (tr(LEVEL[l].label)).
@@ -706,6 +707,8 @@ function ItemEditor({ vault, item, all, onClose, flash }: { vault: Vault; item: 
     }
     for (const f of ["username", "password", "otp", "notes"]) if (v[f] !== undefined && (v[f] !== "" || secrets || !item || touched.has(f))) body[f] = v[f];
     if (!item && kind === "login" && v.username === "") delete body.username;
+    const missing = kind === "card" && cardProblem(v, !!item?.exp && !secrets);
+    if (missing) return setError(missing === "number" ? tr("Type the card number too: the card is saved as a whole.") : tr("Type the expiry as MM/YY too: the card is saved as a whole."));
     if (kind === "card" && v.number) {
       const [m, y] = (v.exp ?? "").split("/");
       body.card = { number: v.number, name: v.name, expMonth: m, expYear: y, cvc: v.cvc, zip: v.zip };
@@ -785,6 +788,7 @@ function ItemEditor({ vault, item, all, onClose, flash }: { vault: Vault; item: 
           {field("exp", "Expiry MM/YY")}
           {field("cvc", "Security code", true)}
           {field("zip", "Billing ZIP")}
+          {item && !secrets && v.number && <div className="muted small">{tr("A new number replaces the whole saved card: type the name, security code and ZIP again to keep them.")}</div>}
         </>
       )}
       <Textarea className={`plain${saved("notes") ? " pw-saved" : ""}`} rows={2} placeholder={saved("notes") ? SAVED : tr("Notes")} value={v.notes ?? ""} onChange={(e) => set("notes", e.target.value)} aria-label={tr("Notes")} />
