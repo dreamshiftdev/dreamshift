@@ -187,8 +187,8 @@ test('a release: the dialog says what opens, a yes opens the box, a no and anoth
     assert.equal(r.presence, platform === 'windows' ? 'hello' : 'dialog');
     const answer = (m) => new Promise((resolve) => assert.ok(d.ask(m, resolve)));
     assert.deepEqual(await answer(askMsg(r.publicKey, 'alice', 'bank')), { id: 'login_aaaaaaaaaaaa', rev: 1, ok: true, tokens: { bank: 'tok' } });
-    assert.match(asked[0].title, /login for bank\.example\.com/);
-    assert.match(asked[0].info, /Opens: Bank/);
+    assert.equal(asked[0].title, 'Taskdesk: sign you in to bank.example.com?');
+    assert.match(asked[0].info, / · Bank$/, 'the dialog names the vault it opens');
     assert.equal((await answer(askMsg(r.publicKey, 'alice', 'bank', 'release', 'login_bbbbbbbbbbbb'))).ok, false);
     // A keep box handed in as a release opens nothing, even after a yes.
     assert.equal((await answer(askMsg(r.publicKey, 'alice', 'bank', 'keep', 'login_cccccccccccc'))).ok, false);

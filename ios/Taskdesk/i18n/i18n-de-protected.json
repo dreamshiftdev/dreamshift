@@ -560,5 +560,6 @@
   "local": "lokal",
   "gone": "weg",
   "Per folder": "Pro Ordner",
-  "Which connectors the sessions in a folder get": "Welche Konnektoren die Sitzungen in einem Ordner bekommen"
+  "Which connectors the sessions in a folder get": "Welche Konnektoren die Sitzungen in einem Ordner bekommen",
+  "Run on your computer": "Auf deinem Computer ausführen"
 }
