@@ -1684,11 +1684,11 @@ export const agentDevices = (task: Pick<Task, 'owner'>) => ({
   language: getSettings(task.owner ?? currentPerson()).language,
 });
 
-/** A scheduled run's model (runModelOf: Claude's names) on the task's provider: Claude as it is, another provider its
- *  own fast model for "sonnet" (modelroute.ts runModelFor). {} keeps the task's model. */
+/** A scheduled run's model (runModelOf) on the task's provider: Claude as it is, another provider its own fast model
+ *  for "sonnet" and "haiku", its own model id as it is (modelroute.ts runModelFor). {} keeps the task's model. */
 async function runModelOn(p: Provider, runModel: string | null | undefined, owner: string | null | undefined): Promise<{ model?: string }> {
   if (!runModel) return {};
-  const fast = p.kind === 'claude' || runModel !== 'sonnet' ? '' : (await tierModelsFor(p, owner ?? null).catch(() => ({ fast: '' }))).fast;
+  const fast = p.kind === 'claude' || (runModel !== 'sonnet' && runModel !== 'haiku') ? '' : (await tierModelsFor(p, owner ?? null).catch(() => ({ fast: '' }))).fast;
   const m = runModelFor(p.kind, runModel, fast);
   return m ? { model: m } : {};
 }
@@ -7034,6 +7034,21 @@ export async function nameJobs(taskId?: string): Promise<void> {
  * Multiplayer: about a task it runs as the task's owner on their account (like the orchestrator); without a task it
  * uses the first usable account the company owns or shares with everyone, and gives no answer when there is none.
  */
+/** One quick answer from a given provider and model without a task (the dictation clean-up on a Codex or Antigravity
+ *  subscription): a throwaway task in the home folder, owned by `person`, read-only, one turn. */
+export async function askProviderOnce(provider: string, model: string, system: string, prompt: string, person: string | null | undefined): Promise<string> {
+  const p = getProvider(provider);
+  const now = Date.now();
+  const scratch = { id: `small-${randomUUID().slice(0, 8)}`, title: '', prompt, cwd: os.homedir(), createdAt: now, updatedAt: now, provider: p.id, model: model || (p.models.find(Boolean) ?? ''), ...(person ? { owner: person } : {}) } as unknown as Task;
+  const ac = new AbortController();
+  const timer = setTimeout(() => ac.abort(), 20_000);
+  try {
+    return await oneShot(scratch, { system, prompt, small: true, maxTurns: 1, abort: ac, ...(model ? { model } : {}) });
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 export async function askSmall(system: string, prompt: string, task?: Task, opts: { model?: string } = {}): Promise<string> {
   // The Claude model: haiku for Taskdesk's own quick decisions; a caller may ask for another (the dictation clean-up: sonnet).
   const small = opts.model ?? 'haiku';
