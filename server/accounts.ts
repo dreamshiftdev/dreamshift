@@ -1440,7 +1440,7 @@ export async function startAddAccount(ctx: Ctx, body: { account?: unknown; email
   let sharedWith: string[] = ['*'];
   if (opts.own) {
     owner = p.id;
-    sharedWith = ['*'];
+    sharedWith = [];
   } else if (body.owner !== undefined || body.sharedWith !== undefined) {
     if (!p.admin) throw new Forbidden('Only an admin can add an account for someone else or share it.');
     const o = str(body.owner).toLowerCase() || COMPANY;
@@ -1564,7 +1564,7 @@ export async function adoptMovedAccount(personId: string, a: { email: string; pl
   const r = registry();
   if (r.accounts.some((x) => x.id === id || x.email.toLowerCase() === email)) return 'known';
   writeToken(id, a.token.trim());
-  r.accounts.push({ id, label: id.toUpperCase().replace(/-/g, '_'), email, plan: String(a.plan ?? '').slice(0, 40), org: '', owner: personId, sharedWith: ['*'] });
+  r.accounts.push({ id, label: id.toUpperCase().replace(/-/g, '_'), email, plan: String(a.plan ?? '').slice(0, 40), org: '', owner: personId, sharedWith: [] });
   if (r.removed?.includes(id)) r.removed = r.removed.filter((x) => x !== id);
   regSave();
   return 'added';
