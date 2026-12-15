@@ -82,7 +82,7 @@ class TaskdeskAutofill : AutofillService() {
     private fun certsOf(pkg: String?): List<String> = runCatching {
         val pm = packageManager
         val info = if (Build.VERSION.SDK_INT >= 33) pm.getPackageInfo(pkg!!, PackageManager.PackageInfoFlags.of(PackageManager.GET_SIGNING_CERTIFICATES.toLong()))
-            else @Suppress("DEPRECATION") pm.getPackageInfo(pkg!!, PackageManager.GET_SIGNING_CERTIFICATES)
+            else @Suppress("DEPRECATION") pm.getPackageInfo(pkg!!, PackageManager.GET_SIGNING_CERTIFICATES) // i18n-ignore: annotation
         val s = info.signingInfo ?: return emptyList()
         val sigs = if (s.hasMultipleSigners()) s.apkContentsSigners else s.signingCertificateHistory
         sigs.map { sig -> MessageDigest.getInstance("SHA-256").digest(sig.toByteArray()).joinToString(":") { "%02X".format(it) } }
