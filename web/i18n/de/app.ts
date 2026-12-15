@@ -415,6 +415,8 @@ export const DE_APP: Record<string, string> = {
   // Hand over to… (task handover, web/Chat.tsx TaskHandoverDialog)
   'Cancel handover offer': 'Übergabe-Angebot zurückziehen',
   'Hand over to…': 'Übergeben an…',
+  'Waiting for you to take over': 'Wartet darauf, dass du übernimmst',
+  '{name} hands this over to you · take it over?': '{name} übergibt dir das · übernehmen?',
   'Another person takes the task over once they accept': 'Eine andere Person übernimmt die Aufgabe, sobald sie annimmt',
   'Hand a Bot over in its Bot settings (⇧G).': 'Einen Bot übergibst du in seinen Bot-Einstellungen (⇧G).',
   'Only the owner can hand this task over.': 'Nur die Person, der die Aufgabe gehört, kann sie übergeben.',
