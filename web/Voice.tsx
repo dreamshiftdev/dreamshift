@@ -239,8 +239,9 @@ export const isVoiceCancelKey = (e: { ctrlKey: boolean; altKey: boolean; metaKey
 /** ⌘K "Cancel the transcription". */
 export const VOICE_CANCEL = "taskdesk:voice-cancel";
 
-/** The mic in the box's bar: starts a voice message. */
-export function VoiceMic({ voice }: { voice: Voice }) {
+/** The mic in the box's bar: starts a voice message. `onStart`: what must happen first, e.g. the closed reply box
+ *  opens (and takes the focus) so one click on its mic dictates, no click into the field first (#24). */
+export function VoiceMic({ voice, onStart }: { voice: Voice; onStart?: () => void }) {
   const tr = useT();
   if (voice.setup && !voice.recording)
     return (
@@ -262,7 +263,10 @@ export function VoiceMic({ voice }: { voice: Voice }) {
       className="voice-mic"
       data-hint="voice"
       onMouseDown={(e) => e.preventDefault()}
-      onClick={() => void voice.start()}
+      onClick={() => {
+        onStart?.();
+        void voice.start();
+      }}
       tip={voice.error ?? tr("Dictate: talk, the text comes into the box to edit · ⌃⌥R")}
       label={tr("Dictate")}
     >

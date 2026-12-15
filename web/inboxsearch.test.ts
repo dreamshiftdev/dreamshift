@@ -39,7 +39,7 @@ test("parseSearch: words, phrases, -words and operators; unknown prefixes stay w
   assert.deepEqual(parseSearch("-from:jane").from, []);
   assert.deepEqual(parseSearch("-to:max").notTo, ["max"]);
   assert.deepEqual(parseSearch("-subject:pilot").notSubject, ["pilot"]);
-  assert.equal(parseSearch("-in:later").in, "not_snoozed");
+  assert.equal(parseSearch("-in:later").excludeLater, true);
 });
 
 test("matchThread: all words in any order, case and accents do not count", () => {
@@ -98,6 +98,15 @@ test("matchThread: a domain in from:/to: matches the address's own domain, not l
     assert.ok(matchThread(from("news@mail.example.com"), parseSearch(q), now));
     assert.ok(!matchThread(from("news@evil-example.com"), parseSearch(q), now), q); // private-scan: allow made-up lookalike domain
     assert.ok(!matchThread(from("news@example.com.attacker.net"), parseSearch(q), now), q); // private-scan: allow made-up lookalike domain
+  }
+});
+
+test("searchThreads: -in:later preserves the selected view in either order", () => {
+  const rows = [th("active"), th("done", { state: "done" }), th("later", { snoozeUntil: now + 60_000 })];
+  for (const [scope, expected] of [["in:done", ["done"]], ["in:inbox", ["active"]], ["in:later", []]] as const) {
+    for (const q of [`${scope} -in:later`, `-in:later ${scope}`]) {
+      assert.deepEqual(searchThreads(rows, q, now).map((t) => t.id), expected, q);
+    }
   }
 });
 

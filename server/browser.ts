@@ -910,9 +910,9 @@ export function navUrl(input: string): string | null {
   if (!s) return null;
   if (s === 'about:blank' || /^https?:\/\//i.test(s)) return webUrl(s);
   if (/^[a-z][a-z0-9+.-]*:/i.test(s) && !/^[a-z0-9.-]+:\d+/i.test(s)) return null;
-  if (/\s/.test(s) || !/^[^/]+\.[^/]+|^localhost(:\d+)?(\/|$)/i.test(s)) return null;
+  if (/\s/.test(s) || !/^[^/]+\.[^/]+|^(localhost|\[::1\])(:\d+)?(\/|$)/i.test(s)) return null;
   try {
-    return new URL(`${/^localhost|^127\./i.test(s) ? 'http' : 'https'}://${s}`).href;
+    return new URL(`${/^localhost|^127\.|^\[::1\]/i.test(s) ? 'http' : 'https'}://${s}`).href;
   } catch {
     return null;
   }
