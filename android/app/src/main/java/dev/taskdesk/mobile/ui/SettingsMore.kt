@@ -525,8 +525,9 @@ internal fun ImportComputerPage(vm: VaultModel, onBack: () -> Unit) {
     @Serializable data class From(val vault: String = "", val sync: Boolean = false, val at: Double? = null, val error: String? = null)
     /** A connected computer not set up for the vaults yet (`mac`: its channel id). */
     @Serializable data class ToSetUp(val mac: String = "", val name: String = "", val platform: String? = null)
-    /** `mac`: its channel id (which computer Give phone {n} vaults goes to); `toShare`: vaults only it holds. */
-    @Serializable data class Computer(val publicKey: String = "", val host: String = "", val mac: String? = null, val online: Boolean = false, val linked: Boolean = false, val toShare: Int = 0)
+    /** `mac`: its channel id (which computer Give phone {n} vaults goes to); `toShare`: vaults only it holds;
+     *  `switchKey`: it still needs the one-time switch to the bound key (web/bindswitch.ts), done on that computer. */
+    @Serializable data class Computer(val publicKey: String = "", val host: String = "", val mac: String? = null, val online: Boolean = false, val linked: Boolean = false, val toShare: Int = 0, val switchKey: Boolean = false)
     @Serializable data class Connected(val slug: String = "", val name: String = "", val manager: String = "", val tier: String = "")
 }
 
@@ -832,6 +833,8 @@ private fun ComputerActions(vm: VaultModel, c: PwWeb.Computer, reload: () -> Uni
         TextButton(enabled = busy == null, onClick = { removing = true }) { Text(tr("Remove"), color = p.danger) }
     }
     if (c.linked && c.toShare > 0 && !c.online) Text(tr("{host} is offline: open Taskdesk there to give your phone its vaults.", "host" to c.host), style = MaterialTheme.typography.bodySmall, color = p.warn)
+    // The one-time switch to the bound key runs on that computer (Touch ID there); the phone only says so.
+    if (c.switchKey) Text(tr("{host} needs a one-time security switch; open Taskdesk on it", "host" to c.host), style = MaterialTheme.typography.bodySmall, color = p.warn)
     if (removing) AlertDialog(
         onDismissRequest = { removing = false },
         title = { Text(tr("Remove {host}?", "host" to c.host)) },
