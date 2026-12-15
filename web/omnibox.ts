@@ -127,7 +127,7 @@ export function inlineFor(top: HistEntry | undefined, q: string): string {
 export function looksLikeUrl(q: string): boolean {
   const s = q.trim();
   if (!s || /\s/.test(s)) return false;
-  return /^[a-z][a-z0-9+.-]*:\/\//i.test(s) || /^localhost(:\d+)?(\/|$)/i.test(s) || /^[\w-]+(\.[\w-]+)+(:\d+)?(\/|$|\?|#)/.test(s) || /^\d{1,3}(\.\d{1,3}){3}(:\d+)?/.test(s);
+  return /^[a-z][a-z0-9+.-]*:\/\//i.test(s) || /^(localhost|\[::1\])(:\d+)?(\/|$)/i.test(s) || /^[\w-]+(\.[\w-]+)+(:\d+)?(\/|$|\?|#)/.test(s) || /^\d{1,3}(\.\d{1,3}){3}(:\d+)?/.test(s);
 }
 
 /**
@@ -150,4 +150,18 @@ export function suggestions(q: string, hist: HistEntry[], tabs: { id: string; ur
     rows.push({ kind: 'history', url: e.url, title: e.title });
   }
   return rows;
+}
+
+/** The Google search page for words typed into an address bar. */
+export function searchUrl(q: string): string {
+  return `https://www.google.com/search?q=${encodeURIComponent(q.trim())}`;
+}
+
+/** What ↵ in the local browser's address bar opens, like a browser's: an address as it is (http for localhost and IPs,
+ *  else https), anything else as a Google search. */
+export function addressOrSearch(q: string): string {
+  const s = q.trim();
+  if (!looksLikeUrl(s)) return searchUrl(s);
+  if (/^[a-z][a-z0-9+.-]*:\/\//i.test(s)) return s;
+  return /^(localhost|127\.|\[::1\]|\d{1,3}(\.\d{1,3}){3})/i.test(s) ? `http://${s}` : `https://${s}`;
 }

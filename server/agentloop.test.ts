@@ -6,8 +6,8 @@ import fs from 'node:fs';
 import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
-import { chatUrl, loadSession, repair, runLoop, askOnce, runCommand, runBuiltin, LoopHttpError, type LoopUsage, type Msg } from './agentloop.ts';
-import { loopEndpoint, loopFunctionName, loopInstructions, loopIntro, ollamaWindow, OLLAMA_DEFAULT_WINDOW, INSTRUCTIONS_MAX } from './loopturn.ts';
+import { chatUrl, complete, loadSession, repair, runLoop, askOnce, runCommand, runBuiltin, LoopHttpError, type LoopUsage, type Msg } from './agentloop.ts';
+import { loopEndpoint, loopFunctionName, loopInstructions, loopIntro, loopWindow, _resetLoopWindowCache, ollamaWindow, OLLAMA_DEFAULT_WINDOW, INSTRUCTIONS_MAX } from './loopturn.ts';
 import { loopGuard, matches, preToolHooks } from './loophooks.ts';
 import { until } from './testuntil.ts';
 
@@ -324,9 +324,54 @@ test('guard: a PreToolUse hook that answers updatedInput changes the call, as in
   assert.match((await loopGuard({ cwd: work, env, sessionId: 'loop-u', hooks: [toMerge], botLevel: '1' })('Bash', { command: 'ls' }))!.block!, /merging needs level 2/);
 });
 
+test('guard: hook matchers as in Claude Code: "Edit, Write" is a list of names, any other matcher a regex tested anywhere in the name', async () => {
+  assert.ok(matches('Edit, Write', 'Write') && matches('Write | Edit', 'Edit') && matches('Edit|Write', 'Edit'));
+  assert.ok(!matches('Edit, Write', 'NotebookEdit') && !matches('Bash', 'BashOutput') && matches('*', 'Read'));
+  assert.ok(matches('^mcp__github', 'mcp__github__merge_pull_request') && matches('mcp__.*__merge', 'mcp__github__merge_pull_request'));
+  assert.ok(matches('Edit.*', 'NotebookEdit') && !matches('^Edit$', 'NotebookEdit'));
+  // A hook that refuses writes, with a list matcher, refuses a Write in the loop.
+  const work = fs.mkdtempSync(path.join(dir, 'work-'));
+  const g = loopGuard({ cwd: work, env: process.env as Record<string, string>, sessionId: 'loop-m', hooks: [{ matcher: 'Write, Edit', command: 'echo "no writes here" >&2; exit 2', timeoutMs: 5000, source: 'test' }] });
+  assert.deepEqual(await g('Write', { file_path: 'a.txt', content: 'x' }), { block: 'no writes here' });
+});
+
+test('guard: a hook without "timeout" may run 600 s, as in Claude Code; its timeout and Stop end it with its children', async () => {
+  const home = fs.mkdtempSync(path.join(dir, 'home-'));
+  const work = fs.mkdtempSync(path.join(dir, 'work-'));
+  fs.mkdirSync(path.join(work, '.git'));
+  fs.mkdirSync(path.join(home, '.claude'));
+  fs.writeFileSync(path.join(home, '.claude', 'settings.json'), JSON.stringify({ hooks: { PreToolUse: [{ matcher: 'Bash', hooks: [{ type: 'command', command: 'npm test >&2 || exit 2' }, { type: 'command', command: 'exit 0', timeout: 5 }] }] } }));
+  assert.deepEqual(preToolHooks(work, home).map((h) => h.timeoutMs), [600_000, 5000]);
+  // A hook that started a child (a test run) and outlasts its timeout or Stop: the child ends too, the guard answers at once.
+  const env = process.env as Record<string, string>;
+  const pidFile = path.join(work, 'child.pid');
+  const slow = (timeoutMs: number) => [{ matcher: 'Bash', command: `sleep 30 & echo $! > '${pidFile}'; wait; exit 2`, timeoutMs, source: 'test' }];
+  const childGone = () => {
+    try {
+      process.kill(Number(fs.readFileSync(pidFile, 'utf8')), 0);
+      return false;
+    } catch {
+      return true;
+    }
+  };
+  let t0 = Date.now();
+  assert.equal(await loopGuard({ cwd: work, env, sessionId: 'loop-t', hooks: slow(1000) })('Bash', { command: 'git commit -m x' }), null);
+  assert.ok(Date.now() - t0 < 5000, `the guard took ${Date.now() - t0} ms with a 1 s hook timeout`);
+  await until("the timed-out hook's child to end", childGone);
+  fs.rmSync(pidFile);
+  const ac = new AbortController();
+  t0 = Date.now();
+  const stopped = loopGuard({ cwd: work, env, sessionId: 'loop-t', hooks: slow(600_000), signal: ac.signal })('Bash', { command: 'git commit -m x' });
+  await until('the hook to run', () => fs.existsSync(pidFile) && fs.readFileSync(pidFile, 'utf8').trim() !== '');
+  ac.abort();
+  await stopped;
+  assert.ok(Date.now() - t0 < 5000, `the guard took ${Date.now() - t0} ms after Stop`);
+  await until("the stopped hook's child to end", childGone);
+});
+
 test('a tool output cut through an emoji still goes out as valid JSON', async () => {
-  // 1 + 20,000 emoji is 40,001 UTF-16 units: the cut to 30,000 keeps the first 15,000, which ends in half an emoji.
-  const s = await fakeServer([{ calls: [{ name: 'Bash', args: { command: `"${process.execPath}" -e "process.stdout.write('a' + '🎉'.repeat(20000))"` } }] }, { text: 'Seen.' }]);
+  // The output limit bisects an emoji in this string of surrogate pairs.
+  const s = await fakeServer([{ calls: [{ name: 'Bash', args: { command: `"${process.execPath}" -e "process.stdout.write('🎉'.repeat(20000))"` } }] }, { text: 'Seen.' }]);
   const r = await runLoop(base(s.url, 'emoji'), 'Print emoji', 'loop-emoji');
   await s.close();
   assert.equal(r.lastText, 'Seen.');
@@ -436,6 +481,38 @@ test('Ollama: the window it runs the model with, not the trained length', () => 
   assert.equal(ollamaWindow({}), OLLAMA_DEFAULT_WINDOW);
 });
 
+test('loopWindow does not keep a failed OpenRouter lookup for 12 hours (#3253)', async (t) => {
+  const prevEnv = process.env.TASKDESK_LOOP_CONTEXT;
+  delete process.env.TASKDESK_LOOP_CONTEXT;
+  _resetLoopWindowCache();
+  t.after(_resetLoopWindowCache);
+  const MIN = 60_000;
+  const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
+  t.mock.timers.enable({ apis: ['Date'], now: Date.parse('2026-01-01T00:00:00Z') });
+  try {
+    const model = 'acme/only-in-the-good-list';
+    const or = { id: 'or-window-3253', kind: 'openrouter' } as never;
+    let orCalls = 0;
+    let orAnswer = () => json({ error: { message: 'rate limited', code: 429 } }, 500);
+    const orFetch = (async () => (++orCalls, orAnswer())) as unknown as typeof fetch;
+
+    assert.equal(await loopWindow(or, model, 'k', orFetch), 128_000, 'falls back to 128k while the list fails');
+    assert.equal(orCalls, 1);
+    t.mock.timers.tick(MIN - 1);
+    assert.equal(await loopWindow(or, model, 'k', orFetch), 128_000, 'brief 60 s cooldown avoids hammering immediately');
+    assert.equal(orCalls, 1);
+
+    // Once OpenRouter answers again, the real window is fetched after the short cooldown.
+    t.mock.timers.tick(1);
+    orAnswer = () => json({ data: [{ id: model, context_length: 200_000 }] });
+    assert.equal(await loopWindow(or, model, 'k', orFetch), 200_000);
+    assert.equal(orCalls, 2);
+  } finally {
+    if (prevEnv === undefined) delete process.env.TASKDESK_LOOP_CONTEXT;
+    else process.env.TASKDESK_LOOP_CONTEXT = prevEnv;
+  }
+});
+
 test('the loop prompt names today where the person is, not the UTC date', () => {
   const evening = Date.parse('2026-12-13T04:14:00Z'); // 20:14 on 12 Dec in Los Angeles
   assert.match(loopIntro('/w', 'Alex', 'America/Los_Angeles', evening), /Today is 2026-12-12\.\n$/);
@@ -510,11 +587,48 @@ test('Edit refuses Latin-1 without changing the file', async () => {
   assert.deepEqual(fs.readFileSync(file), before);
 });
 
+test('a long command reports the whole omitted count in the text sent to the model', async () => {
+  const { text } = await runBuiltin('Bash', { command: "head -c 200000 /dev/zero | tr '\\0' X; exit 1" }, { cwd: dir });
+  const result = 'Error: ' + text;
+  assert.ok(result.length <= 30_000);
+  assert.equal(Number(result.match(/\[(\d+) characters cut\]/)?.[1]) + (text.match(/X/g) ?? []).length, 200_000);
+});
+
 test('Read does not count a trailing newline as another line', async () => {
   const f = path.join(dir, 'read.txt');
   fs.writeFileSync(f, 'a\nb\n');
   const result = await runBuiltin('Read', { file_path: f, limit: 2 }, { cwd: dir });
   assert.equal(result.text, '     1\ta\n     2\tb');
+});
+
+test('Read: an empty file says so, and an offset past the end is an error with the line count, not "(empty file)"', async () => {
+  const empty = path.join(dir, 'empty.txt');
+  fs.writeFileSync(empty, '');
+  assert.deepEqual(await runBuiltin('Read', { file_path: empty }, { cwd: dir }), { text: '(empty file)' });
+  const f = path.join(dir, 'three.txt');
+  fs.writeFileSync(f, 'a\nb\nc\n');
+  const past = await runBuiltin('Read', { file_path: f, offset: 4 }, { cwd: dir });
+  assert.equal(past.isError, true);
+  assert.match(past.text, /past the end .* it has 3 lines\./);
+  assert.equal((await runBuiltin('Read', { file_path: f, offset: 3 }, { cwd: dir })).text, '     3\tc');
+});
+
+test('Read: a binary file is an error that says what it is, not thousands of characters of mojibake', async () => {
+  // The first bytes of a real PNG (signature, IHDR with NUL bytes), padded with binary data.
+  const png = path.join(dir, 'shot.png');
+  fs.writeFileSync(png, Buffer.concat([Buffer.from('89504e470d0a1a0a0000000d49484452000002000000020008060000', 'hex'), Buffer.alloc(20000, 0xa7)]));
+  const r = await runBuiltin('Read', { file_path: png }, { cwd: dir });
+  assert.equal(r.isError, true);
+  assert.equal(r.text, `${png} is a binary file (20028 bytes, a PNG image): Read shows only text. Look at it with Bash (file, xxd, a converter) if you need to.`);
+  const blob = path.join(dir, 'data.bin');
+  fs.writeFileSync(blob, Buffer.from([1, 2, 0, 3]));
+  assert.match((await runBuiltin('Read', { file_path: blob }, { cwd: dir })).text, /data\.bin is a binary file \(4 bytes\): Read shows only text/);
+  // Text that is not UTF-8 (Latin-1) has no NUL byte and still reads, as before.
+  const latin = path.join(dir, 'latin1.txt');
+  fs.writeFileSync(latin, Buffer.from('caf\xe9\n', 'latin1'));
+  const t = await runBuiltin('Read', { file_path: latin }, { cwd: dir });
+  assert.equal(t.isError, undefined);
+  assert.match(t.text, /^ {5}1\tcaf/);
 });
 
 test('a CRLF file: Read shows plain line ends, a multi-line Edit written with \\n applies and the file keeps CRLF', async () => {
@@ -547,4 +661,58 @@ test('Glob: an absolute pattern lists the files where they are, not under the fo
   assert.equal((await runBuiltin('Glob', { pattern: 'src/*.ts' }, { cwd: base })).text, want);
   assert.equal((await runBuiltin('Glob', { pattern: path.join(base, 'src', '*.ts') }, { cwd: base })).text, want);
   assert.equal((await runBuiltin('Glob', { pattern: path.join(base, 'src', '*.ts'), path: os.tmpdir() }, { cwd: base })).text, want);
+});
+
+test('complete tries again when the connection drops mid-stream (#3251)', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const run = <T,>(p: Promise<T>) => {
+    let done = false;
+    p.finally(() => (done = true)).catch(() => {});
+    return (async () => {
+      while (!done) {
+        await new Promise((r) => setImmediate(r));
+        t.mock.timers.tick(1000);
+      }
+      return p;
+    })();
+  };
+  const enc = new TextEncoder();
+  const sse = (parts: string[]) =>
+    new Response(
+      new ReadableStream<Uint8Array>({
+        start(c) {
+          for (const p of parts) c.enqueue(enc.encode(p));
+          c.close();
+        },
+      }),
+      { status: 200, headers: { 'content-type': 'text/event-stream' } },
+    );
+  const broken = () =>
+    new Response(
+      new ReadableStream<Uint8Array>({
+        start(c) {
+          c.enqueue(enc.encode('data: {"choices":[{"delta":{"content":"Hel"}}]}\n\n'));
+          c.error(new TypeError('terminated'));
+        },
+      }),
+      { status: 200, headers: { 'content-type': 'text/event-stream' } },
+    );
+
+  // Mid-stream drop on the first try succeeds on retry without keeping partial text from the failed stream.
+  let calls = 0;
+  const ans = await run(
+    complete(
+      {
+        baseUrl: 'http://127.0.0.1:1/v1',
+        model: 'fake/model',
+        fetch: (async () => (++calls === 1 ? broken() : sse(['data: {"choices":[{"delta":{"content":"Hello"}}]}\n\n', 'data: {"choices":[{"delta":{},"finish_reason":"stop"}]}\n\n', 'data: [DONE]\n\n']))) as unknown as typeof fetch,
+      },
+      [{ role: 'user', content: 'hi' }],
+      [],
+    ),
+  );
+  assert.equal(ans.content, 'Hello');
+  assert.equal(ans.finish, 'stop');
+  assert.equal(calls, 2);
+
 });

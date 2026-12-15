@@ -6,16 +6,11 @@ import androidx.compose.foundation.layout.offset
 import kotlinx.coroutines.delay
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.withFrameNanos
-import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.StartOffset
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.foundation.background
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.combinedClickable
-import androidx.compose.animation.core.animateFloat
 import androidx.compose.material3.SwipeToDismissBox
 import androidx.compose.material3.SwipeToDismissBoxValue
 import androidx.compose.material3.rememberSwipeToDismissBoxState
@@ -66,6 +61,8 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ArrowDropDown
@@ -213,9 +210,21 @@ fun TaskListScreen(
     /** A project heading's menu: its page, and New task in it. */
     onOpenProject: ((String) -> Unit)? = null,
     onNewInProject: ((String) -> Unit)? = null,
+    /** The server browser's live view (the globe in the top bar); null: this server has none for me. */
+    onBrowser: (() -> Unit)? = null,
 ) {
     val p = LocalPalette.current
-    val segments = Segment.shown(workingChip)
+    // Chats: Active (with the working chip, Needs you · Working as two segments); Later, Scheduled and Archived open
+    // from the tiles under the list as pages of their own (`sub`), with a way back.
+    val segments = if (workingChip) listOf(Segment.ACTIVE, Segment.WORKING) else emptyList()
+    val sub = segment in SUB_VIEWS
+    if (sub) androidx.activity.compose.BackHandler { onSegment(Segment.ACTIVE) }
+    // Chats keeps its own scroll place while a tile page is open, so the way back lands where the person left it (at
+    // the tiles); each tile page starts at its top (the iPhone's `backToTiles`).
+    val chatsScroll = androidx.compose.runtime.saveable.rememberSaveable(saver = androidx.compose.foundation.lazy.LazyListState.Saver) {
+        androidx.compose.foundation.lazy.LazyListState()
+    }
+    val subScroll = remember(segment) { androidx.compose.foundation.lazy.LazyListState() }
     // Shared server: Mine or Everyone (web/team.ts filterTasks); a teammate's tasks show only under Everyone.
     val shown = TeamRule.filter(tasks, who, viewer)
     val everyone = viewer.shared && who == Who.ALL
@@ -224,17 +233,27 @@ fun TaskListScreen(
     Scaffold(
         containerColor = p.bg,
         floatingActionButton = {
-            if (pick == null) androidx.compose.material3.ExtendedFloatingActionButton(onClick = onNew, containerColor = p.ink, contentColor = p.onInk,
+            if (pick == null && !sub) androidx.compose.material3.ExtendedFloatingActionButton(onClick = onNew, containerColor = p.ink, contentColor = p.onInk,
                 icon = { Icon(Icons.Filled.Add, null) }, text = { Text(tr("New task"), fontWeight = FontWeight.SemiBold) })
         },
         topBar = {
             if (pick != null) TopAppBar(
                 title = { Text(tr("Share to…"), fontWeight = FontWeight.SemiBold) },
-                navigationIcon = { IconButton(onClick = pick.onCancel) { Icon(Icons.Filled.Close, tr("Cancel")) } },
+                navigationIcon = {
+                    if (sub) IconButton(onClick = { onSegment(Segment.ACTIVE) }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, tr("Back")) }
+                    else IconButton(onClick = pick.onCancel) { Icon(Icons.Filled.Close, tr("Cancel")) }
+                },
+                colors = TopAppBarDefaults.topAppBarColors(containerColor = p.bg),
+            ) else if (sub) TopAppBar(
+                title = { Text(subTitle(segment), fontWeight = FontWeight.SemiBold) },
+                navigationIcon = { IconButton(onClick = { onSegment(Segment.ACTIVE) }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, tr("Back")) } },
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = p.bg),
             ) else TopAppBar(
-                title = { if (servers != null) ServerSwitcher(servers) else Text(tr("Tasks"), fontWeight = FontWeight.SemiBold) },
-                actions = { QuickLinkButton() },
+                title = { if (servers != null) ServerSwitcher(servers) else Text(tr("Chats"), fontWeight = FontWeight.SemiBold) },
+                actions = {
+                    if (onBrowser != null) IconButton(onClick = onBrowser) { Icon(Glyphs.Globe, tr("Server browser"), tint = p.inkMuted) }
+                    QuickLinkButton()
+                },
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = p.bg),
             )
         },
@@ -265,12 +284,7 @@ fun TaskListScreen(
                 val label = Segment.label(s, workingChip)
                 if (count > 0) "$label $count" else label
             }
-            if (segments.size > 4) {
-                // Five segments (Working as its own chip): equal widths cut "Needs you", so each
-                // segment gets a width that follows its label.
-                FittedSegments(labels, segments.indexOf(segment), { onSegment(segments[it]) },
-                    Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp))
-            } else SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
+            if (!sub && segments.isNotEmpty()) SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
                 segments.forEachIndexed { i, s ->
                     SegmentedButton(
                         selected = segment == s,
@@ -291,11 +305,8 @@ fun TaskListScreen(
             }
             if (pick == null && tailscaleNotice != null) TailscaleNote(tailscaleNotice)
             // The first read after coming to the front (the iPhone's "Updating…"), else offline or the last error.
-            if (updating && !offline && tasks.isNotEmpty()) Row(Modifier.padding(horizontal = 16.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                androidx.compose.material3.CircularProgressIndicator(Modifier.size(12.dp), color = p.inkMuted, strokeWidth = 1.5.dp)
-                Spacer(Modifier.width(6.dp))
-                Text(tr("Updating…"), color = p.inkMuted, style = MaterialTheme.typography.labelMedium)
-            } else if (offline) Text(tr("Offline · view only"), color = p.inkFaint, style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
+            if (updating && !offline && tasks.isNotEmpty()) ShimmerText(tr("Updating…"), Modifier.padding(horizontal = 16.dp, vertical = 4.dp), style = MaterialTheme.typography.labelMedium)
+            else if (offline) Text(tr("Offline · view only"), color = p.inkFaint, style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
             else if (error != null) Text(error, color = p.danger, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
             val found = { t: TaskItem -> dev.taskdesk.mobile.ShareTargets.matches(t.title, t.cwd, want) }
             val rows = listFor(shown, segment, workingChip = workingChip, smartOrder = smartOrder, botsOn = botsOn).filter { it.second.id !in hidden && found(it.second) }
@@ -308,11 +319,11 @@ fun TaskListScreen(
             val projectSections = if (byProject) dev.taskdesk.mobile.Projects.projectSections(projectRows.map { it.second }, projects, foldedProjects,
                 showEmpty = segment == Segment.ACTIVE && want.isEmpty()) else emptyList()
             val projectRowOf = projectRows.associateBy { it.second.id }
-            // The Bots section, under Active (the iPhone's): each Bot with its state; a tap opens its chat.
-            val botRows = if (segment == Segment.ACTIVE && botsOn) bots.filter { dev.taskdesk.mobile.ShareTargets.matches(it.bot.name.ifBlank { it.title }, null, want) } else emptyList()
+            // Only "Share to…" lists the Bots here (a Bot takes the share); the Chats list has them in the Bots tab.
+            val botRows = if (pick != null && segment == Segment.ACTIVE && botsOn) bots.filter { dev.taskdesk.mobile.ShareTargets.matches(it.bot.name.ifBlank { it.title }, null, want) } else emptyList()
             val botFolds = rememberBotFolds()
             PullToRefreshBox(isRefreshing = refreshing, onRefresh = onRefresh, modifier = Modifier.fillMaxSize()) {
-                LazyColumn(Modifier.fillMaxSize()) {
+                LazyColumn(Modifier.fillMaxSize(), state = if (sub) subScroll else chatsScroll) {
                     fun androidx.compose.foundation.lazy.LazyListScope.rowItems(list: List<Pair<View, TaskItem>>) = items(list, key = { it.second.id }) { (v, t) ->
                         // Archive and remind are the owner's: a teammate's task has no swipes and no menu.
                         val own = pick == null && onRowAction != null && TeamRule.isMine(t, viewer) && !offline
@@ -329,7 +340,9 @@ fun TaskListScreen(
                         TaskRowSkeleton(i)
                         HorizontalDivider(color = p.line, modifier = Modifier.padding(start = 16.dp))
                     }
-                    if (loaded && sections.all { it.rows.isEmpty() } && botRows.isEmpty()) item(key = "empty") {
+                    // The Archive's first page still loads: its loading rows show below, not "Nothing archived."
+                    val archiveWaits = segment == Segment.ARCHIVE && archiveMore && want.isEmpty()
+                    if (loaded && !archiveWaits && sections.all { it.rows.isEmpty() } && botRows.isEmpty()) item(key = "empty") {
                         Box(Modifier.fillMaxWidth().padding(vertical = 64.dp), contentAlignment = Alignment.Center) {
                             Text(
                                 if (want.isNotEmpty()) tr("No task matches “{query}”.", "query" to query.trim()) else when (segment) {
@@ -369,11 +382,21 @@ fun TaskListScreen(
                     // when the Archive opens). Its key changes with each page, so the next end loads again.
                     if (segment == Segment.ARCHIVE && (archiveMore || rows.isEmpty())) item(key = "archive-more-${tasks.size}") {
                         androidx.compose.runtime.LaunchedEffect(tasks.size) { onArchiveMore() }
-                        if (archiveMore) Box(Modifier.fillMaxWidth().padding(vertical = 16.dp), contentAlignment = Alignment.Center) {
-                            androidx.compose.material3.CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
-                        }
+                        if (archiveMore) SkeletonRows(if (rows.isEmpty()) 5 else 2)
                     }
                     botsSection(botRows, botFolds, onOpen)
+                    // Under the chats: Later, Scheduled and Archived as one row of three tiles, each opening its list.
+                    if (!sub && loaded && want.isEmpty()) item(key = "view-tiles") {
+                        val count = { s: Segment -> listFor(shown, s, workingChip = workingChip, botsOn = botsOn).count { it.second.id !in hidden } }
+                        ViewTiles(
+                            listOf(
+                                ViewTile(Segment.LATER, Glyphs.Schedule, count(Segment.LATER)),
+                                ViewTile(Segment.FLOWS, Glyphs.Event, count(Segment.FLOWS)),
+                                ViewTile(Segment.ARCHIVE, Glyphs.Archive, count(Segment.ARCHIVE)),
+                            ),
+                            onSegment,
+                        )
+                    }
                 }
             }
         }
@@ -403,6 +426,51 @@ private fun ProjectHead(name: String, count: Int, folded: Boolean, onFold: () ->
             DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                 if (onOpen != null) DropdownMenuItem(text = { Text(tr("Open project")) }, onClick = { menu = false; onOpen() })
                 if (onNew != null) DropdownMenuItem(text = { Text(tr("New task in {project}", "project" to name)) }, onClick = { menu = false; onNew() })
+            }
+        }
+    }
+}
+
+/** The views that open as pages of their own from the Chats screen's tiles. */
+private val SUB_VIEWS = setOf(Segment.LATER, Segment.FLOWS, Segment.ARCHIVE)
+
+/** A sub view's title (and its tile's label). */
+private fun subTitle(s: Segment): String = when (s) {
+    Segment.LATER -> tr("Later")
+    Segment.FLOWS -> tr("Scheduled")
+    Segment.ARCHIVE -> tr("Archived")
+    else -> tr("Chats")
+}
+
+private class ViewTile(val segment: Segment, val icon: androidx.compose.ui.graphics.vector.ImageVector, val count: Int)
+
+/** Later · Scheduled · Archived under the chats: three equal tiles in one rounded card (the Settings cards' look),
+ *  each with its icon, label and count (none at 0). */
+@Composable
+private fun ViewTiles(tiles: List<ViewTile>, onSegment: (Segment) -> Unit) {
+    val p = LocalPalette.current
+    val shape = RoundedCornerShape(14.dp)
+    Row(
+        Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(top = 20.dp, bottom = 96.dp)
+            .height(androidx.compose.foundation.layout.IntrinsicSize.Min)
+            .clip(shape).background(p.surface, shape).border(1.dp, p.line, shape),
+    ) {
+        tiles.forEachIndexed { i, t ->
+            if (i > 0) Box(Modifier.width(1.dp).fillMaxHeight().padding(vertical = 12.dp).background(p.line))
+            val label = subTitle(t.segment)
+            Column(
+                Modifier.weight(1f).heightIn(min = 68.dp).clickable(role = Role.Button, onClickLabel = label) { onSegment(t.segment) }
+                    .padding(vertical = 10.dp, horizontal = 4.dp)
+                    .semantics(mergeDescendants = true) { contentDescription = if (t.count > 0) "$label, ${t.count}" else label },
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Center,
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(t.icon, null, tint = p.inkMuted, modifier = Modifier.size(20.dp))
+                    if (t.count > 0) Text("${t.count}", style = MaterialTheme.typography.labelMedium, color = p.inkFaint, modifier = Modifier.padding(start = 6.dp))
+                }
+                Spacer(Modifier.height(4.dp))
+                Text(label, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Medium, color = p.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
     }
@@ -489,23 +557,18 @@ private fun SwipeRow(
     }
 }
 
-/** A loading row: the shape of a task row (dot, title, a line, the folder), softly pulsing. */
+/** A loading row: the shape of a task row (dot, title, a line, the folder), with the shared shimmer (Loading.kt). */
 @Composable
 private fun TaskRowSkeleton(index: Int) {
-    val p = LocalPalette.current
     val widths = listOf(0.72f, 0.55f, 0.84f, 0.62f, 0.78f, 0.5f)
-    val pulse by androidx.compose.animation.core.rememberInfiniteTransition(label = "skeleton").animateFloat(
-        0.45f, 1f, androidx.compose.animation.core.infiniteRepeatable(androidx.compose.animation.core.tween(900), androidx.compose.animation.core.RepeatMode.Reverse), label = "pulse",
-    )
-    val bar = p.surfaceStrong.copy(alpha = pulse)
     Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp).semantics { contentDescription = tr("Loading tasks") }) {
-        Box(Modifier.padding(top = 4.dp).size(8.dp).background(bar, CircleShape))
+        Skeleton(Modifier.padding(top = 4.dp), width = 8.dp, height = 8.dp, radius = 4.dp)
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Box(Modifier.fillMaxWidth(widths[index % widths.size]).height(14.dp).background(bar, RoundedCornerShape(5.dp)))
+            Skeleton(Modifier.fillMaxWidth(widths[index % widths.size]), height = 14.dp)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (index % 3 == 0) Box(Modifier.width(54.dp).height(14.dp).background(bar, RoundedCornerShape(5.dp)))
-                Box(Modifier.width(70.dp).height(11.dp).background(bar, RoundedCornerShape(5.dp)))
+                if (index % 3 == 0) Skeleton(width = 54.dp, height = 14.dp)
+                Skeleton(width = 70.dp, height = 11.dp)
             }
         }
     }
@@ -692,7 +755,7 @@ private fun ServerSwitcher(servers: ServerChoice) {
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Column {
-                Text(tr("Tasks"), fontWeight = FontWeight.SemiBold)
+                Text(tr("Chats"), fontWeight = FontWeight.SemiBold)
                 servers.currentLabel?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = p.inkMuted, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis) }
             }
             Icon(androidx.compose.material.icons.Icons.Filled.ArrowDropDown, null, tint = p.inkMuted, modifier = Modifier.size(20.dp))

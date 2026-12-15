@@ -151,13 +151,19 @@ func touchReason(_ title: String, _ info: String, fallback: String) -> String {
   if let first = head.first { head = first.lowercased() + String(head.dropFirst()) }
   if head.hasPrefix("login for ") { head = "approve " + head }
   let summary = head.isEmpty ? fallback : head
-  let details = info.trimmingCharacters(in: .whitespacesAndNewlines)
-  return details.isEmpty ? summary : "\(summary)\n\n\(details.prefix(1500))"
+  var details = info.trimmingCharacters(in: .whitespacesAndNewlines)
+  if details.count > 600 { details = String(details.prefix(600)) + "…" }
+  // macOS ends the sheet's text with a period of its own.
+  while details.hasSuffix(".") { details.removeLast() }
+  return details.isEmpty ? summary : "\(summary)\n\n\(details)"
 }
 
 /// Shows macOS's native Touch ID (or Mac password) sheet directly — no extra pre-dialog click.
 /// Returns the authenticated LAContext on success, or nil on Deny / Cancel / failure.
-func approve(_ title: String, _ info: String, fallback: String, cancelTitle: String = "Deny") -> LAContext? {
+/// The sheet's own words (its frame and Use Password…) follow the computer's language; Deny does too.
+let denyTitle = Locale.preferredLanguages.first?.lowercased().hasPrefix("de") == true ? "Ablehnen" : "Deny"
+
+func approve(_ title: String, _ info: String, fallback: String, cancelTitle: String = denyTitle) -> LAContext? {
   let app = NSApplication.shared
   app.setActivationPolicy(.accessory)
   app.activate(ignoringOtherApps: true)
@@ -195,7 +201,7 @@ case "open":
   guard let k = readKey() else { fail("This computer has no logins key: set it up in Taskdesk (Settings › Passwords and keys › Your devices › Computers).") }
   let blob = k.blob
   let fallback = purpose == "keep" ? "give your linked phone these Taskdesk vaults" : "approve this request for a Taskdesk agent"
-  guard let ctx = approve(req.title, req.info, fallback: fallback, cancelTitle: purpose == "keep" ? "Cancel" : "Deny") else { emit(["ok": false]); exit(0) }
+  guard let ctx = approve(req.title, req.info, fallback: fallback, cancelTitle: purpose == "keep" ? "Cancel" : denyTitle) else { emit(["ok": false]); exit(0) }
   guard let priv = try? SecureEnclave.P256.KeyAgreement.PrivateKey(dataRepresentation: blob, authenticationContext: ctx) else { fail("The Secure Enclave key did not open.") }
   var tokens: [String: String] = [:]
   for (vault, s) in req.sealed {

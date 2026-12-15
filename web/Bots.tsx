@@ -10,7 +10,6 @@ import { uiLocale, t, useT, useTN, whenAt } from "./i18n.ts";
 import { api, type BotStats, type Task } from "./api.ts";
 import { quiet, record } from "./undo.ts";
 import { I } from "./icons.tsx";
-import { SideHide } from "./SideHide.tsx";
 import { Avatar } from "./Team.tsx";
 import { Badge, Button, Card, Chip, Dot, IconButton, InfoTip, Progress, Segmented, Select } from "./ui.tsx";
 import { Input } from "./components/ui/input.tsx";
@@ -160,7 +159,7 @@ function useGroupFold(prefix: string): [(name: string) => boolean, (name: string
 }
 
 /** The sidebar section: "Bots" (opens All Bots), + (Hire), then one compact row per Bot. */
-export function BotsSide({ bots: all, selected, board, onBoard, onOpen, onHire, needMe, onHide }: { bots: BotStats[]; selected: string | null; board: boolean; onBoard: () => void; onOpen: (id: string) => void; onHire: () => void; needMe: (b: BotStats) => boolean; onHide?: () => void }) {
+export function BotsSide({ bots: all, selected, board, onBoard, onOpen, onHire, needMe }: { bots: BotStats[]; selected: string | null; board: boolean; onBoard: () => void; onOpen: (id: string) => void; onHire: () => void; needMe: (b: BotStats) => boolean }) {
   // A short list: face and name only, to open a Bot. What a Bot needs is in Needs you; the details are on All Bots.
   const tr = useT();
   const bots = all;
@@ -195,7 +194,6 @@ export function BotsSide({ bots: all, selected, board, onBoard, onOpen, onHire, 
             <I.chevron />
           </span>
         </IconButton>
-        {onHide && <SideHide name={tr("Bots")} onHide={onHide} className="beside-fold" />}
         <IconButton size="sm" className="bots-hire" onClick={onHire} tip={tr("Hire a Bot · ⇧N")} label={tr("Hire a Bot")}>
           <I.plus />
         </IconButton>
@@ -241,7 +239,7 @@ function AssistantCard({ b, now, onOpen, onSettings }: { b: BotStats; now: numbe
       sub={tr("In WhatsApp · {state}", { state: wa?.linked ? (wa.state === "connected" ? tr("connected") : wa.state) : tr("not linked") })}
       pill={b.stuck ? <Badge tone="bad" className="bot-pill">{tr("Not linked")}</Badge> : b.working ? <Badge tone="ok" className="bot-pill">{tr("Working")}</Badge> : null}
       when={wa?.lastAt ? tr("last message {when}", { when: agoText(wa.lastAt, now) }) : tr("no messages yet")}
-      money={<span title={tr("Claude use this week")}>{tr("{money} this week", { money: money(b.aiCost) })}</span>}
+      money={<span title={tr("AI use this week")}>{tr("{money} this week", { money: money(b.aiCost) })}</span>}
       gear={tr("WhatsApp settings · ⇧H")}
       onOpen={onOpen}
       onSettings={onSettings}
@@ -260,7 +258,7 @@ function ManagerCard({ b, now, onOpen, onSettings }: { b: BotStats; now: number;
       sub={tr("In your Inbox · {n} waiting", { n: ib?.waiting ?? 0 })}
       pill={b.stuck ? <Badge tone="bad" className="bot-pill">{tr("Stuck")}</Badge> : b.working ? <Badge tone="ok" className="bot-pill">{tr("Working")}</Badge> : null}
       when={ib?.lastAt ? tr("last {when}", { when: agoText(ib.lastAt, now) }) : tr("nothing sorted yet")}
-      money={<span title={tr("Claude use this week")}>{tr("{money} this week", { money: money(b.aiCost) })}</span>}
+      money={<span title={tr("AI use this week")}>{tr("{money} this week", { money: money(b.aiCost) })}</span>}
       gear={tr("Inbox › Channels and style")}
       onOpen={onOpen}
       onSettings={onSettings}
@@ -331,7 +329,7 @@ export function BotsBoard({ bots: all, archived = [], now, onOpen, onHire, onSet
       sub={`${tr(LEVELS[b.bot.level])} · ${b.working ? tr("working now") : b.nextWake ? tr("wakes {when}", { when: whenAt(b.nextWake, now) }) : tr("no wake-ups")}`}
       pill={b.stuck ? <Badge tone="bad" className="bot-pill">{tr("Stuck")}</Badge> : b.needsYou ? <Badge tone="now" className="bot-pill">{tr("Needs you")}</Badge> : b.working ? <Badge tone="ok" className="bot-pill">{tr("Working")}</Badge> : null}
       when={`${tr(b.shipped === 1 ? "{n} PR" : "{n} PRs", { n: b.shipped })} · ${b.lastWake ? tr("last {when}", { when: agoText(b.lastWake, now) }) : tr("not awake yet")}`}
-      money={<span title={tr("Claude use this week: {money}", { money: money(b.aiCost) })}>{b.budget > 0 ? `${money(b.spent)} / ${money(b.budget)}` : b.spent > 0 ? tr("{money} this month", { money: money(b.spent) }) : tr("no budget")}</span>}
+      money={<span title={tr("AI use this week: {money}", { money: money(b.aiCost) })}>{b.budget > 0 ? `${money(b.spent)} / ${money(b.budget)}` : b.spent > 0 ? tr("{money} this month", { money: money(b.spent) }) : tr("no budget")}</span>}
       gear={tr("Settings of {name}", { name: b.bot.name })}
       onOpen={() => onOpen(b.id)}
       onSettings={() => onSettings(b.id)}
@@ -682,7 +680,7 @@ export function BotTiles({ b, now, onSettings }: { b: BotStats; now: number; onS
         {tile(tr("Inbox manager"), <span className={b.stuck ? "bad" : ""}>{!ib.on ? tr("Off") : b.working ? tr("Working now") : tr("On")}</span>, ib.waiting ? tr("{n} conversations wait for its next round", { n: ib.waiting }) : tr("nothing waits; it looks again after every sync"))}
         {tile(tr("Looked at · 7 days"), `${ib.looked}`, tr("{n} archived by your rules", { n: ib.archived }) + (ib.lastAt ? ` · ${tr("last {when}", { when: agoText(ib.lastAt, now) })}` : ""))}
         {tile(tr("Drafts ready"), `${ib.drafts}`, tr("{n} need you", { n: ib.needs }))}
-        {tile(tr("Claude use · this week"), money(b.aiCost), tr("information only"))}
+        {tile(tr("AI use · this week"), money(b.aiCost), tr("information only"))}
         <IconButton size="sm" className="bot-tiles-gear" onClick={onSettings} label={tr("Inbox › Channels and style")} tip={tr("Inbox › Channels and style")}>
           <I.gear />
         </IconButton>
@@ -703,7 +701,7 @@ export function BotTiles({ b, now, onSettings }: { b: BotStats; now: number; onS
         )}
         {tile(tr("Messages · this week"), `${wa.fromYou + wa.fromAssistant}`, `${tr("{you} from you · {it} from it", { you: wa.fromYou, it: wa.fromAssistant })}${wa.lastAt ? ` · ${tr("last {when}", { when: agoText(wa.lastAt, now) })}` : ""}`)}
         {tile(tr("Routines"), `${wa.routines.length}`, next ? tr("next: {what} {when}", { what: next.what.slice(0, 40), when: whenAt(next.nextRunAt!, now) }) : tr("none scheduled"))}
-        {tile(tr("Claude use · this week"), money(b.aiCost), tr("information only"))}
+        {tile(tr("AI use · this week"), money(b.aiCost), tr("information only"))}
         <IconButton size="sm" className="bot-tiles-gear" onClick={onSettings} label={tr("Messenger settings")} tip={via.includes("WhatsApp") || !via.length ? tr("WhatsApp settings · ⇧H") : tr("{name} settings", { name: via[0] })}>
           <I.gear />
         </IconButton>
@@ -720,7 +718,7 @@ export function BotTiles({ b, now, onSettings }: { b: BotStats; now: number; onS
           {money(b.spent)} <small>{b.budget > 0 ? tr("/ {money} a month", { money: money(b.budget) }) : tr("· no budget: every payment is a card")}</small>
         </>,
         <>
-          {b.budgetState === "over" ? tr("used up: payments are cards first") : b.budgetState === "near" ? tr("80 % used") : tr("domains, mailboxes, tools")} · {tr("Claude use {money} this week", { money: money(b.aiCost) })}
+          {b.budgetState === "over" ? tr("used up: payments are cards first") : b.budgetState === "near" ? tr("80 % used") : tr("domains, mailboxes, tools")} · {tr("AI use {money} this week", { money: money(b.aiCost) })}
         </>,
         <Bar b={b} big />,
       )}
@@ -1000,7 +998,7 @@ export function BotSettings({ task, companies, units, onClose, flash }: { task: 
             <Label htmlFor="bot-job">{tr("Job")}</Label>
             <Textarea id="bot-job" rows={4} value={job} onChange={(e) => setJob(e.target.value)} />
           </div>
-          <div className="bot-field narrow" title={tr("Real company spend a month (domains, mailboxes, tools). Not its Claude use. Every payment still needs your OK on the phone.")}>
+          <div className="bot-field narrow" title={tr("Real company spend a month (domains, mailboxes, tools). Not its AI use. Every payment still needs your OK on the phone.")}>
             <Label htmlFor="bot-budget">{tr("Spend a month (0 = every payment is a card)")}</Label>
             <span className="bot-money">
               $<Input id="bot-budget" type="number" min={0} step={5} value={budget} onChange={(e) => setBudget(Math.max(0, Number(e.target.value) || 0))} />

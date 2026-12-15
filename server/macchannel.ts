@@ -83,7 +83,7 @@ type Saved = {
   multi?: boolean;
 };
 /** The Mac guard as the Mac last reported it, kept across disconnects and restarts so the apps can show it while the Mac is offline. */
-export type LastGuard = { on: boolean; paired: boolean; phone?: string; mac: string; at: number };
+export type LastGuard = { on: boolean; paired: boolean; phone?: string; mac: string; at: number; window?: number };
 
 const guardKey = (key: string, macId: string) => `${key}:${macId}`;
 
@@ -335,6 +335,29 @@ export async function identify(req: http.IncomingMessage, ctx: Ctx): Promise<Mac
   return kind === 'mac' ? w.node : { ...w.node, platform: kind };
 }
 
+/**
+ * Which of the person's paired computers a request of the web UI comes from (its channel ids), or none: the desktop app or
+ * a browser on that computer reaches the server over the private network, so `tailscale whois` names its node, the
+ * same node the computer's channel connected from (or its other name, `sameAs`). `known`: the caller's device could be
+ * told at all (a request over serve's socket); a loopback request of a test instance (TASKDESK_DEMO=1) is "test-mac".
+ * Only for what the person sees first (Passwords' one-time switch on that computer), never to allow anything.
+ */
+export async function callerComputer(req: http.IncomingMessage, person: string | null): Promise<{ known: boolean; ids: string[] }> {
+  // The caller's node and the paired entries that are the same computer under another name.
+  const same = (id: string) => {
+    const list = pairedList(load(), keyOf(person));
+    return [...new Set([id, ...list.filter((m) => m.sameAs === id).map((m) => m.id), ...list.filter((m) => m.id === id && m.sameAs).map((m) => m.sameAs!)])];
+  };
+  // A request made in process (an agent's `api` call) has no socket: no device.
+  if (!req.socket) return { known: false, ids: [] };
+  if (process.env.TASKDESK_DEMO === '1' && !viaServe(req) && ['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(req.socket.remoteAddress ?? '')) return { known: true, ids: same('test-mac') };
+  if (!viaServe(req) || agentPeer(req.socket)) return { known: false, ids: [] };
+  const ip = forwardedFor(req);
+  const w = ip ? await whois(ip) : null;
+  if (!w) return { known: false, ids: [] };
+  return { known: true, ids: same(w.node.id) };
+}
+
 // ---------------------------------------------------------------------------------------------------------------
 // Connections
 
@@ -373,7 +396,7 @@ export function setAwayMs(ms: number) {
 const BEAT_MS = 25_000;
 const SILENT_MS = 75_000;
 /** What the Mac told about itself (hello, then every minute): what it can do, its home folder, memory and load. */
-export type MacInfo = { caps: string[]; home: string | null; /** Its own install's update channel (hello, stats): a Mac's service, or the Windows and Linux desktop app. */ channel?: 'stable' | 'beta' | 'edge'; /** Its service's port and Node (an agent's tool bridges there, cap mcp-relay). */ port?: number; node?: string; guard?: { on: boolean; paired: boolean; phone?: string; mac: string; grants?: string[] }; memTotalMb?: number; memAvailableMb?: number; cpus?: number; load?: number; cpuPct?: number; diskFree?: number; diskTotal?: number; /** Claude Code there (claudefromcomputer.ts `claudeOfConfig`): installed, signed in
+export type MacInfo = { caps: string[]; home: string | null; /** Its own install's update channel (hello, stats): a Mac's service, or the Windows and Linux desktop app. */ channel?: 'stable' | 'beta' | 'edge'; /** Its service's port and Node (an agent's tool bridges there, cap mcp-relay). */ port?: number; node?: string; guard?: { on: boolean; paired: boolean; phone?: string; mac: string; grants?: string[]; /** minutes one approval there lasts (0: one step) */ window?: number }; memTotalMb?: number; memAvailableMb?: number; cpus?: number; load?: number; cpuPct?: number; diskFree?: number; diskTotal?: number; /** Claude Code there (claudefromcomputer.ts `claudeOfConfig`): installed, signed in
  *  with a Claude account (its config names one; no secret is read), and that account's email. Sent with hello and stats. */ claude?: ClaudeThere; /** The agent commands
  *  installed there (and signed in, where a file tells it), of those the server named in `ready` (agentready.ts). */ agents?: AgentsThere; /** The loopback port of the desktop app's
  *  Chrome relay there on the Taskdesk network (electron/chromerelay.cjs), so the phone app can make a connect code
@@ -470,7 +493,7 @@ export function macGuardShown(person: string | null, macId?: string | null): (La
   const pid = primaryIdOf(d, key);
   const targetId = macId ?? pid;
   const g = macId ? macGuardOf(person, macId) : macGuardOf(person);
-  if (g) return { on: g.on, paired: g.paired, ...(g.phone ? { phone: g.phone } : {}), mac: g.mac, at: Date.now(), live: true };
+  if (g) return { on: g.on, paired: g.paired, ...(g.phone ? { phone: g.phone } : {}), mac: g.mac, ...(g.window !== undefined ? { window: g.window } : {}), at: Date.now(), live: true };
   const isPrimary = !targetId || targetId === pid;
   const last = isPrimary ? (d.lastGuard?.[key] ?? (targetId ? d.lastGuard?.[guardKey(key, targetId)] : undefined)) : (targetId ? d.lastGuard?.[guardKey(key, targetId)] : undefined);
   return last ? { ...last, live: false } : null;
@@ -489,8 +512,8 @@ function rememberGuard(key: string, conn: Conn) {
   const gk = guardKey(key, conn.node.id);
   const isPrimary = primaryIdOf(d, key) === conn.node.id;
   const old = d.lastGuard?.[gk] ?? (isPrimary ? d.lastGuard?.[key] : undefined);
-  if (old && old.on === g.on && old.paired === g.paired && old.phone === g.phone && old.mac === g.mac && (!isPrimary || d.lastGuard?.[key])) return;
-  const next: LastGuard = { on: g.on, paired: g.paired, ...(g.phone ? { phone: g.phone } : {}), mac: g.mac, at: Date.now() };
+  if (old && old.on === g.on && old.paired === g.paired && old.phone === g.phone && old.mac === g.mac && old.window === g.window && (!isPrimary || d.lastGuard?.[key])) return;
+  const next: LastGuard = { on: g.on, paired: g.paired, ...(g.phone ? { phone: g.phone } : {}), mac: g.mac, ...(g.window !== undefined ? { window: g.window } : {}), at: Date.now() };
   d.lastGuard = { ...d.lastGuard, [gk]: next, ...(isPrimary ? { [key]: next } : {}) };
   save(d);
 }
@@ -1715,10 +1738,11 @@ function macInfo(m: Partial<Record<keyof MacInfo, unknown>>): Partial<MacInfo> {
   if (Array.isArray(m.caps)) out.caps = m.caps.filter((c): c is string => typeof c === 'string').slice(0, 20);
   // A Mac or Linux home (/…), or a Windows one (C:\\Users\\…).
   if (typeof m.home === 'string' && /^(\/|[A-Za-z]:\\)/.test(m.home) && m.home.length < 300) out.home = m.home;
-  const g = m.guard as { on?: unknown; paired?: unknown; phone?: unknown; mac?: unknown; grants?: unknown } | undefined;
+  const g = m.guard as { on?: unknown; paired?: unknown; phone?: unknown; mac?: unknown; grants?: unknown; window?: unknown } | undefined;
   if (g && typeof g === 'object' && typeof g.mac === 'string' && /^[a-f0-9]{16,64}$/.test(g.mac)) {
     out.guard = { on: g.on === true, paired: g.paired === true, mac: g.mac };
     if (typeof g.phone === 'string' && /^[A-Za-z0-9+/=]{80,100}$/.test(g.phone)) out.guard.phone = g.phone;
+    if (typeof g.window === 'number' && [0, 15, 60, 120, 240, 480, 1440].includes(g.window)) out.guard.window = g.window;
     if (Array.isArray(g.grants)) out.guard.grants = g.grants.filter((x): x is string => typeof x === 'string').slice(0, 200);
   }
   const ch = m.channel === 'trunk' ? 'edge' : m.channel;

@@ -2,15 +2,14 @@
 // (server/index.ts in a child process) with the unix socket of `tailscale serve`, the admin socket and the TCP port.
 import { test, after, before, describe } from 'node:test';
 import assert from 'node:assert/strict';
-import { spawn, type ChildProcess } from 'node:child_process';
 import fs from 'node:fs';
 import http from 'node:http';
 import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { until } from './testuntil.ts';
 import WebSocket from 'ws';
+import { PEOPLE, person, removeServiceDirs, req, startService, tempDir } from './testservice.ts';
 
 const data = fs.mkdtempSync(path.join(os.tmpdir(), 'td-authz-'));
 process.env.TASKDESK_DATA = data;
@@ -18,19 +17,6 @@ const { can, actorPerson, deniedMessage, visibleTo, mcpTokenFor, mcpTokenOk, mcp
 const { LOCAL_CTX } = await import('./ctx.ts');
 const { reloadPeople } = await import('./people.ts');
 const { mobileCtxFor, mobileTokenFor, mobileToken, mobileHandler } = await import('./mobile.ts');
-
-const person = (id: string, name: string, admin: boolean) => ({
-  id,
-  name,
-  logins: [`${id}@example.com`],
-  linuxUser: `td-${id}`,
-  admin,
-  git: { name, email: `${id}@example.com` },
-  gateway: { port: 7400 },
-  accountOrder: [],
-  allowAgentWake: 'no',
-});
-const PEOPLE = { people: [person('ann', 'Ann', true), person('bob', 'Bob', false)] };
 
 function quiet<T>(fn: () => T): T {
   const orig = console.error;
@@ -283,10 +269,12 @@ describe('phone tokens (mobile.ts)', () => {
       assert.equal(pic.headers.get('content-type'), 'image/png');
       assert.equal(await get('/avatar/bob'), 404);
       assert.equal((await fetch(`http://127.0.0.1:${port}/avatar/ann`)).status, 401, 'never without the token');
-      // The usage overview reads the accounts; changing them stays off the phone.
+      // The usage overview reads the accounts; an account's menu (check, order, …) reaches the API, which decides who may.
       assert.equal(await get('/api/accounts?refresh=1'), 200);
-      assert.equal(await get('/api/accounts/x/check', 'POST'), 404);
-      assert.equal(await get('/api/accounts/order', 'POST'), 404);
+      assert.notEqual(await get('/api/accounts/x/check', 'POST'), 404);
+      assert.notEqual(await get('/api/accounts/order', 'POST'), 404); // both as the person (`seen` below)
+      assert.equal(await get('/api/accounts/x/check'), 404, 'only as POST');
+      assert.equal(await get('/api/accounts/x/relogin-token', 'POST'), 404);
       // Push: the phone's device token is stored for its person (push.ts), not passed to the API.
       const push = (p: string, body: unknown) =>
         fetch(`http://127.0.0.1:${port}${p}`, { method: 'POST', headers: { authorization: `Bearer ${mobileTokenFor('bob')}` }, body: JSON.stringify(body) });
@@ -315,7 +303,7 @@ describe('phone tokens (mobile.ts)', () => {
       assert.equal(tooLarge, 413);
       // A chat reads like on the web (authz.ts `can`): a teammate's task yes, someone else's WhatsApp chat never,
       // and the task list leaves it out for everyone.
-      const { createTask } = await import('./store.ts');
+      const { createTask, updateTask } = await import('./store.ts');
       const shared = createTask({ prompt: 'shared work', cwd: data, model: 'm', owner: 'ann' });
       const chat = createTask({ prompt: 'whatsapp', cwd: data, model: 'm', owner: 'ann', channel: 'whatsapp' });
       assert.equal(await get(`/api/tasks/${shared.id}/events`), 200);
@@ -329,9 +317,16 @@ describe('phone tokens (mobile.ts)', () => {
       assert.ok(etag);
       const again = await fetch(`http://127.0.0.1:${port}/api/tasks/${chat.id}/events`, { headers: { authorization: `Bearer ${mobileTokenFor('ann')}`, 'if-none-match': etag } });
       assert.equal(again.status, 304);
-      // The phone apps read the chat from /api/bots (the Personal Assistant), never in the task list, also its owner.
-      const annIds = (await (await fetch(`http://127.0.0.1:${port}/api/tasks`, { headers: { authorization: `Bearer ${mobileTokenFor('ann')}` } })).json()).map((t: { id: string }) => t.id);
-      assert.ok(annIds.includes(shared.id) && !annIds.includes(chat.id));
+      // The phone apps read the chat from /api/bots (the Personal Assistant): in the task list only while it works or
+      // needs its owner (server/fixedbots.ts), never someone else's.
+      const listIds = async (who: string) => (await (await fetch(`http://127.0.0.1:${port}/api/tasks`, { headers: { authorization: `Bearer ${mobileTokenFor(who)}` } })).json()).map((t: { id: string }) => t.id) as string[];
+      updateTask(chat.id, { status: 'input', busy: false, pending: 'reply' });
+      const annIds = await listIds('ann');
+      assert.ok(annIds.includes(shared.id) && !annIds.includes(chat.id), 'idle with a reply read in WhatsApp');
+      updateTask(chat.id, { status: 'working', busy: true, pending: null });
+      assert.ok((await listIds('ann')).includes(chat.id), 'at work: in Working');
+      assert.ok(!(await listIds('bob')).includes(chat.id), 'never in a teammate\'s list');
+      updateTask(chat.id, { status: 'input', busy: false, pending: 'reply' });
       // The approval popup's poll of the protected accounts (vault route, phone listener only): a 304 while unchanged.
       const vault = await fetch(`http://127.0.0.1:${port}/api/vault`, { headers: { authorization: `Bearer ${mobileTokenFor('bob')}` } });
       assert.equal(vault.status, 200);
@@ -340,7 +335,7 @@ describe('phone tokens (mobile.ts)', () => {
       const vaultAgain = await fetch(`http://127.0.0.1:${port}/api/vault`, { headers: { authorization: `Bearer ${mobileTokenFor('bob')}`, 'if-none-match': vaultTag } });
       assert.equal(vaultAgain.status, 304);
       assert.equal(await vaultAgain.text(), '');
-      assert.deepEqual(seen, [bob, bob, bob, bob, bob]);
+      assert.deepEqual(seen, [bob, bob, bob, bob, bob, bob, bob]);
     } finally {
       s.close();
       setPeople(false);
@@ -349,86 +344,6 @@ describe('phone tokens (mobile.ts)', () => {
 });
 
 // --- a real service ------------------------------------------------------------------------------------------------
-
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const sockDir = fs.mkdtempSync(path.join('/tmp', 'td-az-'));
-type Res = { status: number; body: string; json: () => any; headers?: http.IncomingHttpHeaders };
-
-async function freePort(): Promise<number> {
-  const s = net.createServer();
-  await new Promise<void>((r) => s.listen(0, '127.0.0.1', r));
-  const port = (s.address() as net.AddressInfo).port;
-  await new Promise<void>((r) => s.close(() => r()));
-  return port;
-}
-
-/** Starts server/index.ts with its own data folder. */
-const serviceDirs: string[] = [];
-async function startService(name: string, multiplayer: boolean, extraEnv: Record<string, string> = {}) {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), `td-az-${name}-`));
-  serviceDirs.push(dir);
-  const home = path.join(dir, 'home');
-  const peopleHome = path.join(dir, 'people');
-  for (const p of ['ann', 'bob']) fs.mkdirSync(path.join(peopleHome, `td-${p}`, 'Source'), { recursive: true });
-  fs.mkdirSync(home);
-  const now = Date.now();
-  const task = (id: string, owner?: string) => ({
-    id, title: `Task ${id}`, prompt: 'x', cwd: path.join(peopleHome, `td-${owner ?? 'ann'}`), model: 'm', status: 'input', busy: false, pending: 'reply',
-    sessionId: null, autoTurns: 0, costUsd: 0, createdAt: now, updatedAt: now, queue: [], lastMode: 'continue', ...(owner ? { owner } : {}),
-  });
-  const td = path.join(dir, 'data');
-  fs.mkdirSync(td);
-  fs.writeFileSync(path.join(td, 'tasks.json'), JSON.stringify([task('annt', 'ann'), task('bobt', 'bob'), task('oldt'), { ...task('incb', 'bob'), incognito: true }, { ...task('bobi', 'bob'), channel: 'inbox', listed: true }]));
-  if (multiplayer) fs.writeFileSync(path.join(td, 'people.json'), JSON.stringify(PEOPLE));
-  // No keep-awake (it would change this machine's sleep setting) and a fixed name.
-  fs.writeFileSync(path.join(td, 'settings.json'), JSON.stringify({ name: 'Alex', keepAwake: false, onboardedAt: 1 }));
-  // A fake sudo and run-as wrapper: each call is logged; git (mode git) answers like `git status --porcelain=v2 --branch`.
-  const runasLog = path.join(dir, 'runas.log');
-  fs.writeFileSync(path.join(dir, 'sudo'), `#!/bin/bash\n[ "$1" = -n ] || exit 1\nshift\nexec "$@"\n`, { mode: 0o755 });
-  fs.writeFileSync(
-    path.join(dir, 'taskdesk-as'),
-    `#!/bin/bash\necho "$*" >> '${runasLog}'\n[ "$1" = start ] && [ "$3" = git ] && printf '# branch.oid abc\\n# branch.head main\\n# branch.ab +2 -0\\n1 .M N... 100644 100644 100644 a b f.txt\\n? new.txt\\n'\nexit 0\n`,
-    { mode: 0o755 },
-  );
-  const port = await freePort();
-  const sock = path.join(sockDir, `${name}.sock`);
-  const admin = path.join(sockDir, `${name}-admin.sock`);
-  const child = spawn(process.execPath, ['server/index.ts'], {
-    cwd: ROOT,
-    env: {
-      PATH: process.env.PATH, HOME: home, TASKDESK_DATA: td, TASKDESK_PORT: String(port), TASKDESK_SOCKET: sock, TASKDESK_ADMIN_SOCKET: admin,
-      TASKDESK_MOBILE: '0', TASKDESK_CLAUDE: '/usr/bin/false', TASKDESK_PEOPLE_HOME: peopleHome, TASKDESK_DEMO: '1',
-      // The nightly care task each person gets (retro.ts) would add tasks of its own to the lists these tests compare.
-      TASKDESK_RETRO: 'off',
-      TASKDESK_RUNAS_SUDO: path.join(dir, 'sudo'), TASKDESK_RUNAS_WRAPPER: path.join(dir, 'taskdesk-as'),
-      ...extraEnv,
-    },
-    stdio: ['ignore', 'pipe', 'pipe'],
-  });
-  let log = '';
-  child.stdout?.on('data', (d) => (log += d));
-  child.stderr?.on('data', (d) => (log += d));
-  for (let i = 0; i < 200 && !(fs.existsSync(sock) && fs.existsSync(admin) && log.includes(`127.0.0.1:${port}`)); i++) await new Promise((r) => setTimeout(r, 50));
-  assert.ok(fs.existsSync(admin), `service did not start:\n${log}`);
-  return { child, port, sock, admin, peopleHome, td, runasLog, log: () => log };
-}
-
-/** One HTTP request with exactly these headers (over a unix socket or TCP). */
-function req(target: { socketPath: string } | { port: number }, method: string, p: string, headers: Record<string, string>, body?: unknown): Promise<Res> {
-  return new Promise((resolve, reject) => {
-    const payload = body === undefined ? undefined : JSON.stringify(body);
-    const r = http.request(
-      { ...('socketPath' in target ? { socketPath: target.socketPath } : { host: '127.0.0.1', port: target.port }), method, path: p, headers: { ...headers, ...(payload ? { 'content-type': 'application/json' } : {}) } },
-      (res) => {
-        let b = '';
-        res.on('data', (d) => (b += d));
-        res.on('end', () => resolve({ status: res.statusCode ?? 0, body: b, json: () => JSON.parse(b), headers: res.headers }));
-      },
-    );
-    r.on('error', reject);
-    r.end(payload);
-  });
-}
 
 describe('service: multiplayer', () => {
   let svc: Awaited<ReturnType<typeof startService>>;
@@ -903,8 +818,7 @@ describe('service: Settings › Team changes people (role, remove)', () => {
   let svc: Awaited<ReturnType<typeof startService>>;
   let stateDir: string;
   before(async () => {
-    stateDir = fs.mkdtempSync(path.join(os.tmpdir(), 'td-az-team-state-'));
-    serviceDirs.push(stateDir);
+    stateDir = tempDir('td-az-team-state-');
     // The root side counts as set up: the status folder and <data>/people exist, so a removal leaves its request.
     svc = await startService('team', true, { TASKDESK_PEOPLE_STATUS: path.join(stateDir, 'status.json') });
     fs.mkdirSync(path.join(svc.td, 'people'), { recursive: true });
@@ -988,8 +902,7 @@ describe('service: Settings › Team adds a person in seconds, no restart, with 
   let stateDir: string;
   let nodes: string;
   before(async () => {
-    stateDir = fs.mkdtempSync(path.join(os.tmpdir(), 'td-az-add-state-'));
-    serviceDirs.push(stateDir);
+    stateDir = tempDir('td-az-add-state-');
     // A Headscale stand-in: no users yet, one key per call, the network's devices from a file the test writes.
     nodes = path.join(stateDir, 'nodes.json');
     fs.writeFileSync(nodes, '[]');
@@ -1087,7 +1000,6 @@ describe('service: Settings › Team adds a person in seconds, no restart, with 
 });
 
 after(() => {
-  for (const d of serviceDirs) fs.rmSync(d, { recursive: true, force: true });
-  fs.rmSync(sockDir, { recursive: true, force: true });
+  removeServiceDirs();
   fs.rmSync(data, { recursive: true, force: true });
 });

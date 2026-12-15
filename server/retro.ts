@@ -24,7 +24,8 @@ import { computerChannel, serverUpdate } from './serverupdate.ts';
 import { versionInfo } from './serverversion.ts';
 import { fileURLToPath } from 'node:url';
 import { defaultProvider, looksReady } from './modelready.ts';
-import { getProvider } from './providers.ts';
+import { getProvider, tierModelsFor, type Provider } from './providers.ts';
+import { tierModels } from './fallback.ts';
 import { extract } from '../kit/retro/extract.mjs';
 
 export const RETRO_CRON = '30 3 * * *';
@@ -92,14 +93,16 @@ export function ensureRetro(): string[] {
     if (own) { homeFix(own, person); renameOld(own); quietFix(own); modelFix(own, owner ?? null); state[id] = { taskId: own.id }; continue; }
     const name = person?.name ?? userName();
     const cwd = person ? personHome(person) : os.homedir();
-    // On Claude (Sonnet: the runbook is routine work, Opus costs several times more); else the person's default provider.
+    // On Claude (Sonnet: the runbook is routine work, Opus costs several times more); else the person's default provider
+    // on its fast model.
     const use = defaultProvider(owner ?? null);
     const p = getProvider(use.provider);
-    const model = use.model ?? (p.kind === 'claude' ? NIGHTLY_MODEL : (p.models.find(Boolean) ?? ''));
+    const model = use.model ?? nightlyModel(p);
     const task = createTask({ prompt: retroIntro(name), cwd, model, provider: p.id, title: NIGHTLY_TITLE, quiet: true, ...(owner ? { owner, createdBy: { kind: 'person', person: owner } } : {}) });
     const next = nextCron(RETRO_CRON, Date.now(), personZone(owner)) ?? Date.now() + 864e5;
     updateTask(task.id, { status: 'input', pending: 'done', workflow: { jobs: [{ id: randomUUID().slice(0, 8), cron: RETRO_CRON, prompt: retroRunPrompt(owner ?? null, retroKit()), nextRunAt: next }] } });
     addEvent(task.id, { kind: 'done', summary: task.prompt, links: [] });
+    fastLater(task.id, p, owner ?? null);
     state[id] = { taskId: task.id, sonnet: true };
     made.push(task.id);
   }
@@ -112,6 +115,9 @@ export function ensureRetro(): string[] {
  * provider (Claude) without a login, and its run at night fails with "Not logged in" (and the app says a Claude login
  * expired). While its provider is not ready and the person's default one is, it moves there (checked every hour).
  */
+/** Nightly care's model: Sonnet on Claude, another provider's fast model from its list (routine work), '' its default. */
+const nightlyModel = (p: { kind: string; models: string[] }) => (p.kind === 'claude' ? NIGHTLY_MODEL : tierModels(p.kind as Parameters<typeof tierModels>[0], p.models.filter(Boolean).map((id) => ({ id }))).fast || (p.models.find(Boolean) ?? ''));
+
 export function modelFix(task: Task | undefined, owner: string | null): boolean {
   if (!task) return false;
   const now = getProvider(task.provider ?? 'claude');
@@ -119,9 +125,22 @@ export function modelFix(task: Task | undefined, owner: string | null): boolean 
   const use = defaultProvider(owner);
   const p = getProvider(use.provider);
   if (p.id === now.id || !looksReady(p, owner)) return false;
-  const model = use.model ?? (p.kind === 'claude' ? NIGHTLY_MODEL : (p.models.find(Boolean) ?? ''));
+  const model = use.model ?? nightlyModel(p);
   updateTask(task.id, { provider: p.id, model });
+  fastLater(task.id, p, owner);
   return true;
+}
+
+/** A subscription without a saved model list (Codex, Antigravity) left nightly care on '' (its default, often the
+ *  strong model): once its catalog answers, the task moves to the fast model, unless someone picked one meanwhile. */
+function fastLater(taskId: string, p: Provider, owner: string | null) {
+  if (p.kind === 'claude' || getTask(taskId)?.model) return;
+  void tierModelsFor(p, owner)
+    .then((t) => {
+      const now = getTask(taskId);
+      if (t.fast && now && now.provider === p.id && !now.model) updateTask(taskId, { model: t.fast });
+    })
+    .catch(() => {});
 }
 
 /**

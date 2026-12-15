@@ -19,7 +19,7 @@ import { CloseButton, Surface, keyAway } from './surface.tsx';
 import { Input } from './components/ui/input.tsx';
 import { Checkbox } from './components/ui/checkbox.tsx';
 import { Label } from './components/ui/label.tsx';
-import { NO_PROVIDER, VENDORS, byVendor, providerLimit, providerWins, vendorOf, vendorOrder, type Win } from './vendors.ts';
+import { NO_PROVIDER, VENDORS, byVendor, minutesText, providerLimit, providerWins, vendorOf, vendorOrder, type Win } from './vendors.ts';
 import { rowMenuOpen, type Item } from './RowMenu.tsx';
 import { SecretLink } from './secretlink.tsx';
 import { ProviderCard, type KeyHint } from './ProviderCard.tsx';
@@ -28,6 +28,8 @@ import { SubscriptionOrder, type OrderHandle } from './SubscriptionOrder.tsx';
 import { serverText, uiLocale, t, useT, whenAt } from './i18n.ts';
 import { useConfirm } from './ConfirmDialog.tsx';
 import { inOverlay } from './typing.ts';
+import { accountLabel, statusLoader } from './provideraccount.ts';
+import { ProviderAccounts } from './ProviderAccounts.tsx';
 
 const inElectron = navigator.userAgent.includes('Electron');
 
@@ -54,15 +56,22 @@ export function resetText(ms: number | null): string {
   if (left < 24 * 3600_000) {
     const mins = Math.round(left / 60_000);
     if (mins <= 0) return t('resets now');
-    const h = Math.floor(mins / 60);
-    const m = mins % 60;
     const at = new Intl.DateTimeFormat(uiLocale(), { hour: 'numeric', minute: '2-digit' }).format(ms);
-    return t('resets in {time} · {at}', { time: `${h ? `${h}h` : ''}${h && m ? ' ' : ''}${m || !h ? `${m}m` : ''}`, at });
+    return t('resets in {time} · {at}', { time: minutesText(mins), at });
   }
   return t('resets {when}', { when: new Intl.DateTimeFormat(uiLocale(), { weekday: 'short', hour: 'numeric', minute: '2-digit' }).format(ms) });
 }
 
-export function Bar({ label, w, tip }: { label: string; w: UsageWindow | null; /** The tooltip instead of the reset time (OneBar: every window). */ tip?: string }) {
+/** The reset time short enough for a narrow bar's own line: "resets in 2h 10m" within a day, else "resets Fri 9:00". */
+export function resetShort(ms: number | null): string {
+  if (!ms) return '';
+  const mins = Math.round((ms - Date.now()) / 60_000);
+  if (mins >= 24 * 60) return resetText(ms);
+  if (mins <= 0) return t('resets now');
+  return t('resets in {time}', { time: minutesText(mins) });
+}
+
+export function Bar({ label, w, tip, resetBelow }: { label: string; w: UsageWindow | null; /** The tooltip instead of the reset time (LimitBars: every window). */ tip?: string; /** The reset time on its own line under the bar (narrow rows), always shown. */ resetBelow?: boolean }) {
   const tr = useT();
   if (!w)
     return (
@@ -84,14 +93,16 @@ export function Bar({ label, w, tip }: { label: string; w: UsageWindow | null; /
         <span>
           {label} <b>{tr('{n}% used', { n: used })}</b>
         </span>
-        <span>{w.resetsAt ? resetText(w.resetsAt) : ''}</span>
+        <span>{w.resetsAt && !resetBelow ? resetText(w.resetsAt) : ''}</span>
       </div>
       <Progress value={used} tone={used >= 90 ? 'bad' : 'accent'} />
+      {resetBelow && w.resetsAt ? <span className="ubar-reset">{resetShort(w.resetsAt)}</span> : null}
     </div>
   );
 }
 
-/** The 5-hour and weekly bars of an account; an account with only a weekly limit (Claude Ultra) shows no 5-hour bar. */
+/** The 5-hour and weekly bars of an account, each with its reset time under it; an account with only a weekly limit
+ *  (Claude Ultra) shows no 5-hour bar. */
 export function UsageBars({ usage }: { usage: NonNullable<Account['usage']> }) {
   const tr = useT();
   return (
@@ -101,45 +112,54 @@ export function UsageBars({ usage }: { usage: NonNullable<Account['usage']> }) {
           {tr('No 5-hour limit reported')}
         </span>
       ) : (
-        <Bar label="5 h" w={usage.fiveHour} />
+        <Bar label="5 h" w={usage.fiveHour} resetBelow />
       )}
-      <Bar label={tr('Week')} w={usage.sevenDay} />
-      {usage.scoped?.map((s) => <Bar key={s.label} label={tr('{model} · week', { model: s.label })} w={s} />)}
+      <Bar label={tr('Week')} w={usage.sevenDay} resetBelow />
+      {usage.scoped?.map((s) => <Bar key={s.label} label={tr('{model} · week', { model: s.label })} w={s} resetBelow />)}
     </span>
   );
 }
 
-/** One bar for an account or provider: the window that limits now (the fullest: 5 h, week or a model group), every
- *  window with its reset time in the tooltip. Nothing when it reports none. */
-export function OneBar({ wins }: { wins: Win[] }) {
+/** Two columns for an account or provider: the short limit (5 h or day) left, the long one (week or month) right, each
+ *  the fullest of its kind (a model group's week counts as a week), so both the 5-hour and the weekly limit are in sight.
+ *  The columns stay put: an account with only one kind (Claude Ultra: no 5 h; an OpenRouter key with a daily cap) shows
+ *  a quiet "No … limit" in the other column, so every row's week sits under every other row's week. Each bar says when
+ *  it resets on a line of its own, also while the account is far from its limit; every window with its reset time is
+ *  the tooltip of both. Nothing when it reports none. */
+export function LimitBars({ wins }: { wins: Win[] }) {
   const tr = useT();
-  const w = wins.reduce<Win | null>((best, x) => (!best || x.pct > best.pct ? x : best), null);
-  if (!w) return null;
+  const fullest = (list: Win[]) => list.reduce<Win | null>((best, x) => (!best || x.pct > best.pct ? x : best), null);
+  const short = fullest(wins.filter((x) => !x.long));
+  const long = fullest(wins.filter((x) => x.long));
+  if (!short && !long) return null;
   const cap = (n: string) => n[0].toUpperCase() + n.slice(1);
   const tip = wins.map((x) => `${cap(x.name)}: ${tr('{n}% used', { n: Math.round(x.pct) })}${x.resetsAt ? ` · ${resetText(x.resetsAt)}` : ''}`).join('\n');
+  const bar = (w: Win) => <Bar label={cap(w.name)} w={{ pct: w.pct, resetsAt: w.resetsAt }} tip={tip} resetBelow />;
   return (
     <span className="acct-bars">
-      <Bar label={cap(w.name)} w={{ pct: w.pct, resetsAt: w.resetsAt }} tip={tip} />
+      {short ? bar(short) : <span className="ubar-nolimit">{tr('No 5-hour limit')}</span>}
+      {long ? bar(long) : <span className="ubar-nolimit">{tr('No weekly limit')}</span>}
     </span>
   );
 }
 
-/** A Claude account's windows for OneBar: 5 h (none when Claude reports only a weekly limit), week, per-model weeks. */
+/** A Claude account's windows for LimitBars: 5 h (none when Claude reports only a weekly limit), week, per-model weeks. */
 export function claudeWins(usage: NonNullable<Account['usage']>): Win[] {
   return [
     !usage.noFiveHour && usage.fiveHour ? { name: '5 h', pct: usage.fiveHour.pct, resetsAt: usage.fiveHour.resetsAt ?? null } : null,
-    usage.sevenDay ? { name: t('Week'), pct: usage.sevenDay.pct, resetsAt: usage.sevenDay.resetsAt ?? null } : null,
-    ...(usage.scoped ?? []).map((x) => ({ name: t('{model} · week', { model: x.label }), pct: x.pct, resetsAt: x.resetsAt ?? null })),
+    usage.sevenDay ? { name: t('Week'), pct: usage.sevenDay.pct, resetsAt: usage.sevenDay.resetsAt ?? null, long: true } : null,
+    ...(usage.scoped ?? []).map((x) => ({ name: t('{model} · week', { model: x.label }), pct: x.pct, resetsAt: x.resetsAt ?? null, long: true })),
   ].filter((x): x is Win => !!x);
 }
 
-/** A provider's usage windows as bars (Antigravity per model group, Codex 5 h and week); nothing when it reports none. */
+/** A provider's usage windows as bars (Antigravity per model group, Codex 5 h and week), each with its reset time under
+ *  it; nothing when it reports none. */
 export function WinBars({ wins }: { wins: Win[] }) {
   if (!wins.length) return null;
   return (
     <span className="acct-bars">
       {wins.map((w) => (
-        <Bar key={w.name} label={w.name[0].toUpperCase() + w.name.slice(1)} w={{ pct: w.pct, resetsAt: w.resetsAt }} />
+        <Bar key={w.name} label={w.name[0].toUpperCase() + w.name.slice(1)} w={{ pct: w.pct, resetsAt: w.resetsAt }} resetBelow />
       ))}
     </span>
   );
@@ -208,7 +228,15 @@ export function AccountSwitch({
   const [busy, setBusy] = useState<string | null>(null);
   const [active, setActive] = useState(0);
   const [choose, setChoose] = useState<ProviderStatus | null>(null);
-  const [adding, setAdding] = useState(false);
+  // The add-provider wizard: true, or the kind of an agent that gets another account (Add account, U).
+  const [adding, setAdding] = useState<ProviderKind | boolean>(false);
+  // The agents that take another account (Codex; Antigravity on a shared server), for a person who may add providers.
+  const [accountKinds, setAccountKinds] = useState<ProviderKind[]>([]);
+  useEffect(() => {
+    let live = true;
+    api.providerCatalog().then((c) => live && setAccountKinds(c.canEdit ? c.entries.filter((e) => e.multi && e.account).map((e) => e.kind) : []), () => {});
+    return () => void (live = false);
+  }, []);
   const [confirmUi, ask] = useConfirm();
   const [accountsLoading, setAccountsLoading] = useState(true);
   const loading = accountsLoading || providersLoading;
@@ -257,6 +285,8 @@ export function AccountSwitch({
         setProviders((prev) => prev.filter((p) => validIds.has(p.id)));
         const claudeStub = fast.providers.find((p) => p.id === 'claude');
         const vendorGroups = byVendor(fast.providers.filter((p) => p.id !== 'claude'));
+        // An agent with several accounts comes folded from the whole list (provideraccount.ts statusLoader).
+        const statuses = statusLoader(api.providerStatus, () => api.providers().then((r) => r.providers));
         const claudeTask = claudeStub
           ? api
               .providerStatus(claudeStub.id)
@@ -268,7 +298,7 @@ export function AccountSwitch({
               .catch(() => {})
           : Promise.resolve();
         const vendorTasks = vendorGroups.map(({ providers: groupStubs }) =>
-          Promise.all(groupStubs.map((p) => api.providerStatus(p.id)))
+          statuses(groupStubs)
             .then((statuses) => {
               if (seq !== loadSeq.current) return;
               const ids = new Set(statuses.map((s) => s.id));
@@ -343,12 +373,12 @@ export function AccountSwitch({
     const was = accounts?.find((x) => x.active && x.email !== a.email);
     const wasUse = use;
     if (a.active ? wasUse : was)
-      record(a.active ? tr('New tasks back on Claude') : tr('Switched to {email}', { email: a.email }), () =>
+      record(a.active ? tr('New tasks back on Automatic') : tr('Switched to {email}', { email: a.email }), () =>
         a.active && wasUse ? api.use(wasUse.provider, wasUse.model) : was ? api.switchAccount(was.email, chrome && !server) : undefined,
       );
-    else recordCant(a.active ? tr('New tasks back on Claude') : tr('Switched to {email}', { email: a.email }), tr('The account before it is not known here; switch with ⇧A.'));
-    const req = a.active ? api.use('auto', 'auto').then((r) => ({ message: tr('New tasks run on Claude again, Automatic ({email}).', { email: a.email }), resumed: r.resumed })) : api.switchAccount(a.email, chrome && !server);
-    onSwitched(a.active ? tr('Switching new tasks back to Claude…') : tr('Switching to {email}…', { email: a.email }));
+    else recordCant(a.active ? tr('New tasks back on Automatic') : tr('Switched to {email}', { email: a.email }), tr('The account before it is not known here; switch with ⇧A.'));
+    const req = a.active ? api.use('auto', 'auto').then((r) => ({ message: tr('New tasks run on Automatic again ({email}).', { email: a.email }), resumed: r.resumed })) : api.switchAccount(a.email, chrome && !server);
+    onSwitched(a.active ? tr('Switching new tasks back to Automatic…') : tr('Switching to {email}…', { email: a.email }));
     onClose();
     req
       .then((r) => (void refreshModels(), onSwitched(r.resumed ? `${r.message} ${tr(r.resumed > 1 ? '{n} tasks go on.' : '{n} task goes on.', { n: r.resumed })}` : r.message)))
@@ -411,6 +441,24 @@ export function AccountSwitch({
     setProviders((l) => l.filter((x) => x.id !== p.id));
     api
       .removeProvider(p.id)
+      .catch((err) => setError((err as Error).message))
+      .finally(loadProviders);
+  };
+
+  const accountAgents = providers.filter((p) => accountKinds.includes(p.kind));
+  // An agent's accounts (provideraccount.ts): the order new tasks try them, saved under the agent's id; Z undoes it.
+  const saveAccountOrder = (p: ProviderStatus, order: string[]) => {
+    const before = (p.accounts ?? []).map((a) => a.id);
+    if (order.join() === before.join()) return;
+    setProviders((l) => l.map((x) => (x.id === p.id && x.accounts ? { ...x, accounts: order.map((id) => x.accounts!.find((a) => a.id === id)).filter((a): a is ProviderStatus => !!a), accountIds: order } : x)));
+    record(tr('Changed the order of the {name} accounts', { name: p.name }), () => api.providerAccountOrder(p.id, before).then(loadProviders));
+    api.providerAccountOrder(p.id, order).then(loadProviders, (e) => (setError((e as Error).message), loadProviders()));
+  };
+  const removeAccountOf = (p: ProviderStatus, a: ProviderStatus) => {
+    setProviders((l) => l.map((x) => (x.id === p.id && x.accounts ? { ...x, accounts: x.accounts.filter((y) => y.id !== a.id), accountIds: x.accountIds?.filter((id) => id !== a.id) } : x)));
+    api
+      .removeProvider(a.id)
+      .then(() => onSwitched(tr('{name} removed.', { name: accountLabel(a) })))
       .catch((err) => setError((err as Error).message))
       .finally(loadProviders);
   };
@@ -478,12 +526,13 @@ export function AccountSwitch({
       else if (e.key === 'c' && !server) setChrome((c) => !c);
       else if (e.key === 'o' && !providersOnly) orderRef.current?.toggle();
       else if (e.key === 'a') setAdding(true);
+      else if (e.key === 'u' && (prov ? accountKinds.includes(prov.kind) : accountAgents.length > 0)) setAdding(prov && accountKinds.includes(prov.kind) ? prov.kind : accountAgents.length === 1 ? accountAgents[0].kind : true);
       else if (e.key === 'n' && canAddAccount) setNewEmail('');
       else if (e.key === 'y' && prov?.key) terminal(prov, 'key');
-      else if (e.key === 's' && prov?.loginCommand) terminal(prov, 'login');
+      else if (e.key === 's' && prov?.loginCommand && !prov.accounts) terminal(prov, 'login');
       else if (e.key === 's' && acct && !acct.token) signIn(acct.email, false);
       else if (e.key === 'Backspace' && tokenAcct) removeAccount(tokenAcct);
-      else if (e.key === 'Backspace' && prov && amAdmin()) removeProvider(prov);
+      else if (e.key === 'Backspace' && prov && !prov.accounts && amAdmin()) removeProvider(prov);
       else if (e.key === 'r' && !busy) load();
       else if (e.key === 'Escape' && !busy) onClose();
       else return;
@@ -498,7 +547,8 @@ export function AccountSwitch({
   if (adding)
     return (
       <ProviderWizard
-        existing={providers}
+        initialKind={typeof adding === 'string' ? adding : undefined}
+        existing={providers.flatMap((p) => p.accounts ?? [p])}
         onClose={(result) => {
           setAdding(false);
           if (result?.provider) {
@@ -667,14 +717,17 @@ export function AccountSwitch({
               const sub = p.name !== kindLabel && kindLabel ? tr(kindLabel) : '';
               const keyLabel = p.ready && !/sign|ChatGPT/i.test(p.status) ? tr('new key') : tr('enter key');
               const loginLabel = p.signIn ? tr('sign in with {how}', { how: p.signIn }) : tr('sign in');
+              // One provider per agent: its accounts are rows of their own under it (ProviderAccounts).
+              const folded = (p.accounts?.length ?? 0) > 1;
               const items: Item[] = [
-                ...(!p.emailReported ? [{ label: tr('Account email'), run: () => setEmailFor(p.id) }] : []),
+                ...(!folded && !p.emailReported ? [{ label: tr('Account email'), run: () => setEmailFor(p.id) }] : []),
                 ...(p.ready ? [{ label: tr('Choose a model'), keys: '↵', run: () => pickProvider(p) }] : []),
-                ...(p.loginCommand ? [{ label: p.signIn ? tr('Sign in with {with}', { with: p.signIn }) : tr('Sign in'), keys: 'S', run: () => terminal(p, 'login') }] : []),
+                ...(!folded && p.loginCommand ? [{ label: p.signIn ? tr('Sign in with {with}', { with: p.signIn }) : tr('Sign in'), keys: 'S', run: () => terminal(p, 'login') }] : []),
+                ...(accountKinds.includes(p.kind) ? [{ label: tr('Add account'), keys: 'U', run: () => setAdding(p.kind) }] : []),
                 ...(p.key ? [{ label: p.ready && !/sign|ChatGPT/i.test(p.status) ? tr('Replace key') : tr('Enter key'), keys: 'Y', run: () => terminal(p, 'key') }] : []),
-                ...(admin ? [{ label: tr('Remove'), keys: '⌫', danger: true, confirm: providerNote(p) ?? true, run: () => removeProviderNow(p) }] : []),
+                ...(admin && !folded ? [{ label: tr('Remove'), keys: '⌫', danger: true, confirm: providerNote(p) ?? true, run: () => removeProviderNow(p) }] : []),
               ];
-              return (
+              const card = (
                 <ProviderCard
                   key={p.id}
                   className="td-enter"
@@ -693,15 +746,16 @@ export function AccountSwitch({
                       {busy === p.id && <Badge>{tr('Switching…')}</Badge>}
                     </>
                   }
-                  sub={[p.email, sub].filter(Boolean).join(' · ')}
-                  note={!p.ready && checkingIds.includes(p.id) ? <Shimmer>{tr('Sign-in complete. Checking your connection…')}</Shimmer> : !p.ready ? serverText(p.status) : undefined}
-                  noteBad={!p.ready && !checkingIds.includes(p.id)}
-                  bars={<WinBars wins={wins} />}
+                  sub={folded ? tr('{n} accounts · new tasks take the first one with room', { n: p.accounts!.length }) : [p.email, sub].filter(Boolean).join(' · ')}
+                  note={folded ? undefined : !p.ready && checkingIds.includes(p.id) ? <Shimmer>{tr('Sign-in complete. Checking your connection…')}</Shimmer> : !p.ready ? serverText(p.status) : undefined}
+                  noteBad={!folded && !p.ready && !checkingIds.includes(p.id)}
+                  bars={folded ? undefined : <WinBars wins={wins} />}
                   keys={[
                     ...(p.ready ? [['↵', tr('choose a model')] as KeyHint] : []),
-                    ...(p.loginCommand ? [['S', loginLabel] as KeyHint] : []),
+                    ...(!folded && p.loginCommand ? [['S', loginLabel] as KeyHint] : []),
+                    ...(accountKinds.includes(p.kind) ? [['U', tr('add account')] as KeyHint] : []),
                     ...(p.key ? [['Y', keyLabel] as KeyHint] : []),
-                    ...(admin ? [['⌫', tr('remove')] as KeyHint] : []),
+                    ...(admin && !folded ? [['⌫', tr('remove')] as KeyHint] : []),
                   ]}
                   items={items}
                 >
@@ -710,8 +764,24 @@ export function AccountSwitch({
                       <SecretLink name={p.key} />
                     </div>
                   )}
-                  {emailFor === p.id && <ProviderEmailForm provider={p} onClose={() => setEmailFor(null)} onSaved={loadProviders} />}
+                  {!folded && emailFor === p.id && <ProviderEmailForm provider={p} onClose={() => setEmailFor(null)} onSaved={loadProviders} />}
                 </ProviderCard>
+              );
+              if (!folded) return card;
+              return (
+                <Fragment key={p.id}>
+                  {card}
+                  <ProviderAccounts
+                    provider={p}
+                    checking={checkingIds}
+                    canRemove={admin}
+                    onOrder={(order) => saveAccountOrder(p, order)}
+                    onSignIn={(a) => terminal(a, 'login')}
+                    onRemove={(a) => removeAccountOf(p, a)}
+                    onEmail={(a) => setEmailFor(a.id)}
+                    more={(a) => emailFor === a.id && <ProviderEmailForm provider={a} onClose={() => setEmailFor(null)} onSaved={loadProviders} />}
+                  />
+                </Fragment>
               );
             })
           )}
@@ -729,8 +799,8 @@ export function AccountSwitch({
         sub={
           noModel && noModel === waiting
             ? waiting > 1
-              ? tr('No AI model is connected yet, so {n} tasks wait. Connect one below (a Claude account, Codex, OpenRouter or a local model), then reply to go on.', { n: waiting })
-              : tr('No AI model is connected yet, so 1 task waits. Connect one below (a Claude account, Codex, OpenRouter or a local model), then reply to go on.')
+              ? tr('No AI model is connected yet, so {n} tasks wait. Connect one below, then reply to go on.', { n: waiting })
+              : tr('No AI model is connected yet, so 1 task waits. Connect one below, then reply to go on.')
             : loginExpired && loginExpired === waiting
               ? waiting > 1
                 ? tr('The Claude login expired, so {n} tasks wait. Sign in again (S on the account) or pick another account, then reply to go on.', { n: waiting })
@@ -740,7 +810,7 @@ export function AccountSwitch({
                   ? tr('{n} tasks wait for a usage limit. Pick an account or a model and they go on.', { n: waiting })
                   : tr('{n} task waits for a usage limit. Pick an account or a model and it goes on.', { n: waiting })
                 : providersOnly
-                  ? tr('Google Antigravity, OpenAI Codex, OpenRouter, local models or any Anthropic-compatible endpoint. Pick one and new tasks run on it.')
+                  ? tr('Google Antigravity, OpenAI Codex, OpenRouter, local models or a custom endpoint. Pick one and new tasks run on it.')
                   : tr('New tasks run on the account or provider you pick.')
         }
       >

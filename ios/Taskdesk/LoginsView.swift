@@ -29,6 +29,14 @@ struct LoginsView: View {
     /// Search all connectors: the text and its results (nil: none shown).
     @State private var query = ""
     @State private var hits: [KitSearchHit]?
+    /// Connectors › Per folder (FolderConnectorsView).
+    @State private var foldersOpen = false
+    /// GitHub's own sign-in (git, gh and the github connector): signed in on the server (nil: not known yet), and a
+    /// sign-in with a code while it runs (its id, then the code and GitHub's page; server/ghdevice.ts).
+    @State private var github: Bool?
+    @State private var githubCode: (id: String, state: GithubDeviceLogin?)?
+    @State private var githubPoll: Task<Void, Never>?
+    @State private var githubCopied = false
 
     private typealias C = SettingsTree.Connectors
     /// Keys and tokens (pushed from Connected): every stored key with Replace key.
@@ -46,15 +54,17 @@ struct LoginsView: View {
                 Section { Text(error).foregroundStyle(.red).font(.subheadline) }
             }
             if let s = codeSignIn { codeSection(s.name, s.state) }
+            if let g = githubCode { githubCodeSection(g.state) }
             if let page, !page.available {
                 Section { Text(tr("Connectors are per person on a shared server. This Taskdesk uses the computer's own sign-ins.")).foregroundStyle(.secondary) }
             } else if let page {
                 if !page.broken.isEmpty { needsYouSection(page) }
                 connectedSection(page)
+                signInsSection
                 if let catalog = page.catalog, !catalog.isEmpty { connectSection(catalog) }
                 searchSection(page)
-            } else {
-                Section { ProgressView() }
+            } else if error == nil {
+                Section { SkeletonRows(count: 4) }
             }
             if let vault { ConnectorGrantSections(page: vault, reload: { await load() }) { asksSection(vault) } }
         }
@@ -63,14 +73,18 @@ struct LoginsView: View {
         .refreshable { await load() }
         .task { await load() }
         // The code's poll stops while the page is away (Keys pushed on top, or closed) and goes on when it shows again.
-        .onDisappear { codePoll?.cancel() }
+        .onDisappear { codePoll?.cancel(); githubPoll?.cancel() }
         .onAppear {
             if let s = codeSignIn, let api = store.api, codePoll?.isCancelled ?? true {
                 codePoll = Task { await pollCode(api, s.name, s.id) }
             }
+            if let g = githubCode, let api = store.api, githubPoll?.isCancelled ?? true {
+                githubPoll = Task { await pollGithub(api, g.id) }
+            }
         }
         .sheet(item: $replacing) { s in replaceSheet(s) }
         .navigationDestination(isPresented: $keysOpen) { keysPage }
+        .navigationDestination(isPresented: $foldersOpen) { FolderConnectorsView() }
         .confirmationDialog(tr("Remove {name}?", ["name": confirmRemove?.email ?? ""]), isPresented: Binding(get: { confirmRemove != nil }, set: { if !$0 { confirmRemove = nil } }), titleVisibility: .visible) {
             Button(tr("Remove"), role: .destructive) { if let a = confirmRemove { Task { await remove(a) } } }
         } message: { Text(tr("The sign-in is deleted from this phone and agents can no longer ask for it. To revoke it at the provider too, remove Taskdesk in the account's app permissions.")) }
@@ -101,9 +115,101 @@ struct LoginsView: View {
                     }
                 }
             }
+            Button { foldersOpen = true } label: {
+                HStack {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(tr("Per folder")).foregroundStyle(Palette.ink)
+                        Text(tr("Which connectors the sessions in a folder get")).font(.caption).foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                    Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(.tertiary)
+                }
+            }
         } header: { Text(tr(C.connected)) } footer: {
             Text(tr("Connectors give your agents access to services: mail, payments, code, files. Each row says how it signs in."))
         }
+    }
+
+    /// Sign-ins: GitHub's own (git, gh and the github connector), as on the web's Connectors page.
+    private var signInsSection: some View {
+        Section {
+            HStack(spacing: 10) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(verbatim: "GitHub").font(.subheadline.weight(.medium))
+                    if let github { Text(github ? tr("Signed in") : tr("Not signed in")).font(.caption).foregroundStyle(.secondary) }
+                }
+                Spacer()
+                if busy == "github" {
+                    ShimmerMark()
+                } else if github == false {
+                    Button(tr("Sign in to GitHub")) { Task { await githubSignIn() } }
+                        .buttonStyle(InkButtonStyle(small: true)).disabled(busy != nil || githubCode != nil)
+                }
+            }
+            // The GitHub row's detail (Settings › GitHub, the web's "GitHub App and repositories").
+            NavigationLink { GithubSettingsView() } label: { Text(tr("GitHub App and repositories")) }
+        } header: { Text(tr("Sign-ins")) }
+    }
+
+    /// GitHub's sign-in: the one-time code (a copy line) and GitHub's device page, until it ends.
+    @ViewBuilder private func githubCodeSection(_ s: GithubDeviceLogin?) -> some View {
+        Section {
+            if let s, let code = s.code {
+                Text(tr("Type this code on GitHub:")).font(.footnote).foregroundStyle(.secondary)
+                HStack(spacing: 10) {
+                    Text(code).font(.body.monospaced().weight(.semibold)).textSelection(.enabled)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    Button {
+                        UIPasteboard.general.string = code
+                        githubCopied = true
+                    } label: { Label(githubCopied ? tr("Copied") : tr("Copy"), systemImage: githubCopied ? "checkmark" : "doc.on.doc") }
+                        .buttonStyle(.borderless)
+                }
+                if let u = URL(string: s.url.isEmpty ? "https://github.com/login/device" : s.url), u.scheme == "https" {
+                    Button(tr("Open github.com/login/device")) { UIApplication.shared.open(u) }.buttonStyle(InkButtonStyle(small: true))
+                }
+                ShimmerText(tr("Waiting for GitHub…"), font: .footnote)
+            } else {
+                ShimmerText(tr("Starting…"), font: .footnote)
+            }
+        } header: { Text(verbatim: "GitHub") }
+    }
+
+    /// GitHub by device code (the web's Sign in to GitHub; the phone's first start uses the same calls).
+    private func githubSignIn() async {
+        guard let api = store.api, githubCode == nil else { return }
+        busy = "github"
+        defer { busy = nil }
+        do {
+            let id = try await api.githubLogin()
+            githubCopied = false
+            githubCode = (id, nil)
+            githubPoll?.cancel()
+            githubPoll = Task { await pollGithub(api, id) }
+        } catch { note = (false, "GitHub: \(error.localizedDescription)") }
+    }
+
+    /// The sign-in's state every 2 s until it ends; five failed reads in a row (it is gone) end it too.
+    private func pollGithub(_ api: API, _ id: String) async {
+        var misses = 0
+        while !Task.isCancelled {
+            let s = try? await api.githubLoginState(id)
+            misses = s == nil ? misses + 1 : 0
+            if let s, !s.done {
+                githubCode = (id, s)
+            } else if s != nil || misses >= 5 {
+                if s?.ok == true { note = (true, tr("GitHub is connected")) } else { note = (false, tr("The sign-in did not finish. Try again.")) }
+                githubCode = nil
+                await load()
+                return
+            }
+            try? await Task.sleep(nanoseconds: 2_000_000_000)
+        }
+    }
+
+    /// GitHub's row (web/Logins.tsx `isGithub`): its sign-in is GitHub's own, never the connector's browser login.
+    private func signIn(_ c: LoginConnector) async {
+        if c.name == "github" && c.kind == "login" { await githubSignIn() } else { await loginAgain(c.name) }
     }
 
     /// Connectors that ask you: the connectors at the level "Asks you"; every task needs the person's approval first
@@ -180,9 +286,9 @@ struct LoginsView: View {
                 if let u = URL(string: s.url), u.scheme == "https" {
                     Button(tr("Open Microsoft")) { UIApplication.shared.open(u) }.buttonStyle(InkButtonStyle(small: true))
                 }
-                HStack(spacing: 8) { ProgressView().controlSize(.small); Text(tr("Waiting for Microsoft…")).font(.footnote).foregroundStyle(.secondary) }
+                ShimmerText(tr("Waiting for Microsoft…"), font: .footnote)
             } else {
-                HStack(spacing: 8) { ProgressView().controlSize(.small); Text(tr("Getting a code from Microsoft…")).font(.footnote).foregroundStyle(.secondary) }
+                ShimmerText(tr("Getting a code from Microsoft…"), font: .footnote)
             }
         } header: { Text(name) }
     }
@@ -216,7 +322,7 @@ struct LoginsView: View {
                     if e.connected != nil {
                         Text(tr("Connected")).font(.caption).foregroundStyle(.green)
                     } else if busy == "connect:\(e.id)" {
-                        ProgressView()
+                        ShimmerMark()
                     } else {
                         Button(tr("Connect")) { Task { await connect(e) } }
                             .buttonStyle(InkButtonStyle(small: true))
@@ -238,7 +344,7 @@ struct LoginsView: View {
                     .onSubmit { Task { await searchAll() } }
                     .onChange(of: query) { _, q in if q.trimmingCharacters(in: .whitespaces).isEmpty { hits = nil } }
                 if busy == "search" || (busy?.hasPrefix("add:http") ?? false) {
-                    ProgressView()
+                    ShimmerMark()
                 } else {
                     Button(isURL(query) ? tr("Add this URL") : tr("Search")) { Task { await searchAll() } }
                         .buttonStyle(InkButtonStyle(small: true))
@@ -257,7 +363,7 @@ struct LoginsView: View {
                         if page.connectors.contains(where: { $0.name == h.id }) {
                             Text(tr("Added")).font(.caption).foregroundStyle(.green)
                         } else if busy == "add:\(h.id)" {
-                            ProgressView()
+                            ShimmerMark()
                         } else {
                             Button(tr("Add")) { Task { await add(h.id) } }.buttonStyle(InkButtonStyle(small: true)).disabled(busy != nil)
                         }
@@ -311,14 +417,14 @@ struct LoginsView: View {
     /// The one button that fixes a broken item, right in "Needs you".
     @ViewBuilder private func fixButton(_ b: LoginBroken, _ page: LoginsPage) -> some View {
         if busy == b.id || busy == b.name {
-            ProgressView()
+            ShimmerMark()
         } else if b.kind == "secret", let s = page.secrets.first(where: { "secret:\($0.id)" == b.id }) {
             Button(tr("Replace")) { value = ""; replacing = s }.buttonStyle(InkButtonStyle(small: true))
         } else if let c = page.connectors.first(where: { "connector:\($0.name)" == b.id }) {
             if c.codeLogin == true {
                 Button(tr("Sign in again on the server")) { Task { await codeLogin(c.name) } }.buttonStyle(InkButtonStyle(small: true)).disabled(codeSignIn != nil)
             } else if c.canLogin {
-                Button(tr("Sign in again")) { Task { await loginAgain(c.name) } }.buttonStyle(InkButtonStyle(small: true))
+                Button(c.name == "github" && c.kind == "login" ? tr("Sign in to GitHub") : tr("Sign in again")) { Task { await signIn(c) } }.buttonStyle(InkButtonStyle(small: true))
             } else if let k = keysOf(c, page).first(where: { stored($0, page) == nil }) {
                 Button(tr("Add key")) { value = ""; replacing = missingSecret(k) }.buttonStyle(InkButtonStyle(small: true))
             } else if let s = keysOf(c, page).compactMap({ stored($0, page) }).first {
@@ -337,7 +443,7 @@ struct LoginsView: View {
             }
             Spacer()
             if busy == c.name || busy == "check:\(c.name)" || busy == "level:\(c.name)" {
-                ProgressView()
+                ShimmerMark()
             } else {
                 let keys = c.how == "key" ? keysOf(c, page) : []
                 // The one clear action as the button itself ("Sign in again" on a broken connector signs in on the
@@ -346,14 +452,14 @@ struct LoginsView: View {
                     Button(tr("Sign in again on the server")) { Task { await codeLogin(c.name) } }
                         .font(.caption.weight(.semibold)).buttonStyle(.borderless).tint(bad ? .accentColor : .secondary).disabled(codeSignIn != nil)
                 } else if c.canLogin && (keys.isEmpty || bad) {
-                    Button(tr("Sign in again")) { Task { await loginAgain(c.name) } }
+                    Button(c.name == "github" && c.kind == "login" ? tr("Sign in to GitHub") : tr("Sign in again")) { Task { await signIn(c) } }
                         .font(.caption.weight(.semibold)).buttonStyle(.borderless).tint(bad ? .accentColor : .secondary)
                 } else if !c.canLogin && keys.count == 1 {
                     Button(tr("Replace key")) { value = ""; replacing = stored(keys[0], page) ?? missingSecret(keys[0]) }
                         .font(.caption.weight(.semibold)).buttonStyle(.borderless).tint(bad ? .accentColor : .secondary)
                 }
                 Menu {
-                    if c.canLogin && !(keys.isEmpty || bad) { Button(tr("Sign in again"), systemImage: "person.badge.key") { Task { await loginAgain(c.name) } } }
+                    if c.canLogin && !(keys.isEmpty || bad) { Button(c.name == "github" && c.kind == "login" ? tr("Sign in to GitHub") : tr("Sign in again"), systemImage: "person.badge.key") { Task { await signIn(c) } } }
                     if keys.count > 1 || (c.canLogin && !keys.isEmpty) { keyButtons(keys, page) }
                     if c.group != "protected" { Button(tr("Check"), systemImage: "checkmark.seal") { Task { await check(c) } } }
                     levelMenu(c)
@@ -397,7 +503,7 @@ struct LoginsView: View {
             }
             Spacer()
             if busy == s.id {
-                ProgressView()
+                ShimmerMark()
             } else if !gateway {
                 // One action: the button itself, not a menu with one row.
                 Button(tr("Replace key")) { value = ""; replacing = s }
@@ -486,6 +592,7 @@ struct LoginsView: View {
         do {
             let p = try await api.logins()
             page = p
+            if let info = try? await api.githubApp() { github = info.signedIn == true }
             store.brokenLogins = p.broken.count
             error = nil
         } catch { self.error = error.localizedDescription }
@@ -498,6 +605,8 @@ struct LoginsView: View {
     /// the same task as the web's starts and opens (the task list closes Settings, like a tapped notification).
     private func connect(_ e: LoginCatalogItem) async {
         guard let api = store.api else { return }
+        // GitHub is one sign-in for git, gh and its connector (kit/lib/github.mjs): never a key; the sign-in adds the row.
+        if e.id == "github" { return await githubSignIn() }
         busy = "connect:\(e.id)"
         defer { busy = nil }
         guard e.connectsAtOnce, let input = e.add else {
@@ -514,7 +623,9 @@ struct LoginsView: View {
             let before = (page?.connectors ?? []).map(\.name)
             let after = try await api.kitAdd(input, name: e.id).map(\.name)
             await load()
-            guard let name = after.contains(e.id) ? e.id : (after.first { !before.contains($0) } ?? page?.catalog?.first { $0.id == e.id }?.connected) else {
+            let added: String? = after.contains(e.id) ? e.id : after.first(where: { !before.contains($0) })
+            let listed: String? = page?.catalog?.first(where: { $0.id == e.id })?.connected
+            guard let name = added ?? listed else {
                 throw APIError.http(0, tr("{name} was added, but its name is not clear; it shows in the list below.", ["name": e.title]))
             }
             let kc = try await api.kitConnectors().first { $0.name == name }

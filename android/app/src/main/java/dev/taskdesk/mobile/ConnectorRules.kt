@@ -29,6 +29,8 @@ object ConnectorRules {
     /** What a button does: sign a connector in again, or store a new value for a key (`add`: it is not stored yet). */
     sealed class Action(val label: String) {
         class SignIn(val name: String) : Action(tr("Sign in again"))
+        /** GitHub's own sign-in (git, gh and the github connector), with a one-time code typed on github.com. */
+        object GithubSignIn : Action(tr("Sign in to GitHub"))
         /** A Microsoft account: the server gets a code, the page shows it with Microsoft's page (POST /api/logins/device). */
         class CodeSignIn(val name: String) : Action(tr("Sign in again on the server"))
         /** Check (the web's): the connector's handshake, then each key it uses where a check is known. */
@@ -67,10 +69,14 @@ object ConnectorRules {
         if (b.kind == "secret") return page.secrets.firstOrNull { "secret:${it.id}" == b.id }?.let { Action.Key(it, tr("Replace")) }
         val c = page.connectors.firstOrNull { "connector:${it.name}" == b.id } ?: return null
         if (c.codeLogin) return Action.CodeSignIn(c.name)
-        if (c.canLogin) return Action.SignIn(c.name)
+        if (c.canLogin) return signIn(c)
         keysOf(c).firstOrNull { stored(it, page) == null }?.let { return Action.Key(missingSecret(it), tr("Add key"), add = true) }
         return keysOf(c).firstNotNullOfOrNull { stored(it, page) }?.let { Action.Key(it, tr("Replace")) }
     }
+
+    /** GitHub's row (web/Logins.tsx `isGithub`): its sign-in is GitHub's own, never the connector's browser login. */
+    fun isGithub(c: LoginConnector): Boolean = c.name == "github" && c.kind == "login"
+    private fun signIn(c: LoginConnector): Action = if (isGithub(c)) Action.GithubSignIn else Action.SignIn(c.name)
 
     /** A connector's levels, in the web's order (web/Logins.tsx `LEVELS`) and words. */
     val LEVELS = listOf("free", "approval", "never")
@@ -149,10 +155,10 @@ object ConnectorRules {
             Action.Key(s ?: missingSecret(k), if (keys.size > 1) tr("Replace {name}", "name" to keyName(k)) else tr("Replace key"), add = s == null)
         }
         return when {
-            keys.isEmpty() -> RowActions(Action.SignIn(c.name), emptyList())
+            keys.isEmpty() -> RowActions(signIn(c), emptyList())
             !c.canLogin && keys.size == 1 -> RowActions(keyActions[0], emptyList())
-            isBad(c, page) && c.canLogin -> RowActions(Action.SignIn(c.name), keyActions)
-            else -> RowActions(null, (if (c.canLogin) listOf<Action>(Action.SignIn(c.name)) else emptyList()) + keyActions)
+            isBad(c, page) && c.canLogin -> RowActions(signIn(c), keyActions)
+            else -> RowActions(null, (if (c.canLogin) listOf<Action>(signIn(c)) else emptyList()) + keyActions)
         }
     }
 
@@ -227,7 +233,7 @@ object AccountRules {
 
     /** The chat's row of a task that waits on a limit (pending "limit"), with its button. */
     fun limitRow(login: Boolean, noModel: Boolean = false, failed: String? = null, removed: String? = null): Pair<String, String> =
-        if (noModel) tr("No AI model is connected yet. Connect one (a Claude account, Codex, OpenRouter or a local model), then reply to go on.") to tr("Connect a model")
+        if (noModel) tr("No AI model is connected yet. Connect one, then reply to go on.") to tr("Connect a model")
         else if (login) tr("The Claude login expired. Sign in again (or switch the account), then reply to go on.") to tr("Sign in again")
         else if (removed != null) tr("{provider} was removed. Pick another model to go on.", "provider" to removed) to tr("Switch account")
         else if (failed != null) tr("{provider} could not finish the turn. Taskdesk goes on when another subscription has room.", "provider" to failed) to tr("Switch account")

@@ -11,7 +11,7 @@
 // Tokens stay in this process (a cached Google access token in ~/.cache/taskdesk/inbox-sync, mode 600); nothing logs them.
 import fs from 'node:fs'
 import path from 'node:path'
-import { quoteHeadAt } from './quotehead.mjs'
+import { outlookHeadAt, quoteHeadAt } from './quotehead.mjs'
 import { getSecret } from './secrets.mjs'
 import { emailOf, googleAccount, tokenFile } from './signin.mjs'
 import { CACHE_DIR, CONFIG_DIR, fill, readJson, writeJson } from './util.mjs'
@@ -284,7 +284,7 @@ export function bodyOf(payload) {
 const QUOTE_HEAD = /^\s*(On .{4,200} wrote:|Am .{4,200} schrieb .{1,200}:)\s*$/
 
 /** Cuts the quoted earlier mail off a reply ("On … wrote:", "Am … schrieb …:", the same header in other languages by its
- * shape, "> " lines, Outlook's "From:" block). */
+ * shape, "> " lines, Outlook's "From:" block in any language by its shape). */
 export function stripQuoted(text) {
   const lines = String(text).split('\n')
   const out = []
@@ -298,6 +298,12 @@ export function stripQuoted(text) {
     const two = `${l.trimEnd()} ${next}`
     if (/^\s*(On|Am)\s/.test(l) && !next.startsWith('>') && /@/.test(two) && QUOTE_HEAD.test(two)) break
     if (/^\s*-{2,}\s*(Original Message|Ursprüngliche Nachricht)\s*-{2,}/i.test(l)) break
+    if (outlookHeadAt(lines, i)) {
+      // The line of underscores that Outlook puts above the header goes with it.
+      while (out.length && !out.at(-1).trim()) out.pop()
+      if (/^\s*_{10,}\s*$/.test(out.at(-1) ?? '')) out.pop()
+      break
+    }
     if (/^\s*(From|Von):\s/.test(l) && /^\s*(Sent|Gesendet|Date|Datum):\s/.test(lines[i + 1] ?? '')) break
     if (/^\s*>/.test(l)) continue
     // Only the header goes here: the "> " lines below it go by themselves, and an answer between them stays.

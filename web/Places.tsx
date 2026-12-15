@@ -26,7 +26,7 @@ export function placeSub(p: Place): string {
     return isServerMode() ? t('Taskdesk picks per task: this server when it has room, else another place') : t('Taskdesk picks per task: this computer when it needs your screen, browser or local files, else another place');
   const s = p.status;
   if (!s.ok) return s.error ?? t('Not reachable');
-  const parts = [p.id === 'mac' ? t('Runs here') : p.mac ? t('Your computer: its files, apps, Chrome and Claude setup') : t('Same account and connectors as {where}', { where: t(here()) }), t('{free} of {total} GB free', { free: gb(s.memAvailableMb), total: gb(s.memTotalMb) })];
+  const parts = [p.id === 'mac' ? t('Runs here') : p.mac ? t('Your computer: its files, apps, Chrome and agent setup') : t('Same account and connectors as {where}', { where: t(here()) }), t('{free} of {total} GB free', { free: gb(s.memAvailableMb), total: gb(s.memTotalMb) })];
   if (s.cpus) parts.push(t('{n} CPUs', { n: s.cpus }));
   return parts.join(' · ');
 }
@@ -262,7 +262,7 @@ export function PlacesDialog({ task, onClose, onDone, title, startAdding = false
           if (places !== null && group === 'devices' && rows.length === 0 && !admin) return null;
           return (
             <div key={group} className="mgroup places-list" data-tip={task ? undefined : group === 'server' ? tr("The server's own network has one server; new tasks run here unless you pick another place") : tr("Where new tasks run")}>
-              {group === 'server' && <div className="mgroup-head">{isServerMode() ? tr("Server") : tr("This computer")}</div>}
+              {group === 'server' && <div className="mgroup-head">{isServerMode() ? (hubLabel() === "This server" ? tr("Server") : hubLabel()) : tr("This computer")}</div>}
               {group === 'devices' && <div className="mgroup-head">{tr("My devices")}</div>}
               {task && (
                 <div className="mgroup-head" data-tip={tr("A move starts a new chat there with a handover of the chat; only pushed work is there")}>

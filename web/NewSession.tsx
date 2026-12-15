@@ -1,17 +1,17 @@
 // Start a task like a new session in Claude Code desktop: a big composer in the middle, folder and model in its bar.
-import { type Draft, openDraft, read, saveDraft, shownError, write } from './newdraft.ts';
+import { type Draft, type DraftFile, openDraft, read, saveDraft, shownError, write } from './newdraft.ts';
 import { modKey } from './keys.ts';
 import { keptKey, RefChips, useAttachments } from './Attach.tsx';
 import { cutLine, dropRef, goneRefs, insertRef, plainRefs, promptFirstLine } from './imagerefs.ts';
 import { type ReactElement, useEffect, useMemo, useRef, useState } from 'react';
-import { api, isViewOnly, onViewOnly, VIEW_ONLY, type GitInfo, type SidebarProject, type Task, type VoiceMeta } from './api.ts';
+import { api, isViewOnly, onViewOnly, VIEW_ONLY, type GitInfo, type RouteMode, type SidebarProject, type Task, type VoiceMeta } from './api.ts';
 import { createModelFields, resolveSessionModel } from './defaultModel.ts';
 import { AUTO_PICK, isAutoPick, providerCan, syncDefaultModel, useModels, type Pick } from './Models.tsx';
 import { ModelPicker, optionsOf } from './ModelPicker.tsx';
 import { triggerDetail, validTraits, type Traits } from './modeloptions.ts';
 import { stickyTraits } from './modelpicker.ts';
 import { I } from './icons.tsx';
-import { DictationState, useDictationBox, useVoice, VoiceBar, VoiceError, VoiceLive, VoiceMic, isVoiceKey } from './Voice.tsx';
+import { DictationState, useDictationBox, useVoice, VoiceBar, VoiceError, VoiceLive, VoiceMic } from './Voice.tsx';
 import { around, dictate, joinSaid, takeWorking } from './voicetext.ts';
 import type { Recording } from './voice.ts';
 import { folderName, tildify } from './md.tsx';
@@ -25,7 +25,7 @@ import { getCaps } from './caps.ts';
 import { REPEAT_OFF, repeatWords, toCron, type Repeat } from './repeat.ts';
 import { PickPopover, RepeatPicker } from './Repeat.tsx';
 import { useT } from './i18n.ts';
-import { Notice, Empty, Chip, Button, IconButton, Kbd } from "./ui.tsx";
+import { Notice, Empty, Chip, Button, IconButton, Kbd, SkeletonRows } from "./ui.tsx";
 import { Input } from "./components/ui/input.tsx";
 import { Textarea } from "./components/ui/textarea.tsx";
 import { chipClass } from "./ui/classes.ts";
@@ -60,11 +60,12 @@ export const AUTO_FOLDER = 'auto';
 /** A task id like the service makes (8 hex digits): the app shows a new task before the service has it. */
 export const newTaskId = () => Array.from(crypto.getRandomValues(new Uint8Array(4)), (b) => b.toString(16).padStart(2, '0')).join('');
 const AUTO_HINT = 'Picks the folder from the task, or makes one';
-/** The prompt "Add instructions" puts in the box: the agent writes the folder's CLAUDE.md. */
+/** The prompt "Add instructions" puts in the box: the agent writes the folder's AGENTS.md, and a CLAUDE.md that imports it, so
+ * every engine reads the same file (Claude Code reads CLAUDE.md, the others AGENTS.md). */
 const INSTRUCTIONS_PROMPT =
-  'Write a short CLAUDE.md for this folder: what the project is, how to build, test and run it, and the rules an agent must follow here. Read the code first; keep it under 60 lines.';
+  'Write a short AGENTS.md for this folder: what the project is, how to build, test and run it, and the rules an agent must follow here. Read the code first; keep it under 60 lines. Then add a CLAUDE.md that holds only the line @AGENTS.md, so every agent reads the same instructions.';
 
-export function FolderPicker({ folders, current, onPick, onClose }: { folders: Folder[]; current: string; onPick: (p: string) => void; onClose: () => void }) {
+export function FolderPicker({ folders, current, onPick, onClose, loading = false }: { folders: Folder[]; current: string; onPick: (p: string) => void; onClose: () => void; /** the folder list is still on its way: rows shimmer, never "No folder matches." */ loading?: boolean }) {
   const tr = useT();
   const [q, setQ] = useState('');
   const [active, setActive] = useState(0);
@@ -112,7 +113,8 @@ export function FolderPicker({ folders, current, onPick, onClose }: { folders: F
         }}
       />
       <div className="pick-list" ref={listRef}>
-        {rows.length === 0 && <Empty>{tr('No folder matches.')}</Empty>}
+        {rows.length === 0 && !loading && <Empty>{tr('No folder matches.')}</Empty>}
+        {loading && !q.trim() && <SkeletonRows rows={4} label={tr('Loading…')} />}
         {rows.map((r, i) => {
           const isAuto = r.path === AUTO_FOLDER;
           const section = r.typed || isAuto ? '' : r.recent ? 'Recent' : 'Repositories';
@@ -143,12 +145,16 @@ export function FolderPicker({ folders, current, onPick, onClose }: { folders: F
 export type NewTask = {
   task: Task;
   text: string;
+  /** Only an explicit pick. The optimistic task uses "~" for Automatic too. */
+  folder?: string;
   create: () => Promise<Task>;
   /** started with a voice message: its bubble shows at once */
   voice?: VoiceMeta;
   /** Developer off: the project (a sidebar folder, sidesort.ts) the new task goes into; App files it there. */
   project?: string;
   projectId?: string;
+  /** its uploaded files: a failed or undone start brings them back with the text */
+  files?: Promise<DraftFile[]>;
 };
 
 /** `developer` (web/features.ts): folders, branches and places show. Off: the agent picks the folder by itself and the
@@ -157,8 +163,8 @@ export function NewSession({ onCancel, onStart, waiting, onTake, developer = tru
   const [draft] = useState(() => openDraft(read(NEW_FILES) ? [] : waiting, initialProject));
   const nextDraft = waiting.find((d) => d !== draft);
   const [prompt, setPrompt] = useState(draft.text);
-  // Every new task starts on "Automatic"; a folder picked here is for this task only.
-  const [cwdPicked, setCwd] = useState(AUTO_FOLDER);
+  // A folder belongs to this draft. The next new task still starts on Automatic.
+  const [cwdPicked, setCwd] = useState(draft.folder ?? AUTO_FOLDER);
   // Developer off: always the automatic folder.
   const cwd = developer ? cwdPicked : AUTO_FOLDER;
   const startProject = initialProject ?? draft.project;
@@ -182,10 +188,15 @@ export function NewSession({ onCancel, onStart, waiting, onTake, developer = tru
   // The default for new tasks (⇧A, "New tasks use"; Automatic unless the person picked another). A model picked here is
   // for this task only: a pick of OpenRouter at a usage limit must not stay the default after the limit is over.
   const { models, providers, use: defaultModel, label: modelLabelOf } = useModels();
+  // The set-up providers in the app's order (Claude first): where an incognito task goes when its pick cannot run there.
+  const readyOrder = providers.filter((p) => p.ready).map((p) => p.id);
   const [picked, setPicked] = useState<Pick | null>(null);
   // Reasoning and the other options of the model (T3's picker; web/modeloptions.ts). null = this model's last picks.
   const [traits, setTraits] = useState<Traits | null>(null);
+  /** Automatic's mode for this task only (none: the person's setting). */
+  const [autoMode, setAutoMode] = useState<RouteMode | undefined>(undefined);
   const [folders, setFolders] = useState<Folder[]>([]);
+  const [foldersLoading, setFoldersLoading] = useState(true);
   const [info, setInfo] = useState<(GitInfo & { exists: boolean; instructions?: boolean }) | null>(null);
   const [picker, setPicker] = useState<'folder' | 'model' | 'place' | 'repeat' | 'project' | null>(() => (repeatNext ? ((repeatNext = false), 'repeat') : null));
   // Repeat (web/repeat.ts): the task starts now and runs again on this schedule (a job the service adds, server/addjob.ts).
@@ -200,6 +211,7 @@ export function NewSession({ onCancel, onStart, waiting, onTake, developer = tru
   const [canIncognito, setCanIncognito] = useState(() => getCaps().incognito);
   const [incognitoOn, setIncognitoOn] = useState(false);
   const incognito = incognitoOn && canIncognito;
+  const folder = !incognito && cwd !== AUTO_FOLDER ? cwd : undefined;
   const [privateError, setPrivateError] = useState<string | null>(null);
   // Follows the live connection (api.ts setViewOnly), so an "Offline" refusal goes once Taskdesk is back.
   const [viewOnly, setViewOnlyState] = useState(isViewOnly);
@@ -207,7 +219,8 @@ export function NewSession({ onCancel, onStart, waiting, onTake, developer = tru
     setViewOnlyState(isViewOnly());
     return onViewOnly(setViewOnlyState);
   }, []);
-  const error = shownError(privateError ?? draft.error, viewOnly, VIEW_ONLY);
+  const folderChecked = !!draft.folder && (draft.folder !== folder || info !== null);
+  const error = shownError(privateError ?? draft.error, viewOnly, VIEW_ONLY, folderChecked);
   const textRef = useRef<HTMLTextAreaElement>(null);
   // Enter or R on the New task page while its text field lost focus (App's key handler sends it).
   useEffect(() => {
@@ -225,7 +238,7 @@ export function NewSession({ onCancel, onStart, waiting, onTake, developer = tru
   }, []);
 
   useEffect(() => {
-    api.folders().then(setFolders).catch(() => {}); // A failed list only leaves the folder picker empty.
+    api.folders().then(setFolders).catch(() => {}).finally(() => setFoldersLoading(false)); // A failed list only leaves the folder picker empty.
     api
       .setup()
       .then((s) => setCanIncognito(!!s.incognito))
@@ -233,17 +246,32 @@ export function NewSession({ onCancel, onStart, waiting, onTake, developer = tru
     // Confirm the person's default model (fast settings read, no slow provider checks).
     void syncDefaultModel();
   }, []);
-  useEffect(() => saveDraft(prompt, project), [prompt, project]);
+  // A draft that waits from a start that may have gone through keeps its task id while its text is unchanged.
+  const sameStart = draft.id && prompt.trim() === draft.text.trim() ? draft.id : undefined;
+  useEffect(() => saveDraft(prompt, project, folder, sameStart), [prompt, project, folder, sameStart]);
   useEffect(() => {
     if (waiting.includes(draft)) onTake(draft);
   }, [draft, waiting, onTake]);
+  // Closing the picker also checks a folder picked again at the same path.
+  const pickingFolder = picker === 'folder';
   useEffect(() => {
-    if (!cwd || cwd === AUTO_FOLDER) return setInfo(null);
-    api
-      .folderInfo(cwd)
-      .then(setInfo)
-      .catch(() => setInfo(null));
-  }, [cwd]);
+    if (pickingFolder) return;
+    setInfo(null);
+    if (!folder) return;
+    let current = true;
+    const check = async () => {
+      const result = await api.folderInfo(folder).catch(() => null);
+      if (!current) return;
+      setInfo(result);
+      // The person may have switched away to restore the missing checkout.
+      if (!result?.exists) window.addEventListener('focus', check, { once: true });
+    };
+    void check();
+    return () => {
+      current = false;
+      window.removeEventListener('focus', check);
+    };
+  }, [folder, viewOnly, pickingFolder]);
 
   // The pickers open at the composer box (their frame), below it, as before.
   const composerRef = useRef<HTMLDivElement>(null);
@@ -281,6 +309,13 @@ export function NewSession({ onCancel, onStart, waiting, onTake, developer = tru
       setPrompt((cur) => dropRef(cur, n));
     },
   }, NEW_FILES);
+  // A failed start's draft brings its files back; its text already names the images. Not over files the box kept.
+  const restored = useRef(false);
+  useEffect(() => {
+    if (restored.current || !draft.files?.length || !waiting.includes(draft) || files.items.length) return;
+    restored.current = true;
+    files.restore(draft.files);
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
   // A label deleted from the text (select and delete, cut) takes its image out too, like its X does.
   useEffect(() => {
     const gone = goneRefs(prevPrompt.current, prompt);
@@ -291,7 +326,7 @@ export function NewSession({ onCancel, onStart, waiting, onTake, developer = tru
   // Instant: the task shows and opens at once; uploads still running and the create call go on in the background.
   // Dictation (voicetext.ts): stopping the mic puts the text into the box at the cursor; Start while recording or
   // transcribing starts the task at once and its text follows when it is written down.
-  const voice = useVoice((rec) => {
+  const voice = useVoice('new', (rec) => {
     if (rec) dictate('new', rec, around(textRef.current, document.activeElement === textRef.current));
   });
   const dictation = useDictationBox('new', textRef, setPrompt);
@@ -307,12 +342,7 @@ export function NewSession({ onCancel, onStart, waiting, onTake, developer = tru
         // ↵ is the pill's ✓: the text comes into the box.
         if (e.key === 'Enter') v.toggle();
         else v.cancel();
-        return;
       }
-      if (!isVoiceKey(e) || !v.available) return;
-      e.preventDefault();
-      e.stopPropagation();
-      v.toggle();
     };
     window.addEventListener('keydown', on, true);
     return () => window.removeEventListener('keydown', on, true);
@@ -330,8 +360,10 @@ export function NewSession({ onCancel, onStart, waiting, onTake, developer = tru
       // Files are uploaded to the server; a private task must not take that way.
       if (files.items.length > 0) return setPrivateError(tr('A private task cannot take attachments yet: remove them, or turn Private off.'));
       // The Mac app starts it in the Mac's own Taskdesk (a folder of the same name under ~/Source there) and opens the private window.
+      // The private side has only Claude accounts (server/privatelogin.ts): a Claude pick stays, any other one runs on
+      // Automatic there, the normal order's first choice, not one fixed model.
       const pm = picked ?? defaultModel;
-      const task = { prompt: text, cwd, model: pm ? (pm.provider === 'claude' || isAutoPick(pm) ? pm.model : 'opus') : '' };
+      const task = { prompt: text, cwd, model: pm ? (pm.provider === 'claude' || isAutoPick(pm) ? pm.model : 'auto') : '' };
       const app = (window as Window & { taskdeskApp?: { privateTask?: (t: typeof task) => Promise<boolean> } }).taskdeskApp;
       // The desktop app's own call; an app from before it still takes the link.
       if (app?.privateTask) void app.privateTask(task);
@@ -346,9 +378,11 @@ export function NewSession({ onCancel, onStart, waiting, onTake, developer = tru
     if (cron && said) return setPrivateError(tr('A task that repeats needs written words: wait for the dictated text, or turn Repeat off.'));
     const take = takeWorking('new');
     // Incognito runs on a provider whose engine has a box (caps.incognito).
-    const useModel = resolveSessionModel(picked, defaultModel, incognito, incognitoOk);
-    const id = newTaskId();
+    const useModel = resolveSessionModel(picked, defaultModel, incognito, incognitoOk, readyOrder);
+    // Start again on a draft whose start may have gone through: the same id, so the service never starts it twice (#2973).
+    const id = sameStart ?? newTaskId();
     const compose = files.settled();
+    const sentFiles = files.settledFiles();
     const now = Date.now();
     const firstLine = promptFirstLine(text);
     const task: Task = {
@@ -358,7 +392,7 @@ export function NewSession({ onCancel, onStart, waiting, onTake, developer = tru
       cwd: incognito || cwd === AUTO_FOLDER ? '~' : cwd,
       model: useModel?.model ?? '',
       ...(useModel && useModel.provider !== 'claude' && !isAutoPick(useModel) ? { provider: useModel.provider } : {}),
-      ...(isAutoPick(useModel) ? { route: { pick: 'pending' } } : {}),
+      ...(isAutoPick(useModel) ? { route: { pick: 'pending', ...(autoMode ? { mode: autoMode } : {}) } } : {}),
       ...(incognito ? { incognito: true } : placeId !== 'mac' ? { place: placeId } : {}),
       ...(myId() ? { owner: myId()! } : {}),
       status: 'working',
@@ -371,9 +405,10 @@ export function NewSession({ onCancel, onStart, waiting, onTake, developer = tru
       updatedAt: now,
       queue: [],
     };
-    const modelFields = createModelFields(picked, defaultModel, incognito, incognitoOk);
+    const modelFields = createModelFields(picked, defaultModel, incognito, incognitoOk, readyOrder);
     const pickedTraits = shownModel && !isAutoPick(shownModel) ? validTraits(optionsOf(models, providers, shownModel), traits ?? stickyTraits(shownModel)) : {};
     if (Object.keys(pickedTraits).length) Object.assign(modelFields, { traits: pickedTraits });
+    if (isAutoPick(useModel) && autoMode) Object.assign(modelFields, { routeMode: autoMode });
     const about = cutLine(firstLine, 120);
     const projectId = projects.find((p) => p.name === project)?.id;
     const body = incognito ? { cwd: '', ...modelFields, incognito: true, id } : { cwd, ...modelFields, place: placeId, id, ...(projectId ? { projectId } : {}), ...(cron ? { repeat: { cron, about }, tz: Intl.DateTimeFormat().resolvedOptions().timeZone } : {}) };
@@ -383,12 +418,11 @@ export function NewSession({ onCancel, onStart, waiting, onTake, developer = tru
       write('last-place', placeId);
     }
     saveDraft();
+    const start = { task, text, folder, files: sentFiles, ...(project && !incognito ? { project, projectId } : {}) };
     if (take) {
       setPrompt('');
       onStart({
-        task,
-        text,
-        ...(project && !incognito ? { project, projectId } : {}),
+        ...start,
         voice: { id: 'local', seconds: take?.seconds ?? 0, state: 'pending', asText: true },
         // With Taskdesk transcribing, the service waits for the text (voiceText); with Apple Speech here, the app does.
         create: async () => {
@@ -401,7 +435,7 @@ export function NewSession({ onCancel, onStart, waiting, onTake, developer = tru
       });
       return;
     }
-    onStart({ task, text, ...(project && !incognito ? { project, projectId } : {}), create: async () => api.create({ ...body, prompt: await compose(text) }) });
+    onStart({ ...start, create: async () => api.create({ ...body, prompt: await compose(text) }) });
   };
 
   const submitRef = useRef(submit);
@@ -423,14 +457,14 @@ export function NewSession({ onCancel, onStart, waiting, onTake, developer = tru
   type Starter = { id: string; icon: () => ReactElement; title: string; sub: string; on?: boolean; run: () => void };
   const starters: Starter[] = [
     ...(!incognito && !privateOn && cwd !== AUTO_FOLDER && info?.exists && info.instructions === false
-      ? [{ id: 'instructions', icon: I.pencil, title: tr('Add instructions'), sub: tr('The agent writes a CLAUDE.md it reads every time'), run: () => { setPrompt(INSTRUCTIONS_PROMPT); textRef.current?.focus(); } }]
+      ? [{ id: 'instructions', icon: I.pencil, title: tr('Add instructions'), sub: tr('The agent writes instructions it reads every time'), run: () => { setPrompt(INSTRUCTIONS_PROMPT); textRef.current?.focus(); } }]
       : []),
     ...(canIncognito ? [{ id: 'incognito', icon: I.incognito, title: tr('Incognito'), sub: tr('An agent that knows nothing of you · ⇧⌘U'), on: incognito, run: toggleIncognito }] : []),
     ...(canPrivate() ? [{ id: 'private', icon: I.eyeOff, title: tr('Private'), sub: tr('Only on this computer · ⇧⌘I'), on: privateOn, run: togglePrivate }] : []),
     ...(getCaps().bots && !incognito && !privateOn ? [{ id: 'bot', icon: I.user, title: tr('Hire a Bot'), sub: tr('A teammate with a job and its own schedule · ⇧N'), run: () => { location.hash = '#/bots/new'; } }] : []),
   ];
 
-  const shownModel = resolveSessionModel(picked, defaultModel, incognito, incognitoOk);
+  const shownModel = resolveSessionModel(picked, defaultModel, incognito, incognitoOk, readyOrder);
   const shownTraits = shownModel && !isAutoPick(shownModel) ? traits ?? stickyTraits(shownModel) : {};
   const shownDetail = shownModel ? triggerDetail(optionsOf(models, providers, shownModel), shownTraits) : '';
   const modelLabel = shownModel ? `${modelLabelOf(shownModel)}${shownDetail ? ` · ${tr(shownDetail)}` : ''}` : tr('Model');
@@ -438,6 +472,7 @@ export function NewSession({ onCancel, onStart, waiting, onTake, developer = tru
   // Repeat (web/repeat.ts): a chip in both rows, folders (Developer) and projects.
   const repeatChip = !privateOn && (
                 <PickPopover
+                  below
                   open={picker === 'repeat'}
                   onOpenChange={(o) => (o ? setPicker('repeat') : closePicker())}
                   label={tr('Repeat')}
@@ -515,6 +550,7 @@ export function NewSession({ onCancel, onStart, waiting, onTake, developer = tru
                   the row stays one line however many projects there are. Its last row makes a new project. */}
               {newProject === null ? (
                 <PickPopover
+                  below
                   open={picker === 'project'}
                   onOpenChange={(o) => (o ? setPicker('project') : closePicker())}
                   label={tr('Project')}
@@ -655,6 +691,7 @@ export function NewSession({ onCancel, onStart, waiting, onTake, developer = tru
                   </IconButton>
                   {!incognito && developer && (
                     <PickPopover
+                      below
                       open={picker === 'folder'}
                       onOpenChange={(o) => (o ? setPicker('folder') : closePicker())}
                       frame={frame}
@@ -670,6 +707,7 @@ export function NewSession({ onCancel, onStart, waiting, onTake, developer = tru
                     >
                       <FolderPicker
                         folders={folders}
+                        loading={foldersLoading}
                         current={cwd}
                         onClose={closePicker}
                         onPick={(p) => {
@@ -691,6 +729,7 @@ export function NewSession({ onCancel, onStart, waiting, onTake, developer = tru
                 <span className="bar-right">
                   {!privateOn && !incognito && developer && places && places.length > 1 && (
                     <PickPopover
+                      below
                       open={picker === 'place'}
                       onOpenChange={(o) => (o ? setPicker('place') : closePicker())}
                       frame={frame}
@@ -719,6 +758,7 @@ export function NewSession({ onCancel, onStart, waiting, onTake, developer = tru
                   {/* Developer off: every task on the default (Automatic); the model picker is Developer detail. */}
                   {developer && (
                     <PickPopover
+                      below
                       open={picker === 'model'}
                       onOpenChange={(o) => (o ? setPicker('model') : closePicker())}
                       frame={frame}
@@ -743,6 +783,8 @@ export function NewSession({ onCancel, onStart, waiting, onTake, developer = tru
                         docked
                         traits={shownTraits}
                         onTraits={setTraits}
+                        autoMode={autoMode}
+                        onAutoMode={setAutoMode}
                         onClose={closePicker}
                         onPick={(p, t) => {
                           setPicked(p);

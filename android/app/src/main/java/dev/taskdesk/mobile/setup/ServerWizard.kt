@@ -31,7 +31,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -71,6 +70,9 @@ import dev.taskdesk.mobile.ui.openPrivacy
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import java.util.TimeZone
+import dev.taskdesk.mobile.ui.busy
+import dev.taskdesk.mobile.ui.ShimmerText
+import dev.taskdesk.mobile.ui.ShimmerMark
 
 /** S2: the hosting companies Taskdesk rents a server at (electron/cloudcreate.cjs), with one line each (web/ServerWizard.tsx HOSTS). */
 private class Host(val id: String, val name: String, val note: String)
@@ -245,8 +247,7 @@ internal fun WizardTitle(text: String, lede: String? = null) {
 @Composable
 internal fun Primary(label: String, enabled: Boolean = true, busy: Boolean = false, onClick: () -> Unit) {
     Button(onClick = onClick, enabled = enabled && !busy, modifier = Modifier.fillMaxWidth()) {
-        if (busy) CircularProgressIndicator(Modifier.padding(end = 8.dp).size(16.dp), strokeWidth = 2.dp)
-        Text(label)
+        Text(label, Modifier.busy(busy))
     }
 }
 
@@ -588,7 +589,7 @@ private fun StepRow(status: String, label: String, text: String?) {
         Box(Modifier.size(20.dp), contentAlignment = Alignment.Center) {
             when (status) {
                 "done" -> Text("✓", color = p.live, fontWeight = FontWeight.Bold) // i18n-ignore: a tick
-                "running" -> CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
+                "running" -> ShimmerMark(size = 16.dp)
                 "failed" -> Text("✕", color = p.danger, fontWeight = FontWeight.Bold) // i18n-ignore: a cross
                 else -> Box(Modifier.size(6.dp).background(p.inkFaint, RoundedCornerShape(50)))
             }
@@ -600,7 +601,7 @@ private fun StepRow(status: String, label: String, text: String?) {
     }
 }
 
-/** J1: the invite link, pasted or scanned (the phone has a camera: PHONE_WHY "invite:scan"). */
+/** J1: the invite link, pasted or scanned (the phone has a camera: PHONE_WHY "invite:scan"), or the short code typed by hand (TypeCode). */
 @Composable
 private fun InviteScreen(joining: Boolean, joinError: String?, onPair: (String) -> Boolean) {
     val p = LocalPalette.current
@@ -615,10 +616,7 @@ private fun InviteScreen(joining: Boolean, joinError: String?, onPair: (String) 
     fun connect(text: String) { bad = !onPair(text.trim()) }
     WizardTitle(tr(SetupFlow.screen("invite").title), tr("Paste the invite link from your server."))
     if (joining) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
-            Text(tr("Connecting to your server…"), color = p.ink)
-        }
+        ShimmerText(tr("Connecting to your server…"))
     }
     joinError?.let { Text(it, color = p.danger) }
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -637,8 +635,12 @@ private fun InviteScreen(joining: Boolean, joinError: String?, onPair: (String) 
             }
             TextButton(onClick = { scanning = false }) { Text(tr("Hide")) }
         } else OutlinedButton(onClick = { scanning = true; if (!allowed) ask.launch(Manifest.permission.CAMERA) }, enabled = !joining) { Text(tr("Scan the QR code")) }
-        if (denied) Note(tr("Taskdesk may not use the camera, so it cannot scan the code. Allow it, or paste the code below."))
+        if (denied) Note(tr("Taskdesk may not use the camera, so it cannot scan the code. Allow it, or type the code below."))
     }
+    // The server's address and the short code under the QR code (Add phone), when neither scan nor paste works.
+    var typing by rememberSaveable { mutableStateOf(false) }
+    TextButton(onClick = { typing = !typing }, enabled = !joining) { Text(if (typing) tr("Hide") else tr("Type the code instead")) }
+    if (typing) dev.taskdesk.mobile.ui.TypeCode(enabled = !joining, onPair = onPair)
     Note(tr("Where to find it: on a computer that already uses this server, open Settings › Environments › Taskdesk network › Add a computer. Or ask the person who set it up. On the server itself, {cmd} makes a new one.", "cmd" to "sudo taskdesk-join"))
     Primary(if (joining) tr("Connecting…") else tr(SetupFlow.screen("invite").primary), enabled = code.isNotBlank(), busy = joining) { connect(code) }
 }
@@ -671,10 +673,7 @@ internal fun Choice(on: Boolean, title: String, sub: String?, badge: String? = n
 
 @Composable
 internal fun Busy(text: String) {
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
-        Text(text, color = LocalPalette.current.inkMuted)
-    }
+    ShimmerText(text)
 }
 
 @Composable

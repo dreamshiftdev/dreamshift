@@ -111,6 +111,31 @@ test('one approval for 2 hours covers every task and every kind of job, and the 
   guard.denyMacGrant('ann', pendingOf()[0].id);
 });
 
+test('End now in the app: no signature, the computer drops the grant too and the next step asks again', async () => {
+  const a = run(t1.id, 'echo app');
+  await until('request', () => pendingOf().length === 1);
+  const p = pendingOf()[0];
+  const text = phoneSigns(p, 60);
+  await guard.approveMacGrant('ann', p.id, text, signText(text));
+  assert.equal((await a).exitCode, 0);
+  assert.ok(mac.guardInfo().grants.includes(p.id));
+  const g = await guard.endMacGrant('ann', p.id, undefined, undefined, 'app');
+  assert.equal(g.state, 'ended');
+  assert.equal(g.endedBy, 'app');
+  assert.equal(mac.guardInfo().grants.includes(p.id), false, 'the computer dropped it without a signature');
+  void run(t1.id, 'echo after app end').catch(() => {});
+  await until('asks again', () => pendingOf().length === 1);
+  guard.denyMacGrant('ann', pendingOf()[0].id);
+});
+
+test('the unsigned end only takes away: an unknown or malformed id changes nothing', () => {
+  const before = mac.guardInfo().grants;
+  assert.equal(mac.endGrantHere('mac_ffffffffffff').ok, true);
+  assert.equal(mac.endGrantHere('../x').ok, false);
+  assert.equal(mac.endGrantHere(42).ok, false);
+  assert.deepEqual(mac.guardInfo().grants, before);
+});
+
 test('"every time": a grant covers exactly one job', async () => {
   const a = run(t1.id, 'echo once');
   await until('request', () => pendingOf().length === 1);
@@ -397,4 +422,38 @@ test('"Unpair this iPhone" while the Mac is away: it waits on the server and goe
   await until('back', () => mc.macConnected('ann'));
   await until('handed over', () => !guard.unpairQueued('ann'));
   assert.deepEqual({ on: mac.guardInfo().on, paired: mac.guardInfo().paired }, { on: true, paired: false });
+});
+
+test('the route: an agent never asks the computer to turn the guard off or forget the phone; the person (web or phone) only asks', async () => {
+  const { register } = await import('./routes/mac.ts');
+  let handler: ((ctx: never, req: never, res: never, url: URL) => Promise<unknown>) | null = null;
+  register({ add: (h: never) => (handler = h) } as never);
+  const call = async (p: string, body: unknown, ctx: Record<string, unknown>) => {
+    const req = Object.assign(new (await import('node:stream')).PassThrough(), { method: 'POST', url: p, headers: { 'content-type': 'application/json' } });
+    req.end(JSON.stringify(body));
+    let status = 0;
+    const res = { writeHead: (s: number) => ((status = s), res), setHeader: () => {}, end: () => {}, statusCode: 0 };
+    await handler!({ person: 'ann', ...ctx } as never, req as never, res as never, new URL(`http://x${p}`));
+    return status || res.statusCode;
+  };
+  const asAgent = { actor: { kind: 'agent', person: 'ann', taskId: t1.id } };
+  const viaAgent = { actor: { kind: 'person', person: 'ann' }, via: t1.id };
+  const person = { actor: { kind: 'person', person: 'ann' } };
+  assert.equal(mc.macGuardOf('ann')?.on, true);
+  shown.length = 0;
+  answer = { ok: true };
+  assert.equal(await call('/api/mac/guard', { on: false }, asAgent), 403);
+  assert.equal(await call('/api/mac/guard', { on: false }, viaAgent), 403, 'a person call an agent made for them');
+  assert.equal(await call('/api/mac/guard/forget', {}, asAgent), 403);
+  assert.equal(shown.length, 0, 'no dialog on the computer');
+  assert.equal(mc.macGuardOf('ann')?.on, true);
+  // The person's (or the phone's) "Turn off" only asks: the computer's Touch ID decides.
+  answer = { ok: false };
+  assert.equal(await call('/api/mac/guard', { on: false }, person), 400);
+  assert.match(shown[0].title, /turn the Computer guard OFF/);
+  assert.equal(mc.macGuardOf('ann')?.on, true, 'refused on the computer: still on');
+  // Turning it on may be asked by anyone of the person's; it is on already, and stays on.
+  answer = { ok: true };
+  assert.equal(await call('/api/mac/guard', { on: true }, asAgent), 200);
+  assert.equal(mc.macGuardOf('ann')?.on, true);
 });

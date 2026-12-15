@@ -3,21 +3,23 @@
 // key), silence filtering, filler words and your dictionary. Everything else picks itself: the model for your languages
 // (Recommended / Faster / More accurate from the catalog), the language, the hardware, and the clean-up on a cheap
 // model of your main provider. Server side: server/routes/speech.ts; pure rules: web/speech.ts.
-import { useCallback, useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { useCallback, useEffect, useId, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { api, type SpeechCloudId, type SpeechPrefs, type SpeechStatus, type SpeechTestResult } from "./api.ts";
 import { micErrorHere, Recorder } from "./voice.ts";
 import { langLocale, useLang, useT } from "./i18n.ts";
 import { SetAdvanced, SetGroup, SetRow, SetSwitch, SetTitle } from "./Settings.tsx";
+import { VoiceShortcuts } from "./VoiceShortcuts.tsx";
 import { Button as UiButton } from "./components/ui/button.tsx";
 import { Badge, Button, Dialog, IconButton, InfoTip, Notice, Select, SkeletonRows, Switch, type SelectOption } from "./ui.tsx";
 import { Input } from "./components/ui/input.tsx";
+import { Popover, PopoverContent, PopoverTrigger } from "./components/ui/popover.tsx";
 import { Embedded } from "./surface.tsx";
 import { I } from "./icons.tsx";
 import { Logo } from "./Logo.tsx";
 import { record } from "./undo.ts";
 import { Bars, VOICE_SETTING } from "./Voice.tsx";
-import { downloadPercent, formatSize, speechLanguageChoices } from "./speech.ts";
-import { langList, suggestLangs, type LangRow } from "./langsearch.ts";
+import { downloadPercent, formatSize, shownRole, speechLanguageChoices } from "./speech.ts";
+import { langCursor, langList, suggestLangs, type LangRow } from "./langsearch.ts";
 import { DEFAULT_MIC, dropEntry, firstMic, loadOrder, mergeOrder, moveEntry, realInputs, saveOrder, type Mic } from "./mics.ts";
 
 const GrokMark = () => (
@@ -136,18 +138,20 @@ export function VoicePage({ flash, server, top }: { flash: (text: string) => voi
   const serverValue = p.engine === "cloud" && p.cloud ? `cloud:${p.cloud.provider}` : p.engine === "local" && p.model ? `local:${p.model}` : p.engine === "apple" || p.engine === "off" || p.engine === "auto" ? p.engine : "";
   const value = mac?.on ? "mac:apple" : serverValue;
   const MAC_WHY = { "needs-macos-26": tr("Needs macOS 26"), "not-in-build": tr("Not in this version of the desktop app yet"), "mac-only": "" } as const;
+  // Apple Speech is the default where it runs (Automatic takes it first, `automaticEngines` in server/speech/prefs.ts;
+  // the desktop app's own dictation too): the recommended pick, the audio stays on the Mac.
+  const appleHere = mac ? mac.available : s.apple.available;
+  const appleSub = tr("Recommended · private, on this Mac");
   const appleOptions: SelectOption[] = mac
     ? [
         { value: "h:mac", label: tr("On this Mac"), heading: true, disabled: true },
         {
           value: "mac:apple",
-          label: mac.why ? (
+          label: (
             <span className="speech-opt">
               {APPLE}
-              <span className="speech-opt-sub">{MAC_WHY[mac.why]}</span>
+              <span className="speech-opt-sub">{mac.why ? MAC_WHY[mac.why] : appleSub}</span>
             </span>
-          ) : (
-            APPLE
           ),
           short: APPLE,
           icon: <I.laptop />,
@@ -155,7 +159,20 @@ export function VoicePage({ flash, server, top }: { flash: (text: string) => voi
         },
       ]
     : s.apple.available
-      ? [{ value: "h:apple", label: tr("On this Mac"), heading: true, disabled: true }, { value: "apple", label: APPLE, icon: <I.laptop /> }]
+      ? [
+          { value: "h:apple", label: tr("On this Mac"), heading: true, disabled: true },
+          {
+            value: "apple",
+            label: (
+              <span className="speech-opt">
+                {APPLE}
+                <span className="speech-opt-sub">{appleSub}</span>
+              </span>
+            ),
+            short: APPLE,
+            icon: <I.laptop />,
+          },
+        ]
       : [];
   // Automatic (the default) names what it uses now: a downloaded model, the server's whisper.cpp or a cloud key.
   const autoName = s.route.engine === "none" || s.route.engine === "off" ? "" : s.route.label;
@@ -189,7 +206,7 @@ export function VoicePage({ flash, server, top }: { flash: (text: string) => voi
             label: (
               <span className="speech-opt">
                 {m.name}
-                <span className="speech-opt-sub">{[m.role && ROLE[m.role], formatSize(m.size)].filter(Boolean).join(" · ")}</span>
+                <span className="speech-opt-sub">{[shownRole(m.role, appleHere) && ROLE[m.role!], formatSize(m.size)].filter(Boolean).join(" · ")}</span>
               </span>
             ),
             short: m.name,
@@ -202,10 +219,11 @@ export function VoicePage({ flash, server, top }: { flash: (text: string) => voi
     ...s.cloud.map((c) => {
       const name = c.id === "xai" ? "Grok Voice Transcribe" : c.label; // i18n-ignore (a product name)
       // Gemini is the recommended cloud service: a personal Google account's key transcribes free, without a card.
+      // Where Apple Speech runs, it is the recommended pick and Gemini only the free cloud one.
       const label = c.id === RECOMMENDED_CLOUD ? (
         <span className="speech-opt">
           {name}
-          <span className="speech-opt-sub">{tr("Recommended · free to start")}</span>
+          <span className="speech-opt-sub">{appleHere ? tr("Free to start") : tr("Recommended · free to start")}</span>
         </span>
       ) : (
         name
@@ -259,7 +277,8 @@ export function VoicePage({ flash, server, top }: { flash: (text: string) => voi
         : tr("Where your speech is turned into text.");
   // The recommender: while no cloud service transcribes, the row says the cloud is more accurate and offers Gemini,
   // whose free tier needs no card (a Google AI Studio key of a personal Google account).
-  const recommend = !mac?.on && s.route.engine !== "cloud" && s.cloud.some((c) => c.id === RECOMMENDED_CLOUD);
+  // Not while Apple Speech transcribes: it is the recommended default on a Mac.
+  const recommend = !mac?.on && s.route.engine !== "cloud" && s.route.engine !== "apple" && s.cloud.some((c) => c.id === RECOMMENDED_CLOUD);
   const subShown = recommend ? (
     <>
       {sub}{" "}
@@ -326,6 +345,7 @@ export function VoicePage({ flash, server, top }: { flash: (text: string) => voi
         {transcribe}
         {everywhere}
       </SetGroup>
+      <VoiceShortcuts flash={flash} />
       <Microphones />
       <Dictionary p={p} save={save} />
       <Snippets p={p} save={save} />
@@ -796,8 +816,8 @@ function LanguageAdd({ offered, added, nameOf, add }: { offered: string[]; /** a
   const tr = useT();
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
-  const [hi, setHi] = useState(0);
-  const box = useRef<HTMLDivElement>(null);
+  const [hi, setHi] = useState<string>();
+  const listId = useId();
   const list = useRef<HTMLDivElement>(null);
   const rows: LangRow[] = [...offered, ...added.filter((c) => !offered.includes(c))].map((code) => {
     let native = "";
@@ -809,20 +829,14 @@ function LanguageAdd({ offered, added, nameOf, add }: { offered: string[]; /** a
     return { code, name: nameOf(code), native: native && native !== code ? native : "" };
   });
   const { suggested, rest } = langList(query.trim() ? rows : rows.filter((r) => !added.includes(r.code)), query, suggestLangs(offered, navigator.languages ?? []));
-  const flat = [...suggested, ...rest];
-  useEffect(() => {
-    if (!open) return;
-    const away = (e: MouseEvent) => !box.current?.contains(e.target as Node) && setOpen(false);
-    document.addEventListener("mousedown", away);
-    return () => document.removeEventListener("mousedown", away);
-  }, [open]);
+  const { current, previous, next } = langCursor([...suggested, ...rest], added, hi);
   useEffect(() => {
     list.current?.querySelector(".hi")?.scrollIntoView({ block: "nearest" });
-  }, [hi, open]);
+  }, [current?.code, query, open]);
   const close = () => {
     setOpen(false);
     setQuery("");
-    setHi(0);
+    setHi(undefined);
   };
   const pick = (r?: LangRow) => {
     if (!r || added.includes(r.code)) return;
@@ -832,44 +846,71 @@ function LanguageAdd({ offered, added, nameOf, add }: { offered: string[]; /** a
   const onKey = (e: React.KeyboardEvent) => {
     e.stopPropagation();
     if (e.key === "Escape") { e.preventDefault(); close(); }
-    else if (e.key === "ArrowDown") { e.preventDefault(); setHi((h) => Math.min(h + 1, flat.length - 1)); }
-    else if (e.key === "ArrowUp") { e.preventDefault(); setHi((h) => Math.max(h - 1, 0)); }
-    else if (e.key === "Enter") { e.preventDefault(); pick(flat[hi]); }
+    else if (e.key === "ArrowDown") { e.preventDefault(); setHi(next?.code); }
+    else if (e.key === "ArrowUp") { e.preventDefault(); setHi(previous?.code); }
+    else if (e.key === "Enter") { e.preventDefault(); pick(current); }
   };
-  const row = (r: LangRow, i: number) => (
-    <div key={r.code} role="option" aria-selected={i === hi} aria-disabled={added.includes(r.code) || undefined} className={`lang-opt ${i === hi ? "hi" : ""} ${added.includes(r.code) ? "added" : ""}`} onMouseEnter={() => setHi(i)} onMouseDown={(e) => { e.preventDefault(); pick(r); }}>
-      <span className="lang-name">{r.name}</span>
-      {added.includes(r.code) ? (
-        <span className="lang-native">
-          <I.check /> {tr("Added")}
-        </span>
-      ) : (
-        r.native && r.native.toLowerCase() !== r.name.toLowerCase() && <span className="lang-native">{r.native}</span>
-      )}
-    </div>
-  );
+  const optionId = (r: LangRow) => `${listId}-${r.code}`;
+  const row = (r: LangRow) => {
+    const disabled = added.includes(r.code);
+    return (
+      <div
+        key={r.code}
+        id={optionId(r)}
+        role="option"
+        aria-selected={r === current}
+        aria-disabled={disabled || undefined}
+        className={`lang-opt ${r === current ? "hi" : ""} ${disabled ? "added" : ""}`}
+        onMouseEnter={disabled ? undefined : () => setHi(r.code)}
+        onMouseDown={(e) => { e.preventDefault(); pick(r); }}
+      >
+        <span className="lang-name">{r.name}</span>
+        {disabled ? (
+          <span className="lang-native">
+            <I.check /> {tr("Added")}
+          </span>
+        ) : (
+          r.native && r.native.toLowerCase() !== r.name.toLowerCase() && <span className="lang-native">{r.native}</span>
+        )}
+      </div>
+    );
+  };
+  // shadcn's Popover: the card goes into a portal, so the settings box (which clips its corners) cannot cut it off;
+  // Radix keeps it on screen (above the button when there is no room below) and closes it on a click outside.
   return (
-    <div ref={box} className="lang-add">
-      <Button size="sm" onClick={() => (open ? close() : setOpen(true))} aria-expanded={open}>
-        <I.plus />
-        {tr("Add a language")}
-      </Button>
-      {open && (
-        <div className="lang-pop">
-          <div className="lang-search">
-            <I.search />
-            <input autoFocus value={query} placeholder={tr("Search languages")} aria-label={tr("Search languages")} role="combobox" aria-expanded="true" onChange={(e) => { setQuery(e.target.value); setHi(0); }} onKeyDown={onKey} />
-          </div>
-          <div ref={list} className="lang-list" role="listbox" aria-label={tr("Languages")}>
-            {suggested.length > 0 && <div className="lang-head">{tr("Suggested")}</div>}
-            {suggested.map((r, i) => row(r, i))}
-            {suggested.length > 0 && rest.length > 0 && <div className="lang-head">{tr("All languages")}</div>}
-            {rest.map((r, i) => row(r, i + suggested.length))}
-            {flat.length === 0 && <div className="lang-empty">{tr("No language matches “{q}”.", { q: query.trim() })}</div>}
-          </div>
+    <Popover open={open} onOpenChange={(o) => (o ? setOpen(true) : close())}>
+      <PopoverTrigger asChild>
+        <Button size="sm" aria-expanded={open}>
+          <I.plus />
+          {tr("Add a language")}
+        </Button>
+      </PopoverTrigger>
+      <PopoverContent className="lang-pop" align="end" aria-label={tr("Add a language")}>
+        <div className="lang-search">
+          <I.search />
+          <input
+            autoFocus
+            value={query}
+            placeholder={tr("Search languages")}
+            aria-label={tr("Search languages")}
+            role="combobox"
+            aria-expanded="true"
+            aria-controls={listId}
+            aria-activedescendant={current && optionId(current)}
+            aria-autocomplete="list"
+            onChange={(e) => { setQuery(e.target.value); setHi(undefined); }}
+            onKeyDown={onKey}
+          />
         </div>
-      )}
-    </div>
+        <div ref={list} id={listId} className="lang-list" role="listbox" aria-label={tr("Languages")}>
+          {suggested.length > 0 && <div className="lang-head">{tr("Suggested")}</div>}
+          {suggested.map(row)}
+          {suggested.length > 0 && rest.length > 0 && <div className="lang-head">{tr("All languages")}</div>}
+          {rest.map(row)}
+          {!suggested.length && !rest.length && <div className="lang-empty">{tr("No language matches “{q}”.", { q: query.trim() })}</div>}
+        </div>
+      </PopoverContent>
+    </Popover>
   );
 }
 

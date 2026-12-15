@@ -1,4 +1,5 @@
-import type { DoneWindow } from './issues.ts';
+import type { DoneWindow, TodoStyle } from './issues.ts';
+import type { ToolItem } from './toolitem.ts';
 import type { Reaction } from './reactions.ts';
 import type { DevServerList, DevServerStart } from './devservers.ts';
 import type { OptionDescriptor, Traits } from './modeloptions.ts';
@@ -56,13 +57,15 @@ export type Task = {
   /** An Inbox conversation's session the person wrote to: listed like any task (server/store.ts isHiddenTask). */
   listed?: boolean;
   /** Automatic model routing (server/modelroute.ts): on while set. */
-  route?: { pick: 'pending' | 'opus' | 'sonnet'; reason?: string; up?: boolean } | null;
+  route?: { pick: 'pending' | 'opus' | 'sonnet'; reason?: string; up?: boolean; /** this task's own Automatic mode (none: the person's setting) */ mode?: RouteMode } | null;
   id: string;
   title: string;
   prompt: string;
   brief?: string;
-  /** Pages the agent opened in the preview (server store.ts `previews`), newest first. */
-  previews?: { url: string; label: string; at: number }[];
+  /** Pages the agent opened in the local browser (server store.ts `localBrowserPages`), newest first.
+   *  `rev` grows when the agent opens the same page again or its file changes (server/previewwatch.ts): an open local browser
+   *  of it loads again. */
+  localBrowserPages?: { url: string; label: string; at: number; rev?: number }[];
   cwd: string;
   model: string;
   /** Provider id; missing = Claude. */
@@ -151,7 +154,7 @@ export type Task = {
   subagents?: Subagent[];
   /** Multiplayer: the person the task belongs to; absent in single-user mode. */
   owner?: string;
-  /** Multiplayer: a Bot its owner offered to someone on its team (server/handover.ts). */
+  /** Multiplayer: a task or Bot its owner offered to another person (server/handover.ts). */
   ownerOffer?: { to: string; from: string; at: number; taken?: boolean; bot?: boolean } | null;
   /** Multiplayer: people who follow a task a Bot started (its manager and team; server store.ts). */
   followers?: string[];
@@ -167,8 +170,6 @@ export type Task = {
   sideOf?: string | null;
   /** The nightly care task: its idle row stays out of Needs you and Working (web/view.ts quietAway). */
   quiet?: boolean;
-  /** How many agent mails led to this task. */
-  mailHop?: number;
 };
 export type CreatedBy = { kind: 'person'; person: string } | { kind: 'agent'; taskId: string } | { kind: 'workflow'; taskId: string };
 export type Subagent = {
@@ -195,6 +196,8 @@ export type Changes = { repo: boolean; files: { path: string; status: string }[]
 export type GitInfo = { branch: string | null; changed: number; ahead: number };
 export type Link = { label: string; url: string };
 export type SiteLoginRequest = { id: string; taskId: string; taskTitle: string; reason: string; sites: string[]; items: string[]; createdAt: number; kind?: 'card' | 'change' | 'secret'; amount?: string; onMac?: boolean; /** Why the computer could not show its Touch ID dialog (a 1Password rate limit, most often). */ macError?: string };
+/** A live access the person approved (server/liveaccess.ts LiveAccess): one row with End now. */
+export type LiveAccess = { kind: 'account' | 'login' | 'computer'; id: string; taskId: string; taskTitle: string; what: 'logins' | 'card' | 'key' | 'change' | 'read' | 'write' | 'computer'; name: string; scopes?: string[]; once?: boolean; amount?: string; until?: number; by?: 'phone' | 'mac' };
 /** An open approval only the iPhone can give (a protected account, an SMS code). */
 export type PhoneOnlyRequest = { id: string; kind: 'protected' | 'connector' | 'sms'; taskId: string; taskTitle: string; reason: string; what: string; createdAt: number };
 export type SiteLoginsPage =
@@ -212,10 +215,10 @@ export type PwSecrets = { username?: string; password?: string; otp?: string; no
  *  `store` where it is kept, `presence` how it asks; electron/devicekey.cjs). `trusted`: its approvals count now. */
 /** One of the person's computers set up for their vaults (any number; server/routes/passwords.ts). `mac`: its computer
  *  channel id (null for a key the server cannot place). */
-export type PwComputer = { publicKey: string; host: string; mac: string | null; online: boolean; linked: boolean; toShare: number; bound?: boolean; onlyHere?: number; platform?: "mac" | "windows" | "linux"; store?: "dpapi" | "keyring" | "file" | null; presence?: "hello" | "dialog" | null; trusted?: boolean; canBind?: boolean };
+export type PwComputer = { publicKey: string; host: string; mac: string | null; online: boolean; linked: boolean; toShare: number; bound?: boolean; onlyHere?: number; platform?: "mac" | "windows" | "linux"; store?: "dpapi" | "keyring" | "file" | null; presence?: "hello" | "dialog" | null; trusted?: boolean; canBind?: boolean; /** the request came from this computer */ here?: boolean; /** it still needs the one-time switch to the bound key (web/bindswitch.ts) */ switchKey?: boolean };
 /** A connected computer that can be set up now. */
 export type PwToSetUp = { mac: string; name: string; platform: "mac" | "windows" | "linux" };
-export type PwPage = { available: false } | { available: true; vaults: PwVault[]; formats: { id: string; label: string; how: string }[]; phone: boolean; computers?: PwComputer[]; toSetUp?: PwToSetUp[]; anyComputer?: boolean; connected: { slug: string; name: string; manager: string; tier: string; items: number | null }[] };
+export type PwPage = { available: false } | { available: true; vaults: PwVault[]; formats: { id: string; label: string; how: string }[]; phone: boolean; computers?: PwComputer[]; toSetUp?: PwToSetUp[]; anyComputer?: boolean; /** the server could tell which device asked (`here`) */ viewer?: boolean; connected: { slug: string; name: string; manager: string; tier: string; items: number | null }[] };
 export type PwPreview = { format: string; label: string; logins: number; cards: number; notes: number; skipped: number; warnings: string[]; folders: string[] };
 /** `where: 'mac'`: runs on the person's Mac over the Mac channel after their click (server mode). */
 export type Command = { label: string; command: string; cwd?: string; secret?: boolean; where?: 'mac'; action?: { name: string; args?: Record<string, string> } };
@@ -226,7 +229,7 @@ export type MacLogEntry = { at: number; taskId: string; taskTitle?: string; comm
 /** The Computer guard as the connected Mac says (its own setting, switched there with Touch ID): on, an iPhone paired, and
  *  whether this Mac can switch it (its Touch ID helper); null while the Mac is offline. */
 /** `live: false`: the Mac is offline and this is what it said last. */
-export type MacGuardState = { on: boolean; paired: boolean; live?: boolean; setOnMac: boolean; unpairQueued: boolean };
+export type MacGuardState = { on: boolean; paired: boolean; live?: boolean; setOnMac: boolean; unpairQueued: boolean; /** minutes one Touch ID approval on the computer lasts (0: one step) */ window?: number; /** the computer can change it (newer Taskdesk there) */ setWindow?: boolean };
 /** "Run on my Mac without asking" (commands, shell syntax, file writes, moves to the Mac). */
 export type MacAuto = { on: boolean };
 /** One of several paired Macs (server mode). */
@@ -279,6 +282,11 @@ export type ProviderAccountGrant = { id: string; source: string; owner: string; 
 export type ProviderStatus = {
   accountGrants?: ProviderAccountGrant[];
   accountOrder?: string[];
+  /** One provider per agent (server/routes/accounts.ts foldAccounts): an agent with more than one sign-in (Codex,
+   *  Antigravity) carries every account's own status, itself first, in the person's order, and their ids. A task's
+   *  `provider` may name one of them (provideraccount.ts providerOf). */
+  accounts?: ProviderStatus[];
+  accountIds?: string[];
   sharedFrom?: string;
   email?: string;
   emailReported?: boolean;
@@ -318,7 +326,7 @@ export type ProviderStatus = {
   limitedUntil?: number | null;
 };
 /** Fast metadata of a configured provider (GET /api/providers?fast=1), before its live status is checked. */
-export type ProviderStub = { id: string; kind: ProviderKind; name: string; agent?: string };
+export type ProviderStub = { id: string; kind: ProviderKind; name: string; agent?: string; /** The agent's accounts when it has more than one (`?fast=1`). */ accountIds?: string[] };
 /** One way a provider signs in (server/loginmethods.ts): a link from a sign-in command (browser), a one-time code
  *  (device), a command the person runs in the app terminal (terminal), or an API key typed into a field (key). */
 export type LoginMethod = { id: string; label: string; kind: 'terminal' | 'key' | 'browser' | 'device'; command?: string; keyName?: string; hint?: string; link?: string; /** The link came from the agent itself (ACP authMethods). */ linkFromAgent?: boolean };
@@ -384,8 +392,7 @@ export type IssueList = { issues: Issue[]; groups: IssueGroup[]; labels: IssueLa
 export type IssueFields = { title?: string; notes?: string; status?: IssueStatus; priority?: number; labels?: string[]; group?: string | null; assignee?: string | null; due?: string | null; remind?: number[]; order?: number; taskId?: string | null; tidy?: boolean };
 export type TodoFields = { text?: string; notes?: string; group?: string | null; due?: string | null; remind?: number[]; done?: boolean; taskId?: string | null };
 /** 'coordinator': the removed Coordinator session wrote it (old chats only). */
-export type UserBy = 'person' | 'orchestrator' | 'system' | 'agent' | 'coordinator';
-export type MailDelivery = 'live' | 'woke' | 'queued' | 'refused';
+export type UserBy = 'person' | 'orchestrator' | 'system' | 'coordinator';
 /** Where a user message sits in the Claude Code session (server/store.ts): set once it went in; `queued` while the agent has not read it. */
 export type SessionRef = { uuid?: string; parentUuid?: string | null; sessionId?: string; queued?: boolean; /** Send now was pressed: the agent's step is stopping, it reads this at once */ sendingNow?: boolean; /** web only: shown at once, the service does not have it yet */ local?: true; /** web only, with `local`: `sent` the service answered OK (its copy is on the way), `failed` it did not get through (Retry) (unsent.ts) */ sendState?: 'sent' | 'failed' };
 export type Act = 'split' | 'kept' | 'merge' | 'closed' | 'account' | 'provider' | 'place' | 'schedule' | 'unschedule' | 'remind' | 'unremind' | 'reminded' | 'archive' | 'unarchive' | 'reply' | 'stop' | 'resume' | 'rename' | 'access' | 'report' | 'priority' | 'page' | 'widget' | 'clipboard';
@@ -393,9 +400,10 @@ export type Act = 'split' | 'kept' | 'merge' | 'closed' | 'account' | 'provider'
 export type CardField = { label: string; placeholder?: string; value?: string; kind?: 'long' | 'code' };
 
 export type ChatEvent = { id: string; at: number; hidden?: 'rewound' | 'cancelled' | 'replaced'; /** emoji reactions (reactions.ts) */ reactions?: Reaction[] } & (
-  | ({ kind: 'user'; text: string; codexPosition?: { threadId: string; parentId?: string; turnId?: string }; by: UserBy; mode: 'wait' | 'continue'; person?: string; fromTask?: string; fromOwner?: string; hop?: number; explain?: boolean; /** a question on a card (server/cardqa.ts): the card shows it with its answer, the chat leaves the bubble out */ cardQ?: { card: string; stackCard?: string; q: string }; /** the turn it started only answered a question (server runner.ts): the done card stays open */ asks?: boolean; /** Taskdesk's note of a person's act that hands this task new work (a merge): moves on like the person's own message (dock.ts movesOn) */ handover?: boolean; /** a voice message (server/voice.ts): text is the typed part plus the transcript once ready */ voice?: VoiceMeta } & SessionRef)
+  | ({ kind: 'user'; text: string; codexPosition?: { threadId: string; parentId?: string; turnId?: string }; by: UserBy; mode: 'wait' | 'continue'; person?: string; explain?: boolean; /** a question on a card (server/cardqa.ts): the card shows it with its answer, the chat leaves the bubble out */ cardQ?: { card: string; stackCard?: string; q: string }; /** the turn it started only answered a question (server runner.ts): the done card stays open */ asks?: boolean; /** Taskdesk's note of a person's act that hands this task new work (a merge): moves on like the person's own message (dock.ts movesOn) */ handover?: boolean; /** a voice message (server/voice.ts): text is the typed part plus the transcript once ready */ voice?: VoiceMeta } & SessionRef)
   | { kind: 'assistant'; text: string }
-  | { kind: 'tool'; name: string; summary: string; input: string; result?: string; isError?: boolean; file?: string; added?: number; removed?: number }
+  /** act, label, labelKey, labelVars, labelSub, icon, source: the one item model the server sets (web/toolitem.ts). */
+  | ({ kind: 'tool'; name: string; summary: string; input: string; result?: string; isError?: boolean; file?: string; added?: number; removed?: number } & Partial<ToolItem>)
   /** A decision stack (server/stack.ts, web/stack.ts): many prepared decisions, one after the other. */
   | ({ kind: 'stack' } & StackData)
   | { kind: 'ask'; question: string; context?: string; options: Option[]; /** the person may tick several options (else one choice) */ multi?: boolean; /** more questions on the same card, one page each (multiask.ts) */ more?: { question: string; options: Option[]; multi?: boolean }[]; /** a small next-step box: one action and Not now (ask_user `offer`) */ offer?: boolean; /** the card asks for a written answer: a text field first, options below */ input?: { placeholder?: string }; /** a small form in the card: values only the person has (ask_user `fields`) */ fields?: CardField[]; links: Link[]; commands: Command[]; media?: string[]; /** questions on the options and their answers (server/cardqa.ts) */ qa?: CardQuestion[]; answered?: boolean; /** the orchestrator answered it, not the person: shows "Answered by Taskdesk" */ byOrchestrator?: boolean; /** server mode: a sign-in page for the server browser */ browser?: string; /** a passkey OK on a page of another site (server/approval.ts): opens in-app, closes by itself */ approval?: { url: string; label?: string; check?: string; done?: number; /** when the site's request ends (ms) */ expires?: number; /** when Taskdesk saw it end: the page has nothing to approve any more */ expired?: number }; /** a merge or split card: only its buttons answer it */ proposal?: { kind: 'merge' | 'split' | 'move' | 'mac' | 'budget' | 'bug' | 'takeover'; report?: string; /** split: the new task's title and brief */ title?: string; brief?: string; /** takeover: the person the Bot is offered to, and its owner (web/takeover.ts) */ to?: string; from?: string }; /** the agent closed it (close_question, a done report): why */ closed?: string; /** Mac commands approved but not done yet (by index) */ mac?: Record<number, { state: 'queued' | 'running'; by: string }> }
@@ -406,12 +414,11 @@ export type ChatEvent = { id: string; at: number; hidden?: 'rewound' | 'cancelle
   /** The session compacted: what the agent keeps of the conversation from now on (server/runner.ts). */
   | { kind: 'compact'; summary?: string; before: number; after?: number; trigger: 'manual' | 'auto' }
   /** Something done to the task without a chat message (server/activity.ts): a quiet one-line row. */
-  | { kind: 'activity'; act: Act; text: string; ref?: { id: string; title: string }; who?: string; url?: string; label?: string; where?: 'preview' | 'browser'; title?: string; html?: string; folded?: boolean; /** widget: the shape a whole page shows in (web/widget.ts) */ aspect?: '16:9' | '4:3' | '2:1' | '1:1' }
+  | { kind: 'activity'; act: Act; text: string; ref?: { id: string; title: string }; who?: string; url?: string; label?: string; where?: 'local-browser' | 'preview' | 'browser'; title?: string; html?: string; folded?: boolean; /** widget: the shape a whole page shows in (web/widget.ts) */ aspect?: '16:9' | '4:3' | '2:1' | '1:1' }
   | { kind: 'error'; text: string }
   /** The printed result of a slash command Taskdesk answers itself (/context, /status, /usage, /todos, /agents; server/slashout.ts). */
   | { kind: 'slash'; name: string; text: string }
   /** A message between two tasks' agents. Not rendered yet: the chat skips kinds it does not know. */
-  | { kind: 'mail'; dir: 'out' | 'in'; toTask: string; toOwner?: string; fromTask?: string; text: string; delivered: MailDelivery }
 );
 
 /**
@@ -438,7 +445,15 @@ export function isViewOnly() {
 
 const inFlightGets = new Map<string, Promise<unknown>>();
 
-async function call<T>(method: string, url: string, body?: unknown, timeoutMs?: number): Promise<T> {
+/**
+ * A send's Idempotency-Key (server/idempotency.ts, the same the phone apps send): made once per message, and the
+ * same again on Retry, so a send whose answer got lost (a proxy's 502, a dropped connection) never runs twice (#2979).
+ */
+export const sendKey = () => `web-${Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, '0')).join('')}`;
+/** A new task's key: from its id, the same on every try (the phone apps' `new-task:<id>`, #2973). */
+export const newTaskKey = (id: string) => `new-task:${id}`;
+
+async function call<T>(method: string, url: string, body?: unknown, timeoutMs?: number, key?: string): Promise<T> {
   if (method !== 'GET' && viewOnly) throw new Error(VIEW_ONLY);
   // Coalesce identical concurrent GET requests (e.g. startup calls to /api/settings, /api/setup, /api/account)
   // so they share one HTTP round-trip instead of saturating the browser's connection pool.
@@ -449,7 +464,7 @@ async function call<T>(method: string, url: string, body?: unknown, timeoutMs?: 
   const run = (async () => {
     const res = await fetch(url, {
       method,
-      headers: { 'x-taskdesk': '1', ...(body ? { 'content-type': 'application/json' } : {}) },
+      headers: { 'x-taskdesk': '1', ...(body ? { 'content-type': 'application/json' } : {}), ...(key ? { 'idempotency-key': key } : {}) },
       body: body ? JSON.stringify(body) : undefined,
       ...(timeoutMs ? { signal: AbortSignal.timeout(timeoutMs) } : {}),
     });
@@ -479,6 +494,23 @@ async function call<T>(method: string, url: string, body?: unknown, timeoutMs?: 
 /** A GET that answers with a list: anything else throws (lists.ts). */
 /** How long a chat's load may take before it counts as failed (#1322). */
 export const EVENTS_TIMEOUT_MS = 20_000;
+
+/** A chat or a page of it as the events route answers it; `version` only from a service that has versions. */
+/** `from`: the oldest event of the page's own run (the `before` of the next older page; cards it brought along are older). */
+export type EventsPage = { events: ChatEvent[]; older: number; version?: string; from?: string };
+/** An answer to `eventsSince`. */
+export type EventsDelta = { events: ChatEvent[]; removed: string[]; version?: string } | { reset: true; version?: string } | { whole: ChatEvent[] };
+function pageOf(v: unknown): EventsPage {
+  // A service from before pages sends the whole chat as a list.
+  if (Array.isArray(v)) return { events: asList<ChatEvent>(v, 'chat events'), older: 0 };
+  const o = (v ?? {}) as { events?: unknown; older?: unknown; version?: unknown; from?: unknown };
+  return {
+    events: asList<ChatEvent>(o.events, 'chat events'),
+    older: typeof o.older === 'number' ? o.older : 0,
+    ...(typeof o.version === 'string' ? { version: o.version } : {}),
+    ...(typeof o.from === 'string' ? { from: o.from } : {}),
+  };
+}
 
 function list<T>(url: string, what: string): Promise<T[]> {
   return call<unknown>('GET', url).then((v) => asList<T>(v, what));
@@ -615,10 +647,10 @@ export type SetupItemView = {
   at?: number;
 };
 /** A Bot's settings (server/bots.ts). `level`: 0 watch and tell, 1 propose, 2 merge on green, 3 deploy. */
-/** `budget`: USD a month of real company spend (domains, mailboxes, tools), not Claude use; `spends`: what it paid. */
+/** `budget`: USD a month of real company spend (domains, mailboxes, tools), not AI use; `spends`: what it paid. */
 export type Bot = { name: string; face: string; job: string; budget: number; level: 0 | 1 | 2 | 3; dir: string; /** The company it works for; All Bots and the sidebar group by it. */ company?: string; /** Its team in the org, "Engineering / Platform" for a subteam; All Bots shows a company as a tree of teams. */ unit?: string; since: number; metric?: { text: string; at: number } | null; spends?: { at: number; usd: number; what: string }[]; /** Multiplayer: the other people on its team, who it asks (default the owner), and whether it asks everyone on the team. */ team?: string[]; manager?: string | null; notify?: 'manager' | 'team' };
 /** One row of GET /api/bots. */
-export type BotStats = { id: string; title: string; bot: Bot; spent: number; budget: number; budgetState: 'ok' | 'near' | 'over'; /** Claude use this week, information only */ aiCost: number; shipped: number; tally?: { checks: number; runs: number; quiet: number }; lastWake: number | null; nextWake: number | null; needsYou: boolean; stuck: { why: string; since: number } | null; working: boolean; status: Status; /** Taskdesk's fixed Bots: the personal assistant (`whatsapp`, the messenger chat) and the Inbox manager (`inbox`). */ channel?: 'whatsapp' | 'inbox'; wa?: AssistantInfo; ib?: ManagerInfo };
+export type BotStats = { id: string; title: string; bot: Bot; spent: number; budget: number; budgetState: 'ok' | 'near' | 'over'; /** AI use this week, information only */ aiCost: number; shipped: number; tally?: { checks: number; runs: number; quiet: number }; lastWake: number | null; nextWake: number | null; needsYou: boolean; stuck: { why: string; since: number } | null; working: boolean; status: Status; /** Taskdesk's fixed Bots: the personal assistant (`whatsapp`, the messenger chat) and the Inbox manager (`inbox`). */ channel?: 'whatsapp' | 'inbox'; wa?: AssistantInfo; ib?: ManagerInfo };
 /** `via`: the messengers the chat is linked on ("WhatsApp", "Telegram"); `state` and `number` are WhatsApp's. */
 export type ManagerInfo = { on: boolean; looked: number; archived: number; drafts: number; needs: number; waiting: number; lastAt: number | null };
 export type AssistantInfo = { linked: boolean; via?: string[]; state: string; number: string | null; allowed: number; guests: number; fromYou: number; fromAssistant: number; lastAt: number | null; routines: { cron: string; what: string; nextRunAt: number | null; paused: boolean }[] };
@@ -665,7 +697,7 @@ const rawApi = {
   speechKey: (provider: SpeechCloudId, value: string, url?: string) => call<{ hasKey: boolean }>('POST', '/api/speech/key', { provider, value, ...(url ? { url } : {}) }),
   speechOpenRouterModels: () => call<{ models: { id: string; name: string }[] }>('GET', '/api/speech/openrouter-models'),
   speechTest,
-  replyVoice: (id: string, text: string, mode: 'wait' | 'continue', askId: string | undefined, voice: string, asText = false) => call('POST', `/api/tasks/${id}/reply`, { text, mode, askId, voice, ...(asText ? { voiceText: true } : {}) }, SEND_TIMEOUT_MS),
+  replyVoice: (id: string, text: string, mode: 'wait' | 'continue', askId: string | undefined, voice: string, asText = false, key?: string) => call('POST', `/api/tasks/${id}/reply`, { text, mode, askId, voice, ...(asText ? { voiceText: true } : {}) }, SEND_TIMEOUT_MS, key),
   /** A recording's text for the reply box (dictation, web/voicetext.ts): waits up to 50 s on the service. */
   voiceText: (rec: string) => call<{ state: VoiceMeta['state']; text: string; error?: string }>('GET', `/api/voice/${encodeURIComponent(rec)}/text`, undefined, 70_000),
   /** "Transcribe again" on a voice message whose transcription failed (`event`: its chat row). */
@@ -721,13 +753,24 @@ const rawApi = {
   setComputerChannel: (channel: UpdateChannel, mac: string) => call<{ ok: true; channel: UpdateChannel }>('POST', '/api/mac/update-channel', { channel, mac }),
   // A chat that hangs (a dead connection after sleep or a network change) must end, so the next load can run (#1322).
   events: (id: string) => call<unknown>('GET', `/api/tasks/${id}/events`, undefined, EVENTS_TIMEOUT_MS).then((v) => asList<ChatEvent>(v, 'chat events')),
+  /** The whole chat with its version (store.ts eventsVersion), the base of a later `eventsSince`. A service from before
+   *  versions sends a plain list: no version then. */
+  eventsFull: (id: string) => call<unknown>('GET', `/api/tasks/${id}/events?v=1`, undefined, EVENTS_TIMEOUT_MS).then((v) => pageOf(v)),
   /** Only the chat's end, for loading a chat ahead (web/chattail.ts); `older` > 0: the whole chat is longer. */
-  eventsTail: (id: string, n: number) =>
-    call<unknown>('GET', `/api/tasks/${id}/events?tail=${n}`, undefined, EVENTS_TIMEOUT_MS).then((v) => {
-      // A service from before `tail` sends the whole chat as a list.
-      if (Array.isArray(v)) return { events: asList<ChatEvent>(v, 'chat events'), older: 0 };
-      const o = (v ?? {}) as { events?: unknown; older?: unknown };
-      return { events: asList<ChatEvent>(o.events, 'chat events'), older: typeof o.older === 'number' ? o.older : 0 };
+  eventsTail: (id: string, n: number) => call<unknown>('GET', `/api/tasks/${id}/events?tail=${n}`, undefined, EVENTS_TIMEOUT_MS).then((v) => pageOf(v)),
+  /** The `n` events before `before` (an event id), the next older page of a chat loaded in part (scrolling up). */
+  eventsBefore: (id: string, before: string, n: number) =>
+    call<unknown>('GET', `/api/tasks/${id}/events?limit=${n}&before=${encodeURIComponent(before)}`, undefined, EVENTS_TIMEOUT_MS).then((v) => pageOf(v)),
+  /** What changed in a chat after `version` (a reconnect): the new and changed events, the ids of the ones hidden since.
+   *  `reset`: the version is not the service's (it restarted): load the chat again. A service from before deltas sends
+   *  the whole chat: `whole`. */
+  eventsSince: (id: string, version: string) =>
+    call<unknown>('GET', `/api/tasks/${id}/events?since=${encodeURIComponent(version)}`, undefined, EVENTS_TIMEOUT_MS).then((v): EventsDelta => {
+      if (Array.isArray(v)) return { whole: asList<ChatEvent>(v, 'chat events') };
+      const o = (v ?? {}) as { events?: unknown; removed?: unknown; version?: unknown; reset?: unknown };
+      const version = typeof o.version === 'string' ? o.version : undefined;
+      if (o.reset) return { reset: true, version };
+      return { events: asList<ChatEvent>(o.events, 'chat events'), removed: Array.isArray(o.removed) ? o.removed.filter((x): x is string => typeof x === 'string') : [], version };
     }),
   /** Export as Markdown: the server renders the chat (web/exportmd.ts) and this saves it as a .md file. */
   exportMarkdown: async (id: string) => {
@@ -752,7 +795,7 @@ const rawApi = {
   info: (id: string) => call<GitInfo>('GET', `/api/tasks/${id}/info`),
   // Dev servers of the task's .taskdesk/launch.json (server/devservers.ts, docs/devservers.md): Taskdesk runs them.
   devServers: (id: string) => call<DevServerList>('GET', `/api/tasks/${id}/devservers`),
-  /** Whether a site may show in the preview's frame (server/framecheck.ts). */
+  /** Whether a site may show in the local browser's frame (server/framecheck.ts). */
   frameCheck: (url: string) => call<{ ok: boolean }>('GET', `/api/frame-check?url=${encodeURIComponent(url)}`),
   devServerStart: (id: string, name: string) => call<DevServerStart>('POST', `/api/tasks/${id}/devservers/${encodeURIComponent(name)}/start`, {}, 60_000),
   devServerRestart: (id: string, name: string) => call<DevServerStart>('POST', `/api/tasks/${id}/devservers/${encodeURIComponent(name)}/restart`, {}, 60_000),
@@ -814,6 +857,7 @@ const rawApi = {
   setPriority: (id: string, on: boolean, minutes?: number) => call<{ ok: boolean; priority: Priority | null }>('POST', `/api/tasks/${id}/priority`, { on, ...(minutes ? { minutes } : {}) }),
   // The task's whole set of model options (web/modeloptions.ts); {} = the model's defaults. `was`: the picks before,
   // only for Undo (undoapi.ts); the service does not read it.
+  setRouteMode: (id: string, mode: RouteMode, _was?: RouteMode) => call<{ ok: boolean; mode: RouteMode }>('POST', `/api/tasks/${id}/route-mode`, { mode }),
   setTraits: (id: string, traits: Traits, _was?: Traits) => call<{ ok: boolean; traits: Traits | null }>('POST', `/api/tasks/${id}/traits`, { traits }),
   setContext: (id: string, window: 'full' | 'default') => call<{ ok: boolean; contextWindow: number | null }>('POST', `/api/tasks/${id}/context`, { window }),
   /** Compact the session now (Claude Code's /compact, ⇧C): the agent summarizes the conversation and goes on from it. */
@@ -824,12 +868,13 @@ const rawApi = {
   clear: (id: string) => call<{ ok: boolean; already?: boolean }>('POST', `/api/tasks/${id}/clear`, {}),
   /** A task that waits for room starts on this server now (server/placement.ts). */
   startNow: (id: string) => call<{ ok: boolean }>('POST', `/api/tasks/${id}/start-now`, {}),
-  create: (body: { prompt: string; cwd: string; model: string; projectId?: string; provider?: string; place?: string; id?: string; incognito?: boolean; voice?: string; /** the voice is dictated text sent before it was ready (a plain message) */ voiceText?: boolean; /** repeat on this schedule (web/repeat.ts); the first run is now */ repeat?: { cron: string; about?: string }; /** the model's options (web/modeloptions.ts) */ traits?: Traits }) => call<Task>('POST', '/api/tasks', body),
+  create: (body: { prompt: string; cwd: string; model: string; projectId?: string; provider?: string; place?: string; id?: string; incognito?: boolean; voice?: string; /** the voice is dictated text sent before it was ready (a plain message) */ voiceText?: boolean; /** repeat on this schedule (web/repeat.ts); the first run is now */ repeat?: { cron: string; about?: string }; /** the model's options (web/modeloptions.ts) */ traits?: Traits }) => call<Task>('POST', '/api/tasks', body, undefined, body.id ? newTaskKey(body.id) : undefined),
   /** Hands a to-do to a new task: an own one (`id`) or one of a done card (`task` + `index`). The agent does it and ticks it. */
   todoTask: (todo: { id: string } | { task: string; index: number }, note?: string) => call<Task>('POST', '/api/tasks', { todo, ...(note?.trim() ? { prompt: note.trim() } : {}) }),
   /** `note`: the person's own text along with a picked option ("option + note", docs/cards.md). */
   // The service answers a reply at once: one that hangs (a restart, a dead connection) counts as not sent (unsent.ts).
-  reply: (id: string, text: string, mode: 'wait' | 'continue', askId?: string, note?: string) => call('POST', `/api/tasks/${id}/reply`, { text, mode, askId, ...(note?.trim() ? { note } : {}) }, SEND_TIMEOUT_MS),
+  // `key`: the message's Idempotency-Key (sendKey), the same on Retry.
+  reply: (id: string, text: string, mode: 'wait' | 'continue', askId?: string, note?: string, key?: string) => call('POST', `/api/tasks/${id}/reply`, { text, mode, askId, ...(note?.trim() ? { note } : {}) }, SEND_TIMEOUT_MS, key),
   /** A bug report card's option (docs/bug-reports.md): `open: 'report'` asks the client to open its report dialog. */
   replyBugCard: (id: string, text: string, askId: string, client: unknown) => call<{ ok?: boolean; open?: 'report' | 'github'; newTaskId?: string; report?: string | { id: string; status: string } }>('POST', `/api/tasks/${id}/reply`, { text, mode: 'continue', askId, client }),
   bugReports: () => call<{ sending: boolean; offers: boolean; reports: BugReportRow[]; repo?: string; github?: string | null }>('GET', '/api/bug-reports'),
@@ -858,6 +903,7 @@ const rawApi = {
   /** A decision stack: the person's pick of an option on a card (`rev`: the version they saw), and its undo. */
   stackPick: (id: string, stack: string, card: string, option: number, rev: number, opts: { note?: string; skip?: number[] } = {}) => call('POST', `/api/tasks/${id}/stack-pick`, { stack, card, option, rev, ...opts }),
   stackUndo: (id: string, stack: string, card: string) => call('POST', `/api/tasks/${id}/stack-undo`, { stack, card }),
+  stackClose: (id: string, stack: string, reopen?: boolean) => call('POST', `/api/tasks/${id}/stack-close`, { stack, ...(reopen ? { reopen: true } : {}) }),
   account: () => call<AccountInfo>('GET', '/api/account'),
   // `tz`: the activity row names the time in the zone the person saw it in (routes/tasks.ts remindLabel).
   remind: (id: string, until: number, from?: RemindFrom) => call('POST', `/api/tasks/${id}/remind`, { until, ...from, tz: Intl.DateTimeFormat().resolvedOptions().timeZone }),
@@ -879,6 +925,8 @@ const rawApi = {
   /** Make a task a Bot or change it (only the fields given): name, face (emoji), job, budget (USD a month of company spend, 0 = every payment is a card),
    *  level (0 watch and tell, 1 propose, 2 merge on green, 3 deploy), metric (the Bot's own status line). */
   setBot: (id: string, bot: { name?: string; face?: string; job?: string; company?: string; unit?: string; budget?: number; level?: number; metric?: string; team?: string[]; manager?: string | null; notify?: 'manager' | 'team'; owner?: string }) => call<{ ok: boolean; bot: Bot }>('POST', `/api/tasks/${id}/bot`, bot),
+  /** Offer a task or Bot to another person, or take an outstanding offer back by choosing its current owner. */
+  handoverTask: (id: string, to: string) => call<{ ok: boolean; offered: string | null }>('POST', `/api/tasks/${id}/handover`, { to }),
   /** The task is no longer a Bot (its workflow stays). */
   takeBot: (id: string, no = false) => call<{ ok: boolean; waits?: boolean }>('POST', `/api/tasks/${id}/take-bot`, no ? { no: true } : {}),
   endBot: (id: string) => call<{ ok: boolean }>('POST', `/api/tasks/${id}/bot`, { off: true }),
@@ -898,7 +946,7 @@ const rawApi = {
   setWork: (id: string, item: { id?: string; title?: string; status?: WorkStatus; note?: string; from?: string; url?: string; remove?: boolean }) => call<{ ok: boolean; item: WorkItem | null }>('POST', `/api/tasks/${id}/work`, item),
   /** One plain sentence on what a scheduled job checks or does. */
   aboutJob: (id: string, jobId: string, about: string) => call('POST', `/api/tasks/${id}/name-job`, { jobId, about }),
-  next: (id: string, index: number, note?: string) => call<{ ok: boolean; newTaskId?: string }>('POST', `/api/tasks/${id}/next`, { index, ...(note?.trim() ? { note } : {}) }),
+  next: (id: string, index: number, note?: string, key?: string) => call<{ ok: boolean; newTaskId?: string }>('POST', `/api/tasks/${id}/next`, { index, ...(note?.trim() ? { note } : {}) }, undefined, key),
   /** Several next steps at once: the "here" ones go to this task as one message, each "new" one starts its own task. */
   nextMany: (id: string, indices: number[], note?: string) => call<{ ok: boolean; newTaskIds?: string[]; archived?: boolean }>('POST', `/api/tasks/${id}/next`, { indices, ...(note?.trim() ? { note } : {}) }),
   todo: (id: string, index: number, done: boolean) => call<{ ok: boolean }>('POST', `/api/tasks/${id}/todo`, { index, done }),
@@ -1001,6 +1049,8 @@ const rawApi = {
   siteLoginsRemove: (slug: string) => call<{ ok: boolean }>('POST', '/api/site-logins/remove', { slug }),
   /** Taskdesk's own vaults (Settings › Passwords and keys). */
   passwords: () => call<PwPage>('GET', '/api/passwords'),
+  /** The one-time switch of a computer to the bound key (web/bindswitch.ts); `available: false` without a server. */
+  passwordSwitch: () => call<{ available?: false; phone?: boolean; viewer?: boolean; computers?: PwComputer[] }>('GET', '/api/passwords/switch'),
   // Settings › Passwords and keys › Keys (server/routes/secrets.ts, docs/secrets.md): never a value but from reveal.
   secrets: () => call<SecretsPage>('GET', '/api/secrets'),
   secretsNeeds: () => call<SecretsNeeds>('GET', '/api/secrets/needs'),
@@ -1074,6 +1124,10 @@ const rawApi = {
   siteLoginsSync: (vault?: string) => call<{ asked: string[]; mac: boolean }>('POST', '/api/site-logins/sync', vault ? { vault } : {}),
   siteLoginsDeny: (id: string) => call<{ ok: boolean }>('POST', '/api/site-logins/deny', { id }),
   siteLoginsAskPhone: (id: string) => call<{ ok: boolean; sent: number }>('POST', '/api/site-logins/ask-phone', { id }),
+  /** What the person approved that still runs (server/liveaccess.ts): protected accounts, website logins, the computer. */
+  approvalsLive: () => call<{ live: LiveAccess[] }>('GET', '/api/approvals/live'),
+  /** End now: ends one live access (only the person's own click; agents are refused). */
+  approvalsEnd: (kind: LiveAccess['kind'], id: string) => call<{ ok: boolean; live: LiveAccess[] }>('POST', '/api/approvals/end', { kind, id }),
   macPairing: (allow: boolean, mac?: string) => call<MacPage>('POST', '/api/mac/pairing', { allow, ...(mac ? { mac } : {}) }),
   macUnpair: (mac?: string) => call<MacPage>('POST', '/api/mac/unpair', mac ? { mac } : {}),
   macForgetRefused: (mac: string) => call<MacPage>('POST', '/api/mac/refused/forget', { mac }),
@@ -1087,6 +1141,7 @@ const rawApi = {
   cuaGrant: () => call<CuaPermissions>('POST', '/api/mac-permissions/cua', {}),
   macGuard: (on: boolean) => call<{ ok: boolean; guard: MacGuardState | null }>('POST', '/api/mac/guard', { on }),
   /** Forget the paired iPhone on the Mac (Touch ID there). */
+  macGuardWindow: (minutes: number) => call<{ ok: boolean; guard: MacGuardState | null }>('POST', '/api/mac/guard/window', { minutes }),
   macGuardForget: () => call<{ ok: boolean; guard: MacGuardState | null }>('POST', '/api/mac/guard/forget', {}),
   terminal: (id: string) => call<{ terminalId: string }>('POST', `/api/tasks/${id}/terminal`, {}),
   setup: () => call<SetupInfo>('GET', '/api/setup'),
@@ -1131,7 +1186,7 @@ const rawApi = {
   webPushSubscribe: (subscription: PushSubscriptionJSON, name: string) => call<{ ok: true }>('POST', '/api/webpush', { subscription, name }),
   webPushRemove: (endpoint: string) => call<{ ok: true }>('POST', '/api/webpush/remove', { endpoint }),
   webPushTest: (endpoint: string) => call<{ ok: boolean; status: number }>('POST', '/api/webpush/test', { endpoint }),
-  saveSettings: (body: { defaultFolder?: string | null; name?: string; onboarded?: boolean; keepAwake?: boolean; awakeServer?: boolean; awakeComputerUse?: boolean; onlyMine?: boolean; sameTask?: boolean; quietFyi?: boolean; smartOrder?: boolean; namesInAppLanguage?: boolean; bringToFront?: boolean; routeMode?: RouteMode; bots?: boolean; appsBoxClosed?: boolean; voice?: boolean; useMac?: UseMac; macTasks?: number | null; captchaOnComputer?: boolean; memory?: MemoryMode; language?: Language; fullContext?: boolean; sidebar?: Sidebar; features?: FeatureSettings; fallback?: Partial<Fallback>; doneWindow?: DoneWindow }) => call<Settings>('POST', '/api/settings', body),
+  saveSettings: (body: { defaultFolder?: string | null; name?: string; onboarded?: boolean; keepAwake?: boolean; awakeServer?: boolean; awakeComputerUse?: boolean; onlyMine?: boolean; sameTask?: boolean; quietFyi?: boolean; smartOrder?: boolean; namesInAppLanguage?: boolean; bringToFront?: boolean; routeMode?: RouteMode; bots?: boolean; appsBoxClosed?: boolean; voice?: boolean; useMac?: UseMac; macTasks?: number | null; captchaOnComputer?: boolean; memory?: MemoryMode; language?: Language; fullContext?: boolean; sidebar?: Sidebar; features?: FeatureSettings; fallback?: Partial<Fallback>; doneWindow?: DoneWindow; todoStyle?: TodoStyle }) => call<Settings>('POST', '/api/settings', body),
   /** Taskdesk memory (server/memory.ts, docs/memory.md): the person's one store every engine shares. */
   memory: () => call<MemoryState>('GET', '/api/memory'),
   /** "Bring in sessions" (server/sessionimport.ts): the person's sessions from outside Taskdesk, and taking them over. */
@@ -1213,7 +1268,9 @@ const rawApi = {
   mobilePair: () => call<{ url?: string; host?: string; port?: number; mesh?: boolean }>('GET', '/api/mobile/pair'),
   // The Taskdesk network (server/mesh.ts): my devices, and a one-time invite link for a new one (the person only).
   mesh: () => call<{ on: boolean; control: string | null; devices: MeshDevice[] }>('GET', '/api/mesh'),
-  meshJoin: (kind: 'desktop' | 'phone') => call<{ code: string; control: string; target: string; expires: string }>('POST', '/api/mesh/join', { kind }),
+  meshJoin: (kind: 'desktop' | 'phone') => call<{ code: string; control: string; target: string; expires: string; short?: { address: string; code: string }; shortPort?: number }>('POST', '/api/mesh/join', { kind }),
+  /** The typed phone code goes (the box that showed it closed). */
+  meshJoinDrop: () => call<{ ok: boolean }>('DELETE', '/api/mesh/join'),
   // Adding people to a shared server (server/addperson.ts): an admin's own click; root does it (scripts/server/people-request.sh).
   peopleAdmin: () => call<PeopleAdmin>('GET', '/api/people-admin'),
   addPerson: (body: { name: string; login?: string; admin?: boolean }) => call<{ rid: string; id: string }>('POST', '/api/people-admin', body),
@@ -1228,8 +1285,8 @@ const rawApi = {
   // Published pages (server/publish.ts, like Conductor's Publish): a widget page made public by the person's click.
   published: (taskId: string) => call<{ available: boolean; pages: PublishedPage[] }>('GET', `/api/tasks/${taskId}/published`),
   publish: (taskId: string, event: string) => call<PublishedPage & { version: number; added: boolean }>('POST', `/api/tasks/${taskId}/publish`, { event }),
-  /** A widget page's preview address (server/widgetpreview.ts), for its Open in preview button. */
-  widgetPreview: (taskId: string, event: string) => call<{ url: string }>('POST', `/api/tasks/${taskId}/widget-preview`, { event }),
+  /** A widget page's preview address (server/widgetpreview.ts), for its Open in the local browser button. */
+  widgetLocalBrowser: (taskId: string, event: string) => call<{ url: string }>('POST', `/api/tasks/${taskId}/widget-local-browser`, { event }),
   unpublish: (key: string) => call<{ ok: boolean }>('DELETE', `/api/published/${encodeURIComponent(key)}`),
   // Multiplayer: my logins (connector sign-ins and stored keys, names only) from any device.
   logins: () => call<LoginsPage>('GET', '/api/logins'),
@@ -1365,8 +1422,8 @@ export type UsagePlanList = { list: { id: string; name: string; monthly: number 
 export type UsageProvider = { kind: string; label: string; paidAs: 'subscription' | 'perUse' | 'mixed' | 'local'; cost: number; perUse: number; subscriptions: number; share: number; calls: number; value: number };
 
 export type UsageBreakdown = {
-  perDay: { day: string; cost: number; byProvider: Record<string, number> }[];
-  perPerson: { id: string; label: string; cost: number; share: number }[];
+  perDay: { day: string; cost: number; byProvider: Record<string, number>; /** the same work per person (servers before 2026-12-14 send none) */ byPerson?: Record<string, number>; /** each person's tokens that day */ tokensByPerson?: Record<string, number> }[];
+  perPerson: { id: string; label: string; cost: number; share: number; /** all their tokens in the period */ tokens?: number }[];
   perTask: { id: string; label: string; person?: string; cost: number; share: number }[];
   work: number;
 };
@@ -1391,6 +1448,7 @@ export type UsageSummary = UsageBreakdown & {
   providers: UsageProvider[];
   actual?: UsageBreakdown;
   plansPending?: boolean;
+  /** ACP agents (Kiro, Cursor, …) tasks ran on in the period: they report no usage, so they are not counted. */
   otherAgents: string[];
 };
 export type UsageCap = { fiveHour?: number | null; sevenDay?: number | null };
@@ -1436,7 +1494,7 @@ export type BrowserStatus = {
 export type SiteInfo = { site: string; cookies: number; blocked: string | null };
 export type MacBrowserStatus = { profile: string; running: boolean; server: string; /** The desktop app shows a server: an empty address sends there. */ appServer?: boolean; ssh: string; passkeyProfile: string; passkeySites: string[]; passkeyRelayPort: number; share: { on: boolean; until: number | null; target: string | null; error: string | null } };
 export type ChromeBridgeClaim = { tabId?: number; targetId?: string; title?: string; url?: string; cid: number; label: string; since: number };
-export type ChromeBridgeStatus = { connected: boolean; version: string; extensionVersion: string; connectedAt: number | null; tabCount: number | null; clients: number; claims: ChromeBridgeClaim[]; hasToken: boolean; macOnline: boolean; dir: string; serverUrl: string; storeUrl?: string; storeVersion?: string };
+export type ChromeBridgeStatus = { connected: boolean; version: string; extensionVersion: string; extensionId?: string; legacyExtension?: boolean; connectedAt: number | null; tabCount: number | null; clients: number; claims: ChromeBridgeClaim[]; hasToken: boolean; macOnline: boolean; dir: string; serverUrl: string; storeUrl?: string; storeVersion?: string; storeChannel?: "stable" | "beta" };
 /** A one-time connect code for the Chrome extension (10 minutes, single use); connectUrl only once the store id is known. */
 export type ChromeBridgeOffer = { code: string; expiresAt: number; server: string; pasteCode: string; connectUrl: string; storeUrl: string };
 
@@ -1473,7 +1531,7 @@ export type Fallback = { by: 'order' | 'room'; order: string[] };
 export type KeybindingList = { keybindings: Record<string, string>; actions: { id: string; group: string; label: string; note?: string; default: string[]; keys: string[]; changed: boolean; fixed?: string; clashes: string[] }[] };
 /** A text an agent put into the person's clipboard (server/clipboard.ts). */
 export type Clip = { id: string; text: string; note: string; taskId: string; title?: string };
-export type Settings = { clipboard?: boolean; /** where new tasks with the Automatic folder start when the prompt names no project (`~/…`; server/folderpick.ts) */ defaultFolder?: string | null; fallback?: Fallback; /** the person's time zone as their app reported it (server/cronzone.ts) */ timeZone?: string | null; name: string; onboardedAt: number | null; use: Use; keepAwake: boolean; awakeServer?: boolean; awakeComputerUse?: boolean; useMac?: UseMac; macTasks?: number | null; captchaOnComputer?: boolean; memory?: MemoryMode; onlyMine?: boolean; sameTask?: boolean; quietFyi?: boolean; smartOrder?: boolean; namesInAppLanguage?: boolean; bringToFront?: boolean; routeMode?: RouteMode; bots?: boolean; appsBoxClosed?: boolean; voice?: boolean; language?: Language; fullContext?: boolean; sidebar?: Sidebar; features?: FeatureSettings; gitSeen?: boolean; favorites?: Favorite[]; /** how long done to-dos stay on the board (web/issues.ts) */ doneWindow?: DoneWindow; /** the person's own keys: action id → key text, "" no key (web/keymap.ts) */ keybindings?: Record<string, string> };
+export type Settings = { clipboard?: boolean; /** where new tasks with the Automatic folder start when the prompt names no project (`~/…`; server/folderpick.ts) */ defaultFolder?: string | null; fallback?: Fallback; /** the person's time zone as their app reported it (server/cronzone.ts) */ timeZone?: string | null; name: string; onboardedAt: number | null; use: Use; keepAwake: boolean; awakeServer?: boolean; awakeComputerUse?: boolean; useMac?: UseMac; macTasks?: number | null; captchaOnComputer?: boolean; memory?: MemoryMode; onlyMine?: boolean; sameTask?: boolean; quietFyi?: boolean; smartOrder?: boolean; namesInAppLanguage?: boolean; bringToFront?: boolean; routeMode?: RouteMode; bots?: boolean; appsBoxClosed?: boolean; voice?: boolean; language?: Language; fullContext?: boolean; sidebar?: Sidebar; features?: FeatureSettings; gitSeen?: boolean; favorites?: Favorite[]; /** how long done to-dos stay on the board (web/issues.ts) */ doneWindow?: DoneWindow; /** the To-dos page: simple checklist or advanced (web/issues.ts) */ todoStyle?: TodoStyle; /** the person's own keys: action id → key text, "" no key (web/keymap.ts) */ keybindings?: Record<string, string> };
 /** A model the person starred in the model picker (server/settings.ts Favorite). */
 export type Favorite = { provider: string; model: string };
 export type ProjectFile = { id: string; name: string };
@@ -1568,7 +1626,7 @@ export type RewindPreview = { files: FilesPreview; conversation: { ok: boolean; 
 
 export type SensitiveSites = { sites: string[]; canEditSites: boolean };
 
-export type WhatsAppStatus = { available: boolean; state: 'off' | 'linking' | 'connecting' | 'connected'; number: string | null; allow: string[]; taskId: string | null; notes: string; line?: string | null; qr?: string; qrFile?: string; code?: string; error?: string };
+export type WhatsAppStatus = { available: boolean; state: 'off' | 'linking' | 'connecting' | 'connected'; number: string | null; allow: string[]; taskId: string | null; notes: string; line?: string | null; qr?: string; qrText?: string; qrFile?: string; code?: string; error?: string };
 /** GET /api/whatsapp: the cheap state (sidebar, setup checklist); the own number masked. */
 /** The messengers of the assistant chat (server/channels.ts). */
 export type ChannelId = 'whatsapp' | 'telegram' | 'slack' | 'discord' | 'email' | 'imessage';

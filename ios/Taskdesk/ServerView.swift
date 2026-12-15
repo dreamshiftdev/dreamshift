@@ -24,6 +24,8 @@ struct ServerUpdatesSections: View {
     @State private var before: UpdateBefore?
     @State private var startedAt = Date()
     @State private var following = false
+    /// The first read of the server's state ended (or failed): until then the updates block shimmers.
+    @State private var loaded = false
     private let timer = Timer.publish(every: 5, on: .main, in: .common).autoconnect()
     private typealias C = SettingsTree.Care
 
@@ -36,6 +38,8 @@ struct ServerUpdatesSections: View {
             if let p = progress { progressSection(p) }
             if Host.isServer, let u = update {
                 updates(u)
+            } else if Host.isServer, !loaded, store.pairing?.isDemo != true {
+                Section { SkeletonRows(count: 2) }
             } else if let c = care {
                 let up = CareRules.updateLine(c.update)
                 Section {
@@ -51,7 +55,9 @@ struct ServerUpdatesSections: View {
         // Another server became current: what the blocks show is read again from it.
         .task(id: store.pairing?.id) {
             update = nil; version = nil; track = nil; note = nil; devices = nil; computers = []; progress = nil
+            loaded = false
             await load()
+            loaded = true
         }
         .onReceive(timer) { _ in
             // An update that runs (started here, on another device or by the timer): its steps, followed every 2 s.
@@ -283,7 +289,7 @@ struct ServerUpdatesSections: View {
         var parts: [String] = []
         if let u, u.installed {
             if u.admin == true {
-                parts.append(tr("Checks every 5 minutes. A new version that restarts the service waits up to 10 minutes for a moment without a working task; tasks resume after it.") + " " + (ServerInfo.channels.first { $0.id == ServerInfo.channelId(u.channel) }?.tip ?? ""))
+                parts.append(tr("Checks every 5 minutes and installs a new version by itself. While tasks work, a restart waits: at most one every 45 minutes") + ". " + (ServerInfo.channels.first { $0.id == ServerInfo.channelId(u.channel) }?.tip ?? ""))
             } else {
                 parts.append(u.admins?.isEmpty == false ? tr("{admins} can change the channel and automatic updates.", ["admins": u.admins!.joined(separator: ", ")]) : tr("An admin of the server can change the channel and automatic updates."))
             }
@@ -303,6 +309,10 @@ struct ServerUpdatesSections: View {
                     Text(l.text).foregroundStyle(l.tone == "warn" ? Color.orange : l.tone == "now" ? Palette.live : .secondary)
                 }
             }
+            // Says that nobody has to update by hand (web: the Updates row of Settings › Maintenance).
+            if u.installed && u.auto != false && u.state != "failed" {
+                Text(tr("Updates itself")).font(.footnote).foregroundStyle(.secondary)
+            }
             if u.state == "waiting" {
                 LabeledContent(tr("Why it waits"), value: waitLine(u))
             }
@@ -319,9 +329,9 @@ struct ServerUpdatesSections: View {
                     HStack {
                         Text(u.state == "waiting" ? tr("Update now, tasks resume") : tr("Update now"))
                         Spacer()
-                        if busy { ProgressView() }
                     }
                 }
+                .shimmer(busy)
                 .disabled(busy || store.offline || u.pending == true || u.state == "updating" || (progress.map { !CareRules.ended($0) } ?? false))
             }
         } footer: {

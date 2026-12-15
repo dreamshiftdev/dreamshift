@@ -17,6 +17,8 @@ import { placeGhToken } from './accounts.ts';
 import { hubName, isServer } from './mode.ts';
 import { privateMode } from './private.ts';
 import { currentPerson, personDir } from './settings.ts';
+import { serverLabel } from './servername.ts';
+import { writeUnique } from './routes/media.ts';
 
 export type Place = {
   id: string;
@@ -49,8 +51,14 @@ export type PlaceStatus = {
   checkedAt: number;
 };
 
-/** The machine the service runs on (id 'mac' also in server mode, so stored tasks keep working). */
-export const MAC: Place = { id: 'mac', name: hubName() };
+/** The machine the service runs on (id 'mac' also in server mode, so stored tasks keep working). Its name is read each
+ *  time: "This computer", or on a server "<name>'s server" (servername.ts; GET /api/places gives it in the person's language). */
+export const MAC: Place = {
+  id: 'mac',
+  get name() {
+    return serverLabel();
+  },
+};
 
 /** The machine Taskdesk runs on as the owner inside a sentence: "this computer's" outside server mode, "<host>'s" on a server. */
 const hubOwns = () => (isServer() ? `${hubName()}'s` : "this computer's");
@@ -226,7 +234,7 @@ export async function prepareFolder(p: Place, localCwd: string, log: (text: stri
     `${placeGhToken() ?? ''}\n`,
   );
   if (r.code !== 0) {
-    throw new Error(`Could not clone ${origin} on ${p.name}: ${r.err.trim().slice(0, 300)}\nCheck that ${hubOwns()} GitHub login (\`gh auth status\`) can read it, or move this task back to ${hubName()}.`);
+    throw new Error(`Could not clone ${origin} on ${p.name}: ${r.err.trim().slice(0, 300)}\nCheck that ${hubOwns()} GitHub login (\`gh auth status\`) can read it, or move this task back to ${serverLabel()}.`);
   }
   return dir;
 }
@@ -449,8 +457,17 @@ export async function fetchFiles(p: Place, files: string[], taskId: string, pers
       (f) =>
         new Promise<string>((resolve) => {
           if (fs.existsSync(f)) return resolve(f);
-          const to = path.join(dir, `${Date.now().toString(36)}-${path.basename(f)}`);
-          execFile('scp', ['-q', '-o', 'BatchMode=yes', `${p.ssh}:${f}`, to], { timeout: 120_000 }, (e) => resolve(e ? f : to));
+          // The name is taken before the copy starts: files of one name are copied at the same time.
+          let to: string;
+          try {
+            to = writeUnique(dir, `${Date.now().toString(36)}-${path.basename(f)}`, Buffer.alloc(0));
+          } catch {
+            return resolve(f); // A name too long or a full disk: this file keeps its path, the others still come.
+          }
+          execFile('scp', ['-q', '-o', 'BatchMode=yes', `${p.ssh}:${f}`, to], { timeout: 120_000 }, (e) => {
+            if (e) fs.rmSync(to, { force: true });
+            resolve(e ? f : to);
+          });
         }),
     ),
   );

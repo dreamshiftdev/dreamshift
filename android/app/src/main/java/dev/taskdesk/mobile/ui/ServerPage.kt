@@ -12,7 +12,6 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import dev.taskdesk.mobile.api.MeshPage
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Text
@@ -266,8 +265,7 @@ internal fun LazyListScope.progressBlock(up: ServerUpdates, offline: Boolean) {
                     Text(s.label, style = MaterialTheme.typography.labelMedium, fontWeight = if (s.state == "now") FontWeight.SemiBold else null, color = when (s.state) { "todo" -> p.inkFaint; "now" -> color; else -> p.ink })
                 }
             }
-            androidx.compose.material3.LinearProgressIndicator(
-                progress = { (v.percent / 100).toFloat() },
+            androidx.compose.material3.LinearProgressIndicator(progress = { (v.percent / 100).toFloat() },
                 color = color,
                 modifier = Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 8.dp).semantics { contentDescription = tr("Update progress") },
             )
@@ -308,11 +306,13 @@ internal fun LazyListScope.updatesBlock(up: ServerUpdates, offline: Boolean, fal
     val v = u?.version ?: s?.version
     item { Spacer8() }
     if (s == null) {
-        item { if (fallback != null) InfoRow(tr(SettingsTree.Care.UPDATES), fallback) else if (!up.loaded) CircularProgressIndicator(Modifier.padding(16.dp).size(20.dp), strokeWidth = 2.dp) }
+        item { if (fallback != null) InfoRow(tr(SettingsTree.Care.UPDATES), fallback) else if (!up.loaded) SkeletonRows(2) }
         return
     }
     item { InfoRow(tr(SettingsTree.Care.UPDATES), u?.let { ServerInfo.updateLabel(it)?.text } ?: ServerInfo.behindLabel(v?.behind?.commits) ?: fallback ?: tr("Up to date")) }
     if (u == null) return
+    // Says that nobody has to update by hand (web: the Updates row of Settings › Maintenance).
+    if (u.installed && u.auto != false && u.state != "failed") item { Plain(tr("Updates itself")) }
     if (u.state == "waiting") item { InfoRow(tr("Why it waits"), waitLine(u)) }
     if (u.state == "failed" && !u.message.isNullOrEmpty()) item { Plain(u.message) }
     u.checkedAt?.let { at -> item { InfoRow(tr("Last check"), DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(at.toLong()))) } }
@@ -376,7 +376,7 @@ internal fun LazyListScope.updateSettingsBlock(up: ServerUpdates, offline: Boole
     }
     if (u != null && u.installed) item {
         SetFoot(
-            if (u.admin == true) tr("Checks every 5 minutes; a restart waits up to 10 minutes for no working task.") + " " +
+            if (u.admin == true) tr("Checks every 5 minutes and installs a new version by itself. While tasks work, a restart waits: at most one every 45 minutes") + ". " +
                 (ServerInfo.channels.firstOrNull { it.first == ServerInfo.channelId(u.channel) }?.third ?: "")
             else u.admins?.takeIf { it.isNotEmpty() }?.let { tr("{names} can change the channel and automatic updates.", "names" to it.joinToString(", ")) } ?: tr("An admin of the server can change the channel and automatic updates."),
         )

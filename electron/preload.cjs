@@ -55,6 +55,10 @@ const calls = {
     ipcRenderer.on('speech:apple-live-text', on);
     return () => ipcRenderer.removeListener('speech:apple-live-text', on);
   },
+  // Settings › Voice › Shortcuts: this computer's dictation keys, changing them, and learning the next key held.
+  dictShortcuts: () => ipcRenderer.invoke('dictation:shortcuts'),
+  setDictShortcuts: (patch) => ipcRenderer.invoke('dictation:set-shortcuts', patch && typeof patch === 'object' ? { ...patch } : {}),
+  learnDictKey: () => ipcRenderer.invoke('dictation:learn'),
   // Settings › Voice › Microphone: the order this computer's dictation uses (labels).
   setMics: (order) => ipcRenderer.invoke('speech:mics', Array.isArray(order) ? order.map(String) : []),
   // The Needs you sound asks first (web/sound.ts): false on a Mac whose output device is also an input while the
@@ -130,6 +134,10 @@ const calls = {
   createServerAct: (action, params) => ipcRenderer.invoke('create:act', String(action), params && typeof params === 'object' ? Object.fromEntries(Object.entries(params).map(([k, v]) => [String(k), String(v)])) : {}),
   createServerToken: (token) => ipcRenderer.invoke('create:token', String(token ?? '')),
   createServerOpenUrl: (which) => ipcRenderer.invoke('create:open-url', { which: String(which) }),
+  // Taskdesk Cloud, the hosted version (electron/cloudsignin.cjs): whether the wizard offers it (edge channel only), and
+  // its page with "Sign in to Taskdesk" (main.cjs openCloud).
+  cloudAvailable: () => ipcRenderer.invoke('cloud:available'),
+  openCloud: () => ipcRenderer.invoke('cloud:open'),
   // The setup agent's Create my server (web/App.tsx on `create-server`): the tour's server wizard at the hosting list,
   // preset to {provider, size}.
   openCreateServer: (preset) => ipcRenderer.invoke('create:open', preset && typeof preset === 'object' ? { provider: String(preset.provider || ''), size: String(preset.size || '') } : {}),
@@ -168,7 +176,8 @@ const calls = {
   // The page's language (web/i18n.ts, at start and on every change): the app's menus and dialogs follow it (i18n.cjs).
   setLanguage: (lang) => ipcRenderer.send('app:lang', String(lang)),
   // The person's own keys (web/keymap.ts, Settings › Keybindings): the menu's accelerators follow them.
-  // The preview shows any http(s) site in a session of its own (main.cjs WEB_PARTITION): an older app refuses them.
+  // The local browser shows any http(s) site in a session of its own (main.cjs WEB_PARTITION): an older app refuses them.
+  localBrowser: () => true,
   webPreview: () => true,
   setKeys: (map) => ipcRenderer.send('app:keys', map && typeof map === 'object' ? { ...map } : {}),
 };

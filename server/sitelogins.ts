@@ -145,7 +145,8 @@ export type LoginGrant = {
   until?: number;
   /** task: the task was archived, deleted or handed to another person while the request was open. replaced: a newer
    *  request of the task took its place (a card fill with the current amount, or too many open requests). */
-  endedBy?: 'phone' | 'mac' | 'time' | 'restart' | 'error' | 'used' | 'task' | 'replaced';
+  /** app: End now in the app (web or desktop app, liveaccess.ts). */
+  endedBy?: 'phone' | 'mac' | 'app' | 'time' | 'restart' | 'error' | 'used' | 'task' | 'replaced';
   /** A card request (cardfill.ts): always on request, one fill, then over. A change (itemlogins.ts): one change of
    *  an item, run on the Mac after the approval. */
   kind?: 'card' | 'change' | 'secret';
@@ -183,6 +184,22 @@ export const BUNDLE_MS = 2 * 60_000;
 /** A failed approval may be tried again (the person's "Try again") within this time. An open request itself never runs
  *  out: it stays until the person approves or denies it, or its task is archived, deleted or handed over. */
 export const RETRY_MS = 30 * 60_000;
+/** The task's requests of the last 10 minutes that count against MAX_REQUESTS_10MIN: open, denied, failed or run out.
+ *  One the person approved is no spam and never counts: a workflow that asks again on every run (its approvals end
+ *  with each run), or a connector whose key request ends at once (`used`), must not lock itself out after the person
+ *  said yes each time. */
+export function recentAsks(taskId: string, now = Date.now()): number {
+  return load().grants.filter((g) => g.taskId === taskId && now - g.createdAt < 10 * 60_000 && !approvedByPerson(g)).length;
+}
+const approvedByPerson = (g: LoginGrant) => !!g.by && g.state !== 'denied' && !g.failedOn && g.endedBy !== 'error';
+/** Why a task may not ask now: what is still open waits for an answer, else when it may ask again. */
+function tooManyAsks(taskId: string, recent: number, what: string, now: number): Error {
+  const counted = load().grants.filter((g) => g.taskId === taskId && now - g.createdAt < 10 * 60_000 && !approvedByPerson(g));
+  const open = counted.some((g) => g.state === 'pending');
+  const oldest = Math.min(...counted.map((g) => g.createdAt));
+  const mins = Math.max(1, Math.ceil((oldest + 10 * 60_000 - now) / 60_000));
+  return new Error(`This task asked${what} ${recent} times in 10 minutes without an approval. ${open ? 'Wait for the answer on the phone or computer.' : `Ask again in ${mins} minute${mins === 1 ? '' : 's'}.`}`);
+}
 /** At most this many requests of one task in 10 minutes (no push spam). */
 export const MAX_REQUESTS_10MIN = 4;
 /** At most this many open requests per task (they never run out): a new one closes the oldest. */
@@ -929,8 +946,8 @@ export function requestLogin(input: { person: string; taskId: string; taskTitle:
     if (changed) tell(open, 'added');
     return { grant: open, joined: true };
   }
-  const recent = load().grants.filter((g) => g.taskId === input.taskId && now - g.createdAt < 10 * 60_000).length;
-  if (recent >= MAX_REQUESTS_10MIN) throw new Error(`This task asked for logins ${recent} times in 10 minutes. Wait for the answers on the phone.`);
+  const recent = recentAsks(input.taskId, now);
+  if (recent >= MAX_REQUESTS_10MIN) throw tooManyAsks(input.taskId, recent, ' for logins', now);
   capOpen(input.taskId);
   const g: LoginGrant = {
     id: gid(),
@@ -968,8 +985,8 @@ export function requestSecret(input: { person: string; taskId: string; taskTitle
   const all = [input.item, ...(input.more ?? [])];
   const open = load().grants.find((g) => g.kind === 'secret' && g.person === input.person && g.taskId === input.taskId && (g.state === 'pending' || g.state === 'approving') && g.sites.includes(site));
   if (open) return open;
-  const recent = load().grants.filter((g) => g.taskId === input.taskId && now - g.createdAt < 10 * 60_000).length;
-  if (recent >= MAX_REQUESTS_10MIN) throw new Error(`This task asked ${recent} times in 10 minutes. Wait for the answers on the phone or computer.`);
+  const recent = recentAsks(input.taskId, now);
+  if (recent >= MAX_REQUESTS_10MIN) throw tooManyAsks(input.taskId, recent, '', now);
   capOpen(input.taskId);
   const g: LoginGrant = {
     id: gid(),
@@ -1029,8 +1046,8 @@ export function requestCard(input: { person: string; taskId: string; taskTitle: 
   // The same payment asked again (same card, amount and submit) waits for the request already shown.
   const same = openHere.find((g) => g.card?.id === input.card.id && (g.submit === true) === input.submit && (g.amount ?? '') === (amount ?? ''));
   if (same) return same;
-  const recent = load().grants.filter((g) => g.taskId === input.taskId && now - g.createdAt < 10 * 60_000).length;
-  if (recent >= MAX_REQUESTS_10MIN) throw new Error(`This task asked ${recent} times in 10 minutes. Wait for the answers.`);
+  const recent = recentAsks(input.taskId, now);
+  if (recent >= MAX_REQUESTS_10MIN) throw tooManyAsks(input.taskId, recent, '', now);
   // Another payment on this site replaces the task's open card request: a late approval must never pay an amount (or
   // press a pay button) the person did not see.
   for (const old of openHere.filter((g) => g.state === 'pending')) finish(old, 'expired', 'replaced');
@@ -1113,8 +1130,8 @@ export function requestChange(input: { person: string; taskId: string; taskTitle
   }
   const before = 'item' in input.change ? v.index?.find((m) => m.id === (input.change as { item: string }).item) : undefined;
   if ('item' in input.change && !before) throw new Error('No such item in that vault (item_id from login_list).');
-  const recent = load().grants.filter((g) => g.taskId === input.taskId && now - g.createdAt < 10 * 60_000).length;
-  if (recent >= MAX_REQUESTS_10MIN * 2) throw new Error(`This task asked ${recent} times in 10 minutes. Wait for the answers.`);
+  const recent = recentAsks(input.taskId, now);
+  if (recent >= MAX_REQUESTS_10MIN * 2) throw tooManyAsks(input.taskId, recent, '', now);
   capOpen(input.taskId);
   const name = (s: string) => vaults.find((x) => x.slug === s)?.name ?? s;
   const host = before?.hosts[0] ?? ('fields' in input.change && input.change.fields.url ? new URL(input.change.fields.url).hostname : '');
@@ -1448,12 +1465,12 @@ export function endTaskLogins(taskId: string): number {
   if (open.length) save();
   return open.length;
 }
-export function endLogin(person: string, grantId: string, by: 'phone' | 'mac' = 'phone'): LoginGrant {
+export function endLogin(person: string, grantId: string, by: 'phone' | 'mac' | 'app' = 'phone'): LoginGrant {
   const g = getLoginGrant(grantId);
   if (!g || g.person !== person) throw new Error('No such access.');
   if (g.state === 'active') (finish(g, 'ended', by), save());
   else if (g.kind === 'change' && g.state === 'approving' && g.sentAt) return g;
-  else if (g.state === 'pending' || g.state === 'approving') ((g.by = by), finish(g, 'denied', by), save());
+  else if (g.state === 'pending' || g.state === 'approving') (by !== 'app' && (g.by = by), finish(g, 'denied', by), save());
   return g;
 }
 
@@ -1542,7 +1559,7 @@ export function retryLogin(person: string, grantId: string, now = Date.now()): L
 
 /** What the Mac needs to ask (loginsonmac.ts): the request as the phone shows it, with the Mac's sealed copies.
  *  null when the Mac cannot open every vault of the request (then only the iPhone can approve it). */
-export function macAskOf(g: LoginGrant, publicKey?: string): { id: string; rev: number; person: string; taskTitle: string; reason: string; sites: string[]; items: { title: string; host: string; vault: string }[]; minutes: number; sealed: Record<string, Sealed>; vaultNames: Record<string, string>; kind?: 'card'; amount?: string; submit?: boolean } | null {
+export function macAskOf(g: LoginGrant, publicKey?: string): { id: string; rev: number; person: string; taskTitle: string; reason: string; sites: string[]; items: { title: string; host: string; vault: string }[]; minutes: number; sealed: Record<string, Sealed>; vaultNames: Record<string, string>; managers: Record<string, string>; kind?: 'card'; amount?: string; submit?: boolean } | null {
   const c = load().people[g.person];
   // A change opens no token: the Mac shows it in its own dialog (itemsonmac.ts items-ask), never as a login release.
   const m = publicKey ? computerByKey(g.person, publicKey) : macKeyOf(g.person);
@@ -1554,7 +1571,7 @@ export function macAskOf(g: LoginGrant, publicKey?: string): { id: string; rev: 
     sealed[slug] = box;
   }
   const name = (slug: string) => c.vaults.find((x) => x.slug === slug)?.name ?? slug;
-  return { id: g.id, rev: g.rev, person: g.person, taskTitle: g.taskTitle, reason: g.reason, sites: [...g.sites], items: g.items.map((i) => ({ title: i.id || g.kind === 'secret' ? i.title : `Any login for ${i.host}`, host: i.host, vault: name(i.vault) })), minutes: g.minutes, sealed, vaultNames: Object.fromEntries(Object.keys(sealed).map((s) => [s, name(s)])), ...(g.kind === 'card' ? { kind: 'card' as const, submit: g.submit === true, ...(g.amount ? { amount: g.amount } : {}) } : {}) };
+  return { id: g.id, rev: g.rev, person: g.person, taskTitle: g.taskTitle, reason: g.reason, sites: [...g.sites], items: g.items.map((i) => ({ title: i.id || g.kind === 'secret' ? i.title : `Any login for ${i.host}`, host: i.host, vault: name(i.vault) })), minutes: g.minutes, sealed, vaultNames: Object.fromEntries(Object.keys(sealed).map((s) => [s, name(s)])), managers: Object.fromEntries(Object.keys(sealed).map((s) => [s, c.vaults.find((x) => x.slug === s)?.manager ?? 'onepassword'])), ...(g.kind === 'card' ? { kind: 'card' as const, submit: g.submit === true, ...(g.amount ? { amount: g.amount } : {}) } : {}) };
 }
 
 function wake(id: string) {

@@ -1,12 +1,12 @@
 // Tasks: the list, a new task, and everything done to one task (reply, cards, model, place, archive, terminals, …).
-import { pickCard, undoCard } from '../stackflow.ts';
+import { closeStack, pickCard, undoCard } from '../stackflow.ts';
 import path from 'node:path';
 import { claudeOptions, parseTraits, triggerDetail, type OptionDescriptor, type Traits } from '../../web/modeloptions.ts';
 import { projectChats } from '../projectcontext.ts';
 import { pinsAfter } from '../../web/pins.ts';
-import { chatTail, tailParam } from '../../web/chattail.ts';
+import { tailParam } from '../../web/chattail.ts';
 import { promptTitle } from '../firsttitle.ts';
-import { isAuto, ROUTE_START } from '../modelroute.ts';
+import { isAuto, ROUTE_MODES, ROUTE_START, type RouteMode } from '../modelroute.ts';
 import { dropStaleGrants } from '../vaultmcp.ts';
 import { cardTodoFields, getTodo } from '../todos.ts';
 import { issueForTask, issueOfCard, startedByAgent } from '../issues.ts';
@@ -15,23 +15,23 @@ import fs from 'node:fs';
 import { answerOffer, buildReport, getStored, mask, previewOf, reportRepo, reportUrl, saveStored, sendReport, SUPPORT_EMAIL, type BuildInput, type ClientInfo, type Report } from '../bugreport.ts';
 import { githubReportPrompt } from '../prompts.ts';
 import type { Router } from './router.ts';
-import { expandHome, json, jsonCached, jsonCachedBy, readBody, route } from './router.ts';
+import { expandHome, json, jsonCached, jsonCachedBy, jsonVersioned, readBody, route } from './router.ts';
 import { archivePage, archiveQuery, listOf, slimTask } from '../tasklist.ts';
 import { modelFor } from './accounts.ts';
 import { listAccounts } from '../accounts.ts';
 import { folders, gitInfoAs } from './system.ts';
 import { FileError, allFiles, changesOf, grepFiles, readPath, writePath } from '../taskfiles.ts';
 import { jobZone, personZone, timeLabel, zoneOrNull } from '../cronzone.ts';
-import { askSmall, nextCron, stateFileOf, cancelQueued, runJobNow, sendNow, forkAt, handoverNote, laterTitle, renameForLater, rewind, rewindPreview, retryVoiceMessage, cancelVoiceMessage, send, startHeld, stop, isRunning, summarize, transcript, HANDOVER_CHARS, backOf } from '../runner.ts';
+import { askSmall, nextCron, stateFileOf, cancelQueued, runJobNow, sendNow, setTaskRouteMode, forkAt, handoverNote, laterTitle, renameForLater, rewind, rewindPreview, retryVoiceMessage, cancelVoiceMessage, send, startHeld, stop, takeUnread, isRunning, summarize, transcript, HANDOVER_CHARS, backOf } from '../runner.ts';
 import { ownerName } from '../tools.ts';
-import { elsewhereProblem, engineOf, getProvider, runsElsewhere, inferProvider, listProviders, providerModels, providerStatus, label as modelLabel } from '../providers.ts';
+import { baseIdOf, elsewhereProblem, engineOf, getProvider, runsElsewhere, inferProvider, listProviders, providerModels, providerStatus, label as modelLabel } from '../providers.ts';
 import { hubName, isServer } from '../mode.ts';
 import { unsupported } from '../engines.ts';
-import { autoStart, defaultProvider, subscriptionOf } from '../modelready.ts';
+import { autoStart, defaultProvider, looksReady, subscriptionOf } from '../modelready.ts';
 import { afterCardCommand, explainText, withNote } from '../asks.ts';
 import { askOnCard } from '../cardqaflow.ts';
 import { approveCardCommand, autoBy, log as logMac, macAuto, setMacAuto, setMacNotify } from '../macchannel.ts';
-import { addEvent, copyEvents, createTask, getEvents, getTask, listTasks, tasksFor, tasksVersion, patchEvent, updateTask, deleteTask, type ChatEvent, type Command, type CreatedBy, type Task } from '../store.ts';
+import { addEvent, copyEvents, createTask, eventsPage, eventsSince, eventsVersion, getEvents, getTask, listTasks, tasksFor, tasksVersion, patchEvent, updateTask, deleteTask, type ChatEvent, type Command, type CreatedBy, type Task } from '../store.ts';
 import { isEmoji, toggleReaction, reactTarget } from '../../web/reactions.ts';
 import { issueKeys, linearIssues } from '../linear.ts';
 import { openTerminal, plainTail } from '../terminal.ts';
@@ -174,16 +174,13 @@ function sideFirstMessage(task: Task, typed: string, voiceId?: string) {
   void (voiceId ? voicePrompt(task.id, typed, voiceId) : Promise.resolve()).then(() => summarize(task.id));
 }
 
-/** Archive puts a task's open side chats away with it; unarchive (or undo) brings back the ones it put away. */
-export function archiveSideChats(main: Task, on: boolean) {
+/** Archive and Merge put a task's open side chats away with it. Bringing them back is `updateTask`'s: it does it
+ *  whenever the main task leaves Archive. */
+export function archiveSideChats(main: Task) {
   for (const s of listTasks()) {
-    if (s.sideOf !== main.id) continue;
-    if (on && s.status !== 'archived') {
-      stop(s.id);
-      updateTask(s.id, { status: 'archived', pending: null, remindAt: null });
-    } else if (!on && s.status === 'archived' && main.archivedAt && (s.archivedAt ?? 0) >= main.archivedAt) {
-      updateTask(s.id, { status: 'input', pending: null });
-    }
+    if (s.sideOf !== main.id || s.status === 'archived') continue;
+    stop(s.id);
+    updateTask(s.id, { status: 'archived', pending: null, remindAt: null });
   }
 }
 
@@ -318,6 +315,7 @@ function actionOf(method: string, action: string | undefined, body: Record<strin
     case 'priority': // how the task reaches its person (pinned, pop-up, push): like a reminder
       return 'remind';
     case 'traits': // the model's options (reasoning, speed, …): like a model change
+    case 'route-mode': // Automatic's mode for this task (Economy, Balanced, Quality): like a model change
     case 'context': // the task's context window: like a model change
     case 'compact': // compacting the session: a message into it
     case 'clear': // a new conversation (/clear): like a model change
@@ -338,6 +336,7 @@ function actionOf(method: string, action: string | undefined, body: Record<strin
       return 'reply';
     case 'stack-pick': // a decision on a card of a decision stack (stackflow.ts): like answering a card
     case 'stack-undo':
+    case 'stack-close':
       return 'answer';
     case 'unschedule':
     case 'resume-job':
@@ -349,7 +348,8 @@ function actionOf(method: string, action: string | undefined, body: Record<strin
       return 'schedule';
     case 'work': // a Bot's work list: whoever may write in its thread (owner, team, its own agent)
       return 'reply';
-    case 'take-bot': // the person a Bot is offered to takes it over (or says no): checked in the handler
+    case 'take-bot': // the person a task or Bot is offered to takes it over (or says no): checked in the handler
+    case 'handover': // a task's owner offers it to someone; handover.ts checks the person's own click
       return 'reply';
     default:
       return null;
@@ -574,7 +574,7 @@ const personOnly = (ctx: Ctx) => ctx.actor.kind === 'agent' || !!ctx.via;
 
 async function answerProposal(ctx: Ctx, task: Task, card: AskEv, choice: string, reportNote = '', client?: unknown): Promise<{ status: number; body: unknown }> {
   const p = card.proposal!;
-  // A Bot offered to the person (handover.ts): their own click takes it over or says no; the card closes with the offer.
+  // A task or Bot offered to the person (handover.ts): their own click takes it over or says no; the card closes with the offer.
   if (p.kind === 'takeover') return answerTakeover(ctx, task, card.id, choice);
   const owner = task.owner ?? null;
   const notOwner = isMultiplayer() && owner !== ctx.person;
@@ -728,11 +728,13 @@ async function answerProposal(ctx: Ctx, task: Task, card: AskEv, choice: string,
       if (existing.some((j) => j.cron === job.cron)) return { status: 409, body: { error: `Both tasks have a job at ${job.cron}. Change one of the times first.` } };
     }
     patchEvent(task.id, card.id, { answered: true });
-    // This task hands over and is archived with its chat; the other one goes on with both.
-    const message = mergeMessage(task, into);
+    // This task hands over and is archived with its chat and side chats; the other one goes on with both.
+    // Stop first: what its agent had not read yet waits in the task then, and goes along.
     stop(task.id);
+    const message = mergeMessage(task, into, undefined, takeUnread(task.id));
     activity(task.id, 'merge', 'Merged into', { ref: refOf(into.id) });
     updateTask(task.id, { status: 'archived', pending: null, remindAt: null, workflow: null });
+    archiveSideChats(task);
     activity(into.id, 'merge', 'Merged in', { ref: refOf(task.id) });
     // Archive no longer stops a workflow: its schedule goes with the chat into the other task.
     if (jobs.length) {
@@ -901,13 +903,18 @@ export function register(router: Router) {
         // provider whose engine has an incognito box (engines.ts) when the server's wrapper has it.
         if (body.incognito === true) {
           if (!me || !incognitoAvailable()) return json(res, 400, { error: 'Incognito tasks need a shared Taskdesk server with the incognito box.' });
-          const other = typeof body.provider === 'string' && body.provider && body.provider !== 'claude' && body.provider !== 'auto' && !isAuto(body) ? body.provider : null;
+          const picked = typeof body.provider === 'string' && body.provider && body.provider !== 'claude' && body.provider !== 'auto' && !isAuto(body) ? body.provider : null;
+          // Automatic (or no pick) without a working Claude: the first set-up provider whose engine has a box, in the
+          // normal order, instead of a Claude that cannot run.
+          const wantsAuto = !picked && (body.provider === 'auto' || isAuto(body) || !body.model);
+          const boxed = wantsAuto && !looksReady(getProvider('claude'), me.id) ? listProviders().find((x) => x.kind !== 'claude' && looksReady(x, me.id) && !unsupported(engineOf(x), 'incognito', x.name) && !incognitoEngineProblem(engineOf(x), x.name)) : undefined;
+          const other = picked ?? boxed?.id ?? null;
           if (other) {
             if (!listProviders().some((x) => x.id === other)) return json(res, 400, { error: `No provider "${other}".` });
             const p = getProvider(other);
             const no = unsupported(engineOf(p), 'incognito', p.name) ?? incognitoEngineProblem(engineOf(p), p.name);
             if (no) return json(res, 400, { error: no });
-            const model = await modelFor(p, typeof body.model === 'string' ? body.model : undefined);
+            const model = await modelFor(p, !boxed && typeof body.model === 'string' ? body.model : undefined);
             if (model === null) return json(res, 400, { error: `Pick a model for ${p.name} first.` });
             const asked = typeof body.id === 'string' ? body.id : undefined;
             const again = asked ? getTask(asked) : undefined;
@@ -965,7 +972,7 @@ export function register(router: Router) {
         if (again) return again.prompt === prompt && again.owner === origin(ctx).owner ? json(res, 200, again) : json(res, 409, { error: 'This task id is taken.' });
         // The WhatsApp chat (whatsapp.ts) starts its task here too: it is marked, so the agent knows where it writes.
         const channel = body.channel === 'whatsapp' ? ({ channel: 'whatsapp', title: typeof body.title === 'string' && body.title.trim() ? clip(body.title.trim(), 60) : 'WhatsApp' } as const) : {};
-        const task = createTask({ id: asked, prompt, cwd, provider, model, traits, ...(auto ? { route: { pick: 'pending' } as const } : {}), ...(place === AUTO ? {} : { place }), ...(voice && !prompt ? { title: VOICE_TITLE } : {}), ...(fromTodo ? { title: clip(fromTodo.todo.text, 90) } : {}), ...channel, ...origin(ctx) });
+        const task = createTask({ id: asked, prompt, cwd, provider, model, traits, ...(auto ? { route: { pick: 'pending' as const, ...(ROUTE_MODES.includes(body.routeMode as RouteMode) ? { mode: body.routeMode as RouteMode } : {}) } } : {}), ...(place === AUTO ? {} : { place }), ...(voice && !prompt ? { title: VOICE_TITLE } : {}), ...(fromTodo ? { title: clip(fromTodo.todo.text, 90) } : {}), ...channel, ...origin(ctx) });
         if (project) {
           const sidebar = getSettings(ctx.person).sidebar;
           try {
@@ -1053,9 +1060,20 @@ export function register(router: Router) {
       // The whole task (the list leaves out its session details, tasklist.ts): the open task's chat and panel.
       if (method === 'GET' && action === undefined && parts.length === 3) return can(ctx, task, 'read') ? json(res, 200, task) : json(res, 404, { error: 'No such task' });
       if (method === 'GET' && action === 'events') {
-        // `?tail=N`: only the chat's end, for loading a chat ahead (web/chattail.ts); the open task loads it whole.
-        const tail = tailParam(url.searchParams.get('tail'));
-        return jsonCached(req, res, tail ? chatTail(getEvents(task.id), tail) : getEvents(task.id)); // ETag: a poll of an unchanged chat gets a 304
+        // `?since=<version>`: only what changed after that version (a reconnect, web/chatload.ts). `?limit=N`
+        // (`tail` is its older name) with `before=<event id>`: a page, the chat's end without `before` (loading a chat
+        // ahead, older pages as the person scrolls up). `?v=1`: the whole chat with its version. None: the whole chat
+        // as a plain list (older apps). The ETag is the chat's version: an unchanged chat answers 304 before anything
+        // is built.
+        const q = url.searchParams;
+        const since = q.get('since');
+        if (since) return json(res, 200, eventsSince(task.id, since));
+        const limit = tailParam(q.get('limit') ?? q.get('tail'));
+        const before = q.get('before') ?? undefined;
+        const tag = `ev.${eventsVersion(task.id)}.${task.owner ?? ''}.${limit ?? ''}.${before ?? ''}.${q.get('v') ?? ''}`;
+        if (limit) return jsonVersioned(req, res, tag, () => eventsPage(task.id, { limit, before }));
+        if (q.get('v')) return jsonVersioned(req, res, tag, () => ({ events: getEvents(task.id), older: 0, version: eventsVersion(task.id) }));
+        return jsonVersioned(req, res, tag, () => getEvents(task.id));
       }
       // The chat as a Markdown file (web/exportmd.ts): what the chat shows, for the web, the desktop app and the phone apps alike.
       if (method === 'GET' && action === 'export.md' && parts.length === 4) {
@@ -1157,12 +1175,13 @@ export function register(router: Router) {
             return json(res, r.status, r.body);
           }
           const text = withNote(picked, note);
-          if (task.status === 'archived' || task.remindAt) updateTask(task.id, { status: task.status === 'archived' ? 'input' : task.status, remindAt: null });
           const by = byOf(ctx, task.id);
           if (by.foreign && task.incognito) return json(res, 400, { error: 'An incognito task reads only what its person writes.' });
           // A message that starts with a command ("/compact", a skill) runs it in the session: only who may change the
           // task's model may do that (its owner), not a teammate who only writes in a Bot's thread.
           if (!by.foreign && commandRefused(ctx, task, text)) return json(res, 403, { error: commandRefused(ctx, task, text) });
+          // A reply that is refused above reopens nothing: the task and its side chats stay in Archive.
+          if (task.status === 'archived' || task.remindAt) updateTask(task.id, { status: task.status === 'archived' ? 'input' : task.status, remindAt: null });
           if (by.foreign) {
             // Another task's agent: a note, not the person's answer. It answers none of the person's cards (their run
             // buttons and options stay) and does not count as the person's message.
@@ -1174,13 +1193,17 @@ export function register(router: Router) {
           void sendAs(ctx, task.id, text, mode, typeof body.askId === 'string' && !found?.proposal ? body.askId : undefined);
           return json(res, 200, draftAnswer ?? { ok: true });
         }
-        if (action === 'stack-pick' || action === 'stack-undo') {
+        if (action === 'stack-pick' || action === 'stack-undo' || action === 'stack-close') {
           // A decision stack's card (docs/cards.md "Decision stack"): the person's own decision, never an agent's.
           if (ctx.actor.kind === 'agent') return json(res, 403, { error: 'Only a person decides the cards of a decision stack.' });
           const stackId = String(body.stack ?? '');
           const cardId = String(body.card ?? '');
           const person = actorPerson(ctx) ?? task.owner ?? undefined;
           const who = userName(person ?? currentPerson());
+          if (action === 'stack-close') {
+            const r = closeStack(task.id, stackId, who, !!body.reopen);
+            return r.ok ? json(res, 200, r) : json(res, r.status, r);
+          }
           if (action === 'stack-undo') {
             const r = await undoCard(task.id, stackId, cardId, who);
             return r.ok ? json(res, 200, r) : json(res, r.status, r);
@@ -1343,7 +1366,9 @@ export function register(router: Router) {
             return json(res, 200, { ok: true });
           }
           const current = task.provider ?? 'claude';
-          const want = body.provider ? String(body.provider) : inferProvider(body.model, current);
+          const asked = body.provider ? String(body.provider) : inferProvider(body.model, current);
+          // One provider per agent (providers.ts baseIdOf): picking the agent keeps the account the task is on.
+          const want = asked === baseIdOf(current) ? current : asked;
           if (!listProviders().some((x) => x.id === want)) return json(res, 400, { error: `No provider "${want}".` });
           const p = getProvider(want);
           const noIncog = task.incognito ? (unsupported(engineOf(p), 'incognito', p.name) ?? incognitoEngineProblem(engineOf(p), p.name)) : null;
@@ -1414,6 +1439,17 @@ export function register(router: Router) {
           const when = isRunning(task.id) ? ' from the next message' : '';
           activity(task.id, 'provider', `Reasoning: ${detail}${when}`, { by: byOf(ctx, task.id) });
           return json(res, 200, { ok: true, traits: want ?? null });
+        }
+        if (action === 'route-mode') {
+          // Automatic's mode for this task only (the reply box's model picker); the person's setting stays as it is.
+          const mode = body.mode as RouteMode;
+          if (!ROUTE_MODES.includes(mode)) return json(res, 400, { error: 'mode must be economy, balanced or quality' });
+          if (!task.route) return json(res, 400, { error: 'This task does not use Automatic.' });
+          if (task.route.mode === mode) return json(res, 200, { ok: true, mode });
+          await setTaskRouteMode(task.id, mode);
+          const when = isRunning(task.id) ? ' from the next message' : '';
+          activity(task.id, 'provider', `Automatic: ${mode.charAt(0).toUpperCase()}${mode.slice(1)}${when}`, { by: byOf(ctx, task.id) });
+          return json(res, 200, { ok: true, mode });
         }
         if (action === 'context') {
           // `full`: the model's whole 1M window for this task; `default` (or anything else): back to 400k.
@@ -1506,12 +1542,11 @@ export function register(router: Router) {
         if (action === 'archive') {
           stop(task.id);
           updateTask(task.id, { status: 'archived', pending: null, remindAt: null });
-          archiveSideChats(task, true);
+          archiveSideChats(task);
           activity(task.id, 'archive', 'Archived', { by: byOf(ctx, task.id) });
           return json(res, 200, { ok: true });
         }
         if (action === 'unarchive') {
-          archiveSideChats(task, false);
           updateTask(task.id, { status: 'input', pending: 'reply', remindAt: null });
           activity(task.id, 'unarchive', 'Unarchived', { by: byOf(ctx, task.id) });
           return json(res, 200, { ok: true });
@@ -1540,9 +1575,8 @@ export function register(router: Router) {
           const remindAt = Number.isFinite(Number(body.remindAt)) && Number(body.remindAt) > Date.now() ? Number(body.remindAt) : null;
           // The state before the undo, read before updateTask changes the task.
           const was = { status: task.status, remindAt: task.remindAt };
-          if (was.status === 'archived' && body.status !== 'archived') archiveSideChats(task, false);
           updateTask(task.id, { status, pending, remindAt });
-          if (body.status === 'archived' && was.status !== 'archived') archiveSideChats(task, true);
+          if (body.status === 'archived' && was.status !== 'archived') archiveSideChats(task);
           if (was.status === 'archived' && body.status !== 'archived') activity(task.id, 'unarchive', 'Unarchived (undo)', { by: byOf(ctx, task.id) });
           else if (body.status === 'archived' && was.status !== 'archived') activity(task.id, 'archive', 'Archived again (undo)', { by: byOf(ctx, task.id) });
           else if (was.remindAt && !remindAt) activity(task.id, 'unremind', 'Reminder removed (undo)', { by: byOf(ctx, task.id) });
@@ -1565,8 +1599,13 @@ export function register(router: Router) {
           if (gone.length) activity(task.id, 'unschedule', left.length ? `Scheduled run ${gone.map((j) => j.cron).join(', ')} removed` : 'Workflow ended', { by: byOf(ctx, task.id) });
           return json(res, 200, { ok: true });
         }
+        if (action === 'handover') {
+          if (typeof body.to !== 'string' || !body.to.trim()) return json(res, 400, { error: 'Choose a person to hand this task to.' });
+          const r = handoverOffer(ctx, task, body.to.trim());
+          return 'error' in r ? json(res, r.status, { error: r.error }) : json(res, 200, { ok: true, ...r });
+        }
         if (action === 'take-bot') {
-          // The person a Bot was offered to (Bot settings › Owner) takes it over, or says no (`no: true`).
+          // The person a task or Bot was offered to takes it over, or says no (`no: true`).
           const r = body.no === true ? declineHandover(ctx, task) : takeHandover(ctx, task);
           return 'error' in r ? json(res, r.status, { error: r.error }) : json(res, 200, { ok: true, ...r });
         }
@@ -1583,7 +1622,7 @@ export function register(router: Router) {
             return json(res, 200, { ok: true, bot: null });
           }
           if (task.incognito || task.channel) return json(res, 400, { error: 'This task cannot be a Bot.' });
-          if (!task.bot && !botsShown(ctx.person)) return json(res, 403, { error: 'Bots are turned off for you (Settings › Sessions › Show Bots, or TASKDESK_BOTS on the server).' });
+          if (!task.bot && !botsShown(ctx.person)) return json(res, 403, { error: 'Bots are turned off for you (Settings › Chats › Show Bots, or TASKDESK_BOTS on the server).' });
           // Hand the Bot over (`owner`): an offer to someone on its team; it changes hands only when they take it
           // (take-bot). Only the owner's own click: never an agent (a text an agent reads must not give a Bot away).
           const wantOwner = typeof body.owner === 'string' && body.owner ? body.owner : null;

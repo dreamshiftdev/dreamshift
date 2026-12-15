@@ -19,6 +19,9 @@ import { Label } from "./components/ui/label.tsx";
 import { MacLogins, SITE_LOGINS_EVENT } from "./Mac.tsx";
 import { PW_APPS, PwAppLogo, type PwApp } from "./pwapps.tsx";
 import { isTyping, inOverlay } from "./typing.ts";
+import { cardProblem } from "./pwcard.ts";
+import { needsSwitch } from "./bindswitch.ts";
+import { BIND_SWITCH_CLOSED, openBindSwitch } from "./BindSwitch.tsx";
 import { t, uiLocale, useT, useTN } from "./i18n.ts";
 
 // English here; translated where it shows (tr(LEVEL[l].label)).
@@ -217,8 +220,14 @@ export function Devices({ page, flash, reload }: { page: Extract<PwPage, { avail
   const share = (c: PwComputer) => run(api.computerShare(c.mac), tr("Your phone has the vaults of {host} now.", { host: c.host }));
   // A key of before (in the key file) swapped for one bound to the signed helper: only when no vault lives only there
   // (the new key cannot open the old key's copies; the phone gives its own again after a new pairing).
-  const canBind = (c: PwComputer) => !c.bound && !!c.canBind && !c.onlyHere;
-  const bind = (c: PwComputer) => run(api.computerSetUp(true, c.mac), tr("The key of {host} is bound to Taskdesk's signed helper now.", { host: c.host }));
+  const canBind = (c: PwComputer) => needsSwitch(c);
+  // Bind key opens the one guided switch (BindSwitch.tsx): the vaults only there go to the phone first, then the new
+  // key, then the phone pairs again. So it shows for a key with vaults only there too.
+  const bind = (c: PwComputer) => openBindSwitch(c);
+  useEffect(() => {
+    window.addEventListener(BIND_SWITCH_CLOSED, reload);
+    return () => window.removeEventListener(BIND_SWITCH_CLOSED, reload);
+  }, [reload]);
   // Removing asks first: its copies go, the other devices keep theirs.
   const remove = async (c: PwComputer) => {
     if (!(await ask({ title: tr("Remove {host}?", { host: c.host }), body: tr("Its copies of your vaults are deleted. Your other devices keep theirs."), action: tr("Remove") }))) return;
@@ -236,7 +245,7 @@ export function Devices({ page, flash, reload }: { page: Extract<PwPage, { avail
   };
   useEffect(() => {
     const k = (e: KeyboardEvent) => {
-      if (keyAway() || typing(e) || e.metaKey || e.ctrlKey || e.altKey) return;
+      if (keyAway() || typing(e) || e.metaKey || e.ctrlKey || e.altKey || document.querySelector(".bind-switch")) return;
       if (e.key === "c" || e.key === "C") (e.preventDefault(), act.current());
     };
     const take = () => {
@@ -262,8 +271,8 @@ export function Devices({ page, flash, reload }: { page: Extract<PwPage, { avail
               {tr("Give phone {n} vaults", { n: c.toShare })}
             </Button>
           )}
-          {canBind(c) && !(c.linked && c.toShare > 0) && (
-            <Button size="sm" disabled={busy || !c.online} onClick={() => bind(c)} tip={tr("Make a new key bound to Taskdesk's signed helper (Touch ID); pair the phone again afterwards to link it · C")}>
+          {canBind(c) && (
+            <Button size="sm" variant={c.linked && c.toShare > 0 ? "outline" : "primary"} disabled={busy || !c.online} onClick={() => bind(c)} tip={tr("The one-time switch to a key bound to Taskdesk's signed helper: your phone gets the vaults only there first, then Touch ID, then pair the phone again · C")}>
               {tr("Bind key")}
             </Button>
           )}
@@ -706,6 +715,8 @@ function ItemEditor({ vault, item, all, onClose, flash }: { vault: Vault; item: 
     }
     for (const f of ["username", "password", "otp", "notes"]) if (v[f] !== undefined && (v[f] !== "" || secrets || !item || touched.has(f))) body[f] = v[f];
     if (!item && kind === "login" && v.username === "") delete body.username;
+    const missing = kind === "card" && cardProblem(v, !!item?.exp && !secrets);
+    if (missing) return setError(missing === "number" ? tr("Type the card number too: the card is saved as a whole.") : tr("Type the expiry as MM/YY too: the card is saved as a whole."));
     if (kind === "card" && v.number) {
       const [m, y] = (v.exp ?? "").split("/");
       body.card = { number: v.number, name: v.name, expMonth: m, expYear: y, cvc: v.cvc, zip: v.zip };
@@ -785,6 +796,7 @@ function ItemEditor({ vault, item, all, onClose, flash }: { vault: Vault; item: 
           {field("exp", "Expiry MM/YY")}
           {field("cvc", "Security code", true)}
           {field("zip", "Billing ZIP")}
+          {item && !secrets && v.number && <div className="muted small">{tr("A new number replaces the whole saved card: type the name, security code and ZIP again to keep them.")}</div>}
         </>
       )}
       <Textarea className={`plain${saved("notes") ? " pw-saved" : ""}`} rows={2} placeholder={saved("notes") ? SAVED : tr("Notes")} value={v.notes ?? ""} onChange={(e) => set("notes", e.target.value)} aria-label={tr("Notes")} />

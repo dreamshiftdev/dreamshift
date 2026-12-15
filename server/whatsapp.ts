@@ -57,7 +57,7 @@ export type WaConfig = {
 };
 /** Cheap state for lists and the setup checklist (GET /api/whatsapp): no QR code, the own number masked. */
 export type WaSummary = { available: boolean; linked: boolean; state: WaState; number: string | null; allowed: number };
-export type WaStatus = { available: boolean; state: WaState; number: string | null; allow: string[]; taskId: string | null; notes: string; line?: string | null; qr?: string; qrFile?: string; code?: string; error?: string };
+export type WaStatus = { available: boolean; state: WaState; number: string | null; allow: string[]; taskId: string | null; notes: string; line?: string | null; qr?: string; qrText?: string; qrFile?: string; code?: string; error?: string };
 
 const ROOT = path.join(DATA_DIR, 'whatsapp');
 /** The chat's folder in the person's home when config.json names none (`notes`). */
@@ -253,7 +253,10 @@ export async function status(person: string | null): Promise<WaStatus> {
   const out: WaStatus = { available: whatsappAvailable(), state: c?.state ?? 'off', number: ownNumber(person, c?.sock), allow: cfg.allow, taskId: chatTaskId(person), notes, ...(cfg.line ? { line: cfg.line } : {}) };
   if (c?.error) out.error = c.error;
   if (c?.state === 'linking' && c.qr) {
-    out.qr = await QRCode.toDataURL(c.qr, { margin: 2, width: 360 });
+    // `qrText`: what the code holds, so the web app draws it itself (web/QrCode.tsx: sharp, full screen); `qr` stays for
+    // older apps. Error correction L and the standard quiet zone of 4 modules: fewer, bigger modules, it is on a screen.
+    out.qrText = c.qr;
+    out.qr = await QRCode.toDataURL(c.qr, { errorCorrectionLevel: 'L', margin: 4, width: 360 });
     // A file too, so an agent can show it on a card (media under <data>/uploads is servable).
     const dir = path.join(uploadsDir(person), 'whatsapp');
     fs.mkdirSync(dir, { recursive: true });
@@ -267,7 +270,7 @@ export async function status(person: string | null): Promise<WaStatus> {
     }
     const target = c.qrFile;
     const tmp = `${target}.${randomBytes(4).toString('hex')}.tmp`;
-    await QRCode.toFile(tmp, c.qr, { margin: 2, width: 480, type: 'png' });
+    await QRCode.toFile(tmp, c.qr, { errorCorrectionLevel: 'L', margin: 4, width: 480, type: 'png' });
     // The link may have ended while it was written: then the file must not come back.
     if (c.qrFile === target) {
       fs.renameSync(tmp, target);
@@ -482,6 +485,24 @@ function inner(m: WAMessage['message']): NonNullable<WAMessage['message']> | nul
   return x;
 }
 
+const messageText = (msg: NonNullable<WAMessage['message']> | null) =>
+  (msg?.conversation ?? msg?.extendedTextMessage?.text ?? msg?.imageMessage?.caption ?? msg?.videoMessage?.caption ?? msg?.documentMessage?.caption ?? '').trim();
+
+/** The text of the message a WhatsApp reply quotes: text replies and replies sent as a voice note, photo, video, file or sticker. */
+export function quotedText(raw: WAMessage['message']): string | undefined {
+  const msg = inner(raw);
+  if (!msg) return undefined;
+  const quoted =
+    msg.extendedTextMessage?.contextInfo?.quotedMessage ??
+    msg.audioMessage?.contextInfo?.quotedMessage ??
+    msg.imageMessage?.contextInfo?.quotedMessage ??
+    msg.videoMessage?.contextInfo?.quotedMessage ??
+    msg.documentMessage?.contextInfo?.quotedMessage ??
+    msg.stickerMessage?.contextInfo?.quotedMessage;
+  const q = quoted ? inner(quoted) : null;
+  return messageText(q) || undefined;
+}
+
 const EXT: Record<string, string> = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp', 'video/mp4': 'mp4', 'application/pdf': 'pdf' };
 
 async function incoming(person: string | null, sock: Socket, m: WAMessage) {
@@ -523,9 +544,8 @@ async function incoming(person: string | null, sock: Socket, m: WAMessage) {
   const cfg = readConfig(person);
   if (cfg.replyTo !== jid || (person !== line && cfg.line !== line)) writeConfig(person, { replyTo: jid, ...(person !== line ? { line } : {}) });
 
-  const text = (msg.conversation ?? msg.extendedTextMessage?.text ?? msg.imageMessage?.caption ?? msg.videoMessage?.caption ?? msg.documentMessage?.caption ?? '').trim();
-  const quoted = msg.extendedTextMessage?.contextInfo?.quotedMessage;
-  const q = quoted ? inner(quoted) : null;
+  const text = messageText(msg);
+  const quoted = quotedText(m.message);
   let audio: Buffer | undefined;
   const files: string[] = [];
   const media = msg.audioMessage ?? msg.imageMessage ?? msg.videoMessage ?? msg.documentMessage ?? msg.stickerMessage;
@@ -538,7 +558,7 @@ async function incoming(person: string | null, sock: Socket, m: WAMessage) {
       files.push(saveFile(buf, name, 'wa', person));
     }
   }
-  await inbound(person, 'whatsapp', { text, audio, files, quoted: (q?.conversation ?? q?.extendedTextMessage?.text ?? '').trim() || undefined, native: m });
+  await inbound(person, 'whatsapp', { text, audio, files, quoted, native: m });
 }
 
 // ---------- outgoing ----------

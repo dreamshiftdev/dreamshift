@@ -249,6 +249,17 @@ function fakeBaileys(me: string) {
   return { mock, handlers, calls };
 }
 
+test('quotedText: replies sent as a voice note, photo, video, file or sticker keep the quoted message (and captions)', () => {
+  assert.equal(wa.quotedText({ extendedTextMessage: { text: 'yes', contextInfo: { quotedMessage: { conversation: 'Book the 9am flight?' } } } }), 'Book the 9am flight?');
+  assert.equal(wa.quotedText({ audioMessage: { mimetype: 'audio/ogg', contextInfo: { quotedMessage: { conversation: 'Book the 9am flight?' } } } }), 'Book the 9am flight?');
+  assert.equal(wa.quotedText({ ephemeralMessage: { message: { imageMessage: { caption: 'here it is', contextInfo: { quotedMessage: { extendedTextMessage: { text: 'Send the receipt' } } } } } } }), 'Send the receipt');
+  assert.equal(wa.quotedText({ videoMessage: { contextInfo: { quotedMessage: { imageMessage: { caption: 'Invoice #42' } } } } }), 'Invoice #42');
+  assert.equal(wa.quotedText({ documentWithCaptionMessage: { message: { documentMessage: { fileName: 'signed.pdf', contextInfo: { quotedMessage: { documentMessage: { caption: 'Contract draft' } } } } } } }), 'Contract draft');
+  assert.equal(wa.quotedText({ stickerMessage: { contextInfo: { quotedMessage: { conversation: 'Done!' } } } }), 'Done!');
+  assert.equal(wa.quotedText({ audioMessage: { contextInfo: { quotedMessage: { imageMessage: {} } } } }), undefined);
+  assert.equal(wa.quotedText({ conversation: 'hello' }), undefined);
+});
+
 test('the own WhatsApp number is refused as the linked one', async () => {
   const person = { person: 'gina', actor: { kind: 'person', person: 'gina' } } as const;
   wa.setAllow(person, ['+1 555 0177']);

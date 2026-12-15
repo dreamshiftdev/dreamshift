@@ -3,6 +3,7 @@ package dev.taskdesk.mobile.ui
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -22,9 +23,11 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -69,6 +72,7 @@ import dev.taskdesk.mobile.vault.LoginGrant
 import dev.taskdesk.mobile.vault.LoginVaultInfo
 import dev.taskdesk.mobile.vault.LoginsPage
 import dev.taskdesk.mobile.vault.MacGrant
+import dev.taskdesk.mobile.vault.MacPage
 import dev.taskdesk.mobile.vault.Note
 import dev.taskdesk.mobile.vault.OAuth
 import dev.taskdesk.mobile.vault.Passwords
@@ -132,7 +136,7 @@ internal fun Ticker(): Long {
 private fun ApproveRow(busy: Boolean, enabled: Boolean = true, label: String = tr("Approve"), onApprove: () -> Unit, onDeny: () -> Unit) {
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
         Button(onClick = onApprove, enabled = enabled && !busy, modifier = Modifier.weight(1f)) {
-            if (busy) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp) else Text(label)
+            Text(label, modifier = Modifier.busy(busy))
         }
         OutlinedButton(onClick = onDeny, enabled = !busy) { Text(tr("Deny"), color = LocalPalette.current.danger) }
     }
@@ -140,8 +144,10 @@ private fun ApproveRow(busy: Boolean, enabled: Boolean = true, label: String = t
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun Page(title: String, onBack: () -> Unit, state: LazyListState = rememberLazyListState(), content: LazyListScope.() -> Unit) {
+internal fun Page(title: String, onBack: () -> Unit, state: LazyListState = rememberLazyListState(), onRefresh: (suspend () -> Unit)? = null, content: LazyListScope.() -> Unit) {
     val p = LocalPalette.current
+    val scope = rememberCoroutineScope()
+    var refreshing by remember { mutableStateOf(false) }
     Scaffold(
         containerColor = p.bg,
         topBar = {
@@ -151,7 +157,16 @@ internal fun Page(title: String, onBack: () -> Unit, state: LazyListState = reme
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = p.bg),
             )
         },
-    ) { pad -> LazyColumn(Modifier.padding(pad).fillMaxSize(), state = state, contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = 32.dp), content = content) }
+    ) { pad ->
+        val list = @Composable { mod: Modifier -> LazyColumn(mod.fillMaxSize(), state = state, contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = 32.dp), content = content) }
+        // `onRefresh`: pull down to load the page again (the iPhone's .refreshable).
+        if (onRefresh == null) list(Modifier.padding(pad))
+        else androidx.compose.material3.pulltorefresh.PullToRefreshBox(
+            isRefreshing = refreshing,
+            onRefresh = { scope.launch { refreshing = true; try { onRefresh() } finally { refreshing = false } } },
+            modifier = Modifier.padding(pad).fillMaxSize(),
+        ) { list(Modifier) }
+    }
 }
 
 /**
@@ -209,7 +224,7 @@ fun ProtectedScreen(vm: VaultModel, isServer: Boolean = false, offline: Boolean 
                 value = if (keysNeed > 0) tr("{n} need you", "n" to keysNeed) else tr("Keys for programs and connectors"),
             ) { keys = true }
         }
-        if (pg == null) { item { CircularProgressIndicator(Modifier.padding(24.dp)) }; return@Page }
+        if (pg == null) { if (error == null) item { SkeletonRows(4) }; return@Page }
         passwordsSection(passwords) { vault = it }
         val w = web?.takeIf { it.available }
         if (w != null) item { VaultActions(vm, w) { reloadWeb() } }
@@ -482,7 +497,7 @@ private fun ConnectedManagers(vm: VaultModel, page: LoginsPage, busy: String?) {
                 TextButton(onClick = { removing = v }) { Text(tr("Remove"), color = p.danger) }
             }
         }
-        if (!page.listTokens.isNullOrEmpty()) TextButton(onClick = vm::syncLists, enabled = busy == null) { if (busy == "lists") CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp) else Text(tr("Read the lists from 1Password")) }
+        if (!page.listTokens.isNullOrEmpty()) TextButton(onClick = vm::syncLists, enabled = busy == null) { Text(tr("Read the lists from 1Password"), modifier = Modifier.busy(busy == "lists")) }
     }
     removing?.let { v ->
         AlertDialog(
@@ -510,7 +525,7 @@ private fun LoginsSetup(vm: VaultModel, page: LoginsPage, busy: String?) {
                 OutlinedButton(onClick = { vm.setUpLogins(replace = true) }, enabled = busy == null) { Text(tr("Use this phone (setup again on the computer)")) }
             } else Text(tr("This phone's key: {code}", "code" to Crypto.keyCode(mine)), style = MaterialTheme.typography.bodySmall, color = p.inkFaint)
         } else {
-            Button(onClick = { vm.setUpLogins(replace = false) }, enabled = busy == null) { if (busy == "key") CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp) else Text(tr("Set up")) }
+            Button(onClick = { vm.setUpLogins(replace = false) }, enabled = busy == null) { Text(tr("Set up"), modifier = Modifier.busy(busy == "key")) }
         }
         if (page.key != null && page.mac == null && page.macToAdd != null) Text(tr("Open Settings › Your computer to let your computer approve too."), style = MaterialTheme.typography.bodySmall, color = p.inkFaint)
         // Connect, as on the web: 1Password here without a paired computer (with one, the computer connects it), and
@@ -575,7 +590,7 @@ private fun OtherManagerDialog(vm: VaultModel, manager: String, onDone: () -> Un
             }
         },
         confirmButton = {
-            if (busy) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+            if (busy) TextButton(onClick = {}, enabled = false) { Text(tr("Add"), modifier = Modifier.busy(true)) }
             else TextButton(onClick = {
                 val missing = fields.firstOrNull { !it.optional && v(it.key).isEmpty() }
                 if (missing != null) { error = tr("{field} is missing.", "field" to tr(missing.label)); return@TextButton }
@@ -628,7 +643,7 @@ private fun AddVaultDialog(vm: VaultModel, onDone: () -> Unit) {
             }
         },
         confirmButton = {
-            if (busy) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+            if (busy) TextButton(onClick = {}, enabled = false) { Text(if (found == null) tr("Check") else tr("Add"), modifier = Modifier.busy(true)) }
             else if (found == null) TextButton(onClick = {
                 busy = true
                 scope.launch { try { found = vm.checkToken(token) } catch (e: Exception) { error = e.message } finally { busy = false } }
@@ -664,6 +679,8 @@ fun ComputerScreen(vm: VaultModel, offline: Boolean = false, onBack: () -> Unit)
     var pickWindow by remember { mutableStateOf(false) }
     var allLog by remember { mutableStateOf(false) }
     var importing by remember { mutableStateOf(false) }
+    /** The computer whose Forget waits for the confirmation (then this phone's own approval). */
+    var forgetting by remember { mutableStateOf<MacPage.Paired?>(null) }
     val M = dev.taskdesk.mobile.SettingsTree.Mac
     if (importing) {
         androidx.activity.compose.BackHandler { importing = false }
@@ -706,13 +723,18 @@ fun ComputerScreen(vm: VaultModel, offline: Boolean = false, onBack: () -> Unit)
             }
             item { Foot(tr("A refused computer cannot ask again. Forget lets it ask again.")) }
         }
-        item {
+        // One row per paired computer (web/Mac.tsx); an older server sends only `paired` (one line).
+        val computers = mac?.macs.orEmpty()
+        if (computers.isEmpty()) item {
             Panel {
                 val m = mac
                 Text(tr("Computer"), style = MaterialTheme.typography.labelMedium, color = p.inkFaint)
-                Text(if (m == null) "…" else if (m.paired == null) tr("Not set up") else "${m.host ?: m.paired.name.ifEmpty { tr("Computer") }} · ${if (m.online == true) tr("Connected") else tr("Offline")}")
+                if (m == null) Skeleton(width = 160.dp, height = 14.dp)
+                else Text(if (m.paired == null) tr("Not set up") else "${m.host ?: m.paired.name.ifEmpty { tr("Computer") }} · ${if (m.online == true) tr("Connected") else tr("Offline")}")
                 if (m != null && m.paired == null) Text(tr("Connect your computer in Taskdesk on the computer first (⇧D on the web)."), style = MaterialTheme.typography.bodySmall, color = p.inkFaint)
             }
+        } else {
+            computers.forEach { c -> item(key = "mc-" + c.id) { ComputerRow(vm, c, several = computers.size > 1, busy = busy) { forgetting = c } } }
         }
         val paired = mac?.takeIf { it.paired != null }
         // The first block: the Computer use module's switch, Import from your computer, then "I'm closing my computer"
@@ -749,7 +771,7 @@ fun ComputerScreen(vm: VaultModel, offline: Boolean = false, onBack: () -> Unit)
             val on = hasGuard && (g.on ?: g.paired)
             val pairButton: @Composable () -> Unit = {
                 Button(onClick = vm::pair, enabled = busy == null && g.connected, modifier = Modifier.fillMaxWidth()) {
-                    if (busy == "pair") CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp) else Text(if (g.paired) tr("Approve on this phone instead") else if (on) tr("Approve on this phone too") else tr("Link with your computer"))
+                    Text(if (g.paired) tr("Approve on this phone instead") else if (on) tr("Approve on this phone too") else tr("Link with your computer"), modifier = Modifier.busy(busy == "pair"))
                 }
                 if (!g.connected) Text(tr("Your computer must be online for this."), style = MaterialTheme.typography.bodySmall, color = p.inkFaint)
             }
@@ -761,6 +783,13 @@ fun ComputerScreen(vm: VaultModel, offline: Boolean = false, onBack: () -> Unit)
                     }
                     // The phone app is paired with Taskdesk already; this line only says which phone approves the guard's requests.
                     if (g.paired || g.unpairQueued == true) Text(tr("Approvals: {where}", "where" to if (here) tr("On this phone") else if (g.unpairQueued == true) tr("Ending (the computer hears it when back)") else tr("On another phone")), style = MaterialTheme.typography.bodySmall, color = p.inkMuted)
+                    // Turn on / Turn off / Forget the phone as on the web: these only ask the computer, which decides with
+                    // its own Touch ID. The phone that approves turns the guard off with its signed message (below).
+                    if (g.connected && g.setOnMac == true) {
+                        if (!on) Button(onClick = { vm.switchGuard(true) }, enabled = busy == null) { Text(if (busy == "guard-on") tr("Confirm on your computer (fingerprint, face or password)…") else tr("Turn on")) }
+                        else if (!here) OutlinedButton(onClick = { vm.switchGuard(false) }, enabled = busy == null) { Text(if (busy == "guard-off") tr("Confirm on your computer (fingerprint, face or password)…") else tr("Turn off"), color = p.danger) }
+                        if (g.paired && !here) TextButton(onClick = vm::forgetPhone, enabled = busy == null) { Text(if (busy == "guard-forget") tr("Confirm on your computer (fingerprint, face or password)…") else tr("Forget the phone"), color = p.danger) }
+                    } else if (g.connected) Text(tr("Update Taskdesk on your computer to switch the guard there."), style = MaterialTheme.typography.bodySmall, color = p.inkFaint)
                     if (!here) pairButton()
                     if (here && on) OutlinedButton(onClick = { vm.unpair(g, keep = false) }, enabled = busy == null && g.connected) { Text(tr("Turn Computer guard off"), color = p.danger) }
                     if (here && g.unpairQueued != true) TextButton(onClick = { vm.unpair(g, keep = true) }, enabled = busy == null) { Text(tr("Stop approvals on this phone"), color = p.danger) }
@@ -826,6 +855,15 @@ fun ComputerScreen(vm: VaultModel, offline: Boolean = false, onBack: () -> Unit)
             if (!allLog && log.size > 15) item { TextButton(onClick = { allLog = true }, modifier = Modifier.padding(horizontal = 8.dp)) { Text(tr("Show all {n}", "n" to log.size)) } }
         }
     }
+    forgetting?.let { c ->
+        AlertDialog(
+            onDismissRequest = { forgetting = null },
+            title = { Text(tr("Forget {name}?", "name" to c.label)) },
+            text = { Text(tr("Agents can no longer run anything on it. It asks again the next time it connects.")) },
+            confirmButton = { TextButton(onClick = { forgetting = null; vm.forgetComputer(c) }) { Text(tr("Forget this computer"), color = p.danger) } },
+            dismissButton = { TextButton(onClick = { forgetting = null }) { Text(tr("Cancel")) } },
+        )
+    }
     if (pickWindow) AlertDialog(
         onDismissRequest = { pickWindow = false },
         title = { Text(tr("One approval lasts")) },
@@ -841,6 +879,28 @@ fun ComputerScreen(vm: VaultModel, offline: Boolean = false, onBack: () -> Unit)
         },
         confirmButton = { TextButton(onClick = { pickWindow = false }) { Text(tr("Done")) } },
     )
+}
+
+/** A paired computer: its name, platform word, state and Default; its menu has Make default and Forget this computer. */
+@Composable
+private fun ComputerRow(vm: VaultModel, c: MacPage.Paired, several: Boolean, busy: String?, onForget: () -> Unit) {
+    val p = LocalPalette.current
+    var menu by remember { mutableStateOf(false) }
+    Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+        Dot(if (c.online == true) DotTone.ok else DotTone.wait)
+        Column(Modifier.weight(1f).padding(start = 10.dp)) {
+            Text(c.label)
+            val parts = listOfNotNull(ComputerCheck.word(c.platform ?: "mac"), if (c.online == true) tr("Connected") else tr("Offline"), if (several && c.primary == true) tr("Default") else null)
+            Text(parts.joinToString(" · "), style = MaterialTheme.typography.bodySmall, color = p.inkFaint)
+        }
+        Box {
+            IconButton(onClick = { menu = true }, enabled = busy == null) { Icon(Icons.Filled.MoreVert, tr("Computer")) }
+            DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                if (several && c.primary != true) DropdownMenuItem(text = { Text(tr("Make default")) }, onClick = { menu = false; vm.makeDefault(c) })
+                DropdownMenuItem(text = { Text(tr("Forget this computer"), color = p.danger) }, onClick = { menu = false; onForget() })
+            }
+        }
+    }
 }
 
 /**
@@ -867,7 +927,7 @@ internal fun WebsiteLoginsRow(vm: VaultModel) {
         }
         if (!hasGuard && !here) {
             Button(onClick = vm::pair, enabled = busy == null && g.connected, modifier = Modifier.fillMaxWidth()) {
-                if (busy == "pair") CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp) else Text(tr("Link with your computer"))
+                Text(tr("Link with your computer"), modifier = Modifier.busy(busy == "pair"))
             }
             if (!g.connected) Text(tr("Your computer must be online for this."), style = MaterialTheme.typography.bodySmall, color = p.inkFaint)
         }
@@ -979,10 +1039,20 @@ fun ApprovalPopup(vm: VaultModel) {
                     is Pending.Login -> {
                         val s = item.g.shown
                         if (s != null && s.kind == "logins-change") Approve.changeLines(s).orEmpty().forEach { Text(it, style = MaterialTheme.typography.bodySmall) }
-                        else if (s != null) s.items.orEmpty().forEach { i -> Text("${i.label} · ${i.itemHost ?: i.host} · ${s.vaultName(i.vault)}", style = MaterialTheme.typography.bodySmall) }
+                        else if (s != null) s.items.orEmpty().forEach { i ->
+                            val manager = item.page.vaults.firstOrNull { it.slug == i.vault }?.manager
+                            val title = if (Approve.repeatsSite(i.title, s.sites.orEmpty() + i.host)) null else i.label
+                            Text(listOfNotNull(title, s.vaultName(i.vault), Approve.managerName(manager)).joinToString(" · "), style = MaterialTheme.typography.bodySmall) // i18n-ignore: names joined
+                        }
                         Text(s?.reason ?: item.g.reason)
-                        Text(s?.task ?: item.g.taskTitle, style = MaterialTheme.typography.bodySmall, color = p.inkFaint)
-                        if (item.g.opens.isNotEmpty()) Text(tr("Opens the vault token of {vaults} for this fetch", "vaults" to item.g.opens.joinToString(", ")), style = MaterialTheme.typography.bodySmall, color = p.info)
+                        val task = s?.task ?: item.g.taskTitle
+                        val submit = if (s != null) s.card?.submit else if (item.g.kind == "card") item.g.submit == true else null
+                        val detail = when (submit) {
+                            true -> tr("{task} · one payment, Taskdesk presses pay", "task" to task)
+                            false -> tr("{task} · one payment, the agent presses pay", "task" to task)
+                            null -> task
+                        }
+                        Text(detail, style = MaterialTheme.typography.bodySmall, color = p.inkFaint)
                         if (Approve.loginCannotShow(item.g)) Text(tr("This change cannot be shown as it would be signed. Update Taskdesk on the server."), color = p.danger, style = MaterialTheme.typography.bodySmall)
                     }
                     is Pending.Connector -> {
@@ -1007,7 +1077,7 @@ fun ApprovalPopup(vm: VaultModel) {
                 Button(
                     onClick = { vm.approve(item, code, typed = !auto) },
                     enabled = armed && busy == null && !(item is Pending.Login && Approve.loginCannotShow(item.g)) && !(item is Pending.Sms && SmsCode.clean(code).length < 3),
-                ) { if (busy == item.id) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp) else Text(if (item is Pending.Sms) tr("Send") else tr("Approve")) }
+                ) { Text(if (item is Pending.Sms) tr("Send") else tr("Approve"), modifier = Modifier.busy(busy == item.id)) }
             }
         },
     )

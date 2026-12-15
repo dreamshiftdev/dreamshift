@@ -139,6 +139,8 @@ fi
 n=0
 while [ $# -gt 0 ] && [ "$1" != -- ]; do [ "$1" = --secrets ] && n=$2; shift; done
 for ((i = 0; i < n; i++)); do IFS= read -r line; done
+# A script as the person (the code snapshot before a turn, gitsnap.ts): plain bash.
+if [ "$mode" = pty ]; then [ "$1" = -- ] && shift; exec bash "$@"; fi
 if [ "$mode" = codex ]; then
   k=$(ls "$L" | grep -c "^$unit\\.codex\\.[0-9]*\\.start$")
   touch "$L/$unit.codex.$k.start"
@@ -176,7 +178,8 @@ const SAM = { person: 'sam' };
 function reads(engine: Engine, unit: string, k: number): string[] {
   if (engine === 'codex') {
     const f = path.join(log, `${unit}.codex.${k}.prompt`);
-    return fs.existsSync(f) ? [fs.readFileSync(f, 'utf8')] : [];
+    // Without the step list's rule Taskdesk puts in front of a message for engines without a prompt hook (runner.ts).
+    return fs.existsSync(f) ? [fs.readFileSync(f, 'utf8').replace(/^\[Taskdesk: Step list:[\s\S]*?\]\n\n/, '')] : [];
   }
   const f = path.join(log, `${unit}.${k}.events`);
   if (!fs.existsSync(f)) return [];
@@ -275,17 +278,41 @@ describe('a message after Stop', { concurrency: true }, () => {
       await finish(engine, id, unit);
     });
 
-    test(`${engine}: messages queued before Stop are still dropped`, async () => {
+    test(`${engine}: a message queued before Stop stays Queued and reaches the agent with the next message (#3032)`, async () => {
       // Given: a message queued while the task works.
       const { id, unit } = await working(engine);
       await send(id, 'queued before', 'continue', 'person', undefined, SAM);
       if (engine === 'claude') await until('the session holds it queued', () => fs.readFileSync(path.join(log, `${unit}.0.events`), 'utf8').includes('queued:queued before'));
-      // When
+      // When: Stop, then (once stopped) the next message.
       stop(id);
       await until('the stopped turn ended', () => !isRunning(id));
       await new Promise((r) => setTimeout(r, 500)); // allow: nothing may start
-      // Then
-      assert.deepEqual({ read: allReads(engine, unit).filter((r) => r.includes('queued before')), state: taskState(id) }, { read: [], state: { status: 'input', pending: 'stopped' } });
+      const stopped = { queued: userEv(id, 'queued before')?.queued, read: allReads(engine, unit).filter((r) => r.includes('queued before')), state: taskState(id) };
+      void send(id, 'and the next one', 'continue', 'person', undefined, SAM);
+      await until('the agent read the next message', () => reads(engine, unit, 1).length > 0);
+      // Then: still Queued after Stop; the next turn reads it first, once, with the next message.
+      const next = reads(engine, unit, 1).join('\n');
+      assert.deepEqual(
+        { stopped, before: next.indexOf('queued before') < next.indexOf('and the next one'), once: next.split('queued before').length - 1 },
+        { stopped: { queued: true, read: [], state: { status: 'input', pending: 'stopped' } }, before: true, once: 1 },
+      );
+      await until('the read message is no longer queued', () => userEv(id, 'queued before')?.queued === false);
+      await finish(engine, id, unit);
+    });
+
+    // #3365. The command starts a new session here, so this also checks that the conversation so far leaves the message out.
+    test(`${engine}: a message queued before Stop waits through a slash command; the next turn reads it, once`, async () => {
+      const { id, unit } = await working(engine);
+      await send(id, 'queued before', 'continue', 'person', undefined, SAM);
+      stop(id);
+      await until('the stopped turn ended', () => !isRunning(id));
+      store.updateTask(id, { commands: [{ name: 'review', description: 'Review the code' }], sessionId: null, lostSession: true });
+      for (const [i, text] of ['/review', 'and the next one'].entries()) {
+        void send(id, text, 'continue', 'person', undefined, SAM);
+        await until(`the agent read ${text}`, () => reads(engine, unit, i + 1).length > 0);
+        await finish(engine, id, unit);
+      }
+      assert.deepEqual([1, 2].map((k) => reads(engine, unit, k).join('\n').split('queued before').length - 1), [0, 1]);
     });
 
     test(`${engine}: no message after Stop: the task stays Stopped`, async () => {
@@ -409,6 +436,21 @@ describe('a message queued when the session fails', { concurrency: true }, () =>
 
 // Last: the account limit stays for the rest of the file.
 describe('no usable account after Stop', () => {
+  test('claude: Delete on one waiting message leaves the others (#3371)', async () => {
+    // Given: two messages start one turn after Stop, then a scheduled prompt; no account is usable, so all three wait.
+    const { id } = await working('claude');
+    stop(id);
+    accounts.serverTokenRejected('test');
+    for (const text of ['A', 'B']) await send(id, text, 'continue', 'person', undefined, SAM);
+    await until('A and B wait again', () => !isRunning(id) && store.getTask(id)?.unread?.length);
+    await send(id, 'nightly check', 'continue', 'system');
+    accounts.accountWorked('test');
+    // When
+    await cancelQueued(id, userEv(id, 'B')!.id);
+    // Then
+    assert.deepEqual(store.getTask(id)?.unread?.map((u) => u.text), ['A', 'nightly check']);
+  });
+
   for (const engine of ENGINES) {
     test(`${engine}: the next turn finds no usable account: the task waits at the limit`, async () => {
       // Given: the task works on its first message; no Claude account can be used once it is stopped, and Codex is out of credits.
