@@ -114,6 +114,8 @@ export const DE_VOICE: Record<string, string> = {
   "The transcription takes too long.": "Die Transkription dauert zu lange.",
   "Free tier": "Kostenlose Stufe",
   "Recommended · free to start": "Empfohlen · zum Start kostenlos",
+  "Free to start": "Zum Start kostenlos",
+  "Recommended · private, on this Mac": "Empfohlen · privat, auf diesem Mac",
   "Use Gemini": "Gemini nutzen",
   "For the best transcripts, use a paid cloud service. Recommended: Gemini, free to start without a card.": "Die besten Transkripte liefert ein bezahlter Cloud-Dienst. Empfohlen: Gemini, zum Start kostenlos und ohne Karte.",
   "Cloud · most accurate": "Cloud · am genauesten",

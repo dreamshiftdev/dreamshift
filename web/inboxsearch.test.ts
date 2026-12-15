@@ -39,7 +39,7 @@ test("parseSearch: words, phrases, -words and operators; unknown prefixes stay w
   assert.deepEqual(parseSearch("-from:jane").from, []);
   assert.deepEqual(parseSearch("-to:max").notTo, ["max"]);
   assert.deepEqual(parseSearch("-subject:pilot").notSubject, ["pilot"]);
-  assert.equal(parseSearch("-in:later").in, "not_snoozed");
+  assert.equal(parseSearch("-in:later").excludeLater, true);
 });
 
 test("matchThread: all words in any order, case and accents do not count", () => {
@@ -101,6 +101,15 @@ test("matchThread: a domain in from:/to: matches the address's own domain, not l
   }
 });
 
+test("searchThreads: -in:later preserves the selected view in either order", () => {
+  const rows = [th("active"), th("done", { state: "done" }), th("later", { snoozeUntil: now + 60_000 })];
+  for (const [scope, expected] of [["in:done", ["done"]], ["in:inbox", ["active"]], ["in:later", []]] as const) {
+    for (const q of [`${scope} -in:later`, `-in:later ${scope}`]) {
+      assert.deepEqual(searchThreads(rows, q, now).map((t) => t.id), expected, q);
+    }
+  }
+});
+
 test("searchThreads: every view, newest first", () => {
   const list = [th("old", { lastAt: now - 5000 }), th("done", { state: "done", lastAt: now - 100 }), th("later", { snoozeUntil: now + 1, lastAt: now - 50 }), th("other", { subject: "Lunch", messages: [] , people: ["Bob"] })];
   assert.deepEqual(searchThreads(list, "price", now).map((t) => t.id), ["later", "done", "old"]);
@@ -128,4 +137,13 @@ test("gmailQuery and slackQuery: what the channels' own search gets", () => {
   assert.equal(gmailQuery("price in:later"), "price");
   assert.equal(slackQuery('price "next week" -spam from:jane is:unread'), 'price "next week" -spam');
   assert.equal(slackQuery("is:unread"), "");
+});
+
+test("matchThread: a plain search finds the sender's address, also when the sender has a display name (#2229)", () => {
+  const msg = (id: string, from: string, addr: string) => ({ id, from, addr, at: now - 1000, text: "Your invoice is attached." });
+  const nov = th("nov", { subject: "Invoice November", people: ["billing@example.com"], messages: [msg("nov-1", "billing@example.com", "billing@example.com")] });
+  const dec = th("dec", { subject: "Invoice December", people: ["Accounts Team"], messages: [msg("dec-1", "Accounts Team", "billing@example.com")] });
+  assert.ok(matchThread(dec, parseSearch("from:billing@example.com"), now), "from: checks the address");
+  assert.ok(matchThread(dec, parseSearch("billing@example.com"), now), "a plain search checks the address too");
+  assert.deepEqual(searchThreads([nov, dec], "billing@example.com", now).map((t) => t.id).sort(), ["dec", "nov"]);
 });

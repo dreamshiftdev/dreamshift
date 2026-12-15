@@ -632,6 +632,8 @@ export const DE_ONBOARDING: Record<string, string> = {
   "Coming soon": "Kommt bald",
   "Tell me when ready": "Sag mir Bescheid, wenn’s soweit ist",
   "Agents run only while this computer is on (H)": "Agenten laufen nur, solange dieser Computer an ist (H)",
+  "Taskdesk Cloud (hosted)": "Taskdesk Cloud (gehostet)",
+  "Taskdesk runs the server for you: sign in to Taskdesk Cloud (C)": "Taskdesk betreibt den Server für dich: bei Taskdesk Cloud anmelden (C)",
   "Let’s make your server. I’ll show each click.": "Lass uns deinen Server bauen. Ich zeig dir jeden Klick.",
   "Pick a provider, create the machine, and watch it install right here.": "Wähl einen Anbieter, erstell den Rechner und schau hier zu, wie er sich installiert.",
   "I already have a Taskdesk server": "Ich hab schon einen Taskdesk-Server",

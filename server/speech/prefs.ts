@@ -68,6 +68,19 @@ export function spokenLanguage(p: Pick<SpeechPrefs, 'language' | 'languages'>, a
   return l.length === 1 ? l[0] : 'auto';
 }
 
+/** What this machine can run, for the default engine. */
+export type SpeechPlatform = { /** Apple's on-device speech (a Mac on macOS 26 with the helper, not in server mode) */ apple: boolean };
+export type AutomaticEngine = 'apple' | 'local' | 'legacy';
+
+/** The engines Automatic tries, in this order: Automatic is the default, so this is what a person who never picked an
+ *  engine gets on this platform. Apple's on-device speech first where it runs (nothing to download, the audio stays on
+ *  the Mac, nothing on the service's CPU); then a downloaded local model; then the older whisper.cpp/cloud path. The
+ *  desktop app (`onMac` in electron/dictation.cjs) and the iPhone (`SpeechToText.standard`) default the same way for
+ *  their own dictation. A person's own pick (`local`, `apple`, `cloud`, `off`) is never changed by this. Pure. */
+export function automaticEngines(platform: SpeechPlatform): AutomaticEngine[] {
+  return platform.apple ? ['apple', 'local', 'legacy'] : ['local', 'legacy'];
+}
+
 const str = (v: unknown, max: number) => (typeof v === 'string' ? v.trim().slice(0, max) : '');
 const LANG = /^(auto|[a-z]{2,3}(-[A-Za-z0-9]{2,8})?)$/;
 
