@@ -283,7 +283,7 @@ struct ServerUpdatesSections: View {
         var parts: [String] = []
         if let u, u.installed {
             if u.admin == true {
-                parts.append(tr("Checks every 5 minutes. A new version that restarts the service waits up to 10 minutes for a moment without a working task; tasks resume after it.") + " " + (ServerInfo.channels.first { $0.id == ServerInfo.channelId(u.channel) }?.tip ?? ""))
+                parts.append(tr("Checks every 5 minutes and installs a new version by itself. While tasks work, a restart waits: at most one every 45 minutes") + ". " + (ServerInfo.channels.first { $0.id == ServerInfo.channelId(u.channel) }?.tip ?? ""))
             } else {
                 parts.append(u.admins?.isEmpty == false ? tr("{admins} can change the channel and automatic updates.", ["admins": u.admins!.joined(separator: ", ")]) : tr("An admin of the server can change the channel and automatic updates."))
             }
@@ -302,6 +302,10 @@ struct ServerUpdatesSections: View {
                 LabeledContent(tr(C.updates)) {
                     Text(l.text).foregroundStyle(l.tone == "warn" ? Color.orange : l.tone == "now" ? Palette.live : .secondary)
                 }
+            }
+            // Says that nobody has to update by hand (web: the Updates row of Settings › Maintenance).
+            if u.installed && u.auto != false && u.state != "failed" {
+                Text(tr("Updates itself")).font(.footnote).foregroundStyle(.secondary)
             }
             if u.state == "waiting" {
                 LabeledContent(tr("Why it waits"), value: waitLine(u))

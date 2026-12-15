@@ -313,6 +313,8 @@ internal fun LazyListScope.updatesBlock(up: ServerUpdates, offline: Boolean, fal
     }
     item { InfoRow(tr(SettingsTree.Care.UPDATES), u?.let { ServerInfo.updateLabel(it)?.text } ?: ServerInfo.behindLabel(v?.behind?.commits) ?: fallback ?: tr("Up to date")) }
     if (u == null) return
+    // Says that nobody has to update by hand (web: the Updates row of Settings › Maintenance).
+    if (u.installed && u.auto != false && u.state != "failed") item { Plain(tr("Updates itself")) }
     if (u.state == "waiting") item { InfoRow(tr("Why it waits"), waitLine(u)) }
     if (u.state == "failed" && !u.message.isNullOrEmpty()) item { Plain(u.message) }
     u.checkedAt?.let { at -> item { InfoRow(tr("Last check"), DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(at.toLong()))) } }
@@ -376,7 +378,7 @@ internal fun LazyListScope.updateSettingsBlock(up: ServerUpdates, offline: Boole
     }
     if (u != null && u.installed) item {
         SetFoot(
-            if (u.admin == true) tr("Checks every 5 minutes; a restart waits up to 10 minutes for no working task.") + " " +
+            if (u.admin == true) tr("Checks every 5 minutes and installs a new version by itself. While tasks work, a restart waits: at most one every 45 minutes") + ". " +
                 (ServerInfo.channels.firstOrNull { it.first == ServerInfo.channelId(u.channel) }?.third ?: "")
             else u.admins?.takeIf { it.isNotEmpty() }?.let { tr("{names} can change the channel and automatic updates.", "names" to it.joinToString(", ")) } ?: tr("An admin of the server can change the channel and automatic updates."),
         )
