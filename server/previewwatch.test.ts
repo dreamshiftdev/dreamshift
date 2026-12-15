@@ -17,19 +17,12 @@ const store = await import('./store.ts');
 const pv = await import('./preview.ts');
 const watch = await import('./previewwatch.ts');
 const { newerRevs } = await import('../web/previews.ts');
+const { until } = await import('./testuntil.ts');
 
 after(() => {
   watch.stopPreviewWatch();
   fs.rmSync(dir, { recursive: true, force: true });
 });
-
-const until = async (ok: () => boolean, ms = 6000) => {
-  const end = Date.now() + ms;
-  while (!ok()) {
-    if (Date.now() > end) throw new Error('timed out');
-    await new Promise((r) => setTimeout(r, 50));
-  }
-};
 
 test('addPreview: the same address opened again always gets a higher rev', () => {
   let l = store.addPreview(undefined, '/preview/tok/a.html', 'A', 100, undefined, 5000);
@@ -70,19 +63,19 @@ test('a write of a watched file bumps its preview entry (also a rename over it),
   const t2 = Date.now() / 1000 + 5;
   fs.writeFileSync(file, '<h1>v2</h1>');
   fs.utimesSync(file, t2, t2);
-  await until(() => (store.getTask(t.id)!.previews![0].rev ?? 0) >= Math.round(t2 * 1000));
+  await until('v2 bumps the rev', () => (store.getTask(t.id)!.previews![0].rev ?? 0) >= Math.round(t2 * 1000));
   // v3: a new file renamed over it (how many editors and tools save).
   const t3 = t2 + 5;
   fs.writeFileSync(file + '.tmp', '<h1>v3</h1>');
   fs.utimesSync(file + '.tmp', t3, t3);
   fs.renameSync(file + '.tmp', file);
-  await until(() => (store.getTask(t.id)!.previews![0].rev ?? 0) >= Math.round(t3 * 1000));
+  await until('v3 (renamed over it) bumps the rev', () => (store.getTask(t.id)!.previews![0].rev ?? 0) >= Math.round(t3 * 1000));
 
   // Archived: the next write is not watched any more.
   store.updateTask(t.id, { status: 'archived' });
   const t4 = t3 + 5;
   fs.utimesSync(file, t4, t4);
-  await until(() => watch.watchedPreviews().length === 0);
+  await until('the archived task is not watched', () => watch.watchedPreviews().length === 0);
   assert.ok((store.getTask(t.id)!.previews![0].rev ?? 0) < Math.round(t4 * 1000));
 });
 
