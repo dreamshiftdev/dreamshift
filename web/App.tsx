@@ -8755,7 +8755,7 @@ export function App() {
                           </button>
                         </FolderHead>
                       )}
-                      <div className="side-drawer-body" aria-hidden={!open}>
+                      <div className="side-drawer-body" inert={!open}>
                         <div className="side-drawer-inner">
                           <div className="side-bot-group-list">
                             {n.rows.map((t) => rowFor(t, null, false, n.path))}
@@ -8905,7 +8905,7 @@ export function App() {
                         g.rows.length > 0 && <span className="side-drawer-n">{g.rows.length}</span>
                       )}
                     </button>
-                    <div className="side-drawer-body" aria-hidden={!open}>
+                    <div className="side-drawer-body" inert={!open}>
                       <div className="side-drawer-inner">
                         <div className="side-drawer-list">
                           {g.rows.length === 0 ? <div className="side-drawer-empty">{tr("Nothing here")}</div> : g.rows.map((t) => rowFor(t, null, true, undefined, g.id))}
