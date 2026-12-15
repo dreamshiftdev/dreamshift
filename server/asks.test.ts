@@ -211,6 +211,7 @@ test('cardWithoutText: a card in a turn where no agent text reached the person (
   assert.equal(cardWithoutText([user, said('Here is the table …'), orch, bash('t3')]), false);
   // No person message at all (a started task's brief comes as one): no rule.
   assert.equal(cardWithoutText([bash('t1')]), false);
-  // The tool's answer says thinking never shows and asks for the closing text in full.
-  assert.match(writeTextNow('Tim'), /thinking.*never show.*End your turn with a chat text that holds it in full/s);
+  // The tool's answer says thinking never shows, asks only for what the card does not hold, never a repeat.
+  assert.match(writeTextNow('Tim'), /thinking.*never show.*write that part now as a chat text, in full/s);
+  assert.match(writeTextNow('Tim'), /Do not repeat what the card already says; when the card holds it all, write nothing more/);
 });
