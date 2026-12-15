@@ -104,7 +104,9 @@ import { CHROME_BRIDGE_EVENT, MAC_EVENT, MacDialog, ComputerPlacement, YourChrom
 import { PeoplePage } from "./People.tsx";
 import { BugReport, type ReportOpen } from "./BugReport.tsx";
 import { clientInfo, statusText, takeScreenshot } from "./bugreport.ts";
-import type { BugReportRow, PairedMacRow, ServerUpdate, UpdateChannel, VersionInfo } from "./api.ts";
+import type { BugReportRow, PairedMacRow, PwComputer, ServerUpdate, UpdateChannel, VersionInfo } from "./api.ts";
+import { promptFor, switchNotice, type SwitchComputer } from "./bindswitch.ts";
+import { BIND_SWITCH, BIND_SWITCH_CLOSED, BindSwitchDialog } from "./BindSwitch.tsx";
 import { CHANNEL_CHOICES, channelName, failureState, kindLabel, nightlyLine, REPORT_CHOICES, trackWarning, updateLine, type CareReports, type CareStatus } from "./care.ts";
 import { behindNotice, UPDATE_COMMAND } from "./behind.ts";
 import { autoHideMs, ended, serverBefore, serverFeed, type ServerBefore, type UpdateFeed } from "./updateprogress.ts";
@@ -1648,6 +1650,49 @@ export function App() {
     const t = setInterval(loadSrvUpdate, 60_000);
     return () => clearInterval(t);
   }, [server, loadSrvUpdate]);
+  // Passwords: the one-time switch of a computer to the bound key (web/bindswitch.ts, BindSwitch.tsx). On that
+  // computer a dialog asks once per start of the app (Later: again next start); the sidebar keeps a notice until it is
+  // done. Read at the start, every 2 minutes and after the dialog closes.
+  const [pwSwitch, setPwSwitch] = useState<{ viewer: boolean; computers: PwComputer[] } | null>(null);
+  const loadPwSwitch = useCallback(() => {
+    if (!server) return;
+    api
+      .passwordSwitch()
+      .then((r) => setPwSwitch(r.available === false ? null : { viewer: !!r.viewer, computers: r.computers ?? [] }))
+      .catch(() => {});
+  }, [server]);
+  useEffect(() => {
+    if (!server) return;
+    loadPwSwitch();
+    const t = setInterval(loadPwSwitch, 120_000);
+    return () => clearInterval(t);
+  }, [server, loadPwSwitch]);
+  const [switchLater, setSwitchLater] = useState<string[]>([]);
+  const [switchOpen, setSwitchOpen] = useState<{ mac: string | null; host: string; flow: boolean } | null>(null);
+  const switchOpenRef = useRef(false);
+  switchOpenRef.current = !!switchOpen;
+  const switchPrompt = pwSwitch && !tour ? promptFor({ computers: pwSwitch.computers, viewerKnown: pwSwitch.viewer, desktopMac: inElectron && clientOs() === "mac", later: switchLater }) : null;
+  const switchNote = pwSwitch ? switchNotice(pwSwitch.computers, pwSwitch.viewer) : null;
+  useEffect(() => {
+    if (switchPrompt && !switchOpen) setSwitchOpen({ mac: switchPrompt.mac, host: switchPrompt.host, flow: false });
+  }, [switchPrompt?.mac, switchPrompt?.host]); // eslint-disable-line react-hooks/exhaustive-deps
+  /** Opens the switch (the sidebar notice, ⌘K): straight to the steps. */
+  const openSwitch = useCallback((c: SwitchComputer) => setSwitchOpen({ mac: c.mac, host: c.host, flow: true }), []);
+  useEffect(() => {
+    const on = (e: Event) => {
+      const d = (e as CustomEvent<{ mac: string | null; host: string }>).detail;
+      if (d) setSwitchOpen({ mac: d.mac, host: d.host, flow: true });
+    };
+    window.addEventListener(BIND_SWITCH, on);
+    return () => window.removeEventListener(BIND_SWITCH, on);
+  }, []);
+  const closeSwitch = useCallback(() => {
+    // Closed for this start in any case (Later, Close, Done): the prompt asks again next start, the notice stays.
+    setSwitchLater((l) => (switchOpen ? [...new Set([...l, switchOpen.mac ?? switchOpen.host])] : l));
+    setSwitchOpen(null);
+    loadPwSwitch();
+    window.dispatchEvent(new Event(BIND_SWITCH_CLOSED));
+  }, [switchOpen, loadPwSwitch]);
   /** An admin's change of the server's updates; the timer picks it up within seconds, so look again soon. */
   // One track, SERVER = DESKTOP = MOBILE: the desktop app on a server follows the server's channel. Its own channel is
   // read here; a change of the server's channel changes the app's with it, and the two are never left apart.
@@ -5264,6 +5309,17 @@ export function App() {
               hint: tr("An export file of another password manager (Settings › Passwords and keys, I there)"),
               run: () => (setSettings("passwords"), vaultAction("import")),
             },
+            ...(switchNote
+              ? [
+                  {
+                    id: "vault-switch",
+                    label: tr("Security switch for {host}", { host: switchNote.computer.host }),
+                    group: "Taskdesk",
+                    hint: tr("The one-time switch of its passwords' key to the Secure Enclave, bound to Taskdesk's signed helper: Touch ID there, then pair your phone again"),
+                    run: () => openSwitch(switchNote.computer),
+                  },
+                ]
+              : []),
             {
               id: "vault-computer",
               label: tr("Set up this computer for passwords"),
@@ -6092,6 +6148,9 @@ export function App() {
     // Groups stay English above (they order the list); the palette shows them in the person's language.
     return c.filter((x) => x.when !== false).map((x) => ({ ...x, group: tr(x.group) }));
   }, [
+    switchNote?.computer.mac,
+    switchNote?.computer.host,
+    openSwitch,
     liveNow,
     sidebarSort.projects,
     sidebarSort.sort,
@@ -6384,6 +6443,8 @@ export function App() {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (tourRef.current) return;
+      // The security switch (BindSwitch.tsx) is over everything and handles its own keys (↵, Esc).
+      if (switchOpenRef.current) return;
       // An open dropdown, menu or popover (a Radix part in a portal) owns its keys, Esc included (typing.ts).
       if (inOverlay(e)) return;
       if (e.key === "`" && e.ctrlKey && devOn) {
@@ -8888,6 +8949,17 @@ export function App() {
             )}
           </div>
         )}
+        {switchNote && (
+          <div className="disk-warn behind-warn" role="status" data-tip={tr("The key for your vaults moves into the Mac's Secure Enclave, bound to Taskdesk's signed helper: Touch ID once there, then pair your phone again")}>
+            <span className="disk-warn-title">{tr("{host} needs a one-time security switch", { host: switchNote.computer.host })}</span>
+            <span className="disk-warn-meta">{switchNote.act ? tr("Passwords: one Touch ID, then pair your phone again") : tr("Open Taskdesk on {host} to switch it", { host: switchNote.computer.host })}</span>
+            {switchNote.act && (
+              <Button variant="ghost" size="sm" className="disk-warn-fix" onClick={() => openSwitch(switchNote.computer)} data-tip={tr("Switch now · ⌘K “Security switch”")}>
+                {tr("Switch now")}
+              </Button>
+            )}
+          </div>
+        )}
         {setupShown && !setupTaskOpen && (
           <AppsBox
             head={!showSetup(setupList) ? null : setupList?.agentTask ? tr("The setup agent is working") : tr("Set up Taskdesk: {n} open", { n: progress(setupList?.items ?? []).open })}
@@ -9223,6 +9295,7 @@ export function App() {
           onGithub={openGithubTask}
         />
       )}
+      {switchOpen && <BindSwitchDialog key={switchOpen.mac ?? switchOpen.host} mac={switchOpen.mac} host={switchOpen.host} flow={switchOpen.flow} onClose={closeSwitch} flash={flash} />}
       {tour && startKnown && (
         <Onboarding
           firstRun={firstStart.current}

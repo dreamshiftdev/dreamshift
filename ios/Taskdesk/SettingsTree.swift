@@ -217,7 +217,8 @@ enum SettingsTree {
         ]
     }
 
-    /// Settings › Passwords and keys (`VaultView`). SMS codes at the end is the phone's own (codes from its messages).
+    /// Settings › Passwords and keys (`VaultView`). SMS codes and Fill in other apps at the end are the phone's own (codes
+    /// from its messages, Taskdesk as its AutoFill provider).
     enum Passwords {
         /// The Passwords module's own switch (Taskdesk's own vaults), on top of the page.
         static let passwords = "Passwords" // i18n-ignore
@@ -238,6 +239,8 @@ enum SettingsTree {
         static let loginsNow = "Website logins now" // i18n-ignore
         static let asksForSMS = "Asks for an SMS code" // i18n-ignore
         static let smsCodes = "SMS codes" // i18n-ignore
+        /// Taskdesk as the phone's AutoFill provider (FillOtherApps.swift), turned on in iOS Settings.
+        static let fillOtherApps = "Fill in other apps" // i18n-ignore
         static let groups = [
             Group(title: "", rows: [passwords, keys]),
             Group(title: vaults, rows: [newVault, importItems]),
@@ -249,6 +252,7 @@ enum SettingsTree {
             Group(title: loginsNow, rows: []),
             Group(title: asksForSMS, rows: []),
             Group(title: smsCodes, rows: []),
+            Group(title: fillOtherApps, rows: []),
         ]
     }
 
