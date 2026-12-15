@@ -100,7 +100,7 @@ import { MAC_PLACE, macAgentProblem, macCwd, macPlace, macSpawner, prepareMacFol
 import { highMemoryPressure, MEMORY_WAIT, busyReason, decide, macRoom, placementDeps, serverNeed, startLoadSampler, waitText, type Decision as PlaceDecision } from './placement.ts';
 import { Codex, type ThreadEvent, type ThreadOptions } from '@openai/codex-sdk';
 import { spawn, type ChildProcess } from 'node:child_process';
-import { Acp, Updates, agyBin, allowPermission, guardedPermission, googleModels, bridgeServer, BRIDGE, rejectPermission, type AcpChild, type AcpPromptResult } from './antigravity.ts';
+import { Acp, Updates, GOOGLE_VERIFICATION, agyBin, allowPermission, guardedPermission, googleModels, bridgeServer, BRIDGE, rejectPermission, type AcpChild, type AcpPromptResult } from './antigravity.ts';
 import { agentSpec, wrapperMode, antigravityModel, fullAccessCalls, lowReasoningCalls, modelCall, readOnlyCalls, resumeWay, sessionModels, traitCalls, withConfig, withInstructions, type AcpAgentSpec, type AcpCall, type AcpSession } from './acpagents.ts';
 import { acpSpawn, remember } from './acpprobe.ts';
 import { type Provider, KINDS, accountOf, baseIdOf, orderedAccountsOf, agentKeyEnv, cannotRunText, claudeCannotRun, refusedModel, codexAccountEnv, agyRun, needsKey, providerStatus, providerModels, loginCommandsOf, signedInQuiet, tierModelsFor, claudeEnv, claudeSettings, codexBin, codexCli, elsewhereProblem, engineOf, getProvider, runsElsewhere, listProviders, ownerSession, portableSession, readKey, readKeyFor, readSharedKeyFor, sharedSourceUser } from './providers.ts';
@@ -189,6 +189,8 @@ const TRANSIENT_RETRIES = 6;
 const transientTries = new Map<string, number>();
 /** Providers other than Claude that hit their quota, per person: a limited task skips them (fallback.ts). */
 const providerLimits = new LimitBook();
+/** Only a sign-in stop may be lifted before its runtime limit expires. */
+const signedOutLimits = new LimitBook();
 /** Short-lived cooldown for providers whose live status reported 0 % room left, so exhausted accounts ahead in the
  *  fallback order are not re-probed on every task or tick. Kept separate from `providerLimits` so UI reset times stay untouched. */
 const probeExhausted = new LimitBook();
@@ -200,7 +202,7 @@ export const providerLimitedUntil = (person: string | null | undefined, provider
  * the provider has room again, and immediately wakes waiting limited tasks of `person` if a ready subscription has room
  * (instead of waiting for the 30 s `tick()` timer while the UI already offers "Continue on <provider>").
  */
-export function noteProviderStatus(person: string | null | undefined, st: Provider & { ready: boolean; usage?: { pct: number; resetsAt?: number | null }[] }) {
+export function noteProviderStatus(person: string | null | undefined, st: Provider & { ready: boolean; codexSessionVerified?: boolean; usage?: { pct: number; resetsAt?: number | null }[] }) {
   const who = person ?? null;
   if (!st.ready || st.kind === 'claude') return;
   const until = exhaustedUntil(st.usage);
@@ -221,7 +223,7 @@ export function noteProviderStatus(person: string | null | undefined, st: Provid
       !transientTries.has(t.id) &&
       !fallbackChecking.has(t.id) &&
       (t.owner ?? null) === who &&
-      (t.provider || 'claude') !== st.id,
+      ((t.provider || 'claude') !== st.id || (st.kind === 'codex' && !!t.limitSignedOut && !!st.codexSessionVerified)),
   );
   if (waiting) void resumeOnFallback();
 }
@@ -267,13 +269,17 @@ function fitsTask(p: Provider, task: Task): boolean {
  * out of quota or signed out. Only subscriptions (Claude, ChatGPT, Google; never pay per use or local models) that are
  * ready for the owner, can run where the task runs and are not limited, in the person's order or most room left first
  * (Settings › AI providers), and only one whose live check passes (signed in, no window at 100 %). `except`: the provider it
- * leaves. Null when none fits; the task then waits as before.
+ * leaves. `retrySignedOut`: recovery may live-probe the current provider again after its sign-in was restored.
+ * Null when none fits; the task then waits as before.
  */
-async function pickSubscription(task: Task, except: string | null): Promise<Provider | null> {
+async function pickSubscription(task: Task, except: string | null, retrySignedOut = false): Promise<Provider | null> {
   if (task.incognito) return null;
   const person = task.owner ?? null;
+  const retry = (p: Provider) => retrySignedOut && p.id === except && p.kind === 'codex';
   const ok = (p: Provider) => {
-    if (p.id === except || blocksReloginProvider(task, p) || skips(task, p.id) || providerLimits.limited(person, p.id) || probeExhausted.limited(person, p.id)) return false;
+    // A restored sign-in is the one exception to the cooldown: the live check below must be allowed to retry the same
+    // account, or a task with no other subscription would wait for a message even after its automatic re-login worked.
+    if ((p.id === except && !retry(p)) || blocksReloginProvider(task, p) || skips(task, p.id) || (!retry(p) && providerLimits.limited(person, p.id)) || probeExhausted.limited(person, p.id)) return false;
     if (!fitsTask(p, task)) return false;
     return p.kind === 'claude' ? claudeReadyFor(person) : looksReady(p, person);
   };
@@ -300,7 +306,7 @@ async function pickSubscription(task: Task, except: string | null): Promise<Prov
     if (p.kind === 'claude') return p;
     const st = await statusOf(p);
     if (blocksReloginProvider(task, p)) continue;
-    if (st?.ready) {
+    if (st?.ready && (!retry(p) || st.codexSessionVerified)) {
       const until = exhaustedUntil(st.usage);
       if (until !== null) {
         probeExhausted.mark(person, p.id, until);
@@ -318,7 +324,7 @@ async function pickSubscription(task: Task, except: string | null): Promise<Prov
     for (const p of failed) {
       const st = await statusOf(p);
       if (blocksReloginProvider(task, p)) continue;
-      if (st?.ready) {
+      if (st?.ready && (!retry(p) || st.codexSessionVerified)) {
         const until = exhaustedUntil(st.usage);
         if (until !== null) {
           probeExhausted.mark(person, p.id, until);
@@ -1112,6 +1118,10 @@ type Run = {
   toolEvents?: Map<string, string>;
   /** "Send now" interrupted the turn: its end is not an error, the queued messages start the next turn at once. */
   sendNow?: boolean;
+  /** Send now before the engine has received its opening prompt. */
+  sendAtStart?: Set<string>;
+  /** A slash command must run alone. */
+  commandOnly?: boolean;
   /** The session has taken its first step (an assistant message or stream event). Claude Code loses an interrupt
    *  that comes before that (a Send now right after a turn started hung the session), so it waits for this. */
   stepped?: boolean;
@@ -1633,6 +1643,12 @@ async function deliver(task: Task, ev: ChatEvent, text: string, agentText: strin
         // A stopped turn keeps it in `late` for the turn after its "Stopped" row: placement (runTurn) could hold or move
         // the task while the stopped engine still shuts down.
         if (now && !now.parked && (!now.inbox.closed || betweenTurns || isStopped(now))) {
+          // Replies arriving while a Send now shuts down the old step go behind the selected range.
+          if (betweenTurns && now.sendNow) {
+            now.inbox.held.push({ text: full, evIds: ids });
+            for (const id of ids) patchEvent(taskId, id, { queued: true });
+            return;
+          }
           now.inbox.push(full, ids);
           // A non-Claude engine (Antigravity, Codex, ACP, Loop) already showed a card (`ask_user` / `report_done`)
           // and is only lingering to finish its post-card turn. When the person answers, end that lingering turn
@@ -1823,6 +1839,7 @@ async function runTurn(task0: Task, text: string, mode: Mode, by: UserBy, askId?
     tools: new Set(),
     idle: false,
     compactOnly: !!compactRequest(text),
+    commandOnly: !task0.incognito && by === 'person' && !explain && isAgentCommand(text, task0.commands),
     ...(by === 'person' && !redelivered ? { before, asked: explain || asksQuestion(text), askedIds: evIds } : {}),
     ...(by === 'system' && scheduledRuns.has(task0.id) ? { prior: { status: task0.status, pending: task0.pending } } : {}),
   };
@@ -1864,7 +1881,7 @@ async function runTurn(task0: Task, text: string, mode: Mode, by: UserBy, askId?
   // An answer: from the person, or the last command of a card (a system message with the card's id).
   // A slash command of the session (web/slash.ts) goes alone: no card answered, no notes after it (kept ones wait).
   // Also a message an earlier turn left (`redelivered`): one sent after a Stop goes as typed and runs alone.
-  const command = !task.incognito && by === 'person' && !explain && isAgentCommand(text, task.commands);
+  const command = !!run.commandOnly;
   const answers = (fromPerson || (by === 'system' && !!askId)) && !redelivered && !explain && !command;
   const note = answers ? markAnswered(task.id, askId, who, by === 'person' ? ownText(task.id, evIds, text) : null, evIds[0]) : '';
   // Notes Taskdesk kept for this turn (a part split off while the agent was idle).
@@ -2052,17 +2069,22 @@ async function runTurn(task0: Task, text: string, mode: Mode, by: UserBy, askId?
     }
     const engine = engineOf(provider);
     // Engines that read new messages only between turns got this one whole: it is no longer queued.
-    // Messages held after a prior Send now wait in `late` in order so another Send now or Cancel finds them there.
     if (!can(engine, 'liveMessages')) {
       for (const id of evIds) patchEvent(task.id, id, { queued: false, sendingNow: false });
-      if (run.inbox.held.length) run.inbox.late.unshift(...run.inbox.held.splice(0));
     }
     // Copy uploads to the owner's home (multiplayer) or Mac once for every engine, before the turn starts.
     const owner = isMultiplayer() ? taskOwner(task) : null;
     const writers = getEvents(task.id).flatMap((e) => (e.kind === 'user' && evIds.includes(e.id) ? [e.person] : []));
-    const ready = await uploadsForSession(task, place, owner, message, !!task.incognito, writers);
+    let ready = await uploadsForSession(task, place, owner, message, !!task.incognito, writers);
     if (run.abort.signal.aborted) throw new Error('aborted');
     await snapshotBefore(task, place, engine, evIds);
+    if (run.abort.signal.aborted) throw new Error('aborted');
+    if (!can(engine, 'liveMessages')) {
+      ({ message: ready, evIds } = openingReplies(task.id, run, ready, evIds));
+      // Replies sent during setup are still in the open inbox. Keep them ahead of later replies.
+      run.inbox.late.unshift(...run.inbox.held.splice(0), ...run.inbox.takeUnsent());
+      run.inbox.close();
+    }
     await ENGINE_TURNS[engine](task, run, provider, ready, evIds);
   });
 }
@@ -2416,12 +2438,6 @@ async function runClaude(task: Task, run: Run, provider: Provider, message: stri
   // undefined: a session from before Taskdesk tracked this (the parent of the next message is not known).
   if (!attach) {
     run.lastUuid = task.sessionId ? (run.fresh ? (task.lastUuid ?? undefined) : (resumeAt ?? getTask(task.id)?.lastUuid ?? undefined)) : null;
-    // "Ultrathink" (web/modeloptions.ts) goes in front of the turn's first message only, never into the chat's events;
-    // not in front of a slash command, which must stay first.
-    const first = traitRun.prefix && !message.trimStart().startsWith('/') ? traitRun.prefix + message : message;
-    // Its own message, then the ones queued after a "Send now" (they stay queued: the agent reads them at its next
-    // step), before any line sent while the turn started. Its uuid: the CLI's acknowledgement marks it read.
-    run.firstUuid = run.inbox.open(first, evIds);
   }
   const toolEvents = run.toolEvents ?? new Map<string, string>();
   run.toolEvents = toolEvents;
@@ -2463,6 +2479,16 @@ async function runClaude(task: Task, run: Run, provider: Provider, message: stri
   const memText = incog ? '' : remote || onMac ? await memoryText(task, memWho) : memSettings ? claudeMemoryNote(ownerName(task)) : '';
   if (!incog) Object.assign(env, claudeMemoryEnv(memWho));
   const { advisorModel, ...sessionOpts } = sessionOptions(provider.kind, taskRouteMode(task.route, getSettings().routeMode), task.model, !!task.route);
+  if (run.abort.signal.aborted) throw new Error('aborted');
+  if (!attach) {
+    // "Ultrathink" (web/modeloptions.ts) goes in front of the turn's first message only, never into the chat's events;
+    // not in front of a slash command, which must stay first.
+    ({ message, evIds } = openingReplies(task.id, run, message, evIds));
+    const first = traitRun.prefix && !message.trimStart().startsWith('/') ? traitRun.prefix + message : message;
+    // Its own message, then the ones queued after a "Send now" (they stay queued: the agent reads them at its next
+    // step), before any line sent while the turn started. Its uuid: the CLI's acknowledgement marks it read.
+    run.firstUuid = run.inbox.open(first, evIds);
+  }
   const q = query({
     prompt: run.inbox,
     options: {
@@ -3775,7 +3801,7 @@ async function acpTurnEnd(task: Task, run: Run, provider: Provider, flavor: AcpF
     const acp = t.acp();
     const text = `${(e as Error).message}${acp.stderr ? ` ${acp.stderr.slice(-300)}` : ''}`;
     const place = placeOf(task);
-    const signedOut = ACP_TURN_SIGNED_OUT.test(text);
+    const signedOut = ACP_TURN_SIGNED_OUT.test(text) || (flavor === AGY && GOOGLE_VERIFICATION.test(text));
     const missing = /\bexit 127\b|\bspawn .+ ENOENT\b/.test(text);
     if (isMacPlace(place) && (signedOut || missing)) {
       run.outcome.placeSetup = true;
@@ -4694,7 +4720,11 @@ async function settleTurn(taskId: string, run: Run) {
     let triedFallback = false;
     if (!claudeHit || !claudeReadyFor(owner)) {
       triedFallback = true;
-      if (from.kind !== 'claude') providerLimits.mark(owner, from.id, until);
+      if (from.kind !== 'claude') {
+        providerLimits.mark(owner, from.id, until);
+        if (outcome.limit.signedOut) signedOutLimits.mark(owner, from.id, until);
+        else signedOutLimits.clear(owner, from.id);
+      }
       const to = transientFallback ?? await pickSubscription(task, from.id);
       if (newerStarted(taskId, run)) return;
       const cur = getTask(taskId) ?? task;
@@ -4729,6 +4759,8 @@ async function settleTurn(taskId: string, run: Run) {
     updateTask(taskId, { status: 'input', pending: 'limit', limitResetsAt: outcome.limit.resetsAt, limitLogin: loginFailed && !noModel, limitNoModel: noModel, limitSignedOut: !!outcome.limit.signedOut && !noModel });
     run.keepFresh = true;
     goOn();
+    // Capture a pending verification now, even if it finishes before the next timer tick.
+    if (outcome.limit.signedOut && !task.incognito) void checkWaitingSignIns().catch(logSignInCheckError);
     if (onServerClaude && !outcome.limit.partial) {
       resumeOnServerAccount();
       // If claudeReadyFor(owner) flipped false between the check above and resumeOnServerAccount(), move to a fallback
@@ -5964,6 +5996,27 @@ function markTaken(taskId: string, p: Pushed) {
   for (const id of p.evIds) patchEvent(taskId, id, { queued: false, sendingNow: false });
 }
 
+/** There is no step to interrupt during startup. Include replies through the last selected one in
+ * the opening prompt, retaining their individual events for retry if the engine never reads it. */
+function openingReplies(taskId: string, run: Run, message: string, evIds: string[]) {
+  const { inbox, sendAtStart } = run;
+  if (!sendAtStart) return { message, evIds };
+  const waiting = [...inbox.held, ...inbox.unread.values()];
+  const count = waiting.findLastIndex((p) => p.evIds.some((id) => sendAtStart.has(id))) + 1;
+  const now = inbox.held.splice(0, count);
+  for (const [uuid, p] of inbox.unread) {
+    if (now.length >= count || !inbox.unpush(uuid)) break;
+    now.push(p);
+  }
+  if (!now.length) return { message, evIds };
+  for (const p of now) markTaken(taskId, p);
+  const suffix = '\n\n' + now.map((p) => p.text).join('\n\n');
+  evIds = [...evIds, ...now.flatMap((p) => p.evIds)];
+  const first = run.first;
+  if (first) run.first = { text: first.text + suffix, evIds, keep: [...(first.keep ?? [first]), ...now] };
+  return { message: message + suffix, evIds };
+}
+
 async function sendNowOne(taskId: string, eventId: string) {
   const ev = getEvents(taskId).find((e) => e.id === eventId);
   // Read already: nothing to send now, and no error either (the person's goal, the agent has it, is met).
@@ -5981,7 +6034,7 @@ async function sendNowOne(taskId: string, eventId: string) {
       const t = getTask(taskId)!;
       void asPerson(t.owner ?? null, () => runTurn(t, '', ev.mode, 'person', undefined, true, undefined, [])).catch((e) => console.error(`[${taskId}] send now: ${String(e)}`));
     }
-    return;
+    if (!run) return;
   }
   if (!run) throw new Error('The agent is not working: the message starts its next turn by itself.');
   // A stopped turn: the message starts the next turn after the "Stopped" row by itself.
@@ -5991,6 +6044,12 @@ async function sendNowOne(taskId: string, eventId: string) {
   const mark = (ps: Pushed[]) => {
     for (const p of ps) for (const id of p.evIds) patchEvent(taskId, id, { queued: true, sendingNow: true });
   };
+  if (!run.q && !inbox.closed && !run.firstUuid && (inbox.held.some(has) || [...inbox.unread.values()].some(has))) {
+    if (run.commandOnly || run.parked) throw new Error('The agent is starting its next step; try again in a moment.');
+    (run.sendAtStart ??= new Set()).add(eventId);
+    patchEvent(taskId, eventId, { queued: true, sendingNow: true });
+    return;
+  }
   // Held after an earlier Send now (that step is stopping already): it goes now too, with the ones before it.
   const h = inbox.held.findIndex(has);
   if (h >= 0) {
@@ -6005,7 +6064,7 @@ async function sendNowOne(taskId: string, eventId: string) {
     // prepend the Send now note, and abort the current turn cleanly so `settleTurn` immediately starts the next turn
     // with these messages on the same session.
     const idx = inbox.late.findIndex(has);
-    if (idx < 0) return;
+    if (idx < 0) throw new Error('The agent is starting its next step; try again in a moment.');
     const first = !run.sendNow;
     const after = inbox.late.splice(idx + 1);
     if (after.length) inbox.held.unshift(...after);
@@ -6509,6 +6568,21 @@ export function whileWorked(t: Pick<Task, 'workflow' | 'owner'>, queued: string[
   return (own.length ? `\n\n${n} wrote while you worked:\n${own.join('\n\n')}` : '') + (runs.length ? `\n\nA scheduled run of this workflow came due while you worked:\n${runs[0]}` : '');
 }
 
+/** A completed sign-in and fresh status check for this exact account. A quota stop or a person's card stays put. */
+export function resumeAfterSignIn(p: Provider, person: string | null, usage?: { pct: number; resetsAt?: number | null }[]) {
+  if (exhaustedUntil(usage) !== null) return;
+  if (signedOutLimits.limited(person, p.id)) {
+    signedOutLimits.clear(person, p.id);
+    providerLimits.clear(person, p.id);
+  }
+  for (const t of listTasks()) {
+    if ((t.owner ?? null) !== person || (t.provider || 'claude') !== p.id || t.status !== 'input' || t.pending !== 'limit') continue;
+    if (!(t.limitSignedOut || t.limitLogin) || running.has(t.id) || !fitsTask(p, t) || t.incognito) continue;
+    updateTask(t.id, { limitSignedOut: null, limitLogin: null, limitResetsAt: null });
+    void send(t.id, 'The account is signed in again. Continue where you stopped.', 'continue', 'system');
+  }
+}
+
 /**
  * After a switch: tasks stopped by a usage limit go on. A Claude account switch only resumes the tasks on Claude;
  * a provider the person picks in ⇧A (move: true) also takes over the limited tasks of other providers.
@@ -6605,12 +6679,24 @@ export async function resumeOnFallback(): Promise<number> {
     if (t.provider && getProvider(t.provider).id !== t.provider) continue;
     fallbackChecking.add(t.id);
     try {
-      const to = await pickSubscription(t, t.provider || 'claude');
+      const provider = t.provider || 'claude';
+      const to = await pickSubscription(t, provider, !!t.limitSignedOut);
       const cur = getTask(t.id);
       if (!to || !cur || cur.pending !== 'limit' || cur.status === 'archived' || running.has(cur.id) || blocksReloginProvider(cur, to)) continue;
       const from = getProvider(cur.provider);
+      if (to.id === provider) {
+        if (from.id !== provider || !cur.limitSignedOut) continue;
+        // The automatic re-login fixed the provider the task already uses. Keep its model and its way back to the
+        // provider it came from; only the sign-in cooldown and the waiting state end.
+        providerLimits.clear(cur.owner ?? null, to.id);
+        updateTask(cur.id, { limitResetsAt: null });
+        activity(cur.id, 'account', `${to.name} is signed in again`);
+        void send(cur.id, `${to.name} is signed in again. Continue where you stopped.`, 'continue', 'system');
+        n++;
+        continue;
+      }
       const model = await modelOn(to, cur);
-      if (blocksReloginProvider(cur, to)) continue;
+      if (getTask(cur.id)?.pending !== 'limit' || running.has(cur.id) || blocksReloginProvider(cur, to)) continue;
       const back = backOf(cur, from, to);
       updateTask(cur.id, { provider: to.id === 'claude' ? undefined : to.id, model, limitResetsAt: null, limitFrom: back ?? null });
       if (!cur.brief) void summarize(cur.id);
@@ -6651,9 +6737,33 @@ export function fireReminders(now = Date.now(), deliver: typeof send = send) {
   }
 }
 
+// An external verification can finish after the dialog closed. Observe a failed check followed by a
+// successful one before retrying: some CLIs still report ready while a model call rejects their login.
+const failedSignInChecks = new Set<string>();
+const logSignInCheckError = (e: unknown) => console.warn('Sign-in check failed', (e as Error).message);
+export async function checkWaitingSignIns(probe: (p: Provider, person: string | null) => Promise<Pick<Awaited<ReturnType<typeof providerStatus>>, 'ready' | 'sharedFrom' | 'usage'>> = providerStatus) {
+  const waiting = new Map<string, { provider: Provider; person: string | null }>();
+  for (const t of listTasks()) {
+    if (!t.limitSignedOut || t.status !== 'input' || t.pending !== 'limit' || t.incognito || running.has(t.id)) continue;
+    const provider = getProvider(t.provider);
+    if (provider.id !== t.provider || !fitsTask(provider, t)) continue;
+    const person = t.owner ?? null;
+    waiting.set(JSON.stringify([person, provider.id]), { person, provider });
+  }
+  for (const key of failedSignInChecks) if (!waiting.has(key)) failedSignInChecks.delete(key);
+  await Promise.all([...waiting].map(async ([key, { person, provider }]) => {
+    const st = await probe(provider, person);
+    if (!st.ready || st.sharedFrom) failedSignInChecks.add(key);
+    else if (exhaustedUntil(st.usage) === null && failedSignInChecks.delete(key)) {
+      asPerson(person, () => resumeAfterSignIn(provider, person, st.usage));
+    }
+  }));
+}
+
 export function tick() {
   const now = Date.now();
   checkCappedAccounts();
+  void checkWaitingSignIns().catch(logSignInCheckError);
   resumeOnServerAccount();
   returnFromLimit();
   void resumeOnFallback();
