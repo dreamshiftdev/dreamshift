@@ -23,7 +23,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -38,6 +37,8 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -83,6 +84,8 @@ fun UsageReportScreen(
     var days by rememberSaveable { mutableIntStateOf(30) }
     var month by rememberSaveable { mutableStateOf(UsageRules.monthOf()) }
     var s by remember { mutableStateOf<UsageSummary?>(null) }
+    // The numbers of the period shown before: while another period loads they stay, shimmering, instead of a blank page.
+    var old by remember { mutableStateOf<UsageSummary?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
     var actual by rememberSaveable { mutableStateOf(true) }
     var retry by remember { mutableIntStateOf(0) }
@@ -91,6 +94,7 @@ fun UsageReportScreen(
     LaunchedEffect(days, month, retry) {
         loading = true
         error = null
+        old = s ?: old
         s = null
         val selectedDays = days
         val selectedMonth = month.takeIf { selectedDays == 0 }
@@ -121,6 +125,8 @@ fun UsageReportScreen(
             )
         },
     ) { pad ->
+        val view = s ?: old?.takeIf { loading }
+        CompositionLocalProvider(LocalStale provides (s == null && loading)) {
         LazyColumn(Modifier.padding(pad).fillMaxSize()) {
             item {
                 Row(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -130,7 +136,7 @@ fun UsageReportScreen(
                 }
             }
             if (days == 0) item { MonthStepper(month) { month = it } }
-            if (s?.actual != null) item {
+            if (view?.actual != null) item {
                 Row(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     FilterChip(selected = actual, onClick = { actual = true }, label = { Text(tr("Actual cost")) })
                     FilterChip(selected = !actual, onClick = { actual = false }, label = { Text(tr("List price")) })
@@ -142,12 +148,8 @@ fun UsageReportScreen(
                     TextButton(onClick = { retry++ }) { Text(tr("Retry")) }
                 }
             } }
-            if (loading) item {
-                Box(Modifier.fillMaxWidth().padding(16.dp), contentAlignment = Alignment.Center) {
-                    CircularProgressIndicator()
-                }
-            }
-            val sum = s?.showing(actual) ?: return@LazyColumn
+            if (loading && view == null) item { SkeletonRows(4) }
+            val sum = view?.showing(actual) ?: return@LazyColumn
             item {
                 val notes = if (actual && !sum.plansPending) UsageRules.planNotes(sum) else emptyList()
                 Section(if (actual) tr(U.WHAT_YOU_PAY) else tr("Value at API prices"), note = notes.takeIf { it.isNotEmpty() }?.joinToString(" "), warn = true) {
@@ -155,7 +157,7 @@ fun UsageReportScreen(
                     if (actual) {
                         Text(tr("Plans {plans} + pay per use {perUse}", "plans" to UsageRules.money(sum.total.subscriptions), "perUse" to UsageRules.money(sum.total.perUse)), color = p.ink)
                         if (sum.actual == null) Text(tr("At pay-per-token API prices this work would cost {cost}.", "cost" to UsageRules.money(sum.total.cost)), color = p.inkMuted)
-                        if (sum.plansPending && error == null) Text(tr("Updating subscription costs…"), color = p.inkMuted)
+                        if (sum.plansPending && error == null) ShimmerText(tr("Updating subscription costs…"))
                     }
                 }
             }
@@ -198,8 +200,12 @@ fun UsageReportScreen(
                 }
             }
         }
+        }
     }
 }
+
+/** True while the numbers shown are the period before (another one loads): its sections shimmer. */
+private val LocalStale = compositionLocalOf { false }
 
 @Composable
 private fun MonthStepper(month: String, set: (String) -> Unit) {
@@ -218,7 +224,7 @@ private fun MonthStepper(month: String, set: (String) -> Unit) {
 private fun Section(title: String, note: String? = null, warn: Boolean = false, content: @Composable () -> Unit) {
     val p = LocalPalette.current
     Text(title, style = MaterialTheme.typography.labelLarge, color = p.inkFaint, modifier = Modifier.padding(start = 16.dp, top = 20.dp, bottom = 6.dp))
-    Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    Column(Modifier.padding(horizontal = 16.dp).shimmer(LocalStale.current), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         content()
         note?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = if (warn) p.warn else p.inkFaint) }
     }
