@@ -14,8 +14,9 @@ export const isAuto = (v: { provider?: unknown; model?: unknown } | null | undef
 
 /** A task's routing state (Task.route): `pending` until the start call picked; `up`: it moved up after getting stuck.
  *  `pick` names the tier with Claude's model names for stored tasks: `opus` = strong, `sonnet` = fast, on every provider. */
-/** `turns`: turns done on Sonnet (the early check runs after EARLY_CHECK_TURN of them); `checked`: the early check ran. */
-export type Route = { pick: 'pending' | 'opus' | 'sonnet'; reason?: string; up?: boolean; errors?: number; turns?: number; checked?: boolean };
+/** `turns`: turns done on Sonnet (the early check runs after EARLY_CHECK_TURN of them); `checked`: the early check ran.
+ *  `mode`: this task's own mode, picked in the reply box's model picker; none: the person's setting. */
+export type Route = { pick: 'pending' | 'opus' | 'sonnet'; reason?: string; up?: boolean; errors?: number; turns?: number; checked?: boolean; mode?: RouteMode };
 
 /** How much Automatic leans to the strong model (Settings › AI providers, each person's own). Economy: one start call, doubt →
  *  fast. Balanced (default): two start calls, fast only when both agree, doubt → strong. Quality: every task on the strong
@@ -23,6 +24,8 @@ export type Route = { pick: 'pending' | 'opus' | 'sonnet'; reason?: string; up?:
 export type RouteMode = 'economy' | 'balanced' | 'quality';
 export const ROUTE_MODES: RouteMode[] = ['economy', 'balanced', 'quality'];
 export const routeModeOf = (v: unknown): RouteMode => (ROUTE_MODES.includes(v as RouteMode) ? (v as RouteMode) : 'balanced');
+/** The mode a routed task runs in: its own (Route.mode) wins over the person's setting. */
+export const taskRouteMode = (route: { mode?: unknown } | null | undefined, personMode: unknown): RouteMode => (ROUTE_MODES.includes(route?.mode as RouteMode) ? (route!.mode as RouteMode) : routeModeOf(personMode));
 /** Start calls per mode (0: no call, the task stays on the strong model). */
 export const routeCalls = (mode: RouteMode) => (mode === 'quality' ? 0 : mode === 'economy' ? 1 : 2);
 
