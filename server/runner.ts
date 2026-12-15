@@ -24,12 +24,12 @@ import { loadRows, observeAntigravityTurn, observeUsage, recordCodexUsage, type 
 import { codexUsageRows, type CodexUsageRow } from '../kit/lib/codexusage.mjs';
 import { botChatNote, botTitle, botNote, budgetLine, familyOf, spentOf, statsOf, weekStart } from './bots.ts';
 import { nonBotScheduleNote } from './straycron.ts';
-import { agentAppend, engineWords, type EngineWords, cardNudge, careNightlyNote, careRepairPrompt, claudeMemoryNote, freshRunNote, inboxManagerNote, inboxThreadNote, memoryNote, openStepsNote, orchestratorSystem, otherEngineNote, privateNote, STEP_LIST_NOTE, whatsappNote } from './prompts.ts';
+import { agentAppend, engineWords, type EngineWords, cardNudge, careNightlyNote, careRepairPrompt, claudeMemoryNote, freshRunNote, inboxManagerNote, inboxThreadNote, memoryNote, openStepsNote, orchestratorSystem, otherEngineNote, privateNote, STEP_LIST_NOTE, stepListReminder, whatsappNote } from './prompts.ts';
 import { planOf } from '../web/plan.ts';
 import { claudeMemoryEnv, claudeMemorySettings, memoryBrief, startMemoryImport, whoOf, type MemoryWho } from './memory.ts';
 import { markResearching, readInbox, threadOfTask } from './inbox.ts';
 import { isManagerTask, managerTurnEnded } from './inboxmanager.ts';
-import { combinePicks, earlyCheckDue, earlyPrompt, earlySystem, judgeModel, parseEarly, parsePickIn, pickText, routeCalls, routeModeOf, routePrompt, routeSystemFor, runModelOf, sessionOptions, upgradeReason, upText } from './modelroute.ts';
+import { combinePicks, earlyCheckDue, earlyPrompt, earlySystem, judgeModel, parseEarly, parsePickIn, pickText, routeCalls, routeModeOf, routePrompt, routeSystemFor, runModelFor, runModelOf, sessionOptions, upgradeReason, upText } from './modelroute.ts';
 import { logRoute } from './routelog.ts';
 import { streamedLine, type Streamed } from './streamed.ts';
 import { afterRun, doneBackToWorkflows, gateDecision, gateFailure, isFailedEnd, isQuietEnd, jobConnectors, quietLineToHide, limitServers, quietNote, runGate, statePath, legacyStatePath, workflowEnd } from './schedgate.ts';
@@ -1087,11 +1087,15 @@ function stepListHooks(taskId: string): NonNullable<Options['hooks']>['UserPromp
 export const PROMPT_HOOK_TIMEOUT_S = 180;
 
 /** The rule, plus the steps still open in the task's list (also a list the person no longer sees, so the agent closes it). */
-export function stepListNote(taskId: string): string {
+export function stepListNote(taskId: string, planTool?: string): string {
   const plan = planOf(getEvents(taskId), { stale: true }) ?? [];
   const open = plan.filter((p) => p.status !== 'completed');
-  return open.length ? `${STEP_LIST_NOTE}\n${openStepsNote(open, plan.length)}` : STEP_LIST_NOTE;
+  const rule = planTool ? stepListReminder(planTool) : STEP_LIST_NOTE;
+  return open.length ? `${rule}\n${openStepsNote(open, plan.length, planTool)}` : rule;
 }
+
+/** The plan tool of each engine without Claude Code's prompt hook: the step list's rule goes in front of the message. */
+const PLAN_TOOL: Record<string, string> = { codex: 'update_plan', antigravity: 'update_steps', loop: 'TodoWrite', acp: 'your plan tool' };
 
 /** The hooks of a session: the chat's (above), the step list's rule (not in the WhatsApp chat, which has no step list)
  *  and, for a session on this server, the heavy-job slots (heavy.ts). */
@@ -1471,11 +1475,14 @@ async function deliver(task: Task, ev: ChatEvent, text: string, agentText: strin
     // command alone (no note of who wrote it, no "still open" lines after it). It answers no card. While a turn runs it
     // would run in the middle of that turn (a /compact compacts the wrong turn): then it goes as a plain message with a
     // note in front, so it does not run (the reply box refuses it while the agent works; this is for other senders).
-    const isCommand = !incog && by === 'person' && opts.explain === undefined && isAgentCommand(agentText, task.commands);
+    // A teammate's message in an owned task is never a command: it would run in the owner's session as the owner, so
+    // it goes as text behind the "[… wrote this, not …]" line (commandRefused in routes/tasks.ts relies on that).
+    const teammate = !!(from && task.owner && from !== task.owner);
+    const isCommand = !incog && !teammate && by === 'person' && opts.explain === undefined && isAgentCommand(agentText, task.commands);
     const busyRun = running.get(taskId);
     const command = isCommand && !(busyRun && !busyRun.parked && !isStopped(busyRun));
     if (isCommand && !command) agentText = `[Taskdesk: ${from ? personName(from) : ownerName(task)} sent this slash command while you worked. It runs only as a message of its own between turns, so it did not run; they can send it again when you are done.]\n${agentText}`;
-    const forAgent0 = incog || command ? agentText : from && task.owner && from !== task.owner ? `[${personName(from)} wrote this, not ${ownerName(task)}: ${personName(from)} works with ${ownerName(task)} on this Taskdesk.]\n${agentText}` : agentText;
+    const forAgent0 = incog || command ? agentText : teammate ? `[${personName(from)} wrote this, not ${ownerName(task)}: ${personName(from)} works with ${ownerName(task)} on this Taskdesk.]\n${agentText}` : agentText;
     const forAgent = incog || command ? agentText : forAgent0 + (opts.explain ?? '');
     const who = from ? personName(from) : ownerName(task);
     // A session the service stop already ended (park) reads nothing more: the message waits for the restart.
@@ -1606,6 +1613,15 @@ export const agentDevices = (task: Pick<Task, 'owner'>) => ({
   captchaOnComputer: isServer() ? getSettings(task.owner ?? null).captchaOnComputer !== false : false,
   language: getSettings(task.owner ?? currentPerson()).language,
 });
+
+/** A scheduled run's model (runModelOf: Claude's names) on the task's provider: Claude as it is, another provider its
+ *  own fast model for "sonnet" (modelroute.ts runModelFor). {} keeps the task's model. */
+async function runModelOn(p: Provider, runModel: string | null | undefined, owner: string | null | undefined): Promise<{ model?: string }> {
+  if (!runModel) return {};
+  const fast = p.kind === 'claude' || runModel !== 'sonnet' ? '' : (await tierModelsFor(p, owner ?? null).catch(() => ({ fast: '' }))).fast;
+  const m = runModelFor(p.kind, runModel, fast);
+  return m ? { model: m } : {};
+}
 
 async function runTurn(task0: Task, text: string, mode: Mode, by: UserBy, askId?: string, redelivered = false, who = ownerName(task0), evIds: string[] = [], explain = false) {
   // Messages queued after a "Send now" one: queued in this turn, right after its first message.
@@ -1774,9 +1790,9 @@ async function runTurn(task0: Task, text: string, mode: Mode, by: UserBy, askId?
     }
     // The run's session is its own, on the provider that started it: a follow-up (a card's answer) resumes it,
     // also when the task's main session never ran or ran on another provider.
-    task = { ...task, sessionId: fr.sessionId, sessionProvider: fr.sessionId ? (fr.sessionProvider ?? provider.id) : null, lastUuid: fr.lastUuid, resumeAt: null, ...(fr.model && provider.kind === 'claude' ? { model: fr.model } : {}) };
+    task = { ...task, sessionId: fr.sessionId, sessionProvider: fr.sessionId ? (fr.sessionProvider ?? provider.id) : null, lastUuid: fr.lastUuid, resumeAt: null, ...(await runModelOn(provider, fr.model, task.owner)) };
   } else {
-    if (runModel && provider.kind === 'claude') task = { ...task, model: runModel };
+    task = { ...task, ...(await runModelOn(provider, runModel, task.owner)) };
     // Taskdesk goes on with a scheduled run in the task's own session (settleTurn's goOn, #2852): it is still that job's
     // run, as for a fresh run above. Any other turn (the person's, an answer to a card) ends what was left of it.
     const on = getTask(task.id)?.runOn;
@@ -1864,6 +1880,11 @@ async function runTurn(task0: Task, text: string, mode: Mode, by: UserBy, askId?
 
   // A new session of the WhatsApp chat starts with its open threads and the last two days of the chat.
   if (isChat(task) && !fresh && !task.sessionId) message = `${chatContext(task.owner ?? null, chatNotesDir(task.owner ?? null, homeOf(task)), ownerName(task), 'new', Date.now(), isMultiplayer() ? homeOf(task) : undefined, personZone(task.owner))}\n\n${message}`;
+
+  // The step list's rule before each message, as Claude Code gets it from its prompt hook (stepListHooks): the other
+  // engines have no such hook, so it goes in front of the message the engine reads (not the one the chat shows).
+  const planTool = PLAN_TOOL[engineOf(provider)];
+  if (planTool && !isChat(task) && !task.incognito) message = `[Taskdesk: ${stepListNote(task.id, planTool)}]\n\n${message}`;
 
   await driveTurn(task, run, provider, async () => {
     providerOf(task);
@@ -2442,6 +2463,10 @@ function personHeaders(owner: Person, name: string): Promise<Record<string, stri
   return headers;
 }
 
+/** Private sessions (private.ts) on every engine: the same note Claude Code gets (its connectors are filtered in
+ *  taskServers, which the other engines share through engineServers). Only on this computer's own service. */
+const privateAppend = (task: Task) => (!isMultiplayer() && !task.incognito && privateMode() ? privateNote(ownerName(task)) : '');
+
 /**
  * The same connectors as a Claude Code session of this task (taskServers, plus the protected ones), for an engine that
  * is not the Claude Agent SDK: each one becomes an SDK server here, served at /mcp/<task>/<name> (enginemcp.ts).
@@ -2638,7 +2663,7 @@ async function codexTurn(task: Task, run: Run, provider: Provider, message: stri
   const headers = { 'x-taskdesk': '1' };
   const connectors = Object.fromEntries(codexConnectors(names, own).map((n) => [n, { url: engineUrl(task.id, n), http_headers: headers, ...auth, tool_timeout_sec: 3600, startup_timeout_sec: 30, default_tools_approval_mode: 'approve' }]));
   run.unit = unitForTask(task.id);
-  const instructions = agentAppend(ownerName(task), agentDevices(task), CODEX_WORDS) + (task.channel === 'whatsapp' ? whatsappNote(ownerName(task), chatNotesShown(task.owner ?? null, homeOf(task)), agentDevices(task), linkedLabels(task.owner ?? null)) : '') + (task.bot && !task.channel ? botChatNote({ id: task.id, bot: task.bot }, ownerName(task)) : !run.fresh ? nonBotScheduleNote(task, ownerName(task)) : '') + inboxAppend(task) + projectAppend(task) + (await memoryText(task, whoOf(task))) + CODEX_NOTE;
+  const instructions = agentAppend(ownerName(task), agentDevices(task), CODEX_WORDS) + privateAppend(task) + (task.channel === 'whatsapp' ? whatsappNote(ownerName(task), chatNotesShown(task.owner ?? null, homeOf(task)), agentDevices(task), linkedLabels(task.owner ?? null)) : '') + (task.bot && !task.channel ? botChatNote({ id: task.id, bot: task.bot }, ownerName(task)) : !run.fresh ? nonBotScheduleNote(task, ownerName(task)) : '') + inboxAppend(task) + projectAppend(task) + (await memoryText(task, whoOf(task))) + CODEX_NOTE;
   if (shared && !task.sessionId && !incog) message = `<developer_instructions>\n${instructions}\n</developer_instructions>\n\n${message}`;
   const relayed = shared && engineRelayOn() && !incog;
   // The person's picks of the model's options (web/modeloptions.ts codexOptions): reasoning level and service tier.
@@ -2654,6 +2679,9 @@ async function codexTurn(task: Task, run: Run, provider: Provider, message: stri
   const { client: codex, metered } = codexClient(task, provider, {
     ...(shared ? {} : { developer_instructions: instructions }),
     ...(serviceTier && serviceTier !== 'default' ? { service_tier: serviceTier } : {}),
+    // The repository's instructions for every engine: a folder with only a CLAUDE.md (no AGENTS.md) gives Codex the
+    // same rules Claude Code reads there.
+    ...(incog ? {} : { project_doc_fallback_filenames: ['CLAUDE.md'] }),
     mcp_servers: incog ? {} : {
       ...connectors,
       taskdesk: { url: `http://127.0.0.1:${PORT}/mcp/${task.id}`, http_headers: headers, ...auth, tool_timeout_sec: 3600, startup_timeout_sec: 20, default_tools_approval_mode: 'approve' },
@@ -3070,7 +3098,7 @@ async function runLoopTurn(task: Task, run: Run, provider: Provider, message: st
     const tools = await loopTools(task, run);
     const toolEvents = new Map<string, string>();
     run.toolEvents = toolEvents;
-    const system = loopIntro(task.cwd, ownerName(task), personZone(task.owner)) + agentAppend(ownerName(task), agentDevices(task), LOOP_WORDS) + (task.channel === 'whatsapp' ? whatsappNote(ownerName(task), chatNotesShown(task.owner ?? null, homeOf(task)), agentDevices(task), linkedLabels(task.owner ?? null)) : '') + (task.bot && !task.channel ? botChatNote({ id: task.id, bot: task.bot }, ownerName(task)) : !run.fresh ? nonBotScheduleNote(task, ownerName(task)) : '') + inboxAppend(task) + projectAppend(task) + (await memoryText(task, whoOf(task))) + LOOP_NOTE + loopInstructions(task.cwd);
+    const system = loopIntro(task.cwd, ownerName(task), personZone(task.owner)) + agentAppend(ownerName(task), agentDevices(task), LOOP_WORDS) + privateAppend(task) + (task.channel === 'whatsapp' ? whatsappNote(ownerName(task), chatNotesShown(task.owner ?? null, homeOf(task)), agentDevices(task), linkedLabels(task.owner ?? null)) : '') + (task.bot && !task.channel ? botChatNote({ id: task.id, bot: task.bot }, ownerName(task)) : !run.fresh ? nonBotScheduleNote(task, ownerName(task)) : '') + inboxAppend(task) + projectAppend(task) + (await memoryText(task, whoOf(task))) + LOOP_NOTE + loopInstructions(task.cwd);
     const rawWindow = await loopWindow(provider, target.model, target.apiKey);
     const window = task.contextWindow ? Math.min(rawWindow, task.contextWindow) : rawWindow;
     const env = loopEnv(task);
@@ -3577,7 +3605,7 @@ async function acpTurn(task: Task, run: Run, provider: Provider, message: string
     const url = (n?: string) => (away?.url ? away.url(n) : n ? engineUrl(task.id, n) : `http://127.0.0.1:${PORT}/mcp/${task.id}`);
     const bridge = (n: string) => bridgeServer(node, url(n), tok, n, away?.sock);
     const mcpServers = incog ? [] : [...names.filter((n) => n === CALLER).map(bridge), bridgeServer(node, url(), tok, 'taskdesk', away?.sock), ...names.filter((n) => n !== CALLER).map(bridge)];
-    const append = incog ? '' : agentAppend(ownerName(task), agentDevices(task), flavor.words) + (away ? agentPlaceNote(place, task.cwd, cwd, flavor.name, ownerName(task)) : '') + (task.channel === 'whatsapp' ? whatsappNote(ownerName(task), chatNotesShown(task.owner ?? null, homeOf(task)), agentDevices(task), linkedLabels(task.owner ?? null)) : '') + (task.bot && !task.channel ? botChatNote({ id: task.id, bot: task.bot }, ownerName(task)) : !run.fresh ? nonBotScheduleNote(task, ownerName(task)) : '') + inboxAppend(task) + projectAppend(task) + (await memoryText(task, whoOf(task))) + flavor.note;
+    const append = incog ? '' : agentAppend(ownerName(task), agentDevices(task), flavor.words) + (away ? agentPlaceNote(place, task.cwd, cwd, flavor.name, ownerName(task)) : '') + (away ? '' : privateAppend(task)) + (task.channel === 'whatsapp' ? whatsappNote(ownerName(task), chatNotesShown(task.owner ?? null, homeOf(task)), agentDevices(task), linkedLabels(task.owner ?? null)) : '') + (task.bot && !task.channel ? botChatNote({ id: task.id, bot: task.bot }, ownerName(task)) : !run.fresh ? nonBotScheduleNote(task, ownerName(task)) : '') + inboxAppend(task) + projectAppend(task) + (await memoryText(task, whoOf(task))) + flavor.note;
     // agy takes a system prompt through `_meta`; other agents get the instructions in the first message of a session,
     // and their own turn settings there (Grok's yoloMode: full access).
     const meta = spec ? (spec.turnMeta ? { _meta: spec.turnMeta } : {}) : incog ? {} : { _meta: { antigravity: { systemPrompt: { append } } } };
@@ -5006,7 +5034,7 @@ async function judge(task: Task, kind: 'ask' | 'done' | 'stop'): Promise<Decisio
   const stopped = new Promise<never>((_, reject) => abort.signal.addEventListener('abort', () => reject(abort.signal.reason), { once: true }));
   stopped.catch(() => {});
   try {
-    text = await Promise.race([oneShot(task, { system: orchestratorSystem(n), prompt, readFiles: true, maxTurns: 10, abort, model: judgeModel(providerOf(task).kind, task.model) }), timedOut, stopped]);
+    text = await Promise.race([oneShot(task, { system: orchestratorSystem(n), prompt, readFiles: true, maxTurns: 10, abort, model: judgeModel(providerOf(task).kind, task.model, providerOf(task).kind === 'claude' ? '' : (await tierModelsFor(providerOf(task), task.owner ?? null).catch(() => ({ fast: '' }))).fast) }), timedOut, stopped]);
   } catch (err) {
     if (err instanceof JudgeTimeout) return { action: 'escalate', message: '', reason: `The orchestrator did not decide within ${Math.round(JUDGE_TIMEOUT_MS / 1000)} s, so the task waits for you.` };
     if (abort.signal.aborted) return { action: 'escalate', message: '', reason: 'Stopped while the orchestrator was deciding.' };

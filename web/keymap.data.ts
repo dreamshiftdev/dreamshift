@@ -215,6 +215,7 @@ export const KEYMAP: KeyAction[] = [
 
   // ---------- Cards ----------
   { id: 'cards.pick', group: 'Cards', label: 'Pick an option, next step or command', keys: [], fixed: '1 – 9' },
+  { id: 'cards.accept', group: 'Cards', label: 'Take the recommended option or next step (the ticked ones, if any)', keys: [], fixed: '⌘↵' },
   { id: 'cards.tick', group: 'Cards', label: 'Tick several, then send them', keys: [], fixed: '⇧1 – ⇧9, then ⇧↵' },
   { id: 'cards.explain', group: 'Cards', label: 'Ask the agent to explain an option', keys: [], fixed: '⌥1 – ⌥9' },
   { id: 'cards.next-task', group: 'Cards', label: 'After a decision: open the next task that needs you', keys: ['→'], note: 'Next task', where: TOAST_NEXT },

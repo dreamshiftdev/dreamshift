@@ -45,6 +45,14 @@ export function sortModels(models: readonly SpeechModelRow[], sort: ModelSort, l
   return [...models].sort((a, b) => (a.active ? -1 : b.active ? 1 : 0) || by[sort](a, b) || a.name.localeCompare(b.name));
 }
 
+/** A local model's role to show (Recommended, Faster, More accurate). Where Apple Speech runs it is the recommended
+ *  pick (the default, `automaticEngines` in server/speech/prefs.ts), so no local model is called Recommended there.
+ *  Same rule in iOS `VoiceSpeech.roleName` and Android `SpeechRules.roleName`. */
+export function shownRole<R extends string>(role: R | undefined | null, appleHere: boolean): R | null {
+  if (!role) return null;
+  return appleHere && role === "recommended" ? null : role;
+}
+
 /** "731 MB", "2.4 GB". */
 export function formatSize(bytes: number): string {
   if (bytes >= 1e9) return `${(bytes / 1e9).toFixed(1)} GB`;

@@ -269,7 +269,15 @@ export function senderVerified(headers: string[], from: string, trusted: string[
     const authserv = id.split(' ')[0];
     if (!trusted.some((t) => under(authserv, t))) continue;
     for (const c of clauses) {
-      const prop = (k: string) => new RegExp(`(?:^|\\s)${k.replace('.', '\\.')}=@?(?:[^@\\s]*@)?([a-z0-9.-]+)`).exec(c)?.[1];
+      // The whole value up to the next space (a quoted one without its quotes), its domain after the last "@": a value
+      // with anything else in it (header.d=example.com_x.evil.test) is no domain, never its first part, and an empty
+      // one (''), so a header.d that is no domain does not fall back to header.i.
+      const prop = (k: string) => {
+        const v = new RegExp(`(?:^|\\s)${k.replace('.', '\\.')}=("[^"]*"|\\S+)`).exec(c)?.[1];
+        if (v === undefined) return undefined;
+        const dom = v.replace(/^"(.*)"$/, '$1').replace(/^.*@/, '');
+        return /^[a-z0-9.-]+$/.test(dom) ? dom : '';
+      };
       if (/^dmarc=pass\b/.test(c) && sameOrSub(prop('header.from') ?? '')) return true;
       if (/^dkim=pass\b/.test(c) && sameOrSub(prop('header.d') ?? prop('header.i') ?? '')) return true;
       if (/^spf=pass\b/.test(c) && sameOrSub(prop('smtp.mailfrom') ?? '')) return true;
