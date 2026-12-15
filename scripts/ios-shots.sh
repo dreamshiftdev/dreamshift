@@ -26,6 +26,23 @@ OUT="$ROOT/ios-shots"; DATA="$(mktemp -d)"; IP="${SHOTS_IP:-100.64.0.11}"; PORT=
 # SHOTS_ONLY=environments for Settings › Environments as a map.
 # SHOTS_ONLY=settings for the Settings tab, its Sessions and Profile pages, and Settings in dark mode.
 mkdir -p "$OUT" "$DATA/events"
+# SHOTS_DEVICE=<udid>: another simulator (e.g. the iPhone Duo, which needs the iOS 27.1 runtime).
+DEV="${SHOTS_DEVICE:-}"
+[ -n "$DEV" ] || DEV="$(xcrun simctl list devices available -j | python3 -c 'import json,sys; d=json.load(sys.stdin)["devices"]; print(next(x["udid"] for k,v in d.items() if "iOS" in k for x in v if x["name"].startswith("iPhone 16") or x["name"].startswith("iPhone 17")))')"
+xcrun simctl boot "$DEV" || true
+xcrun simctl bootstatus "$DEV" -b
+xcrun simctl ui "$DEV" appearance light || true
+# SHOTS_ONLY=chat-hold runs the chat scroll tests against the in-app demo and saves each pair of screenshots.
+if [ "${SHOTS_ONLY:-}" = chat-hold ]; then
+  cd "$ROOT/ios"
+  result="$DATA/chat.xcresult"
+  code=0
+  xcodebuild test-without-building -project Taskdesk.xcodeproj -scheme Taskdesk -destination "id=$DEV" \
+    -derivedDataPath build -only-testing:TaskdeskUITests/ChatHoldTests -testLanguage en -testRegion US \
+    -resultBundlePath "$result" || code=$?
+  xcrun xcresulttool export attachments --path "$result" --output-path "$OUT/chat-hold"
+  exit "$code"
+fi
 # The person's settings. Always a finished welcome tour (onboardedAt) and a name: without them the app puts the
 # tour ("What should Taskdesk call you?", OnboardingGate in OnboardingView.swift) over every shot.
 EXTRA='{}'
@@ -284,12 +301,6 @@ TASKDESK_MODE=server TASKDESK_BOTS=on TASKDESK_DATA="$DATA" TASKDESK_PORT=5290 T
 for _ in $(seq 1 60); do grep -q "Chrome .* up\|did not start" "$OUT/server.log" 2>/dev/null && break; sleep 1; done
 cat "$OUT/server.log"
 TOKEN="$(cat "$DATA/mobile-token")"
-# SHOTS_DEVICE=<udid>: another simulator (e.g. the iPhone Duo, which needs the iOS 27.1 runtime).
-DEV="${SHOTS_DEVICE:-}"
-[ -n "$DEV" ] || DEV="$(xcrun simctl list devices available -j | python3 -c 'import json,sys; d=json.load(sys.stdin)["devices"]; print(next(x["udid"] for k,v in d.items() if "iOS" in k for x in v if x["name"].startswith("iPhone 16") or x["name"].startswith("iPhone 17")))')"
-xcrun simctl boot "$DEV" || true
-xcrun simctl bootstatus "$DEV" -b
-xcrun simctl ui "$DEV" appearance light || true
 APP="$ROOT/ios/build/Build/Products/Debug-iphonesimulator/Taskdesk.app"
 xcrun simctl install "$DEV" "$APP"
 PAIR="taskdesk://pair?host=$IP&port=$PORT&token=$TOKEN"
@@ -394,6 +405,8 @@ approval_shots() { # the approval popup (ApprovalPrompt.swift), one per kind, de
   shot 72-approval-mac 8 -demoApproval mac
   shot 73-approval-sms 8 -demoApproval sms
   shot 74-approval-connector 8 -demoApproval connector
+  shot 74-approval-used 8 -demoApproval login-used
+  shot 74-approval-error 8 -demoApproval login-error
 }
 if [ "${SHOTS_ONLY:-}" = approval ]; then
   approval_shots
