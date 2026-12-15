@@ -40,6 +40,7 @@ import {
   type InboxView,
 } from "./inbox-rules.ts";
 import { isTyping, inOverlay } from "./typing.ts";
+import { useConfirm } from "./ConfirmDialog.tsx";
 import { highlight, marksOf, parseSearch, searchThreads, snippetOf } from "./inboxsearch.ts";
 import { quote, recordCant, undoable } from "./undo.ts";
 import { getLang, langLocale, t as tMod, useT, useTN, whenAt } from "./i18n.ts";
@@ -1085,7 +1086,7 @@ function Channels({ sources, auto, rules, flash }: { sources: InboxSource[]; aut
   const [adding, setAdding] = useState({ channel: "email", account: "", connector: "" });
   const [editing, setEditing] = useState<string | null>(null);
   const [text, setText] = useState("");
-  const [removing, setRemoving] = useState<string | null>(null);
+  const [confirmUi, ask] = useConfirm();
   // The button whose call runs (add, "remove:<id>", "study:<id>"): it shimmers until the answer comes.
   const [working, setWorking] = useState<string | null>(null);
   const [offers, reload] = useOffers();
@@ -1127,6 +1128,7 @@ function Channels({ sources, auto, rules, flash }: { sources: InboxSource[]; aut
           <I.refresh /> {syncing ? tr("Reading…") : tr("Sync now")}
         </Button>
       </div>
+      {confirmUi}
       {sources.map((s) => (
         <section key={s.id} className="ib-src">
           <div className="ib-src-head">
@@ -1154,20 +1156,18 @@ function Channels({ sources, auto, rules, flash }: { sources: InboxSource[]; aut
             />
             <Button
               size="sm"
-              variant={removing === s.id || working === `remove:${s.id}` ? "danger" : "ghost"}
+              variant="ghost"
               busy={working === `remove:${s.id}`}
-              onClick={() => {
-                if (removing !== s.id) return setRemoving(s.id);
-                setRemoving(null);
+              onClick={async () => {
+                if (!(await ask({ title: tr("Remove {name}?", { name: quote(s.label || s.account) }), body: tr("Its threads in the Inbox are removed too."), action: tr("Remove") }))) return;
                 setWorking(`remove:${s.id}`);
                 api.inboxRemoveSource(s.id).then(
                   () => flash(tr("Channel removed with its threads")),
                   (e: Error) => flash(e.message),
                 ).finally(() => setWorking(null));
               }}
-              onBlur={() => setRemoving(null)}
             >
-              {working === `remove:${s.id}` ? tr("Removing…") : removing === s.id ? tr("Click again to remove") : tr("Remove")}
+              {working === `remove:${s.id}` ? tr("Removing…") : tr("Remove")}
             </Button>
           </div>
           <div className="ib-style">
@@ -1264,6 +1264,8 @@ export function InboxThreadPane(props: {
   flash: Flash;
   /** Opened from the task list (not the Inbox): J/K, E and Esc stay the list's keys, for the session. */
   inList?: boolean;
+  /** Set next to a session in the task list: hides the message and leaves a normal session. */
+  onHide?: () => void;
   /** Its session has an open question card (shown in its chat on the right). */
   asking?: boolean;
 }) {
@@ -1782,7 +1784,7 @@ export function InboxThreadPane(props: {
       const rcpt = recipientsLine(mm?.to ?? m.to, mm?.cc, me, tr("Me"));
       const open = details === m.id;
       return (
-        <article key={m.id} className={`ib-msg ib-mail ${m.fromMe ? "me" : ""}`}>
+        <article key={m.id} className={`ib-item ib-msg ib-mail ${m.fromMe ? "me" : ""}`}>
           <div className="ib-msg-main">
             <header className="ib-mh">
               <button /* design-lint: allow the message head itself opens the addresses */ type="button" className="ib-mh-who" onClick={() => setDetails(open ? null : m.id)} aria-expanded={open} data-tip={tr("Show the addresses")}>
@@ -1862,7 +1864,7 @@ export function InboxThreadPane(props: {
           m={sm}
           view={slack}
           emoji={slackEmoji}
-          className={`ib-msg ${m.fromMe ? "me" : ""} ${m.depth ? "reply" : ""} ${target?.id === m.id ? "target" : ""}`}
+          className={`ib-item ib-msg ${m.fromMe ? "me" : ""} ${m.depth ? "reply" : ""} ${target?.id === m.id ? "target" : ""}`}
           time={timeFull(m.at, now)}
           title={new Date(m.at).toLocaleString(loc())}
           fallback={<Avatar name={m.from} me={m.fromMe} />}
@@ -1871,7 +1873,7 @@ export function InboxThreadPane(props: {
         />
       );
     return (
-    <article key={m.id} className={`ib-msg ${m.fromMe ? "me" : ""} ${m.depth ? "reply" : ""} ${target?.id === m.id ? "target" : ""}`}>
+    <article key={m.id} className={`ib-item ib-msg ${m.fromMe ? "me" : ""} ${m.depth ? "reply" : ""} ${target?.id === m.id ? "target" : ""}`}>
       <Avatar name={m.from} me={m.fromMe} />
       <div className="ib-msg-main">
         <header>
@@ -1916,6 +1918,11 @@ export function InboxThreadPane(props: {
         <Button variant="ghost" size="sm" className="ib-back" onClick={props.onBack} tip={tr("Back to the Inbox · Esc")} kbd="Esc">
           <I.back /> <span className="ib-btn-label">{tr("Inbox")}</span></Button>
         <span className="ib-sp" />
+        {props.onHide && (
+          <IconButton label={tr("Hide the Inbox message")} tip={tr("Hide the Inbox message and continue as a normal session")} onClick={props.onHide}>
+            <I.eyeOff />
+          </IconButton>
+        )}
         {t.url && (
           <UiButton asChild variant="ghost" size="icon">
             <a href={t.url} target="_blank" rel="noreferrer" data-tip={tr("Open the original")} aria-label={tr("Open the original")}>
@@ -2031,13 +2038,13 @@ export function InboxThreadPane(props: {
             f.kind === "open" ? (
               msg(f.m)
             ) : f.kind === "line" ? (
-              <button key={f.m.id} type="button" className="ib-fold" onClick={() => openIds([f.m.id])}>
+              <button key={f.m.id} type="button" className="ib-item ib-fold" onClick={() => openIds([f.m.id])}>
                 <b>{f.m.fromMe ? tr("You") : f.m.from.replace(/\s*<.*>$/, "")}</b>
                 <span className="ib-fold-text">{readable(f.m.text).replace(/\s+/g, " ").slice(0, 200)}</span>
                 <span className="ib-at">{timeFull(f.m.at, now)}</span>
               </button>
             ) : (
-              <button key={`more-${f.ids[0]}`} type="button" className="ib-more" onClick={() => setUnfold(true)}>
+              <button key={`more-${f.ids[0]}`} type="button" className="ib-item ib-more" onClick={() => setUnfold(true)}>
                 <span>{dm ? (f.ids.length > 1 ? tr("↑ Show {n} earlier messages", { n: f.ids.length }) : tr("↑ Show {n} earlier message", { n: f.ids.length })) : tr("{n} more messages", { n: f.ids.length })}</span>
               </button>
             ),

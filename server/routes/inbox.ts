@@ -59,6 +59,7 @@ import { createTask, getTask, listTasks, onChange, updateTask, type Task } from 
 import { settleFollowUps, startOutbox, type OutItem, type SendResult as OutSendResult } from '../inboxsend.ts';
 import { agendaFor } from '../inboxcalendar.ts';
 import { dayOf, parseDay, zoneOf } from '../../web/inboxcalendar.ts';
+import { clip } from '../../web/imagerefs.ts';
 
 /** The list leaves out all but the newest message of each thread (a thread opens with GET /api/inbox/threads/:id). */
 const brief = (t: InboxThread) => ({ ...t, messages: t.messages.slice(-1), count: t.messages.length });
@@ -75,7 +76,7 @@ const live = (id: string | undefined): Task | undefined => {
 /** A conversation's own chat (a task that stays out of the task lists until the person writes in it), started with `text`. */
 async function startSession(person: string | null, title: string, text: string): Promise<Task> {
   const m = await draftModel(person);
-  const task = createTask({ prompt: text, cwd: homeFor(person), provider: m.provider, model: m.model, channel: 'inbox', title: title.slice(0, 90), ...(person ? { owner: person } : {}) });
+  const task = createTask({ prompt: text, cwd: homeFor(person), provider: m.provider, model: m.model, channel: 'inbox', title: clip(title, 90), ...(person ? { owner: person } : {}) });
   void send(task.id, text, 'continue', 'system').catch((e: Error) => console.error(`[inbox] ${task.id}: ${e.message}`));
   return task;
 }
@@ -276,7 +277,19 @@ async function composeOnce(person: string | null, body: Record<string, unknown>)
 /** One Send of the person in a conversation, now: Reply, Reply all, Forward (mail), a thread reply (Slack), or handed
  *  to the conversation's agent (other channels). The route's Send and a send that waited (server/inboxsend.ts: the
  *  undo window, Send later) both go through here. Never an agent's (the callers check). */
+// What one Send may hold, checked before anything changes: longer is refused (the draft stays), never cut. The text
+// is the draft's own size (`setDraftOn`), below Slack's 40,000 characters per message and Gmail's 25 MB per mail; a
+// recipient field is what `sendInput` keeps of it (a cut address could be another real one).
+const SEND_MAX = { text: 20_000, line: 2000 };
+export function sendTooLong(body: Record<string, unknown>): string | null {
+  const len = (v: unknown) => (typeof v === 'string' ? v.length : 0);
+  if (len(body.to) > SEND_MAX.line || len(body.cc) > SEND_MAX.line) return 'Too many recipients in one field.';
+  if (len(body.text) > SEND_MAX.text) return `The text is too long for one message (at most ${SEND_MAX.text.toLocaleString('en-US')} characters).`;
+  return null;
+}
 export async function sendNow(person: string | null, id: string, body: Record<string, unknown>): Promise<{ status: number; body: Record<string, unknown> }> {
+  const long = sendTooLong(body);
+  if (long) return { status: 400, body: { error: long } };
   const was = stateOf(findThread(person, id));
   // The person's own compose: Reply (sender only), Reply all, Forward, and recipients they typed (mail only).
   const how: SendHow = { mode: body.mode as SendHow['mode'], msg: body.msg as string, to: body.to as string, cc: body.cc as string, files: body.files, broadcast: body.broadcast };
@@ -286,7 +299,7 @@ export async function sendNow(person: string | null, id: string, body: Record<st
     if (!cur || !src) return { status: 404, body: { error: 'No such thread' } };
     if (src.channel !== 'email' || !sendsInCode(src)) return { status: 400, body: { error: 'Forward works for mail read through a Gmail connector.' } };
     if (typeof how.to !== 'string' || !how.to.includes('@')) return { status: 400, body: { error: 'Name who to forward it to.' } };
-    const text = typeof body.text === 'string' ? body.text.slice(0, 20000) : '';
+    const text = typeof body.text === 'string' ? body.text : '';
     const r = await sendInCode(person, sendInput(cur, src, text, how));
     if (!r.ok) return { status: 400, body: { error: r.error ?? 'Could not forward' } };
     const sent = recordSent(person, id, { messageId: r.messageId, url: r.url, text: `Fwd → ${how.to}${r.files ? ` (${r.files === 1 ? '1 attachment' : `${r.files} attachments`})` : ''}${text.trim() ? `\n\n${text}` : ''}`, to: how.to });
