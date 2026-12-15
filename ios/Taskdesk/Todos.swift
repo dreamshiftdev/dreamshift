@@ -160,8 +160,8 @@ extension Store {
         }
     }
 
-    /// The task an agent does this to-do in, when it is still in the list.
-    func agentTask(of e: TodoEntry) -> TaskItem? { e.agentTask.flatMap { task($0) } }
+    /// The live task an agent does this to-do in: in the list and not archived.
+    func agentTask(of e: TodoEntry) -> TaskItem? { e.agentTask.flatMap { task($0) }.flatMap { $0.status == "archived" ? nil : $0 } }
 
     /// "Let an agent do it" (web/Todos.tsx): a new task does the to-do and ticks it when done. Returns its id to open.
     func handTodoToAgent(_ e: TodoEntry, note: String? = nil) async -> String? {
@@ -425,11 +425,6 @@ struct TodoRowView: View {
     let entry: TodoEntry
     let group: TodoGroup?
     var done = false
-    /// The task an agent does it in: "Agent on it", and the trailing button opens it.
-    var agent: TaskItem? = nil
-    /// "Let an agent do it" (the trailing ▷); nil hides the button.
-    var handOff: (() -> Void)? = nil
-    var openAgent: (() -> Void)? = nil
     let tick: () -> Void
 
     var body: some View {
@@ -443,8 +438,7 @@ struct TodoRowView: View {
             VStack(alignment: .leading, spacing: 4) {
                 Text(entry.text).font(.body).foregroundStyle(done ? Palette.inkFaint : Palette.ink).strikethrough(done).multilineTextAlignment(.leading)
                 let due = entry.due.map { TodoRules.label($0) }
-                let agentLine = agent != nil && !done ? (agent?.status == "archived" ? tr("Agent finished") : tr("Agent on it")) : nil
-                if due != nil || group != nil || agentLine != nil || entry.priority > 0 || (entry.task != nil && entry.own == nil) {
+                if due != nil || group != nil || entry.priority > 0 || (entry.task != nil && entry.own == nil) {
                     HStack(spacing: 8) {
                         if let due, !done {
                             HStack(spacing: 3) {
@@ -463,28 +457,12 @@ struct TodoRowView: View {
                             .accessibilityLabel(tr(IssueRules.priorities[entry.priority]))
                         }
                         if let group { GroupTag(group: group).foregroundStyle(Palette.inkFaint) }
-                        if let agentLine { Text(agentLine).fontWeight(.medium).foregroundStyle(Palette.inkMuted) }
                         if let t = entry.task, entry.own == nil { Text(IssueKey.split(t.title).title).foregroundStyle(Palette.inkFaint).lineLimit(1) }
                     }
                     .font(.caption)
                 }
             }
             Spacer(minLength: 0)
-            if !done {
-                if agent != nil, let openAgent {
-                    Button(action: openAgent) {
-                        Image(systemName: "arrow.right.circle").font(.system(size: 18)).foregroundStyle(Palette.inkMuted).frame(width: 28, height: 28).contentShape(Rectangle())
-                    }
-                    .buttonStyle(.borderless)
-                    .accessibilityLabel(tr("Open the agent's task"))
-                } else if agent == nil, let handOff {
-                    Button(action: handOff) {
-                        Image(systemName: "play").font(.system(size: 15)).foregroundStyle(Palette.inkMuted).frame(width: 28, height: 28).contentShape(Rectangle())
-                    }
-                    .buttonStyle(.borderless)
-                    .accessibilityLabel(tr("Let an agent do it: {text}", ["text": entry.text]))
-                }
-            }
         }
         .contentShape(Rectangle())
     }

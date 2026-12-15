@@ -1,8 +1,9 @@
+import { PHONE_QUERY, useMedia } from "./useMedia.ts";
 // Settings (⌘, · the gear in the sidebar · ⌘K "Settings"): every setting of Taskdesk on one screen, like the
 // iPhone's Settings. Left the sections, right the open one. The heavy sections are the existing dialogs
 // (accounts, connectors, Your Mac, places, iPhone pairing, Taskdesk Chrome), drawn inside <Embedded> so they keep
 // their own state and calls; App passes them in `panes`. The small switches live here and call App's toggles.
-import { ariaKeys } from "./keys.ts";
+import { ariaKeys, keyText } from "./keys.ts";
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from "react";
 import { t as tt, useT } from "./i18n.ts";
 import { api, type ProfilePicture } from "./api.ts";
@@ -192,10 +193,10 @@ export function Settings({
   const current = sections.find((s) => s.id === section) ?? sections[0];
   // A phone (full screen, under 700 px) works like a phone's own settings: the list of sections first, then one page
   // with a back button to the list. Beside the chat keeps its strip of sections above the page.
-  const narrow = useNarrow();
+  const narrow = useMedia(PHONE_QUERY);
   const phone = narrow && !beside;
-  // Wide screens: Settings fills the whole app window, edge to edge, over the app (esc or the close button closes it;
-  // web/css/settings-popup.css); a phone keeps its own full screen with a list first.
+  // Wide screens: Settings is a window over the app (the app stays visible behind a dimmed backdrop; esc or a click
+  // on the backdrop closes it); a phone keeps the full screen.
   const popup = !beside && !phone;
   // The window keeps Tab inside it (the app behind is not reachable while it is open) and gives the focus back to
   // where it was when it closes. A dialog over Settings (`.scrim`) keeps its own focus.
@@ -384,6 +385,7 @@ export function Settings({
   }
   return (
     <>
+    {popup && <div className="settings-scrim" aria-hidden="true" onMouseDown={(e) => e.target === e.currentTarget && onClose()} />}
     <div ref={rootRef} className={`${beside ? "settings beside preview" : "settings"}${phone ? (paged ? " phone-page" : " phone-list") : ""}${popup ? " popup" : ""}`} role={beside ? "complementary" : "dialog"} aria-modal={popup || undefined} aria-label={tr("Settings")}>
       <div className="settings-top">
         {/* A phone's page: the bar's back goes up one level (the parent page, or the list), as in a phone's settings. */}
@@ -492,12 +494,12 @@ export function Settings({
                   onMouseEnter={() => onPreload?.(s.id)}
                   onFocus={() => onPreload?.(s.id)}
                   onClick={() => pick(s.id)}
-                  tip={s.keys ? `${tr(s.label)} · ${s.keys}` : undefined}
+                  tip={s.keys ? `${tr(s.label)} · ${keyText(s.keys)}` : undefined}
                 >
                   <Tile id={s.id} group={s.group} />
                   <span className="settings-item-label">{tr(s.label)}</span>
                   {s.state && <span className={`settings-item-state ${s.warn ? "warn" : ""}`}>{tr(s.state)}</span>}
-                  {s.keys && !s.state && <span className="settings-item-keys" aria-hidden="true">{s.keys}</span>}
+                  {s.keys && !s.state && <span className="settings-item-keys" aria-hidden="true">{keyText(s.keys)}</span>}
                 </Button>
               ))}
             </div>
@@ -520,20 +522,6 @@ export function Settings({
     </div>
     </>
   );
-}
-
-/** Under 700 px wide (a phone, or a narrow window), following changes. */
-function useNarrow() {
-  const q = "(max-width: 700px)";
-  const [on, setOn] = useState(() => matchMedia(q).matches);
-  useEffect(() => {
-    const m = matchMedia(q);
-    const f = () => setOn(m.matches);
-    f();
-    m.addEventListener("change", f);
-    return () => m.removeEventListener("change", f);
-  }, []);
-  return on;
 }
 
 /** A block of rows in one quiet box (the Models page's look): an optional head inside the box. `note`: extra detail
@@ -713,7 +701,7 @@ export function LinkWhere() {
   };
   const opts: [LinkHow | null, string][] = [
     [null, "Ask each time"],
-    ["app", "Preview"],
+    ["app", "Local browser (integrated)"],
     ["server", "Server browser"],
     ["here", "Standard Browser on Device"],
   ];
