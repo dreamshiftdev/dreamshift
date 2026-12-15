@@ -1038,21 +1038,29 @@ fun ApprovalPopup(vm: VaultModel) {
                     }
                     is Pending.Login -> {
                         val s = item.g.shown
-                        if (s != null && s.kind == "logins-change") Approve.changeLines(s).orEmpty().forEach { Text(it, style = MaterialTheme.typography.bodySmall) }
-                        else if (s != null) s.items.orEmpty().forEach { i ->
-                            val manager = item.page.vaults.firstOrNull { it.slug == i.vault }?.manager
-                            val title = if (Approve.repeatsSite(i.title, s.sites.orEmpty() + i.host)) null else i.label
-                            Text(listOfNotNull(title, s.vaultName(i.vault), Approve.managerName(manager)).joinToString(" · "), style = MaterialTheme.typography.bodySmall) // i18n-ignore: names joined
+                        val m = item.g.mint
+                        if (m != null && m.reveal == true) {
+                            Text(tr("Hand {name} back to the server?", "name" to m.name), style = MaterialTheme.typography.titleSmall)
+                            Text(tr("Its sign-in goes back to the server, readable by it."), color = p.danger)
+                            Text(tr("Every task can then use it without asking."), style = MaterialTheme.typography.bodySmall, color = p.inkFaint)
+                        } else {
+                            if (s != null && s.kind == "logins-change") Approve.changeLines(s).orEmpty().forEach { Text(it, style = MaterialTheme.typography.bodySmall) }
+                            else if (s != null) s.items.orEmpty().forEach { i ->
+                                val manager = item.page.vaults.firstOrNull { it.slug == i.vault }?.manager
+                                val title = if (Approve.repeatsSite(i.title, s.sites.orEmpty() + i.host)) null else i.label
+                                Text(listOfNotNull(title, s.vaultName(i.vault), Approve.managerName(manager)).joinToString(" · "), style = MaterialTheme.typography.bodySmall) // i18n-ignore: names joined
+                            }
+                            Text(s?.reason ?: item.g.reason)
+                            val task = s?.task ?: item.g.taskTitle
+                            val submit = if (s != null) s.card?.submit else if (item.g.kind == "card") item.g.submit == true else null
+                            val detail = when (submit) {
+                                true -> tr("{task} · one payment, Taskdesk presses pay", "task" to task)
+                                false -> tr("{task} · one payment, the agent presses pay", "task" to task)
+                                null -> task
+                            }
+                            Text(detail, style = MaterialTheme.typography.bodySmall, color = p.inkFaint)
+                            if (m != null) Text(tr("This phone refreshes the sign-in itself; the server gets only an access token that ends within an hour."), style = MaterialTheme.typography.bodySmall, color = p.info)
                         }
-                        Text(s?.reason ?: item.g.reason)
-                        val task = s?.task ?: item.g.taskTitle
-                        val submit = if (s != null) s.card?.submit else if (item.g.kind == "card") item.g.submit == true else null
-                        val detail = when (submit) {
-                            true -> tr("{task} · one payment, Taskdesk presses pay", "task" to task)
-                            false -> tr("{task} · one payment, the agent presses pay", "task" to task)
-                            null -> task
-                        }
-                        Text(detail, style = MaterialTheme.typography.bodySmall, color = p.inkFaint)
                         if (Approve.loginCannotShow(item.g)) Text(tr("This change cannot be shown as it would be signed. Update Taskdesk on the server."), color = p.danger, style = MaterialTheme.typography.bodySmall)
                     }
                     is Pending.Connector -> {
