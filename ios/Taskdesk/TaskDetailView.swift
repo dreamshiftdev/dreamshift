@@ -410,12 +410,12 @@ struct TaskChat: View {
                     DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { layout.earlierAnchor = nil; loadEarlierIfNear() }
                 }
             }
-            .onChange(of: cardJump) { _, _ in withAnimation(.snappy) { proxy.scrollTo("card", anchor: .top) } }
+            .onChange(of: cardJump) { _, _ in withAnimation(.snappy) { proxy.scrollTo("card", anchor: .top) }; settleAtEnd() }
             // A tap on a quote: the quoted message in the middle of the screen (an older page loads first).
             .onChange(of: quoteJump?.n) { _, _ in
                 guard let id = quoteJump?.id else { return }
                 if let i = rows.firstIndex(where: { $0.id == id }), rows.count - i > shown { shown = rows.count - i + 5 }
-                DispatchQueue.main.async { withAnimation(.snappy) { proxy.scrollTo(id, anchor: .center) } }
+                DispatchQueue.main.async { withAnimation(.snappy) { proxy.scrollTo(id, anchor: .center) }; settleAtEnd() }
             }
             // Earlier pages may load once the chat from Taskdesk is in and laid out at its newest part; they load only
             // when the person scrolls up to the oldest shown row.
@@ -872,6 +872,13 @@ struct TaskChat: View {
         seenAtLeave = v ? nil : events.count
     }
 
+    /// After a jump the app makes for the person (to a card's top, to a quoted message): whether the chat is still at
+    /// its end. Only the person's own scroll leaves the end by itself (ChatScroll.bottomChange), so a jump says it here,
+    /// once its animation is over (the chat's end close to the top of the reply box, as on iOS 17).
+    private func settleAtEnd() {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) { setAtEnd(layout.bottomY < layout.sightLine + 24) }
+    }
+
     /// A card that just opened: its top when it is taller than the visible chat, else the end (ChatScroll.cardTop on
     /// the web and Android). Only for a new card: once it is open, the chat follows the bottom like any other row.
     private func scrollToNewest(_ proxy: ScrollViewProxy) {
@@ -895,7 +902,7 @@ struct TaskChat: View {
         // top: a tall card already open sent the chat back up to its top on every new row, the agent stopping or the
         // person's own send, far away from the bottom the person was reading (as on the web and Android).
         if !new.dock.isEmpty, new.dock != old.dock {
-            DispatchQueue.main.async { withAnimation { scrollToNewest(proxy) } }
+            DispatchQueue.main.async { withAnimation { scrollToNewest(proxy) }; settleAtEnd() }
         } else {
             withAnimation { proxy.scrollTo("bottom", anchor: .bottom) }
         }
