@@ -37,6 +37,7 @@
         { "label": "Show Bots" },
         { "label": "Only my chats" }
       ] },
+      { "title": "To-dos", "rows": [{ "label": "To-do style" }] },
       { "title": "Needs you", "rows": [
         { "label": "Sort by urgency" },
         { "label": "Open the next chat after a decision", "on": ["web", "ios", "android"] },

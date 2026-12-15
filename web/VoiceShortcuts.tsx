@@ -144,7 +144,8 @@ export function VoiceShortcuts({ flash }: { flash: (text: string) => void }) {
   const holdDefault = (h: Hold) => h.fn && !h.key;
 
   return (
-    <SetGroup title={tr("Shortcuts")}>
+    <div className="voice-shortcuts">
+      <SetGroup title={tr("Shortcuts")}>
       {(!dict || dict.hold) && (
         <SetRow label={tr("Hold to talk")} tip={tr("Hold the key, speak, let go: the text goes where the cursor is, in any app.")}>
           {dict?.hold ? (
@@ -197,6 +198,7 @@ export function VoiceShortcuts({ flash }: { flash: (text: string) => void }) {
           />
         </SetRow>
       )}
-    </SetGroup>
+      </SetGroup>
+    </div>
   );
 }
