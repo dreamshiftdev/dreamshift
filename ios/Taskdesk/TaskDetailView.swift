@@ -216,7 +216,7 @@ struct TaskChat: View {
     /// Owner-only actions (archive, remind, place) show only for my own tasks; reply, answer, next, stop and resume stay.
     /// The previews: beside the chat on two pages (that page, or the list), else full screen.
     private func openPreview(_ url: String?) {
-        let list = task?.previews ?? []
+        let list = task?.effectiveLocalBrowserPages ?? []
         // The page that opens counts as seen (the newest when the list opens: it is on top there).
         let opened: TaskPreview? = url.flatMap { u in list.first(where: { $0.url == u }) } ?? list.first
         if let opened { markPreviewSeen(opened.at) }
@@ -230,7 +230,7 @@ struct TaskChat: View {
 
     /// The agent's newest page while it was not opened on this phone (#1413).
     private var unseenPreview: TaskPreview? {
-        PreviewSeen.unseen(task?.previews ?? [], seen: previewOpenedAt, since: PreviewSeen.since)
+        PreviewSeen.unseen(task?.effectiveLocalBrowserPages ?? [], seen: previewOpenedAt, since: PreviewSeen.since)
     }
 
     /// A tapped link in the chat or on a card: a server path opens the task's preview of it, or says it is on the
@@ -238,7 +238,7 @@ struct TaskChat: View {
     /// A share link, a task's files elsewhere or (on the Taskdesk network) a page of the server open in the app's
     /// preview (NetLinks, `LinkOpening.handle` → `NetOpen`), never in a browser.
     private func openLink(_ url: URL) -> OpenURLAction.Result {
-        switch PreviewTap.of(url.absoluteString, previews: task?.previews ?? []) {
+        switch PreviewTap.of(url.absoluteString, previews: task?.effectiveLocalBrowserPages ?? []) {
         case let .open(p): openPreview(p.url); return .handled
         case .serverFile where NetOpen.kind(url.absoluteString) == .web: serverFileNote = true; return .handled
         case .serverFile, .other: return LinkOpening.handle(url)
@@ -602,19 +602,19 @@ struct TaskChat: View {
         // desktop app opens its pane; on one page the "Open preview" row at the bottom offers it until it is opened
         // (PreviewSeen, #1413).
         .onChange(of: taskId, initial: true) { _, id in previewOpenedAt = PreviewSeen.seen(id) }
-        .onChange(of: task?.previews?.first?.at, initial: true) { _, at in
+        .onChange(of: task?.effectiveLocalBrowserPages.first?.at, initial: true) { _, at in
             guard let t = task else { return }
             let newest = at ?? 0
             guard let seen = seenPreviewAt else { seenPreviewAt = newest; return }
-            guard newest > seen, let p = t.previews?.first else { return }
+            guard newest > seen, let p = t.effectiveLocalBrowserPages.first else { return }
             seenPreviewAt = newest
             if let previewBeside { markPreviewSeen(p.at); previewBeside(p.url) }
         }
-        .fullScreenCover(isPresented: $showPreviews) { PreviewsSheet(previews: task?.previews ?? [], api: store.api, taskId: taskId, start: previewStart) }
+        .fullScreenCover(isPresented: $showPreviews) { PreviewsSheet(previews: task?.effectiveLocalBrowserPages ?? [], api: store.api, taskId: taskId, start: previewStart) }
         // Links in the chat and on the cards: a path on the server opens its preview or says why it cannot (#1413).
         // One action for the chat's life (ChatModel): a new one on each build changed every message's environment.
         .environment(\.openURL, model.openURL { openLink($0) })
-        .alert(tr("This file is on the server; ask the agent to open it in the preview."), isPresented: $serverFileNote) {
+        .alert(tr("This file is on the server; ask the agent to open it in the local browser."), isPresented: $serverFileNote) {
             Button(tr("OK"), role: .cancel) {}
         }
         .fullScreenCover(isPresented: $showBrowser) { if let api = store.api { LiveBrowserView(api: api, url: nil) } }
@@ -624,8 +624,8 @@ struct TaskChat: View {
         .task {
             guard UserDefaults.standard.bool(forKey: "demoPreviews") else { return }
             var tries = 0
-            while (task?.previews ?? []).isEmpty, tries < 40 { try? await Task.sleep(for: .milliseconds(250)); tries += 1 }
-            if let p = task?.previews, !p.isEmpty {
+            while (task?.effectiveLocalBrowserPages ?? []).isEmpty, tries < 40 { try? await Task.sleep(for: .milliseconds(250)); tries += 1 }
+            if let p = task?.effectiveLocalBrowserPages, !p.isEmpty {
                 let n = Int(UserDefaults.standard.string(forKey: "demoPreviewPage") ?? "")
                 openPreview(n.flatMap { p.indices.contains($0) ? p[$0].url : nil })
             }
@@ -690,9 +690,10 @@ struct TaskChat: View {
             }
             #endif
         }
-        .onDisappear { model.stopPoll(); DictationJobs.shared.hide(taskId) }
+        // Leaving the chat never ends a recording (VoiceRecorder): it goes on, and the RecordingPill shows it.
+        .onDisappear { model.stopPoll(); DictationJobs.shared.hide(taskId); VoiceRecorder.shared.hide(taskId) }
         // A dictated text that is ready goes into the box while it shows (else into the saved draft, DictationJobs).
-        .onAppear { DictationJobs.shared.show(taskId) { said in draft = LiveSpeech.join(draft, said) } }
+        .onAppear { DictationJobs.shared.show(taskId) { said in draft = LiveSpeech.join(draft, said) }; VoiceRecorder.shared.show(taskId) }
         // Back in front (from the background or another app): the poll may have stopped or hung on the old network,
         // so it starts again and the chat loads at once (#1322).
         .onChange(of: phase) { _, p in
@@ -982,8 +983,11 @@ struct TaskChat: View {
         if let note { body["note"] = note }
         if !skip.isEmpty { body["skip"] = skip }
         try await api.action(taskId, "stack-pick", body: body)
-        let label = c.options[safe: k]?.label ?? ""
-        store.show(tr("Decided {card}: {label}", ["card": c.id, "label": label]), undo: { Task { try? await stackUndo(st, c); await load() } }, reopen: nil, icon: "checkmark")
+        let hasNote = !(note?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ?? true)
+        let msg = k == Stacks.skip && !hasNote
+            ? tr("Skipped {card}", ["card": c.id])
+            : tr("Decided {card}: {label}", ["card": c.id, "label": k == Stacks.skip ? tr("Instructions only") : (c.options[safe: k]?.label ?? "")])
+        store.show(msg, undo: { Task { try? await stackUndo(st, c); await load() } }, reopen: nil, icon: "checkmark")
         await load()
     }
 
@@ -1126,14 +1130,14 @@ struct TaskChat: View {
                     Text(m).font(.caption).foregroundStyle(.secondary).lineLimit(1).fixedSize()
                 }
             }
-            .padding(.leading, 16).padding(.trailing, task?.previews?.isEmpty == false ? 8 : 16).padding(.top, 2).padding(.bottom, 8)
+            .padding(.leading, 16).padding(.trailing, task?.effectiveLocalBrowserPages.isEmpty == false ? 8 : 16).padding(.top, 2).padding(.bottom, 8)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .accessibilityLabel(task?.title ?? tr("Task"))
         .accessibilityAddTraits(.isHeader)
         // The pages the agent opened in the preview (on the web: the pane next to the chat), in sight at all times.
-        if let p = task?.previews, !p.isEmpty {
+        if let p = task?.effectiveLocalBrowserPages, !p.isEmpty {
             PreviewButton(count: p.count, unseen: unseenPreview != nil) { openPreview(nil) }
                 .padding(.trailing, 16).padding(.bottom, 6)
         }
@@ -1620,10 +1624,8 @@ struct TaskChat: View {
     /// ✓ in the recording pill: the recording stops and its text comes into the box to edit (DictationJobs: it goes on
     /// when the person leaves the task, and then waits in the task's saved draft).
     private func stopToBox() {
-        withAnimation { voice.reset() }
-        guard let file = dictation.finishRecording() else { return }
         let id = taskId
-        DictationJobs.shared.start(box: id, file: file, heard: dictation.lastHeard, before: draft, api: store.api) { said in
+        VoiceRecorder.shared.stopToBox(id, before: draft, api: store.api) { said in
             Drafts.set(id, LiveSpeech.join(Drafts.get(id), said))
         }
     }
@@ -1900,10 +1902,11 @@ struct EventView: View {
     var body: some View {
         switch event.kind {
         case "user":
+            // A teammate's message (author set) sits on the left with its name on top; mine stay on the right (web/Chat.tsx).
             HStack(alignment: .bottom, spacing: 6) {
-                Spacer(minLength: 48)
+                if author == nil { Spacer(minLength: 48) }
                 if sending { Image(systemName: "clock").font(.caption2).foregroundStyle(Palette.inkFaint).padding(.bottom, 10) }
-                VStack(alignment: .trailing, spacing: 3) {
+                VStack(alignment: author == nil ? .trailing : .leading, spacing: 3) {
                     if event.by == "orchestrator" { Text(tr("Orchestrator")).font(.caption).foregroundStyle(Palette.inkFaint) }
                     if event.by == "coordinator" { Label(tr("from Coordinator"), systemImage: "safari").font(.caption.weight(.semibold)).foregroundStyle(Palette.info) }
                     if let author { Text(author).font(.caption.weight(.semibold)).foregroundStyle(Palette.inkMuted) }
@@ -1944,6 +1947,7 @@ struct EventView: View {
                     if event.queued == true, !sending { QueuedBar(sendingNow: sendingNow || event.sendingNow == true, sendNow: sendNow, cancel: cancelQueued) }
                 }
                 .opacity(sending ? 0.55 : 1)
+                if author != nil { Spacer(minLength: 48) }
             }
         case "assistant":
             VStack(alignment: .leading, spacing: 10) {
