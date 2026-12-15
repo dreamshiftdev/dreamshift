@@ -21,7 +21,7 @@ type Tr = ReturnType<typeof useT>;
 export const BIND_SWITCH = "taskdesk:bind-switch";
 /** The dialog closed: Your devices loads again. */
 export const BIND_SWITCH_CLOSED = "taskdesk:bind-switch-closed";
-export const openBindSwitch = (c: { mac: string | null; host: string }) => window.dispatchEvent(new CustomEvent(BIND_SWITCH, { detail: { mac: c.mac, host: c.host } }));
+export const openBindSwitch = (c: { mac: string | null; host: string; label?: string }) => window.dispatchEvent(new CustomEvent(BIND_SWITCH, { detail: { mac: c.mac, host: c.host, label: c.label } }));
 
 function stepTitle(tr: Tr, s: Step): string {
   if (s.id === "give") return s.n === 1 ? tr("Copy the vault only this Mac holds to your phone") : tr("Copy the {n} vaults only this Mac holds to your phone", { n: s.n ?? 0 });
@@ -46,7 +46,7 @@ function stepNote(tr: Tr, s: Step, host: string, sent: number | null): string {
 
 /** The switch for one computer (`mac`, its channel id; `host` names it until the first load). `flow`: start right at
  *  the steps (Settings' Bind key, the sidebar's Switch now); else the explanation first, with Start and Later. */
-export function BindSwitchDialog({ mac, host, flow = false, onLater, onClose, flash }: { mac: string | null; host: string; flow?: boolean; onLater?: () => void; onClose: () => void; flash?: (t: string) => void }) {
+export function BindSwitchDialog({ mac, host, label, flow = false, onLater, onClose, flash }: { mac: string | null; host: string; label?: string; flow?: boolean; onLater?: () => void; onClose: () => void; flash?: (t: string) => void }) {
   const tr = useT();
   const [running, setRunning] = useState(flow);
   const [c, setC] = useState<PwComputer | null>(null);
@@ -76,7 +76,7 @@ export function BindSwitchDialog({ mac, host, flow = false, onLater, onClose, fl
   }, [running, load]);
   const steps = c ? switchSteps(c, phone) : null;
   const done = !!steps && switchDone(steps);
-  const name = computerLabel(c ?? { host });
+  const name = computerLabel(c ?? { host, label });
   // The last step: the phone gets a notification whose tap opens linking again (routes/passwords.ts switch-phone).
   // `sent`: how many phones got it (null: not sent yet); sent once by itself, again with "Send again".
   const [sent, setSent] = useState<number | null>(null);

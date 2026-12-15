@@ -149,10 +149,14 @@ data class MacPage(
         /** Its display name (`label` on the wire): the only name shown. */
         @SerialName("label") val displayName: String? = null,
     ) {
-        @Serializable data class Info(val caps: List<String>? = null, val channel: String? = null)
+        /** `update`: the step of an update of its own install that runs there (server/computerupdate.ts); `available`: a
+         *  newer version of its channel is out (null: it cannot say). */
+        @Serializable data class Info(val caps: List<String>? = null, val channel: String? = null, val update: dev.taskdesk.mobile.UpdateFeed? = null, val available: Boolean? = null)
         val label: String get() = dev.taskdesk.mobile.ComputerName.label(displayName, host, hostName, name)
         /** Update settings › Your computers: only a connected computer whose Taskdesk knows the call. */
         val canSwitchChannel: Boolean get() = online == true && info?.caps?.contains("update-channel") == true
+        /** Your computers › Update now: a connected computer whose Taskdesk updates itself from here. */
+        val canUpdate: Boolean get() = online == true && info?.caps?.contains("update-now") == true
     }
     @Serializable data class Node(val name: String = "", val label: String? = null)
     /** The computer's name as shown: its display name, else its hostname made readable. */

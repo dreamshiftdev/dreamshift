@@ -136,7 +136,7 @@ function machine(home = os.homedir()) {
 // "chrome-store": chrome-store opens the extension's Chrome Web Store page in Chrome here (openChromeStore).
 // `device`: this computer holds a key for the person's vaults (devicekey.cjs): it answers what the Mac's logins helper
 // answers (set up, link with the phone, give it vaults, approve a release).
-const capsFor = (platform, cua = false, device = false, channel = false) => [...(platform === 'windows' ? ['resume'] : ['spawn', 'resume']), 'chrome-extra', 'chrome-store', ...(cua ? ['cua'] : []), ...(device ? DEVICE_CAPS : []), ...(channel ? ['update-channel'] : [])];
+const capsFor = (platform, cua = false, device = false, channel = false, update = false) => [...(platform === 'windows' ? ['resume'] : ['spawn', 'resume']), 'chrome-extra', 'chrome-store', ...(cua ? ['cua'] : []), ...(device ? DEVICE_CAPS : []), ...(channel ? ['update-channel'] : []), ...(update ? ['update-now'] : [])];
 
 /** Claude Code's config text → signed in (it names an account) and its email; no secret is read. The same rule as
  *  server/claudethere.ts `claudeOfConfig` (the Mac's service), tested with the same cases. */
@@ -234,10 +234,37 @@ function labelHere(platform) {
   }
 }
 
+/**
+ * Update now from the person's phone or the web (server/computerupdate.ts, the named action taskdesk.update): what this
+ * app's own Update Now answered (electron/main.cjs updateNow), as the action's result. Started (the download runs, or
+ * the app restarts into a downloaded version), nothing to do, or the system's package manager updates it (a Linux .deb
+ * or .rpm: `package`); else why not.
+ */
+function updateResult(r, ms = 0) {
+  if (r === 'restarting' || r === 'downloading' || r === true) return { exitCode: 0, output: JSON.stringify({ state: 'started' }), ms };
+  if (r === 'latest') return { exitCode: 0, output: JSON.stringify({ state: 'latest' }), ms };
+  if (r === 'package') return { exitCode: 0, output: JSON.stringify({ state: 'package' }), ms };
+  if (r === 'off') return { exitCode: 1, output: '', ms, error: 'This copy of the Taskdesk app does not update itself: install it with TaskdeskSetup.exe, or use the AppImage, .deb or .rpm.' };
+  return { exitCode: 1, output: '', ms, error: 'Could not reach GitHub for the newest version. The app checks again by itself within 5 minutes.' };
+}
+
+/** The update fields of the hello and the stats: the step of an update that runs (or just ended) and whether a newer
+ *  version is out, from `update` (main.cjs: `feed()`, `available()`). */
+function updateFields(update) {
+  if (!update) return {};
+  let feed = null;
+  let available = null;
+  try {
+    feed = update.feed?.() ?? null;
+    available = update.available?.() ?? null;
+  } catch {}
+  return { ...(feed && Date.now() - (Number(feed.at) || 0) < 30 * 60_000 ? { update: feed } : {}), ...(typeof available === 'boolean' ? { available } : {}) };
+}
+
 /** The hello: who this computer is and what it can do. */
-function helloOf({ platform = platformName(), host = os.hostname(), label = labelHere(platform), version = '', agent, home = os.homedir(), cua = false, device = null, claude, channel = null, chromePort = 0 } = {}) {
+function helloOf({ platform = platformName(), host = os.hostname(), label = labelHere(platform), version = '', agent, home = os.homedir(), cua = false, device = null, claude, channel = null, chromePort = 0, update = null } = {}) {
   const ch = channel ? channelNow(channel) : null;
-  return { t: 'hello', platform, host: String(host).replace(/\.local$/, ''), ...(label ? { label } : {}), version, agent, caps: capsFor(platform, cua, !!device, !!channel), home, ...(ch ? { channel: ch } : {}), ...(device ? { guard: device.guardInfo() } : {}), ...machine(home), ...(claude ? { claude } : {}), ...chromePortOf(chromePort) };
+  return { t: 'hello', platform, host: String(host).replace(/\.local$/, ''), ...(label ? { label } : {}), version, agent, caps: capsFor(platform, cua, !!device, !!channel, !!update), home, ...(ch ? { channel: ch } : {}), ...(device ? { guard: device.guardInfo() } : {}), ...machine(home), ...(claude ? { claude } : {}), ...chromePortOf(chromePort), ...updateFields(update) };
 }
 
 /** The one process a computer without `spawn` (Windows) starts for the server: Cua Driver's MCP server, by the full
@@ -259,6 +286,7 @@ function checkFileAction(name, args) {
 /** How a job reads in the local question and the log. */
 function jobText(m) {
   if (m.t === 'run') return String(m.command || '');
+  if (m.t === 'action' && m.name === 'taskdesk.update') return 'Update Taskdesk on this computer';
   if (m.t === 'action') return `${m.name} ${m.args?.path ?? ''}${m.name === 'file.write' ? ` (${Buffer.byteLength(String(m.args?.content ?? ''))} bytes)` : ''}`;
   if (m.t === 'chrome-install') return 'Install or update the Taskdesk Chrome extension (code from the Taskdesk server) in ~/.taskdesk/chrome-extension';
   if (m.t === 'chrome-store') return 'Open the Taskdesk extension in the Chrome Web Store';
@@ -349,7 +377,7 @@ function killTree(p, signal = 'SIGTERM') {
  * The agent. `confirm({task, command, kind})` asks the person on this computer and resolves true (allowed for the
  * task) or false; `refused` are files file.read/file.write never touch (the app's own data).
  */
-function createAgent({ server, platform = platformName(), host = os.hostname(), version = '', home = os.homedir(), confirm = async () => false, refused = [], log = () => {}, WebSocketImpl = globalThis.WebSocket, onStatus = () => {}, headers = () => ({}), cua = () => null, device = null, kitPath = [], channel = null, chromePort = () => 0, agents = createAgentsCheck({ home }) } = {}) {
+function createAgent({ server, platform = platformName(), host = os.hostname(), version = '', home = os.homedir(), confirm = async () => false, refused = [], log = () => {}, WebSocketImpl = globalThis.WebSocket, onStatus = () => {}, headers = () => ({}), cua = () => null, device = null, kitPath = [], channel = null, chromePort = () => 0, agents = createAgentsCheck({ home }), update = null } = {}) {
   const AGENT = randomUUID();
   const status = { state: 'off', server: server || null, error: null, since: null, runs: 0 };
   const jobs = new Map();
@@ -382,6 +410,9 @@ function createAgent({ server, platform = platformName(), host = os.hostname(), 
     // says: `auto` is the server's word only, and a command that runs unasked could read that key as this user. So the
     // rule that makes its approvals count is kept here, not on the server (docs/logins.md "Windows and Linux").
     if (m.auto === true && m.t !== 'chrome-install' && !device?.hasKey?.()) return { ok: true };
+    // Update now runs no command of the server: only this app's own updater, which takes the newest signed release of
+    // its channel from GitHub (as it does by itself every 5 minutes). The person asked for it on their phone or the web.
+    if (m.t === 'action' && m.name === 'taskdesk.update') return { ok: true };
     // chrome-store runs nothing and reads nothing: it opens the one Web Store page built here (openChromeStore), where
     // Chrome itself asks before it adds the extension. The person's own click on the phone started it.
     if (m.t === 'chrome-store') return { ok: true };
@@ -468,6 +499,10 @@ function createAgent({ server, platform = platformName(), host = os.hostname(), 
           openFolder(dir, { onError: (e) => log(`open folder failed: ${e?.message || e}`) });
         }
         return { exitCode: 0, output: JSON.stringify({ dir, openedChrome: false, hasChrome: false }), ms: Date.now() - started };
+      }
+      if (m.t === 'action' && m.name === 'taskdesk.update') {
+        if (!update) return { exitCode: 1, output: '', ms: 0, error: 'This app does not update itself from the server.' };
+        return updateResult(await Promise.resolve().then(() => update.now()).catch(() => 'error'), Date.now() - started);
       }
       if (m.t === 'run') {
         if (typeof m.command !== 'string' || !m.command.trim()) return { exitCode: null, output: '', ms: 0, error: 'empty command' };
@@ -612,7 +647,7 @@ function createAgent({ server, platform = platformName(), host = os.hostname(), 
 
   const statsOf = () => {
     const ch = channel ? channelNow(channel) : null;
-    return { t: 'stats', caps: capsFor(platform, !!cua(), !!device, !!channel), ...(ch ? { channel: ch } : {}), ...(device ? { guard: device.guardInfo() } : {}), ...machine(home), claude: claudeHere(home), ...agentsOf(agents), ...chromePortOf(chromePort()) };
+    return { t: 'stats', caps: capsFor(platform, !!cua(), !!device, !!channel, !!update), ...(ch ? { channel: ch } : {}), ...(device ? { guard: device.guardInfo() } : {}), ...machine(home), claude: claudeHere(home), ...agentsOf(agents), ...chromePortOf(chromePort()), ...updateFields(update) };
   };
 
   /**
@@ -658,7 +693,7 @@ function createAgent({ server, platform = platformName(), host = os.hostname(), 
     sock.addEventListener('open', () => {
       retry = 2_000;
       status.error = null;
-      send({ ...helloOf({ platform, host, version, agent: AGENT, home, cua: !!cua(), device, claude: claudeHere(home), channel, chromePort: chromePort() }), ...agentsOf(agents) });
+      send({ ...helloOf({ platform, host, version, agent: AGENT, home, cua: !!cua(), device, claude: claudeHere(home), channel, chromePort: chromePort(), update }), ...agentsOf(agents) });
       // The caps go along: Cua Driver may come (or go) while the app runs.
       stats = setInterval(() => send(statsOf()), 60_000);
       beat = setInterval(() => {
@@ -725,6 +760,12 @@ function createAgent({ server, platform = platformName(), host = os.hostname(), 
   }
 
   return {
+    /** A step of this app's update (main.cjs sendUpdate): to the server at once, so the phone and the web follow it. */
+    updateProgress(p) {
+      if (!update || status.state !== 'connected' || !p || typeof p !== 'object') return;
+      const { available } = updateFields({ available: update.available });
+      sendNow({ t: 'update-progress', update: { ...p, at: Number(p.at) || Date.now() }, ...(typeof available === 'boolean' ? { available } : {}) });
+    },
     start() {
       if (!server || !stopped) return;
       stopped = false;
@@ -816,4 +857,4 @@ function confirmText({ task, command, kind, purpose }) {
   };
 }
 
-module.exports = { baseEnv, claudeOfConfig, claudeHere, commandPreview, PURPOSES, platformName, channelUrl, onPath, shellFor, expandPath, samePath, insideAny, machine, capsFor, helloOf, channelAnswer, toolSpawn, checkFileAction, jobText, taskOf, openFolder, openChromeStore, createAgent, shouldRun, confirmText, GRANT_MS, ASK_MS };
+module.exports = { updateResult, updateFields, baseEnv, claudeOfConfig, claudeHere, commandPreview, PURPOSES, platformName, channelUrl, onPath, shellFor, expandPath, samePath, insideAny, machine, capsFor, helloOf, channelAnswer, toolSpawn, checkFileAction, jobText, taskOf, openFolder, openChromeStore, createAgent, shouldRun, confirmText, GRANT_MS, ASK_MS };
