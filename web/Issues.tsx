@@ -32,6 +32,7 @@ import { NEW_TODO, TODOS_EVENT } from "./Todos.tsx";
 import { record, undoable } from "./undo.ts";
 import { serverText, t, useT } from "./i18n.ts";
 import { isTyping, inField, inOverlay } from "./typing.ts";
+import "./css/todos-simple.css";
 
 /** After an undo: every list of to-dos loads again (this page, the sidebar). */
 const reloadTodos = () => void window.dispatchEvent(new Event(TODOS_EVENT));
@@ -1059,6 +1060,7 @@ export function IssuesPage({ tasks, multi, onOpenTask, flash, onBack, side = fal
           setOpen(i.id);
         }}
       >
+        {/* design-lint: allow a round tick box, no shared part draws one */}
         <button
           type="button"
           role="checkbox"
@@ -1105,6 +1107,7 @@ export function IssuesPage({ tasks, multi, onOpenTask, flash, onBack, side = fal
       {simpleDone.length > 0 && (
         <section className="is-sec">
           <div className="is-sec-head">
+            {/* design-lint: allow the same section toggle as the list's sections */}
             <button type="button" className="is-sec-toggle" onClick={() => setFolded((f) => ({ ...f, [doneKey]: !doneShut }))} aria-expanded={!doneShut} data-tip={doneShut ? tr("Show") : tr("Fold")}>
               <span className={`chev ${doneShut ? "" : "down"}`}>
                 <I.chevron />
