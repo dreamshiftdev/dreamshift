@@ -88,11 +88,12 @@ class Store(app: Application) : AndroidViewModel(app) {
     /** The issue tracker (GET /api/issues); null: this Taskdesk has none for the phone (404/403), so no Issues tab. */
     val issues = MutableStateFlow<IssueList?>(null)
     private var issuesChecked = false
-    /** The Issues tab's choices, kept on this phone: Board or List, the board's lane, Mine · Agents · All. */
+    /** The To-dos tab's choices, kept on this phone: Board or List, the board's lane, Mine · Everyone (an old saved
+     *  Agents reads as Mine). */
     val issueView = MutableStateFlow(IssueView(
         list = prefs.getBoolean("issueList", false),
         lane = runCatching { IssueRules.Lane.valueOf(prefs.getString("issueLane", null) ?: "") }.getOrDefault(IssueRules.Lane.PEOPLE),
-        who = runCatching { IssueRules.Who.valueOf(prefs.getString("issueWho", null) ?: "") }.getOrDefault(IssueRules.Who.ALL),
+        who = IssueRules.Who.of(prefs.getString("issueWho", null)),
         order = runCatching { IssueRules.OrderBy.valueOf(prefs.getString("issueOrder", null) ?: "") }.getOrDefault(IssueRules.OrderBy.PRIORITY),
         desc = prefs.getBoolean("issueDesc", false),
         listGroup = runCatching { IssueRules.GroupBy.valueOf(prefs.getString("issueListGroup", null) ?: "") }.getOrDefault(IssueRules.GroupBy.default(false)),
@@ -162,6 +163,15 @@ class Store(app: Application) : AndroidViewModel(app) {
         personal.value = next
         if (botsChanged) { loadMe(); loadBots() }
     }
+    /** Simple checklist or advanced to-dos (`todoStyle`, web Settings › Chats › To-dos): shown at once, then saved. */
+    fun setTodoStyle(v: String) {
+        val p = pairing.value ?: return
+        personal.value = personal.value.copy(todoStyle = v)
+        if (p.isDemo) return
+        viewModelScope.launch {
+            runCatching { Api(p).savePersonal("todoStyle", v) }.onSuccess(::applyPersonal).onFailure { ErrorLog.add("Saving the to-do style failed", it); readPersonal(Api(p), p) }
+        }
+    }
     fun applyPersonalText(text: String) {
         runCatching { dev.taskdesk.mobile.api.json.parseToJsonElement(text) as? kotlinx.serialization.json.JsonObject }.getOrNull()?.let(::applyPersonal)
     }
@@ -175,7 +185,7 @@ class Store(app: Application) : AndroidViewModel(app) {
 
     enum class Tab { TASKS, BOTS, TODOS, ISSUES, SETTINGS }
     data class LoginReturn(val name: String, val ok: Boolean, val error: String?, val at: Long = System.currentTimeMillis())
-    /** Display (web/issues.ts): layout, the board's lane, Mine · Agents · All, Ordering with its direction and the
+    /** Display (web/issues.ts): layout, the board's lane, Mine · Everyone, Ordering with its direction and the
      *  Grouping of each layout. */
     data class IssueView(
         val list: Boolean, val lane: IssueRules.Lane, val who: IssueRules.Who, val order: IssueRules.OrderBy = IssueRules.OrderBy.PRIORITY,
@@ -792,34 +802,6 @@ class Store(app: Application) : AndroidViewModel(app) {
     }
     fun deleteTodoGroup(id: String) = todoCall { it.deleteTodoGroup(id) }
 
-    /** The to-do being handed to an agent right now (its row's key; one at a time). */
-    val handingTodo = MutableStateFlow<String?>(null)
-
-    /** "Let an agent do it" (web/Todos.tsx): a new task does the to-do and ticks it when done; its chat opens at once. */
-    fun todoToAgent(e: TodoRules.Entry, note: String? = null) {
-        val p = pairing.value ?: return
-        if (handingTodo.value != null) return
-        val todo: Map<String, Any?> = when {
-            e.ownId != null -> mapOf("id" to e.ownId)
-            e.taskId != null && e.index != null -> mapOf("task" to e.taskId, "index" to e.index)
-            else -> return
-        }
-        handingTodo.value = e.key
-        viewModelScope.launch {
-            try {
-                val api = Api(p)
-                val t = api.todoTask(todo, note)
-                runCatching { todos.value = api.todos() }
-                setTab(Tab.TASKS)
-                open(t.id)
-            } catch (ex: Exception) {
-                error.value = ex.message
-            } finally {
-                handingTodo.value = null
-            }
-        }
-    }
-
     fun setIssueView(v: IssueView) {
         issueView.value = v
         prefs.edit().putBoolean("issueList", v.list).putString("issueLane", v.lane.name).putString("issueWho", v.who.name).putString("issueOrder", v.order.name)
@@ -884,8 +866,8 @@ class Store(app: Application) : AndroidViewModel(app) {
         toast.value = Toast(tr("{key} done", "key" to i.key), undo = { editIssue(i.copy(status = "done"), mapOf("status" to was)) })
     }
 
-    /** A new issue (the + button); `agent`: an agent starts on it right away. */
-    fun addIssue(body: Map<String, Any?>, agent: Boolean) {
+    /** A new to-do (the + button). */
+    fun addIssue(body: Map<String, Any?>) {
         val p = pairing.value ?: return
         if (offline.value) return
         viewModelScope.launch {
@@ -893,39 +875,9 @@ class Store(app: Application) : AndroidViewModel(app) {
             try {
                 val i = api.addIssue(body)
                 readIssues(api)
-                if (agent) startAgent(i)
-                else toast.value = Toast(if (body["tidy"] == true) tr("{key} added: an agent files and labels it", "key" to i.key) else tr("{key} added", "key" to i.key))
+                toast.value = Toast(if (body["tidy"] == true) tr("{key} added: an agent files and labels it", "key" to i.key) else tr("{key} added", "key" to i.key))
             } catch (e: Exception) {
                 toast.value = Toast(e.message ?: tr("Not added"))
-            }
-        }
-    }
-
-    /** The issue an agent is being started on right now (its id; one at a time). */
-    val startingAgent = MutableStateFlow<String?>(null)
-
-    /** "Start with an agent" (web/Issues.tsx startAgent): a new task does the issue and marks it done when the agent is.
-     *  An agent already on it (its task not archived): that task opens instead. */
-    fun startAgent(i: Issue, note: String? = null) {
-        val p = pairing.value ?: return
-        val running = i.agentTask?.let { id -> tasks.value.firstOrNull { it.id == id } }?.takeIf { it.status != "archived" }
-        if (running != null) { setTab(Tab.TASKS); open(running.id); return }
-        if (offline.value || startingAgent.value != null) return
-        startingAgent.value = i.id
-        localIssue(i.id) { it.copy(assignee = "agent", status = "progress") }
-        viewModelScope.launch {
-            val api = Api(p)
-            try {
-                val t = api.todoTask(mapOf("id" to i.id), note)
-                readIssues(api)
-                toast.value = Toast(tr("{key}: an agent started on it", "key" to i.key))
-                setTab(Tab.TASKS)
-                open(t.id)
-            } catch (e: Exception) {
-                toast.value = Toast(e.message ?: tr("The agent did not start"))
-                readIssues(api)
-            } finally {
-                startingAgent.value = null
             }
         }
     }
