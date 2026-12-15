@@ -117,7 +117,7 @@
 
 /* The recording pill (Voice.tsx RecordingPill): a recording whose box is not shown (the reply box closed, another task,
    a page) stays in sight at the top, under the chat's header and over everything (never over a reply box); the name opens its box again. */
-.recording-pill { position: fixed; left: 50%; top: calc(env(safe-area-inset-top) + 60px); transform: translateX(-50%); z-index: 88; width: min(340px, calc(100vw - 24px)); height: 38px; background: var(--surface); box-shadow: inset 0 0 0 1px var(--line), 0 6px 20px rgb(var(--ink-rgb) / 0.14); }
+.recording-pill { position: fixed; left: 50%; top: calc(env(safe-area-inset-top) + 60px); transform: translateX(-50%); z-index: var(--z-toast); width: min(340px, calc(100vw - 24px)); height: 38px; background: var(--surface); box-shadow: inset 0 0 0 1px var(--line), 0 6px 20px rgb(var(--ink-rgb) / 0.14); }
 .recording-pill .voice-wave { flex: 0 1 60px; width: auto; }
 .recording-where { flex: 1 1 0; min-width: 0; border: 0; padding: 0 4px; background: none; font: inherit; font-size: var(--fs-sm); color: var(--ink); text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer; }
 .recording-where:hover { text-decoration: underline; text-underline-offset: 3px; }
