@@ -135,14 +135,14 @@ enum Demo {
                 i.merge(extra) { _, x in x }
                 issues.append(i)
             }
-            issue("i1", "WA-12", "The login test fails about once in ten runs", "progress", 1, "ig1", "agent", ["bug"], 9000, ["agentTask": "t4"])
-            issue("i2", "INF-4", "Rate limiting for the public API", "progress", 2, "ig2", "agent", [], 8000, ["agentTask": "t5"])
+            issue("i1", "WA-12", "The login test fails about once in ten runs", "progress", 1, "ig1", "demo", ["bug"], 9000)
+            issue("i2", "INF-4", "Rate limiting for the public API", "todo", 2, "ig2", "demo", [], 8000, ["due": TodoRules.dayString(Date(timeIntervalSince1970: (now + 3 * 86_400_000) / 1000))])
             issue("i3", "WA-11", "Dark mode for the settings page", "backlog", 3, "ig1", NSNull(), ["ui"], 7000)
             issue("i4", "CO-3", "Show your passport at the bank branch", "todo", 2, "ig3", "demo", ["in person"], 6000, ["due": TodoRules.dayString(Date(timeIntervalSince1970: (now + 86_400_000) / 1000))])
             issue("i5", "CO-4", "Wait for the VAT ID letter from the tax office", "todo", 4, "ig3", "demo", ["post"], 5000)
             issue("i6", "WA-9", "Share button on the phone app", "backlog", 0, "ig1", NSNull(), ["ios"], 4000)
-            issue("i8", "INF-5", "Upgrade to Postgres 17", "progress", 2, "ig2", "agent", [], 8500, ["agentTask": "t1"])
-            issue("i7", "INF-2", "Rotate the staging keys", "done", 3, "ig2", "agent", [], 3000, ["doneAt": now - 3000])
+            issue("i8", "INF-5", "Upgrade to Postgres 17", "todo", 2, "ig2", "demo", [], 8500)
+            issue("i7", "INF-2", "Rotate the staging keys", "done", 3, "ig2", "demo", [], 3000, ["doneAt": now - 3000])
             issue("i9", "CO-2", "Sign the bank's account forms", "done", 4, "ig3", "demo", ["in person"], 20 * 86_400_000, ["doneAt": now - 20 * 86_400_000])
             for id in ["t4", "t5"] { workUntil[id] = now + 20_000 }
             if UserDefaults.standard.bool(forKey: "demoTeam") { team(now) }
@@ -363,14 +363,6 @@ enum Demo {
         case "/api/upload": return encode(["path": "/home/alice/.taskdesk/uploads/" + (q("name") ?? "file"), "name": q("name") ?? "file", "size": 0])
         case "/api/voice", "/api/dictate", "/api/dictate/cleanup": throw Failure(code: 400, message: tr("Voice is off in the demo."))
         case "/api/tasks":
-            if let todo = b["todo"] as? Obj, let id = todo["id"] as? String, let i = s.issues.firstIndex(where: { $0["id"] as? String == id }) {
-                let t = newTask(s, now, s.issues[i]["text"] as? String ?? "New task", b["cwd"]) // i18n-ignore: demo data, English like the demo's other tasks
-                s.issues[i].merge(["assignee": "agent", "status": "progress", "agentTask": t["id"] ?? NSNull()]) { _, x in x }
-                return encode(t)
-            }
-            if let todo = b["todo"] as? Obj, let id = todo["id"] as? String, let i = s.todos.firstIndex(where: { $0["id"] as? String == id }) {
-                return encode(newTask(s, now, s.todos[i]["text"] as? String ?? "New task", b["cwd"])) // i18n-ignore: demo data
-            }
             let t = newTask(s, now, (b["prompt"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? "New task", b["cwd"]) // i18n-ignore: demo data
             // New task in a project: it goes into it.
             if let pid = b["projectId"] as? String, var info = s.projects, var member = info["taskProjects"] as? [String: String], let id = t["id"] as? String {
