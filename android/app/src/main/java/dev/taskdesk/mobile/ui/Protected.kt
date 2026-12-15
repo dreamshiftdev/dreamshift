@@ -1039,10 +1039,20 @@ fun ApprovalPopup(vm: VaultModel) {
                     is Pending.Login -> {
                         val s = item.g.shown
                         if (s != null && s.kind == "logins-change") Approve.changeLines(s).orEmpty().forEach { Text(it, style = MaterialTheme.typography.bodySmall) }
-                        else if (s != null) s.items.orEmpty().forEach { i -> Text("${i.label} · ${i.itemHost ?: i.host} · ${s.vaultName(i.vault)}", style = MaterialTheme.typography.bodySmall) }
+                        else if (s != null) s.items.orEmpty().forEach { i ->
+                            val manager = item.page.vaults.firstOrNull { it.slug == i.vault }?.manager
+                            val title = if (Approve.repeatsSite(i.title, s.sites.orEmpty() + i.host)) null else i.label
+                            Text(listOfNotNull(title, s.vaultName(i.vault), Approve.managerName(manager)).joinToString(" · "), style = MaterialTheme.typography.bodySmall) // i18n-ignore: names joined
+                        }
                         Text(s?.reason ?: item.g.reason)
-                        Text(s?.task ?: item.g.taskTitle, style = MaterialTheme.typography.bodySmall, color = p.inkFaint)
-                        if (item.g.opens.isNotEmpty()) Text(tr("Opens the vault token of {vaults} for this fetch", "vaults" to item.g.opens.joinToString(", ")), style = MaterialTheme.typography.bodySmall, color = p.info)
+                        val task = s?.task ?: item.g.taskTitle
+                        val submit = if (s != null) s.card?.submit else if (item.g.kind == "card") item.g.submit == true else null
+                        val detail = when (submit) {
+                            true -> tr("{task} · one payment, Taskdesk presses pay", "task" to task)
+                            false -> tr("{task} · one payment, the agent presses pay", "task" to task)
+                            null -> task
+                        }
+                        Text(detail, style = MaterialTheme.typography.bodySmall, color = p.inkFaint)
                         if (Approve.loginCannotShow(item.g)) Text(tr("This change cannot be shown as it would be signed. Update Taskdesk on the server."), color = p.danger, style = MaterialTheme.typography.bodySmall)
                     }
                     is Pending.Connector -> {

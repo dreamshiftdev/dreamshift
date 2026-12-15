@@ -4,7 +4,7 @@ import { withFace } from "./botface.ts";
 import { BotFace, parseFace } from "./BotFace.tsx";
 import { deferSend, keptKey, RefChips, useAttachments } from "./Attach.tsx";
 import { dropRef, goneRefs, imageRef, insertRef, refParts, splitAttachments } from "./imagerefs.ts";
-import { DictationState, useDictationBox, useVoice, VoiceBar, VoiceError, VoiceHead, VoiceLive, VoiceMic, VOICE_CANCEL, VOICE_RETRY, isVoiceCancelKey, isVoiceKey, isVoiceRetryKey } from "./Voice.tsx";
+import { DictationState, useDictationBox, useVoice, VoiceBar, VoiceError, VoiceHead, VoiceLive, VoiceMic, VOICE_CANCEL, VOICE_RETRY, isVoiceCancelKey, isVoiceRetryKey } from "./Voice.tsx";
 import { around, dictate, takeWorking, type Dictated } from "./voicetext.ts";
 import { cancelableVoice, retryableVoice, type Recording } from "./voice.ts";
 import { Fragment, useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
@@ -2171,13 +2171,13 @@ export function Chat(props: {
     );
   };
 
-  // Dictation (voicetext.ts): the mic (or ⌃⌥R) records; stopping it (mic, ✓, ⌃⌥R) puts the text into the box at the
+  // Dictation (voicetext.ts): the mic records; stopping it (mic, ✓, ↵) puts the text into the box at the
   // cursor once it is written down. Send (↵) while recording or transcribing sends the box with the text when it is ready.
   const toBox = (rec: Recording | null) => {
     const el = composerRef.current;
     if (rec) dictate(task.id, rec, around(el, document.activeElement === el));
   };
-  const voice = useVoice(toBox);
+  const voice = useVoice(task.id, toBox, { label: task.title });
   const dictation = useDictationBox(task.id, composerRef, setDraft);
   const liveText = [dictation.preview, voice.live].map((s) => s.trim()).filter(Boolean).join(" ");
   // Only files, and an upload failed: they are back in the box, the error shows (#2971).
@@ -2193,7 +2193,6 @@ export function Chat(props: {
   };
   const voiceRef = useRef(voice);
   voiceRef.current = voice;
-  // ⌃⌥R anywhere in the chat: open the reply box and record; again: send.
   useEffect(() => {
     const on = (e: KeyboardEvent) => {
       if (!mine()) return;
@@ -2204,13 +2203,7 @@ export function Chat(props: {
         e.stopPropagation();
         if (e.key === "Enter") v.toggle();
         else v.cancel();
-        return;
       }
-      if (!isVoiceKey(e) || !voiceRef.current.available) return;
-      e.preventDefault();
-      e.stopPropagation();
-      if (!composing) onOpenComposer();
-      voiceRef.current.toggle();
     };
     // ⌘K "Record a voice message".
     const fromPalette = () => {
@@ -2225,10 +2218,15 @@ export function Chat(props: {
       window.removeEventListener("taskdesk:voice", fromPalette);
     };
   }, [composing, onOpenComposer]);
-  // The box closed (esc, another task): the recording goes, also one whose mic is still opening.
+  // A recording is never stopped by the box closing or this chat going away (recorder.ts): only the person stops it.
+  // Back on its task, the box opens again with its recording bar (the app's recording pill showed it meanwhile).
+  // After App's own reset for a newly selected task (its effects run after this one).
   useEffect(() => {
-    if (!composing) voiceRef.current.cancel();
-  }, [composing]);
+    const t = setTimeout(() => {
+      if (voiceRef.current.recording && !composingNow.current) onOpenComposer();
+    }, 0);
+    return () => clearTimeout(t);
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   const send = async () => {
     // Offline (view only): the reply box still takes text, kept as this task's draft; it goes out only when the
@@ -2380,7 +2378,8 @@ export function Chat(props: {
   useEffect(() => {
     const before = cardBefore.current;
     cardBefore.current = openCard;
-    if (!letGoOfBox(before, openCard, draft)) return;
+    // A recording or a text still being written down holds the box like typed text: the card never takes it (#3590).
+    if (!letGoOfBox(before, openCard, draft, voiceRef.current.recording || dictation.working > 0)) return;
     keepTimers.current.forEach(clearTimeout);
     keepTimers.current = [];
     if (document.activeElement === composerRef.current) composerRef.current?.blur();

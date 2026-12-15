@@ -208,7 +208,6 @@ export const KEYMAP: KeyAction[] = [
   { id: 'reply.quote-selection', group: 'Reply', label: 'Reply quoting only the text selected in a message', keys: ['⌘L'] },
   { id: 'reply.quote-older', group: 'Reply', label: 'Quote an older message', keys: ['⌥↑'], note: 'in reply; esc drops the quote', where: COMPOSER, inText: true },
   { id: 'reply.quote-newer', group: 'Reply', label: 'Quote a newer message', keys: ['⌥↓'], note: 'in reply; esc drops the quote', where: COMPOSER, inText: true },
-  { id: 'reply.voice', group: 'Reply', label: 'Voice message: ↵ sends, esc deletes', keys: ['⌃⌥R'], inText: true, feature: 'voice' },
   { id: 'reply.voice-retry', group: 'Reply', label: 'Transcribe a failed voice message again', keys: ['⌃⌥T'], feature: 'voice' },
   { id: 'reply.voice-cancel', group: 'Reply', label: 'Cancel the transcription of a voice message', keys: ['⌃⌥X'], feature: 'voice' },
 

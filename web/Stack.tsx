@@ -63,7 +63,7 @@ export function StackDock({ task, stack, onUndo, onClose }: { task: Task; stack:
   const commentBox = useRef<HTMLTextAreaElement>(null);
   // Dictation into the Custom Instructions field, the same mic as the reply box (Voice.tsx): the words come into the field.
   const dictBox = `stack:${stack.id}`;
-  const voice = useVoice((rec) => rec && dictate(dictBox, rec, around(commentBox.current, document.activeElement === commentBox.current)));
+  const voice = useVoice(dictBox, (rec) => rec && dictate(dictBox, rec, around(commentBox.current, document.activeElement === commentBox.current)), { label: tr("Custom instructions") });
   const dictation = useDictationBox(dictBox, commentBox, setComment);
   const [leftOut, setLeftOut] = useState<number[]>([]);
   const [error, setError] = useState<string | null>(null);

@@ -19,6 +19,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -55,6 +56,7 @@ class StackActions(
     val undo: (stack: ChatEvent, card: StackCard) -> Unit,
     val openUrl: (String) -> Unit,
     val ask: (stack: ChatEvent, card: StackCard, text: String, index: Int?, done: (Boolean) -> Unit) -> Unit = { _, _, _, _, _ -> },
+    val close: (stack: ChatEvent) -> Unit = {},
 )
 
 @Composable
@@ -183,6 +185,11 @@ fun StackDockCard(stack: ChatEvent, a: StackActions) {
             }
             Spacer(Modifier.weight(1f))
             TextButton(onClick = { overview = !overview }) { Text(if (overview) tr("Back to the card") else tr("Overview")) }
+            if (finishing == null) {
+                IconButton(onClick = { a.close(stack) }, modifier = Modifier.size(32.dp)) {
+                    Icon(Icons.Filled.Close, tr("Close decision stack"), Modifier.size(16.dp), tint = p.inkFaint)
+                }
+            }
         }
         FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Stacks.shown(cards).forEach { c ->

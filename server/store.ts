@@ -44,6 +44,18 @@ export type Pending = 'ask' | 'done' | 'reply' | 'stopped' | 'error' | 'limit' |
  *  version: the address stays the same, so without it a page kept showing the version it loaded first. */
 export type LocalBrowserPage = { url: string; label: string; at: number; path?: string; rev?: number };
 
+export type HeldPrompt = { text: string; evIds: string[]; keep?: HeldPrompt[]; note?: boolean };
+export type HeldTurn = {
+  by?: UserBy;
+  who?: string;
+  redelivered?: boolean;
+  explain?: boolean;
+  parts?: HeldPrompt[];
+  after?: HeldPrompt[];
+  jobId?: string;
+  runModel?: string;
+};
+
 export type Task = {
   id: string;
   title: string;
@@ -57,6 +69,8 @@ export type Task = {
   model: string;
   /** Provider id (providers.ts); missing = Claude. */
   provider?: string;
+  /** Codex login folders this recovery task is repairing. The default folder is identified by "codex". */
+  codexReloginTargets?: string[];
   /** The provider the current session (sessionId) belongs to; another provider starts a new session. */
   sessionProvider?: string | null;
   /** An incognito task (incognito.ts): its agent runs in a box of its own and knows nothing of the person or this server. */
@@ -171,7 +185,7 @@ export type Task = {
   macWait?: number | null;
   /** Server first, then the person's computer (placement.ts): the turn a person's message started waits for room on
    *  the server or their computer; `text` etc. are that turn (for a restart). Null or absent: not waiting. */
-  placeWait?: { since: number; reason: string; text: string; mode: 'wait' | 'continue'; askId?: string | null; evIds?: string[] } | null;
+  placeWait?: (HeldTurn & { since: number; reason: string; text: string; mode: 'wait' | 'continue'; askId?: string | null; evIds?: string[] }) | null;
   /** A command of its agent waits for one of the server's heavy-job slots (heavy.ts); null or absent: none waits. */
   heavyWait?: { since: number; label: string; inUse: number; slots: number } | null;
   /** Hidden until this time (Remind), then back in Needs input. */

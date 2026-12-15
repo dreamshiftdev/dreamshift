@@ -21,6 +21,14 @@ object Stacks {
     fun openStack(events: List<ChatEvent>): ChatEvent? =
         events.lastOrNull { it.kind == "stack" && it.hidden == null && it.closed.isNullOrEmpty() && it.cards.orEmpty().any(::waiting) }
 
+    /** Applies optimistic local closes so a closed stack leaves the dock at once, before the server confirms. */
+    fun applyingClosed(events: List<ChatEvent>, closed: Map<String, String>): List<ChatEvent> =
+        if (closed.isEmpty()) events
+        else events.map { e ->
+            val reason = if (e.kind == "stack" && e.closed.isNullOrEmpty()) closed[e.id] else null
+            if (reason != null) e.copy(closed = reason) else e
+        }
+
     /** A card with a question of the person the agent has not answered yet (server/cardqa.ts): it waits at the end of
      *  the queue and comes back with the answer. */
     fun asking(c: StackCard): Boolean = c.qa.orEmpty().any { it.a == null }

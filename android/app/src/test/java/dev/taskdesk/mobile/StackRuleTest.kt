@@ -68,4 +68,20 @@ class StackRuleTest {
         assertEquals("c", Stacks.navigate(cards, "a", -1))
         assertEquals("a", Stacks.navigate(cards, "b", -1))
     }
+
+    @Test
+    fun applyingClosedOptimisticallyAndRollback() {
+        val card = StackCard(id = "a", question = "Merge?", rev = 1, state = "open")
+        val s1 = ChatEvent(id = "s1", at = 1.0, kind = "stack", cards = listOf(card))
+        val s2 = ChatEvent(id = "s2", at = 2.0, kind = "stack", closed = "Closed by server", cards = listOf(card))
+        val ask = ChatEvent(id = "a1", at = 3.0, kind = "ask", question = "Wait?")
+
+        val patched = Stacks.applyingClosed(listOf(s1, s2, ask), mapOf("s1" to "Closed by you", "s2" to "Override", "a1" to "Ignored"))
+        assertEquals("Closed by you", patched[0].closed)
+        assertEquals("Closed by server", patched[1].closed)
+        assertEquals(null, patched[2].closed)
+        assertEquals(null, Stacks.openStack(patched))
+        // Rollback (empty closed map) restores the open stack.
+        assertEquals("s1", Stacks.openStack(Stacks.applyingClosed(listOf(s1, s2), emptyMap()))?.id)
+    }
 }
