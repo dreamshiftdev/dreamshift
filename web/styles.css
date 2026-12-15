@@ -1706,11 +1706,15 @@ label.set-row { cursor: pointer; }
   .settings-nav:has(.settings-hits) .settings-search { flex: 1 0 100%; margin: 0 0 4px; }
   .settings-nav:has(.settings-hits) .settings-hits { flex: 1 0 100%; }
 }
-/* Phone reading size: chat text one step above the desktop's, like the list titles; no key hints on buttons. */
+/* Phone reading size: chat text one step above the desktop's, like the list titles; no key hints on buttons, no voice shortcuts on a phone. */
 @media (max-width: 700px) {
   .phone .md, .phone .msg-user, .phone .tgroup-line, .phone .trow-line, .phone .orch { font-size: var(--fs-base); }
   .phone .md { line-height: 24px; }
   .btn:not(.kb-key) kbd { display: none; }
+  html:not(.electron) .settings.phone-page .voice-shortcuts { display: none; }
+}
+@media (pointer: coarse) {
+  .voice-shortcuts { display: none; }
 }
 
 /* Setup checklist marks and steps (web/SetupChecklist.tsx) */

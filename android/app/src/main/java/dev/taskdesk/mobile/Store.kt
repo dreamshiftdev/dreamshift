@@ -959,7 +959,10 @@ class Store(app: Application) : AndroidViewModel(app) {
         }
         viewModelScope.launch {
             if (call { it.action(id, "stack-pick", body) }) {
-                toast.value = Toast(tr("Decided {card}: {label}", "card" to card.id, "label" to (card.options.getOrNull(option)?.label ?: "")), { stackUndo(id, stack, card) })
+                val hasNote = !note.isNullOrBlank()
+                val msg = if (option == Stacks.SKIP && !hasNote) tr("Skipped {card}", "card" to card.id)
+                else tr("Decided {card}: {label}", "card" to card.id, "label" to if (option == Stacks.SKIP) tr("Instructions only") else (card.options.getOrNull(option)?.label ?: ""))
+                toast.value = Toast(msg, { stackUndo(id, stack, card) })
             } else failed()
         }
     }
