@@ -2,6 +2,7 @@
 // a rule "this folder gets only these servers" saves memory in sessions that never use the others.
 // The server definitions come from ~/.claude.json: read only, taskdesk owns that file. A folder's .mcp.json servers
 // count once approved, in ~/.claude.json or in Claude Code's settings files (mcpjsonApproval).
+import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -15,9 +16,10 @@ const CLAUDE_JSON = path.join(os.homedir(), '.claude.json');
 const USER_SETTINGS = path.join(os.homedir(), '.claude', 'settings.json');
 
 type McpjsonApproval = { enabledMcpjsonServers?: string[]; disabledMcpjsonServers?: string[]; enableAllProjectMcpServers?: boolean };
+type ProjectEntry = McpjsonApproval & { mcpServers?: Record<string, McpServerConfig>; hasTrustDialogAccepted?: boolean };
 type ClaudeJson = {
   mcpServers?: Record<string, McpServerConfig>;
-  projects?: Record<string, McpjsonApproval & { mcpServers?: Record<string, McpServerConfig> }>;
+  projects?: Record<string, ProjectEntry>;
 };
 
 function readClaudeJson(): ClaudeJson {
@@ -52,29 +54,53 @@ export function ruleFor(cwd: string, rules: McpRule[] = getSettings().mcp.rules,
   return best;
 }
 
-/** Which of a folder's .mcp.json servers the person approved: ~/.claude.json's entry for the folder, then the settings
- *  files Claude Code reads the approval from (~/.claude/settings.json, the folder's .claude/settings.json and
- *  .claude/settings.local.json, where its approval dialog writes it). The lists add up; for
- *  enableAllProjectMcpServers the later file wins. */
-function mcpjsonApproval(cwd: string, proj: McpjsonApproval): McpjsonApproval {
+/** Claude Code's trust rule for a folder's .mcp.json approvals, so a repository cannot approve its own servers:
+ *  ~/.claude.json's entry and ~/.claude/settings.json always count, .claude/settings.local.json only when git does not
+ *  track it (the person's own file), and the checked-in .claude/settings.json only in a folder the person trusted
+ *  (hasTrustDialogAccepted on it or a folder above). A disabled server stays out whichever file says so. */
+function mcpjsonApproval(cwd: string, j: ClaudeJson): McpjsonApproval {
+  const proj = j.projects?.[cwd] ?? {};
   const out = { enabledMcpjsonServers: [...(proj.enabledMcpjsonServers ?? [])], disabledMcpjsonServers: [...(proj.disabledMcpjsonServers ?? [])], enableAllProjectMcpServers: proj.enableAllProjectMcpServers };
-  for (const f of [USER_SETTINGS, path.join(cwd, '.claude', 'settings.json'), path.join(cwd, '.claude', 'settings.local.json')]) {
+  const shared = path.join(cwd, '.claude', 'settings.json');
+  const local = path.join(cwd, '.claude', 'settings.local.json');
+  for (const f of [USER_SETTINGS, shared, local]) {
+    let s: McpjsonApproval;
     try {
-      const s = JSON.parse(fs.readFileSync(f, 'utf8')) as McpjsonApproval;
-      if (Array.isArray(s.enabledMcpjsonServers)) out.enabledMcpjsonServers.push(...s.enabledMcpjsonServers);
-      if (Array.isArray(s.disabledMcpjsonServers)) out.disabledMcpjsonServers.push(...s.disabledMcpjsonServers);
-      if (typeof s.enableAllProjectMcpServers === 'boolean') out.enableAllProjectMcpServers = s.enableAllProjectMcpServers;
+      s = JSON.parse(fs.readFileSync(f, 'utf8')) as McpjsonApproval;
     } catch {
-      // no such settings file, or not JSON
+      continue; // no such settings file, or not JSON
     }
+    if (Array.isArray(s.disabledMcpjsonServers)) out.disabledMcpjsonServers.push(...s.disabledMcpjsonServers);
+    if (f === shared && !trusted(cwd, j)) continue;
+    if (f === local && tracked(cwd, f)) continue;
+    if (Array.isArray(s.enabledMcpjsonServers)) out.enabledMcpjsonServers.push(...s.enabledMcpjsonServers);
+    if (typeof s.enableAllProjectMcpServers === 'boolean') out.enableAllProjectMcpServers = s.enableAllProjectMcpServers;
   }
   return out;
+}
+
+/** The person accepted Claude Code's trust dialog for this folder or a folder above it. */
+function trusted(cwd: string, j: ClaudeJson): boolean {
+  for (let d = cwd; ; d = path.dirname(d)) {
+    if (j.projects?.[d]?.hasTrustDialogAccepted === true) return true;
+    if (path.dirname(d) === d) return false;
+  }
+}
+
+/** git tracks the file (it came with the repository). Outside a repository, or when git fails, it is the person's own. */
+function tracked(cwd: string, file: string): boolean {
+  try {
+    execFileSync('git', ['-C', cwd, 'ls-files', '--error-unmatch', '--', file], { stdio: 'ignore', timeout: 5000 });
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 /** Servers that belong to this folder only (local scope in ~/.claude.json, approved .mcp.json): a rule never removes them. */
 function folderServers(cwd: string, j: ClaudeJson): Record<string, McpServerConfig> {
   const proj = j.projects?.[cwd] ?? {};
-  const approved = mcpjsonApproval(cwd, proj);
+  const approved = mcpjsonApproval(cwd, j);
   const out: Record<string, McpServerConfig> = {};
   // .mcp.json in the folder or above it; the nearest one wins.
   for (let d = cwd; ; d = path.dirname(d)) {

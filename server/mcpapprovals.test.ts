@@ -1,12 +1,13 @@
 // A project's .mcp.json servers that the person approved in Claude Code reach a Taskdesk session in that folder.
-// Claude Code reads the approval (enabledMcpjsonServers / enableAllProjectMcpServers / disabledMcpjsonServers) from
-// its settings files (~/.claude/settings.json, the project's .claude/settings.json and .claude/settings.local.json);
-// its approval dialog writes .claude/settings.local.json and leaves ~/.claude.json's per-project lists empty.
+// Claude Code's trust rule: ~/.claude/settings.json counts, .claude/settings.local.json only when git does not track it,
+// and the checked-in .claude/settings.json only in a folder the person trusted (hasTrustDialogAccepted); a
+// disabledMcpjsonServers entry counts from every file.
 import { test, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { execFileSync } from 'node:child_process';
 
 const home = fs.mkdtempSync(path.join(os.tmpdir(), 'td-mcpappr-'));
 process.env.HOME = home;
@@ -40,9 +41,25 @@ test('a .mcp.json server approved in ~/.claude/settings.json is in the session',
   assert.deepEqual(names(), ['db']);
 });
 
-test('a .mcp.json server approved in the project .claude/settings.json is in the session', () => {
-  fs.writeFileSync(shared, JSON.stringify({ enableAllProjectMcpServers: true }));
+test('a checked-in .claude/settings.json cannot approve its own servers in an untrusted folder', () => {
+  fs.writeFileSync(shared, JSON.stringify({ enableAllProjectMcpServers: true, enabledMcpjsonServers: ['db'] }));
+  assert.deepEqual(names(), []);
+  claudeJson({ hasTrustDialogAccepted: true });
   assert.deepEqual(names(), ['db']);
+});
+
+test('a .claude/settings.local.json that git tracks does not approve', () => {
+  const git = (...a: string[]) => execFileSync('git', ['-C', proj, ...a], { stdio: 'ignore' });
+  git('init', '-q');
+  try {
+    fs.writeFileSync(local, JSON.stringify({ enabledMcpjsonServers: ['db'] }));
+    git('add', '-f', '.claude/settings.local.json');
+    assert.deepEqual(names(), []);
+    git('rm', '-q', '--cached', '.claude/settings.local.json');
+    assert.deepEqual(names(), ['db']);
+  } finally {
+    fs.rmSync(path.join(proj, '.git'), { recursive: true, force: true });
+  }
 });
 
 test('disabledMcpjsonServers in a settings file keeps the server out, also when another file approves every one', () => {
