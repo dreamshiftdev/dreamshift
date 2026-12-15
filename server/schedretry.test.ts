@@ -58,6 +58,10 @@ while IFS= read -r -t 5 line; do
 done
 echo '{"type":"system","subtype":"init","session_id":"s-main","mcp_servers":[],"tools":[],"model":"x","cwd":"/","permissionMode":"default","apiKeySource":"none","slash_commands":[],"output_style":"default","uuid":"i1"}'
 echo '{"type":"user","message":{"role":"user","content":"x"},"parent_tool_use_id":null,"session_id":"s-main","isReplay":true,"uuid":"'"$uuid"'"}'
+# The prompt is acknowledged; while the test holds the run (log/hold), it works and has not answered yet.
+if [ -n "$uuid" ] && [ -e "$L/hold" ]; then
+  while [ -e "$L/hold" ]; do sleep 0.1; done
+fi
 echo '{"type":"assistant","message":{"id":"m2","type":"message","role":"assistant","model":"x","content":[{"type":"text","text":"Checked everything.\\nQuiet: nothing new."}],"stop_reason":"end_turn","usage":{"input_tokens":1,"output_tokens":1}},"parent_tool_use_id":null,"session_id":"s-main","uuid":"a-'"$RANDOM"'"}'
 echo '{"type":"result","subtype":"success","is_error":false,"duration_ms":1,"duration_api_ms":1,"num_turns":1,"result":"Checked everything.\\nQuiet: nothing new.","stop_reason":"end_turn","session_id":"s-main","total_cost_usd":0,"usage":{"input_tokens":1,"output_tokens":1,"cache_creation_input_tokens":0,"cache_read_input_tokens":0},"modelUsage":{},"permission_denials":[],"uuid":"r-'"$RANDOM"'"}'
 exit 0
@@ -72,7 +76,7 @@ fs.writeFileSync(path.join(data, 'people.json'), JSON.stringify({ people: [perso
 fs.writeFileSync(path.join(data, 'settings.json'), JSON.stringify({ name: 'Server' }));
 
 const store = await import('./store.ts');
-const { runJobNow } = await import('./runner.ts');
+const { runJobNow, recover } = await import('./runner.ts');
 process.on('exit', () => fs.rmSync(dir, { recursive: true, force: true }));
 
 const cases = [
@@ -98,3 +102,40 @@ for (const c of cases) {
     assert.equal(t.runOn ?? null, null);
   });
 }
+
+// A run in the task's own session (a job without fresh, like the nightly care job) that a restart cuts off after
+// Claude Code got its prompt, with no relay to attach again (a computer, a single-user server): the turn recover()
+// starts is still the job's run.
+test("a scheduled run without fresh that a restart cut off is still the job's run when it goes on", async () => {
+  const jobs = [{ id: 'j1', cron: '30 3 * * *', prompt: 'NIGHTLY: look at the day', nextRunAt: Date.now() + 3_600_000 }];
+  const task = store.createTask({ prompt: 'p', cwd: work, model: 'opus', owner: 'sam' });
+  store.updateTask(task.id, { status: 'input', pending: null, workflow: { jobs } });
+  fs.writeFileSync(path.join(log, 'hold'), '');
+  let saved: import('./store.ts').Task | undefined;
+  try {
+    assert.equal(runJobNow(task.id, 'j1'), null);
+    // Taskdesk has handled Claude Code's acknowledgement: the prompt's chat row has the session (Inbox.ack).
+    await until('the run has its prompt and works', () => store.getEvents(task.id).some((e) => e.kind === 'user' && (e as { sessionId?: string }).sessionId === 's-main'));
+    // What a restart now finds on disk.
+    store.flushTasks();
+    saved = (JSON.parse(fs.readFileSync(path.join(data, 'tasks.json'), 'utf8')) as import('./store.ts').Task[]).find((t) => t.id === task.id);
+  } finally {
+    fs.rmSync(path.join(log, 'hold'), { force: true });
+  }
+  assert.equal(saved?.busy, true);
+  assert.equal(saved?.runOn?.jobId, 'j1', 'the job of the run in progress is on the task');
+  const quiet = () => store.getEvents(task.id).filter((e) => e.kind === 'assistant' && /Quiet: nothing new/.test(e.text)).length;
+  await until('the run ended', () => quiet() === 1 && !store.getTask(task.id)!.busy && store.getTask(task.id)!.status === 'input', 30_000);
+  assert.equal(store.getTask(task.id)!.runOn ?? null, null, 'an ended run leaves no job on the task');
+
+  // The service starts again from that snapshot and resumes the run with a new turn.
+  store.updateTask(task.id, saved!);
+  recover();
+  await until('the resumed run ended', () => quiet() === 2 && !store.getTask(task.id)!.busy && store.getTask(task.id)!.status === 'input', 30_000);
+  const t = store.getTask(task.id)!;
+  assert.equal(t.pending, null, 'a quiet end stays in Workflows, not under Needs you');
+  assert.match(t.workflow!.jobs[0].last?.text ?? '', /Quiet: nothing new/, "the job's last run is this one");
+  assert.equal(t.workflow!.jobs[0].tally?.quiet, 1, 'the quiet run counts for the job');
+  assert.equal(store.getEvents(task.id).filter((e) => e.kind === 'orchestrator').length, 0, 'no orchestrator after a scheduled run');
+  assert.equal(t.runOn ?? null, null);
+});
