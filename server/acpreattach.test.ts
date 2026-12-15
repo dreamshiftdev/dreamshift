@@ -249,3 +249,29 @@ test('recover: a message queued before the restart is no longer Queued once the 
     fs.rmSync(held, { force: true });
   }
 });
+
+// #3365: a generic ACP agent has no /compact of its own, so Taskdesk asks it for a summary of the chat. A message that still
+// waits is no part of it.
+test('/compact leaves a waiting message out of the summary; the next turn delivers it once', async () => {
+  // Given: the task had a turn; "queued before" waits as Stop leaves it (keepUnread; stopsend.test.ts covers the Stop).
+  fs.rmSync(path.join(log, 'prompts'), { force: true });
+  const sam = { person: 'sam' };
+  const t = newTask();
+  // The WhatsApp chat: the step list's rule does not go in front of its messages, so /compact goes as typed.
+  store.updateTask(t.id, { channel: 'whatsapp' });
+  await send(t.id, 'start the long job', 'continue', 'person', undefined, sam);
+  const waiting = store.addEvent(t.id, { kind: 'user', text: 'queued before', by: 'person', mode: 'continue', person: 'sam', queued: true });
+  store.updateTask(t.id, { unread: [{ text: 'queued before', evIds: [waiting.id] }] });
+  // When
+  await send(t.id, '/compact', 'continue', 'person', undefined, sam);
+  await until('the compaction is in the chat', () => !store.getTask(t.id)?.busy && store.getEvents(t.id).some((e) => e.kind === 'compact'), 20_000);
+  await send(t.id, 'and the next one', 'continue', 'person', undefined, sam);
+  await until('the next turn ended', () => !store.getTask(t.id)?.busy, 20_000);
+  // Then
+  const prompts = fs.readFileSync(path.join(log, 'prompts'), 'utf8').trim().split('\n').map((l) => (JSON.parse(l) as { text: string }).text).filter((p) => !p.includes('Reply with the JSON object only'));
+  const summary = prompts.find((p) => p.startsWith('Summarize this coding-agent conversation')) ?? '';
+  assert.deepEqual(
+    { goal: summary.includes('start the long job'), waiting: summary.includes('queued before'), times: prompts.join('\n').split('queued before').length - 1, last: prompts.at(-1)?.endsWith('queued before\n\nand the next one') },
+    { goal: true, waiting: false, times: 1, last: true },
+  );
+});

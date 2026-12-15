@@ -430,22 +430,30 @@ describe('a slash command or Explain while a message waits', { concurrency: true
   const read = (engine: Engine, unit: string, k: number) => reads(engine, unit, k).join('\n').replace(/\n/g, ' ');
   const readOf = (engine: Engine, unit: string, k: number) => until(`session ${k} read its message`, () => reads(engine, unit, k).length > 0);
 
+  /** `noSession`: the next turn starts a new session with the conversation so far. */
+  type Left = { shuttingDown?: boolean; noSession?: { sessionId: null; lostSession?: true } };
   /** A stopped task with a /review command, and "queued before" waiting in it. */
-  async function leftWaiting(engine: Engine, o: { shuttingDown?: boolean } = {}) {
+  async function leftWaiting(engine: Engine, o: Left = {}) {
     const { id, unit } = await working(engine);
     store.updateTask(id, { commands: [{ name: 'review', description: 'Review the code' }] });
     await send(id, 'queued before', 'continue', 'person', undefined, SAM);
     if (engine === 'claude') await until('the session holds it queued', () => fs.readFileSync(path.join(log, `${unit}.0.events`), 'utf8').includes('queued:queued before'));
     stop(id);
     if (!o.shuttingDown) await until('the stopped turn ended', () => !isRunning(id));
+    if (o.noSession) store.updateTask(id, o.noSession);
     return { id, unit };
   }
 
-  const CASES = [
-    { name: '/review', aside: REVIEW, reads: '/review', next: NEXT, nextReads: 'queued before  and the next one' },
-    // Resume sends "Continue." (routes/tasks.ts).
-    { name: 'Explain', aside: EXPLAIN, reads: 'What does Keep do? [Taskdesk: only explain it.]', next: (id: string) => send(id, 'Continue.', 'continue', 'person', undefined, SAM), nextReads: 'queued before  Continue.' },
-    { name: '/review during the shutdown', shuttingDown: true, aside: REVIEW, reads: '/review', next: NEXT, nextReads: 'queued before  and the next one' },
+  // Resume sends "Continue." (routes/tasks.ts).
+  const RESUME = (id: string) => send(id, 'Continue.', 'continue', 'person', undefined, SAM);
+  const review = { aside: REVIEW, reads: '/review', next: NEXT, nextReads: 'queued before  and the next one' };
+  const explain = { aside: EXPLAIN, reads: 'What does Keep do? [Taskdesk: only explain it.]', next: RESUME, nextReads: 'queued before  Continue.' };
+  const CASES: (Left & typeof review & { name: string })[] = [
+    { name: '/review', ...review },
+    { name: 'Explain', ...explain },
+    { name: '/review during the shutdown', shuttingDown: true, ...review },
+    { name: '/review in place of a lost session', noSession: { sessionId: null, lostSession: true }, ...review },
+    { name: 'Explain with no session yet', noSession: { sessionId: null }, ...explain },
   ];
 
   for (const engine of ENGINES) {
@@ -459,13 +467,15 @@ describe('a slash command or Explain while a message waits', { concurrency: true
         const during = queued(id);
         await finish(engine, id, unit);
         await until('the task waits for the person', () => store.getTask(id)?.status === 'input');
-        const aside = { read: read(engine, unit, 1), during, after: queued(id), sessions: sessions(engine, unit) };
+        // In front of the command or question, a new session reads the conversation so far: "[Taskdesk: … ]".
+        const heard = read(engine, unit, 1);
+        const aside = { read: heard.split(' ]  ').at(-1), goal: heard.includes('start the long job'), waiting: heard.includes('queued before'), during, after: queued(id), sessions: sessions(engine, unit) };
         // When: the next normal message, or Resume.
         void c.next(id);
         await readOf(engine, unit, 2);
         await until('no turn runs', () => !isRunning(id));
         // Then
-        assert.deepEqual({ aside, next: read(engine, unit, 2), queued: queued(id) }, { aside: { read: c.reads, during: true, after: true, sessions: 2 }, next: c.nextReads, queued: false });
+        assert.deepEqual({ aside, next: read(engine, unit, 2), queued: queued(id) }, { aside: { read: c.reads, goal: !!c.noSession, waiting: false, during: true, after: true, sessions: 2 }, next: c.nextReads, queued: false });
       });
     }
 
