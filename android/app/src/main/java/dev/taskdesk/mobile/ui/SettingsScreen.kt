@@ -110,13 +110,21 @@ class SettingsActions(
     /** Settings › Voice: languages, dictionary and snippets (GET/POST /api/speech/prefs), and a test recording's text. */
     val loadSpeech: (suspend () -> dev.taskdesk.mobile.api.SpeechState)? = null,
     val saveSpeech: (suspend (Map<String, Any?>) -> dev.taskdesk.mobile.api.SpeechPrefs)? = null,
-    val testDictation: (suspend (ByteArray) -> String)? = null,
+    /** A test recording: its text before and after the clean-up, the engine, the language and the timings. */
+    val testDictation: (suspend (ByteArray) -> dev.taskdesk.mobile.api.SpeechTestResult)? = null,
+    /** Settings › Voice's speech service as on the web (GET /api/speech, POST /api/speech/models/<id>/use and /api/speech/key);
+     *  null in the demo. The key is passed straight into its call and never kept. */
+    val loadSpeechStatus: (suspend () -> dev.taskdesk.mobile.api.SpeechStatus)? = null,
+    val useSpeechModel: (suspend (String) -> Unit)? = null,
+    val setSpeechKey: (suspend (String, String, String?) -> Boolean)? = null,
     /** A raw call to the phone listener (Api.call): the pages' rows that read and save as the web does. null: the demo. */
     val call: (suspend (String, String, Map<String, Any?>?) -> String)? = null,
     /** Every provider's models (GET /api/models): Settings › AI providers › Preferred AI model. */
     val models: (suspend () -> List<dev.taskdesk.mobile.api.Model>)? = null,
-    /** Settings › Agent browser › Live view: the server browser's live view (the Browser tab). */
+    /** Settings › Agent browser › Live view: the server browser's live view (full screen, also from the Chats screen's globe). */
     val openBrowser: (() -> Unit)? = null,
+    /** The app's connection to the server: Settings › AI providers signs a Claude account in again with it (AddClaude). null: the demo. */
+    val api: (() -> dev.taskdesk.mobile.api.Api)? = null,
 )
 
 /** Which page of Settings is open (Profile, Sessions, Notifications, Voice, App, AI providers, Maintenance, its reported bugs,
@@ -181,6 +189,8 @@ fun SettingsScreen(
                 openUrl = actions.openUrl,
                 bugOffers = actions.bugOffers,
                 onBack = close,
+                call = actions.call,
+                isServer = isServer,
             )
             "care/bugs" -> BugReportsListPage(bugReports?.reports.orEmpty(), actions.openTask) { SettingsNav.page = "care" }
             "memory" -> actions.call?.let { MemoryPage(it, offline, close) } ?: close()
@@ -225,8 +235,8 @@ fun SettingsScreen(
         "chats" -> chatApps?.takeIf { actions.call != null }?.let { c ->
             (if (!c.assistant) tr("Off") else c.apps.count { it.state == tr("Linked") }.takeIf { it > 0 }?.let { tr("{n} linked", "n" to it) }) to { SettingsNav.page = "chats" }
         }
-        // Agent browser: the server's browser, and Your Chrome on a paired computer.
-        "browser" -> if (actions.call != null && (isServer || actions.computer != null)) null to { SettingsNav.page = "browser" } else null
+        // Agent browser: the server's browser, the Taskdesk Chrome, and Your Chrome on a paired computer.
+        "browser" -> if (actions.call != null) null to { SettingsNav.page = "browser" } else null
         // Team: admins of a shared server only, as on the web.
         "people" -> if (actions.call != null && me?.multiplayer == true && me.admin == true) null to { SettingsNav.page = "people" } else null
         else -> null

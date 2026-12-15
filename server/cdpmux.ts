@@ -4,6 +4,10 @@
 // and sessions. Messages are routed by session id; ids are renumbered so clients never see each other's answers.
 // Agents can be paused (their messages wait until resume) and their activity per tab is tracked for the live view's
 // "agent is using this tab" bar. Message contents are never logged (typed text and pasted keys pass through here).
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { randomBytes } from 'node:crypto';
 import { StringDecoder } from 'node:string_decoder';
 import { EventEmitter } from 'node:events';
 
@@ -83,7 +87,76 @@ export class SocketTransport extends EventEmitter {
 
 /** Methods an agent may not call: closing or crashing the shared browser (the service owns its life). Extensions.* too:
  * only Taskdesk loads extensions (its live video, livevideo.ts), and an agent may not read their storage. */
-const AGENT_BLOCKED = new Set(['Browser.close', 'Browser.crash', 'Browser.crashGpuProcess', 'Target.exposeDevToolsProtocol']);
+const AGENT_BLOCKED = new Set(['Browser.close', 'Browser.crash', 'Browser.crashGpuProcess', 'Target.exposeDevToolsProtocol', 'Target.openDevTools']);
+/**
+ * A URL the server browser may open: http(s) or about:blank, the address bar's rule (navUrl in browser.ts). Nothing
+ * else (file:, chrome:, devtools:, view-source:, data:, javascript:, extension pages): Chrome runs as the service's
+ * user, so a file: page would show an agent files its own Linux user may not read. Checked on the raw text: Chrome
+ * drops leading spaces before it parses, so " file:" must not pass. Chrome itself refuses a page's own navigation or
+ * window.open to these schemes, so the calls that load a URL by CDP (AGENT_NAV) are the way in.
+ */
+export function webUrl(s: string): string | null {
+  if (s === 'about:blank') return s;
+  if (!/^https?:\/\//i.test(s)) return null;
+  try {
+    const u = new URL(s);
+    return u.protocol === 'http:' || u.protocol === 'https:' ? u.href : null;
+  } catch {
+    return null;
+  }
+}
+/**
+ * A file an agent may put into a page's file input (DOM.setFileInputFiles): Chrome runs as the service's user, so a
+ * path there could upload a file only the service may read (its data, tokens, a teammate's task folder) to a site the
+ * agent chose. Only a file every local user may read anyway passes: an absolute path whose real file has the
+ * others-read bit and whose folders all have the others-search bit (an agent may need chmod o+r and o+x on its folders first, with a umask like 027). Tests
+ * `server/cdpfileinput.test.ts`.
+ */
+export function publicFile(p: unknown): boolean {
+  if (typeof p !== 'string' || !path.isAbsolute(p)) return false;
+  try {
+    const real = fs.realpathSync(p);
+    const st = fs.statSync(real);
+    if (!st.isFile() || !(st.mode & 0o004)) return false;
+    for (let d = path.dirname(real); ; d = path.dirname(d)) {
+      if (!(fs.statSync(d).mode & 0o001)) return false;
+      if (d === path.dirname(d)) return true;
+    }
+  } catch {
+    return false;
+  }
+}
+/** Largest file an agent may upload (the live view's limit too). */
+const STAGE_MAX = 50 * 1024 * 1024;
+/** How long a staged copy stays (the page reads it when it submits or reads the input). */
+const STAGE_KEEP_MS = 60 * 60_000;
+/**
+ * A copy of an agent's upload file the page gets instead of the agent's path, or null when publicFile refuses it.
+ * Chrome reads a file input's file only when the page uses it (submit, FileReader), by path: the agent could point the
+ * checked path at a file of the service by then (a symlink or a rename). The copy is read through the descriptor
+ * whose mode was checked and lives in a folder of the service's own (`dir`, 0700).
+ */
+export function stageFile(p: unknown, dir: string): string | null {
+  if (!publicFile(p)) return null;
+  let fd = -1;
+  try {
+    fd = fs.openSync(fs.realpathSync(p as string), fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW | fs.constants.O_NONBLOCK);
+    const st = fs.fstatSync(fd);
+    if (!st.isFile() || !(st.mode & 0o004) || st.size > STAGE_MAX) return null;
+    const into = fs.mkdtempSync(path.join(dir, 'agent-upload-'));
+    fs.chmodSync(into, 0o700);
+    const out = path.join(into, path.basename(p as string));
+    fs.writeFileSync(out, fs.readFileSync(fd), { mode: 0o600 });
+    setTimeout(() => fs.rmSync(into, { recursive: true, force: true }), STAGE_KEEP_MS).unref();
+    return out;
+  } catch {
+    return null;
+  } finally {
+    if (fd >= 0) fs.closeSync(fd);
+  }
+}
+/** Agent calls that load the URL in their `url` (when given and not empty: a new tab without one is blank); it must pass webUrl. */
+const AGENT_NAV = new Set(['Page.navigate', 'Target.createTarget', 'Fetch.continueRequest', 'Network.continueInterceptedRequest', 'Network.loadNetworkResource']);
 /** Agent calls that use a tab (navigate, input, look at it, bring it to the front), not the setup on attach. */
 export const USES_TAB = /^(Page\.(navigate|reload|navigateToHistoryEntry|captureScreenshot|bringToFront|printToPDF)|Input\.\w+|Accessibility\.getFullAXTree|Target\.activateTarget|Emulation\.setDeviceMetricsOverride)$/;
 /** An agent message within this window counts as "the agent is using this tab". */
@@ -94,8 +167,8 @@ export const RESUME_MS = 3_000;
 export const THAW_MS = 5_000;
 /** Each call of a redraw (a tab shown after a thaw in the background) waits at most this long. */
 export const REDRAW_STEP_MS = 3_000;
-/** Brief pause between tab switches in redraw() so Chromium's renderer processes WasShown → WasHidden → WasShown instead of coalescing back-to-back activations under load. */
-export const REDRAW_PAUSE_MS = 50;
+/** redraw() reads the tab's visibility this often while it waits for Chrome to apply a switch. */
+const REDRAW_POLL_MS = 20;
 /**
  * Calls Chrome answers at once on a frozen page (each tested on one): what an agent's client (chrome-devtools-mcp,
  * Puppeteer) and Taskdesk's watchers send to every tab when they attach. They neither thaw a tab nor count as its use,
@@ -296,8 +369,10 @@ export class CdpMux extends EventEmitter {
   /** Tabs thawed in the background and not shown since (redraw): the first time a client brings one to the front, the
    *  mux shows another tab and it again first, so it draws. */
   private readonly thawedHidden = new Set<string>();
-  /** Pause between tab activations inside redraw() so Chromium's compositor processes each visibility change. */
-  redrawPauseMs = REDRAW_PAUSE_MS;
+  /** How long each step of redraw() may take (tests set it lower). */
+  redrawStepMs = REDRAW_STEP_MS;
+  /** The isolated world redraw() reads a tab's visibility in (random: a page cannot look for it). */
+  private readonly redrawWorld = `r${randomBytes(6).toString('hex')}`;
   /** targetId → when a client (not the freezer) last sent something for this tab. */
   readonly lastUse = new Map<string, number>();
   /** targetId → calls of clients on this tab that Chrome has not answered yet (a tab mid-call is never frozen). */
@@ -316,6 +391,8 @@ export class CdpMux extends EventEmitter {
    * only on tabs; the wait keeps the agent's order (it runs in the client's input chain).
    */
   pace: ((target: string, method: string, params: Record<string, unknown>) => number) | null = null;
+  /** Where agents' upload files are copied for Chrome (stageFile): a folder of the service's own Chrome can read. */
+  stageDir: () => string = () => os.tmpdir();
   private readonly transport: Transport;
 
   constructor(transport: Transport) {
@@ -451,12 +528,14 @@ export class CdpMux extends EventEmitter {
    * A tab frozen and thawed in the background (tabfreeze.ts) that never painted can stay without frames when it is
    * brought to the front: it runs, but Chrome makes no frame for it and a screenshot of it hangs (Chrome's freeze also
    * forces the tab hidden, and the thaw does not show it again). Showing another tab and it again gets it drawing. Done
-   * once, before a client's message that brings it to the front (Target.activateTarget, Page.bringToFront).
+   * once, before a client's message that brings it to the front (Target.activateTarget, Page.bringToFront). Each switch
+   * waits until Chrome applied it (the tab reads visible, then hidden, in an isolated world of the mux's own), at most
+   * redrawStepMs per switch: a fixed pause was too short on a loaded machine, and Chrome merged the switches.
    */
   private async redraw(targetId: string): Promise<void> {
     this.thawedHidden.delete(targetId);
-    const call = (method: string, params: Record<string, unknown>) =>
-      Promise.race([this.root(method, params), new Promise<Raw>((r) => setTimeout(() => r({ error: { code: -32000, message: 'timed out' } }), REDRAW_STEP_MS).unref())]);
+    const call = (method: string, params: Record<string, unknown>, sessionId?: string, until = Date.now() + this.redrawStepMs) =>
+      Promise.race([this.root(method, params, sessionId), new Promise<Raw>((r) => setTimeout(() => r({ error: { code: -32000, message: 'timed out' } }), Math.max(0, until - Date.now())).unref())]);
     const r = await call('Target.getTargets', {});
     const pages = ((r.result?.targetInfos ?? []) as { targetId: string; type: string }[]).filter((t) => t.type === 'page' && t.targetId !== targetId);
     if (!pages.length) return;
@@ -465,17 +544,37 @@ export class CdpMux extends EventEmitter {
     const win = async (t: string) => ((await call('Browser.getWindowForTarget', { targetId: t })).result?.windowId as number | undefined) ?? -1;
     const mine = await win(targetId);
     let other = candidates[0].targetId;
+    let same = false;
     for (const p of candidates) {
       if ((await win(p.targetId)) === mine) {
         other = p.targetId;
+        same = true;
         break;
       }
     }
-    const pause = () => (this.redrawPauseMs > 0 ? new Promise<void>((r) => setTimeout(r, this.redrawPauseMs).unref()) : Promise.resolve());
-    await call('Target.activateTarget', { targetId });
-    await pause();
-    await call('Target.activateTarget', { targetId: other });
-    await pause();
+    // A session and world of the mux's own: no Runtime.enable and nothing in the page's world (bot checks see those).
+    let until = Date.now() + this.redrawStepMs;
+    const sessionId = (await call('Target.attachToTarget', { targetId, flatten: true }, undefined, until)).result?.sessionId as string | undefined;
+    try {
+      // A page target's main frame has the target's id.
+      const contextId = sessionId ? ((await call('Page.createIsolatedWorld', { frameId: targetId, worldName: this.redrawWorld, grantUniveralAccess: false }, sessionId, until)).result?.executionContextId as number | undefined) : undefined;
+      const shown = async (want: 'visible' | 'hidden', until: number) => {
+        if (contextId === undefined) return;
+        while (Date.now() < until) {
+          const v = await call('Runtime.evaluate', { expression: 'document.visibilityState', contextId, returnByValue: true }, sessionId, until);
+          if (v.error || v.result?.result?.value === want) return;
+          await new Promise((r) => setTimeout(r, REDRAW_POLL_MS).unref());
+        }
+      };
+      await call('Target.activateTarget', { targetId }, undefined, until);
+      await shown('visible', until);
+      until = Date.now() + this.redrawStepMs;
+      await call('Target.activateTarget', { targetId: other }, undefined, until);
+      // Showing a tab of another window does not hide this one.
+      if (same) await shown('hidden', until);
+    } finally {
+      if (sessionId) void this.root('Target.detachFromTarget', { sessionId }).catch(() => {});
+    }
   }
 
   /** Agents active on a target within ACTIVE_MS (or on any target when targetId is empty). */
@@ -516,6 +615,17 @@ export class CdpMux extends EventEmitter {
     }
     const answer = (error: string) => c.sink(JSON.stringify({ id: m.id, error: { code: -32000, message: error }, ...(m.sessionId ? { sessionId: m.sessionId } : {}) }));
     if (c.kind === 'agent' && (AGENT_BLOCKED.has(m.method) || m.method.startsWith('Extensions.'))) return answer(`${m.method} is not allowed here: Taskdesk owns this browser.`);
+    // Local files into a page: a file input, or the files of a drop (Input.dispatchDragEvent's data.files).
+    if (c.kind === 'agent' && (m.method === 'DOM.setFileInputFiles' || m.method === 'Input.dispatchDragEvent')) {
+      const holder = (m.method === 'DOM.setFileInputFiles' ? m.params : m.params?.data) as Record<string, unknown> | undefined;
+      if (holder?.files !== undefined || m.method === 'DOM.setFileInputFiles') {
+        const staged = Array.isArray(holder?.files) ? (holder.files as unknown[]).map((f) => stageFile(f, this.stageDir())) : [null];
+        if (staged.some((f) => f === null)) return answer(`${m.method}: only files every user of this computer may read can be uploaded here (chmod o+r, folders o+x).`);
+        holder!.files = staged;
+      }
+    }
+    const url = m.params?.url;
+    if (c.kind === 'agent' && AGENT_NAV.has(m.method) && typeof url === 'string' && url !== '' && !webUrl(url)) return answer(`${m.method}: only http(s) pages and about:blank open in this browser.`);
     let sessionId = m.sessionId;
     if (!sessionId) sessionId = c.browserSession;
     else if (sessionId !== c.browserSession && !c.sessions.has(sessionId)) return answer('Session not found');

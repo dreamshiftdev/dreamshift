@@ -39,7 +39,7 @@ export const DE_KEYBINDINGS: Record<string, string> = {
   'Delete the to-do': 'To-do löschen',
   'Quote an older message': 'Ältere Nachricht zitieren',
   'Quote a newer message': 'Neuere Nachricht zitieren',
-  'Decision stack: ask about the card': 'Entscheidungsstapel: zur Karte nachfragen',
+  'Decision stack: add custom instructions': 'Entscheidungsstapel: eigene Anweisungen hinzufügen',
   'Previous side chat of this task': 'Vorheriger Nebenchat dieser Aufgabe',
   'Next side chat of this task': 'Nächster Nebenchat dieser Aufgabe',
   'Open the priority task that needs you (the pop-up)': 'Die Prioritätsaufgabe öffnen, die dich braucht (das Pop-up)',
@@ -109,4 +109,5 @@ export const DE_KEYBINDINGS: Record<string, string> = {
   'Last 1 / 7 / 30 days': 'Letzte 1 / 7 / 30 Tage',
   'This server or your computer': 'Dieser Server oder dein Computer',
   'Load, with a paired computer': 'Auslastung, mit einem gekoppelten Computer',
+  'Hand over to…: offer the task to another person; it moves once they accept': 'Übergeben an…: die Aufgabe einer anderen Person anbieten; sie wechselt, sobald die Person annimmt',
 };

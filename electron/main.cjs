@@ -20,7 +20,7 @@ const netcheck = require('./netcheck.cjs');
 const dictation = require('./dictation.cjs');
 const lifecycle = require('./lifecycle.cjs');
 const server = require('./server.cjs');
-const { mainWindowOptions, windowBackground } = require('./window.cjs');
+const { mainWindowOptions, showMainWindow, windowBackground } = require('./window.cjs');
 const approval = require('./approval.cjs');
 const launchd = require('./launchd.cjs');
 const perms = require('./permissions.cjs');
@@ -52,6 +52,8 @@ const cloudCreate = require('./cloudcreate.cjs');
 const createFlowMod = require('./createflow.cjs');
 const createdListMod = require('./createdlist.cjs');
 const localService = require('./localservice.cjs');
+const cloudSignIn = require('./cloudsignin.cjs');
+const cloudPage = require('./cloudpage.cjs');
 // L(key, vars): a text of the app's own menus, dialogs and pages in the person's language (i18n.cjs; the page tells it).
 const i18n = require('./i18n.cjs');
 const L = i18n.t;
@@ -147,7 +149,7 @@ let local = null;
 // The live network on this computer (mesh.writeLive): the Mac's own service (its computer channel, server/macagent.ts)
 // and the kit's commands on every platform (kit/lib/meshlive.mjs) read it.
 const MESH_LIVE = path.join(app.getPath('userData'), 'mesh-live.json');
-// Private sessions: the Mac's own Taskdesk in a window of its own, while the main window shows a server (null: no server).
+// Private chats: the Mac's own Taskdesk in a window of its own, while the main window shows a server (null: no server).
 // Only on the Mac: elsewhere there is no local service to be the private side.
 const PRIVATE_URL = MAC ? server.privateUrl(URL, !!MESH) : null;
 // Not on a Taskdesk network (any more): a proxy file left from before (a relaunch ends the helper without its exit
@@ -232,6 +234,11 @@ function openInBrowser(url) {
 const ARTIFACT_PARTITION = 'persist:claude';
 const WEBVIEW_OK =
   /^(https:\/\/((?:[\w-]+\.)*claude\.ai|(?:[\w-]+\.)*claude\.site|[\w-]+\.[\w-]+\.ts\.net)(:\d+)?|https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?|http:\/\/[a-f0-9]{12,32}\.share\.localhost(:\d+)?)(\/|$)/;
+// The preview's "Preview" choice for any other site (web/links.ts `openLinkAs` 'app'): a session of its own, apart from
+// the claude.ai one, so an outside page never sees the claude.ai sign-in. Any http(s) page may load there, like a tab
+// in a browser; still without Node and without a preload.
+const WEB_PARTITION = 'persist:web';
+const WEB_OK = /^https?:\/\//i;
 // Sign-in pages may open as a popup inside the preview session; all other links go to the default browser.
 const AUTH_OK = /^https:\/\/((?:[\w-]+\.)*claude\.ai|accounts\.google\.com|appleid\.apple\.com|(?:[\w-]+\.)*anthropic\.com)(\/|$)/;
 
@@ -239,6 +246,15 @@ function setupArtifactSession() {
   // A plain Chrome user agent: Google sign-in refuses browsers that say "Electron".
   const ua = app.userAgentFallback.replace(/\s(Electron|Taskdesk|taskdesk)\/\S+/g, '');
   session.fromPartition(ARTIFACT_PARTITION).setUserAgent(ua);
+  // Outside sites get no permissions: no clipboard read, microphone, camera, location, notifications, devices or
+  // external protocol handlers (Electron grants every request when no handler is set). Full screen and writing to
+  // the clipboard stay, like a browser tab without prompts.
+  const web = session.fromPartition(WEB_PARTITION);
+  web.setUserAgent(ua);
+  const WEB_ALLOWED = new Set(['fullscreen', 'clipboard-sanitized-write']);
+  web.setPermissionRequestHandler((_wc, permission, cb) => cb(WEB_ALLOWED.has(permission)));
+  web.setPermissionCheckHandler((_wc, permission) => WEB_ALLOWED.has(permission));
+  web.setDevicePermissionHandler(() => false);
 }
 
 // The page may ask to copy the claude.ai sign-in of a Chrome profile into the preview session.
@@ -284,7 +300,7 @@ ipcMain.on('window:clicked', (e) => {
   w.focus();
 });
 
-// A task newly needs the person (web/App.tsx, Settings › Sessions › "Bring Taskdesk to the front", on by default):
+// A task newly needs the person (web/App.tsx, Settings › Chats › "Bring Taskdesk to the front", on by default):
 // the window that asked comes to the front. Only the top frame of the main or the private window may ask, and
 // nothing happens while Taskdesk is already the active app (no jumping while the person works in it). Answers true
 // when it brought the window forward: the page then opens the task that needs the person, and only then.
@@ -828,7 +844,9 @@ app.on('web-contents-created', (_e, contents) => {
     prefs.nodeIntegrationInSubFrames = false;
     prefs.contextIsolation = true;
     prefs.sandbox = true;
-    if (params.partition !== ARTIFACT_PARTITION || !WEBVIEW_OK.test(params.src || '')) ev.preventDefault();
+    const src = params.src || '';
+    const ok = (params.partition === ARTIFACT_PARTITION && WEBVIEW_OK.test(src)) || (params.partition === WEB_PARTITION && WEB_OK.test(src));
+    if (!ok) ev.preventDefault();
   });
   if (contents.getType() !== 'webview') return;
   // Keys inside the preview's page never reach Taskdesk's page: ⌘[ / ⌘] go back and forward here, like Chrome.
@@ -841,6 +859,8 @@ app.on('web-contents-created', (_e, contents) => {
     ev.preventDefault();
   });
   contents.setWindowOpenHandler(({ url }) => {
+    // An outside site's own popups (a sign-in with Google, a payment) stay in its session, like a browser's.
+    if (contents.session === session.fromPartition(WEB_PARTITION) && WEB_OK.test(url)) return { action: 'allow', overrideBrowserWindowOptions: { width: 520, height: 720, webPreferences: { partition: WEB_PARTITION, sandbox: true, contextIsolation: true, nodeIntegration: false } } };
     if (AUTH_OK.test(url)) return { action: 'allow', overrideBrowserWindowOptions: { width: 520, height: 720, webPreferences: { partition: ARTIFACT_PARTITION } } };
     openInBrowser(url);
     return { action: 'deny' };
@@ -892,7 +912,8 @@ function showOffline(state) {
     win.loadURL(ownPage).catch(() => {});
     return;
   }
-  state = { ...state, setupLabel: readSetup() ? L('Back to your server setup') : L('Set up a new server') };
+  // Taskdesk Cloud (hosted) next to "Set up a new server": only on the edge channel (cloudsignin.cjs available).
+  state = { ...state, setupLabel: readSetup() ? L('Back to your server setup') : L('Set up a new server'), cloud: cloudOn() };
   if (showingOffline && win.webContents.getURL().startsWith('data:')) {
     win.webContents.executeJavaScript(`window.tdState && window.tdState(${JSON.stringify(state)})`).catch(() => {});
     return;
@@ -1081,6 +1102,7 @@ async function ensureChromeRelay() {
       server.writeMesh(SERVER_FILE, { ...MESH, chromePort: relayPort });
     }
     writeMeshLive();
+    computer?.refresh(); // the computer channel tells the server the relay's port at once (phone app: Your Chrome)
   } catch (err) {
     console.log('[chrome relay]', err.message);
     relay = null;
@@ -1155,7 +1177,7 @@ async function joinServer(code) {
     state = mesh.stateDir(app.getPath('userData'), j.control);
     const fresh = mesh.freshJoinDir(state);
     node = await mesh.start({ bin: mesh.helperPath(__dirname), control: j.control, target: j.target, key: j.key, state: fresh, port, log: (l) => console.log('[mesh]', l) });
-    // The app showed its own service until now (the welcome tour, the setup session): hand what the person set up here
+    // The app showed its own service until now (the welcome tour, the setup chat): hand what the person set up here
     // to the server while the join helper is up, so the server goes on where this computer stopped instead of
     // starting its tour from zero (joinhandover.cjs). Never blocks the join: a failure only leaves the server's own
     // tour and "Import from your computer". Only the outcome is logged, never the bundle.
@@ -1245,6 +1267,7 @@ async function load() {
     if (!win) return;
     if (!verifyLocalOwner()) throw new Error('Local service is not ready');
     answered = true;
+    ownPage = ''; // the server's pages are never the app's own (onOwnPage), also not a wizard URL on its origin
     const openTask = takeOpen();
     await withTimeout(win.loadURL(watch.withTask(meshNode ? mesh.firstPage(URL, meshNode.secret) : URL, openTask)), connect.loadTimeout(attempt), () => win?.webContents.stop());
     attempt = 0;
@@ -1345,8 +1368,7 @@ function createWindow() {
   win = new BrowserWindow(mainWindowOptions(startBounds(), path.join(__dirname, 'preload.cjs'), undefined, undefined, nativeTheme.shouldUseDarkColors));
   taskbarDetails(win);
   win.once('ready-to-show', () => {
-    win.setBounds(startBounds());
-    win.show();
+    showMainWindow(win, startBounds());
   });
   win.webContents.setWindowOpenHandler(({ url }) => {
     if (url === 'taskdesk://private') { openPrivate(); return { action: 'deny' }; }
@@ -1359,33 +1381,26 @@ function createWindow() {
     return { action: 'deny' };
   });
   win.webContents.on('will-navigate', (e, url) => {
-    // The start page's "Set up a new server" (connect.cjs): the tour's server wizard. Only from the app's own page.
-    if (url.startsWith('taskdesk-setup://')) {
+    // The start page's buttons (connect.cjs): Retry, "Set up a new server" (the tour's server wizard), Connect (a server
+    // address or join code the person typed), "Change server" (the same as File › Server › Add Server…) and the local
+    // window when the server is down. All but Retry only from the app's own page (connect.pageAction): a server's page
+    // cannot switch the app to another server or network.
+    const action = connect.pageAction(url, onOwnPage());
+    if (action) {
       e.preventDefault();
-      if (onOwnPage() && url.startsWith(connect.SETUP_URL)) openNewServer();
-      else console.log('[setup] ignored a setup action from a page that is not the app’s own');
+      if (action === 'retry') retryNow();
+      else if (action === 'setup') openNewServer();
+      else if (action === 'server') setServer(url);
+      else if (action === 'change') changeServer();
+      else if (action === 'local') openPrivate();
+      else console.log('[setup] ignored a start page action from a page that is not the app’s own');
       return;
     }
-    if (url.startsWith(connect.RETRY_URL)) {
+    // Taskdesk Cloud (cloudpage.cjs): the start page's entry and the cloud page's buttons. Only from the app's own page.
+    if (url.startsWith(cloudPage.ACTION_URL)) {
       e.preventDefault();
-      retryNow();
-      return;
-    }
-    if (url.startsWith(connect.SERVER_URL)) {
-      e.preventDefault();
-      setServer(url);
-      return;
-    }
-    // The server cannot be reached: the offline page's "Change server" (the same as File › Server › Add Server…).
-    if (url.startsWith(connect.CHANGE_URL)) {
-      e.preventDefault();
-      changeServer();
-      return;
-    }
-    // The server is down: the Mac's own Taskdesk (the private window) keeps the local tasks going.
-    if (url.startsWith(connect.LOCAL_URL)) {
-      e.preventDefault();
-      openPrivate();
+      if (onOwnPage()) cloudAction(cloudPage.actionOf(url));
+      else console.log('[cloud] ignored a cloud action from a page that is not the app’s own');
       return;
     }
     if (!sameOrigin(url) && !url.startsWith('data:')) {
@@ -1426,6 +1441,9 @@ function createWindow() {
     win = null;
     createFlow?.leave(); // the provider token lives only as long as the window
     setupOpen = false; // a new window starts on the server again (the setup being watched goes on)
+    // Taskdesk Cloud: no polling without its page; a sign-in that waits for the browser stays (its link opens it again).
+    cloudOpen = false;
+    cloudFlow?.pause();
     // Windows and Linux: no tray, no Dock, and the hidden dictation overlay holds back window-all-closed, so the app
     // would run on invisibly (#1164). Closing the window quits it there (lifecycle.cjs); the Mac keeps its Dock.
     if (lifecycle.afterMainClosed({ platform: process.platform, quitting: quitting() }) === 'quit') app.quit();
@@ -1904,6 +1922,10 @@ function startComputer() {
     // The app's own files (its server address, its window state, the device key and its pairing) are not for agents.
     refused: [app.getPath('userData')],
     headers: meshHeaders,
+    // Settings › Maintenance › Update settings on the web or the phone: this app's own channel, picked by the person.
+    channel: { get: () => ownChannel.now(), set: (c) => updater.setUpdateChannel(c) },
+    // The Chrome relay's port on the Taskdesk network: the phone app makes a connect code for this Chrome with it.
+    chromePort: () => relayPort,
     log: (...a) => console.log('[computer]', ...a),
     onStatus: (s) => (console.log(`[computer] ${s.state}${s.error ? `: ${s.error}` : ''}`), menu()),
   });
@@ -1945,6 +1967,7 @@ function menu() {
         { type: 'separator' },
         serverMenu(),
         { label: L('Set Up a New Server…'), click: () => openNewServer() },
+        ...taskdeskCloudItems(),
         ...cloudItems(),
         ...(computer ? [{ label: computerLabel(), enabled: false }, ...(computer.grants().size ? [{ label: L('Ask Again for Every Task'), click: () => (computer.forgetGrants(), menu()) }] : [])] : []),
         ...(upd && upd.state() !== 'off' ? [{ type: 'separator' }, { label: updateLabel(), click: () => updateNow() }] : []),
@@ -1975,6 +1998,7 @@ function menu() {
         { type: 'separator' },
         serverMenu(),
         { label: L('Set Up a New Server…'), click: () => openNewServer() },
+        ...taskdeskCloudItems(),
         ...cloudItems(),
       ],
     }]),
@@ -2055,7 +2079,7 @@ function menu() {
       // window list. Zoom and Bring All to Front exist only on the Mac.
       ...(MAC ? { role: 'window' } : {}),
       submenu: [
-        ...(PRIVATE_URL ? [{ label: L('Private Sessions (Only This Computer)'), accelerator: 'Alt+Cmd+P', click: () => openPrivate() }, { type: 'separator' }] : []),
+        ...(PRIVATE_URL ? [{ label: L('Private Chats (Only This Computer)'), accelerator: 'Alt+Cmd+P', click: () => openPrivate() }, { type: 'separator' }] : []),
         role('minimize', 'Minimize'),
         ...(MAC ? [role('zoom', 'Zoom')] : []),
         role('close', 'Close Window'),
@@ -2114,6 +2138,7 @@ const hookedSharePartitions = new Set();
 function openShareWindow(shareId) {
   if (!URL) return;
   const partition = `share:${shareId}`;
+  hookDownloads(session.fromPartition(partition));
   const shareUrl = mesh.shareOrigin(URL, shareId);
   const shareWin = new BrowserWindow({
     width: 1120,
@@ -2128,6 +2153,24 @@ function openShareWindow(shareId) {
       cb({ requestHeaders: mesh.withSecret(d.requestHeaders, d.url, shareUrl, meshNode?.secret) }),
     );
   }
+  // The shared page stays on its share: a new window (target=_blank, window.open) and a link elsewhere open in the
+  // default browser, like the main window's links, never as another app window without an address bar.
+  shareWin.webContents.setWindowOpenHandler(({ url }) => {
+    openInBrowser(url);
+    return { action: 'deny' };
+  });
+  shareWin.webContents.on('will-navigate', (e, url) => {
+    if (mesh.staysInShare(url, URL, shareId, shareWin.webContents.getURL())) return;
+    e.preventDefault();
+    openInBrowser(url);
+  });
+  // A redirect does not fire will-navigate: the shared app's 30x to another site would show it here without an address
+  // bar. The share's own redirect to its tailnet address (meshshare.ts shareTailnetRedirect) stays.
+  shareWin.webContents.on('will-redirect', (e) => {
+    if (!e.isMainFrame || mesh.staysInShare(e.url, URL, shareId, shareWin.webContents.getURL()) || mesh.shareTailnetHop(e.url, URL)) return;
+    e.preventDefault();
+    openInBrowser(e.url);
+  });
   void shareWin.loadURL(shareUrl ? `${shareUrl}/` : `${URL.replace(/\/$/, '')}/s/${shareId}/`);
 }
 
@@ -2159,6 +2202,14 @@ async function openProtocol(url) {
   const shareMatch = /^taskdesk:\/\/(?:netshare|share)\/([a-f0-9]{12,32})\/?$/i.exec(url.trim());
   if (shareMatch && URL) {
     openShareWindow(shareMatch[1].toLowerCase());
+    return;
+  }
+  // taskdesk://cloud-signin?code&state: the browser hands Taskdesk Cloud's sign-in back. Used only while this app waits
+  // for exactly that sign-in (cloudsignin.cjs checks the state, one use, 10 min); any other such link changes nothing.
+  if (cloudSignIn.isSignInLink(url)) {
+    if (!cloudFlow?.waiting()) return void console.log('[cloud] ignored a sign-in link: no sign-in is waiting');
+    if (!cloudOpen) openCloud();
+    void cloudFlow.onLink(url);
     return;
   }
   if (!mesh.looksLikeJoin(url)) return;
@@ -2239,6 +2290,7 @@ function keepServiceLoaded() {
 // page with the invite link field, the current address filled in, and a Cancel back to it.
 function changeServer() {
   if (!win) return;
+  closeCloudPage();
   clearTimeout(retryTimer);
   retryTimer = null;
   stopWatchStart();
@@ -2489,6 +2541,29 @@ function takeOpen() {
   fs.rmSync(OPEN_FILE, { force: true });
   return watch.pendingOpen(saved, server.savedServers(SERVER_FILE, serversOpts()).current);
 }
+// Downloads go straight into the Downloads folder, never through the system's Save dialog (downloads.cjs): the main
+// and private windows, the preview's webview and every share window. The page that started one (a webview's: its
+// host page; a share window: the main window) gets `download:done` and shows the file's name in a toast.
+const downloads = require('./downloads.cjs');
+const downloadSessions = new WeakSet();
+function hookDownloads(ses) {
+  if (!ses || downloadSessions.has(ses)) return;
+  downloadSessions.add(ses);
+  downloads.attach(ses, {
+    dir: () => app.getPath('downloads'),
+    tell: (contents, info) => {
+      const host = contents && !contents.isDestroyed() ? contents.hostWebContents || contents : null;
+      const w = host ? BrowserWindow.fromWebContents(host) : null;
+      const page = w && (w === win || w === privateWin) ? host : win?.webContents;
+      if (page && !page.isDestroyed()) page.send('download:done', info);
+    },
+  });
+}
+app.whenReady().then(() => {
+  hookDownloads(session.defaultSession);
+  hookDownloads(session.fromPartition(ARTIFACT_PARTITION));
+});
+
 // The watchers start a little after the app (the current server and its node first) and follow the list every 5 min.
 app.whenReady().then(() => {
   setTimeout(() => void syncWatchers(), 20_000).unref?.();
@@ -2664,6 +2739,7 @@ function wizardPage(url) {
 }
 function openWizard(opts) {
   if (!win) return;
+  closeCloudPage();
   clearTimeout(retryTimer);
   retryTimer = null;
   stopWatchStart();
@@ -2675,6 +2751,7 @@ function openWizard(opts) {
 }
 /** File › Set Up a New Server…, the start page's button, the setup agent's call: where the setup stands. */
 function openNewServer() {
+  closeCloudPage();
   if (createFlow?.creating()) return openWizard({ at: 'create' });
   if (setupModel?.token || readSetup()) {
     if (!setupModel) openSetup(null);
@@ -2690,6 +2767,105 @@ function leaveWizard() {
   attempt = 0;
   void load();
 }
+
+// Taskdesk Cloud, the hosted version (cloudsignin.cjs, cloudpage.cjs): "Sign in to Taskdesk" in the browser, then the
+// server Taskdesk runs for the person is joined with the invite link the cloud returns, through confirmJoin and
+// joinServer like any invite link. Two gates: only on the edge channel (cloudSignIn.available), and only on the hosted
+// path: the start page's and the wizard's "Taskdesk Cloud (hosted)" and File › Taskdesk Cloud (Hosted)… lead to it; a
+// person who runs their own server never meets it. The device token is sealed with safeStorage (cloud-token.bin).
+let cloudFlow = null;
+let cloudOpen = false;
+const cloudOn = () => cloudSignIn.available(ownChannel.now());
+const cloudStore = cloudSignIn.tokenStore({ file: path.join(app.getPath('userData'), 'cloud-token.bin'), safeStorage });
+let cloudSignedIn = null;
+function renderCloud(view) {
+  // File › Sign Out of Taskdesk Cloud shows while signed in.
+  if (cloudSignedIn !== view.signedIn) {
+    cloudSignedIn = view.signedIn;
+    menu();
+  }
+  if (!win || !cloudOpen) return;
+  // The page updates itself without a reload (Electron runs this once a page that still loads has loaded).
+  const state = cloudPage.pageState(view);
+  win.webContents.executeJavaScript(`window.tdCloud && window.tdCloud(${JSON.stringify(state)})`).catch(() => {});
+}
+function cloudFlowOf() {
+  cloudFlow ??= cloudSignIn.cloudFlow({
+    base: cloudSignIn.cloudBase(),
+    emit: (view) => renderCloud(view),
+    openExternal: (url) => void shell.openExternal(url),
+    store: cloudStore,
+    // Polls only while its page shows: a closed window or another page (the wizard, Add Server…) asks nothing.
+    active: () => !!win && cloudOpen,
+    name: os.hostname().replace(/\.local$/, ''),
+    // The invite link the cloud returned: the person's yes in the same dialog as any invite link, then the join.
+    join: async (code) => {
+      if (!(await confirmJoin(code))) return false;
+      cloudOpen = false;
+      setupOpen = false;
+      cloudFlow?.leave();
+      void joinServer(code);
+      return true;
+    },
+  });
+  return cloudFlow;
+}
+/** The cloud page: File › Taskdesk Cloud (Hosted)…, the start page's and the wizard's entry. Edge only. */
+/** Another page takes the window (the wizard, Add Server…): the cloud page's polling and pending sign-in end. */
+function closeCloudPage() {
+  if (!cloudOpen) return;
+  cloudFlow?.leave();
+  cloudOpen = false;
+}
+function openCloud() {
+  if (!win || !cloudOn()) return;
+  // From the wizard: a provider API token pasted there goes now, as when the wizard is left.
+  if (createFlow && !createFlow.creating()) createFlow.leave();
+  clearTimeout(retryTimer);
+  retryTimer = null;
+  stopWatchStart();
+  stopPageWatch();
+  setupOpen = true;
+  showingOffline = false;
+  cloudOpen = true;
+  ownPage = cloudPage.cloudPage(cloudPage.pageState({ step: 'start' }));
+  win.loadURL(ownPage).catch(() => {});
+  cloudFlowOf().start();
+}
+function leaveCloud() {
+  cloudFlow?.leave();
+  cloudOpen = false;
+  setupOpen = false;
+  showingOffline = false;
+  attempt = 0;
+  void load();
+}
+function cloudAction(action) {
+  if (!cloudOn()) return;
+  if (action === 'open') return openCloud();
+  if (!cloudOpen) return;
+  const f = cloudFlowOf();
+  if (action === 'signin') return f.signIn();
+  if (action === 'reopen') return f.reopen();
+  if (action === 'retry') return void f.retry();
+  if (action === 'account') return f.openAccount();
+  if (action === 'signout') return void f.signOut();
+  if (action === 'back') return leaveCloud();
+}
+/** File › Taskdesk Cloud (Hosted)… and, while signed in, its Sign Out. Edge only. */
+function taskdeskCloudItems() {
+  if (!cloudOn()) return [];
+  return [
+    { label: L('Taskdesk Cloud (Hosted)…'), click: () => openCloud() },
+    ...(cloudStore.has() ? [{ label: L('Sign Out of Taskdesk Cloud'), click: () => void cloudFlowOf().signOut() }] : []),
+  ];
+}
+ipcMain.handle('cloud:available', (e) => (fromWizard(e) ? cloudOn() : false));
+ipcMain.handle('cloud:open', (e) => {
+  if (!fromWizard(e)) throw new Error('not allowed');
+  openCloud();
+  return cloudOpen;
+});
 
 // Create my server (docs/deploy.md, "Create it from the desktop app"; cloudcreate.cjs, createflow.cjs): in the tour's
 // wizard the person picks a provider and pastes an API token; the app reads regions, sizes and prices, creates the
@@ -2821,6 +2997,11 @@ if (process.env.TASKDESK_SMOKE === '1') {
   app.whenReady().then(() => {
     const fail = setTimeout(() => {
       console.log('[smoke] no page after 60 s');
+      // The app's own service's log (localservice.cjs), so a service that ends at start shows why in CI.
+      try {
+        const tail = fs.readFileSync(path.join(app.getPath('home'), '.taskdesk', 'service.log'), 'utf8').split('\n').slice(-60).join('\n');
+        console.log(`[smoke] service.log (end):\n${tail}`);
+      } catch {}
       app.exit(1);
     }, 60_000);
     // TASKDESK_SMOKE_SERVICE=1: wait for the service's own page, not the start page (the Taskdesk network check in CI).

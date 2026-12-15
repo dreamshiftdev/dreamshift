@@ -80,7 +80,7 @@ class Store(app: Application) : AndroidViewModel(app) {
     val offline = MutableStateFlow(false)
     val tab = MutableStateFlow(Tab.TASKS)
     val me = MutableStateFlow<Me?>(null)
-    /** The server has a browser with a profile of mine (GET /api/browser): the Browser tab and the chat's globe show. */
+    /** The server has a browser with a profile of mine (GET /api/browser): the Chats screen's and the chat's globe show. */
     val hasBrowser = MutableStateFlow(false)
     private var browserChecked = false
     val models = MutableStateFlow<List<Model>>(emptyList())
@@ -173,7 +173,7 @@ class Store(app: Application) : AndroidViewModel(app) {
     /** Who the phone acts as, for the team rules (single-user until /api/me answers). */
     val viewer: Viewer get() = Viewer.of(me.value)
 
-    enum class Tab { TASKS, TODOS, ISSUES, BROWSER, SETTINGS }
+    enum class Tab { TASKS, BOTS, TODOS, ISSUES, SETTINGS }
     data class LoginReturn(val name: String, val ok: Boolean, val error: String?, val at: Long = System.currentTimeMillis())
     /** Display (web/issues.ts): layout, the board's lane, Mine · Agents · All, Ordering with its direction and the
      *  Grouping of each layout. */
@@ -200,7 +200,8 @@ class Store(app: Application) : AndroidViewModel(app) {
             Tab.TODOS -> loadTodos()
             Tab.ISSUES -> loadIssues()
             Tab.SETTINGS -> { loadMe(); loadUsage(); loadBugReports(); loadTeam() }
-            Tab.TASKS, Tab.BROWSER -> Unit
+            Tab.BOTS -> loadBots()
+            Tab.TASKS -> Unit
         }
     }
 
@@ -337,7 +338,7 @@ class Store(app: Application) : AndroidViewModel(app) {
             SavedServers.remove(ctx, id)
             moveTo(nextId, next)
         } else SavedServers.remove(ctx, id)
-        // Only this server stops pushing; its notifications go (the seal key stays for the others).
+        // Only this server stops pushing; its notifications and its own seal key go.
         if (p != null) viewModelScope.launch { Push.stop(ctx, p); p.mesh?.let { m -> MeshNode.forget(m) } }
         Push.clearShown(ctx, id)
         ServerFiles.drop(ctx, id)
@@ -403,7 +404,7 @@ class Store(app: Application) : AndroidViewModel(app) {
         SavedServers.setCurrent(ctx, id)
         servers.value = SavedServers.list(ctx)
         currentServer.value = id
-        browserChecked = false; hasBrowser.value = false; issuesChecked = false; issues.value = null; if (tab.value == Tab.BROWSER || tab.value == Tab.ISSUES) tab.value = Tab.TASKS
+        browserChecked = false; hasBrowser.value = false; issuesChecked = false; issues.value = null; if (tab.value == Tab.BOTS || tab.value == Tab.ISSUES) tab.value = Tab.TASKS
         openTask.value = null
         pairing.value = next
         tasks.value = if (next != null) cache.tasks() else emptyList()
@@ -571,7 +572,7 @@ class Store(app: Application) : AndroidViewModel(app) {
                 // The person's own list settings (Sort by urgency, Show Bots, Only my tasks, Developer), changed on another device.
                 readPersonal(api, p)
             }
-            if (tab.value == Tab.TASKS && openTask.value == null && now - botsAt > 20_000) {
+            if ((tab.value == Tab.TASKS || tab.value == Tab.BOTS) && openTask.value == null && now - botsAt > 20_000) {
                 botsAt = now
                 runCatching { bots.value = api.bots() }
             }
@@ -1116,6 +1117,23 @@ class Store(app: Application) : AndroidViewModel(app) {
                 done(PRETTY.encodeToString(kotlinx.serialization.json.JsonElement.serializer(), api.bugPreview(bugBody(api, sheet, form))))
             } catch (e: Exception) {
                 if (e !is ApiException) ErrorLog.add("Bug report preview failed", e)
+                error.value = e.message
+            }
+        }
+    }
+
+    /** The fallback (Copy report, Open a prefilled GitHub issue): the report as an issue, built and masked by the server. */
+    fun bugIssue(form: BugReports.Form, done: (title: String, body: String, url: String) -> Unit) {
+        val p = pairing.value ?: return
+        val sheet = bugSheet.value ?: return
+        viewModelScope.launch {
+            try {
+                val api = Api(p)
+                val i = api.bugIssue(bugBody(api, sheet, form.copy(screenshot = false)))
+                fun str(k: String) = (i[k] as? kotlinx.serialization.json.JsonPrimitive)?.content ?: ""
+                done(str("title"), str("body"), str("url"))
+            } catch (e: Exception) {
+                if (e !is ApiException) ErrorLog.add("Bug report issue text failed", e)
                 error.value = e.message
             }
         }

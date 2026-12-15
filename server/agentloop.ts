@@ -8,9 +8,10 @@
 // (tool calls without a result get one that says so). Near the model's context window the older part is summarized
 // (compaction). Pure of Taskdesk's state: the runner (runLoopTurn in runner.ts) maps the callbacks to chat rows, usage
 // rows and the task. Design: docs/maintainers/agent-loop.md. Tests: agentloop.test.ts.
+import { isUtf8 } from 'node:buffer';
 import fs from 'node:fs';
 import path from 'node:path';
-import { spawn } from 'node:child_process';
+import { spawn, type ChildProcess } from 'node:child_process';
 
 /** Lines in a text; a final newline ends the last line and starts none ("a\nb\n" is 2, as git and `wc -l` count). */
 export const lineCount = (t: unknown) => (typeof t === 'string' && t ? t.replace(/\n$/, '').split('\n').length : 0);
@@ -144,7 +145,7 @@ type Answer = { content: string; toolCalls: ToolCall[]; usage: LoopUsage | null;
 const LONE_SURROGATE = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g;
 const wellFormed = (_key: string, v: unknown) => (typeof v === 'string' ? v.replace(LONE_SURROGATE, '\uFFFD') : v);
 
-/** One streamed chat completion. Network errors and 5xx are tried again (3 times); other errors throw. */
+/** One streamed chat completion. Network errors (also a stream that drops mid-answer) and 5xx are tried again (3 times); in-stream API errors, invalid JSON and aborts throw at once. */
 export async function complete(o: Pick<LoopOptions, 'baseUrl' | 'apiKey' | 'headers' | 'model' | 'signal' | 'maxTokens' | 'fetch' | 'extraBody'>, messages: Msg[], tools: { type: 'function'; function: { name: string; description: string; parameters: Record<string, unknown> } }[]): Promise<Answer> {
   const f = o.fetch ?? fetch;
   const body = JSON.stringify({
@@ -178,14 +179,20 @@ export async function complete(o: Pick<LoopOptions, 'baseUrl' | 'apiKey' | 'head
       }
       throw new LoopHttpError(res.status, text);
     }
-    return readStream(res, o.model);
+    try {
+      return await readStream(res, o.model);
+    } catch (e) {
+      if (e instanceof LoopHttpError || e instanceof SyntaxError || o.signal?.aborted || attempt >= 2) throw e;
+      await sleep(1000 * 2 ** attempt, o.signal);
+    }
   }
 }
 
 function sleep(ms: number, signal?: AbortSignal) {
   return new Promise<void>((resolve, reject) => {
-    const t = setTimeout(resolve, ms);
-    signal?.addEventListener('abort', () => (clearTimeout(t), reject(new Error('aborted'))), { once: true });
+    const on = () => (clearTimeout(t), reject(new Error('aborted')));
+    const t = setTimeout(() => (signal?.removeEventListener('abort', on), resolve()), ms);
+    signal?.addEventListener('abort', on, { once: true });
   });
 }
 
@@ -327,7 +334,26 @@ const str = (v: unknown) => (typeof v === 'string' ? v : v === undefined || v ==
 
 /** After the command's own process exits, output still in the pipes is read this long. A child it started in the
  *  background (`server &`, a daemon) may hold the pipes open for ever: the command counts as done anyway. */
-const DRAIN_MS = 200;
+export const DRAIN_MS = 200;
+
+/** Kills a child spawned `detached` with everything in its process group (a child of it holds its pipes too). */
+export function killGroup(child: ChildProcess): void {
+  try {
+    if (child.pid) process.kill(-child.pid, 'SIGKILL');
+  } catch {
+    child.kill('SIGKILL');
+  }
+}
+
+/** Lets go of a finished command's output: a background child that still writes no longer reaches it (its writes are
+ *  read and dropped: no SIGPIPE for it, no full pipe that blocks it), and nothing of it keeps this process waiting. */
+export function releasePipes(child: ChildProcess): void {
+  for (const p of [child.stdout, child.stderr]) {
+    p?.removeAllListeners('data').resume();
+    (p as unknown as { unref?: () => void } | null)?.unref?.();
+  }
+  child.unref();
+}
 
 /**
  * Runs a command. It is done when its own process exits (plus a short drain of the pipes), like Claude Code's Bash:
@@ -346,13 +372,7 @@ export function runCommand(cmd: string, args: string[], o: { cwd: string; env?: 
     };
     child.stdout.setEncoding('utf8').on('data', add);
     child.stderr.setEncoding('utf8').on('data', add);
-    const kill = () => {
-      try {
-        if (child.pid) process.kill(-child.pid, 'SIGKILL');
-      } catch {
-        child.kill('SIGKILL');
-      }
-    };
+    const kill = () => killGroup(child);
     const timer = setTimeout(() => ((timedOut = true), kill()), o.timeoutMs);
     o.signal?.addEventListener('abort', kill, { once: true });
     let drain: NodeJS.Timeout | null = null;
@@ -369,14 +389,7 @@ export function runCommand(cmd: string, args: string[], o: { cwd: string; env?: 
       clearTimeout(timer);
       if (drain) clearTimeout(drain);
       o.signal?.removeEventListener('abort', kill);
-      // A background child that still writes no longer reaches this output: its writes are read and dropped (no
-      // SIGPIPE for it, no full pipe that blocks it), and nothing of it keeps this process waiting.
-      for (const p of [child.stdout, child.stderr]) {
-        p.removeListener('data', add);
-        p.resume();
-        (p as unknown as { unref?: () => void }).unref?.();
-      }
-      child.unref();
+      releasePipes(child);
       resolve({ out, code, timedOut, ...(signal ? { signal } : {}) });
     }
   });
@@ -406,8 +419,9 @@ export async function runBuiltin(name: string, a: Record<string, unknown>, o: { 
     case 'Read': {
       const file = abs(a.file_path);
       const text = fs.readFileSync(file, 'utf8');
-      // The newline that ends the last line starts no line of its own (cat -n, Claude Code's Read).
-      const lines = text.replace(/\n$/, '').split('\n');
+      // The newline that ends the last line starts no line of its own (cat -n, Claude Code's Read). A CRLF line end
+      // shows as a plain one: the model writes \n, and Edit matches that in a CRLF file.
+      const lines = text.replace(/\r?\n$/, '').split(/\r?\n/);
       const from = Math.max(1, Number(a.offset) || 1);
       const n = Math.max(1, Number(a.limit) || 2000);
       const shown = lines.slice(from - 1, from - 1 + n).map((l, i) => `${String(from + i).padStart(6)}\t${l.length > 2000 ? `${l.slice(0, 2000)}…` : l}`);
@@ -422,13 +436,22 @@ export async function runBuiltin(name: string, a: Record<string, unknown>, o: { 
     }
     case 'Edit': {
       const file = abs(a.file_path);
-      const old = str(a.old_string);
-      const text = fs.readFileSync(file, 'utf8');
+      const bytes = fs.readFileSync(file);
+      if (!isUtf8(bytes)) return { text: 'Edit requires valid UTF-8. The file was left unchanged.', isError: true };
+      const raw = bytes.toString('utf8');
+      // A file whose every line ends in CRLF is matched and edited with LF line ends and written back with CRLF, so a
+      // multi-line old_string (which the model writes with \n) is found and new lines get the file's own line end.
+      const crlf = raw.includes('\r\n') && !/(^|[^\r])\n/.test(raw);
+      const lf = (s: string) => (crlf ? s.replace(/\r\n/g, '\n') : s);
+      const text = lf(raw);
+      const old = lf(str(a.old_string));
+      const neu = lf(str(a.new_string));
       if (!old) return { text: 'old_string is empty.', isError: true };
       const count = text.split(old).length - 1;
       if (!count) return { text: `old_string not found in ${file}. Read the file and copy the text exactly.`, isError: true };
       if (count > 1 && !a.replace_all) return { text: `old_string is found ${count} times in ${file}: give more context, or set replace_all.`, isError: true };
-      fs.writeFileSync(file, a.replace_all ? text.split(old).join(str(a.new_string)) : text.replace(old, () => str(a.new_string)));
+      const out = a.replace_all ? text.split(old).join(neu) : text.replace(old, () => neu);
+      fs.writeFileSync(file, crlf ? out.replace(/\n/g, '\r\n') : out);
       return { text: `Edited ${file} (${a.replace_all ? count : 1} replacement${a.replace_all && count > 1 ? 's' : ''}).` };
     }
     case 'Glob': {
@@ -561,8 +584,10 @@ export async function runLoop(o: LoopOptions, message: string, sessionId: string
     const messages = Math.max(0, used - fixed);
     if (used > limit && messages > window * 0.2 && messages > compactedAt + window * 0.1 && s.messages.length > 2) {
       const c = await compactSession(o, s);
+      // An empty summary waits for the same growth as one that worked, counted from the size that asked for it
+      // (the estimate can be far below it), else every step pays for another.
+      compactedAt = c ? estimate(s.messages) : messages;
       if (c) {
-        compactedAt = estimate(s.messages);
         used = compactedAt + fixed;
         save();
       }

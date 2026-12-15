@@ -35,7 +35,7 @@ import { runMigrations } from './migrate.ts';
 import { DATA_DIR, broadcast, getTask, indexPrs, listTasks, onChange, ownerOnlyTask } from './store.ts';
 import { syncOfferCard } from './handover.ts';
 import { attachTerminal, isPersonTerminal, personTerminalPids } from './terminal.ts';
-import { startMobile } from './mobile.ts';
+import { isRevealPath, startMobile } from './mobile.ts';
 import { startSigninReturn } from './signinreturn.ts';
 import { notifyPerson, notifyTodo, startPush } from './push.ts';
 import { startWhatsApp } from './whatsapp.ts';
@@ -50,10 +50,10 @@ import { LOCAL_CTX, byAgent, type Ctx } from './ctx.ts';
 import { checksLocalCaller, ctxOfCaller, forwardedHost, fromThisMachine, localRefused, resolveCtx, viaUnixSocket, withLocalCaller } from './identity.ts';
 import { callerOf, ownCgroup, type Rules, unixCallerKnown, unixCallerOf } from './localcaller.ts';
 import { profileDir as macChromeProfile } from './macbrowser.ts';
-import { getPerson, isMultiplayer, listPeople, personByLogin } from './people.ts';
+import { getPerson, isMultiplayer, listPeople, onPersonRemoved, personByLogin } from './people.ts';
 import { asPerson } from './settings.ts';
 import { MCP_TOKEN_HEADER, can, canAttachTerminal, isAdmin, mcpAllowed, visibleTo } from './authz.ts';
-import { PREVIEW_PREFIX, servePreview } from './preview.ts';
+import { PREVIEW_PREFIX, previewAccess, servePreview } from './preview.ts';
 import { SHARE_HEADER, SHARE_PREFIX, canAccessShare, getShare, parseSharePath, shareIdOf, proxyShare, proxyShareUpgrade, shareOriginUrl, shareTailnetRedirect } from './meshshare.ts';
 import { DEMO, DIST, Router, allowedHost, allowedOrigin, failed, json, markSocketConn, meshName, readBody, requestHost, requestUrl, viaSocket } from './routes/router.ts';
 import { serveMedia, sendMedia } from './routes/media.ts';
@@ -80,6 +80,7 @@ import * as notify from './routes/notify.ts';
 import * as errorRoutes from './routes/errors.ts';
 import * as clipboardRoutes from './routes/clipboard.ts';
 import * as peopleAdminRoutes from './routes/peopleadmin.ts';
+import { dropInvited, watchAddStatus } from './invites.ts';
 import * as reportRoutes from './routes/reports.ts';
 import { startReportTimers } from './bugreport.ts';
 import * as mobilePair from './routes/mobile.ts';
@@ -129,6 +130,7 @@ import { noteClient } from './setupitems.ts';
 import { dropWindow, noteWindow } from './desktopwindows.ts';
 import { endOpStrays } from './onepass.ts';
 import { stopConnectors } from './mcpproxy.ts';
+import { idempotent, IDEMPOTENCY_HEADER, tapBody } from './idempotency.ts';
 import { claimSocketPath, probeSocket, socketFileState, socketIdOf, statOrNull, type SocketId } from './unixsocket.ts';
 
 // Many calls start work in the background (`void send(…)`, `void summarize(…)`). One that rejects must not end the
@@ -373,11 +375,9 @@ const onRequest: http.RequestListener = (req, res) => {
       res.writeHead(403).end();
       return;
     }
-    // Whoever may read the task (everyone of a shared server, except another person's WhatsApp chat).
-    servePreview(req, res, url, (root) => {
-      const t = getTask(root.task);
-      return !!t && can(ctx, t, 'read');
-    });
+    // Whoever may read the task (everyone of a shared server, except another person's WhatsApp chat): a teammate
+    // only the files the agent opened, the owner the whole folder (previewAccess).
+    servePreview(req, res, url, (root) => previewAccess(ctx, root));
     return;
   }
   if (url.pathname.startsWith('/oauth/cb/') || url.pathname.startsWith('/oauth/google/')) {
@@ -416,9 +416,14 @@ const onRequest: http.RequestListener = (req, res) => {
       json(res, 403, { error: 'Forbidden' });
       return;
     }
+    // A send the web repeats after it lost the answer (Retry on "Not sent", Start again; same Idempotency-Key) gets
+    // the first answer again instead of running twice, as on the phone listener (idempotency.ts, #2979, #2973). The
+    // body's hash starts now, before anything awaits.
+    if (req.headers[IDEMPOTENCY_HEADER]) tapBody(req);
     // A local process (a computer, a single-user server) acts as the person only when it is theirs (identity.ts).
     exactCtx(req, ctx)
-      .then((c) => api(c, req, res, url))
+      // A key's value (Keys › Show/Copy) is never kept for a repeat (mobile.ts isRevealPath).
+      .then((c) => (isRevealPath(url.pathname.split('/').filter(Boolean)) ? api(c, req, res, url) : idempotent(c.person ?? '', req, res, () => api(c, req, res, url))))
       .catch((err) => failed(res, err));
     return;
   }
@@ -525,7 +530,15 @@ const wss = new WebSocketServer({ noServer: true });
 const browserWss = new WebSocketServer({ noServer: true, maxPayload: 1024 * 1024 });
 /** The app windows with the person each one belongs to. */
 const clients = new Map<import('ws').WebSocket, Ctx>();
-const ownerOf = (taskId: string) => getTask(taskId)?.owner;
+// A person removed from the server (Settings › Team): their open windows get no more live messages.
+onPersonRemoved((id) => {
+  for (const [c, ctx] of clients) if (ctx.person === id) c.close(4003, 'removed');
+  dropInvited(id);
+});
+// A person added in Settings › Team: root's status says done, so people.json has them: read it again now, without a
+// restart (invites.ts). Only on a shared server.
+if (isMultiplayer()) watchAddStatus();
+const ownerOf =(taskId: string) => getTask(taskId)?.owner;
 // Hook for live messages: a message with a `person` field goes to that person only; `ui` to the task's owner
 // (authz.ts visibleTo). Terminals and the browser live view have their own sockets, checked below.
 /** The slash-command list each task's live message last carried. A task changes many times a turn (its Now line,
@@ -668,6 +681,8 @@ function upgradeAs(ctx: Ctx, req: http.IncomingMessage, socket: import('node:str
     ws.on('error', () => {});
     if (url.pathname === '/ws') {
       clients.set(ws, ctx);
+      // A person an admin invited signs in for the first time: no longer "Invited" on the Team page (invites.ts).
+      if (ctx.person && ctx.actor.kind === 'person') dropInvited(ctx.person);
       noteWindow(ws, ctx.person, req.headers['user-agent']);
       if (url.searchParams.get('batch') === '1') batches.set(ws, []);
       alive.add(ws);
@@ -736,7 +751,7 @@ server.listen(PORT, '127.0.0.1', () => {
   if (isServer() && !DEMO) planBrowsers();
   recover();
   startTimers();
-  // A Bot offered before the takeover card existed gets its card now (handover.ts syncOfferCard; a no-op otherwise).
+  // An offer made before the takeover card existed gets its card now (handover.ts syncOfferCard; a no-op otherwise).
   for (const t of listTasks()) if (t.ownerOffer && !t.ownerOffer.taken) syncOfferCard(t.id);
   // GitHub App tokens last 8 hours: renewed every 30 minutes for every person (github.ts).
   if (!DEMO) startGithubRefresh();

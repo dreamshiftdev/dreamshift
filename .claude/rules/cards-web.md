@@ -6,6 +6,7 @@ paths:
   - "web/cardfold.cases.json"
   - "web/inbox.ts"
   - "web/md.tsx"
+  - "web/mdclean.ts"
   - "web/links.ts"
 ---
 
@@ -13,6 +14,8 @@ Cards on the web (docs/cards.md is the spec, "Web and desktop app: one stream"):
 
 Links to a Taskdesk page (`#/settings/voice`, `#/todos`; `appPage` in `web/links.ts`, tested) open here in the app, in a card's link chips (`LinkChips` in `Chat.tsx`) and in Markdown text alike (cards, messages: the `md.tsx` hook gives every other link `target=_blank`; with it a `#/` link went to a new window, which the desktop app hands to the system browser on 127.0.0.1, #1352). The phone apps do not map these web addresses to their own screens.
 
-Questions on a card (docs/cards.md "Questions on a card"): "?" next to an option or a next step opens the field of `web/CardQA.tsx` (`AskField`; ⌥1–9 too), the question goes out with `api.explain(…, text)` and the card keeps its buttons and stays open; `QuestionThread` shows each option's questions and the agent's answers (`qa` on the event). The chat leaves out messages with `cardQ`. On a stack card also Ask (Q) for the whole card (`api.stackAsk`); captioned `media` show side by side (`MediaList` `captions`).
+Questions on a card (docs/cards.md "Questions on a card"): "?" next to an option or a next step opens the field of `web/CardQA.tsx` (`AskField`; ⌥1–9 too), the question goes out with `api.explain(…, text)` and the card keeps its buttons and stays open; `QuestionThread` shows each option's questions and the agent's answers (`qa` on the event). The chat leaves out messages with `cardQ`. On a stack card also Custom Instructions (⌘I / Ctrl+I) for the whole card (`api.stackAsk`, or attached as `note` on `api.stackPick`); captioned `media` show side by side (`MediaList` `captions`).
+
+Markup inside Markdown text stays inside its message (`web/md.tsx`: messages, replies, cards and Markdown files in Files are drawn by the same component, and a webhook's text, a teammate's message or a repository's README is rendered there too). `web/mdclean.ts` has the rule the sanitizer gets: no `style` attribute, no `<style>`, `<form>`, `<button>`, `<textarea>`, `<select>` or `<dialog>` (their text stays), of the inputs only a task list's check box, and of the class names only a code block's `language-…` and the chat's own chips (`img-ref`, `pick-ref`, `pick-ico`), so markup can neither cover the window with one of the app's classes nor post a typed value elsewhere. What the app adds itself (copy buttons, card parts) is added after sanitizing. Test `web/mdclean.test.ts`.
 
 See also (notes that name the same files; read them before you change shared rules): `android-app`, `inbox`.

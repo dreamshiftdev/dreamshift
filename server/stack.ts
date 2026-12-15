@@ -3,6 +3,7 @@
 // Pure functions over one stack event; stackflow.ts stores them and sends the answers. Tested in stack.test.ts.
 import type { Link, Option } from './store.ts';
 import type { CardQuestion } from './cardqa.ts';
+import { clip } from '../web/imagerefs.ts';
 
 /** open: waits for the person. back: the agent brought it back (it needs the person again, `note` says why).
  *  decided: the person picked (sent to the agent once `decision.sent`). running / done / failed: what the agent did with
@@ -89,7 +90,7 @@ export type CardInput = {
   items?: StackItem[];
 };
 
-const clean = (s: string | undefined, max: number) => (s ?? '').trim().slice(0, max);
+const clean = (s: string | undefined, max: number) => clip((s ?? '').trim(), max);
 
 function checkCard(c: CardInput): string | null {
   if (!/^[\w.#-]{1,40}$/.test(c.id)) return `Card id "${c.id}": use 1-40 letters, digits, - _ . # (e.g. "pr-2059").`;
@@ -175,8 +176,9 @@ export function applyChange(stack: Stack, ch: Change, now = Date.now()): ChangeR
     }
     Object.assign(c, next, { state, ...(decision ? { decision } : {}), ...(asked ? { changed: { at: now, ...(u.why ? { why: clean(u.why, 300) } : {}) } } : {}) });
     if (!decision) delete c.decision;
-    if (!next.media) delete c.media;
-    if (!next.captions) delete c.captions;
+    // fromInput leaves out an empty field, and Object.assign keeps what `next` does not name: an update that sends
+    // `after: []` or `explain: ""` clears it.
+    for (const k of ['context', 'explain', 'risks', 'media', 'captions', 'after', 'items'] as const) if (!(k in next)) delete c[k];
     if (c.note && waiting(c) && c.state === 'open') delete c.note;
   }
   for (const w of ch.withdraw ?? []) {
