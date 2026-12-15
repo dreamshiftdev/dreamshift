@@ -11,6 +11,8 @@ paths:
 
 Codex reports errors and exhausted workspace credits via JSONL. Its process can then exit with only a prompt-reading notice on stderr. The runner keeps the structured failure and sends quota failures through the subscription fallback. After a restart, it also reads failure events from the already displayed portion of the relay output to recover that outcome.
 
+Claude Code's own usage limit is a message with an `error`. Without one, the same words ("Stripe says usage limit reached") are the agent's answer: it shows in the chat and the account stays in use. Test: `questionturn.test.ts`.
+
 Only `ask_user`, `report_done` and `run_input` are always in a Claude session's prompt (`ALWAYS_LOADED`, per-tool `alwaysLoad` in `taskdeskServer`); the other taskdesk tools load through tool search, so a session starts about as small as plain Claude Code.
 
 A fresh scheduled run (`WorkflowJob.fresh`) that ends with its own card still open goes into `Task.freshCards`, a list, not a single slot (#1812: two fresh runs can overlap — a second one firing while the first's card is still unanswered — and a single slot let the second's `afterTurn` silently drop the first's entry, so answering the older card landed in the task's cold session instead of the run that asked it). `freshCardFor`/`withoutFreshCard` find and remove one run's entry by its card's `freshSession`, leaving the others in place; tested in `freshcards.test.ts`.

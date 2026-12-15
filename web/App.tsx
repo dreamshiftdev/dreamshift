@@ -1883,7 +1883,7 @@ export function App() {
   }, [flash]);
   // New task: it shows, opens and has its message at once; the service makes it in the background (instant UI).
   const startTask = useCallback(
-    ({ task: t, text, create, voice, project, folder }: NewTask) => {
+    ({ task: t, text, create, voice, project, folder, files }: NewTask) => {
       setCreating(false);
       if (!hasChat(t.id)) storeChat(t.id, []);
       setTab("working");
@@ -1892,8 +1892,10 @@ export function App() {
       noteSent();
       starting.current.set(t.id, project ?? null);
       // `id`: the start may have gone through (its answer got lost): Start again sends the same id (#2973).
-      const bringBack = (error?: string, pickedFolder?: string, id?: string) => {
-        if (text) setWaiting((list) => [...list, { text, project: project ?? null, folder: pickedFolder, error, ...(id ? { id } : {}) }]);
+      // With its uploaded files (#2970): the text's "[image #n]" keeps its file.
+      const bringBack = async (error?: string, pickedFolder?: string, id?: string) => {
+        const back = text ? await (files ?? Promise.resolve([])).catch(() => []) : [];
+        if (text) setWaiting((list) => [...list, { text, project: project ?? null, folder: pickedFolder, ...(back.length ? { files: back } : {}), error, ...(id ? { id } : {}) }]);
         else if (error) flash(error); // Voice only: there are no words to recover.
         setCreating(true);
       };
@@ -1906,7 +1908,7 @@ export function App() {
         await api.action(t.id, "delete");
         setTasks((l) => l.filter((x) => x.id !== t.id));
         setSelected((s) => (s === t.id ? null : s));
-        if (text.trim()) bringBack();
+        if (text.trim()) await bringBack();
       });
       made = sendNow(t.id, text, "continue", undefined, () => addNow(t, create), voice);
       made.then(
@@ -1925,7 +1927,7 @@ export function App() {
             setTasks((l) => (l.some((x) => x.id === t.id) ? l : [there, ...l]));
             return;
           }
-          bringBack(e.message, folder);
+          return bringBack(e.message, folder);
         },
       );
       return made;

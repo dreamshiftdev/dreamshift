@@ -196,6 +196,9 @@ function tokenStore({ file, safeStorage, fsx = fs }) {
   return {
     read() {
       if (mem) return mem;
+      // No token file: nothing to open, so safeStorage is not asked. On a Mac its first use opens the Keychain (a
+      // prompt for a person, a hang on a headless build machine), and the File menu asks this at every start.
+      if (!fsx.existsSync(file)) return null;
       if (!sealed()) return null;
       try {
         const t = safeStorage.decryptString(fsx.readFileSync(file));

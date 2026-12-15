@@ -3343,7 +3343,7 @@ export async function fillCardIn(profile: string, targetId: string, req: CardReq
 /** Why Taskdesk does not fill into the Taskdesk Chrome profile shared over the SSH tunnel (macbrowser.ts): an agent's
  *  browser_mac there is a plain DevTools connection to that Chrome, with no scrub and no tabs per task. */
 export const TUNNEL_NO_FILL =
-  "Taskdesk fills logins on the computer only in Chrome connected with the Taskdesk extension (Settings › Your computer). The Chrome profile shared over the tunnel cannot keep the password from agents, so nothing is filled there. Connect Chrome with the extension, or sign in in the server browser.";
+  "Taskdesk fills logins on the computer only in Chrome connected with the Taskdesk extension (Settings › Agent browser › Your Chrome). The Chrome profile shared over the tunnel cannot keep the password from agents, so nothing is filled there. Connect Chrome with the extension, or sign in in the server browser.";
 
 /**
  * The task's tab for login_fill / login_otp / card_fill: `where` "server" (the server browser), "computer" (the
@@ -3361,7 +3361,7 @@ export async function loginTab(person: PersonId | null, taskId: string, hint?: s
   } else if (where === 'computer' || !server) {
     // The shared Taskdesk profile: refused (TUNNEL_NO_FILL). Asked for the computer with nothing connected: say so.
     if ((await macOnline(key)).online) throw new Error(TUNNEL_NO_FILL);
-    if (where === 'computer') throw new Error('Chrome on the computer is not connected (Settings › Your computer).');
+    if (where === 'computer') throw new Error('Chrome on the computer is not connected (Settings › Agent browser › Your Chrome).');
   }
   return pickTab(server, computer, where);
 }

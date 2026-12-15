@@ -76,7 +76,8 @@ const tipFor = (task: Task, action: OwnerAction, tip: string) => (canDo(task, ac
 /** Q or ⌘K "Ask a question" (App.tsx): the reply box opens as a question field. */
 const ASK_KEY = "taskdesk:ask";
 
-import { toItems, type Ev, type Item, type Tool } from "./chatitems.ts";
+import { toItems, type Ev, type Item } from "./chatitems.ts";
+import { ToolGroup } from "./ToolSteps.tsx";
 import { FIRST_PAINT, MORE, countFor, firstId, grownInFront, liveCount, moreCount, openCount, rowOf, wantsMore } from "./chatwindow.ts";
 import { useOlder } from "./eventstore.ts";
 import { cachedRows, newRowCache, type RowCache } from "./chatrows.ts";
@@ -114,93 +115,6 @@ export function cardRuns(
   return runs;
 }
 
-const VERB: Record<string, [string, string]> = {
-  Bash: ["Ran a command", "Ran {n} commands"],
-  Read: ["Read a file", "Read {n} files"],
-  Edit: ["Edited a file", "Edited {n} files"],
-  MultiEdit: ["Edited a file", "Edited {n} files"],
-  Write: ["Created a file", "Created {n} files"],
-  Grep: ["Searched", "Searched {n} times"],
-  Glob: ["Searched", "Searched {n} times"],
-  WebFetch: ["Read a web page", "Read {n} web pages"],
-  WebSearch: ["Searched the web", "Searched the web {n} times"],
-  Agent: ["Started a subagent", "Started {n} subagents"],
-  Task: ["Started a subagent", "Started {n} subagents"],
-  Skill: ["Used a skill", "Used {n} skills"],
-  browser: ["Used the browser", "Used the browser {n} times"],
-  mcp: ["Used a tool", "Used {n} tools"],
-  you: ["You ran a command", "You ran {n} commands"],
-  mac: ["Ran a command on the computer", "Ran {n} commands on the computer"],
-};
-function verbKey(t: Tool) {
-  if (t.kind === "command") return t.where === "mac" ? "mac" : "you";
-  if (t.name.includes("claude-in-chrome") || t.name.includes("Claude_Browser"))
-    return "browser";
-  if (VERB[t.name]) return t.name;
-  return t.name.startsWith("mcp__") ? "mcp" : "mcp";
-}
-
-function groupLabel(tools: Tool[]) {
-  const counts = new Map<string, number>();
-  for (const t of tools)
-    counts.set(verbKey(t), (counts.get(verbKey(t)) ?? 0) + 1);
-  const parts = [...counts].map(([k, n]) =>
-    n === 1 ? translate(getLang(), VERB[k][0]) : translate(getLang(), VERB[k][1], { n }),
-  );
-  const text = parts.join(", ");
-  // German keeps its nouns capitalized; only English is lower-cased after the first word.
-  if (getLang() !== "en") return text;
-  return (
-    text.charAt(0) +
-    text
-      .slice(1)
-      .toLowerCase()
-      .replace(/\byou\b/g, "you")
-      .replace(/\bmac\b/g, "Mac")
-  );
-}
-
-function toolTitle(t: Tool) {
-  if (t.kind === "command") return t.where === "mac" ? `${translate(getLang(), "On the computer")}${t.approvedBy ? ` (${t.approvedBy})` : ""}` : translate(getLang(), "You ran");
-  if (t.name.startsWith("mcp__"))
-    return t.name.replace(/^mcp__/, "").replace(/__/, " · ");
-  return t.name;
-}
-
-function ToolRow({ t }: { t: Tool }) {
-  const tr = useT();
-  const [open, setOpen] = useState(false);
-  const failed = t.kind === "tool" ? t.isError : t.exitCode !== 0;
-  const running = t.kind === "tool" && t.result === undefined;
-  const summary =
-    t.kind === "tool" ? (t.file ? tildify(t.file) : t.summary) : t.command;
-  return (
-    <Collapsible open={open} onOpenChange={setOpen} className={`trow ${failed ? "err" : ""}`}>
-      <CollapsibleTrigger className="trow-line">
-        <span className={`trow-name${running ? " td-shimmer-text" : ""}`}>{toolTitle(t)}</span>
-        <span className="trow-sum">{summary}</span>
-        {t.kind === "tool" && (t.added || t.removed) ? (
-          <span className="diffstat">
-            {t.added ? <span className="add">+{t.added}</span> : null}
-            {t.removed ? <span className="del">−{t.removed}</span> : null}
-          </span>
-        ) : null}
-      </CollapsibleTrigger>
-      <CollapsibleContent className="trow-detail">
-          {t.kind === "tool" && <pre>{t.input}</pre>}
-          {t.kind === "tool" && t.result !== undefined && (
-            <pre className="out">{t.result || tr("(no output)")}</pre>
-          )}
-          {t.kind === "command" && (
-            <pre className="out">
-              {t.secret ? tr("(output hidden: secret)") : t.output || tr("(no output)")}
-            </pre>
-          )}
-      </CollapsibleContent>
-    </Collapsible>
-  );
-}
-
 /** A compaction of the session (server/runner.ts): the row Claude Code shows for /compact and for compacting by
  *  itself. Closed it is one line with the sizes; a click shows the summary the agent keeps from now on (the row comes
  *  with the boundary, so a first version of it has no summary yet). */
@@ -227,46 +141,6 @@ function CompactRow({ ev }: { ev: Ev<"compact"> }) {
           <div className="compact-summary">
             <Md text={ev.summary} />
           </div>
-      </CollapsibleContent>
-    </Collapsible>
-  );
-}
-
-function ToolGroup({ tools, live }: { tools: Tool[]; live: boolean }) {
-  const tr = useT();
-  const [open, setOpen] = useState(false);
-  const added = tools.reduce(
-    (n, t) => n + (t.kind === "tool" ? (t.added ?? 0) : 0),
-    0,
-  );
-  const removed = tools.reduce(
-    (n, t) => n + (t.kind === "tool" ? (t.removed ?? 0) : 0),
-    0,
-  );
-  const running =
-    live && tools.some((t) => t.kind === "tool" && t.result === undefined);
-  const failed = tools.some((t) =>
-    t.kind === "tool" ? t.isError : t.exitCode !== 0,
-  );
-  return (
-    <Collapsible open={open} onOpenChange={setOpen} className={`tgroup ${open ? "open" : ""}`}>
-      <CollapsibleTrigger className="tgroup-line">
-        <span className={running ? "td-shimmer-text" : undefined}>{groupLabel(tools)}</span>
-        {(added > 0 || removed > 0) && (
-          <span className="diffstat">
-            {added > 0 && <span className="add">+{added}</span>}
-            {removed > 0 && <span className="del">−{removed}</span>}
-          </span>
-        )}
-        {failed && <span className="fail-dot" title={tr("A step failed")} />}
-        <span className="chev">
-          <I.chevron />
-        </span>
-      </CollapsibleTrigger>
-      <CollapsibleContent className="tgroup-body">
-          {tools.map((t) => (
-            <ToolRow key={t.id} t={t} />
-          ))}
       </CollapsibleContent>
     </Collapsible>
   );

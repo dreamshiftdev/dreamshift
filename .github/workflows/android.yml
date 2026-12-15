@@ -23,6 +23,7 @@ on:
       - 'web/connection.cases.json'
       - 'web/issues.cases.json'
       - 'web/plan.cases.json'
+      - 'web/toolgroup.cases.json'
       - 'web/quote.cases.json'
       - 'web/modelpicker.cases.json'
       - 'web/Logo.tsx'

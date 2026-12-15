@@ -55,7 +55,7 @@ import { issuesDone } from './issues.ts';
 import { type Grant, accountLabel, allAccountsOf, grantWaited, onGrantChange, waitFor } from './vault.ts';
 import { askAhead, taskVaults } from './vaultmcp.ts';
 import { type MacGrant, macGrantWaited, onMacGrantChange } from './macguard.ts';
-import { notifyVault } from './push.ts';
+import { approvalBody, notifyVault } from './push.ts';
 import { type LoginGrant, getLoginGrant, hasVaults, loginWaited, onLoginGrantChange, vaultsOf } from './sitelogins.ts';
 import { cardFill, cardList, loginFill, loginChange, loginList, endedText } from './loginflow.ts';
 import { getSms, onSmsChange } from './smscode.ts';
@@ -1630,7 +1630,7 @@ onLoginGrantChange((g, change) => {
         const now = getLoginGrant(g.id);
         if (now?.state !== 'pending') return;
         const items = now.items.map((i) => (i.id ? i.title : i.host)).join(', ');
-        void notifyVault(isMultiplayer() ? (task.owner ?? null) : null, now.kind === 'change' ? `Change in 1Password?` : now.kind === 'card' ? `Pay on ${sitesText(now)}${now.amount ? ` (${now.amount})` : ''}?` : now.kind === 'secret' ? `Use ${sitesText(now)}?` : `Login for ${sitesText(now)}?`, `${task.title}: ${now.kind === 'change' ? (now.lines?.[0] ?? items) : items} · ${now.reason}`.slice(0, 220), now.id).then((k) => console.log(`[logins] ${now.id}: request pushed to ${k} phone(s)`));
+        void notifyVault(isMultiplayer() ? (task.owner ?? null) : null, now.kind === 'change' ? `Change in 1Password?` : now.kind === 'card' ? `Pay on ${sitesText(now)}${now.amount ? ` (${now.amount})` : ''}?` : now.kind === 'secret' ? `Use ${sitesText(now)}?` : `Login for ${sitesText(now)}?`, approvalBody(task.title, `${now.kind === 'change' ? (now.lines?.[0] ?? items) : items} · ${now.reason}`), now.id).then((k) => console.log(`[logins] ${now.id}: request pushed to ${k} phone(s)`));
       }, 2_500);
       t.unref?.();
       loginPush.set(g.id, t);
@@ -1786,7 +1786,7 @@ onSmsChange((r, change) => {
     // A moment later, so a call that the phone answers at once (the app open) does not push.
     const t = setTimeout(() => {
       if (getSms(r.id)?.state !== 'pending') return;
-      void notifyVault(isMultiplayer() ? (task.owner ?? null) : null, `SMS code for ${r.site}?`, `${task.title}: ${r.reason}`.slice(0, 220), r.id).then((k) => console.log(`[sms] ${r.id}: request pushed to ${k} phone(s)`));
+      void notifyVault(isMultiplayer() ? (task.owner ?? null) : null, `SMS code for ${r.site}?`, approvalBody(task.title, r.reason), r.id).then((k) => console.log(`[sms] ${r.id}: request pushed to ${k} phone(s)`));
     }, 1_500);
     t.unref?.();
     return;
