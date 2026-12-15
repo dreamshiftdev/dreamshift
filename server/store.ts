@@ -39,7 +39,10 @@ export type Pending = 'ask' | 'done' | 'reply' | 'stopped' | 'error' | 'limit' |
 
 /** `path`: the file or folder on the server a file preview shows (`ui` open_artifact `path`), so the phone apps can
  *  open the preview when the person taps that path as a link (#1413). */
-export type TaskPreview = { url: string; label: string; at: number; path?: string };
+/** `rev`: the version of what the address shows (a file's mtime, else the time the agent opened it again). It grows when
+ *  the agent opens the same address again or its file changes (server/previewwatch.ts), so every client shows the newest
+ *  version: the address stays the same, so without it a preview kept showing the version it loaded first. */
+export type TaskPreview = { url: string; label: string; at: number; path?: string; rev?: number };
 
 export type Task = {
   id: string;
@@ -1288,8 +1291,19 @@ export const isPersonMessage = (ev: ChatEvent) => ev.kind === 'user' && ev.by ==
 export const MAX_PREVIEWS = 30;
 
 /** A page the agent showed in the preview: newest first, one entry per address, at most `MAX_PREVIEWS`. */
-export function addPreview(list: TaskPreview[] | undefined, url: string, label: string, at = Date.now(), file?: string): TaskPreview[] {
+export function addPreview(list: TaskPreview[] | undefined, url: string, label: string, at = Date.now(), file?: string, rev?: number): TaskPreview[] {
   const old = (list ?? []).find((p) => p.url === url);
   const where = file ?? old?.path;
-  return [{ url, label: label || old?.label || '', at, ...(where ? { path: where } : {}) }, ...(list ?? []).filter((p) => p.url !== url)].slice(0, MAX_PREVIEWS);
+  // Never lower: the clients reload a page whose rev grew, and the same address opened again is always news.
+  const r = Math.max(rev ?? at, (old?.rev ?? 0) + (old ? 1 : 0));
+  return [{ url, label: label || old?.label || '', at, ...(where ? { path: where } : {}), rev: r }, ...(list ?? []).filter((p) => p.url !== url)].slice(0, MAX_PREVIEWS);
+}
+
+/** A shown file changed (server/previewwatch.ts): its entry gets the new `rev` and comes first again (newest), so the
+ *  open preview reloads and the phone apps offer it again. Unchanged (the same list) when the address is not there or
+ *  the rev is not newer. */
+export function bumpPreview(list: TaskPreview[] | undefined, url: string, rev: number, at = Date.now()): TaskPreview[] | undefined {
+  const old = list?.find((p) => p.url === url);
+  if (!list || !old || (old.rev ?? 0) >= rev) return list;
+  return [{ ...old, at, rev }, ...list.filter((p) => p !== old)];
 }

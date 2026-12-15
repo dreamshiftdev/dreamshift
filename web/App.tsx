@@ -78,7 +78,7 @@ import { previewKind, previewName, previewTabName } from "./previews.ts";
 import { OPEN_FILE_EVENT, chatPath, type OpenFileDetail } from "./filetree.ts";
 import { baseName } from "./sidepane.ts";
 import { RightPanel, useChangeCounts, type LauncherItem, type PanelTab } from "./RightPanel.tsx";
-import { widgetToOpen } from "./previews.ts";
+import { pageToOpen } from "./previews.ts";
 import { CLOSED, activeTab, closeTab, keepOnly, filePath, hidePanel, instKey, instOf, instanceFor, instId, isNarrow, nextInstance, openTab, panelMode, readAll, restore, setOne, showPanel, splitKey, toggleTab, toolOf, visibleTabs, writeAll, type PanelTabs, type TabId, type Tool } from "./paneltabs.ts";
 import { providerCan, refreshModels, useModels } from "./Models.tsx";
 import { triggerDetail } from "./modeloptions.ts";
@@ -1342,9 +1342,10 @@ export function App() {
   // comes to it; `closed` once it was shown, so the Preview chip and V open it again. Never a page in the preview.
   // A newer page in the task's preview takes its place (`setPreviewFor`).
   const [settingsAsks, setSettingsAsks] = useState<Record<string, Link & { closed?: boolean }>>({});
-  const [previews, setPreviews] = useState<Record<string, Link & { closed?: boolean }>>(() => {
+  // `rev`: the page's version (server/previewwatch.ts); a newer one reloads the open pane (ArtifactPane).
+  const [previews, setPreviews] = useState<Record<string, Link & { closed?: boolean; rev?: number }>>(() => {
     try {
-      return JSON.parse(store.get("previews") ?? "{}") as Record<string, Link & { closed?: boolean }>;
+      return JSON.parse(store.get("previews") ?? "{}") as Record<string, Link & { closed?: boolean; rev?: number }>;
     } catch {
       return {};
     }
@@ -1357,8 +1358,8 @@ export function App() {
   // Previews shown at least once since the app started (App's render below mounts only these).
   const shownPreviews = useRef(new Set<string>());
   const previewsRef = useRef(previews);
-  // The widgets this device opened beside the chat, per task (the newest one's time), and since when it has the rule
-  // (widgets from before it stay in the chat). `widgetToOpen` below.
+  // The pages this device opened beside the chat, per task (the newest one's time), and since when it has the rule
+  // (pages from before it stay where they are). `pageToOpen` below. The storage keys keep their first names.
   const widgetSeen = useRef<Record<string, number>>((() => {
     try {
       return JSON.parse(store.get("widgetSeen") ?? "{}") as Record<string, number>;
@@ -1408,7 +1409,7 @@ export function App() {
   const setPreviewList = useCallback((key: string, on: boolean) => setPreviewLists((m) => (!!m[key] === on ? m : { ...m, [key]: on })), []);
   /** A task's preview opens a page or closes. `tab`: which Preview tab (a task can have several, each with its own
    *  page). Opening without a tab creates a new one, even when the link is already open. */
-  const setPreviewFor = useCallback((taskId: string, link: Link | null, tab?: TabId) => {
+  const setPreviewFor = useCallback((taskId: string, link: (Link & { rev?: number }) | null, tab?: TabId) => {
     const at = tab ?? (link
       ? nextInstance(panelAllRef.current.get(taskId) ?? panelDefault(taskId), "preview")
       : instanceOf(taskId, "preview"));
@@ -1421,7 +1422,7 @@ export function App() {
     changePanel(taskId, (s) => (link ? openTab(s, at) : here ? keepOnly(closeTab(s, at), toolThereRef.current) : closeTab(s, at)));
     setPreviews((p) => {
       const n = { ...p };
-      if (link) n[key] = { label: link.label, url: link.url };
+      if (link) n[key] = { label: link.label, url: link.url, ...(link.rev ? { rev: link.rev } : {}) };
       // Only the task's first Preview tab keeps a closed page for V; another tab's page goes with its tab.
       else if (dead || instOf(at) > 1) delete n[key];
       else if (n[key]) n[key] = { ...n[key], closed: true };
@@ -2788,7 +2789,7 @@ export function App() {
           // another task's agent never takes the person to its task (that felt like a jump to a random task).
           // `from`: the task whose agent asked (server/tools.ts `ui`).
           const from = String(msg.from ?? "");
-          // A widget page (server/tools.ts `widget`) opens through the task's Preview list instead (`widgetToOpen`): beside
+          // A widget page (server/tools.ts `widget`) opens through the task's Preview list instead (`pageToOpen`): beside
           // the chat as soon as the task's new list arrives, or when the person comes to the task, never with a note
           // (widgets come often and unasked, unlike the agent's open_artifact).
           if (msg.widget) return;
@@ -2799,7 +2800,7 @@ export function App() {
               setSettingsAsks((m) => ({ ...m, [id]: { label: msg.label ?? "", url: String(msg.url) } }));
             } else if (msg.action === "open_artifact" && msg.taskId && msg.url) {
               const safe = safeHref(msg.url);
-              if (safe) setPreviewFor(msg.taskId, { label: msg.label ?? "", url: safe }, instanceOf(msg.taskId, "preview"));
+              if (safe) setPreviewFor(msg.taskId, { label: msg.label ?? "", url: safe, rev: typeof msg.rev === "number" ? msg.rev : undefined }, instanceOf(msg.taskId, "preview"));
             } else if (msg.action === "close_artifact" && msg.taskId) setPreviewFor(msg.taskId, null);
             if (["select_task", "open_artifact", "open_browser"].includes(msg.action)) {
               const title = tasksRef.current.find((t) => t.id === from)?.title;
@@ -2839,7 +2840,7 @@ export function App() {
             // A preview for another task waits there: the open task stays open (web/stayput.ts).
             const safe = safeHref(msg.url);
             if (!safe) return;
-            setPreviewFor(msg.taskId, { label: msg.label ?? "", url: safe }, instanceOf(msg.taskId, "preview"));
+            setPreviewFor(msg.taskId, { label: msg.label ?? "", url: safe, rev: typeof msg.rev === "number" ? msg.rev : undefined }, instanceOf(msg.taskId, "preview"));
             const show = agentTarget(String(msg.taskId), selectedRef.current);
             if (show) {
               setSelected(show);
@@ -4345,23 +4346,25 @@ export function App() {
   // Changes in the launcher with its +N −M: read while the launcher shows.
   const changeCounts = useChangeCounts(task && !creating && devOn && !task.incognito ? task.id : null, launcher || panelOpen === "empty");
   openTaskRef.current = task && !creating ? task.id : null;
-  // The agent's newest widget page (server/tools.ts `widget`) opens beside the chat when the person is in its task and
-  // this device has not shown it yet: also when it came while another task was open, before a reload or on another
-  // device, so a card below it ("1 · …, 2 · …") never points to a page out of sight (web/previews.ts `widgetToOpen`,
-  // the phone apps' unseen page). Once per widget and device: a page the person closed stays closed until a newer one.
-  const newWidget = task && !creating && !task.incognito ? widgetToOpen(task.previews, widgetSeen.current[task.id], widgetSince) : null;
+  // The agent's newest page (a widget, a file, a web page) opens beside the chat when the person is in its task and
+  // this device has not shown that version yet: also when it came while another task was open, before a reload or on
+  // another device (web/previews.ts `pageToOpen`, the phone apps' unseen page). A page the agent opens again or whose
+  // file it writes again comes first with a newer `at` and `rev` (server/previewwatch.ts): an open pane of it loads the
+  // new version (ArtifactPane), a closed one opens again. Nothing else opens or reloads a page by itself.
+  const newPage = task && !creating && !task.incognito ? pageToOpen(task.previews, widgetSeen.current[task.id], widgetSince) : null;
   useEffect(() => {
-    if (!task || !newWidget) return;
-    widgetSeen.current = { ...widgetSeen.current, [task.id]: newWidget.at };
+    if (!task || !newPage) return;
+    widgetSeen.current = { ...widgetSeen.current, [task.id]: newPage.at };
     store.set("widgetSeen", JSON.stringify(widgetSeen.current));
-    const safe = safeHref(newWidget.url);
+    const safe = safeHref(newPage.url);
     if (!safe) return;
     const tab = instanceOf(task.id, "preview");
     const open = previewsRef.current[instKey(task.id, tab)];
-    if (open && !open.closed && open.url === safe && panelActiveRef.current === tab) return;
-    setPreviewFor(task.id, { label: newWidget.label, url: safe }, tab);
+    // Already showing this version (the agent's own message opened it a moment ago).
+    if (open && !open.closed && open.url === safe && panelActiveRef.current === tab && (open.rev ?? 0) >= (newPage.rev ?? 0)) return;
+    setPreviewFor(task.id, { label: newPage.label, url: safe, rev: newPage.rev }, tab);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [task?.id, newWidget?.url, newWidget?.at]);
+  }, [task?.id, newPage?.url, newPage?.at]);
   // Settings beside the chat shares the right column with the panel: the one opened last shows, so opening a tab (a
   // key, a button, the agent) closes Settings. New task closes it too (it would take the whole window over New task).
   const besideOn = useRef(false);
