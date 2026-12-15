@@ -4,12 +4,13 @@ import Foundation
 /// `ComputerName.kt`): the name its own system gives it (`label` from the server: macOS's Computer Name), else its
 /// hostname made readable. The raw hostname stays for matching only.
 enum ComputerName {
-    /// "Alices-MacBook-Pro-2.fritz.box" → "Alices MacBook Pro"; "DESKTOP-7QK2F1M" and IP addresses stay as they are.
+    /// "Alices-MacBook-Pro-2.fritz.box" → "Alices MacBook Pro" (a name macOS made: capital and small letters);
+    /// plain hostnames ("ip-10-0-1-5", "DESKTOP-7QK2F1M", "alices-mac") and IP addresses keep their form.
     static func pretty(_ host: String) -> String {
         let h = host.trimmingCharacters(in: .whitespaces)
         if h.isEmpty || h.contains(":") || h.allSatisfy({ $0.isNumber || $0 == "." }) { return h }
         let first = h.split(separator: ".").first.map(String.init) ?? h
-        if first.rangeOfCharacter(from: .lowercaseLetters) == nil { return first }
+        if first.rangeOfCharacter(from: .lowercaseLetters) == nil || first.rangeOfCharacter(from: .uppercaseLetters) == nil { return first }
         var s = first.replacingOccurrences(of: #"-\d+$"#, with: "", options: .regularExpression)
         s = s.replacingOccurrences(of: #"[-_]+"#, with: " ", options: .regularExpression).trimmingCharacters(in: .whitespaces)
         return s.isEmpty ? first : s

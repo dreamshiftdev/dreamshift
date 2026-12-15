@@ -32,7 +32,8 @@ test("computerLabel: the name people see, never the raw hostname", () => {
   assert.equal(prettyHost("workstation"), "workstation");
   assert.equal(computerLabel({ label: "Alice's MacBook Pro", hostName: "Alices-MacBook-Pro-2.fritz.box" }), "Alice's MacBook Pro");
   assert.equal(computerLabel({ label: " ", host: "Alices-MacBook-Pro-2.fritz.box" }), "Alices MacBook Pro");
-  assert.equal(computerLabel({ name: "janiks-macbook-pro-2" }), "janiks macbook pro");
+  assert.equal(computerLabel({ name: "alices-macbook-pro-2" }), "alices-macbook-pro-2");
+  assert.equal(prettyHost("ip-10-0-131-212"), "ip-10-0-131-212");
   assert.equal(cleanLabel("Alice's\nMacBook  Pro "), "Alice's MacBook Pro");
   assert.equal(cleanLabel(""), undefined);
   assert.equal(cleanLabel(3), undefined);

@@ -6,12 +6,13 @@ package dev.taskdesk.mobile
  * hostname made readable. The raw hostname stays for matching only.
  */
 object ComputerName {
-    /** "Alices-MacBook-Pro-2.fritz.box" → "Alices MacBook Pro"; "DESKTOP-7QK2F1M" and IP addresses stay as they are. */
+    /** "Alices-MacBook-Pro-2.fritz.box" → "Alices MacBook Pro" (a name macOS made: capital and small letters); plain
+     *  hostnames ("ip-10-0-1-5", "DESKTOP-7QK2F1M", "alices-mac") and IP addresses keep their form. */
     fun pretty(host: String): String {
         val h = host.trim()
         if (h.isEmpty() || h.contains(':') || h.all { it.isDigit() || it == '.' }) return h
         val first = h.substringBefore('.').ifEmpty { h }
-        if (first.none { it.isLowerCase() }) return first
+        if (first.none { it.isLowerCase() } || first.none { it.isUpperCase() }) return first
         val s = first.replace(Regex("-\\d+$"), "").replace(Regex("[-_]+"), " ").trim()
         return s.ifEmpty { first }
     }

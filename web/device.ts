@@ -40,14 +40,15 @@ export function computerName(p?: ComputerPlatform | null): string {
 
 // ---------- a computer's display name (the rule: people only ever see this one) ----------
 
-/** A hostname as a name a person says: without the network's suffix ("Alices-MacBook-Pro-2.fritz.box"), without the
- *  "-2" a name clash on the network added, hyphens as spaces when the name was made from a written one (it has small
- *  letters: "Alices MacBook Pro"). Names like "DESKTOP-7QK2F1M" and IP addresses stay as they are. */
+/** A hostname as a name a person says: without the network's suffix ("Alices-MacBook-Pro-2.fritz.box"). A name macOS
+ *  made from a written one (capital and small letters) also loses the "-2" a name clash on the network added and gets
+ *  its spaces back: "Alices MacBook Pro". Plain hostnames ("ip-10-0-1-5", "DESKTOP-7QK2F1M", "alices-mac") and IP
+ *  addresses stay as they are. */
 export function prettyHost(host: string): string {
   const h = host.trim();
   if (!h || /^[\d.]+$/.test(h) || h.includes(':')) return h;
   const first = h.split('.')[0] || h;
-  if (!/[a-z]/.test(first)) return first;
+  if (!/[a-z]/.test(first) || !/[A-Z]/.test(first)) return first;
   return first.replace(/-\d+$/, '').replace(/[-_]+/g, ' ').trim() || first;
 }
 
