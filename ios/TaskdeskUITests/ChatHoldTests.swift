@@ -15,17 +15,20 @@ final class ChatHoldTests: XCTestCase {
         return XCTWaiter().wait(for: [done], timeout: timeout) == .completed
     }
 
-    /// The texts on screen with their place, by label (only labels that show once).
+    /// The texts on screen with their place, by label (only labels that show once), from one snapshot of the screen.
     private func visibleTexts(_ app: XCUIApplication) -> [String: CGFloat] {
-        let screen = app.windows.firstMatch.frame
+        guard let root = try? app.snapshot() else { return [:] }
+        let screen = root.frame
         var seen: [String: CGFloat] = [:]
         var twice = Set<String>()
-        for t in app.staticTexts.allElementsBoundByIndex {
-            let f = t.frame
-            guard f.minY > screen.minY + 120, f.maxY < screen.maxY - 160, !t.label.isEmpty else { continue }
-            if seen[t.label] != nil { twice.insert(t.label) }
-            seen[t.label] = f.minY
+        func walk(_ e: XCUIElementSnapshot) {
+            if e.elementType == .staticText, !e.label.isEmpty, e.frame.minY > screen.minY + 120, e.frame.maxY < screen.maxY - 160 {
+                if seen[e.label] != nil { twice.insert(e.label) }
+                seen[e.label] = e.frame.minY
+            }
+            e.children.forEach(walk)
         }
+        walk(root)
         for l in twice { seen[l] = nil }
         return seen
     }
