@@ -88,11 +88,16 @@ export const DE_SERVER: Record<string, string> = {
   'Moved from {from} to {to}: {name} has room': 'Von {from} zu {to} verschoben: {name} hat Platz',
   'Moved from {from} to {to}: {name} has room; back to {home} when it has room': 'Von {from} zu {to} verschoben: {name} hat Platz; zurück zu {home}, sobald dort Platz ist',
   'Back on {provider}: it has room again': 'Wieder auf {provider}: dort ist wieder Platz',
+  'Automatic: {provider} · {model} · {effort} · {reason}': 'Automatisch: {provider} · {model} · {effort} · {reason}',
+  'Automatic: moved up to {provider} · {model} · {effort} · {reason}': 'Automatisch: hochgestuft auf {provider} · {model} · {effort} · {reason}',
   'Automatic: {provider} · {model} · {reason}': 'Automatisch: {provider} · {model} · {reason}',
   'Automatic: moved up to {provider} · {model} · {reason}': 'Automatisch: hochgestuft auf {provider} · {model} · {reason}',
   'Quality mode runs every task on the strong model.': 'Der Qualitätsmodus lässt jede Aufgabe auf dem starken Modell laufen.',
   'The router did not answer in time, so the task runs on the strong model.': 'Der Router hat nicht rechtzeitig geantwortet, deshalb läuft die Aufgabe auf dem starken Modell.',
   'The router gave no answer, so the task runs on the strong model.': 'Der Router hat nicht geantwortet, deshalb läuft die Aufgabe auf dem starken Modell.',
+  'The router gave no clear answer, so the task runs on the strong model.': 'Der Router hat keine klare Antwort gegeben, deshalb läuft die Aufgabe auf dem starken Modell.',
+  'The router gave no clear answer; Economy runs it on the fast model.': 'Der Router hat keine klare Antwort gegeben; Sparsam führt sie auf dem schnellen Modell aus.',
+  'The router gave no clear answer; Quality runs it at high effort.': 'Der Router hat keine klare Antwort gegeben; Qualität führt sie mit hohem Aufwand aus.',
 
   // Activity rows: schedules, Bots, handovers (server/routes/tasks.ts, server/addjob.ts, server/handover.ts)
   'Scheduled {cron}, next run {when}': '{cron} geplant, nächster Lauf {when}',

@@ -221,7 +221,7 @@ import { clientOs, computerLabel, computerName } from "./device.ts";
 import { isTyping, inOverlay } from "./typing.ts";
 import { badgeClass } from "./ui/classes.ts";
 import { lazyPage } from "./lazypage.tsx";
-import { inDemo, LEAVE_DEMO_EVENT } from "./demolink.ts";
+import { inDemo, LEAVE_DEMO_EVENT, OPEN_TASK_EVENT } from "./demolink.ts";
 
 // Opened on demand (web/lazypage.tsx): not part of the start bundle.
 const DesignGallery = lazyPage(() => import("./DesignGallery.tsx").then((m) => m.DesignGallery));
@@ -3962,6 +3962,10 @@ export function App() {
     setTasks((l) => l.map((x) => (x.id === id ? { ...x, seen: { ...(x.seen ?? {}), [who]: unread ? -1 : Date.now() } } : x)));
     void api.setSeen(id, unread).catch(() => {});
   }, []);
+  // Which task is open, for whoever watches from the page (the welcome tour's coach in the demo, web/PracticeCoach.tsx).
+  useEffect(() => {
+    window.dispatchEvent(new CustomEvent(OPEN_TASK_EVENT, { detail: task?.id ?? null }));
+  }, [task?.id]);
   // The open task's news is seen as soon as it shows (unless the person just marked it unread).
   const keepUnreadRef = useRef<string | null>(null);
   const openUnread = !!task && isUnread(task, pinWho());
