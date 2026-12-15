@@ -59,6 +59,7 @@ export const DE_SERVER: Record<string, string> = {
   'Made a visual: {title}': 'Grafik erstellt: {title}',
   'Opened {host} in the browser': '{host} im Browser geöffnet',
   'Opened {host} in the preview': '{host} in der Vorschau geöffnet',
+  'Opened {host} in the local browser': '{host} im lokalen Browser geöffnet',
   'Closed “{question}”: {reason}': '„{question}“ geschlossen: {reason}',
 
   // Activity rows: places, accounts and providers (server/runner.ts, server/tools.ts)
@@ -87,11 +88,16 @@ export const DE_SERVER: Record<string, string> = {
   'Moved from {from} to {to}: {name} has room': 'Von {from} zu {to} verschoben: {name} hat Platz',
   'Moved from {from} to {to}: {name} has room; back to {home} when it has room': 'Von {from} zu {to} verschoben: {name} hat Platz; zurück zu {home}, sobald dort Platz ist',
   'Back on {provider}: it has room again': 'Wieder auf {provider}: dort ist wieder Platz',
+  'Automatic: {provider} · {model} · {effort} · {reason}': 'Automatisch: {provider} · {model} · {effort} · {reason}',
+  'Automatic: moved up to {provider} · {model} · {effort} · {reason}': 'Automatisch: hochgestuft auf {provider} · {model} · {effort} · {reason}',
   'Automatic: {provider} · {model} · {reason}': 'Automatisch: {provider} · {model} · {reason}',
   'Automatic: moved up to {provider} · {model} · {reason}': 'Automatisch: hochgestuft auf {provider} · {model} · {reason}',
   'Quality mode runs every task on the strong model.': 'Der Qualitätsmodus lässt jede Aufgabe auf dem starken Modell laufen.',
   'The router did not answer in time, so the task runs on the strong model.': 'Der Router hat nicht rechtzeitig geantwortet, deshalb läuft die Aufgabe auf dem starken Modell.',
   'The router gave no answer, so the task runs on the strong model.': 'Der Router hat nicht geantwortet, deshalb läuft die Aufgabe auf dem starken Modell.',
+  'The router gave no clear answer, so the task runs on the strong model.': 'Der Router hat keine klare Antwort gegeben, deshalb läuft die Aufgabe auf dem starken Modell.',
+  'The router gave no clear answer; Economy runs it on the fast model.': 'Der Router hat keine klare Antwort gegeben; Sparsam führt sie auf dem schnellen Modell aus.',
+  'The router gave no clear answer; Quality runs it at high effort.': 'Der Router hat keine klare Antwort gegeben; Qualität führt sie mit hohem Aufwand aus.',
 
   // Activity rows: schedules, Bots, handovers (server/routes/tasks.ts, server/addjob.ts, server/handover.ts)
   'Scheduled {cron}, next run {when}': '{cron} geplant, nächster Lauf {when}',
@@ -255,7 +261,7 @@ export const DE_SERVER: Record<string, string> = {
   // Place names and provider statuses (server/places.ts, server/mode.ts, server/providers.ts)
   'This computer': 'Dieser Computer',
   // The server's default name (server/servername.ts).
-  'Server by {name}': 'Server von {name}',
+  "{name}'s server": '{name}s Server',
   'Your server': 'Dein Server',
   'This Mac': 'Dieser Mac',
   'Claude account': 'Claude-Konto',
@@ -360,6 +366,12 @@ export const DE_SERVER: Record<string, string> = {
   'Change in 1Password?': 'Änderung in 1Password?',
   'Pay on {sites}?': 'Auf {sites} bezahlen?',
   'Login for {sites}?': 'Login für {sites}?',
+  'Use {sites}?': '{sites} nutzen?',
+  // The push of a waiting decision stack (server/push.ts) and the end of a connector request's body (server/tools.ts)
+  '1 decision waits: {title}': '1 Entscheidung wartet: {title}',
+  '{n} decisions wait: {title}': '{n} Entscheidungen warten: {title}',
+  '{text} · read only, {n} min': '{text} · nur lesen, {n} Min.',
+  '{text} · read and write, {n} min': '{text} · lesen und schreiben, {n} Min.',
   'SMS code for {site}?': 'SMS-Code für {site}?',
   // The same approval again on the iPhone (routes/sitelogins.ts, ask-phone)
   'Connector access?': 'Zugriff auf Connector?',

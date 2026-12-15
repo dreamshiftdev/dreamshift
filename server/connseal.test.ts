@@ -238,6 +238,9 @@ test('approve on the phone: it refreshes the sign-in itself, the server and the 
   const done = sl.getLoginGrant(lg.id)!;
   assert.equal(done.endedBy, 'used');
   assert.deepEqual(provider.refreshed, [`${TOKEN}-refresh`], 'refreshed once, on the device');
+  assert.deepEqual(v.connectorResults('ann', done.id), [{ name: 'gmail', mode: 'read', state: 'active' }]);
+  assert.deepEqual(v.connectorResults('bea', done.id), []);
+  assert.deepEqual(v.connectorResults('ann', 'unrelated'), []);
   const r = await call;
   assert.equal(r.result?.content[0].text, 'ran');
   assert.equal(v.getGrant(g.id)!.state, 'active');
@@ -483,7 +486,10 @@ test('unsealable "Asks you" connector (e.g. github) approves on the computer (To
   assert.equal(ask.items[0].title, 'github (read only)');
 
   // Wrong token is rejected even though no secret item value is read.
-  await sl.approveLogin('ann', lg.id, { [lg.vaults[0]]: 'not-the-real-vault-token-at-all' }, lg.rev);
+  const failed = await sl.approveLogin('ann', lg.id, { [lg.vaults[0]]: 'not-the-real-vault-token-at-all' }, lg.rev);
+  assert.equal(failed.state, 'ended');
+  assert.equal(failed.endedBy, 'error');
+  assert.deepEqual(v.connectorResults('ann', failed.id), [{ name: 'github', mode: 'read', state: 'ended' }]);
   assert.equal(v.getGrant(g.id)!.state, 'ended');
   assert.equal(v.getGrant(g.id)!.endedBy, 'error');
 

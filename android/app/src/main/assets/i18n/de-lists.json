@@ -220,7 +220,6 @@
   "Protected: your private accounts, website logins and SMS codes. Nothing reaches them without your fingerprint or face.": "Geschützt: deine privaten Konten, Website-Logins und SMS-Codes. Nichts erreicht sie ohne deinen Fingerabdruck oder dein Gesicht.",
   "Put another account first for new tasks; tasks that wait on a usage limit go on with it": "Ein anderes Konto für neue Aufgaben an die erste Stelle setzen; Aufgaben, die an einem Nutzungslimit warten, machen damit weiter",
   "Questions": "Fragen",
-  "Quick link": "Schnelllink",
   "Ready": "Bereit",
   "Refused": "Abgelehnt",
   "Remind 1h": "In 1 h erinnern",
@@ -433,5 +432,13 @@
   "Bots": "Bots",
   "Scheduled": "Geplant",
   "Ended Bots": "Beendete Bots",
-  "No Bots yet.": "Noch keine Bots."
+  "No Bots yet.": "Noch keine Bots.",
+  "Advanced to-dos: board, status, priority": "Erweiterte To-dos: Board, Status, Priorität",
+  "Simple checklist": "Einfache Checkliste",
+  "Mark as not done": "Als nicht erledigt markieren",
+  "Mark as done": "Als erledigt markieren",
+  "Simple": "Einfach",
+  "To-do style": "To-do-Stil",
+  "Simple: a plain checklist by due date. Advanced: like Linear, with a board, status, priority and tags. Your own setting, on all your devices": "Einfach: eine schlichte Checkliste nach Fälligkeit. Erweitert: wie Linear, mit Board, Status, Priorität und Tags. Deine eigene Einstellung, auf allen deinen Geräten",
+  "A new task does this to-do and ticks it when done.": "Eine neue Aufgabe erledigt dieses To-do und hakt es ab, wenn sie fertig ist."
 }

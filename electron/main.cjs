@@ -227,14 +227,14 @@ function openInBrowser(url) {
   shell.openExternal(url).catch((err) => console.log('[link] could not open', url, err.message));
 }
 
-// Artifact preview: the page shows claude.ai artifacts in a <webview> with its own persistent session.
+// Local browser (artifacts): the page shows claude.ai artifacts in a <webview> with its own persistent session.
 // Only claude.ai pages, pages on this computer (localhost, 127.0.0.1), on the tailnet (*.ts.net) and the Taskdesk
 // network's share links on the app's own proxy (`http://<id>.share.localhost:<port>`) may load there, without Node and
 // without a preload. The same rule as PREVIEW_OK in web/links.ts (web/netlinks.test.ts checks it).
 const ARTIFACT_PARTITION = 'persist:claude';
 const WEBVIEW_OK =
   /^(https:\/\/((?:[\w-]+\.)*claude\.ai|(?:[\w-]+\.)*claude\.site|[\w-]+\.[\w-]+\.ts\.net)(:\d+)?|https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?|http:\/\/[a-f0-9]{12,32}\.share\.localhost(:\d+)?)(\/|$)/;
-// The preview's "Preview" choice for any other site (web/links.ts `openLinkAs` 'app'): a session of its own, apart from
+// The "Local browser (integrated)" choice for any other site (web/links.ts `openLinkAs` 'app'): a session of its own, apart from
 // the claude.ai one, so an outside page never sees the claude.ai sign-in. Any http(s) page may load there, like a tab
 // in a browser; still without Node and without a preload.
 const WEB_PARTITION = 'persist:web';
@@ -780,6 +780,17 @@ ipcMain.handle('dictation:toggle', (e) => {
   dict.toggle('taskdesk'); // the mic button in the page: the text goes into the page, also when the window was not active
   return true;
 });
+// The reply box's recording pill (the same one as the mic): ✓ ends the hold, × deletes it.
+ipcMain.handle('dictation:stop', (e) => {
+  if (!fromTaskdesk(e)) throw new Error('not allowed');
+  dict?.stop();
+  return true;
+});
+ipcMain.handle('dictation:cancel', (e) => {
+  if (!fromTaskdesk(e)) throw new Error('not allowed');
+  dict?.cancel();
+  return true;
+});
 
 // Settings › Voice › "On this Mac: Apple Speech" (applespeech.cjs): this Mac makes the text of a dictation, also when
 // the app shows a server.
@@ -820,6 +831,20 @@ ipcMain.handle('speech:apple-live-stop', async (e, id) => {
   if (!fromTaskdesk(e)) throw new Error('not allowed');
   await dict?.appleLiveStop?.(typeof id === 'number' ? id : undefined);
   return true;
+});
+
+// Settings › Voice › Shortcuts (dictation.cjs): the hold-to-talk and hands-free keys of this computer.
+ipcMain.handle('dictation:shortcuts', (e) => {
+  if (!fromTaskdesk(e)) throw new Error('not allowed');
+  return dict ? dict.shortcuts() : null;
+});
+ipcMain.handle('dictation:set-shortcuts', (e, patch) => {
+  if (!fromTaskdesk(e)) throw new Error('not allowed');
+  return dict ? dict.setShortcuts(patch && typeof patch === 'object' ? patch : {}) : false;
+});
+ipcMain.handle('dictation:learn', (e) => {
+  if (!fromTaskdesk(e)) throw new Error('not allowed');
+  return dict ? dict.learnKey() : null;
 });
 
 ipcMain.handle('speech:mics', (e, order) => {
@@ -898,11 +923,12 @@ let ownPage = '';
 const onOwnPage = () => {
   if (!win || !ownPage) return false;
   const here = win.webContents.getURL();
-  return here === ownPage || (here.startsWith('data:') && showingOffline);
+  // The demo page changes its own address as it runs (the app drops ?task=): any page of the app's own copy counts.
+  return here === ownPage || (here.startsWith('data:') && showingOffline) || (demoOpen && appPage.isAppPage(here));
 };
 
 function showOffline(state) {
-  if (!win || setupOpen) return;
+  if (!win || setupOpen || demoOpen) return;
   // No server set yet (Windows): the tour's "Where" screen of the app's own (START_PAGE). The plain start page stays for
   // File › Server › Add Server… (it has Cancel) and for an error to show.
   if (START_PAGE && state.kind === 'noservice' && !state.cancel && !state.failed) {
@@ -913,7 +939,7 @@ function showOffline(state) {
     return;
   }
   // Taskdesk Cloud (hosted) next to "Set up a new server": only on the edge channel (cloudsignin.cjs available).
-  state = { ...state, setupLabel: readSetup() ? L('Back to your server setup') : L('Set up a new server'), cloud: cloudOn() };
+  state = { ...state, setupLabel: readSetup() ? L('Back to your server setup') : L('Set up a new server'), cloud: cloudOn(), demo: !!demoUrl() };
   if (showingOffline && win.webContents.getURL().startsWith('data:')) {
     win.webContents.executeJavaScript(`window.tdState && window.tdState(${JSON.stringify(state)})`).catch(() => {});
     return;
@@ -925,7 +951,7 @@ function showOffline(state) {
 
 function scheduleRetry(reason) {
   clearTimeout(retryTimer);
-  if (setupOpen) return; // the server wizard stays until the person leaves it
+  if (setupOpen || demoOpen) return; // the server wizard and the demo stay until the person leaves them
   const wait = connect.backoff(attempt);
   attempt += 1;
   showOffline(connect.pageState({ url: URL, reason, nextAt: Date.now() + wait, attempt, mac: MAC, selfService: SELF_SERVICE, privateSide: Boolean(PRIVATE_URL), mesh: MESH }));
@@ -1130,6 +1156,7 @@ async function stopMeshAndWait() {
 let joining = false;
 async function joinServer(code) {
   if (!win || joining) return;
+  demoOpen = false; // an invite link opened during the demo: joining shows its own pages
   let j;
   // The app had a server to go back to (File › Server › Add Server…, or an invite link while the server's page was open): the
   // page that says why a join failed keeps Cancel (and Esc), which loads that server again (#1112).
@@ -1332,6 +1359,7 @@ function watchNetwork() {
 
 // The start page's "Connect" (Windows, Linux): save the address and start the app again on it.
 function setServer(url) {
+  demoOpen = false;
   let value = '';
   try {
     value = (new globalThis.URL(url).searchParams.get('url') || '').trim();
@@ -1393,6 +1421,8 @@ function createWindow() {
       else if (action === 'server') setServer(url);
       else if (action === 'change') changeServer();
       else if (action === 'local') openPrivate();
+      else if (action === 'demo') openDemo();
+      else if (action === 'leave-demo') leaveDemo();
       else console.log('[setup] ignored a start page action from a page that is not the app’s own');
       return;
     }
@@ -1602,7 +1632,7 @@ function stopPageWatch() {
 function watchPage() {
   stopPageWatch();
   // The server wizard (where.html of the server) is no app page that has to reach the tasks.
-  if (!win || setupOpen || !sameOrigin(win.webContents.getURL())) return;
+  if (!win || setupOpen || demoOpen || !sameOrigin(win.webContents.getURL())) return;
   const since = Date.now();
   let asking = false;
   pageWatch = setInterval(async () => {
@@ -1646,8 +1676,63 @@ function sendUpdate(p) {
   updProgress = { ...p, at: Date.now() };
   if (UPDATE_ENDS.includes(p.phase)) updManual = false;
   win?.webContents.send('update:progress', updProgress);
+  // The server hears each step too, so the person's phone and the web follow an update of this computer
+  // (server/computerupdate.ts): on Windows and Linux through this app's end of the computer channel, on the Mac app
+  // that carries the service through the progress file its service reads (server/macagent.ts progressHere).
+  computer?.updateProgress?.(updProgress);
+  if (MAC && BUNDLE) writeProgressFile(updProgress);
 }
 const PROGRESS_FILE = path.join(os.homedir(), '.taskdesk', 'update-progress.json');
+function writeProgressFile(p) {
+  try {
+    const keep = Object.fromEntries(['where', 'phase', 'percent', 'received', 'total', 'version', 'message'].filter((k) => p[k] !== undefined).map((k) => [k, p[k]]));
+    fs.mkdirSync(path.dirname(PROGRESS_FILE), { recursive: true });
+    fs.writeFileSync(`${PROGRESS_FILE}.tmp`, JSON.stringify({ ...keep, at: Math.round(p.at / 1000) }));
+    fs.renameSync(`${PROGRESS_FILE}.tmp`, PROGRESS_FILE);
+  } catch {}
+}
+// Update now asked from the person's phone or the web (server/computerupdate.ts). The Mac app that carries the service:
+// its service leaves a request file (server/macagent.ts updateHere), taken here every 2 s.
+const REQUEST_FILE = path.join(os.homedir(), '.taskdesk', 'update-request.json');
+function watchUpdateRequests() {
+  // Started again after an update's restart: that update is done (its last step said "restarting").
+  try {
+    const last = JSON.parse(fs.readFileSync(PROGRESS_FILE, 'utf8'));
+    if (last?.phase === 'restarting' && Date.now() / 1000 - Number(last.at) < 30 * 60) writeProgressFile({ where: last.where, phase: 'ready', version: app.getVersion(), at: Date.now() });
+  } catch {}
+  setInterval(() => {
+    let at = 0;
+    try {
+      at = Number(JSON.parse(fs.readFileSync(REQUEST_FILE, 'utf8'))?.at) || 0;
+      fs.rmSync(REQUEST_FILE, { force: true });
+    } catch {
+      return;
+    }
+    if (Date.now() - at < 60_000) {
+      console.log('[update] Update now, asked from another device');
+      remoteUpdate().then((r) => console.log('[update] answered', r));
+    }
+  }, 2_000).unref?.();
+}
+/**
+ * The same update as Update Now here, for a request from another device: without opening a page on this computer. A
+ * Linux .deb or .rpm belongs to the system's package manager (`package`). A downloaded version restarts the app at once,
+ * so the answer goes out first and the restart follows.
+ */
+function remoteUpdate() {
+  if (LINUX && LINUX_KIND !== 'appimage') return Promise.resolve(upd ? 'package' : 'off');
+  if (!upd) return Promise.resolve('off');
+  if (upd.state() === 'ready') {
+    setTimeout(() => updateNow(), 1500);
+    return Promise.resolve('restarting');
+  }
+  return new Promise((resolve) => updateNow(resolve));
+}
+/** Whether a newer version is out, as the updater knows it (null: it cannot say yet). */
+function updateAvailable() {
+  const s = upd?.state();
+  return s === 'ready' || s === 'available' || s === 'downloading' ? true : s === 'latest' ? false : null;
+}
 /** update-mac.sh's progress file as a step, else null (an odd file, or one older than `since`, ms). */
 function readMacProgress(since) {
   let raw;
@@ -1924,6 +2009,8 @@ function startComputer() {
     headers: meshHeaders,
     // Settings › Maintenance › Update settings on the web or the phone: this app's own channel, picked by the person.
     channel: { get: () => ownChannel.now(), set: (c) => updater.setUpdateChannel(c) },
+    // Settings › Maintenance › Your computers › Update now on the web or the phone: this app's own update.
+    update: { now: remoteUpdate, feed: () => updProgress, available: updateAvailable },
     // The Chrome relay's port on the Taskdesk network: the phone app makes a connect code for this Chrome with it.
     chromePort: () => relayPort,
     log: (...a) => console.log('[computer]', ...a),
@@ -2062,7 +2149,7 @@ function menu() {
       label: L('View'),
       submenu: [
         item('Details Panel', 'panel', 'Cmd+\\'),
-        item('Preview', 'artifact', 'V', true),
+        item('Local Browser', 'artifact', 'V', true),
         { label: L('Dictation'), submenu: dict ? dict.menu() : [] },
         { type: 'separator' },
         role('reload', 'Reload'),
@@ -2290,6 +2377,7 @@ function keepServiceLoaded() {
 // page with the invite link field, the current address filled in, and a Cancel back to it.
 function changeServer() {
   if (!win) return;
+  demoOpen = false;
   closeCloudPage();
   clearTimeout(retryTimer);
   retryTimer = null;
@@ -2739,6 +2827,7 @@ function wizardPage(url) {
 }
 function openWizard(opts) {
   if (!win) return;
+  demoOpen = false;
   closeCloudPage();
   clearTimeout(retryTimer);
   retryTimer = null;
@@ -2758,6 +2847,36 @@ function openNewServer() {
     return openWizard({ at: 'progress' });
   }
   openWizard({ at: 'host' });
+}
+// The demo (web/demo.html): the app with the sample tasks of web/demo.json, answered in the page, so Taskdesk can be
+// tried before there is a server; nothing leaves this computer. The start page's and the welcome tour's first
+// screen's "Try the demo" (D) open it from the app's own copy of the web UI; its "Leave the demo" (⇧⌘L) comes back
+// here. Without that copy (the Mac app install.sh builds, which always have the service) the start page offers none.
+let demoOpen = false;
+function demoUrl() {
+  return WEB_DIR && fs.existsSync(path.join(WEB_DIR, 'demo.html')) ? `${appPage.ORIGIN}/demo.html?app=1` : '';
+}
+function openDemo() {
+  const url = demoUrl();
+  if (!win || !url) return;
+  closeCloudPage();
+  clearTimeout(retryTimer);
+  retryTimer = null;
+  stopWatchStart();
+  stopPageWatch();
+  setupOpen = false;
+  demoOpen = true;
+  showingOffline = false;
+  ownPage = url;
+  win.loadURL(url).catch(() => {});
+}
+/** "Leave the demo": back to what the window showed before (the start page, or the server once there is one). */
+function leaveDemo() {
+  if (!demoOpen) return;
+  demoOpen = false;
+  showingOffline = false;
+  attempt = 0;
+  void load();
 }
 /** The wizard's Cancel (setup:leave): back to the server (or the start page). The setup being watched goes on. */
 function leaveWizard() {
@@ -3286,6 +3405,7 @@ app.whenReady().then(async () => {
       },
     });
     menu();
+    if (MAC && BUNDLE) watchUpdateRequests();
     // Started by TaskdeskSetup.exe over an installed Taskdesk (see second-instance above).
     if (updater.wantsUpdateNow(process.argv)) updateNow();
   }

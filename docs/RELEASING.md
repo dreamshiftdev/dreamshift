@@ -122,7 +122,7 @@ The server uses these build numbers to report the phone's channel.
 
 | Channel | Service (Mac, server) | iPhone | Android | Desktop app (Mac, Windows, Linux) |
 | --- | --- | --- | --- | --- |
-| `edge` | every merge to `master` | every build (`testflight.yml`, tag `ios-b<build>`) in the internal TestFlight group "Team" | every build (`android-release.yml`, tag `android-b<versionCode>`; `android-v<versionName>` before #1008) on Play internal testing | every build (`desktop-release.yml`, build tag `desktop-v<version>`; its files on the rolling pre-release `desktop-edge`) |
+| `edge` | every merge to `master` (the phone apps: the newest merge, built once an hour) | every build (`testflight.yml`, tag `ios-b<build>`) in the internal TestFlight group "Team" | every build (`android-release.yml`, tag `android-b<versionCode>`; `android-v<versionName>` before #1008) on Play internal testing | every build (`desktop-release.yml`, build tag `desktop-v<version>`; its files on the rolling pre-release `desktop-edge`) |
 | `beta` | tag `vX.Y.Z-beta.N` | the external TestFlight group "Public Beta" (public link https://testflight.apple.com/join/5MjGPRa6), after Apple's beta review | Play open testing, track `beta` (opt in: https://play.google.com/apps/testing/dev.taskdesk.mobile), after Google's review | the files on the beta's release `vX.Y.Z-beta.N` (and the fixed "Beta" links on `desktop-beta`) |
 | `stable` | tag `vX.Y.Z` | the App Store | Play production | the files on the release `vX.Y.Z`, the download links (release `desktop`) and the apt/dnf repositories |
 
@@ -451,6 +451,14 @@ every Mach-O file inside, also those of the service: `runtime/bin/node`, node-pt
 sharp's `.node` and dylibs, `bin/taskdesk-guard` and `bin/taskdesk-logins` (Touch ID), and `taskdesk-net` and
 `taskdesk-fn` in `Contents/Resources/app/electron`, each with `electron/entitlements.mac.plist`.
 
+**The public docs.** https://taskdesk.dev/docs/ is part of every release, with nothing to run: the website's deploy
+(repository `taskdeskdev/website`, every 10 minutes) builds `/docs/` from the newest stable tag `vX.Y.Z` of this repository
+and `/docs/beta/` from the newest beta tag `vX.Y.Z-beta.N` while it is newer than the stable one (`scripts/docs-release.sh`
+there, from `docs/` and `kit/docs/` at the tag). So a doc change goes live with the next beta (beta docs) and the next
+stable release (stable docs), not on merge. Which files are public is `docs-published.txt` in the website repository: a
+page whose source is renamed or removed here must be changed there in the same week, or the docs build fails and the
+site keeps its committed copy.
+
 **Linux package repositories.** The publish job also signs: every .rpm (`rpmsign`), `SHA256SUMS` (`SHA256SUMS.asc`),
 apt's index and dnf's `repomd.xml`, all with one GPG key (`scripts/linux-repo.mjs`). apt's flat repository index
 (`InRelease`, `Release`, `Release.gpg`, `Packages`, `Packages.gz`) goes onto the release `desktop`, InRelease last;
@@ -568,7 +576,7 @@ Secrets the workflows need live in the environment `testflight` (deployments fro
 
 - From the maintainers: a branch of this repository, squash-merged when the required checks pass (`kit/hooks/merge-needs-green.mjs` guards agents' merges). Deploy right after (CLAUDE.md, "Develop").
 - From contributors (forks): review the diff, then squash-merge. Fork pull requests run CI on GitHub's runners without any secret.
-- iPhone app: a merge that changes `ios/` starts `.github/workflows/testflight.yml`, which uploads the build to TestFlight (the `edge` channel). Android: a merge that changes `android/` or `mesh/` starts `.github/workflows/android-release.yml` (Play internal testing).
+- iPhone app: the hourly run of `.github/workflows/testflight.yml` uploads the newest merged change to `ios/` to TestFlight (the `edge` channel; by hand it builds at once). Android: the hourly run of `.github/workflows/android-release.yml` releases a change to `android/` or `mesh/` to Play internal testing (also by hand at once).
 
 ## Licenses
 

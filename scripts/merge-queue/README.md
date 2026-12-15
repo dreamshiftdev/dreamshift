@@ -25,13 +25,18 @@ The team profile's `merge-needs-green` hook refuses a direct `gh pr merge` (and 
 
 ## Runs on master
 
-Every run that started finishes. The core CI (`ci.yml`'s core jobs, the scans, Android, the design audit) runs once
-per commit. The macOS and long jobs (iOS, the desktop app jobs, the Swift helpers) keep at most one running and one
+Every run that started finishes. The core CI (`ci.yml`'s core jobs, the scans) runs once per commit. The macOS and
+long jobs (iOS, Android, the design audit, the desktop app jobs, the Swift helpers) keep at most one running and one
 waiting run per branch: a waiting run of an older commit drops out when a newer one queues, since the newer run checks
-its code too. GitHub gives the whole organization 5 macOS runners at a time; one per commit piled up for hours.
-The TestFlight upload (`testflight.yml`) does the same in one group for all builds; GitHub also drops a macOS job that
-waited about an hour without a runner ("not acquired by Runner"), so an hourly run of the same workflow builds master's
-head when its newest app change has no `ios-b` tag yet (`scripts/testflight-decide.sh`).
+its code too. GitHub gives the whole organization 5 macOS runners at a time; one per commit piled up for hours. The
+Linux runners are shared too (about 20 jobs at a time): one Android build and one design audit per merge kept the
+core checks of PRs waiting, so the design audit runs every 3 hours instead (and skips itself when the web UI did not
+change), and by hand when someone needs it.
+TestFlight (`testflight.yml`) and Android releases (`android-release.yml`) check master once an hour and build
+the newest change when needed. Both can also be started by hand and serialize uploads without replacing waiting
+requests. The TestFlight decision also retries when GitHub drops a run that never got a macOS runner
+(`scripts/testflight-decide.sh`). The iOS simulator workflow (`ios.yml`) checks master hourly and skips hours
+without changes to app inputs.
 
 ## Emergency
 

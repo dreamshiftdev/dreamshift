@@ -12,8 +12,8 @@ import { DE_SERVER } from './de/server.ts';
 type Lang = 'en' | 'de';
 
 /** The placeholders whose value is itself a server text (or a list of them, "a, b"), translated again. A place can be
- *  the server's default name ("Server by Alex", server/servername.ts). */
-const DEEP = new Set(['place', 'reason', 'why', 'text', 'what', 'scopes', 'status', 'priority', 'connector']);
+ *  the server's default name ("Alex's server", server/servername.ts). */
+const DEEP = new Set(['place', 'reason', 'why', 'text', 'what', 'scopes', 'status', 'priority', 'connector', 'effort']);
 
 type Template = { key: string; re: RegExp; names: string[] };
 
