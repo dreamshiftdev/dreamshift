@@ -9,6 +9,8 @@ interface PeopleTask {
     val botManager: String?
     /** Who a Bot's cards ask: "manager" (default) or "team". */
     val botNotify: String?
+    /** Who a handover waits for (web/takeover.ts offeredToMe), null when none waits. */
+    val offeredTo: String? get() = null
 }
 
 /** Who the phone acts as (GET /api/me). Single-user Taskdesk: [SINGLE], where every task is mine. */
@@ -70,7 +72,8 @@ object TeamRule {
         where T : PeopleTask, T : ViewTask {
         if (!v.shared || who == Who.ALL) return tasks
         val p = v.person!!
-        return tasks.filter { if (it.isBot && ViewRule.viewOf(it, now) == View.INPUT) needsPerson(it, p) else isMine(it, v) }
+        // A handover offered to me shows in Mine too: the task is still its old owner's until I take it over.
+        return tasks.filter { it.offeredTo == p || if (it.isBot && ViewRule.viewOf(it, now) == View.INPUT) needsPerson(it, p) else isMine(it, v) }
     }
 
     /** The tasks in Needs you that wait for me: the badge on the Tasks tab (server push.ts badge count). */

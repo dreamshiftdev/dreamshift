@@ -63,6 +63,13 @@ object Cards {
      */
     fun proposalShown(p: Proposal?, me: String?): Boolean = p?.kind != "takeover" || (me != null && p.to == me)
 
+    /**
+     * A handover offered to `me` that waits for their answer (web/takeover.ts `offeredToMe`, the `offered` cases of
+     * web/takeover.cases.json): it heads my list, above the pins, with its own mark.
+     */
+    fun offeredToMe(o: dev.taskdesk.mobile.api.TaskItem.OwnerOffer?, status: String?, me: String?): Boolean =
+        me != null && o != null && o.to == me && o.taken != true && status != "archived"
+
     /** The open cards. `live`: the task is not archived (an archived task has none). `me`: the viewer's person id
      *  (null on a single-user Taskdesk): a takeover offer for someone else is never this person's card. */
     fun dockOf(events: List<ChatEvent>, live: Boolean, me: String? = null): Dock {
