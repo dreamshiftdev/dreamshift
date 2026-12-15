@@ -37,7 +37,7 @@ import { readableConnectorError } from './vaulterrors.ts';
 import { kitText } from './kit.ts';
 import { isSealed } from './sealed.ts';
 import { deleteItem, isOwnVault, itemView, phoneVaultsOf, putSealedItem, resealForPhone, restoreItem, setLevel, setKeepMac, macKeepNeeds } from './pwstore.ts';
-import { macSignedKey, failLogin, retryLogin, approveLogin, checkFreeToken, checkOneVault, phoneKeyOf, slugOf, vaultsOf, denyLogin, endLogin, macKeyOf, notePairing, phoneView, putVault, removeMacKey, removeVault, setMacKey, setPhoneKey, setPhoneList, setPhoneToken, vaultInfo } from './sitelogins.ts';
+import { macSignedKey, failLogin, retryLogin, approveLogin, answerRemint, claimLogin, checkFreeToken, checkOneVault, phoneKeyOf, slugOf, vaultsOf, denyLogin, endLogin, macKeyOf, notePairing, phoneView, putVault, removeMacKey, removeVault, setMacKey, setPhoneKey, setPhoneList, setPhoneToken, vaultInfo } from './sitelogins.ts';
 import { dismissAllOnMac } from './loginsonmac.ts';
 /** The channel id of the person's default computer (the one the phone pairs with), or null. */
 const defaultNode = (person: string | null) => {
@@ -767,6 +767,13 @@ export async function vaultRoute(ctx: Ctx, req: http.IncomingMessage, res: http.
       }
       if (parts.length === 5 && parts[4] === 'approve') return json(res, 200, { grant: await approveOnPhone(person, parts[3], body as Record<string, unknown>) });
       if (parts.length === 5 && parts[4] === 'deny') return json(res, 200, { grant: denyLogin(person, parts[3]) });
+      // A sealed connector's sign-in (docs/security-model.md "Connector sign-ins: the device mints the access token"):
+      // the claim after Face ID, before the phone refreshes; later in the approval a refresh the server asked for.
+      if (parts.length === 5 && parts[4] === 'claim') {
+        const g = claimLogin(person, parts[3], body.rev, 'phone', 'phone');
+        return json(res, 200, { grant: { id: g.id, state: g.state } });
+      }
+      if (parts.length === 5 && parts[4] === 'minted') return json(res, 200, { ok: answerRemint(person, parts[3], 'phone', body) });
       // Face ID passed but the phone could not do it (1Password, the network, the app): ended with why, never denied.
       if (parts.length === 5 && parts[4] === 'fail') {
         const g = failLogin(person, parts[3], body.error, 'phone');
