@@ -320,6 +320,24 @@ extension Store {
         }
     }
 
+    /// The live task an agent does this to-do in: in the list and not archived.
+    func agentTask(of i: Issue) -> TaskItem? { i.agentTask.flatMap { task($0) }.flatMap { $0.status == "archived" ? nil : $0 } }
+
+    /// "Let an agent do it" (web/Todos.tsx): a new task does the to-do and ticks it when done; the to-do stays the
+    /// person's. `note`: changed notes along with it. Returns the new task's id to open.
+    func handIssueToAgent(_ i: Issue, note: String? = nil) async -> String? {
+        guard let api else { return nil }
+        do {
+            let t = try await api.todoTask(["id": i.id], note: note)
+            await refresh()
+            return t.id
+        } catch {
+            notice = error.localizedDescription
+            await loadIssues()
+            return nil
+        }
+    }
+
     var issueGroups: [IssueGroup] { issueList?.groups ?? [] }
     func issueGroup(_ id: String?) -> IssueGroup? { issueGroups.first { $0.id == id } }
     func labelColor(_ name: String) -> Color { Color(personHex: issueList?.labels.first { $0.name == name }?.color ?? "") ?? Palette.inkFaint }
@@ -1000,7 +1018,10 @@ struct IssueEditor: View {
                             .padding(10)
                             .raisedCard()
                     }
-                    if let i = issue { fromPart(i) }
+                    if let i = issue {
+                        agentPart(i)
+                        fromPart(i)
+                    }
                 }
                 .padding(.horizontal, 20)
                 .padding(.top, 8)
@@ -1123,9 +1144,40 @@ struct IssueEditor: View {
         due = TodoRules.dayString(d)
     }
 
+    // MARK: Let an agent do it
+
+    /// An open to-do: "Let an agent do it" (a new task does it and ticks it when done), or the agent's task while one
+    /// works on it (web/Todos.tsx).
+    @ViewBuilder private func agentPart(_ i: Issue) -> some View {
+        if let agent = store.agentTask(of: i) {
+            actionRow("bubble.left.and.text.bubble.right", tr("Open the agent's task")) { dismiss(); openTask(agent.id) }
+                .raisedCard()
+                .padding(.top, 10)
+        } else if !IssueRules.closed(i) {
+            VStack(alignment: .leading, spacing: 8) {
+                actionRow("play", tr("Let an agent do it")) { Task { await handOff(i) } }
+                    .disabled(busy)
+                    .raisedCard()
+                Text(tr("A new task does this to-do and ticks it when done."))
+                    .font(.footnote).foregroundStyle(Palette.inkFaint)
+            }
+            .padding(.top, 10)
+        }
+    }
+
+    /// Hands it to a new task and opens that task. Changed notes go along (the web does the same).
+    private func handOff(_ i: Issue) async {
+        busy = true
+        defer { busy = false }
+        let changed = notes.trimmingCharacters(in: .whitespacesAndNewlines) != (i.notes ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let id = await store.handIssueToAgent(i, note: changed ? notes : nil) else { return }
+        dismiss()
+        openTask(id)
+    }
+
     // MARK: Where it came from
 
-    /// A done card's to-do: the chat it came from (to-dos are things people do: no agent is started from here).
+    /// A done card's to-do: the chat it came from.
     @ViewBuilder private func fromPart(_ i: Issue) -> some View {
         if let from = i.taskId.flatMap({ store.task($0) }) {
             actionRow("arrow.uturn.backward", tr("Open the chat it came from")) { dismiss(); openTask(from.id) }
