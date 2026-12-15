@@ -150,7 +150,7 @@ import { WORK_EVENT, type WorkEvent, type WorkTab } from "./WorkList.tsx";
 import { BotSettings, BotsBoard, BotsSide, BotTiles, companiesOf, unitsOf, TEMPLATES, type BotTemplate } from "./Bots.tsx";
 import { archivedBots, botsBehind } from "./botlist.ts";
 import type { BuildExtra } from "./HireBot.tsx";
-import { Badge, Button, CloseX, Dot, Empty, IconButton, Segmented, SkeletonRows, Kbd } from "./ui.tsx";
+import { Badge, Button, CloseX, Dot, Empty, IconButton, Notice, Segmented, SkeletonRows, Kbd } from "./ui.tsx";
 import { Input } from "./components/ui/input.tsx";
 import { FolderHead, MAX_FOLDER_DEPTH } from "./BotFolders.tsx";
 import { builderPrompt } from "./botdir.ts";
@@ -958,7 +958,9 @@ export function App() {
   useEffect(() => {
     if (!featuresLoaded || !routeFeature || routeFeatureOn) return;
     // Passwords and keys holds Keys too: opening the page to reach a key never turns Passwords on (its switch does).
-    if (routeFeature === "passwords") return;
+    // EXPERIMENTAL BETA — NOT READY TO USE: Inbox must never auto-enable on navigation (#/inbox, links, shortcuts);
+    // users must explicitly turn it on in Settings › App › Advanced.
+    if (routeFeature === "passwords" || routeFeature === "inbox") return;
     setFeature(routeFeature, true);
   }, [server, featuresLoaded, routeFeature, routeFeatureOn]); // eslint-disable-line react-hooks/exhaustive-deps
   // Multiplayer (people.json on a shared server): who I am and the other people. Single-user: nothing changes.
@@ -3250,6 +3252,7 @@ export function App() {
     setSide((cur) => !cur);
   }, [leaveListPage]);
   const showInbox = () => {
+    if (!inboxOn) return;
     (document.activeElement as HTMLElement | null)?.blur?.();
     setCreating(false);
     setBotsBoard(false);
@@ -4788,6 +4791,7 @@ export function App() {
         label: tr("Inbox: mail and chats"),
         group: "Tasks",
         keys: "G M",
+        when: inboxOn,
         run: () => showInbox(),
       },
       {
@@ -6438,6 +6442,8 @@ export function App() {
           return botsShown;
         case "whatsapp":
           return waOn;
+        case "inbox":
+          return inboxOn;
         case "electron-server":
           return inElectron && server;
         case "server-mode":
@@ -6450,7 +6456,7 @@ export function App() {
           return true;
       }
     },
-    [caps, server, mp, botsShown, waOn],
+    [caps, server, mp, botsShown, waOn, inboxOn],
   );
   // Where the keys are: the page, the open Settings section, New task, an open task. The keymap's `where` selectors
   // read these (keymap.data.ts), so a page's own key changes only there.
@@ -6646,7 +6652,7 @@ export function App() {
           setSettings("secrets");
           return;
         }
-        if (k === "m") {
+        if (k === "m" && inboxOn) {
           e.preventDefault();
           showInbox();
           return;
@@ -6963,7 +6969,7 @@ export function App() {
   // in Passwords and keys, the phone app in Environments. Each page has a back link to its section (`parent`).
   const loadRow = <SubpageRow label={tr("Load")} status={server ? tr("Is this server big enough for its agents?") : tr("Is this computer big enough for its agents?")} keys="G L" onOpen={() => setSettings("load")} />;
   const keysRow = <SubpageRow label={tr("Keys##api keys")} status={accessNeeds.secrets ? tr("{n} need you", { n: accessNeeds.secrets }) : tr("Keys for programs and connectors")} warn={accessNeeds.secrets > 0} keys="G K" onOpen={() => setSettings("secrets")} />;
-  // A module's switch (web/features.ts) sits on top of its own domain: Inbox in Sessions, Developer tools in App,
+  // A module's switch (web/features.ts) sits on top of its own domain: Inbox in App › Advanced, Developer tools in App,
   // Personal assistant in Chat apps, Passwords in Passwords and keys, Computer use in Your computer.
   const featureSwitch = (id: Feature) => {
     const f = FEATURES.find((x) => x.id === id)!;
@@ -6971,7 +6977,7 @@ export function App() {
     return (
       <SetSwitch
         label={tr(f.label)}
-        tip={`${tr(f.about)}. ${typeof featureSet[f.id] === "boolean" ? tr("Set by you") : featureUse[f.id] ? (f.id === "developer" ? tr("On by itself: a task ran in a git folder") : f.id === "computerUse" ? tr("On until you turn it off") : tr("On by itself: in use")) : f.id === "developer" ? tr("Off until a task runs in a git folder") : tr("Off until you use it")}`}
+        tip={`${tr(f.about)}. ${typeof featureSet[f.id] === "boolean" ? tr("Set by you") : featureUse[f.id] ? (f.id === "developer" ? tr("On by itself: a task ran in a git folder") : f.id === "computerUse" ? tr("On until you turn it off") : tr("On by itself: in use")) : f.id === "developer" ? tr("Off until a task runs in a git folder") : f.id === "inbox" ? tr("Off by default — turn on only to test") : tr("Off until you use it")}`}
         on={featOn(f.id)}
         onChange={(on) => setFeature(f.id, on)}
       />
@@ -7130,7 +7136,7 @@ export function App() {
           </>
         );
       case "behavior":
-        // Sessions: what the list shows, what counts as Needs you, how new tasks start, the Inbox, bringing sessions in.
+        // Sessions: what the list shows, what counts as Needs you, how new tasks start, bringing sessions in.
         return (
           <>
             <SetTitle title={tr("Chats")} />
@@ -7167,10 +7173,6 @@ export function App() {
               <SetSwitch label={tr("Follow-ups in the same chat")} tip={tr("Agents keep follow-ups in the current chat and skip split proposals")} on={sameTask} onChange={toggleSameTask} />
               <SetSwitch label={tr("Chat names in the app's language")} tip={tr("New chats get their name and summary in the app's language; off: in the language the chat is written in")} on={namesInAppLang} onChange={toggleNamesInAppLang} />
             </SetGroup>
-            <SetGroup title={tr("Inbox")}>
-              {featureSwitch("inbox")}
-              {inboxOn && <UndoSendRow />}
-            </SetGroup>
             <SetGroup title={tr("Bring in chats")} note={tr("Your Claude Code, Codex and Antigravity sessions from outside Taskdesk, on {here} and your paired computer. Taskdesk keeps each conversation with its session.", { here: tr(here()) })}>
               <ImportSessions />
             </SetGroup>
@@ -7189,7 +7191,7 @@ export function App() {
               <SetSwitch label={tr("Agents may use the clipboard")} tip={tr("An agent puts text you will paste (a command, a draft, an address) into the clipboard of the device you use: at once in the desktop app and the phone app, with a Copy button (⌥⇧C) in a browser; never passwords or codes; all your devices")} on={clipboardOn} onChange={toggleClipboard} />
             </SetGroup>
             <SetGroup title={tr("Sidebar")} note={tr("These switches control which rows can appear in the sidebar on this device.")}>
-              {SIDE_ROWS.map((row) => (
+              {SIDE_ROWS.filter((row) => row !== "inbox" || inboxOn).map((row) => (
                 <SetSwitch key={row} label={SIDE_ROW_NAME[row]} on={sideShown(row)} onChange={(on) => hideSideRow(row, !on)} />
               ))}
             </SetGroup>
@@ -7212,6 +7214,15 @@ export function App() {
                 </Button>
               </SetRow>
             </SetGroup>
+            {/* EXPERIMENTAL BETA — NOT READY TO USE: Inbox stays folded at the bottom of App. New users opt in here only. */}
+            <SetAdvanced>
+              <Notice tone="warn" className="set-inbox-beta">
+                <strong>{tr("Experimental beta — not ready to use.")}</strong>{" "}
+                {tr("Inbox is still in early development and not ready for everyday use. Turn it on only if you want to test an unfinished feature.")}
+              </Notice>
+              {featureSwitch("inbox")}
+              {inboxOn && <UndoSendRow />}
+            </SetAdvanced>
           </>
         );
       case "keybindings":
@@ -7516,15 +7527,15 @@ export function App() {
           </>
         );
       case "whatsapp":
-        return <WhatsAppPage onChanged={loadWa} flash={flash} />;
+        return <WhatsAppPage onChanged={loadWa} flash={flash} inboxOn={inboxOn} />;
       case "telegram":
-        return <MessengerPage id="telegram" onChanged={loadChat} flash={flash} />;
+        return <MessengerPage id="telegram" onChanged={loadChat} flash={flash} inboxOn={inboxOn} />;
       case "slack":
-        return <MessengerPage id="slack" onChanged={loadChat} flash={flash} />;
+        return <MessengerPage id="slack" onChanged={loadChat} flash={flash} inboxOn={inboxOn} />;
       case "discord":
-        return <MessengerPage id="discord" onChanged={loadChat} flash={flash} />;
+        return <MessengerPage id="discord" onChanged={loadChat} flash={flash} inboxOn={inboxOn} />;
       case "email":
-        return <MessengerPage id="email" onChanged={loadChat} flash={flash} />;
+        return <MessengerPage id="email" onChanged={loadChat} flash={flash} inboxOn={inboxOn} />;
       case "webhooks":
         return <WebhooksPane onFlash={flash} />;
       case "browser":
@@ -7816,6 +7827,13 @@ export function App() {
     <HireBot key={hire.start?.id ?? "new"} start={hire.start} companies={companyChoices} units={unitsOf(myBots)} onClose={() => setHire(null)} onBuild={buildBot} />
   ) : botEditTask ? (
     <BotSettings key={botEditTask.id} task={botEditTask} companies={companyChoices} units={unitsOf(myBots)} onClose={() => setBotEdit(null)} flash={flash} />
+  ) : inboxPage && !inboxOn ? (
+    featuresLoaded ? (
+      <Empty page icon={<I.tray />} title={tr("Inbox is turned off")}>
+        <p>{tr("Inbox is an experimental beta feature and is not ready to use. Turn it on in Settings › App › Advanced only if you want to test it.")}</p>
+        <Button onClick={() => { setSettings("app"); setSettingJump({ find: "Inbox", at: Date.now() }); }}>{tr("Open Settings")}</Button>
+      </Empty>
+    ) : null
   ) : inboxPage && !inboxThread ? (
     <InboxList
       data={inbox}
@@ -7833,6 +7851,13 @@ export function App() {
     }} />
   ) : flowsPage ? (
     <ScheduledPage {...taskPageProps} tasks={flowTasks} flash={flash} onNew={newScheduled} onBack={() => closePage("workflows")} />
+  ) : snippetsPage && !inboxOn ? (
+    featuresLoaded ? (
+      <Empty page icon={<I.tray />} title={tr("Inbox is turned off")}>
+        <p>{tr("Inbox is an experimental beta feature and is not ready to use. Turn it on in Settings › App › Advanced only if you want to test it.")}</p>
+        <Button onClick={() => { setSettings("app"); setSettingJump({ find: "Inbox", at: Date.now() }); }}>{tr("Open Settings")}</Button>
+      </Empty>
+    ) : null
   ) : snippetsPage ? (
     <SnippetsPage onBack={() => closePage("snippets")} flash={flash} />
   ) : designPage ? (
@@ -7907,7 +7932,7 @@ export function App() {
   const paletteExtra = (q: string): PaletteCommand[] => [...prTaskCommands(q), ...settingCommands(q)];
   // ⌘K in the Inbox (inboxcommands.ts): the commands for the selected conversation come first, each with its key.
   const paletteCommands = (): PaletteCommand[] =>
-    inboxPage ? [...inboxCommands(inboxSel()).map((c) => ({ id: `inbox:${c.act}`, label: c.label, group: tr("Inbox"), keys: c.keys, hint: c.hint })), ...commands] : commands;
+    inboxOn && inboxPage ? [...inboxCommands(inboxSel()).map((c) => ({ id: `inbox:${c.act}`, label: c.label, group: tr("Inbox"), keys: c.keys, hint: c.hint })), ...commands] : commands;
   // ⌘K's snippet commands (Snippets.tsx): insert and save go to the compose typed in last, new and manage open the page.
   const runSnippet = (what: string) => {
     if (what === "insert") return void (insertSnippetCommand() || flash(tr("Open a reply (R) or a new mail (C) first.")));
@@ -9130,9 +9155,9 @@ export function App() {
               </Button>
             </header>
           )}
-          <BotsBoard bots={myBots} archived={archivedBots(tasks, bots, mp ? myBot : undefined)} now={now} onOpen={openBot} onHire={(t) => setHire({ start: t })} onSettings={(id) => setBotEdit(id)} onAssistant={() => setSettings(assistantSection())} onManager={openInboxChannels} folderActions={{ folders: botFolders, add: addBotFolder, rename: renameBotFolder, remove: deleteBotFolder }} />          </>
+          <BotsBoard bots={inboxOn ? myBots : myBots.filter((b) => b.channel !== "inbox")} archived={archivedBots(tasks, bots, mp ? myBot : undefined)} now={now} onOpen={openBot} onHire={(t) => setHire({ start: t })} onSettings={(id) => setBotEdit(id)} onAssistant={() => setSettings(assistantSection())} onManager={inboxOn ? openInboxChannels : undefined} folderActions={{ folders: botFolders, add: addBotFolder, rename: renameBotFolder, remove: deleteBotFolder }} />          </>
 
-        ) : inboxThread && inbox && !task ? (
+        ) : inboxOn && inboxThread && inbox && !task ? (
           <div className={`ib-split ${inbox.threads.some((t) => t.id === inboxThread) ? "" : "solo"}`}>
             <InboxThreadPane id={inboxThread} data={inbox} now={now} flash={flash} onBack={() => go({ page: "inbox" }, true)} onOpen={(id) => go({ page: "inbox", thread: id }, true)} />
             {inbox.threads.some((t) => t.id === inboxThread) && (
@@ -9142,7 +9167,7 @@ export function App() {
             )}
           </div>
         ) : task ? (
-          taskThread && inbox ? (
+          inboxOn && taskThread && inbox ? (
             <div className="ib-split">
               <InboxThreadPane id={taskThread} data={inbox} now={now} flash={flash} inList={!inboxThread} onHide={!inboxThread && task ? () => hideInbox(task.id) : undefined} asking={!!task && task.status !== "archived" && dockOf(events[task.id] ?? [], true).asks.length > 0} onBack={() => go({ page: "inbox" }, true)} onOpen={(id) => go({ page: "inbox", thread: id }, true)} />
               <div className="ib-agent">{chatEl}</div>
@@ -9296,7 +9321,7 @@ export function App() {
             // A section of a module that is off (Passwords, a messenger): opening it turns the module on.
             const f = featureOfSection(id);
             const offered = id === "passwords" ? server : id === "whatsapp" ? waOn : id === "telegram" ? !!tg : id === "slack" ? !!sl : id === "discord" ? !!dc : id === "email" ? !!em : true;
-            if (f && offered && !featOn(f)) {
+            if (f && f !== "inbox" && offered && !featOn(f)) {
               setFeature(f, true);
               setSettings(id as SettingsId);
               return true;
@@ -9379,7 +9404,7 @@ export function App() {
           }}
         />
       )}
-      {inboxPage && inbox && <MailCompose sources={inbox.sources} filtered={keptInboxSource()} flash={flash} onSent={() => window.dispatchEvent(new Event(INBOX_EVENT))} />}
+      {inboxOn && inboxPage && inbox && <MailCompose sources={inbox.sources} filtered={keptInboxSource()} flash={flash} onSent={() => window.dispatchEvent(new Event(INBOX_EVENT))} />}
       {inboxOn && <SendingToast onOpen={openInboxThread} />}
       {palette && (
         <CommandPalette
