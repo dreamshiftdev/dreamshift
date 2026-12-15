@@ -46,7 +46,7 @@ export function openDoneOf(events: ChatEvent[]): DoneEv | null {
 }
 
 /** A person's message below an open card: it closes the card (server runner.ts `markAnswered`, any message, also a
- *  question with Q or a voice message whose transcript is not ready yet). The card goes off the screen at once, before
+ *  question the agent only answers or a voice message whose transcript is not ready yet). The card goes off the screen at once, before
  *  the service's copy says `answered`. Not an Explain, not Taskdesk's or an agent's messages, not a voice message in
  *  which nothing was said (the service gives it to nobody). */
 const closesCard = (e: ChatEvent): boolean => e.kind === 'user' && !e.hidden && !e.explain && e.by === 'person' && e.voice?.state !== 'empty';
@@ -105,7 +105,7 @@ export const openCardOf = (dock: Dock): AskEv | DoneEv | null => dock.asks[0] ??
 export const letGoOfBox = (before: AskEv | DoneEv | null, now: AskEv | DoneEv | null, draft: string): boolean =>
   !!now && now.kind === 'ask' && !now.proposal && now.id !== before?.id && !draft.trim();
 
-/** The person's messages after the open card while it stays open: an Explain click, a question with Q (`wait`), a
+/** The person's messages after the open card while it stays open: an Explain click, a question the agent only answers (`wait`), a
  *  question the agent only answered on a done card. Then the open card folds to one line at the end of the chat, so the
  *  message and the agent's answer show right above it and the person sees at once that it went out (docs/cards.md
  *  "The open card folds"). A tap on the line shows the card whole again, until the next such message. Same rule on the

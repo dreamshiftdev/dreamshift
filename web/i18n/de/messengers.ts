@@ -225,6 +225,8 @@ export const DE_MESSENGERS: Record<string, string> = {
   "{n}% used": "{n} % genutzt",
   "Claude reports only a weekly limit for this account": "Claude meldet für dieses Konto nur ein Wochenlimit",
   "No 5-hour limit reported": "Kein 5-Stunden-Limit gemeldet",
+  "No 5-hour limit": "Kein 5-Stunden-Limit",
+  "No weekly limit": "Kein Wochenlimit",
   "Week": "Woche",
   "{n} min ago": "vor {n} Min.",
   "{n} h ago": "vor {n} h",

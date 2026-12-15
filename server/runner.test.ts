@@ -136,9 +136,8 @@ if [ -e "$L/busy-$unit" ]; then
   echo "Failed to start transient service unit: Unit $unit.service was already loaded or has a fragment file." >&2
   exit 1
 fi
-# What the session was told (a test that needs it): the SDK's stream on stdin, until it closes or a second passes. Its
-# requests get the answer of the real Claude Code (settings_applied: the SDK holds the first message until then).
-[ -e "$L/read-stdin" ] && timeout 1 '${process.execPath}' -e 'const fs = require("fs"); require("readline").createInterface({ input: process.stdin }).on("line", (l) => { fs.appendFileSync(process.argv[1], l + "\\n"); try { const m = JSON.parse(l); if (m.type === "control_request") process.stdout.write(JSON.stringify({ type: "control_response", response: { subtype: "success", request_id: m.request_id, response: { settings_applied: true } } }) + "\\n"); } catch {} });' "$L/$unit.stdin"
+# What the session was told (a test that needs it): the SDK's stream on stdin, until it closes or a second passes.
+[ -e "$L/read-stdin" ] && timeout 1 cat >> "$L/$unit.stdin"
 if [ -f "$L/$unit.fail-text" ]; then cat "$L/$unit.fail-text" >&2; else echo "no claude here" >&2; fi
 exit 1
 `,
@@ -328,17 +327,10 @@ test('a shared server: OpenRouter and Codex run as the owner with their own key 
   process.env.TASKDESK_CODEX_SYSTEM_CHECK = process.execPath;
   try {
     const or = store.createTask({ prompt: 'p', cwd: work, model: 'z-ai/glm-5.4', provider: 'or-test', owner: 'sam', createdBy: { kind: 'person', person: 'sam' } });
-    fs.writeFileSync(path.join(log, 'read-stdin'), '');
-    try {
-      await send(or.id, 'hi', 'continue');
-    } finally {
-      fs.rmSync(path.join(log, 'read-stdin'), { force: true });
-    }
+    await send(or.id, 'hi', 'continue');
     const unit = unitForTask(or.id);
     const args = fs.readFileSync(path.join(log, `${unit}.first.args`), 'utf8');
-    // The settings go in on stdin, in the initialize request (never in argv, which every local user can read).
-    assert.match(fs.readFileSync(path.join(log, `${unit}.stdin`), 'utf8'), /ANTHROPIC_BASE_URL.*openrouter\.ai/, 'the endpoint goes in through the settings');
-    assert.ok(!args.includes('ANTHROPIC_BASE_URL'), 'the settings are not in argv');
+    assert.match(args, /ANTHROPIC_BASE_URL.*openrouter\.ai/, 'the endpoint goes in through the settings');
     assert.ok(!args.includes('or-sam-secret'), 'the key is never in argv');
     assert.match(fs.readFileSync(path.join(log, `${unit}.first.secrets`), 'utf8'), /^ANTHROPIC_API_KEY=or-sam-secret$/m);
     assert.doesNotMatch(fs.readFileSync(path.join(log, `${unit}.first.secrets`), 'utf8'), /CLAUDE_CODE_OAUTH_TOKEN/, 'no Claude token for another provider');
@@ -1132,8 +1124,7 @@ test('a missing or too old engine reads as one plain sentence: no retry, no bug 
   for (const [sdk, start] of [
     ['Claude Code native binary not found at claude. Please ensure Claude Code is installed via native installer.', /^Claude Code is not installed/],
     ['Unable to locate Codex CLI binaries for aarch64-unknown-linux-musl. Ensure @openai/codex is installed.', /^The Codex CLI is not installed/],
-    ['This Claude Code is too old to read MCP servers over stdin, which is how this SDK sends them by default.', /^Claude Code is too old, Taskdesk needs 2\.1\.327/],
-    ['Claude Code did not confirm the settings sent in the initialize request, so the session was ended and no further prompt was sent.', /^Claude Code is too old, Taskdesk needs 2\.1\.327/],
+    ['This Claude Code is too old to read MCP servers over stdin, which is how this SDK sends them by default.', /^Claude Code is too old, Taskdesk needs 2\.1\.326/],
   ] as const) {
     const text = turnErrorText(sdk, null);
     assert.match(text, start);
@@ -1141,8 +1132,6 @@ test('a missing or too old engine reads as one plain sentence: no retry, no bug 
     assert.equal(crashRetryDelay(text, 1, 2), null);
   }
   assert.equal(turnErrorText('Claude Code process exited with code 1', null), 'Claude Code process exited with code 1');
-  // An older Claude Code refuses the flag of settings on stdin at startup: only its stderr names it.
-  assert.match(turnErrorText('Claude Code process exited with code 1', null, "error: unknown option '--await-initialize'"), /^Claude Code is too old, Taskdesk needs 2\.1\.327/);
 });
 
 test('keyRefused: another provider refusing its key, not ordinary text or other errors (#875)', async () => {

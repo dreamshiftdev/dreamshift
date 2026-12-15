@@ -6,7 +6,7 @@ import { projectChats } from '../projectcontext.ts';
 import { pinsAfter } from '../../web/pins.ts';
 import { tailParam } from '../../web/chattail.ts';
 import { promptTitle } from '../firsttitle.ts';
-import { isAuto, ROUTE_START } from '../modelroute.ts';
+import { isAuto, ROUTE_MODES, ROUTE_START, type RouteMode } from '../modelroute.ts';
 import { dropStaleGrants } from '../vaultmcp.ts';
 import { cardTodoFields, getTodo } from '../todos.ts';
 import { issueForTask, issueOfCard, startedByAgent } from '../issues.ts';
@@ -22,7 +22,7 @@ import { listAccounts } from '../accounts.ts';
 import { folders, gitInfoAs } from './system.ts';
 import { FileError, allFiles, changesOf, grepFiles, readPath, writePath } from '../taskfiles.ts';
 import { jobZone, personZone, timeLabel, zoneOrNull } from '../cronzone.ts';
-import { askSmall, nextCron, stateFileOf, cancelQueued, runJobNow, sendNow, forkAt, handoverNote, laterTitle, renameForLater, rewind, rewindPreview, retryVoiceMessage, cancelVoiceMessage, send, startHeld, stop, isRunning, summarize, transcript, HANDOVER_CHARS, backOf } from '../runner.ts';
+import { askSmall, nextCron, stateFileOf, cancelQueued, runJobNow, sendNow, setTaskRouteMode, forkAt, handoverNote, laterTitle, renameForLater, rewind, rewindPreview, retryVoiceMessage, cancelVoiceMessage, send, startHeld, stop, isRunning, summarize, transcript, HANDOVER_CHARS, backOf } from '../runner.ts';
 import { ownerName } from '../tools.ts';
 import { elsewhereProblem, engineOf, getProvider, runsElsewhere, inferProvider, listProviders, providerModels, providerStatus, label as modelLabel } from '../providers.ts';
 import { hubName, isServer } from '../mode.ts';
@@ -318,6 +318,7 @@ function actionOf(method: string, action: string | undefined, body: Record<strin
     case 'priority': // how the task reaches its person (pinned, pop-up, push): like a reminder
       return 'remind';
     case 'traits': // the model's options (reasoning, speed, …): like a model change
+    case 'route-mode': // Automatic's mode for this task (Economy, Balanced, Quality): like a model change
     case 'context': // the task's context window: like a model change
     case 'compact': // compacting the session: a message into it
     case 'clear': // a new conversation (/clear): like a model change
@@ -973,7 +974,7 @@ export function register(router: Router) {
         if (again) return again.prompt === prompt && again.owner === origin(ctx).owner ? json(res, 200, again) : json(res, 409, { error: 'This task id is taken.' });
         // The WhatsApp chat (whatsapp.ts) starts its task here too: it is marked, so the agent knows where it writes.
         const channel = body.channel === 'whatsapp' ? ({ channel: 'whatsapp', title: typeof body.title === 'string' && body.title.trim() ? clip(body.title.trim(), 60) : 'WhatsApp' } as const) : {};
-        const task = createTask({ id: asked, prompt, cwd, provider, model, traits, ...(auto ? { route: { pick: 'pending' } as const } : {}), ...(place === AUTO ? {} : { place }), ...(voice && !prompt ? { title: VOICE_TITLE } : {}), ...(fromTodo ? { title: clip(fromTodo.todo.text, 90) } : {}), ...channel, ...origin(ctx) });
+        const task = createTask({ id: asked, prompt, cwd, provider, model, traits, ...(auto ? { route: { pick: 'pending' as const, ...(ROUTE_MODES.includes(body.routeMode as RouteMode) ? { mode: body.routeMode as RouteMode } : {}) } } : {}), ...(place === AUTO ? {} : { place }), ...(voice && !prompt ? { title: VOICE_TITLE } : {}), ...(fromTodo ? { title: clip(fromTodo.todo.text, 90) } : {}), ...channel, ...origin(ctx) });
         if (project) {
           const sidebar = getSettings(ctx.person).sidebar;
           try {
@@ -1437,6 +1438,17 @@ export function register(router: Router) {
           const when = isRunning(task.id) ? ' from the next message' : '';
           activity(task.id, 'provider', `Reasoning: ${detail}${when}`, { by: byOf(ctx, task.id) });
           return json(res, 200, { ok: true, traits: want ?? null });
+        }
+        if (action === 'route-mode') {
+          // Automatic's mode for this task only (the reply box's model picker); the person's setting stays as it is.
+          const mode = body.mode as RouteMode;
+          if (!ROUTE_MODES.includes(mode)) return json(res, 400, { error: 'mode must be economy, balanced or quality' });
+          if (!task.route) return json(res, 400, { error: 'This task does not use Automatic.' });
+          if (task.route.mode === mode) return json(res, 200, { ok: true, mode });
+          await setTaskRouteMode(task.id, mode);
+          const when = isRunning(task.id) ? ' from the next message' : '';
+          activity(task.id, 'provider', `Automatic: ${mode.charAt(0).toUpperCase()}${mode.slice(1)}${when}`, { by: byOf(ctx, task.id) });
+          return json(res, 200, { ok: true, mode });
         }
         if (action === 'context') {
           // `full`: the model's whole 1M window for this task; `default` (or anything else): back to 400k.
