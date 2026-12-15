@@ -224,6 +224,12 @@ fun TaskListScreen(
     val segments = if (workingChip) listOf(Segment.ACTIVE, Segment.WORKING) else emptyList()
     val sub = segment in SUB_VIEWS
     if (sub) androidx.activity.compose.BackHandler { onSegment(Segment.ACTIVE) }
+    // Chats keeps its own scroll place while a tile page is open, so the way back lands where the person left it (at
+    // the tiles); each tile page starts at its top (the iPhone's `backToTiles`).
+    val chatsScroll = androidx.compose.runtime.saveable.rememberSaveable(saver = androidx.compose.foundation.lazy.LazyListState.Saver) {
+        androidx.compose.foundation.lazy.LazyListState()
+    }
+    val subScroll = remember(segment) { androidx.compose.foundation.lazy.LazyListState() }
     // Shared server: Mine or Everyone (web/team.ts filterTasks); a teammate's tasks show only under Everyone.
     val shown = TeamRule.filter(tasks, who, viewer)
     val everyone = viewer.shared && who == Who.ALL
@@ -325,7 +331,7 @@ fun TaskListScreen(
             val botRows = if (pick != null && segment == Segment.ACTIVE && botsOn) bots.filter { dev.taskdesk.mobile.ShareTargets.matches(it.bot.name.ifBlank { it.title }, null, want) } else emptyList()
             val botFolds = rememberBotFolds()
             PullToRefreshBox(isRefreshing = refreshing, onRefresh = onRefresh, modifier = Modifier.fillMaxSize()) {
-                LazyColumn(Modifier.fillMaxSize()) {
+                LazyColumn(Modifier.fillMaxSize(), state = if (sub) subScroll else chatsScroll) {
                     fun androidx.compose.foundation.lazy.LazyListScope.rowItems(list: List<Pair<View, TaskItem>>) = items(list, key = { it.second.id }) { (v, t) ->
                         // Archive and remind are the owner's: a teammate's task has no swipes and no menu.
                         val own = pick == null && onRowAction != null && TeamRule.isMine(t, viewer) && !offline
