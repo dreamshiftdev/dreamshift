@@ -72,7 +72,7 @@
         { "label": "Speech service", "on": ["web", "ios", "android"] },
         { "label": "Test dictation" },
         { "label": "Languages" },
-        { "label": "Live text", "on": ["ios", "android"], "why": "the phone's own quick preview while you speak" }
+        { "label": "Live text" }
       ] },
       { "title": "Microphone", "on": ["web"], "why": "the phone has one microphone", "rows": [] },
       { "title": "Your dictionary", "rows": [] },
