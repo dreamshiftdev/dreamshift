@@ -507,6 +507,39 @@ export function useDictationBox(box: string, ref: React.RefObject<HTMLTextAreaEl
   return useDictation(box);
 }
 
+/** Hold to talk (fn, desktop app): `taskdesk:hold-mark` from App.tsx names the field that is listening. */
+export type HoldPhase = "dictating" | "polishing" | null;
+
+export function useHoldMark(ref: React.RefObject<HTMLTextAreaElement | null>): HoldPhase {
+  const [phase, setPhase] = useState<HoldPhase>(null);
+  useEffect(() => {
+    const on = (e: Event) => {
+      const { el, cls } = (e as CustomEvent<{ el: EventTarget | null; cls: string | null }>).detail ?? {};
+      if (el !== ref.current) {
+        if (cls) setPhase(null);
+        return;
+      }
+      setPhase(cls === "dictating" || cls === "polishing" ? cls : null);
+    };
+    window.addEventListener("taskdesk:hold-mark", on);
+    return () => window.removeEventListener("taskdesk:hold-mark", on);
+  }, [ref]);
+  return phase;
+}
+
+/** The pill in the reply box while fn is held: a red dot and "Listening", then "Cleaning up…" for the last pass. */
+export function HoldLive({ phase }: { phase: HoldPhase }) {
+  const tr = useT();
+  if (!phase) return null;
+  const cleaning = phase === "polishing";
+  return (
+    <div className="voice-pill hold-live" role="status" aria-label={cleaning ? tr("Cleaning up…") : tr("Listening")}>
+      <span className="voice-dot" aria-hidden="true" />
+      <span className="voice-pill-text">{cleaning ? tr("Cleaning up…") : tr("Listening")}</span>
+    </div>
+  );
+}
+
 /** The pill in the box's bottom row while its dictated text is being written down: × drops it, "Transcribing…";
  *  the send button next to it sends the text once it is ready. Or why it failed. */
 export function DictationState({ box }: { box: string }) {
