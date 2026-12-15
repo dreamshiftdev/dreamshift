@@ -105,15 +105,23 @@ test("firstNameOf / fullNameOf: titles and degrees are not the name", () => {
   for (const [who, first] of [
     ["Dr. Jane Smith <jane@example.com>", "Jane"],
     ["Prof. Dr. Hans Weber <hw@example.com>", "Hans"],
+    ["Dr. med. Hans Weber <hw@example.com>", "Hans"],
+    ["Prof. Dr. rer. nat. Anna Berg <a@example.com>", "Anna"],
+    ["Dr. med. dent. Max Muster <m@example.com>", "Max"],
     ["Mr John Doe <j@example.com>", "John"],
     ["Frau Anna Berg <a@example.com>", "Anna"],
     ["Drew Barry <d@example.com>", "Drew"],
     ['"Jane Doe, PhD" <jane@example.com>', "Jane"],
     ['"John Smith, MBA" <js@example.com>', "John"],
+    ['"John Smith, M.D." <js@example.com>', "John"],
+    ['"Jane Doe, Ph.D." <jane@example.com>', "Jane"],
     ['"Doe, Jane, PhD" <jane@example.com>', "Jane"],
+    ['"Doe, Jane, M.D." <jane@example.com>', "Jane"],
     ['"Doe, Dr. Jane" <jane@example.com>', "Jane"],
+    ['"Doe, Dr. med. Jane" <jane@example.com>', "Jane"],
   ]) assert.equal(firstNameOf(who), first, who);
   assert.equal(fullNameOf('"Jane Doe, PhD" <jane@example.com>'), "Jane Doe");
+  assert.equal(fullNameOf('"John Smith, M.D." <js@example.com>'), "John Smith");
   assert.equal(fullNameOf('"Doe, Jane, PhD" <jane@example.com>'), "Jane Doe");
 });
 
