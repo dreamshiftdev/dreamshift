@@ -195,6 +195,8 @@ export type Changes = { repo: boolean; files: { path: string; status: string }[]
 export type GitInfo = { branch: string | null; changed: number; ahead: number };
 export type Link = { label: string; url: string };
 export type SiteLoginRequest = { id: string; taskId: string; taskTitle: string; reason: string; sites: string[]; items: string[]; createdAt: number; kind?: 'card' | 'change' | 'secret'; amount?: string; onMac?: boolean; /** Why the computer could not show its Touch ID dialog (a 1Password rate limit, most often). */ macError?: string };
+/** A live access the person approved (server/liveaccess.ts LiveAccess): one row with End now. */
+export type LiveAccess = { kind: 'account' | 'login' | 'computer'; id: string; taskId: string; taskTitle: string; what: 'logins' | 'card' | 'key' | 'change' | 'read' | 'write' | 'computer'; name: string; scopes?: string[]; once?: boolean; amount?: string; until?: number; by?: 'phone' | 'mac' };
 /** An open approval only the iPhone can give (a protected account, an SMS code). */
 export type PhoneOnlyRequest = { id: string; kind: 'protected' | 'connector' | 'sms'; taskId: string; taskTitle: string; reason: string; what: string; createdAt: number };
 export type SiteLoginsPage =
@@ -1113,6 +1115,10 @@ const rawApi = {
   siteLoginsSync: (vault?: string) => call<{ asked: string[]; mac: boolean }>('POST', '/api/site-logins/sync', vault ? { vault } : {}),
   siteLoginsDeny: (id: string) => call<{ ok: boolean }>('POST', '/api/site-logins/deny', { id }),
   siteLoginsAskPhone: (id: string) => call<{ ok: boolean; sent: number }>('POST', '/api/site-logins/ask-phone', { id }),
+  /** What the person approved that still runs (server/liveaccess.ts): protected accounts, website logins, the computer. */
+  approvalsLive: () => call<{ live: LiveAccess[] }>('GET', '/api/approvals/live'),
+  /** End now: ends one live access (only the person's own click; agents are refused). */
+  approvalsEnd: (kind: LiveAccess['kind'], id: string) => call<{ ok: boolean; live: LiveAccess[] }>('POST', '/api/approvals/end', { kind, id }),
   macPairing: (allow: boolean, mac?: string) => call<MacPage>('POST', '/api/mac/pairing', { allow, ...(mac ? { mac } : {}) }),
   macUnpair: (mac?: string) => call<MacPage>('POST', '/api/mac/unpair', mac ? { mac } : {}),
   macForgetRefused: (mac: string) => call<MacPage>('POST', '/api/mac/refused/forget', { mac }),

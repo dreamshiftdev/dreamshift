@@ -58,6 +58,7 @@ import { computerCua, computerPlatform, execOnMac, liveComputerPlatform, macAway
 import { CUA_CONNECTORS, CUA_OFF_TOOLS, CUA_SERVER_NAMES, localCuaReady } from './computercua.ts';
 import { cuaPermissions } from './macperms.ts';
 import { computerUseOn } from '../web/features.ts';
+import { clip } from '../web/imagerefs.ts';
 import { claudeRun, reasoningOf } from '../web/modeloptions.ts';
 import { parseRestore, parseSnapshot, restoreScript, snapshotScript } from './gitsnap.ts';
 import { CLOSE_WAIT_MS, clearClosing, closingNote, closingNow, continueNote, markClosing, parseWips, touchedOf, wipAllScript, wipLines, type WipAt } from './closing.ts';
@@ -5055,7 +5056,7 @@ export function transcript(taskId: string, maxChars = 14000, since = 0, skip?: S
   let out = lines.join('\n');
   if (out.length > maxChars) {
     const tail = (room: number) => out.slice(out.length - room).replace(/^[^\n]*\n/, '');
-    const first = goal >= 0 ? lines[goal].slice(0, Math.floor(maxChars / 3)) : '';
+    const first = goal >= 0 ? clip(lines[goal], Math.floor(maxChars / 3)) : '';
     const firstIn = goal >= 0 && tail(maxChars).includes(lines[goal]);
     out = first && !firstIn ? `${first}\n…\n${tail(maxChars - first.length)}` : `…\n${tail(maxChars)}`;
   }

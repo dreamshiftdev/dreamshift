@@ -22,6 +22,7 @@ import { Input } from "./components/ui/input.tsx";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "./components/ui/collapsible.tsx";
 import { Label } from "./components/ui/label.tsx";
 import { SetGroup } from "./Settings.tsx";
+import { LiveAccesses } from "./LiveAccess.tsx";
 
 type Ev<K extends ChatEvent["kind"]> = Extract<ChatEvent, { kind: K }>;
 export const MAC_EVENT = "taskdesk:mac";
@@ -835,6 +836,8 @@ export function MacDialog({ onClose, onImport, top, thisComputer }: { onClose: (
               {/* The Computer guard is the Mac's (Touch ID decides there); a Windows or Linux computer has none. */}
               {rows.some((m) => (m.platform ?? "mac") === "mac") && <MacGuard guard={s.guard ?? null} online={s.online} />}
             </SetGroup>
+            {/* Computer guard grants that still run, with End now (approved on the phone or with Touch ID). */}
+            <LiveAccesses kind="computer" />
 
             <Collapsible asChild open={logOpen} onOpenChange={setLogOpen}>
               <div className="mgroup mac-log">

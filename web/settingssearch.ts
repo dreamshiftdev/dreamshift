@@ -216,6 +216,7 @@ export const SETTINGS_INDEX: SettingsEntry[] = [
   { section: "logins", label: "Google accounts that ask you", group: "Server setup", words: "google oauth client id server admin protected phone", only: ["mp"] }, // i18n-ignore
   { section: "logins", label: "GitHub", group: "Connectors", words: "github sign in repositories git gh", only: ["mp"] }, // i18n-ignore
   { section: "logins", label: "Other keys", group: "Connectors", words: "secrets env keys key store scripts deploys", only: ["mp"] }, // i18n-ignore
+  { section: "logins", label: "Account access now", words: "end now access live approved protected connector google microsoft revoke stop take back", find: "Account access now", only: ["mp"] }, // i18n-ignore
   { section: "folders", label: "Per folder", words: "connectors per folder project", only: ["mp"] }, // i18n-ignore
   { section: "connectors", label: "Per folder", group: "Connectors per folder", words: "connectors per folder project", only: ["single"] }, // i18n-ignore
   // GitHub: the GitHub row's detail inside Connectors (the sign-in and its GitHub App)
@@ -246,6 +247,7 @@ export const SETTINGS_INDEX: SettingsEntry[] = [
   { section: "passwords", label: "Connect a password manager", words: "connect a vault that fills at once 1password bitwarden vaultwarden keepassxc password manager service account token connect free", find: "Connected password managers", only: ["server"] }, // i18n-ignore
   { section: "passwords", label: "More", group: "Website logins", words: "more options", only: ["server"] }, // i18n-ignore
   { section: "passwords", label: "Sites with “Sign in with Google”", group: "More", words: "google sign in sso microsoft apple", only: ["server"] }, // i18n-ignore
+  { section: "passwords", label: "Website logins now", words: "end now approved logins card key live revoke stop take back", find: "Website logins now", only: ["server"] }, // i18n-ignore
   // Secrets (every mode)
   { section: "secrets", label: "New key", words: "add key token api key store save new secret", find: "New key" }, // i18n-ignore
   { section: "secrets", label: "Needs you", words: "missing key failed check broken no value", find: "Needs you" }, // i18n-ignore
@@ -268,6 +270,7 @@ export const SETTINGS_INDEX: SettingsEntry[] = [
   { section: "mac", label: "Run on my computer without asking", group: "Security", words: "auto approve commands run_on_mac without asking", find: "without asking", only: ["server"] }, // i18n-ignore
   { section: "mac", label: "Approve commands first", group: "Security", words: "computer guard guard touch id approval face id security mac guard", only: ["server"] }, // i18n-ignore
   { section: "mac", label: "One approval on the computer lasts", group: "Security", words: "approval lasts duration hours minutes window how long", only: ["server"] }, // i18n-ignore
+  { section: "mac", label: "Computer access now", words: "end now approved grant live revoke stop take back", find: "Computer access now", only: ["server"] }, // i18n-ignore
   { section: "mac", label: "Command history", words: "what ran log history commands ran", only: ["server"] }, // i18n-ignore
   // Import from your computer
   { section: "import", label: "Connect your computer", group: "Import from your computer", words: "pair desktop app connect", only: ["server"] }, // i18n-ignore
