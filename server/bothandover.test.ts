@@ -436,3 +436,44 @@ test('a task taken over while it works takes no new messages until it moves', as
   assert.equal((await callApi(ctx('ann'), 'POST', `/api/tasks/${t.id}/next`, { step: 0 })).status, 409, 'a next step too');
   assert.equal((await callApi(ctx('ann'), 'POST', `/api/tasks/${t.id}/resume`, {})).status, 409, 'a resume too');
 });
+
+test('after a handover the task’s connector token from before is refused; the new owner’s turn gets a new one', async () => {
+  const { mcpTokenFor, mcpAllowed } = await import('./authz.ts');
+  const t = store.createTask({ prompt: 'x', cwd: path.join(dir, 'home', 'td-ann', 'Source'), model: 'opus', owner: 'ann' });
+  const before = mcpTokenFor(t.id);
+  assert.equal(mcpAllowed(t.id, before), true);
+  store.updateTask(t.id, { relay: { token: before } as never });
+  assert.equal((await offerTask(ctx('ann'), t.id, 'bob')).status, 200);
+  assert.equal((await pick(ctx('bob'), t.id, openCards(t.id)[0].id, 'takeover-yes')).status, 200);
+  assert.equal(store.getTask(t.id)!.owner, 'bob');
+  assert.equal(mcpAllowed(t.id, before), false, 'the old owner’s sessions had this token: it no longer opens /mcp');
+  assert.equal(store.getTask(t.id)!.relay ?? null, null, 'no relay snapshot can bring the old token back');
+  const after = mcpTokenFor(t.id);
+  assert.notEqual(after, before);
+  assert.equal(mcpAllowed(t.id, after), true);
+});
+
+test('a reminder’s follow-up ends with a handover; a follow-up names who set it', async () => {
+  const { fireReminders } = await import('./runner.ts');
+  const t = store.createTask({ prompt: 'x', cwd: path.join(dir, 'home', 'td-ann', 'Source'), model: 'opus', owner: 'ann' });
+  const until = Date.now() + 3_600_000;
+  assert.equal((await callApi(ctx('ann'), 'POST', `/api/tasks/${t.id}/remind`, { until, reply: 'Run the cleanup script' })).status, 200);
+  assert.deepEqual(store.getTask(t.id)!.remindThen, { reply: 'Run the cleanup script', by: 'ann' });
+  assert.equal((await offerTask(ctx('ann'), t.id, 'bob')).status, 200);
+  assert.equal((await pick(ctx('bob'), t.id, openCards(t.id)[0].id, 'takeover-yes')).status, 200);
+  const moved = store.getTask(t.id)!;
+  assert.equal(moved.owner, 'bob');
+  assert.equal(moved.remindThen ?? null, null, 'the old owner’s follow-up does not run as the new owner');
+  assert.equal(moved.remindAt, until, 'the reminder itself stays');
+  const sent: unknown[][] = [];
+  fireReminders(until, (async (...a: unknown[]) => void sent.push(a)) as never);
+  assert.equal(sent.length, 0, 'no turn starts: the task only comes back');
+  assert.equal(store.getTask(t.id)!.remindAt ?? null, null);
+
+  // A follow-up someone other than the owner set (a teammate in a Bot's thread): named by who set it.
+  const u = store.createTask({ prompt: 'x', cwd: path.join(dir, 'home', 'td-ann', 'Source'), model: 'opus', owner: 'ann' });
+  store.updateTask(u.id, { remindAt: until, remindThen: { reply: 'Check again', by: 'bob' } });
+  fireReminders(until, (async (...a: unknown[]) => void sent.push(a)) as never);
+  assert.equal(sent.length, 1);
+  assert.match(String(sent[0][1]), /^\[The reminder Bob set on this task is due\.\]\nCheck again/);
+});

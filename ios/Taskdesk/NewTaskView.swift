@@ -673,12 +673,14 @@ struct ProfileView: View {
     }
 }
 
-/// Settings › Notifications: this phone's push (the main switch, its state, a test), then one switch per kind that
-/// reaches it. The web's Settings › Notifications has the browser's own switches in the same place
+/// Settings › Notifications: this phone's push (the main switch, its state, a test), the sound when a task needs you,
+/// then one switch per kind that reaches it. The web's Settings › Notifications has the browser's own switches in the same place
 /// (web/settings.cases.json).
 struct NotificationsView: View {
     @ObservedObject private var push = Push.shared
     @State private var testResult: String?
+    @State private var soundOn = PushSound.load().on
+    @State private var soundPick = PushSound.load().pick
     private typealias N = SettingsTree.Notifications
 
     var body: some View {
@@ -707,6 +709,25 @@ struct NotificationsView: View {
                     : push.enabled ? tr("A tap opens the task or the request.") : tr("Off: Taskdesk sends this {device} no notifications. Requests for your computer and protected accounts still wait in the app.", ["device": Device.name])))
             }
             if push.enabled && push.permission != .denied && !push.buildHasNoPush {
+                // Sound when a task needs you, like the web's switch and Sound picker (PushSound.swift): picking plays it.
+                Section {
+                    Toggle(tr(N.sound), isOn: Binding(get: { soundOn }, set: { on in
+                        soundOn = on
+                        PushSound.save(on: on, pick: soundPick)
+                    }))
+                    .tint(Palette.live)
+                    if soundOn {
+                        Picker(tr("Sound"), selection: Binding(get: { soundPick }, set: { id in
+                            soundPick = id
+                            PushSound.save(on: soundOn, pick: id)
+                            PushSound.preview(id)
+                        })) {
+                            ForEach(PushSound.builtins + [PushSound.system], id: \.self) { id in Text(PushSound.name(id)).tag(id) }
+                        }
+                    }
+                } footer: {
+                    Text(tr("Plays on a task's notification, also while the app is open. System sound: this device's own. This device only."))
+                }
                 Section {
                     ForEach(Push.kinds) { k in
                         Toggle(isOn: Binding(get: { !push.off.contains(k.id) }, set: { on in Task { await push.setKind(k.id, on: on) } })) {
@@ -750,8 +771,8 @@ struct AppView: View {
     @ObservedObject private var l10n = L10n.shared
     @AppStorage(Store.chatFullscreenKey) private var chatFullscreen = false
     @AppStorage(LinkOpening.whereKey) private var linksWhere = ""
-    @AppStorage(QuickLink.key) private var quickLink = QuickLink.fallback
     @AppStorage(Haptics.key) private var haptics = true
+    @AppStorage(SideHide.key) private var hiddenSectionsRaw = ""
     @State private var showTour = false
     @State private var error: String?
     /// Agents may use the clipboard: the person's own, read from /api/settings/personal; nil until read (or an older server).
@@ -775,6 +796,19 @@ struct AppView: View {
                 Text(error ?? tr("Language: on all your devices."))
             }
             Section {
+                ForEach(SideRow.allCases) { row in
+                    Toggle(tr(row.label), isOn: Binding(
+                        get: { SideHide.isShown(SideHide.read(hiddenSectionsRaw), row) },
+                        set: { on in
+                            hiddenSectionsRaw = SideHide.encode(SideHide.set(SideHide.read(hiddenSectionsRaw), row, hide: !on))
+                        }
+                    ))
+                    .tint(Palette.live)
+                }
+            } header: { Text(tr(A.sidebar)) } footer: {
+                Text(tr("These switches control which sections appear on this device."))
+            }
+            Section {
                 // The web's choices (Ask each time, Server browser) plus the phone's two; the server browser only where
                 // there is one (LinkOpening.hasServerBrowser).
                 Picker(tr(A.openLinks), selection: Binding<LinkOpening.Where>(get: { LinkOpening.Where(rawValue: linksWhere) ?? LinkOpening.stored() }, set: { LinkOpening.set($0); linksWhere = $0.rawValue })) {
@@ -791,13 +825,8 @@ struct AppView: View {
                     .tint(Palette.live)
                 Toggle(tr(A.haptics), isOn: $haptics)
                     .tint(Palette.live)
-                HStack {
-                    Text(tr(A.quickLink))
-                    TextField("https://…", text: $quickLink).keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
-                        .multilineTextAlignment(.trailing)
-                }
             } header: { Text(tr(A.thisDevice)) } footer: {
-                Text(tr("Full width: on a wide screen a task opens with the chat over the whole width. Quick link: a page one tap away in the list, e.g. your intranet. This device only."))
+                Text(tr("Full width: on a wide screen a task opens with the chat over the whole width. This device only."))
             }
             Section {
                 Button { showTour = true } label: { Label(tr(A.welcomeTour), systemImage: "hand.wave") }
