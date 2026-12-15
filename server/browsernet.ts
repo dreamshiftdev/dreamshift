@@ -265,13 +265,16 @@ function proxyOf(env: NodeJS.ProcessEnv): string | null {
 }
 
 /**
- * With a proxy, WebRTC must not use UDP outside it: else a STUN request shows the server's real IP next to the
- * proxy's (also with TASKDESK_BROWSER_PROXY_SITES: tested, no candidates on listed or direct sites). Chrome 158 ignores the old --force-webrtc-ip-handling-policy flag, so this sets the profile preference
- * webrtc.ip_handling_policy before Chrome starts (tested 2026-11-21: no ICE candidates with it, the real IPv4 and
- * IPv6 without). Without a proxy it removes the value again. Returns true when the file changed.
+ * With a proxy, a route or a named exit (a site can move to one at any time, without a Chrome restart), WebRTC must
+ * not use UDP outside it: else a STUN request shows the server's real IP next to the proxy's (also with
+ * TASKDESK_BROWSER_PROXY_SITES: tested, no candidates on listed or direct sites). The live view's video needs such
+ * UDP too: it then stays on pictures. Chrome 158 ignores the old --force-webrtc-ip-handling-policy flag, so this sets
+ * the profile preference webrtc.ip_handling_policy before Chrome starts (tested 2026-11-21: no ICE candidates with it,
+ * the real IPv4 and IPv6 without). When the browser takes no exit at all it removes the value again. Returns true
+ * when the file changed.
  */
 export function applyWebRtcPolicy(profileDir: string, env: NodeJS.ProcessEnv = process.env): boolean {
-  const want = proxyOf(env) ? 'disable_non_proxied_udp' : null;
+  const want = proxyConfig(env) ? 'disable_non_proxied_udp' : null;
   const file = path.join(profileDir, 'Default', 'Preferences');
   let prefs: Record<string, unknown> = {};
   try {
