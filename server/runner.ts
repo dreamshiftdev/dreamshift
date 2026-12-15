@@ -848,7 +848,7 @@ async function closeOne(taskId: string, person: string | null, peers: Peer[]): P
 type Pushed = { text: string; evIds: string[]; keep?: Pushed[]; note?: boolean };
 
 /** Messages for a running session. The person's replies go in while the agent works; the CLI acknowledges each one it reads. */
-class Inbox implements AsyncIterable<SDKUserMessage> {
+export class Inbox implements AsyncIterable<SDKUserMessage> {
   private items: SDKUserMessage[] = [];
   private waiter: ((r: IteratorResult<SDKUserMessage>) => void) | null = null;
   closed = false;
@@ -949,6 +949,32 @@ class Inbox implements AsyncIterable<SDKUserMessage> {
   /** A message an earlier service gave the CLI and the CLI has not acknowledged yet (a reattach). */
   restore(uuid: string, p: Pushed) {
     this.unread.set(uuid, p);
+    this.restored.add(uuid);
+  }
+  /** Messages an earlier service wrote to the CLI (restore): this attach never writes them itself. */
+  private readonly restored = new Set<string>();
+  /** The SDK took this message but has not written it to the CLI under the relay yet (it holds it until Claude Code
+   *  answers `initialize`): nobody can take it back, and the CLI does not have it either. */
+  heldBySdk(uuid: string, relay: Pick<RelayChild, 'gaveUser'> | undefined): boolean {
+    return !!relay && this.unread.has(uuid) && !this.restored.has(uuid) && !relay.gaveUser(uuid) && !this.items.some((m) => (m as { uuid?: string }).uuid === uuid);
+  }
+  /**
+   * A detach of a session under the relay: takes out every message the CLI was never given (`given` false), in the
+   * order they were pushed, with the ones the SDK has not taken yet. The SDK takes a message from the inbox before it
+   * writes it: while Claude Code has not answered `initialize` it holds them in its own memory (its prompt hold), and
+   * those die with this service. Counted as "given", they were restored after the restart as unread, never sent again,
+   * and kept the session open for good (a session that answered `initialize` only after 7 minutes).
+   */
+  takeNotGiven(given: (uuid: string) => boolean): Pushed[] {
+    const out: Pushed[] = [];
+    for (const [uuid, p] of [...this.unread]) {
+      if (this.restored.has(uuid) || given(uuid)) continue;
+      this.unread.delete(uuid);
+      out.push(p);
+    }
+    // Not taken by the SDK yet, so never given either: their entries were taken above, in order.
+    this.items.splice(0);
+    return out;
   }
   /** The messages no session will read (a stop, an error): they lose their "Queued" mark. */
   settle() {
@@ -1689,7 +1715,8 @@ async function runTurn(task0: Task, text: string, mode: Mode, by: UserBy, askId?
     if (t)
       updateTask(t.id, {
         busy: true,
-        queue: [...t.queue, { text: text + note, mode }, ...after.map((p) => ({ text: p.text, mode }))],
+        // With their chat rows: a reattach after the start pushes them into the session like any queued message.
+        queue: [...t.queue, { text: text + note, mode, evIds }, ...after.map((p) => ({ text: p.text, mode, evIds: p.evIds }))],
         ...(answers && !openAsks(t.id).length ? { status: mode === 'continue' ? 'working' : 'input', pending: mode === 'continue' ? null : 'reply' } : {}),
       });
     for (const id of [...evIds, ...after.flatMap((p) => p.evIds)]) patchEvent(task0.id, id, { queued: false });
@@ -5933,8 +5960,9 @@ async function sendNowOne(taskId: string, eventId: string) {
   for (const [i, [uuid, p]] of list.entries()) {
     const ok = back[i];
     if (!ok) {
-      // The CLI has it already (read, or held through a compaction): it no longer waits in the queue.
-      if (at < 0 || i <= at) markTaken(taskId, p);
+      // The CLI has it already (read, or held through a compaction): it no longer waits in the queue. One the SDK still
+      // holds (Claude Code has not answered `initialize`) stays queued: it goes in once Claude Code is up.
+      if ((at < 0 || i <= at) && !inbox.heldBySdk(uuid, run.relay)) markTaken(taskId, p);
       continue;
     }
     inbox.unread.delete(uuid);
@@ -6147,7 +6175,8 @@ async function detach(taskId: string, run: Run): Promise<void> {
   }
   const engine = run.engine?.snap() ?? undefined;
   const t = getTask(taskId);
-  const unsent = [...run.inbox.takeUnsent(), ...run.inbox.late, ...run.inbox.held];
+  // Under the relay only what reached Claude Code's stdin stays unread for the next service; the rest waits in the queue.
+  const unsent = [...(relay ? run.inbox.takeNotGiven((uuid) => relay.gaveUser(uuid)) : run.inbox.takeUnsent()), ...run.inbox.late, ...run.inbox.held];
   run.inbox.late.length = 0;
   run.inbox.held.length = 0;
   // Codex and agy reach Taskdesk's MCP endpoint with the task's token, and so does a Claude session through its
