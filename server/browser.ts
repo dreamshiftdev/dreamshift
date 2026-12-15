@@ -10,7 +10,7 @@
 // (macbrowser.ts starts it on the Mac). Agents reach it as `browser_mac` through the same loopback endpoint.
 // Nothing here logs typed text, pasted keys, cookie values or storage values.
 import { hide, suggestFor } from './browserhistory.ts';
-import { macFocusFilter } from './macfocus.ts';
+import { macAgentFilter, macHideExtension } from './macrules.ts';
 import { attachBridgeClient, bridgeFill, bridgeTaskSig, bridgeTaskTab, chromeBridgeOnline, onChromeBridgeChange, verifyBridgeTaskSig } from './chromebridge.ts';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
@@ -21,7 +21,7 @@ import path from 'node:path';
 import { spawn, execFileSync, type ChildProcess } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { WebSocketServer, WebSocket } from 'ws';
-import { CdpMux, PipeTransport, SocketTransport, webUrl, type CdpCaller, type MuxClient } from './cdpmux.ts';
+import { CdpMux, extensionTarget, PipeTransport, SocketTransport, webUrl, type CdpCaller, type MuxClient } from './cdpmux.ts';
 import { blockedSite, cookiesForSite, normSite, storageForSite, type Cookie, type StorageEntry } from './sitefilter.ts';
 import { isMultiplayer, listPeople, type Person, type PersonId } from './people.ts';
 import type { Ctx } from './ctx.ts';
@@ -516,13 +516,25 @@ async function attachMac(ws: WebSocket, sock: string, person: PersonId | null = 
   // Listen before the first await: a client sends right after connecting, and a message without a listener is lost.
   let up: WebSocket | null = null;
   const early: string[] = [];
-  // The person works on that Mac: never bring its Chrome window to the front (macfocus.ts).
+  // The agents' rules on the person's Chrome (macrules.ts): no file:, chrome: or extension pages, no local files, no
+  // download folder, never its window to the front. An attach to an extension's worker or page (a password manager's,
+  // Taskdesk's own) is refused too: it holds the extension's chrome.* powers. That needs Chrome's list of targets, so
+  // the messages go in order, each after the one before it.
+  let order: Promise<void> = Promise.resolve();
+  const hidden = new Set<string>();
+  const send = (t: string) => {
+    if (up?.readyState === WebSocket.OPEN) up.send(t);
+    else early.push(t);
+  };
   ws.on('message', (d) => {
-    const f = macFocusFilter(d.toString());
-    if (f.reply) return ws.readyState === WebSocket.OPEN && ws.send(f.reply);
-    if (f.forward === undefined) return;
-    if (up?.readyState === WebSocket.OPEN) up.send(f.forward);
-    else early.push(f.forward);
+    const f = macAgentFilter(d.toString());
+    order = order.then(async () => {
+      if (f.reply) return void (ws.readyState === WebSocket.OPEN && ws.send(f.reply));
+      if (f.forward === undefined) return;
+      const refuse = await macExtensionAttach(sock, f.forward);
+      if (refuse) return void (ws.readyState === WebSocket.OPEN && ws.send(refuse));
+      send(f.forward);
+    });
   });
   ws.on('error', () => {
     ws.terminate();
@@ -536,7 +548,12 @@ async function attachMac(ws: WebSocket, sock: string, person: PersonId | null = 
     up.on('open', () => {
       for (const d of early.splice(0)) up!.send(d);
     });
-    up.on('message', (d) => ws.readyState === WebSocket.OPEN && ws.send(d.toString()));
+    up.on('message', (d) => {
+      const t = d.toString();
+      const r = macHideExtension(t, hidden);
+      if (r.detach) up!.send(r.detach);
+      if (r.pass && ws.readyState === WebSocket.OPEN) ws.send(t);
+    });
     const end = () => {
       if (ws.readyState === WebSocket.OPEN) ws.close(1001, 'Mac browser gone');
       if (up && (up.readyState === WebSocket.OPEN || up.readyState === WebSocket.CONNECTING)) up.terminate();
@@ -549,18 +566,43 @@ async function attachMac(ws: WebSocket, sock: string, person: PersonId | null = 
   }
 }
 
+/**
+ * The answer for an agent's Target.attachToTarget to an extension's worker or page in the Mac's Chrome (its url from
+ * Chrome's /json/list over the tunnel), or null to let the message go. A target Chrome does not list goes on (Chrome
+ * answers it), and so does any other message.
+ */
+export async function macExtensionAttach(sock: string, raw: string): Promise<string | null> {
+  let m: { id?: unknown; method?: unknown; params?: { targetId?: unknown }; sessionId?: unknown };
+  try {
+    m = JSON.parse(raw);
+  } catch {
+    return null;
+  }
+  if (m?.method !== 'Target.attachToTarget' || typeof m.params?.targetId !== 'string') return null;
+  const list = await macJson<{ id: string; url: string }[]>(sock, '/json/list').catch(() => null);
+  // No list, no attach: the check could not run.
+  const url = list ? list.find((t) => t.id === m.params!.targetId)?.url : 'chrome-extension:';
+  if (!extensionTarget(url)) return null;
+  return JSON.stringify({ id: m.id, error: { code: -32000, message: 'Target.attachToTarget: an extension is not open to agents here.' }, ...(m.sessionId !== undefined ? { sessionId: m.sessionId } : {}) });
+}
+
 /** /json/version of the Mac's Chrome over the tunnel socket. */
-export function macVersion(sock: string, timeoutMs = 3_000): Promise<{ Browser: string; webSocketDebuggerUrl: string }> {
+export async function macVersion(sock: string, timeoutMs = 3_000): Promise<{ Browser: string; webSocketDebuggerUrl: string }> {
+  const j = await macJson<{ Browser: string; webSocketDebuggerUrl: string }>(sock, '/json/version', timeoutMs);
+  if (typeof j?.webSocketDebuggerUrl !== 'string') throw new Error('no endpoint');
+  return j;
+}
+
+/** One of Chrome's /json pages of the Mac's Chrome over the tunnel socket. */
+function macJson<T>(sock: string, page: string, timeoutMs = 3_000): Promise<T> {
   return new Promise((resolve, reject) => {
     if (!fs.existsSync(sock)) return reject(new Error('no tunnel'));
-    const req = http.get({ socketPath: sock, path: '/json/version', headers: { host: '127.0.0.1' }, timeout: timeoutMs }, (res) => {
+    const req = http.get({ socketPath: sock, path: page, headers: { host: '127.0.0.1' }, timeout: timeoutMs }, (res) => {
       let s = '';
       res.on('data', (d) => (s += d));
       res.on('end', () => {
         try {
-          const j = JSON.parse(s);
-          if (typeof j.webSocketDebuggerUrl !== 'string') throw new Error('no endpoint');
-          resolve(j);
+          resolve(JSON.parse(s) as T);
         } catch (e) {
           reject(e as Error);
         }

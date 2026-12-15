@@ -163,6 +163,33 @@ export function stageFile(p: unknown, dir: string): string | null {
 }
 /** Agent calls that load the URL in their `url` (when given and not empty: a new tab without one is blank); it must pass webUrl. */
 const AGENT_NAV = new Set(['Page.navigate', 'Target.createTarget', 'Fetch.continueRequest', 'Network.continueInterceptedRequest', 'Network.loadNetworkResource']);
+/**
+ * The rules every agent connection follows, here and in the person's Chrome on the Mac (browser_mac, macrules.ts):
+ * null lets the call go on, else the answer the agent gets instead of Chrome's (AGENT_BLOCKED, AGENT_DOWNLOAD_SETTING,
+ * AGENT_NAV). Local files (uploadFiles) each side checks itself: the server browser copies them (stageFile), the Mac's
+ * Chrome takes none.
+ */
+export function agentRule(method: string, params: Record<string, unknown> | undefined): { error: string } | { result: Record<string, never> } | null {
+  if (AGENT_BLOCKED.has(method) || method.startsWith('Extensions.')) return { error: `${method} is not allowed here: Taskdesk owns this browser.` };
+  if (AGENT_DOWNLOAD_SETTING.has(method)) return { result: {} };
+  const url = params?.url;
+  if (AGENT_NAV.has(method) && typeof url === 'string' && url !== '' && !webUrl(url)) return { error: `${method}: only http(s) pages and about:blank open in this browser.` };
+  return null;
+}
+/**
+ * Where a call names local files for a page, or undefined: a file input's (DOM.setFileInputFiles, always, also without
+ * `files`) or a drop's (Input.dispatchDragEvent's data.files, when given). The object holds the `files` to check.
+ */
+export function uploadFiles(method: string, params: Record<string, unknown> | undefined): Record<string, unknown> | undefined {
+  if (method === 'DOM.setFileInputFiles') return params ?? {};
+  const data = method === 'Input.dispatchDragEvent' ? params?.data : undefined;
+  if (data && typeof data === 'object' && (data as Record<string, unknown>).files !== undefined) return data as Record<string, unknown>;
+  return undefined;
+}
+/** A browser target an agent may never attach to: an extension's worker or page (it holds the extension's chrome.* powers). */
+export function extensionTarget(url: unknown): boolean {
+  return typeof url === 'string' && /^chrome-extension:/i.test(url.trimStart());
+}
 /** Agent calls that use a tab (navigate, input, look at it, bring it to the front), not the setup on attach. */
 export const USES_TAB = /^(Page\.(navigate|reload|navigateToHistoryEntry|captureScreenshot|bringToFront|printToPDF)|Input\.\w+|Accessibility\.getFullAXTree|Target\.activateTarget|Emulation\.setDeviceMetricsOverride)$/;
 /** An agent message within this window counts as "the agent is using this tab". */
@@ -383,6 +410,8 @@ export class CdpMux extends EventEmitter {
   readonly lastUse = new Map<string, number>();
   /** targetId → calls of clients on this tab that Chrome has not answered yet (a tab mid-call is never frozen). */
   readonly inFlight = new Map<string, number>();
+  /** Sessions of an agent's auto-attach to an extension, detached at once: their detach event is not passed on. */
+  private readonly hidden = new Set<string>();
   paused = false;
   dead = false;
   /** Values Taskdesk filled into pages (website logins, loginfill.ts, cardfill.ts): scrubbed from everything agents get. */
@@ -620,19 +649,18 @@ export class CdpMux extends EventEmitter {
       return;
     }
     const answer = (error: string) => c.sink(JSON.stringify({ id: m.id, error: { code: -32000, message: error }, ...(m.sessionId ? { sessionId: m.sessionId } : {}) }));
-    if (c.kind === 'agent' && (AGENT_BLOCKED.has(m.method) || m.method.startsWith('Extensions.'))) return answer(`${m.method} is not allowed here: Taskdesk owns this browser.`);
-    if (c.kind === 'agent' && AGENT_DOWNLOAD_SETTING.has(m.method)) return c.sink(JSON.stringify({ id: m.id, result: {}, ...(m.sessionId ? { sessionId: m.sessionId } : {}) }));
-    // Local files into a page: a file input, or the files of a drop (Input.dispatchDragEvent's data.files).
-    if (c.kind === 'agent' && (m.method === 'DOM.setFileInputFiles' || m.method === 'Input.dispatchDragEvent')) {
-      const holder = (m.method === 'DOM.setFileInputFiles' ? m.params : m.params?.data) as Record<string, unknown> | undefined;
-      if (holder?.files !== undefined || m.method === 'DOM.setFileInputFiles') {
-        const staged = Array.isArray(holder?.files) ? (holder.files as unknown[]).map((f) => stageFile(f, this.stageDir())) : [null];
+    if (c.kind === 'agent') {
+      const rule = agentRule(m.method, m.params);
+      if (rule && 'error' in rule) return answer(rule.error);
+      if (rule) return c.sink(JSON.stringify({ id: m.id, result: rule.result, ...(m.sessionId ? { sessionId: m.sessionId } : {}) }));
+      // Local files into a page: a file input, or the files of a drop (Input.dispatchDragEvent's data.files).
+      const holder = uploadFiles(m.method, m.params);
+      if (holder) {
+        const staged = Array.isArray(holder.files) ? (holder.files as unknown[]).map((f) => stageFile(f, this.stageDir())) : [null];
         if (staged.some((f) => f === null)) return answer(`${m.method}: only files every user of this computer may read can be uploaded here (chmod o+r, folders o+x).`);
-        holder!.files = staged;
+        holder.files = staged;
       }
     }
-    const url = m.params?.url;
-    if (c.kind === 'agent' && AGENT_NAV.has(m.method) && typeof url === 'string' && url !== '' && !webUrl(url)) return answer(`${m.method}: only http(s) pages and about:blank open in this browser.`);
     let sessionId = m.sessionId;
     if (!sessionId) sessionId = c.browserSession;
     else if (sessionId !== c.browserSession && !c.sessions.has(sessionId)) return answer('Session not found');
@@ -665,13 +693,21 @@ export class CdpMux extends EventEmitter {
     const target = this.targets.get(sessionId);
     const wait = target && c.kind === 'agent' && this.pace ? this.pace(target, m.method, m.params ?? {}) : 0;
     const realHere = !!(this.realInput && target && (c.kind === 'agent' || c.kind === 'view') && m.method.startsWith('Input.'));
-    if (thaw || redraw || wait > 0 || realHere || c.chained > 0) {
+    // An agent attaches to tabs and their frames and workers, never to an extension's worker or page (the live
+    // video's has the debugger and tabs permissions, so it could undo every rule here). Asked of Chrome first.
+    const attach = c.kind === 'agent' && m.method === 'Target.attachToTarget' && typeof m.params?.targetId === 'string' ? (m.params.targetId as string) : undefined;
+    if (thaw || redraw || wait > 0 || realHere || attach || c.chained > 0) {
       const real = realHere ? this.realInput : null;
       const msg = m;
       const sid = sessionId;
       c.chained++;
       c.inputChain = c.inputChain.then(async () => {
         try {
+          if (attach) {
+            const info = await this.root('Target.getTargetInfo', { targetId: attach });
+            if (c.closed || this.dead) return;
+            if (extensionTarget(info.result?.targetInfo?.url)) return answer('Target.attachToTarget: an extension is not open to agents here.');
+          }
           if (thaw) await thaw;
           if (redraw && this.thawedHidden.has(redraw)) await this.redraw(redraw).catch(() => {});
           if (wait > 0) await new Promise((r) => setTimeout(r, wait));
@@ -737,6 +773,12 @@ export class CdpMux extends EventEmitter {
     const c = this.owners.get(m.sessionId);
     if (!c || c.closed) return;
     if (m.method === 'Target.attachedToTarget' && m.params?.sessionId) {
+      // An agent's auto-attach never hands it an extension's worker or page either: detached again, not shown.
+      if (c.kind === 'agent' && extensionTarget(m.params.targetInfo?.url)) {
+        this.hidden.add(m.params.sessionId);
+        void this.root('Target.detachFromTarget', { sessionId: m.params.sessionId }, m.sessionId);
+        return;
+      }
       this.own(c, m.params.sessionId, m.params.targetInfo?.targetId);
       // A frame or worker attached under a page's session belongs to that page (its tab).
       const page = m.sessionId !== c.browserSession ? this.tabOf(m.sessionId) : undefined;
@@ -751,6 +793,7 @@ export class CdpMux extends EventEmitter {
         }, RESUME_MS).unref();
       }
     }
+    if (m.method === 'Target.detachedFromTarget' && this.hidden.delete(m.params?.sessionId)) return;
     const out: Raw = { ...m };
     if (out.sessionId === c.browserSession) delete out.sessionId;
     this.deliver(c, JSON.stringify(out));
