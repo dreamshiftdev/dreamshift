@@ -86,6 +86,8 @@ final class ChatModel: ObservableObject {
     @Published var outbox: [ChatOutgoing] = [] { didSet { if outbox != oldValue { derive() } } }
     /// Cards the person replied to on this phone: they leave the dock at once, before Taskdesk confirms.
     @Published var repliedCards: Set<String> = [] { didSet { if repliedCards != oldValue { derive() } } }
+    /// Decision stacks closed on this phone while `stack-close` is in flight: they leave the dock at once and roll back on refusal.
+    @Published var closedStacks: [String: String] = [:] { didSet { if closedStacks != oldValue { derive() } } }
     /// Bumped by the person's own send: the chat scrolls to it wherever it was.
     @Published private(set) var sent = 0
     /// Reply to one earlier message (Quote.swift): kept per task next to the draft.
@@ -370,7 +372,7 @@ final class ChatModel: ObservableObject {
 
     /// Everything in `ChatDerived`, the same rules as before (web/dock.ts for the dock and the answers).
     private func compute() -> ChatDerived {
-        let events = self.events
+        let events = Stacks.applyingClosed(self.events, closed: closedStacks)
         let me = store.me?.person
         let multiplayer = store.multiplayer
         let task = store.task(taskId)

@@ -2,7 +2,7 @@
 // columns each shows, the quick add, the simple checklist's sections and the sidebar's count.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { cleanWho, dueSections, forPeople, lanesFor, myOpenCount, nextWho, othersShown, quickAddHow, shownFor, todoStyleOf, whoShown, WHO } from './issues.ts';
+import { cleanWho, dueSections, forPeople, lanesFor, myOpenCount, nextWho, othersShown, quickAddHow, shownFor, visibleGroupIds, todoStyleOf, whoShown, WHO } from './issues.ts';
 
 const items = [
   { status: 'todo', assignee: 'me' },
@@ -24,6 +24,17 @@ test('Mine is the default; a saved filter reads back; the old Agents filter and 
   assert.deepEqual([nextWho('mine'), nextWho('all')], ['all', 'mine']);
   assert.equal(whoShown([{ id: 'me' }]), false, 'alone: no Mine · Everyone');
   assert.equal(whoShown([{ id: 'me' }, { id: 'bob' }]), true);
+});
+
+test('Mine offers only groups with visible rows, including ungrouped and recent done items', () => {
+  const rows = items.map((i, index) => ({
+    ...i, group: ['work', 'agent', undefined, 'recent', 'old', 'team'][index], updatedAt: index === 4 ? 0 : 99,
+  }));
+  const mine = (simple: boolean) => rows.filter((i) => shownFor(i, 'mine', 'me', true, simple));
+  assert.deepEqual([...visibleGroupIds(mine(false), 100, 10)], ['work', 'recent']);
+  assert.deepEqual([...visibleGroupIds(mine(true), 100, 10)], ['work', 'none', 'recent']);
+  assert.deepEqual([...visibleGroupIds(mine(false), 100, Infinity)], ['work', 'recent', 'old']);
+  assert.equal(visibleGroupIds([], 100, 10).size, 0);
 });
 
 test('what each filter shows; what agents do never shows', () => {

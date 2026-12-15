@@ -52,6 +52,17 @@ enum Stacks {
         events.last { $0.kind == "stack" && ($0.closed ?? "").isEmpty && ($0.cards ?? []).contains(where: waiting) }
     }
 
+    /// Applies optimistic local closes so a closed stack leaves the dock at once, before the server confirms.
+    static func applyingClosed(_ events: [ChatEvent], closed: [String: String]) -> [ChatEvent] {
+        guard !closed.isEmpty else { return events }
+        return events.map { e in
+            guard e.kind == "stack", (e.closed ?? "").isEmpty, let reason = closed[e.id] else { return e }
+            var copy = e
+            copy.closed = reason
+            return copy
+        }
+    }
+
     /// A card with a question the agent has not answered yet (server/cardqa.ts): it waits at the end of the queue and
     /// comes back with the answer.
     static func asking(_ c: StackCard) -> Bool { CardQA.hasOpen(c.qa) }
@@ -169,6 +180,8 @@ struct StackDockCard: View {
     let undo: (StackCard) async throws -> Void
     /// A question on a card (the text; the option's index, nil for the whole card): the agent answers into the card.
     let ask: (StackCard, String, Int?) async throws -> Void
+    /// Close the stack without deciding the rest (optimistic: leaves the dock at once, rolls back on refusal).
+    let close: () -> Void
 
     /// Where the question field is open: the whole card or one option.
     enum AskOn: Equatable { case card, option(Int) }
@@ -242,6 +255,17 @@ struct StackDockCard: View {
             Spacer(minLength: 4)
             Button(overview ? tr("Back to the card") : tr("Overview")) { withAnimation(Motion.tap) { overview.toggle() } }
                 .font(.caption.weight(.semibold)).foregroundStyle(Palette.ink)
+            if finishing == nil {
+                Button { close() } label: {
+                    Image(systemName: "xmark")
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(Palette.inkFaint)
+                        .frame(width: 28, height: 28)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(tr("Close decision stack"))
+            }
         }
     }
 

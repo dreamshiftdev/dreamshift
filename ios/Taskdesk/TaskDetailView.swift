@@ -944,7 +944,8 @@ struct TaskChat: View {
         } else if let st = d.dockStack {
             StackDockCard(event: st, pick: { c, k, note, skip in try await stackPick(st, c, k, note: note, skip: skip) },
                           undo: { c in try await stackUndo(st, c) },
-                          ask: { c, text, index in try await stackAsk(st, c, text, index) })
+                          ask: { c, text, index in try await stackAsk(st, c, text, index) },
+                          close: { stackClose(st) })
                 .id(st.id)
         } else if let p = dockProposal {
             SuggestBar(event: p) { i in pickProposal(p, i) }
@@ -1018,6 +1019,39 @@ struct TaskChat: View {
         guard let api = store.api else { return }
         if store.offline { throw APIError.viewOnly }
         try await api.action(taskId, "stack-undo", body: ["stack": st.id, "card": c.id])
+        await load()
+    }
+
+    /// Close a decision stack without deciding the rest: patches the stack closed at once so it leaves the dock
+    /// immediately; `stack-close` runs behind, and a refusal rolls the patch back with the reason as a toast.
+    private func stackClose(_ st: ChatEvent) {
+        guard let api = store.api else { return }
+        if store.offline {
+            Haptics.error()
+            store.show(tr("Not closed: {error}", ["error": APIError.viewOnly.localizedDescription]), icon: "exclamationmark.triangle")
+            return
+        }
+        let title = st.title ?? tr("Decisions")
+        Haptics.decide()
+        model.closedStacks[st.id] = tr("Closed by you")
+        Task {
+            do {
+                try await api.action(taskId, "stack-close", body: ["stack": st.id])
+                store.show(tr("Closed {title}", ["title": title]), undo: { Task { await stackReopen(st) } }, reopen: nil, icon: "checkmark")
+                await load()
+                model.closedStacks.removeValue(forKey: st.id)
+            } catch {
+                model.closedStacks.removeValue(forKey: st.id)
+                Haptics.error()
+                store.show(tr("Not closed: {error}", ["error": error.localizedDescription]), icon: "exclamationmark.triangle")
+            }
+        }
+    }
+
+    private func stackReopen(_ st: ChatEvent) async {
+        guard let api = store.api, !store.offline else { return }
+        model.closedStacks.removeValue(forKey: st.id)
+        try? await api.action(taskId, "stack-close", body: ["stack": st.id, "reopen": true])
         await load()
     }
 
