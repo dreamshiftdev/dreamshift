@@ -75,8 +75,13 @@ function CapForm({ a, onSave, onCancel }: { a: TeamAccount; onSave: (cap: { five
   const tr = useT();
   const [five, setFive] = useState(a.cap?.fiveHour ? String(a.cap.fiveHour) : '');
   const [week, setWeek] = useState(a.cap?.sevenDay ? String(a.cap.sevenDay) : '');
-  const num = (v: string) => (v.trim() ? Number(v) : null);
-  const bad = (v: string) => !!v.trim() && !(/^\d{1,2}$/.test(v.trim()) && Number(v) >= 1);
+  // Whole percents from 0 to 100; empty, 0 and 100 all mean no cap (the server's normalizeCap reads them the same way),
+  // so a cap can always be set back to the full window.
+  const num = (v: string) => {
+    const n = v.trim() ? Number(v) : 0;
+    return n > 0 && n < 100 ? n : null;
+  };
+  const bad = (v: string) => !!v.trim() && !(/^\d{1,3}$/.test(v.trim()) && Number(v) <= 100);
   const invalid = bad(five) || bad(week);
   const save = () => !invalid && onSave({ fiveHour: num(five), sevenDay: num(week) });
   const keys = (e: KeyboardEvent) => {
@@ -98,7 +103,7 @@ function CapForm({ a, onSave, onCancel }: { a: TeamAccount; onSave: (cap: { five
       <Button variant="ghost" size="sm" onClick={onCancel}>
         {tr("Cancel")}
       </Button>
-      <Button variant="primary" size="sm" disabled={invalid} onClick={save} tip={tr("Empty: no cap, up to the limit")}>
+      <Button variant="primary" size="sm" disabled={invalid} onClick={save} tip={tr("Empty, 0 or 100: no cap, up to the limit")}>
         {tr("Save")}
       </Button>
     </div>
@@ -517,7 +522,7 @@ export function ModelsPage({ onClose, onSaved, onSignIn }: { onClose: () => void
       // A full login brings its owner's claude.ai connectors: it is never shared (server/claudelogin.ts).
       ...(admin && !a.connectors ? [{ label: tr('Sharing'), run: () => setSharing((s) => (s === a.id ? null : a.id)) }] : []),
       ...(canManage && a.hasToken ? [{ label: extra ? tr('Get more usage… ({extra})', { extra }) : tr('Get more usage…'), run: openClaudeUsage }] : []),
-      ...(canManage ? [{ label: tr('Remove'), danger: true, confirm: tr('Click again to remove'), run: () => removeAccount(a) }] : []),
+      ...(canManage ? [{ label: tr('Remove'), danger: true, confirm: true, run: () => removeAccount(a) }] : []),
     ];
     return (
       <ProviderCard
@@ -577,7 +582,7 @@ export function ModelsPage({ onClose, onSaved, onSignIn }: { onClose: () => void
       ...(canSignIn ? [{ label: p.ready ? tr('Sign in again') : p.signIn ? tr('Sign in with {with}', { with: p.signIn }) : tr('Sign in'), run: () => signIn(p) }] : []),
       ...(admin ? [{ label: tr('Edit'), run: () => setEdit({ id: p.id, name: p.name, baseUrl: p.baseUrl ?? '', key: p.key ?? '', keyless: !!p.keyless, models: p.models.join(' ') }) }] : []),
       ...(p.key ? [{ label: p.ready ? tr('Replace key') : tr('Enter key'), run: () => (setKeyFor(p.id), setKeyValue('')) }] : []),
-      ...(admin ? [{ label: tr('Remove'), danger: true, confirm: tr('Click again to remove'), run: () => removeProvider(p) }] : []),
+      ...(admin ? [{ label: tr('Remove'), danger: true, confirm: true, run: () => removeProvider(p) }] : []),
     ];
     const checking = !p.ready && checkingIds.includes(p.id);
     return (

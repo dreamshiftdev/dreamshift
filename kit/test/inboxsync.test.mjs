@@ -41,6 +41,46 @@ test('stripQuoted: a quote line that Gmail wrapped onto two lines goes with the 
   assert.equal(s.stripQuoted('On Monday I emailed jane@example.com\n> wrote:\nPlease keep this.'), 'On Monday I emailed jane@example.com\nPlease keep this.')
 })
 
+test('stripQuoted: a quote header in another language goes by its shape, the person\'s own words stay (#3060)', () => {
+  for (const head of [
+    'Le lun. 14 déc. 2026 à 10:15, Jane Weber <jane.weber@example.com> a\nécrit :',
+    'El lun, 14 dic 2026 a las 10:15, Jane Weber (<jane@example.com>) escribió:',
+  ]) assert.equal(s.stripQuoted(`Parfait.\n\n${head}\n> Jeudi ?\nOui.\n> À 10 h ?`), 'Parfait.\n\nOui.', head)
+  // No date beside the address, or no quote below: the person's own line
+  assert.equal(s.stripQuoted('On se voit à 10 h.\nDemande à Ada <ada@example.com> :\n> Quel jour ?'), 'On se voit à 10 h.\nDemande à Ada <ada@example.com> :')
+  assert.equal(s.stripQuoted('Le 14, écris à Ada <ada@example.com> :\nelle a le devis.'), 'Le 14, écris à Ada <ada@example.com> :\nelle a le devis.')
+})
+
+test('stripQuoted: Outlook\'s header block goes by its shape in any language, with everything below it', () => {
+  for (const [from, sent, date, to, subject] of [
+    ['De :', 'Envoyé :', 'lundi 14 décembre 2026 10:15', 'À :', 'Objet :'],
+    ['De:', 'Enviado el:', 'lunes, 14 de diciembre de 2026 10:15', 'Para:', 'Asunto:'],
+    ['Lähettäjä:', 'Lähetetty:', 'maanantai 14. joulukuuta 2026 10.15', 'Vastaanottaja:', 'Aihe:'],
+    ['差出人:', '送信日時:', '2026年12月14日 10:15', '宛先:', '件名:'],
+    ['From:', 'Sent:', 'Monday, December 14, 2026 10:15 AM', 'To:', 'Subject:'],
+  ]) {
+    const block = [`${from} Jane Weber <jane@example.com>`, `${sent} ${date}`, `${to} Max <max@example.com>; Ada <ada@example.com>`, `${subject} Pilot`]
+    // Right below the reply, below Outlook's own line, and with the empty lines that a mail in HTML only can have
+    assert.equal(s.stripQuoted(`Merci.\n\n${block.join('\n')}\n\nOld mail`), 'Merci.', from)
+    assert.equal(s.stripQuoted(`Merci.\n\n________________________________\n${block.join('\n')}\n\nOld mail`), 'Merci.', from)
+    assert.equal(s.stripQuoted(`Merci.\n\n${block.join('\n\n')}\n\nOld mail`), 'Merci.', from)
+  }
+  // A long list of recipients goes on below "To", and Cc comes before the subject
+  assert.equal(s.stripQuoted('Ok.\nDe : Jane <jane@example.com>\nEnvoyé : lundi 14 décembre 2026 10:15\nÀ : Max <max@example.com>;\nAda <ada@example.com>\nCc : Bob <bob@example.com>\nObjet : Pilot\n\nOld mail'), 'Ok.')
+})
+
+test('stripQuoted: lines with labels that the person typed are not Outlook\'s header', () => {
+  for (const own of [
+    'Contact : Ada <ada@example.com>\nDate : 14 décembre 2026 10:15\nLieu : Bruxelles\nSujet : le devis', // a place, no recipient
+    'Contact : Ada <ada@example.com>\nAdjoint : Max <max@example.com>\nDate : 14 décembre 2026 10:15\nSujet : le devis', // another order
+    'De : Ada <ada@example.com>\nDate : 14.12.2026\nPour : Max <max@example.com>\nSujet : le devis', // a day without a time
+    'De : Ada <ada@example.com>\nDate : 14 décembre 2026 10:15\nPour : Max <max@example.com>\nÀ demain !', // no fourth field
+    'Écris à Ada <ada@example.com>\nRendez-vous : 14 décembre 2026 10:15\nCopie : Max <max@example.com>\nSujet : le devis', // a sentence
+  ]) assert.equal(s.stripQuoted(`Bonjour,\n${own}\nMerci`), `Bonjour,\n${own}\nMerci`)
+  // A line of underscores that is not above such a header stays
+  assert.equal(s.stripQuoted('Un\n________________\nDeux'), 'Un\n________________\nDeux')
+})
+
 test('isAutoAddress: the no_reply underscore form is automatic (#2307)', () => {
   assert.equal(s.isAutoAddress('no_reply@example.com'), true)
 })
@@ -327,6 +367,16 @@ test('gmailReply: reply all to the newest message from someone else, never to me
   assert.deepEqual(own.cc, [])
   assert.doesNotMatch(Buffer.from(own.raw, 'base64url').toString('utf8'), /^Bcc:/m)
   assert.match(Buffer.from(s.gmailReply({ messages: [{ id: 'u', labelIds: ['INBOX'], payload: { headers: [h('From', 'a@example.com'), h('Subject', 'Grüße aus Köln')] } }] }, 'me@example.com', 'x').raw, 'base64url').toString('utf8'), /^Subject: =\?UTF-8\?B\?/m)
+})
+
+test('gmailReply: an encoded name with a comma stays one recipient', () => {
+  const h = (n, v) => ({ name: n, value: v })
+  const enc = '=?UTF-8?Q?M=C3=BCller=2C_Anna?= <anna@example.com>'
+  const th = { messages: [{ id: 'a', labelIds: ['INBOX'], payload: { headers: [h('From', enc), h('To', 'me@example.com'), h('Cc', `${enc}, bob@example.com`), h('Subject', 'Hi')] } }] }
+  const r = s.gmailReply(th, 'me@example.com', 'x')
+  assert.deepEqual(r.to, ['Müller, Anna <anna@example.com>'])
+  assert.deepEqual(r.cc, ['bob@example.com'])
+  assert.match(Buffer.from(r.raw, 'base64url').toString('utf8'), /^To: =\?UTF-8\?Q\?M=C3=BCller=2C_Anna\?= <anna@example\.com>$/m)
 })
 
 test('gmailReply modes: Reply only to the sender, Forward with its block, typed Cc, a picked message', () => {
