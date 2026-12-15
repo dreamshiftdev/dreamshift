@@ -12,7 +12,7 @@ fs.mkdirSync(data, { recursive: true });
 process.env.TASKDESK_DATA = data;
 process.env.HOME = dir;
 
-const { agentAppend, browserNetNote, whereToWork, openStepsNote, messengerWords, systemFixPrompt, notDoneWhilePrOpen, MAX_STEPS } = await import('./prompts.ts');
+const { agentAppend, engineWords, browserNetNote, whereToWork, openStepsNote, messengerWords, systemFixPrompt, notDoneWhilePrOpen, MAX_STEPS } = await import('./prompts.ts');
 
 test('messengerWords: none falls back to a plain phrase, one name stands alone', () => {
   assert.equal(messengerWords([]), 'their messenger');
@@ -154,4 +154,14 @@ test('notDoneWhilePrOpen: a PR that only waits for review gets report_done again
   const t = notDoneWhilePrOpen('Ann', ['https://github.com/acme/app/pull/7']);
   assert.match(t, /only waits for the maintainers' or someone else's review and no decision or deadline of Ann depends on it, call report_done again/);
   assert.doesNotMatch(t, /a "remind" option when it waits on someone else's review/);
+});
+
+test('agentAppend: no chat text before a card that the card repeats; the card is the final answer', () => {
+  const t = agentAppend('Ann');
+  assert.match(t, /the card is the final answer and comes last/);
+  assert.match(t, /Before a card, write no chat text that the card repeats: chat text only for what the card does not hold \(often nothing\)/);
+  assert.match(t, /no chat text above it that says the same/);
+  assert.doesNotMatch(t, /first the chat text plain/);
+  // Every engine reads the same rule.
+  for (const e of ['codex', 'antigravity', 'acp'] as const) assert.match(agentAppend('Ann', {}, engineWords(e, 'update_plan')), /write no chat text that the card repeats/);
 });
