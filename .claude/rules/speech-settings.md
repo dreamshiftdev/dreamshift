@@ -21,4 +21,6 @@ Cloud (`cloud.ts`): OpenAI, OpenRouter, xAI, ElevenLabs, a custom OpenAI-compati
 
 Agents may change the person's choices (every button of the app); keys and the machine's hardware settings only the person (admins on a server). The setup checklist's `dictation` item ("Speech to text") points here on every platform. Tests `server/speech/*.test.ts`, `web/speech.test.ts`.
 
+Cancelling a local transcription (`server/speech/engine.ts`): one goes to the worker at a time (`inTurn`), and a cancel ends the worker, since a native call cannot be stopped halfway. One still waiting just leaves; the others go on. Tests `server/speech/engine.test.ts`.
+
 See also: `system-dictation`, `voice-messages`, `settings-search`.
