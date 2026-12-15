@@ -5138,7 +5138,9 @@ function stoppedRow(taskId: string) {
 
 export function stop(taskId: string, by?: ActBy) {
   dropHeld(taskId);
-  for (const p of queuedAfter.get(taskId) ?? []) for (const id of p.evIds) patchEvent(taskId, id, { queued: false });
+  // Messages the agent has not read stay "Queued" (Task.unread, #3032): the next message or Resume hands them to the
+  // agent first; Cancel and Send now work on them as on every held message.
+  const after = queuedAfter.get(taskId) ?? [];
   queuedAfter.delete(taskId);
   if (by) stoppedBy.set(taskId, by);
   else stoppedBy.delete(taskId);
@@ -5156,6 +5158,7 @@ export function stop(taskId: string, by?: ActBy) {
   judging.get(taskId)?.abort();
   const run = running.get(taskId);
   if (!run) {
+    keepUnread(taskId, after);
     // Also stop a task waiting on a crash-retry countdown or a disconnected Mac (no active run).
     if (!judging.has(taskId) && getTask(taskId)?.status === 'working') {
       stoppedRow(taskId);
@@ -5165,7 +5168,8 @@ export function stop(taskId: string, by?: ActBy) {
   }
   // A second Stop: the turn is shutting down already; messages sent after the first Stop still start the next turn.
   if (isStopped(run)) return;
-  run.inbox.settle();
+  // The turn's own first message is the turn's, not a queued one: it is not sent again.
+  keepUnread(taskId, [...after, ...run.inbox.left(run.firstUuid ?? undefined)]);
   run.inbox.unread.clear();
   run.inbox.late.length = 0;
   run.inbox.held.length = 0;
