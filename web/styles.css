@@ -105,8 +105,6 @@ button > svg, .icon-btn svg, .rowact svg { display: block; flex: none; }
 
 /* Messages */
 .md { overflow-wrap: anywhere; font-size: var(--fs-md); line-height: 23px; }
-/* An <svg> in a message draws inside its own box (mdclean.ts): CSS wins over its overflow and transform attributes. */
-.md svg { overflow: hidden; transform: none; }
 .md > :first-child { margin-top: 0; }
 .md > :last-child { margin-bottom: 0; }
 .md p { margin: 0 0 10px; }
