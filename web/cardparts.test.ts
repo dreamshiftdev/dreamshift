@@ -37,3 +37,16 @@ test('replyWithFields: filled fields go in front of an option reply, empty ones 
   assert.equal(replyWithFields(f, ['', '  '], 'Done'), 'Done');
   assert.equal(replyWithFields(undefined, [], 'Done'), 'Done');
 });
+
+test('card-facts tables wrap in a scrollable box instead of clipping wide columns', () => {
+  const css = fs.readFileSync(new URL('./css/card-parts.css', import.meta.url), 'utf8');
+  const wrapRule = css.match(/\.md\s+\.card-facts-wrap\s*\{[^}]*\}/)?.[0] ?? '';
+  const tableRule = css.match(/\.md\s+table\.card-facts\s*\{[^}]*\}/)?.[0] ?? '';
+  const firstCellRule = css.match(/\.md\s+table\.card-facts\s+td:first-child\s*\{[^}]*\}/)?.[0] ?? '';
+  assert.match(wrapRule, /overflow-x:\s*auto/);
+  assert.doesNotMatch(tableRule, /overflow:\s*hidden/);
+  assert.match(tableRule, /display:\s*table/);
+  assert.doesNotMatch(firstCellRule, /white-space:\s*nowrap/);
+  const md = fs.readFileSync(new URL('./md.tsx', import.meta.url), 'utf8');
+  assert.match(md, /card-facts-wrap/);
+});
