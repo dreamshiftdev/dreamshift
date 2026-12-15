@@ -361,11 +361,18 @@ export const DE_SERVER: Record<string, string> = {
   'Pay on {sites}?': 'Auf {sites} bezahlen?',
   'Login for {sites}?': 'Login für {sites}?',
   'SMS code for {site}?': 'SMS-Code für {site}?',
+  // The same approval again on the iPhone (routes/sitelogins.ts, ask-phone)
+  'Connector access?': 'Zugriff auf Connector?',
+  'SMS code?': 'SMS-Code?',
   'Take over {bot}?': '{bot} übernehmen?',
   '{from} hands this Bot over to you. Open its chat to take it over or say no.': '{from} übergibt dir diesen Bot. Öffne seinen Chat, um ihn zu übernehmen oder abzulehnen.',
   '{from} hands this task over to you. Open its chat to take it over or say no.': '{from} übergibt dir diese Aufgabe. Öffne ihren Chat, um sie zu übernehmen oder abzulehnen.',
   '{name} wants to connect': '{name} möchte sich verbinden',
   'Allow it to run your tasks, or refuse it.': 'Erlaube ihm, deine Aufgaben auszuführen, oder lehne ab.',
+  // A text an agent put into the clipboard while no window is open (clipsend.ts); the phone's action is "Kopieren"
+  'Copy: {title}': 'Kopieren: {title}',
+  'Tap Copy to put the text into your clipboard. {preview} ({n} characters)': 'Tippe auf „Kopieren“, um den Text in deine Zwischenablage zu legen. {preview} ({n} Zeichen)',
+  'Tap Copy to put the text into your clipboard. {preview} (1 character)': 'Tippe auf „Kopieren“, um den Text in deine Zwischenablage zu legen. {preview} (1 Zeichen)',
   // The test notification (push.ts notifyTest, routes/notify.ts), a login that broke (logins.ts: the reason is
   // translated again, the kit's own error text stays) and a sealed sign-in back to "Fills at once" (connseal.ts)
   'Notifications work.': 'Benachrichtigungen funktionieren.',
