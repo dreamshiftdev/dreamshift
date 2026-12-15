@@ -16,7 +16,7 @@ import { I } from "./icons.tsx";
 import { Logo } from "./Logo.tsx";
 import { record } from "./undo.ts";
 import { Bars, VOICE_SETTING } from "./Voice.tsx";
-import { downloadPercent, formatSize, speechLanguageChoices } from "./speech.ts";
+import { downloadPercent, formatSize, shownRole, speechLanguageChoices } from "./speech.ts";
 import { langList, suggestLangs, type LangRow } from "./langsearch.ts";
 import { DEFAULT_MIC, dropEntry, firstMic, loadOrder, mergeOrder, moveEntry, realInputs, saveOrder, type Mic } from "./mics.ts";
 
@@ -204,7 +204,7 @@ export function VoicePage({ flash, server, top }: { flash: (text: string) => voi
             label: (
               <span className="speech-opt">
                 {m.name}
-                <span className="speech-opt-sub">{[m.role && ROLE[m.role], formatSize(m.size)].filter(Boolean).join(" · ")}</span>
+                <span className="speech-opt-sub">{[shownRole(m.role, appleHere) && ROLE[m.role!], formatSize(m.size)].filter(Boolean).join(" · ")}</span>
               </span>
             ),
             short: m.name,

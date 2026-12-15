@@ -13,8 +13,10 @@ object SpeechRules {
     const val APPLE = "Apple Speech" // i18n-ignore: a product name
     private val ROLE_ORDER = listOf("recommended", "faster", "accurate")
 
-    fun roleName(role: String?): String? = when (role) {
-        "recommended" -> tr("Recommended")
+    /** A local model's role in words. Where Apple Speech runs (`apple`) it is the recommended pick, so no local model is
+     *  called Recommended there (web/speech.ts shownRole). */
+    fun roleName(role: String?, apple: Boolean = false): String? = when (role) {
+        "recommended" -> if (apple) null else tr("Recommended")
         "faster" -> tr("Faster")
         "accurate" -> tr("More accurate")
         else -> null
@@ -79,10 +81,10 @@ object SpeechRules {
     }
 
     /** A local model's second line: its role and size, or its download. */
-    fun modelLine(m: SpeechStatus.Model): String = when (m.state) {
+    fun modelLine(m: SpeechStatus.Model, apple: Boolean = false): String = when (m.state) {
         "downloading" -> tr("Downloading {name}… {p}%", "name" to m.name, "p" to percent(m.downloaded ?: 0.0, m.size))
         "verifying" -> tr("Checking {name}…", "name" to m.name)
-        else -> listOfNotNull(roleName(m.role), size(m.size)).joinToString(" · ")
+        else -> listOfNotNull(roleName(m.role, apple), size(m.size)).joinToString(" · ")
     }
 
     /** "Gemini · de · 1.2 s to text · 0.4 s clean-up", as the web's. */
