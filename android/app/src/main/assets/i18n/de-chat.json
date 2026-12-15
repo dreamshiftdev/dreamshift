@@ -234,7 +234,6 @@
   "Came back": "Zurückgekommen",
   "Changed by the agent": "Vom Agenten geändert",
   "Waits for {ids}. You can still decide it now.": "Wartet auf {ids}. Du kannst sie trotzdem schon entscheiden.",
-  "A note with your pick (optional)": "Eine Notiz zu deiner Wahl (optional)",
   "Your answer: {label}": "Deine Antwort: {label}",
   "Change answer": "Antwort ändern",
   "Ask to undo": "Rückgängig erbitten",
@@ -254,11 +253,9 @@
   "done": "fertig",
   "withdrawn": "zurückgezogen",
   "Decided {card}: {label}": "{card} entschieden: {label}",
-  "{label} + note": "{label} + Notiz",
   "The agent answers…": "Der Agent antwortet…",
   "Your question on this option. Empty asks for an explanation": "Deine Frage zu dieser Option. Leer fragt nach einer Erklärung",
   "Your question on this next step. Empty asks for an explanation": "Deine Frage zu diesem nächsten Schritt. Leer fragt nach einer Erklärung",
-  "Your question on this card": "Deine Frage zu dieser Karte",
   "Ask about this option": "Zu dieser Option fragen",
   "Ask about this next step": "Zu diesem nächsten Schritt fragen",
   "Asked about {card}. It comes back with the answer.": "Frage zu {card} gestellt. Die Karte kommt mit der Antwort zurück.",
@@ -414,5 +411,10 @@
   "Hide steps": "Schritte ausblenden",
   "Worked": "Gearbeitet",
   "Worked for {time}": "{time} gearbeitet",
-  "Stopped after {time}": "Nach {time} gestoppt"
+  "Stopped after {time}": "Nach {time} gestoppt",
+  "Custom Instructions": "Eigene Anweisungen",
+  "Write instructions": "Anweisungen schreiben",
+  "Send instructions or pick an option to attach them": "Anweisungen senden oder mit einer Auswahl anhängen",
+  "Send instructions": "Anweisungen senden",
+  "{label} + instructions": "{label} + Anweisungen"
 }
