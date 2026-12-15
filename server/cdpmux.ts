@@ -89,6 +89,12 @@ export class SocketTransport extends EventEmitter {
  * only Taskdesk loads extensions (its live video, livevideo.ts), and an agent may not read their storage. */
 const AGENT_BLOCKED = new Set(['Browser.close', 'Browser.crash', 'Browser.crashGpuProcess', 'Target.exposeDevToolsProtocol', 'Target.openDevTools']);
 /**
+ * Where downloads go is Taskdesk's setting (browserdownloads.ts). Chrome runs as the service's user, so an agent's own
+ * `downloadPath` would let a page it opens write a file into any folder the service can write to. The call is answered
+ * with success and never reaches Chrome, so a client that sets it while it connects (Playwright, Puppeteer) still works.
+ */
+const AGENT_DOWNLOAD_SETTING = new Set(['Browser.setDownloadBehavior', 'Page.setDownloadBehavior']);
+/**
  * A URL the server browser may open: http(s) or about:blank, the address bar's rule (navUrl in browser.ts). Nothing
  * else (file:, chrome:, devtools:, view-source:, data:, javascript:, extension pages): Chrome runs as the service's
  * user, so a file: page would show an agent files its own Linux user may not read. Checked on the raw text: Chrome
@@ -615,6 +621,7 @@ export class CdpMux extends EventEmitter {
     }
     const answer = (error: string) => c.sink(JSON.stringify({ id: m.id, error: { code: -32000, message: error }, ...(m.sessionId ? { sessionId: m.sessionId } : {}) }));
     if (c.kind === 'agent' && (AGENT_BLOCKED.has(m.method) || m.method.startsWith('Extensions.'))) return answer(`${m.method} is not allowed here: Taskdesk owns this browser.`);
+    if (c.kind === 'agent' && AGENT_DOWNLOAD_SETTING.has(m.method)) return c.sink(JSON.stringify({ id: m.id, result: {}, ...(m.sessionId ? { sessionId: m.sessionId } : {}) }));
     // Local files into a page: a file input, or the files of a drop (Input.dispatchDragEvent's data.files).
     if (c.kind === 'agent' && (m.method === 'DOM.setFileInputFiles' || m.method === 'Input.dispatchDragEvent')) {
       const holder = (m.method === 'DOM.setFileInputFiles' ? m.params : m.params?.data) as Record<string, unknown> | undefined;

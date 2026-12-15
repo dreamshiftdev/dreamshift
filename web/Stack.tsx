@@ -24,6 +24,8 @@ import { askingCard, countsOf, currentOf, nextAfter, positionOf, shownCards, sta
 
 /** A number key (1–9) for the open card (App.tsx sends it; Dock.tsx exports the same name). */
 const DOCK_KEY = "taskdesk:dock-key";
+/** The server's default question for explaining a whole card (server/cardqa.ts defaultQuestion('card')). */
+const EXPLAIN_CARD_Q = "Explain this card before I decide.";
 
 const STATE_TONE: Record<StackCard["state"], "neutral" | "outline" | "ok" | "bad" | "warn" | "now"> = {
   open: "outline",
@@ -55,6 +57,7 @@ export function StackDock({ task, stack, onUndo }: { task: Task; stack: StackEv;
   const [comment, setComment] = useState("");
   const [commentOpen, setCommentOpen] = useState(false);
   const [sendingComment, setSendingComment] = useState(false);
+  const [explaining, setExplaining] = useState<string | null>(null);
   const [closing, setClosing] = useState(false);
   const commentButton = useRef<HTMLButtonElement>(null);
   const [leftOut, setLeftOut] = useState<number[]>([]);
@@ -219,8 +222,31 @@ export function StackDock({ task, stack, onUndo }: { task: Task; stack: StackEv;
       setClosing(false);
     }
   };
-  const keys = useRef({ pick, navigate, toggleComment, closeComment, commentOpen, plain: () => setPlain((v) => !v) });
-  keys.current = { pick, navigate, toggleComment, closeComment, commentOpen, plain: () => setPlain((v) => !v) };
+  const explainQ = card?.qa ? [...card.qa].reverse().find((q) => q.option === undefined && q.q === EXPLAIN_CARD_Q) : undefined;
+  const otherQa = card?.qa?.filter((q) => !(q.option === undefined && q.q === EXPLAIN_CARD_Q));
+  const requestExplain = async () => {
+    if (!card || explaining === card.id) return;
+    setError(null);
+    setExplaining(card.id);
+    try {
+      await api.stackAsk(task.id, stack.id, card.id, "");
+    } catch (e) {
+      if (lastShown.current === card.id) setError((e as Error).message);
+    } finally {
+      setExplaining((id) => (id === card.id ? null : id));
+    }
+  };
+  const toggleExplain = () => {
+    if (!card || overview) return;
+    if (plain) {
+      setPlain(false);
+      return;
+    }
+    setPlain(true);
+    if (!explainQ) void requestExplain();
+  };
+  const keys = useRef({ pick, navigate, toggleComment, closeComment, commentOpen, plain: toggleExplain });
+  keys.current = { pick, navigate, toggleComment, closeComment, commentOpen, plain: toggleExplain };
   useExplainKey(!overview && !!card, (k) => card && k < card.options.length && setAsking(k));
   const mine = useOwns();
   useEffect(() => {
@@ -308,7 +334,7 @@ export function StackDock({ task, stack, onUndo }: { task: Task; stack: StackEv;
           {card.state === "back" && card.note && <div className="stack-banner back">↩ {tr("Came back")}: {card.note}</div>}
           {card.changed && waitingCard(card) && <div className="stack-banner changed">↻ {tr("Changed by the agent")}{card.changed.why ? `: ${card.changed.why}` : ""}</div>}
           {blocked.length > 0 && <div className="stack-banner wait">⏸ {tr("Waits for {ids}. You can still decide it now.", { ids: blocked.join(", ") })}</div>}
-          {askingCard(card) && <div className="stack-banner asking" role="status">{tr("Waiting for the agent’s reply. You can decide the other cards now.")}</div>}
+          {(otherQa?.some((q) => !q.a) || (askingCard(card) && !plain)) && <div className="stack-banner asking" role="status">{tr("Waiting for the agent’s reply. You can decide the other cards now.")}</div>}
           {info && card.id !== info.card && <div className="stack-banner info">{info.text}</div>}
           {error && <div className="stack-banner error">{error}</div>}
           <Md text={card.question} className="dock-q" card />
@@ -319,7 +345,7 @@ export function StackDock({ task, stack, onUndo }: { task: Task; stack: StackEv;
           )}
           {!!card.media?.length && <MediaList paths={card.media} captions={card.captions} />}
           <LinkChips links={card.links} />
-          <QuestionThread qa={card.qa} option={null} />
+          <QuestionThread qa={otherQa} option={null} />
           {!!card.items?.length && (
             <div className="stack-items">
               {card.items.map((it, i) => {
@@ -340,14 +366,27 @@ export function StackDock({ task, stack, onUndo }: { task: Task; stack: StackEv;
             </div>
           )}
           {plain && (
-            <div className="stack-plain">
-              {card.explain ? (
+            <div className="stack-plain" role="region" aria-label={tr("Explanation")}>
+              {card.explain && (
                 <>
                   <div className="stack-plain-h">{tr("In plain words")}</div>
                   <Md text={card.explain} />
                 </>
+              )}
+              {explainQ?.a ? (
+                <>
+                  {card.explain && <div className="stack-plain-h">{tr("More from the agent")}</div>}
+                  <Md text={explainQ.a} />
+                  {!!explainQ.media?.length && <MediaList paths={explainQ.media} />}
+                </>
+              ) : explainQ || explaining === card.id ? (
+                <div className="stack-plain-wait" role="status">
+                  <Shimmer>{tr("Asking the agent to explain…")}</Shimmer>
+                </div>
               ) : (
-                <div className="stack-plain-h">{tr("The agent wrote no plain words for this card.")}</div>
+                <Button size="sm" variant="ghost" className="stack-plain-more" onClick={() => void requestExplain()}>
+                  {tr("Ask the agent to explain more")}
+                </Button>
               )}
               {!!card.risks?.length && (
                 <>
@@ -437,7 +476,7 @@ export function StackDock({ task, stack, onUndo }: { task: Task; stack: StackEv;
       <div className="stack-foot">
         {!overview && card && !finishing && (
           <>
-            <Button size="sm" variant="ghost" onClick={() => setPlain((v) => !v)} kbd="W" aria-expanded={plain} tip={tr("What it means, in plain words, and the risks")}>
+            <Button size="sm" variant="ghost" onClick={toggleExplain} kbd="W" aria-expanded={plain} tip={tr("What it means, in plain words, and the risks")}>
               {tr("Explain")}
             </Button>
             <Button ref={commentButton} size="sm" variant="ghost" onClick={toggleComment} kbd={STACK_INSTRUCTIONS_KEY} aria-expanded={commentOpen} tip={tr("Add instructions for this decision")}>

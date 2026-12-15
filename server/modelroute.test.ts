@@ -1,7 +1,7 @@
 // Automatic model routing: the start pick, moving up to Opus, the models of scheduled runs and the orchestrator.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { combinePicks, isAuto, judgeModel, runModelFor, parsePick, pickText, routePrompt, runModelOf, upgradeReason, upText, wantsOpus } from './modelroute.ts';
+import { combinePicks, deliveryOptions, isAuto, judgeModel, runModelFor, parsePick, pickText, routePrompt, runModelOf, upgradeReason, upText, wantsOpus } from './modelroute.ts';
 
 test('parsePick: Sonnet or Opus from the small model, Opus when unclear', () => {
   assert.deepEqual(parsePick('{"model":"sonnet","reason":"A copy change."}'), { model: 'sonnet', reason: 'A copy change.' });
@@ -136,4 +136,9 @@ test('runModelFor: a scheduled run on another provider runs on its fast model', 
   assert.equal(runModelFor('antigravity', 'sonnet', ''), null, 'no fast model known: the task keeps its own');
   assert.equal(runModelFor('codex', 'opus', 'gpt-5.5-mini'), null, "another Claude name means nothing elsewhere");
   assert.equal(runModelFor('codex', null, 'x'), null);
+});
+
+test('deliveryOptions: argv on the person\'s own Claude Code, initialize on the pinned server binary', () => {
+  assert.deepEqual(deliveryOptions(true), { mcpServersDelivery: 'argv', settingsDelivery: 'argv' });
+  assert.deepEqual(deliveryOptions(false), { mcpServersDelivery: 'initialize', settingsDelivery: 'initialize' });
 });

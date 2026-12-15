@@ -187,13 +187,16 @@ export class RelayChild extends EventEmitter implements SpawnedProcess {
     if (chunk.indexOf('"initialize"') < 0 || chunk[chunk.length - 1] !== 10) return chunk;
     const keep: string[] = [];
     for (const l of chunk.toString().split('\n').slice(0, -1)) {
-      let m: { type?: string; request_id?: string; request?: { subtype?: string } } | null = null;
+      let m: { type?: string; request_id?: string; request?: { subtype?: string; settings?: unknown } } | null = null;
       try {
         m = JSON.parse(l);
       } catch {}
       if (this.answerInit && m?.type === 'control_request' && m.request?.subtype === 'initialize' && m.request_id) {
         this.answerInit = false;
-        const res = { type: 'control_response', response: { subtype: 'success', request_id: m.request_id, response: this.initResponse } };
+        // The session has its settings since it started (on argv or in its own initialize): confirm them, or the SDK
+        // ends it. A session started before the settings went in the initialize request has no settings_applied.
+        const response = m.request.settings !== undefined ? { ...(this.initResponse as object), settings_applied: true } : this.initResponse;
+        const res = { type: 'control_response', response: { subtype: 'success', request_id: m.request_id, response } };
         setImmediate(() => this.stdout.write(`${JSON.stringify(res)}\n`));
       } else keep.push(`${l}\n`);
     }

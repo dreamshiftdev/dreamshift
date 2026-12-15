@@ -253,6 +253,50 @@ struct TaskChat: View {
     /// The task's prompt as the first message while the server's chat has no message of the person yet.
     private var firstMessage: ChatEvent? { d.firstMessage }
 
+    /// One row of the chat (a row inside a folded turn too).
+    @ViewBuilder private func chatRow(_ r: ChatRow, last: String?) -> some View {
+        switch r {
+        case let .event(e) where (e.kind == "ask" || e.kind == "done") && !e.id.hasPrefix(Self.localPrefix):
+            // Answered and closed cards (and older done cards) fold to one line.
+            FoldedCard(event: e, answer: e.kind == "done" ? d.doneAnswers[e.id] : d.askAnswers[e.id], open: unfolded.contains(e.id), owner: teammate?.name, answeredBy: d.answeredBy[e.id]) {
+                if unfolded.contains(e.id) { _ = unfolded.remove(e.id) } else { _ = unfolded.insert(e.id) }
+            }
+            .equatable()
+        case let .event(e) where e.id.hasPrefix(VoiceOutbox.prefix):
+            // A voice message on its way; one that finally failed offers Retry and Delete (its WAV is kept).
+            let item = d.voiceItems[e.id]
+            EventView(event: e, sending: item?.failed == nil, notSent: item?.failed,
+                      retry: item.map { it in { voiceOutbox.retry(it.id, store: store) } },
+                      discard: item.map { it in { withAnimation { voiceOutbox.discard(it.id) } } })
+            .equatable()
+        case let .event(e) where e.id.hasPrefix(Self.localPrefix):
+            // Same height as the sent message, so nothing moves when Taskdesk's copy replaces it.
+            EventView(event: e, sending: true).equatable()
+        case let .event(e): EventView(event: e, author: d.authors[e.id], answeredBy: d.answeredBy[e.id], owner: teammate?.name,
+                                      sendingNow: sendingNow.contains(e.id),
+                                      sendNow: e.queued == true ? { queuedAction("send-now", e) } : nil,
+                                      cancelQueued: e.queued == true ? { queuedAction("cancel-queued", e) } : nil,
+                                      voiceBusy: voiceBusy.contains(e.id),
+                                      voiceCancel: { voiceAction("voice-cancel", e) },
+                                      voiceRetry: { voiceAction("voice-retry", e) },
+                                      reply: d.quotable.contains(e.id) ? { startQuote(e) } : nil,
+                                      showQuote: { q in showQuoted(q, reply: e.id) })
+            .equatable()
+        case let .tools(list): ToolGroup(tools: list, live: isWorking && r.id == last)
+        case .turn: EmptyView()
+        }
+    }
+
+    /// Where a row is in the chat's rows (one inside a folded turn: that turn's place, opened).
+    private func rowIndex(_ id: String) -> Int? {
+        rows.firstIndex { r in
+            if r.id == id { return true }
+            guard case let .turn(tid, inner, _, _) = r, inner.contains(where: { $0.id == id }) else { return false }
+            unfolded.insert(tid)
+            return true
+        }
+    }
+
     /// What makes the chat scroll by itself (`autoScroll`): one handler, so two animated scrolls never fight.
     private struct ScrollTrigger: Equatable {
         var rows: Int
@@ -284,38 +328,16 @@ struct TaskChat: View {
                                 loadEarlierIfNear()
                             }
                     }
-                    let answers = d.answeredBy
-                    let asked = d.askAnswers
-                    let dones = d.doneAnswers
+                    let last = allRows.last?.id
                     ForEach(allRows.suffix(shown)) { r in
                         switch r {
-                        case let .event(e) where (e.kind == "ask" || e.kind == "done") && !e.id.hasPrefix(Self.localPrefix):
-                            // Answered and closed cards (and older done cards) fold to one line.
-                            FoldedCard(event: e, answer: e.kind == "done" ? dones[e.id] : asked[e.id], open: unfolded.contains(e.id), owner: teammate?.name, answeredBy: answers[e.id]) {
-                                if unfolded.contains(e.id) { _ = unfolded.remove(e.id) } else { _ = unfolded.insert(e.id) }
+                        case let .turn(id, inner, ms, stopped):
+                            TurnFoldLine(label: TurnFold.label(ms: ms, stopped: stopped) { tr($0, $1) }, open: unfolded.contains(id)) {
+                                if unfolded.contains(id) { _ = unfolded.remove(id) } else { _ = unfolded.insert(id) }
+                            } content: {
+                                ForEach(inner) { chatRow($0, last: last) }
                             }
-                            .equatable()
-                        case let .event(e) where e.id.hasPrefix(VoiceOutbox.prefix):
-                            // A voice message on its way; one that finally failed offers Retry and Delete (its WAV is kept).
-                            let item = d.voiceItems[e.id]
-                            EventView(event: e, sending: item?.failed == nil, notSent: item?.failed,
-                                      retry: item.map { it in { voiceOutbox.retry(it.id, store: store) } },
-                                      discard: item.map { it in { withAnimation { voiceOutbox.discard(it.id) } } })
-                            .equatable()
-                        case let .event(e) where e.id.hasPrefix(Self.localPrefix):
-                            // Same height as the sent message, so nothing moves when Taskdesk's copy replaces it.
-                            EventView(event: e, sending: true).equatable()
-                        case let .event(e): EventView(event: e, author: d.authors[e.id], answeredBy: answers[e.id], owner: teammate?.name,
-                                                      sendingNow: sendingNow.contains(e.id),
-                                                      sendNow: e.queued == true ? { queuedAction("send-now", e) } : nil,
-                                                      cancelQueued: e.queued == true ? { queuedAction("cancel-queued", e) } : nil,
-                                                      voiceBusy: voiceBusy.contains(e.id),
-                                                      voiceCancel: { voiceAction("voice-cancel", e) },
-                                                      voiceRetry: { voiceAction("voice-retry", e) },
-                                                      reply: d.quotable.contains(e.id) ? { startQuote(e) } : nil,
-                                                      showQuote: { q in showQuoted(q, reply: e.id) })
-                            .equatable()
-                        case let .tools(list): ToolGroup(tools: list)
+                        default: chatRow(r, last: last)
                         }
                     }
                     // The agent's text while it writes (the push stream's `delta`): where its message will be. Only the
@@ -393,7 +415,7 @@ struct TaskChat: View {
             // A tap on a quote: the quoted message in the middle of the screen (an older page loads first).
             .onChange(of: quoteJump?.n) { _, _ in
                 guard let id = quoteJump?.id else { return }
-                if let i = rows.firstIndex(where: { $0.id == id }), rows.count - i > shown { shown = rows.count - i + 5 }
+                if let i = rowIndex(id), rows.count - i > shown { shown = rows.count - i + 5 }
                 DispatchQueue.main.async { withAnimation(.snappy) { proxy.scrollTo(id, anchor: .center) } }
             }
             // Earlier pages may load once the chat from Taskdesk is in and laid out at its newest part; they load only
@@ -783,7 +805,7 @@ struct TaskChat: View {
     /// The task waits for a usage limit or an expired Claude login: the same row as the web's, with the account switch.
     private func limitRow(login: Bool, noModel: Bool = false, failed: String? = nil, removed: String? = nil) -> some View {
         Notice(tone: .danger) { VStack(alignment: .leading, spacing: 10) {
-            Label(noModel ? tr("No AI model is connected yet. Connect one (a Claude account, Codex, OpenRouter or a local model), then reply to go on.")
+            Label(noModel ? tr("No AI model is connected yet. Connect one, then reply to go on.")
                   : login ? tr("The Claude login expired. Sign in again (or switch the account), then reply to go on.")
                   : removed.map { tr("{provider} was removed. Pick another model to go on.", ["provider": $0]) }
                         ?? failed.map { tr("{provider} could not finish the turn. Taskdesk goes on when another subscription has room.", ["provider": $0]) }
@@ -1272,9 +1294,9 @@ struct TaskChat: View {
                 } else {
                     Button(tr("Resume"), systemImage: "play.circle") { Task { await store.run(taskId, "resume") } }
                 }
-                // A Claude session that got long: summarize it now and go on from the summary (/compact in Claude Code).
+                // A session that got long: summarize it now and go on from the summary (every engine can, server/engines.ts).
                 // Developer detail, as on the web (its Compact button is `dev-only`).
-                if store.developer, (t.provider ?? "claude") == "claude", t.incognito != true, !t.busy, t.status != "working" {
+                if store.developer, t.incognito != true, !t.busy, t.status != "working" {
                     Button(tr("Compact session"), systemImage: "arrow.down.right.and.arrow.up.left") { Task { await store.run(taskId, "compact") } }
                 }
                 if store.me?.caps?.bots == true, own, let b = store.bot(taskId), !b.isAssistant {
@@ -1830,10 +1852,13 @@ struct CompactRow: View {
 enum ChatRow: Identifiable, Equatable {
     case event(ChatEvent)
     case tools([ChatEvent])
+    /// A finished turn folded into one line "Worked for 2m 3s" (TurnFold.swift, the person's "Steps in the chat").
+    indirect case turn(id: String, rows: [ChatRow], ms: Double?, stopped: Bool)
     var id: String {
         switch self {
         case let .event(e): return e.id
         case let .tools(list): return "tools-" + (list.first?.id ?? "")
+        case let .turn(id, _, _, _): return id
         }
     }
 }
@@ -1874,9 +1899,9 @@ struct EventView: View {
                 Spacer(minLength: 48)
                 if sending { Image(systemName: "clock").font(.caption2).foregroundStyle(Palette.inkFaint).padding(.bottom, 10) }
                 VStack(alignment: .trailing, spacing: 3) {
-                    if event.by == "orchestrator" { Text(tr("Orchestrator")).font(.caption2).foregroundStyle(Palette.inkFaint) }
-                    if event.by == "coordinator" { Label(tr("from Coordinator"), systemImage: "safari").font(.caption2.weight(.semibold)).foregroundStyle(Palette.info) }
-                    if let author { Text(author).font(.caption2.weight(.semibold)).foregroundStyle(Palette.inkMuted) }
+                    if event.by == "orchestrator" { Text(tr("Orchestrator")).font(.caption).foregroundStyle(Palette.inkFaint) }
+                    if event.by == "coordinator" { Label(tr("from Coordinator"), systemImage: "safari").font(.caption.weight(.semibold)).foregroundStyle(Palette.info) }
+                    if let author { Text(author).font(.caption.weight(.semibold)).foregroundStyle(Palette.inkMuted) }
                     let whole = Attachments.split(event.text ?? "")
                     // A reply to an earlier message (Quote.swift): the quote shows as a block above the text.
                     let split = Quotes.split(whole.body)
@@ -1909,7 +1934,7 @@ struct EventView: View {
                     ForEach(msg.files.filter { !Media.isMedia($0) }, id: \.self) { f in
                         Label((f as NSString).lastPathComponent, systemImage: "doc").font(.caption).foregroundStyle(Palette.inkMuted)
                     }
-                    if event.mode == "wait" { Text(tr("Agent waits")).font(.caption2).foregroundStyle(Palette.inkFaint) }
+                    if event.mode == "wait" { Text(tr("Agent waits")).font(.caption).foregroundStyle(Palette.inkFaint) }
                     if let notSent { VoiceNotSent(message: notSent, retry: retry, discard: discard) }
                     if event.queued == true, !sending { QueuedBar(sendingNow: sendingNow || event.sendingNow == true, sendNow: sendNow, cancel: cancelQueued) }
                 }
@@ -1936,14 +1961,10 @@ struct EventView: View {
         case "compact":
             CompactRow(event: event)
         case "orchestrator":
-            HStack(alignment: .firstTextBaseline, spacing: 6) {
-                Image(systemName: "arrow.triangle.branch").font(.caption2)
-                Text(tr("Orchestrator") + " · " + (event.text ?? "")).font(.caption).lineLimit(3)
-            }
-            .foregroundStyle(Palette.inkFaint)
+            OrchestratorRow(event: event)
         case "command":
             Label((event.label ?? tr("Command")) + " · " + tr("exit {code}", ["code": event.exitCode.map(String.init) ?? "…"]), systemImage: "terminal")
-                .font(.caption).foregroundStyle(event.exitCode.map { $0 != 0 } ?? false ? Palette.danger : Palette.inkFaint)
+                .font(.callout).foregroundStyle(event.exitCode.map { $0 != 0 } ?? false ? Palette.danger : Palette.inkFaint)
         case "error":
             Notice(tone: .danger) { Label(event.text ?? "", systemImage: "exclamationmark.triangle").font(.callout) }
         default:
@@ -1971,40 +1992,6 @@ extension EventView: Equatable {
             && (a.voiceCancel == nil) == (b.voiceCancel == nil) && (a.voiceRetry == nil) == (b.voiceRetry == nil)
             && (a.retry == nil) == (b.retry == nil) && (a.discard == nil) == (b.discard == nil)
             && (a.reply == nil) == (b.reply == nil) && (a.showQuote == nil) == (b.showQuote == nil)
-    }
-}
-
-/// Tool calls in a row as one quiet line ("4 steps · Edited SlotGrid.tsx"); tap to see each step.
-struct ToolGroup: View {
-    let tools: [ChatEvent]
-    @State private var open = false
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Button { withAnimation(.snappy) { open.toggle() } } label: {
-                HStack(spacing: 6) {
-                    Image(systemName: "chevron.right").font(.system(size: 9, weight: .bold)).rotationEffect(.degrees(open ? 90 : 0))
-                    Text(title).font(.footnote).lineLimit(1)
-                    if tools.contains(where: { $0.isError == true }) { Dot(tone: .bad, size: .sm) }
-                }
-                .foregroundStyle(Palette.inkFaint)
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            if open {
-                VStack(alignment: .leading, spacing: 3) {
-                    ForEach(tools) { t in
-                        Text(t.summary ?? t.name ?? "").font(.caption).foregroundStyle(t.isError == true ? Palette.danger : Palette.inkMuted).lineLimit(2)
-                    }
-                }
-                .padding(.leading, 15)
-            }
-        }
-    }
-
-    private var title: String {
-        let last = tools.last?.summary ?? tools.last?.name ?? ""
-        return tools.count == 1 ? last : tr("{n} steps · {last}", ["n": tools.count, "last": last])
     }
 }
 

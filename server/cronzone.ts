@@ -61,9 +61,10 @@ export function nextCron(expr: string, from: number, tz?: string | null): number
   const dow7 = parse(f[4], 0, 7, 6, true);
   const dow = dow7 && new Set([...dow7].map((v) => v % 7));
   if (!min || !hour || !dom || !mon || !dow) return null;
-  // `*/1` is still a star field, not a restriction: with a restricted other day field, that field alone decides.
-  // Only two restricted day fields use cron's OR rule below.
-  const anyDay = (field: string) => field === '*' || /^\*\/0*1$/.test(field);
+  // A day field that starts with `*` (`*`, `*/1`, `*/2`) is a star field, not a restriction (crontab(5)): with it the
+  // two day fields must both match, so `*/2` still keeps only every other day. Only two restricted day fields use
+  // cron's OR rule below.
+  const anyDay = (field: string) => field.startsWith('*');
   const domAny = anyDay(f[2]);
   const dowAny = anyDay(f[4]);
   const zone = zoneOrNull(tz) ?? undefined;
@@ -83,7 +84,7 @@ export function nextCron(expr: string, from: number, tz?: string | null): number
       d.setUTCHours(0, 0, 0, 0);
       continue;
     }
-    const dayOk = domAny && dowAny ? true : domAny ? dow.has(d.getUTCDay()) : dowAny ? dom.has(d.getUTCDate()) : dom.has(d.getUTCDate()) || dow.has(d.getUTCDay());
+    const dayOk = domAny || dowAny ? dom.has(d.getUTCDate()) && dow.has(d.getUTCDay()) : dom.has(d.getUTCDate()) || dow.has(d.getUTCDay());
     if (!dayOk) {
       d.setUTCDate(d.getUTCDate() + 1);
       d.setUTCHours(0, 0, 0, 0);

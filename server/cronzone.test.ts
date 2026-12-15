@@ -58,6 +58,15 @@ test('*/1 in a day field is still a star, so the other day field alone decides (
   assert.equal(iso(nextCron('0 9 */1 * */1', at('2026-12-14T10:00:00Z'), 'UTC')), '2026-12-15T09:00:00.000Z');
 });
 
+test('a day field that starts with * keeps its own step: both day fields must match (crontab(5))', () => {
+  // Odd days that are Mondays: not Tuesday the 15th, but Monday the 21st.
+  assert.equal(iso(nextCron('0 9 */2 * 1', at('2026-12-14T10:00:00Z'), 'UTC')), '2026-12-21T09:00:00.000Z');
+  // The 1st of a month on a Sunday, Tuesday, Thursday or Saturday: 1 Apr 2027 (a Thursday), not every such weekday.
+  assert.equal(iso(nextCron('0 9 1 * */2', at('2026-12-14T10:00:00Z'), 'UTC')), '2027-04-01T09:00:00.000Z');
+  // `1-31/2` does not start with *, so it is a restriction and the OR rule stays: odd days or Mondays.
+  assert.equal(iso(nextCron('0 9 1-31/2 * 1', at('2026-12-14T10:00:00Z'), 'UTC')), '2026-12-15T09:00:00.000Z');
+});
+
 test('across daylight saving time it stays 9:00 in Los Angeles', () => {
   // Spring forward on Sun 14 Mar 2027: 9:00 PST (17:00 UTC) on Saturday, 9:00 PDT (16:00 UTC) on Sunday.
   assert.equal(iso(nextCron('0 9 * * *', at('2027-03-13T08:00:00Z'), LA)), '2027-03-13T17:00:00.000Z');

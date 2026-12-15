@@ -50,11 +50,11 @@ has room for one VM at a time next to one emulator.
    re-test file, and a fix in a risky path gets a new test case in the plan (0.4.0: C9, the first Mac start after an
    app update) plus a `test-gap` issue for the automatic test.
 5. **Beta.N** on the final commit, with its own notes review, then the re-checks on it.
-6. **Chrome extension.** When the extension changed, its `manifest.json` version is raised before the beta, and the
-   beta submits it to the Chrome Web Store's review as staged. Before the stable, check that the dashboard shows it
-   "Staged" (approved); the stable then makes it live (RELEASING.md, "The Chrome extension"). A server feature that
-   needs the new extension is in `EXT_NEEDS` (`server/chromestore.ts`) and stays off until the store has the version
-   live, so the stable never waits for the review. A beta whose run warns that the store sign-in is missing sent
+6. **Chrome extension.** Nothing to raise: the extension carries the release's version. A beta sends it to the
+   unlisted Taskdesk Beta item, a stable to the Taskdesk item, each only when the extension changed (RELEASING.md,
+   "The Chrome extension"); the store's review takes days and the version goes live once approved. A server feature
+   that needs the new extension is in `EXT_NEEDS` (`server/chromestore.ts`) and stays off until the store has the
+   version live, so the stable never waits for the review. A run that warns that the store sign-in is missing sent
    nothing to the store: fix the sign-in first, or the gated features stay off.
 7. **Mobile first when it helps.** Store reviews take a day or more. When the phone builds are tested and only the
    server or desktop still waits, submit the phones already (below).

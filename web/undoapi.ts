@@ -84,6 +84,7 @@ export const UNDO_TABLE: Record<string, Entry> = {
     },
   },
   // Bots and workflows
+  handoverTask: { what: () => t("Changed the handover offer"), why: () => t("Take an offer back with Hand over to… (⇧L).") },
   takeBot: { what: () => t("Answered the Bot offer"), why: () => t("The answer is already sent.") },
   endBot: { what: () => t("Ended a Bot"), why: () => t("Make it a Bot again in Hire a Bot (⇧N).") },
   unscheduleJob: { what: () => t("Ended a workflow job"), why: () => t("Ask the task's agent to schedule it again.") },
@@ -292,6 +293,8 @@ export const NO_STEP = [
   "onboardingStep",
   // The bug report preview (web/BugReport.tsx): it only builds the report to show; nothing is sent or saved.
   "bugPreview",
+  // A closed Add phone box drops its typed phone code (server/paircodes.ts): a code shown again is a new one.
+  "meshJoinDrop",
   // A widget page's preview address: only adds the page to the task's Preview list, like opening it.
   "widgetPreview",
   // The profile picture (Settings › Updates and system): the row itself is the way back (Use initials, Use account picture, Upload…).

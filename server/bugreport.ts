@@ -96,6 +96,11 @@ const WINDOWS_HOME = /\b[A-Za-z]:[\\/]+(?:Users|Documents and Settings)[\\/]+[^\
 const URL_PASSWORD = /([a-zA-Z][a-zA-Z0-9+.-]*:\/\/[^:\s/@"']*:)(?!\[secret\])([^\s/@"']+)@/g;
 const AUTH_SCHEME = /\b((?:[Bb]earer|Basic)\s+)(?!\[secret\])([^\s"',;]{8,})/g;
 const KEY_VALUE = /\b([A-Za-z0-9_-]*?(?:api[_-]?key|token|secret|password|passwd|pass|authorization|cookie|session)["']?\s*[:=]\s*(?:(?:Bearer|Basic)\s+)?)(?:"([^"\r\n]+)"|'([^'\r\n]+)'|([^\s"',;]{6,}))/gi;
+// A secret flag with a space before its value, as command lines write it ("--password hunter2"; the `=` form is
+// KEY_VALUE's). Whole flag names only, so "--max-tokens 4096" and "--token-count 5" stay; a next flag is no value.
+const SECRET_FLAG = /(?<![\w-])(--(?:password|passwd|token|auth-token|with-token|access-token|secret|client-secret|api-key|apikey)\s+)(?:"([^"\r\n]*)"|'([^'\r\n]*)'|(?!\[secret\]|-)([^\s"',;]+))/gi;
+// curl's "-u name:password" / "--user name:password": the password part. Only after curl: "docker run -u 1000:1000" is ids.
+const CURL_USER = /(\bcurl\b[^\r\n]*?\s(?:-u\s*|--user[\s=]+)["']?[^\s:"']*:)(?!\[secret\])([^\s"']+)/g;
 const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 /** The words this install knows that would name someone or something: people, logins, Linux users, homes, hosts. */
@@ -141,6 +146,8 @@ export function mask(text: string, known: string[] = knownWords()): string {
     .replace(WINDOWS_HOME, '~')
     .replace(/\/(?:home|Users)\/[^/\s'"]+/g, '~')
     .replace(URL_PASSWORD, '$1[secret]@')
+    .replace(SECRET_FLAG, (_, flag: string, dq?: string, sq?: string) => (dq !== undefined ? `${flag}"[secret]"` : sq !== undefined ? `${flag}'[secret]'` : `${flag}[secret]`))
+    .replace(CURL_USER, '$1[secret]')
     .replace(KEY_VALUE, (_, prefix: string, dq?: string, sq?: string) => (dq !== undefined ? `${prefix}"[secret]"` : sq !== undefined ? `${prefix}'[secret]'` : `${prefix}[secret]`))
     .replace(AUTH_SCHEME, '$1[secret]')
     .replace(/[\w.+-]+@[\w-]+\.[\w.-]+/g, '[email]')

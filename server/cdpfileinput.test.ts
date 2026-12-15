@@ -126,3 +126,23 @@ test('the page gets a copy: a path swapped after the check still uploads what wa
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('an agent cannot set where downloads are saved: the call is answered and never reaches Chrome; Taskdesk itself still can', async () => {
+  const { CdpMux } = await import('./cdpmux.ts');
+  const chrome = new FakeChrome();
+  const mux = new CdpMux(chrome as unknown as ConstructorParameters<typeof CdpMux>[0]);
+  const answers: { id: number; result?: unknown; error?: { message: string } }[] = [];
+  const agent = await mux.addClient('agent', (t) => answers.push(JSON.parse(t)));
+  const own = await mux.addClient('internal', () => {});
+  agent.sessions.add('s-1');
+  mux.targets.set('s-1', 'tab-1');
+  const params = { behavior: 'allow', downloadPath: '/home/someone/.ssh' };
+  mux.fromClient(agent, JSON.stringify({ id: 1, method: 'Browser.setDownloadBehavior', params }));
+  mux.fromClient(agent, JSON.stringify({ id: 2, method: 'Page.setDownloadBehavior', params, sessionId: 's-1' }));
+  mux.fromClient(own, JSON.stringify({ id: 3, method: 'Browser.setDownloadBehavior', params: { behavior: 'allowAndName', downloadPath: '/srv/downloads' } }));
+  await until('answered and forwarded', () => answers.length === 2 && chrome.sent.some((s) => s.method === 'Browser.setDownloadBehavior'));
+  const reached = chrome.sent.filter((s) => /DownloadBehavior$/.test(s.method));
+  assert.equal(reached.length, 1, `the agent's folder reached Chrome (${reached.length} calls forwarded)`);
+  assert.equal(reached[0].params?.downloadPath, '/srv/downloads');
+  assert.ok(answers.every((a) => a.result && !a.error), 'a client that sets it while it connects keeps working');
+});

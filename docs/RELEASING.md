@@ -43,7 +43,7 @@ upload of `X.Y.Z` is still to come. (Next: 0.4.0 is submitted by hand and releas
 | iPhone | `CFBundleShortVersionString` = `MARKETING_VERSION`, set from `package.json` by `testflight.yml` | `CFBundleVersion` = 2000 + run number | `ios-b<build>` |
 | Android | `versionName` = `package.json` (`android-release.yml`) | `versionCode` = 100 + run number | `android-b<versionCode>` |
 | Desktop app | `package.json`, written into the app's own `package.json` as `taskdesk.version` (`build-desktop.mjs`, `electron/appversion.cjs`): About, Settings › Maintenance › Version, the release title "Taskdesk desktop 0.3.3 (build 195)", the update menu and panel | the run number of `desktop-release.yml` | `desktop-v<major.minor>.<run>`: an annotated git tag, no release of its own (its files go onto the channel's `vX.Y.Z…` release) |
-| Chrome extension | `version_name` = `X.Y.Z` of `package.json` (shown in chrome://extensions; `build-chrome-extension.mjs`) | the manifest's `version`, the store's own number (only grows, each taken once) | `chrome-v<version>` (stable) |
+| Chrome extension | `version_name` = the release's version, `X.Y.Z` or `X.Y.Z-beta.N` (shown in chrome://extensions; `build-chrome-extension.mjs`) | the manifest's `version`, four numbers from it: `X.Y.Z.N` for a beta, `X.Y.Z.999` for a release | `chrome-<item>-v<version>` (per store item) |
 
 **One version, one release.** Every platform shows the channel's version `X.Y.Z` (a beta's apps show `X.Y.Z` with
 their build; the release is `vX.Y.Z-beta.N`). The only GitHub releases are the service's `vX.Y.Z-beta.N` and `vX.Y.Z`
@@ -211,29 +211,36 @@ jq -n --rawfile notes approved-notes.md --arg tag "$reviewed_tag" --arg sha "$re
 
 ### The Chrome extension
 
-The Taskdesk extension (`chrome-extension/extension`, the Chrome Web Store item `CHROME_STORE_ID` in
-`server/chromebridge.ts`) rides on the same promotions. People see Taskdesk's version: the package's `manifest.json` gets `version_name` =
-`X.Y.Z` of the root `package.json` (without `-beta.N`, so a beta's package is the stable's; `build-chrome-extension.mjs`,
-tested), shown in chrome://extensions. The manifest's own `version` (`1.2.0`, …) is the store's hidden counter, like the
-desktop build number: it only grows and the store takes each once. A promotion takes it along by itself when the commit's manifest
-version is newer than the last version sent to the store, the newest tag `chrome-v<version>` (`chromeChoice` in
-`release-lib.mjs`); otherwise the store keeps its version and the plan says so. Raise the version in the same pull
-request as the change: when the extension's files changed since that tag and the version did not, a beta warns and
-leaves the extension out, and a stable refuses, so a change never stays behind quietly.
+The Taskdesk extension (`chrome-extension/extension`) rides on the same promotions and carries Taskdesk's version.
+People see it as is: the package's `version_name` is the release's version (`0.5.1-beta.2`, `0.5.1`). The store needs
+four numbers that only grow, so its `version` comes from it (`chromeStoreVersion` in `release-lib.mjs`):
+`X.Y.Z-beta.N` → `X.Y.Z.N`, `X.Y.Z` → `X.Y.Z.999`, so a release is above all its betas. Nobody raises a version by hand;
+the repo's own `manifest.json` says `1000.0.0` / `dev` (a developer install has every feature).
+
+Two store items, because the store has no beta track (ids in `server/chromestore.ts`): **Taskdesk**
+(`CHROME_STORE_ID`, public) and **Taskdesk Beta** (`CHROME_BETA_ID`, unlisted; `''` until it exists, then the train and
+the servers skip it). A beta or edge server points people to the beta item once it has a version live, every other
+server to the stable one. The first item (`LEGACY_STORE_ID`, versions 1.x, before this scheme) is gone from the store:
+a Chrome that still runs it keeps working, and Settings › Your computer asks to install the new one
+(`legacyExtension` in `GET /api/chromebridge`).
 
 | Channel | Chrome extension |
 | --- | --- |
 | `edge` | none: maintainers load `chrome-extension/extension` unpacked or use Settings › Agent browser › Your Chrome's developer install |
-| `beta` | with a newer manifest version, the package is submitted to the store's review as staged (`STAGED_PUBLISH`): once approved it waits, not live. Every beta release carries the file `chrome-extension-<version>.zip` for a developer install (without a new version the job "Chrome extension file" attaches it, `chrome-store.mjs attach`, no store call) |
-| `stable` | the approved version goes live at once; one still in review is submitted again to go live once approved; the commit gets the tag `chrome-v<version>`; every stable release carries the file |
+| `beta` | the beta item gets the package (`chrome-extension-beta-<version>.zip`), submitted to go live once approved |
+| `stable` | the stable item gets it, and the beta item too when its package is older, so beta people are never below stable |
 
-The job (`chrome-store.yml`, called by `promote.yml`; `scripts/chrome-store.mjs`, its rules in `chromeStoreSteps`)
-leaves a running review alone when a later beta carries the same package, so it does not restart it: a
-version the store has seen keeps its package (`pickPackage`: the zip of that version on an earlier release, rebuilt
-with its own `version_name` and compared by sha256, is used again byte for byte; 1.2.0, submitted before
-`version_name`, keeps its package without one); a changed package of the same unreleased version is sent again.
-A rejected version fails the job with the dashboard to look at. `node scripts/chrome-store.mjs status` (with the same
-environment) prints what is live and what is in review.
+An item gets a package only when the extension's files changed since its last one (the tag `chrome-<item>-v<store
+version>` on the commit it came from; `chromeItems` in `release-lib.mjs`); otherwise it keeps its version and the plan
+says so. Every beta and stable release carries the file `chrome-extension-<version>.zip` (the stable item's package of
+that version) for a developer install; without a store package the job "Chrome extension file" attaches it
+(`chrome-store.mjs attach`, no store call).
+
+The job (`chrome-store.yml`, called by `promote.yml` with the items; `scripts/chrome-store.mjs`, its rules in
+`chromeStoreSteps`) uploads and submits each item's package (`DEFAULT_PUBLISH`: live once approved; an older review
+still running is cancelled first). A re-run leaves a version in review or live alone. A rejected version fails the job
+with the dashboard to look at; the next release sends a new version. `node scripts/chrome-store.mjs status --item
+stable|beta` (with the same environment) prints what is live and what is in review.
 
 **Only what the live store version understands.** People get the extension from the store, and the store's review
 takes days, so the server never waits for it and never gets ahead of it: Taskdesk hands the store extension only what
@@ -242,8 +249,10 @@ code or protocol) names that version in `EXT_NEEDS` (`server/chromestore.ts`) an
 installedVersion)` before it uses it: the feature turns on by itself once the store has that version live (the server
 reads it from the store's public update check, every 6 hours), and at once for a person whose connected extension is
 new enough already (a developer install). Until then the person reads why and what to do instead
-(`notInStoreText`). Example: the desktop app's relay on the Taskdesk network (`relayV2`, 1.2.0): Connect refuses with
-"needs Taskdesk for Chrome 1.2.0, the store still has 1.1.1" instead of a code the store extension rejects. A stable
+(`notInStoreText`). Example: the desktop app's relay on the Taskdesk network (`relayV2`, now `0.5.0`, which every
+package of the new items has): Connect refuses with "needs Taskdesk for Chrome …, the store still has …" instead of a
+code the store extension rejects. Name a feature's version as the Taskdesk version that brings it (`0.6.0` is above
+`0.5.x.999` and below `0.6.0.1`). A stable
 may go out while the extension is still in review; nothing breaks, the feature only waits. The other way round, the
 extension keeps working with every server still on `beta` and `stable` (below). `TASKDESK_CHROME_STORE_VERSION` sets
 the version by hand and turns the check off (offline servers, forks). Rule note: `.claude/rules/chrome-extension-compat.md`.

@@ -26,6 +26,8 @@ struct NewTaskView: View {
     @State private var error: String?
     /// The project of a draft that did not start and came back here (when New task opened outside a project).
     @State private var draftProject: String?
+    /// The waiting draft this New task took: it waits again when New task closes without Start (#3123).
+    @State private var took: WaitingDraft?
     @FocusState private var focused: Bool
     // Held, not observed (see TaskDetailView): only the voice row below observes them.
     @State private var dictation = Dictation()
@@ -169,7 +171,13 @@ struct NewTaskView: View {
             .onChange(of: store.shared) { _, _ in takeShared() }
             // A dictated text that is ready goes into the box while New task shows (DictationJobs).
             .onAppear { DictationJobs.shared.show(DictationJobs.newTask) { said in prompt = LiveSpeech.join(prompt, said) } }
-            .onDisappear { DictationJobs.shared.hide(DictationJobs.newTask) }
+            .onDisappear {
+                DictationJobs.shared.hide(DictationJobs.newTask)
+                if let w = took?.back(text: prompt, newId: String(format: "%08x", UInt32.random(in: .min ... .max))) {
+                    store.waitingDrafts.insert(w, at: 0)
+                }
+                took = nil
+            }
             .task {
                 // Chosen once, on opening: a start that fails later never changes the text being typed.
                 if prompt.isEmpty {
@@ -181,6 +189,7 @@ struct NewTaskView: View {
                         kept = (w.id, w.text)
                         draftProject = w.projectId
                         error = w.error
+                        took = w
                     }
                 }
                 takeShared()
@@ -342,6 +351,7 @@ struct NewTaskView: View {
         if let projectId, !incognito { store.projects?.taskProjects[id] = projectId }
         if let file {
             let st = store
+            took = nil
             store.add(t)
             dismiss()
             onCreated(id)
@@ -355,6 +365,7 @@ struct NewTaskView: View {
             return
         }
         guard let api = store.api else { return }
+        took = nil
         store.add(t)
         dismiss()
         onCreated(id)
@@ -822,6 +833,7 @@ struct BehaviorView: View {
     @EnvironmentObject var store: Store
     @AppStorage(Store.autoNextKey) private var autoNext = false
     @State private var chipError: String?
+    @State private var stepsError: String?
     @State private var namesError: String?
     /// The person's own switches on the server (urgency, Bots, only my tasks, default folder, follow-ups, runs).
     @State private var personal: PersonalSettings?
@@ -846,6 +858,16 @@ struct BehaviorView: View {
                 }
             } header: { Text(tr(B.taskList)) } footer: {
                 Text(chipError ?? tr("Working: its own chip next to Needs you. Bots: off hides them for you, your Bots keep waking up. Only my chats: no Mine / Everyone switch. On all your devices."))
+            }
+            // "Steps in the chat" (web/turnfold.ts): an older server does not send it, then the section stays hidden.
+            if let mode = store.me?.chatSteps {
+                Section {
+                    Picker(tr(B.chatSteps), selection: Binding(get: { ChatSteps(rawValue: mode) ?? .fold }, set: { m in Task { await setChatSteps(m) } })) {
+                        ForEach(ChatSteps.allCases, id: \.self) { Text(tr($0.label)).tag($0) }
+                    }
+                } header: { Text(tr(B.inChat)) } footer: {
+                    Text(stepsError ?? tr("How much of the agent's work the chat shows: a finished turn as one line, every step, or only messages and cards"))
+                }
             }
             Section {
                 if personal != nil {
@@ -911,6 +933,22 @@ struct BehaviorView: View {
         } catch {
             personal = before
             personalError = error.localizedDescription
+        }
+    }
+
+    /// "Steps in the chat", the person's own setting on the server. Instant like the language: a failed call moves it back.
+    private func setChatSteps(_ next: ChatSteps) async {
+        guard let api = store.api, let before = store.me?.chatSteps, next.rawValue != before else { return }
+        let beforeSet = store.me?.chatStepsSet
+        stepsError = nil
+        store.me?.chatSteps = next.rawValue
+        store.me?.chatStepsSet = next.rawValue
+        do {
+            store.me?.chatSteps = try await api.setChatSteps(next.rawValue)
+        } catch {
+            store.me?.chatSteps = before
+            store.me?.chatStepsSet = beforeSet
+            stepsError = error.localizedDescription
         }
     }
 

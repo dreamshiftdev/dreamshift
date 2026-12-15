@@ -12,6 +12,8 @@ paths:
   - "web/typing.ts"
   - "web/ui/**"
   - "web/ui/classes.ts"
+  - "ios/Taskdesk/OrchestratorRow.swift"
+  - "android/app/src/main/java/dev/taskdesk/mobile/ui/OrchestratorRow.kt"
   - "web/DesignGallery.tsx"
   - "scripts/design-lint.mjs"
   - "design/lint-baseline.json"
@@ -29,3 +31,5 @@ Design system (docs/design-system.md): `design/tokens.json` is the one source of
 - Ask before a step that cannot be undone (remove, delete, disconnect, sign out) with the shared confirm dialog: `useConfirm()` from `web/ConfirmDialog.tsx` (shadcn AlertDialog, `web/components/ui/alert-dialog.tsx`: title as a question, an optional one-line note, Cancel and the red action; Esc cancels), or `confirm` on a `RowMenu` item. No "Click again to …" two-click buttons. A step that can be undone (to the archive, an Undo toast) asks nothing.
 
 - CSS selectors stay cheap for the browser: no bare tag or `*` next to `+`/`~` (`span + span`, `> * + *`) and no `:nth-*`/`:*-of-type` on a compound without a class, id or attribute (`div:nth-child(2)`); put a class on the element (`.ib-item + .ib-item`, `.vbar:nth-child(3n)`). Such a rule is checked against every element of that tag and marks its parent, so each row added to a long chat restyled all the others. Lint `selector-slow`.
+
+- Chat type scale (web, iPhone, Android alike): one body size for messages and for step, group and orchestrator lines (steps muted, not smaller; web `--fs-md`, phone layout `--fs-base`; iPhone `.callout`; Android `bodyLarge`), one small size for meta (times, counts, diffstat: web `--fs-xs`, iPhone `.caption`, Android `labelSmall`), mono only in code. Markdown headings stay close to the body, h1 at most 1.4x: web h1 `--fs-xl`, h2 `--fs-lg`, h3 to h6 body size semibold; iPhone `.title3` / `.headline` / body (`Markdown.swift`, the heading keeps its level); Android 1.25 / 1.125 / 1 em (`Md.headingScale`). An orchestrator note is one short muted step line (icon + label: "Orchestrator: went on", "Orchestrator answered for you", "Orchestrator: needs you"); its reason and text show only when opened (web `OrchestratorNote` in `Chat.tsx`, iPhone `OrchestratorRow.swift`, Android `ui/OrchestratorRow.kt`; tests `ChatTypeTests` and `ChatTypeTest`).

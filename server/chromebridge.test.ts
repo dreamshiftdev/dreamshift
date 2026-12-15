@@ -13,6 +13,7 @@ process.env.TASKDESK_DATA = TMP;
 const cb = await import('./chromebridge.ts');
 const { installChromeExtension } = await import('./macagent.ts');
 const { until } = await import('./testuntil.ts');
+const { CHROME_BETA_ID, CHROME_STORE_ID, LEGACY_STORE_ID } = await import('./chromestore.ts');
 
 test.after(() => {
   cb._resetChromeBridges();
@@ -293,6 +294,21 @@ test('pairOffer: paste code holds server and code; connect link only with a stor
   else process.env.TASKDESK_CHROME_EXTENSION_ID = before;
 });
 
+test('pairOffer on a beta server: the beta item (the stable one while there is none), unless the person paired the stable one', () => {
+  cb._resetPairCodes();
+  const before = process.env.TASKDESK_CHROME_EXTENSION_ID;
+  delete process.env.TASKDESK_CHROME_EXTENSION_ID;
+  const beta = CHROME_BETA_ID || CHROME_STORE_ID;
+  const o = cb.pairOffer('gina', 'wss://td.example.com/chromebridge', Date.now(), 'beta');
+  assert.ok(o.connectUrl.startsWith(`chrome-extension://${beta}/connect.html#`));
+  assert.equal(o.storeUrl, `https://chromewebstore.google.com/detail/${beta}`);
+  assert.equal(cb.pairedStoreId('gina'), '');
+  process.env.TASKDESK_CHROME_EXTENSION_ID = 'abcdefghijklmnopabcdefghijklmnop';
+  assert.equal(cb.chromeStoreId('beta'), 'abcdefghijklmnopabcdefghijklmnop', 'a fork with its own listing has no beta item');
+  if (before === undefined) delete process.env.TASKDESK_CHROME_EXTENSION_ID;
+  else process.env.TASKDESK_CHROME_EXTENSION_ID = before;
+});
+
 test('/chromebridge/pair: only a Chrome extension origin, CORS for it, code traded once', async () => {
   cb._resetPairCodes();
   const ctx = { person: 'frank' } as unknown as Parameters<typeof cb.handleChromeBridgePair>[2];
@@ -416,6 +432,8 @@ test('v2 over the relay: the token never goes on the wire; only a proof for the 
   assert.equal(await talk(good, (n) => cb.bridgeProof(token, n, '127.0.0.1:41000')), 'authed');
   good.send(JSON.stringify({ hello: { version: 'Chrome/145.0', userAgent: 'Chrome', extensionVersion: '1.2.0', tabCount: 3 } }));
   await until('the v2 extension online', () => cb.chromeBridgeOnline('vera').online);
+  assert.equal(cb.chromeBridgeStatus('vera').extensionId, 'abcdefghijklmnopabcdefghijklmnop', 'the id from the Origin');
+  assert.equal(cb.chromeBridgeStatus('vera').legacyExtension, false);
   good.close();
 
   // A squatter on the relay's old port passes the challenge to the real relay (another port): the proof does not fit.
@@ -472,4 +490,15 @@ test('a pair code made for the relay counts only through that relay\'s port', ()
   assert.equal(cb.redeemPairCode('wim', offer.code, Date.now(), 41000), cb.getBridgeToken('wim'));
   const plain = cb.issuePairCode('wim');
   assert.equal(cb.redeemPairCode('wim', plain.code, Date.now(), 41000), null, 'a Tailscale code never through a relay');
+});
+
+test('the first store item, gone from the store, is reported so the app can ask for the new one', () => {
+  cb._resetChromeBridges();
+  const ws = { readyState: WebSocket.OPEN, send() {}, on() {}, once() {}, close() {}, ping() {} } as unknown as WebSocket;
+  cb.attachBridgeExtension('lena', ws, `chrome-extension://${LEGACY_STORE_ID}`);
+  assert.equal(cb.chromeBridgeStatus('lena').legacyExtension, true);
+  cb.attachBridgeExtension('lena', ws, `chrome-extension://${CHROME_STORE_ID}`);
+  assert.equal(cb.chromeBridgeStatus('lena').legacyExtension, false);
+  assert.equal(cb.chromeBridgeStatus('lena').extensionId, CHROME_STORE_ID);
+  cb._resetChromeBridges();
 });

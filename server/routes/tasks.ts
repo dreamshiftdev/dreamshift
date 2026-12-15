@@ -174,7 +174,7 @@ function sideFirstMessage(task: Task, typed: string, voiceId?: string) {
   void (voiceId ? voicePrompt(task.id, typed, voiceId) : Promise.resolve()).then(() => summarize(task.id));
 }
 
-/** Archive puts a task's open side chats away with it; unarchive (or undo) brings back the ones it put away. */
+/** Archive and Merge put a task's open side chats away with it; unarchive (or undo) brings back the ones it put away. */
 export function archiveSideChats(main: Task, on: boolean) {
   for (const s of listTasks()) {
     if (s.sideOf !== main.id) continue;
@@ -350,7 +350,8 @@ function actionOf(method: string, action: string | undefined, body: Record<strin
       return 'schedule';
     case 'work': // a Bot's work list: whoever may write in its thread (owner, team, its own agent)
       return 'reply';
-    case 'take-bot': // the person a Bot is offered to takes it over (or says no): checked in the handler
+    case 'take-bot': // the person a task or Bot is offered to takes it over (or says no): checked in the handler
+    case 'handover': // a task's owner offers it to someone; handover.ts checks the person's own click
       return 'reply';
     default:
       return null;
@@ -575,7 +576,7 @@ const personOnly = (ctx: Ctx) => ctx.actor.kind === 'agent' || !!ctx.via;
 
 async function answerProposal(ctx: Ctx, task: Task, card: AskEv, choice: string, reportNote = '', client?: unknown): Promise<{ status: number; body: unknown }> {
   const p = card.proposal!;
-  // A Bot offered to the person (handover.ts): their own click takes it over or says no; the card closes with the offer.
+  // A task or Bot offered to the person (handover.ts): their own click takes it over or says no; the card closes with the offer.
   if (p.kind === 'takeover') return answerTakeover(ctx, task, card.id, choice);
   const owner = task.owner ?? null;
   const notOwner = isMultiplayer() && owner !== ctx.person;
@@ -729,11 +730,12 @@ async function answerProposal(ctx: Ctx, task: Task, card: AskEv, choice: string,
       if (existing.some((j) => j.cron === job.cron)) return { status: 409, body: { error: `Both tasks have a job at ${job.cron}. Change one of the times first.` } };
     }
     patchEvent(task.id, card.id, { answered: true });
-    // This task hands over and is archived with its chat; the other one goes on with both.
+    // This task hands over and is archived with its chat and side chats; the other one goes on with both.
     const message = mergeMessage(task, into);
     stop(task.id);
     activity(task.id, 'merge', 'Merged into', { ref: refOf(into.id) });
     updateTask(task.id, { status: 'archived', pending: null, remindAt: null, workflow: null });
+    archiveSideChats(task, true);
     activity(into.id, 'merge', 'Merged in', { ref: refOf(task.id) });
     // Archive no longer stops a workflow: its schedule goes with the chat into the other task.
     if (jobs.length) {
@@ -1586,8 +1588,13 @@ export function register(router: Router) {
           if (gone.length) activity(task.id, 'unschedule', left.length ? `Scheduled run ${gone.map((j) => j.cron).join(', ')} removed` : 'Workflow ended', { by: byOf(ctx, task.id) });
           return json(res, 200, { ok: true });
         }
+        if (action === 'handover') {
+          if (typeof body.to !== 'string' || !body.to.trim()) return json(res, 400, { error: 'Choose a person to hand this task to.' });
+          const r = handoverOffer(ctx, task, body.to.trim());
+          return 'error' in r ? json(res, r.status, { error: r.error }) : json(res, 200, { ok: true, ...r });
+        }
         if (action === 'take-bot') {
-          // The person a Bot was offered to (Bot settings › Owner) takes it over, or says no (`no: true`).
+          // The person a task or Bot was offered to takes it over, or says no (`no: true`).
           const r = body.no === true ? declineHandover(ctx, task) : takeHandover(ctx, task);
           return 'error' in r ? json(res, r.status, { error: r.error }) : json(res, 200, { ok: true, ...r });
         }
@@ -1604,7 +1611,7 @@ export function register(router: Router) {
             return json(res, 200, { ok: true, bot: null });
           }
           if (task.incognito || task.channel) return json(res, 400, { error: 'This task cannot be a Bot.' });
-          if (!task.bot && !botsShown(ctx.person)) return json(res, 403, { error: 'Bots are turned off for you (Settings › Sessions › Show Bots, or TASKDESK_BOTS on the server).' });
+          if (!task.bot && !botsShown(ctx.person)) return json(res, 403, { error: 'Bots are turned off for you (Settings › Chats › Show Bots, or TASKDESK_BOTS on the server).' });
           // Hand the Bot over (`owner`): an offer to someone on its team; it changes hands only when they take it
           // (take-bot). Only the owner's own click: never an agent (a text an agent reads must not give a Bot away).
           const wantOwner = typeof body.owner === 'string' && body.owner ? body.owner : null;

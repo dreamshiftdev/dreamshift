@@ -31,7 +31,7 @@ import { setUpComputer, shareToPhone } from '../computerkey.ts';
 import { askItemsOnMac, forgetOnMac, macCanAnswer, macNoteOf, onMacNote, syncItemVaultsNow } from '../itemsonmac.ts';
 import { accountLabel, allAccountsOf, deny as denyVault, getGrant as getVaultGrant, grantsOf as vaultGrantsOf, onGrantChange as onVaultGrantChange } from '../vault.ts';
 import { denySms, getSms, onSmsChange, smsView } from '../smscode.ts';
-import { notifyVault } from '../push.ts';
+import { approvalBody, notifyVault } from '../push.ts';
 import { broadcast } from '../store.ts';
 
 /** The person's open requests, for the app's card (no sealed box, no token). `onMac`: the Mac's Touch ID dialog can
@@ -186,7 +186,7 @@ export function register(router: Router) {
         const it = g ?? v ?? r;
         if (!it || it.person !== p || it.state !== 'pending') return json(res, 404, { error: 'No such open request.' });
         const title = g ? (g.kind === 'change' ? 'Change in 1Password?' : g.kind === 'card' ? `Pay on ${g.sites.join(', ')}?` : `Login for ${g.sites.join(', ')}?`) : v ? 'Connector access?' : 'SMS code?';
-        const sent = await notifyVault(isMultiplayer() ? p : null, title, `${it.taskTitle}: ${it.reason}`.slice(0, 220), it.id);
+        const sent = await notifyVault(isMultiplayer() ? p : null, title, approvalBody(it.taskTitle, it.reason), it.id);
         return json(res, 200, { ok: sent > 0, sent });
       }
     } catch (e) {

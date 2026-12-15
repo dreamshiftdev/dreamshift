@@ -29,7 +29,7 @@ import { pickName, splitPicks, type PickedShown } from "./picker.ts";
 import { ArtifactCards, artifactsIn, isArtifact, PICK_NOTE_EVENT, PICKED_EVENT, type PickedDetail, type PickNoteDetail } from "./Artifact.tsx";
 import { SHOT_EVENT, type ShotDetail } from "./shot.ts";
 import { I } from "./icons.tsx";
-import { Badge, Button, Chip, Dialog, IconButton, Kbd } from "./ui.tsx";
+import { Badge, Button, Chip, Dialog, IconButton, Kbd, Select } from "./ui.tsx";
 import { Button as UiButton } from "./components/ui/button.tsx";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "./components/ui/collapsible.tsx";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "./components/ui/dropdown-menu.tsx";
@@ -47,10 +47,10 @@ import { useModels } from "./Models.tsx";
 import { creditBalance, creditFallbacks, freeFallbacks } from "./defaultModel.ts";
 import { Md, ago, duration, kTok, tildify } from "./md.tsx";
 import { MacCmd, NotRun, SiteLoginRequests } from "./Mac.tsx";
-import { proposalShown } from "./takeover.ts";
+import { HANDOVER_EVENT, handoverShown, proposalShown } from "./takeover.ts";
 import { stickToEnd } from "./stickend.ts";
 import { NewMessagesPill, useChatScroll } from "./ChatScroll.tsx";
-import { answeredBy, authorOf, canDo, isMine, isMultiplayer, myId, nameOrYou, onlyText, personName, type OwnerAction } from "./team.ts";
+import { answeredBy, authorOf, canDo, getMe, isMine, isMultiplayer, myId, nameOrYou, onlyText, personName, type OwnerAction } from "./team.ts";
 import { Avatar } from "./Team.tsx";
 import { askIsOpen, letGoOfBox, cardAnswers, cardFolded, foldLineText, NO_FOLD, openCardOf, sentAfterCard, type CardFold, dockOf, doneAnswers, replyArchiveOf, answeredBelow, wantsText, type CardAnswer, type DoneAnswer } from "./dock.ts";
 import { archiveKey } from "./view.ts";
@@ -76,7 +76,9 @@ const tipFor = (task: Task, action: OwnerAction, tip: string) => (canDo(task, ac
 /** Q or ⌘K "Ask a question" (App.tsx): the reply box opens as a question field. */
 const ASK_KEY = "taskdesk:ask";
 
-import { toItems, type Ev, type Item, type Tool } from "./chatitems.ts";
+import { foldItems, toItems, type ChatItem, type Ev, type Item } from "./chatitems.ts";
+import { foldLabel, type ChatSteps } from "./turnfold.ts";
+import { ToolGroup } from "./ToolSteps.tsx";
 import { FIRST_PAINT, MORE, countFor, firstId, grownInFront, liveCount, moreCount, openCount, rowOf, wantsMore } from "./chatwindow.ts";
 import { useOlder } from "./eventstore.ts";
 import { cachedRows, newRowCache, type RowCache } from "./chatrows.ts";
@@ -90,7 +92,7 @@ function explainText(text: string): string {
   return m ? translate(getLang(), "Explain “{text}”", { text: m[1] }) : translate(getLang(), "Explain");
 }
 
-const itemKey = (it: Item) => (it.type === "tools" ? it.id : it.ev.id);
+const itemKey = (it: ChatItem) => (it.type === "event" ? it.ev.id : it.id);
 /** Kinds of rows an older copy may stand in for (cachedRows): they show only their own event. */
 const REUSABLE = new Set(["assistant", "user", "status", "activity", "compact", "slash", "error", "orchestrator"]);
 
@@ -112,93 +114,6 @@ export function cardRuns(
     )
       runs[e.index] = e;
   return runs;
-}
-
-const VERB: Record<string, [string, string]> = {
-  Bash: ["Ran a command", "Ran {n} commands"],
-  Read: ["Read a file", "Read {n} files"],
-  Edit: ["Edited a file", "Edited {n} files"],
-  MultiEdit: ["Edited a file", "Edited {n} files"],
-  Write: ["Created a file", "Created {n} files"],
-  Grep: ["Searched", "Searched {n} times"],
-  Glob: ["Searched", "Searched {n} times"],
-  WebFetch: ["Read a web page", "Read {n} web pages"],
-  WebSearch: ["Searched the web", "Searched the web {n} times"],
-  Agent: ["Started a subagent", "Started {n} subagents"],
-  Task: ["Started a subagent", "Started {n} subagents"],
-  Skill: ["Used a skill", "Used {n} skills"],
-  browser: ["Used the browser", "Used the browser {n} times"],
-  mcp: ["Used a tool", "Used {n} tools"],
-  you: ["You ran a command", "You ran {n} commands"],
-  mac: ["Ran a command on the computer", "Ran {n} commands on the computer"],
-};
-function verbKey(t: Tool) {
-  if (t.kind === "command") return t.where === "mac" ? "mac" : "you";
-  if (t.name.includes("claude-in-chrome") || t.name.includes("Claude_Browser"))
-    return "browser";
-  if (VERB[t.name]) return t.name;
-  return t.name.startsWith("mcp__") ? "mcp" : "mcp";
-}
-
-function groupLabel(tools: Tool[]) {
-  const counts = new Map<string, number>();
-  for (const t of tools)
-    counts.set(verbKey(t), (counts.get(verbKey(t)) ?? 0) + 1);
-  const parts = [...counts].map(([k, n]) =>
-    n === 1 ? translate(getLang(), VERB[k][0]) : translate(getLang(), VERB[k][1], { n }),
-  );
-  const text = parts.join(", ");
-  // German keeps its nouns capitalized; only English is lower-cased after the first word.
-  if (getLang() !== "en") return text;
-  return (
-    text.charAt(0) +
-    text
-      .slice(1)
-      .toLowerCase()
-      .replace(/\byou\b/g, "you")
-      .replace(/\bmac\b/g, "Mac")
-  );
-}
-
-function toolTitle(t: Tool) {
-  if (t.kind === "command") return t.where === "mac" ? `${translate(getLang(), "On the computer")}${t.approvedBy ? ` (${t.approvedBy})` : ""}` : translate(getLang(), "You ran");
-  if (t.name.startsWith("mcp__"))
-    return t.name.replace(/^mcp__/, "").replace(/__/, " · ");
-  return t.name;
-}
-
-function ToolRow({ t }: { t: Tool }) {
-  const tr = useT();
-  const [open, setOpen] = useState(false);
-  const failed = t.kind === "tool" ? t.isError : t.exitCode !== 0;
-  const running = t.kind === "tool" && t.result === undefined;
-  const summary =
-    t.kind === "tool" ? (t.file ? tildify(t.file) : t.summary) : t.command;
-  return (
-    <Collapsible open={open} onOpenChange={setOpen} className={`trow ${failed ? "err" : ""}`}>
-      <CollapsibleTrigger className="trow-line">
-        <span className={`trow-name${running ? " td-shimmer-text" : ""}`}>{toolTitle(t)}</span>
-        <span className="trow-sum">{summary}</span>
-        {t.kind === "tool" && (t.added || t.removed) ? (
-          <span className="diffstat">
-            {t.added ? <span className="add">+{t.added}</span> : null}
-            {t.removed ? <span className="del">−{t.removed}</span> : null}
-          </span>
-        ) : null}
-      </CollapsibleTrigger>
-      <CollapsibleContent className="trow-detail">
-          {t.kind === "tool" && <pre>{t.input}</pre>}
-          {t.kind === "tool" && t.result !== undefined && (
-            <pre className="out">{t.result || tr("(no output)")}</pre>
-          )}
-          {t.kind === "command" && (
-            <pre className="out">
-              {t.secret ? tr("(output hidden: secret)") : t.output || tr("(no output)")}
-            </pre>
-          )}
-      </CollapsibleContent>
-    </Collapsible>
-  );
 }
 
 /** A compaction of the session (server/runner.ts): the row Claude Code shows for /compact and for compacting by
@@ -227,46 +142,6 @@ function CompactRow({ ev }: { ev: Ev<"compact"> }) {
           <div className="compact-summary">
             <Md text={ev.summary} />
           </div>
-      </CollapsibleContent>
-    </Collapsible>
-  );
-}
-
-function ToolGroup({ tools, live }: { tools: Tool[]; live: boolean }) {
-  const tr = useT();
-  const [open, setOpen] = useState(false);
-  const added = tools.reduce(
-    (n, t) => n + (t.kind === "tool" ? (t.added ?? 0) : 0),
-    0,
-  );
-  const removed = tools.reduce(
-    (n, t) => n + (t.kind === "tool" ? (t.removed ?? 0) : 0),
-    0,
-  );
-  const running =
-    live && tools.some((t) => t.kind === "tool" && t.result === undefined);
-  const failed = tools.some((t) =>
-    t.kind === "tool" ? t.isError : t.exitCode !== 0,
-  );
-  return (
-    <Collapsible open={open} onOpenChange={setOpen} className={`tgroup ${open ? "open" : ""}`}>
-      <CollapsibleTrigger className="tgroup-line">
-        <span className={running ? "td-shimmer-text" : undefined}>{groupLabel(tools)}</span>
-        {(added > 0 || removed > 0) && (
-          <span className="diffstat">
-            {added > 0 && <span className="add">+{added}</span>}
-            {removed > 0 && <span className="del">−{removed}</span>}
-          </span>
-        )}
-        {failed && <span className="fail-dot" title={tr("A step failed")} />}
-        <span className="chev">
-          <I.chevron />
-        </span>
-      </CollapsibleTrigger>
-      <CollapsibleContent className="tgroup-body">
-          {tools.map((t) => (
-            <ToolRow key={t.id} t={t} />
-          ))}
       </CollapsibleContent>
     </Collapsible>
   );
@@ -1185,32 +1060,50 @@ function ActivityRow({ ev, onOpenTask, taskId, events }: { ev: Ev<"activity">; o
   );
 }
 
+/** A finished turn as one line, "Worked for 2m 3s" (web/turnfold.ts): its steps and the texts before its answer,
+ *  shown again on a click. */
+function TurnFold({ turn, children }: { turn: Extract<ChatItem, { type: "turn" }>; children: (items: Item[]) => ReactNode }) {
+  const tr = useT();
+  const [open, setOpen] = useState(false);
+  return (
+    <Collapsible open={open} onOpenChange={setOpen} className={`tgroup turn-fold ${open ? "open" : ""}`}>
+      <CollapsibleTrigger className="tgroup-line">
+        <span>{foldLabel(turn, tr)}</span>
+        <span className="chev">
+          <I.chevron />
+        </span>
+      </CollapsibleTrigger>
+      <CollapsibleContent className="tgroup-body turn-fold-body">{open && children(turn.items)}</CollapsibleContent>
+    </Collapsible>
+  );
+}
+
 function OrchestratorNote({ ev }: { ev: Ev<"orchestrator"> }) {
   const tr = useT();
   const [open, setOpen] = useState(false);
+  // One short muted step line; the reason and the text only when opened.
   const label =
     ev.action === "continue"
-      ? tr("Orchestrator told the agent to go on")
+      ? tr("Orchestrator: went on")
       : ev.action === "answer"
         ? tr("Orchestrator answered for you")
-        : tr("Orchestrator: this needs you");
+        : tr("Orchestrator: needs you");
+  const more = !!(ev.reason || ev.text);
   return (
-    <Collapsible open={open} onOpenChange={setOpen} disabled={!ev.text} className={`orch ${ev.action}`}>
+    <Collapsible open={open} onOpenChange={setOpen} disabled={!more} className={`orch ${ev.action}`}>
       <CollapsibleTrigger className="orch-line">
         <I.orchestrator />
-        <span className="orch-words">
-          <span className="orch-label">{label}</span>
-          {ev.reason && <span className="orch-reason"> · {serverText(ev.reason)}</span>}
-        </span>
-        {ev.text && (
+        <span className="orch-label">{label}</span>
+        {more && (
           <span className={`chev ${open ? "down" : ""}`}>
             <I.chevron />
           </span>
         )}
       </CollapsibleTrigger>
-      {ev.text && (
-        <CollapsibleContent>
-          <Md text={ev.text} className="orch-text" />
+      {more && (
+        <CollapsibleContent className="orch-open">
+          {ev.reason && <span className="orch-reason">{serverText(ev.reason)}</span>}
+          {ev.text && <Md text={ev.text} />}
         </CollapsibleContent>
       )}
     </Collapsible>
@@ -1584,6 +1477,8 @@ export function Chat(props: {
   /** Loads the next older page of a chat loaded in part (App.tsx loadOlder); `all`: every page. */
   onOlder?: (all?: boolean) => Promise<void>;
   setupSession?: boolean;
+  /** "Steps in the chat" (web/turnfold.ts): fold finished turns, show all steps or hide steps. */
+  stepsMode?: ChatSteps;
   info: GitInfo | null;
   panelOpen: boolean;
   composerRef: React.RefObject<HTMLTextAreaElement | null>;
@@ -1657,6 +1552,24 @@ export function Chat(props: {
   // events reach the one that has the input now (chatowner.ts).
   const embedded = !!props.embedded;
   const mine = () => owns(embedded);
+  const [handoverOpen, setHandoverOpen] = useState(false);
+  // "Hand over to…" (⇧L, the ⋯ menu, ⌘K): the person picker, or a standing offer taken back (server handover.ts).
+  const handover = () => {
+    if (!isMultiplayer() || !handoverShown(task, myId())) return;
+    if (task.ownerOffer && task.owner) {
+      void api.handoverTask(task.id, task.owner).then(
+        () => flashNote(tr("Handover offer cancelled.")),
+        (e: Error) => flashNote(e.message),
+      );
+    } else setHandoverOpen(true);
+  };
+  const handoverRef = useRef(handover);
+  handoverRef.current = handover;
+  useEffect(() => {
+    const on = () => mine() && handoverRef.current();
+    window.addEventListener(HANDOVER_EVENT, on);
+    return () => window.removeEventListener(HANDOVER_EVENT, on);
+  }, []);
   const actions = useContext(TaskActions);
   const { providers } = useModels();
   const [switchingTo, setSwitchingTo] = useState<string | null>(null);
@@ -1726,7 +1639,10 @@ export function Chat(props: {
 
 
   // One stream: every event shows in the chat where it happened, also the person's questions and the agent's answers.
-  const items = useMemo(() => toItems(events ?? []), [events]);
+  // A setup session shows every step; else the person's "Steps in the chat" (a finished turn folds, or no steps).
+  const stepsMode: ChatSteps = props.setupSession ? "all" : (props.stepsMode ?? "fold");
+  const liveTurn = task.busy || task.status === "working";
+  const items = useMemo(() => foldItems(toItems(events ?? []), { mode: stepsMode, live: liveTurn, liveSince: task.turnStartedAt }), [events, stepsMode, liveTurn, task.turnStartedAt]);
   // The "New" divider (web/newmark.ts): fixed at what was new when the chat opened; the time is saved on leaving.
   const [seenAtOpen] = useState(() => readSeen(task.id));
   const markKey = useMemo(() => {
@@ -2580,7 +2496,7 @@ export function Chat(props: {
     editQueued, cancelQueued, jumpToQuote, react, scrollToEvent, sendNow, startQuote, fork,
     onCommand: props.onCommand, onRetryUnsent: props.onRetryUnsent, onArchive: props.onArchive, onOpenTask: props.onOpenTask,
   };
-  const withMark = (it: Item): ReactNode =>
+  const withMark = (it: ChatItem): ReactNode =>
     !props.setupSession && itemKey(it) === markKey ? (
       <Fragment key={`new-${itemKey(it)}`}>
         <div className="new-mark" role="separator" aria-label={tr("New since you last looked")}>
@@ -2591,7 +2507,8 @@ export function Chat(props: {
     ) : (
       renderItem(it)
     );
-  const renderItem = (it: Item): ReactNode => {
+  const renderItem = (it: ChatItem): ReactNode => {
+  if (it.type === "turn") return <TurnFold key={it.id} turn={it}>{(inner) => inner.map(renderItem)}</TurnFold>;
   if (it.type === "tools")
     return (
       <ToolGroup
@@ -2721,7 +2638,7 @@ export function Chat(props: {
         </div>
       );
     case "ask":
-      // A Bot takeover card is only for the person it is offered to (takeover.ts); the others see its activity rows.
+      // A task takeover card is only for the person it is offered to (takeover.ts); the others see its activity rows.
       if (!proposalShown(ev.proposal, myId())) return null;
       // An open card shows at the end of the chat (OpenCards); a past one stays here, whole.
       if (live && askIsOpen(ev) && !byMsg.has(ev.id)) return null;
@@ -2772,7 +2689,7 @@ export function Chat(props: {
     () =>
       cachedRows(rowCache.current, shown, withMark, {
         slow: [task.id, markKey, props.setupSession, canReact, replyArchiveId, dock.done?.id, tr, !!runBlock, !!props.onOpenTask],
-        keep: (it) => it.type === "tools" || (REUSABLE.has(it.ev.kind) && !(it.ev as { queued?: boolean }).queued && !(it.ev as { local?: boolean }).local && !replies[it.ev.id] && !byMsg.has(it.ev.id)),
+        keep: (it) => it.type !== "event" || (REUSABLE.has(it.ev.kind) && !(it.ev as { queued?: boolean }).queued && !(it.ev as { local?: boolean }).local && !replies[it.ev.id] && !byMsg.has(it.ev.id)),
         // A row reads whether its own message was a pick and whether it can be quoted: part of its stamp, so a new
         // message redraws only the rows whose state changed (a joined key of all ids threw the whole cache away).
         stamp: (it) => (it.type === "event" ? `${it.ev.kind === "assistant" ? ago(it.ev.at) : ""}|${picks.has(it.ev.id) ? 1 : 0}${quoteIds.has(it.ev.id) ? 1 : 0}` : ""),
@@ -2985,6 +2902,9 @@ export function Chat(props: {
                 run: props.onArchive,
                 off: !canDo(task, task.status === "archived" ? "unarchive" : "archive"),
               },
+              ...(isMultiplayer() && handoverShown(task, myId())
+                ? [{ icon: I.people, label: task.ownerOffer ? tr("Cancel handover offer") : tr("Hand over to…"), keys: "⇧L", run: handover }]
+                : []),
               // The side panel (its own header button, ⇧⌘\\), Details, the server browser and, in the developer view, the
               // terminal are in the header or the side panel's tools, not repeated here. No "Open in <CLI>" entry: Taskdesk
               // does not point people out of the app. An incognito task has no folder on the server: no terminal
@@ -3000,6 +2920,7 @@ export function Chat(props: {
           />
         </div>
       </header>}
+      {handoverOpen && <TaskHandoverDialog task={task} onClose={() => setHandoverOpen(false)} />}
       {!embedded && props.top}
 
       <div className="chat-row">
@@ -3095,7 +3016,7 @@ export function Chat(props: {
             <div className="limit-banner">
               <span>
                 {task.limitNoModel
-                  ? tr("No AI model is connected yet. Connect one (a Claude account, Codex, OpenRouter or a local model), then reply to go on.")
+                  ? tr("No AI model is connected yet. Connect one, then reply to go on.")
                   : task.limitLogin
                   ? tr("The Claude login expired. Sign in again (or switch the account), then reply to go on.")
                   : task.limitRemoved
@@ -3330,6 +3251,46 @@ export function Chat(props: {
       </div>
     </div>
     </EmbeddedChat.Provider>
+  );
+}
+
+function TaskHandoverDialog({ task, onClose }: { task: Task; onClose: () => void }) {
+  const tr = useT();
+  const people = (getMe().people ?? []).filter((p) => p.id !== task.owner);
+  const [to, setTo] = useState(people[0]?.id ?? "");
+  const [busy, setBusy] = useState(false);
+  const offer = async () => {
+    if (!to) return;
+    setBusy(true);
+    try {
+      await api.handoverTask(task.id, to);
+      flashNote(tr("Handover offered to {name}. They can accept it in this task.", { name: personName(to) }));
+      onClose();
+    } catch (e) {
+      flashNote((e as Error).message);
+      setBusy(false);
+    }
+  };
+  return (
+    <Dialog aria-label={tr("Hand over task")} onClose={() => !busy && onClose()}>
+      <h2>{tr("Hand over task")}</h2>
+      <p className="dialog-lede">{tr("Choose a person on this shared Taskdesk. Ownership changes only after they accept. If the task is running, it moves when the turn ends. Scheduled jobs pause until they review them.")}</p>
+      {people.length ? (
+        <Select
+          value={to}
+          ariaLabel={tr("Person")}
+          withIcon
+          onChange={setTo}
+          options={people.map((p) => ({ value: p.id, label: p.name, icon: <Avatar person={p.id} size={18} /> }))}
+        />
+      ) : (
+        <p className="muted">{tr("There is no one else on this Taskdesk to hand the task to.")}</p>
+      )}
+      <div className="flex justify-end gap-2">
+        <Button variant="ghost" disabled={busy} onClick={onClose}>{tr("Cancel")}</Button>
+        <Button variant="primary" busy={busy} disabled={!to || !people.length} onClick={() => void offer()}>{tr("Offer handover")}</Button>
+      </div>
+    </Dialog>
   );
 }
 

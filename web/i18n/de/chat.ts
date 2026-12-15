@@ -103,9 +103,9 @@ export const DE_CHAT: Record<string, string> = {
   'This time has passed: pick another one in Remind me': 'Diese Zeit ist vorbei: wähle eine andere unter „Erinnern“',
   'Hides this task until {when}; then the agent goes on by itself': 'Blendet diese Aufgabe bis {when} aus; dann macht der Agent von selbst weiter',
   'Hides this task until {when}; then it comes back to Needs you': 'Blendet diese Aufgabe bis {when} aus; dann kommt sie zurück zu „Braucht dich“',
-  'Orchestrator told the agent to go on': 'Orchestrator hat den Agenten weitermachen lassen',
+  'Orchestrator: went on': 'Orchestrator: weitergemacht',
   'Orchestrator answered for you': 'Orchestrator hat für dich geantwortet',
-  'Orchestrator: this needs you': 'Orchestrator: das braucht dich',
+  'Orchestrator: needs you': 'Orchestrator: braucht dich',
 
   // Reactions, read aloud
   'Add a reaction': 'Reaktion hinzufügen',
@@ -247,8 +247,8 @@ export const DE_CHAT: Record<string, string> = {
   'Continue on {name}': 'Mit {name} weitermachen',
   'Sign in again': 'Erneut anmelden',
   'Connect a model': 'Modell verbinden',
-  'No AI model is connected yet. Connect one (a Claude account, Codex, OpenRouter or a local model), then reply to go on.':
-    'Noch ist kein KI-Modell verbunden. Verbinde eins (ein Claude-Konto, Codex, OpenRouter oder ein lokales Modell), dann antworte, damit es weitergeht.',
+  'No AI model is connected yet. Connect one, then reply to go on.':
+    'Noch ist kein KI-Modell verbunden. Verbinde eins, dann antworte, damit es weitergeht.',
   'Switch account': 'Konto wechseln',
 
   // Reply box
@@ -441,7 +441,7 @@ export const DE_CHAT: Record<string, string> = {
   // Slash commands (SlashMenu.tsx, slash.ts)
   'No command with that name. ↵ sends it as a message.': 'Kein Befehl mit diesem Namen. ↵ sendet es als Nachricht.',
   'Slash commands': 'Slash-Befehle',
-  "Runs in the agent's Claude Code": 'Läuft im Claude Code des Agenten',
+  "Runs in the agent itself": 'Läuft im Agenten selbst',
   'agent': 'Agent',
   '↑ ↓ choose · ↵ run · ⇥ complete · esc close': '↑ ↓ wählen · ↵ ausführen · ⇥ vervollständigen · esc schließen',
   'Compact the conversation; add instructions to say what to keep': 'Unterhaltung komprimieren; mit Anweisungen sagen, was bleiben soll',
@@ -451,7 +451,7 @@ export const DE_CHAT: Record<string, string> = {
   'Model, account, folder, branch, session and context of this task': 'Modell, Konto, Ordner, Branch, Sitzung und Kontext dieser Aufgabe',
   "The agent's step list": 'Die Schrittliste des Agenten',
   'Subagents of this task': 'Subagenten dieser Aufgabe',
-  'Claude limits of the account and what this task used': 'Claude-Limits des Kontos und was diese Aufgabe verbraucht hat',
+  "The provider's limits and what this task used": 'Die Limits des Anbieters und was diese Aufgabe verbraucht hat',
   'Go back to an earlier message (code and/or conversation)': 'Zu einer früheren Nachricht zurückgehen (Code und/oder Unterhaltung)',
   'Find another task': 'Andere Aufgabe finden',
   'Connectors (MCP servers)': 'Konnektoren (MCP-Server)',
@@ -459,7 +459,7 @@ export const DE_CHAT: Record<string, string> = {
   'Keyboard shortcuts and help': 'Tastenkürzel und Hilfe',
   'Check the setup': 'Einrichtung prüfen',
   "A terminal in the task's folder": 'Ein Terminal im Ordner der Aufgabe',
-  'Write a CLAUDE.md with instructions for this codebase': 'Eine CLAUDE.md mit Anweisungen für diese Codebasis schreiben',
+  "Write the agent's instructions file for this codebase": 'Die Anweisungsdatei des Agenten für diese Codebasis schreiben',
   'Review a pull request': 'Einen Pull Request prüfen',
   'Security review of the pending changes on this branch': 'Sicherheitsprüfung der offenen Änderungen auf diesem Branch',
   'Get the comments of a GitHub pull request': 'Die Kommentare eines GitHub-Pull-Requests holen',
@@ -469,7 +469,7 @@ export const DE_CHAT: Record<string, string> = {
   'A task that repeats needs written words: type the task, or turn Repeat off.': 'Eine wiederholte Aufgabe braucht geschriebenen Text: tippe die Aufgabe oder schalte „Wiederholen“ aus.',
   'Voice message': 'Sprachnachricht',
   'Add instructions': 'Anweisungen hinzufügen',
-  'The agent writes a CLAUDE.md it reads every time': 'Der Agent schreibt eine CLAUDE.md, die er jedes Mal liest',
+  'The agent writes instructions it reads every time': 'Der Agent schreibt Anweisungen, die er jedes Mal liest',
   'An agent that knows nothing of you · ⇧⌘U': 'Ein Agent, der nichts über dich weiß · ⇧⌘U',
   'Private': 'Privat',
   'Only on this computer · ⇧⌘I': 'Nur auf diesem Computer · ⇧⌘I',
@@ -563,7 +563,10 @@ export const DE_CHAT: Record<string, string> = {
   "Changed by the agent": "Vom Agenten geändert",
   "Waits for {ids}. You can still decide it now.": "Wartet auf {ids}. Du kannst sie trotzdem schon entscheiden.",
   "In plain words": "In einfachen Worten",
-  "The agent wrote no plain words for this card.": "Der Agent hat für diese Karte keine Erklärung geschrieben.",
+  "Explanation": "Erklärung",
+  "More from the agent": "Mehr vom Agenten",
+  "Asking the agent to explain…": "Frage den Agenten nach einer Erklärung…",
+  "Ask the agent to explain more": "Agenten um mehr Erklärung bitten",
   "Risks": "Risiken",
   "Your answer: {label}": "Deine Antwort: {label}",
   "The card waits for you again": "Die Karte wartet wieder auf dich",

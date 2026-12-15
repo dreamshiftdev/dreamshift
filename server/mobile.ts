@@ -14,6 +14,7 @@ import { execFile, execFileSync } from 'node:child_process';
 import { randomBytes, timingSafeEqual } from 'node:crypto';
 import type { Duplex } from 'node:stream';
 import { isPlanTool } from '../web/plan.ts';
+import { cut, toolArgs, toolItem } from '../web/toolitem.ts';
 import { DATA_DIR, eventsVersion, getEvents, getTask, listTasks, ownerOnlyTask, shownTasks, tasksVersion, type ChatEvent, type Task } from './store.ts';
 import { archivePage, archiveQuery, listOf, slimTask } from './tasklist.ts';
 import { can } from './authz.ts';
@@ -317,17 +318,35 @@ function json(res: http.ServerResponse, status: number, body: unknown) {
   res.end(toWire(body));
 }
 
-/** Chat events for the phone: tool calls without their (large) input and output. The step list's tools keep theirs
- *  (small) as `args` and `result`, so the phone apps build the same steps (web/plan.ts, web/plan.cases.json). */
+/** Chat events for the phone: tool calls without their (large) input and output. Each keeps the item model (act,
+ *  label, icon, source; web/toolitem.ts) and, for the opened step, its arguments as short `kv` lines ({k, v, d, label}: nested values indented, a step list's steps as labels), its command
+ *  (`cmd`) and the start of its output (`result`); `running` while it has no result yet. The step list's tools keep
+ *  their input (small) as `args`, so the phone apps build the same steps (web/plan.ts, web/plan.cases.json). */
 export function slimEvents(list: ChatEvent[]) {
   // Rewound events (`hidden`) are gone from the conversation: the web hides them too.
   return list.filter((e) => !(e as { hidden?: boolean }).hidden).map((e) => {
     if (e.kind !== 'tool') return e;
-    const slim = { id: e.id, at: e.at, kind: e.kind, name: e.name, summary: e.summary, isError: e.isError };
-    if (!isPlanTool(e.name)) return slim;
-    return { ...slim, args: e.input.slice(0, 4000), ...(typeof e.result === 'string' ? { result: e.result.slice(0, 300) } : {}) };
+    const item = e.labelKey ? e : { ...e, ...toolItem(e) };
+    const slim = {
+      id: e.id, at: e.at, kind: e.kind, name: e.name, summary: e.summary, isError: e.isError,
+      act: item.act, label: item.label, labelKey: item.labelKey, labelVars: item.labelVars, labelSub: item.labelSub, icon: item.icon, source: item.source,
+      ...(e.added ? { added: e.added } : {}), ...(e.removed ? { removed: e.removed } : {}),
+      ...(e.result === undefined ? { running: true } : {}),
+    };
+    if (isPlanTool(e.name)) return { ...slim, args: e.input.slice(0, 4000), ...(typeof e.result === 'string' ? { result: e.result.slice(0, 300) } : {}) };
+    const a = toolArgs(e);
+    return {
+      ...slim,
+      kv: a.args.slice(0, KV_MAX).map((r) => ({ ...r, v: cut(r.v, KV_VALUE_MAX) })),
+      ...(a.command ? { cmd: cut(a.command, 1000) } : {}),
+      ...(typeof e.result === 'string' ? { result: cut(e.result, RESULT_MAX) } : {}),
+    };
   });
 }
+/** What a phone gets of an opened step: at most this many arguments, each cut, and the start of the output. */
+const KV_MAX = 30;
+const KV_VALUE_MAX = 240;
+const RESULT_MAX = 1500;
 
 const TASK_ACTIONS = new Set(['reply', 'react', 'send-now', 'cancel-queued', 'explain', 'next', 'todo', 'archive', 'unarchive', 'stop', 'resume', 'start-now', 'compact', 'clear', 'remind', 'unremind', 'place', 'card-command', 'stack-pick', 'stack-undo', 'stack-close', 'stack-ask',
   // A Bot from the phone (docs/bots.md): its settings and End Bot, a rename, and its routines (pause, resume, run now).
@@ -461,7 +480,7 @@ export function allowed(method: string, parts: string[]): boolean {
   // computer's app).
   if (parts[1] === 'projects' && parts.length === 2) return method === 'GET';
   // The phone can write specific personal settings through their dedicated routes.
-  if (parts[1] === 'settings' && parts.length === 3 && (parts[2] === 'working-chip' || parts[2] === 'voice' || parts[2] === 'bug-offers' || parts[2] === 'language' || parts[2] === 'time-zone' || parts[2] === 'name' || parts[2] === 'names-in-app-language')) return method === 'POST';
+  if (parts[1] === 'settings' && parts.length === 3 && (parts[2] === 'working-chip' || parts[2] === 'chat-steps' || parts[2] === 'voice' || parts[2] === 'bug-offers' || parts[2] === 'language' || parts[2] === 'time-zone' || parts[2] === 'name' || parts[2] === 'names-in-app-language')) return method === 'POST';
   // Settings › Sessions: the person's own switches and default folder (routes/settings.ts), one lean route.
   if (parts[1] === 'settings' && parts.length === 3 && parts[2] === 'personal') return method === 'GET' || method === 'POST';
   // Settings › Voice (routes/speech.ts), as on the web: the status (engines, models, cloud services, clean-up models),

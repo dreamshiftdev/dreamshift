@@ -183,6 +183,8 @@ data class ChatEvent(
     val chosen: Int? = null,
     val chosenMany: List<Int>? = null,
     val action: String? = null,
+    /** orchestrator notes: why it acted (shown only when the note is opened) */
+    val reason: String? = null,
     val label: String? = null,
     val command: String? = null,
     val exitCode: Int? = null,
@@ -215,7 +217,32 @@ data class ChatEvent(
     val qa: List<CardQuestion>? = null,
     /** user rows: a question on a card (server/cardqa.ts); the card shows it with its answer, the chat leaves it out. */
     val cardQ: CardQ? = null,
+    /** A tool call's item model (web/toolitem.ts, set by the server; ToolGroups.kt): its label as an i18n key with its
+     *  vars (`labelSub` fills `{sub}`), the icon's name and the integration it came from. `label` and `act` above. */
+    val labelKey: String? = null,
+    val labelVars: Map<String, String>? = null,
+    val labelSub: LabelPart? = null,
+    val icon: String? = null,
+    val source: ToolSource? = null,
+    /** An opened step (server/mobile.ts slimEvents): its arguments as lines (ArgRow), its command, and whether it still runs. */
+    val kv: List<ArgRow>? = null,
+    val cmd: String? = null,
+    val running: Boolean? = null,
+    /** Lines an edit added and removed. */
+    val added: Int? = null,
+    val removed: Int? = null,
+    /** command rows: where it ran ("mac": on the person's computer) and what it printed. */
+    val where: String? = null,
+    val output: String? = null,
 )
+
+/** An i18n key with its vars (web/toolitem.ts LabelPart). */
+@Serializable data class LabelPart(val key: String = "", val vars: Map<String, String>? = null)
+/** One line of an opened step (web/toolitem.ts ArgRow): `d` its depth, `label` a sub-step's own label. */
+@Serializable data class ArgRow(val k: String = "", val v: String = "", val d: Int? = null, val label: RowLabel? = null)
+@Serializable data class RowLabel(val key: String = "", val vars: Map<String, String>? = null, val sub: LabelPart? = null)
+/** The integration a tool call came from ("Linear", "Computer"). */
+@Serializable data class ToolSource(val name: String = "")
 
 /** A question on a card and the agent's answer (server/cardqa.ts): `option` the option (or next step) it is about, null
  *  the whole card; `a` null while the agent has not answered. */
@@ -329,6 +356,10 @@ data class ChatEvent(
     /** The app adds Claude accounts and provider keys here (a single computer or a shared server); null from an older server: shared server only. */
     val addsAccounts: Boolean? = null,
     val workingChip: Boolean = false,
+    /** "Steps in the chat" in effect: fold, all or hide (web/turnfold.ts); null from an older server: fold, row hidden. */
+    val chatSteps: String? = null,
+    /** The person's own choice; null: the default (Hide steps while Developer tools are off). */
+    val chatStepsSet: String? = null,
     /** Voice input (the mic); null from an older server: on. */
     val voice: Boolean? = null,
     /** The person's UI language, "en" or "de" (web/i18n.ts, I18n.kt); null from an older server. */
@@ -594,7 +625,7 @@ data class ChatEvent(
     val stuck: Stuck? = null,
     val working: Boolean = false,
     val channel: String? = null,
-    /** Claude use this week, information only. */
+    /** AI use this week, information only. */
     val aiCost: Double? = null,
 ) {
     /** `company` and `unit` (its team in the org, "Engineering / Platform") group the Bots; on a shared server `team`

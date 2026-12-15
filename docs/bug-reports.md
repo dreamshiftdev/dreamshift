@@ -97,7 +97,7 @@ optional contact address, versions (Taskdesk version and commit, mode, Claude Co
 the task's engine, model, place kind, state, the last error and its technical steps (tool names, failed steps with
 their message, errors, statuses, the orchestrator's reasons; never what the person or the agent wrote), the client's
 and the service's last error lines about the task (with stacks), and the screenshot. Every text is masked before it is
-stored or sent: keys and tokens, `key=value` secrets, email addresses, phone numbers, IP addresses, home folders, the
+stored or sent: keys and tokens, `key=value` secrets, secret flags in commands (`--password x`, `--token x`, `curl -u name:password`), email addresses, phone numbers, IP addresses, home folders, the
 people's names, logins and Linux users, this machine's host name and tailnet names.
 
 ## Where it goes

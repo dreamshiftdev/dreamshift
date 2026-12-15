@@ -269,7 +269,7 @@ internal fun FeatureSwitch(call: SettingsCall, id: String, offline: Boolean, onC
 
 private val MEMORY_MODES = listOf(
     Triple("taskdesk", "Taskdesk memory", "One memory for every model: Claude Code, Codex, Antigravity and local models read and write the same notes, also after a switch"), // i18n-ignore: translated where shown
-    Triple("native", "Each model its own", "Claude Code keeps its own memory; the other models get none from Taskdesk"), // i18n-ignore: translated where shown
+    Triple("native", "Each model its own", "Each agent keeps its own memory, if it has one; Taskdesk adds none"), // i18n-ignore: translated where shown
     Triple("off", "Off", "No memory: agents start every session without notes"), // i18n-ignore: translated where shown
 )
 private val MEMORY_TYPES = listOf("user", "feedback", "project", "reference")

@@ -510,6 +510,31 @@ struct ChatEvent: Codable, Identifiable, Equatable {
     /// slimEvents), so the phone builds the same steps as the web (Plan.swift).
     var args: String?
     var result: String?
+    /// Tool events: the one item model the server sets (web/toolitem.ts): `act` (above, shared with activity rows),
+    /// `label` (above) in English, `labelKey` + `labelVars` (+ `labelSub` for `{sub}`) to show it in the app's
+    /// language, `icon` (a name, ToolSteps.symbol), `source` (an integration's name). For an opened step (server
+    /// mobile.ts slimEvents): `kv` its arguments as lines (key, value, depth; a sub-step's own label), `cmd` its command, `result` the start of its output;
+    /// `running` while it has no result; `added`/`removed` lines of an edit.
+    var labelKey: String?
+    var labelVars: [String: String]?
+    var labelSub: LabelPart?
+    var icon: String?
+    var source: ToolSource?
+    var kv: [ArgRow]?
+    var cmd: String?
+    var running: Bool?
+    var added: Int?
+    var removed: Int?
+    struct LabelPart: Codable, Equatable { var key: String; var vars: [String: String]? }
+    struct ToolSource: Codable, Equatable { var name: String }
+    /// One line of an opened step (web/toolitem.ts ArgRow): `d` its depth, `label` a sub-step's label (with `sub`).
+    struct ArgRow: Codable, Equatable {
+        var k: String
+        var v: String
+        var d: Int?
+        var label: RowLabel?
+        struct RowLabel: Codable, Equatable { var key: String; var vars: [String: String]?; var sub: LabelPart? }
+    }
     /// A decision stack (kind "stack", server/stack.ts; Stack.swift): its title and cards. `closed` says why it closed.
     var title: String?
     var cards: [StackCard]?
@@ -782,6 +807,8 @@ struct Me: Codable, Equatable {
     var addsAccounts: Bool? // the app adds Claude accounts and provider keys here (a single computer or a shared server); nil from an older server: shared server only
     var incognito: Bool? // this server can run incognito tasks: New task shows the switch
     var workingChip: Bool // the person's "Working as its own chip" in the task list
+    var chatSteps: String? // "Steps in the chat" in effect: fold, all or hide (web/turnfold.ts); nil from an older server: fold
+    var chatStepsSet: String? // the person's own choice; nil: the default (Hide steps while Developer tools are off)
     var voice: Bool? // the person's voice input switch (the mic); nil from an older server: on
     var language: String? // the person's UI language, "en" or "de" (web/i18n.ts, I18n.swift); nil from an older server
     var namesInAppLanguage: Bool? // new tasks are named in the app's language (the web's Settings › Sessions › New tasks); nil: the server does not send it yet, the switch stays hidden
@@ -838,11 +865,11 @@ struct BotStats: Codable, Identifiable, Equatable {
     let id: String
     var title: String
     var bot: Info
-    /// Company spend this month (not Claude use) against the monthly budget.
+    /// Company spend this month (not AI use) against the monthly budget.
     var spent: Double
     var budget: Double
     var budgetState: String // ok | near | over
-    /// Claude use this week, information only.
+    /// AI use this week, information only.
     var aiCost: Double?
     var shipped: Int
     var lastWake: Double?
@@ -1612,6 +1639,14 @@ struct API {
     func setWorkingChip(on: Bool) async throws -> Bool {
         let r = try JSONDecoder().decode(MacAuto.self, from: await send("/api/settings/working-chip", method: "POST", body: ["on": on], timeout: 15))
         return r.on
+    }
+    /// "Steps in the chat", the person's own setting on the server (settings.ts); nil: back to the default. Answers the
+    /// mode in effect.
+    func setChatSteps(_ mode: String?) async throws -> String {
+        struct R: Decodable { var effective: String }
+        let v: Any = mode.map { $0 as Any } ?? NSNull()
+        let r = try JSONDecoder().decode(R.self, from: await send("/api/settings/chat-steps", method: "POST", body: ["mode": v], timeout: 15))
+        return r.effective
     }
     /// Voice input (the mic here, ⌃⌥R and hold fn on the Mac), the person's own setting on the server (settings.ts).
     func setVoice(on: Bool) async throws -> Bool {

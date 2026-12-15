@@ -109,4 +109,5 @@ export const DE_KEYBINDINGS: Record<string, string> = {
   'Last 1 / 7 / 30 days': 'Letzte 1 / 7 / 30 Tage',
   'This server or your computer': 'Dieser Server oder dein Computer',
   'Load, with a paired computer': 'Auslastung, mit einem gekoppelten Computer',
+  'Hand over to…: offer the task to another person; it moves once they accept': 'Übergeben an…: die Aufgabe einer anderen Person anbieten; sie wechselt, sobald die Person annimmt',
 };
