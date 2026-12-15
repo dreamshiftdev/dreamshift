@@ -208,7 +208,7 @@ async function splitReminder(ctx: Ctx, task: Task, until: number, then: NonNulla
     if (then.askId) patchEvent(task.id, then.askId, { answered: true });
     return { newTaskId: twin.id };
   }
-  const next = createTask({ prompt, cwd: task.cwd, provider: want, model, title: title || then.reply.split('\n')[0].slice(0, 80), place: task.place, parentTaskId: task.id, ...(routed ? { route: { pick: 'pending' } as const } : {}), ...origin(ctx, task.owner) });
+  const next = createTask({ prompt, cwd: task.cwd, provider: want, model, title: title || clip(then.reply.split('\n')[0], 80), place: task.place, parentTaskId: task.id, ...(routed ? { route: { pick: 'pending' } as const } : {}), ...origin(ctx, task.owner) });
   // No turn now: it waits in Later, and when it is due its first message starts the session (fireReminders).
   updateTask(next.id, { status: 'input', pending: null, remindAt: until, remindThen: { reply: prompt } });
   if (then.askId) patchEvent(task.id, then.askId, { answered: true });
@@ -1985,7 +1985,7 @@ async function githubTask(ctx: Ctx, report: Report, from: Task | null | undefine
   // An approved draft (offerDraft): the agent posts exactly that text; `note` is the person's addition at Send.
   const draft = stored?.draft;
   const prompt = githubReportPrompt({ n: userName(owner ?? null) || 'The person', repo: reportRepo(), kind: report.kind, note: draft ? note : (report.text ?? ''), report: json.length > 20_000 ? `${json.slice(0, 20_000)}\n…` : json, fromTask: from?.id, ...(draft ? { approved: draft } : {}) });
-  const title = `${report.kind === 'idea' ? 'Idea' : 'Bug'} on GitHub: ${(draft?.title || report.text || report.summary || 'Taskdesk error').split('\n')[0].slice(0, 60)}`;
+  const title = `${report.kind === 'idea' ? 'Idea' : 'Bug'} on GitHub: ${clip((draft?.title || report.text || report.summary || 'Taskdesk error').split('\n')[0], 60)}`;
   const next = createTask({ prompt, cwd: projectsRoot(home), provider: want, model, title, ...(from ? { parentTaskId: from.id } : {}), ...origin(ctx, owner) });
   void sendAs(ctx, next.id, prompt, 'continue');
   if (from) activity(next.id, 'report', 'Started from', { ref: refOf(from.id) });
@@ -2032,7 +2032,7 @@ export async function startTaskFromWebhook(
     cwd,
     provider,
     model,
-    ...(opts.title ? { title: opts.title.slice(0, 90) } : {}),
+    ...(opts.title ? { title: clip(opts.title, 90) } : {}),
     ...(auto ? { route: { pick: 'pending' } as const } : {}),
     ...(place !== 'mac' ? { place } : {}),
     ...origin(ctx),

@@ -5,6 +5,7 @@
 // and the answer is gzipped with an ETag, so an unchanged list costs one small 304. Pure, tested in tasklist.test.ts.
 
 import type { Task } from './store.ts';
+import { clip } from '../web/imagerefs.ts';
 import { HEAVY } from '../web/tasksync.ts';
 
 export { HEAVY };
@@ -19,7 +20,7 @@ export function slimTask<T extends Partial<Task>>(t: T): T {
   if (t.status === 'archived') {
     for (const k of ['prompt', 'brief'] as const) {
       const v = out[k];
-      if (typeof v === 'string' && v.length > ARCHIVED_TEXT) out[k] = v.slice(0, ARCHIVED_TEXT);
+      if (typeof v === 'string' && v.length > ARCHIVED_TEXT) out[k] = clip(v, ARCHIVED_TEXT);
     }
   }
   return out as T;

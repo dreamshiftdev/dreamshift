@@ -61,6 +61,7 @@ import { cuaPermissions } from './macperms.ts';
 import { computerUseOn } from '../web/features.ts';
 import { clip } from '../web/imagerefs.ts';
 import { claudeRun, reasoningOf } from '../web/modeloptions.ts';
+import { clip } from '../web/imagerefs.ts';
 import { parseRestore, parseSnapshot, restoreScript, snapshotScript } from './gitsnap.ts';
 import { CLOSE_WAIT_MS, clearClosing, closingNote, closingNow, continueNote, markClosing, parseWips, touchedOf, wipAllScript, wipLines, type WipAt } from './closing.ts';
 import type { CardQRef } from './store.ts';
@@ -5334,7 +5335,7 @@ export async function summarize(taskId: string, o: { force?: boolean } = {}) {
 /** Renames a task that waits in Later to why it waits (remindTask in routes/tasks.ts), with an activity row. */
 export function renameForLater(taskId: string, title: string) {
   const t = getTask(taskId);
-  const clean = title.trim().replace(/\s+/g, ' ').slice(0, 90);
+  const clean = clip(title.trim().replace(/\s+/g, ' '), 90);
   if (!t || !clean || clean === t.title) return;
   updateTask(taskId, { title: clean });
   activity(taskId, 'rename', `Renamed for Later: “${clean}”`);

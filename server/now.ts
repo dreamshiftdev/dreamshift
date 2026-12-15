@@ -3,6 +3,7 @@
 import type { ChatEvent } from './store.ts';
 import { applyPlan, isPlanTool, planOf, type PlanItem } from '../web/plan.ts';
 import { prettyServer, splitMcp } from '../web/toolitem.ts';
+import { clip } from '../web/imagerefs.ts';
 
 export { applyPlan, isPlanTool, planOf, type PlanItem };
 
@@ -21,7 +22,7 @@ export function stepLabel(ev: ToolEv): string {
   const desc = typeof input.description === 'string' ? input.description : '';
   switch (ev.name) {
     case 'Bash':
-      return desc || `Running ${String(input.command ?? '').split('\n')[0].slice(0, 60)}`;
+      return desc || `Running ${clip(String(input.command ?? '').split('\n')[0], 60)}`;
     case 'Edit':
     case 'MultiEdit':
     case 'Write':
@@ -52,11 +53,11 @@ export function stepLabel(ev: ToolEv): string {
 export function nowOf(plan: PlanItem[] | null, last: ToolEv | null): Now | null {
   if (plan?.length) {
     const i = plan.findLastIndex((p) => p.status === 'in_progress');
-    if (i >= 0) return { text: (plan[i].activeForm || plan[i].content).slice(0, 120), step: i + 1, of: plan.length };
+    if (i >= 0) return { text: clip(plan[i].activeForm || plan[i].content, 120), step: i + 1, of: plan.length };
   }
   if (last) {
     const done = plan?.filter((p) => p.status === 'completed').length;
-    return { text: stepLabel(last).slice(0, 120), ...(plan?.length ? { step: Math.min((done ?? 0) + 1, plan.length), of: plan.length } : {}) };
+    return { text: clip(stepLabel(last), 120), ...(plan?.length ? { step: Math.min((done ?? 0) + 1, plan.length), of: plan.length } : {}) };
   }
   return null;
 }

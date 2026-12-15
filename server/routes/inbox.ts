@@ -109,7 +109,7 @@ async function chatMessage(person: string | null, t: InboxThread, text: string):
     return cur.id;
   }
   const m = await draftModel(person);
-  const title = (t.subject || t.people.join(', ') || 'Conversation').slice(0, 90);
+  const title = clip(t.subject || t.people.join(', ') || 'Conversation', 90);
   const task = createTask({ prompt: text, cwd: homeFor(person), provider: m.provider, model: m.model, channel: 'inbox', title, ...(person ? { owner: person } : {}) });
   linkThreadTask(person, t.id, task.id);
   const context = `[Taskdesk Inbox: ${userName(person) || 'the person'} writes about thread ${t.id}${t.subject ? ` "${t.subject}"` : ''}. Read it first (GET /api/inbox/threads/${t.id}), then answer their message below.]`;

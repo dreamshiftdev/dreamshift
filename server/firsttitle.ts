@@ -3,7 +3,7 @@
 // Only a title that is still the automatic one is replaced: a title the person, the agent (set_title), a to-do or a
 // next step gave stays. Pure, tested in firsttitle.test.ts.
 
-import { cutLine } from '../web/imagerefs.ts';
+import { clip, cutLine } from '../web/imagerefs.ts';
 
 const IMAGE_REF = /\[image[ \u00A0]#\d+\]/gi;
 const ATTACHED_MARKERS = ['\n\nAttached files (open them with the Read tool):', '\n\nElements picked in the preview'];
@@ -80,9 +80,8 @@ export function parseBriefTitle(text: string): { title: string; brief: string } 
   const title = titleLine ? cleanTitle(titleLine) : '';
   const brief = (briefLine ? briefLine.replace(briefRe, '') : titleLine ? '' : text)
     .trim()
-    .replace(/^["']|["']$/g, '')
-    .slice(0, 300);
-  return { title, brief };
+    .replace(/^["']|["']$/g, '');
+  return { title, brief: clip(brief, 300) };
 }
 
 /** Whether the model's title may replace the task's: only while the title is still the one made from the text. */
