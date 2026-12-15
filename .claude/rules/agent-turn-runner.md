@@ -13,6 +13,8 @@ Codex reports errors and exhausted workspace credits via JSONL. Its process can 
 
 Claude Code's own usage limit is a message with an `error`. Without one, the same words ("Stripe says usage limit reached") are the agent's answer: it shows in the chat and the account stays in use. Test: `questionturn.test.ts`.
 
+A turn that ends without an error is at a limit only when the agent says so itself (`limitNote` in `server/fallback.ts`). Antigravity starts that line with `⚠ `, Cursor and Copilot with `Error: `; Codex, the own loop and most ACP agents fail the turn, so a quota in their last text is their answer. An ACP agent's mark is its `limitMark` in `server/acpagents.ts`; `unmarked` (Kiro, Muse Code) is for one whose way is not known: any short last text with the words counts. Tests: `fallback.test.ts`, `runner.test.ts`.
+
 Only `ask_user`, `report_done` and `run_input` are always in a Claude session's prompt (`ALWAYS_LOADED`, per-tool `alwaysLoad` in `taskdeskServer`); the other taskdesk tools load through tool search, so a session starts about as small as plain Claude Code.
 
 A fresh scheduled run (`WorkflowJob.fresh`) that ends with its own card still open goes into `Task.freshCards`, a list, not a single slot (#1812: two fresh runs can overlap — a second one firing while the first's card is still unanswered — and a single slot let the second's `afterTurn` silently drop the first's entry, so answering the older card landed in the task's cold session instead of the run that asked it). `freshCardFor`/`withoutFreshCard` find and remove one run's entry by its card's `freshSession`, leaving the others in place; tested in `freshcards.test.ts`.

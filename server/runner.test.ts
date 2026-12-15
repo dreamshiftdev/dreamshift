@@ -450,6 +450,18 @@ test('/compact on a Codex task compacts and starts no normal turn (#3375)', asyn
   assert.equal(starts(task.id, 'codex'), 0);
 });
 
+test('a Codex answer that names a quota is an answer, not Codex at its limit', async (t) => {
+  codexFallback(t);
+  const { providerLimitedUntil } = await import('./runner.ts');
+  const task = store.createTask({ prompt: 'p', cwd: work, model: '', provider: 'codex-fb', owner: 'sam', createdBy: { kind: 'person', person: 'sam' } });
+  const answer = { type: 'item.completed', item: { id: 'i1', type: 'agent_message', text: "The upload failed: the bucket's quota exceeded its 5 GB." } };
+  fs.writeFileSync(path.join(log, `${unitForTask(task.id)}.events`), [{ type: 'turn.started' }, answer, { type: 'turn.completed', usage: {} }].map((e) => JSON.stringify(e)).join('\n') + '\n');
+  await send(task.id, 'why did the upload fail?', 'wait');
+  const cur = store.getTask(task.id)!;
+  assert.deepEqual([cur.provider, cur.pending], ['codex-fb', 'reply']);
+  assert.equal(providerLimitedUntil('sam', 'codex-fb'), null);
+});
+
 test('the startup retry window uses the Taskdesk process uptime', async () => {
   const { inRestartWindow } = await import('./runner.ts');
   assert.equal(inRestartWindow(30_000), true);
