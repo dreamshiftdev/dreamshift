@@ -374,6 +374,17 @@ function staysInShare(rawUrl, baseUrl, shareId, currentUrl = '') {
   }
 }
 
+/** A redirect of a share window to the share's tailnet address: another port of the server's own *.ts.net name. */
+function shareTailnetHop(rawUrl, baseUrl) {
+  try {
+    const u = new URL(String(rawUrl || ''));
+    const base = new URL(baseUrl);
+    return u.protocol === 'https:' && u.hostname === base.hostname && base.hostname.endsWith('.ts.net') && u.origin !== base.origin;
+  } catch {
+    return false;
+  }
+}
+
 /** For the preview's session: the secret only on requests to a share's own origin on this app's proxy
  *  (`http://<id>.share.localhost:<port of baseUrl>`, also its WebSocket), nothing else. */
 function withShareSecret(requestHeaders, reqUrl, baseUrl, secret) {
@@ -444,6 +455,7 @@ module.exports = {
   withSecret,
   shareOrigin,
   staysInShare,
+  shareTailnetHop,
   parseShareUrl,
   withShareSecret,
 };

@@ -276,3 +276,13 @@ test('a share window stays on its share: its own origin or /s/<id>/, every other
   assert.equal(m.staysInShare('https://login.example/', remote, id, `${tailnet}/`), false);
   assert.equal(m.staysInShare(`${remote}/api/tasks`, remote, id, `${remote}/s/${id}/`), false);
 });
+
+test("a share's redirect may go only to the same server's tailnet address", () => {
+  const base = 'https://srv.tailXXXX.ts.net';
+  assert.equal(m.shareTailnetHop('https://srv.tailXXXX.ts.net:8443/x', base), true);
+  assert.equal(m.shareTailnetHop('https://srv.tailXXXX.ts.net/x', base), false, 'the same origin is no hop');
+  assert.equal(m.shareTailnetHop('http://srv.tailXXXX.ts.net:8443/', base), false, 'only https');
+  assert.equal(m.shareTailnetHop('https://evil.example.com/', base), false);
+  assert.equal(m.shareTailnetHop('https://srv.example.com:8443/', 'https://srv.example.com'), false, 'only a ts.net server');
+  assert.equal(m.shareTailnetHop('not a url', base), false);
+});

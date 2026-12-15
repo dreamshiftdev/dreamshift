@@ -1264,6 +1264,7 @@ async function load() {
     if (!win) return;
     if (!verifyLocalOwner()) throw new Error('Local service is not ready');
     answered = true;
+    ownPage = ''; // the server's pages are never the app's own (onOwnPage), also not a wizard URL on its origin
     const openTask = takeOpen();
     await withTimeout(win.loadURL(watch.withTask(meshNode ? mesh.firstPage(URL, meshNode.secret) : URL, openTask)), connect.loadTimeout(attempt), () => win?.webContents.stop());
     attempt = 0;
@@ -2147,6 +2148,13 @@ function openShareWindow(shareId) {
     if (mesh.staysInShare(url, URL, shareId, shareWin.webContents.getURL())) return;
     e.preventDefault();
     openInBrowser(url);
+  });
+  // A redirect does not fire will-navigate: the shared app's 30x to another site would show it here without an address
+  // bar. The share's own redirect to its tailnet address (meshshare.ts shareTailnetRedirect) stays.
+  shareWin.webContents.on('will-redirect', (e) => {
+    if (!e.isMainFrame || mesh.staysInShare(e.url, URL, shareId, shareWin.webContents.getURL()) || mesh.shareTailnetHop(e.url, URL)) return;
+    e.preventDefault();
+    openInBrowser(e.url);
   });
   void shareWin.loadURL(shareUrl ? `${shareUrl}/` : `${URL.replace(/\/$/, '')}/s/${shareId}/`);
 }
