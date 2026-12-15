@@ -202,11 +202,11 @@ export const providerLimitedUntil = (person: string | null | undefined, provider
  * the provider has room again, and immediately wakes waiting limited tasks of `person` if a ready subscription has room
  * (instead of waiting for the 30 s `tick()` timer while the UI already offers "Continue on <provider>").
  */
-export function noteProviderStatus(person: string | null | undefined, st: Provider & { ready: boolean; codexSessionVerified?: boolean; usage?: { pct: number; resetsAt?: number | null }[] }) {
+export function noteProviderStatus(person: string | null | undefined, st: Provider & { cap?: import('./fallback.ts').WindowCap; ready: boolean; codexSessionVerified?: boolean; usage?: { pct: number; resetsAt?: number | null }[] }) {
   const who = person ?? null;
   if (!st.ready || st.kind === 'claude') return;
   // Full, or at the cap the person set (like a Claude account's usage cap): skipped until its reset.
-  const until = exhaustedUntil(st.usage) ?? cappedUntil(st.usage, getProvider(st.id).cap);
+  const until = exhaustedUntil(st.usage) ?? cappedUntil(st.usage, st.cap);
   if (until !== null) {
     probeExhausted.mark(who, st.id, until);
     return;
@@ -317,7 +317,7 @@ async function pickSubscription(task: Task, except: string | null, retrySignedOu
     const st = await statusOf(p);
     if (blocksReloginProvider(task, p)) continue;
     if (st?.ready && (!retry(p) || st.codexSessionVerified)) {
-      const until = exhaustedUntil(st.usage) ?? cappedUntil(st.usage, p.cap);
+      const until = exhaustedUntil(st.usage) ?? cappedUntil(st.usage, st.cap);
       if (until !== null) {
         probeExhausted.mark(person, p.id, until);
         continue;
