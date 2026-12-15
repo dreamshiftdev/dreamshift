@@ -809,6 +809,43 @@ class Store(app: Application) : AndroidViewModel(app) {
     }
     fun deleteTodoGroup(id: String) = todoCall { it.deleteTodoGroup(id) }
 
+    /** The to-do being handed to an agent right now (its row's key or its issue's id; one at a time). */
+    val handingTodo = MutableStateFlow<String?>(null)
+
+    /** "Let an agent do it" (web/Todos.tsx) for an own or a done card's to-do: a new task does it and ticks it when
+     *  done; its chat opens at once. */
+    fun todoToAgent(e: TodoRules.Entry, note: String? = null) {
+        val todo: Map<String, Any?> = when {
+            e.ownId != null -> mapOf("id" to e.ownId)
+            e.taskId != null && e.index != null -> mapOf("task" to e.taskId, "index" to e.index)
+            else -> return
+        }
+        handTodo(e.key, todo, note)
+    }
+
+    /** "Let an agent do it" for a to-do of the To-dos tab (an issue): the to-do stays the person's, a new task does it. */
+    fun issueToAgent(i: Issue, note: String? = null) = handTodo(i.id, mapOf("id" to i.id), note)
+
+    private fun handTodo(key: String, todo: Map<String, Any?>, note: String?) {
+        val p = pairing.value ?: return
+        if (offline.value || handingTodo.value != null) return
+        handingTodo.value = key
+        viewModelScope.launch {
+            val api = Api(p)
+            try {
+                val t = api.todoTask(todo, note)
+                runCatching { todos.value = api.todos() }
+                if (issues.value != null) readIssues(api)
+                setTab(Tab.TASKS)
+                open(t.id)
+            } catch (ex: Exception) {
+                toast.value = Toast(ex.message ?: tr("The agent did not start"))
+            } finally {
+                handingTodo.value = null
+            }
+        }
+    }
+
     fun setIssueView(v: IssueView) {
         issueView.value = v
         prefs.edit().putBoolean("issueList", v.list).putString("issueLane", v.lane.name).putString("issueWho", v.who.name).putString("issueOrder", v.order.name)

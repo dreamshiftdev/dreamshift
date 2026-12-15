@@ -34,6 +34,7 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Notifications
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
@@ -111,6 +112,8 @@ class IssueActions(
     val refresh: () -> Unit,
     /** Simple checklist or advanced (`todoStyle`, the person's own setting, the same as Settings › Chats › To-dos). */
     val setStyle: (String) -> Unit = {},
+    /** "Let an agent do it": a new task does the to-do (`note`: changed notes along with it) and opens. */
+    val handOff: (Issue, String?) -> Unit = { _, _ -> },
 )
 
 /**
@@ -129,6 +132,8 @@ fun IssuesScreen(
     offline: Boolean,
     simple: Boolean,
     actions: IssueActions,
+    /** The to-do being handed to an agent right now (its id). */
+    handing: String? = null,
 ) {
     val p = LocalPalette.current
     // Several people on this server: Mine · Everyone shows (web/issues.ts whoShown).
@@ -361,6 +366,7 @@ fun IssuesScreen(
     editing?.let { id -> list.issues.firstOrNull { it.id == id } }?.let { i ->
         IssueEditor(i, list, byTaskId, simple = simple, offline = offline, onDismiss = { editing = null },
             onOpenTask = { t -> editing = null; actions.openTask(t) },
+            onHandOff = if (handing == null) ({ note -> editing = null; actions.handOff(i, note) }) else null,
         ) { fields ->
             editing = null
             actions.edit(i, fields)
@@ -647,6 +653,8 @@ private fun IssueEditor(
     offline: Boolean,
     onDismiss: () -> Unit,
     onOpenTask: (String) -> Unit,
+    /** "Let an agent do it" (changed notes go along); null: not now (one is being handed over). */
+    onHandOff: ((note: String?) -> Unit)? = null,
     defaults: IssueDefaults? = null,
     onSave: (Map<String, Any?>) -> Unit,
 ) {
@@ -661,6 +669,8 @@ private fun IssueEditor(
     var due by remember { mutableStateOf(issue?.due) }
     var remind by remember { mutableStateOf(issue?.remind.orEmpty().toSet()) }
     val from = issue?.taskId?.let(byTaskId::get)
+    // The agent's task while it is live (in the list, not archived).
+    val agent = issue?.agentTask?.let(byTaskId::get)?.takeIf { it.status != "archived" }
 
     fun save() {
         if (issue == null) {
@@ -736,7 +746,18 @@ private fun IssueEditor(
                     }
                 }
 
-                if (issue != null && from != null) {
+                if (issue != null && agent != null) {
+                    HorizontalDivider(color = p.line)
+                    TextButton(onClick = { onOpenTask(agent.id) }) { Text(tr("Open the agent's task")) }
+                } else if (issue != null && !IssueRules.closed(issue)) {
+                    HorizontalDivider(color = p.line)
+                    TextButton(enabled = onHandOff != null && !offline, onClick = { onHandOff?.invoke(notes.takeIf { it.trim() != issue.notes.orEmpty().trim() && it.isNotBlank() }) }) {
+                        Icon(Icons.Filled.PlayArrow, null, Modifier.size(18.dp).padding(end = 4.dp))
+                        Text(tr("Let an agent do it"))
+                    }
+                    Text(tr("A new task does this to-do and ticks it when done."), style = MaterialTheme.typography.bodySmall, color = p.inkFaint)
+                }
+                if (issue != null && from != null && from.id != agent?.id) {
                     HorizontalDivider(color = p.line)
                     TextButton(onClick = { onOpenTask(from.id) }) { Text(tr("Open the task it came from")) }
                 }

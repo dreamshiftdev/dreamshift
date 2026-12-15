@@ -387,6 +387,10 @@ class Api(private val pairing: Pairing) {
     suspend fun addTodoGroup(name: String): TodoGroup = json.decodeFromString(TodoGroup.serializer(), send("/api/todos/groups", "POST", mapOf("name" to name)))
     /** Removes a group; its to-dos stay, without a group. */
     suspend fun deleteTodoGroup(id: String) { send("/api/todos/groups/$id", "DELETE") }
+    /** "Let an agent do it": a new task does the to-do and ticks it. `todo`: `id` for an own to-do or an issue, `task` +
+     *  `index` for one of a done card. `note`: the person's own text along with it. */
+    suspend fun todoTask(todo: Map<String, Any?>, note: String? = null): TaskItem =
+        json.decodeFromString(TaskItem.serializer(), send("/api/tasks", "POST", buildMap { put("todo", todo); if (!note.isNullOrBlank()) put("prompt", note.trim()) }))
 
     /** The issue tracker (server/routes/issues.ts). A server without it answers 404 (or the listener 403). */
     suspend fun issues(): IssueList = json.decodeFromString(IssueList.serializer(), send("/api/issues"))
