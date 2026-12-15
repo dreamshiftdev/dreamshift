@@ -48,7 +48,9 @@ if [ "$cmd" = attach ]; then
     printf '\\0x 1\\n'
     exit 0
   fi
-  exec cat "$L/$1.events"
+  cat "$L/$1.events"
+  if [ -f "$L/$1.hold" ]; then while [ ! -f "$L/$1.release" ]; do sleep 0.05; done; fi
+  exit 0
 fi
 if [ "$cmd" = stop ]; then echo "$*" >> "$L/stop"; exit 0; fi
 user=$1 mode=$2 unit=$3; shift 3
@@ -119,9 +121,11 @@ if [ "$mode" = codex ] && [ -f "$L/$unit.events" ]; then
   if [ -f "$L/$unit.success-events" ]; then
     cat "$L/$unit.success-events"
   elif [ -f "$L/$unit.hold" ]; then
-    head -n 1 "$L/$unit.events"
+    # hold: how many lines go out before the wait (empty: one).
+    lines=$(cat "$L/$unit.hold")
+    head -n "\${lines:-1}" "$L/$unit.events"
     while [ ! -f "$L/$unit.release" ]; do sleep 0.05; done
-    tail -n +2 "$L/$unit.events"
+    tail -n +$((\${lines:-1} + 1)) "$L/$unit.events"
   else
     cat "$L/$unit.events"
   fi
@@ -891,6 +895,73 @@ for (const scenario of ['primary', 'second', 'switch', 'restart', 'fresh'] as co
     assert.equal(args.includes(`--account\n${account}\n`), id === 'codex-2', op || 'exec');
     if (shared) assert.equal(args.includes('--shared-from\ntd-kim\n'), op === '', op || 'exec');
   }
+});
+
+for (const end of ['stopped', 'sent now', 'failed', 'limited', 'stopped after a restart', 'failed after a restart', 'never started'] as const) test(`Codex counts the finished model calls of a turn that did not complete (${end})`, async (t) => {
+  const { loadRows } = await import('./usagelog.ts');
+  const { sendNow } = await import('./runner.ts');
+  codexFallback(t);
+  const id = 'codex-unfinished';
+  fs.writeFileSync(path.join(data, 'providers.json'), JSON.stringify([{ id, kind: 'codex', name: 'Codex', models: [''] }]));
+  const threadId = randomUUID(), turnId = randomUUID();
+  const task = store.createTask({ prompt: 'p', cwd: work, model: '', provider: id, owner: 'sam' });
+  store.updateTask(task.id, { sessionId: threadId, sessionProvider: id });
+  const unit = path.join(log, unitForTask(task.id));
+  const home = path.join(log, 'td-sam');
+  const sessionDir = path.join(home, '.codex', 'sessions', '2026', '01', '01');
+  fs.mkdirSync(sessionDir, { recursive: true });
+  const file = path.join(sessionDir, `rollout-2026-01-01T10-00-00-${threadId}.jsonl`);
+  const started = Date.now();
+  // Given: two finished calls of the thread's newest turn, which Codex lists as not completed
+  fs.writeFileSync(file, [['gpt-test', 100, 30, 5, 8], ['gpt-small', 20, 0, 0, 2]].map(([model, input_tokens, cached_input_tokens, cache_write_input_tokens, output_tokens]) =>
+    JSON.stringify({ timestamp: new Date().toISOString(), type: 'token_usage_record', payload: { thread_id: threadId, turn_id: turnId, response_id: randomUUID(), model, usage: { input_tokens, cached_input_tokens, cache_write_input_tokens, output_tokens } } }) + '\n').join(''));
+  const fails = end === 'failed' || end === 'limited' || end === 'failed after a restart';
+  fs.writeFileSync(path.join(home, 'app-server.cjs'), `
+    require('node:readline').createInterface({input: process.stdin}).on('line', line => {
+      const {id, method, params} = JSON.parse(line);
+      const result = method === 'thread/resume' ? {thread: {id: params.threadId, path: ${JSON.stringify(file)}}}
+        : method === 'thread/turns/list' ? {data: [{id: ${JSON.stringify(turnId)}, status: '${fails ? 'failed' : 'interrupted'}'}]} : {};
+      if (id) console.log(JSON.stringify({id, result}));
+      if (method === 'thread/resume') console.log(JSON.stringify({method: 'thread/tokenUsage/updated', params: {threadId: params.threadId, tokenUsage: {last: {totalTokens: 10}, modelContextWindow: 100}}}));
+    });
+  `);
+  t.after(() => {
+    fs.rmSync(path.join(home, 'app-server.cjs'), { force: true });
+    fs.writeFileSync(`${unit}.release`, '');
+  });
+  const message = end === 'limited' ? 'Your workspace is out of credits.' : 'Invalid input for the selected model.';
+  const events = end === 'never started' ? [{ type: 'error', message }]
+    : [{ type: 'turn.started' }, fails ? { type: 'turn.failed', error: { message } } : { type: 'item.completed', item: { type: 'agent_message', id: 'i1', text: 'Working' } }];
+  fs.writeFileSync(`${unit}.events`, events.map((e) => JSON.stringify(e)).join('\n') + '\n');
+  fs.writeFileSync(`${unit}.${fails || end === 'never started' ? 'failure' : 'hold'}`, '2');
+
+  // When
+  let turn: Promise<unknown> | undefined;
+  if (end.endsWith('after a restart')) {
+    const run = { mode: 'continue', fresh: false, scheduled: false, tools: [], toolEvents: [], unread: [], outcome: { ask: null, done: null, lastText: '', error: null, aborted: false, limit: null } };
+    store.updateTask(task.id, { busy: true, status: 'working', relay: { unit: unitForTask(task.id), offset: 0, pending: [], at: Date.now(), run, engine: { kind: 'codex', lines: 1, metered: false } } as never });
+    recover();
+  } else turn = send(task.id, 'hello', 'wait');
+  if (!fails && end !== 'never started') {
+    await until('Codex works on the turn', () => store.getEvents(task.id).some((e) => e.kind === 'assistant' && e.text === 'Working'), 10_000);
+    if (end === 'sent now') {
+      await send(task.id, 'urgent', 'continue', 'person', undefined, { person: 'sam' });
+      // The next run starts no turn, so it cannot count this one.
+      fs.rmSync(`${unit}.hold`);
+      fs.writeFileSync(`${unit}.events`, '');
+      await sendNow(task.id, store.getEvents(task.id).find((e) => e.kind === 'user' && e.text === 'urgent')!.id);
+    } else stop(task.id);
+  }
+  await turn;
+  await until('the turn ended', () => !store.getTask(task.id)?.busy, 10_000);
+
+  // Then
+  const rows = loadRows(started).filter((r) => r.task === task.id);
+  assert.deepEqual(rows.map((r) => [r.p, r.k, r.v, r.m, r.i, r.cr, r.cw, r.o]), end === 'never started' ? [] : [
+    ['sam', 'task', 'codex', 'gpt-test', 65, 30, 5, 8],
+    ['sam', 'task', 'codex', 'gpt-small', 20, 0, 0, 2],
+  ]);
+  assert.ok(store.getEvents(task.id).every((e) => e.kind !== 'user' || !e.codexPosition), 'Rewind takes completed turns only');
 });
 
 test('Send now works on non-Claude engines: stops the running step and delivers the queued message at once', { timeout: 30_000 }, async () => {

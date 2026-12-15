@@ -167,7 +167,7 @@ type TurnOutcome = {
   placeSetup?: boolean;
   /** Codex exited with only startup noise and no failure in its event stream. */
   codexBareExit?: boolean;
-  /** Codex emitted turn events beyond the thread announcement. */
+  /** Codex reported `turn.started`: from then on the thread's newest turn is this one, before it the turn before. */
   codexStarted?: boolean;
   /** The engine confirmed it read the turn's first message (Claude Code acknowledged its uuid; Codex sent turn events;
    *  an ACP agent or the own loop answered). Until then an error keeps it for the next turn (settleTurn). */
@@ -2875,7 +2875,7 @@ async function codexTurn(task: Task, run: Run, provider: Provider, message: stri
       }
       return { metered, history };
     } catch (e) {
-      if (run.abort.signal.aborted) throw e;
+      if (run.abort.signal.aborted) return { metered, history, failed: e };
       const exit = e instanceof Error ? e.message : String(e);
       // The task's unit from the turn before is still stopping (a queued message starts the next turn at once):
       // stop it and start once more, as for Antigravity.
@@ -2885,9 +2885,8 @@ async function codexTurn(task: Task, run: Run, provider: Provider, message: stri
       }
       const failure = codexExitFailure(run.outcome, exit, provider, ownerName(task));
       // There it is that machine's own sign-in, not the one Taskdesk keeps here.
-      if (failure && away && failure === codexSignedOut(provider, ownerName(task))) throw new Error(codexSignedOutThere(away.place.name));
-      if (failure) throw new Error(failure);
-      return { metered, history };
+      const signedOutThere = away && failure === codexSignedOut(provider, ownerName(task));
+      return { metered, history, ...(failure && { failed: new Error(signedOutThere ? codexSignedOutThere(away.place.name) : failure) }) };
     }
   }
   } finally {
@@ -3019,25 +3018,27 @@ async function refreshCodexContext(task: Task, provider: Provider, selected?: Co
   }
 }
 
-// Codex exec ends with totals for the whole thread. Each response in the completed turn has its own
+// Codex exec ends with totals for the whole thread. Each response of the thread's newest turn has its own
 // token counts and actual model in the rollout. On a shared server only the owner's kit reads that file.
+// The turn counts however it ended; its id comes back only when it completed (the point Rewind takes).
 async function completedCodexTurn(task: Task, provider: Provider, selected: CodexAccount, threadId: string, kind: UsageKind, opts: { previous?: string; metered?: boolean; replay?: boolean }) {
-  const child = await codexAppServer(task, provider, 'completed', selected);
-  const turn = child && await lastCodexTurn(child, threadId);
-  if (!turn || turn.id === opts.previous) return;
-  if (turn.rollout) {
-    try {
+  let turn: Awaited<ReturnType<typeof lastCodexTurn>>;
+  try {
+    const child = await codexAppServer(task, provider, 'completed', selected);
+    turn = child && await lastCodexTurn(child, threadId);
+    if (!turn || turn.id === opts.previous) return;
+    if (turn.rollout) {
       const { owner, account } = selected;
       const folder = codexTurnHome(selected).account;
       const rows = owner
         ? await kitJson(owner, ['codex-usage', turn.rollout, threadId, turn.id, ...(folder ? ['--account', folder] : [])], { timeoutMs: 5000 }) as CodexUsageRow[]
         : await codexUsageRows(turn.rollout, threadId, turn.id, account);
       recordCodexUsage({ task: task.id, person: task.owner, kind }, threadId, turn.id, rows, opts);
-    } catch {
-      // An older kit or missing history must not turn a successful reply into a failed task.
     }
+  } catch {
+    // An older kit or missing history must not change how the turn ended.
   }
-  return turn.id;
+  return turn?.completed ? turn.id : undefined;
 }
 
 async function compactCodex(task: Task, run: Run, provider: Provider, instructions: string) {
@@ -3075,21 +3076,27 @@ async function runCodex(task: Task, run: Run, provider: Provider, message: strin
     let parentId: string | undefined;
     if (task.sessionId && eventId) {
       const child = await codexAppServer(task, provider, 'boundary');
-      parentId = child && (await lastCodexTurn(child, task.sessionId))?.id;
+      const parent = child && await lastCodexTurn(child, task.sessionId);
+      if (parent?.completed) parentId = parent.id;
       if (parentId && !run.abort.signal.aborted) {
         patchEvent(task.id, eventId, { codexPosition: { threadId: task.sessionId, parentId } });
       }
     }
     if (run.abort.signal.aborted) return;
-    const { metered, history } = await codexTurn(task, run, provider, message);
-    if (!run.outcome.error && !run.outcome.limit && !run.abort.signal.aborted) {
-      if (!run.fresh) await refreshCodexContext(task, provider, history);
-      const threadId = runSessionId(task.id, run);
-      if (threadId && !task.incognito) {
-        const turnId = await completedCodexTurn(task, provider, history, threadId, run.fresh || scheduledRuns.has(task.id) ? 'workflow' : 'task', { previous: parentId, metered });
-        if (eventId && turnId) patchEvent(task.id, eventId, { codexPosition: { threadId, parentId, turnId } });
-      }
+    const { metered, history, failed } = await codexTurn(task, run, provider, message);
+    // The service stops: the next one resumes this thread at once, so nothing here may hold it.
+    if (run.parked) return;
+    const completed = !failed && !run.outcome.error && !run.outcome.limit && !run.abort.signal.aborted;
+    if (completed && !run.fresh) await refreshCodexContext(task, provider, history);
+    const threadId = runSessionId(task.id, run);
+    // Another place keeps its rollouts there, so a turn that did not complete has nothing to read here.
+    const place = placeOf(task);
+    const lookUp = completed || !(isRemote(place) || isMacPlace(place));
+    if (lookUp && run.outcome.codexStarted && threadId && !task.incognito) {
+      const turnId = await completedCodexTurn(task, provider, history, threadId, run.fresh || scheduledRuns.has(task.id) ? 'workflow' : 'task', { previous: parentId, metered });
+      if (completed && eventId && turnId) patchEvent(task.id, eventId, { codexPosition: { threadId, parentId, turnId } });
     }
+    if (failed) throw failed;
   } finally {
     if (!run.parked) endEngineTurn(task, run);
   }
@@ -3133,7 +3140,8 @@ async function codexReattach(task: Task, run: Run, provider: Provider, snap: Rel
         }
         if (lines <= eng.lines) {
           // Rebuild the outcome from the stream without showing chat and tool events a second time.
-          if (e.type !== 'thread.started') run.outcome.codexStarted = run.outcome.read = true;
+          if (e.type === 'turn.started') run.outcome.codexStarted = true;
+          if (e.type !== 'thread.started') run.outcome.read = true;
           if (e.type === 'error' || e.type === 'turn.failed') codexStreamFailure(run.outcome, e.type === 'error' ? e.message : e.error.message);
           if (e.type === 'item.completed' && e.item.type === 'error' && CODEX_SIGNED_OUT.test(e.item.message)) run.outcome.codexSignedOut = true;
           continue;
@@ -3141,18 +3149,17 @@ async function codexReattach(task: Task, run: Run, provider: Provider, snap: Rel
         handleCodexEvent(task.id, provider, e, run.outcome, toolEvents);
       }
       const code = await ended;
-      if (child.gone || run.abort.signal.aborted) return;
-      if (code !== 0) {
-        const failure = codexExitFailure(run.outcome, `Codex Exec exited with code ${code ?? 1}: ${stderr}`, provider, ownerName(task));
-        if (failure) throw new Error(failure);
-      }
-      if (!run.outcome.error && !run.outcome.limit) {
-        // Older snapshots did not record the Codex home. Keep their existing account selection.
-        const history = eng.home ? { owner: taskOwner(task), key: null, ...eng.home } : codexAccount(task, provider);
-        if (!run.fresh) await refreshCodexContext(task, provider, history);
-        const threadId = runSessionId(task.id, run);
-        if (threadId) await completedCodexTurn(task, provider, history, threadId, run.fresh || scheduledRuns.has(task.id) ? 'workflow' : 'task', { metered: eng.metered, replay: true });
-      }
+      if (child.gone || run.parked) return;
+      const stopped = run.abort.signal.aborted;
+      // The attach process ends at once on a stop; Codex holds the thread until its unit is gone.
+      if (stopped) await stopRunAs(snap.unit).catch(() => {});
+      const failure = !stopped && code !== 0 ? codexExitFailure(run.outcome, `Codex Exec exited with code ${code ?? 1}: ${stderr}`, provider, ownerName(task)) : null;
+      // Older snapshots did not record the Codex home. Keep their existing account selection.
+      const history = eng.home ? { owner: taskOwner(task), key: null, ...eng.home } : codexAccount(task, provider);
+      if (!stopped && !failure && !run.outcome.error && !run.outcome.limit && !run.fresh) await refreshCodexContext(task, provider, history);
+      const threadId = runSessionId(task.id, run);
+      if (run.outcome.codexStarted && threadId) await completedCodexTurn(task, provider, history, threadId, run.fresh || scheduledRuns.has(task.id) ? 'workflow' : 'task', { metered: eng.metered, replay: true });
+      if (failure) throw new Error(failure);
     } finally {
       run.abort.signal.removeEventListener('abort', onAbort);
     }
@@ -3363,7 +3370,7 @@ function handleCodexEvent(taskId: string, provider: Provider, e: ThreadEvent, ou
     updateTask(taskId, { sessionId: e.thread_id, sessionProvider: provider.id, ...(getTask(taskId) ? { sessionPlace: placeOf(getTask(taskId)!).id } : {}), ...(newSession && { reportedContext: undefined }) });
     return;
   }
-  outcome.codexStarted = true;
+  if (e.type === 'turn.started') outcome.codexStarted = true;
   // A failed turn read nothing; any other turn event means Codex took the message.
   if (e.type !== 'turn.failed' && e.type !== 'error') outcome.read = true;
   if (e.type === 'turn.failed' || e.type === 'error') {
