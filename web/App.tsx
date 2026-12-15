@@ -5340,7 +5340,6 @@ export function App() {
         id: "memory",
         label: tr("Memory: what agents remember about you…"),
         group: "Taskdesk",
-        keys: "⇧ J",
         hint: undefined,
         run: () => setSettings("memory"),
       },
