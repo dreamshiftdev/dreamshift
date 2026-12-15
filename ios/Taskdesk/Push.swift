@@ -122,16 +122,18 @@ final class Push: NSObject, ObservableObject {
         let key = "\(pairing.host):\(pairing.port):\(token):\(enabled):\(off.sorted().joined(separator: ",")):\(badgeSum)"
         if sentFor[sid] == key && !force { return }
         var body: [String: Any] = ["token": token, "env": Self.environment, "name": UIDevice.current.name, "muted": !enabled, "off": off.sorted(), "sid": sid, "badgeSum": badgeSum]
-        // The bundle and this phone's sealing key: a server without Apple's key for this bundle sends through the
+        // The bundle and this server's own sealing key: a server without Apple's key for this bundle sends through the
         // Taskdesk push relay, end to end encrypted (PushSeal.swift, server/pushrelay.ts).
         if let bundle = Bundle.main.bundleIdentifier { body["bundle"] = bundle }
-        if let key = PushSeal.keyForServer() { body["key"] = key }
+        let sealKey = PushSeal.keyForServer(sid: sid)
+        if let sealKey { body["key"] = sealKey }
         let api = API(pairing: pairing)
         guard (try? await api.ready()) != nil, let r = api.request("/api/push", method: "POST", body: body) else { return }
         do {
             let (data, resp) = try await URLSession.shared.data(for: api.fresh(r))
             guard (resp as? HTTPURLResponse)?.statusCode == 200 else { return }
             sentFor[sid] = key
+            if sealKey != nil { PushSeal.told(sid) }
             if current { serverReady = (try? JSONSerialization.jsonObject(with: data) as? [String: Any])?["configured"] as? Bool }
         } catch {
             // offline: the next start tries again
@@ -154,13 +156,14 @@ final class Push: NSObject, ObservableObject {
         await send(force: true)
     }
 
-    /// This server was removed from the saved ones: it stops sending to this device. The sealing key stays (the other
-    /// servers use it too; `forgetKey` when the last server goes).
+    /// This server was removed from the saved ones: it stops sending to this device, and its sealing key goes (each
+    /// server has its own; `forgetKey` when the last server goes).
     /// The returned task ends when the server was told (or could not be): the Taskdesk network's node stays up until then.
     @discardableResult
     func unregister(_ pairing: Pairing) -> Task<Void, Never>? {
         let api = API(pairing: pairing)
         sentFor[pairing.id] = nil
+        PushSeal.forget(sid: pairing.id)
         if pairing.id == Servers.currentId || Servers.currentId == nil { serverReady = nil }
         // A server on the Taskdesk network is reached only through its own node: when another server's node runs, the
         // request (with this server's token) would go to that one. Then it is not told; its pushes name a server that is
