@@ -3281,3 +3281,20 @@ a.ib-at:hover { text-decoration: underline; }
 .tm-actions a.btn { text-decoration: none; }
 .sign-in-link-field { flex-basis: 100%; min-width: 0; width: 100%; padding: 6px 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); color: var(--ink); }
 
+
+/* Private window (data-private on <html>, App.tsx): a violet tint on the surfaces and the info colour, so it stands
+   apart from the server's window. Last in the file so it wins over the base themes. */
+:root[data-private] {
+  --bg: #f8f6fc; --surface: #fcfbfe; --surface-hover: #f1edf8; --surface-strong: #e6e0f1;
+  --sidebar: #f1edf8; --sidebar-hover: #e6e0f1; --sidebar-sel: #dcd4ec;
+  --line: #e2dbef; --line-soft: #d0c6e3;
+  --info: #6b4fa3; --info-soft: #ece6f6; --ring: #8f78c2;
+}
+@media (prefers-color-scheme: dark) {
+  :root[data-private] {
+    --bg: #130f1c; --surface: #130f1c; --surface-hover: #1d1729; --surface-strong: #271f37;
+    --sidebar: #0f0b17; --sidebar-hover: #1b1527; --sidebar-sel: #271f37;
+    --line: #2a2139; --line-soft: #3d3152;
+    --info: #b9a4e6; --info-soft: #2a2140; --ring: #5b4a85;
+  }
+}

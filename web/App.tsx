@@ -859,6 +859,11 @@ export function App() {
   const [serverPick, setServerPick] = useState(false);
   // Private chats (the Mac's own Taskdesk while a server is set up): nothing here goes to the server.
   const [privateSide, setPrivateSide] = useState(false);
+  // The private window (the computer's own Taskdesk) is tinted violet so it is never mistaken for the server's window.
+  useEffect(() => {
+    if (privateSide) document.documentElement.setAttribute("data-private", "1");
+    else document.documentElement.removeAttribute("data-private");
+  }, [privateSide]);
   // What is set up here (caps.ts): keys, commands and Settings rows show only with their prerequisite.
   const [srvCaps, setSrvCaps] = useState<ServerCaps>(getCaps());
   // The WhatsApp chat (⇧H, WhatsApp.tsx): only when the server runs it (/api/setup `whatsapp`), never on the private side.
