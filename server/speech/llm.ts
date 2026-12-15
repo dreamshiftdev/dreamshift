@@ -76,7 +76,7 @@ export async function providerCleanup(choice: { provider: string; model: string 
   if (p.kind === 'claude') {
     // Imported here: runner.ts imports this module's callers.
     const { askSmall } = await import('../runner.ts');
-    out = await askSmall(system, user, undefined, { model: choice.model || 'haiku' });
+    out = await askSmall(system, user, undefined, { model: choice.model || 'haiku', person });
   } else if (AGENT_KINDS.has(p.kind)) {
     const { askProviderOnce } = await import('../runner.ts');
     out = await askProviderOnce(p.id, choice.model, system, user, person);
