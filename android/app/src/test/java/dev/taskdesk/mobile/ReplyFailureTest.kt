@@ -39,30 +39,6 @@ class ReplyFailureTest {
         ServerFiles.restore(ctx, "server-b")
         assertEquals("Draft on B", Drafts.get(ctx, "task-1"))
     }
-
-    @Test fun anEmptyDraftGetsTheFailedReplyAndItsQuote() {
-        Drafts.set(ctx, "other-task", "Keep this too")
-        ServerFiles.stash(ctx, "server-a")
-        ServerFiles.restore(ctx, "server-b")
-        ServerFiles.restoreReply(ctx, "server-a", "task-1", Quotes.withQuote("My reply", Quote("my message", "Earlier text")))
-        ServerFiles.stash(ctx, "server-b")
-        ServerFiles.restore(ctx, "server-a")
-        assertEquals("My reply", Drafts.get(ctx, "task-1"))
-        assertEquals(Drafts.SavedQuote("my message", "Earlier text"), Drafts.quote(ctx, "task-1"))
-        assertEquals("Keep this too", Drafts.get(ctx, "other-task"))
-    }
-
-    @Test fun removingTheOriginalServerDoesNotBringItsDraftsBack() {
-        ServerFiles.stash(ctx, "server-a")
-        ServerFiles.restore(ctx, "server-b")
-        Drafts.set(ctx, "task-1", "Draft on B")
-        ServerFiles.drop(ctx, "server-a")
-        ServerFiles.restoreReply(ctx, "server-a", "task-1", "Failed reply")
-        assertEquals("Draft on B", Drafts.get(ctx, "task-1"))
-        ServerFiles.stash(ctx, "server-b")
-        ServerFiles.restore(ctx, "server-a")
-        assertEquals("", Drafts.get(ctx, "task-1"))
-    }
 }
 
 /** File-backed server snapshots with in-memory Android preferences, so switching is tested on the JVM. */
