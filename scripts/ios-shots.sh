@@ -7,7 +7,7 @@ OUT="$ROOT/ios-shots"; DATA="$(mktemp -d)"; IP="${SHOTS_IP:-100.64.0.11}"; PORT=
 # A quick local run: SHOTS_IP="$(tailscale ip -4)" SHOTS_PORT=5282 (the address is already there, no alias), and
 # SHOTS_ONLY=remind for only the Remind me shots.
 # SHOTS_ONLY=dark for only the dark mode shots.
-# SHOTS_ONLY=approval for only the approval popup shots.
+# SHOTS_ONLY=approval or approval-de for only the approval popup shots.
 # SHOTS_ONLY=bots for the Chats tab's Later · Scheduled · Archived tiles and a tile's page, the Bots tab (its folder tree,
 # also on the in-app demo's projects and teams) and a Bot's tiles, then (on the in-app demo's shared server, -demoTeam)
 # Bot settings with company, team, people and owner, and a Bot takeover card offered to the person.
@@ -30,7 +30,7 @@ mkdir -p "$OUT" "$DATA/events"
 # tour ("What should Taskdesk call you?", OnboardingGate in OnboardingView.swift) over every shot.
 EXTRA='{}'
 [ "${SHOTS_ONLY:-}" = workingchip ] && EXTRA='{"workingChip":true}'
-[ "${SHOTS_ONLY:-}" = german ] && EXTRA='{"language":"de"}'
+[[ "${SHOTS_ONLY:-}" = german || "${SHOTS_ONLY:-}" = approval-de ]] && EXTRA='{"language":"de"}'
 # SHOTS_ONLY=models: the model picker (ModelPicker.swift) on ♥ with a favourite, and on the Claude tab; New task's Model row.
 [ "${SHOTS_ONLY:-}" = models ] && EXTRA='{"favorites":[{"provider":"claude","model":"haiku"}]}'
 node -e 'require("fs").writeFileSync(process.argv[1], JSON.stringify({ name: "Sam", onboardedAt: Date.now(), ...JSON.parse(process.argv[2]) }))' "$DATA/settings.json" "$EXTRA"
@@ -294,7 +294,7 @@ APP="$ROOT/ios/build/Build/Products/Debug-iphonesimulator/Taskdesk.app"
 xcrun simctl install "$DEV" "$APP"
 PAIR="taskdesk://pair?host=$IP&port=$PORT&token=$TOKEN"
 LANG_ARGS=()
-[ "${SHOTS_ONLY:-}" = german ] || LANG_ARGS=(-AppleLanguages "(en)" -AppleLocale en_US)
+[[ "${SHOTS_ONLY:-}" = german || "${SHOTS_ONLY:-}" = approval-de ]] || LANG_ARGS=(-AppleLanguages "(en)" -AppleLocale en_US)
 shot() { # name, wait seconds, launch args…
   local name="$1" wait="$2"; shift 2
   xcrun simctl terminate "$DEV" dev.taskdesk.mobile 2>/dev/null || true
@@ -395,7 +395,7 @@ approval_shots() { # the approval popup (ApprovalPrompt.swift), one per kind, de
   shot 73-approval-sms 8 -demoApproval sms
   shot 74-approval-connector 8 -demoApproval connector
 }
-if [ "${SHOTS_ONLY:-}" = approval ]; then
+if [[ "${SHOTS_ONLY:-}" = approval || "${SHOTS_ONLY:-}" = approval-de ]]; then
   approval_shots
   xcrun simctl ui "$DEV" appearance dark
   shot 75-dark-approval-card 8 -demoApproval card

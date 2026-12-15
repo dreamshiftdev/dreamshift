@@ -1045,7 +1045,14 @@ fun ApprovalPopup(vm: VaultModel) {
                             Text(listOfNotNull(title, s.vaultName(i.vault), Approve.managerName(manager)).joinToString(" · "), style = MaterialTheme.typography.bodySmall) // i18n-ignore: names joined
                         }
                         Text(s?.reason ?: item.g.reason)
-                        Text(s?.task ?: item.g.taskTitle, style = MaterialTheme.typography.bodySmall, color = p.inkFaint)
+                        val task = s?.task ?: item.g.taskTitle
+                        val submit = if (s != null) s.card?.submit else if (item.g.kind == "card") item.g.submit == true else null
+                        val detail = when (submit) {
+                            true -> tr("{task} · one payment, Taskdesk presses pay", "task" to task)
+                            false -> tr("{task} · one payment, the agent presses pay", "task" to task)
+                            null -> task
+                        }
+                        Text(detail, style = MaterialTheme.typography.bodySmall, color = p.inkFaint)
                         if (Approve.loginCannotShow(item.g)) Text(tr("This change cannot be shown as it would be signed. Update Taskdesk on the server."), color = p.danger, style = MaterialTheme.typography.bodySmall)
                     }
                     is Pending.Connector -> {

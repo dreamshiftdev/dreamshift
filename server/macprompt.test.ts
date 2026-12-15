@@ -15,8 +15,8 @@ test('a login: the site in the first line, in the computer\'s language; who, how
 });
 
 test('a card, a key and a change', () => {
-  assert.deepEqual(cardLine({ sites: ['bahn.de'], amount: '€89.90', card: 'Visa •••• 4242', taskTitle: 'Train', source: 'Private · Taskdesk' }, 'de'), { title: 'Taskdesk: €89.90 auf bahn.de bezahlen?', info: 'Visa •••• 4242 · Train · Eine Zahlung · Private · Taskdesk' });
-  assert.equal(cardLine({ sites: ['bahn.de'], card: 'Visa', taskTitle: 'Train', submit: true, source: '' }, 'en').info, 'Visa · Train · One payment, Taskdesk presses pay');
+  assert.deepEqual(cardLine({ sites: ['bahn.de'], amount: '€89.90', card: 'Visa •••• 4242', taskTitle: 'Train', source: 'Private · Taskdesk' }, 'de'), { title: 'Taskdesk: €89.90 auf bahn.de bezahlen?', info: 'Eine Zahlung, der Agent drückt auf Bezahlen\nVisa •••• 4242 · Train · Private · Taskdesk' });
+  assert.equal(cardLine({ sites: ['bahn.de'], card: 'Visa', taskTitle: 'Train', submit: true, source: '' }, 'en').info, 'One payment, Taskdesk presses pay\nVisa · Train');
   assert.equal(secretLine({ sites: ['google-work'], taskTitle: 'Mail', minutes: 30, source: '' }, 'de').title, 'Taskdesk: einen Agenten google-work nutzen lassen?');
   assert.deepEqual(changeLine({ lines: ['Change “GitHub” in Private', 'Username: a → b'], taskTitle: 'Fix' }, 'en'), { title: 'Taskdesk: change your 1Password?', info: 'Change “GitHub” in Private\nUsername: a → b\nFix' });
 });

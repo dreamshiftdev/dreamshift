@@ -183,7 +183,7 @@ function askText(a) {
   if (a.kind === 'card') {
     return {
       title: a.amount ? L('Taskdesk: pay {amount} on {sites}?', { amount: a.amount, sites }) : L('Taskdesk: pay on {sites}?', { sites }),
-      info: dot([a.items.map((i) => i.title).join(', '), a.taskTitle, a.submit ? L('One payment, Taskdesk presses pay') : L('One payment'), source]),
+      info: (a.submit ? L('One payment, Taskdesk presses pay') : L('One payment, the agent presses pay')) + '\n' + dot([a.items.map((i) => i.title).join(', '), a.taskTitle, source]),
     };
   }
   const time = a.minutes % 60 === 0 ? L('{n} h', { n: a.minutes / 60 }) : L('{n} min', { n: a.minutes });

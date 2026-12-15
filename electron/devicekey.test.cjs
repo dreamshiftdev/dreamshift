@@ -86,6 +86,9 @@ test('the request and its words: the Mac\'s own checks and texts', async () => {
   assert.deepEqual(dk.askText(dk.readAsk(m)), mac.askText(mac.readAsk(m)));
   const card = { ...m, kind: 'card', amount: '12 EUR', submit: true };
   assert.deepEqual(dk.askText(dk.readAsk(card)), mac.askText(mac.readAsk(card)));
+  const manual = { ...card, submit: false };
+  assert.deepEqual(dk.askText(dk.readAsk(manual)), mac.askText(mac.readAsk(manual)));
+  assert.match(dk.askText(dk.readAsk(manual)).info, /^One payment, the agent presses pay\n/);
   const secret = { ...m, kind: 'secret', sites: ['google-work (read and write)'], minutes: 30 };
   assert.deepEqual(dk.askText(dk.readAsk(secret)), mac.askText(mac.readAsk(secret)));
   for (const bad of [{ ...m, id: 'nope' }, { ...m, sealed: {} }, { ...m, vaultNames: {} }, { ...m, sealed: { 'Bad Slug': m.sealed.taxes } }]) assert.equal(dk.readAsk(bad), null);

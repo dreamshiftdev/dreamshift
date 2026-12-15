@@ -182,7 +182,7 @@ const DE = {
   'Taskdesk: sign you in to {sites}?': 'Taskdesk: dich bei {sites} anmelden?',
   'Taskdesk: pay {amount} on {sites}?': 'Taskdesk: {amount} auf {sites} bezahlen?',
   'Taskdesk: pay on {sites}?': 'Taskdesk: auf {sites} bezahlen?',
-  'One payment': 'Eine Zahlung',
+  'One payment, the agent presses pay': 'Eine Zahlung, der Agent drückt auf Bezahlen',
   'One payment, Taskdesk presses pay': 'Eine Zahlung, Taskdesk drückt auf Bezahlen',
   '{n} h': '{n} Std.',
   '{n} min': '{n} Min.',

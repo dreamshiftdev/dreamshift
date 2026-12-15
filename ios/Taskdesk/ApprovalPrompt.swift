@@ -322,7 +322,7 @@ struct ApprovalFace {
                                      rows: [(tr("Task"), s.task)], reason: s.reason)
                 } else if let c = s.card {
                     f = ApprovalFace(symbol: "creditcard.fill", kind: tr("Payment"), headline: sites, big: c.amount.isEmpty ? nil : c.amount,
-                                     rows: [(tr("Card"), s.items?.first.map(itemLabel) ?? tr("Card")), (tr("Task"), s.task), (tr("Valid for"), c.submit ? tr("One payment, Taskdesk presses pay") : tr("One payment"))],
+                                     rows: [(tr("Card"), s.items?.first.map(itemLabel) ?? tr("Card")), (tr("Task"), s.task), (tr("Valid for"), paymentScope(c.submit))],
                                      reason: s.reason, danger: true)
                 } else {
                     f = ApprovalFace(symbol: "key.fill", kind: tr("Website login"), headline: sites,
@@ -335,11 +335,15 @@ struct ApprovalFace {
                                  kind: card ? tr("Payment") : g.kind == "change" ? tr("Change in 1Password") : tr("Website login"),
                                  headline: g.sites.joined(separator: ", "), big: card ? g.amount : nil,
                                  lines: g.items.map { ApprovalFace.itemLine($0.id == nil ? tr("Any login for {host}", ["host": $0.host]) : ApprovalFace.repeatsSite($0.title, hosts: g.sites + [$0.host]) ? nil : $0.title, vault: g.vaultNames?[$0.vault] ?? $0.vault, manager: page.manager(of: $0.vault)) },
-                                 rows: [(tr("Task"), g.taskTitle), (tr("Lasts"), card ? tr("One payment") : "\(g.minutes / 60) h")], reason: g.reason, danger: card)
+                                 rows: [(tr("Task"), g.taskTitle), (tr("Lasts"), card ? paymentScope(g.submit == true) : "\(g.minutes / 60) h")], reason: g.reason, danger: card)
             }
             if ApproveActions.loginCannotShow(g) { f.cannot = tr("This change cannot be shown as it would be signed. Update Taskdesk on the server, then look again.") }
             return f
         }
+    }
+
+    @MainActor private static func paymentScope(_ submit: Bool) -> String {
+        submit ? tr("One payment, Taskdesk presses pay") : tr("One payment, the agent presses pay")
     }
 
     /// Does a login's title only repeat its site ("Salesforce" for salesforce.com)? Then the popup leaves it out.
@@ -392,6 +396,7 @@ struct ApprovalPrompt: View {
     @State private var auto: (code: String, sender: String?)?
     @State private var appeared = false
     @FocusState private var codeFocus: Bool
+    @State private var requestHeight: CGFloat = 460
     @State private var drag: CGFloat = 0
 
     /// Tap outside or swipe down: always closes, also while a call is under way (an approval that finishes after it
@@ -502,11 +507,13 @@ struct ApprovalPrompt: View {
 
             ScrollView {
                 VStack(spacing: 14) {
-                    ZStack {
-                        Circle().fill(f.danger ? Palette.dangerSoft : Palette.infoSoft).frame(width: 72, height: 72)
-                        Image(systemName: f.symbol).font(.system(size: 30, weight: .semibold)).foregroundStyle(f.danger ? Palette.danger : Palette.info)
+                    if !a.isSMS || !codeFocus {
+                        ZStack {
+                            Circle().fill(f.danger ? Palette.dangerSoft : Palette.infoSoft).frame(width: 72, height: 72)
+                            Image(systemName: f.symbol).font(.system(size: 30, weight: .semibold)).foregroundStyle(f.danger ? Palette.danger : Palette.info)
+                        }
+                        .padding(.top, 14)
                     }
-                    .padding(.top, 14)
                     VStack(spacing: 4) {
                         Text(f.kind.uppercased()).font(.caption.weight(.bold)).tracking(0.8).foregroundStyle(Palette.inkFaint)
                         if let big = f.big, !big.isEmpty { Text(big).font(.system(size: 40, weight: .bold).monospacedDigit()) }
@@ -516,6 +523,7 @@ struct ApprovalPrompt: View {
                             Text(l).font(.subheadline).foregroundStyle(Palette.inkMuted).multilineTextAlignment(.center)
                         }
                     }
+                    .padding(.top, a.isSMS && codeFocus ? 14 : 0)
                     Text(f.reason).font(a.isMac ? .system(.subheadline, design: .monospaced) : .body).lineLimit(a.isMac ? 8 : nil).multilineTextAlignment(.center).frame(maxWidth: .infinity)
                         .padding(12).background(Palette.bubble, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
                     VStack(spacing: 0) {
@@ -534,9 +542,12 @@ struct ApprovalPrompt: View {
                     if case .sms = a { smsField }
                 }
                 .padding(.horizontal, 20)
+                .padding(.bottom, 6)
+                // Measure the content, not the viewport. Long requests still scroll above the buttons.
+                .onGeometryChange(for: CGFloat.self, of: { $0.size.height }) { requestHeight = ceil($0) }
             }
             .scrollBounceBehavior(.basedOnSize)
-            .frame(maxHeight: 460)
+            .frame(maxHeight: min(requestHeight, 460))
 
             VStack(spacing: 10) {
                 Button { Task { await approve(a) } } label: {

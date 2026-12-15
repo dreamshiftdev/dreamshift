@@ -63,10 +63,10 @@ export function loginLine(o: { sites: string[]; items: { title: string; host: st
 /** A card: "pay €89.90 on bahn.de" + "Visa •••• 4242 · Book the train · One payment". */
 export function cardLine(o: { sites: string[]; amount?: string; card: string; taskTitle: string; submit?: boolean; source: string }, l: Lang = macLang()): Line {
   const sites = o.sites.join(', ');
-  const once = l === 'de' ? (o.submit ? 'Eine Zahlung, Taskdesk drückt auf Bezahlen' : 'Eine Zahlung') : o.submit ? 'One payment, Taskdesk presses pay' : 'One payment';
+  const once = l === 'de' ? (o.submit ? 'Eine Zahlung, Taskdesk drückt auf Bezahlen' : 'Eine Zahlung, der Agent drückt auf Bezahlen') : o.submit ? 'One payment, Taskdesk presses pay' : 'One payment, the agent presses pay';
   return {
     title: l === 'de' ? `Taskdesk: ${o.amount ? `${o.amount} ` : ''}auf ${sites} bezahlen?` : `Taskdesk: pay ${o.amount ? `${o.amount} ` : ''}on ${sites}?`,
-    info: join([o.card, o.taskTitle, once, o.source]),
+    info: once + '\n' + join([o.card, o.taskTitle, o.source]),
   };
 }
 
