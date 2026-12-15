@@ -127,6 +127,7 @@ enum Demo {
             }
             func user(_ id: String, _ text: String) -> Obj { ["id": id, "at": 1, "kind": "user", "text": text, "by": "person", "mode": "continue"] }
             func said(_ id: String, _ text: String) -> Obj { ["id": id, "at": 2, "kind": "assistant", "text": text] }
+            func option(_ label: String, _ extra: Obj = [:]) -> Obj { var o: Obj = ["label": label]; o.merge(extra) { _, b in b }; return o }
             func step(_ id: String, _ name: String, _ args: String, _ result: String? = nil, summary: String? = nil) -> Obj {
                 var e: Obj = ["id": id, "at": 2, "kind": "tool", "name": name, "summary": summary ?? args, "args": args]
                 if let result { e["result"] = result }
