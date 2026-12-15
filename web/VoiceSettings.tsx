@@ -3,7 +3,7 @@
 // key), silence filtering, filler words and your dictionary. Everything else picks itself: the model for your languages
 // (Recommended / Faster / More accurate from the catalog), the language, the hardware, and the clean-up on a cheap
 // model of your main provider. Server side: server/routes/speech.ts; pure rules: web/speech.ts.
-import { useCallback, useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { useCallback, useEffect, useId, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { api, type SpeechCloudId, type SpeechPrefs, type SpeechStatus, type SpeechTestResult } from "./api.ts";
 import { micErrorHere, Recorder } from "./voice.ts";
 import { langLocale, useLang, useT } from "./i18n.ts";
@@ -17,7 +17,7 @@ import { Logo } from "./Logo.tsx";
 import { record } from "./undo.ts";
 import { Bars, VOICE_SETTING } from "./Voice.tsx";
 import { downloadPercent, formatSize, shownRole, speechLanguageChoices } from "./speech.ts";
-import { langList, suggestLangs, type LangRow } from "./langsearch.ts";
+import { langCursor, langList, suggestLangs, type LangRow } from "./langsearch.ts";
 import { DEFAULT_MIC, dropEntry, firstMic, loadOrder, mergeOrder, moveEntry, realInputs, saveOrder, type Mic } from "./mics.ts";
 
 const GrokMark = () => (
@@ -813,7 +813,8 @@ function LanguageAdd({ offered, added, nameOf, add }: { offered: string[]; /** a
   const tr = useT();
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
-  const [hi, setHi] = useState(0);
+  const [hi, setHi] = useState<string>();
+  const listId = useId();
   const box = useRef<HTMLDivElement>(null);
   const list = useRef<HTMLDivElement>(null);
   const rows: LangRow[] = [...offered, ...added.filter((c) => !offered.includes(c))].map((code) => {
@@ -826,7 +827,7 @@ function LanguageAdd({ offered, added, nameOf, add }: { offered: string[]; /** a
     return { code, name: nameOf(code), native: native && native !== code ? native : "" };
   });
   const { suggested, rest } = langList(query.trim() ? rows : rows.filter((r) => !added.includes(r.code)), query, suggestLangs(offered, navigator.languages ?? []));
-  const flat = [...suggested, ...rest];
+  const { current, previous, next } = langCursor([...suggested, ...rest], added, hi);
   useEffect(() => {
     if (!open) return;
     const away = (e: MouseEvent) => !box.current?.contains(e.target as Node) && setOpen(false);
@@ -835,11 +836,11 @@ function LanguageAdd({ offered, added, nameOf, add }: { offered: string[]; /** a
   }, [open]);
   useEffect(() => {
     list.current?.querySelector(".hi")?.scrollIntoView({ block: "nearest" });
-  }, [hi, open]);
+  }, [current?.code, query, open]);
   const close = () => {
     setOpen(false);
     setQuery("");
-    setHi(0);
+    setHi(undefined);
   };
   const pick = (r?: LangRow) => {
     if (!r || added.includes(r.code)) return;
@@ -849,22 +850,35 @@ function LanguageAdd({ offered, added, nameOf, add }: { offered: string[]; /** a
   const onKey = (e: React.KeyboardEvent) => {
     e.stopPropagation();
     if (e.key === "Escape") { e.preventDefault(); close(); }
-    else if (e.key === "ArrowDown") { e.preventDefault(); setHi((h) => Math.min(h + 1, flat.length - 1)); }
-    else if (e.key === "ArrowUp") { e.preventDefault(); setHi((h) => Math.max(h - 1, 0)); }
-    else if (e.key === "Enter") { e.preventDefault(); pick(flat[hi]); }
+    else if (e.key === "ArrowDown") { e.preventDefault(); setHi(next?.code); }
+    else if (e.key === "ArrowUp") { e.preventDefault(); setHi(previous?.code); }
+    else if (e.key === "Enter") { e.preventDefault(); pick(current); }
   };
-  const row = (r: LangRow, i: number) => (
-    <div key={r.code} role="option" aria-selected={i === hi} aria-disabled={added.includes(r.code) || undefined} className={`lang-opt ${i === hi ? "hi" : ""} ${added.includes(r.code) ? "added" : ""}`} onMouseEnter={() => setHi(i)} onMouseDown={(e) => { e.preventDefault(); pick(r); }}>
-      <span className="lang-name">{r.name}</span>
-      {added.includes(r.code) ? (
-        <span className="lang-native">
-          <I.check /> {tr("Added")}
-        </span>
-      ) : (
-        r.native && r.native.toLowerCase() !== r.name.toLowerCase() && <span className="lang-native">{r.native}</span>
-      )}
-    </div>
-  );
+  const optionId = (r: LangRow) => `${listId}-${r.code}`;
+  const row = (r: LangRow) => {
+    const disabled = added.includes(r.code);
+    return (
+      <div
+        key={r.code}
+        id={optionId(r)}
+        role="option"
+        aria-selected={r === current}
+        aria-disabled={disabled || undefined}
+        className={`lang-opt ${r === current ? "hi" : ""} ${disabled ? "added" : ""}`}
+        onMouseEnter={disabled ? undefined : () => setHi(r.code)}
+        onMouseDown={(e) => { e.preventDefault(); pick(r); }}
+      >
+        <span className="lang-name">{r.name}</span>
+        {disabled ? (
+          <span className="lang-native">
+            <I.check /> {tr("Added")}
+          </span>
+        ) : (
+          r.native && r.native.toLowerCase() !== r.name.toLowerCase() && <span className="lang-native">{r.native}</span>
+        )}
+      </div>
+    );
+  };
   return (
     <div ref={box} className="lang-add">
       <Button size="sm" onClick={() => (open ? close() : setOpen(true))} aria-expanded={open}>
@@ -875,14 +889,26 @@ function LanguageAdd({ offered, added, nameOf, add }: { offered: string[]; /** a
         <div className="lang-pop">
           <div className="lang-search">
             <I.search />
-            <input autoFocus value={query} placeholder={tr("Search languages")} aria-label={tr("Search languages")} role="combobox" aria-expanded="true" onChange={(e) => { setQuery(e.target.value); setHi(0); }} onKeyDown={onKey} />
+            <input
+              autoFocus
+              value={query}
+              placeholder={tr("Search languages")}
+              aria-label={tr("Search languages")}
+              role="combobox"
+              aria-expanded="true"
+              aria-controls={listId}
+              aria-activedescendant={current && optionId(current)}
+              aria-autocomplete="list"
+              onChange={(e) => { setQuery(e.target.value); setHi(undefined); }}
+              onKeyDown={onKey}
+            />
           </div>
-          <div ref={list} className="lang-list" role="listbox" aria-label={tr("Languages")}>
+          <div ref={list} id={listId} className="lang-list" role="listbox" aria-label={tr("Languages")}>
             {suggested.length > 0 && <div className="lang-head">{tr("Suggested")}</div>}
-            {suggested.map((r, i) => row(r, i))}
+            {suggested.map(row)}
             {suggested.length > 0 && rest.length > 0 && <div className="lang-head">{tr("All languages")}</div>}
-            {rest.map((r, i) => row(r, i + suggested.length))}
-            {flat.length === 0 && <div className="lang-empty">{tr("No language matches “{q}”.", { q: query.trim() })}</div>}
+            {rest.map(row)}
+            {!suggested.length && !rest.length && <div className="lang-empty">{tr("No language matches “{q}”.", { q: query.trim() })}</div>}
           </div>
         </div>
       )}
