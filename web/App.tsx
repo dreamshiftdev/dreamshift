@@ -688,7 +688,12 @@ export function App() {
     const page = routeRef.current.page;
     if (page === "settings" || page === "welcome") go({ page: "home" }, replace);
   }, [go]);
-  const opener = (id: SettingsId) => (v: boolean) => setSettings(v ? id : null);
+  // Closing one section closes Settings only while that section is open: ⌘K runs `setAccounts(false)` before every
+  // command, which would else close (history.back) whatever Settings page is open, ⌘K › Settings included.
+  const opener = (id: SettingsId) => (v: boolean) => {
+    if (v) setSettings(id);
+    else if (routeRef.current.page === "settings" && routeRef.current.section === id) setSettings(null);
+  };
   // Settings beside the chat (⇧⌘,, the button in Settings' top bar): in the column right of the chat instead of over
   // the whole window, so the task stays readable while a setting changes. Only for one opening: an agent that opens
   // Settings for the person (open_artifact #/settings/…) or the person's own ⇧⌘, / beside button. Every other way in
@@ -703,6 +708,22 @@ export function App() {
     settingsWasOpen.current = settingsOpen;
   }, [settingsOpen]);
   const setSettingsBesideRef = useRef(setSettingsBeside);
+  /** Settings full screen, whatever was on screen before (the sidebar's profile menu, ⌘,, the app menu, ⌘K): a
+   *  Settings that an agent or ⇧⌘, put beside the chat moves over to full screen, and stays on its page when no other
+   *  is asked for. Only the agent's `open_artifact #/settings/…` and ⇧⌘, open it beside the chat. */
+  const openSettingsFull = useCallback((id: SettingsId) => {
+    setSettingsBeside(false);
+    setSettings(id);
+  }, [setSettings]);
+  /** Whether Settings shows beside the chat now (set where `besideSettings` is known, read by ⌘, and the menu). */
+  const besideShown = useRef(false);
+  /** ⌘, and the app menu's Settings: open full screen; full screen already, close; beside the chat, go full screen. */
+  const toggleSettingsFull = useCallback(() => {
+    const r = routeRef.current;
+    if (r.page !== "settings") openSettingsFull("behavior");
+    else if (besideShown.current) openSettingsFull(r.section as SettingsId);
+    else setSettings(null);
+  }, [openSettingsFull, setSettings]);
   const setSettingsRef = useRef(setSettings);
   setSettingsRef.current = setSettings;
   const accounts = settings === "accounts";
@@ -4133,6 +4154,7 @@ export function App() {
   }, [browserOpen, browserDock]);
   // Settings beside the chat takes the right column while it is open (the panel's tabs wait behind it).
   const besideSettings = !!settings && settingsBeside && !!task && !creating && !phone;
+  besideShown.current = besideSettings;
   // The right panel (RightPanel.tsx): the open task's tabs, only the tools that are there now. Details needs the
   // room of a wide window (it was hidden below 980 px before); the setup chat has its checklist instead.
   const wideDetails = useMedia("(min-width: 981px)");
@@ -5753,7 +5775,7 @@ export function App() {
         group: "Taskdesk",
         keys: "⌘ ,",
         hint: undefined,
-        run: () => setSettings("behavior"),
+        run: () => openSettingsFull("behavior"),
       },
       {
         id: "settings-beside",
@@ -6107,7 +6129,7 @@ export function App() {
       const id = (e as CustomEvent<string>).detail;
       if (id === "palette") setPalette((p) => !p);
       // ⌘, is the menu's accelerator now, so the page never sees the key: open or close, as the key does.
-      else if (id === "settings") (setPalette(false), setSettings(routeRef.current.page === "settings" ? null : "behavior"));
+      else if (id === "settings") (setPalette(false), toggleSettingsFull());
       else {
         setPalette(false);
         runCmd(id);
@@ -6242,10 +6264,10 @@ export function App() {
         window.dispatchEvent(new Event(PREVIEW_SHOT));
         return;
       }
-      // ⌘, (the Mac's own key for settings): Settings opens, or closes when it is open.
+      // ⌘, (the Mac's own key for settings): Settings opens full screen, or closes when it is open full screen.
       if ((e.metaKey || e.ctrlKey) && e.key === ",") {
         e.preventDefault();
-        setSettings(routeRef.current.page === "settings" ? null : "behavior");
+        toggleSettingsFull();
         return;
       }
       if (modKey(e) && e.key.toLowerCase() === "n") {
@@ -6588,7 +6610,7 @@ export function App() {
           onGithubSignIn={githubSignIn}
           onConnect={mp ? undefined : (e) => connectByAgent(e)}
           onTerminal={(id, label) => {
-            setConnectors(false);
+            setSettings(null);
             setTerm({ id, label, autoClose: true });
           }}
           onClose={() => setSettings(null)}
@@ -8690,9 +8712,9 @@ export function App() {
             connected={connected}
             lang={lang}
             onLanguage={changeLanguage}
-            onSettings={() => setSettings("general")}
+            onSettings={() => openSettingsFull("general")}
             onModels={() => setAccounts(true)}
-            onShortcuts={() => setSettings("keybindings")}
+            onShortcuts={() => openSettingsFull("keybindings")}
             onTour={() => setTour(true)}
             onReport={() => void openReport({ task: task?.id ?? null })}
             onSignOut={servers.desktop ? servers.add : undefined}
