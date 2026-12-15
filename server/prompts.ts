@@ -164,13 +164,19 @@ ${hubName()} has no screen, and ${n} cannot open its localhost. A file needs no 
 `;
 /** Next to the person's message while the agent's step list still has open steps: it updates them, so the list the
  *  person sees stays true (`stepListHooks` in runner.ts). */
-export function openStepsNote(open: { id: string; content: string; status: string }[], total = open.length): string {
+export function openStepsNote(open: { id: string; content: string; status: string }[], total = open.length, planTool?: string): string {
   const list = open.map((p) => `#${p.id} ${p.content}${p.status === 'in_progress' ? ' (in progress)' : ''}`).join('; ');
   const pool = total > MAX_STEPS
-    ? ` The list has ${total} steps, more than ${MAX_STEPS}: before other work, pool the open ones into a few bigger steps (TaskUpdate one step's subject to cover the group, delete the others), and fold new work into them.`
+    ? ` The list has ${total} steps, more than ${MAX_STEPS}: before other work, pool the open ones into a few bigger steps (${planTool ? `with \`${planTool}\`: one step covers the group, the others go` : "TaskUpdate one step's subject to cover the group, delete the others"}), and fold new work into them.`
     : ' New work in this message gets its own step, or joins an open one when the list would pass ' + MAX_STEPS + ' steps.';
-  return `Your step list still has open steps: ${list}. Keep it true: TaskUpdate each to completed when it is done, or deleted when it no longer applies.${pool}`;
+  const keep = planTool ? `Keep it true with \`${planTool}\`: each step completed when it is done, or taken out when it no longer applies.` : 'Keep it true: TaskUpdate each to completed when it is done, or deleted when it no longer applies.';
+  return `Your step list still has open steps: ${list}. ${keep}${pool}`;
 }
+
+/** STEP_LIST_NOTE for an engine with its own plan tool (Codex update_plan, Antigravity update_steps, the loop's
+ *  TodoWrite): it goes in front of each of the person's messages, since these engines have no prompt hook. */
+export const stepListReminder = (planTool: string) =>
+  `Step list: count the main tasks in this message first. Two or more, also small ones: before any other tool call, put one step per task into your plan (\`${planTool}\`) in the order you will do them; do them in that order, one at a time: mark each in progress when you start it and completed when it is done and checked. At most ${MAX_STEPS} steps in all: pool related or small tasks into one bigger step. One task, or only a question: no list.`;
 
 /** The step list's rule, next to each message of the person (a `UserPromptSubmit` hook, `stepListHooks` in runner.ts). */
 /** The most steps a step list should hold: past it the person cannot read it at a glance, so the agent pools tasks. */
