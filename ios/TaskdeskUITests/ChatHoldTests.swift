@@ -81,7 +81,9 @@ final class ChatHoldTests: XCTestCase {
                 let end = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "Wait for the migration notes")).firstMatch
                 XCTAssertTrue(end.exists && end.frame.maxY < screen.maxY, "the card's end is in view: \(end.frame)")
             }
-            XCTAssertFalse(app.buttons.matching(NSPredicate(format: "label CONTAINS 'new message'")).firstMatch.exists, "no pill at the bottom")
+            let state = app.staticTexts["chatScrollState"]
+            XCTAssertFalse(app.buttons.matching(NSPredicate(format: "label CONTAINS 'new message'")).firstMatch.exists,
+                           "no pill at the bottom (\(args.isEmpty ? "no card" : "tall card"); \(state.exists ? state.label : "?"))")
             app.terminate()
         }
     }
