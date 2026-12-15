@@ -8606,7 +8606,7 @@ export function App() {
                       <span className="side-drawer-chev"><I.chevron /></span>
                       <span className="side-drawer-label">{tr(g.label)}</span>
                       {g.thin ? (
-                        <span className="side-drawer-n thin">{g.count ?? g.rows.length}</span>
+                        <span className="side-drawer-n">{g.count ?? g.rows.length}</span>
                       ) : (
                         g.rows.length > 0 && <span className="side-drawer-n">{g.rows.length}</span>
                       )}
