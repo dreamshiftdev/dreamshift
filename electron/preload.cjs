@@ -57,6 +57,8 @@ const calls = {
   },
   // Settings › Voice › Microphone: the order this computer's dictation uses (labels).
   setMics: (order) => ipcRenderer.invoke('speech:mics', Array.isArray(order) ? order.map(String) : []),
+  // Windows (#1348): restart Chromium's Audio Service utility after a NotAllowedError so re-enabled mic access works without restarting the app.
+  resetAudio: () => ipcRenderer.invoke('audio:reset'),
   // The Needs you sound asks first (web/sound.ts): false on a Mac whose output device is also an input while the
   // microphone is not granted (soundgate.cjs, #1374); true everywhere else.
   soundAllowed: () => ipcRenderer.invoke('sound:allowed'),
