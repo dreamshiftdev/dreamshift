@@ -4,7 +4,7 @@ import { withFace } from "./botface.ts";
 import { BotFace, parseFace } from "./BotFace.tsx";
 import { deferSend, keptKey, RefChips, useAttachments } from "./Attach.tsx";
 import { dropRef, goneRefs, imageRef, insertRef, refParts, splitAttachments } from "./imagerefs.ts";
-import { DictationState, useDictationBox, useVoice, VoiceBar, VoiceError, VoiceHead, VoiceLive, VoiceMic, VOICE_CANCEL, VOICE_RETRY, isVoiceCancelKey, isVoiceKey, isVoiceRetryKey } from "./Voice.tsx";
+import { DictationState, useDictationBox, useVoice, VoiceBar, VoiceError, VoiceHead, VoiceLive, VoiceMic, VOICE_CANCEL, VOICE_RETRY, isVoiceCancelKey, isVoiceRetryKey } from "./Voice.tsx";
 import { around, dictate, takeWorking, type Dictated } from "./voicetext.ts";
 import { cancelableVoice, retryableVoice, type Recording } from "./voice.ts";
 import { Fragment, useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
@@ -2171,7 +2171,7 @@ export function Chat(props: {
     );
   };
 
-  // Dictation (voicetext.ts): the mic (or ⌃⌥R) records; stopping it (mic, ✓, ⌃⌥R) puts the text into the box at the
+  // Dictation (voicetext.ts): the mic records; stopping it (mic, ✓, ↵) puts the text into the box at the
   // cursor once it is written down. Send (↵) while recording or transcribing sends the box with the text when it is ready.
   const toBox = (rec: Recording | null) => {
     const el = composerRef.current;
@@ -2193,7 +2193,6 @@ export function Chat(props: {
   };
   const voiceRef = useRef(voice);
   voiceRef.current = voice;
-  // ⌃⌥R anywhere in the chat: open the reply box and record; again: send.
   useEffect(() => {
     const on = (e: KeyboardEvent) => {
       if (!mine()) return;
@@ -2204,13 +2203,7 @@ export function Chat(props: {
         e.stopPropagation();
         if (e.key === "Enter") v.toggle();
         else v.cancel();
-        return;
       }
-      if (!isVoiceKey(e) || !voiceRef.current.available) return;
-      e.preventDefault();
-      e.stopPropagation();
-      if (!composing) onOpenComposer();
-      voiceRef.current.toggle();
     };
     // ⌘K "Record a voice message".
     const fromPalette = () => {

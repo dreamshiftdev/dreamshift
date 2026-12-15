@@ -80,6 +80,8 @@ class Store(app: Application) : AndroidViewModel(app) {
     val offline = MutableStateFlow(false)
     val tab = MutableStateFlow(Tab.TASKS)
     val me = MutableStateFlow<Me?>(null)
+    /** `me` as last saved with the list (ChatCache): the list filters Mine with it until GET /api/me answers. */
+    val savedMe = MutableStateFlow(if (Pairing.load(app) != null) cache.me() else null)
     /** The server has a browser with a profile of mine (GET /api/browser): the Chats screen's and the chat's globe show. */
     val hasBrowser = MutableStateFlow(false)
     private var browserChecked = false
@@ -422,6 +424,7 @@ class Store(app: Application) : AndroidViewModel(app) {
         openTask.value = null
         pairing.value = next
         tasks.value = if (next != null) cache.tasks() else emptyList()
+        savedMe.value = if (next != null) cache.me() else null
         hidden.value = emptySet()
         reportedTimeZone = null
         resetList()
@@ -570,7 +573,7 @@ class Store(app: Application) : AndroidViewModel(app) {
             readError = null
             if (offline.value) error.value = null
             offline.value = false
-            if (me.value == null) runCatching { val m = api.me(); if (pairing.value != p) return; me.value = m; readTeam(api); todos.value = api.todos(); todosLoaded.value = true }
+            if (me.value == null) runCatching { val m = api.me(); if (pairing.value != p) return; me.value = m; cache.saveMe(m); savedMe.value = m; readTeam(api); todos.value = api.todos(); todosLoaded.value = true }
             if (!browserChecked) runCatching { hasBrowser.value = api.hasBrowser() || me.value?.multiplayer == true; browserChecked = true }
             // The Issues tab: checked once, then read with every poll while it is open.
             if (!issuesChecked || tab.value == Tab.ISSUES) readIssues(api)
