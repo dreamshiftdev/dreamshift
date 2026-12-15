@@ -374,6 +374,9 @@ export const DE_SETTINGS: Record<string, string> = {
   "Scan it on the phone app's start screen, then confirm in the app": "Scanne ihn auf dem Startbildschirm der Handy-App und bestätige dann in der App",
   "iPhone: the Camera app opens the code too. Android: scan it on the app's own start screen, not with the camera app.": "iPhone: Die Kamera-App öffnet den Code auch. Android: Scanne ihn auf dem Startbildschirm der App, nicht mit der Kamera-App.",
   "Connection code for the Taskdesk phone app": "Verbindungscode für die Taskdesk-Handy-App",
+  // QR codes (web/QrCode.tsx): a click opens the code full screen
+  "Show larger": "Größer anzeigen",
+  "Show larger: {name}": "Größer anzeigen: {name}",
   "Keep this code private: whoever scans it controls your tasks.": "Halte diesen Code privat: Wer ihn scannt, steuert deine Aufgaben.",
   "Cannot scan? In the app tap “Type the code instead” and enter:": "Scannen klappt nicht? Tippe in der App auf „Code stattdessen eingeben“ und gib ein:",
   "To type a code instead of scanning, open port {port}/tcp on the server's firewall.": "Um einen Code einzutippen statt zu scannen, öffne Port {port}/tcp in der Firewall des Servers.",
