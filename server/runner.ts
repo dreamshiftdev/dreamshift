@@ -6194,8 +6194,15 @@ export function questionOnlyDone(taskId: string, summary: string): 'no-answer' |
 /** The service stops: no new sessions; running ones end after their current tool call (drain). */
 let draining = false;
 export const isDraining = () => draining;
-/** The ends of the sessions parked by the drain (their processes stop). */
+/** The ends of the sessions parked by the drain, or stopped meanwhile (their processes stop). */
 const ends: Promise<void>[] = [];
+/** Before the exit: a Stop may come after the drain, and its wrapper call would end with the service. */
+export async function sessionsEnded() {
+  for (let n = -1; n !== ends.length; ) {
+    n = ends.length;
+    await Promise.all(ends);
+  }
+}
 
 /**
  * Open tool calls of the main thread: a tool_use of the assistant opens one, its tool_result closes it. Subagents'
@@ -6253,6 +6260,7 @@ function stopInDrain(taskId: string, after: Pushed[] = []) {
   updateTask(taskId, { busy: false, relay: null, queue: [] });
   keepUnread(taskId, unread);
   endSubagents(taskId);
+  if (t.status === 'archived') return;
   stoppedRow(taskId);
   updateTask(taskId, { status: 'input', pending: 'stopped', macWait: null });
 }
@@ -6408,11 +6416,12 @@ export async function drain(maxMs: number): Promise<{ parked: number; forced: nu
     ends.push(park(id, run));
   };
   for (const [id, run] of running) {
-    if (!isStopped(run)) continue;
+    const t = getTask(id);
+    if (!t || !isStopped(run)) continue; // no task: deleted just before
     // Stopped just before. Messages sent after that Stop start the next turn (settleTurn): here after the restart.
     const late = run.inbox.late.splice(0);
     stopInDrain(id);
-    if (late.length) void runTurn(getTask(id)!, late.map((p) => p.text).join('\n\n'), run.mode, 'person', undefined, true, undefined, late.flatMap((p) => p.evIds));
+    if (late.length && t.status !== 'archived') void runTurn(t, late.map((p) => p.text).join('\n\n'), run.mode, 'person', undefined, true, undefined, late.flatMap((p) => p.evIds));
   }
   const detaching = [...running].filter(([, run]) => detachable(run));
   const detaches = Promise.all(detaching.map(([id, run]) => detach(id, run).catch((e) => console.error(`[${id}] detach: ${String(e)}`))));

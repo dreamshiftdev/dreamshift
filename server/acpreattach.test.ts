@@ -79,6 +79,7 @@ if [ "$cmd" = attach ]; then
   if [ -e "$L/gone" ]; then echo "taskdesk-relay: the session is gone" >&2; exit 75; fi
   FAKE_LOG=$L exec '${process.execPath}' '${fakeAttach}'
 fi
+[ "$cmd" = stop ] && sleep 0.3
 if [ "$cmd" = stop ] || [ "$cmd" = status ]; then echo "$cmd $*" >> "$L/calls"; exit 0; fi
 echo "start $*" >> "$L/calls"
 user=$1 mode=$2 unit=$3; shift 3
@@ -202,7 +203,7 @@ test('Stop while the service shuts down ends the agent for good', () => {
   execFileSync(process.execPath, ['--input-type=module', '-e', `
     import assert from 'node:assert/strict';
     import fs from 'node:fs';
-    import { send, stop, drain, recover } from './runner.ts';
+    import { send, stop, drain, recover, sessionsEnded } from './runner.ts';
     import * as store from './store.ts';
     import { unitForTask } from './runas.ts';
     import { until } from './testuntil.ts';
@@ -215,23 +216,29 @@ test('Stop while the service shuts down ends the agent for good', () => {
       fs.rmSync(held);
       return t.id;
     };
-    // Given: three agents at work, and a message that waits for the third.
-    const [before, during, after] = [await working(), await working(), await working()];
+    // Given: agents at work, a message that waits for the third, and two whose task was deleted or archived just now.
+    const [before, during, after, deleted, archived] = [await working(), await working(), await working(), await working(), await working()];
     await send(after, 'and also this', 'continue', 'person', undefined, { person: 'sam' });
+    stop(deleted);
+    store.deleteTask(deleted);
+    stop(archived);
+    store.updateTask(archived, { status: 'archived', pending: null });
     // When
     stop(before);
     const drained = drain(5000);
     stop(during);
     await drained;
     stop(after);
+    await sessionsEnded();
     recover();
     // Then
     for (const [when, id] of Object.entries({ before, during, after })) {
       const { busy, status, pending, relay, queue } = store.getTask(id);
       const rows = store.getEvents(id).filter((e) => e.kind === 'activity' && e.text === 'Stopped').length;
       assert.deepEqual({ busy, status, pending, relay, queue, rows }, { busy: false, status: 'input', pending: 'stopped', relay: null, queue: [], rows: 1 }, when);
-      await until('the unit stops: ' + when, () => calls().includes('stop ' + unitForTask(id)));
+      assert.ok(calls().includes('stop ' + unitForTask(id)), 'the unit stopped before the exit: ' + when);
     }
+    assert.equal(store.getTask(archived).status, 'archived');
     assert.ok(store.getEvents(after).find((e) => e.kind === 'user' && e.text === 'and also this').queued, 'the message stays Queued');
     process.exit(0);
   `], { cwd: import.meta.dirname, timeout: 60_000 });
