@@ -74,6 +74,9 @@ final class ChatHoldTests: XCTestCase {
         w.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.35))
             .press(forDuration: 0.05, thenDragTo: w.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.35 + drag)), withVelocity: .slow, thenHoldForDuration: 0.3)
         sleep(2)
+        let state = app.staticTexts["chatScrollState"]
+        let stateBefore = state.exists ? state.label : "?"
+        let replyBefore = app.textViews.firstMatch.exists ? app.textViews.firstMatch.frame.minY : -1
         let before = visibleTexts(app)
         XCTAssertFalse(before.isEmpty, "texts on screen")
         attach(app, "before")
@@ -89,7 +92,9 @@ final class ChatHoldTests: XCTestCase {
             guard let y2 = after[label] else { moved.append("\(label.prefix(40)): gone"); continue }
             if abs(y2 - y) > 2 { moved.append("\(label.prefix(40)): \(Int(y)) → \(Int(y2))") } else { same += 1 }
         }
-        XCTAssertTrue(moved.isEmpty, "the text in view moved: \(moved.joined(separator: "; "))")
+        let replyAfter = app.textViews.firstMatch.exists ? app.textViews.firstMatch.frame.minY : -1
+        let why = "state before: \(stateBefore), after: \(state.exists ? state.label : "?"); reply box \(Int(replyBefore)) → \(Int(replyAfter))"
+        XCTAssertTrue(moved.isEmpty, "\(why); the text in view moved: \(moved.prefix(2).joined(separator: "; "))")
         XCTAssertGreaterThan(same, 0)
     }
 }

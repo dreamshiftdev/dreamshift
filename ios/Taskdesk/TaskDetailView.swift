@@ -385,6 +385,14 @@ struct TaskChat: View {
             }
             // Opens at the newest message, no visible scroll; holds still while the person reads above the bottom.
             .modifier(ChatFollow(atEnd: atEnd, readingCard: readingCard) { setAtEnd($0) })
+            #if DEBUG
+            .overlay(alignment: .topLeading) {
+                // ChatHoldTests reads how the chat holds still (never shown: no size, no colour).
+                Text(verbatim: "atEnd=\(atEnd) readingCard=\(readingCard) inSight=\(cardInSight)")
+                    .font(.system(size: 1)).opacity(0.01).frame(width: 1, height: 1)
+                    .accessibilityIdentifier("chatScrollState")
+            }
+            #endif
             .overlay(alignment: .bottom) {
                 if !atEnd, let seen = seenAtLeave {
                     let n = ChatScroll.newSince(events.dropFirst(seen).map(\.kind), seen: 0)
