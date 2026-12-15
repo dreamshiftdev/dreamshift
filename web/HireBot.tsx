@@ -274,7 +274,7 @@ function Catalog({ tpl, pick, need, onClose, children }: { tpl?: BotTemplate; pi
               <div key={a} className="hire-list-group">
                 <small className="hire-list-sub">{tr(a)}</small>
                 {ts.map((t) => (
-                  <button type="button" key={t.id} className={`hire-item${tpl?.id === t.id ? " on" : ""}`} onClick={() => pick(t)} title={tr(t.tagline)}>
+                  <button type="button" key={t.id} className={`hire-item${tpl?.id === t.id ? " on" : ""}`} onClick={() => pick(t)} title={`${tr(t.name)} — ${tr(t.tagline)}`}>
                     <span className="hire-item-face"><BotFace face={t.face} /></span> <span className="hire-item-name">{tr(t.name)}</span>
                     <NeedBadge t={t} need={need} short />
                   </button>
