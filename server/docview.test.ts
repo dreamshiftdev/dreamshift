@@ -111,6 +111,18 @@ test('number formats: dates, times, decimals, thousands, percent, currency', () 
   assert.doesNotThrow(() => formatNumber(1.5, `0.${'0'.repeat(120)}`));
 });
 
+test('Excel preview shows AM and PM for 12-hour clocks', () => {
+  assert.equal(formatNumber(0, 'h:mm AM/PM'), '12:00 AM');
+  assert.equal(formatNumber(0.25, 'h:mm AM/PM'), '6:00 AM');
+  assert.equal(formatNumber(0.5, 'h:mm AM/PM'), '12:00 PM');
+  assert.equal(formatNumber(0.75, 'h:mm AM/PM'), '6:00 PM');
+  assert.equal(formatNumber((18 * 3600 + 5 * 60 + 9) / 86400, 'h:mm:ss AM/PM'), '6:05:09 PM');
+  assert.equal(formatNumber(46023.75, 'yyyy-mm-dd hh:mm AM/PM'), '2026-01-01 06:00 PM');
+  assert.equal(formatNumber(0.75, 'h AM/PM'), '6 PM');
+  assert.equal(formatNumber(0.75, 'h:mm "AM/PM"'), '18:00');
+  assert.equal(formatNumber(0.75, 'h:mm'), '18:00');
+});
+
 test('number formats: a comma after the last digit shows thousands or millions (a report "in thousands")', () => {
   // Each comma that ends the digits divides by 1,000; one between digits stays the thousands separator.
   assert.equal(formatNumber(1234567, '#,##0,'), '1,235');

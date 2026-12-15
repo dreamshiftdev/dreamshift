@@ -8688,8 +8688,10 @@ export function App() {
                 // design-lint: allow one third of the tile row, styled as a Settings-card cell (css/phone-tiles.css)
                 <button key={id} type="button" className="phone-tile" onClick={() => switchTab(id)}>
                   <Ic />
-                  <span className="phone-tile-label">{tr(label)}</span>
-                  {n > 0 && <span className="phone-tile-n">{n}</span>}
+                  <span className="phone-tile-text">
+                    <span className="phone-tile-label">{tr(label)}</span>
+                    {n > 0 && <span className="phone-tile-n">{n}</span>}
+                  </span>
                 </button>
               );
             })}
