@@ -1841,15 +1841,15 @@ export function App() {
   }, [flash]);
   // New task: it shows, opens and has its message at once; the service makes it in the background (instant UI).
   const startTask = useCallback(
-    ({ task: t, text, create, voice, project }: NewTask) => {
+    ({ task: t, text, create, voice, project, folder }: NewTask) => {
       setCreating(false);
       if (!hasChat(t.id)) storeChat(t.id, []);
       setTab("working");
       openOnSelect.current = t.id;
       setSelected(t.id);
       noteSent();
-      const bringBack = (error?: string) => {
-        if (text) setWaiting((list) => [...list, { text, project: project ?? null, error }]);
+      const bringBack = (error?: string, pickedFolder?: string) => {
+        if (text) setWaiting((list) => [...list, { text, project: project ?? null, folder: pickedFolder, error }]);
         else if (error) flash(error); // Voice only: there are no words to recover.
         setCreating(true);
       };
@@ -1868,7 +1868,7 @@ export function App() {
       made.catch((e: Error) => {
         // Failed: the task goes, the draft comes back in the composer with the error (no "Not sent" bubble left behind).
         if (e instanceof KeptUnsent) forgetUnsent(t.id);
-        bringBack(e.message);
+        bringBack(e.message, folder);
       });
       return made;
     },
