@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
@@ -14,6 +14,7 @@ import {
   parseVersionTuple,
   releaseArch,
   selectReleasePair,
+  verifyMacUpdate,
   verifyPackageVersion,
   verifySmokeResult,
 } from './desktop-smoke-lib.mjs';
@@ -240,4 +241,96 @@ test('a bridge release is its own kind: its app follows the v… releases', asyn
   const shown = { platform: 'linux', technical: '0.5.230', chars: 10, mode: 'service', title: 'Taskdesk', shown: '0.5.0 (build 230)' };
   assert.deepEqual(verifySmokeResult(shown, { platform: 'linux', technical: bridge.technical, label: bridge.label }), []);
   assert.equal(parseReleaseInfo({ tag_name: 'desktop-v0.5.198', name: 'Taskdesk desktop 0.5.0 (build 198)', body: 'Notes', assets: [] }).kind, 'legacy');
+});
+
+
+test('macOS rate limiting leaves an old install inconclusive, not a version mismatch (#2726)', () => {
+  const target = { technical: '0.5.218', version: '0.5.0', build: 218 };
+  const old = { version: '0.5.210', taskdesk: { version: '0.5.0', build: 210 } };
+  let verified = 0;
+  const verify = (pkg) => () => {
+    verified++;
+    const errors = verifyPackageVersion(pkg, target);
+    if (errors.length) throw new Error(errors.join('; '));
+  };
+  assert.equal(verifyMacUpdate({ status: 77 }, verify(old)), false);
+  assert.equal(verified, 0, 'the old app must not be checked as an updated app');
+  assert.throws(() => verifyMacUpdate({ status: 0 }, verify(old)), /version .* !==/);
+  assert.equal(verifyMacUpdate({ status: 0 }, verify({ ...old, version: '0.5.218', taskdesk: { version: '0.5.0', build: 218 } })), true);
+  assert.equal(verified, 2);
+});
+
+test('macOS update failures, signals and launch errors still fail the smoke check', () => {
+  const verify = () => assert.fail('must not verify an app after a failed update check');
+  assert.throws(() => verifyMacUpdate({ status: 1 }, verify), /exit 1/);
+  assert.throws(() => verifyMacUpdate({ status: null, signal: 'SIGTERM' }, verify), /SIGTERM/);
+  const error = new Error('could not start bash');
+  assert.throws(() => verifyMacUpdate({ error, status: null }, verify), (err) => err === error);
+});
+
+
+test('the updater reports no verdict only for an unstaged, rate-limited check', { skip: process.platform === 'win32' }, (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'desktop-verdict-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const script = readFileSync(new URL('./mac-update-check.sh', import.meta.url), 'utf8');
+  // Run only the log-verdict branch: the full script installs into /Applications and belongs on CI runners.
+  const start = script.indexOf('  if ! grep -q "Detected this as an install request"');
+  const end = script.indexOf('  ok "update downloaded"', start);
+  assert.ok(start > 0 && end > start);
+  const branch = script.slice(start, end);
+  const rate = script.match(/^rate\(\) \{.*\}$/m)?.[0];
+  assert.ok(rate, 'exercise the real rate-limit response parser with a stubbed request');
+  const quota = (remaining) => JSON.stringify({ resources: { core: { remaining, reset: 2000000000 } } });
+  const probe = (log, report = '1', staged = '', response = quota(60), requestStatus = '0') => {
+    writeFileSync(join(dir, 'app.log'), log);
+    writeFileSync(join(dir, 'ShipIt_stderr.log'), staged);
+    return spawnSync('bash', ['-c', `set -euo pipefail
+HOLDER=""
+fail() { echo "FAIL: $*" >&2; exit 1; }
+curl() { printf '%s' "$RATE_RESPONSE"; return "$RATE_STATUS"; }
+${rate}
+${branch}`], {
+      env: { ...process.env, APPLOG: join(dir, 'app.log'), CACHE: dir, REPORT_INCONCLUSIVE: report, RATE_RESPONSE: response, RATE_STATUS: requestStatus },
+      encoding: 'utf8',
+    });
+  };
+  assert.equal(probe('GitHub answered 403').status, 1, 'an unexplained 403 must fail with quota remaining');
+  assert.equal(probe('GitHub answered 403', '0').status, 1, 'standalone checks must also fail on an unexplained 403');
+  assert.equal(probe('GitHub answered 403', '1', '', quota(0), '22').status, 1, 'a failed quota request is not evidence');
+  assert.equal(probe('GitHub answered 403', '1', '', 'not JSON').status, 1, 'an unreadable response is not evidence');
+  assert.equal(probe('GitHub answered 403', '1', '', '{}').status, 1, 'missing quota data is not evidence');
+  const limited = probe('GitHub answered 403', '1', '', quota(0));
+  assert.equal(limited.status, 77, limited.stderr);
+  assert.match(limited.stdout, /no verdict/);
+  assert.equal(probe('GitHub answered 403', '0', '', quota(0)).status, 0, 'standalone workflows keep warning-only success for confirmed rate limiting');
+  assert.equal(probe('network timeout', '1', '', quota(0)).status, 1);
+  assert.equal(probe('GitHub answered 403\n[update] new version', '1', '', quota(0)).status, 1);
+  assert.equal(probe('GitHub answered 403', '1', 'Detected this as an install request', quota(0)).status, 0);
+});
+
+
+test('Update Now requires a newer build; an unchanged app gets the normal quit check', { skip: process.platform === 'win32' }, () => {
+  const script = readFileSync(new URL('./mac-update-check.sh', import.meta.url), 'utf8');
+  const start = script.indexOf('if [ $UPDATE_NOW = 1 ]', script.indexOf('# 2. Quit'));
+  const end = script.indexOf('for _ in $(seq 1 60);', start);
+  assert.ok(start > 0 && end > start);
+  const branch = script.slice(start, end);
+  const probe = (update, updateNow) => spawnSync('bash', ['-c', `set -euo pipefail
+# Stub UI automation: this test never opens or quits an actual app.
+osascript() {
+  if [ "\${1:-}" = -e ]; then echo plain-quit; else cat >/dev/null; echo clicked; fi
+}
+ok() { echo "ok: $*"; }
+fail() { echo "FAIL: $*" >&2; exit 1; }
+${branch}`], {
+    env: { ...process.env, UPDATE: update, UPDATE_NOW: updateNow, ID: 'test.app' },
+    encoding: 'utf8',
+  });
+  for (const [update, updateNow, menu] of [['yes', '1', true], ['no', '1', false], ['yes', '0', false], ['no', '0', false]]) {
+    const result = probe(update, updateNow);
+    assert.equal(result.status, 0, result.stderr);
+    assert.equal(result.stdout.includes('picked Update Now'), menu, `${update}/${updateNow}`);
+    assert.equal(result.stdout.includes('plain-quit'), !menu, `${update}/${updateNow}`);
+    if (update === 'no' && updateNow === '1') assert.match(result.stdout, /not exercised/);
+  }
 });

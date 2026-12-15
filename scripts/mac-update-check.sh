@@ -9,7 +9,7 @@
 #      Developer ID Application certificate, no quarantine flag left inside;
 #   3. the new app starts, its service answers, and it quits again.
 #
-#   scripts/mac-update-check.sh <from-tag> <channel> [--update-now] [--mesh] [--expect <version>]
+#   scripts/mac-update-check.sh <from-tag> <channel> [--update-now] [--mesh] [--expect <version>] [--report-inconclusive]
 #
 # <from-tag>: what is installed first, its release's Taskdesk-<arch>.dmg: `previous` (the build before the channel's
 # newest), `edge`, `beta` or `stable` (that channel's build now; desktop-beta / desktop-stable say the same), a release
@@ -25,6 +25,8 @@
 # helper never connects), and the moment the quit stops the helper, another program takes the helper's port. Before the
 # fix (#926, #929) any network check during the quit then moved the app to another port and started it again; a "from"
 # build without the fix (no `portPlan` in its mesh.cjs) is reported as known failing, not as a failure.
+# --report-inconclusive: exit 77 instead of 0 when rate limiting leaves the update untested; callers must skip
+# checking the old installed app against the target in that case. Standalone workflows keep their warning-only exit 0.
 # Needs `gh` (GH_TOKEN), runs only on macOS, changes /Applications and ~/.taskdesk: a CI runner, not a person's Mac.
 set -euo pipefail
 
@@ -34,10 +36,12 @@ shift 2
 EXPECT=""
 UPDATE_NOW=0
 MESH=0
+REPORT_INCONCLUSIVE=0
 while [ $# -gt 0 ]; do
   case "$1" in
     --update-now) UPDATE_NOW=1 ;;
     --mesh) MESH=1 ;;
+    --report-inconclusive) REPORT_INCONCLUSIVE=1 ;;
     --expect) EXPECT="${2:?version}"; shift ;;
     *) echo "unknown option $1" >&2; exit 2 ;;
   esac
@@ -131,7 +135,7 @@ rm -rf "$CACHE"
 
 # The app looks for updates through GitHub's API without a token: 60 calls an hour per address, shared by every job on
 # this runner's address. With few left, wait for the reset when it is near (the job has the time).
-rate() { curl -fsS https://api.github.com/rate_limit 2>/dev/null | python3 -c 'import json,sys; r=json.load(sys.stdin)["resources"]["core"]; print(r["remaining"], r["reset"])' 2>/dev/null || echo "60 0"; }
+rate() { local response; response=$(curl -fsS --max-time 10 https://api.github.com/rate_limit 2>/dev/null) && python3 -c 'import json,sys; r=json.load(sys.stdin)["resources"]["core"]; print(r["remaining"], r["reset"])' <<<"$response" 2>/dev/null || echo "60 0"; }
 read -r LEFT RESET <<<"$(rate)"
 if [ "$LEFT" -lt 15 ]; then
   WAIT=$((RESET - $(date +%s) + 5))
@@ -152,12 +156,16 @@ if [ $UPDATE = yes ]; then
     sleep 5
   done
   if ! grep -q "Detected this as an install request" "$CACHE/ShipIt_stderr.log" 2>/dev/null; then
-    # The app asks GitHub's API without a token (60 calls an hour per address); a shared runner's address can be out
-    # of them. That says nothing about the app: no verdict, a warning.
+    # A generic 403 can also be access denied, including in older apps. Recheck this runner's unauthenticated
+    # quota now, not the value from before launch: only a confirmed exhausted quota makes this inconclusive.
     if grep -q "GitHub answered 403" "$APPLOG" 2>/dev/null && ! grep -q "\[update\] new version" "$APPLOG"; then
-      [ -n "$HOLDER" ] && kill "$HOLDER" 2>/dev/null
-      echo "::warning::no verdict: GitHub's API refused this runner's address (rate limit), so the app could not look for updates"
-      exit 0
+      read -r LEFT RESET <<<"$(rate)"
+      if [ "$LEFT" = 0 ]; then
+        [ -n "$HOLDER" ] && kill "$HOLDER" 2>/dev/null
+        echo "::warning::no verdict: GitHub's API refused this runner's address (confirmed rate limit: 0 requests remaining), so the app could not look for updates"
+        if [ "$REPORT_INCONCLUSIVE" = 1 ]; then exit 77; fi
+        exit 0
+      fi
     fi
     fail "the app did not download and stage an update within 16 min"
   fi
@@ -182,7 +190,7 @@ while time.time() < end:
 ' "$MESH_PORT" &
   HOLDER=$!
 fi
-if [ $UPDATE_NOW = 1 ]; then
+if [ $UPDATE_NOW = 1 ] && [ "$UPDATE" = yes ]; then
   # Update Now from the app's own menu (Taskdesk › Update Now, ⇧U: with a downloaded update quitAndInstall), as the person does.
   clicked=$(osascript <<'APPLESCRIPT' 2>&1 || true
 tell application "System Events"
@@ -205,6 +213,9 @@ APPLESCRIPT
   [ "$clicked" = clicked ] || fail "could not pick Update Now in the app's menu: $clicked"
   ok "picked Update Now"
 else
+  if [ $UPDATE_NOW = 1 ]; then
+    echo "::warning::Update Now restart not exercised: no newer build is available to this app; checking it with a normal quit"
+  fi
   osascript -e "tell application id \"$ID\" to quit" || true
 fi
 for _ in $(seq 1 60); do [ "$(running)" = 0 ] && break; sleep 0.5; done
