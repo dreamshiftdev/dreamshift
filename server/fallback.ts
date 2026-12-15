@@ -97,15 +97,17 @@ export function tierModels(kind: Kind, models: TierModel[]): { strong: string; f
   const list = nonOrch.length ? nonOrch : all;
   const text = (m: TierModel) => `${m.id} ${m.label ?? ''} ${m.description ?? ''}`;
   const idLabel = (m: TierModel) => `${m.id} ${m.label ?? ''}`;
+  const fastName = /flash|\bcarbon\b|\bmini\b|\blite\b|\bhydrogen\b|\bfast\b/i;
   const strong =
     list.find((m) => /most capable|strongest|complex/i.test(m.description ?? '')) ??
-    list.find((m) => /\b(pro|ultra|neon|max)\b/i.test(text(m)) && !/flash|\bmini\b|\blite\b|\bfast\b/i.test(idLabel(m)));
+    list.find((m) => /\b(pro|ultra|neon|max)\b/i.test(text(m)) && !fastName.test(idLabel(m)));
   const def = list.find((m) => m.isDefault);
+  const main = strong ?? (def && !fastName.test(idLabel(def)) ? def : undefined) ?? list.find((m) => !fastName.test(idLabel(m))) ?? def;
   const fast =
-    (def && def.id !== strong?.id ? def : undefined) ??
-    list.find((m) => /flash|\bcarbon\b|\bmini\b|\blite\b|\bhydrogen\b/i.test(idLabel(m)) && m.id !== strong?.id) ??
-    list.find((m) => /\bfast\b/i.test(m.description ?? '') && m.id !== strong?.id);
-  return { strong: strong?.id ?? def?.id ?? '', fast: fast?.id ?? def?.id ?? strong?.id ?? '' };
+    (def && def.id !== main?.id ? def : undefined) ??
+    list.find((m) => fastName.test(idLabel(m)) && m.id !== main?.id) ??
+    list.find((m) => /\bfast\b/i.test(m.description ?? '') && m.id !== main?.id);
+  return { strong: main?.id ?? '', fast: fast?.id ?? main?.id ?? '' };
 }
 
 /**

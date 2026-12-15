@@ -451,7 +451,12 @@ export function register(router: Router) {
       const rows = readRoutes(since, until, ctx.person);
       const outcomes = routeOutcomes(rows, (id) => (getTask(id) ? getEvents(id).filter((e) => e.kind === 'user').length : undefined));
       const count = (v: string) => outcomes.filter((o) => o.verdict === v).length;
-      return json(res, 200, { summary: { tasks: outcomes.length, sonnet: outcomes.filter((o) => o.start === 'sonnet').length, opus: outcomes.filter((o) => o.start === 'opus').length, underPicks: count('under-pick'), check: count('check') }, outcomes, rows });
+      const effort = {
+        low: outcomes.filter((o) => o.startEffort === 'low').length,
+        medium: outcomes.filter((o) => o.startEffort === 'medium').length,
+        high: outcomes.filter((o) => o.startEffort === 'high').length,
+      };
+      return json(res, 200, { summary: { tasks: outcomes.length, sonnet: outcomes.filter((o) => o.start === 'sonnet').length, opus: outcomes.filter((o) => o.start === 'opus').length, effort, underPicks: count('under-pick'), check: count('check') }, outcomes, rows });
     }
     if (parts[1] === 'setup' && method === 'GET') return json(res, 200, await setupCheck(ctx));
     if (parts[1] === 'build') {
