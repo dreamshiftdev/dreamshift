@@ -2,7 +2,14 @@ package dev.taskdesk.mobile.ui
 
 import dev.taskdesk.mobile.tr
 import dev.taskdesk.mobile.AccountMenu
+import dev.taskdesk.mobile.ProviderMenu
 import dev.taskdesk.mobile.api.PersonRef
+import androidx.compose.material3.Button
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.width
@@ -314,24 +321,36 @@ private fun RadioRow(title: String, selected: Boolean, onClick: () -> Unit) {
 internal fun AiModelsPage(me: Me?, accounts: List<AccountUsage>, providers: List<ProviderUsage>, offline: Boolean, refreshing: Boolean, actions: SettingsActions, onBack: () -> Unit) {
     val p = LocalPalette.current
     val ctx = LocalContext.current
+    val clip = LocalClipboardManager.current
     val scope = rememberCoroutineScope()
     LaunchedEffect(Unit) { actions.loadUsage() }
     val viewer = AccountMenu.Viewer(me?.multiplayer == true, me?.person, me?.admin == true)
     // Remove is instant: the card goes at once; a failure brings it back with the error.
     var removed by remember { mutableStateOf(setOf<String>()) }
+    var removedProviders by remember { mutableStateOf(setOf<String>()) }
     val all = accounts.filter { AccountMenu.idOf(it) !in removed }
+    val visibleProviders = providers.filter { it.id !in removedProviders }
     val shown = SettingsRules.shownAccounts(all)
-    val sections = SettingsRules.usageSections(shown, providers)
+    val sections = SettingsRules.usageSections(shown, visibleProviders)
     val personal = rememberPersonalSettings(actions)
     val call = actions.call
     val api = remember(actions.api) { actions.api?.invoke() }
     var people by remember { mutableStateOf<List<PersonRef>>(emptyList()) }
+    var subs by remember { mutableStateOf<List<String>>(emptyList()) }
     LaunchedEffect(viewer.multiplayer) { if (viewer.multiplayer && call != null) people = runCatching { call.read<List<PersonRef>>("/api/people") }.getOrNull().orEmpty() }
+    LaunchedEffect(providers) {
+        if (call != null) {
+            runCatching { dev.taskdesk.mobile.api.json.parseToJsonElement(call("/api/providers?fast=1", "GET", null)).jsonObject }.onSuccess { o ->
+                (o["subscriptions"] as? JsonArray)?.let { a -> subs = a.mapNotNull { it.jsonPrimitive.contentOrNull } }
+            }
+        }
+    }
     var note by remember { mutableStateOf<String?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
-    // The form open in a card: an account's (or provider's) id and which form ("cap", "sharing", "again", "upgrade").
+    // The form open in a card: an account's (or provider's) id and which form ("cap", "sharing", "again", "upgrade", "email", "key", "edit", "signin").
     var open by remember { mutableStateOf<Pair<String, String>?>(null) }
     var confirmRemove by remember { mutableStateOf<AccountUsage?>(null) }
+    var confirmRemoveProvider by remember { mutableStateOf<ProviderUsage?>(null) }
     val prefs = remember { ctx.getSharedPreferences("behavior", 0) }
     var folded by remember { mutableStateOf(AccountMenu.foldedOf(prefs.getString(AccountMenu.FOLDED_KEY, null))) }
     fun fold(id: String) {
@@ -401,18 +420,98 @@ internal fun AiModelsPage(me: Me?, accounts: List<AccountUsage>, providers: List
             }
         }
     }
+    fun removeProvider(pr: ProviderUsage) {
+        removedProviders = removedProviders + pr.id
+        act { c ->
+            runCatching { c("/api/providers/${encPath(pr.id)}/delete", "POST", emptyMap()) }.onFailure { removedProviders = removedProviders - pr.id }.getOrThrow()
+            tr("{name} removed.", "name" to pr.name)
+        }
+    }
+    fun moveSubInVendor(vendorSubs: List<String>, id: String, delta: Int) {
+        val i = vendorSubs.indexOf(id)
+        if (i < 0 || i + delta !in vendorSubs.indices) return
+        val other = vendorSubs[i + delta]
+        val ready = subs.filter { sid -> if (sid == "claude") shown.isNotEmpty() else visibleProviders.any { it.id == sid && it.ready } }.toMutableList()
+        val a = ready.indexOf(id)
+        val b = ready.indexOf(other)
+        if (a < 0 || b < 0) return
+        ready[a] = other; ready[b] = id
+        val order = ready + subs.filter { it !in ready }
+        subs = order
+        act { c -> c("/api/settings/personal", "POST", mapOf("fallback" to mapOf("order" to order))); null }
+    }
+    fun providerMenu(pr: ProviderUsage): List<MenuEntry> {
+        val vendorKey = SettingsRules.vendorOf(pr.kind)
+        val ready = subs.filter { sid -> if (sid == "claude") shown.isNotEmpty() else visibleProviders.any { it.id == sid && it.ready } }
+        val vendorSubs = ready.filter { sid ->
+            sid != "claude" && visibleProviders.firstOrNull { it.id == sid }?.let { SettingsRules.vendorOf(it.kind) == vendorKey } == true
+        }
+        return ProviderMenu.items(pr, vendorSubs, viewer) { id -> AccountMenu.nameOf(id, people) }.mapNotNull { item ->
+            when (item) {
+                ProviderMenu.Item.Sharing -> MenuEntry(ProviderMenu.label(item)) { toggleForm(pr.id, "sharing") }
+                is ProviderMenu.Item.MoveUp -> MenuEntry(ProviderMenu.label(item), enabled = !item.disabled) { moveSubInVendor(vendorSubs, pr.id, -1) }
+                is ProviderMenu.Item.MoveDown -> MenuEntry(ProviderMenu.label(item), enabled = !item.disabled) { moveSubInVendor(vendorSubs, pr.id, 1) }
+                is ProviderMenu.Item.Email -> MenuEntry(ProviderMenu.label(item)) {
+                    if (item.editable) toggleForm(pr.id, "email")
+                    else item.current?.let { clip.setText(AnnotatedString(it)); note = tr("Copied") }
+                }
+                is ProviderMenu.Item.PreferGrant -> MenuEntry(ProviderMenu.label(item)) {
+                    val order = ProviderMenu.preferOrder(pr, item.grantId, viewer.me)
+                    act { c -> c("/api/providers/${encPath(pr.id)}/account-order", "POST", mapOf("order" to order)); null }
+                }
+                is ProviderMenu.Item.SignIn -> api?.let { MenuEntry(ProviderMenu.label(item)) { toggleForm(pr.id, "signin") } }
+                ProviderMenu.Item.Edit -> MenuEntry(ProviderMenu.label(item)) { toggleForm(pr.id, "edit") }
+                is ProviderMenu.Item.Key -> api?.let { MenuEntry(ProviderMenu.label(item)) { toggleForm(pr.id, "key") } }
+                ProviderMenu.Item.Remove -> MenuEntry(ProviderMenu.label(item), danger = true) { confirmRemoveProvider = pr }
+            }
+        }
+    }
     @Composable
     fun providerForm(pr: ProviderUsage) {
-        if (open != pr.id to "sharing") return
-        val grants = pr.accountGrants.orEmpty()
-        grants.forEach { g ->
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                if (grants.size > 1) Text(AccountMenu.grantHead(g.email, g.source, g.owner, people), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold, color = p.ink)
-                SharingEditor(
-                    g.owner, g.sharedWith, people,
-                    save = { ch -> call?.invoke("/api/providers/${encPath(pr.id)}/sharing", "POST", mapOf("accountId" to g.id) + ch.body()) },
-                    onSaved = { actions.loadUsage() }, onError = { error = it }, onClose = { open = null },
-                )
+        when (open?.takeIf { it.first == pr.id }?.second) {
+            "sharing" -> {
+                val grants = pr.accountGrants.orEmpty()
+                grants.forEach { g ->
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        if (grants.size > 1) Text(AccountMenu.grantHead(g.email, g.source, g.owner, people), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold, color = p.ink)
+                        SharingEditor(
+                            g.owner, g.sharedWith, people,
+                            save = { ch -> call?.invoke("/api/providers/${encPath(pr.id)}/sharing", "POST", mapOf("accountId" to g.id) + ch.body()) },
+                            onSaved = { actions.loadUsage() }, onError = { error = it }, onClose = { open = null },
+                        )
+                    }
+                }
+            }
+            "email" -> ProviderEmailForm(pr.email.orEmpty(), onCancel = { open = null }) { mail ->
+                open = null
+                act { c -> c("/api/providers/${encPath(pr.id)}/email", "POST", mapOf("email" to mail)); null }
+            }
+            "key" -> api?.let { client ->
+                ProviderKeyForm(pr.name, onCancel = { open = null }) { value ->
+                    open = null
+                    scope.launch {
+                        runCatching { client.setProviderKey(pr.id, value) }.onSuccess { st ->
+                            if (st.ready) { note = tr("{name}: key saved.", "name" to st.name); error = null } else error = "${st.name}: ${st.status}"
+                        }.onFailure { error = it.message ?: tr("Failed.") }
+                        actions.loadUsage()
+                    }
+                }
+            }
+            "edit" -> api?.let { client ->
+                ProviderEditForm(pr, onCancel = { open = null }) { body ->
+                    open = null
+                    scope.launch {
+                        runCatching { client.updateProvider(pr.id, body) }.onSuccess { error = null }.onFailure { error = it.message ?: tr("Failed.") }
+                        actions.loadUsage()
+                    }
+                }
+            }
+            "signin" -> api?.let { client ->
+                ProviderSignInBox(client, pr, onCancel = { open = null }) { updated ->
+                    open = null; error = null
+                    note = tr("{name} is ready.", "name" to updated.name)
+                    actions.loadUsage()
+                }
             }
         }
     }
@@ -470,8 +569,7 @@ internal fun AiModelsPage(me: Me?, accounts: List<AccountUsage>, providers: List
                             }
                             is SettingsRules.UsageSection.Vendor ->
                                 items(section.vendor.providers, key = { "p-" + it.id }) { pr ->
-                                    // The providers are shared by everyone of a server: only an admin changes who may use an account of one.
-                                    val menu = if (!offline && viewer.admin && call != null && !pr.accountGrants.isNullOrEmpty()) listOf(MenuEntry(tr("Sharing")) { toggleForm(pr.id, "sharing") }) else emptyList()
+                                    val menu = if (!offline && call != null) providerMenu(pr) else emptyList()
                                     ProviderCard(pr, menu = menu.takeIf { it.isNotEmpty() }?.let { m -> { CardMenu(m) } }, below = { providerForm(pr) })
                                 }
                         }
@@ -494,6 +592,89 @@ internal fun AiModelsPage(me: Me?, accounts: List<AccountUsage>, providers: List
             confirmButton = { TextButton(onClick = { confirmRemove = null; remove(a) }) { Text(tr("Remove"), color = p.danger) } },
             dismissButton = { TextButton(onClick = { confirmRemove = null }) { Text(tr("Cancel")) } },
         )
+    }
+    confirmRemoveProvider?.let { pr ->
+        AlertDialog(
+            onDismissRequest = { confirmRemoveProvider = null },
+            title = { Text(tr("Remove {name}?", "name" to pr.name)) },
+            confirmButton = { TextButton(onClick = { confirmRemoveProvider = null; removeProvider(pr) }) { Text(tr("Remove"), color = p.danger) } },
+            dismissButton = { TextButton(onClick = { confirmRemoveProvider = null }) { Text(tr("Cancel")) } },
+        )
+    }
+}
+
+@Composable
+private fun ProviderEmailForm(initial: String, onCancel: () -> Unit, onSave: (String) -> Unit) {
+    var email by remember(initial) { mutableStateOf(initial) }
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        OutlinedTextField(
+            email, { email = it }, Modifier.fillMaxWidth(), singleLine = true,
+            label = { Text(tr("Account email")) },
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Button(onClick = { onSave(email.trim()) }) { Text(tr("Save")) }
+            OutlinedButton(onClick = onCancel) { Text(tr("Cancel")) }
+        }
+    }
+}
+
+@Composable
+private fun ProviderKeyForm(name: String, onCancel: () -> Unit, onSave: (String) -> Unit) {
+    var value by remember { mutableStateOf("") }
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        OutlinedTextField(
+            value, { value = it }, Modifier.fillMaxWidth(), singleLine = true,
+            label = { Text(tr("Your {name} key", "name" to name)) },
+            visualTransformation = PasswordVisualTransformation(),
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Button(onClick = { onSave(value.trim()) }, enabled = value.isNotBlank()) { Text(tr("Save")) }
+            OutlinedButton(onClick = onCancel) { Text(tr("Cancel")) }
+        }
+    }
+}
+
+@Composable
+private fun ProviderEditForm(pr: ProviderUsage, onCancel: () -> Unit, onSave: (Map<String, Any?>) -> Unit) {
+    val p = LocalPalette.current
+    var name by remember(pr.id) { mutableStateOf(pr.name) }
+    var baseUrl by remember(pr.id) { mutableStateOf(pr.baseUrl.orEmpty()) }
+    var key by remember(pr.id) { mutableStateOf(pr.key.orEmpty()) }
+    var keyless by remember(pr.id) { mutableStateOf(pr.keyless == true) }
+    var models by remember(pr.id) { mutableStateOf(pr.models.joinToString(" ")) }
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        OutlinedTextField(name, { name = it }, Modifier.fillMaxWidth(), singleLine = true, label = { Text(tr("Name")) })
+        if (pr.editableUrl == true) {
+            OutlinedTextField(
+                baseUrl, { baseUrl = it }, Modifier.fillMaxWidth(), singleLine = true,
+                label = { Text(tr("Address")) },
+                placeholder = { Text("https://…") },
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
+            )
+        }
+        if (pr.kind == "anthropic") {
+            Row(Modifier.fillMaxWidth().clickable { keyless = !keyless }, verticalAlignment = Alignment.CenterVertically) {
+                Checkbox(keyless, { keyless = it })
+                Text(tr("No key (keyless server)"), color = p.ink, style = MaterialTheme.typography.bodyMedium)
+            }
+            if (!keyless) {
+                OutlinedTextField(
+                    key, { key = it.uppercase() }, Modifier.fillMaxWidth(), singleLine = true,
+                    label = { Text(tr("Key name")) },
+                    placeholder = { Text("MY_GATEWAY_KEY") }, // i18n-ignore: key placeholder
+                )
+            }
+        }
+        OutlinedTextField(
+            models, { models = it }, Modifier.fillMaxWidth(), minLines = 2, maxLines = 4,
+            label = { Text(tr("Models shown first in the model picker (space-separated)")) },
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Button(onClick = { onSave(ProviderMenu.editBody(name, baseUrl, key, keyless, models, pr)) }) { Text(tr("Save")) }
+            OutlinedButton(onClick = onCancel) { Text(tr("Cancel")) }
+        }
     }
 }
 
