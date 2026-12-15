@@ -105,7 +105,7 @@ export async function applyMode(person: string | null): Promise<void> {
       return;
     }
     const r = (await memoryOp(who, 'import', { adopt: own })) as { imported: string[]; updated: string[]; secrets?: string[] };
-    if (r.imported.length || r.updated.length) console.log(`memory ${person ?? 'me'}: imported ${r.imported.length}, updated ${r.updated.length} from Claude Code`);
+    if (r.imported.length || r.updated.length) console.log(`memory ${person ?? 'me'}: imported ${r.imported.length}, updated ${r.updated.length} from the models' own memories`);
     if (r.secrets?.length) console.log(`memory ${person ?? 'me'}: ${r.secrets.length} note(s) with a secret left out of the import`);
     memoryChanged(who);
   } catch (e) {
