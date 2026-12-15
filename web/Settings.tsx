@@ -713,7 +713,7 @@ export function LinkWhere() {
   };
   const opts: [LinkHow | null, string][] = [
     [null, "Ask each time"],
-    ["app", "Preview"],
+    ["app", "Local browser (integrated)"],
     ["server", "Server browser"],
     ["here", "Standard Browser on Device"],
   ];

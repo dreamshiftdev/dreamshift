@@ -54,7 +54,9 @@ data class TaskItem(
     val seen: Map<String, Double>? = null,
     /** A Bot's work list (web/worklist.ts): its one-off work; the routines are `workflow`. */
     val work: List<WorkItem>? = null,
-    /** The pages an agent opened in the preview (server Task.previews, newest first, at most 8): Previews.kt. */
+    /** The pages an agent opened in the local browser (server Task.localBrowserPages, newest first): LocalBrowser.kt. */
+    val localBrowserPages: List<PreviewRef>? = null,
+    /** Legacy key from servers before `localBrowserPages`; kept so older servers still decode. */
     val previews: List<PreviewRef>? = null,
     /** Waiting for room (server/placement.ts): neither the server nor the person's computer has room; Start now starts it on the server. */
     val placeWait: PlaceWait? = null,
@@ -77,7 +79,10 @@ data class TaskItem(
     /** `to`: the person it is offered to; `from`: the owner who offered it; `at`: when (ms). */
     @Serializable data class OwnerOffer(val to: String = "", val from: String? = null, val at: Double? = null)
     @Serializable data class PriorityMark(val at: Double = 0.0, val until: Double? = null)
-    /** One page of the preview: a task's file (`/preview/…`) or a web address, the agent's label, when (ms); `path`: a file preview's file or folder on the server (server/tools.ts `sourcePath`; older servers leave it out). */
+    /** All local browser pages of this task, preferring `localBrowserPages` and falling back to legacy `previews`. */
+    val effectiveLocalBrowserPages: List<PreviewRef> get() = localBrowserPages ?: previews.orEmpty()
+
+    /** One page of the local browser: a task's file (`/local-browser/…` or legacy `/preview/…`) or a web address, the agent's label, when (ms); `path`: a file's path on the server (server/tools.ts `sourcePath`; older servers leave it out). */
     @Serializable data class PreviewRef(val url: String = "", val label: String = "", val at: Double = 0.0, val path: String? = null)
     @Serializable data class PlaceWait(val since: Double = 0.0, val reason: String = "")
     /** One item of a Bot's work list. `status`: backlog | doing | done. */

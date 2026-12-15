@@ -7,7 +7,7 @@
 import { BotFace } from "./BotFace.tsx";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useAttachments } from "./Attach.tsx";
-import { useVoice, VoiceBar, VoiceError, VoiceMic, isVoiceKey } from "./Voice.tsx";
+import { useVoice, VoiceBar, VoiceError, VoiceMic } from "./Voice.tsx";
 import type { Recording } from "./voice.ts";
 import { api } from "./api.ts";
 import { I } from "./icons.tsx";
@@ -100,7 +100,7 @@ export function HireBot({ start, companies, units, onClose, onBuild }: { start?:
   }, [wide, chosen]);
 
   // Keys: Esc closes an open picker, else deletes a recording, else goes back a step (two steps), else closes.
-  // ⌃⌥R records; ↵ while recording sends. ⌥↑ ⌥↓ pick the template above or below (wide), also while typing.
+  // ↵ while recording stops it. ⌥↑ ⌥↓ pick the template above or below (wide), also while typing.
   // ⌥C ⌥T ⌥F open the company, team and folder pickers.
   const keys = useRef({ voice, wide, chosen, tpl, onClose, pick, list, picker });
   keys.current = { voice, wide, chosen, tpl, onClose, pick, list, picker };
@@ -121,12 +121,6 @@ export function HireBot({ start, companies, units, onClose, onBuild }: { start?:
         return;
       }
       if (k.voice.recording && e.key === "Enter" && !e.metaKey && !e.ctrlKey && !e.altKey) {
-        e.preventDefault();
-        e.stopPropagation();
-        k.voice.toggle();
-        return;
-      }
-      if (isVoiceKey(e) && k.voice.available) {
         e.preventDefault();
         e.stopPropagation();
         k.voice.toggle();
