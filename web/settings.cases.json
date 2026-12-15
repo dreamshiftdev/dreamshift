@@ -101,8 +101,7 @@
       ] },
       { "title": "This device", "on": ["ios", "android"], "why": "phone screens and touch", "rows": [
         { "label": "Chat full width on a wide screen", "on": ["ios", "android"] },
-        { "label": "Haptics", "on": ["ios", "android"] },
-        { "label": "Quick link", "on": ["ios", "android"] }
+        { "label": "Haptics", "on": ["ios", "android"] }
       ] },
       { "title": "Help", "rows": [
         { "label": "Welcome tour" },
