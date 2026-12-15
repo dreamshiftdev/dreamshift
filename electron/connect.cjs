@@ -15,6 +15,22 @@ const SETUP_URL = 'taskdesk-setup://open';
 /** The start page's "Taskdesk Cloud (hosted)" (edge channel only; main.cjs sets `cloud`): the cloud sign-in page. */
 const { OPEN_URL: CLOUD_URL } = require('./cloudpage.cjs');
 
+/**
+ * What a navigation of the main window to one of the start page's own addresses does: 'retry', 'setup', 'server',
+ * 'change', 'local', 'ignore', or null for any other address. Only the app's own page (`own`: the start page, the
+ * tour's Where page, the server wizard) may set or change the server, open the local window or start a setup: a
+ * server's page that navigates there gets 'ignore', so it cannot switch the app to another server or network.
+ * Retry is harmless from any page.
+ */
+function pageAction(url, own) {
+  const u = String(url || '');
+  if (u.startsWith(RETRY_URL)) return 'retry';
+  const actions = [[SETUP_URL, 'setup'], [SERVER_URL, 'server'], [CHANGE_URL, 'change'], [LOCAL_URL, 'local']];
+  if (!['taskdesk-setup:', 'taskdesk-server:', 'taskdesk-change:', 'taskdesk-local:'].some((s) => u.startsWith(s))) return null;
+  if (!own) return 'ignore';
+  return actions.find(([prefix]) => u.startsWith(prefix))?.[1] || 'ignore';
+}
+
 /** Wait before try number `attempt` (0 = first retry): 1 s, 2 s, 4 s … up to 15 s, with ±20 % jitter. */
 /** Tries (about 30 s with backoff) the app's own starting service gets before the start page shows help and choices. */
 const CALM_ATTEMPTS = 5;
@@ -312,4 +328,4 @@ function wantsNetCheck(reason, mesh = false) {
   return Boolean(mesh && reason.kind === 'error' && [502, 503, 504].includes(reason.status));
 }
 
-module.exports = { START_WATCH_MS, watchesStart, MESH_WAIT_MS, DRAW_MS, LIVE_MS, WATCH_MS, loadTimeout, afterLoad, wantsNetCheck, mayRetry, RETRY_URL, SERVER_URL, LOCAL_URL, CHANGE_URL, SETUP_URL, backoff, isLocal, reasonOf, pageState, offlinePage };
+module.exports = { START_WATCH_MS, watchesStart, MESH_WAIT_MS, DRAW_MS, LIVE_MS, WATCH_MS, loadTimeout, afterLoad, wantsNetCheck, mayRetry, RETRY_URL, SERVER_URL, LOCAL_URL, CHANGE_URL, SETUP_URL, pageAction, backoff, isLocal, reasonOf, pageState, offlinePage };

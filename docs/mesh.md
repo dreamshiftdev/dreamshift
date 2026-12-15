@@ -160,6 +160,8 @@ it names, behind the same login as Taskdesk itself, never public.
   such a request to the server's own name with `X-Taskdesk-Share: <id>` (the server's node answers only its own names,
   `tailscale serve` has no wildcard), and the server routes it like the `<id>.share.<name>` Host (`shareIdOf`); a browser on
   Tailscale opens `/s/<id>/` on its own origin (`web/netlinks.ts` `shareUrlHere`).
+  A share link's own window (`openShareWindow` in `electron/main.cjs`) stays on the share (`staysInShare` in
+  `electron/mesh.cjs`): a new window or a link to another site opens in the default browser.
 - **The phone apps** load it through their API like a task's files, on an origin of the app's own per share (iOS
   `taskdesk-share://<id>/…`, Android `https://<id>.share.taskdesk.invalid/…`): the phone listener serves
   `/s/<id>/<page>` to requests with the phone's bearer token (`servePhoneShare`), at the page's root and never on
