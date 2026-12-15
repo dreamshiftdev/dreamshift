@@ -87,6 +87,8 @@ import { CALLER, dropEngineServers, handleEngineMcp, registerEngineServers, setT
 import { LoopHttpError, askOnce, lineCount, runLoop, type ExternalTool, type LoopOptions, type LoopUsage } from './agentloop.ts';
 import { loopFunctionName, loopEndpoint, loopInstructions, loopWindow, LOOP_NOTE, loopIntro } from './loopturn.ts';
 import { loopGuard } from './loophooks.ts';
+import { codexHooks } from './codexhooks.ts';
+import { kitDir } from './github.ts';
 import { limitIsAccountWide, limitStops, noteRateLimit } from './accounts.ts';
 import { MAC, MIRROR, type Place, type PlaceSecrets, agentSocket, fetchFiles, getPlace, isMacPlace, isRemote, prepareFolder, remoteCwd, remoteHome, remoteAgent, remoteSpawner, sshRun, syncMemory, syncMirror } from './places.ts';
 import { serverLabel } from './servername.ts';
@@ -94,7 +96,7 @@ import { MAC_PLACE, macAgentProblem, macCwd, macPlace, macSpawner, prepareMacFol
 import { busyReason, decide, macRoom, placementDeps, serverNeed, startLoadSampler, waitText, type Decision as PlaceDecision } from './placement.ts';
 import { Codex, type ThreadEvent, type ThreadOptions } from '@openai/codex-sdk';
 import { spawn, type ChildProcess } from 'node:child_process';
-import { Acp, Updates, agyBin, allowPermission, googleModels, bridgeServer, rejectPermission, type AcpChild, type AcpPromptResult } from './antigravity.ts';
+import { Acp, Updates, agyBin, allowPermission, guardedPermission, googleModels, bridgeServer, rejectPermission, type AcpChild, type AcpPromptResult } from './antigravity.ts';
 import { agentSpec, wrapperMode, antigravityModel, fullAccessCalls, lowReasoningCalls, modelCall, readOnlyCalls, resumeWay, sessionModels, traitCalls, withConfig, withInstructions, type AcpAgentSpec, type AcpCall, type AcpSession } from './acpagents.ts';
 import { acpSpawn, remember } from './acpprobe.ts';
 import { type Provider, KINDS, accountOf, agentKeyEnv, cannotRunText, claudeCannotRun, refusedModel, codexAccountEnv, agyRun, needsKey, providerStatus, providerModels, loginCommandsOf, signedInQuiet, tierModelsFor, claudeEnv, claudeSettings, codexBin, codexCli, elsewhereProblem, engineOf, getProvider, runsElsewhere, listProviders, ownerSession, portableSession, readKey, readKeyFor, readSharedKeyFor, sharedSourceUser } from './providers.ts';
@@ -2574,8 +2576,13 @@ function codexClient(task: Task, p: Provider, extra: Record<string, unknown> = {
   // Another Codex account (accountOf): its own folder. Shared server: the wrapper's --account (codexas.ts); here CODEX_HOME.
   if (account && owner) env.TASKDESK_CODEX_ACCOUNT = account;
   else Object.assign(env, codexAccountEnv(account));
+  // Taskdesk's hooks in the config (codexhooks.ts): the CLI needs its hook-trust flag, which codexas.ts / codexlocal.ts add.
+  const hooked = !!extra.hooks && !task.incognito;
+  const real = codexBin();
+  if (hooked) env.TASKDESK_CODEX_HOOKS = '1';
+  if (hooked && !owner && real) env.TASKDESK_CODEX_REAL = real;
   const client = new Codex({
-    codexPathOverride: owner ? CODEX_AS : (codexBin() ?? undefined),
+    codexPathOverride: owner ? CODEX_AS : hooked && real ? CODEX_LOCAL : (real ?? undefined),
     ...(key ? { apiKey: key } : {}),
     ...(p.baseUrl ? { baseUrl: p.baseUrl } : {}),
     env,
@@ -2643,6 +2650,7 @@ export const agySignedOut = (p: Provider, name: string) =>
 
 /** The launcher that runs the Codex CLI as the task's owner (shared server). */
 const CODEX_AS = path.join(path.dirname(fileURLToPath(import.meta.url)), 'codexas.ts');
+const CODEX_LOCAL = path.join(path.dirname(fileURLToPath(import.meta.url)), 'codexlocal.ts');
 
 /** Codex engine: one `codex exec` per turn, resumed by thread id. Messages that come while it works start the next turn. */
 
@@ -2685,6 +2693,9 @@ async function codexTurn(task: Task, run: Run, provider: Provider, message: stri
     // The repository's instructions for every engine: a folder with only a CLAUDE.md (no AGENTS.md) gives Codex the
     // same rules Claude Code reads there.
     ...(incog ? {} : { project_doc_fallback_filenames: ['CLAUDE.md'] }),
+    // The checks Claude Code runs before a tool call (the Bot's level, the person's and the project's PreToolUse hooks):
+    // Codex runs them as its own hook (codexhooks.ts, kit/hooks/engine-guard.mjs). Not in an incognito box.
+    ...(incog ? {} : { hooks: codexHooks(process.execPath, kitDir(), task.bot ? (task.bot.level ?? 1) : null) }),
     mcp_servers: incog ? {} : {
       ...connectors,
       taskdesk: { url: `http://127.0.0.1:${PORT}/mcp/${task.id}`, http_headers: headers, ...auth, tool_timeout_sec: 3600, startup_timeout_sec: 20, default_tools_approval_mode: 'approve' },
@@ -3441,8 +3452,23 @@ function acpUpdates(task: Task, names: string[], toolEvents: Map<string, string>
 }
 
 /** The client of a turn; `muted` drops the history an agent replays while it loads an earlier session. */
-const acpClient = (child: AcpProc, updates: Updates, name: string, muted: () => boolean = () => false) =>
-  new Acp(child, (u) => !muted() && updates.on(u), (method, params) => (method === 'session/request_permission' ? allowPermission(params) : null), name);
+const acpClient = (child: AcpProc, updates: Updates, name: string, muted: () => boolean = () => false, guard?: AcpGuard) =>
+  new Acp(child, (u) => !muted() && updates.on(u), (method, params) => (method === 'session/request_permission' ? (guard ? guardedPermission(params, guard.check, updates.servers, guard.onBlock) : allowPermission(params)) : null), name);
+
+type AcpGuard = { check: (tool: string, input: Record<string, unknown>) => Promise<{ block?: string } | null>; onBlock: (tool: string, why: string) => void };
+
+/**
+ * The checks Claude Code runs before a tool call, for an ACP turn's permission requests (Antigravity and the other ACP
+ * agents): the Bot's level always; the person's and the project's PreToolUse hooks only where they run as the person,
+ * this computer's own service with the folder here (on a shared server the service is not the person, and on another
+ * place the folder is not here). An agent in a full-access mode asks for nothing, so nothing is checked there.
+ */
+function acpGuard(task: Task, away: boolean): AcpGuard {
+  const level = botLevelEnv(task).TASKDESK_BOT_LEVEL;
+  const own = !isMultiplayer() && !away && !task.incognito;
+  const check = loopGuard({ cwd: task.cwd, env: { ...cleanEnv(), ...botLevelEnv(task) }, sessionId: task.sessionId ?? task.id, botLevel: level, ...(own ? {} : { hooks: [] }) });
+  return { check, onBlock: (tool, why) => void addEvent(task.id, { kind: 'status', text: `Refused ${tool}: ${why.slice(0, 600)}` }) };
+}
 
 /** An agent's answer that it has no sign-in for the task's owner. */
 const ACP_TURN_SIGNED_OUT = /authentication required|sign in|not signed in|log in|unauthori[sz]ed/i;
@@ -3581,7 +3607,8 @@ async function acpTurn(task: Task, run: Run, provider: Provider, message: string
   run.toolEvents = toolEvents;
   const updates = acpUpdates(task, names, toolEvents, run.outcome);
   let loading = false;
-  let acp = acpClient(child, updates, flavor.name, () => loading);
+  const guard = acpGuard(task, !!away);
+  let acp = acpClient(child, updates, flavor.name, () => loading, guard);
   let sessionId: string | null = null;
   // Under the relay the turn can be let go once its prompt is out (detach): what the next service needs to go on.
   let promptId: number | null = null;
@@ -3597,7 +3624,7 @@ async function acpTurn(task: Task, run: Run, provider: Provider, message: string
       if (!(isMultiplayer() && run.unit && UNIT_BUSY.test((e as Error).message))) throw e;
       await stopRunAs(run.unit).catch(() => {});
       child = start();
-      acp = acpClient(child, updates, flavor.name, () => loading);
+      acp = acpClient(child, updates, flavor.name, () => loading, guard);
       initRes = await init();
     }
     const token = !incog && !away && requiresMcpToken() ? mcpTokenFor(task.id) : null;
@@ -3728,7 +3755,7 @@ async function acpReattach(task: Task, run: Run, provider: Provider, snap: Relay
     run.toolEvents = toolEvents;
     const updates = acpUpdates(task, names.length ? names : eng.servers.filter((n) => n !== 'taskdesk'), toolEvents, run.outcome);
     updates.restore(eng.text);
-    const acp = acpClient(child, updates, flavor.name);
+    const acp = acpClient(child, updates, flavor.name, undefined, acpGuard(task, isRemote(placeOf(task)) || isMacPlace(placeOf(task))));
     const prompt = acp.adopt<AcpPromptResult>(eng.promptId, eng.nextId);
     run.engine = { snap: () => ({ ...eng, nextId: acp.lastId, text: updates.held }) };
     await acpTurnEnd(task, run, provider, flavor, { child: () => child, acp: () => acp, updates, sessionId: () => eng.sessionId, compactBefore: eng.compactBefore }, () => prompt);
