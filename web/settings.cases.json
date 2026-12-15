@@ -37,9 +37,6 @@
         { "label": "Show Bots" },
         { "label": "Only my chats" }
       ] },
-      { "title": "In the chat", "rows": [
-        { "label": "Steps in the chat" }
-      ] },
       { "title": "Needs you", "rows": [
         { "label": "Sort by urgency" },
         { "label": "Open the next chat after a decision", "on": ["web", "ios", "android"] },
@@ -64,7 +61,7 @@
         { "label": "Sound when a task needs you", "on": ["web"], "why": "a phone uses its own notification sound" },
         { "label": "Notifications", "on": ["ios", "android"], "why": "push to this phone" }
       ] },
-      { "title": "What reaches this device", "rows": [] }
+      { "title": "What reaches this device", "on": ["ios", "android"], "why": "the kinds of push for this phone", "rows": [] }
     ],
     "voice": [
       { "title": "", "rows": [
@@ -72,7 +69,7 @@
         { "label": "Speech service", "on": ["web", "ios", "android"] },
         { "label": "Test dictation" },
         { "label": "Languages" },
-        { "label": "Live text" }
+        { "label": "Live text", "on": ["ios", "android"], "why": "the phone's own quick preview while you speak" }
       ] },
       { "title": "Microphone", "on": ["web"], "why": "the phone picks the connected headset or its own microphone by itself", "rows": [] },
       { "title": "Your dictionary", "rows": [] },

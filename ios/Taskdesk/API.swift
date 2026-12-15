@@ -482,8 +482,6 @@ struct ChatEvent: Codable, Identifiable, Equatable {
     var label: String?
     var command: String?
     var exitCode: Int?
-    /// A command run from a card: "mac" when it ran on the person's computer (the group line says so, as on the web).
-    var `where`: String?
     /// Multiplayer: who typed a message (a person id).
     var person: String?
     /// A reply sent while the agent works that it has not read yet ("Queued": Send now or Cancel).
@@ -641,6 +639,10 @@ struct MeshShareItem: Decodable, Identifiable, Equatable { var id: String; var p
 struct MeshShareMade: Decodable { var share: Share; struct Share: Decodable { var id: String } }
 /// POST /api/mesh/join: the one-time code (valid once, until `expires`).
 struct MeshJoin: Decodable { var code: String; var expires: String }
+/// GET /api/mobile/pair (routes/mobile.ts): the person's own Tailscale pairing link (taskdesk://pair?host&port&token),
+/// for another phone to scan while the Taskdesk network is off; `mesh`: the server is on the Taskdesk network (then
+/// Add a phone makes a network invite link instead). No `url`: no Tailscale here.
+struct MobilePair: Decodable { var url: String?; var mesh: Bool? }
 
 /// Settings › Environments › Load (GET /api/system/history, server/loadhistory.ts; web/Load.tsx's LoadHistory): the
 /// last 1, 7 or 30 days of one-minute samples as chart buckets, the stats and the verdict.
@@ -805,8 +807,6 @@ struct Me: Codable, Equatable {
     var addsAccounts: Bool? // the app adds Claude accounts and provider keys here (a single computer or a shared server); nil from an older server: shared server only
     var incognito: Bool? // this server can run incognito tasks: New task shows the switch
     var workingChip: Bool // the person's "Working as its own chip" in the task list
-    var chatSteps: String? // "Steps in the chat" in effect: fold, all or hide (web/turnfold.ts); nil from an older server: fold
-    var chatStepsSet: String? // the person's own choice; nil: the default (Hide steps while Developer tools are off)
     var voice: Bool? // the person's voice input switch (the mic); nil from an older server: on
     var language: String? // the person's UI language, "en" or "de" (web/i18n.ts, I18n.swift); nil from an older server
     var namesInAppLanguage: Bool? // new tasks are named in the app's language (the web's Settings › Sessions › New tasks); nil: the server does not send it yet, the switch stays hidden
@@ -1638,14 +1638,6 @@ struct API {
         let r = try JSONDecoder().decode(MacAuto.self, from: await send("/api/settings/working-chip", method: "POST", body: ["on": on], timeout: 15))
         return r.on
     }
-    /// "Steps in the chat", the person's own setting on the server (settings.ts); nil: back to the default. Answers the
-    /// mode in effect.
-    func setChatSteps(_ mode: String?) async throws -> String {
-        struct R: Decodable { var effective: String }
-        let v: Any = mode.map { $0 as Any } ?? NSNull()
-        let r = try JSONDecoder().decode(R.self, from: await send("/api/settings/chat-steps", method: "POST", body: ["mode": v], timeout: 15))
-        return r.effective
-    }
     /// Voice input (the mic here, ⌃⌥R and hold fn on the Mac), the person's own setting on the server (settings.ts).
     func setVoice(on: Bool) async throws -> Bool {
         let r = try JSONDecoder().decode(MacAuto.self, from: await send("/api/settings/voice", method: "POST", body: ["on": on], timeout: 15))
@@ -1757,6 +1749,8 @@ struct API {
     }
     /// `kind`: "desktop" (a code to paste into the desktop app) or "phone" (a QR code another phone app scans).
     func meshJoin(_ kind: String) async throws -> MeshJoin { try JSONDecoder().decode(MeshJoin.self, from: await send("/api/mesh/join", method: "POST", body: ["kind": kind], timeout: 20)) }
+    /// Add a phone while the Taskdesk network is off: the person's own pairing link (only theirs; the server refuses agents).
+    func mobilePair() async throws -> MobilePair { try JSONDecoder().decode(MobilePair.self, from: await send("/api/mobile/pair", timeout: 20)) }
     /// Settings › Environments › Load: `machine` "computer" for the paired computer's history.
     func loadHistory(days: Int, computer: Bool) async throws -> LoadHistory {
         try JSONDecoder().decode(LoadHistory.self, from: await send("/api/system/history?days=\(days)\(computer ? "&machine=computer" : "")", timeout: 20))

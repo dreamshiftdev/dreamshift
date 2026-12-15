@@ -296,6 +296,8 @@ export const DE_CHAT: Record<string, string> = {
   'Open the server browser': 'Server-Browser öffnen',
   'Sends this option with your text from the reply box as a note': 'Sendet diese Option mit deinem Text aus dem Antwortfeld als Notiz',
   'Recommended': 'Empfohlen',
+  'Mode': 'Modus',
+  'Changed the Automatic mode': 'Automatik-Modus geändert',
   'Write your answer': 'Antwort schreiben',
   'The buttons below send what you typed here too': 'Die Buttons darunter senden auch, was du hier eingetragen hast',
   'Previous question': 'Vorherige Frage',
