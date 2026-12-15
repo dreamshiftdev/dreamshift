@@ -255,9 +255,10 @@ export class RelayChild extends EventEmitter implements SpawnedProcess {
     }
   }
 
-  /** The SDK wrote this user message to Claude Code (through this attach). */
+  /** The SDK wrote this user message to Claude Code (through this attach). Other engines (Codex, agy) send no such
+   *  lines: for them every message counts as given, as before. */
   gaveUser(uuid: string): boolean {
-    return this.sentUsers.has(uuid);
+    return this.proto !== 'claude' || this.sentUsers.has(uuid);
   }
 
   /** Requests the SDK has not answered yet. */

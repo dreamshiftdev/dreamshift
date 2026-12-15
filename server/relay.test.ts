@@ -317,6 +317,8 @@ test('RelayChild: knows which user messages the SDK really wrote to Claude Code 
   c.stdin.write('{"type":"control_request","request_id":"r2","request":{"subtype":"x","note":"user"},"uuid":"u-3"}\n');
   await until('the control line went out', () => sent.join('').includes('r2'), 5000);
   assert.equal(c.gaveUser('u-3'), false);
+  // Codex and agy under the relay: nothing is known, so nothing is sent twice after a restart.
+  assert.equal(new RelayChild(fakeProc() as never, { proto: 'jsonrpc', from: 0, stopUnit: () => {} }).gaveUser('u-9'), true);
 });
 
 test('RelayChild jsonrpc (agy): requests of the agent stay open until the client answers them; no Claude init handling', async () => {
