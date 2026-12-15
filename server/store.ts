@@ -41,6 +41,18 @@ export type Pending = 'ask' | 'done' | 'reply' | 'stopped' | 'error' | 'limit' |
  *  open the preview when the person taps that path as a link (#1413). */
 export type TaskPreview = { url: string; label: string; at: number; path?: string };
 
+export type HeldPrompt = { text: string; evIds: string[]; keep?: HeldPrompt[]; note?: boolean };
+export type HeldTurn = {
+  by?: UserBy;
+  who?: string;
+  redelivered?: boolean;
+  explain?: boolean;
+  parts?: HeldPrompt[];
+  after?: HeldPrompt[];
+  jobId?: string;
+  runModel?: string;
+};
+
 export type Task = {
   id: string;
   title: string;
@@ -168,7 +180,7 @@ export type Task = {
   macWait?: number | null;
   /** Server first, then the person's computer (placement.ts): the turn a person's message started waits for room on
    *  the server or their computer; `text` etc. are that turn (for a restart). Null or absent: not waiting. */
-  placeWait?: { since: number; reason: string; text: string; mode: 'wait' | 'continue'; askId?: string | null; evIds?: string[] } | null;
+  placeWait?: (HeldTurn & { since: number; reason: string; text: string; mode: 'wait' | 'continue'; askId?: string | null; evIds?: string[] }) | null;
   /** A command of its agent waits for one of the server's heavy-job slots (heavy.ts); null or absent: none waits. */
   heavyWait?: { since: number; label: string; inUse: number; slots: number } | null;
   /** Hidden until this time (Remind), then back in Needs input. */

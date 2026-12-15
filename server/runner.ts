@@ -97,7 +97,7 @@ import { limitIsAccountWide, limitStops, noteRateLimit } from './accounts.ts';
 import { MAC, MIRROR, type Place, type PlaceSecrets, agentSocket, sq, fetchFiles, getPlace, isMacPlace, isRemote, prepareFolder, remoteCwd, remoteHome, remoteAgent, remoteSpawner, sshRun, syncMemory, syncMirror } from './places.ts';
 import { serverLabel } from './servername.ts';
 import { MAC_PLACE, macAgentProblem, macCwd, macPlace, macSpawner, prepareMacFolder, sendUploadsToMac } from './macplace.ts';
-import { busyReason, decide, macRoom, placementDeps, serverNeed, startLoadSampler, waitText, type Decision as PlaceDecision } from './placement.ts';
+import { highMemoryPressure, MEMORY_WAIT, busyReason, decide, macRoom, placementDeps, serverNeed, startLoadSampler, waitText, type Decision as PlaceDecision } from './placement.ts';
 import { Codex, type ThreadEvent, type ThreadOptions } from '@openai/codex-sdk';
 import { spawn, type ChildProcess } from 'node:child_process';
 import { Acp, Updates, agyBin, allowPermission, guardedPermission, googleModels, bridgeServer, BRIDGE, rejectPermission, type AcpChild, type AcpPromptResult } from './antigravity.ts';
@@ -113,6 +113,8 @@ import {
   type SessionRef,
   type Task,
   type UserBy,
+  type HeldTurn,
+  type HeldPrompt,
   type WorkflowJob,
   type Subagent,
   addEvent,
@@ -595,7 +597,7 @@ onMacReady((person) => {
 
 // ---- Server first, then the person's computer (placement.ts) ----
 
-type Start = { text: string; mode: Mode; by: UserBy; askId?: string; who: string; evIds: string[] };
+type Start = HeldTurn & { text: string; mode: Mode; by: UserBy; askId?: string; who: string; evIds: string[] };
 /** Turns that wait for room, by task (also in Task.placeWait, for a restart). */
 const placeStarts = new Map<string, Start>();
 /** Turns that already passed the placement (a wait that ended, Start now): runTurn runs them as they are. */
@@ -666,17 +668,26 @@ function moveToMac(taskId: string, reason: string): Task | undefined {
 /** The turn waits for room: kept (merged with what came before) until `retryPlaceWaits` or Start now starts it. */
 function holdStart(task: Task, start: Start, reason?: string) {
   const prev = placeStarts.get(task.id) ?? fromPlaceWait(task);
-  const s: Start = prev ? { ...prev, text: `${prev.text}\n\n${start.text}`, mode: start.mode, askId: start.askId ?? prev.askId, evIds: [...prev.evIds, ...start.evIds] } : start;
+  // A replay, a card explanation or a scheduled prompt must keep its original first message.
+  // Later messages follow it through the inbox, in arrival order, including across a restart.
+  let s = start;
+  if (prev) {
+    if (prev.redelivered || prev.explain || prev.by !== 'person' || prev.after?.length) {
+      s = { ...prev, after: [...(prev.after ?? []), { text: start.text, evIds: start.evIds }, ...(start.after ?? [])] };
+    } else {
+      s = { ...prev, after: start.after, text: `${prev.text}\n\n${start.text}`, mode: start.mode, askId: start.askId ?? prev.askId, evIds: [...prev.evIds, ...start.evIds] };
+    }
+  }
   placeStarts.set(task.id, s);
   // Read before updateTask: `task` is the store's own object.
   const first = !task.placeWait;
   const since = task.placeWait?.since ?? Date.now();
   const why = reason ?? task.placeWait?.reason ?? 'the server is busy';
-  updateTask(task.id, { placeWait: { since, reason: why, text: s.text, mode: s.mode, askId: s.askId ?? null, evIds: s.evIds }, status: 'working', pending: null });
+  updateTask(task.id, { placeWait: { ...s, since, reason: why, askId: s.askId ?? null }, status: 'working', pending: null });
   if (first) addEvent(task.id, { kind: 'status', text: waitText(why) });
 }
 
-const fromPlaceWait = (t: Task): Start | null => (t.placeWait ? { text: t.placeWait.text, mode: t.placeWait.mode, by: 'person', askId: t.placeWait.askId ?? undefined, who: ownerName(t), evIds: t.placeWait.evIds ?? [] } : null);
+const fromPlaceWait = (t: Task): Start | null => (t.placeWait ? { ...t.placeWait, by: t.placeWait.by ?? 'person', askId: t.placeWait.askId ?? undefined, who: t.placeWait.who ?? ownerName(t), evIds: t.placeWait.evIds ?? [] } : null);
 
 /** A waiting turn starts now: on the computer (`toMac`: the reason) or here. */
 export function startHeld(taskId: string, toMac: string | null = null, note?: string) {
@@ -688,17 +699,30 @@ export function startHeld(taskId: string, toMac: string | null = null, note?: st
   updateTask(taskId, { placeWait: null });
   if (toMac) moveToMac(taskId, toMac);
   else if (note) addEvent(taskId, { kind: 'status', text: note });
-  placeOk.add(taskId);
-  void asPerson(t.owner ?? null, () => runTurn(getTask(taskId) ?? t, s.text, s.mode, s.by, s.askId, false, s.who, s.evIds)).catch((e) => console.error(`[${taskId}] start after wait: ${String(e)}`));
+  if (s.jobId) {
+    scheduledRuns.add(taskId);
+    runJobs.set(taskId, s.jobId);
+  }
+  if (s.runModel) runModels.set(taskId, s.runModel);
+  void asPerson(t.owner ?? null, () => runTurn(getTask(taskId) ?? t, s.text, s.mode, s.by, s.askId, s.redelivered, s.who, s.evIds, s.explain, s.parts, { after: s.after ?? [] })).catch((e) => console.error(`[${taskId}] start after wait: ${String(e)}`));
   return true;
 }
 
 /** Stop or archive of a waiting task: the turn is dropped. */
 export function dropHeld(taskId: string) {
+  if (getTask(taskId)?.placeWait?.jobId) {
+    scheduledRuns.delete(taskId);
+    runJobs.delete(taskId);
+    runModels.delete(taskId);
+  }
   placeStarts.delete(taskId);
   placeOk.delete(taskId);
   placing.delete(taskId);
   if (getTask(taskId)?.placeWait) updateTask(taskId, { placeWait: null });
+}
+
+function serverMemoryWait(t: Task) {
+  return isServer() && (!t.place || t.place === 'mac') && highMemoryPressure(placementDeps.load());
 }
 
 let retrying = false;
@@ -710,14 +734,26 @@ export async function retryPlaceWaits() {
     const waiting = listTasks()
       .filter((t) => t.placeWait && t.status !== 'archived' && !running.has(t.id))
       .sort((a, b) => a.placeWait!.since - b.placeWait!.since);
+    let resumedAfterPressure = false;
     for (const t of waiting) {
       if (!t.placeWait) continue;
       const attempt: Placement = {};
       placing.set(t.id, attempt);
-      const d = await placeDecision(t, t.placeWait.text).catch(() => null);
+      const held = t.placeWait;
+      const mayMove = (!held.by || held.by === 'person') && !held.redelivered && !held.explain;
+      const d = mayMove ? await placeDecision(t, held.text).catch(() => null) : null;
       if (placing.get(t.id) !== attempt) continue;
       placing.delete(t.id);
       if (!getTask(t.id)?.placeWait) continue;
+      if (d?.where !== 'mac' && serverMemoryWait(t)) {
+        if (held.reason !== MEMORY_WAIT) updateTask(t.id, { placeWait: { ...t.placeWait!, reason: MEMORY_WAIT } });
+        continue;
+      }
+      if (held.reason === MEMORY_WAIT && (!d || d.where === 'server')) {
+        if (resumedAfterPressure) continue;
+        resumedAfterPressure = startHeld(t.id, null, 'Starting on this server now that memory pressure has dropped.');
+        continue;
+      }
       if (!d) startHeld(t.id, null, 'Starting on this server: the setting changed or no computer is paired any more.');
       else if (d.where === 'mac') startHeld(t.id, d.reason);
       else if (d.where === 'server') startHeld(t.id, null, `Starting on this server: ${d.reason}.`);
@@ -845,7 +881,7 @@ async function closeOne(taskId: string, person: string | null, peers: Peer[]): P
  *  messages it is made of, in order: each waits on its own for the next turn when no engine read them, so Delete on one
  *  leaves the others (#3371). `note`: Taskdesk's own message, which waits only when no session started (else the next
  *  turn writes it again). */
-type Pushed = { text: string; evIds: string[]; keep?: Pushed[]; note?: boolean };
+type Pushed = HeldPrompt;
 
 /** Messages for a running session. The person's replies go in while the agent works; the CLI acknowledges each one it reads. */
 export class Inbox implements AsyncIterable<SDKUserMessage> {
@@ -1694,10 +1730,10 @@ async function runModelOn(p: Provider, runModel: string | null | undefined, owne
 }
 
 /** `parts`: the waiting messages `text` joins (settleTurn): each waits on its own again when no engine reads them. */
-async function runTurn(task0: Task, text: string, mode: Mode, by: UserBy, askId?: string, redelivered = false, who = ownerName(task0), evIds: string[] = [], explain = false, parts?: Pushed[]) {
+async function runTurn(task0: Task, text: string, mode: Mode, by: UserBy, askId?: string, redelivered = false, who = ownerName(task0), evIds: string[] = [], explain = false, parts?: Pushed[], admission?: { after: Pushed[] }) {
   // Messages queued after a "Send now" one: queued in this turn, right after its first message.
-  const after = explain ? [] : (queuedAfter.get(task0.id) ?? []);
-  if (!explain) queuedAfter.delete(task0.id);
+  const after = admission?.after ?? (explain ? [] : (queuedAfter.get(task0.id) ?? []));
+  if (!explain && !admission) queuedAfter.delete(task0.id);
   // The person closes the computer and this task is moving (closeComputer): the turn waits and starts on the server.
   if (closingTasks.has(task0.id) && !explain) {
     const held = closingHeld.get(task0.id) ?? [];
@@ -1736,8 +1772,9 @@ async function runTurn(task0: Task, text: string, mode: Mode, by: UserBy, askId?
     const along = placing.get(task0.id)?.more;
     if (along) return void along.push({ text, mode, by, askId, who, evIds });
   }
-  if (by === 'person' && !redelivered && !explain && !placeOk.delete(task0.id)) {
-    if (placeStarts.has(task0.id) || task0.placeWait) return holdStart(task0, { text, mode, by, askId, who, evIds });
+  const start = (): Start => ({ text, mode, by, askId, who, evIds, redelivered, explain, parts, after, jobId: runJobs.get(task0.id), runModel: runModels.get(task0.id) });
+  if (placeStarts.has(task0.id) || task0.placeWait) return holdStart(task0, start());
+  if (!admission && by === 'person' && !redelivered && !explain && !placeOk.delete(task0.id)) {
     const more: Start[] = [];
     const attempt = { more };
     placing.set(task0.id, attempt);
@@ -1754,7 +1791,7 @@ async function runTurn(task0: Task, text: string, mode: Mode, by: UserBy, askId?
       askId = more.findLast((m) => m.askId)?.askId ?? askId;
     }
     task0 = getTask(task0.id) ?? task0;
-    if (d?.where === 'wait') return holdStart(task0, { text, mode, by, askId, who, evIds }, d.reason);
+    if (d?.where === 'wait') return holdStart(task0, start(), serverMemoryWait(task0) ? MEMORY_WAIT : d.reason);
     if (d?.where === 'mac') task0 = moveToMac(task0.id, d.reason) ?? task0;
   }
   // Another turn may have started while we awaited `untilRewound` or `placeDecision`: hand the message to it instead
@@ -1765,6 +1802,9 @@ async function runTurn(task0: Task, text: string, mode: Mode, by: UserBy, askId?
     for (const p of after) active.inbox.push(p.text, p.evIds);
     return;
   }
+  // The person's Mac has been away longer than the grace: the turn runs on the server (the handover below).
+  if (failOverAllowed(task0) && !macConnected(task0.owner ?? null) && macFailoverIn(macAwayFor(task0.owner ?? null)) === 0) task0 = moveToServer(task0.id) ?? task0;
+  if (!admission && serverMemoryWait(task0)) return holdStart(task0, start(), MEMORY_WAIT);
   let task = task0;
   const run: Run = {
     abort: new AbortController(),
@@ -1824,8 +1864,6 @@ async function runTurn(task0: Task, text: string, mode: Mode, by: UserBy, askId?
   if (kept.length) updateTask(task.id, { notes: [] });
   // A system message (a scheduled run, a reminder) answers no card: the agent hears which card still waits.
   const open = !command && (answers || (by === 'system' && !text.includes(STILL_OPEN))) ? stillOpen(task.id) : '';
-  // The person's Mac has been away longer than the grace: the turn runs on the server (the handover below).
-  if (failOverAllowed(task) && !macConnected(task.owner ?? null) && macFailoverIn(macAwayFor(task.owner ?? null)) === 0) task = moveToServer(task.id) ?? task;
   const keptText = kept.map((n) => `\n\n${n}`).join('');
   let message = task.incognito ? text : text + note + open + keptText;
   // What the agent reads of this turn without the cards still open (those are told again in every turn): kept when no
