@@ -511,12 +511,12 @@ struct ApprovalPrompt: View {
                         Text(f.kind.uppercased()).font(.caption.weight(.bold)).tracking(0.8).foregroundStyle(Palette.inkFaint)
                         if let big = f.big, !big.isEmpty { Text(big).font(.system(size: 40, weight: .bold).monospacedDigit()) }
                         Text(f.headline).font(f.big == nil ? .title2.weight(.bold) : .headline).multilineTextAlignment(.center)
-                            .lineLimit(a.isMac ? 6 : 3).fontDesign(a.isMac ? .monospaced : .default)
+                            .lineLimit(3)
                         ForEach(Array(f.lines.enumerated()), id: \.offset) { _, l in
                             Text(l).font(.subheadline).foregroundStyle(Palette.inkMuted).multilineTextAlignment(.center)
                         }
                     }
-                    Text(f.reason).font(.body).multilineTextAlignment(.center).frame(maxWidth: .infinity)
+                    Text(f.reason).font(a.isMac ? .system(.subheadline, design: .monospaced) : .body).lineLimit(a.isMac ? 8 : nil).multilineTextAlignment(.center).frame(maxWidth: .infinity)
                         .padding(12).background(Palette.bubble, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
                     VStack(spacing: 0) {
                         ForEach(Array(f.rows.enumerated()), id: \.offset) { n, row in
