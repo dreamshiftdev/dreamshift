@@ -19,7 +19,7 @@ import { archivePage, archiveQuery, listOf, slimTask } from './tasklist.ts';
 import { can } from './authz.ts';
 import { LOCAL_CTX, byAgent, type Ctx } from './ctx.ts';
 import { getPerson, isMultiplayer, listPeople, personByLogin } from './people.ts';
-import { PREVIEW_PREFIX, servePreview } from './preview.ts';
+import { PREVIEW_PREFIX, previewAccess, servePreview } from './preview.ts';
 import { AVATAR_PATH, serveAvatar } from './avatars.ts';
 import { isServer } from './mode.ts';
 import { meshConfig } from './mesh.ts';
@@ -329,7 +329,7 @@ export function slimEvents(list: ChatEvent[]) {
   });
 }
 
-const TASK_ACTIONS = new Set(['reply', 'react', 'send-now', 'cancel-queued', 'explain', 'next', 'todo', 'archive', 'unarchive', 'stop', 'resume', 'start-now', 'compact', 'clear', 'remind', 'unremind', 'place', 'card-command', 'stack-pick', 'stack-undo', 'stack-ask',
+const TASK_ACTIONS = new Set(['reply', 'react', 'send-now', 'cancel-queued', 'explain', 'next', 'todo', 'archive', 'unarchive', 'stop', 'resume', 'start-now', 'compact', 'clear', 'remind', 'unremind', 'place', 'card-command', 'stack-pick', 'stack-undo', 'stack-close', 'stack-ask',
   // A Bot from the phone (docs/bots.md): its settings and End Bot, a rename, and its routines (pause, resume, run now).
   'bot', 'rename', 'pause-job', 'resume-job', 'run-job',
   // Take a Bot over that its owner offered to the person, or say no (handover.ts checks it is their own click; the
@@ -431,6 +431,16 @@ export function allowed(method: string, parts: string[]): boolean {
   if (parts[1] === 'accounts' && parts.length === 4 && parts[2] !== 'add' && ['check', 'cap', 'sharing', 'delete'].includes(parts[3])) return method === 'POST';
   // A provider's account sharing on a shared server (Codex or Antigravity accounts of its people): a signed-in admin only.
   if (parts[1] === 'providers' && parts.length === 4 && parts[3] === 'sharing') return method === 'POST';
+  // Settings › AI providers, a provider's menu and Add provider as on the web (ModelsPage.tsx, ProviderWizard.tsx): the
+  // add list (GET /api/providers/catalog), one provider's live status, Edit (POST /api/providers/<id>) and Remove (an
+  // admin only on a shared server, routes/accounts.ts `editsProviders`), the person's account email, which shared
+  // account their tasks use first, and the sign-in of Codex or Antigravity without a terminal: start it, follow its page
+  // and one-time code, and send the code Google shows (providersignin.ts; only the person who started it).
+  if (parts[1] === 'providers' && parts.length === 3) return parts[2] === 'catalog' ? method === 'GET' : method === 'POST';
+  if (parts[1] === 'providers' && parts.length === 4 && parts[3] === 'status') return method === 'GET';
+  if (parts[1] === 'providers' && parts.length === 4 && ['delete', 'email', 'login', 'account-order'].includes(parts[3])) return method === 'POST';
+  if (parts[1] === 'providers' && parts.length === 5 && parts[3] === 'login') return method === 'GET';
+  if (parts[1] === 'providers' && parts.length === 6 && parts[3] === 'login' && parts[5] === 'code') return method === 'POST';
   // Adding a Claude account (or signing one in again) from the phone, as on the web's Team page: start the sign-in,
   // ask for its state, send the code Claude's page shows, cancel. On a shared server and on a single computer
   // (accounts.ts startAddAccount, startAddAccountLocal); the routes check who may add or manage.
@@ -809,11 +819,8 @@ export function mobileHandler(api: ApiHandler, media: Handler, whois: Whois = ta
       void previewCtx(req, whois).then((ctx) => {
         if (!ctx) return json(res, 404, { error: 'Not found' });
         // Another person's task (or their WhatsApp chat) answers like a missing token: nothing to probe.
-        servePreview(req, res, url, (root) => {
-          if (ctx === 'token' || ctx.person === null) return true;
-          const t = getTask(root.task);
-          return !!t && can(ctx, t, 'read');
-        });
+        // No login known (loopback, no whois): the token alone shows only what the agent opened, never the folder.
+        servePreview(req, res, url, (root) => (ctx === 'token' ? 'opened' : ctx.person === null ? true : previewAccess(ctx, root)));
       });
       return;
     }

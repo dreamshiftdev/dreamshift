@@ -140,6 +140,7 @@ export const DE_MESSENGERS: Record<string, string> = {
   "Transcribe a failed voice message again": "Fehlgeschlagene Sprachnachricht erneut transkribieren",
   "Cancel the transcription of a voice message": "Transkription einer Sprachnachricht abbrechen",
   "Pick an option, next step or command": "Option, nächsten Schritt oder Befehl wählen",
+  "Take the recommended option or next step (the ticked ones, if any)": "Die empfohlene Option oder den nächsten Schritt nehmen (die angekreuzten, falls welche)",
   "Tick several, then send them": "Mehrere ankreuzen, dann senden",
   "Ask the agent to explain an option": "Den Agenten bitten, eine Option zu erklären",
   "After a decision: open the next task that needs you": "Nach einer Entscheidung: die nächste Aufgabe öffnen, die dich braucht",

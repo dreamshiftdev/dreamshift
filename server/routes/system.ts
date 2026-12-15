@@ -31,7 +31,8 @@ import { awakeStatus, sudoersReady } from '../awake.ts';
 import { systemStatus, type SystemStatus } from '../system.ts';
 import { computerDir, loadHistory } from '../loadhistory.ts';
 import { macStatusOf } from '../macchannel.ts';
-import { MODE, caps, hubName, isServer } from '../mode.ts';
+import { MODE, caps, isServer } from '../mode.ts';
+import { serverLabel } from '../servername.ts';
 import { linkedServer, privateMode } from '../private.ts';
 import { uiCaps } from '../caps.ts';
 import { mobileListening } from '../mobile.ts';
@@ -158,7 +159,7 @@ export function setupBase(ctx: Ctx) {
     return {
       name: userName(), claude: true, login: DEMO_LOGIN, chrome: caps.chromeLocal, extension: caps.chromeLocal,
       profiles: caps.chromeLocal ? [{ name: 'Work', email: 'alex@example.com', extension: true }] : [],
-      folders: 12, connections: DEMO_CONNECTIONS, kit: false, walkthrough: true, root: ROOT, mode: MODE, hub: hubName(), private: privateMode(), incognito: false, whatsapp: false, caps: capsFor(ctx),
+      folders: 12, connections: DEMO_CONNECTIONS, kit: false, walkthrough: true, root: ROOT, mode: MODE, hub: serverLabel(getSettings().language), private: privateMode(), incognito: false, whatsapp: false, caps: capsFor(ctx),
     };
   const claude = claudeInstalled();
   const profiles = chromeProfiles();
@@ -176,8 +177,8 @@ export function setupBase(ctx: Ctx) {
     root: ROOT,
     /** 'mac' or 'server' (TASKDESK_MODE): the app hides what only works on a Mac. */
     mode: MODE,
-    /** The machine's name: "This Mac", or the server's hostname. */
-    hub: hubName(),
+    /** The machine's name: "This computer", or the server's "Server by <name>" in the person's language (servername.ts). */
+    hub: serverLabel(getSettings().language),
     /** The Mac's own Taskdesk while a server is set up: private sessions, cut off from the server (private.ts). */
     private: privateMode(),
     /** This server can run incognito tasks (incognito.ts): New task shows the switch. */

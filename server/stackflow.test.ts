@@ -166,3 +166,31 @@ test('status for a card of an older open stack reaches that stack after a fresh 
   assert.ok(!r.error, r.text);
   assert.equal(flow.stacksOf(t.id)[0].cards.find((c) => c.id === 'pr-1')!.state, 'running');
 });
+
+test('closeStack closes a stack without deciding the rest, clears asking, and can reopen on Undo', () => {
+  const t = store.createTask({ prompt: 'p', cwd: '/tmp', model: 'm' });
+  flow.changeStack(t.id, { title: 'Round', add: cards });
+  const st = flow.currentStack(t.id)!;
+  assert.equal(store.getTask(t.id)!.asking, true);
+  assert.equal(flow.stackWaitsIn(t.id), true);
+
+  const closed = flow.closeStack(t.id, st.id, 'Tim');
+  assert.deepEqual(closed, { ok: true });
+  assert.equal(flow.stackWaitsIn(t.id), false);
+  assert.deepEqual(flow.stackUnfinished(t.id), []);
+  assert.equal(store.getTask(t.id)!.asking, false);
+  assert.equal(flow.stacksOf(t.id)[0].closed, 'Closed by Tim');
+
+  // Idempotent close
+  assert.deepEqual(flow.closeStack(t.id, st.id, 'Tim'), { ok: true, already: true });
+
+  // Undo reopens it
+  const reopened = flow.closeStack(t.id, st.id, 'Tim', true);
+  assert.deepEqual(reopened, { ok: true, reopened: true });
+  assert.equal(flow.stackWaitsIn(t.id), true);
+  assert.equal(store.getTask(t.id)!.asking, true);
+  assert.equal(flow.stacksOf(t.id)[0].closed, undefined);
+
+  // Unknown stack returns 404
+  assert.equal(flow.closeStack(t.id, 'missing', 'Tim').ok, false);
+});

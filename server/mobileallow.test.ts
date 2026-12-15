@@ -146,12 +146,34 @@ test('the phone reads providers, adds one (the route lets only an admin add more
   // mode run) takes keys only in its env file, so there it stays off the phone.
   assert.equal(ok('POST', '/api/providers/openrouter/key'), process.env.TASKDESK_MODE !== 'server');
   for (const [m, p] of [
-    ['POST', '/api/providers/openrouter'],
-    ['POST', '/api/providers/openrouter/delete'],
-    ['POST', '/api/providers/antigravity/login'],
     ['POST', '/api/providers/openrouter/refresh'],
     ['GET', '/api/providers/openrouter/open-models'],
+    ['POST', '/api/providers/openrouter/authorize'],
+    ['POST', '/api/providers/catalog'],
+    ['GET', '/api/providers/openrouter/delete'],
+    ['GET', '/api/providers/codex/login'],
+    ['POST', '/api/providers/codex/login/t1'],
+    ['GET', '/api/providers/codex/login/t1/code'],
+    ['POST', '/api/providers/codex/login/t1/other'],
+    ['POST', '/api/providers/codex/login/t1/code/x'],
+    ['POST', '/api/providers/codex/status'],
   ] as const) assert.equal(ok(m, p), false, `${m} ${p}`);
+});
+
+test("the phone uses a provider's menu and Add provider as the web: the list, edit, remove, email, order, sign-in", () => {
+  // The routes decide who may: Edit and Remove an admin only on a shared server (routes/accounts.ts editsProviders).
+  for (const [m, p] of [
+    ['GET', '/api/providers/catalog'],
+    ['GET', '/api/providers/codex/status'],
+    ['POST', '/api/providers/openrouter'],
+    ['POST', '/api/providers/openrouter/delete'],
+    ['POST', '/api/providers/codex/email'],
+    ['POST', '/api/providers/codex/account-order'],
+    // Codex or Antigravity without a terminal: start it, follow its page and code, send the code Google shows.
+    ['POST', '/api/providers/antigravity/login'],
+    ['GET', '/api/providers/antigravity/login/t1'],
+    ['POST', '/api/providers/antigravity/login/t1/code'],
+  ] as const) assert.equal(ok(m, p), true, `${m} ${p}`);
 });
 
 test('the phone reads the models and sets the model of a task, nothing more', () => {

@@ -1,7 +1,7 @@
 // Instant UI: an action changes the task on screen at once; the service gets it in the background.
 // The local change stays on top of the service's list until the service shows it (or after 15 s, or when the call fails).
 import { createContext, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { isViewOnly, VIEW_ONLY, type ChatEvent, type Task, type VoiceMeta } from "./api.ts";
+import { isViewOnly, sendKey, VIEW_ONLY, type ChatEvent, type Task, type VoiceMeta } from "./api.ts";
 import { chatOf, useChats } from "./eventstore.ts";
 import { afterPrevious } from "./sendorder.ts";
 import { isMultiplayer, myId } from "./team.ts";
@@ -150,7 +150,8 @@ export const TaskActions = createContext<{ stop: (t: Task) => unknown; resume: (
 
 /** A change to one event, shown until the service's copy of that event changes (or after KEEP_MS). */
 type LocalPatch = { patch: Record<string, unknown>; base: string; at: number; seq: number };
-type LocalMsg = PendingMsg & { call: () => Promise<unknown> };
+// `key`: the send's Idempotency-Key, made once: Retry sends the same, so a send that did arrive is not done twice.
+type LocalMsg = PendingMsg & { call: (key: string) => Promise<unknown>; key: string };
 type LocalChat = { msgs: LocalMsg[]; patches: Record<string, LocalPatch> };
 
 /** Thrown by `send` when the message stays in the chat as "Not sent" (with Retry): the caller keeps no draft of it. */
@@ -294,8 +295,8 @@ export function useOptimisticEvents(watch: readonly string[], keep?: (taskId: st
   const stillLocal = (taskId: string, id: string) => !!localRef.current[taskId]?.msgs.some((m) => m.ev.id === id);
 
   /** Run one try of a local message's call, in the task's order; settles its state. */
-  const attempt = useCallback(async <T,>(taskId: string, id: string, call: () => Promise<T>): Promise<T> => {
-    const run = afterPrevious(chains.current.get(taskId), call);
+  const attempt = useCallback(async <T,>(taskId: string, id: string, call: (key: string) => Promise<T>, key: string): Promise<T> => {
+    const run = afterPrevious(chains.current.get(taskId), () => call(key));
     chains.current.set(taskId, run);
     void run.then(
       () => chains.current.get(taskId) === run && chains.current.delete(taskId),
@@ -321,35 +322,37 @@ export function useOptimisticEvents(watch: readonly string[], keep?: (taskId: st
   /** Show the message (and the card as answered) now, send it in the background. A send that did not get through
    *  stays as "Not sent" (throws KeptUnsent); a refusal takes the message and the answer back and throws. */
   const send = useCallback(
-    async <T,>(taskId: string, text: string, mode: "wait" | "continue", askId: string | undefined, call: () => Promise<T>, voice?: VoiceMeta): Promise<T> => {
+    async <T,>(taskId: string, text: string, mode: "wait" | "continue", askId: string | undefined, call: (key: string) => Promise<T>, voice?: VoiceMeta): Promise<T> => {
       if (isViewOnly()) throw new Error(VIEW_ONLY);
       const id = `local-${++seq.current}`;
-      const withAnswer = askId ? () => patch(taskId, askId, { answered: true }, call) : call;
+      const key = sendKey();
+      const withAnswer = askId ? (k: string) => patch(taskId, askId, { answered: true }, () => call(k)) : call;
       const msg: LocalMsg = {
         ev: localMessage(id, text, mode, voice, isMultiplayer() ? myId() : null),
         seen: new Set((chatOf(taskId) ?? []).map((e) => e.id)),
         state: "sending",
         at: Date.now(),
         call: withAnswer,
+        key,
       };
       setLocal((all) => {
         const l = all[taskId] ?? { msgs: [], patches: {} };
         return { ...all, [taskId]: { ...l, msgs: [...l.msgs, msg] } };
       });
       localRef.current = { ...localRef.current, [taskId]: { ...(localRef.current[taskId] ?? { msgs: [], patches: {} }), msgs: [...(localRef.current[taskId]?.msgs ?? []), msg] } };
-      return attempt(taskId, id, withAnswer);
+      return attempt(taskId, id, withAnswer, key);
     },
     [patch, attempt],
   );
 
-  /** Retry on a "Not sent" message: the same call again. */
+  /** Retry on a "Not sent" message: the same call again, with the same Idempotency-Key. */
   const retry = useCallback(
     async (taskId: string, id: string) => {
       if (isViewOnly()) throw new Error(VIEW_ONLY);
       const m = localRef.current[taskId]?.msgs.find((x) => x.ev.id === id);
       if (!m || m.state !== "failed") return;
       setState(taskId, id, "sending");
-      await attempt(taskId, id, m.call);
+      await attempt(taskId, id, m.call, m.key);
     },
     [attempt],
   );

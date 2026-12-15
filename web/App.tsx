@@ -45,7 +45,7 @@ import { SoundPick } from "./SoundPick.tsx";
 import { agentCommandAllowed, agentTarget, openOnRaise } from "./stayput.ts";
 import { clearShown, ensureWebPush, onWebPushOpen } from "./webpush.ts";
 import { PROJECT_SETTINGS, ProjectPage } from "./ProjectPage.tsx";
-import { type Draft, readWaiting, saveWaiting } from "./newdraft.ts";
+import { type Draft, notStarted, readWaiting, rescueStart, saveWaiting } from "./newdraft.ts";
 import { NEW_TASK_FOCUS, NewSession, newTaskId, openRepeat, type NewTask } from "./NewSession.tsx";
 import { cancelableVoice, retryableVoice, type Recording } from "./voice.ts";
 import { joinSaid, type Dictated } from "./voicetext.ts";
@@ -54,7 +54,7 @@ import { ROW_WORD_TEXT, rowKind, rowMark, rowMarkLabel, rowWord } from "./rowsta
 import { BotFace } from "./BotFace.tsx";
 import { ago, duration, folderName } from "./md.tsx";
 import { splitIssueKey } from "./issuekey.ts";
-import { cronText, Panel, schedTitle } from "./Panel.tsx";
+import { cronText, nextRunText, Panel, schedTitle } from "./Panel.tsx";
 import { Connectors } from "./Connectors.tsx";
 import { PlacesDialog } from "./Places.tsx";
 import { APP_LINK, LINK_EVENT, PREVIEW_LINK, linkChoice, linksInServerBrowser, localhostIsMac, openExternal, openLinkAs, previewable, safeHref, serverBrowserUrl, forgetLinkChoice } from "./links.ts";
@@ -314,6 +314,17 @@ const nextRun = (t: Task) =>
   t.workflow?.jobs.length
     ? Math.min(...t.workflow.jobs.map((j) => j.nextRunAt))
     : null;
+/** A Scheduled row's next run, short: "in 25 min", "14:30" today, "Tue 09:00" this week, else "Dec 22". */
+function runAtShort(at: number, now: number) {
+  const left = at - now;
+  if (left <= 60_000) return tr("now");
+  if (left < 3600_000) return tr("in {n} min", { n: Math.floor(left / 60_000) });
+  const d = new Date(at);
+  const time = d.toLocaleTimeString(uiLocale() ?? [], { hour: "2-digit", minute: "2-digit", hour12: false });
+  if (d.toDateString() === new Date(now).toDateString()) return time;
+  if (left < 6 * 86400_000) return `${d.toLocaleDateString(uiLocale() ?? [], { weekday: "short" })} ${time}`;
+  return d.toLocaleDateString(uiLocale() ?? [], { day: "numeric", month: "short" });
+}
 /** One word for a row's state (the sidebar's status dot, chip or edge bar). */
 /** How long a working task's turn has run (like T3 Code's timer): ticks once a second, only on rows that work. */
 function RowTimer({ since }: { since: number }) {
@@ -383,6 +394,9 @@ function ChatLogo({ id }: { id: "whatsapp" | "telegram" | "slack" | "discord" | 
     </span>
   );
 }
+
+/** The project of Taskdesk's fixed Bots in the sidebar's Bots view (an id, kept in English like All Bots' group). */
+const PERSONAL_PROJECT = "Personal"; // i18n-ignore: an id, shown with tr()
 
 export function App() {
   const [serverTasks, setTasks] = useState<Task[]>([]);
@@ -605,6 +619,11 @@ export function App() {
   // A late failure or Undo must not write over the next task's draft.
   const [waiting, setWaiting] = useState(readWaiting);
   useEffect(() => saveWaiting(waiting), [waiting]);
+  // A start whose answer got lost but that did start shows in the list: its draft waits no more (#2973).
+  useEffect(() => setWaiting((list) => notStarted(list, (id) => serverTasks.some((t) => t.id === id))), [serverTasks]);
+  // Starts not through yet (their project): a reload now puts the text back under New task, not under a task that
+  // may never exist (keepDraft, #2976).
+  const starting = useRef(new Map<string, string | null>());
   const takeDraft = useCallback((draft: Draft) => {
     setWaiting((list) => list.filter((d) => d !== draft));
   }, []);
@@ -1848,8 +1867,10 @@ export function App() {
       openOnSelect.current = t.id;
       setSelected(t.id);
       noteSent();
-      const bringBack = (error?: string, pickedFolder?: string) => {
-        if (text) setWaiting((list) => [...list, { text, project: project ?? null, folder: pickedFolder, error }]);
+      starting.current.set(t.id, project ?? null);
+      // `id`: the start may have gone through (its answer got lost): Start again sends the same id (#2973).
+      const bringBack = (error?: string, pickedFolder?: string, id?: string) => {
+        if (text) setWaiting((list) => [...list, { text, project: project ?? null, folder: pickedFolder, error, ...(id ? { id } : {}) }]);
         else if (error) flash(error); // Voice only: there are no words to recover.
         setCreating(true);
       };
@@ -1865,11 +1886,25 @@ export function App() {
         if (text.trim()) bringBack();
       });
       made = sendNow(t.id, text, "continue", undefined, () => addNow(t, create), voice);
-      made.catch((e: Error) => {
-        // Failed: the task goes, the draft comes back in the composer with the error (no "Not sent" bubble left behind).
-        if (e instanceof KeptUnsent) forgetUnsent(t.id);
-        bringBack(e.message, folder);
-      });
+      made.then(
+        () => starting.current.delete(t.id),
+        async (e: Error) => {
+          starting.current.delete(t.id);
+          // Failed: the task goes, the draft comes back in the composer with the error (no "Not sent" bubble left behind).
+          if (e instanceof KeptUnsent) {
+            forgetUnsent(t.id);
+            return bringBack(e.message, folder, t.id);
+          }
+          // Refused, but a start of the same id went through before (Start again after a lost answer, with other
+          // text or files): that task is the one, never a second.
+          const there = await api.task(t.id).catch(() => null);
+          if (there?.id === t.id) {
+            setTasks((l) => (l.some((x) => x.id === t.id) ? l : [there, ...l]));
+            return;
+          }
+          bringBack(e.message, folder);
+        },
+      );
       return made;
     },
     [sendNow, addNow, forgetUnsent, flash],
@@ -3037,14 +3072,28 @@ export function App() {
   const botPool = mp && who === "mine" ? myBots : bots;
   const activeBotTasks = useMemo(() => {
     const byId = new Map(tasks.map((t) => [t.id, t]));
-    const fromStats = botPool.map((b) => byId.get(b.id)).filter((x): x is Task => !!x && !x.channel && !isEndedBot(x));
+    const fromStats = botPool.map((b) => byId.get(b.id)).filter((x): x is Task => !!x && !x.channel);
     const seen = new Set(fromStats.map((t) => t.id));
-    const extra = filterTasks(tasks, who).filter((t) => !!t.bot && !t.channel && !isEndedBot(t) && !seen.has(t.id));
+    // A Bot the live list does not have yet (just hired or unarchived); an archived one there is an ended Bot (archivedBots).
+    const extra = filterTasks(tasks, who).filter((t) => !!t.bot && !t.channel && t.status !== "archived" && !seen.has(t.id));
     return [...fromStats, ...extra];
   }, [botPool, tasks, who]);
+  // Taskdesk's fixed Bots (the Personal Assistant, the Inbox manager): their chats are not in the lists (`tasks`), so the
+  // Bots view takes them from all tasks, with the name and face All Bots shows; they lead the Personal project.
+  const fixedBotTasks = useMemo(() => {
+    const byId = new Map(tasksAll.map((t) => [t.id, t]));
+    return bots
+      .filter((b) => b.channel)
+      .sort((a, b) => (a.channel === "whatsapp" ? -1 : 0) - (b.channel === "whatsapp" ? -1 : 0))
+      .flatMap((b) => {
+        const t = byId.get(b.id);
+        return t && t.status !== "archived" ? [{ ...t, bot: { ...b.bot, company: PERSONAL_PROJECT, unit: "" } }] : [];
+      });
+  }, [bots, tasksAll]);
+  // Ended Bots: the same rule and the same people as All Bots' "Ended Bots" (web/botlist.ts), so both list the same.
   const archivedBotTasks = useMemo(
-    () => filterTasks(tasks, who).filter((t) => !t.channel && isEndedBot(t)),
-    [tasks, who],
+    () => archivedBots(tasks, botPool, mp && who === "mine" ? myBot : undefined),
+    [tasks, botPool, mp, who],
   );
   const botsNeedCount = activeBotTasks.filter((t) => needsYou(t)).length;
   const botsMode = phone ? phoneTab === "bots" : sideMode === "bots";
@@ -3653,6 +3702,14 @@ export function App() {
   const keepDraft = useCallback((taskId: string, text?: string) => {
     const t = text?.trim();
     if (!t) return;
+    if (starting.current.has(taskId)) {
+      // A start still on its way (the page goes): under New task, with its id. Written now, the page may not draw again.
+      const project = starting.current.get(taskId) ?? null;
+      const d: Draft = { text: t, project, id: taskId };
+      saveWaiting(rescueStart(readWaiting(), d));
+      setWaiting((list) => rescueStart(list, d));
+      return;
+    }
     try {
       const k = `draft:${taskId}`;
       const now = localStorage.getItem(k)?.trim();
@@ -3962,7 +4019,7 @@ export function App() {
       }
       decided(task, step.kind === "new" ? tr("New task started") : tr("Sent"), false);
       // A step for this task shows as my message at once (the service sends its reply or label, routes/tasks.ts).
-      const call = () => api.next(task.id, index, note);
+      const call = (key?: string) => api.next(task.id, index, note, key);
       await mutate(task.id, step.kind === "new" ? {} : patches.reply("continue"), () =>
         step.kind === "new" ? call() : sendNow(task.id, withNote(step.reply?.trim() || step.label, note), "continue", undefined, call),
       ).catch((e) => {
@@ -4022,7 +4079,7 @@ export function App() {
       // Files still uploading: the typed text shows now, the reply with the file list goes when they are up.
       recordSent(task.id, text, card?.kind === "ask" ? `Answered “${card.question.slice(0, 40)}”` : "Sent a message");
       const p = mutate(task.id, patches.reply(mode), () =>
-        sendNow(task.id, text, mode, askId, async () => api.reply(task.id, full ? await full() : text, mode, askId)),
+        sendNow(task.id, text, mode, askId, async (key) => api.reply(task.id, full ? await full() : text, mode, askId, undefined, key)),
       );
       noteSent();
       if (mode === "continue" && task.status === "input") decided(task, tr("Sent"), false, false, true);
@@ -4058,13 +4115,13 @@ export function App() {
           text,
           mode,
           askId,
-          async () => {
+          async (key) => {
             const typed = full ? await full() : text;
             const rec = await take.rec;
-            if (rec) return api.replyVoice(id, typed, mode, askId, rec, true);
+            if (rec) return api.replyVoice(id, typed, mode, askId, rec, true, key);
             const all = joinSaid(typed, await take.text());
             if (!all) throw new Error(tr("Nothing heard"));
-            return api.reply(id, all, mode, askId);
+            return api.reply(id, all, mode, askId, undefined, key);
           },
           { id: "local", seconds: take.seconds, state: "pending", asText: true },
         ),
@@ -4088,7 +4145,7 @@ export function App() {
       decided(task, tr("Sent"), false);
       recordSent(task.id, text, `Picked “${reply.slice(0, 40)}”`);
       void mutate(task.id, patches.reply("continue"), () =>
-        sendNow(task.id, text, "continue", askId, () => api.reply(task.id, reply, "continue", askId, note)),
+        sendNow(task.id, text, "continue", askId, (key) => api.reply(task.id, reply, "continue", askId, note, key)),
       ).catch((e) => {
         if (e instanceof KeptUnsent) return;
         keepDraft(task.id, note);
@@ -7386,7 +7443,11 @@ export function App() {
         );
         return b || schedStrip || tabs ? (
           <>
-            {b && <BotTiles b={b} now={now} onSettings={() => (b.channel === "inbox" ? openInboxChannels() : b.channel ? setSettings(assistantSection()) : setBotEdit(task.id))} />}
+            {b && (
+              <div className="bot-tiles-wrap">
+                <BotTiles b={b} now={now} onSettings={() => (b.channel === "inbox" ? openInboxChannels() : b.channel ? setSettings(assistantSection()) : setBotEdit(task.id))} />
+              </div>
+            )}
             {schedStrip}
             {tabs}
           </>
@@ -7663,7 +7724,7 @@ export function App() {
     return () => window.removeEventListener(SLASH_RUN, on);
   }, []);
   // One sidebar row: the main list and the folded sections use the same layout.
-  const rowFor = (t: Task, head: string | null, drawer = false, botProject?: string) => {
+  const rowFor = (t: Task, head: string | null, drawer = false, botProject?: string, drawerId?: string) => {
       const v = viewOf(t, now);
       const run = nextRun(t);
       const theirs = mp && !isMine(t);
@@ -7672,7 +7733,7 @@ export function App() {
       const face = t.bot?.face?.trim();
       // A Bot's row always carries the Bot's name (its tasks' own titles change with each wake-up).
       const title = t.bot?.name?.trim() || (face && shown.title.startsWith(face) ? shown.title.slice(face.length).trim() : shown.title);
-      const botDrag = !drawer && botsMode && !!t.bot && !isEndedBot(t);
+      const botDrag = !drawer && botsMode && !!t.bot && !t.channel && !isEndedBot(t);
       const rowDrop = botDrag && botDrop?.kind === "row" && botDrop.id === t.id ? ` drop-${botDrop.pos}` : "";
       return (
         <Fragment key={t.id}>
@@ -7774,7 +7835,7 @@ export function App() {
               );
             })()}
           </span>
-          {mp && who === "all" && t.owner && (
+          {mp && who === "all" && t.owner && (!botsMode || theirs) && (
             <span className="srow-col srow-own">
               <Avatar person={t.owner} size={18} title={theirs ? personName(t.owner) : tr("You")} />
             </span>
@@ -7806,6 +7867,13 @@ export function App() {
             >
               <I.clock />
               {shortIn(t.remindAt - now)}
+            </span>
+          )}
+          {drawer && drawerId === "workflows" && nextRun(t) !== null && Number.isFinite(nextRun(t)) && (
+            // A Scheduled row shows when it runs next (the soonest of its jobs).
+            <span className="srow-when srow-when-run" data-tip={tr("Next run {when}", { when: nextRunText(nextRun(t)!, now) })}>
+              <I.clock />
+              {runAtShort(nextRun(t)!, now)}
             </span>
           )}
           {((!t.bot && t.status === "archived") || isEndedBot(t)) && !t.channel && !(drawer && !t.bot && t.workflow?.jobs.length) && (
@@ -8297,7 +8365,7 @@ export function App() {
               <div />
             </div>
           ) : botsMode && !query.trim() ? (
-            activeBotTasks.length === 0 ? (
+            activeBotTasks.length + fixedBotTasks.length === 0 ? (
               <Empty className="side-empty">
                 {tr("No active Bots yet.")}
               </Empty>
@@ -8312,7 +8380,7 @@ export function App() {
                 const pinnedBots = sortedActiveBots.filter((t) => isPinned(t, pinWho()));
                 const restBots = sortedActiveBots.filter((t) => !isPinned(t, pinWho()));
                 // One list: every Bot, pinned first, no folders.
-                if (botSort === "list") return <>{[...pinnedBots, ...restBots].map((t) => rowFor(t, null, false, botPathOf(t)))}</>;
+                if (botSort === "list") return <>{[...pinnedBots, ...fixedBotTasks, ...restBots].map((t) => rowFor(t, null, false, botPathOf(t)))}</>;
                 // One folder tree: projects (bot.company), their subfolders (bot.unit), Bots in each.
                 type BotFolder = { path: string; name: string; rows: Task[]; kids: BotFolder[] };
                 const nodes = new Map<string, BotFolder>();
@@ -8325,17 +8393,18 @@ export function App() {
                   if (parts.length > 1) nodeFor(parts.slice(0, -1).join(" / ")).kids.push(n);
                   return n;
                 };
-                for (const t of restBots) nodeFor(botPathOf(t)).rows.push(t);
+                for (const t of [...fixedBotTasks, ...restBots]) nodeFor(botPathOf(t)).rows.push(t);
                 for (const f of botFolders) if (nodes.has(f.split(" / ")[0])) nodeFor(f);
                 const projOrder = [
+                  ...(nodes.has(PERSONAL_PROJECT) && !sidebarSort.projects.some((p) => p.name === PERSONAL_PROJECT) ? [PERSONAL_PROJECT] : []),
                   ...sidebarSort.projects.map((p) => p.name).filter((n) => nodes.has(n)),
-                  ...[...nodes.keys()].filter((k) => !k.includes(" / ") && k !== NO_FOLDER && !sidebarSort.projects.some((p) => p.name === k)).sort((a, b) => a.localeCompare(b)),
+                  ...[...nodes.keys()].filter((k) => !k.includes(" / ") && k !== NO_FOLDER && k !== PERSONAL_PROJECT && !sidebarSort.projects.some((p) => p.name === k)).sort((a, b) => a.localeCompare(b)),
                   ...(nodes.has(NO_FOLDER) ? [NO_FOLDER] : []),
                 ];
                 const countOf = (n: BotFolder): number => n.rows.length + n.kids.reduce((a, k) => a + countOf(k), 0);
                 const folderNode = (n: BotFolder, depth: number): ReactNode => {
                   const open = !shutBotProjects.includes(n.path);
-                  const label = n.path === NO_FOLDER ? tr(NO_FOLDER) : n.name;
+                  const label = n.path === NO_FOLDER ? tr(NO_FOLDER) : n.path === PERSONAL_PROJECT ? tr("Personal") : n.name;
                   const isProjDrop = botDrop?.kind === "project" && botDrop.name === n.path;
                   const kids = [...n.kids].sort((a, b) => a.name.localeCompare(b.name));
                   return (
@@ -8588,7 +8657,7 @@ export function App() {
                       <span className="side-drawer-chev"><I.chevron /></span>
                       <span className="side-drawer-label">{tr(g.label)}</span>
                       {g.thin ? (
-                        <span className="side-drawer-n thin">{g.count ?? g.rows.length}</span>
+                        <span className="side-drawer-n">{g.count ?? g.rows.length}</span>
                       ) : (
                         g.rows.length > 0 && <span className="side-drawer-n">{g.rows.length}</span>
                       )}
@@ -8596,7 +8665,7 @@ export function App() {
                     <div className="side-drawer-body" aria-hidden={!open}>
                       <div className="side-drawer-inner">
                         <div className="side-drawer-list">
-                          {g.rows.length === 0 ? <div className="side-drawer-empty">{tr("Nothing here")}</div> : g.rows.map((t) => rowFor(t, null, true))}
+                          {g.rows.length === 0 ? <div className="side-drawer-empty">{tr("Nothing here")}</div> : g.rows.map((t) => rowFor(t, null, true, undefined, g.id))}
                           {open && g.more && archiveNext && !query.trim() && <ArchiveMore key={archiveNext} onMore={() => loadArchive(archiveNext)} />}
                         </div>
                       </div>
@@ -8912,7 +8981,7 @@ export function App() {
           return <TerminalPane key={key} spec={spec} docked hidden={!(panelHere && panelActive === tab && task?.id === id)} onClose={() => closeShell(id, tab)} />;
         })}
         {panelHere && task && !creating && panelVisible.filter((id) => !["preview", "browser", "terminal"].includes(toolOf(id))).map((id) => (
-          <div key={id} className={`rp-pane${toolOf(id) === "chat" ? " rp-chat" : ""}`} hidden={id !== panelActive} role="tabpanel">
+          <div key={`${task.id}:${id}`} className={`rp-pane${toolOf(id) === "chat" ? " rp-chat" : ""}`} hidden={id !== panelActive} role="tabpanel">
             {toolOf(id) === "changes" && <ChangesView taskId={task.id} onOpen={(f) => { const tab = instanceOf(task.id, "files"); openInFiles(instKey(task.id, tab), f); openTool(tab); }} />}
             {toolOf(id) === "files" && <FilesView taskId={task.id} store={instKey(task.id, id)} folder={folderName(task.cwd)} />}
             {toolOf(id) === "chat" && id === panelActive && sideChatPane}
