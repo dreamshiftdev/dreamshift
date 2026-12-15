@@ -52,6 +52,8 @@ export type InboxThread = {
   url?: string;
   summary?: string;
   messages: InboxMessage[];
+  /** List responses only. Full threads have the messages themselves. */
+  searchParticipants?: { from: string; to: string; sent: boolean; received: boolean };
   state: ThreadState;
   draft?: InboxDraft;
   unread?: boolean;
