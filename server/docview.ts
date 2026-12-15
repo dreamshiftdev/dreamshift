@@ -404,7 +404,10 @@ export function formatNumber(v: number, code: string | undefined, date1904 = fal
   const thousands = /[#0],[#0]/.test(bare);
   // "00000" (a zip code), "000.0": the integer part has at least as many digits as the format has 0s before the point.
   const minInt = (/^[^.E]*/i.exec(bare)?.[0].match(/0/g) ?? []).length;
-  const n = Math.abs(v) * (pct ? 100 : 1);
+  // A comma right after the last digit of a part divides by 1,000 each ("#,##0," shows thousands, "0.0,," millions);
+  // a comma between digits only separates thousands.
+  const scale = [...bare.matchAll(/[0#?](,+)(?![0#?,])/g)].reduce((k, m) => k + m[1]!.length, 0);
+  const n = (Math.abs(v) * (pct ? 100 : 1)) / 1000 ** scale;
   let s: string;
   if (sci) {
     // The exponent has as many digits as the format's 0s after E (1.23E+04 for "0.00E+00"); a + shows only with "E+".

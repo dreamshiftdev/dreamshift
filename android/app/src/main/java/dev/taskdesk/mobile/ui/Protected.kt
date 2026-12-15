@@ -145,8 +145,10 @@ private fun ApproveRow(busy: Boolean, enabled: Boolean = true, label: String = t
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun Page(title: String, onBack: () -> Unit, state: LazyListState = rememberLazyListState(), content: LazyListScope.() -> Unit) {
+internal fun Page(title: String, onBack: () -> Unit, state: LazyListState = rememberLazyListState(), onRefresh: (suspend () -> Unit)? = null, content: LazyListScope.() -> Unit) {
     val p = LocalPalette.current
+    val scope = rememberCoroutineScope()
+    var refreshing by remember { mutableStateOf(false) }
     Scaffold(
         containerColor = p.bg,
         topBar = {
@@ -156,7 +158,16 @@ internal fun Page(title: String, onBack: () -> Unit, state: LazyListState = reme
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = p.bg),
             )
         },
-    ) { pad -> LazyColumn(Modifier.padding(pad).fillMaxSize(), state = state, contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = 32.dp), content = content) }
+    ) { pad ->
+        val list = @Composable { mod: Modifier -> LazyColumn(mod.fillMaxSize(), state = state, contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = 32.dp), content = content) }
+        // `onRefresh`: pull down to load the page again (the iPhone's .refreshable).
+        if (onRefresh == null) list(Modifier.padding(pad))
+        else androidx.compose.material3.pulltorefresh.PullToRefreshBox(
+            isRefreshing = refreshing,
+            onRefresh = { scope.launch { refreshing = true; try { onRefresh() } finally { refreshing = false } } },
+            modifier = Modifier.padding(pad).fillMaxSize(),
+        ) { list(Modifier) }
+    }
 }
 
 /**

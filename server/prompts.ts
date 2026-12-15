@@ -253,6 +253,25 @@ export const reloginRunPrompt = (email: string) => `Sign the Claude account ${em
 
 If the Mac is offline, set a reminder (+1h) with a reply to try the sign-in of ${email} again, and end. Number these reminders in their reply, counting the +30m and +1h ones together. The first one after a message that asks you to sign the account in says "Try the sign-in of ${email} again (retry 1 of 3)". When a reminder like that wakes you and the sign-in still does not work, set the next one: retry 2 of 3, then 3 of 3. After retry 3 of 3, set none and say what is in the way (the Mac offline, or "Run on my computer without asking" is off). End with report_done in one line: signed in again, or what failed and why.`;
 
+/** The first message of a person's "Codex re-login" task (requestCodexRelogin in server/relogin.ts). */
+export const codexReloginIntro = (n: string) => `Codex re-login for ${n}. When a task finds ${n}'s Codex (ChatGPT sign-in) signed out, Taskdesk sends this task a run: it signs Codex in again by itself with the device code, in the server browser, with the sign-in code from ${n}'s mailbox. Meanwhile the task goes on with the next provider. ${n} only hears of it when it fails or a code from their own device is needed.`;
+
+/** One Codex re-login run (requestCodexRelogin). Tested end to end by hand: `codex login --device-auth` (no terminal
+ *  needed), auth.openai.com in the server browser (no captcha there), the email code from OpenAI, the
+ *  device page's nine one-character boxes (typing the whole code into the first box loses characters). */
+export const codexReloginRunPrompt = (p: { id: string; name: string; account?: string }) => {
+  const home = p.account ? `$HOME/.codex-accounts/${p.account}` : '$HOME/.codex';
+  return `Sign ${p.name} (Codex, provider \`${p.id}\`) in again with ChatGPT, by yourself. A task found it signed out and already moved on. Do every step yourself; do not ask the person, except for a code from their own device. Never print a code or a token anywhere else, and never put one into a message.
+
+1. Which ChatGPT account: \`CODEX_HOME="${home}" node -e 'const t=require(process.env.CODEX_HOME+"/auth.json").tokens.id_token;console.log(JSON.parse(Buffer.from(t.split(".")[1],"base64url")).email)'\`. No file or no email: it was never signed in here; end with report_done in one line (sign in once in Settings › AI providers).
+2. Start the sign-in in the background: \`CODEX_HOME="${home}" codex login --device-auth > "$HOME/.codex-relogin.out" 2>&1\` (run_in_background; no terminal needed). Read the file: it names https://auth.openai.com/codex/device and a one-time code like \`ABCD-12345\` (it expires in 15 minutes).
+3. In the server browser (a new tab of your own), open https://auth.openai.com/codex/device. If it is signed in to another account, use "Use another account". Set the email in its field and press Continue. If login_list has a login for openai.com with that email, use "Continue with password" and login_fill. Else the page says to check the inbox: search the Gmail connectors you have (the one for that address or domain first) for \`in:anywhere to:<email> from:openai.com\`, newest first (subject "Your temporary ChatGPT login code"; it can take a minute, search again), and enter the code from it.
+4. The page "Use your device code to grant access to Codex CLI" has nine boxes, one character each: fill each box with its own character of the code, without the dash (fill_form with all nine; typing the whole code into the first box loses characters). Press Continue.
+5. The file from step 2 then ends with "Successfully logged in". Check: \`CODEX_HOME="${home}" codex login status\` says logged in, and \`api\` GET /api/providers shows \`${p.id}\` ready. Close your tab and delete $HOME/.codex-relogin.out.
+
+The code expired or the page fails: start again from step 2 once. A code from the person's own device (2FA) is needed: ask_user for it. End with report_done in one line: signed in again, or what failed and why.`;
+};
+
 /** The first message of a person's "Nightly care" task (server/retro.ts, docs/care.md). */
 export const retroIntro = (n: string) => `Nightly care for ${n}. Every night at 03:30 this task keeps ${n}'s Taskdesk healthy: it checks that Taskdesk is up to date and updates it when it is behind, repairs what failed during the day (scheduled jobs, gates, stuck Bots) and reports problems in Taskdesk itself to the Taskdesk project on GitHub (masked, as set in Settings › Maintenance). It also runs the retro: it reads the day's interruptions of ${n}'s tasks (question cards and the answers, corrections after a done card, messages while an agent worked, errors), finds the patterns that repeat and opens "retro:" PRs and proposes memory and rule changes. It also keeps ${n}'s memory right: it saves what the day taught, merges duplicates and removes what is stale (every change can be undone in Settings › Memory). Nothing merges by itself: one card in the morning, ${n} decides. Settings › Maintenance turns parts of it off. Archive only puts this card away; the care goes on.`;
 

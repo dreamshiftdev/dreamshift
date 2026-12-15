@@ -101,6 +101,7 @@ import { Acp, Updates, agyBin, allowPermission, guardedPermission, googleModels,
 import { agentSpec, wrapperMode, antigravityModel, fullAccessCalls, lowReasoningCalls, modelCall, readOnlyCalls, resumeWay, sessionModels, traitCalls, withConfig, withInstructions, type AcpAgentSpec, type AcpCall, type AcpSession } from './acpagents.ts';
 import { acpSpawn, remember } from './acpprobe.ts';
 import { type Provider, KINDS, accountOf, agentKeyEnv, cannotRunText, claudeCannotRun, refusedModel, codexAccountEnv, agyRun, needsKey, providerStatus, providerModels, loginCommandsOf, signedInQuiet, tierModelsFor, claudeEnv, claudeSettings, codexBin, codexCli, elsewhereProblem, engineOf, getProvider, runsElsewhere, listProviders, ownerSession, portableSession, readKey, readKeyFor, readSharedKeyFor, sharedSourceUser } from './providers.ts';
+import { requestCodexRelogin } from './relogin.ts';
 import { LimitBook, byRoom, exhaustedUntil, quotaText, resetsIn, roomOf, sameKindFirst, signedOutError } from './fallback.ts';
 import { looksReady, smallAskProvider, subscriptionOf, subscriptionsFor } from './modelready.ts';
 import {
@@ -2601,6 +2602,16 @@ function codexClient(task: Task, p: Provider, extra: Record<string, unknown> = {
   return { client, metered: !!key };
 }
 
+/** A person's own Codex ChatGPT sign-in ran out: their "Codex re-login" task signs it in again (relogin.ts). Not for an
+ *  API key, a sign-in shared from someone else or an incognito task. */
+function codexRelogin(task: Task) {
+  const p = getProvider(task.provider);
+  if (p.kind !== 'codex' || task.incognito) return;
+  const { owner, key, sharedFrom } = codexAccount(task, p);
+  if (key || sharedFrom) return;
+  requestCodexRelogin({ id: p.id, name: p.name, account: accountOf(p) }, owner?.id ?? null, (id, text) => send(id, text, 'continue', 'system'));
+}
+
 /** Codex without a ChatGPT sign-in or key: OpenAI answers 401 (its exec prints the raw transport errors). */
 export const CODEX_SIGNED_OUT = /401 Unauthorized|Missing bearer or basic authentication|Not logged in/i;
 export const codexSignedOut = (p: Provider, name: string) =>
@@ -3317,7 +3328,9 @@ type AcpFlavor = {
 /** agy acp for this task: as the owner through the run-as wrapper (their own Google sign-in), else as this user. A
  *  turn's agy (`run`) runs under the relay where the server has it: the turn outlives a restart of the service. */
 function agyProcess(task: Task, run: Run | null, unit = unitForTask(task.id)): AcpProc {
-  const args = ['acp', '--dangerously-skip-permissions'];
+  // No --dangerously-skip-permissions: agy then asks before each shell command and file edit (session/request_permission),
+  // and the turn answers through guardedPermission, so the Bot level and the PreToolUse hooks hold for agy too.
+  const args = ['acp'];
   if (task.incognito) return incognitoAgent(task, run, unit, 'agy', args);
   if (isMultiplayer()) {
     const owner = taskOwner(task);
@@ -3400,7 +3413,7 @@ async function remoteAcp(task: Task, place: Place, flavor: AcpFlavor, provider: 
 function agentCommand(task: Task, flavor: AcpFlavor, provider: Provider) {
   const key = { ...sessionZoneEnv(task), ...(agentKeyEnv(provider, task.owner ?? null) ?? {}) };
   const spec = flavor.spec;
-  return spec ? { bin: spec.bin, args: spec.args, env: { ...(spec.env ?? {}), ...key } } : { bin: 'agy', args: ['acp', '--dangerously-skip-permissions'], env: key };
+  return spec ? { bin: spec.bin, args: spec.args, env: { ...(spec.env ?? {}), ...key } } : { bin: 'agy', args: ['acp'], env: key };
 }
 
 /**
@@ -4373,6 +4386,7 @@ async function settleTurn(taskId: string, run: Run) {
   if (!outcome.limit && !outcome.aborted && getProvider(task.provider).kind !== 'claude' && signedOutError(outcome.error)) {
     outcome.limit = { text: outcome.error!, resetsAt: null, signedOut: true };
     outcome.error = null;
+    codexRelogin(task);
   }
   // Another provider refused its key (a custom endpoint, OpenRouter, …): no crash to retry and no Taskdesk bug.
   // Say so at once and where to fix it, like Taskdesk's own agent loop does for a 401/403 (runLoopTurn).

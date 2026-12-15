@@ -111,6 +111,18 @@ test('number formats: dates, times, decimals, thousands, percent, currency', () 
   assert.doesNotThrow(() => formatNumber(1.5, `0.${'0'.repeat(120)}`));
 });
 
+test('number formats: a comma after the last digit shows thousands or millions (a report "in thousands")', () => {
+  // Each comma that ends the digits divides by 1,000; one between digits stays the thousands separator.
+  assert.equal(formatNumber(1234567, '#,##0,'), '1,235');
+  assert.equal(formatNumber(1234567, '#,##0,"K"'), '1,235');
+  assert.equal(formatNumber(1234567, '0.0,,'), '1.2');
+  assert.equal(formatNumber(-1234567, '#,##0.0,,;(#,##0.0,,)'), '(1.2)');
+  assert.equal(formatNumber(987654321, '#,##0,,'), '988');
+  assert.equal(formatNumber(1500, '0,'), '2');
+  assert.equal(formatNumber(1234567, '#,##0'), '1,234,567', 'a comma between digits only separates');
+  assert.equal(formatNumber(1234567, '#,##0.00'), '1,234,567.00');
+});
+
 test('columns, CSV and links', () => {
   assert.equal(colName(0), 'A');
   assert.equal(colName(27), 'AB');

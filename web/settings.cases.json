@@ -64,7 +64,7 @@
         { "label": "Sound when a task needs you", "on": ["web"], "why": "a phone uses its own notification sound" },
         { "label": "Notifications", "on": ["ios", "android"], "why": "push to this phone" }
       ] },
-      { "title": "What reaches this device", "on": ["ios", "android"], "why": "the kinds of push for this phone", "rows": [] }
+      { "title": "What reaches this device", "rows": [] }
     ],
     "voice": [
       { "title": "", "rows": [
@@ -72,9 +72,9 @@
         { "label": "Speech service", "on": ["web", "ios", "android"] },
         { "label": "Test dictation" },
         { "label": "Languages" },
-        { "label": "Live text", "on": ["ios", "android"], "why": "the phone's own quick preview while you speak" }
+        { "label": "Live text" }
       ] },
-      { "title": "Microphone", "on": ["web"], "why": "the phone has one microphone", "rows": [] },
+      { "title": "Microphone", "on": ["web"], "why": "the phone picks the connected headset or its own microphone by itself", "rows": [] },
       { "title": "Your dictionary", "rows": [] },
       { "title": "Your snippets", "rows": [] },
       { "title": "Advanced", "rows": [
@@ -88,7 +88,7 @@
       { "title": "", "rows": [
         { "label": "Language", "on": ["web", "ios", "android"] },
         { "label": "Developer tools" },
-        { "label": "Agents may use the clipboard", "on": ["web"], "why": "later" }
+        { "label": "Agents may use the clipboard", "on": ["web", "ios", "android"] }
       ] },
       { "title": "Sidebar", "on": ["web"], "why": "the desktop sidebar and its device-local visibility settings only exist in the web and desktop apps", "rows": [
         { "label": "Later", "on": ["web"] },
