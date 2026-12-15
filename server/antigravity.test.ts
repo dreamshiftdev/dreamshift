@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import http from 'node:http';
 import { spawn } from 'node:child_process';
 import { until } from './testuntil.ts';
-import { Acp, BRIDGE, Updates, allowPermission, rejectPermission, bridgeServer, parseModels, parseUsage, toolEvent, type AcpPromptResult, type ToolEv } from './antigravity.ts';
+import { Acp, BRIDGE, Updates, allowPermission, guardedPermission, permissionCall, rejectPermission, bridgeServer, parseModels, parseUsage, toolEvent, type AcpPromptResult, type ToolEv } from './antigravity.ts';
 
 test('parseModels reads the id and label lines of agy models', () => {
   const out = 'Fetching available models...\ngemini-4-neon-high\tGemini 4 Neon (High)\ngemini-4-hydrogen-low\tGemini 4 Hydrogen (Low)\n';
@@ -331,4 +331,28 @@ test('Grok Build: partial tool updates keep the name and input of the row (a rea
   const [, edit] = last('c2');
   assert.equal(edit.name, 'Edit');
   assert.equal(edit.file, '/w/a.txt');
+});
+
+test('permissionCall names the call as Claude Code would; guardedPermission rejects what the guard refuses', async () => {
+  const opts = [{ optionId: 'no', kind: 'reject_once' }, { optionId: 'yes', kind: 'allow_once' }];
+  const bash = { toolCall: { toolCallId: 't1', kind: 'execute', title: 'Run', rawInput: { CommandLine: 'gh pr merge 4' } }, options: opts };
+  assert.deepEqual(permissionCall(bash), { tool: 'Bash', input: { command: 'gh pr merge 4' } });
+  assert.deepEqual(permissionCall({ toolCall: { kind: 'edit', locations: [{ path: '/r/a.ts' }], rawInput: {} } }), { tool: 'Edit', input: { file_path: '/r/a.ts' } });
+  assert.equal(permissionCall({ toolCall: { name: 'mcp_taskdesk_ask_user', rawInput: {} } }), null);
+  const blocked: string[] = [];
+  const guard = async (tool: string, input: Record<string, unknown>) => (tool === 'Bash' && /merge/.test(String(input.command)) ? { block: 'level 1' } : null);
+  assert.deepEqual(await guardedPermission(bash, guard, [], (t, why) => blocked.push(`${t}: ${why}`)), { outcome: { outcome: 'selected', optionId: 'no' } });
+  assert.deepEqual(blocked, ['Bash: level 1']);
+  const ls = { toolCall: { kind: 'execute', rawInput: { command: 'ls' } }, options: opts };
+  assert.deepEqual(await guardedPermission(ls, guard), { outcome: { outcome: 'selected', optionId: 'yes' } });
+  // A guard that fails lets the call run (as a failing hook does in Claude Code).
+  assert.deepEqual(await guardedPermission(bash, async () => { throw new Error('x'); }), { outcome: { outcome: 'selected', optionId: 'yes' } });
+});
+
+test('guardedPermission allows a checked call once, so the next one is asked (and checked) again', async () => {
+  const opts = [{ optionId: 'always', kind: 'allow_always' }, { optionId: 'once', kind: 'allow_once' }, { optionId: 'no', kind: 'reject_once' }];
+  const bash = { options: opts, toolCall: { kind: 'execute', title: 'gh pr view 1', rawInput: { CommandLine: 'gh pr view 1' } } };
+  assert.deepEqual(await guardedPermission(bash, async () => null), { outcome: { outcome: 'selected', optionId: 'once' } });
+  // Only "always" offered: it is taken, the call is allowed.
+  assert.deepEqual(await guardedPermission({ ...bash, options: [{ optionId: 'always', kind: 'allow_always' }] }, async () => null), { outcome: { outcome: 'selected', optionId: 'always' } });
 });
