@@ -53,7 +53,7 @@ happened. There is no pinned dock and no Questions column: the open card is the 
   to it; no row of key hints (E, H, J/K, ? are in the header's tooltips and the ? help). Open, its placeholder is
   "Your answer…" while a question card is open.
 - **Web task header:** title, folder (and branch) as quiet text, then Next (J/K), Later (H), Archive (E), a ⋯ menu
-  (terminal T, Open in Claude Code, server browser ⇧B, Rename) and the details panel (⌘\). The details
+  (terminal T, export M, Rename; the side panel has its own header button, ⇧⌘\) and the details panel (⌘\). The details
   panel: the task's summary (only when it says more than the title), subagents, Outputs (filters only when two kinds
   have items), Details (folder, branch, connectors with the folder rule in the tip, model, place).
 - The cards themselves (options, option + note, Explain, multi, commands, reminders, the done card's steps and Archive)

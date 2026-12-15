@@ -115,17 +115,34 @@ function moveBot(task: Task, from: string, to: string, ctx: Ctx | null): { owner
   if (bot.manager === to || bot.manager === from || (bot.manager && !team.includes(bot.manager))) delete bot.manager;
   updateTask(task.id, { bot });
   syncOfferCard(task.id);
-  // The open tasks the Bot started for the old owner go along; one that works now moves when its turn ends.
+  // The open tasks the Bot started for the old owner go along, and the tasks those started; one that works now moves when its turn ends.
+  const children = new Map<string, Task[]>();
+  for (const t of listTasks()) {
+    const by = t.createdBy;
+    if (!by || by.kind === 'person') continue;
+    const list = children.get(by.taskId);
+    if (list) list.push(t);
+    else children.set(by.taskId, [t]);
+  }
   let moved = 0;
   let later = 0;
-  for (const t of [...listTasks()]) {
-    if (t.id === task.id || t.owner !== from || t.status === 'archived' || t.createdBy?.kind !== 'agent' || t.createdBy.taskId !== task.id) continue;
-    if (t.busy || isRunning(t.id)) {
-      updateTask(t.id, { ownerOffer: { to, from, at: Date.now(), taken: true } });
-      later++;
-    } else {
-      moveTask(t, from, to, ctx);
-      moved++;
+  const seen = new Set([task.id]);
+  const queue = [task.id];
+  while (queue.length) {
+    const parent = queue.shift()!;
+    for (const t of children.get(parent) ?? []) {
+      if (seen.has(t.id)) continue;
+      seen.add(t.id);
+      if (t.owner !== from) continue;
+      queue.push(t.id);
+      if (t.status === 'archived') continue;
+      if (t.busy || isRunning(t.id)) {
+        updateTask(t.id, { ownerOffer: { to, from, at: Date.now(), taken: true } });
+        later++;
+      } else {
+        moveTask(t, from, to, ctx);
+        moved++;
+      }
     }
   }
   return { owner: to, cwd, tasks: moved, later };
