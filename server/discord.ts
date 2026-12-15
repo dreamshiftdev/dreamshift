@@ -68,7 +68,7 @@ async function call<T = Record<string, unknown>>(token: string, method: string, 
   const j = (await r.json().catch(() => ({}))) as T & { message?: string; code?: number };
   if (!r.ok) {
     // Ids and interaction tokens stay out of the log (a token answers for that interaction for 15 minutes).
-    const shown = route.replace(/^\/interactions\/[^/]+\/[^/]+/, '/interactions/…').replace(/\/\d{6,}/g, '/…');
+    const shown = route.replace(/^\/interactions\/[^/]+\/[^/]+/, '/interactions/…').replace(/([/=])\d{6,}/g, '$1…');
     const e = new Error(`Discord ${method} ${shown}: ${j.message ?? r.status}`) as DiscordError;
     e.status = r.status;
     e.code = j.code;
