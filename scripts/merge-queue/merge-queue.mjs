@@ -24,10 +24,11 @@ const REPO = process.env.MERGE_QUEUE_REPO || 'taskdeskdev/taskdesk';
 const [OWNER, NAME] = REPO.split('/');
 const TRUNK = process.env.MERGE_QUEUE_TRUNK || 'master';
 export const L = { queue: 'queue', hotfix: 'queue:hotfix', blocked: 'queue:blocked' };
-// 30 s: about 2 REST calls per pass (the variable, the trunk's runs) and 1 GraphQL call, well under the hourly quota
-// that every session of the same gh login shares.
+// 30 s between passes. Trunk job reads have their own budget because the gh login's REST quota is shared.
 const TICK_MS = Number(process.env.MERGE_QUEUE_TICK_MS || 30000);
 const MAX_MERGES_PER_PASS = 5; // PRs without shared files merged back to back before the trunk CI catches up
+const TRUNK_RUNS_PER_PASS = 100; // one GitHub page, in newest-first order
+const TRUNK_JOB_READS_PER_PASS = 30; // most passes stop at the first result and reuse cached jobs
 const STATUS_TITLE = 'Merge queue';
 const STATE_DIR = process.env.MERGE_QUEUE_STATE_DIR || join(homedir(), '.local/state/taskdesk-merge-queue');
 const STATE_FILE = join(STATE_DIR, 'state.json');
@@ -92,26 +93,32 @@ export function runVerdict(jobs, names = TRUNK_JOBS) {
 /** Trunk health from the newest push runs (newest first) and a job reader: the newest run whose core jobs decided.
  * A run being re-run (attempt > 1) whose core jobs still run counts as 'rerunning'; none found: 'unknown'. */
 export function trunkHealthOf(runs, jobsOf) {
+  let checked = 0;
   for (const r of runs) {
+    const jobs = jobsOf(r);
+    if (jobs === null) return { state: 'unknown', checked, readLimit: true };
+    checked++;
     const info = { id: r.id, sha: r.head_sha, url: r.html_url, attempt: r.run_attempt, done: r.status === 'completed' };
-    const v = runVerdict(jobsOf(r));
-    if (v.state === 'running') {
-      if (r.run_attempt > 1) return { ...info, state: 'rerunning' };
-      continue;
-    }
+    const v = runVerdict(jobs);
     if (v.state === 'green' || v.state === 'red') return { ...info, state: v.state, failed: v.failed };
+    if (r.run_attempt > 1 && (v.state === 'running' || !info.done)) return { ...info, state: 'rerunning' };
   }
-  return { state: 'unknown' };
+  return { state: 'unknown', checked };
 }
 
-/** A run's jobs through a cache: kept per run and attempt once its core jobs decided, read again (fetch) while a core
- * job still runs. */
-export function jobsReader(cache, fetch, max = 60) {
+/** Keep decided jobs per run and attempt. Read unfinished runs again, even if GitHub has yet to list their jobs.
+ * The budget applies only to fresh reads. A null result tells the caller to stop, so an unchecked run is never skipped. */
+export function jobsReader(cache, fetch, max = TRUNK_RUNS_PER_PASS, budget = Infinity) {
+  let reads = 0;
   return (r) => {
     const key = `${r.id}:${r.run_attempt}`;
     if (cache.has(key)) return cache.get(key);
+    if (reads >= budget) return null;
+    reads++;
     const jobs = fetch(r);
-    if (runVerdict(jobs).state !== 'running') {
+    if (!Array.isArray(jobs)) throw new Error(`GitHub did not return jobs for CI run ${r.id}`);
+    const { state } = runVerdict(jobs);
+    if (state === 'green' || state === 'red' || (state === 'none' && r.status === 'completed')) {
       cache.set(key, jobs);
       while (cache.size > max) cache.delete(cache.keys().next().value);
     }
@@ -249,13 +256,13 @@ function shapePr(pr) {
   };
 }
 
-// REST budget: one runs list per pass; a run's jobs are kept once its core jobs decided (green, red or nothing to say)
-// and read again while they still run. Not keyed on the run's updated_at: a run whose macOS jobs wait for a runner
-// stays "queued" with an unchanged updated_at while its core jobs finish, so that key kept the jobs from before.
+// A run whose macOS jobs still wait can stay "queued" with an unchanged updated_at while its core jobs finish.
 const jobCache = new Map();
-function trunkHealth() {
-  const runs = api(`repos/${REPO}/actions/workflows/${TRUNK_CI}/runs?branch=${TRUNK}&event=push&per_page=15`).workflow_runs;
-  return trunkHealthOf(runs, jobsReader(jobCache, (r) => api(`repos/${REPO}/actions/runs/${r.id}/jobs?filter=latest&per_page=100`).jobs));
+export function trunkHealth(request = api, cache = jobCache) {
+  const runs = request(`repos/${REPO}/actions/workflows/${TRUNK_CI}/runs?branch=${TRUNK}&event=push&per_page=${TRUNK_RUNS_PER_PASS}`).workflow_runs;
+  const read = jobsReader(cache, (r) => request(`repos/${REPO}/actions/runs/${r.id}/jobs?filter=latest&per_page=100`).jobs,
+    TRUNK_RUNS_PER_PASS, TRUNK_JOB_READS_PER_PASS);
+  return trunkHealthOf(runs, read);
 }
 
 // Files the PR changes, and whether the trunk changed any of them since the PR branched off (then the PR gets
@@ -402,7 +409,11 @@ async function pass(state, { dryRun = false } = {}) {
   }
   if (ci.state === 'red') status.hold = `${TRUNK} CI is red (${ci.failed.join(', ')}): ${ci.url}`;
   if (ci.state === 'rerunning') status.hold = `${TRUNK} CI is being re-run: ${ci.url}`;
-  if (ci.state === 'unknown') status.hold = `no finished ${TRUNK} CI run found`;
+  if (ci.state === 'unknown') {
+    status.hold = ci.readLimit
+      ? `no ${TRUNK} CI result in ${ci.checked} checked runs (job lookup limit reached)`
+      : `no ${TRUNK} CI result in ${ci.checked} checked runs`;
+  }
   const paused = ctl.startsWith('pause');
   if (paused) status.hold = `paused by hand (repo variable MERGE_QUEUE: "${ctl}")`;
   else if (ctl === 'force' && status.hold) {

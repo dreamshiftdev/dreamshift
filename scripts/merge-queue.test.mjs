@@ -2,7 +2,7 @@
 // judged, and the queue's order. Nothing here calls GitHub.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { checkState, runVerdict, trunkHealthOf, jobsReader, order, forkWait, reviewedHead, canUpdate, headSources, CORE_CHECKS, TRUNK_JOBS } from './merge-queue/merge-queue.mjs'
+import { checkState, runVerdict, trunkHealth, trunkHealthOf, jobsReader, order, forkWait, reviewedHead, canUpdate, headSources, CORE_CHECKS, TRUNK_JOBS } from './merge-queue/merge-queue.mjs'
 
 const run = (name, status = 'COMPLETED', conclusion = 'SUCCESS', startedAt = '2026-12-10T10:00:00Z') =>
   ({ __typename: 'CheckRun', name, status, conclusion, startedAt })
@@ -59,6 +59,57 @@ test('trunk health: the newest run whose core jobs decided', () => {
   assert.equal(trunkHealthOf([], () => []).state, 'unknown')
 })
 
+function trunkBacklog(count, results) {
+  const reads = []
+  const request = (url) => {
+    const list = url.match(/\/workflows\/ci\.yml\/runs\?.*&per_page=(\d+)$/)
+    if (list) {
+      return { workflow_runs: Array.from({ length: Math.min(count, Number(list[1])) }, (_, i) => ({
+        id: count - i, status: 'queued', run_attempt: 1, ...results[count - i]?.run,
+      })) }
+    }
+    const id = Number(url.match(/\/runs\/(\d+)\/jobs\?/)[1])
+    reads.push(id)
+    return { jobs: results[id]?.jobs ?? [] }
+  }
+  return { request, reads }
+}
+
+test('trunk health finds a green run behind 19 queued pushes', () => {
+  const { request, reads } = trunkBacklog(20, { 1: { jobs: coreJobs() } })
+  const health = trunkHealth(request, new Map())
+  assert.deepEqual([health.state, health.id, reads.length], ['green', 1, 20])
+})
+
+test('trunk health stops at a newer red run or its queued retry, even beyond the old window', () => {
+  const green = { jobs: coreJobs() }
+  const failed = { jobs: coreJobs({ 'Secret scan': job('Secret scan', 'completed', 'failure') }) }
+  const retry = { run: { run_attempt: 2 } } // GitHub has not listed the retry's jobs yet
+  for (const [result, expected] of [[failed, 'red'], [retry, 'rerunning']]) {
+    const { request, reads } = trunkBacklog(20, { 1: green, 2: result })
+    const health = trunkHealth(request, new Map())
+    assert.deepEqual([health.state, health.id], [expected, 2])
+    assert.equal(reads.includes(1), false)
+  }
+})
+
+test('trunk health stops at the job lookup limit and can go farther using cached runs', () => {
+  const completed = { run: { status: 'completed' } }
+  const { request, reads } = trunkBacklog(32, { 1: { jobs: coreJobs() }, 31: completed, 32: completed })
+  const cache = new Map()
+  assert.deepEqual(trunkHealth(request, cache), { state: 'unknown', checked: 30, readLimit: true })
+  assert.equal(reads.length, 30)
+  const health = trunkHealth(request, cache)
+  assert.deepEqual([health.state, health.id, reads.length], ['green', 1, 60])
+})
+
+test('a failed job lookup cannot be skipped in favor of a cached green run', () => {
+  const now = { id: 8, run_attempt: 1, status: 'queued' }
+  const older = { id: 7, run_attempt: 1, status: 'completed' }
+  const read = jobsReader(new Map([['7:1', coreJobs()]]), () => undefined)
+  assert.throws(() => trunkHealthOf([now, older], read), /did not return jobs/)
+})
+
 test('a queued re-run (not started yet) counts over an older cancelled one', () => {
   const cancelled = run('Private data scan', 'COMPLETED', 'CANCELLED', '2026-12-10T09:00:00Z')
   const queued = { ...run('Private data scan', 'QUEUED', null), startedAt: null }
@@ -88,6 +139,14 @@ test('jobs of a run are read again while a core job runs, kept once it decided (
   assert.equal(runVerdict(read(run)).state, 'green') // kept: no third fetch
   assert.equal(calls, 2)
   assert.equal(trunkHealthOf([run], read).state, 'green')
+})
+
+test('an unfinished run with no jobs is fetched again in the same attempt', () => {
+  const answers = [[], coreJobs()]
+  const now = { id: 8, run_attempt: 1, status: 'queued' }
+  const read = jobsReader(new Map(), () => answers.shift())
+  assert.equal(trunkHealthOf([now], read).state, 'unknown')
+  assert.equal(trunkHealthOf([now], read).state, 'green')
 })
 
 const forkPr = (over = {}) => ({ fork: true, sha: 'h2', head: 'fix-x', review: 'APPROVED', approvedAt: ['h2'], canModify: true, ...over })
