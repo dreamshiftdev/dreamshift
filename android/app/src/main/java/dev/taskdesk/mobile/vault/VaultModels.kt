@@ -229,6 +229,10 @@ data class LoginGrant(
     val changeSecrets: Map<String, String>? = null,
     val signText: String? = null,
     val lines: List<String>? = null,
+    /** A sealed connector's sign-in (ConnMint.kt): this phone refreshes it itself and hands over only the access token. */
+    val mint: LoginMint? = null,
+    /** Later in the approval: the server asks this phone to refresh again without asking again. */
+    val remint: Boolean? = null,
 ) {
     /** The signed text, read here (v2, this request only): the only source of what the card shows for it. */
     val shown: Shown? get() {

@@ -215,6 +215,10 @@ struct LoginGrantItem: Codable, Identifiable {
     var changeSecrets: [String: String]?
     var signText: String?
     var lines: [String]?
+    /// A sealed connector's sign-in (ConnMint.swift): this phone refreshes it itself and hands over only the access token.
+    var mint: LoginMint?
+    /// Later in the approval: the server asks this phone to refresh again without asking Face ID.
+    var remint: Bool?
     /// The signed text, read here (v2 only, this request only): the only source of what the card shows for it.
     var shown: Shown? {
         guard let t = signText, let s = try? JSONDecoder().decode(Shown.self, from: Data(t.utf8)), s.v == 2, s.id == id, s.rev == (rev ?? 1) else { return nil }

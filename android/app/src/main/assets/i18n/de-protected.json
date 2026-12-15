@@ -883,5 +883,20 @@
   "Linux computer": "Linux-Computer",
   "computer": "Computer",
   "Default": "Standard",
-  "Agents can no longer run anything on it": "Agenten können dort nichts mehr ausführen"
+  "Agents can no longer run anything on it": "Agenten können dort nichts mehr ausführen",
+  "Connector sign-in": "Konnektor-Anmeldung",
+  "Hand {name} back to the server?": "{name} zurück an den Server geben?",
+  "Every task can then use it without asking.": "Jede Aufgabe kann sie dann ohne Rückfrage nutzen.",
+  "Its sign-in goes back to the server, readable by it.": "Seine Anmeldung geht zurück auf den Server und ist dort lesbar.",
+  "This phone refreshes the sign-in itself; the server gets only an access token that ends within an hour.": "Dieses Handy erneuert die Anmeldung selbst; der Server bekommt nur ein Zugriffstoken, das innerhalb einer Stunde abläuft.",
+  "Approved on another device.": "Auf einem anderen Gerät freigegeben.",
+  "Handed back to the server.": "Zurück an den Server gegeben.",
+  "Could not hand the sign-in back to the server.": "Die Anmeldung konnte nicht zurück an den Server gegeben werden.",
+  "This sign-in has nothing to refresh with: sign the connector in again (Settings › Connectors).": "Diese Anmeldung hat nichts zum Erneuern: Melde den Konnektor erneut an (Einstellungen › Konnektoren).",
+  "This sign-in has no token: sign the connector in again (Settings › Connectors).": "Diese Anmeldung hat kein Token: Melde den Konnektor erneut an (Einstellungen › Konnektoren).",
+  "The sign-in names a token endpoint that is not an https address.": "Die Anmeldung nennt einen Token-Endpunkt, der keine HTTPS-Adresse ist.",
+  "The provider no longer accepts this sign-in (invalid_grant): sign the connector in again (Settings › Connectors).": "Der Anbieter akzeptiert diese Anmeldung nicht mehr (invalid_grant): Melde den Konnektor erneut an (Einstellungen › Konnektoren).",
+  "The provider refused the refresh ({why}).": "Der Anbieter hat das Erneuern abgelehnt ({why}).",
+  "The vault key does not fit this request.": "Der Tresorschlüssel passt nicht zu dieser Anfrage.",
+  "The target vault key does not fit this request.": "Der Ziel-Tresorschlüssel passt nicht zu dieser Anfrage."
 }

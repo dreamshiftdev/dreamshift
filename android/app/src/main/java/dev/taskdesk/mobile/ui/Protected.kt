@@ -1038,10 +1038,18 @@ fun ApprovalPopup(vm: VaultModel) {
                     }
                     is Pending.Login -> {
                         val s = item.g.shown
-                        if (s != null && s.kind == "logins-change") Approve.changeLines(s).orEmpty().forEach { Text(it, style = MaterialTheme.typography.bodySmall) }
-                        else if (s != null) s.items.orEmpty().forEach { i -> Text("${i.label} · ${i.itemHost ?: i.host} · ${s.vaultName(i.vault)}", style = MaterialTheme.typography.bodySmall) }
-                        Text(s?.reason ?: item.g.reason)
-                        Text(s?.task ?: item.g.taskTitle, style = MaterialTheme.typography.bodySmall, color = p.inkFaint)
+                        val m = item.g.mint
+                        if (m != null && m.reveal == true) {
+                            Text(tr("Hand {name} back to the server?", "name" to m.name), style = MaterialTheme.typography.titleSmall)
+                            Text(tr("Its sign-in goes back to the server, readable by it."), color = p.danger)
+                            Text(tr("Every task can then use it without asking."), style = MaterialTheme.typography.bodySmall, color = p.inkFaint)
+                        } else {
+                            if (s != null && s.kind == "logins-change") Approve.changeLines(s).orEmpty().forEach { Text(it, style = MaterialTheme.typography.bodySmall) }
+                            else if (s != null) s.items.orEmpty().forEach { i -> Text("${i.label} · ${i.itemHost ?: i.host} · ${s.vaultName(i.vault)}", style = MaterialTheme.typography.bodySmall) }
+                            Text(s?.reason ?: item.g.reason)
+                            Text(s?.task ?: item.g.taskTitle, style = MaterialTheme.typography.bodySmall, color = p.inkFaint)
+                            if (m != null) Text(tr("This phone refreshes the sign-in itself; the server gets only an access token that ends within an hour."), style = MaterialTheme.typography.bodySmall, color = p.info)
+                        }
                         if (item.g.opens.isNotEmpty()) Text(tr("Opens the vault token of {vaults} for this fetch", "vaults" to item.g.opens.joinToString(", ")), style = MaterialTheme.typography.bodySmall, color = p.info)
                         if (Approve.loginCannotShow(item.g)) Text(tr("This change cannot be shown as it would be signed. Update Taskdesk on the server."), color = p.danger, style = MaterialTheme.typography.bodySmall)
                     }
