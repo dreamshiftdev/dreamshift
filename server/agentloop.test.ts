@@ -594,6 +594,18 @@ test('Read does not count a trailing newline as another line', async () => {
   assert.equal(result.text, '     1\ta\n     2\tb');
 });
 
+test('Read: an empty file says so, and an offset past the end is an error with the line count, not "(empty file)"', async () => {
+  const empty = path.join(dir, 'empty.txt');
+  fs.writeFileSync(empty, '');
+  assert.deepEqual(await runBuiltin('Read', { file_path: empty }, { cwd: dir }), { text: '(empty file)' });
+  const f = path.join(dir, 'three.txt');
+  fs.writeFileSync(f, 'a\nb\nc\n');
+  const past = await runBuiltin('Read', { file_path: f, offset: 4 }, { cwd: dir });
+  assert.equal(past.isError, true);
+  assert.match(past.text, /past the end .* it has 3 lines\./);
+  assert.equal((await runBuiltin('Read', { file_path: f, offset: 3 }, { cwd: dir })).text, '     3\tc');
+});
+
 test('a CRLF file: Read shows plain line ends, a multi-line Edit written with \\n applies and the file keeps CRLF', async () => {
   const f = path.join(dir, 'crlf.ini');
   fs.writeFileSync(f, '[server]\r\nport=80\r\nhost=a\r\n');

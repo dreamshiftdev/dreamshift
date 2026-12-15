@@ -485,6 +485,24 @@ function inner(m: WAMessage['message']): NonNullable<WAMessage['message']> | nul
   return x;
 }
 
+const messageText = (msg: NonNullable<WAMessage['message']> | null) =>
+  (msg?.conversation ?? msg?.extendedTextMessage?.text ?? msg?.imageMessage?.caption ?? msg?.videoMessage?.caption ?? msg?.documentMessage?.caption ?? '').trim();
+
+/** The text of the message a WhatsApp reply quotes: text replies and replies sent as a voice note, photo, video, file or sticker. */
+export function quotedText(raw: WAMessage['message']): string | undefined {
+  const msg = inner(raw);
+  if (!msg) return undefined;
+  const quoted =
+    msg.extendedTextMessage?.contextInfo?.quotedMessage ??
+    msg.audioMessage?.contextInfo?.quotedMessage ??
+    msg.imageMessage?.contextInfo?.quotedMessage ??
+    msg.videoMessage?.contextInfo?.quotedMessage ??
+    msg.documentMessage?.contextInfo?.quotedMessage ??
+    msg.stickerMessage?.contextInfo?.quotedMessage;
+  const q = quoted ? inner(quoted) : null;
+  return messageText(q) || undefined;
+}
+
 const EXT: Record<string, string> = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp', 'video/mp4': 'mp4', 'application/pdf': 'pdf' };
 
 async function incoming(person: string | null, sock: Socket, m: WAMessage) {
@@ -526,9 +544,8 @@ async function incoming(person: string | null, sock: Socket, m: WAMessage) {
   const cfg = readConfig(person);
   if (cfg.replyTo !== jid || (person !== line && cfg.line !== line)) writeConfig(person, { replyTo: jid, ...(person !== line ? { line } : {}) });
 
-  const text = (msg.conversation ?? msg.extendedTextMessage?.text ?? msg.imageMessage?.caption ?? msg.videoMessage?.caption ?? msg.documentMessage?.caption ?? '').trim();
-  const quoted = msg.extendedTextMessage?.contextInfo?.quotedMessage;
-  const q = quoted ? inner(quoted) : null;
+  const text = messageText(msg);
+  const quoted = quotedText(m.message);
   let audio: Buffer | undefined;
   const files: string[] = [];
   const media = msg.audioMessage ?? msg.imageMessage ?? msg.videoMessage ?? msg.documentMessage ?? msg.stickerMessage;
@@ -541,7 +558,7 @@ async function incoming(person: string | null, sock: Socket, m: WAMessage) {
       files.push(saveFile(buf, name, 'wa', person));
     }
   }
-  await inbound(person, 'whatsapp', { text, audio, files, quoted: (q?.conversation ?? q?.extendedTextMessage?.text ?? '').trim() || undefined, native: m });
+  await inbound(person, 'whatsapp', { text, audio, files, quoted, native: m });
 }
 
 // ---------- outgoing ----------

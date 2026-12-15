@@ -14,7 +14,9 @@ import { execFile, execFileSync } from 'node:child_process';
 import { randomBytes, timingSafeEqual } from 'node:crypto';
 import type { Duplex } from 'node:stream';
 import { isPlanTool } from '../web/plan.ts';
-import { DATA_DIR, eventsVersion, getEvents, getTask, listTasks, ownerOnlyTask, shownTasks, tasksVersion, type ChatEvent, type Task } from './store.ts';
+import { cut, toolArgs, toolItem } from '../web/toolitem.ts';
+import { DATA_DIR, eventsVersion, getEvents, getTask, isHiddenTask, listTasks, ownerOnlyTask, shownTasks, tasksVersion, type ChatEvent, type Task } from './store.ts';
+import { fixedBotShown } from './fixedbots.ts';
 import { archivePage, archiveQuery, listOf, slimTask } from './tasklist.ts';
 import { can } from './authz.ts';
 import { LOCAL_CTX, byAgent, type Ctx } from './ctx.ts';
@@ -317,17 +319,35 @@ function json(res: http.ServerResponse, status: number, body: unknown) {
   res.end(toWire(body));
 }
 
-/** Chat events for the phone: tool calls without their (large) input and output. The step list's tools keep theirs
- *  (small) as `args` and `result`, so the phone apps build the same steps (web/plan.ts, web/plan.cases.json). */
+/** Chat events for the phone: tool calls without their (large) input and output. Each keeps the item model (act,
+ *  label, icon, source; web/toolitem.ts) and, for the opened step, its arguments as short `kv` lines ({k, v, d, label}: nested values indented, a step list's steps as labels), its command
+ *  (`cmd`) and the start of its output (`result`); `running` while it has no result yet. The step list's tools keep
+ *  their input (small) as `args`, so the phone apps build the same steps (web/plan.ts, web/plan.cases.json). */
 export function slimEvents(list: ChatEvent[]) {
   // Rewound events (`hidden`) are gone from the conversation: the web hides them too.
   return list.filter((e) => !(e as { hidden?: boolean }).hidden).map((e) => {
     if (e.kind !== 'tool') return e;
-    const slim = { id: e.id, at: e.at, kind: e.kind, name: e.name, summary: e.summary, isError: e.isError };
-    if (!isPlanTool(e.name)) return slim;
-    return { ...slim, args: e.input.slice(0, 4000), ...(typeof e.result === 'string' ? { result: e.result.slice(0, 300) } : {}) };
+    const item = e.labelKey ? e : { ...e, ...toolItem(e) };
+    const slim = {
+      id: e.id, at: e.at, kind: e.kind, name: e.name, summary: e.summary, isError: e.isError,
+      act: item.act, label: item.label, labelKey: item.labelKey, labelVars: item.labelVars, labelSub: item.labelSub, icon: item.icon, source: item.source,
+      ...(e.added ? { added: e.added } : {}), ...(e.removed ? { removed: e.removed } : {}),
+      ...(e.result === undefined ? { running: true } : {}),
+    };
+    if (isPlanTool(e.name)) return { ...slim, args: e.input.slice(0, 4000), ...(typeof e.result === 'string' ? { result: e.result.slice(0, 300) } : {}) };
+    const a = toolArgs(e);
+    return {
+      ...slim,
+      kv: a.args.slice(0, KV_MAX).map((r) => ({ ...r, v: cut(r.v, KV_VALUE_MAX) })),
+      ...(a.command ? { cmd: cut(a.command, 1000) } : {}),
+      ...(typeof e.result === 'string' ? { result: cut(e.result, RESULT_MAX) } : {}),
+    };
   });
 }
+/** What a phone gets of an opened step: at most this many arguments, each cut, and the start of the output. */
+const KV_MAX = 30;
+const KV_VALUE_MAX = 240;
+const RESULT_MAX = 1500;
 
 const TASK_ACTIONS = new Set(['reply', 'react', 'send-now', 'cancel-queued', 'explain', 'next', 'todo', 'archive', 'unarchive', 'stop', 'resume', 'start-now', 'compact', 'clear', 'remind', 'unremind', 'place', 'card-command', 'stack-pick', 'stack-undo', 'stack-close', 'stack-ask',
   // A Bot from the phone (docs/bots.md): its settings and End Bot, a rename, and its routines (pause, resume, run now).
@@ -337,7 +357,7 @@ const TASK_ACTIONS = new Set(['reply', 'react', 'send-now', 'cancel-queued', 'ex
   'take-bot',
   // The model of a task (the phone apps' model picker; the route checks the provider, as on the web), and its options
   // (reasoning, speed, …; the route checks them with parseTraits).
-  'model', 'traits',
+  'model', 'traits', 'route-mode',
   // Priority on or off (pinned at the top, a pop-up and a time-sensitive push for its cards).
   'priority',
   // Pinned on or off (a Pinned group on top of the lists).
@@ -851,7 +871,8 @@ export function mobileHandler(api: ApiHandler, media: Handler, whois: Whois = ta
         // previews follow the task's changes too (push.ts previewOf, cached by updatedAt).
         // A project's chats (`?project=`, Projects): the web's route below, scoped to the person's own chats there.
         // An Inbox conversation the person wrote into is shown, but only to its owner (ownerOnlyTask): hence one list per person.
-        const phoneTasks = () => shownTasks().filter((t) => !ownerOnlyTask(t) || ctx.person === null || t.owner === ctx.person);
+        // A fixed Bot (the assistant, the Inbox manager) joins while it works or needs the person (fixedbots.ts), its owner's only.
+        const phoneTasks = () => [...shownTasks(), ...listTasks().filter((t) => isHiddenTask(t) && fixedBotShown(t))].filter((t) => !ownerOnlyTask(t) || ctx.person === null || t.owner === ctx.person);
         if (url.pathname === '/api/tasks' && method === 'GET' && !url.searchParams.has('project')) return void jsonCachedBy(req, res, `phone|${ctx.person ?? ''}|${url.searchParams.get('archived') ?? ''}`, tasksVersion(), () => listOf(phoneTasks().filter((t) => !quietAway(t, viewOf(t))), url).map(listed));
         if (url.pathname === '/api/tasks/archive' && method === 'GET') {
           const page = archivePage(phoneTasks(), archiveQuery(url));

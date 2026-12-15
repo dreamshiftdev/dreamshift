@@ -85,6 +85,20 @@ test('the token store: sealed with safeStorage, never plain text; without a keyr
   fs.rmSync(dir, { recursive: true, force: true });
 });
 
+test('the token store: never signed in, safeStorage (the Keychain on a Mac) is not touched', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'td-cloud-'));
+  let asked = 0;
+  const touch = () => {
+    asked += 1;
+    return true;
+  };
+  const s = cs.tokenStore({ file: path.join(dir, 'cloud-token.bin'), safeStorage: { isEncryptionAvailable: touch, decryptString: touch, getSelectedStorageBackend: touch } });
+  assert.equal(s.read(), null);
+  assert.equal(s.has(), false);
+  assert.equal(asked, 0, 'safeStorage asked without a token file');
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
 /** A fake Taskdesk Cloud on 127.0.0.1: the token exchange with PKCE, the server view, sign-out. */
 async function fakeCloud(views) {
   const codes = new Map();

@@ -691,7 +691,9 @@ export function codexItems(dir) {
       const scope = /^scope:\s*(.+)$/m.exec(block)?.[1]?.trim()
       const cwd = /^applies_to:.*?cwd=([^;\s]+)/m.exec(block)?.[1]
       const body = block.replace(/^# Task Group:.*\n?/, '').replace(/^### rollout_summary_files[\s\S]*?(?=^#{1,3} |(?![\s\S]))/gm, '').trim()
-      items.push({ key: `${mem.src}#${title}`, name: `codex-${slugOf(title)}`, type: 'project', description: scope || title, body, mtime: mem.mtime, project: cwd && path.isAbsolute(cwd) ? cwd : null })
+      const sub = noteName(title)
+      if (!sub) continue
+      items.push({ key: `${mem.src}#${title}`, name: `codex-${sub}`, ...(sub === slugOf(title) ? {} : { title }), type: 'project', description: scope || title, body, mtime: mem.mtime, project: cwd && path.isAbsolute(cwd) ? cwd : null })
     }
   }
   const profile = [sum && sectionOf(sum.text, 'User Profile'), mem && sectionOf(mem.text, 'User Profile')].filter(Boolean).join('\n')
@@ -731,7 +733,9 @@ export function antigravityItems(dir) {
     try {
       mtime = Math.max(mtime, Math.floor(fs.statSync(path.join(ki, 'metadata.json')).mtimeMs))
     } catch {}
-    items.push({ key: ki, name: `antigravity-${slugOf(title) || slugOf(id)}`, type: 'reference', description: str('summary', 'description') ?? title, body: body || str('summary', 'description'), mtime: mtime || Date.now(), project: null })
+    const sub = noteName(title) || noteName(id)
+    if (!sub) continue
+    items.push({ key: ki, name: `antigravity-${sub}`, ...(sub === slugOf(title) ? {} : { title }), type: 'reference', description: str('summary', 'description') ?? title, body: body || str('summary', 'description'), mtime: mtime || Date.now(), project: null })
   }
   return items
 }
@@ -796,7 +800,8 @@ export function importOthers({ home = os.homedir(), store = new Store(storeDir(h
       if (stones[fname]) delete stones[fname]
       ;(have ? res.updated : res.imported).push(it.name)
       if (!lines.has(fname)) {
-        const line = indexLine({ name: it.name, file: fname, description })
+        const title = it.title ? [...oneLine(it.title)].slice(0, 80).join('') : undefined
+        const line = indexLine({ name: it.name, file: fname, title, description })
         index = `${index.replace(/\n*$/, index ? '\n' : '')}${line}\n`
         lines.set(fname, line)
       }

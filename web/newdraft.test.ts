@@ -74,3 +74,14 @@ test('a reload during a start keeps its text under New task with its id; a start
   saveDraft();
   saveWaiting([]);
 });
+
+// #2970 (follow-up to #2997): the New task box keeps its files across a reload, but a failed start brought back only its
+// text: "[image #1]" stayed in it with no file behind it. The waiting draft now keeps the files it was started with.
+test('a failed start keeps its uploaded files with the waiting draft (#2970)', () => {
+  const files = [{ path: '/up/shot.png', image: true }, { path: '/up/notes.txt', image: false }];
+  saveWaiting([{ text: 'Fix [image #1]', project: null, files, error: 'Offline' }]);
+  assert.deepEqual(readWaiting(), [{ text: 'Fix [image #1]', project: null, files }]);
+  saveWaiting([{ text: 'No files', project: null }]);
+  assert.deepEqual(readWaiting(), [{ text: 'No files', project: null }]);
+  saveWaiting([]);
+});

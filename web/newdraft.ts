@@ -1,7 +1,9 @@
 // A start can fail (or be undone) long after the next New task has opened.
 // `id`: the task id of a start whose answer got lost (or that a reload cut off): Start again sends the same id, so a
 // task that did start is not started twice (#2973, #2976; routes/tasks.ts: "the same id again is the same request").
-export type Draft = { text: string; project: string | null; folder?: string; error?: string; id?: string };
+// `files`: its uploaded files (useAttachments' `restore`), so the "[image #n]" in the text still has its file.
+export type DraftFile = { path: string; image: boolean };
+export type Draft = { text: string; project: string | null; folder?: string; files?: DraftFile[]; error?: string; id?: string };
 
 // Keep edits in this tab if the browser blocks storage or runs out of space.
 const unsaved = new Map<string, string | null>();
@@ -47,7 +49,10 @@ export function readWaiting(): Draft[] {
     const rows = JSON.parse(read(key) ?? '[]');
     return rows
       .filter((d: Draft) => d && typeof d.text === 'string' && d.text && (d.project === null || typeof d.project === 'string'))
-      .map(({ text, project, folder, id }: Draft) => ({ text, project, ...(typeof folder === 'string' && folder && { folder }), ...(typeof id === 'string' && id ? { id } : {}) }));
+      .map(({ text, project, folder, files, id }: Draft) => {
+        const kept = Array.isArray(files) ? files.filter((f) => f && typeof f.path === 'string').map((f) => ({ path: f.path, image: !!f.image })) : [];
+        return { text, project, ...(typeof folder === 'string' && folder && { folder }), ...(kept.length ? { files: kept } : {}), ...(typeof id === 'string' && id ? { id } : {}) };
+      });
   } catch {
     return [];
   }
@@ -55,7 +60,7 @@ export function readWaiting(): Draft[] {
 
 export function saveWaiting(drafts: Draft[]) {
   // Only persist the draft, never the service's error.
-  write(key, drafts.length ? JSON.stringify(drafts, ['text', 'project', 'folder', 'id']) : null);
+  write(key, drafts.length ? JSON.stringify(drafts, ['text', 'project', 'folder', 'files', 'path', 'image', 'id']) : null);
 }
 
 /** A start the page left before it went through (a reload while it waited for uploads or its answer): its text waits

@@ -217,7 +217,32 @@ data class ChatEvent(
     val qa: List<CardQuestion>? = null,
     /** user rows: a question on a card (server/cardqa.ts); the card shows it with its answer, the chat leaves it out. */
     val cardQ: CardQ? = null,
+    /** A tool call's item model (web/toolitem.ts, set by the server; ToolGroups.kt): its label as an i18n key with its
+     *  vars (`labelSub` fills `{sub}`), the icon's name and the integration it came from. `label` and `act` above. */
+    val labelKey: String? = null,
+    val labelVars: Map<String, String>? = null,
+    val labelSub: LabelPart? = null,
+    val icon: String? = null,
+    val source: ToolSource? = null,
+    /** An opened step (server/mobile.ts slimEvents): its arguments as lines (ArgRow), its command, and whether it still runs. */
+    val kv: List<ArgRow>? = null,
+    val cmd: String? = null,
+    val running: Boolean? = null,
+    /** Lines an edit added and removed. */
+    val added: Int? = null,
+    val removed: Int? = null,
+    /** command rows: where it ran ("mac": on the person's computer) and what it printed. */
+    val where: String? = null,
+    val output: String? = null,
 )
+
+/** An i18n key with its vars (web/toolitem.ts LabelPart). */
+@Serializable data class LabelPart(val key: String = "", val vars: Map<String, String>? = null)
+/** One line of an opened step (web/toolitem.ts ArgRow): `d` its depth, `label` a sub-step's own label. */
+@Serializable data class ArgRow(val k: String = "", val v: String = "", val d: Int? = null, val label: RowLabel? = null)
+@Serializable data class RowLabel(val key: String = "", val vars: Map<String, String>? = null, val sub: LabelPart? = null)
+/** The integration a tool call came from ("Linear", "Computer"). */
+@Serializable data class ToolSource(val name: String = "")
 
 /** A question on a card and the agent's answer (server/cardqa.ts): `option` the option (or next step) it is about, null
  *  the whole card; `a` null while the agent has not answered. */
@@ -427,7 +452,27 @@ data class ChatEvent(
     val accountOrder: List<String>? = null,
     /** The person whose account my tasks use here, when it is not my own. */
     val sharedFrom: String? = null,
+    /** One provider per agent: an agent with more than one account (Codex, Antigravity) carries each account's own
+     *  status here, itself first, in my order, and their ids. A task's `provider` may name one of these ids. */
+    val accounts: List<ProviderUsage>? = null,
+    val accountIds: List<String>? = null,
 ) {
+    /** The accounts listed under the agent (two or more); empty: the agent is its one account. */
+    val accountList: List<ProviderUsage> get() = accounts?.takeIf { it.size > 1 }.orEmpty()
+
+    companion object {
+        /** Agents that take further accounts of their own (codex-2, antigravity-2, …): Add account on their card. */
+        fun takesAccounts(kind: String): Boolean = kind == "codex" || kind == "antigravity"
+
+        /** The agent a task's provider belongs to (server/providers.ts baseIdOf): the provider of that id, else the one
+         *  whose `accountIds` hold it (`codex-3` → OpenAI Codex). Null: no such provider here. */
+        fun agentOf(id: String, list: List<ProviderUsage>): ProviderUsage? =
+            list.firstOrNull { it.id == id } ?: list.firstOrNull { id in it.accountIds.orEmpty() }
+
+        /** The agent's id for a task's provider (`codex-3` → `codex`); the id itself when no provider here claims it. */
+        fun agentId(id: String, list: List<ProviderUsage>): String = agentOf(id, list)?.id ?: id
+    }
+
     /** One account of a provider on a shared server: whose it is (`source`), its owner (a person or "company") and who it is shared with ("*": everyone). */
     @Serializable data class AccountGrant(val id: String = "", val source: String = "", val owner: String = "", val sharedWith: List<String> = emptyList(), val email: String? = null)
     @Serializable data class Window(val group: String = "", val window: String = "", val pct: Double = 0.0, val resetsAt: Double? = null)
@@ -679,7 +724,8 @@ data class ChatEvent(
         return copy(providers = listProviders)
     }
 
-    @Serializable data class Share(val id: String = "", val label: String = "", val person: String? = null, val cost: Double = 0.0, val share: Double = 0.0)
+    /** `tokens`: a person's tokens in the period (perPerson only). */
+    @Serializable data class Share(val id: String = "", val label: String = "", val person: String? = null, val cost: Double = 0.0, val share: Double = 0.0, val tokens: Double = 0.0)
     @Serializable data class Total(val cost: Double = 0.0, val paid: Double = 0.0, val perUse: Double = 0.0, val subscriptions: Double = 0.0, val calls: Double = 0.0)
     /** `source`: api (the vendor says the plan) or manual (picked by hand, maybe out of date); `monthly` null: unknown. */
     @Serializable data class Fee(val id: String = "", val vendor: String? = null, val label: String = "", val plan: String? = null, val planName: String? = null, val source: String? = null, val setAt: Double? = null, val monthly: Double? = null, val inPeriod: Double = 0.0)
@@ -689,7 +735,9 @@ data class ChatEvent(
     @Serializable data class Plan(val id: String = "", val name: String = "", val monthly: Double = 0.0)
     /** One provider (server/usagelog.ts `ProviderCost`): `paidAs` subscription, perUse, mixed or local. */
     @Serializable data class Provider(val kind: String = "", val label: String = "", val paidAs: String = "subscription", val cost: Double = 0.0, val share: Double = 0.0, val calls: Double = 0.0, val value: Double = 0.0)
-    @Serializable data class Day(val day: String = "", val cost: Double = 0.0, val byProvider: Map<String, Double> = emptyMap())
+    /** `byPerson`: the same work per person; `tokensByPerson`: each person's tokens that day (servers before 2026-12-14
+     *  send neither: null, and Per person keeps the share rows). */
+    @Serializable data class Day(val day: String = "", val cost: Double = 0.0, val byProvider: Map<String, Double> = emptyMap(), val byPerson: Map<String, Double> = emptyMap(), val tokensByPerson: Map<String, Double>? = null)
 }
 
 /** GET /api/server-update (server/serverupdate.ts `ServerUpdate`, with `admin`, `admins` and `version`); the iPhone's

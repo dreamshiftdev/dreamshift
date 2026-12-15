@@ -283,6 +283,9 @@ struct PersonalSettings: Decodable, Equatable {
     var features: [String: Bool]?
     var gitSeen: Bool?
     var inboxUsed: Bool?
+    /// Settings › App › Agents may use the clipboard (clipboard_set, server/clipboard.ts): read here, changed through
+    /// `setClipboard`. nil: a server before it, the switch stays hidden.
+    var clipboard: Bool?
     struct Fallback: Decodable, Equatable { var by: String; var order: [String] }
 }
 /// GET /api/speech/prefs: the person's dictation choices that Settings › Voice edits on the phone.
@@ -507,6 +510,31 @@ struct ChatEvent: Codable, Identifiable, Equatable {
     /// slimEvents), so the phone builds the same steps as the web (Plan.swift).
     var args: String?
     var result: String?
+    /// Tool events: the one item model the server sets (web/toolitem.ts): `act` (above, shared with activity rows),
+    /// `label` (above) in English, `labelKey` + `labelVars` (+ `labelSub` for `{sub}`) to show it in the app's
+    /// language, `icon` (a name, ToolSteps.symbol), `source` (an integration's name). For an opened step (server
+    /// mobile.ts slimEvents): `kv` its arguments as lines (key, value, depth; a sub-step's own label), `cmd` its command, `result` the start of its output;
+    /// `running` while it has no result; `added`/`removed` lines of an edit.
+    var labelKey: String?
+    var labelVars: [String: String]?
+    var labelSub: LabelPart?
+    var icon: String?
+    var source: ToolSource?
+    var kv: [ArgRow]?
+    var cmd: String?
+    var running: Bool?
+    var added: Int?
+    var removed: Int?
+    struct LabelPart: Codable, Equatable { var key: String; var vars: [String: String]? }
+    struct ToolSource: Codable, Equatable { var name: String }
+    /// One line of an opened step (web/toolitem.ts ArgRow): `d` its depth, `label` a sub-step's label (with `sub`).
+    struct ArgRow: Codable, Equatable {
+        var k: String
+        var v: String
+        var d: Int?
+        var label: RowLabel?
+        struct RowLabel: Codable, Equatable { var key: String; var vars: [String: String]?; var sub: LabelPart? }
+    }
     /// A decision stack (kind "stack", server/stack.ts; Stack.swift): its title and cards. `closed` says why it closed.
     var title: String?
     var cards: [StackCard]?
@@ -1614,6 +1642,12 @@ struct API {
     func setVoice(on: Bool) async throws -> Bool {
         let r = try JSONDecoder().decode(MacAuto.self, from: await send("/api/settings/voice", method: "POST", body: ["on": on], timeout: 15))
         return r.on
+    }
+    /// "Agents may use the clipboard", the person's own setting on the server (POST /api/settings/clipboard, the web's
+    /// route; agents get 403 there). Answers the setting as saved.
+    func setClipboard(on: Bool) async throws -> Bool {
+        struct Saved: Decodable { var clipboard: Bool }
+        return try JSONDecoder().decode(Saved.self, from: await send("/api/settings/clipboard", method: "POST", body: ["on": on], timeout: 15)).clipboard
     }
     /// The UI language, the person's own setting on the server (settings.ts), the same one the web uses.
     func setLanguage(_ lang: String) async throws {

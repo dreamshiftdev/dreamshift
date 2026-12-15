@@ -822,6 +822,20 @@ ipcMain.handle('speech:apple-live-stop', async (e, id) => {
   return true;
 });
 
+// Settings › Voice › Shortcuts (dictation.cjs): the hold-to-talk and hands-free keys of this computer.
+ipcMain.handle('dictation:shortcuts', (e) => {
+  if (!fromTaskdesk(e)) throw new Error('not allowed');
+  return dict ? dict.shortcuts() : null;
+});
+ipcMain.handle('dictation:set-shortcuts', (e, patch) => {
+  if (!fromTaskdesk(e)) throw new Error('not allowed');
+  return dict ? dict.setShortcuts(patch && typeof patch === 'object' ? patch : {}) : false;
+});
+ipcMain.handle('dictation:learn', (e) => {
+  if (!fromTaskdesk(e)) throw new Error('not allowed');
+  return dict ? dict.learnKey() : null;
+});
+
 ipcMain.handle('speech:mics', (e, order) => {
   if (!fromTaskdesk(e)) throw new Error('not allowed');
   dict?.setMics(order);
@@ -2997,6 +3011,11 @@ if (process.env.TASKDESK_SMOKE === '1') {
   app.whenReady().then(() => {
     const fail = setTimeout(() => {
       console.log('[smoke] no page after 60 s');
+      // The app's own service's log (localservice.cjs), so a service that ends at start shows why in CI.
+      try {
+        const tail = fs.readFileSync(path.join(app.getPath('home'), '.taskdesk', 'service.log'), 'utf8').split('\n').slice(-60).join('\n');
+        console.log(`[smoke] service.log (end):\n${tail}`);
+      } catch {}
       app.exit(1);
     }, 60_000);
     // TASKDESK_SMOKE_SERVICE=1: wait for the service's own page, not the start page (the Taskdesk network check in CI).
