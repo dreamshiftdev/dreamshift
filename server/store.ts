@@ -680,6 +680,7 @@ export function updateTask(id: string, patch: Partial<Task>): Task | undefined {
   if (!task) return undefined;
   const now = Date.now();
   const wasArchived = task.status === 'archived';
+  const wasArchivedAt = task.archivedAt;
   // When clearing a due reminder, compare with the view just before it expired.
   const before = 'remindAt' in patch && task.remindAt && !patch.remindAt ? Math.min(now, task.remindAt - 1) : now;
   const viewBefore = viewOf(task, before);
@@ -713,6 +714,13 @@ export function updateTask(id: string, patch: Partial<Task>): Task | undefined {
   if (closing && task.asking) task.asking = false;
   save(id);
   emit({ type: 'task', task });
+  // A task that leaves Archive, by whatever way (unarchive, undo, a reply, a card answer, a reminder), takes back the
+  // side chats that were put away with it: `archivedAt` is gone from the task now, so this is the one place that knows it.
+  if (wasArchived && task.status !== 'archived' && wasArchivedAt && !task.sideOf) {
+    for (const s of tasks) {
+      if (s.sideOf === id && s.status === 'archived' && (s.archivedAt ?? 0) >= wasArchivedAt) updateTask(s.id, { status: 'input', pending: null });
+    }
+  }
   if (closing) {
     for (const e of storedEvents(id)) {
       if (e.kind === 'ask' && !e.answered && !e.closed) patchEvent(id, e.id, { answered: true, closed: 'Archived', mac: {} });
