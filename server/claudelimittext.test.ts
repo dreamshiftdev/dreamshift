@@ -60,9 +60,9 @@ test('an answer that names the usage limit of another service is an answer', asy
   assert.equal(providerLimitedUntil(null, 'claude'), null);
 });
 
-// The errors Claude Code 2.1.177 to 2.1.347 sets: a spend limit does not always come as rate_limit.
+// The errors Claude Code 2.1.177 to 2.1.347 sets: rate_limit counts whatever the words are, another error only with them.
 for (const [text, error] of [
-  ["You've hit your 5-hour limit · resets 1pm (Europe/Berlin)", 'rate_limit'],
+  ["You're out of usage credits · resets 1pm (Europe/Berlin)", 'rate_limit'],
   ["API Error: 400 You've hit your monthly spend limit.", 'unknown'],
 ]) {
   test(`Claude Code's own limit stops the task: ${error}`, async () => {
