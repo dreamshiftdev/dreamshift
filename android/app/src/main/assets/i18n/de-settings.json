@@ -669,5 +669,6 @@
   "Taskdesk on {computer} is up to date": "Taskdesk auf {computer} ist aktuell",
   "Taskdesk on {computer} is updated by its system's package manager (sudo apt upgrade or sudo dnf upgrade)": "Taskdesk auf {computer} wird von der Paketverwaltung des Systems aktualisiert (sudo apt upgrade oder sudo dnf upgrade)",
   "Updating Taskdesk on {computer}…": "Taskdesk auf {computer} wird aktualisiert…",
+  "{host} needs a one-time security switch; open Taskdesk on it": "{host} braucht eine einmalige Sicherheitsumstellung; öffne Taskdesk dort",
   "Use first": "Zuerst verwenden"
 }
