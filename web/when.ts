@@ -115,10 +115,10 @@ export function suggestWhen(text: string, nowMs = Date.now(), max = 8): Suggesti
         addClockReadings(name, candidate);
       } else {
         // A bare hour that a part of the day put in the afternoon or evening says so: "tonight 9" is "Tonight 9 PM",
-        // and "tonight 12" is "Tonight 12 AM" (the midnight that ends tonight), not noon.
+        // "tonight 12" is "Tonight 12 AM" (the midnight that ends tonight), not noon, and "tonight 1" is "Tonight 1 AM".
         const hour = Number(m[2]);
         const shown = candidate.part && candidate.time?.[0];
-        const half = shown === 24 && hour === 12 ? 'am' : shown === hour + 12 ? 'pm' : null;
+        const half = (shown === 24 && hour === 12) || shown === hour + 24 ? 'am' : shown === hour + 12 ? 'pm' : null;
         add(half ? `${name} ${hourLabel(hour, half)}` : label, resolveReminder(candidate, nowMs));
       }
     }

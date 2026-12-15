@@ -228,6 +228,9 @@ export function readReminder(text: string): Reminder | null {
   // Midnight after an evening ends that evening: "tonight at 12", "tonight 12am" and "tomorrow night 0:30" are the 0:00
   // or 0:30 that follows, not noon or the small hours before. Hour 24 is 0:00 of the next day, as in ISO times.
   if (time && clock && part && part[0] >= 18 && (time[0] === 0 || (time[0] === 12 && clock.inferHalfDay))) time[0] = 24;
+  // A bare hour that is still before a night starts is in the small hours after its midnight: "tonight 1" is 1:00
+  // tomorrow, not 13:00 today. An explicit am or pm keeps its meaning.
+  else if (time && clock?.inferHalfDay && part && part[0] >= 18 && time[0] < part[0]) time[0] += 12;
   const intent: Reminder | null = relative ? relativeReminder(relative, time) : { kind: 'wall', day, time: time ?? [9, 0] };
   if (intent?.kind === 'wall') {
     if (anchoredToday && intent.day?.kind === 'offset' && intent.day.days !== 0) return null;

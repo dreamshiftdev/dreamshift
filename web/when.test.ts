@@ -224,6 +224,30 @@ test('12 after tonight is the midnight that ends it, not noon', () => {
   assert.equal(parseWhen('tonight 12pm', d(2026, 11, 20, 8)), d(2026, 11, 20, 12));
 });
 
+test('a bare hour before a night starts is in the small hours after its midnight, not the afternoon', () => {
+  // At 8:00 "tonight 1" was 13:00 that day, and at 21:00 it was not read at all.
+  for (const now of [d(2026, 11, 20, 8), d(2026, 11, 20, 21)]) {
+    for (const [query, time] of [
+      ['tonight 1', d(2026, 11, 21, 1)],
+      ['tonight at 2', d(2026, 11, 21, 2)],
+      ['tonight 1:30', d(2026, 11, 21, 1, 30)],
+      ['this evening 1', d(2026, 11, 21, 1)],
+      ['tomorrow night 1', d(2026, 11, 22, 1)],
+      ['tonight 12', d(2026, 11, 21, 0)],
+    ] as const) {
+      assert.equal(parseWhen(query, now), time, query);
+      assert.equal(suggestWhen(query, now)[0]?.at, time, query);
+    }
+  }
+  assert.deepEqual(suggestWhen('tonight 1', d(2026, 11, 20, 8)).map((s) => s.label), ['Tonight 1 AM']);
+  assert.equal(parseWhen('tonight 9', d(2026, 11, 20, 8)), d(2026, 11, 20, 21));
+  // Written out, the time stays as written.
+  assert.equal(parseWhen('tonight 1pm', d(2026, 11, 20, 8)), d(2026, 11, 20, 13));
+  assert.equal(parseWhen('tomorrow night 1am', d(2026, 11, 20, 8)), d(2026, 11, 21, 1));
+  assert.equal(parseWhen('tomorrow evening at 8am', d(2026, 11, 20, 8)), d(2026, 11, 21, 8));
+  assert.equal(parseWhen('this afternoon at 1', d(2026, 11, 20, 8)), d(2026, 11, 20, 13));
+});
+
 test('midnight at the end of a named evening falls on the next day even without a year', () => {
   assert.equal(parseWhen('Dec 20 night at 12', d(2026, 12, 13, 18)), d(2026, 12, 21, 0));
   assert.equal(parseWhen('Dec 13 night at 12', d(2026, 12, 13, 18)), d(2026, 12, 14, 0));
