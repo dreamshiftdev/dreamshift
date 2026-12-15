@@ -327,8 +327,9 @@ fun TaskListScreen(
             val sections = sectionsWithPins(rows, shown.filter { it.id !in hidden && found(it) }, segment, pinWho)
             // Sorted by projects (web/projects.ts): Pinned stays on top, the other rows go under their project's heading.
             val byProject = pick == null && dev.taskdesk.mobile.Projects.showsProjects(projects)
-            val pinned = if (byProject) sections.firstOrNull { it.head?.startsWith("Pinned") == true } else null
-            val projectRows = if (byProject) sections.filter { it !== pinned }.flatMap { it.rows } else emptyList()
+            // Handovers offered to me and Pinned stay on top; the other rows go under their projects.
+            val top = if (byProject) sections.filter { it.head?.startsWith(OFFER_HEAD) == true || it.head?.startsWith("Pinned") == true } else emptyList()
+            val projectRows = if (byProject) sections.filter { s -> top.none { it === s } }.flatMap { it.rows } else emptyList()
             val projectSections = if (byProject) dev.taskdesk.mobile.Projects.projectSections(projectRows.map { it.second }, projects, foldedProjects,
                 showEmpty = segment == Segment.ACTIVE && want.isEmpty()) else emptyList()
             val projectRowOf = projectRows.associateBy { it.second.id }
@@ -370,7 +371,7 @@ fun TaskListScreen(
                             )
                         }
                     }
-                    (if (byProject) listOfNotNull(pinned) else sections).forEach { s ->
+                    (if (byProject) top else sections).forEach { s ->
                         if (s.head != null) item(key = "head-" + s.head.substringBefore(" ·")) {
                             val offer = s.head.startsWith(OFFER_HEAD)
                             Row(Modifier.semantics(mergeDescendants = true) { heading() }.padding(start = 16.dp, top = 14.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
