@@ -34,6 +34,7 @@ core checks of PRs waiting.
 The TestFlight upload (`testflight.yml`) does the same in one group for all builds; GitHub also drops a macOS job that
 waited about an hour without a runner ("not acquired by Runner"), so an hourly run of the same workflow builds master's
 head when its newest app change has no `ios-b` tag yet (`scripts/testflight-decide.sh`).
+Since then neither TestFlight nor the Android release starts on a push to master: both build once an hour with the newest change (and at once by hand), and so does the iOS CI (`ios.yml`), which also skips an hour in which nothing the app builds from changed.
 
 ## Emergency
 

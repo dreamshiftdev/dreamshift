@@ -3,7 +3,7 @@ name: Android release
 # Builds the Android app's release bundle (AAB), signed with the upload key, and uploads it to Google Play
 # (docs/maintainers/android.md, "Release (Google Play)"). Every upload goes to internal testing: the edge channel (docs/RELEASING.md,
 # "Channels and promotion"; .github/workflows/promote.yml moves a build on to `beta` or `production`). Runs on every
-# push to master that changes android/ or mesh/, every night as a fallback when android/ or mesh/ changed since the
+# push to a release/* branch that changes android/ or mesh/, every hour on master when android/ or mesh/ changed since the
 # last release (tag `android-b*`, `android-v*` before #1008), or by hand (Actions › Android release › Run workflow,
 # track `internal` by default). Version (docs/RELEASING.md, "Version names"): versionName = package.json's version,
 # the same on every platform (android/VERSION is its copy, so a version change starts a build); versionCode = 100 +
@@ -25,7 +25,8 @@ on:
         default: completed
         required: true
   push:
-    branches: [master, 'release/*']
+    # Not master: its builds come from the hourly run below (a Play upload per merge piled up), by hand at once.
+    branches: ['release/*']
     paths:
       - 'android/**'
       - 'mesh/**'
@@ -33,7 +34,7 @@ on:
       - 'scripts/mesh-go.sh'
       - '.github/workflows/android-release.yml'
   schedule:
-    - cron: '17 2 * * *' # every night; skipped when android/ has no change since the last release
+    - cron: '17 * * * *' # every hour; skipped when android/ or mesh/ has no change since the last release
 
 permissions:
   contents: write # the build tag android-b<versionCode>
@@ -88,7 +89,7 @@ jobs:
           fi
           last=$(git describe --tags --abbrev=0 --match 'android-b*' --match 'android-v*' HEAD 2>/dev/null || true)
           if [ "$EVENT" = schedule ] && [ -n "$last" ] && git diff --quiet "$last" HEAD -- android/ mesh/; then
-            echo "::notice::No change in android/ or mesh/ since $last: no release tonight."; echo "go=false" >> "$GITHUB_OUTPUT"; exit 0
+            echo "::notice::No change in android/ or mesh/ since $last: no release this hour."; echo "go=false" >> "$GITHUB_OUTPUT"; exit 0
           fi
           echo "go=true" >> "$GITHUB_OUTPUT"
           # versionName: package.json's version (android/VERSION is its copy and must agree, release-lib.test.mjs).

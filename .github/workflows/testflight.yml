@@ -2,7 +2,8 @@ name: TestFlight
 
 # Builds the iPhone/iPad app (ios/) and uploads it to TestFlight, so nobody needs a Mac, a cable or Xcode to update
 # it: the TestFlight app on the iPhone installs each new build. Runs when ios/ (or what the app bundles) changes on
-# master, and by hand (Actions › TestFlight › Run workflow, or `gh workflow run testflight.yml`).
+# master (at most once an hour, with the newest change), and by hand (Actions › TestFlight › Run workflow, or
+# `gh workflow run testflight.yml`, which builds at once).
 # Secrets of the environment "testflight" (Settings › Environments; deployments from master only, so forks and pull
 # requests never see them): ASC_KEY_ID, ASC_ISSUER_ID, ASC_KEY_P8_B64 (an App Store Connect API key with the Admin
 # role, base64 of the .p8), APPLE_TEAM_ID and IOS_BUNDLE_ID; IOS_DEV_CERT_P12_B64 and IOS_DEV_CERT_PASSWORD (the one CI
@@ -18,7 +19,9 @@ name: TestFlight
 # (the beta channel; testFlightInternalTestingOnly stays false so it can) or the App Store (stable).
 on:
   push:
-    branches: [master, 'release/*']
+    # Not master: a build is a macOS runner for about an hour and the organization has 5, so one per merge piled up.
+    # master gets its build from the hourly run below; by hand (Run workflow) it builds at once.
+    branches: ['release/*']
     paths:
       - 'ios/**'
       - 'server/vaultops.cjs'
@@ -28,7 +31,7 @@ on:
       - 'mesh/**'
       - '.github/workflows/testflight.yml'
   workflow_dispatch:
-  # The catch-up: when the newest app change on master has no build yet (its run was replaced, or GitHub gave up on it:
+  # The hourly build, and the catch-up: when the newest app change on master has no build yet (its run was replaced, or GitHub gave up on it:
   # "The job was not acquired by Runner of type hosted even after multiple attempts", which happens after about an hour
   # in the queue while the organization's 5 macOS runners are busy), build master's head. The job "decide" says whether.
   schedule:
