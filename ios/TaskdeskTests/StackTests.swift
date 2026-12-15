@@ -55,4 +55,12 @@ final class StackTests: XCTestCase {
             XCTAssertEqual(got, c.want, c.name)
         }
     }
+
+    func testNavigate() {
+        let cards = ["a", "b", "c"].map { StackCard(id: $0, question: $0, options: [], rev: 1, state: "open") }
+        XCTAssertEqual(Stacks.navigate(cards, from: "a", direction: 1), "b")
+        XCTAssertEqual(Stacks.navigate(cards, from: "c", direction: 1), "a")
+        XCTAssertEqual(Stacks.navigate(cards, from: "a", direction: -1), "c")
+        XCTAssertEqual(Stacks.navigate(cards, from: "b", direction: -1), "a")
+    }
 }

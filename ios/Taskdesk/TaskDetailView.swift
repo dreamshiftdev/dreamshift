@@ -982,8 +982,11 @@ struct TaskChat: View {
         if let note { body["note"] = note }
         if !skip.isEmpty { body["skip"] = skip }
         try await api.action(taskId, "stack-pick", body: body)
-        let label = c.options[safe: k]?.label ?? ""
-        store.show(tr("Decided {card}: {label}", ["card": c.id, "label": label]), undo: { Task { try? await stackUndo(st, c); await load() } }, reopen: nil, icon: "checkmark")
+        let hasNote = !(note?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ?? true)
+        let msg = k == Stacks.skip && !hasNote
+            ? tr("Skipped {card}", ["card": c.id])
+            : tr("Decided {card}: {label}", ["card": c.id, "label": k == Stacks.skip ? tr("Instructions only") : (c.options[safe: k]?.label ?? "")])
+        store.show(msg, undo: { Task { try? await stackUndo(st, c); await load() } }, reopen: nil, icon: "checkmark")
         await load()
     }
 

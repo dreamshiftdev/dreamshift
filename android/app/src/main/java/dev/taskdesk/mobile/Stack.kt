@@ -8,6 +8,9 @@ import dev.taskdesk.mobile.api.StackCard
  * The rules of web/stack.ts, one to one; StackRuleTest runs every case of web/stack.cases.json (change them together).
  */
 object Stacks {
+    /** The option of a pick without an option (server/stack.ts SKIP): Skip, or the person's instructions alone. */
+    const val SKIP = -1
+
     data class Counts(val total: Int, val waiting: Int, val decided: Int, val running: Int, val done: Int, val failed: Int, val withdrawn: Int)
 
     /** A card that waits for the person: open, or brought back by the agent. */
@@ -51,6 +54,14 @@ object Stacks {
         val order = shown(cards).map { it.id }
         val i = if (from == null) order.size else order.indexOf(from).let { if (it < 0) order.size else it }
         return if (i > 0) order[i - 1] else null
+    }
+
+    /** Move back or forth along the shown cards (wrapping), without deciding or deferring anything. */
+    fun navigate(cards: List<StackCard>, from: String?, direction: Int): String? {
+        val order = shown(cards).map { it.id }
+        if (order.size < 2) return from ?: order.firstOrNull()
+        val i = from?.let { order.indexOf(it).takeIf { idx -> idx >= 0 } } ?: 0
+        return order[(i + direction + order.size) % order.size]
     }
 
     fun waitsFor(cards: List<StackCard>, c: StackCard): List<String> =
