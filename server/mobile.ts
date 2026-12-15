@@ -15,7 +15,8 @@ import { randomBytes, timingSafeEqual } from 'node:crypto';
 import type { Duplex } from 'node:stream';
 import { isPlanTool } from '../web/plan.ts';
 import { cut, toolArgs, toolItem } from '../web/toolitem.ts';
-import { DATA_DIR, eventsVersion, getEvents, getTask, listTasks, ownerOnlyTask, shownTasks, tasksVersion, type ChatEvent, type Task } from './store.ts';
+import { DATA_DIR, eventsVersion, getEvents, getTask, isHiddenTask, listTasks, ownerOnlyTask, shownTasks, tasksVersion, type ChatEvent, type Task } from './store.ts';
+import { fixedBotShown } from './fixedbots.ts';
 import { archivePage, archiveQuery, listOf, slimTask } from './tasklist.ts';
 import { can } from './authz.ts';
 import { LOCAL_CTX, byAgent, type Ctx } from './ctx.ts';
@@ -867,7 +868,8 @@ export function mobileHandler(api: ApiHandler, media: Handler, whois: Whois = ta
         // previews follow the task's changes too (push.ts previewOf, cached by updatedAt).
         // A project's chats (`?project=`, Projects): the web's route below, scoped to the person's own chats there.
         // An Inbox conversation the person wrote into is shown, but only to its owner (ownerOnlyTask): hence one list per person.
-        const phoneTasks = () => shownTasks().filter((t) => !ownerOnlyTask(t) || ctx.person === null || t.owner === ctx.person);
+        // A fixed Bot (the assistant, the Inbox manager) joins while it works or needs the person (fixedbots.ts), its owner's only.
+        const phoneTasks = () => [...shownTasks(), ...listTasks().filter((t) => isHiddenTask(t) && fixedBotShown(t))].filter((t) => !ownerOnlyTask(t) || ctx.person === null || t.owner === ctx.person);
         if (url.pathname === '/api/tasks' && method === 'GET' && !url.searchParams.has('project')) return void jsonCachedBy(req, res, `phone|${ctx.person ?? ''}|${url.searchParams.get('archived') ?? ''}`, tasksVersion(), () => listOf(phoneTasks().filter((t) => !quietAway(t, viewOf(t))), url).map(listed));
         if (url.pathname === '/api/tasks/archive' && method === 'GET') {
           const page = archivePage(phoneTasks(), archiveQuery(url));
