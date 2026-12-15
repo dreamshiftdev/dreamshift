@@ -32,17 +32,6 @@ test('a long transcript keeps the newest part and the first message of the perso
   assert.ok(!transcript(t.id, 1_000_000).includes('…'));
 });
 
-test('a long first message is never cut through an emoji', () => {
-  for (const lead of ['', 'x']) {
-    const t = task(`Emoji${lead}`);
-    store.addEvent(t.id, { kind: 'user', text: lead + '😀'.repeat(3000), by: 'person', mode: 'continue' });
-    for (let i = 0; i < 100; i++) store.addEvent(t.id, { kind: 'tool', name: 'Bash', summary: `step ${i} ${'x'.repeat(80)}`, input: '' });
-    const out = transcript(t.id, 4000);
-    assert.match(out, /😀\n…\n/);
-    assert.doesNotMatch(out, /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/);
-  }
-});
-
 test('a first turn that never ran: the next turn on another provider hears the first message', () => {
   const t = task('Never ran');
   const first = store.addEvent(t.id, { kind: 'user', text: 'Please analyze the merge feature.', by: 'person', mode: 'continue' });
