@@ -2966,7 +2966,8 @@ export function App() {
       const v = viewOf(t, now);
       // A Bot lives in the Bots section; between its wake-ups it leaves Workflows. Whenever it needs the person (a card,
       // a result, a problem) it shows in Needs you like every task (web/Bots.tsx).
-      if (!q && botAway(t, v, !!getCaps().bots)) continue;
+      // A Bot handed over to me stays listed: it waits on top until I take it over (web/takeover.ts).
+      if (!q && botAway(t, v, !!getCaps().bots) && !offeredToMe(t, myId())) continue;
       // The nightly care task has no row in Needs you or Working while it has nothing for the person (Scheduled keeps it).
       if (!q && quietAway(t, v)) continue;
       out[v].push(t);
