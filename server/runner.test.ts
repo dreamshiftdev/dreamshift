@@ -456,6 +456,26 @@ test('Codex exit 1 preserves the turn failure and routes workspace credit exhaus
   }
 });
 
+test('/compact on a Codex task compacts and starts no normal turn (#3375)', async (t) => {
+  codexFallback(t);
+  const appServer = path.join(log, 'td-sam', 'app-server.cjs');
+  fs.mkdirSync(path.dirname(appServer), { recursive: true });
+  fs.writeFileSync(appServer, `
+    const reply = (data) => console.log(JSON.stringify(data));
+    require('node:readline').createInterface({ input: process.stdin }).on('line', line => {
+      const { id, method, params } = JSON.parse(line);
+      if (id) reply({ id, result: {} });
+      if (method === 'thread/compact/start') for (const event of ['started', 'completed']) reply({ method: 'turn/' + event, params: { threadId: params.threadId, turn: { id: 'compact', status: 'completed' } } });
+    });
+  `);
+  t.after(() => fs.rmSync(appServer, { force: true }));
+  const task = store.createTask({ prompt: 'p', cwd: work, model: '', provider: 'codex-fb', owner: 'sam' });
+  store.updateTask(task.id, { sessionId: randomUUID(), sessionProvider: 'codex-fb' });
+  await send(task.id, '/compact', 'continue');
+  assert.equal(store.getEvents(task.id).filter(e => e.kind === 'compact').length, 1);
+  assert.equal(starts(task.id, 'codex'), 0);
+});
+
 test('the startup retry window uses the Taskdesk process uptime', async () => {
   const { inRestartWindow } = await import('./runner.ts');
   assert.equal(inRestartWindow(30_000), true);
