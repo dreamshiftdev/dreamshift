@@ -65,8 +65,10 @@ and its caps, so the UI hides what the engine cannot do.
 
 ## Hooks and Bot levels (`server/loophooks.ts`)
 
-Claude Code runs the PreToolUse hooks of the settings before each tool call; the team profile's kit hooks enforce Bot
-levels (merge-needs-green), no AI attribution, pinned installs and the private-data scan there. The loop does the same
+Claude Code runs the PreToolUse hooks of the settings before each tool call, and the PostToolUse (or, when it failed,
+PostToolUseFailure) hooks after it; the
+team profile's kit hooks enforce Bot levels (merge-needs-green), no AI attribution, pinned installs and the
+private-data scan there. The loop does the same
 before each of its tool calls (`guard` in `LoopOptions`, `loopGuard`):
 
 - The command hooks of `~/.taskdesk/settings.json` and `~/.claude/settings.json`, then for each folder from the task
@@ -86,6 +88,51 @@ before each of its tool calls (`guard` in `LoopOptions`, `loopGuard`):
 - A Bot's level always, also without the team profile: `levelBlock` from `kit/hooks/merge-needs-green.mjs` (below level
   2 no PR merge, below 3 no deploy or publish command).
 - On a Linux server the heavy-job slots wrap a heavy Bash command (`heavyInput`), as for Claude Code.
+- After a tool call that worked (not refused, failed or stopped), the PostToolUse command hooks of the same files, in
+  the same order and with the same matcher rules (`after` in `LoopOptions`, `loopAfter`): a formatter after Edit, a
+  linter that tells the agent what broke. Each gets the call as JSON on stdin like a PreToolUse hook, plus
+  `tool_response`, the result's text (the loop has no structured result). What a hook says goes to the model with the
+  result, under `[PostToolUse hook]`, as in Claude Code: exit 2's stderr, a JSON answer's `reason` with
+  `decision: block` and its `hookSpecificOutput.additionalContext`. Plain output, another exit or a timeout says nothing.
+  The tool already ran, so nothing is undone; the same timeout applies, and Stop starts no hook after it. A
+  `connectors.call_tool` call is matched by that name only (the guard before it also checks the tool it forwards to).
+- After a tool call that started and failed (an error result, such as a Bash exit code other than 0, or a tool that
+  threw; not one a PreToolUse hook or the Bot level refused, an unknown tool, invalid JSON arguments or Stop), the
+  PostToolUseFailure command hooks of the same files, in the same order and with the same matcher rules (`failed` in
+  `LoopOptions`, `loopFailed`): a hint for a known error, a log of failures. Each gets the JSON of a PostToolUse hook
+  without `tool_response`, plus `error` (the error's text), `is_interrupt` (always false: Stop runs no hook) and
+  `duration_ms`. What a hook says goes to the model with the error, under `[PostToolUseFailure hook]`, as in Claude
+  Code: exit 2's stderr, a JSON answer's `reason` with `decision: block` and its `hookSpecificOutput.additionalContext`.
+  Plain output, another exit or a timeout says nothing.
+- Before a turn's message goes to the model, the UserPromptSubmit command hooks of the same files, in the same order
+  (`prompt` in `LoopOptions`, `loopPrompt`; no matcher, as in Claude Code): the kit's status-reminder and
+  leftovers-reminder, a hook that adds the branch or refuses secrets. Each gets the JSON of a PreToolUse hook without
+  the tool, plus `prompt`, the message. Exit 2 (its stderr), a JSON answer with `decision: block` (its `reason`) or
+  `continue: false` (its `stopReason`) refuses the message: no model call, the session stays as it was, and the chat
+  says "The agent did not get your last message (…). Send it again.", the same words as on Claude Code. Else exit 0's
+  plain stdout and `hookSpecificOutput.additionalContext` go to the model after the message, under
+  `[UserPromptSubmit hook]`. Another exit or a timeout lets the message go. `/compact` runs no hook.
+- When the model answers without a tool call, the Stop command hooks of the same files, in the same order (`stop` in
+  `LoopOptions`, `loopStop`; no matcher): a test gate that wants a green run before the agent is done, the kit's
+  status-reminder. Each gets the JSON of a UserPromptSubmit hook without `prompt`, plus `stop_hook_active` (true when a
+  Stop hook already sent the model back in this turn, so a hook can ask only once). Exit 2 (its stderr) or a JSON
+  answer with `decision: block` (its `reason`) sends the model back: the reasons go to it as a message under
+  `[Stop hook]` and the turn goes on. `continue: false` ends the turn whatever the others say; plain output, another
+  exit or a timeout lets it end. Unlike Claude Code, at most `STOP_HOOK_MAX` (5) times a turn: each time is a paid model
+  call, and a hook that ignores `stop_hook_active` would else run the turn to its 150 steps. Stop ends it at once.
+- Before a compaction, the PreCompact command hooks of the same files, in the same order, whose matcher matches the
+  trigger (`manual` for `/compact` and ⇧C, `auto` near the window; `preCompact` in `LoopOptions`, `loopPreCompact`):
+  the kit's pre-compact, which snapshots the status page and says what the summary must keep. Each gets `trigger` and
+  `custom_instructions` (what follows `/compact`). Exit 0's stdout goes into the summary call after the person's focus,
+  as Claude Code uses it; anything else says nothing, and a hook never stops the compaction.
+- When a turn starts the session (`startup`) or resumes a saved one (`resume`: Taskdesk resumes a Claude Code session
+  for every turn, so its SessionStart hooks run each turn too), and after a compaction (`compact`, `/compact` too), the
+  SessionStart command hooks of the same files, in the same order, whose matcher matches the source (`sessionStart` in
+  `LoopOptions`, `loopSessionStart`): the branch, open issues, what changed since. Each gets `source` and `model`. Exit
+  0's plain stdout and a JSON answer's `hookSpecificOutput.additionalContext` go to the model: with the turn's message
+  under `[SessionStart hook]`, before the UserPromptSubmit hooks' context, or after a compaction with the summary.
+  Exit 2 (Claude Code shows its stderr only to the person), another exit or a timeout says nothing; a hook never stops
+  the turn. `CLAUDE_ENV_FILE` is not given: the loop's Bash runs no file before each command.
 
 ## Instructions files
 
@@ -135,8 +182,9 @@ OpenRouter counts as paid per use. OpenRouter's own cost (`usage.include`) also 
 
 - Shared servers: tools would need to run as the task's owner (the run-as wrapper has no plain shell mode for this; a
   `bash` mode plus file tools through it is the next step). Until then `ownLoop` is off in multiplayer.
-- Live messages during a turn, code rewind (file checkpoints), images in tool results (they become `[image]`), web search,
-  subagents, skills, a step list (TaskCreate).
-- Hooks: only PreToolUse command hooks (no PostToolUse, UserPromptSubmit, SessionStart, prompt hooks).
+- Live messages during a turn, images in tool results (they become `[image]`), web search,
+  subagents, skills (the step list is TodoWrite).
+- Hooks: only PreToolUse, PostToolUse, PostToolUseFailure, UserPromptSubmit, Stop, PreCompact and SessionStart command
+  hooks (no prompt hooks, no `CLAUDE_ENV_FILE`).
 - A turn does not survive a restart of the service in the middle: the next turn resumes the saved session.
 - No UI switch yet: the setting is the API (`loop` on the provider) or `TASKDESK_OWN_LOOP`.

@@ -6,9 +6,9 @@ import fs from 'node:fs';
 import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
-import { chatUrl, complete, loadSession, repair, runLoop, askOnce, runCommand, runBuiltin, LoopHttpError, type LoopUsage, type Msg } from './agentloop.ts';
+import { chatUrl, complete, loadSession, repair, runLoop, askOnce, runCommand, runBuiltin, LoopHttpError, STOP_HOOK_MAX, type LoopUsage, type Msg } from './agentloop.ts';
 import { loopEndpoint, loopFunctionName, loopInstructions, loopIntro, loopWindow, _resetLoopWindowCache, ollamaWindow, OLLAMA_DEFAULT_WINDOW, INSTRUCTIONS_MAX } from './loopturn.ts';
-import { loopGuard, matches, preToolHooks } from './loophooks.ts';
+import { eventHooks, loopAfter, loopFailed, loopGuard, loopPreCompact, loopPrompt, loopSessionStart, loopStop, matches, postToolHooks, preToolHooks } from './loophooks.ts';
 import { until } from './testuntil.ts';
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'td-loop-'));
@@ -279,6 +279,262 @@ test('guard: a PreToolUse hook that exits 2 refuses the call; the Bot level is c
   assert.ok(fs.existsSync(path.join(work, 'keep')));
   assert.match(results[0], /no rm -rf/);
   assert.equal(results[1], 'two');
+});
+
+test('PostToolUse hooks run after a call that worked and tell the model what they say, as in Claude Code', async () => {
+  const home = fs.mkdtempSync(path.join(dir, 'home-'));
+  const work = fs.mkdtempSync(path.join(dir, 'work-'));
+  fs.mkdirSync(path.join(work, '.git'));
+  fs.mkdirSync(path.join(home, '.claude'));
+  fs.mkdirSync(path.join(work, '.claude'));
+  const seenBy = path.join(dir, 'post-seen.json');
+  // A linter after Edit|Write: reads the call from stdin, keeps it, and tells the model on stderr with exit 2.
+  fs.writeFileSync(path.join(home, '.claude', 'settings.json'), JSON.stringify({ hooks: {
+    PreToolUse: [{ matcher: 'Bash', hooks: [{ type: 'command', command: 'exit 0' }] }],
+    PostToolUse: [{ matcher: 'Write|Edit', hooks: [{ type: 'command', command: `cat > '${seenBy}'; echo "lint: missing semicolon" >&2; exit 2` }] }],
+  } }));
+  // The project's hook answers in JSON; one for another tool and a failing one say nothing.
+  fs.writeFileSync(path.join(work, '.claude', 'settings.json'), JSON.stringify({ hooks: { PostToolUse: [
+    { matcher: 'Write', hooks: [{ type: 'command', command: 'echo \'{"hookSpecificOutput":{"hookEventName":"PostToolUse","additionalContext":"formatted with prettier"}}\'' }] },
+    { matcher: 'Grep', hooks: [{ type: 'command', command: 'echo never >&2; exit 2' }] },
+    { matcher: '*', hooks: [{ type: 'command', command: 'echo boom >&2; exit 1' }] },
+  ] } }));
+  const hooks = postToolHooks(work, home);
+  assert.deepEqual(hooks.map((h) => h.matcher), ['Write|Edit', 'Write', 'Grep', '*']);
+  assert.deepEqual(preToolHooks(work, home).map((h) => h.matcher), ['Bash'], 'PreToolUse reads only its own event');
+  const env = { PATH: process.env.PATH ?? '', HOME: home };
+  const after = loopAfter({ cwd: work, env, sessionId: 'loop-post', hooks });
+  assert.equal(await after('Write', { file_path: 'a.ts', content: 'x' }, 'Wrote a.ts'), 'lint: missing semicolon\nformatted with prettier');
+  assert.deepEqual(JSON.parse(fs.readFileSync(seenBy, 'utf8')), { session_id: 'loop-post', cwd: work, hook_event_name: 'PostToolUse', tool_name: 'Write', tool_input: { file_path: 'a.ts', content: 'x' }, tool_response: 'Wrote a.ts' });
+  assert.equal(await after('Bash', { command: 'ls' }, 'a.ts'), null, 'a failing hook tells the model nothing');
+  // decision "block" gives its reason (the tool already ran).
+  const block = loopAfter({ cwd: work, env, sessionId: 's', hooks: [{ matcher: 'Bash', command: 'echo \'{"decision":"block","reason":"tests now fail"}\'', timeoutMs: 5000, source: 'test' }] });
+  assert.equal(await block('Bash', { command: 'true' }, ''), 'tests now fail');
+  // In a turn: the model gets the hook's words with the result of a call that worked, nothing after a refused call.
+  fs.rmSync(seenBy, { force: true });
+  const s = await fakeServer([{ calls: [{ name: 'Write', args: { file_path: path.join(work, 'a.ts'), content: 'let a = 1' } }, { name: 'Edit', args: { file_path: path.join(work, 'missing.ts'), old_string: 'x', new_string: 'y' } }] }, { text: 'ok' }]);
+  const results: string[] = [];
+  await runLoop({ ...base(s.url, 'post'), cwd: work, after, onTool: (_i, _n, _a, r) => r && results.push(r.text) }, 'write it', 'loop-post');
+  await s.close();
+  assert.equal(fs.readFileSync(path.join(work, 'a.ts'), 'utf8'), 'let a = 1');
+  assert.match(results[0], /\[PostToolUse hook\]\nlint: missing semicolon\nformatted with prettier$/);
+  assert.doesNotMatch(results[1], /PostToolUse/, 'a failed call runs no PostToolUse hook');
+  const toModel = s.seen[1].req.messages.filter((m) => m.role === 'tool').map((m) => m.content as string);
+  assert.match(toModel[0], /lint: missing semicolon/);
+  assert.doesNotMatch(toModel[1], /PostToolUse/);
+});
+
+test('PostToolUseFailure hooks tell the model about a failed call, as in Claude Code', async () => {
+  const home = fs.mkdtempSync(path.join(dir, 'home-'));
+  const work = fs.mkdtempSync(path.join(dir, 'work-'));
+  fs.mkdirSync(path.join(work, '.git'));
+  fs.mkdirSync(path.join(work, '.claude'));
+  const seenBy = path.join(work, 'seen.json');
+  fs.writeFileSync(path.join(work, '.claude', 'settings.json'), JSON.stringify({ hooks: {
+    PostToolUseFailure: [
+      { matcher: 'Bash', hooks: [{ type: 'command', command: `cat > '${seenBy}'; echo 'run pnpm install first' >&2; exit 2` }] },
+      { matcher: 'Bash', hooks: [{ type: 'command', command: 'echo \'{"hookSpecificOutput":{"hookEventName":"PostToolUseFailure","additionalContext":"see docs/testing.md"}}\'' }] },
+      { matcher: 'Bash', hooks: [{ type: 'command', command: 'echo plain stdout is not context' }] },
+      { matcher: 'Edit', hooks: [{ type: 'command', command: 'echo never >&2; exit 2' }] },
+    ],
+    // A refused call is no failure: a PreToolUse refusal runs no PostToolUseFailure hook.
+    PreToolUse: [{ matcher: 'Write', hooks: [{ type: 'command', command: 'echo no writes >&2; exit 2' }] }],
+  } }));
+  const hooks = eventHooks('PostToolUseFailure', work, home);
+  assert.deepEqual(hooks.map((h) => h.matcher), ['Bash', 'Bash', 'Bash', 'Edit']);
+  const env = { PATH: process.env.PATH ?? '', HOME: home };
+  const failed = loopFailed({ cwd: work, env, sessionId: 'loop-fail', hooks });
+  assert.equal(await failed('Bash', { command: 'npm test' }, 'boom\n[exit code 1]', 42), 'run pnpm install first\nsee docs/testing.md');
+  assert.deepEqual(JSON.parse(fs.readFileSync(seenBy, 'utf8')), { session_id: 'loop-fail', cwd: work, hook_event_name: 'PostToolUseFailure', tool_name: 'Bash', tool_input: { command: 'npm test' }, error: 'boom\n[exit code 1]', is_interrupt: false, duration_ms: 42 });
+  assert.equal(await failed('Read', { file_path: 'x' }, 'no such file', 1), null, 'no hook matches Read');
+  // In a turn: a call that ran and failed gets the hooks' words; one that worked, one a hook refused and an unknown
+  // tool get none.
+  fs.rmSync(seenBy, { force: true });
+  const s = await fakeServer([{ calls: [
+    { name: 'Bash', args: { command: 'echo out; exit 3' } },
+    { name: 'Bash', args: { command: 'true' } },
+    { name: 'Write', args: { file_path: path.join(work, 'b.ts'), content: 'x' } },
+    { name: 'Nope', args: {} },
+  ] }, { text: 'ok' }]);
+  const results: string[] = [];
+  const guard = loopGuard({ cwd: work, env, sessionId: 'loop-fail', hooks: preToolHooks(work, home) });
+  await runLoop({ ...base(s.url, 'post-failure'), cwd: work, guard, failed, onTool: (_i, _n, _a, r) => r && results.push(r.text) }, 'test it', 'loop-fail');
+  await s.close();
+  assert.match(results[0], /\[exit code 3\]\n\n\[PostToolUseFailure hook\]\nrun pnpm install first\nsee docs\/testing\.md$/);
+  assert.equal(JSON.parse(fs.readFileSync(seenBy, 'utf8')).error, 'out\n[exit code 3]');
+  assert.equal(typeof JSON.parse(fs.readFileSync(seenBy, 'utf8')).duration_ms, 'number');
+  for (const r of results.slice(1)) assert.doesNotMatch(r, /PostToolUseFailure/);
+  assert.match(results[2], /no writes/);
+  const toModel = s.seen[1].req.messages.filter((m) => m.role === 'tool').map((m) => m.content as string);
+  assert.match(toModel[0], /^Error: out\n\[exit code 3\]\n\n\[PostToolUseFailure hook\]\nrun pnpm install first/);
+  assert.equal(fs.existsSync(path.join(work, 'b.ts')), false);
+});
+
+test('SessionStart hooks add context when a turn starts or resumes the session and after a compaction, as in Claude Code', async () => {
+  const home = fs.mkdtempSync(path.join(dir, 'home-'));
+  const work = fs.mkdtempSync(path.join(dir, 'work-'));
+  fs.mkdirSync(path.join(work, '.git'));
+  fs.mkdirSync(path.join(work, '.claude'));
+  const seenBy = path.join(work, 'seen.json');
+  fs.writeFileSync(path.join(work, '.claude', 'settings.json'), JSON.stringify({ hooks: { SessionStart: [
+    { hooks: [{ type: 'command', command: `cat > '${seenBy}'; echo 'branch: feat/x'` }] },
+    { matcher: 'startup', hooks: [{ type: 'command', command: 'echo \'{"hookSpecificOutput":{"hookEventName":"SessionStart","additionalContext":"open issue #12"}}\'' }] },
+    { matcher: 'compact', hooks: [{ type: 'command', command: 'echo threads came back' }] },
+    { matcher: '*', hooks: [{ type: 'command', command: 'echo only for the person >&2; exit 2' }] },
+  ] } }));
+  const hooks = eventHooks('SessionStart', work, home);
+  assert.deepEqual(hooks.map((h) => h.matcher ?? ''), ['', 'startup', 'compact', '*']);
+  const env = { PATH: process.env.PATH ?? '', HOME: home };
+  const started = loopSessionStart({ cwd: work, env, sessionId: 'loop-start', hooks });
+  assert.equal(await started('startup', 'fake/model'), 'branch: feat/x\nopen issue #12');
+  assert.deepEqual(JSON.parse(fs.readFileSync(seenBy, 'utf8')), { session_id: 'loop-start', cwd: work, hook_event_name: 'SessionStart', source: 'startup', model: 'fake/model' });
+  assert.equal(await started('resume', 'fake/model'), 'branch: feat/x', 'the startup hook does not run on resume; exit 2 says nothing to the model');
+  assert.equal(await started('compact', 'fake/model'), 'branch: feat/x\nthreads came back');
+  // In turns: the first turn starts the session, the next resumes it; the context goes with the message, before the
+  // UserPromptSubmit hooks' context.
+  const s = await fakeServer([{ text: 'one' }, { text: 'two' }, { text: 'summary of it all' }]);
+  const sources: string[] = [];
+  const o = { ...base(s.url, 'session-start'), cwd: work, sessionStart: async (src: 'startup' | 'resume' | 'compact', model: string) => (sources.push(src), started(src, model)), prompt: async () => ({ context: 'from the prompt hook' }) };
+  await runLoop(o, 'first', 'loop-start');
+  await runLoop(o, 'second', 'loop-start');
+  assert.equal(s.seen[0].req.messages.at(-1)?.content, 'first\n\n[SessionStart hook]\nbranch: feat/x\nopen issue #12\n\n[UserPromptSubmit hook]\nfrom the prompt hook');
+  assert.equal(s.seen[1].req.messages.at(-1)?.content, 'second\n\n[SessionStart hook]\nbranch: feat/x\n\n[UserPromptSubmit hook]\nfrom the prompt hook');
+  // /compact runs only the compact source, and its context comes back with the summary.
+  await runLoop(o, '/compact', 'loop-start');
+  await s.close();
+  assert.deepEqual(sources, ['startup', 'resume', 'compact']);
+  const saved = JSON.parse(fs.readFileSync(o.sessionFile, 'utf8')) as { messages: { content: string }[] };
+  assert.match(saved.messages[0].content, /summary of it all\n\]\n\n\[SessionStart hook\]\nbranch: feat\/x\nthreads came back/);
+});
+
+test('UserPromptSubmit hooks add context to the message or refuse it, as in Claude Code', async () => {
+  const home = fs.mkdtempSync(path.join(dir, 'home-'));
+  const work = fs.mkdtempSync(path.join(dir, 'work-'));
+  fs.mkdirSync(path.join(work, '.git'));
+  fs.mkdirSync(path.join(home, '.claude'));
+  fs.mkdirSync(path.join(work, '.claude'));
+  const seenBy = path.join(dir, 'prompt-seen.json');
+  // Plain stdout is context (the kit's status-reminder answers this way); the matcher is ignored, as in Claude Code.
+  fs.writeFileSync(path.join(home, '.claude', 'settings.json'), JSON.stringify({ hooks: { UserPromptSubmit: [{ matcher: 'nothing', hooks: [{ type: 'command', command: `cat > '${seenBy}'; echo "status page is stale"` }] }] } }));
+  fs.writeFileSync(path.join(work, '.claude', 'settings.json'), JSON.stringify({ hooks: { UserPromptSubmit: [
+    { hooks: [{ type: 'command', command: 'echo \'{"hookSpecificOutput":{"hookEventName":"UserPromptSubmit","additionalContext":"branch: main"}}\'' }] },
+    { hooks: [{ type: 'command', command: 'echo boom >&2; exit 1' }] },
+  ] } }));
+  const hooks = eventHooks('UserPromptSubmit', work, home);
+  assert.equal(hooks.length, 3);
+  assert.deepEqual(preToolHooks(work, home), [], 'PreToolUse reads only its own event');
+  const env = { PATH: process.env.PATH ?? '', HOME: home };
+  const prompt = loopPrompt({ cwd: work, env, sessionId: 'loop-prompt', hooks });
+  assert.deepEqual(await prompt('fix the bug'), { context: 'status page is stale\nbranch: main' });
+  assert.deepEqual(JSON.parse(fs.readFileSync(seenBy, 'utf8')), { session_id: 'loop-prompt', cwd: work, hook_event_name: 'UserPromptSubmit', prompt: 'fix the bug' });
+  // Exit 2, decision "block" and continue: false refuse it; the first refusal wins.
+  const one = (command: string) => loopPrompt({ cwd: work, env, sessionId: 's', hooks: [{ command, timeoutMs: 5000, source: 'test' }] });
+  assert.deepEqual(await one('echo "no secrets in prompts" >&2; exit 2')('x'), { block: 'no secrets in prompts' });
+  assert.deepEqual(await one('echo \'{"decision":"block","reason":"outside office hours"}\'')('x'), { block: 'outside office hours' });
+  assert.deepEqual(await one('echo \'{"continue":false,"stopReason":"paused"}\'')('x'), { block: 'paused' });
+  assert.equal(await one('exit 0')('x'), null);
+  // In a turn: the model gets the context with the message.
+  const s = await fakeServer([{ text: 'done' }]);
+  await runLoop({ ...base(s.url, 'prompt'), cwd: work, prompt }, 'fix the bug', 'loop-prompt');
+  await s.close();
+  const sent = s.seen[0].req.messages.filter((m) => m.role === 'user').map((m) => m.content as string);
+  assert.deepEqual(sent, ['fix the bug\n\n[UserPromptSubmit hook]\nstatus page is stale\nbranch: main']);
+  // A refused message: no model call, the session is left as it was.
+  const before = fs.readFileSync(path.join(dir, 'prompt.json'), 'utf8');
+  const r = await runLoop({ ...base('http://127.0.0.1:9', 'prompt'), cwd: work, prompt: one('echo nope >&2; exit 2') }, 'another', 'loop-prompt');
+  assert.deepEqual({ stopped: r.stopped, blocked: r.blocked, steps: r.steps }, { stopped: 'blocked', blocked: 'nope', steps: 0 });
+  assert.equal(fs.readFileSync(path.join(dir, 'prompt.json'), 'utf8'), before);
+  // /compact runs no UserPromptSubmit hook.
+  let asked = 0;
+  const c = await fakeServer([{ text: 'summary' }]);
+  await runLoop({ ...base(c.url, 'prompt'), cwd: work, prompt: async () => (asked++, null) }, '/compact', 'loop-prompt');
+  await c.close();
+  assert.equal(asked, 0);
+});
+
+test('Stop hooks send the model back with their reason, as in Claude Code', async () => {
+  const home = fs.mkdtempSync(path.join(dir, 'home-'));
+  const work = fs.mkdtempSync(path.join(dir, 'work-'));
+  fs.mkdirSync(path.join(work, '.git'));
+  fs.mkdirSync(path.join(home, '.claude'));
+  const seenBy = path.join(dir, 'stop-seen.json');
+  // A gate that asks once (it reads stop_hook_active, as the kit's status-reminder does), and a JSON one.
+  fs.writeFileSync(path.join(home, '.claude', 'settings.json'), JSON.stringify({ hooks: { Stop: [
+    { hooks: [{ type: 'command', command: `tee '${seenBy}' | grep -q '"stop_hook_active":true' && exit 0; echo "run the tests first" >&2; exit 2` }] },
+    { hooks: [{ type: 'command', command: 'echo boom >&2; exit 1' }] },
+  ] } }));
+  const hooks = eventHooks('Stop', work, home);
+  assert.equal(hooks.length, 2);
+  const env = { PATH: process.env.PATH ?? '', HOME: home };
+  const stop = loopStop({ cwd: work, env, sessionId: 'loop-stop', hooks });
+  assert.equal(await stop(false), 'run the tests first');
+  assert.deepEqual(JSON.parse(fs.readFileSync(seenBy, 'utf8')), { session_id: 'loop-stop', cwd: work, hook_event_name: 'Stop', stop_hook_active: false });
+  assert.equal(await stop(true), null, 'the hook lets the turn end the second time');
+  // decision "block" gives its reason; continue: false ends the turn whatever the others say.
+  const one = (...commands: string[]) => loopStop({ cwd: work, env, sessionId: 's', hooks: commands.map((command) => ({ command, timeoutMs: 5000, source: 'test' })) });
+  assert.equal(await one('echo \'{"decision":"block","reason":"update the status page"}\'')(false), 'update the status page');
+  assert.equal(await one('echo go on >&2; exit 2', 'echo \'{"continue":false}\'')(false), null);
+  assert.equal(await one('echo plain output')(false), null, 'plain output lets the turn end');
+  // In a turn: the model gets the reason as a message and goes on; the turn ends when the hook lets it.
+  const s = await fakeServer([{ text: 'Done.' }, { text: 'Tests pass. Done.' }]);
+  const texts: string[] = [];
+  const r = await runLoop({ ...base(s.url, 'stop'), cwd: work, stop, onText: (t) => texts.push(t) }, 'fix it', 'loop-stop');
+  await s.close();
+  assert.deepEqual({ stopped: r.stopped, steps: r.steps, lastText: r.lastText }, { stopped: 'end', steps: 2, lastText: 'Tests pass. Done.' });
+  assert.deepEqual(texts, ['Done.', 'Tests pass. Done.']);
+  assert.deepEqual(s.seen[1].req.messages.at(-1), { role: 'user', content: '[Stop hook]\nrun the tests first' });
+  // A hook that never lets go sends the model back at most STOP_HOOK_MAX times.
+  const many = await fakeServer(Array.from({ length: STOP_HOOK_MAX + 3 }, () => ({ text: 'Done.' })));
+  let asked = 0;
+  const r2 = await runLoop({ ...base(many.url, 'stop-many'), cwd: work, stop: async () => (asked++, 'again') }, 'go', 'loop-stop-many');
+  await many.close();
+  assert.deepEqual({ stopped: r2.stopped, steps: r2.steps, asked }, { stopped: 'end', steps: STOP_HOOK_MAX + 1, asked: STOP_HOOK_MAX });
+});
+
+test('PreCompact hooks add instructions for the summary, matched on the trigger, as in Claude Code', async () => {
+  const home = fs.mkdtempSync(path.join(dir, 'home-'));
+  const work = fs.mkdtempSync(path.join(dir, 'work-'));
+  fs.mkdirSync(path.join(work, '.git'));
+  fs.mkdirSync(path.join(home, '.claude'));
+  const seenBy = path.join(dir, 'precompact-seen.json');
+  // Instructions on stdout (the kit's pre-compact answers this way); one only for auto, a failing one says nothing.
+  fs.writeFileSync(path.join(home, '.claude', 'settings.json'), JSON.stringify({ hooks: { PreCompact: [
+    { hooks: [{ type: 'command', command: `cat > '${seenBy}'; echo "Keep every open PR number."` }] },
+    { matcher: 'auto', hooks: [{ type: 'command', command: 'echo "Keep the handoff file path."' }] },
+    { hooks: [{ type: 'command', command: 'echo nope; exit 2' }] },
+  ] } }));
+  const hooks = eventHooks('PreCompact', work, home);
+  assert.equal(hooks.length, 3);
+  const env = { PATH: process.env.PATH ?? '', HOME: home };
+  const pre = loopPreCompact({ cwd: work, env, sessionId: 'loop-pre', hooks });
+  assert.equal(await pre('manual', 'the API'), 'Keep every open PR number.');
+  assert.deepEqual(JSON.parse(fs.readFileSync(seenBy, 'utf8')), { session_id: 'loop-pre', cwd: work, hook_event_name: 'PreCompact', trigger: 'manual', custom_instructions: 'the API' });
+  assert.equal(await pre('auto', ''), 'Keep every open PR number.\n\nKeep the handoff file path.');
+  // A manual /compact: the summary call gets the person's focus and the hooks' instructions.
+  const file = path.join(dir, 'precompact.json');
+  fs.writeFileSync(file, JSON.stringify({ id: 'loop-pre', updatedAt: 1, messages: [{ role: 'user', content: 'a' }, { role: 'assistant', content: 'b' }] }));
+  const s = await fakeServer([{ plain: true, text: 'short summary' }]);
+  await runLoop({ ...base(s.url, 'precompact'), cwd: work, preCompact: pre }, '/compact the API', 'loop-pre');
+  await s.close();
+  assert.match((s.seen[0].req.messages[1] as { content: string }).content, /Focus on: the API\n\nKeep every open PR number\.\n\nWrite the summary now\.$/);
+  // Near the window: the trigger is auto.
+  const old: Msg[] = [];
+  for (let i = 0; i < 6; i++) old.push({ role: 'user', content: `Earlier ask ${i} ${'x'.repeat(800)}` }, { role: 'assistant', content: `Earlier answer ${i}` });
+  fs.writeFileSync(path.join(dir, 'precompact-auto.json'), JSON.stringify({ id: 'loop-pa', updatedAt: 1, messages: old }));
+  const a = await fakeServer([{ plain: true, text: 'SUMMARY' }, { text: 'ok' }]);
+  const triggers: string[] = [];
+  await runLoop({ ...base(a.url, 'precompact-auto'), contextWindow: 1000, preCompact: async (t) => (triggers.push(t), null) }, 'New ask', 'loop-pa');
+  await a.close();
+  assert.deepEqual(triggers, ['auto']);
+});
+
+test('PostToolUse: Stop runs no hook after it', async () => {
+  const ran = path.join(dir, 'post-after-stop');
+  const ac = new AbortController();
+  ac.abort();
+  const after = loopAfter({ cwd: dir, env: { PATH: process.env.PATH ?? '' }, sessionId: 's', signal: ac.signal, hooks: [{ matcher: '*', command: `touch '${ran}'`, timeoutMs: 5000, source: 'test' }] });
+  assert.equal(await after('Bash', {}, ''), null);
+  assert.equal(fs.existsSync(ran), false);
 });
 
 test('guard: Stop during one hook does not run the hooks after it (#3247)', async () => {
