@@ -436,6 +436,21 @@ describe('a message queued when the session fails', { concurrency: true }, () =>
 
 // Last: the account limit stays for the rest of the file.
 describe('no usable account after Stop', () => {
+  test('claude: Delete on one waiting message leaves the others (#3371)', async () => {
+    // Given: two messages start one turn after Stop, then a scheduled prompt; no account is usable, so all three wait.
+    const { id } = await working('claude');
+    stop(id);
+    accounts.serverTokenRejected('test');
+    for (const text of ['A', 'B']) await send(id, text, 'continue', 'person', undefined, SAM);
+    await until('A and B wait again', () => !isRunning(id) && store.getTask(id)?.unread?.length);
+    await send(id, 'nightly check', 'continue', 'system');
+    accounts.accountWorked('test');
+    // When
+    await cancelQueued(id, userEv(id, 'B')!.id);
+    // Then
+    assert.deepEqual(store.getTask(id)?.unread?.map((u) => u.text), ['A', 'nightly check']);
+  });
+
   for (const engine of ENGINES) {
     test(`${engine}: the next turn finds no usable account: the task waits at the limit`, async () => {
       // Given: the task works on its first message; no Claude account can be used once it is stopped, and Codex is out of credits.

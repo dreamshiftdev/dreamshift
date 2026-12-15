@@ -287,48 +287,41 @@ test('hotfix release branches: parseReleaseBranch, versionGap and changelogSecti
   assert.deepEqual(changelogSection(md, '0.4.2'), [])
 })
 
-test('Chrome extension: a promotion takes it along only with a newer manifest version', async () => {
-  const { chromeChoice, chromeTagOf, newestChromeTag } = await import('./release-lib.mjs')
-  assert.equal(chromeTagOf('chrome-v1.2.0'), '1.2.0')
-  assert.equal(chromeTagOf('v1.2.0'), null)
-  const last = newestChromeTag([{ name: 'chrome-v1.1.1', sha: 'a' }, { name: 'chrome-v1.10.0', sha: 'b' }, { name: 'v0.4.0', sha: 'c' }])
-  assert.deepEqual(last, { name: 'chrome-v1.10.0', sha: 'b', version: '1.10.0' })
-  assert.equal(newestChromeTag([]), null)
-  const one = { name: 'chrome-v1.1.1', sha: 'a', version: '1.1.1' }
-  // Never sent before: it goes.
-  assert.deepEqual(chromeChoice({ manifestVersion: '1.2.0', last: null, changed: true, to: 'beta' }), { version: '1.2.0' })
-  assert.deepEqual(chromeChoice({ manifestVersion: '1.2.0', last: one, changed: true, to: 'stable' }), { version: '1.2.0' })
-  // Same version, nothing changed: it stays out without a word.
-  const w = []
-  assert.equal(chromeChoice({ manifestVersion: '1.1.1', last: one, changed: false, to: 'stable', warnings: w }), null)
-  assert.deepEqual(w, [])
-  // Same version but changed files: a beta warns, a stable refuses.
-  assert.equal(chromeChoice({ manifestVersion: '1.1.1', last: one, changed: true, to: 'beta', warnings: w }), null)
-  assert.match(w[0], /raise its version/)
-  assert.throws(() => chromeChoice({ manifestVersion: '1.1.1', last: one, changed: true, to: 'stable' }), /raise its version/)
-  assert.throws(() => chromeChoice({ manifestVersion: '1.1.0', last: one, changed: false, to: 'beta' }), /older than chrome-v1.1.1/)
-  assert.throws(() => chromeChoice({ manifestVersion: '1.2', last: one, changed: false, to: 'beta' }), /no version like/)
+test('Chrome extension: store versions from Taskdesk versions, and which items a promotion sends it to', async () => {
+  const { chromeStoreVersion: v, chromeTagOf, newestChromeTag, chromeItems } = await import('./release-lib.mjs')
+  assert.equal(v('0.5.1-beta.2'), '0.5.1.2')
+  assert.equal(v('v0.5.1'), '0.5.1.999')
+  assert.throws(() => v('0.5.1-beta.0'), /beta 1 to 998/)
+  assert.throws(() => v('1.2'), /X.Y.Z/)
+  assert.deepEqual(chromeTagOf('chrome-beta-v0.5.1.2'), { item: 'beta', version: '0.5.1.2' })
+  assert.equal(chromeTagOf('chrome-v1.2.0'), null, 'the first item\'s tags count no more')
+  const tags = [{ name: 'chrome-stable-v0.5.0.999', sha: 's1' }, { name: 'chrome-beta-v0.5.1.2', sha: 'b2' }, { name: 'chrome-beta-v0.5.1.10', sha: 'b10' }, { name: 'chrome-v1.2.0', sha: 'old' }]
+  assert.equal(newestChromeTag(tags, 'beta').name, 'chrome-beta-v0.5.1.10')
+  assert.equal(newestChromeTag([], 'stable'), null)
+  const changed = () => true
+  const same = () => false
+  // A beta: only the beta item, and only while it exists.
+  assert.deepEqual(chromeItems({ to: 'beta', taskdeskVersion: 'v0.5.1-beta.11', tags, changedSince: changed }), [{ item: 'beta', version: '0.5.1.11', since: 'chrome-beta-v0.5.1.10' }])
+  assert.deepEqual(chromeItems({ to: 'beta', taskdeskVersion: 'v0.5.1-beta.11', tags, changedSince: changed, betaItem: false }), [])
+  assert.deepEqual(chromeItems({ to: 'beta', taskdeskVersion: 'v0.5.1-beta.11', tags, changedSince: same }), [], 'unchanged: no package')
+  // A stable: both items, each when the extension changed since its own last package.
+  assert.deepEqual(chromeItems({ to: 'stable', taskdeskVersion: '0.5.1', tags, changedSince: (sha) => sha === 's1' }).map((i) => i.item), ['stable'])
+  assert.deepEqual(chromeItems({ to: 'stable', taskdeskVersion: '0.5.1', tags: [], changedSince: same }).map((i) => [i.item, i.version]), [['stable', '0.5.1.999'], ['beta', '0.5.1.999']])
+  // Never a store version at or below the item's last one (a hotfix of an older minor).
+  assert.deepEqual(chromeItems({ to: 'stable', taskdeskVersion: '0.5.0', tags, changedSince: changed, betaItem: false }), [])
 })
 
-test('Chrome extension: beta submits staged, stable publishes', async () => {
+test('Chrome extension: the store steps of one item', async () => {
   const { chromeStoreSteps: s } = await import('./release-lib.mjs')
   const st = (published, submitted) => ({ published, submitted })
-  // Beta: upload and submit staged; an older running review is cancelled first.
-  assert.deepEqual(s({ channel: 'beta', version: '1.2.0', status: st('1.1.1', null) }).steps, ['upload', 'publish:STAGED_PUBLISH'])
-  assert.deepEqual(s({ channel: 'beta', version: '1.2.0', status: st('1.1.1', { version: '1.1.2', state: 'PENDING_REVIEW' }) }).steps, ['cancel', 'upload', 'publish:STAGED_PUBLISH'])
-  // The same package in review or staged: a later beta leaves it alone; a changed package is sent again.
-  assert.deepEqual(s({ channel: 'beta', version: '1.2.0', status: st('1.1.1', { version: '1.2.0', state: 'PENDING_REVIEW' }), samePackage: true }).steps, [])
-  assert.deepEqual(s({ channel: 'beta', version: '1.2.0', status: st('1.1.1', { version: '1.2.0', state: 'STAGED' }), samePackage: true }).steps, [])
-  assert.deepEqual(s({ channel: 'beta', version: '1.2.0', status: st('1.1.1', { version: '1.2.0', state: 'STAGED' }), samePackage: false }).steps, ['cancel', 'upload', 'publish:STAGED_PUBLISH'])
-  // Stable: staged goes live at once; in review is resubmitted to go live on approval; never sent: upload and submit.
-  assert.deepEqual(s({ channel: 'stable', version: '1.2.0', status: st('1.1.1', { version: '1.2.0', state: 'STAGED' }) }).steps, ['publish:DEFAULT_PUBLISH'])
-  assert.deepEqual(s({ channel: 'stable', version: '1.2.0', status: st('1.1.1', { version: '1.2.0', state: 'PENDING_REVIEW' }) }).steps, ['cancel', 'upload', 'publish:DEFAULT_PUBLISH'])
-  assert.deepEqual(s({ channel: 'stable', version: '1.2.0', status: st('1.1.1', null) }).steps, ['upload', 'publish:DEFAULT_PUBLISH'])
-  assert.deepEqual(s({ channel: 'stable', version: '1.2.0', status: st('1.1.1', { version: '1.2.0', state: 'CANCELLED' }) }).steps, ['upload', 'publish:DEFAULT_PUBLISH'])
-  // Live already: nothing to do, on both channels.
-  assert.deepEqual(s({ channel: 'stable', version: '1.2.0', status: st('1.2.0', null) }).steps, [])
-  assert.deepEqual(s({ channel: 'beta', version: '1.2.0', status: st('1.2.0', null) }).steps, [])
-  assert.throws(() => s({ channel: 'stable', version: '1.2.0', status: st('1.1.1', { version: '1.2.0', state: 'REJECTED' }) }), /rejected 1.2.0/)
+  assert.deepEqual(s({ item: 'stable', version: '0.5.1.999', status: st('0.5.0.999', null) }).steps, ['upload', 'publish:DEFAULT_PUBLISH'])
+  assert.deepEqual(s({ item: 'beta', version: '0.5.1.3', status: st('0.5.1.1', { version: '0.5.1.2', state: 'PENDING_REVIEW' }) }).steps, ['cancel', 'upload', 'publish:DEFAULT_PUBLISH'])
+  // A re-run: in review or live already leaves it alone; approved and staged goes live.
+  assert.deepEqual(s({ item: 'stable', version: '0.5.1.999', status: st('0.5.0.999', { version: '0.5.1.999', state: 'PENDING_REVIEW' }) }).steps, [])
+  assert.deepEqual(s({ item: 'stable', version: '0.5.1.999', status: st('0.5.1.999', null) }).steps, [])
+  assert.deepEqual(s({ item: 'stable', version: '0.5.1.999', status: st('0.5.0.999', { version: '0.5.1.999', state: 'STAGED' }) }).steps, ['publish:DEFAULT_PUBLISH'])
+  assert.deepEqual(s({ item: 'stable', version: '0.5.1.999', status: st('0.5.0.999', { version: '0.5.1.999', state: 'CANCELLED' }) }).steps, ['upload', 'publish:DEFAULT_PUBLISH'])
+  assert.throws(() => s({ item: 'beta', version: '0.5.1.3', status: st(null, { version: '0.5.1.3', state: 'REJECTED' }) }), /rejected 0.5.1.3 of Taskdesk Beta/)
 })
 
 test('Chrome extension: the store state as the steps read it', async () => {
