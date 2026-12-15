@@ -549,6 +549,8 @@ export const DE_CHAT: Record<string, string> = {
   // The decision stack (web/Stack.tsx)
   "Decided {card}: {label}": "{card} entschieden: {label}",
   "Closed {title}": "{title} geschlossen",
+  "Not closed: {error}": "Nicht geschlossen: {error}",
+  "Closed by you": "Von dir geschlossen",
   "Close decision stack": "Entscheidungsstapel schließen",
   "Close without deciding the rest": "Schließen, ohne den Rest zu entscheiden",
   "Decision stack": "Entscheidungsstapel",

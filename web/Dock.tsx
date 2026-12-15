@@ -69,6 +69,8 @@ export type DockProps = {
   onRemind: (until: number | null, from?: RemindFrom) => void;
   onArchive: () => void;
   onUndo: () => void;
+  /** Close a decision stack without deciding the rest: off the screen at once, the call behind (rejects on a refusal). */
+  onCloseStack: (stackId: string) => Promise<unknown>;
   onNext: (index: number, note: string) => void;
   onNextMany: (indices: number[], note: string) => void;
   onTodo: (index: number, done: boolean) => void;
@@ -97,7 +99,7 @@ export function OpenCards(p: DockProps) {
   if (dock.stack) {
     return (
       <section className="dock" aria-label={tr("Needs you")}>
-        <StackDock key={dock.stack.id} task={p.task} stack={dock.stack} onUndo={p.onUndo} />
+        <StackDock key={dock.stack.id} task={p.task} stack={dock.stack} onUndo={p.onUndo} onClose={p.onCloseStack} />
       </section>
     );
   }
