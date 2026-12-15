@@ -43,6 +43,21 @@ test("cronText: plain words, a time only for a fixed day time", () => {
   }
 });
 
+test("cronText: a step of 1 is every value, never \"Every 1 hours\"", () => {
+  const cases: [string, string][] = [
+    ["0 */1 * * *", "Every hour"],
+    ["0 */1 * * 1-5", "Every hour, weekdays"],
+    ["0 9 */1 * *", "Every day at 9:00"],
+    ["0 9 * * */1", "Every day at 9:00"],
+    ["0 9 1 */1 *", "Monthly on the 1st at 9:00"],
+  ];
+  for (const [cron, words] of cases) {
+    assert.equal(cronText(cron), words, cron);
+    assert.equal(cronText(cron, true), words, cron);
+  }
+  assert.equal(cronText("*/1 * * * *"), "Every 1 min");
+});
+
 test("cronText: what it cannot say plainly stays the cron line", () => {
   for (const cron of ["0 9 31 4 *", "0 9 30 2 *", "0 9 1 13 *", "0 9 1,15 * *", "0 9 * * mon", "0 9 1 1-3 *", "*/7 */2 * * *x", "5 9", "garbage"]) assert.equal(cronText(cron), cron, cron);
 });

@@ -5,7 +5,9 @@ import { t, uiLocale } from './i18n.ts';
  *  `brief`: no minute offset for runs more often than daily ("Every hour", not "Hourly at :20"): only a day time shows its time.
  *  Anything it cannot say plainly comes back as the cron line itself. */
 export function cronText(cron: string, brief = false) {
-  const [mi, h, dom, mon, dow] = cron.trim().split(/\s+/);
+  // An hour or day field with a step of 1 (`*/1`) is every value, as `*` is (crontab(5)): "Every hour", not "Every 1
+  // hours", and "Monthly", not "Every 1 months". The minute keeps its "Every 1 min".
+  const [mi, h, dom, mon, dow] = cron.trim().split(/\s+/).map((f, i) => (i > 0 && f === '*/1' ? '*' : f));
   if (!mi || dow === undefined) return cron;
   const list = (f: string) => {
     if (!/^[\d,-]+$/.test(f)) return null;
