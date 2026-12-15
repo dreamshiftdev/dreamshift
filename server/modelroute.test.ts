@@ -158,3 +158,11 @@ test('deliveryOptions: argv on the person\'s own Claude Code, initialize on the 
   assert.deepEqual(deliveryOptions(true), { mcpServersDelivery: 'argv', settingsDelivery: 'argv' });
   assert.deepEqual(deliveryOptions(false), { mcpServersDelivery: 'initialize', settingsDelivery: 'initialize' });
 });
+
+test("taskRouteMode: a task's own mode wins over the person's setting", async () => {
+  const { taskRouteMode } = await import('./modelroute.ts');
+  assert.equal(taskRouteMode({ mode: 'quality' }, 'economy'), 'quality');
+  assert.equal(taskRouteMode({}, 'economy'), 'economy');
+  assert.equal(taskRouteMode(null, undefined), 'balanced');
+  assert.equal(taskRouteMode({ mode: 'bogus' }, 'economy'), 'economy');
+});

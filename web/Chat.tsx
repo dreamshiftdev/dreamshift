@@ -73,9 +73,6 @@ import { DROP_QUOTE, QUOTE_MSG, QUOTE_SELECTION, excerptOf, excerptOfEvent, sour
 /** Tooltip for an owner-only button: its own text, or (a teammate's task) who may use it. */
 const tipFor = (task: Task, action: OwnerAction, tip: string) => (canDo(task, action) ? tip : onlyText(task, action));
 
-/** Q or ⌘K "Ask a question" (App.tsx): the reply box opens as a question field. */
-const ASK_KEY = "taskdesk:ask";
-
 import { foldItems, toItems, type ChatItem, type Ev, type Item } from "./chatitems.ts";
 import { foldLabel, type ChatSteps } from "./turnfold.ts";
 import { ToolGroup } from "./ToolSteps.tsx";
@@ -2210,9 +2207,7 @@ export function Chat(props: {
     setDraft("");
     setQuote(null);
     scroll.follow();
-    const mode = asking ? "wait" : "continue";
-    const askId = asking ? undefined : focused?.id;
-    deferSend(files, typed, (t, full) => props.onDictated(take, t, mode, askId, full), notSent);
+    deferSend(files, typed, (t, full) => props.onDictated(take, t, "continue", focused?.id, full), notSent);
   };
   const voiceRef = useRef(voice);
   voiceRef.current = voice;
@@ -2264,10 +2259,10 @@ export function Chat(props: {
     const take = takeWorking(task.id);
     if (take) return sendDictated(take);
     if (!canSend) return;
-    const own = asking ? null : slashAction(draft.trim(), slashes);
+    const own = slashAction(draft.trim(), slashes);
     if (own) return runSlash(own.slash, own.args);
     // A command for the agent's Claude Code runs only between turns and answers no card.
-    const command = !asking && isAgentCommand(draft.trim(), task.commands);
+    const command = isAgentCommand(draft.trim(), task.commands);
     if (command && task.busy) return flashNote(tr("The agent is working: send the command when it is done"));
     const typed = withQuote(draft.trim(), quote);
     // Sending keeps the reply box open and focused, so the next message can follow at once; esc leaves it. A reply that
@@ -2276,9 +2271,7 @@ export function Chat(props: {
     setDraft("");
     setQuote(null);
     scroll.follow();
-    // A question (Q) only gets an answer: the task stays where it is. Else the reply answers the focused card, never
-    // silently the newest one.
-    if (asking) return deferSend(files, typed, (t, full) => void props.onReply(t, "wait", undefined, full), notSent);
+    // The reply answers the focused card, never silently the newest one.
     const askId = command ? undefined : focused?.id;
     deferSend(files, typed, (t, full) => void props.onReply(t, "continue", askId, full), notSent);
   };
@@ -2325,26 +2318,9 @@ export function Chat(props: {
     return !!last?.explain;
   }, [events]);
 
-  // Q: the reply box as a question field. The agent only answers (mode "wait"); the task stays where it is. The
-  // question and its answer show in the chat like every other message.
-  const [asking, setAsking] = useState(false);
-  useEffect(() => {
-    if (!composing) setAsking(false);
-  }, [composing]);
-  const openAsk = useCallback(() => {
-    setAsking(true);
-    onOpenComposer();
-    requestAnimationFrame(() => composerRef.current?.focus());
-  }, [onOpenComposer, composerRef]);
-  useEffect(() => {
-    const on = () => mine() && openAsk();
-    window.addEventListener(ASK_KEY, on);
-    return () => window.removeEventListener(ASK_KEY, on);
-  }, [openAsk]); // eslint-disable-line react-hooks/exhaustive-deps
-
   // Slash commands (slash.ts): "/" and a name opens the menu; Taskdesk's own run here, the rest go to the agent.
   const slashes = useMemo(() => slashList(task.commands), [task.commands]);
-  const slashQ = composing && !asking ? slashQuery(draft) : null;
+  const slashQ = composing ? slashQuery(draft) : null;
   const [slashOff, setSlashOff] = useState<string | null>(null);
   const slashItems = useMemo(() => (slashQ === null || slashOff === draft ? null : matchSlash(slashQ, slashes)), [slashQ, slashOff, draft, slashes]);
   const [slashSel, setSlashSel] = useState(0);
@@ -2388,7 +2364,7 @@ export function Chat(props: {
   const replyArchiveId = live && canDo(task, "archive") ? replyArchiveOf(events ?? [], dock, task, openAsks.length) : null;
   const focused = dock.asks[0] ?? null;
   // The open card folds to one line once the person sends something while it stays open (an Explain click, a question
-  // with Q): their message and the agent's answer show right above it (dock.ts sentAfterCard, docs/cards.md).
+  // the agent only answers): their message and the agent's answer show right above it (dock.ts sentAfterCard, docs/cards.md).
   const openCard = openCardOf(dock);
   const sentAfter = useMemo(() => (openCard ? sentAfterCard(events ?? [], openCard.id) : 0), [events, openCard]);
   const [fold, setFold] = useState<CardFold>(NO_FOLD);
@@ -3088,7 +3064,6 @@ export function Chat(props: {
               />
             )}
             {slashItems && <SlashMenu items={slashItems} selected={slashSel} onPick={pickSlash} onHover={setSlashSel} />}
-            {files.picker}
             {folderPick && (
               <FolderRefPicker
                 base={task.cwd}
@@ -3113,9 +3088,7 @@ export function Chat(props: {
               onPaste={files.onPaste}
               value={draft}
               placeholder={
-                asking
-                  ? tr("Ask about this task (the agent only answers)")
-                  : task.status === "archived"
+                task.status === "archived"
                   ? tr("Reply to reopen this task")
                   : focused
                     ? wantsText(focused)
@@ -3217,7 +3190,7 @@ export function Chat(props: {
                     className="send"
                     disabled={!canSend && !dictation.working}
                     onClick={() => void send()}
-                    tip={dictation.working ? tr("Send: the dictated text goes once it is written down · ↵") : asking ? tr("Ask · ↵ (⇧↵ new line, esc closes)") : focused ? tr("Answer this card · ↵ (⇧↵ new line, esc closes)") : tr("Send · ↵ (⇧↵ new line, esc closes)")}
+                    tip={dictation.working ? tr("Send: the dictated text goes once it is written down · ↵") : focused ? tr("Answer this card · ↵ (⇧↵ new line, esc closes)") : tr("Send · ↵ (⇧↵ new line, esc closes)")}
                     label={tr("Send")}
                   >
                     <I.arrowUp />
@@ -3227,22 +3200,37 @@ export function Chat(props: {
             </div>
           </div>
         )}
+        {/* The file input stays mounted open or closed, so a pick from the closed box still lands. */}
+        {files.picker}
         {!composing && (
-          // Closed, the reply box is one quiet field: a click or ↵ opens it, Q opens it as a question.
-          // The other keys (E, H, J/K, ?) are in the header's tooltips and the ? help.
+          // Closed, the reply box is one quiet field: a click or ↵ opens it. Attach (left) and the mic (right) sit in it
+          // and work at once; the model picker shows only in the open box. The other keys (E, H, J/K, ?) are in the
+          // header's tooltips and the ? help.
           <div className="reply-stub">
             {/* The steps' tab sits on the field only, so it joins it as it joins the open reply box. */}
             <div className="reply-stub-main">
             {strip}
-            <Button variant="ghost" className="reply-stub-field" data-hint="reply" onClick={onOpenComposer} tip={tr("Write · ↵")} kbd="↵">
-              <span className="reply-stub-text">{draft.trim() ? draft.trim().split("\n")[0] : dock?.done ? tr("Reply to keep going") : task.status === "archived" ? tr("Reply to reopen this task") : tr("Reply")}</span>
-            </Button>
+            <div className="reply-stub-box">
+              <IconButton
+                size="sm"
+                className="reply-stub-attach"
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={() => {
+                  files.pick();
+                  onOpenComposer();
+                }}
+                tip={tr("Attach files · or drop or paste them")}
+                label={tr("Attach files")}
+              >
+                <I.clip />
+              </IconButton>
+              <Button variant="ghost" className="reply-stub-field" data-hint="reply" onClick={onOpenComposer} tip={tr("Write · ↵")} kbd="↵">
+                <span className="reply-stub-text">{draft.trim() ? draft.trim().split("\n")[0] : dock?.done ? tr("Reply to keep going") : task.status === "archived" ? tr("Reply to reopen this task") : tr("Reply")}</span>
+              </Button>
+              {/* One click on the mic opens the box and dictates (#24). */}
+              {!dictation.working && <VoiceMic voice={voice} onStart={onOpenComposer} />}
             </div>
-            {/* The mic is there while the box is closed too: one click opens the box and dictates (#24). */}
-            {!dictation.working && <VoiceMic voice={voice} onStart={onOpenComposer} />}
-            <Button variant="ghost" className="reply-stub-ask" data-hint="ask" onClick={openAsk} tip={tr("Ask about this task: the agent only answers, the task stays where it is · Q")} kbd="Q">
-              {tr("Ask")}
-            </Button>
+            </div>
           </div>
         )}
       </div>

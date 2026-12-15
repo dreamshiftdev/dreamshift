@@ -204,7 +204,6 @@ export const KEYMAP: KeyAction[] = [
   // ---------- Reply ----------
   { id: 'reply.open', group: 'Reply', label: 'Write a reply', keys: ['↵', 'R'] },
   { id: 'reply.send', group: 'Reply', label: 'Send', keys: ['↵'], note: 'in reply', where: COMPOSER, inText: true },
-  { id: 'reply.ask', group: 'Reply', label: 'Ask a question: the agent only answers, the task stays', keys: ['Q'] },
   { id: 'reply.quote', group: 'Reply', label: "Reply to the agent's last message (quote it, like WhatsApp)", keys: ['A'] },
   { id: 'reply.quote-selection', group: 'Reply', label: 'Reply quoting only the text selected in a message', keys: ['⌘L'] },
   { id: 'reply.quote-older', group: 'Reply', label: 'Quote an older message', keys: ['⌥↑'], note: 'in reply; esc drops the quote', where: COMPOSER, inText: true },

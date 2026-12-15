@@ -58,7 +58,7 @@ export type Task = {
   /** An Inbox conversation's session the person wrote to: listed like any task (server/store.ts isHiddenTask). */
   listed?: boolean;
   /** Automatic model routing (server/modelroute.ts): on while set. */
-  route?: { pick: 'pending' | 'opus' | 'sonnet'; reason?: string; up?: boolean } | null;
+  route?: { pick: 'pending' | 'opus' | 'sonnet'; reason?: string; up?: boolean; /** this task's own Automatic mode (none: the person's setting) */ mode?: RouteMode } | null;
   id: string;
   title: string;
   prompt: string;
@@ -851,6 +851,7 @@ const rawApi = {
   setPriority: (id: string, on: boolean, minutes?: number) => call<{ ok: boolean; priority: Priority | null }>('POST', `/api/tasks/${id}/priority`, { on, ...(minutes ? { minutes } : {}) }),
   // The task's whole set of model options (web/modeloptions.ts); {} = the model's defaults. `was`: the picks before,
   // only for Undo (undoapi.ts); the service does not read it.
+  setRouteMode: (id: string, mode: RouteMode, _was?: RouteMode) => call<{ ok: boolean; mode: RouteMode }>('POST', `/api/tasks/${id}/route-mode`, { mode }),
   setTraits: (id: string, traits: Traits, _was?: Traits) => call<{ ok: boolean; traits: Traits | null }>('POST', `/api/tasks/${id}/traits`, { traits }),
   setContext: (id: string, window: 'full' | 'default') => call<{ ok: boolean; contextWindow: number | null }>('POST', `/api/tasks/${id}/context`, { window }),
   /** Compact the session now (Claude Code's /compact, ⇧C): the agent summarizes the conversation and goes on from it. */
