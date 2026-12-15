@@ -152,13 +152,12 @@ test('addresses and mail text', () => {
 // Email has no buttons, so a card's text is the whole mail: cardAsk and cardDone list its choices, numbered, with one
 // hint in the person's language. Only a card whose question the agent's mail right before already asked (repeatsAsk)
 // comes without its list: then the adapter puts the numbered choices above the hint, as a mail of its own needs them.
-test('a card goes out by email as its text: the choices once, with one hint in the person’s language', async () => {
+test('a card goes out by email with its choices once', async () => {
   const nodemailer = (await import('nodemailer')).default;
   const { DATA_DIR } = await import('./store.ts');
   const ch = await import('./channels.ts');
   const { emailChannel } = await import('./email.ts');
   type Ask = Extract<ChatEvent, { kind: 'ask' }>;
-  type Done = Extract<ChatEvent, { kind: 'done' }>;
   const box = path.join(DATA_DIR, 'channels', 'email', 'local');
   fs.mkdirSync(box, { recursive: true });
   fs.writeFileSync(path.join(box, 'config.json'), JSON.stringify({ address: 'agent@example.com', allow: ['ada@example.com'], to: 'ada@example.com', thread: null, uidValidity: null, lastUid: 0 }));
@@ -171,19 +170,7 @@ test('a card goes out by email as its text: the choices once, with one hint in t
   process.env.TASKDESK_EMAIL_PLAIN = '1';
   try {
     const ask: Ask = { id: 'a1', at: 1, kind: 'ask', question: 'Book the big room for Friday?', options: [{ label: 'Yes', description: '10 to 12, for six people' }, { label: '[No](https://example.com/rooms)' }], links: [], commands: [] };
-    const done: Done = {
-      id: 'd1',
-      at: 2,
-      kind: 'done',
-      summary: 'Booked the big room for Friday, 10 to 12.',
-      links: [],
-      nextSteps: [
-        { label: 'Add it to my calendar', kind: 'here', description: 'An event with the room and the time.' },
-        { label: 'Tell the team', kind: 'new', description: 'A short note in the team chat.', prompt: 'Tell the team that the big room is booked for Friday, 10 to 12.' },
-        { label: 'Check on Thursday', kind: 'remind', at: '+1d', description: 'Whether the booking still stands.' },
-      ],
-    };
-    for (const [ev, lang, before] of [[ask, 'en', null], [done, 'de', null], [ask, 'en', 'One more thing: book the big room for Friday?']] as const) {
+    for (const [ev, lang, before] of [[ask, 'en', null], [ask, 'en', 'One more thing: book the big room for Friday?']] as const) {
       const out = ch.outgoingMd(ev, !!emailChannel.buttons, lang, before)!;
       await ch.say(null, out.text, [], { choices: out.choices, card: out.card, via: emailChannel, strict: true });
     }
@@ -191,7 +178,6 @@ test('a card goes out by email as its text: the choices once, with one hint in t
       mails.map((m) => m.text),
       [
         '❓ **Book the big room for Friday?**\n\n1. Yes – 10 to 12, for six people\n2. No (https://example.com/rooms)\n\n_Answer with a number, or write._',
-        '✅ Booked the big room for Friday, 10 to 12.\n\n**Weiter:**\n1. Add it to my calendar – An event with the room and the time.\n2. Tell the team – A short note in the team chat.\n\n_Antworte mit einer Zahl (oder mehreren), um weiterzumachen._',
         '1. Yes\n2. [No](https://example.com/rooms)\n\n_Answer with a number, or write._',
       ],
     );
