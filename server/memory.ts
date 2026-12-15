@@ -9,6 +9,7 @@
 // The person picks the mode in Settings › Memory (settings.memory): taskdesk (default), native, off.
 import os from 'node:os';
 import { runOp, STORE_SETTING, type Brief, type Hit, type Lint, type Note, type NoteMeta, type SaveInput } from '../kit/lib/memstore.mjs';
+import { personZone } from './cronzone.ts';
 import { kitJson } from './kit.ts';
 import { isMultiplayer, testInstance } from './mode.ts';
 import { getPerson, listPeople } from './people.ts';
@@ -42,6 +43,8 @@ export async function memoryOp(who: MemoryWho, op: 'save', input: SaveInput): Pr
 export async function memoryOp(who: MemoryWho, op: 'forget' | 'restore', input: { name: string }): Promise<{ name: string }>;
 export async function memoryOp(who: MemoryWho, op: 'lint' | 'reindex' | 'import' | 'adopt' | 'unadopt', input?: Record<string, unknown>): Promise<unknown>;
 export async function memoryOp(who: MemoryWho, op: string, input: Record<string, unknown> = {}): Promise<unknown> {
+  // The day a save or an import writes into a note: the person's, not the server's (which runs in UTC).
+  if (op === 'save' || op === 'import') input = { ...input, tz: personZone(who.person) };
   if (isMultiplayer()) {
     const p = who.person ? getPerson(who.person) : undefined;
     if (!p) throw new Error('This memory has no person on this server.');

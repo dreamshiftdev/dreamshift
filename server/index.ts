@@ -53,7 +53,7 @@ import { profileDir as macChromeProfile } from './macbrowser.ts';
 import { getPerson, isMultiplayer, listPeople, onPersonRemoved, personByLogin } from './people.ts';
 import { asPerson } from './settings.ts';
 import { MCP_TOKEN_HEADER, can, canAttachTerminal, isAdmin, mcpAllowed, visibleTo } from './authz.ts';
-import { PREVIEW_PREFIX, servePreview } from './preview.ts';
+import { PREVIEW_PREFIX, previewAccess, servePreview } from './preview.ts';
 import { SHARE_HEADER, SHARE_PREFIX, canAccessShare, getShare, parseSharePath, shareIdOf, proxyShare, proxyShareUpgrade, shareOriginUrl, shareTailnetRedirect } from './meshshare.ts';
 import { DEMO, DIST, Router, allowedHost, allowedOrigin, failed, json, markSocketConn, meshName, readBody, requestHost, requestUrl, viaSocket } from './routes/router.ts';
 import { serveMedia, sendMedia } from './routes/media.ts';
@@ -374,11 +374,9 @@ const onRequest: http.RequestListener = (req, res) => {
       res.writeHead(403).end();
       return;
     }
-    // Whoever may read the task (everyone of a shared server, except another person's WhatsApp chat).
-    servePreview(req, res, url, (root) => {
-      const t = getTask(root.task);
-      return !!t && can(ctx, t, 'read');
-    });
+    // Whoever may read the task (everyone of a shared server, except another person's WhatsApp chat): a teammate
+    // only the files the agent opened, the owner the whole folder (previewAccess).
+    servePreview(req, res, url, (root) => previewAccess(ctx, root));
     return;
   }
   if (url.pathname.startsWith('/oauth/cb/') || url.pathname.startsWith('/oauth/google/')) {

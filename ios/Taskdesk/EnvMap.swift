@@ -3,9 +3,9 @@ import Foundation
 /// Settings › Environments (DevicesView): the pure rules, a port of the web's `envmap.ts` (Android: `EnvMap.kt`); cases:
 /// web/envmap.cases.json (EnvMapTests, the same cases web/envmap.test.ts and Android's EnvMapTest run). One list of every
 /// machine you have: the server, your computers and phones on the Taskdesk network, and the machines agents reach over
-/// SSH. The map draws the Taskdesk network as one soft area around this device and everything in it; an SSH environment
-/// sits outside it, its line marked "SSH". The list under the map groups the same devices. The phone lays out the narrow
-/// form only; the wide one is ported so the cases check it too.
+/// SSH. The map centres the Taskdesk service host inside the network area. An SSH environment sits outside it with an
+/// "SSH" line. The list under the map groups the same devices. The phone renders the narrow layout. The shared cases
+/// also check the wide layout.
 
 /// A server this phone keeps in its list (Servers.swift, the web's ServerSwitch): only what the page needs.
 struct EnvServer: Decodable, Equatable {
@@ -238,18 +238,16 @@ enum EnvMap {
 
     // MARK: The map
 
-    /// Where everything goes. Wide (a desktop's settings pane): this device in the middle of the area, servers and
-    /// computers in a column on its left, phones on its right, the SSH machines outside on the right. Narrow (the
-    /// phones): the devices in two columns, this device between the top and the bottom rows, the SSH machines below the
-    /// area. The world scales to fit the view (fitView).
+    /// The Taskdesk service host sits at the centre, with network devices in columns on either side.
+    /// SSH environments sit outside the network area, on the right when wide and below when narrow.
     static func layoutMap(_ devices: [EnvDevice], wide: Bool) -> Layout {
-        let me = devices.first(where: { $0.me && $0.zone == .net }) ?? devices.first(where: { $0.me })
-        let inNet = devices.filter { $0.zone == .net && $0.id != me?.id }
+        let hub = devices.first { $0.place == hubId }
+        let inNet = devices.filter { $0.zone == .net && $0.id != hub?.id }
         let seq = ([.server, .computer, .phone] as [EnvDevice.Kind]).flatMap { k in inNet.filter { $0.kind == k } }
         let half = (seq.count + 1) / 2
         let left = Array(seq.prefix(half))
         let right = Array(seq.dropFirst(half))
-        let ssh = devices.filter { $0.zone == .ssh && $0.id != me?.id }
+        let ssh = devices.filter { $0.zone == .ssh }
         let rows = max(1, left.count, right.count)
         var nodes: [String: Pt] = [:]
         var lines: [Line] = []
@@ -266,13 +264,13 @@ enum EnvMap {
             func columnY(_ index: Int, _ count: Int) -> Double {
                 c.y + (Double(index) - Double(count - 1) / 2) * spacing
             }
-            // Three rows or more put a card level with this device: the columns move out to keep a gap.
+            // Three rows or more put a card level with the host: the columns move out to keep a gap.
             let (lx, rx): (Double, Double) = rows > 2 ? (110, 522) : (130, 502)
             for (i, d) in left.enumerated() { nodes[d.id] = Pt(x: lx, y: columnY(i, left.count)) }
             for (i, d) in right.enumerated() { nodes[d.id] = Pt(x: rx, y: columnY(i, right.count)) }
             let sTop = c.y - (Double(ssh.count - 1) * 76) / 2
             for (i, d) in ssh.enumerated() { nodes[d.id] = Pt(x: 770, y: sTop + Double(i) * 76) }
-            if let me { nodes[me.id] = c }
+            if let hub { nodes[hub.id] = c }
             for d in seq { line(d, c) }
             for d in ssh {
                 guard let p = nodes[d.id] else { continue }
@@ -291,7 +289,7 @@ enum EnvMap {
         for (i, d) in right.enumerated() { nodes[d.id] = Pt(x: 284, y: rowY(i)) }
         let areaBottom = max(c.y, rowY(rows - 1)) + cardH / 2 + 8
         for (i, d) in ssh.enumerated() { nodes[d.id] = Pt(x: 190, y: areaBottom + 67 + Double(i) * 76) }
-        if let me { nodes[me.id] = c }
+        if let hub { nodes[hub.id] = c }
         for d in seq + ssh { line(d, c) }
         if let first = ssh.first {
             pills.append(Pill(id: first.id, x: c.x, y: areaBottom + 16))

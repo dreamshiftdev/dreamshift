@@ -71,14 +71,35 @@ test("map: the network's devices inside the area, SSH outside with a pill, no ca
   }
 });
 
+test("map: the Taskdesk service host anchors each network connection", () => {
+  for (const s of C.scenarios as Scenario[]) {
+    const devices = envDevices(s.input);
+    const host = devices.find((d) => d.place === "mac")!;
+    const peers = devices.filter((d) => d.where === "net" && d !== host);
+    for (const wide of [false, true]) {
+      const { area, nodes, lines } = layoutMap(devices, wide);
+      const center = nodes[host.id];
+      assert.equal(center.x, area.x + area.w / 2, s.name);
+      assert.ok(!lines.some((line) => line.id === host.id), s.name);
+      for (const peer of peers) {
+        const { x, y } = nodes[peer.id];
+        const line = lines.find((line) => line.id === peer.id);
+        assert.ok(line, `${s.name}: ${peer.id} has a connection`);
+        assert.deepEqual([line.x1, line.y1, line.x2, line.y2], [center.x, center.y, x, y], s.name);
+      }
+    }
+  }
+});
+
 test("wide map: a shorter column stays centered on either side", () => {
   const devices = full().filter((d) => d.where === "net");
-  const me = devices.find((d) => d.me)!;
-  const [server, computer, phone, ...rest] = devices.filter((d) => !d.me);
+  const host = devices.find((d) => d.place === "mac")!;
+  const networkPeers = devices.filter((d) => d !== host);
+  const phone = networkPeers.find((d) => d.kind === "phone")!;
 
-  for (const peers of [[server, computer, phone], [server, computer, phone, ...rest, { ...phone, id: "another-phone" }]]) {
-    const { nodes } = layoutMap([me, ...peers], true);
-    const center = nodes[me.id];
+  for (const peers of [networkPeers.slice(0, 3), [...networkPeers, { ...phone, id: "another-phone" }]]) {
+    const { nodes } = layoutMap([host, ...peers], true);
+    const center = nodes[host.id];
     const otherCards = peers.map((d) => nodes[d.id]);
     for (const column of [otherCards.filter((p) => p.x < center.x), otherCards.filter((p) => p.x > center.x)]) {
       assert.equal((column[0].y + column.at(-1)!.y) / 2, center.y);

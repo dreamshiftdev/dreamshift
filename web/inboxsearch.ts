@@ -92,7 +92,7 @@ const personHas = (hay: string, v: string) =>
   /^(?:[a-z0-9-]+\.)+[a-z]{2,}$/.test(v)
     ? (norm(hay).match(/@[a-z0-9.-]+/g) ?? []).some((a) => { const d = a.slice(1).replace(/\.+$/, ""); return d === v || d.endsWith(`.${v}`); })
     : has(hay, v);
-const textOf = (m: InboxMessage) => [m.from, m.text, m.to ?? "", ...(m.files ?? [])].join("\n");
+const textOf = (m: InboxMessage) => [m.from, m.addr ?? "", m.text, m.to ?? "", ...(m.files ?? [])].join("\n");
 
 /** Whether one conversation matches. `t.starred` counts where the caller knows it (the Inbox does not keep it). Pure. */
 export function matchThread(t: InboxThread & { starred?: boolean }, s: InboxSearch, now: number): boolean {
