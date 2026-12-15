@@ -3722,6 +3722,10 @@ async function runAcp(task: Task, run: Run, provider: Provider, message: string)
       run.outcome.error = `${provider.name} names no known ACP agent.`;
       return;
     }
+    if (!acpSupportsTaskdeskMcp(spec)) {
+      run.outcome.error = `${provider.name} (${spec.label}) cannot use Taskdesk tools (ask_user/report_done) because its ACP adapter does not pass session MCP servers through to the agent yet (svkozak/pi-acp#153). Pick another provider.`;
+      return;
+    }
     await acpTurn(task, run, provider, message, acpFlavor(spec));
   } finally {
     if (!run.parked) endEngineTurn(task, run);
