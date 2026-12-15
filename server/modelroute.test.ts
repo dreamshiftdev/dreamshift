@@ -19,6 +19,22 @@ test('routePrompt: folder and a cut task text', () => {
   assert.ok(p.length < 5300);
 });
 
+test('routePrompt and earlyPrompt: a cut never leaves half an emoji', async () => {
+  const { earlyPrompt, parseEarly } = await import('./modelroute.ts');
+  const half = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/;
+  // One text of emoji and the same one character later: every cut falls inside a pair in one of them.
+  for (const lead of ['', 'x']) {
+    const text = lead + '😀'.repeat(9000);
+    assert.doesNotMatch(routePrompt({ prompt: text, cwd: '/x' }), half, `start call, lead "${lead}"`);
+    assert.doesNotMatch(earlyPrompt({ prompt: text, cwd: '/x' }, 'short'), half, `early check, task, lead "${lead}"`);
+    assert.doesNotMatch(earlyPrompt({ prompt: 'short', cwd: '/x' }, text + lead), half, `early check, conversation, lead "${lead}"`);
+    assert.doesNotMatch(earlyPrompt({ prompt: 'short', cwd: '/x' }, `${text}y`), half, `early check, conversation and one more, lead "${lead}"`);
+    const answer = (model: string) => JSON.stringify({ model, reason: text });
+    assert.doesNotMatch(parsePick(answer('fast')).reason, half, `reason of the start call, lead "${lead}"`);
+    assert.doesNotMatch(parseEarly(answer('strong')).reason, half, `reason of the early check, lead "${lead}"`);
+  }
+});
+
 test('wantsOpus: the person asks for Opus', () => {
   for (const t of ['use opus', 'Please switch to Opus for this.', 'nimm Opus', 'try claude opus', 'Opus!']) assert.ok(wantsOpus(t), t);
   for (const t of ['Opus 5.5 is expensive, right?', 'the magnum opus of CSS', 'use sonnet']) assert.ok(!wantsOpus(t), t);

@@ -6,6 +6,7 @@
 // wins and turns routing off for that task.
 //
 // Pure parts here (tested in modelroute.test.ts); the calls and the task updates are in runner.ts and tools.ts.
+import { clip } from '../web/imagerefs.ts';
 
 /** The provider and model id of "Automatic" on the wire (settings `use`, New task, POST /api/tasks). */
 export const AUTO_PROVIDER = 'auto';
@@ -40,9 +41,13 @@ When still in doubt, pick "strong".`;
 /** The start call's system text in a mode: Economy turns the doubt rule round. */
 export const routeSystemFor = (mode: RouteMode) => (mode === 'economy' ? routeSystem.replace('When still in doubt, pick "strong".', 'When still in doubt, pick "fast": only clearly hard work gets "strong".') : routeSystem);
 
+/** The last `max` characters of `text`, without half an emoji at the start (`clip` is the same for the end): strict
+ *  model APIs refuse a request with half a surrogate pair. */
+const clipStart = (text: string, max: number) => text.slice(-max).replace(/^[\uDC00-\uDFFF]/, '');
+
 /** The question for the start call: the task text (cut) and its folder. */
 export function routePrompt(t: { prompt: string; cwd: string; title?: string }): string {
-  const text = t.prompt.length > 5000 ? `${t.prompt.slice(0, 5000)}\n…(cut)` : t.prompt;
+  const text = t.prompt.length > 5000 ? `${clip(t.prompt, 5000)}\n…(cut)` : t.prompt;
   return `Working folder: ${t.cwd}\n\nTask:\n${text}\n\nWhich model? JSON only.`;
 }
 
@@ -51,7 +56,7 @@ export function parsePick(text: string): { model: 'opus' | 'sonnet'; reason: str
   const m = text.match(/\{[\s\S]*\}/);
   try {
     const o = JSON.parse(m ? m[0] : text) as { model?: unknown; reason?: unknown };
-    const reason = typeof o.reason === 'string' ? o.reason.trim().replace(/\s+/g, ' ').slice(0, 160) : '';
+    const reason = typeof o.reason === 'string' ? clip(o.reason.trim().replace(/\s+/g, ' '), 160) : '';
     if (o.model === 'fast' || o.model === 'sonnet') return { model: 'sonnet', reason: reason || 'A simpler task.' };
     if (o.model === 'strong' || o.model === 'opus') return { model: 'opus', reason: reason || 'A harder task.' };
   } catch {
@@ -82,8 +87,8 @@ Pick "fast" when the work stays small, reads or answers, or goes well. When in d
 
 /** The early check's question: the task and the conversation so far (its newest part when long). */
 export function earlyPrompt(t: { prompt: string; cwd: string }, transcript: string): string {
-  const task = t.prompt.length > 3000 ? `${t.prompt.slice(0, 3000)}\n…(cut)` : t.prompt;
-  const conv = transcript.length > 12000 ? `…(older part cut)\n${transcript.slice(-12000)}` : transcript;
+  const task = t.prompt.length > 3000 ? `${clip(t.prompt, 3000)}\n…(cut)` : t.prompt;
+  const conv = transcript.length > 12000 ? `…(older part cut)\n${clipStart(transcript, 12000)}` : transcript;
   return `Working folder: ${t.cwd}\n\nTask:\n${task}\n\nConversation so far:\n${conv}\n\nMove up to the strong model? JSON only.`;
 }
 
@@ -92,7 +97,7 @@ export function parseEarly(text: string): { up: boolean; reason: string } {
   const m = text.match(/\{[\s\S]*\}/);
   try {
     const o = JSON.parse(m ? m[0] : text) as { model?: unknown; reason?: unknown };
-    const reason = typeof o.reason === 'string' ? o.reason.trim().replace(/\s+/g, ' ').slice(0, 160) : '';
+    const reason = typeof o.reason === 'string' ? clip(o.reason.trim().replace(/\s+/g, ' '), 160) : '';
     if (o.model === 'strong' || o.model === 'opus') return { up: true, reason: reason || 'the task is bigger than it looked' };
   } catch {
     // below
