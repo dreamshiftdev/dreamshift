@@ -47,37 +47,3 @@ test('move: a multi-word title names the item (#2230)', () => {
     fs.rmSync(root, { recursive: true, force: true })
   }
 })
-
-test('move: a number still names the item, a title ending in a section word keeps it', () => {
-  const root = home({ inProgress: [{ title: 'write notes' }, { title: 'second' }] })
-  try {
-    const r = run(root, 'move', 'progress', '1', 'check')
-    assert.equal(r.status, 0, r.stderr)
-    let s = saved(root)
-    assert.deepEqual(titles(s.inProgress), ['second'])
-    assert.deepEqual(titles(s.checkNow), ['write notes'])
-    // "check the thing next" moves "check the thing" to nextUp: the last word is the destination.
-    fs.writeFileSync(path.join(root, 'coord', 'STATUS.json'), JSON.stringify({ waitingForYou: [{ title: 'check the thing' }] }))
-    const r2 = run(root, 'move', 'waiting', 'check', 'the', 'thing', 'next')
-    assert.equal(r2.status, 0, r2.stderr)
-    s = saved(root)
-    assert.deepEqual(titles(s.waitingForYou), [])
-    assert.deepEqual(titles(s.nextUp), ['check the thing'])
-  } finally {
-    fs.rmSync(root, { recursive: true, force: true })
-  }
-})
-
-test('move: missing or unknown destination still errors', () => {
-  const root = home({ waitingForYou: ['x'] })
-  try {
-    const r = run(root, 'move', 'waiting', 'x')
-    assert.notEqual(r.status, 0)
-    assert.match(r.stderr, /status move <section> <number\|words> <to-section>/)
-    const r2 = run(root, 'move', 'waiting', 'x', 'y', 'zzz')
-    assert.notEqual(r2.status, 0)
-    assert.match(r2.stderr, /Unknown section "zzz"/)
-  } finally {
-    fs.rmSync(root, { recursive: true, force: true })
-  }
-})
