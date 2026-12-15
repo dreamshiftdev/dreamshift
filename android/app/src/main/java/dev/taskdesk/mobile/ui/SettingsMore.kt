@@ -140,6 +140,34 @@ internal fun RetryOnComputerRow(call: SettingsCall, offline: Boolean) {
     }
 }
 
+/** Settings › App › Agents may use the clipboard: the person's own `clipboard` (on by default, server/clipboard.ts), read
+ *  from /api/settings/personal and changed through POST /api/settings/clipboard, the route the web uses (agents get 403
+ *  there). Moves at once, back with the server's words when the call fails. Hidden on a server that does not send it. */
+@Composable
+internal fun ClipboardRow(call: SettingsCall, offline: Boolean) {
+    val p = LocalPalette.current
+    val scope = rememberCoroutineScope()
+    var on by remember { mutableStateOf<Boolean?>(null) }
+    var failed by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(Unit) {
+        on = runCatching { json.parseToJsonElement(call("/api/settings/personal", "GET", null)).jsonObject["clipboard"]?.jsonPrimitive?.booleanOrNull }.getOrNull()
+    }
+    val now = on ?: return
+    Column {
+        Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(tr(SettingsTree.App.CLIPBOARD), color = p.ink, modifier = Modifier.weight(1f).padding(end = 12.dp))
+            Switch(now, { next ->
+                on = next; failed = null
+                scope.launch {
+                    runCatching { json.parseToJsonElement(call("/api/settings/clipboard", "POST", mapOf("on" to next))).jsonObject["clipboard"]?.jsonPrimitive?.booleanOrNull }
+                        .onSuccess { on = it ?: next }.onFailure { on = now; failed = it.message ?: tr("Failed.") }
+                }
+            }, enabled = !offline, colors = tdSwitchColors())
+        }
+        failed?.let { Text(it, color = p.danger, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(horizontal = 16.dp)) }
+    }
+}
+
 /** Your Chrome (server/chromebridge.ts, the web's ChromeBridgeRow): its state and the tabs agents hold (In use); while it
  *  is not connected Connect (a one-time code to paste into the extension on the computer) and Developer install on the
  *  paired computer; while it is connected Update & reload extension (on the computer), Reload extension and Disconnect

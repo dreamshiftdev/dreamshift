@@ -355,7 +355,11 @@ fun ConnectorsScreen(
                 item { Foot(tr("Keys your agents, connectors and models use. Only names show; a new value goes straight into your key store on the server.")) }
             }
         }
-    } else Page(tr(SettingsTree.section("connectors").key), onBack) {
+    } else Page(tr(SettingsTree.section("connectors").key), onBack, onRefresh = {
+        // Pull down: the list and GitHub's sign-in again, as the iPhone's .refreshable and the web's refresh.
+        load()
+        github = runCatching { api.githubSignedIn() }.getOrNull() ?: github
+    }) {
         note?.let { n -> item { NoteRow(n) } }
         error?.let { e -> item { Text(e, color = p.danger, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(16.dp)) } }
         codeSignIn?.let { (name, _, s) -> item { CodeSignInPanel(name, s) } }
