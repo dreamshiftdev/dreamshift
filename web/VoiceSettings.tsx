@@ -136,18 +136,20 @@ export function VoicePage({ flash, server, top }: { flash: (text: string) => voi
   const serverValue = p.engine === "cloud" && p.cloud ? `cloud:${p.cloud.provider}` : p.engine === "local" && p.model ? `local:${p.model}` : p.engine === "apple" || p.engine === "off" || p.engine === "auto" ? p.engine : "";
   const value = mac?.on ? "mac:apple" : serverValue;
   const MAC_WHY = { "needs-macos-26": tr("Needs macOS 26"), "not-in-build": tr("Not in this version of the desktop app yet"), "mac-only": "" } as const;
+  // Apple Speech is the default where it runs (Automatic takes it first, `automaticEngines` in server/speech/prefs.ts;
+  // the desktop app's own dictation too): the recommended pick, the audio stays on the Mac.
+  const appleHere = mac ? mac.available : s.apple.available;
+  const appleSub = tr("Recommended · private, on this Mac");
   const appleOptions: SelectOption[] = mac
     ? [
         { value: "h:mac", label: tr("On this Mac"), heading: true, disabled: true },
         {
           value: "mac:apple",
-          label: mac.why ? (
+          label: (
             <span className="speech-opt">
               {APPLE}
-              <span className="speech-opt-sub">{MAC_WHY[mac.why]}</span>
+              <span className="speech-opt-sub">{mac.why ? MAC_WHY[mac.why] : appleSub}</span>
             </span>
-          ) : (
-            APPLE
           ),
           short: APPLE,
           icon: <I.laptop />,
@@ -155,7 +157,20 @@ export function VoicePage({ flash, server, top }: { flash: (text: string) => voi
         },
       ]
     : s.apple.available
-      ? [{ value: "h:apple", label: tr("On this Mac"), heading: true, disabled: true }, { value: "apple", label: APPLE, icon: <I.laptop /> }]
+      ? [
+          { value: "h:apple", label: tr("On this Mac"), heading: true, disabled: true },
+          {
+            value: "apple",
+            label: (
+              <span className="speech-opt">
+                {APPLE}
+                <span className="speech-opt-sub">{appleSub}</span>
+              </span>
+            ),
+            short: APPLE,
+            icon: <I.laptop />,
+          },
+        ]
       : [];
   // Automatic (the default) names what it uses now: a downloaded model, the server's whisper.cpp or a cloud key.
   const autoName = s.route.engine === "none" || s.route.engine === "off" ? "" : s.route.label;
@@ -202,10 +217,11 @@ export function VoicePage({ flash, server, top }: { flash: (text: string) => voi
     ...s.cloud.map((c) => {
       const name = c.id === "xai" ? "Grok Voice Transcribe" : c.label; // i18n-ignore (a product name)
       // Gemini is the recommended cloud service: a personal Google account's key transcribes free, without a card.
+      // Where Apple Speech runs, it is the recommended pick and Gemini only the free cloud one.
       const label = c.id === RECOMMENDED_CLOUD ? (
         <span className="speech-opt">
           {name}
-          <span className="speech-opt-sub">{tr("Recommended · free to start")}</span>
+          <span className="speech-opt-sub">{appleHere ? tr("Free to start") : tr("Recommended · free to start")}</span>
         </span>
       ) : (
         name
@@ -259,7 +275,8 @@ export function VoicePage({ flash, server, top }: { flash: (text: string) => voi
         : tr("Where your speech is turned into text.");
   // The recommender: while no cloud service transcribes, the row says the cloud is more accurate and offers Gemini,
   // whose free tier needs no card (a Google AI Studio key of a personal Google account).
-  const recommend = !mac?.on && s.route.engine !== "cloud" && s.cloud.some((c) => c.id === RECOMMENDED_CLOUD);
+  // Not while Apple Speech transcribes: it is the recommended default on a Mac.
+  const recommend = !mac?.on && s.route.engine !== "cloud" && s.route.engine !== "apple" && s.cloud.some((c) => c.id === RECOMMENDED_CLOUD);
   const subShown = recommend ? (
     <>
       {sub}{" "}

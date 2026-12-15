@@ -11,7 +11,7 @@ Maintainers: how the cloud models were picked and tested is in [maintainers/voic
 | **A model on this machine** | A downloaded speech model run by [transcribe.cpp](https://github.com/handy-computer/transcribe.cpp) (the `transcribe-cpp` npm package, prebuilt for macOS, Windows and Linux x64/arm64) in a worker process (`server/speech/`). | Nothing |
 | **Apple speech** (Mac, macOS 26) | Apple's on-device `SpeechAnalyzer` through the helper `~/.taskdesk/bin/taskdesk-applespeech` (`native/applespeech.swift`, built by `install.sh`). The iPhone app has the same choice for its own mic (iOS 26). | Nothing |
 | **Cloud** | OpenAI, OpenRouter, xAI, ElevenLabs, or your own OpenAI-compatible server (speaches/faster-whisper, LocalAI, vLLM), with your key. | The recording |
-| **Automatic** (default) | A downloaded model when there is one, else what Taskdesk did before (table below). | Depends |
+| **Automatic** (default) | Apple speech where it runs (a Mac on macOS 26; the person's language must be one Apple has), else a downloaded model when there is one, else what Taskdesk did before (table below). The order per platform is `automaticEngines` in `server/speech/prefs.ts`. | Depends |
 | **Off** | Nothing; the mic is hidden. | |
 
 ## On your own device

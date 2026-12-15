@@ -61,8 +61,9 @@ object SpeechRules {
     /** The line only when it says more than what it is. */
     fun alert(s: SpeechStatus, p: SpeechPrefs, server: Boolean): String? = if (loading(s) != null || failed(s)?.error != null || slow(s, p)) sub(s, p, server) else null
 
-    /** No cloud service transcribes yet: the cloud is more accurate, and Gemini's free tier needs no card. */
-    fun recommend(s: SpeechStatus): Boolean = s.route.engine != "cloud" && s.cloud.any { it.id == RECOMMENDED_CLOUD }
+    /** No cloud service transcribes yet: the cloud is more accurate, and Gemini's free tier needs no card. Not while
+     *  Apple Speech transcribes (the recommended default on a Mac, web/VoiceSettings.tsx). */
+    fun recommend(s: SpeechStatus): Boolean = s.route.engine != "cloud" && s.route.engine != "apple" && s.cloud.any { it.id == RECOMMENDED_CLOUD }
 
     /** The Speech service row's value. */
     fun summary(s: SpeechStatus, p: SpeechPrefs): String {

@@ -139,10 +139,11 @@ final class VoiceSpeech: ObservableObject {
     }
     var loading: SpeechStatus.Model? { status?.models.first { $0.active && ($0.state == "downloading" || $0.state == "verifying") } }
     var failed: SpeechStatus.Model? { status?.models.first { $0.active && $0.error != nil } }
-    /// No cloud service transcribes yet: the cloud is more accurate, and Gemini's free tier needs no card.
+    /// No cloud service transcribes yet: the cloud is more accurate, and Gemini's free tier needs no card. Not while
+    /// Apple Speech transcribes (the recommended default on a Mac, web/VoiceSettings.tsx).
     var recommend: Bool {
         guard let s = status else { return false }
-        return s.route.engine != "cloud" && s.cloud.contains { $0.id == Self.recommendedCloud }
+        return s.route.engine != "cloud" && s.route.engine != "apple" && s.cloud.contains { $0.id == Self.recommendedCloud }
     }
     /// The line under the Speech service: a download, a failure, too slow, or what it is.
     var sub: String {
