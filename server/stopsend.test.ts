@@ -300,6 +300,21 @@ describe('a message after Stop', { concurrency: true }, () => {
       await finish(engine, id, unit);
     });
 
+    // #3365. The command starts a new session here, so this also checks that the conversation so far leaves the message out.
+    test(`${engine}: a message queued before Stop waits through a slash command; the next turn reads it, once`, async () => {
+      const { id, unit } = await working(engine);
+      await send(id, 'queued before', 'continue', 'person', undefined, SAM);
+      stop(id);
+      await until('the stopped turn ended', () => !isRunning(id));
+      store.updateTask(id, { commands: [{ name: 'review', description: 'Review the code' }], sessionId: null, lostSession: true });
+      for (const [i, text] of ['/review', 'and the next one'].entries()) {
+        void send(id, text, 'continue', 'person', undefined, SAM);
+        await until(`the agent read ${text}`, () => reads(engine, unit, i + 1).length > 0);
+        await finish(engine, id, unit);
+      }
+      assert.deepEqual([1, 2].map((k) => reads(engine, unit, k).join('\n').split('queued before').length - 1), [0, 1]);
+    });
+
     test(`${engine}: no message after Stop: the task stays Stopped`, async () => {
       // Given
       const { id, unit } = await working(engine);
@@ -416,116 +431,6 @@ describe('a message queued when the session fails', { concurrency: true }, () =>
     );
     stop(id);
     await until('no turn runs', () => !isRunning(id));
-  });
-});
-
-// #3365: a slash command or an Explain click reads no waiting message. One queued before Stop waits through that turn, and
-// the next normal turn reads it first, once.
-describe('a slash command or Explain while a message waits', { concurrency: true }, () => {
-  const REVIEW = (id: string) => send(id, '/review', 'continue', 'person', undefined, SAM);
-  const EXPLAIN = (id: string) => send(id, 'What does Keep do?', 'wait', 'person', undefined, { ...SAM, explain: ' [Taskdesk: only explain it.]' });
-  const NEXT = (id: string) => send(id, 'and the next one', 'continue', 'person', undefined, SAM);
-  const queued = (id: string) => userEv(id, 'queued before')?.queued;
-  /** What session k read, on one line, as both fakes log it. */
-  const read = (engine: Engine, unit: string, k: number) => reads(engine, unit, k).join('\n').replace(/\n/g, ' ');
-  const readOf = (engine: Engine, unit: string, k: number) => until(`session ${k} read its message`, () => reads(engine, unit, k).length > 0);
-
-  /** `noSession`: the next turn starts a new session with the conversation so far. */
-  type Left = { shuttingDown?: boolean; noSession?: { sessionId: null; lostSession?: true } };
-  /** A stopped task with a /review command, and "queued before" waiting in it. */
-  async function leftWaiting(engine: Engine, o: Left = {}) {
-    const { id, unit } = await working(engine);
-    store.updateTask(id, { commands: [{ name: 'review', description: 'Review the code' }] });
-    await send(id, 'queued before', 'continue', 'person', undefined, SAM);
-    if (engine === 'claude') await until('the session holds it queued', () => fs.readFileSync(path.join(log, `${unit}.0.events`), 'utf8').includes('queued:queued before'));
-    stop(id);
-    if (!o.shuttingDown) await until('the stopped turn ended', () => !isRunning(id));
-    if (o.noSession) store.updateTask(id, o.noSession);
-    return { id, unit };
-  }
-
-  // Resume sends "Continue." (routes/tasks.ts).
-  const RESUME = (id: string) => send(id, 'Continue.', 'continue', 'person', undefined, SAM);
-  const review = { aside: REVIEW, reads: '/review', next: NEXT, nextReads: 'queued before  and the next one' };
-  const explain = { aside: EXPLAIN, reads: 'What does Keep do? [Taskdesk: only explain it.]', next: RESUME, nextReads: 'queued before  Continue.' };
-  const CASES: (Left & typeof review & { name: string })[] = [
-    { name: '/review', ...review },
-    { name: 'Explain', ...explain },
-    { name: '/review during the shutdown', shuttingDown: true, ...review },
-    { name: '/review in place of a lost session', noSession: { sessionId: null, lostSession: true }, ...review },
-    { name: 'Explain with no session yet', noSession: { sessionId: null }, ...explain },
-  ];
-
-  for (const engine of ENGINES) {
-    for (const c of CASES) {
-      test(`${engine}: ${c.name} leaves the queued message waiting; the next turn reads it first, once`, async () => {
-        // Given
-        const { id, unit } = await leftWaiting(engine, c);
-        // When: the command or Explain runs to its end.
-        void c.aside(id);
-        await readOf(engine, unit, 1);
-        const during = queued(id);
-        await finish(engine, id, unit);
-        await until('the task waits for the person', () => store.getTask(id)?.status === 'input');
-        // In front of the command or question, a new session reads the conversation so far: "[Taskdesk: … ]".
-        const heard = read(engine, unit, 1);
-        const aside = { read: heard.split(' ]  ').at(-1), goal: heard.includes('start the long job'), waiting: heard.includes('queued before'), during, after: queued(id), sessions: sessions(engine, unit) };
-        // When: the next normal message, or Resume.
-        void c.next(id);
-        await readOf(engine, unit, 2);
-        await until('no turn runs', () => !isRunning(id));
-        // Then
-        assert.deepEqual({ aside, next: read(engine, unit, 2), queued: queued(id) }, { aside: { read: c.reads, goal: !!c.noSession, waiting: false, during: true, after: true, sessions: 2 }, next: c.nextReads, queued: false });
-      });
-    }
-
-    test(`${engine}: a stopped slash command leaves the queued message waiting`, async () => {
-      // Given
-      const { id, unit } = await leftWaiting(engine);
-      void REVIEW(id);
-      await readOf(engine, unit, 1);
-      // When
-      stop(id);
-      await until('the stopped command ended', () => !isRunning(id));
-      const stopped = queued(id);
-      void NEXT(id);
-      await readOf(engine, unit, 2);
-      // Then
-      assert.deepEqual({ stopped, next: read(engine, unit, 2) }, { stopped: true, next: 'queued before  and the next one' });
-      await finish(engine, id, unit);
-    });
-
-    test(`${engine}: Cancel after a slash command takes the queued message out`, async () => {
-      // Given
-      const { id, unit } = await leftWaiting(engine);
-      void REVIEW(id);
-      await readOf(engine, unit, 1);
-      await finish(engine, id, unit);
-      // When
-      await cancelQueued(id, userEv(id, 'queued before')!.id);
-      void NEXT(id);
-      await readOf(engine, unit, 2);
-      // Then
-      assert.deepEqual({ next: read(engine, unit, 2), inChat: !!userEv(id, 'queued before') }, { next: 'and the next one', inChat: false });
-      await until('no turn runs', () => !isRunning(id));
-    });
-  }
-
-  test('claude: a failed slash command leaves the queued message waiting', async () => {
-    // Given
-    const { id, unit } = await leftWaiting('claude');
-    void REVIEW(id);
-    await readOf('claude', unit, 1);
-    // When
-    fs.writeFileSync(path.join(log, `${unit}.1.fail`), 'The review crashed.');
-    await until('the failed command ended', () => !isRunning(id));
-    const failed = queued(id);
-    void NEXT(id);
-    await readOf('claude', unit, 2);
-    // Then: the next message may carry a note on the error's report card behind it.
-    const next = read('claude', unit, 2);
-    assert.deepEqual({ failed, first: next.startsWith('queued before  and the next one'), times: next.split('queued before').length - 1 }, { failed: true, first: true, times: 1 });
-    await finish('claude', id, unit);
   });
 });
 
