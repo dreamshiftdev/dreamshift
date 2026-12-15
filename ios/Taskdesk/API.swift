@@ -283,6 +283,9 @@ struct PersonalSettings: Decodable, Equatable {
     var features: [String: Bool]?
     var gitSeen: Bool?
     var inboxUsed: Bool?
+    /// Settings › App › Agents may use the clipboard (clipboard_set, server/clipboard.ts): read here, changed through
+    /// `setClipboard`. nil: a server before it, the switch stays hidden.
+    var clipboard: Bool?
     struct Fallback: Decodable, Equatable { var by: String; var order: [String] }
 }
 /// GET /api/speech/prefs: the person's dictation choices that Settings › Voice edits on the phone.
@@ -1639,6 +1642,12 @@ struct API {
     func setVoice(on: Bool) async throws -> Bool {
         let r = try JSONDecoder().decode(MacAuto.self, from: await send("/api/settings/voice", method: "POST", body: ["on": on], timeout: 15))
         return r.on
+    }
+    /// "Agents may use the clipboard", the person's own setting on the server (POST /api/settings/clipboard, the web's
+    /// route; agents get 403 there). Answers the setting as saved.
+    func setClipboard(on: Bool) async throws -> Bool {
+        struct Saved: Decodable { var clipboard: Bool }
+        return try JSONDecoder().decode(Saved.self, from: await send("/api/settings/clipboard", method: "POST", body: ["on": on], timeout: 15)).clipboard
     }
     /// The UI language, the person's own setting on the server (settings.ts), the same one the web uses.
     func setLanguage(_ lang: String) async throws {

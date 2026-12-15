@@ -1572,12 +1572,13 @@ test('a workflow state file still in ~/.claude/workflow-state keeps being used; 
 test('resumeLimited skips tasks on the person\'s computer when moving to a provider that runs only here (#1551)', async () => {
   const { resumeLimited } = await import('./runner.ts');
   fs.writeFileSync(path.join(data, 'providers.json'), JSON.stringify([
-    { id: 'codex-lim', kind: 'codex', name: 'OpenAI Codex', models: ['default'] },
+    // A local model server on this machine: the person's computer cannot reach it (Codex runs there now, #3458).
+    { id: 'ollama-lim', kind: 'ollama', name: 'Ollama', models: ['default'] },
   ]));
   const away = store.createTask({ prompt: 'p', cwd: work, model: 'opus', place: 'my-mac', owner: 'sam', createdBy: { kind: 'person', person: 'sam' } });
   store.updateTask(away.id, { status: 'input', pending: 'limit' });
   try {
-    assert.equal(resumeLimited({ provider: 'codex-lim', model: 'default' }, true), 0);
+    assert.equal(resumeLimited({ provider: 'ollama-lim', model: 'default' }, true), 0);
     assert.equal(store.getTask(away.id)!.provider, undefined);
     assert.equal(store.getTask(away.id)!.pending, 'limit');
   } finally {

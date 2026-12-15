@@ -132,7 +132,7 @@ const DE = {
   'Automatic (built-in, not AirPods)': 'Automatisch (eingebautes, nicht AirPods)',
   'System Default': 'Systemstandard',
   '(not connected)': '(nicht verbunden)',
-  'Voice input is off (Settings › Chats)': 'Spracheingabe ist aus (Einstellungen › Chats)',
+  'Voice input is off (Settings › Voice)': 'Spracheingabe ist aus (Einstellungen › Spracheingabe)',
   'Hold fn to dictate: allow Input Monitoring…': 'fn halten zum Diktieren: Eingabeüberwachung erlauben …',
   'Start / Stop Dictation': 'Diktieren starten / stoppen',
 

@@ -42,13 +42,20 @@ export const RENEW_LABEL = 'New request';
 /** The longest `expires` an agent may give (a week): anything later is a mistake, not a request. */
 const MAX_LIFE_MS = 7 * 86_400_000;
 
-const LOCAL = /^(localhost|127\.|0\.0\.0\.0$|\[::1?\]$|::1?$)/i;
+/** Whether a URL hostname names this machine (localhost / *.localhost, loopback, unspecified, or IPv4-mapped IPv6). */
+function isLocalHost(hostname: string): boolean {
+  const h = hostname.toLowerCase().replace(/\.$/, '');
+  if (h === 'localhost' || h.endsWith('.localhost')) return true;
+  if (h === '0.0.0.0' || h.startsWith('127.')) return true;
+  const ip6 = h.startsWith('[') && h.endsWith(']') ? h.slice(1, -1) : h;
+  return ip6 === '::1' || ip6 === '::' || ip6 === '::ffff:0:0' || /^::ffff:7f[0-9a-f]{2}:[0-9a-f]{1,4}$/.test(ip6);
+}
 
 /** An https URL that is not this machine; null otherwise. */
 export function httpsUrl(raw: unknown): string | null {
   if (typeof raw !== 'string' || !/^https:\/\//i.test(raw.trim()) || !URL.canParse(raw.trim())) return null;
   const u = new URL(raw.trim());
-  if (!u.hostname || LOCAL.test(u.hostname)) return null;
+  if (!u.hostname || isLocalHost(u.hostname)) return null;
   return u.toString();
 }
 
