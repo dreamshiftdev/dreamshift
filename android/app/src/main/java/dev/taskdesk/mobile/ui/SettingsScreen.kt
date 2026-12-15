@@ -181,6 +181,7 @@ fun SettingsScreen(
             "notifications" -> NotificationsPage(demo, close)
             "voice" -> VoicePage(me, serverState?.isServer ?: (me?.multiplayer == true), offline, actions, close)
             "app" -> AppPage(offline, demo, actions, close)
+            "keybindings" -> KeybindingsPage(close)
             "accounts" -> AiModelsPage(me, accounts, providers, offline, usageRefreshing, actions, close, loaded = usageLoaded)
             "care" -> CarePage(
                 actions.loadCare, actions.setCare, offline, bugReports, actions.reportBug,
@@ -223,6 +224,8 @@ fun SettingsScreen(
         "voice" -> (if (me?.voice == false) tr("Off") else LiveText.name(liveLang)) to { SettingsNav.page = "voice" }
         // App: the app's language, and where links open or the chat's full width when not as by default.
         "app" -> (listOfNotNull(if (dev.taskdesk.mobile.I18n.lang == dev.taskdesk.mobile.Lang.DE) "Deutsch" else "English", if (linksInApp) tr("Links in app") else null, if (chatFullWidth) tr("Chat full width") else null).joinToString(" · ")) to { SettingsNav.page = "app" } // i18n-ignore: language names stay as written
+        // Keys on a keyboard: only while one is connected (PhoneKeys.kt).
+        "keybindings" -> if (dev.taskdesk.mobile.PhoneKeys.connected(ctx)) null to { SettingsNav.page = "keybindings" } else null
         "accounts" -> null to { SettingsNav.page = "accounts" }
         "connectors" -> actions.connectors?.let { c -> actions.brokenLogins.takeIf { it > 0 }?.let { if (it == 1) tr("1 needs you") else tr("{n} need you", "n" to it) } to c }
         "passwords" -> actions.passwords?.let { null to it }

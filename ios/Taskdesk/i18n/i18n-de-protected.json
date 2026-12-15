@@ -132,7 +132,7 @@
   "Card": "Karte",
   "Valid for": "Gilt für",
   "One payment, Taskdesk presses pay": "Eine Zahlung, Taskdesk drückt auf Bezahlen",
-  "One payment": "Eine Zahlung",
+  "One payment, the agent presses pay": "Eine Zahlung, der Agent drückt auf Bezahlen",
   "Website login": "Website-Login",
   "{n} h, only these logins": "{n} h, nur diese Logins",
   "Opens the vault token of {vaults} for this fetch.": "Öffnet für diesen Abruf das Tresor-Token von {vaults}.",
