@@ -141,9 +141,9 @@ async function cardMedia(taskId: string, media: string[]): Promise<string[] | st
 /** What a derived watch looks for, in words for the agent (ask_user's answer). */
 function derivedWhat(d: DerivedWatch): string {
   const parts = [
-    d.secrets?.length ? `the key${d.secrets.length === 1 ? '' : 's'} ${d.secrets.map((x) => `\`${x}\``).join(', ')} to be stored` : '',
+    d.secrets?.length ? `the key${d.secrets.length === 1 ? '' : 's'} ${d.secrets.map((x) => `\`${x.service ? `${x.service}/${x.name}` : x.name}\``).join(', ')} to be stored` : '',
     d.connectors ? (d.connectors.length ? `the connector${d.connectors.length === 1 ? '' : 's'} ${d.connectors.map((x) => `\`${x}\``).join(', ')} to work` : 'a connector the card names to work again') : '',
-    d.providers ? 'an AI provider the card names or signs in to become ready' : '',
+    d.providers ? 'the AI provider whose sign-in the card shows to be signed in' : '',
     d.page ? `the sign-in on ${new URL(d.page).hostname} in your server-browser tab to finish` : '',
   ].filter(Boolean);
   return parts.length > 1 ? `${parts.slice(0, -1).join(', ')} or ${parts[parts.length - 1]}` : parts[0];
@@ -479,7 +479,7 @@ function taskdeskToolDefs(taskId: string, outcome: () => ToolOutcome): ToolDef[]
         // No watch from the agent: Taskdesk keeps one by itself when the card waits for a step it can check (a key
         // stored, a connector or AI provider signed in, a sign-in link in the server browser; cardwatch.ts deriveWatch).
         // Only for tasks on this machine, like a watch command.
-        const derived: DerivedWatch | null = watchCmd || login || getTask(taskId)?.place ? null : deriveWatch({ question: args.question, context: args.context, links: args.links as Link[] | undefined, commands: args.commands as { command: string; where?: string }[] | undefined, more: args.more, fields: args.fields, input: args.input, offer: args.offer, multi: args.multi, approval: args.approval }, { server: isServer(), connectors: isMultiplayer() });
+        const derived: DerivedWatch | null = watchCmd || login || getTask(taskId)?.place ? null : deriveWatch({ question: args.question, context: args.context, links: args.links as Link[] | undefined, commands: args.commands as { command: string; where?: string }[] | undefined, options: args.options, more: args.more, fields: args.fields, input: args.input, offer: args.offer, multi: args.multi, approval: args.approval }, { server: isServer(), connectors: isMultiplayer() });
         const cardWatch: CardWatch | null =
           watchCmd || login || derived ? { ...(watchCmd || derived ? { owner: getTask(taskId)?.owner ?? null } : {}), ...(watchCmd ? { command: watchCmd } : {}), ...(login ? { browser: true } : {}), ...(derived ? { derived } : {}) } : null;
         const ev = addEvent(taskId, {
