@@ -7,7 +7,7 @@
     { "id": "notifications", "label": "Notifications", "group": "Preferences", "on": ["web", "ios", "android"] },
     { "id": "voice", "label": "Voice", "group": "Preferences", "on": ["web", "ios", "android"] },
     { "id": "app", "label": "App", "group": "Preferences", "on": ["web", "ios", "android"] },
-    { "id": "keybindings", "label": "Keybindings", "group": "Preferences", "on": ["web"], "why": "keys on a keyboard" },
+    { "id": "keybindings", "label": "Keybindings", "group": "Preferences", "on": ["web", "ios", "android"] },
     { "id": "accounts", "label": "AI providers", "group": "AI agents", "on": ["web", "ios", "android"] },
     { "id": "memory", "label": "Memory", "group": "AI agents", "on": ["web", "ios", "android"] },
     { "id": "usage", "label": "AI cost", "group": "AI agents", "on": ["web", "ios", "android"] },
@@ -110,8 +110,8 @@
       ] }
     ],
     "keybindings": [
-      { "title": "", "on": ["web"], "why": "keys on a keyboard", "rows": [
-        { "label": "Shortcut hints", "on": ["web"], "why": "keys on a keyboard" }
+      { "title": "", "on": ["web", "ios", "android"], "rows": [
+        { "label": "Shortcut hints", "on": ["web", "ios", "android"] }
       ] }
     ],
     "accounts": [
@@ -172,7 +172,7 @@
       { "title": "Website logins now", "on": ["web", "ios", "android"], "rows": [] },
       { "title": "Asks for an SMS code", "on": ["ios", "android"], "why": "approvals happen on the phone", "rows": [] },
       { "title": "SMS codes", "on": ["ios", "android"], "why": "approvals happen on the phone", "rows": [] },
-      { "title": "Fill in other apps", "on": ["android"], "why": "the phone's own autofill service", "rows": [] }
+      { "title": "Fill in other apps", "on": ["ios", "android"], "why": "the phone's own autofill service", "rows": [] }
     ],
     "secrets": [
       { "title": "", "rows": [

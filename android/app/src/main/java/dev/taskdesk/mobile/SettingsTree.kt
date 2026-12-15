@@ -2,7 +2,7 @@ package dev.taskdesk.mobile
 
 /**
  * Android's Settings as a plain list: the profile entry, the root's groups and sections in their order, and for every
- * page (Profile, Sessions, Notifications, Voice, App, AI providers, Memory, Connectors, Passwords and keys (Keys inside it), Agent
+ * page (Profile, Sessions, Notifications, Voice, App, Keybindings, AI providers, Memory, Connectors, Passwords and keys (Keys inside it), Agent
  * browser, Chat apps, Webhooks, Your computer, Environments, Maintenance, AI cost, Team) their group
  * titles and row labels in order. web/settings.cases.json
  * is the spec (the same Settings on web, iPhone and Android; web/settingstree.ts and ios/Taskdesk/SettingsTree.swift keep
@@ -36,6 +36,7 @@ object SettingsTree {
         Section("notifications", "Notifications", "Preferences"),
         Section("voice", "Voice", "Preferences"),
         Section("app", "App", "Preferences"),
+        Section("keybindings", "Keybindings", "Preferences"),
         Section("accounts", "AI providers", "AI agents"),
         Section("memory", "Memory", "AI agents"),
         Section("usage", "AI cost", "AI agents"),
@@ -409,6 +410,14 @@ object SettingsTree {
         )
     }
 
+    /** Settings › Keybindings (ui/Keybindings.kt): listed while a hardware keyboard is connected (PhoneKeys.kt). */
+    object Keys {
+        const val HINTS = "Shortcut hints"
+        val groups = listOf(
+            Group("", listOf(HINTS)),
+        )
+    }
+
     /** The pages with a spec, by the spec's page id. */
     val pages: Map<String, List<Group>> = mapOf(
         "profile" to Profile.groups,
@@ -416,6 +425,7 @@ object SettingsTree {
         "notifications" to Notifications.groups,
         "voice" to Voice.groups,
         "app" to App.groups,
+        "keybindings" to Keys.groups,
         "accounts" to Accounts.groups,
         "memory" to Memory.groups,
         "connectors" to Connectors.groups,
