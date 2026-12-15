@@ -167,4 +167,83 @@ async function mintHeld(held, { seal, fetch: f = fetch, now = Date.now() }) {
   };
 }
 
-module.exports = { fieldAad, vaultKey, readMint, refresh, rotate, mintFromAsk, mintHeld, mintPartOf };
+/**
+ * A computer's mint requests over its channel to the server (the desktop app's devicekey.cjs and the Mac's
+ * server/loginsmac.ts share it): after the person's yes and the opened vault keys, it claims the request (only one
+ * device refreshes a sign-in: two refreshes of a rotating refresh token would end it), mints and answers; later in
+ * the approval it refreshes again when the server asks (`logins-remint`) and drops what it holds at the end
+ * (`logins-forget`, or the approval's own time). `send` sends one message at once, never into a log.
+ */
+function createMinter({ open, seal, fetch: f = fetch, now = () => Date.now(), log = () => {}, claimMs = 30_000 }) {
+  const held = new Map();
+  const claims = new Map();
+  let send = () => {};
+  const claim = (id, rev) =>
+    new Promise((resolve) => {
+      const t = setTimeout(() => {
+        claims.delete(id);
+        resolve({ ok: false, error: 'The server did not answer.' });
+      }, claimMs);
+      t.unref?.();
+      claims.set(id, (r) => {
+        clearTimeout(t);
+        claims.delete(id);
+        resolve(r);
+      });
+      send({ t: 'logins-claim', id, rev });
+    });
+  const hold = (id, h, minutes) => {
+    held.set(id, h);
+    // Never longer than the approval can last, also when the server's "forget" does not come (a restart there).
+    const t = setTimeout(() => held.get(id) === h && held.delete(id), (Math.min(1440, Math.max(1, Number(minutes) || 120)) + 5) * 60_000);
+    t.unref?.();
+  };
+  return {
+    /** The connection the answers go on (the latest one). */
+    use(fn) {
+      send = fn;
+    },
+    /** After the person's yes: `vaultToken`/`targetToken` from this device's keep boxes, `tokens` the opened key vaults
+     *  of the same request. true when the server got an answer with a token. */
+    async approve({ id, rev, person, mint, minutes, vaultToken, targetToken, tokens }) {
+      const c = await claim(id, rev);
+      if (!c.ok) {
+        log(`${id}: ${c.error || 'approved on another device'}`);
+        return false;
+      }
+      let r;
+      try {
+        r = await mintFromAsk({ person, mint, vaultToken, targetToken }, { open, seal, fetch: f, now: now() });
+      } catch (e) {
+        log(`${id}: ${e.message}`);
+        send({ t: 'logins-mint-failed', id, error: String(e.message).slice(0, 300) });
+        return false;
+      }
+      if (r.held) hold(id, r.held, minutes);
+      send({ t: 'logins-local', id, rev, ok: true, tokens: tokens ?? {}, mint: r.answer });
+      return true;
+    },
+    /** The server's mint messages; true when it was one. */
+    onMessage(m) {
+      if (!m || typeof m.id !== 'string') return false;
+      if (m.t === 'logins-claimed') return (claims.get(m.id)?.({ ok: m.ok === true, error: typeof m.error === 'string' ? m.error : undefined }), true);
+      if (m.t === 'logins-forget') return (held.delete(m.id), true);
+      if (m.t !== 'logins-remint') return false;
+      const h = held.get(m.id);
+      // Nothing held (this app restarted): an empty answer ends the approval at once instead of after the wait.
+      if (!h) return (send({ t: 'logins-minted', id: m.id }), true);
+      void mintHeld(h, { seal, fetch: f, now: now() }).then(
+        (a) => send({ t: 'logins-minted', id: m.id, ...a }),
+        (e) => {
+          log(`${m.id}: ${e.message}`);
+          held.delete(m.id);
+          send({ t: 'logins-minted', id: m.id });
+        },
+      );
+      return true;
+    },
+    _held: () => [...held.keys()],
+  };
+}
+
+module.exports = { fieldAad, vaultKey, readMint, refresh, rotate, mintFromAsk, mintHeld, mintPartOf, createMinter };

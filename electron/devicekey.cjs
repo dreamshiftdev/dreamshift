@@ -27,6 +27,7 @@ const path = require('node:path');
 const { spawn } = require('node:child_process');
 const { createCipheriv, createDecipheriv, createECDH, createHash, createPublicKey, hkdfSync, randomBytes, verify } = require('node:crypto');
 const { t: L } = require('./i18n.cjs');
+const connmint = require('./connmint.cjs');
 
 // ---------- sealed boxes and the pairing code (the same as server/sealed.ts and server/macguardsig.ts) ----------
 
@@ -130,7 +131,10 @@ function readAsk(m) {
     if (!SLUG.test(slug) || !boxOk(s)) return null;
     sealed[slug] = { v: SEALED_V, epk: s.epk, box: s.box, kid: str(s.kid, 40) };
   }
-  if (!Object.keys(sealed).length) return null;
+  // A sealed connector's sign-in (connmint.cjs): this device opens it with its own copy of the vault's key.
+  const mint = m.mint === undefined ? null : connmint.readMint(m.mint);
+  if (m.mint !== undefined && !mint) return null;
+  if (!Object.keys(sealed).length && !mint) return null;
   const names = m.vaultNames && typeof m.vaultNames === 'object' ? m.vaultNames : {};
   const vaultNames = {};
   for (const slug of Object.keys(sealed)) {
@@ -149,14 +153,17 @@ function readAsk(m) {
     minutes: Math.max(1, Math.min(1440, Number(m.minutes) || 120)),
     sealed,
     vaultNames,
-    ...(m.kind === 'secret' ? { kind: 'secret' } : {}),
+    ...(m.kind === 'secret' || mint ? { kind: 'secret' } : {}),
+    ...(mint ? { mint: { ...mint, kids: [m.mint.keep?.kid, m.mint.moveTo?.keep?.kid].filter((k) => k !== undefined).map((k) => str(k, 40)) } } : {}),
     ...(m.kind === 'card' ? { kind: 'card', submit: m.submit === true, ...(typeof m.amount === 'string' && m.amount ? { amount: str(m.amount, 40) } : {}) } : {}),
   };
 }
 
 /** The dialog's text: what the phone and the Mac show for the same request. */
 function askText(a) {
-  const opens = Object.values(a.vaultNames).join(', ');
+  const named = Object.values(a.vaultNames);
+  if (a.mint) named.push(a.mint.name);
+  const opens = named.join(', ');
   const sites = a.sites.join(', ');
   if (a.kind === 'card') {
     const items = a.items.map((i) => `• ${i.title} · ${i.vault}`).join('\n');
@@ -168,7 +175,9 @@ function askText(a) {
   }
   const time = a.minutes % 60 === 0 ? L('{n} h', { n: a.minutes / 60 }) : L('{n} min', { n: a.minutes });
   // A connector's sign-in or a key: no site, nothing typed into a page.
-  if (a.kind === 'secret') return { title: L('Taskdesk: let an agent use {sites}?', { sites }), info: `${a.taskTitle}\n\n${a.reason}\n\n${L('For this task, {time}.', { time })} ${L('Opens: {vaults}.', { vaults: opens })} ${L('The agent never sees the key.')}` };
+  if (a.mint?.reveal) return { title: L('Taskdesk: hand the {name} back to the server?', { name: a.mint.name }), info: `${a.reason}\n\n${L('Every task can then use it without asking.')} ${L('Opens: {vaults}.', { vaults: opens })}` };
+  const minted = a.mint ? ` ${L('This computer refreshes the sign-in itself; the server gets only an access token that ends within an hour.')}` : '';
+  if (a.kind === 'secret') return { title: L('Taskdesk: let an agent use {sites}?', { sites }), info: `${a.taskTitle}\n\n${a.reason}\n\n${L('For this task, {time}.', { time })} ${L('Opens: {vaults}.', { vaults: opens })}${minted} ${L('The agent never sees the key.')}` };
   const items = a.items.map((i) => `• ${i.title}`).join('\n');
   return {
     title: L('Taskdesk: login for {sites}?', { sites }),
@@ -478,7 +487,8 @@ function createPresence({ platform, dialog, hello = runHello, front = () => null
  * This computer's device: its key, the pairing with the phone, and the dialogs. `keyFile` and `pairFile` lie in the
  * app's own folder (refused to file.read/file.write of the channel, main.cjs).
  */
-function createDevice({ platform, host, keyStore, presence, pairFile, now = () => Date.now(), log = () => {} }) {
+function createDevice({ platform, host, keyStore, presence, pairFile, now = () => Date.now(), log = () => {}, fetch: fetchImpl = globalThis.fetch }) {
+  const minter = connmint.createMinter({ open, seal, fetch: fetchImpl, now, log });
   const readPair = () => {
     try {
       const v = JSON.parse(fs.readFileSync(pairFile, 'utf8'));
@@ -519,8 +529,9 @@ function createDevice({ platform, host, keyStore, presence, pairFile, now = () =
     // Windows Hello could not ask: no answer (a no would deny the request, which the phone may still approve).
     if (said !== 'yes') return log(`${p.a.id}: not asked (Windows Hello is not available now)`);
     const tokens = {};
+    let k;
     try {
-      const k = keyStore.privateKey();
+      k = keyStore.privateKey();
       for (const [slug, box] of Object.entries(p.a.sealed)) {
         try {
           tokens[slug] = open(k.priv, k.publicKey, box, aadFor('release', p.a.person, slug));
@@ -531,6 +542,21 @@ function createDevice({ platform, host, keyStore, presence, pairFile, now = () =
     } catch (e) {
       // The keyring is locked or gone: no answer, not a no.
       return log(`${p.a.id}: ${e.message}`);
+    }
+    const m = p.a.mint;
+    if (m) {
+      // The vault of the sign-in opens only for this device's own use ("keep"): its key never leaves this computer.
+      let vaultToken;
+      let targetToken;
+      try {
+        vaultToken = open(k.priv, k.publicKey, m.keep, aadFor('keep', p.a.person, m.vault));
+        if (m.moveTo) targetToken = open(k.priv, k.publicKey, m.moveTo.keep, aadFor('keep', p.a.person, m.moveTo.vault));
+      } catch {
+        return log(`${p.a.id}: the sign-in's vault does not open with this computer's key`);
+      }
+      if (p.send) minter.use(p.send);
+      await minter.approve({ id: p.a.id, rev: p.a.rev, person: p.a.person, mint: m, minutes: p.a.minutes, vaultToken, targetToken, tokens });
+      return;
     }
     // Nothing opened after a yes (boxes not for this key, or another purpose): that is no approval.
     answer(Object.keys(tokens).length ? { id: p.a.id, rev: p.a.rev, ok: true, tokens } : { id: p.a.id, rev: p.a.rev, ok: false });
@@ -655,7 +681,7 @@ function createDevice({ platform, host, keyStore, presence, pairFile, now = () =
       return { ok: true, boxes };
     },
     /** A request of the server: shown here; `answer` gets the opened tokens or no. */
-    ask(m, answer) {
+    ask(m, answer, send) {
       const a = readAsk(m);
       if (!a) return false;
       // Only boxes sealed to this computer's key: a request for another computer's key (a Mac set up before) is not
@@ -663,13 +689,19 @@ function createDevice({ platform, host, keyStore, presence, pairFile, now = () =
       const own = keyStore.publicKey();
       const kid = own ? keyCode(own) : null;
       for (const slug of Object.keys(a.sealed)) if (!kid || a.sealed[slug].kid !== kid) delete a.sealed[slug];
-      if (!Object.keys(a.sealed).length) return false;
+      if (a.mint && (!kid || a.mint.kids.some((x) => x !== kid))) return false;
+      if (!Object.keys(a.sealed).length && !a.mint) return false;
       const same = [...queue, ...(showing ? [showing] : [])].find((q) => q.a.id === a.id);
       if (same && same.a.rev >= a.rev) return true;
       if (same) device.dismiss(a.id);
-      queue.push({ a, ac: new AbortController(), answer });
+      queue.push({ a, ac: new AbortController(), answer, send });
       next();
       return true;
+    },
+    /** The server's messages about a sealed connector's approval (claimed, refresh again, forget). */
+    mintMessage(m, send) {
+      minter.use(send);
+      return minter.onMessage(m);
     },
     /** The request is over (answered on the phone, denied, ran out): its dialog closes. */
     dismiss(id) {
@@ -683,6 +715,6 @@ function createDevice({ platform, host, keyStore, presence, pairFile, now = () =
 }
 
 /** The messages a computer with a device key answers (its caps in the hello). */
-const DEVICE_CAPS = ['logins-key', 'logins-share', 'logins-ask', 'guard-pair2', 'guard-unpair'];
+const DEVICE_CAPS = ['logins-key', 'logins-share', 'logins-ask', 'logins-mint', 'guard-pair2', 'guard-unpair'];
 
 module.exports = { SEALED_V, aadFor, keyCode, seal, open, pairCode, pairCommit, isPairNonce, isPairCommit, checkSigned, readUnpairOf, slugOf, readAsk, askText, readShare, storeKind, createKeyStore, helloScript, encodePs, runHello, createPresence, createDevice, DEVICE_CAPS, KEYRING, busNames, pickPasswordStore };
