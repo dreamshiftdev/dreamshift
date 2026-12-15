@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { dayKey, dayLabel, monthGrid, parseDay, timeOptions } from "./calendar.ts";
+import { calendarDayFormatter, dayKey, dayLabel, monthGrid, parseDay, timeOptions } from "./calendar.ts";
 
 test("monthGrid: 6 weeks, Monday first, covers the month", () => {
   const g = monthGrid(new Date(2026, 11, 8)); // December 2026 starts on a Tuesday
@@ -32,4 +32,15 @@ test("parseDay: a YYYY-MM-DD is that calendar day here, in any time zone (not mi
   const d = parseDay("2026-12-14")!;
   assert.deepEqual([d.getFullYear(), d.getMonth(), d.getDate(), d.getHours()], [2026, 11, 14, 0]);
   assert.equal(parseDay("14.12.2026"), null);
+});
+
+test("calendar day labels distinguish matching day numbers across months and years", () => {
+  const cells = monthGrid(new Date(2026, 11, 8)).filter((day) => day.getDate() === 1);
+  const formatter = calendarDayFormatter("en-US");
+  assert.deepEqual(cells.map((day) => formatter.format(day)), [
+    "Tuesday, December 1, 2026",
+    "Friday, January 1, 2027",
+  ]);
+  const german = calendarDayFormatter("de-DE");
+  assert.match(german.format(cells[1]), /Freitag.*Januar.*2027/);
 });
