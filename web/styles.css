@@ -1122,8 +1122,6 @@ div.out-row { cursor: default; }
 .acct-keyform { margin-top: 10px; }
 .logins-warn:hover { filter: brightness(0.97); }
 .login-requests { display: flex; flex-direction: column; gap: 6px; margin: 0 12px 8px; }
-/* A live access row (LiveAccess.tsx): its wrapper only tracks the pointer (⌫ ends the row under it); the row itself is the group's. */
-.live-access { display: contents; }
 .login-request { display: flex; flex-direction: column; gap: 4px; padding: 8px 10px; border-radius: var(--radius-sm); background: var(--info-soft); color: var(--ink); font-size: var(--fs-xs); }
 .login-request-main { display: flex; flex-direction: column; gap: 2px; }
 .login-request .btn { align-self: flex-start; }
