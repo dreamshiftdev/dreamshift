@@ -264,6 +264,9 @@ test('recover: Send now before an ACP agent is attached again ends the step', as
   await until('the next turn ended', () => !store.getTask(t.id)?.busy && store.getEvents(t.id).some((e) => e.kind === 'assistant' && e.text.includes('Kiro answered.')), 20_000);
   // Then
   assert.ok(!calls().includes(`attach ${unit}`), calls());
+  const [first, next] = calls().split('\n').filter((l) => l.includes(unit));
+  assert.equal(first, `stop ${unit}`, 'the step ends before the next turn starts');
+  assert.ok(next.startsWith(`start td-sam acp-kiro ${unit}`), calls());
   assert.match(fs.readFileSync(path.join(log, 'prompts'), 'utf8'), /do this first/);
   assert.ok(!store.getEvents(t.id).some((e) => e.kind === 'activity' && e.text === 'Stopped'));
 });
