@@ -9,8 +9,11 @@
 // images are attached by path, the agent's emoji go on the person's message. Commands: /new, /stop, /help (registered
 // for direct messages with the bot), or new / stop / help as a plain message.
 //
-// Data per person: <data>/channels/discord/<person>/config.json (allowlist, the DM channel, the bot's names) and
-// secret.json (the bot token), 0600 in a 0700 folder. Routes: routes/channels.ts. Plain fetch and Node's own WebSocket.
+// Messages sent while Taskdesk was off, asleep or offline are fetched on the next Gateway session (`catchUp`).
+//
+// Data per person: <data>/channels/discord/<person>/config.json (allowlist, the DM channel, the last message handled
+// in each linked user's DM, the bot's names) and secret.json (the bot token), 0600 in a 0700 folder. Routes:
+// routes/channels.ts. Plain fetch and Node's own WebSocket.
 import path from 'node:path';
 import { MEDIA_MAX, readMediaFor } from './routes/media.ts';
 import { addChannelApi } from './routes/channels.ts';
@@ -18,8 +21,9 @@ import { getPerson, isMultiplayer } from './people.ts';
 import { botTaken, claimCode, dropCodes, inOrder, inbound, keyOf, linkCode, ownWords, personOfKey, registerChannel, saveFile, say, store, type Channel } from './channels.ts';
 import { serverTextIn } from '../web/i18n/server.ts';
 
-/** `names`: how each allowed user is called ("Ada"), shown next to their id in Settings. */
-type Config = { allow: string[]; names?: Record<string, string>; chatId: string | null; bot: string | null; botUserId: string | null; appId: string | null };
+/** `names`: how each allowed user is called ("Ada"), shown next to their id in Settings. `dms`: each allowed user's
+ *  direct message and the last message handled there. */
+type Config = { allow: string[]; names?: Record<string, string>; dms?: Record<string, { channel: string; last: string }>; chatId: string | null; bot: string | null; botUserId: string | null; appId: string | null };
 type Secret = { token: string };
 const files = store<Config, Secret>('discord', () => ({ allow: [], chatId: null, bot: null, botUserId: null, appId: null }));
 
@@ -160,7 +164,9 @@ export function discordLink(person: string | null): DiscordStatus {
 export function setDiscordAllow(person: string | null, ids: unknown): DiscordStatus {
   const list = (Array.isArray(ids) ? ids : [ids]).map((x) => String(x ?? '').trim());
   if (list.some((x) => !/^\d{17,20}$/.test(x))) throw new Error('Discord user ids are 17 to 20 digits (Settings › Advanced › Developer Mode, then your profile › Copy User ID).');
-  files.write(person, { allow: [...new Set(list)] });
+  // The place in a removed user's DM goes: what they write until they are allowed again must not run then.
+  const dms = Object.fromEntries(Object.entries(files.read(person).dms ?? {}).filter(([user]) => list.includes(user)));
+  files.write(person, { allow: [...new Set(list)], dms });
   return discordStatus(person);
 }
 
@@ -169,7 +175,7 @@ export function discordUnlink(person: string | null): DiscordStatus {
   stop(person);
   dropCodes(person, 'discord');
   files.setSecret(person, null);
-  files.write(person, { bot: null, botUserId: null, appId: null, allow: [], names: {}, chatId: null });
+  files.write(person, { bot: null, botUserId: null, appId: null, allow: [], names: {}, dms: {}, chatId: null });
   conns.delete(keyOf(person));
   return discordStatus(person);
 }
@@ -197,7 +203,7 @@ async function waitUp(person: string | null) {
 
 type User = { id: string; username?: string; global_name?: string | null; bot?: boolean };
 type Attachment = { id: string; filename?: string; size?: number; url?: string; content_type?: string };
-type Message = { id: string; channel_id: string; guild_id?: string; author: User; mentions?: User[]; content?: string; flags?: number; attachments?: Attachment[]; referenced_message?: { content?: string } | null; type?: number };
+type Message = { id: string; channel_id: string; guild_id?: string; author: User; mentions?: User[]; content?: string; flags?: number; attachments?: Attachment[]; referenced_message?: { content?: string } | null; type?: number; timestamp: string };
 type Interaction = { id: string; token: string; type: number; channel_id?: string; guild_id?: string; user?: User; member?: { user?: User }; data?: { name?: string; custom_id?: string }; message?: { id: string } };
 type Frame = { op: number; d?: unknown; s?: number | null; t?: string | null };
 
@@ -294,6 +300,8 @@ async function connect(person: string | null) {
               tries = 0;
               if (d.user?.username && d.user.username !== files.read(person).bot) files.write(person, { bot: d.user.username });
               console.log(`[discord] ${key}: connected as @${d.user?.username}`);
+              // A new session replays nothing: what came since the last one is fetched, before any message of this one.
+              void inOrder(`discord:${key}`, () => catchUp(person, sec.token)).catch((e) => console.error(`[discord] ${key}: ${(e as Error).message}`));
             } else if (f.t === 'RESUMED') {
               conn.state = 'connected';
               conn.error = undefined;
@@ -376,6 +384,9 @@ async function pointToDm(person: string | null, token: string, user: User | unde
   await call(token, 'POST', `/channels/${dm.id}/messages`, { content: 'I answer only here, in this direct message. Write to me here; /help shows the commands.' });
 }
 
+/** Ids of the messages handled, so one that comes live while `catchUp` fetches it runs once. */
+const handled = new Set<string>();
+
 async function onMessage(person: string | null, token: string, msg: Message) {
   // Direct messages only (server messages are handled before the queue), from people (not bots, not the bot itself), normal messages and replies.
   if (msg.guild_id || msg.author?.bot || (msg.type !== undefined && msg.type !== 0 && msg.type !== 19)) return;
@@ -386,6 +397,11 @@ async function onMessage(person: string | null, token: string, msg: Message) {
     console.log(`[discord] ${keyOf(person)}: ignored a message from a user not on the allowlist`);
     return;
   }
+  if (handled.has(msg.id)) return;
+  handled.add(msg.id);
+  if (handled.size > 2000) handled.delete(handled.values().next().value!);
+  // Before the message runs: after a crash in the middle it does not run a second time.
+  keepPlace(person, msg.author.id, msg.channel_id, msg.id);
   if (cfg.chatId !== msg.channel_id) files.write(person, { chatId: msg.channel_id });
   if (who === 'joined') return say(person, ownWords(person, 'Linked. This chat is your Taskdesk agent now. Write to start. /help shows the commands.'), [], { via: discordChannel });
   let audio: Buffer | undefined;
@@ -407,6 +423,49 @@ async function onMessage(person: string | null, token: string, msg: Message) {
     native: { channel: msg.channel_id, id: msg.id },
     ...(msg.referenced_message?.content ? { quoted: fromDiscord(msg.referenced_message.content, cfg.names) } : {}),
   });
+}
+
+// ---------- messages sent while Taskdesk was away ----------
+
+/** A missed message older than this does not run. */
+const MISSED_MAX = 24 * 3_600_000;
+
+/** Keeps the last message handled in an allowed user's DM; never goes back (Discord's ids grow with time). */
+function keepPlace(person: string | null, user: string, channel: string, last: string) {
+  const { allow, dms = {} } = files.read(person);
+  if (!allow.includes(user) || BigInt(last) <= BigInt(dms[user]?.last ?? -1)) return;
+  files.write(person, { dms: { ...dms, [user]: { channel, last } } });
+}
+
+/** Runs what the allowed users wrote since the last message handled, each in their own DM. */
+async function catchUp(person: string | null, token: string) {
+  const fail = (e: unknown) => console.error(`[discord] ${keyOf(person)}: missed messages: ${(e as Error).message}`);
+  for (const user of files.read(person).allow) await catchUpDm(person, token, user, fail).catch(fail);
+}
+
+async function catchUpDm(person: string | null, token: string, user: string, fail: (e: unknown) => void) {
+  const dm = files.read(person).dms?.[user];
+  if (!dm) {
+    // No place yet (linked before Taskdesk kept one): from now on, nothing older runs.
+    const d = await call<{ id: string; last_message_id?: string | null }>(token, 'POST', '/users/@me/channels', { recipient_id: user });
+    return keepPlace(person, user, d.id, d.last_message_id ?? '0');
+  }
+  let told = false;
+  for (let after = dm.last; ; ) {
+    const page = await call<Message[]>(token, 'GET', `/channels/${dm.channel}/messages?after=${after}&limit=100`);
+    // Discord sends the newest first.
+    for (const msg of page.reverse()) {
+      keepPlace(person, user, dm.channel, msg.id);
+      if (Date.now() - Date.parse(msg.timestamp) <= MISSED_MAX) await onMessage(person, token, msg).catch(fail);
+      else if (!told && msg.author.id === user) {
+        told = true;
+        const content = ownWords(person, 'Taskdesk was away. Your messages from more than 24 hours ago did not run: send them again if you still need them.');
+        await call(token, 'POST', `/channels/${dm.channel}/messages`, { content }).catch(fail);
+      }
+    }
+    if (page.length < 100) return;
+    after = page[page.length - 1].id;
+  }
 }
 
 async function onInteraction(person: string | null, token: string, it: Interaction) {
