@@ -86,7 +86,7 @@ const DE = {
   'To-dos': 'To-dos',
   'Details Panel': 'Detailbereich',
   Preview: 'Vorschau',
-  'Private Sessions (Only This Computer)': 'Private Sitzungen (nur dieser Computer)',
+  'Private Chats (Only This Computer)': 'Private Chats (nur dieser Computer)',
   'Report a Bug…': 'Fehler melden …',
   'Taskdesk · Private': 'Taskdesk · Privat',
   // Electron's own items, named only outside English (role() in main.cjs)
@@ -132,7 +132,7 @@ const DE = {
   'Automatic (built-in, not AirPods)': 'Automatisch (eingebautes, nicht AirPods)',
   'System Default': 'Systemstandard',
   '(not connected)': '(nicht verbunden)',
-  'Voice input is off (Settings › Sessions)': 'Spracheingabe ist aus (Einstellungen › Sitzungen)',
+  'Voice input is off (Settings › Chats)': 'Spracheingabe ist aus (Einstellungen › Chats)',
   'Hold fn to dictate: allow Input Monitoring…': 'fn halten zum Diktieren: Eingabeüberwachung erlauben …',
   'Start / Stop Dictation': 'Diktieren starten / stoppen',
 
@@ -189,8 +189,12 @@ const DE = {
   'Opens: {vaults}.': 'Öffnet: {vaults}.',
   '{n} h': '{n} Std.',
   '{n} min': '{n} Min.',
-  'One approval covers this task and these sites for {time}. Taskdesk types the login into the server browser; the agent never sees it.':
-    'Eine Freigabe gilt für diese Aufgabe und diese Seiten für {time}. Taskdesk trägt den Login im Server-Browser ein; der Agent sieht ihn nie.',
+  'Taskdesk: let an agent use {sites}?': 'Taskdesk: einen Agenten {sites} nutzen lassen?',
+  'For this task, {time}.': 'Für diese Aufgabe, {time}.',
+  'For this task and this site, {time}.': 'Für diese Aufgabe und diese Seite, {time}.',
+  'For this task and these sites, {time}.': 'Für diese Aufgabe und diese Seiten, {time}.',
+  'The agent never sees the key.': 'Der Agent sieht den Schlüssel nie.',
+  'Taskdesk types the login in; the agent never sees it.': 'Taskdesk trägt den Login ein; der Agent sieht ihn nie.',
   Approve: 'Freigeben',
   Deny: 'Ablehnen',
   'This computer could not keep a key: {why}': 'Dieser Computer konnte keinen Schlüssel aufbewahren: {why}',
@@ -205,7 +209,7 @@ const DE = {
   Give: 'Geben',
   'Allow for this task': 'Für diese Aufgabe erlauben',
   'Don’t allow': 'Nicht erlauben',
-  'A Taskdesk agent wants to start an agent session on this computer.': 'Ein Taskdesk-Agent möchte auf diesem Computer eine Agent-Sitzung starten.',
+  'A Taskdesk agent wants to start an agent chat on this computer.': 'Ein Taskdesk-Agent möchte auf diesem Computer einen Agent-Chat starten.',
   'A Taskdesk agent wants to use the apps on this computer in the background (Cua Driver) on this computer.':
     'Ein Taskdesk-Agent möchte die Apps auf diesem Computer im Hintergrund nutzen (Cua Driver).',
   'A Taskdesk agent wants to run a step on this computer.': 'Ein Taskdesk-Agent möchte auf diesem Computer einen Schritt ausführen.',

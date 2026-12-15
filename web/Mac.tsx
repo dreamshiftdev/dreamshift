@@ -12,8 +12,8 @@ import { I } from "./icons.tsx";
 import { CloseButton, Surface, keyAway } from './surface.tsx';
 import { RowMenu, rowMenuOpen } from './RowMenu.tsx';
 import { clientOs, computerName } from "./device.ts";
-import { isTyping } from './typing.ts';
-import { Badge, Dot, Notice, Segmented, Skeleton, Switch, Kbd, Shimmer } from "./ui.tsx";
+import { inOverlay, isTyping } from './typing.ts';
+import { Badge, Dot, Notice, Segmented, Select, Skeleton, Switch, Kbd, Shimmer } from "./ui.tsx";
 import { getLang, t, useT, useTN } from './i18n.ts';
 import { buttonClass } from './ui/classes.ts';
 import { Button as UiButton } from "./components/ui/button.tsx";
@@ -246,7 +246,7 @@ function ChromeBridgeRow({ online }: { online: boolean }) {
     ...(connected && online ? [{ label: tr("Update & reload extension"), run: () => void install() }] : []),
     ...(connected ? [{ label: tr("Reload extension"), run: () => void reloadExt() }] : []),
     { label: tr("Download extension (.zip, developer install)"), run: () => void download() },
-    ...(connected ? [{ label: tr("Disconnect Chrome"), danger: true, confirm: tr("Click again: rotates token and disconnects"), run: () => void disconnect() }] : []),
+    ...(connected ? [{ label: tr("Disconnect Chrome"), danger: true, confirmTitle: tr("Disconnect Chrome?"), confirm: tr("Agents lose the Chrome connection until you connect it again. Its token is replaced."), run: () => void disconnect() }] : []),
   ];
 
   return (
@@ -350,7 +350,7 @@ export function MacLogins() {
         <Badge tone={p.mac ? (missing.length ? "bad" : "ok") : "neutral"}>{tr(p.mac ? (missing.length ? "Not all vaults" : "On this computer") : p.macToAdd ? "Waits for your phone" : "Phone only")}</Badge>
         <RowMenu
           label={tr("Website logins")}
-          items={p.mac ? [{ label: tr("Remove this computer"), danger: true, confirm: tr("Click again: your other devices keep approving"), run: () => void run(async () => (await api.siteLoginsRemoveMac(p.mac?.publicKey), tr("Removed: its copies are gone, your other devices keep approving. Pair again on the phone to add it back."))) }] : []}
+          items={p.mac ? [{ label: tr("Remove this computer"), danger: true, confirmTitle: tr("Remove this computer from website logins?"), confirm: tr("Its copies of your passwords are deleted. Your other devices keep approving."), run: () => void run(async () => (await api.siteLoginsRemoveMac(p.mac?.publicKey), tr("Removed: its copies are gone, your other devices keep approving. Pair again on the phone to add it back."))) }] : []}
         />
         {busy && <Shimmer className="small">{tr("Working…")}</Shimmer>}
       </div>
@@ -561,10 +561,14 @@ export function MacCmd({
   );
 }
 
+/** How long one Touch ID approval on the computer lasts (native/macguard.swift's list). */
+const GUARD_WINDOWS = [0, 15, 60, 120, 240, 480, 1440];
+const windowLabel = (m: number, tr: ReturnType<typeof useT>) => (m === 0 ? tr("Only this step") : m < 60 ? tr("{n} minutes", { n: m }) : m === 60 ? tr("1 hour") : tr("{n} hours", { n: m / 60 }));
+
 /** The Computer guard, a setting of the Mac: switched there, each time with Touch ID (the server only asks). */
 function MacGuard({ guard, online }: { guard: MacGuardState | null; online: boolean }) {
   const tr = useT();
-  const [busy, setBusy] = useState<"on" | "off" | "forget" | null>(null);
+  const [busy, setBusy] = useState<"on" | "off" | "forget" | "window" | null>(null);
   const [error, setError] = useState("");
   const go = async (what: "on" | "off" | "forget") => {
     setBusy(what);
@@ -578,9 +582,21 @@ function MacGuard({ guard, online }: { guard: MacGuardState | null; online: bool
       setBusy(null);
     }
   };
+  const setWindow = async (minutes: number) => {
+    setBusy("window");
+    setError("");
+    try {
+      await api.macGuardWindow(minutes);
+      await refreshMac();
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy(null);
+    }
+  };
   const tip = !guard
     ? tr("Its state shows when the computer is connected")
-    : `${guard.on ? tr(guard.paired ? "Nothing runs on the computer for the server without your approval: unlock on the computer or on your paired phone" : "Nothing runs on the computer for the server without your approval: unlock on the computer") : tr("The server runs commands, sessions and tools on the computer without asking you")} · ${tr(guard.paired ? "Phone approvals on" : "Phone approvals off: phone app › Settings › Your computer › Link with your computer")}${guard.unpairQueued ? ` ${tr("(stopping, waits for the computer)")}` : ""}`;
+    : `${guard.on ? tr(guard.paired ? "Nothing runs on the computer for the server without your approval: unlock on the computer or on your paired phone" : "Nothing runs on the computer for the server without your approval: unlock on the computer") : tr("The server runs commands, chats and tools on the computer without asking you")} · ${tr(guard.paired ? "Phone approvals on" : "Phone approvals off: phone app › Settings › Your computer › Link with your computer")}${guard.unpairQueued ? ` ${tr("(stopping, waits for the computer)")}` : ""}`;
   const can = !!guard && online && guard.setOnMac;
   return (
     <div className="mrow" data-tip={tip}>
@@ -595,7 +611,20 @@ function MacGuard({ guard, online }: { guard: MacGuardState | null; online: bool
         )}
         <RowMenu label={tr("Approve commands first")} items={can && guard.paired ? [{ label: tr("Forget the phone"), run: () => void go("forget") }] : []} />
       </div>
-      {busy && <div className="mrow-note">{tr("Confirm on your computer (fingerprint, face or password)…")}</div>}
+      {guard?.on && can && guard.setWindow && (
+        <div className="mrow-main">
+          <span className="set-label">{tr("One approval on the computer lasts")}</span>
+          <Select
+            value={String(guard.window ?? 120)}
+            ariaLabel={tr("One approval on the computer lasts")}
+            tip={tr("The Touch ID sheet on your computer says this time, so you see what you approve")}
+            disabled={!!busy}
+            onChange={(v) => void setWindow(Number(v))}
+            options={GUARD_WINDOWS.map((m) => ({ value: String(m), label: windowLabel(m, tr) }))}
+          />
+        </div>
+      )}
+      {busy && busy !== "window" && <div className="mrow-note">{tr("Confirm on your computer (fingerprint, face or password)…")}</div>}
       {error && <div className="mrow-note bad">{error}</div>}
       {guard && online && !guard.setOnMac && <div className="mrow-note">{tr("Update Taskdesk on your computer to switch the guard there.")}</div>}
     </div>
@@ -642,7 +671,7 @@ export function MacDialog({ onClose, onImport, top, thisComputer }: { onClose: (
   }, []);
   useEffect(() => {
     const on = (e: KeyboardEvent) => {
-      if (keyAway()) return;
+      if (keyAway() || inOverlay(e)) return;
       // An open ⓘ card takes Esc first (it closes only the card).
       if (e.key !== "Escape" || rowMenuOpen() || document.querySelector(".infotip.open")) return;
       e.preventDefault();
@@ -757,7 +786,7 @@ export function MacDialog({ onClose, onImport, top, thisComputer }: { onClose: (
                       label={tr("Computer")}
                       items={[
                         ...(rows.length > 1 && !m.primary ? [{ label: tr("Make default"), run: () => void act(() => api.macPrimary(m.id), {}) }] : []),
-                        { label: tr("Forget this computer"), danger: true, confirm: tr("Click again to forget"), run: () => void act(() => api.macUnpair(m.id), { unpaired: m.id }) },
+                        { label: tr("Forget this computer"), danger: true, confirm: true, run: () => void act(() => api.macUnpair(m.id), { unpaired: m.id }) },
                       ]}
                     />
                   </div>
