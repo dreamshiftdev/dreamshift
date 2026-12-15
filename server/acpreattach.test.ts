@@ -100,7 +100,7 @@ fs.writeFileSync(path.join(data, 'settings.json'), JSON.stringify({ name: 'Serve
 fs.writeFileSync(path.join(data, 'providers.json'), JSON.stringify([{ id: 'kiro', kind: 'acp', agent: 'kiro', name: 'Kiro', models: [''] }]));
 
 const store = await import('./store.ts');
-const { recover, send } = await import('./runner.ts');
+const { recover, send, sendNow } = await import('./runner.ts');
 const { unitForTask } = await import('./runas.ts');
 process.on('exit', () => fs.rmSync(dir, { recursive: true, force: true }));
 
@@ -248,4 +248,21 @@ test('recover: a message queued before the restart is no longer Queued once the 
   } finally {
     fs.rmSync(held, { force: true });
   }
+});
+
+test('recover: Send now before an ACP agent is attached again ends the step', async () => {
+  // Given: the service attaches again, and a message comes in.
+  fs.rmSync(path.join(log, 'prompts'), { force: true });
+  const t = newTask();
+  const unit = unitForTask(t.id);
+  store.updateTask(t.id, { busy: true, status: 'working', sessionId: 'kiro-1', sessionProvider: 'kiro', relay: snapOf(unit) as never });
+  recover();
+  await send(t.id, 'do this first', 'continue', 'person', undefined, { person: 'sam' });
+  // When
+  await sendNow(t.id, store.getEvents(t.id).find((e) => e.kind === 'user' && e.text === 'do this first')!.id);
+  await until('the next turn ended', () => !store.getTask(t.id)?.busy && store.getEvents(t.id).some((e) => e.kind === 'assistant' && e.text.includes('Kiro answered.')), 20_000);
+  // Then
+  assert.ok(!calls().includes(`attach ${unit}`), calls());
+  assert.match(fs.readFileSync(path.join(log, 'prompts'), 'utf8'), /do this first/);
+  assert.ok(!store.getEvents(t.id).some((e) => e.kind === 'activity' && e.text === 'Stopped'));
 });

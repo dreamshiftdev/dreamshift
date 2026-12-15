@@ -63,6 +63,8 @@ if [ "$mode" = pty ]; then
   case "$unit" in td-up-*) if [ -e "$L/hold-upload" ]; then touch "$L/upload-held"; while [ ! -e "$L/release-upload" ]; do sleep 0.05; done; fi ;; esac
   mkdir -p "$L/$user"; HOME="$L/$user" exec /bin/bash "$@"
 fi
+# hold-kit: the connector lookup before a turn waits until the test lets it go (#3398).
+if [ "$mode" = kit ]; then while [ -e "$L/hold-kit" ]; do touch "$L/kit-held"; sleep 0.05; done; fi
 if [ "$mode" = codex ]; then
   case "$*" in *"mcp list --json") echo '[]'; exit 0;; esac
   case "$*" in *"login status")
@@ -535,6 +537,42 @@ test('recover: a Codex turn attached again records the owner\'s place', async (t
   assert.equal(store.getTask(task.id)?.sessionPlace, 'lab');
   assert.deepEqual(store.getEvents(task.id).filter(e => e.kind === 'error'), []);
 });
+
+for (const engine of ['claude', 'codex'] as const) {
+  test(`recover: Stop before the session is attached again ends the agent (${engine})`, async (t) => {
+    const { forgetPersonServers, savePersonRules } = await import('./mcp.ts');
+    codexFallback(t);
+    // Given: a turn that went on over a restart. Sam's limit to one connector makes both engines ask Sam's kit, which waits.
+    savePersonRules('sam', { rules: [], default: ['notes'] });
+    forgetPersonServers('sam');
+    const [hold, held] = ['hold-kit', 'kit-held'].map((f) => path.join(log, f));
+    fs.writeFileSync(hold, '');
+    t.after(() => {
+      for (const f of [hold, held]) fs.rmSync(f, { force: true });
+      savePersonRules('sam', { rules: [], default: null });
+      forgetPersonServers('sam');
+    });
+    const task = store.createTask({ prompt: 'p', cwd: work, model: '', ...(engine === 'codex' ? { provider: 'codex-fb' } : {}), owner: 'sam' });
+    const unit = unitForTask(task.id);
+    fs.writeFileSync(path.join(log, `${unit}.events`), '');
+    const run = { mode: 'continue', fresh: false, scheduled: false, person: 'sam', tools: [], toolEvents: [], unread: [], outcome: { ask: null, done: null, lastText: '', error: null, aborted: false, limit: null } };
+    store.updateTask(task.id, { busy: true, status: 'working', relay: { unit, offset: 0, pending: [], at: Date.now(), run, ...(engine === 'codex' ? { engine: { kind: 'codex', lines: 0, metered: false } } : {}) } as never });
+    // When
+    recover();
+    await until('the connector lookup', () => fs.existsSync(held));
+    stop(task.id);
+    // Then: the unit ends while the lookup still runs.
+    const stops = path.join(log, 'stop');
+    await until('the stop of the unit during the lookup', () => fs.existsSync(stops) && fs.readFileSync(stops, 'utf8').split('\n').includes(unit));
+    fs.rmSync(hold);
+    await until('the turn ended', () => !store.getTask(task.id)?.busy);
+    const cur = store.getTask(task.id)!;
+    assert.deepEqual([cur.status, cur.pending], ['input', 'stopped']);
+    assert.equal(store.getEvents(task.id).filter((e) => e.kind === 'activity' && e.text === 'Stopped').length, 1);
+    assert.ok(!fs.existsSync(path.join(log, `${unit}.attached`)), 'the service does not attach');
+    assert.equal(starts(task.id, engine), 0, 'the agent does not start again');
+  });
+}
 
 test('a failed turn with no other subscription ends in the error card and never runs again (#2867)', async (t) => {
   const { resumeOnFallback } = await import('./runner.ts');
