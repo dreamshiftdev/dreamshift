@@ -166,7 +166,7 @@
    ]
   },
   {
-   "name": "a card ends the turn: the text before it stays (the agent wrote it for the person), the steps fold",
+   "name": "a card ends the turn: the text before it folds too",
    "mode": "fold",
    "rows": [
     {
@@ -193,8 +193,7 @@
    ],
    "want": [
     "u1",
-    "[Worked for 41s: t1]",
-    "a1",
+    "[Worked for 41s: t1 a1]",
     "k1"
    ]
   },
@@ -227,7 +226,7 @@
    ]
   },
   {
-   "name": "several cards stay, the text before each card stays, the steps fold",
+   "name": "several cards stay, texts between them fold",
    "mode": "fold",
    "rows": [
     {
@@ -269,10 +268,8 @@
    ],
    "want": [
     "u1",
-    "[Worked for 1m 10s: t1 t2]",
-    "a1",
+    "[Worked for 1m 10s: t1 a1 a2 t2]",
     "k1",
-    "a2",
     "d1"
    ]
   },
@@ -893,7 +890,7 @@
    ]
   },
   {
-   "name": "Hide steps, a turn ending with a card: the text before the card and the card, no texts on the way",
+   "name": "Hide steps, a turn ending with a card: no texts on the way, the card is the answer",
    "mode": "hide",
    "rows": [
     {
@@ -925,7 +922,6 @@
    ],
    "want": [
     "u1",
-    "a2",
     "d1"
    ]
   },
@@ -1110,7 +1106,7 @@
    ]
   },
   {
-   "name": "Hide steps, several cards: the text before each card stays, activity rows stay, the compaction line goes (a grey line)",
+   "name": "Hide steps, several cards: texts between them hidden, activity rows stay, the compaction line goes (a grey line)",
    "mode": "hide",
    "rows": [
     {
@@ -1153,10 +1149,8 @@
    ],
    "want": [
     "u1",
-    "a1",
     "k1",
     "x1",
-    "a2",
     "d1"
    ]
   },
@@ -1453,8 +1447,7 @@
    ],
    "want": [
     "u1",
-    "[Worked for 11s: t1 c1]",
-    "a1",
+    "[Worked for 11s: t1 a1 c1]",
     "k1"
    ]
   },
