@@ -913,9 +913,9 @@ export async function tierModelsFor(p: Provider, person: string | null | undefin
     return { strong: openModel('best'), fast: openModel('cheap') };
   } else {
     list = p.models.filter(Boolean).map((id) => ({ id }));
-    // An endpoint without a saved list (Ollama, LM Studio, a custom one): the models it serves, so Automatic and the
-    // orchestrator get a fast tier there too.
-    if (!list.length) list = await providerModels(p, person).then((ms) => ms.map((m) => ({ id: m.id })), () => []);
+    // An endpoint without a saved list (Ollama, LM Studio, a custom one, an ACP agent): the models it serves, so
+    // Automatic and the orchestrator get a fast tier there too.
+    if (!list.length) list = await providerModels(p, person).then((ms) => ms.filter((m) => m.id).map(({ id, label, isDefault }) => ({ id, ...(label ? { label } : {}), ...(isDefault ? { isDefault } : {}) })), () => []);
   }
   const tiers = tierModels(p.kind, list);
   if (list.length) tierCache.set(key, { at: Date.now(), tiers });
@@ -1625,13 +1625,14 @@ async function computeProviderStatus(p: Provider, person?: string | null): Promi
       const usage = await readCodexUsage(bin, source, 6_000, account);
       return { ok: true as const, usage: usage ?? [], out: r.out, verified: usage != null };
     });
-    if (checked.result.ok && checked.source) {
+    if (checked.result.ok && (checked.source || !perPerson())) {
       const identity = await codexRpc(bin, checked.source, 'account/read', 6_000, account);
       const email = providerEmail((identity as { account?: { email?: unknown } } | null)?.account?.email);
       const plan = chatgptPlanName(codexPlans.get(planKey(checked.source, account))?.plan);
-      const from = checked.shared ? { sharedFrom: checked.source } : {};
+      const from = checked.shared && checked.source ? { sharedFrom: checked.source } : {};
+      const mark = checked.source ? { limitOn: checked.source, ...(checked.hits.length ? { limitHits: checked.hits } : {}) } : {};
       const usage = checked.result.usage;
-      return { ...base, ...from, limitOn: checked.source, email, ...(plan ? { plan } : {}), ready: true, status: checked.result.out.split('\n')[0], loginCommand: login, ...(checked.result.verified ? { codexSessionVerified: true } : {}), ...(usage.length ? { usage } : {}), ...(checked.hits.length ? { limitHits: checked.hits } : {}) };
+      return { ...base, ...from, ...mark, email, ...(plan ? { plan } : {}), ready: true, status: checked.result.out.split('\n')[0], loginCommand: login, ...(checked.result.verified ? { codexSessionVerified: true } : {}), ...(usage.length ? { usage } : {}) };
     }
     return { ...base, ready: false, status: 'Not signed in: sign in with ChatGPT, or enter an API key', loginCommand: login };
   }
@@ -1655,11 +1656,12 @@ async function computeProviderStatus(p: Provider, person?: string | null): Promi
       const probed = await probeAntigravity((args) => agyRun(args, source, 30_000, agentKeyEnv(p, source), account));
       return probed.ok ? { ok: true as const, usage: probed.usage } : { ok: false as const, usage: [] as UsageWindow[], out: probed.out };
     });
-    if (checked.result.ok && checked.source) {
-      const from = checked.shared ? { sharedFrom: checked.source } : {};
+    if (checked.result.ok && (checked.source || !perPerson())) {
+      const from = checked.shared && checked.source ? { sharedFrom: checked.source } : {};
+      const mark = checked.source ? { limitOn: checked.source, ...(checked.hits.length ? { limitHits: checked.hits } : {}) } : {};
       const email = key ? undefined : await googleAccountEmail(checked.source, account);
       const plan = agentKeyEnv(p, checked.source) ? undefined : googlePlanCached(checked.source, account);
-      return { ...base, ...from, limitOn: checked.source, email, ...(plan ? { plan } : {}), ready: true, status: 'Signed in with Google', loginCommand: login, ...(checked.result.usage.length ? { usage: checked.result.usage } : {}), ...(checked.hits.length ? { limitHits: checked.hits } : {}) };
+      return { ...base, ...from, ...mark, email, ...(plan ? { plan } : {}), ready: true, status: 'Signed in with Google', loginCommand: login, ...(checked.result.usage.length ? { usage: checked.result.usage } : {}) };
     }
     refreshSignInModels(p, person);
     const out = checked.result.ok ? '' : checked.result.out;

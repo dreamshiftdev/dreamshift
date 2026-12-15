@@ -984,7 +984,7 @@ export function TaskModel({ task, onClose, onDone }: { task: Task; onClose: () =
   return (
     <Surface className="acct-dialog" onClose={onClose}>
         <h2>{tr('Model of this task')}</h2>
-        <p className="dialog-lede">{tr('Now: {model}.', { model: task.route && !task.provider ? (task.route.pick === 'pending' ? tr('Automatic') : tr('Automatic ({model})', { model: modelName(models, providers, { provider: 'claude', model: task.model }) })) : modelName(models, providers, { provider: task.provider ?? 'claude', model: task.model }) })} {task.incognito ? tr('An incognito task stays in its box: only agents that have one are listed.') : tr('Another provider starts a new chat with a handover of the chat.')}</p>
+        <p className="dialog-lede">{tr('Now: {model}.', { model: task.route ? (task.route.pick === 'pending' ? tr('Automatic') : tr('Automatic ({model})', { model: modelName(models, providers, { provider: task.provider ?? 'claude', model: task.model }) })) : modelName(models, providers, { provider: task.provider ?? 'claude', model: task.model }) })} {task.incognito ? tr('An incognito task stays in its box: only agents that have one are listed.') : tr('Another provider starts a new chat with a handover of the chat.')}</p>
         <div className="acct-models static">
           <ModelPicker
             className="pick"
@@ -993,12 +993,12 @@ export function TaskModel({ task, onClose, onDone }: { task: Task; onClose: () =
             incognito={task.incognito}
             place={task.place}
             auto
-            current={task.route && !task.provider ? AUTO_PICK : { provider: task.provider ?? 'claude', model: task.model }}
+            current={task.route ? AUTO_PICK : { provider: task.provider ?? 'claude', model: task.model }}
             onClose={onClose}
             onPick={(m) => {
               // Instant: closes and says so at once; a failure is flashed.
               onDone(tr('Model: {model}.', { model: modelName(models, providers, m) }));
-              const was = task.route && !task.provider ? { provider: 'auto', model: 'auto' } : { provider: task.provider ?? 'claude', model: task.model };
+              const was = task.route ? { provider: 'auto', model: 'auto' } : { provider: task.provider ?? 'claude', model: task.model };
               record(tr('Model {model} for “{title}”', { model: modelName(models, providers, m), title: task.title.slice(0, 40) }), () => api.setModel(task.id, was.provider, was.model));
               api.setModel(task.id, m.provider, m.model).catch((e) => onDone(tr('Could not change the model: {error}', { error: (e as Error).message })));
             }}

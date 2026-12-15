@@ -122,6 +122,12 @@ test('tierModels: strong and fast of each subscription from its own list', () =>
   ];
   assert.deepEqual(tierModels('antigravity', gemini4), { strong: 'gemini-4-neon', fast: 'gemini-4-carbon' });
   assert.deepEqual(tierModels('antigravity', [gemini4[1], gemini4[3]]), { strong: 'gemini-4-neon', fast: 'gemini-4-hydrogen' });
+  const grok = [
+    { id: 'grok-4.7', label: 'Grok 4.7', isDefault: true },
+    { id: 'grok-4.7-build-fast', label: 'Grok 4.7 Fast' },
+    { id: 'grok-4.6', label: 'Grok 4.6' },
+  ];
+  assert.deepEqual(tierModels('acp', grok), { strong: 'grok-4.7', fast: 'grok-4.7-build-fast' });
   assert.deepEqual(tierModels('codex', []), { strong: '', fast: '' });
   assert.deepEqual(tierModels('codex', [{ id: 'only', isDefault: true }]), { strong: 'only', fast: 'only' });
 });
