@@ -25,8 +25,6 @@ const EXCLUDED: [RegExp, string][] = [
   [/\/(send|compose|test)$/, 'sends a message or a test notification out'],
   [/^\w+ \/api\/github-star/, 'stars the repo on GitHub'],
   [/^\w+ \/api\/setup\/create-server/, 'creates a cloud server'],
-  // Ann's private issue carries a label and its id is planned, so deleting this row makes the sweep check these calls.
-  [/^\w+ \/api\/issues\/labels/, 'labels are one list for the whole server and these routes check no person: Bob can rename or remove a label on Ann\'s private issue (left out until that is decided)'],
 ];
 /** Lines of the run-as wrapper that may name Ann during one of Bob's calls: [call, line, reason]. */
 const RUNAS_OK: [RegExp, RegExp, string][] = [
