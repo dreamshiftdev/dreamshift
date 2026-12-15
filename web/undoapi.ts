@@ -255,6 +255,7 @@ export const UNDO_TABLE: Record<string, Entry> = {
   siteLoginsAskMac: { what: () => t("Asked your computer for an approval"), why: () => t("The request is out; deny it there.") },
   siteLoginsAskPhone: { what: () => t("Asked your phone for an approval"), why: () => t("The request is out; deny it there.") },
   siteLoginsDeny: { what: () => t("Denied a login request"), why: SECURITY },
+  approvalsEnd: { what: () => t("Ended an access"), why: () => t("An ended access never comes back by Undo: the agent asks again and you approve it anew.") },
   macForgetRefused: { what: () => t("Forgot a refused computer"), why: SECURITY },
   chromeBridgeInstall: { what: () => t("Installed the browser connection"), why: SECURITY },
   chromeBridgeReload: { what: () => t("Reloaded the browser connection"), why: () => t("It already reloaded.") },

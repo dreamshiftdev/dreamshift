@@ -217,8 +217,8 @@ test('any message of the person below an open card takes the card off the screen
     assert.deepEqual(dockOf([a, m], true).asks, [], m.id);
     assert.deepEqual([...answeredBelow([a, m])], [a.id]);
   }
-  // Taskdesk's own messages, an agent's, and an Explain click keep it.
-  for (const m of [user('run', { by: 'system' }), user('go on', { by: 'orchestrator' }), user('from a Bot', { by: 'agent' }), user('?', { explain: true })])
+  // Taskdesk's own messages (also another task's agent's note) and an Explain click keep it.
+  for (const m of [user('run', { by: 'system' }), user('go on', { by: 'orchestrator' }), user('?', { explain: true })])
     assert.equal(dockOf([a, m], true).asks[0]?.id, a.id, m.id);
   // A card the agent puts up again after the message is open.
   const again = ask('Hosting: what next?');

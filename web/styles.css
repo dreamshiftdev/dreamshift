@@ -1438,7 +1438,7 @@ body.has-netbar .app { height: calc(100% - var(--netbar-h)); }
 .dock-summary { color: var(--ink); font-size: var(--fs-md); }
 .dock-opts { display: flex; flex-direction: column; gap: 6px; }
 .dock-opt-wrap { position: relative; display: flex; align-items: stretch; gap: 6px; min-width: 0; }
-.dock-opt kbd { margin-top: 1px; flex: none; }
+.dock-opt kbd { align-self: center; flex: none; }
 .dock-opt .opt-text { flex: 1; min-width: 0; }
 .dock-opt.first:hover { background: color-mix(in srgb, var(--action) 92%, var(--surface)); }
 .dock-opt.first kbd { background: transparent; color: inherit; border-color: color-mix(in srgb, var(--on-action) 30%, transparent); }
