@@ -871,14 +871,14 @@ export async function readable({ fetcher = fetch, dir = CONFIG_DIR } = {}) {
 
 // ---- sending (the person's Send: exactly the approved text, in the same conversation) ----
 
-/** "A <a@x>, \"B, C\" <b@x>" → its addresses, commas inside quotes kept. */
+/** "A <a@x>; \"B; C\" <b@x>" → its addresses, separators inside quotes kept. */
 export function splitAddresses(v) {
   const out = []
   let cur = ''
   let quoted = false
   for (const ch of String(v ?? '')) {
     if (ch === '"') quoted = !quoted
-    if (ch === ',' && !quoted) {
+    if ((ch === ',' || ch === ';') && !quoted) {
       if (cur.trim()) out.push(cur.trim())
       cur = ''
     } else cur += ch

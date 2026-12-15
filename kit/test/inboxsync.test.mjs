@@ -894,6 +894,7 @@ test('gmailNew: a new mail with To, Cc and Bcc, no address twice, names quoted o
   const m = s.gmailNew({ to: 'Jane Doe <Jane@Example.com>, bob@example.com', cc: 'jane@example.com, "Weber, Max" <max@example.com>', bcc: 'Jörg <joerg@example.com>', subject: 'Plan\r\nBcc: evil@example.com', text: 'Hallo,\nbis morgen' })
   assert.deepEqual(m.to, ['Jane Doe <jane@example.com>', 'bob@example.com'])
   assert.deepEqual(m.cc, ['"Weber, Max" <max@example.com>'], 'jane once only')
+  assert.deepEqual(s.gmailNew({ to: 'jane@example.com; "Weber; Max" <max@example.com>', text: 'x' }).to, ['jane@example.com', '"Weber; Max" <max@example.com>'])
   assert.equal(m.bcc.length, 1)
   assert.match(m.bcc[0], /^=\?UTF-8\?B\?.+\?= <joerg@example\.com>$/)
   const head = m.mime.split('\r\n\r\n')[0]
