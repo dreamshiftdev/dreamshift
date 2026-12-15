@@ -8,7 +8,7 @@ import { useT } from "./i18n.ts";
 import { keyText } from "./keys.ts";
 import { actionById, clashes, customKeys, keysOf, onKeysChange, recordingKeys, seqText, setCustomKeys, stepOf, withKeys } from "./keymap.ts";
 import { SetGroup, SetRow } from "./Settings.tsx";
-import { Button, IconButton } from "./ui.tsx";
+import { Button, IconButton, Kbd } from "./ui.tsx";
 import { I } from "./icons.tsx";
 import { record } from "./undo.ts";
 import { accelOf, accelText } from "./accel.ts";
@@ -37,7 +37,7 @@ function caps(text: string, mac: boolean, orWord: string) {
       <span key={i} className="keys-part">
         {i > 0 && <span className="muted"> {orWord} </span>}
         {parts.map((k, j) => (
-          <kbd key={j}>{k}</kbd>
+          <Kbd key={j}>{k}</Kbd>
         ))}
       </span>
     );
@@ -158,7 +158,7 @@ export function VoiceShortcuts({ flash }: { flash: (text: string) => void }) {
                 {rec === "hold" ? tr("Hold the new key…") : holdKeys(dict.hold).map((k, i) => (
                   <span key={k} className="keys-part">
                     {i > 0 && <span className="muted"> {tr("or")} </span>}
-                    <kbd>{k}</kbd>
+                    <Kbd>{k}</Kbd>
                   </span>
                 ))}
                 <span className="sr-only">{tr("Change the key for {name}", { name: tr("Hold to talk") })}</span>
