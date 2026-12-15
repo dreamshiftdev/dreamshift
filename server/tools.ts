@@ -300,6 +300,9 @@ export function taskdeskTools(taskId: string, outcome: () => ToolOutcome): ToolD
 function taskdeskToolDefs(taskId: string, outcome: () => ToolOutcome): ToolDef[] {
   const task0 = getTask(taskId);
   const reminderTime = (at: string) => remindAtOf(at, Date.now(), { timeZone: personZone(getTask(taskId)?.owner) });
+  // The time a remind button means when the card goes up, for the phone apps' label (they read only "+2h" and ISO
+  // times themselves, not "tomorrow 9:00" or "fri 14:00"). The click still reads `at` again.
+  const withAtMs = (at?: string): { atMs?: number } => { const ms = at ? reminderTime(at.trim()) : null; return ms === null ? {} : { atMs: ms }; };
   const n = ownerName(task0);
   // The owner's paired computer (server mode): without one, no run_on_mac, no `where: "mac"`, no "my-mac" place, no word of a Mac.
   const computer = isServer() && task0 ? computerPlatform(task0.owner ?? null) : null;
@@ -489,7 +492,7 @@ function taskdeskToolDefs(taskId: string, outcome: () => ToolOutcome): ToolDef[]
           ...(login ? { browser: login } : {}),
           ...(approval ? { approval } : {}),
           ...(cardWatch ? { watch: cardWatch } : {}),
-          options: [...approvalOption, ...loginOption, ...(args.offer && args.options?.length ? [args.options[0] as Option, NOT_NOW] : ((args.options ?? []) as Option[]))],
+          options: ([...approvalOption, ...loginOption, ...(args.offer && args.options?.length ? [args.options[0] as Option, NOT_NOW] : ((args.options ?? []) as Option[]))] as Option[]).map((o: Option): Option => (o.kind === 'remind' ? { ...o, ...withAtMs(o.at) } : o)),
           ...(args.multi ? { multi: true } : {}),
           ...(args.more?.length && args.options?.length ? { more: args.more.map((q) => ({ question: q.question, options: q.options as Option[], ...(q.multi ? { multi: true } : {}) })) } : {}),
           ...(args.offer && args.options?.length ? { offer: true } : {}),
@@ -606,7 +609,7 @@ function taskdeskToolDefs(taskId: string, outcome: () => ToolOutcome): ToolDef[]
         const same = getSettings(getTask(taskId)?.owner ?? null).sameTask;
         const steps: NextStep[] = (args.next_steps ?? [])
           .map((s) => (same && s.kind === 'new' && s.prompt?.trim() ? { ...s, kind: 'here' as const, reply: s.prompt.trim(), prompt: undefined } : s))
-          .map((s) => ({ label: s.label, description: s.description, kind: s.kind, reply: s.reply, prompt: s.prompt?.trim(), ...(s.kind === 'remind' ? { at: s.at?.trim(), ...(s.title?.trim() ? { title: clip(s.title.trim(), 90) } : {}) } : {}) }))
+          .map((s) => ({ label: s.label, description: s.description, kind: s.kind, reply: s.reply, prompt: s.prompt?.trim(), ...(s.kind === 'remind' ? { at: s.at?.trim(), ...withAtMs(s.at), ...(s.title?.trim() ? { title: clip(s.title.trim(), 90) } : {}) } : {}) }))
           .filter((s) => s.kind === 'here' || (s.kind === 'new' && !!s.prompt) || (s.kind === 'remind' && !!s.at && reminderTime(s.at) !== null));
         // A to-do with a group or a due date gets the same fields as one edited in the to-do list (group by name).
         const todos: Todo[] = [];

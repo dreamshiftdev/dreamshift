@@ -291,11 +291,11 @@ export type Command = { label: string; command: string; cwd?: string; secret?: b
 /** `more`: a rare choice of a "Taskdesk suggests" card; the web shows it in the card's ⋯ menu (its key 1–9 still works). */
 /** A question on a card (cardqa.ts): the event (an ask or done card, or a decision stack) and, on a stack, the card. */
 export type CardQRef = { card: string; stackCard?: string; q: string };
-export type Option = { label: string; reply?: string; description?: string; kind?: 'remind'; at?: string; title?: string; more?: boolean };
+export type Option = { label: string; reply?: string; description?: string; kind?: 'remind'; at?: string; atMs?: number; title?: string; more?: boolean };
 /** A button on the done card: "here" sends `reply` to this session; "new" starts a new task with `prompt` (this one
  *  stays open); "remind" hides the task until `at` and then brings it back (and sends `reply` to the agent, if set), with
  *  `title` as the task's title while it waits (see Option). */
-export type NextStep = { label: string; description?: string; kind: 'here' | 'new' | 'remind'; reply?: string; prompt?: string; at?: string; title?: string };
+export type NextStep = { label: string; description?: string; kind: 'here' | 'new' | 'remind'; reply?: string; prompt?: string; at?: string; atMs?: number; title?: string };
 /** Something left that only the person can do. While any is open, the done card offers no Archive. */
 /** A to-do of a done card. `due`, `remind`, `group`, `fired`: the to-do list's fields (server/todos.ts, web/todos.ts). */
 export type Todo = { text: string; done?: boolean; doneAt?: number; due?: string; remind?: number[]; group?: string; fired?: string[]; /** the task an agent does it in */ agentTask?: string };

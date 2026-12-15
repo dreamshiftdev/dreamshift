@@ -212,7 +212,7 @@ struct TaskItem: Codable, Identifiable, Equatable {
 
 /// `kind == "remind"`: a reminder the agent suggests (`at`: when, see remindAtOf in web/when.ts), not an answer.
 struct Option: Codable, Hashable {
-    var label: String; var reply: String?; var description: String?; var kind: String? = nil; var at: String? = nil
+    var label: String; var reply: String?; var description: String?; var kind: String? = nil; var at: String? = nil; var atMs: Double? = nil
     var isRemind: Bool { kind == "remind" }
 }
 /// A button on the done card: "here" goes on in this task, "new" starts a new task and leaves this one open.
@@ -250,7 +250,7 @@ struct IssueLabel: Codable, Hashable { var name: String; var color: String }
 struct IssuePerson: Codable, Hashable { var id: String; var name: String }
 struct IssueList: Codable, Equatable { var issues: [Issue]; var groups: [IssueGroup]; var labels: [IssueLabel]; var people: [IssuePerson]; var me: String }
 /// kind "remind": hides the task until `at`, then it comes back (or the agent goes on with `reply`).
-struct NextStep: Codable, Hashable { var label: String; var description: String?; var kind: String; var reply: String?; var prompt: String?; var at: String? = nil }
+struct NextStep: Codable, Hashable { var label: String; var description: String?; var kind: String; var reply: String?; var prompt: String?; var at: String? = nil; var atMs: Double? = nil }
 struct LinkItem: Codable, Hashable { var label: String; var url: String }
 /// What "I'm closing my computer" started: tasks moving to the server, and how many of them were working.
 struct MacClosing: Decodable { var moving: Int; var working: Int }

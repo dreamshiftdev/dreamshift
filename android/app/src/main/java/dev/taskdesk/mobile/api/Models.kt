@@ -112,12 +112,12 @@ data class TaskItem(
         }
 }
 
-@Serializable data class Option(val label: String = "", val description: String? = null, val reply: String? = null, val kind: String? = null, val at: String? = null) {
+@Serializable data class Option(val label: String = "", val description: String? = null, val reply: String? = null, val kind: String? = null, val at: String? = null, val atMs: Double? = null) {
     val isRemind: Boolean get() = kind == "remind"
     /** What picking it sends (web dock.ts): its reply, else its label. */
     val replyText: String get() = reply?.takeIf { it.isNotBlank() } ?: label
 }
-@Serializable data class NextStep(val label: String = "", val description: String? = null, val kind: String = "here", val reply: String? = null, val prompt: String? = null, val at: String? = null) {
+@Serializable data class NextStep(val label: String = "", val description: String? = null, val kind: String = "here", val reply: String? = null, val prompt: String? = null, val at: String? = null, val atMs: Double? = null) {
     val isRemind: Boolean get() = kind == "remind"
 }
 @Serializable data class Ref(val id: String = "", val title: String = "")

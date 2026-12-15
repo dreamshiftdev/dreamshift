@@ -370,8 +370,8 @@ export type StackCard = {
   changed?: { at: number; why?: string };
 };
 export type StackData = { title: string; cards: StackCard[]; closed?: string };
-export type Option = { label: string; reply?: string; description?: string; kind?: 'remind'; at?: string; more?: boolean };
-export type NextStep = { label: string; description?: string; kind: 'here' | 'new' | 'remind'; reply?: string; prompt?: string; at?: string };
+export type Option = { label: string; reply?: string; description?: string; kind?: 'remind'; at?: string; atMs?: number; more?: boolean };
+export type NextStep = { label: string; description?: string; kind: 'here' | 'new' | 'remind'; reply?: string; prompt?: string; at?: string; atMs?: number };
 /** Which card button set a reminder: a "remind" next step of the done card, or a "remind" option of a question card. */
 export type RemindFrom = { step: number } | { askId: string; option: number };
 export type Todo = { text: string; done?: boolean; doneAt?: number; due?: string; remind?: number[]; group?: string; agentTask?: string };

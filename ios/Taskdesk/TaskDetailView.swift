@@ -924,7 +924,7 @@ struct TaskChat: View {
             DockAskCard(event: a, owner: teammate?.name, note: hasNote,
                         pick: { i in pickOption(a, i) }, pickMany: { idx in pickOptions(a, idx) },
                         explain: { i, text in explain(a.id, i, text) },
-                        remindOption: own ? { i in remindFrom(["askId": a.id, "option": i], at: a.options?[safe: i]?.at) } : nil,
+                        remindOption: own ? { i in let o = a.options?[safe: i]; remindFrom(["askId": a.id, "option": i], at: o?.at, atMs: o?.atMs) } : nil,
                         run: { i in try await runCommand(a, i) },
                         answer: { text in if send(text, askId: a.id, note: nil) { decided(tr("Sent")) } })
                 .id(a.id)
@@ -939,7 +939,7 @@ struct TaskChat: View {
             DockDoneCard(event: d, canArchive: own && task?.status != "archived", archiveLabel: task?.archiveLabel ?? "Archive", note: hasNote, // i18n-ignore: the English key; DockDoneCard shows it through ArchiveWord.shown
                          archive: { archive() }, next: { i in pickNext(i, d) }, nextMany: { idx in pickNextMany(idx, d) },
                          tick: { i, done in tickTodo(i, done) }, explain: { i, text in explain(d.id, i, text) },
-                         remind: own ? { i in remindFrom(["step": i], at: d.nextSteps?[safe: i]?.at) } : nil)
+                         remind: own ? { i in let s = d.nextSteps?[safe: i]; remindFrom(["step": i], at: s?.at, atMs: s?.atMs) } : nil)
                 .id(d.id)
         }
     }
@@ -1476,11 +1476,11 @@ struct TaskChat: View {
     }
 
     /// The agent's own remind step or option: the Mac resolves its time and keeps its follow-up.
-    private func remindFrom(_ from: [String: Any], at: String?) {
+    private func remindFrom(_ from: [String: Any], at: String?, atMs: Double? = nil) {
         let id = taskId
         let st = store
         var body = from
-        let until = at.flatMap { RemindTime.of($0) }
+        let until = RemindTime.when(at, atMs: atMs)
         body["until"] = until ?? 0
         Haptics.decide()
         if next != nil {
@@ -1501,7 +1501,7 @@ struct TaskChat: View {
     private func pickNext(_ i: Int, _ done: ChatEvent) {
         guard let steps = done.nextSteps, i < steps.count else { return }
         let s = steps[i]
-        if s.kind == "remind" { remindFrom(["step": i], at: s.at); return }
+        if s.kind == "remind" { remindFrom(["step": i], at: s.at, atMs: s.atMs); return }
         let id = taskId
         let st = store
         // The reply box's text goes along as the note; the step folds the card.
@@ -2626,7 +2626,11 @@ enum RemindTime {
     }
 
     /// The tag on an agent's remind button: its time, or what the agent wrote.
-    static func tag(_ at: String?) -> String { at.flatMap { of($0) }.map(text) ?? at ?? "" }
+    static func tag(_ at: String?, atMs: Double? = nil) -> String { when(at, atMs: atMs).map(text) ?? at ?? "" }
+
+    /// The time of an agent's remind button: its `at` read here ("+2h", ISO), else the time the server read when the
+    /// card went up (`atMs`: "tomorrow 9:00", "fri 14:00" and other words only web/when.ts reads).
+    static func when(_ at: String?, atMs: Double?) -> Double? { at.flatMap { of($0) } ?? atMs }
 }
 
 
