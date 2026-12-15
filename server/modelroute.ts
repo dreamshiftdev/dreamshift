@@ -190,3 +190,11 @@ export const modelWords = (model: string) => ({ opus: 'Opus 5.5', sonnet: 'Sonne
 /** The activity row of a pick: the subscription and its model. */
 export const pickText = (provider: string, model: string, reason: string) => `Automatic: ${provider} · ${modelWords(model)} · ${reason.replace(/\.?$/, '.')}`;
 export const upText = (provider: string, model: string, why: string) => `Automatic: moved up to ${provider} · ${modelWords(model)} · ${why.replace(/^./, (c) => c.toUpperCase()).replace(/\.?$/, '.')}`;
+
+/**
+ * How the SDK hands MCP servers and inline settings to Claude Code (SDK 0.3.333 / 0.3.345). The default (initialize
+ * request) needs Claude Code 2.1.326+ / 2.1.327+. The server's own Claude Code is pinned (deploy/claude-code-version);
+ * the person's Mac and SSH places run their own (a Mac had 2.1.278): there the command-line flags, which every version reads.
+ */
+export const deliveryOptions = (ownBinary: boolean) =>
+  ownBinary ? { mcpServersDelivery: 'argv' as const, settingsDelivery: 'argv' as const } : { mcpServersDelivery: 'initialize' as const, settingsDelivery: 'initialize' as const };
