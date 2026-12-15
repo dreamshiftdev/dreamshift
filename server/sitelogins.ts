@@ -408,6 +408,15 @@ export function macKeyOf(person: string): MacKey | undefined {
   return (c?.paired?.loginsKey ? list.find((m) => m.publicKey === c.paired!.loginsKey) : undefined) ?? list[0];
 }
 
+/** The bound key that replaced this computer key on the same computer (the one-time switch to the bound key,
+ *  docs/logins.md): that computer no longer holds the old key's private half, so the old key's boxes open nothing
+ *  there. Undefined while the key is the computer's current one. */
+export function keyAfterSwitch(person: string, m: MacKey): MacKey | undefined {
+  if (m.bound) return undefined;
+  // requestedAt: when each key was made (`at` also moves when a pairing touches an old entry).
+  return computersOf(person).find((x) => x !== m && x.bound === true && x.host === m.host && (x.platform ?? 'mac') === (m.platform ?? 'mac') && x.requestedAt > m.requestedAt);
+}
+
 /** What the iPhone signs to add a Mac (the same JSON the phone makes: sorted keys). */
 export const macKeyText = (publicKey: string) => JSON.stringify({ key: publicKey, kind: 'logins-mac-key', v: 1 });
 export const pairingOf = (person: string): MacPairing | undefined => load().people[person]?.paired;
@@ -1559,7 +1568,7 @@ export function retryLogin(person: string, grantId: string, now = Date.now()): L
 
 /** What the Mac needs to ask (loginsonmac.ts): the request as the phone shows it, with the Mac's sealed copies.
  *  null when the Mac cannot open every vault of the request (then only the iPhone can approve it). */
-export function macAskOf(g: LoginGrant, publicKey?: string): { id: string; rev: number; person: string; taskTitle: string; reason: string; sites: string[]; items: { title: string; host: string; vault: string }[]; minutes: number; sealed: Record<string, Sealed>; vaultNames: Record<string, string>; kind?: 'card'; amount?: string; submit?: boolean } | null {
+export function macAskOf(g: LoginGrant, publicKey?: string): { id: string; rev: number; person: string; taskTitle: string; reason: string; sites: string[]; items: { title: string; host: string; vault: string }[]; minutes: number; sealed: Record<string, Sealed>; vaultNames: Record<string, string>; managers: Record<string, string>; kind?: 'card'; amount?: string; submit?: boolean } | null {
   const c = load().people[g.person];
   // A change opens no token: the Mac shows it in its own dialog (itemsonmac.ts items-ask), never as a login release.
   const m = publicKey ? computerByKey(g.person, publicKey) : macKeyOf(g.person);
@@ -1571,7 +1580,7 @@ export function macAskOf(g: LoginGrant, publicKey?: string): { id: string; rev: 
     sealed[slug] = box;
   }
   const name = (slug: string) => c.vaults.find((x) => x.slug === slug)?.name ?? slug;
-  return { id: g.id, rev: g.rev, person: g.person, taskTitle: g.taskTitle, reason: g.reason, sites: [...g.sites], items: g.items.map((i) => ({ title: i.id || g.kind === 'secret' ? i.title : `Any login for ${i.host}`, host: i.host, vault: name(i.vault) })), minutes: g.minutes, sealed, vaultNames: Object.fromEntries(Object.keys(sealed).map((s) => [s, name(s)])), ...(g.kind === 'card' ? { kind: 'card' as const, submit: g.submit === true, ...(g.amount ? { amount: g.amount } : {}) } : {}) };
+  return { id: g.id, rev: g.rev, person: g.person, taskTitle: g.taskTitle, reason: g.reason, sites: [...g.sites], items: g.items.map((i) => ({ title: i.id || g.kind === 'secret' ? i.title : `Any login for ${i.host}`, host: i.host, vault: name(i.vault) })), minutes: g.minutes, sealed, vaultNames: Object.fromEntries(Object.keys(sealed).map((s) => [s, name(s)])), managers: Object.fromEntries(Object.keys(sealed).map((s) => [s, c.vaults.find((x) => x.slug === s)?.manager ?? 'onepassword'])), ...(g.kind === 'card' ? { kind: 'card' as const, submit: g.submit === true, ...(g.amount ? { amount: g.amount } : {}) } : {}) };
 }
 
 function wake(id: string) {

@@ -1,3 +1,4 @@
+import { PHONE_QUERY, useMedia } from "./useMedia.ts";
 // Settings (⌘, · the gear in the sidebar · ⌘K "Settings"): every setting of Taskdesk on one screen, like the
 // iPhone's Settings. Left the sections, right the open one. The heavy sections are the existing dialogs
 // (accounts, connectors, Your Mac, places, iPhone pairing, Taskdesk Chrome), drawn inside <Embedded> so they keep
@@ -11,6 +12,7 @@ import { isMultiplayer, myId } from "./team.ts";
 import { forgetLinkChoice, linkChoice, rememberLinkChoice, type LinkHow } from "./links.ts";
 import { canNotify } from "./notify.ts";
 import { ensureWebPush, stopWebPush, webPushPossible } from "./webpush.ts";
+import { NOTIFY_KINDS, withKind } from "./notifykinds.ts";
 import { I } from "./icons.tsx";
 import { Embedded, keyAway } from "./surface.tsx";
 import { catalogEntries, findRow, hitWhere, markParts, searchSettings, settingsRows, type SearchCtx } from "./settingssearch.ts";
@@ -191,7 +193,7 @@ export function Settings({
   const current = sections.find((s) => s.id === section) ?? sections[0];
   // A phone (full screen, under 700 px) works like a phone's own settings: the list of sections first, then one page
   // with a back button to the list. Beside the chat keeps its strip of sections above the page.
-  const narrow = useNarrow();
+  const narrow = useMedia(PHONE_QUERY);
   const phone = narrow && !beside;
   // Wide screens: Settings is a window over the app (the app stays visible behind a dimmed backdrop; esc or a click
   // on the backdrop closes it); a phone keeps the full screen.
@@ -522,20 +524,6 @@ export function Settings({
   );
 }
 
-/** Under 700 px wide (a phone, or a narrow window), following changes. */
-function useNarrow() {
-  const q = "(max-width: 700px)";
-  const [on, setOn] = useState(() => matchMedia(q).matches);
-  useEffect(() => {
-    const m = matchMedia(q);
-    const f = () => setOn(m.matches);
-    f();
-    m.addEventListener("change", f);
-    return () => m.removeEventListener("change", f);
-  }, []);
-  return on;
-}
-
 /** A block of rows in one quiet box (the Models page's look): an optional head inside the box. `note`: extra detail
  *  people can skip, behind an ⓘ after the title (a plain line at the foot when there is no title). `foot`: what people
  *  must read (a risk, a cost, data that leaves, a value shown once), as a short line under the box that always shows.
@@ -713,7 +701,7 @@ export function LinkWhere() {
   };
   const opts: [LinkHow | null, string][] = [
     [null, "Ask each time"],
-    ["app", "Preview"],
+    ["app", "Local browser (integrated)"],
     ["server", "Server browser"],
     ["here", "Standard Browser on Device"],
   ];
@@ -768,9 +756,13 @@ export function BrowserNotify({ onChange }: { onChange: (on: boolean) => void })
 
 /** Web Push of this browser (web/webpush.ts): notifications also with no Taskdesk tab open. Shown once the browser's
  *  notifications are on. */
-export function WebPushRow() {
+export function WebPushRow({ onEndpoint }: { /** this browser's subscription as it changes (null: none) */ onEndpoint?: (endpoint: string | null) => void } = {}) {
   const tr = useT();
-  const [endpoint, setEndpoint] = useState<string | null | undefined>(undefined);
+  const [endpoint, setEndpointHere] = useState<string | null | undefined>(undefined);
+  const setEndpoint = (ep: string | null) => {
+    setEndpointHere(ep);
+    onEndpoint?.(ep);
+  };
   // A short state ("Sending…") shows as text; a failure as a warning sign with the reason on hover, so the row keeps
   // one line and its button stays on the right.
   const [note, setNote] = useState<{ text: string; warn?: boolean } | null>(null);
@@ -827,6 +819,46 @@ export function WebPushRow() {
         </Button>
       )}
     </SetRow>
+  );
+}
+
+/** What reaches this browser (like the phones' Settings › Notifications): one switch per kind of notification
+ *  (web/notifykinds.ts, server/push.ts `wants`), kept by the server with this browser's Web Push subscription, so each
+ *  browser has its own. Shown only while this browser has a subscription. */
+export function WebPushKinds({ endpoint }: { endpoint: string }) {
+  const tr = useT();
+  const [off, setOff] = useState<string[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  useEffect(() => {
+    let live = true;
+    api
+      .webPush(endpoint)
+      .then((r) => live && setOff(r.off ?? []))
+      .catch((e) => live && setError((e as Error).message));
+    return () => {
+      live = false;
+    };
+  }, [endpoint]);
+  const flip = (id: string, on: boolean) => {
+    if (!off) return;
+    const before = off;
+    const next = withKind(off, id, on);
+    setOff(next);
+    setError(null);
+    api
+      .webPushKinds(endpoint, next)
+      .then((r) => setOff(r.off))
+      .catch((e) => {
+        setOff(before);
+        setError((e as Error).message);
+      });
+  };
+  return (
+    <SetGroup title={tr("What reaches this device")} foot={error ?? tr("What you turn off still waits in the app. This browser only.")}>
+      {NOTIFY_KINDS.map((k) => (
+        <SetSwitch key={k.id} label={k.title} tip={k.detail} on={!!off && !off.includes(k.id)} disabled={!off} onChange={(on) => flip(k.id, on)} />
+      ))}
+    </SetGroup>
   );
 }
 

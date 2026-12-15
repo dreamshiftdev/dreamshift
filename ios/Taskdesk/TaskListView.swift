@@ -69,9 +69,6 @@ struct TaskListView: View {
     @State private var showVault = false
     @State private var showMac = false
     @State private var showBrowser = false
-    /// The quick link (Settings › App › This device › Quick link, e.g. the team intranet): opens in an in-app Safari view, not the server browser.
-    @AppStorage(QuickLink.key) private var quickLink = QuickLink.fallback
-    @State private var showQuickLink = false
     /// "Add server…" in the server switcher: the pairing screen as a sheet (Servers.swift).
     @State private var addServer = false
     /// The page the server browser opens on (nil: what is open there).
@@ -82,6 +79,8 @@ struct TaskListView: View {
     @State private var columns: NavigationSplitViewVisibility = .all
     /// Settings › App › This device: a task opens with the chat full width (the list hidden), e.g. for the Duo turned.
     @AppStorage(Store.chatFullscreenKey) private var chatFullscreen = false
+    /// Settings › App › Sidebar: sections hidden on this device (SideHide.swift).
+    @AppStorage(SideHide.key) private var hiddenSectionsRaw = ""
     /// Two columns: the server browser in the detail column; the open task's chat then moves to the list column.
     @State private var beside: Beside?
     /// Two columns side by side (regular width: the open iPhone Duo, an iPad). The split view decides it itself;
@@ -129,8 +128,12 @@ struct TaskListView: View {
     /// My Pinned group (web/pins.ts): on top of Chats; its tasks are left out below it. The tile pages list their view's
     /// tasks as they are.
     private var pins: [TaskItem] { section == .input ? store.pinnedTasks : [] }
-    /// Bots are on for the person (`caps.bots`): the Bots tab shows.
+    /// Bots are on for the person (`caps.bots`): the Bots tab shows unless hidden in Settings › App › Sidebar.
     private var botsOn: Bool { store.me?.caps?.bots == true }
+    private var hiddenSections: Set<SideRow> { SideHide.read(hiddenSectionsRaw) }
+    private func sideShown(_ row: SideRow) -> Bool { SideHide.isShown(hiddenSections, row) }
+    private var showBotsTab: Bool { botsOn && sideShown(.bots) }
+    private var showTodosTab: Bool { sideShown(.todos) }
     private func unpinned(_ l: [TaskItem]) -> [TaskItem] { pins.isEmpty ? l : l.filter { !store.isPinned($0) } }
     private var taskOpen: Bool { selected != nil }
 
@@ -139,35 +142,42 @@ struct TaskListView: View {
 
     var body: some View {
         // The tab bar's own taps go through this binding (a tab switched in code does not): only they tick.
+        // Tab icons stay outlined, also the picked one (iOS fills SF Symbols in a tab bar by itself; the Bots icon is drawn
+        // and never filled, so the bar looked mixed): `.symbolVariants(.none)` on each tab's label.
         TabView(selection: Binding(get: { tab }, set: { t in if t != tab { Haptics.selection() }; tab = t })) {
             tasksPage
-                .tabItem { Label(tr("Chats"), systemImage: "bubble.left") }
+                .tabItem { Label(tr("Chats"), systemImage: "bubble.left").environment(\.symbolVariants, .none) }
                 .badge(store.needsInput.count)
                 .tag(MainTab.tasks)
-            // Bots (docs/bots.md): the folder tree of the Bots, only while Bots are on for the person.
-            if botsOn {
+            // Bots (docs/bots.md): the folder tree of the Bots, only while Bots are on for the person and not hidden on this device.
+            if showBotsTab {
                 NavigationStack { botsPage }
                     .tabItem { Label { Text(tr("Bots")) } icon: { BotTabIcon.image } }
                     .tag(MainTab.bots)
             }
             // To-dos: the board and list of Issues.swift while the server has it, else the plain list (older servers).
-            if store.issueList != nil {
-                NavigationStack { IssuesView(openTask: { id in tab = .tasks; openFromTodo(id) }) }
-                    .tabItem { Label(tr("To-dos"), systemImage: "checklist") }
-                    .tag(MainTab.issues)
-            } else {
-                NavigationStack { todosList }
-                    .tabItem { Label(tr("To-dos"), systemImage: "checklist") }
-                    .badge(store.todoEntries.count)
-                    .tag(MainTab.todos)
+            if showTodosTab {
+                if store.issueList != nil {
+                    NavigationStack { IssuesView(openTask: { id in tab = .tasks; openFromTodo(id) }) }
+                        .tabItem { Label(tr("To-dos"), systemImage: "checklist").environment(\.symbolVariants, .none) }
+                        .tag(MainTab.issues)
+                } else {
+                    NavigationStack { todosList }
+                        .tabItem { Label(tr("To-dos"), systemImage: "checklist").environment(\.symbolVariants, .none) }
+                        .badge(store.todoEntries.count)
+                        .tag(MainTab.todos)
+                }
             }
             NavigationStack { SettingsView(inTab: true) }
-                .tabItem { Label(tr("Settings"), systemImage: "gearshape") }
+                .tabItem { Label(tr("Settings"), systemImage: "gearshape").environment(\.symbolVariants, .none) }
                 .badge(store.brokenLogins > 0 ? Text("!") : nil)
                 .tag(MainTab.settings)
         }
         // A priority task that needs me while I look elsewhere: a banner at the top, on every tab.
+        // Below it, a voice recording whose box is not on screen (another task, the list, New task closed): it goes on,
+        // shown on every tab until the person ends it (VoiceRecorder).
         .overlay(alignment: .top) {
+            VStack(spacing: 6) {
             ZStack(alignment: .top) {
             if let id = headsUp, let t = store.task(id) {
                 PriorityHeadsUp(task: t, open: {
@@ -182,6 +192,9 @@ struct TaskListView: View {
             }
             // Only the banner animates with it, not the whole app below it.
             .animation(.snappy, value: headsUp)
+            RecordingPill(recorder: VoiceRecorder.shared, title: recordingTitle, open: openRecording, done: finishRecording)
+                .padding(.horizontal, 12).padding(.top, 4)
+            }
         }
         .onChange(of: priorityCards, initial: true) { _, keys in noticeCards(keys) }
         .onChange(of: selected) { _, id in if id != nil, id == headsUp { headsUp = nil } }
@@ -191,10 +204,12 @@ struct TaskListView: View {
             push.priorityCard = nil
             Task { await store.refresh() }
         }
-        // A tab whose content went away (the tracker on an older server, Bots turned off): another tab instead of an empty
-        // one. One modifier, so this long chain stays quick for the type checker.
-        .modifier(TabFallbacks(hasIssues: store.issueList != nil, botsOn: botsOn, tab: $tab))
+        // A tab whose content went away (the tracker on an older server, Bots turned off, or a section hidden on this device):
+        // another tab instead of an empty one. One modifier, so this long chain stays quick for the type checker.
+        .modifier(TabFallbacks(hasIssues: store.issueList != nil, botsOn: showBotsTab, todosOn: showTodosTab, laterOn: sideShown(.later), scheduledOn: sideShown(.scheduled), tab: $tab, section: $section))
         .background { keyboardShortcuts }
+        // The shortcut hint after a tap on a main action with a keyboard connected (PhoneKeys.swift).
+        .overlay(alignment: .bottom) { KeyHintPill().padding(.bottom, 96) }
         // The tab bar stays under an open chat, as in Apple's apps. It does not shrink on scroll
         // (`tabBarMinimizeBehavior`): on the closed iPhone Duo the bar lives in the side strip, and the shrunk bar left
         // two empty glass capsules under the reply box.
@@ -255,7 +270,6 @@ struct TaskListView: View {
             if selected != nil { selected = nil }
             if beside != nil { beside = nil }
         })
-        .fullScreenCover(isPresented: $showQuickLink) { if let u = QuickLink.url(quickLink) { SafariView(url: u).ignoresSafeArea() } }
         .fullScreenCover(isPresented: $showBrowser) { if let api = store.api { LiveBrowserView(api: api, url: browserURL) } }
         .sheet(isPresented: $showLogins) { NavigationStack { LoginsView().toolbar { ToolbarItem(placement: .confirmationAction) { Button(tr("Done")) { showLogins = false } } } } }
         .sheet(isPresented: $showVault) { NavigationStack { VaultView().toolbar { ToolbarItem(placement: .confirmationAction) { Button(tr("Done")) { showVault = false } } } } }
@@ -340,14 +354,39 @@ struct TaskListView: View {
     /// A keyboard on an iPad: ⌘1–⌘4 switch the tabs in their order, ⌘R loads again. Holding ⌘ lists them (the
     /// buttons' titles). Invisible buttons only carry the shortcuts; the tabs and the list stay the way to reach the same.
     private var keyboardShortcuts: some View {
-        Group {
+        let todosKey: KeyEquivalent = showBotsTab ? "3" : "2"
+        let settingsKey: KeyEquivalent = showBotsTab && showTodosTab ? "4" : (showBotsTab || showTodosTab ? "3" : "2")
+        return Group {
             Button(tr("Chats")) { tab = .tasks }.keyboardShortcut("1")
-            if botsOn { Button(tr("Bots")) { tab = .bots }.keyboardShortcut("2") }
-            Button(tr("To-dos")) { tab = todosTab }.keyboardShortcut(botsOn ? "3" : "2")
-            Button(tr("Settings")) { tab = .settings }.keyboardShortcut(botsOn ? "4" : "3")
+            if showBotsTab { Button(tr("Bots")) { tab = .bots }.keyboardShortcut("2") }
+            if showTodosTab { Button(tr("To-dos")) { tab = todosTab }.keyboardShortcut(todosKey) }
+            Button(tr("Settings")) { tab = .settings }.keyboardShortcut(settingsKey)
             Button(tr("Refresh")) { Task { await store.refresh() } }.keyboardShortcut("r")
+            // The web's main keys (PhoneKeys.swift, web/phonekeys.cases.json); a chat's own keys are TaskDetailView's.
+            // ⌘N is the list's New task button.
+            KeyCommands(ids: ["tasks.new", "tasks.next", "tasks.previous", "task.undo", "taskdesk.settings"], except: ["⌘N"]) { id, _ in key(id) }
         }
         .opacity(0).allowsHitTesting(false).accessibilityHidden(true)
+    }
+
+    /// A key of the list's (PhoneKeys): New task, J/K through the open list, Undo of the last decision, Settings.
+    private func key(_ id: String) {
+        switch id {
+        case "tasks.new":
+            tab = .tasks
+            showNew = true
+        case "tasks.next", "tasks.previous":
+            tab = .tasks
+            if let to = PhoneKeys.step(list.map(\.id), open: selected, by: id == "tasks.next" ? 1 : -1) { open(to) }
+        case "task.undo":
+            guard let f = store.flash, let u = f.undo else { return }
+            store.flash = nil
+            u()
+            if let id = f.reopen { openFromFlash(id) }
+        case "taskdesk.settings":
+            tab = .settings
+        default: break
+        }
     }
 
     /// New priority cards: the newest one not on screen gets the heads-up; one already shown goes once it is answered.
@@ -360,6 +399,36 @@ struct TaskListView: View {
         guard let card = keys.first(where: { !seen.contains($0) && !(tab == .tasks && selected == $0.id) }) else { return }
         headsUp = card.id
         Haptics.warning()
+    }
+
+    /// The RecordingPill's line: the task's title, or New task.
+    private func recordingTitle(_ box: String) -> String {
+        if box == DictationJobs.newTask { return tr("New task") }
+        return store.task(box).map { IssueKey.split($0.title).title } ?? tr("Reply")
+    }
+
+    /// A tap on the RecordingPill: its box opens again, with the recording bar in it.
+    private func openRecording(_ box: String) {
+        showSettings = false
+        if box == DictationJobs.newTask { showNew = true; return }
+        showNew = false
+        if let t = store.task(box) { section = chipOf(t.view) }
+        open(box)
+    }
+
+    /// ✓ in the RecordingPill: as the recording bar's ✓, the text goes into its box (the saved draft, or the next New
+    /// task's text, until a screen shows it).
+    private func finishRecording(_ box: String) {
+        let st = store
+        if box == DictationJobs.newTask {
+            VoiceRecorder.shared.stopToBox(box, before: st.newTaskDraft ?? "", api: st.api) { said in
+                st.newTaskDraft = LiveSpeech.join(st.newTaskDraft ?? "", said)
+            }
+        } else {
+            VoiceRecorder.shared.stopToBox(box, before: Drafts.get(box), api: st.api) { said in
+                Drafts.set(box, LiveSpeech.join(Drafts.get(box), said))
+            }
+        }
     }
 
     /// Undo's or Next's task from the note after a decision (the list's bar or the open task's pill).
@@ -406,6 +475,7 @@ struct TaskListView: View {
             ZStack(alignment: .bottom) {
             if let f = store.flash, !taskOpen {
                 FlashBar(flash: f, undo: {
+                    HardwareKeyboard.shared.tapped("undo")
                     store.flash = nil
                     f.undo?()
                     if let id = f.reopen { openFromFlash(id) }
@@ -458,7 +528,10 @@ struct TaskListView: View {
     /// The right page: the open task's chat, or the server browser.
     @ViewBuilder private var rightPage: some View {
         if let b = beside, b.preview, let id = selected {
+            // A new Beside each time the agent opens a page or writes its file again (a newer `at`): a fresh page,
+            // so the same address shows its newest version (server/previewwatch.ts).
             PreviewPane(taskId: id, start: b.url, onClose: { beside = nil })
+                .id(b.id)
                 .transition(.move(edge: .trailing))
         } else if let b = beside, !b.preview, let api = store.api {
             LiveBrowserView(api: api, url: b.url, onClose: { beside = nil }, inline: true)
@@ -776,7 +849,7 @@ struct TaskListView: View {
             let rest = unpinned(store.list(section))
             if !rest.isEmpty {
                 // One section, with a head only under Pinned: it is never made anew when the pins come or go.
-                Section { ForEach(rest) { t in row(t) }; archiveMore } header: { if !pins.isEmpty { listHead(tr("Tasks"), rest.count) } }
+                Section { ForEach(rest) { t in row(t) }; ArchiveMore(section: section) } header: { if !pins.isEmpty { listHead(tr("Tasks"), rest.count) } }
             }
             if section == .archived {
                 // The archive comes in pages (Store.loadArchive): the first when it opens, the next at its end.
@@ -796,7 +869,7 @@ struct TaskListView: View {
         ForEach(sections, id: \.projectId) { sec in
             Section {
                 ForEach(sec.ids.compactMap { byId[$0] }) { t in row(t) }
-                if sec == sections.last { archiveMore }
+                if sec == sections.last { ArchiveMore(section: section) }
             } header: {
                 if let id = sec.projectId, let p = store.projects?.project(id) {
                     projectHead(p, count: sec.count, folded: folded.contains(id))
@@ -841,15 +914,6 @@ struct TaskListView: View {
         }
     }
 
-    /// The end of the Archive while more pages wait: it loads the next one when it scrolls into view.
-    @ViewBuilder private var archiveMore: some View {
-        if section == .archived && store.archiveMore {
-            VStack(alignment: .leading, spacing: 10) { SkeletonRows(count: 2) }
-                .listRowBackground(Color.clear).listRowSeparator(.hidden)
-                .onAppear { Task { await store.loadArchive() } }
-        }
-    }
-
     /// Active: what needs me on top, what works below it, each under a small head. Needs you is one section in one
     /// place whether or not something works (a task that starts or stops never makes it anew); while something works
     /// and nothing needs me it says so.
@@ -883,15 +947,21 @@ struct TaskListView: View {
         }
     }
 
-    /// The end of Chats: one row of three tiles, Later · Scheduled · Archived, each opens its page (the views that were
-    /// the segments). A tile's count hides at 0; the tile stays.
+    /// The end of Chats: one row of tiles (Later · Scheduled · Archived, respecting Settings › App › Sidebar), each opens its page
+    /// (the views that were the segments). A tile's count hides at 0; the tile stays.
     private var viewTiles: some View {
-        Section {
+        let showLater = sideShown(.later)
+        let showScheduled = sideShown(.scheduled)
+        return Section {
             HStack(spacing: 0) {
-                viewTile(.reminders, icon: "clock", count: store.reminders.count)
-                Divider().frame(height: 40)
-                viewTile(.workflows, icon: "calendar", count: store.workflows.count, dot: store.workflows.contains(where: \.needsYou))
-                Divider().frame(height: 40)
+                if showLater {
+                    viewTile(.reminders, icon: "clock", count: store.reminders.count)
+                    Divider().frame(height: 40)
+                }
+                if showScheduled {
+                    viewTile(.workflows, icon: "calendar", count: store.workflows.count, dot: store.workflows.contains(where: \.needsYou))
+                    Divider().frame(height: 40)
+                }
                 viewTile(.archived, icon: "archivebox", count: max(store.archiveTotal ?? 0, store.archived.count))
             }
             .listRowInsets(EdgeInsets())
@@ -1120,13 +1190,8 @@ struct TaskListView: View {
                         Button { openBrowser() } label: { Label(tr("Server browser"), systemImage: "globe") }
                     }
                 }
-                if let u = QuickLink.url(quickLink) {
-                    ToolbarItem(placement: .topBarTrailing) {
-                        Button { showQuickLink = true } label: { Label(u.host ?? tr("Quick link"), systemImage: "building.2") }
-                    }
-                }
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button { showNew = true } label: { Label(tr("New task"), systemImage: "square.and.pencil") }
+                    Button { HardwareKeyboard.shared.tapped("new"); showNew = true } label: { Label(tr("New task"), systemImage: "square.and.pencil") }
                         .keyboardShortcut("n")
                 }
             }
@@ -1745,18 +1810,6 @@ struct FlashBar: View {
     }
 }
 
-/// One web page a tap away in the list's toolbar (Settings › App › This device › Quick link). It opens in Safari's in-app view, which keeps
-/// its sign-ins (Cloudflare Access, Google) between openings, unlike a login in the server browser.
-enum QuickLink {
-    static let key = "quickLink"
-    static let fallback = "" // none: no button until the person sets one
-    static func url(_ s: String) -> URL? {
-        let t = s.trimmingCharacters(in: .whitespaces)
-        guard !t.isEmpty, let u = URL(string: t.contains("://") ? t : "https://" + t), u.scheme == "https" || u.scheme == "http", u.host != nil else { return nil }
-        return u
-    }
-}
-
 struct SafariView: UIViewControllerRepresentable {
     let url: URL
     func makeUIViewController(context: Context) -> SFSafariViewController {
@@ -1930,12 +1983,19 @@ struct WhoFilter: View {
 private struct TabFallbacks: ViewModifier {
     let hasIssues: Bool
     let botsOn: Bool
+    let todosOn: Bool
+    let laterOn: Bool
+    let scheduledOn: Bool
     @Binding var tab: MainTab
+    @Binding var section: Section4
 
     func body(content: Content) -> some View {
         content
-            .onChange(of: hasIssues) { _, has in if !has && tab == .issues { tab = .todos } else if has && tab == .todos { tab = .issues } }
+            .onChange(of: hasIssues) { _, has in if !has && tab == .issues { tab = todosOn ? .todos : .tasks } else if has && tab == .todos { tab = todosOn ? .issues : .tasks } }
             .onChange(of: botsOn) { _, on in if !on && tab == .bots { tab = .tasks } }
+            .onChange(of: todosOn) { _, on in if !on && (tab == .todos || tab == .issues) { tab = .tasks } }
+            .onChange(of: laterOn) { _, on in if !on && section == .reminders { section = .input } }
+            .onChange(of: scheduledOn) { _, on in if !on && section == .workflows { section = .input } }
     }
 }
 
@@ -1949,5 +2009,19 @@ private struct ServerSwitchEffects: ViewModifier {
         content
             .sheet(isPresented: $addServer) { NavigationStack { PairView(onClose: { addServer = false }) }.environmentObject(store) }
             .onChange(of: current) { _, _ in onSwitch() }
+    }
+}
+
+/// Load the next archive page when its placeholder comes into view.
+struct ArchiveMore: View {
+    @EnvironmentObject var store: Store
+    let section: Section4
+
+    var body: some View {
+        if section == .archived && store.archiveMore {
+            VStack(alignment: .leading, spacing: 10) { SkeletonRows(count: 2) }
+                .listRowBackground(Color.clear).listRowSeparator(.hidden)
+                .onAppear { Task { await store.loadArchive() } }
+        }
     }
 }

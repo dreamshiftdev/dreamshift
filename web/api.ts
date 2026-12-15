@@ -8,6 +8,7 @@ import { serverText, t as tr } from './i18n.ts';
 import type { FeatureSettings } from './features.ts';
 import { withUndo } from './undoapi.ts';
 import type { ComputerPlatform } from './device.ts';
+import type { UpdateFeed } from './updateprogress.ts';
 import type { SessionCommand } from './slash.ts';
 import { asList } from './lists.ts';
 import type { SeenDevice } from './devices.ts';
@@ -62,8 +63,10 @@ export type Task = {
   title: string;
   prompt: string;
   brief?: string;
-  /** Pages the agent opened in the preview (server store.ts `previews`), newest first. */
-  previews?: { url: string; label: string; at: number }[];
+  /** Pages the agent opened in the local browser (server store.ts `localBrowserPages`), newest first.
+   *  `rev` grows when the agent opens the same page again or its file changes (server/previewwatch.ts): an open local browser
+   *  of it loads again. */
+  localBrowserPages?: { url: string; label: string; at: number; rev?: number }[];
   cwd: string;
   model: string;
   /** Provider id; missing = Claude. */
@@ -213,10 +216,10 @@ export type PwSecrets = { username?: string; password?: string; otp?: string; no
  *  `store` where it is kept, `presence` how it asks; electron/devicekey.cjs). `trusted`: its approvals count now. */
 /** One of the person's computers set up for their vaults (any number; server/routes/passwords.ts). `mac`: its computer
  *  channel id (null for a key the server cannot place). */
-export type PwComputer = { publicKey: string; host: string; mac: string | null; online: boolean; linked: boolean; toShare: number; bound?: boolean; onlyHere?: number; platform?: "mac" | "windows" | "linux"; store?: "dpapi" | "keyring" | "file" | null; presence?: "hello" | "dialog" | null; trusted?: boolean; canBind?: boolean };
+export type PwComputer = { publicKey: string; host: string; mac: string | null; online: boolean; linked: boolean; toShare: number; bound?: boolean; onlyHere?: number; platform?: "mac" | "windows" | "linux"; store?: "dpapi" | "keyring" | "file" | null; presence?: "hello" | "dialog" | null; trusted?: boolean; canBind?: boolean; /** the request came from this computer */ here?: boolean; /** it still needs the one-time switch to the bound key (web/bindswitch.ts) */ switchKey?: boolean };
 /** A connected computer that can be set up now. */
 export type PwToSetUp = { mac: string; name: string; platform: "mac" | "windows" | "linux" };
-export type PwPage = { available: false } | { available: true; vaults: PwVault[]; formats: { id: string; label: string; how: string }[]; phone: boolean; computers?: PwComputer[]; toSetUp?: PwToSetUp[]; anyComputer?: boolean; connected: { slug: string; name: string; manager: string; tier: string; items: number | null }[] };
+export type PwPage = { available: false } | { available: true; vaults: PwVault[]; formats: { id: string; label: string; how: string }[]; phone: boolean; computers?: PwComputer[]; toSetUp?: PwToSetUp[]; anyComputer?: boolean; /** the server could tell which device asked (`here`) */ viewer?: boolean; connected: { slug: string; name: string; manager: string; tier: string; items: number | null }[] };
 export type PwPreview = { format: string; label: string; logins: number; cards: number; notes: number; skipped: number; warnings: string[]; folders: string[] };
 /** `where: 'mac'`: runs on the person's Mac over the Mac channel after their click (server mode). */
 export type Command = { label: string; command: string; cwd?: string; secret?: boolean; where?: 'mac'; action?: { name: string; args?: Record<string, string> } };
@@ -232,7 +235,7 @@ export type MacGuardState = { on: boolean; paired: boolean; live?: boolean; setO
 export type MacAuto = { on: boolean };
 /** One of several paired Macs (server mode). */
 /** `info`: the Mac's own CPU, memory and disk (sent every minute while it is connected), null while offline. */
-export type PairedMacRow = MacNode & { pairedAt: number; primary: boolean; online: boolean; host: string | null; since: number | null; info?: { memTotalMb?: number; memAvailableMb?: number; cpus?: number; cpuPct?: number; diskFree?: number; diskTotal?: number; caps?: string[]; /** Its own install's update channel (a Mac's service, the desktop app on Windows and Linux). */ channel?: UpdateChannel } | null };
+export type PairedMacRow = MacNode & { pairedAt: number; primary: boolean; online: boolean; host: string | null; since: number | null; info?: { memTotalMb?: number; memAvailableMb?: number; cpus?: number; cpuPct?: number; diskFree?: number; diskTotal?: number; caps?: string[]; /** Its own install's update channel (a Mac's service, the desktop app on Windows and Linux). */ channel?: UpdateChannel; /** An update of its own install that runs or just ended (server/computerupdate.ts). */ update?: UpdateFeed | null; /** A newer version of its channel is out; missing when it cannot say. */ available?: boolean } | null };
 export type MacPage =
   | { side: 'server'; paired: (MacNode & { pairedAt: number }) | null; online: boolean; host: string | null; since: number | null; pending: (MacNode & { at: number }) | null; guard?: MacGuardState | null; auto: MacAuto; log: MacLogEntry[]; macs?: PairedMacRow[]; pendingList?: (MacNode & { at: number })[]; refused?: (MacNode & { at: number })[]; primaryId?: string | null; actions: { name: string; about: string; args: string[]; writes: boolean }[] }
   | { side: 'mac'; agent: { state: string; server: string | null; error: string | null; since: number | null; runs: number } };
@@ -412,7 +415,7 @@ export type ChatEvent = { id: string; at: number; hidden?: 'rewound' | 'cancelle
   /** The session compacted: what the agent keeps of the conversation from now on (server/runner.ts). */
   | { kind: 'compact'; summary?: string; before: number; after?: number; trigger: 'manual' | 'auto' }
   /** Something done to the task without a chat message (server/activity.ts): a quiet one-line row. */
-  | { kind: 'activity'; act: Act; text: string; ref?: { id: string; title: string }; who?: string; url?: string; label?: string; where?: 'preview' | 'browser'; title?: string; html?: string; folded?: boolean; /** widget: the shape a whole page shows in (web/widget.ts) */ aspect?: '16:9' | '4:3' | '2:1' | '1:1' }
+  | { kind: 'activity'; act: Act; text: string; ref?: { id: string; title: string }; who?: string; url?: string; label?: string; where?: 'local-browser' | 'preview' | 'browser'; title?: string; html?: string; folded?: boolean; /** widget: the shape a whole page shows in (web/widget.ts) */ aspect?: '16:9' | '4:3' | '2:1' | '1:1' }
   | { kind: 'error'; text: string }
   /** The printed result of a slash command Taskdesk answers itself (/context, /status, /usage, /todos, /agents; server/slashout.ts). */
   | { kind: 'slash'; name: string; text: string }
@@ -749,6 +752,8 @@ const rawApi = {
   setUpdateChannel: (channel: UpdateChannel) => call<VersionInfo & { mode: 'mac'; channel: UpdateChannel }>('POST', '/api/update-channel', { channel }),
   /** A paired computer's own update channel (Settings › Maintenance › Update settings › Your computers), the person's pick. */
   setComputerChannel: (channel: UpdateChannel, mac: string) => call<{ ok: true; channel: UpdateChannel }>('POST', '/api/mac/update-channel', { channel, mac }),
+  /** Settings › Maintenance › Your computers › Update now: the computer updates its own install (server/computerupdate.ts). */
+  updateComputer: (mac: string) => call<{ ok: true; state: 'started' | 'latest' | 'package' }>('POST', '/api/mac/update', { mac }),
   // A chat that hangs (a dead connection after sleep or a network change) must end, so the next load can run (#1322).
   events: (id: string) => call<unknown>('GET', `/api/tasks/${id}/events`, undefined, EVENTS_TIMEOUT_MS).then((v) => asList<ChatEvent>(v, 'chat events')),
   /** The whole chat with its version (store.ts eventsVersion), the base of a later `eventsSince`. A service from before
@@ -793,7 +798,7 @@ const rawApi = {
   info: (id: string) => call<GitInfo>('GET', `/api/tasks/${id}/info`),
   // Dev servers of the task's .taskdesk/launch.json (server/devservers.ts, docs/devservers.md): Taskdesk runs them.
   devServers: (id: string) => call<DevServerList>('GET', `/api/tasks/${id}/devservers`),
-  /** Whether a site may show in the preview's frame (server/framecheck.ts). */
+  /** Whether a site may show in the local browser's frame (server/framecheck.ts). */
   frameCheck: (url: string) => call<{ ok: boolean }>('GET', `/api/frame-check?url=${encodeURIComponent(url)}`),
   devServerStart: (id: string, name: string) => call<DevServerStart>('POST', `/api/tasks/${id}/devservers/${encodeURIComponent(name)}/start`, {}, 60_000),
   devServerRestart: (id: string, name: string) => call<DevServerStart>('POST', `/api/tasks/${id}/devservers/${encodeURIComponent(name)}/restart`, {}, 60_000),
@@ -832,8 +837,8 @@ const rawApi = {
   providersFast: () => call<{ providers: ProviderStub[]; use: Use; routeMode?: RouteMode; subscriptions?: string[]; fallback?: Fallback }>('GET', '/api/providers?fast=1'),
   providerStatus: (id: string) => call<ProviderStatus>('GET', `/api/providers/${encodeURIComponent(id)}/status`),
   providerCatalog: () => call<ProviderCatalog>('GET', '/api/providers/catalog'),
-  addProvider: (body: { kind: ProviderKind; name?: string; baseUrl?: string; key?: string; keyless?: boolean; models?: string[]; agent?: string }) => call<ProviderStatus>('POST', '/api/providers', body),
-  updateProvider: (id: string, body: { name?: string; baseUrl?: string; key?: string; keyless?: boolean; models?: string[]; loop?: boolean }) => call<ProviderStatus>('POST', `/api/providers/${id}`, body),
+  addProvider: (body: { kind: ProviderKind; email?: string; baseUrl?: string; key?: string; keyless?: boolean; models?: string[]; agent?: string }) => call<ProviderStatus>('POST', '/api/providers', body),
+  updateProvider: (id: string, body: { email?: string; baseUrl?: string; key?: string; keyless?: boolean; models?: string[]; loop?: boolean }) => call<ProviderStatus>('POST', `/api/providers/${id}`, body),
   removeProvider: (id: string) => call('POST', `/api/providers/${id}/delete`, {}),
   providerAccountOrder: (id: string, order: string[]) => call<{ ok: boolean }>('POST', `/api/providers/${encodeURIComponent(id)}/account-order`, { order }),
   providerAccountSharing: (provider: string, accountId: string, change: { owner?: string; sharedWith?: string[] }) =>
@@ -970,7 +975,7 @@ const rawApi = {
   inboxSend: (threadId: string, text?: string, how?: { mode?: 'reply' | 'all' | 'forward'; msg?: string; to?: string; cc?: string; files?: number[]; broadcast?: boolean }) => call<InboxThread & { skipped?: string[] }>('POST', `/api/inbox/threads/${threadId}/send`, { text, ...how }),
   inboxGmail: (threadId: string, op: 'star' | 'unstar' | 'trash' | 'untrash' | 'labels', change?: { add?: string[]; remove?: string[] }) => call<{ ok: boolean }>('POST', `/api/inbox/threads/${threadId}/gmail`, { op, ...change }),
   inboxLabels: (threadId: string, fresh = false) => call<{ ok: boolean; labels?: { id: string; name: string; color?: string }[]; error?: string }>('GET', `/api/inbox/threads/${threadId}/labels${fresh ? '?fresh=1' : ''}`),
-  inboxMail: (threadId: string) => call<{ ok: boolean; labels?: string[]; messages?: { id: string; html?: string; images?: Record<string, string>; text?: string; from: string; to?: string; cc?: string; files: { name: string; size: number; mime: string }[] }[]; error?: string; unsupported?: boolean }>('GET', `/api/inbox/threads/${threadId}/mail`),
+  inboxMail: (threadId: string) => call<{ ok: boolean; labels?: string[]; messages?: { id: string; html?: string; images?: Record<string, string>; text?: string; from: string; replyTo?: string; to?: string; cc?: string; files: { name: string; size: number; mime: string }[] }[]; error?: string; unsupported?: boolean }>('GET', `/api/inbox/threads/${threadId}/mail`),
   inboxSlackReact: (threadId: string, ts: string, name: string, on: boolean) => call<{ ok: boolean }>('POST', `/api/inbox/threads/${threadId}/slack`, { op: 'react', ts, name, on }),
   inboxSlackMembers: (threadId: string) => call<import('../kit/lib/slackview.mjs').SlackView>('GET', `/api/inbox/threads/${threadId}/slack-members`),
   inboxSlack: (threadId: string, fresh = false) => call<import('../kit/lib/slackview.mjs').SlackView>('GET', `/api/inbox/threads/${threadId}/slack${fresh ? '?fresh=1' : ''}`),
@@ -1047,6 +1052,8 @@ const rawApi = {
   siteLoginsRemove: (slug: string) => call<{ ok: boolean }>('POST', '/api/site-logins/remove', { slug }),
   /** Taskdesk's own vaults (Settings › Passwords and keys). */
   passwords: () => call<PwPage>('GET', '/api/passwords'),
+  /** The one-time switch of a computer to the bound key (web/bindswitch.ts); `available: false` without a server. */
+  passwordSwitch: () => call<{ available?: false; phone?: boolean; viewer?: boolean; computers?: PwComputer[] }>('GET', '/api/passwords/switch'),
   // Settings › Passwords and keys › Keys (server/routes/secrets.ts, docs/secrets.md): never a value but from reveal.
   secrets: () => call<SecretsPage>('GET', '/api/secrets'),
   secretsNeeds: () => call<SecretsNeeds>('GET', '/api/secrets/needs'),
@@ -1178,8 +1185,10 @@ const rawApi = {
   setFavorites: (favorites: Favorite[], _was?: Favorite[]) => call<{ favorites: Favorite[] }>('POST', '/api/settings/favorites', { favorites }),
   setWorkingChip: (on: boolean) => call<{ on: boolean }>('POST', '/api/settings/working-chip', { on }).then((r) => r.on),
   /** Web Push of this browser (server/webpush.ts): the server's VAPID key, and whether this endpoint is subscribed. */
-  webPush: (endpoint?: string) => call<{ publicKey: string | null; endpoint?: boolean }>('GET', `/api/webpush${endpoint ? `?endpoint=${encodeURIComponent(endpoint)}` : ''}`),
-  webPushSubscribe: (subscription: PushSubscriptionJSON, name: string) => call<{ ok: true }>('POST', '/api/webpush', { subscription, name }),
+  webPush: (endpoint?: string) => call<{ publicKey: string | null; endpoint?: boolean; off?: string[] }>('GET', `/api/webpush${endpoint ? `?endpoint=${encodeURIComponent(endpoint)}` : ''}`),
+  webPushSubscribe: (subscription: PushSubscriptionJSON, name: string, off?: string[]) => call<{ ok: true }>('POST', '/api/webpush', { subscription, name, ...(off ? { off } : {}) }),
+  /** The kinds of notifications this browser does not want (Settings › Notifications › What reaches this device). */
+  webPushKinds: (endpoint: string, off: string[]) => call<{ ok: true; off: string[] }>('POST', '/api/webpush/kinds', { endpoint, off }),
   webPushRemove: (endpoint: string) => call<{ ok: true }>('POST', '/api/webpush/remove', { endpoint }),
   webPushTest: (endpoint: string) => call<{ ok: boolean; status: number }>('POST', '/api/webpush/test', { endpoint }),
   saveSettings: (body: { defaultFolder?: string | null; name?: string; onboarded?: boolean; keepAwake?: boolean; awakeServer?: boolean; awakeComputerUse?: boolean; onlyMine?: boolean; sameTask?: boolean; quietFyi?: boolean; smartOrder?: boolean; namesInAppLanguage?: boolean; bringToFront?: boolean; routeMode?: RouteMode; bots?: boolean; appsBoxClosed?: boolean; voice?: boolean; useMac?: UseMac; macTasks?: number | null; captchaOnComputer?: boolean; memory?: MemoryMode; language?: Language; fullContext?: boolean; sidebar?: Sidebar; features?: FeatureSettings; fallback?: Partial<Fallback>; doneWindow?: DoneWindow; todoStyle?: TodoStyle }) => call<Settings>('POST', '/api/settings', body),
@@ -1281,8 +1290,8 @@ const rawApi = {
   // Published pages (server/publish.ts, like Conductor's Publish): a widget page made public by the person's click.
   published: (taskId: string) => call<{ available: boolean; pages: PublishedPage[] }>('GET', `/api/tasks/${taskId}/published`),
   publish: (taskId: string, event: string) => call<PublishedPage & { version: number; added: boolean }>('POST', `/api/tasks/${taskId}/publish`, { event }),
-  /** A widget page's preview address (server/widgetpreview.ts), for its Open in preview button. */
-  widgetPreview: (taskId: string, event: string) => call<{ url: string }>('POST', `/api/tasks/${taskId}/widget-preview`, { event }),
+  /** A widget page's preview address (server/widgetpreview.ts), for its Open in the local browser button. */
+  widgetLocalBrowser: (taskId: string, event: string) => call<{ url: string }>('POST', `/api/tasks/${taskId}/widget-local-browser`, { event }),
   unpublish: (key: string) => call<{ ok: boolean }>('DELETE', `/api/published/${encodeURIComponent(key)}`),
   // Multiplayer: my logins (connector sign-ins and stored keys, names only) from any device.
   logins: () => call<LoginsPage>('GET', '/api/logins'),

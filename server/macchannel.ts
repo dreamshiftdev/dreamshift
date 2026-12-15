@@ -43,6 +43,7 @@ import { getSettings, saveSettings, userName } from './settings.ts';
 import { computerUseOn } from '../web/features.ts';
 import { accountsForMac, loginForMac, macAccountReport } from './accounts.ts';
 import { noteDevice, seenDevices } from './devices.ts';
+import { type ComputerFeed, type UpdateAnswer, answerOf, cleanFeed, shownFeed } from './computerupdate.ts';
 
 const FILE = path.join(DATA_DIR, 'mac.json');
 const LOG = path.join(DATA_DIR, 'mac-log.jsonl');
@@ -335,6 +336,29 @@ export async function identify(req: http.IncomingMessage, ctx: Ctx): Promise<Mac
   return kind === 'mac' ? w.node : { ...w.node, platform: kind };
 }
 
+/**
+ * Which of the person's paired computers a request of the web UI comes from (its channel ids), or none: the desktop app or
+ * a browser on that computer reaches the server over the private network, so `tailscale whois` names its node, the
+ * same node the computer's channel connected from (or its other name, `sameAs`). `known`: the caller's device could be
+ * told at all (a request over serve's socket); a loopback request of a test instance (TASKDESK_DEMO=1) is "test-mac".
+ * Only for what the person sees first (Passwords' one-time switch on that computer), never to allow anything.
+ */
+export async function callerComputer(req: http.IncomingMessage, person: string | null): Promise<{ known: boolean; ids: string[] }> {
+  // The caller's node and the paired entries that are the same computer under another name.
+  const same = (id: string) => {
+    const list = pairedList(load(), keyOf(person));
+    return [...new Set([id, ...list.filter((m) => m.sameAs === id).map((m) => m.id), ...list.filter((m) => m.id === id && m.sameAs).map((m) => m.sameAs!)])];
+  };
+  // A request made in process (an agent's `api` call) has no socket: no device.
+  if (!req.socket) return { known: false, ids: [] };
+  if (process.env.TASKDESK_DEMO === '1' && !viaServe(req) && ['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(req.socket.remoteAddress ?? '')) return { known: true, ids: same('test-mac') };
+  if (!viaServe(req) || agentPeer(req.socket)) return { known: false, ids: [] };
+  const ip = forwardedFor(req);
+  const w = ip ? await whois(ip) : null;
+  if (!w) return { known: false, ids: [] };
+  return { known: true, ids: same(w.node.id) };
+}
+
 // ---------------------------------------------------------------------------------------------------------------
 // Connections
 
@@ -373,7 +397,7 @@ export function setAwayMs(ms: number) {
 const BEAT_MS = 25_000;
 const SILENT_MS = 75_000;
 /** What the Mac told about itself (hello, then every minute): what it can do, its home folder, memory and load. */
-export type MacInfo = { caps: string[]; home: string | null; /** Its own install's update channel (hello, stats): a Mac's service, or the Windows and Linux desktop app. */ channel?: 'stable' | 'beta' | 'edge'; /** Its service's port and Node (an agent's tool bridges there, cap mcp-relay). */ port?: number; node?: string; guard?: { on: boolean; paired: boolean; phone?: string; mac: string; grants?: string[]; /** minutes one approval there lasts (0: one step) */ window?: number }; memTotalMb?: number; memAvailableMb?: number; cpus?: number; load?: number; cpuPct?: number; diskFree?: number; diskTotal?: number; /** Claude Code there (claudefromcomputer.ts `claudeOfConfig`): installed, signed in
+export type MacInfo = { caps: string[]; home: string | null; /** Its own install's update channel (hello, stats): a Mac's service, or the Windows and Linux desktop app. */ channel?: 'stable' | 'beta' | 'edge'; /** The step of an update of its own install that runs or just ended (computerupdate.ts; hello, stats, update-progress). */ update?: ComputerFeed | null; /** A newer version of its channel is out (true), or it is up to date (false); missing when it cannot say. */ available?: boolean; /** Its service's port and Node (an agent's tool bridges there, cap mcp-relay). */ port?: number; node?: string; guard?: { on: boolean; paired: boolean; phone?: string; mac: string; grants?: string[]; /** minutes one approval there lasts (0: one step) */ window?: number }; memTotalMb?: number; memAvailableMb?: number; cpus?: number; load?: number; cpuPct?: number; diskFree?: number; diskTotal?: number; /** Claude Code there (claudefromcomputer.ts `claudeOfConfig`): installed, signed in
  *  with a Claude account (its config names one; no secret is read), and that account's email. Sent with hello and stats. */ claude?: ClaudeThere; /** The agent commands
  *  installed there (and signed in, where a file tells it), of those the server named in `ready` (agentready.ts). */ agents?: AgentsThere; /** The loopback port of the desktop app's
  *  Chrome relay there on the Taskdesk network (electron/chromerelay.cjs), so the phone app can make a connect code
@@ -719,6 +743,13 @@ function attach(ws: WebSocket, person: string | null, node: MacNode) {
       if (m.t === 'stats') rememberGuard(key, conn);
     }
     if (m.t === 'stats' || m.t === 'pong') return;
+    // A step of an update of the computer's own install (computerupdate.ts): the apps follow it in GET /api/mac.
+    if (m.t === 'update-progress') {
+      if (!conn.ready) return;
+      conn.info = { ...conn.info, update: cleanFeed(m.update), ...(typeof m.available === 'boolean' ? { available: m.available } : {}) };
+      changed(conn.person);
+      return;
+    }
     if (m.t === 'out' || m.t === 'err' || m.t === 'exit') {
       const p = typeof m.id === 'string' ? conn.procs.get(m.id) : undefined;
       if (!p) return;
@@ -1112,6 +1143,9 @@ export function macStatusOf(person: string | null, macId?: string | null) {
   };
 }
 
+/** A computer's info as the apps get it: an update step that ended a while ago is left out (computerupdate.ts shownFeed). */
+const shownInfo = (info: MacInfo): MacInfo => (info.update && !shownFeed(info.update) ? { ...info, update: null } : info);
+
 /** Status for the app: all paired Macs, the primary/default Mac (legacy fields), whether online, and pending Macs. */
 export function macStatus(person: string | null) {
   const d = load();
@@ -1130,7 +1164,7 @@ export function macStatus(person: string | null) {
         online,
         host: online ? c!.host : null,
         since: online ? c!.since : null,
-        info: online ? c!.info : null,
+        info: online ? shownInfo(c!.info) : null,
       };
     })
     .sort((a, b) => (a.primary === b.primary ? a.pairedAt - b.pairedAt : a.primary ? -1 : 1));
@@ -1501,6 +1535,109 @@ export async function installChromeOnMac(
   return r;
 }
 
+/**
+ * Update now on a paired computer (Settings › Maintenance › Your computers on the web and the phone apps; the person's
+ * click only, routes/mac.ts refuses agents): the named action taskdesk.update, which the computer does itself (its own
+ * update script or updater, computerupdate.ts). With the Computer guard on it needs an approval like a command
+ * (scopeOf: an action that is not free); the Windows and Linux desktop app asks nothing on its side, since no command
+ * of the server runs there, only its own updater. Answers once the update started (or why not); its steps come in
+ * `info.update`.
+ */
+export async function updateComputerNow(person: string | null, macId?: string | null, timeoutMs = 90_000): Promise<{ ok: true; state: UpdateAnswer; mac: string } | { ok: false; error: string; status: number }> {
+  const conn = connFor(person, macId);
+  if (!conn?.ready) return { ok: false, error: 'The computer is not connected: open Taskdesk there and try again.', status: 409 };
+  if (!conn.info.caps?.includes('update-now')) {
+    return { ok: false, error: (conn.node.platform ?? 'mac') === 'mac' ? 'Taskdesk on that computer cannot update from here: it runs a checkout by hand, or a version too old for it (update it there once).' : 'The Taskdesk app on that computer is too old to update from here: update it there once.', status: 409 };
+  }
+  const started = Date.now();
+  const id = randomUUID();
+  const key = keyOf(person);
+  const cid = conn.node.id;
+  const msg = { t: 'action', id, name: 'taskdesk.update', args: {}, task: { id: 'update', title: 'Update Taskdesk' } };
+  const label = actionLabel({ name: 'taskdesk.update' });
+  const scope = macGuardOf(person, cid)?.on ? scopeOf(msg) : null;
+  let grant: string | null = null;
+  let r: MacResult;
+  try {
+    if (scope) grant = await grantProvider(person, 'update', scope, `Settings: ${label}`, cid);
+    if (!conn.ready || conn.ws.readyState !== conn.ws.OPEN) r = { exitCode: null, output: '', ms: Date.now() - started, mac: conn.host, error: 'The computer went offline.', offline: true };
+    else {
+      const sent = { ...msg, ...(grant ? { grant } : {}) };
+      // The update's first step shows at once, before the computer's own report.
+      conn.info = { ...conn.info, update: { where: (conn.node.platform ?? 'mac') === 'mac' ? 'mac' : 'windows', phase: 'starting', at: Date.now() } };
+      changed(person);
+      r = await new Promise<MacResult>((resolve) => {
+        const timer = setTimeout(() => {
+          jobsOf(key, cid).delete(id);
+          resolve({ exitCode: null, output: '', ms: Date.now() - started, mac: conn.host, error: `No answer from the computer after ${Math.round(timeoutMs / 1000)} s.` });
+        }, timeoutMs);
+        const job: Job = { resolve, timer, away: null, msg: sent, started, timeoutMs, sentTo: conn.agent };
+        jobsOf(key, cid).set(id, job);
+        conn.ws.send(JSON.stringify({ ...sent, timeoutMs }));
+      });
+    }
+  } catch (e) {
+    r = { exitCode: null, output: '', ms: Date.now() - started, mac: conn.host, error: (e as Error).message };
+  }
+  log({ at: started, person: key, taskId: 'update', command: label, mac: conn.host, approvedBy: 'the person, in Settings', exitCode: r.exitCode, ms: r.ms || Date.now() - started, ...(r.error ? { error: r.error } : {}) });
+  if (r.exitCode !== 0) {
+    const error = r.error ?? 'The update did not start on the computer.';
+    conn.info = { ...conn.info, update: { where: conn.info.update?.where ?? 'mac', phase: 'failed', message: error.slice(0, 300), at: Date.now() } };
+    changed(person);
+    return { ok: false, error, status: r.offline ? 409 : 400 };
+  }
+  const state = answerOf(r.output);
+  // Nothing to do, or the system's package manager does it: the step says so (the computer may not report one).
+  if (state === 'latest') conn.info = { ...conn.info, update: { where: conn.info.update?.where ?? 'windows', phase: 'latest', at: Date.now() }, available: false };
+  if (state === 'package') conn.info = { ...conn.info, update: null };
+  if (state !== 'started') changed(person);
+  return { ok: true, state, mac: conn.host };
+}
+
+/**
+ * Opens the Taskdesk extension's Chrome Web Store page in Chrome on `person`'s paired computer, for the phone app's
+ * "Open on my computer" (Settings › Agent browser › Your Chrome; the web's Add to Chrome opens the same page where it
+ * runs). Only the extension's id goes over the channel, never an address: the computer checks it (32 letters a-p) and
+ * builds the one Web Store address itself (macagent.ts and electron/computeragent.cjs `openChromeStore`), so a server
+ * cannot make it open anything else. Nothing is installed by it: Chrome's own Add to Chrome there does that. Only a
+ * computer that says it can (cap `chrome-store`). The person's click only: routes/browser.ts refuses agents.
+ */
+export async function openChromeStoreOnMac(person: string | null, ext: string, macId?: string | null, timeoutMs = 20_000): Promise<MacResult> {
+  const conn = connFor(person, macId);
+  const started = Date.now();
+  let r: MacResult;
+  if (!/^[a-p]{32}$/.test(ext)) r = { exitCode: null, output: '', ms: 0, error: 'This server names no Chrome Web Store item for the extension.' };
+  else if (!conn?.ready) r = { exitCode: null, output: '', ms: 0, error: 'Your computer is not connected.', offline: true };
+  else if (!conn.info.caps?.includes('chrome-store')) r = { exitCode: null, output: '', ms: 0, mac: conn.host, error: `Update Taskdesk on your ${computerName(conn.node.platform ?? 'mac')}, then try again: this version cannot open the Chrome Web Store page from the phone yet.` };
+  else {
+    const id = randomUUID();
+    const key = keyOf(person);
+    const cid = conn.node.id;
+    const msg = { t: 'chrome-store', id, ext };
+    r = await new Promise<MacResult>((resolve) => {
+      const timer = setTimeout(() => {
+        jobsOf(key, cid).delete(id);
+        resolve({ exitCode: null, output: '', ms: Date.now() - started, mac: conn.host, error: `No answer from the computer after ${Math.round(timeoutMs / 1000)} s.` });
+      }, timeoutMs);
+      const job: Job = { resolve, timer, away: null, msg, started, timeoutMs, sentTo: conn.agent };
+      jobsOf(key, cid).set(id, job);
+      conn.ws.send(JSON.stringify({ ...msg, timeoutMs }));
+    });
+  }
+  log({
+    at: started,
+    person: keyOf(person),
+    taskId: 'browser',
+    command: 'open the Taskdesk extension in the Chrome Web Store',
+    ...(conn?.host ? { mac: conn.host } : {}),
+    approvedBy: 'the person, in the phone app',
+    exitCode: r.exitCode,
+    ms: r.ms || Date.now() - started,
+    ...(r.error ? { error: r.error } : {}),
+  });
+  return r;
+}
+
 /** The calls of the Taskdesk Chrome the phone app makes on the person's Mac (macagent.ts macBrowserOp). */
 export const MAC_BROWSER_OPS = ['status', 'sites', 'preview', 'open', 'send', 'share'] as const;
 export type MacBrowserOp = (typeof MAC_BROWSER_OPS)[number];
@@ -1724,6 +1861,8 @@ function macInfo(m: Partial<Record<keyof MacInfo, unknown>>): Partial<MacInfo> {
   }
   const ch = m.channel === 'trunk' ? 'edge' : m.channel;
   if (ch === 'stable' || ch === 'beta' || ch === 'edge') out.channel = ch;
+  if ('update' in m) out.update = cleanFeed(m.update);
+  if (typeof m.available === 'boolean') out.available = m.available;
   if (Number.isInteger(m.port) && (m.port as number) > 0 && (m.port as number) < 65536) out.port = m.port as number;
   if (typeof m.node === 'string' && /^(\/|[A-Za-z]:\\)/.test(m.node) && m.node.length < 300 && !/[\n\r]/.test(m.node)) out.node = m.node;
   for (const k of ['memTotalMb', 'memAvailableMb', 'cpus', 'load', 'cpuPct', 'diskFree', 'diskTotal'] as const) if (num(m[k]) !== undefined) out[k] = num(m[k]);

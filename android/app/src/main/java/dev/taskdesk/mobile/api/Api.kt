@@ -77,8 +77,8 @@ class Api(private val pairing: Pairing) {
      * Taskdesk network the node's secret. Redirects come back as they are (the preview turns them into a page).
      * Blocking: the WebView asks on a thread of its own. The caller closes the response.
      */
-    fun previewFile(path: String, headers: Map<String, String>): okhttp3.Response {
-        require(path.startsWith("/preview/"))
+    fun localBrowserFile(path: String, headers: Map<String, String>): okhttp3.Response {
+        require(path.startsWith("/local-browser/") || path.startsWith("/preview/"))
         val b = Request.Builder().url(kotlinx.coroutines.runBlocking { base() } + path).authorized()
         for ((k, v) in headers) b.header(k, v)
         return previewClient.newCall(b.build()).execute()
@@ -297,8 +297,6 @@ class Api(private val pairing: Pairing) {
     /** `kind`: "desktop" (a code to paste into the desktop app) or "phone" (a QR code another phone app scans). */
     suspend fun meshJoin(kind: String): MeshJoin = json.decodeFromString(MeshJoin.serializer(), send("/api/mesh/join", "POST", mapOf("kind" to kind)))
     suspend fun meshRemove(id: String) { send("/api/mesh/devices/$id", "DELETE") }
-    /** Add a phone while the Taskdesk network is off: the person's own pairing link (only theirs; the server refuses agents). */
-    suspend fun mobilePair(): MobilePair = json.decodeFromString(MobilePair.serializer(), send("/api/mobile/pair"))
     /** Settings › Environments › Load: `computer` for the paired computer's history. */
     suspend fun loadHistory(days: Int, computer: Boolean): LoadHistory =
         json.decodeFromString(LoadHistory.serializer(), send("/api/system/history?days=$days" + if (computer) "&machine=computer" else ""))

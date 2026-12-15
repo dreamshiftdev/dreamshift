@@ -258,16 +258,16 @@ internal fun VoicePage(me: Me?, isServer: Boolean, offline: Boolean, actions: Se
     }
 }
 
-/** Settings › App: the app's language and Developer tools, where links open, this device (wide screen, haptics, the
- *  quick link) and help (the welcome tour, the privacy policy). */
+/** Settings › App: the app's language and Developer tools, where links open, this device (wide screen, haptics) and
+ *  help (the welcome tour, the privacy policy). */
 @Composable
 internal fun AppPage(offline: Boolean, demo: Boolean, actions: SettingsActions, onBack: () -> Unit) {
     val ctx = LocalContext.current
     val linksWhere by LinkOpening.where.collectAsState()
     val serverBrowser by LinkOpening.serverBrowser.collectAsState()
-    val quick by LinkOpening.quickLink.collectAsState()
     val haptics by dev.taskdesk.mobile.Haptics.on.collectAsState()
     val full by dev.taskdesk.mobile.Wide.fullWidth(ctx).collectAsState()
+    val hiddenSections by dev.taskdesk.mobile.SideHide.hidden.collectAsState()
     val a = SettingsTree.App
     SettingsPage(tr(SettingsTree.section("app").key), onBack) { pad ->
         LazyColumn(Modifier.padding(pad).fillMaxSize()) {
@@ -282,6 +282,16 @@ internal fun AppPage(offline: Boolean, demo: Boolean, actions: SettingsActions, 
             actions.call?.let { c -> item { ClipboardRow(c, offline) } }
             item { SetFoot(tr("On all your devices.")) }
 
+            item { Head(tr(a.SIDEBAR)) }
+            dev.taskdesk.mobile.SideRow.entries.forEach { row ->
+                item(key = "side-${row.id}") {
+                    SwitchRow(tr(row.label), null, dev.taskdesk.mobile.SideHide.isShown(hiddenSections, row), true) { on ->
+                        dev.taskdesk.mobile.SideHide.setHidden(ctx, row, !on)
+                    }
+                }
+            }
+            item { SetFoot(tr("These switches control which sections appear on this device.")) }
+
             item { Head(tr(a.LINKS)) }
             item { Text(tr(a.OPEN_LINKS), color = LocalPalette.current.ink, modifier = Modifier.padding(start = 16.dp, top = 12.dp)) }
             // The web's choices (Ask each time, Server browser) plus the phone's two; the server browser only where there is one.
@@ -295,17 +305,7 @@ internal fun AppPage(offline: Boolean, demo: Boolean, actions: SettingsActions, 
             // Wide screen (WideFrame.kt): kept by Wide.kt like the iPhone's chatFullscreen.
             item { SwitchRow(tr(a.FULL_WIDTH), tr("A tablet, an opened foldable or the phone turned: the chat over the full width, the list hidden."), full, true) { dev.taskdesk.mobile.Wide.setFullWidth(ctx, it) } }
             item { SwitchRow(tr(a.HAPTICS), tr("A light tick when you send, and on a long press."), haptics, true) { dev.taskdesk.mobile.Haptics.set(ctx, it) } }
-            item { Text(tr(a.QUICK_LINK), color = LocalPalette.current.ink, modifier = Modifier.padding(start = 16.dp, top = 12.dp, bottom = 6.dp)) }
-            item {
-                var text by remember { mutableStateOf(quick) }
-                OutlinedTextField(
-                    value = text, onValueChange = { text = it; LinkOpening.setQuickLink(ctx, it) },
-                    placeholder = { Text("https://…") }, singleLine = true,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, autoCorrectEnabled = false),
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
-                )
-            }
-            item { SetFoot(tr("Quick link: a page one tap away in the task list (the building icon), e.g. your intranet. Empty: no button.") + " " + tr("This device only.")) }
+            item { SetFoot(tr("This device only.")) }
 
             item { Head(tr(a.HELP)) }
             // The server's welcome tour again (its name, use, model and GitHub steps, then the setup); not in the demo.
@@ -690,13 +690,11 @@ private fun ProviderKeyForm(name: String, onCancel: () -> Unit, onSave: (String)
 @Composable
 private fun ProviderEditForm(pr: ProviderUsage, onCancel: () -> Unit, onSave: (Map<String, Any?>) -> Unit) {
     val p = LocalPalette.current
-    var name by remember(pr.id) { mutableStateOf(pr.name) }
     var baseUrl by remember(pr.id) { mutableStateOf(pr.baseUrl.orEmpty()) }
     var key by remember(pr.id) { mutableStateOf(pr.key.orEmpty()) }
     var keyless by remember(pr.id) { mutableStateOf(pr.keyless == true) }
     var models by remember(pr.id) { mutableStateOf(pr.models.joinToString(" ")) }
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        OutlinedTextField(name, { name = it }, Modifier.fillMaxWidth(), singleLine = true, label = { Text(tr("Name")) })
         if (pr.editableUrl == true) {
             OutlinedTextField(
                 baseUrl, { baseUrl = it }, Modifier.fillMaxWidth(), singleLine = true,
@@ -723,7 +721,7 @@ private fun ProviderEditForm(pr: ProviderUsage, onCancel: () -> Unit, onSave: (M
             label = { Text(tr("Models shown first in the model picker (space-separated)")) },
         )
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Button(onClick = { onSave(ProviderMenu.editBody(name, baseUrl, key, keyless, models, pr)) }) { Text(tr("Save")) }
+            Button(onClick = { onSave(ProviderMenu.editBody(baseUrl, key, keyless, models, pr)) }) { Text(tr("Save")) }
             OutlinedButton(onClick = onCancel) { Text(tr("Cancel")) }
         }
     }
@@ -1104,16 +1102,6 @@ private fun ReportRow(r: BugReportRow, onOpen: (() -> Unit)?) {
     }
     Divider()
 }
-
-/** Settings › App › This device › Quick link: its button in the task list's bar, the page in a Custom Tab (it keeps its sign-ins). */
-@Composable
-internal fun QuickLinkButton() {
-    val ctx = LocalContext.current
-    val quick by LinkOpening.quickLink.collectAsState()
-    val url = SettingsRules.quickLink(quick) ?: return
-    IconButton(onClick = { LinkOpening.open(ctx, url, inApp = true) }) { Icon(Glyphs.Building, SettingsRules.hostOf(url)) }
-}
-
 
 /** Settings › App › Language: Store.setLanguage of this activity (the same Store MainActivity holds). */
 private fun setLanguage(ctx: android.content.Context, code: String) {
