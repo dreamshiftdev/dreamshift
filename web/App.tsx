@@ -8982,6 +8982,7 @@ export function App() {
                 </Button>
               </header>
             )}
+            {!loaded ? <SkeletonRows rows={4} label={tr("Loading…")} className="center-skeleton" /> : <>
             <h2>{tr(EMPTY[listTab][0])}</h2>
             <p className="muted">{tr(EMPTY[tab][1])}</p>
             {(tab === "input" || tab === "working") && (
@@ -8991,6 +8992,7 @@ export function App() {
                kbd="C">
                 <I.plus /> {tr("New task")}</Button>
             )}
+            </>}
           </div>
         )}
         {term && (
