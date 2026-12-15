@@ -72,8 +72,10 @@ before each of its tool calls (`guard` in `LoopOptions`, `loopGuard`):
   folder up to the repository root (the first folder with `.git`; without one, up to the home folder or the filesystem
   root; the home folder is not read again) its `.taskdesk/settings.json`, `.taskdesk/settings.local.json`,
   `.claude/settings.json` and `.claude/settings.local.json`, in that order. A hook with the same matcher and command in
-  two files runs once. Matched like Claude Code (`^(?:matcher)$` on the name Claude Code would see: `Bash`, `Edit`,
-  `mcp__server__tool`). Each gets the call as JSON on stdin (`tool_name`, `tool_input`, `cwd`, `session_id`,
+  two files runs once. Matched like Claude Code on the name Claude Code would see
+  (`Bash`, `Edit`, `mcp__server__tool`): a matcher of only letters, digits, `_`, `-`, spaces, `,` and `|` is a name or
+  a list of names (`Edit|Write`, `Edit, Write`), any other one a regular expression tested anywhere in the name
+  (`^mcp__github`). Each gets the call as JSON on stdin (`tool_name`, `tool_input`, `cwd`, `session_id`,
   `hook_event_name`). Exit 2, or a JSON answer with `permissionDecision: deny` or `decision: block`, refuses the call;
   the model gets the hook's text as the tool's error. `permissionDecision: ask` or `defer` refuses it too, since nobody
   can answer during a loop turn. A JSON answer with `hookSpecificOutput.updatedInput` changes the call: the next hooks

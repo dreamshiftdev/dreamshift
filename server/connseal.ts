@@ -262,7 +262,7 @@ function link(g: Grant): string | null {
   if (seal === 'locked') throw new Error(`${name}: ${LOCKED} (Settings › Connectors).`);
   if (seal === 'sealed') {
     const [first, ...more] = itemsOf(g.person, name);
-    const lg = requestSecret({ person: g.person, taskId: g.taskId, taskTitle: g.taskTitle, reason: `${modeText(g)}, ${g.minutes} min · ${g.reason}`, item: first, more, site: `${name} (${modeText(g)})`, minutes: g.minutes });
+    const lg = requestSecret({ person: g.person, taskId: g.taskId, taskTitle: g.taskTitle, reason: g.reason, item: first, more, site: `${name} (${modeText(g)})`, minutes: g.minutes });
     return lg.id;
   }
   // Unsealable connector at "Asks you" (e.g. github, or key-only with only shared keys):
@@ -271,7 +271,7 @@ function link(g: Grant): string | null {
   const v = credVault(g.person);
   if (!opensOn(g.person, v.slug).length) return null;
   const label = `${name} (${modeText(g)})`;
-  const lg = requestSecret({ person: g.person, taskId: g.taskId, taskTitle: g.taskTitle, reason: `${modeText(g)}, ${g.minutes} min · ${g.reason}`, item: { vault: v.slug, id: '', name: label }, site: label, minutes: g.minutes });
+  const lg = requestSecret({ person: g.person, taskId: g.taskId, taskTitle: g.taskTitle, reason: g.reason, item: { vault: v.slug, id: '', name: label }, site: label, minutes: g.minutes });
   return lg.id;
 }
 

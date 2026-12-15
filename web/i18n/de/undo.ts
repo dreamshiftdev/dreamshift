@@ -151,6 +151,7 @@ export const DE_UNDO: Record<string, string> = {
   'They go on on the server; move one back with ⇧P.': 'Sie laufen auf dem Server weiter; verschiebe eine mit ⇧P zurück.',
   'Changed the Mac guard': 'Mac-Wächter geändert',
   'Forgot the phone': 'Handy vergessen',
+  'Changed how long an approval lasts': 'Dauer einer Freigabe geändert',
   'Gave Cua Driver a permission': 'Cua Driver eine Berechtigung erteilt',
   "Changed a person's role": 'Rolle einer Person geändert',
   'Removed a person from the server': 'Person vom Server entfernt',
