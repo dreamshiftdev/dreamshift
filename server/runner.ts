@@ -1627,7 +1627,8 @@ async function runModelOn(p: Provider, runModel: string | null | undefined, owne
   return m ? { model: m } : {};
 }
 
-async function runTurn(task0: Task, text: string, mode: Mode, by: UserBy, askId?: string, redelivered = false, who = ownerName(task0), evIds: string[] = [], explain = false) {
+/** `parts`: the waiting messages `text` joins (settleTurn): each waits on its own again when no engine reads them. */
+async function runTurn(task0: Task, text: string, mode: Mode, by: UserBy, askId?: string, redelivered = false, who = ownerName(task0), evIds: string[] = [], explain = false, parts?: Pushed[]) {
   // Messages queued after a "Send now" one: queued in this turn, right after its first message.
   const after = explain ? [] : (queuedAfter.get(task0.id) ?? []);
   if (!explain) queuedAfter.delete(task0.id);
@@ -1826,7 +1827,9 @@ async function runTurn(task0: Task, text: string, mode: Mode, by: UserBy, askId?
     }
   }
   if (!command && !explain && (!fresh || engineOf(provider) === 'codex')) {
-    run.first = { text: own, evIds, keep: [...taken, { text: turnText, evIds: ownIds, note: by === 'system' }] };
+    const mine = (parts ?? [{ text, evIds: ownIds }]).map((p) => ({ ...p, note: by === 'system' }));
+    mine[mine.length - 1].text += turnText.slice(text.length); // the notes behind the text go with the last message
+    run.first = { text: own, evIds, keep: [...taken, ...mine] };
   }
   const messageBefore = message;
   // A session belongs to one provider. On another one the agent starts a new session with the conversation so far.
@@ -4245,16 +4248,17 @@ async function settleTurn(taskId: string, run: Run) {
     updateTask(taskId, { resumeAt: null });
     addEvent(taskId, { kind: 'status', text: 'Claude Code could not go on from the rewind point; the next turn goes on from the end of the session.' });
   }
+  const startPending = () => runTurn(task, pending.map((p) => p.text).join('\n\n'), run.mode, 'person', undefined, true, undefined, pending.flatMap((p) => p.evIds), false, pending);
   if (pending.length && !outcome.aborted && !outcome.error) {
     if (queuedLater.length) queuedAfter.set(taskId, queuedLater);
-    await runTurn(task, pending.map((p) => p.text).join('\n\n'), run.mode, 'person', undefined, true, undefined, pending.flatMap((p) => p.evIds));
+    await startPending();
     return;
   }
   if (outcome.aborted) {
     stoppedRow(taskId);
     // Messages sent while the stopped engine shut down (stop() dropped the ones from before): they start the next turn.
     if (pending.length) {
-      await runTurn(task, pending.map((p) => p.text).join('\n\n'), run.mode, 'person', undefined, true, undefined, pending.flatMap((p) => p.evIds));
+      await startPending();
       return;
     }
     updateTask(taskId, { status: 'input', pending: 'stopped' });

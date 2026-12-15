@@ -29,7 +29,7 @@ fs.writeFileSync(path.join(dir, 'sudo'), `#!/bin/bash\n[ "$1" = -n ] || exit 1\n
 // Fake Claude Code (session <unit>.<k>): reads a turn's first message at once (logged "read:<text>") and starts a Bash
 // call that runs until <unit>.<k>.release exists; messages that come meanwhile wait (logged "queued:<text>"). The
 // first session of a task does not end when its input closes, only on SIGTERM (exit 1 with <unit>.fail-on-stop).
-// <unit>.<k>.fail makes session k exit 1 during its step, with the file's text on stderr.
+// <unit>.<k>.fail makes session k exit 1 during its step, with the file's text on stderr; <unit>.<k>.dead before it reads.
 const fakeClaude = path.join(dir, 'fake-claude.mjs');
 fs.writeFileSync(
   fakeClaude,
@@ -71,6 +71,7 @@ readline.createInterface({ input: process.stdin }).on('line', (line) => {
   } else if (m.type === 'control_request') {
     out({ type: 'control_response', response: { subtype: 'success', request_id: m.request_id, response: {} } });
   } else if (m.type === 'user') {
+    if (fs.existsSync(L + '/' + unit + '.dead')) { process.stderr.write(fs.readFileSync(L + '/' + unit + '.dead', 'utf8') + '\\n'); process.exit(1); }
     if (busy) { pending.push(m); ev('queued:' + m.message.content); }
     else startTurn(m);
   }
@@ -81,15 +82,26 @@ process.on('SIGTERM', () => { ev('sigterm'); process.exit(fs.existsSync(task + '
 );
 
 // Fake Codex (start <unit>.codex.<k>): saves its prompt (stdin) to <unit>.codex.<k>.prompt and starts a turn. The first
-// start of a task works until SIGTERM, then exits 2 s later (1 with <unit>.fail-on-stop). A later start answers once
-// <unit>.codex.<k>.release exists, or fails at once with "out of credits" when <unit>.codex-out-of-credits exists. The
-// first start's turn fails once <unit>.codex.0.fail exists.
+// start of a task works until SIGTERM, then exits 2 s later (1 with <unit>.fail-on-stop). Every start answers once
+// <unit>.codex.<k>.release exists; a later one fails at once with "out of credits" when <unit>.codex-out-of-credits
+// exists. The first start's turn fails once <unit>.codex.0.fail exists. <unit>.codex.<k>.dead makes start k exit 1 before
+// it reads, with the file's text on stderr.
 const fakeCodex = path.join(dir, 'fake-codex.mjs');
 fs.writeFileSync(
   fakeCodex,
   `import fs from 'node:fs';
 const unit = process.env.FAKE_UNIT, L = process.env.FAKE_LOG, first = unit.endsWith('.0'), task = L + '/' + unit.split('.')[0];
 const out = (m) => process.stdout.write(JSON.stringify(m) + '\\n');
+if (fs.existsSync(L + '/' + unit + '.dead')) { process.stderr.write(fs.readFileSync(L + '/' + unit + '.dead', 'utf8') + '\\n'); process.exit(1); }
+const answer = () => {
+  const t = setInterval(() => {
+    if (!fs.existsSync(L + '/' + unit + '.release')) return;
+    clearInterval(t);
+    out({ type: 'item.completed', item: { type: 'agent_message', id: 'i1', text: 'Done' } });
+    out({ type: 'turn.completed', usage: { input_tokens: 1, cached_input_tokens: 0, output_tokens: 1 } });
+    process.exit(0);
+  }, 50);
+};
 let prompt = '';
 process.stdin.on('data', (d) => (prompt += d));
 process.stdin.on('end', () => {
@@ -105,6 +117,7 @@ process.stdin.on('end', () => {
       out({ type: 'turn.failed', error: { message: 'The model stopped.' } });
       process.exit(1);
     }, 50);
+    answer();
     return;
   }
   if (fs.existsSync(task + '.codex-out-of-credits')) {
@@ -112,13 +125,7 @@ process.stdin.on('end', () => {
     process.stderr.write('Reading prompt from stdin...\\n');
     process.exit(1);
   }
-  const t = setInterval(() => {
-    if (!fs.existsSync(L + '/' + unit + '.release')) return;
-    clearInterval(t);
-    out({ type: 'item.completed', item: { type: 'agent_message', id: 'i1', text: 'Done' } });
-    out({ type: 'turn.completed', usage: { input_tokens: 1, cached_input_tokens: 0, output_tokens: 1 } });
-    process.exit(0);
-  }, 50);
+  answer();
 });
 `,
 );
@@ -417,6 +424,26 @@ describe('a message queued when the session fails', { concurrency: true }, () =>
     stop(id);
     await until('no turn runs', () => !isRunning(id));
   });
+
+  for (const engine of ENGINES) {
+    test(`${engine}: Delete on one of two messages whose session died leaves the other (#3371)`, async () => {
+      // Given: one turn starts from two waiting messages (sent during a Stop, or queued in a Codex turn that ends), and
+      // its session dies before it reads them.
+      const { id, unit } = await working(engine);
+      const file = (k: number, what: string) => path.join(log, `${unit}${engine === 'codex' ? '.codex' : ''}.${k}.${what}`);
+      fs.writeFileSync(file(1, 'dead'), 'No conversation found with session ID: s-x');
+      if (engine === 'claude') stop(id);
+      for (const text of ['first waiting', 'second waiting']) await send(id, text, 'continue', 'person', undefined, SAM);
+      if (engine === 'codex') fs.writeFileSync(file(0, 'release'), '');
+      await until('the messages wait again', () => !!store.getTask(id)?.unread?.length);
+      // When
+      await cancelQueued(id, userEv(id, 'second waiting')!.id);
+      await until('the retry read a message', () => reads(engine, unit, 2).length > 0);
+      // Then
+      assert.equal(after(reads(engine, unit, 2)[0]).replace(/\n/g, ' '), 'first waiting  Continue where you stopped.');
+      await finish(engine, id, unit);
+    });
+  }
 });
 
 // Last: the account limit stays for the rest of the file.
