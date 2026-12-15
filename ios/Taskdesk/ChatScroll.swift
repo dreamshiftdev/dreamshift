@@ -36,6 +36,14 @@ enum ChatScroll {
         cardTop < sightLine / 2
     }
 
+    /// How far the chat scrolls to hold the card the person reads still: as far as the same card moved in the content
+    /// (something above it changed). Nil: nothing to do (another card, at the bottom, not reading the card, no move).
+    static func cardShift(old: (id: String, y: CGFloat)?, new: (id: String, y: CGFloat)?, reading: Bool, atEnd: Bool) -> CGFloat? {
+        guard reading, !atEnd, let old, let new, old.id == new.id else { return nil }
+        let d = new.y - old.y
+        return abs(d) < 0.5 ? nil : d
+    }
+
     /// A card that just opened while the chat follows the bottom: the scroll position that shows it from its top when
     /// it is taller than the chat (nil: it fits, the bottom stays).
     static func cardTop(offsetTop: CGFloat, height: CGFloat, clientHeight: CGFloat, gap: CGFloat = 12) -> CGFloat? {
@@ -46,27 +54,64 @@ enum ChatScroll {
 
 /// Where the chat's scroll position sits when sizes change. At the bottom it stays at the bottom (new rows, the
 /// keyboard); scrolled up, the top stays, so the text in view never moves (iOS 18: a scroll anchor per role, and the
-/// exact bottom from the scroll geometry). Reading the open card at the chat's end (`readingCard`), the bottom stays
-/// too: new rows come in above the card, and holding the top pushed the card's text away under the person's eyes.
-/// iOS 17 keeps the plain bottom anchor; there TaskDetailView reads the bottom from the end row's place.
+/// exact bottom from the scroll geometry). iOS 17 keeps the plain bottom anchor; there TaskDetailView reads the bottom
+/// from the end row's place.
+///
+/// Reading the open card at the chat's end (`readingCard`), the card holds still too: everything new (the agent's
+/// messages, tool steps, the Working line) comes in above the card, and with the top held it pushed the card's text
+/// away under the person's eyes. SwiftUI's bottom anchor for size changes did not hold it (tested in ChatHoldTests),
+/// so the chat scrolls by exactly as much as the card moved down in the content (`card`, its place in the content,
+/// changes only when something above it changes, never by scrolling). iOS 17's bottom anchor already holds the card.
 struct ChatFollow: ViewModifier {
+    /// The coordinate space of the chat's content (its VStack).
+    static let content = "chatContent"
+
+    struct CardPlace: Equatable {
+        var id: String
+        var y: CGFloat
+    }
+
     let atEnd: Bool
     var readingCard = false
+    var card: CardPlace?
     let changed: (Bool) -> Void
 
     func body(content: Content) -> some View {
         if #available(iOS 18, *) {
+            content.modifier(Follow18(atEnd: atEnd, readingCard: readingCard, card: card, changed: changed))
+        } else {
+            content.defaultScrollAnchor(.bottom)
+        }
+    }
+
+    @available(iOS 18, *)
+    private struct Follow18: ViewModifier {
+        let atEnd: Bool
+        let readingCard: Bool
+        let card: CardPlace?
+        let changed: (Bool) -> Void
+        @State private var position = ScrollPosition()
+        /// The scroll offset, kept out of view state (it changes every scroll frame).
+        @State private var offset = Offset()
+        final class Offset { var y: CGFloat = 0 }
+
+        func body(content: Content) -> some View {
             content
+                .scrollPosition($position)
                 .defaultScrollAnchor(.bottom, for: .initialOffset)
                 .defaultScrollAnchor(.bottom, for: .alignment)
-                .defaultScrollAnchor(atEnd || readingCard ? .bottom : .top, for: .sizeChanges)
+                .defaultScrollAnchor(atEnd ? .bottom : .top, for: .sizeChanges)
                 .onScrollGeometryChange(for: Bool.self, of: { g in
                     ChatScroll.atBottom(scrollHeight: g.contentSize.height + g.contentInsets.top + g.contentInsets.bottom,
                                         scrollTop: g.contentOffset.y + g.contentInsets.top,
                                         clientHeight: g.containerSize.height)
                 }, action: { _, v in changed(v) })
-        } else {
-            content.defaultScrollAnchor(.bottom)
+                .onScrollGeometryChange(for: CGFloat.self, of: { $0.contentOffset.y }, action: { _, y in offset.y = y })
+                .onChange(of: card) { old, new in
+                    guard let shift = ChatScroll.cardShift(old: old.map { ($0.id, $0.y) }, new: new.map { ($0.id, $0.y) }, reading: readingCard, atEnd: atEnd) else { return }
+                    offset.y += shift
+                    position.scrollTo(y: offset.y)
+                }
         }
     }
 }

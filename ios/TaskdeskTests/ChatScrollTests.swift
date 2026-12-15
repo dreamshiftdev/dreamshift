@@ -47,4 +47,13 @@ final class ChatScrollTests: XCTestCase {
         XCTAssertTrue(ChatScroll.readingCard(cardTop: 120, sightLine: 700), "the card fills most of the chat")
         XCTAssertFalse(ChatScroll.readingCard(cardTop: 500, sightLine: 700), "the card only peeks in: reading the messages above")
     }
+
+    func testCardShift() {
+        XCTAssertEqual(ChatScroll.cardShift(old: ("c", 900), new: ("c", 960), reading: true, atEnd: false), 60, "a row came in above the card")
+        XCTAssertEqual(ChatScroll.cardShift(old: ("c", 900), new: ("c", 860), reading: true, atEnd: false), -40, "a row above it got shorter")
+        XCTAssertNil(ChatScroll.cardShift(old: ("c", 900), new: ("d", 960), reading: true, atEnd: false), "another card")
+        XCTAssertNil(ChatScroll.cardShift(old: ("c", 900), new: ("c", 960), reading: false, atEnd: false), "reading the messages above")
+        XCTAssertNil(ChatScroll.cardShift(old: ("c", 900), new: ("c", 960), reading: true, atEnd: true), "at the bottom: it follows")
+        XCTAssertNil(ChatScroll.cardShift(old: nil, new: ("c", 960), reading: true, atEnd: false), "a card that just opened")
+    }
 }
