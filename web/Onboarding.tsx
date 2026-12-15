@@ -6,8 +6,8 @@
 // too (where the server phase shows ticked): the name and use, the AI account, the extras (GitHub for code, bringing
 // sessions and this computer's setup along, computer use and its macOS permissions), then the launch screen (`Ready`):
 // the setup chat starts with an animation, an agent sets up the rest with the person, its checklist on the right
-// (SetupRail). First of all, before the name, the practice: the app's own layout with demo tasks (web/Practice.tsx),
-// each key once until Needs you is empty. From ⌘K › Welcome tour: the practice, optional computer permissions, the
+// (SetupRail). First of all, before the name, the practice: the real app in demo mode with a coach card
+// (web/Practice.tsx, web/PracticeCoach.tsx), each key once until Needs you is empty. From ⌘K › Welcome tour: the practice, optional computer permissions, the
 // launch screen.
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Button } from './ui/parts.tsx';
@@ -497,7 +497,7 @@ export function Onboarding({
   if (at === 'practice')
     return (
       <div className="tour tour-practice">
-        <Practice name={first} onDone={practiced} onEnd={firstRun ? end : () => finish('none')} />
+        <Practice onDone={practiced} onEnd={firstRun ? end : () => finish("none")} />
       </div>
     );
 
